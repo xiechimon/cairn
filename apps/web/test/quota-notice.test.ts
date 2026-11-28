@@ -2,10 +2,35 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { QuotaNotice } from '../src/board/quota-notice.js';
+import { formatRetryClock } from '../src/board/retry-copy.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { stripHtmlTags } from './strip-html-tags.js';
 
 describe('QuotaNotice', () => {
+  test('a single waiting lane names the model and the reset time', () => {
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(QuotaNotice, {
+          infos: [
+            {
+              lane: 'Claude Pro',
+              kind: 'quota',
+              kindText: '额度空',
+              modelId: 'claude-sonnet-5-5',
+              count: 1,
+              probe: '10:00',
+              probeAt: 1000,
+            },
+          ],
+        }),
+      }),
+    );
+    const text = stripHtmlTags(html);
+    expect(text).toContain('claude-sonnet-5-5');
+    expect(text).toContain(`${formatRetryClock(1000)} 恢复`);
+  });
+
   test('sums counts across multiple groups instead of reporting group count', () => {
     const html = renderToStaticMarkup(
       createElement(I18nProvider, {
@@ -16,6 +41,7 @@ describe('QuotaNotice', () => {
               lane: 'anthropic',
               kind: 'quota',
               kindText: '额度空',
+              modelId: 'claude-sonnet-5-5',
               count: 3,
               probe: '10:00',
               probeAt: 1000,
@@ -24,6 +50,7 @@ describe('QuotaNotice', () => {
               lane: 'openai',
               kind: 'capacity',
               kindText: '限流',
+              modelId: null,
               count: 2,
               probe: '10:05',
               probeAt: 2000,

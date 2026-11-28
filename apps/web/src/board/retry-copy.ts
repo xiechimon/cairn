@@ -15,14 +15,49 @@ export function formatRetryClock(ms: number): string {
   }).format(ms);
 }
 
-export function quotaResumePhrase(kind: 'quota' | 'capacity', retryAt: number | null): RetryPhrase {
-  if (retryAt === null) {
-    return kind === 'quota' ? { key: '额度恢复后自动继续' } : { key: '限流恢复后自动继续' };
+export function quotaResumePhrase(
+  kind: 'quota' | 'capacity',
+  retryAt: number | null,
+  modelId: string | null | undefined = null,
+): RetryPhrase {
+  if (kind === 'quota') {
+    if (modelId != null) {
+      return retryAt === null
+        ? { key: '等待额度 · {model} · 恢复后自动继续', params: { model: modelId } }
+        : {
+            key: '等待额度 · {model} · {time} 恢复',
+            params: { model: modelId, time: formatRetryClock(retryAt) },
+          };
+    }
+    return retryAt === null
+      ? { key: '额度恢复后自动继续' }
+      : { key: '额度 {time} 恢复后自动继续', params: { time: formatRetryClock(retryAt) } };
   }
-  const time = formatRetryClock(retryAt);
-  return kind === 'quota'
-    ? { key: '额度 {time} 恢复后自动继续', params: { time } }
-    : { key: '限流 {time} 恢复后自动继续', params: { time } };
+  if (modelId != null) {
+    return retryAt === null
+      ? { key: '等待限流 · {model} · 恢复后自动继续', params: { model: modelId } }
+      : {
+          key: '等待限流 · {model} · {time} 恢复',
+          params: { model: modelId, time: formatRetryClock(retryAt) },
+        };
+  }
+  return retryAt === null
+    ? { key: '限流恢复后自动继续' }
+    : { key: '限流 {time} 恢复后自动继续', params: { time: formatRetryClock(retryAt) } };
+}
+
+export function quotaWaitWhen(
+  retryAt: number | null,
+  modelId: string | null | undefined,
+): RetryPhrase {
+  if (modelId == null) {
+    return retryAt === null
+      ? { key: '恢复后自动继续' }
+      : { key: '{time} 恢复', params: { time: formatRetryClock(retryAt) } };
+  }
+  return retryAt === null
+    ? { key: '{model} · 恢复后自动继续', params: { model: modelId } }
+    : { key: '{model} · {time} 恢复', params: { model: modelId, time: formatRetryClock(retryAt) } };
 }
 
 export function isWaitingToRetry(todo: Pick<TodoRecord, 'phase' | 'retry'>): boolean {
@@ -173,7 +208,7 @@ export function parkedRetryCopy(retry: Extract<TodoRetryState, { state: 'parked'
 
 export function todoRetryPhrase(todo: TodoRecord): RetryPhrase | null {
   if (todo.quotaWait != null) {
-    return quotaResumePhrase(todo.quotaWait.kind, todo.quotaWait.probeAt);
+    return quotaResumePhrase(todo.quotaWait.kind, todo.quotaWait.probeAt, todo.quotaWait.modelId);
   }
   if (todo.waitingOn?.on === 'quota') {
     return quotaResumePhrase('quota', todo.waitingOn.retryAt);

@@ -516,6 +516,7 @@ describe('a fetch that started before a pushed todo cannot roll it back', () => 
       kind: 'quota' as const,
       providerId: 'provider-1',
       label: null,
+      modelId: 'stub-model',
       retryAfterMs: null,
       probeAt: 60_000,
     };

@@ -64,6 +64,7 @@ export const quotaWaitSchema = z.object({
   kind: z.enum(['quota', 'capacity']),
   providerId: z.string(),
   label: z.string().nullable(),
+  modelId: z.string().nullable().optional(),
   retryAfterMs: z.number().int().nullable(),
   probeAt: z.number().int(),
 });

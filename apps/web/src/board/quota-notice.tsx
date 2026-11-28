@@ -7,6 +7,7 @@ export interface QuotaNoticeInfo {
   lane: string;
   kind: 'quota' | 'capacity';
   kindText: string;
+  modelId?: string | null;
   count: number;
   probe: string;
   probeAt: number;
@@ -27,6 +28,7 @@ export function quotaNoticeInfo(todos: readonly TodoRecord[]): QuotaNoticeInfo[]
         lane,
         kind: quota.kind,
         kindText,
+        modelId: quota.modelId ?? null,
         count: 1,
         probe,
         probeAt: quota.probeAt,
@@ -34,6 +36,7 @@ export function quotaNoticeInfo(todos: readonly TodoRecord[]): QuotaNoticeInfo[]
       continue;
     }
     previous.count += 1;
+    if (previous.modelId !== (quota.modelId ?? null)) previous.modelId = null;
     if (quota.probeAt < previous.probeAt) {
       previous.probeAt = quota.probeAt;
       previous.probe = probe;
@@ -50,7 +53,8 @@ export function QuotaNotice({ infos }: { infos: QuotaNoticeInfo[] }) {
     infos.length === 0
       ? null
       : infos.reduce((min, item) => (item.probeAt < min.probeAt ? item : min)).probe;
-  const singleLine = single != null ? quotaResumePhrase(single.kind, single.probeAt) : null;
+  const singleLine =
+    single != null ? quotaResumePhrase(single.kind, single.probeAt, single.modelId ?? null) : null;
   return (
     <div data-quota-banner="" className="mb-3">
       <NoticeLine

@@ -14,6 +14,7 @@ const quotaTodo = (providerId: string, kind: 'quota' | 'capacity', minutes: numb
       kind,
       providerId,
       label: providerId,
+      modelId: null,
       retryAfterMs: null,
       probeAt: NOW + minutes * 60_000,
     },

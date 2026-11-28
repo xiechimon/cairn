@@ -336,6 +336,7 @@ export function listSteps(deps: BuildDeps, buildId: string): StepJournalRow[] {
       ...skillInjectionColumns,
       ...blockerHandoffColumns,
       quotaBlock: stepQuota.quotaBlock,
+      ranModel: stepQuota.ranModel,
     })
     .from(step)
     .leftJoin(stepSkillInjection, eq(stepSkillInjection.stepId, step.id))
@@ -381,7 +382,7 @@ export function listSteps(deps: BuildDeps, buildId: string): StepJournalRow[] {
     skillInjection: r.skillInjection ?? null,
     ...(r.blockerHandoff !== null ? { blockerHandoff: r.blockerHandoff } : {}),
     ...(r.status === 'waiting_quota' && r.quotaBlock !== null
-      ? { quotaWait: toQuotaWait(r.quotaBlock) }
+      ? { quotaWait: toQuotaWait(r.quotaBlock, r.ranModel?.modelId ?? null) }
       : {}),
     ...(r.promptOrigin !== null ? { promptOrigin: r.promptOrigin } : {}),
     ...(r.claimedAt !== null ? { startedAt: r.claimedAt } : {}),

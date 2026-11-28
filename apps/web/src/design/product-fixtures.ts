@@ -99,6 +99,7 @@ export const CARD_FACES: { label: string; todo: TodoRecord }[] = [
         kind: 'quota',
         providerId: 'claude',
         label: 'Claude',
+        modelId: 'claude-sonnet-5-5',
         retryAfterMs: 30 * MIN,
         probeAt: NOW + 30 * MIN,
       },

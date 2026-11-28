@@ -185,11 +185,17 @@ describe('quota hold (#1261)', () => {
     const todosRes = await call(w.s.app, 'GET', '/api/todos');
     const todos = (await todosRes.json()) as {
       id: string;
-      quotaWait?: { kind: string; providerId: string; probeAt: number } | null;
+      quotaWait?: {
+        kind: string;
+        providerId: string;
+        modelId: string | null;
+        probeAt: number;
+      } | null;
     }[];
     const row = todos.find((t) => t.id === w.todoId);
     expect(row?.quotaWait?.kind).toBe('quota');
     expect(row?.quotaWait?.providerId).toBe('relay-186');
+    expect(row?.quotaWait?.modelId).toBe('stub-model');
     expect(typeof row?.quotaWait?.probeAt).toBe('number');
   });
 

@@ -17,6 +17,7 @@ describe('the side chat action card', () => {
             kind: 'quota',
             providerId: 'anthropic',
             label: 'Claude',
+            modelId: null,
             retryAfterMs: 60_000,
             probeAt: Date.now() + 60_000,
           },

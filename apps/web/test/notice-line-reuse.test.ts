@@ -77,6 +77,7 @@ function quotaStep(): StepJournalRow {
       kind: 'quota',
       providerId: 'claude',
       label: 'Claude Pro',
+      modelId: 'claude-sonnet-5-5',
       retryAfterMs: null,
       probeAt: NOW + 5 * 60_000,
     },
@@ -144,7 +145,7 @@ const STATUS_ROWS: { name: string; html: () => string; reason: string }[] = [
   },
   {
     name: 'quota wait',
-    reason: 'Claude Pro：额度',
+    reason: 'Claude Pro · claude-sonnet-5-5：额度',
     html: () => transcriptHtml(todo(1, 'building'), [quotaStep()]),
   },
 ];

@@ -269,7 +269,7 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
     latestBuildIds.length === 0
       ? []
       : db
-          .select({ buildId: step.buildId, block: stepQuota.quotaBlock })
+          .select({ buildId: step.buildId, block: stepQuota.quotaBlock, ran: stepQuota.ranModel })
           .from(step)
           .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
           .where(and(inArray(step.buildId, latestBuildIds), eq(step.status, 'waiting_quota')))
@@ -284,6 +284,7 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
             kind: block.kind,
             providerId: block.providerId,
             label: block.label,
+            modelId: waiting.ran?.modelId ?? null,
             retryAfterMs: block.retryAfterMs,
             probeAt: block.probeAt,
           },

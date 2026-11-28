@@ -229,7 +229,7 @@ function publishRetiredStep(deps: ChiefTurnDeps, row: RetiredStepRow): void {
     checkpointCommit: row.checkpointCommit,
     skillInjection: row.skillInjection,
     ...(row.status === 'waiting_quota' && row.quotaBlock !== null
-      ? { quotaWait: toQuotaWait(row.quotaBlock) }
+      ? { quotaWait: toQuotaWait(row.quotaBlock, row.ranModel?.modelId ?? null) }
       : {}),
   });
 }

@@ -259,7 +259,10 @@ function quotaWaitLabel(q: NonNullable<StepRow['quotaWait']>): {
         ? '{lane}：额度 {probe} 恢复后自动继续'
         : '{lane}：限流 {probe} 恢复后自动继续',
     vars: {
-      lane: q.label ?? q.providerId,
+      lane:
+        q.modelId == null || q.modelId === ''
+          ? (q.label ?? q.providerId)
+          : `${q.label ?? q.providerId} · ${q.modelId}`,
       probe: clockTime(q.probeAt),
     },
   };

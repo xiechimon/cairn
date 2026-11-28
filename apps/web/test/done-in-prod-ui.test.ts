@@ -59,6 +59,7 @@ describe('done-in-prod one-line missingEvidence UI', () => {
             kind: 'quota',
             providerId: 'anthropic',
             label: null,
+            modelId: null,
             retryAfterMs: null,
             probeAt: 2,
           },

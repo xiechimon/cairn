@@ -6789,6 +6789,12 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
                     "null",
                   ],
                 },
+                "modelId": {
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
                 "probeAt": {
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
@@ -8689,6 +8695,12 @@ exports[`body/envelope schema snapshots > stepJournalRow > stepJournalRow.json 1
             "null",
           ],
         },
+        "modelId": {
+          "type": [
+            "string",
+            "null",
+          ],
+        },
         "probeAt": {
           "maximum": 9007199254740991,
           "minimum": -9007199254740991,
@@ -9284,6 +9296,12 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                       "type": "string",
                     },
                     "label": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "modelId": {
                       "type": [
                         "string",
                         "null",
@@ -11141,6 +11159,12 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                               "type": "string",
                             },
                             "label": {
+                              "type": [
+                                "string",
+                                "null",
+                              ],
+                            },
+                            "modelId": {
                               "type": [
                                 "string",
                                 "null",
@@ -16313,6 +16337,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
               "type": "string",
             },
             "label": {
+              "type": [
+                "string",
+                "null",
+              ],
+            },
+            "modelId": {
               "type": [
                 "string",
                 "null",

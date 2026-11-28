@@ -56,6 +56,25 @@ const pr = (
   checks: { passed: 41, failed: 0, running: 0, total: 41, failedNames: [], ...over.checks },
 });
 
+describe('a quota-held task row names its model beside the reset time', () => {
+  test('the row phrase carries the model the task was running on', () => {
+    const copy = taskRowCopy(
+      entry(9, 'building', 'working', {
+        quotaWait: {
+          kind: 'quota',
+          providerId: 'claude-pro',
+          label: 'Claude Pro',
+          modelId: 'claude-sonnet-5-5',
+          retryAfterMs: 60_000,
+          probeAt: Date.now() + 60_000,
+        },
+      }),
+    );
+    expect(copy.what.key).toBe('等待额度 · {model} · {time} 恢复');
+    expect(copy.what.params?.model).toBe('claude-sonnet-5-5');
+  });
+});
+
 describe('a task waiting on another task reads as waiting on it, not on a Runner', () => {
   const blocker = entry(1, 'building', 'working', { title: 'Build the forecast API' }).todo;
   const waiting = entry(2, 'queued', 'up_next', { blockedBy: [blocker.id], section: 'up_next' });

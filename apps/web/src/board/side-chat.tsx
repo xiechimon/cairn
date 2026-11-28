@@ -55,7 +55,7 @@ import { EngineQuestion, EngineRawView } from './engine-run-view.js';
 import { OpenFileContext } from './file-pane.js';
 import { useOpenCoordinatorThread } from './open-composer.js';
 import { joinMeta, relativeTime } from './rel-time.js';
-import { isWaitingToRetry, todoRetryPhrase } from './retry-copy.js';
+import { isWaitingToRetry, quotaWaitWhen, todoRetryPhrase } from './retry-copy.js';
 import { STATUS_WORDS } from './status-words.js';
 import { acknowledgeTaskFailed } from './task-outbox.js';
 import { isWaiting, SECTION_LABEL } from './tasks-sections.js';
@@ -124,6 +124,14 @@ export function statusLineMeta({
       : null;
   if (platformWait !== null) {
     return platformWait.machine !== null ? (needText ?? '') : '';
+  }
+  if (todo.quotaWait != null) {
+    const when = quotaWaitWhen(todo.quotaWait.probeAt, todo.quotaWait.modelId ?? null);
+    return joinMeta([needText, t(when.key, when.params)]);
+  }
+  if (todo.waitingOn?.on === 'quota') {
+    const when = quotaWaitWhen(todo.waitingOn.retryAt, null);
+    return joinMeta([needText, t(when.key, when.params)]);
   }
   if (retryText !== null) return joinMeta([needText, retryText]);
   if (quotaHeld) return joinMeta([needText, relativeTime(todo.phaseAt, now, t)]);

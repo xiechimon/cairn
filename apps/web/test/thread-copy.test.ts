@@ -9,6 +9,7 @@ function todo(over: Partial<TodoRecord>): TodoRecord {
 const WAIT = {
   providerId: 'p',
   label: 'Stub Gateway',
+  modelId: null,
   kind: 'quota' as const,
   retryAfterMs: null,
   probeAt: 0,

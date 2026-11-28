@@ -33,11 +33,12 @@ export const QUOTA_PROBE_MAX_MS = 30 * 60_000;
 
 type StepRow = typeof step.$inferSelect;
 
-export function toQuotaWait(row: QuotaWaitRow): QuotaWait {
+export function toQuotaWait(row: QuotaWaitRow, modelId: string | null = null): QuotaWait {
   return {
     kind: row.kind,
     providerId: row.providerId,
     label: row.label,
+    modelId,
     retryAfterMs: row.retryAfterMs,
     probeAt: row.probeAt,
   };
@@ -54,7 +55,7 @@ function probeWindowMs(retryAfterMs: number | null | undefined, attempts: number
 
 export function publishStepRow(deps: Pick<QuotaWaitDeps, 'db' | 'convHub'>, row: StepRow): void {
   if (!deps.convHub) return;
-  const { quotaBlock } = readQuota(deps.db, row.id);
+  const { quotaBlock, ranModel } = readQuota(deps.db, row.id);
   const { skillInjection } = readSkillInjection(deps.db, row.id);
   deps.convHub.publishStep(row.buildId, {
     id: row.id,
@@ -66,7 +67,7 @@ export function publishStepRow(deps: Pick<QuotaWaitDeps, 'db' | 'convHub'>, row:
     checkpointCommit: row.checkpointCommit,
     skillInjection,
     ...(row.status === 'waiting_quota' && quotaBlock !== null
-      ? { quotaWait: toQuotaWait(quotaBlock) }
+      ? { quotaWait: toQuotaWait(quotaBlock, ranModel?.modelId ?? null) }
       : {}),
   });
 }

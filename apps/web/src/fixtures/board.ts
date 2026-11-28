@@ -205,6 +205,7 @@ export const boardQuotaWait: FixtureSet = {
         kind: 'quota',
         providerId: 'relay-186',
         label: 'Relay 186',
+        modelId: 'glm-5.3',
         retryAfterMs: null,
         probeAt: r7(13, 56),
       },

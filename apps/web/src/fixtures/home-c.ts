@@ -569,6 +569,7 @@ const quotaWaiting: TodoRecord = {
     kind: 'quota',
     providerId: 'claude',
     label: 'Claude Pro',
+    modelId: 'claude-sonnet-5-5',
     retryAfterMs: null,
     probeAt: QUOTA_AT,
   },
