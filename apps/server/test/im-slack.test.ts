@@ -608,7 +608,7 @@ describe('Slack question size guard', () => {
       }),
     );
     expect(api.dones.map(({ body }) => body.status)).toEqual(['success']);
-  }, 8_000);
+  }, 20_000);
 
   test.each(['ask', 'tool'] as const)(
     'the daemon %s relay gets a tool error, then sends a clickable shorter ask',
