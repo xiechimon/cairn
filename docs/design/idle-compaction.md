@@ -65,9 +65,12 @@ prefix costs full price, so the compaction is worth running before it lapses.
    after the answer.
 3. **A summary that reads the warm cache.** `HookApi` hands the before-compact hook only the
    summarizable entries, never the live context, so the runtime builds the summary itself before it
-   asks for a compaction: it reads `Conversation.context().messages` (the bytes the last turn sent,
-   system sections and tool declarations included), appends one instruction asking for the rolling
-   summary, and calls the summary model on that exact prefix. The provider therefore reads the
+   asks for a compaction: it replays the messages of the last generation request on that
+   conversation, captured before the provider saw it (system sections, tool declarations and the
+   turn's own volatile notes, byte for byte, so the provider recognises its cached prefix), appends
+   one instruction asking for the rolling summary, and calls the summary model on that exact prefix.
+   When the thread has no captured request, it falls back to `Conversation.context().messages`. The
+   provider therefore reads the
    cached prefix at the cache-read rate (0.1× input on Anthropic, implicit for providers that cache
    on their own) instead of re-reading a serialized transcript, which is what pi-durable's own
    summarize phase and `foldSummary` do. `cacheRetention` is passed only when the provider has an
@@ -118,6 +121,7 @@ prefix costs full price, so the compaction is worth running before it lapses.
 | Summary model routed to another model than the chat turn | Idle rule only, no cache-expiry rule and no context-prefix summary; the summary comes from the fold path | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | A project picks its own coordinator model, different from the team router | The prefix summary is still used when the project's own model owns the cache | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | The conversation has no model configured when the sweep reaches it | Nothing is summarized, no failure is reported, and the thread is retried on a later tick | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
+| Process restarted since the last turn, so no request is captured | The summary replays `Conversation.context().messages` instead, which may miss the cache but never loses messages | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | Provider without a known cache TTL | Idle rule only; the cache-expiry rule never fires, and the prefix is reused only when the provider caches on its own (last turn wrote no cache and read some) | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | A subscription provider whose id hides its API (`anthropic-ultra`) | Same five-minute expiry rule as `anthropic`, read from the API so the compaction still lands before the cache lapses | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | Cache TTL 5 min vs 1 h | 5 min fires the pre-expiry rule inside the 180 s lead; after a lapsed TTL the idle rule compacts through the transcript instead; 1 h lets the ten-minute idle rule fire first, with the same size gate | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
@@ -152,4 +156,4 @@ prefix costs full price, so the compaction is worth running before it lapses.
 - Reviewer-Model: anthropic/claude-opus-5-5
 - Findings: 9 should-fix, 4 notes, 0 blocking. A user turn committing mid-summary would have placed a summary that never saw it; the idle rule treated a lapsed cache as warm and paid full input; the Proving tests were red on the parent only by a missing import; the memory flush ran twice on one tick; only the prefix request was bounded while the fold path could stall the sweep and `idle()`; the compaction mutated shared thread state; the pre-expiry rule lacked data; the newcomer scenario table and the missing edge rows. Fixed in one commit: stale-summary guard by newest entry, warm only while a known TTL lasts or a proven cache read, dynamic test imports so the integration rows run on the parent, no second flush during an idle compaction, a whole-compaction deadline with abort, ref/provider restore, the data and scenario table above, and the added edge rows.
 - Fix-check: PASS
-- Fix-check-Plan-SHA256: d242e71f0deb8d5f7a8e7b80b3c4ab218ba1ae4b29410d95631e4ae736f27b9e
+- Fix-check-Plan-SHA256: 2e17acded8b1e5497d5313c1ea9998741938e9eff3dfa7f6ef156243e3cab599

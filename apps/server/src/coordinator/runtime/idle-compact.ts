@@ -54,6 +54,17 @@ export function compareIdleCompactionPlans(
   return (a.lastAt ?? 0) - (b.lastAt ?? 0);
 }
 
+/**
+ * The messages a warm summary replays: the last request the provider cached, byte for byte, and the
+ * conversation view only when this process has no captured request (for example after a restart).
+ */
+export function summaryPrefix<T>(
+  captured: readonly T[] | undefined,
+  view: readonly T[],
+): readonly T[] {
+  return captured ?? view;
+}
+
 /** A prompt cache belongs to one provider/model pair, so a summary elsewhere reads none of it. */
 export function reusesPromptCache(summaryModel: string, lastTurnModel: string): boolean {
   return summaryModel === lastTurnModel;

@@ -10,6 +10,7 @@ import {
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type {
   Api,
+  Message,
   Model,
   ModelThinkingLevel,
   Provider,
@@ -41,6 +42,7 @@ import {
   type CompactionTrigger,
   IDLE_COMPACT_TIMEOUT_MS,
   summaryOutputBudget,
+  summaryPrefix,
 } from './idle-compact.js';
 import { createInputReceipts, type InputReceipts } from './input-receipts.js';
 import { replayCoordinatorInputs } from './input-replay.js';
@@ -127,6 +129,8 @@ interface ThreadState {
   warmSummaries: Map<ConversationId, WarmSummary>;
   /** Compactions this runtime runs while nobody waits, which own the memory flush themselves. */
   idleCompacting: { count: number };
+  /** The last request each conversation sent, byte-identical to what the provider cached. */
+  lastRequests: Map<ConversationId, readonly Message[]>;
   syncConnectorTools: () => void;
 }
 
@@ -193,6 +197,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
     const summary: ThreadState['summary'] = { ref: null };
     const warmSummaries: ThreadState['warmSummaries'] = new Map();
     const idleCompacting: ThreadState['idleCompacting'] = { count: 0 };
+    const lastRequests: ThreadState['lastRequests'] = new Map();
     const registry = createRegistry();
     const memoryThread = isChiefMemoryThreadId(threadId);
     const buildToolsExtension = (connectorTools: RemoteToolDef[]) =>
@@ -300,6 +305,9 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
           mark: (name) => setup.mark(threadId, name),
           end: () => setup.end(threadId),
         },
+        (conversationId, messages) => {
+          lastRequests.set(Number(conversationId) as ConversationId, messages);
+        },
       ),
     ];
     for (const extension of extensions) registry.install(extension);
@@ -335,6 +343,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
       summary,
       warmSummaries,
       idleCompacting,
+      lastRequests,
       inputs,
       syncConnectorTools,
     };
@@ -441,7 +450,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
                 signal: shutdown.signal,
               },
               plan.cacheRetention,
-            )(view.messages);
+            )(summaryPrefix(state.lastRequests.get(conversation.id), view.messages));
             const newest = view.entries.at(-1);
             state.warmSummaries.set(conversation.id, {
               summary,
@@ -473,6 +482,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
           return 'failed';
         } finally {
           state.warmSummaries.delete(conversation.id);
+          state.lastRequests.delete(conversation.id);
         }
       };
       const settle = work().catch((error: unknown): IdleCompactionOutcome => {

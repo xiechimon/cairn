@@ -2,6 +2,7 @@ import {
   createAssistantMessageEventStream,
   fauxAssistantMessage,
   fauxProvider,
+  getSystemMessageText,
 } from '@earendil-works/pi-ai';
 import { and, eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -126,9 +127,9 @@ function recordingFaux() {
     models: [{ id: 'm', contextWindow: CONTEXT_WINDOW }],
     tokensPerSecond: 1e9,
   });
-  const calls: { messages: { content: unknown }[]; options: unknown }[] = [];
+  const calls: { messages: { role: string; content: unknown }[]; options: unknown }[] = [];
   faux.setResponses(
-    Array(40).fill((c: { messages: { content: unknown }[] }, o: unknown) => {
+    Array(40).fill((c: { messages: { role: string; content: unknown }[] }, o: unknown) => {
       calls.push({ messages: c.messages, options: o });
       return fauxAssistantMessage(
         isSummaryAsk(c.messages.at(-1)?.content) ? 'rolling summary' : 'answered',
@@ -253,6 +254,12 @@ describe('idle compaction policy', () => {
     expect(summaryOutputBudget(90_000, 200_000, 200)).toBe(1_024);
   });
 
+  it('replays the captured request and falls back to the conversation view', async () => {
+    const { summaryPrefix } = await policy();
+    expect(summaryPrefix(['captured'], ['view'])).toEqual(['captured']);
+    expect(summaryPrefix(undefined, ['view'])).toEqual(['view']);
+  });
+
   it('asks for the summary after the live context, so the provider reads that prefix', async () => {
     const { contextSummaryRequest } = await import('../../src/coordinator/runtime/compaction.js');
     const messages = [
@@ -280,6 +287,22 @@ describe('idle compaction in the running Coordinator', () => {
       expect(summaryCalls(calls)).toBe(1);
       const summaryCall = calls.find((call) => isSummaryAsk(call.messages.at(-1)?.content));
       expect(JSON.stringify(summaryCall?.messages)).toContain('earlier message 0.');
+      const lastTurn = calls
+        .filter(
+          (call) =>
+            !isSummaryAsk(call.messages.at(-1)?.content) &&
+            String(getSystemMessageText(call.messages[0] as never)).startsWith('<instructions>'),
+        )
+        .at(-1);
+      const promptOf = (messages: { role: string; content: unknown }[]) =>
+        messages.map((message) =>
+          message.role === 'system'
+            ? `system:${getSystemMessageText(message as never)}`
+            : `${message.role}:${JSON.stringify(message.content)}`,
+        );
+      expect(
+        promptOf(summaryCall?.messages.slice(0, lastTurn?.messages.length ?? 0) ?? []),
+      ).toEqual(promptOf(lastTurn?.messages ?? []));
       const options = summaryCall?.options as { cacheRetention?: string; maxTokens?: number };
       expect(options.cacheRetention).toBeUndefined();
       expect(options.maxTokens).toBeGreaterThan(1_024);
