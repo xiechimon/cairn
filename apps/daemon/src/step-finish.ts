@@ -138,15 +138,8 @@ export async function finishStepRun(input: StepFinishInput): Promise<void> {
     provider: input.provider,
     log: (message) => logger.step(message),
   });
-  const workLeftNoTrace =
-    !passState.sawChangeTool &&
-    (input.noRepoFilesBefore == null ||
-      !hasWorkspaceFileChanges(input.noRepoFilesBefore, input.cwd));
   const spokenQuota =
-    !workLeftNoTrace ||
-    passOutcome.stopped ||
-    passOutcome.quotaBlock !== null ||
-    passOutcome.lastError !== null
+    passOutcome.stopped || passOutcome.quotaBlock !== null || passOutcome.lastError !== null
       ? null
       : spokenQuotaBlock({ messages: transcript.messages(), provider: input.provider });
   if (spokenQuota !== null)

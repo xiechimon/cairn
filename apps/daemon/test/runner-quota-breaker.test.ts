@@ -23,6 +23,15 @@ const QUOTA_402 = '402: {"message":"当前分组额度已用尽，请充值后�
 const CAPACITY_429 =
   '429: Too Many Requests\nprovider response: POST http://relay/v1/messages -> 429 application/json (not an SSE stream); retry-after: 30; first bytes: "rate limited"';
 const RELAY_400 = '400: {"message":"Model does not support this protocol.","type":"server_error"}';
+const SPOKEN_QUOTA =
+  '近 7 天免费额度已用完，预计12月5日 04:20 恢复。开通订阅畅享更多额度。[开通豆包订阅](https://www.doubao.com/member/subscription)';
+
+function assistantText(text: string): StepEvent[] {
+  return [
+    { type: 'text_delta', text },
+    { type: 'message_end', message: { role: 'assistant', content: text, stopReason: 'stop' } },
+  ];
+}
 
 function captureLogger(): { logger: DaemonLogger; lines: string[] } {
   const lines: string[] = [];
@@ -312,5 +321,82 @@ describe('runner quota circuit breaker (#1261)', () => {
     ];
     const { client } = await runQuotaCase(script);
     expect(client.doneBodies[0]?.body.quotaBlock?.kind).toBe('quota');
+  });
+
+  test('Q8 a spoken quota notice after an earlier assistant reply still parks the step', async () => {
+    const script: StepEvent[] = [
+      ...sessionOpenEcho(),
+      ...assistantText('我先看一下现有的脚本。'),
+      ...assistantText(SPOKEN_QUOTA),
+      { type: 'done', usage: [] },
+    ];
+    const { client } = await runQuotaCase(script);
+    const block = client.doneBodies[0]?.body.quotaBlock;
+    expect(client.doneBodies[0]?.body.status).toBe('failed');
+    expect(block?.kind).toBe('quota');
+    expect(block?.retryAfterMs).toBeGreaterThan(4 * 24 * 3_600_000);
+    expect(block?.retryAfterMs).toBeLessThan(8 * 24 * 3_600_000);
+    expect(client.doneBodies[0]?.body.errorMessage).toBe(SPOKEN_QUOTA);
+  });
+
+  test('Q9 a spoken quota notice after read-only tool calls still parks the step', async () => {
+    const script: StepEvent[] = [
+      ...sessionOpenEcho(),
+      ...assistantText('先读一下配置。'),
+      {
+        type: 'toolcall_end',
+        call: { id: 'read-1', name: 'read', arguments: { path: 'a.md' }, result: 'ABC' },
+      },
+      ...assistantText(SPOKEN_QUOTA),
+      { type: 'done', usage: [] },
+    ];
+    const { client } = await runQuotaCase(script);
+    expect(client.doneBodies[0]?.body.quotaBlock?.kind).toBe('quota');
+  });
+
+  test('Q10 a spoken quota notice after a change tool still parks the step', async () => {
+    const script: StepEvent[] = [
+      ...sessionOpenEcho(),
+      {
+        type: 'toolcall_end',
+        call: { id: 'edit-1', name: 'edit', arguments: { path: 'a.md' }, result: 'ok' },
+      },
+      ...assistantText(SPOKEN_QUOTA),
+      { type: 'done', usage: [] },
+    ];
+    const { client } = await runQuotaCase(script);
+    expect(client.doneBodies[0]?.body.quotaBlock?.kind).toBe('quota');
+  });
+
+  test('Q11 a quota notice after a preamble inside the same assistant message parks the step', async () => {
+    const preamble =
+      '我先看一下现有的脚本、配置文件、测试和文档，确认当前的实现方式，再决定接下来怎么改；这一步不会改动任何文件，也不会提交。';
+    const script: StepEvent[] = [
+      ...sessionOpenEcho(),
+      ...assistantText(`${preamble}\n${SPOKEN_QUOTA}`),
+      { type: 'done', usage: [] },
+    ];
+    const { client } = await runQuotaCase(script);
+    expect(client.doneBodies[0]?.body.quotaBlock?.kind).toBe('quota');
+  });
+
+  test('Q12 a delivered report that mentions quota is still not a hold', async () => {
+    const report = [
+      '## 本期经营复盘',
+      '',
+      '本季度免费额度已用完，团队共用一份订阅，付费额度按席位结算。',
+      '',
+      '- 收入同比 +12%',
+      '- 结论：毛利继续改善',
+    ].join('\n');
+    const script: StepEvent[] = [
+      ...sessionOpenEcho(),
+      ...assistantText('先把结论汇总一下。'),
+      ...assistantText(report),
+      { type: 'done', usage: [] },
+    ];
+    const { client } = await runQuotaCase(script);
+    expect(client.doneBodies[0]?.body.quotaBlock).toBeUndefined();
+    expect(client.doneBodies[0]?.body.status).toBe('success');
   });
 });

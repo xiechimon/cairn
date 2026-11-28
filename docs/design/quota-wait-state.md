@@ -8,7 +8,7 @@ The user needs no account, key or setting for this: the quota report comes from 
 
 ## Scope
 
-1. A run that ends by printing the provider's quota notice ends as a quota/capacity hold: the step goes `waiting_quota` with the notice as its reason, the task stays `building`, and no "not delivered" question reaches the Coordinator. The notice counts only when the run is otherwise clean — no runtime error, no change tool, no workspace file change — it is the agent's only spoken message, and it states when quota returns; a run that delivered work, answered about quotas, or only said quota is out keeps today's outcome.
+1. A run that ends by printing the provider's quota notice ends as a quota/capacity hold: the step goes `waiting_quota` with the notice as its reason, the task stays `building`, and no "not delivered" question reaches the Coordinator. The notice counts when it is the run's last assistant text, is shaped like a runtime notice, and states when quota returns; earlier text, read-only tool calls and changed files do not disqualify it, and a run that delivered a report or whose last message is an ordinary answer about quotas keeps today's outcome.
 2. The provider's stated resume time is parsed from the notice, Chinese dates included (`近 7 天免费额度已用完，预计12月5日 04:20 恢复`), read as Beijing time whenever the notice states a Chinese date and rolled into the next year for a January date stated in December; the step is then probed at that time instead of the exponential cap. A date beyond 31 days is not claimed, and a runtime error without a time keeps today's exponential probe.
 3. The task row (tasks list and channel rows), the thread state, the task-detail line and the board banner say when quota returns: `等待额度 · 12月5日 04:20 恢复`, with the date shown only when the time is not today and formatted in the UI language, and `立即重试` stays the row action. When several lanes wait at once the banner names the earliest resume instead of claiming all of them resume at that time.
 4. A quota-held step whose routing rule has a fallback chain continues on the next connected model through the existing `planModelFallback` path, the thread keeps `已换备用模型：… 改用 … 继续运行。`, and the `model_fallback` notification fires; only a step with nothing left in the chain waits.
@@ -25,7 +25,7 @@ Behaviour that stays as it is: a quota notice that arrives while the run was sti
 | A runtime error carries a quota notice with no resume time | Hold with today's exponential probe, row reads `等待额度 · 恢复后自动继续` | `apps/server/test/quota-wait.test.ts` (W8), `apps/web/test/quota-resume-copy.test.ts` | this change |
 | The stated date is beyond the 31-day cap | Hold keeps the exponential probe instead of claiming a date it cannot reach | `packages/shared/test/task-failure.test.ts` | this change |
 | The run ends with a normal answer, a report that mentions quota, or a short answer about balances, limits or quota | No hold: unchanged success path, no `等待额度` | `apps/daemon/test/step-spoken-quota.test.ts` | this change |
-| The run changed files or already spoke before quoting the notice | No hold: the delivered outcome stands | `apps/daemon/test/step-finish-spoken-quota.test.ts` | this change |
+| The run wrote text, called tools or changed files before quoting the notice | Hold: earlier output does not disqualify the notice, and the changes are preserved for the resumed run | `apps/daemon/test/runner-quota-breaker.test.ts` (Q8–Q11), `apps/daemon/test/step-finish-spoken-quota.test.ts` | 2026-11-29 follow-up |
 | A quota-held step has a second connected model | Step re-queued on it, thread note names both models, `model_fallback` notification | `apps/server/test/model-fallback.test.ts` (X1, X1b) | this change |
 | A quota-held step's chain is exhausted | Step stays `waiting_quota`, row reads the resume time, `立即重试` still offered | `apps/server/test/model-fallback.test.ts` (X2, existing), `apps/server/test/tier-routing.test.ts` (existing) | this change |
 | An English task request lands in a Chinese conversation (event turn) | Coordinator replies in Chinese | `apps/server/test/coordinator-reply-language.test.ts` | this change |
@@ -42,6 +42,10 @@ Behaviour that stays as it is: a quota notice that arrives while the run was sti
 - Auto-retry scheduling for a quota-held step on a different machine; the fallback chain is the takeover mechanism.
 - Rewriting the Coordinator system prompt; the language comes from the turn data.
 - A provider adapter that reports quota as a typed runtime error; the spoken notice is what Doubao emits today.
+
+## Follow-up, 2026-11-29
+
+The first version only read a quota notice when it was the run's only assistant text, so a run that printed a line before the notice fell through to the "not delivered" question. Detection now reads the run's last assistant text and looks for the notice anywhere in it, so a quota-out after text, read-only tool calls or changed files parks the step; the notice must still be short, free of headings and state a resume time, so a delivered report or an ordinary answer about quotas is not a hold.
 
 ## Review
 

@@ -81,11 +81,39 @@ describe('spokenQuotaBlock: a run that ends by relaying the provider quota notic
     }
   });
 
-  test('a run that already spoke keeps its own answer, not a hold', () => {
+  test('a quota notice after the agent already spoke still parks the run', () => {
+    const now = Date.UTC(2026, 10, 28, 7, 23, 0);
     const block = spokenQuotaBlock({
       messages: [assistant('先看一下现有的脚本。'), assistant(DOUBAO_NOTICE)],
       provider: PROVIDER,
+      now,
     });
-    expect(block).toBeNull();
+    expect(block?.kind).toBe('quota');
+    expect(block?.retryAfterMs).toBe(Date.UTC(2026, 11, 4, 20, 20, 0) - now);
+  });
+
+  test('a preamble before the notice inside one message still parks the run', () => {
+    const now = Date.UTC(2026, 10, 28, 7, 23, 0);
+    const preamble =
+      '我先看一下现有的脚本、配置文件、测试和文档，确认当前的实现方式，再决定接下来怎么改；这一步不会改动任何文件，也不会提交。';
+    const block = spokenQuotaBlock({
+      messages: [assistant(`${preamble}\n${DOUBAO_NOTICE}`)],
+      provider: PROVIDER,
+      now,
+    });
+    expect(block?.kind).toBe('quota');
+    expect(block?.retryAfterMs).toBe(Date.UTC(2026, 11, 4, 20, 20, 0) - now);
+  });
+
+  test('a normal answer after an earlier quota-like sentence is not a hold', () => {
+    expect(
+      spokenQuotaBlock({
+        messages: [
+          assistant(DOUBAO_NOTICE),
+          assistant('已经把这周的排期整理成 docs/schedule.md 了。'),
+        ],
+        provider: PROVIDER,
+      }),
+    ).toBeNull();
   });
 });

@@ -109,7 +109,7 @@ class FakeClient implements MachineApi {
   }
 }
 
-async function run(notices: (opts: SessionOpts) => void) {
+async function run(notices: (opts: SessionOpts) => void, firstText?: string) {
   const home = testTempDir('cairn-runner-rate-');
   const paths = statePaths(home, join(home, 'workspaces'));
   const client = new FakeClient();
@@ -150,6 +150,12 @@ async function run(notices: (opts: SessionOpts) => void) {
       return {
         sessionId: 'sess-rate',
         events: (async function* () {
+          if (firstText !== undefined) {
+            yield {
+              type: 'message_end',
+              message: { role: 'assistant', content: firstText, stopReason: 'stop' },
+            };
+          }
           notices(opts);
           if (stopped) return;
           const done: StepEvent = { type: 'done', usage: [] };
@@ -229,5 +235,22 @@ describe('runner claude rate limit (#1852)', () => {
     });
     expect(client.doneBodies[0]?.quotaBlock?.reason).toContain('five_hour');
     expect(client.doneBodies[0]?.quotaBlock?.retryAfterMs).toBeGreaterThan(60 * 60 * 1000);
+  });
+
+  test('rejected after the assistant already spoke still parks the step', async () => {
+    const resetsAt = Math.floor((Date.now() + 2 * 60 * 60 * 1000) / 1000);
+    const client = await run((opts) => {
+      opts.onClaudeRateLimit?.({
+        status: 'rejected',
+        rateLimitType: 'five_hour',
+        utilization: 1,
+        resetsAt,
+      });
+    }, '先看一下现有的脚本。');
+    expect(client.doneBodies[0]?.status).toBe('failed');
+    expect(client.doneBodies[0]?.quotaBlock).toMatchObject({
+      kind: 'quota',
+      providerId: 'claude-code',
+    });
   });
 });

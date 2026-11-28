@@ -162,15 +162,15 @@ describe('finishStepRun: a quota notice spoken by the agent ends the step as a q
     expect(block?.retryAfterMs).toBeLessThan(8 * 24 * 3_600_000);
   });
 
-  test('a run that changed files keeps its delivered outcome', async () => {
+  test('a run that changed files before the quota notice still parks', async () => {
     const sent = await run([spoken(DOUBAO_NOTICE)], { sawChangeTool: true });
-    expect(sent?.quotaBlock).toBeNull();
-    expect(sent?.lastError).toBeNull();
+    expect(sent?.quotaBlock).toMatchObject({ kind: 'quota', providerId: 'doubao' });
+    expect(sent?.lastError).toBe(DOUBAO_NOTICE);
   });
 
-  test('a run that already answered keeps its own reply', async () => {
+  test('a quota notice after the agent already answered still parks', async () => {
     const sent = await run([spoken('先看一下现有的脚本。'), spoken(DOUBAO_NOTICE)]);
-    expect(sent?.quotaBlock).toBeNull();
-    expect(sent?.lastError).toBeNull();
+    expect(sent?.quotaBlock).toMatchObject({ kind: 'quota', providerId: 'doubao' });
+    expect(sent?.lastError).toBe(DOUBAO_NOTICE);
   });
 });
