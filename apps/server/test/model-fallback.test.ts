@@ -115,6 +115,33 @@ async function setupWorld(
   return { s, token, projectId, todoId };
 }
 
+function pickTaskModel(
+  w: World,
+  model: { provider: string; modelId: string; thinkingLevel: null },
+): void {
+  w.s.db
+    .update(todoTable)
+    .set({
+      request: {
+        segments: [
+          {
+            source: { kind: 'chat', threadId: 'thread-1', messageId: 'message-1', span: 'whole' },
+            author: 'owner',
+            sourceRef: null,
+            text: '写一行探针',
+          },
+        ],
+        siblings: [],
+        difficulty: 'standard',
+        titleSource: 'owner',
+        titleSourceRef: null,
+        model,
+      },
+    })
+    .where(eq(todoTable.id, w.todoId))
+    .run();
+}
+
 async function startBuild(w: World, withPlan = false): Promise<string> {
   if (withPlan) return startLegacyBuild(w.s, w.todoId, { withPlan: true });
   const res = await call(w.s.app, 'POST', `/api/projects/${w.projectId}/builds`, {
@@ -344,6 +371,65 @@ describe('model fallback chain (#1493)', () => {
     const c = await claim(w);
     await done(w, c.stepId, quotaDone('relay-a'));
     const row = stepRow(w, c.stepId);
+    expect(row.status).toBe('waiting_quota');
+    expect(row.fallback).toBeNull();
+  });
+
+  test('X5: a task whose model was picked explicitly continues on another connected model', async () => {
+    const w = await setupWorld(null);
+    w.s.db
+      .update(providerTable)
+      .set({ models: [{ id: 'model-a', name: 'model-a' }] })
+      .where(eq(providerTable.providerId, 'relay-a'))
+      .run();
+    insertProvider(w.s, 'relay-b');
+    pickTaskModel(w, { provider: 'relay-a', modelId: 'model-a', thinkingLevel: null });
+    const buildId = await startBuild(w);
+    const first = await claim(w);
+    expect(first.provider).toBe('relay-a');
+    expect(first.modelId).toBe('model-a');
+    await done(w, first.stepId, {
+      status: 'failed',
+      errorMessage: 'Reached free model rate limit. Please switch to a different model.',
+      quotaBlock: {
+        kind: 'capacity',
+        providerId: 'relay-a',
+        reason: 'Reached free model rate limit',
+      },
+    });
+    const row = stepRow(w, first.stepId);
+    expect(row.status).toBe('pending');
+    expect(row.fallback?.model).toEqual({ provider: 'relay-b', modelId: 'm' });
+    const again = await claim(w);
+    expect(again.provider).toBe('relay-b');
+    const notif = w.s.db
+      .select()
+      .from(notificationTable)
+      .where(eq(notificationTable.type, 'model_fallback'))
+      .all();
+    expect(notif).toHaveLength(1);
+    expect(notif[0]?.snippet).toContain('relay-a/model-a');
+    expect(notif[0]?.snippet).toContain('relay-b/m');
+    const notices = w.s.db
+      .select()
+      .from(messageTable)
+      .where(and(eq(messageTable.conversationId, buildId), eq(messageTable.role, 'system')))
+      .all()
+      .map((m) => String(m.content))
+      .filter((c) => c.includes('model_fallback_capacity'));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain('relay-a/model-a');
+    expect(notices[0]).toContain('relay-b/m');
+  });
+
+  test('X5b: an explicitly empty backup list on the route still parks the picked model', async () => {
+    const w = await setupWorld([]);
+    insertProvider(w.s, 'relay-b');
+    pickTaskModel(w, { provider: 'relay-a', modelId: 'model-a', thinkingLevel: null });
+    await startBuild(w);
+    const first = await claim(w);
+    await done(w, first.stepId, quotaDone('relay-a'));
+    const row = stepRow(w, first.stepId);
     expect(row.status).toBe('waiting_quota');
     expect(row.fallback).toBeNull();
   });

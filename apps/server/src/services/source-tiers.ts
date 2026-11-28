@@ -348,6 +348,7 @@ export function tierFallbackChain(
   sources: readonly ConnectedTierSource[],
   difficulty: Difficulty,
   explicitFallbacks: readonly ModelRef[] | null | undefined,
+  exclude: ModelRef | null = null,
 ): ModelRef[] {
   const out: ModelRef[] = [];
   const seen = new Set<string>();
@@ -360,9 +361,14 @@ export function tierFallbackChain(
   for (const ref of explicitFallbacks ?? []) push(ref);
   const [primary, ...rest] = sources;
   if (primary !== undefined) {
-    for (const modelId of tierFallbackOrder(primary.tiers, difficulty).slice(1)) {
-      push({ provider: primary.provider, modelId });
-    }
+    const order = tierFallbackOrder(primary.tiers, difficulty);
+    const ids =
+      exclude === null
+        ? order.slice(1)
+        : order.filter(
+            (modelId) => primary.provider !== exclude.provider || modelId !== exclude.modelId,
+          );
+    for (const modelId of ids) push({ provider: primary.provider, modelId });
   }
   for (const source of rest) {
     for (const modelId of tierFallbackOrder(source.tiers, difficulty)) {

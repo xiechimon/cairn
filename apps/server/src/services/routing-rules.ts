@@ -1,6 +1,7 @@
 import {
   CODEX_MODEL,
   type CoordinatorDefault,
+  classifyDifficulty,
   DEFAULT_ANTIGRAVITY_MODELS,
   DEFAULT_DEVIN_MODELS,
   devinSweVariant,
@@ -95,6 +96,8 @@ export interface RoutedTodo {
   sourceRef?: string | null;
   routeOverride?: RouteOverride | null;
   request?: TaskRequest | null;
+  title?: string;
+  spec?: string;
 }
 
 const USE_DISPLAY_NAMES: Record<RouteUse, string> = {
@@ -591,8 +594,20 @@ export function profileForStep(
   if (base === null) return null;
   const route = routeForStep(db, todoRow, kind);
   if (route?.use !== 'session' || !isSessionStepKind(kind)) return base;
-  if (taskModelChoice(todoRow) !== null) return base;
   const sources = listConnectedTierSources(db, todoRow.teamId, base.provider, base.modelId);
+  const difficulty = classifyDifficulty({
+    title: todoRow.title ?? '',
+    spec: todoRow.spec ?? null,
+    request: todoRow.request ?? null,
+  });
+  if (taskModelChoice(todoRow) !== null) {
+    if (base.fallbackModels !== null) return base;
+    const fallbackModels = tierFallbackChain(sources, difficulty, null, {
+      provider: base.provider ?? '',
+      modelId: base.modelId ?? '',
+    });
+    return fallbackModels.length > 0 ? { ...base, fallbackModels } : base;
+  }
   const stepProject =
     todoRow.projectId == null
       ? undefined

@@ -817,8 +817,8 @@ describe('Coordinator difficulty and fallback lifecycle', () => {
         },
       }),
     );
-    const notEscaped = await claim(w);
-    expect(notEscaped).toBeNull();
+    const advancedPastStale = await claim(w);
+    expect(advancedPastStale?.agent).toMatchObject({ provider: 'tiered', modelId: 'm-fast' });
 
     await expect(
       relayTool(w, 'update_todo', {
