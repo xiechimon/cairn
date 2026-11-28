@@ -92,6 +92,12 @@ describe('51-vocabulary relay execution surface (02 section 4.3)', () => {
     ]);
   });
 
+  test('memory writes are replay-safe so a relay timeout retries instead of reporting a lost write', () => {
+    for (const name of ['save_memory', 'update_memory', 'delete_memory']) {
+      expect(CHIEF_REMOTE_TOOLS.find((tool) => tool.name === name)?.replaySafe).toBe(true);
+    }
+  });
+
   test('read-tool replaySafe flags match execution (sampled projects/todos/machines/models)', async () => {
     for (const name of ['projects', 'todos', 'machines', 'models']) {
       const def = CHIEF_REMOTE_TOOLS.find((t) => t.name === name)!;

@@ -7,6 +7,7 @@ export const ASK_KEEP_ALIVE_INTERVAL_MS = 30_000;
 export interface AskChannelOptions {
   client: Pick<MachineApi, 'askUser' | 'steerAck'>;
   stepId: string;
+  parkMs?: number;
   log: (message: string) => void;
 }
 
@@ -26,7 +27,7 @@ export class AskChannel {
   }
 
   async ask(params: Record<string, unknown>): Promise<string> {
-    const { client, stepId } = this.options;
+    const { client, stepId, parkMs } = this.options;
     if (client.askUser === undefined) throw new Error('ask channel unavailable');
     const requestId = `ask-${randomUUID()}`;
     const keepAliveTimer = setInterval(() => this.keepAlive?.(), ASK_KEEP_ALIVE_INTERVAL_MS);
@@ -39,7 +40,10 @@ export class AskChannel {
           questions: (params.questions ?? []) as MachineAskBody['questions'],
           ...(typeof params.provenance === 'string' ? { provenance: params.provenance } : {}),
         },
-        { signal: this.abortController.signal },
+        {
+          signal: this.abortController.signal,
+          ...(parkMs !== undefined ? { parkMs } : {}),
+        },
       );
       if (response.status === 'answered' && !this.abortController.signal.aborted) {
         this.answeredPolls.add(requestId);

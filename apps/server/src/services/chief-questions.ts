@@ -1,4 +1,5 @@
 import {
+  ASK_PARK_MS,
   ASK_USER_QUESTION_KIND,
   type AskUserAnswer,
   type AskUserQuestion,
@@ -44,7 +45,7 @@ export interface ChiefQuestionDeps extends CommitEffects {
 
 export const ASK_HOLD_MS = 70_000;
 
-export const ASK_PARK_MS = ASK_HOLD_MS;
+export { ASK_PARK_MS };
 
 const ASK_POLL_MS = 400;
 
@@ -123,9 +124,16 @@ export function announceQuestion(
 
 export async function holdForQuestion(
   deps: ChiefQuestionDeps,
-  input: { threadId: string; requestId: string; holdMs: number; signal?: AbortSignal },
+  input: {
+    threadId: string;
+    requestId: string;
+    holdMs: number;
+    parkMs?: number;
+    signal?: AbortSignal;
+  },
 ): Promise<AskUserQuestionContent | null> {
   const deadline = Date.now() + Math.max(0, input.holdMs);
+  const parkMs = input.parkMs ?? ASK_PARK_MS;
   const askedAt = questionAskedAt(deps.db, input.threadId, input.requestId);
   for (;;) {
     if (input.signal?.aborted === true) return null;
@@ -134,7 +142,7 @@ export async function holdForQuestion(
     if (content.parkedAt !== undefined) return parkedReply(content);
     if (
       askedAt !== null &&
-      (Date.now() - askedAt >= ASK_PARK_MS || ownerSpokeSince(deps.db, input.threadId, askedAt))
+      (Date.now() - askedAt >= parkMs || ownerSpokeSince(deps.db, input.threadId, askedAt))
     ) {
       const parked: AskUserQuestionContent = { ...content, parkedAt: Date.now() };
       writeQuestion(deps.db, input.threadId, input.requestId, parked, askedAt);

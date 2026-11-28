@@ -132,7 +132,7 @@ describe('48-item vocabulary', () => {
     expect(CHIEF_TOOL_CATEGORIES.private).toHaveLength(11);
   });
 
-  it('read side all replaySafe (bundle extraction: read tools carry a retry budget, r5 §3.1); write side not marked', () => {
+  it('read side and memory writes are replaySafe (retry budget); other writes are not marked', () => {
     for (const name of CHIEF_TOOL_CATEGORIES.read) {
       expect(CHIEF_REMOTE_TOOLS.find((t) => t.name === name)?.replaySafe, name).toBe(true);
     }
@@ -141,7 +141,9 @@ describe('48-item vocabulary', () => {
     }
     expect(CHIEF_REMOTE_TOOLS.find((t) => t.name === 'memories')?.replaySafe).toBe(true);
     expect(CHIEF_REMOTE_TOOLS.find((t) => t.name === 'wakes')?.replaySafe).toBe(true);
-    expect(CHIEF_REMOTE_TOOLS.find((t) => t.name === 'save_memory')?.replaySafe).toBeUndefined();
+    for (const name of ['save_memory', 'update_memory', 'delete_memory']) {
+      expect(CHIEF_REMOTE_TOOLS.find((t) => t.name === name)?.replaySafe, name).toBe(true);
+    }
   });
 
   it('every entry passes remoteToolDefSchema (bundle shape name/label/description/parameters/replaySafe)', () => {

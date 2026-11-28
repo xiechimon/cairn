@@ -104,18 +104,19 @@ export async function askWorkerQuestion(
   deps: TodoDeps,
   row: StepRow,
   body: MachineAskBody,
-  opts: { holdMs: number; signal?: AbortSignal },
+  opts: { holdMs: number; parkMs?: number; signal?: AbortSignal },
 ): Promise<MachineAskResponse> {
   if (row.status !== 'claimed') throw new HttpError(409, 'ask_user requires a claimed step');
   const { content: first, askedAt } = openQuestion(deps, row, body);
   const deadline = Date.now() + Math.max(0, opts.holdMs);
+  const parkMs = opts.parkMs ?? ASK_PARK_MS;
   let content = first;
   for (;;) {
     if (content.status !== 'pending') return responseOf(body.requestId, content);
     if (content.parkedAt !== undefined) {
       return responseOf(body.requestId, parkedReply(content));
     }
-    if (Date.now() - askedAt >= ASK_PARK_MS) {
+    if (Date.now() - askedAt >= parkMs) {
       const parked: AskUserQuestionContent = { ...content, parkedAt: Date.now() };
       updateWorkerQuestion(deps, row.buildId, body.requestId, parked, askedAt);
       return responseOf(body.requestId, parkedReply(parked));

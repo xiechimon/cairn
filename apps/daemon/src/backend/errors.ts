@@ -12,6 +12,13 @@ export const MISSING_HOST_TOOL = {
     /unknown tool|no such tool/i.test(text) || TOOL_NOT_FOUND.test(text),
 };
 
+const SESSION_NOT_RESUMABLE_TEXT =
+  /history[- ]only|no such session|unknown session|session\b[^\n]{0,80}\b(?:not found|does not exist|no longer exists|expired)\b/i;
+
+export function isSessionNotResumableError(text: string): boolean {
+  return SESSION_NOT_RESUMABLE_TEXT.test(text);
+}
+
 export class SessionNotResumableError extends Error {
   constructor(sessionId: string, detail?: string) {
     super(

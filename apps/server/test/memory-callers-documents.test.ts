@@ -116,6 +116,131 @@ test.each(paths)('section 4 %s document mutations', async (path) => {
   expect(restored.baseVersion).not.toBe(created.baseVersion);
 });
 
+test.each(paths)(
+  'a retried %s memory mutation reports the write that already happened',
+  async (path) => {
+    const file = `retry-${path}.md`;
+    const created = (await call(path, 'save_memory', {
+      scope: 'team',
+      file,
+      content: 'alpha',
+    })) as Document;
+    const savedAgain = (await call(path, 'save_memory', {
+      scope: 'team',
+      file,
+      content: 'alpha',
+    })) as Document;
+    expect(savedAgain.id).toBe(created.id);
+    expect(savedAgain.baseVersion).toBe(created.baseVersion);
+
+    const updated = (await call(path, 'update_memory', {
+      scope: 'team',
+      file,
+      baseVersion: created.baseVersion,
+      content: 'beta',
+    })) as Document;
+    const updatedAgain = (await call(path, 'update_memory', {
+      scope: 'team',
+      file,
+      baseVersion: created.baseVersion,
+      content: 'beta',
+    })) as Document;
+    expect(updatedAgain.id).toBe(updated.id);
+    expect(updatedAgain.content).toBe('beta');
+
+    const edited = (await call(path, 'update_memory', {
+      scope: 'team',
+      file,
+      baseVersion: updated.baseVersion,
+      old_str: 'beta',
+      new_str: 'gamma',
+    })) as Document;
+    const editedAgain = (await call(path, 'update_memory', {
+      scope: 'team',
+      file,
+      baseVersion: updated.baseVersion,
+      old_str: 'beta',
+      new_str: 'gamma',
+    })) as Document;
+    expect(editedAgain.id).toBe(edited.id);
+    expect(editedAgain.content).toBe('gamma');
+
+    const deleted = (await call(path, 'delete_memory', {
+      scope: 'team',
+      file,
+      baseVersion: edited.baseVersion,
+    })) as Document & { deleted: boolean };
+    expect(deleted.deleted).toBe(true);
+    const deletedAgain = (await call(path, 'delete_memory', {
+      scope: 'team',
+      file,
+      baseVersion: edited.baseVersion,
+    })) as Document & { deleted: boolean };
+    expect(deletedAgain.deleted).toBe(true);
+
+    await expect(
+      call(path, 'save_memory', { scope: 'team', file, content: 'other' }),
+    ).rejects.toMatchObject({
+      status: 409,
+    });
+  },
+);
+
+test.each(paths)('an append-style edit replays from its receipt (%s)', async (path) => {
+  const file = `append-${path}.md`;
+  const created = (await call(path, 'save_memory', {
+    scope: 'team',
+    file,
+    content: 'alpha',
+  })) as Document;
+  const appended = (await call(path, 'update_memory', {
+    scope: 'team',
+    file,
+    baseVersion: created.baseVersion,
+    old_str: 'alpha',
+    new_str: 'alpha plus',
+  })) as Document;
+  expect(appended.content).toBe('alpha plus');
+  const replayed = (await call(path, 'update_memory', {
+    scope: 'team',
+    file,
+    baseVersion: created.baseVersion,
+    old_str: 'alpha',
+    new_str: 'alpha plus',
+  })) as Document;
+  expect(replayed.id).toBe(appended.id);
+  expect(replayed.content).toBe('alpha plus');
+});
+
+test.each(paths)(
+  'a stale edit whose text another writer changed is not reported as saved (%s)',
+  async (path) => {
+    const file = `changed-${path}.md`;
+    const created = (await call(path, 'save_memory', {
+      scope: 'team',
+      file,
+      content: 'alpha beta',
+    })) as Document;
+    await call(path, 'update_memory', {
+      scope: 'team',
+      file,
+      baseVersion: created.baseVersion,
+      content: 'alpha gamma',
+    });
+    await expect(
+      call(path, 'update_memory', {
+        scope: 'team',
+        file,
+        baseVersion: created.baseVersion,
+        old_str: 'beta',
+        new_str: 'gamma',
+      }),
+    ).rejects.toThrow();
+    const after = (await call(path, 'memories', { scope: 'team', file })) as Document;
+    expect(after.content).toBe('alpha gamma');
+  },
+);
+
 test('section 4 memories lists indexes and first lines, searches, and pages escaped UTF-8 under the tool cap', async () => {
   await relay('save_memory', {
     scope: H.projectId,

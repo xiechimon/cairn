@@ -109,10 +109,11 @@ async function makeWorld(): Promise<World> {
 async function machineAsk(
   w: World,
   requestId: string,
-  opts: { holdMs?: number; questions?: AskUserQuestion[] } = {},
+  opts: { holdMs?: number; parkMs?: number; questions?: AskUserQuestion[] } = {},
 ): Promise<{ status: number; body: MachineAskResponse | { error?: string } }> {
   const holdMs = opts.holdMs ?? 0;
-  const res = await call(w.s.app, 'POST', `/api/machine/ask/${w.stepId}?holdMs=${holdMs}`, {
+  const park = opts.parkMs === undefined ? '' : `&parkMs=${opts.parkMs}`;
+  const res = await call(w.s.app, 'POST', `/api/machine/ask/${w.stepId}?holdMs=${holdMs}${park}`, {
     cred: w.machineToken,
     body: { requestId, questions: opts.questions ?? QUESTIONS },
   });
@@ -513,6 +514,34 @@ describe('#1049 question line lifecycle (createOrGet / answer / cancel / wrap-up
       body: { requestId: 'ask-12345678-0000-0000-0000-000000000000', questions: QUESTIONS },
     });
     expect(missing.status).toBe(404);
+  });
+
+  test('a runtime park budget parks the card before that runtime tool timeout', async () => {
+    const w = await makeWorld();
+    const requestId = 'ask-aaaaaaaa-bbbb-cccc-dddd-000000000001';
+    await machineAsk(w, requestId, { holdMs: 0 });
+    w.s.db
+      .update(chiefMessage)
+      .set({ createdAt: Date.now() - 60_000 })
+      .where(eq(chiefMessage.threadId, w.threadId))
+      .run();
+    w.s.db
+      .update(chiefMessage)
+      .set({ createdAt: Date.now() - 46_000 })
+      .where(eq(chiefMessage.id, requestId))
+      .run();
+    const stillHeld = await machineAsk(w, requestId, { holdMs: 0 });
+    expect((stillHeld.body as MachineAskResponse).status).toBe('pending');
+    const parked = (await machineAsk(w, requestId, { holdMs: 0, parkMs: 45_000 }))
+      .body as MachineAskResponse;
+    expect(parked.status).toBe('cancelled');
+    expect(parked.reason).toContain('用户还没有回答');
+    const stored = JSON.parse(
+      (w.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, requestId)).get()
+        ?.content as string) ?? '{}',
+    ) as { status: string; parkedAt?: number };
+    expect(stored.status).toBe('pending');
+    expect(typeof stored.parkedAt).toBe('number');
   });
 
   test('constant pinned values: hold 70s (same family as the ~75s claim cadence)', () => {

@@ -12,6 +12,7 @@ import type {
   WorktreeOps,
 } from '@cairn/shared';
 import {
+  askParkMsForRuntime,
   isBuildStepKind,
   mcpConnectorSecretValues,
   PLAN_FILE_NAME,
@@ -540,7 +541,12 @@ async function runClaimedStep(
   } = tooling;
   const localToolDefs = localTools.tools;
   if (deliveryPrompt !== null) deliveryPrompt = localTools.dispatch(deliveryPrompt);
-  const askChannel = new AskChannel({ client, stepId, log: (message) => logger.step(message) });
+  const askChannel = new AskChannel({
+    client,
+    stepId,
+    parkMs: askParkMsForRuntime(runtimeId),
+    log: (message) => logger.step(message),
+  });
   const telemetry =
     deps.otel != null
       ? deps.otel.contextFor(claimed.step.buildId, stepId, claimed.step.kind)

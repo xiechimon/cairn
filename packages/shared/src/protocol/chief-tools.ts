@@ -318,17 +318,20 @@ export const WORKER_MEMORY_REMOTE_TOOLS: readonly RemoteToolDef[] = [
     name: 'save_memory',
     description: `Create a searchable memory file in the scope (read on demand, not auto-loaded on future turns). Only MEMORY.md is always loaded; put rules that must apply on future turns in MEMORY.md (or link this file from MEMORY.md) with update_memory. Never overwrites: an occupied name returns 409. MEMORY.md is reserved; edit it with update_memory. There is no file count or content length limit. ${MEMORY_WRITE_CRITERION}`,
     parameters: memoryParameters(memoryToolParamsSchemas.save_memory),
+    replaySafe: true,
   },
   {
     name: 'update_memory',
     description: `Edit a memory document directly using its current baseVersion from memories. Supply content or one unique verbatim old_str and new_str; optionally renameTo or moveTo. restoreVersion selects a retained version id and restores it as a new version using the current live or deleted revision. Missing base returns 400, stale base or occupied destination returns 409. MEMORY.md cannot move or rename. Keep MEMORY.md to short one-line entries, move detail into files, and merge or drop stale lines. A long index write succeeds with a tidy reminder. GitHub issue fence text is rejected. ${MEMORY_WRITE_CRITERION}`,
     parameters: memoryParameters(memoryToolParamsSchemas.update_memory),
+    replaySafe: true,
   },
   {
     name: 'delete_memory',
     description:
       'Soft delete a memory file, retaining versions for restoreVersion. Requires its current baseVersion. MEMORY.md cannot be deleted; empty it with update_memory.',
     parameters: memoryParameters(memoryToolParamsSchemas.delete_memory),
+    replaySafe: true,
   },
   {
     name: 'memories',

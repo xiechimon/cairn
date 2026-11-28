@@ -53,6 +53,7 @@ function harness(
     },
     setImageSupport: () => {},
     retryWithoutImages: async () => false,
+    retryFreshSessionAfter: () => false,
   };
   const input: StepPassLoopInput = {
     stepId: 's1',
@@ -183,6 +184,57 @@ describe('runStepPasses', () => {
     expect(result.provider).toBe(amended);
     expect(h.input.sessionOpts.provider).toBe(amended);
     expect(h.opened).toHaveLength(2);
+  });
+
+  test('a history-only session failure opens a fresh session once and finishes the turn', async () => {
+    let resets = 0;
+    const h = harness([
+      sessionHandle('sess-1', [failure('session is history-only')]),
+      sessionHandle('sess-2', [done]),
+    ]);
+    (
+      h.input.opener as unknown as { retryFreshSessionAfter: (text: string) => boolean }
+    ).retryFreshSessionAfter = () => {
+      resets += 1;
+      return resets === 1;
+    };
+    const result = await runStepPasses(h.input);
+    expect(result.openError).toBeNull();
+    expect(resets).toBe(1);
+    expect(h.opened).toHaveLength(2);
+    expect(h.input.passState.sawDone).toBe(true);
+  }, 10_000);
+
+  test('a tool error that mentions a missing session does not replace the session', async () => {
+    let resets = 0;
+    const h = harness(
+      [
+        sessionHandle('sess-1', [
+          {
+            type: 'toolcall_end',
+            call: { id: 't1', name: 'bash', result: 'session not found', isError: true },
+          } as unknown as StepEvent,
+        ]),
+      ],
+      {
+        client: { tool: async () => {} } as unknown as StepPassLoopInput['client'],
+        stream: {
+          segments: { seal: async () => {} },
+          discardAttempt: () => {},
+          flushDeltas: () => {},
+        } as unknown as StepPassLoopInput['stream'],
+        transcript: { upsert: () => {} } as unknown as StepPassLoopInput['transcript'],
+      },
+    );
+    (
+      h.input.opener as unknown as { retryFreshSessionAfter: (text: string) => Promise<boolean> }
+    ).retryFreshSessionAfter = async () => {
+      resets += 1;
+      return true;
+    };
+    await runStepPasses(h.input);
+    expect(resets).toBe(0);
+    expect(h.opened).toHaveLength(1);
   });
 
   test('transitions activity from starting to awaiting_model as soon as session opens', async () => {

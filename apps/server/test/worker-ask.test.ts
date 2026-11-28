@@ -252,6 +252,38 @@ describe('worker ask_user on a session step', () => {
     );
   });
 
+  test('a runtime park budget parks a worker question before that runtime tool timeout', async () => {
+    const { todoId, stepRow } = startSession();
+    H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
+    const claimed = claim(stepRow.id);
+    await askWorkerQuestion(
+      deps(),
+      claimed,
+      { requestId: REQUEST, questions: QUESTIONS },
+      { holdMs: 0 },
+    );
+    H.s.db
+      .update(message)
+      .set({ createdAt: Date.now() - 46_000 })
+      .where(eq(message.id, REQUEST))
+      .run();
+    const stillHeld = await askWorkerQuestion(
+      deps(),
+      claimed,
+      { requestId: REQUEST, questions: QUESTIONS },
+      { holdMs: 0 },
+    );
+    expect(stillHeld.status).toBe('pending');
+    const parked = await askWorkerQuestion(
+      deps(),
+      claimed,
+      { requestId: REQUEST, questions: QUESTIONS },
+      { holdMs: 0, parkMs: 45_000 },
+    );
+    expect(parked.status).toBe('cancelled');
+    expect(parked.reason).toContain('No answer yet');
+  });
+
   test('a delivery that throws leaves the question pending', async () => {
     const { todoId, stepRow } = startSession();
     H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();

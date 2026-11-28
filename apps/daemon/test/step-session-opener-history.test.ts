@@ -12,6 +12,8 @@ function world(options: {
   history?: string;
   resume?: { sessionId: string | null; prompt: string | null };
   prompt?: string | undefined;
+  kind?: 'chief' | 'session';
+  todo?: { title: string; spec: string };
 }) {
   const created: (string | undefined)[] = [];
   const continued: (string | undefined)[] = [];
@@ -29,17 +31,25 @@ function world(options: {
       return handle;
     },
   } as unknown as AgentBackend;
+  const kind = options.kind ?? 'chief';
   const claimed = {
-    step: { id: 's1', kind: 'chief', machineId: 'm1' },
+    step: { id: 's1', kind, machineId: 'm1' },
     session: {
       action: options.action,
       sessionId: options.action === 'continue' ? 'stale' : null,
     },
     instruction: INSTRUCTION,
-    todo: undefined,
-    ...(options.history !== undefined
-      ? { chief: { threadId: 't', systemPrompt: 'sys', trigger: 'user', history: options.history } }
-      : { chief: { threadId: 't', systemPrompt: 'sys', trigger: 'user' } }),
+    todo: options.todo,
+    ...(kind === 'chief'
+      ? {
+          chief: {
+            threadId: 't',
+            systemPrompt: 'sys',
+            trigger: 'user',
+            ...(options.history !== undefined ? { history: options.history } : {}),
+          },
+        }
+      : {}),
   } as unknown as ClaimedStep;
   const sessionOpts = {
     provider: { kind: 'api_key', providerId: 'p' },
@@ -51,7 +61,7 @@ function world(options: {
     sessionOpts,
     claimed,
     stepId: 's1',
-    isChief: true,
+    isChief: kind === 'chief',
     resume: options.resume,
     prompt: INSTRUCTION,
     promptImages: undefined,
@@ -114,6 +124,40 @@ describe('StepSessionOpener carries the earlier conversation into a new session 
     await w.opener.open();
     expect(w.continued).toEqual([INSTRUCTION]);
     expect(w.created).toHaveLength(1);
+  });
+
+  test('a resumed session that fails with history-only is replaced by a new session once', async () => {
+    const w = world({ action: 'continue', resumable: true, history: HISTORY });
+    await w.opener.open();
+    expect(w.created).toEqual([]);
+    expect(await w.opener.retryFreshSessionAfter('session is history-only')).toBe(true);
+    await w.opener.open();
+    expect(w.created).toEqual([`${HISTORY}\n\n${INSTRUCTION}`]);
+    expect(w.transcript.some((row) => row.id === 'resume-miss-s1')).toBe(true);
+    expect(await w.opener.retryFreshSessionAfter('session is history-only')).toBe(false);
+  });
+
+  test('a worker step replaced after history-only keeps the original task in its new prompt', async () => {
+    const w = world({
+      action: 'continue',
+      resumable: true,
+      kind: 'session',
+      todo: { title: '原任务标题', spec: '原任务细节' },
+    });
+    await w.opener.open();
+    expect(await w.opener.retryFreshSessionAfter('session is history-only')).toBe(true);
+    await w.opener.open();
+    expect(w.created).toHaveLength(1);
+    expect(w.created[0]).toContain('原任务标题');
+    expect(w.created[0]).toContain('原任务细节');
+    expect(w.created[0]).toContain(INSTRUCTION);
+  });
+
+  test('unrelated failures keep the resumed session', async () => {
+    const w = world({ action: 'continue', resumable: true, history: HISTORY });
+    await w.opener.open();
+    expect(await w.opener.retryFreshSessionAfter('invalid tool schema in request')).toBe(false);
+    expect(w.opener.continueId).toBe('stale');
   });
 
   test('no history field, or no prompt, leaves the session options as they were', async () => {

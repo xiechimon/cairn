@@ -15,8 +15,13 @@ function stubAskServer(
   script: Array<
     (body: { requestId: string; questions: unknown[] }) => { status: number; json?: unknown }
   >,
-): { url: string; bodies: { requestId: string; questions: unknown[] }[] } {
+): {
+  url: string;
+  bodies: { requestId: string; questions: unknown[] }[];
+  urls: string[];
+} {
   const bodies: { requestId: string; questions: unknown[] }[] = [];
+  const urls: string[] = [];
   let next = 0;
   server = createServer((req, res) => {
     let raw = '';
@@ -24,6 +29,7 @@ function stubAskServer(
       raw += d;
     });
     req.on('end', () => {
+      if (req.url !== undefined) urls.push(req.url);
       const body = JSON.parse(raw) as { requestId: string; questions: unknown[] };
       bodies.push(body);
       const step = script[Math.min(next, script.length - 1)];
@@ -33,7 +39,7 @@ function stubAskServer(
       res.end(out.json === undefined ? '' : JSON.stringify(out.json));
     });
   });
-  return { url: '', bodies };
+  return { url: '', bodies, urls };
 }
 
 function listen(): Promise<string> {
@@ -83,6 +89,28 @@ describe('#1049 machine-client askUser loop', () => {
     expect(settled.status).toBe('answered');
     expect(settled.answers?.[0]?.choices).toEqual(['Tabs']);
     expect(bodies.map((b) => b.requestId)).toEqual(['ask-x', 'ask-x', 'ask-x']);
+  }, 10_000);
+
+  test('the runtime park budget travels with the ask request', async () => {
+    const { urls } = stubAskServer([
+      () => ({
+        status: 200,
+        json: {
+          status: 'answered',
+          requestId: 'ask-p',
+          answers: [{ header: '缩进', choices: ['Tabs'] }],
+          reason: null,
+        },
+      }),
+    ]);
+    const url = await listen();
+    const client = new MachineClient({ serverUrl: url });
+    await client.askUser(
+      'step-1',
+      { requestId: 'ask-p', questions: QUESTIONS },
+      { parkMs: 45_000 },
+    );
+    expect(urls).toEqual(['/api/machine/ask/step-1?parkMs=45000']);
   }, 10_000);
 
   test('transient 5xx does not end the wait (answer arrives after retry)', async () => {

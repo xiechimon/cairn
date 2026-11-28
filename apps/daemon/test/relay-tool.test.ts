@@ -104,6 +104,47 @@ describe('MachineClient.relayTool (remoteTools relay client half)', () => {
     });
   });
 
+  test('a replay-safe call retried after a timeout returns the retry result', async () => {
+    let attempts = 0;
+    const fetchImpl = (async () => {
+      attempts += 1;
+      if (attempts === 1)
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      return new Response(JSON.stringify({ text: 'saved' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    const client = new MachineClient({ serverUrl: 'http://s', getToken: () => 'tok', fetchImpl });
+    expect(await client.relayTool('step-1', 'update_memory', {}, { replaySafe: true })).toBe(
+      'saved',
+    );
+    expect(attempts).toBe(2);
+  }, 5_000);
+
+  test('a non-replay-safe timeout reports an unknown outcome instead of a bare failure', async () => {
+    const fetchImpl = (async () => {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    }) as typeof fetch;
+    const client = new MachineClient({ serverUrl: 'http://s', getToken: () => 'tok', fetchImpl });
+    await expect(client.relayTool('step-1', 'create_todo', {})).rejects.toThrow(
+      /may already have taken effect/,
+    );
+  });
+
+  test('a replay-safe call that times out on every attempt reports an unknown outcome', async () => {
+    let attempts = 0;
+    const fetchImpl = (async () => {
+      attempts += 1;
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    }) as typeof fetch;
+    const client = new MachineClient({ serverUrl: 'http://s', getToken: () => 'tok', fetchImpl });
+    await expect(
+      client.relayTool('step-1', 'update_memory', {}, { replaySafe: true }),
+    ).rejects.toThrow(/may already have taken effect/);
+    expect(attempts).toBe(3);
+  }, 10_000);
+
   test('replaySafe 4xx rejection → also not retried (only 5xx/transient retried)', async () => {
     const { fetchImpl, calls } = stubFetch([{ status: 404, body: { error: 'not found' } }]);
     const client = new MachineClient({ serverUrl: 'http://s', getToken: () => 'tok', fetchImpl });

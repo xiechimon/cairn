@@ -172,6 +172,13 @@ export async function runStepPasses(input: StepPassLoopInput): Promise<StepPassL
     }
     input.journal.update(stepId, { state: 'running', sessionId: handle.sessionId });
     await drainPass(input, handle, pass);
+    if (
+      passState.lastModelError !== null &&
+      !passState.sawProgress &&
+      passState.quotaTrip === null &&
+      (await opener.retryFreshSessionAfter(passState.lastModelError))
+    )
+      continue;
     const retry = planStepPassRetry({
       pass,
       state: passState,

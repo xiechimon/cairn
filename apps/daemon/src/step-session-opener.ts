@@ -6,7 +6,7 @@ import type {
   SessionOpts,
 } from '@cairn/shared';
 import { noVisionSignalOf, transcriptPromptRowId } from '@cairn/shared';
-import { SessionNotResumableError } from './backend/errors.js';
+import { isSessionNotResumableError, SessionNotResumableError } from './backend/errors.js';
 import type { StepJournal, TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
 import type { MachineApi } from './machine-client.js';
@@ -41,6 +41,7 @@ export class StepSessionOpener {
   imageSupport: boolean | null;
   private activePrompt: string;
   private noVisionDegraded = false;
+  private sessionResetTried = false;
 
   constructor(private readonly input: StepSessionOpenerInput) {
     const { claimed, resume } = input;
@@ -73,6 +74,21 @@ export class StepSessionOpener {
     const history = claimed.chief?.history;
     if (history === undefined || sessionOpts.prompt === undefined) return sessionOpts;
     return { ...sessionOpts, prompt: `${history}\n\n${sessionOpts.prompt}` };
+  }
+
+  async retryFreshSessionAfter(failureText: string): Promise<boolean> {
+    if (this.sessionResetTried || !isSessionNotResumableError(failureText)) return false;
+    this.sessionResetTried = true;
+    if (this.continueId === null) return false;
+    try {
+      await this.fallBackToNewSession();
+      return true;
+    } catch (error) {
+      this.input.logger.step(
+        `fresh-session retry skipped: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
+    }
   }
 
   async retryWithoutImages(failureText: string, blocked: boolean): Promise<boolean> {

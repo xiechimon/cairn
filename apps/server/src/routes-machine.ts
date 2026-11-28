@@ -77,6 +77,7 @@ import {
   finishAntigravityUsageProbe,
 } from './services/antigravity-usage-probes.js';
 import { recordBuildProvenance } from './services/build-provenance.js';
+import { ASK_PARK_MS } from './services/chief-questions.js';
 import { recordClaudeRateLimit } from './services/claude-rate-limit.js';
 import { hasActiveDevinSubscription } from './services/devin-subscriptions.js';
 import { activeTeamGithubRepos } from './services/git.js';
@@ -950,9 +951,15 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
         const rawHold = Number(c.req.query('holdMs'));
         const holdMs =
           Number.isFinite(rawHold) && rawHold >= 0 ? Math.min(rawHold, 70_000) : 70_000;
+        const rawPark = Number(c.req.query('parkMs'));
+        const parkMs =
+          Number.isFinite(rawPark) && rawPark >= 0
+            ? Math.max(5_000, Math.min(rawPark, ASK_PARK_MS))
+            : undefined;
         return c.json(
           await machineAsk(deps, row.id, stepId, body, {
             holdMs,
+            ...(parkMs !== undefined ? { parkMs } : {}),
             signal: c.req.raw.signal,
           }),
         );

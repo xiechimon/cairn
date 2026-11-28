@@ -75,7 +75,7 @@ export async function machineAsk(
   machineId: string | null,
   stepId: string,
   body: MachineAskBody,
-  opts: { holdMs: number; signal?: AbortSignal } = { holdMs: ASK_HOLD_MS },
+  opts: { holdMs: number; parkMs?: number; signal?: AbortSignal } = { holdMs: ASK_HOLD_MS },
 ): Promise<MachineAskResponse> {
   const row = ownedStepRow(deps, machineId, stepId);
   refuseRestrictedTurnTool(deps.db, row.prompt, 'ask_user', {}, row.ownerMessageIds ?? []);
@@ -112,6 +112,7 @@ export async function machineAsk(
           threadId: row.buildId,
           requestId: body.requestId,
           holdMs: opts.holdMs,
+          ...(opts.parkMs !== undefined ? { parkMs: opts.parkMs } : {}),
           ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
         })
       : content;

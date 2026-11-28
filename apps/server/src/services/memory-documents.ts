@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { MEMORY_INDEX_ID_PREFIX, MEMORY_INDEX_TITLE, memoryToolParamsSchemas } from '@cairn/shared';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { agentMemory, project } from '../db/schema.js';
+import { agentMemory, memoryWriteReceipt, project } from '../db/schema.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import {
@@ -121,6 +122,78 @@ function reserve(db: Db | Tx, owner: MemoryDocumentOwner, file: string, except?:
     .find((r) => r.title === file && (r.invalidAt === null || r.supersededBy === null));
   if (row && row.id !== except) throw new HttpError(409, `memory file ${file} already exists`);
 }
+const MEMORY_WRITE_RECEIPT_MAX_AGE_MS = 7 * 86_400_000;
+
+function memoryWriteScope(owner: MemoryDocumentOwner, params: Record<string, unknown>): string {
+  return typeof params.scope === 'string' ? params.scope : (owner.projectId ?? 'team');
+}
+
+function memoryWriteFingerprint(
+  owner: MemoryDocumentOwner,
+  name: string,
+  params: Record<string, unknown>,
+): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        name,
+        params,
+        teamId: owner.teamId,
+        agentId: owner.agentId,
+        projectId: owner.projectId,
+        scope: memoryWriteScope(owner, params),
+        teamScoped: owner.teamScoped !== false,
+      }),
+    )
+    .digest('hex');
+}
+
+function replayedMemoryWrite(
+  db: Db | Tx,
+  owner: MemoryDocumentOwner,
+  name: string,
+  params: Record<string, unknown>,
+): unknown | null {
+  const row = db
+    .select()
+    .from(memoryWriteReceipt)
+    .where(
+      and(
+        eq(memoryWriteReceipt.teamId, owner.teamId),
+        eq(memoryWriteReceipt.agentId, owner.agentId),
+        eq(memoryWriteReceipt.scope, memoryWriteScope(owner, params)),
+        eq(memoryWriteReceipt.fingerprint, memoryWriteFingerprint(owner, name, params)),
+      ),
+    )
+    .get();
+  return row === undefined ? null : (JSON.parse(row.result) as unknown);
+}
+
+function rememberMemoryWrite(
+  db: Db | Tx,
+  owner: MemoryDocumentOwner,
+  name: string,
+  params: Record<string, unknown>,
+  result: unknown,
+): void {
+  const now = nowMs();
+  db.delete(memoryWriteReceipt)
+    .where(lt(memoryWriteReceipt.createdAt, now - MEMORY_WRITE_RECEIPT_MAX_AGE_MS))
+    .run();
+  db.insert(memoryWriteReceipt)
+    .values({
+      id: newRecordId(),
+      teamId: owner.teamId,
+      agentId: owner.agentId,
+      scope: memoryWriteScope(owner, params),
+      fingerprint: memoryWriteFingerprint(owner, name, params),
+      result: JSON.stringify(result),
+      createdAt: now,
+    })
+    .onConflictDoNothing()
+    .run();
+}
+
 function page(row: Row, offset = 0) {
   const content = memoryIndexText(row);
   const attributes = metadata(row);
@@ -253,6 +326,8 @@ export function executeMemoryDocumentTool(
   if (name === 'save_memory') {
     const input = parseWith(memoryToolParamsSchemas.save_memory, params, 'params');
     return db.transaction((tx) => {
+      const replay = replayedMemoryWrite(tx, owner, name, params);
+      if (replay !== null) return replay;
       const ns = namespace(tx, owner, input.scope, true);
       reserve(tx, ns, input.file);
       validateMemoryText(input.file, input.content);
@@ -280,12 +355,15 @@ export function executeMemoryDocumentTool(
       const indexText = memoryIndexText(index);
       const linked =
         indexText.includes(input.file) || indexText.includes(encodeURIComponent(input.file));
-      if (linked) return result(row);
-      return {
-        ...result(row),
-        indexBaseVersion: memoryDocumentVersion(index),
-        reminder: `${input.file} is searchable on demand and not loaded automatically on future turns. Only ${MEMORY_INDEX_TITLE} is always loaded; if this rule must apply on future turns, add it to ${MEMORY_INDEX_TITLE} or link ${input.file} from ${MEMORY_INDEX_TITLE} with update_memory (baseVersion: indexBaseVersion).`,
-      };
+      const output = linked
+        ? result(row)
+        : {
+            ...result(row),
+            indexBaseVersion: memoryDocumentVersion(index),
+            reminder: `${input.file} is searchable on demand and not loaded automatically on future turns. Only ${MEMORY_INDEX_TITLE} is always loaded; if this rule must apply on future turns, add it to ${MEMORY_INDEX_TITLE} or link ${input.file} from ${MEMORY_INDEX_TITLE} with update_memory (baseVersion: indexBaseVersion).`,
+          };
+      rememberMemoryWrite(tx, owner, name, params, output);
+      return output;
     });
   }
   if (name !== 'update_memory' && name !== 'delete_memory')
@@ -295,25 +373,30 @@ export function executeMemoryDocumentTool(
       ? parseWith(memoryToolParamsSchemas.delete_memory, params, 'params')
       : parseWith(memoryToolParamsSchemas.update_memory, params, 'params');
   return db.transaction((tx) => {
+    const replay = replayedMemoryWrite(tx, owner, name, params);
+    if (replay !== null) return replay;
     const ns = namespace(tx, owner, input.scope, true);
-    const row = current(tx, ns, input.file);
-    if (input.baseVersion !== memoryDocumentVersion(row))
-      throw new HttpError(
-        409,
-        `stale memory base; current ${row.id} revision ${memoryDocumentVersion(row)}`,
-      );
-    const now = Math.max(nowMs(), row.updatedAt + 1);
     if (name === 'delete_memory') {
+      const row = current(tx, ns, input.file);
       if (row.layer === 'core')
         throw new HttpError(400, 'MEMORY.md cannot be deleted; empty it instead');
       if (row.invalidAt !== null) throw new HttpError(409, 'memory file is already deleted');
+      if (input.baseVersion !== memoryDocumentVersion(row))
+        throw new HttpError(
+          409,
+          `stale memory base; current ${row.id} revision ${memoryDocumentVersion(row)}`,
+        );
+      const now = Math.max(nowMs(), row.updatedAt + 1);
       tx.update(agentMemory)
         .set({ invalidAt: now, updatedAt: now })
         .where(eq(agentMemory.id, row.id))
         .run();
-      return result({ ...row, invalidAt: now, updatedAt: now });
+      const output = result({ ...row, invalidAt: now, updatedAt: now });
+      rememberMemoryWrite(tx, owner, name, params, output);
+      return output;
     }
     const edit = parseWith(memoryToolParamsSchemas.update_memory, params, 'params');
+    const row = current(tx, ns, input.file);
     if (row.layer === 'core' && (edit.moveTo !== undefined || edit.renameTo !== undefined))
       throw new HttpError(400, 'MEMORY.md cannot move or rename');
     if (
@@ -327,14 +410,24 @@ export function executeMemoryDocumentTool(
       throw new HttpError(400, 'old_str and new_str are required together');
     if (row.invalidAt !== null && edit.restoreVersion === undefined)
       throw new HttpError(409, 'deleted memory requires restoreVersion');
+    if (input.baseVersion !== memoryDocumentVersion(row))
+      throw new HttpError(
+        409,
+        `stale memory base; current ${row.id} revision ${memoryDocumentVersion(row)}`,
+      );
     if (
       [edit.content, edit.old_str, edit.restoreVersion, edit.moveTo, edit.renameTo].every(
         (value) => value === undefined,
       )
     ) {
-      if (edit.repeats !== undefined && row.invalidAt === null) return result(row);
+      if (edit.repeats !== undefined && row.invalidAt === null) {
+        const output = result(row);
+        rememberMemoryWrite(tx, owner, name, params, output);
+        return output;
+      }
       throw new HttpError(400, 'no memory edit provided');
     }
+    const now = Math.max(nowMs(), row.updatedAt + 1);
     let content = edit.content ?? memoryIndexText(row);
     if (edit.old_str !== undefined) {
       const first = content.indexOf(edit.old_str);
@@ -388,7 +481,9 @@ export function executeMemoryDocumentTool(
         source: owner.source,
         sourceMessageId: owner.sourceMessageId,
       });
-    return result(successor);
+    const output = result(successor);
+    rememberMemoryWrite(tx, owner, name, params, output);
+    return output;
   });
 }
 

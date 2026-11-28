@@ -958,6 +958,28 @@ export const memoryEditReceipt = sqliteTable(
   ],
 );
 
+export const memoryWriteReceipt = sqliteTable(
+  'memory_write_receipt',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId').notNull(),
+    agentId: text('agentId').notNull(),
+    scope: text('scope').notNull(),
+    fingerprint: text('fingerprint').notNull(),
+    result: text('result').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [
+    uniqueIndex('memory_write_receipt_fingerprint_unique').on(
+      t.teamId,
+      t.agentId,
+      t.scope,
+      t.fingerprint,
+    ),
+    index('memory_write_receipt_created_idx').on(t.createdAt),
+  ],
+);
+
 export const pushSubscription = sqliteTable(
   'push_subscription',
   {

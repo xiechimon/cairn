@@ -1,5 +1,6 @@
 import {
   type AgentTodoReport,
+  ASK_PARK_MS,
   ATTACHMENT_MAX_BYTES,
   type BackgroundTask,
   type ClaimedStep,
@@ -75,6 +76,13 @@ import {
   type TranscriptUpload,
   type WorkspaceFileResult,
 } from '@cairn/shared';
+
+export const RELAY_TIMEOUT_OUTCOME_UNKNOWN =
+  'The tool call timed out before its result arrived. It may already have taken effect, so check the current state before retrying.';
+
+function isTimeoutAbort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'TimeoutError';
+}
 
 export class MachineApiError extends Error {
   constructor(
@@ -654,12 +662,13 @@ export class MachineClient implements MachineApi {
       } catch (err) {
         if (err instanceof MachineApiError && (!replaySafe || err.status < 500)) throw err;
         lastErr = err;
-        if (!replaySafe) throw err;
+        if (!replaySafe) throw isTimeoutAbort(err) ? new Error(RELAY_TIMEOUT_OUTCOME_UNKNOWN) : err;
       }
       const delay = delays[attempt];
       if (delay === undefined) break;
       await new Promise((r) => setTimeout(r, delay));
     }
+    if (isTimeoutAbort(lastErr)) throw new Error(RELAY_TIMEOUT_OUTCOME_UNKNOWN);
     throw lastErr instanceof Error ? lastErr : new Error(`${name} relay failed`);
   }
 
@@ -682,15 +691,16 @@ export class MachineClient implements MachineApi {
   async askUser(
     stepId: string,
     body: MachineAskBody,
-    opts: { signal?: AbortSignal } = {},
+    opts: { signal?: AbortSignal; parkMs?: number } = {},
   ): Promise<MachineAskResponse> {
-    const HOLD_MS = 70_000;
-    const REQUEST_TIMEOUT_MS = HOLD_MS + 15_000;
+    const parkMs = opts.parkMs ?? ASK_PARK_MS;
+    const REQUEST_TIMEOUT_MS = parkMs + 10_000;
+    const parkQuery = opts.parkMs === undefined ? '' : `?parkMs=${parkMs}`;
     for (;;) {
       const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
       const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
       try {
-        const res = await this.fetchImpl(this.url(`/api/machine/ask/${stepId}`), {
+        const res = await this.fetchImpl(this.url(`/api/machine/ask/${stepId}${parkQuery}`), {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
