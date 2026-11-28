@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { ChiefOutageBanner } from '../src/chief/chief-outage-banner.js';
 import {
+  offlineCardCovers,
   resolveCoordinatorNotice,
   resolveCoordinatorOutage,
 } from '../src/chief/coordinator-outage.js';
@@ -91,6 +92,13 @@ describe('one notice per offline event', () => {
       outage: null,
       queueWait: null,
     });
+  });
+
+  test('the same card also owns the composer setup prompt', () => {
+    expect(offlineCardCovers(runnerOffline, [card('mac-mini')], machines)).toBe(true);
+    expect(offlineCardCovers(runnerOffline, [card('mac-mini', 123)], machines)).toBe(false);
+    expect(offlineCardCovers(runnerOffline, [card('other-mac')], machines)).toBe(false);
+    expect(offlineCardCovers({ reason: 'quota', model: null, retryAt: null }, [card('mac-mini')], machines)).toBe(false);
   });
 
   test('without an open card for this Runner the banner stays the one persistent notice', () => {

@@ -19,6 +19,7 @@ import {
 import { QuestionScopeContext } from '../chief/chief-question.js';
 import { ChiefStatusMark } from '../chief/chief-status-mark.js';
 import { todoGlanceOf } from '../chief/chief-task-refs.js';
+import { offlineCardCovers } from '../chief/coordinator-outage.js';
 import { chiefDraftKeys } from '../chief/draft-keys.js';
 import { questionState } from '../chief/question-state.js';
 import type { ChiefSurface } from '../chief/use-chief-surface.js';
@@ -306,6 +307,20 @@ export function HomeC({
     only !== undefined && rest.length === 0 && !(chiefData.stream ?? []).includes(only);
   const setupEmpty = modelsMissing && fallbackOnly;
   const conversation = setupEmpty ? [] : stream;
+  const offlineCards = useMemo(
+    () =>
+      (chiefData.stream ?? []).flatMap((item) =>
+        item.kind === 'runner-offline'
+          ? [{ machineName: item.notice.machineName, backAt: item.notice.backAt }]
+          : [],
+      ),
+    [chiefData.stream],
+  );
+  const setupCoveredByOfflineCard = offlineCardCovers(
+    chiefData.outage ?? null,
+    offlineCards,
+    chiefData.outageMachines ?? [],
+  );
   const questionScope = useMemo(
     () =>
       projectId === null
@@ -687,7 +702,10 @@ export function HomeC({
               draftStorageKey={chiefDraftKeys(draftProjectId ?? projectId).localKey}
               prefill={prefill}
               placeholder={composerPlaceholder}
-              notice={setupStep !== null && <SetupPrompt step={setupStep} empty={setupEmpty} />}
+              notice={
+                setupStep !== null &&
+                !setupCoveredByOfflineCard && <SetupPrompt step={setupStep} empty={setupEmpty} />
+              }
               composerRef={(node) => {
                 composerRef.current = node;
               }}
