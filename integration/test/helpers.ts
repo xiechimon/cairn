@@ -43,7 +43,7 @@ import { createScheduler } from '../../apps/server/src/services/scheduler.js';
 import { attachTeamStreamSockets } from '../../apps/server/src/services/team-stream-socket.js';
 import { setTodoPhase } from '../../apps/server/src/services/todos.js';
 import { stampPersonSendBody } from '../../apps/server/test/helpers.js';
-import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/test-tmpdir.mjs';
 
 export const AGENT_ID = 'agent-it-1';
 
@@ -240,7 +240,7 @@ export async function bootRealServer(opts: {
   let closed = false;
   const releaseOwned = (): void => {
     pendingReleases.delete(releaseOwned);
-    for (const dir of ownedDirs.splice(0)) releaseTestTempDir(dir);
+    releaseTestTempDirs(ownedDirs.splice(0));
   };
   pendingReleases.add(releaseOwned);
   try {

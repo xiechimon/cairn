@@ -16,10 +16,10 @@ import type { Hono } from 'hono';
 import { onTestFinished } from 'vitest';
 import webpush from 'web-push';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
 import { createApp } from '../src/app.js';
 import type { AppContext } from '../src/context.js';
-import { type Db, openMemoryDb } from '../src/db/client.js';
+import { type Db, openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';
 import {
   apiKey,
   autonomyPause,
@@ -53,6 +53,8 @@ import { type CapturePage, createPageThumbnails } from '../src/services/page-thu
 import type { VapidKeys } from '../src/services/push.js';
 import { setTodoPhase } from '../src/services/todos.js';
 import { rejectingGithubFetch } from './network-guard.js';
+
+warmMemoryDbImage();
 
 export interface LegacyWorldIds {
   userId: string;
@@ -164,7 +166,7 @@ export function bootServer(
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
-    for (const dir of ownedDirs.splice(0)) releaseTestTempDir(dir);
+    releaseTestTempDirs(ownedDirs.splice(0));
   };
   const oauthStates: AppContext['oauthStates'] = new Map();
   const xaiDeviceStates: AppContext['xaiDeviceStates'] = new Map();

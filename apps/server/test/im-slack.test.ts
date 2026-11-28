@@ -224,7 +224,7 @@ function messageEvent(overrides: Record<string, unknown> = {}): Record<string, u
 }
 
 const SHORT_QUESTION = { header: 'Pick', question: 'Which option?', options: [{ label: 'A' }] };
-const LONG_QUESTION = { ...SHORT_QUESTION, question: `Which option? ${'x'.repeat(45_000)}` };
+const LONG_QUESTION = { ...SHORT_QUESTION, question: `Which option? ${'&'.repeat(8_001)}` };
 const SHORTEN_ERROR = /too long for the Slack card.*ask a shorter question.*ordinary message/i;
 const ANSWERS = [{ header: 'Pick', choices: ['A'] }];
 
@@ -608,7 +608,7 @@ describe('Slack question size guard', () => {
       }),
     );
     expect(api.dones.map(({ body }) => body.status)).toEqual(['success']);
-  }, 20_000);
+  }, 8_000);
 
   test.each(['ask', 'tool'] as const)(
     'the daemon %s relay gets a tool error, then sends a clickable shorter ask',

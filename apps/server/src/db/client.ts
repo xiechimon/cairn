@@ -137,3 +137,7 @@ function migratedImage(): Buffer {
 export function openMemoryDb(): Db {
   return drizzle(openConnection(migratedImage()), { schema });
 }
+
+export function warmMemoryDbImage(): void {
+  migratedImage();
+}
