@@ -1,6 +1,6 @@
 import type { PrPanelRow } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { formatRetryClock } from '../src/board/retry-copy.js';
+import { formatRetryWhen } from '../src/board/retry-copy.js';
 import {
   ACTIVE_SECTIONS,
   bySection,
@@ -221,7 +221,7 @@ describe('rows that do not wait on the owner', () => {
     );
     expect(scheduled.what).toEqual({
       key: '{time} 自动重试（第 {attempt} 次）',
-      params: { time: formatRetryClock(retryAt), attempt: 2 },
+      params: { time: formatRetryWhen(retryAt), attempt: 2 },
     });
     expect(scheduled.where).toBeNull();
 

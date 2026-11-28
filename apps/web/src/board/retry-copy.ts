@@ -1,5 +1,6 @@
 import type { AutomaticRetryRow, RetryReasonCode, TodoRetryState } from '@cairn/shared';
 import type { TodoRecord } from '../fixtures/records.js';
+import { activeLocale } from '../i18n/locale.js';
 import { dateTimeFormat } from '../lib/date-format.js';
 
 export interface RetryPhrase {
@@ -15,6 +16,22 @@ export function formatRetryClock(ms: number): string {
   }).format(ms);
 }
 
+export function formatRetryWhen(ms: number, now = Date.now()): string {
+  const clock = formatRetryClock(ms);
+  const target = new Date(ms);
+  const today = new Date(now);
+  const sameDay =
+    target.getFullYear() === today.getFullYear() &&
+    target.getMonth() === today.getMonth() &&
+    target.getDate() === today.getDate();
+  if (sameDay) return clock;
+  const date = dateTimeFormat(activeLocale() === 'zh' ? 'zh-CN' : 'en-US', {
+    month: 'long',
+    day: 'numeric',
+  }).format(ms);
+  return `${date} ${clock}`;
+}
+
 export function quotaResumePhrase(
   kind: 'quota' | 'capacity',
   retryAt: number | null,
@@ -26,24 +43,24 @@ export function quotaResumePhrase(
         ? { key: '等待额度 · {model} · 恢复后自动继续', params: { model: modelId } }
         : {
             key: '等待额度 · {model} · {time} 恢复',
-            params: { model: modelId, time: formatRetryClock(retryAt) },
+            params: { model: modelId, time: formatRetryWhen(retryAt) },
           };
     }
     return retryAt === null
-      ? { key: '额度恢复后自动继续' }
-      : { key: '额度 {time} 恢复后自动继续', params: { time: formatRetryClock(retryAt) } };
+      ? { key: '等待额度 · 恢复后自动继续' }
+      : { key: '等待额度 · {time} 恢复', params: { time: formatRetryWhen(retryAt) } };
   }
   if (modelId != null) {
     return retryAt === null
       ? { key: '等待限流 · {model} · 恢复后自动继续', params: { model: modelId } }
       : {
           key: '等待限流 · {model} · {time} 恢复',
-          params: { model: modelId, time: formatRetryClock(retryAt) },
+          params: { model: modelId, time: formatRetryWhen(retryAt) },
         };
   }
   return retryAt === null
-    ? { key: '限流恢复后自动继续' }
-    : { key: '限流 {time} 恢复后自动继续', params: { time: formatRetryClock(retryAt) } };
+    ? { key: '等待限流 · 恢复后自动继续' }
+    : { key: '等待限流 · {time} 恢复', params: { time: formatRetryWhen(retryAt) } };
 }
 
 export function quotaWaitWhen(
@@ -53,11 +70,11 @@ export function quotaWaitWhen(
   if (modelId == null) {
     return retryAt === null
       ? { key: '恢复后自动继续' }
-      : { key: '{time} 恢复', params: { time: formatRetryClock(retryAt) } };
+      : { key: '{time} 恢复', params: { time: formatRetryWhen(retryAt) } };
   }
   return retryAt === null
     ? { key: '{model} · 恢复后自动继续', params: { model: modelId } }
-    : { key: '{model} · {time} 恢复', params: { model: modelId, time: formatRetryClock(retryAt) } };
+    : { key: '{model} · {time} 恢复', params: { model: modelId, time: formatRetryWhen(retryAt) } };
 }
 
 export function isWaitingToRetry(todo: Pick<TodoRecord, 'phase' | 'retry'>): boolean {
@@ -75,7 +92,7 @@ export function scheduledRetryPhrase(
   }
   return {
     key: '{time} 自动重试（第 {attempt} 次）',
-    params: { time: formatRetryClock(retry.nextRetryAt), attempt: retry.attempt },
+    params: { time: formatRetryWhen(retry.nextRetryAt), attempt: retry.attempt },
   };
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { statusLineMeta } from '../src/board/side-chat.js';
-import { formatRetryClock, quotaWaitWhen, todoRetryPhrase } from '../src/board/retry-copy.js';
+import { formatRetryWhen, quotaWaitWhen, todoRetryPhrase } from '../src/board/retry-copy.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
 
 const NOW = Date.parse('2026-11-29T04:16:00+08:00');
@@ -43,7 +43,7 @@ describe('quota wait wording', () => {
       updates: null,
       t,
     });
-    expect(meta).toBe(`claude-sonnet-5-5 · ${formatRetryClock(NOW + 60_000)} 恢复`);
+    expect(meta).toBe(`claude-sonnet-5-5 · ${formatRetryWhen(NOW + 60_000)} 恢复`);
     expect(meta).not.toContain('等待额度');
   });
 

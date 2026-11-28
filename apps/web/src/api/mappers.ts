@@ -106,6 +106,7 @@ import {
 import { relativeTime } from '../board/rel-time.js';
 import {
   automaticRetryRowHeadline,
+  formatRetryWhen,
   parkedRetryCopy,
   scheduledFailureHeadline,
   scheduledRetryPhrase,
@@ -200,8 +201,8 @@ function queueLabel(queue: NonNullable<StepRow['queue']>): {
 } | null {
   if (queue.hold != null) {
     return {
-      label: '额度 {time} 恢复后自动继续',
-      vars: { time: clockTime(queue.hold.retryAt) },
+      label: '等待额度 · {time} 恢复',
+      vars: { time: formatRetryWhen(queue.hold.retryAt) },
     };
   }
   const blocked = queue.blocked;
@@ -255,15 +256,13 @@ function quotaWaitLabel(q: NonNullable<StepRow['quotaWait']>): {
 } {
   return {
     label:
-      q.kind === 'quota'
-        ? '{lane}：额度 {probe} 恢复后自动继续'
-        : '{lane}：限流 {probe} 恢复后自动继续',
+      q.kind === 'quota' ? '{lane}：等待额度 · {probe} 恢复' : '{lane}：等待限流 · {probe} 恢复',
     vars: {
       lane:
         q.modelId == null || q.modelId === ''
           ? (q.label ?? q.providerId)
           : `${q.label ?? q.providerId} · ${q.modelId}`,
-      probe: clockTime(q.probeAt),
+      probe: formatRetryWhen(q.probeAt),
     },
   };
 }

@@ -1,7 +1,7 @@
 import type { BuildRecord } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { type MessageRow, mapTranscript } from '../src/api/mappers.js';
-import { formatRetryClock } from '../src/board/retry-copy.js';
+import { formatRetryWhen } from '../src/board/retry-copy.js';
 import { inlineSegments } from '../src/lib/markdown.js';
 import type { TranscriptItem } from '../src/fixtures/records.js';
 import { NOW, todo } from './helpers.js';
@@ -331,7 +331,7 @@ describe('task thread hierarchy', () => {
       label: '服务商暂时异常',
       schedule: {
         key: '{time} 自动重试（第 {attempt} 次）',
-        vars: { time: formatRetryClock(retryAt), attempt: 2 },
+        vars: { time: formatRetryWhen(retryAt), attempt: 2 },
       },
     });
 

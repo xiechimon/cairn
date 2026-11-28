@@ -4,6 +4,8 @@ export const STATUS_WORDS = {
   needsYou: '待你决定',
   running: '运行中',
   waitingChecks: '等待检查',
+  waitingQuota: '等待额度',
+  waitingRateLimit: '等待限流',
   inReview: '审阅中',
   failed: '失败',
   done: '已完成',

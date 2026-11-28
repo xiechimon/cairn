@@ -1,10 +1,10 @@
 import { automaticRetryRowContent, type BuildRecord, type RetryReasonCode } from '@cairn/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { mapTranscript } from '../src/api/mappers.js';
 import {
-  formatRetryClock,
+  formatRetryWhen,
   parkedRetryCopy,
   scheduledFailureHeadline,
   scheduledRetryPhrase,
@@ -12,6 +12,7 @@ import {
 } from '../src/board/retry-copy.js';
 import { glyphOf, taskRowCopy, unfinishableLead } from '../src/board/tasks-sections.js';
 import { StatusGlyph } from '../src/components/status-glyph.js';
+import { setActiveLocale } from '../src/i18n/locale.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
 import { Transcript } from '../src/detail/transcript.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
@@ -20,7 +21,6 @@ import { I18nProvider } from '../src/i18n/provider.js';
 import { NOW, todo } from './helpers.js';
 
 const RETRY_AT = NOW + 3 * 60_000;
-const RETRY_CLOCK = formatRetryClock(RETRY_AT);
 
 const WAITING_TODO: TodoRecord = {
   ...todo(1, 'failed'),
@@ -63,6 +63,7 @@ const FAILED_BUILD: BuildRecord = {
 };
 
 function renderTranscriptHtml(record: TodoRecord, locale: 'zh' | 'en' = 'zh'): string {
+  setActiveLocale(locale);
   const items = mapTranscript({
     messages: [{ id: 'm1', role: 'user', content: '修一下网络超时', createdAt: NOW - 50_000 }],
     steps: [],
@@ -84,6 +85,13 @@ function renderTranscriptHtml(record: TodoRecord, locale: 'zh' | 'en' = 'zh'): s
   );
 }
 
+function retryClock(locale: 'zh' | 'en'): string {
+  setActiveLocale(locale);
+  return formatRetryWhen(RETRY_AT);
+}
+
+afterEach(() => setActiveLocale('zh'));
+
 describe('waiting-to-retry exact clock time and waiting visual treatment', () => {
   test('uses exact clock time across retry phrase, header subtitle, task list row, transcript, and English table', () => {
     const retry = WAITING_TODO.retry;
@@ -91,7 +99,7 @@ describe('waiting-to-retry exact clock time and waiting visual treatment', () =>
 
     const expected = {
       key: '{time} 自动重试（第 {attempt} 次）',
-      params: { time: RETRY_CLOCK, attempt: 2 },
+      params: { time: retryClock('zh'), attempt: 2 },
     };
 
     expect(scheduledRetryPhrase(retry)).toEqual(expected);
@@ -99,12 +107,12 @@ describe('waiting-to-retry exact clock time and waiting visual treatment', () =>
     expect(taskRowCopy({ todo: WAITING_TODO, section: 'working' }).what).toEqual(expected);
 
     const zhHtml = renderTranscriptHtml(WAITING_TODO, 'zh');
-    expect(zhHtml).toContain(`${RETRY_CLOCK} 自动重试（第 2 次）`);
+    expect(zhHtml).toContain(`${retryClock('zh')} 自动重试（第 2 次）`);
     expect(zhHtml).not.toContain('分钟后');
 
     const enHtml = renderTranscriptHtml(WAITING_TODO, 'en');
     expect(EN['{time} 自动重试（第 {attempt} 次）']).toContain('{time}');
-    expect(enHtml).toContain(RETRY_CLOCK);
+    expect(enHtml).toContain(retryClock('en'));
     expect(enHtml).not.toContain('in 3 minutes');
   });
 
@@ -125,12 +133,26 @@ describe('waiting-to-retry exact clock time and waiting visual treatment', () =>
     const waitingHtml = renderTranscriptHtml(WAITING_TODO, 'zh');
     expect(waitingHtml).toContain('data-waiting=""');
     expect(waitingHtml).toContain('role="status"');
-    expect(waitingHtml).toContain(`网络中断 · ${RETRY_CLOCK} 自动重试（第 2 次）`);
+    expect(waitingHtml).toContain(`网络中断 · ${retryClock('zh')} 自动重试（第 2 次）`);
 
     const parkedHtml = renderTranscriptHtml(PARKED_TODO, 'zh');
     expect(parkedHtml).toContain('role="note"');
     expect(parkedHtml).not.toContain('data-waiting');
     expect(parkedHtml).toContain('环境初始化失败，已停止自动重试');
+  });
+
+  test('a retry scheduled for another day carries its date', () => {
+    setActiveLocale('zh');
+    const retry = {
+      state: 'scheduled' as const,
+      failureClass: 'transient' as const,
+      reasonCode: 'network' as const,
+      attempt: 2,
+      maxAttempts: 20,
+      nextRetryAt: RETRY_AT + 24 * 3_600_000,
+      windowEndsAt: NOW + 6 * 3_600_000,
+    };
+    expect(scheduledRetryPhrase(retry).params?.time).toMatch(/^\S*月\S*日 \d{2}:\d{2}$/);
   });
 
   test('new retry reason codes render unified waiting headlines and missing_tool detail in zh and en', () => {

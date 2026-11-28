@@ -59,6 +59,33 @@ test('event turns take the language of the last owner message', () => {
   expect(replyLanguageLine('check the pending tasks', 'wake')).toBe('Reply language: Chinese');
 });
 
+const TASK_REQUEST_ENVELOPE = [
+  '【输入框选定项目：dogfood-e1-1128（id：p-1）】',
+  '开始任务 #106',
+  '',
+  '编排请求：[#106](todo:t-1) — 直接规划，并按活的类型派发执行。',
+  '',
+  '任务原文：',
+  '> Write a file named note.md in your workspace containing exactly one line: prod file link check.',
+  '> Read the project summary first, then check every file link in this project and fix the ones that point at a missing or renamed file.',
+  '> Keep the edits small, do not touch unrelated sections, and do not ask any question and do not call ask_user on the way.',
+  '> When you are done, finish and reply exactly: 已写入 [note.md](note.md)',
+].join('\n');
+
+test('an English task request does not flip a Chinese conversation to English', () => {
+  seedOwnerMessage(H.s.db, H.threadId, '把这个项目的文件链接自查一下，跑完告诉我结果');
+  seedOwnerMessage(H.s.db, H.threadId, TASK_REQUEST_ENVELOPE);
+  expect(replyLanguageLine('任务 wM0 运行失败：近 7 天免费额度已用完', 'wake')).toBe(
+    'Reply language: Chinese',
+  );
+});
+
+test('a conversation that only ever spoke English keeps the generic line', () => {
+  seedOwnerMessage(H.s.db, H.threadId, 'please run the file link check again');
+  seedOwnerMessage(H.s.db, H.threadId, TASK_REQUEST_ENVELOPE);
+  expect(replyLanguageLine('the task failed upstream', 'wake')).toBe(GENERIC);
+});
+
 function wakeContext(provenance: string, prompt: string) {
   const id = enqueueChiefStep(H.s.svc, H.threadId, {
     prompt,

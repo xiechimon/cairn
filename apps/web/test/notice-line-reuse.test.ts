@@ -145,7 +145,7 @@ const STATUS_ROWS: { name: string; html: () => string; reason: string }[] = [
   },
   {
     name: 'quota wait',
-    reason: 'Claude Pro · claude-sonnet-5-5：额度',
+    reason: 'Claude Pro · claude-sonnet-5-5：等待额度',
     html: () => transcriptHtml(todo(1, 'building'), [quotaStep()]),
   },
 ];

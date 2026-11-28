@@ -13,6 +13,7 @@ import type { StepGitRunner } from './step-git-tools.js';
 import type { StepPassState } from './step-pass-events.js';
 import { resolveStepPassOutcome, rewindAfterStep } from './step-pass-outcome.js';
 import { settleStepGit } from './step-settle-git.js';
+import { spokenQuotaBlock } from './step-spoken-quota.js';
 import type { RunStop } from './step-stops.js';
 import type { StepTranscriptStream } from './step-transcript-stream.js';
 import type { StreamWatchdog } from './stream-watchdog.js';
@@ -128,7 +129,7 @@ export async function finishStepRun(input: StepFinishInput): Promise<void> {
   input.askChannel.abort();
   await input.reap?.();
   const stopReq = input.stop.settle();
-  const outcome = resolveStepPassOutcome({
+  const passOutcome = resolveStepPassOutcome({
     pass: passState,
     timeoutText: watchdog.message(),
     timeoutMs: watchdog.trippedTimeoutMs?.() ?? null,
@@ -137,6 +138,28 @@ export async function finishStepRun(input: StepFinishInput): Promise<void> {
     provider: input.provider,
     log: (message) => logger.step(message),
   });
+  const workLeftNoTrace =
+    !passState.sawChangeTool &&
+    (input.noRepoFilesBefore == null ||
+      !hasWorkspaceFileChanges(input.noRepoFilesBefore, input.cwd));
+  const spokenQuota =
+    !workLeftNoTrace ||
+    passOutcome.stopped ||
+    passOutcome.quotaBlock !== null ||
+    passOutcome.lastError !== null
+      ? null
+      : spokenQuotaBlock({ messages: transcript.messages(), provider: input.provider });
+  if (spokenQuota !== null)
+    logger.step(`quota reported in the last agent message — holding (${spokenQuota.kind})`);
+  const outcome =
+    spokenQuota === null
+      ? passOutcome
+      : {
+          ...passOutcome,
+          lastError: spokenQuota.reason,
+          quotaBlock: spokenQuota,
+          failureCode: spokenQuota.kind === 'quota' ? ('quota' as const) : ('rate_limit' as const),
+        };
   const { stopped, quotaBlock } = outcome;
   const usage = !passState.sawDone && handle !== null ? handle.usage() : passState.usage;
 

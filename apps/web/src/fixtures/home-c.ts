@@ -1,5 +1,5 @@
 import type { TokenUsage } from '@cairn/shared';
-import { formatRetryClock } from '../board/retry-copy.js';
+import { formatRetryClock, formatRetryWhen } from '../board/retry-copy.js';
 import { boardDefault } from './board.js';
 import { chiefDefault } from './chief.js';
 import { at, PROJECT_ID, PROJECT_NAME, probeTodo, r7 } from './core.js';
@@ -614,8 +614,8 @@ export const homeCRetry: FixtureSet = {
           kind: 'streaming',
           startedAt: RETRY_NOW - 304_000,
           quotaHeld: true,
-          label: '{lane}：额度 {probe} 恢复后自动继续',
-          labelVars: { lane: 'Claude Pro', probe: formatRetryClock(QUOTA_AT) },
+          label: '{lane}：等待额度 · {probe} 恢复',
+          labelVars: { lane: 'Claude Pro', probe: formatRetryWhen(QUOTA_AT) },
         },
       ],
     },

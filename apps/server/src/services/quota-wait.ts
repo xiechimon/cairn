@@ -1,7 +1,7 @@
 import {
+  QUOTA_RESUME_MAX_MS,
   type QuotaBlock,
   type QuotaWait,
-  RETRY_AFTER_MAX_MS,
   type UserRecord,
 } from '@cairn/shared';
 import { and, eq, or } from 'drizzle-orm';
@@ -47,7 +47,7 @@ export function toQuotaWait(row: QuotaWaitRow, modelId: string | null = null): Q
 function probeWindowMs(retryAfterMs: number | null | undefined, attempts: number): number {
   const backoff = Math.min(QUOTA_PROBE_BASE_MS * 2 ** (attempts - 1), QUOTA_PROBE_MAX_MS);
   if (retryAfterMs != null && Number.isFinite(retryAfterMs) && retryAfterMs > 0) {
-    const bounded = Math.min(retryAfterMs, RETRY_AFTER_MAX_MS);
+    const bounded = Math.min(retryAfterMs, QUOTA_RESUME_MAX_MS);
     return attempts > 1 ? Math.max(bounded, backoff) : bounded;
   }
   return backoff;

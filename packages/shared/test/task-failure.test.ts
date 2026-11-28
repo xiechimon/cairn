@@ -15,6 +15,7 @@ import {
   missingSetupCommand,
   noVisionSignalOf,
   parseQuotaResetAt,
+  parseQuotaResumeMs,
   parseRetryAfterMs,
   parseRetryDelayMs,
   RETRY_FAILURE_CLASSES,
@@ -619,5 +620,56 @@ describe('structured step failure codes and machineDoneBodySchema', () => {
         failureDetail: { runtime: 'x'.repeat(41) },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('parseQuotaResumeMs (#quota-wait: the provider states when the free quota returns)', () => {
+  const DOUBAO_NOTICE =
+    '近 7 天免费额度已用完，预计12月5日 04:20 恢复。开通订阅畅享更多额度。[开通豆包订阅](https://www.doubao.com/member/subscription)';
+
+  test('reads the Chinese month/day/clock the free-quota notice states', () => {
+    const now = Date.UTC(2026, 10, 28, 7, 23, 0);
+    expect(parseQuotaResumeMs(DOUBAO_NOTICE, now, 'Asia/Shanghai')).toBe(
+      Date.UTC(2026, 11, 4, 20, 20, 0) - now,
+    );
+  });
+
+  test('a past date without a year is not read as a year ahead', () => {
+    const now = new Date(2026, 11, 6, 8, 0, 0).getTime();
+    expect(parseQuotaResumeMs('预计12月5日 04:20 恢复', now)).toBeNull();
+  });
+
+  test('a January date in late December rolls into the next year', () => {
+    const now = Date.UTC(2026, 11, 28, 6, 0, 0);
+    expect(parseQuotaResumeMs('预计1月3日 09:30 恢复', now, 'Asia/Shanghai')).toBe(
+      Date.UTC(2027, 0, 3, 1, 30, 0) - now,
+    );
+  });
+
+  test('the stated clock is read in the provider zone, not the machine zone', () => {
+    const now = Date.UTC(2026, 10, 28, 7, 23, 0);
+    expect(parseQuotaResumeMs(DOUBAO_NOTICE, now, 'Asia/Shanghai')).toBe(
+      Date.UTC(2026, 11, 4, 20, 20, 0) - now,
+    );
+    expect(parseQuotaResumeMs(DOUBAO_NOTICE, now, 'UTC')).toBe(
+      Date.UTC(2026, 11, 5, 4, 20, 0) - now,
+    );
+  });
+
+  test('a date beyond the 31-day cap is not claimed', () => {
+    const now = Date.UTC(2026, 10, 28, 7, 23, 0);
+    expect(parseQuotaResumeMs('预计1月15日 04:20 恢复', now, 'Asia/Shanghai')).toBeNull();
+  });
+
+  test('relative resets keep working and stay inside the 24h retry cap', () => {
+    const now = Date.UTC(2026, 10, 24, 6, 0, 0);
+    expect(
+      parseQuotaResumeMs('Reached free model quota; try again in 2 hours 19 minutes', now),
+    ).toBe(2 * 3_600_000 + 19 * 60_000);
+    expect(parseQuotaResumeMs('retry-after: 1', now)).toBe(1_000);
+  });
+
+  test('a notice with no time fabricates nothing', () => {
+    expect(parseQuotaResumeMs('额度已用完')).toBeNull();
   });
 });

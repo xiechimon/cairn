@@ -1,7 +1,7 @@
 import { NoticeLine } from '../components/chat/notice-line.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
-import { formatRetryClock, quotaResumePhrase } from './retry-copy.js';
+import { formatRetryClock, formatRetryWhen, quotaResumePhrase } from './retry-copy.js';
 
 export interface QuotaNoticeInfo {
   lane: string;
@@ -52,7 +52,7 @@ export function QuotaNotice({ infos }: { infos: QuotaNoticeInfo[] }) {
   const earliest =
     infos.length === 0
       ? null
-      : infos.reduce((min, item) => (item.probeAt < min.probeAt ? item : min)).probe;
+      : infos.reduce((min, item) => (item.probeAt < min.probeAt ? item : min)).probeAt;
   const singleLine =
     single != null ? quotaResumePhrase(single.kind, single.probeAt, single.modelId ?? null) : null;
   return (
@@ -74,7 +74,7 @@ export function QuotaNotice({ infos }: { infos: QuotaNoticeInfo[] }) {
             {singleLine != null
               ? t(singleLine.key, singleLine.params)
               : earliest !== null
-                ? t('最早 {probe} 恢复后自动继续', { probe: earliest })
+                ? t('最早 {probe} 恢复后自动继续', { probe: formatRetryWhen(earliest) })
                 : t('额度恢复后自动继续')}
           </>
         }

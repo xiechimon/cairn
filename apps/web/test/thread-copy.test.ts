@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { formatRetryWhen } from '../src/board/retry-copy.js';
+import { taskRowCopy } from '../src/board/tasks-sections.js';
 import { threadCopy, threadStatus } from '../src/board/thread-copy.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
 
@@ -19,13 +21,30 @@ const DONE = { state: '已完成', reason: '任务已完成，发送消息即可
 
 describe('threadCopy', () => {
   it('a building task blocked on quota says it waits for quota, not that it is working', () => {
-    expect(threadCopy(todo({ quotaWait: WAIT })).reason).toBe('额度已用完，额度恢复后自动继续运行。');
+    expect(threadCopy(todo({ quotaWait: WAIT }))).toEqual({
+      state: '等待额度',
+      reason: '额度已用完，恢复后自动继续运行。',
+    });
   });
 
-  it('a rate-limited task says it is rate limited', () => {
-    expect(threadCopy(todo({ quotaWait: { ...WAIT, kind: 'capacity' as const } })).reason).toBe(
-      '被限流，恢复后自动继续运行。',
-    );
+  it('a rate-limited task says it waits for the rate limit', () => {
+    expect(threadCopy(todo({ quotaWait: { ...WAIT, kind: 'capacity' as const } }))).toEqual({
+      state: '等待限流',
+      reason: '被限流，恢复后自动继续运行。',
+    });
+  });
+
+  it('the task row states the wait and when it resumes', () => {
+    const probeAt = new Date(2026, 11, 5, 4, 20, 0).getTime();
+    const row = taskRowCopy({
+      todo: todo({ quotaWait: { ...WAIT, probeAt } }),
+      section: 'working',
+    });
+    expect(row.what).toEqual({
+      key: '等待额度 · {time} 恢复',
+      params: { time: formatRetryWhen(probeAt) },
+    });
+    expect(row.running).toBe(false);
   });
 
   it('an ordinary building task still says it is working', () => {

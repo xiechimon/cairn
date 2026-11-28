@@ -348,7 +348,9 @@ function senderWordsOf(prompt: string, provenance: string): string {
   return body;
 }
 
-function latestOwnerRow(db: Db, threadId: string) {
+const OWNER_LOOKBACK_ROWS = 10;
+
+function recentOwnerRows(db: Db, threadId: string) {
   return db
     .select({ content: chiefMessage.content })
     .from(chiefMessage)
@@ -361,8 +363,27 @@ function latestOwnerRow(db: Db, threadId: string) {
       ),
     )
     .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
-    .limit(1)
-    .get();
+    .limit(OWNER_LOOKBACK_ROWS)
+    .all();
+}
+
+function latestOwnerRow(db: Db, threadId: string) {
+  return recentOwnerRows(db, threadId)[0];
+}
+
+const TASK_REQUEST_ENVELOPE_RE =
+  /^【输入框选定项目：[^\n]*】|^开始任务 #\d+$|^编排请求：|^任务原文：/;
+
+function withoutTaskRequestEnvelope(text: string): string {
+  const kept = text
+    .split('\n')
+    .filter((line) => !line.startsWith('>') && !TASK_REQUEST_ENVELOPE_RE.test(line.trim()));
+  return stripTurnContext(kept.join('\n'));
+}
+
+function definiteLanguageOf(words: string): string | null {
+  const language = replyLanguageOf(words);
+  return language === null || language === REPLY_LANGUAGE_GENERIC ? null : language;
 }
 
 function replyLanguageWords(db: Db, stepRow: StepRow, threadRow: ThreadRow): string {
@@ -373,22 +394,29 @@ function replyLanguageWords(db: Db, stepRow: StepRow, threadRow: ThreadRow): str
   }
   try {
     const ownerId = (stepRow.ownerMessageIds ?? []).at(-1);
-    const row =
-      ownerId === undefined
-        ? latestOwnerRow(db, threadRow.id)
-        : (db
-            .select({ content: chiefMessage.content })
-            .from(chiefMessage)
-            .where(
-              and(
-                eq(chiefMessage.id, ownerId),
-                eq(chiefMessage.threadId, threadRow.id),
-                eq(chiefMessage.role, 'user'),
-              ),
-            )
-            .get() ?? latestOwnerRow(db, threadRow.id));
-    const words = stripTurnContext(ownerTextOf(row?.content));
-    if (words.trim() !== '') return words;
+    if (ownerId !== undefined) {
+      const row =
+        db
+          .select({ content: chiefMessage.content })
+          .from(chiefMessage)
+          .where(
+            and(
+              eq(chiefMessage.id, ownerId),
+              eq(chiefMessage.threadId, threadRow.id),
+              eq(chiefMessage.role, 'user'),
+            ),
+          )
+          .get() ?? latestOwnerRow(db, threadRow.id);
+      const words = stripTurnContext(ownerTextOf(row?.content));
+      if (words.trim() !== '') return words;
+    } else {
+      const rows = recentOwnerRows(db, threadRow.id).map((row) =>
+        withoutTaskRequestEnvelope(ownerTextOf(row.content)),
+      );
+      const spoken = rows.find((words) => definiteLanguageOf(words) !== null);
+      const words = spoken ?? rows.find((text) => text.trim() !== '');
+      if (words !== undefined) return words;
+    }
   } catch {}
   return stripTurnContext(prompt);
 }

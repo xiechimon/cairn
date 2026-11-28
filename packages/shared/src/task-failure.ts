@@ -341,6 +341,8 @@ export function classifyAgentFailure(message: string): AgentFailureKind {
 export const RETRY_AFTER_MIN_MS = 5_000;
 export const RETRY_AFTER_MAX_MS = 24 * 60 * 60 * 1000;
 
+export const QUOTA_RESUME_MAX_MS = 31 * 24 * 60 * 60 * 1000;
+
 export const RETRY_FAILURE_CLASSES = ['permanent', 'transient', 'rate_limit', 'unknown'] as const;
 export type RetryFailureClass = (typeof RETRY_FAILURE_CLASSES)[number];
 
@@ -602,15 +604,116 @@ export function parseRetryAfterMs(rawText: string): number | null {
   return ms <= RETRY_AFTER_MAX_MS ? ms : null;
 }
 
-export function parseQuotaResetAt(rawText: string, now = Date.now()): number | null {
+const LOCAL_DATE_AND_CLOCK_RE =
+  /(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*(?:日|号)\s*(上午|下午|凌晨|早上|晚上)?\s*(\d{1,2})\s*[:：]\s*(\d{2})/;
+
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+
+function zonedParts(ts: number, timeZone: string): Record<string, string> {
+  let format = zoneFormats.get(timeZone);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    zoneFormats.set(timeZone, format);
+  }
+  const parts: Record<string, string> = {};
+  for (const part of format.formatToParts(new Date(ts))) {
+    if (part.type !== 'literal') parts[part.type] = part.value;
+  }
+  return parts;
+}
+
+function zonedTimeMs(
+  timeZone: string,
+  year: number,
+  month: number,
+  day: number,
+  hours: number,
+  minutes: number,
+): number {
+  const wallClock = Date.UTC(year, month - 1, day, hours, minutes);
+  let ts = wallClock;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const parts = zonedParts(ts, timeZone);
+    const seen = Date.UTC(
+      Number(parts.year),
+      Number(parts.month) - 1,
+      Number(parts.day),
+      Number(parts.hour) % 24,
+      Number(parts.minute),
+    );
+    ts = wallClock - (seen - ts);
+  }
+  return ts;
+}
+
+function wallClockMs(
+  timeZone: string | undefined,
+  year: number,
+  month: number,
+  day: number,
+  hours: number,
+  minutes: number,
+  now: number,
+): number {
+  if (timeZone !== undefined) return zonedTimeMs(timeZone, year, month, day, hours, minutes);
+  const base = new Date(now);
+  base.setFullYear(year, month - 1, day);
+  base.setHours(hours, minutes, 0, 0);
+  return base.getTime();
+}
+
+function localDateAndClock(text: string, now: number, timeZone?: string): number | null {
+  const match = LOCAL_DATE_AND_CLOCK_RE.exec(text);
+  if (match === null) return null;
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  let hours = Number(match[5]);
+  const minutes = Number(match[6]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  if (minutes > 59) return null;
+  const meridiem = match[4];
+  if ((meridiem === '下午' || meridiem === '晚上') && hours >= 1 && hours <= 11) hours += 12;
+  if (meridiem === '凌晨' && hours === 12) hours = 0;
+  if (hours > 23) return null;
+  if (match[1] !== undefined) {
+    const year = Number(match[1]);
+    const candidate = wallClockMs(timeZone, year, month, day, hours, minutes, now);
+    return Number.isFinite(candidate) ? candidate : null;
+  }
+  const year =
+    timeZone !== undefined ? Number(zonedParts(now, timeZone).year) : new Date(now).getFullYear();
+  const candidate = wallClockMs(timeZone, year, month, day, hours, minutes, now);
+  if (!Number.isFinite(candidate)) return null;
+  if (candidate > now) return candidate;
+  const rolled = wallClockMs(timeZone, year + 1, month, day, hours, minutes, now);
+  return Number.isFinite(rolled) && rolled > now ? rolled : null;
+}
+
+export function parseQuotaResetAt(
+  rawText: string,
+  now = Date.now(),
+  horizonMs = RETRY_AFTER_MAX_MS,
+  timeZone?: string,
+): number | null {
   const text = scanSlice(rawText);
+  const local = localDateAndClock(text, now, timeZone);
+  if (local !== null && local > now && local - now <= horizonMs) return local;
+
   const isoMatch =
     /(?:resets?(?:\s+at)?|retry[ _-]?at|available\s+at|until)[\s:=]+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))/i.exec(
       text,
     );
   if (isoMatch?.[1] !== undefined) {
     const parsed = Date.parse(isoMatch[1]);
-    if (Number.isFinite(parsed) && parsed > now && parsed - now <= RETRY_AFTER_MAX_MS) {
+    if (Number.isFinite(parsed) && parsed > now && parsed - now <= horizonMs) {
       return parsed;
     }
   }
@@ -619,7 +722,7 @@ export function parseQuotaResetAt(rawText: string, now = Date.now()): number | n
   if (epochMatch?.[1] !== undefined) {
     const raw = Number(epochMatch[1]);
     const parsed = epochMatch[1].length <= 10 ? raw * 1_000 : raw;
-    if (Number.isFinite(parsed) && parsed > now && parsed - now <= RETRY_AFTER_MAX_MS) {
+    if (Number.isFinite(parsed) && parsed > now && parsed - now <= horizonMs) {
       return parsed;
     }
   }
@@ -630,7 +733,7 @@ export function parseQuotaResetAt(rawText: string, now = Date.now()): number | n
     );
   if (httpDateMatch?.[1] !== undefined) {
     const parsed = Date.parse(httpDateMatch[1]);
-    if (Number.isFinite(parsed) && parsed > now && parsed - now <= RETRY_AFTER_MAX_MS) {
+    if (Number.isFinite(parsed) && parsed > now && parsed - now <= horizonMs) {
       return parsed;
     }
   }
@@ -659,7 +762,7 @@ export function parseQuotaResetAt(rawText: string, now = Date.now()): number | n
         candidate.setTime(candidate.getTime() + 24 * 60 * 60 * 1000);
       }
       const ts = candidate.getTime();
-      if (ts > now && ts - now <= RETRY_AFTER_MAX_MS) return ts;
+      if (ts > now && ts - now <= horizonMs) return ts;
     }
   }
 
@@ -700,6 +803,19 @@ export function parseRetryDelayMs(rawText: string, now = Date.now()): number | n
     return Math.max(1_000, Math.min(resetAt - now, RETRY_AFTER_MAX_MS));
   }
 
+  return null;
+}
+
+export function parseQuotaResumeMs(
+  rawText: string,
+  now = Date.now(),
+  timeZone?: string,
+): number | null {
+  const text = scanSlice(rawText);
+  const resetAt = parseQuotaResetAt(text, now, QUOTA_RESUME_MAX_MS, timeZone);
+  if (resetAt !== null && resetAt > now) return Math.min(resetAt - now, QUOTA_RESUME_MAX_MS);
+  const delay = parseRetryDelayMs(text, now);
+  if (delay !== null) return delay;
   return null;
 }
 

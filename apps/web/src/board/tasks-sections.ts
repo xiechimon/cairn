@@ -3,7 +3,7 @@ import { toDisplayTodo } from '../api/mappers.js';
 import type { GlyphKind } from '../components/status-glyph.js';
 import type { ChiefStreamItem, TodoRecord } from '../fixtures/records.js';
 import { pendingQuestions } from './needs-you.js';
-import { isWaitingToRetry, todoRetryPhrase } from './retry-copy.js';
+import { isWaitingToRetry, quotaResumePhrase, todoRetryPhrase } from './retry-copy.js';
 import { threadCopy } from './thread-copy.js';
 
 export type TaskSection = TodoSection;
@@ -119,17 +119,19 @@ export function taskRowCopy(
       const what: Phrase =
         retryPhrase !== null
           ? retryPhrase
-          : todo.quotaWait != null || todo.waitingOn?.on === 'quota'
-            ? { key: threadCopy(todo).reason }
-            : todo.missingEvidence != null && todo.missingEvidence !== ''
-              ? { key: '还缺：{missing}', params: { missing: todo.missingEvidence } }
-              : todo.owner === 'coordinator'
-                ? { key: 'Coordinator 在跟进' }
-                : todo.phase === 'failed'
-                  ? todo.missingCommand != null && todo.missingCommand !== ''
-                    ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
-                    : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
-                  : { key: threadCopy(todo).reason };
+          : todo.quotaWait != null
+            ? quotaResumePhrase(todo.quotaWait.kind, todo.quotaWait.probeAt, todo.quotaWait.modelId)
+            : todo.waitingOn?.on === 'quota'
+              ? { key: threadCopy(todo).reason }
+              : todo.missingEvidence != null && todo.missingEvidence !== ''
+                ? { key: '还缺：{missing}', params: { missing: todo.missingEvidence } }
+                : todo.owner === 'coordinator'
+                  ? { key: 'Coordinator 在跟进' }
+                  : todo.phase === 'failed'
+                    ? todo.missingCommand != null && todo.missingCommand !== ''
+                      ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
+                      : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
+                    : { key: threadCopy(todo).reason };
       return { ...base, running, word: '进行中', what, where: null };
     }
     case 'resolved': {

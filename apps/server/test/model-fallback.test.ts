@@ -233,6 +233,36 @@ describe('model fallback chain (#1493)', () => {
     expect(notif.map((n) => n.type)).toContain('model_fallback');
   });
 
+  test('X1b: the spoken quota notice the daemon relays also continues on the fallback model', async () => {
+    const notice =
+      '近 7 天免费额度已用完，预计12月5日 04:20 恢复。开通订阅畅享更多额度。[开通豆包订阅](https://www.doubao.com/member/subscription)';
+    const w = await setupWorld();
+    await startBuild(w);
+    const first = await claim(w);
+    expect(first.provider).toBe('relay-a');
+    await done(w, first.stepId, {
+      status: 'failed',
+      errorMessage: notice,
+      quotaBlock: {
+        kind: 'quota',
+        providerId: 'relay-a',
+        reason: notice,
+        retryAfterMs: 7 * 24 * 3_600_000,
+      },
+    });
+    const row = stepRow(w, first.stepId);
+    expect(row.status).toBe('pending');
+    expect(row.fallback?.model).toEqual({ provider: 'relay-b', modelId: 'model-b' });
+    const again = await claim(w);
+    expect(again.provider).toBe('relay-b');
+    const notif = w.s.db
+      .select()
+      .from(notificationTable)
+      .where(eq(notificationTable.entityId, w.todoId))
+      .all();
+    expect(notif.map((n) => n.type)).toContain('model_fallback');
+  });
+
   test('X2: all fallbacks down -> fall back to waiting_quota, no infinite loop', async () => {
     const w = await setupWorld();
     await startBuild(w);

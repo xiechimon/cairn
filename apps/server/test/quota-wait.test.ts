@@ -225,6 +225,39 @@ describe('quota hold (#1261)', () => {
     expect(row?.quotaWait == null).toBe(true);
   });
 
+  test('W7: a provider-stated resume time drives the probe, not the 30-minute cap', async () => {
+    const w = await setupWorld();
+    await startBuild(w);
+    const { stepId } = await claim(w);
+    const sevenDays = 7 * 24 * 3_600_000;
+    await done(w, stepId, {
+      status: 'failed',
+      errorMessage: '近 7 天免费额度已用完，预计12月5日 04:20 恢复。',
+      quotaBlock: { ...QUOTA_BLOCK, retryAfterMs: sevenDays },
+    });
+    const stepRow = readStepFixture(w.s.db, stepId)!;
+    expect(stepRow.status).toBe('waiting_quota');
+    const block = stepRow.quotaBlock as { probeAt: number; lastAt: number; retryAfterMs?: number };
+    expect(block.retryAfterMs).toBe(sevenDays);
+    expect(block.probeAt - block.lastAt).toBe(sevenDays);
+  });
+
+  test('W8: a notice with no resume time keeps the exponential probe', async () => {
+    const w = await setupWorld();
+    await startBuild(w);
+    const { stepId } = await claim(w);
+    await done(w, stepId, {
+      status: 'failed',
+      errorMessage: '额度已用完，请稍后再试。',
+      quotaBlock: QUOTA_BLOCK,
+    });
+    const stepRow = readStepFixture(w.s.db, stepId)!;
+    expect(stepRow.status).toBe('waiting_quota');
+    const block = stepRow.quotaBlock as { probeAt: number; lastAt: number; retryAfterMs?: number };
+    expect(block.retryAfterMs).toBeNull();
+    expect(block.probeAt - block.lastAt).toBe(60_000);
+  });
+
   test('W5: repeated holds increase the backoff (interval x2), the first-seen time kept', async () => {
     const w = await setupWorld();
     await startBuild(w);
@@ -286,7 +319,7 @@ describe('quota hold (#1261)', () => {
     expect(buildRow.errorMessage).not.toBeNull();
   });
 
-  test('W7: a non-quota done(failed) -> zero regression in the old failure funnel (todo failed, no quota notification)', async () => {
+  test('W9: a non-quota done(failed) -> zero regression in the old failure funnel (todo failed, no quota notification)', async () => {
     const w = await setupWorld();
     await startBuild(w);
     const { stepId } = await claim(w);
