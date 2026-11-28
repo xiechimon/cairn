@@ -118,9 +118,6 @@ function toolName(value: unknown): string {
     : 'tool';
 }
 
-const RELAY_WRAPPER_RE = /^使用\s+mcp__acp_\w+__([A-Za-z0-9_]+)$/;
-const RELAY_DIRECT_RE = /^cairn\s*\/\s*([A-Za-z0-9_]+)$/;
-
 function payloadOf(value: unknown): string {
   if (value === null || value === undefined) return '';
   return typeof value === 'string' ? value : JSON.stringify(value);
@@ -140,24 +137,44 @@ function wrapperArguments(call: Record<string, unknown>): unknown {
   }
 }
 
+function isRelayWrapper(call: Record<string, unknown>): boolean {
+  return (
+    /^使用\s+mcp__acp_/.test(String(call.name ?? '')) ||
+    /^入参\s*\n/.test(String(call.result ?? ''))
+  );
+}
+
+function containsCall(
+  wrapper: { startedAt: number | null; endedAt: number | null },
+  candidate: Record<string, unknown>,
+): boolean {
+  if (
+    wrapper.startedAt === null ||
+    wrapper.endedAt === null ||
+    typeof candidate.startedAt !== 'number' ||
+    typeof candidate.endedAt !== 'number'
+  )
+    return true;
+  return candidate.startedAt >= wrapper.startedAt && candidate.endedAt <= wrapper.endedAt;
+}
+
 function relayCalls(rows: readonly Row[]): Set<string> {
   const direct = rows.flatMap((row) => {
     const call = toolCallOf(row.content);
-    const match = RELAY_DIRECT_RE.exec(String(call?.name ?? ''));
-    return call !== null && match !== null ? [{ id: row.id, tool: match[1] ?? '', call }] : [];
+    return call !== null && !isRelayWrapper(call)
+      ? [{ id: row.id, tool: toolName(call.name), call }]
+      : [];
   });
   const wrappers = rows.flatMap((row) => {
     const call = toolCallOf(row.content);
-    const match = RELAY_WRAPPER_RE.exec(String(call?.name ?? ''));
-    if (call === null || match === null) return [];
-    if (typeof call.startedAt !== 'number' || typeof call.endedAt !== 'number') return [];
+    if (call === null || !isRelayWrapper(call)) return [];
     return [
       {
         id: row.id,
-        tool: match[1] ?? '',
+        tool: toolName(call.name),
         args: wrapperArguments(call),
-        startedAt: call.startedAt,
-        endedAt: call.endedAt,
+        startedAt: typeof call.startedAt === 'number' ? call.startedAt : null,
+        endedAt: typeof call.endedAt === 'number' ? call.endedAt : null,
       },
     ];
   });
@@ -165,10 +182,7 @@ function relayCalls(rows: readonly Row[]): Set<string> {
     const matches = direct.filter(
       (candidate) =>
         candidate.tool === wrapper.tool &&
-        typeof candidate.call.startedAt === 'number' &&
-        typeof candidate.call.endedAt === 'number' &&
-        candidate.call.startedAt >= wrapper.startedAt &&
-        candidate.call.endedAt <= wrapper.endedAt &&
+        containsCall(wrapper, candidate.call) &&
         payloadOf(candidate.call.arguments) === payloadOf(wrapper.args),
     );
     return matches.length === 1 ? [{ wrapper, direct: matches[0]?.id }] : [];

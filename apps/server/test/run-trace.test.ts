@@ -963,6 +963,22 @@ describe('run trace', () => {
             result: { notified: true },
           },
           { id: 'status', at: 800, end: 850, name: '工具执行完成', arguments: {}, result: '' },
+          {
+            id: 'wrapper2',
+            at: 900,
+            end: 1200,
+            name: 'notify_user',
+            arguments: {},
+            result: `入参\n${JSON.stringify({ message: 'Second.', provenance: 'watch:x' }, null, 2)}\n出参\n{"notified":true}`,
+          },
+          {
+            id: 'actual2',
+            at: 950,
+            end: 1000,
+            name: 'notify_user',
+            arguments: { message: 'Second.', provenance: 'watch:x' },
+            result: { notified: true },
+          },
         ].map(({ id, at, end, ...call }) =>
           chiefRow(id, T0 + at, 'assistant', {
             kind: 'toolcall',
@@ -977,6 +993,7 @@ describe('run trace', () => {
     ).toEqual([
       ['actual', 'notify_user'],
       ['repeat', 'notify_user'],
+      ['actual2', 'notify_user'],
     ]);
   });
 
