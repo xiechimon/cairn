@@ -219,6 +219,7 @@ export const chiefThreadSchema = z.object({
   toolDefHashes: z.record(z.string(), z.string()),
   toolResultHashes: z.record(z.string(), z.string()),
   activeRun: activeRunSchema,
+  archived: z.boolean().optional(),
   lastTurnError: z.string().nullable().optional(),
   retryGreetingStepId: recordId.nullable().optional(),
   pending: z.array(chiefPendingMessageSchema).optional(),

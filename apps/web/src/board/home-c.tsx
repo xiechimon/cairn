@@ -121,6 +121,7 @@ interface HomeCProps {
   tasks: TasksView;
   tasksQuery?: QueryLike;
   archived?: ArchivedProjectState | null;
+  channelMissing?: boolean;
   fixtureProjects?: readonly SpiralProject[];
   thread?: ReactNode;
 }
@@ -193,6 +194,7 @@ export function HomeC({
   tasks,
   tasksQuery,
   archived = null,
+  channelMissing = false,
   fixtureProjects,
   thread,
 }: HomeCProps) {
@@ -623,7 +625,7 @@ export function HomeC({
     setPrefill({ text: loadingDraft, key: Date.now(), merge: true });
     setLoadingDraft('');
   }, [handedOver, loadingDraft]);
-  if (load !== 'ready') {
+  if (channelMissing || load !== 'ready') {
     return scopeQuestions(
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -633,7 +635,19 @@ export function HomeC({
           >
             {designSplit?.chatBar}
             {paneButtons}
-            {load === 'loading' ? (
+            {channelMissing ? (
+              <EmptyState
+                testId="chief-conversation-missing"
+                icon={MessageSquareWarning}
+                title={t('这个对话不存在')}
+                description={t('它可能已被删除或归档。你的草稿不会发到别的对话。')}
+                action={{
+                  label: t('回到 Coordinator'),
+                  onClick: () => surface.onBackToCoordinator?.(),
+                }}
+                className="mt-[12vh]"
+              />
+            ) : load === 'loading' ? (
               <>
                 <div className="min-h-0 flex-1 overflow-hidden">
                   <ConversationSkeleton />

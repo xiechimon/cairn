@@ -146,6 +146,8 @@ function mockLiveApi(page: Page) {
     if (p === '/api/user/me') return route.fulfill(json(USER));
     if (p === '/api/teams/t1/notifications') return route.fulfill(json({ unreadThreadIds: [] }));
     if (p === '/api/teams/t1/chief/threads') return route.fulfill(json(THREADS));
+    if (/^\/api\/teams\/t1\/chief\/threads\/[^/]+$/.test(p))
+      return route.fulfill({ status: 404, ...json({ error: 'not found' }) });
     if (p === '/api/teams/t1/chief') {
       return route.fulfill(
         json({
@@ -429,14 +431,15 @@ test.describe('push notification click loop (XMON-106)', () => {
     await expect(home.getByTestId('chief-stream')).not.toContainText('线程乙的消息');
   });
 
-  test('T4b: chief deep link pointing at a missing thread keeps the home on its default thread, params still cleared', async ({ page }) => {
+  test('T4b: chief deep link pointing at a missing thread shows the unavailable state, never the default thread', async ({ page }) => {
     await stubEventSource(page);
     await mockLiveApi(page);
     await page.goto('/app?chief=chief-zzz');
 
     await expect.poll(() => page.url()).not.toContain('chief=');
 
-    await expect(page.getByTestId('home-c')).toBeVisible();
+    await expect(page.getByTestId('chief-conversation-missing')).toBeVisible();
+    await expect(page.getByTestId('chief-composer-input')).toHaveCount(0);
 
     await expect(page.locator('[data-route="board"]')).toBeVisible();
   });

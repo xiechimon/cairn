@@ -133,6 +133,7 @@ const CHIEF = [
   'run-trace',
   'compaction-divider',
   'chief-',
+  'archived-channel-',
   'start-task-echo',
   'home-composer',
   'composer-wire-reject',

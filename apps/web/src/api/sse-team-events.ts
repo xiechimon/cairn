@@ -23,6 +23,7 @@ export type StreamQueryEvent =
       type: 'notification' | 'machine_presence' | 'computer.state' | 'chief.updated';
       teamId: string;
     }
+  | { type: 'project.updated'; teamId: string; projectId: string }
   | {
       type: 'message';
       teamId: string;
@@ -60,6 +61,7 @@ const reconciled = new Set([
   'notifications',
   'chiefThreads',
   'chief',
+  'chiefThread',
   'machines',
   'messages',
   'plans',
@@ -262,7 +264,18 @@ export function streamEventQueryEffect(
       return kind === 'computers' && id === event.teamId ? 'cancel' : 'ignore';
     case 'chief.updated':
       return id === event.teamId &&
-        (kind === 'chief' || kind === 'chiefThreads' || kind === 'routing-settings')
+        (kind === 'chief' ||
+          kind === 'chiefThreads' ||
+          kind === 'chiefThread' ||
+          kind === 'routing-settings')
+        ? 'cancel'
+        : 'ignore';
+    case 'project.updated':
+      return id === event.teamId &&
+        (kind === 'projects' ||
+          kind === 'chiefThreads' ||
+          kind === 'chief' ||
+          kind === 'chiefThread')
         ? 'cancel'
         : 'ignore';
     case 'message':

@@ -802,20 +802,63 @@ export async function greetingReadmeSection(
   }
 }
 
-export function openProjectChannel(
+export function existingProjectChannelThread(
   deps: ChiefDeps,
   teamId: string,
   projectId: string,
-): { thread: ChiefThread; created: boolean } {
+): ThreadRow | null {
   const picked = pickedProjectOf(deps.db, teamId, projectId);
   if (picked === null) throw new HttpError(404, `project ${projectId}`);
   requireUnarchivedProject(deps.db, picked.id);
   const chiefRow = ensureChief(deps, teamId);
   const existing = existingCoordinatorThread(deps, chiefRow, picked.id);
-  const { row, created } =
-    existing !== undefined
-      ? { row: existing, created: false }
-      : insertCoordinatorThread(deps, chiefRow, picked);
+  if (existing !== undefined) return existing;
+  const archived = deps.db
+    .select()
+    .from(chiefThread)
+    .where(
+      and(
+        eq(chiefThread.chiefId, chiefRow.id),
+        eq(chiefThread.projectId, picked.id),
+        isNotNull(chiefThread.archivedAt),
+      ),
+    )
+    .orderBy(desc(chiefThread.updatedAt))
+    .get();
+  if (archived === undefined) return null;
+  deps.db
+    .update(chiefThread)
+    .set({ archivedAt: null })
+    .where(eq(chiefThread.id, archived.id))
+    .run();
+  deps.hub.publish(teamId, () => ({ type: 'chief.updated' }));
+  return { ...archived, archivedAt: null };
+}
+
+function ensureProjectChannelThread(
+  deps: ChiefDeps,
+  teamId: string,
+  projectId: string,
+): {
+  row: ThreadRow;
+  picked: { id: string; name: string; repoKind: string | null };
+  created: boolean;
+} {
+  const picked = pickedProjectOf(deps.db, teamId, projectId);
+  if (picked === null) throw new HttpError(404, `project ${projectId}`);
+  requireUnarchivedProject(deps.db, picked.id);
+  const existing = existingProjectChannelThread(deps, teamId, projectId);
+  if (existing !== null) return { row: existing, picked, created: false };
+  const chiefRow = ensureChief(deps, teamId);
+  return { row: insertCoordinatorThread(deps, chiefRow, picked).row, picked, created: true };
+}
+
+export function openProjectChannel(
+  deps: ChiefDeps,
+  teamId: string,
+  projectId: string,
+): { thread: ChiefThread; created: boolean } {
+  const { row, picked, created } = ensureProjectChannelThread(deps, teamId, projectId);
   if (created && coordinatorProfile(deps.db, teamId, picked.id)?.modelId) {
     enqueueChiefStep(deps, row.id, {
       prompt: promptWithPickedProject(
@@ -943,6 +986,7 @@ export function chiefThreadView(deps: ChiefDeps, teamId: string, r: ThreadRow): 
     .get();
   return {
     ...record,
+    archived: r.archivedAt !== null,
     lastTurnError: latest?.status === 'failed' ? turnErrorOf(deps.db, latest.id) : null,
     retryGreetingStepId:
       latest?.status === 'failed' ? (retryableGreetingStep(deps, r)?.id ?? null) : null,

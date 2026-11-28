@@ -246,7 +246,10 @@ export async function mockLive(
     );
     if (channelThread?.projectId != null) {
       const key = channelThread.projectId;
+      const archived = (state.projects as { id: string; archivedAt?: number | null }[] | undefined)
+        ?.some((row) => row.id === key && row.archivedAt != null);
       if (request.method() === 'POST') {
+        if (archived === true) return json({ error: `project ${key} is archived` }, 409);
         const content = (request.postDataJSON() as { content: string }).content;
         sent.push(content);
         const rows = state.channels?.[key] ?? [];

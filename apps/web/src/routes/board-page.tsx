@@ -96,21 +96,34 @@ export function BoardPage() {
   const homeArchived =
     homeProjectId !== null &&
     (live ? liveProject?.archivedAt != null : fixtureProject?.archivedAt != null);
+  const chiefChannel = chief.channel;
+  const resolvedProjectId = homeProjectId ?? chiefChannel?.projectId ?? null;
+  const resolvedProjectName = homeProjectName ?? chiefChannel?.projectName ?? null;
+  const projectArchived = homeArchived || chiefChannel?.projectArchived === true;
+  const threadArchived = chiefChannel?.threadArchived === true;
+  const archivedProjectId =
+    (homeArchived ? homeProjectId : null) ??
+    (chiefChannel?.projectArchived === true ? chiefChannel.projectId : null);
   const archivedState: ArchivedProjectState | null =
-    !homeArchived || homeProjectId === null
+    !projectArchived && !threadArchived
       ? null
       : {
           pending: mutations.setProjectArchived.isPending,
-          onUnarchive: () => {
-            if (!live) {
-              setFixtureProjectArchived(homeProjectId, null);
-              return;
-            }
-            mutations.setProjectArchived.mutate(
-              { id: homeProjectId, archived: false },
-              { onError: (error) => toastError(t('取消归档失败，请重试。'), error) },
-            );
-          },
+          ...(archivedProjectId !== null
+            ? {
+                onUnarchive: () => {
+                  if (!live) {
+                    setFixtureProjectArchived(archivedProjectId, null);
+                    return;
+                  }
+                  mutations.setProjectArchived.mutate(
+                    { id: archivedProjectId, archived: false },
+                    { onError: (error) => toastError(t('取消归档失败，请重试。'), error) },
+                  );
+                },
+              }
+            : {}),
+          ...(projectArchived ? {} : { text: t('这个对话已归档。') }),
         };
   const projectLookup =
     homeProjectId === null || homeProjectName !== null || (!live && fixture.projectNames == null)
@@ -342,9 +355,9 @@ export function BoardPage() {
                 surface={chief}
                 todos={todos}
                 now={now}
-                projectId={homeProjectName === null ? null : homeProjectId}
-                draftProjectId={homeProjectId}
-                projectName={homeProjectName}
+                projectId={resolvedProjectId}
+                draftProjectId={resolvedProjectId}
+                projectName={resolvedProjectName}
                 banner={homeBanner}
                 machines={machines}
                 coordinatorMachineId={live ? (chiefQ.data?.agentActor?.machineId ?? null) : null}
@@ -353,6 +366,7 @@ export function BoardPage() {
                 tasks={tasks}
                 tasksQuery={live ? tasksQ : undefined}
                 archived={archivedState}
+                channelMissing={chiefChannel?.missing === true}
                 fixtureProjects={live ? undefined : fixtureActive}
                 {...(dockThread ? { thread: sideChat(true) } : {})}
               />

@@ -35,6 +35,7 @@ const keys = {
   otherTitle: ['search', 'unrelated'], by: ['search', 'by:alice'],
   pr: ['search', 'pr:42'], otherPr: ['search', 'pr:99'],
   notifications: ['notifications', TEAM], chiefThreads: ['chiefThreads', TEAM], chief: ['chief', TEAM],
+  chiefThread: ['chiefThread', TEAM, 'chief-a'], projects: ['projects', TEAM],
   machines: ['machines', TEAM], computers: ['computers', TEAM, 1], routing: ['model-routing', TEAM],
   schedules: ['schedules'], session: ['session'],
 };
@@ -48,7 +49,8 @@ const cases: { event: StreamQueryEvent; cancel: Key[]; stale?: Key[] }[] = [
   { event: { type: 'notification', teamId: TEAM }, cancel: ['notifications', 'chiefThreads', 'chief'] },
   { event: { type: 'machine_presence', teamId: TEAM }, cancel: ['machines', 'computers', 'routing'] },
   { event: { type: 'computer.state', teamId: TEAM }, cancel: ['computers'] },
-  { event: { type: 'chief.updated', teamId: TEAM }, cancel: ['chiefThreads', 'chief'] },
+  { event: { type: 'chief.updated', teamId: TEAM }, cancel: ['chiefThreads', 'chief', 'chiefThread'] },
+  { event: { type: 'project.updated', teamId: TEAM, projectId: 'project-a' }, cancel: ['projects', 'chiefThreads', 'chief', 'chiefThread'] },
 ];
 
 test.each(cases)('$event.type event × query key', ({ event, cancel, stale = [] }) => {

@@ -209,7 +209,7 @@ describe('one global Coordinator thread per team (D58)', () => {
 
   test('a project of another team is refused and stores nothing', async () => {
     seedOtherTeamProject();
-    expect((await sendToCoordinator('hi', 'proj-other')).status).toBe(400);
+    expect((await sendToCoordinator('hi', 'proj-other')).status).toBe(404);
     expect((await readCoordinator()).messages).toEqual([]);
   });
 
@@ -428,7 +428,7 @@ describe('Coordinator page cursor and project tags', () => {
     expect((await req(H.s.app, 'DELETE', `/api/projects/${other}`)).status).toBe(204);
     const page = await readCoordinator();
     expect(page.messages.map((m) => [m.id, m.projectId])).toEqual([['gone', other]]);
-    expect((await sendToCoordinator('hi', other)).status).toBe(400);
+    expect((await sendToCoordinator('hi', other)).status).toBe(404);
   });
 });
 

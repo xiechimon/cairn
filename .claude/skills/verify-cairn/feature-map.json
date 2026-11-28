@@ -148,6 +148,7 @@
           "/api/teams/:id/chief",
           "/api/teams/:id/chief/diagnostics",
           "/api/teams/:id/chief/threads",
+          "/api/teams/:id/chief/threads/:tid",
           "/api/teams/:id/chief/channels/:projectId",
           "/api/teams/:id/chief/threads/:tid/messages/:mid",
           "/api/teams/:id/chief/threads/:tid/retry-greeting/:stepId",

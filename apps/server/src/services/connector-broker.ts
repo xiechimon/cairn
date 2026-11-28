@@ -260,7 +260,7 @@ function gateOutboundAction(
   params: Record<string, unknown>,
 ): string | null {
   const result = executeAction(
-    { db: deps.db, reposDir: deps.reposDir },
+    { db: deps.db, reposDir: deps.reposDir, ...(deps.hub !== undefined ? { hub: deps.hub } : {}) },
     {
       id: entry.id,
       input: params,

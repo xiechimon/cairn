@@ -3,6 +3,7 @@ import {
   doubaoLoginEventSchema,
   type NotificationRecord,
   notificationRecordSchema,
+  projectUpdatedEventSchema,
   type TasksQuery,
   type TodoRecord,
   todoRecordSchema,
@@ -188,6 +189,16 @@ export function applyTeamStreamEvent(
     case 'chief.updated':
       void invalidateEventQueries(qc, { type: ev.type, teamId });
       break;
+    case 'project.updated': {
+      const { data } = projectUpdatedEventSchema.safeParse(ev);
+      if (data === undefined) break;
+      void invalidateEventQueries(qc, {
+        type: 'project.updated',
+        teamId,
+        projectId: data.projectId,
+      });
+      break;
+    }
     case 'doubao.login': {
       const { data } = doubaoLoginEventSchema.safeParse(ev);
       if (data !== undefined) {

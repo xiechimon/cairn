@@ -70,17 +70,20 @@ describe('composer project chip reaches the chief (#2009)', () => {
 
   test('a follow-up in an existing thread carries the chip too', async () => {
     const site = await postProject(H.s.app, 'cairn-site');
+    const opened = await req(H.s.app, 'POST', `/api/teams/${H.teamId}/chief/channels/${site}`, {});
+    expect(opened.status).toBe(201);
+    const channel = ((await opened.json()) as { id: string }).id;
     const publish = vi.spyOn(H.s.convHub, 'publishMessage');
-    const res = await req(H.s.app, 'POST', `/api/conversations/${H.threadId}/messages`, {
+    const res = await req(H.s.app, 'POST', `/api/conversations/${channel}/messages`, {
       content: '再把字号也统一',
       projectId: site,
     });
     expect(res.status).toBe(201);
-    expect(chiefPrompts(H.threadId).at(-1)).toContain(`cairn-site（id: ${site}）`);
+    expect(chiefPrompts(channel).at(-1)).toContain(`cairn-site（id: ${site}）`);
     expect(
       publish.mock.calls.map(([conversationId, message]) => [conversationId, message]),
     ).toContainEqual([
-      H.threadId,
+      channel,
       expect.objectContaining({ content: '再把字号也统一', projectId: site }),
     ]);
   });
@@ -141,7 +144,7 @@ describe('composer project chip reaches the chief (#2009)', () => {
         content: '看板计数不对',
         projectId,
       });
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(404);
     }
     expect(
       H.s.db

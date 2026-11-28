@@ -46,7 +46,7 @@ This design follows Claude Projects: separate conversation and context per proje
 | Rewind, withdraw, stop, steer | Per thread | Unchanged; they act on the channel's own thread |
 | `GET /conversations/:id/messages` | Main thread, filtered on the client | Each channel loads its own thread; `streamForProject` is deleted |
 | Web channel switch | Same thread, new filter | Switches the active thread; outbox, drafts and unread already key on thread id |
-| Project archived or deleted | Rows stay tagged | Archive its thread (`archivedAt`); sends answer 409 as for archived projects today |
+| Project archived or deleted | Rows stay tagged | Archive answers 409 for writes; the project page keeps its channel read-only with the unarchive action and the channel thread stays readable. Delete archives the thread. A single-thread read resolves an archived channel for a deep link. |
 
 ## Existing history
 

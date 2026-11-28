@@ -1799,6 +1799,14 @@ export const EN: Record<string, string> = {
   '这个项目已归档。取消归档后才能发消息。':
     'This project is archived. Unarchive it to send messages.',
   '这个项目已归档。取消归档后才能修改。': 'This project is archived. Unarchive it to make changes.',
+  '这个项目已归档，消息没有发出。取消归档后再发送。':
+    'This project is archived, so the message was not sent. Unarchive it to send.',
+  '这个对话已归档。': 'This conversation is archived.',
+  这个对话不存在: 'This conversation does not exist',
+  '它可能已被删除或归档。你的草稿不会发到别的对话。':
+    'It may have been deleted or archived. Your draft will not be sent to another conversation.',
+  '回到 Coordinator': 'Back to Coordinator',
+  '这个对话现在不能发消息。': 'This conversation cannot receive messages right now.',
   没有已归档的项目: 'No archived projects',
   已归档的项目: 'Archived',
   '取消归档失败，请重试。': 'Could not unarchive the project. Try again.',

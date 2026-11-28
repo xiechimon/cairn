@@ -1214,6 +1214,17 @@ export const useChiefThreads = (teamId: string | undefined, enabled: boolean) =>
       query.state.data?.some(threadTurnInFlight) ? CHIEF_THREADS_INFLIGHT_POLL_MS : false,
   });
 
+export const useChiefThreadById = (
+  teamId: string | undefined,
+  threadId: string | null | undefined,
+) =>
+  useQuery({
+    queryKey: ['chiefThread', teamId, threadId ?? null],
+    queryFn: () => api.get<ChiefThread>(`/api/teams/${teamId}/chief/threads/${threadId}`),
+    enabled: teamId !== undefined && threadId != null,
+    retry: false,
+  });
+
 function withThreadUnread(
   data: NotificationsResponse | undefined,
   threadId: string,

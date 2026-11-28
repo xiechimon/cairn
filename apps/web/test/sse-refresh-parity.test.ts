@@ -46,7 +46,9 @@ const keys = {
   changes: ['changes', buildId], usage: ['usage', buildId], transcript: ['messages', buildId, 'pages'],
   target: ['messages', 'build-next', 'pages'], chiefTranscript: ['messages', chief, 'pages'],
   chiefThreads: ['chiefThreads', team], otherChiefThreads: ['chiefThreads', 'team-2'],
+  chiefThread: ['chiefThread', team, chief],
   chief: ['chief', team, chief], otherChief: ['chief', team, 'chief-b'], notifications: ['notifications', team],
+  projects: ['projects', team],
   machines: ['machines', team], computers: ['computers', team, 1], otherComputers: ['computers', 'team-2', 1],
   routing: ['model-routing', team], project: ['projectBuilds', 'project-a'], search: ['search', doc.title],
 } satisfies Record<string, QueryKey>;
@@ -57,7 +59,8 @@ const plans = ['plans', 'otherPlans'] as const;
 const work = ['build', 'steps', 'changes', ...plans] as const;
 const oldReconcile = [
   ...lists, 'otherTasks', 'detail', 'schedules', ...work, 'notifications', 'chiefThreads',
-  'otherChiefThreads', 'chief', 'otherChief', 'machines', 'transcript', 'target', 'chiefTranscript', 'computers',
+  'chiefThread', 'otherChiefThreads', 'chief', 'otherChief', 'projects', 'machines', 'transcript',
+  'target', 'chiefTranscript', 'computers',
 ] as const;
 
 const cleanup: (() => void)[] = [];
@@ -180,8 +183,10 @@ const matrix: {
     fire: () => applyTeamStreamEvent(qc, team, { type: 'machine_presence' }) },
   { event: 'computer state → team computers', base: ['computers'],
     fire: () => applyTeamStreamEvent(qc, team, { type: 'computer.state' }) },
-  { event: 'chief updated → team chief and threads', base: ['chiefThreads', 'chief', 'otherChief'],
+  { event: 'chief updated → team chief and threads', base: ['chiefThreads', 'chief', 'otherChief', 'chiefThread'],
     fire: () => applyTeamStreamEvent(qc, team, { type: 'chief.updated' }) },
+  { event: 'project updated → team projects and Coordinator threads', base: ['projects', 'chiefThreads', 'chief', 'otherChief', 'chiefThread'],
+    fire: () => applyTeamStreamEvent(qc, team, { type: 'project.updated', projectId: doc.projectId }) },
   ...[true, false].map((checked) => ({ event: `computer control ${checked ? 'acquired' : 'released'} → team computers`, base: ['computers'] as const,
     fire: () => {
       let setHeld: ((held: boolean) => void) | undefined;

@@ -14,7 +14,7 @@ export const SSE_CHANNELS = [
     id: 'team',
     endpoint: '/api/teams/{id}/stream',
     audience: 'browser',
-    note: '团队流（每个标签页唯一的浏览器流）：hello/ping/machine_presence/todo/build/notification，以及承载已订阅会话事件的 conversation 信封；会话订阅由 PUT /api/streams/{connectionId}/conversations 设定',
+    note: '团队流（每个标签页唯一的浏览器流）：hello/ping/machine_presence/todo/build/project.updated/chief.updated/notification，以及承载已订阅会话事件的 conversation 信封；会话订阅由 PUT /api/streams/{connectionId}/conversations 设定',
   },
   {
     id: 'conversation',
@@ -79,6 +79,12 @@ export const chiefUpdatedEventSchema = z.object({
   type: z.literal('chief.updated'),
 });
 export type ChiefUpdatedEvent = z.infer<typeof chiefUpdatedEventSchema>;
+
+export const projectUpdatedEventSchema = z.object({
+  type: z.literal('project.updated'),
+  projectId: recordId,
+});
+export type ProjectUpdatedEvent = z.infer<typeof projectUpdatedEventSchema>;
 
 export const doubaoLoginEventSchema = z.object({
   type: z.literal('doubao.login'),

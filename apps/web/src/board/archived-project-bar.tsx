@@ -6,7 +6,8 @@ import { useI18n } from '../i18n/provider.js';
 
 export interface ArchivedProjectState {
   pending: boolean;
-  onUnarchive: () => void;
+  onUnarchive?: (() => void) | undefined;
+  text?: string | undefined;
 }
 
 export const ARCHIVED_PROJECT_WRITE_REASON = '这个项目已归档。取消归档后才能修改。';
@@ -29,19 +30,21 @@ export function ArchivedProjectBar({
     >
       <Archive aria-hidden className="size-5 flex-none text-content-tertiary" strokeWidth={1.75} />
       <p className="m-0 min-w-0 flex-1 basis-48 text-ui text-foreground">
-        {t('这个项目已归档。取消归档后才能发消息。')}
+        {state.text ?? t('这个项目已归档。取消归档后才能发消息。')}
       </p>
-      <Button
-        variant="secondary"
-        size="sm"
-        data-testid="archived-project-bar-unarchive"
-        onClick={state.onUnarchive}
-        disabled={state.pending}
-        className="h-7.5 border-border px-3 text-ui font-medium text-foreground"
-      >
-        {state.pending && <RingSpinner data-icon="inline-start" />}
-        {t('取消归档')}
-      </Button>
+      {state.onUnarchive !== undefined && (
+        <Button
+          variant="secondary"
+          size="sm"
+          data-testid="archived-project-bar-unarchive"
+          onClick={state.onUnarchive}
+          disabled={state.pending}
+          className="h-7.5 border-border px-3 text-ui font-medium text-foreground"
+        >
+          {state.pending && <RingSpinner data-icon="inline-start" />}
+          {t('取消归档')}
+        </Button>
+      )}
     </div>
   );
 }

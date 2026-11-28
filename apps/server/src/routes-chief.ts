@@ -4,6 +4,7 @@ import {
   chiefRewindBodySchema,
   chiefSendMessageBodySchema,
   chiefStopBodySchema,
+  isChiefSideThreadId,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
@@ -27,6 +28,9 @@ import {
 import { sendBuildSteer } from './services/builds.js';
 import {
   answerChiefQuestion,
+  chiefThreadView,
+  ensureChief,
+  existingProjectChannelThread,
   getChiefEnvelope,
   getChiefThread,
   listChiefThreads,
@@ -43,7 +47,9 @@ import {
   publishQuestion,
 } from './services/chief-question-store.js';
 import { parseAnswerBody } from './services/chief-questions.js';
+import { chiefRowOf, existingCoordinatorThread } from './services/chief-rows.js';
 import { steerChiefMessage, stopChiefTurn, withdrawChiefMessage } from './services/chief-turns.js';
+import { findClientMessage } from './services/client-message.js';
 import { buildCoordinatorDiagnostics } from './services/coordinator-diagnostics.js';
 import { latestChiefMemoryUsage } from './services/coordinator-steps.js';
 import { sendDesignComments } from './services/design-comments.js';
@@ -159,6 +165,18 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
     return c.json(listChiefThreads(svc, teamId));
   });
 
+  app.get('/api/teams/:id/chief/threads/:tid', (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    const row = getChiefThread(svc, c.req.param('tid'));
+    if (row === undefined || row.teamId !== teamId || isChiefSideThreadId(row.id))
+      throw notFound(`chief thread ${c.req.param('tid')}`);
+    const chiefRow = chiefRowOf(svc, teamId);
+    if (chiefRow === undefined || row.chiefId !== chiefRow.id)
+      throw notFound(`chief thread ${row.id}`);
+    return c.json(chiefThreadView(svc, teamId, row));
+  });
+
   app.get('/api/teams/:id/chief/memory-usage', (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
@@ -191,10 +209,23 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
       },
       'body',
     );
+    const chiefRow = ensureChief(svc, teamId);
+    const globalThread = existingCoordinatorThread(svc, chiefRow);
+    const replayInMain =
+      globalThread !== undefined &&
+      findClientMessage(svc.db, globalThread.id, body.clientMessageId) !== undefined;
+    const channel =
+      body.projectId == null || replayInMain
+        ? null
+        : existingProjectChannelThread(svc, teamId, body.projectId);
+    const target =
+      body.projectId == null || replayInMain || channel === null
+        ? body
+        : { ...body, threadId: channel.id };
     const { result, replayed } = await sendFromComposer(
       svc,
       teamId,
-      body,
+      target,
       ownerComposedHere(ctx, c),
     );
     if (!replayed)
@@ -369,15 +400,27 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
       },
       'body',
     );
+    const chiefRow = ensureChief(svc, thread.teamId);
+    const globalThread = existingCoordinatorThread(svc, chiefRow);
+    const redirectsToChannel =
+      thread.projectId === null &&
+      body.projectId != null &&
+      globalThread?.id === conversationId &&
+      findClientMessage(svc.db, conversationId, body.clientMessageId) === undefined;
+    const targetThreadId =
+      redirectsToChannel && body.projectId != null
+        ? (existingProjectChannelThread(svc, thread.teamId, body.projectId)?.id ?? conversationId)
+        : conversationId;
+    const target = { ...body, threadId: targetThreadId };
     const { result, replayed } = await sendFromComposer(
       svc,
       thread.teamId,
-      body,
+      target,
       ownerComposedHere(ctx, c),
     );
     if (!replayed)
       ctx.convHub?.publishMessage(
-        conversationId,
+        result.thread.id,
         { ...result.message },
         undefined,
         body.clientMessageId,

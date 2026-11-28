@@ -24,6 +24,7 @@ import {
   keepNewestMessagesPage,
   useApiMutations,
   useChief,
+  useChiefThreadById,
   useChiefThreads,
   useConversationMessages,
   useMachines,
@@ -71,6 +72,16 @@ import {
   questionDraftStore,
   questionSubmitStore,
 } from './question-drafts.js';
+import { chiefRouteTarget } from './route-target.js';
+
+export interface ChiefChannelState {
+  projectId: string | null;
+  projectName: string | null;
+  threadArchived: boolean;
+  projectArchived: boolean;
+  missing: boolean;
+  loading: boolean;
+}
 
 export interface ChiefSurface {
   load: CoordinatorLoad;
@@ -80,6 +91,8 @@ export interface ChiefSurface {
   chiefUnread: number;
   chiefBusy: boolean;
   chiefFresh: boolean;
+  channel?: ChiefChannelState;
+  onBackToCoordinator?: () => void;
   onSend?: (
     text: string,
     projectId: string | null,
@@ -194,30 +207,29 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
 
   const { pathname, search } = useLocation();
   const place = placeOf(pathname, search);
-  const [linked, setLinked] = useState<{ threadId: string; place: string } | null>(null);
-  const linkedThreadId = linked?.place === place ? linked.threadId : null;
+  const [pinned, setPinned] = useState<{ threadId: string; place: string } | null>(null);
+  const [deepMissing, setDeepMissing] = useState<{ threadId: string; place: string } | null>(null);
+  const pinnedId = pinned?.place === place ? pinned.threadId : null;
+  const missingId = deepMissing?.place === place ? deepMissing.threadId : null;
   useEffect(() => {
-    if (linked !== null && linked.place !== place) setLinked(null);
-  }, [linked, place]);
+    if (pinned !== null && pinned.place !== place) setPinned(null);
+    if (deepMissing !== null && deepMissing.place !== place) setDeepMissing(null);
+  }, [pinned, deepMissing, place]);
   const liveThreads = chiefThreadsQ.data ?? [];
   const channel = new URLSearchParams(search).get('project');
+  const channelProject = projectsQ.data?.find((row) => row.id === channel);
+  const channelProjectArchived = channelProject?.archivedAt != null;
   const channelThread =
-    channel === null
-      ? globalCoordinatorThread(liveThreads)
-      : (liveThreads.find((thread) => thread.projectId === channel) ?? null);
-  const activeThread = live
-    ? (liveThreads.find((thread) => thread.id === linkedThreadId) ?? channelThread)
-    : null;
+    channel === null ? null : (liveThreads.find((thread) => thread.projectId === channel) ?? null);
   const openChannel = mutations.chiefOpenChannel.mutate;
   const openedChannels = useRef(new Set<string>());
-  const channelProject = projectsQ.data?.find((row) => row.id === channel);
   const channelMissing =
     live &&
     channel !== null &&
     chiefThreadsQ.isSuccess &&
     channelThread === null &&
     channelProject !== undefined &&
-    channelProject.archivedAt == null;
+    !channelProjectArchived;
   useEffect(() => {
     if (!channelMissing || channel === null || openedChannels.current.has(channel)) return;
     openedChannels.current.add(channel);
@@ -225,13 +237,123 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   }, [channelMissing, channel, openChannel]);
   const deepLinkId = deepLink.threadId;
   const onDeepLinkConsumed = deepLink.onConsumed;
+  const deepLinkInList =
+    deepLinkId !== null && liveThreads.some((thread) => thread.id === deepLinkId);
+  const pendingDeepId =
+    live && channel === null && deepLinkId !== null && chiefThreadsQ.isSuccess && !deepLinkInList
+      ? deepLinkId
+      : null;
+  const pendingDeepQ = useChiefThreadById(teamId, live ? pendingDeepId : null);
+  const deepStatus = pendingDeepQ.error instanceof ApiError ? pendingDeepQ.error.status : null;
   useEffect(() => {
     if (!live || deepLinkId === null || !chiefThreadsQ.isSuccess) return;
-    if (liveThreads.some((thread) => thread.id === deepLinkId)) {
-      setLinked({ threadId: deepLinkId, place });
+    if (channel !== null) {
+      onDeepLinkConsumed();
+      return;
     }
-    onDeepLinkConsumed();
-  }, [live, deepLinkId, chiefThreadsQ.isSuccess, liveThreads, onDeepLinkConsumed, place]);
+    if (deepLinkInList) {
+      setPinned({ threadId: deepLinkId, place });
+      setDeepMissing(null);
+      onDeepLinkConsumed();
+    }
+  }, [
+    live,
+    deepLinkId,
+    channel,
+    chiefThreadsQ.isSuccess,
+    deepLinkInList,
+    place,
+    onDeepLinkConsumed,
+  ]);
+  useEffect(() => {
+    if (pendingDeepId === null) return;
+    if (pendingDeepQ.isSuccess) {
+      setPinned({ threadId: pendingDeepId, place });
+      setDeepMissing(null);
+      onDeepLinkConsumed();
+      return;
+    }
+    if (pendingDeepQ.isError && deepStatus === 404) {
+      setDeepMissing({ threadId: pendingDeepId, place });
+      onDeepLinkConsumed();
+    }
+  }, [
+    pendingDeepId,
+    pendingDeepQ.isSuccess,
+    pendingDeepQ.isError,
+    deepStatus,
+    place,
+    onDeepLinkConsumed,
+  ]);
+  const pinnedInList =
+    pinnedId === null ? undefined : liveThreads.find((thread) => thread.id === pinnedId);
+  const pinnedThreadQ = useChiefThreadById(
+    teamId,
+    live && pinnedId !== null && pinnedInList === undefined ? pinnedId : null,
+  );
+  const pinnedThread = pinnedInList ?? pinnedThreadQ.data ?? null;
+  const pinnedStatus = pinnedThreadQ.error instanceof ApiError ? pinnedThreadQ.error.status : null;
+  const pinnedMissing =
+    missingId !== null || (pinnedId !== null && pinnedThread === null && pinnedStatus === 404);
+  const pinnedError =
+    (pendingDeepId !== null && pendingDeepQ.isError && deepStatus !== null && deepStatus !== 404) ||
+    (pinnedId !== null &&
+      pinnedThread === null &&
+      pinnedThreadQ.isError &&
+      pinnedStatus !== null &&
+      pinnedStatus !== 404);
+  const routeTarget = chiefRouteTarget({
+    live,
+    channelId: channel,
+    channelThread,
+    channelProjectArchived,
+    channelOpening: channelMissing && !mutations.chiefOpenChannel.isError,
+    channelOpenFailed:
+      channelMissing && mutations.chiefOpenChannel.isError
+        ? true
+        : channel !== null &&
+          chiefThreadsQ.isSuccess &&
+          projectsQ.isSuccess &&
+          channelThread === null &&
+          channelProject === undefined,
+    pinnedThread: pinnedThread !== null && pinnedThread.id === pinnedId ? pinnedThread : null,
+    pinnedPending:
+      (pendingDeepId !== null && !pendingDeepQ.isError) ||
+      (pinnedId !== null && pinnedThread === null && !pinnedMissing && !pinnedError),
+    pinnedMissing,
+  });
+  const globalThread = globalCoordinatorThread(liveThreads);
+  const activeThread = !live
+    ? null
+    : routeTarget.kind === 'channel'
+      ? channel !== null
+        ? channelThread
+        : pinnedThread
+      : routeTarget.kind === 'main'
+        ? globalThread
+        : null;
+  const channelProjectId =
+    routeTarget.kind === 'channel' || routeTarget.kind === 'channel-archived'
+      ? routeTarget.projectId
+      : null;
+  const channelProjectRow =
+    channelProjectId === null
+      ? undefined
+      : projectsQ.data?.find((row) => row.id === channelProjectId);
+  const chiefChannel: ChiefChannelState | undefined =
+    live && routeTarget.kind !== 'main'
+      ? {
+          projectId: channelProjectId,
+          projectName:
+            channelProjectRow?.name ??
+            (channelProjectId !== null ? (activeThread?.title ?? null) : null),
+          threadArchived: routeTarget.kind === 'channel' ? routeTarget.archived : false,
+          projectArchived:
+            routeTarget.kind === 'channel-archived' ? true : channelProjectRow?.archivedAt != null,
+          missing: routeTarget.kind === 'missing',
+          loading: routeTarget.kind === 'pending',
+        }
+      : undefined;
   const [shownChannel, setShownChannel] = useState(channel);
   const [newestPageOnly, setNewestPageOnly] = useState(false);
   const { query: chiefMessagesQ, messages: loadedChiefMessages } = useConversationMessages(
@@ -295,11 +417,18 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     activeThreadId !== null ? activityStore.get(activeThreadId) : null,
   );
   const hasEarlier = chiefMessagesQ.hasNextPage;
+  const mappedThreads = useMemo(
+    () =>
+      pinnedThread !== null && !liveThreads.some((thread) => thread.id === pinnedThread.id)
+        ? [...liveThreads, pinnedThread]
+        : liveThreads,
+    [liveThreads, pinnedThread],
+  );
   const liveChief = useMemo(() => {
     if (!live || !chiefQ.data) return null;
     return {
       ...mapChief(chiefQ.data, {
-        threads: liveThreads,
+        threads: mappedThreads,
         activeThreadId: activeThread?.id ?? null,
         messages: chiefMessages,
         liveText,
@@ -312,7 +441,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   }, [
     live,
     chiefQ.data,
-    liveThreads,
+    mappedThreads,
     activeThread,
     chiefMessages,
     hasEarlier,
@@ -533,6 +662,12 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
         reportedByOutbox,
       );
   const sendFailed = (_entry: OutboxEntry, error: unknown) => {
+    if (error instanceof ApiError && error.status === 409 && /is archived/.test(error.message)) {
+      void queryClient.invalidateQueries({ queryKey: ['projects', teamId] });
+      void queryClient.invalidateQueries({ queryKey: ['chiefThreads', teamId] });
+      toastError(t('这个项目已归档，消息没有发出。取消归档后再发送。'), null);
+      return;
+    }
     if (isCoordinatorNotReady(error))
       toastCoordinatorNotReady(t('Coordinator 还不能回答'), t('先接入模型来源，再发一次。'), error);
     else toastError(t('发送失败，请重试。'), error);
@@ -568,6 +703,17 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   );
   const onSend = live
     ? (text: string, projectId: string | null, designCommentIds?: readonly string[]) => {
+        const namedChannel = channel !== null || pinnedThread?.projectId != null;
+        if (
+          chiefChannel?.missing === true ||
+          chiefChannel?.loading === true ||
+          (namedChannel && activeThread === null)
+        ) {
+          toast.error(t('这个对话现在不能发消息。'));
+          const refusal = new Error('Channel is not available');
+          markErrorSurfaced(refusal);
+          return Promise.reject(refusal);
+        }
         const sessionMachineId = routingRules?.find((rule) => rule.use === 'session')?.machineId;
         if (activeThread == null && needsMachineName(machines, sessionMachineId)) {
           toast.warning(t('先选择执行机'), {
@@ -603,7 +749,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
       : undefined;
 
   const wasReadyRef = useRef(false);
-  const load: CoordinatorLoad = live
+  const baseLoad: CoordinatorLoad = live
     ? coordinatorLoad({
         chief: chiefQ,
         coordinator: chiefThreadsQ,
@@ -612,30 +758,38 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
         wasReady: wasReadyRef.current,
       })
     : 'ready';
-  const channelLoad: CoordinatorLoad =
-    load === 'ready' && channelMissing
-      ? mutations.chiefOpenChannel.isError
-        ? 'error'
-        : 'loading'
-      : load;
+  const load: CoordinatorLoad = pinnedError
+    ? 'error'
+    : routeTarget.kind === 'pending'
+      ? 'loading'
+      : baseLoad;
   if (activeThread === null && chiefQ.isSuccess && chiefThreadsQ.isSuccess)
     wasReadyRef.current = true;
   else if (activeThread !== null && !chiefMessagesQ.isPending) wasReadyRef.current = false;
   const retry = () => {
     if (channelMissing && channel !== null) openChannel(channel);
+    if (pendingDeepId !== null) void pendingDeepQ.refetch();
+    if (pinnedId !== null && pinnedThread === null) void pinnedThreadQ.refetch();
     void chiefQ.refetch();
     void chiefThreadsQ.refetch();
     if (activeThread !== null) void chiefMessagesQ.refetch();
   };
+  const onBackToCoordinator = () => {
+    setPinned(null);
+    setDeepMissing(null);
+    navigate('/app');
+  };
 
   return {
-    load: channelLoad,
+    load,
     earlier,
     retry,
     chiefData,
     chiefUnread,
     chiefBusy,
     chiefFresh,
+    ...(chiefChannel !== undefined ? { channel: chiefChannel } : {}),
+    onBackToCoordinator,
     onSend,
     onRewind,
     onRetryGreeting,

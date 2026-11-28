@@ -11650,7 +11650,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > SSE's three chann
     "audience": "browser",
     "endpoint": "/api/teams/{id}/stream",
     "id": "team",
-    "note": "团队流（每个标签页唯一的浏览器流）：hello/ping/machine_presence/todo/build/notification，以及承载已订阅会话事件的 conversation 信封；会话订阅由 PUT /api/streams/{connectionId}/conversations 设定",
+    "note": "团队流（每个标签页唯一的浏览器流）：hello/ping/machine_presence/todo/build/project.updated/chief.updated/notification，以及承载已订阅会话事件的 conversation 信封；会话订阅由 PUT /api/streams/{connectionId}/conversations 设定",
   },
   {
     "audience": "ios",
@@ -13388,6 +13388,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > chi
           "type": "null",
         },
       ],
+    },
+    "archived": {
+      "type": "boolean",
     },
     "chiefId": {
       "type": "string",

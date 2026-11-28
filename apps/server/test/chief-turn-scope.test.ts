@@ -15,6 +15,7 @@ import {
   enqueueChiefStep,
   enqueueOwnershipWake,
   fireDueChiefWakes,
+  sendChiefMessage,
   setChiefWake,
   triggerChiefWakes,
   upsertChiefMessage,
@@ -46,13 +47,17 @@ function chiefSteps(threadId: string) {
     .filter((s) => s.kind === 'chief');
 }
 
+let scopeSendStamp = 0;
 async function sendFromComposer(content: string, projectId?: string) {
-  const res = await req(H.s.app, 'POST', `/api/teams/${H.teamId}/chief/threads`, {
+  scopeSendStamp += 1;
+  const sent = sendChiefMessage({ ...deps(), hub: H.s.hub }, H.teamId, {
+    threadId: H.threadId,
     content,
     ...(projectId === undefined ? {} : { projectId }),
+    clientMessageId: `test-scope-${scopeSendStamp}`,
   });
-  expect(res.status).toBe(201);
-  return ((await res.json()) as { message: { id: string } }).message.id;
+  expect(sent.thread.id).toBe(H.threadId);
+  return sent.message.id;
 }
 
 function claim(stepId: string) {

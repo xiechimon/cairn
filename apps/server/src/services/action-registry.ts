@@ -38,6 +38,7 @@ import { deleteProject } from './projects.js';
 export interface ExecuteActionDeps {
   db: Db;
   reposDir: string;
+  hub?: { publish(teamId: string, frame: () => object): void };
 }
 
 export interface ExecuteActionRequest {
@@ -455,6 +456,7 @@ export function executeAction(
       settlePendingProposal(tx, request.teamId, entry.id, targetId);
     });
     if (!removed) throw notFound(`project ${targetId}`);
+    deps.hub?.publish(request.teamId, () => ({ type: 'project.updated', projectId: targetId }));
     return { status: 'executed', journalId: row.id, output };
   }
   const archived = entry.id === projectArchiveAction.id;
@@ -470,6 +472,7 @@ export function executeAction(
     },
     { behavior: 'immediate' },
   );
+  deps.hub?.publish(request.teamId, () => ({ type: 'project.updated', projectId: targetId }));
   return { status: 'executed', journalId: row.id, output };
 }
 
@@ -481,9 +484,13 @@ export interface UndoJournalInput {
   registry?: readonly ActionEntry[];
 }
 
-export function undoJournalEntry(deps: { db: Db }, input: UndoJournalInput): { journalId: string } {
+export function undoJournalEntry(
+  deps: { db: Db; hub?: { publish(teamId: string, frame: () => object): void } },
+  input: UndoJournalInput,
+): { journalId: string } {
   const registry: readonly ActionEntry[] = input.registry ?? SLICE1_ACTIONS;
   let conflictJournalId: string | undefined;
+  let undoneProjectId: string | null = null;
   const undoRowId = deps.db.transaction(
     (tx) => {
       const found = tx
@@ -540,6 +547,7 @@ export function undoJournalEntry(deps: { db: Db }, input: UndoJournalInput): { j
       }
       const inverseInput = parseWith(inverse.inputSchema, { projectId: row.targetId }, 'input');
       archiveOn(tx, row.targetId, row.teamId, inverse.id === projectArchiveAction.id);
+      undoneProjectId = row.targetId;
       const undoId = newRecordId();
       tx.insert(actionJournal)
         .values({
@@ -566,5 +574,10 @@ export function undoJournalEntry(deps: { db: Db }, input: UndoJournalInput): { j
       { conflictJournalId },
     );
   }
+  if (undoneProjectId !== null)
+    deps.hub?.publish(input.teamId, () => ({
+      type: 'project.updated',
+      projectId: undoneProjectId,
+    }));
   return { journalId: undoRowId };
 }

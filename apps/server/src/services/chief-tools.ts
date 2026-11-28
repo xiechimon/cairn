@@ -388,7 +388,7 @@ export async function executeChiefTool(
   const action = actionByToolName(name);
   if (action?.surfaces.includes('coordinator') === true) {
     const result = executeAction(
-      { db, reposDir: deps.reposDir },
+      { db, reposDir: deps.reposDir, hub: deps.hub },
       {
         id: action.id,
         input: params,
@@ -544,7 +544,7 @@ export async function executeChiefTool(
         });
       }
       const result = executeAction(
-        { db, reposDir: deps.reposDir },
+        { db, reposDir: deps.reposDir, hub: deps.hub },
         {
           id: settingsFavoriteModelAction.id,
           input: { provider: row.provider, modelId: row.modelId },
