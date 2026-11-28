@@ -853,6 +853,41 @@ describe('run trace', () => {
     }
   });
 
+  test('a runner-written model-call row and a stored native model row both reach the turn', async () => {
+    H.s.db.insert(step).values(chiefStep('runner-model-turn', T0)).run();
+    H.s.db
+      .insert(chiefMessage)
+      .values([
+        chiefRow('owner-runner-model-turn', T0, 'user', '读一下'),
+        chiefRow('model-runner-model-turn-1795903189061', T0 + 10, 'assistant', {
+          kind: 'modelCall',
+          model: 'doubao/person-deepseek',
+          usage: null,
+          startedAt: null,
+          endedAt: null,
+        }),
+        chiefRow('native-checkout:runner-model-turn-m2', T0 + 20, 'assistant', {
+          kind: 'modelCall',
+          model: 'claude-sonnet-5',
+          usage: { input: 7, output: 3, cacheRead: 0, cacheWrite: 0 },
+          startedAt: T0 + 15,
+          endedAt: T0 + 19,
+        }),
+      ])
+      .run();
+    const trace = await getJson<RunTrace>(`/api/teams/${H.teamId}/runs/runner-model-turn`);
+    expect(trace.items).toContainEqual(
+      expect.objectContaining({ kind: 'model', id: 'model-runner-model-turn-1795903189061' }),
+    );
+    expect(trace.items).toContainEqual(
+      expect.objectContaining({
+        kind: 'model',
+        id: 'native-checkout:runner-model-turn-m2',
+        usage: { input: 7, output: 3, cacheRead: 0, cacheWrite: 0 },
+      }),
+    );
+  });
+
   test('owner wake-like text stays user text and recorded model calls stay separate from totals', async () => {
     H.s.db
       .insert(step)

@@ -259,7 +259,8 @@ function boundToStep(id: string, stepId: string): boolean {
     id === `${CHIEF_STOP_ROW_ID_PREFIX}${stepId}` ||
     id.startsWith(`msg-${stepId}-`) ||
     id.startsWith(`${stepId}-`) ||
-    new RegExp(`^native-[A-Za-z0-9_-]+:${stepId.replace(/[^A-Za-z0-9]/g, '\\$&')}-[et]\\d+$`).test(
+    id.startsWith(`model-${stepId}-`) ||
+    new RegExp(`^native-[A-Za-z0-9_-]+:${stepId.replace(/[^A-Za-z0-9]/g, '\\$&')}-[etm]\\d+$`).test(
       id,
     )
   );
