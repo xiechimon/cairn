@@ -214,6 +214,18 @@ describe('idle compaction policy', () => {
     expect(compactionTrigger({ ...expiring, ...fiveMinutesLeft, lastActivityAt: 0 })).toBe('idle');
   });
 
+  it('serves a cache about to lapse before the thread idle longest', async () => {
+    const { compareIdleCompactionPlans } = await policy();
+    const expiring = { trigger: 'cache-expiry' as const, cacheExpiresAt: 1_000, lastAt: 900 };
+    const later = { trigger: 'cache-expiry' as const, cacheExpiresAt: 2_000, lastAt: 950 };
+    const idle = { trigger: 'idle' as const, cacheExpiresAt: null, lastAt: 0 };
+    expect([idle, later, expiring].sort(compareIdleCompactionPlans)).toEqual([
+      expiring,
+      later,
+      idle,
+    ]);
+  });
+
   it('knows an Anthropic subscription cache lasts five minutes unless the turn wrote an hour', async () => {
     const { apiCacheTtlMs } = await policy();
     expect(apiCacheTtlMs('anthropic-messages', 0)).toBe(5 * MINUTE);

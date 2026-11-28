@@ -32,7 +32,7 @@ prefix costs full price, so the compaction is worth running before it lapses.
 | Situation | What they see | What the system does | Wait and cost |
 |---|---|---|---|
 | Long conversation, nobody has typed for ten minutes | Nothing changes in the transcript; the context meter drops on the next turn | Compacts in the background once the last turn measured at least `idleCompactAt` | No user wait; the summary request is a normal model call, read from the warm prefix when the provider reports one |
-| Long conversation, warm cache about to lapse (≤90 s) | Nothing | Compacts before the TTL, so the summary reads the cached prefix | No user wait; cache-read price instead of full input |
+| Long conversation, warm cache about to lapse (≤180 s) | Nothing | Compacts before the TTL, so the summary reads the cached prefix | No user wait; cache-read price instead of full input |
 | Short conversation (below `idleCompactAt`) | Nothing | Sends no request at all | No cost |
 | Provider with no known cache TTL | Nothing beyond the idle summary, read from a fresh transcript | Idle rule only; the pre-expiry rule never fires | One summary call at the model's normal input price |
 | User types while the summary is being written | Their message appears at once and the answer starts generating | Admits the message, abandons the now-stale precomputed summary and folds the current history | No added wait for the answer; the summary lands at the next boundary |
@@ -49,9 +49,10 @@ prefix costs full price, so the compaction is worth running before it lapses.
    (`compactionWindow(window).backgroundAt`), lowered to a half so an idle conversation is already
    short when the user returns, and never below 32,768 so a small conversation is not summarized for
    nothing (a window whose `backgroundAt` is under that reserve never idle-compacts; the turn path
-   clears it first). Oldest idle thread first, one compaction at a time.
+   clears it first). One compaction at a time, and the thread with the least time left goes first: a
+   cache about to lapse before the thread idle longest.
 2. **Pre-expiry trigger.** The same size gate fires when the conversation's warm prompt cache will
-   expire within `CACHE_EXPIRY_LEAD_MS` (90 s), using the TTL `cacheTtlMsFor` already resolves from
+   expire within `CACHE_EXPIRY_LEAD_MS` (180 s), using the TTL `cacheTtlMsFor` already resolves from
    the last turn's own model and cache-write breakdown (5 min or 1 h for Anthropic, 30 min for
    caching OpenAI models, none for Claude Code until it reports a 1 h write), or, when the provider
    id is a subscription that says nothing (`anthropic-ultra`), from the provider's API
@@ -119,7 +120,7 @@ prefix costs full price, so the compaction is worth running before it lapses.
 | The conversation has no model configured when the sweep reaches it | Nothing is summarized, no failure is reported, and the thread is retried on a later tick | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | Provider without a known cache TTL | Idle rule only; the cache-expiry rule never fires, and the prefix is reused only when the provider caches on its own (last turn wrote no cache and read some) | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | A subscription provider whose id hides its API (`anthropic-ultra`) | Same five-minute expiry rule as `anthropic`, read from the API so the compaction still lands before the cache lapses | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
-| Cache TTL 5 min vs 1 h | 5 min fires the pre-expiry rule inside the 90 s lead; after a lapsed TTL the idle rule compacts through the transcript instead; 1 h lets the ten-minute idle rule fire first, with the same size gate | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
+| Cache TTL 5 min vs 1 h | 5 min fires the pre-expiry rule inside the 180 s lead; after a lapsed TTL the idle rule compacts through the transcript instead; 1 h lets the ten-minute idle rule fire first, with the same size gate | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | Summary route missing, or its credentials cannot be opened | No compaction request at all; the thread is retried on a later tick | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | Server restart mid-compaction | Shutdown aborts the summary and places nothing partial; after restart the conversation compacts once, and a later restart with a head marker newer than the usage row skips | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | Same usage row seen by a second tick | One compaction per turn size, retry only after a failure backoff | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
@@ -151,4 +152,4 @@ prefix costs full price, so the compaction is worth running before it lapses.
 - Reviewer-Model: anthropic/claude-opus-5-5
 - Findings: 9 should-fix, 4 notes, 0 blocking. A user turn committing mid-summary would have placed a summary that never saw it; the idle rule treated a lapsed cache as warm and paid full input; the Proving tests were red on the parent only by a missing import; the memory flush ran twice on one tick; only the prefix request was bounded while the fold path could stall the sweep and `idle()`; the compaction mutated shared thread state; the pre-expiry rule lacked data; the newcomer scenario table and the missing edge rows. Fixed in one commit: stale-summary guard by newest entry, warm only while a known TTL lasts or a proven cache read, dynamic test imports so the integration rows run on the parent, no second flush during an idle compaction, a whole-compaction deadline with abort, ref/provider restore, the data and scenario table above, and the added edge rows.
 - Fix-check: PASS
-- Fix-check-Plan-SHA256: e637f41fc4a073d6679b46abb613dca5deffebba55a8370a926ce90c528e02df
+- Fix-check-Plan-SHA256: d242e71f0deb8d5f7a8e7b80b3c4ab218ba1ae4b29410d95631e4ae736f27b9e

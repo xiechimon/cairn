@@ -82,7 +82,12 @@ import { providerBinding } from './provider-binding.js';
 import { cacheTtlMsFor, isColdResume, resolveCacheRetentionTier } from './runtime/cold-slim.js';
 import { thrownErrorText } from './runtime/error-text.js';
 import { setFailureSink } from './runtime/failure-report.js';
-import { apiCacheTtlMs, compactionTrigger, reusesPromptCache } from './runtime/idle-compact.js';
+import {
+  apiCacheTtlMs,
+  compactionTrigger,
+  compareIdleCompactionPlans,
+  reusesPromptCache,
+} from './runtime/idle-compact.js';
 import type { MachineApi } from './runtime/machine-api.js';
 import type { ReconcileFacts } from './runtime/reconcile.js';
 import type { SeedRow } from './runtime/seed.js';
@@ -790,8 +795,16 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       where ${THREAD_READY}
         and t.id not like 'chief-digest-%' and t.id not like 'chief-memory-%'
       order by lastAt asc`);
+    const plans: {
+      row: (typeof rows)[number];
+      usage: NonNullable<ReturnType<typeof lastContextBearingTurnUsage>>;
+      summary: ReturnType<typeof providerBinding>;
+      trigger: NonNullable<ReturnType<typeof compactionTrigger>>;
+      retentionMs: number | null;
+      cacheExpiresAt: number | null;
+      warm: boolean;
+    }[] = [];
     for (const row of rows) {
-      if (idleCompactions.size > 0) break;
       const usage = lastContextBearingTurnUsage(db, row.id);
       if (usage === null || usage.contextTokens <= 0) continue;
       if (stepRuntimeFor(parseModelKey(usage.model).provider) !== 'pi') continue;
@@ -831,6 +844,18 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         cacheExpiresAt,
       });
       if (trigger === null) continue;
+      plans.push({ row, usage, summary, trigger, retentionMs, cacheExpiresAt, warm });
+    }
+    const plan = plans.sort((a, b) =>
+      compareIdleCompactionPlans(
+        { trigger: a.trigger, cacheExpiresAt: a.cacheExpiresAt, lastAt: a.row.lastAt },
+        { trigger: b.trigger, cacheExpiresAt: b.cacheExpiresAt, lastAt: b.row.lastAt },
+      ),
+    )[0];
+    if (plan === undefined) return;
+    {
+      const { row, usage, summary, trigger, retentionMs, warm } = plan;
+      const retention = resolveCacheRetentionTier();
       idleCompactedUsage.set(row.id, usage.createdAt);
       const run = runtime
         .compactWhileIdle(row.id, {

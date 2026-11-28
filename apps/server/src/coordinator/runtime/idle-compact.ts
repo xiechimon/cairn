@@ -2,7 +2,7 @@ import { ANTHROPIC_LONG_TTL_MS, ANTHROPIC_SHORT_TTL_MS } from './cold-slim.js';
 import { compactionWindow } from './compaction.js';
 
 /** How close to its prompt-cache expiry a conversation still gets compacted while the cache is warm. */
-export const CACHE_EXPIRY_LEAD_MS = 90_000;
+export const CACHE_EXPIRY_LEAD_MS = 180_000;
 /** Below this summarized history no automatic compaction is worth its summary request. */
 export const MIN_IDLE_COMPACT_TOKENS = 32_768;
 export const IDLE_COMPACT_TIMEOUT_MS = 3 * 60_000;
@@ -38,6 +38,20 @@ export function idleCompactAt(contextWindow: number): number {
 export function apiCacheTtlMs(api: string | undefined, cacheWrite1h: number): number | null {
   if (api !== 'anthropic-messages') return null;
   return cacheWrite1h > 0 ? ANTHROPIC_LONG_TTL_MS : ANTHROPIC_SHORT_TTL_MS;
+}
+
+/**
+ * The sweep runs one compaction at a time, so it picks the thread with the least time left: a cache
+ * about to lapse first, then the thread idle longest.
+ */
+export function compareIdleCompactionPlans(
+  a: { trigger: CompactionTrigger; cacheExpiresAt: number | null; lastAt: number | null },
+  b: { trigger: CompactionTrigger; cacheExpiresAt: number | null; lastAt: number | null },
+): number {
+  const rank = (plan: { trigger: CompactionTrigger }) => (plan.trigger === 'cache-expiry' ? 0 : 1);
+  if (rank(a) !== rank(b)) return rank(a) - rank(b);
+  if (a.trigger === 'cache-expiry') return (a.cacheExpiresAt ?? 0) - (b.cacheExpiresAt ?? 0);
+  return (a.lastAt ?? 0) - (b.lastAt ?? 0);
 }
 
 /** A prompt cache belongs to one provider/model pair, so a summary elsewhere reads none of it. */
