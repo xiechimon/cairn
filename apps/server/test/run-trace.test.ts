@@ -969,7 +969,7 @@ describe('run trace', () => {
             end: 1200,
             name: 'notify_user',
             arguments: {},
-            result: `入参\n${JSON.stringify({ message: 'Second.', provenance: 'watch:x' }, null, 2)}\n出参\n{"notified":true}`,
+            result: `入参\n${JSON.stringify({ message: 'Second.', provenance: 'watch:x' }, null, 2)}\n\n执行结果\n{"notified":true}`,
           },
           {
             id: 'actual2',

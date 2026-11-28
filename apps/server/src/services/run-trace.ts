@@ -128,10 +128,10 @@ function wrapperArguments(call: Record<string, unknown>): unknown {
   const section =
     raw === ''
       ? undefined
-      : /^入参\s*\n([\s\S]*?)(?:\n(?:出参|输出|结果)(?:\s|$)|$)/.exec(raw)?.[1];
+      : /^入参\s*\n([\s\S]*?)(?:\n[^\n]*(?:出参|输出|结果)[^\n]*(?:\n|$)|$)/.exec(raw)?.[1];
   if (section === undefined) return call.arguments ?? null;
   try {
-    return JSON.parse(section) as unknown;
+    return JSON.parse(section.trim()) as unknown;
   } catch {
     return null;
   }
