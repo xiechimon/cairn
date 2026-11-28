@@ -571,7 +571,7 @@ function applyStepReport(deps: MachineDeps, report: StepReport): void {
       if (plan.trigger === 'model_unavailable') markTurnModelDead(deps, stepRow, plan.from);
       requeueTurnStep(deps, stepRow, plan.row, {
         id: `model-fallback-${stepRow.id}-${plan.row.tried.length}`,
-        content: plan.note,
+        content: JSON.stringify(plan.notice),
       });
       notifyModelFallback(deps, worker.todoRow, worker.agentRow, plan.note);
       return;

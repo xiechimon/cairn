@@ -2,6 +2,7 @@ import {
   type DocumentDiffFile,
   LEGACY_SESSION_BRIEFS,
   LEGACY_SESSION_REWORK_BRIEFS,
+  stallNoticeSchema,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -365,7 +366,11 @@ describe('done-in-prod server lifecycle & stall-monitor integration', () => {
       .from(message)
       .where(eq(message.id, `stall-recover-${nudgeStep.id}-1`))
       .get();
-    expect(typeof note1?.content === 'string' ? note1.content : '').toContain('还缺：');
+    expect(stallNoticeSchema.parse(JSON.parse(String(note1?.content)))).toMatchObject({
+      kind: 'stall_notice',
+      reason: 'silent_turn_requeued_worker_missing',
+      vars: { missing: expect.stringContaining('Non-empty proof') },
+    });
 
     s.db
       .update(step)
@@ -385,7 +390,10 @@ describe('done-in-prod server lifecycle & stall-monitor integration', () => {
     expect(updatedNudge.status).toBe('claimed');
     const msgs = s.db.select().from(message).where(eq(message.conversationId, task.buildId)).all();
     const alert2 = msgs.find((m) => m.id.startsWith(`stall-report-${nudgeStep.id}-silent_turn-`));
-    expect(typeof alert2?.content === 'string' ? alert2.content : '').toContain('还缺：');
+    expect(stallNoticeSchema.parse(JSON.parse(String(alert2?.content)))).toMatchObject({
+      kind: 'stall_notice',
+      reason: 'silent_turn_terminal_missing',
+    });
 
     const prevBrief = LEGACY_SESSION_BRIEFS.at(-1)!;
     const prevRework = LEGACY_SESSION_REWORK_BRIEFS[0]!;

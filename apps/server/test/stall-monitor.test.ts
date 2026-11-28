@@ -1,7 +1,9 @@
 import {
   CHIEF_NOTICE_KIND,
   chiefNoticeContentSchema,
+  STALL_NOTICE_KIND,
   type StepActivityReport,
+  stallNoticeSchema,
   stepActivityReportSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -393,6 +395,12 @@ describe('stall-monitor', () => {
     expect(getStep(s, c.stepId).status).toBe('claimed');
     expect(taskSystemMessages(s, w.buildId)).toHaveLength(1);
     expect(chiefSystemMessages(s, c.threadId)).toHaveLength(1);
+    expect(
+      stallNoticeSchema.parse(JSON.parse(String(taskSystemMessages(s, w.buildId)[0]?.content))),
+    ).toMatchObject({ kind: STALL_NOTICE_KIND, reason: 'permission_wait_worker' });
+    expect(
+      stallNoticeSchema.parse(JSON.parse(String(chiefSystemMessages(s, c.threadId)[0]?.content))),
+    ).toMatchObject({ kind: STALL_NOTICE_KIND, reason: 'permission_wait_chief' });
     expect(getStep(s, cCard.stepId).status).toBe('pending');
     scheduler.stop();
 
@@ -686,6 +694,11 @@ describe('stall-monitor', () => {
     expect(row.fallback?.model).toEqual({ provider: 'openai', modelId: 'm1' });
     expect(row.freshSession).toBe(true);
     expect(chiefSystemMessages(s, chief.threadId)).toHaveLength(1);
+    expect(
+      stallNoticeSchema.parse(
+        JSON.parse(String(chiefSystemMessages(s, chief.threadId)[0]?.content)),
+      ),
+    ).toMatchObject({ kind: STALL_NOTICE_KIND, reason: 'model_fallback_quota' });
   });
 
   test('dead_turn: respects 60s grace and admitPresence reconnect, requeues once, and terminates on repeat', () => {
@@ -726,6 +739,9 @@ describe('stall-monitor', () => {
     expect(getStep(s, w.stepId).holdReason).toBeNull();
     expect(getStep(s, w.stepId).stallState?.recoveryCount).toBe(1);
     expect(taskSystemMessages(s, w.buildId)).toHaveLength(1);
+    expect(
+      stallNoticeSchema.parse(JSON.parse(String(taskSystemMessages(s, w.buildId)[0]?.content))),
+    ).toMatchObject({ kind: STALL_NOTICE_KIND, reason: 'dead_turn_requeued' });
 
     s.db
       .update(stepTable)

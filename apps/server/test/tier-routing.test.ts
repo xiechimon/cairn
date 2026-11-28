@@ -231,7 +231,22 @@ function systemNotes(w: World, buildId: string): string[] {
     .from(messageTable)
     .where(and(eq(messageTable.conversationId, buildId), eq(messageTable.role, 'system')))
     .all()
-    .map((m) => String(m.content));
+    .map((m) => {
+      const raw = String(m.content);
+      try {
+        const parsed = JSON.parse(raw) as { kind?: string; reason?: string };
+        if (
+          parsed.kind === 'stall_notice' &&
+          (parsed.reason?.startsWith('model_fallback_') === true ||
+            parsed.reason?.startsWith('route_switch_') === true)
+        ) {
+          return '已换备用模型';
+        }
+      } catch {
+        return raw;
+      }
+      return raw;
+    });
 }
 
 describe('one source with 1, 2, or many models across API, Antigravity, Claude Code, and Devin', () => {

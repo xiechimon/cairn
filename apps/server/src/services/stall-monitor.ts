@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
 import {
-  CHIEF_NOTICE_KIND,
   isAcceptanceNudgePrompt,
   isBackendRuntimeId,
   isChiefSideThreadId,
   type MachineDoneBody,
   type Phase,
   parseMissingEvidenceLine,
+  STALL_NOTICE_KIND,
+  type StallNotice,
+  type StallNoticeReason,
 } from '@cairn/shared';
 import { and, eq, isNull, lte, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -239,19 +241,20 @@ function postStallNote(
   context: StepContext,
   stepRow: StepRow,
   id: string,
-  text: string,
+  notice: StallNotice,
   now: number,
   notifyWorker = false,
+  notifyText = '',
 ): void {
   if (context.kind === 'worker') {
     upsertMessage(deps, {
       id,
       conversationId: context.buildRow.id,
       role: 'system',
-      content: text,
+      content: JSON.stringify(notice),
       createdAt: now,
     });
-    if (notifyWorker) notifyWatchdogFlag(deps, context.todoRow, text);
+    if (notifyWorker) notifyWatchdogFlag(deps, context.todoRow, notifyText || notice.reason);
     return;
   }
   upsertChiefRow(deps, {
@@ -259,11 +262,7 @@ function postStallNote(
     threadId: context.thread.id,
     projectId: stepScopeProjectId(stepRow),
     role: 'system',
-    content: JSON.stringify({
-      kind: CHIEF_NOTICE_KIND,
-      message: text,
-      provenance: 'stall-monitor',
-    }),
+    content: JSON.stringify(notice),
     createdAt: now,
   });
 }
@@ -312,7 +311,8 @@ function reportOnce(
   context: StepContext,
   diagnosis: Diagnosis,
   now: number,
-  text: string,
+  notice: StallNotice,
+  notifyText: string,
   isLocalMerge: boolean,
 ): void {
   const recoveryCount = current.stallState?.recoveryCount ?? 0;
@@ -331,7 +331,7 @@ function reportOnce(
     .run();
   if (updated.changes === 0) return;
   const id = `stall-report-${current.id}-${diagnosis.cause}-${shortHash(fingerprint)}`;
-  postStallNote(deps, context, current, id, text, now, context.kind === 'worker');
+  postStallNote(deps, context, current, id, notice, now, context.kind === 'worker', notifyText);
 }
 
 function requeueTurn(
@@ -340,7 +340,7 @@ function requeueTurn(
   context: StepContext,
   cause: Exclude<StepStallCause, 'permission_wait'>,
   now: number,
-  note: string,
+  notice: StallNotice,
   opts: {
     freshSession: boolean;
     incrementRecovery: boolean;
@@ -390,7 +390,7 @@ function requeueTurn(
     ? `stall-recover-${current.id}-${nextCount}`
     : `stall-recover-${current.id}-${cause}-${now}`;
   const silentOfflineRequeue = context.kind === 'chief' && cause === 'dead_turn';
-  if (!silentOfflineRequeue) postStallNote(deps, context, current, id, note, now, false);
+  if (!silentOfflineRequeue) postStallNote(deps, context, current, id, notice, now, false);
   emitWakeSignals(deps, context, current);
 }
 
@@ -458,7 +458,7 @@ function handleQuotaDiagnosis(
     derivedChain: context.kind === 'chief' && context.agentRow?.fallbackModels === null,
   });
   if (fallback !== null) {
-    requeueTurn(txDeps, current, context, 'quota', now, fallback.note, {
+    requeueTurn(txDeps, current, context, 'quota', now, fallback.notice, {
       freshSession: true,
       incrementRecovery: false,
       fallback: fallback.row,
@@ -506,7 +506,11 @@ function handleQuotaDiagnosis(
       context,
       current,
       `stall-report-${current.id}-quota-${now}`,
-      `模型 ${providerId} 额度或限流持续重试超过 60 秒且无可用备用模型，已挂起等待恢复。`,
+      {
+        kind: STALL_NOTICE_KIND,
+        reason: 'quota_parked_worker',
+        vars: { provider: providerId },
+      },
       now,
       false,
     );
@@ -539,7 +543,11 @@ function handleQuotaDiagnosis(
     context,
     current,
     `stall-report-${current.id}-quota-${now}`,
-    `模型 ${providerId} 额度或限流持续重试超过 60 秒且无可用备用模型，已暂停等待恢复。`,
+    {
+      kind: STALL_NOTICE_KIND,
+      reason: 'quota_parked_chief',
+      vars: { provider: providerId },
+    },
     now,
     false,
   );
@@ -552,6 +560,7 @@ function handleTerminalStall(
   cause: 'missing_tools' | 'dead_turn',
   now: number,
   reason: string,
+  notice: StallNotice,
 ): void {
   const nextMeta: StepStallMeta = {
     ...cleanedBaseMeta(current.stallState),
@@ -575,7 +584,7 @@ function handleTerminalStall(
       context,
       currentMarked,
       `stall-report-${currentMarked.id}-${cause}-failed`,
-      reason,
+      notice,
       now,
       false,
     );
@@ -587,16 +596,28 @@ function handleTerminalStall(
     context,
     currentMarked,
     `stall-report-${currentMarked.id}-${cause}-stopped`,
-    reason,
+    notice,
     now,
     false,
   );
 }
 
-function withAcceptanceMissingContext(row: StepRow, note: string): string {
-  if (!isAcceptanceNudgePrompt(row.prompt)) return note;
+const MISSING_REASON: Partial<Record<StallNoticeReason, StallNoticeReason>> = {
+  missing_tools_requeued: 'missing_tools_requeued_missing',
+  missing_tools_terminal: 'missing_tools_terminal_missing',
+  dead_turn_requeued: 'dead_turn_requeued_missing',
+  dead_turn_terminal: 'dead_turn_terminal_missing',
+  silent_turn_requeued_worker: 'silent_turn_requeued_worker_missing',
+  silent_turn_terminal: 'silent_turn_terminal_missing',
+};
+
+function withAcceptanceMissingNotice(row: StepRow, notice: StallNotice): StallNotice {
+  if (!isAcceptanceNudgePrompt(row.prompt)) return notice;
   const missing = parseMissingEvidenceLine(row.prompt ?? '');
-  return missing === null ? note : `${note}（还缺：${missing}）`;
+  if (missing === null) return notice;
+  const reason = MISSING_REASON[notice.reason];
+  if (reason === undefined) return notice;
+  return { ...notice, reason, vars: { ...notice.vars, missing } };
 }
 
 export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void {
@@ -633,18 +654,33 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
           freshContext.kind === 'chief'
             ? '正在等待你确认一个问题或审批操作，尚未收到回复。'
             : '任务正在等待你的确认或权限授权，尚未收到回复。';
-        reportOnce(txDeps, current, freshContext, diagnosis, now, text, false);
-        return;
-      }
-
-      if (isLocalMerge) {
         reportOnce(
           txDeps,
           current,
           freshContext,
           diagnosis,
           now,
-          '本地合并步骤长时间无新进展，未自动重启，请检查是否卡在本地冲突或终端确认。',
+          {
+            kind: STALL_NOTICE_KIND,
+            reason:
+              freshContext.kind === 'chief' ? 'permission_wait_chief' : 'permission_wait_worker',
+          },
+          text,
+          false,
+        );
+        return;
+      }
+
+      if (isLocalMerge) {
+        const text = '本地合并步骤长时间无新进展，未自动重启，请检查是否卡在本地冲突或终端确认。';
+        reportOnce(
+          txDeps,
+          current,
+          freshContext,
+          diagnosis,
+          now,
+          { kind: STALL_NOTICE_KIND, reason: 'local_merge_stalled' },
+          text,
           true,
         );
         return;
@@ -670,10 +706,10 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
             freshContext,
             'missing_tools',
             now,
-            withAcceptanceMissingContext(
-              current,
-              '检测到 Cairn 宿主工具未挂载，已停止旧会话并新建会话重试一次。',
-            ),
+            withAcceptanceMissingNotice(current, {
+              kind: STALL_NOTICE_KIND,
+              reason: 'missing_tools_requeued',
+            }),
             { freshSession: true, incrementRecovery: true, holdSettle },
           );
         } else {
@@ -683,10 +719,11 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
             freshContext,
             'missing_tools',
             now,
-            withAcceptanceMissingContext(
-              current,
-              '重新发起会话后 Cairn 宿主工具仍未挂载，已停止当前运行，请检查运行器或 MCP 配置。',
-            ),
+            '重新发起会话后 Cairn 宿主工具仍未挂载，已停止当前运行，请检查运行器或 MCP 配置。',
+            withAcceptanceMissingNotice(current, {
+              kind: STALL_NOTICE_KIND,
+              reason: 'missing_tools_terminal',
+            }),
           );
         }
         return;
@@ -705,10 +742,10 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
             freshContext,
             'dead_turn',
             now,
-            withAcceptanceMissingContext(
-              current,
-              '原运行器已失联且心跳中断，已自动重新排队继续执行。',
-            ),
+            withAcceptanceMissingNotice(current, {
+              kind: STALL_NOTICE_KIND,
+              reason: 'dead_turn_requeued',
+            }),
             { freshSession: false, incrementRecovery: true, holdSettle: false },
           );
         } else {
@@ -718,10 +755,11 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
             freshContext,
             'dead_turn',
             now,
-            withAcceptanceMissingContext(
-              current,
-              '重派后的运行器再次失联中断，已结束本轮避免循环，请检查执行机状态。',
-            ),
+            '重派后的运行器再次失联中断，已结束本轮避免循环，请检查执行机状态。',
+            withAcceptanceMissingNotice(current, {
+              kind: STALL_NOTICE_KIND,
+              reason: 'dead_turn_terminal',
+            }),
           );
         }
         return;
@@ -735,11 +773,11 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
           'silent_turn',
           now,
           freshContext.kind === 'chief'
-            ? '对话已有一段时间无新工具调用或输出，已自动停止旧回合并重启本轮。'
-            : withAcceptanceMissingContext(
-                current,
-                '步骤已有一段时间无新工具调用或输出，已自动停止旧会话并新建会话重试一次。',
-              ),
+            ? { kind: STALL_NOTICE_KIND, reason: 'silent_turn_requeued_chief' }
+            : withAcceptanceMissingNotice(current, {
+                kind: STALL_NOTICE_KIND,
+                reason: 'silent_turn_requeued_worker',
+              }),
           { freshSession: true, incrementRecovery: true, holdSettle },
         );
       } else {
@@ -749,10 +787,11 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
           freshContext,
           diagnosis,
           now,
-          withAcceptanceMissingContext(
-            current,
-            '自动重启后本轮仍无新进展，未继续重启，请查看当前执行状态。',
-          ),
+          withAcceptanceMissingNotice(current, {
+            kind: STALL_NOTICE_KIND,
+            reason: 'silent_turn_terminal',
+          }),
+          '自动重启后本轮仍无新进展，未继续重启，请查看当前执行状态。',
           false,
         );
       }

@@ -80,6 +80,7 @@ import {
   SUBAGENT_TOOL_NAME,
   SUGGEST_REPLIES_TOOL_NAME,
   type SystemRow,
+  stallNoticeSchema,
   stripAgentTodoText,
   stripAnsiEscapes,
   subagentLabelOf,
@@ -112,6 +113,7 @@ import {
   scheduledRetryPhrase,
 } from '../board/retry-copy.js';
 import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
+import { STALL_NOTICE_KEYS } from '../chief/stall-notice-copy.js';
 import type {
   ChiefContent,
   ChiefContextUsage,
@@ -703,6 +705,19 @@ function transcriptHead(
   return head;
 }
 
+function stallNoticeOfContent(content: unknown) {
+  let parsed: unknown = content;
+  if (typeof content === 'string') {
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      return null;
+    }
+  }
+  const result = stallNoticeSchema.safeParse(parsed);
+  return result.success ? result.data : null;
+}
+
 export function mapTranscript(input: TranscriptInput): TranscriptItem[] {
   const {
     messages,
@@ -864,6 +879,14 @@ export function mapTranscript(input: TranscriptInput): TranscriptItem[] {
       continue;
     }
     if (m.role === 'system') {
+      const stall = stallNoticeOfContent(m.content);
+      if (stall !== null) {
+        entries.push({
+          at: m.createdAt,
+          item: { kind: 'note', text: STALL_NOTICE_KEYS[stall.reason], vars: stall.vars, id: m.id },
+        });
+        continue;
+      }
       const row = systemRowOf(m.content);
       if (row !== null) {
         entries.push({ at: m.createdAt, item: systemRowItem(row, m.id, m.createdAt) });
@@ -2350,6 +2373,18 @@ function collectChiefStream(
         parsed = typeof m.content === 'string' ? JSON.parse(m.content) : null;
       } catch {
         parsed = null;
+      }
+      const stall = stallNoticeSchema.safeParse(parsed);
+      if (stall.success) {
+        pendingTools = [];
+        items.push({
+          kind: 'robot',
+          markdown: '',
+          seconds: '',
+          plain: { key: STALL_NOTICE_KEYS[stall.data.reason], vars: stall.data.vars ?? {} },
+          id: m.id,
+        });
+        continue;
       }
       const report = threadReportContentSchema.safeParse(parsed);
       if (report.success) {

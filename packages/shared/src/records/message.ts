@@ -283,6 +283,43 @@ export type ThreadMessageResult = z.infer<typeof threadMessageResultSchema>;
 export const CHIEF_NOTICE_KIND = 'chief_notice';
 export const PROVENANCE_MAX_LENGTH = 200;
 export const provenanceSchema = z.string().min(1).max(PROVENANCE_MAX_LENGTH);
+
+export const STALL_NOTICE_KIND = 'stall_notice';
+export const STALL_NOTICE_REASONS = [
+  'permission_wait_chief',
+  'permission_wait_worker',
+  'local_merge_stalled',
+  'missing_tools_requeued',
+  'missing_tools_requeued_missing',
+  'missing_tools_terminal',
+  'missing_tools_terminal_missing',
+  'dead_turn_requeued',
+  'dead_turn_requeued_missing',
+  'dead_turn_terminal',
+  'dead_turn_terminal_missing',
+  'silent_turn_requeued_chief',
+  'silent_turn_requeued_worker',
+  'silent_turn_requeued_worker_missing',
+  'silent_turn_terminal',
+  'silent_turn_terminal_missing',
+  'quota_parked_worker',
+  'quota_parked_chief',
+  'model_fallback_quota',
+  'model_fallback_model_unavailable',
+  'model_fallback_auth',
+  'model_fallback_capacity',
+  'model_fallback_provider_outage',
+  'model_fallback_network',
+  'route_switch_missing_key',
+  'route_switch_provider_unavailable',
+] as const;
+export type StallNoticeReason = (typeof STALL_NOTICE_REASONS)[number];
+export const stallNoticeSchema = z.object({
+  kind: z.literal(STALL_NOTICE_KIND),
+  reason: z.enum(STALL_NOTICE_REASONS),
+  vars: z.record(z.string(), z.string()).optional(),
+});
+export type StallNotice = z.infer<typeof stallNoticeSchema>;
 const reportRefSchema = z.strictObject({ todoId: recordId, buildId: recordId });
 export const chiefNoticeContentSchema = z.object({
   kind: z.literal(CHIEF_NOTICE_KIND),

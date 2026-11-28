@@ -7,6 +7,7 @@ import {
   parseLocalFolderActionInstruction,
   parseLocalMergeInstruction,
   parseVerifyPromptMeta,
+  STALL_NOTICE_KIND,
 } from '@cairn/shared';
 import { and, asc, eq, isNull, lte, or, sql } from 'drizzle-orm';
 import {
@@ -928,7 +929,14 @@ async function tryClaim(
             id: `route-fallback-${cand.stepRow.id}`,
             conversationId: cand.stepRow.buildId,
             role: 'system',
-            content: `已换备用模型：${modelKey(routeSwitch)}（${routeSwitch.reason}），改用 ${modelKey(pinnedModel)} 运行。`,
+            content: JSON.stringify({
+              kind: STALL_NOTICE_KIND,
+              reason:
+                routeSwitch.reason === '未配置密钥'
+                  ? 'route_switch_missing_key'
+                  : 'route_switch_provider_unavailable',
+              vars: { from: modelKey(routeSwitch), to: modelKey(pinnedModel) },
+            }),
             createdAt: claimedAt,
           });
         }

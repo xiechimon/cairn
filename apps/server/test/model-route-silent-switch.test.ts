@@ -268,12 +268,22 @@ describe('silent model switch and explicit model preservation', () => {
       .all()
       .map((m) => String(m.content));
     expect(
-      sysMsgs.some(
-        (c) =>
-          c.includes('已换备用模型') &&
-          c.includes('claude-code/claude-sonnet-5-5') &&
-          c.includes('vani/m1'),
-      ),
+      sysMsgs.some((c) => {
+        try {
+          const note = JSON.parse(c) as {
+            kind?: string;
+            reason?: string;
+            vars?: Record<string, string>;
+          };
+          return (
+            note.kind === 'stall_notice' &&
+            note.vars?.from === 'claude-code/claude-sonnet-5-5' &&
+            note.vars?.to === 'vani/m1'
+          );
+        } catch {
+          return false;
+        }
+      }),
     ).toBe(true);
   });
 
@@ -299,13 +309,22 @@ describe('silent model switch and explicit model preservation', () => {
       .all()
       .map((m) => String(m.content));
     expect(
-      sysMsgs.some(
-        (c) =>
-          c.includes('已换备用模型') &&
-          c.includes('claude-code/claude-sonnet-5-5') &&
-          c.includes('openai-codex/gpt-6.1-sol') &&
-          c.includes('额度'),
-      ),
+      sysMsgs.some((c) => {
+        try {
+          const note = JSON.parse(c) as {
+            kind?: string;
+            reason?: string;
+            vars?: Record<string, string>;
+          };
+          return (
+            note.kind === 'stall_notice' &&
+            note.vars?.from === 'claude-code/claude-sonnet-5-5' &&
+            note.vars?.to === 'openai-codex/gpt-6.1-sol'
+          );
+        } catch {
+          return false;
+        }
+      }),
     ).toBe(true);
   });
 
