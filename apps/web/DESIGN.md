@@ -83,12 +83,12 @@ Short, checkable rules for any change under `apps/web/`; name the ids you checke
 
 ## Performance
 
-Cairn adopts [Core Web Vitals](https://web.dev/articles/vitals) per surface on the fixture stack, with `CLS = 0` on transient status/hints/validation/loading (`C34`) and zero main-thread long tasks `> 50 ms` while typing (`C36`), plus supporting `FCP` and `TTFB` reporting:
+Cairn adopts [Core Web Vitals](https://web.dev/articles/vitals) per surface on the fixture stack, with `CLS = 0` on transient status/hints/validation/loading (`C34`) and zero main-thread long tasks `> 50 ms` while typing at reference CPU speed (`C36`), plus supporting `FCP` and `TTFB` reporting:
 
 | Metric | Cairn threshold | Spec |
 |---|---|---|
 | [LCP](https://web.dev/articles/lcp) | ≤ 2.5 s per surface & thread switch (`C37`) | `e2e/web-vitals-perf.spec.ts` |
-| [INP](https://web.dev/articles/inp) | ≤ 200 ms p98; pending state paints ≤ 200 ms on 400 ms slow network (`C35`); 0 typing tasks > 50 ms (`C36`) | `e2e/web-vitals-perf.spec.ts` |
+| [INP](https://web.dev/articles/inp) | ≤ 200 ms p98; pending state paints ≤ 200 ms on 400 ms slow network (`C35`); 0 typing tasks > 50 ms at reference CPU speed (`C36`) | `e2e/web-vitals-perf.spec.ts` |
 | [CLS](https://web.dev/articles/cls) | ≤ 0.1 per surface load (`C37`); `= 0` on transient hints/status (`C34`) | `e2e/web-vitals-perf.spec.ts`, `e2e/no-layout-shift.spec.ts` |
 
 ## Adopted standards

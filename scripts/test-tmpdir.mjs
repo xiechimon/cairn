@@ -61,12 +61,12 @@ function runningProcesses() {
   }
 }
 
-function reapProcessesUnder(path) {
+function reapProcessesUnder(path, processes) {
   if (!existsSync(path)) return;
   const roots = new Set([path, realpathSync(path)]);
   const inside = (candidate) =>
     [...roots].some((root) => candidate === root || candidate.startsWith(`${root}/`));
-  for (const candidate of runningProcesses()) {
+  for (const candidate of processes ?? runningProcesses()) {
     if (candidate.pid === process.pid) continue;
     try {
       if (!candidate.paths().some(inside)) continue;
@@ -75,9 +75,9 @@ function reapProcessesUnder(path) {
   }
 }
 
-function removeTree(path) {
+function removeTree(path, scan) {
   for (let attempt = 0; ; attempt += 1) {
-    reapProcessesUnder(path);
+    reapProcessesUnder(path, attempt === 0 ? scan : undefined);
     let failure;
     try {
       rmSync(path, removal);
@@ -104,9 +104,9 @@ export function createTestTempRun({ runId = randomUUID() } = {}) {
     throw new TypeError('runId must be a UUID');
   }
   const owned = new Set();
-  const release = (path) => {
+  const release = (path, scan) => {
     if (!owned.has(path)) return false;
-    removeTree(path);
+    removeTree(path, scan);
     owned.delete(path);
     allocations.delete(path);
     return true;
@@ -134,12 +134,19 @@ export function createTestTempRun({ runId = randomUUID() } = {}) {
       allocations.set(path, runId);
       return path;
     },
-    release,
+    release(path) {
+      return release(path);
+    },
+    releaseMany(paths) {
+      const scan = runningProcesses();
+      for (const path of paths) release(path, scan);
+    },
     cleanup() {
       const errors = [];
+      const scan = runningProcesses();
       for (const path of owned) {
         try {
-          release(path);
+          release(path, scan);
         } catch (error) {
           errors.push(error);
         }
@@ -155,6 +162,7 @@ process.env.CAIRN_TEST_RUN_ID = defaultRun.runId;
 export const testTempRunId = defaultRun.runId;
 export const makeTestTempDir = defaultRun.allocate;
 export const releaseTestTempDir = defaultRun.release;
+export const releaseTestTempDirs = defaultRun.releaseMany;
 export const cleanupTestTempDirs = defaultRun.cleanup;
 
 process.once('exit', () => {

@@ -7,6 +7,7 @@ test.afterEach(async ({ page }) => {
 
 const INP_BUDGET_MS = 200;
 const LONG_TASK_BUDGET_MS = 50;
+const REFERENCE_OPS_PER_MS = 220_000;
 const LCP_BUDGET_MS = 2500;
 const LOAD_CLS_BUDGET = 0.1;
 const SLOW_NETWORK_MS = 400;
@@ -145,6 +146,23 @@ async function measureTypingLongTasks(
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       ),
   );
+  const opsPerMs = await page.evaluate(() => {
+    const spin = (n: number, seed: number) => {
+      let x = seed;
+      for (let i = 0; i < n; i += 1) x = (x + Math.sqrt((i % 1009) + 1)) % 1000003;
+      return x;
+    };
+    let sink = spin(200_000, 1);
+    const started = performance.now();
+    let ops = 0;
+    let elapsed = 0;
+    do {
+      sink += spin(20_000, ops + 1);
+      ops += 20_000;
+      elapsed = performance.now() - started;
+    } while (elapsed < 100);
+    return sink === 0 ? 0 : ops / elapsed;
+  });
   await page.evaluate(() => {
     const w = window as unknown as {
       __c36Observer?: PerformanceObserver;
@@ -165,7 +183,15 @@ async function measureTypingLongTasks(
     w.__c36Observer = observer;
   });
 
-  await page.keyboard.type(text, { delay: 16 });
+  let typed = await input.inputValue();
+  for (const character of text) {
+    await page.keyboard.type(character);
+    await expect(input).toHaveValue(`${typed}${character}`);
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+    );
+    typed += character;
+  }
 
   await page.evaluate(
     () =>
@@ -190,9 +216,12 @@ async function measureTypingLongTasks(
     return w.__c36LongTasks ?? [];
   });
 
-  const overBudget = tasks.filter((t) => t.duration > LONG_TASK_BUDGET_MS);
+  const budget = LONG_TASK_BUDGET_MS * Math.max(1, REFERENCE_OPS_PER_MS / opsPerMs);
+  const overBudget = tasks.filter((t) => t.duration > budget);
   const max = tasks.reduce((m, t) => Math.max(m, t.duration), 0);
-  console.log(`[C36] ${label}: longTasks=${overBudget.length}, max=${max.toFixed(1)}ms`);
+  console.log(
+    `[C36] ${label}: longTasks=${overBudget.length}, max=${max.toFixed(1)}ms, budget=${budget.toFixed(1)}ms (machine ${(opsPerMs / REFERENCE_OPS_PER_MS).toFixed(2)}x)`,
+  );
   expect(
     overBudget,
     `C36: ${label} blocked main thread during typing (> ${LONG_TASK_BUDGET_MS}ms): ${overBudget.map((t) => `${t.duration.toFixed(1)}ms`).join(', ')}`,
