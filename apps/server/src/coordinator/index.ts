@@ -32,7 +32,6 @@ import { compactionStateBlock, recordCompactionMarker } from '../services/compac
 import { connectorToolDefsForTeam } from '../services/connector-broker.js';
 import { browserOfferFor } from '../services/coordinator-browser.js';
 import {
-  activeRouterModel,
   contextWindowOf,
   lastContextBearingTurnUsage,
   lastTurnUsageForColdResume,
@@ -80,16 +79,10 @@ import { settleInterruptedMailConversation } from './mail-owner.js';
 import { createMemoryConsolidationSweep } from './memory-consolidation.js';
 import { createMemoryFlush } from './memory-flush.js';
 import { providerBinding } from './provider-binding.js';
-import {
-  cacheTtlMsFor,
-  contextResumeOf,
-  isColdResume,
-  resolveCacheRetentionTier,
-  resumeExpiresAtOf,
-} from './runtime/cold-slim.js';
+import { cacheTtlMsFor, isColdResume, resolveCacheRetentionTier } from './runtime/cold-slim.js';
 import { thrownErrorText } from './runtime/error-text.js';
 import { setFailureSink } from './runtime/failure-report.js';
-import { compactionTrigger, reusesPromptCache } from './runtime/idle-compact.js';
+import { apiCacheTtlMs, compactionTrigger, reusesPromptCache } from './runtime/idle-compact.js';
 import type { MachineApi } from './runtime/machine-api.js';
 import type { ReconcileFacts } from './runtime/reconcile.js';
 import type { SeedRow } from './runtime/seed.js';
@@ -816,30 +809,18 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       );
       if (route === null) continue;
       const summary = providerBinding({ db: machine.db, box: machine.box }, row.teamId, route);
-      const resume = contextResumeOf({
-        lastUsage: {
-          createdAt: usage.createdAt,
-          cacheRead: usage.cacheRead,
-          input: usage.input,
-          contextTokens: usage.contextTokens,
-          model: usage.model,
-        },
-        activeModel: activeRouterModel(db, row.teamId),
-      });
       const retention = resolveCacheRetentionTier();
-      const retentionMs = cacheTtlMsFor(retention, usage.model, {
-        total: usage.cacheWrite,
-        oneHour: usage.cacheWrite1h,
-      });
-      const cacheExpiresAt = resumeExpiresAtOf({
-        resume,
-        retentionMs,
-        lastUsageCreatedAt: usage.createdAt,
-      });
+      const retentionMs =
+        cacheTtlMsFor(retention, usage.model, {
+          total: usage.cacheWrite,
+          oneHour: usage.cacheWrite1h,
+        }) ?? apiCacheTtlMs(summary.config.api, usage.cacheWrite1h);
+      const cacheExpiresAt = retentionMs === null ? null : usage.createdAt + retentionMs;
       const warm =
-        resume === 'warm' &&
         reusesPromptCache(`${summary.config.providerId}/${summary.modelId}`, usage.model) &&
-        (cacheExpiresAt === null ? usage.cacheRead > 0 : now < cacheExpiresAt);
+        (cacheExpiresAt === null
+          ? usage.cacheWrite === 0 && usage.cacheRead > 0
+          : now < cacheExpiresAt);
       const trigger = compactionTrigger({
         now,
         idleAfterMs,
@@ -914,8 +895,8 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     }
     for (const threadId of liveThreads()) wake(threadId);
     idleMemory.sweep();
-    sweepIdleCompaction();
     consolidation.sweep();
+    sweepIdleCompaction();
     void runtime
       .closeIdle(options.idleCloseMs ?? IDLE_CLOSE_MS)
       .then((closed) => {

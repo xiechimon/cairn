@@ -1,3 +1,4 @@
+import { ANTHROPIC_LONG_TTL_MS, ANTHROPIC_SHORT_TTL_MS } from './cold-slim.js';
 import { compactionWindow } from './compaction.js';
 
 /** How close to its prompt-cache expiry a conversation still gets compacted while the cache is warm. */
@@ -27,6 +28,16 @@ export interface IdleCompactFacts {
 export function idleCompactAt(contextWindow: number): number {
   const { backgroundAt } = compactionWindow(contextWindow);
   return Math.max(MIN_IDLE_COMPACT_TOKENS, Math.floor(backgroundAt / 2));
+}
+
+/**
+ * The cache TTL of a provider named by its API rather than its id, for subscription providers whose
+ * id (`anthropic-ultra`) says nothing. Anthropic keeps a five-minute cache unless the turn wrote a
+ * one-hour one; anything else is unknown, so those threads get the idle rule only.
+ */
+export function apiCacheTtlMs(api: string | undefined, cacheWrite1h: number): number | null {
+  if (api !== 'anthropic-messages') return null;
+  return cacheWrite1h > 0 ? ANTHROPIC_LONG_TTL_MS : ANTHROPIC_SHORT_TTL_MS;
 }
 
 /** A prompt cache belongs to one provider/model pair, so a summary elsewhere reads none of it. */

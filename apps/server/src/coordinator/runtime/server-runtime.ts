@@ -418,6 +418,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         const conversation =
           (await activeConversation(harness, prior, context)) ?? (await harness.root(context));
         if ((await harness.inspect(context)).tasks.length > 0) return 'skipped';
+        if ((await conversation.agent(context)).model === undefined) return 'skipped';
         const view = await conversation.context(context);
         const compactedAt = view.head?.model?.[0]?.timestamp;
         if (compactedAt !== undefined && compactedAt >= plan.usageCreatedAt) return 'skipped';

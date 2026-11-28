@@ -214,6 +214,14 @@ describe('idle compaction policy', () => {
     expect(compactionTrigger({ ...expiring, ...fiveMinutesLeft, lastActivityAt: 0 })).toBe('idle');
   });
 
+  it('knows an Anthropic subscription cache lasts five minutes unless the turn wrote an hour', async () => {
+    const { apiCacheTtlMs } = await policy();
+    expect(apiCacheTtlMs('anthropic-messages', 0)).toBe(5 * MINUTE);
+    expect(apiCacheTtlMs('anthropic-messages', 12)).toBe(60 * MINUTE);
+    expect(apiCacheTtlMs('openai-completions', 0)).toBeNull();
+    expect(apiCacheTtlMs(undefined, 0)).toBeNull();
+  });
+
   it('reads a prompt cache only when the summary runs on the last turn model', async () => {
     const { reusesPromptCache } = await policy();
     expect(reusesPromptCache('anthropic/claude-sonnet-5-5', 'anthropic/claude-sonnet-5-5')).toBe(
@@ -288,6 +296,39 @@ describe('idle compaction in the running Coordinator', () => {
     } finally {
       miss.mockRestore();
     }
+  }, 60_000);
+
+  it('reads the live context when a project picks a coordinator model other than the team router', async () => {
+    const { w, coordinator, calls } = await idleLongThread();
+    const compactionRule = w.s.db
+      .select()
+      .from(routingRule)
+      .where(eq(routingRule.use, 'compaction'))
+      .get();
+    expect(compactionRule).toBeUndefined();
+    w.s.db
+      .insert(routingRule)
+      .values({
+        id: 'rule-compaction',
+        teamId: w.teamId,
+        use: 'compaction',
+        provider: 'stub',
+        modelId: 'm',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    w.s.db
+      .update(routingRule)
+      .set({ modelId: 'other' })
+      .where(eq(routingRule.use, 'coordinator'))
+      .run();
+    backdateEverything(w);
+    forceUsage(w);
+    coordinator.tick();
+    await coordinator.idle();
+    expect(summaryCalls(calls)).toBe(1);
+    expect(compactionFailureCounts()['idle-compaction']).toBeUndefined();
   }, 60_000);
 
   it('compacts through the transcript instead of the live context once a known cache has expired', async () => {
