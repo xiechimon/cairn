@@ -16,6 +16,7 @@ export const WORKSPACE_HOOK_ROW_KIND = 'workspace-hook';
 export const GIT_CREDENTIAL_ROW_KIND = 'git-credential-source';
 export const BUILD_FAILURE_ROW_KIND = 'build-failure';
 export const AUTOMATIC_RETRY_ROW_KIND = 'automatic-retry';
+export const COMPACTION_BOUNDARY_ROW_KIND = 'compaction-boundary';
 const AUTOMATIC_RETRY_PRIOR_ERROR_MAX_CHARS = 400;
 
 const workspaceHookRowSchema = z.object({
@@ -52,17 +53,25 @@ const automaticRetryRowSchema = z.object({
   priorError: z.string().max(AUTOMATIC_RETRY_PRIOR_ERROR_MAX_CHARS).nullable(),
 });
 
+const compactionBoundaryRowSchema = z.object({
+  kind: z.literal(COMPACTION_BOUNDARY_ROW_KIND),
+  trigger: z.enum(['auto', 'manual']).optional(),
+  preTokens: z.number().int().nonnegative().optional(),
+});
+
 const systemRowSchema = z.discriminatedUnion('kind', [
   workspaceHookRowSchema,
   gitCredentialRowSchema,
   buildFailureRowSchema,
   automaticRetryRowSchema,
+  compactionBoundaryRowSchema,
 ]);
 
 export type WorkspaceHookRow = z.infer<typeof workspaceHookRowSchema>;
 export type GitCredentialRow = z.infer<typeof gitCredentialRowSchema>;
 export type BuildFailureRow = z.infer<typeof buildFailureRowSchema>;
 export type AutomaticRetryRow = z.infer<typeof automaticRetryRowSchema>;
+export type CompactionBoundaryRow = z.infer<typeof compactionBoundaryRowSchema>;
 export type SystemRow = z.infer<typeof systemRowSchema>;
 
 function sanitizePriorError(raw: string | null | undefined): string | null {

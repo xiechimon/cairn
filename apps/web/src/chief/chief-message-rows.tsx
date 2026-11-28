@@ -42,6 +42,7 @@ import { PendingQuestion } from './chief-question.js';
 import { ChiefReportMessage } from './chief-report-row.js';
 import { chiefRowShows } from './chief-row-kinds.js';
 import { TaskTrunk } from './chief-task-trunk.js';
+import { useCompactionOpen } from './compaction-dialog.js';
 import { isLiveNotice } from './live-notice.js';
 import { ApprovalAnswered, QuestionReceipt } from './question-answered-line.js';
 import { plainQuestionText } from './question-item.js';
@@ -297,6 +298,30 @@ interface ChiefStreamRowProps {
 
 const NO_TASKS: readonly string[] = [];
 const NO_REPORTS: readonly string[] = [];
+
+function CompactionRow({ id }: { id: string }) {
+  const { t } = useI18n();
+  const open = useCompactionOpen();
+  return (
+    <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className="my-3">
+      <NoticeLine
+        label={t('较早的对话已压缩')}
+        testId="chief-compaction-divider"
+        actions={
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="chief-compaction-open"
+            className="h-6 px-1.5 text-meta"
+            onClick={() => open(id)}
+          >
+            {t('查看原文')}
+          </Button>
+        }
+      />
+    </MessageScrollerItem>
+  );
+}
 
 function StoppedRow({
   id,
@@ -565,6 +590,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
       ? { [REPLY_HIGHLIGHT_ATTR]: '' }
       : {};
   if (!chiefRowShows(item, cardFailure)) return null;
+  if (item.kind === 'compaction') return <CompactionRow id={item.id} />;
   if (item.kind === 'stopped') return <StoppedRow id={item.id} todos={item.todos} />;
   if (item.kind === 'channel-mirror') return <ChannelMirrorRow mirror={item} />;
   if (item.kind === 'error') {

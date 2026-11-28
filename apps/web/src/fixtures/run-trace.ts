@@ -156,6 +156,13 @@ const taskTrace: RunTrace = {
       'settings-list.tsx:41',
     ),
     {
+      kind: 'compaction',
+      id: 'compaction-step-build-r-1',
+      at: base - HOUR / 2 + 300_000,
+      trigger: 'auto',
+      preTokens: 120_000,
+    },
+    {
       kind: 'reply',
       id: 'msg-build-r-1',
       at: base - HOUR / 2 + 660_000,

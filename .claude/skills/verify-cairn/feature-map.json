@@ -236,36 +236,48 @@
     {
       "id": "coordinator-context",
       "name": "Coordinator context and compaction",
-      "summary": "Each Coordinator turn is assembled by the server within a token budget from recent messages, an index of older ones, history tools and ledger facts, so compaction is invisible to the user.",
-      "states": "Invisible to the user; older history loads above the conversation from the earlier button.",
+      "summary": "Each Coordinator turn is assembled by the server within a token budget. Compaction keeps bounded tool-result extracts and a database-built state block, and the history tools read the results Cairn already stores, so a fact that lived in a tool result stays answerable after compaction.",
+      "states": "One quiet divider marks where older messages were summarized; opening it pages the original. Otherwise compaction is invisible.",
       "centrality": 1,
       "status": "shipped",
       "code": {
         "server": [
-          "apps/server/src/services/coordinator-context.ts",
+          "apps/server/src/coordinator/runtime/compaction.ts",
+          "apps/server/src/coordinator/runtime/seed.ts",
           "apps/server/src/services/chief-history.ts",
-          "apps/server/src/coordinator/runtime/seed.ts"
+          "apps/server/src/services/compaction-state.ts",
+          "apps/server/src/services/conversation-page.ts",
+          "apps/server/src/services/coordinator-context.ts"
         ]
       },
       "reach": [
         "open /app",
-        "click testid:chief-earlier"
+        "click testid:chief-earlier",
+        "click testid:chief-compaction-open"
       ],
       "research": [
         "docs/research/coordinator-compaction-2026-11-07.md",
         "docs/research/personal-agent-memory-2026-11-07.md",
         "docs/research/coordinator-context-2026-11-08.md"
       ],
-      "frontendDesign": {
-        "na": "compaction is invisible by design; the transcript keeps full history"
-      },
+      "frontendDesign": [
+        "docs/design/surfaces/conversation.md"
+      ],
       "backendDesign": [
         "docs/design/coordinator-context-backend.md"
       ],
       "evidence": [
         "apps/server/test/chief-history.test.ts",
-        "apps/server/test/coordinator/compaction.test.ts"
-      ]
+        "apps/server/test/coordinator/compaction-archive.test.ts",
+        "apps/server/test/coordinator/compaction.test.ts",
+        "apps/server/test/run-trace.test.ts",
+        "apps/web/e2e/compaction-divider.spec.ts"
+      ],
+      "routes": {
+        "server": [
+          "/api/teams/:id/chief/threads/:tid/compactions/:cid"
+        ]
+      }
     },
     {
       "id": "memory",

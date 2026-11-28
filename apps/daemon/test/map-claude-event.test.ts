@@ -574,9 +574,9 @@ describe('mapClaudeMessage (spec 17 event mapping table, vocabulary locked by 01
     expect(events).toHaveLength(0);
   });
 
-  test('compact_boundary → single compaction event (atomic boundary marker, not a start/end pair)', () => {
+  test('compact_boundary → one compaction event with its trigger and pre-tokens', () => {
     const { events } = feed([COMPACT]);
-    expect(events).toEqual([{ type: 'compaction' }]);
+    expect(events).toEqual([{ type: 'compaction', trigger: 'auto', preTokens: 120_000 }]);
   });
 
   test('api_retry → auto_retry_start(attempt) (runner consumer surface: clears previous error + logs)', () => {

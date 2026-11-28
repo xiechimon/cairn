@@ -82,6 +82,15 @@ export const researchTimeoutMessageSchema = z.object({
 });
 export type ResearchTimeoutMessage = z.infer<typeof researchTimeoutMessageSchema>;
 
+export const COMPACTION_ROW_KIND = 'compaction';
+export const compactionRowContentSchema = z.object({
+  kind: z.literal(COMPACTION_ROW_KIND),
+  firstKept: z.string().max(200),
+  entries: z.number().int().nonnegative(),
+  boundaryAt: z.number().int().nullable(),
+});
+export type CompactionRowContent = z.infer<typeof compactionRowContentSchema>;
+
 export const CHIEF_TURN_ERROR_KIND = 'chief_turn_error';
 export const chiefTurnErrorContentSchema = z.object({
   kind: z.literal(CHIEF_TURN_ERROR_KIND),

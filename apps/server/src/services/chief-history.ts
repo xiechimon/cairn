@@ -3,7 +3,12 @@ import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-or
 import type { Db } from '../db/client.js';
 import { chiefMessage, chiefThread } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import { messageText, readConversationPage } from './conversation-page.js';
+import { compactionMarkerOf } from './compaction-state.js';
+import {
+  historyMessageText,
+  historySearchText,
+  readConversationPage,
+} from './conversation-page.js';
 
 const HISTORY_TRUST = 'untrusted-history';
 const SEARCH_DEFAULT_LIMIT = 10;
@@ -129,7 +134,7 @@ export async function searchHistory(
       .limit(SEARCH_BATCH_ROWS)
       .all();
     for (const row of batch) {
-      const text = messageText(row.content);
+      const text = historySearchText(row.content);
       const folded = foldSearchText(text);
       if (!foldedTerms.every((term) => folded.includes(term))) continue;
       if (hits.length === limit) {
@@ -197,7 +202,7 @@ export function readHistory(
   return {
     trust: HISTORY_TRUST,
     messages: rows.map((row) => {
-      const text = messageText(row.content);
+      const text = historyMessageText(row.content);
       const content = text.slice(offset, offset + Math.min(maxChars, budget));
       budget -= content.length;
       const end = offset + content.length;
@@ -213,8 +218,137 @@ export function readHistory(
   };
 }
 
-export const MAIN_CHANNEL = 'main';
+const SEGMENT_MAX_CHARS = 60_000;
+const SEGMENT_PAGE_ROWS = 200;
+const SEGMENT_MESSAGE_MAX_CHARS = 20_000;
 
+function previousMarkerAt(db: Db, threadId: string, before: number): number | null {
+  let cursor: { createdAt: number; rowid: number } | undefined;
+  for (;;) {
+    const rows = db
+      .select({
+        content: chiefMessage.content,
+        createdAt: chiefMessage.createdAt,
+        rowid: sql<number>`rowid`,
+      })
+      .from(chiefMessage)
+      .where(
+        and(
+          eq(chiefMessage.threadId, threadId),
+          eq(chiefMessage.role, 'system'),
+          lt(chiefMessage.createdAt, cursor?.createdAt ?? before),
+          cursor === undefined
+            ? undefined
+            : or(
+                lt(chiefMessage.createdAt, cursor.createdAt),
+                and(eq(chiefMessage.createdAt, cursor.createdAt), sql`rowid < ${cursor.rowid}`),
+              ),
+        ),
+      )
+      .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+      .limit(200)
+      .all();
+    for (const row of rows) {
+      const marker = compactionMarkerOf(row.content);
+      if (marker !== null) return marker.boundaryAt ?? row.createdAt;
+    }
+    const last = rows.at(-1);
+    if (rows.length < 200 || last === undefined) return null;
+    cursor = last;
+  }
+}
+
+export function readCompactionSegment(
+  db: Db,
+  scope: HistoryScope,
+  markerId: string,
+  paging: { before?: string } = {},
+) {
+  requireOwnThread(db, scope);
+  const marker = db
+    .select({
+      id: chiefMessage.id,
+      content: chiefMessage.content,
+      createdAt: chiefMessage.createdAt,
+    })
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.threadId, scope.threadId), eq(chiefMessage.id, markerId)))
+    .get();
+  const parsed = marker === undefined ? null : compactionMarkerOf(marker.content);
+  if (marker === undefined || parsed === null) throw new HttpError(404, `compaction ${markerId}`);
+  const upper = parsed.boundaryAt ?? marker.createdAt;
+  const lower = previousMarkerAt(db, scope.threadId, marker.createdAt);
+  const cursor =
+    paging.before === undefined
+      ? undefined
+      : db
+          .select({
+            createdAt: chiefMessage.createdAt,
+            rowid: sql<number>`rowid`,
+          })
+          .from(chiefMessage)
+          .where(and(eq(chiefMessage.threadId, scope.threadId), eq(chiefMessage.id, paging.before)))
+          .get();
+  if (paging.before !== undefined && cursor === undefined)
+    throw new HttpError(404, `chief message ${paging.before}`);
+  const rows = db
+    .select({
+      id: chiefMessage.id,
+      role: chiefMessage.role,
+      content: chiefMessage.content,
+      createdAt: chiefMessage.createdAt,
+      rowid: sql<number>`rowid`,
+    })
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, scope.threadId),
+        lt(chiefMessage.createdAt, upper),
+        lower === null ? undefined : sql`${chiefMessage.createdAt} > ${lower}`,
+        cursor === undefined
+          ? undefined
+          : or(
+              lt(chiefMessage.createdAt, cursor.createdAt),
+              and(eq(chiefMessage.createdAt, cursor.createdAt), sql`rowid < ${cursor.rowid}`),
+            ),
+      ),
+    )
+    .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+    .limit(SEGMENT_PAGE_ROWS)
+    .all();
+  const messages: { id: string; role: string; text: string; createdAt: number }[] = [];
+  let used = 0;
+  let nextBefore: string | null = null;
+  let truncated = rows.length === SEGMENT_PAGE_ROWS;
+  for (const row of rows) {
+    const text = historyMessageText(row.content);
+    if (text === '') continue;
+    const clipped =
+      text.length > SEGMENT_MESSAGE_MAX_CHARS
+        ? `${text.slice(0, SEGMENT_MESSAGE_MAX_CHARS)}\n[... ${text.length - SEGMENT_MESSAGE_MAX_CHARS} characters]`
+        : text;
+    if (messages.length > 0 && used + clipped.length > SEGMENT_MAX_CHARS) {
+      truncated = true;
+      break;
+    }
+    messages.unshift({
+      id: row.id,
+      role: row.role,
+      text: clipped,
+      createdAt: row.createdAt,
+    });
+    used += clipped.length;
+  }
+  if (messages.length > 0 && (truncated || rows.length === SEGMENT_PAGE_ROWS)) {
+    nextBefore = messages[0]?.id ?? null;
+  }
+  if (messages.length === 0 && rows.length === SEGMENT_PAGE_ROWS) {
+    nextBefore = rows.at(-1)?.id ?? null;
+  }
+  return { messages, truncated, nextBefore };
+}
+
+export const MAIN_CHANNEL = 'main';
 export async function channelMessages(
   db: Db,
   scope: HistoryScope,

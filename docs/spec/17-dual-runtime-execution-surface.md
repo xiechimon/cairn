@@ -138,7 +138,7 @@ type Backend interface {
 | thinking block (delta / block end) | `thinking_delta` / `thinking` | the thinking full text at block end (aligned with the vocabulary semantics) |
 | the assistant frame's tool_use block | `toolcall_end` (call) | result field: backfilled by the later user frame tool_result, must exist in the final draft; the `TodoWrite` call line also carries the pacman todo projection `todo` bit (#1524) |
 | assistant frame end | `message_end` (message) | messageRecord projection (message_update synthesized from the incremental surface) |
-| `SDKCompactBoundaryMessage` | `compaction` / `compaction_start` / `compaction_end` | |
+| `SDKCompactBoundaryMessage` | `compaction` (trigger, preTokens from `compact_metadata`) / `compaction_start` / `compaction_end` | a task run records one `compaction-boundary` system row at the boundary; `compaction_start`/`compaction_end` only drive the live phase |
 | `SDKAPIRetryMessage` | `auto_retry_start` / `auto_retry_end` | |
 | `SDKResultMessage` (subtype=success) | `done` (usage) | usage → the AgentTokenUsage row set |
 | `SDKResultMessage` (subtype=error_*) / `interrupt` | `error` (retryable judgment) / `message_stop` | |

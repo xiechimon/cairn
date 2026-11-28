@@ -9,7 +9,9 @@ export type CompactionStage =
   | 'summary-fold'
   | 'background-compaction'
   | 'idle-compaction'
-  | 'cache-expiry-compaction';
+  | 'cache-expiry-compaction'
+  | 'state'
+  | 'archive';
 
 export interface FailureScope {
   threadId?: string;

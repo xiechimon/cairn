@@ -31,7 +31,7 @@
 |---|---|---|---|---|---|---|
 | [The agent's computer](#agent-computer) | 1 | partial | yes | gap | yes | B4 |
 | [Coordinator chat](#coordinator-chat) | 1 | shipped | yes | yes | yes |  |
-| [Coordinator context and compaction](#coordinator-context) | 1 | shipped | yes | n/a | yes |  |
+| [Coordinator context and compaction](#coordinator-context) | 1 | shipped | yes | yes | yes |  |
 | [Coordinator dispatch](#coordinator-dispatch) | 1 | shipped | yes | n/a | yes |  |
 | [Read-only report history](#daily-report) | 1 | shipped | yes | yes | gap | B2 |
 | [Engine run in a task thread](#engine-view) | 1 | partial | yes | yes | yes |  |
@@ -215,10 +215,10 @@ Work for after phase 2 graduates: the native iOS app . Research and design only 
 
 ### coordinator-context
 
-**Coordinator context and compaction** (shipped). Each Coordinator turn is assembled by the server within a token budget from recent messages, an index of older ones, history tools and ledger facts, so compaction is invisible to the user.
+**Coordinator context and compaction** (shipped). Each Coordinator turn is assembled by the server within a token budget. Compaction keeps bounded tool-result extracts and a database-built state block, and the history tools read the results Cairn already stores, so a fact that lived in a tool result stays answerable after compaction.
 
 - Research: [docs/research/coordinator-compaction-2026-11-07.md](research/coordinator-compaction-2026-11-07.md), [docs/research/personal-agent-memory-2026-11-07.md](research/personal-agent-memory-2026-11-07.md), [docs/research/coordinator-context-2026-11-08.md](research/coordinator-context-2026-11-08.md)
-- Frontend design: n/a: compaction is invisible by design; the transcript keeps full history
+- Frontend design: [docs/design/surfaces/conversation.md](design/surfaces/conversation.md)
 - Backend design: [docs/design/coordinator-context-backend.md](design/coordinator-context-backend.md)
 
 ### coordinator-dispatch

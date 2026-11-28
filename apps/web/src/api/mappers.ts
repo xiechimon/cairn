@@ -30,6 +30,8 @@ import {
   BUILD_FAILURE_ROW_KIND,
   backgroundTaskSchema,
   CHIEF_TURN_ERROR_KIND,
+  COMPACTION_BOUNDARY_ROW_KIND,
+  COMPACTION_ROW_KIND,
   CONFIRM_ANNOUNCEMENT,
   chatBlockSchema,
   chiefAckContentSchema,
@@ -464,13 +466,19 @@ export function toolCallOfContent(content: unknown): ToolCallRecord | null {
 }
 
 function systemKindOf(content: unknown): string | null {
-  if (typeof content !== 'string') return null;
-  try {
-    const parsed = JSON.parse(content) as { kind?: string };
-    return typeof parsed?.kind === 'string' ? parsed.kind : null;
-  } catch {
-    return null;
+  if (typeof content === 'string') {
+    try {
+      const parsed = JSON.parse(content) as { kind?: string };
+      return typeof parsed?.kind === 'string' ? parsed.kind : null;
+    } catch {
+      return null;
+    }
   }
+  if (content !== null && typeof content === 'object' && 'kind' in content) {
+    const kind = (content as { kind?: unknown }).kind;
+    return typeof kind === 'string' ? kind : null;
+  }
+  return null;
 }
 
 function reviewVerdictOfContent(
@@ -1363,6 +1371,8 @@ function systemRowItem(row: SystemRow, id: string, createdAt: number): Transcrip
         priorError: row.priorError,
         id,
       };
+    case COMPACTION_BOUNDARY_ROW_KIND:
+      return { kind: '__work__', step: { kind: 'say', id, text: '上下文已压缩' } };
   }
 }
 
@@ -2356,6 +2366,11 @@ function collectChiefStream(
       if (stopped.success) {
         pendingTools = [];
         items.push({ kind: 'stopped', todos: stopped.data.todos, id: m.id });
+        continue;
+      }
+      if (systemKindOf(m.content) === COMPACTION_ROW_KIND) {
+        pendingTools = [];
+        items.push({ kind: 'compaction', id: m.id });
         continue;
       }
       const switched = chiefModelFallbackContentSchema.safeParse(parsed);

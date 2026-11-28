@@ -8,6 +8,7 @@ import type {
   StepFailureDetail,
 } from '@cairn/shared';
 import {
+  COMPACTION_BOUNDARY_ROW_KIND,
   classifyAgentFailure,
   classifySkillFact,
   classifyStepFailure,
@@ -41,6 +42,7 @@ export interface StepPassState {
   zeroProgressRetries: number;
   retryStorm: boolean;
   quotaTrip: QuotaTrip | null;
+  compactionOpen: boolean;
 }
 
 export interface StepPassEventContext {
@@ -112,6 +114,7 @@ export function newStepPassState(): StepPassState {
     zeroProgressRetries: 0,
     retryStorm: false,
     quotaTrip: null,
+    compactionOpen: false,
   };
 }
 
@@ -126,6 +129,26 @@ export function resetStepPassForRetry(s: StepPassState): void {
   s.zeroProgressRetries = 0;
   s.retryStorm = false;
   s.usage = [];
+}
+
+async function writeCompactionBoundary(
+  ctx: StepPassEventContext,
+  detail: { trigger?: 'auto' | 'manual'; preTokens?: number },
+): Promise<void> {
+  const row = {
+    id: ctx.stream.nextMessageId(),
+    role: 'system' as const,
+    content: JSON.stringify({ kind: COMPACTION_BOUNDARY_ROW_KIND, ...detail }),
+    createdAt: ctx.stream.rowCreatedAt(),
+  };
+  ctx.transcript.upsert(row);
+  try {
+    await ctx.client.transcriptRow?.(ctx.stepId, row);
+  } catch (err: unknown) {
+    ctx.logger.step(
+      `compaction row relay failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 export async function consumeStepPassEvent(
@@ -383,10 +406,21 @@ export async function consumeStepPassEvent(
       break;
     case 'compaction_start':
       logger.step('compaction_start');
+      s.compactionOpen = true;
       activity.setPhase('compacting');
       break;
     case 'compaction_end':
+      if (s.compactionOpen) {
+        s.compactionOpen = false;
+        if (ev.failed !== true) await writeCompactionBoundary(ctx, {});
+      }
       activity.setPhase('awaiting_model');
+      break;
+    case 'compaction':
+      await writeCompactionBoundary(ctx, {
+        ...(ev.trigger === undefined ? {} : { trigger: ev.trigger }),
+        ...(ev.preTokens === undefined ? {} : { preTokens: ev.preTokens }),
+      });
       break;
     case 'done':
       s.sawDone = true;

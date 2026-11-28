@@ -3589,4 +3589,13 @@ export const EN: Record<string, string> = {
   这台执行机已离线: 'The runner is offline',
   这个文件无法预览: 'This file cannot be previewed',
   暂时无法打开这个文件: 'This file is unavailable right now',
+  较早的对话已压缩: 'Earlier conversation compacted',
+  查看原文: 'View original',
+  压缩前的对话: 'Conversation before compaction',
+  '这段对话已被摘要替换，下面是它的原文。':
+    'This part of the conversation was replaced by a summary. Its original text is below.',
+  '无法读取这段对话。': 'This conversation could not be loaded.',
+  '这段对话没有可显示的原文。': 'This conversation has no original text to show.',
+  上下文已压缩: 'Context compacted',
+  加载更早: 'Load earlier',
 };

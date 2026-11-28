@@ -127,6 +127,12 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   },
   {
     method: 'GET',
+    path: '/api/teams/{id}/chief/threads/{tid}/compactions/{cid}',
+    query: ['before'],
+    note: 'the messages one compaction summarized, newest page first by boundary, oldest-first within the page, with truncated and nextBefore; thread-scoped 404 for another thread, user or a non-marker id',
+  },
+  {
+    method: 'GET',
     path: '/api/teams/{id}/chief/memory-usage',
     note: '{usage|null}: the newest chief step carrying a memoryTrace, with stepId, threadId, createdAt and the injected/recalled id lists',
   },

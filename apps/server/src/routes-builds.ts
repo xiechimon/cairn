@@ -3,6 +3,7 @@ import {
   buildMergePermissionSchema,
   buildStepActionBodySchema,
   buildStopBodySchema,
+  COMPACTION_ROW_KIND,
   conversationMessagesQuerySchema,
   planResponseSchema,
   prPanelListSchema,
@@ -37,6 +38,7 @@ import {
 } from './services/builds.js';
 import { getChiefThread } from './services/chief.js';
 import { ClientMessageConflict, findClientMessage } from './services/client-message.js';
+import { compactionMarkerOf } from './services/compaction-state.js';
 import { createSerialConnection } from './services/events.js';
 import { workspaceFileLinksOf } from './services/file-source.js';
 import { readBuildChangeFile, readBuildChanges } from './services/git.js';
@@ -51,6 +53,10 @@ import { requireTeamBuild, requireTeamConversation } from './services/tool-guard
 const buildRetryNowBodySchema = z.object({
   clientMessageId: z.string().min(1).max(128).optional(),
 });
+
+function chiefPageContent(content: unknown): unknown {
+  return compactionMarkerOf(content) === null ? content : { kind: COMPACTION_ROW_KIND };
+}
 
 function retryNowReplayResponse(stored: unknown): {
   delegated: true;
@@ -106,7 +112,7 @@ export function registerBuildRoutes(app: Hono, ctx: AppContext): void {
         messages: page.messages.map((r) => ({
           id: r.id,
           role: r.role,
-          content: r.content,
+          content: chiefPageContent(r.content),
           createdAt: r.createdAt,
           projectId: r.projectId,
           origin: r.origin,

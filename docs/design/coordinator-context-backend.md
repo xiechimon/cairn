@@ -4,7 +4,7 @@ Status: B1 design draft, documentation only. Baseline: `f004cd719`, 2026-11-08. 
 
 ## Contract and ownership
 
-The Coordinator has one continuing conversation. `chief_message` is canonical history; compaction changes model context, never the user's transcript. History tools remain the way to recover omitted detail. No frontend compaction controls or new routes are introduced.
+The Coordinator has one continuing conversation. `chief_message` is canonical history; compaction changes model context, never the user's transcript. History tools remain the way to recover omitted detail, and they read tool results: `messageText` for history renders those results (bounded for search), so paths, ids, errors and final values that lived in a tool result stay searchable and pageable after compaction. Each successful compaction also writes one small `system` marker row (`kind: 'compaction'`, the cut's `firstKept`, the resolved boundary time); the thread shows it as one quiet divider whose panel pages the canonical messages older than that boundary. No new table, no copied transcript, no new tool.
 
 There is one runtime compaction path: pi-durable threshold compaction through `coordinatorCompactionExtension`. It runs in the background from the background start; it blocks a request only above the blocking threshold, where the request would not fit.
 
@@ -32,10 +32,10 @@ Rows older than the seed window are not carried into a reconstructed session; th
 
 1. pi chooses the cut at valid conversation boundaries.
 2. Read the compaction-task summary memo; reuse a completed value on task replay.
-3. Split the previous summary from new messages. Shorten events using `shortEvent`; omit tool-result bodies. Keep tool names and bounded arguments, exact identifiers and lookup hints.
+3. Split the previous summary from new messages. Shorten events using `shortEvent`; keep a bounded extract of every tool result (head, identifiers, first error line, tail) so paths, ids, errors and final values survive; keep tool names and bounded arguments, exact identifiers and lookup hints.
 4. Run the bounded durable-fact flush through the memory service. A failed flush is reported as `memory-flush`; summary folding still runs. Its completion memo prevents duplicate writes during task replay.
-5. Fold batches using the compaction-routed model with low reasoning. A non-stop completion is failure, not a partial summary.
-6. Commit the successful summary through pi's compaction task; publish the failure through existing reporting if folding fails. No blind retry loop or model substitution is added.
+5. Fold batches using the compaction-routed model with low reasoning, into the sections the prompt fixes (user decisions, commitments, open questions, tasks in flight, identifiers and errors, progress). A non-stop completion is failure, not a partial summary.
+6. Append a database-built state block (running tasks, watches promising a report back, pending questions) to the folded summary, stripping a trailing older block first so it is current and single; a failed state read is reported as `state` and the summary is still placed. Then write the compaction marker row (failure reported as `archive`, never blocking the summary) and commit the successful summary through pi's compaction task; publish the failure through existing reporting if folding fails. No blind retry loop or model substitution is added.
 
 Memory flush and summary are deliberately separate failure domains. A flush failure must be visible to operators even if compaction succeeds. No credentials, complete prompts or memory bodies belong in diagnostic events.
 
@@ -49,6 +49,8 @@ Memory flush and summary are deliberately separate failure domains. A flush fail
 | Rows beyond the seed window | Recoverable through history tools, never a partial summary | Seed tests plus history integration |
 | Restart after flush, before summary commit | Replay reuses task memo; no duplicate durable fact | Compaction and memory-flush tests |
 | Failed flush | One observable failure, successful summary can continue, no false flush success claim | Compaction failure tests |
+| State block read fails | One reported `state` failure; summary placed without the block | Compaction tests |
+| Marker write fails | One reported `archive` failure; summary placed, no divider | Compaction archive tests |
 | Tool call/result spans cut | No orphaned tool result submitted | Runtime integration |
 | Memory or summary instructions contain hostile quoted data | Treat content as data; service validation remains authoritative | Memory-flush tests |
 

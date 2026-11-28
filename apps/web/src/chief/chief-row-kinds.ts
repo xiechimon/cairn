@@ -13,6 +13,7 @@ export const CHIEF_ROW_CLASS: Readonly<Record<ChiefRowKind, ChiefRowClass | 'hid
   'channel-mirror': 'message',
   handoff: 'message',
   stopped: 'status',
+  compaction: 'status',
   question: 'card',
   takeover: 'card',
   'secret-request': 'card',

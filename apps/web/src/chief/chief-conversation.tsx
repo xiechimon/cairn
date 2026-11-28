@@ -66,6 +66,7 @@ import {
 } from './chief-outage-banner.js';
 import { QuestionArrivals, useQuestionPending } from './chief-question.js';
 import { foldTaskCards, placeReportCards, todoGlanceOf } from './chief-task-refs.js';
+import { CompactionDialogHost } from './compaction-dialog.js';
 import { serverDraftBinding } from './composer-binding.js';
 import { ComposerSurface, type ComposerSurfaceHandle } from './composer-surface.js';
 import { resolveCoordinatorNotice } from './coordinator-outage.js';
@@ -766,173 +767,175 @@ export function ChiefConversation({
     </div>
   );
   return (
-    <QuestionArrivals>
-      {heroLayout ? (
+    <CompactionDialogHost threadId={chief.threadId ?? null}>
+      <QuestionArrivals>
+        {heroLayout ? (
+          <div
+            {...drop.bind}
+            data-testid="chief-home-scroll"
+            className="min-h-0 min-w-0 flex-1 in-data-[chat-top=under-header]:pt-12 overflow-x-hidden overflow-y-auto pointer-fine:overscroll-none pb-6"
+          >
+            {hero}
+            {intro}
+            {below}
+          </div>
+        ) : (
+          <>
+            {intro}
+            <MessageScroller className={SCROLLER_ROOT_CLS} {...drop.bind}>
+              <FadeScrollerViewport
+                reserveEnd={false}
+                ref={viewportRef}
+                {...reader.viewportProps}
+                data-testid="chief-body"
+                className="pb-8 scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0 [--scroll-fade-size:32px] in-data-[chat-top=under-header]:[--scroll-fade-size-top:128px] in-data-[chat-top=under-header]:[--scroll-fade-inset-top:80px] [html[data-narrow-chrome]_&]:[--scroll-fade-size-top:120px] [html[data-narrow-chrome]_&]:[--scroll-fade-inset-top:72px]"
+              >
+                <MessageScrollerContent className={SCROLLER_CONTENT_CLS} data-testid="chief-stream">
+                  <TodoGlanceContext.Provider value={glances}>
+                    <ThreadUnreadContext.Provider value={unread}>
+                      <ReplySourceHighlightContext.Provider
+                        value={
+                          highlightedSource !== null && replyQuotes.includes(highlightedSource)
+                            ? highlightedSource
+                            : null
+                        }
+                      >
+                        <CardFailureContext.Provider value={cardFailure}>
+                          <WorkspaceFileConversationContext.Provider value={chief.threadId ?? null}>
+                            {lead}
+                            {day == null ? (
+                              <VirtualStream
+                                cacheKey={chief.threadId ?? ''}
+                                keys={streamLayout.keys}
+                                pinned={streamLayout.pinned}
+                                focusIndex={focusStreamIndex}
+                                renderRow={(n) => streamEntry(streamLayout, n)}
+                              />
+                            ) : (
+                              <>
+                                <div data-testid="chief-earlier" className="opacity-60">
+                                  {renderRows(earlierLayout)}
+                                </div>
+                                {day.today}
+                                {renderRows(streamLayout)}
+                              </>
+                            )}
+                          </WorkspaceFileConversationContext.Provider>
+                        </CardFailureContext.Provider>
+                      </ReplySourceHighlightContext.Provider>
+                    </ThreadUnreadContext.Provider>
+                  </TodoGlanceContext.Provider>
+                </MessageScrollerContent>
+              </FadeScrollerViewport>
+              <JumpToLatestButton label={t('滚动到最新')} onClick={reader.follow}>
+                <ArrowDown className="size-5" />
+              </JumpToLatestButton>
+              {earlier != null && (
+                <EarlierLoader
+                  earlier={earlier}
+                  hasEarlier={chief.hasEarlier === true}
+                  rowCount={rows.length}
+                  viewportRef={viewportRef}
+                />
+              )}
+            </MessageScroller>
+            <SelectionReply
+              containerRef={viewportRef}
+              enabled={sendQuoted !== undefined && composerReplacement == null}
+              onAddQuote={stageQuote}
+              onSendQuote={(draft, text) => {
+                const item = stagedQuote(draft, text);
+                Promise.resolve(sendQuoted?.([item], '')).catch(() =>
+                  setReplyQuotes((current) => [...current, item]),
+                );
+              }}
+            />
+          </>
+        )}
+
+        {shownOutage != null ? (
+          <ChiefOutageBanner outage={shownOutage} onSettings={onSettings} />
+        ) : shownQueueWait !== null ? (
+          <QueueWaitCard
+            key={shownQueueWait.kind}
+            wait={shownQueueWait}
+            className={BANNER_CLS}
+            onDismiss={() => setDismissedWait(shownQueueWait.kind)}
+            onSwitchMachine={handleSwitchMachine}
+            switching={switchChiefStepMachine.isPending}
+          />
+        ) : failure !== null ? (
+          <TurnFailureCard
+            key={failure.key}
+            error={failure.error}
+            runId={turnRunIdOf(failure.id)}
+            className={BANNER_CLS}
+            onRetry={failure.retry}
+            onDismiss={() => setDismissedFailure(failure.key)}
+          />
+        ) : chief.fallbackModel != null ? (
+          <ChiefFallbackBanner model={chief.fallbackModel} onSettings={onSettings} />
+        ) : (
+          notice
+        )}
         <div
           {...drop.bind}
-          data-testid="chief-home-scroll"
-          className="min-h-0 min-w-0 flex-1 in-data-[chat-top=under-header]:pt-12 overflow-x-hidden overflow-y-auto pointer-fine:overscroll-none pb-6"
+          data-testid="chief-composer-block"
+          className="group/composer relative flex max-h-[65%] min-h-0 flex-none flex-col"
         >
-          {hero}
-          {intro}
-          {below}
+          {(outage.phase === 'reconnecting' || outage.phase === 'long-outage') && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-full z-(--z-floating)">
+              <ChiefConnectionBanner phase={outage.phase} onRetry={outage.retryNow} />
+            </div>
+          )}
+          {composerReplacement ?? (
+            <ComposerSurface
+              key="thread"
+              handleRef={surfaceRef}
+              binding={composerBinding}
+              editable={onSend != null}
+              onSend={sendFromComposer}
+              send={
+                pendingComments != null && pendingComments.count > 0
+                  ? {
+                      label: t('发送（含 {n} 条评论）', { n: pendingComments.count }),
+                      text: t('发送（含 {n} 条评论）', { n: pendingComments.count }),
+                      testId: 'chief-send-comments',
+                      enabled: onSend != null,
+                      ...(liveDraft.trim() === '' && sendFromComposer !== undefined
+                        ? {
+                            onClick: () => void sendFromComposer(pendingComments.emptyDraftText),
+                          }
+                        : {}),
+                    }
+                  : undefined
+              }
+              onAttachment={onAttachment}
+              mentionGroups={mentionGroups}
+              stop={{
+                available: canStop,
+                onStop: () => stopTurnRef.current?.(),
+              }}
+              onCancelReply={replyQuotes.length === 0 ? undefined : () => setReplyQuotes([])}
+              sendEmpty={replyQuotes.length > 0}
+              placeholder={composerPlaceholder}
+              composerRef={composerRef}
+              tab={queueTab}
+              above={
+                <>
+                  {pendingComments?.chips}
+                  {capsules}
+                </>
+              }
+              context={chief.context}
+              running={chief.running}
+              threadId={chief.threadId ?? null}
+              dropActive={drop.active}
+              seededFiles={live ? undefined : chief.composerFiles}
+            />
+          )}
         </div>
-      ) : (
-        <>
-          {intro}
-          <MessageScroller className={SCROLLER_ROOT_CLS} {...drop.bind}>
-            <FadeScrollerViewport
-              reserveEnd={false}
-              ref={viewportRef}
-              {...reader.viewportProps}
-              data-testid="chief-body"
-              className="pb-8 scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0 [--scroll-fade-size:32px] in-data-[chat-top=under-header]:[--scroll-fade-size-top:128px] in-data-[chat-top=under-header]:[--scroll-fade-inset-top:80px] [html[data-narrow-chrome]_&]:[--scroll-fade-size-top:120px] [html[data-narrow-chrome]_&]:[--scroll-fade-inset-top:72px]"
-            >
-              <MessageScrollerContent className={SCROLLER_CONTENT_CLS} data-testid="chief-stream">
-                <TodoGlanceContext.Provider value={glances}>
-                  <ThreadUnreadContext.Provider value={unread}>
-                    <ReplySourceHighlightContext.Provider
-                      value={
-                        highlightedSource !== null && replyQuotes.includes(highlightedSource)
-                          ? highlightedSource
-                          : null
-                      }
-                    >
-                      <CardFailureContext.Provider value={cardFailure}>
-                        <WorkspaceFileConversationContext.Provider value={chief.threadId ?? null}>
-                          {lead}
-                          {day == null ? (
-                            <VirtualStream
-                              cacheKey={chief.threadId ?? ''}
-                              keys={streamLayout.keys}
-                              pinned={streamLayout.pinned}
-                              focusIndex={focusStreamIndex}
-                              renderRow={(n) => streamEntry(streamLayout, n)}
-                            />
-                          ) : (
-                            <>
-                              <div data-testid="chief-earlier" className="opacity-60">
-                                {renderRows(earlierLayout)}
-                              </div>
-                              {day.today}
-                              {renderRows(streamLayout)}
-                            </>
-                          )}
-                        </WorkspaceFileConversationContext.Provider>
-                      </CardFailureContext.Provider>
-                    </ReplySourceHighlightContext.Provider>
-                  </ThreadUnreadContext.Provider>
-                </TodoGlanceContext.Provider>
-              </MessageScrollerContent>
-            </FadeScrollerViewport>
-            <JumpToLatestButton label={t('滚动到最新')} onClick={reader.follow}>
-              <ArrowDown className="size-5" />
-            </JumpToLatestButton>
-            {earlier != null && (
-              <EarlierLoader
-                earlier={earlier}
-                hasEarlier={chief.hasEarlier === true}
-                rowCount={rows.length}
-                viewportRef={viewportRef}
-              />
-            )}
-          </MessageScroller>
-          <SelectionReply
-            containerRef={viewportRef}
-            enabled={sendQuoted !== undefined && composerReplacement == null}
-            onAddQuote={stageQuote}
-            onSendQuote={(draft, text) => {
-              const item = stagedQuote(draft, text);
-              Promise.resolve(sendQuoted?.([item], '')).catch(() =>
-                setReplyQuotes((current) => [...current, item]),
-              );
-            }}
-          />
-        </>
-      )}
-
-      {shownOutage != null ? (
-        <ChiefOutageBanner outage={shownOutage} onSettings={onSettings} />
-      ) : shownQueueWait !== null ? (
-        <QueueWaitCard
-          key={shownQueueWait.kind}
-          wait={shownQueueWait}
-          className={BANNER_CLS}
-          onDismiss={() => setDismissedWait(shownQueueWait.kind)}
-          onSwitchMachine={handleSwitchMachine}
-          switching={switchChiefStepMachine.isPending}
-        />
-      ) : failure !== null ? (
-        <TurnFailureCard
-          key={failure.key}
-          error={failure.error}
-          runId={turnRunIdOf(failure.id)}
-          className={BANNER_CLS}
-          onRetry={failure.retry}
-          onDismiss={() => setDismissedFailure(failure.key)}
-        />
-      ) : chief.fallbackModel != null ? (
-        <ChiefFallbackBanner model={chief.fallbackModel} onSettings={onSettings} />
-      ) : (
-        notice
-      )}
-      <div
-        {...drop.bind}
-        data-testid="chief-composer-block"
-        className="group/composer relative flex max-h-[65%] min-h-0 flex-none flex-col"
-      >
-        {(outage.phase === 'reconnecting' || outage.phase === 'long-outage') && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-full z-(--z-floating)">
-            <ChiefConnectionBanner phase={outage.phase} onRetry={outage.retryNow} />
-          </div>
-        )}
-        {composerReplacement ?? (
-          <ComposerSurface
-            key="thread"
-            handleRef={surfaceRef}
-            binding={composerBinding}
-            editable={onSend != null}
-            onSend={sendFromComposer}
-            send={
-              pendingComments != null && pendingComments.count > 0
-                ? {
-                    label: t('发送（含 {n} 条评论）', { n: pendingComments.count }),
-                    text: t('发送（含 {n} 条评论）', { n: pendingComments.count }),
-                    testId: 'chief-send-comments',
-                    enabled: onSend != null,
-                    ...(liveDraft.trim() === '' && sendFromComposer !== undefined
-                      ? {
-                          onClick: () => void sendFromComposer(pendingComments.emptyDraftText),
-                        }
-                      : {}),
-                  }
-                : undefined
-            }
-            onAttachment={onAttachment}
-            mentionGroups={mentionGroups}
-            stop={{
-              available: canStop,
-              onStop: () => stopTurnRef.current?.(),
-            }}
-            onCancelReply={replyQuotes.length === 0 ? undefined : () => setReplyQuotes([])}
-            sendEmpty={replyQuotes.length > 0}
-            placeholder={composerPlaceholder}
-            composerRef={composerRef}
-            tab={queueTab}
-            above={
-              <>
-                {pendingComments?.chips}
-                {capsules}
-              </>
-            }
-            context={chief.context}
-            running={chief.running}
-            threadId={chief.threadId ?? null}
-            dropActive={drop.active}
-            seededFiles={live ? undefined : chief.composerFiles}
-          />
-        )}
-      </div>
-    </QuestionArrivals>
+      </QuestionArrivals>
+    </CompactionDialogHost>
   );
 }

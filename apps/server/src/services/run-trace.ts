@@ -1,6 +1,7 @@
 import {
   AUTOMATIC_RETRY_ROW_KIND,
   BUILD_FAILURE_ROW_KIND,
+  COMPACTION_BOUNDARY_ROW_KIND,
   chiefTurnErrorContentSchema,
   RUN_TRACE_VALUE_CAP,
   type RunListPage,
@@ -271,6 +272,15 @@ function systemItem(row: Row): RunTraceItem | null {
       id: row.id,
       at: row.createdAt,
       text: `automatic retry ${parsed.attempt}${detail}`,
+    };
+  }
+  if (parsed?.kind === COMPACTION_BOUNDARY_ROW_KIND) {
+    return {
+      kind: 'compaction',
+      id: row.id,
+      at: row.createdAt,
+      trigger: parsed.trigger ?? null,
+      preTokens: parsed.preTokens ?? null,
     };
   }
   const text = textOf(row.content);

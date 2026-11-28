@@ -403,7 +403,22 @@ export function mapClaudeMessage(msg: SDKMessage, state: ClaudeMapState): StepEv
         if (typeof sessionId === 'string') state.sessionId = sessionId;
         return [];
       }
-      if (subtype === 'compact_boundary') return [{ type: 'compaction' }];
+      if (subtype === 'compact_boundary') {
+        const metadata = (msg as { compact_metadata?: { trigger?: unknown; pre_tokens?: unknown } })
+          .compact_metadata;
+        const trigger = metadata?.trigger === 'manual' ? 'manual' : 'auto';
+        const preTokens =
+          typeof metadata?.pre_tokens === 'number' && Number.isSafeInteger(metadata.pre_tokens)
+            ? metadata.pre_tokens
+            : undefined;
+        return [
+          {
+            type: 'compaction',
+            trigger,
+            ...(preTokens === undefined ? {} : { preTokens }),
+          },
+        ];
+      }
       if (subtype === 'api_retry') {
         const attempt = (msg as { attempt?: number }).attempt;
         return [{ type: 'auto_retry_start', attempt: attempt ?? 1 }];

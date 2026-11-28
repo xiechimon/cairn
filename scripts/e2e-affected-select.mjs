@@ -131,6 +131,7 @@ const DETAIL = [
 const CHIEF = [
   'composer-tool-tips',
   'run-trace',
+  'compaction-divider',
   'chief-',
   'start-task-echo',
   'home-composer',

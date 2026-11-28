@@ -699,6 +699,11 @@ export type ChiefStreamItem =
       createdAt?: number;
     }
   | {
+      kind: 'compaction';
+      id: string;
+      createdAt?: number;
+    }
+  | {
       kind: 'robot';
       paragraphs?: ChiefSegment[][];
       bullets?: ChiefSegment[][];

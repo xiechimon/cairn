@@ -28,6 +28,7 @@ import {
   hasEarlierLiveChiefStep,
   STEER_HOLDS,
 } from '../services/chief-turns.js';
+import { compactionStateBlock, recordCompactionMarker } from '../services/compaction-state.js';
 import { connectorToolDefsForTeam } from '../services/connector-broker.js';
 import { browserOfferFor } from '../services/coordinator-browser.js';
 import {
@@ -389,6 +390,14 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         return createMemoryFlush(db, { teamId, threadId }, (result) =>
           logger.info({ threadId, ...result }, 'coordinator memory flushed before compaction'),
         );
+      },
+      compactionState: (threadId) => {
+        const teamId = threadTeam(threadId);
+        if (teamId === null) return null;
+        return compactionStateBlock(db, { teamId, threadId });
+      },
+      compactionEvidence: (evidence) => {
+        recordCompactionMarker({ db, hub: machine.convHub }, evidence);
       },
       recordConversation: (threadId, conversationId, entryId) => {
         db.update(coordinatorConversation)

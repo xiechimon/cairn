@@ -5,6 +5,8 @@ import { chiefMessage, message } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 
 const CONVERSATION_MAX_CHARS = 60000;
+const SEARCH_TOOL_RESULT_MAX_CHARS = 20_000;
+const SEARCH_TOOL_RESULT_TAIL_CHARS = 2_000;
 
 export function messageText(content: unknown): string {
   if (typeof content === 'string') return content;
@@ -20,6 +22,65 @@ export function messageText(content: unknown): string {
     return `[${block.type}: ${typeof block.name === 'string' ? block.name : 'payload omitted'}]`;
   }
   return '[structured payload omitted]';
+}
+
+function toolResultBody(result: unknown): string {
+  if (result === null || result === undefined) return '';
+  if (typeof result === 'string') return result;
+  if (Array.isArray(result)) return result.map(toolResultBody).join('\n');
+  if (typeof result === 'object') {
+    const text = (result as { text?: unknown }).text;
+    if (typeof text === 'string') return text;
+    return JSON.stringify(result);
+  }
+  return String(result);
+}
+
+export function historyMessageText(content: unknown): string {
+  if (typeof content === 'string') {
+    if (content.startsWith('{')) {
+      try {
+        const parsed: unknown = JSON.parse(content);
+        if (parsed !== null && typeof parsed === 'object' && 'kind' in parsed) {
+          return historyMessageText(parsed);
+        }
+      } catch {
+        return content;
+      }
+    }
+    if (content.startsWith('[')) {
+      try {
+        const parsed: unknown = JSON.parse(content);
+        if (Array.isArray(parsed)) return historyMessageText(parsed);
+      } catch {
+        return content;
+      }
+    }
+    return content;
+  }
+  if (Array.isArray(content)) return content.map(historyMessageText).join('\n');
+  if (content === null || typeof content !== 'object') return '';
+  const block = content as Record<string, unknown>;
+  if (block.type === 'text' && typeof block.text === 'string') return block.text;
+  if (block.kind === 'toolcall' && block.call !== null && typeof block.call === 'object') {
+    const call = block.call as Record<string, unknown>;
+    const name = typeof call.name === 'string' ? call.name : 'unknown';
+    const result = toolResultBody(call.result).trim();
+    return result === ''
+      ? `[toolcall: ${name}${call.isError === true ? ' (error)' : ''}]`
+      : `[toolcall: ${name}${call.isError === true ? ' (error)' : ''}]\n${result}`;
+  }
+  if (typeof block.type === 'string' && /tool/i.test(block.type)) {
+    return `[${block.type}: ${typeof block.name === 'string' ? block.name : 'payload omitted'}]`;
+  }
+  return '';
+}
+
+export function historySearchText(content: unknown): string {
+  const text = historyMessageText(content);
+  if (text.length <= SEARCH_TOOL_RESULT_MAX_CHARS) return text;
+  const head = text.slice(0, SEARCH_TOOL_RESULT_MAX_CHARS - SEARCH_TOOL_RESULT_TAIL_CHARS);
+  return `${head}\n[...]\n${text.slice(-SEARCH_TOOL_RESULT_TAIL_CHARS)}`;
 }
 
 export function readConversationPage(db: Db, conversationId: string, before?: string) {

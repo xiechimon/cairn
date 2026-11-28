@@ -34,9 +34,27 @@ export const COMPACTION_RESERVE_TOKENS = 16_384;
 export const KEEP_RECENT_TOKENS = 8_000;
 export const MIN_COMPACTION_MARGIN_TOKENS = 32_768;
 const TOOL_ARGS_CHARS = 200;
+const TOOL_RESULT_EXTRACT_CHARS = 800;
+const TOOL_RESULT_HEAD_CHARS = 320;
+const TOOL_RESULT_TAIL_CHARS = 200;
+const TOOL_RESULT_IDENTIFIER_CHARS = 240;
+const TOOL_RESULT_SCAN_HEAD = 6_000;
+const TOOL_RESULT_SCAN_TAIL = 2_000;
+export const COMPACTION_STATE_OPEN = '<cairn-compaction-state>';
+export const COMPACTION_STATE_CLOSE = '</cairn-compaction-state>';
 const SUMMARY_MEMO = 'cairn-c2-summary';
 const FLUSH_MEMO = 'cairn-c4-memory-flush';
 const SUMMARY_SYSTEM_PROMPT = "You are Cairn's Coordinator summarization step.";
+
+const URL_PATTERN = /https?:\/\/[^\s)>"'`]+/g;
+const PATH_PATTERN =
+  /(?:^|[\s"'`(])((?:\/|\.{1,2}\/)?(?:[\w.@-]+\/){1,12}[\w.@-]+\.[A-Za-z0-9]{1,8})(?::\d+(?::\d+)?)?/g;
+const REF_PATTERN = /(?:^|\s)(#[0-9]+)\b/g;
+const RECORD_ID_PATTERN =
+  /\b(?:build|todo|step|ask|thread|msg|task)[-_][A-Za-z0-9][A-Za-z0-9_-]{3,}/gi;
+const EXIT_PATTERN = /\bexit(?:ed)?(?: code)?[: ]+([1-9][0-9]*)\b/gi;
+const ERROR_LINE_PATTERN =
+  /\b(?:error|failed|failure|exception|denied|not found|timed out|exit code|ENOENT)\b/i;
 
 export interface ModelRef {
   provider: string;
@@ -99,6 +117,74 @@ function summaryBlockBody(text: string): string | null {
   return start < 0 || end < start + open.length ? null : text.slice(start + open.length, end);
 }
 
+function normalizeToolOutput(text: string): string {
+  return text
+    .replaceAll('\u0000', '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function distinctIdentifiers(sample: string, full: string, seen: readonly string[]): string[] {
+  const found: string[] = [];
+  for (const pattern of [URL_PATTERN, PATH_PATTERN, REF_PATTERN, RECORD_ID_PATTERN, EXIT_PATTERN]) {
+    for (const match of sample.matchAll(pattern)) {
+      const value = (match[1] ?? match[0]).trim();
+      if (value === '' || value.length < 3) continue;
+      if (seen.some((text) => text.includes(value)) || found.includes(value)) continue;
+      found.push(value);
+      if (found.length === 6) return found;
+    }
+  }
+  const errorLine = middleErrorLine(full, seen);
+  if (errorLine !== undefined) found.push(errorLine.slice(0, 200));
+  return found;
+}
+
+function middleErrorLine(text: string, seen: readonly string[]): string | undefined {
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed === '' || !ERROR_LINE_PATTERN.test(trimmed)) continue;
+    if (seen.some((value) => value.includes(trimmed))) continue;
+    return trimmed;
+  }
+  return undefined;
+}
+
+export function toolResultExtract(text: string): string {
+  const normalized = normalizeToolOutput(text);
+  if (normalized === '' || normalized.length <= TOOL_RESULT_EXTRACT_CHARS) return normalized;
+  const head = normalized.slice(0, TOOL_RESULT_HEAD_CHARS).trimEnd();
+  const tail = normalized.slice(-TOOL_RESULT_TAIL_CHARS).trimStart();
+  const identifiers = distinctIdentifiers(
+    `${normalized.slice(0, TOOL_RESULT_SCAN_HEAD)}\n${normalized.slice(-TOOL_RESULT_SCAN_TAIL)}`,
+    normalized,
+    [head, tail],
+  );
+  const parts = [head];
+  if (identifiers.length > 0) {
+    parts.push(`标识：${identifiers.join(' ').slice(0, TOOL_RESULT_IDENTIFIER_CHARS)}`);
+  }
+  parts.push(`尾：${tail}`);
+  return parts.join('\n');
+}
+
+export function stripCompactionState(summary: string): string {
+  const close = summary.lastIndexOf(COMPACTION_STATE_CLOSE);
+  if (close < 0) return summary;
+  if (summary.slice(close + COMPACTION_STATE_CLOSE.length).trim() !== '') return summary;
+  const open = summary.lastIndexOf(COMPACTION_STATE_OPEN, close);
+  return open < 0 ? summary : summary.slice(0, open).trimEnd();
+}
+
+export function appendCompactionState(summary: string, block: string | null): string {
+  const body = stripCompactionState(summary);
+  const text = block?.trim() ?? '';
+  if (text === '') return body;
+  const wrapped = `${COMPACTION_STATE_OPEN}\n${text}\n${COMPACTION_STATE_CLOSE}`;
+  return body === '' ? wrapped : `${body}\n\n${wrapped}`;
+}
+
 export function splitPreviousSummary(messages: readonly Message[]): {
   previous: string | null;
   rest: readonly Message[];
@@ -108,7 +194,7 @@ export function splitPreviousSummary(messages: readonly Message[]): {
   const previous = summaryBlockBody(textOf(first.content));
   return previous === null
     ? { previous: null, rest: messages }
-    : { previous, rest: messages.slice(1) };
+    : { previous: stripCompactionState(previous), rest: messages.slice(1) };
 }
 
 export function transcriptLines(messages: readonly Message[]): string[] {
@@ -128,6 +214,11 @@ export function transcriptLines(messages: readonly Message[]): string[] {
             `总管调用工具 ${block.name} ${JSON.stringify(block.arguments).slice(0, TOOL_ARGS_CHARS)}`,
           );
         }
+      }
+    } else if (message.role === 'toolResult') {
+      const extract = toolResultExtract(textOf(message.content));
+      if (extract !== '') {
+        lines.push(`工具结果 ${message.toolName}${message.isError ? '（错误）' : ''}：${extract}`);
       }
     }
   }
@@ -297,11 +388,55 @@ export interface WarmSummary {
   tail: string | null;
 }
 
+export interface CompactionEvidence {
+  threadId: string;
+  firstKept: string;
+  entries: number;
+  reason: string;
+  summaryChars: number;
+}
+
+export interface CompactionHooks {
+  state?: () => string | null;
+  record?: (evidence: CompactionEvidence) => void;
+}
+
+export function readCompactionState(
+  state: (() => string | null) | undefined,
+  scope: FailureScope,
+): string | null {
+  if (state === undefined) return null;
+  const startedAt = Date.now();
+  try {
+    const block = state();
+    recordCompactionSuccess(scope, 'state', startedAt);
+    return block;
+  } catch (error) {
+    reportCompactionFailure(scope, 'state', error, startedAt);
+    return null;
+  }
+}
+
+export function recordCompactionEvidence(
+  record: (evidence: CompactionEvidence) => void,
+  scope: FailureScope,
+  evidence: CompactionEvidence,
+): void {
+  const startedAt = Date.now();
+  try {
+    record(evidence);
+    recordCompactionSuccess(scope, 'archive', startedAt);
+  } catch (error) {
+    reportCompactionFailure(scope, 'archive', error, startedAt);
+  }
+}
+
 export function coordinatorCompactionExtension(
   summaryModel: () => ModelRef | null,
   flush: () => MemoryFlush | null = () => null,
   threadId?: string,
   pendingSummary: (conversationId: ConversationId) => WarmSummary | null = () => null,
+  hooks: CompactionHooks = {},
 ) {
   const scope = threadId === undefined ? {} : { threadId };
   return defineExtension({
@@ -344,7 +479,17 @@ export function coordinatorCompactionExtension(
             }
             const summary =
               warmSummary ?? (await foldSummary(previous, summaryBatches(lines), summarize));
-            const result = { summary: await api.memo(SUMMARY_MEMO, summary, context) };
+            const stored = appendCompactionState(summary, readCompactionState(hooks.state, scope));
+            const result = { summary: await api.memo(SUMMARY_MEMO, stored, context) };
+            if (threadId !== undefined && compaction.messages.length > 0 && hooks.record) {
+              recordCompactionEvidence(hooks.record, scope, {
+                threadId,
+                firstKept: String(compaction.firstKept),
+                entries: compaction.entries.length,
+                reason: compaction.reason,
+                summaryChars: summary.length,
+              });
+            }
             if (warmSummary === null) recordCompactionSuccess(scope, 'summary-fold', startAt);
             return result;
           } catch (error) {

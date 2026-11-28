@@ -20,6 +20,13 @@ export const runTraceItemSchema = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('error'), id: z.string(), at, text: z.string() }),
   z.object({ kind: z.literal('stopped'), id: z.string(), at }),
+  z.object({
+    kind: z.literal('compaction'),
+    id: z.string(),
+    at,
+    trigger: z.enum(['auto', 'manual']).nullable(),
+    preTokens: z.number().int().nullable(),
+  }),
   z.object({ kind: z.literal('note'), id: z.string(), at, text: z.string() }),
   z.object({
     kind: z.literal('step'),

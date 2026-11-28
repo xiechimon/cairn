@@ -1,4 +1,5 @@
 import {
+  COMPACTION_BOUNDARY_ROW_KIND,
   RUN_TRACE_VALUE_CAP,
   type RunListPage,
   type RunTrace,
@@ -392,6 +393,65 @@ describe('run trace', () => {
       ]);
     }
     await getJson(`/api/teams/${H.teamId}/runs/todo-1`, 404);
+  });
+
+  test('a runtime compaction boundary renders as one trace item', async () => {
+    H.s.db
+      .insert(todo)
+      .values({
+        id: 'todo-2',
+        teamId: H.teamId,
+        projectId: H.projectId,
+        title: 'compact it',
+        phaseAt: T0,
+        seqNum: 43,
+        latestBuildId: 'build-2',
+      })
+      .run();
+    H.s.db
+      .insert(build)
+      .values({
+        id: 'build-2',
+        todoId: 'todo-2',
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: T0,
+      })
+      .run();
+    H.s.db
+      .insert(step)
+      .values({
+        id: 'step-2',
+        buildId: 'build-2',
+        kind: 'build',
+        status: 'done',
+        createdAt: T0,
+        claimedAt: T0 + 1,
+        finishedAt: T0 + 900,
+      })
+      .run();
+    H.s.db
+      .insert(message)
+      .values({
+        id: 'compaction-step-2',
+        conversationId: 'build-2',
+        role: 'system',
+        content: JSON.stringify({
+          kind: COMPACTION_BOUNDARY_ROW_KIND,
+          trigger: 'auto',
+          preTokens: 120_000,
+        }),
+        createdAt: T0 + 2,
+      })
+      .run();
+    const trace = await getJson<RunTrace>(`/api/teams/${H.teamId}/runs/build-2`);
+    expect(trace.items.map((item) => item.kind)).toEqual(['step', 'compaction']);
+    expect(trace.items[1]).toMatchObject({
+      kind: 'compaction',
+      id: 'compaction-step-2',
+      trigger: 'auto',
+      preTokens: 120_000,
+    });
   });
 
   test('only this team’s single runs open: other teams, threads, tasks and unknown ids are not found', async () => {

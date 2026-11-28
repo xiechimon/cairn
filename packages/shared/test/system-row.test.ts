@@ -5,6 +5,7 @@ import {
   BUILD_FAILURE_ROW_KIND,
   buildFailureRowContent,
   buildReworkReuseNote,
+  COMPACTION_BOUNDARY_ROW_KIND,
   GIT_CREDENTIAL_ROW_KIND,
   gitCredentialRowContent,
   reworkNoteWithoutReason,
@@ -106,6 +107,21 @@ describe('structured system rows', () => {
       ].join('\n'),
     );
     expect(row).toMatchObject({ fileCount: 15, files: names });
+  });
+
+  test('a compaction boundary round-trips with its trigger and pre-tokens', () => {
+    expect(
+      systemRowOf(
+        JSON.stringify({
+          kind: COMPACTION_BOUNDARY_ROW_KIND,
+          trigger: 'auto',
+          preTokens: 120_000,
+        }),
+      ),
+    ).toEqual({ kind: COMPACTION_BOUNDARY_ROW_KIND, trigger: 'auto', preTokens: 120_000 });
+    expect(systemRowOf(JSON.stringify({ kind: COMPACTION_BOUNDARY_ROW_KIND }))).toEqual({
+      kind: COMPACTION_BOUNDARY_ROW_KIND,
+    });
   });
 
   test('ordinary notes and other structured kinds are not system rows', () => {

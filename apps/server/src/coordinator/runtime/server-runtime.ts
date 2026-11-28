@@ -20,6 +20,7 @@ import { createRegistry, type Harness } from '@earendil-works/pi-durable';
 import type { BrowserOffer } from '../../services/coordinator-browser.js';
 import { firstFeedback } from '../../services/first-feedback.js';
 import {
+  type CompactionEvidence,
   coordinatorCompactionExtension,
   coordinatorCompactionSettings,
   type MemoryFlush,
@@ -92,6 +93,8 @@ export interface ServerRuntimeConfig {
     restoreOwnerId: string | null,
   ): void;
   memoryFlush?(threadId: string): MemoryFlush | null;
+  compactionState?(threadId: string): string | null;
+  compactionEvidence?(evidence: CompactionEvidence): void;
   onInputError?(threadId: string, error: unknown): void;
   onReconciled?(threadId: string, outcome: ReconcileOutcome, stale: string[]): void;
 }
@@ -280,6 +283,12 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
           const warm = warmSummaries.get(conversationId);
           warmSummaries.delete(conversationId);
           return warm ?? null;
+        },
+        {
+          ...(config.compactionState === undefined
+            ? {}
+            : { state: () => config.compactionState?.(threadId) ?? null }),
+          ...(config.compactionEvidence === undefined ? {} : { record: config.compactionEvidence }),
         },
       ),
       generationTelemetryExtension(

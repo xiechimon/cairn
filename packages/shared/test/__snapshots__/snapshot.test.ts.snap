@@ -5230,6 +5230,18 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "preTokens": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "trigger": {
+          "enum": [
+            "auto",
+            "manual",
+          ],
+          "type": "string",
+        },
         "type": {
           "const": "compaction",
           "type": "string",
@@ -5256,6 +5268,9 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "failed": {
+          "type": "boolean",
+        },
         "type": {
           "const": "compaction_end",
           "type": "string",
@@ -12461,6 +12476,14 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "GET",
     "note": "the main Coordinator thread first, then one thread per opened project channel",
     "path": "/api/teams/{id}/chief/threads",
+  },
+  {
+    "method": "GET",
+    "note": "the messages one compaction summarized, newest page first by boundary, oldest-first within the page, with truncated and nextBefore; thread-scoped 404 for another thread, user or a non-marker id",
+    "path": "/api/teams/{id}/chief/threads/{tid}/compactions/{cid}",
+    "query": [
+      "before",
+    ],
   },
   {
     "method": "GET",

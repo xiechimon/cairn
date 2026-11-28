@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { COMPACTION_ROW_KIND } from '@cairn/shared';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { fauxAssistantMessage, fauxProvider } from '@earendil-works/pi-ai';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -14,6 +15,7 @@ import {
   seedCoordinator,
   seedMessages,
 } from '../../src/coordinator/runtime/seed.js';
+import { compactionMarkerId } from '../../src/services/compaction-state.js';
 
 const ctx = BACKGROUND_CONTEXT;
 const dirs: string[] = [];
@@ -142,6 +144,35 @@ describe('seeding the Coordinator store from thread rows', () => {
 
 describe('seed keeps big events out of the model context', () => {
   const bigEvent = `[wake:settle] provenance=watch:t9\n${'report line '.repeat(5_000)}`;
+
+  it('a compaction marker never enters the seeded conversation', () => {
+    const markerId = compactionMarkerId('t1', '40');
+    expect(markerId).toBe('compaction-t1-40');
+    const messages = seedMessages([
+      { id: 'u1', role: 'user', content: JSON.stringify('hi'), createdAt: 1 },
+      {
+        id: markerId,
+        role: 'system',
+        content: JSON.stringify({
+          kind: COMPACTION_ROW_KIND,
+          firstKept: '40',
+          entries: 3,
+          boundaryAt: null,
+        }),
+        createdAt: 2,
+      },
+      {
+        id: 'a1',
+        role: 'assistant',
+        content: JSON.stringify([{ type: 'text', text: 'hello' }]),
+        createdAt: 3,
+      },
+    ]);
+    expect(messages).toEqual([
+      { role: 'user', text: 'hi' },
+      { role: 'assistant', text: 'hello' },
+    ]);
+  });
 
   it('turns a 60k-character thread report into a short form with a pointer, and keeps a long user message whole', () => {
     const user = 'u'.repeat(3_000);

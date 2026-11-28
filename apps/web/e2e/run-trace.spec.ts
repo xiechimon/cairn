@@ -191,6 +191,7 @@ test('a task run opened by itself lists every run with no scope switch', async (
   await expect(list.locator('a[data-run-row="build-r"]')).toHaveAttribute('aria-current', 'page');
   await expect(list.locator('a[data-run-row="turn-channel"]')).toBeVisible();
   await expect(page.getByTestId('run-scope-all')).toHaveCount(0);
+  await expect(page.getByTestId('run-item-compaction')).toContainText('上下文已压缩');
   await page.getByTestId('run-list-problems').click();
   await page.getByTestId('run-list-problems').click();
   await expect(page).toHaveURL(/\/app\/runs\/build-r\?scenario=run-trace$/);

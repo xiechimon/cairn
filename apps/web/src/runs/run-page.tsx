@@ -169,6 +169,20 @@ function ToolRow({
   );
 }
 
+function compactionLabel(
+  trigger: 'auto' | 'manual' | null,
+  preTokens: number | null,
+  t: (key: string) => string,
+): string {
+  const detail = [
+    trigger === null ? '' : trigger === 'auto' ? t('自动') : t('手动'),
+    preTokens === null ? '' : preTokens.toLocaleString('en-US'),
+  ]
+    .filter((part) => part !== '')
+    .join(' · ');
+  return detail === '' ? t('上下文已压缩') : `${t('上下文已压缩')} · ${detail}`;
+}
+
 function ItemRow({ row, state }: { row: Extract<RunRow, { type: 'item' }>; state: OpenState }) {
   const { t } = useI18n();
   const { item } = row;
@@ -226,6 +240,15 @@ function ItemRow({ row, state }: { row: Extract<RunRow, { type: 'item' }>; state
       return (
         <div data-run-item={item.id}>
           <NoticeLine label={item.text} />
+        </div>
+      );
+    case 'compaction':
+      return (
+        <div data-run-item={item.id}>
+          <NoticeLine
+            label={compactionLabel(item.trigger, item.preTokens, t)}
+            testId="run-item-compaction"
+          />
         </div>
       );
     case 'step':

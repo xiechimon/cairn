@@ -552,6 +552,7 @@ export interface AgentSessionEventLike {
   attempt?: number;
   willRetry?: boolean;
   errorMessage?: string;
+  aborted?: boolean;
 }
 
 export interface MapState {
@@ -767,7 +768,15 @@ export function mapPiSessionEvent(event: AgentSessionEventLike, state: MapState)
     case 'compaction_start':
       return [{ type: 'compaction_start' }];
     case 'compaction_end':
-      return [{ type: 'compaction_end' }];
+      return [
+        {
+          type: 'compaction_end',
+          ...(event.aborted === true ||
+          (typeof event.errorMessage === 'string' && event.errorMessage !== '')
+            ? { failed: true }
+            : {}),
+        },
+      ];
     case 'auto_retry_start':
       return [{ type: 'auto_retry_start', attempt: event.attempt ?? 1 }];
     case 'auto_retry_end':

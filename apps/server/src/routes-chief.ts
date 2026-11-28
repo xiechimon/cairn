@@ -35,6 +35,7 @@ import {
   rewindChiefThread,
   sendChiefMessageFromComposer,
 } from './services/chief.js';
+import { readCompactionSegment } from './services/chief-history.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
@@ -211,6 +212,20 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
     requireTeam(ctx, teamId);
     const { thread, created } = openProjectChannel(svc, teamId, c.req.param('projectId'));
     return c.json(thread, created ? 201 : 200);
+  });
+
+  app.get('/api/teams/:id/chief/threads/:tid/compactions/:cid', (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    const before = c.req.query('before');
+    return c.json(
+      readCompactionSegment(
+        ctx.db,
+        { teamId, userId: ctx.user.id, threadId: c.req.param('tid') },
+        c.req.param('cid'),
+        before === undefined || before === '' ? {} : { before },
+      ),
+    );
   });
 
   app.post('/api/teams/:id/chief/threads/:tid/retry-greeting/:stepId', (c) => {

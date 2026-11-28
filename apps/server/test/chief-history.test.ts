@@ -418,7 +418,7 @@ describe('read_history', () => {
     ]);
     const result = (await relay('read_history', { ids: ['d1', 'd1'] })) as ReadResult;
     expect(result.messages).toHaveLength(1);
-    expect(result.messages[0]?.content).toBe('hello\n[toolcall: todos; payload omitted]');
+    expect(result.messages[0]?.content).toBe('hello\n[toolcall: todos]');
   });
 });
 
