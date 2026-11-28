@@ -24,6 +24,10 @@ export interface CoordinatorProviders {
   summary: CoordinatorModelRoute;
 }
 
+export type BackgroundRoute =
+  | { kind: 'http'; route: CoordinatorModelRoute }
+  | { kind: 'turn'; provider: string; modelId: string };
+
 interface CredentialDeps {
   db: Db;
   box: SecretBox;
@@ -124,6 +128,63 @@ export function idleSummaryRoute(
     (fallback.reason === 'anthropic-key' || fallback.reason === 'provider')
     ? usable(fallback.provider, fallback.modelId, null, true)
     : null;
+}
+
+function httpRoute(
+  deps: CredentialDeps,
+  teamId: string,
+  provider: string,
+  modelId: string,
+  thinkingLevel: string | null,
+  automatic = false,
+): CoordinatorModelRoute | null {
+  if (stepRuntimeFor(provider) !== 'pi' || modelId === '') return null;
+  let opened: ReturnType<typeof openProviderKey>;
+  try {
+    opened = openProviderKey(deps, teamId, provider);
+  } catch {
+    return null;
+  }
+  if (opened === null || !opened.row.models.some((model) => model.id === modelId)) return null;
+  if (!opened.apiKey) {
+    if (!keylessEndpoint(provider)) return null;
+    if (automatic) {
+      try {
+        if (!isLoopbackHost(new URL(opened.row.baseUrl).hostname)) return null;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return routeFromOpened(opened, provider, modelId, thinkingLevel);
+}
+
+export function backgroundModelRoute(
+  deps: CredentialDeps,
+  teamId: string,
+  projectId: string | null,
+): BackgroundRoute | null {
+  const rule = explicitCompactionRule(deps.db, teamId);
+  if (rule !== null) {
+    const route = httpRoute(deps, teamId, rule.provider, rule.modelId, rule.thinkingLevel ?? null);
+    if (route !== null) return { kind: 'http', route };
+  }
+  const chat = coordinatorRoute(deps.db, teamId, projectId);
+  if (chat !== null) {
+    const route = httpRoute(deps, teamId, chat.provider, chat.modelId, chat.thinkingLevel ?? null);
+    if (route !== null) return { kind: 'http', route };
+  }
+  const fallback = defaultCoordinatorChoice(
+    deps.db,
+    teamId,
+    (provider, modelId) => httpRoute(deps, teamId, provider, modelId, null, true) !== null,
+  );
+  if (fallback === null) return null;
+  if (fallback.reason === 'anthropic-key' || fallback.reason === 'provider') {
+    const route = httpRoute(deps, teamId, fallback.provider, fallback.modelId, null, true);
+    return route === null ? null : { kind: 'http', route };
+  }
+  return { kind: 'turn', provider: fallback.provider, modelId: fallback.modelId };
 }
 
 export function coordinatorProviders(

@@ -1383,7 +1383,7 @@ export const chiefThread = sqliteTable(
     uniqueIndex('chief_thread_coordinator_unique')
       .on(t.chiefId)
       .where(
-        sql`${t.archivedAt} is null and ${t.projectId} is null and ${t.id} not like 'chief-digest-%' and ${t.id} not like 'chief-memory-%'`,
+        sql`${t.archivedAt} is null and ${t.projectId} is null and ${t.id} not like 'chief-digest-%' and ${t.id} not like 'chief-memory-%' and ${t.id} not like 'chief-background-%'`,
       ),
     uniqueIndex('chief_thread_channel_unique')
       .on(t.chiefId, t.projectId)

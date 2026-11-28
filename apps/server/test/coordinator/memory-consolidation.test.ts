@@ -5,13 +5,27 @@ import {
 } from '@earendil-works/pi-ai';
 import { and, eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { backgroundModelRoute } from '../../src/coordinator/credentials.js';
+import { compactionSummaryText } from '../../src/coordinator/runtime/compaction.js';
 import {
   chiefMessage,
   chiefThread,
+  doubaoSubscription,
   memoryConsolidation,
   project,
+  provider,
+  routingRule,
   step,
+  stepQuota,
 } from '../../src/db/schema.js';
+import {
+  BackgroundTurnBusy,
+  BackgroundTurnFailed,
+  ensureChiefBackgroundThread,
+  runBackgroundTurn,
+} from '../../src/services/background-turn.js';
+import { ensureChief } from '../../src/services/chief.js';
+import { rotatesPastCompaction } from '../../src/services/coordinator-context.js';
 import {
   ensureMemoryIndex,
   listMemoryEntries,
@@ -19,7 +33,7 @@ import {
 } from '../../src/services/memory.js';
 import { executeMemoryDocumentTool } from '../../src/services/memory-documents.js';
 import { coordinatorMemoryOwner } from '../../src/services/routing-rules.js';
-import { req } from '../helpers.js';
+import { insertMachine, req } from '../helpers.js';
 import { boot, type World, world } from './runner-world.js';
 
 const MINUTE = 60_000;
@@ -503,6 +517,175 @@ describe('memory consolidation', () => {
     const provider = providerFor(() => answer([]));
     await runOnce(w, provider);
     expect(records(w)).toHaveLength(10);
+  });
+
+  it('rejects a memory-pass answer used as a compaction summary', () => {
+    expect(() => compactionSummaryText('{"edits":[],"dropFiles":[]}')).toThrow(
+      /memory-pass answer/,
+    );
+    expect(() => compactionSummaryText('{"memories":[],"used":[]}')).toThrow(/memory-pass answer/);
+    expect(() => compactionSummaryText('   ')).toThrow(/empty/);
+    expect(compactionSummaryText('The team moved the audit to Tuesday.')).toBe(
+      'The team moved the audit to Tuesday.',
+    );
+  });
+
+  it('estimates context tokens from the transcript when the provider reports none', async () => {
+    const w = await world('记住：发布在周四。');
+    w.s.db
+      .insert(step)
+      .values({
+        id: 'estimate-step',
+        buildId: w.threadId,
+        kind: 'chief',
+        status: 'done',
+        prompt: 'estimate',
+        ownerMessageIds: [],
+        createdAt: Date.now(),
+      })
+      .run();
+    w.s.db
+      .insert(stepQuota)
+      .values({
+        stepId: 'estimate-step',
+        ranModel: { provider: 'doubao', modelId: 'person-deepseek-v4-1-flash-261017' },
+      })
+      .run();
+    for (const index of [1, 2])
+      w.s.db
+        .insert(chiefMessage)
+        .values({
+          id: `estimate-message-${index}`,
+          threadId: w.threadId,
+          role: 'assistant',
+          content: [{ type: 'text', text: '字'.repeat(250_000) }],
+          createdAt: Date.now() + index,
+        })
+        .run();
+    expect(rotatesPastCompaction(w.s.db, w.threadId, 'doubao')).toBe(true);
+  });
+
+  it('resolves the background model from a subscription when no provider row exists', async () => {
+    const w = await world('记住：发布在周四。');
+    const machineId = insertMachine(w.s, {
+      name: 'doubao-runner',
+      capabilities: {
+        doubao: {
+          installed: true,
+          authenticated: true,
+          platformSupported: true,
+          models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }],
+        },
+      } as never,
+    });
+    w.s.db.delete(provider).where(eq(provider.teamId, w.teamId)).run();
+    w.s.db.delete(routingRule).where(eq(routingRule.teamId, w.teamId)).run();
+    w.s.db
+      .insert(doubaoSubscription)
+      .values({
+        id: 'doubao-wP4',
+        teamId: w.teamId,
+        label: 'Doubao',
+        runnerId: machineId,
+        enabledAt: Date.now(),
+        models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }] as never,
+        lastCheck: null,
+        createdAt: Date.now(),
+      })
+      .run();
+    expect(backgroundModelRoute({ db: w.s.db, box: w.s.secretBox }, w.teamId, null)).toEqual({
+      kind: 'turn',
+      provider: 'doubao',
+      modelId: 'person-deepseek-v4-1-flash-261017',
+    });
+  });
+
+  it('runs a background summary as a locked Coordinator turn and returns its text', async () => {
+    const w = await world('记住：发布在周四。');
+    const reply = JSON.stringify({ edits: [], dropFiles: [] });
+    const pending = runBackgroundTurn(
+      { db: w.s.db, hub: w.s.hub, machineHub: w.s.machineHub, user: w.s.user },
+      {
+        teamId: w.teamId,
+        scope: 'test-scope',
+        prompt: 'Summarize one scope',
+        timeoutMs: 5_000,
+        pollMs: 10,
+      },
+    );
+    let turn: typeof step.$inferSelect | undefined;
+    await until(() => {
+      turn = w.s.db
+        .select()
+        .from(step)
+        .where(eq(step.kind, 'chief'))
+        .all()
+        .find((row) => (row.prompt ?? '').includes('Summarize one scope'));
+      return turn !== undefined;
+    });
+    w.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'background-turn-reply',
+        threadId: turn!.buildId,
+        role: 'assistant',
+        content: [{ type: 'text', text: reply }],
+        createdAt: Date.now(),
+      })
+      .run();
+    w.s.db.update(step).set({ status: 'done' }).where(eq(step.id, turn!.id)).run();
+    await expect(pending).resolves.toBe(reply);
+  });
+
+  it('backs off while another Coordinator side turn is running', async () => {
+    const w = await world('记住：发布在周四。');
+    const deps = { db: w.s.db, hub: w.s.hub, machineHub: w.s.machineHub, user: w.s.user };
+    const thread = ensureChiefBackgroundThread(deps, ensureChief(deps, w.teamId), 'busy-scope');
+    w.s.db
+      .insert(step)
+      .values({
+        id: 'busy-side-turn',
+        buildId: thread.id,
+        kind: 'chief',
+        status: 'pending',
+        prompt: 'other work',
+        ownerMessageIds: [],
+        createdAt: Date.now(),
+      })
+      .run();
+    await expect(
+      runBackgroundTurn(deps, {
+        teamId: w.teamId,
+        scope: 'busy-scope',
+        prompt: 'Summarize',
+        timeoutMs: 50,
+        pollMs: 5,
+      }),
+    ).rejects.toBeInstanceOf(BackgroundTurnBusy);
+  });
+
+  it('reports a failed side turn without writing', async () => {
+    const w = await world('记住：发布在周四。');
+    const deps = { db: w.s.db, hub: w.s.hub, machineHub: w.s.machineHub, user: w.s.user };
+    const pending = runBackgroundTurn(deps, {
+      teamId: w.teamId,
+      scope: 'failed-scope',
+      prompt: 'Summarize a failed scope',
+      timeoutMs: 5_000,
+      pollMs: 10,
+    });
+    let turn: typeof step.$inferSelect | undefined;
+    await until(() => {
+      turn = w.s.db
+        .select()
+        .from(step)
+        .where(eq(step.kind, 'chief'))
+        .all()
+        .find((row) => (row.prompt ?? '').includes('Summarize a failed scope'));
+      return turn !== undefined;
+    });
+    w.s.db.update(step).set({ status: 'failed' }).where(eq(step.id, turn!.id)).run();
+    await expect(pending).rejects.toBeInstanceOf(BackgroundTurnFailed);
   });
 
   it('writes nothing when the server shuts down mid-request', async () => {

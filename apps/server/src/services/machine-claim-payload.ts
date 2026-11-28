@@ -40,6 +40,7 @@ import {
   type todo,
 } from '../db/schema.js';
 import { receivesAnswers, undeliveredAnswers } from './answer-delivery.js';
+import { isBackgroundSummaryPrompt } from './background-turn.js';
 import { chiefHistoryFor } from './chief-claim-history.js';
 import {
   chiefLastRanOnOtherAccount,
@@ -108,7 +109,8 @@ export function stepMcpGrant(
 export function chiefTurnLocked(stepRow: typeof step.$inferSelect): boolean {
   return (
     turnProvenance(stepRow.prompt)?.startsWith('mail:') === true ||
-    memoryEditIdOfPrompt(stepRow.prompt) !== null
+    memoryEditIdOfPrompt(stepRow.prompt) !== null ||
+    isBackgroundSummaryPrompt(stepRow.prompt)
   );
 }
 
@@ -298,8 +300,9 @@ export function buildChiefClaimPayload(
         ));
   const mailTurn = turnProvenance(stepRow.prompt)?.startsWith('mail:') === true;
   const memoryEditTurn = memoryEditIdOfPrompt(stepRow.prompt) !== null;
+  const backgroundSummary = isBackgroundSummaryPrompt(stepRow.prompt);
   const effectiveSystemPrompt =
-    mailTurn || memoryEditTurn
+    mailTurn || memoryEditTurn || backgroundSummary
       ? systemPrompt
       : `${systemPrompt}\n\n${DAEMON_QUICK_REPLIES_GUIDANCE}`;
   const volatileParts = [
@@ -368,7 +371,7 @@ export function buildChiefClaimPayload(
       ...(history !== null ? { history } : {}),
     },
     remoteTools: [
-      ...(mailTurn
+      ...(mailTurn || backgroundSummary
         ? []
         : memoryEditTurn
           ? [...WORKER_MEMORY_REMOTE_TOOLS]

@@ -342,6 +342,25 @@ function summaryModelOf(
   return { model, reasoning: ref?.thinkingLevel ?? 'low' };
 }
 
+export function compactionSummaryText(content: string): string {
+  const text = content.trim();
+  const fenced = /^```\w*\n([\s\S]*?)\n```$/.exec(text);
+  const body = (fenced?.[1] ?? text).trim();
+  if (body === '') throw new Error('compaction summary is empty');
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>;
+      if ('edits' in record || 'dropFiles' in record || 'memories' in record || 'used' in record)
+        throw new Error('compaction summary is a memory-pass answer, not a summary');
+    }
+  } catch (error) {
+    if (error instanceof SyntaxError) return body;
+    throw error;
+  }
+  return body;
+}
+
 async function completeSummary(
   models: Pick<Models, 'completeSimple'>,
   model: Model<Api>,
@@ -373,7 +392,12 @@ async function completeSummary(
     if (reply.stopReason !== 'stop') {
       throw new Error(`summary request ended ${reply.stopReason}: ${reply.errorMessage ?? ''}`);
     }
-    return textOf(reply.content);
+    const text = textOf(reply.content);
+    const memoryPass =
+      scope.stage === 'memory-consolidation' ||
+      scope.stage === 'idle-memory-flush' ||
+      scope.stage === 'memory-flush';
+    return memoryPass ? text : compactionSummaryText(text);
   } catch (error) {
     failure = error;
     throw error;

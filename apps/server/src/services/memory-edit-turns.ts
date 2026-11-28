@@ -30,7 +30,7 @@ export function memoryEditReceipts(db: Pick<Db, 'select'>, editId: string): Rece
     .all();
 }
 
-function assistantReplyText(content: unknown): string {
+export function assistantReplyText(content: unknown): string {
   if (typeof content === 'string') return content.trim();
   if (!Array.isArray(content)) return '';
   return content

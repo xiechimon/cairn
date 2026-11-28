@@ -10,7 +10,7 @@ import {
   parseModelKey,
   tokenUsageSchema,
 } from '@cairn/shared';
-import { and, asc, desc, eq, gt, inArray, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, type SQL, sql } from 'drizzle-orm';
 import {
   type ContextResume,
   cacheTtlMsFor,
@@ -156,11 +156,58 @@ function lastContextBearingTurnUsageWhere(db: Db, scope: SQL): ContextBearingTur
   };
 }
 
+function estimatedTurnUsage(db: Db, threadId: string): ContextBearingTurnUsage | null {
+  const threadRow = db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
+  if (threadRow === undefined) return null;
+  const lastStep = db
+    .select()
+    .from(step)
+    .where(and(eq(step.buildId, threadId), eq(step.kind, 'chief')))
+    .orderBy(desc(step.createdAt), sql`rowid desc`)
+    .get();
+  if (lastStep === undefined) return null;
+  const ran =
+    db
+      .select({ ranModel: stepQuota.ranModel })
+      .from(stepQuota)
+      .where(eq(stepQuota.stepId, lastStep.id))
+      .get()?.ranModel ?? null;
+  const model =
+    ran !== null && ran.provider !== '' && ran.modelId !== ''
+      ? `${ran.provider}/${ran.modelId}`
+      : activeRouterModel(db, threadRow.teamId);
+  if (model === null || model === '') return null;
+  const chars =
+    db.get<{ chars: number | null }>(sql`
+      select sum(length(content)) as chars from chief_message
+      where threadId = ${threadId} and role in ('user', 'assistant')
+        and id not like 'chief-digest-%' and id not like 'chief-report-%'`)?.chars ?? 0;
+  if (chars <= 0) return null;
+  const contextTokens = Math.ceil(chars / 3) + 4_000;
+  const contextWindow = contextWindowOf(db, threadRow.teamId, model);
+  return {
+    stepId: lastStep.id,
+    threadId,
+    model,
+    createdAt: lastStep.finishedAt ?? lastStep.createdAt,
+    cacheRead: 0,
+    cacheWrite: 0,
+    cacheWrite1h: 0,
+    input: contextTokens,
+    contextTokens,
+    contextWindow,
+    compactAt: compactionWindow(contextWindow).backgroundAt,
+  };
+}
+
 export function lastContextBearingTurnUsage(
   db: Db,
   threadId: string,
 ): ContextBearingTurnUsage | null {
-  return lastContextBearingTurnUsageWhere(db, eq(chiefTurnUsage.threadId, threadId));
+  return (
+    lastContextBearingTurnUsageWhere(db, eq(chiefTurnUsage.threadId, threadId)) ??
+    estimatedTurnUsage(db, threadId)
+  );
 }
 
 const SESSION_ROTATING_RUNTIMES: ReadonlySet<string> = new Set(['devin', 'antigravity', 'doubao']);

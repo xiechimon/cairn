@@ -763,7 +763,16 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
   };
 
   const idleMemory = createIdleMemorySweep(
-    { db: machine.db, box: machine.box },
+    {
+      db: machine.db,
+      box: machine.box,
+      chief: {
+        db: machine.db,
+        hub: machine.hub,
+        ...(machine.machineHub === undefined ? {} : { machineHub: machine.machineHub }),
+        user: machine.user,
+      },
+    },
     {
       idleMs: options.idleMemoryFlushMs,
       retryMs: options.idleMemoryRetryMs,
@@ -793,7 +802,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
               order by m.createdAt desc, m.rowid desc limit 1) as lastAt
       from chief_thread t
       where ${THREAD_READY}
-        and t.id not like 'chief-digest-%' and t.id not like 'chief-memory-%'
+        and t.id not like 'chief-digest-%' and t.id not like 'chief-memory-%' and t.id not like 'chief-background-%'
       order by lastAt asc`);
     const plans: {
       row: (typeof rows)[number];
@@ -896,7 +905,16 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
   };
 
   const consolidation = createMemoryConsolidationSweep(
-    { db: machine.db, box: machine.box },
+    {
+      db: machine.db,
+      box: machine.box,
+      chief: {
+        db: machine.db,
+        hub: machine.hub,
+        ...(machine.machineHub === undefined ? {} : { machineHub: machine.machineHub }),
+        user: machine.user,
+      },
+    },
     {
       idleMs: options.memoryConsolidationIdleMs,
       minIntervalMs: options.memoryConsolidationIntervalMs,

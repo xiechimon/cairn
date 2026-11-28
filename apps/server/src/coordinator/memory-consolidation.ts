@@ -10,6 +10,8 @@ import { and, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { project, team } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { runBackgroundTurn } from '../services/background-turn.js';
+import type { ChiefDeps } from '../services/chief.js';
 import {
   applyConsolidation,
   ConsolidationStale,
@@ -25,7 +27,7 @@ import {
 } from '../services/memory-consolidation.js';
 import { listedProjects } from '../services/personal-space.js';
 import { coordinatorMemoryOwner } from '../services/routing-rules.js';
-import { idleSummaryRoute } from './credentials.js';
+import { backgroundModelRoute } from './credentials.js';
 import { providerBinding } from './provider-binding.js';
 import { summarizerFor } from './runtime/compaction.js';
 import { type FailureScope, reportCompactionFailure } from './runtime/failure-report.js';
@@ -37,6 +39,7 @@ export const CONSOLIDATION_IDLE_MS = 30 * 60_000;
 export const CONSOLIDATION_MIN_RUN_INTERVAL_MS = 6 * 60 * 60_000;
 export const CONSOLIDATION_RETRY_MS = 30 * 60_000;
 export const CONSOLIDATION_TIMEOUT_MS = 2 * 60_000;
+export const CONSOLIDATION_TURN_TIMEOUT_MS = 6 * 60_000;
 const EVIDENCE_WINDOW_MS = 7 * 24 * 60 * 60_000;
 
 interface ConsolidationLogger {
@@ -48,6 +51,7 @@ export interface MemoryConsolidationOptions {
   minIntervalMs?: number;
   retryMs?: number;
   timeoutMs?: number;
+  turnTimeoutMs?: number;
   fixedProviders?: ServerRuntimeConfig['fixedProviders'];
   logger?: ConsolidationLogger;
 }
@@ -82,13 +86,14 @@ function scopeKey(scope: Scope) {
 }
 
 export function createMemoryConsolidationSweep(
-  deps: { db: Db; box: SecretBox },
+  deps: { db: Db; box: SecretBox; chief?: ChiefDeps },
   options: MemoryConsolidationOptions = {},
 ): MemoryConsolidationSweep {
   const idleMs = options.idleMs ?? CONSOLIDATION_IDLE_MS;
   const minIntervalMs = options.minIntervalMs ?? CONSOLIDATION_MIN_RUN_INTERVAL_MS;
   const retryMs = options.retryMs ?? CONSOLIDATION_RETRY_MS;
   const timeoutMs = options.timeoutMs ?? CONSOLIDATION_TIMEOUT_MS;
+  const turnTimeoutMs = options.turnTimeoutMs ?? Math.max(timeoutMs, CONSOLIDATION_TURN_TIMEOUT_MS);
   const logger = options.logger ?? { info: () => {} };
   const inFlight = new Map<string, { task: Promise<void>; cancel: () => void }>();
   const retryAt = new Map<string, number>();
@@ -100,6 +105,7 @@ export function createMemoryConsolidationSweep(
       join chief_thread t on t.id = m.threadId
       where t.teamId = ${scope.teamId}
         and t.archivedAt is null
+        and t.id not like 'chief-memory-%' and t.id not like 'chief-background-%'
         and ${projectScope(scope.projectId)}
         and ${ROW_FILTER}`);
     return row?.at ?? null;
@@ -111,6 +117,7 @@ export function createMemoryConsolidationSweep(
         select 1 from chief_thread t
         where t.teamId = ${scope.teamId}
           and t.archivedAt is null
+          and t.id not like 'chief-memory-%' and t.id not like 'chief-background-%'
           and ${projectScope(scope.projectId)}
           and (
             exists (
@@ -137,6 +144,7 @@ export function createMemoryConsolidationSweep(
         join chief_thread t on t.id = m.threadId
         where t.teamId = ${scope.teamId}
           and t.archivedAt is null
+          and t.id not like 'chief-memory-%' and t.id not like 'chief-background-%'
           and ${projectScope(scope.projectId)}
           and m.createdAt >= ${now - EVIDENCE_WINDOW_MS}
           and ${ROW_FILTER}
@@ -183,72 +191,82 @@ export function createMemoryConsolidationSweep(
 
   async function consolidate(candidate: Candidate, now: number, controller: AbortController) {
     const { teamId, projectId } = candidate;
-    const route = idleSummaryRoute(deps, teamId, projectId);
-    if (route === null) {
+    const route = backgroundModelRoute(deps, teamId, projectId);
+    if (route === null || (route.kind === 'turn' && deps.chief === undefined)) {
       retryAt.set(scopeKey(candidate), now + retryMs);
       return;
     }
     const computedAt = nowMs();
     const captured = captureMemory(deps.db, candidate, evidence(candidate, computedAt));
     if (captured === null) return;
-    const binding = providerBinding(deps, teamId, route);
-    const models = createCoordinatorModels(options.fixedProviders);
-    const keys = new Set<string>();
-    const scope: FailureScope = {};
-    scope.scrub = (message) => {
-      let result = message;
-      for (const key of keys) result = result.split(key).join('[redacted]');
-      return result;
-    };
-    models.useProvider(
-      binding.config,
-      async () => {
-        const key = await binding.resolveKey();
-        if (key) keys.add(key);
-        return key;
-      },
-      binding.observe,
-    );
-    const summarize = summarizerFor(
-      models.models,
-      {
-        provider: binding.config.providerId,
-        modelId: binding.modelId,
-        thinkingLevel: binding.thinkingLevel ?? null,
-      },
-      { ...scope, stage: 'memory-consolidation', timeoutMs, signal: controller.signal },
+    const previous = listConsolidations(deps.db, teamId, projectId, 1)[0] ?? null;
+    const prompt = consolidationPrompt(
+      captured,
+      COORDINATOR_MEMORY_CONSOLIDATE_PROMPT_HEAD,
+      previous,
     );
     const meta = {
       teamId,
       agentId: candidate.agentId,
       projectId,
-      provider: binding.config.providerId,
-      modelId: binding.modelId,
+      provider: route.kind === 'http' ? route.route.provider : route.provider,
+      modelId: route.kind === 'http' ? route.route.modelId : route.modelId,
       startedAt: computedAt,
     };
     const signal = controller.signal;
-    let cancel: () => void = () => {};
-    const cancelled = new Promise<never>((_, reject) => {
-      cancel = () => reject(signal.reason);
-      signal.addEventListener('abort', cancel, { once: true });
-    });
-    const expire = setTimeout(
-      () => controller.abort(new Error('memory consolidation ran past its deadline')),
-      timeoutMs,
-    );
-    expire.unref?.();
-    const previous = listConsolidations(deps.db, teamId, projectId, 1)[0] ?? null;
     let raw: string;
-    try {
-      raw = await Promise.race([
-        cancelled,
-        summarize(
-          consolidationPrompt(captured, COORDINATOR_MEMORY_CONSOLIDATE_PROMPT_HEAD, previous),
-        ),
-      ]);
-    } finally {
-      clearTimeout(expire);
-      signal.removeEventListener('abort', cancel);
+    if (route.kind === 'turn') {
+      raw = await runBackgroundTurn(deps.chief!, {
+        teamId,
+        scope: `${teamId}:${projectId ?? 'team'}`,
+        prompt,
+        timeoutMs: turnTimeoutMs,
+        signal,
+      });
+    } else {
+      const binding = providerBinding(deps, teamId, route.route);
+      const models = createCoordinatorModels(options.fixedProviders);
+      const keys = new Set<string>();
+      const scope: FailureScope = {};
+      scope.scrub = (message) => {
+        let result = message;
+        for (const key of keys) result = result.split(key).join('[redacted]');
+        return result;
+      };
+      models.useProvider(
+        binding.config,
+        async () => {
+          const key = await binding.resolveKey();
+          if (key) keys.add(key);
+          return key;
+        },
+        binding.observe,
+      );
+      const summarize = summarizerFor(
+        models.models,
+        {
+          provider: binding.config.providerId,
+          modelId: binding.modelId,
+          thinkingLevel: binding.thinkingLevel ?? null,
+        },
+        { ...scope, stage: 'memory-consolidation', timeoutMs, signal },
+      );
+      let cancel: () => void = () => {};
+      const cancelled = new Promise<never>((_, reject) => {
+        cancel = () => reject(signal.reason);
+        signal.addEventListener('abort', cancel, { once: true });
+      });
+      const expire = setTimeout(
+        () => controller.abort(new Error('memory consolidation ran past its deadline')),
+        timeoutMs,
+      );
+      expire.unref?.();
+      try {
+        raw = await Promise.race([cancelled, summarize(prompt)]);
+      } finally {
+        clearTimeout(expire);
+        signal.removeEventListener('abort', cancel);
+      }
     }
     let answer: ReturnType<typeof parseConsolidationAnswer>;
     try {

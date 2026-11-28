@@ -1898,6 +1898,13 @@
       "when": 1795901790301,
       "tag": "0275_lush_colossus",
       "breakpoints": true
+    },
+    {
+      "idx": 276,
+      "version": "6",
+      "when": 1795905746772,
+      "tag": "0276_unique_cloak",
+      "breakpoints": true
     }
   ]
 }

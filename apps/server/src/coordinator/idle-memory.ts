@@ -2,9 +2,11 @@ import { ACTIVE_STEP_STATUSES, type SecretBox } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { nowMs } from '../lib/ids.js';
+import { runBackgroundTurn } from '../services/background-turn.js';
+import type { ChiefDeps } from '../services/chief.js';
 import { listStoredMemoryEntries, memoryDocumentVersion } from '../services/memory.js';
 import { coordinatorMemoryOwner } from '../services/routing-rules.js';
-import { idleSummaryRoute } from './credentials.js';
+import { backgroundModelRoute } from './credentials.js';
 import { createMemoryFlush } from './memory-flush.js';
 import { providerBinding } from './provider-binding.js';
 import { flushTranscript, summarizerFor } from './runtime/compaction.js';
@@ -20,6 +22,7 @@ import type { ServerRuntimeConfig } from './runtime/server-runtime.js';
 export const IDLE_MEMORY_FLUSH_MS = 10 * 60_000;
 export const IDLE_MEMORY_FLUSH_RETRY_MS = 15 * 60_000;
 export const IDLE_MEMORY_FLUSH_TIMEOUT_MS = 3 * 60_000;
+export const IDLE_MEMORY_FLUSH_TURN_TIMEOUT_MS = 6 * 60_000;
 export const IDLE_MEMORY_FLUSH_MAX_MESSAGES = 400;
 const IDLE_MEMORY_FLUSH_CONCURRENCY = 2;
 
@@ -31,6 +34,7 @@ export interface IdleMemoryOptions {
   idleMs?: number;
   retryMs?: number;
   timeoutMs?: number;
+  turnTimeoutMs?: number;
   fixedProviders?: ServerRuntimeConfig['fixedProviders'];
   logger?: IdleMemoryLogger;
 }
@@ -83,12 +87,14 @@ const anchorRowId = (messageId: string | null) =>
   sql`coalesce((select rowid from chief_message where id = ${messageId ?? ''}), -1)`;
 
 export function createIdleMemorySweep(
-  deps: { db: Db; box: SecretBox },
+  deps: { db: Db; box: SecretBox; chief?: ChiefDeps },
   options: IdleMemoryOptions = {},
 ): IdleMemorySweep {
   const idleMs = options.idleMs ?? IDLE_MEMORY_FLUSH_MS;
   const retryMs = options.retryMs ?? IDLE_MEMORY_FLUSH_RETRY_MS;
   const timeoutMs = options.timeoutMs ?? IDLE_MEMORY_FLUSH_TIMEOUT_MS;
+  const turnTimeoutMs =
+    options.turnTimeoutMs ?? Math.max(timeoutMs, IDLE_MEMORY_FLUSH_TURN_TIMEOUT_MS);
   const maxMessages = IDLE_MEMORY_FLUSH_MAX_MESSAGES;
   const logger = options.logger ?? { info: () => {} };
   const inFlight = new Map<string, { task: Promise<void>; cancel: () => void }>();
@@ -135,28 +141,11 @@ export function createIdleMemorySweep(
   ): Promise<void> {
     const { id, teamId, projectId } = candidate;
     const { rows, last, transcript } = prepared;
-    const route = idleSummaryRoute(deps, teamId, projectId);
-    if (route === null) {
+    const route = backgroundModelRoute(deps, teamId, projectId);
+    if (route === null || (route.kind === 'turn' && deps.chief === undefined)) {
       retryAt.set(id, now + retryMs);
       return;
     }
-    const binding = providerBinding(deps, teamId, route);
-    const models = createCoordinatorModels(options.fixedProviders);
-    const keys = new Set<string>();
-    scope.scrub = (message) => {
-      let result = message;
-      for (const key of keys) result = result.split(key).join('[redacted]');
-      return result;
-    };
-    models.useProvider(
-      binding.config,
-      async () => {
-        const key = await binding.resolveKey();
-        if (key) keys.add(key);
-        return key;
-      },
-      binding.observe,
-    );
     const memoryState = (db: Parameters<typeof listStoredMemoryEntries>[0]) => {
       const agentId = coordinatorMemoryOwner(db, teamId);
       return agentId === undefined
@@ -168,15 +157,44 @@ export function createIdleMemorySweep(
               .map((row) => [memoryDocumentVersion(row), row.content]),
           ]);
     };
-    const summarize = summarizerFor(
-      models.models,
-      {
-        provider: binding.config.providerId,
-        modelId: binding.modelId,
-        thinkingLevel: binding.thinkingLevel ?? null,
-      },
-      { ...scope, stage: 'idle-memory-flush', timeoutMs, signal: controller.signal },
-    );
+    let summarize: (prompt: string) => Promise<string>;
+    if (route.kind === 'turn') {
+      summarize = (prompt) =>
+        runBackgroundTurn(deps.chief!, {
+          teamId,
+          scope: id,
+          prompt,
+          timeoutMs: turnTimeoutMs,
+          signal: controller.signal,
+        });
+    } else {
+      const binding = providerBinding(deps, teamId, route.route);
+      const models = createCoordinatorModels(options.fixedProviders);
+      const keys = new Set<string>();
+      scope.scrub = (message) => {
+        let result = message;
+        for (const key of keys) result = result.split(key).join('[redacted]');
+        return result;
+      };
+      models.useProvider(
+        binding.config,
+        async () => {
+          const key = await binding.resolveKey();
+          if (key) keys.add(key);
+          return key;
+        },
+        binding.observe,
+      );
+      summarize = summarizerFor(
+        models.models,
+        {
+          provider: binding.config.providerId,
+          modelId: binding.modelId,
+          thinkingLevel: binding.thinkingLevel ?? null,
+        },
+        { ...scope, stage: 'idle-memory-flush', timeoutMs, signal: controller.signal },
+      );
+    }
     const signal = controller.signal;
     let capturedMemory: ReturnType<typeof memoryState>;
     const startAt = nowMs();
@@ -243,7 +261,7 @@ export function createIdleMemorySweep(
               order by m.createdAt desc, m.rowid desc limit 1) as lastAt
       from chief_thread t
       where ${THREAD_READY}
-        and t.id not like 'chief-digest-%' and t.id not like 'chief-memory-%'
+        and t.id not like 'chief-digest-%' and t.id not like 'chief-memory-%' and t.id not like 'chief-background-%'
       order by lastAt asc`);
     for (const candidate of rows) {
       if (inFlight.size >= IDLE_MEMORY_FLUSH_CONCURRENCY) break;
