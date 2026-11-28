@@ -426,7 +426,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'docs',
     description:
-      "Inspect a project's bound repository (including private GitHub repositories) through Cairn's connected GitHub account — works on every machine without local git or gh credentials. Omit paths (or set tree: true) to list the file tree; pass several paths at once to batch-read files (README, docs, source) in one call. Always use docs instead of shell git clone or gh to read a bound project repository.",
+      "Inspect a project's bound repository (including private GitHub repositories) through Cairn's connected GitHub account. Use docs when you need Cairn's connected GitHub account or the machine has no git or gh credentials; otherwise gh or git in the shell is fine. Omit paths (or set tree: true) to list the file tree; pass several paths at once to batch-read files (README, docs, source) in one call.",
     parameters: obj(
       {
         projectId: str('Project id.'),
