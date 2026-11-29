@@ -1,5 +1,6 @@
 import { cn } from 'cn';
 import type { ReactNode } from 'react';
+import { InfoTip } from './info-tip.js';
 import { Button } from './ui/button.js';
 import { DIALOG_PRIMARY_BUTTON, DIALOG_TEXT_BUTTON } from './ui/dialog-shell.js';
 import { Field, FieldDescription, FieldGroup, FieldLabel } from './ui/field.js';
@@ -15,17 +16,35 @@ interface FormFieldProps {
   label: string;
   htmlFor: string;
   help?: ReactNode;
+  hint?: string;
   className?: string;
   disabled?: boolean;
   children: ReactNode;
 }
 
-export function FormField({ label, htmlFor, help, className, disabled, children }: FormFieldProps) {
+export function FormField({
+  label,
+  htmlFor,
+  help,
+  hint,
+  className,
+  disabled,
+  children,
+}: FormFieldProps) {
   return (
     <Field className={className} data-disabled={disabled === true ? 'true' : undefined}>
-      <FieldLabel htmlFor={htmlFor} className="text-ui font-medium text-foreground">
-        {label}
-      </FieldLabel>
+      {hint === undefined ? (
+        <FieldLabel htmlFor={htmlFor} className="text-ui font-medium text-foreground">
+          {label}
+        </FieldLabel>
+      ) : (
+        <div className="flex w-fit items-center gap-1.5">
+          <FieldLabel htmlFor={htmlFor} className="text-ui font-medium text-foreground">
+            {label}
+          </FieldLabel>
+          <InfoTip info={hint} />
+        </div>
+      )}
       {children}
       {help != null && (
         <FieldDescription className="text-meta text-content-tertiary group-data-[disabled=true]/field:opacity-50">

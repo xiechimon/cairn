@@ -24,6 +24,7 @@ import {
   patchMcpConnectorBodySchema,
   patchProviderBodySchema,
   patchScheduleBodySchema,
+  probeProviderModelsRequestSchema,
   providerOrderBodySchema,
   redactSecrets,
   renameAntigravitySubscriptionSchema,
@@ -192,6 +193,7 @@ import {
   startOAuthAuthorize,
 } from './services/oauth.js';
 import { outsideArchivedProject } from './services/project-visibility.js';
+import { probeProviderModels } from './services/provider-probe-models.js';
 import {
   listUpstreamModels,
   ProviderTestLimiter,
@@ -1178,6 +1180,20 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     tokenFetch: ctx.oauthFetch ?? globalThis.fetch,
     ...(ctx.providerTestTimeoutMs === undefined ? {} : { timeoutMs: ctx.providerTestTimeoutMs }),
   });
+  app.post('/api/teams/:id/providers/probe-models', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    if (!isOwnerSession(c)) {
+      throw new HttpError(
+        403,
+        redactSecrets('Only the owner can read provider models.').value as string,
+      );
+    }
+    const body = parseWith(probeProviderModelsRequestSchema, await jsonBody(c), 'body');
+    c.header('Cache-Control', 'no-store');
+    return c.json(await probeProviderModels(providerTestDeps(), body));
+  });
+
   app.post('/api/teams/:id/providers/:pid/test', async (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);

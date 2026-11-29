@@ -364,6 +364,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   { method: 'PATCH', path: '/api/teams/{id}/providers/{pid}' },
   {
     method: 'POST',
+    path: '/api/teams/{id}/providers/probe-models',
+    note: 'pre-create key check and upstream model read; falls back to the preset catalog when the provider has no /models',
+  },
+  {
+    method: 'POST',
     path: '/api/teams/{id}/providers/oauth/{preset}/authorize',
     note: '#231 [设计]：签发授权 URL（state 入册，TTL 10min 单次核销）',
   },

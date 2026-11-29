@@ -167,6 +167,7 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     await page.getByTestId('routing-add-provider').click();
     const dialog = page.getByRole('dialog', { name: '添加服务商' });
     await dialog.getByRole('button', { name: '自定义端点' }).click();
+    await dialog.getByRole('button', { name: /连接设置/ }).click();
     const checkbox = dialog.locator('[data-slot="checkbox"]');
     await expect(checkbox).toBeVisible();
     await focusKeyboard(checkbox);

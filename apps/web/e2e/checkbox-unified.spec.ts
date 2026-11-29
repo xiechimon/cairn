@@ -7,6 +7,7 @@ async function openProviderForm(page: Page) {
   const dialog = page.getByRole('dialog', { name: '添加服务商' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: '自定义端点' }).click();
+  await dialog.getByRole('button', { name: /连接设置/ }).click();
   await expect(dialog.locator('#dlg-provider-id')).toBeVisible();
   await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   return dialog;

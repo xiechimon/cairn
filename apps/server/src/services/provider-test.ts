@@ -2,7 +2,6 @@ import {
   PROVIDER_CODEX_PRESET,
   type ProviderFailure,
   redactSecrets,
-  replaceTags,
   type TeamProviderTestResult,
   teamProviderTestResultSchema,
   type UpstreamModelsResult,
@@ -21,37 +20,14 @@ import {
   publicProviderCompat,
 } from './provider-configuration.js';
 import { openProviderKey, type ProviderDeps } from './providers.js';
-import { failureForStatus, fetchCodexModels, fetchUpstreamModels } from './upstream-models.js';
+import {
+  failureForStatus,
+  fetchCodexModels,
+  fetchUpstreamModels,
+  redactedUpstreamDetail,
+} from './upstream-models.js';
 
 const MODEL_TEST_WINDOW_MS = 10_000;
-const DETAIL_MAX = 160;
-
-function upstreamMessage(text: string): string {
-  try {
-    const body = JSON.parse(text) as unknown;
-    if (typeof body === 'object' && body !== null) {
-      const { error, message, detail } = body as Record<string, unknown>;
-      const nested =
-        typeof error === 'object' && error !== null
-          ? (error as Record<string, unknown>).message
-          : error;
-      const picked = [nested, message, detail].find((v) => typeof v === 'string' && v !== '');
-      if (typeof picked === 'string') return picked;
-    }
-  } catch {}
-  return replaceTags(text, ' ');
-}
-
-function errorDetail(text: string, secrets: readonly string[]): string | null {
-  const scrubbed = redactSecrets(upstreamMessage(text), secrets).value as string;
-  const line = scrubbed
-    .replace(/([a-z0-9+.-]:\/\/)[^\s/@]+@/gi, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const chars = Array.from(line);
-  if (chars.length === 0) return null;
-  return chars.length > DETAIL_MAX ? `${chars.slice(0, DETAIL_MAX - 1).join('')}…` : line;
-}
 
 export class ProviderTestLimiter {
   private readonly hits = new Map<string, number>();
@@ -193,7 +169,8 @@ export async function testProviderConnection(
         : null,
     failure,
     httpStatus: failure === null ? null : httpStatus,
-    detail: failure === null || errorBody === null ? null : errorDetail(errorBody, secrets),
+    detail:
+      failure === null || errorBody === null ? null : redactedUpstreamDetail(errorBody, secrets),
     latencyMs: failure === null ? latencyMs : null,
   });
 }

@@ -12957,6 +12957,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "POST",
+    "note": "pre-create key check and upstream model read; falls back to the preset catalog when the provider has no /models",
+    "path": "/api/teams/{id}/providers/probe-models",
+  },
+  {
+    "method": "POST",
     "note": "#231 [设计]：签发授权 URL（state 入册，TTL 10min 单次核销）",
     "path": "/api/teams/{id}/providers/oauth/{preset}/authorize",
   },

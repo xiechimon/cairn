@@ -1,5 +1,6 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { cn } from 'cn';
+import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useId, useRef } from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { X } from '../../icons/index.js';
@@ -80,6 +81,7 @@ interface DialogShellProps {
   title?: string;
   subtitle?: ReactNode;
   info?: string;
+  onBack?: () => void;
   headerCenter?: ReactNode;
   headerAction?: ReactNode;
   open?: boolean;
@@ -181,6 +183,7 @@ export function DialogShell({
   title,
   subtitle,
   info,
+  onBack,
   headerCenter,
   headerAction,
   open = true,
@@ -305,16 +308,35 @@ export function DialogShell({
           {headerCenter != null ? (
             <div className="flex min-w-0 flex-1 justify-center">{headerCenter}</div>
           ) : (
-            <div className="min-w-0 flex-1">
-              {title != null && (
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <DialogTitle className={DIALOG_TITLE_CLS}>{title}</DialogTitle>
-                  {info !== undefined && <InfoTip info={info} />}
-                </div>
+            <div className="flex min-w-0 flex-1 items-start gap-1">
+              {onBack !== undefined && (
+                <IconTooltip
+                  label={t('返回')}
+                  side="bottom"
+                  trigger={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      data-testid="dialog-back"
+                      className="-ml-2 flex-none text-content-secondary"
+                      onClick={onBack}
+                    />
+                  }
+                >
+                  <ArrowLeft aria-hidden />
+                </IconTooltip>
               )}
-              {subtitle != null && (
-                <DialogDescription className={DIALOG_SUBTITLE_CLS}>{subtitle}</DialogDescription>
-              )}
+              <div className="min-w-0 flex-1">
+                {title != null && (
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <DialogTitle className={DIALOG_TITLE_CLS}>{title}</DialogTitle>
+                    {info !== undefined && <InfoTip info={info} />}
+                  </div>
+                )}
+                {subtitle != null && (
+                  <DialogDescription className={DIALOG_SUBTITLE_CLS}>{subtitle}</DialogDescription>
+                )}
+              </div>
             </div>
           )}
           {headerAction != null && headerCenter == null && (

@@ -144,6 +144,7 @@ export function AddProviderFlow({
           onCodexSignIn={live ? () => setPicked('codex') : undefined}
           signIn={signIn}
           pending={mutations.createProvider.isPending}
+          probeModels={live ? (body) => mutations.probeProviderModels.mutateAsync(body) : undefined}
           onCreate={
             live
               ? (body) =>

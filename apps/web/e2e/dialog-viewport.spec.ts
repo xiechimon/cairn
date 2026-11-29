@@ -32,6 +32,7 @@ test('provider: 3 model chips overflow the body, submit pinned to the bottom and
   await expectShellCapped(dialog);
 
   await dialog.getByRole('button', { name: '自定义端点' }).click();
+  await dialog.getByRole('button', { name: /连接设置/ }).click();
   for (const id of ['relay-a', 'relay-b', 'relay-c']) {
     await dialog.getByRole('button', { name: '添加模型', exact: true }).click();
     await page.getByLabel('搜索模型或输入 ID').fill(id);
@@ -40,7 +41,7 @@ test('provider: 3 model chips overflow the body, submit pinned to the bottom and
   await expect(dialog.locator('[data-model-chip]')).toHaveCount(3);
   await expectBodyOverflows(dialog);
   await expectShellCapped(dialog);
-  const submit = dialog.getByRole('button', { name: '添加服务商' });
+  const submit = dialog.getByRole('button', { name: '添加', exact: true });
   await expect(submit).toBeInViewport();
 
   const before = await submit.boundingBox();

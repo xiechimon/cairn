@@ -85,6 +85,8 @@ import type {
   PatchUserBody,
   PhoneRow,
   PlanResponse as PlanRow,
+  ProbeProviderModelsRequest,
+  ProbeProviderModelsResult,
   ProjectFilesResponse,
   ProjectRecord,
   ProviderPreset,
@@ -1790,6 +1792,11 @@ export function useApiMutations(teamId: string | undefined) {
           {},
         ),
       onSuccess: () => qc.invalidateQueries(),
+    }),
+    probeProviderModels: useMutation({
+      meta: { action: '验证服务商密钥' },
+      mutationFn: (body: ProbeProviderModelsRequest) =>
+        api.post<ProbeProviderModelsResult>(`/api/teams/${teamId}/providers/probe-models`, body),
     }),
     createProvider: useMutation({
       meta: { action: '添加服务商' },

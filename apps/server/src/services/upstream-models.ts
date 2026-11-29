@@ -1,7 +1,41 @@
-import { PROVIDER_CODEX_PRESET, type ProviderApi, type ProviderFailure } from '@cairn/shared';
+import {
+  PROVIDER_CODEX_PRESET,
+  type ProviderApi,
+  type ProviderFailure,
+  redactSecrets,
+  replaceTags,
+} from '@cairn/shared';
 
 const ANTHROPIC_VERSION = '2023-06-01';
 const MAX_MODELS = 2000;
+const DETAIL_MAX = 160;
+
+export function upstreamMessage(text: string): string {
+  try {
+    const body = JSON.parse(text) as unknown;
+    if (typeof body === 'object' && body !== null) {
+      const { error, message, detail } = body as Record<string, unknown>;
+      const nested =
+        typeof error === 'object' && error !== null
+          ? (error as Record<string, unknown>).message
+          : error;
+      const picked = [nested, message, detail].find((v) => typeof v === 'string' && v !== '');
+      if (typeof picked === 'string') return picked;
+    }
+  } catch {}
+  return replaceTags(text, ' ');
+}
+
+export function redactedUpstreamDetail(text: string, secrets: readonly string[]): string | null {
+  const scrubbed = redactSecrets(upstreamMessage(text), secrets).value as string;
+  const line = scrubbed
+    .replace(/([a-z0-9+.-]:\/\/)[^\s/@]+@/gi, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const chars = Array.from(line);
+  if (chars.length === 0) return null;
+  return chars.length > DETAIL_MAX ? `${chars.slice(0, DETAIL_MAX - 1).join('')}…` : line;
+}
 
 export type UpstreamModelList =
   | { ok: true; models: { id: string; name: string }[] }

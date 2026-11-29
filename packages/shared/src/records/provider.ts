@@ -120,6 +120,37 @@ export const upstreamModelsResultSchema = z.discriminatedUnion('status', [
 ]);
 export type UpstreamModelsResult = z.infer<typeof upstreamModelsResultSchema>;
 
+export const probeProviderModelsRequestSchema = z.object({
+  providerId: z.string().min(1).max(128),
+  baseUrl: z.string().min(1).max(2048),
+  api: providerApiSchema,
+  authHeader: z.boolean().optional(),
+  apiKey: z.string().min(1).max(4096),
+});
+export type ProbeProviderModelsRequest = z.infer<typeof probeProviderModelsRequestSchema>;
+
+export const probeProviderModelsResultSchema = z.discriminatedUnion('status', [
+  z.strictObject({
+    status: z.literal('ok'),
+    models: z.array(z.strictObject({ id: z.string(), name: z.string() })),
+    detail: z.string().nullable(),
+  }),
+  z.strictObject({
+    status: z.literal('fallback'),
+    failure: providerFailureSchema,
+    httpStatus: z.number().int().nullable(),
+    models: z.array(z.strictObject({ id: z.string(), name: z.string() })),
+    detail: z.string().nullable(),
+  }),
+  z.strictObject({
+    status: z.literal('failed'),
+    failure: providerFailureSchema,
+    httpStatus: z.number().int().nullable(),
+    detail: z.string().nullable(),
+  }),
+]);
+export type ProbeProviderModelsResult = z.infer<typeof probeProviderModelsResultSchema>;
+
 export const PROVIDER_PRESET_IDS = [
   'github-copilot',
   'openai-codex',

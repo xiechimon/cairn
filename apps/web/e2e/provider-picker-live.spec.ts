@@ -50,22 +50,25 @@ test.describe('a server with a GitHub OAuth client', () => {
     await expect(picker.locator('[data-preset-id="openai-codex"]')).toBeVisible();
   });
 
-  test('every subscription sign-in is named "<plan> 订阅"', async ({ page }) => {
+  test('the 订阅 group holds every monthly plan, sign-in or key', async ({ page }) => {
     const picker = await openPicker(page, server);
-    const group = picker.getByRole('group', { name: '订阅登录' });
-    const labels = await group.locator('[data-preset-id]').allInnerTexts();
-    expect(labels.map((label) => label.trim()).sort()).toEqual(
-      [
-        'Antigravity 订阅',
-        'ChatGPT 订阅',
-        'Claude 订阅',
-        'Devin 订阅',
-        'GitHub Copilot 订阅',
-        '豆包订阅',
-      ].sort(),
+    const group = picker.getByRole('group', { name: '订阅' });
+    const labels = (await group.locator('[data-preset-id]').allInnerTexts()).map((label) =>
+      label.trim(),
     );
-    for (const label of labels) {
-      expect(label.trim()).toMatch(/^([\u4e00-\u9fff]+|\S(.*\S)? )订阅$/);
+    for (const expected of [
+      'Antigravity 订阅',
+      'ChatGPT 订阅',
+      'Claude 订阅',
+      'Devin 订阅',
+      'GitHub Copilot 订阅',
+      '豆包订阅',
+      'OpenCode Go',
+      'OpenCode Zen',
+      'Qwen Token Plan',
+      'Kimi For Coding',
+    ]) {
+      expect(labels).toContain(expected);
     }
   });
 });
