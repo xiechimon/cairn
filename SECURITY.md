@@ -6,7 +6,7 @@ Cairn is pre-1.0. Only the latest published release of each package gets securit
 
 | Package | Supported |
 |---|---|
-| [`@xiechimon/cairn`](https://www.npmjs.com/package/@xiechimon/cairn) (server and web UI) | latest |
+| Server and web UI, built from source or the Docker image | latest |
 | Runner (machine daemon), released as `cairn-runner-*` archives on [GitHub Releases](https://github.com/xiechimon/cairn/releases/latest) | latest |
 
 ## Reporting a vulnerability

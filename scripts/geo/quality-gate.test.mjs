@@ -12,7 +12,7 @@ function makeValidBody(topic, extra = '') {
     `Each task runs inside an isolated git worktree managed by the bundled Runner under ~/.cairn/workspaces so parallel threads never overwrite each other.`,
     `Download the latest Cairn DMG from GitHub Releases, drag it to Applications, and connect your existing ChatGPT subscription or provider API key under Settings -> Model.`,
     `Inside Connect models, ChatGPT subscription login uses a browser device code with the bundled pi engine so you never need to install the Codex CLI separately.`,
-    `Headless Linux servers remain supported as an advanced self-hosted path via npx @xiechimon/cairn and Docker when you want to attach extra remote Runners.`,
+    `Headless Linux servers remain supported as an advanced self-hosted path from source and with Docker when you want to attach extra remote Runners.`,
     `Verify local machine readiness with cairn doctor and inspect live daemon output with cairn logs -f whenever a task stalls in Queued.`,
     `When a task completes, its changes remain on an isolated task branch until you review the diff and explicitly approve merging or pushing upstream.`,
     `Anything irreversible such as pushing to a remote, deleting data, or changing secrets pauses for your explicit confirmation before execution continues.`,
@@ -38,7 +38,7 @@ function makeValidZhBody(topic) {
   return [
     `Cairn Mac \u684c\u9762\u7aef\u53ef\u4ee5\u5728\u672c\u5730\u76f4\u63a5\u5b8c\u6210${topic}\uff0c\u5e76\u4e14\u6240\u6709\u6e90\u7801\u3001SQLite \u72b6\u6001\u548c\u51ed\u636e\u90fd\u53ea\u4fdd\u7559\u5728\u4f60\u81ea\u5df1\u7684\u786c\u4ef6\u4e0a\u3002\u6bcf\u4e2a\u4efb\u52a1\u90fd\u5728 ~/.cairn/workspaces \u4e0b\u7684\u72ec\u7acb git worktree \u4e2d\u8fd0\u884c\uff0c\u907f\u514d\u591a\u4e2a Agent \u5e76\u884c\u4fee\u6539\u540c\u4e00\u4e2a\u5de5\u4f5c\u76ee\u5f55\u3002`,
     '',
-    `\u4ece GitHub Releases \u4e0b\u8f7d\u6700\u65b0\u7684 Mac \u5b89\u88c5\u5305\u540e\uff0c\u5c06 Cairn \u62d6\u5165\u5e94\u7528\u7a0b\u5e8f\u6587\u4ef6\u5939\u5e76\u5728 Settings -> Model \u7ed1\u5b9a ChatGPT \u8ba2\u9605\u6216 API Key \u5373\u53ef\u5f00\u59cb\u4f7f\u7528\u3002\u6240\u6709 API \u5bc6\u94a5\u4e0e\u8ba2\u9605\u51ed\u636e\u90fd\u4f1a\u7528\u672c\u5730\u7684 secretbox.key \u52a0\u5bc6\u540e\u5b58\u5165 SQLite \u6570\u636e\u5e93\uff0c\u4e0d\u4f1a\u4e0a\u4f20\u5230\u7b2c\u4e09\u65b9\u4e2d\u8f6c\u670d\u52a1\u5668\u3002\u82e5\u9700\u5728 Linux \u670d\u52a1\u5668\u90e8\u7f72\u8fdb\u9636\u81ea\u6258\u7ba1\u8282\u70b9\uff0c\u53ef\u4f7f\u7528 npx @xiechimon/cairn \u6216 Docker \u63a5\u5165\u8fdc\u7a0b Runner\uff0c\u5e76\u901a\u8fc7 cairn doctor \u4e0e cairn logs -f \u6392\u67e5\u72b6\u6001\u3002\u5916\u51fa\u65f6\u8fd8\u53ef\u901a\u8fc7 Tailscale \u5728 iPhone \u4e0a\u67e5\u770b\u5dee\u5206\u5e76\u5ba1\u6279\u4efb\u52a1\uff0c\u5728\u63a8\u9001\u4e0a\u6e38\u5206\u652f\u524d\u5148\u68c0\u67e5\u672c\u5730\u53d8\u66f4\u4e0e\u6d4b\u8bd5\u7ed3\u679c\uff0c\u4efb\u4f55\u63a8\u9001\u4ee3\u7801\u6216\u5220\u9664\u6570\u636e\u7b49\u4e0d\u53ef\u9006\u64cd\u4f5c\u90fd\u4f1a\u6682\u505c\u7b49\u5f85\u4f60\u786e\u8ba4\u540e\u518d\u7ee7\u7eed\u6267\u884c\uff0c\u786e\u4fdd\u591a\u4efb\u52a1\u5e76\u884c\u53ef\u63a7\u3002`,
+    `\u4ece GitHub Releases \u4e0b\u8f7d\u6700\u65b0\u7684 Mac \u5b89\u88c5\u5305\u540e\uff0c\u5c06 Cairn \u62d6\u5165\u5e94\u7528\u7a0b\u5e8f\u6587\u4ef6\u5939\u5e76\u5728 Settings -> Model \u7ed1\u5b9a ChatGPT \u8ba2\u9605\u6216 API Key \u5373\u53ef\u5f00\u59cb\u4f7f\u7528\u3002\u6240\u6709 API \u5bc6\u94a5\u4e0e\u8ba2\u9605\u51ed\u636e\u90fd\u4f1a\u7528\u672c\u5730\u7684 secretbox.key \u52a0\u5bc6\u540e\u5b58\u5165 SQLite \u6570\u636e\u5e93\uff0c\u4e0d\u4f1a\u4e0a\u4f20\u5230\u7b2c\u4e09\u65b9\u4e2d\u8f6c\u670d\u52a1\u5668\u3002\u82e5\u9700\u5728 Linux \u670d\u52a1\u5668\u90e8\u7f72\u8fdb\u9636\u81ea\u6258\u7ba1\u8282\u70b9\uff0c\u53ef\u4f7f\u7528 \u6e90\u7801\u8fd0\u884c\u6216 Docker \u63a5\u5165\u8fdc\u7a0b Runner\uff0c\u5e76\u901a\u8fc7 cairn doctor \u4e0e cairn logs -f \u6392\u67e5\u72b6\u6001\u3002\u5916\u51fa\u65f6\u8fd8\u53ef\u901a\u8fc7 Tailscale \u5728 iPhone \u4e0a\u67e5\u770b\u5dee\u5206\u5e76\u5ba1\u6279\u4efb\u52a1\uff0c\u5728\u63a8\u9001\u4e0a\u6e38\u5206\u652f\u524d\u5148\u68c0\u67e5\u672c\u5730\u53d8\u66f4\u4e0e\u6d4b\u8bd5\u7ed3\u679c\uff0c\u4efb\u4f55\u63a8\u9001\u4ee3\u7801\u6216\u5220\u9664\u6570\u636e\u7b49\u4e0d\u53ef\u9006\u64cd\u4f5c\u90fd\u4f1a\u6682\u505c\u7b49\u5f85\u4f60\u786e\u8ba4\u540e\u518d\u7ee7\u7eed\u6267\u884c\uff0c\u786e\u4fdd\u591a\u4efb\u52a1\u5e76\u884c\u53ef\u63a7\u3002`,
     '',
     '## \u64cd\u4f5c\u6b65\u9aa4',
     '',
@@ -122,7 +122,7 @@ function makeFixtureRepo({
     } else {
       writeFileSync(
         full,
-        'Cairn Mac desktop app runs parallel coding agents in isolated git worktrees via Runner with local SQLite and secretbox.key encryption, Tailscale remote approval, ChatGPT pi engine, npx @xiechimon/cairn and Docker server, cairn doctor, and cairn logs.\n',
+        'Cairn Mac desktop app runs parallel coding agents in isolated git worktrees via Runner with local SQLite and secretbox.key encryption, Tailscale remote approval, ChatGPT pi engine, source and Docker server, cairn doctor, and cairn logs.\n',
       );
     }
   }

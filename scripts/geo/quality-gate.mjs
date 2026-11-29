@@ -20,7 +20,6 @@ const ALLOWED_CAIRN_SUBCOMMANDS = new Set([
   'claude',
   'web-tools',
 ]);
-const ALLOWED_NPX_PACKAGES = new Set(['@xiechimon/cairn', '@xiechimon/cairn-cli']);
 const STATIC_ROUTES = new Set(['/', '/zh-cn/', '/robots.txt', '/llms.txt', '/sitemap-index.xml']);
 const MIN_EN_WORDS = 150;
 const MIN_ZH_CHARS = 260;
@@ -261,8 +260,8 @@ function extractCliViolations(body) {
       errors.push(`unknown cairn CLI subcommand "${cairnMatch[1]}"`);
     }
     const npxMatch = /^npx\s+(?:--yes\s+)?(@xiechimon\/[a-z0-9-]+)/.exec(line);
-    if (npxMatch && !ALLOWED_NPX_PACKAGES.has(npxMatch[1])) {
-      errors.push(`unknown npx package "${npxMatch[1]}"`);
+    if (npxMatch) {
+      errors.push(`retired npx package "${npxMatch[1]}"`);
     }
   };
   for (const fence of body.matchAll(/```[^\n]*\n([\s\S]*?)```/g)) {

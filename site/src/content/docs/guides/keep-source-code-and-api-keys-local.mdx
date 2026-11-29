@@ -26,7 +26,7 @@ All Cairn project data, SQLite databases, git worktrees, and encrypted credentia
 |---|---|---|
 | **Mac desktop app** | `~/Library/Application Support/@cairn/desktop/` (`server.db`, `secretbox.key`, `vapid.json`) | Bundled `runner/` inside `@cairn/desktop` (`machine.json`, `daemon.log`, `workspaces/`) |
 | **Linux desktop archive** | `$XDG_CONFIG_HOME/@cairn/desktop/` (default `~/.config/@cairn/desktop/`) | Bundled `runner/` inside `@cairn/desktop` |
-| **Advanced: npm server / CLI Runner** | `~/.cairn/server/` (`CAIRN_HOME` overrides) | `~/.cairn/` (`machine.json`, `daemon.log`, `workspaces/`) |
+| **Advanced: standalone server / CLI Runner** | `~/.cairn/server/` (`CAIRN_HOME` overrides) | `~/.cairn/` (`machine.json`, `daemon.log`, `workspaces/`) |
 | **Advanced: Docker server** | `/data` volume (`CAIRN_HOME=/data`) | Separate Runner host `~/.cairn/` |
 
 ## How credentials and agent logs are protected

@@ -18,13 +18,16 @@ Download `-linux-x64.tar.gz` from the [latest release](https://github.com/xiechi
 
 ## Run the server
 
-Requirements: Node.js 22.19+ on the 22 or 24 LTS line and Git (these LTS lines ship prebuilt `better-sqlite3` binaries; other versions may fall back to source compilation and need a build toolchain).
+Requirements: Node.js 22.19+ on the 22 or 24 LTS line, pnpm (for example via `corepack enable`) and Git (these LTS lines ship prebuilt `better-sqlite3` binaries; other versions may fall back to source compilation and need a build toolchain).
 
 ```sh
-npx @xiechimon/cairn
+git clone https://github.com/xiechimon/cairn.git
+cd cairn
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm start
 ```
 
-One command: download, start, and serve on **http://127.0.0.1:8787/app**. The first boot creates the database under `~/.cairn`, runs migrations, and seeds a default team. Use a different port with `PORT=9000 npx @xiechimon/cairn`.
+This builds the web UI and serves Cairn on **http://127.0.0.1:8787/app**. The first boot creates the database under `~/.cairn`, runs migrations, and seeds a default team. Use a different port with `PORT=9000 pnpm start`.
 
 The server listens on loopback only and always requires an access token for non-browser clients. The first start generates one in `~/.cairn/token` (mode 0600). The first browser session comes from a pairing code minted with the owner token:
 
@@ -32,7 +35,7 @@ The server listens on loopback only and always requires an access token for non-
 curl -s -X POST -H "Authorization: Bearer $(cairn token | head -1)" http://127.0.0.1:8787/api/remote/pairing
 ```
 
-Open the returned code in the browser pairing page. Another device uses the same one-time code from Remote access. `cairn token` prints the owner token for this machine only. To reach the server from another machine, put Tailscale Serve or another route in front of loopback; the route does not sign the browser in. `CAIRN_AUTH=off` disables auth and works only on a loopback bind.
+Open the returned code in the browser pairing page. Another device uses the same one-time code from Remote access. `cairn token` (from the installed Runner) prints the owner token for this machine only. To reach the server from another machine, put Tailscale Serve or another route in front of loopback; the route does not sign the browser in. `CAIRN_AUTH=off` disables auth and works only on a loopback bind.
 
 A browser signed in with a pairing code is a paired device, not the owner, so on macOS and Windows, and in any browser on another machine, it cannot yet add providers, secrets or API keys, manage pairing, or approve the server's own machine as a Runner ([#5201](https://github.com/xiechimon/cairn/issues/5201)). Do those with the owner token for now. For example, to approve the Runner that `cairn start --server` printed a link for, take the `enroll=` value from that link:
 
@@ -58,7 +61,6 @@ The first start prints a link. Open it in the browser where you use Cairn and ap
 
 On a machine without a browser, create an API key in the web UI (**Settings → API keys**; the key is shown once) and enroll with `cairn start --api-key <cairn_...> --team <teamId>` instead.
 
-The npm server package (`@xiechimon/cairn`) and the Runner both provide a `cairn` command: installing both globally on the same machine means whichever came last wins the name. The clean split is running the server where you browse (`npx @xiechimon/cairn`) and the Runner where agents build.
 
 ## Public webpages and optional platform channels
 

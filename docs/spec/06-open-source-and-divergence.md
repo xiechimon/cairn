@@ -101,7 +101,7 @@ bin disposition: the main package's bin = `pacman` (the npx main path); the cli 
 
 ## 12. W2 first-release runbook (wizard)
 
-Execution surface: `bash scripts/publish-npm-first-release.sh` (delivered by #263; the vehicle for #266's first real-human run). Six phases; the wizard only guides, collects values, and does read-only verification (`npm whoami` / `npm view` / `curl`), and never publishes automatically:
+Execution surface: the retired first-release wizard (deleted 2026-11-30 with the npm packages). Six phases; the wizard only guides, collects values, and does read-only verification (`npm whoami` / `npm view` / `curl`), and never publishes automatically:
 
 1. **npm-account confirmation** — `npm whoami` read-only verification; if not logged in, guide to `npm login` in another terminal, retry five times then circuit-break.
 2. **2FA status** — `npmjs.com/settings/<user>/tfa`. The publish threshold = account 2FA or a bypass token (npm's current rules); this flow takes the former; a recovery-code login triggers a 72h publish/token-creation freeze, which the wizard states explicitly.

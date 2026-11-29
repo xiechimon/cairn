@@ -5,7 +5,7 @@ description: 启动 Cairn 服务端，打开网页应用。
 
 import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-推荐直接使用 Cairn 桌面应用：它内置了网页应用、Coordinator、SQLite 数据库和本地 pi 执行机，并自动完成 owner 登录；macOS、Windows x64 和 Linux x64 都有安装包。只有在需要独立常驻 Linux 服务端或挂载多台服务器时，才需要走下面的 `npx @xiechimon/cairn` 或 Docker 进阶自托管路线。
+推荐直接使用 Cairn 桌面应用：它内置了网页应用、Coordinator、SQLite 数据库和本地 pi 执行机，并自动完成 owner 登录；macOS、Windows x64 和 Linux x64 都有安装包。只有在需要独立常驻 Linux 服务端或挂载多台服务器时，才需要走下面的源码运行（`pnpm start`）或 Docker 进阶自托管路线。
 
 ## 桌面应用（macOS、Windows、Linux）
 
@@ -24,13 +24,16 @@ macOS 从[最新发布](https://github.com/xiechimon/cairn/releases/latest)下�
 
 <Steps>
 
-1. 一行命令跑起来：
+1. 从源码跑起来（需要 Node.js 22.19+、pnpm 和 Git）：
 
    ```sh
-   npx @xiechimon/cairn
+   git clone https://github.com/xiechimon/cairn.git
+   cd cairn
+   pnpm install --frozen-lockfile --ignore-scripts
+   pnpm start
    ```
 
-   它会下载 Cairn 并只在本机回环地址上服务。它不会打印网址，地址就是下面这个。第一次启动会在 `~/.cairn` 下建数据库、跑迁移、建一个默认团队。换端口：`PORT=9000 npx @xiechimon/cairn`，这时 Runner 要加 `--server http://127.0.0.1:9000`。
+   它会构建网页界面并只在本机回环地址上服务。它不会打印网址，地址就是下面这个。第一次启动会在 `~/.cairn` 下建数据库、跑迁移、建一个默认团队。换端口：`PORT=9000 pnpm start`，这时 Runner 要加 `--server http://127.0.0.1:9000`。
 
 2. 在同一台机器的浏览器里打开 **[http://127.0.0.1:8787/app](http://127.0.0.1:8787/app)**。
 

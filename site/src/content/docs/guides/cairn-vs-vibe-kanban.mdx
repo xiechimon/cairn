@@ -28,7 +28,7 @@ As of November 2026, the official [BloopAI/vibe-kanban](https://github.com/Bloop
 | Capability | Cairn | Vibe Kanban |
 |---|---|---|
 | **Project status** | Active Apache-2.0 development | Sunsetting ([shutdown notice](https://github.com/BloopAI/vibe-kanban)) |
-| **Primary install** | Mac DMG (`arm64` / `x64`), Windows/Linux desktop, or `npx @xiechimon/cairn` | `npx vibe-kanban` |
+| **Primary install** | Mac DMG (`arm64` / `x64`), or Windows/Linux desktop | `npx vibe-kanban` |
 | **Task workflow** | Coordinator chat + task list (`Ready for review`, `Needs input`, `In progress`, `Resolved`, `To start`) | Kanban board + workspace branch/terminal/dev server |
 | **Supported agents** | Built-in pi (ChatGPT, Gemini, relays) + Claude Code + Devin | 10+ CLIs (Claude Code, Codex, Gemini CLI, Amp, Cursor, OpenCode, etc.) |
 | **Remote & multi-machine** | Extra Runners (release archive), Tailscale mobile HTTPS, Telegram/Slack/WeChat | Local single-host browser preview + devtools |
@@ -39,7 +39,7 @@ Vibe Kanban supported a wider array of third-party CLI harnesses out of the box 
 
 ## Migrating your workflow to Cairn
 
-1. Download the [Cairn desktop app](/guides/install-cairn-mac-desktop-app/) (or run the headless server with `npx @xiechimon/cairn`).
+1. Download the [Cairn desktop app](/guides/install-cairn-mac-desktop-app/) (or run the headless server from source or Docker).
 2. Connect your ChatGPT subscription (no Codex CLI install needed) or `claude setup-token` under **Settings -> Model** ([Models guide](/docs/models/)).
 3. Point Cairn at your existing local Git folder or GitHub repo; each task still isolates in its own worktree and lands only after your merge approval.
 

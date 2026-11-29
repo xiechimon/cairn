@@ -1,6 +1,6 @@
 ---
 title: 进阶部署：怎么在无界面 Linux 服务器用 npx 或 Docker 自托管 Cairn 服务端？
-description: 当需要脱离 Mac 桌面端独立常驻运行 Cairn 服务端时，可用 npx @xiechimon/cairn 或 Docker 部署，并挂载独立的 systemd Linux Runner。
+description: 当需要脱离 Mac 桌面端独立常驻运行 Cairn 服务端时，可用源码运行（pnpm start）或 Docker 部署，并挂载独立的 systemd Linux Runner。
 geo:
   questionId: zh-linux-docker
   template: how-to
@@ -15,17 +15,20 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"在无界面 Linux 服务器自托管 Cairn 服务端","step":[{"@type":"HowToStep","name":"启动服务端","text":"在 Linux 主机执行 npx @xiechimon/cairn，或使用官方 Dockerfile 搭配 CAIRN_TOKEN 与 /data 卷启动容器。"},{"@type":"HowToStep","name":"挂载独立 Runner","text":"在需要执行代码任务的机器上用 release 安装脚本安装 Runner，并用 cairn start --api-key 和 --team 注册执行机。"},{"@type":"HowToStep","name":"配置持久化与备份","text":"在 Linux 执行机配置 systemd 用户单元保持常驻，并完整备份 /data 或 ~/.cairn 目录及 secretbox.key。"}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"在无界面 Linux 服务器自托管 Cairn 服务端","step":[{"@type":"HowToStep","name":"启动服务端","text":"在 Linux 主机克隆仓库并执行 pnpm start，或使用官方 Dockerfile 搭配 CAIRN_TOKEN 与 /data 卷启动容器。"},{"@type":"HowToStep","name":"挂载独立 Runner","text":"在需要执行代码任务的机器上用 release 安装脚本安装 Runner，并用 cairn start --api-key 和 --team 注册执行机。"},{"@type":"HowToStep","name":"配置持久化与备份","text":"在 Linux 执行机配置 systemd 用户单元保持常驻，并完整备份 /data 或 ~/.cairn 目录及 secretbox.key。"}]}'
 ---
 
-大多数用户推荐直接从 [Cairn Mac 桌面应用](/zh-cn/docs/install/)起步；当你想把控制面独立部署在无图形界面的 Linux 家庭服务器或云端 VPS 上时，可以使用 `npx @xiechimon/cairn` 或 Docker 的进阶自托管路径。注意服务端只负责 Web 界面、Coordinator 与数据库，代码任务仍需至少连接一台 Runner 执行机。
+大多数用户推荐直接从 [Cairn Mac 桌面应用](/zh-cn/docs/install/)起步；当你想把控制面独立部署在无图形界面的 Linux 家庭服务器或云端 VPS 上时，可以使用源码运行（`pnpm start`）或 Docker 的进阶自托管路径。注意服务端只负责 Web 界面、Coordinator 与数据库，代码任务仍需至少连接一台 Runner 执行机。
 
 ## 方式一：Node.js 22/24 LTS 直接启动
 
 确保安装 Node.js 22.19+（22 或 24 LTS，自带预编译 `better-sqlite3`）与 Git：
 
 ```sh
-npx @xiechimon/cairn
+git clone https://github.com/xiechimon/cairn.git
+cd cairn
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm start
 ```
 
 服务端默认监听 `127.0.0.1:8787`，数据初始化在 `~/.cairn`。同机 Linux 浏览器可通过回环自动登录；若绑定非回环地址，必须同时配置 `HOST` 与 `CAIRN_TOKEN`。

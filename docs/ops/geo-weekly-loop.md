@@ -5,7 +5,7 @@
 ## Constraints
 
 1. **One real question per page:** Never publish bulk keyword variants or machine-translated mirror pages. Every guide must pass `node scripts/geo/quality-gate.mjs` before build or push.
-2. **Mac desktop app first:** Every page leads with the Mac desktop app (`Cairn-<version>-mac-arm64.dmg` / `x64.dmg`) and positions `npx @xiechimon/cairn` + Docker as the advanced self-hosted path.
+2. **Mac desktop app first:** Every page leads with the Mac desktop app (`Cairn-<version>-mac-arm64.dmg` / `x64.dmg`) and positions a source-built server + Docker as the advanced self-hosted path.
 3. **Free consumer browser citation panel only:** Never use paid citation APIs and never query Anthropic/Claude. Check citations in the owner's logged-in Chrome via approved channels (`browsermcp` or Cairn's user-computer tools) across the 8 free engines in `site/geo/panel-questions.json`: ChatGPT, Perplexity, Google AI Overviews, DeepSeek, Kimi, Doubao (`` `豆包` ``), Qwen (`` `通义千问` ``), and Tencent Yuanbao (`` `腾讯元宝` ``).
 4. **Never auto-delete unindexed pages:** A page in `crawled_not_indexed` after 6+ weeks gets rewritten or merged into its strongest same-locale cluster peer, keeping a permanent 301 redirect in `site/vercel.json`, updating internal guide links (enforced by `quality-gate.mjs`), and marking `status: "merged_301"` in `site/geo/questions.jsonl` so subsequent runs emit `ALREADY_MERGED_301` without creating redirect loops.
 

@@ -193,6 +193,12 @@
       "reason": "the npm Runner package is stuck at 0.2.3 and cannot self-update to current builds; install the Runner from the GitHub release archive with scripts/install-runner.sh"
     },
     {
+      "id": "npx-server-install",
+      "pattern": "npx @xiechimon/cairn(?:-cli)?\\b",
+      "canary": "npx @xiechimon/cairn",
+      "reason": "the npm packages are removed (owner decision 2026-11-30); run the server from source (pnpm start) or Docker and install the Runner with scripts/install-runner.sh"
+    },
+    {
       "id": "transfer-to-cairn-cli",
       "pattern": "\\btransfer-to-cairn\\b",
       "canary": "node scripts/ops/transfer-to-cairn.mjs",
@@ -394,6 +400,7 @@
     "retired-design-rule-skills": {},
     "hygiene-draft-release-deletion": {},
     "npm-runner-install": {},
+    "npx-server-install": {},
     "transfer-to-cairn-cli": {},
     "ops-host-lane-scripts": {},
     "omarchy-unit-templates": {},

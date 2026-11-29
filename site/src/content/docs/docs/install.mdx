@@ -5,7 +5,7 @@ description: Start the Cairn server and open the web app.
 
 import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-The desktop app is the recommended starting point: it bundles the web app, Coordinator, SQLite database, and local pi Runner with owner sign-in built in, and ships for macOS, Windows x64 and Linux x64. Running a standalone server with `npx @xiechimon/cairn` or Docker on a headless host is the advanced path once you want to separate the server or attach extra machines.
+The desktop app is the recommended starting point: it bundles the web app, Coordinator, SQLite database, and local pi Runner with owner sign-in built in, and ships for macOS, Windows x64 and Linux x64. Running a standalone server from source (`pnpm start`) or with Docker on a headless host is the advanced path once you want to separate the server or attach extra machines.
 
 ## Desktop app (recommended)
 
@@ -24,13 +24,16 @@ On **Linux x64**, download the `-linux-x64.tar.gz` portable archive from the sam
 
 <Steps>
 
-1. Run Cairn with one command:
+1. Run Cairn from source (needs Node.js 22.19+, pnpm and Git):
 
    ```sh
-   npx @xiechimon/cairn
+   git clone https://github.com/xiechimon/cairn.git
+   cd cairn
+   pnpm install --frozen-lockfile --ignore-scripts
+   pnpm start
    ```
 
-   It downloads Cairn and serves it on loopback. It prints no URL; the address is below. The first boot creates the database under `~/.cairn`, runs migrations and seeds a default team. To use another port: `PORT=9000 npx @xiechimon/cairn`; Runners then need `--server http://127.0.0.1:9000`.
+   It builds the web UI and serves it on loopback. It prints no URL; the address is below. The first boot creates the database under `~/.cairn`, runs migrations and seeds a default team. To use another port: `PORT=9000 pnpm start`; Runners then need `--server http://127.0.0.1:9000`.
 
 2. Open **[http://127.0.0.1:8787/app](http://127.0.0.1:8787/app)** in a browser on the same machine.
 

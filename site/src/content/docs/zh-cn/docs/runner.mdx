@@ -83,10 +83,6 @@ systemctl --user daemon-reload
 systemctl --user enable --now cairn-daemon.service
 ```
 
-## 服务端和 Runner 在同一台机器上
-
-npm 服务端包和 Runner 都提供 `cairn` 命令。在已有 Runner 的机器上全局安装服务端包的话，后装的那个占用这个名字。干净的分法是：服务端用 `npx @xiechimon/cairn`，Runner 用上面的 release 压缩包安装。
-
 ## Runner 在另一台机器上
 
 服务端只监听本机回环。服务端在一台常开主机上、Runner 在另一台机器上时：启动服务端时把 `HOST` 设成那台主机的局域网地址，同时设置 `CAIRN_TOKEN`（没有令牌时它拒绝绑定非回环地址），再用 `--server http://<主机>:8787` 启动 Runner。见 [configuration.md](https://github.com/xiechimon/cairn/blob/main/docs/configuration.md)。

@@ -4,19 +4,22 @@ Keep one Cairn server on your computer and open it from your own phone or anothe
 
 ## 1. Start Cairn on the server computer
 
-Install Node.js 22 or 24, then run:
+Install Node.js 22 or 24, pnpm and Git, then run:
 
 ```sh
-npx @xiechimon/cairn
+git clone https://github.com/xiechimon/cairn.git
+cd cairn
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm start
 ```
 
 Open `http://127.0.0.1:8787/app` on that computer. Keep authentication enabled: do not set `CAIRN_AUTH=off`. Cairn stores its database and owner token under `~/.cairn` by default (`CAIRN_HOME` overrides it). Keep the owner token private.
 
-A Linux browser on the server computer can sign in through the local bootstrap. If the local browser asks for a pairing code, create one in the server terminal:
+A Linux browser on the server computer can sign in through the local bootstrap. If the local browser asks for a pairing code, create one in the server terminal (`cairn` is the Runner command installed by `scripts/install-runner.sh`; `cairn token` prints the owner token from `~/.cairn/token`):
 
 ```sh
 curl -s -X POST \
-  -H "Authorization: Bearer $(npx @xiechimon/cairn token | head -1)" \
+  -H "Authorization: Bearer $(cairn token | head -1)" \
   http://127.0.0.1:8787/api/remote/pairing
 ```
 

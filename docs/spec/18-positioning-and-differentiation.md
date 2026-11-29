@@ -57,7 +57,7 @@ In-volume terms (do not enter `CONTEXT.md` — that only manages product-domain 
 
 ## 2. Criterion: A Second Person Can Run It (owner decision, 2026-11-14)
 
-<!-- ruling:positioning.second-person -->Every trade-off first asks whether a second person can run it, then whether it differentiates; replaces self-use first.<!-- /ruling --> "Can a second person run it" means: someone other than the owner, without the owner's help, installs cairn (packaged desktop app, or `npx @xiechimon/cairn`), connects their own machine and their own subscription or API key, and gets a first result, such as a thread that merges a pull request.
+<!-- ruling:positioning.second-person -->Every trade-off first asks whether a second person can run it, then whether it differentiates; replaces self-use first.<!-- /ruling --> "Can a second person run it" means: someone other than the owner, without the owner's help, installs cairn (packaged desktop app, or a source build), connects their own machine and their own subscription or API key, and gets a first result, such as a thread that merges a pull request.
 
 This replaces "self-use first" (#515, 2026-09-30), which asked "do I really use it myself" first. That question ranked last everything only a newcomer hits and the owner never does: unclear first-run guidance, errors only the owner can read, documents that assume the history, and settings that exist only on the owner's machine. The second person is still one person with their own copy; the criterion does not bring in team features (§4).
 

@@ -13,7 +13,6 @@
 
   <p>
     <a href="https://github.com/xiechimon/cairn/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/xiechimon/cairn/ci.yml?branch=main&style=flat-square&label=CI"></a>
-    <a href="https://www.npmjs.com/package/@xiechimon/cairn"><img alt="npm version" src="https://img.shields.io/npm/v/@xiechimon/cairn?style=flat-square&color=173a2f&label=npm"></a>
     <img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-173a2f?style=flat-square">
     <img alt="Self-hosted" src="https://img.shields.io/badge/self--hosted-SQLite-173a2f?style=flat-square">
   </p>
@@ -63,10 +62,13 @@ The bundled Runner includes **pi**, which can run tasks with your Codex subscrip
 
 **On Linux**, download the x64 portable archive from the same [latest release](https://github.com/xiechimon/cairn/releases/latest), or [build it from source](./apps/desktop/README.md#linux-x64-archive). There is no Linux automatic update. The archive needs a graphical Linux session and Git, and like the Mac app it starts its own server and Runner and signs you in locally.
 
-**For the npm server or an extra Runner**, use Node.js 22.19+ on the 22 or 24 LTS line, and Git:
+**For a standalone server or an extra Runner**, use Node.js 22.19+ on the 22 or 24 LTS line, pnpm and Git:
 
 ```sh
-npx @xiechimon/cairn
+git clone https://github.com/xiechimon/cairn.git
+cd cairn
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm start
 ```
 
 This serves Cairn at **<http://127.0.0.1:8787/app>** and creates the database under `~/.cairn`. Then, on each machine where agents should work (the script downloads the Runner from the latest GitHub release, which then updates itself):
@@ -76,7 +78,7 @@ curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/instal
 cairn start --server http://127.0.0.1:8787
 ```
 
-It prints a link; open it in the browser where Cairn is open and approve the machine. Use your server's address instead when the Runner is on another machine. On Linux, see [getting started](./docs/getting-started.md#keep-the-daemon-running-on-linux) to keep the Runner running across logouts and reboots. On macOS and Windows, the npm server's browser cannot yet approve that machine or add providers; those need the owner token, as [getting started](./docs/getting-started.md#run-the-server) shows.
+It prints a link; open it in the browser where Cairn is open and approve the machine. Use your server's address instead when the Runner is on another machine. On Linux, see [getting started](./docs/getting-started.md#keep-the-daemon-running-on-linux) to keep the Runner running across logouts and reboots. On macOS and Windows, a standalone server's browser cannot yet approve that machine or add providers; those need the owner token, as [getting started](./docs/getting-started.md#run-the-server) shows.
 
 ### Connect a model and get your first result
 
@@ -129,8 +131,8 @@ It is not the right fit if you want:
 |---|---|
 | `CONTEXT.md` | Domain model & glossary — canonical terminology (Chinese interface terms ↔ English ↔ internal names) |
 | `apps/web` | Web UI, React + vite (`@cairn/web`) |
-| `apps/server` | Server: Hono REST + SSE + SQLite (package `@xiechimon/cairn` — directory name differs from package name) |
-| `apps/daemon` | Executor daemon (package `@xiechimon/cairn-cli` — directory name differs from package name) |
+| `apps/server` | Server: Hono REST + SSE + SQLite (workspace package `@xiechimon/cairn`) |
+| `apps/daemon` | Executor daemon (workspace package `@xiechimon/cairn-cli`) |
 | `packages/shared` | Protocol vocabulary, record shapes, brand-slot single source (`@cairn/shared`) |
 | `docs/spec/` | Implementation canon, volumes 00–30 |
 | `docs/research/` | r1–r15 site inventories and later product research (historical archive) |

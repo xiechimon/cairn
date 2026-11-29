@@ -29,7 +29,7 @@ description: 常见问题，以及事情不动时该查什么。
 
 1. 在 `接入模型` 完成 Cairn 内的 ChatGPT 订阅设备登录，或添加自己的 API key。本机 Claude CLI 登录不能代替 Cairn 的订阅设置。见[接入模型](/zh-cn/docs/models/)。
 2. 在 `确认设置` 核对 Coordinator 模型（任务默认复用它），再确认。全新且只连接 ChatGPT 订阅的设置是 GPT-6.1 Sol、任务用 pi；已有规则可能不同，到 `设置 → 模型` 查看。
-3. 到 `设置 → 执行机` 确认 Runner 在线。桌面应用自带一台，npm 服务端还要单独接入。见[连接 Runner](/zh-cn/docs/runner/)。
+3. 到 `设置 → 执行机` 确认 Runner 在线。桌面应用自带一台，独立服务端还要单独接入。见[连接 Runner](/zh-cn/docs/runner/)。
 
 ## Runner 显示在线，任务却一直排队
 
@@ -42,10 +42,6 @@ description: 常见问题，以及事情不动时该查什么。
 ## 注册链接过期了
 
 10 分钟内没人批准这台机器。再跑一次 `cairn start` 拿新链接。
-
-## `cairn` 跑成了另一个程序
-
-npm 服务端包 `@xiechimon/cairn` 和 Runner 都提供 `cairn` 命令，后装的占用名字。服务端用 `npx @xiechimon/cairn` 跑，不要全局安装它。
 
 ## 能在手机上用吗？
 

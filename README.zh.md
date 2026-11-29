@@ -13,7 +13,6 @@
 
   <p>
     <a href="https://github.com/xiechimon/cairn/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/xiechimon/cairn/ci.yml?branch=main&style=flat-square&label=CI"></a>
-    <a href="https://www.npmjs.com/package/@xiechimon/cairn"><img alt="npm version" src="https://img.shields.io/npm/v/@xiechimon/cairn?style=flat-square&color=173a2f&label=npm"></a>
     <img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-173a2f?style=flat-square">
     <img alt="Self-hosted" src="https://img.shields.io/badge/self--hosted-SQLite-173a2f?style=flat-square">
   </p>
@@ -66,7 +65,10 @@ Cairn 让你的 agent 跑在你自己的机器上、用你自己的订阅，并�
 **用 npm 跑服务端或增加 Runner**，需要 Node.js 22.19+（22 或 24 LTS）和 Git：
 
 ```sh
-npx @xiechimon/cairn
+git clone https://github.com/xiechimon/cairn.git
+cd cairn
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm start
 ```
 
 这会在 **<http://127.0.0.1:8787/app>** 提供 Cairn，并在 `~/.cairn` 下建库。然后在每台要让 agent 干活的机器上：
@@ -129,8 +131,8 @@ Cairn 是给一个人用的，不是给团队用的：你装一份自己用，�
 |---|---|
 | `CONTEXT.md` | 领域模型与术语表（中文界面词 ↔ 英文原词 ↔ 内部名，canonical） |
 | `apps/web` | Web UI，React + vite（`@cairn/web`） |
-| `apps/server` | server：Hono REST + SSE + SQLite（包名 `@xiechimon/cairn`，目录名 ≠ 包名） |
-| `apps/daemon` | 执行机 daemon（包名 `@xiechimon/cairn-cli`，目录名 ≠ 包名） |
+| `apps/server` | server：Hono REST + SSE + SQLite（workspace 包 `@xiechimon/cairn`） |
+| `apps/daemon` | 执行机 daemon（workspace 包 `@xiechimon/cairn-cli`） |
 | `packages/shared` | 协议词表 / 记录形状 / 品牌槽单源（`@cairn/shared`） |
 | `docs/spec/` | 实现正典 00–30 册 |
 | `docs/research/` | r1–r15 原站盘点与后续产品调研（历史档案） |

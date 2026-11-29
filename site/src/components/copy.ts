@@ -175,12 +175,12 @@ export const copy = {
     },
     install: {
       title: '下载应用，三分钟跑起第一件事',
-      lede: '桌面版（macOS、Windows、Linux）自带本地服务和执行器，打开就能用，不用装 Node.js，也不用敲命令。没有界面的服务器，也可以用 npm 自己跑。',
+      lede: 'macOS、Windows、Linux 桌面端已内置本地服务与执行器，打开安装包即可直接用，无需安装 Node.js 或敲命令行。无界面服务器可用 Docker 或源码自建。',
       steps: [
         {
-          title: '下载桌面应用（或跑命令行服务端）',
-          body: '从 GitHub Releases 下载桌面端安装包（支持 macOS Apple Silicon / Intel、Windows、Linux），打开即自动启动并完成登录；无图形界面的服务器再用下面一行命令启动。',
-          code: 'npx @xiechimon/cairn',
+          title: '下载桌面应用',
+          body: '从 GitHub Releases 下载桌面端安装包（支持 macOS Apple Silicon / Intel、Windows、Linux），打开即自动启动并完成登录。',
+          code: null,
         },
         {
           title: '连接你现有的模型订阅',
@@ -368,12 +368,12 @@ export const copy = {
     },
     install: {
       title: 'Download the app, ship your first task in minutes',
-      lede: 'The desktop app for macOS, Windows and Linux brings its own local server and runner. Open it and go: no Node.js, no terminal. Headless servers can still self-host with npm.',
+      lede: 'The macOS, Windows, and Linux desktop apps bundle the local server and runner — no Node.js or terminal setup needed. Headless servers can still self-host from source or Docker.',
       steps: [
         {
-          title: 'Download the desktop app (or run headless)',
-          body: 'Grab the native installer from GitHub Releases (macOS Apple Silicon / Intel, Windows, Linux) — opening the app starts the server and runner automatically. Use the command below only for headless servers:',
-          code: 'npx @xiechimon/cairn',
+          title: 'Download the desktop app',
+          body: 'Grab the native installer from GitHub Releases (macOS Apple Silicon / Intel, Windows, Linux) — opening the app starts the server and runner automatically.',
+          code: null,
         },
         {
           title: 'Connect your subscriptions',
