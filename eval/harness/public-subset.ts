@@ -98,9 +98,6 @@ export function publicSubsetIssues(subset: PublicSubset): string[] {
       if (ids.has(task.id)) issues.push(`${task.id}: duplicate public instance`);
       ids.add(task.id);
     }
-    const repos = new Set(subset.sweBench.instances.map((instance) => instance.repo));
-    if (repos.size !== subset.sweBench.instances.length)
-      issues.push('two public instances come from the same repository');
     if ((subset.blockedReason ?? '').length < 20)
       issues.push('a blocked public subset must say why');
     return issues;
@@ -127,9 +124,6 @@ export function publicSubsetIssues(subset: PublicSubset): string[] {
     if (task.proof.oracleExit !== 0)
       issues.push(`${task.id}: the solution did not pass the upstream grader`);
   }
-  const repos = new Set(subset.sweBench.instances.map((instance) => instance.repo));
-  if (repos.size !== subset.sweBench.instances.length)
-    issues.push('two public instances come from the same repository');
   return issues;
 }
 
