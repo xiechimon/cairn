@@ -257,7 +257,9 @@ function TaskWord({ todoId, label, href }: { todoId: string; label: string; href
           />
         }
       >
-        {phase !== undefined && <TaskGlyph phase={phase} className="mr-1 self-center" />}
+        {phase !== undefined && (
+          <TaskGlyph phase={phase} label={t(PHASE_UI[phase].chip)} className="mr-1 self-center" />
+        )}
         <span className="min-w-0 truncate">{label}</span>
         {unread && (
           <span
