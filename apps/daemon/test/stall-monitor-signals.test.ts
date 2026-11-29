@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { createActivityTracker } from '../src/activity.js';
 import { MachineApiError } from '../src/machine-client.js';
 import { consumeStepPassEvent, newStepPassState } from '../src/step-pass-events.js';
+import { noopStepPhases } from '../src/step-phases.js';
 import { deliverStopRequest, StepStops } from '../src/step-stops.js';
 import type { StepTranscriptStream } from '../src/step-transcript-stream.js';
 
@@ -84,6 +85,7 @@ describe('stall-monitor daemon signals', () => {
       transcript: { upsert: () => {} },
       agentTodo: { report: () => {} },
       toolStartedAt: new Map<string, number>(),
+      phases: noopStepPhases,
     };
 
     const state = newStepPassState();
