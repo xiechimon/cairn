@@ -92,7 +92,7 @@ export function gradeScript(family: RepoFamily, variant: 'parent' | 'oracle'): s
   ];
   return [
     'set -e',
-    `find ${APP_DIR} -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {} +`,
+    `while IFS= read -r p; do [ -n "$p" ] && rm -f "${APP_DIR}/$p"; done < ${CASE_DIR}/base-only.txt`,
     `tar -xf ${CASE_DIR}/parent.tar -C ${APP_DIR}`,
     ...(variant === 'oracle' ? oracle : []),
     `cp -r ${CASE_DIR}/tests/. ${APP_DIR}/`,
@@ -183,9 +183,15 @@ export function buildBase(
 }
 
 /** Writes one family's case directory and returns its size in bytes. */
-export function buildFamilyContext(family: RepoFamily, dir: string): number {
+export function buildFamilyContext(family: RepoFamily, dir: string, baseCommit: string): number {
   const context = familyContext(family);
   mkdirSync(dir, { recursive: true });
+  const baseOnly = execFileSync(
+    'git',
+    ['diff', '--name-only', '--diff-filter=A', family.parentCommit, baseCommit],
+    { cwd: REPO_ROOT, encoding: 'utf8' },
+  );
+  writeFileSync(join(dir, 'base-only.txt'), baseOnly);
   execFileSync(
     'git',
     ['archive', '--format=tar', `-o`, join(dir, context.parentTar), family.parentCommit],

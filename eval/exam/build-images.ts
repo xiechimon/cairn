@@ -55,7 +55,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const family of families) {
     const contextDir = mkdtempSync(join(tmpdir(), `exam-case-${family.id}-`));
     try {
-      const sizeBytes = buildFamilyContext(family, contextDir);
+      const sizeBytes = buildFamilyContext(family, contextDir, base.commit);
       manifest.families[family.id] = {
         contextDigest: contextDigest(family),
         imageDigest: base.digest,
