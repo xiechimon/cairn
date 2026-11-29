@@ -40,9 +40,15 @@ const BLOCKED_FAMILY_RE =
 
 function repoFamilies(): RepoFamily[] {
   return mined.families
-    .filter((family) => !BLOCKED_FAMILY_RE.test(`${family.id} ${family.subject}`))
+    .filter(
+      (family) =>
+        !BLOCKED_FAMILY_RE.test(`${family.id} ${family.subject}`) &&
+        family.oracleMs <= 30_000 &&
+        family.surface !== 'daemon:acp' &&
+        (requests[family.id]?.length ?? 0) >= 10,
+    )
     .map((family) => {
-      const request = requests[family.id] ?? '';
+      const request = requests[family.id] as string;
       return {
         kind: 'repo',
         id: family.id,
