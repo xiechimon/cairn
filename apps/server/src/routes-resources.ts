@@ -1423,25 +1423,6 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     return c.body(null, 204);
   });
 
-  app.post('/api/teams/:id/github/webhook', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const minted = mintGithubWebhook({ db: ctx.db }, teamId);
-    if (minted === null) throw notFound('github connection');
-    return c.json({
-      webhookUrl: `${requestOrigin(c)}/api/webhook/github/${minted.token}`,
-      token: minted.token,
-      masked: minted.masked,
-    });
-  });
-
-  app.delete('/api/teams/:id/github/webhook', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    if (!revokeGithubWebhook({ db: ctx.db }, teamId)) throw notFound('github connection');
-    return c.body(null, 204);
-  });
-
   const connectionDeviceDeps = (): GithubConnectionDeviceDeps => ({
     db: ctx.db,
     box: ctx.secretBox,

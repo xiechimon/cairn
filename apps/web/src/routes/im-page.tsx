@@ -86,6 +86,10 @@ const PLATFORM_COPY: Record<
   },
 };
 
+const TELEGRAM_BOT_TOKEN_RE = /^\d+:[A-Za-z0-9_-]{10,}$/;
+const SLACK_APP_TOKEN_RE = /^xapp-[A-Za-z0-9-]+$/;
+const SLACK_BOT_TOKEN_RE = /^xoxb-[A-Za-z0-9-]+$/;
+
 function ConnectDialog({
   onClose,
   onSubmit,
@@ -97,9 +101,12 @@ function ConnectDialog({
 }) {
   const { t } = useI18n();
   const [token, setToken] = useState('');
+  const trimmed = token.trim();
+  const invalid = trimmed !== '' && !TELEGRAM_BOT_TOKEN_RE.test(trimmed);
+  const ready = trimmed !== '' && !invalid;
   const submit = () => {
-    if (pending || token.trim() === '') return;
-    onSubmit(token.trim());
+    if (pending || !ready) return;
+    onSubmit(trimmed);
   };
   return (
     <DialogShell
@@ -112,7 +119,7 @@ function ConnectDialog({
           primary={{
             label: t('连接 Telegram'),
             onClick: submit,
-            disabled: pending || token.trim() === '',
+            disabled: pending || !ready,
             testId: 'im-connect-submit',
           }}
           secondary={{ label: t('取消'), onClick: onClose }}
@@ -129,11 +136,21 @@ function ConnectDialog({
           type="password"
           spellCheck={false}
           value={token}
+          aria-invalid={invalid}
           onChange={(event) => setToken(event.target.value)}
           placeholder="123456:ABC…"
           autoComplete="off"
           data-testid="im-token-input"
         />
+        {invalid && (
+          <p
+            role="alert"
+            data-testid="im-token-error"
+            className="m-0 mt-1.5 text-meta text-destructive"
+          >
+            {t('Bot Token 格式应为 数字ID:密钥（例如 123456:ABC-DEF…）。')}
+          </p>
+        )}
       </form>
     </DialogShell>
   );
@@ -152,10 +169,14 @@ function SlackConnectDialog({
   const [appToken, setAppToken] = useState('');
   const [botToken, setBotToken] = useState('');
   const appTokenRef = useRef<HTMLInputElement>(null);
-  const ready = appToken.trim() !== '' && botToken.trim() !== '';
+  const trimmedApp = appToken.trim();
+  const trimmedBot = botToken.trim();
+  const badApp = trimmedApp !== '' && !SLACK_APP_TOKEN_RE.test(trimmedApp);
+  const badBot = trimmedBot !== '' && !SLACK_BOT_TOKEN_RE.test(trimmedBot);
+  const ready = trimmedApp !== '' && trimmedBot !== '' && !badApp && !badBot;
   const submit = () => {
     if (pending || !ready) return;
-    onSubmit(appToken.trim(), botToken.trim());
+    onSubmit(trimmedApp, trimmedBot);
   };
   return (
     <DialogShell
@@ -198,7 +219,15 @@ function SlackConnectDialog({
           <FormField
             label="App-Level Token"
             htmlFor="im-app-token"
-            help={t('Basic Information → App-Level Tokens 里生成，scope 选 connections:write。')}
+            help={
+              badApp ? (
+                <span role="alert" data-testid="im-app-token-error" className="text-destructive">
+                  {t('App-Level Token 需以 {prefix} 开头。', { prefix: 'xapp-' })}
+                </span>
+              ) : (
+                t('Basic Information → App-Level Tokens 里生成，scope 选 connections:write。')
+              )
+            }
           >
             <Input
               ref={appTokenRef}
@@ -206,6 +235,7 @@ function SlackConnectDialog({
               type="password"
               spellCheck={false}
               value={appToken}
+              aria-invalid={badApp}
               onChange={(event) => setAppToken(event.target.value)}
               placeholder="xapp-…"
               autoComplete="off"
@@ -215,15 +245,24 @@ function SlackConnectDialog({
           <FormField
             label="Bot Token"
             htmlFor="im-bot-token"
-            help={t(
-              '先把 Slack App 安装到工作区，再复制 OAuth & Permissions 里的 Bot User OAuth Token。',
-            )}
+            help={
+              badBot ? (
+                <span role="alert" data-testid="im-bot-token-error" className="text-destructive">
+                  {t('Bot Token 需以 {prefix} 开头。', { prefix: 'xoxb-' })}
+                </span>
+              ) : (
+                t(
+                  '先把 Slack App 安装到工作区，再复制 OAuth & Permissions 里的 Bot User OAuth Token。',
+                )
+              )
+            }
           >
             <Input
               id="im-bot-token"
               type="password"
               spellCheck={false}
               value={botToken}
+              aria-invalid={badBot}
               onChange={(event) => setBotToken(event.target.value)}
               placeholder="xoxb-…"
               autoComplete="off"

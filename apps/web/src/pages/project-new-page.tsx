@@ -145,7 +145,7 @@ export function ProjectNewPage() {
 
   const githubSelected = repoSel === 'github';
   const connectionQ = useGithubConnection(teamId, live && githubSelected);
-  const capabilitiesQ = useCapabilities(live && githubSelected);
+  const capabilitiesQ = useCapabilities(live && (githubSelected || repoSel === 'local'));
   const connectionPending =
     live && githubSelected && (connectionQ.isPending || capabilitiesQ.isPending);
   const connected = live
@@ -187,6 +187,11 @@ export function ProjectNewPage() {
 
   const browseFolder = () => {
     if (pickBusy || blockDemoWrite()) return;
+    if (live && capabilitiesQ.data?.nativeFolderPicker === false) {
+      setPickHint(null);
+      setBrowseOpen(true);
+      return;
+    }
     setPickBusy(true);
     setPickHint(null);
     mutations.pickLocalFolder.mutate(undefined, {

@@ -1713,19 +1713,23 @@ export function mapMachines(
 ): MachineRow[] {
   const local = rows.filter((m) => m.kind === 'local');
   const attached = rows.filter((m) => m.kind !== 'local');
-  return [...local, ...attached].map((m) => ({
-    id: m.id,
-    kind: m.kind,
-    name: m.name,
-    ...(m.hostname !== undefined ? { hostname: m.hostname } : {}),
-    online: m.online,
-    ...(m.lastSeenAt !== undefined ? { lastSeenAt: m.lastSeenAt } : {}),
-    enabledRuntimes: m.enabledRuntimes,
-    ...(m.runningSteps !== undefined ? { runningSteps: m.runningSteps } : {}),
-    ...(m.capabilities !== undefined ? { capabilities: m.capabilities } : {}),
-    ...(m.claudeLogin !== undefined ? { claudeLogin: m.claudeLogin } : {}),
-    ...(m.providers !== undefined ? { providers: m.providers } : {}),
-  }));
+  return [...local, ...attached].map((m) => {
+    const cliVersion = m.latestCliVersion ?? m.capabilities?.runnerReleaseVersion;
+    return {
+      id: m.id,
+      kind: m.kind,
+      name: m.name,
+      ...(m.hostname !== undefined ? { hostname: m.hostname } : {}),
+      online: m.online,
+      ...(m.lastSeenAt !== undefined ? { lastSeenAt: m.lastSeenAt } : {}),
+      ...(cliVersion != null && cliVersion !== '' ? { cliVersion } : {}),
+      enabledRuntimes: m.enabledRuntimes,
+      ...(m.runningSteps !== undefined ? { runningSteps: m.runningSteps } : {}),
+      ...(m.capabilities !== undefined ? { capabilities: m.capabilities } : {}),
+      ...(m.claudeLogin !== undefined ? { claudeLogin: m.claudeLogin } : {}),
+      ...(m.providers !== undefined ? { providers: m.providers } : {}),
+    };
+  });
 }
 
 export function mapSkills(rows: SkillRecord[]): SkillRow[] {

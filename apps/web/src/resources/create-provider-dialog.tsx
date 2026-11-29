@@ -372,7 +372,7 @@ export function CreateProviderDialog({
     setAuthHeader(defaults?.authHeader ?? true);
     setCatalog(defaults?.models ?? []);
     setModelIds([]);
-    setConnectionOpen(false);
+    setConnectionOpen(entry === null);
     setProbe({ phase: 'idle' });
     probeSeq.current += 1;
     setView('form');
@@ -429,6 +429,48 @@ export function CreateProviderDialog({
     }, PROBE_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [apiKey, baseUrl, api, authHeader, view, preset, presetDefaults, baseUrlHasPlaceholder]);
+
+  useEffect(() => {
+    if (view !== 'form' || preset !== null || probeCall.current === undefined) return;
+    const trimmedUrl = baseUrl.trim();
+    if (trimmedUrl === '' || baseUrlHasPlaceholder) return;
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmedUrl);
+    } catch {
+      return;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+    probeSeq.current += 1;
+    const seq = probeSeq.current;
+    const key = apiKey.trim();
+    const timer = window.setTimeout(() => {
+      if (probeCall.current === undefined) return;
+      void probeCall
+        .current({
+          providerId: providerId.trim() || 'custom',
+          baseUrl: trimmedUrl,
+          api,
+          authHeader,
+          ...(key !== '' ? { apiKey: key } : {}),
+        })
+        .then((answer) => {
+          if (probeSeq.current !== seq || answer.status !== 'ok' || answer.models.length === 0)
+            return;
+          const discovered: ProviderModel[] = answer.models.map((m) => ({
+            id: m.id,
+            name: m.name ?? m.id,
+          }));
+          setCatalog((prev) => {
+            const seen = new Set(prev.map((m) => m.id));
+            return [...prev, ...discovered.filter((m) => !seen.has(m.id))];
+          });
+          setModelIds((prev) => (prev.length > 0 ? prev : discovered.slice(0, 5).map((m) => m.id)));
+        })
+        .catch(() => undefined);
+    }, PROBE_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [apiKey, baseUrl, api, authHeader, view, preset, providerId, baseUrlHasPlaceholder]);
 
   const submit = () => {
     if (!ready || pending === true) return;

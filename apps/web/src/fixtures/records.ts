@@ -321,6 +321,7 @@ export interface MachineRow {
   hostname?: string;
   online?: boolean;
   lastSeenAt?: number | null;
+  cliVersion?: string;
   pill?: string;
   enabledRuntimes?: string[];
   chiefHost?: boolean;
