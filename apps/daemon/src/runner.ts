@@ -51,6 +51,7 @@ import { runStepPasses } from './step-pass-loop.js';
 import { agentStepRefusal, prepareStepPromptDelivery } from './step-preflight.js';
 import {
   composeWorkerSystemPrompt,
+  withRunnerPolicy,
   isCodingTaskStep,
   planStepPrompt,
   prependFailedSetupHookContext,
@@ -482,7 +483,7 @@ async function runClaimedStep(
   }
   const uploadedVerifyEvidence = new Set<string>();
 
-  const systemPrompt =
+  const runnerPrompt =
     isChief && claimed.chief
       ? claimed.chief.systemPrompt
       : composeWorkerSystemPrompt(agent.description, agent.memories, {
@@ -493,6 +494,7 @@ async function runClaimedStep(
             claimed.remoteTools.some((tool) => tool.name === 'attach_file'),
           ...(claimed.project !== undefined ? { project: claimed.project } : {}),
         });
+  const systemPrompt = withRunnerPolicy(runnerPrompt);
   const remoteTools = claimed.remoteTools;
   const claimedMcp = claimed.mcpServers;
   const mcpEndpoints = stepMcpEndpoints(

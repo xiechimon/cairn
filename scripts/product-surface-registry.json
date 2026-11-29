@@ -417,6 +417,16 @@
       "type": "setting",
       "key": "putTopModelsBodySchema.updatedAt",
       "userScenario": "Nothing to set: the Settings list sends the version it loaded with every save, so a model the Coordinator added in chat is never overwritten by a page that was already open."
+    },
+    {
+      "type": "env-var",
+      "key": "CAIRN_EXPERIMENT_POLICY",
+      "userScenario": "An operator points the test host at one validated prompt bundle so both the Coordinator and its runners run the experiment's candidate policy; unset means the shipped prompts."
+    },
+    {
+      "type": "env-var",
+      "key": "CAIRN_EXPERIMENT_ATTEST_DIR",
+      "userScenario": "An operator's bench controller collects the digest each Cairn process loaded, proving the Coordinator and runner ran the same candidate policy."
     }
   ]
 }

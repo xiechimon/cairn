@@ -1,4 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
+import {
+  applyPolicyAppendix,
+  type LoadedPolicy,
+  loadExperimentPolicy,
+} from '@cairn/shared/experiment-policy';
 import type {
   ActiveRun,
   AgentRecord,
@@ -2702,6 +2707,13 @@ export function composeChiefSystemPrompt(
   return buildChiefSystemPrompt(deps, teamId, threadId).text;
 }
 
+export function withCoordinatorPolicy(
+  prompt: string,
+  policy: LoadedPolicy | null = loadExperimentPolicy({ role: 'coordinator' }),
+): string {
+  return applyPolicyAppendix(prompt, policy?.policy.coordinatorAppendix) ?? prompt;
+}
+
 export function chiefClaimContext(
   deps: ChiefResourceDeps,
   threadId: string,
@@ -2716,7 +2728,7 @@ export function chiefClaimContext(
   if (!threadRow) return null;
   const prompt = buildChiefSystemPrompt(deps, threadRow.teamId, threadId);
   return {
-    systemPrompt: prompt.text,
+    systemPrompt: withCoordinatorPolicy(prompt.text),
     memoryIds: prompt.memoryIds,
     memoriesOmitted: prompt.memoriesOmitted,
     sessionId: threadRow.sessionId !== '' ? threadRow.sessionId : null,

@@ -2,6 +2,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ClaimedStep, WorkspaceHookNoteData } from '@cairn/shared';
 import {
+  applyPolicyAppendix,
+  EXPERIMENT_POLICY_ENV,
+  type LoadedPolicy,
+  loadExperimentPolicy,
+} from '@cairn/shared/experiment-policy';
+import {
   appendAnswers,
   appendBlockerHandoff,
   appendConfirmedPlanNote,
@@ -141,6 +147,26 @@ export function taskMetaOpts(
       ...(todo.meta !== undefined ? { meta: todo.meta } : {}),
     },
   };
+}
+
+/**
+ * The runner role reads the same validated bundle as the Coordinator and
+ * appends its runner text. Without a bundle the base prompt is returned
+ * untouched, which is the default the shipped product runs.
+ */
+export function withRunnerPolicy(
+  prompt: string | undefined,
+  policy: LoadedPolicy | null = loadRunnerPolicy(),
+): string | undefined {
+  return applyPolicyAppendix(prompt, policy?.policy.runnerAppendix);
+}
+
+function loadRunnerPolicy(): LoadedPolicy | null {
+  return loadExperimentPolicy({ role: 'runner' });
+}
+
+export function runnerPolicyConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env[EXPERIMENT_POLICY_ENV]?.trim() ?? '') !== '';
 }
 
 export function composeWorkerSystemPrompt(
