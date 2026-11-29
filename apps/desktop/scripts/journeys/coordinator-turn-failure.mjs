@@ -36,6 +36,10 @@ async function openRunTrace(window, mode, evidenceDir) {
   await view.waitFor({ timeout: 30_000 });
   const failure = window.getByTestId('run-trace-inspector');
   await failure.waitFor({ timeout: 30_000 });
+  await failure
+    .getByText(/Failed to fetch team settings/)
+    .first()
+    .waitFor({ timeout: 30_000 });
   assert.match(
     await failure.innerText(),
     /Failed to fetch team settings/,

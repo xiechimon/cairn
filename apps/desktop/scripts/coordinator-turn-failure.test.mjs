@@ -47,6 +47,7 @@ test('coordinatorTurnFailure walks the trace tab in place and waits for persiste
             ? 'Error model_error "Failed to fetch team settings"'
             : '',
         getAttribute: async () => 'true',
+        getByText: () => ({ first: () => ({ waitFor: async () => {} }) }),
         click: async () => {
           if (testId === 'run-trace-link') {
             events.push('trace-opened');
