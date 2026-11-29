@@ -23,6 +23,7 @@ import {
   isActivePreflightRun,
   MAX_CONCURRENT_PREFLIGHT_RUNS,
   PREFLIGHT_PUSH_POOL,
+  PREFLIGHT_RUN_APPEARANCE_TIMEOUT_MS,
   parsePreflightArgs,
   preflightCapacityDecision,
   preflightRef,
@@ -30,6 +31,7 @@ import {
   runFastGateBeforePush,
   upsertPreflightReason,
   waitForPreflightCapacity,
+  waitForPreflightRun,
   watchVerdict,
   withPreflightAdmission,
 } from './preflight.mjs';
@@ -175,20 +177,36 @@ test('the verdict comes from the run conclusion, never from a failed watch', () 
 test('the pre-flight ref and run lookup are lane-scoped', () => {
   assert.equal(preflightRef('mac/wt'), 'refs/heads/preflight/mac/wt');
   const ci = {
+    id: 1,
     name: 'ci',
+    path: '.github/workflows/ci.yml',
     head_sha: 'S',
     head_branch: 'preflight/mac/wt',
     html_url: 'https://example/run/1',
   };
   assert.equal(
     preflightRun(
-      [{ name: 'ci', head_sha: 'S', head_branch: 'queue/main' }, ci],
+      [
+        { name: 'ci', path: '.github/workflows/ci.yml', head_sha: 'S', head_branch: 'queue/main' },
+        ci,
+      ],
       'S',
       'preflight/mac/wt',
     ),
     ci,
   );
   assert.equal(preflightRun([ci], 'S', 'preflight/other/wt'), null);
+  assert.equal(preflightRun([{ ...ci, head_sha: 'other' }], 'S', 'preflight/mac/wt'), null);
+  const customNamedCi = { ...ci, name: 'fix: a commit title used as the run name' };
+  assert.equal(preflightRun([customNamedCi], 'S', 'preflight/mac/wt'), customNamedCi);
+  assert.equal(
+    preflightRun([{ ...ci, path: '.github/workflows/other.yml' }], 'S', 'preflight/mac/wt'),
+    null,
+  );
+  assert.equal(
+    preflightRun([ci], 'S', 'preflight/mac/wt', { priorRunIds: new Set([ci.id]) }),
+    null,
+  );
   assert.equal(preflightRun([], 'S', 'preflight/mac/wt'), null);
 });
 
@@ -333,7 +351,7 @@ if (process.env.STUB_QUEUE && args.some((a) => a.includes('head_sha='))) {
 if (process.env.STUB_QUEUE && args.some((a) => a.endsWith('/dispatches'))) {
   git('push', '-q', '--no-follow-tags', 'origin', 'HEAD:refs/heads/main');
 }
-console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workflow_runs: [{ id: 1, name: 'ci', head_sha: sha, head_branch: branch, html_url: 'https://example/run/1', status: 'completed', conclusion: 'success' }] }));
+console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workflow_runs: [{ id: 1, name: 'ci', path: '.github/workflows/ci.yml', head_sha: sha, head_branch: branch, html_url: 'https://example/run/1', status: 'completed', conclusion: 'success' }] }));
 `,
     );
     chmodSync(ghStub, 0o755);
@@ -699,6 +717,7 @@ test('a new preflight push cancels only older runs and leaves newer runs on the 
   const run = (id, patch) => ({
     id,
     name: 'ci',
+    path: '.github/workflows/ci.yml',
     status: 'in_progress',
     head_branch: 'preflight/host/lane',
     head_sha: 'a'.repeat(40),
@@ -750,6 +769,7 @@ test('a superseded run whose sha is already queued keeps running', () => {
   const run = (id, head_sha) => ({
     id,
     name: 'ci',
+    path: '.github/workflows/ci.yml',
     status: 'in_progress',
     head_branch: 'preflight/host/lane',
     head_sha,
@@ -770,6 +790,7 @@ test('a sha queued after the lane started waiting is still protected when old ru
   const run = (id, head_sha) => ({
     id,
     name: 'ci',
+    path: '.github/workflows/ci.yml',
     status: 'in_progress',
     head_branch: 'preflight/host/lane',
     head_sha,
@@ -803,6 +824,7 @@ test('an unreadable queue cancels nothing', () => {
         {
           id: 1,
           name: 'ci',
+          path: '.github/workflows/ci.yml',
           status: 'in_progress',
           head_branch: 'preflight/host/lane',
           head_sha: 'a'.repeat(40),
@@ -816,7 +838,13 @@ test('an unreadable queue cancels nothing', () => {
 });
 
 test('runs this push is about to replace do not count against the preflight cap', () => {
-  const run = (id, head_branch) => ({ id, name: 'ci', status: 'in_progress', head_branch });
+  const run = (id, head_branch) => ({
+    id,
+    name: 'ci',
+    path: '.github/workflows/ci.yml',
+    status: 'in_progress',
+    head_branch,
+  });
   const verdict = waitForPreflightCapacity({
     repo: 'xiechimon/cairn',
     gh: () => ({
@@ -926,6 +954,136 @@ test('preflight --stamp-only stamps Lane trailer and exits 0 without running fas
     const body = git(['log', '-1', '--format=%B']);
     assert.match(body, /^Lane: m-[0-9a-f]{8}\/work$/m);
     assert.equal(git(['ls-remote', 'origin', 'refs/heads/preflight/*']), '');
+  } finally {
+    releaseTestTempDir(root);
+  }
+});
+
+test('waitForPreflightRun retries lookup failures and stops at its deadline without oversleeping', () => {
+  assert.equal(PREFLIGHT_RUN_APPEARANCE_TIMEOUT_MS, 300_000);
+  const run = { id: 1 };
+  const logs = [];
+  const immediate = waitForPreflightRun({
+    readRun: () => run,
+    sleep: () => assert.fail('an immediately visible run must not sleep'),
+    now: () => 1_000,
+    log: (message) => logs.push(message),
+  });
+  assert.deepEqual(immediate, { run, elapsedMs: 0 });
+  assert.deepEqual(logs, ['[preflight] ci run appeared after 0.0s']);
+
+  let now = 0;
+  let calls = 0;
+  const sleeps = [];
+  const retried = waitForPreflightRun({
+    readRun: () => {
+      calls += 1;
+      if (calls < 3) throw new Error('temporary gh failure');
+      return run;
+    },
+    sleep: (seconds) => {
+      sleeps.push(seconds);
+      now += seconds * 1_000;
+    },
+    now: () => now,
+    timeoutMs: 20_000,
+    log: () => {},
+  });
+  assert.deepEqual(retried, { run, elapsedMs: 10_000 });
+  assert.equal(calls, 3);
+  assert.deepEqual(sleeps, [5, 5]);
+
+  now = 0;
+  calls = 0;
+  sleeps.length = 0;
+  const timedOut = waitForPreflightRun({
+    readRun: () => {
+      calls += 1;
+      return null;
+    },
+    sleep: (seconds) => {
+      sleeps.push(seconds);
+      now += seconds * 1_000;
+    },
+    now: () => now,
+    timeoutMs: 12_000,
+    log: () => {},
+  });
+  assert.deepEqual(timedOut, { run: null, elapsedMs: 12_000 });
+  assert.equal(calls, 4);
+  assert.deepEqual(sleeps, [5, 5, 2]);
+});
+
+test('preflight waits for a ci run that first appears on the thirteenth poll', () => {
+  const root = makeTestTempDir('preflight-run-delay-');
+  const bare = join(root, 'origin.git');
+  const work = join(root, 'work');
+  const bin = join(root, 'bin');
+  const home = join(root, 'home');
+  const pollsFile = join(root, 'run-polls');
+  try {
+    mkdirSync(bare, { recursive: true });
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(home, { recursive: true });
+    execFileSync('git', ['init', '--bare', '-b', 'main', bare], { encoding: 'utf8' });
+    execFileSync('git', ['clone', bare, work], { encoding: 'utf8' });
+    const gitEnv = {
+      ...process.env,
+      NODE_TEST_CONTEXT: undefined,
+      HOME: home,
+      PATH: `${bin}:${process.env.PATH}`,
+      GIT_AUTHOR_NAME: 'xiechimon',
+      GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
+      GIT_COMMITTER_NAME: 'xiechimon',
+      GIT_COMMITTER_EMAIL: '157263579+xiechimon@users.noreply.github.com',
+      CAIRN_PREFLIGHT_GATE_WRAPPER: '',
+      CAIRN_HEAVY_SLOTS_DIR: join(root, 'slots'),
+    };
+    const git = (args) =>
+      execFileSync('git', args, { cwd: work, encoding: 'utf8', env: gitEnv }).trim();
+    mkdirSync(join(work, 'scripts/ops'), { recursive: true });
+    writeFileSync(join(work, 'scripts/ops/preflight-fast-gate.mjs'), '');
+    git(['add', 'scripts/ops/preflight-fast-gate.mjs']);
+    git(['commit', '--quiet', '-m', 'chore: base']);
+    git(['push', '--quiet', '-u', 'origin', 'main']);
+    git(['checkout', '--quiet', '-b', 'feat']);
+    writeFileSync(join(work, 'fix.txt'), 'fix\n');
+    git(['add', 'fix.txt']);
+    git(['commit', '--quiet', '-m', 'fix: wait for delayed ci run']);
+
+    writeFileSync(pollsFile, '0');
+    writeFileSync(
+      join(bin, 'gh'),
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const url = args.find((arg) => arg.startsWith('repos/')) || '';
+if (url.includes('status=') || url.includes('workflows/ci.yml/runs')) {
+  console.log(JSON.stringify({ workflow_runs: [] }));
+} else if (url.includes('head_sha=')) {
+  const pollsFile = ${JSON.stringify(pollsFile)};
+  const polls = Number(fs.readFileSync(pollsFile, 'utf8')) + 1;
+  fs.writeFileSync(pollsFile, String(polls));
+  const sha = (url.match(/head_sha=([0-9a-f]+)/) || [])[1] || '';
+  const id = fs.readFileSync(process.env.HOME + '/.config/cairn-dev/lane-machine-id', 'utf8').trim();
+  const run = { id: 1, name: 'fix: delayed ci run', path: '.github/workflows/ci.yml', head_sha: sha, head_branch: 'preflight/' + id + '/work', status: 'completed', conclusion: 'success', html_url: 'https://example/run/1' };
+  console.log(JSON.stringify({ workflow_runs: polls >= 13 ? [run] : [] }));
+} else {
+  console.log('{}');
+}
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+
+    const result = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL('./preflight.mjs', import.meta.url))],
+      { cwd: work, encoding: 'utf8', env: gitEnv },
+    );
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.equal(readFileSync(pollsFile, 'utf8'), '13');
+    assert.match(result.stdout, /ci run appeared after \d+(?:\.\d+)?s/);
   } finally {
     releaseTestTempDir(root);
   }
@@ -1104,7 +1262,7 @@ if (apiUrl.includes('status=')) {
 } else if (apiUrl.includes('head_sha=')) {
   const sha = (apiUrl.match(/head_sha=([0-9a-f]+)/) || [])[1] || '';
   const conclusion = process.env.STUB_CONCLUSION || 'success';
-  const entry = { id: 100 + runs.length, name: 'ci', head_sha: sha, head_branch: branch, status: 'completed', conclusion, html_url: 'https://example/run/' + (100 + runs.length) };
+  const entry = { id: 100 + runs.length, name: 'ci', path: '.github/workflows/ci.yml', head_sha: sha, head_branch: branch, status: 'completed', conclusion, html_url: 'https://example/run/' + (100 + runs.length) };
   runs.unshift(entry);
   fs.writeFileSync(runsFile, JSON.stringify(runs));
   console.log(JSON.stringify({ workflow_runs: [entry] }));
@@ -1190,6 +1348,7 @@ if (apiUrl.includes('status=')) {
     currentRuns.unshift({
       id: 999,
       name: 'ci',
+      path: '.github/workflows/ci.yml',
       head_sha: '0'.repeat(40),
       head_branch: `preflight/${id}/work`,
       status: 'completed',
@@ -1275,7 +1434,7 @@ if (apiUrl.includes('status=')) {
   console.log(JSON.stringify([{ check_runs }]));
 } else if (apiUrl.includes('head_sha=')) {
   const sha = (apiUrl.match(/head_sha=([0-9a-f]+)/) || [])[1] || '';
-  console.log(JSON.stringify({ workflow_runs: [{ id: 101, name: 'ci', head_sha: sha, head_branch: branch, status: 'completed', conclusion: 'success', html_url: 'https://example/run/101' }] }));
+  console.log(JSON.stringify({ workflow_runs: [{ id: 101, name: 'ci', path: '.github/workflows/ci.yml', head_sha: sha, head_branch: branch, status: 'completed', conclusion: 'success', html_url: 'https://example/run/101' }] }));
 } else if (apiUrl.endsWith('/dispatches')) {
   gitOut('push', '-q', '--no-follow-tags', 'origin', 'HEAD:refs/heads/main');
   console.log('{}');
@@ -1587,9 +1746,9 @@ const sha1 = ${JSON.stringify(sha1)};
 const sha2 = ${JSON.stringify(sha2)};
 const ref1 = ${JSON.stringify(ref1)};
 const ref2 = ${JSON.stringify(ref2)};
-const staleRun = { id: 50, name: 'ci', head_sha: sha1, head_branch: ref1, status: 'completed', conclusion: 'failure', html_url: 'https://example/run/50' };
-const newRun1 = { id: 201, name: 'ci', head_sha: sha1, head_branch: ref1, status: 'in_progress', html_url: 'https://example/run/201' };
-const newRun2 = { id: 202, name: 'ci', head_sha: sha2, head_branch: ref2, status: 'in_progress', html_url: 'https://example/run/202' };
+const staleRun = { id: 50, name: 'ci', path: '.github/workflows/ci.yml', head_sha: sha1, head_branch: ref1, status: 'completed', conclusion: 'failure', html_url: 'https://example/run/50' };
+const newRun1 = { id: 201, name: 'ci', path: '.github/workflows/ci.yml', head_sha: sha1, head_branch: ref1, status: 'in_progress', html_url: 'https://example/run/201' };
+const newRun2 = { id: 202, name: 'ci', path: '.github/workflows/ci.yml', head_sha: sha2, head_branch: ref2, status: 'in_progress', html_url: 'https://example/run/202' };
 const visible = existsSync(${JSON.stringify(readyFile)});
 if (url.includes('status=')) {
   console.log(JSON.stringify({ workflow_runs: visible ? [newRun1] : [] }));
@@ -1816,7 +1975,7 @@ if (args[0] === 'run' && args[1] === 'view' && args.includes('--log-failed')) {
   let entry = runs.find((r) => r.head_sha === sha);
   if (!entry) {
     const conclusion = process.env.STUB_CONCLUSION || 'success';
-    entry = { id: 300 + runs.length, name: 'ci', head_sha: sha, head_branch: branch, status: 'completed', conclusion, html_url: 'https://example/run/' + (300 + runs.length) };
+    entry = { id: 300 + runs.length, name: 'ci', path: '.github/workflows/ci.yml', head_sha: sha, head_branch: branch, status: 'completed', conclusion, html_url: 'https://example/run/' + (300 + runs.length) };
     runs.unshift(entry);
     fs.writeFileSync(runsFile, JSON.stringify(runs));
   }

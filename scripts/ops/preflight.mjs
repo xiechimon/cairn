@@ -11,6 +11,7 @@ import { ENQUEUE_PREFIX, TRY_PREFIX } from './speculative-queue.mjs';
 export { parsePreflightArgs };
 
 const REASON_TRAILER = 'Preflight-Reason';
+const CI_WORKFLOW_PATH = '.github/workflows/ci.yml';
 
 export function extractCommitReason(message) {
   const match = /^Preflight-Reason:\s*(.+)$/im.exec(message ?? '');
@@ -107,12 +108,39 @@ export function preflightRun(runs, sha, ref, { priorRunIds = null } = {}) {
   return (
     runs.find(
       (run) =>
-        run.name === 'ci' &&
+        run.path === CI_WORKFLOW_PATH &&
         run.head_sha === sha &&
         run.head_branch === ref &&
         !priorRunIds?.has(run.id),
     ) ?? null
   );
+}
+
+export const PREFLIGHT_RUN_APPEARANCE_TIMEOUT_MS = 5 * 60_000;
+
+export function waitForPreflightRun({
+  readRun,
+  sleep,
+  log = console.log,
+  pollSeconds = 5,
+  timeoutMs = PREFLIGHT_RUN_APPEARANCE_TIMEOUT_MS,
+  now = () => Date.now(),
+}) {
+  const startedAt = now();
+  for (;;) {
+    let run = null;
+    try {
+      run = readRun();
+    } catch {}
+    const elapsedMs = Math.max(0, now() - startedAt);
+    if (run) {
+      log(`[preflight] ci run appeared after ${(elapsedMs / 1000).toFixed(1)}s`);
+      return { run, elapsedMs };
+    }
+    if (elapsedMs >= timeoutMs) return { run: null, elapsedMs };
+    const sleepMs = Math.min(pollSeconds * 1000, timeoutMs - elapsedMs);
+    sleep(sleepMs / 1000);
+  }
 }
 
 const WORKSPACE_PACKAGE_DIRS = {
@@ -279,11 +307,13 @@ export function cancelSupersededRuns({
   }
   const anchor =
     currentRun ??
-    runs.find((run) => run.name === 'ci' && run.head_branch === ref && run.head_sha === sha) ??
+    runs.find(
+      (run) => run.path === CI_WORKFLOW_PATH && run.head_branch === ref && run.head_sha === sha,
+    ) ??
     null;
   const active = runs.filter(
     (run) =>
-      run.name === 'ci' &&
+      run.path === CI_WORKFLOW_PATH &&
       run.head_branch === ref &&
       run.head_sha !== sha &&
       isActivePreflightRun(run),
@@ -460,7 +490,9 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
           'api',
           `repos/${repo}/actions/workflows/ci.yml/runs?branch=${encodeURIComponent(ref)}&per_page=20`,
         ])?.workflow_runs ?? [];
-      const matched = runs.find((entry) => entry.name === 'ci' && entry.head_sha === lastEntry.sha);
+      const matched = runs.find(
+        (entry) => entry.path === CI_WORKFLOW_PATH && entry.head_sha === lastEntry.sha,
+      );
       if (matched?.conclusion) previousConclusion = matched.conclusion;
       if (matched?.id !== undefined) lastFailedRunId = matched.id;
     } catch {}
@@ -612,7 +644,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
         existing
           .filter(
             (entry) =>
-              entry.name === 'ci' &&
+              entry.path === CI_WORKFLOW_PATH &&
               entry.head_sha === sha &&
               entry.head_branch === ref &&
               entry.id !== undefined,
@@ -635,23 +667,18 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     console.log(`[preflight] pushed ${sha.slice(0, 9)} to ${preflightRef(lane)}`);
     history[historyKey] = recordedEntries;
     writePreflightHistory(historyPath, history);
-    let run = null;
-    for (let attempt = 0; attempt < 12; attempt++) {
-      try {
-        run = readRun(priorRunIds);
-      } catch {
-        run = null;
-      }
-      if (run) break;
-      sleep(5);
-    }
+    const appearance = waitForPreflightRun({
+      readRun: () => readRun(priorRunIds),
+      sleep,
+    });
+    const { run } = appearance;
     if (!run) {
       return {
         ok: false,
         exitCode: 1,
         error:
           movedHeadError(`${sha.slice(0, 9)} was pushed`) ??
-          '[preflight] could not read the run: the ci run did not appear; check that the ci workflow is enabled',
+          `[preflight] could not read the run: the ci run did not appear after ${(appearance.elapsedMs / 1000).toFixed(1)}s; check that the ci workflow is enabled`,
       };
     }
     return { ok: true, run };
