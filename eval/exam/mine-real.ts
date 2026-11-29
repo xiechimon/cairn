@@ -142,13 +142,14 @@ export function scan(options: { ref?: string; since?: string; limit?: number } =
     '--grep=^fix(',
     `-n`,
     String(limit * 2),
-    '--format=%H%x00%ad%x00%s%x00%b%x1e',
+    '--format=%H%x09%ad%x09%s',
     '--date=short',
     ref,
   ]);
   const candidates: Candidate[] = [];
-  for (const record of raw.split('\x1e')) {
-    const [fixCommit, date, subject, body] = record.split('\x00');
+  for (const line of raw.split('\n')) {
+    const [fixCommit, date, ...subjectParts] = line.split('\t');
+    const subject = subjectParts.join('\t');
     if (!fixCommit || !date || !subject) continue;
     if (SECURITY_SUBJECT_RE.test(subject)) continue;
     const parentCommit = parentOfCommit(REPO_ROOT, fixCommit);
@@ -185,7 +186,7 @@ export function scan(options: { ref?: string; since?: string; limit?: number } =
       parentCommit,
       date,
       subject,
-      body: body.trim(),
+      body: git(['show', '-s', '--format=%b', fixCommit]).trim(),
       area,
       surface,
       difficulty,
