@@ -97,7 +97,7 @@ export function gradeScript(family: RepoFamily, variant: 'parent' | 'oracle'): s
     ...(variant === 'oracle' ? oracle : []),
     `cp -r ${CASE_DIR}/tests/. ${APP_DIR}/`,
     `cd ${APP_DIR}`,
-    `timeout ${GRADE_TIMEOUT_SECONDS} pnpm exec vitest run --maxWorkers=1 --reporter=dot ${tests}`,
+    `timeout ${GRADE_TIMEOUT_SECONDS} ${family.testCommand} ${tests}`,
   ].join('\n');
 }
 
