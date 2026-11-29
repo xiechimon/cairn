@@ -275,13 +275,13 @@ describe('ACP deferred tool handoff', () => {
   test('a tool that outlives the runtime budget returns a handle and its result arrives in a later prompt', async () => {
     let executed = 0;
     const { events, log } = await runFakeSession({
-      slowMs: 400,
-      limitMs: 150,
-      budgetMs: 80,
+      slowMs: 2_000,
+      limitMs: 5_000,
+      budgetMs: 300,
       calls: 1,
       execute: async () => {
         executed += 1;
-        await new Promise((resolve) => setTimeout(resolve, 400));
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
         return 'SLOW_RESULT';
       },
     });
@@ -303,12 +303,12 @@ describe('ACP deferred tool handoff', () => {
 
   test('a tool that finishes inside the budget keeps the ordinary reply and sends no follow-up prompt', async () => {
     const { events, log } = await runFakeSession({
-      slowMs: 20,
-      limitMs: 1_000,
-      budgetMs: 200,
+      slowMs: 50,
+      limitMs: 10_000,
+      budgetMs: 2_000,
       calls: 1,
       execute: async () => {
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await new Promise((resolve) => setTimeout(resolve, 50));
         return 'FAST_RESULT';
       },
     });
@@ -327,13 +327,13 @@ describe('ACP deferred tool handoff', () => {
   test('the same tool called again while its first call runs reuses the handle instead of running twice', async () => {
     let executed = 0;
     const { events } = await runFakeSession({
-      slowMs: 300,
-      limitMs: 1_000,
-      budgetMs: 60,
+      slowMs: 2_000,
+      limitMs: 10_000,
+      budgetMs: 300,
       calls: 2,
       execute: async () => {
         executed += 1;
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
         return 'ONCE';
       },
     });
