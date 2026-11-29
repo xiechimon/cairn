@@ -41,3 +41,12 @@ the client already knows how to ask for.
 | Server dies without a close frame (crash, power cut) | Banner after 3s and a failed dial, as today | `apps/web/test/stream-reconnect.test.ts` | this change |
 | A restart that drags past a minute | Long-outage banner, so a stuck restart still reaches the user | `apps/web/test/stream-reconnect.test.ts` | this change |
 | Server stays down for hours | Backoff climbs to 30s while the device has no network | `apps/web/test/stream-reconnect.test.ts` | this change |
+
+## Measured on the mini, 2026-11-29
+
+| Situation | Before | After |
+|---|---|---|
+| Server restarted (bootout + bootstrap, the deploy's path) | Client reconnect 10.2s and 26.6s after the drop; the port was unreachable 2.8–9.7s per deploy | Client reconnect 0.6s after the server answered; the port is unreachable 1.7s (teardown steps run side by side) |
+| Network dropped for 20s | Page looked connected for 15.6s while every send failed | The offline signal replaces the stream at once; the reconnect lands within 2.7s of the network returning |
+| Host busy enough that one ping arrives 18.6s late | Healthy stream torn down, banner shown | Stream survives (one missed 10s ping) |
+| 315 server restarts in 72h (285 from deploys) | A banner for every one of them | Planned restarts are silent; 21.5% of deploys ship an unchanged artifact and could skip the restart entirely (follow-up) |
