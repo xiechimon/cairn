@@ -174,7 +174,7 @@ final class TrayMenu: NSObject, NSMenuDelegate {
     case .header:
       if entry.reading != nil {
         let header = MachineHeader(entry)
-        let item = NSMenuItem(title: entry.title ?? "", action: nil, keyEquivalent: "")
+        let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         item.isEnabled = false
         item.view = header
         item.setAccessibilityLabel(header.spokenLabel)
@@ -225,10 +225,11 @@ final class TrayMenu: NSObject, NSMenuDelegate {
     item.isEnabled = entry.kind == .command || entry.open != nil
     item.image = image(for: entry)
     if item.image != nil { showImage(item) }
-    item.attributedTitle = nil
-    item.title = line(title, entry.status)
-    if entry.isWarning, entry.status != nil { paintStatus(item, status: entry.status!) }
-    item.toolTip = entry.tip
+    if entry.kind == .command {
+      item.attributedTitle = nil
+      item.title = line(title, entry.status)
+      item.toolTip = entry.tip
+    }
     item.setAccessibilityLabel([title, entry.status, entry.tip].compactMap { $0 }.joined(separator: ", "))
   }
 
@@ -270,7 +271,7 @@ final class TrayMenu: NSObject, NSMenuDelegate {
   }
 
   private func fitRows() {
-    let rows = model.items.filter { $0.kind == .row && ($0.title ?? "").isEmpty == false }
+    let rows = model.items.filter { $0.kind == .row }
     guard !rows.isEmpty else { return }
     let ruler = NSMenu()
     ruler.autoenablesItems = false
@@ -306,21 +307,20 @@ final class TrayMenu: NSObject, NSMenuDelegate {
       guard let item = items[entry.id] else { continue }
       let title = entry.title ?? ""
       let full = line(title, entry.status)
-      var shown = full
-      var shownStatus: String?
-      if let status = entry.status, !status.isEmpty {
+      let shown: String
+      var shownStatus = entry.status
+      if let status = entry.status, !status.isEmpty, !title.isEmpty {
         let head = longestFit(title, keeping: Self.readableTitle) { "\($0) · \(status)" }
         let tail = longestFit(status, keeping: 0) { "\(head) · \($0)" }
         shown = "\(head) · \(tail)"
         shownStatus = tail
       } else {
-        shown = longestFit(title, keeping: 0) { $0 }
+        shown = longestFit(full, keeping: 0) { $0 }
       }
-      guard shown != full else { continue }
       item.attributedTitle = nil
       item.title = shown
-      if entry.isWarning, let shownStatus { paintStatus(item, status: shownStatus) }
-      item.toolTip = [full, entry.tip].compactMap { $0 }.joined(separator: "\n")
+      if entry.isWarning, let shownStatus, !shownStatus.isEmpty { paintStatus(item, status: shownStatus) }
+      item.toolTip = shown == full ? entry.tip : [full, entry.tip].compactMap { $0 }.joined(separator: "\n")
     }
   }
 
