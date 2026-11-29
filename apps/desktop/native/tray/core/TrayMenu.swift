@@ -423,6 +423,7 @@ final class TrayMenu: NSObject, NSMenuDelegate {
 
   func menuWillOpen(_ menu: NSMenu) {
     isOpen = true
+    for item in menu.items { item.view?.frame.size.width = BigButton.menuWidth }
     setExpanded(nil)
     send(.opened)
   }
