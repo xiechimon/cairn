@@ -44,13 +44,28 @@ export function toQuotaWait(row: QuotaWaitRow, modelId: string | null = null): Q
   };
 }
 
-function probeWindowMs(retryAfterMs: number | null | undefined, attempts: number): number {
+function statedResumeMs(retryAfterMs: number | null | undefined, attempts: number): number {
   const backoff = Math.min(QUOTA_PROBE_BASE_MS * 2 ** (attempts - 1), QUOTA_PROBE_MAX_MS);
   if (retryAfterMs != null && Number.isFinite(retryAfterMs) && retryAfterMs > 0) {
-    const bounded = Math.min(retryAfterMs, QUOTA_RESUME_MAX_MS);
-    return attempts > 1 ? Math.max(bounded, backoff) : bounded;
+    const stated = Math.min(retryAfterMs, QUOTA_RESUME_MAX_MS);
+    return attempts > 1 ? Math.max(stated, backoff) : stated;
   }
   return backoff;
+}
+
+function probeWindowMs(
+  kind: QuotaWaitRow['kind'],
+  retryAfterMs: number | null | undefined,
+  attempts: number,
+): number {
+  const backoff = Math.min(QUOTA_PROBE_BASE_MS * 2 ** (attempts - 1), QUOTA_PROBE_MAX_MS);
+  if (retryAfterMs == null || !Number.isFinite(retryAfterMs) || retryAfterMs <= 0) return backoff;
+  const stated = Math.min(retryAfterMs, QUOTA_RESUME_MAX_MS);
+  return kind === 'capacity' ? stated : Math.min(stated, backoff);
+}
+
+function probeDueAt(block: QuotaWaitRow): number {
+  return block.lastAt + probeWindowMs(block.kind, block.retryAfterMs, block.attempts);
 }
 
 export function publishStepRow(deps: Pick<QuotaWaitDeps, 'db' | 'convHub'>, row: StepRow): void {
@@ -87,7 +102,7 @@ export function applyQuotaWaitStep(deps: QuotaWaitDeps, stepRow: StepRow, block:
       firstSeenAt: sameLane ? prev.firstSeenAt : now,
       lastAt: now,
       attempts,
-      probeAt: now + probeWindowMs(block.retryAfterMs, attempts),
+      probeAt: now + statedResumeMs(block.retryAfterMs, attempts),
     };
     const winner = tx
       .update(step)
@@ -128,8 +143,9 @@ export function sweepQuotaWaitSteps(deps: QuotaWaitDeps, now: number = nowMs()):
   let released = 0;
   for (const row of rows) {
     const quota = readQuota(deps.db, row.id);
-    if (quota.quotaBlock?.source === 'subscription_policy') continue;
-    if ((quota.quotaBlock?.probeAt ?? 0) > now) continue;
+    const block = quota.quotaBlock;
+    if (block == null || block.source === 'subscription_policy') continue;
+    if (probeDueAt(block) > now) continue;
     const task = deps.db
       .select({ sourceKind: todo.sourceKind })
       .from(build)

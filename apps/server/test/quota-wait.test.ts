@@ -225,7 +225,7 @@ describe('quota hold (#1261)', () => {
     expect(row?.quotaWait == null).toBe(true);
   });
 
-  test('W7: a provider-stated resume time drives the probe, not the 30-minute cap', async () => {
+  test('W7: a provider-stated resume time is kept as the row’s stated date', async () => {
     const w = await setupWorld();
     await startBuild(w);
     const { stepId } = await claim(w);
@@ -240,6 +240,80 @@ describe('quota hold (#1261)', () => {
     const block = stepRow.quotaBlock as { probeAt: number; lastAt: number; retryAfterMs?: number };
     expect(block.retryAfterMs).toBe(sevenDays);
     expect(block.probeAt - block.lastAt).toBe(sevenDays);
+  });
+
+  test('W10: a wait whose stated resume is weeks away still re-probes within a minute and resumes', async () => {
+    const w = await setupWorld();
+    await startBuild(w);
+    const { stepId } = await claim(w);
+    const sevenDays = 7 * 24 * 3_600_000;
+    await done(w, stepId, {
+      status: 'failed',
+      errorMessage: '近 7 天免费额度已用完，预计12月5日 04:20 恢复。',
+      quotaBlock: { ...QUOTA_BLOCK, retryAfterMs: sevenDays },
+    });
+    const block = readStepFixture(w.s.db, stepId)!.quotaBlock as {
+      lastAt: number;
+      probeAt: number;
+    };
+    expect(block.probeAt - block.lastAt).toBe(sevenDays);
+    expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + 30_000)).toBe(0);
+    expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + 60_001)).toBe(1);
+    const resumed = readStepFixture(w.s.db, stepId)!;
+    expect(resumed.status).toBe('pending');
+    expect(resumed.machineId).toBeNull();
+  });
+
+  test('W11: a stated resume weeks away backs the probe off by doubling to a 30-minute cap', async () => {
+    const w = await setupWorld();
+    await startBuild(w);
+    const { stepId } = await claim(w);
+    const sevenDays = 7 * 24 * 3_600_000;
+    const notice = '近 7 天免费额度已用完，预计12月5日 04:20 恢复。';
+    await done(w, stepId, {
+      status: 'failed',
+      errorMessage: notice,
+      quotaBlock: { ...QUOTA_BLOCK, retryAfterMs: sevenDays },
+    });
+    const expected = [60_000, 120_000, 240_000, 480_000, 960_000, 1_800_000, 1_800_000];
+    for (const [round, window] of expected.entries()) {
+      const block = readStepFixture(w.s.db, stepId)!.quotaBlock as {
+        lastAt: number;
+        probeAt: number;
+        attempts: number;
+      };
+      expect({ round, attempts: block.attempts }).toEqual({ round, attempts: round + 1 });
+      expect(block.probeAt - block.lastAt).toBe(sevenDays);
+      expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + window - 1)).toBe(0);
+      expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + window)).toBe(1);
+      const { stepId: again } = await claim(w);
+      expect(again).toBe(stepId);
+      await done(w, stepId, {
+        status: 'failed',
+        errorMessage: notice,
+        quotaBlock: { ...QUOTA_BLOCK, retryAfterMs: sevenDays },
+      });
+    }
+  });
+
+  test('W12: a capacity wait keeps the provider’s retry-after instead of probing early', async () => {
+    const w = await setupWorld();
+    await startBuild(w);
+    const { stepId } = await claim(w);
+    const ninetyMin = 90 * 60_000;
+    await done(w, stepId, {
+      status: 'failed',
+      errorMessage: '429 Too Many Requests; Retry-After: 5400',
+      quotaBlock: { ...QUOTA_BLOCK, kind: 'capacity', retryAfterMs: ninetyMin },
+    });
+    const block = readStepFixture(w.s.db, stepId)!.quotaBlock as {
+      lastAt: number;
+      probeAt: number;
+    };
+    expect(block.probeAt - block.lastAt).toBe(ninetyMin);
+    expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + 60_000)).toBe(0);
+    expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + ninetyMin - 1)).toBe(0);
+    expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + ninetyMin)).toBe(1);
   });
 
   test('W8: a notice with no resume time keeps the exponential probe', async () => {
