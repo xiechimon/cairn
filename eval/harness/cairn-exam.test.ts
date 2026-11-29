@@ -5,11 +5,11 @@ import { describe, expect, test } from 'vitest';
 import { EXAM } from '../exam/index.js';
 import {
   CONFIRMATION_PAIRS,
+  type CommandRunner,
+  confirmationDraw,
   EXAM_POOLS,
   type Exam,
   type ExamFamily,
-  type CommandRunner,
-  confirmationDraw,
   examDigest,
   examFamily,
   examFromFamilies,
@@ -80,25 +80,37 @@ describe('bench exam', () => {
         ...Array.from({ length: 50 }, (_, i) =>
           family({
             id: `filler-${i}`,
-            module: { ...family().module, path: `src/filler-${i}.mjs`, fixed: `export const label = (s) => s + ${i};\n` },
+            module: {
+              ...family().module,
+              path: `src/filler-${i}.mjs`,
+              fixed: `export const label = (s) => s + ${i};\n`,
+            },
           }),
         ),
       ]),
     );
-    expect(issues.some((i) => i.familyId === 'second' && i.issue.includes('duplicate family body'))).toBe(true);
+    expect(
+      issues.some((i) => i.familyId === 'second' && i.issue.includes('duplicate family body')),
+    ).toBe(true);
   });
 
   test('a test that reaches a third-party package or the network is rejected before a start', () => {
     const networked = family({
       id: 'networked',
-      module: { ...family().module, fixed: "import http from 'node:http';\nexport const label = (s) => http.get(s);\n" },
+      module: {
+        ...family().module,
+        fixed: "import http from 'node:http';\nexport const label = (s) => http.get(s);\n",
+      },
     });
     const issues = staticIssues(examFromFamilies([networked]));
     expect(issues.some((i) => i.issue.includes('offline'))).toBe(true);
   });
 
   test('a request that names a tool instead of the goal is rejected', () => {
-    const toolish = family({ id: 'toolish', request: 'Use create_todo to file the capital letter problem.' });
+    const toolish = family({
+      id: 'toolish',
+      request: 'Use create_todo to file the capital letter problem.',
+    });
     const issues = staticIssues(examFromFamilies([toolish]));
     expect(issues.some((i) => i.issue.includes('names a tool'))).toBe(true);
   });
@@ -106,7 +118,8 @@ describe('bench exam', () => {
   test('an oracle that does not fix the reported behaviour is a validation failure', async () => {
     const broken = family({ id: 'broken-oracle' });
     const runner: CommandRunner = async (command, cwd) => {
-      if (cwd.endsWith('/fixed') && command.includes('behaviour')) return { status: 1, output: 'red' };
+      if (cwd.endsWith('/fixed') && command.includes('behaviour'))
+        return { status: 1, output: 'red' };
       return scriptedRunner(command, cwd);
     };
     const report = await validateExam(examFromFamilies([broken]), runner);

@@ -3,17 +3,16 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type CliModel, cliModelFromEnv, probeCliLauncher, runCliCase } from './cli-arm.js';
 import {
+  confirmationDraw,
   type Exam,
   type ExamFamily,
-  CONFIRMATION_PAIRS,
-  confirmationDraw,
   examDigest,
   materializeCase,
   preregisteredPower,
   runFamily,
   staticIssues,
 } from './exam.js';
-import { type Decision, type Pair, decide, discordance, powerAt } from './paired.js';
+import { type Decision, decide, discordance, type Pair, powerAt } from './paired.js';
 import { ReservationLedger } from './reserve.js';
 
 // Calibration answers one question before any search: on this exam, at the
@@ -61,6 +60,7 @@ export interface CalibrationResult {
     table: { pairs: number; discordance: number; candidateShare: number; power: number }[];
   };
   aa: Decision;
+  aaDiscordance: number;
   tokens: number;
   costUsd: number;
   launches: CalibrationLaunch[];
@@ -132,7 +132,7 @@ export async function calibrate(options: CalibrationOptions): Promise<Calibratio
   const round = options.round ?? 0;
   const draw = repeatDraw(exam, round);
   const scripted = options.scripted ?? true;
-  const model = scripted ? null : (options.model === undefined ? cliModelFromEnv() : options.model);
+  const model = scripted ? null : options.model === undefined ? cliModelFromEnv() : options.model;
   if (!scripted && model === null) throw new Error('eval: a real calibration needs an arm model');
   if (model !== null) {
     const unsupported = await probeCliLauncher(model);
@@ -192,81 +192,78 @@ export async function calibrate(options: CalibrationOptions): Promise<Calibratio
     }
   };
 
-  try {
-    const concurrency = Math.max(1, options.concurrency ?? 4);
-    const firstRuns = await pool(draw, concurrency, (family) => runCase(family, 'none'));
-    const secondRuns = await pool(draw, concurrency, (family) => runCase(family, 'none'));
-    const first = new Map(draw.map((f, i) => [f.id, firstRuns[i] as boolean]));
-    const second = new Map(draw.map((f, i) => [f.id, secondRuns[i] as boolean]));
-    const pairs = toPairs(first, second);
-    const aa = decide(pairs);
-    const noise = discordance(pairs);
-    const pre = exam.preregistration;
-    const gate = preregisteredPower(exam);
-    const table: CalibrationResult['power']['table'] = [];
-    for (const pairsCount of [24, 32, 40, 48]) {
-      for (const share of [0.65, 0.8]) {
-        table.push({
-          pairs: pairsCount,
-          discordance: pre.discordance,
-          candidateShare: share,
-          power: powerAt(pairsCount, pre.discordance, share, {
-            minEffect: pre.minEffect,
-            maxP: pre.maxP,
-          }),
-        });
-      }
-    }
-    let reach80: { pairs: number; power: number } | null = null;
-    for (let count = 24; count <= 200 && reach80 === null; count += 2) {
-      const power = powerAt(count, pre.discordance, pre.candidateShare, {
-        minEffect: pre.minEffect,
-        maxP: pre.maxP,
-      });
-      if (power >= POWER_THRESHOLD) reach80 = { pairs: count, power };
-    }
-    const snapshot = ledger.snapshot();
-    const tokenTotal = launches.reduce((s, l) => s + l.input + l.output + l.cacheRead, 0);
-    const cost = launches.reduce((s, l) => s + l.costUsd, 0);
-    const refused = ledger.snapshot().starts;
-    if (refused < launches.length) incomplete = 'the cap refused one or more starts';
-    const conclusion = scripted
-      ? 'Scripted arms carry no model noise; this run proves the exam, the cap and the power gate, not model behaviour.'
-      : `The approved model ran each case as its own agent through the pi runtime (${(model as CliModel).provider}/${(model as CliModel).modelId}); a separate grader took only the allowed patch and ran the hidden test.`;
-    return {
-      runId,
-      topic: 'harness-self-improve',
-      mode,
-      model: model === null ? 'scripted/oracle' : `${model.provider}/${model.modelId}`,
-      examDigest: digest,
-      examSize: exam.families.length,
-      startedAt,
-      finishedAt: new Date().toISOString(),
-      wallMs: snapshot.wallMs,
-      cap: CALIBRATION_CAP,
-      starts: snapshot.starts,
-      stopReason,
-      power: {
-        targetPoints: pre.targetPoints,
-        pairs: pre.confirmationPairs,
+  const concurrency = Math.max(1, options.concurrency ?? 4);
+  const firstRuns = await pool(draw, concurrency, (family) => runCase(family, 'none'));
+  const secondRuns = await pool(draw, concurrency, (family) => runCase(family, 'none'));
+  const first = new Map(draw.map((f, i) => [f.id, firstRuns[i] as boolean]));
+  const second = new Map(draw.map((f, i) => [f.id, secondRuns[i] as boolean]));
+  const pairs = toPairs(first, second);
+  const aa = decide(pairs);
+  const noise = discordance(pairs);
+  const pre = exam.preregistration;
+  const gate = preregisteredPower(exam);
+  const table: CalibrationResult['power']['table'] = [];
+  for (const pairsCount of [24, 32, 40, 48]) {
+    for (const share of [0.65, 0.8]) {
+      table.push({
+        pairs: pairsCount,
         discordance: pre.discordance,
-        candidateShare: pre.candidateShare,
-        power: gate,
-        threshold: POWER_THRESHOLD,
-        gate: gate >= POWER_THRESHOLD ? 'pass' : 'fail',
-        reach80,
-        table,
-      },
-      aa,
-      tokens: tokenTotal,
-      costUsd: cost,
-      launches,
-      incomplete,
-      conclusion,
-    };
-  } finally {
-    for (const launch of launches) launch.caseId = launch.caseId;
+        candidateShare: share,
+        power: powerAt(pairsCount, pre.discordance, share, {
+          minEffect: pre.minEffect,
+          maxP: pre.maxP,
+        }),
+      });
+    }
   }
+  let reach80: { pairs: number; power: number } | null = null;
+  for (let count = 24; count <= 200 && reach80 === null; count += 2) {
+    const power = powerAt(count, pre.discordance, pre.candidateShare, {
+      minEffect: pre.minEffect,
+      maxP: pre.maxP,
+    });
+    if (power >= POWER_THRESHOLD) reach80 = { pairs: count, power };
+  }
+  const snapshot = ledger.snapshot();
+  const tokenTotal = launches.reduce((s, l) => s + l.input + l.output + l.cacheRead, 0);
+  const cost = launches.reduce((s, l) => s + l.costUsd, 0);
+  const refused = ledger.snapshot().starts;
+  if (refused < launches.length) incomplete = 'the cap refused one or more starts';
+  const conclusion = scripted
+    ? 'Scripted arms carry no model noise; this run proves the exam, the cap and the power gate, not model behaviour.'
+    : `The approved model ran each case as its own agent through the pi runtime (${(model as CliModel).provider}/${(model as CliModel).modelId}); a separate grader took only the allowed patch and ran the hidden test.`;
+  return {
+    runId,
+    topic: 'harness-self-improve',
+    mode,
+    model: model === null ? 'scripted/oracle' : `${model.provider}/${model.modelId}`,
+    examDigest: digest,
+    examSize: exam.families.length,
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    wallMs: snapshot.wallMs,
+    cap: CALIBRATION_CAP,
+    starts: snapshot.starts,
+    stopReason,
+    power: {
+      targetPoints: pre.targetPoints,
+      pairs: pre.confirmationPairs,
+      discordance: pre.discordance,
+      candidateShare: pre.candidateShare,
+      power: gate,
+      threshold: POWER_THRESHOLD,
+      gate: gate >= POWER_THRESHOLD ? 'pass' : 'fail',
+      reach80,
+      table,
+    },
+    aa,
+    aaDiscordance: noise,
+    tokens: tokenTotal,
+    costUsd: cost,
+    launches,
+    incomplete,
+    conclusion,
+  };
 }
 
 function arg(name: string): string | undefined {

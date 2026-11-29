@@ -52,7 +52,7 @@ export function cliModelFromEnv(env: NodeJS.ProcessEnv = process.env): CliModel 
     provider: env.EVAL_ARM_PROVIDER?.trim() || 'opencode-go',
     systemPrompt:
       env.EVAL_ARM_SYSTEM_PROMPT?.trim() ||
-      'You are Cairn\'s runner. Work in the checkout, fix the reported problem, run the tests, and finish.',
+      "You are Cairn's runner. Work in the checkout, fix the reported problem, run the tests, and finish.",
   };
 }
 

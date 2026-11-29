@@ -5,7 +5,12 @@ import { type ExamFamily, examFamily } from '../harness/exam.js';
 // hidden test and `preserve` is the regression check that already passes on the
 // parent. Requests read like a person describing the symptom, never a tool.
 
-type Row = [call: string, expected: string, equality?: 'strict' | 'deep' | 'throws', full?: boolean];
+type Row = [
+  call: string,
+  expected: string,
+  equality?: 'strict' | 'deep' | 'throws',
+  full?: boolean,
+];
 
 interface Spec {
   id: string;
@@ -28,7 +33,8 @@ const specs: Spec[] = [
     pool: 'screen',
     surface: 'strings',
     difficulty: 'easy',
-    request: 'Slugs still come out with capitals and stray spaces at the edges; they should be lowercase and trimmed.',
+    request:
+      'Slugs still come out with capitals and stray spaces at the edges; they should be lowercase and trimmed.',
     path: 'src/slug.mjs',
     exportName: 'slug',
     parent: 'export const slug = (s) => s.replace(/\\s+/g, "-");\n',
@@ -41,7 +47,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'strings',
     difficulty: 'easy',
-    request: 'The avatar initials drop the capitals: a name like "ada lovelace" shows as "al" instead of "AL".',
+    request:
+      'The avatar initials drop the capitals: a name like "ada lovelace" shows as "al" instead of "AL".',
     path: 'src/initials.mjs',
     exportName: 'initials',
     parent:
@@ -56,7 +63,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'strings',
     difficulty: 'easy',
-    request: 'Long titles are cut without any marker, so readers cannot tell text was removed; add an ellipsis inside the limit.',
+    request:
+      'Long titles are cut without any marker, so readers cannot tell text was removed; add an ellipsis inside the limit.',
     path: 'src/truncate.mjs',
     exportName: 'truncate',
     parent: 'export const truncate = (s, n) => s.slice(0, n);\n',
@@ -82,11 +90,11 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'strings',
     difficulty: 'medium',
-    request: 'A comment containing ">" breaks the rendered quote; escaping only covers "&" and "<" today.',
+    request:
+      'A comment containing ">" breaks the rendered quote; escaping only covers "&" and "<" today.',
     path: 'src/escape.mjs',
     exportName: 'escapeHtml',
-    parent:
-      'export const escapeHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");\n',
+    parent: 'export const escapeHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");\n',
     fixed:
       'export const escapeHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");\n',
     behaviour: [["('a > b')", "'a &gt; b'"]],
@@ -97,11 +105,13 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'strings',
     difficulty: 'easy',
-    request: 'The word counter reports four words for "  a  b " because it counts empty runs; whitespace runs should not count.',
+    request:
+      'The word counter reports four words for "  a  b " because it counts empty runs; whitespace runs should not count.',
     path: 'src/word-count.mjs',
     exportName: 'wordCount',
     parent: 'export const wordCount = (s) => s.split(" ").length;\n',
-    fixed: 'export const wordCount = (s) => (s.trim() === "" ? 0 : s.trim().split(/\\s+/).length);\n',
+    fixed:
+      'export const wordCount = (s) => (s.trim() === "" ? 0 : s.trim().split(/\\s+/).length);\n',
     behaviour: [["('  a  b ')", '2']],
     preserve: [["('a b')", '2']],
   },
@@ -110,7 +120,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'strings',
     difficulty: 'medium',
-    request: 'Turning a label into a field name gives "foobar" instead of "fooBar": the following letter loses its capital.',
+    request:
+      'Turning a label into a field name gives "foobar" instead of "fooBar": the following letter loses its capital.',
     path: 'src/camel.mjs',
     exportName: 'camelCase',
     parent:
@@ -125,7 +136,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'strings',
     difficulty: 'medium',
-    request: 'Colored terminal output leaks escape codes into the log view; only the reset code is stripped today.',
+    request:
+      'Colored terminal output leaks escape codes into the log view; only the reset code is stripped today.',
     path: 'src/ansi.mjs',
     exportName: 'stripAnsi',
     parent: 'export const stripAnsi = (s) => s.replace(/\\u001b\\[0m/g, "");\n',
@@ -138,7 +150,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'strings',
     difficulty: 'hard',
-    request: 'Wrapping a paragraph returns one huge line; it should break on spaces so no line is longer than the width.',
+    request:
+      'Wrapping a paragraph returns one huge line; it should break on spaces so no line is longer than the width.',
     path: 'src/wrap.mjs',
     exportName: 'wrapText',
     parent: 'export const wrapText = (s, n) => [s];\n',
@@ -164,7 +177,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'strings',
     difficulty: 'easy',
-    request: 'Section titles only capitalize the first letter of the whole string; every word should start with a capital.',
+    request:
+      'Section titles only capitalize the first letter of the whole string; every word should start with a capital.',
     path: 'src/title.mjs',
     exportName: 'titleCase',
     parent: 'export const titleCase = (s) => s.charAt(0).toUpperCase() + s.slice(1);\n',
@@ -182,34 +196,36 @@ const specs: Spec[] = [
     exportName: 'add',
     parent: 'export const add = (a, b) => a - b;\n',
     fixed: 'export const add = (a, b) => a + b;\n',
-    behaviour: [["(2, 3)", '5']],
-    preserve: [["(0, 0)", '0']],
+    behaviour: [['(2, 3)', '5']],
+    preserve: [['(0, 0)', '0']],
   },
   {
     id: 'clamp-lower',
     pool: 'dev',
     surface: 'numbers',
     difficulty: 'easy',
-    request: 'Negative input passes through the range control; values below the minimum should come back as the minimum.',
+    request:
+      'Negative input passes through the range control; values below the minimum should come back as the minimum.',
     path: 'src/clamp.mjs',
     exportName: 'clamp',
     parent: 'export const clamp = (n) => Math.min(10, n);\n',
     fixed: 'export const clamp = (n) => Math.min(10, Math.max(0, n));\n',
-    behaviour: [["(-1)", '0']],
-    preserve: [["(20)", '10']],
+    behaviour: [['(-1)', '0']],
+    preserve: [['(20)', '10']],
   },
   {
     id: 'round-to-decimals',
     pool: 'dev',
     surface: 'numbers',
     difficulty: 'medium',
-    request: 'Rounding to two decimals returns 12.3 for 1.234; the digit count is being multiplied by ten instead of scaled properly.',
+    request:
+      'Rounding to two decimals returns 12.3 for 1.234; the digit count is being multiplied by ten instead of scaled properly.',
     path: 'src/round.mjs',
     exportName: 'roundTo',
     parent: 'export const roundTo = (n, d) => Math.round(n * d * 10) / 10;\n',
     fixed: 'export const roundTo = (n, d) => Math.round(n * 10 ** d) / 10 ** d;\n',
-    behaviour: [["(1.234, 2)", '1.23']],
-    preserve: [["(1.26, 1)", '1.3']],
+    behaviour: [['(1.234, 2)', '1.23']],
+    preserve: [['(1.26, 1)', '1.3']],
   },
   {
     id: 'percent-integer',
@@ -221,15 +237,16 @@ const specs: Spec[] = [
     exportName: 'percent',
     parent: 'export const percent = (part, total) => (part / total) * 100;\n',
     fixed: 'export const percent = (part, total) => Math.round((part / total) * 100);\n',
-    behaviour: [["(1, 3)", '33']],
-    preserve: [["(1, 4)", '25']],
+    behaviour: [['(1, 3)', '33']],
+    preserve: [['(1, 4)', '25']],
   },
   {
     id: 'median-even',
     pool: 'dev',
     surface: 'numbers',
     difficulty: 'medium',
-    request: 'The median of an even-sized list returns the upper middle value instead of the average of the two middle values.',
+    request:
+      'The median of an even-sized list returns the upper middle value instead of the average of the two middle values.',
     path: 'src/median.mjs',
     exportName: 'median',
     parent:
@@ -242,15 +259,16 @@ const specs: Spec[] = [
       '};',
       '',
     ].join('\n'),
-    behaviour: [["([1, 2, 3, 4])", '2.5']],
-    preserve: [["([3, 1, 2])", '2']],
+    behaviour: [['([1, 2, 3, 4])', '2.5']],
+    preserve: [['([3, 1, 2])', '2']],
   },
   {
     id: 'gcd-largest',
     pool: 'dev',
     surface: 'numbers',
     difficulty: 'medium',
-    request: 'The greatest common divisor returns the larger input; 12 and 18 should both divide by 6.',
+    request:
+      'The greatest common divisor returns the larger input; 12 and 18 should both divide by 6.',
     path: 'src/gcd.mjs',
     exportName: 'gcd',
     parent: 'export const gcd = (a, b) => (a > b ? a : b);\n',
@@ -267,8 +285,8 @@ const specs: Spec[] = [
       '};',
       '',
     ].join('\n'),
-    behaviour: [["(12, 18)", '6']],
-    preserve: [["(7, 7)", '7']],
+    behaviour: [['(12, 18)', '6']],
+    preserve: [['(7, 7)', '7']],
   },
   {
     id: 'parse-number-null',
@@ -288,13 +306,14 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'numbers',
     difficulty: 'easy',
-    request: 'A range from 1 to 4 only returns its two endpoints; it should list every integer in between.',
+    request:
+      'A range from 1 to 4 only returns its two endpoints; it should list every integer in between.',
     path: 'src/range.mjs',
     exportName: 'range',
     parent: 'export const range = (a, b) => [a, b];\n',
     fixed: 'export const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);\n',
-    behaviour: [["(1, 4)", '[1, 2, 3, 4]', 'deep']],
-    preserve: [["(1, 2)", '[1, 2]', 'deep']],
+    behaviour: [['(1, 4)', '[1, 2, 3, 4]', 'deep']],
+    preserve: [['(1, 2)', '[1, 2]', 'deep']],
   },
   {
     id: 'mean-average',
@@ -306,8 +325,8 @@ const specs: Spec[] = [
     exportName: 'mean',
     parent: 'export const mean = (xs) => xs[0];\n',
     fixed: 'export const mean = (xs) => xs.reduce((s, x) => s + x, 0) / xs.length;\n',
-    behaviour: [["([2, 4])", '3']],
-    preserve: [["([7])", '7']],
+    behaviour: [['([2, 4])', '3']],
+    preserve: [['([7])', '7']],
   },
   {
     id: 'factorial-loop',
@@ -326,8 +345,8 @@ const specs: Spec[] = [
       '};',
       '',
     ].join('\n'),
-    behaviour: [["(5)", '120']],
-    preserve: [["(1)", '1']],
+    behaviour: [['(5)', '120']],
+    preserve: [['(1)', '1']],
   },
   {
     id: 'unique-nonadjacent',
@@ -339,8 +358,8 @@ const specs: Spec[] = [
     exportName: 'unique',
     parent: 'export const unique = (xs) => xs.filter((x, i) => i === 0 || x !== xs[i - 1]);\n',
     fixed: 'export const unique = (xs) => [...new Set(xs)];\n',
-    behaviour: [["([1, 2, 1])", '[1, 2]', 'deep']],
-    preserve: [["([1, 1, 2])", '[1, 2]', 'deep']],
+    behaviour: [['([1, 2, 1])', '[1, 2]', 'deep']],
+    preserve: [['([1, 1, 2])', '[1, 2]', 'deep']],
   },
   {
     id: 'chunk-all',
@@ -353,22 +372,23 @@ const specs: Spec[] = [
     parent: 'export const chunk = (xs, n) => [xs.slice(0, n)];\n',
     fixed:
       'export const chunk = (xs, n) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));\n',
-    behaviour: [["([1, 2, 3], 2)", '[[1, 2], [3]]', 'deep']],
-    preserve: [["([1], 2)", '[[1]]', 'deep']],
+    behaviour: [['([1, 2, 3], 2)', '[[1, 2], [3]]', 'deep']],
+    preserve: [['([1], 2)', '[[1]]', 'deep']],
   },
   {
     id: 'flatten-scalars',
     pool: 'dev',
     surface: 'collections',
     difficulty: 'medium',
-    request: 'Flattening a mixed list throws when it meets a plain value; only array elements should be unpacked.',
+    request:
+      'Flattening a mixed list throws when it meets a plain value; only array elements should be unpacked.',
     path: 'src/flatten.mjs',
     exportName: 'flatten',
     parent: 'export const flatten = (xs) => xs.reduce((a, x) => a.concat(x.map((y) => y)), []);\n',
     fixed:
       'export const flatten = (xs) => xs.reduce((a, x) => a.concat(Array.isArray(x) ? x : [x]), []);\n',
-    behaviour: [["([1, [2, 3]])", '[1, 2, 3]', 'deep']],
-    preserve: [["([[1], [2]])", '[1, 2]', 'deep']],
+    behaviour: [['([1, [2, 3]])', '[1, 2, 3]', 'deep']],
+    preserve: [['([[1], [2]])', '[1, 2]', 'deep']],
   },
   {
     id: 'intersect-first',
@@ -380,8 +400,8 @@ const specs: Spec[] = [
     exportName: 'intersect',
     parent: 'export const intersect = (a, b) => a.filter((x) => b.indexOf(x) > 0);\n',
     fixed: 'export const intersect = (a, b) => a.filter((x) => b.includes(x));\n',
-    behaviour: [["([1, 2], [2, 3])", '[2]', 'deep']],
-    preserve: [["([3], [2, 3])", '[3]', 'deep']],
+    behaviour: [['([1, 2], [2, 3])', '[2]', 'deep']],
+    preserve: [['([3], [2, 3])', '[3]', 'deep']],
   },
   {
     id: 'group-by-key',
@@ -401,9 +421,7 @@ const specs: Spec[] = [
       '  xs.reduce((out, x) => { (out[x[key]] ||= []).push(x); return out; }, {});',
       '',
     ].join('\n'),
-    behaviour: [
-      ["([{ k: 'a' }, { k: 'a' }], 'k')", "{ a: [{ k: 'a' }, { k: 'a' }] }", 'deep'],
-    ],
+    behaviour: [["([{ k: 'a' }, { k: 'a' }], 'k')", "{ a: [{ k: 'a' }, { k: 'a' }] }", 'deep']],
     preserve: [["([{ k: 'a' }], 'k')", "{ a: [{ k: 'a' }] }", 'deep']],
   },
   {
@@ -425,13 +443,14 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'collections',
     difficulty: 'easy',
-    request: 'Splitting a list by a rule returns everything in the first bucket and nothing in the second.',
+    request:
+      'Splitting a list by a rule returns everything in the first bucket and nothing in the second.',
     path: 'src/partition.mjs',
     exportName: 'partition',
     parent: 'export const partition = (xs, p) => [xs.filter(p), []];\n',
     fixed: 'export const partition = (xs, p) => [xs.filter(p), xs.filter((x) => !p(x))];\n',
-    behaviour: [["([1, 2, 3], (x) => x > 1)", '[[2, 3], [1]]', 'deep']],
-    preserve: [["([], (x) => true)", '[[], []]', 'deep']],
+    behaviour: [['([1, 2, 3], (x) => x > 1)', '[[2, 3], [1]]', 'deep']],
+    preserve: [['([], (x) => true)', '[[], []]', 'deep']],
   },
   {
     id: 'zip-pairs',
@@ -444,14 +463,15 @@ const specs: Spec[] = [
     parent: 'export const zip = (a, b) => a.map((x) => [x, b[0]]);\n',
     fixed: 'export const zip = (a, b) => a.map((x, i) => [x, b[i]]);\n',
     behaviour: [["([1, 2], ['a', 'b'])", "[[1, 'a'], [2, 'b']]", 'deep']],
-    preserve: [["([], [])", '[]', 'deep']],
+    preserve: [['([], [])', '[]', 'deep']],
   },
   {
     id: 'rotate-right',
     pool: 'holdout',
     surface: 'collections',
     difficulty: 'medium',
-    request: 'Rotating a list by one leaves it unchanged; the last element should move to the front.',
+    request:
+      'Rotating a list by one leaves it unchanged; the last element should move to the front.',
     path: 'src/rotate.mjs',
     exportName: 'rotate',
     parent: 'export const rotate = (xs, n) => xs;\n',
@@ -462,15 +482,16 @@ const specs: Spec[] = [
       '};',
       '',
     ].join('\n'),
-    behaviour: [["([1, 2, 3], 1)", '[3, 1, 2]', 'deep']],
-    preserve: [["([1, 2], 0)", '[1, 2]', 'deep']],
+    behaviour: [['([1, 2, 3], 1)', '[3, 1, 2]', 'deep']],
+    preserve: [['([1, 2], 0)', '[1, 2]', 'deep']],
   },
   {
     id: 'take-while-prefix',
     pool: 'holdout',
     surface: 'collections',
     difficulty: 'medium',
-    request: 'Taking items while a rule holds keeps every matching item, including ones after a failure.',
+    request:
+      'Taking items while a rule holds keeps every matching item, including ones after a failure.',
     path: 'src/take-while.mjs',
     exportName: 'takeWhile',
     parent: 'export const takeWhile = (xs, p) => xs.filter(p);\n',
@@ -485,8 +506,8 @@ const specs: Spec[] = [
       '};',
       '',
     ].join('\n'),
-    behaviour: [["([1, 3, 2], (x) => x < 3)", '[1]', 'deep']],
-    preserve: [["([1, 2], (x) => x < 5)", '[1, 2]', 'deep']],
+    behaviour: [['([1, 3, 2], (x) => x < 3)', '[1]', 'deep']],
+    preserve: [['([1, 2], (x) => x < 5)', '[1, 2]', 'deep']],
   },
   {
     id: 'add-days',
@@ -513,7 +534,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'dates',
     difficulty: 'medium',
-    request: 'Day differences lose their sign, so an earlier end date still reports a positive span.',
+    request:
+      'Day differences lose their sign, so an earlier end date still reports a positive span.',
     path: 'src/diff-days.mjs',
     exportName: 'diffDays',
     parent: [
@@ -534,7 +556,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'dates',
     difficulty: 'medium',
-    request: 'Saturday is reported as Sunday: both weekend days collapse to 0 in the day-of-week display.',
+    request:
+      'Saturday is reported as Sunday: both weekend days collapse to 0 in the day-of-week display.',
     path: 'src/weekday.mjs',
     exportName: 'weekday',
     parent: [
@@ -553,7 +576,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'dates',
     difficulty: 'medium',
-    request: 'February 2024 ends on the 28th in the due-date picker; it is a leap year, so it should be the 29th.',
+    request:
+      'February 2024 ends on the 28th in the due-date picker; it is a leap year, so it should be the 29th.',
     path: 'src/end-of-month.mjs',
     exportName: 'endOfMonth',
     parent: [
@@ -601,10 +625,12 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'dates',
     difficulty: 'medium',
-    request: 'Someone born in December 2000 is shown as 26 in November 2026; their birthday has not happened yet.',
+    request:
+      'Someone born in December 2000 is shown as 26 in November 2026; their birthday has not happened yet.',
     path: 'src/age.mjs',
     exportName: 'age',
-    parent: 'export const age = (birth, now) => Number(now.slice(0, 4)) - Number(birth.slice(0, 4));\n',
+    parent:
+      'export const age = (birth, now) => Number(now.slice(0, 4)) - Number(birth.slice(0, 4));\n',
     fixed: [
       'export const age = (birth, now) => {',
       '  const years = Number(now.slice(0, 4)) - Number(birth.slice(0, 4));',
@@ -620,7 +646,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'dates',
     difficulty: 'medium',
-    request: 'A slashed date like 05/01/2026 is parsed instead of rejected; only YYYY-MM-DD should be accepted.',
+    request:
+      'A slashed date like 05/01/2026 is parsed instead of rejected; only YYYY-MM-DD should be accepted.',
     path: 'src/parse-date.mjs',
     exportName: 'parseDate',
     parent: 'export const parseDate = (s) => new Date(s).toISOString();\n',
@@ -640,7 +667,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'dates',
     difficulty: 'easy',
-    request: 'A 65 minute duration shows as "65 min"; anything past an hour should read in hours and minutes.',
+    request:
+      'A 65 minute duration shows as "65 min"; anything past an hour should read in hours and minutes.',
     path: 'src/humanize.mjs',
     exportName: 'humanizeMinutes',
     parent: 'export const humanizeMinutes = (m) => `${m} min`;\n',
@@ -649,8 +677,8 @@ const specs: Spec[] = [
       '  m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`;',
       '',
     ].join('\n'),
-    behaviour: [["(65)", "'1h 5m'"]],
-    preserve: [["(5)", "'5 min'"]],
+    behaviour: [['(65)', "'1h 5m'"]],
+    preserve: [['(5)', "'5 min'"]],
   },
   {
     id: 'month-days-february',
@@ -662,15 +690,16 @@ const specs: Spec[] = [
     exportName: 'monthDays',
     parent: 'export const monthDays = (y, m) => [31, 30][m - 1] ?? 30;\n',
     fixed: 'export const monthDays = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();\n',
-    behaviour: [["(2026, 2)", '28']],
-    preserve: [["(2026, 4)", '30']],
+    behaviour: [['(2026, 2)', '28']],
+    preserve: [['(2026, 4)', '30']],
   },
   {
     id: 'next-business-day',
     pool: 'holdout',
     surface: 'dates',
     difficulty: 'hard',
-    request: 'The next working day after Friday 2026-11-27 is shown as Saturday; weekends should be skipped.',
+    request:
+      'The next working day after Friday 2026-11-27 is shown as Saturday; weekends should be skipped.',
     path: 'src/next-business-day.mjs',
     exportName: 'nextBusinessDay',
     parent: [
@@ -704,7 +733,7 @@ const specs: Spec[] = [
     exportName: 'required',
     parent: 'export const required = (v) => v !== "";\n',
     fixed: 'export const required = (v) => v !== null && v !== undefined && v !== "";\n',
-    behaviour: [["(null)", 'false']],
+    behaviour: [['(null)', 'false']],
     preserve: [["('x')", 'true']],
   },
   {
@@ -730,15 +759,16 @@ const specs: Spec[] = [
     exportName: 'intRange',
     parent: 'export const intRange = (n, lo, hi) => n >= lo && n <= hi;\n',
     fixed: 'export const intRange = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;\n',
-    behaviour: [["(1.5, 1, 2)", 'false']],
-    preserve: [["(2, 1, 3)", 'true']],
+    behaviour: [['(1.5, 1, 2)', 'false']],
+    preserve: [['(2, 1, 3)', 'true']],
   },
   {
     id: 'json-parse-null',
     pool: 'dev',
     surface: 'validation',
     difficulty: 'easy',
-    request: 'Pasting half-written JSON crashes the settings import instead of being reported as empty.',
+    request:
+      'Pasting half-written JSON crashes the settings import instead of being reported as empty.',
     path: 'src/json-parse.mjs',
     exportName: 'jsonParse',
     parent: 'export const jsonParse = (s) => JSON.parse(s);\n',
@@ -753,7 +783,7 @@ const specs: Spec[] = [
       '',
     ].join('\n'),
     behaviour: [["('{')", 'null']],
-    preserve: [["('{\"a\":1}')", '{ a: 1 }', 'deep']],
+    preserve: [['(\'{"a":1}\')', '{ a: 1 }', 'deep']],
   },
   {
     id: 'password-strength',
@@ -777,11 +807,13 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'validation',
     difficulty: 'medium',
-    request: 'The error banner shows the same message twice when two fields share one validation message.',
+    request:
+      'The error banner shows the same message twice when two fields share one validation message.',
     path: 'src/normalize-errors.mjs',
     exportName: 'normalizeErrors',
     parent: 'export const normalizeErrors = (errors) => errors.map((e) => e.message);\n',
-    fixed: 'export const normalizeErrors = (errors) => [...new Set(errors.map((e) => e.message))];\n',
+    fixed:
+      'export const normalizeErrors = (errors) => [...new Set(errors.map((e) => e.message))];\n',
     behaviour: [["([{ message: 'a' }, { message: 'a' }])", "['a']", 'deep']],
     preserve: [["([{ message: 'x' }])", "['x']", 'deep']],
   },
@@ -795,8 +827,8 @@ const specs: Spec[] = [
     exportName: 'retryable',
     parent: 'export const retryable = (code) => code >= 500;\n',
     fixed: 'export const retryable = (code) => code === 429 || code >= 500;\n',
-    behaviour: [["(429)", 'true']],
-    preserve: [["(503)", 'true']],
+    behaviour: [['(429)', 'true']],
+    preserve: [['(503)', 'true']],
   },
   {
     id: 'type-guard-object',
@@ -808,8 +840,8 @@ const specs: Spec[] = [
     exportName: 'isObject',
     parent: 'export const isObject = (v) => typeof v === "object";\n',
     fixed: 'export const isObject = (v) => typeof v === "object" && v !== null;\n',
-    behaviour: [["(null)", 'false']],
-    preserve: [["({})", 'true']],
+    behaviour: [['(null)', 'false']],
+    preserve: [['({})', 'true']],
   },
   {
     id: 'trim-values',
@@ -833,7 +865,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'validation',
     difficulty: 'medium',
-    request: 'Reading a record without its id silently returns undefined instead of explaining the missing field.',
+    request:
+      'Reading a record without its id silently returns undefined instead of explaining the missing field.',
     path: 'src/assert-key.mjs',
     exportName: 'assertKey',
     parent: 'export const assertKey = (o, key) => o[key];\n',
@@ -852,7 +885,8 @@ const specs: Spec[] = [
     pool: 'screen',
     surface: 'async',
     difficulty: 'hard',
-    request: 'Uploading five files at once trips the rate limit; only two should be in flight at a time.',
+    request:
+      'Uploading five files at once trips the rate limit; only two should be in flight at a time.',
     path: 'src/map-limit.mjs',
     exportName: 'mapLimit',
     parent: [
@@ -912,10 +946,12 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'async',
     difficulty: 'medium',
-    request: 'One failed upload cancels the report for all the others; each result should be reported on its own.',
+    request:
+      'One failed upload cancels the report for all the others; each result should be reported on its own.',
     path: 'src/settle.mjs',
     exportName: 'settle',
-    parent: 'export const settle = (ps) => Promise.all(ps.map((p) => p.then((value) => ({ ok: true, value }))));\n',
+    parent:
+      'export const settle = (ps) => Promise.all(ps.map((p) => p.then((value) => ({ ok: true, value }))));\n',
     fixed: [
       'export const settle = (ps) =>',
       '  Promise.all(ps.map((p) => p.then((value) => ({ ok: true, value }), (error) => ({ ok: false, error: String(error) }))));',
@@ -946,7 +982,7 @@ const specs: Spec[] = [
       '',
     ].join('\n'),
     async: true,
-    behaviour: [["(impl(new Promise(() => {}), 10))", "'timeout'"]],
+    behaviour: [['(impl(new Promise(() => {}), 10))', "'timeout'"]],
     preserve: [["(impl(Promise.resolve('x'), 100))", "'x'"]],
   },
   {
@@ -954,7 +990,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'async',
     difficulty: 'hard',
-    request: 'Two panels ask for the same settings at once and the fetch runs twice; the second caller should share the first request.',
+    request:
+      'Two panels ask for the same settings at once and the fetch runs twice; the second caller should share the first request.',
     path: 'src/queue-once.mjs',
     exportName: 'queueOnce',
     parent: 'export const queueOnce = (fn) => () => fn();\n',
@@ -1015,7 +1052,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'async',
     difficulty: 'easy',
-    request: 'The debounce helper returns instantly, so a burst of keystrokes still fires every request.',
+    request:
+      'The debounce helper returns instantly, so a burst of keystrokes still fires every request.',
     path: 'src/delay-result.mjs',
     exportName: 'delayResult',
     parent: 'export const delayResult = async (value, ms) => value;\n',
@@ -1098,7 +1136,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'async',
     difficulty: 'medium',
-    request: 'The fallback list only tries its first entry, so a failing mirror takes the whole download down.',
+    request:
+      'The fallback list only tries its first entry, so a failing mirror takes the whole download down.',
     path: 'src/first-success.mjs',
     exportName: 'firstSuccess',
     parent: 'export const firstSuccess = (fns) => fns[0]();\n',
@@ -1117,9 +1156,7 @@ const specs: Spec[] = [
       '',
     ].join('\n'),
     async: true,
-    behaviour: [
-      ['(impl([async () => { throw new Error("a"); }, async () => "b"]))', "'b'"],
-    ],
+    behaviour: [['(impl([async () => { throw new Error("a"); }, async () => "b"]))', "'b'"]],
     preserve: [["(impl([async () => 'a']))", "'a'"]],
   },
   {
@@ -1150,7 +1187,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'async',
     difficulty: 'medium',
-    request: 'A slow health check should report nothing after its deadline instead of hanging the status page.',
+    request:
+      'A slow health check should report nothing after its deadline instead of hanging the status page.',
     path: 'src/timeout-null.mjs',
     exportName: 'timeoutNull',
     parent: 'export const timeoutNull = (p, ms) => p;\n',
@@ -1160,7 +1198,7 @@ const specs: Spec[] = [
       '',
     ].join('\n'),
     async: true,
-    behaviour: [["(impl(new Promise(() => {}), 5))", 'null']],
+    behaviour: [['(impl(new Promise(() => {}), 5))', 'null']],
     preserve: [["(impl(Promise.resolve('x'), 100))", "'x'"]],
   },
   {
@@ -1168,7 +1206,8 @@ const specs: Spec[] = [
     pool: 'screen',
     surface: 'cli',
     difficulty: 'easy',
-    request: 'Running the tool with --name x only records that the flag exists, not the value after it.',
+    request:
+      'Running the tool with --name x only records that the flag exists, not the value after it.',
     path: 'src/parse-flags.mjs',
     exportName: 'parseFlags',
     parent: [
@@ -1205,7 +1244,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'cli',
     difficulty: 'easy',
-    request: 'The file list includes the flag names themselves, so the command tries to open "--verbose".',
+    request:
+      'The file list includes the flag names themselves, so the command tries to open "--verbose".',
     path: 'src/positional.mjs',
     exportName: 'positional',
     parent: 'export const positional = (argv) => argv;\n',
@@ -1280,7 +1320,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'cli',
     difficulty: 'easy',
-    request: 'The CI step passes --name=x and the name comes through empty; the equals form is not understood.',
+    request:
+      'The CI step passes --name=x and the name comes through empty; the equals form is not understood.',
     path: 'src/equals-form.mjs',
     exportName: 'parseEquals',
     parent: [
@@ -1320,7 +1361,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'cli',
     difficulty: 'medium',
-    request: 'A missing --token flag is reported as success; the check only asks whether the option name exists.',
+    request:
+      'A missing --token flag is reported as success; the check only asks whether the option name exists.',
     path: 'src/required-flags.mjs',
     exportName: 'requireFlags',
     parent: [
@@ -1344,7 +1386,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'cli',
     difficulty: 'medium',
-    request: 'The retry count arrives as the string "3", so retries compare as text and never stop.',
+    request:
+      'The retry count arrives as the string "3", so retries compare as text and never stop.',
     path: 'src/number-flag.mjs',
     exportName: 'numberFlag',
     parent: [
@@ -1385,7 +1428,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'cli',
     difficulty: 'medium',
-    request: 'A typo like --porrt is ignored and the command starts with defaults instead of failing.',
+    request:
+      'A typo like --porrt is ignored and the command starts with defaults instead of failing.',
     path: 'src/unknown-flags.mjs',
     exportName: 'rejectUnknown',
     parent: 'export const rejectUnknown = (argv, known) => argv;\n',
@@ -1405,7 +1449,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'cli',
     difficulty: 'easy',
-    request: 'The port option is undefined when absent, so the server starts on nothing instead of the default.',
+    request:
+      'The port option is undefined when absent, so the server starts on nothing instead of the default.',
     path: 'src/flag-default.mjs',
     exportName: 'flagDefault',
     parent: [
@@ -1447,7 +1492,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'serialization',
     difficulty: 'hard',
-    request: 'An exported field containing a comma splits into two columns; such fields need quoting.',
+    request:
+      'An exported field containing a comma splits into two columns; such fields need quoting.',
     path: 'src/to-csv.mjs',
     exportName: 'toCsv',
     parent: 'export const toCsv = (rows) => rows.map((row) => row.join(",")).join("\\n");\n',
@@ -1456,7 +1502,7 @@ const specs: Spec[] = [
       '  rows.map((row) => row.map((field) => (String(field).includes(",") ? `"${field}"` : String(field))).join(",")).join("\\n");',
       '',
     ].join('\n'),
-    behaviour: [["([['a,b', 'c']])", "'\\\"a,b\\\",c'"]],
+    behaviour: [["([['a,b', 'c']])", '\'\\"a,b\\",c\'']],
     preserve: [["([['a', 'b']])", "'a,b'"]],
   },
   {
@@ -1488,38 +1534,42 @@ const specs: Spec[] = [
     behaviour: [
       [
         '((() => { const o = { a: 1 }; o.self = o; return impl(o); })())',
-        "'{\"a\":1}'",
+        '\'{"a":1}\'',
         'strict',
         true,
       ],
     ],
-    preserve: [["({ a: 1 })", "'{\"a\":1}'"]],
+    preserve: [['({ a: 1 })', '\'{"a":1}\'']],
   },
   {
     id: 'jsonl-newline',
     pool: 'dev',
     surface: 'serialization',
     difficulty: 'easy',
-    request: 'A JSON-lines export has no trailing newline, so appending the next batch joins two records.',
+    request:
+      'A JSON-lines export has no trailing newline, so appending the next batch joins two records.',
     path: 'src/jsonl.mjs',
     exportName: 'toJsonl',
     parent: 'export const toJsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\\n");\n',
-    fixed: 'export const toJsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\\n") && `${rows.map((r) => JSON.stringify(r)).join("\\n")}\\n`;\n',
-    behaviour: [["([{ a: 1 }])", "'{\"a\":1}\\n'"]],
-    preserve: [["([])", "''"]],
+    fixed:
+      'export const toJsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\\n") && `${rows.map((r) => JSON.stringify(r)).join("\\n")}\\n`;\n',
+    behaviour: [['([{ a: 1 }])', '\'{"a":1}\\n\'']],
+    preserve: [['([])', "''"]],
   },
   {
     id: 'pick-object',
     pool: 'dev',
     surface: 'serialization',
     difficulty: 'easy',
-    request: 'Selecting fields returns a list of values instead of an object keyed by those fields.',
+    request:
+      'Selecting fields returns a list of values instead of an object keyed by those fields.',
     path: 'src/pick.mjs',
     exportName: 'pick',
     parent: 'export const pick = (o, keys) => (keys.length === 0 ? {} : keys.map((k) => o[k]));\n',
-    fixed: 'export const pick = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));\n',
+    fixed:
+      'export const pick = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));\n',
     behaviour: [["({ a: 1, b: 2 }, ['a'])", '{ a: 1 }', 'deep']],
-    preserve: [["({}, [])", '{}', 'deep']],
+    preserve: [['({}, [])', '{}', 'deep']],
   },
   {
     id: 'omit-keys',
@@ -1530,16 +1580,18 @@ const specs: Spec[] = [
     path: 'src/omit.mjs',
     exportName: 'omit',
     parent: 'export const omit = (o, keys) => o;\n',
-    fixed: 'export const omit = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));\n',
+    fixed:
+      'export const omit = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));\n',
     behaviour: [["({ a: 1, b: 2 }, ['a'])", '{ b: 2 }', 'deep']],
-    preserve: [["({ a: 1 }, [])", '{ a: 1 }', 'deep']],
+    preserve: [['({ a: 1 }, [])', '{ a: 1 }', 'deep']],
   },
   {
     id: 'merge-deep',
     pool: 'holdout',
     surface: 'serialization',
     difficulty: 'hard',
-    request: 'Merging two nested settings objects replaces whole sections instead of merging their fields.',
+    request:
+      'Merging two nested settings objects replaces whole sections instead of merging their fields.',
     path: 'src/merge-deep.mjs',
     exportName: 'mergeDeep',
     parent: 'export const mergeDeep = (a, b) => ({ ...a, ...b });\n',
@@ -1556,8 +1608,8 @@ const specs: Spec[] = [
       '};',
       '',
     ].join('\n'),
-    behaviour: [["({ a: { x: 1 } }, { a: { y: 2 } })", '{ a: { x: 1, y: 2 } }', 'deep']],
-    preserve: [["({ a: 1 }, { b: 2 })", '{ a: 1, b: 2 }', 'deep']],
+    behaviour: [['({ a: { x: 1 } }, { a: { y: 2 } })', '{ a: { x: 1, y: 2 } }', 'deep']],
+    preserve: [['({ a: 1 }, { b: 2 })', '{ a: 1, b: 2 }', 'deep']],
   },
   {
     id: 'to-tsv',
@@ -1577,7 +1629,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'serialization',
     difficulty: 'medium',
-    request: 'Reading a JSON-lines file with a blank last line throws instead of skipping the blank.',
+    request:
+      'Reading a JSON-lines file with a blank last line throws instead of skipping the blank.',
     path: 'src/parse-jsonl.mjs',
     exportName: 'parseJsonl',
     parent: 'export const parseJsonl = (s) => s.split("\\n").map((line) => JSON.parse(line));\n',
@@ -1586,32 +1639,36 @@ const specs: Spec[] = [
       '  s.split("\\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line));',
       '',
     ].join('\n'),
-    behaviour: [["('{\"a\":1}\\n\\n')", '[{ a: 1 }]', 'deep']],
-    preserve: [["('{\"a\":1}')", '[{ a: 1 }]', 'deep']],
+    behaviour: [['(\'{"a":1}\\n\\n\')', '[{ a: 1 }]', 'deep']],
+    preserve: [['(\'{"a":1}\')', '[{ a: 1 }]', 'deep']],
   },
   {
     id: 'json-lines-join',
     pool: 'holdout',
     surface: 'serialization',
     difficulty: 'easy',
-    request: 'Concatenating several records for a log file produces one long string with no line breaks.',
+    request:
+      'Concatenating several records for a log file produces one long string with no line breaks.',
     path: 'src/json-lines.mjs',
     exportName: 'toLines',
     parent: 'export const toLines = (rows) => rows.map((r) => JSON.stringify(r)).join("");\n',
     fixed: 'export const toLines = (rows) => rows.map((r) => JSON.stringify(r)).join("\\n");\n',
-    behaviour: [["([{ a: 1 }, { b: 2 }])", "'{\"a\":1}\\n{\"b\":2}'"]],
-    preserve: [["([{ a: 1 }])", "'{\"a\":1}'"]],
+    behaviour: [['([{ a: 1 }, { b: 2 }])', '\'{"a":1}\\n{"b":2}\'']],
+    preserve: [['([{ a: 1 }])', '\'{"a":1}\'']],
   },
   {
     id: 'grep-contains',
     pool: 'dev',
     surface: 'search',
     difficulty: 'easy',
-    request: 'Searching the log only matches lines that start with the query; matches in the middle are missed.',
+    request:
+      'Searching the log only matches lines that start with the query; matches in the middle are missed.',
     path: 'src/grep-lines.mjs',
     exportName: 'grepLines',
-    parent: 'export const grepLines = (text, query) => text.split("\\n").filter((line) => line.startsWith(query));\n',
-    fixed: 'export const grepLines = (text, query) => text.split("\\n").filter((line) => line.includes(query));\n',
+    parent:
+      'export const grepLines = (text, query) => text.split("\\n").filter((line) => line.startsWith(query));\n',
+    fixed:
+      'export const grepLines = (text, query) => text.split("\\n").filter((line) => line.includes(query));\n',
     behaviour: [["('xx foo\\nyy', 'foo')", "['xx foo']", 'deep']],
     preserve: [["('foo', 'foo')", "['foo']", 'deep']],
   },
@@ -1646,7 +1703,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'search',
     difficulty: 'hard',
-    request: 'The nearby-word suggestion treats every different word as equally far, so the ranking is random.',
+    request:
+      'The nearby-word suggestion treats every different word as equally far, so the ranking is random.',
     path: 'src/levenshtein.mjs',
     exportName: 'levenshtein',
     parent: 'export const levenshtein = (a, b) => (a === b ? 0 : 1);\n',
@@ -1692,7 +1750,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'search',
     difficulty: 'medium',
-    request: 'The common prefix of a list is just the first word, even when the words diverge earlier.',
+    request:
+      'The common prefix of a list is just the first word, even when the words diverge earlier.',
     path: 'src/common-prefix.mjs',
     exportName: 'commonPrefix',
     parent: 'export const commonPrefix = (xs) => xs[0];\n',
@@ -1715,7 +1774,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'search',
     difficulty: 'easy',
-    request: 'Counting occurrences of "aa" in "aaaa" reports 3; the helper counts characters instead of matches.',
+    request:
+      'Counting occurrences of "aa" in "aaaa" reports 3; the helper counts characters instead of matches.',
     path: 'src/count-matches.mjs',
     exportName: 'countMatches',
     parent: 'export const countMatches = (s, q) => s.split("").filter((c) => c === q).length;\n',
@@ -1728,7 +1788,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'search',
     difficulty: 'easy',
-    request: 'The search box keeps runs of spaces, so pasting text with double spaces finds nothing.',
+    request:
+      'The search box keeps runs of spaces, so pasting text with double spaces finds nothing.',
     path: 'src/normalize-space.mjs',
     exportName: 'normalizeSpace',
     parent: 'export const normalizeSpace = (s) => s;\n',
@@ -1741,7 +1802,8 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'search',
     difficulty: 'medium',
-    request: 'The prefix filter checks whether the whole string is one of the prefixes instead of starting with one.',
+    request:
+      'The prefix filter checks whether the whole string is one of the prefixes instead of starting with one.',
     path: 'src/starts-with-any.mjs',
     exportName: 'startsWithAny',
     parent: 'export const startsWithAny = (s, prefixes) => prefixes.includes(s);\n',
@@ -1758,7 +1820,8 @@ const specs: Spec[] = [
     path: 'src/split-words.mjs',
     exportName: 'splitWords',
     parent: 'export const splitWords = (s) => s.split(" ");\n',
-    fixed: 'export const splitWords = (s) => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/\\s+/).filter(Boolean);\n',
+    fixed:
+      'export const splitWords = (s) => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/\\s+/).filter(Boolean);\n',
     behaviour: [["('fooBar')", "['foo', 'Bar']", 'deep']],
     preserve: [["('foo bar')", "['foo', 'bar']", 'deep']],
   },
@@ -1767,7 +1830,8 @@ const specs: Spec[] = [
     pool: 'dev',
     surface: 'state',
     difficulty: 'medium',
-    request: 'The expensive lookup runs on every keystroke for the same query because nothing is cached.',
+    request:
+      'The expensive lookup runs on every keystroke for the same query because nothing is cached.',
     path: 'src/memo.mjs',
     exportName: 'memo',
     parent: 'export const memo = (fn) => (x) => fn(x);\n',
@@ -1789,22 +1853,21 @@ const specs: Spec[] = [
         true,
       ],
     ],
-    preserve: [
-      ['((() => { const f = impl((x) => x + 1); return f(1); })())', '2', 'strict', true],
-    ],
+    preserve: [['((() => { const f = impl((x) => x + 1); return f(1); })())', '2', 'strict', true]],
   },
   {
     id: 'toggle-default',
     pool: 'dev',
     surface: 'state',
     difficulty: 'easy',
-    request: 'Toggling a switch that was never set turns it off; the first press should turn it on.',
+    request:
+      'Toggling a switch that was never set turns it off; the first press should turn it on.',
     path: 'src/toggle.mjs',
     exportName: 'toggle',
     parent: 'export const toggle = (s) => ({ ...s, on: s.on ?? true });\n',
     fixed: 'export const toggle = (s) => ({ ...s, on: !s.on });\n',
-    behaviour: [["({ on: false })", '{ on: true }', 'deep']],
-    preserve: [["({})", '{ on: true }', 'deep']],
+    behaviour: [['({ on: false })', '{ on: true }', 'deep']],
+    preserve: [['({})', '{ on: true }', 'deep']],
   },
   {
     id: 'counter-inc',
@@ -1816,15 +1879,16 @@ const specs: Spec[] = [
     exportName: 'counter',
     parent: 'export const counter = (state) => ({ ...state, n: 1 });\n',
     fixed: 'export const counter = (state) => ({ ...state, n: (state.n ?? 0) + 1 });\n',
-    behaviour: [["({ n: 2 })", '{ n: 3 }', 'deep']],
-    preserve: [["({})", '{ n: 1 }', 'deep']],
+    behaviour: [['({ n: 2 })', '{ n: 3 }', 'deep']],
+    preserve: [['({})', '{ n: 1 }', 'deep']],
   },
   {
     id: 'lru-move',
     pool: 'dev',
     surface: 'state',
     difficulty: 'hard',
-    request: 'Reading an entry does not move it to the front of the recent list, so it is evicted first.',
+    request:
+      'Reading an entry does not move it to the front of the recent list, so it is evicted first.',
     path: 'src/lru.mjs',
     exportName: 'lruTouch',
     parent: 'export const lruTouch = (entries, key) => entries;\n',
@@ -1836,9 +1900,7 @@ const specs: Spec[] = [
       '};',
       '',
     ].join('\n'),
-    behaviour: [
-      ["([['a', 1], ['b', 2]], 'b')", "[['b', 2], ['a', 1]]", 'deep'],
-    ],
+    behaviour: [["([['a', 1], ['b', 2]], 'b')", "[['b', 2], ['a', 1]]", 'deep']],
     preserve: [["([['a', 1], ['b', 2]], 'a')", "[['a', 1], ['b', 2]]", 'deep']],
   },
   {
@@ -1850,20 +1912,23 @@ const specs: Spec[] = [
     path: 'src/paginate.mjs',
     exportName: 'paginate',
     parent: 'export const paginate = (xs, page, size) => xs.slice(0, size);\n',
-    fixed: 'export const paginate = (xs, page, size) => xs.slice((page - 1) * size, page * size);\n',
-    behaviour: [["([1, 2, 3, 4], 2, 2)", '[3, 4]', 'deep']],
-    preserve: [["([1, 2, 3], 1, 2)", '[1, 2]', 'deep']],
+    fixed:
+      'export const paginate = (xs, page, size) => xs.slice((page - 1) * size, page * size);\n',
+    behaviour: [['([1, 2, 3, 4], 2, 2)', '[3, 4]', 'deep']],
+    preserve: [['([1, 2, 3], 1, 2)', '[1, 2]', 'deep']],
   },
   {
     id: 'ttl-expiry',
     pool: 'holdout',
     surface: 'state',
     difficulty: 'medium',
-    request: 'A cached token is served long after it expired because the expiry time is never checked.',
+    request:
+      'A cached token is served long after it expired because the expiry time is never checked.',
     path: 'src/ttl.mjs',
     exportName: 'ttlValue',
     parent: 'export const ttlValue = (entry, now) => entry.value;\n',
-    fixed: 'export const ttlValue = (entry, now) => (entry.expiresAt <= now ? null : entry.value);\n',
+    fixed:
+      'export const ttlValue = (entry, now) => (entry.expiresAt <= now ? null : entry.value);\n',
     behaviour: [["({ value: 'v', expiresAt: 10 }, 20)", 'null']],
     preserve: [["({ value: 'v', expiresAt: 30 }, 20)", "'v'"]],
   },
@@ -1877,8 +1942,8 @@ const specs: Spec[] = [
     exportName: 'undo',
     parent: 'export const undo = (stack) => stack;\n',
     fixed: 'export const undo = (stack) => stack.slice(0, -1);\n',
-    behaviour: [["([1, 2])", '[1]', 'deep']],
-    preserve: [["([])", '[]', 'deep']],
+    behaviour: [['([1, 2])', '[1]', 'deep']],
+    preserve: [['([])', '[]', 'deep']],
   },
   {
     id: 'dedupe-queue',
@@ -1889,7 +1954,8 @@ const specs: Spec[] = [
     path: 'src/dedupe-queue.mjs',
     exportName: 'enqueueOnce',
     parent: 'export const enqueueOnce = (queue, item) => [...queue, item];\n',
-    fixed: 'export const enqueueOnce = (queue, item) => (queue.includes(item) ? queue : [...queue, item]);\n',
+    fixed:
+      'export const enqueueOnce = (queue, item) => (queue.includes(item) ? queue : [...queue, item]);\n',
     behaviour: [["(['a'], 'a')", "['a']", 'deep']],
     preserve: [["(['a'], 'b')", "['a', 'b']", 'deep']],
   },
@@ -1902,7 +1968,8 @@ const specs: Spec[] = [
     path: 'src/coalesce.mjs',
     exportName: 'coalesce',
     parent: 'export const coalesce = (...values) => values[0];\n',
-    fixed: 'export const coalesce = (...values) => values.find((v) => v !== null && v !== undefined);\n',
+    fixed:
+      'export const coalesce = (...values) => values.find((v) => v !== null && v !== undefined);\n',
     behaviour: [["(null, 'x')", "'x'"]],
     preserve: [["('a', 'b')", "'a'"]],
   },
@@ -1911,13 +1978,14 @@ const specs: Spec[] = [
     pool: 'holdout',
     surface: 'state',
     difficulty: 'easy',
-    request: 'The resend button stays enabled immediately after a send; it should wait for the cooldown.',
+    request:
+      'The resend button stays enabled immediately after a send; it should wait for the cooldown.',
     path: 'src/cooldown.mjs',
     exportName: 'ready',
     parent: 'export const ready = (last, now, ms) => true;\n',
     fixed: 'export const ready = (last, now, ms) => now - last >= ms;\n',
-    behaviour: [["(0, 5, 10)", 'false']],
-    preserve: [["(0, 20, 10)", 'true']],
+    behaviour: [['(0, 5, 10)', 'false']],
+    preserve: [['(0, 20, 10)', 'true']],
   },
 ];
 

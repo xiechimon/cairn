@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { EXAM } from '../exam/index.js';
+import { familyTestFiles } from './exam.js';
 import {
   BASE_IMAGE,
   contextDigest,
@@ -10,7 +11,6 @@ import {
   imageTag,
   verifyManifest,
 } from './exam-images.js';
-import { familyTestFiles } from './exam.js';
 
 const family = EXAM.families.find((f) => f.pool === 'dev')!;
 
@@ -31,7 +31,9 @@ describe('exam images', () => {
     const app = files.filter((f) => f.path.startsWith('app/'));
     const grader = files.filter((f) => f.path.startsWith('grader/'));
     expect(app.some((f) => f.path === `app/${family.module.path}`)).toBe(true);
-    expect(app.some((f) => f.path.endsWith('.test.mjs') && f.path.includes('behaviour'))).toBe(false);
+    expect(app.some((f) => f.path.endsWith('.test.mjs') && f.path.includes('behaviour'))).toBe(
+      false,
+    );
     expect(grader.some((f) => f.path === 'grader/oracle.mjs')).toBe(true);
     for (const testFile of familyTestFiles(family)) {
       expect(grader.some((f) => f.content === testFile.source)).toBe(true);
@@ -67,7 +69,10 @@ describe('exam images', () => {
     expect(verifyManifest(EXAM, missing)[0]).toContain('has no image');
     const drifted = {
       ...good,
-      families: { ...good.families, [family.id]: { ...good.families[family.id]!, contextDigest: 'f'.repeat(64) } },
+      families: {
+        ...good.families,
+        [family.id]: { ...good.families[family.id]!, contextDigest: 'f'.repeat(64) },
+      },
     };
     expect(verifyManifest(EXAM, drifted)[0]).toContain('drifted');
     const extra = { ...good, families: { ...good.families, ghost: good.families[family.id]! } };

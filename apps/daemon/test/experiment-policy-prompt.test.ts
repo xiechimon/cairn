@@ -1,6 +1,10 @@
-import { describe, expect, test } from 'vitest';
 import { parseExperimentPolicy, policyDigest } from '@cairn/shared/experiment-policy';
-import { composeWorkerSystemPrompt, runnerPolicyConfigured, withRunnerPolicy } from '../src/step-prompt.js';
+import { describe, expect, test } from 'vitest';
+import {
+  composeWorkerSystemPrompt,
+  runnerPolicyConfigured,
+  withRunnerPolicy,
+} from '../src/step-prompt.js';
 
 describe('runner policy seam', () => {
   test('without a bundle the runner prompt is the shipped one, byte for byte', () => {

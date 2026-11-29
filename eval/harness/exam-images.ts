@@ -1,16 +1,11 @@
-import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import {
-  type Exam,
-  type ExamFamily,
-  familyTestFiles,
-  writeFamilyTree,
-} from './exam.js';
+import { type Exam, type ExamFamily, familyTestFiles, writeFamilyTree } from './exam.js';
 
 // A SWE-bench-style image per family: the parent checkout at /app, the hidden
 // tests and the pinned oracle at /opt/grader, and a grader that runs with no
@@ -151,7 +146,13 @@ export function buildImage(family: ExamFamily, baseTmp = tmpdir()): BuiltImage {
   try {
     buildContext(family, context);
     docker(['build', '--network', 'none', '-q', '-t', imageTag(family), context]);
-    const imageDigest = docker(['image', 'inspect', '--format', '{{.Id}}', imageTag(family)]).trim();
+    const imageDigest = docker([
+      'image',
+      'inspect',
+      '--format',
+      '{{.Id}}',
+      imageTag(family),
+    ]).trim();
     const size = Number(
       docker(['image', 'inspect', '--format', '{{.Size}}', imageTag(family)]).trim() || '0',
     );

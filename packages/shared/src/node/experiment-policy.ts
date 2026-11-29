@@ -122,7 +122,10 @@ export function attestPolicy(loaded: LoadedPolicy, role: ExperimentRole, dir: st
 }
 
 /** Appends the validated text; without a policy the exact input value passes through. */
-export function applyPolicyAppendix(text: string | undefined, appendix: string | undefined): string | undefined {
+export function applyPolicyAppendix(
+  text: string | undefined,
+  appendix: string | undefined,
+): string | undefined {
   if (appendix === undefined) return text;
   return text === undefined || text === '' ? appendix : `${text}\n\n${appendix}`;
 }

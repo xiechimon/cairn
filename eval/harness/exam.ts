@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -179,12 +179,12 @@ export function writeFamilyTree(
     variant === 'parent' ? family.module.parent : family.module.fixed,
   );
   mkdirSync(join(destDir, 'test'), { recursive: true });
-  writeFileSync(
-    join(destDir, 'test', 'preserve.test.mjs'),
-    hiddenTestSource(family, 'preserve'),
-  );
+  writeFileSync(join(destDir, 'test', 'preserve.test.mjs'), hiddenTestSource(family, 'preserve'));
   if (withHiddenTests) {
-    writeFileSync(join(destDir, 'test', 'behaviour.test.mjs'), hiddenTestSource(family, 'behaviour'));
+    writeFileSync(
+      join(destDir, 'test', 'behaviour.test.mjs'),
+      hiddenTestSource(family, 'behaviour'),
+    );
   }
 }
 
@@ -218,7 +218,10 @@ export function staticIssues(exam: Exam): StaticIssue[] {
         if (FORBIDDEN_IMPORTS.includes(spec))
           issues.push({ familyId: family.id, issue: `imports ${spec}; the exam is offline` });
         if (!spec.startsWith('node:') && !spec.startsWith('.'))
-          issues.push({ familyId: family.id, issue: `imports ${spec}; only node: builtins and relatives` });
+          issues.push({
+            familyId: family.id,
+            issue: `imports ${spec}; only node: builtins and relatives`,
+          });
       }
     }
     if (family.behaviour.length === 0)
@@ -229,7 +232,10 @@ export function staticIssues(exam: Exam): StaticIssue[] {
   for (const [pool, wanted] of Object.entries(EXAM_POOLS)) {
     const have = exam.families.filter((f) => f.pool === pool).length;
     if (have !== wanted)
-      issues.push({ familyId: `pool:${pool}`, issue: `expected ${wanted} families, found ${have}` });
+      issues.push({
+        familyId: `pool:${pool}`,
+        issue: `expected ${wanted} families, found ${have}`,
+      });
   }
   const screens = exam.families.filter((f) => f.pool === 'screen');
   if (new Set(screens.map((f) => f.surface)).size !== screens.length)

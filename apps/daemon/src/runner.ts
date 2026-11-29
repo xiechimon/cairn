@@ -51,11 +51,11 @@ import { runStepPasses } from './step-pass-loop.js';
 import { agentStepRefusal, prepareStepPromptDelivery } from './step-preflight.js';
 import {
   composeWorkerSystemPrompt,
-  withRunnerPolicy,
   isCodingTaskStep,
   planStepPrompt,
   prependFailedSetupHookContext,
   taskMetaOpts,
+  withRunnerPolicy,
 } from './step-prompt.js';
 import { resolveStepProvider } from './step-provider.js';
 import { createStepReporters } from './step-reporters.js';

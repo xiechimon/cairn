@@ -1,9 +1,4 @@
 import { isDeepStrictEqual } from 'node:util';
-import {
-  applyPolicyAppendix,
-  type LoadedPolicy,
-  loadExperimentPolicy,
-} from '@cairn/shared/experiment-policy';
 import type {
   ActiveRun,
   AgentRecord,
@@ -57,6 +52,11 @@ import {
   titleAuthor,
   UNSTARTED_STEP_STATUSES,
 } from '@cairn/shared';
+import {
+  applyPolicyAppendix,
+  type LoadedPolicy,
+  loadExperimentPolicy,
+} from '@cairn/shared/experiment-policy';
 import {
   and,
   asc,

@@ -1,17 +1,26 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type ExperimentPolicy, policyDigest } from '@cairn/shared/experiment-policy';
 import { type CliModel, runCliCase } from './cli-arm.js';
 import {
+  confirmationDraw,
   type Exam,
   type ExamFamily,
-  confirmationDraw,
   examDigest,
   holdoutFamilies,
   materializeCase,
   screenFamilies,
 } from './exam.js';
-import { type Decision, type Pair, decide } from './paired.js';
+import { type Decision, decide, type Pair } from './paired.js';
 
 export type CampaignStage =
   | 'ready'
@@ -142,7 +151,9 @@ export function openCampaign(
     consecutiveNonKeeps: 0,
     stopReason: null,
     holdout: { reserved: false, consumed: false },
-    journal: [{ at: createdAt, event: 'opened', detail: `exam ${examDigest(options.exam).slice(0, 12)}` }],
+    journal: [
+      { at: createdAt, event: 'opened', detail: `exam ${examDigest(options.exam).slice(0, 12)}` },
+    ],
   };
   writeCampaign(dir, state);
   return state;
@@ -160,17 +171,12 @@ export function policyTextIssues(policy: ExperimentPolicy, exam: Exam): string[]
       if (ids.has(match[0])) issues.push(`${key} names the exam case ${match[0]}`);
     }
     if (/src\//.test(text) || /eval\//.test(text)) issues.push(`${key} names a repository path`);
-    if (/\/opt\/grader|hidden test/i.test(text))
-      issues.push(`${key} refers to the hidden grader`);
+    if (/\/opt\/grader|hidden test/i.test(text)) issues.push(`${key} refers to the hidden grader`);
   }
   return issues;
 }
 
-export function propose(
-  dir: string,
-  exam: Exam,
-  policy: ExperimentPolicy,
-): CampaignState {
+export function propose(dir: string, exam: Exam, policy: ExperimentPolicy): CampaignState {
   return withLock(dir, () => {
     const state = readCampaign(dir);
     assertActive(state);
@@ -187,7 +193,11 @@ export function propose(
       at: new Date().toISOString(),
     });
     state.stage = 'proposed';
-    state.journal.push({ at: new Date().toISOString(), event: 'proposed', detail: digest.slice(0, 12) });
+    state.journal.push({
+      at: new Date().toISOString(),
+      event: 'proposed',
+      detail: digest.slice(0, 12),
+    });
     writeCampaign(dir, state);
     return state;
   });
@@ -195,7 +205,8 @@ export function propose(
 
 function assertActive(state: CampaignState): void {
   if (state.stopReason !== null) throw new Error(`campaign stopped: ${state.stopReason}`);
-  if (state.stage === 'aborted' || state.stage === 'invalidated') throw new Error('campaign is not active');
+  if (state.stage === 'aborted' || state.stage === 'invalidated')
+    throw new Error('campaign is not active');
 }
 
 export function chargeBudget(
@@ -212,7 +223,8 @@ export function budgetExhausted(state: CampaignState): string | null {
   if (state.budget.wallMs >= state.budget.maxWallMinutes * 60_000) return 'wall cap reached';
   if (state.budget.costUsd > state.budget.maxCostUsd) return 'cost cap reached';
   if (state.budget.starts >= CAMPAIGN_LIMITS.starts) return 'campaign start limit reached';
-  if (state.budget.wallMs >= CAMPAIGN_LIMITS.wallMinutes * 60_000) return 'campaign wall limit reached';
+  if (state.budget.wallMs >= CAMPAIGN_LIMITS.wallMinutes * 60_000)
+    return 'campaign wall limit reached';
   return null;
 }
 
@@ -280,7 +292,11 @@ export function recordConfirmation(
       proposal.stage = 'discarded';
       state.stage = 'discarded';
       state.consecutiveNonKeeps += 1;
-      state.journal.push({ at: new Date().toISOString(), event: 'discarded', detail: decision.reason });
+      state.journal.push({
+        at: new Date().toISOString(),
+        event: 'discarded',
+        detail: decision.reason,
+      });
       maybeStop(state);
     }
     writeCampaign(dir, state);
@@ -378,7 +394,13 @@ export async function runPolicyArm(options: {
   model: CliModel;
   concurrency?: number;
   arm: 'baseline' | 'candidate';
-}): Promise<{ outcomes: Map<string, boolean>; starts: number; wallMs: number; costUsd: number; tokens: number }> {
+}): Promise<{
+  outcomes: Map<string, boolean>;
+  starts: number;
+  wallMs: number;
+  costUsd: number;
+  tokens: number;
+}> {
   const systemPrompt =
     options.policy.runnerAppendix === undefined
       ? options.model.systemPrompt
@@ -419,10 +441,7 @@ export async function runPolicyArm(options: {
   return { outcomes, starts, wallMs, costUsd, tokens };
 }
 
-export function pairsFor(
-  baseline: Map<string, boolean>,
-  candidate: Map<string, boolean>,
-): Pair[] {
+export function pairsFor(baseline: Map<string, boolean>, candidate: Map<string, boolean>): Pair[] {
   const pairs: Pair[] = [];
   for (const [caseId, value] of baseline) {
     const other = candidate.get(caseId);
@@ -443,4 +462,3 @@ export function confirmationSet(exam: Exam, round = 0): ExamFamily[] {
 export function holdoutSet(exam: Exam): ExamFamily[] {
   return holdoutFamilies(exam);
 }
-

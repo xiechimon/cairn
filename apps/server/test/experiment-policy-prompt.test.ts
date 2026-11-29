@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest';
 import { parseExperimentPolicy, policyDigest } from '@cairn/shared/experiment-policy';
+import { describe, expect, test } from 'vitest';
 import { withCoordinatorPolicy } from '../src/services/chief.js';
 
 describe('coordinator policy seam', () => {

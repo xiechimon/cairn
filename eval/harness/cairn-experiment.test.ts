@@ -1,9 +1,12 @@
 import { join } from 'node:path';
-import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import {
+  EXPERIMENT_POLICY_ENV,
+  parseExperimentPolicy,
+  policyDigest,
+} from '@cairn/shared/experiment-policy';
 import { afterEach, describe, expect, test } from 'vitest';
-import { EXPERIMENT_POLICY_ENV, parseExperimentPolicy, policyDigest } from '@cairn/shared/experiment-policy';
+import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import { EXAM } from '../exam/index.js';
-import { type Pair, decide } from './paired.js';
 import {
   budgetExhausted,
   openCampaign,
@@ -16,6 +19,7 @@ import {
   reserveHoldout,
   withLock,
 } from './experiment.js';
+import { decide, type Pair } from './paired.js';
 
 const dirs: string[] = [];
 function scratch(): string {
@@ -29,8 +33,10 @@ afterEach(() => {
 
 function pairs(wins: number, losses: number, ties: number): Pair[] {
   const rows: Pair[] = [];
-  for (let i = 0; i < wins; i += 1) rows.push({ caseId: `w${i}`, baseline: false, candidate: true });
-  for (let i = 0; i < losses; i += 1) rows.push({ caseId: `l${i}`, baseline: true, candidate: false });
+  for (let i = 0; i < wins; i += 1)
+    rows.push({ caseId: `w${i}`, baseline: false, candidate: true });
+  for (let i = 0; i < losses; i += 1)
+    rows.push({ caseId: `l${i}`, baseline: true, candidate: false });
   for (let i = 0; i < ties; i += 1) rows.push({ caseId: `t${i}`, baseline: true, candidate: true });
   return rows;
 }

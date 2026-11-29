@@ -1,11 +1,11 @@
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { afterEach, describe, expect, test } from 'vitest';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
+  applyPolicyAppendix,
   EXPERIMENT_ATTEST_ENV,
   EXPERIMENT_POLICY_ENV,
-  applyPolicyAppendix,
   loadExperimentPolicy,
   parseExperimentPolicy,
   policyDigest,
@@ -65,12 +65,14 @@ describe('experiment policy seam', () => {
     expect(() => loadExperimentPolicy({ env, role: 'runner' })).toThrow();
     const bad = join(dir, 'bad.json');
     writeFileSync(bad, JSON.stringify({ version: 1, runnerAppendix: 'x', tools: ['bash'] }));
-    expect(() => loadExperimentPolicy({ env: { [EXPERIMENT_POLICY_ENV]: bad }, role: 'runner' })).toThrow();
-    expect(() => parseExperimentPolicy({ version: 1 })).toThrow();
     expect(() =>
-      parseExperimentPolicy({ version: 1, runnerAppendix: `x${'\u0000'}y` }),
+      loadExperimentPolicy({ env: { [EXPERIMENT_POLICY_ENV]: bad }, role: 'runner' }),
     ).toThrow();
-    expect(() => parseExperimentPolicy({ version: 1, runnerAppendix: 'a'.repeat(4_001) })).toThrow();
+    expect(() => parseExperimentPolicy({ version: 1 })).toThrow();
+    expect(() => parseExperimentPolicy({ version: 1, runnerAppendix: `x${'\u0000'}y` })).toThrow();
+    expect(() =>
+      parseExperimentPolicy({ version: 1, runnerAppendix: 'a'.repeat(4_001) }),
+    ).toThrow();
     expect(() =>
       parseExperimentPolicy({ version: 1, runnerAppendix: 'set CAIRN_EXPERIMENT_POLICY' }),
     ).toThrow();

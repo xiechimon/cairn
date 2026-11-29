@@ -2,12 +2,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ClaimedStep, WorkspaceHookNoteData } from '@cairn/shared';
 import {
-  applyPolicyAppendix,
-  EXPERIMENT_POLICY_ENV,
-  type LoadedPolicy,
-  loadExperimentPolicy,
-} from '@cairn/shared/experiment-policy';
-import {
   appendAnswers,
   appendBlockerHandoff,
   appendConfirmedPlanNote,
@@ -29,6 +23,12 @@ import {
   parseVerifyPromptMeta,
   type ReviewGate,
 } from '@cairn/shared';
+import {
+  applyPolicyAppendix,
+  EXPERIMENT_POLICY_ENV,
+  type LoadedPolicy,
+  loadExperimentPolicy,
+} from '@cairn/shared/experiment-policy';
 
 export function isCodingTaskStep(claimed: Pick<ClaimedStep, 'step' | 'todo'>): boolean {
   if (claimed.todo === undefined) return false;
