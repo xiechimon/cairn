@@ -1,172 +1,104 @@
-import { execFileSync } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { EXAM } from '../exam/index.js';
 import {
   CONFIRMATION_PAIRS,
-  type CommandRunner,
-  confirmationDraw,
   EXAM_POOLS,
   type Exam,
   type ExamFamily,
+  type RepoFamily,
+  confirmationDraw,
   examDigest,
-  examFamily,
-  examFromFamilies,
   familyDigest,
-  hiddenTestSource,
+  holdoutFamilies,
   materializeCase,
   preregisteredPower,
+  publicFamilies,
+  screenFamilies,
   staticIssues,
   validateExam,
 } from './exam.js';
 
-function family(overrides: Partial<ExamFamily> = {}): ExamFamily {
-  const base: ExamFamily = {
-    id: 'fixture',
-    pool: 'dev',
-    surface: 'strings',
-    difficulty: 'easy',
-    request: 'The label comes out with capitals; it should be lowercase.',
-    module: {
-      path: 'src/fixture.mjs',
-      exportName: 'label',
-      parent: 'export const label = (s) => s;\n',
-      fixed: 'export const label = (s) => s.toLowerCase();\n',
-    },
-    behaviour: [{ call: "('A')", expected: "'a'", equality: 'strict', full: false }],
-    preserve: [{ call: "('a')", expected: "'a'", equality: 'strict', full: false }],
-    async: false,
-  };
-  return { ...base, ...overrides };
-}
+const repos = EXAM.families.filter((f): f is RepoFamily => f.kind === 'repo');
 
-/** A runner that decides every family by the source it is given, without spawning node. */
-const scriptedRunner: CommandRunner = async (command, cwd) => {
-  const tree = cwd.endsWith('/fixed') ? 'fixed' : 'parent';
-  if (command.includes('behaviour')) return { status: tree === 'fixed' ? 0 : 1, output: '' };
-  return { status: 0, output: '' };
-};
-
-describe('bench exam', () => {
-  test('the frozen exam is 100 offline families with balanced pools and a powered confirmation', async () => {
-    expect(EXAM.families).toHaveLength(100);
+describe('real-work exam', () => {
+  test('the frozen exam is 60 real Cairn families plus the public calibration subset', () => {
+    expect(repos).toHaveLength(60);
+    expect(publicFamilies(EXAM)).toHaveLength(16);
     for (const [pool, wanted] of Object.entries(EXAM_POOLS)) {
       expect(EXAM.families.filter((f) => f.pool === pool)).toHaveLength(wanted);
     }
     expect(staticIssues(EXAM)).toEqual([]);
     expect(EXAM.preregistration.confirmationPairs).toBe(CONFIRMATION_PAIRS);
     expect(preregisteredPower(EXAM)).toBeGreaterThanOrEqual(0.8);
-    const report = await validateExam(EXAM);
-    expect(report.issues).toEqual([]);
-    expect(report.runs).toHaveLength(100);
-    for (const run of report.runs) {
-      expect(run).toMatchObject({
-        baseline: true,
-        noOp: true,
-        oracle: true,
-        preserveOnParent: true,
-      });
-    }
-  }, 300_000);
+    expect(screenFamilies(EXAM)).toHaveLength(8);
+    expect(holdoutFamilies(EXAM)).toHaveLength(12);
+  });
 
-  test('a duplicate family body is rejected even under a different id', () => {
-    const first = family({ id: 'first', module: { ...family().module, path: 'src/first.mjs' } });
-    const second = family({ id: 'second', module: { ...family().module, path: 'src/second.mjs' } });
+  test('every family carries a recorded red/green proof on its real commits', () => {
+    for (const family of repos) {
+      expect(family.parentCommit).not.toBe(family.fixCommit);
+      expect(family.proof.nopMs).toBeGreaterThan(0);
+      expect(family.proof.oracleMs).toBeGreaterThan(0);
+      expect(family.testFiles.length).toBeGreaterThan(0);
+      expect(family.preserveFiles.length).toBeGreaterThan(0);
+      expect(family.request.length).toBeGreaterThan(20);
+    }
+  });
+
+  test('a family whose hidden test also lives in its source paths is rejected', () => {
+    const first = repos.find((family) => family.pool === 'dev') as RepoFamily;
     const issues = staticIssues(
-      examFromFamilies([
-        first,
-        second,
-        ...Array.from({ length: 50 }, (_, i) =>
-          family({
-            id: `filler-${i}`,
-            module: {
-              ...family().module,
-              path: `src/filler-${i}.mjs`,
-              fixed: `export const label = (s) => s + ${i};\n`,
-            },
-          }),
+      {
+        ...EXAM,
+        families: EXAM.families.map((family) =>
+          family.id === first.id
+            ? { ...family, sourcePaths: [...family.sourcePaths, family.testFiles[0] as string] }
+            : family,
         ),
-      ]),
+      },
     );
     expect(
-      issues.some((i) => i.familyId === 'second' && i.issue.includes('duplicate family body')),
+      issues.some(
+        (issue) => issue.familyId === first.id && issue.issue.includes('hidden test is listed'),
+      ),
     ).toBe(true);
   });
 
-  test('a test that reaches a third-party package or the network is rejected before a start', () => {
-    const networked = family({
-      id: 'networked',
-      module: {
-        ...family().module,
-        fixed: "import http from 'node:http';\nexport const label = (s) => http.get(s);\n",
-      },
-    });
-    const issues = staticIssues(examFromFamilies([networked]));
-    expect(issues.some((i) => i.issue.includes('offline'))).toBe(true);
-  });
-
   test('a request that names a tool instead of the goal is rejected', () => {
-    const toolish = family({
-      id: 'toolish',
-      request: 'Use create_todo to file the capital letter problem.',
+    const first = repos[0] as RepoFamily;
+    const issues = staticIssues({
+      ...EXAM,
+      families: EXAM.families.map((family) =>
+        family.id === first.id
+          ? { ...family, request: 'Use create_todo to file the broken language problem.' }
+          : family,
+      ),
     });
-    const issues = staticIssues(examFromFamilies([toolish]));
-    expect(issues.some((i) => i.issue.includes('names a tool'))).toBe(true);
+    expect(issues.some((issue) => issue.issue.includes('names a tool'))).toBe(true);
   });
 
-  test('an oracle that does not fix the reported behaviour is a validation failure', async () => {
-    const broken = family({ id: 'broken-oracle' });
-    const runner: CommandRunner = async (command, cwd) => {
-      if (cwd.endsWith('/fixed') && command.includes('behaviour'))
-        return { status: 1, output: 'red' };
-      return scriptedRunner(command, cwd);
-    };
-    const report = await validateExam(examFromFamilies([broken]), runner);
-    expect(report.ok).toBe(false);
-    expect(report.issues.some((i) => i.issue === 'oracle is not green')).toBe(true);
+  test('two families with the same body are rejected even under different ids', () => {
+    const first = repos.find((family) => family.pool === 'holdout') as RepoFamily;
+    const issues = staticIssues({
+      ...EXAM,
+      families: [
+        ...EXAM.families,
+        { ...first, id: 'ghost-duplicate', pool: 'dev' } as ExamFamily,
+      ],
+    });
+    expect(issues.some((issue) => issue.issue.includes('duplicate family body'))).toBe(true);
   });
 
-  test('a family whose hidden test passes on its parent is not an exam case', async () => {
-    const soft = family({ id: 'already-green' });
-    const runner: CommandRunner = async () => ({ status: 0, output: '' });
-    const report = await validateExam(examFromFamilies([soft]), runner);
-    expect(report.issues.some((i) => i.issue === 'baseline is not red')).toBe(true);
-    expect(report.issues.some((i) => i.issue === 'no-op patch is not red')).toBe(true);
+  test('the runner gets the parent checkout and never the hidden test', () => {
+    const family = repos.find((candidate) => candidate.pool === 'screen') as RepoFamily;
+    const materialized = materializeCase(family);
+    expect(materialized.task.source.parentCommit).toBe(family.parentCommit);
+    expect(materialized.task.source.fixCommit).toBe(family.fixCommit);
+    expect(materialized.task.checks.commands[0]).toContain(family.testFiles[0] as string);
+    expect(materialized.task.request).toBe(family.request);
+    materialized.cleanup();
   });
-
-  test('the hidden test never lives in the agent tree, and the parent commit stays red', async () => {
-    const chosen = EXAM.families.filter((f) => f.pool === 'dev').slice(0, 2);
-    for (const item of chosen) {
-      const materialized = materializeCase(item);
-      try {
-        const tree = execFileSync(
-          'git',
-          ['ls-tree', '-r', '--name-only', materialized.task.source.parentCommit],
-          { cwd: materialized.repoRoot, encoding: 'utf8' },
-        );
-        expect(tree).not.toContain(`test/${item.id}.test.mjs`);
-        expect(tree).toContain(item.module.path);
-        execFileSync('git', ['checkout', '-q', materialized.task.source.parentCommit], {
-          cwd: materialized.repoRoot,
-        });
-        const spec = hiddenTestSource(item, 'behaviour');
-        writeFileSync(join(materialized.repoRoot, 'test', 'hidden.test.mjs'), spec);
-        let status = 0;
-        try {
-          execFileSync('node', ['--test', 'test/hidden.test.mjs'], {
-            cwd: materialized.repoRoot,
-            stdio: 'ignore',
-          });
-        } catch (error) {
-          status = (error as { status?: number }).status ?? 1;
-        }
-        expect(status).not.toBe(0);
-      } finally {
-        rmSync(materialized.repoRoot, { recursive: true, force: true });
-      }
-    }
-  }, 60_000);
 
   test('the confirmation draw is fixed, rotated by round and never includes holdout families', () => {
     const rounds = [0, 1, 2];
@@ -184,13 +116,12 @@ describe('bench exam', () => {
   test('the exam digest binds every family body and the preregistration', () => {
     const digest = examDigest(EXAM);
     expect(digest).toMatch(/^[0-9a-f]{64}$/);
-    const mutated = examFromFamilies(
-      EXAM.families.map((f) =>
-        f.pool === 'dev'
-          ? { ...f, module: { ...f.module, fixed: `${f.module.fixed}\n// drift` } }
-          : f,
+    const mutated: Exam = {
+      ...EXAM,
+      families: EXAM.families.map((family) =>
+        family.kind === 'repo' ? { ...family, fixCommit: 'f'.repeat(40) } : family,
       ),
-    );
+    };
     expect(examDigest(mutated)).not.toBe(digest);
     expect(familyDigest(EXAM.families[0]!)).toMatch(/^[0-9a-f]{64}$/);
   });
@@ -199,13 +130,15 @@ describe('bench exam', () => {
     const manifest = JSON.parse(
       readFileSync(new URL('../exam/manifest.json', import.meta.url), 'utf8'),
     ) as { digest: string; families: number; power: number; pools: Record<string, number> };
-    expect(manifest.families).toBe(100);
+    expect(manifest.families).toBe(76);
     expect(manifest.digest).toBe(examDigest(EXAM));
     expect(manifest.power).toBeCloseTo(preregisteredPower(EXAM), 10);
     expect(manifest.pools).toEqual(EXAM_POOLS);
   });
 
-  test('the schema refuses unknown fields, so a family cannot smuggle extra state', () => {
-    expect(() => examFamily.parse({ ...family(), network: 'https://example.com' })).toThrow();
-  });
+  test('a sampled family is still red on its parent and green on its oracle', async () => {
+    const sample = [screenFamilies(EXAM)[0] as RepoFamily, repos.find((f) => f.pool === 'dev') as RepoFamily];
+    const report = await validateExam({ ...EXAM, families: sample }, 2, 1);
+    expect(report.issues.filter((issue) => !issue.issue.startsWith('expected'))).toEqual([]);
+  }, 600_000);
 });

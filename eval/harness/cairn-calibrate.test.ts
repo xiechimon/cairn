@@ -10,7 +10,7 @@ describe('calibration on the expanded exam', () => {
   }, async () => {
     const result = await calibrate({ exam: EXAM, scripted: true });
     expect(result.runId).toMatch(/^cal-\d{8}\d{6}-[0-9a-f]{8}-scripted$/);
-    expect(result.examSize).toBe(100);
+    expect(result.examSize).toBe(76);
     expect(result.examDigest).toMatch(/^[0-9a-f]{64}$/);
     expect(result.starts).toBe(80);
     expect(result.stopReason).toBeNull();

@@ -2,52 +2,80 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { type Exam, type ExamFamily, familyTestFiles, writeFamilyTree } from './exam.js';
+import {
+  type Exam,
+  type RepoFamily,
+  REPO_ROOT,
+  familyFiles,
+  familyTestSources,
+  gitBlob,
+} from './exam.js';
 
-// A SWE-bench-style image per family: the parent checkout at /app, the hidden
-// tests and the pinned oracle at /opt/grader, and a grader that runs with no
-// network. The agent never runs in this image; the grader applies the allowed
-// patch to a throwaway container and runs the trusted test there. Builds run
-// one at a time and every grader container is capped at 2 GB, because a
-// parallel build plus container set exhausted the mini's memory once.
+// One pinned base image carries this repository at a frozen commit with its
+// dependencies. Each family only adds the parent version of the files its fix
+// touched plus the hidden tests, so a family image is a few kilobytes on a
+// shared base. The grader runs with no network and every container is capped
+// at 2 GB; builds run one at a time because a parallel build once exhausted
+// the mini.
 
-export const BASE_IMAGE = 'node:24-bookworm-slim';
+export const BASE_IMAGE_PREFIX = 'cairn-exam-base';
+export const BASE_BASE_IMAGE = 'node:24-bookworm-slim';
 export const APP_DIR = '/app';
 export const GRADER_DIR = '/opt/grader';
+export const GRADE_TIMEOUT_SECONDS = 300;
+
+export function dockerBinary(env: NodeJS.ProcessEnv = process.env): string {
+  return env.EVAL_DOCKER?.trim() || 'docker';
+}
+
+export function baseImageTag(commit: string): string {
+  return `${BASE_IMAGE_PREFIX}:${commit.slice(0, 12)}`;
+}
 
 export interface ContextFile {
   path: string;
   content: string;
 }
 
-export function imageTag(family: ExamFamily): string {
-  return `cairn-exam:${family.id}`;
+export interface FamilyContext {
+  id: string;
+  files: ContextFile[];
+  deleted: string[];
+  oracleDeleted: string[];
 }
 
-export function contextFiles(family: ExamFamily): ContextFile[] {
-  const files: ContextFile[] = [
-    { path: `app/${family.module.path}`, content: family.module.parent },
-  ];
-  for (const test of familyTestFiles(family)) {
-    files.push({
-      path: `grader/${test.path.split('/').at(-1) ?? 'test.mjs'}`,
-      content: test.source,
-    });
+/** The exact bytes a family's image is built from, derived only from its commits. */
+export function familyContext(family: RepoFamily): FamilyContext {
+  const files: ContextFile[] = [];
+  const deleted: string[] = [];
+  const oracleDeleted: string[] = [];
+  for (const file of familyFiles(family)) {
+    if (file.parent === null && file.status === 'A') deleted.push(file.path);
+    else if (file.parent !== null) files.push({ path: `parent/${file.path}`, content: file.parent });
+    if (file.fixed === null && file.status === 'D') oracleDeleted.push(file.path);
+    else if (file.fixed !== null && file.status !== 'A')
+      files.push({ path: `oracle/${file.path}`, content: file.fixed });
+    if (file.fixed !== null && file.status === 'A')
+      files.push({ path: `oracle/${file.path}`, content: file.fixed });
   }
-  files.push({ path: 'grader/oracle.mjs', content: family.module.fixed });
-  files.push({
-    path: 'app/test/preserve.test.mjs',
-    content: familyTestFiles(family)[1]?.source ?? '',
-  });
-  return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  for (const test of familyTestSources(family, 'test'))
+    files.push({ path: `tests/${test.path}`, content: test.source });
+  for (const preserve of family.preserveFiles) {
+    const source = gitBlob(family.parentCommit, preserve);
+    if (source !== null)
+      files.push({ path: `parent/${preserve}`, content: source });
+  }
+  files.push({ path: 'deleted.txt', content: `${deleted.join('\n')}\n` });
+  files.push({ path: 'oracle-deleted.txt', content: `${oracleDeleted.join('\n')}\n` });
+  return { id: family.id, files: files.sort((a, b) => (a.path < b.path ? -1 : 1)), deleted, oracleDeleted };
 }
 
-export function contextDigest(family: ExamFamily): string {
+export function contextDigest(family: RepoFamily): string {
+  const context = familyContext(family);
   const hash = createHash('sha256');
-  for (const file of contextFiles(family)) {
+  for (const file of context.files) {
     hash.update(file.path);
     hash.update('\0');
     hash.update(file.content);
@@ -56,22 +84,43 @@ export function contextDigest(family: ExamFamily): string {
   return hash.digest('hex');
 }
 
-export function dockerfileFor(family: ExamFamily): string {
+export function imageTag(family: RepoFamily): string {
+  return `${BASE_IMAGE_PREFIX}:${family.id}`;
+}
+
+export function familyDockerfile(family: RepoFamily, baseTag: string): string {
   return [
-    `FROM ${BASE_IMAGE}`,
+    `FROM ${baseTag}`,
     `WORKDIR ${APP_DIR}`,
-    'COPY app/ /app/',
-    'COPY grader/ /opt/grader/',
-    'ENV NODE_ENV=test',
-    `CMD ["node", "--test", "test/${family.id}.test.mjs"]`,
+    'COPY parent/ /app/',
+    `COPY deleted.txt ${GRADER_DIR}/deleted.txt`,
+    `RUN while IFS= read -r p; do [ -n "$p" ] && rm -f "/app/$p"; done < ${GRADER_DIR}/deleted.txt; true`,
+    'COPY oracle/ /opt/grader/oracle/',
+    `COPY oracle-deleted.txt ${GRADER_DIR}/oracle-deleted.txt`,
+    'COPY tests/ /opt/grader/tests/',
+    'ENV CI=1 CAIRN_LOCAL_HEAVY=1',
     '',
   ].join('\n');
 }
 
-/** The container command that reproduces red on the parent and green on the oracle. */
-export function gradeCommand(family: ExamFamily, variant: 'parent' | 'oracle'): string[] {
-  const tests = `cp -r /opt/grader/*.test.mjs /app/test/`;
-  const apply = variant === 'oracle' ? `cp /opt/grader/oracle.mjs ${family.module.path} && ` : '';
+export function gradeScript(family: RepoFamily, variant: 'parent' | 'oracle'): string {
+  const tests = [...family.testFiles, ...family.preserveFiles]
+    .map((path) => JSON.stringify(path))
+    .join(' ');
+  const oracle = [
+    `cp -r ${GRADER_DIR}/oracle/. ${APP_DIR}/`,
+    `while IFS= read -r p; do [ -n "$p" ] && rm -f "${APP_DIR}/$p"; done < ${GRADER_DIR}/oracle-deleted.txt`,
+  ];
+  return [
+    'set -e',
+    ...(variant === 'oracle' ? oracle : []),
+    `cp -r ${GRADER_DIR}/tests/. ${APP_DIR}/`,
+    `cd ${APP_DIR}`,
+    `timeout ${GRADE_TIMEOUT_SECONDS} pnpm exec vitest run --maxWorkers=1 --reporter=dot ${tests}`,
+  ].join('\n');
+}
+
+export function gradeCommand(family: RepoFamily, variant: 'parent' | 'oracle'): string[] {
   return [
     'run',
     '--rm',
@@ -81,11 +130,13 @@ export function gradeCommand(family: ExamFamily, variant: 'parent' | 'oracle'): 
     '2g',
     '--memory-swap',
     '2g',
+    '--cpus',
+    '2',
     '--entrypoint',
     'sh',
     imageTag(family),
     '-c',
-    `${apply}${tests} && timeout 30 node --test test/${family.id}.test.mjs`,
+    gradeScript(family, variant),
   ];
 }
 
@@ -99,9 +150,15 @@ export const imageEntry = z
 
 export const imageManifest = z
   .object({
-    version: z.literal(1),
-    baseImage: z.string().min(1),
-    builtAt: z.string().min(1),
+    version: z.literal(2),
+    base: z
+      .object({
+        ref: z.string().min(1),
+        digest: z.string().min(12),
+        commit: z.string().regex(/^[0-9a-f]{40}$/),
+        builtAt: z.string().min(1),
+      })
+      .strict(),
     families: z.record(z.string(), imageEntry),
   })
   .strict();
@@ -109,9 +166,8 @@ export type ImageManifest = z.infer<typeof imageManifest>;
 
 export function verifyManifest(exam: Exam, manifest: ImageManifest): string[] {
   const issues: string[] = [];
-  if (manifest.baseImage !== BASE_IMAGE)
-    issues.push(`base image is ${manifest.baseImage}, expected ${BASE_IMAGE}`);
   for (const family of exam.families) {
+    if (family.kind !== 'repo') continue;
     const entry = manifest.families[family.id];
     if (entry === undefined) {
       issues.push(`${family.id} has no image`);
@@ -126,13 +182,14 @@ export function verifyManifest(exam: Exam, manifest: ImageManifest): string[] {
   return issues;
 }
 
-export function buildContext(family: ExamFamily, dir: string): string {
-  for (const file of contextFiles(family)) {
+export function buildContext(family: RepoFamily, dir: string, baseTag: string): string {
+  const context = familyContext(family);
+  for (const file of context.files) {
     const target = join(dir, file.path);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, file.content);
   }
-  writeFileSync(join(dir, 'Dockerfile'), dockerfileFor(family));
+  writeFileSync(join(dir, 'Dockerfile'), familyDockerfile(family, baseTag));
   return dir;
 }
 
@@ -143,47 +200,58 @@ export interface BuiltImage {
   sizeBytes: number;
 }
 
-function docker(args: string[]): string {
-  return execFileSync('docker', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+function docker(args: string[], options: { timeout?: number; stdio?: 'ignore' | 'inherit' } = {}): string {
+  return execFileSync(dockerBinary(), args, {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    timeout: options.timeout ?? 1_800_000,
+    stdio: options.stdio === 'inherit' ? 'inherit' : ['ignore', 'pipe', 'pipe'],
+  });
 }
 
-export function buildImage(family: ExamFamily, baseTmp = tmpdir()): BuiltImage {
-  const context = mkdtempSync(join(baseTmp, `exam-image-${family.id}-`));
+export function buildBase(commit: string, baseTmp = tmpdir()): { ref: string; digest: string; commit: string } {
+  const resolved = execFileSync('git', ['rev-parse', commit], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+  const context = mkdtempSync(join(baseTmp, 'exam-base-'));
   try {
-    buildContext(family, context);
-    docker(['build', '--network', 'none', '-q', '-t', imageTag(family), context]);
-    const imageDigest = docker([
-      'image',
-      'inspect',
-      '--format',
-      '{{.Id}}',
-      imageTag(family),
-    ]).trim();
-    const size = Number(
-      docker(['image', 'inspect', '--format', '{{.Size}}', imageTag(family)]).trim() || '0',
+    execFileSync('bash', ['-c', `git archive --format=tar ${resolved} | tar -xf - -C ${JSON.stringify(context)}`], {
+      cwd: REPO_ROOT,
+      stdio: 'ignore',
+    });
+    writeFileSync(
+      join(context, 'Dockerfile'),
+      [
+        `FROM ${BASE_BASE_IMAGE}`,
+        'RUN corepack enable',
+        `WORKDIR ${APP_DIR}`,
+        'COPY . /app',
+        'RUN pnpm install --frozen-lockfile',
+        '',
+      ].join('\n'),
     );
-    return {
-      familyId: family.id,
-      contextDigest: contextDigest(family),
-      imageDigest,
-      sizeBytes: size,
-    };
+    const tag = baseImageTag(resolved);
+    docker(['build', '--network', 'default', '-q', '-t', tag, context], {
+      timeout: 3_600_000,
+    });
+    const digest = docker(['image', 'inspect', '--format', '{{.Id}}', tag]).trim();
+    return { ref: tag, digest, commit: resolved };
   } finally {
     rmSync(context, { recursive: true, force: true });
   }
 }
 
-export function buildImages(exam: Exam, baseTmp = tmpdir()): ImageManifest {
-  const families: ImageManifest['families'] = {};
-  for (const family of exam.families) {
-    const built = buildImage(family, baseTmp);
-    families[built.familyId] = {
-      contextDigest: built.contextDigest,
-      imageDigest: built.imageDigest,
-      sizeBytes: built.sizeBytes,
-    };
+export function buildImage(family: RepoFamily, baseTag: string, baseTmp = tmpdir()): BuiltImage {
+  const context = mkdtempSync(join(baseTmp, `exam-image-${family.id}-`));
+  try {
+    buildContext(family, context, baseTag);
+    docker(['build', '--network', 'none', '-q', '-t', imageTag(family), context]);
+    const imageDigest = docker(['image', 'inspect', '--format', '{{.Id}}', imageTag(family)]).trim();
+    const size = Number(
+      docker(['image', 'inspect', '--format', '{{.Size}}', imageTag(family)]).trim() || '0',
+    );
+    return { familyId: family.id, contextDigest: contextDigest(family), imageDigest, sizeBytes: size };
+  } finally {
+    rmSync(context, { recursive: true, force: true });
   }
-  return { version: 1, baseImage: BASE_IMAGE, builtAt: new Date().toISOString(), families };
 }
 
 export interface GradeProof {
@@ -194,13 +262,12 @@ export interface GradeProof {
   oracleGreen: boolean;
 }
 
-/** Runs one family inside its image: the parent must be red, the oracle green. */
-export function proveFamilyImage(family: ExamFamily): GradeProof {
+export function proveFamilyImage(family: RepoFamily): GradeProof {
   const run = (variant: 'parent' | 'oracle'): number => {
     try {
-      execFileSync('docker', [...gradeCommand(family, variant)], {
+      execFileSync(dockerBinary(), gradeCommand(family, variant), {
         stdio: 'ignore',
-        timeout: 90_000,
+        timeout: (GRADE_TIMEOUT_SECONDS + 60) * 1000,
       });
       return 0;
     } catch (error) {
@@ -216,27 +283,4 @@ export function proveFamilyImage(family: ExamFamily): GradeProof {
     parentRed: parentExit !== 0,
     oracleGreen: oracleExit === 0,
   };
-}
-
-function arg(name: string): string | undefined {
-  const index = process.argv.indexOf(`--${name}`);
-  return index >= 0 ? process.argv[index + 1] : undefined;
-}
-
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { EXAM } = await import('../exam/index.js');
-  const out = arg('out') ?? 'eval/exam/images.json';
-  const manifest = buildImages(EXAM);
-  mkdirSync(dirname(resolve(out)), { recursive: true });
-  writeFileSync(out, `${JSON.stringify(manifest, null, 2)}\n`);
-  const proofs = EXAM.families.map(proveFamilyImage);
-  const failed = proofs.filter((p) => !p.parentRed || !p.oracleGreen);
-  console.log(
-    `images: ${Object.keys(manifest.families).length} built, ${proofs.length} graded, ${failed.length} failed -> ${out}`,
-  );
-  if (failed.length > 0) {
-    for (const proof of failed)
-      console.log(`  ${proof.familyId}: parent ${proof.parentExit}, oracle ${proof.oracleExit}`);
-    process.exitCode = 1;
-  }
 }

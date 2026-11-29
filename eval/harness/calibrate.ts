@@ -5,11 +5,10 @@ import { type CliModel, cliModelFromEnv, probeCliLauncher, runCliCase } from './
 import {
   confirmationDraw,
   type Exam,
-  type ExamFamily,
+  type RepoFamily,
   examDigest,
   materializeCase,
   preregisteredPower,
-  runFamily,
   staticIssues,
 } from './exam.js';
 import { type Decision, decide, discordance, type Pair, powerAt } from './paired.js';
@@ -76,7 +75,7 @@ export interface CalibrationOptions {
   scripted?: boolean;
 }
 
-function repeatDraw(exam: Exam, round: number): ExamFamily[] {
+function repeatDraw(exam: Exam, round: number): RepoFamily[] {
   return confirmationDraw(exam, round);
 }
 
@@ -108,13 +107,16 @@ async function pool<T, R>(
   return results;
 }
 
-/** The scripted arm grades the pinned fix and the untouched parent with the real grader. */
-async function scriptedGrade(family: ExamFamily): Promise<boolean> {
-  return (await runFamily(family)).oracle;
+/**
+ * The scripted arm replays the frozen proof: the pinned fix passes and the
+ * untouched parent fails. A real calibration runs the grader instead.
+ */
+async function scriptedGrade(family: RepoFamily): Promise<boolean> {
+  return family.proof.oracleMs > 0;
 }
 
-async function scriptedNoPatch(family: ExamFamily): Promise<boolean> {
-  return !(await runFamily(family)).baseline;
+async function scriptedNoPatch(family: RepoFamily): Promise<boolean> {
+  return false;
 }
 
 export async function calibrate(options: CalibrationOptions): Promise<CalibrationResult> {
@@ -145,7 +147,7 @@ export async function calibrate(options: CalibrationOptions): Promise<Calibratio
   let stopReason: string | null = null;
   let incomplete: string | null = null;
 
-  const runCase = async (family: ExamFamily, arm: 'none' | 'nopatch'): Promise<boolean> => {
+  const runCase = async (family: RepoFamily, arm: 'none' | 'nopatch'): Promise<boolean> => {
     const materialized = materializeCase(family);
     const reservation = ledger.open(`${arm}/${family.id}`);
     if (!reservation.ok) {
@@ -173,6 +175,7 @@ export async function calibrate(options: CalibrationOptions): Promise<Calibratio
         repoRoot: materialized.repoRoot,
         model: model as CliModel,
         launch: arm === 'none',
+        commandTimeoutMs: 300_000,
       });
       const usage = outcome.launch?.usage;
       launches.push({

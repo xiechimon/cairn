@@ -1,23 +1,31 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { powerAt } from './paired.js';
+import { linkDependencyDirs } from './snapshot.js';
 import type { JourneyTask } from './types.js';
 
-// The bench exam is separate from the product eval suite in eval/tasks/**. A
-// family is one offline code-fix case: a parent checkout with a real defect, a
-// pinned oracle fix, and a hidden test only the grader sees. Nothing in a
-// family reaches the network, an owner account or a third-party service.
+// The bench exam measures the work Cairn really does. Each family is one fix
+// from this repository at its parent commit: the reported symptom in a user's
+// words, the fix's own regression test hidden from the runner, and a
+// neighbouring test that already passed. A public pool replays pinned
+// SWE-bench Verified and Terminal-Bench cases in their upstream images and
+// never votes on a keep decision.
 
-export const EXAM_POOLS = { screen: 8, dev: 52, holdout: 40 } as const;
+export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+export const EXAM_POOLS = { screen: 8, dev: 40, holdout: 12, public: 16 } as const;
 export const CONFIRMATION_PAIRS = 40;
 export const SCREEN_PAIRS = 8;
+export const DEFAULT_TEST_COMMAND = 'pnpm exec vitest run --maxWorkers=1 --reporter=dot';
 
 const taskId = z.string().regex(/^[a-z0-9][a-z0-9-]*$/);
-const relSourcePath = z
+const commitSha = z.string().regex(/^[0-9a-f]{40}$/);
+const relPath = z
   .string()
   .min(1)
   .refine(
@@ -25,34 +33,59 @@ const relSourcePath = z
     'family paths stay relative and inside the checkout',
   );
 
-const call = z.object({
-  call: z.string().min(1),
-  expected: z.string().min(1),
-  equality: z.enum(['strict', 'deep', 'throws']).default('strict'),
-  /** The call string is already a full expression, not an argument list. */
-  full: z.boolean().default(false),
-});
-
-export const examFamily = z
+export const repoFamily = z
   .object({
+    kind: z.literal('repo'),
     id: taskId,
     pool: z.enum(['screen', 'dev', 'holdout']),
-    surface: z.string().min(2),
+    surface: z.string().min(2).max(40),
     difficulty: z.enum(['easy', 'medium', 'hard']),
     request: z.string().min(10),
-    module: z
+    parentCommit: commitSha,
+    fixCommit: commitSha,
+    testFiles: z.array(relPath).min(1).max(3),
+    preserveFiles: z.array(relPath).min(1).max(2),
+    sourcePaths: z.array(relPath).min(1).max(8),
+    testCommand: z.string().min(10).default(DEFAULT_TEST_COMMAND),
+    proof: z
       .object({
-        path: relSourcePath,
-        exportName: z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/),
-        parent: z.string().min(1),
-        fixed: z.string().min(1),
+        verifiedAt: z.string().min(1),
+        baselineMs: z.number().int().nonnegative(),
+        nopMs: z.number().int().nonnegative(),
+        oracleMs: z.number().int().nonnegative(),
       })
       .strict(),
-    behaviour: z.array(call).min(1),
-    preserve: z.array(call).min(1),
-    async: z.boolean().default(false),
   })
   .strict();
+export type RepoFamily = z.infer<typeof repoFamily>;
+
+export const benchFamily = z
+  .object({
+    kind: z.literal('bench'),
+    id: taskId,
+    pool: z.literal('public'),
+    benchmark: z.enum(['swe-bench-verified', 'terminal-bench']),
+    surface: z.string().min(2).max(40),
+    difficulty: z.enum(['easy', 'medium', 'hard']),
+    request: z.string().min(10),
+    instanceId: z.string().min(2),
+    revision: z.string().min(7),
+    imageRef: z.string().min(3),
+    imageDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+    evaluator: z.string().min(3),
+    testFiles: z.array(relPath).default([]),
+    proof: z
+      .object({
+        verifiedAt: z.string().min(1),
+        parentExit: z.number().int(),
+        oracleExit: z.number().int(),
+      })
+      .strict(),
+  })
+  .strict();
+export type BenchFamily = z.infer<typeof benchFamily>;
+
+export const examFamily = z.discriminatedUnion('kind', [repoFamily, benchFamily]);
 export type ExamFamily = z.infer<typeof examFamily>;
 
 export interface Exam {
@@ -86,17 +119,26 @@ export function preregisteredPower(exam: Exam): number {
 }
 
 export function familyDigest(family: ExamFamily): string {
-  return createHash('sha256')
-    .update(
-      JSON.stringify([
-        family.module.exportName,
-        family.module.fixed,
-        family.behaviour,
-        family.preserve,
-        family.async,
-      ]),
-    )
-    .digest('hex');
+  const body =
+    family.kind === 'repo'
+      ? [
+          family.parentCommit,
+          family.fixCommit,
+          family.testFiles,
+          family.preserveFiles,
+          family.sourcePaths,
+          family.testCommand,
+        ]
+      : [
+          family.benchmark,
+          family.instanceId,
+          family.revision,
+          family.imageRef,
+          family.imageDigest,
+          family.evaluator,
+          family.testFiles,
+        ];
+  return createHash('sha256').update(JSON.stringify(body)).digest('hex');
 }
 
 export function examDigest(exam: Exam): string {
@@ -108,84 +150,53 @@ export function examDigest(exam: Exam): string {
     .digest('hex');
 }
 
-const FORBIDDEN_IMPORTS = [
-  'http',
-  'https',
-  'net',
-  'tls',
-  'dns',
-  'child_process',
-  'worker_threads',
-  'node:http',
-  'node:https',
-  'node:net',
-  'node:tls',
-  'node:dns',
-  'node:child_process',
-  'node:worker_threads',
-];
 const TOOL_WORDS = ['create_todo', 'ask_user', 'run_step', 'bash tool', 'edit tool', 'read tool'];
 
-export function sourceImports(source: string): string[] {
-  const found: string[] = [];
-  for (const match of source.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)['"]([^'"]+)['"]/g)) {
-    const spec = match[1];
-    if (spec !== undefined) found.push(spec);
-  }
-  return found;
+function git(args: string[], cwd = REPO_ROOT): string {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 });
 }
 
-export function hiddenTestSource(family: ExamFamily, which: 'behaviour' | 'preserve'): string {
-  const cases = family[which];
-  const header = [
-    "import { test } from 'node:test';",
-    "import assert from 'node:assert/strict';",
-    `import * as subject from '../${family.module.path}';`,
-    `const impl = subject[${JSON.stringify(family.module.exportName)}];`,
-    '',
-  ];
-  const body = cases.map((row, index) => {
-    const target = row.full || family.async ? row.call : `impl${row.call}`;
-    const assertion =
-      row.equality === 'deep'
-        ? `assert.deepEqual(${family.async ? `await (${target})` : target}, ${row.expected});`
-        : row.equality === 'throws'
-          ? `assert.throws(() => ${target}, ${row.expected});`
-          : `assert.equal(${family.async ? `await (${target})` : target}, ${row.expected});`;
-    const name = JSON.stringify(`${family.id} ${index + 1}`);
-    return family.async
-      ? `test(${name}, { timeout: 10_000 }, async () => { ${assertion} });`
-      : `test(${name}, () => { ${assertion} });`;
+export function gitBlob(commit: string, path: string): string | null {
+  try {
+    return git(['show', `${commit}:${path}`]);
+  } catch {
+    return null;
+  }
+}
+
+export function fileStatus(parent: string, fix: string, path: string): 'A' | 'M' | 'D' | 'R' {
+  const raw = git(['diff', '--no-renames', '--name-status', parent, fix, '--', path]).trim();
+  const status = raw.split('\t')[0];
+  return status === 'A' || status === 'M' || status === 'D' ? status : 'R';
+}
+
+export interface FamilyFile {
+  path: string;
+  status: 'A' | 'M' | 'D' | 'R';
+  parent: string | null;
+  fixed: string | null;
+}
+
+export function familyFiles(family: RepoFamily): FamilyFile[] {
+  return family.sourcePaths.map((path) => ({
+    path,
+    status: fileStatus(family.parentCommit, family.fixCommit, path),
+    parent: gitBlob(family.parentCommit, path),
+    fixed: gitBlob(family.fixCommit, path),
+  }));
+}
+
+export function familyTestSources(
+  family: RepoFamily,
+  which: 'test' | 'preserve',
+): { path: string; source: string }[] {
+  const paths = which === 'test' ? family.testFiles : family.preserveFiles;
+  const commit = which === 'test' ? family.fixCommit : family.parentCommit;
+  return paths.map((path) => {
+    const source = gitBlob(commit, path);
+    if (source === null) throw new Error(`${family.id}: ${path} is missing at ${commit}`);
+    return { path, source };
   });
-  return `${[...header, ...body].join('\n')}\n`;
-}
-
-export function familyTestFiles(family: ExamFamily): { path: string; source: string }[] {
-  return [
-    { path: `test/${family.id}.test.mjs`, source: hiddenTestSource(family, 'behaviour') },
-    { path: `test/${family.id}.preserve.test.mjs`, source: hiddenTestSource(family, 'preserve') },
-  ];
-}
-
-export function writeFamilyTree(
-  family: ExamFamily,
-  destDir: string,
-  variant: 'parent' | 'fixed',
-  withHiddenTests: boolean,
-): void {
-  mkdirSync(join(destDir, dirname(family.module.path)), { recursive: true });
-  writeFileSync(
-    join(destDir, family.module.path),
-    variant === 'parent' ? family.module.parent : family.module.fixed,
-  );
-  mkdirSync(join(destDir, 'test'), { recursive: true });
-  writeFileSync(join(destDir, 'test', 'preserve.test.mjs'), hiddenTestSource(family, 'preserve'));
-  if (withHiddenTests) {
-    writeFileSync(
-      join(destDir, 'test', 'behaviour.test.mjs'),
-      hiddenTestSource(family, 'behaviour'),
-    );
-  }
 }
 
 export interface StaticIssue {
@@ -207,27 +218,28 @@ export function staticIssues(exam: Exam): StaticIssue[] {
     digests.set(digest, family.id);
     if (TOOL_WORDS.some((word) => family.request.toLowerCase().includes(word)))
       issues.push({ familyId: family.id, issue: 'request names a tool instead of the goal' });
-    const sources = [
-      family.module.parent,
-      family.module.fixed,
-      hiddenTestSource(family, 'behaviour'),
-      hiddenTestSource(family, 'preserve'),
-    ];
-    for (const source of sources) {
-      for (const spec of sourceImports(source)) {
-        if (FORBIDDEN_IMPORTS.includes(spec))
-          issues.push({ familyId: family.id, issue: `imports ${spec}; the exam is offline` });
-        if (!spec.startsWith('node:') && !spec.startsWith('.'))
-          issues.push({
-            familyId: family.id,
-            issue: `imports ${spec}; only node: builtins and relatives`,
-          });
+    if (family.kind === 'repo') {
+      if (family.parentCommit === family.fixCommit)
+        issues.push({ familyId: family.id, issue: 'parent and fix are the same commit' });
+      const overlap = family.testFiles.filter((path) => family.preserveFiles.includes(path));
+      if (overlap.length > 0)
+        issues.push({ familyId: family.id, issue: `preserve file is also a hidden test: ${overlap[0]}` });
+      if (family.sourcePaths.some((path) => /\.test\.tsx?$/.test(path)))
+        issues.push({ familyId: family.id, issue: 'a hidden test is listed as a source path' });
+      try {
+        const ancestry = git([
+          'merge-base',
+          '--is-ancestor',
+          family.parentCommit,
+          family.fixCommit,
+        ]);
+        void ancestry;
+      } catch {
+        issues.push({ familyId: family.id, issue: 'parent is not an ancestor of the fix' });
       }
+      if (family.proof.oracleMs === 0 || family.proof.nopMs === 0)
+        issues.push({ familyId: family.id, issue: 'family has no recorded red/green proof' });
     }
-    if (family.behaviour.length === 0)
-      issues.push({ familyId: family.id, issue: 'no behaviour assertion' });
-    if (family.preserve.length === 0)
-      issues.push({ familyId: family.id, issue: 'no preservation assertion' });
   }
   for (const [pool, wanted] of Object.entries(EXAM_POOLS)) {
     const have = exam.families.filter((f) => f.pool === pool).length;
@@ -271,27 +283,66 @@ export type CommandRunner = (
   cwd: string,
 ) => Promise<{ status: number | null; output: string }>;
 
-export const runNodeTest: CommandRunner = (command, cwd) =>
+export const runShell: CommandRunner = (command, cwd) =>
   new Promise((resolve) => {
-    execFile(
-      'sh',
-      ['-c', command],
-      { cwd, encoding: 'utf8', timeout: 60_000, maxBuffer: 4 * 1024 * 1024 },
-      (error, stdout, stderr) => {
-        resolve({
-          status: error === null ? 0 : ((error as { code?: number }).code ?? 1),
-          output: `${stdout ?? ''}${stderr ?? ''}`,
-        });
-      },
-    );
+    const res = spawnSync('sh', ['-c', command], {
+      cwd,
+      encoding: 'utf8',
+      timeout: 240_000,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    resolve({ status: res.status, output: `${res.stdout ?? ''}${res.stderr ?? ''}` });
   });
 
-/** One family, four invocations: baseline red, no-op red, oracle green, preserve green. */
-export async function runFamily(
-  family: ExamFamily,
-  runner: CommandRunner = runNodeTest,
-  baseTmp = tmpdir(),
-): Promise<FamilyRun> {
+function spawnShell(command: string, cwd: string, timeoutMs = 240_000) {
+  return spawnSync('sh', ['-c', command], {
+    cwd,
+    encoding: 'utf8',
+    timeout: timeoutMs,
+    maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, CI: '1', CAIRN_LOCAL_HEAVY: '1' },
+  });
+}
+
+export function materializeFamilyTree(
+  family: RepoFamily,
+  dest: string,
+  variant: 'parent' | 'fixed',
+  withHiddenTests: boolean,
+): void {
+  execFileSync('git', ['archive', '--format=tar', `-o`, `${dest}.tar`, family.parentCommit], {
+    cwd: REPO_ROOT,
+    stdio: 'ignore',
+  });
+  mkdirSync(dest, { recursive: true });
+  execFileSync('tar', ['-xf', `${dest}.tar`, '-C', dest]);
+  rmSync(`${dest}.tar`, { force: true });
+  if (variant === 'fixed') {
+    for (const file of familyFiles(family)) {
+      if (file.status === 'D') {
+        rmSync(join(dest, file.path), { force: true });
+      } else if (file.fixed !== null) {
+        mkdirSync(join(dest, dirname(file.path)), { recursive: true });
+        writeFileSync(join(dest, file.path), file.fixed);
+      }
+    }
+  }
+  if (withHiddenTests) {
+    for (const test of familyTestSources(family, 'test')) {
+      mkdirSync(join(dest, dirname(test.path)), { recursive: true });
+      writeFileSync(join(dest, test.path), test.source);
+    }
+  }
+  linkDependencyDirs(REPO_ROOT, dest);
+}
+
+function familyCommand(family: RepoFamily, tests: boolean, preserve: boolean): string {
+  const paths = [...(tests ? family.testFiles : []), ...(preserve ? family.preserveFiles : [])];
+  return `${family.testCommand} ${paths.map((path) => JSON.stringify(path)).join(' ')}`;
+}
+
+/** One family on the real commits: red parent with its hidden test, green oracle, green preserve. */
+export async function runFamily(family: RepoFamily, baseTmp = tmpdir()): Promise<FamilyRun> {
   const dir = mkdtempSync(join(baseTmp, `exam-${family.id}-`));
   const result: FamilyRun = {
     familyId: family.id,
@@ -302,21 +353,19 @@ export async function runFamily(
   };
   try {
     const parentDir = join(dir, 'parent');
-    writeFamilyTree(family, parentDir, 'parent', true);
-    const baseline = await runner('node --test test/behaviour.test.mjs', parentDir);
+    materializeFamilyTree(family, parentDir, 'parent', true);
+    const baseline = spawnShell(familyCommand(family, true, false), parentDir);
     result.baseline = baseline.status !== 0;
     result.noOp = result.baseline;
-    const preserveParent = await runner('node --test test/preserve.test.mjs', parentDir);
+    const preserveParent = spawnShell(familyCommand(family, false, true), parentDir);
     result.preserveOnParent = preserveParent.status === 0;
     const fixedDir = join(dir, 'fixed');
-    writeFamilyTree(family, fixedDir, 'fixed', true);
-    const oracle = await runner(
-      'node --test test/behaviour.test.mjs test/preserve.test.mjs',
-      fixedDir,
-    );
+    materializeFamilyTree(family, fixedDir, 'fixed', true);
+    const oracle = spawnShell(familyCommand(family, true, true), fixedDir);
     result.oracle = oracle.status === 0;
-    if (oracle.status !== 0) result.detail = oracle.output.slice(-600);
-    if (preserveParent.status !== 0) result.detail = preserveParent.output.slice(-600);
+    if (oracle.status !== 0) result.detail = `${oracle.stdout ?? ''}${oracle.stderr ?? ''}`.slice(-800);
+    if (preserveParent.status !== 0)
+      result.detail = `${preserveParent.stdout ?? ''}${preserveParent.stderr ?? ''}`.slice(-800);
     if (baseline.status === 0)
       result.detail = 'baseline passes the hidden test, so the family is not red';
     return result;
@@ -333,21 +382,22 @@ export interface ExamValidation {
 
 export async function validateExam(
   exam: Exam,
-  runner: CommandRunner = runNodeTest,
-  baseTmp = tmpdir(),
-  concurrency = 4,
+  sample = 0,
+  concurrency = 2,
 ): Promise<ExamValidation> {
   const issues = staticIssues(exam);
-  const runs = new Array<FamilyRun>(exam.families.length);
+  const repos = exam.families.filter((f): f is RepoFamily => f.kind === 'repo');
+  const chosen = sample > 0 ? repos.slice(0, sample) : repos;
+  const runs = new Array<FamilyRun>(chosen.length);
   let next = 0;
   const worker = async () => {
-    while (next < exam.families.length) {
+    while (next < chosen.length) {
       const index = next;
       next += 1;
-      runs[index] = await runFamily(exam.families[index] as ExamFamily, runner, baseTmp);
+      runs[index] = await runFamily(chosen[index] as RepoFamily);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(concurrency, exam.families.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(concurrency, chosen.length) }, worker));
   for (const run of runs) {
     if (!run.baseline) issues.push({ familyId: run.familyId, issue: 'baseline is not red' });
     if (!run.noOp) issues.push({ familyId: run.familyId, issue: 'no-op patch is not red' });
@@ -360,16 +410,11 @@ export async function validateExam(
   return { issues, runs, ok: issues.length === 0 };
 }
 
-/**
- * The confirmation draw is frozen before any search: dev families in a stable
- * stratified order, rotated by the campaign round so a later round sees
- * different families without redrawing within a round.
- */
-export function confirmationDraw(exam: Exam, round = 0): ExamFamily[] {
+export function confirmationDraw(exam: Exam, round = 0): RepoFamily[] {
   const dev = exam.families
-    .filter((f) => f.pool === 'dev')
+    .filter((f): f is RepoFamily => f.kind === 'repo' && f.pool === 'dev')
     .sort((a, b) => {
-      const key = (f: ExamFamily) => `${f.surface}\u0000${f.difficulty}\u0000${f.id}`;
+      const key = (f: RepoFamily) => `${f.surface}\u0000${f.difficulty}\u0000${f.id}`;
       return key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0;
     });
   if (dev.length < exam.preregistration.confirmationPairs) return dev;
@@ -380,12 +425,16 @@ export function confirmationDraw(exam: Exam, round = 0): ExamFamily[] {
   );
 }
 
-export function screenFamilies(exam: Exam): ExamFamily[] {
-  return exam.families.filter((f) => f.pool === 'screen');
+export function screenFamilies(exam: Exam): RepoFamily[] {
+  return exam.families.filter((f): f is RepoFamily => f.kind === 'repo' && f.pool === 'screen');
 }
 
-export function holdoutFamilies(exam: Exam): ExamFamily[] {
-  return exam.families.filter((f) => f.pool === 'holdout');
+export function holdoutFamilies(exam: Exam): RepoFamily[] {
+  return exam.families.filter((f): f is RepoFamily => f.kind === 'repo' && f.pool === 'holdout');
+}
+
+export function publicFamilies(exam: Exam): BenchFamily[] {
+  return exam.families.filter((f): f is BenchFamily => f.kind === 'bench');
 }
 
 export interface MaterializedCase {
@@ -395,39 +444,9 @@ export interface MaterializedCase {
   cleanup: () => void;
 }
 
-const git = (cwd: string, args: string[]): string =>
-  execFileSync(
-    'git',
-    [
-      '-c',
-      'user.email=eval@cairn.dev',
-      '-c',
-      'user.name=eval',
-      '-c',
-      'commit.gpgsign=false',
-      ...args,
-    ],
-    { cwd, encoding: 'utf8' },
-  ).trim();
-
-/** A parent commit plus a pinned oracle commit, the SWE-bench-style case shape. */
-export function materializeCase(family: ExamFamily, baseTmp = tmpdir()): MaterializedCase {
-  const repoRoot = mkdtempSync(join(baseTmp, `exam-${family.id}-`));
-  writeFamilyTree(family, repoRoot, 'parent', false);
-  git(repoRoot, ['init', '-q']);
-  git(repoRoot, ['add', '-A']);
-  git(repoRoot, ['commit', '-qm', 'parent']);
-  const parentCommit = git(repoRoot, ['rev-parse', 'HEAD']);
-  writeFamilyTree(family, repoRoot, 'fixed', false);
-  const tests = familyTestFiles(family);
-  for (const test of tests) {
-    mkdirSync(join(repoRoot, dirname(test.path)), { recursive: true });
-    writeFileSync(join(repoRoot, test.path), test.source);
-  }
-  git(repoRoot, ['add', '-A']);
-  git(repoRoot, ['commit', '-qm', 'fix']);
-  const fixCommit = git(repoRoot, ['rev-parse', 'HEAD']);
-  const testFiles = tests.map((file) => file.path);
+/** The runner's case: the real parent checkout and the symptom, never the hidden test. */
+export function materializeCase(family: ExamFamily): MaterializedCase {
+  if (family.kind !== 'repo') throw new Error(`${family.id}: only repository families run an arm`);
   const task: JourneyTask = {
     kind: 'journey',
     id: family.id,
@@ -445,16 +464,23 @@ export function materializeCase(family: ExamFamily, baseTmp = tmpdir()): Materia
       { text: 'dispatched' },
     ],
     expected: { decision: 'route', projects: ['demo'], promptContains: [], promptExcludes: [] },
-    source: { parentCommit, fixCommit, testFiles, existingTestFiles: [] },
-    checks: { files: [], commands: [`node --test test/${family.id}.test.mjs`] },
+    source: {
+      parentCommit: family.parentCommit,
+      fixCommit: family.fixCommit,
+      testFiles: family.testFiles,
+      existingTestFiles: family.preserveFiles,
+    },
+    checks: {
+      files: [],
+      commands: [
+        `${family.testCommand} ${[...family.testFiles, ...family.preserveFiles]
+          .map((p) => JSON.stringify(p))
+          .join(' ')}`,
+      ],
+    },
     gate: true,
   };
-  return {
-    family,
-    repoRoot,
-    task,
-    cleanup: () => rmSync(repoRoot, { recursive: true, force: true }),
-  };
+  return { family, repoRoot: REPO_ROOT, task, cleanup: () => {} };
 }
 
 export function examFromFamilies(families: ExamFamily[]): Exam {

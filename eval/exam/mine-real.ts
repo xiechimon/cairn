@@ -268,11 +268,12 @@ export async function verify(
     while (ids.has(id)) id = `${id}-x`;
     ids.add(id);
     const result = verifyLaneTask(laneTaskFor(candidate, id), REPO_ROOT, {
-      commandTimeoutMs: 120_000,
+      commandTimeoutMs: 60_000,
     });
     return { candidate, id, result };
   });
   for (const { candidate, id, result } of results) {
+    console.log(`${result.ok ? 'OK' : 'REJ'} ${candidate.fixCommit.slice(0, 7)} ${id}`);
     if (result.ok) {
       kept.push({
         ...candidate,

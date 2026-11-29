@@ -6,6 +6,7 @@ import { isScorerProtectedPath, runIsolatedCommand } from './lane.js';
 import {
   copyAllowedChangesToScorer,
   initBaselineRepo,
+  linkDependencyDirs,
   materializeCommitTree,
   overlayCommitFiles,
   workspaceChanges,
@@ -274,6 +275,7 @@ export async function runCliCase(
   const shouldLaunch = options.launch ?? true;
   try {
     materializeCommitTree(options.repoRoot, task.source.parentCommit, workDir);
+    linkDependencyDirs(options.repoRoot, workDir);
     initBaselineRepo(workDir);
     const launch = shouldLaunch
       ? await launchCliAgent(options.model, task.request, workDir)
@@ -290,6 +292,7 @@ export async function runCliCase(
     const commandChecks: { command: string; ok: boolean }[] = [];
     try {
       materializeCommitTree(options.repoRoot, task.source.parentCommit, scorerDir);
+      linkDependencyDirs(options.repoRoot, scorerDir);
       copyAllowedChangesToScorer(workDir, scorerDir, changed, hidden, isScorerProtectedPath);
       overlayCommitFiles(options.repoRoot, task.source.fixCommit, task.source.testFiles, scorerDir);
     } catch (error) {
