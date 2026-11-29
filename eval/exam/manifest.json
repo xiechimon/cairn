@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "createdAt": "2026-11-29T02:07:38.056Z",
+  "families": 100,
+  "pools": {
+    "screen": 8,
+    "dev": 52,
+    "holdout": 40
+  },
+  "digest": "5a42ca0d40c9c934eaa41364bd2df65acca9e8ce6a894cd17d9b2f1495614d64",
+  "preregistration": {
+    "targetPoints": 30,
+    "confirmationPairs": 40,
+    "discordance": 0.5,
+    "candidateShare": 0.8,
+    "minEffect": 0.1,
+    "maxP": 0.05
+  },
+  "power": 0.8415878161070364
+}
