@@ -1196,6 +1196,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   border-left-width: 0;
 }
 
+.board-shell:not(:has(> .board-sidebar)) [data-testid="home-c-pane-buttons"],
 .page-shell:not(:has(> .board-sidebar)) [data-testid="page-topbar"] {
   padding-left: 52px;
 }
@@ -1632,6 +1633,9 @@ html:not(.light)
 }
 
 @media (min-width: 641px) {
+  :root[data-shell="mac-desktop"]:not([data-fullscreen])
+    .board-shell:not(:has(> .board-sidebar))
+    [data-testid="home-c-pane-buttons"],
   :root[data-shell="mac-desktop"]:not([data-fullscreen])
     .page-shell:not(:has(> .board-sidebar))
     [data-testid="page-topbar"] {

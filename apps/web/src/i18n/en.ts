@@ -3632,4 +3632,11 @@ export const EN: Record<string, string> = {
     'Cannot select Cairn’s own data folder or one of its parent or child folders',
   '这台服务器尚无已登录的浏览器，可点击下方「用访问令牌登录」完成首次登录，或通过命令行批准下方配对码。':
     'No browser is signed in on this server yet; click Sign in with access token below for the first sign-in, or approve the pairing code below from the CLI.',
+  'CLI 版本 v{version}': 'CLI v{version}',
+  '{cores} 核': '{cores#1 core|# cores}',
+  '{mem} GB 内存': '{mem} GB RAM',
+  'Bot Token 格式应为 数字ID:密钥（例如 123456:ABC-DEF…）。':
+    'Bot token must look like 123456:ABC-DEF… (numeric ID, colon, secret).',
+  'App-Level Token 需以 {prefix} 开头。': 'App-Level Token must start with {prefix}.',
+  'Bot Token 需以 {prefix} 开头。': 'Bot Token must start with {prefix}.',
 };

@@ -157,6 +157,19 @@ export function MachineRowView({
   };
 
   const osName = machinePlatformLabel(machine);
+  const hw = machine.capabilities?.hardware;
+  const specItems: string[] = [
+    ...(machine.cliVersion !== undefined
+      ? [t('CLI 版本 v{version}', { version: machine.cliVersion })]
+      : []),
+    ...(hw?.cpuCores !== undefined ? [t('{cores} 核', { cores: hw.cpuCores })] : []),
+    ...(hw?.memoryTotalMb !== undefined && hw.memoryTotalMb > 0
+      ? [t('{mem} GB 内存', { mem: Math.max(1, Math.round(hw.memoryTotalMb / 1024)) })]
+      : []),
+    ...(hw?.diskFreeMb !== undefined
+      ? [t('剩余磁盘 {disk} GB', { disk: Math.max(0, Math.round(hw.diskFreeMb / 1024)) })]
+      : []),
+  ];
   return (
     <div
       data-testid="machine-item"
@@ -251,6 +264,11 @@ export function MachineRowView({
             )}
             {ownComputer.meta}
           </div>
+          {specItems.length > 0 && (
+            <div data-testid="machine-specs" className="truncate text-meta text-content-secondary">
+              {specItems.join(' · ')}
+            </div>
+          )}
         </div>
         <DropdownMenu>
           <IconTooltip

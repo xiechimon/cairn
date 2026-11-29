@@ -507,7 +507,7 @@ Reach:
 - Web routes: `/app/resources/machines`, `/app/resources/machines/:id`
 - Settings: `设置` (Settings) › `执行环境` (Execution) › `执行机` (Runners)
 - Keyboard shortcuts in its code: `D`, `F`, `P`
-- Test ids in its code: `machine-default`, `machine-hostname`, `machine-item`, `machine-item-name`, `machine-item-status`, `machine-list`, `machine-menu`, `machine-menu-default`, `machine-menu-delete`, `machine-menu-pair-phone`, `machine-os`, `machines-scroll`, `resource-empty`
+- Test ids in its code: `machine-default`, `machine-hostname`, `machine-item`, `machine-item-name`, `machine-item-status`, `machine-list`, `machine-menu`, `machine-menu-default`, `machine-menu-delete`, `machine-menu-pair-phone`, `machine-os`, `machine-specs`, `machines-scroll`, `resource-empty`
 - Verify recipes: [.claude/skills/verify-cairn/features/machines-local-row.md](features/machines-local-row.md)
 - Research: [docs/research/machine-execution-plane.md](../../../docs/research/machine-execution-plane.md), [docs/research/t3code-devices-and-scope-2026-11-06.md](../../../docs/research/t3code-devices-and-scope-2026-11-06.md) (not on main), [docs/research/runner-token-rotation-2026-11-27.md](../../../docs/research/runner-token-rotation-2026-11-27.md)
 - Frontend design: [docs/design/references/settings](../../../docs/design/references/settings), [docs/design/settings-trim.md](../../../docs/design/settings-trim.md), [docs/design/runner-token-rotation.md](../../../docs/design/runner-token-rotation.md), [docs/spec/11-model-service-and-machine-localization.md](../../../docs/spec/11-model-service-and-machine-localization.md)
@@ -888,7 +888,7 @@ Reach:
 - Web routes: none
 - Settings: `设置` (Settings) › `消息` (Messages) › `聊天应用` (Chat apps)
 - Keyboard shortcuts in its code: `C`, `D`, `R`
-- Test ids in its code: `im-app-token-input`, `im-approve-*`, `im-bot-token-input`, `im-connect-*`, `im-connect-another-*`, `im-connect-submit`, `im-connection-*`, `im-delete-*`, `im-machine-select`, `im-machines-status`, `im-menu-*`, `im-no-machines`, `im-pairing-*`, `im-platform-*`, `im-platforms`, `im-reconnect-*`, `im-reconnect-menu-*`, `im-reject-*`, `im-rescan-*`, `im-token-input`, `im-wechat-expired`, `im-wechat-retry`
+- Test ids in its code: `im-app-token-error`, `im-app-token-input`, `im-approve-*`, `im-bot-token-error`, `im-bot-token-input`, `im-connect-*`, `im-connect-another-*`, `im-connect-submit`, `im-connection-*`, `im-delete-*`, `im-machine-select`, `im-machines-status`, `im-menu-*`, `im-no-machines`, `im-pairing-*`, `im-platform-*`, `im-platforms`, `im-reconnect-*`, `im-reconnect-menu-*`, `im-reject-*`, `im-rescan-*`, `im-token-error`, `im-token-input`, `im-wechat-expired`, `im-wechat-retry`
 - Research: n/a: the binding contract is docs/design/im-connections.md; no reference product is copied
 - Frontend design: [docs/design/references/settings](../../../docs/design/references/settings)
 - Backend design: [docs/design/im-connections.md](../../../docs/design/im-connections.md), [docs/design/im-bridge.md](../../../docs/design/im-bridge.md)
