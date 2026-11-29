@@ -26,6 +26,7 @@ import {
 } from '../../src/services/background-turn.js';
 import { ensureChief } from '../../src/services/chief.js';
 import { rotatesPastCompaction } from '../../src/services/coordinator-context.js';
+import { claimStep } from '../../src/services/machines.js';
 import {
   ensureMemoryIndex,
   listMemoryEntries,
@@ -33,7 +34,7 @@ import {
 } from '../../src/services/memory.js';
 import { executeMemoryDocumentTool } from '../../src/services/memory-documents.js';
 import { coordinatorMemoryOwner } from '../../src/services/routing-rules.js';
-import { insertMachine, req } from '../helpers.js';
+import { insertMachine, postProject, req } from '../helpers.js';
 import { boot, type World, world } from './runner-world.js';
 
 const MINUTE = 60_000;
@@ -638,6 +639,141 @@ describe('memory consolidation', () => {
     });
   });
 
+  it("routes a project's pass to the Coordinator that serves that project", async () => {
+    const w = await world('记住：发布在周四。');
+    const machineId = insertMachine(w.s, {
+      name: 'doubao-project-runner',
+      capabilities: {
+        doubao: {
+          installed: true,
+          authenticated: true,
+          platformSupported: true,
+          models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }],
+        },
+      } as never,
+    });
+    w.s.db
+      .insert(doubaoSubscription)
+      .values({
+        id: 'doubao-project-wP4',
+        teamId: w.teamId,
+        label: 'Doubao',
+        runnerId: machineId,
+        enabledAt: Date.now(),
+        models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }] as never,
+        lastCheck: null,
+        createdAt: Date.now(),
+      })
+      .run();
+    const projectId = await postProject(w.s.app, 'project-scope-wP4');
+    const patched = await req(w.s.app, 'PATCH', `/api/projects/${projectId}`, {
+      modelOverrides: {
+        coordinator: {
+          provider: 'doubao',
+          modelId: 'person-deepseek-v4-1-flash-261017',
+          thinkingLevel: null,
+        },
+      },
+    });
+    expect(patched.status).toBe(200);
+    expect(backgroundModelRoute({ db: w.s.db, box: w.s.secretBox }, w.teamId, projectId)).toEqual({
+      kind: 'turn',
+      provider: 'doubao',
+      modelId: 'person-deepseek-v4-1-flash-261017',
+    });
+  });
+
+  it("runs a project's pass on the runtime that serves that project", async () => {
+    const w = await world('记住：发布在周四。');
+    const machineId = insertMachine(w.s, {
+      name: 'doubao-pass-runner',
+      capabilities: {
+        doubao: {
+          installed: true,
+          authenticated: true,
+          platformSupported: true,
+          models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }],
+        },
+      } as never,
+    });
+    w.s.db
+      .insert(doubaoSubscription)
+      .values({
+        id: 'doubao-pass-wP4',
+        teamId: w.teamId,
+        label: 'Doubao',
+        runnerId: machineId,
+        enabledAt: Date.now(),
+        models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }] as never,
+        lastCheck: null,
+        createdAt: Date.now(),
+      })
+      .run();
+    const projectId = await postProject(w.s.app, 'pass-runtime-wP4');
+    const patched = await req(w.s.app, 'PATCH', `/api/projects/${projectId}`, {
+      modelOverrides: {
+        coordinator: {
+          provider: 'doubao',
+          modelId: 'person-deepseek-v4-1-flash-261017',
+          thinkingLevel: null,
+        },
+      },
+    });
+    expect(patched.status).toBe(200);
+    w.s.db.update(step).set({ status: 'done' }).where(eq(step.id, w.stepId)).run();
+    const deps = { db: w.s.db, hub: w.s.hub, machineHub: w.s.machineHub, user: w.s.user };
+    const pending = runBackgroundTurn(deps, {
+      teamId: w.teamId,
+      projectId,
+      scope: `project:${projectId}`,
+      prompt: 'Summarize pass runtime',
+      timeoutMs: 5_000,
+      pollMs: 10,
+    });
+    pending.catch(() => {});
+    let turn: typeof step.$inferSelect | undefined;
+    await until(() => {
+      turn = w.s.db
+        .select()
+        .from(step)
+        .where(eq(step.kind, 'chief'))
+        .all()
+        .find((row) => (row.prompt ?? '').includes('Summarize pass runtime'));
+      return turn !== undefined;
+    });
+    expect(turn!.scopeProjectId).toBe(projectId);
+    const claimed = await claimStep(
+      {
+        ...w.s.svc,
+        box: w.s.secretBox,
+        reposDir: w.s.reposDir,
+        attachmentsDir: w.s.attachmentsDir,
+        skillsDir: w.s.skillsDir,
+      },
+      machineId,
+      w.teamId,
+      10,
+      'http://localhost',
+    );
+    expect(claimed?.agent).toMatchObject({
+      provider: 'doubao',
+      modelId: 'person-deepseek-v4-1-flash-261017',
+    });
+    const reply = JSON.stringify({ edits: [], dropFiles: [] });
+    w.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'project-pass-reply',
+        threadId: turn!.buildId,
+        role: 'assistant',
+        content: [{ type: 'text', text: reply }],
+        createdAt: Date.now(),
+      })
+      .run();
+    w.s.db.update(step).set({ status: 'done' }).where(eq(step.id, turn!.id)).run();
+    await expect(pending).resolves.toBe(reply);
+  });
+
   it('runs a background summary as a locked Coordinator turn and returns its text', async () => {
     const w = await world('记住：发布在周四。');
     const reply = JSON.stringify({ edits: [], dropFiles: [] });
@@ -645,6 +781,7 @@ describe('memory consolidation', () => {
       { db: w.s.db, hub: w.s.hub, machineHub: w.s.machineHub, user: w.s.user },
       {
         teamId: w.teamId,
+        projectId: null,
         scope: 'test-scope',
         prompt: 'Summarize one scope',
         timeoutMs: 5_000,
@@ -694,6 +831,7 @@ describe('memory consolidation', () => {
     await expect(
       runBackgroundTurn(deps, {
         teamId: w.teamId,
+        projectId: null,
         scope: 'busy-scope',
         prompt: 'Summarize',
         timeoutMs: 50,
@@ -707,6 +845,7 @@ describe('memory consolidation', () => {
     const deps = { db: w.s.db, hub: w.s.hub, machineHub: w.s.machineHub, user: w.s.user };
     const pending = runBackgroundTurn(deps, {
       teamId: w.teamId,
+      projectId: null,
       scope: 'failed-scope',
       prompt: 'Summarize a failed scope',
       timeoutMs: 5_000,

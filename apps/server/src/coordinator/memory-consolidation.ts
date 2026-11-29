@@ -218,6 +218,7 @@ export function createMemoryConsolidationSweep(
     if (route.kind === 'turn') {
       raw = await runBackgroundTurn(deps.chief!, {
         teamId,
+        projectId,
         scope: `${teamId}:${projectId ?? 'team'}`,
         prompt,
         timeoutMs: turnTimeoutMs,

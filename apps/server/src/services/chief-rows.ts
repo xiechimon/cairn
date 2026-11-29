@@ -6,6 +6,20 @@ import { chief, chiefThread } from '../db/schema.js';
 type ChiefRow = typeof chief.$inferSelect;
 type ThreadRow = typeof chiefThread.$inferSelect;
 
+export function stepScopeProject(
+  db: Pick<Db, 'select'>,
+  stepRow: { buildId: string; scopeProjectId: string | null },
+): string | null {
+  if (stepRow.scopeProjectId !== null) return stepRow.scopeProjectId;
+  return (
+    db
+      .select({ projectId: chiefThread.projectId })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, stepRow.buildId))
+      .get()?.projectId ?? null
+  );
+}
+
 export function chiefRowOf(
   deps: { db: Db; user: { id: string } },
   teamId: string,

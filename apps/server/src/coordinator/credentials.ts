@@ -7,8 +7,8 @@ import { coordinatorRoute } from '../services/coordinator-route.js';
 import { stepRuntimeFor } from '../services/dispatch-eligibility.js';
 import { openProviderKey } from '../services/providers.js';
 import {
+  coordinatorRuleFor,
   defaultCoordinatorChoice,
-  defaultCoordinatorRule,
   keylessEndpoint,
   resolveRuleProvider,
   subscriptionModelUsable,
@@ -171,24 +171,21 @@ export function backgroundModelRoute(
     const route = httpRoute(deps, teamId, rule.provider, rule.modelId, rule.thinkingLevel ?? null);
     if (route !== null) return { kind: 'http', route };
   }
-  const chat = coordinatorRoute(deps.db, teamId, projectId);
-  if (chat !== null) {
-    const route = httpRoute(deps, teamId, chat.provider, chat.modelId, chat.thinkingLevel ?? null);
-    if (route !== null) return { kind: 'http', route };
+  const chat = coordinatorRuleFor(deps.db, teamId, projectId);
+  if (chat !== null && chat.modelId !== '') {
+    if (stepRuntimeFor(chat.provider) === 'pi') {
+      const route = httpRoute(
+        deps,
+        teamId,
+        chat.provider,
+        chat.modelId,
+        chat.thinkingLevel ?? null,
+      );
+      if (route !== null) return { kind: 'http', route };
+    } else if (subscriptionModelUsable(deps.db, teamId, chat.provider)) {
+      return { kind: 'turn', provider: chat.provider, modelId: chat.modelId };
+    }
   }
-  const storedRule = deps.db
-    .select()
-    .from(routingRule)
-    .where(and(eq(routingRule.teamId, teamId), eq(routingRule.use, 'coordinator')))
-    .get();
-  const chatRule = storedRule ?? defaultCoordinatorRule(deps.db, teamId);
-  if (
-    chatRule !== null &&
-    stepRuntimeFor(chatRule.provider) !== 'pi' &&
-    chatRule.modelId !== '' &&
-    subscriptionModelUsable(deps.db, teamId, chatRule.provider)
-  )
-    return { kind: 'turn', provider: chatRule.provider, modelId: chatRule.modelId };
   const fallback = defaultCoordinatorChoice(
     deps.db,
     teamId,

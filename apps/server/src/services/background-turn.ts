@@ -65,6 +65,7 @@ export function ensureChiefBackgroundThread(
 
 export interface BackgroundTurnInput {
   teamId: string;
+  projectId: string | null;
   scope: string;
   prompt: string;
   timeoutMs: number;
@@ -90,6 +91,7 @@ export async function runBackgroundTurn(
     trigger: 'wake',
     provenance: backgroundSummaryProvenance(),
     ownerMessageIds: [],
+    scopeProjectId: input.projectId,
   });
   const deadline = Date.now() + input.timeoutMs;
   for (;;) {

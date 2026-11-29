@@ -763,14 +763,28 @@ export function withProjectCoordinatorModel<T extends RoutingRuleRow>(
   return { ...rule, ...choice };
 }
 
+export function coordinatorRuleRow(db: Pick<Db, 'select'>, teamId: string): RoutingRuleRow | null {
+  return (
+    ruleRow(db, teamId, 'coordinator') ??
+    (coordinatorRunsOnPi() ? defaultCoordinatorRule(db, teamId) : null)
+  );
+}
+
+export function coordinatorRuleFor(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  projectId: string | null,
+): RoutingRuleRow | null {
+  const route = coordinatorRuleRow(db, teamId);
+  return route === null ? null : withProjectCoordinatorModel(db, route, projectId);
+}
+
 export function coordinatorProfile(
   db: Pick<Db, 'select'>,
   teamId: string,
   projectId: string | null = null,
 ): RouteProfile | null {
-  const route =
-    ruleRow(db, teamId, 'coordinator') ??
-    (coordinatorRunsOnPi() ? defaultCoordinatorRule(db, teamId) : null);
+  const route = coordinatorRuleRow(db, teamId);
   if (route === null) return null;
   const resolved = withProjectCoordinatorModel(db, route, projectId);
   const profile = routeProfile(resolved);
