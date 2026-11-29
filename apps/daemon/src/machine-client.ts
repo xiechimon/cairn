@@ -44,6 +44,7 @@ import {
   type MachineTokenResponse,
   type MachineUploadUrlsResponse,
   type MachineWorkspaceFileReply,
+  type MachineWorkspaceReclaimResponse,
   machineAntigravityModelProbeCredentialSchema,
   machineAntigravityUsageProbeClaimSchema,
   machineAskResponseSchema,
@@ -69,6 +70,7 @@ import {
   machineTokenResponseSchema,
   machineTokenRotateClaimResponseSchema,
   machineUploadUrlsResponseSchema,
+  machineWorkspaceReclaimResponseSchema,
   REMOTE_TOOL_RETRY_DELAYS_MS,
   REMOTE_TOOL_TIMEOUT_MS,
   type StepActivityReport,
@@ -143,6 +145,7 @@ export interface MachineApi {
   offline?(body: MachineOfflineBody, signal?: AbortSignal): Promise<MachineOfflineResponse>;
   recover(): Promise<MachineRecoverResponse>;
   claim(signal?: AbortSignal, body?: MachineClaimBody): Promise<ClaimedStep | null>;
+  reclaimableWorkspaces(conversationIds: string[]): Promise<string[]>;
   heartbeat(stepId: string, body?: MachineHeartbeatBody): Promise<void>;
   localMergeRecheck?(
     stepId: string,
@@ -427,6 +430,19 @@ export class MachineClient implements MachineApi {
       },
     );
     return res.step;
+  }
+
+  async reclaimableWorkspaces(conversationIds: string[]): Promise<string[]> {
+    const res = await this.request<{ conversationIds: string[] }>(
+      'POST',
+      '/api/machine/workspaces/reclaimable',
+      {
+        body: { conversationIds },
+        signal: AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
+        parse: (raw) => machineWorkspaceReclaimResponseSchema.parse(raw),
+      },
+    );
+    return res.conversationIds;
   }
 
   async claimAntigravityModelProbe(

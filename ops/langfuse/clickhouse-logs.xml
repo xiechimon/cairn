@@ -1,0 +1,22 @@
+<clickhouse>
+  <!-- Langfuse stores its own traces in the traces/observations tables. ClickHouse's
+       system logs write gigabytes of self-diagnostics for nobody (measured 2026-11-29:
+       trace_log 9.0 GB / 589M rows, text_log 1.8 GB), so keep them off. query_log keeps
+       one week for debugging; error_log stays small and useful. -->
+  <trace_log remove="1" />
+  <text_log remove="1" />
+  <metric_log remove="1" />
+  <asynchronous_metric_log remove="1" />
+  <part_log remove="1" />
+  <processors_profile_log remove="1" />
+  <query_thread_log remove="1" />
+  <query_views_log remove="1" />
+  <session_log remove="1" />
+  <opentelemetry_span_log remove="1" />
+  <query_log>
+    <ttl>7</ttl>
+  </query_log>
+  <error_log>
+    <ttl>7</ttl>
+  </error_log>
+</clickhouse>

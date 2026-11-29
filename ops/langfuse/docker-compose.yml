@@ -121,6 +121,7 @@ services:
         condition: service_healthy
     environment:
       <<: *langfuse-env
+      LANGFUSE_BATCH_DATA_RETENTION_CLEANER_ENABLED: "true"
       LANGFUSE_CODE_EVAL_AWS_LAMBDA_ENDPOINT: http://code-eval-gateway:8080
       LANGFUSE_CODE_EVAL_AWS_LAMBDA_NODE_FUNCTION_NAME: function
       LANGFUSE_CODE_EVAL_EXECUTION_WORKER_CONCURRENCY: "1"
@@ -163,6 +164,7 @@ services:
     volumes:
       - clickhouse_data:/var/lib/clickhouse
       - clickhouse_logs:/var/log/clickhouse-server
+      - ./clickhouse-logs.xml:/etc/clickhouse-server/config.d/logs.xml:ro
     healthcheck:
       test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1"]
       interval: 5s

@@ -48,6 +48,15 @@ Coverage per backend: pi sessions export each `streamSimple` call with interval 
 
 For a missing page reply, inspect the browser's Network stream/reconnect and Console, then correlate with the server journal and read-only `step`, `chief_message` and input-receipt records: check whether the model answered, the server persisted/mirrored it, and the browser rendered it separately. Langfuse is optional best-effort evidence, not the source of truth.
 
+## Disk and retention
+
+The stack is bounded by two settings:
+
+- `ops/langfuse/clickhouse-logs.xml` (mounted at `/etc/clickhouse-server/config.d/logs.xml`) removes ClickHouse's own system logs — `trace_log`, `text_log`, `metric_log`, `part_log` and the rest — and gives `query_log` / `error_log` a 7-day TTL. On 2026-11-29 these tables held 12.5 GB for no product value (trace_log alone 9.0 GB / 589M rows) and kept ClickHouse at ~235% CPU; after removing them the volume fell from 14.4 GB to 2.0 GB and CPU to ~3%. A stack that predates this file still holds the old tables: drop them once with `DROP TABLE system.trace_log SYNC` (and the other `*_log` tables listed in the file) before restarting `clickhouse`.
+- Trace retention: the worker runs Langfuse's batch-data retention cleaner (`LANGFUSE_BATCH_DATA_RETENTION_CLEANER_ENABLED=true` in `ops/langfuse/docker-compose.yml`), and each project sets `projects.retention_days` (30 in this stack). Deleting a project's data is what keeps the ClickHouse and MinIO volumes from growing without bound; leave it unset and uploads accumulate forever.
+
+Unused images are disposable: `docker image prune -a -f` reclaimed 4.0 GB of old eval bases on 2026-11-29.
+
 ## Pinned images
 
 | Service | Image |

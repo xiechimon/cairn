@@ -344,6 +344,7 @@ export interface MachineRow {
     };
     phoneHost?: true;
     phones?: import('@cairn/shared').MachinePhoneReport[];
+    workspaceDisk?: import('@cairn/shared').MachineWorkspaceDisk;
   } | null;
   claudeLogin?: ClaudeLogin;
   providers?: MachineProvider[];

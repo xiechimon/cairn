@@ -1,0 +1,165 @@
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, test } from 'vitest';
+import { commitEnv, gitPrim, runGit } from '../src/git.js';
+import type { DaemonLogger } from '../src/log.js';
+import { WorkspaceManager } from '../src/workspace.js';
+import { stubOutInheritedGitConfig } from './git-config-env.js';
+import { testTempDir } from './test-temp-dir.js';
+
+const IDENTITY = { name: 'it-agent', email: 'it@cairn.local' };
+
+function fakeLogger(): DaemonLogger & { lines: string[] } {
+  const lines: string[] = [];
+  const push = (msg: string) => lines.push(msg);
+  const prefixed = (prefix: string, msg: string) => push(`[${prefix}] ${msg}`);
+  return {
+    lines,
+    raw: push,
+    prefixed,
+    supervisor: (m) => prefixed('supervisor', m),
+    machine: (m) => prefixed('machine', m),
+    step: (m) => prefixed('step', m),
+    workspace: (m) => prefixed('workspace', m),
+    recover: (m) => prefixed('recover', m),
+    wake: (m) => prefixed('wake', m),
+    mcp: (m) => prefixed('mcp', m),
+    skills: (m) => prefixed('skills', m),
+    gate: (m) => prefixed('gate', m),
+    trust: (m) => prefixed('trust', m),
+  };
+}
+
+let root: string;
+let originDir: string;
+let seedDir: string;
+let logger: ReturnType<typeof fakeLogger>;
+let ws: WorkspaceManager;
+
+const PROJECT_ID = 'proj-1';
+const CONV_A = '01a0b86f-04f9-72a8-bba4-75c5cfd6598f';
+const CONV_B = '01a0b870-1111-7222-8888-75c5cfd6598f';
+const CONV_C = '01a0b871-2222-7333-9999-75c5cfd6598f';
+
+async function seedOrigin(): Promise<void> {
+  await runGit(['init', '--bare', originDir]);
+  await runGit(['symbolic-ref', 'HEAD', 'refs/heads/main'], { cwd: originDir });
+  await runGit(['clone', originDir, seedDir]);
+  writeFileSync(join(seedDir, 'README.md'), '# seed\n');
+  await runGit(['checkout', '-B', 'main'], { cwd: seedDir });
+  await runGit(['add', '-A'], { cwd: seedDir });
+  await runGit(['commit', '-m', 'seed'], { cwd: seedDir, env: commitEnv(IDENTITY) });
+  await runGit(['push', 'origin', 'main'], { cwd: seedDir });
+}
+
+function prepareInput(conversationId: string) {
+  return {
+    projectId: PROJECT_ID,
+    conversationId,
+    cloneUrl: originDir,
+    workspacesRoot: root,
+    credentials: null,
+  };
+}
+
+beforeEach(async () => {
+  stubOutInheritedGitConfig();
+  root = testTempDir('cairn-ws-reclaim-');
+  originDir = join(testTempDir('cairn-ws-origin-'), 'repo.git');
+  seedDir = join(testTempDir('cairn-ws-seed-'), 'repo');
+  logger = fakeLogger();
+  ws = new WorkspaceManager({ logger });
+  await seedOrigin();
+});
+
+describe('a finished task gives its workspace back', () => {
+  test('an ended conversation loses its worktree, keeps its branch, and can be prepared again', async () => {
+    const finished = await ws.prepare(prepareInput(CONV_A));
+    const running = await ws.prepare(prepareInput(CONV_B));
+    const unapproved = await ws.prepare(prepareInput(CONV_C));
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A, CONV_B],
+      activeConversationIds: [CONV_B],
+    });
+
+    expect(removed).toEqual([CONV_A]);
+    expect(existsSync(finished.cwd)).toBe(false);
+    expect(existsSync(running.cwd)).toBe(true);
+    expect(existsSync(unapproved.cwd)).toBe(true);
+    expect(await gitPrim.hasLocalBranch(finished.baseRepoDir, finished.branch)).toBe(true);
+
+    const again = await ws.prepare(prepareInput(CONV_A));
+    expect(again.reused).toBe(false);
+    expect(existsSync(join(again.cwd, 'README.md'))).toBe(true);
+  }, 30_000);
+
+  test('an uncommitted change keeps the workspace and says why', async () => {
+    const dirty = await ws.prepare(prepareInput(CONV_A));
+    mkdirSync(join(dirty.cwd, 'src'), { recursive: true });
+    writeFileSync(join(dirty.cwd, 'src', 'wip.ts'), 'export const wip = true;\n');
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+    });
+
+    expect(removed).toEqual([]);
+    expect(existsSync(join(dirty.cwd, 'src', 'wip.ts'))).toBe(true);
+    expect(logger.lines.some((line) => line.includes(CONV_A) && line.includes('uncommitted'))).toBe(
+      true,
+    );
+  }, 30_000);
+
+  test('an unpushed commit keeps the workspace and says how many commits are at risk', async () => {
+    const unpushed = await ws.prepare(prepareInput(CONV_A));
+    writeFileSync(join(unpushed.cwd, 'local-only.txt'), 'unpushed work\n');
+    const committed = await ws.commitAll(unpushed.cwd, 'wip: local only', IDENTITY);
+    expect(committed.committed).toBe(true);
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+    });
+
+    expect(removed).toEqual([]);
+    expect(existsSync(unpushed.cwd)).toBe(true);
+    expect(logger.lines.some((line) => line.includes(CONV_A) && line.includes('unpushed'))).toBe(
+      true,
+    );
+  }, 30_000);
+
+  test('the quietest workspace is released first', async () => {
+    const old = await ws.prepare(prepareInput(CONV_A));
+    const fresh = await ws.prepare(prepareInput(CONV_B));
+    const longAgo = new Date(Date.now() - 3 * 60 * 60 * 1000);
+    utimesSync(old.cwd, longAgo, longAgo);
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A, CONV_B],
+      activeConversationIds: [],
+    });
+
+    expect(removed).toEqual([CONV_A, CONV_B]);
+    expect(existsSync(old.cwd)).toBe(false);
+    expect(existsSync(fresh.cwd)).toBe(false);
+  }, 30_000);
+
+  test('a workspace listed on disk but not approved by the server is left alone', async () => {
+    await ws.prepare(prepareInput(CONV_A));
+    expect(ws.listConversationWorkspaces(root)).toContain(CONV_A);
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [],
+      activeConversationIds: [],
+    });
+
+    expect(removed).toEqual([]);
+    expect(existsSync(join(root, CONV_A))).toBe(true);
+  }, 30_000);
+});

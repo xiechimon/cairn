@@ -174,6 +174,14 @@ export class FakeMachineApi implements MachineApi {
     this.calls.push('recover');
     return { steps: this.recoverSteps };
   }
+  reclaimable: string[] = [];
+  reclaimCalls: string[][] = [];
+
+  async reclaimableWorkspaces(conversationIds: string[]): Promise<string[]> {
+    this.reclaimCalls.push(conversationIds);
+    return this.reclaimable.filter((id) => conversationIds.includes(id));
+  }
+
   async claim(signal?: AbortSignal, body?: unknown): Promise<ClaimedStep | null> {
     this.claimCalls += 1;
     if (body !== undefined) this.claimBodies.push(body);
@@ -346,6 +354,11 @@ export interface BootOpts {
   browserEnrollment?: boolean;
   apiKeyWithoutTeam?: boolean;
   claimBackoffBaseMs?: number;
+  workspaceDiskFreeMb?: () => number | null;
+  workspaceDiskFloorMb?: number;
+  workspaceReclaimIntervalMs?: number;
+  workspaceDiskRetryMs?: number;
+  reclaimable?: string[];
   preEnrolled?: { serverUrl: string };
   seedJournal?: (paths: StatePaths) => void;
   capEnv?: NodeJS.ProcessEnv;
@@ -437,6 +450,18 @@ export function startMachine(opts: BootOpts) {
         ? { antigravityUpdateCheckMs: opts.antigravityUpdateCheckMs }
         : {}),
       claimBackoffBaseMs: opts.claimBackoffBaseMs ?? 10,
+      ...(opts.workspaceDiskFreeMb !== undefined
+        ? { workspaceDiskFreeMb: opts.workspaceDiskFreeMb }
+        : {}),
+      ...(opts.workspaceDiskFloorMb !== undefined
+        ? { workspaceDiskFloorMb: opts.workspaceDiskFloorMb }
+        : {}),
+      ...(opts.workspaceDiskRetryMs !== undefined
+        ? { workspaceDiskRetryMs: opts.workspaceDiskRetryMs }
+        : {}),
+      ...(opts.workspaceReclaimIntervalMs !== undefined
+        ? { workspaceReclaimIntervalMs: opts.workspaceReclaimIntervalMs }
+        : {}),
       proxyEnv: {},
       ...(opts.capEnv !== undefined ? { capEnv: opts.capEnv } : {}),
       ...(opts.orbComputer !== undefined ? { orbComputer: opts.orbComputer } : {}),

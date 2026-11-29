@@ -272,6 +272,14 @@ export const runnerAutoUpdateReportSchema = z
   .strict();
 export type RunnerAutoUpdateReport = z.infer<typeof runnerAutoUpdateReportSchema>;
 
+export const machineWorkspaceDiskSchema = z.object({
+  freeMb: z.number().int().nonnegative(),
+  floorMb: z.number().int().positive(),
+  blocked: z.boolean(),
+  reclaimed: z.number().int().nonnegative(),
+});
+export type MachineWorkspaceDisk = z.infer<typeof machineWorkspaceDiskSchema>;
+
 export const machineCapabilitiesSchema = z.object({
   osPlatform: machineOsPlatformSchema.optional(),
   osDistribution: z
@@ -327,6 +335,7 @@ export const machineCapabilitiesSchema = z.object({
   phones: z.array(machinePhoneReportSchema).optional(),
   confinement: legacyConfinementReportSchema.optional(),
   githubPush: githubPushReportSchema.optional(),
+  workspaceDisk: machineWorkspaceDiskSchema.optional(),
 });
 export type MachineCapabilities = z.infer<typeof machineCapabilitiesSchema>;
 

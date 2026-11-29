@@ -87,6 +87,28 @@ export function runnerUpdateSummary(
   };
 }
 
+export interface RunnerDiskSummary {
+  text: string;
+  testId: string;
+}
+
+export function runnerDiskSummary(
+  capabilities: MachineCapabilities | null | undefined,
+  online: boolean,
+  t: TFunc,
+): RunnerDiskSummary | null {
+  if (!online) return null;
+  const disk = capabilities?.workspaceDisk;
+  if (disk === undefined || !disk.blocked) return null;
+  return {
+    text: t('磁盘剩 {free} GB（下限 {floor} GB）：暂不接新任务，正在回收已完成任务的工作区', {
+      free: Math.round(disk.freeMb / 1024),
+      floor: Math.round(disk.floorMb / 1024),
+    }),
+    testId: 'machine-disk-blocked',
+  };
+}
+
 export function MachineRowView({
   machine,
   machines,
@@ -106,6 +128,7 @@ export function MachineRowView({
   const machineId = machine.id ?? '';
   const online = machine.online !== false;
   const updateSummary = runnerUpdateSummary(machine.capabilities, online, t);
+  const diskSummary = runnerDiskSummary(machine.capabilities, online, t);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -210,6 +233,19 @@ export function MachineRowView({
                   )}
                 >
                   {updateSummary.text}
+                </span>
+              </>
+            )}
+            {diskSummary !== null && (
+              <>
+                <span aria-hidden className="text-content-dim">
+                  ·
+                </span>
+                <span
+                  data-testid={diskSummary.testId}
+                  className="whitespace-nowrap text-tint-fail-ink"
+                >
+                  {diskSummary.text}
                 </span>
               </>
             )}

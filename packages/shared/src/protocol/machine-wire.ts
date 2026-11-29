@@ -155,6 +155,20 @@ export const machinePresenceResponseSchema = machineOkResponseSchema.extend({
 });
 export type MachinePresenceResponse = z.infer<typeof machinePresenceResponseSchema>;
 
+export const MACHINE_WORKSPACE_QUERY_MAX = 500;
+
+export const machineWorkspaceReclaimBodySchema = z.object({
+  conversationIds: z.array(recordId).max(MACHINE_WORKSPACE_QUERY_MAX),
+});
+export type MachineWorkspaceReclaimBody = z.infer<typeof machineWorkspaceReclaimBodySchema>;
+
+export const machineWorkspaceReclaimResponseSchema = z.object({
+  conversationIds: z.array(recordId),
+});
+export type MachineWorkspaceReclaimResponse = z.infer<
+  typeof machineWorkspaceReclaimResponseSchema
+>;
+
 export const machineOfflineBodySchema = z.object({ connectionId: z.string().min(1).max(64) });
 export type MachineOfflineBody = z.infer<typeof machineOfflineBodySchema>;
 export const machineOfflineResponseSchema = z.object({ applied: z.boolean() });
@@ -1017,6 +1031,12 @@ export const MACHINE_WIRE = [
     path: '/api/machine/tasks/claim',
     request: machineClaimBodySchema,
     response: machineClaimResponseSchema,
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/workspaces/reclaimable',
+    request: machineWorkspaceReclaimBodySchema,
+    response: machineWorkspaceReclaimResponseSchema,
   },
   { method: 'GET', path: '/api/machine/stream', response: machineStreamEventSchema },
   {

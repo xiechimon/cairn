@@ -42,6 +42,7 @@ import {
   machineTranscriptRowBodySchema,
   machineUploadUrlsBodySchema,
   machineWorkspaceFileReplySchema,
+  machineWorkspaceReclaimBodySchema,
   normalizeEnrollCode,
   PLAN_FILE_NAME,
   parseReportedCapabilities,
@@ -138,6 +139,7 @@ import {
   stepToken,
   toMachineRecord,
 } from './services/machines.js';
+import { reclaimableWorkspaceIds } from './services/machine-workspaces.js';
 import { phoneRowsForPresence } from './services/phone-computer.js';
 import { resumeRuntimeHeldBuilds } from './services/runtime-holds.js';
 import { readServerVersionInfo } from './services/server-version.js';
@@ -637,6 +639,22 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
         );
         if (!stillAuthorized()) throw unauthorized();
         return c.json({ step });
+      },
+    );
+  });
+
+  app.post('/api/machine/workspaces/reclaimable', async (c) => {
+    return executeMachineCommand(
+      c,
+      () => jsonBody(c),
+      async (row, decoded) => {
+        const body = parseWith(machineWorkspaceReclaimBodySchema, decoded ?? {}, 'body');
+        return c.json({
+          conversationIds: reclaimableWorkspaceIds(
+            { db: ctx.db, teamId: row.teamId },
+            body.conversationIds,
+          ),
+        });
       },
     );
   });

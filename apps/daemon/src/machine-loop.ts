@@ -101,6 +101,7 @@ import { createImsgBridge } from './imsg-bridge.js';
 import { StepJournal, type TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
 import { createMachineCapabilitiesProbe } from './machine-capabilities.js';
+import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
 import {
   bindMachineClaim,
   type MachineApi,
@@ -193,6 +194,10 @@ export interface MachineLoopOpts {
   keepAwakeFile?: string;
   sleepPrevention?: TaskSleepPrevention;
   orphanTtlMs?: number;
+  workspaceReclaimIntervalMs?: number;
+  workspaceDiskFloorMb?: number;
+  workspaceDiskFreeMb?: () => number | null;
+  workspaceDiskRetryMs?: number;
   hookTimeoutMs?: number;
   otel?: DaemonOtel | null;
   platform?: string;
@@ -209,6 +214,7 @@ export interface MachineHandle {
 }
 
 const STRANDED_UPLOAD_REPLAY_MS = 30_000;
+const WORKSPACE_DISK_RETRY_MS = 30_000;
 const STRANDED_UPLOAD_MIN_AGE_MS = 30_000;
 const STRANDED_UPLOAD_MAX_ATTEMPTS = 40;
 const STEP_REAP_GRACE_MS = 3_000;
@@ -761,6 +767,12 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       onChange: () => announcePresence(),
       signal: probeCtrl.signal,
     });
+  let reclaimForDisk: (() => Promise<number>) | null = null;
+  const diskGuard = new WorkspaceDiskGuard({
+    freeMb: opts.workspaceDiskFreeMb ?? (() => workspaceDiskFreeMb(config.workspacesDir)),
+    reclaim: async () => (reclaimForDisk === null ? 0 : await reclaimForDisk()),
+    ...(opts.workspaceDiskFloorMb !== undefined ? { floorMb: opts.workspaceDiskFloorMb } : {}),
+  });
   const capabilitiesReport = (): MachineCapabilities => {
     const reach = agentReach.current();
     const scraper = scrapling.current();
@@ -881,6 +893,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       ...(scraper !== undefined ? { scrapling: scraper } : {}),
       ...(hostPermissions !== undefined ? { hostPermissions } : {}),
       ...(githubPush !== undefined ? { githubPush } : {}),
+      workspaceDisk: diskGuard.current(),
     };
   };
 
@@ -1464,6 +1477,32 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     [PORT_BASE_ENV]: String(portBaseForSlot(assignWorkerSlot(stepId))),
   });
 
+  const runningConversations = new Map<string, number>();
+  const activeConversationIds = (): string[] => [
+    ...journal.pending().map((entry) => entry.conversationId),
+    ...runningConversations.keys(),
+  ];
+  const sweepFinishedWorkspaces = async (): Promise<number> => {
+    const held = workspace.listConversationWorkspaces(config.workspacesDir);
+    if (held.length === 0) return 0;
+    const approved: string[] = [];
+    for (let i = 0; i < held.length; i += 200) {
+      approved.push(...(await client.reclaimableWorkspaces(held.slice(i, i + 200))));
+    }
+    if (approved.length === 0) return 0;
+    const removed = await workspace.reclaimFinished({
+      workspacesRoot: config.workspacesDir,
+      conversationIds: approved,
+      activeConversationIds: activeConversationIds(),
+    });
+    if (removed.length > 0) {
+      logger.workspace(
+        `finished workspaces released: ${removed.length} (${removed.join(', ')})`,
+      );
+    }
+    return removed.length;
+  };
+  reclaimForDisk = sweepFinishedWorkspaces;
   const sweepOrphans = () => {
     workspace
       .cleanupOrphans({
@@ -1492,6 +1531,20 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   sweepOrphans();
   const orphanTimer = setInterval(sweepOrphans, 24 * 60 * 60 * 1000);
   orphanTimer.unref?.();
+
+  void sweepFinishedWorkspaces().catch((err: unknown) => {
+    logger.workspace(
+      `finished workspace release failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  });
+  const workspaceReclaimTimer = setInterval(() => {
+    void sweepFinishedWorkspaces().catch((err: unknown) => {
+      logger.workspace(
+        `finished workspace release failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+  }, opts.workspaceReclaimIntervalMs ?? 10 * 60 * 1000);
+  workspaceReclaimTimer.unref?.();
 
   await Promise.all(
     journal.treeMarkers().map(async (value) => {
@@ -1544,6 +1597,10 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   const inFlight = new Map<string, Promise<void>>();
   const launchStepRun = (claimed: ClaimedStep, options: RunStepOptions) => {
     const stepId = claimed.step.id;
+    runningConversations.set(
+      claimed.conversationId,
+      (runningConversations.get(claimed.conversationId) ?? 0) + 1,
+    );
     const launched = runStep(stepDeps(), claimed, options)
       .catch((err: unknown) => {
         logger.step(
@@ -1555,6 +1612,9 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       .finally(() => {
         inFlight.delete(stepId);
         workerSlots.delete(stepId);
+        const left = (runningConversations.get(claimed.conversationId) ?? 1) - 1;
+        if (left <= 0) runningConversations.delete(claimed.conversationId);
+        else runningConversations.set(claimed.conversationId, left);
       });
     inFlight.set(stepId, launched);
   };
@@ -2427,6 +2487,16 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         await sleep(250);
         continue;
       }
+      const disk = await diskGuard.check();
+      if (disk.blocked) {
+        logger.machine(
+          `disk free ${Math.round(disk.freeMb / 1024)} GB is below the ${Math.round(
+            disk.floorMb / 1024,
+          )} GB floor after reclaiming ${disk.reclaimed} finished workspace(s) — pausing new tasks for ${WORKSPACE_DISK_RETRY_MS / 1000}s`,
+        );
+        await sleep(opts.workspaceDiskRetryMs ?? WORKSPACE_DISK_RETRY_MS);
+        continue;
+      }
       let step: ClaimedStep | null = null;
       const tokenBeforeClaim = inMemoryToken;
       try {
@@ -2491,6 +2561,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     clearInterval(sleepPreventionTimer);
     clearInterval(strandedTimer);
     clearInterval(orphanTimer);
+    clearInterval(workspaceReclaimTimer);
     clearInterval(desktopSweepTimer);
     clearInterval(stepScratchTimer);
     streamCtrl.abort();

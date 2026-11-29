@@ -115,6 +115,12 @@ function readSetupDrift(file: string): PathFingerprints {
 
 const CONV_DIR_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export interface ReclaimFinishedInput {
+  workspacesRoot: string;
+  conversationIds: readonly string[];
+  activeConversationIds: readonly string[];
+}
+
 export interface WorkspaceManagerOpts {
   logger: DaemonLogger;
   orphanTtlMs?: number;
@@ -769,6 +775,89 @@ export class WorkspaceManager implements WorktreeOps {
       } catch (err) {
         this.logger.workspace(
           `orphan cleanup failed for ${name}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    return removed;
+  }
+
+  listConversationWorkspaces(workspacesRoot: string): string[] {
+    let entries: string[] = [];
+    try {
+      entries = readdirSync(workspacesRoot);
+    } catch {
+      return [];
+    }
+    return entries.filter((name) => {
+      if (!CONV_DIR_PATTERN.test(name)) return false;
+      const dir = join(workspacesRoot, name);
+      return isWorktreeDir(dir) || this.shadow.isPlainFolderWorkspace(dir);
+    });
+  }
+
+  async reclaimFinished(input: ReclaimFinishedInput): Promise<string[]> {
+    const active = new Set(input.activeConversationIds);
+    const wanted = new Set(input.conversationIds);
+    let entries: string[] = [];
+    try {
+      entries = readdirSync(input.workspacesRoot);
+    } catch {
+      return [];
+    }
+    const candidates = entries.filter(
+      (name) =>
+        CONV_DIR_PATTERN.test(name) &&
+        wanted.has(name) &&
+        !active.has(name) &&
+        (isWorktreeDir(join(input.workspacesRoot, name)) ||
+          this.shadow.isPlainFolderWorkspace(join(input.workspacesRoot, name))),
+    );
+    const aged = await Promise.all(
+      candidates.map(async (name) => ({
+        name,
+        dir: join(input.workspacesRoot, name),
+        activity: await this.lastActivity(join(input.workspacesRoot, name)),
+      })),
+    );
+    aged.sort((a, b) => a.activity - b.activity);
+    const removed: string[] = [];
+    for (const candidate of aged) {
+      const { dir, name } = candidate;
+      try {
+        if (this.shadow.isPlainFolderWorkspace(dir)) {
+          this.shadow.removeIsolatedWorkspace(dir);
+          removed.push(name);
+          continue;
+        }
+        const dirty = await gitPrim.dirtyPaths(dir);
+        if (dirty.length > 0) {
+          this.logger.workspace(
+            `keeping finished workspace ${name}: worktree has uncommitted changes`,
+          );
+          continue;
+        }
+        const unpushed = await gitPrim.unpushedCommitCount(dir);
+        if (unpushed > 0) {
+          this.logger.workspace(
+            `keeping finished workspace ${name}: worktree has ${unpushed} unpushed commit(s)`,
+          );
+          continue;
+        }
+        const branch = await gitPrim.currentBranch(dir);
+        const commonDir = await gitPrim.commonGitDir(dir);
+        if (commonDir === null) continue;
+        const baseRepoDir = dirname(commonDir);
+        await gitPrim.worktreeRemoveForce(baseRepoDir, dir);
+        await gitPrim.worktreePrune(baseRepoDir);
+        this.logger.workspace(
+          `released finished workspace ${name}${branch === null ? '' : ` (branch ${branch} kept)`}`,
+        );
+        removed.push(name);
+      } catch (err) {
+        this.logger.workspace(
+          `releasing finished workspace ${name} failed: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
         );
       }
     }

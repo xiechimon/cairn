@@ -1,0 +1,54 @@
+import { statfsSync } from 'node:fs';
+import type { MachineWorkspaceDisk } from '@cairn/shared';
+
+export const WORKSPACE_DISK_FLOOR_MB = 5 * 1024;
+
+export function workspaceDiskFreeMb(dir: string): number | null {
+  try {
+    const st = statfsSync(dir);
+    return Math.max(0, Math.floor((st.bavail * st.bsize) / (1024 * 1024)));
+  } catch {
+    return null;
+  }
+}
+
+export interface WorkspaceDiskGuardOpts {
+  freeMb: () => number | null;
+  reclaim: () => Promise<number>;
+  floorMb?: number;
+}
+
+export class WorkspaceDiskGuard {
+  private readonly floorMb: number;
+  private state: MachineWorkspaceDisk;
+
+  constructor(private readonly opts: WorkspaceDiskGuardOpts) {
+    this.floorMb = opts.floorMb ?? WORKSPACE_DISK_FLOOR_MB;
+    this.state = { freeMb: 0, floorMb: this.floorMb, blocked: false, reclaimed: 0 };
+  }
+
+  current(): MachineWorkspaceDisk {
+    return this.state;
+  }
+
+  async check(): Promise<MachineWorkspaceDisk> {
+    const free = this.opts.freeMb();
+    if (free === null) {
+      this.state = { freeMb: 0, floorMb: this.floorMb, blocked: false, reclaimed: 0 };
+      return this.state;
+    }
+    if (free >= this.floorMb) {
+      this.state = { freeMb: free, floorMb: this.floorMb, blocked: false, reclaimed: 0 };
+      return this.state;
+    }
+    const reclaimed = await this.opts.reclaim();
+    const after = this.opts.freeMb() ?? free;
+    this.state = {
+      freeMb: after,
+      floorMb: this.floorMb,
+      blocked: after < this.floorMb,
+      reclaimed,
+    };
+    return this.state;
+  }
+}

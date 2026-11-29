@@ -1645,6 +1645,8 @@ export const EN: Record<string, string> = {
   '{model}（需要更新 Cairn）': '{model} (needs a Cairn update)',
   '需要更新 Cairn': 'Needs a Cairn update',
   '更新 Cairn 后才能接新任务': 'Takes new tasks after a Cairn update',
+  '磁盘剩 {free} GB（下限 {floor} GB）：暂不接新任务，正在回收已完成任务的工作区':
+    'Disk has {free} GB free (floor {floor} GB): new tasks are paused while finished workspaces are reclaimed',
   '{n} 个模型需要新版 Cairn': '{n#1 model needs|# models need} a Cairn update',
   '更新 Cairn 后再重试。': 'Update Cairn, then try again.',
   '更新 Cairn 后重新运行这个任务。': 'Update Cairn, then run this task again.',
