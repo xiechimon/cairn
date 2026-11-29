@@ -106,9 +106,11 @@ test('C31: a Coordinator reply sits in the grey reply bubble and the owner keeps
       return { background: css.backgroundColor, font: css.fontFamily, size: css.fontSize };
     };
     const coordinator = [
-      ...document.querySelectorAll('[data-testid="chief-stream"] [data-slot="reply-block"]'),
+      ...document.querySelectorAll(
+        '[data-testid="chief-stream"] [data-slot="reply-block"][data-bubble="true"]',
+      ),
     ]
-      .filter((el) => el.querySelector('.chat-para, [data-testid="md-table"]') !== null)
+      .filter((el) => el.querySelector('.chat-para') !== null)
       .map((el) => ({
         ...style(el.querySelector('[data-slot="message-bubble"]') ?? el),
         text: (el.textContent ?? '').trim().slice(0, 24),
@@ -576,8 +578,8 @@ test('Coordinator code is separate from the grey reply bubble and carries its na
       text: textBubble === null ? null : getComputedStyle(textBubble).backgroundColor,
     };
   });
-  expect(painted.table).not.toBe('rgba(0, 0, 0, 0)');
-  expect(painted.table).toBe(painted.text);
+  expect(painted.table, 'C31: a table stands outside the grey reply bubble').toBeNull();
+  expect(painted.text).not.toBeNull();
 
   await named.getByTestId('md-code-expand').click();
   await expect(page.getByTestId('md-code-dialog-body')).toBeVisible();
@@ -585,3 +587,99 @@ test('Coordinator code is separate from the grey reply bubble and carries its na
   await page.getByTestId('md-code-done').click();
   await evidenceShot(page, 'chief-reply-code-own-surface.png');
 });
+
+const STEPS_REPLY = [
+  '我当时是按 4 步做的，说清楚一点是这样：',
+  '',
+  '1. **先检查仓库现状**  ',
+  '   看一下目录里有没有已有代码、README、依赖约定或项目风格，避免新文件和现有结构冲突。',
+  '',
+  '2. **实现核心脚本 `worktime.py`**  ',
+  '   用 Python 标准库写一个命令行工具，默认把今天 `18:00` 当作下班时间。',
+  '',
+  '3. **补一份 README**  ',
+  '   写明怎么运行、怎么自定义下班时间。',
+  '',
+  '流程是这样走的：',
+  '',
+  '```mermaid',
+  'flowchart LR',
+  '  A[看仓库] --> B[写 worktime.py]',
+  '  B --> C[补 README]',
+  '  C --> D[实际跑一遍]',
+  '```',
+  '',
+  '| 步骤 | 用时 |',
+  '| --- | --- |',
+  '| 第一次运行 | 43.8 秒 |',
+  '| 第二次运行 | 1.5 秒 |',
+  '',
+  '现在 `python3 worktime.py` 就能看效果。',
+].join('\n');
+
+for (const scheme of ['light', 'dark'] as const) {
+  for (const width of [1440, 390]) {
+    test(`C31: multi-line lists, mermaid diagrams and tables stand outside the grey reply bubble (${scheme}, ${width}px)`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width, height: 1100 });
+      await mockLive(page, {
+        threads: [THREAD],
+        messages: [
+          { id: 'ask', role: 'user', content: '先说说你打算分几步、每步做什么', createdAt: 10 },
+          { id: 'answer', role: 'assistant', content: STEPS_REPLY, createdAt: 20 },
+        ],
+        todos: [],
+      });
+      await page.goto('/app');
+      const reply = page
+        .getByTestId('home-c')
+        .getByTestId('chief-stream')
+        .getByTestId('chief-msg')
+        .filter({ hasText: '我当时是按 4 步做的' });
+      const diagram = reply.getByTestId('md-mermaid');
+      await expect(diagram).toHaveAttribute('data-state', 'drawn');
+      await expect(diagram.getByTestId('md-mermaid-diagram').locator('svg')).toBeVisible();
+      await expect(reply.getByTestId('chief-reply-bubble')).toHaveCount(3);
+      const placed = await reply.evaluate((el) => {
+        const outside = (selector: string) => {
+          const node = el.querySelector(selector);
+          return node === null ? null : node.closest('[data-slot="message-bubble"]') === null;
+        };
+        const bubbleText = el.querySelector('[data-testid="chief-reply-bubble"] .chat-para');
+        const listText = el.querySelector('[data-testid="md-list-ordered"] .chat-para');
+        return {
+          list: outside('[data-testid="md-list-ordered"]'),
+          mermaid: outside('[data-testid="md-mermaid"]'),
+          table: outside('[data-testid="md-table"]'),
+          prose: el.querySelector('[data-slot="message-bubble"] .chat-para') !== null,
+          bubbleLeft: bubbleText === null ? null : Math.round(bubbleText.getBoundingClientRect().left),
+          listLeft: listText === null ? null : Math.round(listText.getBoundingClientRect().left),
+          pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      expect(placed.list, 'C31: a list with multi-line items stands outside the bubble').toBe(true);
+      expect(placed.mermaid, 'C31: a mermaid diagram stands outside the bubble').toBe(true);
+      expect(placed.table, 'C31: a table stands outside the bubble').toBe(true);
+      expect(placed.prose, 'C31: the prose stays in the grey bubble').toBe(true);
+      expect(placed.listLeft ?? 0, 'C31: list text starts right of the bubble text edge').toBeGreaterThan(
+        placed.bubbleLeft ?? Number.POSITIVE_INFINITY,
+      );
+      expect(placed.pageOverflow, 'the page does not scroll sideways').toBeLessThanOrEqual(0);
+      const theme = await diagram.getByTestId('md-mermaid-diagram').evaluate((el) => {
+        const own = getComputedStyle(el);
+        return {
+          bg: own.getPropertyValue('--pele-bg').trim(),
+          fg: own.getPropertyValue('--pele-fg').trim(),
+          background: own.getPropertyValue('--background').trim(),
+          foreground: own.getPropertyValue('--foreground').trim(),
+        };
+      });
+      expect(theme.bg, 'pele draws on the Cairn background token').toBe(theme.background);
+      expect(theme.fg, 'pele draws with the Cairn foreground token').toBe(theme.foreground);
+      await reply.scrollIntoViewIfNeeded();
+      await evidenceShot(page, `chief-reply-blocks-outside-${scheme}-${width}.png`);
+    });
+  }
+}

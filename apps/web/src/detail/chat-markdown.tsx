@@ -578,11 +578,17 @@ function ReplyGroup({
     </div>
   ) : (
     <>
-      <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
+      {group.blocks[0]?.kind === 'list' ? (
+        <div className="px-3.5" data-slot="reply-list">
+          <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
+        </div>
+      ) : (
+        <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
+      )}
       {footer}
     </>
   );
-  if (surface !== undefined && group.blocks[0]?.kind !== 'code')
+  if (surface !== undefined && group.bubble)
     return (
       <div
         className={cn(
@@ -645,10 +651,7 @@ export function ChatMarkdown({
   const groups = useMemo(() => (bubbles ? chatBubbleGroups(text) : null), [bubbles, text]);
   const blocks = useMemo(() => (bubbles ? null : parseChatMarkdown(text)), [bubbles, text]);
   const painted = useMemo(
-    () =>
-      groups === null
-        ? []
-        : groups.map((group) => surface !== undefined && group.blocks[0]?.kind !== 'code'),
+    () => (groups === null ? [] : groups.map((group) => surface !== undefined && group.bubble)),
     [groups, surface],
   );
   const firstPainted = painted.indexOf(true);

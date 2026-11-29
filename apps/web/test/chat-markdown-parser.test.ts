@@ -192,6 +192,36 @@ describe('reply bubbles', () => {
     }
   });
 
+  it('moves a list whose items run onto several lines out of the bubble and keeps one-line lists in', () => {
+    const steps = chatBubbleGroups(
+      [
+        '我当时是按 4 步做的：',
+        '',
+        '1. **先检查仓库现状**  ',
+        '   看一下目录里有没有已有代码。',
+        '',
+        '2. **实现核心脚本 `worktime.py`**  ',
+        '   用 Python 标准库写一个命令行工具。',
+        '',
+        '最后脚本已经能跑了。',
+      ].join('\n'),
+    );
+    expect(steps.map((g) => [g.blocks[0]?.kind, g.bubble])).toEqual([
+      ['para', true],
+      ['list', false],
+      ['para', true],
+    ]);
+    const paragraphs = chatBubbleGroups('要点：\n\n- 第一段\n\n  第一项的补充段落\n- 第二项');
+    expect(paragraphs.map((g) => [g.blocks[0]?.kind, g.bubble])).toEqual([
+      ['para', true],
+      ['list', false],
+    ]);
+    const short = chatBubbleGroups('已经做完了：\n1. 看仓库\n2. 写脚本\n3. 跑一遍');
+    expect(short.map((g) => g.bubble)).toEqual([true]);
+    const nested = chatBubbleGroups('清单：\n\n- 一\n- 二\n  - 嵌套项');
+    expect(nested.map((g) => g.bubble)).toEqual([true]);
+  });
+
   it('leaves tables, code and attachments outside the bubbles', () => {
     const groups = chatBubbleGroups(
       '前言\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```sh\nls\n```\n\n![图](attachment:team-1/shot.png)\n\n结尾',
