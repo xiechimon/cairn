@@ -9,7 +9,7 @@ func expect(_ condition: Bool, _ message: @autoclosure () -> String) {
 }
 
 let app = NSApplication.shared
-app.setActivationPolicy(.prohibited)
+app.setActivationPolicy(.accessory)
 
 if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--decode-only" {
   let path = CommandLine.arguments[2]
@@ -226,6 +226,37 @@ expect(tray.pending != nil && menu.items.count == updated.count + 3, "rows were 
 tray.menuDidClose(menu)
 expect(!tray.isOpen && sent.last == "closed", "close was not reported")
 expect(tray.pending == nil && menu.items.count == shorter.count + 3, "the deferred menu was not applied on close")
+
+func openMenuWidths(_ sized: TrayMenu, during: @escaping () -> Void = {}) -> (window: CGFloat, views: Set<CGFloat>) {
+  var window: CGFloat = 0
+  let shown = Timer(timeInterval: 0.2, repeats: false) { _ in
+    sized.menuWillOpen(sized.menu)
+    during()
+  }
+  let measured = Timer(timeInterval: 0.5, repeats: false) { _ in
+    window = NSApp.windows.filter { $0.isVisible && $0.className.contains("Menu") }.map(\.frame.width).max() ?? 0
+    sized.menu.cancelTracking()
+  }
+  RunLoop.main.add(shown, forMode: .common)
+  RunLoop.main.add(measured, forMode: .common)
+  sized.menu.popUp(positioning: nil, at: NSPoint(x: 200, y: 900), in: nil)
+  sized.menuDidClose(sized.menu)
+  let views = Set(sized.menu.items.compactMap { $0.view?.frame.width })
+  return (window, views)
+}
+let sized = TrayMenu(fixture, brand: nil) { _ in }
+let firstOpen = openMenuWidths(sized)
+expect(firstOpen.window == BigButton.menuWidth, "a long computer name widened the open menu to \(firstOpen.window)")
+var refreshed = fixture.items
+let busyIndex = refreshed.firstIndex { $0.id == "machine:m1/b" }!
+refreshed[busyIndex].status = "9 分"
+refreshed[busyIndex].title = "把菜单栏弹层换成原生菜单并补齐键盘操作和读屏标签，然后在三台电脑上逐个验证每一种状态的显示"
+let updatedOpen = openMenuWidths(sized) { sized.apply(TrayMenuModel(label: fixture.label, items: refreshed)) }
+expect(updatedOpen.window == BigButton.menuWidth, "an update while open widened the menu to \(updatedOpen.window)")
+let reopened = openMenuWidths(sized)
+expect(reopened.window == BigButton.menuWidth && reopened.views == [BigButton.menuWidth],
+  "the menu reopened at \(reopened.window) with views \(reopened.views)")
+expect(sized.items["machine:m1/b"]!.title.hasSuffix("… · 9 分"), "the long row is not fitted to the menu: \(sized.items["machine:m1/b"]!.title)")
 
 let skeleton = TrayMenuModel(label: "Cairn", items: [])
 tray.apply(skeleton)
