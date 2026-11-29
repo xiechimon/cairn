@@ -420,6 +420,11 @@
     },
     {
       "type": "setting",
+      "key": "chiefSendMessageBodySchema.tz",
+      "userScenario": "Nothing to set: the page sends the browser's timezone with each message, so the Coordinator's Now line and a new one-off reminder use the user's local time instead of the server's."
+    },
+    {
+      "type": "setting",
       "key": "putTopModelsBodySchema.updatedAt",
       "userScenario": "Nothing to set: the Settings list sends the version it loaded with every save, so a model the Coordinator added in chat is never overwritten by a page that was already open."
     },
