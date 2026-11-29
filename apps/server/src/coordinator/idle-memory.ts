@@ -162,6 +162,7 @@ export function createIdleMemorySweep(
       summarize = (prompt) =>
         runBackgroundTurn(deps.chief!, {
           teamId,
+          projectId,
           scope: id,
           prompt,
           timeoutMs: turnTimeoutMs,

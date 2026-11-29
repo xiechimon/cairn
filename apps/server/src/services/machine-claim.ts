@@ -33,6 +33,7 @@ import { blockerHandoffForClaim } from './blocker-handoff.js';
 import { holdBlockedBuild } from './blockers.js';
 import { failStepWithEvents, mergedPrElsewhere } from './builds.js';
 import { greetingReadmeSection } from './chief.js';
+import { stepScopeProject } from './chief-rows.js';
 import { hasEarlierLiveChiefStep } from './chief-turns.js';
 import { accountHeld } from './claude-account-hold.js';
 import { refreshClaudeRateParks } from './claude-rate-limit.js';
@@ -173,7 +174,11 @@ function claimChiefCandidates(deps: MachineDeps, _machineId: string, teamId: str
     .orderBy(asc(step.createdAt))
     .all()
     .flatMap((row) => {
-      const agentRow = coordinatorProfile(deps.db, teamId, row.threadRow.projectId);
+      const agentRow = coordinatorProfile(
+        deps.db,
+        teamId,
+        row.stepRow.scopeProjectId ?? row.threadRow.projectId,
+      );
       return agentRow === null
         ? []
         : [
@@ -193,7 +198,7 @@ export function serverTurnModel(
   stepRow: typeof step.$inferSelect,
 ): StepRanModel | null {
   if (!coordinatorInServerEnabled() || stepRow.kind !== 'chief') return null;
-  const route = coordinatorRoute(db, teamId, chiefThreadProject(db, stepRow.buildId));
+  const route = coordinatorRoute(db, teamId, stepScopeProject(db, stepRow));
   const pin = readQuota(db, stepRow.id).fallback?.model ?? null;
   const model = pin ?? route;
   if (
@@ -216,16 +221,6 @@ export function serverTakesTurn(
   stepRow: typeof step.$inferSelect,
 ): boolean {
   return serverTurnModel(db, teamId, stepRow) !== null;
-}
-
-function chiefThreadProject(db: MachineDeps['db'], threadId: string): string | null {
-  return (
-    db
-      .select({ projectId: chiefThread.projectId })
-      .from(chiefThread)
-      .where(eq(chiefThread.id, threadId))
-      .get()?.projectId ?? null
-  );
 }
 
 async function buildChiefClaim(

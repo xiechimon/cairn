@@ -155,15 +155,17 @@ export function stepQueueProjector(db: Db, teamId: string) {
       holdUntil: step.holdUntil,
       targetMachineId: step.targetMachineId,
       chiefId: chiefThread.chiefId,
-      projectId: chiefThread.projectId,
+      threadProjectId: chiefThread.projectId,
+      scopeProjectId: step.scopeProjectId,
     })
     .from(step)
     .innerJoin(chiefThread, eq(step.buildId, chiefThread.id))
     .where(and(eq(step.status, 'pending'), eq(step.kind, 'chief'), eq(chiefThread.teamId, teamId)))
     .all()
     .flatMap((row) => {
-      const profile = coordinatorProfile(db, teamId, row.projectId);
-      return profile === null ? [] : [{ ...row, home: profile.machineId ?? null }];
+      const projectId = row.scopeProjectId ?? row.threadProjectId;
+      const profile = coordinatorProfile(db, teamId, projectId);
+      return profile === null ? [] : [{ ...row, projectId, home: profile.machineId ?? null }];
     });
   const queue = [...workerQueue, ...chiefRows].sort(
     (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1),
