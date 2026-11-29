@@ -736,7 +736,7 @@ describe('antigravity ACP runtime and credentials', () => {
           '    send({ id: msg.id, result: { protocolVersion: msg.params.protocolVersion, agentCapabilities: {} } });',
           '  } else if (msg.method === "session/new") {',
           '    cairnServer = (msg.params.mcpServers ?? []).find((s) => s.name === "cairn") ?? null;',
-          '    globalThis.__sysAppend = msg.params._meta?.antigravity?.systemPrompt?.append ?? "";',
+          '    globalThis.__sessionMeta = msg.params._meta ?? null;',
           '    send({ id: msg.id, result: { sessionId: "ag-compact", modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] }, configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "gemini-4-carbon", options: [{ value: "gemini-4-carbon", name: "Gemini 4 Carbon" }] }] } });',
           '  } else if (msg.method === "session/set_config_option") {',
           '    send({ id: msg.id, result: { configOptions: [] } });',
@@ -764,7 +764,7 @@ describe('antigravity ACP runtime and credentials', () => {
           '      });',
           '      const summary = {',
           '        promptText,',
-          '        systemPromptAppendix: globalThis.__sysAppend,',
+          '        sessionMeta: globalThis.__sessionMeta ?? null,',
           '        permissions: {',
           '          search: pSearch.outcome.optionId,',
           '          call: pCall.outcome.optionId,',
@@ -820,7 +820,7 @@ describe('antigravity ACP runtime and credentials', () => {
       final?.type === 'message_end' ? String(final.message.content) : '{}',
     ) as {
       promptText: string;
-      systemPromptAppendix: string;
+      sessionMeta: Record<string, unknown> | null;
       permissions: Record<string, string>;
       mcpReport: {
         listedNames: string[];
@@ -841,11 +841,12 @@ describe('antigravity ACP runtime and credentials', () => {
     expect(summary.mcpReport.searchText).toContain('## machines');
     expect(summary.mcpReport.callText).toBe('executed:machines');
     expect(executed).toEqual([{ name: 'machines', params: {} }]);
-    expect(summary.systemPromptAppendix).toContain('Base system instructions.');
-    expect(summary.systemPromptAppendix).toContain('## Cairn Tool Reference');
-    expect(summary.systemPromptAppendix).toContain('### create_todo');
-    expect(summary.systemPromptAppendix).toContain((createTodoDef as RemoteToolDef).description);
-    expect(summary.promptText).toBe('Inspect machines and create a todo.');
+    expect(summary.sessionMeta).toBeNull();
+    expect(summary.promptText).toContain('Base system instructions.');
+    expect(summary.promptText).toContain('## Cairn Tool Reference');
+    expect(summary.promptText).toContain('### create_todo');
+    expect(summary.promptText).toContain((createTodoDef as RemoteToolDef).description);
+    expect(summary.promptText.endsWith('Inspect machines and create a todo.')).toBe(true);
   });
 
   test('relay-only writes toolPermission strict into isolated antigravity settings and normal mode clears it', async () => {
@@ -1073,7 +1074,7 @@ describe('antigravity ACP runtime and credentials', () => {
     expect(events.at(-1)).toEqual({ type: 'done', usage: [] });
   });
 
-  test('passes --include-default-customizations=false, uses _meta.systemPrompt on new only, defaults Coordinator thought_level to medium, and records result.usage', async () => {
+  test('delivers the Antigravity instructions in the first user prompt, never _meta.antigravity.systemPrompt (custom-agent 4x quota), defaults Coordinator thought_level to medium, and records result.usage', async () => {
     const dir = tempDir('ag-meta-cache-');
     const agent = join(dir, 'agy-meta.sh');
     writeFileSync(
@@ -1083,17 +1084,17 @@ describe('antigravity ACP runtime and credentials', () => {
           "import { createInterface } from 'node:readline';",
           'const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");',
           'const spawnArgs = process.argv.slice(2);',
-          'let metaPrompt = null;',
+          'let sessionMeta = null;',
           'let selectedThought = null;',
           'for await (const line of createInterface({ input: process.stdin })) {',
           '  const msg = JSON.parse(line);',
           '  if (msg.method === "initialize") {',
           '    send({ id: msg.id, result: { protocolVersion: msg.params.protocolVersion, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } } } });',
           '  } else if (msg.method === "session/new") {',
-          '    metaPrompt = msg.params._meta?.antigravity?.systemPrompt?.append ?? null;',
+          '    sessionMeta = msg.params._meta ?? null;',
           '    send({ id: msg.id, result: { sessionId: "ag-meta-1", modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] }, configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "gemini-4-hydrogen", options: [{ value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" }] }, { id: "thought_level", name: "Thinking Level", category: "thought_level", type: "select", currentValue: "high", options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }, { value: "high", name: "High" }] }] } });',
           '  } else if (msg.method === "session/resume") {',
-          '    metaPrompt = msg.params._meta?.antigravity?.systemPrompt?.append ?? null;',
+          '    sessionMeta = msg.params._meta ?? null;',
           '    send({ id: msg.id, result: { sessionId: msg.params.sessionId, modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] }, configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "gemini-4-hydrogen", options: [{ value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" }] }, { id: "thought_level", name: "Thinking Level", category: "thought_level", type: "select", currentValue: "high", options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }, { value: "high", name: "High" }] }] } });',
           '  } else if (msg.method === "session/set_config_option") {',
           '    if (msg.params.configId === "thought_level") selectedThought = msg.params.value;',
@@ -1101,7 +1102,7 @@ describe('antigravity ACP runtime and credentials', () => {
           '  } else if (msg.method === "session/prompt") {',
           '    const promptText = msg.params.prompt.find((b) => b.type === "text")?.text ?? "";',
           '    send({ method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "usage_update", used: 11200, size: 1048576 } } });',
-          '    send({ method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify({ spawnArgs, metaPrompt, selectedThought, promptText }) } } } });',
+          '    send({ method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify({ spawnArgs, sessionMeta, selectedThought, promptText }) } } } });',
           '    send({ id: msg.id, result: { stopReason: "end_turn", usage: { inputTokens: 2500, outputTokens: 120, cachedReadTokens: 8700, cachedWriteTokens: 0, thoughtTokens: 40, totalTokens: 11320 } } });',
           '  }',
           '}',
@@ -1131,13 +1132,14 @@ describe('antigravity ACP runtime and credentials', () => {
     const msg1 = ev1.find((e) => e.type === 'message_end');
     const p1 = JSON.parse(msg1?.type === 'message_end' ? String(msg1.message.content) : '{}') as {
       spawnArgs: string[];
-      metaPrompt: string | null;
+      sessionMeta: Record<string, unknown> | null;
       selectedThought: string | null;
       promptText: string;
     };
     expect(p1.spawnArgs).toContain('--include-default-customizations=false');
-    expect(p1.metaPrompt).toContain('COORDINATOR_SYS_PROMPT');
-    expect(p1.promptText).toBe('Turn 1 question');
+    expect(p1.sessionMeta).toBeNull();
+    expect(p1.promptText).toBe('COORDINATOR_SYS_PROMPT\n\nTurn 1 question');
+    expect(p1.promptText.split('COORDINATOR_SYS_PROMPT')).toHaveLength(2);
     expect(p1.selectedThought).toBe('medium');
     expect(ev1.at(-1)).toEqual({
       type: 'done',
@@ -1166,10 +1168,10 @@ describe('antigravity ACP runtime and credentials', () => {
     const ev2 = await collect(s2.events);
     const msg2 = ev2.find((e) => e.type === 'message_end');
     const p2 = JSON.parse(msg2?.type === 'message_end' ? String(msg2.message.content) : '{}') as {
-      metaPrompt: string | null;
+      sessionMeta: Record<string, unknown> | null;
       promptText: string;
     };
-    expect(p2.metaPrompt).toBeNull();
+    expect(p2.sessionMeta).toBeNull();
     expect(p2.promptText).toBe('Turn 2 follow-up');
   });
 
@@ -2114,8 +2116,7 @@ describe('warm Antigravity Coordinator session pool', () => {
     expect(
       secondEvents.some(
         (event) =>
-          event.type === 'message_end' &&
-          JSON.stringify(event.message.content).includes('ok:second:'),
+          event.type === 'message_end' && JSON.stringify(event.message.content).includes('second:'),
       ),
     ).toBe(true);
     expect(readLog(logFile).filter((entry) => entry.kind === 'spawn')).toHaveLength(2);

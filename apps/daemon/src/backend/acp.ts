@@ -1784,11 +1784,7 @@ class AcpBackend implements AgentBackend {
             ? `${opts.systemPrompt}\n\n${hostTools.systemPromptAppendix}`
             : (opts.systemPrompt ?? hostTools?.systemPromptAppendix);
         const sessionMeta =
-          adapter?.harness === 'claude-code'
-            ? claudeAcpSessionMeta(policy)
-            : adapter?.harness === 'antigravity' && !resumeId && combinedSystemPrompt
-              ? { antigravity: { systemPrompt: { append: combinedSystemPrompt } } }
-              : undefined;
+          adapter?.harness === 'claude-code' ? claudeAcpSessionMeta(policy) : undefined;
         const request = {
           cwd: opts.cwd,
           ...(sessionMeta !== undefined ? { _meta: sessionMeta } : {}),
@@ -1983,13 +1979,12 @@ class AcpBackend implements AgentBackend {
           }
         }
         const sessionPrompt =
-          adapter?.harness === 'antigravity'
-            ? validated.prompt
-            : combinedSystemPrompt &&
-                validated.prompt !== undefined &&
-                !(opts.systemPromptOnNewSession === true && resumeId !== undefined)
-              ? `${combinedSystemPrompt}\n\n${validated.prompt}`
-              : validated.prompt;
+          (adapter?.harness !== 'antigravity' || resumeId === undefined) &&
+          combinedSystemPrompt !== undefined &&
+          validated.prompt !== undefined &&
+          !(opts.systemPromptOnNewSession === true && resumeId !== undefined)
+            ? `${combinedSystemPrompt}\n\n${validated.prompt}`
+            : validated.prompt;
         const onSessionFinish = warmEntry
           ? (keepWarm: boolean) => {
               if (keepWarm && !this.closed && warmEntry.state === 'active') {

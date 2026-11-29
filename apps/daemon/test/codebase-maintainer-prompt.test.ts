@@ -354,7 +354,7 @@ describe('codebase maintainer prompt for coding tasks', () => {
     expect(hashB).not.toBe(hashA);
   });
 
-  test('antigravity sends guidance only on new session while devin prepends on prompt; session fallback delivers new guidance and failure guards abort cleanly', async () => {
+  test('antigravity prepends guidance on the new session prompt while devin prepends on every prompt; session fallback delivers new guidance and failure guards abort cleanly', async () => {
     const dir = testTempDir('cairn-maintainer-acp-');
     const mockAgy = writeMockAgent(
       dir,
@@ -402,7 +402,7 @@ describe('codebase maintainer prompt for coding tasks', () => {
       .filter((e): e is Extract<StepEvent, { type: 'text_delta' }> => e.type === 'text_delta')
       .map((e) => e.text)
       .join('');
-    expect(JSON.parse(createdText)).toEqual({ meta: guidance, prompt: 'Do task' });
+    expect(JSON.parse(createdText)).toEqual({ meta: null, prompt: `${guidance}\n\nDo task` });
 
     const continuedAgy = await agyBackend.continueSession('ag-1', {
       cwd: dir,
