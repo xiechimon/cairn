@@ -20,6 +20,7 @@ export const COMMANDS = [
   'diagnose',
   'api',
   'browser-session',
+  'chat-latency',
 ];
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -40,6 +41,7 @@ Commands:
   diagnose          Inspect failed todo/step/build rows, OTel traceId, Langfuse hint, and logs
   api               Call the target API with the owner credential injected on the server host
   browser-session   Open an authenticated target page in headless Chromium and screenshot it
+  chat-latency      Send real chat turns from the composer and time the first visible reply
 
 Options:
   --target <local|prod>   Target stack (default: local)
@@ -53,6 +55,8 @@ Options:
   --out <dir>             Output directory for result.json and the browser screenshot
   --timeout-ms <ms>       Poll timeout in ms (default: 90000)
   --page <path>           Page path for browser-session (default: /app)
+  --message <text>        Message typed by chat-latency on each turn
+  --turns <n>             Turns for chat-latency (default: 3)
   --live                  Send real Coordinator/runner execution requests
   --own-stack             Spawn isolated local stack via launch.mjs and clean up on exit
   --json [body]           Print redacted JSON report; for api, the value is the JSON request body
@@ -69,6 +73,8 @@ const VALUE_FLAGS = new Set([
   '--project',
   '--out',
   '--page',
+  '--message',
+  '--turns',
   '--timeout-ms',
 ]);
 
@@ -88,6 +94,8 @@ export function parseArgs(argv) {
     outDir: undefined,
     timeoutMs: DEFAULT_TIMEOUT_MS,
     pagePath: '/app',
+    message: undefined,
+    turns: 3,
     method: undefined,
     requestPath: undefined,
     body: undefined,
@@ -184,6 +192,17 @@ export function parseArgs(argv) {
         if (!value.startsWith('/')) throw new Error(`Invalid --page ${value}; expected /path`);
         opts.pagePath = value;
         break;
+      case '--message':
+        opts.message = value;
+        break;
+      case '--turns': {
+        const parsed = Number(value);
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 10) {
+          throw new Error(`Invalid --turns ${value}; expected 1..10`);
+        }
+        opts.turns = parsed;
+        break;
+      }
       case '--timeout-ms': {
         const parsed = Number(value);
         if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -217,6 +236,14 @@ export function parseArgs(argv) {
       }
       if (!opts.requestPath?.startsWith('/')) {
         throw new Error('api requires a path starting with /: api <METHOD> <path>');
+      }
+    }
+    if (opts.command === 'chat-latency') {
+      if (typeof opts.message !== 'string' || opts.message.trim() === '') {
+        throw new Error('chat-latency requires --message <text>');
+      }
+      if (typeof opts.projectId !== 'string' || opts.projectId === '') {
+        throw new Error('chat-latency requires --project <projectId>');
       }
     }
   }
@@ -813,6 +840,237 @@ try {
 `.trim();
 }
 
+export function buildChatLatencyScript({
+  origin,
+  mode,
+  tokenFile = null,
+  pagePath,
+  projectId,
+  viewport = { width: 1440, height: 732 },
+  timeoutMs = 60_000,
+  turns = 3,
+  message,
+}) {
+  const config = JSON.stringify({
+    origin,
+    mode,
+    tokenFile,
+    pagePath,
+    projectId,
+    viewport,
+    timeoutMs,
+    turns,
+    message,
+    gateText: '需要访问令牌',
+  });
+  return `
+import { chromium } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+const cfg = ${config};
+const ACK = /^(?:收到，我来处理|收到你这条|我先核对|On it —|Got it —|Let me check)/;
+
+function readOwnerToken(file) {
+  let raw = '';
+  try {
+    raw = readFileSync(String(file).replace(/^~(?=\\/)/, process.env.HOME ?? ''), 'utf8');
+  } catch {
+    return null;
+  }
+  let bare = null;
+  for (const line of raw.split('\\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq < 0) { bare ??= trimmed; continue; }
+    if (trimmed.slice(0, eq).trim() !== 'CAIRN_TOKEN') continue;
+    let value = trimmed.slice(eq + 1).trim();
+    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) {
+      value = value.slice(1, -1);
+    }
+    return value || null;
+  }
+  return bare;
+}
+
+const headers = { 'x-cairn-browser-auth': '1' };
+let cookie = null;
+let sessionChecked = false;
+if (cfg.mode === 'prod') {
+  const token = readOwnerToken(cfg.tokenFile);
+  if (!token) throw new Error('owner token file is missing or empty on the server host');
+  const created = await fetch(cfg.origin + '/api/auth/session', {
+    method: 'POST',
+    headers: { ...headers, authorization: 'Bearer ' + token },
+  });
+  if (created.status !== 204) throw new Error('POST /api/auth/session returned ' + created.status);
+  const setCookie = created.headers.get('set-cookie') ?? '';
+  const match = /(?:^|[,\\s])cairn_auth=([^;,\\s]+)/.exec(setCookie);
+  if (!match) throw new Error('POST /api/auth/session returned no cairn_auth cookie');
+  cookie = match[1];
+  const probe = await fetch(cfg.origin + '/api/auth/session', {
+    headers: { ...headers, cookie: 'cairn_auth=' + cookie },
+  });
+  if (probe.status !== 204) {
+    throw new Error('GET /api/auth/session with the issued cookie returned ' + probe.status);
+  }
+  sessionChecked = true;
+}
+
+const browser = await chromium.launch({ headless: true });
+try {
+  const context = await browser.newContext({
+    viewport: cfg.viewport,
+    colorScheme: 'dark',
+    locale: 'zh-CN',
+  });
+  if (cookie) {
+    await context.addCookies([
+      {
+        name: 'cairn_auth',
+        value: cookie,
+        domain: '127.0.0.1',
+        path: '/',
+        httpOnly: true,
+        secure: false,
+        sameSite: 'Lax',
+      },
+    ]);
+  }
+  const page = await context.newPage();
+  const posted = [];
+  page.on('request', (request) => {
+    const url = request.url();
+    if (request.method() !== 'POST') return;
+    if (!url.includes('/api/conversations/') || !url.endsWith('/messages')) return;
+    const id = /\\/api\\/conversations\\/([^/]+)\\/messages/.exec(url)?.[1] ?? null;
+    let body = null;
+    try {
+      body = request.postDataJSON();
+    } catch {}
+    posted.push({ id, at: Date.now(), body });
+  });
+  const response = await page.goto(cfg.origin + cfg.pagePath, {
+    waitUntil: 'domcontentloaded',
+    timeout: cfg.timeoutMs,
+  });
+  const input = page.locator('[data-testid=chief-composer-input]');
+  await input.waitFor({ state: 'visible', timeout: cfg.timeoutMs });
+  await page.waitForTimeout(1200);
+  const replies = () =>
+    page.$$eval('[data-testid=chief-reply]', (nodes) =>
+      nodes.map((node) => (node.textContent ?? '').trim()),
+    );
+  const waitIdle = async () => {
+    const deadline = Date.now() + cfg.timeoutMs;
+    while (Date.now() < deadline) {
+      const stop = await page.locator('[data-testid=chief-composer-stop]').count();
+      const sending = await page.locator('[data-testid=chief-msg-sending]').count();
+      if (stop === 0 && sending === 0) {
+        await page.waitForTimeout(350);
+        if (
+          (await page.locator('[data-testid=chief-composer-stop]').count()) === 0 &&
+          (await page.locator('[data-testid=chief-msg-sending]').count()) === 0
+        )
+          return true;
+        continue;
+      }
+      await page.waitForTimeout(80);
+    }
+    return false;
+  };
+  const results = [];
+  for (let turn = 1; turn <= cfg.turns; turn++) {
+    const idle = await waitIdle();
+    const before = await replies();
+    const t0 = Date.now();
+    await input.click();
+    await input.fill(cfg.message);
+    await input.press('Enter');
+    let userRowMs = null;
+    let firstReplyMs = null;
+    let ackMs = null;
+    let firstModelTextMs = null;
+    let firstReplyText = '';
+    let firstModelText = '';
+    let screenshotBase64 = null;
+    const deadline = t0 + cfg.timeoutMs;
+    while (Date.now() < deadline) {
+      const now = Date.now();
+      if (userRowMs === null) {
+        const seen = await page.locator('[data-testid=chief-msg]').allInnerTexts();
+        const snippet = cfg.message.slice(0, 8);
+        if (seen.some((text) => text.includes(snippet))) userRowMs = now - t0;
+      }
+      const current = await replies();
+      const added = current.slice(before.length);
+      if (firstReplyMs === null && added.length > 0 && added[0] !== '') {
+        firstReplyMs = now - t0;
+        firstReplyText = added[0];
+        if (ACK.test(firstReplyText)) ackMs = firstReplyMs;
+      }
+      const snippet = cfg.message.slice(0, 8);
+      const model = added.find(
+        (text) => text !== '' && !ACK.test(text) && !text.includes(snippet),
+      );
+      if (model !== undefined) {
+        firstModelTextMs = now - t0;
+        firstModelText = model;
+        if (screenshotBase64 === null) {
+          screenshotBase64 = (await page.screenshot({ type: 'png' })).toString('base64');
+        }
+        break;
+      }
+      await page.waitForTimeout(40);
+    }
+    const request = posted.at(-1) ?? null;
+    results.push({
+      turn,
+      at: new Date(t0).toISOString(),
+      idleBefore: idle,
+      userRowMs,
+      firstReplyMs,
+      ackMs,
+      firstModelTextMs,
+      firstReplyText: firstReplyText.slice(0, 160),
+      firstModelText: firstModelText.slice(0, 240),
+      conversationId: request?.id ?? null,
+      screenshotBase64,
+    });
+    await page.waitForTimeout(900);
+  }
+  const visible = await page.evaluate(() => (document.body?.innerText ?? '').slice(0, 600));
+  console.log(JSON.stringify({
+    ok: true,
+    sessionChecked,
+    pageStatus: response?.status() ?? 0,
+    url: page.url(),
+    title: await page.title(),
+    gateVisible: visible.includes(cfg.gateText) || /access token/i.test(visible),
+    turns: results,
+    requests: posted.map((entry) => ({
+      id: entry.id,
+      at: new Date(entry.at).toISOString(),
+      content: entry.body?.content ?? null,
+    })),
+  }));
+} finally {
+  await browser.close();
+  if (cookie) {
+    await fetch(cfg.origin + '/api/auth/session', {
+      method: 'DELETE',
+      headers: {
+        'x-cairn-browser-auth': '1',
+        cookie: 'cairn_auth=' + cookie,
+        origin: cfg.origin,
+        'sec-fetch-site': 'same-origin',
+      },
+    }).catch(() => {});
+  }
+}
+`.trim();
+}
+
 export function parseBrowserSessionOutput(raw) {
   const lines = String(raw ?? '')
     .trim()
@@ -1028,6 +1286,30 @@ export async function createTargetClient(
         );
         return parseBrowserSessionOutput(raw);
       },
+      async probeChat(config) {
+        const appDir = config.appDir ?? env.AGENT_PASSAGE_PROD_APP_DIR ?? '~/cairn-runner/apps/web';
+        const script = buildChatLatencyScript({
+          origin: `http://127.0.0.1:${port}`,
+          mode: 'prod',
+          tokenFile: env.AGENT_PASSAGE_PROD_TOKEN_FILE ?? '~/.cairn-server/token',
+          pagePath: config.pagePath,
+          projectId: config.projectId,
+          viewport: config.viewport,
+          timeoutMs: config.timeoutMs,
+          turns: config.turns,
+          message: config.message,
+        });
+        const raw = runProdCommand(
+          'zsh',
+          [
+            '-lc',
+            `cd ${appDir} && exec "$(readlink -f "$(command -v node)")" --input-type=module -`,
+          ],
+          undefined,
+          { env, spawnFn, rawStdin: script },
+        );
+        return parseBrowserSessionOutput(raw);
+      },
       queryDb(sql, params = []) {
         const raw = runProdCommand(
           'python3',
@@ -1116,6 +1398,20 @@ export async function createTargetClient(
         pagePath: config.pagePath,
         viewport: config.viewport,
         timeoutMs: config.timeoutMs,
+      });
+      return parseBrowserSessionOutput(runLocalNodeScript(script, appDir, spawnFn));
+    },
+    async probeChat(config) {
+      const appDir = join(repoRoot, 'apps', 'web');
+      const script = buildChatLatencyScript({
+        origin: `http://127.0.0.1:${stack.webPort}`,
+        mode: 'local',
+        pagePath: config.pagePath,
+        projectId: config.projectId,
+        viewport: config.viewport,
+        timeoutMs: config.timeoutMs,
+        turns: config.turns,
+        message: config.message,
       });
       return parseBrowserSessionOutput(runLocalNodeScript(script, appDir, spawnFn));
     },
@@ -1857,6 +2153,73 @@ export async function runBrowserSession(client, opts) {
   };
 }
 
+function median(values) {
+  const numbers = values.filter((value) => Number.isFinite(value)).sort((a, b) => a - b);
+  if (numbers.length === 0) return null;
+  const middle = Math.floor(numbers.length / 2);
+  return numbers.length % 2 === 0
+    ? Math.round((numbers[middle - 1] + numbers[middle]) / 2)
+    : numbers[middle];
+}
+
+export async function runChatLatency(client, opts) {
+  const result = await client.probeChat({
+    pagePath: opts.pagePath,
+    projectId: opts.projectId,
+    viewport: { width: 1440, height: 732 },
+    timeoutMs: opts.timeoutMs,
+    turns: opts.turns,
+    message: opts.message,
+  });
+  const checks = [];
+  if (client.target === 'prod') {
+    checks.push({
+      id: 'auth-session',
+      ok: result.sessionChecked === true,
+      detail: result.sessionChecked === true ? '204 before page load' : 'cookie was not verified',
+    });
+  }
+  const pageStatus = Number(result.pageStatus ?? 0);
+  checks.push({
+    id: 'page-load',
+    ok: pageStatus > 0 && pageStatus < 400,
+    detail: `status=${pageStatus > 0 ? pageStatus : 'none'}`,
+  });
+  checks.push({
+    id: 'no-auth-gate',
+    ok: result.gateVisible !== true,
+    detail: result.gateVisible === true ? 'token gate visible' : 'authenticated page content',
+  });
+  const turns = (result.turns ?? []).map((turn) => {
+    const { screenshotBase64, ...rest } = turn;
+    return { ...rest, screenshotBase64 };
+  });
+  const measured = turns.filter((turn) => Number.isFinite(turn.firstModelTextMs));
+  checks.push({
+    id: 'model-text-observed',
+    ok: measured.length === turns.length && turns.length > 0,
+    detail: `${measured.length}/${turns.length} turns showed model text`,
+  });
+  return {
+    command: 'chat-latency',
+    ok: checks.every((check) => check.ok),
+    target: client.target,
+    url: result.url ?? null,
+    title: result.title ?? null,
+    pageStatus,
+    message: opts.message,
+    checks,
+    p50: {
+      userRowMs: median(turns.map((turn) => turn.userRowMs)),
+      firstReplyMs: median(turns.map((turn) => turn.firstReplyMs)),
+      ackMs: median(turns.map((turn) => turn.ackMs)),
+      firstModelTextMs: median(turns.map((turn) => turn.firstModelTextMs)),
+    },
+    turns,
+    requests: result.requests ?? [],
+  };
+}
+
 export async function runTopJourneys(client, opts) {
   const stages = [];
   const context = {
@@ -1961,6 +2324,24 @@ function printHumanSummary(report) {
     }
     return;
   }
+  if (report.command === 'chat-latency') {
+    for (const c of report.checks ?? []) {
+      console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.id}  ${c.detail}`);
+    }
+    console.log(
+      `p50  user-row ${report.p50?.userRowMs ?? '-'} ms  first-reply ${report.p50?.firstReplyMs ?? '-'} ms  ack ${report.p50?.ackMs ?? '-'} ms  model-text ${report.p50?.firstModelTextMs ?? '-'} ms`,
+    );
+    for (const turn of report.turns ?? []) {
+      console.log(
+        `turn ${turn.turn}  first-reply ${turn.firstReplyMs ?? '-'} ms  model-text ${turn.firstModelTextMs ?? '-'} ms  ${String(
+          turn.firstModelText ?? '',
+        )
+          .replace(/\s+/g, ' ')
+          .slice(0, 60)}`,
+      );
+    }
+    return;
+  }
   if (report.command === 'browser-session') {
     for (const c of report.checks ?? []) {
       console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.id}  ${c.detail}`);
@@ -1984,12 +2365,12 @@ export async function runCli(argv, deps = {}) {
   const outDirRaw =
     opts.outDir ??
     env.VERIFY_EVIDENCE_DIR ??
-    (opts.command === 'browser-session'
+    (opts.command === 'browser-session' || opts.command === 'chat-latency'
       ? join(
           repoRoot,
           '.claude',
           'verify-evidence',
-          `${new Date().toISOString().replace(/[:.]/g, '-')}-browser-session`,
+          `${new Date().toISOString().replace(/[:.]/g, '-')}-${opts.command}`,
         )
       : null);
   const outDir = assertSafeOutDir(outDirRaw, repoRoot);
@@ -2024,6 +2405,9 @@ export async function runCli(argv, deps = {}) {
       case 'browser-session':
         rawReport = await runBrowserSession(client, opts);
         break;
+      case 'chat-latency':
+        rawReport = await runChatLatency(client, opts);
+        break;
       default:
         throw new Error(`Unsupported command: ${opts.command}`);
     }
@@ -2038,6 +2422,21 @@ export async function runCli(argv, deps = {}) {
     writeFileSync(screenshot, Buffer.from(rawReport.screenshotBase64, 'base64'));
     rawReport = { ...rawReport, screenshot };
     delete rawReport.screenshotBase64;
+  }
+
+  if (Array.isArray(rawReport.turns)) {
+    if (!outDir) throw new Error('chat-latency needs an output directory');
+    mkdirSync(outDir, { recursive: true });
+    rawReport = {
+      ...rawReport,
+      turns: rawReport.turns.map((turn) => {
+        if (typeof turn.screenshotBase64 !== 'string') return turn;
+        const { screenshotBase64, ...rest } = turn;
+        const screenshot = join(outDir, `turn-${turn.turn}.png`);
+        writeFileSync(screenshot, Buffer.from(screenshotBase64, 'base64'));
+        return { ...rest, screenshot };
+      }),
+    };
   }
 
   const report = redactReport(rawReport);
