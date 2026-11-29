@@ -70,6 +70,12 @@ says so; a page that blocks automation is returned as it is, with no stealth ret
 in the team reports `stealthBrowser`, the offered tools carry no `stealth` parameter and no text
 about it.
 
+Browser MCP is a local MCP server whose daemon is keyed by `BROWSER_MCP_HOME` (default
+`~/.browsermcp`): the Chrome extension dials one daemon and every agent on that Mac shares it. Cairn
+isolates each agent runtime's HOME, so a step whose HOME is isolated points `BROWSER_MCP_HOME` at the
+owner's home; without it the step starts a second daemon on another port that no extension is paired
+with, and every browser call answers "No browser is connected. Install the Browser MCP extension".
+
 A browser session shuts itself down after 30 idle minutes; the daemon closes the rest when it
 stops. The profile stays.
 
@@ -179,6 +185,7 @@ close it.
 | the offered tool table | `browserOfferFor`, in the in-server runtime and in the Runner claim | the model | the in-server runtime reinstalls it when the offer changes; a Runner gets it with each claim |
 | finished browser calls (`computer_call` rows joined to their step) | the call store | `lastBrowserProducer` (candidate order and the browser that owns the current page) | none yet: the server host goes first; rows from another conversation never affect this one |
 | `CAIRN_AGENT_BROWSER` | the Mac app, in its runner's environment | `bundledAgentBrowser` | unset or not executable: unsupported |
+| `BROWSER_MCP_HOME` | `assembleStepEnv`, for every step whose HOME is isolated | the Browser MCP server, its daemon, and any `npx @browsermcp/mcp` the agent starts | unset: a step-local daemon on another port with no extension, so every browser call asks to install the extension |
 | `<Cairn home>/tools/chrome-headless-shell/` | the managed runtime during a download | `mac-browser.ts` before every call that has no Chrome | an incomplete or tampered install is not used; the next call downloads again |
 | `<Cairn home>/mac-browser/profiles/` | the browser | the browser only | a missing folder is created empty, so the site asks for sign-in again; nothing in this change deletes it |
 | port pair held by a session | `mac-browser-ports.ts`, in daemon memory | `mac-browser.ts` before each command | a daemon restart forgets it; a pair still in use cannot be bound, so it is skipped |
