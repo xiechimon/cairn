@@ -234,6 +234,23 @@ describe('D71 executor kind (Orb sandbox vs plain host)', () => {
     ).toBe(false);
   });
 
+  it('the server keeps the reported disk-floor state and drops a malformed one without losing the list', () => {
+    expect(
+      parseReportedCapabilities({
+        mcpServers: [],
+        skills: [],
+        workspaceDisk: { freeMb: 2048, floorMb: 5120, blocked: true, reclaimed: 3 },
+      }),
+    ).toEqual({
+      mcpServers: [],
+      skills: [],
+      workspaceDisk: { freeMb: 2048, floorMb: 5120, blocked: true, reclaimed: 3 },
+    });
+    expect(
+      parseReportedCapabilities({ mcpServers: ['a'], skills: [], workspaceDisk: { freeMb: 1 } }),
+    ).toEqual({ mcpServers: ['a'], skills: [] });
+  });
+
   it('the server keeps a reported executor and drops a malformed one without losing the list', () => {
     expect(parseReportedCapabilities({ mcpServers: [], skills: [], executor: 'orb' })).toEqual({
       mcpServers: [],

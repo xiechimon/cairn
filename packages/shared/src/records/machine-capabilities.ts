@@ -375,6 +375,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const runnerAutoUpdate = runnerAutoUpdateReportSchema.safeParse(rec.runnerAutoUpdate);
   const confinement = legacyConfinementReportSchema.safeParse(rec.confinement);
   const githubPush = githubPushReportSchema.safeParse(rec.githubPush);
+  const workspaceDisk = machineWorkspaceDiskSchema.safeParse(rec.workspaceDisk);
   return {
     ...base.data,
     ...(osPlatform.success ? { osPlatform: osPlatform.data } : {}),
@@ -425,6 +426,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(phones.success && phones.data !== undefined ? { phones: phones.data } : {}),
     ...(confinement.success ? { confinement: confinement.data } : {}),
     ...(githubPush.success ? { githubPush: githubPush.data } : {}),
+    ...(workspaceDisk.success ? { workspaceDisk: workspaceDisk.data } : {}),
   };
 }
 
