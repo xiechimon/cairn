@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { useApiMutations } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
-import { MachineName, machineOsIdentity } from '../components/machine-label.js';
+import { MachineName, machinePlatformLabel } from '../components/machine-label.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
@@ -156,7 +156,7 @@ export function MachineRowView({
     });
   };
 
-  const osName = machineOsIdentity(machine)?.label;
+  const osName = machinePlatformLabel(machine);
   return (
     <div
       data-testid="machine-item"

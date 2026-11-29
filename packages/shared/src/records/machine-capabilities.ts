@@ -59,6 +59,14 @@ export function osPlatformOf(nodePlatform: string): MachineOsPlatform {
   return nodePlatform === 'win32' ? 'windows' : 'other';
 }
 
+const machineArchSchema = z.enum(['x64', 'arm64', 'arm', 'ia32', 'other']);
+export type MachineArch = z.infer<typeof machineArchSchema>;
+
+export function archOf(nodeArch: string): MachineArch {
+  if (nodeArch === 'x64' || nodeArch === 'arm64' || nodeArch === 'arm') return nodeArch;
+  return nodeArch === 'ia32' ? 'ia32' : 'other';
+}
+
 export const RUNNER_OS = ['linux', 'macos', 'windows'] as const;
 export const runnerOsSchema = z.enum(RUNNER_OS);
 export type RunnerOs = z.infer<typeof runnerOsSchema>;
@@ -288,6 +296,7 @@ export const machineCapabilitiesSchema = z.object({
     .max(64)
     .regex(/^[a-z0-9._-]+$/)
     .optional(),
+  arch: machineArchSchema.optional(),
   computerName: z
     .string()
     .trim()
@@ -353,6 +362,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const osDistribution = machineCapabilitiesSchema.shape.osDistribution.safeParse(
     rec.osDistribution,
   );
+  const arch = machineArchSchema.safeParse(rec.arch);
   const hardware = machineHardwareSchema.safeParse(rec.hardware);
   const executor = machineExecutorSchema.safeParse(rec.executor);
   const codexLogin = codexLoginSchema.safeParse(rec.codexLogin);
@@ -382,6 +392,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(osDistribution.success && osDistribution.data !== undefined
       ? { osDistribution: osDistribution.data }
       : {}),
+    ...(arch.success ? { arch: arch.data } : {}),
     ...(computerName.success && computerName.data !== undefined
       ? { computerName: computerName.data }
       : {}),

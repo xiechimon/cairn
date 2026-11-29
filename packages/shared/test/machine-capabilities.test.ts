@@ -263,6 +263,18 @@ describe('D71 executor kind (Orb sandbox vs plain host)', () => {
     });
   });
 
+  it('the server keeps a reported arch and drops an unknown value', () => {
+    expect(parseReportedCapabilities({ mcpServers: [], skills: [], arch: 'arm64' })).toEqual({
+      mcpServers: [],
+      skills: [],
+      arch: 'arm64',
+    });
+    expect(parseReportedCapabilities({ mcpServers: [], skills: [], arch: 'mips' })).toEqual({
+      mcpServers: [],
+      skills: [],
+    });
+  });
+
   it('the server keeps a reported computer name and hostname and drops a malformed name alone', () => {
     expect(
       parseReportedCapabilities({

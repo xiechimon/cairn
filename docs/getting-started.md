@@ -143,7 +143,10 @@ WantedBy=default.target
 ```sh
 systemctl --user daemon-reload
 systemctl --user enable --now cairn-daemon.service
+loginctl enable-linger "$USER"
 ```
+
+`loginctl enable-linger` keeps the user manager, and with it the daemon, running after you log out.
 
 ## Next steps
 

@@ -14026,6 +14026,16 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
               "const": true,
               "type": "boolean",
             },
+            "arch": {
+              "enum": [
+                "x64",
+                "arm64",
+                "arm",
+                "ia32",
+                "other",
+              ],
+              "type": "string",
+            },
             "browser": {
               "const": true,
               "type": "boolean",

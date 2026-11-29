@@ -36,7 +36,7 @@ const NON_ALPHANUMERIC = /[^a-z0-9]/gi;
 export interface NamedMachine {
   id?: string | null;
   name: string;
-  capabilities?: Pick<MachineCapabilities, 'osPlatform' | 'osDistribution'> | null;
+  capabilities?: Pick<MachineCapabilities, 'osPlatform' | 'osDistribution' | 'arch'> | null;
 }
 
 export const MachineIdentityContext = createContext<readonly NamedMachine[]>([]);
@@ -76,6 +76,25 @@ export function machineOsIdentity(machine: Pick<NamedMachine, 'capabilities'>) {
     (id !== undefined && Object.hasOwn(DISTRIBUTIONS, id) ? DISTRIBUTIONS[id] : undefined) ??
     siLinux;
   return { label: icon.title, viewBox: '0 0 24 24', paths: [icon.path] };
+}
+
+const ARCH_LABELS: Readonly<Record<string, string>> = {
+  x64: 'x64',
+  arm64: 'arm64',
+  arm: 'arm',
+  ia32: 'ia32',
+};
+
+export function machineArchLabel(machine: Pick<NamedMachine, 'capabilities'>): string | null {
+  const arch = machine.capabilities?.arch;
+  return arch === undefined ? null : (ARCH_LABELS[arch] ?? null);
+}
+
+export function machinePlatformLabel(machine: Pick<NamedMachine, 'capabilities'>): string | null {
+  const os = machineOsIdentity(machine)?.label ?? null;
+  const arch = machineArchLabel(machine);
+  if (os === null) return arch;
+  return arch === null ? os : `${os} · ${arch}`;
 }
 
 export function MachineIcon({

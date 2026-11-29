@@ -15,6 +15,7 @@ import type {
 } from '@cairn/shared';
 import {
   appendAnswers,
+  archOf,
   CLAIM_BACKOFF_CAP_MS,
   CLAIM_POLL_INTERVAL_MS,
   type ClaudeLogin,
@@ -781,6 +782,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     return {
       ...capabilitiesProbe(),
       osPlatform: osPlatformOf(platform),
+      arch: archOf(process.arch),
       codexLogin: readCodexLogin(paths.agentRuntimeDir),
       devin: (() => {
         const install = devinManaged.current();

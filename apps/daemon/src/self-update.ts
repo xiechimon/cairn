@@ -31,6 +31,7 @@ const execFileAsync = promisify(execFile);
 
 export const SELF_UPDATE_EXIT_CODE = 75;
 export const RUNNER_SELF_UPDATE_BACKOFF_MS = 30 * 60_000;
+export const RUNNER_SELF_UPDATE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 export const RUNNER_SELF_UPDATE_DRAIN_CAP_MS = 30 * 60_000;
 export const RUNNER_PROBATION_SUSTAINED_MS = 30_000;
 export const RUNNER_PREBOOT_DEADLINE_MS = 60_000;
@@ -248,6 +249,8 @@ export function classifyRunnerInstall(opts: {
     checkWritable(versionsDir) &&
     (insideSlot || env.CAIRN_SELF_UPDATE_WRITABLE === '1' || checkWritable(scriptParent));
   if (!canWrite) {
+    const npmGlobalInstall = /(^|\/)node_modules\/@xiechimon\/cairn-cli\//.test(normalizedScript);
+    if (npmGlobalInstall && checkWritable(versionsDir)) return { supported: true, reason: null };
     return { supported: false, reason: 'read-only' };
   }
   return { supported: true, reason: null };
@@ -540,9 +543,8 @@ export function createRunnerSelfUpdater(opts: {
     reason = null;
     opts.onStateChange?.();
     const { versionsDir } = selfUpdatePaths(opts.cairnHome);
-    const destDir = join(versionsDir, version);
     const { releasesBase, runnerManifestUrl } = resolveUpdateFeedBase(env);
-    const stagingDir = join(versionsDir, `.staging-${version}-${now()}`);
+    let stagingDirForCleanup: string | null = null;
     try {
       const manifestRes = await fetchFn(runnerManifestUrl, {
         headers: { accept: 'application/json' },
@@ -568,20 +570,25 @@ export function createRunnerSelfUpdater(opts: {
         process.platform,
         releasesBase,
       );
-      if (asset === null || asset.version !== version) {
+      if (asset === null) {
         reason = 'no-asset';
         state = 'failed';
         backoffUntil.set(version, now() + RUNNER_SELF_UPDATE_BACKOFF_MS);
         return;
       }
+      const resolvedVersion = asset.version;
+      const destDir = join(versionsDir, resolvedVersion);
+      const stagingDir = join(versionsDir, `.staging-${resolvedVersion}-${now()}`);
+      stagingDirForCleanup = stagingDir;
       const existingMarker = readSlotVerifiedMarker(destDir);
       if (
         existingMarker !== null &&
-        existingMarker.version === version &&
+        existingMarker.version === resolvedVersion &&
         existingMarker.sha256 === asset.sha256 &&
         resolveSlotEntryPath(destDir) !== null
       ) {
-        stagedVersion = version;
+        stagedVersion = resolvedVersion;
+        targetVersion = resolvedVersion;
         enterDrain();
         return;
       }
@@ -593,7 +600,7 @@ export function createRunnerSelfUpdater(opts: {
         sha256: asset.sha256,
         destPath: archivePath,
         fetchImpl: fetchFn,
-        signal: AbortSignal.timeout(120_000),
+        signal: AbortSignal.timeout(RUNNER_SELF_UPDATE_DOWNLOAD_TIMEOUT_MS),
       });
       const extractDir = join(stagingDir, 'root');
       mkdirSync(extractDir, { recursive: true, mode: 0o700 });
@@ -604,17 +611,19 @@ export function createRunnerSelfUpdater(opts: {
       }
       await smokeTestSlot(cliEntry);
       writeJson0600(join(extractDir, '.verified.json'), {
-        version,
+        version: resolvedVersion,
         sha256: asset.sha256,
         verifiedAt: now(),
       });
       rmSync(destDir, { recursive: true, force: true });
       renameSync(extractDir, destDir);
       rmSync(stagingDir, { recursive: true, force: true });
-      stagedVersion = version;
+      stagedVersion = resolvedVersion;
       enterDrain();
     } catch (error) {
-      rmSync(stagingDir, { recursive: true, force: true });
+      if (stagingDirForCleanup !== null) {
+        rmSync(stagingDirForCleanup, { recursive: true, force: true });
+      }
       if (error instanceof Error && error.name === 'ChecksumMismatchError') {
         reason = 'checksum-mismatch';
       } else if (error instanceof Error && error.name === 'SmokeTestFailedError') {

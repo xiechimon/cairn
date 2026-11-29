@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
-import { machineHardwareSchema, osPlatformOf } from '@cairn/shared';
+import { archOf, machineHardwareSchema, osPlatformOf } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   cpuUtilizationBetween,
@@ -42,6 +42,8 @@ describe('probeMachineCapabilities (one-shot probe, whole function)', () => {
       skillsDir: join(root, 'absent-skills'),
     });
     expect(caps).toMatchObject({ mcpServers: [], skills: [] });
+    expect(caps.osPlatform).toBe(osPlatformOf(process.platform));
+    expect(caps.arch).toBe(archOf(process.arch));
   });
 
   test('failure mode 1: bad JSON / non-object JSON → empty mcpServers set', () => {

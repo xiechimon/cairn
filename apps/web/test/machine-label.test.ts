@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { MachineIdentityContext, MachineName, type NamedMachine } from '../src/components/machine-label.js';
+import { MachineIdentityContext, MachineName, machinePlatformLabel, type NamedMachine } from '../src/components/machine-label.js';
 
 function render(capabilities: NamedMachine['capabilities']): string {
   return renderToStaticMarkup(createElement(MachineName, { machine: { name: 'runner', capabilities } }));
@@ -32,6 +32,27 @@ describe('machine OS identity', () => {
     expect(arch.match(/<path d="([^"]+)"/)?.[1]).not.toBe(ubuntu.match(/<path d="([^"]+)"/)?.[1]);
     expect(render({ osPlatform: 'other', osDistribution: 'arch' })).toContain('aria-hidden="true"');
     expect(render(undefined)).not.toContain('aria-label=');
+  });
+
+  test('the row names the distro and the arch for every platform it maps', () => {
+    expect(
+      machinePlatformLabel({
+        capabilities: { osPlatform: 'linux', osDistribution: 'debian', arch: 'x64' },
+      }),
+    ).toBe('Debian · x64');
+    expect(
+      machinePlatformLabel({
+        capabilities: { osPlatform: 'linux', osDistribution: 'debian', arch: 'arm64' },
+      }),
+    ).toBe('Debian · arm64');
+    expect(machinePlatformLabel({ capabilities: { osPlatform: 'darwin', arch: 'arm64' } })).toBe(
+      'macOS · arm64',
+    );
+    expect(machinePlatformLabel({ capabilities: { osPlatform: 'windows', arch: 'x64' } })).toBe(
+      'Windows · x64',
+    );
+    expect(machinePlatformLabel({ capabilities: { osPlatform: 'linux' } })).toBe('Linux');
+    expect(machinePlatformLabel({ capabilities: {} })).toBeNull();
   });
 
   test('duplicate-name suffixes survive the leading mark and plain-text names stay escaped', () => {

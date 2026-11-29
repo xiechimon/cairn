@@ -4,6 +4,7 @@ import { type CpuInfo, cpus, freemem, hostname, loadavg, totalmem } from 'node:o
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import {
+  archOf,
   type MachineCapabilities,
   type MachineHardware,
   machineCapabilitiesSchema,
@@ -191,6 +192,7 @@ export function probeMachineCapabilities(sources: MachineCapabilitySources): Mac
   const osDistribution = probeOsDistribution();
   return {
     osPlatform: osPlatformOf(process.platform),
+    arch: archOf(process.arch),
     ...(osDistribution !== undefined ? { osDistribution } : {}),
     ...probeDeviceName(),
     mcpServers: scanMcpSlugs(sources.mcpConfigPath),
@@ -257,6 +259,7 @@ export function createMachineCapabilitiesProbe(
     const osDistribution = probeOsDistribution();
     return {
       osPlatform: osPlatformOf(process.platform),
+      arch: archOf(process.arch),
       ...(osDistribution !== undefined ? { osDistribution } : {}),
       ...deviceName,
       mcpServers: mcpCache.value,
