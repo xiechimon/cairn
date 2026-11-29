@@ -147,7 +147,7 @@ function saidInCoordinatorTurn(tx: Tx, turn: StepRow): Said[] {
     const content = answers.map((each) => each.text ?? each.choices?.join(', ') ?? '').join('\n');
     return [{ ...said, content }];
   });
-  return [...saidWithoutMessageRow(turn), ...sent];
+  return [...(sent.length === 0 ? saidWithoutMessageRow(turn) : []), ...sent];
 }
 
 function lastDoneWorkerStepAt(tx: Tx, turn: StepRow): number | undefined {

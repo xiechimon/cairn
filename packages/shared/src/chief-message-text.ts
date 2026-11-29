@@ -4,7 +4,16 @@ import { stripSkillRouteSection } from './skill-route.js';
 import { stripTurnContext } from './turn-context.js';
 
 export const WAKE_MARKER_PREFIX_RE = /^\[wake:\w+\]\s*/;
+const IM_WAKE_PROVENANCE_RE = /^\[wake:\w+\] provenance=im:/;
 const RAW_API_ERROR_RE = /^API Error: /;
+
+export function isImTurnPrompt(text: string): boolean {
+  return IM_WAKE_PROVENANCE_RE.test(text.trimStart());
+}
+
+export function isSilentWakePrompt(text: string): boolean {
+  return WAKE_MARKER_PREFIX_RE.test(text) && !isImTurnPrompt(text);
+}
 
 export function isChiefPromptEcho(row: { id: string; origin?: string | null }): boolean {
   if (row.origin === 'user') return false;

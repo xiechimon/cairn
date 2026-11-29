@@ -12,6 +12,19 @@ export type ImConnectionStatus = (typeof IM_CONNECTION_STATUSES)[number];
 export const IM_PLATFORMS = ['telegram', 'wechat', 'slack', 'imessage'] as const;
 export type ImPlatform = (typeof IM_PLATFORMS)[number];
 
+export const IM_TRANSCRIPT_ROW_PREFIX = 'im-';
+
+export function imTranscriptRowId(platform: ImPlatform, stepId: string, seq = 1): string {
+  return `${IM_TRANSCRIPT_ROW_PREFIX}${platform}-${stepId}${seq > 1 ? `-${seq}` : ''}`;
+}
+
+const IM_TRANSCRIPT_ROW_RE = new RegExp(`^${IM_TRANSCRIPT_ROW_PREFIX}(${IM_PLATFORMS.join('|')})-`);
+
+export function imPlatformOfTranscriptRow(id: string): ImPlatform | null {
+  const match = IM_TRANSCRIPT_ROW_RE.exec(id);
+  return match === null ? null : (match[1] as ImPlatform);
+}
+
 export const IM_PAIRING_REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
 export type ImPairingRequestStatus = (typeof IM_PAIRING_REQUEST_STATUSES)[number];
 

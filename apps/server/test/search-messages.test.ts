@@ -468,4 +468,34 @@ describe('GET /api/search chat messages', () => {
     expect(details).not.toContain('SCAN chief_message');
     expect(details).not.toContain('TEMP B-TREE');
   });
+
+  test('an IM turn contributes both the message the owner sent and the reply in the chat', async () => {
+    const s = bootServer();
+    const thread = addChiefThread(s, { projectId: null, title: 'Coordinator' });
+
+    const sent = addChiefMessage(s, thread, {
+      id: 'im-wechat-step-im-1',
+      role: 'user',
+      origin: 'user',
+      content: 'im-turn-probe 这条从微信发出',
+      createdAt: NOW + 100,
+    });
+    addChiefMessage(s, thread, {
+      id: `${TRANSCRIPT_PROMPT_ROW_ID_PREFIX}step-im-1`,
+      role: 'user',
+      origin: 'task-prompt',
+      content:
+        '[wake:wake] provenance=im:wechat:conn-1:chat-1\n主人通过 wechat 私聊收到 Ian 的消息。请直接回复对方，回复会发回同一个聊天。\n\n这条从微信发出',
+      createdAt: NOW + 110,
+    });
+    const reply = addChiefMessage(s, thread, {
+      id: 'msg-step-im-1',
+      role: 'assistant',
+      content: [{ type: 'text', text: 'im-turn-probe 微信里的回答' }],
+      createdAt: NOW + 120,
+    });
+
+    const hits = await runSearch(s, 'im-turn-probe');
+    expect(hits.messages?.map((m) => m.id)).toEqual([reply, sent]);
+  });
 });

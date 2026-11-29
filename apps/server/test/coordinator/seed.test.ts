@@ -68,6 +68,19 @@ describe('seeding the Coordinator store from thread rows', () => {
     expect(rows.map((r) => r.id)).toEqual(['u1', 'a1', 'c1', 'a2']);
   });
 
+  it('leaves out IM message rows: the inbound prompt already carries the message', () => {
+    const path = join(tempDir(), 'server.db');
+    const db = new DatabaseSync(path);
+    db.exec(
+      'create table chief_message (id text primary key, threadId text, role text, content text, createdAt integer, projectId text)',
+    );
+    const insert = db.prepare('insert into chief_message values (?, ?, ?, ?, ?, null)');
+    insert.run('im-wechat-t1', 't1', 'user', JSON.stringify('这从微信发来'), 11);
+    insert.run('u1', 't1', 'user', JSON.stringify('hi'), 20);
+    db.close();
+    expect(readThreadRows(path, 't1', 10).map((r) => r.id)).toEqual(['u1']);
+  });
+
   it('stored thinking does not use up the row budget that carries the conversation', () => {
     const path = serverDb(tempDir());
     const db = new DatabaseSync(path);

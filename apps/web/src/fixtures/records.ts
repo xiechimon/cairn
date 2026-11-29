@@ -8,6 +8,7 @@ import {
   type ClaudeLogin,
   type DailyUsage,
   type GithubRepoSummary,
+  type ImPlatform,
   type MachineExecutor,
   type MachineHardware,
   type MachineOsPlatform,
@@ -691,6 +692,7 @@ export type ChiefStreamItem =
       at?: string;
       createdAt?: number;
       projectId?: string | null;
+      channel?: ImPlatform;
     }
   | {
       kind: 'stopped';

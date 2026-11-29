@@ -43,6 +43,7 @@ import { ChiefReportMessage } from './chief-report-row.js';
 import { chiefRowShows } from './chief-row-kinds.js';
 import { TaskTrunk } from './chief-task-trunk.js';
 import { useCompactionOpen } from './compaction-dialog.js';
+import { imPlatformLabel } from './im-channel.js';
 import { isLiveNotice } from './live-notice.js';
 import { ApprovalAnswered, QuestionReceipt } from './question-answered-line.js';
 import { plainQuestionText } from './question-item.js';
@@ -683,6 +684,14 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           data-run={runAttr(joinsPrev, joinsNext)}
         >
           <MessageContent className={`${BUBBLE_COL_CLS} items-end`} data-testid="chief-msg-col">
+            {item.channel !== undefined && (
+              <span
+                data-testid="chief-user-channel"
+                className="mb-1 text-meta text-(--text-tertiary)"
+              >
+                {t('来自{platform}', { platform: imPlatformLabel(item.channel, t) })}
+              </span>
+            )}
             {sentFiles.length > 0 && (
               <div className={`relative max-w-full ${showBubble ? 'mb-2' : ''}`}>
                 <SentAttachments files={sentFiles} />

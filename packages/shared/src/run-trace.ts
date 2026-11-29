@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { IM_PLATFORMS } from './im.js';
 
 const at = z.number().int();
 
@@ -19,7 +20,13 @@ export const modelCallRowSchema = z.object({
 });
 
 export const runTraceItemSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('user'), id: z.string(), at, text: z.string() }),
+  z.object({
+    kind: z.literal('user'),
+    id: z.string(),
+    at,
+    text: z.string(),
+    channel: z.enum(IM_PLATFORMS).optional(),
+  }),
   z.object({ kind: z.literal('wake'), id: z.string(), at, reason: z.string() }),
   z.object({ kind: z.literal('prompt'), id: z.string(), at, text: z.string() }),
   z.object({ kind: z.literal('thinking'), id: z.string(), at, text: z.string() }),

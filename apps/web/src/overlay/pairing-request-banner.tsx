@@ -1,4 +1,4 @@
-import type { ImPlatform, PairRequestSource } from '@cairn/shared';
+import type { PairRequestSource } from '@cairn/shared';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../api/auth.js';
@@ -9,25 +9,13 @@ import {
   useRemoteMutations,
   useTeams,
 } from '../api/hooks.js';
+import { imPlatformLabel } from '../chief/im-channel.js';
 import { Button } from '../components/ui/button.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { DEMO_MODE } from '../demo/demo-gate.js';
 import { useI18n } from '../i18n/provider.js';
 
 const APPROVE_ARM_DELAY_MS = 1_500;
-
-export function imPlatformLabel(platform: ImPlatform, t: (key: string) => string): string {
-  switch (platform) {
-    case 'wechat':
-      return t('微信');
-    case 'slack':
-      return 'Slack';
-    case 'imessage':
-      return 'iMessage';
-    case 'telegram':
-      return 'Telegram';
-  }
-}
 
 function formatCode(code: string): string {
   return code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;

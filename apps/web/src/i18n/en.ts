@@ -2792,6 +2792,7 @@ export const EN: Record<string, string> = {
   '连接失败，请重试。': 'Could not connect. Try again.',
   '请求配对 · {platform}': 'Pairing request · {platform}',
   '拒绝失败，请重试。': 'Could not reject. Try again.',
+  '来自{platform}': 'via {platform}',
   聊天: 'Chat',
   微信: 'WeChat',
   连接微信: 'Connect WeChat',
