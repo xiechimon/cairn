@@ -600,6 +600,44 @@ describe('memory consolidation', () => {
     });
   });
 
+  it('prefers the connected Coordinator subscription over an HTTP default', async () => {
+    const w = await world('记住：发布在周四。');
+    const machineId = insertMachine(w.s, {
+      name: 'doubao-chat-runner',
+      capabilities: {
+        doubao: {
+          installed: true,
+          authenticated: true,
+          platformSupported: true,
+          models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }],
+        },
+      } as never,
+    });
+    w.s.db
+      .update(routingRule)
+      .set({ provider: 'doubao', modelId: 'person-deepseek-v4-1-flash-261017' })
+      .where(eq(routingRule.teamId, w.teamId))
+      .run();
+    w.s.db
+      .insert(doubaoSubscription)
+      .values({
+        id: 'doubao-chat-wP4',
+        teamId: w.teamId,
+        label: 'Doubao',
+        runnerId: machineId,
+        enabledAt: Date.now(),
+        models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }] as never,
+        lastCheck: null,
+        createdAt: Date.now(),
+      })
+      .run();
+    expect(backgroundModelRoute({ db: w.s.db, box: w.s.secretBox }, w.teamId, null)).toEqual({
+      kind: 'turn',
+      provider: 'doubao',
+      modelId: 'person-deepseek-v4-1-flash-261017',
+    });
+  });
+
   it('runs a background summary as a locked Coordinator turn and returns its text', async () => {
     const w = await world('记住：发布在周四。');
     const reply = JSON.stringify({ edits: [], dropFiles: [] });

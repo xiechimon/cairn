@@ -8,8 +8,10 @@ import { stepRuntimeFor } from '../services/dispatch-eligibility.js';
 import { openProviderKey } from '../services/providers.js';
 import {
   defaultCoordinatorChoice,
+  defaultCoordinatorRule,
   keylessEndpoint,
   resolveRuleProvider,
+  subscriptionModelUsable,
 } from '../services/routing-rules.js';
 
 export interface CoordinatorModelRoute {
@@ -174,6 +176,19 @@ export function backgroundModelRoute(
     const route = httpRoute(deps, teamId, chat.provider, chat.modelId, chat.thinkingLevel ?? null);
     if (route !== null) return { kind: 'http', route };
   }
+  const storedRule = deps.db
+    .select()
+    .from(routingRule)
+    .where(and(eq(routingRule.teamId, teamId), eq(routingRule.use, 'coordinator')))
+    .get();
+  const chatRule = storedRule ?? defaultCoordinatorRule(deps.db, teamId);
+  if (
+    chatRule !== null &&
+    stepRuntimeFor(chatRule.provider) !== 'pi' &&
+    chatRule.modelId !== '' &&
+    subscriptionModelUsable(deps.db, teamId, chatRule.provider)
+  )
+    return { kind: 'turn', provider: chatRule.provider, modelId: chatRule.modelId };
   const fallback = defaultCoordinatorChoice(
     deps.db,
     teamId,

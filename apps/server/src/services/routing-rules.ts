@@ -361,6 +361,18 @@ export function defaultCoordinatorChoice(
     : { reason: 'doubao', provider: 'doubao', modelId: doubaoModel };
 }
 
+export function subscriptionModelUsable(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  provider: string,
+): boolean {
+  if (provider === 'doubao') return doubaoUsable(db, teamId);
+  if (provider === 'claude-code') return claudeCodeUsable(db, teamId);
+  if (provider === 'devin') return devinDefaultModelId(db, teamId) !== null;
+  if (provider === 'antigravity') return antigravityDefaultModelId(db, teamId) !== null;
+  return false;
+}
+
 export function defaultCoordinatorRule(
   db: Pick<Db, 'select'>,
   teamId: string,
