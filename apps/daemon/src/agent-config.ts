@@ -29,6 +29,7 @@ export const GEMINI_CREDENTIAL_FILES = [
   '.gemini/oauth_creds.json',
   '.gemini/google_accounts.json',
 ] as const;
+export const DOUBAO_SIGN_IN_DIR = 'Library/Application Support/doubao_cli/doubao-cli-pc-login';
 
 export function claudeConfigDir(cairnHome: string): string {
   return claudeConfigHome(cairnHome);
@@ -289,6 +290,14 @@ export function writeAntigravityAuthSettings(
     auth: { type: auth },
     ...(acpUserGcp === undefined ? {} : { gcp: acpUserGcp }),
   });
+}
+
+export function prepareDoubaoHome(input: { cairnHome: string; realHome: string }): string {
+  const home = unlinkedAgentHome(agentHomeDir(input.cairnHome, 'doubao'));
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  mkdirSync(join(home, 'Library', 'Keychains'), { recursive: true, mode: 0o700 });
+  linkCredentials(home, input.realHome, [DOUBAO_SIGN_IN_DIR]);
+  return home;
 }
 
 export function prepareGeminiHome(input: { cairnHome: string; realHome: string }): string {

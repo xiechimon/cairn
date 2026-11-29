@@ -463,8 +463,17 @@ describe('prepareStepEnv', () => {
     expect(existsSync(other.env.HOME!)).toBe(false);
   });
 
-  test('doubao preserves host HOME and sets DOUBAO_CLI_NO_UPDATE_CHECK', async () => {
+  test('doubao gets its own home with the sign-in carried over and the agent HOME isolated', async () => {
     const hostHome = realpathSync(testTempDir('doubao-host-home-'));
+    const signIn = join(
+      hostHome,
+      'Library',
+      'Application Support',
+      'doubao_cli',
+      'doubao-cli-pc-login',
+    );
+    mkdirSync(signIn, { recursive: true });
+    writeFileSync(join(signIn, 'account'), 'signed-in');
     const cleanups: (() => void | Promise<void>)[] = [];
     const prepared = prepareStepEnv(
       (() => {
@@ -479,8 +488,20 @@ describe('prepareStepEnv', () => {
     );
     try {
       if ('error' in prepared) throw new Error(prepared.error);
-      expect(prepared.env.HOME).toBe(hostHome);
+      const home = prepared.env.HOME ?? '';
+      expect(home).toBe(join(hostHome, '.cairn', 'homes', 'doubao'));
+      expect(prepared.env.CFFIXED_USER_HOME).toBe(home);
       expect(prepared.env.DOUBAO_CLI_NO_UPDATE_CHECK).toBe('1');
+      expect(existsSync(join(home, 'Library', 'Keychains'))).toBe(true);
+      const linked = join(
+        home,
+        'Library',
+        'Application Support',
+        'doubao_cli',
+        'doubao-cli-pc-login',
+      );
+      expect(lstatSync(linked).isSymbolicLink()).toBe(true);
+      expect(readFileSync(join(linked, 'account'), 'utf8')).toBe('signed-in');
     } finally {
       for (const fn of [...cleanups].reverse()) await fn();
     }
