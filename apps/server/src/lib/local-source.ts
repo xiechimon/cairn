@@ -170,6 +170,7 @@ export function assertSourceOutsideCairnDirs(
         throw new HttpError(
           400,
           `${source} cannot be checked against the ${name} — ${error.message}`,
+          'cairn_dir',
         );
       }
       throw error;
@@ -179,11 +180,16 @@ export function assertSourceOutsideCairnDirs(
       throw new HttpError(
         400,
         `${source} resolves inside the ${name} — ${reason}; choose a directory outside it`,
+        'cairn_dir',
       );
     }
     if (samePathOrInside(rootReal, real)) {
       roots.logger?.warn({ source, real, root }, 'local source refused above a cairn directory');
-      throw new HttpError(400, `${source} contains the ${name}; choose a directory outside it`);
+      throw new HttpError(
+        400,
+        `${source} contains the ${name}; choose a directory outside it`,
+        'cairn_dir',
+      );
     }
   }
 }

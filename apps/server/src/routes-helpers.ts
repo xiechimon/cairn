@@ -59,9 +59,10 @@ export const patchSecretBodySchema = z.object({
 export const createApiKeyBodySchema = apiKeyRecordSchema.extend({
   name: z
     .string()
+    .trim()
     .regex(
       KEY_NAME_PATTERN,
-      'name must look like MY_KEY: capital letters, digits and underscores, not starting with a digit',
+      'name must start with a letter or underscore and contain only letters, digits, hyphens, dots, spaces, or underscores',
     ),
 });
 

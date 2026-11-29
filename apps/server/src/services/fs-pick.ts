@@ -17,7 +17,7 @@ function appleScriptLiteral(value: string): string {
   return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
 }
 
-function probeGuiSession(): Promise<boolean> {
+export function probeGuiSession(): Promise<boolean> {
   if (process.platform !== 'darwin') return Promise.resolve(false);
   return new Promise((resolve) => {
     const child = spawn('launchctl', ['managername']);

@@ -38,6 +38,7 @@ import {
   testProviderBodySchema,
   updateScheduleBodySchema,
 } from '@cairn/shared';
+
 import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import type { AppContext } from './context.js';
@@ -120,6 +121,7 @@ import {
   verifyDevinSubscriptionConnection,
 } from './services/devin-subscriptions.js';
 import { planDocumentDiff } from './services/documents.js';
+import { probeGuiSession } from './services/fs-pick.js';
 import {
   deleteGithubConnection,
   hasGithubConnection,
@@ -127,6 +129,7 @@ import {
   refreshingGithubFetch,
   teamGithubToken,
 } from './services/github-connection.js';
+
 import {
   cancelGithubConnectionDevice,
   type GithubConnectionDeviceDeps,
@@ -470,7 +473,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     return c.json(result);
   });
 
-  app.get('/api/capabilities', (c) => {
+  app.get('/api/capabilities', async (c) => {
     return c.json(
       capabilitiesResponseSchema.parse({
         thinkingLevels: THINKING_LEVELS,
@@ -478,6 +481,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
         githubDeviceInstallUrl: githubConnectionInstallUrl(
           githubAppOfDeps(ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp }),
         ),
+        nativeFolderPicker: await probeGuiSession(),
       }),
     );
   });

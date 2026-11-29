@@ -125,7 +125,7 @@ export const probeProviderModelsRequestSchema = z.object({
   baseUrl: z.string().min(1).max(2048),
   api: providerApiSchema,
   authHeader: z.boolean().optional(),
-  apiKey: z.string().min(1).max(4096),
+  apiKey: z.string().max(4096).nullish(),
 });
 export type ProbeProviderModelsRequest = z.infer<typeof probeProviderModelsRequestSchema>;
 
