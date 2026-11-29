@@ -39,6 +39,7 @@ export * from './phase.js';
 export * from './plain-folder.js';
 export * from './protocol/index.js';
 export * from './provider-order.js';
+export * from './provider-schedules.js';
 export * from './public-url.js';
 export * from './records/index.js';
 export * from './remote-access.js';

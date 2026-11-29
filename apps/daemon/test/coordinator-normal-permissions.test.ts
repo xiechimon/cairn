@@ -300,6 +300,11 @@ describe('normal Coordinator permissions across runtimes', () => {
       'ScheduleWakeup',
       'RemoteTrigger',
       'Workflow',
+      'create_cron_job',
+      'update_cron_job',
+      'delete_cron_job',
+      'get_cron_job',
+      'list_cron_jobs',
     ]);
     expect(sdkOptions.settingSources).toEqual(['user', 'project', 'local']);
 
@@ -313,6 +318,11 @@ describe('normal Coordinator permissions across runtimes', () => {
             'ScheduleWakeup',
             'RemoteTrigger',
             'Workflow',
+            'create_cron_job',
+            'update_cron_job',
+            'delete_cron_job',
+            'get_cron_job',
+            'list_cron_jobs',
           ],
         },
       },

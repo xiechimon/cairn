@@ -67,6 +67,7 @@ import { recallMemorySection } from './memory-recall.js';
 import { ranModel } from './model-fallback.js';
 import { stepScopeProjectId } from './picked-project.js';
 import { projectTurnContextTraced } from './project-instructions.js';
+import { convertProviderSchedules } from './provider-schedule-conversion.js';
 import { reportAnsweredIn, reportRefCurrent, reportRefOfPrompt } from './report-turn.js';
 import { coordinatorProfile } from './routing-rules.js';
 import { finishScheduledStep, isValidTimezone, serverTimezone } from './schedules.js';
@@ -580,15 +581,12 @@ export function finishCoordinatorTurn(
     .run();
   if (outcome.status === 'stopped') recordChiefStop(deps, stepRow);
   publishStepStatus(deps, stepRow.id);
+  const runtime = stepRuntimeFor(claimedModel?.provider ?? null);
+  if (outcome.status === 'success') convertProviderSchedules(deps, stepRow, runtime, nowMs());
   cancelPendingQuestions(deps, stepRow.buildId, CHIEF_TURN_END_REASON, {
     includeParked: outcome.status === 'stopped',
   });
-  finishChiefTurn(
-    deps,
-    stepRow.buildId,
-    { ...outcome, sessionId: reportedSessionId },
-    stepRuntimeFor(claimedModel?.provider ?? null),
-  );
+  finishChiefTurn(deps, stepRow.buildId, { ...outcome, sessionId: reportedSessionId }, runtime);
   if (scheduleId !== null) {
     finishScheduledStep(
       { db: deps.db, hub: deps.hub, user: deps.user, vapidKeys: deps.vapidKeys },

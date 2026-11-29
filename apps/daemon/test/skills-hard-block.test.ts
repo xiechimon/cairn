@@ -296,6 +296,11 @@ describe('buildClaudeSdkOptions permission mode by lockdown state', () => {
       'ScheduleWakeup',
       'RemoteTrigger',
       'Workflow',
+      'create_cron_job',
+      'update_cron_job',
+      'delete_cron_job',
+      'get_cron_job',
+      'list_cron_jobs',
     ]);
     expect(opts.plugins).toEqual([{ type: 'local', path: '/skills' }]);
   });
@@ -366,6 +371,11 @@ describe('buildClaudeSdkOptions (spec 14 §post-ruling scope 1/2: settingSources
       'ScheduleWakeup',
       'RemoteTrigger',
       'Workflow',
+      'create_cron_job',
+      'update_cron_job',
+      'delete_cron_job',
+      'get_cron_job',
+      'list_cron_jobs',
     ]);
     expect(opts.includePartialMessages).toBe(true);
     expect(opts.model).toBe('claude-test');

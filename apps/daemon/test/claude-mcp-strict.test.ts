@@ -215,6 +215,11 @@ describe('claude-code remote-only sessions (#1939)', () => {
         'ScheduleWakeup',
         'RemoteTrigger',
         'Workflow',
+        'create_cron_job',
+        'update_cron_job',
+        'delete_cron_job',
+        'get_cron_job',
+        'list_cron_jobs',
       ]);
     }
   });

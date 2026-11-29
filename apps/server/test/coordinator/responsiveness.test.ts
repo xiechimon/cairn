@@ -233,6 +233,8 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
   it('defaults reversible choices and uses Cairn schedules for recurring briefs', () => {
     const asking = COORDINATOR_SYSTEM_PROMPT.match(/<asking>([\s\S]*?)<\/asking>/)?.[1] ?? '';
     const tools = COORDINATOR_SYSTEM_PROMPT.match(/<tools>([\s\S]*?)<\/tools>/)?.[1] ?? '';
+    const scheduling =
+      COORDINATOR_SYSTEM_PROMPT.match(/<scheduling>([\s\S]*?)<\/scheduling>/)?.[1] ?? '';
 
     expect(asking).toMatch(/choose and state a reasonable, reversible default/i);
     expect(asking).toMatch(/project references first/i);
@@ -240,13 +242,23 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     expect(asking).toMatch(/do not ask for a competitor list just because/i);
     expect(asking).toMatch(/need itself is ambiguous/i);
     expect(asking).toMatch(/spend money.*credentials.*irreversible.*other people/i);
-    expect(tools).toMatch(/recurring requests.*Cairn's schedule_todo.*deferred.*tool_search/i);
+    expect(scheduling).toMatch(/Cairn's own schedule operation on every runtime/i);
+    expect(scheduling).toMatch(/never use the model provider's own scheduler/i);
+    expect(scheduling).toMatch(/never use .*create_cron_job, CronCreate or ScheduleWakeup/i);
+    expect(scheduling).toMatch(/confirm it only after Cairn returns the schedule record/i);
+    expect(tools).toMatch(
+      /every scheduled or recurring request.*Cairn's own schedule operation on every runtime/i,
+    );
+    expect(tools).toMatch(/never use the model provider's own scheduler/i);
+    expect(tools).toMatch(/never call create_cron_job, CronCreate, ScheduleWakeup/i);
     expect(tools).toMatch(/create the cairn schedule in that same turn/i);
     expect(tools).toMatch(/do not ask for the list or for confirmation first/i);
     expect(tools).toMatch(/recurring brief or research.*current Coordinator thread/i);
     expect(tools).toMatch(/not in a separate task or in a provider's scheduler/i);
     expect(tools).toMatch(/a provider's own scheduler is not cairn/i);
-    expect(tools).toMatch(/never create one even when the provider's skill or toolset offers it/i);
+    expect(tools).toMatch(
+      /if one was created anyway, tell the user and create the cairn schedule/i,
+    );
     expect(tools).toMatch(/defaults you chose in the scheduled instructions/i);
     expect(tools).toMatch(/confirm.*only after Cairn returns the schedule record/i);
     expect(CORE_COORDINATOR_TOOLS.has('schedule_todo')).toBe(true);

@@ -83,6 +83,32 @@ function rejectedCall(events: StepEvent[], id: string) {
     .find((call) => call.id === id && call.isError === true);
 }
 
+describe('ACP permission gate rejects provider schedulers', () => {
+  test.each(['create_cron_job', 'CronCreate', 'ScheduleWakeup', 'create_scheduled_task'])(
+    '%s is denied even on a normal turn',
+    (name) => {
+      const decision = decideAcpPermission({
+        policy: 'normal',
+        toolCall: { toolCallId: 's1', title: name, kind: 'other', rawInput: {} },
+        hostToolNames: [],
+        normal: { mode: 'allow-once' },
+      });
+      expect(decision.allow).toBe(false);
+      expect(decision.reason).toContain('provider scheduler tools are not Cairn schedules');
+    },
+  );
+
+  test('Cairn schedule tools stay allowed', () => {
+    const decision = decideAcpPermission({
+      policy: 'normal',
+      toolCall: { toolCallId: 's2', title: 'schedule_todo', kind: 'other', rawInput: {} },
+      hostToolNames: ['schedule_todo'],
+      normal: { mode: 'allow-once' },
+    });
+    expect(decision.allow).toBe(true);
+  });
+});
+
 describe('ACP permission gate on locked turns', () => {
   test.each(['antigravity', 'devin', 'claude-code', 'gemini'] as const)(
     '%s: a mail turn that injects a command gets no execution and keeps its relay tool',

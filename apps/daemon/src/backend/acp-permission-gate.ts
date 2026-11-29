@@ -1,5 +1,10 @@
 import type { RequestPermissionRequest } from '@agentclientprotocol/sdk';
-import { escapeRegExp, type SessionOpts } from '@cairn/shared';
+import {
+  escapeRegExp,
+  isProviderScheduleTool,
+  PROVIDER_SCHEDULE_DENY_TOOLS,
+  type SessionOpts,
+} from '@cairn/shared';
 
 export type AcpTurnPolicy = 'relay-only' | 'read-only' | 'normal';
 
@@ -63,14 +68,7 @@ export function restrictiveAcpMode(modes: {
   );
 }
 
-export const UNMANAGED_PROVIDER_ACTIONS = [
-  'CronCreate',
-  'CronDelete',
-  'CronList',
-  'ScheduleWakeup',
-  'RemoteTrigger',
-  'Workflow',
-] as const;
+export const UNMANAGED_PROVIDER_ACTIONS = PROVIDER_SCHEDULE_DENY_TOOLS;
 
 export function claudeAcpSessionMeta(policy: AcpTurnPolicy): Record<string, unknown> | undefined {
   return {
@@ -154,6 +152,12 @@ export function decideAcpPermission(input: {
   const { policy, toolCall } = input;
   const kind = toolCall.kind ?? 'other';
   const label = `${kind} ${toolCall.title ?? toolCall.name ?? toolCall.toolCallId}`;
+  if (nameCandidates(toolCall).some(isProviderScheduleTool)) {
+    return {
+      allow: false,
+      reason: `Cairn permission gate rejected ${label}: provider scheduler tools are not Cairn schedules`,
+    };
+  }
   if (policy !== 'normal') {
     if (isHostToolCall(toolCall, input.hostToolNames)) {
       return { allow: true, reason: 'Cairn relay tool' };
