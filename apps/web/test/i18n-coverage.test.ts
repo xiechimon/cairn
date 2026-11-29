@@ -14,6 +14,7 @@ import {
   MCP_CATALOG,
   MEMORY_UI_COPY,
   NOTIFICATION_BANNER_COPY,
+  PROVIDER_PRESET_LABELS,
   SKILL_PAGE_COPY,
 } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
@@ -134,6 +135,8 @@ const COMPUTED_KEYS = new Set<string>([
   MEMORY_UI_COPY.sort,
 
   ...GATE_ANNOUNCEMENTS.map((announcement) => `{name} ${announcement}`),
+
+  ...Object.values(PROVIDER_PRESET_LABELS).filter((label) => /[一-鿿]/.test(label)),
 ]);
 
 /** The desktop-notification titles the SSE path translates, as

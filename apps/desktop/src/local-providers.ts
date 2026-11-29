@@ -3,9 +3,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   type DesktopLocalProvider,
+  type LocalProviderFiles,
   type LocalProviderImport,
-  piProviderImports,
-  piProviders,
+  localProviderImports,
+  localProviders,
 } from '@cairn/shared';
 
 function readJson(path: string): unknown {
@@ -16,22 +17,29 @@ function readJson(path: string): unknown {
   }
 }
 
-function piFiles(): { models: unknown; auth: unknown } {
-  const dir = join(homedir(), '.pi', 'agent');
-  return { models: readJson(join(dir, 'models.json')), auth: readJson(join(dir, 'auth.json')) };
+function files(): LocalProviderFiles {
+  const piDir = join(homedir(), '.pi', 'agent');
+  return {
+    opencode: {
+      auth: readJson(join(homedir(), '.local', 'share', 'opencode', 'auth.json')),
+    },
+    pi: {
+      models: readJson(join(piDir, 'models.json')),
+      auth: readJson(join(piDir, 'auth.json')),
+    },
+  };
 }
 
 export function scanLocalProviders(): DesktopLocalProvider[] {
-  const { models, auth } = piFiles();
-  return piProviders(models, auth).map(({ providerId, label, state }) => ({
+  return localProviders(files()).map(({ providerId, label, state, source }) => ({
     providerId,
     label,
     state,
+    source,
   }));
 }
 
 export function readLocalProviders(providerIds: unknown): LocalProviderImport[] {
   if (!Array.isArray(providerIds) || !providerIds.every((id) => typeof id === 'string')) return [];
-  const { models, auth } = piFiles();
-  return piProviderImports(models, auth, providerIds);
+  return localProviderImports(files(), providerIds);
 }

@@ -209,7 +209,9 @@ test('local Antigravity, Devin and Pi imports return metadata only and use the b
       },
     }),
   );
-  expect(scanLocalProviders()).toEqual([{ providerId: 'relay', label: 'relay', state: 'ready' }]);
+  expect(scanLocalProviders()).toEqual([
+    { providerId: 'relay', label: 'relay', state: 'ready', source: 'pi' },
+  ]);
   expect(await actions.importAntigravity(input)).toEqual({
     ok: true,
     subscription: { id: expect.any(String), label: input.label },
@@ -221,14 +223,14 @@ test('local Antigravity, Devin and Pi imports return metadata only and use the b
   expect(
     await actions.importProviders({ teamId: input.teamId, providerIds: ['relay', 'missing'] }),
   ).toEqual([
-    { providerId: 'relay', status: 'saved', id: expect.any(String) },
+    { providerId: 'relay', status: 'saved', id: expect.any(String), action: 'created' },
     { providerId: 'missing', status: 'missing' },
   ]);
-  expect(vi.mocked(fetch)).toHaveBeenCalledTimes(4);
+  expect(vi.mocked(fetch)).toHaveBeenCalledTimes(5);
   const desktopCalls = vi
     .mocked(fetch)
     .mock.calls.filter(([url]) => String(url).startsWith(origin));
-  expect(desktopCalls).toHaveLength(3);
+  expect(desktopCalls).toHaveLength(4);
   for (const [url, init] of desktopCalls) {
     expect(String(url)).toMatch(/^http:\/\/localhost:3210\/api\/teams\//);
     expect(new Headers(init?.headers).get(OWNER_CHANNEL_HEADER)).toBe(channel);

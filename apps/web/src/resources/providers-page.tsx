@@ -77,6 +77,7 @@ import { MODEL_ROUTING_KEY, useModelRouting } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useClock, VENDORS } from '../components/accounts/account-parts.js';
 import { EmptyState } from '../components/empty-state.js';
+import { LocalProviderImport } from '../components/providers/local-provider-import.js';
 import { type ProviderItem, ProviderPanel } from '../components/providers/provider-panel.js';
 import { mergeQueries, QueryBoundary } from '../components/query-state.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
@@ -104,6 +105,7 @@ import {
   recordProviderResult,
 } from './provider-check-state.js';
 import {
+  FAILURE_SENTENCE,
   type ProviderEditActions,
   providerKind,
   providerMark,
@@ -505,6 +507,43 @@ export function ProvidersSection() {
   const connections = live
     ? (routingQ.data?.connections ?? [])
     : (fixtureAccounts?.routing.connections ?? []);
+
+  const importedProvider = async (providerId: string, id: string) => {
+    if (!live || teamId === undefined) return;
+    await client.invalidateQueries({ queryKey: ['providers', teamId] });
+    void client.invalidateQueries({ queryKey: ['model-sources', teamId] });
+    void client.invalidateQueries({ queryKey: ['chief', teamId] });
+    void client.invalidateQueries({ queryKey: ['model-routing', teamId] });
+    void client.invalidateQueries({ queryKey: ['routing-settings', teamId] });
+    setParams({ item: `provider:${id}` });
+    const record = client
+      .getQueryData<ProvidersEnvelope>(['providers', teamId])
+      ?.providers.find((provider) => provider.id === id);
+    const name = record?.label ?? providerId;
+    const model = record?.models[0]?.id;
+    if (model === undefined || providersQ.data?.canTestConnection !== true) {
+      toastSuccess(t('已导入 {name}', { name }));
+      return;
+    }
+    const result = await mutations.testProvider.mutateAsync({ id, model }).catch(() => null);
+    if (result === null) {
+      toastError(t('{name} 已导入，测试未完成', { name }), null);
+      return;
+    }
+    writeProviderCheck(id, model, result);
+    void reconcileProviderList(id, result.configurationFingerprint);
+    if (result.status === 'ok') {
+      toastSuccess(t('{name} 已导入，连接正常', { name }));
+      return;
+    }
+    toastError(
+      t('{name} 测试未通过：{reason}', {
+        name,
+        reason: t(FAILURE_SENTENCE[result.failure ?? 'upstream']),
+      }),
+      null,
+    );
+  };
 
   const actionsFor = (record: ProviderRecord): ProviderEditActions => {
     const statusView = teamProviderStatusView(record, connections, providerChecks[record.id], t);
@@ -909,6 +948,13 @@ export function ProvidersSection() {
   return (
     <>
       <div className="flex min-w-0 flex-col gap-3">
+        {live && (
+          <LocalProviderImport
+            teamId={teamId}
+            providers={providers}
+            onImported={importedProvider}
+          />
+        )}
         {live && partialFailure !== null && entries.length > 0 && (
           <p
             data-testid="providers-partial-error"

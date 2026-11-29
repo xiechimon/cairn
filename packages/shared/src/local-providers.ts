@@ -1,10 +1,14 @@
 import { z } from 'zod';
 import { type ProviderApi, providerApiSchema } from './records/provider.js';
+import { PROVIDER_PRESET_DEFAULTS } from './records/provider-preset-data.js';
+import { PROVIDER_PRESET_LABELS } from './records/provider-preset-labels.js';
 
-export type LocalProviderState = 'ready' | 'needs-key' | 'needs-login' | 'unsupported';
+export type LocalProviderSource = 'opencode' | 'pi';
+
+export type LocalProviderState = 'ready' | 'key-only' | 'needs-key' | 'needs-login' | 'unsupported';
 
 export interface LocalProvider {
-  source: 'pi';
+  source: LocalProviderSource;
   providerId: string;
   label: string;
   api: ProviderApi | null;
@@ -18,9 +22,14 @@ export interface LocalProviderImport extends LocalProvider {
   apiKey: string;
 }
 
-const piModelSchema = z.object({ id: z.string().min(1), name: z.string().optional() });
+export interface LocalProviderFiles {
+  opencode?: { auth?: unknown } | null;
+  pi?: { auth?: unknown; models?: unknown } | null;
+}
 
-const piProviderSchema = z.object({
+const modelSchema = z.object({ id: z.string().min(1), name: z.string().optional() });
+
+const providerSchema = z.object({
   name: z.string().optional(),
   api: z.string().optional(),
   baseUrl: z.string().optional(),
@@ -29,11 +38,11 @@ const piProviderSchema = z.object({
   models: z.array(z.unknown()).optional(),
 });
 
-const piModelsFileSchema = z.object({ providers: z.record(z.string(), z.unknown()) });
+const modelsFileSchema = z.object({ providers: z.record(z.string(), z.unknown()) });
 
-const piCredentialSchema = z.object({ type: z.string(), key: z.string().optional() });
+const credentialSchema = z.object({ type: z.string(), key: z.string().optional() });
 
-type PiCredential = z.infer<typeof piCredentialSchema>;
+type Credential = z.infer<typeof credentialSchema>;
 
 const ENV_REFERENCE = /\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_])/;
 
@@ -44,11 +53,11 @@ function literalKey(value: string | undefined): string | null {
   return unescaped.replaceAll('\u0000', '$');
 }
 
-function credentialsOf(auth: unknown): Map<string, PiCredential> {
-  const credentials = new Map<string, PiCredential>();
+function credentialsOf(auth: unknown): Map<string, Credential> {
+  const credentials = new Map<string, Credential>();
   if (auth === null || typeof auth !== 'object') return credentials;
   for (const [id, raw] of Object.entries(auth)) {
-    const parsed = piCredentialSchema.safeParse(raw);
+    const parsed = credentialSchema.safeParse(raw);
     if (parsed.success) credentials.set(id, parsed.data);
   }
   return credentials;
@@ -64,15 +73,30 @@ function httpUrl(value: string | undefined): string | null {
   }
 }
 
-function keyOf(
-  apiKey: string | undefined,
-  credential: PiCredential | undefined,
-): { login: boolean; key: string | null } {
-  if (credential?.type === 'oauth') return { login: true, key: null };
-  if (credential?.type === 'api_key' && credential.key !== undefined) {
-    return { login: false, key: literalKey(credential.key) };
-  }
-  return { login: false, key: literalKey(apiKey) };
+function presetLabel(providerId: string): string {
+  return PROVIDER_PRESET_LABELS[providerId as keyof typeof PROVIDER_PRESET_LABELS] ?? providerId;
+}
+
+function isLogin(credential: Credential | undefined): boolean {
+  return credential?.type === 'oauth';
+}
+
+function credentialKey(credential: Credential | undefined): string | null {
+  return credential?.type === 'api' || credential?.type === 'api_key'
+    ? literalKey(credential.key)
+    : null;
+}
+
+function presetMetadata(providerId: string) {
+  const preset = PROVIDER_PRESET_DEFAULTS[providerId];
+  if (preset === undefined) return null;
+  return {
+    label: presetLabel(providerId),
+    api: preset.api,
+    baseUrl: preset.baseUrl,
+    authHeader: preset.authHeader,
+    models: preset.models.map((model) => ({ id: model.id, name: model.name })),
+  };
 }
 
 interface Entry {
@@ -80,25 +104,62 @@ interface Entry {
   key: string | null;
 }
 
-function entries(models: unknown, auth: unknown): Entry[] {
+function credentialEntry(
+  source: LocalProviderSource,
+  providerId: string,
+  credential: Credential,
+): Entry {
+  const preset = presetMetadata(providerId);
+  const login = isLogin(credential);
+  const key = login ? null : credentialKey(credential);
+  const state: LocalProviderState = login
+    ? 'needs-login'
+    : preset !== null
+      ? key === null
+        ? 'needs-key'
+        : 'ready'
+      : key === null
+        ? 'unsupported'
+        : 'key-only';
+  return {
+    provider: {
+      source,
+      providerId,
+      label: preset?.label ?? providerId,
+      api: preset?.api ?? null,
+      baseUrl: preset?.baseUrl ?? '',
+      authHeader: preset?.authHeader ?? false,
+      models: preset?.models ?? [],
+      state,
+    },
+    key: state === 'ready' || state === 'key-only' ? key : null,
+  };
+}
+
+function piConfiguredEntries(models: unknown, auth: unknown): Entry[] {
   const credentials = credentialsOf(auth);
-  const file = piModelsFileSchema.safeParse(models);
-  const configured = file.success ? Object.entries(file.data.providers) : [];
+  const file = modelsFileSchema.safeParse(models);
+  if (!file.success) return [];
   const out: Entry[] = [];
-  for (const [providerId, raw] of configured) {
-    const parsed = piProviderSchema.safeParse(raw);
+  for (const [providerId, raw] of Object.entries(file.data.providers)) {
+    const parsed = providerSchema.safeParse(raw);
     if (!parsed.success) continue;
     const config = parsed.data;
+    const preset = presetMetadata(providerId);
     const api = providerApiSchema.safeParse(config.api);
-    const baseUrl = httpUrl(config.baseUrl);
-    const providerModels = (config.models ?? []).flatMap((model) => {
-      const row = piModelSchema.safeParse(model);
+    const baseUrl = httpUrl(config.baseUrl) ?? preset?.baseUrl ?? null;
+    const configuredModels = (config.models ?? []).flatMap((model) => {
+      const row = modelSchema.safeParse(model);
       return row.success ? [{ id: row.data.id, name: row.data.name ?? row.data.id }] : [];
     });
-    const { login, key } = keyOf(config.apiKey, credentials.get(providerId));
+    const providerModels = configuredModels.length > 0 ? configuredModels : (preset?.models ?? []);
+    const credential = credentials.get(providerId);
+    const login = isLogin(credential);
+    const key = login ? null : (credentialKey(credential) ?? literalKey(config.apiKey));
+    const effectiveApi = api.success ? api.data : (preset?.api ?? null);
     const state: LocalProviderState = login
       ? 'needs-login'
-      : !api.success || baseUrl === null || providerModels.length === 0
+      : effectiveApi === null || baseUrl === null || providerModels.length === 0
         ? 'unsupported'
         : key === null
           ? 'needs-key'
@@ -107,45 +168,48 @@ function entries(models: unknown, auth: unknown): Entry[] {
       provider: {
         source: 'pi',
         providerId,
-        label: config.name ?? providerId,
-        api: api.success ? api.data : null,
+        label: config.name ?? preset?.label ?? providerId,
+        api: effectiveApi,
         baseUrl: baseUrl ?? '',
-        authHeader: config.authHeader ?? false,
+        authHeader: config.authHeader ?? preset?.authHeader ?? false,
         models: providerModels,
         state,
       },
       key: state === 'ready' ? key : null,
     });
   }
-  for (const [providerId, credential] of credentials) {
-    if (configured.some(([id]) => id === providerId)) continue;
-    out.push({
-      provider: {
-        source: 'pi',
-        providerId,
-        label: providerId,
-        api: null,
-        baseUrl: '',
-        authHeader: false,
-        models: [],
-        state: credential.type === 'oauth' ? 'needs-login' : 'needs-key',
-      },
-      key: null,
-    });
+  return out;
+}
+
+function entries(files: LocalProviderFiles): Entry[] {
+  const out: Entry[] = [];
+  const seen = new Set<string>();
+  const add = (entry: Entry) => {
+    if (seen.has(entry.provider.providerId)) return;
+    seen.add(entry.provider.providerId);
+    out.push(entry);
+  };
+  for (const [providerId, credential] of credentialsOf(files.opencode?.auth)) {
+    add(credentialEntry('opencode', providerId, credential));
+  }
+  const piModels = files.pi?.models;
+  const piAuth = files.pi?.auth;
+  for (const entry of piConfiguredEntries(piModels, piAuth)) add(entry);
+  for (const [providerId, credential] of credentialsOf(piAuth)) {
+    add(credentialEntry('pi', providerId, credential));
   }
   return out;
 }
 
-export function piProviders(models: unknown, auth: unknown): LocalProvider[] {
-  return entries(models, auth).map((entry) => entry.provider);
+export function localProviders(files: LocalProviderFiles): LocalProvider[] {
+  return entries(files).map((entry) => entry.provider);
 }
 
-export function piProviderImports(
-  models: unknown,
-  auth: unknown,
+export function localProviderImports(
+  files: LocalProviderFiles,
   providerIds: readonly string[],
 ): LocalProviderImport[] {
-  return entries(models, auth).flatMap(({ provider, key }) =>
+  return entries(files).flatMap(({ provider, key }) =>
     key !== null && providerIds.includes(provider.providerId) ? [{ ...provider, apiKey: key }] : [],
   );
 }

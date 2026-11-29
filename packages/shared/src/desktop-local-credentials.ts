@@ -15,8 +15,8 @@ export interface DesktopProviderImportInput {
   providerIds: string[];
 }
 
-export type DesktopLocalProvider = Pick<LocalProvider, 'providerId' | 'label' | 'state'>;
+export type DesktopLocalProvider = Pick<LocalProvider, 'providerId' | 'label' | 'state' | 'source'>;
 
 export type DesktopProviderImportResult =
-  | { providerId: string; status: 'saved'; id: string }
-  | { providerId: string; status: 'missing' | 'failed' };
+  | { providerId: string; status: 'saved'; id: string; action: 'created' | 'updated' }
+  | { providerId: string; status: 'missing' | 'unsupported' | 'failed' };

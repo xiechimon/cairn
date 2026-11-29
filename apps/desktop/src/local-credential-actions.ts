@@ -32,26 +32,36 @@ export function desktopCredentialActions(
   appData: string,
   workerPath?: string,
 ) {
+  const request = async (
+    teamId: string,
+    method: 'GET' | 'POST' | 'PATCH',
+    path: string,
+    body?: object,
+    signal?: AbortSignal,
+  ): Promise<unknown> => {
+    const limit = AbortSignal.timeout(15_000);
+    const response = await fetch(`${origin}/api/teams/${teamId}/${path}`, {
+      method,
+      redirect: 'error',
+      signal: signal === undefined ? limit : AbortSignal.any([limit, signal]),
+      headers: {
+        authorization: `Bearer ${owner}`,
+        [OWNER_CHANNEL_HEADER]: ownerChannel,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!response.ok) throw new Error('Local credential could not be saved');
+    return response.status === 204 ? null : await response.json();
+  };
+
   const post = async (
     teamId: string,
     path: string,
     body: object,
     signal?: AbortSignal,
   ): Promise<DesktopSubscriptionMetadata> => {
-    const limit = AbortSignal.timeout(15_000);
-    const response = await fetch(`${origin}/api/teams/${teamId}/${path}`, {
-      method: 'POST',
-      redirect: 'error',
-      signal: signal === undefined ? limit : AbortSignal.any([limit, signal]),
-      headers: {
-        authorization: `Bearer ${owner}`,
-        [OWNER_CHANNEL_HEADER]: ownerChannel,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) throw new Error('Local credential could not be saved');
-    const saved: unknown = await response.json();
+    const saved = await request(teamId, 'POST', path, body, signal);
     if (
       typeof saved !== 'object' ||
       saved === null ||
@@ -120,15 +130,32 @@ export function desktopCredentialActions(
       const providers = new Map(
         readLocalProviders(providerIds).map((row) => [row.providerId, row]),
       );
+      const existing = providers.size > 0 ? await existingProviderIds(teamId) : new Map();
       const results: DesktopProviderImportResult[] = [];
       for (const providerId of new Set<string>(providerIds)) {
         const row = providers.get(providerId);
-        if (row === undefined || row.api === null) {
+        if (row === undefined) {
           results.push({ providerId, status: 'missing' });
           continue;
         }
+        const existingId = existing.get(providerId);
+        if (existingId !== undefined) {
+          try {
+            await request(teamId, 'PATCH', `providers/${existingId}`, {
+              apiKey: row.apiKey,
+            });
+            results.push({ providerId, status: 'saved', id: existingId, action: 'updated' });
+          } catch {
+            results.push({ providerId, status: 'failed' });
+          }
+          continue;
+        }
+        if (row.api === null || row.baseUrl === '' || row.models.length === 0) {
+          results.push({ providerId, status: 'unsupported' });
+          continue;
+        }
         try {
-          const { id } = await post(teamId, 'providers', {
+          const saved = await request(teamId, 'POST', 'providers', {
             providerId,
             label: row.label,
             baseUrl: row.baseUrl,
@@ -137,7 +164,9 @@ export function desktopCredentialActions(
             models: row.models,
             apiKey: row.apiKey,
           });
-          results.push({ providerId, status: 'saved', id });
+          if (typeof saved !== 'object' || saved === null || !('id' in saved) || !isId(saved.id))
+            throw new Error('Local provider save did not return an id');
+          results.push({ providerId, status: 'saved', id: saved.id, action: 'created' });
         } catch {
           results.push({ providerId, status: 'failed' });
         }
@@ -145,4 +174,28 @@ export function desktopCredentialActions(
       return results;
     },
   };
+
+  async function existingProviderIds(teamId: string): Promise<Map<string, string>> {
+    const listed = await request(teamId, 'GET', 'providers').catch(() => null);
+    if (
+      typeof listed !== 'object' ||
+      listed === null ||
+      !('providers' in listed) ||
+      !Array.isArray(listed.providers)
+    )
+      return new Map();
+    const ids = new Map<string, string>();
+    for (const row of listed.providers) {
+      if (
+        typeof row === 'object' &&
+        row !== null &&
+        'id' in row &&
+        isId(row.id) &&
+        'providerId' in row &&
+        typeof row.providerId === 'string'
+      )
+        ids.set(row.providerId, row.id);
+    }
+    return ids;
+  }
 }
