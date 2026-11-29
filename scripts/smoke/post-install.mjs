@@ -822,17 +822,7 @@ async function checkMenu(page, ctx) {
     const attachments = page.getByTestId('chief-sent-attachment');
     await attachments.first().waitFor({ timeout: UI_WAIT_MS });
     const imageTile = attachments.filter({ has: page.locator('img') }).first();
-    await page.evaluate(() => {
-      for (const el of document.querySelectorAll('[data-slot="attachment-trigger"]')) {
-        el.style.pointerEvents = 'none';
-      }
-    });
     await rightClick(page, imageTile.locator('img'));
-    await page.evaluate(() => {
-      for (const el of document.querySelectorAll('[data-slot="attachment-trigger"]')) {
-        el.style.pointerEvents = '';
-      }
-    });
     const link = page.locator('a[href="https://example.com/release-notes"]').first();
     await rightClick(page, link);
     const paragraph = seededText(page);

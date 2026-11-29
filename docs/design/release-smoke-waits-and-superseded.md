@@ -4,7 +4,7 @@
 
 | # | In scope | Out of scope | Files | Red test |
 |---|---|---|---|---|
-| 1 | The post-install smoke forces the seeded owner's language in the database before the packaged app boots, so the app never adopts the runner's English locale, and it fails loudly if the window is not Chinese after the reload. | The app's locale sync, the checks themselves, the previous-release boot. | `scripts/smoke/post-install.mjs` | `scripts/smoke/post-install.test.mjs` |
+| 1 | The post-install smoke forces the seeded owner's language in the database before the packaged app boots, so the app never adopts the runner's English locale, and it fails loudly if the window is not Chinese after the reload; the menu check right-clicks the image the attachment trigger now wraps instead of disabling the trigger that holds it. | The app's locale sync, the other checks, the previous-release boot. | `scripts/smoke/post-install.mjs` | `scripts/smoke/post-install.test.mjs` |
 | 2 | The arm64 tray smoke waits for the popover's show counter to move instead of comparing one read, then still refuses a second show. | The tray product code and every other tray state. | `apps/desktop/scripts/smoke-mac.mjs`, `apps/desktop/scripts/popover-show.mjs` | `apps/desktop/scripts/smoke-mac.test.mjs` |
 | 3 | A finalizer whose reserved version is no longer above the published stable release, and whose SHA that release already covers, ends green as superseded and publishes nothing; an uncovered stale SHA still fails. | Publication, reservation, migration replay, version allocation. | `scripts/ops/release-version.mjs`, `.github/workflows/desktop-release-finalize.yml` | `scripts/desktop-release.test.mjs` |
 
