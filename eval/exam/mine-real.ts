@@ -154,6 +154,10 @@ export function scan(options: { ref?: string; since?: string; limit?: number } =
     const parentCommit = parentOfCommit(REPO_ROOT, fixCommit);
     if (parentCommit === null) continue;
     const changed = changedBetween(parentCommit, fixCommit);
+    if (process.env.MINE_DEBUG === '1')
+      console.log(
+        `scan ${fixCommit.slice(0, 7)} ${subject} | files=${changed.length} blocked=${changed.some((f) => BLOCKED_PATH_RE.test(f.path))}`,
+      );
     if (changed.some((file) => BLOCKED_PATH_RE.test(file.path))) continue;
     const tests = changed.filter(
       (file) => (file.status === 'A' || file.status === 'M') && TEST_PATH_RE.test(file.path),
