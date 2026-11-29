@@ -17,7 +17,7 @@ The Electron main process reads `~/.pi/agent/models.json` and `~/.pi/agent/auth.
 
 Only `name`, `api`, `baseUrl`, `authHeader` and each model's `id`/`name` are copied; `modelOverrides`, costs and limits stay in Pi.
 
-The page then calls the existing `POST /api/teams/:team/providers` once per row, exactly as when the owner types a key into the form. The server seals the key with the existing secret box; no new server route, column, migration or daemon message. The desktop server listens on loopback, so the key never leaves the Mac on this path.
+The page then calls the existing `POST /api/teams/:team/providers` once per row, exactly as when the owner types a key into the form. The server seals the key with the existing secret box; no new server route, column, migration or daemon message. When the desktop is connected to a local server the key never leaves the Mac; when it is connected to a remote server the key reaches that server the same way a typed key does, over the session's authenticated origin.
 
 ## States and paths
 

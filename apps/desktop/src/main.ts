@@ -108,6 +108,7 @@ import {
   ownerSigningUrls,
   resolveLocalHostOwner,
 } from './local-host-owner.js';
+import { serveLocalProviderIpc } from './local-provider-ipc.js';
 import { scanLocalProviders } from './local-providers.js';
 import {
   type DesktopLocale,
@@ -1596,8 +1597,13 @@ function serveUpdates(
   origin: string,
   notice: UpdateNotice | null,
   ownerToken: string,
-  allowLocalCredentials = true,
+  connectionKind: 'local' | 'remote' = 'local',
 ): void {
+  const allowLocalCredentials = connectionKind === 'local';
+  const credentialFetch: typeof fetch | undefined =
+    connectionKind === 'remote'
+      ? (input, init) => session.defaultSession.fetch(input as string, init)
+      : undefined;
   const showMenu = (state: DesktopUpdateState): void =>
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(
@@ -1853,35 +1859,30 @@ function serveUpdates(
     app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'dist'),
     'antigravity-login-worker.mjs',
   );
-  const credentials = allowLocalCredentials
-    ? desktopCredentialActions(
-        origin,
-        ownerToken,
-        ownerChannelKey,
-        app.getPath('userData'),
-        workerPath,
-      )
-    : null;
+  const credentials = desktopCredentialActions(
+    origin,
+    ownerToken,
+    ownerChannelKey,
+    app.getPath('userData'),
+    workerPath,
+    credentialFetch,
+  );
   const fromLocalMainPage = (event: IpcMainInvokeEvent): boolean =>
     allowLocalCredentials && fromMainPage(event);
-  ipcMain.handle('local-providers:scan', (event) =>
-    fromLocalMainPage(event) ? scanLocalProviders() : [],
-  );
-  ipcMain.handle('local-providers:import', (event, input: unknown) =>
-    fromLocalMainPage(event) && credentials !== null ? credentials.importProviders(input) : [],
-  );
+  serveLocalProviderIpc({
+    ipc: ipcMain,
+    fromMainPage,
+    scan: scanLocalProviders,
+    importProviders: (input) => credentials.importProviders(input),
+  });
   ipcMain.handle('devin:status', (event) =>
     fromLocalMainPage(event) ? devinLocalStatus() : { loggedIn: false, canLogin: false },
   );
   ipcMain.handle('devin:import', (event, input: unknown) =>
-    fromLocalMainPage(event) && credentials !== null
-      ? credentials.importDevin(input)
-      : { ok: false, reason: 'cancelled' },
+    fromLocalMainPage(event) ? credentials.importDevin(input) : { ok: false, reason: 'cancelled' },
   );
   ipcMain.handle('devin:login', (event, input: unknown) =>
-    fromLocalMainPage(event) && credentials !== null
-      ? credentials.loginDevin(input)
-      : { ok: false, reason: 'cancelled' },
+    fromLocalMainPage(event) ? credentials.loginDevin(input) : { ok: false, reason: 'cancelled' },
   );
   ipcMain.handle('devin:cancel-login', (event) => {
     if (fromLocalMainPage(event)) devinCancelLogin();
@@ -1894,7 +1895,7 @@ function serveUpdates(
     return runnerId === undefined ? status : { ...status, runnerId };
   });
   ipcMain.handle('antigravity:import', (event, input: unknown) =>
-    fromLocalMainPage(event) && credentials !== null
+    fromLocalMainPage(event)
       ? credentials.importAntigravity(input)
       : { ok: false, reason: 'cancelled' },
   );
@@ -2692,7 +2693,7 @@ async function boot(): Promise<void> {
       }
     });
     void removeLeftoverUpdates();
-    serveUpdates(origin, notice, ownerToken, activeConn.kind === 'local');
+    serveUpdates(origin, notice, ownerToken, activeConn.kind);
     if (activeConn.kind === 'local') {
       void probeLocalServerVersion(origin, ownerToken);
       setInterval(() => void probeLocalServerVersion(origin, ownerToken), 15_000).unref();

@@ -4,6 +4,7 @@ import { OWNER_CHANNEL_HEADER } from '@cairn/shared';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { provider } from '../../server/src/db/schema.js';
+import { AUTH_COOKIE, issueBrowserSession } from '../../server/src/services/browser-session.js';
 import { bootServer } from '../../server/test/helpers.js';
 import { desktopCredentialActions } from '../src/local-credential-actions.js';
 import { scanLocalProviders } from '../src/local-providers.js';
@@ -174,4 +175,41 @@ test('a key with no preset and no existing provider is reported without touching
   expect(results).toEqual([{ providerId: 'acme', status: 'unsupported' }]);
   expect(s.db.select().from(provider).all()).toEqual([]);
   expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+
+test('a remote server import authenticates with the session cookie instead of a bearer token', async () => {
+  const s = server();
+  const session = issueBrowserSession(s.db, 'owner', null, null);
+  const sessionFetch = vi.fn(async (url: string, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    expect(headers.get('authorization')).toBeNull();
+    expect(headers.get('origin')).toBe(origin);
+    headers.set('cookie', `${AUTH_COOKIE}=${session.token}`);
+    headers.set('sec-fetch-site', 'none');
+    return s.app.request(url, { ...init, headers });
+  });
+  const remote = desktopCredentialActions(
+    origin,
+    '',
+    channel,
+    appData,
+    undefined,
+    sessionFetch as unknown as typeof fetch,
+  );
+
+  const results = await remote.importProviders({
+    teamId: s.team.id,
+    providerIds: ['deepseek'],
+  });
+
+  expect(results).toEqual([
+    { providerId: 'deepseek', status: 'saved', id: expect.any(String), action: 'created' },
+  ]);
+  expect(sessionFetch).toHaveBeenCalled();
+  const row = s.db
+    .select()
+    .from(provider)
+    .all()
+    .find((entry) => entry.providerId === 'deepseek');
+  expect(s.secretBox.open(row?.apiKeyCipher ?? '')).toBe(deepseekKey);
 });
