@@ -1,7 +1,7 @@
 import type { PairRequestSource } from '@cairn/shared';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useAuth } from '../api/auth.js';
+import { useAuth, useLiveAuthReady } from '../api/auth.js';
 import {
   useImMutations,
   useImPairingRequests,
@@ -44,7 +44,8 @@ export function PairingRequestBanner() {
   const auth = useAuth();
   const hasFixtureScenario =
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('scenario');
-  const enabled = !DEMO_MODE && !auth.gateOpen && !hasFixtureScenario;
+  const authReady = useLiveAuthReady(!DEMO_MODE && !hasFixtureScenario);
+  const enabled = !DEMO_MODE && !hasFixtureScenario && authReady && !auth.gateOpen;
   const requestsQ = usePairingRequests(enabled);
   const teamsQ = useTeams(enabled);
   const teamId = Array.isArray(teamsQ.data) ? teamsQ.data[0]?.id : undefined;

@@ -3,8 +3,10 @@ import { cn } from 'cn';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   consumePairFragment,
+  consumePrefetchedGateConfig,
   ensurePairRequest,
   fetchClerkAuthConfig,
+  normalizeOwnerTokenInput,
   requestNewPairAttempt,
   signInWithClerkToken,
   signInWithOwnerToken,
@@ -252,10 +254,16 @@ export function TokenGate() {
   useEffect(() => {
     if (!auth.gateOpen) {
       setClerkConfig(null);
+      setTokenError(null);
+      return;
+    }
+    const cached = consumePrefetchedGateConfig();
+    if (cached !== null) {
+      setClerkConfig(cached);
       return;
     }
     let active = true;
-    void fetchClerkAuthConfig().then((cfg) => {
+    void fetchClerkAuthConfig({ gate: true }).then((cfg) => {
       if (active) setClerkConfig(cfg);
     });
     return () => {
@@ -277,6 +285,7 @@ export function TokenGate() {
   }, [auth.gateOpen, hostBridge]);
 
   const showClerk = clerkConfig?.enabled === true && !useFallback;
+  const firstBootOwnerOnly = clerkConfig?.hasActiveApprover === false;
 
   useEffect(() => {
     if (auth.gateOpen && !auth.pairing && !auth.retrying && clerkConfig !== null && !showClerk) {
@@ -321,7 +330,13 @@ export function TokenGate() {
       onClose={stayOpen}
       onBackdropClick={stayOpen}
       zIndex="var(--z-gate)"
-      title={showClerk ? t('登录 Cairn') : t('配对这台电脑')}
+      title={
+        showClerk
+          ? t('登录 Cairn')
+          : firstBootOwnerOnly && !terminal
+            ? t('首次登录这台电脑')
+            : t('配对这台电脑')
+      }
       width="auto"
       height="100dvh"
       className="desktop-titlebar-overlay inset-0! top-0! left-0! max-h-none! translate-x-0! translate-y-0! animate-none! items-center justify-center rounded-none! bg-background! pb-[env(safe-area-inset-bottom)] shadow-none! duration-0!"
@@ -335,7 +350,7 @@ export function TokenGate() {
       ) : (
         <div className="token-gate flex w-90 max-w-[calc(100vw-48px)] flex-col gap-3 rounded-(--radius-sheet) bg-card p-6 shadow-(--e2) ring-1 ring-border">
           <h1 className="token-gate-title m-0 text-heading font-semibold text-foreground">
-            {t('配对这台电脑')}
+            {firstBootOwnerOnly && !terminal ? t('首次登录这台电脑') : t('配对这台电脑')}
           </h1>
           <p
             className="m-0 text-meta leading-normal text-content-secondary"
@@ -355,9 +370,13 @@ export function TokenGate() {
                 : pair.phase === 'expired'
                   ? t('5 分钟内没有人批准，这个码已过期。')
                   : t('配对请求发送失败，请重试。')
-              : t(
-                  '在已经登录 Cairn 的电脑上，直接点弹出的批准提醒，或打开左下角「设置 → 远程访问」核对下方配对码后点「批准」。',
-                )}
+              : firstBootOwnerOnly
+                ? t(
+                    '这台服务器尚无已登录的浏览器，可点击下方「用访问令牌登录」完成首次登录，或通过命令行批准下方配对码。',
+                  )
+                : t(
+                    '在已经登录 Cairn 的电脑上，直接点弹出的批准提醒，或打开左下角「设置 → 远程访问」核对下方配对码后点「批准」。',
+                  )}
           </p>
           {pair?.code != null && (
             <div
@@ -445,7 +464,7 @@ export function TokenGate() {
                   size="sm"
                   className="pointer-coarse:h-11"
                   data-testid="owner-token-submit"
-                  disabled={tokenSubmitting || tokenInput.trim() === ''}
+                  disabled={tokenSubmitting || normalizeOwnerTokenInput(tokenInput) === ''}
                 >
                   {tokenSubmitting ? t('正在登录…') : t('登录')}
                 </Button>

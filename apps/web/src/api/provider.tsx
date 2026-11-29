@@ -21,6 +21,7 @@ import { translate } from '../i18n/translate.js';
 import { errorWasSurfaced } from '../lib/mutation-error-report.js';
 import { useClientPresence } from '../pwa/thread-presence.js';
 import { settingsSectionOf } from '../settings/settings-href.js';
+import { useLiveAuthReady } from './auth.js';
 import { ApiError } from './client.js';
 import { useConnectionOutage } from './connection-state.js';
 import { useMachines, useSession, useTeams } from './hooks.js';
@@ -99,6 +100,8 @@ export function ApiProvider({ children }: { children: ReactNode }) {
 export function LiveDataBridge() {
   const { pathname, search } = useLocation();
   const live = useMemo(() => !isFixtureMode(new URLSearchParams(search)), [search]);
+  const authReady = useLiveAuthReady(live);
+  const liveReady = live && authReady;
   const [fixturesReady, setFixturesReady] = useState(false);
   useEffect(() => {
     if (live || fixturesReady) return;
@@ -110,16 +113,16 @@ export function LiveDataBridge() {
       on = false;
     };
   }, [live, fixturesReady]);
-  const teams = useTeams(live);
-  const session = useSession(live);
+  const teams = useTeams(liveReady);
+  const session = useSession(liveReady);
   const teamId = teams.data?.[0]?.id;
-  const machines = useMachines(teamId, live);
-  useTeamStream(teamId, live);
-  useClientPresence(teamId, live);
+  const machines = useMachines(teamId, liveReady);
+  useTeamStream(teamId, liveReady);
+  useClientPresence(teamId, liveReady);
   const outage = useConnectionOutage();
   const { t } = useI18n();
   const showOverlayBadge =
-    live &&
+    liveReady &&
     pathname !== '/app' &&
     settingsSectionOf(pathname) === null &&
     (outage.phase === 'reconnecting' || outage.phase === 'long-outage');
@@ -130,7 +133,7 @@ export function LiveDataBridge() {
       userName: session.data?.displayName ?? '我',
       user: live
         ? {
-            displayName: session.data?.displayName ?? USER_NAME,
+            displayName: session.data?.displayName ?? '',
             avatarUrl: session.data?.avatarUrl ?? null,
           }
         : FIXTURE_USER,
@@ -174,7 +177,7 @@ export function LiveDataBridge() {
         ) : (
           <>
             {scenarioId != null && <FixtureModeChip id={scenarioId} />}
-            {live || fixturesReady ? <Outlet /> : null}
+            {(live ? authReady : fixturesReady) ? <Outlet /> : null}
           </>
         )}
       </MachineIdentityContext.Provider>
