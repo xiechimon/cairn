@@ -45,11 +45,17 @@ jobs:
         run: |
           [ "$(node scripts/ops/release-tip.mjs "$RELEASE_SHA")" = on_main=true ]
           node scripts/ops/release-gate.mjs "$RELEASE_SHA"
-          node scripts/ops/release-version.mjs "$VERSION" "$RELEASE_SHA" >> "$GITHUB_OUTPUT"
+          plan=$(node scripts/ops/release-version.mjs "$VERSION" "$RELEASE_SHA")
+          printf '%s\n' "$plan" >> "$GITHUB_OUTPUT"
+          if printf '%s\n' "$plan" | grep -qx 'superseded=true'; then
+            echo "Superseded: $VERSION is no longer above the published stable release and its SHA is already covered, so nothing is published." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   replay-migration:
     needs: admit
-    if: needs.admit.outputs.baseline != inputs.migration_baseline
+    if: >-
+      needs.admit.outputs.superseded != 'true' &&
+      needs.admit.outputs.baseline != inputs.migration_baseline
     uses: ./.github/workflows/desktop-release-migration.yml
     permissions:
       contents: read
@@ -61,7 +67,8 @@ jobs:
   publish:
     needs: [admit, replay-migration]
     if: >-
-      ${{ github.run_attempt == 1 && !cancelled() && needs.admit.result == 'success' &&
+      ${{ needs.admit.outputs.superseded != 'true' &&
+          github.run_attempt == 1 && !cancelled() && needs.admit.result == 'success' &&
           (needs.replay-migration.result == 'success' ||
            (needs.replay-migration.result == 'skipped' &&
             needs.admit.outputs.baseline == inputs.migration_baseline)) }}
@@ -191,6 +198,9 @@ jobs:
           fi
           current=$(node "$GITHUB_WORKSPACE/scripts/ops/release-version.mjs" "$VERSION" "$RELEASE_SHA") || \
             bail "the stable release check failed"
+          if printf '%s\n' "$current" | grep -qx 'superseded=true'; then
+            bail "the version is no longer above the highest published release"
+          fi
           [ "$current" = "baseline=$BASELINE" ] || bail "the tested migration baseline moved"
           require_free_tag
           node "$GITHUB_WORKSPACE/scripts/ops/release-reservation.mjs" verify || \

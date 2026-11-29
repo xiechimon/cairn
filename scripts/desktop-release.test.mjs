@@ -489,6 +489,84 @@ test('the flip marks latest only when the version is above the highest existing 
   assert.equal(versionAboveLatest({ version: 'x.y', highestTag: 'desktop-v0.1.1' }).above, false);
 });
 
+test('a superseded reserved version whose stable successor covers the SHA ends green without publishing', async () => {
+  const { publishPlan } = await import('./ops/release-version.mjs');
+  const sha = 'a'.repeat(40);
+  const calls = [];
+  const gh = (args) => {
+    const url = args[1];
+    calls.push(url);
+    if (url.startsWith('repos/o/r/releases?')) {
+      return JSON.stringify(
+        /[?&]page=1$/.test(url) ? [rel('desktop-v0.1.920'), rel('desktop-v0.1.918')] : [],
+      );
+    }
+    if (url === `repos/o/r/compare/${sha}...desktop-v0.1.920`) {
+      return JSON.stringify({ status: 'ahead' });
+    }
+    throw new Error(`unexpected request ${url}`);
+  };
+  const plan = publishPlan({ version: '0.1.917', sha, repo: 'o/r', gh });
+  assert.equal(plan.superseded, true);
+  assert.equal(plan.baseline, 'desktop-v0.1.920');
+  assert.match(plan.reason, /at or above/);
+  assert.equal(
+    calls.some((url) => url === `repos/o/r/compare/desktop-v0.1.920...${sha}`),
+    false,
+    'a covered candidate never asks for forward ancestry',
+  );
+});
+
+test('a stale reserved version whose SHA the stable release does not cover still refuses', async () => {
+  const { publishPlan } = await import('./ops/release-version.mjs');
+  const sha = 'b'.repeat(40);
+  const gh = (args) => {
+    const url = args[1];
+    if (url.startsWith('repos/o/r/releases?')) {
+      return JSON.stringify(/[?&]page=1$/.test(url) ? [rel('desktop-v0.1.920')] : []);
+    }
+    if (url === `repos/o/r/compare/${sha}...desktop-v0.1.920`) {
+      return JSON.stringify({ status: 'diverged' });
+    }
+    throw new Error(`unexpected request ${url}`);
+  };
+  assert.throws(
+    () => publishPlan({ version: '0.1.917', sha, repo: 'o/r', gh }),
+    /does not cover bbbbbbbbb/,
+  );
+});
+
+test('a version above stable still needs a strict descendant and yields the baseline', async () => {
+  const { publishPlan } = await import('./ops/release-version.mjs');
+  const sha = 'c'.repeat(40);
+  const gh = (args) => {
+    const url = args[1];
+    if (url.startsWith('repos/o/r/releases?')) {
+      return JSON.stringify(/[?&]page=1$/.test(url) ? [rel('desktop-v0.1.920')] : []);
+    }
+    if (url === `repos/o/r/compare/desktop-v0.1.920...${sha}`) {
+      return JSON.stringify({ status: 'ahead' });
+    }
+    throw new Error(`unexpected request ${url}`);
+  };
+  const plan = publishPlan({ version: '0.1.921', sha, repo: 'o/r', gh });
+  assert.equal(plan.superseded, false);
+  assert.equal(plan.baseline, 'desktop-v0.1.920');
+});
+
+test('the finalize workflow skips replay and publish for a superseded run', () => {
+  const admit = finalize.jobs.admit.steps.find(
+    (step) => step.name === 'Admit only an eligible successor of the current stable release',
+  );
+  assert.match(admit.run, /release-version\.mjs "\$VERSION" "\$RELEASE_SHA"/);
+  assert.match(admit.run, />> "\$GITHUB_OUTPUT"/);
+  assert.match(
+    String(finalize.jobs['replay-migration'].if),
+    /needs\.admit\.outputs\.superseded != 'true'/,
+  );
+  assert.match(String(finalize.jobs.publish.if), /needs\.admit\.outputs\.superseded != 'true'/);
+});
+
 test('the latest decision reads the highest desktop-v release, not the first listed', async () => {
   const { fetchHighestDesktopRelease } = await import('./ops/last-desktop-release.mjs');
   const calls = [];

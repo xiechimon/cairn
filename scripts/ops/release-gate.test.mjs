@@ -807,7 +807,7 @@ test('replay migration only on a changed baseline', () => {
   assert.equal(jobs['replay-migration'].with.baseline, `\${{ needs.admit.outputs.baseline }}`);
   assert.equal(
     jobs['replay-migration'].if,
-    'needs.admit.outputs.baseline != inputs.migration_baseline',
+    "needs.admit.outputs.superseded != 'true' && needs.admit.outputs.baseline != inputs.migration_baseline",
   );
   assert.deepEqual(jobs.publish.needs, ['admit', 'replay-migration']);
   assert.match(jobs.publish.if, /replay-migration\.result == 'success' \|\|/);

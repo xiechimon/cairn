@@ -32,16 +32,28 @@ export function versionAboveLatest({ version, highestTag }) {
   };
 }
 
-export function publishBaseline({ version, sha, repo, gh }) {
+function releaseCovers({ tag, sha, repo, gh }) {
+  const comparison = JSON.parse(gh(['api', `repos/${repo}/compare/${sha}...${tag}`]));
+  return comparison.status === 'ahead' || comparison.status === 'identical';
+}
+
+export function publishPlan({ version, sha, repo, gh }) {
   const highestTag = fetchHighestDesktopRelease({ repo, gh });
   const check = versionAboveLatest({ version, highestTag });
-  if (!check.above) throw new Error(`the version is no longer above stable: ${check.reason}`);
+  if (!check.above) {
+    if (highestTag !== null && releaseCovers({ tag: highestTag, sha, repo, gh })) {
+      return { superseded: true, baseline: highestTag, reason: check.reason };
+    }
+    throw new Error(
+      `the version is no longer above stable and ${highestTag ?? 'no stable release'} does not cover ${sha.slice(0, 9)}: ${check.reason}`,
+    );
+  }
   if (highestTag === null) throw new Error('no published stable release for the migration smoke');
   const comparison = JSON.parse(gh(['api', `repos/${repo}/compare/${highestTag}...${sha}`]));
   if (comparison.status !== 'ahead') {
     throw new Error(`the candidate is not a strict successor of ${highestTag}`);
   }
-  return highestTag;
+  return { superseded: false, baseline: highestTag, reason: check.reason };
 }
 
 if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
@@ -51,7 +63,14 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
     if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('invalid release SHA');
     const gh = (args) =>
       execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-    console.log(`baseline=${publishBaseline({ version, sha, repo, gh })}`);
+    const plan = publishPlan({ version, sha, repo, gh });
+    if (plan.superseded) {
+      console.error(`[release-version] superseded: ${plan.reason}; nothing to publish`);
+      console.log('superseded=true');
+    } else {
+      console.error(`[release-version] admitted: ${plan.reason}`);
+    }
+    console.log(`baseline=${plan.baseline}`);
   } catch (error) {
     console.error(
       `[release-version] could not read the desktop-v* releases for desktop-v${version}: ${String(error.message ?? error).split('\n')[0]}`,
