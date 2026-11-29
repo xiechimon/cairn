@@ -6,10 +6,13 @@ import { desktopPresence } from '../desktop-shell.js';
 import { safeLocalStorage } from '../safe-storage.js';
 
 const browserTabId = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-const presenceWrites = new Map<string, Promise<unknown>>();
 
 let cachedDesktopClientId: string | null = null;
 let clientPresenceSeq = 0;
+let currentActiveThreadId: string | null = null;
+const activeThreadListeners = new Set<() => void>();
+
+const NO_HUMAN_ACTIVITY_SEC = 10_000_000;
 
 function nextClientSeq(bridge: { nextSeq?: () => number } | null): number {
   const sharedSeq = bridge?.nextSeq?.();
@@ -19,12 +22,23 @@ function nextClientSeq(bridge: { nextSeq?: () => number } | null): number {
   clientPresenceSeq += 1;
   return clientPresenceSeq;
 }
-let currentActiveThreadId: string | null = null;
-let lastWebActivityMs = Date.now();
-const activeThreadListeners = new Set<() => void>();
 
 function notifyActiveThreadListeners(): void {
   for (const listener of activeThreadListeners) listener();
+}
+
+export function isAutomationClient(): boolean {
+  if (typeof navigator !== 'undefined' && navigator.webdriver === true) return true;
+  if (typeof window === 'undefined') return false;
+  return (window as Window & { __cairnAutomation?: boolean }).__cairnAutomation === true;
+}
+
+function desktopIdleSeconds(state: DesktopPresenceState): number {
+  const value = state.systemIdleSec;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return NO_HUMAN_ACTIVITY_SEC;
+  }
+  return Math.floor(value);
 }
 
 export async function resolveCurrentClientId(): Promise<string> {
@@ -42,44 +56,6 @@ export async function resolveCurrentClientId(): Promise<string> {
     if (cachedDesktopClientId !== null) return cachedDesktopClientId;
   }
   return browserTabId;
-}
-
-export function startThreadPresence(
-  teamId: string,
-  todoId: string,
-  tabId: string = browserTabId,
-): () => void {
-  const path = `/api/teams/${encodeURIComponent(teamId)}/presence`;
-  const key = JSON.stringify([teamId, todoId, tabId]);
-  let present = false;
-  const send = (visible: boolean) => {
-    const pending = (presenceWrites.get(key) ?? Promise.resolve())
-      .then(() => (visible ? api.post(path, { todoId, tabId }) : api.del(path, { todoId, tabId })))
-      .catch((error) => {
-        console.debug('cairn: recoverable operation failed', error);
-      });
-    presenceWrites.set(key, pending);
-    void pending.then(() => {
-      if (presenceWrites.get(key) === pending) presenceWrites.delete(key);
-    });
-  };
-  const heartbeat = () => {
-    const visible = document.visibilityState === 'visible';
-    if (!visible && !present) return;
-    present = visible;
-    send(visible);
-  };
-  heartbeat();
-  const timer = setInterval(heartbeat, 30_000);
-  document.addEventListener('visibilitychange', heartbeat);
-  return () => {
-    clearInterval(timer);
-    document.removeEventListener('visibilitychange', heartbeat);
-    if (present) {
-      present = false;
-      send(false);
-    }
-  };
 }
 
 export function useThreadPresence(
@@ -108,12 +84,22 @@ function webHasNotificationPermission(): boolean {
 export function useClientPresence(teamId: string | undefined, enabled: boolean): void {
   useEffect(() => {
     if (!enabled || teamId === undefined) return;
+    if (isAutomationClient()) return;
     const isTray = typeof window !== 'undefined' && window.location.pathname === DESKTOP_TRAY_PATH;
     const path = `/api/teams/${encodeURIComponent(teamId)}/presence`;
     const bridge = desktopPresence();
     let active = true;
     let latestDesktop: (DesktopPresenceState & { clientId?: string }) | null = null;
     let lastPostedClientId: string | null = null;
+    let lastWebActivityMs: number | null = null;
+
+    const webIdleSeconds = () =>
+      lastWebActivityMs === null
+        ? NO_HUMAN_ACTIVITY_SEC
+        : Math.min(
+            NO_HUMAN_ACTIVITY_SEC,
+            Math.floor(Math.max(0, Date.now() - lastWebActivityMs) / 1000),
+          );
 
     const buildPayload = () => {
       const notifyEnabled = readNotifyPref(safeLocalStorage()) !== 'off';
@@ -132,7 +118,7 @@ export function useClientPresence(teamId: string | undefined, enabled: boolean):
           focused,
           activeThreadId: focused ? currentActiveThreadId : null,
           screenLocked: latestDesktop.screenLocked ?? false,
-          systemIdleSec: latestDesktop.systemIdleSec ?? 0,
+          systemIdleSec: desktopIdleSeconds(latestDesktop),
           canNotify: notifyEnabled,
         };
       }
@@ -145,7 +131,7 @@ export function useClientPresence(teamId: string | undefined, enabled: boolean):
         focused,
         activeThreadId: focused ? currentActiveThreadId : null,
         screenLocked: false,
-        systemIdleSec: Math.floor(Math.max(0, Date.now() - lastWebActivityMs) / 1000),
+        systemIdleSec: webIdleSeconds(),
         canNotify: notifyEnabled && webHasNotificationPermission(),
       };
     };
@@ -203,26 +189,32 @@ export function useClientPresence(teamId: string | undefined, enabled: boolean):
     };
 
     const markActivity = () => {
+      if (bridge !== null) return;
       lastWebActivityMs = Date.now();
+      sendPresence();
     };
     const onFocus = () => {
       markActivity();
       sendPresence();
     };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') markActivity();
+      sendPresence();
+    };
     const onPageHide = () => sendDelete(true);
 
-    markActivity();
     if (bridge !== null) refreshDesktopAndSend();
     else sendPresence();
     const timer = setInterval(refreshDesktopAndSend, 30_000);
     activeThreadListeners.add(sendPresence);
-    document.addEventListener('visibilitychange', sendPresence);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', onFocus);
     window.addEventListener('blur', sendPresence);
     window.addEventListener('storage', sendPresence);
     window.addEventListener('pointerdown', markActivity, true);
     window.addEventListener('input', markActivity, true);
     window.addEventListener('wheel', markActivity, { capture: true, passive: true });
+    window.addEventListener('touchstart', markActivity, { capture: true, passive: true });
     window.addEventListener('pagehide', onPageHide);
 
     const unsubDesktop =
@@ -240,13 +232,14 @@ export function useClientPresence(teamId: string | undefined, enabled: boolean):
       clearInterval(timer);
       unsubDesktop();
       activeThreadListeners.delete(sendPresence);
-      document.removeEventListener('visibilitychange', sendPresence);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('blur', sendPresence);
       window.removeEventListener('storage', sendPresence);
       window.removeEventListener('pointerdown', markActivity, true);
       window.removeEventListener('input', markActivity, true);
       window.removeEventListener('wheel', markActivity, { capture: true });
+      window.removeEventListener('touchstart', markActivity, { capture: true });
       window.removeEventListener('pagehide', onPageHide);
       sendDelete(false);
     };

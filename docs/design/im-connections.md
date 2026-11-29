@@ -46,7 +46,7 @@ Not now: **Feishu** (open.feishu.cn self-built app, WebSocket long conn, richest
 | F1 | Token/app credential refused | Permanent; reason shown in settings; no retry loop |
 | F2 | Another process owns the bot (Telegram 409) | Permanent error shown; do not flap |
 | F3 | Restart | Origins empty → nothing sent; connections resume polling |
-| F4 | Platform rate limit / reply-window expiry | Retry honors `retry_after`; window-expired sends surface as undeliverable on the card |
+| F4 | Platform rate limit / reply-window expiry | Retry honors `retry_after`; a permanent refusal is classified — WeChat `ret -2 prepare failed` becomes `wechat-needs-inbound`, any other non-zero answer `platform-refused` — recorded on the connection and shown in the settings row with the action to take; an away notice is handed to the next ready channel |
 | F5 | Secret-shaped inbound text | Treated as data; never filled back (mail-connector caliber) |
 | F6 | iLink session expired (`SESSION_EXPIRED` on getupdates) | Connection shows re-scan state; a fresh QR is offered in settings; no silent re-login |
 

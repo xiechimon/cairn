@@ -1,130 +1,154 @@
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../src/api/client.js';
-import { startThreadPresence } from '../src/pwa/thread-presence.js';
+import { useClientPresence } from '../src/pwa/thread-presence.js';
+import { installPresenceDom } from './presence-dom.js';
 
-vi.mock('../src/api/client.js', () => ({ api: { post: vi.fn().mockResolvedValue({ ok: true }), del: vi.fn().mockResolvedValue({ ok: true }) } }));
+vi.mock('../src/api/client.js', () => ({
+  api: {
+    post: vi.fn(async () => ({ ok: true })),
+    del: vi.fn(async () => ({ ok: true })),
+  },
+}));
 
-afterEach(() => {
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const roots: Root[] = [];
+
+afterEach(async () => {
+  await act(async () => {
+    while (roots.length > 0) roots.pop()?.unmount();
+  });
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
-test('heartbeats every 30 seconds and clears presence on hide and cleanup', async () => {
-  vi.useFakeTimers();
-  let visibilityState = 'visible';
-  const surface = new EventTarget();
-  Object.defineProperty(surface, 'visibilityState', { get: () => visibilityState });
-  vi.stubGlobal('document', surface);
-  const stop = startThreadPresence('team', 'thread');
-  await vi.advanceTimersByTimeAsync(0);
-  expect(api.post).toHaveBeenLastCalledWith('/api/teams/team/presence', { todoId: 'thread', tabId: expect.any(String) });
-  expect(api.post).toHaveBeenCalledTimes(1);
-  await vi.advanceTimersByTimeAsync(30_000);
-  expect(api.post).toHaveBeenCalledTimes(2);
-  visibilityState = 'hidden';
-  surface.dispatchEvent(new Event('visibilitychange'));
-  await vi.advanceTimersByTimeAsync(0);
-  expect(api.del).toHaveBeenLastCalledWith('/api/teams/team/presence', { todoId: 'thread', tabId: expect.any(String) });
-  expect(api.del).toHaveBeenCalledTimes(1);
-  await vi.advanceTimersByTimeAsync(90_000);
-  expect(api.post).toHaveBeenCalledTimes(2);
-  visibilityState = 'visible';
-  surface.dispatchEvent(new Event('visibilitychange'));
-  await vi.advanceTimersByTimeAsync(0);
-  expect(api.post).toHaveBeenCalledTimes(3);
-  stop();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(api.del).toHaveBeenCalledTimes(2);
-  await vi.advanceTimersByTimeAsync(60_000);
-  surface.dispatchEvent(new Event('visibilitychange'));
-  await vi.advanceTimersByTimeAsync(0);
-  expect(api.post).toHaveBeenCalledTimes(3);
+function Probe() {
+  useClientPresence('team', true);
+  return null;
+}
+
+async function mountPresence(host: unknown): Promise<Root> {
+  const root = createRoot(host as HTMLElement);
+  roots.push(root);
+  await act(async () => {
+    root.render(createElement(Probe));
+  });
+  return root;
+}
+
+const postedPayloads = () =>
+  vi.mocked(api.post).mock.calls.map(([, body]) => body as Record<string, unknown>);
+
+test('a reload of an untouched page still reports no human activity', async () => {
+  vi.useFakeTimers({
+    toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'],
+  });
+  const { host } = installPresenceDom();
+  const first = await mountPresence(host);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(11 * 60_000);
+  });
+  const beforeReload = postedPayloads().at(-1);
+  expect(beforeReload?.kind).toBe('web');
+  expect(Number(beforeReload?.systemIdleSec)).toBeGreaterThanOrEqual(600);
+
+  await act(async () => {
+    first.unmount();
+    roots.pop();
+  });
+  const second = installPresenceDom();
+  await mountPresence(second.host);
+
+  const afterReload = postedPayloads().at(-1);
+  expect(afterReload?.kind).toBe('web');
+  expect(Number(afterReload?.systemIdleSec)).toBeGreaterThanOrEqual(600);
 });
 
-test('hidden pages start heartbeating when made visible and tolerate request failures', async () => {
-  vi.useFakeTimers();
-  let visibilityState = 'hidden';
-  const surface = new EventTarget();
-  Object.defineProperty(surface, 'visibilityState', { get: () => visibilityState });
-  vi.stubGlobal('document', surface);
-  vi.mocked(api.post).mockRejectedValueOnce(new Error('Offline'));
-  const stop = startThreadPresence('team', 'thread');
+test('a pointer press marks the page as used', async () => {
+  vi.useFakeTimers({
+    toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'],
+  });
+  const { host, win } = installPresenceDom();
+  await mountPresence(host);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(11 * 60_000);
+  });
+  expect(Number(postedPayloads().at(-1)?.systemIdleSec)).toBeGreaterThanOrEqual(600);
+
+  await act(async () => {
+    win.dispatchEvent({ type: 'pointerdown' });
+  });
+  expect(Number(postedPayloads().at(-1)?.systemIdleSec)).toBe(0);
+});
+
+test('a window focus event marks the page as used', async () => {
+  vi.useFakeTimers({
+    toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'],
+  });
+  const { host, win } = installPresenceDom();
+  await mountPresence(host);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(11 * 60_000);
+  });
+  expect(Number(postedPayloads().at(-1)?.systemIdleSec)).toBeGreaterThanOrEqual(600);
+
+  await act(async () => {
+    win.dispatchEvent({ type: 'focus' });
+  });
+  expect(Number(postedPayloads().at(-1)?.systemIdleSec)).toBe(0);
+});
+
+test('an automation browser posts no presence at all', async () => {
+  vi.useFakeTimers({
+    toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'],
+  });
+  const first = installPresenceDom();
+  vi.stubGlobal('navigator', { language: 'zh-CN', webdriver: true });
+  const root = await mountPresence(first.host);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+  });
   expect(api.post).not.toHaveBeenCalled();
-  visibilityState = 'visible';
-  surface.dispatchEvent(new Event('visibilitychange'));
-  await Promise.resolve();
-  await vi.advanceTimersByTimeAsync(30_000);
-  expect(api.post).toHaveBeenCalledTimes(2);
-  stop();
-  await vi.advanceTimersByTimeAsync(0);
+  await act(async () => {
+    root.unmount();
+    roots.pop();
+  });
+
+  const second = installPresenceDom();
+  second.win.__cairnAutomation = true;
+  await mountPresence(second.host);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+  expect(api.post).not.toHaveBeenCalled();
 });
 
-
-test('presence clear waits for an in-flight heartbeat so it cannot restore suppression after hiding', async () => {
-  vi.useFakeTimers();
-  let visibilityState = 'visible';
-  const surface = new EventTarget();
-  Object.defineProperty(surface, 'visibilityState', { get: () => visibilityState });
-  vi.stubGlobal('document', surface);
-  let release: (() => void) | undefined;
-  vi.mocked(api.post).mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
-  const stop = startThreadPresence('team', 'thread');
-  await vi.advanceTimersByTimeAsync(0);
-  expect(api.post).toHaveBeenCalledTimes(1);
-  visibilityState = 'hidden';
-  surface.dispatchEvent(new Event('visibilitychange'));
-  await vi.advanceTimersByTimeAsync(0);
-  expect(api.del).not.toHaveBeenCalled();
-  release?.();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(api.del).toHaveBeenCalledTimes(1);
-  stop();
-});
-
-
-test('a remounted view sends its heartbeat after the previous view has cleared presence', async () => {
-  vi.useFakeTimers();
-  const surface = new EventTarget();
-  Object.defineProperty(surface, 'visibilityState', { value: 'visible' });
-  vi.stubGlobal('document', surface);
-  const operations: string[] = [];
-  let release: (() => void) | undefined;
-  vi.mocked(api.post).mockImplementationOnce(() => new Promise<void>((resolve) => {
-    operations.push('view');
-    release = resolve;
-  })).mockImplementationOnce(async () => { operations.push('view'); });
-  vi.mocked(api.del).mockImplementationOnce(async () => { operations.push('clear'); });
-  const stopFirst = startThreadPresence('team', 'thread');
-  await vi.advanceTimersByTimeAsync(0);
-  stopFirst();
-  const stopSecond = startThreadPresence('team', 'thread');
-  await vi.advanceTimersByTimeAsync(0);
-  expect(api.post).toHaveBeenCalledTimes(1);
-  release?.();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(operations).toEqual(['view', 'clear', 'view']);
-  stopSecond();
-  await vi.advanceTimersByTimeAsync(0);
-});
-
-
-test('distinct tabs send their own identity with heartbeat and clear', async () => {
-  vi.useFakeTimers();
-  const surface = new EventTarget();
-  Object.defineProperty(surface, 'visibilityState', { value: 'visible' });
-  vi.stubGlobal('document', surface);
-  const stopFirst = startThreadPresence('team', 'thread', 'first-tab');
-  const stopSecond = startThreadPresence('team', 'thread', 'second-tab');
-  await vi.advanceTimersByTimeAsync(0);
-  expect(api.post).toHaveBeenCalledWith('/api/teams/team/presence', { todoId: 'thread', tabId: 'first-tab' });
-  expect(api.post).toHaveBeenCalledWith('/api/teams/team/presence', { todoId: 'thread', tabId: 'second-tab' });
-  stopFirst();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(api.del).toHaveBeenCalledTimes(1);
-  expect(api.del).toHaveBeenLastCalledWith('/api/teams/team/presence', { todoId: 'thread', tabId: 'first-tab' });
-  await vi.advanceTimersByTimeAsync(30_000);
-  expect(api.post).toHaveBeenLastCalledWith('/api/teams/team/presence', { todoId: 'thread', tabId: 'second-tab' });
-  stopSecond();
-  await vi.advanceTimersByTimeAsync(0);
+test('a desktop bridge without an OS idle value never reports fresh activity', async () => {
+  vi.useFakeTimers({
+    toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'],
+  });
+  const { host, win } = installPresenceDom({ hasFocus: () => true });
+  const state: Record<string, unknown> = {
+    clientId: 'desktop-1',
+    mainWindowOpen: true,
+    windowFocused: true,
+    screenLocked: false,
+  };
+  (win as Record<string, unknown>).cairnDesktop = {
+    presence: {
+      state: async () => ({ ...state }),
+      subscribe: () => () => {},
+      nextSeq: () => 1,
+    },
+  };
+  await mountPresence(host);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000);
+  });
+  const latest = postedPayloads().at(-1);
+  expect(latest?.kind).toBe('desktop');
+  expect(Number(latest?.systemIdleSec)).toBeGreaterThanOrEqual(600);
 });

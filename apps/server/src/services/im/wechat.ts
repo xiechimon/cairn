@@ -18,6 +18,7 @@ const POLL_TIMEOUT_MS = 35_000;
 const SEND_TIMEOUT_MS = 15_000;
 const START_TIMEOUT_MS = 10_000;
 const SESSION_EXPIRED = -14;
+const REPLY_NEEDS_INBOUND = -2;
 const CONTEXT_TOKEN_LIMIT = 50;
 const START_RETRY_DELAYS_MS = [250, 1_000, 3_000];
 const ILINK_APP_ID = 'bot';
@@ -358,6 +359,27 @@ function toWechatSendError(error: unknown): ImSendError {
   return asSendError(error);
 }
 
+function wechatSendFailure(answer: IlinkObject): ImSendError {
+  const code = Number(answer.ret ?? answer.errcode);
+  const detail =
+    typeof answer.errmsg === 'string' && answer.errmsg.trim() !== ''
+      ? answer.errmsg.trim()
+      : String(code);
+  if (code === SESSION_EXPIRED || code === 401 || code === 403) {
+    return new ImSendError('permanent', `WeChat refused the reply (${detail})`, {
+      authExpired: true,
+    });
+  }
+  if (code === REPLY_NEEDS_INBOUND) {
+    return new ImSendError('permanent', `WeChat could not prepare the reply (${detail})`, {
+      reason: 'wechat-needs-inbound',
+    });
+  }
+  return new ImSendError('permanent', `WeChat refused the reply (${detail})`, {
+    reason: 'platform-refused',
+  });
+}
+
 function parseContextTokens(raw: string | undefined): Map<string, string> {
   const map = new Map<string, string>();
   if (raw === undefined || raw === '') return map;
@@ -673,15 +695,7 @@ export function createWechatAdapter(): ImAdapter {
             }
             const sendCode = answer.ret ?? answer.errcode;
             if (sendCode !== undefined && Number(sendCode) !== 0) {
-              const expired =
-                Number(sendCode) === SESSION_EXPIRED ||
-                Number(sendCode) === 401 ||
-                Number(sendCode) === 403;
-              throw new ImSendError(
-                'permanent',
-                `WeChat refused the reply (${String(answer.errmsg ?? sendCode)})`,
-                { authExpired: expired },
-              );
+              throw wechatSendFailure(answer);
             }
           }
         },

@@ -15,16 +15,7 @@ import { APNS_TOKEN_PATTERN } from './services/apns.js';
 import { reconcilePendingAwayNotifications } from './services/notification-router.js';
 import { assertDeviceActive } from './services/paired-devices.js';
 import { sendMustReachAlert } from './services/push-alerts.js';
-import {
-  clearClientPresence,
-  clearThreadPresence,
-  recordClientPresence,
-  recordThreadPresence,
-} from './services/thread-presence.js';
-
-const legacyPresenceBodySchema = z
-  .object({ todoId: z.string().min(1).max(128), tabId: z.string().min(1).max(128) })
-  .strict();
+import { clearClientPresence, recordClientPresence } from './services/thread-presence.js';
 
 const clientPresenceBodySchema = z
   .object({
@@ -36,20 +27,18 @@ const clientPresenceBodySchema = z
     systemIdleSec: z.number().min(0).max(10_000_000),
     canNotify: z.boolean(),
     seq: z.number().int().min(0),
+    automation: z.boolean().optional(),
   })
   .strict();
 
-const presencePostBodySchema = z.union([legacyPresenceBodySchema, clientPresenceBodySchema]);
+const presencePostBodySchema = clientPresenceBodySchema;
 
-const presenceDeleteBodySchema = z.union([
-  legacyPresenceBodySchema,
-  z
-    .object({
-      clientId: z.string().min(1).max(128),
-      seq: z.number().int().min(0).optional(),
-    })
-    .strict(),
-]);
+const presenceDeleteBodySchema = z
+  .object({
+    clientId: z.string().min(1).max(128),
+    seq: z.number().int().min(0).optional(),
+  })
+  .strict();
 
 const apnsDeviceBodySchema = z
   .object({
@@ -79,16 +68,6 @@ export function registerPushRoutes(app: Hono, ctx: AppContext): void {
   app.post('/api/teams/:id/presence', async (c) => {
     requireTeam(ctx, c.req.param('id'));
     const body = parseWith(presencePostBodySchema, await jsonBody(c), 'body');
-    if ('todoId' in body) {
-      const row = ctx.db
-        .select({ id: todo.id })
-        .from(todo)
-        .where(and(eq(todo.id, body.todoId), eq(todo.teamId, ctx.team.id)))
-        .get();
-      if (row === undefined) return c.json({ error: 'thread not found' }, 404);
-      recordThreadPresence(ctx.db, ctx.user.id, ctx.team.id, row.id, body.tabId);
-      return c.json({ ok: true });
-    }
     if (body.activeThreadId !== null) {
       const todoRow = ctx.db
         .select({ id: todo.id })
@@ -120,6 +99,7 @@ export function registerPushRoutes(app: Hono, ctx: AppContext): void {
       systemIdleSec: body.systemIdleSec,
       canNotify: body.canNotify,
       seq: body.seq,
+      automation: body.automation === true,
     });
     if (accepted && shouldReconcile) {
       reconcilePendingAwayNotifications(
@@ -133,10 +113,6 @@ export function registerPushRoutes(app: Hono, ctx: AppContext): void {
   app.delete('/api/teams/:id/presence', async (c) => {
     requireTeam(ctx, c.req.param('id'));
     const body = parseWith(presenceDeleteBodySchema, await jsonBody(c), 'body');
-    if ('todoId' in body) {
-      clearThreadPresence(ctx.db, ctx.user.id, ctx.team.id, body.todoId, body.tabId);
-      return c.json({ ok: true });
-    }
     clearClientPresence(ctx.db, ctx.user.id, body.clientId, body.seq);
     return c.json({ ok: true });
   });

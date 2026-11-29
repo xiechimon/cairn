@@ -8,6 +8,7 @@ import type {
   ImPairedSender,
   ImPairingRequestRecord,
   ImPlatform,
+  ImSendFailureReason,
   ImWechatLoginPoll,
   ImWechatLoginStart,
 } from '@cairn/shared';
@@ -276,7 +277,7 @@ export function createImService(deps: ImServiceDeps): ImService {
   const mixed = new Set<string>();
   const imOwnedMessageIds = new Set<string>();
   const queueChains = new Map<string, Promise<void>>();
-  const sendErrors = new Map<string, string>();
+  const sendErrors = new Map<string, { message: string; reason: ImSendFailureReason | null }>();
 
   const connRow = (connId: string): ConnectionRow | undefined =>
     deps.db.select().from(imConnection).where(eq(imConnection.id, connId)).get();
@@ -300,16 +301,20 @@ export function createImService(deps: ImServiceDeps): ImService {
     };
   };
 
-  const recordOf = (row: ConnectionRow): ImConnectionRecord => ({
-    id: row.id,
-    platform: row.platform,
-    accountLabel: row.accountLabel,
-    status: row.status,
-    statusDetail: row.statusDetail,
-    pairedSenders: row.pairedSenders,
-    lastSendError: sendErrors.get(row.id) ?? null,
-    createdAt: row.createdAt,
-  });
+  const recordOf = (row: ConnectionRow): ImConnectionRecord => {
+    const failure = sendErrors.get(row.id);
+    return {
+      id: row.id,
+      platform: row.platform,
+      accountLabel: row.accountLabel,
+      status: row.status,
+      statusDetail: row.statusDetail,
+      pairedSenders: row.pairedSenders,
+      lastSendError: failure?.message ?? null,
+      lastSendErrorReason: failure?.reason ?? null,
+      createdAt: row.createdAt,
+    };
+  };
 
   const markStatus = (connId: string, status: ImConnectionStatus, detail: string | null): void => {
     const row = connRow(connId);
@@ -322,6 +327,22 @@ export function createImService(deps: ImServiceDeps): ImService {
       .where(eq(imConnection.id, connId))
       .run();
   };
+
+  const noticeTargets = (teamId: string): { connId: string; chatKey: string }[] =>
+    deps.db
+      .select()
+      .from(imConnection)
+      .where(and(eq(imConnection.teamId, teamId), eq(imConnection.status, 'ready')))
+      .orderBy(desc(imConnection.updatedAt), asc(imConnection.id))
+      .all()
+      .flatMap((row) => {
+        if (!live.has(row.id)) return [];
+        const recipient = row.pairedSenders.find(
+          (candidate): candidate is typeof candidate & { chatKey: string } =>
+            candidate.chatKey !== null && candidate.chatKey !== '',
+        );
+        return recipient === undefined ? [] : [{ connId: row.id, chatKey: recipient.chatKey }];
+      });
 
   const deliverOnce = async (
     connId: string,
@@ -340,12 +361,14 @@ export function createImService(deps: ImServiceDeps): ImService {
         if (current && sendErr.authExpired) markStatus(connId, 'expired', sendErr.message);
         if (sendErr.kind === 'drop') return 'dropped';
         if (sendErr.kind === 'permanent') {
-          if (current) sendErrors.set(connId, sendErr.message);
+          if (current) {
+            sendErrors.set(connId, { message: sendErr.message, reason: sendErr.reason });
+          }
           return 'permanent';
         }
         if (!current) return 'offline';
         if (attempt === SEND_ATTEMPTS - 1) {
-          sendErrors.set(connId, sendErr.message);
+          sendErrors.set(connId, { message: sendErr.message, reason: sendErr.reason });
           return 'failed';
         }
         await deps.env.sleep(sendErr.retryAfterMs ?? sendBackoffMs(attempt));
@@ -365,16 +388,37 @@ export function createImService(deps: ImServiceDeps): ImService {
       const msg = imSendPayload(effectRow.payload);
       if (msg === null) throw failEffect('im-send payload is malformed');
       const notice = imSendNotice(effectRow.payload);
-      if (notice !== null) {
-        const seen = db
+      const noticeStillUnread = () => {
+        if (notice === null) return false;
+        const row = db
           .select({ readAt: notification.readAt })
           .from(notification)
           .where(eq(notification.id, notice.notificationId))
           .get();
-        if (seen === undefined || seen.readAt !== null) return { skipped: 'seen' };
-      }
+        return row !== undefined && row.readAt === null;
+      };
+      if (notice !== null && !noticeStillUnread()) return { skipped: 'seen' };
       const outcome = await deliverOnce(msg.connId, msg.message);
       if (outcome === 'delivered') return { sent: true };
+      if (notice !== null && noticeStillUnread()) {
+        const teamId = connRow(msg.connId)?.teamId;
+        if (teamId !== undefined) {
+          for (const target of noticeTargets(teamId)) {
+            if (target.connId === msg.connId) continue;
+            const next = await deliverOnce(target.connId, {
+              ...msg.message,
+              chatKey: target.chatKey,
+            });
+            if (next === 'delivered') {
+              db.update(notification)
+                .set({ deliveryTarget: `im:${target.connId}` })
+                .where(eq(notification.id, notice.notificationId))
+                .run();
+              return { sent: true, connectionId: target.connId };
+            }
+          }
+        }
+      }
       if (outcome === 'offline') throw waitEffect('im session offline');
       if (outcome === 'permanent' || outcome === 'dropped')
         throw failEffect(`im send refused (${outcome})`);
@@ -1392,65 +1436,52 @@ export function createImService(deps: ImServiceDeps): ImService {
       },
 
       sendAwayNotice(input: ImAwayNoticeInput): { sent: boolean; connectionId?: string } {
-        const rows = deps.db
-          .select()
-          .from(imConnection)
-          .where(and(eq(imConnection.teamId, input.teamId), eq(imConnection.status, 'ready')))
-          .orderBy(desc(imConnection.updatedAt), asc(imConnection.id))
-          .all();
-        for (const row of rows) {
-          if (!live.has(row.id) || row.pairedSenders.length === 0) continue;
-          const recipient = row.pairedSenders.find(
-            (sender): sender is typeof sender & { chatKey: string } =>
-              sender.chatKey !== null && sender.chatKey !== '',
-          );
-          if (recipient === undefined) continue;
-          const subject =
-            input.subjectId === undefined ? `thread:${input.entityId}` : `todo:${input.subjectId}`;
-          if (
-            input.question === undefined &&
-            awaySubjectSeen(deps.db, subject, input.type, input.body)
-          ) {
-            return { sent: true, connectionId: row.id };
-          }
-          const card =
-            input.question === undefined
-              ? undefined
-              : questionCard(input.question.requestId, input.question.questions);
-          const body = card?.text ?? input.body;
-          const text = body.trim() === '' ? input.title : `${input.title}\n${body}`;
-          const dedupe =
-            input.question === undefined
-              ? `notify-away:${input.deliveryId}`
-              : `card:${input.entityId}:${input.question.requestId}`;
-          enqueueSend(
-            row.id,
-            {
-              chatKey: recipient.chatKey,
-              text,
-              ...(card !== undefined ? { buttons: card.buttons } : {}),
-            },
-            {
-              kind: 'imConnection',
-              id: row.id,
-              dedupe,
-              slot: dedupe,
-              deliveryId: input.deliveryId,
-              notice: {
-                subject,
-                type: input.type,
-                notificationId: input.notificationId,
-                snippet: input.body,
-              },
-              ...(input.question !== undefined
-                ? { requestId: input.question.requestId, owned: input.question.owned }
-                : {}),
-              defer: input.effects,
-            },
-          );
-          return { sent: true, connectionId: row.id };
+        const [target] = noticeTargets(input.teamId);
+        if (target === undefined) return { sent: false };
+        const subject =
+          input.subjectId === undefined ? `thread:${input.entityId}` : `todo:${input.subjectId}`;
+        if (
+          input.question === undefined &&
+          awaySubjectSeen(deps.db, subject, input.type, input.body)
+        ) {
+          return { sent: true, connectionId: target.connId };
         }
-        return { sent: false };
+        const card =
+          input.question === undefined
+            ? undefined
+            : questionCard(input.question.requestId, input.question.questions);
+        const body = card?.text ?? input.body;
+        const text = body.trim() === '' ? input.title : `${input.title}\n${body}`;
+        const dedupe =
+          input.question === undefined
+            ? `notify-away:${input.deliveryId}`
+            : `card:${input.entityId}:${input.question.requestId}`;
+        enqueueSend(
+          target.connId,
+          {
+            chatKey: target.chatKey,
+            text,
+            ...(card !== undefined ? { buttons: card.buttons } : {}),
+          },
+          {
+            kind: 'imConnection',
+            id: target.connId,
+            dedupe,
+            slot: dedupe,
+            deliveryId: input.deliveryId,
+            notice: {
+              subject,
+              type: input.type,
+              notificationId: input.notificationId,
+              snippet: input.body,
+            },
+            ...(input.question !== undefined
+              ? { requestId: input.question.requestId, owned: input.question.owned }
+              : {}),
+            defer: input.effects,
+          },
+        );
+        return { sent: true, connectionId: target.connId };
       },
     },
 

@@ -9,6 +9,7 @@ import {
   imPairingRequest,
   imTurnOrigin,
   memoryCorrection,
+  notification,
   step,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
@@ -16,6 +17,12 @@ import { CARD_ENDINGS, proposeAction } from '../src/services/action-proposals.js
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
 import { announceQuestion, createOrGetQuestion } from '../src/services/chief-questions.js';
 import { coordinatorInputs, releaseCoordinatorInput } from '../src/services/coordinator-inputs.js';
+import {
+  effectDedupeKey,
+  effectRegistry,
+  recordEffect,
+  runEffectRow,
+} from '../src/services/external-effects.js';
 import { createImService, type ImService } from '../src/services/im/core.js';
 import { ImSendError } from '../src/services/im/errors.js';
 import { setImRuntime } from '../src/services/im/runtime.js';
@@ -114,6 +121,10 @@ const wechatAdapterFake: ImAdapter = {
     return {
       send: async (msg) => {
         session.sendCount += 1;
+        if (session.onSend !== undefined) {
+          await session.onSend(msg);
+          return;
+        }
         if (session.failWith !== null) throw session.failWith;
         session.sent.push(msg);
       },
@@ -1906,5 +1917,228 @@ describe('one message per chat turn', () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(session.sent).toHaveLength(1);
+  });
+});
+
+describe('away notice delivery across channels', () => {
+  const seedNotice = (entityId: string, deliveryId: string) => {
+    const id = `${s.user.id}:${entityId}`;
+    s.db
+      .insert(notification)
+      .values({
+        id,
+        teamId: s.team.id,
+        userId: s.user.id,
+        type: 'build_review',
+        entityId,
+        entityRef: { title: '示例任务', projectId: null, seqNum: null },
+        agentName: 'Coordinator',
+        agentAvatarUrl: null,
+        snippet: '请审核',
+        readAt: null,
+        createdAt: nowMs(),
+        channels: ['in_app'],
+        deliveryId,
+        deliveryStatus: 'away',
+        deliveryTarget: null,
+        deliveryDueAt: null,
+      })
+      .run();
+    return id;
+  };
+
+  const readyConnections = async () => {
+    adapters.wechat = wechatAdapterFake;
+    const telegram = await service.createConnection(
+      s.team.id,
+      'telegram',
+      { botToken: 'tok-1' },
+      {
+        pairedSenders: [{ id: 'tg-user', name: null, chatKey: 'tg-chat', addedAt: nowMs() }],
+      },
+    );
+    const wechat = await service.createConnection(
+      s.team.id,
+      'wechat',
+      { token: 'wx-token', ilinkBotId: 'bot' },
+      {
+        pairedSenders: [{ id: 'wx-user', name: null, chatKey: 'wx-chat', addedAt: nowMs() }],
+      },
+    );
+    s.db
+      .update(imConnection)
+      .set({ status: 'ready', updatedAt: 2_000 })
+      .where(eq(imConnection.id, telegram.id))
+      .run();
+    s.db
+      .update(imConnection)
+      .set({ status: 'ready', updatedAt: 3_000 })
+      .where(eq(imConnection.id, wechat.id))
+      .run();
+    return { telegram, wechat };
+  };
+
+  test('a WeChat refusal hands the notice to the next ready channel', async () => {
+    const { telegram, wechat } = await readyConnections();
+    const wechatSession = wechatSessions[0];
+    if (wechatSession === undefined) throw new Error('expected a wechat session');
+    wechatSession.failWith = new ImSendError(
+      'permanent',
+      'WeChat could not prepare the reply (prepare failed)',
+      { reason: 'wechat-needs-inbound' },
+    );
+    const notificationId = seedNotice('todo-away-1', 'deliv-away-1');
+
+    const result = service.runtime.sendAwayNotice?.({
+      teamId: s.team.id,
+      entityId: 'todo-away-1',
+      type: 'build_review',
+      notificationId,
+      title: '任务「示例任务」等你审核',
+      body: '请审核',
+      href: '/app/todo/todo-away-1',
+      deliveryId: 'deliv-away-1',
+    });
+
+    expect(result?.sent).toBe(true);
+    await vi.waitFor(() => expect(sessions[0]?.sent).toHaveLength(1));
+    expect(wechatSession.sent).toHaveLength(0);
+    expect(sessions[0]?.sent[0]?.chatKey).toBe('tg-chat');
+    expect(sessions[0]?.sent[0]?.text).toContain('等你审核');
+    const connections = service.listConnections(s.team.id);
+    expect(connections.find((c) => c.id === wechat.id)?.lastSendErrorReason).toBe(
+      'wechat-needs-inbound',
+    );
+    expect(
+      s.db
+        .select({ deliveryTarget: notification.deliveryTarget })
+        .from(notification)
+        .where(eq(notification.id, notificationId))
+        .get()?.deliveryTarget,
+    ).toBe(`im:${telegram.id}`);
+
+    wechatSession.failWith = null;
+    const secondId = seedNotice('todo-away-2', 'deliv-away-2');
+    service.runtime.sendAwayNotice?.({
+      teamId: s.team.id,
+      entityId: 'todo-away-2',
+      type: 'build_review',
+      notificationId: secondId,
+      title: '任务「第二个任务」等你审核',
+      body: '请审核第二件事',
+      href: '/app/todo/todo-away-2',
+      deliveryId: 'deliv-away-2',
+    });
+    await vi.waitFor(() => expect(wechatSession.sent).toHaveLength(1));
+    expect(
+      service.listConnections(s.team.id).find((c) => c.id === wechat.id)?.lastSendErrorReason,
+    ).toBeNull();
+  });
+
+  test('reading the notice while the first channel refuses stops the second channel', async () => {
+    const { wechat } = await readyConnections();
+    const wechatSession = wechatSessions[0];
+    if (wechatSession === undefined) throw new Error('expected a wechat session');
+    const notificationId = seedNotice('todo-away-read', 'deliv-away-read');
+    wechatSession.onSend = async () => {
+      s.db
+        .update(notification)
+        .set({ readAt: nowMs() })
+        .where(eq(notification.id, notificationId))
+        .run();
+      throw new ImSendError('permanent', 'WeChat refused the reply (prepare failed)', {
+        reason: 'wechat-needs-inbound',
+      });
+    };
+
+    service.runtime.sendAwayNotice?.({
+      teamId: s.team.id,
+      entityId: 'todo-away-read',
+      type: 'build_review',
+      notificationId,
+      title: '任务「已读」等你审核',
+      body: '请审核已读',
+      href: '/app/todo/todo-away-read',
+      deliveryId: 'deliv-away-read',
+    });
+
+    await vi.waitFor(() => expect(wechatSession.sent).toHaveLength(0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sessions[0]?.sent).toHaveLength(0);
+    expect(wechat.id).not.toBe('');
+  });
+
+  test('a refused turn reply stays on its origin channel', async () => {
+    const { wechat } = await readyConnections();
+    const wechatSession = wechatSessions[0];
+    if (wechatSession === undefined) throw new Error('expected a wechat session');
+    wechatSession.failWith = new ImSendError(
+      'permanent',
+      'WeChat refused the reply (prepare failed)',
+      { reason: 'wechat-needs-inbound' },
+    );
+    const { row } = recordEffect(s.db, {
+      teamId: s.team.id,
+      scopeKind: 'imConnection',
+      scopeId: wechat.id,
+      kind: 'im-send',
+      dedupeKey: effectDedupeKey('im-send', 'turn-reply-1'),
+      payload: {
+        connId: wechat.id,
+        chatKey: 'wx-chat',
+        text: '本轮结果',
+        replyToMessageId: null,
+        buttons: null,
+        requestId: null,
+        owned: null,
+        deliveryId: null,
+        notice: null,
+      },
+    });
+    await runEffectRow(s.db, effectRegistry, row.id);
+
+    expect(wechatSession.sent).toHaveLength(0);
+    expect(sessions[0]?.sent).toHaveLength(0);
+  });
+
+  test('when every channel refuses, the effect fails and the reason stays on the record', async () => {
+    const { wechat } = await readyConnections();
+    const wechatSession = wechatSessions[0];
+    const telegramSession = sessions[0];
+    if (wechatSession === undefined || telegramSession === undefined) {
+      throw new Error('expected sessions');
+    }
+    wechatSession.failWith = new ImSendError(
+      'permanent',
+      'WeChat refused the reply (prepare failed)',
+      { reason: 'wechat-needs-inbound' },
+    );
+    telegramSession.failWith = new ImSendError('permanent', 'Telegram answered 403');
+
+    service.runtime.sendAwayNotice?.({
+      teamId: s.team.id,
+      entityId: 'todo-away-3',
+      type: 'build_review',
+      notificationId: seedNotice('todo-away-3', 'deliv-away-3'),
+      title: '任务「第三个任务」等你审核',
+      body: '请审核第三件事',
+      href: '/app/todo/todo-away-3',
+      deliveryId: 'deliv-away-3',
+    });
+
+    await vi.waitFor(() => {
+      const failed = s.db
+        .select({ id: externalEffect.id })
+        .from(externalEffect)
+        .where(and(eq(externalEffect.kind, 'im-send'), eq(externalEffect.state, 'failed')))
+        .get();
+      expect(failed).toBeDefined();
+    });
+    expect(wechatSession.sent).toHaveLength(0);
+    expect(telegramSession.sent).toHaveLength(0);
+    const connections = service.listConnections(s.team.id);
+    expect(connections.find((c) => c.id === wechat.id)?.lastSendErrorReason).toBe(
+      'wechat-needs-inbound',
+    );
   });
 });

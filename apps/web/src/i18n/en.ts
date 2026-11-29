@@ -2788,6 +2788,10 @@ export const EN: Record<string, string> = {
   重连: 'Reconnect',
   '重连失败，请重试。': 'Could not reconnect. Try again.',
   最近一次回复发送失败: 'Last reply failed to send',
+  '微信回复窗口已关闭：请在微信里给 Cairn 发一条消息，之后的提醒会恢复。':
+    'The WeChat reply window is closed. Send Cairn one message in WeChat and reminders work again.',
+  '{platform} 拒绝了这条消息，连接正常时重试即可。':
+    '{platform} refused this message. Retry once the connection is healthy.',
   '删除失败，请重试。': 'Could not delete it. Try again.',
   '连接失败，请重试。': 'Could not connect. Try again.',
   '请求配对 · {platform}': 'Pairing request · {platform}',

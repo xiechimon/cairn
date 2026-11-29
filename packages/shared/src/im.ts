@@ -28,6 +28,9 @@ export function imPlatformOfTranscriptRow(id: string): ImPlatform | null {
 export const IM_PAIRING_REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
 export type ImPairingRequestStatus = (typeof IM_PAIRING_REQUEST_STATUSES)[number];
 
+export const IM_SEND_FAILURE_REASONS = ['wechat-needs-inbound', 'platform-refused'] as const;
+export type ImSendFailureReason = (typeof IM_SEND_FAILURE_REASONS)[number];
+
 export const imPairedSenderSchema = z.object({
   id: z.string().min(1),
   name: z.string().nullable(),
@@ -44,6 +47,7 @@ export const imConnectionRecordSchema = z.object({
   statusDetail: z.string().nullable(),
   pairedSenders: z.array(imPairedSenderSchema),
   lastSendError: z.string().nullable(),
+  lastSendErrorReason: z.enum(IM_SEND_FAILURE_REASONS).nullable(),
   createdAt: z.number().int(),
 });
 export type ImConnectionRecord = z.infer<typeof imConnectionRecordSchema>;

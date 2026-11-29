@@ -16,6 +16,7 @@ import {
   schedule,
   step,
   todo,
+  user,
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import * as builds from '../src/services/builds.js';
@@ -1087,6 +1088,97 @@ describe('notify-once presence routing', () => {
       ).status,
     ).toBe(200);
     expect(isDesktopActive(s.db, s.user.id, nowMs())).toBe(true);
+  });
+
+  test('a legacy todoId/tabId presence body no longer suppresses anything', async () => {
+    const s = await setupWorld();
+    const { sent } = await setupImConnection(s);
+    const legacy = await postPresence(s, { todoId: s.todoId, tabId: 'legacy-tab' });
+    expect(legacy.status).toBe(400);
+
+    moveToReview(s.svc, s.todoId);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  test('an automation client never counts as a person at the screen', async () => {
+    const s = await setupWorld();
+    const { sent } = await setupImConnection(s);
+    const automation = await postPresence(s, {
+      clientId: 'playwright',
+      kind: 'web',
+      focused: true,
+      activeThreadId: null,
+      screenLocked: false,
+      systemIdleSec: 1,
+      canNotify: true,
+      seq: 1,
+      automation: true,
+    });
+    expect(automation.status).toBe(200);
+    expect(((await automation.json()) as { accepted: boolean }).accepted).toBe(false);
+
+    moveToReview(s.svc, s.todoId);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  test('a desktop app idle past the window gets the notice on the phone', async () => {
+    const s = await setupWorld();
+    const { sent } = await setupImConnection(s);
+    const lastActive = () =>
+      s.db.select({ at: user.lastDesktopActiveAt }).from(user).where(eq(user.id, s.user.id)).get()
+        ?.at ?? null;
+    const before = lastActive();
+    await postPresence(s, {
+      clientId: 'macbook-idle',
+      kind: 'desktop',
+      focused: true,
+      activeThreadId: s.todoId,
+      screenLocked: false,
+      systemIdleSec: 5_987,
+      canNotify: true,
+      seq: 1,
+    });
+    expect(lastActive()).toBe(before);
+
+    moveToReview(s.svc, s.todoId);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.msg.text).toContain('等你审核');
+  });
+
+  test('an automation client beside a real focused person leaves the person in charge', async () => {
+    const s = await setupWorld();
+    const { sent } = await setupImConnection(s);
+    await postPresence(s, {
+      clientId: 'playwright',
+      kind: 'web',
+      focused: true,
+      activeThreadId: null,
+      screenLocked: false,
+      systemIdleSec: 1,
+      canNotify: true,
+      seq: 1,
+      automation: true,
+    });
+    await postPresence(s, {
+      clientId: 'macbook',
+      kind: 'desktop',
+      focused: true,
+      activeThreadId: s.todoId,
+      screenLocked: false,
+      systemIdleSec: 3,
+      canNotify: true,
+      seq: 1,
+    });
+
+    moveToReview(s.svc, s.todoId);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const row = s.db
+      .select()
+      .from(notification)
+      .where(eq(notification.id, `${s.user.id}:${s.todoId}`))
+      .get();
+    expect(row?.deliveryStatus).toBe('read');
+    expect(sent).toHaveLength(0);
   });
 });
 

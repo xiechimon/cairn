@@ -23,7 +23,7 @@ import {
   setScheduleClockListener,
   updateNextRunAt,
 } from '../src/services/schedules.js';
-import { isViewingThread, recordThreadPresence } from '../src/services/thread-presence.js';
+import { isViewingThread, recordClientPresence } from '../src/services/thread-presence.js';
 import { setTodoPhase } from '../src/services/todos.js';
 import {
   bootServer,
@@ -265,7 +265,19 @@ describe('settle atomicity (effect-paths-audit rows 2 and 3)', () => {
       { ...s.svc, box: s.secretBox, reposDir: s.reposDir, attachmentsDir: s.attachmentsDir },
       { stepId: claim.id, machineId: 'fixture-clock', generation: 23 },
     );
-    recordThreadPresence(s.db, s.user.id, s.team.id, todoId, 'fixture-tab');
+    recordClientPresence(s.db, {
+      userId: s.user.id,
+      teamId: s.team.id,
+      clientId: 'fixture-tab',
+      kind: 'web',
+      focused: true,
+      activeThreadId: todoId,
+      screenLocked: false,
+      systemIdleSec: 1,
+      canNotify: true,
+      seq: 1,
+      automation: false,
+    });
     expect(isViewingThread(deps.db, s.user.id, s.team.id, `/app/todo/${todoId}`)).toBe(true);
     const scheduled = createSchedule(
       s.svc,

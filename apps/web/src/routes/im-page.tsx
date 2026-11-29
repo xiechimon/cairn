@@ -42,6 +42,7 @@ import { SLACK_APP_CREATE_URL } from '../lib/slack-app-manifest.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { PageShell } from '../pages/shell.js';
 import { IntegrationRow, ResourceRow, RowDesc, RowText, RowTitle } from '../resources/parts.js';
+import { imSendErrorText } from './im-send-error.js';
 
 export const IM_ROUTE = 'im-connections';
 
@@ -520,7 +521,10 @@ export function ImConnectionsPage() {
   const connectionRow = (conn: ImConnectionRecord) => {
     const failing =
       conn.status === 'degraded' || conn.status === 'expired' || conn.status === 'error';
-    const mappedSendError = conn.statusDetail === null && conn.lastSendError !== null;
+    const sendErrorText =
+      conn.statusDetail === null
+        ? imSendErrorText(conn, t, t(PLATFORM_COPY[conn.platform].name))
+        : null;
     const name = connectionName(conn);
     return (
       <IntegrationRow
@@ -537,11 +541,11 @@ export function ImConnectionsPage() {
             {conn.pairedSenders.length > 0 &&
               ` · ${t('已配对 {count} 个联系人', { count: conn.pairedSenders.length })}`}
             {conn.statusDetail !== null && ` · ${conn.statusDetail}`}
-            {mappedSendError && (
+            {sendErrorText !== null && (
               <>
                 {' · '}
                 <span className="text-destructive" title={conn.lastSendError ?? undefined}>
-                  {t('最近一次回复发送失败')}
+                  {sendErrorText}
                 </span>
               </>
             )}

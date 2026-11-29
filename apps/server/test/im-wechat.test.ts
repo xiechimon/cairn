@@ -350,6 +350,37 @@ describe('wechat adapter connect', () => {
     await stop();
   });
 
+  test('prepare failed marks the reply window as needing a new inbound message', async () => {
+    const { send, stop } = await connectWith({
+      notifystart: [{}],
+      getupdates: [{ msgs: [] }],
+      sendmessage: [{ ret: -2, errcode: 0, errmsg: 'prepare failed' }],
+    });
+    await expect(send({ chatKey: 'u1', text: 'hi' })).rejects.toSatisfy(
+      (error) =>
+        error instanceof ImSendError &&
+        error.kind === 'permanent' &&
+        error.reason === 'wechat-needs-inbound' &&
+        error.message.includes('prepare failed'),
+    );
+    await stop();
+  });
+
+  test('another sendmessage refusal keeps the platform text and a generic reason', async () => {
+    const { send, stop } = await connectWith({
+      notifystart: [{}],
+      getupdates: [{ msgs: [] }],
+      sendmessage: [{ ret: 7, errmsg: 'friend limit' }],
+    });
+    await expect(send({ chatKey: 'u1', text: 'hi' })).rejects.toSatisfy(
+      (error) =>
+        error instanceof ImSendError &&
+        error.reason === 'platform-refused' &&
+        error.message.includes('friend limit'),
+    );
+    await stop();
+  });
+
   test('SESSION_EXPIRED on getupdates ends polling with the expired status', async () => {
     const { calls, statuses, stop } = await connectWith({
       notifystart: [{}],

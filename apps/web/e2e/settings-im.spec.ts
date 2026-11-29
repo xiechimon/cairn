@@ -296,6 +296,17 @@ test('IM: ready connection menu triggers reconnect and maps lastSendError across
       lastSendError: 'raw socket closed',
       createdAt: 1,
     },
+    {
+      id: 'conn-wx',
+      platform: 'wechat',
+      accountLabel: 'wx-owner',
+      status: 'ready',
+      statusDetail: null,
+      pairedSenders: [],
+      lastSendError: 'WeChat could not prepare the reply (prepare failed)',
+      lastSendErrorReason: 'wechat-needs-inbound',
+      createdAt: 2,
+    },
   ];
   await page.route('**/api/teams/team-1/im/connections', (route) =>
     route.fulfill({ json: { connections } }),
@@ -326,6 +337,10 @@ test('IM: ready connection menu triggers reconnect and maps lastSendError across
   await expect(slRow).toContainText('Last reply failed to send');
   await expect(slRow).not.toContainText('raw socket closed');
   await expect(slRow.locator('[title="raw socket closed"]')).toBeVisible();
+
+  const wxRow = settings.getByTestId('im-connection-conn-wx');
+  await expect(wxRow).toContainText('The WeChat reply window is closed.');
+  await expect(wxRow.locator('[title="WeChat could not prepare the reply (prepare failed)"]')).toBeVisible();
 
   await tgRow.getByRole('button', { name: '@cairn_home_bot menu' }).click();
   await page.getByTestId('im-reconnect-menu-conn-tg').click();

@@ -452,24 +452,37 @@ test.each([
   expect(payload.notification.title).toBe(title);
 });
 
+const viewingPresence = (activeThreadId: string, clientId: string) => ({
+  clientId,
+  kind: 'web' as const,
+  focused: true,
+  activeThreadId,
+  screenLocked: false,
+  systemIdleSec: 0,
+  canNotify: true,
+  seq: 1,
+});
+
 describe('thread viewing presence', () => {
-  test.each([0, 59_999, 60_000] as const)(
-    'presence age %d suppresses only the viewed thread before expiry',
+  test.each([0, 74_999, 75_000] as const)(
+    'presence age %d suppresses every push while a person is present',
     async (age) => {
       const s = world();
       const base = Date.now();
       vi.spyOn(Date, 'now').mockReturnValue(base);
-      const response = await req(s.app, 'POST', `/api/teams/${s.team.id}/presence`, {
-        todoId: s.record.id,
-        tabId: 'tab-a',
-      });
+      const response = await req(
+        s.app,
+        'POST',
+        `/api/teams/${s.team.id}/presence`,
+        viewingPresence(s.record.id, 'tab-a'),
+      );
       expect(response.status).toBe(200);
       vi.spyOn(Date, 'now').mockReturnValue(base + age);
       const send = vi
         .spyOn(webpush, 'sendNotification')
         .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
       setTodoPhase(s.svc, s.record.id, 'review');
-      expect(send).toHaveBeenCalledTimes(age < 60_000 ? 0 : 1);
+      expect(send).toHaveBeenCalledTimes(age < 75_000 ? 0 : 1);
       const other = createTodo(s.svc, {
         teamId: s.team.id,
         projectId: 'project',
@@ -495,16 +508,26 @@ describe('thread viewing presence', () => {
         .run();
       send.mockClear();
       setTodoPhase(s.svc, other.id, 'review');
-      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledTimes(age < 75_000 ? 0 : 1);
     },
   );
 
-  test('clearing a viewed thread immediately restores pushes and preserves other thread presence', async () => {
+  test('clearing the only viewer immediately restores pushes', async () => {
     const s = world();
-    const other = createTodo(s.svc, {
+    const path = `/api/teams/${s.team.id}/presence`;
+    expect((await req(s.app, 'POST', path, viewingPresence(s.record.id, 'tab-a'))).status).toBe(
+      200,
+    );
+    const send = vi
+      .spyOn(webpush, 'sendNotification')
+      .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
+    setTodoPhase(s.svc, s.record.id, 'review');
+    expect(send).toHaveBeenCalledTimes(0);
+    expect((await req(s.app, 'DELETE', path, { clientId: 'tab-a' })).status).toBe(200);
+    const next = createTodo(s.svc, {
       teamId: s.team.id,
       projectId: 'project',
-      title: 'Other visible thread',
+      title: 'Next thread',
       spec: '',
       createdBy: s.user.id,
       ownerId: s.user.id,
@@ -512,8 +535,8 @@ describe('thread viewing presence', () => {
     s.db
       .insert(build)
       .values({
-        id: 'other-build',
-        todoId: other.id,
+        id: 'next-build',
+        todoId: next.id,
         triggerSource: 'user',
         withPlan: false,
         createdAt: Date.now(),
@@ -521,51 +544,33 @@ describe('thread viewing presence', () => {
       .run();
     s.db
       .update(todo)
-      .set({ phase: 'building', latestBuildId: 'other-build' })
-      .where(eq(todo.id, other.id))
+      .set({ phase: 'building', latestBuildId: 'next-build' })
+      .where(eq(todo.id, next.id))
       .run();
-    const path = `/api/teams/${s.team.id}/presence`;
-    for (const todoId of [s.record.id, other.id])
-      expect((await req(s.app, 'POST', path, { todoId, tabId: 'tab-a' })).status).toBe(200);
-    expect((await req(s.app, 'DELETE', path, { todoId: s.record.id, tabId: 'tab-a' })).status).toBe(
-      200,
-    );
-    const send = vi
-      .spyOn(webpush, 'sendNotification')
-      .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-    setTodoPhase(s.svc, s.record.id, 'review');
-    expect(send).toHaveBeenCalledTimes(1);
-    setTodoPhase(s.svc, other.id, 'review');
+    setTodoPhase(s.svc, next.id, 'review');
     expect(send).toHaveBeenCalledTimes(1);
     expect(
-      (
-        await req(s.app, 'DELETE', '/api/teams/other/presence', {
-          todoId: other.id,
-          tabId: 'tab-a',
-        })
-      ).status,
+      (await req(s.app, 'DELETE', '/api/teams/other/presence', { clientId: 'tab-a' })).status,
     ).toBe(404);
   });
 
   test('rejects invalid presence bodies and foreign teams or threads', async () => {
     const s = world();
-    for (const body of [{}, { todoId: '' }, { todoId: 7 }]) {
+    for (const body of [{}, { clientId: '' }, { clientId: 7 }]) {
       expect((await req(s.app, 'POST', `/api/teams/${s.team.id}/presence`, body)).status).toBe(400);
     }
     expect(
-      (
-        await req(s.app, 'POST', '/api/teams/other/presence', {
-          todoId: s.record.id,
-          tabId: 'tab-a',
-        })
-      ).status,
+      (await req(s.app, 'POST', '/api/teams/other/presence', viewingPresence(s.record.id, 'tab-a')))
+        .status,
     ).toBe(404);
     expect(
       (
-        await req(s.app, 'POST', `/api/teams/${s.team.id}/presence`, {
-          todoId: 'missing',
-          tabId: 'tab-a',
-        })
+        await req(
+          s.app,
+          'POST',
+          `/api/teams/${s.team.id}/presence`,
+          viewingPresence('missing', 'tab-a'),
+        )
       ).status,
     ).toBe(404);
   });
@@ -574,19 +579,17 @@ describe('thread viewing presence', () => {
 test('clearing one tab retains suppression for another tab viewing the same thread', async () => {
   const s = world();
   const path = `/api/teams/${s.team.id}/presence`;
-  for (const tabId of ['first', 'second'])
-    expect((await req(s.app, 'POST', path, { todoId: s.record.id, tabId })).status).toBe(200);
-  expect((await req(s.app, 'DELETE', path, { todoId: s.record.id, tabId: 'first' })).status).toBe(
-    200,
-  );
+  for (const clientId of ['first', 'second'])
+    expect((await req(s.app, 'POST', path, viewingPresence(s.record.id, clientId))).status).toBe(
+      200,
+    );
+  expect((await req(s.app, 'DELETE', path, { clientId: 'first' })).status).toBe(200);
   const send = vi
     .spyOn(webpush, 'sendNotification')
     .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
   setTodoPhase(s.svc, s.record.id, 'review');
   expect(send).not.toHaveBeenCalled();
-  expect((await req(s.app, 'DELETE', path, { todoId: s.record.id, tabId: 'second' })).status).toBe(
-    200,
-  );
+  expect((await req(s.app, 'DELETE', path, { clientId: 'second' })).status).toBe(200);
   setTodoPhase(s.svc, s.record.id, 'planning');
   setTodoPhase(s.svc, s.record.id, 'confirm');
   expect(send).toHaveBeenCalledTimes(1);

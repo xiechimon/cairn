@@ -1,20 +1,28 @@
+import type { ImSendFailureReason } from '@cairn/shared';
+
 export type ImSendErrorKind = 'permanent' | 'drop' | 'retry';
 
 export class ImSendError extends Error {
   readonly kind: ImSendErrorKind;
   readonly retryAfterMs: number | undefined;
   readonly authExpired: boolean;
+  readonly reason: ImSendFailureReason | null;
 
   constructor(
     kind: ImSendErrorKind,
     message: string,
-    opts: { retryAfterMs?: number; authExpired?: boolean } = {},
+    opts: {
+      retryAfterMs?: number;
+      authExpired?: boolean;
+      reason?: ImSendFailureReason;
+    } = {},
   ) {
     super(message);
     this.name = 'ImSendError';
     this.kind = kind;
     this.retryAfterMs = opts.retryAfterMs;
     this.authExpired = opts.authExpired ?? false;
+    this.reason = opts.reason ?? null;
   }
 }
 
