@@ -58,6 +58,7 @@ describe('the settle wake asks for a short human result, not a work log', () => 
     expect(prompt).toContain(`provenance=watch:${todoId}`);
     expect(prompt).toContain('1–2 句');
     expect(prompt).toContain('先说结果');
+    expect(prompt).toContain('第一句用上面这个任务链接点名是哪个任务');
     expect(prompt).not.toContain('2–4 行');
     expect(prompt).toContain('不写文件名、分支、commit、测试数量');
     expect(prompt).toContain('done 本身不代表分支或 PR 已合并');

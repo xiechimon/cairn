@@ -2,15 +2,17 @@ import { expect, test } from '@playwright/test';
 
 const QUOTA = '/app?scenario=quota-wait';
 
-test('home banner names the relay lane and the event type', async ({ page }) => {
+test('the quota notice above the composer names the relay lane and the event type', async ({ page }) => {
   await page.goto(QUOTA);
   const banner = page.locator('[data-quota-banner]');
 
   await expect(banner).toBeVisible();
+  await expect(page.locator('[data-home-banner] [data-quota-banner]')).toHaveCount(0);
+  await expect(page.locator('[data-quota-banner] + [data-testid="chief-composer-block"]')).toHaveCount(1);
   await expect(banner).toContainText('Relay 186');
   await expect(banner).toContainText('额度空');
-
-  await expect(banner).toContainText(
+  await expect(banner.getByTestId('info-tip')).toHaveAttribute(
+    'aria-label',
     /等待额度 · glm-5\.3 · (\d{1,2}月\d{1,2}日 )?\d{2}:\d{2} 恢复/,
   );
 });

@@ -1,6 +1,4 @@
-import { cn } from 'cn';
-import { X } from 'lucide-react';
-import { createContext, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import {
   type TurnErrorCopy,
@@ -10,7 +8,12 @@ import {
 } from '../api/mappers.js';
 import { canUpdateDesktop, updateDesktopNow } from '../board/desktop-update.js';
 import { PANE_PARAM } from '../board/work-panel.js';
-import { type NoticeDetail, NoticeLine } from '../components/chat/notice-line.js';
+import {
+  NOTICE_ACTION_CLS,
+  NOTICE_ROW_TEXT_CLS,
+  type NoticeDetail,
+  NoticeLine,
+} from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
 import { Spinner } from '../components/ui/spinner.js';
 import type { QueueWait } from '../fixtures/records.js';
@@ -79,78 +82,6 @@ export function failureCardNotice(error: TurnErrorFacts, t: TFunc) {
 
 export const CardFailureContext = createContext<string | null>(null);
 
-function NoticeCard({
-  testId,
-  kind,
-  tone,
-  title,
-  why,
-  className,
-  onDismiss,
-  detail,
-  detailTestId,
-  children,
-}: {
-  testId: string;
-  kind: string;
-  tone: 'fail' | 'wait';
-  title: string;
-  why: string;
-  className: string;
-  onDismiss: () => void;
-  detail?: { lines: string[]; raw: string } | undefined;
-  detailTestId?: string | undefined;
-  children: ReactNode;
-}) {
-  const { t } = useI18n();
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape') return;
-    event.stopPropagation();
-    onDismiss();
-  };
-  return (
-    <div
-      role="status"
-      aria-live={tone === 'fail' ? 'assertive' : 'polite'}
-      data-testid={testId}
-      data-kind={kind}
-      onKeyDown={onKeyDown}
-      className={cn(className, 'flex-col items-stretch')}
-    >
-      <NoticeLine
-        layout="plain"
-        className="flex-wrap"
-        contentClassName="flex-1 basis-72"
-        tone={tone === 'fail' ? 'danger' : 'waiting'}
-        waiting={tone === 'wait'}
-        detail={detail}
-        detailTestId={detailTestId}
-        label={
-          <>
-            <b className="font-semibold text-foreground">{title}</b> <span>{why}</span>
-          </>
-        }
-        actions={
-          <>
-            {children}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t('收起')}
-              title={t('收起')}
-              data-testid={`${testId}-dismiss`}
-              className="size-6 text-content-tertiary pointer-coarse:size-11"
-              onClick={onDismiss}
-            >
-              <X />
-            </Button>
-          </>
-        }
-      />
-    </div>
-  );
-}
-
 export function TurnFailureCard({
   error,
   runId,
@@ -174,59 +105,80 @@ export function TurnFailureCard({
       : (action !== 'retry' && action !== 'continue') || onRetry !== undefined,
   );
   return (
-    <NoticeCard
-      testId="chief-turn-error-card"
-      kind={notice.kind}
-      tone="fail"
-      title={notice.title}
-      why={notice.why}
+    <div
+      role="status"
+      aria-live="assertive"
+      data-testid="chief-turn-error-card"
+      data-kind={notice.kind}
       className={className}
-      onDismiss={onDismiss}
-      detail={notice.detail}
-      detailTestId="chief-turn-error-raw"
+      onKeyDown={(event: KeyboardEvent) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        onDismiss();
+      }}
     >
-      <span className="flex min-w-0 flex-wrap items-center gap-2">
-        {actions.map((action, n) => {
-          const href = actionHref(action, error);
-          const label = t(ACTION_LABELS[action], notice.vars);
-          const variant = n === 0 ? 'default' : 'outline';
-          const pending = retrying && action === 'retry';
-          return href === null ? (
-            <Button
-              key={action}
-              size="sm"
-              variant={variant}
-              className="pointer-coarse:h-11"
-              data-testid={action === 'update' ? 'chief-turn-update' : 'chief-turn-retry'}
-              data-pending={pending ? 'true' : undefined}
-              aria-busy={pending || undefined}
-              disabled={pending}
-              onClick={action === 'update' ? () => void updateDesktopNow() : onRetry}
-            >
-              {pending ? (
-                <>
-                  <Spinner className="size-3.5" />
-                  {t('重试中…')}
-                </>
+      <NoticeLine
+        layout="plain"
+        tone="danger"
+        className="flex-wrap gap-y-1"
+        contentClassName="flex-none"
+        label={notice.title}
+        info={notice.why}
+        detail={runId === null ? notice.detail : undefined}
+        detailTestId="chief-turn-error-raw"
+        actions={
+          <>
+            {actions.map((action, n) => {
+              const href = actionHref(action, error);
+              const label = t(ACTION_LABELS[action], notice.vars);
+              const pending = retrying && action === 'retry';
+              const look =
+                n === 0
+                  ? {
+                      variant: 'default' as const,
+                      className: 'h-6 flex-none px-2 pointer-coarse:h-11',
+                    }
+                  : { variant: 'ghost' as const, className: NOTICE_ACTION_CLS };
+              return href === null ? (
+                <Button
+                  key={action}
+                  size="sm"
+                  {...look}
+                  data-testid={action === 'update' ? 'chief-turn-update' : 'chief-turn-retry'}
+                  data-pending={pending ? 'true' : undefined}
+                  aria-busy={pending || undefined}
+                  disabled={pending}
+                  onClick={action === 'update' ? () => void updateDesktopNow() : onRetry}
+                >
+                  {pending ? (
+                    <>
+                      <Spinner className="size-3.5" />
+                      {t('重试中…')}
+                    </>
+                  ) : (
+                    label
+                  )}
+                </Button>
               ) : (
-                label
-              )}
-            </Button>
-          ) : (
+                <Button key={action} size="sm" {...look} render={<Link to={href} />}>
+                  {label}
+                </Button>
+              );
+            })}
+            {runId !== null && <RunTraceLink runId={runId} />}
             <Button
-              key={action}
+              variant="ghost"
               size="sm"
-              variant={variant}
-              className="pointer-coarse:h-11"
-              render={<Link to={href} />}
+              data-testid="chief-turn-error-card-dismiss"
+              className={NOTICE_ACTION_CLS}
+              onClick={onDismiss}
             >
-              {label}
+              {t('收起')}
             </Button>
-          );
-        })}
-        {runId !== null && <RunTraceLink runId={runId} />}
-      </span>
-    </NoticeCard>
+          </>
+        }
+      />
+    </div>
   );
 }
 
@@ -263,38 +215,63 @@ export function QueueWaitCard({
             '这一步要在执行机上运行，但它当前离线。确认电脑已开机、Cairn 正在运行，执行机上线后本轮会自动继续。',
           );
   return (
-    <NoticeCard
-      testId="chief-queue-wait-card"
-      kind={wait.kind}
-      tone="wait"
-      title={title}
-      why={why}
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="chief-queue-wait-card"
+      data-kind={wait.kind}
       className={className}
-      onDismiss={onDismiss}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        onDismiss();
+      }}
     >
-      <span className="flex min-w-0 flex-wrap items-center gap-2">
-        {canSwitch && wait.stepId !== undefined && (
-          <Button
-            size="sm"
-            disabled={switching}
-            className="pointer-coarse:h-11"
-            data-testid="chief-queue-switch-machine"
-            onClick={() => {
-              if (wait.stepId !== undefined) onSwitchMachine(wait.stepId, primaryAlt.machineId);
-            }}
-          >
-            {t('改在 {machine} 继续', { machine: primaryAlt.name })}
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant={canSwitch ? 'outline' : 'default'}
-          className="pointer-coarse:h-11"
-          render={<Link to={computer ? `/app?${PANE_PARAM}=machines` : settingsHref('machines')} />}
-        >
-          {computer ? t('打开电脑') : t('查看执行机')}
-        </Button>
-      </span>
-    </NoticeCard>
+      <NoticeLine
+        layout="plain"
+        tone="waiting"
+        icon={null}
+        contentClassName={NOTICE_ROW_TEXT_CLS}
+        label={`${title} · ${computer ? t('就绪后自动继续') : t('上线后自动继续')}`}
+        info={why}
+        actions={
+          <>
+            {canSwitch && wait.stepId !== undefined && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={switching}
+                className={NOTICE_ACTION_CLS}
+                data-testid="chief-queue-switch-machine"
+                onClick={() => {
+                  if (wait.stepId !== undefined) onSwitchMachine(wait.stepId, primaryAlt.machineId);
+                }}
+              >
+                {t('改在 {machine} 继续', { machine: primaryAlt.name })}
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className={NOTICE_ACTION_CLS}
+              render={
+                <Link to={computer ? `/app?${PANE_PARAM}=machines` : settingsHref('machines')} />
+              }
+            >
+              {computer ? t('打开电脑') : t('查看执行机')}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="chief-queue-wait-card-dismiss"
+              className={NOTICE_ACTION_CLS}
+              onClick={onDismiss}
+            >
+              {t('收起')}
+            </Button>
+          </>
+        }
+      />
+    </div>
   );
 }

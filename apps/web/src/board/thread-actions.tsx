@@ -210,7 +210,7 @@ export function useThreadActions({
           <ChiefOutageBanner
             outage={coordinatorOutage}
             onSettings={() => navigate(COORDINATOR_ROUTING_HREF)}
-            className="mx-auto mb-3 flex w-[calc(100%-2rem)] max-w-(--chat-max-w) flex-none items-start gap-2.5 rounded-(--radius-card) bg-card px-3 py-2.5 text-meta leading-5 text-(--text-secondary) inset-ring-1 inset-ring-border"
+            className="mx-auto mb-3 w-[calc(100%-2rem)] max-w-(--chat-max-w) flex-none"
           />
         )}
         {!(kind === 'start' && coordinatorOutage !== null && orchestrationQueued) && (

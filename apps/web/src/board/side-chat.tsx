@@ -48,9 +48,8 @@ import { baseName, dirName } from '../lib/path-name.js';
 import { useServerDraft } from '../overlay/use-server-draft.js';
 import { DoubaoQrLoginCard } from '../resources/doubao-qr-login.js';
 import { MACHINES_HREF } from '../resources/hrefs.js';
-import { RunTraceView } from '../runs/run-trace.js';
-import { closesTraceOnEscape, traceEscapeContext, useTraceNav } from '../runs/trace-nav.js';
-import { TraceTabs } from '../runs/trace-tabs.js';
+import { RunTraceDialog } from '../runs/run-trace.js';
+import { useTraceNav } from '../runs/trace-nav.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { inlineArtifactKey, registerInlineArtifact } from './artifact/inline-artifact.js';
 import { type EngineRunView, engineTranscript, engineUsageSummary } from './engine-run.js';
@@ -837,10 +836,7 @@ export function SideChat({
 
   useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (trace.tracing) {
-        if (closesTraceOnEscape(traceEscapeContext(event))) trace.close();
-        return;
-      }
+      if (trace.tracing) return;
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (document.querySelector(OPEN_SURFACE) !== null) return;
       if (showsSubView) setView('chat');
@@ -998,57 +994,44 @@ function ReadyThread({
           updates={updates}
         />
       </Head>
-      {effectiveView === 'chat' && (
-        <div className="flex flex-none items-center px-4 pb-2">
-          <TraceTabs tracing={tracing} onChange={(next) => (next ? trace.open() : trace.close())} />
-        </div>
-      )}
-      {tracing ? (
-        <RunTraceView
-          scope={{ kind: 'task', todoId: todo.id }}
-          runId={trace.runId}
-          stepId={trace.stepId}
-          onSelect={trace.select}
-        />
-      ) : (
-        <ThreadBody
-          chat={chat}
-          todo={todo}
-          actions={actions}
-          view={effectiveView}
-          changesOpen={changesOpen}
-          onChangesOpen={onChangesOpen}
-          origin={origin}
-          onJumpToOrigin={jumpToOrigin}
-          onClose={onClose}
-          engine={engine}
-          pr={
-            prs.status === 'error' || (prs.status === 'success' && prRows.length > 0) ? (
-              <ThreadPrPanel
-                status={prs.status}
-                rows={prRows}
-                onViewChanges={openChanges}
-                onRetry={() => void prs.refetch()}
-              />
-            ) : null
-          }
-          usage={
-            engine !== undefined ||
-            (usage.hasRuns && threadUsageShown(usage.summary, usage.state)) ||
-            contextPercentOf(usage.context) !== null
-              ? {
-                  summary:
-                    engine === undefined
-                      ? usage.summary
-                      : engineUsageSummary(usage.summary, engine.run),
-                  state: usage.state,
-                  onRetry: usage.retry,
-                  context: usage.context,
-                }
-              : null
-          }
-        />
-      )}
+      {tracing && <RunTraceDialog scope={{ kind: 'task', todoId: todo.id }} nav={trace} />}
+      <ThreadBody
+        chat={chat}
+        todo={todo}
+        actions={actions}
+        view={effectiveView}
+        changesOpen={changesOpen}
+        onChangesOpen={onChangesOpen}
+        origin={origin}
+        onJumpToOrigin={jumpToOrigin}
+        onClose={onClose}
+        engine={engine}
+        pr={
+          prs.status === 'error' || (prs.status === 'success' && prRows.length > 0) ? (
+            <ThreadPrPanel
+              status={prs.status}
+              rows={prRows}
+              onViewChanges={openChanges}
+              onRetry={() => void prs.refetch()}
+            />
+          ) : null
+        }
+        usage={
+          engine !== undefined ||
+          (usage.hasRuns && threadUsageShown(usage.summary, usage.state)) ||
+          contextPercentOf(usage.context) !== null
+            ? {
+                summary:
+                  engine === undefined
+                    ? usage.summary
+                    : engineUsageSummary(usage.summary, engine.run),
+                state: usage.state,
+                onRetry: usage.retry,
+                context: usage.context,
+              }
+            : null
+        }
+      />
     </>
   );
 }

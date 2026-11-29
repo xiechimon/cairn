@@ -11,6 +11,7 @@ import {
 import { useI18n } from '../../i18n/provider.js';
 import { useCopyWithToast } from '../copy-icon-button.js';
 import { Disclosure } from '../disclosure.js';
+import { InfoTip } from '../info-tip.js';
 import { Button } from '../ui/button.js';
 import { DialogShell } from '../ui/dialog-shell.js';
 import { Marker, MarkerContent, MarkerIcon } from '../ui/marker.js';
@@ -107,6 +108,11 @@ const DEFAULT_ICON: Record<NoticeTone, ComponentType<SVGProps<SVGSVGElement>> | 
   danger: CircleAlert,
 };
 
+export const NOTICE_ROW_TEXT_CLS = 'truncate';
+
+export const NOTICE_ACTION_CLS =
+  'h-6 flex-none px-1.5 font-normal text-content-secondary hover:text-foreground pointer-coarse:h-11';
+
 export const NOTICE_LINE_PLAIN_CLS =
   'flex min-h-6 min-w-0 items-center gap-2 text-left font-sans text-meta tabular-nums text-(--text-tertiary)';
 
@@ -116,6 +122,7 @@ export function NoticeLine({
   testId,
   detail,
   detailTestId,
+  info,
   onKeyDown,
   tone = 'neutral',
   layout = 'separator',
@@ -131,6 +138,7 @@ export function NoticeLine({
   testId?: string | undefined;
   detail?: NoticeDetail | undefined;
   detailTestId?: string | undefined;
+  info?: string | undefined;
   onKeyDown?: ComponentProps<'div'>['onKeyDown'] | undefined;
   tone?: NoticeTone;
   layout?: 'plain' | 'separator';
@@ -153,6 +161,7 @@ export function NoticeLine({
       className="h-6 flex-none text-meta hover:text-foreground"
     />
   );
+  const infoTip = info !== undefined && <InfoTip info={info} />;
   const body =
     layout === 'separator' ? (
       <Marker
@@ -177,6 +186,7 @@ export function NoticeLine({
         >
           {label ?? children}
         </MarkerContent>
+        {infoTip}
         {detailToggle}
         {actions}
       </Marker>
@@ -196,6 +206,7 @@ export function NoticeLine({
         >
           {label ?? children}
         </span>
+        {infoTip}
         {detailToggle}
         {actions}
       </div>

@@ -69,6 +69,7 @@ interface State {
   messages: Row[];
   bodies?: unknown[];
   todoQuota?: Record<string, unknown> | null;
+  claudeSubscriptions?: unknown[];
   turnQueue?: {
     stepId?: string;
     position: number;
@@ -181,6 +182,7 @@ async function mockLive(page: Page, state: State) {
       return json({ presets: [], providers: [{ id: 'p-ready', providerId: 'r3-gw', label: 'r3-gw' }] });
     }
     if (p === '/api/teams/t1/routing-settings') return json({ rules: [], policies: [] });
+    if (p === '/api/teams/t1/claude-subscriptions') return json(state.claudeSubscriptions ?? []);
     return json([]);
   });
   return calls;
@@ -223,8 +225,10 @@ test.describe('chief unavailable (T4)', () => {
     const home = page.getByTestId('home-c');
     const banner = home.getByTestId('chief-outage');
     await expect(banner).toContainText('Coordinator 暂时不可用');
-    await expect(banner).toContainText('relay-a/claude-opus');
-    await expect(banner).toContainText('任务照常运行');
+    await expect(banner.getByTestId('info-tip')).toHaveAttribute(
+      'aria-label',
+      /relay-a\/claude-opus.*任务照常运行/,
+    );
     await expect(banner.getByRole('button', { name: '给 Coordinator 换模型' })).toBeVisible();
     const held = home.getByTestId('chief-queued-message');
     await expect(held).toHaveCount(2);
@@ -301,23 +305,18 @@ test.describe('chief unavailable (T4)', () => {
     await expect(home.getByTestId('chief-queued-message')).toHaveCount(1);
   });
 
-  test('phone width: the banner collapses to one line with `详情`', async ({ page }) => {
+  test('phone width: the banner is one line with the reason behind an info tip', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockLive(page, outageState());
     await page.goto('/app');
     const banner = page.getByTestId('chief-outage');
-    const details = banner.getByRole('button', { name: '详情' });
-    await expect(details).toBeVisible();
-    await expect(banner.getByText('任务照常运行', { exact: false })).toBeHidden();
+    await expect(banner.getByTestId('info-tip')).toBeVisible();
+    await expect(banner.getByText('任务照常运行', { exact: false })).toHaveCount(0);
     const collapsed = await banner.boundingBox();
-    expect(collapsed?.height ?? 0).toBeLessThan(72);
+    expect(collapsed?.height ?? 0).toBeLessThan(48);
     await evidenceShot(page, 'outage-phone.png');
-    await details.click();
-    await expect(banner.getByText('任务照常运行', { exact: false })).toBeVisible();
-    await expect(banner.getByRole('button', { name: '收起' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
+    await banner.getByTestId('info-tip').click();
+    await expect(page.locator('[data-slot="tooltip-content"]')).toContainText('任务照常运行');
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(width).toBeLessThanOrEqual(390);
   });
@@ -756,7 +755,7 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     });
     await page.goto('/app');
     const home = page.getByTestId('home-c');
-    await expect(home.getByTestId('chief-stopped')).toHaveText('已停止，没有建任务。看轨迹');
+    await expect(home.getByTestId('chief-stopped')).toHaveText('已停止，没有建任务。详情');
     await expect(home.getByTestId('chief-stopped')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(home.getByRole('alert')).toHaveCount(0);
     await expect(home.getByRole('button', { name: '发送' })).toBeVisible();
@@ -943,7 +942,36 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
 });
 
 test.describe('the floating status mark and the home banner', () => {
-  test('a working mark sits below the quota banner instead of inking over its text', async ({
+  test('a working mark sits below the login banner instead of inking over its text', async ({
+    page,
+  }) => {
+    await mockLive(page, {
+      activeRun: { phase: 'chief' },
+      pending: [],
+      fallbackModel: null,
+      outage: null,
+      messages: [FIRST],
+      claudeSubscriptions: [
+        { id: 'sub-1', label: 'subscription-1', expiresAt: Date.now() - 3_600_000, createdAt: 1 },
+      ],
+    });
+    await page.goto('/app');
+    const home = page.getByTestId('home-c');
+    const banner = home.locator('[data-home-banner]');
+    await expect(banner.getByTestId('claude-login-banner')).toBeVisible();
+    const pill = home.getByTestId('chief-status-pill');
+    await expect(pill).not.toHaveText('');
+    await evidenceShot(page, 'mark-below-banner.png');
+    const bannerBox = await banner.boundingBox();
+    expect(bannerBox).not.toBeNull();
+    for (const testId of ['chief-status-pill', 'chief-status-mark']) {
+      const markBox = await home.getByTestId(testId).boundingBox();
+      expect(markBox).not.toBeNull();
+      expect(markBox!.y).toBeGreaterThanOrEqual(bannerBox!.y + bannerBox!.height - 1);
+    }
+  });
+
+  test('the task quota wait sits above the composer, clear of the working mark', async ({
     page,
   }) => {
     await mockLive(page, {
@@ -963,17 +991,17 @@ test.describe('the floating status mark and the home banner', () => {
     });
     await page.goto('/app');
     const home = page.getByTestId('home-c');
-    const banner = home.locator('[data-quota-banner]');
-    await expect(banner).toContainText('1 个任务挂起等额度');
-    const pill = home.getByTestId('chief-status-pill');
-    await expect(pill).not.toHaveText('');
-    await evidenceShot(page, 'mark-below-banner.png');
-    const bannerBox = await banner.boundingBox();
-    expect(bannerBox).not.toBeNull();
+    const notice = home.locator('[data-quota-banner]');
+    await expect(notice).toContainText('1 个任务挂起等额度');
+    await expect(home.getByTestId('chief-status-pill')).not.toHaveText('');
+    const noticeBox = await notice.boundingBox();
+    const composerBox = await home.getByTestId('chief-composer-input').boundingBox();
+    expect(noticeBox).not.toBeNull();
+    expect(noticeBox!.y + noticeBox!.height).toBeLessThanOrEqual(composerBox!.y);
     for (const testId of ['chief-status-pill', 'chief-status-mark']) {
       const markBox = await home.getByTestId(testId).boundingBox();
       expect(markBox).not.toBeNull();
-      expect(markBox!.y).toBeGreaterThanOrEqual(bannerBox!.y + bannerBox!.height - 1);
+      expect(markBox!.y + markBox!.height).toBeLessThanOrEqual(noticeBox!.y);
     }
   });
 });

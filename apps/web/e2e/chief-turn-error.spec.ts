@@ -59,7 +59,7 @@ test('the card carries the latest failure alone; older failures stay expandable 
   const stream = page.getByTestId('chief-stream');
   const markers = page.getByTestId('chief-turn-error');
   await expect(markers).toHaveText(['未完成详情']);
-  const olderDetail = markers.getByRole('button', { name: '详情' });
+  const olderDetail = markers.getByRole('button', { name: '详情', exact: true });
   await expect(olderDetail).toHaveCount(1);
   await expect(stream).not.toContainText('Request timed out');
   await expect(stream).not.toContainText('被打断');
@@ -71,12 +71,12 @@ test('the card carries the latest failure alone; older failures stay expandable 
   const card = page.getByTestId('chief-turn-error-card');
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('模型响应超时');
-  await expect(card).toContainText('DeepSeek V4.1 Flash（WorkBuddy）3 分钟没有响应');
+  await expect(card.getByTestId('info-tip')).toHaveAttribute('aria-label', /DeepSeek V4\.1 Flash（WorkBuddy）3 分钟没有响应/);
   await expect(card.getByRole('link', { name: '换 Coordinator 模型' })).toHaveAttribute(
     'href',
     /\/app\/settings\/routing#route-coordinator/,
   );
-  await card.getByRole('button', { name: '详情' }).click();
+  await card.getByRole('button', { name: '详情', exact: true }).click();
   await expect(card.getByTestId('chief-turn-error-raw')).toContainText('Request timed out.');
   await card.getByTestId('chief-turn-retry').click();
   await expect.poll(() => rewound).toEqual(['m3']);
@@ -118,6 +118,70 @@ test('pressing Retry shows its pending state and the new working row before the 
   await expect(card).toHaveCount(0);
 });
 
+test('a failed turn is one quiet row whose Details opens the run log at that turn', async ({
+  page,
+}) => {
+  const run = {
+    id: 'step9',
+    kind: 'coordinator',
+    threadId: THREAD.id,
+    at: 10,
+    status: 'failed',
+    firstLine: '你好',
+    woke: false,
+    source: null,
+    toolCount: 0,
+    durationMs: 1_000,
+  };
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [
+        { id: 'm1', role: 'user', content: '你好', createdAt: 10 },
+        failure('chief-err-step9', 11, { message: 'an unexpected problem' }),
+      ],
+    },
+    (path, _route, json) => {
+      if (path === '/api/teams/t1/runs') return json({ runs: [run], nextCursor: null });
+      if (path === '/api/teams/t1/runs/step9')
+        return json({
+          kind: 'coordinator',
+          id: 'step9',
+          title: '你好',
+          threadId: THREAD.id,
+          todoId: null,
+          status: 'failed',
+          startedAt: 10,
+          finishedAt: 11,
+          models: [],
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          failure: { text: 'an unexpected problem', itemId: 'err-step9' },
+          items: [
+            { kind: 'user', id: 'user-step9', at: 10, text: '你好' },
+            { kind: 'error', id: 'err-step9', at: 11, text: 'an unexpected problem' },
+          ],
+        });
+      return undefined;
+    },
+  );
+  await page.goto('/app');
+  const card = page.getByTestId('chief-turn-error-card');
+  await expect(card.getByTestId('failure-marker-label')).toHaveText('这一轮没有完成');
+  await expect(card.getByRole('button', { name: '重试', exact: true })).toBeVisible();
+  const details = card.getByRole('link', { name: '详情' });
+  await expect(details).toHaveAttribute('href', /trace=1.*run=step9|run=step9.*trace=1/);
+  await expect(card.getByTestId('failure-marker-detail')).toHaveCount(0);
+  const label = await card.getByTestId('failure-marker-label').boundingBox();
+  const dismiss = await card.getByTestId('chief-turn-error-card-dismiss').boundingBox();
+  expect(Math.abs((label?.y ?? 0) + (label?.height ?? 0) / 2 - ((dismiss?.y ?? 0) + (dismiss?.height ?? 0) / 2))).toBeLessThan(4);
+  await details.click();
+  await expect(page).toHaveURL(/run=step9/);
+  const dialog = page.getByRole('dialog', { name: '运行记录' });
+  await expect(dialog.locator('[data-run-row="step9"]')).toBeVisible();
+  await expect(dialog.getByTestId('run-trace-inspector')).toContainText('an unexpected problem');
+});
+
 test('the card tells the user what to do inside Details when the cause is unrecognized', async ({
   page,
 }) => {
@@ -127,7 +191,7 @@ test('the card tells the user what to do inside Details when the cause is unreco
   ]);
   const card = page.getByTestId('chief-turn-error-card');
   await expect(card).toHaveAttribute('data-kind', 'unknown');
-  await card.getByRole('button', { name: '详情' }).click();
+  await card.getByRole('button', { name: '详情', exact: true }).click();
   const detail = card.getByTestId('chief-turn-error-raw');
   await expect(detail).toContainText('an unexpected problem');
   await expect(detail).toContainText('请重试');
@@ -146,7 +210,7 @@ test('closing the card leaves an expandable marker', async ({ page }) => {
   await expect(card).toHaveCount(0);
   const marker = page.getByTestId('chief-turn-error');
   await expect(marker).toHaveText('未完成详情');
-  await marker.getByRole('button', { name: '详情' }).click();
+  await marker.getByRole('button', { name: '详情', exact: true }).click();
   await expect(page.getByTestId('chief-turn-error-raw')).toContainText('Request timed out.');
 });
 
@@ -330,7 +394,7 @@ test.describe('on a Mac', () => {
       }),
     ]);
     const card = page.getByTestId('chief-turn-error-card');
-    await expect(card).toContainText('系统设置 → 隐私与安全性 → 本地网络');
+    await expect(card.getByTestId('info-tip')).toHaveAttribute('aria-label', /系统设置 → 隐私与安全性 → 本地网络/);
     await expect(card.getByTestId('chief-turn-retry')).toBeVisible();
   });
 });
@@ -437,7 +501,7 @@ test('an outdated built-in Claude Code says so in English, offers only Update Ca
   await expect(card).toContainText(
     "Cairn's built-in Claude Code 2.1.278 is too old: this model needs 2.1.280 or newer",
   );
-  await expect(card).toContainText('Update Cairn, then try again.');
+  await expect(card.getByTestId('info-tip')).toHaveAttribute('aria-label', /Update Cairn, then try again\./);
   await expect(page.getByTestId('chief-stream')).not.toContainText('API Error');
   await expect(card.getByTestId('chief-turn-retry')).toHaveCount(0);
   await card.getByTestId('chief-turn-update').click();
@@ -447,7 +511,7 @@ test('an outdated built-in Claude Code says so in English, offers only Update Ca
 });
 
 for (const width of [1440, 390]) {
-  test(`C32: the docked failure card reads left to right and keeps its actions on one row at ${width}px`, async ({
+  test(`C32: the docked failure card reads left to right, never cuts its reason and keeps its actions inside it at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 800 });
@@ -468,23 +532,24 @@ for (const width of [1440, 390]) {
     ];
     const boxes = await Promise.all(controls.map(async (c) => (await c.boundingBox())!));
     const middles = boxes.map((box) => box.y + box.height / 2);
-    expect(
-      Math.abs(middles[0]! - middles[1]!),
-      'C32: the two actions share one row',
-    ).toBeLessThanOrEqual(1);
+    if (width === 1440)
+      expect(
+        Math.abs(middles[0]! - middles[1]!),
+        'C32: the two actions share one row',
+      ).toBeLessThanOrEqual(1);
     const frame = (await card.boundingBox())!;
     for (const box of boxes) {
       expect(box.x).toBeGreaterThanOrEqual(frame.x);
       expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
     }
-    const labelWidth = (await label.boundingBox())!.width;
-    expect(labelWidth, 'C32: the reason keeps a readable width').toBeGreaterThanOrEqual(
-      Math.min(frame.width * 0.6, 240),
-    );
+    expect(
+      await label.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      'C32: the reason is never cut',
+    ).toBe(true);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
-    await card.getByRole('button', { name: '详情' }).click();
+    await card.getByRole('button', { name: '详情', exact: true }).click();
     const raw = card.getByTestId('chief-turn-error-raw');
     await expect(raw).toBeVisible();
     await expect

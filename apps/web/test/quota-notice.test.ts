@@ -7,7 +7,7 @@ import { I18nProvider } from '../src/i18n/provider.js';
 import { stripHtmlTags } from './strip-html-tags.js';
 
 describe('QuotaNotice', () => {
-  test('a single waiting lane names the model and the reset time', () => {
+  test('a single waiting lane names the reset time and keeps the model behind the info tip', () => {
     const html = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'zh',
@@ -27,7 +27,7 @@ describe('QuotaNotice', () => {
       }),
     );
     const text = stripHtmlTags(html);
-    expect(text).toContain('claude-sonnet-5-5');
+    expect(html).toMatch(/aria-label="[^"]*claude-sonnet-5-5/);
     expect(text).toContain(`${formatRetryWhen(1000)} 恢复`);
   });
 

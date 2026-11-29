@@ -27,7 +27,7 @@ export function RunTraceLink({ runId, className = '' }: { runId: string; classNa
       className={`h-6 flex-none px-1 font-normal text-content-tertiary hover:text-foreground pointer-coarse:h-11 ${className}`}
       render={<Link to={{ pathname: location.pathname, search: `?${next.toString()}` }} />}
     >
-      {t('看轨迹')}
+      {t('详情')}
     </Button>
   );
 }

@@ -22,7 +22,13 @@
       "id": "standalone-run-log-dialog",
       "pattern": "\\b(?:RunLogButton|run-trace-hint|run-log-button\\.tsx|runs/run-page\\.tsx)\\b",
       "canary": "apps/web/src/runs/run-page.tsx",
-      "reason": "the Coordinator and task share a Trace tab instead of a standalone run dialog"
+      "reason": "the Coordinator and task share one run log dialog"
+    },
+    {
+      "id": "trace-tabs",
+      "pattern": "\\b(?:TraceTabs|trace-tabs\\.tsx|Conversation / Trace tabs)\\b",
+      "canary": "apps/web/src/runs/trace-tabs.tsx",
+      "reason": "the run log opens as a dialog over the conversation; the Conversation / Trace header tabs were removed on 2026-11-29"
     },
     {
       "id": "plan-pass-only",

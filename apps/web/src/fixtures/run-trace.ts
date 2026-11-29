@@ -158,6 +158,12 @@ const wakeTrace: RunTrace = {
       { message: '任务 #11 完成：CONTRIBUTING.md 已写好。' },
       { notified: true },
     ),
+    {
+      kind: 'reply',
+      id: 'msg-turn-w-dup',
+      at: base - HOUR / 4 + 8_500,
+      text: '任务 #11 完成：CONTRIBUTING.md 已写好。',
+    },
     { kind: 'reply', id: 'msg-turn-w-2', at: base - HOUR / 4 + 8_800, text: '已通知。' },
   ],
 };
@@ -320,7 +326,290 @@ const runs: RunListRow[] = [
   ...olderTurns,
 ];
 
+const BUSY_THREAD = 'thread-dogfood';
+const BUSY_PROJECT = 'dogfood-e1-1128';
+const R = base - 20 * 60_000;
+const SEC = 1_000;
+
+const model = (
+  id: string,
+  start: number,
+  end: number,
+  input: number,
+  output: number,
+  cacheRead: number,
+): RunTraceItem => ({
+  kind: 'model',
+  id,
+  at: R + start,
+  model: 'doubao-seed-2.0-pro',
+  usage: { input, output, cacheRead, cacheWrite: 0 },
+  startedAt: R + start,
+  endedAt: R + end,
+});
+
+const thought = (id: string, at: number, text: string): RunTraceItem => ({
+  kind: 'thinking',
+  id,
+  at: R + at,
+  text,
+});
+
+const busyTool = (
+  id: string,
+  start: number,
+  end: number,
+  name: string,
+  args: unknown,
+  result: unknown,
+  isError = false,
+) => tool(id, R + start, name, args, result, isError, R + end);
+
+const TODO_ARGS = {
+  machine: 'machine-mini',
+  title: '读 README 并概括项目',
+  model: '9',
+  difficulty: 'easy',
+  projectId: 'p-dogfood',
+};
+
+const busyItems: RunTraceItem[] = [
+  {
+    kind: 'user',
+    id: 'user-turn-r',
+    at: R,
+    text: '用豆包订阅的模型建个任务：读 README 并概括项目',
+  },
+  model('model-r-1', 0.3 * SEC, 2.6 * SEC, 9_800, 140, 8_200),
+  busyTool(
+    'call-r-todos',
+    2.7 * SEC,
+    3.1 * SEC,
+    'todos',
+    { query: 'README 项目 做 什么', projectId: TODO_ARGS.projectId },
+    [],
+  ),
+  busyTool('call-r-machines', 3.2 * SEC, 3.9 * SEC, 'machines', {}, [
+    { id: TODO_ARGS.machine, name: 'mac-mini', models: ['9', 'devin/swe-2-1-medium'] },
+  ]),
+  model('model-r-2', 4 * SEC, 7.8 * SEC, 10_900, 220, 9_800),
+  thought(
+    'think-r-1',
+    7.8 * SEC,
+    'It looks like the model name is truncated in the output. I need to inspect the raw list.',
+  ),
+  busyTool(
+    'call-r-exec-1',
+    7.9 * SEC,
+    10.6 * SEC,
+    'exec',
+    { command: "python3 - <<'PY'\nimport json\nprint(json.load(open('models.json')))\nPY" },
+    '{"frequent": ["devin/swe-2-1-medium"], "subscribed": ["9", "auto"]}',
+  ),
+  model('model-r-3', 10.7 * SEC, 16.2 * SEC, 11_600, 310, 10_900),
+  thought(
+    'think-r-2',
+    16.2 * SEC,
+    'The tool only accepts models marked as frequent for `create_todo`. I see 9 is subscribed but not frequent.',
+  ),
+  busyTool(
+    'call-r-exec-2',
+    16.3 * SEC,
+    17.4 * SEC,
+    'exec',
+    { command: "python3 - <<'PY'\nprint(open('settings.json').read())\nPY" },
+    '{"frequentModels": ["devin/swe-2-1-medium"]}',
+  ),
+  model('model-r-4', 17.5 * SEC, 30.2 * SEC, 12_300, 460, 11_600),
+  busyTool(
+    'call-r-todo-1',
+    30.4 * SEC,
+    30.765 * SEC,
+    'create_todo',
+    TODO_ARGS,
+    "MCP tool 'create_todo' returned an error: machine api 400: model 9 is not one of the owner's frequently used models: devin/swe-2-1-medium. Pick one of them or omit model. If it must run on 9, ask the owner to add it.",
+    true,
+  ),
+  model('model-r-5', 30.9 * SEC, 33.1 * SEC, 12_900, 180, 12_300),
+  thought(
+    'think-r-3',
+    33.1 * SEC,
+    'The user\'s request "豆包订阅的模型" likely means using the subscription model, so I should ask before changing settings.',
+  ),
+  busyTool(
+    'call-r-ask',
+    33.2 * SEC,
+    52.3 * SEC,
+    'ask_user',
+    { questions: [{ header: '豆包模型', question: '要把豆包 Auto 加进常用模型再建任务吗？' }] },
+    { answer: '先别加，用 Auto 试试' },
+  ),
+  model('model-r-6', 52.4 * SEC, 55.0 * SEC, 13_400, 150, 12_900),
+  busyTool(
+    'call-r-todo-2',
+    55.1 * SEC,
+    55.9 * SEC,
+    'create_todo',
+    { ...TODO_ARGS, model: 'auto' },
+    "MCP tool 'create_todo' returned an error: machine api 400: model auto is not one of the owner's frequently used models.",
+    true,
+  ),
+  model('model-r-7', 56.0 * SEC, 61.4 * SEC, 13_900, 520, 13_400),
+  thought(
+    'think-r-4',
+    61.4 * SEC,
+    "The task wasn't created because the model is not in the frequent list. I need to tell the user what to change.",
+  ),
+  {
+    kind: 'reply',
+    id: 'msg-r-reply',
+    at: R + 61.6 * SEC,
+    text: '任务还没建成：服务器拒绝使用豆包 Auto，因为它不在你的“常用模型”里；目前常用模型只有 devin/swe-2-1-medium。把豆包 Auto 加进设置里的常用模型后，我再建一次。',
+  },
+];
+
+const busyTrace: RunTrace = {
+  kind: 'coordinator',
+  id: 'turn-r',
+  title: '用豆包订阅的模型建个任务：读 README 并概括项目',
+  threadId: BUSY_THREAD,
+  todoId: null,
+  status: 'done',
+  startedAt: R,
+  finishedAt: R + 61.6 * SEC,
+  models: ['doubao-seed-2.0-pro'],
+  usage: { input: 84_800, output: 1_980, cacheRead: 79_100, cacheWrite: 0 },
+  failure: null,
+  items: busyItems,
+};
+
+const busyTurn = (row: Partial<RunListRow> & Pick<RunListRow, 'id' | 'at'>): RunListRow =>
+  turn({ threadId: BUSY_THREAD, source: BUSY_PROJECT, ...row });
+
+const task = (
+  id: string,
+  at: number,
+  source: string,
+  firstLine: string,
+  status: RunListRow['status'] = 'done',
+): RunListRow => ({
+  id,
+  kind: 'task',
+  threadId: null,
+  at,
+  status,
+  firstLine,
+  woke: false,
+  source,
+  toolCount: 3,
+  durationMs: 90_000,
+});
+
+const BUSY_PROJECTS: Record<string, string> = {
+  'p-idle-q5': 'Idle Memory Default Q5Z1',
+  'p-dogfood': BUSY_PROJECT,
+  'p-passage': 'passage-probe-8384',
+  'p-idle-p7': 'Idle Memory Check P7A93',
+  'p-mx06': 'Delivery proof mx06aor0',
+  'p-mx05': 'Delivery proof mx05zzxl',
+  'p-cairn': 'Cairn',
+  'p-relay': 'Attachment relay smoke 2b2f',
+};
+
+const busyRuns: RunListRow[] = [
+  busyTurn({
+    id: 'turn-r6',
+    at: R + 3 * 60_000,
+    status: 'failed',
+    firstLine: '',
+    woke: true,
+    toolCount: 1,
+    durationMs: 17_600,
+  }),
+  task('build-busy-2', R + 2.5 * 60_000, BUSY_PROJECT, '读 README 并概括项目', 'failed'),
+  busyTurn({
+    id: 'turn-r5',
+    at: R + 2 * 60_000,
+    firstLine: '好了，豆包 Auto 已加进常用模型，再建一次',
+    toolCount: 6,
+    durationMs: 52_400,
+  }),
+  task('build-busy-1', R - 30 * 60_000, BUSY_PROJECT, '更新 package.json 的版本号'),
+  busyTurn({ id: 'turn-r', at: R, firstLine: busyTrace.title, toolCount: 8, durationMs: 61_600 }),
+  task('build-idle-1', R - 40 * 60_000, 'Idle Memory Default Q5Z1', '检查空闲内存默认值', 'failed'),
+  task('build-idle-2', R - 41 * 60_000, 'Idle Memory Default Q5Z1', '复现空闲内存回收', 'failed'),
+  task('build-mx05', R - 50 * 60_000, 'Delivery proof mx05zzxl', '交付证明截图', 'quota'),
+  task('build-cairn', R - 55 * 60_000, 'Cairn', '修复设置页横向滚动', 'failed'),
+  turn({
+    id: 'turn-general',
+    threadId: THREAD,
+    at: R - 60 * 60_000,
+    firstLine: '看一下今天的任务',
+    toolCount: 2,
+  }),
+  busyTurn({
+    id: 'turn-r3',
+    at: R - 2 * HOUR,
+    firstLine: '这个项目的 README 在讲什么',
+    toolCount: 3,
+    durationMs: 21_000,
+  }),
+  busyTurn({
+    id: 'turn-r2',
+    at: R - 3 * HOUR,
+    firstLine: '',
+    woke: true,
+    toolCount: 1,
+    durationMs: 6_200,
+  }),
+  busyTurn({
+    id: 'turn-r1',
+    at: R - 4 * HOUR,
+    firstLine: '把 dogfood 项目接到 mac-mini 上',
+    toolCount: 4,
+    durationMs: 33_000,
+  }),
+];
+
 export const RUN_TRACE_SCENARIOS: Record<string, FixtureSet> = {
+  'run-trace-busy': {
+    ...chiefThread,
+    projectNames: BUSY_PROJECTS,
+    chief: {
+      ...settled,
+      threadId: BUSY_THREAD,
+      stream: [
+        ...(settled.stream ?? []),
+        { kind: 'user', text: busyTrace.title, id: 'user-turn-r' },
+      ],
+    },
+    runs: busyRuns,
+    runTraces: {
+      'turn-r': busyTrace,
+      'turn-r6': {
+        ...busyTrace,
+        id: 'turn-r6',
+        title: '',
+        status: 'failed',
+        startedAt: R + 3 * 60_000,
+        finishedAt: R + 3 * 60_000 + 17_600,
+        failure: { text: 'Runner error: task failed', itemId: 'call-r6-notify' },
+        items: [
+          { kind: 'wake', id: 'wake-r6', at: R + 3 * 60_000, reason: 'failed' },
+          model('model-r6-1', 3 * 60 * SEC + 200, 3 * 60 * SEC + 9_000, 14_200, 260, 13_900),
+          busyTool(
+            'call-r6-notify',
+            3 * 60 * SEC + 9_100,
+            3 * 60 * SEC + 17_600,
+            'notify_user',
+            { message: '任务「读 README 并概括项目」失败了：runner 没有回应。' },
+            'runner offline',
+            true,
+          ),
+        ],
+      },
+    },
+  },
   'run-trace': {
     ...chiefThread,
     chief: {

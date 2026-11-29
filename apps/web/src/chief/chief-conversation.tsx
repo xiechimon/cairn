@@ -59,10 +59,10 @@ import { turnRunIdOf } from '../runs/run-trace-link.js';
 import { type BubbleRun, bubbleRuns } from './bubble-runs.js';
 import { ChiefStreamRow, chiefStreamRowKey, chiefStreamRowKeys } from './chief-message-rows.js';
 import {
-  BANNER_CLS,
   ChiefConnectionBanner,
   ChiefFallbackBanner,
   ChiefOutageBanner,
+  NOTICE_WRAP_CLS,
 } from './chief-outage-banner.js';
 import { QuestionArrivals, useQuestionPending } from './chief-question.js';
 import { foldTaskCards, placeReportCards, todoGlanceOf } from './chief-task-refs.js';
@@ -910,7 +910,7 @@ export function ChiefConversation({
           <QueueWaitCard
             key={shownQueueWait.kind}
             wait={shownQueueWait}
-            className={BANNER_CLS}
+            className={NOTICE_WRAP_CLS}
             onDismiss={() => setDismissedWait(shownQueueWait.kind)}
             onSwitchMachine={handleSwitchMachine}
             switching={switchChiefStepMachine.isPending}
@@ -920,7 +920,7 @@ export function ChiefConversation({
             key={failure.key}
             error={failure.error}
             runId={turnRunIdOf(failure.id)}
-            className={BANNER_CLS}
+            className={NOTICE_WRAP_CLS}
             onRetry={failure.retry}
             retrying={failure.retrying}
             onDismiss={() => setDismissedFailure(failure.key)}

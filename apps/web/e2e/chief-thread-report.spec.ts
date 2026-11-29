@@ -737,7 +737,7 @@ test('a short channel name stays whole at 390px while the task title truncates',
   expect(line, 'the row does not overflow horizontally').toBeLessThanOrEqual(0);
 });
 
-test('a settled task offers Details beside its reply, and only for the settle echo that names it', async ({
+test('a settled task reply names its task as a link and puts no Details link under the bubble', async ({
   page,
 }) => {
   const notice = (id: string, provenance: string, createdAt: number) => ({
@@ -745,7 +745,7 @@ test('a settled task offers Details beside its reply, and only for the settle ec
     role: 'system',
     content: JSON.stringify({
       kind: 'chief_notice',
-      message: 'Q3 复盘那页补好了，现在能直接发给客户。',
+      message: `[${TASK.title}](todo:${TASK.id}) 那页补好了，现在能直接发给客户。`,
       provenance,
     }),
     createdAt,
@@ -767,12 +767,14 @@ test('a settled task offers Details beside its reply, and only for the settle ec
   });
   await page.goto('/app');
   const stream = page.getByTestId('home-c').getByTestId('chief-stream');
-  const replies = stream.getByTestId('chief-msg').filter({ hasText: 'Q3 复盘那页补好了' });
+  const replies = stream.getByTestId('chief-msg').filter({ hasText: '那页补好了' });
   await expect(replies).toHaveCount(2);
-  await expect(replies.first().locator('[data-slot="chief-reply-details"]')).toHaveCount(0);
-  const details = replies.last().locator('[data-slot="chief-reply-details"]');
-  await expect(details).toHaveText('详情');
-  await expect(details.locator('xpath=ancestor::*[@data-slot="message-bubble"]')).toHaveCount(0);
-  await details.click();
+  await expect(stream.getByRole('link', { name: '详情' })).toHaveCount(0);
+  await expect(stream.locator('[data-slot="chief-reply-details"]')).toHaveCount(0);
+  const taskLink = replies.last().getByRole('link', { name: TASK.title });
+  await expect(
+    taskLink.locator('xpath=ancestor::*[@data-slot="message-bubble"]'),
+  ).toHaveCount(1);
+  await taskLink.click();
   await expect(page).toHaveURL(new RegExp(`[?&]thread=${TASK.id}`));
 });

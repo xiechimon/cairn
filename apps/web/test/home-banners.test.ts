@@ -7,23 +7,22 @@ describe('pickHomeBanners', () => {
   it('shows at most two banners', () => {
     const picked = pickHomeBanners([
       { kind: 'login' as const },
-      { kind: 'quota' as const },
-      { kind: 'backup' as const },
       { kind: 'notify' as const },
+      { kind: 'backup' as const },
     ]);
     expect(picked).toHaveLength(2);
   });
 
   it('orders blocking before need-to-know', () => {
     expect(
-      kinds(pickHomeBanners([{ kind: 'quota' as const }, { kind: 'backup' as const }])),
-    ).toEqual(['backup', 'quota']);
+      kinds(pickHomeBanners([{ kind: 'notify' as const }, { kind: 'backup' as const }])),
+    ).toEqual(['backup', 'notify']);
   });
 
   it('keeps input order inside a rank and handles an empty list', () => {
     expect(
-      kinds(pickHomeBanners([{ kind: 'notify' as const }, { kind: 'quota' as const }])),
-    ).toEqual(['notify', 'quota']);
+      kinds(pickHomeBanners([{ kind: 'login' as const }, { kind: 'backup' as const }])),
+    ).toEqual(['login', 'backup']);
     expect(pickHomeBanners([])).toEqual([]);
   });
 });
@@ -34,7 +33,6 @@ describe('pickHomeBanners with the Claude login warning', () => {
       kinds(
         pickHomeBanners([
           { kind: 'notify' as const },
-          { kind: 'quota' as const },
           { kind: 'login' as const },
         ]),
       ),
@@ -42,11 +40,10 @@ describe('pickHomeBanners with the Claude login warning', () => {
   });
 });
 
-describe('pickHomeBanners with login, backup, quota and notifications together', () => {
+describe('pickHomeBanners with login, backup and notifications together', () => {
   it('shows exactly two and keeps the login warning', () => {
     const picked = pickHomeBanners([
       { kind: 'backup' as const },
-      { kind: 'quota' as const },
       { kind: 'login' as const },
       { kind: 'notify' as const },
     ]);

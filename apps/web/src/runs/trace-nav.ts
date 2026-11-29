@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
-import { isEditableTarget } from '../overlay/hotkeys.js';
 
 export const TRACE_PARAM = 'trace';
 export const TRACE_RUN_PARAM = 'run';
@@ -8,33 +7,6 @@ export const TRACE_STEP_PARAM = 'step';
 export const TRACE_NONE = '~';
 
 const taskKey = (key: string) => `task${key.charAt(0).toUpperCase()}${key.slice(1)}`;
-
-const OPEN_SURFACE = '.overlay, [role="dialog"], [role="menu"], [role="listbox"]';
-
-export interface EscapeTraceContext {
-  key: string;
-  defaultPrevented: boolean;
-  editable: boolean;
-  surfaceOpen: boolean;
-}
-
-export function closesTraceOnEscape(context: EscapeTraceContext): boolean {
-  return (
-    context.key === 'Escape' &&
-    !context.defaultPrevented &&
-    !context.editable &&
-    !context.surfaceOpen
-  );
-}
-
-export function traceEscapeContext(event: KeyboardEvent): EscapeTraceContext {
-  return {
-    key: event.key,
-    defaultPrevented: event.defaultPrevented,
-    editable: isEditableTarget(event.target),
-    surfaceOpen: document.querySelector(OPEN_SURFACE) !== null,
-  };
-}
 
 function put(params: URLSearchParams, key: string, value: string | null | undefined): void {
   if (value === null || value === undefined || value === '') params.delete(key);

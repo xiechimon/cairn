@@ -1,4 +1,5 @@
-import { NoticeLine } from '../components/chat/notice-line.js';
+import { NOTICE_WRAP_CLS } from '../chief/chief-outage-banner.js';
+import { NOTICE_ROW_TEXT_CLS, NoticeLine } from '../components/chat/notice-line.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { formatRetryClock, formatRetryWhen, quotaResumePhrase } from './retry-copy.js';
@@ -53,35 +54,42 @@ export function QuotaNotice({ infos }: { infos: QuotaNoticeInfo[] }) {
   const { t } = useI18n();
   const single = infos.length === 1 ? infos[0] : null;
   const totalCount = infos.reduce((sum, item) => sum + item.count, 0);
-  const earliest =
-    infos.length === 0
-      ? null
-      : infos.reduce((min, item) => (item.probeAt < min.probeAt ? item : min)).probeAt;
-  const singleLine =
+  const earliest = infos.reduce((min, item) => (item.probeAt < min.probeAt ? item : min)).probeAt;
+  const label =
+    single != null
+      ? `${t('{lane} {kind}，{count} 个任务挂起等额度', {
+          lane: single.lane,
+          kind: t(single.kindText),
+          count: single.count,
+        })} · ${t('{time} 恢复', { time: formatRetryWhen(single.probeAt) })}`
+      : `${t('{count} 个任务因额度/限流挂起', { count: totalCount })} · ${t(
+          '最早 {probe} 恢复后自动继续',
+          { probe: formatRetryWhen(earliest) },
+        )}`;
+  const singlePhrase =
     single != null ? quotaResumePhrase(single.kind, single.probeAt, single.modelId ?? null) : null;
+  const info =
+    singlePhrase != null
+      ? t(singlePhrase.key, singlePhrase.params)
+      : infos
+          .map(
+            (item) =>
+              `${t('{lane} {kind}，{count} 个任务挂起等额度', {
+                lane: item.lane,
+                kind: t(item.kindText),
+                count: item.count,
+              })} · ${t('{time} 恢复', { time: formatRetryWhen(item.probeAt) })}`,
+          )
+          .join('; ');
   return (
-    <div data-quota-banner="" className="mb-3">
+    <div data-quota-banner="" className={NOTICE_WRAP_CLS}>
       <NoticeLine
+        layout="plain"
         tone="waiting"
         waiting
-        label={
-          <>
-            <b className="font-semibold text-foreground">
-              {single != null
-                ? t('{lane} {kind}，{count} 个任务挂起等额度', {
-                    lane: single.lane,
-                    kind: t(single.kindText),
-                    count: single.count,
-                  })
-                : t('{count} 个任务因额度/限流挂起', { count: totalCount })}
-            </b>{' '}
-            {singleLine != null
-              ? t(singleLine.key, singleLine.params)
-              : earliest !== null
-                ? t('最早 {probe} 恢复后自动继续', { probe: formatRetryWhen(earliest) })
-                : t('额度恢复后自动继续')}
-          </>
-        }
+        contentClassName={NOTICE_ROW_TEXT_CLS}
+        label={label}
+        info={info}
       />
     </div>
   );

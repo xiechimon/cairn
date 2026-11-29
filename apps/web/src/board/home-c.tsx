@@ -35,9 +35,8 @@ import type { ChiefStreamItem, MachineRow, TodoRecord } from '../fixtures/record
 import { useI18n } from '../i18n/provider.js';
 import { useThreadPresence } from '../pwa/thread-presence.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
-import { RunTraceView } from '../runs/run-trace.js';
-import { closesTraceOnEscape, traceEscapeContext, useTraceNav } from '../runs/trace-nav.js';
-import { TraceTabs } from '../runs/trace-tabs.js';
+import { RunTraceDialog } from '../runs/run-trace.js';
+import { useTraceNav } from '../runs/trace-nav.js';
 import {
   ARCHIVED_PROJECT_WRITE_REASON,
   ArchivedProjectBar,
@@ -114,6 +113,7 @@ interface HomeCProps {
   draftProjectId?: string | null;
   projectName: string | null;
   banner?: ReactNode;
+  waitNotice?: ReactNode;
   machines?: readonly MachineRow[];
   coordinatorMachineId?: string | null;
   machinesQuery?: QueryLike;
@@ -187,6 +187,7 @@ export function HomeC({
   draftProjectId,
   projectName,
   banner,
+  waitNotice,
   machines,
   coordinatorMachineId = null,
   machinesQuery,
@@ -452,15 +453,6 @@ export function HomeC({
   }, [jumpMessageId, jumpKind, loadEarlier, clearJumpParam, t]);
 
   const tracing = trace.tracing && chiefThreadId !== null;
-  const closeTrace = trace.close;
-  useEffect(() => {
-    if (!tracing) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (closesTraceOnEscape(traceEscapeContext(event))) closeTrace();
-    };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [closeTrace, tracing]);
   const openTrace = () => trace.open();
   const openConversation = (target: string | null) => {
     const next = new URLSearchParams();
@@ -472,9 +464,6 @@ export function HomeC({
     navigate({ pathname: '/app', search: `?${next.toString()}` });
   };
   const heading = <h1 className="sr-only">{projectName ?? t('Coordinator')}</h1>;
-  const tabs = (
-    <TraceTabs tracing={tracing} onChange={(next) => (next ? trace.open() : trace.close())} />
-  );
   const paneButtons = narrow ? (
     heading
   ) : (
@@ -483,7 +472,6 @@ export function HomeC({
       className="relative z-10 flex h-12 flex-none items-center justify-end gap-1 pr-3.5 pl-5 in-data-[chat-top=under-header]:pointer-events-none in-data-[chat-top=under-header]:-mb-12 in-data-[chat-top=under-header]:*:pointer-events-auto"
     >
       {heading}
-      {loaded && <div className="mr-auto">{tabs}</div>}
       <IconTooltip
         label={badge > 0 ? t('任务，{n} 件等你', { n: badge }) : t('任务')}
         side="bottom"
@@ -704,17 +692,14 @@ export function HomeC({
         >
           {designSplit?.chatBar}
           {paneButtons}
-          {!narrow && !tracing && banner == null && (
+          {!narrow && banner == null && (
             <ChiefStatusMark
               chief={{ ...chiefData, stream }}
               hiddenWhenIdle={(homeSpiral && !shortViewport) || setupEmpty}
               onTrace={openTrace}
             />
           )}
-          {narrow && !setupEmpty && (
-            <div className="mt-18 flex flex-none items-center px-4 lg:mt-2">{tabs}</div>
-          )}
-          {homeSpiral && !tracing && <HomeSpiral projects={shownProjects} waiting={waitingIds} />}
+          {homeSpiral && <HomeSpiral projects={shownProjects} waiting={waitingIds} />}
           {banner != null && (
             <div
               data-home-banner=""
@@ -723,7 +708,7 @@ export function HomeC({
               <div className="mx-auto w-full max-w-chat">{banner}</div>
             </div>
           )}
-          {!narrow && !tracing && banner != null && (
+          {!narrow && banner != null && (
             <ChiefStatusMark
               chief={{ ...chiefData, stream }}
               className="relative z-10 mt-1 flex-none"
@@ -731,59 +716,59 @@ export function HomeC({
               onTrace={openTrace}
             />
           )}
-          {tracing ? (
-            <RunTraceView
+          {tracing && (
+            <RunTraceDialog
               scope={{ kind: 'coordinator', threadId: chiefThreadId }}
-              runId={trace.runId}
-              stepId={trace.stepId}
-              onSelect={trace.select}
+              nav={trace}
               onOpenConversation={openConversation}
             />
-          ) : (
-            <ConversationBoundary key={channelKey} resetKey={conversationResetKey}>
-              <ChiefConversation
-                mentionGroups={mentionGroups}
-                focusMessageId={jumpKind === 'focus' ? jumpFocusId : null}
-                onFocusMessage={handleFocusMessage}
-                chief={{
-                  ...chiefData,
-                  stream: conversation,
-                  ...(quickReplies !== undefined ? { quickReplies } : { quickReplies: [] }),
-                }}
-                onSend={
-                  archived !== null
-                    ? undefined
-                    : surface.onSend != null
-                      ? (text: string) => surface.onSend?.(text, projectId, designComposer?.ids)
-                      : live
-                        ? undefined
-                        : () => {}
-                }
-                onRewind={archived === null ? surface.onRewind : undefined}
-                onRetryGreeting={archived === null ? surface.onRetryGreeting : undefined}
-                onWithdraw={archived === null ? surface.onWithdraw : undefined}
-                unsent={archived === null ? surface.unsent : undefined}
-                onStop={archived === null ? surface.onStop : undefined}
-                composerReplacement={archivedBar}
-                pendingComments={archived === null ? designComposer : null}
-                earlier={surface.earlier}
-                onSettings={() => navigate(COORDINATOR_ROUTING_HREF)}
-                showBindGate={!live}
-                todoGlances={todoGlances}
-                draftScope={chiefDraftKeys(draftProjectId ?? projectId).scope}
-                draftStorageKey={chiefDraftKeys(draftProjectId ?? projectId).localKey}
-                prefill={prefill}
-                placeholder={composerPlaceholder}
-                notice={
-                  setupStep !== null &&
-                  !setupCoveredByOfflineCard && <SetupPrompt step={setupStep} empty={setupEmpty} />
-                }
-                composerRef={(node) => {
-                  composerRef.current = node;
-                }}
-              />
-            </ConversationBoundary>
           )}
+          <ConversationBoundary key={channelKey} resetKey={conversationResetKey}>
+            <ChiefConversation
+              mentionGroups={mentionGroups}
+              focusMessageId={jumpKind === 'focus' ? jumpFocusId : null}
+              onFocusMessage={handleFocusMessage}
+              chief={{
+                ...chiefData,
+                stream: conversation,
+                ...(quickReplies !== undefined ? { quickReplies } : { quickReplies: [] }),
+              }}
+              onSend={
+                archived !== null
+                  ? undefined
+                  : surface.onSend != null
+                    ? (text: string) => surface.onSend?.(text, projectId, designComposer?.ids)
+                    : live
+                      ? undefined
+                      : () => {}
+              }
+              onRewind={archived === null ? surface.onRewind : undefined}
+              onRetryGreeting={archived === null ? surface.onRetryGreeting : undefined}
+              onWithdraw={archived === null ? surface.onWithdraw : undefined}
+              unsent={archived === null ? surface.unsent : undefined}
+              onStop={archived === null ? surface.onStop : undefined}
+              composerReplacement={archivedBar}
+              pendingComments={archived === null ? designComposer : null}
+              earlier={surface.earlier}
+              onSettings={() => navigate(COORDINATOR_ROUTING_HREF)}
+              showBindGate={!live}
+              todoGlances={todoGlances}
+              draftScope={chiefDraftKeys(draftProjectId ?? projectId).scope}
+              draftStorageKey={chiefDraftKeys(draftProjectId ?? projectId).localKey}
+              prefill={prefill}
+              placeholder={composerPlaceholder}
+              notice={
+                setupStep !== null && !setupCoveredByOfflineCard ? (
+                  <SetupPrompt step={setupStep} empty={setupEmpty} />
+                ) : (
+                  waitNotice
+                )
+              }
+              composerRef={(node) => {
+                composerRef.current = node;
+              }}
+            />
+          </ConversationBoundary>
         </section>
         {designSplit?.pane ?? thread}
         {workPanel}

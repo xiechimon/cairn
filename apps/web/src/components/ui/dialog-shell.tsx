@@ -105,9 +105,33 @@ interface DialogShellProps {
   returnFocusTo?: HTMLElement;
 }
 
+function focusedOutsideBody(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  const el = document.activeElement;
+  return el instanceof HTMLElement && el !== document.body ? el : null;
+}
+
 function useReturnFocus(open: boolean, returnFocusTo: HTMLElement | undefined) {
   const shellId = useId();
-  const origin = useRef<HTMLElement | null>(null);
+  const origin = useRef<HTMLElement | null>(focusedOutsideBody());
+  const target = useRef(returnFocusTo);
+  target.current = returnFocusTo;
+  const shown = useRef(open);
+  shown.current = open;
+  useEffect(
+    () => () => {
+      if (!shown.current) return;
+      const el = target.current ?? origin.current;
+      if (el?.isConnected !== true) return;
+      setTimeout(() => {
+        const doc = el.ownerDocument;
+        const active = doc.activeElement;
+        const focusLost = active === null || active === doc.body || active.isConnected === false;
+        if (el.isConnected && focusLost) el.focus({ preventScroll: true });
+      }, 0);
+    },
+    [shellId],
+  );
   useEffect(() => {
     if (open) return;
     const record = () => {

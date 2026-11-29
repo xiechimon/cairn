@@ -19,6 +19,7 @@ export function RouteDialog({
   size,
   actions,
   bleed = false,
+  lightDismiss = false,
   initialFocus,
   children,
 }: {
@@ -26,6 +27,7 @@ export function RouteDialog({
   size: 'form' | 'page';
   actions?: ReactNode;
   bleed?: boolean;
+  lightDismiss?: boolean;
   initialFocus?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
@@ -47,7 +49,7 @@ export function RouteDialog({
         onClose();
       }}
       zIndex="calc(var(--z-narrow-chrome) + 2)"
-      onBackdropClick={ignoreBackdropClick}
+      onBackdropClick={lightDismiss ? onClose : ignoreBackdropClick}
       initialFocus={initialFocus ?? (size === 'page' ? bodyRef : undefined)}
       width={size === 'page' ? 'var(--settings-w)' : dialogWidth('m')}
       className={size === 'page' ? 'route-page-dialog h-(--settings-h)' : undefined}

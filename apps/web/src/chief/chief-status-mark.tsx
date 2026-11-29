@@ -182,7 +182,7 @@ export function StatusMarkFloat({
               {glyph}
             </TooltipTrigger>
             <TooltipContent side="bottom" sideOffset={8}>
-              {`${tooltip} · ${t('点击查看轨迹')}`}
+              {`${tooltip} · ${t('点击查看运行记录')}`}
             </TooltipContent>
           </Tooltip>
         )}
@@ -224,7 +224,7 @@ export function StatusMarkFloat({
             {glyph}
           </TooltipTrigger>
           <TooltipContent side="bottom" sideOffset={8}>
-            {`${tooltip} · ${t('点击查看轨迹')}`}
+            {`${tooltip} · ${t('点击查看运行记录')}`}
           </TooltipContent>
         </Tooltip>
       )}

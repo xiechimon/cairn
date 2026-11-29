@@ -610,9 +610,11 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           testId="chief-turn-error"
           tone="danger"
           detail={
-            item.error === undefined
-              ? { lines: [], raw: item.text }
-              : turnErrorDetail(item.error, t)
+            runId !== null
+              ? undefined
+              : item.error === undefined
+                ? { lines: [], raw: item.text }
+                : turnErrorDetail(item.error, t)
           }
           detailTestId="chief-turn-error-raw"
           actions={runId === null ? undefined : <RunTraceLink runId={runId} />}
@@ -880,15 +882,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
             >
               {bubble}
             </MessageMeta>
-          )}
-          {settled && item.detailsTodoId !== undefined && (
-            <ThreadLink
-              todoId={item.detailsTodoId}
-              data-slot="chief-reply-details"
-              className="mt-1 self-start text-meta text-content-tertiary no-underline hover:text-foreground hover:underline"
-            >
-              {t('详情')}
-            </ThreadLink>
           )}
           {item.typing === true && <TypingDots className="mt-1" />}
         </MessageContent>

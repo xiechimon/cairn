@@ -210,9 +210,6 @@ export function BoardPage() {
           },
         ]
       : []),
-    ...(quotaInfos != null
-      ? [{ kind: 'quota' as const, node: <QuotaNotice key="quota" infos={quotaInfos} /> }]
-      : []),
     ...(notifyBanner.visible
       ? [
           {
@@ -368,6 +365,7 @@ export function BoardPage() {
                 draftProjectId={resolvedProjectId}
                 projectName={resolvedProjectName}
                 banner={homeBanner}
+                waitNotice={quotaInfos != null ? <QuotaNotice infos={quotaInfos} /> : undefined}
                 machines={machines}
                 coordinatorMachineId={live ? (chiefQ.data?.agentActor?.machineId ?? null) : null}
                 machinesQuery={live ? machinesQ : undefined}
