@@ -88,7 +88,7 @@ Cairn adopts [Core Web Vitals](https://web.dev/articles/vitals) per surface on t
 | Metric | Cairn threshold | Spec |
 |---|---|---|
 | [LCP](https://web.dev/articles/lcp) | ≤ 2.5 s per surface & thread switch (`C37`) | `e2e/web-vitals-perf.spec.ts` |
-| [INP](https://web.dev/articles/inp) | ≤ 200 ms p98; pending state paints ≤ 200 ms on 400 ms slow network (`C35`); 0 typing tasks > 50 ms at reference CPU speed (`C36`) | `e2e/web-vitals-perf.spec.ts` |
+| [INP](https://web.dev/articles/inp) | ≤ 200 ms p98; pending state paints ≤ 200 ms on 400 ms slow network (`C35`); 0 typing tasks > 50 ms at reference CPU speed (`C36`); both budgets scale with the page's measured script throughput so a shared, slower runner does not report its own scheduling | `e2e/web-vitals-perf.spec.ts` |
 | [CLS](https://web.dev/articles/cls) | ≤ 0.1 per surface load (`C37`); `= 0` on transient hints/status (`C34`) | `e2e/web-vitals-perf.spec.ts`, `e2e/no-layout-shift.spec.ts` |
 
 ## Adopted standards

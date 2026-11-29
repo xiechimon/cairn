@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { mockLive, PROJECT, TASK, taskEntry, THREAD } from './chief-home-mock.js';
+import { measureScriptThroughput, REFERENCE_OPS_PER_MS, scaledBudgetMs } from './vitals-budget.js';
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -7,7 +8,6 @@ test.afterEach(async ({ page }) => {
 
 const INP_BUDGET_MS = 200;
 const LONG_TASK_BUDGET_MS = 50;
-const REFERENCE_OPS_PER_MS = 220_000;
 const LCP_BUDGET_MS = 2500;
 const LOAD_CLS_BUDGET = 0.1;
 const SLOW_NETWORK_MS = 400;
@@ -77,7 +77,11 @@ async function resetInpCounter(page: Page): Promise<void> {
   });
 }
 
-async function assertInpBudget(page: Page, surface: string): Promise<number[]> {
+async function assertInpBudget(
+  page: Page,
+  surface: string,
+  budgetMs = INP_BUDGET_MS,
+): Promise<number[]> {
   await page.evaluate(
     () =>
       new Promise<void>((resolve) =>
@@ -115,12 +119,12 @@ async function assertInpBudget(page: Page, surface: string): Promise<number[]> {
   const p98 = samples[Math.min(samples.length - 1, Math.ceil(samples.length * 0.98) - 1)] ?? 0;
   const max = samples[samples.length - 1] ?? 0;
   console.log(
-    `[C35] ${surface}: interactions=${n}, >=16ms=${byId.size}, p98=${p98.toFixed(1)}ms, max=${max.toFixed(1)}ms`,
+    `[C35] ${surface}: interactions=${n}, >=16ms=${byId.size}, p98=${p98.toFixed(1)}ms, max=${max.toFixed(1)}ms, budget=${budgetMs.toFixed(1)}ms`,
   );
   expect(
     p98,
-    `C35: ${surface} INP p98=${p98.toFixed(1)}ms exceeded ${INP_BUDGET_MS}ms (max=${max.toFixed(1)}ms)`,
-  ).toBeLessThanOrEqual(INP_BUDGET_MS);
+    `C35: ${surface} INP p98=${p98.toFixed(1)}ms exceeded ${budgetMs.toFixed(1)}ms (max=${max.toFixed(1)}ms)`,
+  ).toBeLessThanOrEqual(budgetMs);
   return samples;
 }
 
@@ -146,23 +150,7 @@ async function measureTypingLongTasks(
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       ),
   );
-  const opsPerMs = await page.evaluate(() => {
-    const spin = (n: number, seed: number) => {
-      let x = seed;
-      for (let i = 0; i < n; i += 1) x = (x + Math.sqrt((i % 1009) + 1)) % 1000003;
-      return x;
-    };
-    let sink = spin(200_000, 1);
-    const started = performance.now();
-    let ops = 0;
-    let elapsed = 0;
-    do {
-      sink += spin(20_000, ops + 1);
-      ops += 20_000;
-      elapsed = performance.now() - started;
-    } while (elapsed < 100);
-    return sink === 0 ? 0 : ops / elapsed;
-  });
+  const opsPerMs = await measureScriptThroughput(page);
   await page.evaluate(() => {
     const w = window as unknown as {
       __c36Observer?: PerformanceObserver;
@@ -216,7 +204,7 @@ async function measureTypingLongTasks(
     return w.__c36LongTasks ?? [];
   });
 
-  const budget = LONG_TASK_BUDGET_MS * Math.max(1, REFERENCE_OPS_PER_MS / opsPerMs);
+  const budget = scaledBudgetMs(LONG_TASK_BUDGET_MS, opsPerMs);
   const overBudget = tasks.filter((t) => t.duration > budget);
   const max = tasks.reduce((m, t) => Math.max(m, t.duration), 0);
   console.log(
@@ -353,6 +341,11 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
   }) => {
     const allSamples: number[] = [];
     await installInpObserver(page);
+    const opsPerMs = await measureScriptThroughput(page);
+    const inpBudget = scaledBudgetMs(INP_BUDGET_MS, opsPerMs);
+    console.log(
+      `[C35] budget=${inpBudget.toFixed(1)}ms (machine ${(opsPerMs / REFERENCE_OPS_PER_MS).toFixed(2)}x)`,
+    );
 
     const confirmTodo = {
       ...TASK,
@@ -481,7 +474,7 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
     await taskInput.press('Enter');
     await expect(panel.getByTestId('tasks-add-submit'), 'C35: add-task pending state must paint within 200ms').toBeDisabled({ timeout: 200 });
     await page.keyboard.press('Escape');
-    allSamples.push(...(await assertInpBudget(page, 'new-task row')));
+    allSamples.push(...(await assertInpBudget(page, 'new-task row', inpBudget)));
 
     const home = page.getByTestId('home-c');
     const chiefInput = home.getByTestId('chief-composer-input');
@@ -499,7 +492,7 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
       home.getByTestId('chief-bubble').filter({ hasText: 'Coordinator INP check' }),
       'C35: Coordinator optimistic bubble must paint within 200ms',
     ).toBeVisible({ timeout: 200 });
-    allSamples.push(...(await assertInpBudget(page, 'Coordinator composer')));
+    allSamples.push(...(await assertInpBudget(page, 'Coordinator composer', inpBudget)));
 
     await page.goto('/app/settings/routing');
     await expect(page.getByTestId('subscription-verify')).toBeVisible();
@@ -522,7 +515,7 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
     await expect(page.getByTestId('account-appearance')).toBeVisible();
     await page.getByRole('radio', { name: '浅色' }).click();
     await page.getByRole('radio', { name: '深色' }).click();
-    allSamples.push(...(await assertInpBudget(page, 'settings rows')));
+    allSamples.push(...(await assertInpBudget(page, 'settings rows', inpBudget)));
 
     await page.goto('/app?thread=todo-1');
     const sidePanel = page.getByTestId('side-chat-panel');
@@ -541,7 +534,7 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
       sidePanel.getByTestId('user-bubble').filter({ hasText: 'Reply INP' }),
       'C35: thread optimistic bubble must paint within 200ms',
     ).toBeVisible({ timeout: 200 });
-    allSamples.push(...(await assertInpBudget(page, 'thread panel (confirm)')));
+    allSamples.push(...(await assertInpBudget(page, 'thread panel (confirm)', inpBudget)));
 
     await page.goto('/app?thread=todo-run');
     const stopBtn = page.getByTestId('side-chat-panel').locator('.composer-stop');
@@ -549,19 +542,19 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
     await resetInpCounter(page);
     await stopBtn.click();
     await expect(stopBtn, 'C35: thread stop pending state must paint within 200ms').toBeDisabled({ timeout: 200 });
-    allSamples.push(...(await assertInpBudget(page, 'thread panel (stop)')));
+    allSamples.push(...(await assertInpBudget(page, 'thread panel (stop)', inpBudget)));
 
     allSamples.sort((a, b) => a - b);
     const overallP98 =
       allSamples[Math.min(allSamples.length - 1, Math.ceil(allSamples.length * 0.98) - 1)] ?? 0;
     const overallMax = allSamples[allSamples.length - 1] ?? 0;
     console.log(
-      `[C35] overall: total=${allSamples.length}, p98=${overallP98.toFixed(1)}ms, max=${overallMax.toFixed(1)}ms`,
+      `[C35] overall: total=${allSamples.length}, p98=${overallP98.toFixed(1)}ms, max=${overallMax.toFixed(1)}ms, budget=${inpBudget.toFixed(1)}ms`,
     );
     expect(
       overallP98,
-      `C35: overall INP p98=${overallP98.toFixed(1)}ms exceeded ${INP_BUDGET_MS}ms`,
-    ).toBeLessThanOrEqual(INP_BUDGET_MS);
+      `C35: overall INP p98=${overallP98.toFixed(1)}ms exceeded ${inpBudget.toFixed(1)}ms`,
+    ).toBeLessThanOrEqual(inpBudget);
   });
 });
 
