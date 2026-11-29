@@ -365,6 +365,7 @@ export const STEP_GROUP_SAMPLES = {
 
 const SEED_OVERRIDES = {
   ...STEP_GROUP_SAMPLES,
+  schedule: { todoId: 'smoke-schedule-todo' },
   coordinator_turn_snapshot: {
     schemaVersion: 1,
     outcome: 'success',

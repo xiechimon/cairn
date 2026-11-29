@@ -4,7 +4,7 @@
 
 | # | In scope | Out of scope | Files | Red test |
 |---|---|---|---|---|
-| 1 | The post-install smoke forces the seeded owner's language in the database before the packaged app boots, so the app never adopts the runner's English locale, and it fails loudly if the window is not Chinese after the reload; the menu check right-clicks the image the attachment trigger now wraps instead of disabling the trigger that holds it. | The app's locale sync, the other checks, the previous-release boot. | `scripts/smoke/post-install.mjs` | `scripts/smoke/post-install.test.mjs` |
+| 1 | The post-install smoke forces the seeded owner's language in the database before the packaged app boots, so the app never adopts the runner's English locale, and it fails loudly if the window is not Chinese after the reload; the menu check right-clicks the image the attachment trigger now wraps instead of disabling the trigger that holds it; one schedule row satisfies the table's XOR target so the migrated database carries a schedule instead of skipping the table. | The app's locale sync, the other checks, the previous-release boot. | `scripts/smoke/post-install.mjs` | `scripts/smoke/post-install.test.mjs` |
 | 2 | The arm64 tray smoke waits for the popover's show counter to move instead of comparing one read, then still refuses a second show. | The tray product code and every other tray state. | `apps/desktop/scripts/smoke-mac.mjs`, `apps/desktop/scripts/popover-show.mjs` | `apps/desktop/scripts/smoke-mac.test.mjs` |
 | 3 | A finalizer whose reserved version is no longer above the published stable release, and whose SHA that release already covers, ends green as superseded and publishes nothing; an uncovered stale SHA still fails. | Publication, reservation, migration replay, version allocation. | `scripts/ops/release-version.mjs`, `.github/workflows/desktop-release-finalize.yml` | `scripts/desktop-release.test.mjs` |
 
@@ -21,3 +21,4 @@ A newcomer installs Cairn from the desktop release and gets whichever main commi
 | The recovery shows the popover twice | The check still fails, naming the count | `apps/desktop/scripts/smoke-mac.test.mjs` | this change |
 | A newer release published first while an older run finalized | The older run ends green as superseded, nothing is uploaded or tagged | `scripts/desktop-release.test.mjs` | this change |
 | A stale version whose SHA the newer release does not cover | The finalizer refuses, so a real gap is never hidden | `scripts/desktop-release.test.mjs` | this change |
+| The generic seeder meets a table whose XOR CHECK forbids both target columns empty | The seeded database carries a schedule row, and the smoke stops reporting the table as skipped | `scripts/smoke/post-install.test.mjs` | this change |

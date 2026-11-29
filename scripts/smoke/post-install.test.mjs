@@ -197,6 +197,47 @@ test('seedOwnerLocale makes the migrated owner Chinese before the packaged app b
   }
 });
 
+test('seedEveryTable gives the schedule table one XOR target instead of skipping it', () => {
+  const scratch = makeTestTempDir('post-install-schedule-');
+  try {
+    const path = join(scratch, 'server.db');
+    const db = new DatabaseSync(path);
+    db.exec(`
+      CREATE TABLE step (id TEXT PRIMARY KEY NOT NULL,
+        quotaBlock TEXT, fallback TEXT, ranModel TEXT,
+        claudeSubscriptionId TEXT, devinSubscriptionId TEXT, antigravitySubscriptionId TEXT,
+        scheduleId TEXT, scheduledBy TEXT, memoryTrace TEXT, skillInjection TEXT, blockerHandoff TEXT);
+      CREATE TABLE team (id TEXT PRIMARY KEY NOT NULL);
+      CREATE TABLE schedule (
+        id TEXT PRIMARY KEY NOT NULL,
+        teamId TEXT NOT NULL REFERENCES team(id),
+        todoId TEXT,
+        chiefThreadId TEXT,
+        kind TEXT NOT NULL,
+        tz TEXT NOT NULL,
+        createdBy TEXT NOT NULL,
+        CONSTRAINT schedule_target_xor CHECK (
+          (todoId IS NOT NULL AND chiefThreadId IS NULL) OR
+          (todoId IS NULL AND chiefThreadId IS NOT NULL)
+        )
+      );
+    `);
+    db.close();
+    const result = seedEveryTable(path, 'fixture');
+    assert.deepEqual(result.skipped, []);
+    const check = new DatabaseSync(path, { readOnly: true });
+    try {
+      const row = check.prepare('SELECT todoId, chiefThreadId FROM schedule').get();
+      assert.equal(row.todoId, 'smoke-schedule-todo');
+      assert.equal(row.chiefThreadId, null);
+    } finally {
+      check.close();
+    }
+  } finally {
+    releaseTestTempDir(scratch);
+  }
+});
+
 test('--help prints usage and exits without touching an app', () => {
   const result = spawnSync(process.execPath, [CLI, '--help'], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
