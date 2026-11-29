@@ -1467,6 +1467,7 @@ async function connectApp(appPath, prevAppPath) {
       localStorage.setItem('cairn-locale', 'zh');
     } catch {}
   });
+  await page.reload({ waitUntil: 'domcontentloaded' });
   return {
     mode: 'app',
     base,
