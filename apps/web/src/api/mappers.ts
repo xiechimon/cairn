@@ -174,6 +174,7 @@ const RUNNER_REFUSAL_LABELS: Partial<Record<StepQueueBlocked['kind'], string>> =
   'coordinator-provider-missing': 'Coordinator 规则使用的服务商「{name}」尚未添加',
   'coordinator-provider-no-key': 'Coordinator 规则用的服务商「{name}」没有 API key',
   'no-computer': '排队中：团队暂无可用的在线执行机',
+  'server-updating': '排队中：Cairn 正在更新，手头的任务做完后自动开始',
   'github-push-missing':
     '排队中：{machine} 无法推送到该 GitHub 仓库——在 {machine} 上运行 gh auth login 登录 GitHub，或确认该账号有仓库写权限',
 };
@@ -196,6 +197,7 @@ const UNNAMED_RUNNER_REFUSAL_LABELS: Partial<Record<StepQueueBlocked['kind'], st
   'doubao-login-required': '排队中：目标执行机尚未登录豆包，扫码后自动继续',
   'github-push-missing':
     '排队中：没有在线执行机可推送到该 GitHub 仓库——在执行机上运行 gh auth login 登录 GitHub，或确认该账号有仓库写权限',
+  'server-updating': '排队中：Cairn 正在更新，手头的任务做完后自动开始',
 };
 
 function queueLabel(queue: NonNullable<StepRow['queue']>): {

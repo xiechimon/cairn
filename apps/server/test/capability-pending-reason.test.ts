@@ -17,6 +17,7 @@ import {
 } from '../src/services/build-abandoned-sweep.js';
 import { sweepAbandonedChiefSteps } from '../src/services/chief.js';
 import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
+import { updateDeployLease } from '../src/services/deploy-lease.js';
 import { createProvider } from '../src/services/providers.js';
 import { stepQueueProjector } from '../src/services/step-queue.js';
 import { toTodoRecord } from '../src/services/todos.js';
@@ -230,6 +231,20 @@ describe('#1251 queue projection blocked bit (worker steps)', () => {
       missing: ['MCP server "figma"'],
     });
     expect(info?.position).toBe(1);
+  });
+
+  test('a deploy draining the server names the update instead of a machine connection', () => {
+    const w = makeWorld();
+    insertRule(w, 'session');
+    insertMachine(w, { id: 'm-upd', capabilities: { mcpServers: [], skills: [] } });
+    const target = insertPendingWorkerStep(w, { homeMachineId: 'm-upd' });
+    updateDeployLease(w.s.db, 'deploy-owner', 60_000);
+    expect(stepQueueProjector(w.s.db, w.teamId).project(target)?.blocked).toEqual({
+      kind: 'server-updating',
+      missing: [],
+    });
+    updateDeployLease(w.s.db, 'deploy-owner', null);
+    expect(stepQueueProjector(w.s.db, w.teamId).project(target)?.blocked).toBeUndefined();
   });
 
   test('failure mode 2: team has zero online machines -> machine-offline (rules without capability requirements also get it)', () => {

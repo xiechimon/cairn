@@ -29,6 +29,7 @@ import { accountHeld } from './claude-account-hold.js';
 import { enabledSubscriptionId } from './claude-subscriptions.js';
 import { coordinatorInServerEnabled } from './coordinator-context.js';
 import { type CoordinatorRouteRefusal, coordinatorRouteVerdict } from './coordinator-route.js';
+import { readDeployLease } from './deploy-lease.js';
 import { enabledDevinSubscriptionId } from './devin-subscriptions.js';
 import {
   type MachineIneligibility,
@@ -120,6 +121,7 @@ export interface QueueTargetStep {
 }
 
 export function stepQueueProjector(db: Db, teamId: string) {
+  const serverUpdating = readDeployLease(db).status === 'draining';
   const workerRows = db
     .select({
       id: step.id,
@@ -495,7 +497,9 @@ export function stepQueueProjector(db: Db, teamId: string) {
       target.holdReason === 'quota' && target.holdUntil != null
         ? { reason: 'quota', retryAt: target.holdUntil }
         : undefined;
-    const blocked = routing !== null ? routing.blocked : chiefOutcome?.blocked;
+    const blocked =
+      (routing !== null ? routing.blocked : chiefOutcome?.blocked) ??
+      (serverUpdating ? { kind: 'server-updating' as const, missing: [] } : undefined);
     const alternateMachines =
       routing !== null ? routing.alternateMachines : (chiefOutcome?.alternateMachines ?? []);
     const lockReason = routing !== null ? routing.lockReason : chiefOutcome?.lockReason;

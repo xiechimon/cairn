@@ -1116,6 +1116,8 @@ export const EN: Record<string, string> = {
     'Queued: the Runner cannot use the model for this step. Pick another model under Settings → Model',
   '排队中：本地项目只在它所在的执行机上运行，这台执行机无法运行':
     'Queued: a local project only runs on the Runner that holds it, so this Runner cannot run it',
+  '排队中：Cairn 正在更新，手头的任务做完后自动开始':
+    'Queued: Cairn is updating; this starts once the work in progress finishes',
   '排队中：执行机上的 Claude 被限流，恢复后自动继续':
     'Queued: Claude is rate limited on the Runner; this continues once the limit lifts',
   '排队中：团队暂无可用的 Claude 订阅——在终端运行 claude setup-token，把 token 添加到「设置 → 模型」':

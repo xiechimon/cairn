@@ -48,7 +48,7 @@ export function sweepUnplaceableSteps(deps: NotificationDeps, now: number = nowM
       holdReason: stepRow.holdReason,
       holdUntil: stepRow.holdUntil,
     });
-    if (queue?.blocked === undefined) continue;
+    if (queue?.blocked === undefined || queue.blocked.kind === 'server-updating') continue;
     if (queue.blocked.kind === 'machine-offline' && queue.waitingFor !== null) continue;
     const minutes = Math.floor(waited / 60_000);
     const preferredName =

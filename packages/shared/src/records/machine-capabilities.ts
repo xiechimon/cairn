@@ -567,6 +567,7 @@ export const stepQueueBlockedSchema = z.object({
     'no-computer',
     'blocked-by',
     'github-push-missing',
+    'server-updating',
   ]),
   missing: z.array(z.string()),
   platform: runnerOsSchema.optional(),
