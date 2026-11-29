@@ -693,6 +693,8 @@ describe('antigravity ACP runtime and credentials', () => {
       shellNodeScript(
         [
           "import { spawn } from 'node:child_process';",
+          "import { readFileSync } from 'node:fs';",
+          "import { join } from 'node:path';",
           "import { createInterface } from 'node:readline';",
           'const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");',
           'const gateWaiters = new Map();',
@@ -762,7 +764,9 @@ describe('antigravity ACP runtime and credentials', () => {
           '          callText: callRes.result?.content?.[0]?.text ?? JSON.stringify(callRes.error ?? null),',
           '        };',
           '      });',
+          '      const overlayRules = readFileSync(join(process.env.HOME, ".gemini", "GEMINI.md"), "utf8");',
           '      const summary = {',
+          '        overlayRules,',
           '        promptText,',
           '        sessionMeta: globalThis.__sessionMeta ?? null,',
           '        permissions: {',
@@ -819,6 +823,7 @@ describe('antigravity ACP runtime and credentials', () => {
     const summary = JSON.parse(
       final?.type === 'message_end' ? String(final.message.content) : '{}',
     ) as {
+      overlayRules: string;
       promptText: string;
       sessionMeta: Record<string, unknown> | null;
       permissions: Record<string, string>;
@@ -842,11 +847,11 @@ describe('antigravity ACP runtime and credentials', () => {
     expect(summary.mcpReport.callText).toBe('executed:machines');
     expect(executed).toEqual([{ name: 'machines', params: {} }]);
     expect(summary.sessionMeta).toBeNull();
-    expect(summary.promptText).toContain('Base system instructions.');
-    expect(summary.promptText).toContain('## Cairn Tool Reference');
-    expect(summary.promptText).toContain('### create_todo');
-    expect(summary.promptText).toContain((createTodoDef as RemoteToolDef).description);
-    expect(summary.promptText.endsWith('Inspect machines and create a todo.')).toBe(true);
+    expect(summary.overlayRules).toContain('Base system instructions.');
+    expect(summary.overlayRules).toContain('## Tool Reference');
+    expect(summary.overlayRules).toContain('### create_todo');
+    expect(summary.overlayRules).toContain((createTodoDef as RemoteToolDef).description);
+    expect(summary.promptText).toBe('Inspect machines and create a todo.');
   });
 
   test('relay-only writes toolPermission strict into isolated antigravity settings and normal mode clears it', async () => {
@@ -1074,16 +1079,19 @@ describe('antigravity ACP runtime and credentials', () => {
     expect(events.at(-1)).toEqual({ type: 'done', usage: [] });
   });
 
-  test('delivers the Antigravity instructions in the first user prompt, never _meta.antigravity.systemPrompt (custom-agent 4x quota), defaults Coordinator thought_level to medium, and records result.usage', async () => {
+  test('delivers Antigravity instructions via isolated .gemini/GEMINI.md overlay without custom-agent _meta or --include-default-customizations=false, defaults Coordinator thought_level to medium, and records result.usage', async () => {
     const dir = tempDir('ag-meta-cache-');
     const agent = join(dir, 'agy-meta.sh');
     writeFileSync(
       agent,
       shellNodeScript(
         [
+          "import { readFileSync } from 'node:fs';",
+          "import { join } from 'node:path';",
           "import { createInterface } from 'node:readline';",
           'const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");',
           'const spawnArgs = process.argv.slice(2);',
+          'const overlayRules = readFileSync(join(process.env.HOME, ".gemini", "GEMINI.md"), "utf8");',
           'let sessionMeta = null;',
           'let selectedThought = null;',
           'for await (const line of createInterface({ input: process.stdin })) {',
@@ -1102,7 +1110,7 @@ describe('antigravity ACP runtime and credentials', () => {
           '  } else if (msg.method === "session/prompt") {',
           '    const promptText = msg.params.prompt.find((b) => b.type === "text")?.text ?? "";',
           '    send({ method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "usage_update", used: 11200, size: 1048576 } } });',
-          '    send({ method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify({ spawnArgs, sessionMeta, selectedThought, promptText }) } } } });',
+          '    send({ method: "session/update", params: { sessionId: msg.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify({ spawnArgs, overlayRules, sessionMeta, selectedThought, promptText }) } } } });',
           '    send({ id: msg.id, result: { stopReason: "end_turn", usage: { inputTokens: 2500, outputTokens: 120, cachedReadTokens: 8700, cachedWriteTokens: 0, thoughtTokens: 40, totalTokens: 11320 } } });',
           '  }',
           '}',
@@ -1132,14 +1140,15 @@ describe('antigravity ACP runtime and credentials', () => {
     const msg1 = ev1.find((e) => e.type === 'message_end');
     const p1 = JSON.parse(msg1?.type === 'message_end' ? String(msg1.message.content) : '{}') as {
       spawnArgs: string[];
+      overlayRules: string;
       sessionMeta: Record<string, unknown> | null;
       selectedThought: string | null;
       promptText: string;
     };
-    expect(p1.spawnArgs).toContain('--include-default-customizations=false');
+    expect(p1.spawnArgs).not.toContain('--include-default-customizations=false');
     expect(p1.sessionMeta).toBeNull();
-    expect(p1.promptText).toBe('COORDINATOR_SYS_PROMPT\n\nTurn 1 question');
-    expect(p1.promptText.split('COORDINATOR_SYS_PROMPT')).toHaveLength(2);
+    expect(p1.overlayRules).toBe('COORDINATOR_SYS_PROMPT\n');
+    expect(p1.promptText).toBe('Turn 1 question');
     expect(p1.selectedThought).toBe('medium');
     expect(ev1.at(-1)).toEqual({
       type: 'done',
@@ -1168,10 +1177,12 @@ describe('antigravity ACP runtime and credentials', () => {
     const ev2 = await collect(s2.events);
     const msg2 = ev2.find((e) => e.type === 'message_end');
     const p2 = JSON.parse(msg2?.type === 'message_end' ? String(msg2.message.content) : '{}') as {
+      overlayRules: string;
       sessionMeta: Record<string, unknown> | null;
       promptText: string;
     };
     expect(p2.sessionMeta).toBeNull();
+    expect(p2.overlayRules).toBe('COORDINATOR_SYS_PROMPT\n');
     expect(p2.promptText).toBe('Turn 2 follow-up');
   });
 
@@ -1965,7 +1976,9 @@ describe('warm Antigravity Coordinator session pool', () => {
     expect(readLog(logFile).filter((e) => e.kind === 'spawn')).toHaveLength(1);
 
     backend.close?.();
-    await new Promise((r) => setTimeout(r, 100));
+    for (let i = 0; i < 100 && existsSync(profile1.home); i++) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
     expect(existsSync(profile1.home)).toBe(false);
   });
 

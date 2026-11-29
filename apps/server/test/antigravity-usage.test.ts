@@ -2,10 +2,7 @@ import type { ClaudeSubscriptionQuotaWindow, MachineStreamEvent } from '@cairn/s
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { antigravitySubscription, machine as machineTable } from '../src/db/schema.js';
-import {
-  pollAllAntigravityQuotas,
-  refreshAntigravityQuota,
-} from '../src/services/antigravity-subscriptions.js';
+import { refreshAntigravityQuota } from '../src/services/antigravity-subscriptions.js';
 import { bootServer, issueApiKey, req, type TestServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];
@@ -311,8 +308,10 @@ describe('antigravity usage polling', () => {
     expect(requests).toHaveLength(2);
     expect(forced[0]?.windows?.[0]?.utilization).toBe(0.75);
 
-    // Fresh (< 5m) suppresses background poll without force
-    await pollAllAntigravityQuotas({ db: s.db, box: s.secretBox, machineHub: s.machineHub });
+    await refreshAntigravityQuota(
+      { db: s.db, box: s.secretBox, machineHub: s.machineHub },
+      s.team.id,
+    );
     expect(requests).toHaveLength(2);
   });
 

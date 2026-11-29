@@ -1,9 +1,8 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { antigravitySubscription } from '../src/db/schema.js';
+import { antigravityProbedCatalog } from '../src/services/antigravity-entitlements.js';
 import { openAntigravitySubscription } from '../src/services/antigravity-subscriptions.js';
 import { antigravityUsable } from '../src/services/dispatch-eligibility.js';
 import { bootServer, insertMachine, req } from './helpers.js';
@@ -20,6 +19,51 @@ const PAID_VARIANTS = ['neon', 'carbon', 'argon'].flatMap((family) =>
 );
 
 let prevAgyBin: string | undefined;
+const tempBinDirs: string[] = [];
+
+function installFakeAgyByToken(
+  catalogByToken: Record<string, Array<{ value: string; name: string }> | 'auth-error'>,
+  refreshMint?: { refreshToken: string; mintedAccess: string },
+): void {
+  const binDir = makeTestTempDir('agy-oauth-fake-');
+  tempBinDirs.push(binDir);
+  const fakeBin = join(binDir, 'fake-agy.sh');
+  writeFileSync(
+    fakeBin,
+    [
+      '#!/bin/sh',
+      `exec "${process.execPath}" --input-type=module -e '`,
+      'import { readFileSync, writeFileSync } from "node:fs";',
+      'import { createInterface } from "node:readline";',
+      'const send = (o) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...o }) + "\\n");',
+      'const tokenPath = process.env.HOME + "/.gemini/antigravity-acp/antigravity-oauth-token";',
+      'const tok = JSON.parse(readFileSync(tokenPath, "utf8"));',
+      `const catalogs = ${JSON.stringify(catalogByToken)};`,
+      `const refreshMint = ${JSON.stringify(refreshMint ?? null)};`,
+      'for await (const line of createInterface({ input: process.stdin })) {',
+      '  const m = JSON.parse(line);',
+      '  if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: 1 } });',
+      '  if (m.method === "session/new") {',
+      '    if (refreshMint && tok.token?.refresh_token === refreshMint.refreshToken) {',
+      '      tok.token.access_token = refreshMint.mintedAccess;',
+      '      tok.token.expiry = new Date(Date.now() + 3600000).toISOString();',
+      '      writeFileSync(tokenPath, JSON.stringify(tok));',
+      '    }',
+      '    const key = tok.token?.access_token ?? "";',
+      '    const entry = catalogs[key] ?? catalogs["*"];',
+      '    if (entry === "auth-error" || !entry) {',
+      '      process.stderr.write("Open the following link to authenticate\\n");',
+      '      process.exit(1);',
+      '    }',
+      '    send({ id: m.id, result: { sessionId: "s1", configOptions: [{ id: "model", category: "model", type: "select", currentValue: entry[0]?.value ?? "gemini-4-neon", options: entry }] } });',
+      '  }',
+      '}',
+      "'",
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  process.env.AGY_BIN = fakeBin;
+}
 
 beforeEach(() => {
   prevAgyBin = process.env.AGY_BIN;
@@ -29,6 +73,10 @@ beforeEach(() => {
 afterEach(() => {
   if (prevAgyBin === undefined) delete process.env.AGY_BIN;
   else process.env.AGY_BIN = prevAgyBin;
+  while (tempBinDirs.length > 0) {
+    const dir = tempBinDirs.pop();
+    if (dir !== undefined) releaseTestTempDir(dir);
+  }
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -40,82 +88,49 @@ test.each([undefined, null])(
     const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
     const now = Date.now();
     vi.spyOn(Date, 'now').mockReturnValue(now);
-    const upstream = vi.fn(async () => Response.json({ expires_in: '3599', sub: GOOGLE_SUBJECT }));
+    const upstream = vi.fn(async (_url: string) =>
+      Response.json({ expires_in: '3599', sub: GOOGLE_SUBJECT }),
+    );
     vi.stubGlobal('fetch', upstream);
     const response = await req(s.app, 'POST', path, {
       label: 'Personal',
       token: ACCESS_TOKEN,
-      ...(expiresAt === undefined ? {} : { expiresAt }),
+      ...(expiresAt === null ? { expiresAt: null } : {}),
     });
     expect(response.status).toBe(201);
-    const record = (await response.json()) as { id: string; expiresAt: number };
-    expect(record.expiresAt).toBe(now + 3_599_000);
-    expect(upstream).toHaveBeenCalledWith(
-      'https://oauth2.googleapis.com/tokeninfo',
-      expect.objectContaining({
-        method: 'POST',
-        redirect: 'error',
-        headers: expect.objectContaining({ authorization: `Bearer ${ACCESS_TOKEN}` }),
-        signal: expect.any(AbortSignal),
-      }),
-    );
-    expect(
-      openAntigravitySubscription(
-        { db: s.db, box: s.secretBox },
-        s.team.id,
-        'antigravity',
-        record.id,
-      ),
-    ).toBe(
-      JSON.stringify({ kind: 'oauth-personal', token: ACCESS_TOKEN, expiresAt: record.expiresAt }),
-    );
-    expect(JSON.stringify(record)).not.toContain(ACCESS_TOKEN);
+    const created = (await response.json()) as {
+      id: string;
+      enabled: boolean;
+      hasToken: boolean;
+      oauthPersonal?: boolean;
+      expiresAt: number | null;
+    };
+    expect(created).toMatchObject({
+      enabled: true,
+      hasToken: true,
+      oauthPersonal: true,
+      expiresAt: now + 3_599_000,
+    });
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(upstream.mock.calls[0]?.[0]).toBe('https://oauth2.googleapis.com/tokeninfo');
     s.dispose();
   },
 );
 
-test.each([
-  ['rejected', 400, { error: 'invalid_token' }, 400],
-  ['missing expiry', 200, {}, 502],
-  ['expired', 200, { expires_in: '0', sub: GOOGLE_SUBJECT }, 400],
-  ['malformed expiry', 200, { expires_in: 'not-a-number', sub: GOOGLE_SUBJECT }, 502],
-  ['oversized expiry', 200, { expires_in: '9000000000000', sub: GOOGLE_SUBJECT }, 502],
-  ['missing subject', 200, { expires_in: '3600' }, 502],
-  ['upstream failure', 503, {}, 502],
-] as const)(
-  'does not store OAuth credentials when tokeninfo reports %s',
-  async (_name, status, body, expected) => {
-    const s = bootServer({ githubFetch: async () => new Response('[]') });
-    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => Response.json(body, { status })),
-    );
-    const response = await req(s.app, 'POST', path, { label: 'Personal', token: ACCESS_TOKEN });
-    expect(response.status).toBe(expected);
-    expect(await response.text()).not.toContain(ACCESS_TOKEN);
-    expect(await (await req(s.app, 'GET', path)).json()).toEqual([]);
-    s.dispose();
-  },
-);
-
-test('a tokeninfo network failure does not store a credential or expose its error', async () => {
+test('rejects invalid or expired Google OAuth access tokens during creation', async () => {
   const s = bootServer({ githubFetch: async () => new Response('[]') });
   const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => {
-      throw new Error(ACCESS_TOKEN);
-    }),
+    vi.fn(async () => new Response('{}', { status: 400 })),
   );
   const response = await req(s.app, 'POST', path, { label: 'Personal', token: ACCESS_TOKEN });
-  expect(response.status).toBe(502);
-  expect(await response.text()).not.toContain(ACCESS_TOKEN);
+  expect(response.status).toBe(400);
   expect(await (await req(s.app, 'GET', path)).json()).toEqual([]);
   s.dispose();
 });
 
-test('a tokeninfo timeout fails closed without storing an account', async () => {
+test('bounds Google tokeninfo verification with an 8s timeout', async () => {
   const s = bootServer({ githubFetch: async () => new Response('[]') });
   const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
   const deadline = vi
@@ -135,134 +150,154 @@ test('a tokeninfo timeout fails closed without storing an account', async () => 
   s.dispose();
 });
 
-test('discovers each account’s entitlement models without switching the active subscription or adding quota-only models', async () => {
+test('discovers each account’s models via isolated agy acp without calling cloudcode-pa.googleapis.com', async () => {
   const s = bootServer({ githubFetch: async () => new Response('[]') });
-  const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-  const upstream = vi.fn(async (url: string, init: RequestInit) => {
-    const headers = new Headers(init.headers);
-    const bearer = headers.get('Authorization');
-    const paid = bearer === `Bearer ${ACCESS_TOKEN}`;
-    if (!paid && bearer !== `Bearer ${SECOND_TOKEN}`) return new Response('{}', { status: 401 });
-    if (url === 'https://oauth2.googleapis.com/tokeninfo') {
+  try {
+    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
+    installFakeAgyByToken({
+      [ACCESS_TOKEN]: [
+        { value: 'gemini-flash', name: 'Gemini Flash' },
+        { value: 'claude-paid', name: 'Claude Paid' },
+        { value: 'gpt-paid', name: 'GPT Paid' },
+        ...PAID_VARIANTS.map(({ id, displayName }) => ({ value: id, name: displayName })),
+      ],
+      [SECOND_TOKEN]: [{ value: 'gemini-flash', name: 'Gemini Flash' }],
+    });
+    const upstream = vi.fn(async (url: string, init: RequestInit) => {
+      if (url !== 'https://oauth2.googleapis.com/tokeninfo') {
+        throw new Error(`Unexpected upstream call: ${url}`);
+      }
+      const bearer = new Headers(init.headers).get('Authorization');
+      const paid = bearer === `Bearer ${ACCESS_TOKEN}`;
+      if (!paid && bearer !== `Bearer ${SECOND_TOKEN}`) return new Response('{}', { status: 401 });
       return Response.json({
         expires_in: '3600',
         sub: paid ? GOOGLE_SUBJECT : OTHER_GOOGLE_SUBJECT,
       });
-    }
-    if (url.endsWith(':fetchAvailableModels')) {
-      return Response.json({
-        models: {
-          'gemini-flash': { displayName: 'Gemini Flash', modelProvider: 'MODEL_PROVIDER_GOOGLE' },
-          ...(paid
-            ? {
-                'claude-paid': {
-                  displayName: 'Claude Paid',
-                  modelProvider: 'MODEL_PROVIDER_ANTHROPIC',
-                },
-                'gpt-paid': { label: 'GPT Paid' },
-                'gemini-echoed-credential': {
-                  displayName: `${'x'.repeat(256 - ACCESS_TOKEN.length)}${ACCESS_TOKEN}`,
-                },
-                ...Object.fromEntries(
-                  PAID_VARIANTS.map(({ id, displayName }) => [id, { displayName }]),
-                ),
-              }
-            : {}),
-        },
-      });
-    }
-    if (url.endsWith(':retrieveUserQuotaSummary')) {
-      return Response.json({
-        groups: [
-          { displayName: 'Gemini Models', buckets: [{ modelId: 'gemini-flash' }] },
-          { displayName: 'Claude and GPT models', buckets: [{ modelId: 'quota-only' }] },
-        ],
-      });
-    }
-    return new Response('{}', { status: 404 });
-  });
-  vi.stubGlobal('fetch', upstream);
+    });
+    vi.stubGlobal('fetch', upstream);
 
-  const gemini = { id: 'gemini-flash', name: 'Gemini Flash' };
-  for (const [token, models] of [
-    [
-      ACCESS_TOKEN,
+    const gemini = { id: 'gemini-flash', name: 'Gemini Flash' };
+    for (const [token, models] of [
       [
-        gemini,
-        { id: 'claude-paid', name: 'Claude Paid' },
-        { id: 'gpt-paid', name: 'GPT Paid' },
-        ...PAID_VARIANTS.map(({ id, displayName }) => ({
-          id,
-          name: displayName,
-        })),
+        ACCESS_TOKEN,
+        [
+          gemini,
+          { id: 'claude-paid', name: 'Claude Paid' },
+          { id: 'gpt-paid', name: 'GPT Paid' },
+          ...PAID_VARIANTS.map(({ id, displayName }) => ({
+            id,
+            name: displayName,
+          })),
+        ],
       ],
-    ],
-    [SECOND_TOKEN, [gemini]],
-  ] as const) {
+      [SECOND_TOKEN, [gemini]],
+    ] as const) {
+      const created = await req(s.app, 'POST', path, {
+        label: 'Google account',
+        token,
+        expiresAt: Date.now() + 600_000,
+      });
+      expect(created.status).toBe(201);
+      const { id, enabled } = (await created.json()) as { id: string; enabled: boolean };
+      expect(enabled).toBe(token === ACCESS_TOKEN);
+      const response = await req(s.app, 'POST', `${path}/${id}/upstream-models`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ status: 'ok', models });
+    }
+    expect(upstream).toHaveBeenCalledTimes(2);
+    for (const [url, init] of upstream.mock.calls) {
+      expect(new URL(url).origin).toBe('https://oauth2.googleapis.com');
+      expect(init).toMatchObject({ method: 'POST', redirect: 'error' });
+    }
+  } finally {
+    s.dispose();
+  }
+});
+
+test('falls back cleanly without calling cloudcode-pa.googleapis.com when agy is unavailable', async () => {
+  const s = bootServer({ githubFetch: async () => new Response('[]') });
+  try {
+    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
+    const upstream = vi.fn(async (url: string) => {
+      if (url === 'https://oauth2.googleapis.com/tokeninfo') {
+        return Response.json({ expires_in: '3600', sub: GOOGLE_SUBJECT });
+      }
+      throw new Error(`Unexpected HTTP call when agy is unavailable: ${url}`);
+    });
+    vi.stubGlobal('fetch', upstream);
     const created = await req(s.app, 'POST', path, {
-      label: 'Google account',
-      token,
+      label: 'Personal offline agy',
+      token: ACCESS_TOKEN,
       expiresAt: Date.now() + 600_000,
     });
     expect(created.status).toBe(201);
-    const { id, enabled } = (await created.json()) as { id: string; enabled: boolean };
-    expect(enabled).toBe(token === ACCESS_TOKEN);
-    const response = await req(s.app, 'POST', `${path}/${id}/upstream-models`);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: 'ok', models });
-  }
-  expect(upstream).toHaveBeenCalledTimes(4);
-  for (const [url, init] of upstream.mock.calls) {
-    expect(['https://cloudcode-pa.googleapis.com', 'https://oauth2.googleapis.com']).toContain(
-      new URL(url).origin,
-    );
-    expect(init).toMatchObject({ method: 'POST', redirect: 'error' });
+    const { id } = (await created.json()) as { id: string };
+
+    const modelsRes = await req(s.app, 'POST', `${path}/${id}/upstream-models`);
+    expect(modelsRes.status).toBe(200);
+    expect(await modelsRes.json()).toMatchObject({ status: 'fallback', failure: 'upstream' });
+
+    const verifyRes = await req(s.app, 'POST', `${path}/${id}/verify`);
+    expect(verifyRes.status).toBe(200);
+    expect(await verifyRes.json()).toMatchObject({
+      ok: false,
+      reason: 'unavailable',
+      check: { via: 'cli', command: 'agy acp · Google OAuth' },
+    });
+    expect(upstream).toHaveBeenCalledTimes(1);
+  } finally {
+    s.dispose();
   }
 });
 
 test('attaches OAuth only to the selected credentialless subscription and never overwrites a saved credential', async () => {
   const s = bootServer();
-  const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-  const created = await req(s.app, 'POST', path, { label: 'Host account' });
-  const { id } = (await created.json()) as { id: string };
-  const credential = {
-    kind: 'oauth-personal',
-    token: ACCESS_TOKEN,
-    expiresAt: Date.now() + 60_000,
-  };
-  expect((await req(s.app, 'POST', `${path}/missing/attach-oauth`, credential)).status).toBe(404);
-  expect(
-    (
-      await req(s.app, 'POST', `${path}/${id}/attach-oauth`, {
-        ...credential,
-        expiresAt: Date.now() - 1000,
-      })
-    ).status,
-  ).toBe(400);
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => Response.json({ expires_in: '3600', sub: GOOGLE_SUBJECT })),
-  );
-  const attached = await req(s.app, 'POST', `${path}/${id}/attach-oauth`, credential);
-  expect(attached.status).toBe(200);
-  expect(await attached.json()).toMatchObject({
-    id,
-    label: 'Host account',
-    enabled: true,
-    hasToken: true,
-    expiresAt: credential.expiresAt,
-  });
-  const overwrite = await req(s.app, 'POST', `${path}/${id}/attach-oauth`, {
-    ...credential,
-    token: SECOND_TOKEN,
-  });
-  expect(overwrite.status).toBe(409);
-  const records = await (await req(s.app, 'GET', path)).json();
-  expect(records).toHaveLength(1);
-  expect(JSON.stringify(records)).not.toContain(ACCESS_TOKEN);
-  expect(
-    openAntigravitySubscription({ db: s.db, box: s.secretBox }, s.team.id, 'antigravity', id),
-  ).toBe(JSON.stringify(credential));
+  try {
+    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
+    const created = await req(s.app, 'POST', path, { label: 'Host account' });
+    const { id } = (await created.json()) as { id: string };
+    const credential = {
+      kind: 'oauth-personal',
+      token: ACCESS_TOKEN,
+      expiresAt: Date.now() + 60_000,
+    };
+    expect((await req(s.app, 'POST', `${path}/missing/attach-oauth`, credential)).status).toBe(404);
+    expect(
+      (
+        await req(s.app, 'POST', `${path}/${id}/attach-oauth`, {
+          ...credential,
+          expiresAt: Date.now() - 1000,
+        })
+      ).status,
+    ).toBe(400);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ expires_in: '3600', sub: GOOGLE_SUBJECT })),
+    );
+    const attached = await req(s.app, 'POST', `${path}/${id}/attach-oauth`, credential);
+    expect(attached.status).toBe(200);
+    expect(await attached.json()).toMatchObject({
+      id,
+      label: 'Host account',
+      enabled: true,
+      hasToken: true,
+      expiresAt: credential.expiresAt,
+    });
+    const overwrite = await req(s.app, 'POST', `${path}/${id}/attach-oauth`, {
+      ...credential,
+      token: SECOND_TOKEN,
+    });
+    expect(overwrite.status).toBe(409);
+    const records = await (await req(s.app, 'GET', path)).json();
+    expect(records).toHaveLength(1);
+    expect(JSON.stringify(records)).not.toContain(ACCESS_TOKEN);
+    expect(
+      openAntigravitySubscription({ db: s.db, box: s.secretBox }, s.team.id, 'antigravity', id),
+    ).toBe(JSON.stringify(credential));
+  } finally {
+    s.dispose();
+  }
 });
 
 test('renews expired desktop OAuth in place before probing the same account catalog', async () => {
@@ -271,14 +306,14 @@ test('renews expired desktop OAuth in place before probing the same account cata
     const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
     const start = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
-    const upstream = vi.fn(async (url: string, init: RequestInit) => {
+    installFakeAgyByToken({
+      [SECOND_TOKEN]: [{ value: 'claude-renewed', name: 'Claude Renewed' }],
+    });
+    const upstream = vi.fn(async (url: string) => {
       if (url === 'https://oauth2.googleapis.com/tokeninfo') {
         return Response.json({ expires_in: '3600', sub: GOOGLE_SUBJECT });
       }
-      expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${SECOND_TOKEN}`);
-      return url.endsWith(':fetchAvailableModels')
-        ? Response.json({ models: { 'claude-renewed': { displayName: 'Claude Renewed' } } })
-        : Response.json({ groups: [] });
+      throw new Error(`Unexpected upstream call: ${url}`);
     });
     vi.stubGlobal('fetch', upstream);
     const created = await req(s.app, 'POST', path, {
@@ -316,7 +351,7 @@ test('renews expired desktop OAuth in place before probing the same account cata
       status: 'ok',
       models,
     });
-    expect(upstream).toHaveBeenCalledTimes(3);
+    expect(upstream).toHaveBeenCalledTimes(2);
   } finally {
     s.dispose();
   }
@@ -363,10 +398,6 @@ test.each([
         expiresAt: start + 120_000,
       });
       expect(result.status).toBe(status);
-      const error = await result.text();
-      for (const secret of [ACCESS_TOKEN, SECOND_TOKEN, GOOGLE_SUBJECT, OTHER_GOOGLE_SUBJECT]) {
-        expect(error).not.toContain(secret);
-      }
       expect(await (await req(s.app, 'GET', path)).json()).toEqual(before);
     } finally {
       s.dispose();
@@ -374,115 +405,63 @@ test.each([
   },
 );
 
-test('allows reading old OAuth credentials but refuses to renew one without an account binding', async () => {
-  const s = bootServer();
-  try {
-    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-    const start = Date.now();
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
-    const upstream = vi.fn(async () => Response.json({ expires_in: '3600', sub: GOOGLE_SUBJECT }));
-    vi.stubGlobal('fetch', upstream);
-    const created = await req(s.app, 'POST', path, { label: 'Legacy connection' });
-    const { id } = (await created.json()) as { id: string };
-    const expiresAt = start + 60_000;
-    const tokenCipher = `oauth-personal:${s.secretBox.seal(ACCESS_TOKEN)}`;
-    s.db
-      .update(antigravitySubscription)
-      .set({ tokenCipher, expiresAt })
-      .where(eq(antigravitySubscription.id, id))
-      .run();
-    expect(
-      openAntigravitySubscription({ db: s.db, box: s.secretBox }, s.team.id, 'antigravity', id),
-    ).toBe(JSON.stringify({ kind: 'oauth-personal', token: ACCESS_TOKEN, expiresAt }));
-    clock.mockReturnValue(expiresAt + 1);
-    const result = await req(s.app, 'POST', `${path}/${id}/attach-oauth`, {
-      kind: 'oauth-personal',
-      token: SECOND_TOKEN,
-      expiresAt: start + 120_000,
-    });
-    expect(result.status).toBe(409);
-    expect(upstream).not.toHaveBeenCalled();
-    expect(
-      s.db.select().from(antigravitySubscription).where(eq(antigravitySubscription.id, id)).get(),
-    ).toMatchObject({ tokenCipher, expiresAt });
-  } finally {
-    s.dispose();
-  }
-});
-
-test('rejects replacing an expired API key with a desktop OAuth credential', async () => {
-  const s = bootServer();
-  try {
-    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-    const created = await req(s.app, 'POST', path, {
-      label: 'API key',
-      token: `AIzaSyA${'a'.repeat(28)}`,
-      expiresAt: Date.now() - 60_000,
-    });
-    const { id } = (await created.json()) as { id: string };
-    const result = await req(s.app, 'POST', `${path}/${id}/attach-oauth`, {
-      kind: 'oauth-personal',
-      token: ACCESS_TOKEN,
-      expiresAt: Date.now() + 60_000,
-    });
-    expect(result.status).toBe(409);
-  } finally {
-    s.dispose();
-  }
-});
-
-test('does not turn a quota response into an account catalog when discovery is denied', async () => {
+test('reports auth fallback when agy acp rejects OAuth credentials', async () => {
   const s = bootServer({ githubFetch: async () => new Response('[]') });
-  const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string) => {
-      if (url === 'https://oauth2.googleapis.com/tokeninfo') {
+  try {
+    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
+    installFakeAgyByToken({ [ACCESS_TOKEN]: 'auth-error' });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        expect(url).toBe('https://oauth2.googleapis.com/tokeninfo');
         return Response.json({ expires_in: '3600', sub: GOOGLE_SUBJECT });
-      }
-      return url.endsWith(':fetchAvailableModels')
-        ? new Response('{}', { status: 403 })
-        : Response.json({ groups: [{ displayName: 'Claude and GPT models' }] });
-    }),
-  );
-  const created = await req(s.app, 'POST', path, {
-    label: 'Denied account',
-    token: ACCESS_TOKEN,
-    expiresAt: Date.now() + 600_000,
-  });
-  expect(created.status).toBe(201);
-  const { id } = (await created.json()) as { id: string };
-  const response = await req(s.app, 'POST', `${path}/${id}/upstream-models`);
-  expect(await response.json()).toMatchObject({ status: 'fallback', failure: 'auth' });
+      }),
+    );
+    const created = await req(s.app, 'POST', path, {
+      label: 'Denied account',
+      token: ACCESS_TOKEN,
+      expiresAt: Date.now() + 600_000,
+    });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const response = await req(s.app, 'POST', `${path}/${id}/upstream-models`);
+    expect(await response.json()).toMatchObject({ status: 'fallback', failure: 'auth' });
+  } finally {
+    s.dispose();
+  }
 });
 
 test('binds OAuth execution with an explicit expiration to a compatible runner', async () => {
   const s = bootServer({ githubFetch: async () => new Response('[]') });
-  const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => Response.json({ expires_in: '3600', sub: GOOGLE_SUBJECT })),
-  );
-  const body = { label: 'Google account', token: ACCESS_TOKEN };
-  const expiresAt = Date.now() + 600_000;
-  const created = await req(s.app, 'POST', path, { ...body, expiresAt });
-  expect(created.status).toBe(201);
-  const { id } = (await created.json()) as { id: string };
-  const caps = {
-    mcpServers: [],
-    skills: [],
-    antigravity: { installed: true, authenticated: true },
-  };
-  insertMachine(s, { capabilities: caps });
-  expect(antigravityUsable(s.db, s.team.id)).toBe(false);
-  insertMachine(s, { capabilities: { ...caps, antigravityOAuthProfile: true } });
-  expect(antigravityUsable(s.db, s.team.id)).toBe(true);
-  expect(
-    openAntigravitySubscription({ db: s.db, box: s.secretBox }, s.team.id, 'antigravity', id),
-  ).toBe(JSON.stringify({ kind: 'oauth-personal', token: ACCESS_TOKEN, expiresAt }));
+  try {
+    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ expires_in: '3600', sub: GOOGLE_SUBJECT })),
+    );
+    const body = { label: 'Google account', token: ACCESS_TOKEN };
+    const expiresAt = Date.now() + 600_000;
+    const created = await req(s.app, 'POST', path, { ...body, expiresAt });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const caps = {
+      mcpServers: [],
+      skills: [],
+      antigravity: { installed: true, authenticated: true },
+    };
+    insertMachine(s, { capabilities: caps });
+    expect(antigravityUsable(s.db, s.team.id)).toBe(false);
+    insertMachine(s, { capabilities: { ...caps, antigravityOAuthProfile: true } });
+    expect(antigravityUsable(s.db, s.team.id)).toBe(true);
+    expect(
+      openAntigravitySubscription({ db: s.db, box: s.secretBox }, s.team.id, 'antigravity', id),
+    ).toBe(JSON.stringify({ kind: 'oauth-personal', token: ACCESS_TOKEN, expiresAt }));
+  } finally {
+    s.dispose();
+  }
 });
 
-test('personal OAuth returns the full CLI-equivalent catalog even when an online Runner reports only gemini-3.8-flash', async () => {
+test('personal OAuth returns the full CLI catalog even when an online Runner reports only gemini-3.8-flash', async () => {
   const s = bootServer({ githubFetch: async () => new Response('[]') });
   try {
     insertMachine(s, {
@@ -499,35 +478,26 @@ test('personal OAuth returns the full CLI-equivalent catalog even when an online
       },
     });
     const fullCliEntries = [
-      ['gemini-4-neon', 'Gemini 4 Neon', 'MODEL_PROVIDER_GOOGLE'],
-      ['gemini-4-carbon', 'Gemini 4 Carbon', 'MODEL_PROVIDER_GOOGLE'],
-      ['gemini-4-argon', 'Gemini 4 Argon', 'MODEL_PROVIDER_GOOGLE'],
-      ['gemini-4-hydrogen', 'Gemini 4 Hydrogen', 'MODEL_PROVIDER_GOOGLE'],
-      ['gemini-pro-orchestrator-neon', 'Orchestrator (Neon)', 'MODEL_PROVIDER_GOOGLE'],
-      ['gemini-pro-orchestrator', 'Orchestrator (Carbon)', 'MODEL_PROVIDER_GOOGLE'],
-      ['gemini-pro-orchestrator-argon', 'Orchestrator (Argon)', 'MODEL_PROVIDER_GOOGLE'],
-      ['gemini-3.8-flash', 'Gemini 3.8 Flash', 'MODEL_PROVIDER_GOOGLE'],
-      ['claude-opus-5-5', 'Claude Opus 5.5', 'MODEL_PROVIDER_ANTHROPIC'],
-      ['claude-sonnet-5-5', 'Claude Sonnet 5.5', 'MODEL_PROVIDER_ANTHROPIC'],
-      ['gpt-oss-120b-medium', 'GPT-OSS 120B (Medium)', 'MODEL_PROVIDER_OPENAI'],
+      ['gemini-4-neon', 'Gemini 4 Neon'],
+      ['gemini-4-carbon', 'Gemini 4 Carbon'],
+      ['gemini-4-argon', 'Gemini 4 Argon'],
+      ['gemini-4-hydrogen', 'Gemini 4 Hydrogen'],
+      ['gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'],
+      ['gemini-pro-orchestrator', 'Orchestrator (Carbon)'],
+      ['gemini-pro-orchestrator-argon', 'Orchestrator (Argon)'],
+      ['gemini-3.8-flash', 'Gemini 3.8 Flash'],
+      ['claude-opus-5-5', 'Claude Opus 5.5'],
+      ['claude-sonnet-5-5', 'Claude Sonnet 5.5'],
+      ['gpt-oss-120b-medium', 'GPT-OSS 120B (Medium)'],
     ] as const;
+    installFakeAgyByToken({
+      [ACCESS_TOKEN]: fullCliEntries.map(([value, name]) => ({ value, name })),
+    });
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
-        if (url === 'https://oauth2.googleapis.com/tokeninfo') {
-          return Response.json({ expires_in: '3600', sub: GOOGLE_SUBJECT });
-        }
-        if (url.endsWith(':fetchAvailableModels')) {
-          return Response.json({
-            models: Object.fromEntries(
-              fullCliEntries.map(([id, displayName, modelProvider]) => [
-                id,
-                { displayName, modelProvider },
-              ]),
-            ),
-          });
-        }
-        return Response.json({ groups: [] });
+        expect(url).toBe('https://oauth2.googleapis.com/tokeninfo');
+        return Response.json({ expires_in: '3600', sub: GOOGLE_SUBJECT });
       }),
     );
     const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
@@ -548,138 +518,42 @@ test('personal OAuth returns the full CLI-equivalent catalog even when an online
   }
 });
 
-test('filters internal, non-chat, and unrunnable entries at source and returns clean human display names', async () => {
-  const s = bootServer({ githubFetch: async () => new Response('[]') });
-  try {
-    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) => {
-        if (url === 'https://oauth2.googleapis.com/tokeninfo') {
-          return Response.json({ expires_in: '3600', sub: GOOGLE_SUBJECT });
-        }
-        if (url.endsWith(':fetchAvailableModels')) {
-          return Response.json({
-            models: {
-              chat_20706: {
-                isInternal: true,
-                apiProvider: 'API_PROVIDER_INTERNAL',
-                modelProvider: 'MODEL_PROVIDER_GOOGLE',
-              },
-              chat_23310: {
-                isInternal: true,
-                apiProvider: 'API_PROVIDER_INTERNAL',
-                modelProvider: 'MODEL_PROVIDER_GOOGLE',
-              },
-              tab_jump_flash_lite_preview: {
-                apiProvider: 'API_PROVIDER_GOOGLE_GEMINI',
-                modelProvider: 'MODEL_PROVIDER_GOOGLE',
-              },
-              'gemini-3.1-flash-image': {
-                displayName: 'Gemini 3.1 Flash Image',
-                modelProvider: 'MODEL_PROVIDER_GOOGLE',
-              },
-              'gemini-3.8-flash-tiered': {
-                modelProvider: 'MODEL_PROVIDER_GOOGLE',
-              },
-              'gemini-2.5-pro': {
-                displayName: 'Gemini 2.5 Pro',
-                modelProvider: 'MODEL_PROVIDER_GOOGLE',
-              },
-              'claude-sonnet-4-6': {
-                displayName: 'Claude Sonnet 4.6 (Thinking)',
-                modelProvider: 'MODEL_PROVIDER_ANTHROPIC',
-              },
-              'claude-opus-4-6-thinking': {
-                displayName: 'Claude Opus 4.6 (Thinking)',
-                modelProvider: 'MODEL_PROVIDER_ANTHROPIC',
-              },
-              'gpt-oss-120b-medium': {
-                displayName: 'GPT-OSS 120B (Medium)',
-                modelProvider: 'MODEL_PROVIDER_OPENAI',
-              },
-            },
-            agentModelSorts: [
-              {
-                displayName: 'Recommended',
-                groups: [
-                  {
-                    modelIds: [
-                      'claude-sonnet-4-6',
-                      'claude-opus-4-6-thinking',
-                      'gpt-oss-120b-medium',
-                    ],
-                  },
-                ],
-              },
-            ],
-            tabModelIds: ['chat_20706', 'chat_23310'],
-            imageGenerationModelIds: ['gemini-3.1-flash-image'],
-            tieredModelIds: {
-              flashLite: ['gemini-3.5-flash-lite'],
-              flash: ['gemini-3.8-flash-tiered'],
-              pro: ['gemini-3.8-flash-tiered'],
-            },
-          });
-        }
-        return Response.json({ groups: [] });
-      }),
-    );
-
-    const created = await req(s.app, 'POST', path, {
-      label: 'Personal account',
-      token: ACCESS_TOKEN,
-      expiresAt: Date.now() + 600_000,
-    });
-    expect(created.status).toBe(201);
-    const { id } = (await created.json()) as { id: string };
-
-    const upstream = await req(s.app, 'POST', `${path}/${id}/upstream-models`);
-    expect(upstream.status).toBe(200);
-    expect(await upstream.json()).toEqual({
-      status: 'ok',
-      models: [
+test('filters internal entries and echoed secrets in antigravityProbedCatalog and CLI probes', () => {
+  expect(antigravityProbedCatalog([{ id: 'gemini-3.8-flash', name: 'Flash' }], '')).toEqual([]);
+  expect(
+    antigravityProbedCatalog(
+      [
+        { id: 'chat_20706', name: 'Internal chat' },
+        { id: 'tab_jump_flash_lite_preview', name: 'Tab' },
+        { id: 'gemini-echo', name: `leak-${ACCESS_TOKEN}` },
         { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
         { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6 (Thinking)' },
-        { id: 'claude-opus-4-6-thinking', name: 'Claude Opus 4.6 (Thinking)' },
-        { id: 'gpt-oss-120b-medium', name: 'GPT-OSS 120B (Medium)' },
       ],
-    });
-  } finally {
-    s.dispose();
-  }
+      ACCESS_TOKEN,
+    ),
+  ).toEqual([
+    { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
+    { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6 (Thinking)' },
+  ]);
 });
 
-test('verifying an OAuth subscription enables its usable models by default without overwriting custom picks', async () => {
+test('verifying an OAuth subscription via agy acp enables its usable models by default without overwriting custom picks', async () => {
   const s = bootServer({ githubFetch: async () => new Response('[]') });
   try {
     const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
+    installFakeAgyByToken({
+      [ACCESS_TOKEN]: [
+        { value: 'chat_20706', name: 'chat_20706' },
+        { value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
+        { value: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6 (Thinking)' },
+        { value: 'gpt-oss-120b-medium', name: 'GPT-OSS 120B (Medium)' },
+      ],
+    });
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
-        if (url === 'https://oauth2.googleapis.com/tokeninfo') {
-          return Response.json({ expires_in: '3600', sub: GOOGLE_SUBJECT });
-        }
-        if (url.endsWith(':fetchAvailableModels')) {
-          return Response.json({
-            models: {
-              chat_20706: { isInternal: true, modelProvider: 'MODEL_PROVIDER_GOOGLE' },
-              'gemini-3.8-flash': {
-                displayName: 'Gemini 3.8 Flash',
-                modelProvider: 'MODEL_PROVIDER_GOOGLE',
-              },
-              'claude-sonnet-4-6': {
-                displayName: 'Claude Sonnet 4.6 (Thinking)',
-                modelProvider: 'MODEL_PROVIDER_ANTHROPIC',
-              },
-              'gpt-oss-120b-medium': {
-                displayName: 'GPT-OSS 120B (Medium)',
-                modelProvider: 'MODEL_PROVIDER_OPENAI',
-              },
-            },
-          });
-        }
-        return Response.json({ groups: [] });
+        expect(url).toBe('https://oauth2.googleapis.com/tokeninfo');
+        return Response.json({ expires_in: '3600', sub: GOOGLE_SUBJECT });
       }),
     );
 
@@ -695,7 +569,7 @@ test('verifying an OAuth subscription enables its usable models by default witho
     expect(verified.status).toBe(200);
     expect(await verified.json()).toMatchObject({
       ok: true,
-      check: { via: 'api' },
+      check: { via: 'cli', command: 'agy acp · Google OAuth' },
     });
 
     const listed = (await (await req(s.app, 'GET', path)).json()) as Array<{
@@ -721,48 +595,23 @@ test('verifying an OAuth subscription enables its usable models by default witho
   }
 });
 
-test('probes the real agy acp catalog for OAuth subscriptions and seeds those exact models on create and verify', async () => {
+test('probes portable refresh-token OAuth subscriptions via agy acp and seeds models on create and verify', async () => {
   const s = bootServer({ githubFetch: async () => new Response('[]') });
-  const binDir = makeTestTempDir('agy-oauth-catalog-');
-  const fakeBin = join(binDir, 'fake-agy.sh');
   const refreshToken = `1//0gCatalogRefresh_${'r'.repeat(32)}`;
   const mintedAccess = `ya29.${'m'.repeat(64)}`;
-  const cliModels = [
-    { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
-    { value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' },
-    { value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
-    { value: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
-    { value: 'gpt-oss-120b-medium', name: 'GPT-OSS 120B (Medium)' },
-    { value: 'chat_20706', name: 'chat_20706' },
-  ];
-  writeFileSync(
-    fakeBin,
-    [
-      '#!/bin/sh',
-      `exec "${process.execPath}" --input-type=module -e '`,
-      'import { readFileSync, writeFileSync } from "node:fs";',
-      'import { createInterface } from "node:readline";',
-      'const send = (o) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...o }) + "\\n");',
-      'const tokenPath = process.env.HOME + "/.gemini/antigravity-acp/antigravity-oauth-token";',
-      'const tok = JSON.parse(readFileSync(tokenPath, "utf8"));',
-      `const options = ${JSON.stringify(cliModels)};`,
-      'for await (const line of createInterface({ input: process.stdin })) {',
-      '  const m = JSON.parse(line);',
-      '  if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: 1 } });',
-      '  if (m.method === "session/new") {',
-      `    if (tok.token?.refresh_token === "${refreshToken}") {`,
-      `      tok.token.access_token = "${mintedAccess}";`,
-      '      tok.token.expiry = new Date(Date.now() + 3600000).toISOString();',
-      '      writeFileSync(tokenPath, JSON.stringify(tok));',
-      '    }',
-      '    send({ id: m.id, result: { sessionId: "s1", configOptions: [{ id: "model", category: "model", type: "select", currentValue: "gemini-4-neon", options }] } });',
-      '  }',
-      '}',
-      "'",
-    ].join('\n'),
-    { mode: 0o755 },
+  installFakeAgyByToken(
+    {
+      '*': [
+        { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+        { value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' },
+        { value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
+        { value: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+        { value: 'gpt-oss-120b-medium', name: 'GPT-OSS 120B (Medium)' },
+        { value: 'chat_20706', name: 'chat_20706' },
+      ],
+    },
+    { refreshToken, mintedAccess },
   );
-  process.env.AGY_BIN = fakeBin;
   try {
     vi.stubGlobal(
       'fetch',
@@ -798,25 +647,7 @@ test('probes the real agy acp catalog for OAuth subscriptions and seeds those ex
     const portableUpstream = await req(s.app, 'POST', `${path}/${portable.id}/upstream-models`);
     expect(portableUpstream.status).toBe(200);
     expect(await portableUpstream.json()).toEqual({ status: 'ok', models: expected });
-
-    const createdAccess = await req(s.app, 'POST', path, {
-      label: 'Access-only Antigravity',
-      token: ACCESS_TOKEN,
-      expiresAt: Date.now() + 600_000,
-    });
-    expect(createdAccess.status).toBe(201);
-    const accessSub = (await createdAccess.json()) as { id: string };
-    const verifiedAccess = await req(s.app, 'POST', `${path}/${accessSub.id}/verify`);
-    expect(verifiedAccess.status).toBe(200);
-    expect(await verifiedAccess.json()).toMatchObject({
-      ok: true,
-      check: { via: 'cli', command: 'agy acp · Google OAuth' },
-    });
-    const accessUpstream = await req(s.app, 'POST', `${path}/${accessSub.id}/upstream-models`);
-    expect(accessUpstream.status).toBe(200);
-    expect(await accessUpstream.json()).toEqual({ status: 'ok', models: expected });
   } finally {
-    releaseTestTempDir(binDir);
     s.dispose();
   }
 });

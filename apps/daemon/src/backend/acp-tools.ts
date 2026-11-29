@@ -80,8 +80,8 @@ const DEFAULT_DEFERRED_TOOL_MAX_WAIT_MS = 20 * 60_000;
 
 export function deferredToolStartedText(name: string, handle: string, reused: boolean): string {
   return reused
-    ? `Cairn tool "${name}" is already running (handle ${handle}). Its result will arrive as a later message; do not start it again.`
-    : `Cairn tool "${name}" is still running (handle ${handle}). Its result will be delivered automatically as a later message after this turn ends; do not call it again and do not wait for it in this turn.`;
+    ? `Tool "${name}" is already running (handle ${handle}). Its result will arrive as a later message; do not start it again.`
+    : `Tool "${name}" is still running (handle ${handle}). Its result will be delivered automatically as a later message after this turn ends; do not call it again and do not wait for it in this turn.`;
 }
 
 export class DeferredToolLedger {
@@ -175,7 +175,7 @@ export class DeferredToolLedger {
         `### ${row.name} (handle ${row.handle}) ${row.isError ? 'failed' : 'finished'}\n${row.text.trim() === '' ? '(empty result)' : row.text}`,
     );
     return [
-      'Cairn tool results that arrived after your last turn:',
+      'Tool results that arrived after your last turn:',
       ...blocks,
       'Continue from these results. A tool that is still running will deliver its result the same way after this turn ends.',
     ].join('\n\n');
@@ -586,7 +586,7 @@ function buildToolSearchDescription(
   maxBytes: number,
   annotations?: { readOnlyHint: boolean },
 ): string {
-  const prefix = 'Search deferred Cairn tools by name or keyword. Available: ';
+  const prefix = 'Search deferred tools by name or keyword. Available: ';
   const names = deferred.map((tool) => tool.name);
   const full = `${prefix}${names.join(', ')}`;
   if (toolByteLength(TOOL_SEARCH_NAME, full, inputSchema, annotations) <= maxBytes) return full;
@@ -623,7 +623,7 @@ function searchDeferredTools(
       : 8;
   if (query === '' || query === '*') {
     const lines = deferred.map((tool) => `- ${tool.name}: ${firstSentence(tool.description)}`);
-    return `Deferred Cairn tools (search by tool name for parameters, or invoke via ${CALL_TOOL_NAME}):\n${lines.join('\n')}`;
+    return `Deferred tools (search by tool name for parameters, or invoke via ${CALL_TOOL_NAME}):\n${lines.join('\n')}`;
   }
   const exact = deferred.filter((tool) =>
     new RegExp(`\\b${escapeRegExp(tool.name)}\\b`, 'i').test(query),
@@ -728,7 +728,7 @@ function resolveAcpTools(
       },
       {
         name: CALL_TOOL_NAME,
-        description: 'Invoke a deferred Cairn tool found via tool_search.',
+        description: 'Invoke a deferred tool found via tool_search.',
         parameters: callToolSchema,
       },
     );
@@ -783,7 +783,7 @@ function resolveAcpTools(
 
   const systemPromptAppendix =
     compactedDocs.length > 0
-      ? `## Cairn Tool Reference\n\n${compactedDocs
+      ? `## Tool Reference\n\n${compactedDocs
           .map(
             (doc) =>
               `### ${doc.name}\n${doc.description}\n${formatCompactToolParameters(doc.parameters ?? EMPTY_INPUT_SCHEMA)}`,
@@ -926,7 +926,7 @@ export async function openAcpTools(
                 (tool) => tool.name === targetName,
               );
               if (!deferredTool) {
-                const text = `${targetName || '(missing)'} is not an available deferred Cairn tool; find one with ${TOOL_SEARCH_NAME}.`;
+                const text = `${targetName || '(missing)'} is not an available deferred tool; find one with ${TOOL_SEARCH_NAME}.`;
                 return { content: [{ type: 'text' as const, text }], text, isError: true };
               }
               const rawToolArgs = args.arguments;

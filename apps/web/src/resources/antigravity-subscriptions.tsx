@@ -488,7 +488,11 @@ export function AddAntigravitySubscriptionDialog({
         {!pasteOpen && (
           <p data-testid="antigravity-local-hint" className="m-0 text-meta text-content-tertiary">
             {t('默认使用执行机上已登录的 Antigravity。')}{' '}
-            <InfoTip info={t('账号访问令牌加密保存，到期后需重新接入')} />
+            <InfoTip
+              info={t(
+                '账号访问令牌加密保存，到期后需重新接入。个人 Google 账号仅供单人使用；多人协作或高频后台编排建议改用 API key 或其他服务商。',
+              )}
+            />
           </p>
         )}
         <FormField label={t('名称')} htmlFor="antigravity-subscription-label">

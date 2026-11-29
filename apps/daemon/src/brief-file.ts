@@ -2,7 +2,6 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   BRIEF_MARKER_BEGIN,
-  BRIEF_MARKER_END,
   BRIEF_RECONCILE_FILENAMES,
   type BriefBackendId,
   type BriefChannel,
@@ -36,7 +35,7 @@ export function composeBrief(opts: {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
   }
-  return `${BRIEF_MARKER_BEGIN}\n${content.trimEnd()}\n${BRIEF_MARKER_END}\n`;
+  return `${content.trimEnd()}\n`;
 }
 
 export function composeSessionBrief(input: {

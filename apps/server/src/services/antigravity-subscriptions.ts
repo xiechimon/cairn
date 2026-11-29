@@ -39,10 +39,7 @@ import {
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import {
-  antigravityProbedCatalog,
-  fetchAntigravityEntitlements,
-} from './antigravity-entitlements.js';
+import { antigravityProbedCatalog } from './antigravity-entitlements.js';
 import { dispatchAntigravityModelProbe } from './antigravity-model-probes.js';
 import {
   probeAntigravityOAuth,
@@ -107,7 +104,6 @@ const quotaProbes = new WeakMap<
 >();
 export const ANTIGRAVITY_QUOTA_REFRESH_MS = 60_000;
 export const ANTIGRAVITY_QUOTA_FRESH_MS = 5 * 60_000;
-export const ANTIGRAVITY_QUOTA_POLL_MS = 5 * 60_000;
 const OAUTH_CIPHER_PREFIX = 'oauth-personal:';
 const BOUND_OAUTH_CIPHER_PREFIX = `${OAUTH_CIPHER_PREFIX}v2:`;
 const googleSubjectSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,255}$/);
@@ -370,54 +366,39 @@ async function verifyRowCredentials(
           return {
             ok: false,
             reason: 'auth',
-            command: 'Antigravity account API',
-            via: 'api',
+            command: 'agy acp · Google OAuth',
+            via: 'cli',
           };
         }
-        if (ownerInitiated) {
-          const probed = await probeAntigravityOAuthAccessToken(
-            { token: stored.token, expiresAt: row.expiresAt },
-            { dataDir: deps.dataDir, signal },
-          );
-          if (probed.result.ok) {
-            return {
-              ok: true,
-              command: 'agy acp · Google OAuth',
-              via: 'cli',
-              seededModels: probed.models.length > 0 ? probed.models : defaultSeedModels(),
-            };
-          }
-          if (probed.result.reason !== 'unavailable') {
-            return {
-              ...probed.result,
-              command: 'agy acp · Google OAuth',
-              via: 'cli',
-            };
-          }
-        }
-        const result = await fetchAntigravityEntitlements(stored.token, signal);
-        if (result.status === 'ok') {
+        if (!ownerInitiated) {
           return {
-            ok: true,
-            command: 'Antigravity account API',
-            via: 'api',
-            seededModels: result.models,
+            ok: false,
+            reason: 'unavailable',
+            command: 'agy acp · Google OAuth',
+            via: 'cli',
           };
         }
+        const probed = await probeAntigravityOAuthAccessToken(
+          { token: stored.token, expiresAt: row.expiresAt },
+          { dataDir: deps.dataDir, signal },
+        );
         return {
-          ok: false,
-          reason:
-            result.failure === 'auth' || result.failure === 'timeout' ? result.failure : 'failed',
-          command: 'Antigravity account API',
-          via: 'api',
+          ...probed.result,
+          command: 'agy acp · Google OAuth',
+          via: 'cli',
+          ...(probed.result.ok
+            ? { seededModels: probed.models.length > 0 ? probed.models : defaultSeedModels() }
+            : {}),
         };
       })
       .catch(
         (): VerifiedCredentials => ({
           ok: false,
           reason: 'failed',
-          command: 'Antigravity account API',
-          via: 'api',
+          command: cipher.startsWith(OAUTH_CIPHER_PREFIX)
+            ? 'agy acp · Google OAuth'
+            : 'Antigravity account API',
+          via: cipher.startsWith(OAUTH_CIPHER_PREFIX) ? 'cli' : 'api',
         }),
       );
   }
@@ -1067,8 +1048,16 @@ export async function verifyAntigravitySubscriptionConnection(
       () => verifyRowCredentials(deps, row, options.signal, ownerInitiated),
       {
         check: 'sign-in',
-        command: row.tokenCipher === null ? 'agy acp · Runner sign-in' : 'Antigravity account API',
-        via: row.tokenCipher === null || isRefreshRow ? 'cli' : 'api',
+        command:
+          row.tokenCipher === null
+            ? 'agy acp · Runner sign-in'
+            : row.tokenCipher.startsWith(OAUTH_CIPHER_PREFIX)
+              ? 'agy acp · Google OAuth'
+              : 'Antigravity account API',
+        via:
+          row.tokenCipher === null || row.tokenCipher.startsWith(OAUTH_CIPHER_PREFIX)
+            ? 'cli'
+            : 'api',
         model: null,
       },
     );
@@ -1170,54 +1159,32 @@ export async function antigravitySubscriptionUpstreamModels(
   try {
     if (row.tokenCipher.startsWith(OAUTH_CIPHER_PREFIX)) {
       const stored = openStoredOAuth(deps.box, row.tokenCipher);
-      if (stored.refreshToken !== undefined) {
-        const probed = await probeAntigravityOAuth(
-          {
-            refreshToken: stored.refreshToken,
-            authMethod: stored.authMethod ?? 'consumer',
-          },
-          { dataDir: deps.dataDir, signal },
-        );
-        if (!credentialStillAvailable()) return fallback('auth');
-        if (probed.result.ok && probed.models.length > 0) {
-          return { status: 'ok', models: probed.models };
-        }
-        if (
-          !probed.result.ok &&
-          (probed.result.reason === 'auth' || probed.result.reason === 'timeout')
-        ) {
-          return fallback(probed.result.reason);
-        }
-        const accessToken =
-          probed.accessToken ??
-          (stored.token !== undefined &&
-          stored.tokenExpiresAt !== undefined &&
-          stored.tokenExpiresAt > nowMs()
-            ? stored.token
-            : undefined);
-        if (accessToken === undefined) return fallback('upstream');
-        const entitlements = await fetchAntigravityEntitlements(accessToken, signal);
-        if (entitlements.status === 'failed') return fallback(entitlements.failure);
-        return credentialStillAvailable() ? entitlements : fallback('auth');
+      const probed =
+        stored.refreshToken !== undefined
+          ? await probeAntigravityOAuth(
+              {
+                refreshToken: stored.refreshToken,
+                authMethod: stored.authMethod ?? 'consumer',
+              },
+              { dataDir: deps.dataDir, signal },
+            )
+          : row.expiresAt !== null && row.expiresAt > nowMs()
+            ? await probeAntigravityOAuthAccessToken(
+                { token: stored.token, expiresAt: row.expiresAt },
+                { dataDir: deps.dataDir, signal },
+              )
+            : null;
+      if (probed === null || !credentialStillAvailable()) return fallback('auth');
+      if (probed.result.ok) {
+        return probed.models.length > 0
+          ? { status: 'ok', models: probed.models }
+          : fallback('no-model');
       }
-      if (row.expiresAt === null || row.expiresAt <= nowMs()) return fallback('auth');
-      const probed = await probeAntigravityOAuthAccessToken(
-        { token: stored.token, expiresAt: row.expiresAt },
-        { dataDir: deps.dataDir, signal },
+      return fallback(
+        probed.result.reason === 'auth' || probed.result.reason === 'timeout'
+          ? probed.result.reason
+          : 'upstream',
       );
-      if (!credentialStillAvailable()) return fallback('auth');
-      if (probed.result.ok && probed.models.length > 0) {
-        return { status: 'ok', models: probed.models };
-      }
-      if (
-        !probed.result.ok &&
-        (probed.result.reason === 'auth' || probed.result.reason === 'timeout')
-      ) {
-        return fallback(probed.result.reason);
-      }
-      const entitlements = await fetchAntigravityEntitlements(stored.token, signal);
-      if (entitlements.status === 'failed') return fallback(entitlements.failure);
-      return credentialStillAvailable() ? entitlements : fallback('auth');
     }
     token = deps.box.open(row.tokenCipher);
   } catch {
@@ -1523,24 +1490,6 @@ export async function refreshAntigravityQuota(
     }
   }
   return listAntigravitySubscriptions(deps, teamId);
-}
-
-export async function pollAllAntigravityQuotas(deps: Deps): Promise<void> {
-  const now = nowMs();
-  const rows = deps.db
-    .select({ teamId: antigravitySubscription.teamId })
-    .from(antigravitySubscription)
-    .where(
-      and(
-        isNotNull(antigravitySubscription.enabledAt),
-        or(isNull(antigravitySubscription.expiresAt), gt(antigravitySubscription.expiresAt, now)),
-      ),
-    )
-    .all();
-  const teamIds = [...new Set(rows.map((row) => row.teamId))];
-  for (const teamId of teamIds) {
-    await refreshAntigravityQuota(deps, teamId).catch(() => undefined);
-  }
 }
 
 export function openAntigravitySubscription(

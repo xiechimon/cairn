@@ -1,8 +1,8 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import {
   createSdkMcpServer,
   type EffortLevel,
@@ -46,6 +46,7 @@ import { z } from 'zod';
 import { claudeCodeTeamSubscriptionAuthFailureMessage } from '../claude-code-auth.js';
 import { stepCredentialRedactor } from '../credential-output.js';
 import { ProcessTree, SESSION_TREE_ENV } from '../process-tree.js';
+import { prepareRuntimeOverlay, type RuntimeOverlay } from '../runtime-overlay.js';
 import { ensureTeamSkillsPlugin } from '../team-skills.js';
 import { UNMANAGED_PROVIDER_ACTIONS } from './acp-permission-gate.js';
 import { BackgroundSubagents, type FinishedSubagent } from './claude-background-subagents.js';
@@ -60,10 +61,10 @@ import {
 import { hostToolContent } from './host-tool-content.js';
 import { isLearnedNoVision, rememberNoVision } from './image-support.js';
 import { CLAUDE_TELEMETRY_PINS, claudeCliEnv, claudeTelemetryEnv, PiStepSpanSink } from './otel.js';
-
 import {
   appendSkillsCatalog,
   collectDeniedSkillDirs,
+  collectOverlaySkillEntries,
   collectTeamSkillEntries,
   composeSkillsSection,
   type DeniedSkillEntry,
@@ -1482,6 +1483,7 @@ export interface ClaudeSdkOptionParts {
   builtinTools?: string[];
   deferredTools?: boolean;
   lockedDown: boolean;
+  includeUserSettings?: boolean;
   hostMcp?: boolean;
   mcpServers: Record<string, McpServerConfig>;
   strictMcpConfig?: boolean;
@@ -1576,7 +1578,11 @@ export function buildClaudeSdkOptions(parts: ClaudeSdkOptionParts): Options {
           }
         : {}),
     includePartialMessages: true,
-    settingSources: locked ? ['project'] : [...CLAUDE_SETTING_SOURCES],
+    settingSources: locked
+      ? parts.includeUserSettings === true
+        ? ['user', 'project']
+        : ['project']
+      : [...CLAUDE_SETTING_SOURCES],
     ...mcpSection,
     ...(parts.effort !== undefined ? { effort: parts.effort } : {}),
     ...(parts.append !== undefined
@@ -1683,6 +1689,11 @@ export class ClaudeCodeBackend implements AgentBackend {
       );
     }
     const releaseExecutable = resolvedExecutable?.release;
+    let overlay: RuntimeOverlay | undefined;
+    const releaseAll = () => {
+      overlay?.cleanup();
+      releaseExecutable?.();
+    };
     let handoffLease = false;
     try {
       const executablePath = resolvedExecutable?.path ?? this.opts.executablePath;
@@ -1707,7 +1718,6 @@ export class ClaudeCodeBackend implements AgentBackend {
         mcpServers[endpoint.slug] = mapMcpEndpoint(endpoint);
       }
       const effort = toEffort(opts.thinkingLevel);
-      const append = opts.systemPrompt;
       const disallowedTools = [SDK_ASK_TOOL, ...(opts.readOnly === true ? SDK_WRITE_TOOLS : [])];
       const abort = new AbortController();
       const sessionProcess: SessionProcess = { child: null, marker: randomUUID() };
@@ -1724,12 +1734,38 @@ export class ClaudeCodeBackend implements AgentBackend {
         session: opts,
         ...(this.opts.onSkillsLog !== undefined ? { log: this.opts.onSkillsLog } : {}),
       });
+      const useNativeTeamPlugin = nativePluginDir !== null && opts.remoteToolsOnly !== true;
+      const transcriptConfigEnv = claudeSessionConfigEnv(opts.env);
+      const projectsRoot = claudeProjectsRoot(transcriptConfigEnv);
+      mkdirSync(projectsRoot, { recursive: true, mode: 0o700 });
+      const baseConfigDir = dirname(projectsRoot);
+      const overlaySkills = collectOverlaySkillEntries(this.opts.skills, {
+        ...(opts.skillsAllowlist !== undefined ? { skillsAllowlist: opts.skillsAllowlist } : {}),
+        ...(opts.injectedSkills !== undefined ? { injectedSkills: opts.injectedSkills } : {}),
+        ...(opts.teamSkillsDir !== undefined ? { teamSkillsDir: opts.teamSkillsDir } : {}),
+        ...(useNativeTeamPlugin && opts.teamSkillsDir !== undefined
+          ? { excludeRootDir: opts.teamSkillsDir }
+          : {}),
+      });
+      overlay = prepareRuntimeOverlay({
+        runtime: 'claude-code',
+        baseHome: baseConfigDir,
+        persistToBaseHome: resolve(baseConfigDir) !== resolve(join(homedir(), '.claude')),
+        guidance: opts.systemPrompt,
+        skills: overlaySkills,
+        ...(opts.lockedDown === true
+          ? { excludeBaseEntries: ['settings.json', 'settings.local.json', '.mcp.json'] }
+          : {}),
+        env: opts.env,
+      });
       const deferredTools = (opts.remoteTools ?? []).some((def) => def.deferred === true);
       const sessionEnv = claudeSessionEnv(opts);
-      const mergedEnv =
-        sessionEnv === undefined && !deferredTools
-          ? undefined
-          : { ...(sessionEnv ?? {}), ...(deferredTools ? { ENABLE_TOOL_SEARCH: 'true' } : {}) };
+      const mergedEnv: Record<string, string> = {
+        ...(sessionEnv ?? {}),
+        CLAUDE_CONFIG_DIR: overlay.home,
+        ...(transcriptConfigEnv.CLAUDE_CONFIG_DIR ? {} : { CLAUDE_CODE_PROJECT_DIR_NAME: '' }),
+        ...(deferredTools ? { ENABLE_TOOL_SEARCH: 'true' } : {}),
+      };
       const sdkOptions: Options = buildClaudeSdkOptions({
         cwd: opts.cwd,
         modelId: opts.modelId,
@@ -1737,6 +1773,7 @@ export class ClaudeCodeBackend implements AgentBackend {
         sessionId,
         disallowedTools,
         lockedDown: opts.lockedDown === true,
+        includeUserSettings: true,
         ...(opts.hostMcp === true ? { hostMcp: true } : {}),
         ...(opts.remoteToolsOnly === true
           ? { builtinTools: deferredTools ? [TOOL_SEARCH_BUILTIN] : [] }
@@ -1745,12 +1782,11 @@ export class ClaudeCodeBackend implements AgentBackend {
         mcpServers,
         ...(managedMcp ? { strictMcpConfig: true } : {}),
         ...(effort !== undefined ? { effort } : {}),
-        ...(append !== undefined ? { append } : {}),
         skillDenyRules,
         ...(executablePath !== undefined ? { executablePath } : {}),
-        ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
+        env: mergedEnv,
         ...(opts.compactAt !== undefined ? { compactAt: opts.compactAt } : {}),
-        ...(nativePluginDir !== null && opts.remoteToolsOnly !== true
+        ...(useNativeTeamPlugin
           ? { plugins: [{ type: 'local' as const, path: nativePluginDir }] }
           : {}),
         abortController: abort,
@@ -1803,7 +1839,7 @@ export class ClaudeCodeBackend implements AgentBackend {
         {
           sessionId,
           cwd: opts.cwd,
-          configEnv: claudeSessionConfigEnv(opts.env),
+          configEnv: transcriptConfigEnv,
           state,
           abort,
           input,
@@ -1812,13 +1848,13 @@ export class ClaudeCodeBackend implements AgentBackend {
           ...(opts.onClaudeRateLimit !== undefined
             ? { onClaudeRateLimit: opts.onClaudeRateLimit }
             : {}),
-          ...(releaseExecutable !== undefined ? { onRelease: releaseExecutable } : {}),
+          onRelease: releaseAll,
         },
         spans,
         capture,
       );
     } finally {
-      if (!handoffLease) releaseExecutable?.();
+      if (!handoffLease) releaseAll();
     }
   }
 }
