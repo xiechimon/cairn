@@ -13,11 +13,15 @@ export interface QuotaNoticeInfo {
   probeAt: number;
 }
 
-export function quotaNoticeInfo(todos: readonly TodoRecord[]): QuotaNoticeInfo[] | null {
+export function quotaNoticeInfo(
+  todos: readonly TodoRecord[],
+  archivedProjectIds: ReadonlySet<string> = new Set(),
+): QuotaNoticeInfo[] | null {
   const groups = new Map<string, QuotaNoticeInfo>();
   for (const todo of todos) {
     const quota = todo.quotaWait;
     if (quota == null) continue;
+    if (todo.projectId != null && archivedProjectIds.has(todo.projectId)) continue;
     const lane = quota.label ?? quota.providerId;
     const key = `${lane}|${quota.kind}`;
     const kindText = quota.kind === 'quota' ? '额度空' : '限流';

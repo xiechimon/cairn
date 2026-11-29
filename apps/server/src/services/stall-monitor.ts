@@ -41,7 +41,7 @@ import {
   withFencedTransaction,
 } from './machine-deps.js';
 import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
-import { planModelFallback, withBackupChain } from './model-fallback.js';
+import { planModelFallback, quotaWaitNotice, withBackupChain } from './model-fallback.js';
 import { notifyWatchdogFlag } from './notifications.js';
 import { stepScopeProjectId } from './picked-project.js';
 import { applyQuotaWaitStep, publishStepRow, QUOTA_PROBE_BASE_MS } from './quota-wait.js';
@@ -491,7 +491,12 @@ function handleQuotaDiagnosis(
     if (claimedCas.changes === 0) return;
     txDeps.db.transaction((tx) => writeQuota(tx, current.id, { ranModel: null }));
     emitStopSignals(txDeps, context, current);
-    applyQuotaWaitStep(
+    const block = {
+      kind: diagnosis.signal,
+      providerId,
+      reason: diagnosis.detail ?? diagnosis.signal,
+    };
+    const wait = applyQuotaWaitStep(
       txDeps,
       {
         ...current,
@@ -500,25 +505,20 @@ function handleQuotaDiagnosis(
         mcpGrant: null,
         stallState: nextMeta,
       },
-      {
-        kind: diagnosis.signal,
-        providerId,
-        reason: diagnosis.detail ?? diagnosis.signal,
-      },
+      block,
     );
-    postStallNote(
-      txDeps,
-      context,
-      current,
-      `stall-report-${current.id}-quota-${now}`,
-      {
-        kind: STALL_NOTICE_KIND,
-        reason: 'quota_parked_worker',
-        vars: { provider: providerId },
-      },
-      now,
-      false,
-    );
+    const notice = wait?.firstAttempt === true ? quotaWaitNotice(block) : null;
+    if (notice !== null) {
+      postStallNote(
+        txDeps,
+        context,
+        current,
+        `stall-report-${current.id}-quota-${now}`,
+        notice,
+        now,
+        false,
+      );
+    }
     return;
   }
   const holdUntil = now + QUOTA_PROBE_BASE_MS;

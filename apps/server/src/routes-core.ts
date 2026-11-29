@@ -69,10 +69,12 @@ import {
   markNotificationUnread,
 } from './services/notifications.js';
 import { pairedDeviceIdOfToken } from './services/paired-devices.js';
+import { releaseQuotaWaitsForModelSwitch } from './services/quota-wait.js';
 import { routingRuleIssues } from './services/routing-rule-issues.js';
 import {
   coordinatorProfile,
   listRoutingSettings,
+  sessionRouteModel,
   upsertRoutingRule,
   upsertWorkPolicy,
 } from './services/routing-rules.js';
@@ -495,6 +497,7 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
     const use = parseWith(routeUseSchema, c.req.param('use'), 'use');
     const body = parseWith(patchRoutingRuleBodySchema, await jsonBody(c), 'body');
     const beforeCoordinator = use === 'coordinator' ? coordinatorProfile(ctx.db, id) : null;
+    const beforeSession = sessionRouteModel(ctx.db, id);
     const saved = upsertRoutingRule(ctx.db, id, use, body);
     if (use === 'coordinator') {
       const afterCoordinator = coordinatorProfile(ctx.db, id);
@@ -514,6 +517,25 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
           id,
         );
       }
+    }
+    const afterSession = sessionRouteModel(ctx.db, id);
+    if (
+      beforeSession !== null &&
+      (afterSession === null ||
+        afterSession.provider !== beforeSession.provider ||
+        afterSession.modelId !== beforeSession.modelId)
+    ) {
+      releaseQuotaWaitsForModelSwitch(
+        {
+          db: ctx.db,
+          hub: ctx.hub,
+          ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+          machineHub: ctx.machineHub,
+          user: ctx.user,
+        },
+        id,
+        beforeSession,
+      );
     }
     return c.json(saved);
   });

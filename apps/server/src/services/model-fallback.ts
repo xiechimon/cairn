@@ -7,6 +7,7 @@ import {
   isProviderOutage,
   type MachineDoneBody,
   type ModelRef,
+  type QuotaBlock,
   type ServerNotice,
   type ServerNoticeReason,
   STALL_NOTICE_KIND,
@@ -57,6 +58,31 @@ type AgentRow = FallbackAgentRow;
 type StepRow = typeof step.$inferSelect & Pick<StepQuota, 'fallback' | 'ranModel'>;
 
 export const FALLBACK_STEP_KINDS: readonly StepKind[] = ['plan', 'build', 'session'];
+
+export const QUOTA_FALLBACK_MIN_WAIT_MS = 15 * 60_000;
+
+export function quotaWaitIsShort(block: Pick<QuotaBlock, 'retryAfterMs'>): boolean {
+  const retry = block.retryAfterMs;
+  return (
+    retry !== undefined &&
+    Number.isFinite(retry) &&
+    retry > 0 &&
+    retry <= QUOTA_FALLBACK_MIN_WAIT_MS
+  );
+}
+
+export function quotaWaitNotice(
+  block: Pick<QuotaBlock, 'providerId' | 'label' | 'retryAfterMs'>,
+): StallNotice | null {
+  if (quotaWaitIsShort(block)) return null;
+  const provider = block.label ?? block.providerId;
+  if (provider === '') return null;
+  return {
+    kind: STALL_NOTICE_KIND,
+    reason: 'quota_wait_no_fallback',
+    vars: { provider },
+  };
+}
 
 const MODEL_FALLBACK_STEP_KINDS: readonly StepKind[] = [
   ...FALLBACK_STEP_KINDS,
@@ -172,6 +198,12 @@ export function planModelFallback(
   if (!MODEL_FALLBACK_STEP_KINDS.includes(stepRow.kind)) return null;
   const trigger = fallbackTriggerOf(outcome);
   if (trigger === null) return null;
+  if (
+    trigger === 'quota' &&
+    outcome.quotaBlock !== undefined &&
+    quotaWaitIsShort(outcome.quotaBlock)
+  )
+    return null;
   const chain = agentRow?.fallbackModels ?? [];
   if (agentRow === null || chain.length === 0) return null;
   if (!agentRow.provider || !agentRow.modelId) return null;

@@ -11,6 +11,7 @@ import {
   parseLocalMergeInstruction,
   parseRetryDelayMs,
   QUOTA_BLOCK_REASON_MAX_CHARS,
+  type QuotaBlock,
   RETRY_AFTER_MAX_MS,
   RETRY_AFTER_MIN_MS,
   SKILL_INJECTION_CHECK_KIND,
@@ -87,6 +88,7 @@ import {
 import {
   isZeroUsageSilentSuccess,
   planModelFallback,
+  quotaWaitNotice,
   ranModel,
   ZERO_USAGE_FAILURE,
   ZERO_USAGE_RETRY_NOTE,
@@ -101,6 +103,21 @@ import { drainTaskMessageQueue } from './task-message-queue.js';
 
 function emitSettledStepSpan(deps: MachineDeps, stepId: string): void {
   runAfterCommit(deps, 'emitRuntimeStepSpan', () => emitRuntimeStepSpan(deps.db, stepId));
+}
+
+function postQuotaWaitNotice(
+  deps: MachineDeps,
+  stepRow: typeof step.$inferSelect,
+  block: QuotaBlock,
+): void {
+  const notice = quotaWaitNotice(block);
+  if (notice === null) return;
+  emitTurnRow(deps, stepRow, {
+    id: `quota-wait-no-fallback-${stepRow.id}`,
+    role: 'system',
+    content: JSON.stringify(notice),
+    createdAt: nowMs(),
+  });
 }
 
 function holdStepForQuota(
@@ -600,7 +617,8 @@ function applyStepReport(deps: MachineDeps, report: StepReport): void {
     return;
   }
   if (outcome.status === 'failed' && outcome.quotaBlock !== undefined) {
-    applyQuotaWaitStep(deps, stepRow, outcome.quotaBlock);
+    const wait = applyQuotaWaitStep(deps, stepRow, outcome.quotaBlock);
+    if (wait?.firstAttempt === true) postQuotaWaitNotice(deps, stepRow, outcome.quotaBlock);
     return;
   }
   if (outcome.status === 'failed' && classifyStepFailure(outcome.errorMessage ?? '') === 'quota') {
@@ -614,12 +632,14 @@ function applyStepReport(deps: MachineDeps, report: StepReport): void {
     const ranAgent = worker?.agentRow ?? chiefAgent;
     const ran = ranAgent ? ranModel(ranAgent, stepRow) : null;
     const retryAfterMs = parseRetryDelayMs(outcome.errorMessage ?? '') ?? undefined;
-    applyQuotaWaitStep(deps, stepRow, {
+    const block: QuotaBlock = {
       kind: 'capacity',
       providerId: ran?.provider ?? '',
       reason: (outcome.errorMessage ?? '').slice(0, QUOTA_BLOCK_REASON_MAX_CHARS),
       ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
-    });
+    };
+    const wait = applyQuotaWaitStep(deps, stepRow, block);
+    if (wait?.firstAttempt === true) postQuotaWaitNotice(deps, stepRow, block);
     return;
   }
   if (

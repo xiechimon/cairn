@@ -272,13 +272,13 @@ export const SERVER_TEXT = {
     zh: '自动重启后本轮仍无新进展，未继续重启，请查看当前执行状态。（还缺：{missing}）',
     en: 'This turn still made no progress after the automatic restart and was not restarted again. Check the current run state. (Still missing: {missing})',
   },
-  stall_quota_parked_worker: {
-    zh: '模型 {provider} 额度或限流持续重试超过 60 秒且无可用备用模型，已挂起等待恢复。',
-    en: 'Model {provider} has been rate-limited or out of quota for over 60 seconds and no fallback model is available; the task is parked until it recovers.',
-  },
   stall_quota_parked_chief: {
     zh: '模型 {provider} 额度或限流持续重试超过 60 秒且无可用备用模型，已暂停等待恢复。',
     en: 'Model {provider} has been rate-limited or out of quota for over 60 seconds and no fallback model is available; the run is paused until it recovers.',
+  },
+  quota_wait_no_fallback: {
+    zh: '{provider} 额度空，且没有其它可用的模型：任务挂起，额度恢复后自动继续。想现在就继续，在「设置 > 模型」里换一个模型，任务会立即重新开始。',
+    en: '{provider} is out of quota and no other configured model can run this task. It stays parked and continues when quota returns; switching a model in Settings > Model restarts it at once.',
   },
   workspace_wait_notice: {
     zh: '另一个对话正在使用这个工作区，这条消息在等它结束后再继续（最多 {seconds} 秒）。',
@@ -343,8 +343,8 @@ export const STALL_TEXT_KEYS = {
   silent_turn_requeued_worker_missing: 'stall_silent_turn_requeued_worker_missing',
   silent_turn_terminal: 'stall_silent_turn_terminal',
   silent_turn_terminal_missing: 'stall_silent_turn_terminal_missing',
-  quota_parked_worker: 'stall_quota_parked_worker',
   quota_parked_chief: 'stall_quota_parked_chief',
+  quota_wait_no_fallback: 'quota_wait_no_fallback',
   model_fallback_quota: 'model_fallback_quota',
   model_fallback_model_unavailable: 'model_fallback_model_unavailable',
   model_fallback_auth: 'model_fallback_auth',
@@ -359,6 +359,7 @@ export const SERVER_NOTICE_KIND = 'server_notice';
 export const SERVER_NOTICE_REASONS = [
   'quota_wait_quota',
   'quota_wait_capacity',
+  'quota_wait_no_fallback',
   'model_fallback_quota',
   'model_fallback_model_unavailable',
   'model_fallback_auth',
@@ -398,7 +399,6 @@ export const SERVER_NOTICE_REASONS = [
   'stall_silent_turn_requeued_worker_missing',
   'stall_silent_turn_terminal',
   'stall_silent_turn_terminal_missing',
-  'stall_quota_parked_worker',
   'stall_quota_parked_chief',
 ] as const;
 export type ServerNoticeReason = (typeof SERVER_NOTICE_REASONS)[number];

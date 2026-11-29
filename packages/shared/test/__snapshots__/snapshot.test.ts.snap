@@ -10326,6 +10326,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                             "enum": [
                               "quota_wait_quota",
                               "quota_wait_capacity",
+                              "quota_wait_no_fallback",
                               "model_fallback_quota",
                               "model_fallback_model_unavailable",
                               "model_fallback_auth",
@@ -10365,7 +10366,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                               "stall_silent_turn_requeued_worker_missing",
                               "stall_silent_turn_terminal",
                               "stall_silent_turn_terminal_missing",
-                              "stall_quota_parked_worker",
                               "stall_quota_parked_chief",
                             ],
                             "type": "string",
@@ -15070,6 +15070,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > not
                     "enum": [
                       "quota_wait_quota",
                       "quota_wait_capacity",
+                      "quota_wait_no_fallback",
                       "model_fallback_quota",
                       "model_fallback_model_unavailable",
                       "model_fallback_auth",
@@ -15109,7 +15110,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > not
                       "stall_silent_turn_requeued_worker_missing",
                       "stall_silent_turn_terminal",
                       "stall_silent_turn_terminal_missing",
-                      "stall_quota_parked_worker",
                       "stall_quota_parked_chief",
                     ],
                     "type": "string",

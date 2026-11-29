@@ -290,6 +290,37 @@ describe('model fallback chain (#1493)', () => {
     expect(notif.map((n) => n.type)).toContain('model_fallback');
   });
 
+  test('X1c: a quota that clears in two minutes parks instead of switching models for it', async () => {
+    const w = await setupWorld();
+    await startBuild(w);
+    const first = await claim(w);
+    await done(w, first.stepId, {
+      status: 'failed',
+      errorMessage: '429: try again in 120s',
+      quotaBlock: {
+        kind: 'quota',
+        providerId: 'relay-a',
+        reason: '429: try again in 120s',
+        retryAfterMs: 120_000,
+      },
+    });
+    const row = stepRow(w, first.stepId);
+    expect(row.status).toBe('waiting_quota');
+    expect(row.fallback).toBeNull();
+    const mentionsNoFallback = w.s.db
+      .select()
+      .from(messageTable)
+      .all()
+      .some((m) => typeof m.content === 'string' && m.content.includes('"quota_wait_no_fallback"'));
+    expect(mentionsNoFallback).toBe(false);
+    const notif = w.s.db
+      .select()
+      .from(notificationTable)
+      .where(eq(notificationTable.entityId, w.todoId))
+      .all();
+    expect(notif.map((n) => n.type)).not.toContain('model_fallback');
+  });
+
   test('X2: all fallbacks down -> fall back to waiting_quota, no infinite loop', async () => {
     const w = await setupWorld();
     await startBuild(w);

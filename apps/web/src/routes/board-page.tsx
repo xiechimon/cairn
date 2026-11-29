@@ -175,7 +175,16 @@ export function BoardPage() {
   const searchResults = useSearchResults(search.query, live && search.open, teamId);
   const notifyBanner = useNotificationBanner(fixture.ui?.notificationBanner === true, live);
 
-  const quotaInfos = quotaNoticeInfo(todos);
+  const archivedProjectIds = useMemo(
+    () =>
+      new Set(
+        (projectsQ.data ?? [])
+          .filter((project) => project.archivedAt != null)
+          .map((project) => project.id),
+      ),
+    [projectsQ.data],
+  );
+  const quotaInfos = quotaNoticeInfo(todos, archivedProjectIds);
   const backupWarning = backupQ.data ?? null;
   const loginWarnings = useClaudeLoginWarnings(now);
   const devinLoginWarnings = useDevinLoginWarnings(now);

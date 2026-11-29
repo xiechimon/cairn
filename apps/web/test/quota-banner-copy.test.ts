@@ -1,8 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { QuotaNotice, type QuotaNoticeInfo } from '../src/board/quota-notice.js';
+import { QuotaNotice, quotaNoticeInfo, type QuotaNoticeInfo } from '../src/board/quota-notice.js';
 import { formatRetryWhen } from '../src/board/retry-copy.js';
+import type { TodoRecord } from '../src/fixtures/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 const LATER = new Date(2026, 11, 5, 4, 20, 0).getTime();
@@ -30,6 +31,26 @@ function lane(over: Partial<QuotaNoticeInfo>): QuotaNoticeInfo {
 }
 
 describe('quota banner wording', () => {
+  test('a task waiting inside an archived project does not raise the banner', () => {
+    const held = {
+      id: 'todo-1',
+      title: 'note.md',
+      phase: 'building',
+      projectId: 'sandbox-archived',
+      quotaWait: {
+        kind: 'quota',
+        providerId: 'doubao',
+        label: 'Doubao subscription',
+        modelId: 'person-deepseek-v4-1-flash-261017',
+        retryAfterMs: 6 * 24 * 3_600_000,
+        probeAt: LATER,
+      },
+    } as TodoRecord;
+    expect(quotaNoticeInfo([held], new Set(['sandbox-archived']))).toBeNull();
+    expect(quotaNoticeInfo([held], new Set(['another-project']))).not.toBeNull();
+    expect(quotaNoticeInfo([held])).not.toBeNull();
+  });
+
   test('one waiting lane says what it waits for and when it resumes', () => {
     const html = banner([lane({})]);
     expect(html).toContain(`等待额度 · ${formatRetryWhen(LATER)} 恢复`);

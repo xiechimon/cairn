@@ -5,6 +5,7 @@ import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js'
 import {
   build as buildTable,
   machine as machineTable,
+  message as messageTable,
   notification as notificationTable,
   provider as providerTable,
   step as stepTable,
@@ -126,6 +127,12 @@ const QUOTA_BLOCK = {
   providerId: 'relay-186',
   label: 'Relay 186',
   reason: '402: quota exceeded',
+} as const;
+
+const LONG_QUOTA_BLOCK = {
+  ...QUOTA_BLOCK,
+  reason: '近 7 天免费额度已用完，预计12月5日 04:20 恢复。',
+  retryAfterMs: 6 * 24 * 3_600_000,
 } as const;
 
 describe('quota hold (#1261)', () => {
@@ -391,6 +398,103 @@ describe('quota hold (#1261)', () => {
     expect(stepRow.status).toBe('stopped');
     const buildRow = w.s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get()!;
     expect(buildRow.errorMessage).not.toBeNull();
+  });
+
+  test('W13: a long quota wait with no other model says so once in the task thread', async () => {
+    const w = await setupWorld();
+    const buildId = await startBuild(w);
+    const { stepId } = await claim(w);
+    await done(w, stepId, {
+      status: 'failed',
+      errorMessage: LONG_QUOTA_BLOCK.reason,
+      quotaBlock: LONG_QUOTA_BLOCK,
+    });
+    const notices = () =>
+      w.s.db
+        .select()
+        .from(messageTable)
+        .where(eq(messageTable.conversationId, buildId))
+        .all()
+        .filter(
+          (m) => typeof m.content === 'string' && m.content.includes('"quota_wait_no_fallback"'),
+        );
+    expect(notices()).toHaveLength(1);
+    expect(JSON.parse(String(notices()[0]!.content))).toMatchObject({
+      reason: 'quota_wait_no_fallback',
+      vars: { provider: 'Relay 186' },
+    });
+    const held = readStepFixture(w.s.db, stepId)!;
+    expect(held.status).toBe('waiting_quota');
+    sweepQuotaWaitSteps(w.s.svc, held.quotaBlock!.probeAt + 1);
+    const again = await claim(w);
+    await done(w, again.stepId, {
+      status: 'failed',
+      errorMessage: LONG_QUOTA_BLOCK.reason,
+      quotaBlock: LONG_QUOTA_BLOCK,
+    });
+    expect(notices()).toHaveLength(1);
+  });
+
+  test('W14: switching the task model releases a task parked on the old model', async () => {
+    const w = await setupWorld();
+    await startBuild(w);
+    const { stepId } = await claim(w);
+    await done(w, stepId, { status: 'failed', errorMessage: '402', quotaBlock: QUOTA_BLOCK });
+    expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
+    const res = await call(w.s.app, 'PATCH', `/api/teams/${w.s.team.id}/routing-rules/session`, {
+      body: { provider: 'relay-next', modelId: 'next-model' },
+    });
+    expect(res.status).toBe(200);
+    const row = readStepFixture(w.s.db, stepId)!;
+    expect(row.status).toBe('pending');
+    expect(row.machineId).toBeNull();
+    expect(row.quotaBlock).toBeNull();
+    expect(row.fallback).toBeNull();
+    expect(row.ranModel).toBeNull();
+    const todosRes = await call(w.s.app, 'GET', '/api/todos');
+    const todos = (await todosRes.json()) as { id: string; quotaWait?: unknown }[];
+    expect(todos.find((t) => t.id === w.todoId)?.quotaWait ?? null).toBeNull();
+  });
+
+  test('W15: switching the Coordinator model also releases a task parked on the old task model', async () => {
+    const w = await setupWorld();
+    await startBuild(w);
+    const { stepId } = await claim(w);
+    await done(w, stepId, { status: 'failed', errorMessage: '402', quotaBlock: QUOTA_BLOCK });
+    expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
+    const res = await call(
+      w.s.app,
+      'PATCH',
+      `/api/teams/${w.s.team.id}/routing-rules/coordinator`,
+      { body: { provider: 'relay-next', modelId: 'next-model' } },
+    );
+    expect(res.status).toBe(200);
+    const row = readStepFixture(w.s.db, stepId)!;
+    expect(row.status).toBe('pending');
+    expect(row.quotaBlock).toBeNull();
+  });
+
+  test('W16: a task that picked its own model keeps its quota wait through a model switch', async () => {
+    const w = await setupWorld();
+    await startBuild(w);
+    const { stepId } = await claim(w);
+    w.s.db
+      .update(todoTable)
+      .set({
+        request: {
+          model: { provider: 'relay-186', modelId: 'stub-model', thinkingLevel: null },
+        } as never,
+      })
+      .where(eq(todoTable.id, w.todoId))
+      .run();
+    await done(w, stepId, { status: 'failed', errorMessage: '402', quotaBlock: QUOTA_BLOCK });
+    const res = await call(w.s.app, 'PATCH', `/api/teams/${w.s.team.id}/routing-rules/session`, {
+      body: { provider: 'relay-next', modelId: 'next-model' },
+    });
+    expect(res.status).toBe(200);
+    const row = readStepFixture(w.s.db, stepId)!;
+    expect(row.status).toBe('waiting_quota');
+    expect(row.quotaBlock?.providerId).toBe('relay-186');
   });
 
   test('W9: a non-quota done(failed) -> zero regression in the old failure funnel (todo failed, no quota notification)', async () => {

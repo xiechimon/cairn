@@ -596,6 +596,20 @@ export function isAutoRoutedSessionRule(rule: {
   );
 }
 
+export function sessionRouteModel(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+): { provider: string; modelId: string } | null {
+  const row = ruleRow(db, teamId, 'session');
+  if (row !== null && row.provider !== null && row.modelId !== null) {
+    return { provider: row.provider, modelId: row.modelId };
+  }
+  const fallback = defaultSessionChoice(db, teamId);
+  return fallback !== null && fallback.provider !== null && fallback.modelId !== null
+    ? { provider: fallback.provider, modelId: fallback.modelId }
+    : null;
+}
+
 export function profileForStep(
   db: Pick<Db, 'select'>,
   todoRow: RoutedTodo,
