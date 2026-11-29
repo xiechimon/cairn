@@ -10,7 +10,9 @@ import { type Exam, type ExamFamily, familyTestFiles, writeFamilyTree } from './
 // A SWE-bench-style image per family: the parent checkout at /app, the hidden
 // tests and the pinned oracle at /opt/grader, and a grader that runs with no
 // network. The agent never runs in this image; the grader applies the allowed
-// patch to a throwaway container and runs the trusted test there.
+// patch to a throwaway container and runs the trusted test there. Builds run
+// one at a time and every grader container is capped at 2 GB, because a
+// parallel build plus container set exhausted the mini's memory once.
 
 export const BASE_IMAGE = 'node:24-bookworm-slim';
 export const APP_DIR = '/app';
@@ -75,6 +77,10 @@ export function gradeCommand(family: ExamFamily, variant: 'parent' | 'oracle'): 
     '--rm',
     '--network',
     'none',
+    '--memory',
+    '2g',
+    '--memory-swap',
+    '2g',
     '--entrypoint',
     'sh',
     imageTag(family),

@@ -47,6 +47,8 @@ describe('exam images', () => {
     const oracle = gradeCommand(family, 'oracle');
     expect(parent).toContain('none');
     expect(parent[parent.indexOf('--network') + 1]).toBe('none');
+    expect(parent[parent.indexOf('--memory') + 1]).toBe('2g');
+    expect(parent).toContain('--rm');
     expect(parent.join(' ')).not.toContain('cp /opt/grader/oracle.mjs');
     expect(oracle.join(' ')).toContain('cp /opt/grader/oracle.mjs');
     expect(parent.join(' ')).toContain(`/app/test/`);
