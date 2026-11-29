@@ -194,7 +194,11 @@ new-task journey, which archives its evidence. Before landing, the
 `journeys` job in `ci` walks the same registered journeys in a browser
 against the candidate tree's server (`packaged-journey.mjs --mode
 browser`, gated by `e2e-gate`), so a web or server change that breaks a
-journey is red in pre-flight instead of in every later release.
+journey is red in pre-flight instead of in every later release. A change
+that reaches the desktop app (`apps/desktop/`, `scripts/smoke/`) also runs
+the `desktop-smoke` job: it packages the arm64 app with a throwaway
+certificate and runs the release's Mac smoke and post-install checks on it
+(`scripts/desktop-smoke.sh`, gated by `e2e-gate`).
 
 The `desktop-release` group serializes finalization. Admission checks
 exact-SHA CI and main ancestry and requires a newer version and a strict

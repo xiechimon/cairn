@@ -104,10 +104,12 @@ function gateShell({ results, outputs }) {
     const output = /^needs\.changes\.outputs\.([\w-]+)$/.exec(expression);
     if (output) {
       if (output[1] === 'reused-sha' && !(output[1] in outputs)) return 'false';
+      if (output[1] === 'desktop-smoke' && !(output[1] in outputs)) return 'false';
       assert.ok(output[1] in outputs, expression);
       return outputs[output[1]];
     }
     const result = /^needs\.([\w-]+)\.result$/.exec(expression);
+    if (result?.[1] === 'desktop-smoke' && !(result[1] in results)) return 'skipped';
     assert.ok(result && result[1] in results, expression);
     return results[result[1]];
   });
@@ -175,7 +177,10 @@ function expectedGate(tier, hasCode, e2e, affected, journeys) {
 }
 
 test('e2e-gate passes only when the tier it picked ran and succeeded', () => {
-  assert.match(job('e2e-gate'), /^ {4}needs: \[changes, e2e, e2e-affected, journeys\]$/m);
+  assert.match(
+    job('e2e-gate'),
+    /^ {4}needs: \[changes, e2e, e2e-affected, journeys, desktop-smoke\]$/m,
+  );
   assert.match(job('e2e-gate'), /^ {4}if: always\(\)$/m);
   assert.doesNotMatch(job('e2e-gate'), /uses:|checkout|continue-on-error/);
   const outcomes = ['success', 'failure', 'cancelled'];
@@ -235,6 +240,28 @@ test('e2e-gate never turns a failed, cancelled or wrong-tier input into a pass',
       true,
       label,
     );
+  });
+});
+
+test('e2e-gate requires the Mac desktop smoke whenever the change reaches the desktop app', () => {
+  const values = ['success', 'skipped', 'failure', 'cancelled'];
+  const scenarios = [];
+  for (const result of values)
+    for (const reaches of ['true', 'false', ''])
+      scenarios.push({
+        results: {
+          changes: 'success',
+          e2e: 'skipped',
+          'e2e-affected': 'skipped',
+          journeys: 'success',
+          'desktop-smoke': result,
+        },
+        outputs: { 'has-code': 'true', 'e2e-tier': 'none', 'desktop-smoke': reaches },
+        expected: result === 'success' || (result === 'skipped' && reaches === 'false'),
+      });
+  gatePasses(scenarios).forEach((passed, index) => {
+    const { results, outputs, expected } = scenarios[index];
+    assert.equal(passed, expected, JSON.stringify({ ...results, ...outputs }));
   });
 });
 
@@ -441,6 +468,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'needs-integration': 'false',
       'e2e-tier': 'none',
       'eval-needed': 'false',
+      'desktop-smoke': 'false',
     });
     assert.equal(lastBaseSha, baseSha);
 
@@ -452,6 +480,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'needs-integration': 'false',
       'e2e-tier': 'none',
       'eval-needed': 'false',
+      'desktop-smoke': 'false',
     });
 
     assert.deepEqual(runClassify({ 'apps/daemon/src/worker.ts': 'export const a = 1;\n' }), {
@@ -462,6 +491,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'needs-integration': 'true',
       'e2e-tier': 'none',
       'eval-needed': 'false',
+      'desktop-smoke': 'false',
     });
 
     assert.deepEqual(runClassify({ 'apps/server/src/routes.ts': 'export const r = 1;\n' }), {
@@ -472,6 +502,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'needs-integration': 'true',
       'e2e-tier': 'affected',
       'eval-needed': 'false',
+      'desktop-smoke': 'false',
     });
 
     assert.deepEqual(runClassify({ 'apps/web/src/pages/Home.tsx': 'export const h = 1;\n' }), {
@@ -482,6 +513,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'needs-integration': 'false',
       'e2e-tier': 'affected',
       'eval-needed': 'false',
+      'desktop-smoke': 'false',
     });
 
     assert.deepEqual(
@@ -494,6 +526,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
         'needs-integration': 'false',
         'e2e-tier': 'full',
         'eval-needed': 'false',
+        'desktop-smoke': 'false',
       },
     );
 
@@ -505,6 +538,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'needs-integration': 'true',
       'e2e-tier': 'full',
       'eval-needed': 'false',
+      'desktop-smoke': 'false',
     });
 
     assert.deepEqual(runClassify({ 'apps/tsnet-sidecar/main.go': 'package main\n' }), {
@@ -515,7 +549,24 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'needs-integration': 'false',
       'e2e-tier': 'none',
       'eval-needed': 'false',
+      'desktop-smoke': 'false',
     });
+
+    assert.deepEqual(runClassify({ 'apps/desktop/src/native-tray.ts': 'export const t = 1;\n' }), {
+      'has-code': 'true',
+      'has-sidecar': 'false',
+      'gates-needed': 'true',
+      'ops-selftests': 'false',
+      'needs-integration': 'false',
+      'e2e-tier': 'none',
+      'eval-needed': 'false',
+      'desktop-smoke': 'true',
+    });
+
+    assert.equal(
+      runClassify({ 'scripts/smoke/post-install.mjs': 'export {};\n' })['desktop-smoke'],
+      'true',
+    );
 
     assert.deepEqual(runClassify({ '.github/workflows/ci.yml': 'name: ci\n' }), {
       'has-code': 'true',
@@ -525,6 +576,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'needs-integration': 'true',
       'e2e-tier': 'none',
       'eval-needed': 'true',
+      'desktop-smoke': 'true',
     });
 
     assert.deepEqual(
@@ -540,6 +592,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
         'needs-integration': 'true',
         'e2e-tier': 'full',
         'eval-needed': 'true',
+        'desktop-smoke': 'true',
       },
     );
 
@@ -580,6 +633,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
         'needs-integration': 'true',
         'e2e-tier': 'affected',
         'eval-needed': 'false',
+        'desktop-smoke': 'false',
       });
       git('checkout', '-q', '-B', 'case', baseSha);
       git('update-ref', '-d', 'refs/remotes/origin/main');

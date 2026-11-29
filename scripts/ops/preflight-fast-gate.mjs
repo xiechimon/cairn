@@ -42,6 +42,7 @@ const SKIPPED = {
   'eval/run.ts': 'model eval',
   'eval/compare.ts': 'model eval',
   'scripts/pack-smoke.sh': 'builds the package',
+  'scripts/desktop-smoke.sh': 'packages the Mac app',
   'scripts/packaged-journey.mjs': 'browser journeys',
   'pnpm install': 'setup',
   'pnpm lint': 'its own fast-gate step',
