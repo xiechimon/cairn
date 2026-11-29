@@ -18,6 +18,7 @@ import { DoubaoMark } from '../components/brand-marks.js';
 import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { InfoTip } from '../components/info-tip.js';
+import type { FoundProviderImport } from '../components/providers/found-providers.js';
 import { Button } from '../components/ui/button.js';
 import { Checkbox } from '../components/ui/checkbox.js';
 import { DIALOG_TITLE_CLS, DialogShell } from '../components/ui/dialog-shell.js';
@@ -38,7 +39,7 @@ import { LOBEHUB_MONO } from '../icons/lobehub-mono.js';
 import type { SignInParts } from './device-sign-in.js';
 import { ProviderConnectionDisclosure } from './provider-connection-disclosure.js';
 import { ProviderModelChips, pickedModels } from './provider-model-list.js';
-import { ProviderPresetIcon } from './provider-preset-icon.js';
+import { ProviderPresetIcon, presetMarkOf } from './provider-preset-icon.js';
 import { autoSelectedModelIds, mergeProbeModels } from './provider-probe.js';
 
 const FIELD_TITLE_CLS = 'text-ui font-medium text-foreground';
@@ -215,6 +216,15 @@ const PRESET_ROWS = PROVIDER_PRESET_IDS.map((id) => ({
   .filter((row) => !row.oauth || WIRED_OAUTH_IDS.has(row.id))
   .sort((a, b) => a.label.localeCompare(b.label, 'en'));
 
+function FoundMark({ providerId, label }: { providerId: string; label: string }) {
+  const Mark = presetMarkOf(providerId);
+  return Mark === undefined ? (
+    label.slice(0, 1).toUpperCase()
+  ) : (
+    <Mark width={14} height={14} className="text-current" />
+  );
+}
+
 function GroupLegend({ group, inline }: { group: PresetGroup; inline: boolean }) {
   const { t } = useI18n();
   return (
@@ -236,6 +246,7 @@ interface CreateProviderDialogProps {
   inline?: boolean;
   testId?: string;
   lead?: ReactNode;
+  found?: FoundProviderImport;
   onClose: () => void;
   pending?: boolean;
   onCreate?: (body: {
@@ -266,6 +277,7 @@ export function CreateProviderDialog({
   inline = false,
   testId,
   lead,
+  found,
   onClose,
   pending,
   onCreate,
@@ -336,6 +348,9 @@ export function CreateProviderDialog({
   const q = query.trim().toLowerCase();
   const shownLabel = (row: (typeof PRESET_ROWS)[number]) =>
     row.group === '订阅' ? t(row.label) : row.label;
+  const foundRows = (found?.rows ?? []).filter(
+    (row) => q === '' || row.label.toLowerCase().includes(q) || row.providerId.includes(q),
+  );
   const rows = PRESET_ROWS.filter(
     (row) =>
       (oauthSignIn || row.id === PROVIDER_CODEX_PRESET.id || !row.oauth) &&
@@ -470,6 +485,41 @@ export function CreateProviderDialog({
         </InputGroup>
         {connectError != null && connectError !== '' && <FieldError>{connectError}</FieldError>}
         <div className="flex flex-col">
+          {foundRows.length > 0 && found !== undefined && (
+            <fieldset data-testid="local-provider-found" className={PICKER_GROUP_CLS}>
+              <legend className={PICKER_GROUP_HEAD_CLS}>{t('在这台 Mac 上找到')}</legend>
+              {foundRows.map((row) => (
+                <Button
+                  key={row.providerId}
+                  variant="ghost"
+                  data-testid={`local-provider-import-${row.providerId}`}
+                  className={PICKER_ROW_CLS}
+                  disabled={found.busy !== null}
+                  onClick={() =>
+                    void found.importRow(row).then((imported) => {
+                      if (imported) onClose();
+                    })
+                  }
+                >
+                  <span aria-hidden className={PICKER_TILE_CLS}>
+                    <FoundMark providerId={row.providerId} label={row.label} />
+                  </span>
+                  <span className="min-w-0 truncate">{row.label}</span>
+                  <span className="min-w-0 truncate text-content-tertiary">
+                    {row.source === 'opencode' ? t('来自 OpenCode') : t('来自 Pi')}
+                  </span>
+                  <span className="ml-auto flex flex-none items-center gap-1.5 text-meta text-content-secondary">
+                    {found.busy === row.providerId && <RingSpinner />}
+                    {found.busy === row.providerId
+                      ? t('导入中…')
+                      : row.update
+                        ? t('更新密钥')
+                        : t('导入')}
+                  </span>
+                </Button>
+              ))}
+            </fieldset>
+          )}
           {PRESET_GROUPS.map((group) => {
             const groupRows = rows.filter((row) => row.group === group);
             const claudeRow =

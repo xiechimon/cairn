@@ -504,7 +504,7 @@ export const EN: Record<string, string> = {
   '来自 Pi': 'from Pi',
   '来自 OpenCode': 'from OpenCode',
   更新密钥: 'Update key',
-  还不支持: 'Not supported yet',
+  '在这台 Mac 上找到': 'Found on this Mac',
   'Cairn 还不支持导入 {name}': 'Cairn cannot import {name} yet',
   '{name} 已不在这台 Mac 上': '{name} is no longer on this Mac',
   '已导入 {name}': '{name} imported',

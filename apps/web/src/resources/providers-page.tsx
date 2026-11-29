@@ -77,7 +77,7 @@ import { MODEL_ROUTING_KEY, useModelRouting } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useClock, VENDORS } from '../components/accounts/account-parts.js';
 import { EmptyState } from '../components/empty-state.js';
-import { LocalProviderImport } from '../components/providers/local-provider-import.js';
+import { useFoundProviderImport } from '../components/providers/found-providers.js';
 import { type ProviderItem, ProviderPanel } from '../components/providers/provider-panel.js';
 import { mergeQueries, QueryBoundary } from '../components/query-state.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
@@ -544,6 +544,11 @@ export function ProvidersSection() {
       null,
     );
   };
+  const foundImport = useFoundProviderImport({
+    teamId,
+    providers,
+    onImported: importedProvider,
+  });
 
   const actionsFor = (record: ProviderRecord): ProviderEditActions => {
     const statusView = teamProviderStatusView(record, connections, providerChecks[record.id], t);
@@ -948,13 +953,6 @@ export function ProvidersSection() {
   return (
     <>
       <div className="flex min-w-0 flex-col gap-3">
-        {live && (
-          <LocalProviderImport
-            teamId={teamId}
-            providers={providers}
-            onImported={importedProvider}
-          />
-        )}
         {live && partialFailure !== null && entries.length > 0 && (
           <p
             data-testid="providers-partial-error"
@@ -1029,6 +1027,7 @@ export function ProvidersSection() {
           if (next === 'closed') setReloginTarget(null);
         }}
         relogin={reloginTarget}
+        {...(live ? { found: foundImport } : {})}
         connectError={connectError}
         onConnectError={setConnectError}
         onSubscriptionCreated={(created, source) => {

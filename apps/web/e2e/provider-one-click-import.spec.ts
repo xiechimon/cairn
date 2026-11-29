@@ -145,25 +145,53 @@ async function open(page: Page, state: World) {
   await page.goto('/app/resources/providers');
 }
 
-test('found providers show their source and one click imports and tests each', async ({ page }) => {
+async function openAddProvider(page: Page) {
+  await page.getByTestId('routing-add-provider').click();
+  const dialog = page.getByRole('dialog', { name: '添加服务商' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+const statusOf = (page: Page, id: string) =>
+  page
+    .locator(`[data-instance-id="provider:${id}"] [data-testid="provider-status-mark"]`)
+    .getAttribute('data-status');
+
+test('the Providers page shows no standing card for providers found on this Mac', async ({
+  page,
+}) => {
+  await open(page, world());
+  await expect(page.getByTestId('routing-add-provider')).toBeVisible();
+  await expect(page.getByText('在这台 Mac 上找到', { exact: false })).toHaveCount(0);
+  await expect(page.getByTestId('local-provider-found')).toHaveCount(0);
+});
+
+test('Add provider lists the found providers first and one click imports and tests each', async ({
+  page,
+}) => {
   const state = world();
   await open(page, state);
-  const card = page.getByTestId('local-provider-found');
-  await expect(card).toContainText('在这台 Mac 上找到 4 个服务商');
-  await expect(card.getByTestId('local-provider-row-opencode-go')).toContainText('来自 OpenCode');
-  await expect(card.getByTestId('local-provider-row-anthropic-ultra')).toContainText('来自 Pi');
+  let dialog = await openAddProvider(page);
+  const group = dialog.locator('fieldset').first();
+  await expect(group).toHaveAttribute('data-testid', 'local-provider-found');
+  await expect(group.locator('legend')).toHaveText('在这台 Mac 上找到');
+  await expect(group.getByTestId('local-provider-import-opencode-go')).toContainText(
+    'OpenCode Go',
+  );
+  await expect(group.getByTestId('local-provider-import-opencode-go')).toContainText(
+    '来自 OpenCode',
+  );
+  await expect(group.getByTestId('local-provider-import-deepseek')).toContainText('导入');
 
-  await card.getByTestId('local-provider-import-opencode-go').click();
+  await group.getByTestId('local-provider-import-opencode-go').click();
   await expect.poll(() => state.imports).toEqual([['opencode-go']]);
-  await expect
-    .poll(() =>
-      page
-        .locator('[data-instance-id="provider:p-opencode-go"] [data-testid="provider-status-mark"]')
-        .getAttribute('data-status'),
-    )
-    .toBe('ok');
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => statusOf(page, 'p-opencode-go')).toBe('ok');
   expect(state.tests).toEqual([`p-opencode-go/${MODELS[0]?.id}`]);
-  await expect(card.getByTestId('local-provider-row-opencode-go')).toHaveCount(0);
+
+  dialog = await openAddProvider(page);
+  await expect(dialog.getByTestId('local-provider-import-opencode-go')).toHaveCount(0);
+  await expect(dialog.getByTestId('local-provider-import-deepseek')).toBeVisible();
 });
 
 test('an existing provider shows Update key, replaces it, and reports the real failure', async ({
@@ -173,43 +201,50 @@ test('an existing provider shows Update key, replaces it, and reports the real f
     providers: [record('anthropic-ultra', 'anthropic-ultra', 'anthropic-ultra-fp')],
   });
   await open(page, state);
-  const card = page.getByTestId('local-provider-found');
-  await expect(card.getByTestId('local-provider-import-anthropic-ultra')).toHaveText('更新密钥');
-  await card.getByTestId('local-provider-import-anthropic-ultra').click();
-  await expect
-    .poll(() =>
-      page
-        .locator(
-          '[data-instance-id="provider:p-anthropic-ultra"] [data-testid="provider-status-mark"]',
-        )
-        .getAttribute('data-status'),
-    )
-    .toBe('fail');
+  let dialog = await openAddProvider(page);
+  const row = dialog.getByTestId('local-provider-import-anthropic-ultra');
+  await expect(row).toContainText('来自 Pi');
+  await expect(row).toContainText('更新密钥');
+  await row.click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => statusOf(page, 'p-anthropic-ultra')).toBe('fail');
   expect(state.imports).toEqual([['anthropic-ultra']]);
   await expect(page.getByText('API key 无效或没有这个模型的权限')).toBeVisible();
-  await expect(page.getByTestId('local-provider-row-anthropic-ultra')).toHaveCount(0);
+  dialog = await openAddProvider(page);
+  await expect(dialog.getByTestId('local-provider-import-anthropic-ultra')).toHaveCount(0);
 });
 
-test('an id Cairn cannot map is listed as unsupported with no action', async ({ page }) => {
+test('an id Cairn cannot map is not offered', async ({ page }) => {
   await open(page, world());
-  const row = page.getByTestId('local-provider-row-acme');
-  await expect(row).toContainText('还不支持');
-  await expect(row.getByRole('button')).toHaveCount(0);
+  const dialog = await openAddProvider(page);
+  await expect(dialog.getByTestId('local-provider-import-deepseek')).toBeVisible();
+  await expect(dialog.getByTestId('local-provider-import-acme')).toHaveCount(0);
+  await expect(dialog.getByTestId('local-provider-import-anthropic-ultra')).toHaveCount(0);
 });
 
-test('the import button is disabled while the request is in flight', async ({ page }) => {
+test('the import row is disabled while the request is in flight', async ({ page }) => {
   const state = world();
   let release = () => {};
   state.gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   await open(page, state);
-  const button = page.getByTestId('local-provider-import-deepseek');
+  const dialog = await openAddProvider(page);
+  const button = dialog.getByTestId('local-provider-import-deepseek');
   await button.click();
   await expect(button).toBeDisabled();
   await expect(button).toContainText('导入中');
+  await expect(dialog.getByTestId('local-provider-import-opencode-go')).toBeDisabled();
   release();
-  await expect(page.getByTestId('local-provider-row-deepseek')).toHaveCount(0);
+  await expect(dialog).toBeHidden();
+  expect(state.imports).toEqual([['deepseek']]);
+});
+
+test('nothing found on this Mac leaves Add provider without the group', async ({ page }) => {
+  await open(page, world({ found: [] }));
+  const dialog = await openAddProvider(page);
+  await expect(dialog.locator('[data-preset-id="deepseek"]')).toBeVisible();
+  await expect(dialog.getByTestId('local-provider-found')).toHaveCount(0);
 });
 
 test('a browser build with no local file access shows nothing', async ({ page }) => {
@@ -227,4 +262,7 @@ test('a browser build with no local file access shows nothing', async ({ page })
   await page.goto('/app/resources/providers');
   await expect(page.getByTestId('providers-empty')).toBeVisible();
   await expect(page.getByTestId('local-provider-found')).toHaveCount(0);
+  const dialog = await openAddProvider(page);
+  await expect(dialog.locator('[data-preset-id="deepseek"]')).toBeVisible();
+  await expect(dialog.getByTestId('local-provider-found')).toHaveCount(0);
 });

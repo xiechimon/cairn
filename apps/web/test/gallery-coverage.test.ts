@@ -27,8 +27,6 @@ const NOT_IN_GALLERY: Record<string, string> = {
     'Rendered inside the Question card specimen (the Ctrl and return keycaps) and the search panel.',
   'feedback-dialog.tsx':
     'Live issue-report dialog backed by POST /api/feedback; rendered from the sidebar footer and Remote access error banner.',
-  'providers/local-provider-import.tsx':
-    'Desktop-only: reads the shell bridge for the provider keys found in OpenCode and Pi on this Mac; a browser page has no local file access and renders nothing.',
 };
 
 function walk(dir: string): string[] {

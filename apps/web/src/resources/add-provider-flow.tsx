@@ -6,6 +6,7 @@ import { useCreateDevinSubscription } from '../api/devin-subscriptions.js';
 import { useCreateDoubaoSubscription } from '../api/doubao-subscriptions.js';
 import { useApiMutations, useCapabilities } from '../api/hooks.js';
 import { MODEL_ROUTING_KEY } from '../api/model-routing.js';
+import type { FoundProviderImport } from '../components/providers/found-providers.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import { describeError } from '../lib/error-copy.js';
@@ -50,6 +51,7 @@ export function AddProviderFlow({
   inline = false,
   testId,
   lead,
+  found,
 }: {
   teamId: string | undefined;
   live: boolean;
@@ -62,6 +64,7 @@ export function AddProviderFlow({
   inline?: boolean;
   testId?: string;
   lead?: ReactNode;
+  found?: FoundProviderImport;
 }) {
   const { t } = useI18n();
   const added = () => toastSuccess(t('已添加服务商'));
@@ -135,6 +138,7 @@ export function AddProviderFlow({
           inline={inline}
           testId={testId}
           lead={lead}
+          found={found}
           onClose={() => {
             onViewChange('closed');
             onConnectError(null);
