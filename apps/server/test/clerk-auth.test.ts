@@ -222,6 +222,49 @@ describe('Clerk auth HTTP endpoints', () => {
     });
   });
 
+  test('GET /api/auth/clerk/config?gate=1 reports pre-auth session and active approver state', async () => {
+    const s = boot(false);
+    const initial = await s.app.request('/api/auth/clerk/config?gate=1');
+    expect(initial.status).toBe(200);
+    expect(await initial.json()).toEqual({
+      enabled: false,
+      publishableKey: null,
+      issuer: null,
+      authenticated: false,
+      hasActiveApprover: false,
+    });
+
+    const login = await s.app.request('/api/auth/session', {
+      method: 'POST',
+      headers: {
+        [BROWSER_AUTH_HEADER]: '1',
+        authorization: 'Bearer owner-token',
+      },
+    });
+    expect(login.status).toBe(204);
+    const cookie = cookieOf(login);
+
+    const signedIn = await s.app.request('/api/auth/clerk/config?gate=1', {
+      headers: { cookie },
+    });
+    expect(await signedIn.json()).toEqual({
+      enabled: false,
+      publishableKey: null,
+      issuer: null,
+      authenticated: true,
+      hasActiveApprover: true,
+    });
+
+    const secondBrowser = await s.app.request('/api/auth/clerk/config?gate=1');
+    expect(await secondBrowser.json()).toEqual({
+      enabled: false,
+      publishableKey: null,
+      issuer: null,
+      authenticated: false,
+      hasActiveApprover: true,
+    });
+  });
+
   test('POST /api/auth/clerk exchanges valid Bearer JWT for a 7-day external owner cookie and signout revokes it', async () => {
     const s = boot(true);
     expect((await s.app.request('/api/teams')).status).toBe(401);

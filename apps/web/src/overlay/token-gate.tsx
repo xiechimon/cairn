@@ -5,6 +5,7 @@ import {
   consumePairFragment,
   ensurePairRequest,
   fetchClerkAuthConfig,
+  normalizeOwnerTokenInput,
   requestNewPairAttempt,
   signInWithClerkToken,
   signInWithOwnerToken,
@@ -252,10 +253,11 @@ export function TokenGate() {
   useEffect(() => {
     if (!auth.gateOpen) {
       setClerkConfig(null);
+      setTokenError(null);
       return;
     }
     let active = true;
-    void fetchClerkAuthConfig().then((cfg) => {
+    void fetchClerkAuthConfig({ gate: true }).then((cfg) => {
       if (active) setClerkConfig(cfg);
     });
     return () => {
@@ -277,6 +279,7 @@ export function TokenGate() {
   }, [auth.gateOpen, hostBridge]);
 
   const showClerk = clerkConfig?.enabled === true && !useFallback;
+  const firstBootOwnerOnly = clerkConfig?.hasActiveApprover === false;
 
   useEffect(() => {
     if (auth.gateOpen && !auth.pairing && !auth.retrying && clerkConfig !== null && !showClerk) {
@@ -355,9 +358,13 @@ export function TokenGate() {
                 : pair.phase === 'expired'
                   ? t('5 分钟内没有人批准，这个码已过期。')
                   : t('配对请求发送失败，请重试。')
-              : t(
-                  '在已经登录 Cairn 的电脑上，直接点弹出的批准提醒，或打开左下角「设置 → 远程访问」核对下方配对码后点「批准」。',
-                )}
+              : firstBootOwnerOnly
+                ? t(
+                    '这台服务器尚无已登录的浏览器，可点击下方「用访问令牌登录」完成首次登录，或通过命令行批准下方配对码。',
+                  )
+                : t(
+                    '在已经登录 Cairn 的电脑上，直接点弹出的批准提醒，或打开左下角「设置 → 远程访问」核对下方配对码后点「批准」。',
+                  )}
           </p>
           {pair?.code != null && (
             <div
@@ -445,7 +452,7 @@ export function TokenGate() {
                   size="sm"
                   className="pointer-coarse:h-11"
                   data-testid="owner-token-submit"
-                  disabled={tokenSubmitting || tokenInput.trim() === ''}
+                  disabled={tokenSubmitting || normalizeOwnerTokenInput(tokenInput) === ''}
                 >
                   {tokenSubmitting ? t('正在登录…') : t('登录')}
                 </Button>

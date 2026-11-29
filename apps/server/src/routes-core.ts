@@ -16,15 +16,16 @@ import {
   streamConversationsBodySchema,
   type TeamMember,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { eq, gt } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
-import { team, user } from './db/schema.js';
+import { browserSession, pairedDevice, team, user } from './db/schema.js';
 import { toTeamRecord } from './db/seed.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError, parseWith } from './lib/errors.js';
+import { nowMs } from './lib/ids.js';
 import { requestOrigin } from './lib/request-origin.js';
 import { openSseStream } from './lib/sse-headers.js';
 import {
@@ -48,6 +49,7 @@ import {
   forgetBrowserSignIn,
   issueBrowserSession,
   requestIsSecure,
+  resolveBrowserSession,
   revokeAllExternalBrowserSessions,
   revokeBrowserSession,
   setAuthCookie,
@@ -69,7 +71,7 @@ import {
   markNotificationRead,
   markNotificationUnread,
 } from './services/notifications.js';
-import { pairedDeviceIdOfToken } from './services/paired-devices.js';
+import { pairedDeviceExists, pairedDeviceIdOfToken } from './services/paired-devices.js';
 import { releaseQuotaWaitsForModelSwitch } from './services/quota-wait.js';
 import { routingRuleIssues } from './services/routing-rule-issues.js';
 import {
@@ -179,7 +181,7 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
 
   app.get('/api/auth/clerk/config', (c) => {
     c.header('cache-control', 'no-store');
-    const body: ClerkAuthConfigResponse =
+    const base: ClerkAuthConfigResponse =
       ctx.clerkAuth == null
         ? { enabled: false, publishableKey: null, issuer: null }
         : {
@@ -187,7 +189,47 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
             publishableKey: ctx.clerkAuth.publishableKey,
             issuer: ctx.clerkAuth.issuer,
           };
-    return c.json(body);
+    if (c.req.query('gate') !== '1') return c.json(base);
+
+    let authenticated = ctx.authToken === null;
+    if (!authenticated) {
+      const cookie = getCookie(c, AUTH_COOKIE);
+      if (cookie !== undefined && cookie !== '') {
+        const resolved = resolveBrowserSession(ctx.db, cookie);
+        if (resolved !== null) {
+          if (resolved.kind === 'owner' || resolved.kind === 'external') {
+            authenticated = true;
+          } else if (
+            resolved.kind === 'device' &&
+            resolved.deviceId !== null &&
+            pairedDeviceExists(ctx.db, resolved.deviceId)
+          ) {
+            authenticated = true;
+          }
+        }
+      }
+    }
+    if (!authenticated && ctx.authToken !== null) {
+      const match = /^Bearer\s+(.+)$/i.exec(c.req.header('authorization') ?? '');
+      const provided = match?.[1] ?? null;
+      if (
+        provided !== null &&
+        (matchesAuthToken(ctx.authToken, provided) ||
+          pairedDeviceIdOfToken(ctx.db, provided) !== null)
+      ) {
+        authenticated = true;
+      }
+    }
+    const now = nowMs();
+    const hasActiveApprover =
+      ctx.authToken === null ||
+      ctx.db
+        .select({ id: browserSession.id })
+        .from(browserSession)
+        .where(gt(browserSession.expiresAt, now))
+        .get() !== undefined ||
+      ctx.db.select({ id: pairedDevice.id }).from(pairedDevice).get() !== undefined;
+    return c.json({ ...base, authenticated, hasActiveApprover });
   });
 
   app.post('/api/auth/clerk', async (c) => {

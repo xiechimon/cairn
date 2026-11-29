@@ -106,10 +106,13 @@ function publish(confirmedReplacement = false): void {
   for (const listener of listeners) listener();
 }
 
-export async function fetchClerkAuthConfig(): Promise<ClerkAuthConfigResponse> {
+export async function fetchClerkAuthConfig(options?: {
+  gate?: boolean;
+}): Promise<ClerkAuthConfigResponse> {
   if (DEMO_MODE) return { enabled: false, publishableKey: null, issuer: null };
+  const url = options?.gate === true ? '/api/auth/clerk/config?gate=1' : '/api/auth/clerk/config';
   try {
-    const response = await fetch('/api/auth/clerk/config', {
+    const response = await fetch(url, {
       cache: 'no-store',
       credentials: 'same-origin',
       mode: 'same-origin',
@@ -126,6 +129,10 @@ export async function fetchClerkAuthConfig(): Promise<ClerkAuthConfigResponse> {
         typeof body.issuer === 'string',
       publishableKey: typeof body.publishableKey === 'string' ? body.publishableKey : null,
       issuer: typeof body.issuer === 'string' ? body.issuer : null,
+      ...(typeof body.authenticated === 'boolean' ? { authenticated: body.authenticated } : {}),
+      ...(typeof body.hasActiveApprover === 'boolean'
+        ? { hasActiveApprover: body.hasActiveApprover }
+        : {}),
     };
   } catch {
     return { enabled: false, publishableKey: null, issuer: null };
@@ -187,8 +194,26 @@ export async function signOutSession(): Promise<void> {
 
 export type OwnerTokenSignInOutcome = 'ok' | 'invalid' | 'owner-channel-required' | 'unavailable';
 
+export function normalizeOwnerTokenInput(rawToken: string): string {
+  const lines = rawToken.split(/\r?\n/);
+  const filtered =
+    lines.length > 1
+      ? lines.map((line) => line.trim()).filter((line) => line !== '' && !line.startsWith('#'))
+      : [rawToken.trim()];
+  let value = (filtered[0] ?? '').trim();
+  value = value.replace(/^(?:export\s+)?CAIRN_TOKEN\s*=\s*/, '');
+  if (
+    value.length >= 2 &&
+    ((value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith('\x27') && value.endsWith('\x27')))
+  ) {
+    value = value.slice(1, -1);
+  }
+  return value.trim();
+}
+
 export async function signInWithOwnerToken(rawToken: string): Promise<OwnerTokenSignInOutcome> {
-  const token = rawToken.trim();
+  const token = normalizeOwnerTokenInput(rawToken);
   if (token === '') return 'invalid';
   try {
     const response = await fetch(BROWSER_SESSION_PATH, {

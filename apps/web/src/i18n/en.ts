@@ -3630,4 +3630,6 @@ export const EN: Record<string, string> = {
   加载更早: 'Load earlier',
   '不能选择 Cairn 自身的数据目录或其上下级目录':
     'Cannot select Cairn’s own data folder or one of its parent or child folders',
+  '这台服务器尚无已登录的浏览器，可点击下方「用访问令牌登录」完成首次登录，或通过命令行批准下方配对码。':
+    'No browser is signed in on this server yet; click Sign in with access token below for the first sign-in, or approve the pairing code below from the CLI.',
 };

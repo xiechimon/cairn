@@ -49,6 +49,8 @@ export const clerkAuthConfigResponseSchema = z.object({
   enabled: z.boolean(),
   publishableKey: z.string().min(1).nullable(),
   issuer: z.string().url().nullable(),
+  authenticated: z.boolean().optional(),
+  hasActiveApprover: z.boolean().optional(),
 });
 export type ClerkAuthConfigResponse = z.infer<typeof clerkAuthConfigResponseSchema>;
 
