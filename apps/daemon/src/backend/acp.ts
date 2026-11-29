@@ -371,6 +371,7 @@ class AcpSession implements AgentSessionHandle {
   private cancelTimer: ReturnType<typeof setTimeout> | undefined;
   private deferredKeepAliveTimer: ReturnType<typeof setInterval> | undefined;
   private midTurnPrompt: Promise<AcpPromptResponse> | null = null;
+  private readonly midTurnAdoptions: { resolve: () => void; reject: (error: Error) => void }[] = [];
   private readonly normalizer?: (update: SessionUpdate) => AcpUpdateNormalization;
 
   constructor(
@@ -480,6 +481,7 @@ class AcpSession implements AgentSessionHandle {
           this.missingHostToolsError = null;
           wait = this.midTurnPrompt;
           this.midTurnPrompt = null;
+          for (const adoption of this.midTurnAdoptions.splice(0)) adoption.resolve();
           continue;
         }
         if (
@@ -626,6 +628,8 @@ class AcpSession implements AgentSessionHandle {
     this.deferredKeepAliveTimer = undefined;
     this.deferredTools?.close();
     this.stopped = true;
+    for (const adoption of this.midTurnAdoptions.splice(0))
+      adoption.reject(new Error('ACP turn ended before it read the steer'));
     const canKeepWarm =
       this.cleanEndTurn &&
       !this.cancelled &&
@@ -824,6 +828,7 @@ class AcpSession implements AgentSessionHandle {
   async steer(text: string, images: readonly DeliveredImage[] = []): Promise<void> {
     if (this.adapter && this.adapter.steering !== 'mid-turn')
       throw new Error('ACP steer is unsupported during a step');
+    if (this.stopped || this.cancelled) throw new Error('ACP turn ended before the steer arrived');
     if (images.length > 0 && !this.imageCapability) {
       throw new Error(
         `${this.adapter?.harness ?? 'gemini'} ACP backend: image capability is not advertised`,
@@ -843,7 +848,9 @@ class AcpSession implements AgentSessionHandle {
       );
       request.catch(() => {});
       this.midTurnPrompt = request;
-      return;
+      return new Promise<void>((resolve, reject) => {
+        this.midTurnAdoptions.push({ resolve, reject });
+      });
     }
     await this.connection.agent.request(methods.agent.session.prompt, prompt);
   }

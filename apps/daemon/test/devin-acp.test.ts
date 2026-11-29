@@ -212,6 +212,13 @@ describe('devin ACP adapter over scripted stdio', () => {
     expect(events.some((e) => e.type === 'error')).toBe(false);
   });
 
+  test('a steer that arrives after the turn ended is refused, so the message is not lost', async () => {
+    const session = await devinBackend('devin').createSession(opts);
+    const events = await collect(session.events);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'done' }));
+    await expect(session.steer('too late')).rejects.toThrow();
+  });
+
   test('advertises steering and session resume', () => {
     const backend = devinBackend();
     expect(backend.capabilities.steering).toBe(true);
