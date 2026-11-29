@@ -144,6 +144,7 @@ test('long legacy suggestions stay on one line and preview and send their full t
   const label = chips(page).first().locator('span');
   expect(await label.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('nowrap');
   expect(await label.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+  await expect(chips(page).first()).toHaveAttribute('title', text);
   await chips(page).first().focus();
   await expect(page.getByTestId('chief-composer-placeholder')).toHaveText(text);
   await chips(page).first().click();
@@ -173,15 +174,20 @@ test('a pending question hides the suggested replies: the question card wins, ev
   await expect(page.getByTestId('chief-quick-replies')).toHaveCount(0);
 });
 
-test('typing in the composer hides the suggested replies, and clearing it brings them back', async ({ page }) => {
-  await mockLive(page, state());
+test('typing in the composer keeps the suggested replies, and a chip still sends its own text without losing the draft', async ({ page }) => {
+  const sent = await mockLive(page, state());
   await page.goto('/app');
-  await expect(chips(page).first()).toBeVisible();
+  await expect(chips(page)).toHaveText(REPLIES);
   const input = page.getByTestId('home-c').getByTestId('chief-composer-input');
   await input.fill('我自己来写');
-  await expect(page.getByTestId('chief-quick-replies')).toHaveCount(0);
+  await expect(chips(page)).toHaveText(REPLIES);
   await input.fill('');
-  await expect(chips(page).first()).toBeVisible();
+  await expect(chips(page)).toHaveText(REPLIES);
+  await input.fill('我自己来写');
+  await chips(page).nth(1).click();
+  await expect.poll(() => sent).toEqual(['先只看 README']);
+  await expect(page.getByTestId('chief-quick-replies')).toHaveCount(0);
+  await expect(input).toHaveValue('我自己来写');
 });
 
 const STREAM = `/api/conversations/${THREAD.id}/stream`;

@@ -43,6 +43,7 @@ export function QuickReplies({
             key={text}
             variant="ghost"
             data-testid="chief-quick-reply"
+            title={text}
             className={`${REPLY_CHIP_CLS} min-w-0`}
             disabled={sending}
             onClick={() => send(text)}

@@ -304,7 +304,6 @@ export function ChiefConversation({
     reader.follow();
     scrollToEnd();
   }, [chief.threadTitle, scrollToEnd, reader, focusMessageId]);
-  const [typing, setTyping] = useState(false);
   const [liveDraft, setLiveDraft] = useServerDraft({
     teamId,
     scope: draftScope,
@@ -312,9 +311,6 @@ export function ChiefConversation({
     enabled: live,
     initial: initialDraft,
   });
-  useEffect(() => {
-    if (liveDraft.trim() === '') setTyping(false);
-  }, [liveDraft]);
   const liveDraftRef = useRef(liveDraft);
   liveDraftRef.current = liveDraft;
   const stopTurnRef = useRef<(() => void) | undefined>(undefined);
@@ -330,12 +326,7 @@ export function ChiefConversation({
   };
   const composerBinding = serverDraftBinding(
     onSend != null ? liveDraft : (chief.draft ?? ''),
-    onSend != null
-      ? (value: string) => {
-          setLiveDraft(value);
-          setTyping(value.trim() !== '');
-        }
-      : undefined,
+    onSend != null ? (value: string) => setLiveDraft(value) : undefined,
   );
   const sendQuoted =
     onSend == null
@@ -719,7 +710,7 @@ export function ChiefConversation({
   const quickReplies = (
     <QuickReplies
       replies={chief.quickReplies}
-      hidden={questionPending || typing}
+      hidden={questionPending}
       onPreview={(text) => setPreview(text === null ? null : { key: quickKey, text })}
       onSend={
         onSend == null
