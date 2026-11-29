@@ -48,6 +48,7 @@ export const LOCAL_TOOL_CREATE_TAG = 'create_tag';
 
 export const claimedStepV1Schema = z.object({
   payloadVersion: claimPayloadVersionSchema.optional(),
+  locale: z.enum(['zh', 'en']).optional(),
   localMerge: localMergeCommandSchema.optional(),
   localFolderAction: localFolderActionCommandSchema.optional(),
   step: stepRecordSchema,

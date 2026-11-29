@@ -8,6 +8,7 @@ import type { Logger } from 'pino';
 import type { AppContext } from './context.js';
 import { HttpError } from './lib/errors.js';
 import { limitApiRequestBody } from './lib/request-body-limit.js';
+import { runWithLocale } from './lib/request-locale.js';
 import { registerTokenAuth } from './lib/token-auth.js';
 import { registerRoutes } from './routes.js';
 import { registerCloudRoutes } from './routes-cloud.js';
@@ -144,7 +145,7 @@ export function createApp(ctx: AppContext, logger?: Logger): Hono {
   const deviceStreams = deviceStreamsOf(ctx.db);
   app.use('/api/*', async (c, next) => {
     c.set('deviceStreams', deviceStreams);
-    await next();
+    await runWithLocale(ctx.user.locale ?? 'zh', next);
   });
   app.use('/api/*', compress());
   registerMachineAuth(app, ctx);

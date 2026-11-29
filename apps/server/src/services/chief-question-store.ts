@@ -1,10 +1,14 @@
 import {
+  AGENT_ASK_PARKED_REASON,
+  AGENT_TURN_END_REASON,
   ASK_USER_QUESTION_KIND,
   type AskUserAnswer,
   type AskUserQuestion,
   type AskUserQuestionContent,
   askUserQuestionContentSchema,
+  type Locale,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
+  uiText,
 } from '@cairn/shared';
 import { and, desc, eq, gt, isNull, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -19,10 +23,9 @@ export interface StoreDeps {
   convHub?: ConversationStreamHub;
 }
 
-export const CHIEF_TURN_END_REASON = '回合已结束';
+export const CHIEF_TURN_END_REASON = AGENT_TURN_END_REASON;
 
-export const ASK_PARKED_REASON =
-  '用户还没有回答。问题已留在用户的待办和对话里，用户回答后会开新一轮把问题和答复一起带给你。请现在简短说明在等用户回答，然后结束本轮，不要继续等待。';
+export const ASK_PARKED_REASON = AGENT_ASK_PARKED_REASON;
 
 export const ACTION_PROPOSAL_CARD_MARKER = 'action-proposal:';
 
@@ -73,11 +76,16 @@ export function readQuestion(
   return row === undefined ? null : askQuestionContentOf(row.content);
 }
 
-export function questionNoticeText(questions: readonly AskUserQuestion[]): string {
+export function questionNoticeText(questions: readonly AskUserQuestion[], locale: Locale): string {
   return questions
     .map((question) => {
       const options = question.options.map((option) => option.label).join(' / ');
-      return options.length > 0 ? `${question.question}（${options}）` : question.question;
+      return options.length > 0
+        ? uiText(locale, 'misc.question.with_options', {
+            question: question.question,
+            options,
+          })
+        : question.question;
     })
     .join('\n');
 }

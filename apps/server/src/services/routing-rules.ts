@@ -29,6 +29,7 @@ import {
   type TeamRoutingSettings,
   type TodoOutputKind,
   type TodoSourceKind,
+  uiText,
   type WorkPolicyRecord,
   withPlatform,
 } from '@cairn/shared';
@@ -49,6 +50,7 @@ import {
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { t } from '../lib/ui.js';
 import { activeAntigravitySource } from './antigravity-subscriptions.js';
 import { coordinatorRunsOnPi } from './coordinator-context.js';
 import { coordinatorToolDefs } from './coordinator-tool-defs.js';
@@ -499,7 +501,14 @@ export function withOverride(
   return Object.keys(merged).length > 0 ? merged : rule;
 }
 
-export const PLATFORM_LOCKED_MESSAGE = '运行中不能改，换平台请新开任务';
+export const PLATFORM_LOCKED_MESSAGE = uiText('zh', 'http.routing.platform_locked');
+
+export function isMissingKeySwitchReason(reason: string): boolean {
+  return (
+    reason === uiText('zh', 'http.routing.switch_reason_missing_key') ||
+    reason === uiText('en', 'http.routing.switch_reason_missing_key')
+  );
+}
 
 export function assertPlatformUnlocked(db: Pick<Db, 'select'>, todoId: string): void {
   const started = db
@@ -508,7 +517,7 @@ export function assertPlatformUnlocked(db: Pick<Db, 'select'>, todoId: string): 
     .innerJoin(build, eq(step.buildId, build.id))
     .where(and(eq(build.todoId, todoId), isNotNull(step.sessionId)))
     .get();
-  if (started !== undefined) throw new HttpError(409, PLATFORM_LOCKED_MESSAGE);
+  if (started !== undefined) throw new HttpError(409, t('http.routing.platform_locked'));
 }
 
 export function assertPlatformChangeAllowed(
@@ -717,13 +726,13 @@ export function profileForStep(
       : decision.rejected.find((r) => r.modelId === fromRef.modelId)?.why;
   const switchReason =
     rejectWhy === 'quota'
-      ? '额度达到上限'
+      ? t('http.routing.switch_reason_quota')
       : rejectWhy === 'harness-missing'
-        ? '执行机未安装对应运行环境'
+        ? t('http.routing.switch_reason_harness_missing')
         : !primaryConnected && base.provider !== null
-          ? '服务商不可用'
+          ? t('http.routing.switch_reason_provider_unavailable')
           : rejectWhy === 'unavailable'
-            ? '模型不可用'
+            ? t('http.routing.switch_reason_model_unavailable')
             : decision.reason;
   const sameAsBase =
     decision.chosen.provider === base.provider && decision.chosen.modelId === base.modelId;
@@ -816,7 +825,10 @@ export function coordinatorProfile(
         switchedFrom: {
           provider: override.provider,
           modelId: override.modelId,
-          reason: refusal === 'rule-provider-has-no-key' ? '未配置密钥' : '服务商不可用',
+          reason:
+            refusal === 'rule-provider-has-no-key'
+              ? t('http.routing.switch_reason_missing_key')
+              : t('http.routing.switch_reason_provider_unavailable'),
         },
       };
     }

@@ -1,4 +1,4 @@
-import { ACTIVE_STEP_STATUSES, type Phase } from '@cairn/shared';
+import { ACTIVE_STEP_STATUSES, type Phase, uiText } from '@cairn/shared';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { build, queuedMessage, steerPending, step, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
@@ -6,9 +6,10 @@ import { BUILD_ABANDONED_STEP_MS } from './build-abandoned-sweep.js';
 import { type BuildDeps, publishBuild } from './builds.js';
 import { scheduleOrParkFailedBuild } from './retry-parking.js';
 import { setTodoPhase } from './todos.js';
+import { localeOfTeam } from './user-locale.js';
 import { pendingWorkerQuestions } from './worker-question-store.js';
 
-export const STALLED_RUN_MESSAGE = '这一轮已经结束，但任务没有收到结果，系统把它标为失败。';
+export const STALLED_RUN_MESSAGE = uiText('zh', 'http.build.stalled_run');
 
 const RUNNING_PHASES: readonly Phase[] = ['planning', 'building', 'needs_input'];
 
@@ -47,7 +48,7 @@ export function sweepStalledRunningTodos(deps: BuildDeps, now: number = nowMs())
     if (steer !== undefined) continue;
     db.update(build)
       .set({
-        errorMessage: STALLED_RUN_MESSAGE,
+        errorMessage: uiText(localeOfTeam(db), 'http.build.stalled_run'),
         failureCode: 'runner_disconnect',
         failureDetail: null,
       })

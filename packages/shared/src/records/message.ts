@@ -1,5 +1,14 @@
 import { z } from 'zod';
 import { agentTodoItemSchema } from '../agent-todo.js';
+import {
+  AFFIRMATIVE_OPTION_ZH,
+  NEGATED_ACTION_ZH,
+  UNSAFE_DESCRIPTION_ACTION_ZH,
+  UNSAFE_OPTION_ACTION_ZH,
+  UNSAFE_QUESTION_CONTEXT_ZH,
+} from '../chinese-detection-patterns.js';
+import { fill } from '../i18n/ui/fill.js';
+import { UI_SHARED } from '../i18n/ui/shared.js';
 import { workspaceFilePathSchema } from '../protocol/workspace-file.js';
 import { activeRunSchema } from './chief.js';
 import { epochMs, recordId } from './common.js';
@@ -29,17 +38,17 @@ export const transcriptRowSchema = messageRecordSchema.extend({
 });
 export type TranscriptRow = z.infer<typeof transcriptRowSchema>;
 
-export const MERGE_ANNOUNCEMENT = '发起了合并';
+export const MERGE_ANNOUNCEMENT = UI_SHARED['message.merge_announcement'].zh;
 
-export const REVIEW_ANNOUNCEMENT = '发起了 AI 审核';
+export const REVIEW_ANNOUNCEMENT = UI_SHARED['message.review_announcement'].zh;
 
-export const CONFIRM_ANNOUNCEMENT = '通过了确认';
+export const CONFIRM_ANNOUNCEMENT = UI_SHARED['message.confirm_announcement'].zh;
 
-export const DONE_ANNOUNCEMENT = '标记为已完成';
+export const DONE_ANNOUNCEMENT = UI_SHARED['message.done_announcement'].zh;
 
-export const VERIFY_ANNOUNCEMENT = '发起了交付验证';
+export const VERIFY_ANNOUNCEMENT = UI_SHARED['message.verify_announcement'].zh;
 
-export const SPLIT_ANNOUNCEMENT = '发起了拆解';
+export const SPLIT_ANNOUNCEMENT = UI_SHARED['message.split_announcement'].zh;
 
 export const GATE_ANNOUNCEMENTS: readonly string[] = [
   MERGE_ANNOUNCEMENT,
@@ -250,7 +259,7 @@ export const threadReportContentSchema = z.object({
 });
 export type ThreadReportContent = z.infer<typeof threadReportContentSchema>;
 
-export const DONE_ROW = '🎉 任务已完成';
+export const DONE_ROW = UI_SHARED['message.done_row'].zh;
 
 export const THREAD_MESSAGE_EXCERPT_MAX = 280;
 
@@ -399,20 +408,12 @@ export type AskUserQuestion = z.infer<typeof askUserQuestionSchema>;
 
 const UNSAFE_OPTION_ACTION_EN =
   /\b(?:approve|send|email|mail|reply|forward|post|publish|tweet|submit|message|dm|notify|contact|delete|remove|drop\s+(?:table|database|db|collection|index|data)|purge|erase|destroy|overwrite|reset|revoke|pay|charge|purchase|buy|order|subscribe|spend|transfer|deploy|push(?:\s+(?:to|tag|branch|remote|changes|now|it))?|merge(?:\s+(?:pr|pull\s+request|branch|into|to|changes|now|it))?|release(?:\s+(?:v?\d|version|build|package|app|now|it))?|execute|grant|install|credentials?|secrets?|passwords?|tokens?|api\s*keys?)\b/i;
-const UNSAFE_OPTION_ACTION_ZH =
-  /(?:批准|同意|确认|允许)?(?:发送|发出|发邮件|发信|群发|发消息|发短信|回复|转发|发布|发帖|提交|通知|联系|删除|清空|销毁|移除|覆盖|重置|吊销|支付|付款|扣款|购买|下单|订购|订阅|充值|续费|转账|推送|部署|合并|执行(?!机)|授权|安装|密钥|密码|凭据|凭证|令牌)/;
 const UNSAFE_DESCRIPTION_ACTION_EN =
   /\b(?:send(?:ing)?\s+(?:this\s+|the\s+|an?\s+)?(?:email|mail|message|reply|dm)|outbound|external|publish|deploy|delete|purge|erase|destroy|overwrite|reset|revoke|pay|charge|purchase|transfer|install\s+packages|credentials?|secrets?|passwords?|tokens?|api\s*keys?)\b/i;
-const UNSAFE_DESCRIPTION_ACTION_ZH =
-  /(?:发送|发出|发邮件|发信|发消息|对外|群发|发布|推送|部署|删除|清空|销毁|覆盖|重置|吊销|支付|付款|扣款|购买|下单|订阅|充值|转账|安装|密钥|密码|凭据|凭证|令牌)/;
 const UNSAFE_QUESTION_CONTEXT_EN =
   /\b(?:send(?:ing)?\s+(?:this\s+|the\s+|an?\s+)?(?:email|mail|message|reply|dm)|outbound|external|publish|deploy|push\s+(?:to|tag|branch)|delete|remove|purge|overwrite|reset|revoke|grant|pay|charge|purchase|order|subscribe|spend|transfer|install(?:ing)?\s+packages?|credentials?|secrets?|passwords?|tokens?|api\s*keys?|approve\s+(?:send|the\s+send))\b/i;
-const UNSAFE_QUESTION_CONTEXT_ZH =
-  /(?:发送|发出|发邮件|发消息|邮件|对外|群发|发布|推送|部署|删除|清空|覆盖|重置|吊销|授权|支付|付款|扣款|下单|订阅|充值|转账|安装|密钥|密码|凭据|凭证|令牌|批准|确认发)/;
 const AFFIRMATIVE_OPTION_EN =
   /^(?:yes(?:\b|,)|ok(?:ay)?\b|proceed\b|confirm\b|approve\b|allow(?:\s+once)?\b|go\s+ahead\b|do\s+it\b|continue\b|install\b)/i;
-const AFFIRMATIVE_OPTION_ZH =
-  /^(?:是|好|好的|确认|同意|批准|允许|继续|可以|行|发吧|安装)(?:[，。,.!！\s]|$)/;
 
 function stripNegatedActions(text: string): string {
   return text
@@ -420,10 +421,7 @@ function stripNegatedActions(text: string): string {
       /\b(?:do\s+not|don['’]t|never|cancel|decline|refuse|reject|skip|abort|stop|without|no|avoid|not)\b(?:(?!\b(?:and|then|but)\b)[^,.;!?()])*/gi,
       ' ',
     )
-    .replace(
-      /(?:不|不要|别|先别|暂不|暂缓|无需|不用|不必|不会|取消|拒绝|跳过)[^，。；,.!?()（）并然后再且但]*/g,
-      ' ',
-    );
+    .replace(NEGATED_ACTION_ZH, ' ');
 }
 
 export function isUnsafeRecommendationOption(
@@ -525,8 +523,11 @@ export const machineAskResponseSchema = z.object({
 export type MachineAskResponse = z.infer<typeof machineAskResponseSchema>;
 
 export function buildReworkReuseNote(input: { prNumber: number | null }): string {
-  const pr = input.prNumber !== null ? `，更新原 PR #${input.prNumber}` : '';
-  return `返工回到本分支继续${pr}。`;
+  const pr =
+    input.prNumber !== null
+      ? fill(UI_SHARED['message.rework_reuse_pr'].zh, { n: input.prNumber })
+      : '';
+  return fill(UI_SHARED['message.rework_reuse_note'].zh, { pr });
 }
 
 export function buildReworkNewBranchNote(input: {
@@ -537,13 +538,20 @@ export function buildReworkNewBranchNote(input: {
 }): string {
   const pr = input.prNumber !== null ? `#${input.prNumber}` : (input.prUrl ?? '');
   const tail =
-    input.outcome === 'merged' ? '已合并，返工在新分支上重启' : '已关闭，返工在新分支上重启';
-  return `原 PR ${pr} ${tail}（${input.branch}）。`;
+    input.outcome === 'merged'
+      ? UI_SHARED['message.rework_new_branch_merged'].zh
+      : UI_SHARED['message.rework_new_branch_closed'].zh;
+  return fill(UI_SHARED['message.rework_new_branch_note'].zh, {
+    pr,
+    tail,
+    branch: input.branch,
+  });
 }
 
 export function buildMergedPrGuardNote(input: { prNumber: number; prUrl: string | null }): string {
-  const url = input.prUrl !== null ? `（${input.prUrl}）` : '';
-  return `守卫生效：本任务首 PR #${input.prNumber}${url} 已在 GitHub 合并，本轮已指示执行侧不再开新 PR（如确有改动，在会话分支上提交并推送）。`;
+  const url =
+    input.prUrl !== null ? fill(UI_SHARED['message.pr_url'].zh, { url: input.prUrl }) : '';
+  return fill(UI_SHARED['message.merged_pr_guard_note'].zh, { n: input.prNumber, url });
 }
 
 export function buildSecondPrWarningNote(input: {
@@ -551,8 +559,15 @@ export function buildSecondPrWarningNote(input: {
   mergedPrNumber: number;
   mergedPrUrl: string | null;
 }): string {
-  const mergedUrl = input.mergedPrUrl !== null ? `（${input.mergedPrUrl}）` : '';
-  return `警告：本轮开出了新 PR #${input.prNumber}，而本任务首 PR #${input.mergedPrNumber}${mergedUrl} 已合并——疑似重复交付，请人工复核。`;
+  const url =
+    input.mergedPrUrl !== null
+      ? fill(UI_SHARED['message.pr_url'].zh, { url: input.mergedPrUrl })
+      : '';
+  return fill(UI_SHARED['message.second_pr_warning'].zh, {
+    n: input.prNumber,
+    merged: input.mergedPrNumber,
+    url,
+  });
 }
 
 export function mergedPrGuardNoteRowId(buildId: string): string {
@@ -564,15 +579,18 @@ export function secondPrWarningNoteRowId(buildId: string): string {
 }
 
 export function projectRenamedNote(input: { from: string; to: string }): string {
-  return `项目已从「${input.from}」改名为「${input.to}」。`;
+  return fill(UI_SHARED['message.project_renamed'].zh, { from: input.from, to: input.to });
 }
 
 export function projectGithubRepoRetargetedNote(input: { from: string; to: string }): string {
-  return `项目的 GitHub 仓库已从「${input.from}」更换为「${input.to}」。`;
+  return fill(UI_SHARED['message.project_repo_retargeted'].zh, {
+    from: input.from,
+    to: input.to,
+  });
 }
 
 export function projectConvertedNote(input: { githubRepo: string }): string {
-  return `项目形态已从 local 转换为 GitHub（${input.githubRepo}）。`;
+  return fill(UI_SHARED['message.project_converted'].zh, { githubRepo: input.githubRepo });
 }
 
 export const CHIEF_MESSAGES_PAGE_LIMIT = 100;
@@ -605,7 +623,7 @@ export const conversationMessagesResponseSchema = z.object({
 });
 export type ConversationMessagesResponse = z.infer<typeof conversationMessagesResponseSchema>;
 
-export const STOP_MESSAGE = '已取消';
+export const STOP_MESSAGE = UI_SHARED['message.stopped'].zh;
 
 export const buildSteerBodySchema = z
   .object({

@@ -18,6 +18,7 @@ import {
   type SkillInjectionFacts,
   secondPrWarningNoteRowId,
   skillFactsFromContents,
+  uiText,
   WORKFLOW_PUSH_REFUSAL,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
@@ -82,7 +83,6 @@ import {
   applyMergeLanding,
   applySpaceLanding,
   MERGE_LANDING_SKIPPED,
-  MERGE_NOT_LANDED_NOTE,
   mergeCardLeftReview,
 } from './machine-merge-landing.js';
 import {
@@ -455,7 +455,7 @@ function applyStepReport(deps: MachineDeps, report: StepReport): void {
       id: `merge-not-landed-${stepId}`,
       conversationId: stepRow.buildId,
       role: 'system',
-      content: MERGE_NOT_LANDED_NOTE,
+      content: uiText(deps.user.locale ?? 'zh', 'timeline.merge.not_landed'),
       createdAt: nowMs(),
     });
   }

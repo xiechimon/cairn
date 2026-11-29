@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { createManagedRuntime, type ManagedRuntimeChannel } from '../backend/managed-runtime.js';
+import { daemonText } from '../machine-locale.js';
 import { ensurePrivateDir } from '../private-fs.js';
 import { AGENT_BROWSER_BINARY, browserProfileKeyOfSession } from './browser.js';
 import { HostComputerProvider } from './host.js';
@@ -23,8 +24,6 @@ export const MAC_AGENT_BROWSER_ENV = 'CAIRN_AGENT_BROWSER';
 export const MAC_BROWSER_DOWNLOAD_WAIT_MS = 45_000;
 export const NO_STEALTH_BROWSER_NOTE =
   '[This Mac has no stealth browser; this ran in the standard one. If the site blocks it, tell the owner; Browser MCP in Settings lets Cairn use their own signed-in Chrome.]';
-export const MAC_BROWSER_FIRST_USE_NOTE =
-  '[第一次使用浏览器：这台 Mac 没有 Google Chrome，Cairn 刚下载好了自己的浏览器组件（约 100 MB，只下载这一次）。]';
 
 const BROWSER_RUN_HEADROOM_MS = 10_000;
 const VERSION_TIMEOUT_MS = 20_000;
@@ -179,14 +178,15 @@ export function createMacBrowser(options: MacBrowserOptions): LazyBrowser {
       if (!response.ok || response.body === null) throw new Error(`HTTP ${response.status}`);
       progress.received = 0;
       progress.total = Number(response.headers.get('content-length') ?? 0);
-      if (progress.total > maxArchiveBytes) throw new Error('下载的文件大小超出限制');
+      if (progress.total > maxArchiveBytes)
+        throw new Error(daemonText('daemon.browser.download_too_large'));
       const archive = join(stagingDir, 'shell.zip');
       const hash = createHash('sha256');
       const file = await open(archive, 'wx', 0o600);
       try {
         for await (const chunk of response.body) {
           if (progress.received + chunk.byteLength > maxArchiveBytes) {
-            throw new Error('下载的文件大小超出限制');
+            throw new Error(daemonText('daemon.browser.download_too_large'));
           }
           hash.update(chunk);
           await file.write(chunk);
@@ -196,7 +196,7 @@ export function createMacBrowser(options: MacBrowserOptions): LazyBrowser {
         await file.close();
       }
       const actual = hash.digest('hex');
-      if (actual !== expected) throw new Error('下载的文件校验不通过');
+      if (actual !== expected) throw new Error(daemonText('daemon.browser.download_checksum'));
       await run('/usr/bin/unzip', ['-q', archive, '-d', stagingDir]);
       await rm(archive);
       return {
@@ -208,7 +208,7 @@ export function createMacBrowser(options: MacBrowserOptions): LazyBrowser {
     launchFor: (binPath, args) => ({ command: binPath, args: [...args] }),
     async validate(staged) {
       return (await majorVersion(staged.binPath)) === null
-        ? { ok: false, reason: '下载的浏览器组件在这台 Mac 上启动不了' }
+        ? { ok: false, reason: daemonText('daemon.browser.download_launch_failed') }
         : { ok: true };
     },
   };
@@ -268,7 +268,7 @@ export function createMacBrowser(options: MacBrowserOptions): LazyBrowser {
         return null;
       });
       if (installed !== null) return null;
-      return failure ?? '另一次下载还占着安装目录，最多 15 分钟后可以重试';
+      return failure ?? daemonText('daemon.browser.download_dir_busy');
     })().finally(() => {
       downloading = null;
       downloadController = null;
@@ -456,16 +456,19 @@ export function createMacBrowser(options: MacBrowserOptions): LazyBrowser {
           progress.total > 0
             ? Math.min(99, Math.floor((progress.received / progress.total) * 100))
             : 0;
-        throw new ComputerRefusal(
-          `浏览器组件还在下载（已完成 ${percent}%），下载会在后台继续；请过一两分钟再让我打开一次。`,
-        );
+        throw new ComputerRefusal(daemonText('daemon.browser.download_in_progress', { percent }));
       }
       const installed = outcome.error === null ? await ready() : null;
       if (installed === null)
         throw new ComputerRefusal(
-          `浏览器组件下载失败：${oneLine(outcome.error ?? '安装后启动不了')}。请再让我打开一次，会重新下载。`,
+          daemonText('daemon.browser.download_failed', {
+            reason: oneLine(outcome.error ?? daemonText('daemon.browser.launch_failed_fallback')),
+          }),
         );
-      return { provider: providerFor(installed), note: MAC_BROWSER_FIRST_USE_NOTE };
+      return {
+        provider: providerFor(installed),
+        note: daemonText('daemon.browser.first_use_note'),
+      };
     },
     async installed() {
       const now = await ready();

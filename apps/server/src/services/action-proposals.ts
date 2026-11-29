@@ -2,16 +2,25 @@ import { createHash } from 'node:crypto';
 import {
   ACTION_PROPOSAL_TTL_MS,
   type ActionEntry,
+  AGENT_MODEL_NAME_FALLBACK,
   ASK_USER_QUESTION_KIND,
   type AskUserQuestion,
   type AskUserQuestionContent,
+  agentFavoriteModelApproved,
+  agentFavoriteModelRejected,
+  agentProposalApprovedWithArguments,
+  agentProposalExecuted,
+  agentProposalRejected,
   connectorActionForId,
   isConnectorActionId,
   isExternalActionClass,
+  type Locale,
   SLICE1_ACTIONS,
   settingsFavoriteModelAction,
   stripAllRecommendations,
+  type UiKey,
   type UserRecord,
+  uiText,
 } from '@cairn/shared';
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -50,12 +59,13 @@ import { dispatchHostedCleanup } from './hosted-cleanup.js';
 import { isOwnerDecider } from './instance-owner.js';
 import { deleteProject, type ProjectTx } from './projects.js';
 import { deleteTodo } from './todos.js';
+import { localeOfTeam } from './user-locale.js';
 
-export const APPROVE_CHOICE = '批准执行';
-export const REFUSE_CHOICE = '不执行';
-export const ALWAYS_CHOICE = '以后都允许';
-export const SEND_CHOICE = '发送';
-export const DECLINE_SEND_CHOICE = '不发';
+export const APPROVE_CHOICE = uiText('zh', 'card.choice.approve');
+export const REFUSE_CHOICE = uiText('zh', 'card.choice.refuse');
+export const ALWAYS_CHOICE = uiText('zh', 'card.choice.always');
+export const SEND_CHOICE = uiText('zh', 'card.choice.send');
+export const DECLINE_SEND_CHOICE = uiText('zh', 'card.choice.declineSend');
 
 export type ProposalStatus =
   | 'pending'
@@ -77,6 +87,7 @@ export interface ProposeInput {
   card?: readonly AskUserQuestion[];
   untrusted?: boolean;
   subscribe?: boolean;
+  locale?: Locale;
   now?: number;
 }
 
@@ -143,13 +154,25 @@ function requireIntactCard(tx: ProjectTx, row: ProposalRow, digest: string) {
   }
 }
 
+const ENDING_KEYS: Record<Exclude<ProposalStatus, 'pending'>, UiKey> = {
+  refused: 'card.ending.refused',
+  executed: 'card.ending.executed',
+  failed: 'card.ending.failed',
+  expired: 'card.ending.expired',
+  superseded: 'card.ending.superseded',
+};
+
+function endingText(locale: Locale, status: ProposalStatus): string {
+  return status === 'pending' ? '' : uiText(locale, ENDING_KEYS[status]);
+}
+
 export const CARD_ENDINGS: Record<ProposalStatus, string> = {
   pending: '',
-  refused: '你选择了不执行，没有执行。',
-  executed: '已按你的批准执行。',
-  failed: '批准后执行失败，没有改动任何数据。',
-  expired: '审批已过期，没有执行。',
-  superseded: '这张审批已被新的审批替换，没有执行。',
+  refused: uiText('zh', 'card.ending.refused'),
+  executed: uiText('zh', 'card.ending.executed'),
+  failed: uiText('zh', 'card.ending.failed'),
+  expired: uiText('zh', 'card.ending.expired'),
+  superseded: uiText('zh', 'card.ending.superseded'),
 };
 
 const hashInput = (input: unknown) =>
@@ -239,12 +262,15 @@ function cardRow(tx: ProjectTx, proposalId: string) {
     .get();
 }
 
-function choiceOf(actionId: string, decision: Decision): string {
+function choiceOf(actionId: string, decision: Decision, locale: Locale): string {
   if (isConnectorActionId(actionId))
-    return decision === 'allow-once' ? SEND_CHOICE : DECLINE_SEND_CHOICE;
-  if (decision === 'allow-once') return APPROVE_CHOICE;
-  if (decision === 'always') return ALWAYS_CHOICE;
-  return REFUSE_CHOICE;
+    return uiText(
+      locale,
+      decision === 'allow-once' ? 'card.choice.send' : 'card.choice.declineSend',
+    );
+  if (decision === 'allow-once') return uiText(locale, 'card.choice.approve');
+  if (decision === 'always') return uiText(locale, 'card.choice.always');
+  return uiText(locale, 'card.choice.refuse');
 }
 
 function settledCardCreatedAt(
@@ -302,23 +328,25 @@ function settleCard(
   status: ProposalStatus,
   decision: Decision | null,
   now: number,
+  locale: Locale,
 ): { threadId: string; requestId: string } | null {
   const row = cardRow(tx, proposalId);
   const content = row === undefined ? null : askQuestionContentOf(row.content);
   if (row === undefined || content === null || content.status !== 'pending') return null;
+  const ending = endingText(locale, status);
   const next: AskUserQuestionContent =
     decision === null
-      ? { ...content, status: 'cancelled', cancelReason: CARD_ENDINGS[status] }
+      ? { ...content, status: 'cancelled', cancelReason: ending }
       : {
           ...content,
           status: 'answered',
           answers: content.questions.map((question) => ({
             header: question.header,
-            choices: [choiceOf(actionId, decision)],
+            choices: [choiceOf(actionId, decision, locale)],
           })),
           answeredAt: now,
           answeredBy: 'person',
-          cancelReason: CARD_ENDINGS[status],
+          cancelReason: ending,
         };
   const createdAt = settledCardCreatedAt(tx, row, decision, now);
   tx.update(chiefMessage)
@@ -380,12 +408,13 @@ function closeProposal(
   decision: Decision | null,
   decidedBy: string | null,
   now: number,
+  locale: Locale,
 ) {
   tx.update(actionProposal)
     .set({ status, decision, decidedBy, decidedAt: now })
     .where(eq(actionProposal.id, row.id))
     .run();
-  const card = settleCard(tx, row.id, row.actionId, status, decision, now);
+  const card = settleCard(tx, row.id, row.actionId, status, decision, now, locale);
   writeWakes(tx, row.id, status);
   return card;
 }
@@ -395,9 +424,10 @@ export function settlePendingProposal(
   teamId: string,
   actionId: string,
   targetId: string,
+  locale: Locale,
 ) {
   const pending = pendingFor(tx, teamId, actionId, targetId);
-  if (pending) closeProposal(tx, pending, 'executed', 'allow-once', null, nowMs());
+  if (pending) closeProposal(tx, pending, 'executed', 'allow-once', null, nowMs(), locale);
 }
 
 export function proposeAction(
@@ -405,6 +435,7 @@ export function proposeAction(
   input: ProposeInput,
 ): { proposalId: string; created: boolean } {
   const now = input.now ?? nowMs();
+  const locale = input.locale ?? localeOfTeam(db);
   const card = input.card === undefined ? undefined : stripAllRecommendations(input.card);
   const carded =
     card === undefined
@@ -425,7 +456,7 @@ export function proposeAction(
           addSubscriber(tx, pending.id, input.threadId, input.scopeProjectId);
         return { proposalId: pending.id, created: false };
       }
-      if (pending) closeProposal(tx, pending, 'superseded', null, null, now);
+      if (pending) closeProposal(tx, pending, 'superseded', null, null, now, locale);
       const proposalId = newRecordId();
       tx.insert(actionProposal)
         .values({
@@ -528,6 +559,7 @@ function runHandler(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: numb
 
 export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: ProposalStatus } {
   const now = input.now ?? nowMs();
+  const locale: Locale = deps.user.locale ?? 'zh';
   const outcome: { status: ProposalStatus; expired: boolean; actionId: string | null } = {
     status: 'pending',
     expired: false,
@@ -567,7 +599,7 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       if (digest !== null) requireIntactCard(tx, row, digest);
       outcome.actionId = row.actionId;
       if (row.expiresAt <= now) {
-        closeProposal(tx, row, 'expired', null, null, now);
+        closeProposal(tx, row, 'expired', null, null, now, locale);
         outcome.expired = true;
         return;
       }
@@ -586,7 +618,7 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       if (input.decision === 'always' && !standing)
         throw new HttpError(409, 'standing grant not offered');
       if (input.decision === 'refuse') {
-        closeProposal(tx, row, 'refused', 'refuse', input.decidedBy, now);
+        closeProposal(tx, row, 'refused', 'refuse', input.decidedBy, now, locale);
         outcome.status = 'refused';
         return;
       }
@@ -601,11 +633,11 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       const granted = standing ? input.decision : 'allow-once';
       if (handlerFailed) {
         journal(tx, row, 'error', now);
-        closeProposal(tx, row, 'failed', granted, input.decidedBy, now);
+        closeProposal(tx, row, 'failed', granted, input.decidedBy, now, locale);
         outcome.status = 'failed';
         return;
       }
-      closeProposal(tx, row, 'executed', granted, input.decidedBy, now);
+      closeProposal(tx, row, 'executed', granted, input.decidedBy, now, locale);
       outcome.status = 'executed';
     },
     { behavior: 'immediate' },
@@ -626,6 +658,7 @@ export function sweepExpiredActionProposals(
   convHub?: ConversationStreamHub,
 ): number {
   const settled: { threadId: string; requestId: string }[] = [];
+  const locale = localeOfTeam(db);
   const count = db.transaction((tx) => {
     const due = tx
       .select()
@@ -633,7 +666,7 @@ export function sweepExpiredActionProposals(
       .where(and(eq(actionProposal.status, 'pending'), lte(actionProposal.expiresAt, now)))
       .all();
     for (const row of due) {
-      const card = closeProposal(tx, row, 'expired', null, null, now);
+      const card = closeProposal(tx, row, 'expired', null, null, now, locale);
       if (card !== null) settled.push(card);
     }
     return due.length;
@@ -714,10 +747,10 @@ export function dispatchActionWakes(deps: ChiefDeps & { registry?: readonly Acti
       );
       const name = settled.success
         ? `${settled.data.provider}/${settled.data.modelId}`
-        : '用户选的模型';
+        : AGENT_MODEL_NAME_FALLBACK;
       prompt = approved
-        ? `审批 ${row.proposalId} 已由用户批准，服务端已把 ${name} 加进常用模型。继续用户原来的请求；要建任务时用 create_todo 选这个模型。`
-        : `审批 ${row.proposalId} 的结果是 ${row.outcome}：没有加进常用模型，也没有建任务。除非用户重新要求，不要再次发起同一动作。`;
+        ? agentFavoriteModelApproved(row.proposalId, name)
+        : agentFavoriteModelRejected(row.proposalId, row.outcome);
     } else {
       const entry =
         actionId === undefined
@@ -726,9 +759,12 @@ export function dispatchActionWakes(deps: ChiefDeps & { registry?: readonly Acti
             connectorActionForId(actionId));
       prompt = approved
         ? entry !== undefined && isExternalActionClass(entry.class)
-          ? `审批 ${row.proposalId} 已由用户批准：以已批准的输入重新发起该动作即会执行。审批卡上的文字经过规整，不能照卡重写参数；必须逐字复制下面的参数，任何标点、空白的改动都会被当成新的动作重新审批。\n已批准的参数：${JSON.stringify(approvedArguments(proposal))}`
-          : `审批 ${row.proposalId} 已由用户批准，服务端已执行。`
-        : `审批 ${row.proposalId} 的结果是 ${row.outcome}：没有执行。除非用户重新要求，不要再次发起同一动作。`;
+          ? agentProposalApprovedWithArguments(
+              row.proposalId,
+              JSON.stringify(approvedArguments(proposal)),
+            )
+          : agentProposalExecuted(row.proposalId)
+        : agentProposalRejected(row.proposalId, row.outcome);
     }
     try {
       enqueueChiefStep(deps, subscriber.threadId, {

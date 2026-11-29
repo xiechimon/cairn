@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
+  AGENT_STALL_DEAD_TURN_TERMINAL,
+  AGENT_STALL_MISSING_TOOLS_TERMINAL,
   isAcceptanceNudgePrompt,
   isBackendRuntimeId,
   isChiefSideThreadId,
@@ -717,7 +719,7 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
             freshContext,
             'missing_tools',
             now,
-            '重新发起会话后 Cairn 宿主工具仍未挂载，已停止当前运行，请检查运行器或 MCP 配置。',
+            AGENT_STALL_MISSING_TOOLS_TERMINAL,
             withAcceptanceMissingNotice(current, {
               kind: STALL_NOTICE_KIND,
               reason: 'missing_tools_terminal',
@@ -753,7 +755,7 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
             freshContext,
             'dead_turn',
             now,
-            '重派后的运行器再次失联中断，已结束本轮避免循环，请检查执行机状态。',
+            AGENT_STALL_DEAD_TURN_TERMINAL,
             withAcceptanceMissingNotice(current, {
               kind: STALL_NOTICE_KIND,
               reason: 'dead_turn_terminal',

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  agentWebsitePendingNote,
   type BrowserSecretFillAction,
   browserSecretFillActionSchema,
   CLOAK_LICENSE_SECRET,
@@ -32,6 +33,7 @@ import {
   STAGE_ATTACHMENT_TIMEOUT_MS,
   serverText,
   TAKEOVER_HANDED_BACK,
+  uiText,
   WORKSPACE_FILE_CWD,
 } from '@cairn/shared';
 import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
@@ -138,7 +140,7 @@ import {
 } from './phone-computer.js';
 import { sendMustReachAlert } from './push-alerts.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
-import { localeOfUser } from './user-locale.js';
+import { localeOfTeam, localeOfUser } from './user-locale.js';
 
 export {
   COMPUTER_CANCELLED,
@@ -168,8 +170,7 @@ export const COMPUTER_EXECUTION_LEASE_MS = 5 * 60_000;
 export const COMPUTER_BUSY = 'the computer is busy with another Coordinator turn';
 export const COMPUTER_USER_CONTROL =
   'the owner is using this computer right now; wait a few seconds and retry the same call';
-export const COMPUTER_BROWSER_UNAVAILABLE =
-  '没有可用的浏览器：请在一台 Mac 上把 Cairn 更新到最新版并保持打开，或在“设置 → 应用”里开启 Browser MCP。';
+export const COMPUTER_BROWSER_UNAVAILABLE = uiText('zh', 'card.browser.unavailable');
 const COMPUTER_DESKTOP_UNAVAILABLE = 'Computer tools are unavailable for this machine';
 
 export function hasPendingComputerOutput(callId: string): boolean {
@@ -638,7 +639,8 @@ function selectTarget(
   }
   if (live === undefined) {
     if (accepting.length > 0) throw new HttpError(409, COMPUTER_NOT_CONNECTED);
-    if (isComputerBrowserTool(tool)) throw new HttpError(403, COMPUTER_BROWSER_UNAVAILABLE);
+    if (isComputerBrowserTool(tool))
+      throw new HttpError(403, uiText(localeOfTeam(deps.db), 'card.browser.unavailable'));
     if (existing) throw new HttpError(403, COMPUTER_DESKTOP_UNAVAILABLE);
     throw new HttpError(409, 'no machine in this team offers a Coordinator computer');
   }
@@ -1331,6 +1333,7 @@ export async function forwardComputerCall(
             APPROVE_CHOICE,
             REFUSE_CHOICE,
             binding.cwd,
+            localeOfUser(db, thread.userId),
           ),
         });
         if (proposal.created)
@@ -1794,6 +1797,7 @@ function authorizeSecretFills(
           409,
           noBrowserRun('No Coordinator conversation can ask the owner to approve this website.'),
         );
+      const websiteLocale = localeOfUser(db, thread.userId);
       const proposal = proposeAction(db, {
         teamId: thread.teamId,
         actionId: BROWSER_PASSWORD_ACTION,
@@ -1801,10 +1805,15 @@ function authorizeSecretFills(
         input: binding,
         threadId: thread.id,
         scopeProjectId: request.stepRow.scopeProjectId,
+        locale: websiteLocale,
         card: [
           {
-            header: '网站授权',
-            question: `允许在 ${origin} 代填机密 ${row.name}？仅限电脑 ${machineId}；之后在这台电脑的同一网站自动可用，密码不会交给模型。换网站、电脑或密码后会重新询问。`,
+            header: uiText(websiteLocale, 'card.header.websiteApproval'),
+            question: uiText(websiteLocale, 'card.websiteSecret.question', {
+              origin,
+              name: row.name,
+              machine: machineId,
+            }),
             options: [{ label: APPROVE_CHOICE }, { label: REFUSE_CHOICE }],
           },
         ],
@@ -1817,9 +1826,7 @@ function authorizeSecretFills(
   if (pendingApprovals.length > 0)
     return {
       kind: 'pending',
-      text: noBrowserRun(
-        `尚未代填。网站授权卡已发给用户（${pendingApprovals.join(', ')}），请等用户在卡片上批准。批准后先 browser_snapshot，再用新的 ref 重试；不要索取密码。`,
-      ),
+      text: noBrowserRun(agentWebsitePendingNote(pendingApprovals)),
     };
   return { kind: 'ready', rows: browserRows };
 }

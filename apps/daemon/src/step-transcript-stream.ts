@@ -3,6 +3,7 @@ import { type AgentTodoReporter, parseAgentTodoText } from './agent-todo.js';
 import { DeltaRelay } from './delta-relay.js';
 import type { TranscriptBuffer } from './journal.js';
 import type { MachineApi } from './machine-client.js';
+import { daemonText } from './machine-locale.js';
 import { type SealedSegment, SegmentEmitter, segmentContent } from './segment.js';
 
 const TRANSCRIPT_DELTA_FLUSH_MS = 250;
@@ -68,7 +69,7 @@ export class StepTranscriptStream {
       role: 'system' as const,
       content: JSON.stringify({
         kind: CHIEF_NOTICE_KIND,
-        message: '',
+        message: daemonText('daemon.step.workspace_wait', { seconds }),
         provenance: 'workspace-wait',
         copy: {
           key: 'workspace_wait_notice',

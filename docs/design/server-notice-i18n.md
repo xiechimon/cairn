@@ -9,7 +9,13 @@
 | 3 | Away push, APNs, IM replies/acknowledgements, digest, mail and computer pushes render in `user.locale` | Per-channel language overrides | `apps/server/src/services/notification-router.ts` | `apps/server/test/notification-i18n.test.ts` |
 | 4 | `user.locale` persists through PATCH and the client seeds/adopts it | Translating the setting into a paid/account surface | `packages/shared/src/records/user.ts` | `apps/web/test/notification-i18n.test.ts` |
 | 5 | Shared locale tables own every server notice and the stall notes | Agent-facing prompts and language-detection regexes stay Chinese | `packages/shared/src/i18n/server-notice.ts` | `apps/web/test/i18n-coverage.test.ts` |
-| 6 | A CJK literal gate joins `check` over server, daemon and shared source with a shrinking baseline | Localizing the remaining thread notes and error toasts now | `scripts/cjk-literal-gate.mjs` | `scripts/cjk-literal-gate.test.mjs` |
+| 6 | A CJK literal gate joins `check` over server, daemon and shared source: only agent-facing prompt/detection files (with a reason) and the shared locale tables may hold Chinese; there is no baseline | Nothing outside a user string; prompts and regexes stay Chinese | `scripts/cjk-literal-gate.mjs` | `scripts/cjk-literal-gate.test.mjs` |
+| 7 | Shared user labels (phase, system rows, task failure, announcements, agent tools, provider labels, design comments) render from the shared UI table | Agent prompt text | `packages/shared/src/i18n/ui/shared.ts` | `packages/shared/test/ui-text.test.ts` |
+| 8 | HTTP errors render in the requesting user's language through a request-scoped locale | Agent prompt text | `packages/shared/src/i18n/ui/http.ts` | `apps/server/test/notification-i18n.test.ts` |
+| 9 | Approval cards, choice labels and external-action outcomes render in the recipient's language | Agent-facing notes addressed to the Coordinator | `packages/shared/src/i18n/ui/cards.ts` | `apps/server/test/card-i18n.test.ts` |
+| 10 | Thread timeline notes (merge, stop, delivery, claims) render in the recipient's language | Agent prompt text | `packages/shared/src/i18n/ui/timeline.ts` | `apps/server/test/notification-i18n.test.ts` |
+| 11 | Daemon user messages (login, browser, attachments, preflight, write-back) reach the user in their language | Runner-internal logs | `packages/shared/src/i18n/ui/daemon.ts` | `apps/server/test/notification-i18n.test.ts` |
+| 12 | Remaining server user strings (mail, projects, routing, models, research, memory) move to the shared UI table | Agent prompt text | `packages/shared/src/i18n/ui/misc.ts` | `apps/server/test/notification-i18n.test.ts` |
 
 ## User scenario
 
@@ -52,8 +58,8 @@ When it fails: a notification with no structured payload (rows written before th
 
 ## Out of scope
 
-- **Server-authored thread timeline notes and error toasts.** `build-github-merge.ts`, `merge-announcement.ts`, `build-stop.ts`, `machine-merge-landing.ts`, `ci-*.ts`, `machine-computer.ts` approval cards, `action-registry.ts` / `action-proposals.ts` card labels and `HttpError` messages still carry Chinese today. They are the same bug class and the next slice; this change records them in `scripts/server-cjk-baseline.json` (the gate blocks every new one and the baseline can only shrink) and the report states the remaining count. Localizing them needs structured error/card payloads in the REST protocol, a separate change.
-- **Agent-facing prompts and language-detection regexes** (`chief.ts`, `packages/shared/src/records/prompts.ts`, `build-undelivered.ts`, `favorite-models.ts`) stay Chinese: product prompts and input classifiers, not text a user reads.
+- **Agent-facing prompts and language-detection regexes** (`chief.ts`, `packages/shared/src/records/prompts.ts`, `build-undelivered.ts`, `favorite-models.ts`) stay Chinese: product prompts and input classifiers, not text a user reads. They are the only files the CJK gate allowlists, each with a written reason.
+- **Nothing user-visible is out of scope.** Thread timeline notes, error toasts, approval-card labels, daemon login/browser/attachment messages and every other server-authored user string move to the shared UI table in boundaries 7-12.
 - **Translating already-stored rows.** No background rewrite of existing messages or snippets; legacy rows keep their text.
 - **Per-channel language overrides.** `user.locale` is the one setting.
 

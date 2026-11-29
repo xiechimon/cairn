@@ -23,6 +23,7 @@ import {
   type MachineEnrollResponse,
   type MachineHeartbeatBody,
   type MachineImEventBody,
+  type MachineLocaleResponse,
   type MachineLocalMergeRecheckBody,
   type MachineLocalMergeRecheckResponse,
   type MachineModelTurnClaim,
@@ -52,6 +53,7 @@ import {
   machineEnrollPollResponseSchema,
   machineEnrollResponseSchema,
   machineEnrollStartResponseSchema,
+  machineLocaleResponseSchema,
   machineLocalMergeRecheckResponseSchema,
   machineModelTurnClaimSchema,
   machineOfflineResponseSchema,
@@ -136,6 +138,7 @@ export interface MachineApi {
     legacyHostKeys?: string[];
   }): Promise<MachineEnrollResponse>;
   me(): Promise<MachineRecord>;
+  locale?(): Promise<MachineLocaleResponse>;
   presence(body: MachinePresenceBody, signal?: AbortSignal): Promise<MachinePresenceResponse>;
   offline?(body: MachineOfflineBody, signal?: AbortSignal): Promise<MachineOfflineResponse>;
   recover(): Promise<MachineRecoverResponse>;
@@ -378,6 +381,12 @@ export class MachineClient implements MachineApi {
   async me(): Promise<MachineRecord> {
     return this.request('GET', '/api/machine/me', {
       parse: (raw) => machineRecordSchema.parse(raw),
+    });
+  }
+
+  async locale(): Promise<MachineLocaleResponse> {
+    return this.request('GET', '/api/machine/locale', {
+      parse: (raw) => machineLocaleResponseSchema.parse(raw),
     });
   }
 

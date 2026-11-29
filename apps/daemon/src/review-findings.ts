@@ -4,6 +4,7 @@ import {
   reviewFindingSchema,
   reviewVerdictSchema,
 } from '@cairn/shared';
+import { daemonText } from './machine-locale.js';
 
 type TranscriptMessageLike = {
   role: 'system' | 'user' | 'assistant';
@@ -95,8 +96,8 @@ export function extractReviewVerdict(
     status: 'failed',
     reason:
       schemaFailure !== null
-        ? capReason(`verdict JSON 契约校验失败：${schemaFailure}`)
-        : '审核步输出中未找到 verdict JSON（agent 未按契约输出）',
+        ? capReason(daemonText('daemon.verdict.schema_failed', { failure: schemaFailure }))
+        : daemonText('daemon.verdict.review_not_found'),
   };
 }
 
@@ -121,12 +122,15 @@ function tryDegradedVerdict(parsed: unknown): ReviewVerdict | null {
     dropped.push(
       first !== undefined
         ? `findings[${index}](${where}): ${first.path.join('.')}: ${first.message}`
-        : `findings[${index}](${where}): 格式错误`,
+        : daemonText('daemon.verdict.finding_format', { index, where }),
     );
   });
   if (kept.length === 0 || dropped.length === 0) return null;
   const note = capReason(
-    `（注：${dropped.length} 条 finding 因格式问题被丢弃：${dropped.join('；')}）`,
+    daemonText('daemon.verdict.findings_dropped', {
+      count: dropped.length,
+      list: dropped.join(daemonText('daemon.list.semicolon')),
+    }),
     400,
   );
   return { conclusion: `${obj.conclusion}${note}`, findings: kept };

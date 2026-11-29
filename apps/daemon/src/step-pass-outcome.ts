@@ -7,6 +7,7 @@ import type {
   WorktreeOps,
 } from '@cairn/shared';
 import type { TranscriptBuffer } from './journal.js';
+import { daemonText } from './machine-locale.js';
 import type { StepPassState } from './step-pass-events.js';
 import { stepQuotaBlock } from './step-quota-block.js';
 import type { StopRequest } from './step-stops.js';
@@ -15,7 +16,9 @@ export const SILENT_NO_OP_ROUND_ERROR =
   'agent session ended with zero progress and no terminal outcome (silent no-op round)';
 
 export function combineTimeoutWithRootCause(timeoutText: string, rootCause: string | null): string {
-  return rootCause !== null ? `${timeoutText}；根因: ${rootCause}` : timeoutText;
+  return rootCause !== null
+    ? `${timeoutText}${daemonText('daemon.step.root_cause', { cause: rootCause })}`
+    : timeoutText;
 }
 
 export interface StepPassOutcomeInput {
@@ -114,7 +117,8 @@ async function rewindToStepStart(input: StepRewindInput): Promise<string | null>
   const { workspace, ws, headAtStart } = input;
   if (input.attachmentVerify) return null;
   if (ws?.readonly === true) return null;
-  if (ws === null || !workspace || headAtStart === null) return '步起点 commit 不可得';
+  if (ws === null || !workspace || headAtStart === null)
+    return daemonText('daemon.step.start_commit_unavailable');
   try {
     await workspace.restoreCheckpoint(ws.cwd, headAtStart);
     return null;
@@ -140,7 +144,7 @@ export async function rewindAfterStep(input: StepRewindInput): Promise<void> {
   input.transcript.upsert({
     id: `review-rewind-${input.stepId}`,
     role: 'system',
-    content: `审核检出未能回退到本轮起点（${failed}）——本轮审核对工作区的写入可能残留，合并前请确认工作区状态`,
+    content: daemonText('daemon.step.review_rewind_failed', { reason: failed }),
     createdAt: input.now(),
   });
 }

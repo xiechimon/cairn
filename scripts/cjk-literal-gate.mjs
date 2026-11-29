@@ -1,11 +1,18 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const HAN = /[\p{Script=Han}\u3000-\u303f\uff01-\uff60]/u;
 const SOURCE_DIRS = ['apps/server/src', 'apps/daemon/src', 'packages/shared/src'];
-const ALLOWED_FILES = new Set(['packages/shared/src/i18n/server-notice.ts']);
-const BASELINE = resolve(import.meta.dirname, 'server-cjk-baseline.json');
+const ALLOWLIST = resolve(import.meta.dirname, 'cjk-literal-allowlist.json');
+function isAllowedTable(path) {
+  return path.startsWith('packages/shared/src/i18n/');
+}
+
+export function loadAllowlist(path = ALLOWLIST) {
+  const parsed = JSON.parse(readFileSync(path, 'utf8'));
+  return new Set(parsed.files.map((entry) => entry.path));
+}
 
 export function lineViolations(content) {
   const lines = content.split('\n');
@@ -79,26 +86,29 @@ function walk(root, dir) {
   return out;
 }
 
-export function scanTree(root, dirs = SOURCE_DIRS) {
-  const current = {};
+export function scanTree(root, dirs = SOURCE_DIRS, allowed = loadAllowlist()) {
+  const violations = [];
   for (const dir of dirs) {
     for (const path of walk(root, dir)) {
-      if (ALLOWED_FILES.has(path)) continue;
+      if (allowed.has(path) || isAllowedTable(path)) continue;
       const lines = readFileSync(join(root, path), 'utf8').split('\n');
-      const hits = lineViolations(lines.join('\n')).map((line) => normalizeLine(lines[line - 1]));
-      if (hits.length > 0) current[path] = hits;
+      for (const line of lineViolations(lines.join('\n'))) {
+        violations.push({ path, line: line, text: normalizeLine(lines[line - 1]) });
+      }
     }
   }
-  return current;
+  return violations;
 }
 
-export function scanRef(root, ref, dirs = SOURCE_DIRS) {
+export function scanRef(root, ref, dirs = SOURCE_DIRS, allowed = loadAllowlist()) {
   const git = (...args) =>
     execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const files = git('ls-tree', '-r', '--name-only', ref, '--', ...dirs)
     .split('\n')
-    .filter((path) => path !== '' && isSourceFile(path) && !ALLOWED_FILES.has(path));
-  const current = {};
+    .filter(
+      (path) => path !== '' && isSourceFile(path) && !allowed.has(path) && !isAllowedTable(path),
+    );
+  const violations = [];
   for (const path of files) {
     let content = '';
     try {
@@ -107,44 +117,18 @@ export function scanRef(root, ref, dirs = SOURCE_DIRS) {
       continue;
     }
     const lines = content.split('\n');
-    const hits = lineViolations(content).map((line) => normalizeLine(lines[line - 1]));
-    if (hits.length > 0) current[path] = hits;
-  }
-  return current;
-}
-
-export function compareToBaseline(current, baseline) {
-  const added = [];
-  const stale = [];
-  for (const [path, lines] of Object.entries(current)) {
-    const allowed = [...(baseline[path] ?? [])];
-    for (const line of lines) {
-      const at = allowed.indexOf(line);
-      if (at === -1) added.push({ path, line });
-      else allowed.splice(at, 1);
+    for (const line of lineViolations(content)) {
+      violations.push({ path, line, text: normalizeLine(lines[line - 1]) });
     }
-    for (const line of allowed) stale.push({ path, line });
   }
-  for (const [path, lines] of Object.entries(baseline)) {
-    if (Object.hasOwn(current, path)) continue;
-    for (const line of lines) stale.push({ path, line });
+  return violations;
+}
+
+function report(violations) {
+  for (const { path, line, text } of violations) {
+    console.error(`cjk-literal-gate: ${path}:${line}: ${text}`);
   }
-  return { added, stale };
-}
-
-export function readBaseline(path = BASELINE) {
-  return JSON.parse(readFileSync(path, 'utf8'));
-}
-
-export function writeBaseline(current, path = BASELINE) {
-  const sorted = {};
-  for (const path of Object.keys(current).sort()) sorted[path] = [...current[path]].sort();
-  writeFileSync(path, `${JSON.stringify(sorted, null, 2)}\n`);
-}
-
-function report(label, entries) {
-  for (const { path, line } of entries) console.error(`${label} ${path}: ${line}`);
-  return entries.length;
+  return violations.length;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
@@ -153,31 +137,22 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     const root = resolve(
       args.includes('--root') ? args[args.indexOf('--root') + 1] : process.cwd(),
     );
-    const baselinePath = resolve(root, 'scripts/server-cjk-baseline.json');
     const ref = args.includes('--ref') ? args[args.indexOf('--ref') + 1] : null;
-    const current = ref === null ? scanTree(root) : scanRef(root, ref);
-    if (args.includes('--write-baseline')) {
-      writeBaseline(current, baselinePath);
-      console.log(
-        `cjk-literal-gate: baseline has ${Object.values(current).flat().length} line(s) in ${Object.keys(current).length} file(s)`,
-      );
-      process.exitCode = 0;
-    } else if (!existsSync(baselinePath)) {
-      console.log('cjk-literal-gate: no baseline in this checkout, skipped');
-      process.exitCode = 0;
-    } else {
-      const { added, stale } = compareToBaseline(
-        current,
-        JSON.parse(readFileSync(baselinePath, 'utf8')),
-      );
-      const failures =
-        report('cjk-literal-gate: new Chinese literal:', added) +
-        report('cjk-literal-gate: stale baseline entry (regenerate with --write-baseline):', stale);
-      console.log(
-        `cjk-literal-gate: ${added.length} new, ${stale.length} stale, ${Object.values(current).flat().length} baselined line(s)`,
-      );
-      process.exitCode = failures === 0 ? 0 : 1;
-    }
+    const violations =
+      ref === null
+        ? scanTree(
+            root,
+            SOURCE_DIRS,
+            loadAllowlist(resolve(root, 'scripts/cjk-literal-allowlist.json')),
+          )
+        : scanRef(root, ref, SOURCE_DIRS, loadAllowlist());
+    report(violations);
+    console.log(
+      ref === null
+        ? `cjk-literal-gate: ${violations.length} user-visible Chinese literal(s) outside the allowlist`
+        : `cjk-literal-gate: ${violations.length} Chinese literal(s) at ${ref} outside the allowlist`,
+    );
+    process.exitCode = violations.length === 0 ? 0 : 1;
   } catch (error) {
     console.error(`cjk-literal-gate: ${error.message}`);
     process.exitCode = 2;

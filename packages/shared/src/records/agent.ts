@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { BRAND } from '../brand.js';
+import { fill } from '../i18n/ui/fill.js';
+import { UI_SHARED } from '../i18n/ui/shared.js';
 import { recordId } from './common.js';
 import { requiredCapabilitiesSchema } from './machine-capabilities.js';
 import { SECRET_MIN_CLI_VERSION } from './secret.js';
@@ -17,29 +19,29 @@ export type PersonaRole = (typeof PERSONA_ROLES)[number];
 export const agentStatusSchema = z.enum(['active']);
 
 export const AGENT_TOOL_SWITCHES = [
-  '合并分支',
-  '创建标签',
-  '推送分支',
-  '创建技能',
-  '更新技能',
+  UI_SHARED['agent.tool.merge'].zh,
+  UI_SHARED['agent.tool.tag'].zh,
+  UI_SHARED['agent.tool.push'].zh,
+  UI_SHARED['agent.tool.skill_create'].zh,
+  UI_SHARED['agent.tool.skill_update'].zh,
 ] as const;
 export type AgentToolSwitch = (typeof AGENT_TOOL_SWITCHES)[number];
 
-export const AGENT_TOOL_MERGE: AgentToolSwitch = '合并分支';
-export const AGENT_TOOL_PUSH: AgentToolSwitch = '推送分支';
-export const AGENT_TOOL_SKILL_CREATE: AgentToolSwitch = '创建技能';
-export const AGENT_TOOL_SKILL_UPDATE: AgentToolSwitch = '更新技能';
+export const AGENT_TOOL_MERGE: AgentToolSwitch = UI_SHARED['agent.tool.merge'].zh;
+export const AGENT_TOOL_PUSH: AgentToolSwitch = UI_SHARED['agent.tool.push'].zh;
+export const AGENT_TOOL_SKILL_CREATE: AgentToolSwitch = UI_SHARED['agent.tool.skill_create'].zh;
+export const AGENT_TOOL_SKILL_UPDATE: AgentToolSwitch = UI_SHARED['agent.tool.skill_update'].zh;
 
-export const AGENT_TOOL_TAG: AgentToolSwitch = '创建标签';
+export const AGENT_TOOL_TAG: AgentToolSwitch = UI_SHARED['agent.tool.tag'].zh;
 
 export const AGENT_TOOL_DEFAULTS: readonly AgentToolSwitch[] = [AGENT_TOOL_PUSH];
 
 export const AGENT_TOOL_COPY: Record<(typeof AGENT_TOOL_SWITCHES)[number], string> = {
-  合并分支: '允许该 Agent 通过合并分支进行发布（例如将 develop 合并进 main）。',
-  创建标签: '允许该 Agent 创建 git tag，这可能触发发布流程。',
-  推送分支: '允许该 Agent 随时提交并推送其工作分支（自行合并发布改动时需要）。',
-  创建技能: '允许该 Agent 向团队技能库添加新技能。',
-  更新技能: '允许该 Agent 修改团队技能库中已有的技能。',
+  [UI_SHARED['agent.tool.merge'].zh]: UI_SHARED['agent.tool.merge.copy'].zh,
+  [UI_SHARED['agent.tool.tag'].zh]: UI_SHARED['agent.tool.tag.copy'].zh,
+  [UI_SHARED['agent.tool.push'].zh]: UI_SHARED['agent.tool.push.copy'].zh,
+  [UI_SHARED['agent.tool.skill_create'].zh]: UI_SHARED['agent.tool.skill_create.copy'].zh,
+  [UI_SHARED['agent.tool.skill_update'].zh]: UI_SHARED['agent.tool.skill_update.copy'].zh,
 };
 
 export function filterAgentTools(tools: string[]): string[] {
@@ -47,12 +49,13 @@ export function filterAgentTools(tools: string[]): string[] {
 }
 
 export const AGENT_PERMISSION_COPY = {
-  secrets: `任务执行时，该 Agent 可在需要密钥的执行步中按需取用团队密钥，每次取用都会留下记录；密钥不预置进 shell 环境。所在执行机需要 ${BRAND.cliCommandName} CLI ${SECRET_MIN_CLI_VERSION} 及以上。`,
-  responsibility:
-    '说明该 Agent 的常驻职责，可多行。该说明会注入它执行的每个任务的系统提示词，也会提供给 Coordinator 用于分派。',
-  defaultSkill: '该 Agent 执行任何任务时自动携带的团队技能，无需在消息中 @ 引用。',
-  skillsAllowlist:
-    '该 Agent 执行任务时可读取的团队技能范围。开启「不限制」= 全量可读；关闭后仅勾选的技能可读，未勾选一律拒绝——「不限制」与全不勾是两种状态，可随时互转。',
+  secrets: fill(UI_SHARED['agent.permission.secrets'].zh, {
+    binary: BRAND.cliCommandName,
+    version: SECRET_MIN_CLI_VERSION,
+  }),
+  responsibility: UI_SHARED['agent.permission.responsibility'].zh,
+  defaultSkill: UI_SHARED['agent.permission.default_skill'].zh,
+  skillsAllowlist: UI_SHARED['agent.permission.skills_allowlist'].zh,
 } as const;
 
 export const FALLBACK_MODELS_MAX = 5;

@@ -10,8 +10,11 @@ import {
   type DesignCommentRecord,
   type DesignCommentRetarget,
   formatAttachmentToken,
+  LOCALES,
+  type Locale,
   renderArtifactCommentSummary,
   renderDesignCommentBlock,
+  uiText,
 } from '@cairn/shared';
 import { and, desc, eq, gte, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -340,14 +343,30 @@ export function deleteDesignComment(
   db.delete(designComment).where(eq(designComment.id, row.id)).run();
 }
 
-const RELAY_NOTICE = '（Cairn 已把这些批注转给任务「';
+const RELAY_TASK_SLOT = '\u0000';
 
-export function designCommentRelay(note: string, summary: string, taskTitle: string): string {
-  return `${note === '' ? '' : `${note}\n\n`}${summary}\n\n${RELAY_NOTICE}${taskTitle}」。）`;
+function relayNoticeParts(locale: Locale): readonly [string, string] {
+  const [head, tail] = uiText(locale, 'timeline.design.relay_notice', {
+    task: RELAY_TASK_SLOT,
+  }).split(RELAY_TASK_SLOT);
+  return [`\n\n${head ?? ''}`, tail ?? ''];
+}
+
+export function designCommentRelay(
+  note: string,
+  summary: string,
+  taskTitle: string,
+  locale: Locale = 'zh',
+): string {
+  const notice = uiText(locale, 'timeline.design.relay_notice', { task: taskTitle });
+  return `${note === '' ? '' : `${note}\n\n`}${summary}\n\n${notice}`;
 }
 
 export function isDesignCommentRelay(text: string): boolean {
-  return text.includes(`\n\n${RELAY_NOTICE}`) && text.endsWith('」。）');
+  return LOCALES.some((locale) => {
+    const [head, tail] = relayNoticeParts(locale);
+    return text.includes(head) && text.endsWith(tail);
+  });
 }
 
 export async function sendDesignComments(
@@ -391,12 +410,16 @@ export async function sendDesignComments(
     ).map((m) => [m.id, formatAttachmentToken('mark.png', m.storageKey)]),
   );
   const records = recordsOf(deps.db, rows);
-  const block = renderDesignCommentBlock({
-    todoRef: todoRow.title,
-    comments: records,
-    markTokens,
-  });
-  const summary = renderArtifactCommentSummary(records);
+  const locale = deps.user.locale ?? 'zh';
+  const block = renderDesignCommentBlock(
+    {
+      todoRef: todoRow.title,
+      comments: records,
+      markTokens,
+    },
+    locale,
+  );
+  const summary = renderArtifactCommentSummary(records, locale);
   const note = body.content.trim();
   await messageThreadAsUser(
     deps,
@@ -407,7 +430,7 @@ export async function sendDesignComments(
   );
   const sent = sendChiefMessageFromComposer(deps, teamId, {
     ...body,
-    content: designCommentRelay(note, summary, todoRow.title),
+    content: designCommentRelay(note, summary, todoRow.title, locale),
   });
   deps.db
     .update(designComment)

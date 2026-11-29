@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { attachmentExtOf } from '../attachment-types.js';
+import type { Locale } from '../i18n/server-notice.js';
+import { fill } from '../i18n/ui/fill.js';
+import { UI_SHARED } from '../i18n/ui/shared.js';
 
 export const ARTIFACT_KINDS = [
   'document',
@@ -141,14 +144,16 @@ export function anchorFitsKind(kind: ArtifactKind, anchor: ArtifactAnchor | null
   return ANCHORS_BY_KIND[kind].includes(anchor.type);
 }
 
-export function describeAnchor(anchor: ArtifactAnchor): string {
+export function describeAnchor(anchor: ArtifactAnchor, locale: Locale = 'zh'): string {
   switch (anchor.type) {
     case 'region':
-      return anchor.page === undefined ? '选区' : `第 ${anchor.page} 页的选区`;
+      return anchor.page === undefined
+        ? UI_SHARED['artifact.anchor.selection'][locale]
+        : fill(UI_SHARED['artifact.anchor.selection_page'][locale], { page: anchor.page });
     case 'lines':
       return anchor.from === anchor.to
-        ? `第 ${anchor.from} 行`
-        : `第 ${anchor.from}–${anchor.to} 行`;
+        ? fill(UI_SHARED['artifact.anchor.line'][locale], { from: anchor.from })
+        : fill(UI_SHARED['artifact.anchor.lines'][locale], { from: anchor.from, to: anchor.to });
     case 'cells': {
       const a = `${columnName(anchor.c1)}${anchor.r1 + 1}`;
       const b = `${columnName(anchor.c2)}${anchor.r2 + 1}`;
@@ -157,9 +162,9 @@ export function describeAnchor(anchor: ArtifactAnchor): string {
     case 'time':
       return formatSeconds(anchor.seconds);
     case 'shapes':
-      return `白板上的 ${anchor.ids.length} 个图形`;
+      return fill(UI_SHARED['artifact.anchor.shapes'][locale], { count: anchor.ids.length });
     case 'slide':
-      return `第 ${anchor.slide} 页幻灯片`;
+      return fill(UI_SHARED['artifact.anchor.slide'][locale], { slide: anchor.slide });
   }
 }
 

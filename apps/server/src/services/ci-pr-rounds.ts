@@ -1,4 +1,4 @@
-import { conversationBranch } from '@cairn/shared';
+import { conversationBranch, uiText } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { build, step, threadPr } from '../db/schema.js';
 import { type GithubBranchPull, WRITE_AUTHOR_ASSOCIATIONS } from '../lib/github.js';
@@ -22,6 +22,7 @@ import type { KnownRows } from './ci-known-rows.js';
 import { failWithMessage, writeSystemRow } from './ci-loop-rows.js';
 import { githubText } from './github-text.js';
 import { setTodoPhase } from './todos.js';
+import { localeOfTeam } from './user-locale.js';
 
 export const CI_MERGE_CONFLICT_ROUNDS_MAX = 2;
 
@@ -42,7 +43,11 @@ export function mergeConflictRound(
     return 'hinted';
   const rounds = countMarkedRounds(deps.db, cand.buildId, CI_MERGE_CONFLICT_PROMPT_HEAD);
   if (rounds >= CI_MERGE_CONFLICT_ROUNDS_MAX) {
-    const text = `PR #${pr.prNumber} 与默认分支「${githubText(defaultBranch)}」冲突，已自动解冲突 ${rounds} 轮仍冲突：不再派解冲突步，由人处理（在 GitHub 上解决冲突，或打回重做）。`;
+    const text = uiText(localeOfTeam(deps.db), 'http.ci.conflict_rounds_max', {
+      pr: pr.prNumber,
+      branch: githubText(defaultBranch),
+      rounds,
+    });
     if (!fromReview) {
       failWithMessage(deps, cand, teamId, text);
       return 'failed';
@@ -92,9 +97,19 @@ export function adoptPull(
   if (changed === 0) return false;
   const row = deps.db.select().from(build).where(eq(build.id, buildId)).get();
   if (row) deps.hub.publishBuildDoc(teamId, toBuildRecord(row));
+  const locale = localeOfTeam(deps.db);
   rows.hint(
     buildId,
-    `PR #${from} ${reason}；本任务工作分支「${conversationBranch(buildId)}」上${to.state === 'open' ? '开着' : '已合并'}的 PR #${to.number} 改记为本任务的 PR，对账接着读它。`,
+    uiText(locale, 'http.ci.adopt_pull', {
+      from,
+      reason,
+      branch: conversationBranch(buildId),
+      state: uiText(
+        locale,
+        to.state === 'open' ? 'http.ci.pr_state_open' : 'http.ci.pr_state_merged',
+      ),
+      to: to.number,
+    }),
     since,
   );
   return true;
@@ -153,7 +168,10 @@ export function outdatedPullRound(
   }
   rows.hint(
     cand.buildId,
-    `PR #${pr.prNumber} 落后于默认分支「${githubText(defaultBranch)}」。cairn 不替人更新分支，合并由人做：在 GitHub 上点 Update branch（即 PUT pulls/${pr.prNumber}/update-branch，带 expected_head_sha 为当前 head），CI 重新运行后再合并。`,
+    uiText(localeOfTeam(deps.db), 'http.ci.behind_default', {
+      pr: pr.prNumber,
+      branch: githubText(defaultBranch),
+    }),
     roundStart(deps, cand.buildId),
   );
   return 'hinted';
@@ -173,14 +191,27 @@ export function settleMergedPull(
     'merged',
     Number.isFinite(mergedAt) ? mergedAt : now,
   );
+  const locale = localeOfTeam(deps.db);
   const detail = [
-    pull.mergeCommitSha === null ? null : `合并提交 ${githubText(pull.mergeCommitSha).slice(0, 7)}`,
-    pull.mergedBy === null ? null : `由 ${githubText(pull.mergedBy)} 合并`,
+    pull.mergeCommitSha === null
+      ? null
+      : uiText(locale, 'http.ci.merged_commit', {
+          sha: githubText(pull.mergeCommitSha).slice(0, 7),
+        }),
+    pull.mergedBy === null
+      ? null
+      : uiText(locale, 'http.ci.merged_by', { user: githubText(pull.mergedBy) }),
   ].filter((x) => x !== null);
+  const merged = uiText(locale, 'http.ci.merged_row', { pr: prNumber });
   writeSystemRow(
     deps,
     cand.buildId,
-    `PR #${prNumber} 已在 GitHub 合并${detail.length > 0 ? `（${detail.join('，')}）` : ''}`,
+    detail.length === 0
+      ? merged
+      : uiText(locale, 'http.ci.merged_row_detail', {
+          merged,
+          detail: detail.join(uiText(locale, 'http.common.list_separator')),
+        }),
   );
   finishTodoDone(deps, cand.todoId, cand.buildId);
 }

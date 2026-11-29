@@ -1,5 +1,6 @@
 import { createServer } from 'node:net';
 import { MAC_BROWSER_PORT_SLOTS } from '../backend/loopback-ports.js';
+import { daemonText } from '../machine-locale.js';
 import { ComputerRefusal } from './provider.js';
 
 type PortSlot = (typeof MAC_BROWSER_PORT_SLOTS)[number];
@@ -35,7 +36,7 @@ export function createBrowserPortSlots(): (session: string) => Promise<PortSlot>
       held.set(session, slot);
       return slot;
     }
-    throw new ComputerRefusal('这台 Mac 上同时打开的浏览器太多了，请过半小时再试。');
+    throw new ComputerRefusal(daemonText('daemon.browser.too_many_browsers'));
   }
 
   return (session) => {

@@ -62,6 +62,7 @@ import {
   samePathOrInside,
 } from '../lib/local-source.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
+import { t } from '../lib/ui.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import { githubReadTokenAccess } from './github-autonomous-token.js';
 import { refreshingGithubFetch } from './github-connection.js';
@@ -1157,7 +1158,7 @@ function readPlainFolderBuildState(
           state = {
             ...state,
             undoPending: false,
-            error: result.reason ?? '撤销失败',
+            error: result.reason ?? t('http.git.undo_failed'),
           };
         } else if (result.outcome !== 'merged' && result.outcome !== 'already-merged') {
           state = {

@@ -7,6 +7,7 @@ import {
   type FavoriteModelInput,
   isConnectorActionId,
   isExternalActionClass,
+  type Locale,
   type ProjectTargetInput,
   projectArchiveAction,
   projectDeleteAction,
@@ -15,6 +16,8 @@ import {
   settingsFavoriteModelAction,
   type TodoDeleteInput,
   todoDeleteAction,
+  type UiKey,
+  uiText,
 } from '@cairn/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -34,11 +37,13 @@ import { catalogModel } from './favorite-models.js';
 import { isOwnerDecider } from './instance-owner.js';
 import { isPersonalSpace } from './personal-space.js';
 import { deleteProject } from './projects.js';
+import { localeOfTeam } from './user-locale.js';
 
 export interface ExecuteActionDeps {
   db: Db;
   reposDir: string;
   hub?: { publish(teamId: string, frame: () => object): void };
+  locale?: Locale;
 }
 
 export interface ExecuteActionRequest {
@@ -61,9 +66,13 @@ const CARD_TITLE_MAX_CHARS = 80;
 const CARD_PROJECT_MAX_CHARS = 40;
 const CARD_TARGET_MAX_CHARS = 60;
 
-const EXTERNAL_CLASS_VERBS: Record<ExternalActionClass, string> = {
-  send: '对外发送',
-  submit: '对外提交',
+function cardLocale(deps: ExecuteActionDeps): Locale {
+  return deps.locale ?? localeOfTeam(deps.db);
+}
+
+const EXTERNAL_CLASS_KEYS: Record<ExternalActionClass, UiKey> = {
+  send: 'card.external.send',
+  submit: 'card.external.submit',
 };
 
 function cardText(raw: string, max: number): string {
@@ -81,7 +90,12 @@ interface BoundProposal {
   card?: AskUserQuestion[];
 }
 
-function bindTodoDelete(db: Db, input: TodoDeleteInput, teamId: string): BoundProposal {
+function bindTodoDelete(
+  db: Db,
+  input: TodoDeleteInput,
+  teamId: string,
+  locale: Locale,
+): BoundProposal {
   const rows = db
     .select({
       id: todo.id,
@@ -99,9 +113,12 @@ function bindTodoDelete(db: Db, input: TodoDeleteInput, teamId: string): BoundPr
   if (missing !== undefined) throw notFound(`todo ${missing}`);
   const lines = rows
     .sort((a, b) => a.seqNum - b.seqNum)
-    .map(
-      (row) =>
-        `「${cardText(row.title, CARD_TITLE_MAX_CHARS)}」（项目 ${cardText(row.projectName, CARD_PROJECT_MAX_CHARS)}，${row.phase}）`,
+    .map((row) =>
+      uiText(locale, 'card.todoDelete.line', {
+        title: cardText(row.title, CARD_TITLE_MAX_CHARS),
+        project: cardText(row.projectName, CARD_PROJECT_MAX_CHARS),
+        phase: row.phase,
+      }),
     );
   return {
     input: {
@@ -110,31 +127,44 @@ function bindTodoDelete(db: Db, input: TodoDeleteInput, teamId: string): BoundPr
     },
     card: [
       {
-        header: '审批',
-        question: `删除 ${rows.length} 个任务：${lines.join('；')}。它们的构建、对话和定时会一起删除，无法恢复。`,
+        header: uiText(locale, 'card.header.approval'),
+        question: uiText(locale, 'card.todoDelete.question', {
+          count: rows.length,
+          items: lines.join(uiText(locale, 'card.todoDelete.separator')),
+        }),
         options: [{ label: APPROVE_CHOICE }, { label: REFUSE_CHOICE }],
       },
     ],
   };
 }
 
-const CALL_FIELD_LABELS: Record<string, string> = {
-  to: '收件人',
-  recipient: '收件人',
-  recipient_email: '收件人',
-  recipients: '收件人',
-  cc: '抄送',
-  bcc: '密送',
-  subject: '主题',
-  title: '标题',
-  body: '正文',
-  text: '内容',
-  message: '内容',
-  content: '内容',
-  url: '网址',
-  command: '命令',
+const CALL_FIELD_KEYS: Record<string, UiKey> = {
+  to: 'card.field.to',
+  recipient: 'card.field.to',
+  recipient_email: 'card.field.to',
+  recipients: 'card.field.to',
+  cc: 'card.field.cc',
+  bcc: 'card.field.bcc',
+  subject: 'card.field.subject',
+  title: 'card.field.title',
+  body: 'card.field.body',
+  text: 'card.field.text',
+  message: 'card.field.text',
+  content: 'card.field.text',
+  url: 'card.field.url',
+  command: 'card.field.command',
 };
-const CALL_FIELD_ORDER = ['收件人', '抄送', '密送', '主题', '标题', '网址', '命令', '正文', '内容'];
+const CALL_FIELD_ORDER: readonly UiKey[] = [
+  'card.field.to',
+  'card.field.cc',
+  'card.field.bcc',
+  'card.field.subject',
+  'card.field.title',
+  'card.field.url',
+  'card.field.command',
+  'card.field.body',
+  'card.field.text',
+];
 const CALL_RECIPIENT_KEY =
   /^(to|cc|bcc|email|emails|recipient|recipients|attendee|attendees)$|recipient|attendee|_emails?$|_list$|^to_/i;
 const CALL_VALUE_MAX_CHARS = 4000;
@@ -177,20 +207,26 @@ function quoted(text: string): string {
     .join('\n');
 }
 
-function callFieldLines(key: string, value: unknown): string {
+function callFieldLines(key: string, value: unknown, locale: Locale): string {
   const text = callValueText(value);
   if (text.length > CALL_VALUE_MAX_CHARS) throw tooLongToReview(`argument "${callKeyText(key)}"`);
-  const label = CALL_FIELD_LABELS[key];
-  if (label === undefined) return `参数：\n${quoted(`${callKeyText(key)}：${text}`)}`;
+  const fieldKey = CALL_FIELD_KEYS[key];
+  if (fieldKey === undefined) {
+    return `${uiText(locale, 'card.call.parameters')}\n${quoted(
+      uiText(locale, 'card.call.parameterEntry', { key: callKeyText(key), value: text }),
+    )}`;
+  }
+  const label = uiText(locale, fieldKey);
   return text.includes('\n') || text.length > 80
-    ? `${label}：\n${quoted(text)}`
-    : `${label}：${text}`;
+    ? `${uiText(locale, 'card.call.fieldBlock', { label })}\n${quoted(text)}`
+    : uiText(locale, 'card.call.fieldInline', { label, value: text });
 }
 
-function describeCall(input: unknown): string {
-  if (typeof input !== 'object' || input === null) return callFieldLines('content', input);
+function describeCall(input: unknown, locale: Locale): string {
+  if (typeof input !== 'object' || input === null) return callFieldLines('content', input, locale);
   const rank = (key: string) => {
-    const at = CALL_FIELD_ORDER.indexOf(CALL_FIELD_LABELS[key] ?? '');
+    const field = CALL_FIELD_KEYS[key];
+    const at = field === undefined ? -1 : CALL_FIELD_ORDER.indexOf(field);
     if (CALL_RECIPIENT_KEY.test(key)) return at < 0 ? 0 : at;
     return at < 0 ? 100 : at + 10;
   };
@@ -198,79 +234,106 @@ function describeCall(input: unknown): string {
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
     .map(([key, value], index) => ({ key, value, index }))
     .sort((a, b) => rank(a.key) - rank(b.key) || a.index - b.index)
-    .map((field) => callFieldLines(field.key, field.value))
+    .map((field) => callFieldLines(field.key, field.value, locale))
     .join('\n');
   if (text.length > CALL_TOTAL_MAX_CHARS) throw tooLongToReview('the call');
   return text;
 }
 
-function outboundCallCard(entry: ActionEntry, input: unknown): AskUserQuestion[] {
+function outboundCallCard(entry: ActionEntry, input: unknown, locale: Locale): AskUserQuestion[] {
   const subject = entry.id.slice('connector.'.length).replace('.', ' · ');
   return [
     {
-      header: '审批',
-      question: `对外发送：${cardText(subject, CARD_TARGET_MAX_CHARS)}\n${describeCall(input)}\n\n只会按上面的内容发出，发出后无法收回。`,
+      header: uiText(locale, 'card.header.approval'),
+      question: uiText(locale, 'card.outbound.question', {
+        subject: cardText(subject, CARD_TARGET_MAX_CHARS),
+        call: describeCall(input, locale),
+      }),
       options: [{ label: SEND_CHOICE }, { label: DECLINE_SEND_CHOICE }],
     },
   ];
 }
 
-function externalCard(entry: ActionEntry, targetId: string): AskUserQuestion[] {
-  const actionClass = entry.class;
-  const verb = isExternalActionClass(actionClass) ? EXTERNAL_CLASS_VERBS[actionClass] : actionClass;
+function externalCard(entry: ActionEntry, targetId: string, locale: Locale): AskUserQuestion[] {
+  const key = isExternalActionClass(entry.class)
+    ? EXTERNAL_CLASS_KEYS[entry.class]
+    : EXTERNAL_CLASS_KEYS.send;
   const options = entry.standingGrant
     ? [{ label: APPROVE_CHOICE }, { label: ALWAYS_CHOICE }, { label: REFUSE_CHOICE }]
     : [{ label: APPROVE_CHOICE }, { label: REFUSE_CHOICE }];
   return [
     {
-      header: '审批',
-      question: `${verb}到「${cardText(targetId, CARD_TARGET_MAX_CHARS)}」，发出后无法收回。`,
+      header: uiText(locale, 'card.header.approval'),
+      question: uiText(locale, key, { target: cardText(targetId, CARD_TARGET_MAX_CHARS) }),
       options,
     },
   ];
 }
 
-function bindProjectDelete(db: Db, input: ProjectTargetInput, teamId: string): BoundProposal {
+function bindProjectDelete(
+  db: Db,
+  input: ProjectTargetInput,
+  teamId: string,
+  locale: Locale,
+): BoundProposal {
   const row = requireOwnedProject(db, input.projectId, teamId);
   return {
     input,
     card: [
       {
-        header: '审批',
-        question: `删除项目「${cardText(row.name, CARD_PROJECT_MAX_CHARS)}」：它的任务、构建、对话和定时会一起删除，正在运行的工作会被移除，删除后无法恢复。`,
+        header: uiText(locale, 'card.header.approval'),
+        question: uiText(locale, 'card.projectDelete.question', {
+          name: cardText(row.name, CARD_PROJECT_MAX_CHARS),
+        }),
         options: [{ label: APPROVE_CHOICE }, { label: REFUSE_CHOICE }],
       },
     ],
   };
 }
 
-function bindFavoriteModel(db: Db, input: FavoriteModelInput, teamId: string): BoundProposal {
+function bindFavoriteModel(
+  db: Db,
+  input: FavoriteModelInput,
+  teamId: string,
+  locale: Locale,
+): BoundProposal {
   const row = catalogModel(input, teamId, db);
   return {
     input,
     card: [
       {
-        header: '审批',
-        question: `把「${cardText(row.modelName, CARD_TITLE_MAX_CHARS)}」（${cardText(row.providerLabel, CARD_PROJECT_MAX_CHARS)}）加进常用模型？加进后你在聊天里为任务点名模型时，Coordinator 就能用它；你可以在 设置 · 模型 里随时移除。`,
+        header: uiText(locale, 'card.header.approval'),
+        question: uiText(locale, 'card.favoriteModel.question', {
+          model: cardText(row.modelName, CARD_TITLE_MAX_CHARS),
+          provider: cardText(row.providerLabel, CARD_PROJECT_MAX_CHARS),
+        }),
         options: [{ label: APPROVE_CHOICE }, { label: REFUSE_CHOICE }],
       },
     ],
   };
 }
 
-function bindProposal(db: Db, entry: ActionEntry, input: unknown, teamId: string): BoundProposal {
+function bindProposal(
+  db: Db,
+  entry: ActionEntry,
+  input: unknown,
+  teamId: string,
+  locale: Locale,
+): BoundProposal {
   if (entry.id === settingsFavoriteModelAction.id) {
-    return bindFavoriteModel(db, input as FavoriteModelInput, teamId);
+    return bindFavoriteModel(db, input as FavoriteModelInput, teamId, locale);
   }
-  if (entry.id === todoDeleteAction.id) return bindTodoDelete(db, input as TodoDeleteInput, teamId);
+  if (entry.id === todoDeleteAction.id)
+    return bindTodoDelete(db, input as TodoDeleteInput, teamId, locale);
   if (entry.id === projectDeleteAction.id) {
-    return bindProjectDelete(db, input as ProjectTargetInput, teamId);
+    return bindProjectDelete(db, input as ProjectTargetInput, teamId, locale);
   }
   const targetId = entry.targetOf(input);
   if (isExternalActionClass(entry.class)) {
     if (entry.scope === 'project') requireOwnedProject(db, targetId, teamId);
-    if (isConnectorActionId(entry.id)) return { input, card: outboundCallCard(entry, input) };
-    return { input, card: externalCard(entry, targetId) };
+    if (isConnectorActionId(entry.id))
+      return { input, card: outboundCallCard(entry, input, locale) };
+    return { input, card: externalCard(entry, targetId, locale) };
   }
   requireOwnedProject(db, targetId, teamId);
   return { input };
@@ -404,6 +467,7 @@ export function executeAction(
     throw new HttpError(403, `action ${entry.id} is not on surface ${request.surface}`);
   }
   const targetId = entry.targetOf(input);
+  const locale = cardLocale(deps);
   const asks = entry.class === 'confirm-once' || isExternalActionClass(entry.class);
   if (request.actor === 'coordinator' && asks) {
     const covered =
@@ -413,7 +477,7 @@ export function executeAction(
     if (!covered) {
       if (!request.threadId)
         throw new HttpError(400, 'coordinator confirm-once requires a threadId');
-      const bound = bindProposal(deps.db, entry, input, request.teamId);
+      const bound = bindProposal(deps.db, entry, input, request.teamId, locale);
       const proposed = proposeAction(deps.db, {
         teamId: request.teamId,
         actionId: entry.id,
@@ -421,6 +485,7 @@ export function executeAction(
         input: bound.input,
         threadId: request.threadId,
         scopeProjectId: request.scopeProjectId ?? null,
+        locale,
         ...(request.untrustedTurn === true ? { untrusted: true } : {}),
         ...(bound.card === undefined ? {} : { card: bound.card }),
       });
@@ -437,7 +502,7 @@ export function executeAction(
     deps.db.transaction(
       (tx) => {
         tx.insert(actionJournal).values(row).run();
-        settlePendingProposal(tx, request.teamId, entry.id, targetId);
+        settlePendingProposal(tx, request.teamId, entry.id, targetId, locale);
       },
       { behavior: 'immediate' },
     );
@@ -453,7 +518,7 @@ export function executeAction(
     const removed = deleteProject(deps, targetId, (tx, deleted) => {
       if (deleted.teamId !== request.teamId) throw notFound(`project ${targetId}`);
       tx.insert(actionJournal).values(row).run();
-      settlePendingProposal(tx, request.teamId, entry.id, targetId);
+      settlePendingProposal(tx, request.teamId, entry.id, targetId, locale);
     });
     if (!removed) throw notFound(`project ${targetId}`);
     deps.hub?.publish(request.teamId, () => ({ type: 'project.updated', projectId: targetId }));

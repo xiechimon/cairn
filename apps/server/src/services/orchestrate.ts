@@ -1,5 +1,6 @@
 import { buildOrchestratePrompt, canOrchestrate } from '@cairn/shared';
 import { conflict, notFound, taskArchived } from '../lib/errors.js';
+import { t } from '../lib/ui.js';
 import { sendChiefMessage } from './chief.js';
 import { isCorrectionTask } from './correction.js';
 import type { ConversationStreamHub } from './events.js';
@@ -17,7 +18,7 @@ export function orchestrateTodo(deps: OrchestrateDeps, todoId: string) {
   if (record.archivedAt != null) throw taskArchived();
   assertProjectWritable(deps.db, record.teamId, record.projectId);
   if (!canOrchestrate(record.phase)) {
-    throw conflict(`orchestrate 仅适用于 待开始/失败 相位（当前 ${record.phase}）`);
+    throw conflict(t('http.todo.orchestrate_phase', { phase: record.phase }));
   }
   const content = buildOrchestratePrompt({
     id: record.id,

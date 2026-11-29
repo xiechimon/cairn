@@ -1,5 +1,16 @@
 import semver from 'semver';
 import { z } from 'zod';
+import {
+  CAPACITY_PATTERN,
+  CLOCK_MERIDIEM_AFTERNOON,
+  CLOCK_MERIDIEM_EARLY,
+  CLOCK_MERIDIEM_EVENING,
+  GATE_REJECTION_MARKS,
+  LOCAL_DATE_AND_CLOCK_RE,
+  MISSING_CREDENTIAL_MARKS,
+  QUOTA_PATTERN,
+  RUNNER_DISCONNECT_MARKS,
+} from './chinese-detection-patterns.js';
 import { trimEndChars, trimStartChars } from './linear-text.js';
 
 export const RETRY_PARKED_MARK = 'Task parked';
@@ -320,12 +331,6 @@ export const AGENT_FAILURE_KINDS = [
 ] as const;
 export type AgentFailureKind = (typeof AGENT_FAILURE_KINDS)[number];
 
-const QUOTA_PATTERN =
-  /\b402\b|usage[_\s-]?limit|insufficient\s+(?:quota|credit|balance)|(?:quota|credit|balance)\s+is\s+insufficient|quota\s+(?:exceed|exhaust|limit)|credit\s+balance|billing|余额不足|额度(?:不足|用完|耗尽|已用尽)|欠费/i;
-
-const CAPACITY_PATTERN =
-  /\b(?:429|529)\b|rate[_\s-]?limit|too\s+many\s+requests|overloaded|请求过于频繁|限流|负载(?:已)?饱和/i;
-
 const NETWORK_PATTERN = /upstream\s+stream\s+disconnected|ETIMEDOUT|temporarily\s+unavailable/i;
 
 export function classifyAgentFailure(message: string): AgentFailureKind {
@@ -445,35 +450,6 @@ export interface RetryFailureClassification {
   resetAt: number | null;
 }
 
-const GATE_REJECTION_MARKS = [
-  '方案结构不合格',
-  '规划未产出方案',
-  '信息卡未产出报告',
-  '偏离工作分支',
-  '构建零改动',
-  '转人工处理',
-  '死循环闸',
-  '请人工复核',
-] as const;
-
-const MISSING_CREDENTIAL_MARKS = [
-  'no team secret is available',
-  'api key is missing',
-  'api key is not configured',
-  'gemini login',
-  'reconnect github',
-  '重新连接 github',
-  '未配置模型',
-  '尚未上报模型清单',
-  '未启用',
-  'not logged in',
-  'please run /login',
-  'bad credentials',
-  'permission denied (publickey)',
-  'could not read username',
-  'permission_error',
-] as const;
-
 const SPEND_LIMIT_MARKS = [
   'spending limit',
   'spend limit',
@@ -490,20 +466,6 @@ const MISSING_TOOL_RE =
 
 const CONFIG_ERROR_RE =
   /\binvalid_request_error\b|\bbad protocol\b|\bdoes not support this protocol\b|\binvalid config(?:uration)?\b|\bmissing environment variable\b|\benv(?:ironment)?\s+var(?:iable)?\s+\S+\s+(?:is\s+)?not set\b|\bunable to verify the first certificate\b|\bself-signed certificate\b|\bcert_has_expired\b|\berr_tls_cert_altname_invalid\b|\bcontext_length_exceeded\b|\bmaximum context length\b|\bcontext length exceeded\b|\bprompt is too long\b/i;
-
-const RUNNER_DISCONNECT_MARKS = [
-  '这一轮已经结束，但任务没有收到结果',
-  'runner disconnected',
-  'machine went offline',
-  'machine disconnected',
-  'heartbeat timed out',
-  'claim expired',
-  'worker disconnected',
-  'runner offline',
-  'daemon disconnected',
-  'abandoned step',
-  'step timed out',
-] as const;
 
 const TRANSIENT_NETWORK_RE =
   /\b(?:etimedout|econnreset|econnrefused|epipe|ehostunreach|enetunreach|eai_again|enotfound|tls handshake timeout|gateway timeout|timed out|socket closed|premature close|unexpected eof|body timeout|headers timeout|connection aborted)\b/i;
@@ -607,9 +569,6 @@ export function parseRetryAfterMs(rawText: string): number | null {
   return ms <= RETRY_AFTER_MAX_MS ? ms : null;
 }
 
-const LOCAL_DATE_AND_CLOCK_RE =
-  /(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*(?:日|号)\s*(上午|下午|凌晨|早上|晚上)?\s*(\d{1,2})\s*[:：]\s*(\d{2})/;
-
 const zoneFormats = new Map<string, Intl.DateTimeFormat>();
 
 function zonedParts(ts: number, timeZone: string): Record<string, string> {
@@ -683,8 +642,14 @@ function localDateAndClock(text: string, now: number, timeZone?: string): number
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
   if (minutes > 59) return null;
   const meridiem = match[4];
-  if ((meridiem === '下午' || meridiem === '晚上') && hours >= 1 && hours <= 11) hours += 12;
-  if (meridiem === '凌晨' && hours === 12) hours = 0;
+  if (
+    (meridiem === CLOCK_MERIDIEM_AFTERNOON || meridiem === CLOCK_MERIDIEM_EVENING) &&
+    hours >= 1 &&
+    hours <= 11
+  ) {
+    hours += 12;
+  }
+  if (meridiem === CLOCK_MERIDIEM_EARLY && hours === 12) hours = 0;
   if (hours > 23) return null;
   if (match[1] !== undefined) {
     const year = Number(match[1]);

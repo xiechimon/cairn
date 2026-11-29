@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import type { Locale } from '../i18n/server-notice.js';
+import { fill } from '../i18n/ui/fill.js';
+import { UI_SHARED } from '../i18n/ui/shared.js';
 import {
   type ArtifactAnchor,
   artifactAnchorSchema,
@@ -187,34 +190,47 @@ type BlockComment = Pick<
   | 'anchor'
 >;
 
-function elementOf(c: BlockComment): string {
+function elementOf(c: BlockComment, locale: Locale): string {
   if (c.elementId !== '') return `${oneLine(c.label)}[data-od-id="${oneLine(c.elementId)}"]`;
-  if (c.markAttachmentId !== null) return '页面标注（画在下面的标注图上）';
+  if (c.markAttachmentId !== null) return UI_SHARED['design.element.page_annotation'][locale];
   return oneLine(c.selector);
 }
 
-function targetOf(c: BlockComment): string {
-  if (c.anchor === null) return elementOf(c);
-  const where = describeAnchor(c.anchor);
+function targetOf(c: BlockComment, locale: Locale): string {
+  if (c.anchor === null) return elementOf(c, locale);
+  const where = describeAnchor(c.anchor, locale);
   return c.anchor.type === 'slide' && (c.elementId !== '' || c.selector !== '')
-    ? `${where} · ${elementOf(c)}`
+    ? `${where} · ${elementOf(c, locale)}`
     : where;
 }
 
-export function renderDesignCommentBlock(input: {
-  todoRef: string;
-  comments: readonly BlockComment[];
-  markTokens?: ReadonlyMap<string, string>;
-}): string {
-  const lines = [
-    `【批注 · ${input.todoRef}】只改这些批注点到的位置；别的改动先列成后续建议，不要顺手改。`,
-  ];
+export function renderDesignCommentBlock(
+  input: {
+    todoRef: string;
+    comments: readonly BlockComment[];
+    markTokens?: ReadonlyMap<string, string>;
+  },
+  locale: Locale = 'zh',
+): string {
+  const lines = [fill(UI_SHARED['design.comment.header'][locale], { todoRef: input.todoRef })];
   for (const c of input.comments) {
-    const text = c.text !== '' ? `（当前文字：「${oneLine(c.text)}」）` : '';
-    lines.push(`${c.pin}. ${c.fileName} v${c.versionSeq} · ${targetOf(c)}${text}：${c.note}`);
+    const text =
+      c.text !== ''
+        ? fill(UI_SHARED['design.comment.current_text'][locale], { text: oneLine(c.text) })
+        : '';
+    lines.push(
+      fill(UI_SHARED['design.comment.line'][locale], {
+        pin: c.pin,
+        fileName: c.fileName,
+        version: c.versionSeq,
+        target: targetOf(c, locale),
+        text,
+        note: c.note,
+      }),
+    );
     const mark =
       c.markAttachmentId === null ? undefined : input.markTokens?.get(c.markAttachmentId);
-    if (mark !== undefined) lines.push('   标注图：', mark);
+    if (mark !== undefined) lines.push(UI_SHARED['design.comment.mark'][locale], mark);
   }
   return lines.join('\n');
 }
@@ -230,12 +246,29 @@ export function renderArtifactCommentSummary(
     DesignCommentRecord,
     'fileName' | 'versionSeq' | 'pin' | 'text' | 'note'
   >[],
+  locale: Locale = 'zh',
 ): string {
-  const files = [...new Set(comments.map((c) => `${c.fileName} 第 ${c.versionSeq} 版`))];
-  const lines = [`批注 ${comments.length} 条 · ${files.join('、')}`];
+  const files = [
+    ...new Set(
+      comments.map((c) =>
+        fill(UI_SHARED['design.comment.file_version'][locale], {
+          fileName: c.fileName,
+          version: c.versionSeq,
+        }),
+      ),
+    ),
+  ];
+  const lines = [
+    fill(UI_SHARED['design.comment.summary'][locale], {
+      count: comments.length,
+      files: files.join(UI_SHARED['design.list_separator'][locale]),
+    }),
+  ];
   for (const c of comments) {
     lines.push(`${pinMark(c.pin)} ${oneLine(c.note)}`);
-    if (c.text !== '') lines.push(`「${oneLine(c.text)}」`);
+    if (c.text !== '') {
+      lines.push(fill(UI_SHARED['design.comment.summary_text'][locale], { text: oneLine(c.text) }));
+    }
   }
   return lines.join('\n');
 }

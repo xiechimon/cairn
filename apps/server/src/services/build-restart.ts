@@ -15,6 +15,7 @@ import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { build, step } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../lib/ids.js';
+import { t } from '../lib/ui.js';
 import { latestPrBuild, probeReworkTargetPr } from './build-pr-probe.js';
 import { recordBuildFeedback } from './build-provenance.js';
 import {
@@ -60,7 +61,7 @@ export async function restartFailedBuild(
   const buildId = row.id;
   let todoRecord = initialTodo;
   if (todoRecord.phase !== 'failed') {
-    throw new HttpError(409, `restart 仅适用于 failed 相位（当前 ${todoRecord.phase}）`);
+    throw new HttpError(409, t('http.build.restart_phase', { phase: todoRecord.phase }));
   }
   const resuming =
     row.retryParkReason != null || retryIsParked(row.errorMessage ?? '', row.failureCode);

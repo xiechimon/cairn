@@ -1,7 +1,9 @@
 import {
+  type Locale,
   type ProviderScheduleRequest,
   providerScheduleRequestOf,
   providerScheduleToolKind,
+  uiText,
 } from '@cairn/shared';
 import { and, eq, gte } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -9,6 +11,7 @@ import { chiefMessage, chiefThread, schedule, type step } from '../db/schema.js'
 import { nowMs } from '../lib/ids.js';
 import { type MachineDeps, upsertChiefRow } from './machine-deps.js';
 import { createSchedule, serverTimezone } from './schedules.js';
+import { localeOfTeam } from './user-locale.js';
 
 type StepRow = typeof step.$inferSelect;
 
@@ -18,8 +21,12 @@ const RUNTIME_LABEL: Record<string, string> = {
   gemini: 'Gemini',
   devin: 'Devin',
   antigravity: 'Antigravity',
-  doubao: '豆包',
 };
+
+function runtimeLabel(locale: Locale, runtime: string): string {
+  if (runtime === 'doubao') return uiText(locale, 'misc.provider.doubao');
+  return RUNTIME_LABEL[runtime] ?? uiText(locale, 'misc.provider.other');
+}
 
 interface ToolCallRow {
   name: string;
@@ -145,7 +152,8 @@ export function convertProviderSchedules(
   const calls = toolCallsSince(deps.db, stepRow).filter((call) => call.isError !== true);
   const providerCalls = calls.filter((call) => providerScheduleToolKind(call.name) !== null);
   if (providerCalls.length === 0) return;
-  const label = RUNTIME_LABEL[runtime] ?? '模型服务商';
+  const locale = localeOfTeam(deps.db);
+  const label = runtimeLabel(locale, runtime);
   const cairnCreated = calls.some(isCairnScheduleCreation);
   const creations = providerCalls.filter(
     (call) => providerScheduleToolKind(call.name) === 'create',
@@ -156,7 +164,7 @@ export function convertProviderSchedules(
       deps,
       stepRow,
       'manage',
-      `检测到你本轮使用了${label}自带的定时任务工具。Cairn 不会读取或修改它；需要定时任务时请使用 Cairn 自己的定时任务。`,
+      uiText(locale, 'misc.schedule.provider_tool_used', { provider: label }),
       now,
     );
     return;
@@ -170,13 +178,13 @@ export function convertProviderSchedules(
       call.arguments !== null &&
       typeof (call.arguments as { title?: unknown }).title === 'string'
         ? String((call.arguments as { title: string }).title)
-        : '未命名定时任务');
+        : uiText(locale, 'misc.schedule.untitled'));
     if (request === null) {
       say(
         deps,
         stepRow,
         `unparsed-${index}`,
-        `检测到你本轮的回复在${label}里创建了云端定时任务「${title}」，但 Cairn 读不出它的执行时间，所以没有自动重建。请在本对话里重新设置 Cairn 定时任务，并到${label}里删除原来的任务。`,
+        uiText(locale, 'misc.schedule.unparsed', { provider: label, title }),
         now,
       );
       return;
@@ -186,7 +194,7 @@ export function convertProviderSchedules(
         deps,
         stepRow,
         `covered-${index}`,
-        `检测到你本轮的回复在${label}里创建了云端定时任务「${title}」。Cairn 的定时任务已经覆盖了同一件事；请到${label}里删除原来的任务，以后只用 Cairn 的定时任务。`,
+        uiText(locale, 'misc.schedule.already_covered', { provider: label, title }),
         now,
       );
       return;
@@ -194,12 +202,16 @@ export function convertProviderSchedules(
     try {
       const created = createConverted(deps, stepRow, request, thread.teamId);
       const next =
-        created.nextRunAt === null ? '' : `，下次运行 ${new Date(created.nextRunAt).toISOString()}`;
+        created.nextRunAt === null
+          ? ''
+          : uiText(locale, 'misc.schedule.converted_next', {
+              at: new Date(created.nextRunAt).toISOString(),
+            });
       say(
         deps,
         stepRow,
         `converted-${index}`,
-        `检测到你本轮的回复在${label}里创建了云端定时任务「${title}」。它不会出现在 Cairn 的定时任务里，也不会把结果带回对话。已在 Cairn 重新创建同名定时任务${next}。请到${label}里删除原来的任务，以后只用 Cairn 的定时任务。`,
+        uiText(locale, 'misc.schedule.converted', { provider: label, title, next }),
         now,
       );
     } catch (error) {
@@ -208,7 +220,7 @@ export function convertProviderSchedules(
         deps,
         stepRow,
         `failed-${index}`,
-        `检测到你本轮的回复在${label}里创建了云端定时任务「${title}」，但 Cairn 没能重建它（${reason}）。请在本对话里重新设置 Cairn 定时任务，并到${label}里删除原来的任务。`,
+        uiText(locale, 'misc.schedule.rebuild_failed', { provider: label, title, reason }),
         now,
       );
     }

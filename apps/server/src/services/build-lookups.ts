@@ -1,9 +1,8 @@
-import type { GithubRepoRef, StepKind } from '@cairn/shared';
+import { type GithubRepoRef, type StepKind, uiText } from '@cairn/shared';
 import type { BuildDeps } from './builds.js';
 import { githubRepoOfProject, projectOfTodo } from './git.js';
 
-export const INFO_CARD_MERGE_REFUSAL =
-  '信息卡的产出是报告附件，不进合并：要把内容落进仓库，请建下游代码卡走正常流程';
+export const INFO_CARD_MERGE_REFUSAL = uiText('zh', 'gate.merge_refusal.info_card');
 
 export function githubPrOf(
   deps: BuildDeps,
@@ -16,11 +15,11 @@ export function githubPrOf(
 }
 
 export const STEP_KIND_TEXT: Record<StepKind, string> = {
-  plan: '规划',
-  build: '执行',
-  session: '会话',
-  merge: '合并',
-  chief: '编排',
-  review: '审核',
-  verify: '验证',
+  plan: uiText('zh', 'step.kind.plan'),
+  build: uiText('zh', 'step.kind.build'),
+  session: uiText('zh', 'step.kind.session'),
+  merge: uiText('zh', 'step.kind.merge'),
+  chief: uiText('zh', 'step.kind.chief'),
+  review: uiText('zh', 'step.kind.review'),
+  verify: uiText('zh', 'step.kind.verify'),
 };

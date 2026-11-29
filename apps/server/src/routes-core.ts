@@ -33,6 +33,7 @@ import {
   pairedDeviceIdOf,
   sameOriginPageWrite,
 } from './lib/token-auth.js';
+import { t } from './lib/ui.js';
 import { githubAppOf, jsonBody, requireTeam, SESSION_COOKIE } from './routes-helpers.js';
 import {
   BackupImportInvalidError,
@@ -484,7 +485,7 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
     const body = parseWith(putTopModelsBodySchema, await jsonBody(c), 'body');
     const current = readTopModels(ctx.db, id);
     if (body.updatedAt !== undefined && body.updatedAt !== current.updatedAt) {
-      throw new HttpError(409, '常用模型已在别处改动，这次保存没有生效。刷新页面后再改一次。');
+      throw new HttpError(409, t('http.top_models.stale'));
     }
     const written = writeTopModels(ctx.db, id, body.models);
     ctx.hub.publish(id, () => ({ type: 'reconcile', teamId: id }));

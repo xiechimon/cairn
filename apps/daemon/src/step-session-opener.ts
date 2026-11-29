@@ -15,6 +15,7 @@ import {
 import type { StepJournal, TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
 import type { MachineApi } from './machine-client.js';
+import { daemonText } from './machine-locale.js';
 import { resolveDeliveredPrompt, resolveStepImagesOrRaw } from './step-attachments.js';
 import { freshSessionPrompt, resumeMissNote } from './step-prompt.js';
 
@@ -189,7 +190,10 @@ export class StepSessionOpener {
     input.transcript.upsert({
       id: `image-skip-${stepId}`,
       role: 'system',
-      content: `图片未被模型读取：模型 ${modelKey} 拒绝了图片输入（${failureText.slice(0, 200)}），已将图片改为文字转录或本地文件交付并重试本步骤`,
+      content: daemonText('daemon.step.image_rejected', {
+        model: modelKey,
+        detail: failureText.slice(0, 200),
+      }),
       createdAt: input.now(),
     });
     input.forgetHandle();
@@ -239,7 +243,10 @@ export class StepSessionOpener {
           transcript.upsert({
             id: `image-skip-${stepId}`,
             role: 'system',
-            content: `图片未被模型读取：模型 ${modelKey} 不支持图片输入，${resolved.skippedNoVision} 张图片已改用文字转录或本地文件交付`,
+            content: daemonText('daemon.step.image_unsupported', {
+              model: modelKey,
+              count: resolved.skippedNoVision,
+            }),
             createdAt: now(),
           });
         }

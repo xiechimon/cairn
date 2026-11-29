@@ -8,6 +8,7 @@ import {
   sleep,
 } from '@cairn/shared';
 import { doubaoInstallSupported } from '@cairn/shared/doubao-install';
+import { daemonText } from '../machine-locale.js';
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60_000;
@@ -51,35 +52,35 @@ export function classifyDoubaoLoginFailure(
     return {
       status: 'expired',
       reason: 'expired',
-      detail: '登录二维码已过期，请刷新后重新扫码。',
+      detail: daemonText('daemon.doubao.qr_expired'),
     };
   }
   if (/keychain|os_status|seckeychain|user interaction is not allowed|钥匙串/i.test(text)) {
     return {
       status: 'failed',
       reason: 'keychain_locked',
-      detail: '本机钥匙串已锁定或不可访问，请在这台电脑解锁登录钥匙串后重试。',
+      detail: daemonText('daemon.doubao.keychain_locked'),
     };
   }
   if (/过期|超时|expired|timed_out/i.test(text)) {
     return {
       status: 'expired',
       reason: 'expired',
-      detail: '登录二维码已过期，请刷新后重新扫码。',
+      detail: daemonText('daemon.doubao.qr_expired'),
     };
   }
   if (/拒绝|refused/i.test(text)) {
     return {
       status: 'refused',
       reason: 'refused',
-      detail: '已在手机上取消本次登录。',
+      detail: daemonText('daemon.doubao.cancelled'),
     };
   }
   if (/额外验证|unsupported|enterprise_required|risk_restricted|restricted|suspended/i.test(text)) {
     return {
       status: 'failed',
       reason: 'unsupported_account',
-      detail: '当前账号受限或需要额外验证，暂不支持用于 CLI 登录，请更换账号重试。',
+      detail: daemonText('daemon.doubao.account_restricted'),
     };
   }
   const lines = text
@@ -118,7 +119,7 @@ function spawnLogout(
       if (settled) return;
       settled = true;
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      resolve({ ok: false, detail: '退出当前豆包账号超时，请重试。' });
+      resolve({ ok: false, detail: daemonText('daemon.doubao.logout_timeout') });
     }, timeoutMs);
     timer.unref();
     const finish = (res: { ok: boolean; detail?: string }) => {
@@ -138,7 +139,10 @@ function spawnLogout(
           .filter(Boolean)
           .at(-1)
           ?.slice(0, 300);
-        finish({ ok: false, detail: tail ?? `退出当前豆包账号失败（exit ${code ?? 'null'}）。` });
+        finish({
+          ok: false,
+          detail: tail ?? daemonText('daemon.doubao.logout_failed_exit', { code: code ?? 'null' }),
+        });
       }
     });
   });
@@ -316,7 +320,7 @@ export function createDoubaoLoginRunner(opts: DoubaoLoginRunnerOptions): DoubaoL
         loginId,
         status: 'failed',
         reason: 'unsupported_platform',
-        detail: `当前平台（${platform}/${arch}）暂不支持豆包 CLI。`,
+        detail: daemonText('daemon.doubao.unsupported_platform', { platform, arch }),
       });
       await donePromise;
       return;
@@ -331,7 +335,7 @@ export function createDoubaoLoginRunner(opts: DoubaoLoginRunnerOptions): DoubaoL
         loginId,
         status: 'expired',
         reason: 'expired',
-        detail: '登录二维码已过期，请刷新后重新扫码。',
+        detail: daemonText('daemon.doubao.qr_expired'),
       });
     }, loginTimeoutMs);
     state.timer.unref();
@@ -357,7 +361,7 @@ export function createDoubaoLoginRunner(opts: DoubaoLoginRunnerOptions): DoubaoL
         loginId,
         status: 'failed',
         reason: 'install_failed',
-        detail: '无法下载或校验豆包 CLI 运行时，请检查网络连接后重试。',
+        detail: daemonText('daemon.doubao.install_failed'),
       });
       await donePromise;
       return;
@@ -390,7 +394,7 @@ export function createDoubaoLoginRunner(opts: DoubaoLoginRunnerOptions): DoubaoL
           loginId,
           status: 'failed',
           reason: 'unknown',
-          detail: logoutRes.detail ?? '退出当前豆包账号失败，请重试。',
+          detail: logoutRes.detail ?? daemonText('daemon.doubao.logout_failed'),
         });
         await donePromise;
         return;
@@ -463,7 +467,7 @@ export function createDoubaoLoginRunner(opts: DoubaoLoginRunnerOptions): DoubaoL
         loginId,
         status: 'failed',
         reason: 'unknown',
-        detail: error.message.slice(0, 300) || '无法启动豆包登录进程，请重试。',
+        detail: error.message.slice(0, 300) || daemonText('daemon.doubao.login_spawn_failed'),
       });
     });
 
@@ -475,7 +479,7 @@ export function createDoubaoLoginRunner(opts: DoubaoLoginRunnerOptions): DoubaoL
           loginId,
           status: 'failed',
           reason: 'unknown',
-          detail: '登录二维码图片无效或体积过大。',
+          detail: daemonText('daemon.doubao.qr_invalid'),
         });
         return;
       }
@@ -497,7 +501,7 @@ export function createDoubaoLoginRunner(opts: DoubaoLoginRunnerOptions): DoubaoL
               loginId,
               status: 'failed',
               reason: failure.reason,
-              detail: failure.detail ?? '登录已完成但本机验证未通过，请重试。',
+              detail: failure.detail ?? daemonText('daemon.doubao.verify_failed'),
             });
           })
           .catch(() => {
@@ -506,7 +510,7 @@ export function createDoubaoLoginRunner(opts: DoubaoLoginRunnerOptions): DoubaoL
               loginId,
               status: 'failed',
               reason: 'unknown',
-              detail: '无法验证登录状态，请重试。',
+              detail: daemonText('daemon.doubao.verify_status_failed'),
             });
           });
         return;

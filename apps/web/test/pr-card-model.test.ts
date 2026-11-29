@@ -88,7 +88,7 @@ describe('prCardModel', () => {
     );
     expect(pr.state).toBe('review-block');
     expect(pr.verdict?.result).toBe('block');
-    expect(pr.blockers).toEqual(['blocking']);
+    expect(pr.blockers).toEqual(['The review has blocking findings']);
   });
 
   test('conflicts and checks outrank the review verdict', () => {

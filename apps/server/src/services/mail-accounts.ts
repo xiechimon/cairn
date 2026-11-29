@@ -10,6 +10,7 @@ import type { Db } from '../db/client.js';
 import { mailAccount, mailRule } from '../db/schema.js';
 import { conflict, HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { t } from '../lib/ui.js';
 import { createSecret, type SecretDeps } from './secrets.js';
 
 type AccountRow = typeof mailAccount.$inferSelect;
@@ -162,7 +163,10 @@ export function addMailRule(
     .values({
       id: newRecordId(),
       accountId: id,
-      name: body.matchKind === 'sender_allow' ? `发件人 ${pattern}` : `主题含 ${pattern}`,
+      name:
+        body.matchKind === 'sender_allow'
+          ? t('misc.mail_rule.sender_allow', { pattern })
+          : t('misc.mail_rule.subject_contains', { pattern }),
       matchKind: body.matchKind,
       pattern,
       rank: 'needs_you',

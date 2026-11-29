@@ -9,6 +9,7 @@ import {
   projectMergeConfigSchema,
   projectRenamedNote,
   type SecretBox,
+  uiText,
 } from '@cairn/shared';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -57,6 +58,7 @@ import { moveProjectMemoriesToTeam } from './memory.js';
 import type { OAuthClientConfig } from './oauth.js';
 import { pairedDeviceExists } from './paired-devices.js';
 import { insertMessageRow } from './transcript.js';
+import { localeOfTeam } from './user-locale.js';
 
 type ProjectRow = typeof project.$inferSelect;
 export type ProjectTx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -270,8 +272,6 @@ export async function createProject(
   );
 }
 
-export const RESEARCH_PROJECT_NAME = '调研';
-
 export function researchProjectId(teamId: string): string {
   return `research-${teamId}`;
 }
@@ -279,7 +279,7 @@ export function researchProjectId(teamId: string): string {
 export function ensureResearchProject(db: Pick<Db, 'insert' | 'select'>, teamId: string) {
   const id = researchProjectId(teamId);
   db.insert(project)
-    .values({ id, name: RESEARCH_PROJECT_NAME, teamId })
+    .values({ id, name: uiText(localeOfTeam(db), 'misc.default_project.research'), teamId })
     .onConflictDoNothing({ target: project.id })
     .run();
   const row = db.select().from(project).where(eq(project.id, id)).get();

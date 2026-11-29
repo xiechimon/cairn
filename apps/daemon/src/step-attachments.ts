@@ -13,6 +13,7 @@ import {
   parseAttachmentTokenLines,
   quoteIssueLines,
 } from '@cairn/shared';
+import { daemonText } from './machine-locale.js';
 
 const FORMAT_CHAR = /^\p{Cf}$/u;
 
@@ -172,7 +173,7 @@ export async function resolveStepImages(opts: ResolveStepImagesOpts): Promise<Re
     const outcome = outcomes.get(token.body);
     if (outcome === undefined) {
       outLines.push(line);
-      emit('[图片附件形态不合法（key 语法外）——该图片未交付]');
+      emit(daemonText('daemon.attachments.invalid_key'));
       opts.log(`attachment token rejected (key grammar): ${line}`);
       continue;
     }
@@ -198,7 +199,10 @@ function unavailable(
 ): Outcome {
   const reason = err instanceof Error ? err.message : String(err);
   log(`attachment ${stage} failed: ${key} — ${reason}`);
-  return { kind: 'unavailable', note: `[图片附件 ${key} 不可用：${reason} — 该图片未交付]` };
+  return {
+    kind: 'unavailable',
+    note: daemonText('daemon.attachments.unavailable', { key, reason }),
+  };
 }
 
 async function resolveNoVision(
@@ -228,7 +232,11 @@ async function resolveNoVision(
     opts.log(`attachment read by ${described.attribution} for a text-only model: ${res.fileName}`);
     return {
       kind: 'noVision',
-      note: `[图片附件 ${res.fileName} — 当前模型看不到图片，已由视觉模型 ${described.attribution} 转录为文字：\n${described.text}]`,
+      note: daemonText('daemon.attachments.described', {
+        fileName: res.fileName,
+        attribution: described.attribution,
+        text: described.text,
+      }),
     };
   }
   const bytes = Buffer.from(res.contentBase64, 'base64');
@@ -246,7 +254,10 @@ async function resolveNoVision(
   opts.log(`attachment materialized for a text-only model: ${res.fileName} → ${path}`);
   return {
     kind: 'noVision',
-    note: `[图片附件 ${res.fileName} — 当前模型看不到图片，已保存为本地文件：${path}；如需文字内容，可用 bash 运行 tesseract "${path}" stdout 转录]`,
+    note: daemonText('daemon.attachments.materialized_text_only', {
+      fileName: res.fileName,
+      path,
+    }),
   };
 }
 
@@ -282,11 +293,19 @@ async function resolveOne(
     return unavailable(ref.key, 'materialize', err, opts.log);
   }
   opts.log(
-    `attachment materialized: ${res.fileName} → ${path} (${res.mimeType} 不支持内联交付，走 Read 路线)`,
+    daemonText('daemon.attachments.materialized_log', {
+      fileName: res.fileName,
+      path,
+      mimeType: res.mimeType,
+    }),
   );
   return {
     kind: 'materialized',
-    note: `[图片附件 ${res.fileName}（${res.mimeType} 不支持内联交付）——用 Read 工具读取以下路径查看图片：${path}]`,
+    note: daemonText('daemon.attachments.materialized_read', {
+      fileName: res.fileName,
+      mimeType: res.mimeType,
+      path,
+    }),
   };
 }
 

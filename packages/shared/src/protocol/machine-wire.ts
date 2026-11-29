@@ -800,6 +800,11 @@ export const machineAttachmentResponseSchema = z.object({
 });
 export type MachineAttachmentResponse = z.infer<typeof machineAttachmentResponseSchema>;
 
+export const machineLocaleResponseSchema = z.object({
+  locale: z.enum(['zh', 'en']),
+});
+export type MachineLocaleResponse = z.infer<typeof machineLocaleResponseSchema>;
+
 export const machineTokenRotateClaimBodySchema = z.object({
   rotationId: z.string().min(1).max(64),
   connectionId: z.string().min(1).max(64),
@@ -823,6 +828,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
     method: 'POST',
     path: '/api/machine/enroll/confirm',
     reason: '[设计] W4 #285 浏览器授权流完成面（授权页用户确认；capability=enrollId）',
+  },
+  {
+    method: 'GET',
+    path: '/api/machine/locale',
+    reason: '[design] Owner locale for Runner messages outside a claim payload',
   },
   {
     method: 'POST',

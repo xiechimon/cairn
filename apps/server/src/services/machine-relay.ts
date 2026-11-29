@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { ComputerRelayResult, MachineAskBody, MachineAskResponse } from '@cairn/shared';
 import {
+  AGENT_SKILL_CREATE_WORD,
+  AGENT_SKILL_UPDATE_WORD,
   AGENT_TOOL_SKILL_CREATE,
   AGENT_TOOL_SKILL_UPDATE,
+  agentSkillNotPermitted,
   CONNECTOR_TOOL_PREFIX,
   computerToolSchema,
   createSkillBodySchema,
@@ -14,6 +17,7 @@ import {
   OWN_COMPUTER_TOOL_NAMES,
   parseGithubIssueSourceRef,
   REQUEST_SECRET_TOOL,
+  uiText,
   updateSkillToolParamsSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -599,7 +603,11 @@ function closeThreadAsDuplicate(
     throw new HttpError(409, 'close_as_duplicate: the task could not be closed');
   }
   const label = `${source === 'github' ? 'GitHub ' : ''}#${number}`;
-  recordThreadReportLine(deps, row, `与 ${label} 重复，已停`);
+  recordThreadReportLine(
+    deps,
+    row,
+    uiText(deps.user.locale ?? 'zh', 'timeline.relay.duplicate_closed', { label }),
+  );
   return `closed as a duplicate of ${label}; end your turn now`;
 }
 
@@ -615,7 +623,11 @@ async function executeWorkerSkillTool(
   if (!agentRow.tools.includes(want)) {
     throw new HttpError(
       403,
-      `${agentRow.displayName} 未获「${want}」授权（工作策略 tools），无法${name === 'create_skill' ? '创建' : '更新'}技能`,
+      agentSkillNotPermitted(
+        agentRow.displayName,
+        want,
+        name === 'create_skill' ? AGENT_SKILL_CREATE_WORD : AGENT_SKILL_UPDATE_WORD,
+      ),
     );
   }
   const opts = {

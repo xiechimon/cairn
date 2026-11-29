@@ -97,7 +97,12 @@ import {
 } from './mcp-servers.js';
 import { effectiveModel, modelKey, withBackupChain } from './model-fallback.js';
 import { mergedCatalogModels } from './model-liveness.js';
-import { coordinatorProfile, type RouteProfile, routeForStep } from './routing-rules.js';
+import {
+  coordinatorProfile,
+  isMissingKeySwitchReason,
+  type RouteProfile,
+  routeForStep,
+} from './routing-rules.js';
 import { readQuota, type StepQuota } from './step-groups/quota.js';
 import { readSubscription, type StepSubscription } from './step-groups/subscription.js';
 import {
@@ -110,6 +115,7 @@ import {
 import { decideStepRoute, recordStepRoute, routedModelRunsOn } from './step-route.js';
 import { setTodoPhase } from './todos.js';
 import { turnProvenance } from './turn-provenance.js';
+import { localeOfTeam } from './user-locale.js';
 
 export {
   buildChiefClaimPayload,
@@ -926,10 +932,9 @@ async function tryClaim(
             role: 'system',
             content: JSON.stringify({
               kind: STALL_NOTICE_KIND,
-              reason:
-                routeSwitch.reason === '未配置密钥'
-                  ? 'route_switch_missing_key'
-                  : 'route_switch_provider_unavailable',
+              reason: isMissingKeySwitchReason(routeSwitch.reason)
+                ? 'route_switch_missing_key'
+                : 'route_switch_provider_unavailable',
               vars: { from: modelKey(routeSwitch), to: modelKey(pinnedModel) },
             }),
             createdAt: claimedAt,
@@ -1094,10 +1099,10 @@ export async function claimStep(
     stillAuthorized,
     signal,
   );
-  if (first) return first;
+  if (first) return withLocale(deps, first);
   await deps.machineHub.waitWake(teamId, holdMs, signal, sinceWake);
   if (signal?.aborted || !stillAuthorized()) return null;
-  return tryClaim(
+  const next = await tryClaim(
     deps,
     machineId,
     teamId,
@@ -1107,4 +1112,9 @@ export async function claimStep(
     stillAuthorized,
     signal,
   );
+  return next === null ? null : withLocale(deps, next);
+}
+
+function withLocale(deps: MachineDeps, claimed: ClaimedStep): ClaimedStep {
+  return { ...claimed, locale: localeOfTeam(deps.db) };
 }

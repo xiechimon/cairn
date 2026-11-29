@@ -30,6 +30,7 @@ import {
 import { childEnv } from './child-env.js';
 import { gitPrim, runGit } from './git.js';
 import type { DaemonLogger } from './log.js';
+import { daemonText } from './machine-locale.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -1097,7 +1098,7 @@ export class ShadowManager {
     }
     if (journal.state === 'partial-unknown') {
       fresh.status = 'partial-unknown';
-      fresh.reason = '上次本地文件夹写回或撤销中断，目录状态未知，请先手动核对后再操作';
+      fresh.reason = daemonText('daemon.shadow.partial_write_unknown');
       this.writeTaskRecord(fresh);
       return 'partial-unknown';
     }
@@ -1167,7 +1168,7 @@ export class ShadowManager {
       updatedAt: Date.now(),
     });
     fresh.status = 'partial-unknown';
-    fresh.reason = '上次写回在完成前中断，请手动检查本地目录改动';
+    fresh.reason = daemonText('daemon.shadow.partial_write');
     this.writeTaskRecord(fresh);
     return 'partial-unknown';
   }
@@ -1222,7 +1223,7 @@ export class ShadowManager {
       if (existsSync(shadowDir)) {
         const shadowVerdict = await this.reconcileAllShadowJournalsUnlocked(shadowDir);
         if (shadowVerdict === 'partial-unknown') {
-          throw new Error('上次写回在完成前中断，请手动检查本地目录改动');
+          throw new Error(daemonText('daemon.shadow.partial_write'));
         }
       }
       const existing = this.readTaskRecord(shadowDir, input.convId);
@@ -1314,7 +1315,7 @@ export class ShadowManager {
           if (existsSync(shadowDir)) {
             const shadowVerdict = await this.reconcileAllShadowJournalsUnlocked(shadowDir);
             if (shadowVerdict === 'partial-unknown') {
-              throw new Error('上次写回在完成前中断，请手动检查本地目录改动');
+              throw new Error(daemonText('daemon.shadow.partial_write'));
             }
           }
           const existing = this.readTaskRecord(shadowDir, input.convId);
@@ -1484,7 +1485,7 @@ export class ShadowManager {
         if (
           (await this.reconcileAllShadowJournalsUnlocked(fresh.shadowDir)) === 'partial-unknown'
         ) {
-          throw new Error('上次写回在完成前中断，请手动检查本地目录改动');
+          throw new Error(daemonText('daemon.shadow.partial_write'));
         }
         if (!(await this.commitExists(fresh.shadowDir, commit))) return;
         const current = await this.snapshotWorkTree(
@@ -1520,7 +1521,7 @@ export class ShadowManager {
         mode: record.mode,
         status: 'disabled',
         undoable: false,
-        reason: '快照超时，本目录本轮已停用保护快照',
+        reason: daemonText('daemon.shadow.snapshot_disabled'),
       };
     }
     return this.withFolderWriteLock(
@@ -1541,7 +1542,7 @@ export class ShadowManager {
     if (recStatus === 'partial-unknown') {
       const updated = this.readTaskRecord(fresh.shadowDir, fresh.convId) ?? fresh;
       updated.status = 'partial-unknown';
-      updated.reason ??= '上次本地文件夹写回或撤销中断，目录状态未知，请先手动核对后再操作';
+      updated.reason ??= daemonText('daemon.shadow.partial_write_unknown');
       this.writeTaskRecord(updated);
       return {
         mode: updated.mode,
@@ -1555,7 +1556,7 @@ export class ShadowManager {
         mode: fresh.mode,
         status: 'disabled',
         undoable: false,
-        reason: '快照超时，本目录本轮已停用保护快照',
+        reason: daemonText('daemon.shadow.snapshot_disabled'),
       };
     }
     if (fresh.mode === 'in-place') {
@@ -1618,8 +1619,8 @@ export class ShadowManager {
       fresh.status = idVerdict;
       fresh.reason =
         idVerdict === 'missing-folder'
-          ? '目标本地文件夹已不存在或被移动'
-          : '目标本地文件夹已被替换或初始化为 Git 仓库，拒绝写入';
+          ? daemonText('daemon.shadow.target_missing')
+          : daemonText('daemon.shadow.target_replaced_refuse');
       this.writeTaskRecord(fresh);
       return {
         mode: 'isolated',
@@ -1645,7 +1646,9 @@ export class ShadowManager {
       if (!merged.ok) {
         fresh.status = 'conflict';
         fresh.conflictFiles = merged.conflictFiles;
-        fresh.reason = `合并冲突：${merged.conflictFiles.join(', ')}`;
+        fresh.reason = daemonText('daemon.shadow.merge_conflict', {
+          files: merged.conflictFiles.join(', '),
+        });
         this.writeTaskRecord(fresh);
         return {
           mode: 'isolated',
@@ -1723,7 +1726,9 @@ export class ShadowManager {
       if (err instanceof ShadowConcurrentEditError) {
         fresh.status = 'conflict';
         fresh.conflictFiles = err.conflictFiles;
-        fresh.reason = `写回期间目标文件被修改：${err.conflictFiles.join(', ')}`;
+        fresh.reason = daemonText('daemon.shadow.concurrent_modified', {
+          files: err.conflictFiles.join(', '),
+        });
         this.writeTaskRecord(fresh);
         return {
           mode: 'isolated',
@@ -1796,13 +1801,16 @@ export class ShadowManager {
   }): Promise<LocalFolderActionResult> {
     const shadowDir = this.shadowDirFor(input.workspacesRoot, input.realFolder);
     if (this.disabledShadows.has(shadowDir)) {
-      return { outcome: 'disabled', reason: '快照超时，本目录本轮已停用保护快照' };
+      return { outcome: 'disabled', reason: daemonText('daemon.shadow.snapshot_disabled') };
     }
     const canonical = canonicalFolderPath(input.realFolder);
     return this.withFolderWriteLock(canonical, async () => {
       const fresh = this.readTaskRecord(shadowDir, input.buildId);
       if (fresh === null) {
-        return { outcome: 'snapshot-missing', reason: '找不到该任务的快照记录' };
+        return {
+          outcome: 'snapshot-missing',
+          reason: daemonText('daemon.shadow.snapshot_missing_record'),
+        };
       }
       const priorReceipt = fresh.lastActionReceipts[input.stepId];
       if (priorReceipt !== undefined) return priorReceipt;
@@ -1818,21 +1826,27 @@ export class ShadowManager {
         const latest = this.readTaskRecord(shadowDir, input.buildId) ?? fresh;
         return finish({
           outcome: 'partial-unknown',
-          reason: latest.reason ?? '上次本地文件夹写回中断，请先手动核对目录',
+          reason: latest.reason ?? daemonText('daemon.shadow.partial_write_undo'),
         });
       }
 
       if (fresh.checkpointsDisabled === true) {
-        return finish({ outcome: 'disabled', reason: '快照超时，本目录本轮已停用保护快照' });
+        return finish({
+          outcome: 'disabled',
+          reason: daemonText('daemon.shadow.snapshot_disabled'),
+        });
       }
       if (input.action === 'merge') {
         if (fresh.mode === 'in-place') {
-          return finish({ outcome: 'failed', reason: '原地运行的大目录任务不支持单独再合并' });
+          return finish({
+            outcome: 'failed',
+            reason: daemonText('daemon.shadow.in_place_no_merge'),
+          });
         }
         if (fresh.status === 'undone') {
           return finish({
             outcome: 'failed',
-            reason: '本次本地目录改动已撤销，如需再次改动请新建或重跑任务',
+            reason: daemonText('daemon.shadow.undone_no_merge'),
           });
         }
         if (fresh.status === 'merged' && fresh.deliveries.length > 0) {
@@ -1876,8 +1890,8 @@ export class ShadowManager {
           outcome: idVerdict,
           reason:
             idVerdict === 'missing-folder'
-              ? '目标本地文件夹已不存在或被移动'
-              : '目标本地文件夹已被替换或初始化为 Git 仓库',
+              ? daemonText('daemon.shadow.target_missing')
+              : daemonText('daemon.shadow.target_replaced'),
         });
       }
       for (const leg of fresh.deliveries) {
@@ -1888,7 +1902,7 @@ export class ShadowManager {
           fresh.status = 'snapshot-missing';
           return finish({
             outcome: 'snapshot-missing',
-            reason: '历史快照已被清理或缺失，无法自动撤销',
+            reason: daemonText('daemon.shadow.history_missing'),
           });
         }
       }
@@ -1911,7 +1925,9 @@ export class ShadowManager {
           if (!rev.ok) {
             fresh.status = 'conflict';
             fresh.conflictFiles = rev.conflictFiles;
-            fresh.reason = `撤销冲突：${rev.conflictFiles.join(', ')}`;
+            fresh.reason = daemonText('daemon.shadow.undo_conflict', {
+              files: rev.conflictFiles.join(', '),
+            });
             return finish({
               outcome: 'conflict',
               conflictFiles: rev.conflictFiles,
@@ -1971,7 +1987,9 @@ export class ShadowManager {
         if (err instanceof ShadowConcurrentEditError) {
           fresh.status = 'conflict';
           fresh.conflictFiles = err.conflictFiles;
-          fresh.reason = `撤销期间目标文件被修改：${err.conflictFiles.join(', ')}`;
+          fresh.reason = daemonText('daemon.shadow.undo_concurrent_modified', {
+            files: err.conflictFiles.join(', '),
+          });
           return finish({
             outcome: 'conflict',
             conflictFiles: err.conflictFiles,

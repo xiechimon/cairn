@@ -4,6 +4,8 @@ import {
   conversationBranch,
   MERGE_ANNOUNCEMENT,
   nextIndexFinder,
+  type StepKind,
+  type UiKey,
 } from '@cairn/shared';
 import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import { type build, step, todo } from '../db/schema.js';
@@ -18,6 +20,7 @@ import {
   WRITE_AUTHOR_ASSOCIATIONS,
 } from '../lib/github.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { t } from '../lib/ui.js';
 import { claimAutonomousMerge, settleAutonomousMerge } from './autonomous-merge.js';
 import { assertNoMergedPrElsewhere } from './build-pr-probe.js';
 import {
@@ -29,7 +32,6 @@ import {
   type MergeRequestOutcome,
   mergingBuildsOf,
   NotFoundError,
-  STEP_KIND_TEXT,
 } from './builds.js';
 import { projectOfTodo } from './git.js';
 import { teamUserToken } from './github-connection.js';
@@ -41,6 +43,16 @@ import { insertGateAnnouncement, insertMessageRow } from './transcript.js';
 
 type BuildRow = typeof build.$inferSelect;
 type TodoRow = typeof todo.$inferSelect;
+
+const STEP_KIND_KEY: Record<StepKind, UiKey> = {
+  plan: 'http.step_kind.plan',
+  build: 'http.step_kind.build',
+  session: 'http.step_kind.session',
+  merge: 'http.step_kind.merge',
+  chief: 'http.step_kind.chief',
+  review: 'http.step_kind.review',
+  verify: 'http.step_kind.verify',
+};
 
 function apiMergeGate(deps: BuildDeps, row: BuildRow): { todoRow: TodoRow; failed: boolean } {
   const todoRow = deps.db.select().from(todo).where(eq(todo.id, row.todoId)).get();
@@ -56,10 +68,7 @@ function apiMergeGate(deps: BuildDeps, row: BuildRow): { todoRow: TodoRow; faile
     }
   }
   if (todoRow.latestBuildId !== row.id) {
-    throw new HttpError(
-      409,
-      `这次运行已不是任务的当前运行（任务重新运行过），cairn 不经它合并 PR #${row.prNumber}`,
-    );
+    throw new HttpError(409, t('http.merge.stale_build', { pr: String(row.prNumber) }));
   }
   const busy = deps.db
     .select({ kind: step.kind })
@@ -73,10 +82,7 @@ function apiMergeGate(deps: BuildDeps, row: BuildRow): { todoRow: TodoRow; faile
     )
     .get()?.kind;
   if (busy !== undefined) {
-    throw new HttpError(
-      409,
-      `本任务还有一个${STEP_KIND_TEXT[busy]}步在排队或正在运行，它收尾时还会推送提交：等它运行完成再合并。`,
-    );
+    throw new HttpError(409, t('http.merge.busy_step', { kind: t(STEP_KIND_KEY[busy]) }));
   }
   return { todoRow, failed };
 }
@@ -101,11 +107,11 @@ const PLAIN_MERGE_BODY = 'Merged by cairn.';
 function unclearReason(result: Extract<GithubMergeResult, { kind: 'unknown' }>): string {
   switch (result.reason) {
     case 'timeout':
-      return '请求超时';
+      return t('http.merge.reason_timeout');
     case 'network':
-      return '网络错误';
+      return t('http.merge.reason_network');
     case 'malformed':
-      return `HTTP ${result.status}，应答读不出`;
+      return t('http.merge.reason_malformed', { status: String(result.status) });
     case 'status':
       return `HTTP ${result.status}`;
   }
@@ -123,31 +129,28 @@ export async function mergeThroughGithub(
   await assertNoMergedPrElsewhere(deps, row, prNumber);
   const gate = apiMergeGate(deps, row);
   assertMergeTools(deps, gate.todoRow);
-  const hint = '分支和 PR 保留，可在 GitHub 上核对后合并';
+  const hint = t('http.merge.keep_branch_hint');
   const access = await teamUserToken(deps, gate.todoRow.teamId);
   if ('reason' in access) {
     if (access.reason === 'no-secret-box') {
-      throw new HttpError(
-        409,
-        `PR #${prNumber} 要经 GitHub 合并，但 server 没有配置密钥（secret box），读不了团队的 GitHub 连接：请检查 server 的密钥配置。`,
-      );
+      throw new HttpError(409, t('http.merge.no_secret_box', { pr: prNumber }));
     }
     const reconnect = access.reason === 'token-unreadable';
-    const connect = reconnect ? '重新连接 GitHub' : '连接 GitHub';
+    const connect = reconnect ? t('http.merge.reconnect') : t('http.merge.connect');
     const next = gate.failed
-      ? `任务处于失败态：${connect} 后重新请求合并`
-      : `请${connect} 后重新请求合并，或直接在 GitHub 上合并这张 PR（${hint}；私有仓库没有连接时对账读不到它）`;
+      ? t('http.merge.failed_connect', { connect })
+      : t('http.merge.connect_next', { connect, hint });
     throw new HttpError(
       409,
       reconnect
-        ? `PR #${prNumber} 要经 GitHub 合并，但团队的 GitHub 连接解不开（密钥换过或密文损坏）：${next}。`
-        : `PR #${prNumber} 要经 GitHub 合并，但团队没有连接 GitHub：${next}。`,
+        ? t('http.merge.unreadable_connection', { pr: prNumber, next })
+        : t('http.merge.no_connection', { pr: prNumber, next }),
     );
   }
   const token = access.token;
   const merging = mergingBuildsOf(deps.db);
   if (merging.has(row.id)) {
-    throw new HttpError(409, `PR #${prNumber} 的合并请求正在进行，等它返回后再试。`);
+    throw new HttpError(409, t('http.merge.in_flight', { pr: prNumber }));
   }
   merging.add(row.id);
   try {
@@ -155,32 +158,35 @@ export async function mergeThroughGithub(
     const page = await githubPull(fetchImpl, token, repoRef.owner, repoRef.repo, prNumber);
     const before = apiMergeGate(deps, row);
     if (before.todoRow.phase !== gate.todoRow.phase) {
-      throw new HttpError(409, `读取 PR 期间任务相位已变为 ${before.todoRow.phase}，没有发起合并`);
+      throw new HttpError(409, t('http.merge.phase_changed', { phase: before.todoRow.phase }));
     }
     const pull = page?.pull ?? null;
     const branch = conversationBranch(row.id);
     if (pull === null || !hasPullFields(pull) || pull.title === null || pull.headSha === null) {
-      throw new HttpError(
-        409,
-        `读不到 PR #${prNumber} 在 GitHub 上的状态（网络、限流或 GitHub 连接失效），没有发起合并：请稍后重试。`,
-      );
+      throw new HttpError(409, t('http.merge.unreadable_pr', { pr: prNumber }));
     }
     if (pull.state === 'closed' && !pull.merged) {
-      throw new HttpError(
-        409,
-        `PR #${prNumber} 在 GitHub 上已关闭且未合并，无法合并：重新打开它，或重新运行任务。`,
-      );
+      throw new HttpError(409, t('http.merge.closed_unmerged', { pr: prNumber }));
     }
     if (!isOwnPull(pull, branch)) {
       throw new HttpError(
         409,
-        `PR #${prNumber} 的 head 不是本任务在 ${repoRef.owner}/${repoRef.repo} 的工作分支「${branch}」，cairn 不合并它：请在 GitHub 上核对这张 PR。`,
+        t('http.merge.foreign_head', {
+          pr: prNumber,
+          owner: repoRef.owner,
+          repo: repoRef.repo,
+          branch,
+        }),
       );
     }
     if (!WRITE_AUTHOR_ASSOCIATIONS.has(pull.authorAssociation ?? '')) {
       throw new HttpError(
         409,
-        `PR #${prNumber} 的作者对仓库没有写权限（author_association ${githubText(pull.authorAssociation ?? '缺失')}），cairn 不经 API 合并它：请在 GitHub 上核对后合并（${hint}）。`,
+        t('http.merge.no_write_access', {
+          pr: prNumber,
+          association: githubText(pull.authorAssociation ?? t('http.merge.missing')),
+          hint,
+        }),
       );
     }
     const baseBranch = projectOfTodo(deps.db, before.todoRow)?.baseBranch ?? pull.defaultBranch;
@@ -192,28 +198,30 @@ export async function mergeThroughGithub(
     }
     if (pull.merged) {
       if (!gate.failed) {
-        throw new HttpError(409, `PR #${prNumber} 已在 GitHub 合并，没有再发起合并：${hint}。`);
+        throw new HttpError(409, t('http.merge.already_merged', { pr: prNumber, hint }));
       }
       setTodoPhase(deps, row.todoId, 'review');
       insertMessageRow(deps, row.id, {
         id: newRecordId(),
         role: 'system',
-        content: `PR #${prNumber} 已在 GitHub 合并：cairn 对账核对后收尾（核对不上时在时间线说明）。`,
+        content: t('http.merge.already_merged_row', { pr: prNumber }),
         createdAt: nowMs(),
       });
       return { state: 'merged', prNumber, commit: pull.headSha, alreadyMerged: true };
     }
     const checkpoint = lastPushedCheckpoint(deps, row.id, { mergeSteps: true });
     if (checkpoint === null || !isFullSha(checkpoint)) {
-      throw new HttpError(
-        409,
-        `本任务没有可核对的推送提交（执行步未回报有效的提交 SHA），cairn 不经 GitHub 合并 PR #${prNumber}：请在 GitHub 上核对后合并（${hint}），或重新运行任务。`,
-      );
+      throw new HttpError(409, t('http.merge.no_checkpoint', { pr: prNumber, hint }));
     }
     if (pull.headSha !== checkpoint) {
       throw new HttpError(
         409,
-        `PR #${prNumber} 的 head 是 ${githubText(pull.headSha).slice(0, 7)}，不是本任务最后推送的提交 ${checkpoint.slice(0, 7)}：GitHub 可能尚未同步刚推送的提交（稍后重试），或分支上有了别的提交（有人推送，或点了 Update branch）。cairn 只合并它推送过的提交；请在 GitHub 上核对后合并（${hint}），或让任务再跑一轮。`,
+        t('http.merge.head_mismatch', {
+          pr: prNumber,
+          head: githubText(pull.headSha).slice(0, 7),
+          checkpoint: checkpoint.slice(0, 7),
+          hint,
+        }),
       );
     }
     const titled = `${pull.title} (#${prNumber})`;
@@ -240,21 +248,41 @@ export async function mergeThroughGithub(
       const { limit } = result;
       const when =
         limit.retryAfterSeconds !== null
-          ? `，${limit.retryAfterSeconds} 秒后再试`
+          ? t('http.merge.rate_limit_retry', { seconds: limit.retryAfterSeconds })
           : limit.resetAt !== null
-            ? `，限流在 ${new Date(limit.resetAt).toISOString()} 解除`
+            ? t('http.merge.rate_limit_reset', {
+                at: new Date(limit.resetAt).toISOString(),
+              })
             : '';
+      const detail =
+        result.message === ''
+          ? ''
+          : t('http.merge.detail_suffix', { message: githubText(result.message) });
       throw new HttpError(
         409,
-        `GitHub 限流，没有处理合并 PR #${prNumber} 的请求（HTTP ${limit.status}${when}）${result.message === '' ? '' : `：${githubText(result.message)}`}——稍后重新请求合并，或直接在那里合并（${hint}）`,
+        t('http.merge.rate_limited', {
+          pr: prNumber,
+          status: limit.status,
+          when,
+          detail,
+          hint,
+        }),
       );
     }
     if (result.kind === 'refused') {
       throw new HttpError(
         409,
         result.status === 401
-          ? `GitHub 不认团队的 GitHub 连接（HTTP 401），PR #${prNumber} 没有合并：请重新连接 GitHub 后重新请求合并。`
-          : `GitHub 拒绝合并 PR #${prNumber}（HTTP ${result.status}）${result.message === '' ? '' : `：${githubText(result.message)}`}——可在 GitHub 上处理后直接在那里合并（${hint}）`,
+          ? t('http.merge.unauthorized', { pr: prNumber })
+          : t('http.merge.refused', {
+              pr: prNumber,
+              status: result.status,
+              detail:
+                result.message === ''
+                  ? ''
+                  : t('http.merge.detail_suffix', { message: githubText(result.message) }),
+              hint,
+            }),
       );
     }
     const now = deps.db
@@ -270,8 +298,14 @@ export async function mergeThroughGithub(
       role: 'system',
       content:
         result.kind === 'merged'
-          ? `PR #${prNumber} 已由 cairn 经 GitHub 合并（squash，合并提交 ${githubText(result.sha).slice(0, 7)}）`
-          : `已请 GitHub 合并 PR #${prNumber}，GitHub 没有明确答复（${unclearReason(result)}）。cairn 对账会读这张 PR；尚未确认合并结果，不会重复发起合并。`,
+          ? t('http.merge.merged_row', {
+              pr: prNumber,
+              sha: githubText(result.sha).slice(0, 7),
+            })
+          : t('http.merge.unconfirmed_row', {
+              pr: prNumber,
+              reason: unclearReason(result),
+            }),
       createdAt: nowMs(),
     });
     if (result.kind === 'merged' && atGate) finishTodoDone(deps, row.todoId, row.id);

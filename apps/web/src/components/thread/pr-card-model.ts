@@ -1,4 +1,5 @@
-import type { MergeReadiness } from '@cairn/shared';
+import { type MergeBlocker, type MergeReadiness, UI_TEXT, type UiKey, uiText } from '@cairn/shared';
+import { activeLocale } from '../../i18n/locale.js';
 
 export type PrCardState =
   | 'open'
@@ -87,6 +88,11 @@ export function shortHead(sha: string): string {
   return sha.slice(0, SHORT_HEAD_LENGTH);
 }
 
+function blockerLabel(blocker: MergeBlocker): string {
+  const key = `merge.blocker.${blocker.code}` as UiKey;
+  return key in UI_TEXT ? uiText(activeLocale(), key) : blocker.label;
+}
+
 export function isVerdictStale(
   pr: Pick<PrCardModel, 'verdict' | 'currentHead' | 'state'>,
 ): boolean {
@@ -134,11 +140,13 @@ export function prCardModel(facts: PrCardFacts, readiness: MergeReadiness | null
     checks: facts.checks,
     verdict,
     currentHead: shortHead(facts.currentHead),
-    blockers: showBlockers ? blockers.map((blocker) => blocker.label) : undefined,
+    blockers: showBlockers ? blockers.map((blocker) => blockerLabel(blocker)) : undefined,
     queuePosition: state === 'queued' ? (facts.queuePosition ?? undefined) : undefined,
     ownerRoute:
       state === 'owner-route'
-        ? humanBlockers.map((blocker) => blocker.label).join('；')
+        ? humanBlockers
+            .map((blocker) => blockerLabel(blocker))
+            .join(uiText(activeLocale(), 'merge.blocker.separator'))
         : undefined,
   };
 }

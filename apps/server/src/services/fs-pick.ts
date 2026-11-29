@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { type Locale, uiText } from '@cairn/shared';
 import { HttpError } from '../lib/errors.js';
 
 const WATCHDOG_MS = 10 * 60 * 1000;
@@ -10,6 +11,10 @@ export function killInFlightPick(): void {
     inFlight.kill('SIGKILL');
     inFlight = null;
   }
+}
+
+function appleScriptLiteral(value: string): string {
+  return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
 }
 
 function probeGuiSession(): Promise<boolean> {
@@ -25,7 +30,7 @@ function probeGuiSession(): Promise<boolean> {
   });
 }
 
-export async function pickFolder(): Promise<string | null> {
+export async function pickFolder(locale: Locale = 'zh'): Promise<string | null> {
   if (!(await probeGuiSession())) {
     throw new HttpError(
       422,
@@ -36,9 +41,10 @@ export async function pickFolder(): Promise<string | null> {
   if (inFlight !== null) {
     throw new HttpError(409, 'a folder pick is already in flight', 'busy');
   }
+  const prompt = appleScriptLiteral(uiText(locale, 'ui.fs_pick.choose_folder'));
   const script = [
     'try',
-    'return "PATH:" & (POSIX path of (choose folder with prompt "cairn · 选择项目文件夹"))',
+    `return "PATH:" & (POSIX path of (choose folder with prompt "${prompt}"))`,
     'on error errStr number errNum',
     'return "ERR:" & errNum',
     'end try',

@@ -1,5 +1,21 @@
 import { z } from 'zod';
 import { stripAnsiEscapes } from '../ansi.js';
+import {
+  LEGACY_CLOSE_PAREN,
+  LEGACY_CREDENTIAL,
+  LEGACY_ETC_SUFFIX,
+  LEGACY_FAILURE_FILES_LABEL,
+  LEGACY_FAILURE_HEAD,
+  LEGACY_FAILURE_LABELS,
+  LEGACY_FAILURE_NO_CHANGES,
+  LEGACY_FAILURE_PR_LABEL,
+  LEGACY_FAILURE_REASON_LABEL,
+  LEGACY_FILE_COUNT_RE,
+  LEGACY_FILES_LINE,
+  LEGACY_LIST_SEPARATOR,
+  LEGACY_OPEN_PAREN,
+  LEGACY_REWORK_REASON,
+} from '../chinese-detection-patterns.js';
 import type { GitCredentialSource } from '../git-ops.js';
 import { lastLineStart } from '../linear-text.js';
 import type { WorkspaceHookNoteData } from '../protocol/executor.js';
@@ -148,13 +164,8 @@ export function failureReasonKey(reason: string): string {
 
 const LEGACY_HOOK =
   /^\.agents\/(\S+) hook (?:ok \((\d+)ms\)|timed out after (\d+)s[^\n]*|failed \(exit (-?\d+|null)\))(?:\n([\s\S]*))?$/;
-const LEGACY_CREDENTIAL = /^git 凭据来源：(integration|machine)（/;
-const LEGACY_FAILURE_HEAD = '构建步兜底报告：';
-const LEGACY_REWORK_REASON = '上一轮失败原因：';
 const LEGACY_RETRY_COUNTS = /^Automatic retry (\d+)\/(\d+)$/;
 const LEGACY_RETRY_COUNT = /^Automatic retry (\d+)$/;
-
-const LEGACY_FAILURE_LABELS = ['失败原因：', '已知改动：', 'Commit: ', 'PR：', '下一步：'];
 
 function legacyFailureField(text: string, label: string): string | null {
   const start = text.indexOf(`\n- ${label}`);
@@ -167,12 +178,14 @@ function legacyFailureField(text: string, label: string): string | null {
 }
 
 function legacyListedFiles(field: string): string[] | undefined {
-  if (!field.endsWith('）')) return undefined;
-  const body = field.slice(0, -1);
-  const open = body.indexOf('（', lastLineStart(body));
+  if (!field.endsWith(LEGACY_CLOSE_PAREN)) return undefined;
+  const body = field.slice(0, -LEGACY_CLOSE_PAREN.length);
+  const open = body.indexOf(LEGACY_OPEN_PAREN, lastLineStart(body));
   if (open < 0) return undefined;
   const listed = body.slice(open + 1);
-  return (listed.endsWith(' 等') ? listed.slice(0, -2) : listed).split('、');
+  return (
+    listed.endsWith(LEGACY_ETC_SUFFIX) ? listed.slice(0, -LEGACY_ETC_SUFFIX.length) : listed
+  ).split(LEGACY_LIST_SEPARATOR);
 }
 
 function legacySystemRow(text: string): SystemRow | null {
@@ -200,17 +213,17 @@ function legacySystemRow(text: string): SystemRow | null {
     return { kind: GIT_CREDENTIAL_ROW_KIND, source: credential[1] as GitCredentialSource };
   }
   if (text.startsWith(LEGACY_FAILURE_HEAD)) {
-    const files = legacyFailureField(text, '已知改动：');
+    const files = legacyFailureField(text, LEGACY_FAILURE_FILES_LABEL);
     const fileList = files === null ? null : legacyListedFiles(files);
-    const unrecorded = files === null || files === '没有改动记录';
-    const pr = /^#(\d+)(?: (\S+))?$/.exec(legacyFailureField(text, 'PR：') ?? '');
+    const unrecorded = files === null || files === LEGACY_FAILURE_NO_CHANGES;
+    const pr = /^#(\d+)(?: (\S+))?$/.exec(legacyFailureField(text, LEGACY_FAILURE_PR_LABEL) ?? '');
     return {
       kind: BUILD_FAILURE_ROW_KIND,
-      reason: legacyFailureField(text, '失败原因：') ?? '',
+      reason: legacyFailureField(text, LEGACY_FAILURE_REASON_LABEL) ?? '',
       files: unrecorded ? null : (fileList ?? []),
-      fileCount: unrecorded ? null : Number(/^(\d+) 个文件/.exec(files)?.[1] ?? 0),
+      fileCount: unrecorded ? null : Number(LEGACY_FILE_COUNT_RE.exec(files)?.[1] ?? 0),
       commits: text
-        .slice(Math.max(0, text.indexOf('\n- 已知改动：')))
+        .slice(Math.max(0, text.indexOf(LEGACY_FILES_LINE)))
         .split('\n')
         .filter((line) => line.startsWith('- Commit: '))
         .map((line) => line.slice('- Commit: '.length).trim()),

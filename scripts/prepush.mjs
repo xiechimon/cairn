@@ -16,6 +16,7 @@ export const prepushModules = [
   'scripts/owned-process.mjs',
   'scripts/english-only-gate.mjs',
   'scripts/cjk-literal-gate.mjs',
+  'scripts/cjk-literal-allowlist.json',
   'scripts/public-content-gate.mjs',
   'scripts/public-content-allowlist.json',
   'scripts/journal-newline-gate.mjs',

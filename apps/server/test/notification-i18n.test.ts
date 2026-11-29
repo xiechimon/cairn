@@ -8,12 +8,28 @@ import {
   type ServerNotice,
   serverNotice,
   serverText,
+  UI_TEXT,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { notification, user } from '../src/db/schema.js';
+import {
+  chiefMessage,
+  mailAccount,
+  mailRule,
+  notification,
+  step,
+  todo,
+  user,
+} from '../src/db/schema.js';
+import { newRecordId } from '../src/lib/ids.js';
+import { runWithLocale } from '../src/lib/request-locale.js';
 import { buildApnsPayload } from '../src/services/apns.js';
+import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
+import { questionNoticeText } from '../src/services/chief-question-store.js';
+import { deliverableManifestFailure } from '../src/services/machine-deliverables.js';
 import { mailNotice } from '../src/services/mail.js';
+import { addMailRule } from '../src/services/mail-accounts.js';
+import { loadTeamModelCatalog, resolveTeamModelEntry } from '../src/services/model-catalog.js';
 import { notificationDisplayText } from '../src/services/notification-router.js';
 import {
   type NotificationDeps,
@@ -24,6 +40,7 @@ import {
   notifyTodo,
   notifyWatchdogFlag,
 } from '../src/services/notifications.js';
+import { convertProviderSchedules } from '../src/services/provider-schedule-conversion.js';
 import { formatScheduleFailureNotice } from '../src/services/schedules.js';
 import { bootServer, postProject, req } from './helpers.js';
 
@@ -229,6 +246,77 @@ describe('server notice localization', () => {
     expect(mailNotice('invoices', 'zh').body).toContain('invoices');
   });
 
+  test('provider schedule conversion notices follow the recipient language', async () => {
+    const s = bootServer();
+    try {
+      const chiefRow = ensureChief(s.svc, s.team.id);
+      const threadRow = coordinatorThreadRow(s.svc, chiefRow);
+      const deps = {
+        ...s.svc,
+        box: s.secretBox,
+        reposDir: s.reposDir,
+        attachmentsDir: s.attachmentsDir,
+      };
+      const convertedNotice = (suffix: string, claimedAt: number) => {
+        const stepId = `step-convert-${suffix}`;
+        s.db
+          .insert(step)
+          .values({
+            id: stepId,
+            buildId: threadRow.id,
+            kind: 'chief',
+            status: 'claimed',
+            claimedAt,
+            createdAt: claimedAt - 1000,
+            prompt: 'send the weekly digest',
+          })
+          .run();
+        s.db
+          .insert(chiefMessage)
+          .values({
+            id: `call-convert-${suffix}`,
+            threadId: threadRow.id,
+            role: 'assistant',
+            content: {
+              kind: 'toolcall',
+              call: {
+                id: `tc-${suffix}`,
+                name: 'create_scheduled_task',
+                arguments: {
+                  title: `Weekly digest ${suffix}`,
+                  prompt: `Send the ${suffix} weekly digest`,
+                  cron: '0 9 * * 1',
+                },
+              },
+            },
+            createdAt: claimedAt + 10,
+          })
+          .run();
+        const stepRow = s.db.select().from(step).where(eq(step.id, stepId)).get();
+        convertProviderSchedules(deps, stepRow!, 'doubao', claimedAt + 20);
+        return String(
+          s.db
+            .select({ content: chiefMessage.content })
+            .from(chiefMessage)
+            .where(eq(chiefMessage.id, `provider-schedule-${stepId}-converted-0`))
+            .get()?.content,
+        );
+      };
+
+      await setLocale(s, 'en');
+      const en = convertedNotice('en', 10_000);
+      expect(en).toContain('created the cloud schedule "Weekly digest en" in Doubao');
+      expect(HAN.test(en)).toBe(false);
+
+      await setLocale(s, 'zh');
+      expect(convertedNotice('zh', 20_000)).toContain(
+        '检测到你本轮的回复在豆包里创建了云端定时任务「Weekly digest zh」',
+      );
+    } finally {
+      s.dispose();
+    }
+  });
+
   test('persists locale through PATCH and rejects invalid values', async () => {
     const s = bootServer();
     try {
@@ -260,6 +348,104 @@ describe('server notice localization', () => {
     }
   });
 
+  test('every shared UI text renders in English with the same placeholders', () => {
+    const placeholders = (text: string) =>
+      [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
+    for (const [key, text] of Object.entries(UI_TEXT)) {
+      expect(text.zh.length, key).toBeGreaterThan(0);
+      expect(text.en, key).not.toMatch(HAN);
+      expect(placeholders(text.en), key).toEqual(placeholders(text.zh));
+    }
+  });
+
+  test('mail rule names, question notices and Doubao labels follow the recipient language', async () => {
+    const s = bootServer();
+    try {
+      const accountId = newRecordId();
+      s.db
+        .insert(mailAccount)
+        .values({
+          id: accountId,
+          teamId: s.team.id,
+          userId: s.user.id,
+          provider: 'imap',
+          mailbox: 'INBOX',
+          status: 'watching',
+          generation: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        })
+        .run();
+      const ruleName = (locale: 'zh' | 'en') =>
+        runWithLocale(locale, () => {
+          s.db.delete(mailRule).run();
+          addMailRule(s.db, s.team.id, accountId, {
+            matchKind: 'subject_contains',
+            pattern: 'invoices',
+          });
+          return s.db
+            .select({ name: mailRule.name })
+            .from(mailRule)
+            .where(eq(mailRule.accountId, accountId))
+            .get()?.name;
+        });
+      expect(ruleName('en')).toBe('Subject contains invoices');
+      expect(HAN.test(ruleName('en') ?? '')).toBe(false);
+      expect(ruleName('zh')).toBe('主题含 invoices');
+
+      const questions = [
+        {
+          header: 'Ship it',
+          question: 'Ship the checkout flow?',
+          options: [{ label: 'Yes' }, { label: 'No' }],
+        },
+      ];
+      expect(questionNoticeText(questions, 'en')).toBe('Ship the checkout flow? (Yes / No)');
+      expect(questionNoticeText(questions, 'zh')).toBe('Ship the checkout flow?（Yes / No）');
+
+      const catalog = loadTeamModelCatalog(s.db, s.team.id);
+      expect(
+        runWithLocale('en', () => resolveTeamModelEntry(catalog, 'doubao/Auto').providerLabel),
+      ).toBe('Doubao');
+      expect(
+        runWithLocale('zh', () => resolveTeamModelEntry(catalog, 'doubao/Auto').providerLabel),
+      ).toBe('豆包');
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('renders a converted HTTP error in the requesting language', async () => {
+    const s = bootServer();
+    try {
+      const projectId = await postProject(s.app);
+      const created = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+        title: 'Localized error task',
+        spec: 'Reach a phase-gated action',
+      });
+      const { id: todoId } = (await created.json()) as { id: string };
+      s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
+
+      await req(s.app, 'PATCH', '/api/user/me', { locale: 'en' });
+      const en = await req(s.app, 'POST', `/api/todos/${todoId}/orchestrate`);
+      expect(en.status).toBe(409);
+      const enBody = (await en.json()) as { error: string };
+      expect(enBody.error).toBe(
+        'orchestrate only applies to the pending/failed phases (currently building)',
+      );
+      expect(HAN.test(enBody.error)).toBe(false);
+
+      await req(s.app, 'PATCH', '/api/user/me', { locale: 'zh' });
+      const zh = await req(s.app, 'POST', `/api/todos/${todoId}/orchestrate`);
+      expect(zh.status).toBe(409);
+      expect(((await zh.json()) as { error: string }).error).toBe(
+        'orchestrate 仅适用于 待开始/失败 相位（当前 building）',
+      );
+    } finally {
+      s.dispose();
+    }
+  });
+
   test('todo notices carry a structured notice instead of prose', async () => {
     const s = bootServer();
     try {
@@ -270,6 +456,37 @@ describe('server notice localization', () => {
       expect(record.snippet).toBeNull();
     } finally {
       s.dispose();
+    }
+  });
+
+  test('a build timeline note follows the reader’s language and keeps the Chinese wording', async () => {
+    const s = bootServer();
+    try {
+      const manifest = {
+        generation: 1,
+        files: [{ name: 'report.html', sha256: 'a' }],
+        skipped: [],
+      };
+      await setLocale(s, 'en');
+      const en = deliverableManifestFailure(s.db, 'step-i18n', manifest, s.user.locale ?? 'zh');
+      expect(en).toBe('Deliverable not received: report.html');
+      expect(HAN.test(en ?? '')).toBe(false);
+
+      await setLocale(s, 'zh');
+      const zh = deliverableManifestFailure(s.db, 'step-i18n', manifest, s.user.locale ?? 'zh');
+      expect(zh).toBe('成果文件未收到：report.html');
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('every timeline text has a CJK-free English rendering with the same placeholders', () => {
+    const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    for (const [key, text] of Object.entries(UI_TEXT)) {
+      if (!key.startsWith('timeline.')) continue;
+      expect(text.en, key).not.toMatch(HAN);
+      expect(text.zh.length, key).toBeGreaterThan(0);
+      expect(placeholders(text.en), key).toEqual(placeholders(text.zh));
     }
   });
 });

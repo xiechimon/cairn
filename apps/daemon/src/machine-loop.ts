@@ -108,6 +108,7 @@ import {
   MachineClient,
 } from './machine-client.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
+import { daemonText, machineLocale, setMachineLocale } from './machine-locale.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { STEP_TREE_ENV, StepReaper } from './process-tree.js';
 import { setupProxy } from './proxy.js';
@@ -285,13 +286,13 @@ function machineApiErrorCause(error: MachineApiError): string {
 
 function enrollmentRefusalAdvice(status: number, cause: string): string {
   if (cause === LOCAL_HOST_PROOF_REFUSAL) {
-    return "the server's local Runner record belongs to another computer; delete that offline Runner on the Runners page (执行机)";
+    return `the server's local Runner record belongs to another computer; delete that offline Runner on the Runners page (${daemonText('daemon.machine.runners_page')})`;
   }
   if (cause === HOST_NAME_NEEDS_LOOPBACK_REFUSAL) {
     return "on the server's computer point --server at its 127.0.0.1 address; on any other computer pick a different --name";
   }
   if (cause === HOST_NAME_TAKEN_REFUSAL) {
-    return 'delete that Runner on the Runners page (执行机) or pick a different --name';
+    return `delete that Runner on the Runners page (${daemonText('daemon.machine.runners_page')}) or pick a different --name`;
   }
   if (cause === LOCAL_MACHINE_NEEDS_OWNER_REFUSAL) {
     return "an API key cannot enroll the server's own computer: start without --api-key and approve it in the browser; a different computer that only shares its name needs another --name";
@@ -1687,7 +1688,9 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
           const row = {
             id: `image-skip-steer-${stepId}-${randomUUID()}`,
             role: 'system' as const,
-            content: `图片未被模型读取：追加消息中的 ${resolved.skippedNoVision} 张图片未以图片形式交付（当前模型不支持图片输入），已改用文字转录或本地文件交付`,
+            content: daemonText('daemon.step.steer_image_unsupported', {
+              count: resolved.skippedNoVision,
+            }),
             createdAt: Date.now(),
           };
           stepTranscripts.get(stepId)?.upsert(row);
@@ -2407,6 +2410,15 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     void stop('self-update swap');
   };
   const done = (async () => {
+    if (client.locale !== undefined) {
+      try {
+        setMachineLocale((await client.locale()).locale);
+      } catch (err) {
+        logger.machine(
+          `locale fetch failed; keeping ${machineLocale()}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
     const backoffBase = opts.claimBackoffBaseMs ?? 1_000;
     let backoff = backoffBase;
     let refusedAsOutdated = false;
@@ -2422,6 +2434,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         step = await client.claim(
           AbortSignal.any([claimCtrl.signal, AbortSignal.timeout(claimTimeoutMs)]),
         );
+        setMachineLocale(step?.locale);
         backoff = backoffBase;
         refusedAsOutdated = false;
       } catch (err) {

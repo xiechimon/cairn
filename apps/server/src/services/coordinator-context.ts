@@ -9,6 +9,7 @@ import {
   isBackendRuntimeId,
   parseModelKey,
   tokenUsageSchema,
+  uiText,
 } from '@cairn/shared';
 import { and, asc, desc, eq, gt, inArray, type SQL, sql } from 'drizzle-orm';
 import {
@@ -332,7 +333,7 @@ const HARNESS_LABELS: Record<string, string> = {
   pi: 'Cairn',
   devin: 'Devin',
   antigravity: 'Antigravity',
-  doubao: '豆包',
+  doubao: uiText('zh', 'misc.provider.doubao'),
   gemini: 'Gemini',
 };
 

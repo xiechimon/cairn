@@ -18,6 +18,7 @@ import type { CommitEffects } from '../db/commit-effects.js';
 import { chief, chiefThread } from '../db/schema.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { t } from '../lib/ui.js';
 import {
   ownerSpokeSince,
   parkedReply,
@@ -102,7 +103,7 @@ function notifyQuestion(
     { ...deps, hub: deps.hub, user: deps.user },
     {
       threadId,
-      message: questionNoticeText(questions),
+      message: questionNoticeText(questions, deps.user.locale ?? 'zh'),
       ...(agentRow
         ? { agent: { name: agentRow.displayName, avatarUrl: null } }
         : { agent: { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl } }),
@@ -198,10 +199,7 @@ export function answerQuestion(
     }
     const custom = answer.choices.filter((choice) => !labels.includes(choice));
     if (custom.length > 1) {
-      throw new HttpError(
-        400,
-        `question ${i}: at most one custom (其他) answer, got ${custom.length}`,
-      );
+      throw new HttpError(400, `question ${i}: at most one custom answer, got ${custom.length}`);
     }
     return { header: question.header, choices: answer.choices };
   });
@@ -249,7 +247,7 @@ export function askUserQuestionsOfParams(params: Record<string, unknown>): AskUs
   }
   const legacy = params.question;
   if (typeof legacy === 'string' && legacy.trim() !== '') {
-    return [{ header: '问题', question: legacy, options: [] }];
+    return [{ header: t('card.header.question'), question: legacy, options: [] }];
   }
   throw new HttpError(400, 'ask_user expects questions[] (or legacy question string)');
 }

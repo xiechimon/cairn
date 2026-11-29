@@ -3,6 +3,7 @@ import type { Db } from '../db/client.js';
 import { build, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { githubPullState } from '../lib/github.js';
+import { t } from '../lib/ui.js';
 import type { BuildDeps } from './builds.js';
 import { githubRepoOfProject, projectOfTodo } from './git.js';
 import { githubReadToken } from './github-autonomous-token.js';
@@ -98,7 +99,7 @@ export async function assertNoMergedPrElsewhere(
   if (priorMerged !== null) {
     throw new HttpError(
       409,
-      `本任务已有已合并的 PR #${priorMerged.prNumber}，本 build 又开了 PR #${prNumber}——疑似重复交付，拒绝发起合并（请人工复核后处理）`,
+      t('http.merge.duplicate_delivery', { prior: priorMerged.prNumber, pr: prNumber }),
     );
   }
 }

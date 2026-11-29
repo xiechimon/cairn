@@ -1,4 +1,5 @@
 import {
+  AGENT_FAVORITE_LIST_CORRUPT,
   devinSweVariant,
   devinWireModelAtEffort,
   type TopModel,
@@ -113,10 +114,7 @@ export function appendTopModel(
 ): { added: boolean; models: TopModel[] } {
   const stored = storedFavorites(db, teamId);
   if (stored.state === 'invalid') {
-    throw new HttpError(
-      409,
-      '常用模型列表在本机已损坏，聊天不会覆盖它。先在 设置 · 模型 里重新保存一次列表，再让我添加。',
-    );
+    throw new HttpError(409, AGENT_FAVORITE_LIST_CORRUPT);
   }
   const current = stored.state === 'ok' ? stored.models.map(hydrated) : [];
   if (favoriteModelOf(current, model) !== undefined) return { added: false, models: current };

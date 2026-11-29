@@ -84,7 +84,7 @@ export function requestStop(
   if (!active) {
     throw new HttpError(
       409,
-      'no active step on this build (stop 只对运行中的任务生效)',
+      'no active step on this build (stop only applies to running tasks)',
       NOTHING_TO_STOP,
     );
   }

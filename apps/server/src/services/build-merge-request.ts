@@ -9,6 +9,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { build, step, todo } from '../db/schema.js';
 import { conflict, HttpError, taskArchived } from '../lib/errors.js';
 import { systemGitOps } from '../lib/git.js';
+import { t } from '../lib/ui.js';
 import { mergeThroughGithub } from './build-github-merge.js';
 import {
   assertDeliveredBuild,
@@ -116,18 +117,18 @@ export async function requestMerge(
     const git = deps.gitOps ?? systemGitOps;
     const localPath = projectRow.localPath;
     if (localPath === null) {
-      throw new HttpError(409, '本地项目没有仓库路径，拒绝走未受控合并');
+      throw new HttpError(409, t('http.merge.local_path_missing'));
     }
     const current = await readBuildChanges({ db: deps.db, reposDir: deps.reposDir ?? '' }, buildId);
     if (current.plainFolder !== undefined) {
       if (current.plainFolder.mode === 'in-place') {
-        throw new HttpError(409, '原地运行的大目录任务直接作用于原目录，无需单独合并');
+        throw new HttpError(409, t('http.merge.in_place'));
       }
       if (current.plainFolder.status === 'merged') {
-        throw new HttpError(409, '本次本地目录改动已合并，无需重复合并');
+        throw new HttpError(409, t('http.merge.local_already_merged'));
       }
       if (current.plainFolder.status === 'undone') {
-        throw new HttpError(409, '本次本地目录改动已撤销，如需再次改动请新建或重跑任务');
+        throw new HttpError(409, t('http.merge.local_undone'));
       }
       const res = enqueueLocalFolderAction(deps, buildId, 'merge');
       insertGateAnnouncement(deps, buildId, MERGE_ANNOUNCEMENT, actor ?? deps.user.displayName);
@@ -135,7 +136,7 @@ export async function requestMerge(
     }
     const listing = await git.listBranches(localPath).catch(() => null);
     if (listing === null || listing.defaultBranch === null) {
-      throw new HttpError(409, '无法读取本地仓库默认分支，拒绝走未受控合并');
+      throw new HttpError(409, t('http.merge.local_default_branch_unreadable'));
     }
     await enqueueLocalMerge(deps, buildId, projectRow.baseBranch ?? listing.defaultBranch);
     insertGateAnnouncement(deps, buildId, MERGE_ANNOUNCEMENT, actor ?? deps.user.displayName);
@@ -187,5 +188,5 @@ function assertNoMergeStepInFlight(deps: BuildDeps, buildId: string): void {
       ),
     )
     .get();
-  if (inFlight) throw new HttpError(409, '这个构建已有一个合并步在排队或正在运行，等它结束再发起');
+  if (inFlight) throw new HttpError(409, t('http.merge.step_in_flight'));
 }

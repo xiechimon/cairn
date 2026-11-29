@@ -21,7 +21,6 @@ import {
   type GitCredentialSource,
   isBuildStepKind,
   isMissingCommandHookNote,
-  LOCAL_ERROR_REASON_COPY,
   type LocalFolderActionResult,
   LocalRepoUnreachableError,
   missingSetupCommand,
@@ -50,6 +49,7 @@ import {
   withGitNetRetries,
 } from './git.js';
 import type { DaemonLogger } from './log.js';
+import { daemonText } from './machine-locale.js';
 import {
   type ShadowCopyImpl,
   ShadowCowFallbackTooLargeError,
@@ -817,16 +817,23 @@ function isBareish(dir: string): boolean {
   return existsSync(join(dir, 'HEAD'));
 }
 
+const LOCAL_REASON_KEY = {
+  not_found: 'daemon.workspace.local_reason.not_found',
+  not_git: 'daemon.workspace.local_reason.not_git',
+  not_absolute: 'daemon.workspace.local_reason.not_absolute',
+  protected_folder: 'daemon.workspace.local_reason.protected_folder',
+  not_directory: 'daemon.workspace.local_reason.not_directory',
+} as const;
+
 export function localRepoUnreachableMessage(
   machineName: string,
   err: LocalRepoUnreachableError,
 ): string {
-  return [
-    `local 形态项目无法在 Runner「${machineName}」上执行步骤：仓库路径 ${err.repoPath} 在本机不可达（${LOCAL_ERROR_REASON_COPY[err.reason]}）。`,
-    'local 形态的仓库真值在登记机的文件系统上（ADR 0016），其它 Runner 看不到该路径——本项目只能在仓库所在 Runner 上运行。',
-    '补法（任选其一）：① 把任务的钉选 Runner 改回仓库所在 Runner（或取消钉选，由该 Runner 认领）；',
-    '② 跨机开发请用 GitHub 形态建项目（githubRepo 为真值）。',
-  ].join('');
+  return daemonText('daemon.workspace.local_repo_unreachable', {
+    machineName,
+    repoPath: err.repoPath,
+    reason: daemonText(LOCAL_REASON_KEY[err.reason]),
+  });
 }
 
 export function repoLabel(cloneUrl: string): string {

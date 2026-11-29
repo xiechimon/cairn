@@ -1,5 +1,5 @@
 import type { MachineDoneBody, StepFailureCode, StepFailureDetail } from '@cairn/shared';
-import { buildFailureRowContent, isBuildStepKind } from '@cairn/shared';
+import { buildFailureRowContent, isBuildStepKind, uiText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { runAfterCommit } from '../db/commit-effects.js';
 import { build, message, plan as planTable, step, stopPending, todo } from '../db/schema.js';
@@ -133,7 +133,11 @@ export function applyStepFailure(
   settleAfterStopPhase(deps, stepRow.buildId);
   releaseUnissuedMergeAdmission(db, stepRow);
   const errorMessage =
-    rawErrorMessage.trim() === '' ? `${stepRow.kind} 步异常结束，未上报原因` : rawErrorMessage;
+    rawErrorMessage.trim() === ''
+      ? uiText(deps.user.locale ?? 'zh', 'timeline.build.step_ended_no_reason', {
+          kind: stepRow.kind,
+        })
+      : rawErrorMessage;
   const failureCode = failure?.code ?? null;
   const failureDetail = failure?.detail ?? null;
   db.update(step)

@@ -7,6 +7,7 @@ import type {
   WorktreeOps,
 } from '@cairn/shared';
 import { AGENT_TOOL_PUSH, BRAND, gitCredentialRowContent, isBuildStepKind } from '@cairn/shared';
+import { daemonText } from './machine-locale.js';
 
 export interface ClosingGitInput {
   git: WorktreeOps;
@@ -168,7 +169,10 @@ export async function commitAndPushStep(input: ClosingGitInput): Promise<Closing
       );
       note(
         `merge-${stepId}`,
-        `git merge origin/${ws.defaultBranch} 结果为 "${merged.output || 'OK'}"`,
+        daemonText('daemon.git.merge_result', {
+          branch: ws.defaultBranch,
+          output: merged.output || 'OK',
+        }),
       );
     }
     const pushDenied =
@@ -184,7 +188,7 @@ export async function commitAndPushStep(input: ClosingGitInput): Promise<Closing
     if (pushWarranted && pushDenied) {
       note(
         `push-skip-${stepId}`,
-        `Agent 未获「${AGENT_TOOL_PUSH}」授权——本轮提交保留在本地工作分支 ${ws.branch}，未推送到远端`,
+        daemonText('daemon.git.push_denied', { tool: AGENT_TOOL_PUSH, branch: ws.branch }),
       );
       log(`push skipped: agent lacks ${AGENT_TOOL_PUSH} permission`);
     } else if (pushWarranted) {
@@ -194,16 +198,13 @@ export async function commitAndPushStep(input: ClosingGitInput): Promise<Closing
       if (ws.plainFolder !== undefined) {
         const plainMeta = git.plainFolderMeta?.(ws.cwd) ?? null;
         if (plainMeta?.status === 'conflict') {
-          const list = plainMeta.conflictFiles?.join('、') ?? '';
+          const list = plainMeta.conflictFiles?.join(daemonText('daemon.list.comma')) ?? '';
           note(
             `plain-folder-conflict-${stepId}`,
-            `以下文件在你的本地文件夹里也有冲突改动，未自动覆盖原文件夹：${list}。任务改动已保留在本次任务记录中。`,
+            daemonText('daemon.git.plain_folder_conflict', { files: list }),
           );
         } else if (plainMeta?.status === 'disabled') {
-          note(
-            `plain-folder-disabled-${stepId}`,
-            '本地文件夹快照超时，本轮已停用保护快照（未中断任务运行）。',
-          );
+          note(`plain-folder-disabled-${stepId}`, daemonText('daemon.git.plain_folder_disabled'));
         } else if (
           plainMeta !== null &&
           plainMeta.status !== 'merged' &&
@@ -211,7 +212,10 @@ export async function commitAndPushStep(input: ClosingGitInput): Promise<Closing
         ) {
           note(
             `plain-folder-status-${stepId}`,
-            plainMeta.reason ?? `本地文件夹写回未完成（${plainMeta.status}）。`,
+            plainMeta.reason ??
+              daemonText('daemon.git.plain_folder_incomplete', {
+                status: plainMeta.status,
+              }),
           );
         }
       } else {
@@ -225,7 +229,10 @@ export async function commitAndPushStep(input: ClosingGitInput): Promise<Closing
             log(`brief marker found in the pushed branch: ${leaked.join(', ')}`);
             note(
               `brief-in-history-${stepId}`,
-              `分支 ${ws.branch} 的历史里带着运行简报的标记块（${leaked.join('、')}）——agent 在步内自行提交时 daemon 拦不住。合并前请确认这些文件不该进交付物`,
+              daemonText('daemon.git.brief_marker', {
+                branch: ws.branch,
+                files: leaked.join(daemonText('daemon.list.comma')),
+              }),
             );
           }
         } catch (err) {

@@ -15,6 +15,7 @@ import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
 import { nowMs } from './lib/ids.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from './lib/token-auth.js';
+import { t } from './lib/ui.js';
 import { jsonBody, requireTeam, svcOf } from './routes-helpers.js';
 import {
   ALWAYS_CHOICE,
@@ -353,7 +354,7 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
       answerCard(teamId, threadId, requestId, proposalId, 'refuse', c);
       return c.json({ ok: true as const });
     }
-    cancelQuestion(svc, { threadId, requestId, reason: '用户取消了本次提问' });
+    cancelQuestion(svc, { threadId, requestId, reason: t('http.chief.cancel_reason') });
     return c.json({ ok: true as const });
   });
 

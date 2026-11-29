@@ -5,6 +5,8 @@ import {
   type DeliverablesMessage,
   formatAttachmentToken,
   INLINE_IMAGE_EXTS,
+  type Locale,
+  uiText,
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -53,6 +55,7 @@ export function deliverableManifestFailure(
   db: Db,
   stepId: string,
   manifest: DeliverableManifest,
+  locale: Locale,
 ): string | null {
   const received = db
     .select({ fileName: attachment.fileName, sha256: attachment.sha256 })
@@ -66,10 +69,12 @@ export function deliverableManifestFailure(
     .all();
   const names = new Set<string>();
   for (const entry of manifest.files) {
-    if (names.has(entry.name)) return `成果文件重复：${entry.name}`;
+    if (names.has(entry.name)) {
+      return uiText(locale, 'timeline.deliverables.duplicate', { name: entry.name });
+    }
     names.add(entry.name);
     if (!received.some((r) => r.fileName === entry.name && r.sha256 === entry.sha256)) {
-      return `成果文件未收到：${entry.name}`;
+      return uiText(locale, 'timeline.deliverables.missing', { name: entry.name });
     }
   }
   return null;

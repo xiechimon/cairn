@@ -15,6 +15,7 @@ import {
   withGitCredentialFallback,
 } from './git.js';
 import type { TranscriptBuffer } from './journal.js';
+import { daemonText } from './machine-locale.js';
 import { localRepoUnreachableMessage, repoLabel } from './workspace.js';
 
 export type StepRepo = NonNullable<NonNullable<ClaimedStep['project']>['repo']>;
@@ -288,14 +289,14 @@ export async function resetReusedWorkspaceForFreshSession(input: {
     planFile: input.planFile,
   });
   if (reason === null) {
-    input.log.workspace('返工新会话：工作区回退到分支头');
+    input.log.workspace(daemonText('daemon.step.fresh_session_reset_log'));
     return;
   }
   input.log.step(`fresh-session worktree reset failed: ${reason}`);
   input.transcript.upsert({
     id: `fresh-reset-${input.stepId}`,
     role: 'system',
-    content: `新会话轮未能回退工作区到分支头（${reason}）——上一轮未提交的改动可能带入本轮`,
+    content: daemonText('daemon.step.fresh_session_reset_failed', { reason }),
     createdAt: input.now(),
   });
 }

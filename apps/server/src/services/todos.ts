@@ -67,6 +67,7 @@ import { conflict, HttpError, notFound } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
 import type { GithubWriteToken } from '../lib/github-token.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { t } from '../lib/ui.js';
 import { enabledAntigravitySubscriptionId } from './antigravity-subscriptions.js';
 import {
   BLOCKED_BY_HOLD,
@@ -942,13 +943,10 @@ export function updateAutonomousTodo(
     manualPhaseApplied = opts.manualPhase === true && canManualMovePhase(row.phase, patch.phase);
     if (!manualPhaseApplied) assertPhaseTransition(row.phase, patch.phase);
     if (row.phase === 'failed' && patch.phase === 'review') {
-      throw new HttpError(
-        409,
-        'failed 任务的审核关口恢复由合并/审核重新运行动作发起（build 腿已交付时），手动改相不收',
-      );
+      throw new HttpError(409, t('http.todo.failed_to_review_manual'));
     }
     if (row.phase === 'done' && patch.phase === 'review' && !row.hasChanges) {
-      throw new HttpError(409, '无变更产物的已完成任务不能拖回待处理（没有可重开验收的东西）');
+      throw new HttpError(409, t('http.todo.done_to_todo_without_changes'));
     }
     if (patch.phase === 'done') assertCorrectionDone(db, row);
     sets.phase = patch.phase;
@@ -1019,8 +1017,8 @@ function planProjectMove(deps: TodoDeps, row: TodoRow, projectId: string): Proje
     throw new HttpError(
       409,
       row.sourceKind === 'github-issue'
-        ? '从 GitHub issue 导入的任务不能换项目'
-        : '这张卡已经开始了，不能换项目',
+        ? t('http.todo.github_issue_move')
+        : t('http.todo.started_move'),
     );
   }
   const orderRow = deps.db

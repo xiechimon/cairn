@@ -1,4 +1,4 @@
-import { conversationBranch } from '@cairn/shared';
+import { conversationBranch, uiText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build, threadPr } from '../db/schema.js';
 import { githubPull, hasPullFields, isOwnPull } from '../lib/github.js';
@@ -13,6 +13,7 @@ import { mergeConflictRound } from './ci-pr-rounds.js';
 import { githubReadToken } from './github-autonomous-token.js';
 import { githubText } from './github-text.js';
 import { setTodoPhase } from './todos.js';
+import { localeOfTeam } from './user-locale.js';
 import { blockingWorkerQuestions } from './worker-question-store.js';
 
 export interface GrindPoller {
@@ -138,12 +139,25 @@ export function createGrindPoller(
       return;
     }
     if (verdict.state === 'blocked') {
+      const locale = localeOfTeam(deps.db);
       const names = verdict.checks
-        .map((c) => `「${githubText(c.name)}」（${githubText(c.conclusion)}）`)
-        .join('、');
+        .map((c) =>
+          uiText(locale, 'http.ci.grind_blocked_check', {
+            name: githubText(c.name),
+            conclusion: githubText(c.conclusion),
+          }),
+        )
+        .join(uiText(locale, 'http.common.enum_separator'));
+      const head = own
+        ? ref.slice(0, 7)
+        : uiText(locale, 'http.ci.grind_blocked_branch_ref', { branch: githubText(branch) });
       rows.hint(
         cand.buildId,
-        `PR #${buildRow.prNumber} 的 head ${own ? ref.slice(0, 7) : `分支「${githubText(branch)}」`} 上，检查 ${names} 的结论不算通过：磨绿不推进、也不派修复步。等它重新运行，或由人处理。`,
+        uiText(locale, 'http.ci.grind_blocked', {
+          pr: buildRow.prNumber,
+          head,
+          names,
+        }),
         roundStart(deps, cand.buildId),
       );
       tally.pending += 1;

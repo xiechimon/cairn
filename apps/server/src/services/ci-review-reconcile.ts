@@ -1,4 +1,4 @@
-import { conversationBranch } from '@cairn/shared';
+import { conversationBranch, uiText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build } from '../db/schema.js';
 import {
@@ -38,6 +38,7 @@ import {
 import { DONE_ROW, prClosedUnmergedRow } from './delivery-rows.js';
 import { githubReadToken } from './github-autonomous-token.js';
 import { githubText } from './github-text.js';
+import { localeOfTeam } from './user-locale.js';
 import { blockingWorkerQuestions } from './worker-question-store.js';
 
 export const CI_ANON_READ_INTERVAL_MS = 300_000;
@@ -135,7 +136,12 @@ export function createReviewReconciler(
   async function reconcileForeign(review: ReviewCase, recorded: RecordedPull): Promise<void> {
     const { cand, key, prNumber, target, token, teamId, since, now, tally } = review;
     const branch = conversationBranch(cand.buildId);
-    const foreignText = `PR #${prNumber} 的 head 不是本任务在 ${target.fullName} 的工作分支「${branch}」，可能是别人 fork 里同名分支开的 PR。对账不据它收尾或打回；任务留在审核关口，由人核对这张 PR。`;
+    const locale = localeOfTeam(deps.db);
+    const foreignText = uiText(locale, 'http.ci.foreign_head', {
+      pr: prNumber,
+      repo: target.fullName,
+      branch,
+    });
     const listKey = `${cand.buildId}\u0000${key}`;
     const listedAt = foreignListedAt.get(listKey);
     const relistMs = token === null ? CI_FOREIGN_RELIST_ANON_MS : CI_FOREIGN_RELIST_MS;
@@ -158,7 +164,7 @@ export function createReviewReconciler(
           target.fullName,
           prNumber,
           own,
-          '的 head 不是本任务的工作分支',
+          uiText(locale, 'http.ci.adopt_reason_foreign'),
           since,
         );
         if (adopted) tally.adopted += 1;
@@ -172,10 +178,15 @@ export function createReviewReconciler(
 
   async function reconcileMerged(review: ReviewCase): Promise<void> {
     const { cand, key, prNumber, target, token, pull, since, now, tally } = review;
+    const locale = localeOfTeam(deps.db);
     if (pull.baseRef !== (target.baseBranch ?? pull.defaultBranch)) {
       rows.hint(
         cand.buildId,
-        `PR #${prNumber} 合并进了分支「${githubText(pull.baseRef)}」，不是默认分支「${githubText(target.baseBranch ?? pull.defaultBranch)}」，改动尚未进入默认分支。任务留在审核关口，由人决定下一步。`,
+        uiText(locale, 'http.ci.merged_into_other', {
+          pr: prNumber,
+          base: githubText(pull.baseRef),
+          default: githubText(target.baseBranch ?? pull.defaultBranch),
+        }),
         since,
       );
       tally.hinted += 1;
@@ -197,7 +208,7 @@ export function createReviewReconciler(
         if (read.failures >= 2 && stillOurs(cand, since)) {
           rows.hint(
             cand.buildId,
-            mergedCheckpointHint(prNumber, read.status, checkpoint, pull.headSha),
+            mergedCheckpointHint(prNumber, read.status, checkpoint, pull.headSha, locale),
             since,
           );
         }
@@ -211,7 +222,7 @@ export function createReviewReconciler(
       if (read.status !== 'ahead' && read.status !== 'identical') {
         rows.hint(
           cand.buildId,
-          mergedCheckpointHint(prNumber, read.status, checkpoint, pull.headSha),
+          mergedCheckpointHint(prNumber, read.status, checkpoint, pull.headSha, locale),
           since,
         );
         tally.hinted += 1;
@@ -229,7 +240,8 @@ export function createReviewReconciler(
   ): Promise<void> {
     const { cand, key, prNumber, target, token, pull, teamId, since, now, tally } = review;
     const branch = conversationBranch(cand.buildId);
-    const closedText = prClosedUnmergedRow(prNumber);
+    const locale = localeOfTeam(deps.db);
+    const closedText = prClosedUnmergedRow(prNumber, locale);
     const seen = closedSeenAt.get(key);
     if (seen === undefined || readAt - seen < CI_CLOSED_CONFIRM_MS) {
       if (seen === undefined) closedSeenAt.set(key, readAt);
@@ -239,7 +251,11 @@ export function createReviewReconciler(
     if (pull.baseRef !== (target.baseBranch ?? pull.defaultBranch)) {
       rows.hint(
         cand.buildId,
-        `PR #${prNumber} 的目标分支是「${githubText(pull.baseRef)}」，不是默认分支「${githubText(target.baseBranch ?? pull.defaultBranch)}」；它在 GitHub 关闭且未合并，可能是从工作分支往别的分支开的另一张 PR。对账不据它打回；任务留在审核关口，由人核对这张 PR。`,
+        uiText(locale, 'http.ci.closed_other_base', {
+          pr: prNumber,
+          base: githubText(pull.baseRef),
+          default: githubText(target.baseBranch ?? pull.defaultBranch),
+        }),
         since,
       );
       tally.hinted += 1;
@@ -280,7 +296,7 @@ export function createReviewReconciler(
         target.fullName,
         prNumber,
         found,
-        '在 GitHub 关闭且未合并',
+        uiText(locale, 'http.ci.adopt_reason_closed'),
         since,
       );
       if (adopted) tally.adopted += 1;
@@ -405,7 +421,7 @@ export function createReviewReconciler(
       tally.reviewSkipped += 1;
       return;
     }
-    const closedText = prClosedUnmergedRow(prNumber);
+    const closedText = prClosedUnmergedRow(prNumber, localeOfTeam(deps.db));
     const since = roundStart(deps, cand.buildId);
     if (!hasPullFields(pull)) {
       pullCache.delete(key);

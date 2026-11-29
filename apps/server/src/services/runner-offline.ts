@@ -11,6 +11,7 @@ import type { Db } from '../db/client.js';
 import { build, chiefMessage, machine, step, stepQuota, todo } from '../db/schema.js';
 import { conflict, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { t } from '../lib/ui.js';
 import { enabledAntigravitySubscriptionId } from './antigravity-subscriptions.js';
 import { BLOCKED_BY_HOLD } from './blockers.js';
 import { type ChiefDeps, coordinatorThreadRow, ensureChief } from './chief.js';
@@ -380,16 +381,16 @@ export function runnerOverrideFor(
     .all()
     .map(({ stepRow, fallback, ...rest }) => ({ ...rest, stepRow: { ...stepRow, fallback } }));
   const first = pending[0];
-  if (first === undefined) throw conflict('这个任务已经开工，换执行机请新开任务');
+  if (first === undefined) throw conflict(t('http.runner.already_started'));
   if (projectOfTodo(db, first.todoRow)?.repoKind === 'local') {
-    throw conflict('项目代码只在一台执行机上，不能改到别的执行机');
+    throw conflict(t('http.runner.local_project_pinned'));
   }
   if (pending.some((row) => sessionStarted(db, row))) {
-    throw conflict('这个任务已经开过会话，换执行机请新开任务');
+    throw conflict(t('http.runner.session_started'));
   }
   const now = nowMs();
   if (!pending.every((row) => canRunOn(db, row, target, now))) {
-    throw conflict(`${target.name} 现在无法运行这个任务`);
+    throw conflict(t('http.runner.cannot_run', { machine: target.name }));
   }
   return { ...(todoRow.routeOverride ?? {}), machineId };
 }

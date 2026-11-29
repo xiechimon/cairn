@@ -1,3 +1,5 @@
+import { UI_SHARED } from './i18n/ui/shared.js';
+
 export const PHASE_VALUES = [
   'todo',
   'queued',
@@ -15,17 +17,17 @@ export const PHASE_VALUES = [
 export type Phase = (typeof PHASE_VALUES)[number];
 
 export const PHASE_SEMANTICS: Readonly<Record<Phase, string>> = {
-  todo: '已建档未开始',
-  queued: '已启动，等待空闲执行机',
-  planning: '读仓库写计划',
-  confirm: '计划就绪等你',
-  building: '在改',
-  needs_input: 'agent 问了问题，等按 requestId 回答',
-  review: '改动就绪等你（`待验收`≡`审核` 同 phase，CONTEXT.md 裁决）',
-  done: '已接受，若选了则已合并',
-  failed: 'run 停在错误上',
-  stopped: '你在它交付前停下了',
-  closed: '未完成即搁置',
+  todo: UI_SHARED['phase.todo.semantics'].zh,
+  queued: UI_SHARED['phase.queued.semantics'].zh,
+  planning: UI_SHARED['phase.planning.semantics'].zh,
+  confirm: UI_SHARED['phase.confirm.semantics'].zh,
+  building: UI_SHARED['phase.building.semantics'].zh,
+  needs_input: UI_SHARED['phase.needs_input.semantics'].zh,
+  review: UI_SHARED['phase.review.semantics'].zh,
+  done: UI_SHARED['phase.done.semantics'].zh,
+  failed: UI_SHARED['phase.failed.semantics'].zh,
+  stopped: UI_SHARED['phase.stopped.semantics'].zh,
+  closed: UI_SHARED['phase.closed.semantics'].zh,
 };
 
 export const IN_PROGRESS_PHASES = ['queued', 'planning', 'building'] as const;
@@ -64,27 +66,37 @@ export const ORCHESTRATE_PHASES = ['todo', 'failed'] as const;
 export const canOrchestrate = (phase: Phase): boolean =>
   (ORCHESTRATE_PHASES as readonly Phase[]).includes(phase);
 
-export const BOARD_COLUMNS = ['待开始', '执行中', '待处理', '已完成'] as const;
+export const BOARD_COLUMN_TODO = UI_SHARED['board.column.todo'].zh;
+export const BOARD_COLUMN_RUNNING = UI_SHARED['board.column.running'].zh;
+export const BOARD_COLUMN_NEEDS_ATTENTION = UI_SHARED['board.column.needs_attention'].zh;
+export const BOARD_COLUMN_DONE = UI_SHARED['board.column.done'].zh;
+
+export const BOARD_COLUMNS = [
+  BOARD_COLUMN_TODO,
+  BOARD_COLUMN_RUNNING,
+  BOARD_COLUMN_NEEDS_ATTENTION,
+  BOARD_COLUMN_DONE,
+] as const;
 
 export type BoardColumn = (typeof BOARD_COLUMNS)[number];
 
 export function boardColumnFor(phase: Phase): BoardColumn | null {
   switch (phase) {
     case 'todo':
-      return '待开始';
+      return BOARD_COLUMN_TODO;
     case 'queued':
     case 'planning':
     case 'building':
-      return '执行中';
+      return BOARD_COLUMN_RUNNING;
     case 'confirm':
     case 'needs_input':
     case 'review':
     case 'failed':
-      return '待处理';
+      return BOARD_COLUMN_NEEDS_ATTENTION;
     case 'done':
     case 'stopped':
     case 'closed':
-      return '已完成';
+      return BOARD_COLUMN_DONE;
   }
 }
 
@@ -103,11 +115,11 @@ export function canBoardDrop(from: Phase, to: Phase): boolean {
   if (src == null) return false;
   switch (to) {
     case 'todo':
-      return src !== '待开始';
+      return src !== BOARD_COLUMN_TODO;
     case 'building':
-      return src === '待开始' && canOrchestrate(from);
+      return src === BOARD_COLUMN_TODO && canOrchestrate(from);
     case 'review':
-      return src === '已完成' && from !== 'stopped';
+      return src === BOARD_COLUMN_DONE && from !== 'stopped';
     case 'done':
       return true;
     default:

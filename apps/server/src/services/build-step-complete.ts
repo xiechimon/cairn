@@ -10,6 +10,7 @@ import {
   isBuildStepKind,
   isInfoOutput,
   type TodoOutputKind,
+  uiText,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import { runAfterCommit, withCommitEffects } from '../db/commit-effects.js';
@@ -92,12 +93,17 @@ function stepArtifactGate(
       .where(and(eq(step.buildId, stepRow.buildId), eq(step.kind, 'plan'), ne(step.id, stepRow.id)))
       .get();
     if (priorPlanStep === undefined) return null;
-    return '规划未产出方案';
+    return uiText(deps.user.locale ?? 'zh', 'timeline.build.plan_missing');
   }
   if (isBuildStepKind(stepRow.kind)) {
     if (blockingWorkerQuestions(deps.db, stepRow.buildId).length > 0) return null;
     if (outcome.deliverables !== undefined) {
-      return deliverableManifestFailure(deps.db, stepRow.id, outcome.deliverables);
+      return deliverableManifestFailure(
+        deps.db,
+        stepRow.id,
+        outcome.deliverables,
+        deps.user.locale ?? 'zh',
+      );
     }
   }
   return null;
@@ -509,7 +515,9 @@ function completeStepSettled(deps: BuildDeps, stepId: string, outcome: CompleteS
     insertMessageRow(deps, buildRow.id, {
       id: newRecordId(),
       role: 'system',
-      content: `合并步已完成；本任务以 PR #${pr.prNumber} 在 GitHub 上的状态为准，cairn 对账读到它合并后记录结果。`,
+      content: uiText(deps.user.locale ?? 'zh', 'timeline.merge.pr_unconfirmed', {
+        pr: pr.prNumber,
+      }),
       createdAt: nowMs(),
     });
     announceMergeStepOutcome(deps, {

@@ -1,4 +1,5 @@
 import { type VerifyVerdict, verifyEvidenceSchema, verifyVerdictSchema } from '@cairn/shared';
+import { daemonText } from './machine-locale.js';
 import { capReason, contentToText, extractCodeFence, extractJsonSpan } from './review-findings.js';
 
 type TranscriptMessageLike = {
@@ -51,8 +52,8 @@ export function extractVerifyVerdict(
     status: 'failed',
     reason:
       schemaFailure !== null
-        ? capReason(`verdict JSON 契约校验失败：${schemaFailure}`)
-        : '验证步输出中未找到 verdict JSON（agent 未按契约输出）',
+        ? capReason(daemonText('daemon.verdict.schema_failed', { failure: schemaFailure }))
+        : daemonText('daemon.verdict.verify_not_found'),
   };
 }
 
@@ -73,12 +74,15 @@ function tryDegradedVerdict(parsed: unknown): VerifyVerdict | null {
     dropped.push(
       first !== undefined
         ? `evidence[${index}]: ${first.path.join('.')}: ${first.message}`
-        : `evidence[${index}]: 格式错误`,
+        : daemonText('daemon.verdict.evidence_format', { index }),
     );
   });
   if (kept.length === 0 || dropped.length === 0) return null;
   const note = capReason(
-    `（注：${dropped.length} 条 evidence 因格式问题被丢弃：${dropped.join('；')}）`,
+    daemonText('daemon.verdict.evidence_dropped', {
+      count: dropped.length,
+      list: dropped.join(daemonText('daemon.list.semicolon')),
+    }),
     400,
   );
   return { passed: obj.passed, conclusion: `${obj.conclusion}${note}`, evidence: kept };

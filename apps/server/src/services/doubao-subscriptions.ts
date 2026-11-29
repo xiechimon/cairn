@@ -16,6 +16,7 @@ import type { Db } from '../db/client.js';
 import { build, chiefThread, doubaoSubscription, machine, step, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { t } from '../lib/ui.js';
 import { requestDoubaoVerify } from './machine-doubao-verify.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { timedCheck } from './subscription-check.js';
@@ -195,7 +196,10 @@ function runnerLogin(db: Pick<Db, 'select'>, row: Row) {
       return {
         status: 'ok' as const,
         runnerId: first.id,
-        hostname: authed.length === 1 ? first.name : `${authed.length} 台已登录电脑`,
+        hostname:
+          authed.length === 1
+            ? first.name
+            : t('misc.runner.authed_machines', { count: authed.length }),
         offline: false,
         models: sharedRunnerModels(authed),
       };

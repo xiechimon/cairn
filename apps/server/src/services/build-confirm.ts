@@ -2,6 +2,7 @@ import { CONFIRM_ANNOUNCEMENT } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build, todo } from '../db/schema.js';
 import { HttpError, taskArchived } from '../lib/errors.js';
+import { t } from '../lib/ui.js';
 import { type BuildDeps, dispatchSplitChildren, enqueueStep, NotFoundError } from './builds.js';
 import { planAutoConfirmation } from './plan-auto-confirm.js';
 import { assertSplitProposalExecutable } from './split-proposal.js';
@@ -21,7 +22,7 @@ export function applyBuildConfirm(
   if (!todoRecord) throw new NotFoundError(`todo ${row.todoId}`);
   if (todoRecord.archivedAt != null) throw taskArchived();
   if (todoRecord.phase !== 'confirm') {
-    throw new HttpError(409, `确认仅适用于待确认（confirm）关口，当前相位 ${todoRecord.phase}`);
+    throw new HttpError(409, t('http.build.confirm_phase', { phase: todoRecord.phase }));
   }
   deps.db.transaction(() => {
     insertGateAnnouncement(deps, buildId, CONFIRM_ANNOUNCEMENT, actorName);

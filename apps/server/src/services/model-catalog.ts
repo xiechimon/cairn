@@ -16,6 +16,7 @@ import {
   machine,
   provider,
 } from '../db/schema.js';
+import { t } from '../lib/ui.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 import { DEFAULT_DOUBAO_FALLBACK_MODELS } from './doubao-subscriptions.js';
 
@@ -120,10 +121,13 @@ const RUNTIME_PROVIDER_LABELS: Record<string, string> = {
   'claude-code': 'Claude Code',
   devin: 'Devin',
   antigravity: 'Antigravity',
-  doubao: '豆包',
   pi: 'Cairn',
   gemini: 'Gemini',
 };
+
+function runtimeProviderLabel(id: string): string {
+  return id === 'doubao' ? t('misc.provider.doubao') : (RUNTIME_PROVIDER_LABELS[id] ?? id);
+}
 
 export function resolveTeamModelEntry(
   catalog: TeamModelCatalog,
@@ -139,9 +143,7 @@ export function resolveTeamModelEntry(
     resolvedProvider !== null ? catalog.providers.get(resolvedProvider) : undefined;
   const providerLabel =
     providerRow?.label ??
-    (resolvedProvider !== null
-      ? (RUNTIME_PROVIDER_LABELS[resolvedProvider] ?? resolvedProvider)
-      : null);
+    (resolvedProvider !== null ? runtimeProviderLabel(resolvedProvider) : null);
   const catalogName =
     providerRow?.models.get(modelId) ??
     (runtime === 'devin'

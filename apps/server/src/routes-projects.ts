@@ -187,7 +187,7 @@ export function registerProjectRoutes(app: Hono, ctx: AppContext): void {
 
   app.post('/api/fs/pick', async (c) => {
     requireOwnerSession(c);
-    const path = await pickFolder();
+    const path = await pickFolder(ctx.user.locale ?? 'zh');
     return c.json({ path } satisfies FsPickResult);
   });
 

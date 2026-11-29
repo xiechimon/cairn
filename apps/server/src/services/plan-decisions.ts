@@ -8,7 +8,7 @@ export function planHasOpenDecisions(content: string): boolean {
       .replace(/^#{1,6}\s+/, '')
       .replace(/(?<!\s)\s+#+$/, '')
       .replace(/\*\*|__/g, '')
-      .replace(/(?<!\s)\s*[:：]$/, '')
+      .replace(/(?<!\s)\s*[:\uFF1A]$/, '')
       .trim();
     if (!/^(open questions|decisions needed|decision points)$/i.test(name)) continue;
     const own = /^(#{1,6})\s/.exec(lines[i] ?? '')?.[1]?.length;

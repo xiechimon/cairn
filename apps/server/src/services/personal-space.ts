@@ -1,4 +1,4 @@
-import { ATTACHMENT_MAX_BYTES } from '@cairn/shared';
+import { ATTACHMENT_MAX_BYTES, type Locale, type UiKey, uiText } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { project } from '../db/schema.js';
@@ -24,10 +24,11 @@ import {
   slugifyRepoName,
   uniqueRepoName,
 } from './git.js';
+import { localeOfTeam } from './user-locale.js';
 
 type ProjectRow = typeof project.$inferSelect;
 
-export const PERSONAL_SPACE_NAME = '我的空间';
+export const PERSONAL_SPACE_NAME = uiText('zh', 'timeline.space.name');
 
 export function personalSpaceId(teamId: string, userId: string): string {
   return `space-${teamId}-${userId}`;
@@ -85,7 +86,7 @@ async function createPersonalSpace(
       .insert(project)
       .values({
         id,
-        name: PERSONAL_SPACE_NAME,
+        name: uiText(localeOfTeam(ctx.db), 'timeline.space.name'),
         teamId,
         repoKind: 'hosted',
         repoName,
@@ -138,11 +139,21 @@ export interface SpaceRefusal {
   reason: SpaceRefusalReason;
 }
 
-export const SPACE_REFUSAL_TEXT: Record<SpaceRefusalReason, string> = {
-  instruction: '个人空间不放会被 Agent 当成指令的文件（AGENTS.md）。规则请让我存进记忆。',
-  'not-regular': '个人空间只放普通文件，不放链接或子模块。',
-  'too-large': '这个文件超过 10 MB，空间里放不下。',
+const SPACE_REFUSAL_KEYS: Record<SpaceRefusalReason, UiKey> = {
+  instruction: 'timeline.space.refusal_instruction',
+  'not-regular': 'timeline.space.refusal_not_regular',
+  'too-large': 'timeline.space.refusal_too_large',
 };
+
+export const SPACE_REFUSAL_TEXT: Record<SpaceRefusalReason, string> = {
+  instruction: uiText('zh', SPACE_REFUSAL_KEYS.instruction),
+  'not-regular': uiText('zh', SPACE_REFUSAL_KEYS['not-regular']),
+  'too-large': uiText('zh', SPACE_REFUSAL_KEYS['too-large']),
+};
+
+export function spaceRefusalText(locale: Locale, reason: SpaceRefusalReason): string {
+  return uiText(locale, SPACE_REFUSAL_KEYS[reason]);
+}
 
 export type SpaceLanding =
   | { outcome: 'landed'; commit: string; files: string[] }

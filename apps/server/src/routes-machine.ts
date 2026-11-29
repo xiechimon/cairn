@@ -142,6 +142,7 @@ import { phoneRowsForPresence } from './services/phone-computer.js';
 import { resumeRuntimeHeldBuilds } from './services/runtime-holds.js';
 import { readServerVersionInfo } from './services/server-version.js';
 import { modelTurnQueue } from './services/subscription-model-turn.js';
+import { localeOfTeam } from './services/user-locale.js';
 import { acceptWorkspaceFile } from './services/workspace-file-read.js';
 
 function resolvePresenceTargetVersion(
@@ -544,6 +545,11 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
   app.get('/api/machine/me', (c) => {
     const row = me(c);
     return c.json(toMachineRecord(row, machineRunningCount(deps.db, row.id)));
+  });
+
+  app.get('/api/machine/locale', (c) => {
+    me(c);
+    return c.json({ locale: localeOfTeam(ctx.db) });
   });
 
   app.post('/api/machine/presence', async (c) => {

@@ -168,7 +168,7 @@ describe('parametersToShape (failure modes 2/3)', () => {
         isToolDef(value)
           ? [[name, [value]]]
           : Array.isArray(value) && value.length > 0 && value.every(isToolDef)
-            ? [[name, value]]
+            ? [[name, value as unknown as RemoteToolDef[]]]
             : [],
     );
     expect(toolLists.map(([name]) => name)).toEqual(

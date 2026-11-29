@@ -6,21 +6,19 @@ import {
   type ProviderConfig,
 } from '@cairn/shared';
 import { claudeCodeSubscriptionMissingMessage } from './claude-code-auth.js';
+import { daemonText } from './machine-locale.js';
 import { type AttachmentDownloader, resolveDeliveredPrompt } from './step-attachments.js';
 
 export function devinSubscriptionMissingMessage(): string {
-  return (
-    '团队暂无可用的 Devin 订阅：在已登录 Devin 的电脑上运行 cat ' +
-    '~/.local/share/devin/credentials.toml，把完整输出粘贴到「我的订阅」，然后重新运行这个任务。'
-  );
+  return daemonText('daemon.preflight.devin_missing');
 }
 
 export function antigravitySubscriptionMissingMessage(): string {
-  return '团队暂无可用的 Antigravity 订阅：请在桌面端登录本机 agy，或在「我的订阅」中填入 GEMINI_API_KEY 后重试。';
+  return daemonText('daemon.preflight.antigravity_missing');
 }
 
 export function doubaoSubscriptionMissingMessage(): string {
-  return '团队暂无可用的豆包订阅或当前电脑尚未扫码登录：请在「设置 → 模型」添加豆包订阅，或在当前任务卡片中用豆包 App 扫码登录后重试。';
+  return daemonText('daemon.preflight.doubao_missing');
 }
 
 export function agentStepRefusal(input: {
@@ -37,7 +35,9 @@ export function agentStepRefusal(input: {
   if (input.stepKind === 'merge' && agentTools !== undefined) {
     const missing = [AGENT_TOOL_MERGE, AGENT_TOOL_PUSH].filter((t) => !agentTools.includes(t));
     if (missing.length > 0) {
-      return `Agent 未获「${missing.join('」「')}」授权（Agent 详情页权限 tab），合并步拒绝执行`;
+      return daemonText('daemon.preflight.missing_tools', {
+        tools: missing.join(daemonText('daemon.list.quoted_separator')),
+      });
     }
   }
   if (input.runtimeId === 'claude-code' && !input.hasSubscriptionToken) {

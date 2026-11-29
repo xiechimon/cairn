@@ -7,14 +7,17 @@ import {
   type MachineDoubaoLoginEventBody,
   parseStoredCapabilities,
   pickNewerDoubaoReport,
+  uiText,
 } from '@cairn/shared';
 import { and, count, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { machine, step } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { t } from '../lib/ui.js';
 import type { TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
+import { localeOfTeam } from './user-locale.js';
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 export const SERVER_DOUBAO_LOGIN_TIMEOUT_MS = 330_000;
@@ -77,6 +80,7 @@ const ALLOWED_TRANSITIONS: Record<DoubaoLoginStatus, ReadonlySet<DoubaoLoginStat
 };
 
 interface HubLoginBook {
+  db: Db;
   byMachine: Map<string, StoredDoubaoLogin>;
   switchingHold: Map<string, SwitchingHold>;
   hub: TeamStreamHub | null;
@@ -128,10 +132,11 @@ function isTerminalStatus(status: DoubaoLoginStatus): boolean {
   return !isActiveStatus(status);
 }
 
-function bookOf(machineHub: MachineWakeHub, hub?: TeamStreamHub): HubLoginBook {
+function bookOf(machineHub: MachineWakeHub, hub: TeamStreamHub | undefined, db: Db): HubLoginBook {
   let book = booksByHub.get(machineHub);
   if (book === undefined) {
     book = {
+      db,
       byMachine: new Map(),
       switchingHold: new Map(),
       hub: hub ?? null,
@@ -157,7 +162,7 @@ function bookOf(machineHub: MachineWakeHub, hub?: TeamStreamHub): HubLoginBook {
         ...rest,
         status: 'failed',
         reason: 'offline',
-        detail: '执行机已离线，请在恢复在线后重试。',
+        detail: uiText(localeOfTeam(book.db), 'http.doubao.runner_offline'),
         revision: nextRev,
         updatedAt: nowMs(),
       };
@@ -296,11 +301,11 @@ export function startDoubaoLogin(
         )
         .get()?.n ?? 0;
     if (runningDoubaoSteps > 0) {
-      throw new HttpError(409, '该电脑上有正在运行的豆包任务，请等任务结束后再切换账号。');
+      throw new HttpError(409, t('http.doubao.running_tasks'));
     }
   }
 
-  const book = bookOf(deps.machineHub, deps.hub);
+  const book = bookOf(deps.machineHub, deps.hub, deps.db);
   const existing = book.byMachine.get(input.machineId);
   const hadPreviousHold = book.switchingHold.has(input.machineId);
   const preservingHold = hadPreviousHold || input.logoutFirst === true;
@@ -340,7 +345,7 @@ export function startDoubaoLogin(
       ...rest,
       status: 'expired',
       reason: 'expired',
-      detail: '登录二维码已过期，请刷新后重新扫码。',
+      detail: uiText(localeOfTeam(deps.db), 'http.doubao.qr_expired'),
       revision: current.session.revision + 1,
       updatedAt: nowMs(),
     };
@@ -400,7 +405,7 @@ export function getDoubaoLogin(
   input: { teamId: string; machineId: string; includeQr: boolean },
 ): { session: DoubaoLoginSession | null } {
   findTeamMachine(deps.db, input.teamId, input.machineId);
-  const book = bookOf(deps.machineHub, deps.hub);
+  const book = bookOf(deps.machineHub, deps.hub, deps.db);
   const stored = book.byMachine.get(input.machineId);
   if (stored === undefined || stored.teamId !== input.teamId) return { session: null };
   return { session: input.includeQr ? stored.session : omitQr(stored.session) };
@@ -411,7 +416,7 @@ export function cancelDoubaoLogin(
   input: { teamId: string; machineId: string; loginId?: string },
 ): { session: DoubaoLoginSession | null } {
   findTeamMachine(deps.db, input.teamId, input.machineId);
-  const book = bookOf(deps.machineHub, deps.hub);
+  const book = bookOf(deps.machineHub, deps.hub, deps.db);
   const stored = book.byMachine.get(input.machineId);
   if (stored === undefined || stored.teamId !== input.teamId) return { session: null };
   if (input.loginId !== undefined && stored.session.loginId !== input.loginId) {
@@ -444,7 +449,7 @@ export function applyDoubaoLoginEvent(
   machineId: string,
   body: MachineDoubaoLoginEventBody,
 ): void {
-  const book = bookOf(deps.machineHub, deps.hub);
+  const book = bookOf(deps.machineHub, deps.hub, deps.db);
   const stored = book.byMachine.get(machineId);
   if (stored === undefined || stored.session.loginId !== body.loginId) {
     throw new HttpError(404, 'no Doubao login session found for this check');
@@ -528,7 +533,7 @@ export function applyDoubaoLoginEvent(
         ...baseSession,
         status: 'failed',
         reason: 'offline',
-        detail: '该执行机已停用或已移出当前团队，无法完成登录。',
+        detail: t('http.doubao.runner_retired'),
         revision: nextRevision,
         updatedAt: now,
       };

@@ -3,7 +3,9 @@ import {
   type AskUserQuestion,
   type ComputerCall,
   HOST_SHELL_ESCALATION_DENIED,
+  type Locale,
   ownComputerHardlineRefusal,
+  uiText,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -137,7 +139,7 @@ export function hostShellEscalationTargetId(
 }
 
 function safeComputerLabel(name: string): string {
-  const cleaned = stripDisallowedDisplayChars(name.replace(/[\r\n\t：:]+/g, ' '))
+  const cleaned = stripDisallowedDisplayChars(name.replace(/[\r\n\t\uFF1A:]+/g, ' '))
     .replace(/\s+/g, ' ')
     .trim();
   return cleaned === '' ? 'Mac' : cleaned.slice(0, 80);
@@ -149,15 +151,16 @@ export function hostShellEscalationCard(
   approveLabel: string,
   refuseLabel: string,
   cwd?: string,
+  locale: Locale = 'zh',
 ): AskUserQuestion[] {
   const host = safeComputerLabel(computerName);
   const question =
     cwd !== undefined
-      ? `Coordinator 想在 ${host} 上不经沙箱运行这条命令\n目录：${cwd}\n命令：${command}`
-      : `Coordinator 想在 ${host} 上不经沙箱运行这条命令：${command}`;
+      ? uiText(locale, 'card.hostShell.questionWithCwd', { host, cwd, command })
+      : uiText(locale, 'card.hostShell.question', { host, command });
   return [
     {
-      header: '审批',
+      header: uiText(locale, 'card.header.approval'),
       question,
       options: [{ label: approveLabel }, { label: refuseLabel }],
     },

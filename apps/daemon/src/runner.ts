@@ -37,6 +37,7 @@ import { commitEnv } from './git.js';
 import { type StepJournal, TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
 import { bindMachineClaim, type MachineApi, MachineApiError } from './machine-client.js';
+import { daemonText } from './machine-locale.js';
 import { STEP_TREE_ENV, StepReaper } from './process-tree.js';
 import type { StatePaths } from './state.js';
 import { GitHubAppTokenUnavailableError } from './step-app-credential.js';
@@ -438,7 +439,7 @@ async function runClaimedStep(
   const { imageSupport, promptImages, skippedNoVisionCount } = delivery;
   let { deliveryPrompt } = delivery;
 
-  logger.workspace('准备工作区...');
+  logger.workspace(daemonText('daemon.step.preparing_workspace'));
   const checkout = isReview && reviewGate === 'review';
   const repo = isChief || (isReview && !checkout) ? null : (claimed.project?.repo ?? null);
   const hostedGitCred = repo?.kind === 'hosted' ? creds.git : null;

@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { build } from '../db/schema.js';
 import { HttpError, taskArchived } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { t } from '../lib/ui.js';
 import { recordBuildFeedback } from './build-provenance.js';
 import { restartFailedBuild } from './build-restart.js';
 import {
@@ -77,7 +78,7 @@ export async function applyBuildStepAction(
     return;
   }
   if (todoRecord.phase !== 'confirm' && todoRecord.phase !== 'review') {
-    throw new HttpError(409, `revision 仅在待确认/审核关口允许，当前相位 ${todoRecord.phase}`);
+    throw new HttpError(409, t('http.build.revision_phase', { phase: todoRecord.phase }));
   }
   const revising = todoRecord;
   const afterCommit: (() => void)[] = [];

@@ -28,7 +28,7 @@ export function assertMergeTools(deps: BuildDeps, todoRow: TodoRow): void {
   if (missingTools.length > 0) {
     throw new HttpError(
       403,
-      `The session work policy lacks 「${missingTools.join('」「')}」, so it cannot start a merge (routing settings, work policies)`,
+      `The session work policy lacks "${missingTools.join('", "')}", so it cannot start a merge (routing settings, work policies)`,
     );
   }
 }

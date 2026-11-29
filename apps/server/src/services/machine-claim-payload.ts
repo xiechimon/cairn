@@ -9,6 +9,7 @@ import type {
 } from '@cairn/shared';
 import {
   AGENT_TOOL_TAG,
+  agentMemoryLine,
   appendMergedPrGuard,
   buildMergedPrGuardInstruction,
   buildTaskPromptText,
@@ -314,7 +315,7 @@ export function buildChiefClaimPayload(
     systemPrompt: effectiveSystemPrompt,
     instruction: stepRow.prompt,
     trigger,
-    memories: memories.map((m) => `- ${m.title}：${m.content}`),
+    memories: memories.map((m) => agentMemoryLine(m.title, m.content)),
     provider: model.provider ?? '',
     modelId: model.modelId ?? '',
     thinkingLevel: fallback?.model ? null : (agentRow.thinkingLevel ?? null),

@@ -151,8 +151,11 @@ function awayQuestion(
 ): ReturnType<typeof pendingQuestionInThread> {
   if (record.type !== 'chief_message') return null;
   const question = pendingQuestionInThread(deps.db, record.entityId);
-  if (question === null) return null;
-  return questionNoticeText(question.questions) === record.snippet ? question : null;
+  if (question === null || record.snippet === null) return null;
+  const rendered = (['zh', 'en'] as const).map((locale) =>
+    questionNoticeText(question.questions, locale),
+  );
+  return rendered.includes(record.snippet) ? question : null;
 }
 
 interface AwayPushPayload {

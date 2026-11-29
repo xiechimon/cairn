@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { IRREVERSIBLE_ACTION } from '../chinese-detection-patterns.js';
 import { SKILL_INJECTION_CHECK_KIND } from '../skill-injection-check.js';
 import {
   ASK_USER_QUESTION_KIND,
@@ -33,9 +34,6 @@ export type QuickRepliesSanitized =
   | { ok: true; replies: string[] }
   | { ok: false; problem: string };
 
-const IRREVERSIBLE =
-  /删除|删掉|删了|合并|关闭|归档|撤销|回滚|丢弃|覆盖|清空|重置|卸载|退订|取消订阅|\b(?:delete|remove|merge|close|archive|revert|discard|overwrite|reset|uninstall|unsubscribe)\b/i;
-
 export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
   if (!Array.isArray(raw)) return { ok: false, problem: 'replies must be an array of strings' };
   if (raw.length > QUICK_REPLIES_MAX) {
@@ -68,7 +66,7 @@ export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
       };
     }
     const key = text.toLocaleLowerCase();
-    if (seen.has(key) || IRREVERSIBLE.test(text)) continue;
+    if (seen.has(key) || IRREVERSIBLE_ACTION.test(text)) continue;
     seen.add(key);
     replies.push(text);
   }

@@ -1,3 +1,4 @@
+import { type Locale, uiText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build, type step, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -8,14 +9,13 @@ import type { MachineDeps } from './machine-deps.js';
 import {
   isPersonalSpace,
   landSpaceCommit,
-  SPACE_REFUSAL_TEXT,
   type SpaceLanding,
+  spaceRefusalText,
 } from './personal-space.js';
 
 export const MERGE_LANDING_SKIPPED = Symbol('merge-landing-skipped');
 
-export const MERGE_NOT_LANDED_NOTE =
-  '合并步完成时任务已归档或已挪回待开始，合并没有落地：默认分支保持不变';
+export const MERGE_NOT_LANDED_NOTE = uiText('zh', 'timeline.merge.not_landed');
 
 export function mergeCardLeftReview(deps: MachineDeps, stepRow: typeof step.$inferSelect): boolean {
   const buildRow = deps.db.select().from(build).where(eq(build.id, stepRow.buildId)).get();
@@ -77,13 +77,6 @@ export async function applyMergeLanding(
   return null;
 }
 
-export const SPACE_NO_COMMIT_TEXT =
-  '任务没有交回提交，个人空间里没有存下任何文件。请重新运行任务。';
-export const SPACE_NO_BASE_TEXT =
-  '这次的改动和任务开始时的空间版本对不上，没有存进个人空间。请重新运行任务。';
-export const SPACE_BASE_MOVED_TEXT =
-  '这期间空间里的文件被别的任务改过，这次的改动没有存进去，原来的文件都还在。请重新运行任务。';
-
 export type SpaceStepLanding = { error: string } | { note: string } | null;
 
 export async function applySpaceLanding(
@@ -98,8 +91,9 @@ export async function applySpaceLanding(
   const space = todoRow ? projectOfTodo(deps.db, todoRow) : undefined;
   if (!buildRow || !todoRow || !space || !isPersonalSpace(space)) return null;
   if (mergeCardLeftReview(deps, stepRow)) return null;
-  if (commit === null) return { error: SPACE_NO_COMMIT_TEXT };
-  if (buildRow.baseSha === null) return { error: SPACE_NO_BASE_TEXT };
+  const locale: Locale = deps.user.locale ?? 'zh';
+  if (commit === null) return { error: uiText(locale, 'timeline.space.no_commit') };
+  if (buildRow.baseSha === null) return { error: uiText(locale, 'timeline.space.no_base') };
   let landing: SpaceLanding;
   try {
     landing = await landSpaceCommit(deps, space, {
@@ -108,22 +102,32 @@ export async function applySpaceLanding(
       message: todoRow.title,
     });
   } catch (error) {
-    if (error instanceof HttpError && error.status === 409) return { error: SPACE_NO_BASE_TEXT };
+    if (error instanceof HttpError && error.status === 409)
+      return { error: uiText(locale, 'timeline.space.no_base') };
     throw error;
   }
-  if (landing.outcome === 'base-moved') return { error: SPACE_BASE_MOVED_TEXT };
+  if (landing.outcome === 'base-moved')
+    return { error: uiText(locale, 'timeline.space.base_moved') };
   if (landing.outcome === 'refused') {
     return {
       error: [
-        '这次的改动没有存进个人空间：',
-        ...landing.refused.map(({ path, reason }) => `- ${path}：${SPACE_REFUSAL_TEXT[reason]}`),
+        uiText(locale, 'timeline.space.refused_head'),
+        ...landing.refused.map(({ path, reason }) =>
+          uiText(locale, 'timeline.space.refused_line', {
+            path,
+            reason: spaceRefusalText(locale, reason),
+          }),
+        ),
       ].join('\n'),
     };
   }
   return {
     note:
       landing.files.length === 0
-        ? '任务没有改动文件，个人空间保持不变。'
-        : ['已存进我的空间：', ...landing.files.map((path) => `- ${path}`)].join('\n'),
+        ? uiText(locale, 'timeline.space.unchanged')
+        : [
+            uiText(locale, 'timeline.space.saved_head'),
+            ...landing.files.map((path) => `- ${path}`),
+          ].join('\n'),
   };
 }

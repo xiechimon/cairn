@@ -1,3 +1,4 @@
+import { type Locale, uiText } from '@cairn/shared';
 import { type FetchLike, githubCompareStatus, isFullSha } from '../lib/github.js';
 import type { AnonReadBudget } from './ci-anon-budget.js';
 
@@ -65,14 +66,14 @@ export function mergedCheckpointHint(
   status: string,
   checkpoint: string,
   headSha: string,
+  locale: Locale = 'zh',
 ): string {
   const head = headSha.slice(0, 7);
   const cp = checkpoint.slice(0, 7);
   if (status === 'unreadable')
-    return `PR #${prNumber} 已在 GitHub 合并，但暂时读不到 compare（GitHub 出错、超时或限流），无法确认分支提交 ${cp} 在这次合并里；稍后重试。`;
+    return uiText(locale, 'http.ci.compare_unreadable', { pr: prNumber, commit: cp });
   if (status === 'missing')
-    return `PR #${prNumber} 已在 GitHub 合并（合并时 head ${head}），但 GitHub 上找不到分支提交 ${cp}（可能从没推送过），无法确认它在这次合并里。任务留在审核关口。`;
-  if (status === 'invalid')
-    return `PR #${prNumber} 已在 GitHub 合并，但执行机回报的分支提交不是有效的提交 SHA，无法核对它是否在这次合并里。任务留在审核关口。`;
-  return `PR #${prNumber} 已在 GitHub 合并（合并时 head ${head}），但分支提交 ${cp} 不是那个 head 的祖先：合并之后又推了提交，或分支被改写过。这部分改动可能尚未进入默认分支；任务留在审核关口，由人把这个提交另行合入默认分支。`;
+    return uiText(locale, 'http.ci.compare_missing', { pr: prNumber, head, commit: cp });
+  if (status === 'invalid') return uiText(locale, 'http.ci.compare_invalid', { pr: prNumber });
+  return uiText(locale, 'http.ci.compare_diverged', { pr: prNumber, head, commit: cp });
 }

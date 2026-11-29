@@ -56,6 +56,7 @@ import {
 } from '@cairn/shared/credential-profile';
 import { createTempEnvironment } from '@cairn/shared/temp-environment';
 import { readJsonObject, writeJsonObject } from '../agent-config.js';
+import { daemonText } from '../machine-locale.js';
 import { STEP_TREE_ENV } from '../process-tree.js';
 import { DAEMON_VERSION } from '../version.js';
 import {
@@ -258,10 +259,10 @@ function isDoubaoAuthError(error: unknown, message: string): boolean {
 
 function doubaoAcpErrorMessage(error: unknown, message: string): string {
   if (FAILED_SPAWN.test(message) || /\bdoubao\b(?:(?!\bdoubao\b).)*not found/i.test(message)) {
-    return '未找到豆包 CLI 运行时，请在 Cairn 中重新触发豆包扫码登录以自动安装。';
+    return daemonText('daemon.acp.runtime_missing');
   }
   if (isDoubaoAuthError(error, message)) {
-    return `豆包未登录或登录已失效，请在 Cairn 中重新扫码登录。 ${message}`;
+    return daemonText('daemon.acp.not_logged_in', { detail: message });
   }
   return message;
 }
@@ -1260,7 +1261,7 @@ class AcpBackend implements AgentBackend {
         while (existingCwdOwner !== undefined && cwdOwnerIsRunning(existingCwdOwner)) {
           if (Date.now() >= deadline) {
             throw new StepFailureError(
-              `另一个对话仍在使用这个工作区，等了 ${Math.round(waitMs / 1000)} 秒也没结束。等它结束后再发一次这条消息。`,
+              daemonText('daemon.acp.workspace_busy', { seconds: Math.round(waitMs / 1000) }),
               'workspace_busy',
               { timeoutMs: waitMs },
             );

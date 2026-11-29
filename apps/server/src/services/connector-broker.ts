@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import {
   type ActionEntry,
+  AGENT_MAIL_APPROVAL_NOTE,
+  AGENT_MAIL_SEND_LABEL,
   CONNECTOR_TOOL_NAME_MAX,
   cachedConnectorToolsSchema,
   connectorActionEntry,
@@ -43,6 +45,7 @@ import {
 } from './mcp-servers.js';
 import type { VapidKeys } from './push.js';
 import { openMailPassword } from './secrets.js';
+import { localeOfTeam } from './user-locale.js';
 
 export interface ConnectorBrokerDeps {
   db: Db;
@@ -92,7 +95,7 @@ const mailSendArgsSchema = z
 
 const MAIL_SEND_DEF: RemoteToolDef = {
   name: connectorToolName(MAIL_CONNECTOR_SLUG, MAIL_SEND_TOOL),
-  label: '邮件: send',
+  label: AGENT_MAIL_SEND_LABEL,
   description:
     "Send a plain-text email from the owner's connected mailbox. The owner approves every send on a card that shows the recipient, subject and body; nothing leaves before that. Set inReplyTo to the mail event id when answering a received mail.",
   parameters: {
@@ -260,7 +263,12 @@ function gateOutboundAction(
   params: Record<string, unknown>,
 ): string | null {
   const result = executeAction(
-    { db: deps.db, reposDir: deps.reposDir, ...(deps.hub !== undefined ? { hub: deps.hub } : {}) },
+    {
+      db: deps.db,
+      reposDir: deps.reposDir,
+      ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+      locale: deps.user?.locale ?? localeOfTeam(deps.db),
+    },
     {
       id: entry.id,
       input: params,
@@ -288,7 +296,7 @@ function gateOutboundAction(
     );
   return JSON.stringify({
     ...result,
-    note: '没有发出任何内容。审批卡已发给用户，卡上是这次要发出的全部内容和对象；用户点发送后你会被唤醒，再用完全相同的参数重新调用才会发出，改动任何参数都要重新审批。告诉用户在等批准，然后结束本轮。',
+    note: AGENT_MAIL_APPROVAL_NOTE,
   });
 }
 

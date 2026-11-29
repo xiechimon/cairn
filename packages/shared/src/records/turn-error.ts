@@ -1,3 +1,4 @@
+import { QUOTA_TURN_ERROR_PATTERN } from '../chinese-detection-patterns.js';
 import {
   CONNECTION_FAILURE_RE,
   isDiskFullFailure,
@@ -47,7 +48,7 @@ const RULES: readonly [TurnErrorKind, Pick<RegExp, 'test'>][] = [
     /context.length|context_length_exceeded|maximum context|prompt is too long|too many tokens/i,
   ],
   ['model', /\b404\b|model_not_found|\b403\b|not available in your region|does not exist/i],
-  ['quota', /insufficient_quota|insufficient.balance|quota|billing|余额|额度/i],
+  ['quota', QUOTA_TURN_ERROR_PATTERN],
   ['busy', /\b(429|503|529)\b|overloaded|no available accounts|rate.limit/i],
   ['timeout', /timed out|timeout|ETIMEDOUT/i],
   ['connect', { test: isUnansweredFetch }],

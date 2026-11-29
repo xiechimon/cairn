@@ -1,8 +1,9 @@
+import { UI_SHARED } from '../i18n/ui/shared.js';
 import type { PROVIDER_PRESET_IDS } from './provider.js';
 
 export const PROVIDER_PRESET_LABELS: Record<(typeof PROVIDER_PRESET_IDS)[number], string> = {
-  'github-copilot': 'GitHub Copilot 订阅',
-  'openai-codex': 'ChatGPT 订阅',
+  'github-copilot': UI_SHARED['provider.github_copilot.label'].zh,
+  'openai-codex': UI_SHARED['provider.chatgpt.label'].zh,
   xai: 'xAI',
   'amazon-bedrock': 'Amazon Bedrock',
   'ant-ling': 'Ant Ling',

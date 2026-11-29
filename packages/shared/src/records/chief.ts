@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ATTACHMENT_TOKEN_LINE, renderAttachmentTokensToLabels } from '../attachment-token.js';
+import { UI_SHARED } from '../i18n/ui/shared.js';
 import { replyQuoteText } from '../reply-quote.js';
 import { agentRecordSchema } from './agent.js';
 import { epochMs, phaseSchema, recordId } from './common.js';
@@ -319,12 +320,11 @@ export function chiefThreadTitle(firstMessage: string): string {
   return fallback.length > 12 ? `${fallback.slice(0, 12)}…` : fallback;
 }
 
-export const CHIEF_REBIND_CONFIRM_COPY =
-  '更换 Coordinator 的 Agent？Coordinator 的记忆保存在其运行所用的 Agent 上。切换至 <agent> 后，记忆将变为 <agent> 的记忆，当前记忆不会迁移。';
+export const CHIEF_REBIND_CONFIRM_COPY = UI_SHARED['chief.rebind_confirm'].zh;
 
-export const CHIEF_INPUT_PLACEHOLDER = '有什么可以帮你的？';
-export const CHIEF_INPUT_PLACEHOLDER_STEERING = '继续说，会直接打断';
-export const CHIEF_INPUT_PLACEHOLDER_QUEUED = '尚未开始，新消息会排在后面';
+export const CHIEF_INPUT_PLACEHOLDER = UI_SHARED['chief.input_placeholder'].zh;
+export const CHIEF_INPUT_PLACEHOLDER_STEERING = UI_SHARED['chief.input_placeholder_steering'].zh;
+export const CHIEF_INPUT_PLACEHOLDER_QUEUED = UI_SHARED['chief.input_placeholder_queued'].zh;
 
 export const COORDINATOR_SUMMARY_MAX_CHARS = 20_000;
 export const COORDINATOR_SUMMARY_TRANSCRIPT_MAX_CHARS = 40_000;

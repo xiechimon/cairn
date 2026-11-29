@@ -1,5 +1,6 @@
 import semver from 'semver';
 import { z } from 'zod';
+import { UI_MISC } from '../i18n/ui/misc.js';
 import { thinkingLevelSchema } from '../thinking-levels.js';
 import { claudeLoginSchema } from './claude-login.js';
 
@@ -51,7 +52,7 @@ export const MODEL_SOURCE_RUNTIME_LABELS: Record<ModelSourceRuntime, string> = {
   gemini: 'Gemini',
   devin: 'Devin',
   antigravity: 'Antigravity',
-  doubao: '豆包',
+  doubao: UI_MISC['misc.provider.doubao'].zh,
 };
 
 export const DEFAULT_ANTIGRAVITY_MODELS: readonly ModelSourceModel[] = [

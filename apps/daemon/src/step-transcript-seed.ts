@@ -6,6 +6,7 @@ import {
   workspaceHookRowContent,
 } from '@cairn/shared';
 import type { TranscriptBuffer } from './journal.js';
+import { daemonText } from './machine-locale.js';
 
 export interface StepTranscriptSeed {
   stepId: string;
@@ -27,7 +28,10 @@ export function seedStepTranscript(
     transcript.upsert({
       id: `image-skip-${stepId}`,
       role: 'system',
-      content: `图片未被模型读取：模型 ${seed.modelKey} 不支持图片输入，${seed.skippedNoVisionCount} 张图片已改用文字转录或本地文件交付`,
+      content: daemonText('daemon.step.image_unsupported', {
+        model: seed.modelKey,
+        count: seed.skippedNoVisionCount,
+      }),
       createdAt: now(),
     });
   }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { serverNoticeSchema } from '../i18n/server-notice.js';
+import { UI_SHARED } from '../i18n/ui/shared.js';
 import { epochMs, recordId } from './common.js';
 
 export const NOTIFICATION_TYPES = [
@@ -57,7 +58,7 @@ export const notificationsResponseSchema = z.object({
 export type NotificationsResponse = z.infer<typeof notificationsResponseSchema>;
 
 export const NOTIFICATION_BANNER_COPY = {
-  title: '浏览器通知未开启',
-  body: '标签页切换到后台时，通过桌面通知提醒你。',
-  action: '开启',
+  title: UI_SHARED['notification.banner.title'].zh,
+  body: UI_SHARED['notification.banner.body'].zh,
+  action: UI_SHARED['notification.banner.action'].zh,
 } as const;

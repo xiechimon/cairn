@@ -1,4 +1,5 @@
 import type { MailAccountStatus, MailErrorCode } from '@cairn/shared';
+import { uiText } from '@cairn/shared';
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { mailAccount, mailEvent, mailRule } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
@@ -18,10 +19,10 @@ import {
   openImapMailbox,
 } from './mail-imap.js';
 import { deleteSecret, openMailPassword, type SecretDeps } from './secrets.js';
+import { localeOfTeam } from './user-locale.js';
 
 const LIVE_STATUSES: readonly MailAccountStatus[] = ['connecting', 'watching', 'degraded'];
 const EXCERPT_STORE_CHARS = 2000;
-const NO_BODY = '(无正文)';
 
 export interface MailConnectorLog {
   warn(fields: Record<string, unknown>, message: string): void;
@@ -136,7 +137,7 @@ export function createMailConnector(options: MailConnectorOptions): MailConnecto
               displayName: mail.fromName,
               fromAddress: mail.fromAddress,
               subject: mail.subject,
-              excerpt: clipText(mail.text) || NO_BODY,
+              excerpt: clipText(mail.text) || uiText(localeOfTeam(db), 'misc.mail.no_body'),
               messageId: mail.messageId,
               createdAt: now,
               updatedAt: now,
