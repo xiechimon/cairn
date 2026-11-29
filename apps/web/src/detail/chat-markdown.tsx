@@ -578,13 +578,7 @@ function ReplyGroup({
     </div>
   ) : (
     <>
-      {group.blocks[0]?.kind === 'list' ? (
-        <div className="px-3.5" data-slot="reply-list">
-          <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
-        </div>
-      ) : (
-        <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
-      )}
+      <MarkdownBlocks blocks={group.blocks} depth={0} flow="bubble" spaced={group.spaced} />
       {footer}
     </>
   );

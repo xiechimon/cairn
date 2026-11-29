@@ -192,34 +192,35 @@ describe('reply bubbles', () => {
     }
   });
 
-  it('moves a list whose items run onto several lines out of the bubble and keeps one-line lists in', () => {
+  it('keeps lists of any shape in the one reply bubble with the prose around them', () => {
     const steps = chatBubbleGroups(
       [
-        '我当时是按 4 步做的：',
+        '按这个项目来理解，接下来 6 步可以这样安排：',
         '',
-        '1. **先检查仓库现状**  ',
-        '   看一下目录里有没有已有代码。',
+        ...[1, 2, 3, 4, 5, 6].flatMap((n) => [
+          `${n}. **第 ${n} 步的标题**  `,
+          `   第 ${n} 步的说明，写清楚要做什么、为什么要做，以及做完以后怎样判断这一步已经完成。`,
+          '   这一行是同一步说明的第二行。',
+        ]),
         '',
-        '2. **实现核心脚本 `worktime.py`**  ',
-        '   用 Python 标准库写一个命令行工具。',
-        '',
-        '最后脚本已经能跑了。',
+        '一句话总结：先收敛目标和现状，再跑通最小闭环。',
       ].join('\n'),
     );
-    expect(steps.map((g) => [g.blocks[0]?.kind, g.bubble])).toEqual([
-      ['para', true],
-      ['list', false],
-      ['para', true],
+    expect(steps.map((g) => [g.blocks.map((b) => b.kind), g.bubble])).toEqual([
+      [['para', 'list', 'para'], true],
     ]);
     const paragraphs = chatBubbleGroups('要点：\n\n- 第一段\n\n  第一项的补充段落\n- 第二项');
-    expect(paragraphs.map((g) => [g.blocks[0]?.kind, g.bubble])).toEqual([
-      ['para', true],
-      ['list', false],
+    expect(paragraphs.map((g) => g.bubble)).toEqual([true]);
+    const nested = chatBubbleGroups('清单：\n\n- 一\n  - 嵌套项  \n    嵌套项的第二行\n- 二\n\n### 小结\n\n都好了。');
+    expect(nested.map((g) => [g.blocks.map((b) => b.kind), g.bubble])).toEqual([
+      [['para', 'list', 'head', 'para'], true],
     ]);
-    const short = chatBubbleGroups('已经做完了：\n1. 看仓库\n2. 写脚本\n3. 跑一遍');
-    expect(short.map((g) => g.bubble)).toEqual([true]);
-    const nested = chatBubbleGroups('清单：\n\n- 一\n- 二\n  - 嵌套项');
-    expect(nested.map((g) => g.bubble)).toEqual([true]);
+    const thenCode = chatBubbleGroups('步骤：\n\n1. **装依赖**  \n   跑下面的命令。\n2. **启动**\n\n```sh\npnpm dev\n```\n\n然后打开页面。');
+    expect(thenCode.map((g) => [g.blocks.map((b) => b.kind), g.bubble])).toEqual([
+      [['para', 'list'], true],
+      [['code'], false],
+      [['para'], true],
+    ]);
   });
 
   it('leaves tables, code and attachments outside the bubbles', () => {

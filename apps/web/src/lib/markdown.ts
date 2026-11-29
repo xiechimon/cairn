@@ -479,21 +479,10 @@ export function parseChatMarkdown(text: string): ChatBlock[] {
 
 const UNBUBBLED = new Set<ChatBlock['kind']>(['code', 'table', 'attachment', 'tasks', 'rule']);
 
-const multiLineItem = (item: ListItem): boolean =>
-  item.blocks.filter((block) => block.kind !== 'list').length > 1 ||
-  item.blocks.some((block) =>
-    block.kind === 'list'
-      ? block.items.some(multiLineItem)
-      : block.kind === 'para' && block.segments.some((seg) => seg.style === 'break'),
-  );
-
-const staysInBubble = (block: ChatBlock) =>
-  block.kind === 'list' ? !block.items.some(multiLineItem) : !UNBUBBLED.has(block.kind);
-
 export function chatBubbleGroups(text: string): ChatBubbleGroup[] {
   const groups: ChatBubbleGroup[] = [];
   for (const { block, spaced, source } of topBlocks(text)) {
-    const bubble = staysInBubble(block);
+    const bubble = !UNBUBBLED.has(block.kind);
     const open = groups.at(-1);
     if (open !== undefined && bubble && open.bubble) {
       open.blocks.push(block);

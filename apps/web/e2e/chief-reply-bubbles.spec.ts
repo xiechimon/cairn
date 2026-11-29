@@ -588,19 +588,34 @@ test('Coordinator code is separate from the grey reply bubble and carries its na
   await evidenceShot(page, 'chief-reply-code-own-surface.png');
 });
 
+const SIX_STEPS_REPLY = [
+  '按 probe-deploy-turn-live 这个部署验证类项目来理解，接下来 6 步可以这样安排：',
+  '',
+  ...[
+    ['明确验证目标与范围', '梳理项目要验证的部署链路、涉及环境、成功标准和不做事项，形成一页简短说明，避免后续执行时边界不断扩大。'],
+    ['补齐现状盘点', '检查项目仓库、任务记录、运行环境和已有验证结果，确认哪些环节已经可用、哪些还缺证据，把结论整理成简短清单作为分工基线。'],
+    ['设计最小验证路径', '围绕一次真实部署轮转设计最小闭环，包括触发、执行、状态回报、结果落盘和异常退出，优先保证链路完整，而不是一开始覆盖所有场景。'],
+    ['实施并记录证据', '按最小路径跑通流程，保存关键日志、时间、版本号、输出截图或链接，确保每步都有可追溯证据；失败时保留现场，便于定位根因。'],
+    ['复盘问题并修复', '汇总验证中暴露的问题，按阻塞程度排序，先处理影响主链路的缺陷，再补边界情况；每次修复后重新验证，确认没有引入新的回归。'],
+    ['固化结论与后续机制', '把最终结论、操作步骤、已知限制和复跑方法写入项目文档，必要时建立后续检查任务，让之后的人可以按同一套流程重复验证。'],
+  ].flatMap(([title, body], i) => [`${i + 1}. **${title}**  `, `   ${body}`]),
+  '',
+  '一句话总结：接下来应先收敛目标和现状，再跑通最小真实验证闭环，最后用证据驱动修复，并把可复用流程沉淀下来。',
+].join('\n');
+
 const STEPS_REPLY = [
-  '我当时是按 4 步做的，说清楚一点是这样：',
+  '我当时是按 3 步做的，说清楚一点是这样：',
   '',
   '1. **先检查仓库现状**  ',
   '   看一下目录里有没有已有代码、README、依赖约定或项目风格，避免新文件和现有结构冲突。',
+  '   - 目录结构',
+  '   - 依赖约定',
   '',
   '2. **实现核心脚本 `worktime.py`**  ',
   '   用 Python 标准库写一个命令行工具，默认把今天 `18:00` 当作下班时间。',
   '',
   '3. **补一份 README**  ',
   '   写明怎么运行、怎么自定义下班时间。',
-  '',
-  '流程是这样走的：',
   '',
   '```mermaid',
   'flowchart LR',
@@ -619,7 +634,7 @@ const STEPS_REPLY = [
 
 for (const scheme of ['light', 'dark'] as const) {
   for (const width of [1440, 390]) {
-    test(`C31: multi-line lists, mermaid diagrams and tables stand outside the grey reply bubble (${scheme}, ${width}px)`, async ({
+    test(`C31: lists of any length stay in the one grey reply bubble while mermaid diagrams and tables stand outside it (${scheme}, ${width}px)`, async ({
       page,
     }) => {
       await page.emulateMedia({ colorScheme: scheme });
@@ -627,45 +642,59 @@ for (const scheme of ['light', 'dark'] as const) {
       await mockLive(page, {
         threads: [THREAD],
         messages: [
-          { id: 'ask', role: 'user', content: '先说说你打算分几步、每步做什么', createdAt: 10 },
-          { id: 'answer', role: 'assistant', content: STEPS_REPLY, createdAt: 20 },
+          { id: 'ask-six', role: 'user', content: '帮我把这个项目接下来要做的事整理成 6 步，并用一句话总结。', createdAt: 10 },
+          { id: 'six', role: 'assistant', content: SIX_STEPS_REPLY, createdAt: 20 },
+          { id: 'ask', role: 'user', content: '先说说你打算分几步、每步做什么', createdAt: 30 },
+          { id: 'answer', role: 'assistant', content: STEPS_REPLY, createdAt: 40 },
         ],
         todos: [],
       });
       await page.goto('/app');
-      const reply = page
-        .getByTestId('home-c')
-        .getByTestId('chief-stream')
-        .getByTestId('chief-msg')
-        .filter({ hasText: '我当时是按 4 步做的' });
+      const stream = page.getByTestId('home-c').getByTestId('chief-stream');
+      const six = stream.getByTestId('chief-msg').filter({ hasText: '接下来 6 步可以这样安排' });
+      await expect(six.getByTestId('chief-reply-bubble'), 'C31: intro, list and summary are one bubble').toHaveCount(1);
+      const wrapped = await six.evaluate((el) => {
+        const bubble = el.querySelector('[data-testid="chief-reply-bubble"]');
+        const list = el.querySelector('[data-testid="md-list-ordered"]');
+        const paras = bubble === null ? [] : [...bubble.querySelectorAll(':scope .chat-para')];
+        return {
+          listInside: list !== null && bubble !== null && bubble.contains(list),
+          items: list?.querySelectorAll(':scope > li').length ?? 0,
+          intro: paras.some((p) => (p.textContent ?? '').includes('接下来 6 步')),
+          summary: paras.some((p) => (p.textContent ?? '').startsWith('一句话总结')),
+          blocks: el.querySelectorAll('[data-slot="reply-block"]').length,
+        };
+      });
+      expect(wrapped.listInside, 'C31: a list with bold titles and multi-line items sits inside the bubble').toBe(true);
+      expect(wrapped.items).toBe(6);
+      expect(wrapped.intro, 'C31: the intro shares the bubble with the list').toBe(true);
+      expect(wrapped.summary, 'C31: the summary shares the bubble with the list').toBe(true);
+      expect(wrapped.blocks, 'C31: the reply is one piece, not three').toBe(1);
+      await six.scrollIntoViewIfNeeded();
+      await evidenceShot(page, `chief-reply-list-in-bubble-${scheme}-${width}.png`);
+
+      const reply = stream.getByTestId('chief-msg').filter({ hasText: '我当时是按 3 步做的' });
       const diagram = reply.getByTestId('md-mermaid');
       await expect(diagram).toHaveAttribute('data-state', 'drawn');
       await expect(diagram.getByTestId('md-mermaid-diagram').locator('svg')).toBeVisible();
-      await expect(reply.getByTestId('chief-reply-bubble')).toHaveCount(3);
+      await expect(reply.getByTestId('chief-reply-bubble')).toHaveCount(2);
       const placed = await reply.evaluate((el) => {
         const outside = (selector: string) => {
           const node = el.querySelector(selector);
           return node === null ? null : node.closest('[data-slot="message-bubble"]') === null;
         };
-        const bubbleText = el.querySelector('[data-testid="chief-reply-bubble"] .chat-para');
-        const listText = el.querySelector('[data-testid="md-list-ordered"] .chat-para');
         return {
           list: outside('[data-testid="md-list-ordered"]'),
+          nested: outside('[data-testid="md-list-ordered"] ul'),
           mermaid: outside('[data-testid="md-mermaid"]'),
           table: outside('[data-testid="md-table"]'),
-          prose: el.querySelector('[data-slot="message-bubble"] .chat-para') !== null,
-          bubbleLeft: bubbleText === null ? null : Math.round(bubbleText.getBoundingClientRect().left),
-          listLeft: listText === null ? null : Math.round(listText.getBoundingClientRect().left),
           pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
         };
       });
-      expect(placed.list, 'C31: a list with multi-line items stands outside the bubble').toBe(true);
+      expect(placed.list, 'C31: a list followed by a diagram stays in the bubble').toBe(false);
+      expect(placed.nested, 'C31: a nested list stays in the bubble').toBe(false);
       expect(placed.mermaid, 'C31: a mermaid diagram stands outside the bubble').toBe(true);
       expect(placed.table, 'C31: a table stands outside the bubble').toBe(true);
-      expect(placed.prose, 'C31: the prose stays in the grey bubble').toBe(true);
-      expect(placed.listLeft ?? 0, 'C31: list text starts right of the bubble text edge').toBeGreaterThan(
-        placed.bubbleLeft ?? Number.POSITIVE_INFINITY,
-      );
       expect(placed.pageOverflow, 'the page does not scroll sideways').toBeLessThanOrEqual(0);
       const theme = await diagram.getByTestId('md-mermaid-diagram').evaluate((el) => {
         const own = getComputedStyle(el);
