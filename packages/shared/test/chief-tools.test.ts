@@ -198,6 +198,19 @@ describe('Coordinator task text contract', () => {
   });
 });
 
+describe('schedule_todo minute contract', () => {
+  const tool = CHIEF_REMOTE_TOOLS.find((entry) => entry.name === 'schedule_todo');
+
+  it('does not tell the Coordinator a one-off is pinned to quarter hours', () => {
+    expect(tool?.description).not.toContain('00/15/30/45');
+    expect(tool?.description).not.toMatch(/minute steps/i);
+  });
+
+  it('names the any-minute rule the server enforces for a one-off', () => {
+    expect(tool?.description).toMatch(/one-off may start at any minute/i);
+  });
+});
+
 describe('D60 router tools', () => {
   it('are six tools outside the 48-item base vocabulary, so the base count stays 48', () => {
     expect(CHIEF_ROUTER_TOOL_NAMES).toEqual([
