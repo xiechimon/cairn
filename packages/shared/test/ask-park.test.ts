@@ -32,14 +32,19 @@ describe('ask park budget against runtime tool timeouts', () => {
 });
 
 describe('ACP tool-call budget used for deferred handoff', () => {
-  test('doubao and devin leave the 15s margin below a 60s tool call', () => {
-    expect(acpToolCallBudgetMs('doubao')).toBe(45_000);
-    expect(acpToolCallBudgetMs('devin')).toBe(45_000);
+  test('doubao and devin leave a 10s margin below a 60s tool call', () => {
+    expect(acpToolCallBudgetMs('doubao')).toBe(50_000);
+    expect(acpToolCallBudgetMs('devin')).toBe(50_000);
+  });
+
+  test('the handoff budget stays above the ask card park so a parked card keeps its turn', () => {
+    expect(acpToolCallBudgetMs('doubao') ?? 0).toBeGreaterThan(askParkMsForRuntime('doubao'));
+    expect(acpToolCallBudgetMs('devin') ?? 0).toBeGreaterThan(askParkMsForRuntime('devin'));
   });
 
   test('longer ACP runtimes derive their budget from the same margin', () => {
-    expect(acpToolCallBudgetMs('antigravity')).toBe(165_000);
-    expect(acpToolCallBudgetMs('gemini')).toBe(585_000);
+    expect(acpToolCallBudgetMs('antigravity')).toBe(170_000);
+    expect(acpToolCallBudgetMs('gemini')).toBe(590_000);
   });
 
   test('runtimes without a per-call ACP timeout never defer a tool call', () => {

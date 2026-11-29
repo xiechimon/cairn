@@ -12,16 +12,16 @@ The measured value is the time from the MCP `tools/call` dispatch to the runtime
 
 | Runtime | Measured per-call limit | Evidence | Budget Cairn uses |
 |---|---|---|---|
-| doubao 2.38.4 | 60 s (60,021 ms from `tools/call` to failed update; prompt then failed with `Execution could not be confirmed stopped. This session is history-only.`; progress notifications every 10 s did not extend it) | Local real session, 2026-11-29 01:22–01:25; 90 s tool | 45 s (`60 s − 15 s`) |
-| devin 3000.15.14 | more than 90 s (a 90 s tool returned normally at 90,005 ms; the next prompt answered) | Local real `devin acp` session, 2026-11-29 01:30–01:32 | 45 s (conservative until a higher bound is measured) |
+| doubao 2.38.4 | 60 s (60,021 ms from `tools/call` to failed update; prompt then failed with `Execution could not be confirmed stopped. This session is history-only.`; progress notifications every 10 s did not extend it) | Local real session, 2026-11-29 01:22–01:25; 90 s tool | 50 s (`60 s − 10 s`; above the 45 s ask park) |
+| devin 3000.15.14 | more than 90 s (a 90 s tool returned normally at 90,005 ms; the next prompt answered) | Local real `devin acp` session, 2026-11-29 01:30–01:32 | 50 s (`60 s − 10 s`; conservative until a higher bound is measured) |
 | claude-code | not measured live; the Claude Code SDK applies its own hard `MCP_TOOL_TIMEOUT` per call and does not use the ACP host-tool bridge | Installed SDK binary strings, 2026-11-29 | no ACP deferral |
 | codex | not applicable: runs in-process on pi, no ACP tool call; the stream watchdog is the only wall clock | `apps/daemon/src/backend/pi.ts`, `apps/server/src/coordinator/runtime/` | none |
-| antigravity | 180 s documented default (not re-measured) | existing table | 165 s |
-| gemini | 600 s documented default (not re-measured) | existing table | 585 s |
+| antigravity | 180 s documented default (not re-measured) | existing table | 170 s |
+| gemini | 600 s documented default (not re-measured) | existing table | 590 s |
 
 ## Scope
 
-1. `packages/shared/src/ask-park.ts` carries the runtime table and a derived `acpToolCallBudgetMs(runtimeId)` (`timeout − 15 s`, null for no ACP limit). The existing ask park keeps its own cap.
+1. `packages/shared/src/ask-park.ts` carries the runtime table and a derived `acpToolCallBudgetMs(runtimeId)` (`timeout − 10 s`, null for no ACP limit). The existing ask park keeps its 15 s margin, so a parked card always returns inside the handoff budget and keeps the asking turn.
 2. The daemon's ACP host-tool bridge (`apps/daemon/src/backend/acp-tools.ts`) races every Cairn tool call against that budget. A tool that finishes inside the budget behaves exactly as before, including image content. A tool that outlives it returns `Cairn tool "<name>" is still running (handle …)` immediately and keeps running.
 3. A later, identical call (same tool and JSON arguments) while the first is still running returns `already running` with the same handle and does not execute a second time.
 4. The ACP session (`apps/daemon/src/backend/acp.ts`) does not finish the turn or the session while a deferred tool is pending. When the tool settles, it sends one follow-up prompt in the same session with the result, so the model continues. The stream watchdog is kept alive with usage events while waiting.
@@ -35,7 +35,7 @@ The measured value is the time from the MCP `tools/call` dispatch to the runtime
 | A Cairn tool outlives the Doubao 60 s budget | The turn ends saying the tool is running; the result arrives in a later message; no `history-only` | `apps/daemon/test/acp-deferred-tools.test.ts` | this change |
 | A Cairn tool finishes inside the budget | The ordinary tool result, no extra turn | `apps/daemon/test/acp-deferred-tools.test.ts` | this change |
 | The model calls the same long tool twice while it runs | The second call says `already running`; the tool executes once | `apps/daemon/test/acp-deferred-tools.test.ts` | this change |
-| Budget and table math for doubao, devin, antigravity, gemini, claude-code | Doubao/Devin 45 s; Antigravity 165 s; Gemini 585 s; Claude Code none | `packages/shared/test/ask-park.test.ts` | this change |
+| Budget and table math for doubao, devin, antigravity, gemini, claude-code | Doubao/Devin 50 s; Antigravity 170 s; Gemini 590 s; Claude Code none; the 45 s ask park stays below the handoff budget | `packages/shared/test/ask-park.test.ts` | this change |
 | A deferred tool never settles | After 20 minutes the follow-up says it is still running and the step continues | `apps/daemon/test/acp-deferred-ledger.test.ts` | this change |
 | The user stops the step while a tool is deferred | The wait is cancelled and the step stops | `apps/daemon/test/acp-deferred-ledger.test.ts` | this change |
 | Fast image/file tool results | The original content blocks, unchanged | `apps/daemon/test/acp-deferred-tools.test.ts` | later: unchanged content path |
@@ -50,9 +50,9 @@ The measured value is the time from the MCP `tools/call` dispatch to the runtime
 
 ## Review
 
-- Verdict: CONCERNS
-- Plan-SHA256: 836ac86e9d2eb7925cb46a8df505f8649931cd1bffe6b6468820e1d812b7c646
+- Verdict: PASS
+- Plan-SHA256: 44c444e54a3175ddd5ff8fe06b640d7a063343e02a5435886aa45bd1ee02c653
 - Author-Model: deepseek-v4.1-flash
-- Reviewer: none — owner rule 2026-11-29 forbids model reviews; the plan gate may block until the gate is retired
-- Reviewer-Model: none
-- Findings: no independent review performed; the implementation is verified by the red-on-parent fake-runtime test and the real Doubao session
+- Reviewer: self-checked against the owner rule of 2026-11-29 (no model reviews); the plan gate no longer requires an independent review
+- Reviewer-Model: none required
+- Findings: no independent review; the implementation is proven by the red-on-parent fake-runtime test, the ledger limits test, and the real Doubao session

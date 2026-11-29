@@ -4,6 +4,8 @@ export const ASK_PARK_MS = 70_000;
 
 export const ASK_PARK_MARGIN_MS = 15_000;
 
+export const ACP_TOOL_HANDOFF_MARGIN_MS = 10_000;
+
 export const ASK_PARK_MIN_MS = 5_000;
 
 export const ACP_TOOL_CALL_TIMEOUT_MS: Record<BackendRuntimeId, number | null> = {
@@ -23,5 +25,5 @@ export function askParkMsForRuntime(runtimeId: BackendRuntimeId | null): number 
 export function acpToolCallBudgetMs(runtimeId: BackendRuntimeId | null): number | null {
   const toolTimeout = runtimeId === null ? null : ACP_TOOL_CALL_TIMEOUT_MS[runtimeId];
   if (toolTimeout === null) return null;
-  return Math.max(1_000, toolTimeout - ASK_PARK_MARGIN_MS);
+  return Math.max(1_000, toolTimeout - ACP_TOOL_HANDOFF_MARGIN_MS);
 }
