@@ -256,6 +256,10 @@ expect(updatedOpen.window == BigButton.menuWidth, "an update while open widened 
 let reopened = openMenuWidths(sized)
 expect(reopened.window == BigButton.menuWidth && reopened.views == [BigButton.menuWidth],
   "the menu reopened at \(reopened.window) with views \(reopened.views)")
+for item in sized.menu.items { item.view?.frame.size.width = 700 }
+let restretched = openMenuWidths(sized)
+expect(restretched.window == BigButton.menuWidth && restretched.views == [BigButton.menuWidth],
+  "views left wide by an earlier open kept the menu at \(restretched.window) with views \(restretched.views)")
 expect(sized.items["machine:m1/b"]!.title.hasSuffix("… · 9 分"), "the long row is not fitted to the menu: \(sized.items["machine:m1/b"]!.title)")
 
 let skeleton = TrayMenuModel(label: "Cairn", items: [])
