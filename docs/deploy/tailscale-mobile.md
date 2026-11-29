@@ -16,7 +16,7 @@ A Linux browser on the server computer can sign in through the local bootstrap. 
 
 ```sh
 curl -s -X POST \
-  -H "Authorization: Bearer $(npx @xiechimon/cairn-cli token | head -1)" \
+  -H "Authorization: Bearer $(npx @xiechimon/cairn token | head -1)" \
   http://127.0.0.1:8787/api/remote/pairing
 ```
 
@@ -50,7 +50,7 @@ Only pair your own devices. A paired device can approve a new Runner. **A lost p
 Opening Cairn in a browser does not register that computer for agent work. On the computer that should run tasks, install Node.js 22 or 24 and Tailscale, connect to the same tailnet, then run:
 
 ```sh
-npm install -g @xiechimon/cairn-cli@latest
+curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
 cairn start --server https://<machine>.<tailnet>.ts.net
 ```
 

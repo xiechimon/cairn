@@ -23,7 +23,7 @@ test('arriving with no params → the start command for the checked Tailscale ad
   await expect(page.getByRole('heading', { name: '授权执行机' })).toBeVisible();
   const command = `cairn start --server ${TAILSCALE_URL}`;
   await expect(card(page).locator('code')).toHaveText([
-    'npm install -g @xiechimon/cairn-cli@latest',
+    'curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh',
     command,
   ]);
   await card(page).getByRole('button', { name: '复制', exact: true }).nth(1).click();

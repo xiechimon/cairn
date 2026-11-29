@@ -187,6 +187,12 @@
       "reason": "repo hygiene no longer deletes a release or a tag; the release workflow owns desktop-v* versions and an abandoned draft only holds its version"
     },
     {
+      "id": "npm-runner-install",
+      "pattern": "npm (?:i|install) (?:-g|--global) @xiechimon/cairn-cli",
+      "canary": "npm i -g @xiechimon/cairn-cli",
+      "reason": "the npm Runner package is stuck at 0.2.3 and cannot self-update to current builds; install the Runner from the GitHub release archive with scripts/install-runner.sh"
+    },
+    {
       "id": "transfer-to-cairn-cli",
       "pattern": "\\btransfer-to-cairn\\b",
       "canary": "node scripts/ops/transfer-to-cairn.mjs",
@@ -387,6 +393,7 @@
     "base-ui-theme-spec": {},
     "retired-design-rule-skills": {},
     "hygiene-draft-release-deletion": {},
+    "npm-runner-install": {},
     "transfer-to-cairn-cli": {},
     "ops-host-lane-scripts": {},
     "omarchy-unit-templates": {},

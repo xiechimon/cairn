@@ -57,11 +57,11 @@ test('`cairn token` on the server package prints the owner token and serves noth
   expect(existsSync(join(home, 'server', 'server.db'))).toBe(false);
 });
 
-test('a Runner command on the server package names the CLI package instead of starting a server', async () => {
+test('a Runner command on the server package names the Runner install instead of starting a server', async () => {
   const home = homeWithToken('b'.repeat(64));
   const result = await runServerBin(['start', '--server', 'http://127.0.0.1:8787'], home);
   expect(result.code).toBe(1);
-  expect(result.stderr).toContain('@xiechimon/cairn-cli');
+  expect(result.stderr).toContain('scripts/install-runner.sh');
   expect(result.stdout).not.toContain('cairn-server online');
   expect(existsSync(join(home, 'server', 'server.db'))).toBe(false);
 });

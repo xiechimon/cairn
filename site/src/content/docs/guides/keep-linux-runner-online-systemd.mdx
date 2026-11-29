@@ -1,6 +1,6 @@
 ---
 title: Keep a Cairn Linux Runner Online Across Reboots with systemd
-description: Enroll @xiechimon/cairn-cli once, then configure a persistent systemd user service running cairn start --foreground so Runners survive SSH logouts and reboots.
+description: Enroll the Runner once, then configure a persistent systemd user service running cairn start --foreground so Runners survive SSH logouts and reboots.
 geo:
   questionId: en-howto-systemd-runner
   template: how-to
@@ -15,7 +15,7 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Keep a Cairn Linux Runner Online with systemd","step":[{"@type":"HowToStep","name":"Enroll the Runner once","text":"Install @xiechimon/cairn-cli globally and run cairn start --server <url> (or --api-key and --team) to write ~/.cairn/machine.json."},{"@type":"HowToStep","name":"Stop transient daemon","text":"Run cairn stop before creating the persistent user unit."},{"@type":"HowToStep","name":"Install systemd user unit","text":"Create ~/.config/systemd/user/cairn-daemon.service executing cairn start --foreground and enable it with systemctl --user enable --now."}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Keep a Cairn Linux Runner Online with systemd","step":[{"@type":"HowToStep","name":"Enroll the Runner once","text":"Install the Runner with the release install script and run cairn start --server <url> (or --api-key and --team) to write ~/.cairn/machine.json."},{"@type":"HowToStep","name":"Stop transient daemon","text":"Run cairn stop before creating the persistent user unit."},{"@type":"HowToStep","name":"Install systemd user unit","text":"Create ~/.config/systemd/user/cairn-daemon.service executing cairn start --foreground and enable it with systemctl --user enable --now."}]}'
 ---
 
 On Linux, `cairn start` launches a transient systemd user unit (`cairn-daemon-<id>.service`) or plain background process that exits when you log out or reboot. To keep a Linux Runner online 24/7 across reboots and SSH disconnects, enroll the machine once and install a persistent `systemd --user` unit running `cairn start --foreground`.
@@ -23,7 +23,7 @@ On Linux, `cairn start` launches a transient systemd user unit (`cairn-daemon-<i
 ## Step 1: Enroll the machine once
 
 ```sh
-npm install -g @xiechimon/cairn-cli@latest
+curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
 cairn start --server http://127.0.0.1:8787
 ```
 

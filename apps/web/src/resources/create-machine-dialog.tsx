@@ -22,7 +22,8 @@ const CMD_CLS =
 
 const CMD_CODE_CLS = 'font-mono text-meta text-foreground [overflow-wrap:anywhere]';
 
-export const INSTALL_COMMAND = `npm install -g ${PUBLISHED_PACKAGES.cli.name}@latest`;
+export const INSTALL_COMMAND =
+  'curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh';
 
 const OPERATOR_COMMAND = 'sudo tailscale set --operator=$USER';
 

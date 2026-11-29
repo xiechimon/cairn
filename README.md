@@ -69,10 +69,10 @@ The bundled Runner includes **pi**, which can run tasks with your Codex subscrip
 npx @xiechimon/cairn
 ```
 
-This serves Cairn at **<http://127.0.0.1:8787/app>** and creates the database under `~/.cairn`. Then, on each machine where agents should work:
+This serves Cairn at **<http://127.0.0.1:8787/app>** and creates the database under `~/.cairn`. Then, on each machine where agents should work (the script downloads the Runner from the latest GitHub release, which then updates itself):
 
 ```sh
-npm i -g @xiechimon/cairn-cli
+curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
 cairn start --server http://127.0.0.1:8787
 ```
 

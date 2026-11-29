@@ -7,7 +7,7 @@
 - Advanced self-hosted server: `npx @xiechimon/cairn` (Node.js 22 or 24; Linux, macOS, or Docker)
 - Source: https://github.com/xiechimon/cairn
 
-The Mac desktop app bundles the web app, Coordinator, SQLite database, and local pi Runner. Extra machines join via `@xiechimon/cairn-cli` Runners. A model source (ChatGPT/Codex subscription, Claude Code subscription, or provider API key) is required. Agents ask before irreversible actions such as deleting data, payments, changing credentials, or publishing. Mail, calendar, and job search are planned, not shipped.
+The Mac desktop app bundles the web app, Coordinator, SQLite database, and local pi Runner. Extra machines join as Runners installed from the GitHub release archive. A model source (ChatGPT/Codex subscription, Claude Code subscription, or provider API key) is required. Agents ask before irreversible actions such as deleting data, payments, changing credentials, or publishing. Mail, calendar, and job search are planned, not shipped.
 
 ## English documentation
 

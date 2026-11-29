@@ -174,7 +174,7 @@ export const copy = {
         {
           title: '选定本机项目，派第一件真实任务',
           body: '选中硬盘上的本地代码目录，在主对话交代第一个小目标；如果还要把多台常开主机挂进同一个 Cairn，可在那台机器跑下面命令行节点。',
-          code: 'npm i -g @xiechimon/cairn-cli\ncairn start',
+          code: 'curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh\ncairn start',
         },
       ],
       more: '下载桌面应用',
@@ -351,7 +351,7 @@ export const copy = {
         {
           title: 'Pick a local project and ask away',
           body: 'Point Cairn at a folder on disk and describe your first goal. Attach extra always-on machines later with one CLI node:',
-          code: 'npm i -g @xiechimon/cairn-cli\ncairn start',
+          code: 'curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh\ncairn start',
         },
       ],
       more: 'Download desktop app',

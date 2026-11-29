@@ -15,10 +15,10 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Self-Host Cairn on Headless Linux","step":[{"@type":"HowToStep","name":"Start server via npx or Docker","text":"Run npx @xiechimon/cairn with Node.js 22/24 LTS, or build and run the Docker image with CAIRN_TOKEN and a /data volume."},{"@type":"HowToStep","name":"Enroll at least one Runner","text":"Install @xiechimon/cairn-cli globally on an execution machine and run cairn start --api-key <key> --team <teamId>."}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Self-Host Cairn on Headless Linux","step":[{"@type":"HowToStep","name":"Start server via npx or Docker","text":"Run npx @xiechimon/cairn with Node.js 22/24 LTS, or build and run the Docker image with CAIRN_TOKEN and a /data volume."},{"@type":"HowToStep","name":"Enroll at least one Runner","text":"Install the Runner from the latest GitHub release on an execution machine and run cairn start --api-key <key> --team <teamId>."}]}'
 ---
 
-While most users start with the Mac desktop app, Cairn also supports an advanced self-hosted server path on headless Linux machines via `npx @xiechimon/cairn` or Docker. Remember that the server only hosts the web UI, Coordinator, and SQLite database—you still enroll at least one `@xiechimon/cairn-cli` Runner so agents have a machine to execute code on.
+While most users start with the Mac desktop app, Cairn also supports an advanced self-hosted server path on headless Linux machines via `npx @xiechimon/cairn` or Docker. Remember that the server only hosts the web UI, Coordinator, and SQLite database—you still enroll at least one Runner so agents have a machine to execute code on.
 
 ## Option A: Run directly with `npx @xiechimon/cairn`
 

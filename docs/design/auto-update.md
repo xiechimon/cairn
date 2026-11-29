@@ -5,7 +5,7 @@
 
 ## User scenario
 
-Someone who installed Cairn today on two or three computers — for example, a home Mac mini running the resident Cairn server (`app.cairn.host`), a laptop running the Cairn desktop app connected to that Mac mini, and a standalone Linux or macOS Runner (`npm i -g @xiechimon/cairn-cli` or standalone archive) executing tasks — should never have to walk over to each computer and update it by hand.
+Someone who installed Cairn today on two or three computers — for example, a home Mac mini running the resident Cairn server (`app.cairn.host`), a laptop running the Cairn desktop app connected to that Mac mini, and a standalone Linux or macOS Runner (installed from the release archive) executing tasks — should never have to walk over to each computer and update it by hand.
 
 When Cairn publishes a new release, every writable computer follows it automatically without interrupting active work: the Mac mini server discovers the release on its own (even with no laptop open), pauses new task/reply claims while draining active work, snapshots its database before booting the new version, swaps, and confirms 30 seconds of healthy operation; any connected standalone Runner learns from its regular presence heartbeat that a newer compatible Runner archive is published, downloads and verifies it in the background, drains active work before swapping via a thin supervisor loop, and reconnects; and a laptop app connected to a newer server catches up on its own at idle. The user sees at most one quiet status line while it happens, never an interrupting dialog or a mid-task restart.
 

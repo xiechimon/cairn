@@ -26,7 +26,7 @@ Running several `claude` sessions manually in terminal tabs forces you to track 
 
 - **One conversation, multiple worktrees:** The Coordinator splits requests into background tasks. Each Runner checks out a dedicated directory under `~/.cairn/workspaces/<conversationId>` on its own branch.
 - **No per-Runner re-login:** Instead of running `claude` interactive auth on every box, you paste one `claude setup-token` into **Settings -> Model** and verify it against the Anthropic account API.
-- **Mac-first, optional remote Runners:** The Mac desktop app bundles the server and local Runner. If you also attach a Linux server or second Mac via `@xiechimon/cairn-cli`, ensure `claude` is on `PATH` (or `CAIRN_CLAUDE_BIN`) there.
+- **Mac-first, optional remote Runners:** The Mac desktop app bundles the server and local Runner. If you also attach a Linux server or second Mac via the Runner release archive, ensure `claude` is on `PATH` (or `CAIRN_CLAUDE_BIN`) there.
 
 ## Quick setup path
 

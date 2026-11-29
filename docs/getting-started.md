@@ -14,7 +14,7 @@ The desktop app is the whole install on Windows too. Download `-win-x64.exe` or 
 
 ## Cairn for Linux
 
-Download `-linux-x64.tar.gz` from the [latest release](https://github.com/xiechimon/cairn/releases/latest) and extract it, or [build the portable archive from source](../apps/desktop/README.md#linux-x64-archive). There is no Linux automatic update. It needs a graphical Linux session and Git. The app starts its own server and pi Runner, signs you in locally, and uses the same model-connection wizard as the Mac app. Quit stops both services. For a headless server or separate Runner, use npm below.
+Download `-linux-x64.tar.gz` from the [latest release](https://github.com/xiechimon/cairn/releases/latest) and extract it, or [build the portable archive from source](../apps/desktop/README.md#linux-x64-archive). There is no Linux automatic update. It needs a graphical Linux session and Git. The app starts its own server and pi Runner, signs you in locally, and uses the same model-connection wizard as the Mac app. Quit stops both services. For a headless server or separate Runner, use the Runner install below.
 
 ## Run the server
 
@@ -45,18 +45,20 @@ Cairn for Mac signs in as the owner and needs none of this. These token curls on
 
 ## Run builds on your own machines
 
-The UI is fully usable without a daemon; register a machine when you want agents to actually run builds on it. On each machine that executes builds:
+The UI is fully usable without a daemon; register a machine when you want agents to actually run builds on it. On each machine that executes builds (Node.js 22.19+ and curl):
 
 ```sh
-npm i -g @xiechimon/cairn-cli
+curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
 cairn start --server http://127.0.0.1:8787
 ```
+
+The script downloads the Runner archive (`cairn-runner-<version>-<os>-<arch>.tar.gz`, built for macOS arm64/x64 and Linux x64) from the latest GitHub release into `~/.cairn-runner` and puts a `cairn` command in `~/.local/bin`. The Runner then updates itself from the same releases; do not reinstall it to update. The `@xiechimon/cairn-cli` npm package is no longer recommended: it is stuck at 0.2.3 and cannot follow current builds.
 
 The first start prints a link. Open it in the browser where you use Cairn and approve the machine; the daemon then connects by itself and keeps its credentials in `~/.cairn/machine.json`. When the Runner is on another machine, use the address that reaches your server instead. Later, `cairn start` alone is enough; there are also `cairn stop`, `restart`, `logs -f` and `status`.
 
 On a machine without a browser, create an API key in the web UI (**Settings → API keys**; the key is shown once) and enroll with `cairn start --api-key <cairn_...> --team <teamId>` instead.
 
-Both packages install a `cairn` bin: installing both globally on the same machine means whichever came last wins the name. The clean split is running the server where you browse and `cairn-cli` where agents build.
+The npm server package (`@xiechimon/cairn`) and the Runner both provide a `cairn` command: installing both globally on the same machine means whichever came last wins the name. The clean split is running the server where you browse (`npx @xiechimon/cairn`) and the Runner where agents build.
 
 ## Public webpages and optional platform channels
 
