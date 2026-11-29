@@ -230,6 +230,14 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/user_computer_shell|attach_file/);
   });
 
+  it('ends a read request with what was read and still reports it after an interjection', () => {
+    const how = COORDINATOR_SYSTEM_PROMPT.match(/<how_you_work>([\s\S]*?)<\/how_you_work>/)?.[1] ?? '';
+    expect(how).toMatch(/read, watch or look something up/i);
+    expect(how).toMatch(/what that page, article, document or message actually says/i);
+    expect(how).toMatch(/never only that you read it/i);
+    expect(how).toMatch(/answer that first and still deliver what you read/i);
+  });
+
   it('defaults reversible choices and uses Cairn schedules for recurring briefs', () => {
     const asking = COORDINATOR_SYSTEM_PROMPT.match(/<asking>([\s\S]*?)<\/asking>/)?.[1] ?? '';
     const tools = COORDINATOR_SYSTEM_PROMPT.match(/<tools>([\s\S]*?)<\/tools>/)?.[1] ?? '';
