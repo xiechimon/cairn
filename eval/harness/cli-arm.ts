@@ -191,6 +191,8 @@ export function launchArgs(model: CliModel, prompt: string, workDir: string): st
       '--format',
       'json',
       '--auto',
+      '--agent',
+      'build',
       '--title',
       'cairn-eval',
     ];
@@ -331,9 +333,15 @@ export async function runCliCase(
   try {
     materializeCommitTree(options.repoRoot, task.source.parentCommit, workDir);
     linkDependencyDirs(options.repoRoot, workDir);
+    for (const name of ['AGENTS.md', 'CLAUDE.md', '.claude', '.cursor'])
+      rmSync(join(workDir, name), { recursive: true, force: true });
     initBaselineRepo(workDir);
+    const runnerPrompt =
+      options.model.launcher === 'opencode'
+        ? `You are Cairn's runner. Work only inside this checkout. Fix the reported problem in the source, then stop. Do not ask questions and do not run the repository's full check suite.\n\n${task.request}`
+        : task.request;
     const launch = shouldLaunch
-      ? await launchCliAgent(options.model, task.request, workDir)
+      ? await launchCliAgent(options.model, runnerPrompt, workDir)
       : undefined;
     const changed = workspaceChanges(workDir);
     const fileChecks = task.checks.files.map((check) => {

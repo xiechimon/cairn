@@ -4,24 +4,17 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import {
-  type Exam,
-  familyFiles,
-  familyTestSources,
-  gitBlob,
-  REPO_ROOT,
-  type RepoFamily,
-} from './exam.js';
+import { type Exam, familyFiles, familyTestSources, REPO_ROOT, type RepoFamily } from './exam.js';
 
 // One pinned base image carries this repository at a frozen commit with its
-// dependencies. Each family only adds the parent version of the files its fix
-// touched plus the hidden tests, so a family image is a few kilobytes on a
-// shared base. The grader runs with no network and every container is capped
-// at 2 GB; builds run one at a time because a parallel build once exhausted
-// the mini.
+// dependencies. Each family image replaces the source tree with the exact
+// parent commit (so no later file leaks into the case), keeps the shared
+// node_modules, and holds the hidden tests outside the agent tree. The grader
+// runs with no network and every container is capped at 2 GB; builds run one
+// at a time because a parallel build once exhausted the mini.
 
 export const BASE_IMAGE_PREFIX = 'cairn-exam-base';
-export const BASE_BASE_IMAGE = 'node:24-bookworm-slim';
+export const BASE_BASE_IMAGE = 'node:24-bookworm';
 export const APP_DIR = '/app';
 export const GRADER_DIR = '/opt/grader';
 export const GRADE_TIMEOUT_SECONDS = 300;
@@ -41,38 +34,33 @@ export interface ContextFile {
 
 export interface FamilyContext {
   id: string;
+  parentTree: string;
   files: ContextFile[];
-  deleted: string[];
   oracleDeleted: string[];
 }
 
 /** The exact bytes a family's image is built from, derived only from its commits. */
 export function familyContext(family: RepoFamily): FamilyContext {
   const files: ContextFile[] = [];
-  const deleted: string[] = [];
   const oracleDeleted: string[] = [];
   for (const file of familyFiles(family)) {
-    if (file.parent === null && file.status === 'A') deleted.push(file.path);
-    else if (file.parent !== null)
-      files.push({ path: `parent/${file.path}`, content: file.parent });
-    if (file.fixed === null && file.status === 'D') oracleDeleted.push(file.path);
-    else if (file.fixed !== null && file.status !== 'A')
+    if (file.status === 'D') {
+      oracleDeleted.push(file.path);
+    } else if (file.fixed !== null) {
       files.push({ path: `oracle/${file.path}`, content: file.fixed });
-    if (file.fixed !== null && file.status === 'A')
-      files.push({ path: `oracle/${file.path}`, content: file.fixed });
+    }
   }
   for (const test of familyTestSources(family, 'test'))
     files.push({ path: `tests/${test.path}`, content: test.source });
-  for (const preserve of family.preserveFiles) {
-    const source = gitBlob(family.parentCommit, preserve);
-    if (source !== null) files.push({ path: `parent/${preserve}`, content: source });
-  }
-  files.push({ path: 'deleted.txt', content: `${deleted.join('\n')}\n` });
   files.push({ path: 'oracle-deleted.txt', content: `${oracleDeleted.join('\n')}\n` });
+  const parentTree = execFileSync('git', ['rev-parse', `${family.parentCommit}^{tree}`], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  }).trim();
   return {
     id: family.id,
+    parentTree,
     files: files.sort((a, b) => (a.path < b.path ? -1 : 1)),
-    deleted,
     oracleDeleted,
   };
 }
@@ -80,6 +68,8 @@ export function familyContext(family: RepoFamily): FamilyContext {
 export function contextDigest(family: RepoFamily): string {
   const context = familyContext(family);
   const hash = createHash('sha256');
+  hash.update(context.parentTree);
+  hash.update('\0');
   for (const file of context.files) {
     hash.update(file.path);
     hash.update('\0');
@@ -97,9 +87,8 @@ export function familyDockerfile(baseTag: string): string {
   return [
     `FROM ${baseTag}`,
     `WORKDIR ${APP_DIR}`,
+    `RUN find ${APP_DIR} -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {} +`,
     'COPY parent/ /app/',
-    `COPY deleted.txt ${GRADER_DIR}/deleted.txt`,
-    `RUN while IFS= read -r p; do [ -n "$p" ] && rm -f "/app/$p"; done < ${GRADER_DIR}/deleted.txt; true`,
     'COPY oracle/ /opt/grader/oracle/',
     `COPY oracle-deleted.txt ${GRADER_DIR}/oracle-deleted.txt`,
     'COPY tests/ /opt/grader/tests/',
@@ -189,6 +178,16 @@ export function verifyManifest(exam: Exam, manifest: ImageManifest): string[] {
 
 export function buildContext(family: RepoFamily, dir: string, baseTag: string): string {
   const context = familyContext(family);
+  const parentDir = join(dir, 'parent');
+  mkdirSync(parentDir, { recursive: true });
+  execFileSync(
+    'bash',
+    [
+      '-c',
+      `git archive --format=tar ${family.parentCommit} | tar -xf - -C ${JSON.stringify(parentDir)}`,
+    ],
+    { cwd: REPO_ROOT, stdio: 'ignore' },
+  );
   for (const file of context.files) {
     const target = join(dir, file.path);
     mkdirSync(dirname(target), { recursive: true });
@@ -230,10 +229,7 @@ export function buildBase(
     execFileSync(
       'bash',
       ['-c', `git archive --format=tar ${resolved} | tar -xf - -C ${JSON.stringify(context)}`],
-      {
-        cwd: REPO_ROOT,
-        stdio: 'ignore',
-      },
+      { cwd: REPO_ROOT, stdio: 'ignore' },
     );
     writeFileSync(
       join(context, 'Dockerfile'),
@@ -247,9 +243,7 @@ export function buildBase(
       ].join('\n'),
     );
     const tag = baseImageTag(resolved);
-    docker(['build', '--network', 'default', '-q', '-t', tag, context], {
-      timeout: 3_600_000,
-    });
+    docker(['build', '-q', '-t', tag, context], { timeout: 3_600_000 });
     const digest = docker(['image', 'inspect', '--format', '{{.Id}}', tag]).trim();
     return { ref: tag, digest, commit: resolved };
   } finally {
