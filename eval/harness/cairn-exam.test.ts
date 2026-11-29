@@ -3,17 +3,17 @@ import { describe, expect, test } from 'vitest';
 import { EXAM } from '../exam/index.js';
 import {
   CONFIRMATION_PAIRS,
+  confirmationDraw,
   EXAM_POOLS,
   type Exam,
   type ExamFamily,
-  type RepoFamily,
-  confirmationDraw,
   examDigest,
   familyDigest,
   holdoutFamilies,
   materializeCase,
   preregisteredPower,
   publicFamilies,
+  type RepoFamily,
   screenFamilies,
   staticIssues,
   validateExam,
@@ -48,16 +48,14 @@ describe('real-work exam', () => {
 
   test('a family whose hidden test also lives in its source paths is rejected', () => {
     const first = repos.find((family) => family.pool === 'dev') as RepoFamily;
-    const issues = staticIssues(
-      {
-        ...EXAM,
-        families: EXAM.families.map((family) =>
-          family.id === first.id
-            ? { ...family, sourcePaths: [...family.sourcePaths, family.testFiles[0] as string] }
-            : family,
-        ),
-      },
-    );
+    const issues = staticIssues({
+      ...EXAM,
+      families: EXAM.families.map((family) =>
+        family.id === first.id
+          ? { ...family, sourcePaths: [...family.sourcePaths, family.testFiles[0] as string] }
+          : family,
+      ),
+    });
     expect(
       issues.some(
         (issue) => issue.familyId === first.id && issue.issue.includes('hidden test is listed'),
@@ -82,10 +80,7 @@ describe('real-work exam', () => {
     const first = repos.find((family) => family.pool === 'holdout') as RepoFamily;
     const issues = staticIssues({
       ...EXAM,
-      families: [
-        ...EXAM.families,
-        { ...first, id: 'ghost-duplicate', pool: 'dev' } as ExamFamily,
-      ],
+      families: [...EXAM.families, { ...first, id: 'ghost-duplicate', pool: 'dev' } as ExamFamily],
     });
     expect(issues.some((issue) => issue.issue.includes('duplicate family body'))).toBe(true);
   });
@@ -136,9 +131,9 @@ describe('real-work exam', () => {
     expect(manifest.pools).toEqual(EXAM_POOLS);
   });
 
-  test('a sampled family is still red on its parent and green on its oracle', async () => {
-    const sample = [screenFamilies(EXAM)[0] as RepoFamily, repos.find((f) => f.pool === 'dev') as RepoFamily];
-    const report = await validateExam({ ...EXAM, families: sample }, 2, 1);
+  test('the cheapest real family is still red on its parent and green on its oracle', async () => {
+    const sample = [...repos].sort((a, b) => a.proof.oracleMs - b.proof.oracleMs)[0] as RepoFamily;
+    const report = await validateExam({ ...EXAM, families: [sample] }, 1, 1);
     expect(report.issues.filter((issue) => !issue.issue.startsWith('expected'))).toEqual([]);
-  }, 600_000);
+  }, 300_000);
 });

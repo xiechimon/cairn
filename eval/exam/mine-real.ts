@@ -2,9 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { verifyLaneTask } from '../harvest-git.js';
 import { parentOfCommit } from '../harness/snapshot.js';
 import type { LaneTask } from '../harness/types.js';
+import { verifyLaneTask } from '../harvest-git.js';
 
 // Mines this repository's own fix commits into exam candidates and proves the
 // inversion on the real commits: the fix's test is red on the parent, green on
@@ -52,11 +52,10 @@ function git(args: string[]): string {
 }
 
 function changedBetween(parent: string, fix: string): Changed[] {
-  const raw = execFileSync(
-    'git',
-    ['diff', '--no-renames', '--name-status', '-z', parent, fix],
-    { cwd: REPO_ROOT, maxBuffer: 64 * 1024 * 1024 },
-  ).toString('utf8');
+  const raw = execFileSync('git', ['diff', '--no-renames', '--name-status', '-z', parent, fix], {
+    cwd: REPO_ROOT,
+    maxBuffer: 64 * 1024 * 1024,
+  }).toString('utf8');
   const parts = raw.split('\0').filter(Boolean);
   const out: Changed[] = [];
   for (let index = 0; index < parts.length; index += 2) {

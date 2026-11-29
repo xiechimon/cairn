@@ -6,11 +6,11 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import {
   type Exam,
-  type RepoFamily,
-  REPO_ROOT,
   familyFiles,
   familyTestSources,
   gitBlob,
+  REPO_ROOT,
+  type RepoFamily,
 } from './exam.js';
 
 // One pinned base image carries this repository at a frozen commit with its
@@ -53,7 +53,8 @@ export function familyContext(family: RepoFamily): FamilyContext {
   const oracleDeleted: string[] = [];
   for (const file of familyFiles(family)) {
     if (file.parent === null && file.status === 'A') deleted.push(file.path);
-    else if (file.parent !== null) files.push({ path: `parent/${file.path}`, content: file.parent });
+    else if (file.parent !== null)
+      files.push({ path: `parent/${file.path}`, content: file.parent });
     if (file.fixed === null && file.status === 'D') oracleDeleted.push(file.path);
     else if (file.fixed !== null && file.status !== 'A')
       files.push({ path: `oracle/${file.path}`, content: file.fixed });
@@ -64,12 +65,16 @@ export function familyContext(family: RepoFamily): FamilyContext {
     files.push({ path: `tests/${test.path}`, content: test.source });
   for (const preserve of family.preserveFiles) {
     const source = gitBlob(family.parentCommit, preserve);
-    if (source !== null)
-      files.push({ path: `parent/${preserve}`, content: source });
+    if (source !== null) files.push({ path: `parent/${preserve}`, content: source });
   }
   files.push({ path: 'deleted.txt', content: `${deleted.join('\n')}\n` });
   files.push({ path: 'oracle-deleted.txt', content: `${oracleDeleted.join('\n')}\n` });
-  return { id: family.id, files: files.sort((a, b) => (a.path < b.path ? -1 : 1)), deleted, oracleDeleted };
+  return {
+    id: family.id,
+    files: files.sort((a, b) => (a.path < b.path ? -1 : 1)),
+    deleted,
+    oracleDeleted,
+  };
 }
 
 export function contextDigest(family: RepoFamily): string {
@@ -200,7 +205,10 @@ export interface BuiltImage {
   sizeBytes: number;
 }
 
-function docker(args: string[], options: { timeout?: number; stdio?: 'ignore' | 'inherit' } = {}): string {
+function docker(
+  args: string[],
+  options: { timeout?: number; stdio?: 'ignore' | 'inherit' } = {},
+): string {
   return execFileSync(dockerBinary(), args, {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
@@ -209,14 +217,24 @@ function docker(args: string[], options: { timeout?: number; stdio?: 'ignore' | 
   });
 }
 
-export function buildBase(commit: string, baseTmp = tmpdir()): { ref: string; digest: string; commit: string } {
-  const resolved = execFileSync('git', ['rev-parse', commit], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+export function buildBase(
+  commit: string,
+  baseTmp = tmpdir(),
+): { ref: string; digest: string; commit: string } {
+  const resolved = execFileSync('git', ['rev-parse', commit], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  }).trim();
   const context = mkdtempSync(join(baseTmp, 'exam-base-'));
   try {
-    execFileSync('bash', ['-c', `git archive --format=tar ${resolved} | tar -xf - -C ${JSON.stringify(context)}`], {
-      cwd: REPO_ROOT,
-      stdio: 'ignore',
-    });
+    execFileSync(
+      'bash',
+      ['-c', `git archive --format=tar ${resolved} | tar -xf - -C ${JSON.stringify(context)}`],
+      {
+        cwd: REPO_ROOT,
+        stdio: 'ignore',
+      },
+    );
     writeFileSync(
       join(context, 'Dockerfile'),
       [
@@ -244,11 +262,22 @@ export function buildImage(family: RepoFamily, baseTag: string, baseTmp = tmpdir
   try {
     buildContext(family, context, baseTag);
     docker(['build', '--network', 'none', '-q', '-t', imageTag(family), context]);
-    const imageDigest = docker(['image', 'inspect', '--format', '{{.Id}}', imageTag(family)]).trim();
+    const imageDigest = docker([
+      'image',
+      'inspect',
+      '--format',
+      '{{.Id}}',
+      imageTag(family),
+    ]).trim();
     const size = Number(
       docker(['image', 'inspect', '--format', '{{.Size}}', imageTag(family)]).trim() || '0',
     );
-    return { familyId: family.id, contextDigest: contextDigest(family), imageDigest, sizeBytes: size };
+    return {
+      familyId: family.id,
+      contextDigest: contextDigest(family),
+      imageDigest,
+      sizeBytes: size,
+    };
   } finally {
     rmSync(context, { recursive: true, force: true });
   }

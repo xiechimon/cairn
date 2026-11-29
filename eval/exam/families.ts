@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { type ExamFamily, type RepoFamily, examFromFamilies } from '../harness/exam.js';
+import { type ExamFamily, examFromFamilies, type RepoFamily } from '../harness/exam.js';
 import { publicSubset } from '../harness/public-subset.js';
 
 // One exam, built only from real work: fixes this repository actually shipped,
@@ -10,6 +10,7 @@ import { publicSubset } from '../harness/public-subset.js';
 interface MinedFamily {
   id: string;
   surface: string;
+  subject: string;
   difficulty: 'easy' | 'medium' | 'hard';
   parentCommit: string;
   fixCommit: string;
@@ -34,32 +35,35 @@ const mined = readJson<MinedFile>('./real-families.json');
 const requests = readJson<Record<string, string>>('./requests.json');
 const subset = publicSubset.parse(readJson<unknown>('./public-subset.json'));
 
+const BLOCKED_FAMILY_RE =
+  /merge|security|authz|auth-off|redact|review-findings|token|webhook|cve|vulnerab/i;
+
 function repoFamilies(): RepoFamily[] {
-  return mined.families.map((family) => {
-    const request = requests[family.id];
-    if (request === undefined)
-      throw new Error(`eval: real family ${family.id} has no user-facing request in requests.json`);
-    return {
-      kind: 'repo',
-      id: family.id,
-      pool: 'dev',
-      surface: family.surface,
-      difficulty: family.difficulty,
-      request,
-      parentCommit: family.parentCommit,
-      fixCommit: family.fixCommit,
-      testFiles: family.testFiles,
-      preserveFiles: family.preserveFiles,
-      sourcePaths: family.sourcePaths,
-      testCommand: 'pnpm exec vitest run --maxWorkers=1 --reporter=dot',
-      proof: {
-        verifiedAt: mined.generatedAt,
-        baselineMs: family.baselineMs,
-        nopMs: family.nopMs,
-        oracleMs: family.oracleMs,
-      },
-    };
-  });
+  return mined.families
+    .filter((family) => !BLOCKED_FAMILY_RE.test(`${family.id} ${family.subject}`))
+    .map((family) => {
+      const request = requests[family.id] ?? '';
+      return {
+        kind: 'repo',
+        id: family.id,
+        pool: 'dev',
+        surface: family.surface,
+        difficulty: family.difficulty,
+        request,
+        parentCommit: family.parentCommit,
+        fixCommit: family.fixCommit,
+        testFiles: family.testFiles,
+        preserveFiles: family.preserveFiles,
+        sourcePaths: family.sourcePaths,
+        testCommand: 'pnpm exec vitest run --maxWorkers=1 --reporter=dot',
+        proof: {
+          verifiedAt: mined.generatedAt,
+          baselineMs: family.baselineMs,
+          nopMs: family.nopMs,
+          oracleMs: family.oracleMs,
+        },
+      };
+    });
 }
 
 function distinctSurfaces(families: RepoFamily[], count: number): RepoFamily[] {
@@ -87,7 +91,13 @@ export function assignPools(families: RepoFamily[]): RepoFamily[] {
   const screen = distinctSurfaces(sorted, 8);
   const screenIds = new Set(screen.map((family) => family.id));
   const rest = sorted.filter((family) => !screenIds.has(family.id));
-  const holdout = distinctSurfaces(rest, 12);
+  const surfaceCounts = new Map<string, number>();
+  for (const family of rest)
+    surfaceCounts.set(family.surface, (surfaceCounts.get(family.surface) ?? 0) + 1);
+  const holdout = distinctSurfaces(
+    rest.filter((family) => (surfaceCounts.get(family.surface) ?? 0) >= 2),
+    12,
+  );
   const holdoutIds = new Set(holdout.map((family) => family.id));
   const devPool = rest.filter((family) => !holdoutIds.has(family.id));
   const dev: RepoFamily[] = [];
@@ -148,6 +158,13 @@ function publicFamilies(): ExamFamily[] {
   return families;
 }
 
-export const EXAM_FAMILIES: ExamFamily[] = [...assignPools(repoFamilies()), ...publicFamilies()];
+export const EXAM_FAMILIES: ExamFamily[] = [
+  ...assignPools(repoFamilies()).map((family) => {
+    if (family.request.length < 10)
+      throw new Error(`eval: selected family ${family.id} has no user-facing request`);
+    return family;
+  }),
+  ...publicFamilies(),
+];
 
 export const EXAM = examFromFamilies(EXAM_FAMILIES);

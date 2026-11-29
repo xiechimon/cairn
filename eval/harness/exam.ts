@@ -223,7 +223,10 @@ export function staticIssues(exam: Exam): StaticIssue[] {
         issues.push({ familyId: family.id, issue: 'parent and fix are the same commit' });
       const overlap = family.testFiles.filter((path) => family.preserveFiles.includes(path));
       if (overlap.length > 0)
-        issues.push({ familyId: family.id, issue: `preserve file is also a hidden test: ${overlap[0]}` });
+        issues.push({
+          familyId: family.id,
+          issue: `preserve file is also a hidden test: ${overlap[0]}`,
+        });
       if (family.sourcePaths.some((path) => /\.test\.tsx?$/.test(path)))
         issues.push({ familyId: family.id, issue: 'a hidden test is listed as a source path' });
       try {
@@ -363,7 +366,8 @@ export async function runFamily(family: RepoFamily, baseTmp = tmpdir()): Promise
     materializeFamilyTree(family, fixedDir, 'fixed', true);
     const oracle = spawnShell(familyCommand(family, true, true), fixedDir);
     result.oracle = oracle.status === 0;
-    if (oracle.status !== 0) result.detail = `${oracle.stdout ?? ''}${oracle.stderr ?? ''}`.slice(-800);
+    if (oracle.status !== 0)
+      result.detail = `${oracle.stdout ?? ''}${oracle.stderr ?? ''}`.slice(-800);
     if (preserveParent.status !== 0)
       result.detail = `${preserveParent.stdout ?? ''}${preserveParent.stderr ?? ''}`.slice(-800);
     if (baseline.status === 0)
@@ -418,7 +422,7 @@ export function confirmationDraw(exam: Exam, round = 0): RepoFamily[] {
       return key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0;
     });
   if (dev.length < exam.preregistration.confirmationPairs) return dev;
-  const offset = (round * exam.preregistration.confirmationPairs) % dev.length;
+  const offset = (round * 17) % dev.length;
   return [...dev.slice(offset), ...dev.slice(0, offset)].slice(
     0,
     exam.preregistration.confirmationPairs,
