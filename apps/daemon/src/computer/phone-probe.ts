@@ -72,8 +72,15 @@ export function findAdb(env: NodeJS.ProcessEnv = process.env): string | null {
   return null;
 }
 
-export const ADB_INSTALL_HINT =
-  'Install Android platform-tools (brew install --cask android-platform-tools), then restart the Cairn runner';
+export function adbInstallHint(platform: string = process.platform): string {
+  if (platform === 'linux') {
+    return 'Install Android platform-tools (e.g. sudo apt install adb), then restart the Cairn runner';
+  }
+  if (platform === 'win32') {
+    return 'Install Android platform-tools (winget install Google.PlatformTools), then restart the Cairn runner';
+  }
+  return 'Install Android platform-tools (brew install --cask android-platform-tools), then restart the Cairn runner';
+}
 
 export interface AdbDeviceEntry {
   serial: string;

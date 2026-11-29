@@ -49,6 +49,7 @@ import { runSelfUpdateBootstrap } from './self-update-bootstrap.js';
 import { ensureDaemonShellEnv } from './shell-env.js';
 import { forgetMachine, loadDaemonJson, loadMachineJson, statePaths } from './state.js';
 import {
+  DAEMON_LOG_REDIRECTED_ENV,
   isAlive,
   runSupervisor,
   type SupervisorStart,
@@ -130,7 +131,10 @@ export async function runForeground(opts: StartOptions): Promise<void> {
     throw err;
   }
   const paths = statePaths(config.home, config.workspacesDir);
-  const logger = createDaemonLogger({ logFile: paths.daemonLog, stdout: true });
+  const logger = createDaemonLogger({
+    logFile: paths.daemonLog,
+    stdout: process.env[DAEMON_LOG_REDIRECTED_ENV] !== '1',
+  });
   ensurePrivateDir(paths.home);
   const lock = acquireRunnerLock(config.home);
   if (!lock.acquired) {

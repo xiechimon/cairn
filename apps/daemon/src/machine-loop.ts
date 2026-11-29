@@ -47,6 +47,7 @@ import {
   type AntigravityInstall,
   type AntigravityManaged,
   type AntigravityProbeOutcome,
+  antigravityInstallRoot,
   createAntigravityManaged,
 } from './backend/antigravity-managed.js';
 import { probeAntigravitySubscriptionModels } from './backend/antigravity-subscription-models.js';
@@ -221,6 +222,7 @@ export function nextBackoffMs(current: number, cap = CLAIM_BACKOFF_CAP_MS): numb
 export const PRESENCE_TIMEOUT_MS = 20_000;
 export const GOODBYE_TIMEOUT_MS = 2_000;
 const MANAGED_ENSURE_RETRY_MS = 5 * 60_000;
+const ANTIGRAVITY_ENSURE_RETRY_CAP_MS = 6 * 60 * 60_000;
 const ANTIGRAVITY_REPROBE_MS = 10 * 60_000;
 const ANTIGRAVITY_UPDATE_CHECK_MS = 60 * 60_000;
 export const DISPATCHER_RESET_FAILURE_THRESHOLD = 3;
@@ -625,7 +627,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   const antigravityManaged =
     opts.antigravityManaged ??
     createAntigravityManaged({
-      root: toolInstallRoot(paths.home, 'antigravity'),
+      root: antigravityInstallRoot(paths.home),
       protectedVersions: () => activeAntigravityVersions.keys(),
       log: (line) => logger.machine(line),
       fetchImpl: installFetch,
@@ -2114,6 +2116,8 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     }
   })();
 
+  const baseAntigravityRetryMs = opts.antigravityEnsureRetryMs ?? MANAGED_ENSURE_RETRY_MS;
+  let antigravityRetryDelayMs = baseAntigravityRetryMs;
   let antigravityRetryAt = 0;
   let antigravityReprobeAt = Date.now() + (opts.antigravityReprobeMs ?? ANTIGRAVITY_REPROBE_MS);
   let antigravityUpdateCheckAt =
@@ -2123,16 +2127,29 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     const now = Date.now();
     if (currentAg === null) {
       if (now >= antigravityRetryAt) {
-        antigravityRetryAt = now + (opts.antigravityEnsureRetryMs ?? MANAGED_ENSURE_RETRY_MS);
+        antigravityRetryAt = now + antigravityRetryDelayMs;
         void trackInstall(antigravityManaged.ensure())
           .then((install) => {
-            if (install === null) return;
+            if (install === null) {
+              antigravityRetryDelayMs = Math.min(
+                antigravityRetryDelayMs * 3,
+                ANTIGRAVITY_ENSURE_RETRY_CAP_MS,
+              );
+              antigravityRetryAt = Date.now() + antigravityRetryDelayMs;
+              return;
+            }
+            antigravityRetryDelayMs = baseAntigravityRetryMs;
             antigravityRetryAt = 0;
             antigravityUpdateCheckAt =
               Date.now() + (opts.antigravityUpdateCheckMs ?? ANTIGRAVITY_UPDATE_CHECK_MS);
             announcePresence();
           })
           .catch((error: unknown) => {
+            antigravityRetryDelayMs = Math.min(
+              antigravityRetryDelayMs * 3,
+              ANTIGRAVITY_ENSURE_RETRY_CAP_MS,
+            );
+            antigravityRetryAt = Date.now() + antigravityRetryDelayMs;
             logger.machine(
               `antigravity managed ensure failed: ${error instanceof Error ? error.message : String(error)}`,
             );
