@@ -83,6 +83,40 @@ test('a project link lands on that project conversation', async ({ page }) => {
   await expect(composer(page)).toBeVisible();
 });
 
+test('a project scheduled-tab link keeps the query and opens that project schedules', async ({
+  page,
+}) => {
+  await page.goto(`/app/project/${PROJECT_ID}?scenario=home-c&tab=scheduled`);
+  const panel = page.getByRole('complementary', { name: 'Tasks', exact: true });
+  await expect(panel.getByRole('tab', { name: 'Schedules' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  const url = new URL(page.url());
+  expect(url.pathname).toBe('/app');
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    scenario: 'home-c',
+    project: PROJECT_ID,
+    chat: '1',
+    pane: 'tasks',
+    tab: 'scheduled',
+  });
+  const rows = panel.locator('[data-slot="schedule-row"]');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'Sidebar status groups' })).toHaveCount(1);
+});
+
+test('an unknown project tab falls back to the conversation and is removed from the URL', async ({
+  page,
+}) => {
+  await page.goto(`/app/project/${PROJECT_ID}?scenario=home-c&tab=unknown`);
+  await expect(page).toHaveURL(new RegExp(`/app\\?scenario=home-c&project=${PROJECT_ID}&chat=1$`));
+  await expect(page).not.toHaveURL(/[?&]tab=/);
+  await expect(page.getByTestId('home-c').getByRole('heading', { level: 1 })).toHaveText('cairn');
+  await expect(composer(page)).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Tasks', exact: true })).toHaveCount(0);
+});
+
 test('an old project tasks link lands on that project conversation with the Tasks panel open', async ({
   page,
 }) => {

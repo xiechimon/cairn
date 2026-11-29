@@ -6,6 +6,8 @@ import { PANE_PARAM, TASKS_TAB_PARAM } from '../board/work-panel.js';
 export function ProjectHomeRedirect({ pane, tab }: { pane?: 'tasks'; tab?: 'scheduled' }) {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
+  const linkedTab = searchParams.get(TASKS_TAB_PARAM);
+  const resolvedTab = tab ?? (linkedTab === 'scheduled' ? 'scheduled' : undefined);
   const next = new URLSearchParams(searchParams);
   next.delete(THREAD_PARAM);
   next.delete(VIEW_PARAM);
@@ -16,8 +18,9 @@ export function ProjectHomeRedirect({ pane, tab }: { pane?: 'tasks'; tab?: 'sche
     next.set('chat', '1');
   }
   if (pane !== undefined) next.set(PANE_PARAM, pane);
+  else if (resolvedTab !== undefined) next.set(PANE_PARAM, 'tasks');
   else next.delete(PANE_PARAM);
-  if (tab !== undefined) next.set(TASKS_TAB_PARAM, tab);
+  if (resolvedTab !== undefined) next.set(TASKS_TAB_PARAM, resolvedTab);
   else next.delete(TASKS_TAB_PARAM);
   return <Navigate to={{ pathname: '/app', search: `?${next.toString()}` }} replace />;
 }
