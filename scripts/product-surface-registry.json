@@ -425,6 +425,11 @@
     },
     {
       "type": "setting",
+      "key": "chiefChannelOpenBodySchema.tz",
+      "userScenario": "Nothing to set: opening a project channel sends the browser's timezone, so the greeting and the first turn read Now in the user's local time."
+    },
+    {
+      "type": "setting",
       "key": "putTopModelsBodySchema.updatedAt",
       "userScenario": "Nothing to set: the Settings list sends the version it loaded with every save, so a model the Coordinator added in chat is never overwritten by a page that was already open."
     },
