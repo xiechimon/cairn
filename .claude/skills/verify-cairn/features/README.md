@@ -28,9 +28,9 @@ Change history: `../changelog/` holds one file per ticket (`<date>-<ticket>.md`,
 
 ## Baseline preconditions
 
-- Run `launch.mjs` first: the isolated stack is ready (by default web `http://127.0.0.1:5273/app`, api `http://127.0.0.1:8791`, a fresh scratch DB, seeds a single-user Owner, no auth).
+- Run `launch.mjs` first: the isolated stack is ready (web and api ports are in `<worktree>/.claude/verify-run/ports.json`, a fresh scratch DB, seeds a single-user Owner, no auth).
 - A fresh DB is guaranteed by every launch (the `api-key` probe depends on the empty state); re-verification = relaunch, not reusing an old DB. For cases with `fresh-stack` in the registry, `vp.mjs drive` refuses to run on a stack that has already driven another case (exit 2), suggesting `vp.mjs cleanup` then relaunch `vp.mjs launch`.
-- Ports occupied (8791/5273) -> another lane, switch `VERIFY_PORT`/`VERIFY_WEB_PORT`, do not kill.
+- A `VERIFY_PORT` / `VERIFY_WEB_PORT` pin is refused; the stack only serves the worktree that launched it, so never point one worktree's scripts at another's stack.
 - **When a worktree sits under `.claude/worktrees/`, changes made after launch are never served by vite**: `apps/web/vite.config.ts`'s `watch.ignored: ['**/.claude/**']` hits every file of such a worktree. After changing code, `vp.mjs cleanup` then `vp.mjs launch` first, otherwise you are driving the code as of launch time (#1402 negative control measured: a planted regression without relaunch, drive still PASSes).
 - Drive only after `doctor.mjs` fully PASSes.
 - Never drive an instance not started by this verification (the user dev stack on 8787/5173 is not touched even when running).

@@ -8,14 +8,15 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { spawnOwned } from '../../../../scripts/owned-process.mjs';
 
+import { requireStack } from './stack-record.mjs';
+
 const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
-const REPO = process.env.VERIFY_REPO_ROOT ?? SCRIPT_REPO;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(REPO, '.claude', 'verify-run');
-const ports = existsSync(join(RUN_DIR, 'ports.json'))
-  ? JSON.parse(readFileSync(join(RUN_DIR, 'ports.json'), 'utf8'))
-  : {};
-const SERVER = process.env.SERVER ?? `http://127.0.0.1:${ports.serverPort ?? 8791}`;
-const WEB = process.env.WEB ?? `http://127.0.0.1:${ports.webPort ?? 5273}`;
+const stack = requireStack({ scriptRoot: SCRIPT_REPO });
+const REPO = stack.root;
+const RUN_DIR = stack.runDir;
+const ports = stack.record;
+const SERVER = stack.api;
+const WEB = stack.web;
 const DB = process.env.DB ?? join(RUN_DIR, 'home', 'server', 'server.db');
 const STUB_VERSION = process.env.STUB_VERSION ?? '9.9.9-probe';
 const MACHINE_NAME = 'probe-1050';

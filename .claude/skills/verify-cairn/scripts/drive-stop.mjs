@@ -4,15 +4,15 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
-const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
-const REPO = process.env.VERIFY_REPO_ROOT ?? SCRIPT_REPO;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(REPO, '.claude/verify-run');
-const ports = existsSync(join(RUN_DIR, 'ports.json'))
-  ? JSON.parse(readFileSync(join(RUN_DIR, 'ports.json'), 'utf8'))
-  : {};
+import { requireStack } from './stack-record.mjs';
 
-const SERVER = `http://127.0.0.1:${ports.serverPort ?? ports.server ?? process.env.VERIFY_PORT ?? 8791}`;
-const WEB = `http://127.0.0.1:${ports.webPort ?? ports.web ?? process.env.VERIFY_WEB_PORT ?? 5273}`;
+const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const stack = requireStack({ scriptRoot: SCRIPT_REPO });
+const REPO = stack.root;
+const RUN_DIR = stack.runDir;
+const ports = stack.record;
+const SERVER = stack.api;
+const WEB = stack.web;
 const todoId = process.argv[2];
 if (!todoId) {
   process.stderr.write('usage: node drive-stop.mjs <todoId>\n');

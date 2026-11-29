@@ -4,12 +4,19 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
+import { assertRecordOwner, callerRoot, physicalPath, refusePortPin, runDirOf } from './stack-record.mjs';
 
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
-const ROOT = process.env.VERIFY_REPO_ROOT
-  ? resolve(process.env.VERIFY_REPO_ROOT)
-  : SCRIPT_ROOT;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(ROOT, '.claude', 'verify-run');
+let CALLER;
+try {
+  refusePortPin(process.env);
+  CALLER = callerRoot(SCRIPT_ROOT, process.env);
+} catch (err) {
+  console.error(err.message);
+  process.exit(1);
+}
+const ROOT = CALLER.root;
+const RUN_DIR = runDirOf(ROOT, process.env);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -158,6 +165,12 @@ async function main() {
   if (existsSync(portsFile)) {
     try {
       const stack = JSON.parse(readFileSync(portsFile, 'utf8'));
+      if (typeof stack.worktree === 'string' && physicalPath(stack.worktree) !== CALLER.worktree) {
+        console.error(
+          `${portsFile} belongs to worktree ${stack.worktree}, not ${CALLER.worktree}; refusing to clean another lane's stack`,
+        );
+        process.exit(1);
+      }
       pids.supervisor = stack.supervisorPid;
       pids.server = stack.serverPid;
       pids.web = stack.webPid;
@@ -173,15 +186,14 @@ async function main() {
     }
   }
 
-  const daemonPort =
-    serverPort ?? (process.env.VERIFY_PORT ? Number(process.env.VERIFY_PORT) : null);
+  const daemonPort = serverPort;
 
   if (pids.server == null && pids.web == null && !existsSync(RUN_DIR)) {
     if (daemonPort == null) {
       console.log('无栈可回收(运行目录不存在)');
       process.exit(0);
     }
-    console.log('栈运行目录不存在——仍按 VERIFY_PORT 钉选扫残留 daemon');
+    console.log('栈运行目录不存在——仍按记录里的端口钉选扫残留 daemon');
     await sweepDaemons(daemonPort);
     process.exit(0);
   }
@@ -198,7 +210,7 @@ async function main() {
     await sweepDaemons(daemonPort);
   } else {
     console.warn(
-      'daemon:无端口钉选(ports.json 无 serverPort 且未设 VERIFY_PORT),跳过残留扫描;手清残留必须带本栈 --server 端口标记,禁按 cli.ts start/tsx 裸形状杀',
+      'daemon:无端口钉选(ports.json 无 serverPort),跳过残留扫描;手清残留必须带本栈 --server 端口标记,禁按 cli.ts start/tsx 裸形状杀',
     );
   }
 

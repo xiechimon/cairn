@@ -5,22 +5,14 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
-const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
-const ROOT = process.env.VERIFY_REPO_ROOT
-  ? resolve(process.env.VERIFY_REPO_ROOT)
-  : SCRIPT_ROOT;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(ROOT, '.claude', 'verify-run');
+import { requireStack } from './stack-record.mjs';
 
-const portsFile = join(RUN_DIR, 'ports.json');
-let stack;
-try {
-  stack = JSON.parse(readFileSync(portsFile, 'utf8'));
-} catch {
-  console.error(`无栈：${portsFile} 不存在或损坏。先跑 launch.mjs`);
-  process.exit(1);
-}
-const API = `http://127.0.0.1:${stack.serverPort}`;
-const WEB = `http://127.0.0.1:${stack.webPort}`;
+const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
+const stack = requireStack({ scriptRoot: SCRIPT_ROOT });
+const ROOT = stack.root;
+const RUN_DIR = stack.runDir;
+const API = stack.api;
+const WEB = stack.web;
 const SKIP_BUILD = process.argv.includes('--skip-build');
 
 const RUNNING_ID = process.env.RUNNING_ID ?? null;

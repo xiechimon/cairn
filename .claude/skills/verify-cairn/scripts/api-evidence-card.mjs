@@ -8,32 +8,23 @@ import { chromium } from '@playwright/test';
 import { redactSecrets } from '../../../../scripts/ops/secret-redaction.mjs';
 import { requestsRow, requestsTable } from './api-card-table.mjs';
 
+import { requireStack } from './stack-record.mjs';
+
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
-const ROOT = process.env.VERIFY_REPO_ROOT ? resolve(process.env.VERIFY_REPO_ROOT) : SCRIPT_ROOT;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(ROOT, '.claude', 'verify-run');
+const stack = requireStack({ scriptRoot: SCRIPT_ROOT });
+const ROOT = stack.root;
+const RUN_DIR = stack.runDir;
 
 const args = process.argv.slice(2);
-const flagValue = (name) => {
-  const at = args.indexOf(name);
-  return at === -1 ? undefined : args[at + 1];
-};
-const specPath = args.find((arg, at) => !arg.startsWith('--') && args[at - 1] !== '--before-port');
+const specPath = args.find((arg) => !arg.startsWith('--'));
 if (specPath === undefined) {
-  console.error('usage: api-evidence-card.mjs <spec.json> [--before-port <port>]');
+  console.error('usage: api-evidence-card.mjs <spec.json>');
   process.exit(2);
 }
 const spec = JSON.parse(readFileSync(resolve(specPath), 'utf8'));
-const beforePort = flagValue('--before-port');
 
-let stack;
-try {
-  stack = JSON.parse(readFileSync(join(RUN_DIR, 'ports.json'), 'utf8'));
-} catch {
-  console.error(`no stack: ${join(RUN_DIR, 'ports.json')} is missing. Run vp.mjs launch first.`);
-  process.exit(1);
-}
-const stackBase = `http://127.0.0.1:${stack.serverPort}`;
-const beforeBase = beforePort === undefined ? undefined : `http://127.0.0.1:${beforePort}`;
+const stackBase = stack.api;
+const beforeBase = undefined;
 const DB_PATH = join(stack.homeDir, 'server', 'server.db');
 const EVIDENCE = process.env.VERIFY_EVIDENCE_DIR ?? join(SCRIPT_ROOT, '.claude', 'verify-evidence', `api-card-${Date.now()}`);
 mkdirSync(EVIDENCE, { recursive: true });
@@ -71,7 +62,7 @@ let failures = 0;
 for (const [index, step] of spec.steps.entries()) {
   const base = step.on === 'before' ? beforeBase : stackBase;
   if (base === undefined) {
-    console.log(`SKIP  ${step.clause}: no --before-port stack`);
+    console.log(`SKIP  ${step.clause}: no before stack (a verify stack serves only its own worktree)`);
     continue;
   }
   const path = step.path.replaceAll('{team}', await teamOf(base));

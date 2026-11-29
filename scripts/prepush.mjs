@@ -75,6 +75,7 @@ export const selfTests = [
   'scripts/regression-test-ledger.test.mjs',
   'scripts/prepush.test.mjs',
   'scripts/heavy-slots.test.mjs',
+  'scripts/verify-stack-isolation.test.mjs',
   'scripts/test-admission.test.mjs',
   'scripts/owned-process.test.mjs',
   'scripts/spawn-ownership.test.mjs',

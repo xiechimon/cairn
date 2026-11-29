@@ -36,4 +36,4 @@ Preconditions: `launch.mjs` already started the isolated stack (fresh DB; a work
 - The error-row classification consumes the structured `reason` code in the server 400 response (the vocabulary single source = shared `PROJECT_LOCAL_ERROR_REASONS`, since #386); the message copy is no longer the contract, the server changing error copy freely does not affect it - if the server validation throws a new code, the web classifies it as unclassified and passes the raw text through, the probe reds to remind alignment.
 - The none-form submit body carries no `kind`/`repoKind` - a repoKind of null/absent in the record both pass (`== null` judgment), do not tighten to strict undefined.
 - vite dev's first-load cold transform is slow, `gotoNew` waits up to 20s; if the page is not up, doctor first, do not rush to change assertions.
-- 8791/5273 are often held by another lane - change `VERIFY_PORT`/`VERIFY_WEB_PORT`, do not kill.
+- The stack's ports come from the worktree's `ports.json`; never pin a port, do not kill a listener.

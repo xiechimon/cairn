@@ -6,20 +6,17 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
+import { requireStack } from './stack-record.mjs';
+
 const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
-const REPO = process.env.VERIFY_REPO_ROOT ?? SCRIPT_REPO;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(REPO, '.claude/verify-run');
 const EXPECT = process.argv.includes('--expect=after') ? 'after' : 'before';
 const FOCUS = process.argv.includes('--focus=hunkless') ? 'hunkless' : 'all';
-const portsFile = join(RUN_DIR, 'ports.json');
-if (!existsSync(portsFile)) {
-  process.stderr.write('无栈：' + portsFile + ' 不存在。先跑 launch.mjs\n');
-  process.exit(1);
-}
-const stack = JSON.parse(readFileSync(portsFile, 'utf8'));
-const SERVER = 'http://127.0.0.1:' + (stack.serverPort ?? 8791);
-const WEB = 'http://127.0.0.1:' + (stack.webPort ?? 5273);
-const HOME_DIR = stack.homeDir ?? join(RUN_DIR, 'home');
+const stack = requireStack({ scriptRoot: SCRIPT_REPO });
+const REPO = stack.root;
+const RUN_DIR = stack.runDir;
+const SERVER = stack.api;
+const WEB = stack.web;
+const HOME_DIR = stack.homeDir;
 const DB_PATH = join(HOME_DIR, 'server', 'server.db');
 const require2 = createRequire(join(REPO, 'apps/server/package.json'));
 const ts = new Date().toISOString().replace(/[:.]/g, '-');

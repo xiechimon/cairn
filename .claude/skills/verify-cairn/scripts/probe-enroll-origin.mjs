@@ -1,15 +1,16 @@
 // Probe: the authorize URL the server mints for `cairn start` must serve the
 // web app — a newcomer who opens it has to see the authorize page, not a 404.
 // Red when the stack runs server+web on split origins without CAIRN_WEB_ORIGIN.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { requireStack } from './stack-record.mjs';
 
-const RUN_DIR =
-  process.env.VERIFY_RUN_DIR ??
-  join(process.env.VERIFY_REPO_ROOT ?? process.cwd(), '.claude', 'verify-run');
-const ports = JSON.parse(readFileSync(join(RUN_DIR, 'ports.json'), 'utf8'));
-const apiPort = ports.serverPort ?? Number(process.env.VERIFY_PORT ?? 8791);
-const API = `http://127.0.0.1:${apiPort}`;
+const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
+const stack = requireStack({ scriptRoot: SCRIPT_ROOT });
+const RUN_DIR = stack.runDir;
+const apiPort = stack.serverPort;
+const API = stack.api;
 
 const start = await fetch(`${API}/api/machine/enroll/start`, {
   method: 'POST',

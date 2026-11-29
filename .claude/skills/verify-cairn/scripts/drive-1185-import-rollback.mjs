@@ -12,11 +12,13 @@ if (expectOld === expectNew) {
   process.exit(2);
 }
 
+import { requireStack } from './stack-record.mjs';
+
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
-const ROOT = process.env.VERIFY_REPO_ROOT ? resolve(process.env.VERIFY_REPO_ROOT) : SCRIPT_ROOT;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(ROOT, '.claude', 'verify-run');
-const stack = JSON.parse(readFileSync(join(RUN_DIR, 'ports.json'), 'utf8'));
-const API = `http://127.0.0.1:${stack.serverPort}`;
+const stack = requireStack({ scriptRoot: SCRIPT_ROOT });
+const ROOT = stack.root;
+const RUN_DIR = stack.runDir;
+const API = stack.api;
 const HOME = stack.homeDir;
 const SKILLS = join(HOME, 'skills');
 const SERVER_DIR = join(HOME, 'server');

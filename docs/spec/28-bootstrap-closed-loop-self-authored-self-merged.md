@@ -91,7 +91,7 @@ Dependencies: P0 → {P1, P2, P5a} in parallel → P3 (depends on P2) → P4 (de
 - Each `features/*.md` gains "how the user gets there" (route, shortcut, which element to click) and the corresponding `drive` subcommand name — the other half of the video's feature map.
 - `archive <ticket> --from <evidence-dir>` copies the named directory under `.claude/verify-evidence/` into `docs/verify/<ticket>/` (copy only; refuse if the destination exists, ADR 0015); after commit and push, `links <ticket>` prints raw links pinned to SHAs (previously this step was done by hand; not listed in §2.2 but it was a break point in the evidence chain). Raw links only resolve after the commit is pushed, so copy and link-printing are two subcommands.
 - Add a static gate: any new script matching `drive-\d+` goes red (lifting "one script per ticket" from rung 5 to rung 2). **The existing drive scripts are not deleted** — ask the user before deleting code that "looks intentional" (CLAUDE.md).
-- **Failure modes**: subcommand behavior drifts from the old scripts; feature-map selectors go stale (check selectors against the running app); port collision with another lane (keep 8791/5273 and `VERIFY_*` overrides).
+- **Failure modes**: subcommand behavior drifts from the old scripts; feature-map selectors go stale (check selectors against the running app); two lanes' stacks collide (each launch allocates free ports and records them per worktree; every script reads that record).
 - **Acceptance**: a fresh session given only `vp.mjs --help` and the feature map end-to-end verifies 3 existing features and archives evidence; negative control: deliberately plant a regression and the CLI drive catches it.
 
 ### P2 · GitHub PR surface + merge reconciliation

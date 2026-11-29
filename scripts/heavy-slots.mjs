@@ -59,14 +59,6 @@ export const LIVE_STACK_POOL = {
   label: 'live-stack-slots',
 };
 
-export function liveStackPorts(slot, env = {}) {
-  const offset = Math.max(0, (Number.isInteger(slot) && slot > 0 ? slot : 1) - 1);
-  return {
-    serverPort: Number(env.VERIFY_PORT ?? 8791 + offset),
-    webPort: Number(env.VERIFY_WEB_PORT ?? 5273 + offset),
-  };
-}
-
 function cpuTotals(read = cpus) {
   let busy = 0;
   let total = 0;

@@ -6,12 +6,14 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
+import { requireStack } from './stack-record.mjs';
+
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
-const ROOT = process.env.VERIFY_REPO_ROOT ? resolve(process.env.VERIFY_REPO_ROOT) : SCRIPT_ROOT;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(ROOT, '.claude', 'verify-run');
-const stack = JSON.parse(readFileSync(join(RUN_DIR, 'ports.json'), 'utf8'));
-const API = `http://127.0.0.1:${stack.serverPort}`;
-const WEB = `http://127.0.0.1:${stack.webPort}`;
+const stack = requireStack({ scriptRoot: SCRIPT_ROOT });
+const ROOT = stack.root;
+const RUN_DIR = stack.runDir;
+const API = stack.api;
+const WEB = stack.web;
 const DB_PATH = join(stack.homeDir, 'server', 'server.db');
 const EVIDENCE =
   process.env.VERIFY_EVIDENCE_DIR ?? join(ROOT, '.claude', 'verify-evidence', 'paper-sidebar');

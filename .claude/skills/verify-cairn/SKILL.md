@@ -1,6 +1,6 @@
 ---
 name: verify-cairn
-description: Behavior verification for cairn - spin up an isolated live stack (server VERIFY_PORT 8791 + vite dev VERIFY_WEB_PORT 5273, independent CAIRN_HOME scratch), Playwright walks real user journeys (new task / create API key / search / theme), evidence (screenshots + API JSON + SQLite rows) available for review with optional repository archiving. Use when you must prove a feature really runs after a change and need reviewable evidence; fixture-surface regression goes through apps/web e2e (including the visual specs' geometric assertions), not this skill.
+description: Behavior verification for cairn - spin up an isolated live stack (server and vite dev on free ports allocated per worktree and recorded in its ports.json, independent CAIRN_HOME scratch), Playwright walks real user journeys (new task / create API key / search / theme), evidence (screenshots + API JSON + SQLite rows) available for review with optional repository archiving. Use when you must prove a feature really runs after a change and need reviewable evidence; fixture-surface regression goes through apps/web e2e (including the visual specs' geometric assertions), not this skill.
 ---
 
 # verify-cairn
@@ -43,28 +43,28 @@ The session that built the screen reviews its own pairs. The evidence limits abo
 
 ## Port and lane discipline (read first)
 
-The in-repo port fleet: **8787** server / **5173** vite / **8399** e2e. Occupants are live processes of another lane (often the user's own dev stack) and **must not be killed**. This skill defaults to `8791 + (slot - 1)` and `5273 + (slot - 1)` (`8791`/`5273` on slot 1, `8792`/`5274` on slot 2); if launch finds them taken, override with `VERIFY_PORT` / `VERIFY_WEB_PORT`, never touch anyone else's port. Check occupancy: `lsof -iTCP:8791 -sTCP:LISTEN`. Shared ports and worktree rules: `docs/ops/worktrees-and-ports.md`.
+The in-repo port fleet: **8787** server / **5173** vite / **8399** e2e. Occupants are live processes of another lane (often the user's own dev stack) and **must not be killed**. The verify stack never uses a fixed port: `launch.mjs` asks the operating system for two free loopback ports and writes them, with a per-stack identity token and the worktree path, into `<worktree>/.claude/verify-run/ports.json`. Every script reads that record; there is no `VERIFY_PORT` / `VERIFY_WEB_PORT` override and no default port to fall back to. A script pointed at another worktree's record, or at a listener whose stack id differs, exits 1 before sending a request. Check a listener only to diagnose: `lsof -iTCP:<port> -sTCP:LISTEN`. Shared ports and worktree rules: `docs/ops/worktrees-and-ports.md`.
 
 **Worktree lane**: a worktree checkout carries its own copy of this skill.
 
-- Start the stack with `VERIFY_REPO_ROOT=<worktree absolute path>` (the worktree needs `pnpm install`).
+- Start the stack with the worktree's own `launch.mjs`; `VERIFY_REPO_ROOT`, when set, must name that same worktree (the worktree needs `pnpm install`).
 - Run the scripts **from the worktree path** (`node <worktree>/.claude/skills/verify-cairn/scripts/...`). Running the main checkout's scripts verifies new code with old probes and fails confusingly (for example a 30s timeout at `fill`, not a parse error).
 - **Re-launch after changing code**: vite ignores `**/.claude/**` (`apps/web/vite.config.ts`), which covers worktrees under `.claude/worktrees/`, so edits made while the stack runs do not take effect and you would drive the old code.
 - `VERIFY_REPO_ROOT` controls the stack and runtime state; evidence defaults to the main checkout so it survives worktree cleanup. Report the results; do not commit them.
 
-Env contract (all scripts agree): `VERIFY_REPO_ROOT` / `VERIFY_RUN_DIR` (default `<repo>/.claude/verify-run/`) / `VERIFY_PORT` / `VERIFY_WEB_PORT` / `VERIFY_EVIDENCE_DIR`.
+Env contract (all scripts agree): `VERIFY_REPO_ROOT` (must equal the worktree the script lives in) / `VERIFY_RUN_DIR` (default `<repo>/.claude/verify-run/`) / `VERIFY_EVIDENCE_DIR`. `VERIFY_PORT` and `VERIFY_WEB_PORT` are refused: ports come only from the launch record.
 
 ## Launch
 
 ```sh
 node .claude/skills/verify-cairn/scripts/launch.mjs
-# worktree lane: VERIFY_REPO_ROOT=<worktree> node <worktree>/.claude/skills/verify-cairn/scripts/launch.mjs
-# other ports:   VERIFY_PORT=8792 VERIFY_WEB_PORT=5274 node <same as above>
+# worktree lane: run the worktree's own script
+node <worktree>/.claude/skills/verify-cairn/scripts/launch.mjs
 ```
 
 - Run it as a background task (Claude Code `run_in_background`); it prints `verify stack ready` and then stays in the foreground as the stack's supervisor. Harnesses without background tasks: run `launch.mjs &`, the drives and `cleanup.mjs` in one command; the stack goes down when that shell exits.
 - It starts the server (`pnpm exec tsx src/index.ts`, no watch) and vite dev (`--strictPort`) through `scripts/owned-process.mjs`. Stopping the task, ending the session, `vp.mjs cleanup`, or either process exiting takes the whole stack down.
-- Before starting, `launch.mjs` waits for a shared live-stack slot (`CAIRN_LIVE_STACK_SLOTS`, default `max(1, floor(cores/4))`, under the shared `CAIRN_HEAVY_SLOTS_DIR`) and assigns slot-scoped ports (`8791 + (slot - 1)` / `5273 + (slot - 1)`); while queued it names each holder's lane, pid, command and age, and repeats that line every 30 s. A stack with no connection for `VERIFY_IDLE_TIMEOUT_MS` (default 5 min, `0` disables) stops itself, and a stack alive for `VERIFY_MAX_AGE_MS` (default 15 min, `0` disables) stops itself and removes `ports.json` so a forgotten stack cannot hold the slot.
+- Before starting, `launch.mjs` waits for a shared live-stack slot (`CAIRN_LIVE_STACK_SLOTS`, default `max(1, floor(cores/4))`, under the shared `CAIRN_HEAVY_SLOTS_DIR`), then asks the OS for a free server port and a free web port; the slot limits concurrency but no longer chooses ports. It records `stackId`, `worktree`, `serverPort`, `webPort` and `runDir` in `ports.json` and exports `CAIRN_VERIFY_STACK_ID` to both processes, so a later script can prove the listener is its own stack. While queued it names each holder's lane, pid, command and age, and repeats that line every 30 s. A stack with no connection for `VERIFY_IDLE_TIMEOUT_MS` (default 5 min, `0` disables) stops itself, and a stack alive for `VERIFY_MAX_AGE_MS` (default 15 min, `0` disables) stops itself and removes `ports.json` so a forgotten stack cannot hold the slot.
 - **Every launch clears the run directory, so every launch has a fresh DB** (first boot seeds one owner; no login needed).
 - **Run `cleanup.mjs` before re-launching.** Launch refuses when ports are taken or a recorded stack is still alive; if an old stack still holds the ports, probes drive the old stack's DB and "fresh DB" assertions silently mix in the previous round.
 - Readiness: `GET /api/user/me` 200 and `GET /app` 200; on timeout it prints both log tails and stops its own processes.
@@ -96,7 +96,7 @@ Core probes (`scripts/drive.mjs <probe>`, each a real user journey with assertio
 `vp.mjs` rules that change what you do:
 
 - `launch`, `doctor`, `cleanup` pass through to the same-named scripts. `capture </app/route> [--name <label>] [--wait <ms>] [--video]` screenshots a page and records console errors and failed requests. `archive <ticket> --from <dir>` and `links <ticket>` are described under "Optional evidence archive".
-- A case needing the stack runs doctor first and takes `VERIFY_PORT` / `VERIFY_WEB_PORT` from the run directory's `ports.json`; it refuses when the environment sets different ports.
+- A case needing the stack runs doctor first and takes `serverPort` / `webPort` from the run directory's `ports.json`; a `VERIFY_PORT` or `VERIFY_WEB_PORT` pin is refused, and a record from another worktree is refused.
 - `--force` is required for a `stale` or `host-bound` case and for cases needing `real-llm`, `github` or `rewrites-evidence`. The refusal lists every reason at once.
 - A `fresh-stack` case (for example `api-keys create`) runs only on a stack not yet driven since launch; otherwise `vp.mjs cleanup` then `vp.mjs launch`.
 - An `own-stack` case (glass journeys, `github-emulator pr-watch`) starts its own stack and is refused while the run directory has one, even with `--force`; run `vp.mjs cleanup` first.
@@ -105,7 +105,7 @@ Core probes (`scripts/drive.mjs <probe>`, each a real user journey with assertio
 - Evidence output inside `docs/verify/` is refused (also for `capture`, and across every `git worktree list` entry); committed evidence is only ever added through `vp.mjs archive`.
 - `--dry-run` prints the command without running it. New drivers are registered in `vp-registry.json` first and named by feature, not by ticket; `scripts/vp-registry-gate.mjs` (run by `scripts/vp-selftest.mjs` in CI) enforces this.
 
-**Real daemon + stub LLM cases** (list them with `vp.mjs list`) need a stub LLM (`scripts/stub-llm-verify.mjs`), a seed (`scripts/setup-review-seed.mjs` or its variants) and a real daemon: `cd apps/daemon && pnpm exec tsx src/cli.ts start --foreground --server http://127.0.0.1:<VERIFY_PORT>`. **Write `--server` explicitly on the command line**: cleanup reclaims residual daemons by that marker, and the env-only form cannot be reclaimed safely. Other setup gotchas (proxy variables unset, `CAIRN_HOME` passthrough, `CAIRN_DEV_SERVER_PORT`) are in `features/stop-button.md` (Gotchas; not re-checked).
+**Real daemon + stub LLM cases** (list them with `vp.mjs list`) need a stub LLM (`scripts/stub-llm-verify.mjs`), a seed (`scripts/setup-review-seed.mjs` or its variants) and a real daemon: `cd apps/daemon && pnpm exec tsx src/cli.ts start --foreground --server http://127.0.0.1:<serverPort from the worktree's ports.json>`. **Write `--server` explicitly on the command line**: cleanup reclaims residual daemons by that marker, and the env-only form cannot be reclaimed safely. Other setup gotchas (proxy variables unset, `CAIRN_HOME` passthrough, `CAIRN_DEV_SERVER_PORT`) are in `features/stop-button.md` (Gotchas; not re-checked).
 
 GitHub-facing PR evidence: `features/github-emulator.md` and `vp.mjs drive github-emulator pr-watch` (real PR-watch poller over HTTP, no GitHub credentials).
 
@@ -170,7 +170,7 @@ The compiled-CSS and shared-schema rows are partly automated (CI runs the snapsh
 node .claude/skills/verify-cairn/scripts/cleanup.mjs
 ```
 
-SIGTERMs the supervisor recorded in `ports.json`, then, for stacks started without a supervisor, kills the pid-file groups (SIGTERM, 6s grace, SIGKILL) after checking the command line contains `tsx`, `vite` or `pnpm`; deletes `VERIFY_RUN_DIR` (scratch home and logs); leaves evidence. It also reclaims residual daemons that launch or probe failures left outside the pid files, matched by the dual marker `cli.ts start` + this stack's `--server http://127.0.0.1:<VERIFY_PORT>`; with no port pin it refuses to sweep and says so. The user's dev stack (8787/5173) and the e2e lane are unaffected.
+SIGTERMs the supervisor recorded in `ports.json`, then, for stacks started without a supervisor, kills the pid-file groups (SIGTERM, 6s grace, SIGKILL) after checking the command line contains `tsx`, `vite` or `pnpm`; deletes `VERIFY_RUN_DIR` (scratch home and logs); leaves evidence. It refuses a run directory whose record belongs to another worktree. It also reclaims residual daemons that launch or probe failures left outside the pid files, matched by the dual marker `cli.ts start` + this stack's recorded `--server http://127.0.0.1:<serverPort>`; with no recorded port it refuses to sweep and says so. The user's dev stack (8787/5173) and the e2e lane are unaffected.
 
 **Hard rule: only kill processes recorded in your own pid files or matched by your own port pin; never kill by process-name shape** (`cli.ts start`, `tsx`, `ps | grep | kill`). The user's main-checkout dev daemon has exactly that shape (`tsx src/cli.ts start -f`); a lane that killed by it once took the user's dev daemon down with no trace in the logs.
 
@@ -188,4 +188,4 @@ SIGTERMs the supervisor recorded in `ports.json`, then, for stacks started witho
 ## When not to use this skill
 
 - Visual regression and fixture-face regression (`?scenario=`, `E2E_PORT` 8399) go through `apps/web` playwright e2e; the visual specs' computed-style assertions pin geometry. During development run only the relevant specs.
-- A quick API check: `curl http://127.0.0.1:<VERIFY_PORT>/api/...`, no browser needed.
+- A quick API check: read `serverPort` from `<worktree>/.claude/verify-run/ports.json`, then `curl http://127.0.0.1:<serverPort>/api/...`, no browser needed.

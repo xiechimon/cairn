@@ -18,6 +18,14 @@ import { fileURLToPath } from 'node:url';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { chromium } from '@playwright/test';
 import { isRecordingPath, RECORDING_MAX_BYTES } from '../../../../packages/shared/src/records/recording-trigger.ts';
+import {
+  assertRecordOwner,
+  callerRoot,
+  refusePortPin,
+  requireStack,
+  runDirOf,
+  readStackRecord,
+} from './stack-record.mjs';
 
 const SKILL_DIR = fileURLToPath(new URL('..', import.meta.url));
 const SCRIPTS_DIR = join(SKILL_DIR, 'scripts');
@@ -27,9 +35,8 @@ for (const key of ['VERIFY_REPO_ROOT', 'VERIFY_RUN_DIR', 'VERIFY_EVIDENCE_DIR'])
   if (process.env[key]) process.env[key] = resolve(process.env[key]);
   else delete process.env[key];
 }
-for (const key of ['VERIFY_PORT', 'VERIFY_WEB_PORT']) if (!process.env[key]) delete process.env[key];
 const ROOT = process.env.VERIFY_REPO_ROOT ?? SCRIPT_ROOT;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(ROOT, '.claude', 'verify-run');
+const RUN_DIR = runDirOf(ROOT, process.env);
 const MAIN_ROOT = mainCheckout(SCRIPT_ROOT);
 
 const EVIDENCE_ROOT = join(MAIN_ROOT, '.claude', 'verify-evidence');
@@ -62,7 +69,9 @@ const USAGE = `verify-cairn: node .claude/skills/verify-cairn/scripts/vp.mjs <co
                                  names required arguments needs one; arguments after -- replace the
                                  defaults they name (same option before '=', same probe name), the
                                  rest stay; a case that needs the
-                                 stack gets VERIFY_PORT / VERIFY_WEB_PORT from the stack's ports.json;
+                                 stack gets the server and web ports from the stack record in VERIFY_RUN_DIR
+                                  (launch.mjs allocates free ports per worktree); a VERIFY_PORT /
+                                  VERIFY_WEB_PORT pin is refused;
                                  without VERIFY_EVIDENCE_DIR the case writes to a new
                                  .claude/verify-evidence/<time>-<feature>-<case>/ in the main checkout,
                                  created once doctor passes (a probe with its own output option gets
@@ -98,12 +107,15 @@ function firstLine(err) {
 }
 
 function readStack() {
-  const file = join(RUN_DIR, 'ports.json');
-  if (!existsSync(file)) return undefined;
   try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    return fail(`vp: ${file} is not valid JSON; run vp.mjs cleanup, then vp.mjs launch`, 1);
+    const { root } = callerRoot(SCRIPT_ROOT);
+    const runDir = runDirOf(root);
+    const record = readStackRecord(runDir);
+    if (record === undefined) return undefined;
+    assertRecordOwner(record, { root, runDir });
+    return { ...record, root, runDir };
+  } catch (err) {
+    return fail(`vp: ${err.message}`, 1);
   }
 }
 
@@ -304,20 +316,22 @@ function driveCommand(argv) {
   const doctorFirst = c.needs.includes('stack');
 
   process.env.VERIFY_RUN_DIR = RUN_DIR;
-
-  const stack = doctorFirst ? readStack() : undefined;
-  if (stack !== undefined) {
-    for (const [key, port] of [
-      ['VERIFY_PORT', stack.serverPort],
-      ['VERIFY_WEB_PORT', stack.webPort],
-    ]) {
-      if (port === undefined) continue;
-      if (process.env[key] !== undefined && process.env[key] !== String(port)) {
-        fail(`${key}=${process.env[key]}, but the stack in ${RUN_DIR} runs on ${port}; unset ${key} or point VERIFY_RUN_DIR at that stack.`);
-      }
-      process.env[key] = String(port);
-    }
+  try {
+    refusePortPin(process.env);
+    callerRoot(SCRIPT_ROOT);
+  } catch (err) {
+    fail(`vp: ${err.message}`, 2);
   }
+
+  const stack = doctorFirst
+    ? (() => {
+        try {
+          return requireStack({ scriptRoot: SCRIPT_ROOT, live: false });
+        } catch (err) {
+          return fail(`vp: ${err.message}`, 1);
+        }
+      })()
+    : undefined;
 
   const flagAt = args.indexOf(evidence.flag);
 
@@ -341,8 +355,8 @@ function driveCommand(argv) {
     if (evidence.writes !== undefined) console.log(`    writes its evidence itself: ${evidence.writes}`);
     if (given !== undefined) console.log(`    evidence ${given} (given with ${evidence.flag})`);
     if (planned !== undefined) console.log(`    ${envName}=${planned}`);
-    for (const key of ['VERIFY_PORT', 'VERIFY_WEB_PORT']) {
-      if (stack !== undefined && process.env[key]) console.log(`    ${key}=${process.env[key]}`);
+    if (stack !== undefined) {
+      console.log(`    stack ${stack.serverPort}/${stack.webPort} from ${stack.runDir}`);
     }
     console.log(`    VERIFY_RUN_DIR=${process.env.VERIFY_RUN_DIR ?? ''}`);
     return 0;

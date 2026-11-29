@@ -32,4 +32,4 @@ Preconditions: `launch.mjs` has the isolated stack up (fresh DB); all proxy env 
 - The callback landing branches by state kind: the connection family -> `/app/project/new`, the provider family (#231) -> `/app/resources/providers`; a state not in the registry (kind undecidable) defaults to the providers page. Verify the landing with a server test, do not hand-craft a state on live.
 - The picker list has live data only when the github_connection row holds a real token (after the disconnect-face verification, return to unconnected); on a no-credential stack `GET /api/github/repos` can only verify the 404 face.
 - The fixture surface (scenario=github-picker) behavior is pinned in `apps/web/e2e/project-new-github.spec.ts` (15 cases), the live probe does not repeat it.
-- 8791/5273 is often held by another lane — switch `VERIFY_PORT`/`VERIFY_WEB_PORT`, do not kill.
+- The stack's ports come from the worktree's `ports.json`; a pinned port is refused, never kill a listener.

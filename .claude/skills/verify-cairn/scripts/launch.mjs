@@ -1,22 +1,37 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   acquireSlot,
   leaseEnv,
   LIVE_STACK_POOL,
-  liveStackPorts,
 } from '../../../../scripts/heavy-slots.mjs';
 import { spawnOwned } from '../../../../scripts/owned-process.mjs';
+import {
+  allocateStackPorts,
+  callerRoot,
+  physicalPath,
+  refusePortPin,
+  runDirOf,
+  STACK_ID_ENV,
+} from './stack-record.mjs';
 
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
-const ROOT = process.env.VERIFY_REPO_ROOT
-  ? resolve(process.env.VERIFY_REPO_ROOT)
-  : SCRIPT_ROOT;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(ROOT, '.claude', 'verify-run');
+let CALLER;
+try {
+  refusePortPin(process.env);
+  CALLER = callerRoot(SCRIPT_ROOT, process.env);
+} catch (err) {
+  console.error(err.message);
+  process.exit(1);
+}
+const ROOT = CALLER.root;
+const WORKTREE = CALLER.worktree;
+const RUN_DIR = runDirOf(ROOT, process.env);
 const HOME_DIR = join(RUN_DIR, 'home');
 const SKILLS_DIR = join(HOME_DIR, 'skills');
 const rawIdleMs = Number(process.env.VERIFY_IDLE_TIMEOUT_MS ?? '300000');
@@ -91,6 +106,12 @@ async function main() {
   if (existsSync(portsFile)) {
     try {
       const prev = JSON.parse(readFileSync(portsFile, 'utf8'));
+      if (typeof prev.worktree === 'string' && physicalPath(prev.worktree) !== WORKTREE) {
+        console.error(
+          `${portsFile} belongs to worktree ${prev.worktree}, not ${WORKTREE}; refusing to replace another lane's record`,
+        );
+        process.exit(1);
+      }
       const live = [prev.supervisorPid, prev.serverPid].find((pid) => pid != null && groupAlive(pid));
       if (live !== undefined) {
         console.error(`a stack is already running (pid ${live}, ports.json in ${RUN_DIR})`);
@@ -104,16 +125,26 @@ async function main() {
 
   const lease = await acquireSlot({ pool: LIVE_STACK_POOL });
   if (lease !== null) Object.assign(process.env, leaseEnv(lease));
-  const { serverPort: SERVER_PORT, webPort: WEB_PORT } = liveStackPorts(lease?.slot, process.env);
+  const stackId = randomUUID();
+  let SERVER_PORT;
+  let WEB_PORT;
+  try {
+    ({ serverPort: SERVER_PORT, webPort: WEB_PORT } = await allocateStackPorts());
+  } catch (err) {
+    console.error(`could not allocate free verify-stack ports: ${err?.message ?? err}`);
+    process.exit(1);
+  }
 
   if (!(await portFree(SERVER_PORT))) {
-    console.error(`VERIFY_PORT ${SERVER_PORT} 被占——别的 lane?不能杀,换端口重试:`);
-    console.error(`  VERIFY_PORT=<别的> VERIFY_WEB_PORT=<别的> node ${process.argv[1]}`);
-    console.error(`  查占用:lsof -iTCP:${SERVER_PORT} -sTCP:LISTEN`);
+    console.error(
+      `the OS offered port ${SERVER_PORT} but it was taken before the server bound it; rerun launch`,
+    );
     process.exit(1);
   }
   if (!(await portFree(WEB_PORT))) {
-    console.error(`VERIFY_WEB_PORT ${WEB_PORT} 被占——同上,换端口重试`);
+    console.error(
+      `the OS offered port ${WEB_PORT} but it was taken before vite bound it; rerun launch`,
+    );
     process.exit(1);
   }
 
@@ -132,6 +163,7 @@ async function main() {
       CAIRN_SKILLS_DIR: SKILLS_DIR,
       CAIRN_AUTH: 'off',
       CAIRN_WEB_ORIGIN: `http://127.0.0.1:${WEB_PORT}`,
+      [STACK_ID_ENV]: stackId,
     },
     stdio: ['ignore', serverLog, serverLog],
   });
@@ -151,7 +183,11 @@ async function main() {
     {
       name: 'verify-web',
       cwd: join(ROOT, 'apps', 'web'),
-      env: { ...process.env, CAIRN_DEV_SERVER_PORT: String(SERVER_PORT) },
+      env: {
+        ...process.env,
+        CAIRN_DEV_SERVER_PORT: String(SERVER_PORT),
+        [STACK_ID_ENV]: stackId,
+      },
       stdio: ['ignore', webLog, webLog],
     },
   );
@@ -215,7 +251,10 @@ async function main() {
     join(RUN_DIR, 'ports.json'),
     JSON.stringify(
       {
+        stackId,
+        worktree: WORKTREE,
         root: ROOT,
+        runDir: RUN_DIR,
         serverPort: SERVER_PORT,
         webPort: WEB_PORT,
         homeDir: HOME_DIR,
@@ -231,8 +270,10 @@ async function main() {
   );
 
   console.log('verify stack ready');
+  console.log(`  worktree       ${ROOT}`);
   console.log(`  web(驱动入口)  http://127.0.0.1:${WEB_PORT}/app`);
   console.log(`  api(server)     http://127.0.0.1:${SERVER_PORT}`);
+  console.log(`  stack id       ${stackId}`);
   console.log(`  CAIRN_HOME     ${HOME_DIR}(全新库,seed 用户 Owner)`);
   console.log(`  技能目录        ${SKILLS_DIR}(scratch,空集起步;放技能见 features/skills-page.md)`);
   console.log(`  运行态          ${RUN_DIR}`);

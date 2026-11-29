@@ -28,7 +28,7 @@ Preconditions:
 }
 ```
 
-- `{team}` becomes the first team id. A step with `"on": "before"` needs `--before-port <port>`, the port of a second stack running the code without the change (launch it from a checkout of the base commit with `VERIFY_PORT` set and its own run directory); without the option the step is skipped and the card has no Before row.
+- `{team}` becomes the first team id. A step with `"on": "before"` is skipped: a verify stack only serves the worktree that launched it, so this card reads the caller's own stack and prints no Before row.
 - `sql` is a read-only query; its rows are compared before and after the request. A missing table prints `table absent`.
 - `expectStatus` turns the `ok` column into `yes` or `NO`; any `NO` makes the drive fail.
 

@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { hostname, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { requireStack } from '../../.claude/skills/verify-cairn/scripts/stack-record.mjs';
 import { redactError, redactReport, redactSecrets } from './secret-redaction.mjs';
 
 export { redactReport } from './secret-redaction.mjs';
@@ -1367,9 +1368,13 @@ export async function createTargetClient(
       `No local stack found (${portsFile} missing); run vp.mjs launch or pass --own-stack`,
     );
   }
-  const stack = JSON.parse(readFileSync(portsFile, 'utf8'));
-  const baseUrl = `http://127.0.0.1:${stack.serverPort}`;
-  const dbPath = join(stack.homeDir ?? join(runDir, 'home'), 'server', 'server.db');
+  const stack = requireStack({
+    scriptRoot: repoRoot,
+    env: { ...env, VERIFY_RUN_DIR: runDir },
+    live: false,
+  });
+  const baseUrl = stack.api;
+  const dbPath = join(stack.homeDir, 'server', 'server.db');
 
   return {
     target: 'local',

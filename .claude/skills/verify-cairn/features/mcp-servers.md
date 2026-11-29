@@ -32,7 +32,7 @@ Preconditions:
 2. Carry the env at launch (the server process passes `{...process.env}` through):
    ```sh
    CAIRN_MCP_CONFIG=/tmp/verify-claude-368.json VERIFY_REPO_ROOT=<worktree> \
-     VERIFY_PORT=<port> VERIFY_WEB_PORT=<port> node .claude/skills/verify-cairn/scripts/launch.mjs
+     node .claude/skills/verify-cairn/scripts/launch.mjs
    ```
 3. The custom probe:
    ```sh

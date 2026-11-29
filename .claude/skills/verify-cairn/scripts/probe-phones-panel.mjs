@@ -6,12 +6,14 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
+import { requireStack } from './stack-record.mjs';
+
 const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
-const REPO = process.env.VERIFY_REPO_ROOT ?? SCRIPT_REPO;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(REPO, '.claude/verify-run');
-const stack = JSON.parse(readFileSync(join(RUN_DIR, 'ports.json'), 'utf8'));
-const WEB = `http://127.0.0.1:${stack.webPort ?? process.env.VERIFY_WEB_PORT ?? 5273}`;
-const DB_PATH = join(stack.homeDir ?? join(RUN_DIR, 'home'), 'server', 'server.db');
+const stack = requireStack({ scriptRoot: SCRIPT_REPO });
+const REPO = stack.root;
+const RUN_DIR = stack.runDir;
+const WEB = stack.web;
+const DB_PATH = join(stack.homeDir, 'server', 'server.db');
 const EVIDENCE = process.env.VERIFY_EVIDENCE_DIR ?? join(REPO, '.claude/verify-evidence/phones-panel');
 mkdirSync(EVIDENCE, { recursive: true });
 

@@ -5,12 +5,12 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
+import { requireStack } from './stack-record.mjs';
 
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
-const ROOT = process.env.VERIFY_REPO_ROOT
-  ? resolve(process.env.VERIFY_REPO_ROOT)
-  : SCRIPT_ROOT;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(ROOT, '.claude', 'verify-run');
+const stack = requireStack({ scriptRoot: SCRIPT_ROOT });
+const ROOT = stack.root;
+const RUN_DIR = stack.runDir;
 
 const PROBES = ['board', 'new-task', 'api-key', 'search', 'theme'];
 const probe = process.argv[2];
@@ -19,16 +19,8 @@ if (!PROBES.includes(probe)) {
   process.exit(2);
 }
 
-const portsFile = join(RUN_DIR, 'ports.json');
-let stack;
-try {
-  stack = JSON.parse(readFileSync(portsFile, 'utf8'));
-} catch {
-  console.error(`无栈:${portsFile} 不存在或损坏。先跑 launch.mjs`);
-  process.exit(1);
-}
-const API = `http://127.0.0.1:${stack.serverPort}`;
-const WEB = `http://127.0.0.1:${stack.webPort}`;
+const API = stack.api;
+const WEB = stack.web;
 const DB_PATH = join(stack.homeDir, 'server', 'server.db');
 
 const now = new Date();

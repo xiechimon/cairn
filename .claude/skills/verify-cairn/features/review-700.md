@@ -28,7 +28,7 @@ VERIFY_REPO_ROOT=<worktree> STUB_LLM_URL=http://127.0.0.1:8921/v1 \
 cd <worktree>/apps/daemon && env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
   -u all_proxy -u ALL_PROXY CAIRN_HOME=/tmp/cairn-review700-daemon-home \
   node ../../scripts/owned-process.mjs --name review-700-daemon -- corepack pnpm exec tsx src/cli.ts start --foreground \
-  --server http://127.0.0.1:8791 --api-key <the seed's apiKeyPlain> \
+  --server http://127.0.0.1:<serverPort> --api-key <the seed's apiKeyPlain> \
   --team <the seed's teamId> --name review-700-mbp
 # Wait until GET /api/teams/<teamId>/machines shows online:true
 # 5. Probe

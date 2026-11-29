@@ -7,14 +7,15 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { spiralAvatarUrl } from '../../../../apps/web/src/lib/spiral-avatar.ts';
 
+import { requireStack } from './stack-record.mjs';
+
 const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
-const REPO = process.env.VERIFY_REPO_ROOT ?? SCRIPT_REPO;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(REPO, '.claude/verify-run');
-const ports = existsSync(join(RUN_DIR, 'ports.json'))
-  ? JSON.parse(readFileSync(join(RUN_DIR, 'ports.json'), 'utf8'))
-  : {};
-const SERVER = `http://127.0.0.1:${ports.serverPort ?? process.env.VERIFY_PORT ?? 8791}`;
-const WEB = `http://127.0.0.1:${ports.webPort ?? process.env.VERIFY_WEB_PORT ?? 5273}`;
+const stack = requireStack({ scriptRoot: SCRIPT_REPO });
+const REPO = stack.root;
+const RUN_DIR = stack.runDir;
+const ports = stack.record;
+const SERVER = stack.api;
+const WEB = stack.web;
 const DB_PATH = join(RUN_DIR, 'home/server/server.db');
 const ts = new Date().toISOString().replace(/[:.]/g, '-');
 const EVIDENCE =

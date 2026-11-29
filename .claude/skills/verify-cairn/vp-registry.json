@@ -15,7 +15,11 @@
     },
     "launch.mjs": {
       "kind": "infra",
-      "purpose": "Starts an isolated verify stack: the server on 8791 and vite on 5273, with a scratch CAIRN_HOME and skills dir. It writes pid files and ports.json."
+      "purpose": "Starts an isolated verify stack: free server and vite ports recorded, with a scratch CAIRN_HOME and skills dir. It writes pid files, ports.json, a stack id and the worktree path."
+    },
+    "stack-record.mjs": {
+      "kind": "infra",
+      "purpose": "Reads the worktree's ports.json, refuses a pinned or foreign stack before any request, verifies the live listener's stack id, and allocates free ports at launch."
     },
     "setup-branch-sync-seed.mjs": {
       "kind": "seed",
@@ -169,7 +173,7 @@
           ],
           "status": "current",
           "purpose": "Runs a spec of HTTP steps against the isolated stack, reads SQLite rows before and after each step read-only, and writes the transcript, a screenshot of it, live JSON screenshots and the Requests table for the PR evidence card.",
-          "usage": "<spec.json> [--before-port <port>]; env VERIFY_RUN_DIR, VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR"
+          "usage": "<spec.json>; env VERIFY_RUN_DIR, VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR"
         }
       }
     },
@@ -407,7 +411,7 @@
           ],
           "status": "stale",
           "purpose": "Chief thread switcher with 22 threads stays scrollable and every row is clickable by real mouse coordinates",
-          "usage": "--expect=new|old (env VERIFY_REPO_ROOT, VERIFY_PORT, VERIFY_WEB_PORT)",
+          "usage": "--expect=new|old (env VERIFY_REPO_ROOT, VERIFY_RUN_DIR)",
           "note": "Creates its agent with POST /api/teams/:id/agents and no machineId (through a POST-by-default helper), which answers 400 since ADR 0019 made the home machine required (createAgentBodySchema). Found by pr-gate run 4 on #1411; unassigned-build and gate-actor failed that way live."
         }
       }
@@ -466,7 +470,7 @@
           ],
           "status": "stale",
           "purpose": "Dispatch honors a todo's machine pin, and the detail machine row shows a pinned-machine footnote when a build is reassigned to another machine.",
-          "usage": "optional --expect=old (origin/main baseline stack 8793/5275); env VERIFY_REPO_ROOT",
+          "usage": "optional --expect=old (a base-commit worktree's own stack, recorded in that worktree); env VERIFY_REPO_ROOT",
           "note": "Creates its agent with POST /api/teams/:id/agents and no machineId in the body, which answers 400 since ADR 0019 made the home machine required (createAgentBodySchema). Found by /code-review on #1411: the first scan passed any file that names machineId anywhere; the self-test now judges each call's own body."
         },
         "three-pane": {
@@ -589,7 +593,7 @@
           ],
           "status": "stale",
           "purpose": "All six Control Glass journeys in one run.",
-          "usage": "starts and stops its own stack on VERIFY_PORT / VERIFY_WEB_PORT",
+          "usage": "starts and stops its own stack on the free ports it allocates and records",
           "note": "executed 2026-10-21 in #1402: runs the board journey, which waits for .board-topbar-title (removed by #1375), so the run ends FAIL although create-task, dispatch, view-diff, request-changes and merge pass. Run those five as separate cases.",
           "evidence": {
             "flag": "--out"
@@ -605,7 +609,7 @@
           ],
           "status": "stale",
           "purpose": "Control Glass journey \"board\" (features/glass-journeys.md).",
-          "usage": "starts and stops its own stack on VERIFY_PORT / VERIFY_WEB_PORT; run vp.mjs cleanup first if a vp stack is up",
+          "usage": "starts and stops its own stack on the free ports it allocates and records; run vp.mjs cleanup first if a vp stack is up",
           "note": "executed 2026-10-21 in #1402: waits for .board-topbar-title, which #1375 (Paper board top bar) removed; the title is now an h1 inside header.board-topbar, so the journey times out after 30 s. The other five journeys pass in the same run.",
           "evidence": {
             "flag": "--out"
@@ -621,7 +625,7 @@
           ],
           "status": "current",
           "purpose": "Control Glass journey \"create-task\" (features/glass-journeys.md).",
-          "usage": "starts and stops its own stack on VERIFY_PORT / VERIFY_WEB_PORT; run vp.mjs cleanup first if a vp stack is up",
+          "usage": "starts and stops its own stack on the free ports it allocates and records; run vp.mjs cleanup first if a vp stack is up",
           "evidence": {
             "flag": "--out"
           }
@@ -636,7 +640,7 @@
           ],
           "status": "current",
           "purpose": "Control Glass journey \"dispatch\" (features/glass-journeys.md).",
-          "usage": "starts and stops its own stack on VERIFY_PORT / VERIFY_WEB_PORT; run vp.mjs cleanup first if a vp stack is up",
+          "usage": "starts and stops its own stack on the free ports it allocates and records; run vp.mjs cleanup first if a vp stack is up",
           "evidence": {
             "flag": "--out"
           }
@@ -651,7 +655,7 @@
           ],
           "status": "current",
           "purpose": "Control Glass journey \"merge\" (features/glass-journeys.md).",
-          "usage": "starts and stops its own stack on VERIFY_PORT / VERIFY_WEB_PORT; run vp.mjs cleanup first if a vp stack is up",
+          "usage": "starts and stops its own stack on the free ports it allocates and records; run vp.mjs cleanup first if a vp stack is up",
           "evidence": {
             "flag": "--out"
           }
@@ -666,7 +670,7 @@
           ],
           "status": "current",
           "purpose": "Control Glass journey \"request-changes\" (features/glass-journeys.md).",
-          "usage": "starts and stops its own stack on VERIFY_PORT / VERIFY_WEB_PORT; run vp.mjs cleanup first if a vp stack is up",
+          "usage": "starts and stops its own stack on the free ports it allocates and records; run vp.mjs cleanup first if a vp stack is up",
           "evidence": {
             "flag": "--out"
           }
@@ -681,7 +685,7 @@
           ],
           "status": "current",
           "purpose": "Control Glass journey \"view-diff\" (features/glass-journeys.md).",
-          "usage": "starts and stops its own stack on VERIFY_PORT / VERIFY_WEB_PORT; run vp.mjs cleanup first if a vp stack is up",
+          "usage": "starts and stops its own stack on the free ports it allocates and records; run vp.mjs cleanup first if a vp stack is up",
           "evidence": {
             "flag": "--out"
           }
@@ -867,7 +871,7 @@
           ],
           "status": "current",
           "purpose": "Freezes a real daemon with SIGSTOP and proves the machine row turns offline once the 150s stale threshold passes, then returns online after SIGCONT.",
-          "usage": "--expect=old optional; env VERIFY_PORT, VERIFY_RUN_DIR; run it on a fresh stack (a second run on one stack, with the machine of the first run enrolled again, failed check A once in #1402)"
+          "usage": "--expect=old optional; env VERIFY_RUN_DIR; run it on a fresh stack (a second run on one stack, with the machine of the first run enrolled again, failed check A once in #1402)"
         }
       }
     },
@@ -1195,7 +1199,7 @@
           ],
           "status": "stale",
           "purpose": "A relay 429 trips the quota circuit breaker, the todo parks as waiting_quota with board banner, chip and notification, and it resumes on its own once the relay recovers",
-          "usage": "env VERIFY_PORT=8802 VERIFY_WEB_PORT=5282 at launch; VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR, DAEMON_HOME",
+          "usage": "launch in this worktree (ports recorded per launch); VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR, DAEMON_HOME",
           "note": "Creates its agent with POST /api/teams/:id/agents and no machineId, which answers 400 since ADR 0019 made the home machine required (createAgentBodySchema). Found by a scan after chief-floating-window/a0-live failed that way live (#1411 pr-gate run 3)."
         }
       }
@@ -1604,7 +1608,7 @@
           ],
           "status": "stale",
           "purpose": "Proves long thinking-preview rows are cut off by CSS truncation, not by overflowing width, in both the chief drawer and the detail transcript. Data is seeded through REST and a fake machine.",
-          "usage": "--expect=new|old; env VERIFY_REPO_ROOT, VERIFY_PORT, VERIFY_WEB_PORT, VERIFY_EVIDENCE_DIR",
+          "usage": "--expect=new|old; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR",
           "note": "Creates its agent with POST /api/teams/:id/agents and no machineId (through a POST-by-default helper), which answers 400 since ADR 0019 made the home machine required (createAgentBodySchema). Found by pr-gate run 4 on #1411; unassigned-build and gate-actor failed that way live."
         }
       }

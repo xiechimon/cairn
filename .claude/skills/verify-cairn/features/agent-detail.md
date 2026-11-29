@@ -29,7 +29,7 @@ The team page's Agent card is the entry into the agent detail edit surface. The 
 
 Preconditions:
 
-- `launch.mjs` brings the isolated stack up (default api 8791 / web 5273, a fresh scratch DB). The script self-seeds: one custom provider (`verify-485-gw` + `claude-sonnet-5`) and one Agent (`verify-485-builder`).
+- `launch.mjs` brings the isolated stack up (server and web ports from the worktree's `ports.json`, a fresh scratch DB). The script self-seeds: one custom provider (`verify-485-gw` + `claude-sonnet-5`) and one Agent (`verify-485-builder`).
 - Run the script itself from the worktree path and carry `VERIFY_REPO_ROOT=<the worktree's absolute path>` (running the main checkout's old script against lane code gives confusing symptoms).
 
 - The team-page card is a link landing on the detail route -> `node <worktree>/.claude/skills/verify-cairn/scripts/drive-agent-detail.mjs` -> `team-card-is-link` (the card element is an `a`) + `card-opens-detail-route` (pathname = `/app/resources/agents/<id>`).

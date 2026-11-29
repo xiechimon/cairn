@@ -2,14 +2,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const REPO =
-  process.env.VERIFY_REPO_ROOT ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(REPO, '.claude/verify-run');
-const ports = existsSync(join(RUN_DIR, 'ports.json'))
-  ? JSON.parse(readFileSync(join(RUN_DIR, 'ports.json'), 'utf8'))
-  : {};
-const SERVER = `http://127.0.0.1:${ports.serverPort ?? process.env.VERIFY_PORT ?? 8791}`;
+import { requireStack } from './stack-record.mjs';
+
+const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const stack = requireStack({ scriptRoot: SCRIPT_REPO });
+const REPO = stack.root;
+const RUN_DIR = stack.runDir;
+const SERVER = stack.api;
 
 async function jget(path) {
   const res = await fetch(`${SERVER}${path}`);

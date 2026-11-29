@@ -158,6 +158,7 @@ function installSkill(root, cases, scripts = {}) {
   const skill = join(root, '.claude', 'skills', 'verify-cairn');
   mkdirSync(join(skill, 'scripts'), { recursive: true });
   cpSync(VP, join(skill, 'scripts', 'vp.mjs'));
+  cpSync(resolve(import.meta.dirname, 'stack-record.mjs'), join(skill, 'scripts', 'stack-record.mjs'));
   symlinkSync(join(ROOT, 'node_modules'), join(root, 'node_modules'));
   symlinkSync(join(ROOT, 'packages'), join(root, 'packages'));
   writeFileSync(join(skill, 'vp-registry.json'), JSON.stringify({ features: { t: { recipe: null, cases } } }));
@@ -174,6 +175,19 @@ function installSkill(root, cases, scripts = {}) {
     ].join('\n'),
   );
   return join(skill, 'scripts', 'vp.mjs');
+}
+
+function stackRecord(root, run, extra = {}) {
+  mkdirSync(run, { recursive: true });
+  const record = {
+    stackId: `selftest-${realpathSync(root)}`,
+    worktree: realpathSync(root),
+    serverPort: 8792,
+    webPort: 5274,
+    ...extra,
+  };
+  writeFileSync(join(run, 'ports.json'), JSON.stringify(record));
+  return record;
 }
 
 function fakeSkill(cases, scripts = {}) {
@@ -511,17 +525,14 @@ const cases = [
     () =>
       withFake({ x: { ...STUB, needs: ['stack'] } }, (fake) => {
         const run = join(fake.root, 'run');
-        mkdirSync(run);
-        writeFileSync(join(run, 'ports.json'), JSON.stringify({ serverPort: 8792, webPort: 5274 }));
+        stackRecord(fake.root, run);
         const r = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_RUN_DIR: run });
         const clash = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_RUN_DIR: run, VERIFY_PORT: '8791' });
         return (
           r.code === 0 &&
-          r.out.includes('VERIFY_PORT=8792') &&
-          r.out.includes('VERIFY_WEB_PORT=5274') &&
+          r.out.includes(`stack 8792/5274 from ${run}`) &&
           clash.code === 2 &&
-          /8791/.test(clash.out) &&
-          /8792/.test(clash.out)
+          /VERIFY_PORT=8791 is no longer read/.test(clash.out)
         );
       }),
   ],
@@ -545,7 +556,7 @@ const cases = [
       const run = tempDir('vp-selftest-run-');
       const ev = join(run, 'ev');
       mkdirSync(join(ev, 'capture-page'), { recursive: true });
-      writeFileSync(join(run, 'ports.json'), JSON.stringify({ serverPort: 9, webPort: 9 }));
+      stackRecord(ROOT, run, { serverPort: 9, webPort: 9 });
       vp(['capture', '/app', '--wait', '0'], { VERIFY_RUN_DIR: run, VERIFY_EVIDENCE_DIR: ev });
       const first = readdirSync(join(ev, 'capture-page')).length;
 
@@ -636,9 +647,9 @@ const cases = [
     () =>
       withFake({ x: { ...STUB, needs: ['stack'] } }, (fake) => {
         const other = join(fake.root, 'other');
-        mkdirSync(other);
-        const r = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_REPO_ROOT: other });
-        return r.code === 0 && r.out.includes(`VERIFY_RUN_DIR=${join(other, '.claude', 'verify-run')}\n`);
+        stackRecord(fake.root, other);
+        const r = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_RUN_DIR: other });
+        return r.code === 0 && r.out.includes(`VERIFY_RUN_DIR=${other}\n`);
       }),
   ],
   [
@@ -827,6 +838,7 @@ const cases = [
         { x: { ...STUB, needs: ['stack'] } },
         (fake) => {
           const ev = join(fake.root, 'ev');
+          stackRecord(fake.root, join(fake.root, '.claude', 'verify-run'));
           const r = fake.run(['drive', 't', 'x'], { VERIFY_EVIDENCE_DIR: ev });
           return r.code === 1 && /doctor failed/.test(r.out) && !existsSync(ev) && fake.evidence().length === 0;
         },
@@ -917,6 +929,7 @@ const cases = [
     'a case that needs the stack runs doctor first',
     () =>
       withFake({ x: { ...STUB, needs: ['stack'] }, y: STUB }, (fake) => {
+        stackRecord(fake.root, join(fake.root, '.claude', 'verify-run'));
         const r = fake.run(['drive', 't', 'x', '--dry-run']);
         const plain = fake.run(['drive', 't', 'y', '--dry-run']);
         return r.code === 0 && /doctor first/.test(r.out) && plain.code === 0 && !/doctor first/.test(plain.out);
@@ -1077,19 +1090,18 @@ const cases = [
       }),
   ],
   [
-    "a VERIFY_WEB_PORT other than the stack's web port is refused",
+    'a VERIFY_WEB_PORT pin is refused before anything runs',
     () =>
       withFake({ x: { ...STUB, needs: ['stack'] } }, (fake) => {
         const run = join(fake.root, 'run');
-        mkdirSync(run);
-        writeFileSync(join(run, 'ports.json'), JSON.stringify({ serverPort: 8792, webPort: 5274 }));
-        const clash = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_RUN_DIR: run, VERIFY_WEB_PORT: '5273' });
-        const same = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_RUN_DIR: run, VERIFY_WEB_PORT: '5274' });
+        stackRecord(fake.root, run);
+        const pinned = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_RUN_DIR: run, VERIFY_WEB_PORT: '5273' });
+        const plain = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_RUN_DIR: run });
         return (
-          clash.code === 2 &&
-          clash.out.includes(`VERIFY_WEB_PORT=5273, but the stack in ${run} runs on 5274`) &&
-          !/dry-run/.test(clash.out) &&
-          same.code === 0
+          pinned.code === 2 &&
+          pinned.out.includes('VERIFY_WEB_PORT=5273 is no longer read') &&
+          !/dry-run/.test(pinned.out) &&
+          plain.code === 0
         );
       }),
   ],
@@ -1150,8 +1162,7 @@ const cases = [
         (fake) => {
           const stackAt = (name) => {
             const run = join(fake.root, name);
-            mkdirSync(run);
-            writeFileSync(join(run, 'ports.json'), JSON.stringify({ serverPort: 8792, webPort: 5274 }));
+            stackRecord(fake.root, run);
             return { VERIFY_RUN_DIR: run };
           };
           const a = stackAt('run-a');
@@ -1186,8 +1197,7 @@ const cases = [
     () =>
       withFake({ glass: { ...JOURNEY, needs: ['own-stack'] } }, (fake) => {
         const run = join(fake.root, 'run');
-        mkdirSync(run);
-        writeFileSync(join(run, 'ports.json'), JSON.stringify({ serverPort: 8791, webPort: 5273 }));
+        stackRecord(fake.root, run);
         const up = [
           fake.run(['drive', 't', 'glass'], { VERIFY_RUN_DIR: run }),
           fake.run(['drive', 't', 'glass', '--dry-run'], { VERIFY_RUN_DIR: run }),

@@ -1,15 +1,9 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join, resolve } from 'node:path';
+import { requireStack } from './stack-record.mjs';
 
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
-const ROOT = process.env.VERIFY_REPO_ROOT
-  ? resolve(process.env.VERIFY_REPO_ROOT)
-  : SCRIPT_ROOT;
-const RUN_DIR = process.env.VERIFY_RUN_DIR ?? join(ROOT, '.claude', 'verify-run');
-const PORTS_FILE = join(RUN_DIR, 'ports.json');
 
 function groupAlive(pid) {
   try {
@@ -26,23 +20,24 @@ const check = (ok, label, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ` — ${detail}` : ''}`);
 };
 
-if (!existsSync(PORTS_FILE)) {
-  console.error(`无栈:${PORTS_FILE} 不存在。先跑 launch.mjs`);
+let stack;
+try {
+  stack = requireStack({ scriptRoot: SCRIPT_ROOT });
+} catch (err) {
+  console.error(err.message);
   process.exit(1);
 }
-
-const stack = JSON.parse(readFileSync(PORTS_FILE, 'utf8'));
-const API = `http://127.0.0.1:${stack.serverPort}`;
-const WEB = `http://127.0.0.1:${stack.webPort}`;
+const API = stack.api;
+const WEB = stack.web;
 
 check(
-  groupAlive(stack.serverPid),
-  `server 进程组存活(pid ${stack.serverPid})`,
+  groupAlive(stack.record.serverPid),
+  `server 进程组存活(pid ${stack.record.serverPid})`,
   '挂了 → cleanup.mjs 后重 launch',
 );
 check(
-  groupAlive(stack.webPid),
-  `vite dev 进程组存活(pid ${stack.webPid})`,
+  groupAlive(stack.record.webPid),
+  `vite dev 进程组存活(pid ${stack.record.webPid})`,
   '挂了 → cleanup.mjs 后重 launch',
 );
 
@@ -86,6 +81,7 @@ try {
   check(false, 'HTTP 探测失败', String(err?.message ?? err));
 }
 
+console.log(`worktree:${stack.root}(stack ${stack.record.stackId})`);
 console.log(`home:${stack.homeDir}(用户真数据 ~/.cairn 不被本栈触碰)`);
 
 const failed = results.filter((r) => !r.ok).length;
