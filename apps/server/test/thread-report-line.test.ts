@@ -1,7 +1,7 @@
 import { THREAD_REPORT_LINE_MAX, threadReportContentSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { build, chief, chiefMessage, step, todo } from '../src/db/schema.js';
+import { build, chief, chiefMessage, message, step, todo } from '../src/db/schema.js';
 import { applyBuildStepAction, startBuilds } from '../src/services/builds.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
 import { messageThreadAsUser } from '../src/services/thread-message.js';
@@ -258,5 +258,75 @@ describe('the report line does not go stale across rounds', () => {
       .find((r) => r.status === 'pending')!;
     recordThreadReportLine(deps(), next, 'Second round summary.');
     expect(reportLineOf(buildId)).toBe('Second round summary.');
+  });
+
+  test('a fallback summary is one line and stays within the report line cap', () => {
+    const { todoId } = startSession();
+    const buildId = H.s.db.select().from(todo).where(eq(todo.id, todoId)).get()!.latestBuildId!;
+    H.s.db
+      .insert(message)
+      .values({
+        id: 'long-final',
+        conversationId: buildId,
+        role: 'assistant',
+        content: [{ type: 'text', text: `  ${'😀'.repeat(THREAD_REPORT_LINE_MAX + 10)}\n  ` }],
+        createdAt: 200,
+      })
+      .run();
+    setTodoPhase(deps(), todoId, 'building');
+    setTodoPhase(deps(), todoId, 'review');
+    const line = reports().at(-1)!.content.line!;
+    expect(line.length).toBeLessThanOrEqual(THREAD_REPORT_LINE_MAX);
+    expect(line.endsWith('…')).toBe(true);
+    expect(
+      threadReportContentSchema.parse({
+        kind: 'thread-report',
+        todoId,
+        phase: 'review',
+        seqNum: 3,
+        title: 'Export the board',
+        line,
+      }).line,
+    ).toBe(line);
+  });
+
+  test('a successful retry without a new report line summarizes the latest assistant reply', async () => {
+    const { todoId, buildId, stepRow } = startSession();
+    recordThreadReportLine(deps(), stepRow, 'First attempt summary.');
+    H.s.db.update(step).set({ status: 'failed' }).where(eq(step.id, stepRow.id)).run();
+    setTodoPhase(deps(), todoId, 'failed');
+    await applyBuildStepAction(
+      deps(),
+      buildId,
+      { action: 'restart', feedback: 'try again', clientMessageId: 'c-retry-summary' },
+      'reviewer',
+    );
+    const latest = H.s.db.select().from(todo).where(eq(todo.id, todoId)).get()!.latestBuildId!;
+    H.s.db
+      .insert(message)
+      .values({
+        id: 'retry-final',
+        conversationId: latest,
+        role: 'assistant',
+        content: [{ type: 'text', text: '  Retry   succeeded.\nATTEMPT 4  ' }],
+        createdAt: 200,
+      })
+      .run();
+    H.s.db
+      .insert(message)
+      .values({
+        id: 'retry-model',
+        conversationId: latest,
+        role: 'assistant',
+        content: { kind: 'modelCall', model: null, usage: null },
+        createdAt: 201,
+      })
+      .run();
+    setTodoPhase(deps(), todoId, 'building');
+    setTodoPhase(deps(), todoId, 'review');
+    const last = reports().at(-1)!;
+    expect(last.content.buildId).toBe(latest);
+    expect(last.content.line).toBe('Retry succeeded. ATTEMPT 4');
+    expect(reportLineOf(buildId)).toBe('First attempt summary.');
   });
 });

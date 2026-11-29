@@ -45,6 +45,7 @@ import {
   redactSecrets,
   replaceDelimitedSpans,
   SUGGEST_REPLIES_TOOL_NAME,
+  THREAD_REPORT_LINE_MAX,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   threadMessageContentSchema,
   titleAuthor,
@@ -1887,6 +1888,28 @@ export function removeChiefWatches(deps: ChiefDeps, teamId: string, todoIds: str
   }
 }
 
+function assistantSummaryOf(db: Db, buildId: string): string | null {
+  const rows = db
+    .select({ content: message.content })
+    .from(message)
+    .where(and(eq(message.conversationId, buildId), eq(message.role, 'assistant')))
+    .orderBy(desc(message.createdAt), sql`rowid desc`)
+    .limit(10)
+    .all();
+  for (const row of rows) {
+    const text = tidyText(String(redactSecrets(extractText(row.content) ?? '').value));
+    if (text === '') continue;
+    if (text.length <= THREAD_REPORT_LINE_MAX) return text;
+    let clipped = '';
+    for (const char of text) {
+      if (clipped.length + char.length > THREAD_REPORT_LINE_MAX - 1) break;
+      clipped += char;
+    }
+    return `${clipped}…`;
+  }
+  return null;
+}
+
 function reportLineOf(deps: ChiefDeps, todoRecord: TodoRecord): string | null {
   if (todoRecord.latestBuildId === null) return null;
   const line = deps.db
@@ -1894,7 +1917,9 @@ function reportLineOf(deps: ChiefDeps, todoRecord: TodoRecord): string | null {
     .from(build)
     .where(eq(build.id, todoRecord.latestBuildId))
     .get()?.line;
-  return line === undefined || line === null || line === '' ? null : line;
+  return line === undefined || line === null || line === ''
+    ? assistantSummaryOf(deps.db, todoRecord.latestBuildId)
+    : line;
 }
 
 const MIRRORED_REPORT_PHASES: ReadonlySet<ThreadReportContent['phase']> = new Set([
