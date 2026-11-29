@@ -21,7 +21,7 @@ export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..
 export const EXAM_POOLS = { screen: 8, dev: 40, holdout: 12, public: 16 } as const;
 export const CONFIRMATION_PAIRS = 40;
 export const SCREEN_PAIRS = 8;
-export const DEFAULT_TEST_COMMAND = 'pnpm exec vitest run --maxWorkers=1 --reporter=dot';
+export const DEFAULT_TEST_COMMAND = './node_modules/.bin/vitest run --maxWorkers=1 --reporter=dot';
 
 const taskId = z.string().regex(/^[a-z0-9][a-z0-9-]*$/);
 const commitSha = z.string().regex(/^[0-9a-f]{40}$/);

@@ -46,7 +46,7 @@ describe('exam images', () => {
     expect(gradeScript(family, 'parent')).not.toContain('oracle/.');
     expect(gradeScript(family, 'oracle')).toContain('oracle/.');
     expect(gradeScript(family, 'parent')).toContain('tar -xf /opt/case/parent.tar');
-    expect(gradeScript(family, 'parent')).toContain('pnpm exec vitest run');
+    expect(gradeScript(family, 'parent')).toContain('node_modules/.bin/vitest run');
     expect(gradeScript(family, 'parent')).toContain(family.testFiles[0] as string);
     expect(parent).toContain('--rm');
     expect(oracle).toContain('--rm');

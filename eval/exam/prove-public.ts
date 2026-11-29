@@ -134,29 +134,34 @@ function proofOfTask(task: PublicSubset['terminalBench']['tasks'][number]): {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const path = resolve(arg(argv, 'subset') ?? 'eval/exam/public-subset.json');
+  const out = resolve(arg(argv, 'out') ?? path);
   const only = arg(argv, 'only');
+  const sweOnly = argv.includes('--swe');
   const subset = publicSubset.parse(JSON.parse(readFileSync(path, 'utf8')));
   const verifiedAt = new Date().toISOString();
   for (const instance of subset.sweBench.instances) {
     if (only !== undefined && only !== instance.id) continue;
+    if (instance.proof.oracleExit === 0 && instance.proof.parentExit !== 0) continue;
     instance.imageDigest = pull(instance.imageRef);
     const proof = proofOf(instance);
     instance.proof = { verifiedAt, ...proof };
     console.log(
       `${proof.parentExit !== 0 && proof.oracleExit === 0 ? 'OK' : 'BAD'} ${instance.id} parent=${proof.parentExit} oracle=${proof.oracleExit}`,
     );
-    writeFileSync(path, `${JSON.stringify(subset, null, 1)}\n`);
+    writeFileSync(out, `${JSON.stringify(subset, null, 1)}\n`);
     docker(['rmi', '--force', instance.imageRef]);
   }
   for (const task of subset.terminalBench.tasks) {
+    if (sweOnly) break;
     if (only !== undefined && only !== task.id) continue;
+    if (task.proof.oracleExit === 0 && task.proof.parentExit !== 0) continue;
     task.imageDigest = pull(task.imageRef);
     const proof = proofOfTask(task);
     task.proof = { verifiedAt, ...proof };
     console.log(
       `${proof.parentExit !== 0 && proof.oracleExit === 0 ? 'OK' : 'BAD'} ${task.id} parent=${proof.parentExit} oracle=${proof.oracleExit}`,
     );
-    writeFileSync(path, `${JSON.stringify(subset, null, 1)}\n`);
+    writeFileSync(out, `${JSON.stringify(subset, null, 1)}\n`);
     docker(['rmi', '--force', task.imageRef]);
   }
 }

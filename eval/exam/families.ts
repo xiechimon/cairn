@@ -61,7 +61,7 @@ function repoFamilies(): RepoFamily[] {
         testFiles: family.testFiles,
         preserveFiles: family.preserveFiles,
         sourcePaths: family.sourcePaths,
-        testCommand: 'pnpm exec vitest run --maxWorkers=1 --reporter=dot',
+        testCommand: './node_modules/.bin/vitest run --maxWorkers=1 --reporter=dot',
         proof: {
           verifiedAt: mined.generatedAt,
           baselineMs: family.baselineMs,
