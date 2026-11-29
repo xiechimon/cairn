@@ -4,9 +4,9 @@
 - Workstream: `multi-machine-dispatch`
 - Scope: how Devin, Codex cloud, Amp, Cursor background agents, GitHub Actions self-hosted runners and Buildkite agents choose the machine for a piece of work, how they express a hard requirement (platform, labels), and whether they move work between machines. This file is the prior-art input for `docs/design/multi-machine-dispatch-2026-11-29.md`.
 
-## Owner intent (verbatim)
+## Owner intent
 
-> 那台机器负载少就派发任务到哪里（通过口头派发，默认执行机只是优先级更高）…如果某个任务强需求这台机器，那就直接派发到那台，并且支持任务互相切换，我想快速将我的开发环境转移至cairn，我目前是通过herdr开发，一台机器太难受了
+> Send a task to whichever machine has less load (spoken, with the default runner only a higher priority) ... if a task strictly needs this machine, send it there, and support moving tasks between machines. I want to move my development environment to Cairn quickly; today I develop through herdr and one machine feels bad. (Translated from the owner's 2026-11-29 message.)
 
 Three requirements come out of it, and the comparison below is judged against them:
 

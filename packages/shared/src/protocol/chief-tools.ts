@@ -127,6 +127,7 @@ export const CHIEF_TOOL_CATEGORIES = {
     'settings',
     'create_todo',
     'update_todo',
+    'move_task',
     'delete_todos',
     'archive_todos',
     'unarchive_todos',

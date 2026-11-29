@@ -13,6 +13,11 @@ import { pathToFileURL } from 'node:url';
 import { BRAND, ENV_VARS, PROVIDER_COMMAND_NOTICE, sleep } from '@cairn/shared';
 import { activeManagedBin } from '@cairn/shared/managed-bin';
 import { parentPidFromEnv, watchParentProcess } from '@cairn/shared/parent-watch';
+import {
+  acquireRunnerLock,
+  releaseRunnerLock,
+  runnerAlreadyServingMessage,
+} from '@cairn/shared/runner-lock';
 import { findServingRunner, runnerServingHomes } from '@cairn/shared/runner-serving';
 import { runTokenCommand } from '@cairn/shared/token-command';
 import { Command } from 'commander';
@@ -124,39 +129,51 @@ export async function runForeground(opts: StartOptions): Promise<void> {
   }
   const paths = statePaths(config.home, config.workspacesDir);
   const logger = createDaemonLogger({ logFile: paths.daemonLog, stdout: true });
-  process.env.CAIRN_HOME = config.home;
-  activateWebTools(config.home);
-  const handle = await runMachine({
-    config,
-    paths,
-    logger,
-    idleSleepPrevention: true,
-    ...(opts.keepAwakeFile !== undefined ? { keepAwakeFile: opts.keepAwakeFile } : {}),
-    hookTimeoutMs: config.hookTimeoutMs,
-    localRunnerServing: () =>
-      findServingRunner({
-        homes: runnerServingHomes({ home: config.home }),
-        origin: config.serverUrl,
-      }),
-  });
-  const onSignal = (signal: string) => {
-    void handle.stop(signal);
-  };
-  process.on('SIGTERM', () => onSignal('SIGTERM'));
-  process.on('SIGINT', () => onSignal('SIGINT'));
-  const parentPid = parentPidFromEnv(process.env);
-  const stopParentWatch =
-    parentPid === null
-      ? () => {}
-      : watchParentProcess({ pid: parentPid, onDead: () => onSignal('parent') });
+  ensurePrivateDir(paths.home);
+  const lock = acquireRunnerLock(config.home);
+  if (!lock.acquired) {
+    const message = runnerAlreadyServingMessage(lock.pid);
+    process.stderr.write(`${message}\n`);
+    logger.raw(message);
+    return;
+  }
   try {
-    await handle.done;
-    if (handle.exitCode === SELF_UPDATE_EXIT_CODE) {
-      process.exitCode = SELF_UPDATE_EXIT_CODE;
+    process.env.CAIRN_HOME = config.home;
+    activateWebTools(config.home);
+    const handle = await runMachine({
+      config,
+      paths,
+      logger,
+      idleSleepPrevention: true,
+      ...(opts.keepAwakeFile !== undefined ? { keepAwakeFile: opts.keepAwakeFile } : {}),
+      hookTimeoutMs: config.hookTimeoutMs,
+      localRunnerServing: () =>
+        findServingRunner({
+          homes: runnerServingHomes({ home: config.home }),
+          origin: config.serverUrl,
+        }),
+    });
+    const onSignal = (signal: string) => {
+      void handle.stop(signal);
+    };
+    process.on('SIGTERM', () => onSignal('SIGTERM'));
+    process.on('SIGINT', () => onSignal('SIGINT'));
+    const parentPid = parentPidFromEnv(process.env);
+    const stopParentWatch =
+      parentPid === null
+        ? () => {}
+        : watchParentProcess({ pid: parentPid, onDead: () => onSignal('parent') });
+    try {
+      await handle.done;
+      if (handle.exitCode === SELF_UPDATE_EXIT_CODE) {
+        process.exitCode = SELF_UPDATE_EXIT_CODE;
+      }
+    } finally {
+      stopParentWatch();
+      await shutdownDaemonOtel();
     }
   } finally {
-    stopParentWatch();
-    await shutdownDaemonOtel();
+    releaseRunnerLock(config.home);
   }
 }
 

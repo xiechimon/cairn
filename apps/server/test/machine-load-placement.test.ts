@@ -108,7 +108,11 @@ describe('calm backups are ranked by reported load before running-task count', (
     setHardware(s, busier.id, hardware(0.72, 0.4));
     insertRunningStep(s, projectId, calmer.id, 'calmer-1');
     insertRunningStep(s, projectId, calmer.id, 'calmer-2');
-    s.db.update(teamTable).set({ defaultMachineId: preferred.id }).where(eq(teamTable.id, s.team.id)).run();
+    s.db
+      .update(teamTable)
+      .set({ defaultMachineId: preferred.id })
+      .where(eq(teamTable.id, s.team.id))
+      .run();
 
     const teamMachines = s.db
       .select()

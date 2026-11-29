@@ -14,7 +14,7 @@ Baseline on `origin/main` (`28b28adc7`): a team default Runner exists, load over
 
 ## User scenario
 
-A user starts a task from the MacBook by telling the Coordinator "把这个任务挪到 Mac mini 上" or "随便哪台机器空就跑哪台". With two computers online, an ordinary task starts on the default computer; when that computer reports CPU ≥ 90% and another online computer is calm, the next task starts on the calm one and the task row records why. A task that needs macOS (for example a desktop-app build) goes to a Mac and waits for one instead of running on Linux. A started task can be moved: the running step stops, keeps its changes, pushes its branch, and the next step starts on the target computer with a fresh session that reads the same branch and plan. Nothing is lost and nothing asks the user to re-create the task.
+A user starts a task from the MacBook by telling the Coordinator "move this task to the Mac mini" or "run it on whichever machine is free". With two computers online, an ordinary task starts on the default computer; when that computer reports CPU ≥ 90% and another online computer is calm, the next task starts on the calm one and the task row records why. A task that needs macOS (for example a desktop-app build) goes to a Mac and waits for one instead of running on Linux. A started task can be moved: the running step stops, keeps its changes, pushes its branch, and the next step starts on the target computer with a fresh session that reads the same branch and plan. Nothing is lost and nothing asks the user to re-create the task.
 
 ## Edge cases
 

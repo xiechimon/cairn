@@ -31,6 +31,7 @@
     "./parent-watch": "./src/node/parent-watch.ts",
     "./host-identity": "./src/node/host-identity.ts",
     "./runner-serving": "./src/node/runner-serving.ts",
+    "./runner-lock": "./src/node/runner-lock.ts",
     "./realpath-nearest": "./src/node/realpath-nearest.ts",
     "./shell-env": "./src/node/shell-env.ts",
     "./plain-folder-path": "./src/node/plain-folder-path.ts",

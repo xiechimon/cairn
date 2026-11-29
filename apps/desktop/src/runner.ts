@@ -23,6 +23,7 @@ import {
   RUNNER_ALREADY_SERVING_CODE,
 } from '@cairn/shared';
 import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
+import { runnerLockHeldByOther } from '@cairn/shared/runner-lock';
 import { findServingRunner, runnerServingHomes } from '@cairn/shared/runner-serving';
 import {
   applyShellEnvironment,
@@ -296,6 +297,14 @@ export async function startLocalRunner(options: RunnerOptions): Promise<LocalRun
   const budget = createRestartBudget(MAX_RESTARTS, STABLE_RUN_MS);
   const launch = (): void => {
     pending = null;
+    const servingPid = runnerLockHeldByOther(options.home);
+    if (servingPid !== null) {
+      console.error(
+        `another Cairn runner (pid ${servingPid}) already serves this computer; not starting`,
+      );
+      halted = true;
+      return;
+    }
     budget.started();
     const env = runnerEnv(options);
     const command = [

@@ -2,6 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { openSync } from 'node:fs';
 import { sleep } from '@cairn/shared';
+import { runnerLockHeldByOther } from '@cairn/shared/runner-lock';
 import { createDaemonLogger } from './log.js';
 import { nextBackoffMs } from './machine-loop.js';
 import { ensurePrivateDir } from './private-fs.js';
@@ -144,6 +145,13 @@ export async function runSupervisor(opts: SupervisorOpts): Promise<void> {
       runner.on('error', () => resolve(null));
     });
     if (stopping) break;
+    const servingPid = runnerLockHeldByOther(opts.home);
+    if (servingPid !== null) {
+      logger.supervisor(
+        `another runner (pid ${servingPid}) already serves this computer — supervisor stopping`,
+      );
+      break;
+    }
     logger.supervisor(`runner exited (code ${exitCode ?? 'signal'}) — restarting in ${backoff}ms`);
     await sleep(backoff);
     backoff = nextBackoffMs(backoff);
