@@ -1790,6 +1790,8 @@ export const EN: Record<string, string> = {
   '创建项目失败，请重试。': 'Could not create the project. Try again.',
   '删除任务失败，请重试。': 'Could not delete the task. Try again.',
   '重试失败，请稍后重试。': 'Retry failed. Try again later.',
+  '重试中…': 'Retrying…',
+  '已重新发送，正在等 Coordinator 开始…': 'Sent again. Waiting for the Coordinator to start…',
   '删除定时失败，请重试。': 'Could not delete the schedule. Try again.',
   '断开连接失败，请重试。': 'Could not disconnect. Try again.',
   '添加服务商失败，请重试。': 'Could not add the provider. Try again.',

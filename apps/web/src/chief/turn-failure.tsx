@@ -12,6 +12,7 @@ import { canUpdateDesktop, updateDesktopNow } from '../board/desktop-update.js';
 import { PANE_PARAM } from '../board/work-panel.js';
 import { type NoticeDetail, NoticeLine } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
+import { Spinner } from '../components/ui/spinner.js';
 import type { QueueWait } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
@@ -155,12 +156,14 @@ export function TurnFailureCard({
   runId,
   className,
   onRetry,
+  retrying = false,
   onDismiss,
 }: {
   error: TurnErrorFacts;
   runId: string | null;
   className: string;
   onRetry?: (() => void) | undefined;
+  retrying?: boolean;
   onDismiss: () => void;
 }) {
   const { t } = useI18n();
@@ -187,6 +190,7 @@ export function TurnFailureCard({
           const href = actionHref(action, error);
           const label = t(ACTION_LABELS[action], notice.vars);
           const variant = n === 0 ? 'default' : 'outline';
+          const pending = retrying && action === 'retry';
           return href === null ? (
             <Button
               key={action}
@@ -194,9 +198,19 @@ export function TurnFailureCard({
               variant={variant}
               className="pointer-coarse:h-11"
               data-testid={action === 'update' ? 'chief-turn-update' : 'chief-turn-retry'}
+              data-pending={pending ? 'true' : undefined}
+              aria-busy={pending || undefined}
+              disabled={pending}
               onClick={action === 'update' ? () => void updateDesktopNow() : onRetry}
             >
-              {label}
+              {pending ? (
+                <>
+                  <Spinner className="size-3.5" />
+                  {t('重试中…')}
+                </>
+              ) : (
+                label
+              )}
             </Button>
           ) : (
             <Button

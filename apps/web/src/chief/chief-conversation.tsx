@@ -204,7 +204,7 @@ export interface ChiefConversationProps {
   mentionGroups: MentionGroups;
   onSettings?: () => void;
   onSend?: (text: string) => void | Promise<void>;
-  onRewind?: (messageId: string) => void;
+  onRewind?: (messageId: string) => void | Promise<unknown>;
   onRetryGreeting?: () => void;
   onWithdraw?: (messageId: string) => Promise<void>;
   unsent?: UnsentSends | undefined;
@@ -535,23 +535,82 @@ export function ChiefConversation({
         ? undefined
         : () => {
             followSentRef.current = true;
-            onRewind(lastUserId);
+            return onRewind(lastUserId);
           },
     [onRewind, lastUserId],
   );
   const [dismissedFailure, setDismissedFailure] = useState<string | null>(null);
+  const retryingRef = useRef<string | null>(null);
+  const [retryingFailure, setRetryingFailure] = useState<string | null>(null);
+  const clearRetry = useCallback((key: string) => {
+    if (retryingRef.current !== key) return;
+    retryingRef.current = null;
+    setRetryingFailure(null);
+  }, []);
+  const startRetry = useCallback(
+    (key: string, run: () => void | Promise<unknown>) => {
+      if (retryingRef.current !== null) return;
+      retryingRef.current = key;
+      setRetryingFailure(key);
+      const started = run();
+      if (started === undefined) return;
+      void Promise.resolve(started).catch(() => clearRetry(key));
+    },
+    [clearRetry],
+  );
   const failure = useMemo(() => {
     if (latestError === undefined || latestError.item.kind !== 'error') return null;
     if (latestUser != null && latestUser.i > latestError.i) return null;
     const key = String(latestError.item.id ?? latestError.i);
     if (key === dismissedFailure) return null;
+    const retry = latestUser == null ? onRetryGreeting : retryLastUser;
     return {
       key,
       id: latestError.item.id ?? null,
       error: latestError.item.error ?? { message: latestError.item.text },
-      retry: latestUser == null ? onRetryGreeting : retryLastUser,
+      retry:
+        retry === undefined
+          ? undefined
+          : () => {
+              startRetry(key, retry);
+            },
+      retrying: retryingFailure === key,
     };
-  }, [latestError, latestUser, dismissedFailure, onRetryGreeting, retryLastUser]);
+  }, [
+    latestError,
+    latestUser,
+    dismissedFailure,
+    onRetryGreeting,
+    retryLastUser,
+    retryingFailure,
+    startRetry,
+  ]);
+  useEffect(() => {
+    if (retryingFailure !== null && failure?.key !== retryingFailure) clearRetry(retryingFailure);
+  }, [failure?.key, retryingFailure, clearRetry]);
+  useEffect(() => {
+    if (retryingFailure === null) return;
+    const timer = window.setTimeout(() => clearRetry(retryingFailure), 15_000);
+    return () => window.clearTimeout(timer);
+  }, [retryingFailure, clearRetry]);
+  const retryingRow = retryingFailure !== null && chief.running !== true;
+  const shownRows = useMemo(
+    () =>
+      retryingRow
+        ? [
+            ...rows,
+            {
+              item: {
+                kind: 'streaming' as const,
+                label: '已重新发送，正在等 Coordinator 开始…',
+                startedAt: Date.now(),
+              },
+              i: rows.length,
+            },
+          ]
+        : rows,
+    [rows, retryingRow],
+  );
   const [dismissedWait, setDismissedWait] = useState<string | null>(null);
   const { switchChiefStepMachine } = useApiMutations(teamId);
   const handleSwitchMachine = useCallback(
@@ -592,7 +651,7 @@ export function ChiefConversation({
   const [earlierLayout, streamLayout] = useMemo(() => {
     const reportSeen = new Set<string>();
     const before = layoutStream(
-      rows.slice(0, dayEarlier),
+      shownRows.slice(0, dayEarlier),
       glances,
       null,
       reportSeen,
@@ -602,7 +661,7 @@ export function ChiefConversation({
     return [
       before,
       layoutStream(
-        rows.slice(dayEarlier),
+        shownRows.slice(dayEarlier),
         glances,
         before.lastAt,
         reportSeen,
@@ -610,7 +669,7 @@ export function ChiefConversation({
         focusMessageId,
       ),
     ] as const;
-  }, [rows, glances, dayEarlier, cardFailure, focusMessageId]);
+  }, [shownRows, glances, dayEarlier, cardFailure, focusMessageId]);
   const focusStreamIndex = useMemo(() => {
     if (focusMessageId === null || focusMessageId === '') return null;
     const index = streamLayout.grouped.findIndex(
@@ -863,6 +922,7 @@ export function ChiefConversation({
             runId={turnRunIdOf(failure.id)}
             className={BANNER_CLS}
             onRetry={failure.retry}
+            retrying={failure.retrying}
             onDismiss={() => setDismissedFailure(failure.key)}
           />
         ) : chief.fallbackModel != null ? (

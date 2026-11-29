@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { mockLive, THREAD } from './chief-home-mock';
+import { mockLive, THREAD, type MockState } from './chief-home-mock';
 
 const failure = (id: string, createdAt: number, facts: Record<string, unknown>) => ({
   id,
@@ -81,6 +81,41 @@ test('the card carries the latest failure alone; older failures stay expandable 
   await card.getByTestId('chief-turn-retry').click();
   await expect.poll(() => rewound).toEqual(['m3']);
   expect(sent).toEqual([]);
+});
+
+test('pressing Retry shows its pending state and the new working row before the server answers', async ({
+  page,
+}) => {
+  let answer: (() => void) | undefined;
+  const state: MockState = {
+    threads: [THREAD],
+    messages: [
+      { id: 'm1', role: 'user', content: '再试一次', createdAt: 10 },
+      failure('m2', 11, { message: 'an unexpected problem' }),
+    ],
+  };
+  await mockLive(page, state, (path, route, json) => {
+    if (path === `/api/teams/t1/chief/threads/${THREAD.id}/rewind`) {
+      return (async () => {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        state.messages = state.messages.slice(0, 1);
+        json({ deletedCount: 1, thread: THREAD });
+      })();
+    }
+    return undefined;
+  });
+  await page.goto('/app');
+  const card = page.getByTestId('chief-turn-error-card');
+  const retry = card.getByTestId('chief-turn-retry');
+  await retry.click();
+  await expect(retry).toHaveAttribute('data-pending', 'true');
+  await expect(retry).toBeDisabled();
+  await expect(page.getByTestId('typing-dots')).toContainText('已重新发送，正在等 Coordinator 开始');
+  await expect.poll(() => answer !== undefined).toBe(true);
+  answer?.();
+  await expect(card).toHaveCount(0);
 });
 
 test('the card tells the user what to do inside Details when the cause is unrecognized', async ({

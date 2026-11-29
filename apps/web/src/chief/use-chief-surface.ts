@@ -553,7 +553,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   const onRewind = live
     ? (messageId: string) => {
         if (activeThread === null) return;
-        mutations.chiefRewind.mutate(
+        return mutations.chiefRewind.mutateAsync(
           { threadId: activeThread.id, messageId },
           { onError: (e) => void reportChiefActionError(e, 'rewind', '重试失败，请稍后重试。') },
         );
