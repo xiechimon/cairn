@@ -657,7 +657,7 @@ jobs:
 
       - name: Gardener sweep self-test (#1617)
         if: ${{ !cancelled() && needs.changes.outputs.ops-selftests == 'true' }}
-        run: node scripts/ops/ci-failed-only.mjs node-test --key gates-gardener -- node --test scripts/gardener-weekly.test.mjs scripts/evidence-prune.test.mjs scripts/delivery-metrics.test.mjs scripts/issue-coverage.test.mjs scripts/feature-map-maintain.test.mjs scripts/generate-feature-map.test.mjs scripts/generate-canon.test.mjs scripts/ops/repo-hygiene.test.mjs
+        run: node scripts/ops/ci-failed-only.mjs node-test --key gates-gardener -- node --test scripts/gardener-weekly.test.mjs scripts/evidence-prune.test.mjs scripts/delivery-metrics.test.mjs scripts/issue-coverage.test.mjs scripts/feature-map-maintain.test.mjs scripts/generate-feature-map.test.mjs scripts/generate-canon.test.mjs scripts/ops/repo-hygiene.test.mjs scripts/ops/scratch-root.test.mjs
 
       - name: Nightly scan self-test (§11.1)
         if: ${{ !cancelled() && needs.changes.outputs.ops-selftests == 'true' }}
@@ -685,7 +685,7 @@ jobs:
 
       - name: Langfuse code evaluator isolation
         if: ${{ !cancelled() && needs.changes.outputs.ops-selftests == 'true' }}
-        run: node scripts/ops/ci-failed-only.mjs node-test --key gates-langfuse -- node --test scripts/ops/langfuse-code-eval.test.mjs
+        run: node scripts/ops/ci-failed-only.mjs node-test --key gates-langfuse -- node --test scripts/ops/langfuse-code-eval.test.mjs scripts/ops/langfuse-bounded.test.mjs
 
       - name: Server backup script against an rrsync receiver (#2163)
         if: ${{ !cancelled() && needs.changes.outputs.ops-selftests == 'true' }}
