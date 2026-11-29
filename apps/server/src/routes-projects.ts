@@ -119,11 +119,13 @@ export function registerProjectRoutes(app: Hono, ctx: AppContext): void {
   });
 
   app.post('/api/projects', async (c) => {
+    const requestStarted = Date.now();
     const body = parseWith(createProjectBodySchema, await jsonBody(c), 'body');
     const teamId = body.teamId ?? ctx.team.id;
     requireTeam(ctx, teamId);
     const local = (body.kind ?? body.repoKind) === 'local';
     if (local) requireOwnerSession(c);
+    const serviceStarted = Date.now();
     const row = await createProject(
       {
         ...svc,
@@ -137,6 +139,16 @@ export function registerProjectRoutes(app: Hono, ctx: AppContext): void {
       { ...body, teamId },
       pairedDeviceIdOf(c),
     );
+    if ((body.kind ?? body.repoKind) === 'hosted') {
+      ctx.logger?.info(
+        {
+          requestMs: serviceStarted - requestStarted,
+          createMs: Date.now() - serviceStarted,
+          projectId: row.id,
+        },
+        '[DEBUG-create-project] route',
+      );
+    }
     return c.json(
       toProjectRecord(row, requestOrigin(c), { includeLocalPath: isOwnerSession(c) }),
       201,

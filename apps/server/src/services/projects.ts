@@ -209,6 +209,7 @@ export async function createProject(
   input: CreateProjectBody & { teamId: string },
   pairedDeviceId: string | null = null,
 ): Promise<ProjectRow> {
+  const started = Date.now();
   const kind = input.kind ?? input.repoKind;
   let githubRepo: string | null = null;
   let bindingPin: GithubConnectionPin | null = null;
@@ -245,11 +246,22 @@ export async function createProject(
       : null;
   let repoName: string | null = null;
   if (kind === 'hosted') {
+    const nameStarted = Date.now();
     repoName = await uniqueRepoName(ctx, input.teamId, slugifyRepoName(input.name));
+    console.error(
+      '[DEBUG-create-project] unique-name',
+      JSON.stringify({ projectName: input.name, uniqueRepoNameMs: Date.now() - nameStarted }),
+    );
+    const provisionStarted = Date.now();
     await provisionHostedRepo(ctx, input.teamId, repoName);
+    console.error(
+      '[DEBUG-create-project] provision',
+      JSON.stringify({ projectName: input.name, provisionMs: Date.now() - provisionStarted }),
+    );
   }
   const id = newRecordId();
-  return ctx.db.transaction(
+  const insertStarted = Date.now();
+  const row = await ctx.db.transaction(
     (tx) => {
       assertProjectGithubBindingCurrent(tx, input.teamId, bindingPin, pairedDeviceId);
       const row = tx
@@ -270,6 +282,15 @@ export async function createProject(
     },
     { behavior: 'immediate' },
   );
+  console.error(
+    '[DEBUG-create-project] insert',
+    JSON.stringify({
+      projectName: input.name,
+      insertMs: Date.now() - insertStarted,
+      totalMs: Date.now() - started,
+    }),
+  );
+  return row;
 }
 
 export function researchProjectId(teamId: string): string {

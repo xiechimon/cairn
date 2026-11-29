@@ -403,8 +403,14 @@ async function seedInitialCommit(dir: string, message: string): Promise<string> 
 
 export const systemGitOps: GitOps = {
   async initBareRepo(dir, initialCommitMessage) {
+    const initStarted = Date.now();
     const init = await runGit(['init', '--bare', dir], { timeoutMs: META_TIMEOUT_MS });
     if (init.code !== 0) throw new Error(`git init --bare failed: ${init.stderr}`);
+    console.error(
+      '[DEBUG-create-project] init',
+      JSON.stringify({ initMs: Date.now() - initStarted }),
+    );
+    const appendStarted = Date.now();
     appendFileSync(
       join(dir, 'config'),
       [
@@ -417,6 +423,10 @@ export const systemGitOps: GitOps = {
         '',
       ].join('\n'),
     );
+    console.error(
+      '[DEBUG-create-project] config',
+      JSON.stringify({ appendMs: Date.now() - appendStarted }),
+    );
     const head = runGit(['symbolic-ref', 'HEAD', `refs/heads/${DEFAULT_HEAD_BRANCH}`], {
       cwd: dir,
       timeoutMs: META_TIMEOUT_MS,
@@ -427,7 +437,12 @@ export const systemGitOps: GitOps = {
       initialCommitMessage === undefined
         ? Promise.resolve()
         : seedInitialCommit(dir, initialCommitMessage);
+    const setupStarted = Date.now();
     const settled = await Promise.allSettled([head, seed]);
+    console.error(
+      '[DEBUG-create-project] setup',
+      JSON.stringify({ setupMs: Date.now() - setupStarted }),
+    );
     const failed = settled.find((result) => result.status === 'rejected');
     if (failed?.status === 'rejected') throw failed.reason;
   },
