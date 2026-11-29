@@ -74,10 +74,15 @@ function diffStat(parent: string, fix: string): { insertions: number; deletions:
   return { insertions, deletions };
 }
 
-function testFilesAt(commit: string, scope: string): string[] {
-  return git(['ls-tree', '-r', '--name-only', commit, '--', scope])
+function testFilesAt(commit: string, scope: string): { path: string; size: number }[] {
+  return git(['ls-tree', '-r', '-l', commit, '--', scope])
     .split('\n')
-    .filter((path) => TEST_PATH_RE.test(path));
+    .map((line) => {
+      const match = /^\d+\s+\w+\s+[0-9a-f]+\s+(\d+)\t(.+)$/.exec(line);
+      return match?.[2] === undefined ? null : { path: match[2], size: Number(match[1]) };
+    })
+    .filter((entry): entry is { path: string; size: number } => entry !== null)
+    .filter((entry) => TEST_PATH_RE.test(entry.path));
 }
 
 function pickPreserve(
@@ -94,16 +99,19 @@ function pickPreserve(
     testFiles[0]?.split('/').slice(0, 2).join('/') ?? null,
   ].filter((scope): scope is string => typeof scope === 'string' && scope !== '' && scope !== '.');
   const seen = new Set<string>();
+  const ranked: { path: string; size: number }[] = [];
   for (const scope of scopes) {
     if (seen.has(scope)) continue;
     seen.add(scope);
-    const candidates = testFilesAt(parent, scope)
-      .filter((path) => !touched.has(path))
-      .filter((path) => !path.includes('/e2e/') && !path.endsWith('.spec.ts'))
-      .sort((a, b) => a.length - b.length || a.localeCompare(b));
-    if (candidates.length > 0) return candidates.slice(0, 1);
+    ranked.push(
+      ...testFilesAt(parent, scope)
+        .filter((entry) => !touched.has(entry.path))
+        .filter((entry) => !entry.path.includes('/e2e/') && !entry.path.endsWith('.spec.ts'))
+        .filter((entry) => entry.size > 200 && entry.size <= 20_000),
+    );
   }
-  return [];
+  ranked.sort((a, b) => a.size - b.size || a.path.localeCompare(b.path));
+  return ranked.slice(0, 1).map((entry) => entry.path);
 }
 
 function familyId(subject: string, fixCommit: string): string {
@@ -260,7 +268,7 @@ export async function verify(
     while (ids.has(id)) id = `${id}-x`;
     ids.add(id);
     const result = verifyLaneTask(laneTaskFor(candidate, id), REPO_ROOT, {
-      commandTimeoutMs: 180_000,
+      commandTimeoutMs: 120_000,
     });
     return { candidate, id, result };
   });
