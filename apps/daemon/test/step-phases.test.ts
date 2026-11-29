@@ -29,7 +29,7 @@ describe('a turn phase record explains where the first text went', () => {
     phases.flush();
 
     expect(lines).toEqual([
-      'phase step=step-1 model=doubao/deepseek prepareMs=1000 openMs=5000 promptChars=12345 firstEventMs=6500 firstThinkingMs=7000 firstTextMs=11000',
+      'phase step=step-1 model=doubao/deepseek startedAt=400 prepareMs=1000 openMs=5000 promptChars=12345 firstEventMs=6500 firstThinkingMs=7000 firstTextMs=11000',
     ]);
   });
 

@@ -54,6 +54,7 @@ export function createStepPhases(options: StepPhaseOptions): StepPhases {
       [
         `phase step=${options.stepId}`,
         `model=${options.modelKey}`,
+        `startedAt=${options.startedAt}`,
         `prepareMs=${since(options.startedAt, prepareEnd)}`,
         `openMs=${since(openStart, openEnd)}`,
         `promptChars=${promptChars}`,
