@@ -112,6 +112,15 @@ function nameCandidates(toolCall: AcpToolCall): string[] {
   return found.map((value) => value.trim());
 }
 
+const MCP_TOOL_NAME = /(?:^|[^a-z])mcp__/i;
+const MCP_TOOL_PREFIX = /^mcp[_/:.-]/i;
+
+export function isMcpToolCall(toolCall: AcpToolCall): boolean {
+  return nameCandidates(toolCall).some(
+    (candidate) => MCP_TOOL_NAME.test(candidate) || MCP_TOOL_PREFIX.test(candidate),
+  );
+}
+
 function isCairnLazyMcpCall(
   toolCall: AcpToolCall,
   candidates: readonly string[],
@@ -163,8 +172,8 @@ export function decideAcpPermission(input: {
     if (isHostToolCall(toolCall, input.hostToolNames)) {
       return { allow: true, reason: 'Cairn relay tool' };
     }
-    if (input.hostMcp === true && kind === 'other') {
-      return { allow: true, reason: 'user MCP server tool granted to this turn' };
+    if (input.hostMcp === true && isMcpToolCall(toolCall)) {
+      return { allow: true, reason: 'MCP tool call granted to this turn' };
     }
     if (policy === 'read-only' && READ_KINDS.has(kind)) {
       return { allow: true, reason: 'read-only turn allows read-type built-ins' };

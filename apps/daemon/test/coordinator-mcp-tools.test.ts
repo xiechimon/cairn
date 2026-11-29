@@ -73,6 +73,8 @@ describe('a Coordinator turn keeps the user MCP servers and nothing else', () =>
       kind: 'other' as const,
     };
     const shellCall = { toolCallId: 't-exec', title: 'exec', kind: 'execute' as const };
+    const otherShellCall = { toolCallId: 't-exec-other', title: 'exec', kind: 'other' as const };
+    const otherReadCall = { toolCallId: 't-grep', title: 'grep', kind: 'other' as const };
     const editorCall = {
       toolCallId: 't-write',
       title: 'Write file worktime.py',
@@ -93,6 +95,24 @@ describe('a Coordinator turn keeps the user MCP servers and nothing else', () =>
       decideAcpPermission({
         policy,
         toolCall: editorCall,
+        hostToolNames: [],
+        normal,
+        hostMcp: true,
+      }).allow,
+    ).toBe(false);
+    expect(
+      decideAcpPermission({
+        policy,
+        toolCall: otherShellCall,
+        hostToolNames: [],
+        normal,
+        hostMcp: true,
+      }).allow,
+    ).toBe(false);
+    expect(
+      decideAcpPermission({
+        policy,
+        toolCall: otherReadCall,
         hostToolNames: [],
         normal,
         hostMcp: true,
