@@ -68,6 +68,7 @@ interface State {
   outage: Outage;
   messages: Row[];
   bodies?: unknown[];
+  todoQuota?: Record<string, unknown> | null;
   turnQueue?: {
     stepId?: string;
     position: number;
@@ -172,7 +173,8 @@ async function mockLive(page: Page, state: State) {
         outage: state.outage,
       });
     if (p === '/api/conversations/chief-home/messages') return json({ messages: state.messages });
-    if (p === '/api/todos') return json([TASK]);
+    if (p === '/api/todos')
+      return json([state.todoQuota ? { ...TASK, quotaWait: state.todoQuota } : TASK]);
     if (p === '/api/projects') return json([PROJECT]);
     if (p === '/api/teams/t1/machines') return json([{ id: 'm-ready', name: 'omarchy', online: true }]);
     if (p === '/api/teams/t1/providers') {
@@ -937,5 +939,41 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
         bg: getComputedStyle(el).backgroundColor,
       })),
     ).toEqual({ opacity: '1', bg: settledBg });
+  });
+});
+
+test.describe('the floating status mark and the home banner', () => {
+  test('a working mark sits below the quota banner instead of inking over its text', async ({
+    page,
+  }) => {
+    await mockLive(page, {
+      activeRun: { phase: 'chief' },
+      pending: [],
+      fallbackModel: null,
+      outage: null,
+      messages: [FIRST],
+      todoQuota: {
+        kind: 'quota',
+        providerId: 'doubao',
+        label: 'Doubao subscription',
+        modelId: 'person-deepseek-v4-1-flash-261017',
+        retryAfterMs: null,
+        probeAt: Date.now() + 60_000,
+      },
+    });
+    await page.goto('/app');
+    const home = page.getByTestId('home-c');
+    const banner = home.locator('[data-quota-banner]');
+    await expect(banner).toContainText('1 个任务挂起等额度');
+    const pill = home.getByTestId('chief-status-pill');
+    await expect(pill).not.toHaveText('');
+    await evidenceShot(page, 'mark-below-banner.png');
+    const bannerBox = await banner.boundingBox();
+    expect(bannerBox).not.toBeNull();
+    for (const testId of ['chief-status-pill', 'chief-status-mark']) {
+      const markBox = await home.getByTestId(testId).boundingBox();
+      expect(markBox).not.toBeNull();
+      expect(markBox!.y).toBeGreaterThanOrEqual(bannerBox!.y + bannerBox!.height - 1);
+    }
   });
 });

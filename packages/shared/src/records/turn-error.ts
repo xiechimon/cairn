@@ -44,6 +44,7 @@ const RULES: readonly [TurnErrorKind, Pick<RegExp, 'test'>][] = [
   ['busy', /\b(429|503|529)\b|overloaded|no available accounts|rate.limit/i],
   ['timeout', /timed out|timeout|ETIMEDOUT/i],
   ['connect', { test: isUnansweredFetch }],
+  ['interrupted', /\bauth_unavailable\b/i],
   ['provider', /\bmodel_error\b|\b[45]\d\d\b/],
 ];
 

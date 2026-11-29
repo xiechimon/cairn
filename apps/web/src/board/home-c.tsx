@@ -704,7 +704,7 @@ export function HomeC({
         >
           {designSplit?.chatBar}
           {paneButtons}
-          {!narrow && !tracing && (
+          {!narrow && !tracing && banner == null && (
             <ChiefStatusMark
               chief={{ ...chiefData, stream }}
               hiddenWhenIdle={(homeSpiral && !shortViewport) || setupEmpty}
@@ -722,6 +722,14 @@ export function HomeC({
             >
               <div className="mx-auto w-full max-w-chat">{banner}</div>
             </div>
+          )}
+          {!narrow && !tracing && banner != null && (
+            <ChiefStatusMark
+              chief={{ ...chiefData, stream }}
+              className="relative z-10 mt-1 flex-none"
+              hiddenWhenIdle={(homeSpiral && !shortViewport) || setupEmpty}
+              onTrace={openTrace}
+            />
           )}
           {tracing ? (
             <RunTraceView
