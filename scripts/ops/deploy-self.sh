@@ -420,17 +420,23 @@ check_out_target() {
   git -C "$BUILD_CHECKOUT" checkout -q --detach "$TARGET"
 }
 
+background_command() {
+  if command -v nice >/dev/null 2>&1; then
+    printf 'nice -n 10'
+  fi
+}
+
 install_dependencies_in() {
   local dir="$1" pkg
   pkg="$(package_manager "$dir")" || return 1
-  (cd "$dir" && npx -y "$pkg" install --frozen-lockfile --ignore-scripts --reporter=silent)
+  (cd "$dir" && $(background_command) npx -y "$pkg" install --frozen-lockfile --ignore-scripts --reporter=silent)
 }
 
 build_target() {
   local pkg
   pkg="$(package_manager "$BUILD_CHECKOUT")" || return 1
-  (cd "$BUILD_CHECKOUT/apps/server" && node build.mjs) || return 1
-  (cd "$BUILD_CHECKOUT" && npx -y "$pkg" --filter @cairn/web build)
+  (cd "$BUILD_CHECKOUT/apps/server" && $(background_command) node build.mjs) || return 1
+  (cd "$BUILD_CHECKOUT" && $(background_command) npx -y "$pkg" --filter @cairn/web build)
 }
 
 rehearse_migrations() {

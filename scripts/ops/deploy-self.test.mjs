@@ -297,6 +297,7 @@ if [[ " $* " == *" start "* ]]; then
   fi
 fi
 exit 0`;
+  fakeTool(bin, 'nice', `printf '%s\\n' "$*" >> "${fake}/nice.log"\nshift 2\nexec "$@"`);
   fakeTool(bin, 'systemctl', serviceBody);
   if (manager === 'launchd') {
     writeFileSync(join(fake, 'launchd-loaded-server'), '');
@@ -1177,6 +1178,21 @@ test('open computer calls other than takeover requests block the restart', async
     const result = await f.run(DEPLOY, [target]);
     assert.equal(result.status, 75, result.stderr + result.stdout);
     assert.equal(serviceLog(f), '');
+  } finally {
+    f.close();
+  }
+});
+
+test('a deploy builds at a lower priority so the live server keeps the machine', async () => {
+  const f = await fixture();
+  try {
+    const target = pushTarget(f);
+    const result = await f.run(DEPLOY, [target]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    const nice = f.log('nice.log');
+    assert.match(nice, /-n 10/);
+    assert.match(nice, /npx/);
+    assert.match(nice, /build\.mjs|--filter @cairn\/web build/);
   } finally {
     f.close();
   }
