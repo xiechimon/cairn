@@ -671,6 +671,20 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
     ),
   },
   {
+    name: 'move_task',
+    description:
+      'Move a task that has already started (or is queued) to another computer, only when the owner asks for that in words. The running step is stopped without discarding its changes, the task keeps its work branch, and the next step starts on the named computer with a fresh session. Refused when the computer is offline, cannot run the task, or the project code exists only on one computer. Report the result and never retry a refusal by choosing another computer yourself.',
+    parameters: obj(
+      {
+        todoId: str('Todo id.'),
+        machine: str(
+          'Machine id from machines. Pass only the computer the owner named; never infer it.',
+        ),
+      },
+      ['todoId', 'machine'],
+    ),
+  },
+  {
     name: 'delete_todos',
     description:
       'Ask the owner to approve deleting todos permanently (builds and transcripts cascade). Use it only when the owner explicitly asks for permanent deletion; to drop, close or delete a todo otherwise, use archive_todos. Nothing is deleted by this call: the server sends the owner an approval card and deletes only after the owner approves it there. Tell the owner you are waiting for that approval and end the turn.',
@@ -926,7 +940,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   },
 ];
 
-export const CHIEF_TOOL_COUNT = 48;
+export const CHIEF_TOOL_COUNT = 49;
 
 export const CHIEF_ROUTER_TOOL_NAMES = [
   'open_thread',

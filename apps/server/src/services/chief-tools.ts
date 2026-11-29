@@ -129,6 +129,7 @@ import {
   updateLocalSkill,
 } from './skills.js';
 import { listBuildStepRoutes } from './step-route.js';
+import { moveTaskToMachine } from './task-move.js';
 import { assertGroundedClaims, TerminalClaimError } from './terminal-claims.js';
 import { startThreadBuild } from './thread-message.js';
 import { getTodo, listTodos, setTodoArchived, setTodoPhase } from './todos.js';
@@ -1023,6 +1024,18 @@ export async function executeChiefTool(
       setTodoPlatform(db, requireTeamTodo(db, body.todoId, ctx.teamId), os);
       svc.machineHub?.wake(ctx.teamId);
       return json({ ...record, ...getTodo(svc, body.todoId) });
+    }
+    case 'move_task': {
+      const todoId = str(params, 'todoId');
+      const machineId = str(params, 'machine');
+      const row = requireTeamTodo(db, todoId, ctx.teamId);
+      const moved = await moveTaskToMachine(svc, row, machineId);
+      return json({
+        ...getTodo(svc, todoId),
+        link: taskLink(todoId, row.title),
+        moved: moved.state,
+        machineName: moved.name,
+      });
     }
     case 'archive_todos': {
       const supersededBy = optStr(params, 'supersededBy');

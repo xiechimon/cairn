@@ -742,16 +742,20 @@ async function tryClaim(
       model.provider,
     );
     const { priorSessionId, priorMachineId, priorMachineLiveId, priorStepAt } = prior;
+    const explicitOverrideMachineId = cand.todoRow.routeOverride?.machineId ?? null;
+    const movedOffPrior =
+      explicitOverrideMachineId !== null &&
+      priorMachineId !== null &&
+      explicitOverrideMachineId !== priorMachineId;
     const switchedAfterPrior =
       claimRuntimeIsDoubao &&
       machineRow.capabilities?.doubao?.switchedAt !== undefined &&
       (priorStepAt ?? 0) < machineRow.capabilities.doubao.switchedAt;
-    const freshSession = prior.freshSession || switchedAfterPrior;
+    const freshSession = prior.freshSession || switchedAfterPrior || movedOffPrior;
     if (claimRuntimeIsClaudeCode && accountHeld(cand.stepRow, prior, enabledId)) continue;
     const sessionOnOtherMachine =
       priorSessionId !== null && priorMachineId !== null && priorMachineId !== machineId;
     const teamMachines = db.select().from(machine).where(eq(machine.teamId, teamId)).all();
-    const explicitOverrideMachineId = cand.todoRow.routeOverride?.machineId ?? null;
     const resolution = resolveWorkerCandidates({
       db,
       teamId,

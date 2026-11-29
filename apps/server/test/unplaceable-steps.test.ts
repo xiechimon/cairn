@@ -526,7 +526,7 @@ describe('an offline Runner with waiting tasks keeps one Coordinator status row 
     expect(notices(w)[0]?.alternative).toBeNull();
   });
 
-  test('the action is refused on a task whose session already started, and the task stays put', async () => {
+  test('a task whose session already started moves to another Runner when the owner asks', async () => {
     const w = await world();
     const omarchy = await machineOf(w, 'omarchy', { online: false });
     const mac = await machineOf(w, 'mac');
@@ -538,9 +538,9 @@ describe('an offline Runner with waiting tasks keeps one Coordinator status row 
     sweepOfflineRunners(w.s.svc, now);
     expect(notices(w)[0]?.alternative).toBeNull();
     const res = await req(w.s.app, 'POST', `/api/todos/${todoId}/runner`, { machineId: mac });
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(200);
     const row = w.s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
-    expect(row?.routeOverride ?? null).toBeNull();
+    expect(row?.routeOverride?.machineId).toBe(mac);
   });
 
   test('a local-path project offers no other Runner and refuses the action', async () => {

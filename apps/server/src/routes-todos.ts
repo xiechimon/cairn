@@ -31,7 +31,7 @@ import { orchestrateTodo } from './services/orchestrate.js';
 import { PhaseTransitionError } from './services/phase.js';
 import { assertProjectWritable } from './services/project-writable.js';
 import { assertPlatformUnlocked } from './services/routing-rules.js';
-import { runnerOverrideFor } from './services/runner-offline.js';
+import { moveTaskToMachine } from './services/task-move.js';
 import { listTasks } from './services/tasks.js';
 import { messageThreadAsUser } from './services/thread-message.js';
 import {
@@ -164,10 +164,9 @@ export function registerTodoRoutes(app: Hono, ctx: AppContext): void {
     const prior = getTodo(svc, id);
     if (prior === null || prior.teamId !== ctx.team.id) throw notFound(`todo ${id}`);
     assertProjectWritable(svc.db, prior.teamId, prior.projectId);
-    const routeOverride = runnerOverrideFor(svc.db, prior, body.machineId);
-    const record = updateTodo(svc, id, { routeOverride });
+    await moveTaskToMachine(svc, requireTeamTodo(svc.db, id, ctx.team.id), body.machineId);
+    const record = getTodo(svc, id);
     if (!record) throw notFound(`todo ${id}`);
-    svc.machineHub?.wake(prior.teamId);
     return c.json(record);
   });
 

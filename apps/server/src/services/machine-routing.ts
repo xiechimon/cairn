@@ -317,8 +317,12 @@ export function platformFallbackMachineId(
   if (matching.some((row) => row.id === defaultMachineId)) return defaultMachineId;
   const online = matching
     .filter((row) => row.online)
-    .map((row) => ({ id: row.id, running: machineRunningCount(db, row.id) }))
-    .sort((a, b) => a.running - b.running || (a.id < b.id ? -1 : 1));
+    .map((row) => ({
+      id: row.id,
+      running: machineRunningCount(db, row.id),
+      load: loadOf(row),
+    }))
+    .sort(byLoadThenRunning);
   return online[0]?.id ?? matching[0]?.id ?? null;
 }
 
@@ -353,6 +357,34 @@ function underLoad(row: Pick<MachineRow, 'capabilities'>): boolean {
   return machineStrain(row.capabilities?.hardware).length > 0;
 }
 
+interface RunnerLoad {
+  calm: boolean;
+  cpu: number;
+  memory: number;
+}
+
+function loadOf(row: Pick<MachineRow, 'capabilities'>): RunnerLoad {
+  const hardware = row.capabilities?.hardware;
+  return {
+    calm: !underLoad(row),
+    cpu: hardware?.cpuUtilization ?? 0,
+    memory: hardware?.memoryPressure ?? 0,
+  };
+}
+
+function byLoadThenRunning(
+  a: { load: RunnerLoad; running: number; id: string },
+  b: { load: RunnerLoad; running: number; id: string },
+): number {
+  return (
+    Number(b.load.calm) - Number(a.load.calm) ||
+    a.load.cpu - b.load.cpu ||
+    a.load.memory - b.load.memory ||
+    a.running - b.running ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
+}
+
 function pinnedTo(
   pinnedId: string | null,
   eligibleOnline: readonly MachineRow[],
@@ -380,13 +412,8 @@ function poolResolution(input: {
   const { db, preferredId, eligibleOnline, toAlternates } = input;
   if (preferredId === null) {
     const ranked = eligibleOnline
-      .map((m) => ({ id: m.id, calm: !underLoad(m), running: machineRunningCount(db, m.id) }))
-      .sort(
-        (a, b) =>
-          Number(b.calm) - Number(a.calm) ||
-          a.running - b.running ||
-          (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-      );
+      .map((m) => ({ id: m.id, running: machineRunningCount(db, m.id), load: loadOf(m) }))
+      .sort(byLoadThenRunning);
     return {
       claimableIds: ranked.map((m) => m.id),
       waitingForId: null,
@@ -396,13 +423,11 @@ function poolResolution(input: {
   const preferred = input.activeMachines.find((m) => m.id === preferredId);
   const backups = eligibleOnline
     .filter((m) => m.id !== preferredId)
-    .map((m) => ({ id: m.id, calm: !underLoad(m), running: machineRunningCount(db, m.id) }))
-    .sort(
-      (a, b) => Number(b.calm) - Number(a.calm) || a.running - b.running || (a.id < b.id ? -1 : 1),
-    );
+    .map((m) => ({ id: m.id, running: machineRunningCount(db, m.id), load: loadOf(m) }))
+    .sort(byLoadThenRunning);
 
   if (preferred !== undefined && eligibleOnline.some((m) => m.id === preferred.id)) {
-    const calmBackups = backups.filter((b) => b.calm);
+    const calmBackups = backups.filter((b) => b.load.calm);
     if (underLoad(preferred) && calmBackups.length > 0) {
       return {
         claimableIds: calmBackups.map((b) => b.id),
@@ -560,21 +585,21 @@ export function resolveWorkerCandidates(input: {
     return pinnedTo(pinnedId, eligibleOnline, [], 'local-project');
   }
 
-  if (input.sessionMachineId !== null) {
-    return pinnedTo(
-      input.sessionMachineId,
-      eligibleOnline,
-      toAlternates(input.sessionMachineId),
-      'active-session',
-    );
-  }
-
   if (input.explicitOverrideMachineId !== null) {
     return pinnedTo(
       input.explicitOverrideMachineId,
       eligibleOnline,
       toAlternates(input.explicitOverrideMachineId),
       'explicit-pin',
+    );
+  }
+
+  if (input.sessionMachineId !== null) {
+    return pinnedTo(
+      input.sessionMachineId,
+      eligibleOnline,
+      toAlternates(input.sessionMachineId),
+      'active-session',
     );
   }
 

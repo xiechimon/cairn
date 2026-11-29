@@ -1,7 +1,6 @@
 import {
   parseLocalFolderActionInstruction,
   parseLocalMergeInstruction,
-  type RouteOverride,
   RUNNER_OFFLINE_KIND,
   type RunnerOfflineContent,
   runnerOfflineContentSchema,
@@ -9,9 +8,7 @@ import {
 import { and, desc, eq, gte, inArray, isNotNull, isNull, like } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, chiefMessage, machine, step, stepQuota, todo } from '../db/schema.js';
-import { conflict, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import { t } from '../lib/ui.js';
 import { enabledAntigravitySubscriptionId } from './antigravity-subscriptions.js';
 import { BLOCKED_BY_HOLD } from './blockers.js';
 import { type ChiefDeps, coordinatorThreadRow, ensureChief } from './chief.js';
@@ -115,6 +112,15 @@ function sessionStarted(db: Db, row: PendingRow): boolean {
 
 function canRunOn(db: Db, row: PendingRow, target: MachineRow, now: number): boolean {
   if (sessionStarted(db, row)) return false;
+  return placementFactsOk(db, row, target, now);
+}
+
+export function placementFactsOk(
+  db: Db,
+  row: PendingRow,
+  target: MachineRow,
+  now: number,
+): boolean {
   const projectRow = projectOfTodo(db, row.todoRow);
   const localProject = projectRow?.repoKind === 'local';
   if (localProject) return false;
@@ -358,39 +364,4 @@ export function sweepOfflineRunners(deps: ChiefDeps, now: number = nowMs()): voi
     }
     if (text !== row.content || created.has(row.id)) publishNotice(deps, row.id);
   }
-}
-
-export function runnerOverrideFor(
-  db: Db,
-  todoRow: { id: string; teamId: string; routeOverride?: RouteOverride | null },
-  machineId: string,
-): RouteOverride {
-  const target = db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.id, machineId), eq(machine.teamId, todoRow.teamId)))
-    .get();
-  if (target === undefined) throw notFound(`machine ${machineId}`);
-  const pending = db
-    .select({ stepRow: step, fallback: stepQuota.fallback, buildRow: build, todoRow: todo })
-    .from(step)
-    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-    .innerJoin(build, eq(step.buildId, build.id))
-    .innerJoin(todo, eq(build.todoId, todo.id))
-    .where(and(eq(build.todoId, todoRow.id), eq(step.status, 'pending')))
-    .all()
-    .map(({ stepRow, fallback, ...rest }) => ({ ...rest, stepRow: { ...stepRow, fallback } }));
-  const first = pending[0];
-  if (first === undefined) throw conflict(t('http.runner.already_started'));
-  if (projectOfTodo(db, first.todoRow)?.repoKind === 'local') {
-    throw conflict(t('http.runner.local_project_pinned'));
-  }
-  if (pending.some((row) => sessionStarted(db, row))) {
-    throw conflict(t('http.runner.session_started'));
-  }
-  const now = nowMs();
-  if (!pending.every((row) => canRunOn(db, row, target, now))) {
-    throw conflict(t('http.runner.cannot_run', { machine: target.name }));
-  }
-  return { ...(todoRow.routeOverride ?? {}), machineId };
 }

@@ -277,6 +277,22 @@ export const UI_HTTP = {
     zh: '{machine} 现在无法运行这个任务',
     en: '{machine} cannot run this task right now',
   },
+  'http.runner.target_offline': {
+    zh: '{machine} 现在离线，等它上线后再切',
+    en: '{machine} is offline; wait until it is online before moving the task',
+  },
+  'http.runner.task_archived': {
+    zh: '这个任务已经归档，不能换执行机',
+    en: 'This task is archived and cannot move to another runner',
+  },
+  'http.runner.task_finished': {
+    zh: '这个任务已经结束，不能换执行机',
+    en: 'This task has finished and cannot move to another runner',
+  },
+  'http.runner.move_continue': {
+    zh: '继续这个任务，把它换到 {machine} 上跑。当前分支上的改动都已提交并推送，接着做完剩下的部分。',
+    en: 'Continue this task on {machine}. Its branch is committed and pushed; pick up the remaining work there.',
+  },
 
   'http.todo.failed_to_review_manual': {
     zh: 'failed 任务的审核关口恢复由合并/审核重新运行动作发起（build 腿已交付时），手动改相不收',
