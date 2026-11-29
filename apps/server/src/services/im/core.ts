@@ -1183,6 +1183,87 @@ export function createImService(deps: ImServiceDeps): ImService {
       .where(and(eq(externalEffect.kind, 'im-send'), eq(externalEffect.stepId, stepId)))
       .get() !== undefined;
 
+  const unsentFinalAssistantText = (stepRow: ImStepRow): string | null => {
+    const effects = deps.db
+      .select({ createdAt: externalEffect.createdAt, payload: externalEffect.payload })
+      .from(externalEffect)
+      .where(and(eq(externalEffect.kind, 'im-send'), eq(externalEffect.stepId, stepRow.id)))
+      .all();
+    if (effects.length === 0) return lastAssistantText(stepRow);
+    const sentTexts = new Set<string>();
+    let lastNoticeAt = 0;
+    for (const effect of effects) {
+      const payload =
+        typeof effect.payload === 'object' && effect.payload !== null
+          ? (effect.payload as Record<string, unknown>)
+          : null;
+      const requestId = typeof payload?.requestId === 'string' ? payload.requestId : null;
+      if (requestId !== null) {
+        const cardRow = deps.db
+          .select({ content: chiefMessage.content })
+          .from(chiefMessage)
+          .where(eq(chiefMessage.id, requestId))
+          .get();
+        const card = cardRow === undefined ? null : askQuestionContentOf(cardRow.content);
+        if (card === null || card.status === 'pending' || card.parkedAt !== undefined) return null;
+      }
+      if (typeof payload?.text === 'string' && payload.text.trim() !== '') {
+        sentTexts.add(payload.text.trim());
+      }
+      if (effect.createdAt > lastNoticeAt) lastNoticeAt = effect.createdAt;
+    }
+    const since = stepRow.claimedAt ?? stepRow.createdAt;
+    const latestNoticeRow = deps.db
+      .select({ rowid: sql<number>`rowid` })
+      .from(chiefMessage)
+      .where(
+        and(
+          eq(chiefMessage.threadId, stepRow.buildId),
+          eq(chiefMessage.role, 'system'),
+          gte(chiefMessage.createdAt, since),
+          sql`json_valid(${chiefMessage.content}) AND json_extract(${chiefMessage.content}, '$.kind') = 'chief_notice'`,
+        ),
+      )
+      .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+      .limit(1)
+      .get();
+    const candidates = deps.db
+      .select({
+        content: chiefMessage.content,
+        createdAt: chiefMessage.createdAt,
+        rowid: sql<number>`rowid`,
+      })
+      .from(chiefMessage)
+      .where(
+        and(
+          eq(chiefMessage.threadId, stepRow.buildId),
+          eq(chiefMessage.role, 'assistant'),
+          gte(chiefMessage.createdAt, since),
+          sql`CASE WHEN json_valid(${chiefMessage.content}) THEN json_type(${chiefMessage.content}) != 'object' ELSE 0 END`,
+        ),
+      )
+      .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+      .limit(20)
+      .all();
+    for (const row of candidates) {
+      const raw = extractText(row.content);
+      if (raw === null || raw.trim() === '') continue;
+      const trimmed = raw.trim();
+      if (row.createdAt < lastNoticeAt) return null;
+      if (
+        row.createdAt === lastNoticeAt &&
+        latestNoticeRow !== undefined &&
+        row.rowid <= latestNoticeRow.rowid
+      ) {
+        return null;
+      }
+      if (sentTexts.has(trimmed)) return null;
+      if (/\bnotify_user\b|\bprovenance\s*[:=]/i.test(trimmed)) return null;
+      return trimmed;
+    }
+    return null;
+  };
+
   const answerCard = (connId: string, row: ConnectionRow, action: ImInboundAction): void => {
     const parsed = imCallback(action.value);
     if (parsed === null) return;
@@ -1447,7 +1528,7 @@ export function createImService(deps: ImServiceDeps): ImService {
           sendToOrigin(origin, turnFailureText(stepRow), stepRow);
           return;
         }
-        const text = stepAlreadySentToIm(stepRow.id) ? null : lastAssistantText(stepRow);
+        const text = unsentFinalAssistantText(stepRow);
         const reply = [...blockFallbacks(stepRow), ...(text === null ? [] : [text])];
         if (reply.length > 0) sendToOrigin(origin, reply.join('\n\n'), stepRow);
       },
