@@ -2,6 +2,8 @@ import {
   AUTOMATIC_RETRY_ROW_KIND,
   BUILD_FAILURE_ROW_KIND,
   chiefTurnErrorContentSchema,
+  type RunTrace,
+  type RunUsage,
   redactSecrets,
   type StepFailureDetail,
   systemRowOf,
@@ -31,7 +33,8 @@ import {
   failedStepResidualText,
 } from '../reliability-report.js';
 import { messageText } from './conversation-page.js';
-import { resolveRunTarget, type TeamBuild, type TeamThread } from './run-target.js';
+import { resolveRunTarget, type TeamBuild, type TeamThread, teamThread } from './run-target.js';
+import { listCoordinatorRuns, readRunTrace } from './run-trace.js';
 import { readManyQuota, type StepQuota } from './step-groups/quota.js';
 
 export const INSPECT_RUN_MAX_OUTPUT_BYTES = 24 * 1024;
@@ -100,6 +103,8 @@ function stepLine(row: StepRow) {
     claimedAt: iso(row.claimedAt),
     lastProgressAt: iso(row.lastProgressAt),
     finishedAt: iso(row.finishedAt),
+    durationMs:
+      row.claimedAt === null || row.finishedAt === null ? null : row.finishedAt - row.claimedAt,
     claimCount: row.claimCount,
     holdCount: row.holdCount,
     holdReason: row.holdReason === null ? null : clip(row.holdReason),
@@ -138,6 +143,286 @@ function toolCallOf(content: unknown) {
     name: typeof call.name === 'string' ? call.name : 'unknown',
     isError: call.isError === true,
     arguments: clip(JSON.stringify(call.arguments ?? null), ARGS_MAX_CHARS),
+  };
+}
+
+const WAIT_MIN_MS = 30_000;
+const TRACE_TOOLS_MAX = 8;
+const TRACE_WAITS_MAX = 5;
+const TRACE_DETOURS_MAX = 10;
+const ZERO_USAGE: RunUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
+function bareModel(name: string): string {
+  return name.slice(name.lastIndexOf('/') + 1);
+}
+
+function durationText(ms: number): string {
+  const total = Math.max(1, Math.round(ms / 1000));
+  if (total < 90) return `${total}s`;
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
+}
+
+interface TraceSpan {
+  kind: 'tool' | 'model';
+  name: string;
+  start: number;
+  end: number | null;
+  isError: boolean;
+  id: string;
+}
+
+function traceSummary(trace: RunTrace, steps: readonly StepRow[]) {
+  const spans: TraceSpan[] = [];
+  const tools = new Map<string, { calls: number; errors: number; durationMs: number }>();
+  const repeats = new Map<string, { name: string; count: number; id: string }>();
+  const models = new Map<
+    string,
+    {
+      display: string;
+      calls: number;
+      durationMs: number;
+      usage: RunUsage | null;
+      usageCalls: number;
+    }
+  >();
+  const failedTools: { name: string; id: string; at: number }[] = [];
+  const errorRows: string[] = [];
+  let retries = 0;
+
+  for (const name of trace.models) {
+    const key = bareModel(name);
+    if (!models.has(key))
+      models.set(key, { display: name, calls: 0, durationMs: 0, usage: null, usageCalls: 0 });
+  }
+  for (const item of trace.items) {
+    if (item.kind === 'tool') {
+      spans.push({
+        kind: 'tool',
+        name: item.name,
+        start: item.at,
+        end: item.endedAt,
+        isError: item.isError,
+        id: item.id,
+      });
+      const total = tools.get(item.name) ?? { calls: 0, errors: 0, durationMs: 0 };
+      total.calls += 1;
+      if (item.isError) {
+        total.errors += 1;
+        failedTools.push({ name: item.name, id: item.id, at: item.at });
+      }
+      if (item.endedAt !== null) total.durationMs += Math.max(0, item.endedAt - item.at);
+      tools.set(item.name, total);
+      if (item.arguments !== null && item.arguments !== undefined) {
+        const key = `${item.name}\u0000${JSON.stringify(item.arguments)}`;
+        const repeat = repeats.get(key) ?? { name: item.name, count: 0, id: item.id };
+        repeat.count += 1;
+        repeats.set(key, repeat);
+      }
+      continue;
+    }
+    if (item.kind === 'model') {
+      const start = item.startedAt ?? item.at;
+      spans.push({
+        kind: 'model',
+        name: item.model ?? 'unrecorded model',
+        start,
+        end: item.endedAt,
+        isError: false,
+        id: item.id,
+      });
+      const key = bareModel(item.model ?? 'unrecorded model');
+      const total = models.get(key) ?? {
+        display: item.model ?? 'unrecorded model',
+        calls: 0,
+        durationMs: 0,
+        usage: null,
+        usageCalls: 0,
+      };
+      total.calls += 1;
+      if (item.endedAt !== null) total.durationMs += Math.max(0, item.endedAt - start);
+      if (item.usage !== null) {
+        const sum = total.usage ?? ZERO_USAGE;
+        total.usage = {
+          input: sum.input + item.usage.input,
+          output: sum.output + item.usage.output,
+          cacheRead: sum.cacheRead + item.usage.cacheRead,
+          cacheWrite: sum.cacheWrite + item.usage.cacheWrite,
+        };
+        total.usageCalls += 1;
+      }
+      models.set(key, total);
+      continue;
+    }
+    if (item.kind === 'note' && /^automatic retry\b/.test(item.text)) retries += 1;
+    if (item.kind === 'error') errorRows.push(item.text);
+  }
+
+  const timed = spans
+    .filter((span) => span.end !== null && span.end >= span.start)
+    .sort((a, b) => a.start - b.start);
+  const waits: { kind: 'idle' | 'queue' | 'quota'; ms: number; text: string; itemId?: string }[] =
+    [];
+  const describe = (span: TraceSpan) => `${span.kind} ${span.name}`;
+  let cursor = trace.startedAt;
+  let previous: string | null = null;
+  for (const span of timed) {
+    const end = span.end ?? span.start;
+    if (previous !== null && span.start - cursor >= WAIT_MIN_MS)
+      waits.push({
+        kind: 'idle',
+        ms: span.start - cursor,
+        text: `waited ${durationText(span.start - cursor)} between ${previous} and ${describe(span)}`,
+        itemId: span.id,
+      });
+    cursor = Math.max(cursor, end);
+    previous = describe(span);
+  }
+  if (trace.finishedAt !== null && previous !== null && trace.finishedAt - cursor >= WAIT_MIN_MS)
+    waits.push({
+      kind: 'idle',
+      ms: trace.finishedAt - cursor,
+      text: `waited ${durationText(trace.finishedAt - cursor)} after ${previous} before the run finished`,
+    });
+
+  const orderedSteps = [...steps].sort((a, b) => a.createdAt - b.createdAt);
+  let previousStepEnd: number | null = null;
+  for (const row of orderedSteps) {
+    if (row.claimedAt !== null && row.claimedAt - row.createdAt >= WAIT_MIN_MS)
+      waits.push({
+        kind: 'queue',
+        ms: row.claimedAt - row.createdAt,
+        text: `queued ${durationText(row.claimedAt - row.createdAt)} before the ${row.kind} step started`,
+      });
+    if (
+      previousStepEnd !== null &&
+      row.claimedAt !== null &&
+      row.claimedAt - previousStepEnd >= WAIT_MIN_MS
+    )
+      waits.push({
+        kind: 'queue',
+        ms: row.claimedAt - previousStepEnd,
+        text: `queued ${durationText(row.claimedAt - previousStepEnd)} between the previous step and the ${row.kind} step`,
+      });
+    const end = row.finishedAt ?? row.claimedAt;
+    if (end !== null) previousStepEnd = Math.max(previousStepEnd ?? 0, end);
+    if (row.quotaBlock !== null) {
+      const ms = Math.max(0, row.quotaBlock.lastAt - row.quotaBlock.firstSeenAt);
+      waits.push({
+        kind: 'quota',
+        ms,
+        text: `quota wait on ${row.quotaBlock.providerId}: ${clip(row.quotaBlock.reason, 120)}`,
+      });
+    }
+  }
+
+  const detours: { kind: string; text: string; ms?: number; count?: number; itemId?: string }[] =
+    [];
+  for (const text of errorRows.slice(0, 2))
+    detours.push({ kind: 'error', text: `error: ${clip(text, 200)}` });
+  for (const failed of failedTools.slice(0, 3))
+    detours.push({ kind: 'error', text: `tool ${failed.name} failed`, itemId: failed.id });
+  if (retries > 0)
+    detours.push({
+      kind: 'retry',
+      count: retries,
+      text: `${retries} automatic retr${retries === 1 ? 'y' : 'ies'} recorded`,
+    });
+  const retried = new Set<string>();
+  const failedNames = new Set<string>();
+  for (const span of timed) {
+    if (span.kind !== 'tool') continue;
+    if (span.isError) {
+      failedNames.add(span.name);
+      continue;
+    }
+    if (failedNames.has(span.name) && !retried.has(span.name)) {
+      retried.add(span.name);
+      detours.push({
+        kind: 'retry',
+        text: `retried tool ${span.name} after it failed`,
+        itemId: span.id,
+      });
+    }
+  }
+  const repeatedCalls = [...repeats.values()].filter((repeat) => repeat.count >= 2);
+  for (const repeat of repeatedCalls.slice(0, 3))
+    detours.push({
+      kind: 'repeat',
+      count: repeat.count,
+      text: `called tool ${repeat.name} ${repeat.count} times with the same arguments`,
+      itemId: repeat.id,
+    });
+  const fallback = orderedSteps.find((row) => (row.fallback?.tried.length ?? 0) > 1)?.fallback;
+  if (fallback !== null && fallback !== undefined)
+    detours.push({ kind: 'model', text: `model fallback: tried ${fallback.tried.join(', ')}` });
+  if (models.size > 1)
+    detours.push({
+      kind: 'model',
+      text: `used ${models.size} different models: ${[...models.values()]
+        .map((model) => `${model.display} (${model.calls} call${model.calls === 1 ? '' : 's'})`)
+        .join(', ')}`,
+    });
+  for (const wait of [...waits]
+    .filter((wait) => wait.kind === 'idle')
+    .sort((a, b) => b.ms - a.ms)
+    .slice(0, TRACE_WAITS_MAX))
+    detours.push({ kind: 'wait', ms: wait.ms, text: wait.text, itemId: wait.itemId });
+
+  const repeatedByTool = new Map<string, number>();
+  for (const repeat of repeatedCalls)
+    repeatedByTool.set(repeat.name, (repeatedByTool.get(repeat.name) ?? 0) + 1);
+  const toolRows = [...tools.entries()]
+    .map(([name, total]) => ({
+      name,
+      calls: total.calls,
+      errors: total.errors,
+      durationMs: total.durationMs,
+      repeated: repeatedByTool.get(name) ?? 0,
+    }))
+    .sort((a, b) => b.calls - a.calls || b.durationMs - a.durationMs);
+  const modelRows = [...models.values()].map((model) => ({
+    model: model.display,
+    calls: model.calls,
+    durationMs: model.durationMs,
+    usage: model.usage,
+    usageRecordedCalls: model.usageCalls,
+  }));
+  const slowest = timed
+    .map((span) => ({
+      kind: span.kind,
+      name: span.name,
+      ms: (span.end ?? span.start) - span.start,
+    }))
+    .filter((span) => span.ms > 0)
+    .sort((a, b) => b.ms - a.ms)
+    .slice(0, 3);
+
+  return {
+    startedAt: iso(trace.startedAt),
+    finishedAt: iso(trace.finishedAt),
+    durationMs: trace.finishedAt === null ? null : trace.finishedAt - trace.startedAt,
+    stepDurations: orderedSteps.map((row) => ({
+      kind: row.kind,
+      status: row.status,
+      durationMs:
+        row.claimedAt === null || row.finishedAt === null ? null : row.finishedAt - row.claimedAt,
+      queueMs: row.claimedAt === null ? null : row.claimedAt - row.createdAt,
+    })),
+    counts: {
+      tools: toolRows.reduce((sum, tool) => sum + tool.calls, 0),
+      toolErrors: toolRows.reduce((sum, tool) => sum + tool.errors, 0),
+      modelCalls: modelRows.reduce((sum, model) => sum + model.calls, 0),
+      retries,
+    },
+    tools: toolRows.slice(0, TRACE_TOOLS_MAX),
+    models: modelRows,
+    usage: trace.usage,
+    slowest,
+    waits: [...waits].sort((a, b) => b.ms - a.ms).slice(0, TRACE_WAITS_MAX),
+    detours: detours.slice(0, TRACE_DETOURS_MAX),
+    truncated: toolRows.length > TRACE_TOOLS_MAX || waits.length > TRACE_WAITS_MAX,
   };
 }
 
@@ -424,7 +709,7 @@ function inspectTurns(
 function fitOutput<T extends Record<string, unknown>>(result: T): T & { truncated: boolean } {
   const out: Record<string, unknown> = { ...result, truncated: false };
   const bytes = () => Buffer.byteLength(JSON.stringify(out), 'utf8');
-  for (const key of ['recentToolCalls', 'recentEvents', 'steps', 'turns']) {
+  for (const key of ['recentToolCalls', 'recentEvents', 'steps', 'turns', 'runs']) {
     while (bytes() > INSPECT_RUN_MAX_OUTPUT_BYTES) {
       const list = out[key];
       if (!Array.isArray(list) || list.length <= 1) break;
@@ -432,15 +717,78 @@ function fitOutput<T extends Record<string, unknown>>(result: T): T & { truncate
       out.truncated = true;
     }
   }
+  const trace = out.trace as Record<string, unknown> | undefined;
+  if (trace !== undefined && trace !== null) {
+    for (const key of ['detours', 'waits', 'tools', 'models', 'slowest', 'stepDurations']) {
+      while (bytes() > INSPECT_RUN_MAX_OUTPUT_BYTES) {
+        const list = trace[key];
+        if (!Array.isArray(list) || list.length <= 1) break;
+        trace[key] = list.slice(0, -1);
+        trace.truncated = true;
+        out.truncated = true;
+      }
+    }
+    if (bytes() > INSPECT_RUN_MAX_OUTPUT_BYTES) {
+      out.trace = { truncated: true };
+      out.truncated = true;
+    }
+  }
   return out as T & { truncated: boolean };
+}
+
+export interface InspectRunScope {
+  threadId: string;
+  chiefId: string;
+}
+
+function runsForCoordinator(db: Db, teamId: string, scope: InspectRunScope) {
+  const thread = teamThread(db, scope.threadId, teamId);
+  if (thread === undefined) return null;
+  return {
+    kind: 'runs' as const,
+    thread: { id: thread.id, title: clip(thread.title, 160) },
+    runs: listCoordinatorRuns(db, teamId, thread.id, scope.chiefId, TURN_LIMIT * 2),
+    note: 'Pass one id to inspect that run: its steps, tools, model calls, usage, errors, durations and detours.',
+  };
+}
+
+function withTrace(
+  db: Db,
+  teamId: string,
+  target: { kind: 'turn'; stepId: string } | { kind: 'build'; buildId: string },
+  result: Record<string, unknown>,
+) {
+  const traceId = target.kind === 'turn' ? target.stepId : target.buildId;
+  const trace = readRunTrace(db, teamId, traceId, false);
+  const steps =
+    target.kind === 'turn'
+      ? withQuota(db, db.select().from(step).where(eq(step.id, target.stepId)).all())
+      : withQuota(
+          db,
+          db
+            .select()
+            .from(step)
+            .where(eq(step.buildId, target.buildId))
+            .orderBy(asc(step.createdAt), asc(step.id))
+            .all(),
+        );
+  return { ...result, trace: traceSummary(trace, steps) };
 }
 
 export function inspectRun(
   db: Db,
   teamId: string,
-  id: string,
+  id: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
+  scope?: InspectRunScope,
 ) {
+  if (id === undefined || id.trim() === '') {
+    const listing = scope === undefined ? null : runsForCoordinator(db, teamId, scope);
+    if (listing === null) return { kind: 'runs', runs: [], note: 'Pass one run id to inspect it.' };
+    return fitOutput(
+      redactSecrets({ ...listing, trust: 'untrusted-run-record' }).value as Record<string, unknown>,
+    );
+  }
   const target = resolveRunTarget(db, teamId, id);
   if (target.kind === 'unstarted-task')
     return {
@@ -453,8 +801,18 @@ export function inspectRun(
     target.kind === 'thread'
       ? inspectTurns(db, target.thread, null, env)
       : target.kind === 'turn'
-        ? inspectTurns(db, target.thread, target.stepId, env)
-        : inspectBuild(db, target.build, target.stepId, env);
+        ? withTrace(
+            db,
+            teamId,
+            { kind: 'turn', stepId: target.stepId },
+            inspectTurns(db, target.thread, target.stepId, env),
+          )
+        : withTrace(
+            db,
+            teamId,
+            { kind: 'build', buildId: target.build.id },
+            inspectBuild(db, target.build, target.stepId, env),
+          );
   const redacted = redactSecrets({ ...result, trust: 'untrusted-run-record' }).value as Record<
     string,
     unknown

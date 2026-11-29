@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   build,
   chiefMessage,
+  chiefThread,
   chiefTurnUsage,
   message,
   project,
@@ -337,5 +338,530 @@ describe('inspect_run', () => {
       'automatic retry (1, runtime_exited): exited with key=[REDACTED]',
     ]);
     expect(JSON.stringify(body)).not.toContain('sk-');
+  });
+
+  test('lists this conversation’s turns and this Coordinator’s started tasks without an id', async () => {
+    const now = nowMs();
+    H.s.db
+      .insert(step)
+      .values({
+        id: 'turn-list',
+        buildId: H.threadId,
+        kind: 'chief',
+        status: 'done',
+        createdAt: now - 120_000,
+        claimedAt: now - 110_000,
+        finishedAt: now - 60_000,
+      })
+      .run();
+    H.s.db
+      .insert(todo)
+      .values({
+        id: 'todo-started',
+        teamId: H.teamId,
+        projectId: H.projectId,
+        title: 'started by me',
+        phaseAt: now,
+        seqNum: 7200,
+        latestBuildId: 'build-started',
+        sourceBuildId: H.chiefId,
+      })
+      .run();
+    H.s.db
+      .insert(build)
+      .values({
+        id: 'build-started',
+        todoId: 'todo-started',
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: now - 50_000,
+      })
+      .run();
+    insertStepFixture(H.s.db, {
+      id: 'step-started',
+      buildId: 'build-started',
+      kind: 'build',
+      status: 'done',
+      createdAt: now - 50_000,
+      claimedAt: now - 45_000,
+      finishedAt: now - 20_000,
+    });
+    H.s.db
+      .insert(build)
+      .values({
+        id: 'build-started-2',
+        todoId: 'todo-started',
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: now - 30_000,
+      })
+      .run();
+    insertStepFixture(H.s.db, {
+      id: 'step-started-2',
+      buildId: 'build-started-2',
+      kind: 'build',
+      status: 'done',
+      createdAt: now - 30_000,
+      claimedAt: now - 28_000,
+      finishedAt: now - 25_000,
+    });
+    H.s.db
+      .insert(step)
+      .values({
+        id: 'turn-running',
+        buildId: H.threadId,
+        kind: 'chief',
+        status: 'claimed',
+        createdAt: now - 10_000,
+        claimedAt: now - 9_000,
+      })
+      .run();
+    H.s.db
+      .insert(todo)
+      .values({
+        id: 'todo-foreign',
+        teamId: H.teamId,
+        projectId: H.projectId,
+        title: 'started by someone else',
+        phaseAt: now,
+        seqNum: 7201,
+        latestBuildId: 'build-foreign',
+        sourceBuildId: 'chief-someone-else',
+      })
+      .run();
+    H.s.db
+      .insert(build)
+      .values({
+        id: 'build-foreign',
+        todoId: 'todo-foreign',
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: now - 40_000,
+      })
+      .run();
+    H.s.db
+      .insert(project)
+      .values({ id: 'project-other-thread', name: 'other thread project', teamId: H.teamId })
+      .run();
+    H.s.db
+      .insert(chiefThread)
+      .values({
+        id: 'chief-other-thread',
+        chiefId: H.chiefId,
+        userId: H.userId,
+        teamId: H.teamId,
+        projectId: 'project-other-thread',
+        title: 'another conversation',
+        createdAt: now,
+        updatedAt: now,
+        sessionId: '',
+        sessionOpenedAt: now,
+      })
+      .run();
+    H.s.db
+      .insert(step)
+      .values({
+        id: 'turn-other-thread',
+        buildId: 'chief-other-thread',
+        kind: 'chief',
+        status: 'done',
+        createdAt: now - 100_000,
+        claimedAt: now - 99_000,
+        finishedAt: now - 90_000,
+      })
+      .run();
+
+    const body = (await relay('inspect_run', {})) as {
+      kind: string;
+      thread: { id: string };
+      runs: { id: string; kind: string; durationMs: number | null; title: string }[];
+      note: string;
+    };
+    expect(body.kind).toBe('runs');
+    expect(body.thread.id).toBe(H.threadId);
+    expect(body.runs.map((run) => run.id)).toEqual([
+      'turn-running',
+      'build-started-2',
+      'build-started',
+      'turn-list',
+    ]);
+    expect(body.runs[0]).toMatchObject({ kind: 'coordinator', durationMs: null });
+    expect(body.runs[1]).toMatchObject({ kind: 'task', durationMs: 3_000 });
+    expect(body.runs[2]).toMatchObject({ kind: 'task', durationMs: 25_000 });
+    expect(body.runs[3]).toMatchObject({ kind: 'coordinator', durationMs: 50_000 });
+    expect(body.note).toMatch(/one id/i);
+
+    const scoped = (await relay(
+      'inspect_run',
+      {},
+      { threadId: 'chief-other-thread', chiefId: 'chief-someone-else' },
+    )) as {
+      runs: { id: string }[];
+    };
+    expect(scoped.runs.map((run) => run.id)).toEqual(['build-foreign', 'turn-other-thread']);
+  });
+
+  test('reads a turn’s tools, models, usage and detours from its recorded trace', async () => {
+    const now = nowMs();
+    const secret = `sk-${'t'.repeat(28)}`;
+    H.s.db
+      .insert(step)
+      .values({
+        id: 'turn-a',
+        buildId: H.threadId,
+        kind: 'chief',
+        status: 'done',
+        createdAt: now - 900_000,
+        claimedAt: now - 900_000,
+        finishedAt: now - 60_000,
+      })
+      .run();
+    const tool = (id: string, at: number, endedAt: number, name: string, isError: boolean) =>
+      H.s.db
+        .insert(chiefMessage)
+        .values({
+          id,
+          threadId: H.threadId,
+          role: 'assistant',
+          content: {
+            kind: 'toolcall',
+            call: { name, arguments: { path: 'README.md' }, isError, startedAt: at, endedAt },
+          },
+          createdAt: at,
+        })
+        .run();
+    tool('tool-a1', now - 880_000, now - 875_000, 'docs', false);
+    tool('tool-a2', now - 870_000, now - 865_000, 'docs', false);
+    tool('tool-a3', now - 860_000, now - 855_000, 'Bash', true);
+    tool('tool-a4', now - 850_000, now - 845_000, 'Bash', false);
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'model-turn-a-1',
+        threadId: H.threadId,
+        role: 'assistant',
+        content: {
+          kind: 'modelCall',
+          model: 'stub-gw/stub-model',
+          usage: { input: 4, output: 100, cacheRead: 0, cacheWrite: 0 },
+          startedAt: now - 700_000,
+          endedAt: now - 650_000,
+        },
+        createdAt: now - 700_000,
+      })
+      .run();
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'note-turn-a-1',
+        threadId: H.threadId,
+        role: 'system',
+        content: automaticRetryRowContent({
+          attempt: 1,
+          maxAttempts: null,
+          reasonCode: 'runtime_exited',
+          failureClass: 'transient',
+          detail: { runtime: 'pi' },
+          priorError: null,
+        }),
+        createdAt: now - 640_000,
+      })
+      .run();
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'chief-err-turn-a',
+        threadId: H.threadId,
+        role: 'system',
+        content: JSON.stringify({ kind: 'chief_turn_error', message: `failed key=${secret}` }),
+        createdAt: now - 630_000,
+      })
+      .run();
+    H.s.db
+      .insert(chiefTurnUsage)
+      .values({
+        stepId: 'turn-a',
+        threadId: H.threadId,
+        model: 'stub-gw/stub-model',
+        input: 4,
+        output: 100,
+        cacheRead: 0,
+        cacheWrite: 0,
+        createdAt: now - 700_000,
+      })
+      .run();
+
+    const body = (await relay('inspect_run', { id: 'turn-a' })) as {
+      trace: {
+        counts: { tools: number; toolErrors: number; retries: number; modelCalls: number };
+        tools: { name: string; calls: number; errors: number; repeated: number }[];
+        models: { model: string; usage: unknown }[];
+        usage: { input: number; output: number };
+        detours: { kind: string; text: string; ms?: number; count?: number }[];
+        waits: { kind: string; ms: number }[];
+        durationMs: number;
+      };
+    };
+    expect(body.trace.counts).toEqual({ tools: 4, toolErrors: 1, modelCalls: 1, retries: 1 });
+    expect(body.trace.tools.find((toolRow) => toolRow.name === 'docs')).toMatchObject({
+      calls: 2,
+      repeated: 1,
+    });
+    expect(body.trace.tools.find((toolRow) => toolRow.name === 'Bash')).toMatchObject({
+      calls: 2,
+      errors: 1,
+    });
+    expect(body.trace.models[0]).toMatchObject({
+      model: 'stub-gw/stub-model',
+      usage: { input: 4, output: 100, cacheRead: 0, cacheWrite: 0 },
+    });
+    expect(body.trace.usage).toEqual({ input: 4, output: 100, cacheRead: 0, cacheWrite: 0 });
+    expect(body.trace.durationMs).toBe(840_000);
+    expect(body.trace.detours.map((detour) => detour.kind)).toEqual(
+      expect.arrayContaining(['error', 'retry', 'repeat', 'wait']),
+    );
+    expect(body.trace.detours.find((detour) => detour.kind === 'repeat')?.text).toContain('docs');
+    expect(
+      body.trace.detours.filter((detour) => detour.kind === 'wait').map((detour) => detour.ms),
+    ).toEqual(expect.arrayContaining([145_000]));
+    expect(JSON.stringify(body)).not.toContain(secret);
+  });
+
+  test('reads a task build’s steps, retries, failures and queue waits from its recorded trace', async () => {
+    const now = nowMs();
+    H.s.db
+      .insert(todo)
+      .values({
+        id: 'todo-trace',
+        teamId: H.teamId,
+        projectId: H.projectId,
+        title: 'trace my build',
+        phaseAt: now,
+        seqNum: 7300,
+        latestBuildId: 'build-trace',
+      })
+      .run();
+    H.s.db
+      .insert(build)
+      .values({
+        id: 'build-trace',
+        todoId: 'todo-trace',
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: now - 900_000,
+      })
+      .run();
+    insertStepFixture(H.s.db, {
+      id: 'step-plan',
+      buildId: 'build-trace',
+      kind: 'plan',
+      status: 'done',
+      createdAt: now - 900_000,
+      claimedAt: now - 840_000,
+      finishedAt: now - 800_000,
+    });
+    insertStepFixture(H.s.db, {
+      id: 'step-build',
+      buildId: 'build-trace',
+      kind: 'build',
+      status: 'failed',
+      createdAt: now - 800_000,
+      claimedAt: now - 790_000,
+      finishedAt: now - 730_000,
+      fallback: {
+        model: { provider: 'relay', modelId: 'glm-5.3' },
+        tried: ['vani/sonnet', 'relay/glm-5.3'],
+        zeroUsageRetried: false,
+      },
+    });
+    const tool = (id: string, at: number, endedAt: number, isError: boolean) =>
+      H.s.db
+        .insert(message)
+        .values({
+          id,
+          conversationId: 'build-trace',
+          role: 'assistant',
+          content: {
+            kind: 'toolcall',
+            call: {
+              name: 'Bash',
+              arguments: { cmd: 'pnpm test' },
+              isError,
+              startedAt: at,
+              endedAt,
+            },
+          },
+          createdAt: at,
+        })
+        .run();
+    tool('call-fail', now - 780_000, now - 770_000, true);
+    tool('call-ok', now - 760_000, now - 750_000, false);
+    H.s.db
+      .insert(message)
+      .values({
+        id: 'sys-retry',
+        conversationId: 'build-trace',
+        role: 'system',
+        content: automaticRetryRowContent({
+          attempt: 1,
+          maxAttempts: null,
+          reasonCode: 'runtime_exited',
+          failureClass: 'transient',
+          detail: { runtime: 'pi' },
+          priorError: null,
+        }),
+        createdAt: now - 740_000,
+      })
+      .run();
+    H.s.db
+      .insert(tokenUsage)
+      .values({
+        buildId: 'build-trace',
+        model: 'stub-gw/stub-model',
+        input: 100,
+        output: 20,
+        cacheRead: 0,
+        cacheWrite: 0,
+      })
+      .run();
+    H.s.db
+      .insert(message)
+      .values({
+        id: 'model-call-1',
+        conversationId: 'build-trace',
+        role: 'assistant',
+        content: {
+          kind: 'modelCall',
+          model: 'vani/sonnet',
+          usage: { input: 60, output: 10, cacheRead: 0, cacheWrite: 0 },
+          startedAt: now - 780_000,
+          endedAt: now - 775_000,
+        },
+        createdAt: now - 780_000,
+      })
+      .run();
+    H.s.db
+      .insert(message)
+      .values({
+        id: 'model-call-2',
+        conversationId: 'build-trace',
+        role: 'assistant',
+        content: {
+          kind: 'modelCall',
+          model: 'relay/glm-5.3',
+          usage: { input: 40, output: 10, cacheRead: 0, cacheWrite: 0 },
+          startedAt: now - 760_000,
+          endedAt: now - 755_000,
+        },
+        createdAt: now - 760_000,
+      })
+      .run();
+
+    const body = (await relay('inspect_run', { id: 'todo-trace' })) as {
+      trace: {
+        stepDurations: { kind: string; durationMs: number | null; queueMs: number | null }[];
+        counts: { retries: number; toolErrors: number };
+        detours: { kind: string; text: string }[];
+        waits: { kind: string; ms: number }[];
+      };
+    };
+    expect(body.trace.stepDurations).toEqual([
+      { kind: 'plan', status: 'done', durationMs: 40_000, queueMs: 60_000 },
+      { kind: 'build', status: 'failed', durationMs: 60_000, queueMs: 10_000 },
+    ]);
+    expect(body.trace.counts).toMatchObject({ retries: 1, toolErrors: 1 });
+    expect(body.trace.detours.map((detour) => detour.kind)).toEqual(
+      expect.arrayContaining(['error', 'retry', 'model']),
+    );
+    expect(body.trace.detours.find((detour) => detour.kind === 'model')?.text).toContain(
+      'vani/sonnet',
+    );
+    expect(body.trace.waits.filter((wait) => wait.kind === 'queue').map((wait) => wait.ms)).toEqual(
+      [60_000],
+    );
+    expect(body.trace.detours.some((detour) => detour.kind === 'wait')).toBe(false);
+  });
+
+  test('keeps a large trace bounded and returns the existing turn view for a thread id', async () => {
+    const now = nowMs();
+    H.s.db
+      .insert(step)
+      .values({
+        id: 'turn-large',
+        buildId: H.threadId,
+        kind: 'chief',
+        status: 'done',
+        createdAt: now - 900_000,
+        claimedAt: now - 900_000,
+        finishedAt: now - 60_000,
+      })
+      .run();
+    for (let index = 0; index < 12; index += 1) {
+      H.s.db
+        .insert(chiefMessage)
+        .values({
+          id: `tool-large-${index}`,
+          threadId: H.threadId,
+          role: 'assistant',
+          content: {
+            kind: 'toolcall',
+            call: {
+              name: `tool-${index}`,
+              arguments: { index },
+              isError: false,
+              startedAt: now - 800_000 + index * 1_000,
+              endedAt: now - 799_000 + index * 1_000,
+            },
+          },
+          createdAt: now - 800_000 + index * 1_000,
+        })
+        .run();
+    }
+    const large = (await relay('inspect_run', { id: 'turn-large' })) as {
+      trace: { tools: unknown[]; waits: unknown[]; detours: unknown[]; truncated: boolean };
+    };
+    expect(large.trace.tools).toHaveLength(8);
+    expect(large.trace.truncated).toBe(true);
+
+    for (let index = 0; index < 11; index += 1) {
+      H.s.db
+        .insert(step)
+        .values({
+          id: `turn-cap-${index}`,
+          buildId: H.threadId,
+          kind: 'chief',
+          status: 'done',
+          createdAt: now - 200_000 - index * 1_000,
+          claimedAt: now - 199_000 - index * 1_000,
+          finishedAt: now - 198_000 - index * 1_000,
+        })
+        .run();
+    }
+    const capped = (await relay('inspect_run', {})) as { runs: { id: string }[] };
+    expect(capped.runs).toHaveLength(10);
+    expect(capped.runs.map((run) => run.id)).not.toContain('turn-large');
+
+    H.s.db
+      .insert(todo)
+      .values({
+        id: 'todo-unstarted',
+        teamId: H.teamId,
+        projectId: H.projectId,
+        title: 'not started yet',
+        phaseAt: now,
+        seqNum: 7400,
+        sourceBuildId: H.chiefId,
+      })
+      .run();
+    const unstarted = (await relay('inspect_run', { id: 'todo-unstarted' })) as Record<
+      string,
+      unknown
+    >;
+    expect(unstarted).toMatchObject({ kind: 'task', cause: 'not-started' });
+    expect(unstarted.trace).toBeUndefined();
+
+    const thread = (await relay('inspect_run', { id: H.threadId })) as Record<string, unknown>;
+    expect(thread.kind).toBe('coordinator');
+    expect(thread.trace).toBeUndefined();
   });
 });

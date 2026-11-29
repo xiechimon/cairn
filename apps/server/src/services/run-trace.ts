@@ -357,6 +357,11 @@ function turnTrace(db: Db, thread: TeamThread, stepId: string, capResults: boole
       items.push({ kind: 'stopped', id: m.id, at: m.createdAt });
       continue;
     }
+    if (m.role === 'system') {
+      const item = systemItem(m);
+      if (item !== null) items.push(item);
+      continue;
+    }
     if (m.role !== 'assistant') continue;
     const tool = toolItem(m, capResults);
     if (tool !== null) {
@@ -685,6 +690,53 @@ function buildStatus(
   return 'done';
 }
 
+type TaskRow = {
+  id: string;
+  at: number;
+  stop: unknown;
+  errorMessage: string | null;
+  title: string;
+  source: string;
+};
+
+function taskRowOf(db: Db, row: TaskRow): RunListRow {
+  const steps = db
+    .select({ row: step, quotaBlock: stepQuota.quotaBlock })
+    .from(step)
+    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
+    .where(eq(step.buildId, row.id))
+    .all()
+    .map(({ row: stepRow, quotaBlock }) => ({ ...stepRow, quotaBlock }));
+  const claims = steps.flatMap((s) => (s.claimedAt === null ? [] : [s.claimedAt]));
+  const finished = steps.length > 0 && steps.every((s) => s.finishedAt !== null);
+  const toolCount =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(message)
+      .where(
+        and(
+          eq(message.conversationId, row.id),
+          sql`json_valid(${message.content}) and json_extract(${message.content}, '$.kind') = 'toolcall'`,
+        ),
+      )
+      .get()?.n ?? 0;
+  return {
+    id: row.id,
+    kind: 'task',
+    threadId: null,
+    at: row.at,
+    status: buildStatus(steps, row),
+    firstLine: firstLineOf(row.title),
+    woke: false,
+    source: row.source,
+    toolCount,
+    durationMs:
+      finished && claims.length > 0
+        ? Math.max(...steps.map((s) => s.finishedAt ?? 0)) - Math.min(...claims)
+        : null,
+  };
+}
+
 function taskRows(
   db: Db,
   teamId: string,
@@ -700,7 +752,7 @@ function taskRows(
       sql`(${BUILD_QUOTA} or ${BUILD_STOPPED} or (${BUILD_FAILED} and not ${BUILD_RUNNING}))`,
     );
   if (cursor !== null) conditions.push(olderThan(build.createdAt, build.id, cursor));
-  const rows = db
+  return db
     .select({
       id: build.id,
       at: build.createdAt,
@@ -715,44 +767,8 @@ function taskRows(
     .where(and(...conditions))
     .orderBy(desc(build.createdAt), desc(build.id))
     .limit(query.limit + 1)
-    .all();
-  return rows.map((row) => {
-    const steps = db
-      .select({ row: step, quotaBlock: stepQuota.quotaBlock })
-      .from(step)
-      .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-      .where(eq(step.buildId, row.id))
-      .all()
-      .map(({ row: stepRow, quotaBlock }) => ({ ...stepRow, quotaBlock }));
-    const claims = steps.flatMap((s) => (s.claimedAt === null ? [] : [s.claimedAt]));
-    const finished = steps.length > 0 && steps.every((s) => s.finishedAt !== null);
-    const toolCount =
-      db
-        .select({ n: sql<number>`count(*)` })
-        .from(message)
-        .where(
-          and(
-            eq(message.conversationId, row.id),
-            sql`json_valid(${message.content}) and json_extract(${message.content}, '$.kind') = 'toolcall'`,
-          ),
-        )
-        .get()?.n ?? 0;
-    return {
-      id: row.id,
-      kind: 'task',
-      threadId: null,
-      at: row.at,
-      status: buildStatus(steps, row),
-      firstLine: firstLineOf(row.title),
-      woke: false,
-      source: row.source,
-      toolCount,
-      durationMs:
-        finished && claims.length > 0
-          ? Math.max(...steps.map((s) => s.finishedAt ?? 0)) - Math.min(...claims)
-          : null,
-    };
-  });
+    .all()
+    .map((row) => taskRowOf(db, row));
 }
 
 function problemCounts(db: Db, teamId: string): { threadId: string; count: number }[] {
@@ -794,4 +810,32 @@ export function listRuns(db: Db, teamId: string, query: RunListQuery): RunListPa
     nextCursor: rows.length > query.limit && last !== undefined ? `${last.at}:${last.id}` : null,
     ...(query.includeCounts && cursor === null ? { problemCounts: problemCounts(db, teamId) } : {}),
   };
+}
+
+export function listCoordinatorRuns(
+  db: Db,
+  teamId: string,
+  threadId: string,
+  chiefId: string,
+  limit: number,
+): RunListRow[] {
+  const turns = listRuns(db, teamId, { thread: threadId, limit, problems: false }).runs;
+  const tasks = db
+    .select({
+      id: build.id,
+      at: build.createdAt,
+      stop: build.stop,
+      errorMessage: build.errorMessage,
+      title: todo.title,
+      source: project.name,
+    })
+    .from(build)
+    .innerJoin(todo, eq(todo.id, build.todoId))
+    .innerJoin(project, eq(project.id, todo.projectId))
+    .where(and(eq(todo.teamId, teamId), eq(todo.sourceBuildId, chiefId)))
+    .orderBy(desc(build.createdAt), desc(build.id))
+    .limit(limit)
+    .all()
+    .map((row) => taskRowOf(db, row));
+  return [...turns, ...tasks].sort(newestFirst).slice(0, limit);
 }
