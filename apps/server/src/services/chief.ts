@@ -349,7 +349,7 @@ function outageReasonFromQueue(
   return null;
 }
 
-function chiefOutage(db: Db, chiefId: string): ChiefOutage | null {
+function chiefOutage(db: Db, chiefId: string, threadId: string | null = null): ChiefOutage | null {
   const now = nowMs();
   const unstarted = db
     .select({ stepRow: step, projectId: chiefThread.projectId })
@@ -360,6 +360,7 @@ function chiefOutage(db: Db, chiefId: string): ChiefOutage | null {
         eq(chiefThread.chiefId, chiefId),
         eq(step.kind, 'chief'),
         inArray(step.status, [...UNSTARTED_STEP_STATUSES]),
+        ...(threadId === null ? [] : [eq(step.buildId, threadId)]),
       ),
     )
     .orderBy(sql`${step.createdAt} desc`)
@@ -492,7 +493,7 @@ export function getChiefEnvelope(
     watches: refreshWatches(deps, row.watches),
     wakes: row.wakes,
     orchestration: chiefOrchestration(deps, teamId),
-    outage: chiefOutage(deps.db, row.id),
+    outage: chiefOutage(deps.db, row.id, threadRow?.id ?? null),
   };
 }
 

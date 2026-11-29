@@ -241,7 +241,9 @@ export function streamEventQueryEffect(
           kind === 'doubao-subscriptions' ||
           kind === 'model-sources' ||
           kind === 'computers' ||
-          kind === 'model-routing')
+          kind === 'model-routing' ||
+          kind === 'chief' ||
+          kind === 'chiefThreads')
         ? 'cancel'
         : 'ignore';
     case 'doubao.login':
@@ -299,7 +301,9 @@ export function streamEventQueryEffect(
           (terminal || event.status === 'claimed')) ||
         kind === 'plans' ||
         (kind === 'todo' && event.todoId !== undefined && id === event.todoId) ||
-        (chief && (kind === 'chiefThreads' || (kind === 'chief' && terminal)))
+        (chief &&
+          (kind === 'chiefThreads' ||
+            (kind === 'chief' && (terminal || event.status === 'claimed'))))
         ? 'cancel'
         : 'ignore';
     }

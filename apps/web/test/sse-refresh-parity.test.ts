@@ -179,7 +179,7 @@ const matrix: {
         snippet: null, createdAt: 1, channels: ['in_app'],
       },
     }) },
-  { event: 'machine presence → team machines, computers and routing', base: ['machines', 'computers', 'routing'],
+  { event: 'machine presence → team machines, computers and routing', base: ['machines', 'computers', 'routing', 'chief', 'otherChief', 'chiefThreads'],
     fire: () => applyTeamStreamEvent(qc, team, { type: 'machine_presence' }) },
   { event: 'computer state → team computers', base: ['computers'],
     fire: () => applyTeamStreamEvent(qc, team, { type: 'computer.state' }) },
@@ -209,6 +209,7 @@ const matrix: {
   ...(['pending', 'claimed', 'done', 'failed', 'stopped'] as const).flatMap((status) => [true, false].map((modern) => {
     const base: Key[] = [...plans, 'chiefThreads', 'otherChiefThreads'];
     if (status !== 'pending') base.push('chiefTranscript');
+    if (status === 'claimed') base.push('chief', 'otherChief');
     if (status !== 'pending' && status !== 'claimed') base.push('chief', 'otherChief');
     return {
       event: `${modern ? 'versioned' : 'legacy'} Coordinator ${status} step → saved projections`, base,

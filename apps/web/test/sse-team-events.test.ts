@@ -47,7 +47,7 @@ const cases: { event: StreamQueryEvent; cancel: Key[]; stale?: Key[] }[] = [
   { event: step, cancel: ['todo', 'steps', 'build', 'plans', 'otherPlans', 'changes', 'usage', 'messages'] },
   { event: message, cancel: ['todo', 'plans', 'otherPlans', 'messages', 'source', 'target'] },
   { event: { type: 'notification', teamId: TEAM }, cancel: ['notifications', 'chiefThreads', 'chief'] },
-  { event: { type: 'machine_presence', teamId: TEAM }, cancel: ['machines', 'computers', 'routing'] },
+  { event: { type: 'machine_presence', teamId: TEAM }, cancel: ['machines', 'computers', 'routing', 'chief', 'chiefThreads'] },
   { event: { type: 'computer.state', teamId: TEAM }, cancel: ['computers'] },
   { event: { type: 'chief.updated', teamId: TEAM }, cancel: ['chiefThreads', 'chief', 'chiefThread'] },
   { event: { type: 'project.updated', teamId: TEAM, projectId: 'project-a' }, cancel: ['projects', 'chiefThreads', 'chief', 'chiefThread'] },
