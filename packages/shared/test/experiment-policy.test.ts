@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   EXPERIMENT_ATTEST_ENV,
@@ -13,12 +13,12 @@ import {
 
 const dirs: string[] = [];
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'experiment-policy-'));
+  const dir = makeTestTempDir('experiment-policy-');
   dirs.push(dir);
   return dir;
 }
 afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of dirs.splice(0)) releaseTestTempDir(dir);
 });
 
 describe('experiment policy seam', () => {
