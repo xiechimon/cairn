@@ -52,11 +52,14 @@ export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
     }
     const text = item
       .replace(/\p{Cc}+/gu, ' ')
-      .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
-      .replace(/[`*~#>[\]<|]+/g, '')
+      .replace(/^\s*(?:[-*+]|\d+[.)]|#{1,6}|>)\s+/, '')
+      .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
+      .replace(/`+/g, '')
+      .replace(/(\*\*|__|~~)(?=\S)(.+?)(?<=\S)\1/g, '$2')
+      .replace(/(^|[^\p{L}\p{N}_*])\*(?=[^\s*])([^*]*?[^\s*])\*(?![\p{L}\p{N}_*])/gu, '$1$2')
       .replace(/\s+/g, ' ')
       .trim();
-    if (text === '') continue;
+    if (!/[\p{L}\p{N}]/u.test(text)) continue;
     const length = [...text].length;
     if (length > QUICK_REPLY_MAX_CHARS) {
       return {

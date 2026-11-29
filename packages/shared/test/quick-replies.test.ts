@@ -60,7 +60,24 @@ describe('sanitizeQuickReplies', () => {
       sanitizeQuickReplies(['  好，\n等你  汇报 ', '- **先只看** `README`', '1. [继续](x)']),
     ).toEqual({
       ok: true,
-      replies: ['好， 等你 汇报', '先只看 README', '继续(x)'],
+      replies: ['好， 等你 汇报', '先只看 README', '继续'],
+    });
+  });
+
+  it('keeps literal symbols that belong to the reply text instead of cutting them out', () => {
+    expect(
+      sanitizeQuickReplies([
+        '在 Cairn 开任务让 Mac 支持 `browser_*`',
+        '解释 C# 里 a > b 和 <div>',
+        '只看 *重点* 和 src/**/*.ts',
+      ]),
+    ).toEqual({
+      ok: true,
+      replies: [
+        '在 Cairn 开任务让 Mac 支持 browser_*',
+        '解释 C# 里 a > b 和 <div>',
+        '只看 重点 和 src/**/*.ts',
+      ],
     });
   });
 

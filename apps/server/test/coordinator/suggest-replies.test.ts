@@ -197,6 +197,12 @@ describe('repliesFromModelText', () => {
     expect(repliesFromModelText(JSON.stringify({ replies: ['字'.repeat(33)] }))).toEqual([]);
   });
 
+  it('keeps a wildcard name whole instead of showing a cut-off reply', () => {
+    expect(
+      repliesFromModelText(JSON.stringify({ replies: ['在 Cairn 开任务让 Mac 支持 browser_*'] })),
+    ).toEqual(['在 Cairn 开任务让 Mac 支持 browser_*']);
+  });
+
   it('drops a reply that confirms an irreversible action', () => {
     expect(repliesFromModelText('{"replies":["继续","删除这个项目"]}')).toEqual(['继续']);
   });
