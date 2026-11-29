@@ -5,6 +5,7 @@ import { build, machine, queuedMessage, step, stepQuota, todo } from '../db/sche
 import { conflict, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
+import { includingArchived } from './active-records.js';
 import { requestStop } from './build-stop.js';
 import type { BuildDeps } from './builds.js';
 import { projectOfTodo } from './git.js';
@@ -36,7 +37,7 @@ function stepsOf(db: Db, todoId: string): PendingRow[] {
     .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
     .innerJoin(build, eq(step.buildId, build.id))
     .innerJoin(todo, eq(build.todoId, todo.id))
-    .where(eq(build.todoId, todoId))
+    .where(and(eq(build.todoId, todoId), includingArchived()))
     .orderBy(desc(step.createdAt))
     .all()
     .map(({ stepRow, fallback, ...rest }) => ({ ...rest, stepRow: { ...stepRow, fallback } }));

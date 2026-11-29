@@ -106,7 +106,7 @@ export function AppSidebar({
   const todosQ = useTodos(teamId, live);
   const mutations = useApiMutations(teamId);
   const navigate = useNavigate();
-  const projectsQ = useProjects(teamId, live);
+  const projectsQ = useProjects(teamId, live, { includeArchived: true });
   const [fixtureEdits, setFixtureEdits] = useState<Record<string, Partial<SidebarProject>>>({});
   const archiveEdits = useFixtureArchiveEdits();
   const projects: SidebarProject[] | undefined = useMemo(() => {

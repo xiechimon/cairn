@@ -20,6 +20,7 @@ import {
 } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { includingArchived } from './active-records.js';
 import type { TeamStreamHub } from './events.js';
 import { imNotice } from './im/runtime.js';
 import {
@@ -442,7 +443,9 @@ export function sweepIdleChiefUnread(deps: { db: Db; hub?: TeamStreamHub }, now:
     })
     .from(notification)
     .innerJoin(chiefThread, eq(notification.entityId, chiefThread.id))
-    .where(and(eq(notification.type, 'chief_message'), isNull(notification.readAt)))
+    .where(
+      and(eq(notification.type, 'chief_message'), isNull(notification.readAt), includingArchived()),
+    )
     .all();
   for (const row of rows) {
     const last = Math.max(row.updatedAt, row.lastTurnAt ?? 0);

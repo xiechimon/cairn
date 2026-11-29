@@ -32,6 +32,7 @@ import {
   tokenUsage,
 } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { includingArchived } from './active-records.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from './model-catalog.js';
 import { coordinatorProfile } from './routing-rules.js';
@@ -283,7 +284,7 @@ export function lastTurnContext(
           db
             .select({ id: chiefThread.id })
             .from(chiefThread)
-            .where(eq(chiefThread.chiefId, chiefRow.id)),
+            .where(and(eq(chiefThread.chiefId, chiefRow.id), includingArchived())),
         );
   const last = lastContextBearingTurnUsageWhere(db, scope);
   if (last == null) return null;
@@ -375,7 +376,13 @@ export function channelUsageSummary(
     threadIds = db
       .select({ id: chiefThread.id })
       .from(chiefThread)
-      .where(and(eq(chiefThread.chiefId, chiefRow.id), eq(chiefThread.teamId, chiefRow.teamId)))
+      .where(
+        and(
+          eq(chiefThread.chiefId, chiefRow.id),
+          eq(chiefThread.teamId, chiefRow.teamId),
+          includingArchived(),
+        ),
+      )
       .all()
       .map((row) => row.id);
   }

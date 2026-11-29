@@ -97,6 +97,7 @@ import {
 } from './mcp-servers.js';
 import { effectiveModel, modelKey, withBackupChain } from './model-fallback.js';
 import { mergedCatalogModels } from './model-liveness.js';
+import { outsideArchivedProject } from './project-visibility.js';
 import {
   coordinatorProfile,
   isMissingKeySwitchReason,
@@ -147,6 +148,7 @@ function claimCandidates(deps: MachineDeps, _machineId: string, teamId: string):
         eq(step.status, 'pending'),
         eq(todo.teamId, teamId),
         isNull(todo.archivedAt),
+        outsideArchivedProject(deps.db, todo.projectId),
         sql`coalesce(${todo.sourceKind}, '') NOT IN ('research-intake', 'research-citation-check')`,
         or(isNull(step.holdUntil), lte(step.holdUntil, sql`${nowMs()}`)),
       ),
@@ -174,6 +176,8 @@ function claimChiefCandidates(deps: MachineDeps, _machineId: string, teamId: str
         eq(step.status, 'pending'),
         eq(step.kind, 'chief'),
         eq(chiefThread.teamId, teamId),
+        isNull(chiefThread.archivedAt),
+        outsideArchivedProject(deps.db, chiefThread.projectId),
         or(isNull(step.holdUntil), lte(step.holdUntil, sql`${nowMs()}`)),
       ),
     )

@@ -24,6 +24,7 @@ import type { Db } from '../db/client.js';
 import { chiefMessage, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { includingArchived } from './active-records.js';
 import { attachmentIdsInUserText } from './attachment-authorization.js';
 import { taskLink } from './chief.js';
 import { askQuestionContentOf, isOwnerAnswered } from './chief-question-store.js';
@@ -165,7 +166,7 @@ function splitSiblings(db: Db, teamId: string, keys: ReadonlySet<string>): TodoR
   return db
     .select()
     .from(todo)
-    .where(and(eq(todo.teamId, teamId), isNotNull(todo.request)))
+    .where(and(eq(todo.teamId, teamId), isNotNull(todo.request), includingArchived()))
     .all()
     .filter((row) =>
       (row.request?.segments ?? []).some(
@@ -179,7 +180,7 @@ function requireTeamTodos(db: Db, teamId: string, ids: readonly string[]): void 
   const found = db
     .select({ id: todo.id })
     .from(todo)
-    .where(and(eq(todo.teamId, teamId), inArray(todo.id, [...ids])))
+    .where(and(eq(todo.teamId, teamId), inArray(todo.id, [...ids]), includingArchived()))
     .all();
   const missing = ids.find((id) => !found.some((row) => row.id === id));
   if (missing !== undefined) throw new HttpError(404, `todo ${missing}`);
@@ -195,7 +196,7 @@ function requireUnboundMessages(
   const existing = db
     .select({ id: todo.id, request: todo.request })
     .from(todo)
-    .where(and(eq(todo.teamId, ctx.teamId), isNotNull(todo.request)))
+    .where(and(eq(todo.teamId, ctx.teamId), isNotNull(todo.request), includingArchived()))
     .all();
   for (const row of existing) {
     if (row.id === exceptTodoId) continue;
@@ -287,7 +288,7 @@ function requestTwins(db: Db, teamId: string): { row: TodoRow; segments: TaskSeg
   return db
     .select()
     .from(todo)
-    .where(and(eq(todo.teamId, teamId), isNotNull(todo.request)))
+    .where(and(eq(todo.teamId, teamId), isNotNull(todo.request), includingArchived()))
     .all()
     .flatMap((row) =>
       row.request === null || row.request.segments.length === 0

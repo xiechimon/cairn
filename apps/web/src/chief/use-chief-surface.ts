@@ -195,7 +195,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   const { t } = useI18n();
   const chiefQ = useChief(teamId, live);
   const chiefThreadsQ = useChiefThreads(teamId, live);
-  const projectsQ = useProjects(teamId, live);
+  const projectsQ = useProjects(teamId, live, { includeArchived: true });
   const notificationsQ = useNotifications(teamId, live);
   const userId = useSession(live).data?.id;
   const mutations = useApiMutations(teamId);

@@ -20,7 +20,7 @@ import {
   uiText,
   updateSkillToolParamsSchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { build, chief, chiefThread, machine, type step, todo } from '../db/schema.js';
 import { HttpError, parseWith } from '../lib/errors.js';
@@ -563,6 +563,7 @@ function closeThreadAsDuplicate(
           eq(todo.teamId, todoRow.teamId),
           eq(todo.projectId, todoRow.projectId),
           eq(todo.seqNum, number),
+          isNull(todo.archivedAt),
         ),
       )
       .get();

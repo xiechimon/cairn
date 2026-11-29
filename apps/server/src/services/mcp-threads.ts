@@ -20,6 +20,7 @@ import {
   todo,
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
+import { activeTodoScope } from './active-records.js';
 import { messageTodo, requestStop } from './builds.js';
 import { answerChiefQuestion, creatingThreadIdOf, sendChiefMessage } from './chief.js';
 import { askQuestionContentOf } from './chief-question-store.js';
@@ -124,7 +125,13 @@ function threadProjectId(db: Db, teamId: string, threadId: string): string | nul
       .select({ id: project.id })
       .from(chiefMessage)
       .innerJoin(project, eq(chiefMessage.projectId, project.id))
-      .where(and(eq(chiefMessage.threadId, threadId), eq(project.teamId, teamId)))
+      .where(
+        and(
+          eq(chiefMessage.threadId, threadId),
+          eq(project.teamId, teamId),
+          isNull(project.archivedAt),
+        ),
+      )
       .orderBy(desc(chiefMessage.createdAt), sql`${chiefMessage}.rowid desc`)
       .limit(1)
       .get()?.id ?? null
@@ -226,6 +233,7 @@ function searchThreads(
     .where(
       and(
         eq(chiefThread.teamId, teamId),
+        isNull(chiefThread.archivedAt),
         or(
           containsLike(chiefThread.title, pattern),
           exists(
@@ -263,6 +271,7 @@ function searchThreads(
       and(
         eq(todo.teamId, teamId),
         eq(project.teamId, teamId),
+        activeTodoScope(db),
         input.projectId === undefined ? undefined : eq(todo.projectId, input.projectId),
         or(
           containsLike(todo.title, pattern),
@@ -474,6 +483,7 @@ export async function executeThreadMcpTool(
           and(
             eq(todo.teamId, teamId),
             eq(project.teamId, teamId),
+            activeTodoScope(db),
             isNotNull(build.prUrl),
             ne(build.prUrl, ''),
             thread.kind === 'work'

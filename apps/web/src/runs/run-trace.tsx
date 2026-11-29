@@ -184,7 +184,7 @@ function useRailEntries(): { general: RailEntry; projects: RailEntry[] } {
   const edits = useFixtureArchiveEdits();
   const all = useRunList(null, false, !live || teamId !== undefined, true);
   const threads = useChiefThreads(teamId, live);
-  const projects = useProjects(teamId, live);
+  const projects = useProjects(teamId, live, { includeArchived: true });
   const firstPage = all.data?.pages[0];
   const rows = firstPage?.runs ?? [];
   const counted = new Map(

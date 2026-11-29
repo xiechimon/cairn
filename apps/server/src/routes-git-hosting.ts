@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { conversationBranch } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { project } from './db/schema.js';
@@ -28,6 +28,7 @@ export function registerGitHostingRoutes(app: Hono, ctx: AppContext): void {
           eq(project.teamId, teamId),
           eq(project.repoKind, 'hosted'),
           eq(project.repoName, repoName),
+          isNull(project.archivedAt),
         ),
       )
       .get();

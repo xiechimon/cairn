@@ -13,6 +13,7 @@ import {
 import { and, eq, or } from 'drizzle-orm';
 import { build, chiefThread, machine, type QuotaWaitRow, step, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { activeThreadScope, activeTodoScope } from './active-records.js';
 import { enabledAntigravitySubscriptionId } from './antigravity-subscriptions.js';
 import { holdBlockedBuild } from './blockers.js';
 import { accountHeld } from './claude-account-hold.js';
@@ -218,6 +219,7 @@ export function refreshClaudeRateParks(deps: MachineDeps, teamId: string): void 
     .where(
       and(
         eq(todo.teamId, teamId),
+        activeTodoScope(deps.db),
         or(eq(step.status, 'pending'), eq(step.status, 'waiting_quota')),
       ),
     )
@@ -244,6 +246,7 @@ export function refreshClaudeRateParks(deps: MachineDeps, teamId: string): void 
       and(
         eq(chiefThread.teamId, teamId),
         eq(step.kind, 'chief'),
+        activeThreadScope(deps.db),
         or(eq(step.status, 'pending'), eq(step.status, 'waiting_quota')),
       ),
     )

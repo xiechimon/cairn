@@ -191,7 +191,9 @@ function resolveDiagnosticsThread(
     const ownMain = deps.db
       .select()
       .from(chiefThread)
-      .where(and(...baseWhere, eq(chiefThread.userId, deps.user.id)))
+      .where(
+        and(...baseWhere, eq(chiefThread.userId, deps.user.id), isNull(chiefThread.archivedAt)),
+      )
       .orderBy(desc(chiefThread.updatedAt), desc(chiefThread.createdAt), desc(sql`rowid`))
       .limit(1)
       .get();
@@ -201,7 +203,7 @@ function resolveDiagnosticsThread(
     deps.db
       .select()
       .from(chiefThread)
-      .where(and(...baseWhere))
+      .where(and(...baseWhere, isNull(chiefThread.archivedAt)))
       .orderBy(desc(chiefThread.updatedAt), desc(chiefThread.createdAt), desc(sql`rowid`))
       .limit(1)
       .get() ?? null
@@ -274,7 +276,12 @@ export function buildCoordinatorDiagnostics(
     .leftJoin(chiefThread, eq(step.buildId, chiefThread.id))
     .leftJoin(chiefMessage, eq(chiefMessage.id, sql`'chief-err-' || ${step.id}`))
     .where(
-      and(eq(step.status, 'failed'), or(eq(todo.teamId, teamId), eq(chiefThread.teamId, teamId))),
+      and(
+        eq(step.status, 'failed'),
+        or(eq(todo.teamId, teamId), eq(chiefThread.teamId, teamId)),
+        isNull(todo.archivedAt),
+        isNull(chiefThread.archivedAt),
+      ),
     )
     .orderBy(
       desc(sql`coalesce(${step.finishedAt}, ${step.createdAt})`),

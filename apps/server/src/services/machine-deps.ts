@@ -1,6 +1,6 @@
 import type { GitIdentity, StepRecord, TranscriptUserOrigin, UserRecord } from '@cairn/shared';
 import { isChiefConversationId } from '@cairn/shared';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   type CommitEffects,
@@ -20,6 +20,7 @@ import {
 import type { FetchLike } from '../lib/github.js';
 import { nowMs } from '../lib/ids.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
+import { includingArchived } from './active-records.js';
 import { NotFoundError } from './builds.js';
 import { upsertChiefMessage } from './chief.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
@@ -150,7 +151,7 @@ export function stepTeamId(
     .select({ teamId: todo.teamId })
     .from(build)
     .innerJoin(todo, eq(build.todoId, todo.id))
-    .where(eq(build.id, stepRow.buildId))
+    .where(and(eq(build.id, stepRow.buildId), includingArchived()))
     .get();
   return todoRow?.teamId ?? null;
 }

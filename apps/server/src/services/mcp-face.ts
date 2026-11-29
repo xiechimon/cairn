@@ -181,13 +181,17 @@ export async function executeMcpTool(
       return json(records);
     }
     case 'projects': {
-      const rows = db.select().from(project).where(listedProjects(ctx.teamId)).all();
+      const rows = db
+        .select()
+        .from(project)
+        .where(and(listedProjects(ctx.teamId), isNull(project.archivedAt)))
+        .all();
       return json(
         rows.map((p) => {
           const todoCount = db
             .select({ n: sql<number>`count(*)` })
             .from(todo)
-            .where(eq(todo.projectId, p.id))
+            .where(and(eq(todo.projectId, p.id), isNull(todo.archivedAt)))
             .get();
           return { id: p.id, name: p.name, repoKind: p.repoKind, todoCount: todoCount?.n ?? 0 };
         }),

@@ -70,7 +70,7 @@ export function BoardPage() {
 
   const todosQ = useTodos(teamId, live);
   const tasksQ = useTasks(teamId, live);
-  const projectsQ = useProjects(teamId, live);
+  const projectsQ = useProjects(teamId, live, { includeArchived: true });
   const machinesQ = useMachines(teamId, live);
   const chiefQ = useChief(teamId, live);
   const backupQ = useBackupNotice(live);

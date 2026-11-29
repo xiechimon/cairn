@@ -1,9 +1,10 @@
-import { and, eq, gte, lt, or } from 'drizzle-orm';
+import { and, eq, gte, isNull, lt, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { autonomousMergeAdmission, build, message, project, team, todo } from '../db/schema.js';
 import { conflict } from '../lib/errors.js';
 import { type FetchLike, githubPull } from '../lib/github.js';
 import { nowMs } from '../lib/ids.js';
+import { includingArchived } from './active-records.js';
 import type { BuildDeps } from './builds.js';
 import { githubRepoOfProject } from './git.js';
 import { teamAutonomyPaused } from './github-autonomy-brake.js';
@@ -52,7 +53,7 @@ export function claimAutonomousMerge(db: Db, buildId: string, explicit = false):
         .from(build)
         .innerJoin(todo, eq(build.todoId, todo.id))
         .innerJoin(project, eq(todo.projectId, project.id))
-        .where(eq(build.id, buildId))
+        .where(and(eq(build.id, buildId), includingArchived()))
         .get();
       if (!context) throw conflict('Merge context is missing');
       const brake = explicit
@@ -126,7 +127,7 @@ export function settleAutonomousMerge(
       .from(build)
       .innerJoin(todo, eq(build.todoId, todo.id))
       .innerJoin(project, eq(todo.projectId, project.id))
-      .where(eq(build.id, buildId))
+      .where(and(eq(build.id, buildId), isNull(todo.archivedAt), isNull(project.archivedAt)))
       .get();
     if (!admission && !context) return;
     const teamId = admission?.teamId ?? context?.todo.teamId;
@@ -175,7 +176,9 @@ export async function recoverAutonomousMerges(
         .from(build)
         .innerJoin(todo, eq(build.todoId, todo.id))
         .innerJoin(project, eq(todo.projectId, project.id))
-        .where(eq(build.id, admission.buildId))
+        .where(
+          and(eq(build.id, admission.buildId), isNull(todo.archivedAt), isNull(project.archivedAt)),
+        )
         .get();
       if (!context) continue;
       const target = githubRepoOfProject(context.project);

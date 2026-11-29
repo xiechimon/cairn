@@ -32,7 +32,7 @@ Fixture mode reads `FixtureSet.archivedProjects` (id, name, archivedAt) so the g
 
 ## Backend
 
-No change. `GET /api/projects?teamId=` already returns archived projects with `archivedAt`, and `POST /api/projects/:id/unarchive` exists.
+`GET /api/projects?teamId=` returns active projects only; archived rows are read with the explicit `&includeArchived=1` option that the archived page and lookups pass. `POST /api/projects/:id/unarchive` exists.
 
 ## Tests
 

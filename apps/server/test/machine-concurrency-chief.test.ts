@@ -142,30 +142,24 @@ function insertClaimedStep(
 
 function insertPendingChiefStep(s: TestServer, opts: { createdAt?: number } = {}): string {
   const suffix = Math.random().toString(36).slice(2, 8);
+  const chiefId = `chief-cc-${suffix}`;
   const threadId = `chief-cc-${suffix}`;
   const now = opts.createdAt ?? Date.now();
-  if (
-    s.db
-      .select()
-      .from(chiefTable)
-      .where(eq(chiefTable.id, `chief-${s.svc.user.id}-${s.team.id}`))
-      .get() === undefined
-  ) {
-    s.db
-      .insert(chiefTable)
-      .values({
-        id: `chief-${s.svc.user.id}-${s.team.id}`,
-        userId: s.svc.user.id,
-        teamId: s.team.id,
-        createdAt: now,
-      })
-      .run();
-  }
+  s.db
+    .insert(chiefTable)
+    .values({
+      id: chiefId,
+      userId: s.svc.user.id,
+      teamId: s.team.id,
+      createdAt: now,
+    })
+    .onConflictDoNothing()
+    .run();
   s.db
     .insert(chiefThreadTable)
     .values({
       id: threadId,
-      chiefId: `chief-${s.svc.user.id}-${s.team.id}`,
+      chiefId,
       userId: s.svc.user.id,
       teamId: s.team.id,
       title: '并发探针线程',
@@ -178,7 +172,7 @@ function insertPendingChiefStep(s: TestServer, opts: { createdAt?: number } = {}
       toolDefHashes: {},
       toolResultHashes: {},
       activeRun: { phase: 'chief' },
-      archivedAt: now,
+      archivedAt: null,
     })
     .run();
   const stepId = `step-chief-cc-${suffix}`;

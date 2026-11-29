@@ -22,6 +22,7 @@ import {
 } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
+import { includingArchived } from './active-records.js';
 import { readCodexQuotaCredential } from './codex-device-login.js';
 
 const HOUR = 3_600_000;
@@ -96,7 +97,7 @@ export async function getSubscriptionQuota(
     .leftJoin(build, eq(step.buildId, build.id))
     .leftJoin(todo, eq(build.todoId, todo.id))
     .leftJoin(chiefThread, and(eq(step.kind, 'chief'), eq(chiefThread.id, step.buildId)))
-    .where(scope)
+    .where(and(scope, includingArchived()))
     .get();
   const lastLimit = db
     .select({
@@ -115,7 +116,7 @@ export async function getSubscriptionQuota(
     .leftJoin(build, eq(step.buildId, build.id))
     .leftJoin(todo, eq(build.todoId, todo.id))
     .leftJoin(chiefThread, and(eq(step.kind, 'chief'), eq(chiefThread.id, step.buildId)))
-    .where(and(scope, limited))
+    .where(and(scope, includingArchived(), limited))
     .orderBy(
       sql`coalesce(json_extract(${stepQuota.quotaBlock}, '$.lastAt'), ${step.finishedAt}, ${step.claimedAt}) desc`,
       step.id,

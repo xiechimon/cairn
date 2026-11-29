@@ -205,6 +205,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Archived reads stay on active rows
+        run: node scripts/archived-read-gate.mjs
+
       - name: Regression inversion gate (light tests)
         env:
           PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha || github.event.pull_request.base.sha || github.event.before }}

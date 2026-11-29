@@ -398,7 +398,12 @@ export function handoffUnclaimedOwnershipWake(
   const row = deps.db
     .select()
     .from(todo)
-    .where(sql`json_extract(${todo.coordinatorTurn}, '$.stepId') = ${stepId}`)
+    .where(
+      and(
+        sql`json_extract(${todo.coordinatorTurn}, '$.stepId') = ${stepId}`,
+        isNull(todo.archivedAt),
+      ),
+    )
     .get();
   if (row?.coordinatorTurn?.stepId !== stepId) return null;
   const current = deps.db.select().from(todo).where(eq(todo.id, row.id)).get();
@@ -413,7 +418,11 @@ export function handoffUnclaimedOwnershipWake(
 }
 
 export function seedOwnerCheckpoints(db: Db): number {
-  const rows = db.select().from(todo).where(isNull(todo.lastNotifiedOwner)).all();
+  const rows = db
+    .select()
+    .from(todo)
+    .where(and(isNull(todo.lastNotifiedOwner), isNull(todo.archivedAt)))
+    .all();
   for (const row of rows) {
     const ownership = ownershipOf(db, row);
     db.update(todo)
@@ -433,7 +442,10 @@ export function reconcileOwners(deps: OwnerDeps, todoIds?: readonly string[]): v
     .from(todo)
     .where(
       todoIds === undefined
-        ? or(OWNED_CANDIDATE, ne(todo.lastNotifiedOwner, NOBODY), isNull(todo.lastNotifiedOwner))
+        ? and(
+            or(OWNED_CANDIDATE, ne(todo.lastNotifiedOwner, NOBODY), isNull(todo.lastNotifiedOwner)),
+            isNull(todo.archivedAt),
+          )
         : inArray(todo.id, [...todoIds]),
     )
     .all();

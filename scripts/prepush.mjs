@@ -11,6 +11,7 @@ const root = resolve(import.meta.dirname, '..');
 
 export const prepushModules = [
   'scripts/prepush.mjs',
+  'scripts/archived-read-gate.mjs',
   'scripts/ci-failed-only-state.mjs',
   'scripts/heavy-slots.mjs',
   'scripts/owned-process.mjs',
@@ -52,6 +53,7 @@ export const ciOnlyTestSteps = {
 };
 
 export const selfTests = [
+  'scripts/archived-read-gate.test.mjs',
   'scripts/ops/push-test.test.mjs',
   'scripts/ops/push-worker.test.mjs',
   'scripts/ops/ci-reuse-verified.test.mjs',
@@ -104,6 +106,7 @@ export const selfTests = [
 const selfTest = ['node', '--test', ...selfTests];
 
 export const localOnly = [
+  ['node', 'scripts/archived-read-gate.mjs'],
   ['node', 'scripts/comment-discipline-gate.mjs'],
   ['node', 'scripts/ui-registry-gate.mjs'],
   ['node', 'scripts/ui-consumer-shape-gate.mjs'],

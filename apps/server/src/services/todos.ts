@@ -68,6 +68,7 @@ import type { FetchLike } from '../lib/github.js';
 import type { GithubWriteToken } from '../lib/github-token.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
+import { includingArchived } from './active-records.js';
 import { enabledAntigravitySubscriptionId } from './antigravity-subscriptions.js';
 import {
   BLOCKED_BY_HOLD,
@@ -679,7 +680,7 @@ export function listTodos(
   const rows = deps.db
     .select()
     .from(todo)
-    .where(conds.length > 0 ? and(...conds) : sql`1=1`)
+    .where(and(...conds, includingArchived()))
     .orderBy(asc(todo.seqNum))
     .all();
   return toTodoRecords(deps, rows);
@@ -763,13 +764,19 @@ export function createAutonomousTodo(
   const seqRow = db
     .select({ n: max(todo.seqNum) })
     .from(todo)
-    .where(eq(todo.teamId, input.teamId))
+    .where(and(eq(todo.teamId, input.teamId), includingArchived()))
     .get();
   const seqNum = (seqRow?.n ?? 0) + 1;
   const orderRow = db
     .select({ n: input.orderFirst === true ? min(todo.orderIndex) : max(todo.orderIndex) })
     .from(todo)
-    .where(and(eq(todo.projectId, input.projectId), inArray(todo.phase, ['todo', 'queued'])))
+    .where(
+      and(
+        eq(todo.projectId, input.projectId),
+        inArray(todo.phase, ['todo', 'queued']),
+        isNull(todo.archivedAt),
+      ),
+    )
     .get();
   const now = nowMs();
   const id = newRecordId();
@@ -1024,7 +1031,7 @@ function planProjectMove(deps: TodoDeps, row: TodoRow, projectId: string): Proje
   const orderRow = deps.db
     .select({ n: max(todo.orderIndex) })
     .from(todo)
-    .where(and(eq(todo.projectId, target.id), eq(todo.phase, 'todo')))
+    .where(and(eq(todo.projectId, target.id), eq(todo.phase, 'todo'), isNull(todo.archivedAt)))
     .get();
   return {
     sets: { projectId: target.id, orderIndex: (orderRow?.n ?? -1) + 1 },
@@ -1119,7 +1126,7 @@ export function childrenOfTodo(db: Db, parentId: string): TodoRow[] {
   return db
     .select()
     .from(todo)
-    .where(eq(todo.sourceTodo, parentId))
+    .where(and(eq(todo.sourceTodo, parentId), isNull(todo.archivedAt)))
     .orderBy(asc(todo.seqNum))
     .all();
 }

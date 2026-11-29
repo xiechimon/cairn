@@ -4,6 +4,7 @@ import {
   MEMORY_INDEX_ID_PREFIX,
   MEMORY_INDEX_TITLE,
 } from '@cairn/shared';
+import { and, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { project } from '../db/schema.js';
@@ -154,7 +155,7 @@ export function applyFlush(
     db
       .select({ id: project.id })
       .from(project)
-      .where(listedProjects(scope.teamId))
+      .where(and(listedProjects(scope.teamId), isNull(project.archivedAt)))
       .all()
       .map((row) => row.id),
   );
@@ -235,7 +236,7 @@ export function flushPrompt(
   const projects = db
     .select({ id: project.id, name: project.name })
     .from(project)
-    .where(listedProjects(scope.teamId))
+    .where(and(listedProjects(scope.teamId), isNull(project.archivedAt)))
     .all()
     .map((row) => `${row.id} | ${row.name.replace(/[\r\n]+/g, ' ')}`);
   const channel =

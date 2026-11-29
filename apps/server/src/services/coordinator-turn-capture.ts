@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { redactSecrets } from '@cairn/shared';
 import { otlpTraceIdOfTurn } from '@cairn/shared/otel';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import {
@@ -12,6 +12,7 @@ import {
   type step,
   todo,
 } from '../db/schema.js';
+import { activeTodoScope } from './active-records.js';
 import { blockedNow } from './blockers.js';
 import { ownershipOf } from './owner.js';
 import { listedProjects } from './personal-space.js';
@@ -183,7 +184,11 @@ export function captureCoordinatorClaim(
 ): void {
   const capture = existingTurnCapture(stepId);
   if (capture === undefined || capture.claim !== null) return;
-  const todoRows = db.select().from(todo).where(eq(todo.teamId, teamId)).all();
+  const todoRows = db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.teamId, teamId), isNull(todo.archivedAt)))
+    .all();
   const buildIds = todoRows.map((t) => t.latestBuildId).filter((id): id is string => id !== null);
   const initialTodos = todoRows.map((t) => ({
     id: t.id,
@@ -237,7 +242,7 @@ export function captureCoordinatorClaim(
   const projects = db
     .select()
     .from(project)
-    .where(listedProjects(teamId))
+    .where(and(listedProjects(teamId), isNull(project.archivedAt)))
     .all()
     .map((p) => ({
       id: p.id,
@@ -272,7 +277,7 @@ export function capturePreCallWorld(
   const preCallTodos = db
     .select()
     .from(todo)
-    .where(eq(todo.teamId, teamId))
+    .where(and(eq(todo.teamId, teamId), activeTodoScope(db)))
     .all()
     .map((row) => ({
       id: row.id,

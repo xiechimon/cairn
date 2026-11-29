@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isConnectionFailure, redactSecrets, STOP_MESSAGE } from '@cairn/shared';
 import Database from 'better-sqlite3';
-import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { Db } from './db/client.js';
 import * as schema from './db/schema.js';
@@ -345,6 +345,7 @@ export function buildReliabilityReport(
     .where(
       and(
         eq(todo.projectId, options.projectId),
+        isNull(todo.archivedAt),
         gte(build.createdAt, options.since),
         lte(build.createdAt, options.until),
       ),

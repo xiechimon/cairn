@@ -1,4 +1,5 @@
 import { MEMORY_RECALL_HEADING } from '@cairn/shared';
+import { and, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { project } from '../db/schema.js';
 import { listMemoryEntries } from './memory.js';
@@ -125,7 +126,7 @@ export function recallMemorySection(
     db
       .select({ id: project.id, name: project.name })
       .from(project)
-      .where(listedProjects(scope.teamId))
+      .where(and(listedProjects(scope.teamId), isNull(project.archivedAt)))
       .all()
       .map((row) => [row.id, row.name]),
   );

@@ -162,7 +162,7 @@ export function ProjectSettingsPage() {
   const [repoError, setRepoError] = useState<string | null>(null);
   const [repoInputEl, setRepoInputEl] = useState<HTMLInputElement | null>(null);
   const { live, teamId } = useLiveData();
-  const projectsQ = useProjects(teamId, live);
+  const projectsQ = useProjects(teamId, live, { includeArchived: true });
   const mutations = useApiMutations(teamId);
   const wireProject = live ? (projectsQ.data ?? []).find((p) => p.id === id) : undefined;
   const project: ProjectContent | undefined = live

@@ -438,7 +438,7 @@ describe('archived projects stay read-only for the Coordinator', () => {
     expect(archived.status).toBe(200);
     const record = (await archived.json()) as { archivedAt?: number | null };
     expect(typeof record.archivedAt).toBe('number');
-    const list = (await (await req(H.s.app, 'GET', '/api/projects')).json()) as {
+    const list = (await (await req(H.s.app, 'GET', '/api/projects?includeArchived=1')).json()) as {
       id: string;
       archivedAt?: number | null;
     }[];

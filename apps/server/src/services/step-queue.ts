@@ -22,6 +22,7 @@ import {
   todo,
 } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { activeThreadScope, activeTodoScope } from './active-records.js';
 import { enabledAntigravitySubscriptionId } from './antigravity-subscriptions.js';
 import { BLOCKED_BY_HOLD, unmetBlockerTitles } from './blockers.js';
 import { accountHeld } from './claude-account-hold.js';
@@ -139,7 +140,7 @@ export function stepQueueProjector(db: Db, teamId: string) {
     .leftJoin(stepSubscription, eq(stepSubscription.stepId, step.id))
     .innerJoin(build, eq(step.buildId, build.id))
     .innerJoin(todo, eq(build.todoId, todo.id))
-    .where(and(eq(step.status, 'pending'), eq(todo.teamId, teamId)))
+    .where(and(eq(step.status, 'pending'), eq(todo.teamId, teamId), activeTodoScope(db)))
     .all();
   const workerQueue = workerRows.map((r) => ({
     ...r,
@@ -160,7 +161,14 @@ export function stepQueueProjector(db: Db, teamId: string) {
     })
     .from(step)
     .innerJoin(chiefThread, eq(step.buildId, chiefThread.id))
-    .where(and(eq(step.status, 'pending'), eq(step.kind, 'chief'), eq(chiefThread.teamId, teamId)))
+    .where(
+      and(
+        eq(step.status, 'pending'),
+        eq(step.kind, 'chief'),
+        eq(chiefThread.teamId, teamId),
+        activeThreadScope(db),
+      ),
+    )
     .all()
     .flatMap((row) => {
       const projectId = row.scopeProjectId ?? row.threadProjectId;

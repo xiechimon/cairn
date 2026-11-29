@@ -15,7 +15,7 @@ export function isArchivedProject(project: ArchivableProject): boolean {
 
 export function useArchivedProjectIds(fixture: FixtureSet): ReadonlySet<string> {
   const { live, teamId } = useLiveData();
-  const { data } = useProjects(teamId, live);
+  const { data } = useProjects(teamId, live, { includeArchived: true });
   const edits = useFixtureArchiveEdits();
   return useMemo(() => {
     const projects = live ? (data ?? []) : fixtureProjects(fixture, edits);

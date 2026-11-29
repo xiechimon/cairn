@@ -83,7 +83,7 @@ export function FirstRunFrame() {
 
 export function useFirstRunSetup() {
   const { live, teamId, teamsQuery } = useLiveData();
-  const projectsQ = useProjects(teamId, live);
+  const projectsQ = useProjects(teamId, live, { includeArchived: true });
   const providersQ = useProviders(teamId, live);
   const routingQ = useModelRouting(teamId, live);
   const machinesQ = useMachines(teamId, live);

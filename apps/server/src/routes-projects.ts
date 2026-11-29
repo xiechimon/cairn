@@ -4,7 +4,7 @@ import {
   type FsPickResult,
   patchProjectBodySchema,
 } from '@cairn/shared';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { actionJournal, actionProposal, build, project, todo } from './db/schema.js';
@@ -20,6 +20,7 @@ import {
 } from './routes-helpers.js';
 import { answerProposal } from './services/action-proposals.js';
 import { executeAction, undoJournalEntry } from './services/action-registry.js';
+import { includingArchived } from './services/active-records.js';
 import { toBuildRecord } from './services/builds.js';
 import { releaseParkedCoordinatorSteps } from './services/chief.js';
 import { listDir } from './services/fs-list.js';
@@ -53,7 +54,17 @@ export function registerProjectRoutes(app: Hono, ctx: AppContext): void {
     requireTeam(ctx, teamId);
     const origin = requestOrigin(c);
     const includeLocalPath = isOwnerSession(c);
-    const rows = ctx.db.select().from(project).where(listedProjects(teamId)).all();
+    const includeArchived = c.req.query('includeArchived') === '1';
+    const rows = ctx.db
+      .select()
+      .from(project)
+      .where(
+        and(
+          listedProjects(teamId),
+          includeArchived ? includingArchived() : isNull(project.archivedAt),
+        ),
+      )
+      .all();
     return c.json(rows.map((r) => toProjectRecord(r, origin, { includeLocalPath })));
   });
 
@@ -67,7 +78,7 @@ export function registerProjectRoutes(app: Hono, ctx: AppContext): void {
     const todoIds = ctx.db
       .select({ id: todo.id })
       .from(todo)
-      .where(eq(todo.projectId, row.id))
+      .where(and(eq(todo.projectId, row.id), isNull(todo.archivedAt)))
       .all()
       .map((r) => r.id);
     if (todoIds.length === 0) return c.json([]);

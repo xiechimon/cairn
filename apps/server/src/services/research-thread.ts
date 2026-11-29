@@ -1,6 +1,6 @@
 import type { ResearchTier, TodoSourceKind } from '@cairn/shared';
 import { researchPrompt } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { type BuildDeps, startBuilds } from './builds.js';
@@ -36,6 +36,7 @@ export function openResearchThread(
               eq(todo.teamId, input.teamId),
               eq(todo.sourceKind, input.source.kind),
               eq(todo.sourceRef, input.source.ref),
+              isNull(todo.archivedAt),
             ),
           )
           .get();

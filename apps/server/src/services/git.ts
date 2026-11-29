@@ -1,3 +1,4 @@
+// archived-read: repository and hosted-name bookkeeping keeps archived projects' names reserved
 import {
   existsSync,
   lstatSync,

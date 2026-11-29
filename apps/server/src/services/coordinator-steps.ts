@@ -522,6 +522,7 @@ export function latestChiefMemoryUsage(db: Db, teamId: string) {
         eq(chiefThread.teamId, teamId),
         eq(step.kind, 'chief'),
         notLike(chiefThread.id, 'chief-memory-%'),
+        isNull(chiefThread.archivedAt),
         isNotNull(stepMemoryTrace.memoryTrace),
         or(isNull(step.holdReason), notLike(step.holdReason, 'steer%')),
       ),

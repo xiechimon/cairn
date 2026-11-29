@@ -3,7 +3,7 @@ import {
   githubIssueSourceRef,
   githubReadToolParamsSchemas,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { project, todo } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
@@ -159,7 +159,13 @@ function taskIdsBySourceRef(db: Db, teamId: string, refs: string[]): Map<string,
   const rows = db
     .select({ id: todo.id, sourceRef: todo.sourceRef })
     .from(todo)
-    .where(and(eq(todo.teamId, teamId), inArray(sql`lower(${todo.sourceRef})`, refs)))
+    .where(
+      and(
+        eq(todo.teamId, teamId),
+        inArray(sql`lower(${todo.sourceRef})`, refs),
+        isNull(todo.archivedAt),
+      ),
+    )
     .orderBy(asc(todo.seqNum))
     .all();
   for (const row of rows) {

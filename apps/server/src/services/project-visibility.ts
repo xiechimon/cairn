@@ -3,7 +3,10 @@ import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../db/client.js';
 import { chiefThread, notification, project, todo } from '../db/schema.js';
 
-export function outsideArchivedProject(db: Db, projectId: AnySQLiteColumn | SQL): SQL {
+export function outsideArchivedProject(
+  db: Pick<Db, 'select'>,
+  projectId: AnySQLiteColumn | SQL,
+): SQL {
   return notExists(
     db
       .select({ one: sql`1` })
@@ -12,8 +15,21 @@ export function outsideArchivedProject(db: Db, projectId: AnySQLiteColumn | SQL)
   );
 }
 
+export function outsideArchivedThread(
+  db: Pick<Db, 'select'>,
+  threadId: AnySQLiteColumn | SQL,
+): SQL {
+  return notExists(
+    db
+      .select({ one: sql`1` })
+      .from(chiefThread)
+      .where(and(eq(chiefThread.id, threadId), isNotNull(chiefThread.archivedAt))),
+  );
+}
+
 export function activeNotificationProject(db: Db): SQL | undefined {
   return and(
+    outsideArchivedThread(db, notification.entityId),
     outsideArchivedProject(
       db,
       sql`coalesce(

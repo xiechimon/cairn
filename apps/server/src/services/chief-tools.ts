@@ -49,6 +49,7 @@ import type { FetchLike } from '../lib/github.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId } from './action-proposals.js';
 import { executeAction } from './action-registry.js';
+import { activeTodoScope } from './active-records.js';
 import { antigravitySubscriptionAllowsRunner } from './antigravity-subscriptions.js';
 import { todoAuthorizesAttachment } from './attachment-authorization.js';
 import { readAttachmentMeta, resolveToolAttachmentId } from './attachments.js';
@@ -251,7 +252,7 @@ function requireUnarchivedTargets(db: Db, teamId: string, name: string, params: 
       : db
           .select({ projectId: todo.projectId })
           .from(todo)
-          .where(and(inArray(todo.id, todoIds), eq(todo.teamId, teamId)))
+          .where(and(inArray(todo.id, todoIds), eq(todo.teamId, teamId), isNull(todo.archivedAt)))
           .all();
   const viaBuilds =
     buildIds.length === 0
@@ -408,13 +409,17 @@ export async function executeChiefTool(
   }
   switch (name) {
     case 'projects': {
-      const rows = db.select().from(project).where(listedProjects(ctx.teamId)).all();
+      const rows = db
+        .select()
+        .from(project)
+        .where(and(listedProjects(ctx.teamId), isNull(project.archivedAt)))
+        .all();
       return json(
         rows.map((p) => {
           const todoCount = db
             .select({ n: sql<number>`count(*)` })
             .from(todo)
-            .where(eq(todo.projectId, p.id))
+            .where(and(eq(todo.projectId, p.id), isNull(todo.archivedAt)))
             .get();
           return { id: p.id, name: p.name, repoKind: p.repoKind, todoCount: todoCount?.n ?? 0 };
         }),
@@ -843,11 +848,11 @@ export async function executeChiefTool(
         .select({ id: build.id })
         .from(build)
         .innerJoin(todo, eq(todo.id, build.todoId))
-        .where(eq(todo.teamId, ctx.teamId));
+        .where(and(eq(todo.teamId, ctx.teamId), activeTodoScope(db)));
       const teamThreadIds = db
         .select({ id: chiefThread.id })
         .from(chiefThread)
-        .where(eq(chiefThread.teamId, ctx.teamId));
+        .where(and(eq(chiefThread.teamId, ctx.teamId), isNull(chiefThread.archivedAt)));
       const owned = or(
         inArray(tokenUsage.buildId, teamBuildIds),
         inArray(tokenUsage.buildId, teamThreadIds),
@@ -1045,7 +1050,14 @@ export async function executeChiefTool(
         db
           .select({ id: todo.id })
           .from(todo)
-          .where(and(inArray(todo.id, ids), eq(todo.teamId, ctx.teamId), eq(todo.phase, 'done')))
+          .where(
+            and(
+              inArray(todo.id, ids),
+              eq(todo.teamId, ctx.teamId),
+              eq(todo.phase, 'done'),
+              isNull(todo.archivedAt),
+            ),
+          )
           .all()
           .map((row) => row.id),
       );

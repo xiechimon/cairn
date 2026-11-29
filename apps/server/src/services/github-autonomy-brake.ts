@@ -217,7 +217,11 @@ export async function pauseTeamAutonomy(
 
 function teamGithubRepos(db: Db, teamId: string): { owner: string; repo: string }[] {
   const seen = new Map<string, { owner: string; repo: string }>();
-  for (const row of db.select().from(project).where(eq(project.teamId, teamId)).all()) {
+  for (const row of db
+    .select()
+    .from(project)
+    .where(and(eq(project.teamId, teamId), isNull(project.archivedAt)))
+    .all()) {
     const ref = githubRepoOfProject(row);
     if (ref !== null) seen.set(`${ref.owner}/${ref.repo}`, { owner: ref.owner, repo: ref.repo });
   }

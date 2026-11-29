@@ -1,5 +1,5 @@
 import { CONFIRM_ANNOUNCEMENT } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { build, todo } from '../db/schema.js';
 import { HttpError, taskArchived } from '../lib/errors.js';
 import { t } from '../lib/ui.js';
@@ -53,7 +53,11 @@ export function confirmPlanAutomatically(deps: BuildDeps, buildId: string): void
 }
 
 export function sweepPlanAutoConfirm(deps: BuildDeps): void {
-  const waiting = deps.db.select().from(todo).where(eq(todo.phase, 'confirm')).all();
+  const waiting = deps.db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.phase, 'confirm'), isNull(todo.archivedAt)))
+    .all();
   for (const todoRow of waiting) {
     if (todoRow.latestBuildId === null) continue;
     if (planAutoConfirmation(deps, todoRow.latestBuildId).eligible)

@@ -66,7 +66,7 @@ function resolveFilter(
       const ids = deps.db
         .select({ id: project.id, name: project.name })
         .from(project)
-        .where(listedProjects(teamId))
+        .where(and(listedProjects(teamId), isNull(project.archivedAt)))
         .all()
         .filter((row) => row.name.toLowerCase() === cond.name.toLowerCase())
         .map((row) => row.id);

@@ -21,7 +21,7 @@ import {
   type ServerVersionV2Response,
 } from '@cairn/shared';
 import { pidAlive } from '@cairn/shared/parent-watch';
-import { eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { SERVER_BUILD_COMMIT, SERVER_BUILD_VERSION } from '../build-info.js';
 import type { Db } from '../db/client.js';
 import { chiefThread, step } from '../db/schema.js';
@@ -115,7 +115,7 @@ export function isServerBusy(db: Db): boolean {
   const activeTurn = db
     .select({ id: chiefThread.id })
     .from(chiefThread)
-    .where(isNotNull(chiefThread.activeRun))
+    .where(and(isNotNull(chiefThread.activeRun), isNull(chiefThread.archivedAt)))
     .limit(1)
     .get();
   if (activeTurn !== undefined) return true;

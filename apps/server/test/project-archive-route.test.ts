@@ -28,7 +28,7 @@ function world() {
 }
 
 describe('project archive route', () => {
-  test('archive sets archivedAt, keeps the project and its tasks, and the list still carries it', async () => {
+  test('archive sets archivedAt, keeps the project and its tasks, and the active list leaves it out', async () => {
     const s = world();
     const res = await req(s.app, 'POST', '/api/projects/project-a/archive');
     expect(res.status).toBe(200);
@@ -40,7 +40,30 @@ describe('project archive route', () => {
       id: string;
       archivedAt: number | null;
     }[];
-    expect(list.find((p) => p.id === 'project-a')?.archivedAt).toEqual(expect.any(Number));
+    expect(list.find((p) => p.id === 'project-a')).toBeUndefined();
+    const archived = (await (
+      await req(s.app, 'GET', `/api/projects?teamId=${s.team.id}&includeArchived=1`)
+    ).json()) as {
+      id: string;
+      archivedAt: number | null;
+    }[];
+    expect(archived.find((p) => p.id === 'project-a')?.archivedAt).toEqual(expect.any(Number));
+  });
+
+  test('the archived page sees archived projects without the active list counting them', async () => {
+    const s = world();
+    const projectId = await req(s.app, 'POST', '/api/projects', { name: 'Second' }).then(
+      async (res) => ((await res.json()) as { id: string }).id,
+    );
+    expect((await req(s.app, 'POST', `/api/projects/${projectId}/archive`)).status).toBe(200);
+    const active = (await (
+      await req(s.app, 'GET', `/api/projects?teamId=${s.team.id}`)
+    ).json()) as { id: string }[];
+    expect(active.map((p) => p.id)).toEqual(['project-a']);
+    const archived = (await (
+      await req(s.app, 'GET', `/api/projects?teamId=${s.team.id}&includeArchived=1`)
+    ).json()) as { id: string; archivedAt: number | null }[];
+    expect(archived.map((p) => p.id).sort()).toEqual(['project-a', projectId].sort());
   });
 
   test('unarchive restores the project', async () => {

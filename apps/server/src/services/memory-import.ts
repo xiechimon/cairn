@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { agentMemory, project } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -47,7 +47,7 @@ export async function listMemoryImportCandidates(
   const projects = db
     .select({ id: project.id, name: project.name })
     .from(project)
-    .where(and(eq(project.teamId, teamId), listedProjects(teamId)))
+    .where(and(eq(project.teamId, teamId), listedProjects(teamId), isNull(project.archivedAt)))
     .all();
   const imported = new Set(
     db

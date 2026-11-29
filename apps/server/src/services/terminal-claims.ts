@@ -21,6 +21,7 @@ import {
   threadPr,
   todo,
 } from '../db/schema.js';
+import { includingArchived } from './active-records.js';
 import { githubRepoOfProject, projectOfTodo } from './git.js';
 
 const TODO_REF = /\(todo:([A-Za-z0-9_-]{1,64})\)/g;
@@ -64,7 +65,7 @@ function buildIdsOfTodos(db: Db, todoIds: readonly string[]): string[] {
     .select({ id: build.id })
     .from(build)
     .innerJoin(todo, eq(todo.latestBuildId, build.id))
-    .where(inArray(build.todoId, [...todoIds]))
+    .where(and(inArray(build.todoId, [...todoIds]), includingArchived()))
     .all()
     .map((row) => row.id);
 }

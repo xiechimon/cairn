@@ -63,6 +63,7 @@ import { HttpError } from '../lib/errors.js';
 import { hashCredential } from '../lib/hash.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { newMachineToken } from '../lib/keys.js';
+import { includingArchived } from './active-records.js';
 import { emitTurnRow, emitTurnTextDelta } from './agent-turn-kernel.js';
 import { markDelivered, receivesAnswers, undeliveredAnswers } from './answer-delivery.js';
 import { todoAuthorizesAttachment } from './attachment-authorization.js';
@@ -1017,7 +1018,7 @@ function reassignMachineReferencesInTx(
   for (const entry of db
     .select({ id: todo.id, v: todo.v, routeOverride: todo.routeOverride })
     .from(todo)
-    .where(and(eq(todo.teamId, dup.teamId), isNotNull(todo.routeOverride)))
+    .where(and(eq(todo.teamId, dup.teamId), isNotNull(todo.routeOverride), includingArchived()))
     .all()) {
     if (entry.routeOverride?.machineId !== dup.id) continue;
     db.update(todo)

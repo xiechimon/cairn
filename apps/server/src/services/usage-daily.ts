@@ -1,5 +1,5 @@
 import { type DailyUsage, type DailyUsageDay, type DailyUsageModel, localDay } from '@cairn/shared';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { project } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -196,7 +196,13 @@ export function dailyUsage(
         : db
             .select({ id: project.id, name: project.name })
             .from(project)
-            .where(and(eq(project.teamId, teamId), inArray(project.id, projectIds)))
+            .where(
+              and(
+                eq(project.teamId, teamId),
+                inArray(project.id, projectIds),
+                isNull(project.archivedAt),
+              ),
+            )
             .all(),
   };
 }

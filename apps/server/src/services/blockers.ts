@@ -6,7 +6,7 @@ import {
   stepKindSchema,
   UNSTARTED_STEP_STATUSES,
 } from '@cairn/shared';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, message, step, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -24,7 +24,11 @@ type TodoRow = typeof todo.$inferSelect;
 function blockersOf(db: Db, row: Pick<TodoRow, 'blockedBy'>): TodoRow[] {
   const ids = row.blockedBy ?? [];
   if (ids.length === 0) return [];
-  return db.select().from(todo).where(inArray(todo.id, ids)).all();
+  return db
+    .select()
+    .from(todo)
+    .where(and(inArray(todo.id, ids), isNull(todo.archivedAt)))
+    .all();
 }
 
 function reportLesson(db: Db, blocker: TodoRow): string | null {

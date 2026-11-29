@@ -7,7 +7,7 @@ import {
   isBuildStepKind,
   isInfoOutput,
 } from '@cairn/shared';
-import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, message, step, stepBlockerHandoff, todo } from '../db/schema.js';
 import { type FetchLike, githubPull } from '../lib/github.js';
@@ -57,7 +57,7 @@ export async function blockerHandoffForClaim(
     deps.db
       .select()
       .from(todo)
-      .where(inArray(todo.id, blockerIds))
+      .where(and(inArray(todo.id, blockerIds), isNull(todo.archivedAt)))
       .all()
       .map((row) => [row.id, row] as const),
   );

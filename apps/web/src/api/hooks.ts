@@ -195,10 +195,20 @@ export const useTeams = (enabled: boolean) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-export const useProjects = (teamId: string | undefined, enabled: boolean) =>
+export const projectsQueryKey = (teamId: string | undefined) => ['projects', teamId] as const;
+
+export const useProjects = (
+  teamId: string | undefined,
+  enabled: boolean,
+  options: { includeArchived?: boolean } = {},
+) =>
   useQuery({
-    queryKey: ['projects', teamId],
-    queryFn: () => api.get<ProjectRecord[]>(`/api/projects?teamId=${teamId}`),
+    queryKey: projectsQueryKey(teamId),
+    queryFn: () => api.get<ProjectRecord[]>(`/api/projects?teamId=${teamId}&includeArchived=1`),
+    select: (records) =>
+      options.includeArchived === true
+        ? records
+        : records.filter((record) => record.archivedAt == null),
     enabled: enabled && teamId !== undefined,
   });
 
@@ -1260,7 +1270,7 @@ export function usePatchProject(teamId: string | undefined) {
     mutationFn: (input: { id: string; body: PatchProjectBody }) =>
       api.patch<ProjectRecord>(`/api/projects/${input.id}`, input.body),
     onSuccess: (record) => {
-      qc.setQueryData<ProjectRecord[]>(['projects', teamId], (records) =>
+      qc.setQueriesData<ProjectRecord[]>({ queryKey: ['projects', teamId] }, (records) =>
         records?.map((project) => (project.id === record.id ? record : project)),
       );
       void qc.invalidateQueries();
@@ -1653,21 +1663,22 @@ export function useApiMutations(teamId: string | undefined) {
         ),
       onMutate: async (input) => {
         await qc.cancelQueries({ queryKey: ['projects', teamId] });
-        const previous = qc.getQueryData<ProjectRecord[]>(['projects', teamId]);
+        const key = projectsQueryKey(teamId);
+        const previous = qc.getQueryData<ProjectRecord[]>(key);
         const archivedAt = input.archived ? Date.now() : null;
-        qc.setQueryData<ProjectRecord[]>(['projects', teamId], (records) =>
+        qc.setQueryData<ProjectRecord[]>(key, (records) =>
           records?.map((record) => (record.id === input.id ? { ...record, archivedAt } : record)),
         );
         return { previous };
       },
       onSuccess: (record) => {
-        qc.setQueryData<ProjectRecord[]>(['projects', teamId], (records) =>
+        qc.setQueriesData<ProjectRecord[]>({ queryKey: ['projects', teamId] }, (records) =>
           records?.map((row) => (row.id === record.id ? record : row)),
         );
         invalidateAll();
       },
       onError: (_error, _input, context) => {
-        qc.setQueryData(['projects', teamId], context?.previous);
+        qc.setQueryData(projectsQueryKey(teamId), context?.previous);
       },
     }),
     chiefSend: useMutation({

@@ -13,7 +13,7 @@ export function channelHref(projectId: string): string {
 export function useChannelOf(): (threadId: string) => Channel | undefined {
   const { live, teamId } = useLiveData();
   const threads = useChiefThreads(teamId, live).data;
-  const projects = useProjects(teamId, live).data;
+  const projects = useProjects(teamId, live, { includeArchived: true }).data;
   return (threadId) => {
     const thread = threads?.find((row) => row.id === threadId);
     if (thread === undefined) return undefined;

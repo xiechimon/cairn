@@ -84,7 +84,13 @@ describe('an archived project refuses every todo write path', () => {
   test('archived work remains directly readable without looking active in Tasks', async () => {
     const s = world();
     await archive(s);
-    const projects = (await (await req(s.app, 'GET', '/api/projects')).json()) as {
+    const active = (await (await req(s.app, 'GET', '/api/projects')).json()) as {
+      id: string;
+    }[];
+    expect(active.find((row) => row.id === PROJECT)).toBeUndefined();
+    const projects = (await (
+      await req(s.app, 'GET', '/api/projects?includeArchived=1')
+    ).json()) as {
       id: string;
       archivedAt: number | null;
     }[];

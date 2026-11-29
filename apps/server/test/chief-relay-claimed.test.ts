@@ -79,7 +79,7 @@ async function setup(opts: Parameters<typeof bootServer>[0] = {}) {
       toolDefHashes: {},
       toolResultHashes: {},
       activeRun: null,
-      archivedAt: 1,
+      archivedAt: null,
     })
     .run();
   s.db

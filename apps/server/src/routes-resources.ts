@@ -1839,6 +1839,7 @@ function runningThreadsByMachine(db: Db, teamId: string): Map<string, MachineRun
         ne(step.kind, 'chief'),
         eq(machine.teamId, teamId),
         eq(todo.teamId, teamId),
+        isNull(todo.archivedAt),
       ),
     )
     .all();

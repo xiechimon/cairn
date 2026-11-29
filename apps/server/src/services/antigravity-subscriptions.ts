@@ -609,6 +609,8 @@ export function listAntigravitySubscriptionSteps(
         eq(stepSubscription.antigravitySubscriptionId, id),
         isNotNull(step.claimedAt),
         inArray(step.status, ['claimed', 'done', 'failed', 'stopped']),
+        isNull(todo.archivedAt),
+        isNull(chiefThread.archivedAt),
       ),
     )
     .orderBy(desc(step.claimedAt), desc(step.id))

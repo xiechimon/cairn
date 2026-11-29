@@ -159,7 +159,9 @@ function TaskPlace({ todoId }: { todoId: string }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const glance = useContext(TodoGlanceContext)?.get(todoId);
-  const project = useProjects(teamId, live).data?.find((p) => p.id === glance?.projectId);
+  const project = useProjects(teamId, live, { includeArchived: true }).data?.find(
+    (p) => p.id === glance?.projectId,
+  );
   const steps = useSteps(glance?.buildId, live).data ?? [];
   const machineId = steps.findLast((step) => step.machineId != null)?.machineId;
   const machine = useMachines(teamId, live).data?.find((m) => m.id === machineId)?.name;

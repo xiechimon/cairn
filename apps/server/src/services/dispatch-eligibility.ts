@@ -224,7 +224,14 @@ export function projectRunningCount(db: Pick<Db, 'select'>, projectId: string): 
     .from(step)
     .innerJoin(build, eq(step.buildId, build.id))
     .innerJoin(todo, eq(build.todoId, todo.id))
-    .where(and(eq(step.status, 'claimed'), ne(step.kind, 'chief'), eq(todo.projectId, projectId)))
+    .where(
+      and(
+        eq(step.status, 'claimed'),
+        ne(step.kind, 'chief'),
+        eq(todo.projectId, projectId),
+        isNull(todo.archivedAt),
+      ),
+    )
     .all().length;
 }
 

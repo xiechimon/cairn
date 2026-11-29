@@ -1,5 +1,6 @@
 import type {
   CoordinatorDefault,
+  ProjectModelOverrides,
   RouteUse,
   RoutingRuleRecord,
   RuleFix,
@@ -38,6 +39,19 @@ import { ThinkingLevelSelect } from './thinking-level-select.js';
 const AGENT_USES: readonly RouteUse[] = ['coordinator'];
 
 const PROJECT_GLYPHS_SHOWN = 3;
+
+interface OverridableProject {
+  archivedAt?: number | null | undefined;
+  modelOverrides?: ProjectModelOverrides | undefined;
+}
+
+export function projectsWithModelOverride<T extends OverridableProject>(
+  projects: readonly T[],
+): T[] {
+  return projects.filter(
+    (project) => project.archivedAt == null && project.modelOverrides?.coordinator != null,
+  );
+}
 
 const STORED_ONLY_USES: readonly RouteUse[] = ['compaction'];
 
@@ -305,8 +319,8 @@ function ProjectOverrides({ options }: { options: ModelOption[] }) {
   const [open, setOpen] = useState(false);
   const [resetIds, setResetIds] = useState<ReadonlySet<string>>(() => new Set());
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
-  const projects = (projectsQ.data ?? []).filter(
-    (p) => p.modelOverrides?.coordinator != null && !resetIds.has(p.id),
+  const projects = projectsWithModelOverride(projectsQ.data ?? []).filter(
+    (p) => !resetIds.has(p.id),
   );
   if (projects.length === 0) return null;
   const nameOf = (choice: RuleModel) => currentOption(choice, options)?.modelName ?? choice.modelId;
