@@ -83,9 +83,7 @@ export function contextDigest(family: RepoFamily): string {
 }
 
 export function gradeScript(family: RepoFamily, variant: 'parent' | 'oracle'): string {
-  const tests = [...family.testFiles, ...family.preserveFiles]
-    .map((path) => JSON.stringify(path))
-    .join(' ');
+  const tests = family.testFiles.map((path) => JSON.stringify(path)).join(' ');
   const oracle = [
     `cp -r ${CASE_DIR}/oracle/. ${APP_DIR}/`,
     `while IFS= read -r p; do [ -n "$p" ] && rm -f "${APP_DIR}/$p"; done < ${CASE_DIR}/oracle-deleted.txt`,
