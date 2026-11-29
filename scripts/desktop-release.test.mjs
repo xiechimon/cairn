@@ -614,7 +614,7 @@ const publishFixture = (t) => {
       '  printf \'tag=no\\n\' >> "$TAG_LOG"',
       'fi',
       'release_id() {',
-      '  seg=${1#*releases/}',
+      `  seg=\${1#*releases/}`,
       '  seg=${seg%%[/?]*}',
       '  case "$seg" in',
       "    ''|*[!0-9]*) return 1 ;;",

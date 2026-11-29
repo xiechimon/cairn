@@ -231,7 +231,8 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
   });
 
   it('ends a read request with what was read and still reports it after an interjection', () => {
-    const how = COORDINATOR_SYSTEM_PROMPT.match(/<how_you_work>([\s\S]*?)<\/how_you_work>/)?.[1] ?? '';
+    const how =
+      COORDINATOR_SYSTEM_PROMPT.match(/<how_you_work>([\s\S]*?)<\/how_you_work>/)?.[1] ?? '';
     expect(how).toMatch(/read, watch or look something up/i);
     expect(how).toMatch(/what that page, article, document or message actually says/i);
     expect(how).toMatch(/never only that you read it/i);
