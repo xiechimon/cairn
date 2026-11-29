@@ -809,7 +809,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'schedule_todo',
     description:
-      'Schedule a message on this Coordinator thread (omit todoId and pass prompt) or schedule an existing todo to rerun (hourly/daily/weekly/once; minute steps 00/15/30/45). For recurring summaries, news/competitor monitoring, or reminders without a repo build, schedule directly on the current thread with the user request in prompt.',
+      'Schedule a message on this Coordinator thread (omit todoId and pass prompt) or schedule an existing todo to rerun (hourly/daily/weekly/once; a one-off may start at any minute, so keep the minute the user asked for). For recurring summaries, news/competitor monitoring, or reminders without a repo build, schedule directly on the current thread with the user request in prompt.',
     parameters: obj(
       {
         todoId: str('Optional todo id. Omit to schedule on the current Coordinator thread.'),
