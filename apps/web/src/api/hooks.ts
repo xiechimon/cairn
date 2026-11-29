@@ -94,6 +94,7 @@ import type {
   PrPanelRow,
   RemoteRoutesResponse,
   RouteOverride,
+  RunnerBootstrapJob,
   ScheduleRecord,
   SearchResponse,
   SecretListEntry,
@@ -107,6 +108,9 @@ import type {
   StartMcpConnectorOAuthBody,
   StepJournalRow,
   TailnetAccess,
+  TailnetBootstrapRetryBody,
+  TailnetBootstrapStartBody,
+  TailnetDiscovery,
   TailscaleAccess,
   TeamProviderTestResult,
   TeamRecord,
@@ -889,6 +893,54 @@ export function useEnableTailscaleAccess() {
     mutationFn: () => api.post<TailscaleAccess>('/api/remote/tailscale', {}),
     onSuccess: (access) => queryClient.setQueryData(['tailscaleAccess'], access),
   });
+}
+
+export const useTailnetDiscovery = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['tailnetDiscovery'],
+    queryFn: () => api.get<TailnetDiscovery>('/api/remote/tailnet/peers'),
+    enabled,
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.jobs.some((job) =>
+        ['installing', 'enrolling', 'starting'].includes(job.status),
+      )
+        ? 2_000
+        : false,
+  });
+
+export function useTailnetBootstrap() {
+  const queryClient = useQueryClient();
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ['tailnetDiscovery'] });
+    void queryClient.invalidateQueries({ queryKey: ['machines'] });
+  };
+  return {
+    start: useMutation({
+      meta: { action: '开始安装执行机' },
+      mutationFn: (body: TailnetBootstrapStartBody) =>
+        api.post<RunnerBootstrapJob>('/api/remote/tailnet/jobs', body),
+      onSuccess: invalidate,
+    }),
+    retry: useMutation({
+      meta: { action: '重试安装执行机' },
+      mutationFn: ({ id, body }: { id: string; body: TailnetBootstrapRetryBody }) =>
+        api.post<RunnerBootstrapJob>(
+          `/api/remote/tailnet/jobs/${encodeURIComponent(id)}/retry`,
+          body,
+        ),
+      onSuccess: invalidate,
+    }),
+    cancel: useMutation({
+      meta: { action: '取消安装执行机' },
+      mutationFn: (id: string) =>
+        api.post<RunnerBootstrapJob>(
+          `/api/remote/tailnet/jobs/${encodeURIComponent(id)}/cancel`,
+          {},
+        ),
+      onSuccess: invalidate,
+    }),
+  };
 }
 
 export function useApproveMachineEnrollment(teamId: string | undefined) {

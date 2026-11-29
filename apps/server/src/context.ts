@@ -14,6 +14,7 @@ import type { ConversationStreamHub, TeamStreamHub } from './services/events.js'
 import type { GithubConnectionDeviceAttempt } from './services/github-connection-device.js';
 import type { ImService } from './services/im/core.js';
 import type { ImBridge } from './services/im/imessage.js';
+import type { EnrollmentEntry } from './services/machine-enrollment.js';
 import type { PendingUpload } from './services/machine-uploads.js';
 import type { MachineWakeHub } from './services/machine-wake-hub.js';
 import type { MailConnector } from './services/mail-connector.js';
@@ -23,6 +24,7 @@ import type { OAuthClientConfig, OAuthStateEntry } from './services/oauth.js';
 import type { PageThumbnails } from './services/page-thumbnails.js';
 import type { VapidKeys } from './services/push.js';
 import type { ReleaseWatcher } from './services/release-watcher.js';
+import type { RunnerBootstrap } from './services/runner-bootstrap.js';
 import type { HostUpdateContext } from './services/server-version.js';
 import type { SkillImportFetch } from './services/skill-import.js';
 import type { TailscaleServe } from './services/tailscale-serve.js';
@@ -42,6 +44,7 @@ export interface RemoteAccessContext {
   tailnetStatus: () => TailnetAccess | null;
   tailnet?: TailnetRemote;
   tailscale?: TailscaleServe;
+  runnerBootstrap?: RunnerBootstrap;
   networkInterfaces?: () => NodeJS.Dict<NetworkInterfaceInfo[]>;
 }
 
@@ -66,21 +69,7 @@ export interface AppContext {
   claimHoldMs: number;
   uploads: Map<string, PendingUpload>;
   streamTickets: StreamTicketBook;
-  enrollments: Map<
-    string,
-    {
-      teamId: string;
-      name?: string;
-      code: string;
-      pollSecretHash: string;
-      createdAt: number;
-      hostKey?: string;
-      legacyHostKeys?: string[];
-      fromLocalHost?: boolean;
-      authorized?: boolean;
-      machine?: { machineId: string; token: string; teamId: string; serverUrl: string };
-    }
-  >;
+  enrollments: Map<string, EnrollmentEntry>;
   reposDir: string;
   workspacesDir?: string | undefined;
   attachmentsDir: string;

@@ -85,6 +85,7 @@ import { loadOrCreateVapidKeys } from './services/push.js';
 import { createReleaseWatcher } from './services/release-watcher.js';
 import { retireGithubIssueEffects } from './services/retired-effects.js';
 import { seedDefaultRouting } from './services/routing-migration.js';
+import { createRunnerBootstrap, spawnRunnerSsh } from './services/runner-bootstrap.js';
 import { createScheduler } from './services/scheduler.js';
 import { maybeRetriggerIdleHostUpdate } from './services/server-version.js';
 import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './services/shutdown-sequence.js';
@@ -92,6 +93,12 @@ import { pathsOverlap, sharedAgentSkillRoots } from './services/skills.js';
 import { prepareSkillsHome } from './services/skills-home.js';
 import { drainThenReleaseStreams } from './services/stream-drain.js';
 import { fillSystemAvatar } from './services/system-avatar.js';
+import {
+  classifyTailnetPeers,
+  createPeerReachabilityCache,
+  parseTailnetStatus,
+  probeTcpPort,
+} from './services/tailnet-peers.js';
 import { createTailscaleServe } from './services/tailscale-serve.js';
 import { attachTeamStreamSockets } from './services/team-stream-socket.js';
 import { backfillTokenUsageCost } from './services/token-usage-cost.js';
@@ -403,6 +410,35 @@ const ctx: AppContext = {
   mcpConfigPath: config.mcpConfigPath,
   logger,
 };
+const peerProbe = createPeerReachabilityCache(probeTcpPort);
+const runnerBootstrap = createRunnerBootstrap({
+  db,
+  box: secretBox,
+  machineDeps: { ...ctx, box: secretBox },
+  enrollments: ctx.enrollments,
+  teamId: seeded.team.id,
+  serverUrl: async () => (await tailscale.status()).url ?? config.webOrigin,
+  discoverPeers: async () => {
+    const snapshot = await tailscale.peerStatus();
+    if (snapshot.state !== 'ready') return { state: snapshot.state, peers: [] };
+    const parsed = parseTailnetStatus(snapshot.status);
+    if (parsed === null) return { state: 'unavailable' as const, peers: [] };
+    return {
+      state: 'ready' as const,
+      peers: await classifyTailnetPeers(parsed.peers, peerProbe),
+    };
+  },
+  runSsh: async (input) => {
+    if (input.transport === 'ssh') {
+      return spawnRunnerSsh({ bin: 'ssh', prefixArgs: [], ...input });
+    }
+    const client = await tailscale.runningClient();
+    if (client === null) throw new Error('Tailscale is not connected');
+    return spawnRunnerSsh({ bin: client.bin, prefixArgs: client.prefixArgs, ...input });
+  },
+  tailscaleSshAvailable: process.platform !== 'darwin',
+});
+if (ctx.remote !== undefined) ctx.remote.runnerBootstrap = runnerBootstrap;
 const app = createApp(ctx, logger);
 
 adoptGithubConnectorGrants({ db, box: secretBox });

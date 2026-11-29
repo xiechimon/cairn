@@ -1,11 +1,8 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { ToolCallRecord } from '@cairn/shared';
 import {
   claudeRateLimitReportSchema,
   computerCallIdSchema,
-  enrollDisplayName,
   isServerVersionNewer,
-  MACHINE_ENROLL_TTL_MS,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineActivityBodySchema,
   machineAgentTodoBodySchema,
@@ -41,7 +38,6 @@ import {
   machineUploadUrlsBodySchema,
   machineWorkspaceFileReplySchema,
   machineWorkspaceReclaimBodySchema,
-  normalizeEnrollCode,
   PLAN_FILE_NAME,
   parseReportedCapabilities,
   parseStoredCapabilities,
@@ -54,10 +50,8 @@ import { eq } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { type machine as machineTable, step } from './db/schema.js';
-import { sha256Hex } from './lib/crypto.js';
 import { HttpError, parseWith } from './lib/errors.js';
 import { forwardedOrigin } from './lib/forwarded-origin.js';
-import { newRecordId } from './lib/ids.js';
 import {
   forwardedHostFor,
   isDirectLoopbackPeer,
@@ -91,6 +85,11 @@ import {
   receiveComputerFrames,
 } from './services/machine-computer.js';
 import { withFencedTransaction } from './services/machine-deps.js';
+import {
+  confirmEnrollment,
+  createEnrollment,
+  pollEnrollment,
+} from './services/machine-enrollment.js';
 import { executeRelayToolCall, machineAsk } from './services/machine-relay.js';
 import {
   ackMachineTokenRotation,
@@ -108,7 +107,6 @@ import {
 import { reclaimableWorkspaceIds } from './services/machine-workspaces.js';
 import {
   ackSteer,
-  authorizeEnrollmentMachine,
   claimStep,
   enrollMachine,
   fetchSteer,
@@ -117,7 +115,6 @@ import {
   findMachineByToken,
   finishStep,
   heartbeatStep,
-  localEnrollmentRefusal,
   machineAttachmentDownload,
   machineRunningCount,
   machineSkillFile,
@@ -264,16 +261,6 @@ function unauthorized(): HttpError {
   return new HttpError(401, 'unauthorized');
 }
 
-const ENROLL_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-function newEnrollCode(taken: ReadonlySet<string>): string {
-  for (;;) {
-    const bytes = randomBytes(8);
-    const code = [...bytes].map((b) => ENROLL_CODE_ALPHABET[b & 31]).join('');
-    if (!taken.has(code)) return code;
-  }
-}
-
 function enrollOrigin(c: Context, trustedProxies?: ReadonlySet<string>): string {
   const configured = process.env.CAIRN_WEB_ORIGIN?.trim();
   if (configured !== undefined && configured !== '') {
@@ -407,17 +394,10 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
     return c.json(result);
   });
 
-  const ENROLL_CAP = 100;
   const ENROLL_START_RATE_CAP = 20;
   const ENROLL_START_RATE_WINDOW_MS = 600_000;
   const ENROLL_START_PEER_CAP = 1_000;
   const enrollStartRates = new Map<string, number[]>();
-
-  const matchesPollSecret = (expectedHash: string, provided: string): boolean => {
-    const left = Buffer.from(expectedHash, 'hex');
-    const right = Buffer.from(sha256Hex(provided), 'hex');
-    return left.byteLength === right.byteLength && timingSafeEqual(left, right);
-  };
 
   app.post('/api/machine/enroll/start', async (c) => {
     const now = Date.now();
@@ -442,102 +422,44 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
     enrollStartRates.set(peer, recent);
 
     const body = parseWith(machineEnrollStartBodySchema, await jsonBody(c), 'body');
-    const fromLocalHost = isDirectLoopbackPeer(c);
-    const refusal = localEnrollmentRefusal(ctx.db, {
-      teamId: body.teamId ?? ctx.team.id,
-      name: body.name,
-      hostKey: body.hostKey,
-      ...(body.legacyHostKeys !== undefined ? { legacyHostKeys: body.legacyHostKeys } : {}),
-      fromLocalHost,
-    });
-    if (refusal !== null) throw new HttpError(409, refusal);
-    for (const [id, e] of ctx.enrollments) {
-      if (now - e.createdAt > MACHINE_ENROLL_TTL_MS) ctx.enrollments.delete(id);
-    }
-    if (ctx.enrollments.size >= ENROLL_CAP) {
-      throw new HttpError(429, 'too many pending enrollments; wait and retry');
-    }
-    const enrollId = newRecordId();
-    const code = newEnrollCode(new Set([...ctx.enrollments.values()].map((e) => e.code)));
-    const pollSecret = randomBytes(32).toString('base64url');
-    ctx.enrollments.set(enrollId, {
-      teamId: body.teamId ?? ctx.team.id,
-      name: body.name,
-      code,
-      pollSecretHash: sha256Hex(pollSecret),
-      createdAt: now,
-      fromLocalHost,
-      ...(body.hostKey !== undefined ? { hostKey: body.hostKey } : {}),
-      ...(body.legacyHostKeys !== undefined ? { legacyHostKeys: body.legacyHostKeys } : {}),
-    });
+    const created = createEnrollment(
+      ctx.db,
+      ctx.enrollments,
+      {
+        teamId: body.teamId ?? ctx.team.id,
+        name: body.name,
+        hostKey: body.hostKey,
+        legacyHostKeys: body.legacyHostKeys,
+        fromLocalHost: isDirectLoopbackPeer(c),
+      },
+      now,
+    );
     c.header('cache-control', 'no-store');
     return c.json({
-      enrollId,
-      url: `${enrollOrigin(c, ctx.trustedProxies)}/app/machines/authorize?enroll=${enrollId}`,
-      code: `${code.slice(0, 4)}-${code.slice(4)}`,
-      pollSecret,
+      enrollId: created.enrollId,
+      url: `${enrollOrigin(c, ctx.trustedProxies)}/app/machines/authorize?enroll=${created.enrollId}`,
+      code: `${created.code.slice(0, 4)}-${created.code.slice(4)}`,
+      pollSecret: created.pollSecret,
     });
   });
 
   app.post('/api/machine/enroll/poll', async (c) => {
     c.header('cache-control', 'no-store');
     const body = parseWith(machineEnrollPollBodySchema, await jsonBody(c), 'body');
-    const pending = ctx.enrollments.get(body.enrollId);
-    if (!pending || Date.now() - pending.createdAt > MACHINE_ENROLL_TTL_MS) {
-      if (pending) ctx.enrollments.delete(body.enrollId);
-      return c.json({ status: 'expired' });
-    }
-    if (
-      body.pollSecret !== undefined &&
-      !matchesPollSecret(pending.pollSecretHash, body.pollSecret)
-    ) {
-      throw new HttpError(403, 'invalid poll secret');
-    }
-    const name = enrollDisplayName(pending.name);
-    if (pending.authorized === true) {
-      if (body.pollSecret !== undefined && pending.machine !== undefined) {
-        const machine = pending.machine;
-        delete pending.machine;
-        return c.json({ status: 'authorized', machine });
-      }
-      return c.json({ status: 'authorized', ...(name !== undefined ? { name } : {}) });
-    }
-    return c.json({
-      status: 'pending',
-      ...(name !== undefined ? { name } : {}),
-      code: `${pending.code.slice(0, 4)}-${pending.code.slice(4)}`,
-    });
+    return c.json(pollEnrollment(ctx.enrollments, body));
   });
 
   app.post('/api/machine/enroll/confirm', async (c) => {
     c.header('cache-control', 'no-store');
     const body = parseWith(machineEnrollConfirmBodySchema, await jsonBody(c), 'body');
-    const entry =
-      'enrollId' in body
-        ? ctx.enrollments.get(body.enrollId)
-        : [...ctx.enrollments.values()].find((e) => e.code === normalizeEnrollCode(body.code));
-    if (!entry || Date.now() - entry.createdAt > MACHINE_ENROLL_TTL_MS) {
-      throw new HttpError(404, 'enrollment unknown or expired');
-    }
-    if (entry.authorized === true || entry.machine !== undefined) {
-      throw new HttpError(409, 'enrollment already authorized');
-    }
-    if (entry.teamId !== ctx.team.id) {
-      throw new HttpError(403, 'enrollment team mismatch');
-    }
-    const machineJson = authorizeEnrollmentMachine(deps, {
-      teamId: entry.teamId,
-      name: entry.name ?? 'machine',
+    const machine = confirmEnrollment(deps, ctx.enrollments, {
+      ...('enrollId' in body ? { enrollId: body.enrollId } : { code: body.code }),
+      teamId: ctx.team.id,
       serverUrl: originOf(c, ctx.trustedProxies),
       ownerApproved: ctx.authToken === null || c.get('ownerIdentity') !== undefined,
-      fromLocalHost: entry.fromLocalHost === true,
-      ...(entry.hostKey !== undefined ? { hostKey: entry.hostKey } : {}),
-      ...(entry.legacyHostKeys !== undefined ? { legacyHostKeys: entry.legacyHostKeys } : {}),
-      ...(body.retireToken !== undefined ? { retireToken: body.retireToken } : {}),
+      retireToken: body.retireToken,
     });
-    entry.authorized = true;
-    entry.machine = machineJson;
-    return c.json({ machine: machineJson });
+    return c.json({ machine });
   });
 
   app.get('/api/machine/me', (c) => {

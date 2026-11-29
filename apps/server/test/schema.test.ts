@@ -20,6 +20,7 @@ const SCHEMA_TABLES = [
   'step_schedule',
   'step_skill_injection',
   'step_subscription',
+  'runner_bootstrap_job',
 ];
 
 describe('the schema and migration journal (the 01 §6 list)', () => {

@@ -10,6 +10,8 @@ import {
   pairRequestBodySchema,
   REMOTE_DESCRIPTOR_VERSION,
   type RemoteDescriptor,
+  tailnetBootstrapRetryBodySchema,
+  tailnetBootstrapStartBodySchema,
   tailnetSetBodySchema,
 } from '@cairn/shared';
 import type { Context, Hono } from 'hono';
@@ -119,6 +121,40 @@ export function registerRemoteRoutes(app: Hono, ctx: AppContext): void {
     c.header('cache-control', 'no-store');
     if (remote.tailscale === undefined) throw new HttpError(404, 'tailscale access unavailable');
     return c.json(await remote.tailscale.enable());
+  });
+
+  app.get('/api/remote/tailnet/peers', async (c) => {
+    requireOwner(c);
+    c.header('cache-control', 'no-store');
+    if (remote.runnerBootstrap === undefined)
+      throw new HttpError(404, 'runner bootstrap unavailable');
+    return c.json(await remote.runnerBootstrap.discover());
+  });
+
+  app.post('/api/remote/tailnet/jobs', async (c) => {
+    requireOwner(c);
+    c.header('cache-control', 'no-store');
+    if (remote.runnerBootstrap === undefined)
+      throw new HttpError(404, 'runner bootstrap unavailable');
+    const body = parseWith(tailnetBootstrapStartBodySchema, await jsonBody(c), 'body');
+    return c.json(await remote.runnerBootstrap.start(body), 201);
+  });
+
+  app.post('/api/remote/tailnet/jobs/:id/retry', async (c) => {
+    requireOwner(c);
+    c.header('cache-control', 'no-store');
+    if (remote.runnerBootstrap === undefined)
+      throw new HttpError(404, 'runner bootstrap unavailable');
+    const body = parseWith(tailnetBootstrapRetryBodySchema, (await jsonBody(c)) ?? {}, 'body');
+    return c.json(await remote.runnerBootstrap.retry(c.req.param('id'), body));
+  });
+
+  app.post('/api/remote/tailnet/jobs/:id/cancel', async (c) => {
+    requireOwner(c);
+    c.header('cache-control', 'no-store');
+    if (remote.runnerBootstrap === undefined)
+      throw new HttpError(404, 'runner bootstrap unavailable');
+    return c.json(await remote.runnerBootstrap.cancel(c.req.param('id')));
   });
 
   app.get('/api/remote/pairing', (c) => {

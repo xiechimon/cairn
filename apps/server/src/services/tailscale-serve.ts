@@ -46,17 +46,27 @@ export interface TailscaleServeDeps {
   now?: () => number;
 }
 
+export interface TailscalePeerStatus {
+  state: 'not-installed' | 'not-connected' | 'unavailable' | 'ready';
+  status: unknown | null;
+}
+
 export interface TailscaleServe {
   status(): Promise<TailscaleAccess>;
+  peerStatus(): Promise<TailscalePeerStatus>;
+  runningClient(): Promise<{ bin: string; prefixArgs: string[] } | null>;
   enable(): Promise<TailscaleAccess>;
   reapply(): Promise<void>;
   withdraw(): Promise<void>;
 }
 
-const statusSchema = z.object({
-  BackendState: z.string(),
-  Self: z.object({ DNSName: z.string().optional() }).nullable().optional(),
-});
+const statusSchema = z
+  .object({
+    BackendState: z.string(),
+    Self: z.object({ DNSName: z.string().optional() }).passthrough().nullable().optional(),
+    Peer: z.record(z.string(), z.unknown()).optional(),
+  })
+  .passthrough();
 
 const serveConfigSchema = z
   .object({
@@ -405,5 +415,30 @@ export function createTailscaleServe(deps: TailscaleServeDeps): TailscaleServe {
     verified = null;
   };
 
-  return { status, enable, reapply, withdraw };
+  const runningClient = async () => {
+    const client = await findRunningClient(listClis());
+    return client === null ? null : { bin: client.bin, prefixArgs: client.prefixArgs };
+  };
+
+  const peerStatus = async (): Promise<TailscalePeerStatus> => {
+    const bins = listClis();
+    if (bins.length === 0) return { state: 'not-installed', status: null };
+    const sockets = listSockets();
+    let unavailable = false;
+    for (const bin of bins) {
+      for (const prefixArgs of [[], ...sockets.map((socketPath) => [`--socket=${socketPath}`])]) {
+        const result = await run(bin, [...prefixArgs, 'status', '--json'], {
+          timeoutMs: QUICK_TIMEOUT_MS,
+        });
+        const parsed = statusSchema.safeParse(parseJson(result.stdout));
+        if (parsed.success && parsed.data.BackendState === 'Running') {
+          return { state: 'ready', status: parsed.data };
+        }
+        if (result.code === 0) unavailable = true;
+      }
+    }
+    return { state: unavailable ? 'unavailable' : 'not-connected', status: null };
+  };
+
+  return { status, peerStatus, runningClient, enable, reapply, withdraw };
 }

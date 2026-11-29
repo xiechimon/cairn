@@ -1201,6 +1201,46 @@ export const machine = sqliteTable(
   ],
 );
 
+export const runnerBootstrapJob = sqliteTable(
+  'runner_bootstrap_job',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    peerId: text('peerId').notNull(),
+    peerName: text('peerName').notNull(),
+    os: text('os').notNull(),
+    address: text('address').notNull(),
+    loginUser: text('loginUser').notNull(),
+    status: text('status')
+      .$type<
+        'installing' | 'enrolling' | 'starting' | 'online' | 'failed' | 'cancelled' | 'interrupted'
+      >()
+      .notNull(),
+    step: text('step').$type<'installing' | 'enrolling' | 'starting'>().notNull(),
+    errorKind: text('errorKind'),
+    message: text('message'),
+    consentUrl: text('consentUrl'),
+    installPath: text('installPath'),
+    version: text('version'),
+    service: text('service'),
+    machineId: text('machineId'),
+    enrollmentId: text('enrollmentId'),
+    enrollmentSecretCipher: text('enrollmentSecretCipher'),
+    enrollmentExpiresAt: epochMs('enrollmentExpiresAt'),
+    enrollmentClaimed: bool('enrollmentClaimed').notNull().default(false),
+    createdAt: epochMs('createdAt').notNull(),
+    updatedAt: epochMs('updatedAt').notNull(),
+  },
+  (t) => [
+    index('runner_bootstrap_job_team_updated_idx').on(t.teamId, t.updatedAt),
+    uniqueIndex('runner_bootstrap_job_active_peer_idx')
+      .on(t.peerId)
+      .where(sql`${t.status} in ('installing', 'enrolling', 'starting')`),
+  ],
+);
+
 export const threadPr = sqliteTable(
   'thread_pr',
   {

@@ -495,24 +495,26 @@ Reach:
 
 ### machines
 
-**Machines** (shipped, centrality 2). A compact machine list with names, default marker, system, online state, and a menu for default and delete.
+**Machines** (shipped, centrality 2). A compact machine list with names, default marker, system, online state, and a menu for default and delete; Add Runner can discover the owner's Tailscale computers and bootstrap a Runner over SSH.
 
-States: Empty, loading and error states; online and offline rows; default machine; long names; row menu with default/delete actions and confirmation dialogs. No expandable capability controls or manual token rotation controls.
+States: Empty, loading and error states; online and offline rows; default machine; long names; row menu with default/delete actions and confirmation dialogs; Add Runner covers no Tailscale, no peers, ready and blocked peers, installing, Tailscale confirmation, online, failed and interrupted retry. No expandable capability controls or manual token rotation controls.
 
 Reach:
 
 1. `settings machines`
 2. `click testid:machine-menu`
+3. `click label:添加执行机`
+4. `click testid:tailnet-start`
 
 - Web routes: `/app/resources/machines`, `/app/resources/machines/:id`
 - Settings: `设置` (Settings) › `执行环境` (Execution) › `执行机` (Runners)
 - Keyboard shortcuts in its code: `D`, `F`, `P`
-- Test ids in its code: `machine-default`, `machine-hostname`, `machine-item`, `machine-item-name`, `machine-item-status`, `machine-list`, `machine-menu`, `machine-menu-default`, `machine-menu-delete`, `machine-menu-pair-phone`, `machine-os`, `machine-specs`, `machines-scroll`, `resource-empty`
+- Test ids in its code: `add-machine-mode-tabs`, `desktop-connect-hint`, `enrolling`, `enrollment-code-hint`, `machine-default`, `machine-hostname`, `machine-item`, `machine-item-name`, `machine-item-status`, `machine-list`, `machine-menu`, `machine-menu-default`, `machine-menu-delete`, `machine-menu-pair-phone`, `machine-os`, `machine-specs`, `machines-scroll`, `phone-pair-entry`, `resource-empty`, `starting`, `tailnet-check`, `tailnet-failed`, `tailnet-online`, `tailnet-peer-*`, `tailnet-peer-empty`, `tailnet-peer-list`, `tailnet-peer-loading`, `tailnet-progress`, `tailnet-start`, `tailscale-ready`
 - Verify recipes: [.claude/skills/verify-cairn/features/machines-local-row.md](features/machines-local-row.md)
-- Research: [docs/research/machine-execution-plane.md](../../../docs/research/machine-execution-plane.md), [docs/research/t3code-devices-and-scope-2026-11-06.md](../../../docs/research/t3code-devices-and-scope-2026-11-06.md) (not on main), [docs/research/runner-token-rotation-2026-11-27.md](../../../docs/research/runner-token-rotation-2026-11-27.md)
-- Frontend design: [docs/design/references/settings](../../../docs/design/references/settings), [docs/design/settings-trim.md](../../../docs/design/settings-trim.md), [docs/design/runner-token-rotation.md](../../../docs/design/runner-token-rotation.md), [docs/spec/11-model-service-and-machine-localization.md](../../../docs/spec/11-model-service-and-machine-localization.md)
-- Backend design: [docs/design/settings-trim.md](../../../docs/design/settings-trim.md), [docs/design/runner-token-rotation.md](../../../docs/design/runner-token-rotation.md), [docs/spec/11-model-service-and-machine-localization.md](../../../docs/spec/11-model-service-and-machine-localization.md)
-- Evidence: `apps/web/e2e/machine-detail.spec.ts`, `apps/web/e2e/machines-local.spec.ts`, `apps/web/e2e/machine-rotate-token.spec.ts`, `apps/server/test/machine-revoke.test.ts`, `apps/server/test/machine-rotate-token.test.ts`, `apps/daemon/test/machine-rotate-token.test.ts`
+- Research: [docs/research/machine-execution-plane.md](../../../docs/research/machine-execution-plane.md), [docs/research/t3code-devices-and-scope-2026-11-06.md](../../../docs/research/t3code-devices-and-scope-2026-11-06.md) (not on main), [docs/research/runner-token-rotation-2026-11-27.md](../../../docs/research/runner-token-rotation-2026-11-27.md), [docs/research/tailnet-runner-discovery-2026-11-29.md](../../../docs/research/tailnet-runner-discovery-2026-11-29.md)
+- Frontend design: [docs/design/references/settings](../../../docs/design/references/settings), [docs/design/settings-trim.md](../../../docs/design/settings-trim.md), [docs/design/runner-token-rotation.md](../../../docs/design/runner-token-rotation.md), [docs/design/tailnet-runner-discovery-2026-11-29.md](../../../docs/design/tailnet-runner-discovery-2026-11-29.md), [docs/spec/11-model-service-and-machine-localization.md](../../../docs/spec/11-model-service-and-machine-localization.md)
+- Backend design: [docs/design/settings-trim.md](../../../docs/design/settings-trim.md), [docs/design/runner-token-rotation.md](../../../docs/design/runner-token-rotation.md), [docs/design/tailnet-runner-discovery-2026-11-29.md](../../../docs/design/tailnet-runner-discovery-2026-11-29.md), [docs/spec/11-model-service-and-machine-localization.md](../../../docs/spec/11-model-service-and-machine-localization.md)
+- Evidence: `apps/web/e2e/machine-detail.spec.ts`, `apps/web/e2e/machines-local.spec.ts`, `apps/web/e2e/machine-rotate-token.spec.ts`, `apps/web/e2e/machine-tailnet-add.spec.ts`, `apps/server/test/tailnet-peers.test.ts`, `apps/server/test/tailnet-peer-readiness.test.ts`, `apps/server/test/runner-bootstrap.test.ts`, `apps/server/test/runner-bootstrap-errors.test.ts`, `apps/server/test/runner-bootstrap-script.test.ts`, `apps/server/test/tailnet-routes.test.ts`, `apps/server/test/machine-revoke.test.ts`, `apps/server/test/machine-rotate-token.test.ts`, `apps/daemon/test/machine-rotate-token.test.ts`
 
 ### message-workspace-files
 

@@ -1298,22 +1298,30 @@
     {
       "id": "machines",
       "name": "Machines",
-      "summary": "A compact machine list with names, default marker, system, online state, and a menu for default and delete.",
-      "states": "Empty, loading and error states; online and offline rows; default machine; long names; row menu with default/delete actions and confirmation dialogs. No expandable capability controls or manual token rotation controls.",
+      "summary": "A compact machine list with names, default marker, system, online state, and a menu for default and delete; Add Runner can discover the owner's Tailscale computers and bootstrap a Runner over SSH.",
+      "states": "Empty, loading and error states; online and offline rows; default machine; long names; row menu with default/delete actions and confirmation dialogs; Add Runner covers no Tailscale, no peers, ready and blocked peers, installing, Tailscale confirmation, online, failed and interrupted retry. No expandable capability controls or manual token rotation controls.",
       "centrality": 2,
       "status": "shipped",
       "code": {
         "web": [
           "apps/web/src/resources/machines-page.tsx",
           "apps/web/src/resources/machine-row.tsx",
-          "apps/web/src/resources/machine-detail-page.tsx"
+          "apps/web/src/resources/machine-detail-page.tsx",
+          "apps/web/src/resources/create-machine-dialog.tsx",
+          "apps/web/src/resources/tailnet-runner-wizard.tsx",
+          "apps/web/src/api/hooks.ts"
         ],
         "server": [
           "apps/server/src/services/machines.ts",
           "apps/server/src/services/machine-revoke.ts",
           "apps/server/src/services/machine-rotate-token.ts",
           "apps/server/src/services/machine-token-rotation-schedule.ts",
-          "apps/server/src/services/runner-offline.ts"
+          "apps/server/src/services/runner-offline.ts",
+          "apps/server/src/services/tailnet-peers.ts",
+          "apps/server/src/services/runner-bootstrap.ts",
+          "apps/server/src/services/runner-bootstrap-script.ts",
+          "apps/server/src/services/machine-enrollment.ts",
+          "apps/server/src/routes-remote.ts"
         ]
       },
       "routes": {
@@ -1328,12 +1336,18 @@
           "/api/machines/:id/revoke",
           "/api/machines/:id/rotate-token",
           "/api/todos/:id/runner",
-          "/api/chief/steps/:stepId/switch-machine"
+          "/api/chief/steps/:stepId/switch-machine",
+          "/api/remote/tailnet/peers",
+          "/api/remote/tailnet/jobs",
+          "/api/remote/tailnet/jobs/:id/retry",
+          "/api/remote/tailnet/jobs/:id/cancel"
         ]
       },
       "reach": [
         "settings machines",
-        "click testid:machine-menu"
+        "click testid:machine-menu",
+        "click label:添加执行机",
+        "click testid:tailnet-start"
       ],
       "verify": [
         ".claude/skills/verify-cairn/features/machines-local-row.md"
@@ -1341,23 +1355,33 @@
       "research": [
         "docs/research/machine-execution-plane.md",
         "docs/research/t3code-devices-and-scope-2026-11-06.md",
-        "docs/research/runner-token-rotation-2026-11-27.md"
+        "docs/research/runner-token-rotation-2026-11-27.md",
+        "docs/research/tailnet-runner-discovery-2026-11-29.md"
       ],
       "frontendDesign": [
         "docs/design/references/settings",
         "docs/design/settings-trim.md",
         "docs/design/runner-token-rotation.md",
+        "docs/design/tailnet-runner-discovery-2026-11-29.md",
         "docs/spec/11-model-service-and-machine-localization.md"
       ],
       "backendDesign": [
         "docs/design/settings-trim.md",
         "docs/design/runner-token-rotation.md",
+        "docs/design/tailnet-runner-discovery-2026-11-29.md",
         "docs/spec/11-model-service-and-machine-localization.md"
       ],
       "evidence": [
         "apps/web/e2e/machine-detail.spec.ts",
         "apps/web/e2e/machines-local.spec.ts",
         "apps/web/e2e/machine-rotate-token.spec.ts",
+        "apps/web/e2e/machine-tailnet-add.spec.ts",
+        "apps/server/test/tailnet-peers.test.ts",
+        "apps/server/test/tailnet-peer-readiness.test.ts",
+        "apps/server/test/runner-bootstrap.test.ts",
+        "apps/server/test/runner-bootstrap-errors.test.ts",
+        "apps/server/test/runner-bootstrap-script.test.ts",
+        "apps/server/test/tailnet-routes.test.ts",
         "apps/server/test/machine-revoke.test.ts",
         "apps/server/test/machine-rotate-token.test.ts",
         "apps/daemon/test/machine-rotate-token.test.ts"

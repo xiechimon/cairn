@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router';
 import {
   useApproveMachineEnrollment,
   useEnableTailscaleAccess,
+  useTailnetDiscovery,
   useTailscaleAccess,
 } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -16,6 +17,7 @@ import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
 import { PhonePairDialog } from './phones-panel.js';
+import { TailnetRunnerWizard } from './tailnet-runner-wizard.js';
 
 const CMD_CLS =
   'flex items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 dark:bg-input/30';
@@ -285,14 +287,52 @@ export function CreateMachineDialog({
   const [mode, setMode] = useState<'desktop' | 'cli'>('desktop');
   const [apiKeyOpen, setApiKeyOpen] = useState(false);
   const [pairOpen, setPairOpen] = useState(false);
+  const [manualMode, setManualMode] = useState(false);
   const apiKeyRef = useRef<HTMLDivElement>(null);
   const { access, failed, recheck } = useRunnerServerAccess(open !== false);
+  const { live } = useLiveData();
+  const discovery = useTailnetDiscovery(
+    live && !manualMode && open !== false && access?.state === 'ready',
+  );
   const enable = useEnableTailscaleAccess();
   useEffect(() => {
     if (apiKeyOpen) apiKeyRef.current?.scrollIntoView({ block: 'nearest' });
   }, [apiKeyOpen]);
   const serverUrl = access?.state === 'ready' ? access.url : null;
   const startCmd = serverUrl === null ? null : startCommand(serverUrl);
+  const discoveryState = discovery.data?.state;
+  const discoveryAvailable = discoveryState === undefined || discoveryState === 'ready';
+  if (
+    live &&
+    !manualMode &&
+    access?.state === 'ready' &&
+    !discovery.isError &&
+    discoveryAvailable
+  ) {
+    return (
+      <>
+        <TailnetRunnerWizard
+          open={open}
+          discovery={discovery.data}
+          loading={discovery.isLoading}
+          teamName={teamName}
+          onClose={onClose}
+          onManual={() => setManualMode(true)}
+          onPairPhone={phoneHost === null ? undefined : () => setPairOpen(true)}
+        />
+        {phoneHost !== null && (
+          <PhonePairDialog
+            open={pairOpen}
+            machineId={phoneHost.id}
+            machineName={phoneHost.name}
+            phoneId={null}
+            prefillEndpoint=""
+            onClose={() => setPairOpen(false)}
+          />
+        )}
+      </>
+    );
+  }
   const state = failed ? 'failed' : access?.state;
   const footer = (() => {
     if (state !== undefined && ENABLE_STATES.has(state)) {

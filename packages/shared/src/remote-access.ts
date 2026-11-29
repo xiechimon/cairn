@@ -154,6 +154,110 @@ export const tailscaleAccessSchema = z.object({
 });
 export type TailscaleAccess = z.infer<typeof tailscaleAccessSchema>;
 
+export const tailnetReadinessSchema = z.enum(['ready', 'needs-ssh', 'offline', 'unsupported']);
+export type TailnetReadiness = z.infer<typeof tailnetReadinessSchema>;
+
+export const tailnetPeerReasonSchema = z.enum([
+  'ready',
+  'offline',
+  'key-expired',
+  'linux-no-ssh',
+  'macos-no-ssh',
+  'windows',
+  'mobile',
+  'unsupported-os',
+  'unreachable',
+]);
+export type TailnetPeerReason = z.infer<typeof tailnetPeerReasonSchema>;
+
+export const tailnetPeerSchema = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(253),
+  os: z.string().min(1).max(32),
+  online: z.boolean(),
+  lastSeen: epochMs.nullable(),
+  sshHostKeys: z.array(z.string().max(512)).max(8),
+  readiness: tailnetReadinessSchema,
+  reason: tailnetPeerReasonSchema,
+  enrolledMachineId: recordId.nullable(),
+});
+export type TailnetPeer = z.infer<typeof tailnetPeerSchema>;
+
+export const runnerBootstrapStatusSchema = z.enum([
+  'installing',
+  'enrolling',
+  'starting',
+  'online',
+  'failed',
+  'cancelled',
+  'interrupted',
+]);
+export type RunnerBootstrapStatus = z.infer<typeof runnerBootstrapStatusSchema>;
+
+export const runnerBootstrapStepSchema = z.enum(['installing', 'enrolling', 'starting']);
+export type RunnerBootstrapStep = z.infer<typeof runnerBootstrapStepSchema>;
+
+export const runnerBootstrapErrorKindSchema = z.enum([
+  'host-key-unknown',
+  'host-key-changed',
+  'auth-refused',
+  'check-mode',
+  'no-node',
+  'network-unreachable',
+  'enrollment-expired',
+  'remote-command',
+  'unsupported-platform',
+  'cancelled',
+  'interrupted',
+]);
+export type RunnerBootstrapErrorKind = z.infer<typeof runnerBootstrapErrorKindSchema>;
+
+export const runnerBootstrapJobSchema = z.object({
+  id: recordId,
+  peerId: z.string().min(1).max(128),
+  peerName: z.string().min(1).max(253),
+  os: z.string().min(1).max(32),
+  status: runnerBootstrapStatusSchema,
+  step: runnerBootstrapStepSchema,
+  errorKind: runnerBootstrapErrorKindSchema.nullable(),
+  message: z.string().max(500).nullable(),
+  consentUrl: z.string().url().nullable(),
+  installPath: z.string().max(512).nullable(),
+  version: z.string().max(64).nullable(),
+  service: z.string().max(32).nullable(),
+  machineId: recordId.nullable(),
+  enrollmentId: z.string().min(1).max(128).nullable(),
+  loginUser: z.string().min(1).max(64),
+  createdAt: epochMs,
+  updatedAt: epochMs,
+});
+export type RunnerBootstrapJob = z.infer<typeof runnerBootstrapJobSchema>;
+
+export const tailnetDiscoverySchema = z.object({
+  state: z.enum(['not-installed', 'not-connected', 'unavailable', 'ready']),
+  peers: z.array(tailnetPeerSchema),
+  jobs: z.array(runnerBootstrapJobSchema),
+});
+export type TailnetDiscovery = z.infer<typeof tailnetDiscoverySchema>;
+
+const tailnetLoginUserSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z_][A-Za-z0-9_-]{0,31}$/);
+
+export const tailnetBootstrapStartBodySchema = z
+  .object({
+    peerId: z.string().min(1).max(128),
+    loginUser: tailnetLoginUserSchema.optional(),
+  })
+  .strict();
+export type TailnetBootstrapStartBody = z.infer<typeof tailnetBootstrapStartBodySchema>;
+
+export const tailnetBootstrapRetryBodySchema = z
+  .object({ loginUser: tailnetLoginUserSchema.optional() })
+  .strict();
+export type TailnetBootstrapRetryBody = z.infer<typeof tailnetBootstrapRetryBodySchema>;
+
 export const deviceNameSchema = z.string().trim().min(1).max(DEVICE_NAME_MAX_CHARS);
 
 export const pairingCodeResponseSchema = z.object({
