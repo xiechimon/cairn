@@ -201,7 +201,8 @@ export function planConsolidation(
       const text = (edit.text ?? '').trim();
       if (text === '' || text.includes('\n'))
         return { ok: false, why: 'a merge or rewrite needs one replacement line' };
-      if (!text.startsWith('- ')) return { ok: false, why: 'a replacement line starts with "- "' };
+      if (!text.startsWith('- '))
+        return { ok: false, why: 'a replacement line must start with "- "' };
       replacement = text;
     }
     const before = numbers
