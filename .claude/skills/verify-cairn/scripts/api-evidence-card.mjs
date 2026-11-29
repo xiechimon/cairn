@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
+import { redactSecrets } from '../../../../scripts/ops/secret-redaction.mjs';
 import { requestsRow, requestsTable } from './api-card-table.mjs';
 
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
@@ -83,7 +84,7 @@ for (const [index, step] of spec.steps.entries()) {
     body,
     signal: AbortSignal.timeout(8000),
   });
-  const text = await res.text();
+  const text = redactSecrets(await res.text());
   const after = step.on === 'before' ? undefined : rowsOf(step.sql);
   const rows = step.on === 'before' ? (step.sql === undefined ? 'n/a' : 'other stack') : describeRows(before, after);
   const ok = step.expectStatus === undefined ? '-' : res.status === step.expectStatus ? 'yes' : 'NO';

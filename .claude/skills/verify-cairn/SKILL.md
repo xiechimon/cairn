@@ -111,6 +111,17 @@ GitHub-facing PR evidence: `features/github-emulator.md` and `vp.mjs drive githu
 
 Agent passages (Coordinator health, task creation, computer run, chat result, failure diagnosis): `features/agent-passages.md` and `vp.mjs drive agent-passages health` / `vp.mjs drive agent-passages top-journeys`, backed by `scripts/ops/agent-passage.mjs` (supports both `--target local` and `--target prod`).
 
+## Production checks
+
+Never read, echo or paste the owner token or a session cookie. The two supported commands read the token on the mini and keep it there:
+
+```sh
+node scripts/ops/agent-passage.mjs api --target prod GET /api/user/me
+node scripts/ops/agent-passage.mjs browser-session --target prod --page /app --out <evidence dir>
+```
+
+`browser-session` issues a cookie, requires `GET /api/auth/session` to answer 204 before it opens the page, screenshots it, and revokes the session before returning. Failure modes, redaction and the direct-read gate: `docs/ops/production-checks.md`; the lane rule in `AGENTS.md` Ship step 9.
+
 ## Evidence
 
 Evidence directory = `VERIFY_EVIDENCE_DIR`, or the default above for `vp.mjs drive`; scripts run directly use their own default, mostly under the **main checkout** `.claude/verify-evidence/<timestamp>-<probe>/`. It holds `result.json` (probe, per-check ok/label, stack coordinates) and screenshots. **cleanup does not delete evidence.** Proof standard: before and after screenshots, every `result.json` check ok, and API/DB truth fields, not just the final screen. Evidence goes to the main checkout rather than `VERIFY_REPO_ROOT` because a worktree's evidence is lost when the worktree is deleted.

@@ -35,6 +35,7 @@ export const prepushModules = [
   'scripts/doc-retired-terms.json',
   'scripts/deleted-referenced-file-gate.mjs',
   'scripts/living-docs.mjs',
+  'scripts/prod-token-usage-gate.mjs',
 ];
 
 export const ciOnlyScripts = {
@@ -57,6 +58,9 @@ export const selfTests = [
   'scripts/ops/eval-daily.test.mjs',
   'scripts/ops/eval-public-results.test.mjs',
   'scripts/ops/preflight-fast-gate.test.mjs',
+  'scripts/ops/agent-passage.test.mjs',
+  'scripts/prod-token-usage-gate.test.mjs',
+  'scripts/ops/secret-redaction.test.mjs',
   'scripts/ops/revert-guard.test.mjs',
   'scripts/ops/secret-scan.test.mjs',
   'scripts/ops/install-gitleaks.test.mjs',
@@ -209,6 +213,7 @@ export function prepushPlan(paths, mode = 'local', forceFull = false) {
     ['node', 'scripts/claim-proof-gate.mjs'],
     ['node', 'scripts/deleted-referenced-file-gate.mjs'],
     ['node', 'scripts/journal-newline-gate.mjs'],
+    ['node', 'scripts/prod-token-usage-gate.mjs'],
     ['node', 'scripts/ui-debt-gate.mjs'],
     ['node', 'scripts/flake-ledger.mjs'],
     ['node', 'scripts/test-integrity-gate.mjs'],

@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { redactError, redactSecrets } from './secret-redaction.mjs';
 
 export async function runPushTest(
   origin,
@@ -21,6 +22,8 @@ export async function runPushTest(
       ...options,
       headers,
       signal: AbortSignal.timeout(Math.min(30_000, remaining)),
+    }).catch((error) => {
+      throw redactError(error);
     });
     if (!response.ok) throw new Error(`Push test rejected: HTTP ${response.status}`);
     return response.json();
@@ -50,8 +53,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } else {
     try {
       process.exitCode = await runPushTest(origin, teamId, userId, process.env.CAIRN_TOKEN);
-    } catch {
-      console.error('Push test failed before a receipt outcome was available');
+    } catch (error) {
+      console.error(
+        redactSecrets(
+          `Push test failed before a receipt outcome was available: ${error?.message ?? error}`,
+        ),
+      );
       process.exitCode = 1;
     }
   }

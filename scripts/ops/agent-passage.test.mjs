@@ -7,6 +7,7 @@ import { afterEach, test } from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 import {
   assertSafeOutDir,
+  buildBrowserSessionScript,
   createTargetClient,
   evaluateDeployAlignment,
   evaluateHealth,
@@ -18,7 +19,9 @@ import {
   otlpTraceIdOfTurn,
   parseAccessTokenContent,
   parseArgs,
+  parseBrowserSessionOutput,
   redactReport,
+  runApi,
   runCli,
 } from './agent-passage.mjs';
 
@@ -91,6 +94,45 @@ test('parseArgs rejects invalid commands, targets, and missing flag values', () 
   assert.throws(() => parseArgs(['health', '--expect-sha']), /requires a value/);
   assert.throws(() => parseArgs(['health', '--live=true']), /does not take a value/);
   assert.throws(() => parseArgs(['health', 'extra-arg']), /Unexpected arguments/);
+});
+
+test('parseArgs accepts api METHOD path with a JSON body and browser-session page options', () => {
+  const api = parseArgs([
+    'api',
+    '--target',
+    'prod',
+    'POST',
+    '/api/projects',
+    '--json',
+    '{"name":"probe"}',
+  ]);
+  assert.equal(api.command, 'api');
+  assert.equal(api.target, 'prod');
+  assert.equal(api.method, 'POST');
+  assert.equal(api.requestPath, '/api/projects');
+  assert.deepEqual(api.body, { name: 'probe' });
+  assert.equal(api.json, false);
+
+  const browser = parseArgs([
+    'browser-session',
+    '--target',
+    'prod',
+    '--page',
+    '/app/todos',
+    '--out',
+    '/tmp/evidence',
+  ]);
+  assert.equal(browser.command, 'browser-session');
+  assert.equal(browser.pagePath, '/app/todos');
+  assert.equal(browser.outDir, '/tmp/evidence');
+
+  assert.throws(() => parseArgs(['api', 'GET']), /requires a path/);
+  assert.throws(() => parseArgs(['api', 'GET', 'api/teams']), /starting with/);
+  assert.throws(
+    () => parseArgs(['api', 'GET', '/api/teams', '--json', '{oops}']),
+    /Invalid --json/,
+  );
+  assert.throws(() => parseArgs(['browser-session', '--page', 'app']), /Invalid --page/);
 });
 
 test('OTel trace IDs match packages/shared/src/otel.ts derivation', () => {
@@ -812,4 +854,180 @@ test('runCli top-journeys triggers diagnose when Coordinator loses tools or runn
   });
   assert.equal(res2.exitCode, 1);
   assert.match(res2.report.errors.join('\n'), /cairn-runner HEAD/);
+});
+
+test('api passes method, path and JSON body through and exits non-zero on an HTTP error', async () => {
+  const calls = [];
+  const okClient = {
+    target: 'prod',
+    async requestJson(method, path, body) {
+      calls.push({ method, path, body });
+      return { status: 200, data: { id: 'u1', displayName: 'Owner' }, text: '{}' };
+    },
+    async cleanup() {},
+  };
+  const ok = await runApi(okClient, parseArgs(['api', 'GET', '/api/user/me']));
+  assert.equal(ok.ok, true);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(calls, [{ method: 'GET', path: '/api/user/me', body: undefined }]);
+
+  const post = await runApi(
+    okClient,
+    parseArgs(['api', 'POST', '/api/projects', '--json', '{"name":"probe"}']),
+  );
+  assert.equal(post.ok, true);
+  assert.deepEqual(calls.at(-1), {
+    method: 'POST',
+    path: '/api/projects',
+    body: { name: 'probe' },
+  });
+
+  const failClient = {
+    target: 'prod',
+    async requestJson() {
+      return { status: 404, data: { error: 'missing' }, text: '{"error":"missing"}' };
+    },
+    async cleanup() {},
+  };
+  const failed = await runApi(failClient, parseArgs(['api', 'GET', '/api/nope']));
+  assert.equal(failed.ok, false);
+  assert.equal(failed.command, 'api');
+});
+
+test('browser-session writes the screenshot, reports checks, and never exposes the cookie', async () => {
+  const outDir = makeTempDir('agent-passage-browser-');
+  const png = Buffer.from('89504e470d0a1a0a0000', 'hex');
+  const client = {
+    target: 'prod',
+    async openBrowserSession(config) {
+      assert.equal(config.pagePath, '/app');
+      return {
+        ok: true,
+        sessionChecked: true,
+        pageStatus: 200,
+        url: 'http://127.0.0.1:8787/app',
+        title: 'Cairn',
+        gateVisible: false,
+        screenshotBase64: png.toString('base64'),
+        cookie: 'cairn_auth=should-never-appear',
+      };
+    },
+    async cleanup() {},
+  };
+
+  const { exitCode, report } = await runCli(
+    ['browser-session', '--target', 'prod', '--out', outDir],
+    { createClient: async () => client },
+  );
+  assert.equal(exitCode, 0);
+  assert.equal(report.ok, true);
+  assert.equal(report.screenshot, join(outDir, 'browser-session.png'));
+  assert.equal(existsSync(join(outDir, 'browser-session.png')), true);
+  assert.equal(readFileSync(join(outDir, 'browser-session.png')).equals(png), true);
+  assert.equal('screenshotBase64' in report, false);
+  assert.equal(String(report.screenshot).includes('cairn_auth'), false);
+  assert.deepEqual(
+    report.checks.map((c) => [c.id, c.ok]),
+    [
+      ['auth-session', true],
+      ['page-load', true],
+      ['no-auth-gate', true],
+    ],
+  );
+
+  const written = JSON.parse(readFileSync(join(outDir, 'result.json'), 'utf8'));
+  assert.equal(JSON.stringify(written).includes('cairn_auth'), false);
+});
+
+test('browser-session fails when the auth gate is visible or the cookie check did not run', async () => {
+  const outDir = makeTempDir('agent-passage-browser-fail-');
+  const client = {
+    target: 'prod',
+    async openBrowserSession() {
+      return {
+        ok: true,
+        sessionChecked: false,
+        pageStatus: 200,
+        url: 'http://127.0.0.1:8787/app',
+        title: 'Bearer leaking-title-value-123',
+        gateVisible: true,
+        screenshotBase64: Buffer.from('8950', 'hex').toString('base64'),
+      };
+    },
+    async cleanup() {},
+  };
+  const { exitCode, report } = await runCli(
+    ['browser-session', '--target', 'prod', '--out', outDir],
+    { createClient: async () => client },
+  );
+  assert.equal(exitCode, 1);
+  assert.equal(report.ok, false);
+  assert.equal(report.checks.find((c) => c.id === 'auth-session').ok, false);
+  assert.equal(report.checks.find((c) => c.id === 'no-auth-gate').ok, false);
+  assert.equal(report.title.includes('leaking-title-value-123'), false);
+});
+
+test('buildBrowserSessionScript reads the token on the host and never embeds it', () => {
+  const script = buildBrowserSessionScript({
+    origin: 'http://127.0.0.1:8787',
+    mode: 'prod',
+    tokenFile: '/home/test/.cairn-server/token',
+    pagePath: '/app',
+  });
+  assert.match(script, /readFileSync/);
+  assert.match(script, /api\/auth\/session/);
+  assert.match(script, /cairn_auth/);
+  assert.match(script, /method: 'DELETE'/);
+  assert.doesNotMatch(script, /Bearer [A-Za-z0-9]/);
+  assert.doesNotMatch(script, /test-owner-token-value/);
+  assert.match(script, /'x-cairn-browser-auth': '1'/);
+});
+
+test('parseBrowserSessionOutput tolerates host text before the JSON result and redacts errors', () => {
+  const parsed = parseBrowserSessionOutput(
+    'Using Node v24.22.3\n{"ok":true,"pageStatus":200,"screenshotBase64":"AA=="}\n',
+  );
+  assert.equal(parsed.pageStatus, 200);
+  assert.throws(
+    () => parseBrowserSessionOutput('failed with Authorization: Bearer leaked_value_12345'),
+    (error) =>
+      !String(error.message).includes('leaked_value_12345') &&
+      /\[REDACTED\]/.test(String(error.message)),
+  );
+});
+
+test('prod remote failures and non-JSON output are redacted before they surface', async () => {
+  const failing = await createTargetClient(
+    { target: 'prod' },
+    {
+      env: {},
+      spawnFn: () => ({
+        status: 1,
+        stdout: '',
+        stderr: 'ssh failed: Authorization: Bearer leaked_value_12345',
+      }),
+    },
+  );
+  await assert.rejects(failing.requestJson('GET', '/api/user/me'), (error) => {
+    assert.equal(String(error.message).includes('leaked_value_12345'), false);
+    assert.match(String(error.message), /\[REDACTED\]/);
+    return true;
+  });
+
+  const noisy = await createTargetClient(
+    { target: 'prod' },
+    {
+      env: {},
+      spawnFn: () => ({
+        status: 0,
+        stdout: 'not json cookie cairn_auth=deadbeef1234',
+        stderr: '',
+      }),
+    },
+  );
+  await assert.rejects(noisy.requestJson('GET', '/api/user/me'), (error) => {
+    assert.equal(String(error.message).includes('deadbeef1234'), false);
+    assert.match(String(error.message), /\[REDACTED\]/);
+    return true;
+  });
 });

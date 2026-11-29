@@ -82,7 +82,7 @@ if [ "${CAIRN_DEPLOY_RUNNING_COPY:-}" != 1 ]; then
   ops_dir="$(cd "$(dirname "$0")" && pwd)"
   running_dir="$(mktemp -d "$STATE/deploy-self.running.XXXXXX")"
   cp "$0" "$running_dir/deploy-self.sh"
-  cp "$ops_dir/github-ci-evidence.mjs" "$ops_dir/stage-server-artifact.mjs" "$running_dir/"
+  cp "$ops_dir/github-ci-evidence.mjs" "$ops_dir/secret-redaction.mjs" "$ops_dir/stage-server-artifact.mjs" "$running_dir/"
   CAIRN_DEPLOY_RUNNING_COPY=1 CAIRN_DEPLOY_COPY_DIR="$running_dir" exec bash "$running_dir/deploy-self.sh" "$@"
 fi
 OPS_DIR="$(cd "$(dirname "$0")" && pwd)"

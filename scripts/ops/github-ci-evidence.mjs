@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { redactError, redactSecrets } from './secret-redaction.mjs';
 
 function usage() {
   console.error(
@@ -34,13 +35,15 @@ async function fetchJson(path) {
   const response = await fetch(`${apiBase}${path}`, {
     headers,
     signal: AbortSignal.timeout(20_000),
+  }).catch((error) => {
+    throw redactError(error);
   });
   if (!response.ok) throw new Error(`GitHub API ${response.status} for ${path}`);
   return response.json();
 }
 
 function fail(message) {
-  console.error(message);
+  console.error(redactSecrets(message));
   process.exit(1);
 }
 

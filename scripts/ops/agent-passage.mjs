@@ -7,6 +7,9 @@ import { createRequire } from 'node:module';
 import { hostname, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { redactError, redactReport, redactSecrets } from './secret-redaction.mjs';
+
+export { redactReport } from './secret-redaction.mjs';
 
 export const COMMANDS = [
   'health',
@@ -15,6 +18,8 @@ export const COMMANDS = [
   'chat-result',
   'top-journeys',
   'diagnose',
+  'api',
+  'browser-session',
 ];
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -23,15 +28,6 @@ const DEFAULT_PROD_SSH_HOST = 'macmini';
 const DEFAULT_PROD_PORT = 8787;
 const DEFAULT_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 1_500;
-
-const SECRET_KEY_RE =
-  /^(?:.*?(?:token|secret|password|apikey|api_key|authorization|cookie|cipher|keyhash|tokenhash))$/i;
-const SECRET_VALUE_PATTERNS = [
-  [/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [REDACTED]'],
-  [/\bcairn_[A-Za-z0-9_-]{8,}\b/g, 'cairn_[REDACTED]'],
-  [/\b(?:sk|ghp|gho|github_pat)_[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_KEY]'],
-  [/\bsk-[A-Za-z0-9_-]{12,}\b/g, '[REDACTED_KEY]'],
-];
 
 const USAGE = `agent-passage: node scripts/ops/agent-passage.mjs <command> [options]
 
@@ -42,6 +38,8 @@ Commands:
   chat-result       Verify completion/report message back in Coordinator chat and transcript
   top-journeys      Run health -> coordinator-task -> computer-run -> chat-result; diagnose on fail
   diagnose          Inspect failed todo/step/build rows, OTel traceId, Langfuse hint, and logs
+  api               Call the target API with the owner credential injected on the server host
+  browser-session   Open an authenticated target page in headless Chromium and screenshot it
 
 Options:
   --target <local|prod>   Target stack (default: local)
@@ -52,11 +50,12 @@ Options:
   --step <id>             Step id to diagnose
   --thread <id>           Chief thread id to inspect
   --project <id>          Project id for task creation
-  --out <dir>             Output directory for result.json (never inside docs/verify)
+  --out <dir>             Output directory for result.json and the browser screenshot
   --timeout-ms <ms>       Poll timeout in ms (default: 90000)
+  --page <path>           Page path for browser-session (default: /app)
   --live                  Send real Coordinator/runner execution requests
   --own-stack             Spawn isolated local stack via launch.mjs and clean up on exit
-  --json                  Print redacted JSON report to stdout
+  --json [body]           Print redacted JSON report; for api, the value is the JSON request body
   --help, -h              Show help`;
 
 const VALUE_FLAGS = new Set([
@@ -69,6 +68,7 @@ const VALUE_FLAGS = new Set([
   '--thread',
   '--project',
   '--out',
+  '--page',
   '--timeout-ms',
 ]);
 
@@ -87,12 +87,19 @@ export function parseArgs(argv) {
     projectId: undefined,
     outDir: undefined,
     timeoutMs: DEFAULT_TIMEOUT_MS,
+    pagePath: '/app',
+    method: undefined,
+    requestPath: undefined,
+    body: undefined,
     live: false,
     ownStack: false,
     json: false,
     help: false,
   };
 
+  const commandHint = argv.find(
+    (token, index) => !token.startsWith('-') && !(index > 0 && VALUE_FLAGS.has(argv[index - 1])),
+  );
   const positionals = [];
   for (let i = 0; i < argv.length; i += 1) {
     const raw = argv[i];
@@ -104,6 +111,19 @@ export function parseArgs(argv) {
     const eq = raw.indexOf('=');
     const flag = eq === -1 ? raw : raw.slice(0, eq);
     const inlineValue = eq === -1 ? undefined : raw.slice(eq + 1);
+
+    if (flag === '--json' && commandHint === 'api') {
+      let value = inlineValue;
+      if (value === undefined) {
+        if (i + 1 >= argv.length || argv[i + 1].startsWith('--')) {
+          throw new Error('Option --json requires a JSON body for the api command');
+        }
+        value = argv[i + 1];
+        i += 1;
+      }
+      opts.body = parseJsonBody(value);
+      continue;
+    }
 
     if (BOOL_FLAGS.has(flag)) {
       if (inlineValue !== undefined) {
@@ -160,6 +180,10 @@ export function parseArgs(argv) {
       case '--out':
         opts.outDir = value;
         break;
+      case '--page':
+        if (!value.startsWith('/')) throw new Error(`Invalid --page ${value}; expected /path`);
+        opts.pagePath = value;
+        break;
       case '--timeout-ms': {
         const parsed = Number(value);
         if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -173,8 +197,9 @@ export function parseArgs(argv) {
     }
   }
 
-  if (positionals.length > 1) {
-    throw new Error(`Unexpected arguments: ${positionals.slice(1).join(' ')}`);
+  const allowedPositionals = commandHint === 'api' ? 3 : 1;
+  if (positionals.length > allowedPositionals) {
+    throw new Error(`Unexpected arguments: ${positionals.slice(allowedPositionals).join(' ')}`);
   }
   opts.command = positionals[0];
   if (!opts.help) {
@@ -184,8 +209,26 @@ export function parseArgs(argv) {
     if (!COMMANDS.includes(opts.command)) {
       throw new Error(`Unknown command: ${opts.command}; expected one of: ${COMMANDS.join(', ')}`);
     }
+    if (opts.command === 'api') {
+      opts.method = String(positionals[1] ?? '').toUpperCase();
+      opts.requestPath = positionals[2];
+      if (!/^[A-Z]+$/.test(opts.method)) {
+        throw new Error('api requires a method: api <METHOD> <path>');
+      }
+      if (!opts.requestPath?.startsWith('/')) {
+        throw new Error('api requires a path starting with /: api <METHOD> <path>');
+      }
+    }
   }
   return opts;
+}
+
+function parseJsonBody(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch (error) {
+    throw new Error(`Invalid --json body: ${redactSecrets(error?.message ?? error)}`);
+  }
 }
 
 function deriveOtelId(bytes, ...parts) {
@@ -212,35 +255,7 @@ export function langfuseObservationsPath(traceId) {
 }
 
 export function redactString(text) {
-  let out = String(text);
-  for (const [pattern, replacement] of SECRET_VALUE_PATTERNS) {
-    out = out.replace(pattern, replacement);
-  }
-  return out;
-}
-
-export function redactReport(value, seen = new WeakSet()) {
-  if (value === null || value === undefined) return value;
-  if (typeof value === 'string') return redactString(value);
-  if (typeof value !== 'object') return value;
-  if (seen.has(value)) return '[Circular]';
-  seen.add(value);
-  try {
-    if (Array.isArray(value)) {
-      return value.map((item) => redactReport(item, seen));
-    }
-    const out = {};
-    for (const [key, item] of Object.entries(value)) {
-      if (SECRET_KEY_RE.test(key) && item !== null && item !== undefined) {
-        out[key] = '[REDACTED]';
-      } else {
-        out[key] = redactReport(item, seen);
-      }
-    }
-    return out;
-  } finally {
-    seen.delete(value);
-  }
+  return redactSecrets(text);
 }
 
 function physicalPath(targetPath) {
@@ -674,6 +689,162 @@ print(json.dumps({
 `.trim();
 }
 
+export function buildBrowserSessionScript({
+  origin,
+  mode,
+  tokenFile = null,
+  pagePath = '/app',
+  viewport = { width: 1440, height: 732 },
+  timeoutMs = 45_000,
+}) {
+  const config = JSON.stringify({
+    origin,
+    mode,
+    tokenFile,
+    pagePath,
+    viewport,
+    timeoutMs,
+    gateText: '需要访问令牌',
+  });
+  return `
+import { chromium } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+const cfg = ${config};
+
+function readOwnerToken(file) {
+  let raw = '';
+  try {
+    raw = readFileSync(String(file).replace(/^~(?=\\/)/, process.env.HOME ?? ''), 'utf8');
+  } catch {
+    return null;
+  }
+  let bare = null;
+  for (const line of raw.split('\\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq < 0) { bare ??= trimmed; continue; }
+    if (trimmed.slice(0, eq).trim() !== 'CAIRN_TOKEN') continue;
+    let value = trimmed.slice(eq + 1).trim();
+    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) {
+      value = value.slice(1, -1);
+    }
+    return value || null;
+  }
+  return bare;
+}
+
+const headers = { 'x-cairn-browser-auth': '1' };
+let cookie = null;
+let sessionChecked = false;
+if (cfg.mode === 'prod') {
+  const token = readOwnerToken(cfg.tokenFile);
+  if (!token) throw new Error('owner token file is missing or empty on the server host');
+  const created = await fetch(cfg.origin + '/api/auth/session', {
+    method: 'POST',
+    headers: { ...headers, authorization: 'Bearer ' + token },
+  });
+  if (created.status !== 204) throw new Error('POST /api/auth/session returned ' + created.status);
+  const setCookie = created.headers.get('set-cookie') ?? '';
+  const match = /(?:^|[,\\s])cairn_auth=([^;,\\s]+)/.exec(setCookie);
+  if (!match) throw new Error('POST /api/auth/session returned no cairn_auth cookie');
+  cookie = match[1];
+  const probe = await fetch(cfg.origin + '/api/auth/session', {
+    headers: { ...headers, cookie: 'cairn_auth=' + cookie },
+  });
+  if (probe.status !== 204) {
+    throw new Error('GET /api/auth/session with the issued cookie returned ' + probe.status);
+  }
+  sessionChecked = true;
+}
+
+const browser = await chromium.launch({ headless: true });
+try {
+  const context = await browser.newContext({
+    viewport: cfg.viewport,
+    colorScheme: 'dark',
+    locale: 'zh-CN',
+  });
+  if (cookie) {
+    await context.addCookies([
+      {
+        name: 'cairn_auth',
+        value: cookie,
+        domain: '127.0.0.1',
+        path: '/',
+        httpOnly: true,
+        secure: false,
+        sameSite: 'Lax',
+      },
+    ]);
+  }
+  const page = await context.newPage();
+  const response = await page.goto(cfg.origin + cfg.pagePath, {
+    waitUntil: 'domcontentloaded',
+    timeout: cfg.timeoutMs,
+  });
+  await page.waitForTimeout(1500);
+  const visible = await page.evaluate(() => (document.body?.innerText ?? '').slice(0, 600));
+  const image = await page.screenshot({ type: 'png' });
+  console.log(JSON.stringify({
+    ok: true,
+    sessionChecked,
+    pageStatus: response?.status() ?? 0,
+    url: page.url(),
+    title: await page.title(),
+    gateVisible: visible.includes(cfg.gateText) || /access token/i.test(visible),
+    screenshotBase64: image.toString('base64'),
+  }));
+} finally {
+  await browser.close();
+  if (cookie) {
+    await fetch(cfg.origin + '/api/auth/session', {
+      method: 'DELETE',
+      headers: {
+        'x-cairn-browser-auth': '1',
+        cookie: 'cairn_auth=' + cookie,
+        origin: cfg.origin,
+        'sec-fetch-site': 'same-origin',
+      },
+    }).catch(() => {});
+  }
+}
+`.trim();
+}
+
+export function parseBrowserSessionOutput(raw) {
+  const lines = String(raw ?? '')
+    .trim()
+    .split('\n')
+    .filter(Boolean);
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    try {
+      const parsed = JSON.parse(lines[index]);
+      if (parsed !== null && typeof parsed === 'object') return parsed;
+    } catch {}
+  }
+  throw new Error(
+    `browser session returned no JSON result: ${redactSecrets(String(raw).slice(0, 400))}`,
+  );
+}
+
+function runLocalNodeScript(script, cwd, spawnFn) {
+  const res = spawnFn(process.execPath, ['--input-type=module', '-'], {
+    cwd,
+    input: script,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  if (res.error) throw redactError(res.error);
+  if (res.status !== 0) {
+    throw new Error(
+      `browser session failed (${res.status}): ${redactSecrets((res.stderr || res.stdout || '').trim().slice(-800))}`,
+    );
+  }
+  return res.stdout;
+}
+
 export function isProdLocalHost(env = process.env, host = hostname()) {
   if (env.AGENT_PASSAGE_PROD_LOCAL === '1') return true;
   const shortHost = host.split('.')[0]?.toLowerCase() ?? '';
@@ -694,10 +865,15 @@ export function formatRemoteSshCommand(cmd, args) {
   return [cmd, ...args].map(quote).join(' ');
 }
 
-function runProdCommand(cmd, args, stdinJson, { env = process.env, spawnFn = spawnSync } = {}) {
+function runProdCommand(
+  cmd,
+  args,
+  stdinJson,
+  { env = process.env, spawnFn = spawnSync, rawStdin } = {},
+) {
   const local = isProdLocalHost(env);
   const sshHost = env.AGENT_PASSAGE_SSH_HOST ?? DEFAULT_PROD_SSH_HOST;
-  const input = stdinJson === undefined ? undefined : JSON.stringify(stdinJson);
+  const input = rawStdin ?? (stdinJson === undefined ? undefined : JSON.stringify(stdinJson));
   const res = local
     ? spawnFn(cmd, args, { input, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
     : spawnFn(
@@ -716,13 +892,23 @@ function runProdCommand(cmd, args, stdinJson, { env = process.env, spawnFn = spa
           maxBuffer: 16 * 1024 * 1024,
         },
       );
-  if (res.error) throw res.error;
+  if (res.error) throw redactError(res.error);
   if (res.status !== 0) {
     throw new Error(
-      `Remote command failed (${res.status}): ${(res.stderr || res.stdout || '').trim()}`,
+      `Remote command failed (${res.status}): ${redactSecrets((res.stderr || res.stdout || '').trim())}`,
     );
   }
   return res.stdout;
+}
+
+function parseRemoteJson(raw, label) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error(
+      `${label} returned non-JSON output: ${redactSecrets(String(raw).slice(0, 400))}`,
+    );
+  }
 }
 
 async function launchOwnLocalStack(repoRoot, runDir) {
@@ -818,7 +1004,29 @@ export async function createTargetClient(
           { method, path, body, port, timeoutMs: 15_000 },
           { env, spawnFn },
         );
-        return JSON.parse(raw);
+        return parseRemoteJson(raw, 'remote request');
+      },
+      async openBrowserSession(config) {
+        const appDir = config.appDir ?? env.AGENT_PASSAGE_PROD_APP_DIR ?? '~/cairn-runner/apps/web';
+        const script = buildBrowserSessionScript({
+          origin: `http://127.0.0.1:${port}`,
+          mode: 'prod',
+          tokenFile: env.AGENT_PASSAGE_PROD_TOKEN_FILE ?? '~/.cairn-server/token',
+          appDir,
+          pagePath: config.pagePath,
+          viewport: config.viewport,
+          timeoutMs: config.timeoutMs,
+        });
+        const raw = runProdCommand(
+          'zsh',
+          [
+            '-lc',
+            `cd ${appDir} && exec "$(readlink -f "$(command -v node)")" --input-type=module -`,
+          ],
+          undefined,
+          { env, spawnFn, rawStdin: script },
+        );
+        return parseBrowserSessionOutput(raw);
       },
       queryDb(sql, params = []) {
         const raw = runProdCommand(
@@ -827,21 +1035,21 @@ export async function createTargetClient(
           { sql, params },
           { env, spawnFn },
         );
-        return JSON.parse(raw);
+        return parseRemoteJson(raw, 'remote database query');
       },
       readDeployArtifacts() {
         const raw = runProdCommand('python3', ['-c', buildRemoteDeployScript()], undefined, {
           env,
           spawnFn,
         });
-        return JSON.parse(raw);
+        return parseRemoteJson(raw, 'remote deploy probe');
       },
       tailLogs(lines = 40) {
         const raw = runProdCommand('python3', ['-c', buildRemoteTailScript(lines)], undefined, {
           env,
           spawnFn,
         });
-        return JSON.parse(raw);
+        return parseRemoteJson(raw, 'remote log tail');
       },
       isAncestor(ancestorSha, descendantSha) {
         if (!ancestorSha || !descendantSha) return false;
@@ -899,6 +1107,17 @@ export async function createTargetClient(
         data = JSON.parse(text);
       } catch {}
       return { status: res.status, data, text };
+    },
+    async openBrowserSession(config) {
+      const appDir = join(repoRoot, 'apps', 'web');
+      const script = buildBrowserSessionScript({
+        origin: `http://127.0.0.1:${stack.webPort}`,
+        mode: 'local',
+        pagePath: config.pagePath,
+        viewport: config.viewport,
+        timeoutMs: config.timeoutMs,
+      });
+      return parseBrowserSessionOutput(runLocalNodeScript(script, appDir, spawnFn));
     },
     queryDb(sql, params = []) {
       return queryLocalSqlite(dbPath, sql, params, repoRoot);
@@ -1584,6 +1803,60 @@ export async function runDiagnose(client, opts) {
   };
 }
 
+export async function runApi(client, opts) {
+  const res = await client.requestJson(opts.method, opts.requestPath, opts.body);
+  const status = Number(res.status ?? 0);
+  return {
+    command: 'api',
+    ok: status > 0 && status < 400,
+    target: client.target,
+    method: opts.method,
+    path: opts.requestPath,
+    status,
+    data: res.data ?? null,
+    ...(res.data === null && res.text ? { text: res.text } : {}),
+  };
+}
+
+export async function runBrowserSession(client, opts) {
+  const result = await client.openBrowserSession({
+    pagePath: opts.pagePath,
+    viewport: { width: 1440, height: 732 },
+    timeoutMs: opts.timeoutMs,
+  });
+  const image = Buffer.from(result.screenshotBase64 ?? '', 'base64');
+  if (image.length === 0) throw new Error('browser session produced no screenshot');
+  const checks = [];
+  if (client.target === 'prod') {
+    checks.push({
+      id: 'auth-session',
+      ok: result.sessionChecked === true,
+      detail: result.sessionChecked === true ? '204 before page load' : 'cookie was not verified',
+    });
+  }
+  const pageStatus = Number(result.pageStatus ?? 0);
+  checks.push({
+    id: 'page-load',
+    ok: pageStatus > 0 && pageStatus < 400,
+    detail: `status=${pageStatus > 0 ? pageStatus : 'none'}`,
+  });
+  checks.push({
+    id: 'no-auth-gate',
+    ok: result.gateVisible !== true,
+    detail: result.gateVisible === true ? 'token gate visible' : 'authenticated page content',
+  });
+  return {
+    command: 'browser-session',
+    ok: checks.every((check) => check.ok),
+    target: client.target,
+    url: result.url ?? null,
+    title: result.title ?? null,
+    pageStatus,
+    checks,
+    screenshotBase64: image.toString('base64'),
+  };
+}
+
 export async function runTopJourneys(client, opts) {
   const stages = [];
   const context = {
@@ -1688,6 +1961,14 @@ function printHumanSummary(report) {
     }
     return;
   }
+  if (report.command === 'browser-session') {
+    for (const c of report.checks ?? []) {
+      console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.id}  ${c.detail}`);
+    }
+    console.log(`page  ${report.url ?? 'unknown'}  ${report.title ?? ''}`.trim());
+    console.log(`shot  ${report.screenshot ?? 'not written'}`);
+    return;
+  }
   console.log(JSON.stringify(report, null, 2));
 }
 
@@ -1700,7 +1981,17 @@ export async function runCli(argv, deps = {}) {
 
   const repoRoot = deps.repoRoot ?? REPO_ROOT;
   const env = deps.env ?? process.env;
-  const outDirRaw = opts.outDir ?? env.VERIFY_EVIDENCE_DIR ?? null;
+  const outDirRaw =
+    opts.outDir ??
+    env.VERIFY_EVIDENCE_DIR ??
+    (opts.command === 'browser-session'
+      ? join(
+          repoRoot,
+          '.claude',
+          'verify-evidence',
+          `${new Date().toISOString().replace(/[:.]/g, '-')}-browser-session`,
+        )
+      : null);
   const outDir = assertSafeOutDir(outDirRaw, repoRoot);
 
   const clientFactory = deps.createClient ?? createTargetClient;
@@ -1727,11 +2018,26 @@ export async function runCli(argv, deps = {}) {
       case 'diagnose':
         rawReport = await runDiagnose(client, opts);
         break;
+      case 'api':
+        rawReport = await runApi(client, opts);
+        break;
+      case 'browser-session':
+        rawReport = await runBrowserSession(client, opts);
+        break;
       default:
         throw new Error(`Unsupported command: ${opts.command}`);
     }
   } finally {
     await client.cleanup();
+  }
+
+  if (rawReport.screenshotBase64 !== undefined) {
+    if (!outDir) throw new Error('browser-session needs an output directory');
+    mkdirSync(outDir, { recursive: true });
+    const screenshot = join(outDir, 'browser-session.png');
+    writeFileSync(screenshot, Buffer.from(rawReport.screenshotBase64, 'base64'));
+    rawReport = { ...rawReport, screenshot };
+    delete rawReport.screenshotBase64;
   }
 
   const report = redactReport(rawReport);
@@ -1741,7 +2047,7 @@ export async function runCli(argv, deps = {}) {
     writeFileSync(join(outDir, 'result.json'), `${JSON.stringify(report, null, 2)}\n`);
   }
 
-  if (opts.json) {
+  if (opts.json || opts.command === 'api') {
     console.log(JSON.stringify(report, null, 2));
   } else {
     printHumanSummary(report);
