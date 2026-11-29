@@ -174,6 +174,29 @@ test('seedEveryTable supports unmarked steps but never skips a failed step inser
   }
 });
 
+test('seedOwnerLocale makes the migrated owner Chinese before the packaged app boots', () => {
+  const scratch = makeTestTempDir('post-install-locale-');
+  try {
+    const path = join(scratch, 'server.db');
+    const db = new DatabaseSync(path);
+    db.exec('CREATE TABLE user (id TEXT PRIMARY KEY NOT NULL, locale TEXT)');
+    db.exec("INSERT INTO user (id, locale) VALUES ('owner', 'en')");
+    db.close();
+    assert.equal(smoke.seedOwnerLocale(path), 1);
+    const check = new DatabaseSync(path, { readOnly: true });
+    try {
+      assert.equal(check.prepare("SELECT locale FROM user WHERE id = 'owner'").get().locale, 'zh');
+    } finally {
+      check.close();
+    }
+    const empty = join(scratch, 'empty.db');
+    new DatabaseSync(empty).exec('CREATE TABLE user (id TEXT PRIMARY KEY NOT NULL, locale TEXT)');
+    assert.throws(() => smoke.seedOwnerLocale(empty), /no owner row/);
+  } finally {
+    releaseTestTempDir(scratch);
+  }
+});
+
 test('--help prints usage and exits without touching an app', () => {
   const result = spawnSync(process.execPath, [CLI, '--help'], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);

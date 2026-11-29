@@ -552,6 +552,17 @@ export function seedEveryTable(dbPath, label = `smoke-${Date.now()}`) {
   }
 }
 
+export function seedOwnerLocale(dbPath, locale = 'zh') {
+  const db = new DatabaseSync(dbPath);
+  try {
+    const result = db.prepare('UPDATE user SET locale = ?').run(locale);
+    if (result.changes < 1) throw new Error('no owner row to seed the smoke locale on');
+    return result.changes;
+  } finally {
+    db.close();
+  }
+}
+
 // Compare raw SQLite values, not decoded domain objects, for each fixture step.
 export function assertStepSamples(dbPath, samples) {
   if (!samples?.presentId || !samples?.absentId) throw new Error('missing step smoke expectations');
@@ -1436,6 +1447,7 @@ async function connectApp(appPath, prevAppPath) {
       `seed: ${seeded.seeded} tables populated` +
         (seeded.skipped.length > 0 ? `; skipped: ${seeded.skipped.join('; ')}` : ''),
     );
+    console.log(`locale: ${seedOwnerLocale(dbPath)} owner row(s) set to zh`);
     rmSync(join(scratch, 'server-port'), { force: true });
   }
   console.log('booting the packaged app over the seeded database');
@@ -1468,6 +1480,17 @@ async function connectApp(appPath, prevAppPath) {
     } catch {}
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
+  const langDeadline = Date.now() + UI_WAIT_MS;
+  let windowLang = await page.evaluate(() => document.documentElement.lang).catch(() => '');
+  while (!windowLang.toLowerCase().startsWith('zh') && Date.now() < langDeadline) {
+    await delay(200);
+    windowLang = await page.evaluate(() => document.documentElement.lang).catch(() => '');
+  }
+  if (!windowLang.toLowerCase().startsWith('zh')) {
+    throw new Error(
+      `the packaged window opened in "${windowLang || 'unknown'}" instead of Chinese; the smoke locale was not adopted`,
+    );
+  }
   return {
     mode: 'app',
     base,
