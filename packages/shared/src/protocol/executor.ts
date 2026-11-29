@@ -123,9 +123,7 @@ export const STREAM_TIMEOUTS_MS = {
   streamBodyTimeout: 540_000,
 } as const;
 
-export const MACHINE_CUSTOM_TOOLS = ['web_fetch', 'push_branch'] as const;
-
-export const WEB_FETCH_CHAR_LIMIT = 8_000;
+export const MACHINE_CUSTOM_TOOLS = ['push_branch'] as const;
 
 export const RELAY_TOOLS = ['push_credential', 'open_repo'] as const;
 

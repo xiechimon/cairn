@@ -111,9 +111,11 @@ function fixture(overrides: NodeJS.ProcessEnv = {}, stubs = ['corepack', 'pnpm',
   });
   writeFileSync(log, '');
   for (const name of stubs) {
+    const stubPath = join(bin, name);
+    const scriptPath = `${stubPath}.mjs`;
     writeFileSync(
-      join(bin, name),
-      String.raw`#!${process.execPath}
+      scriptPath,
+      String.raw`
 import { spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 appendFileSync(process.env.CAIRN_TEST_PIDS, process.pid + '\n');
@@ -140,6 +142,11 @@ if (args[0] === 'install') process.exit(Number(process.env.CAIRN_TEST_INSTALL_EX
 if (args.join(' ') === 'exec playwright install chromium') process.exit(Number(process.env.CAIRN_TEST_BROWSER_EXIT || 0));
 process.exit(1);
 `,
+      'utf8',
+    );
+    writeFileSync(
+      stubPath,
+      `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(scriptPath)} "$@"\n`,
       { mode: 0o755 },
     );
   }

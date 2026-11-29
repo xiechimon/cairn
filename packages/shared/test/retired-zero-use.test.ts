@@ -27,7 +27,7 @@ describe('retired zero-use features (#1796)', () => {
   it('drops remote shell from agent switches, chief tools, machine wire, and custom tools', () => {
     expect([...AGENT_TOOL_SWITCHES]).not.toContain('远程 shell');
     expect(CHIEF_TOOL_NAMES).not.toContain('set_remote_shell');
-    expect([...MACHINE_CUSTOM_TOOLS]).toEqual(['web_fetch', 'push_branch']);
+    expect([...MACHINE_CUSTOM_TOOLS]).toEqual(['push_branch']);
     expect(MACHINE_WIRE_EXTENSIONS.some((endpoint) => endpoint.path.includes('/shell'))).toBe(
       false,
     );

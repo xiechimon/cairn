@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@cairn/shared';
+import { WEB_SEARCH_TOOL_NAME } from '@cairn/shared';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { EXA_BASE_URL_ENV } from '../../apps/daemon/src/backend/web-search.js';
 import { loadDaemonConfig } from '../../apps/daemon/src/config.js';
@@ -224,6 +224,14 @@ describe('Phase 1b: a pi step uses web_search through the daemon tool', () => {
     expect(exaRequests[0]!.apiKey).toBe(FAKE_EXA_KEY);
     expect(exaRequests[0]!.body.query).toBe('time-balanced test sharding');
 
+    const offered =
+      (stub.requests[0] as { tools?: { function?: { name?: string } }[] } | undefined)?.tools ?? [];
+    const offeredNames = offered
+      .map((tool) => tool.function?.name ?? '')
+      .filter((name) => name !== '');
+    expect(offeredNames).toContain(WEB_SEARCH_TOOL_NAME);
+    expect(offeredNames).not.toContain('web_fetch');
+
     expect(storedMessages).not.toContain(FAKE_EXA_KEY);
     expect(storedMessages).toContain(REPORT_MARK);
     expect(daemonLog).not.toContain(FAKE_EXA_KEY);
@@ -236,6 +244,5 @@ describe('Phase 1b: a pi step uses web_search through the daemon tool', () => {
     const month = new Date().toISOString().slice(0, 7);
     expect(ledger[month]).toBeCloseTo(FIXTURE_COST, 6);
     expect(daemonLog).toContain(`tool=${WEB_SEARCH_TOOL_NAME} provider=exa results=1`);
-    expect(WEB_FETCH_TOOL_NAME).toBe('web_fetch');
   }, 180_000);
 });

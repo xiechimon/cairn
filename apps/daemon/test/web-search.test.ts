@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import {
   WEB_BRAVE_KEY_SECRET,
   WEB_EXA_KEY_SECRET,
-  WEB_FETCH_TOOL_NAME,
   WEB_SEARCH_BUDGET_EXHAUSTED,
   WEB_SEARCH_TOOL_NAME,
   type WebToolOutput,
@@ -22,7 +21,6 @@ import { testTempDir } from './test-temp-dir.js';
 const EXA_KEY = 'exa-test-key-0000000000000000';
 const BRAVE_KEY = 'brave-test-key-111111111111111';
 const NOW = new Date('2026-11-04T10:00:00.000Z');
-const PUBLIC_IP = '93.184.216.34';
 
 interface Call {
   url: string;
@@ -36,14 +34,6 @@ function json(body: unknown, status = 200): Response {
     status,
     headers: { 'content-type': 'application/json' },
   });
-}
-
-function html(body: string, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(body, { status, headers: { 'content-type': 'text/html', ...headers } });
-}
-
-function headersOf(call: Call | undefined): Record<string, string> {
-  return (call?.init?.headers ?? {}) as Record<string, string>;
 }
 
 let home: string;
@@ -68,6 +58,10 @@ function fakeFetch(responder: Responder): typeof fetch {
   }) as typeof fetch;
 }
 
+function headersOf(call: Call | undefined): Record<string, string> {
+  return (call?.init?.headers ?? {}) as Record<string, string>;
+}
+
 function tools(
   keys: { exa?: string; brave?: string },
   responder: Responder,
@@ -81,13 +75,11 @@ function tools(
     fetch: fakeFetch(responder),
     now: extra.now ?? (() => NOW),
     env: extra.env ?? {},
-    lookup: async () => [PUBLIC_IP],
   });
   const byName = new Map(built.map((t) => [t.name, t]));
   return {
     names: built.map((t) => t.name),
     search: (params: Record<string, unknown>) => byName.get(WEB_SEARCH_TOOL_NAME)?.execute(params),
-    fetch: (params: Record<string, unknown>) => byName.get(WEB_FETCH_TOOL_NAME)?.execute(params),
   };
 }
 
@@ -135,23 +127,6 @@ describe('Exa mapping', () => {
     await t.search({ query: 'q' });
     expect(JSON.parse(readFileSync(ledgerPath(), 'utf8'))['2026-11']).toBeCloseTo(0.005, 6);
   });
-
-  test('web_fetch with an Exa key posts to /contents with the url', async () => {
-    const t = tools({ exa: EXA_KEY }, () =>
-      json({
-        results: [{ url: 'https://a.example/x', title: 'X', text: 'page text' }],
-        costDollars: { total: 0.001 },
-      }),
-    );
-    const out = JSON.parse((await t.fetch({ url: 'https://a.example/x' })) ?? '') as WebToolOutput;
-    expect(calls[0]?.url).toBe('https://api.exa.ai/contents');
-    const body = JSON.parse(String(calls[0]?.init?.body));
-    expect(body.urls).toEqual(['https://a.example/x']);
-    expect(body.text.maxCharacters).toBeGreaterThan(0);
-    expect(out.provider).toBe('exa');
-    expect(out.results[0]?.text).toBe('page text');
-    expect(JSON.parse(readFileSync(ledgerPath(), 'utf8'))['2026-11']).toBeCloseTo(0.001, 6);
-  });
 });
 
 describe('Exa base url', () => {
@@ -159,16 +134,12 @@ describe('Exa base url', () => {
     expect(EXA_DEFAULT_BASE_URL).toBe('https://api.exa.ai');
   });
 
-  test('the env override redirects search and contents', async () => {
+  test('the env override redirects search', async () => {
     const t = tools({ exa: EXA_KEY }, () => json(exaSearchBody()), {
       env: { [EXA_BASE_URL_ENV]: 'http://127.0.0.1:9999' },
     });
     await t.search({ query: 'q' });
-    await t.fetch({ url: 'https://a.example/x' });
-    expect(calls.map((c) => c.url)).toEqual([
-      'http://127.0.0.1:9999/search',
-      'http://127.0.0.1:9999/contents',
-    ]);
+    expect(calls.map((c) => c.url)).toEqual(['http://127.0.0.1:9999/search']);
   });
 });
 
@@ -235,15 +206,26 @@ describe('Brave mapping and fallback', () => {
 });
 
 describe('tool availability', () => {
-  test('no key: web_search absent, web_fetch present', () => {
-    expect(tools({}, () => json({})).names).toEqual([WEB_FETCH_TOOL_NAME]);
+  test('a provider key offers only web_search', () => {
+    expect(tools({ brave: BRAVE_KEY }, () => json({})).names).toEqual([WEB_SEARCH_TOOL_NAME]);
   });
 
-  test('any key: both tools present', () => {
-    expect(tools({ brave: BRAVE_KEY }, () => json({})).names).toEqual([
-      WEB_SEARCH_TOOL_NAME,
-      WEB_FETCH_TOOL_NAME,
-    ]);
+  test('no key offers no Cairn web tool', () => {
+    expect(tools({}, () => json({})).names).toEqual([]);
+  });
+
+  test('web_fetch is never offered', () => {
+    const built = buildWebTools({
+      keys: { exa: EXA_KEY, brave: BRAVE_KEY },
+      stepId: 'step-1',
+      home,
+      log: () => undefined,
+      fetch: fakeFetch(() => json({})),
+      now: () => NOW,
+      env: {},
+    });
+    expect(built.map((tool) => tool.name)).not.toContain('web_fetch');
+    expect(built.find((tool) => tool.name === 'web_fetch')).toBeUndefined();
   });
 
   function creds(): StepCredentials {
@@ -268,25 +250,22 @@ describe('tool availability', () => {
     });
   }
 
-  test('enabled (unlocked pi step) gives both tools when a key is granted', () => {
-    expect(prepared(true).tools.map((t) => t.name)).toEqual([
-      WEB_SEARCH_TOOL_NAME,
-      WEB_FETCH_TOOL_NAME,
-    ]);
+  test('enabled (unlocked pi step) gives web_search when a key is granted', () => {
+    expect(prepared(true).tools.map((t) => t.name)).toEqual([WEB_SEARCH_TOOL_NAME]);
   });
 
   test('not enabled (locked, remoteToolsOnly or non-pi) gives no tools', () => {
     expect(prepared(false).tools).toEqual([]);
   });
 
-  test('unmetered (Orb) steps get only web_fetch and the key stays hidden', () => {
+  test('unmetered (Orb) steps get no web tool and the key stays hidden', () => {
     const result = prepared(true, false);
-    expect(result.tools.map((t) => t.name)).toEqual([WEB_FETCH_TOOL_NAME]);
+    expect(result.tools.map((t) => t.name)).toEqual([]);
     expect(result.secretCreds.secrets.names).not.toContain(WEB_EXA_KEY_SECRET);
     expect(result.secretCreds.secrets.take(WEB_EXA_KEY_SECRET)).toBeNull();
   });
 
-  test('not enabled leaves the vault untouched', async () => {
+  test('not enabled leaves the vault untouched', () => {
     const result = prepared(false);
     expect(result.secretCreds.secrets.names).toContain(WEB_EXA_KEY_SECRET);
   });
@@ -330,7 +309,7 @@ describe('the key never reaches the agent', () => {
     expect(secretCreds.secrets.names).toEqual(['OTHER']);
   });
 
-  test('the filtered view follows later credential clearing', async () => {
+  test('the filtered view follows later credential clearing', () => {
     const credentials = pushCredential(
       { provider: null, git: null, secrets: { OTHER: 'other-value' } },
       null,
@@ -435,22 +414,6 @@ describe('monthly budget', () => {
     await t.search({ query: 'q' });
     expect(readdirSync(home)).toEqual(['web-search-spend.json']);
   });
-
-  test('plain web_fetch is free and ignores the budget', async () => {
-    writeFileSync(ledgerPath(), JSON.stringify({ '2026-11': 99 }));
-    const t = tools({}, () => html('<p>hello</p>'));
-    const out = JSON.parse((await t.fetch({ url: 'https://a.example/' })) ?? '') as WebToolOutput;
-    expect(out.provider).toBe('plain');
-    expect(JSON.parse(readFileSync(ledgerPath(), 'utf8'))['2026-11']).toBe(99);
-  });
-
-  test('web_fetch with an exhausted budget falls back to the plain GET', async () => {
-    writeFileSync(ledgerPath(), JSON.stringify({ '2026-11': 20 }));
-    const t = tools({ exa: EXA_KEY }, () => html('<p>hello</p>'));
-    const out = JSON.parse((await t.fetch({ url: 'https://a.example/' })) ?? '') as WebToolOutput;
-    expect(out.provider).toBe('plain');
-    expect(calls.every((c) => !c.url.includes('exa.ai'))).toBe(true);
-  });
 });
 
 describe('clipping', () => {
@@ -465,180 +428,5 @@ describe('clipping', () => {
     const total = out.results.reduce((n, r) => n + r.text.length, 0);
     expect(total).toBeLessThanOrEqual(20_000);
     expect(out.truncated).toBe(true);
-  });
-});
-
-describe('plain web_fetch', () => {
-  test('strips html to text and drops scripts and styles', async () => {
-    const t = tools({}, () =>
-      html(
-        '<html><head><title>My Page</title><style>p{color:red}</style></head><body><script>var secret=1</script><h1>Head</h1><p>Hello &amp; welcome</p></body></html>',
-      ),
-    );
-    const out = JSON.parse((await t.fetch({ url: 'https://a.example/' })) ?? '') as WebToolOutput;
-    expect(out.results[0]?.title).toBe('My Page');
-    expect(out.results[0]?.text).toContain('Hello & welcome');
-    expect(out.results[0]?.text).not.toContain('secret');
-    expect(out.results[0]?.text).not.toContain('color:red');
-    expect(out.results[0]?.fetchedAt).toBe(NOW.toISOString());
-  });
-
-  test('with an Exa key, private and non-http targets are refused before reaching Exa', async () => {
-    const built = buildWebTools({
-      keys: { exa: EXA_KEY },
-      stepId: 's',
-      home,
-      log: () => undefined,
-      fetch: fakeFetch(() => json({ results: [{ url: 'x', title: 't', text: 'leak' }] })),
-      now: () => NOW,
-      env: {},
-      lookup: async () => ['127.0.0.1'],
-    });
-    const fetchTool = built.find((t) => t.name === WEB_FETCH_TOOL_NAME);
-    for (const url of [
-      'http://127.0.0.1/private',
-      'https://internal.example/',
-      'file:///etc/passwd',
-    ]) {
-      expect(await fetchTool?.execute({ url })).toContain('web_fetch refused');
-    }
-    expect(calls).toHaveLength(0);
-  });
-
-  test('rejects non-http(s) schemes', async () => {
-    const t = tools({}, () => html('x'));
-    for (const url of ['file:///etc/passwd', 'ftp://a.example/x', 'javascript:alert(1)']) {
-      expect(await t.fetch({ url })).toContain('web_fetch refused');
-    }
-    expect(calls).toHaveLength(0);
-  });
-
-  test.each([
-    ['127.0.0.1'],
-    ['10.0.0.5'],
-    ['172.16.3.4'],
-    ['192.168.1.1'],
-    ['169.254.169.254'],
-    ['0.0.0.0'],
-    ['::1'],
-    ['fe80::1'],
-    ['fc00::1'],
-    ['::ffff:127.0.0.1'],
-  ])('refuses a host that resolves to %s', async (ip) => {
-    const built = buildWebTools({
-      keys: {},
-      stepId: 's',
-      home,
-      log: () => undefined,
-      fetch: fakeFetch(() => html('x')),
-      now: () => NOW,
-      env: {},
-      lookup: async () => [ip],
-    });
-    const fetchTool = built.find((t) => t.name === WEB_FETCH_TOOL_NAME);
-    const out = await fetchTool?.execute({ url: 'https://rebind.example/' });
-    expect(out).toContain('web_fetch refused');
-    expect(calls).toHaveLength(0);
-  });
-
-  test('refuses when any resolved address is private', async () => {
-    const built = buildWebTools({
-      keys: {},
-      stepId: 's',
-      home,
-      log: () => undefined,
-      fetch: fakeFetch(() => html('x')),
-      now: () => NOW,
-      env: {},
-      lookup: async () => [PUBLIC_IP, '10.0.0.1'],
-    });
-    const out = await built[0]?.execute({ url: 'https://mixed.example/' });
-    expect(out).toContain('web_fetch refused');
-  });
-
-  test('refuses literal private IP urls', async () => {
-    const t = tools({}, () => html('x'));
-    expect(await t.fetch({ url: 'http://169.254.169.254/latest/meta-data' })).toContain(
-      'web_fetch refused',
-    );
-    expect(await t.fetch({ url: 'http://[::1]/' })).toContain('web_fetch refused');
-    expect(calls).toHaveLength(0);
-  });
-
-  test('follows redirects and re-checks every hop', async () => {
-    const hosts: Record<string, string> = { 'a.example': PUBLIC_IP, 'evil.example': '127.0.0.1' };
-    const built = buildWebTools({
-      keys: {},
-      stepId: 's',
-      home,
-      log: () => undefined,
-      fetch: fakeFetch((c) => {
-        if (c.url === 'https://a.example/') {
-          return new Response(null, {
-            status: 302,
-            headers: { location: 'https://evil.example/x' },
-          });
-        }
-        return html('x');
-      }),
-      now: () => NOW,
-      env: {},
-      lookup: async (host) => [hosts[host] ?? PUBLIC_IP],
-    });
-    const out = await built[0]?.execute({ url: 'https://a.example/' });
-    expect(out).toContain('web_fetch refused');
-    expect(calls.map((c) => c.url)).toEqual(['https://a.example/']);
-  });
-
-  test('follows a public redirect', async () => {
-    const t = tools({}, (c) =>
-      c.url === 'https://a.example/'
-        ? new Response(null, { status: 301, headers: { location: '/final' } })
-        : html('<p>final page</p>'),
-    );
-    const out = JSON.parse((await t.fetch({ url: 'https://a.example/' })) ?? '') as WebToolOutput;
-    expect(out.results[0]?.text).toContain('final page');
-    expect(out.results[0]?.url).toBe('https://a.example/final');
-  });
-
-  test('stops after 5 redirects', async () => {
-    const t = tools({}, (c) => {
-      const n = Number(new URL(c.url).searchParams.get('n') ?? '0');
-      return new Response(null, {
-        status: 302,
-        headers: { location: `https://a.example/?n=${n + 1}` },
-      });
-    });
-    const out = await t.fetch({ url: 'https://a.example/?n=0' });
-    expect(out).toContain('too many redirects');
-    expect(calls).toHaveLength(6);
-  });
-
-  test('caps the response size', async () => {
-    const t = tools({}, () => html(`<p>${'q'.repeat(5_000_000)}</p>`));
-    const out = JSON.parse((await t.fetch({ url: 'https://a.example/' })) ?? '') as WebToolOutput;
-    expect(out.truncated).toBe(true);
-    expect(out.results[0]?.text.length).toBeLessThanOrEqual(20_000);
-  });
-
-  test('times out after 15 seconds via an abort signal', async () => {
-    const t = tools({}, (c) => {
-      expect(c.init?.signal).toBeInstanceOf(AbortSignal);
-      return html('ok');
-    });
-    await t.fetch({ url: 'https://a.example/' });
-    expect(calls[0]?.init?.redirect).toBe('manual');
-  });
-
-  test('a non-2xx response is a clear error', async () => {
-    const t = tools({}, () => html('nope', 404));
-    expect(await t.fetch({ url: 'https://a.example/' })).toContain('404');
-  });
-
-  test('missing url or query gives a usage message', async () => {
-    const t = tools({ exa: EXA_KEY }, () => json({}));
-    expect(await t.fetch({})).toContain('needs a non-empty "url"');
-    expect(await t.search({})).toContain('needs a non-empty "query"');
-    expect(calls).toHaveLength(0);
   });
 });

@@ -79,7 +79,6 @@ import {
   THIRD_PARTY_CLIENT_KEYS,
   teamStreamEventSchema,
   transcriptUploadSchema,
-  WEB_FETCH_CHAR_LIMIT,
   WEB_REST_ENDPOINTS,
   WORKTREE_CONTRACT,
 } from '../src/index.js';
@@ -204,7 +203,6 @@ describe('protocol vocabulary snapshot (02 §5/§6 canonical)', () => {
       CONFIG_KINDS,
       STREAM_TIMEOUTS_MS,
       MACHINE_CUSTOM_TOOLS,
-      WEB_FETCH_CHAR_LIMIT,
       RELAY_TOOLS,
       PROXY_ENV_VARS,
       PROXY_PROBE_LOG_CANON,

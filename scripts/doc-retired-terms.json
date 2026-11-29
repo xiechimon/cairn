@@ -7,6 +7,12 @@
       "reason": "the independent plan review was retired on 2026-11-29; a plan opens with its boundaries and each row names its red test"
     },
     {
+      "id": "web-fetch-tool",
+      "pattern": "\\bweb_fetch\\b",
+      "canary": "web_fetch",
+      "reason": "web_search covers task web access; Cairn no longer ships its own page-fetch tool"
+    },
+    {
       "id": "standalone-run-log-dialog",
       "pattern": "\\b(?:RunLogButton|run-trace-hint|run-log-button\\.tsx|runs/run-page\\.tsx)\\b",
       "canary": "apps/web/src/runs/run-page.tsx",

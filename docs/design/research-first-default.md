@@ -26,7 +26,7 @@ Today the rule mostly lives on the owner's machine:
 | Worker system prompt | Attachment note, agent description, project instructions, memories. It has no working rule of its own | `composeWorkerSystemPrompt` in `daemon/src/step-prompt.ts` |
 | Team and project text | The team `charter` goes only to the Coordinator. Project `instructions` (up to 16,000 characters) go to every thread in that project | `chief.ts`, `machine-claim.ts` |
 | Shared skills | The server already distributes a team skills manifest to machines | `daemon/src/team-skills.ts` |
-| Search | Claude Code uses its native `WebSearch`/`WebFetch`. pi gets `web_search`/`web_fetch` through Exa or Brave, with the key in SecretBox and a $20 monthly cap. Locked steps get no search | `daemon/src/backend/web-search.ts` |
+| Search | Claude Code uses its native `WebSearch`/`WebFetch`. pi gets `web_search` through Exa or Brave, with the key in SecretBox and a $20 monthly cap. Locked steps get no search | `daemon/src/backend/web-search.ts` |
 | Thread questions | 28 `ask_user` questions in 30 days. In a sample of 12, most were legitimate (lockfile approvals, credentials, a real phone); one was a UI direction choice | omarchy DB |
 
 What follows: the machinery for research exists. What is missing is a product-level statement of the rule, a trigger that works in the owner's language, the rule on the path most threads take (session steps), a method for reading source code, and a research toolkit that does not depend on each person's machine.
@@ -81,7 +81,7 @@ This matches the repository's own rule ("agents decide by their own recommendati
 
 - **Method in the product.** `researchPrompt` gains a source-reading method taken from Amp Librarian and the owner's research skill: search GitHub (`gh search repos` and `gh search code`, or the web search tool); make shallow clones into the step's scratch directory; read the relevant files; build a comparison table with file permalinks at a commit SHA; label each claim as read first-hand, inferred or guessed. Session threads get the same method through the shared rule.
 - **Bundled research skill.** Cairn ships a `research` skill through the existing team skills manifest as a built-in, so every machine has the same version whatever is in `~/.agents/skills`. Threads that decide to research mid-task load it.
-- **Web access.** Claude Code keeps its native search. pi keeps `web_search`/`web_fetch`. GitHub reading uses the machine's `gh` and `git`, which every Cairn machine already needs.
+- **Web access.** Claude Code keeps its native search. pi keeps `web_search`. GitHub reading uses the machine's `gh` and `git`, which every Cairn machine already needs.
 - **agent-reach as an optional capability.** The daemon detects `agent-reach` on `PATH` and reports its version and channel status (`agent-reach doctor`, which makes no network calls) with the machine's capabilities. The bundled skill routes through agent-reach only on machines that have it, with a minimum version, so a CLI change breaks one tested place instead of each person's copy. Cairn does not install it automatically: it is a Python tool that downloads browsers, and this repository does not run install scripts without authorization. Channels that need a login (X, Reddit, Xiaohongshu) stay personal: the cookies belong to one person and are never copied into shared configuration.
 
 ### 5. Triggers

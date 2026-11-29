@@ -1,21 +1,16 @@
-import { lookup as dnsLookup } from 'node:dns/promises';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { isIP } from 'node:net';
 import { dirname, join } from 'node:path';
 import {
   type LocalToolDef,
-  replaceDelimitedSpans,
   replaceTags,
   WEB_BRAVE_KEY_SECRET,
   WEB_EXA_KEY_SECRET,
-  WEB_FETCH_TOOL_NAME,
   WEB_SEARCH_BUDGET_EXHAUSTED,
   WEB_SEARCH_TOOL_NAME,
   type WebProvider,
   type WebResult,
   type WebToolOutput,
 } from '@cairn/shared';
-import { isPrivateAddress } from '@cairn/shared/private-address';
 import type { SecretVault, StepCredentials } from '../credentials.js';
 
 export interface ProviderKeys {
@@ -31,7 +26,6 @@ export interface WebToolsOpts {
   fetch?: typeof fetch;
   now?: () => Date;
   env?: Record<string, string | undefined>;
-  lookup?: (host: string) => Promise<string[]>;
 }
 
 export interface PrepareWebToolsOpts extends Omit<WebToolsOpts, 'keys'> {
@@ -51,15 +45,11 @@ export const EXA_DEFAULT_BASE_URL = 'https://api.exa.ai';
 export const EXA_BASE_URL_ENV = 'CAIRN_WEB_SEARCH_EXA_BASE_URL';
 const LEDGER_FILE = 'web-search-spend.json';
 const EXA_SEARCH_ESTIMATE_USD = 0.005;
-const EXA_CONTENTS_ESTIMATE_USD = 0.001;
 const BRAVE_SEARCH_ESTIMATE_USD = 0.005;
 const SEARCH_RESULT_COUNT = 5;
 const RESULT_TEXT_CHARS = 4_000;
 const TOTAL_TEXT_CHARS = 20_000;
-const FETCH_TIMEOUT_MS = 15_000;
 const PROVIDER_TIMEOUT_MS = 30_000;
-const FETCH_MAX_BYTES = 2_000_000;
-const MAX_REDIRECTS = 5;
 const QUERY_LOG_CHARS = 120;
 
 class ProviderError extends Error {
@@ -141,11 +131,6 @@ function capUsd(env: Record<string, string | undefined>): number {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_MONTHLY_CAP_USD;
 }
 
-async function defaultLookup(host: string): Promise<string[]> {
-  const records = await dnsLookup(host, { all: true });
-  return records.map((r) => r.address);
-}
-
 function decodeEntities(text: string): string {
   return text
     .replace(/&nbsp;/g, ' ')
@@ -154,40 +139,6 @@ function decodeEntities(text: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&');
-}
-
-function firstTitleText(source: string): string {
-  const opening = /<title/i.exec(source);
-  if (opening === null) return '';
-  const openEnd = source.indexOf('>', opening.index);
-  if (openEnd < 0) return '';
-  const closing = /<\/title>/gi;
-  closing.lastIndex = openEnd + 1;
-  const close = closing.exec(source);
-  return close === null ? '' : source.slice(openEnd + 1, close.index);
-}
-
-function htmlToText(source: string): { title: string; text: string } {
-  const title = firstTitleText(source);
-  const withoutBlocks = replaceDelimitedSpans(
-    source,
-    {
-      open: /<(script|style|noscript|template)/i,
-      close: (open) => `</${open[1]}>`,
-      ignoreCase: true,
-    },
-    () => ' ',
-  );
-  const withoutComments = replaceDelimitedSpans(
-    withoutBlocks,
-    { open: /<!--/, close: () => '-->' },
-    () => ' ',
-  );
-  const text = replaceTags(withoutComments, ' ');
-  return {
-    title: decodeEntities(title).replace(/\s+/g, ' ').trim(),
-    text: decodeEntities(text).replace(/\s+/g, ' ').trim(),
-  };
 }
 
 function clipResults(results: WebResult[]): { results: WebResult[]; truncated: boolean } {
@@ -222,7 +173,6 @@ export function buildWebTools(opts: WebToolsOpts): LocalToolDef[] {
   const doFetch = opts.fetch ?? fetch;
   const now = opts.now ?? (() => new Date());
   const env = opts.env ?? process.env;
-  const lookup = opts.lookup ?? defaultLookup;
   const redact = redactor(opts.keys);
   const ledgerPath = join(opts.home, LEDGER_FILE);
   const exaBaseUrl = (env[EXA_BASE_URL_ENV] ?? '') || EXA_DEFAULT_BASE_URL;
@@ -306,30 +256,12 @@ export function buildWebTools(opts: WebToolsOpts): LocalToolDef[] {
     };
   };
 
-  const exaContents = async (key: string, url: string) => {
-    const body = await request(`${exaBaseUrl}/contents`, {
-      method: 'POST',
-      headers: exaHeaders(key),
-      body: JSON.stringify({ urls: [url], text: { maxCharacters: TOTAL_TEXT_CHARS } }),
-    });
-    const fetchedAt = now().toISOString();
-    return {
-      results: arrayOf(body.results).map((r) => ({
-        url: str(r.url) || url,
-        title: str(r.title),
-        text: str(r.text),
-        fetchedAt,
-      })),
-      cost: reportedCost(body, EXA_CONTENTS_ESTIMATE_USD),
-    };
-  };
-
-  const render = (provider: WebProvider, results: WebResult[], capped = false): string => {
+  const render = (provider: WebProvider, results: WebResult[]): string => {
     const clipped = clipResults(results);
     const output: WebToolOutput = {
       provider,
       results: clipped.results,
-      truncated: clipped.truncated || capped,
+      truncated: clipped.truncated,
     };
     return JSON.stringify(output);
   };
@@ -362,108 +294,6 @@ export function buildWebTools(opts: WebToolsOpts): LocalToolDef[] {
     return redact(`web_search failed (${failure}).`);
   };
 
-  const refused = (reason: string): Error => new Error(`web_fetch refused: ${reason}`);
-
-  const assertPublicHost = async (url: URL): Promise<void> => {
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-      throw refused('only http and https URLs are allowed');
-    }
-    const host = url.hostname.replace(/^\[|\]$/g, '');
-    const addresses = isIP(host) !== 0 ? [host] : await lookup(host);
-    if (addresses.length === 0 || addresses.some(isPrivateAddress)) {
-      throw refused('the host is not a public address');
-    }
-  };
-
-  const readCapped = async (response: Response): Promise<{ body: string; capped: boolean }> => {
-    const reader = response.body?.getReader();
-    if (reader === undefined) return { body: '', capped: false };
-    const decoder = new TextDecoder();
-    let body = '';
-    let bytes = 0;
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) return { body: body + decoder.decode(), capped: false };
-      bytes += chunk.value.byteLength;
-      body += decoder.decode(chunk.value, { stream: true });
-      if (bytes >= FETCH_MAX_BYTES) {
-        await reader.cancel();
-        return { body, capped: true };
-      }
-    }
-  };
-
-  const plainGet = async (start: URL): Promise<string> => {
-    let current = start;
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-      await assertPublicHost(current);
-      const response = await doFetch(current.toString(), {
-        redirect: 'manual',
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        headers: { Accept: 'text/html,text/plain;q=0.9,*/*;q=0.5' },
-      });
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get('location');
-        if (location === null) throw new Error(`web_fetch failed: HTTP ${response.status}`);
-        current = new URL(location, current);
-        continue;
-      }
-      if (!response.ok) throw new Error(`web_fetch failed: HTTP ${response.status}`);
-      const { body, capped } = await readCapped(response);
-      const isHtml = (response.headers.get('content-type') ?? '').includes('html');
-      const page = isHtml ? htmlToText(body) : { title: '', text: body.trim() };
-      return render(
-        'plain',
-        [
-          {
-            url: current.toString(),
-            title: page.title,
-            text: page.text.slice(0, TOTAL_TEXT_CHARS + 1),
-            fetchedAt: now().toISOString(),
-          },
-        ],
-        capped,
-      );
-    }
-    throw new Error('web_fetch failed: too many redirects');
-  };
-
-  const fetchPage = async (params: Record<string, unknown>): Promise<string> => {
-    const raw = typeof params.url === 'string' ? params.url.trim() : '';
-    if (raw === '') return 'web_fetch needs a non-empty "url".';
-    let target: URL;
-    try {
-      target = new URL(raw);
-    } catch {
-      return 'web_fetch refused: not a valid URL.';
-    }
-    try {
-      await assertPublicHost(target);
-    } catch (err) {
-      logCall(WEB_FETCH_TOOL_NAME, 'plain', 0, 0, target.toString());
-      return redact(err instanceof Error ? err.message : String(err));
-    }
-    const exaKey = opts.keys.exa;
-    if (exaKey !== undefined && budgetMessage() === null) {
-      try {
-        const done = await exaContents(exaKey, target.toString());
-        await addSpend(ledgerPath, monthKey(now()), done.cost);
-        logCall(WEB_FETCH_TOOL_NAME, 'exa', done.results.length, done.cost, target.toString());
-        if (done.results.length > 0) return render('exa', done.results);
-      } catch {
-        logCall(WEB_FETCH_TOOL_NAME, 'exa', 0, 0, target.toString());
-      }
-    }
-    try {
-      const out = await plainGet(target);
-      logCall(WEB_FETCH_TOOL_NAME, 'plain', 1, 0, target.toString());
-      return out;
-    } catch (err) {
-      logCall(WEB_FETCH_TOOL_NAME, 'plain', 0, 0, target.toString());
-      return redact(err instanceof Error ? err.message : String(err));
-    }
-  };
-
   const searchTool: LocalToolDef = {
     name: WEB_SEARCH_TOOL_NAME,
     label: WEB_SEARCH_TOOL_NAME,
@@ -478,21 +308,5 @@ export function buildWebTools(opts: WebToolsOpts): LocalToolDef[] {
     execute: search,
   };
 
-  const fetchTool: LocalToolDef = {
-    name: WEB_FETCH_TOOL_NAME,
-    label: WEB_FETCH_TOOL_NAME,
-    description:
-      'Fetch one public http(s) page and return its text, clipped, with the fetch date. ' +
-      'Private, loopback and link-local hosts are refused.',
-    parameters: {
-      type: 'object',
-      properties: { url: { type: 'string', description: 'Absolute http(s) URL.' } },
-      required: ['url'],
-    },
-    execute: fetchPage,
-  };
-
-  return opts.keys.exa !== undefined || opts.keys.brave !== undefined
-    ? [searchTool, fetchTool]
-    : [fetchTool];
+  return opts.keys.exa !== undefined || opts.keys.brave !== undefined ? [searchTool] : [];
 }

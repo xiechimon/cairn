@@ -12112,7 +12112,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > pi stream events 
     "stdio",
   ],
   "MACHINE_CUSTOM_TOOLS": [
-    "web_fetch",
     "push_branch",
   ],
   "PI_STREAM_EVENTS": [
@@ -12149,7 +12148,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > pi stream events 
     "streamFirstEvent": 300000,
     "streamIdle": 480000,
   },
-  "WEB_FETCH_CHAR_LIMIT": 8000,
 }
 `;
 

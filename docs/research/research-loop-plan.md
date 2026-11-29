@@ -21,7 +21,7 @@ Labels used throughout:
   - Research runs as its own thread: one thread, one session, owning the work to the end.
   - The Coordinator only listens, opens threads and intercepts. Opening a research thread, and choosing a strong or cheap model for it by task complexity, is routing, not planning.
   - The Coordinator does not wait. The code thread waits on the research report through the blocker handoff, or the stuck-retry path injects the report.
-- **Search for pi.** Recommended: a daemon-side `web_search` / `web_fetch` tool behind `apps/daemon/src/backend/`. It reads the provider key from the per-step secret vault and calls Exa first, with Brave as the alternative. Claude Code keeps its native `WebSearch`. Locked steps (Coordinator, review, `remoteToolsOnly`) stay without search.
+- **Search for pi.** Recommended: a daemon-side `web_search` tool behind `apps/daemon/src/backend/`. It reads the provider key from the per-step secret vault and calls Exa first, with Brave as the alternative. Claude Code keeps its native `WebSearch`. Locked steps (Coordinator, review, `remoteToolsOnly`) stay without search.
 - **Next step.** Spikes ran on 2026-11-02 (section 10.1). S2 found about one stuck build per month, so Phase 3 goes before Phase 1. S1 found that a Claude Code info step on omarchy cannot fetch the web or write its report, so that fix comes first; every phase depends on it.
 - **Waiting on ian.** The questions still open in section 12: the search option, the provider, a monthly spend cap, citation-check frequency, and whether Phase 1 waits for D60.
 
@@ -105,7 +105,7 @@ ian's decision: research is not tied to Claude Code; pi gets a search tool. Clau
 
 | | Option 1: team MCP search server | Option 2: daemon-side search tool for pi |
 |---|---|---|
-| Shape | An Exa (or Brave) MCP server entry in each daemon host's `~/.claude.json`, granted by slug; pi registers it through `cairn-mcp-bridge` and exposes `mcp__exa__*` | A local tool pair `web_search` / `web_fetch`, built in the daemon like `get_secret` and passed to pi as `localTools`, then `defineTool` into `customTools`. The tool calls the provider over HTTPS with a key it takes from the step's `SecretVault`. The agent never sees the key |
+| Shape | An Exa (or Brave) MCP server entry in each daemon host's `~/.claude.json`, granted by slug; pi registers it through `cairn-mcp-bridge` and exposes `mcp__exa__*` | A local `web_search` tool, built in the daemon like `get_secret` and passed to pi as `localTools`, then `defineTool` into `customTools`. The tool calls the provider over HTTPS with a key it takes from the step's `SecretVault`. The agent never sees the key |
 | Code files | None for the basic path. A machine-capability report already covers MCP slugs (`dispatch-eligibility.ts`). Grants change only if D60 replaces agent `mcpServers` | New `apps/daemon/src/backend/web-search.ts` (provider client: Exa first, Brave second, one interface, injectable `fetch`); `apps/daemon/src/runner.ts` (add the tool to `localToolDefs` when the step is not locked and the provider secret is granted); `packages/shared/src/` (tool names and result shape) |
 | Backend seam | Holds: the daemon's MCP client already sits behind `apps/daemon/src/backend/` | Holds if the provider client lives in `apps/daemon/src/backend/web-search.ts` and `runner.ts` only wires it |
 | Security surfaces (`packages/shared/merge-gate-paths.json`) | No code change. Any change to `apps/server/src/services/mcp-servers.ts` is a security surface (external entry auth) | `apps/daemon/src/credentials.ts` and `secret-channel.ts` are security surfaces, touched only if the vault API changes; reading `creds.secrets.take` from a new file needs no change there. Granting a team secret to a research thread goes through `apps/server/src/services/secrets.ts` (security surface) if D60 changes how grants attach to threads |
@@ -202,7 +202,7 @@ Acceptance:
 ### Phase 1b: search tool for pi (Option 2, in parallel with Phase 1)
 
 Behavior:
-- `web_search` and `web_fetch` are local tools for unlocked pi steps when the provider secret is granted.
+- `web_search` is a local tool for unlocked pi steps when the provider secret is granted.
 - Results are clipped and returned with URL and fetched date.
 - Every call is logged with the step id so search volume is measurable.
 
@@ -287,7 +287,7 @@ Decided (D63, ian, 2026-11-02):
 - **Order:** spikes S1 to S6 first, then phases.
 
 Decided (D64, ian, 2026-11-02, all as recommended):
-- **Search option for pi:** Option 2, the daemon-side `web_search`/`web_fetch` tool reading the key from the secret vault; Option 1 (MCP server in `~/.claude.json`) only as a stopgap for S1.
+- **Search option for pi:** Option 2, the daemon-side `web_search` tool reading the key from the secret vault; Option 1 (MCP server in `~/.claude.json`) only as a stopgap for S1.
 - **Provider:** Exa first, Brave as the configured alternative.
 - **Spend cap:** $20 per month for metered search, enforced in the tool, which returns "search budget exhausted" past it.
 - **Codex share:** research threads route to Claude models by default, and to pi with `gpt-6.1-sol` only when the citation check needs the other vendor or Claude is unavailable.

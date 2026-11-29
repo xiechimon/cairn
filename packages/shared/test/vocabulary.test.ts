@@ -183,7 +183,7 @@ describe('machine protocol (02 §5, r3 §1.6)', () => {
 
   it('config kinds and machine custom tools (02 §5.6)', () => {
     expect(CONFIG_KINDS).toEqual(['api_key', 'oauth', 'http', 'stdio']);
-    expect(MACHINE_CUSTOM_TOOLS).toEqual(['web_fetch', 'push_branch']);
+    expect(MACHINE_CUSTOM_TOOLS).toEqual(['push_branch']);
   });
 
   it('CLI command face copied verbatim (02 §5.1)', () => {
