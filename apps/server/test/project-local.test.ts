@@ -299,15 +299,26 @@ describe('retained local file mentions, branches and Coordinator document reads'
 });
 
 describe('the local 400 reason vocabulary (#386: the single-source contract the web translates from)', () => {
-  test('the vocabulary = not_found / not_git / not_absolute / protected_folder / not_directory', () => {
-    expect(PROJECT_LOCAL_ERROR_REASONS).toHaveLength(5);
+  test('the vocabulary = not_found / not_git / not_absolute / protected_folder / not_directory / cairn_dir', () => {
+    expect(PROJECT_LOCAL_ERROR_REASONS).toHaveLength(6);
     expect([...PROJECT_LOCAL_ERROR_REASONS].sort()).toEqual([
+      'cairn_dir',
       'not_absolute',
       'not_directory',
       'not_found',
       'not_git',
       'protected_folder',
     ]);
+  });
+
+  test('pointing at or inside a Cairn directory -> 400 + reason=cairn_dir', async () => {
+    const nested = join(s.homeDir, 'nested-dir');
+    mkdirSync(nested, { recursive: true });
+    for (const candidate of [s.homeDir, nested]) {
+      const r = await postCreate({ name: 'p-cairn-dir', kind: 'local', localPath: candidate });
+      expect(r.status).toBe(400);
+      expect(r.body.reason).toBe<LocalErrorReason>('cairn_dir');
+    }
   });
 });
 

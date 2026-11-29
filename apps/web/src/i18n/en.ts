@@ -3628,4 +3628,6 @@ export const EN: Record<string, string> = {
   '这段对话没有可显示的原文。': 'This conversation has no original text to show.',
   上下文已压缩: 'Context compacted',
   加载更早: 'Load earlier',
+  '不能选择 Cairn 自身的数据目录或其上下级目录':
+    'Cannot select Cairn’s own data folder or one of its parent or child folders',
 };
