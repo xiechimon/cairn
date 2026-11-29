@@ -41,6 +41,7 @@ Commands:
   diagnose          Inspect failed todo/step/build rows, OTel traceId, Langfuse hint, and logs
   api               Call the target API with the owner credential injected on the server host
   browser-session   Open an authenticated target page in headless Chromium and screenshot it
+                    (--script <file> runs a self-contained Playwright journey on that authenticated page)
   chat-latency      Send real chat turns from the composer and time the first visible reply
 
 Options:
@@ -55,6 +56,8 @@ Options:
   --out <dir>             Output directory for result.json and the browser screenshot
   --timeout-ms <ms>       Poll timeout in ms (default: 90000)
   --page <path>           Page path for browser-session (default: /app)
+  --script <file>         Self-contained Playwright journey module for browser-session: it exports
+                          default async ({ page, shot, log, origin }) and does its own goto
   --message <text>        Message typed by chat-latency on each turn
   --turns <n>             Turns for chat-latency (default: 3)
   --live                  Send real Coordinator/runner execution requests
@@ -73,6 +76,7 @@ const VALUE_FLAGS = new Set([
   '--project',
   '--out',
   '--page',
+  '--script',
   '--message',
   '--turns',
   '--timeout-ms',
@@ -94,6 +98,7 @@ export function parseArgs(argv) {
     outDir: undefined,
     timeoutMs: DEFAULT_TIMEOUT_MS,
     pagePath: '/app',
+    script: undefined,
     message: undefined,
     turns: 3,
     method: undefined,
@@ -191,6 +196,9 @@ export function parseArgs(argv) {
       case '--page':
         if (!value.startsWith('/')) throw new Error(`Invalid --page ${value}; expected /path`);
         opts.pagePath = value;
+        break;
+      case '--script':
+        opts.script = value;
         break;
       case '--message':
         opts.message = value;
@@ -723,6 +731,7 @@ export function buildBrowserSessionScript({
   pagePath = '/app',
   viewport = { width: 1440, height: 732 },
   timeoutMs = 45_000,
+  scriptSource = null,
 }) {
   const config = JSON.stringify({
     origin,
@@ -731,6 +740,7 @@ export function buildBrowserSessionScript({
     pagePath,
     viewport,
     timeoutMs,
+    scriptSource,
     gateText: '需要访问令牌',
   });
   return `
@@ -807,20 +817,38 @@ try {
     ]);
   }
   const page = await context.newPage();
-  const response = await page.goto(cfg.origin + cfg.pagePath, {
-    waitUntil: 'domcontentloaded',
-    timeout: cfg.timeoutMs,
-  });
-  await page.waitForTimeout(1500);
+  const shots = {};
+  const shot = async (name) => {
+    shots[name] = (await page.screenshot({ type: 'png' })).toString('base64');
+    return name;
+  };
+  const logs = [];
+  let pageStatus = 0;
+  if (cfg.scriptSource === null) {
+    const response = await page.goto(cfg.origin + cfg.pagePath, {
+      waitUntil: 'domcontentloaded',
+      timeout: cfg.timeoutMs,
+    });
+    pageStatus = response?.status() ?? 0;
+    await page.waitForTimeout(1500);
+  } else {
+    const journey = await import(
+      'data:text/javascript;charset=utf-8;base64,' +
+        Buffer.from(cfg.scriptSource, 'utf8').toString('base64')
+    );
+    await journey.default({ page, shot, log: (line) => logs.push(String(line)), origin: cfg.origin });
+  }
   const visible = await page.evaluate(() => (document.body?.innerText ?? '').slice(0, 600));
   const image = await page.screenshot({ type: 'png' });
   console.log(JSON.stringify({
     ok: true,
     sessionChecked,
-    pageStatus: response?.status() ?? 0,
+    pageStatus,
     url: page.url(),
     title: await page.title(),
     gateVisible: visible.includes(cfg.gateText) || /access token/i.test(visible),
+    logs,
+    shots,
     screenshotBase64: image.toString('base64'),
   }));
 } finally {
@@ -1274,6 +1302,7 @@ export async function createTargetClient(
           pagePath: config.pagePath,
           viewport: config.viewport,
           timeoutMs: config.timeoutMs,
+          scriptSource: config.scriptSource ?? null,
         });
         const raw = runProdCommand(
           'zsh',
@@ -1398,6 +1427,7 @@ export async function createTargetClient(
         pagePath: config.pagePath,
         viewport: config.viewport,
         timeoutMs: config.timeoutMs,
+        scriptSource: config.scriptSource ?? null,
       });
       return parseBrowserSessionOutput(runLocalNodeScript(script, appDir, spawnFn));
     },
@@ -2115,10 +2145,13 @@ export async function runApi(client, opts) {
 }
 
 export async function runBrowserSession(client, opts) {
+  const scriptSource =
+    opts.script === undefined ? null : readFileSync(resolve(opts.script), 'utf8');
   const result = await client.openBrowserSession({
     pagePath: opts.pagePath,
     viewport: { width: 1440, height: 732 },
     timeoutMs: opts.timeoutMs,
+    scriptSource,
   });
   const image = Buffer.from(result.screenshotBase64 ?? '', 'base64');
   if (image.length === 0) throw new Error('browser session produced no screenshot');
@@ -2131,11 +2164,13 @@ export async function runBrowserSession(client, opts) {
     });
   }
   const pageStatus = Number(result.pageStatus ?? 0);
-  checks.push({
-    id: 'page-load',
-    ok: pageStatus > 0 && pageStatus < 400,
-    detail: `status=${pageStatus > 0 ? pageStatus : 'none'}`,
-  });
+  if (opts.script === undefined) {
+    checks.push({
+      id: 'page-load',
+      ok: pageStatus > 0 && pageStatus < 400,
+      detail: `status=${pageStatus > 0 ? pageStatus : 'none'}`,
+    });
+  }
   checks.push({
     id: 'no-auth-gate',
     ok: result.gateVisible !== true,
@@ -2149,6 +2184,8 @@ export async function runBrowserSession(client, opts) {
     title: result.title ?? null,
     pageStatus,
     checks,
+    logs: Array.isArray(result.logs) ? result.logs : [],
+    screenshotsBase64: result.shots ?? {},
     screenshotBase64: image.toString('base64'),
   };
 }
@@ -2348,6 +2385,8 @@ function printHumanSummary(report) {
     }
     console.log(`page  ${report.url ?? 'unknown'}  ${report.title ?? ''}`.trim());
     console.log(`shot  ${report.screenshot ?? 'not written'}`);
+    for (const shot of report.screenshots ?? []) console.log(`shot  ${shot}`);
+    for (const line of report.logs ?? []) console.log(`log   ${line}`);
     return;
   }
   console.log(JSON.stringify(report, null, 2));
@@ -2420,8 +2459,15 @@ export async function runCli(argv, deps = {}) {
     mkdirSync(outDir, { recursive: true });
     const screenshot = join(outDir, 'browser-session.png');
     writeFileSync(screenshot, Buffer.from(rawReport.screenshotBase64, 'base64'));
-    rawReport = { ...rawReport, screenshot };
+    const shots = rawReport.screenshotsBase64 ?? {};
+    const written = Object.entries(shots).map(([name, base64]) => {
+      const path = join(outDir, `${name}.png`);
+      writeFileSync(path, Buffer.from(String(base64), 'base64'));
+      return path;
+    });
+    rawReport = { ...rawReport, screenshot, screenshots: written };
     delete rawReport.screenshotBase64;
+    delete rawReport.screenshotsBase64;
   }
 
   if (Array.isArray(rawReport.turns)) {
