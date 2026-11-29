@@ -49,7 +49,7 @@ import { useServerDraft } from '../overlay/use-server-draft.js';
 import { DoubaoQrLoginCard } from '../resources/doubao-qr-login.js';
 import { MACHINES_HREF } from '../resources/hrefs.js';
 import { RunTraceView } from '../runs/run-trace.js';
-import { useTraceNav } from '../runs/trace-nav.js';
+import { closesTraceOnEscape, traceEscapeContext, useTraceNav } from '../runs/trace-nav.js';
 import { TraceTabs } from '../runs/trace-tabs.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { inlineArtifactKey, registerInlineArtifact } from './artifact/inline-artifact.js';
@@ -781,6 +781,7 @@ export function SideChat({
   const [rawFor, setRawFor] = useState<string | null>(null);
   const view: ThreadView = rawFor === todoId ? 'raw' : 'chat';
   const setView = (next: ThreadView) => setRawFor(next === 'raw' ? todoId : null);
+  const trace = useTraceNav('task');
   const [changesOpenFor, setChangesOpenFor] = useState<string | null>(
     searchParams.get(VIEW_PARAM) === 'changes' ? todoId : null,
   );
@@ -836,6 +837,10 @@ export function SideChat({
 
   useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (trace.tracing) {
+        if (closesTraceOnEscape(traceEscapeContext(event))) trace.close();
+        return;
+      }
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (document.querySelector(OPEN_SURFACE) !== null) return;
       if (showsSubView) setView('chat');
@@ -843,7 +848,7 @@ export function SideChat({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, showsSubView]);
+  }, [onClose, showsSubView, trace]);
 
   return (
     <SidePanel

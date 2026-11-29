@@ -36,7 +36,7 @@ import { useI18n } from '../i18n/provider.js';
 import { useThreadPresence } from '../pwa/thread-presence.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
 import { RunTraceView } from '../runs/run-trace.js';
-import { useTraceNav } from '../runs/trace-nav.js';
+import { closesTraceOnEscape, traceEscapeContext, useTraceNav } from '../runs/trace-nav.js';
 import { TraceTabs } from '../runs/trace-tabs.js';
 import {
   ARCHIVED_PROJECT_WRITE_REASON,
@@ -452,6 +452,15 @@ export function HomeC({
   }, [jumpMessageId, jumpKind, loadEarlier, clearJumpParam, t]);
 
   const tracing = trace.tracing && chiefThreadId !== null;
+  const closeTrace = trace.close;
+  useEffect(() => {
+    if (!tracing) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (closesTraceOnEscape(traceEscapeContext(event))) closeTrace();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [closeTrace, tracing]);
   const openTrace = () => trace.open();
   const openConversation = (target: string | null) => {
     const next = new URLSearchParams();

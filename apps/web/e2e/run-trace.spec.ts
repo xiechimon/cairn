@@ -100,6 +100,31 @@ test('an old run bookmark lands on the same trace tab', async ({ page }) => {
   await expect(page.getByTestId('run-trace-inspector')).toBeVisible();
 });
 
+test('Escape returns from the trace tab to the conversation', async ({ page }) => {
+  await page.goto(SCENARIO);
+  await markButton(page).click();
+  await expect(page.getByTestId('run-trace-view')).toBeVisible();
+  const search = page.getByRole('textbox', { name: '搜索轨迹' });
+  await search.fill('turn');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('run-trace-view')).toBeVisible();
+  await search.blur();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('run-trace-view')).toHaveCount(0);
+  await expect(page.getByTestId('chief-composer-input').first()).toBeVisible();
+  await expect(page).not.toHaveURL(/trace=1/);
+});
+
+test('Escape leaves the task trace tab without closing the task', async ({ page }) => {
+  await page.goto(`${SCENARIO}&thread=r3-contributing&taskTrace=1`);
+  const panel = page.getByTestId('side-chat-panel');
+  await expect(panel.getByTestId('run-trace-view')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel.getByTestId('run-trace-view')).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await expect(page).not.toHaveURL(/taskTrace=1/);
+});
+
 test('390px keeps one pane and the back control reaches the inspector', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(SCENARIO);

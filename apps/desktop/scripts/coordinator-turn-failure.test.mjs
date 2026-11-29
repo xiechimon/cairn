@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import coordinatorTurnFailure from './journeys/coordinator-turn-failure.mjs';
 
-test('coordinatorTurnFailure waits for coordinator message persistence before reloading in remote-server mode', async () => {
+test('coordinatorTurnFailure walks the trace tab in place and waits for persistence before reloading', async () => {
   const events = [];
   let persisted = false;
   let visibleAfterReload = true;
@@ -16,6 +16,7 @@ test('coordinatorTurnFailure waits for coordinator message persistence before re
 
   const makeMockWindow = () => {
     let waiter = null;
+    let href = 'http://127.0.0.1:4321/app';
     const notify = () => {
       if (!waiter || !persisted) return;
       const nonMatching = [
@@ -38,14 +39,33 @@ test('coordinatorTurnFailure waits for coordinator message persistence before re
       }
     };
 
+    const control = (testId) => {
+      const node = {
+        waitFor: async () => {},
+        innerText: async () =>
+          testId === 'run-trace-inspector'
+            ? 'Error model_error "Failed to fetch team settings"'
+            : '',
+        getAttribute: async () => 'true',
+        click: async () => {
+          if (testId === 'run-trace-link') {
+            events.push('trace-opened');
+            href = 'http://127.0.0.1:4321/app?trace=1&run=turn-1';
+          } else if (testId === 'chief-status-mark-button') {
+            events.push('trace-opened');
+            href = 'http://127.0.0.1:4321/app?trace=1';
+          }
+        },
+        first: () => node,
+      };
+      return node;
+    };
+
     return {
-      url: () => 'http://127.0.0.1:4321/app',
+      url: () => href,
       evaluate: async () => null,
       goto: async () => {},
-      getByTestId: () => ({
-        click: async () => {},
-        first: () => ({ click: async () => {} }),
-      }),
+      getByTestId: (testId) => control(testId),
       getByText: () => ({
         first: () => ({
           waitFor: async () => {
@@ -55,9 +75,20 @@ test('coordinatorTurnFailure waits for coordinator message persistence before re
           },
         }),
       }),
+      locator: () => ({
+        last: () => ({ locator: () => ({ first: () => control('run-trace-row') }) }),
+      }),
+      waitForURL: async (pattern) => {
+        assert.match(href, pattern);
+      },
       keyboard: {
         type: async () => {},
         press: async (key) => {
+          if (key === 'Escape') {
+            events.push('trace-closed');
+            href = 'http://127.0.0.1:4321/app';
+            return;
+          }
           assert.equal(key, 'Enter');
           timer = setTimeout(() => {
             events.push('post-resolved');
@@ -85,7 +116,14 @@ test('coordinatorTurnFailure waits for coordinator message persistence before re
       mode: 'remote-server',
       evidenceDir: '.',
     });
-    assert.deepEqual(events, ['post-resolved', 'reload-called']);
+    assert.deepEqual(events, [
+      'post-resolved',
+      'reload-called',
+      'trace-opened',
+      'trace-closed',
+      'trace-opened',
+      'trace-closed',
+    ]);
   } finally {
     if (timer) clearTimeout(timer);
   }
