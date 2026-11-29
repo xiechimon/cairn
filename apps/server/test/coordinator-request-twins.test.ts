@@ -80,7 +80,10 @@ async function githubProject(): Promise<string> {
   return ((await res.json()) as { id: string }).id;
 }
 
-function notices(): { message: string }[] {
+function notices(): {
+  message: string;
+  copy?: { key: string; vars: Record<string, string> };
+}[] {
   return H.s.db
     .select()
     .from(chiefMessage)
@@ -89,14 +92,36 @@ function notices(): { message: string }[] {
     .flatMap((r) => {
       if (typeof r.content !== 'string') return [];
       try {
-        const c = JSON.parse(r.content) as { kind?: unknown; message?: unknown };
-        return c.kind === CHIEF_NOTICE_KIND && typeof c.message === 'string'
-          ? [{ message: c.message }]
+        const c = JSON.parse(r.content) as {
+          kind?: unknown;
+          message?: unknown;
+          copy?: { key?: unknown; vars?: unknown };
+        };
+        if (c.kind !== CHIEF_NOTICE_KIND) return [];
+        const copy =
+          c.copy !== undefined &&
+          typeof c.copy.key === 'string' &&
+          c.copy.vars !== null &&
+          typeof c.copy.vars === 'object'
+            ? { key: c.copy.key, vars: c.copy.vars as Record<string, string> }
+            : undefined;
+        return typeof c.message === 'string'
+          ? [{ message: c.message, ...(copy ? { copy } : {}) }]
           : [];
       } catch {
         return [];
       }
     });
+}
+
+function twinNoticeOf(
+  earlier: string,
+  newer: string,
+): (notice: { copy?: { key: string; vars: Record<string, string> } }) => boolean {
+  return (notice) =>
+    notice.copy?.key === 'request_twin_notice' &&
+    (notice.copy.vars.earlier?.includes(earlier) ?? false) &&
+    (notice.copy.vars.new?.includes(newer) ?? false);
 }
 
 describe('one live card per covered request (#5386)', () => {
@@ -146,9 +171,7 @@ describe('one live card per covered request (#5386)', () => {
     })) as { id: string; continued?: { predecessors: { id: string }[] } };
     expect(row(first.id).supersededBy).toBe(continued.id);
     expect(continued.continued?.predecessors.map((p) => p.id)).toEqual([first.id]);
-    expect(
-      notices().some((n) => n.message.includes(first.id) && n.message.includes(continued.id)),
-    ).toBe(true);
+    expect(notices().some(twinNoticeOf(first.id, continued.id))).toBe(true);
     await expect(
       relay('create_todo', {
         projectId: H.projectId,
@@ -164,9 +187,7 @@ describe('one live card per covered request (#5386)', () => {
     H.s.db.update(todoTable).set({ phase: 'failed' }).where(eq(todoTable.id, first.id)).run();
     const continued = unstarted({ projectId: H.projectId, sourceTodoId: first.id });
     expect(row(first.id).supersededBy).toBe(continued.id);
-    expect(
-      notices().some((n) => n.message.includes(first.id) && n.message.includes(continued.id)),
-    ).toBe(true);
+    expect(notices().some(twinNoticeOf(first.id, continued.id))).toBe(true);
   });
 });
 

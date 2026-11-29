@@ -55,11 +55,7 @@ import {
   deliverableManifestFailure,
   publishDeliverables,
 } from './machine-deliverables.js';
-import {
-  announceMergeStepOutcome,
-  MERGE_LANDED_TEXT,
-  MERGE_UNCONFIRMED_TEXT,
-} from './merge-announcement.js';
+import { announceMergeStepOutcome } from './merge-announcement.js';
 import { assertPhaseTransition, canTransitionPhase } from './phase.js';
 import { planAutoConfirmation } from './plan-auto-confirm.js';
 import { finishScheduledStep } from './schedules.js';
@@ -519,10 +515,10 @@ function completeStepSettled(deps: BuildDeps, stepId: string, outcome: CompleteS
     announceMergeStepOutcome(deps, {
       stepId,
       buildId: buildRow.id,
-      text: MERGE_UNCONFIRMED_TEXT,
+      outcome: { kind: 'unconfirmed' },
     });
     return;
   }
   finishTodoDone(deps, todoRow.id, buildRow.id);
-  announceMergeStepOutcome(deps, { stepId, buildId: buildRow.id, text: MERGE_LANDED_TEXT });
+  announceMergeStepOutcome(deps, { stepId, buildId: buildRow.id, outcome: { kind: 'landed' } });
 }

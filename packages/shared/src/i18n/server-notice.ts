@@ -280,6 +280,30 @@ export const SERVER_TEXT = {
     zh: '模型 {provider} 额度或限流持续重试超过 60 秒且无可用备用模型，已暂停等待恢复。',
     en: 'Model {provider} has been rate-limited or out of quota for over 60 seconds and no fallback model is available; the run is paused until it recovers.',
   },
+  workspace_wait_notice: {
+    zh: '另一个对话正在使用这个工作区，这条消息在等它结束后再继续（最多 {seconds} 秒）。',
+    en: 'Another conversation is using this workspace. This message waits for it to finish (up to {seconds}s), then continues.',
+  },
+  request_twin_notice: {
+    zh: '{earlier} 已被 {new} 接替：它的请求改到了新卡片上。',
+    en: '{earlier} was replaced by {new}: its request moved to the new card.',
+  },
+  merge_landed_notice: {
+    zh: '任务「{task}」已合并：改动已并入默认分支。',
+    en: 'Task "{task}" is merged: the change is on the default branch.',
+  },
+  merge_unconfirmed_notice: {
+    zh: '任务「{task}」：合并步已完成；PR 的合并状态以 GitHub 对账结果为准，Cairn 读到合并后再记录。',
+    en: 'Task "{task}": the merge step finished; the PR merge state follows GitHub reconciliation, and Cairn records it once it reads the merge.',
+  },
+  merge_stopped_notice: {
+    zh: '任务「{task}」：合并没有完成，合并步被停止。',
+    en: 'Task "{task}": the merge did not finish because the merge step was stopped.',
+  },
+  merge_failed_notice: {
+    zh: '任务「{task}」：合并没有成功：{detail}',
+    en: 'Task "{task}": the merge did not succeed: {detail}',
+  },
 } as const satisfies Record<string, { zh: string; en: string }>;
 
 export type ServerTextKey = keyof typeof SERVER_TEXT;

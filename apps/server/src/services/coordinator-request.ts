@@ -512,8 +512,15 @@ export function createRequestTodo(
             role: 'system' as const,
             content: JSON.stringify({
               kind: CHIEF_NOTICE_KIND,
-              message: `${taskLink(record.id, record.title)} continues ${taskLink(row.id, row.title)}: the earlier card ${row.phase}, so its request was re-issued on a new card. The earlier card is superseded.`,
+              message: '',
               provenance: `request-twin:${row.id}`,
+              copy: {
+                key: 'request_twin_notice',
+                vars: {
+                  earlier: taskLink(row.id, row.title),
+                  new: taskLink(record.id, record.title),
+                },
+              },
             }),
             projectId: record.projectId,
             createdAt: nowMs(),

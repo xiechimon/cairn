@@ -1585,6 +1585,9 @@ export const EN: Record<string, string> = {
     'Try again. If the problem continues, copy the error below and contact support.',
   '未能识别具体原因。通常重试即可；持续出现时，点击「详情」查看原始错误。':
     'The exact cause was not recognized. A retry usually works; if it keeps happening, open Details for the original error.',
+  另一个对话占用了这个工作区: 'Another conversation held this workspace',
+  '这条消息等了 {seconds} 秒，工作区仍然被另一个对话占用。等它完成后重新发送这条消息即可。':
+    'This message waited {seconds}s and the workspace was still busy. Send it again once the other conversation finishes.',
   继续: 'Continue',
   '选 Coordinator 模型': 'Choose Coordinator model',
   '检查 {provider}': 'Check {provider}',

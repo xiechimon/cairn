@@ -146,7 +146,7 @@ export function applyStepFailure(
     announceMergeStepOutcome(deps, {
       stepId: stepRow.id,
       buildId: buildRow.id,
-      text: `合并没有成功：${errorMessage}`,
+      outcome: { kind: 'failed', detail: errorMessage },
     });
   if (
     noteDeliveredPlanResidual(

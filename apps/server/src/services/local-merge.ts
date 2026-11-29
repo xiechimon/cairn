@@ -163,7 +163,7 @@ export function applyLocalMergeReport(
     announceMergeStepOutcome(deps, {
       stepId: row.id,
       buildId: row.buildId,
-      text: `合并没有成功：${result.reason}`,
+      outcome: { kind: 'failed', detail: result.reason },
     });
   }
   deps.db

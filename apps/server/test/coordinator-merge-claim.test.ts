@@ -243,11 +243,18 @@ describe('the 06:32 premature merge claim', () => {
     await w.tool('merge_builds', { buildIds: [w.buildId] });
     announceMergeStepOutcome(
       { db: w.s.db, hub: w.s.hub, user: w.s.user, convHub: w.s.convHub } as never,
-      { stepId: w.mergeStep().id, buildId: w.buildId, text: '合并完成' },
+      { stepId: w.mergeStep().id, buildId: w.buildId, outcome: { kind: 'landed' } },
     );
-    const notice = w.chiefRows().find((row) => String(row.content).includes('合并完成'));
+    const notice = w.chiefRows().find((row) => String(row.content).includes('merge:'));
     expect(notice?.role).toBe('system');
-    expect(String(notice?.content)).toContain('修复项目设置保存按钮无效');
+    expect(JSON.parse(String(notice?.content))).toMatchObject({
+      kind: 'chief_notice',
+      message: '',
+      copy: {
+        key: 'merge_landed_notice',
+        vars: { task: '修复项目设置保存按钮无效' },
+      },
+    });
   });
 
   test('the live delta stream never shows a pending merge as done', async () => {

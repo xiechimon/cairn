@@ -178,7 +178,7 @@ export function applyStoppedStep(deps: BuildDeps, stepId: string): void {
     announceMergeStepOutcome(deps, {
       stepId,
       buildId: buildRow.id,
-      text: '合并没有完成：合并步被停止。',
+      outcome: { kind: 'stopped' },
     });
   db.update(build).set({ errorMessage: STOP_MESSAGE }).where(eq(build.id, buildRow.id)).run();
   const cancelledRow = db.select().from(build).where(eq(build.id, buildRow.id)).get();
@@ -298,7 +298,7 @@ export function stopStepKeepPhase(deps: BuildDeps, stepId: string): void {
     announceMergeStepOutcome(deps, {
       stepId,
       buildId: buildRow.id,
-      text: '合并没有完成：合并步被停止。',
+      outcome: { kind: 'stopped' },
     });
   db.update(build).set({ errorMessage: STOP_MESSAGE }).where(eq(build.id, buildRow.id)).run();
   const cancelledRow = db.select().from(build).where(eq(build.id, buildRow.id)).get();

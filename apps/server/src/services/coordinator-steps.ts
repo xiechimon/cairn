@@ -1,4 +1,10 @@
-import type { MachineDoneBody, ModelUsage, OtelObservation } from '@cairn/shared';
+import type {
+  MachineDoneBody,
+  ModelUsage,
+  OtelObservation,
+  StepFailureCode,
+  StepFailureDetail,
+} from '@cairn/shared';
 import {
   ACTIVE_STEP_STATUSES,
   CHIEF_TURN_ERROR_KIND,
@@ -575,6 +581,9 @@ export function finishCoordinatorTurn(
       ...(reportedSessionId !== undefined ? { sessionId: reportedSessionId } : {}),
       status:
         outcome.status === 'success' ? 'done' : outcome.status === 'stopped' ? 'stopped' : 'failed',
+      ...(outcome.status === 'failed' && outcome.failureCode !== undefined
+        ? { failureCode: outcome.failureCode }
+        : {}),
       finishedAt: nowMs(),
     })
     .where(eq(step.id, stepRow.id))
@@ -625,7 +634,10 @@ export function finishCoordinatorTurn(
         message: outcome.errorMessage?.trim()
           ? outcome.errorMessage
           : 'Coordinator turn failed without a reported reason',
-        ...turnErrorFacts(deps, stepRow),
+        ...turnErrorFacts(deps, stepRow, {
+          ...(outcome.failureCode !== undefined ? { code: outcome.failureCode } : {}),
+          ...(outcome.failureDetail !== undefined ? { detail: outcome.failureDetail } : {}),
+        }),
       }),
       createdAt: nowMs(),
     });
@@ -638,11 +650,22 @@ export function finishCoordinatorTurn(
   );
 }
 
-function turnErrorFacts(deps: MachineDeps, stepRow: StepRow) {
+function turnErrorFacts(
+  deps: MachineDeps,
+  stepRow: StepRow,
+  failure: { code?: StepFailureCode; detail?: StepFailureDetail } = {},
+) {
+  const code = stepRow.failureCode ?? failure.code;
   const elapsed =
     stepRow.claimedAt === null ? {} : { elapsedMs: Math.max(0, nowMs() - stepRow.claimedAt) };
+  const failureFacts = {
+    ...(code === undefined ? {} : { failureCode: code }),
+    ...(code === 'workspace_busy' && failure.detail?.timeoutMs !== undefined
+      ? { waitMs: failure.detail.timeoutMs }
+      : {}),
+  };
   const teamId = stepTeamId(deps, stepRow);
-  if (teamId === null) return elapsed;
+  if (teamId === null) return { ...elapsed, ...failureFacts };
   const projectId =
     deps.db
       .select({ projectId: chiefThread.projectId })
@@ -651,7 +674,7 @@ function turnErrorFacts(deps: MachineDeps, stepRow: StepRow) {
       .get()?.projectId ?? null;
   const profile = coordinatorProfile(deps.db, teamId, projectId);
   const ran = ranModel(profile, readQuota(deps.db, stepRow.id));
-  if (ran.provider === null) return elapsed;
+  if (ran.provider === null) return { ...elapsed, ...failureFacts };
   const row = deps.db
     .select({ id: provider.id, label: provider.label, models: provider.models })
     .from(provider)
@@ -660,6 +683,7 @@ function turnErrorFacts(deps: MachineDeps, stepRow: StepRow) {
   const modelId = ran.modelId ?? null;
   return {
     ...elapsed,
+    ...failureFacts,
     ...(row === undefined ? {} : { providerId: row.id }),
     provider: row?.label ?? ran.provider,
     ...(modelId === null

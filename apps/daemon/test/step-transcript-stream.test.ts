@@ -61,8 +61,12 @@ describe('StepTranscriptStream', () => {
         role: 'system',
         content: JSON.stringify({
           kind: 'chief_notice',
-          message: '另一个对话正在使用这个工作区，这条消息在等它结束后再继续（最多 60 秒）。',
+          message: '',
           provenance: 'workspace-wait',
+          copy: {
+            key: 'workspace_wait_notice',
+            vars: { seconds: '60' },
+          },
         }),
         createdAt: 100,
       },

@@ -62,14 +62,18 @@ export class StepTranscriptStream {
 
   async pushWorkspaceWait(waitMs: number): Promise<void> {
     const { client, stepId, transcript, log } = this.options;
-    const seconds = Math.max(1, Math.round(waitMs / 1000));
+    const seconds = String(Math.max(1, Math.round(waitMs / 1000)));
     const row = {
       id: this.nextMessageId(),
       role: 'system' as const,
       content: JSON.stringify({
         kind: CHIEF_NOTICE_KIND,
-        message: `另一个对话正在使用这个工作区，这条消息在等它结束后再继续（最多 ${seconds} 秒）。`,
+        message: '',
         provenance: 'workspace-wait',
+        copy: {
+          key: 'workspace_wait_notice',
+          vars: { seconds },
+        },
       }),
       createdAt: this.rowCreatedAt(),
     };

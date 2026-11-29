@@ -365,6 +365,7 @@ export const RETRY_REASON_CODES = [
   'server_error',
   'disk',
   'runner_disconnect',
+  'workspace_busy',
   'runtime_exited',
   'runtime_startup_timeout',
   'stream_timeout',
@@ -394,6 +395,7 @@ export const STEP_FAILURE_CODES = [
   'branch_divergence',
   'spend_limit',
   'runner_disconnect',
+  'workspace_busy',
   'unknown',
 ] as const;
 export type StepFailureCode = (typeof STEP_FAILURE_CODES)[number];
@@ -428,6 +430,7 @@ export const STEP_FAILURE_CLASS_BY_CODE: Readonly<Record<StepFailureCode, RetryF
   stream_timeout: 'transient',
   silent_no_op: 'transient',
   runner_disconnect: 'transient',
+  workspace_busy: 'transient',
   unknown: 'unknown',
 };
 

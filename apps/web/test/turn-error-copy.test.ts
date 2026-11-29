@@ -28,6 +28,26 @@ test.each(['zh', 'en'] as const)(
   },
 );
 
+test('a workspace-busy timeout names the conversation holding the workspace', () => {
+  expect(
+    turnErrorCopy(
+      {
+        message:
+          '另一个对话仍在使用这个工作区，等了 60 秒也没结束。等它结束后再发一次这条消息。',
+        failureCode: 'workspace_busy',
+        waitMs: 60_000,
+      },
+      false,
+    ),
+  ).toMatchObject({
+    kind: 'workspace-wait',
+    title: '另一个对话占用了这个工作区',
+    why: '这条消息等了 {seconds} 秒，工作区仍然被另一个对话占用。等它完成后重新发送这条消息即可。',
+    vars: { seconds: '60' },
+    actions: ['retry'],
+  });
+});
+
 test('a disk-full runner failure is explained as a machine problem with a retry', () => {
   expect(
     turnErrorCopy(

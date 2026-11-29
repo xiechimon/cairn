@@ -1835,12 +1835,13 @@ export interface TurnErrorCopy {
 }
 
 export function turnErrorCopy(error: TurnErrorFacts, onMac: boolean): TurnErrorCopy {
-  const kind = turnErrorKind(error.message);
+  const kind = turnErrorKind(error.message, error.failureCode);
   const named = error.provider !== undefined;
   const vars: Record<string, string> = {
     provider: error.provider ?? '',
     model: error.model ?? '',
     minutes: String(Math.round((error.elapsedMs ?? 0) / 60_000)),
+    seconds: String(Math.max(1, Math.round((error.waitMs ?? 60_000) / 1000))),
   };
   const copy = (title: string, why: string, actions: TurnFailureAction[]): TurnErrorCopy => ({
     kind,
@@ -1850,6 +1851,12 @@ export function turnErrorCopy(error: TurnErrorFacts, onMac: boolean): TurnErrorC
     actions,
   });
   switch (kind) {
+    case 'workspace-wait':
+      return copy(
+        '另一个对话占用了这个工作区',
+        '这条消息等了 {seconds} 秒，工作区仍然被另一个对话占用。等它完成后重新发送这条消息即可。',
+        ['retry'],
+      );
     case 'timeout':
       return copy(
         '模型响应超时',
@@ -2466,6 +2473,20 @@ function collectChiefStream(
       const notice = chiefNoticeContentSchema.safeParse(parsed);
       if (notice.success) {
         pendingTools = [];
+        if (notice.data.copy !== undefined) {
+          items.push({
+            kind: 'robot',
+            markdown: '',
+            plain: {
+              key: notice.data.copy.key,
+              vars: notice.data.copy.vars ?? {},
+            },
+            seconds: '',
+            id: m.id,
+            ...rowProject(m),
+          });
+          continue;
+        }
         const provenance = notice.data.provenance;
         const detailsTodoId =
           settleTurn && provenance.startsWith(WATCH_PROVENANCE_PREFIX)

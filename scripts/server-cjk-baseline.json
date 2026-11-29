@@ -155,9 +155,6 @@
   "apps/daemon/src/step-transcript-seed.ts": [
     "content: `图片未被模型读取：模型 ${seed.modelKey} 不支持图片输入，${seed.skippedNoVisionCount} 张图片已改用文字转录或本地文件交付`,"
   ],
-  "apps/daemon/src/step-transcript-stream.ts": [
-    "message: `另一个对话正在使用这个工作区，这条消息在等它结束后再继续（最多 ${seconds} 秒）。`,"
-  ],
   "apps/daemon/src/step-workspace.ts": [
     "content: `新会话轮未能回退工作区到分支头（${reason}）——上一轮未提交的改动可能带入本轮`,",
     "input.log.workspace('返工新会话：工作区回退到分支头');"
@@ -337,13 +334,10 @@
     "return '规划未产出方案';"
   ],
   "apps/server/src/services/build-step-failure.ts": [
-    "rawErrorMessage.trim() === '' ? `${stepRow.kind} 步异常结束，未上报原因` : rawErrorMessage;",
-    "text: `合并没有成功：${errorMessage}`,"
+    "rawErrorMessage.trim() === '' ? `${stepRow.kind} 步异常结束，未上报原因` : rawErrorMessage;"
   ],
   "apps/server/src/services/build-stop.ts": [
-    "'no active step on this build (stop 只对运行中的任务生效)',",
-    "text: '合并没有完成：合并步被停止。',",
-    "text: '合并没有完成：合并步被停止。',"
+    "'no active step on this build (stop 只对运行中的任务生效)',"
   ],
   "apps/server/src/services/build-undelivered.ts": [
     "'(?:不要|别|无需|不需要|不用|切勿|禁止|不得|不)(?:去)?(?:修改|改动|更改|编辑|写入|新建|创建|改|动)(?:任何)?(?:文件|代码|仓库|源码)',",
@@ -545,7 +539,6 @@
     "lines.push('', '对方发来的附件（用 attachment 工具打开 attachment= 的 id）：');",
     "msg.text === '' ? '（这条消息没有文字，只有下面的附件。）' : msg.text,"
   ],
-  "apps/server/src/services/local-merge.ts": ["text: `合并没有成功：${result.reason}`,"],
   "apps/server/src/services/machine-claim-payload.ts": [
     "memories: memories.map((m) => `- ${m.title}：${m.content}`),"
   ],
@@ -611,11 +604,6 @@
     "[`（记忆文件：${before.title}）`, `（记忆文件：${after.title}）`],",
     "`- ${fact.title.replace(/[\\r\\n]+/g, ' ')}：${fact.content}${fact.fileId === null ? '' : `（记忆文件：${(fact.fileName ?? fact.title).replace(/[\\r\\n]+/g, ' ')}）`}`,",
     "const pointer = `（记忆文件：${file.title.replace(/[\\r\\n]+/g, ' ')}）`;"
-  ],
-  "apps/server/src/services/merge-announcement.ts": [
-    "'合并步已完成；PR 的合并状态以 GitHub 对账结果为准，cairn 读到合并后再记录。';",
-    "export const MERGE_LANDED_TEXT = '合并完成：改动已并入默认分支。';",
-    "message: `任务「${todoRow.title}」：${input.text}`,"
   ],
   "apps/server/src/services/model-catalog.ts": ["doubao: '豆包',"],
   "apps/server/src/services/model-fallback.ts": [

@@ -16,6 +16,7 @@ export const TURN_ERROR_KINDS = [
   'model',
   'quota',
   'busy',
+  'workspace-wait',
   'timeout',
   'provider',
   'disk',
@@ -46,7 +47,8 @@ const RULES: readonly [TurnErrorKind, Pick<RegExp, 'test'>][] = [
   ['provider', /\bmodel_error\b|\b[45]\d\d\b/],
 ];
 
-export function turnErrorKind(message: string): TurnErrorKind {
+export function turnErrorKind(message: string, failureCode?: string | null): TurnErrorKind {
+  if (failureCode === 'workspace_busy') return 'workspace-wait';
   for (const [kind, re] of RULES) if (re.test(message)) return kind;
   return 'unknown';
 }

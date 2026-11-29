@@ -58,6 +58,34 @@ describe('stall-monitor web mappers', () => {
     });
   });
 
+  test('a chief notice copy renders through the localized key', () => {
+    const items = mapChiefStream([
+      {
+        id: 'workspace-wait-1',
+        role: 'system' as const,
+        content: JSON.stringify({
+          kind: CHIEF_NOTICE_KIND,
+          message: '',
+          provenance: 'workspace-wait',
+          copy: {
+            key: 'workspace_wait_notice',
+            vars: { seconds: '60' },
+          },
+        }),
+        createdAt: 1,
+        projectId: null,
+      },
+    ]);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      kind: 'robot',
+      plain: {
+        key: 'workspace_wait_notice',
+        vars: { seconds: '60' },
+      },
+    });
+  });
+
   test('legacy worker text and CHIEF_NOTICE_KIND rows still render', () => {
     const legacyWorker = workerTranscript(
       '步骤已有一段时间无新工具调用或输出，已自动停止旧会话并新建会话重试一次。',

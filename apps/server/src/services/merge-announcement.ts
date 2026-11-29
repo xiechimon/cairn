@@ -6,9 +6,11 @@ import { nowMs } from '../lib/ids.js';
 import { chiefRowOf, existingCoordinatorThread } from './chief-rows.js';
 import type { ConversationStreamHub } from './events.js';
 
-export const MERGE_LANDED_TEXT = '合并完成：改动已并入默认分支。';
-export const MERGE_UNCONFIRMED_TEXT =
-  '合并步已完成；PR 的合并状态以 GitHub 对账结果为准，cairn 读到合并后再记录。';
+export type MergeAnnouncement =
+  | { kind: 'landed' }
+  | { kind: 'unconfirmed' }
+  | { kind: 'stopped' }
+  | { kind: 'failed'; detail: string };
 
 type AnnounceDeps = {
   db: Db;
@@ -16,9 +18,25 @@ type AnnounceDeps = {
   convHub?: ConversationStreamHub | undefined;
 };
 
+export function mergeAnnouncementCopy(
+  task: string,
+  outcome: MergeAnnouncement,
+): { key: string; vars: Record<string, string> } {
+  switch (outcome.kind) {
+    case 'landed':
+      return { key: 'merge_landed_notice', vars: { task } };
+    case 'unconfirmed':
+      return { key: 'merge_unconfirmed_notice', vars: { task } };
+    case 'stopped':
+      return { key: 'merge_stopped_notice', vars: { task } };
+    case 'failed':
+      return { key: 'merge_failed_notice', vars: { task, detail: outcome.detail } };
+  }
+}
+
 export function announceMergeStepOutcome(
   deps: AnnounceDeps,
-  input: { stepId: string; buildId: string; text: string },
+  input: { stepId: string; buildId: string; outcome: MergeAnnouncement },
 ): void {
   const buildRow = deps.db.select().from(build).where(eq(build.id, input.buildId)).get();
   if (!buildRow) return;
@@ -34,8 +52,9 @@ export function announceMergeStepOutcome(
     role: 'system' as const,
     content: JSON.stringify({
       kind: CHIEF_NOTICE_KIND,
-      message: `任务「${todoRow.title}」：${input.text}`,
+      message: '',
       provenance: `merge:${todoRow.id}`,
+      copy: mergeAnnouncementCopy(todoRow.title, input.outcome),
     }),
     projectId: todoRow.projectId,
     createdAt: nowMs(),

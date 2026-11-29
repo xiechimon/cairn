@@ -18,7 +18,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { createAcpBackend } from '../src/backend/acp.js';
 import { computeAcpToolsDigest } from '../src/backend/acp-tools.js';
-import { SessionNotResumableError } from '../src/backend/errors.js';
+import { SessionNotResumableError, StepFailureError } from '../src/backend/errors.js';
 import { clearCredentials, pushCredential } from '../src/credentials.js';
 import { StepJournal, TranscriptBuffer } from '../src/journal.js';
 import { STEP_TREE_ENV } from '../src/process-tree.js';
@@ -2144,12 +2144,19 @@ describe('warm Antigravity Coordinator session pool', () => {
     await waitForHolding(logFile);
 
     const waits: number[] = [];
-    await expect(
-      backend.createSession({
+    const failure = await backend
+      .createSession({
         ...baseChiefOpts(dir, { prompt: 'second' }),
         onWorkspaceWait: (notice: { waitMs: number }) => waits.push(notice.waitMs),
-      } as SessionOpts),
-    ).rejects.toThrow(/另一个对话仍在使用这个工作区/);
+      } as SessionOpts)
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(failure).toBeInstanceOf(StepFailureError);
+    expect((failure as StepFailureError).failureCode).toBe('workspace_busy');
+    expect((failure as StepFailureError).failureDetail).toEqual({ timeoutMs: 400 });
+    expect(String((failure as Error).message)).toMatch(/另一个对话仍在使用这个工作区/);
     expect(waits).toEqual([400]);
 
     writeFileSync(release, 'go');

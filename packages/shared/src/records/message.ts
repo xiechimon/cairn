@@ -99,6 +99,8 @@ export const chiefTurnErrorContentSchema = z.object({
   provider: z.string().optional(),
   model: z.string().optional(),
   elapsedMs: z.number().nonnegative().optional(),
+  failureCode: z.string().optional(),
+  waitMs: z.number().int().positive().optional(),
 });
 export type ChiefTurnErrorContent = z.infer<typeof chiefTurnErrorContentSchema>;
 
@@ -326,6 +328,12 @@ export const chiefNoticeContentSchema = z.object({
   message: z.string(),
   provenance: provenanceSchema,
   report: reportRefSchema.optional(),
+  copy: z
+    .object({
+      key: z.string().min(1),
+      vars: z.record(z.string(), z.string()).optional(),
+    })
+    .optional(),
   runtimeUpdate: z
     .object({
       task: z.string(),

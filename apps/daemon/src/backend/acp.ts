@@ -1249,8 +1249,10 @@ class AcpBackend implements AgentBackend {
         const deadline = Date.now() + waitMs;
         while (existingCwdOwner !== undefined && cwdOwnerIsRunning(existingCwdOwner)) {
           if (Date.now() >= deadline) {
-            throw new Error(
+            throw new StepFailureError(
               `另一个对话仍在使用这个工作区，等了 ${Math.round(waitMs / 1000)} 秒也没结束。等它结束后再发一次这条消息。`,
+              'workspace_busy',
+              { timeoutMs: waitMs },
             );
           }
           await delay(CWD_OWNER_POLL_MS, false, { ref: false });
