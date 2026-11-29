@@ -14,7 +14,7 @@ type ContextMenuTarget = Pick<
 
 export interface ContextMenuActions {
   copyImage: (x: number, y: number) => void;
-  saveImage: (url: string) => void;
+  saveMedia: (url: string) => void;
   copyText: (text: string) => void;
   lookUp: () => void;
 }
@@ -28,6 +28,8 @@ const LABELS = {
     copyImage: '拷贝图像',
     saveImage: '将图像存储为…',
     copyImageAddress: '拷贝图像地址',
+    saveVideo: '将视频存储为…',
+    copyVideoAddress: '拷贝视频地址',
     copyLink: '拷贝链接',
     lookUp: (text: string) => `查询“${text}”`,
   },
@@ -39,6 +41,8 @@ const LABELS = {
     copyImage: 'Copy Image',
     saveImage: 'Save Image As…',
     copyImageAddress: 'Copy Image Address',
+    saveVideo: 'Save Video As…',
+    copyVideoAddress: 'Copy Video Address',
     copyLink: 'Copy Link',
     lookUp: (text: string) => `Look Up “${text}”`,
   },
@@ -64,10 +68,19 @@ export function contextMenuTemplate(
   if (target.mediaType === 'image' && target.srcURL !== '') {
     groups.push([
       { label: label.copyImage, click: () => actions.copyImage(target.x, target.y) },
-      { label: label.saveImage, click: () => actions.saveImage(target.srcURL) },
+      { label: label.saveImage, click: () => actions.saveMedia(target.srcURL) },
       ...(target.srcURL.startsWith('data:')
         ? []
         : [{ label: label.copyImageAddress, click: () => actions.copyText(target.srcURL) }]),
+    ]);
+  }
+
+  if (target.mediaType === 'video' && target.srcURL !== '') {
+    groups.push([
+      { label: label.saveVideo, click: () => actions.saveMedia(target.srcURL) },
+      ...(target.srcURL.startsWith('data:')
+        ? []
+        : [{ label: label.copyVideoAddress, click: () => actions.copyText(target.srcURL) }]),
     ]);
   }
 
@@ -88,6 +101,10 @@ export function contextMenuTemplate(
 
   if (selection !== '' && platform === 'darwin') {
     groups.push([{ label: label.lookUp(preview(selection)), click: actions.lookUp }]);
+  }
+
+  if (groups.length === 0) {
+    groups.push([{ role: 'selectAll', label: label.selectAll }]);
   }
 
   return groups.flatMap((group, index) =>
@@ -113,7 +130,7 @@ export function installContextMenu(
         if (contents.isDestroyed()) return;
         const template = contextMenuTemplate(params, locale(lang), {
           copyImage: (x, y) => contents.copyImageAt(x, y),
-          saveImage: (url) => contents.downloadURL(url),
+          saveMedia: (url) => contents.downloadURL(url),
           copyText: (text) => electron.clipboard.writeText(text),
           lookUp: () => contents.showDefinitionForSelection(),
         });

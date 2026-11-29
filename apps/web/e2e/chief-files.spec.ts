@@ -206,6 +206,28 @@ test('images, video and documents open as tabs in one artifact panel beside the 
   await expect(tiles).toHaveCount(3);
   await expect(tiles.nth(2).locator('[data-file-icon="word"]').first()).toBeVisible();
   await expect(tiles.nth(2).getByTestId('attachment-tile-preview')).toContainText('第一阶段计划');
+  for (const [index, tag] of [
+    [0, 'IMG'],
+    [1, 'VIDEO'],
+  ] as const) {
+    const box = await tiles.nth(index).boundingBox();
+    expect(box).not.toBeNull();
+    const hit = await page.evaluate(
+      ({ x, y }) => {
+        const element = document.elementFromPoint(x, y);
+        const menu = new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: x,
+          clientY: y,
+        });
+        const allowed = element?.dispatchEvent(menu) ?? true;
+        return { tag: element?.tagName ?? '', allowed };
+      },
+      { x: (box?.x ?? 0) + (box?.width ?? 0) / 2, y: (box?.y ?? 0) + (box?.height ?? 0) / 2 },
+    );
+    expect(hit).toEqual({ tag, allowed: true });
+  }
   await tiles.nth(0).getByRole('button', { name: 'shot.png', exact: true }).click();
   const panel = page.getByTestId('artifact-panel');
   const selected = panel.locator('[data-testid="artifact-tab"][data-active]');

@@ -20,7 +20,7 @@ function labelsFor(target, lang, actions = {}) {
     desktopLocale(lang),
     {
       copyImage: () => {},
-      saveImage: () => {},
+      saveMedia: () => {},
       copyText: () => {},
       lookUp: () => {},
       ...actions,
@@ -47,7 +47,7 @@ test('right-clicking an image in a linked chat preview offers copy and save in t
   ]);
   const template = contextMenuTemplate({ ...NONE, ...target }, 'en', {
     copyImage: (x, y) => copied.push([x, y]),
-    saveImage: (url) => saved.push(url),
+    saveMedia: (url) => saved.push(url),
     copyText: () => {},
     lookUp: () => {},
   });
@@ -57,7 +57,32 @@ test('right-clicking an image in a linked chat preview offers copy and save in t
   assert.deepEqual(saved, ['https://example.com/a.png']);
 });
 
-test('selected text offers copy and look up; a text field offers cut, copy and paste; nothing else stays silent', () => {
+test('right-clicking an image with no link offers copy, save and the image address', () => {
+  assert.deepEqual(
+    labelsFor({ mediaType: 'image', srcURL: '/api/attachments/att-shot' }, 'zh-CN'),
+    ['拷贝图像', '将图像存储为…', '拷贝图像地址'],
+  );
+  assert.deepEqual(labelsFor({ mediaType: 'image', srcURL: 'data:image/png;base64,AA' }, 'en'), [
+    'Copy Image',
+    'Save Image As…',
+  ]);
+});
+
+test('right-clicking a video offers save and copy address but not copy image', () => {
+  const saved = [];
+  const target = { mediaType: 'video', srcURL: 'https://example.com/a.mp4' };
+  assert.deepEqual(labelsFor(target, 'zh-CN'), ['将视频存储为…', '拷贝视频地址']);
+  const template = contextMenuTemplate({ ...NONE, ...target }, 'en', {
+    copyImage: () => {},
+    saveMedia: (url) => saved.push(url),
+    copyText: () => {},
+    lookUp: () => {},
+  });
+  template[0].click();
+  assert.deepEqual(saved, ['https://example.com/a.mp4']);
+});
+
+test('selected text offers copy and look up; a text field offers cut, copy and paste', () => {
   assert.deepEqual(labelsFor({ selectionText: '  task  report ' }, 'en'), [
     'Copy',
     'separator',
@@ -73,5 +98,8 @@ test('selected text offers copy and look up; a text field offers cut, copy and p
     ),
     ['剪切', '拷贝', '粘贴', '全选'],
   );
-  assert.deepEqual(labelsFor({}, 'zh-CN'), []);
+});
+
+test('a right-click that hits nothing actionable still opens a menu', () => {
+  assert.deepEqual(labelsFor({}, 'zh-CN'), ['全选']);
 });

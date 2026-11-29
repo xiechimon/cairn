@@ -1,6 +1,6 @@
 import { cn } from 'cn';
 import { Play, X } from 'lucide-react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { useI18n } from '../i18n/provider.js';
 import { FileGlyph } from './file-glyph.js';
 import { IconTooltip } from './icon-tooltip.js';
@@ -26,7 +26,10 @@ const PILL_CLS =
   'mt-auto w-fit max-w-full truncate rounded-full px-1.5 text-caption leading-4 font-normal';
 
 const TRIGGER_CLS =
-  'cursor-pointer rounded-(--radius-tile) focus-visible:ring-2 focus-visible:ring-(--focus-ring)';
+  'absolute inset-0 cursor-pointer rounded-(--radius-tile) focus-visible:ring-2 focus-visible:ring-(--focus-ring)';
+
+const MEDIA_TRIGGER_CLS =
+  'relative block size-full cursor-pointer overflow-hidden rounded-(--radius-tile) focus-visible:ring-2 focus-visible:ring-(--focus-ring)';
 
 export function ComposerAttachmentTile({
   name,
@@ -51,23 +54,57 @@ export function ComposerAttachmentTile({
     event.preventDefault();
     onRemove();
   };
-  const trigger =
+  const trigger = (className: string, children: ReactNode = null) =>
     onPreview !== undefined ? (
       <AttachmentTrigger
         aria-label={name}
         title={name}
-        className={TRIGGER_CLS}
+        className={className}
         onClick={onPreview}
         onKeyDown={removeOnKey}
-      />
+      >
+        {children}
+      </AttachmentTrigger>
     ) : href !== undefined ? (
       <AttachmentTrigger
         aria-label={name}
         title={name}
         render={<a href={href} target="_blank" rel="noopener noreferrer" />}
-        className={TRIGGER_CLS}
+        className={className}
         onKeyDown={removeOnKey}
+      >
+        {children}
+      </AttachmentTrigger>
+    ) : null;
+  const hasTrigger = onPreview !== undefined || href !== undefined;
+  const media =
+    imageSrc !== undefined ? (
+      <img
+        src={imageSrc}
+        alt={name}
+        className={cn('size-full rounded-(--radius-tile) object-cover', uploading && 'opacity-60')}
       />
+    ) : videoSrc !== undefined && !uploading && !failed ? (
+      <>
+        <video
+          data-testid="attachment-tile-video"
+          src={`${videoSrc}#t=0.1`}
+          muted
+          playsInline
+          preload="metadata"
+          tabIndex={-1}
+          aria-hidden
+          className="size-full rounded-(--radius-tile) bg-(--surface-tertiary) object-cover"
+        >
+          <track kind="captions" />
+        </video>
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 m-auto flex size-9 items-center justify-center rounded-full bg-(--lightbox-scrim) text-(--lightbox-ink)"
+        >
+          <Play className="size-4 fill-current" />
+        </span>
+      </>
     ) : null;
   const removeLabel = t('移除附件：{name}', { name });
   return (
@@ -75,43 +112,15 @@ export function ComposerAttachmentTile({
       data-testid={testId}
       data-state={state}
       data-slot="attachment-tile"
-      title={trigger === null ? name : undefined}
+      title={hasTrigger ? undefined : name}
       className={cn(
         'group/tile relative size-30.5 flex-none rounded-(--radius-tile) bg-background',
         uploading && 'animate-pulse bg-(--surface-tertiary) motion-reduce:animate-none',
         interactive && !uploading && 'hover:bg-(--surface-tertiary)',
       )}
     >
-      {imageSrc !== undefined ? (
-        <img
-          src={imageSrc}
-          alt={name}
-          className={cn(
-            'size-full rounded-(--radius-tile) object-cover',
-            uploading && 'opacity-60',
-          )}
-        />
-      ) : videoSrc !== undefined && !uploading && !failed ? (
-        <>
-          <video
-            data-testid="attachment-tile-video"
-            src={`${videoSrc}#t=0.1`}
-            muted
-            playsInline
-            preload="metadata"
-            tabIndex={-1}
-            aria-hidden
-            className="pointer-events-none size-full rounded-(--radius-tile) bg-(--surface-tertiary) object-cover"
-          >
-            <track kind="captions" />
-          </video>
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-0 m-auto flex size-9 items-center justify-center rounded-full bg-(--lightbox-scrim) text-(--lightbox-ink)"
-          >
-            <Play className="size-4 fill-current" />
-          </span>
-        </>
+      {media !== null ? (
+        (trigger(MEDIA_TRIGGER_CLS, media) ?? media)
       ) : (
         <div className="flex size-full min-w-0 flex-col">
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden px-2.5 pt-2.5">
@@ -172,7 +181,7 @@ export function ComposerAttachmentTile({
               : 'inset-ring-border',
         )}
       />
-      {trigger}
+      {media === null && trigger(TRIGGER_CLS)}
       {onRemove !== undefined && (
         <IconTooltip
           label={removeLabel}

@@ -1,6 +1,6 @@
 {
   "frozenFrom": {
-    "sha": "ccade47ba4b89c0d8a8b7fc9833cbda13d435ffe",
+    "sha": "ebcd26850d98523fd2b70e24baa00870f56a9211",
     "date": "2026-11-29"
   },
   "scope": "apps/web/src/components/ui (#989, map #980). kind registry = shadcn base-nova registry item (upstreamItem names it; status pristine = hash must equal the vendored snapshot in scripts/ui-upstream-snapshots.json, deviated = registered divergence with reason). kind adapter = local composition over registry items or a repo-specific primitive (reason required). hash = sha256 over the comment-stripped, line-normalized file content (scripts/ui-normalize.mjs); comment-only edits do not move it, code edits always do. Scope is exactly this directory — domain-directory skins are ui-debt-gate/ui-drift-gate territory.",
@@ -24,8 +24,9 @@
     "attachment.tsx": {
       "kind": "registry",
       "upstreamItem": "attachment",
-      "status": "pristine",
-      "hash": "33d34435ad9af4e1a078d200fea6ffbbd96673c9c269a01b38ea5597295af64f"
+      "status": "deviated",
+      "hash": "fad0fd98b0e925ee94d485b3f405d23d47e949f0d54d9b41829c0389073b425d",
+      "reason": "AttachmentTrigger carries only the shared trigger styling: the covering variant's absolute inset-0 and the media variant's relative block size-full live at the tile call site, so an image or video attachment is itself the element under the pointer and the native right-click menu sees it as media instead of an empty overlay button."
     },
     "avatar.tsx": {
       "kind": "registry",
