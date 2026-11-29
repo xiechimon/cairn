@@ -17,7 +17,7 @@ node scripts/ops/agent-passage.mjs browser-session --target prod --page /app --o
 
 `browser-session` refuses to open a page unless `GET /api/auth/session` returns 204 with the issued cookie. That check is the difference between an authenticated page and a device-pairing popup on the owner's screen.
 
-Both commands run headless Chromium and Node on the mini through `ssh -o BatchMode=yes macmini` (or locally when `CAIRN_PROD_LOCAL=1` or the hostname is `macmini`), using `~/cairn-runner/apps/web` for the Playwright package. `AGENT_PASSAGE_PROD_SSH_HOST`, `AGENT_PASSAGE_PROD_PORT`, `AGENT_PASSAGE_PROD_APP_DIR` and `AGENT_PASSAGE_PROD_TOKEN_FILE` override the defaults.
+Both commands run headless Chromium and Node on the mini through `ssh -o BatchMode=yes macmini` (or locally when `AGENT_PASSAGE_PROD_LOCAL=1` or the hostname is `macmini`), using `~/cairn-runner/apps/web` for the Playwright package. `AGENT_PASSAGE_SSH_HOST`, `AGENT_PASSAGE_PROD_PORT`, `AGENT_PASSAGE_PROD_APP_DIR` and `AGENT_PASSAGE_PROD_TOKEN_FILE` override the defaults.
 
 ## Never read the token file
 

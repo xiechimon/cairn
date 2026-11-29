@@ -364,7 +364,9 @@ export function evaluateDeployAlignment({
       }
     }
 
-    const runnerMatches = Boolean(hasDeploySha && runnerSha && runnerSha === deploySha);
+    const runnerMatches = Boolean(
+      hasDeploySha && runnerSha && (runnerSha === deploySha || isAncestor(deploySha, runnerSha)),
+    );
     checks.push({
       id: 'runner-sha-match',
       ok: runnerMatches,
@@ -372,7 +374,7 @@ export function evaluateDeployAlignment({
     });
     if (!runnerMatches) {
       errors.push(
-        `cairn-runner HEAD (${runnerSha ?? 'missing'}) does not match deployed SHA (${deploySha ?? 'missing'})`,
+        `cairn-runner HEAD (${runnerSha ?? 'missing'}) does not contain deployed SHA (${deploySha ?? 'missing'})`,
       );
     }
   }

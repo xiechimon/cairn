@@ -194,7 +194,7 @@ test('assertSafeOutDir blocks docs/verify and allows external directories', () =
   assert.equal(allowed, join(fakeRepo, 'docs', 'verify-notes', 'run1'));
 });
 
-test('evaluateDeployAlignment catches runner SHA mismatch and non-ancestor expect-sha', () => {
+test('evaluateDeployAlignment accepts a runner ahead of the server and rejects a stale or unrelated runner', () => {
   const healthy = evaluateDeployAlignment({
     target: 'prod',
     expectSha: '111111111111',
@@ -206,6 +206,34 @@ test('evaluateDeployAlignment catches runner SHA mismatch and non-ancestor expec
   });
   assert.equal(healthy.ok, true);
 
+  const runnerAhead = evaluateDeployAlignment({
+    target: 'prod',
+    expectSha: '111111111111',
+    deploySha: '222222222222',
+    deployRecordSha: '222222222222',
+    versionCommit: '2222222',
+    runnerSha: '333333333333',
+    isAncestor: (anc, desc) =>
+      (anc === '111111111111' && desc === '222222222222') ||
+      (anc === '222222222222' && desc === '333333333333'),
+  });
+  assert.equal(runnerAhead.ok, true);
+
+  const runnerBehind = evaluateDeployAlignment({
+    target: 'prod',
+    expectSha: '111111111111',
+    deploySha: '222222222222',
+    deployRecordSha: '222222222222',
+    versionCommit: '2222222',
+    runnerSha: '111111111111',
+    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
+  });
+  assert.equal(runnerBehind.ok, false);
+  assert.match(
+    runnerBehind.errors.join('\n'),
+    /cairn-runner HEAD .* does not contain deployed SHA/,
+  );
+
   const runnerMismatch = evaluateDeployAlignment({
     target: 'prod',
     expectSha: '111111111111',
@@ -213,12 +241,12 @@ test('evaluateDeployAlignment catches runner SHA mismatch and non-ancestor expec
     deployRecordSha: '222222222222',
     versionCommit: '2222222',
     runnerSha: '999999999999',
-    isAncestor: () => true,
+    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
   });
   assert.equal(runnerMismatch.ok, false);
   assert.match(
     runnerMismatch.errors.join('\n'),
-    /cairn-runner HEAD .* does not match deployed SHA/,
+    /cairn-runner HEAD .* does not contain deployed SHA/,
   );
 
   const badAncestor = evaluateDeployAlignment({
@@ -477,6 +505,7 @@ function createMockClient({
   failureCode = null,
   errorMessage = null,
   stepMachineId = 'machine-1',
+  ancestorResult = true,
 } = {}) {
   const calls = [];
   let deletedTodo = false;
@@ -765,7 +794,7 @@ function createMockClient({
       };
     },
     isAncestor() {
-      return true;
+      return ancestorResult;
     },
     async cleanup() {},
   };
@@ -848,6 +877,7 @@ test('runCli top-journeys triggers diagnose when Coordinator loses tools or runn
     target: 'prod',
     deploySha: '1111222233334444',
     runnerSha: '9999888877776666',
+    ancestorResult: false,
   });
   const res2 = await runCli(['health', '--target', 'prod'], {
     createClient: async () => shaMismatchClient,
