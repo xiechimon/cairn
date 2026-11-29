@@ -6,7 +6,15 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { chiefMessage, chiefThread, project, routingRule, step, team } from '../src/db/schema.js';
+import {
+  chiefMessage,
+  chiefThread,
+  coordinatorInput,
+  project,
+  routingRule,
+  step,
+  team,
+} from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
@@ -17,6 +25,7 @@ import {
   enqueueChiefStep,
   postThreadReport,
   sendChiefMessage,
+  sendChiefMessageFromComposer,
 } from '../src/services/chief.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
 import { readQuota } from '../src/services/step-groups/quota.js';
@@ -795,5 +804,49 @@ describe('Coordinator project channels (docs/design/coordinator-project-channels
     } finally {
       s.dispose();
     }
+  });
+});
+
+describe('a message sent while the channel greeting runs', () => {
+  test('stays its own queued turn instead of being steered into the greeting', async () => {
+    const channel = await openChannel();
+    const greeting = stepsOf(channel.body.id)[0]!;
+    H.s.db
+      .update(step)
+      .set({ status: 'claimed', claimedAt: Date.now() })
+      .where(eq(step.id, greeting.id))
+      .run();
+
+    const sent = sendChiefMessageFromComposer(deps(), H.teamId, {
+      threadId: channel.body.id,
+      content: '下午三点提醒我开会',
+    });
+    const messageId = sent.result.message.id;
+
+    const awaiting = H.s.db.select().from(step).where(eq(step.id, messageId)).get()!;
+    expect(awaiting.status).toBe('pending');
+    expect(awaiting.holdReason ?? null).toBeNull();
+    expect(awaiting.ownerMessageIds).toEqual([messageId]);
+
+    const delivery = H.s.db
+      .select({ delivery: chiefMessage.delivery })
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, messageId))
+      .get();
+    expect(delivery?.delivery).not.toBe('steer');
+    expect(
+      H.s.db
+        .select()
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, channel.body.id))
+        .all(),
+    ).toEqual([]);
+
+    const greetingOwners = H.s.db
+      .select({ owners: step.ownerMessageIds })
+      .from(step)
+      .where(eq(step.id, greeting.id))
+      .get();
+    expect(greetingOwners?.owners ?? []).toEqual([]);
   });
 });

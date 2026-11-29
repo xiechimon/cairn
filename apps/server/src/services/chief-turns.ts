@@ -6,6 +6,7 @@ import {
   type ChiefPendingMessage,
   type ChiefTurnStoppedContent,
   type ChiefWaitingRerun,
+  isChannelGreetingPrompt,
   isChiefSideThreadId,
   NOTHING_TO_STOP,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
@@ -487,6 +488,7 @@ export function steerChiefMessage(
   const waiting = waitingStepOf(deps.db, threadId, messageId);
   const running = liveChiefSteps(deps.db, threadId).find((row) => row.status === 'claimed');
   if (running === undefined) return { steered: false };
+  if (isChannelGreetingPrompt(running.prompt)) return { steered: false };
   if (STEER_HOLDS.includes(waiting.holdReason ?? '')) return { steered: true };
   const content = steerContent(deps.db, thread, running, waiting);
   const steered = steerWaitingChiefStep(deps, {
