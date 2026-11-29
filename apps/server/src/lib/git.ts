@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { realpathSync, rmSync } from 'node:fs';
+import { appendFileSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   GitCgiRequest,
@@ -378,43 +378,62 @@ export async function fileHistory(
     });
 }
 
+async function seedInitialCommit(dir: string, message: string): Promise<string> {
+  const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+  const env: NodeJS.ProcessEnv = {
+    GIT_AUTHOR_NAME: 'cairn-git',
+    GIT_AUTHOR_EMAIL: 'git@localhost',
+    GIT_COMMITTER_NAME: 'cairn-git',
+    GIT_COMMITTER_EMAIL: 'git@localhost',
+  };
+  const ct = await runGit(['commit-tree', emptyTree, '-m', message], {
+    cwd: dir,
+    env,
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  if (ct.code !== 0) throw new Error(`git commit-tree failed: ${ct.stderr}`);
+  const sha = ct.stdout.toString('utf8').trim();
+  const up = await runGit(['update-ref', `refs/heads/${DEFAULT_HEAD_BRANCH}`, sha], {
+    cwd: dir,
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  if (up.code !== 0) throw new Error(`git update-ref failed: ${up.stderr}`);
+  return sha;
+}
+
 export const systemGitOps: GitOps = {
-  async initBareRepo(dir) {
+  async initBareRepo(dir, initialCommitMessage) {
     const init = await runGit(['init', '--bare', dir], { timeoutMs: META_TIMEOUT_MS });
     if (init.code !== 0) throw new Error(`git init --bare failed: ${init.stderr}`);
-    const steps: string[][] = [
-      ['symbolic-ref', 'HEAD', `refs/heads/${DEFAULT_HEAD_BRANCH}`],
-      ['config', 'http.receivepack', 'true'],
-      ['config', 'http.uploadpack', 'true'],
-      ['config', 'transfer.hideRefs', REPLACE_REFS_PREFIX],
-    ];
-    for (const args of steps) {
-      const r = await runGit(args, { cwd: dir, timeoutMs: META_TIMEOUT_MS });
-      if (r.code !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr}`);
-    }
+    appendFileSync(
+      join(dir, 'config'),
+      [
+        '',
+        '[http]',
+        '\treceivepack = true',
+        '\tuploadpack = true',
+        '[transfer]',
+        `\thideRefs = ${REPLACE_REFS_PREFIX}`,
+        '',
+      ].join('\n'),
+    );
+    const head = runGit(['symbolic-ref', 'HEAD', `refs/heads/${DEFAULT_HEAD_BRANCH}`], {
+      cwd: dir,
+      timeoutMs: META_TIMEOUT_MS,
+    }).then((result) => {
+      if (result.code !== 0) throw new Error(`git symbolic-ref failed: ${result.stderr}`);
+    });
+    const seed =
+      initialCommitMessage === undefined
+        ? Promise.resolve()
+        : seedInitialCommit(dir, initialCommitMessage);
+    const settled = await Promise.allSettled([head, seed]);
+    const failed = settled.find((result) => result.status === 'rejected');
+    if (failed?.status === 'rejected') throw failed.reason;
   },
 
   async seedInitialCommit(dir, message) {
-    const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
-    const env: NodeJS.ProcessEnv = {
-      GIT_AUTHOR_NAME: 'cairn-git',
-      GIT_AUTHOR_EMAIL: 'git@localhost',
-      GIT_COMMITTER_NAME: 'cairn-git',
-      GIT_COMMITTER_EMAIL: 'git@localhost',
-    };
-    const ct = await runGit(['commit-tree', emptyTree, '-m', message], {
-      cwd: dir,
-      env,
-      timeoutMs: META_TIMEOUT_MS,
-    });
-    if (ct.code !== 0) throw new Error(`git commit-tree failed: ${ct.stderr}`);
-    const sha = ct.stdout.toString('utf8').trim();
-    const up = await runGit(['update-ref', `refs/heads/${DEFAULT_HEAD_BRANCH}`, sha], {
-      cwd: dir,
-      timeoutMs: META_TIMEOUT_MS,
-    });
-    if (up.code !== 0) throw new Error(`git update-ref failed: ${up.stderr}`);
-    return sha;
+    return seedInitialCommit(dir, message);
   },
 
   async isAncestor(dir, ancestor, commit) {

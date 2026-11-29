@@ -39,7 +39,7 @@ export interface GitCgiResponse {
 }
 
 export interface GitOps {
-  initBareRepo(dir: string): Promise<void>;
+  initBareRepo(dir: string, initialCommitMessage?: string): Promise<void>;
   seedInitialCommit(dir: string, message: string): Promise<string>;
   resolveCommit(dir: string, ref: string): Promise<string | null>;
   isGitRepo(dir: string): Promise<boolean>;

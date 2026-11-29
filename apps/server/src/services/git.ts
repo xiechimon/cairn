@@ -142,8 +142,7 @@ export async function provisionHostedRepo(
     throw error;
   }
   try {
-    await systemGitOps.initBareRepo(dir);
-    await systemGitOps.seedInitialCommit(dir, `init ${repoName}`);
+    await systemGitOps.initBareRepo(dir, `init ${repoName}`);
   } catch (error) {
     rmSync(dir, { recursive: true, force: true });
     throw error;
