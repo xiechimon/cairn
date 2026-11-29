@@ -7,8 +7,8 @@ import { sha256File } from '@cairn/shared/managed-bin';
 import type { HostScreen } from './host-screen.js';
 import { AndroidPhone } from './phone-android.js';
 import {
-  ADB_INSTALL_HINT,
   type AdbRun,
+  adbInstallHint,
   findAdb,
   probeAndroidPhones,
   spawnAdb,
@@ -89,7 +89,7 @@ async function downloadYadb(target: string, log: (msg: string) => void): Promise
 export function createPhones(opts: PhonesOptions): Phones {
   let adbPath = opts.adbPath !== undefined ? opts.adbPath : findAdb(opts.env);
   const log = opts.log ?? (() => {});
-  if (adbPath === null && opts.expectAdb !== true) log(`adb not found: ${ADB_INSTALL_HINT}`);
+  if (adbPath === null && opts.expectAdb !== true) log(`adb not found: ${adbInstallHint()}`);
   let adbImpl: AdbRun | null = opts.run ?? (adbPath !== null ? spawnAdb(adbPath) : null);
   let preparingAdb: Promise<string> | null = null;
   const adoptAdb = (prepared: string): void => {

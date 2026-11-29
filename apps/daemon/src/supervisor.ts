@@ -22,6 +22,8 @@ export type SupervisorStart =
   | { pid: number; unit: string }
   | { pid: number; unit: null; unitFailure: string | null };
 
+export const DAEMON_LOG_REDIRECTED_ENV = 'CAIRN_DAEMON_LOG_REDIRECTED';
+
 const SYSTEMD_OWNED_ENV = new Set([
   'INVOCATION_ID',
   'JOURNAL_STREAM',
@@ -39,6 +41,7 @@ function userUnitArgv(unit: string, daemonLog: string, command: string[]): strin
   const inherited = Object.keys(process.env).filter((name) => {
     const value = process.env[name];
     return (
+      name !== DAEMON_LOG_REDIRECTED_ENV &&
       typeof value === 'string' &&
       !/[\r\n\0]/.test(value) &&
       /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) &&
@@ -54,6 +57,7 @@ function userUnitArgv(unit: string, daemonLog: string, command: string[]): strin
     '--same-dir',
     `--property=StandardOutput=append:${daemonLog}`,
     `--property=StandardError=append:${daemonLog}`,
+    `--setenv=${DAEMON_LOG_REDIRECTED_ENV}=1`,
     ...inherited.map((name) => `--setenv=${name}`),
     '--',
     ...command,
@@ -101,7 +105,7 @@ export function spawnSupervisor(opts: SupervisorOpts): SupervisorStart {
   const child = spawn(process.execPath, argv, {
     detached: true,
     stdio: ['ignore', logFd, logFd],
-    env: process.env,
+    env: { ...process.env, [DAEMON_LOG_REDIRECTED_ENV]: '1' },
   });
   child.unref();
   if (child.pid === undefined) throw new Error('failed to spawn supervisor');
