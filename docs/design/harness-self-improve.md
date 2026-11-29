@@ -125,3 +125,14 @@ A reservation is a Cairn model-backed start, not a provider token or billing uni
 - Reviewer: independent Pi plan review, with listed-findings-only fix-check
 - Reviewer-Model: anthropic/claude-opus-5-5
 - Findings: Initial CONCERNS; answers cover scope format, CANON decision, red/green proof, policy loading, isolation, power, drift, model scope, private fixtures, interruptions, missing edge cases, state transitions, reuse and public calibration. Plan review is not owner approval to implement.
+
+## Real-work exam (owner decision 11-29)
+
+The 100 single-function families are retired. The owner read them and asked for the work Cairn really does. The exam now holds 60 families mined from this repository's own `fix(...)` commits, plus the public calibration subset:
+
+- A family is the real parent commit, the symptom in a user's words, the fix's own regression test hidden from the runner, and a neighbouring test that already passed on the parent. `eval/exam/mine-real.ts` keeps a candidate only after the real commits show red on the parent, green on the oracle and green on the preserve test; 80 of the 110 newest candidates passed, and the frozen exam uses 60.
+- The pool split and the sealing rules stay: 8 screen surfaces, 40 dev families, 12 holdout families whose surface already has a dev family. Holdout only votes once. The public pool never votes.
+- One base image carries this repository with its dependencies; each family adds only the parent version of the files its fix touched and the hidden tests. Every family is proved red on the parent and green on the oracle inside its own image with no network and a 2 GB cap.
+- The public pool is eight non-security SWE-bench Verified instances from eight repositories and eight Terminal-Bench tasks, pinned by dataset revision, task tree and image digest. It runs once per completed campaign and is reported separately from the Internal delivery funnel.
+
+Calibration runs DeepSeek V4.1 Flash on Google Vertex AI (`deepseek-ai/deepseek-v4.1-flash-maas`, global endpoint), paid from the owner's GCP credits. A local proxy on the owner's Mac fetches a fresh `gcloud auth print-access-token` per request and forwards it straight into the upstream Authorization header; the token is never printed, logged or written. The arm itself runs on the Mac mini through the opencode CLI pointed at that proxy, so only the model calls leave this Mac. The runtime and measured spend are recorded in the calibration report under `~/Pictures/cairn-review/eval-exam/`.
