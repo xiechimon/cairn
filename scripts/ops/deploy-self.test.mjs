@@ -1577,6 +1577,31 @@ test('an active claimed runner step makes runner-coupled self-deploy wait and ex
   }
 });
 
+test('after a busy attempt, claims stay open until the work that held it finishes', async () => {
+  const f = await fixture({ runner: true, claimedRunner: 1 });
+  try {
+    const target = pushTarget(f, 'long-step');
+    const first = await f.run(DEPLOY, [target]);
+    assert.equal(first.status, 75, first.stderr + first.stdout);
+    const pausesAfterFirst = f.log('lease-requests.log').match(/PUT/g).length;
+    const buildsAfterFirst = f.log('npx.log');
+
+    const second = await f.run(DEPLOY, [target]);
+    assert.equal(second.status, 75, second.stderr + second.stdout);
+    assert.match(second.stderr, /waiting for the work that held the last attempt/);
+    assert.equal(f.log('lease-requests.log').match(/PUT/g).length, pausesAfterFirst);
+    assert.equal(f.log('npx.log'), buildsAfterFirst);
+
+    sqlite(f.db, "update step set status='done' where id='r0'");
+    sqlite(f.db, "insert into step values ('r1', 'build', 'claimed', 'm1', null)");
+    const third = await f.run(DEPLOY, [target]);
+    assert.equal(third.status, 75, third.stderr + third.stdout);
+    assert.equal(f.log('lease-requests.log').match(/PUT/g).length, pausesAfterFirst + 1);
+  } finally {
+    f.close();
+  }
+});
+
 test('check_out_target fetches tags so build.mjs sees the latest desktop-v tag', async () => {
   const f = await fixture();
   try {

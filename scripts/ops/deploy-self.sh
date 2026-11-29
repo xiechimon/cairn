@@ -73,6 +73,7 @@ RUNNER_PROCESS_PATTERN="${CAIRN_DEPLOY_RUNNER_PROCESS_PATTERN:-}"
 COORDINATOR_WAIT_SECONDS="${CAIRN_DEPLOY_COORDINATOR_WAIT_SECONDS:-600}"
 DB="$DATA_DIR/server.db"
 IN_PROGRESS="$STATE/in-progress"
+BLOCKERS="$STATE/busy-blockers"
 EXIT_REFUSED=2
 EXIT_BUSY=75
 EXIT_ROLLBACK_UNHEALTHY=3
@@ -362,6 +363,20 @@ active_work_count() {
   echo $((claimed + computer))
 }
 
+open_work_ids() {
+  [ -s "$DB" ] || return 0
+  sqlite_ro "$DB" "select 'step:' || id from step where status='claimed'" 2>/dev/null || true
+  sqlite_ro "$DB" "select 'call:' || id from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || true
+}
+
+still_open_blockers() {
+  [ -s "$BLOCKERS" ] || return 1
+  local open
+  open="$(open_work_ids)"
+  [ -n "$open" ] || return 1
+  grep -Fxf "$BLOCKERS" <<<"$open" | paste -sd' ' - | grep .
+}
+
 acquire_lease() {
   local status fresh=0
   [ -n "$LEASE_OWNER" ] || { LEASE_OWNER="$(node -e 'process.stdout.write(crypto.randomUUID())')"; fresh=1; }
@@ -388,6 +403,7 @@ wait_for_active_work() {
     [[ "$open" =~ ^[0-9]+$ ]] || refuse "invalid active work count"
     [ "$open" = 0 ] && return 0
     if [ "$(date +%s)" -ge "$deadline" ]; then
+      open_work_ids >"$BLOCKERS"
       busy "a claimed step or computer call is still open ($open after ${COORDINATOR_WAIT_SECONDS}s)"
     fi
     sleep 1
@@ -815,6 +831,10 @@ git -C "$BUILD_CHECKOUT" fetch -q --tags --force origin main || refuse "cannot f
 git -C "$BUILD_CHECKOUT" merge-base --is-ancestor "$TARGET" origin/main || refuse "$TARGET is not on origin/main"
 [ ! -e "$STATE/hold" ] || busy "hold: $(head -n1 "$STATE/hold")"
 [ ! -e "$STATE/failed/$TARGET" ] || refuse "$TARGET already failed: $(head -n1 "$STATE/failed/$TARGET")"
+if waiting="$(still_open_blockers)"; then
+  busy "waiting for the work that held the last attempt to finish ($waiting); claims stay open"
+fi
+rm -f "$BLOCKERS"
 PREVIOUS="$(deployed_sha)" || refuse "cannot resolve the currently deployed SHA"
 if [ -n "$RUNNER_CHECKOUT" ]; then
   RUNNER_PREVIOUS="$(git -C "$RUNNER_CHECKOUT" rev-parse HEAD 2>/dev/null)" || refuse "cannot resolve runner checkout HEAD"
