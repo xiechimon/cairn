@@ -31,6 +31,10 @@ describe('turnErrorKind names the failure from the stored raw text', () => {
       'ACP initialize failed (protocolVersion client=1, agent=1): Internal error: MCP server startup failed.',
       'mcp-startup',
     ],
+    [
+      'ACP initialize failed (protocolVersion client=1, agent=1): Invalid params: MCP command must be an absolute executable path.',
+      'mcp-startup',
+    ],
     ['Coordinator turn ended: interrupted "generation, 3 times"', 'interrupted'],
     ['daemon journal lost across restart', 'interrupted'],
     ['executor lost', 'interrupted'],

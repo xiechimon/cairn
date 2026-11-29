@@ -33,7 +33,7 @@ const RULES: readonly [TurnErrorKind, Pick<RegExp, 'test'>][] = [
   ['runtime-no-model', /did not advertise model configuration/i],
   [
     'mcp-startup',
-    /mcp server startup failed|mcp servers? (?:failed to start|could not start|did not become ready)/i,
+    /mcp server startup failed|mcp command must be an absolute executable path|mcp servers? (?:failed to start|could not start|did not become ready)/i,
   ],
   [
     'interrupted',

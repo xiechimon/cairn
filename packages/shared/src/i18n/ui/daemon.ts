@@ -283,6 +283,10 @@ export const UI_DAEMON = {
     zh: '图片未被模型读取：模型 {model} 不支持图片输入，{count} 张图片已改用文字转录或本地文件交付',
     en: 'The model did not read the images: model {model} does not support image input, so {count} image(s) were delivered as text transcriptions or local files instead.',
   },
+  'daemon.step.mcp_servers_not_started': {
+    zh: '本轮没有加载 MCP 服务：{servers} 启动失败，已在不带这些工具的情况下继续。',
+    en: 'These MCP servers did not load this turn: {servers}. The turn continued without their tools.',
+  },
   'daemon.step.steer_image_unsupported': {
     zh: '图片未被模型读取：追加消息中的 {count} 张图片未以图片形式交付（当前模型不支持图片输入），已改用文字转录或本地文件交付',
     en: 'The model did not read the images: {count} image(s) in the appended message were not delivered as images (the current model does not support image input) and were delivered as text transcriptions or local files instead.',

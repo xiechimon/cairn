@@ -6,7 +6,7 @@ import type {
   McpEndpoint,
   SessionOpts,
 } from '@cairn/shared';
-import { noVisionSignalOf, serverText, transcriptPromptRowId } from '@cairn/shared';
+import { noVisionSignalOf, transcriptPromptRowId } from '@cairn/shared';
 import {
   isMcpStartupFailure,
   isSessionNotResumableError,
@@ -122,7 +122,7 @@ export class StepSessionOpener {
     transcript.upsert({
       id: `mcp-skip-${stepId}`,
       role: 'system',
-      content: serverText('zh', 'mcp_servers_not_started', { servers: slugs }),
+      content: daemonText('daemon.step.mcp_servers_not_started', { servers: slugs }),
       createdAt: now(),
     });
   }

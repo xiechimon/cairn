@@ -10,6 +10,8 @@ import { StepSessionOpener, type StepSessionOpenerInput } from '../src/step-sess
 
 const MCP_STARTUP_FAILED =
   'ACP initialize failed (protocolVersion client=1, agent=1): Internal error: MCP server startup failed.';
+const MCP_COMMAND_NOT_ABSOLUTE =
+  'ACP initialize failed (protocolVersion client=1, agent=1): Invalid params: MCP command must be an absolute executable path.';
 
 function server(slug: string): McpEndpoint {
   return { slug, transport: 'stdio', command: process.execPath, args: ['-e', ''] };
@@ -26,6 +28,7 @@ function world(servers: readonly McpEndpoint[], hostMcpBroken = false) {
       attempts.push(slugs);
       if (slugs.includes('broken') || (hostMcpBroken && slugs.length === 0))
         throw new Error(MCP_STARTUP_FAILED);
+      if (slugs.includes('relative')) throw new Error(MCP_COMMAND_NOT_ABSOLUTE);
       const handle = {
         sessionId: `session-${slugs.join('-')}`,
         stop: async () => {
@@ -92,6 +95,16 @@ describe('StepSessionOpener keeps the turn alive when one MCP server will not st
     expect(note?.content).not.toContain('alpha');
     expect(note?.content).not.toContain('beta');
     expect(w.logs).toContain('mcp degrade: broken failed to start; running the turn without them');
+  });
+
+  test('drops an MCP server whose command is not an absolute executable path', async () => {
+    const w = world([server('alpha'), server('relative')]);
+    const session = await w.opener.open();
+    expect(w.attempts).toEqual([['alpha', 'relative'], ['alpha'], ['alpha', 'relative']]);
+    expect(session.sessionId).toBe('session-alpha');
+    const note = w.transcript.find((row) => row.id === 'mcp-skip-s1');
+    expect(note?.content).toContain('relative');
+    expect(note?.content).not.toContain('alpha');
   });
 
   test('a turn whose own host MCP bridge will not start still reports the failure', async () => {
