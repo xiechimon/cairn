@@ -1,5 +1,10 @@
 import { expect, type Page, test } from '@playwright/test';
-import type { RunnerBootstrapJob, TailnetDiscovery, TailnetPeer } from '@cairn/shared';
+import type {
+  RunnerBootstrapJob,
+  TailnetDiscovery,
+  TailnetPeer,
+  TailscaleAccess,
+} from '@cairn/shared';
 
 const ROUTE = '/app/resources/machines';
 const TEAM = 'team-1';
@@ -16,6 +21,7 @@ interface StubState {
   mode: Mode;
   discoveryFails: boolean;
   discoveryState: TailnetDiscovery['state'];
+  accessState: TailscaleAccess['state'];
   delayMs: number;
 }
 
@@ -164,6 +170,7 @@ async function stubStack(page: Page, options: Partial<StubState> = {}): Promise<
     mode: 'installing',
     discoveryFails: false,
     discoveryState: 'ready',
+    accessState: 'ready',
     delayMs: 0,
     ...options,
   };
@@ -184,7 +191,11 @@ async function stubStack(page: Page, options: Partial<StubState> = {}): Promise<
   );
   await page.route('**/api/remote/tailscale', (route) =>
     route.fulfill({
-      json: { state: 'ready', url: 'https://server.tail.test', consentUrl: null },
+      json: {
+        state: state.accessState,
+        url: state.accessState === 'ready' ? 'https://server.tail.test' : null,
+        consentUrl: null,
+      },
     }),
   );
   await page.route('**/api/remote/tailnet/peers', async (route) => {
@@ -249,6 +260,24 @@ test('no Tailscale keeps the existing manual dialog and never fetches peers', as
   await expect(dialog.getByRole('link', { name: '下载 Tailscale →' })).toBeVisible();
   await expect(dialog.getByTestId('tailnet-peer-list')).toHaveCount(0);
   expect(peerFetches).toBe(0);
+});
+
+test('a connected tailnet lists machines even when Tailscale Serve is off', async ({ page }) => {
+  await stubStack(page, { accessState: 'not-connected' });
+  const dialog = await openDialog(page);
+  await expect(dialog.getByTestId('tailnet-peer-list')).toBeVisible();
+  await expect(dialog.getByTestId('tailnet-start')).toBeEnabled();
+});
+
+test('a disconnected tailnet keeps the manual connection state', async ({ page }) => {
+  await stubStack(page, {
+    accessState: 'not-connected',
+    discoveryState: 'not-connected',
+    peers: [],
+  });
+  const dialog = await openDialog(page);
+  await expect(dialog.getByTestId('tailnet-peer-list')).toHaveCount(0);
+  await expect(dialog.getByText('尚未登录或未连接', { exact: false })).toBeVisible();
 });
 
 test('found computers: one selectable ready row, actionable blocked rows, one start action', async ({

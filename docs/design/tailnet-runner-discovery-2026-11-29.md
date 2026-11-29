@@ -59,7 +59,9 @@ Acceptance:
 | Edge case | What the user sees | Proving test | Slice/Status |
 |---|---|---|---|
 | Tailscale is not installed on the server machine | Today's dialog unchanged: `这台电脑尚未安装 Tailscale` with the download link; no peer section. | `apps/web/e2e/machine-tailnet-add.spec.ts` | this change |
-| Tailscale is installed but not connected | The existing `尚未登录或未连接` state; the peer list is not fetched. | `apps/server/test/tailnet-peers.test.ts` | this change |
+| Tailscale is installed but not connected | Discovery returns no usable peer list, and the manual path stays. | `apps/server/test/tailnet-peers.test.ts` | this change |
+| Tailscale is connected but Serve is not configured | The peer chooser still lists the tailnet computers, because it depends on discovery rather than Serve readiness. | `apps/web/e2e/machine-tailnet-add.spec.ts` | this change |
+| Serve is not configured when a bootstrap starts | The remote installer reaches the server at its own tailnet IP and the configured port instead of the `cairn.local` fallback. | `apps/server/test/tailnet-peers.test.ts` | this change |
 | Tailscale CLI is missing while the app is running | Discovery reports `查不到 Tailscale 的状态。点「重新检查」再试。`, the manual path stays; the dialog never crashes. | `apps/server/test/tailnet-peers.test.ts` | this change |
 | Tailscale is connected but the tailnet has no other machine | A short empty state (`没有找到可添加的电脑`) and the manual steps below it. | `apps/web/e2e/machine-tailnet-add.spec.ts` | this change |
 | A peer is offline | The row shows the machine, OS and `离线 · 上次在线 …`; it cannot be picked. | `apps/server/test/tailnet-peer-readiness.test.ts` | this change |

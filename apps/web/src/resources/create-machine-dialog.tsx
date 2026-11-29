@@ -292,7 +292,11 @@ export function CreateMachineDialog({
   const { access, failed, recheck } = useRunnerServerAccess(open !== false);
   const { live } = useLiveData();
   const discovery = useTailnetDiscovery(
-    live && !manualMode && open !== false && access?.state === 'ready',
+    live &&
+      !manualMode &&
+      open !== false &&
+      access !== undefined &&
+      access.state !== 'not-installed',
   );
   const enable = useEnableTailscaleAccess();
   useEffect(() => {
@@ -301,14 +305,10 @@ export function CreateMachineDialog({
   const serverUrl = access?.state === 'ready' ? access.url : null;
   const startCmd = serverUrl === null ? null : startCommand(serverUrl);
   const discoveryState = discovery.data?.state;
-  const discoveryAvailable = discoveryState === undefined || discoveryState === 'ready';
-  if (
-    live &&
-    !manualMode &&
-    access?.state === 'ready' &&
-    !discovery.isError &&
-    discoveryAvailable
-  ) {
+  const discoveryAvailable =
+    discoveryState === 'ready' ||
+    (discoveryState === undefined && access !== undefined && access.state !== 'not-installed');
+  if (live && !manualMode && !discovery.isError && discoveryAvailable) {
     return (
       <>
         <TailnetRunnerWizard

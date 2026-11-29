@@ -114,6 +114,20 @@ export function peerAddress(peer: TailnetPeerRecord): string | null {
   return peer.tailscaleIPs[0] ?? peer.dnsName;
 }
 
+export function tailnetServerUrl(input: {
+  accessUrl: string | null;
+  selfAddress: string | null;
+  port: number;
+  fallback: string;
+}): string {
+  if (input.accessUrl !== null) return input.accessUrl;
+  if (input.selfAddress !== null && input.port > 0) {
+    const host = input.selfAddress.includes(':') ? `[${input.selfAddress}]` : input.selfAddress;
+    return `http://${host}:${input.port}`;
+  }
+  return input.fallback;
+}
+
 export async function classifyTailnetPeer(
   peer: TailnetPeerRecord,
   probe: PeerProbe,

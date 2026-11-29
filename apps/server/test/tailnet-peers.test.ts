@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { parseTailnetStatus, peerAddress } from '../src/services/tailnet-peers.js';
+import {
+  parseTailnetStatus,
+  peerAddress,
+  tailnetServerUrl,
+} from '../src/services/tailnet-peers.js';
 import { createTailscaleServe } from '../src/services/tailscale-serve.js';
 
 const SELF_ID = 'self-node';
@@ -151,6 +155,41 @@ describe('local Tailscale peer parsing', () => {
     const parsed = parseTailnetStatus(status());
     const linux = parsed?.peers.find((peer) => peer.id === 'linux-node');
     expect(linux === undefined ? null : peerAddress(linux)).toBe('100.64.0.2');
+  });
+
+  test('the runner reaches the server by tailnet IP when Tailscale Serve is off', () => {
+    expect(
+      tailnetServerUrl({
+        accessUrl: null,
+        selfAddress: '100.64.0.1',
+        port: 8787,
+        fallback: 'https://cairn.local',
+      }),
+    ).toBe('http://100.64.0.1:8787');
+    expect(
+      tailnetServerUrl({
+        accessUrl: 'https://server.tail.test',
+        selfAddress: '100.64.0.1',
+        port: 8787,
+        fallback: 'https://cairn.local',
+      }),
+    ).toBe('https://server.tail.test');
+    expect(
+      tailnetServerUrl({
+        accessUrl: null,
+        selfAddress: 'fd7a:115c:a1e0::1',
+        port: 8787,
+        fallback: 'https://cairn.local',
+      }),
+    ).toBe('http://[fd7a:115c:a1e0::1]:8787');
+    expect(
+      tailnetServerUrl({
+        accessUrl: null,
+        selfAddress: null,
+        port: 8787,
+        fallback: 'https://cairn.local',
+      }),
+    ).toBe('https://cairn.local');
   });
 });
 

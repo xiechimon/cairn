@@ -98,6 +98,7 @@ import {
   createPeerReachabilityCache,
   parseTailnetStatus,
   probeTcpPort,
+  tailnetServerUrl,
 } from './services/tailnet-peers.js';
 import { createTailscaleServe } from './services/tailscale-serve.js';
 import { attachTeamStreamSockets } from './services/team-stream-socket.js';
@@ -417,7 +418,18 @@ const runnerBootstrap = createRunnerBootstrap({
   machineDeps: { ...ctx, box: secretBox },
   enrollments: ctx.enrollments,
   teamId: seeded.team.id,
-  serverUrl: async () => (await tailscale.status()).url ?? config.webOrigin,
+  serverUrl: async () => {
+    const access = await tailscale.status();
+    if (access.url !== null) return access.url;
+    const snapshot = await tailscale.peerStatus();
+    const parsed = parseTailnetStatus(snapshot.status);
+    return tailnetServerUrl({
+      accessUrl: null,
+      selfAddress: parsed?.self.tailscaleIPs[0] ?? null,
+      port: config.port,
+      fallback: config.webOrigin,
+    });
+  },
   discoverPeers: async () => {
     const snapshot = await tailscale.peerStatus();
     if (snapshot.state !== 'ready') return { state: snapshot.state, peers: [] };
