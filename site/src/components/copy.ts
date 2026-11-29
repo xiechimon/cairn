@@ -31,12 +31,14 @@ export const copy = {
     nav: {
       docs: '文档',
       github: 'GitHub',
+      how: '怎么用',
+      install: '安装',
       theme: '切换深浅色',
       themeToDark: '切换到深色',
       themeToLight: '切换到浅色',
     },
     h1: ['越干越会干，', '越用越懂你'],
-    lede: 'Cairn 跑在你自己的机器上，用你已有的模型订阅，让 agent 一次比一次更会干你的活：你纠正过的事会变成之后带回来的记忆；同一个错再犯，它会提议在你的仓库里加一道检查；失败那一轮的教训会交给下一次重试。按评测只留更好的那种改法，正在做。',
+    lede: 'Cairn 在你自己的电脑上、用你已经付费的模型订阅干活。你纠正过一次的事，它会记住；同一个错你说到第二次，它会提议在仓库里加一道检查；哪一轮失败了，下一次重试会带着这次的教训。「只留下考得更好的改法」这一半还在做。',
     proof: {
       label: '「变好」怎么量',
       cases: '个固定用例',
@@ -79,21 +81,24 @@ export const copy = {
     heroAlt: 'Coordinator 对话与任务报告截图',
     how: {
       title: '说完目标就能离开电脑，关键决定才来找你',
-      lede: '把背景交代清楚，剩下的调研、修改与验证在后台各自推进。',
+      lede: '像交代给一位靠谱的同事：要什么、做到什么算好。查资料、改代码、跑测试，它在后台一件件做完。',
       steps: [
         {
           title: '说清目标和标准',
+          body: '比如「大店铺导出订单要 40 秒，弄快一点」。在手机上说也行。',
           img: 'ios-home',
           alt: 'Coordinator 对话截图（手机）',
         },
         {
           title: '自己的 worktree 里先查后改',
+          body: '先看成熟的开源项目怎么解决同类问题，再在独立的 git worktree 里动手，不碰你正在改的代码。',
           claim: 'research-first',
           img: 'work',
           alt: '任务执行过程截图',
         },
         {
           title: '只把要拍板的推给你',
+          body: '它能自己定的细节就自己定；真要你决定的，比如要不要给导出设上限，才单独问你一句。',
           img: 'report',
           alt: '任务报告截图',
         },
@@ -105,44 +110,55 @@ export const copy = {
         {
           title: '记住你纠正过的事',
           claim: 'memory',
-          body: '值得留下的纠正会存成记忆，之后相关的时候会被带回来；失败那一轮的教训也会写进下一次重试。',
+          body: '你说过一次「导出别一次读进内存」，下次碰到相关的活，它会自己想起来。哪一轮失败了，教训会写进下一次重试。',
         },
         {
           title: '同一个错再犯，就加一道检查',
           claim: 'repeat-check',
-          body: '你第二次纠正同一个错时，Coordinator 会指回那条已存的规则，提议建一个仓库检查任务；你不点头，它不会自己装。',
+          body: '同一个错你纠正到第二次，Coordinator 会指出之前记下的那条规则，提议开个任务在仓库里加一道检查。你不点头，它不会自己装。',
         },
         {
           title: '用一套它改不了的评测量自己',
           claim: 'eval-exam',
-          body: 'Coordinator 回合回放、真实编码任务和哨兵用例每天跑一遍；题目和评分代码是受保护路径，运行时从合并基点读取，agent 改不了自己要被考的那张卷子。',
+          body: '每天用同一套题考它一遍：录下来的真实对话、真实编码任务和哨兵用例。题目和评分代码放在受保护的路径里，它改不了自己要考的那张卷子。',
         },
         {
           title: '得分更高，才留下',
           claim: 'keep-rule',
           tag: '正在做',
-          body: '提示词、技能、路由和工具用法上的改动，要在这套评测上赢过现在的 harness，并守住交付和打扰次数，才会被保留。这一步还在建；今天真正在用的是记忆、检查和重试。',
+          body: '对提示词、技能、路由和工具用法的改动，要在这套题上考赢现在的版本，而且交付没变少、打扰没变多，才会留下。这一步还在建；今天在用的是记忆、检查和重试。',
         },
         {
           title: '你的机器，你的订阅',
           claim: 'own-machines',
-          body: '每台机器一个 Runner，每件事在自己的 git worktree 里干；ChatGPT / Codex、Claude Code 订阅或任意 API key 直接用。Cairn 不转售算力。',
+          body: '每台电脑跑一个 Runner，每件事在自己的 git worktree 里做；直接用你已有的 ChatGPT / Codex、Claude Code 订阅或任意 API key。Cairn 不转售算力。',
         },
         {
           title: '撤不回的事，先停下来问你',
           claim: 'irreversible-approval',
-          body: '合并、发送、删除和改凭据，都等你点头。',
+          body: '合并代码、发出消息、删除东西、改动凭据之前，它都会停下来等你点头。',
         },
       ],
+    },
+    viz: {
+      memory: { label: '记忆', text: '导出大表时用流式写，别一次读进内存' },
+      check: { label: '第二次纠正同一个错', action: '加一道仓库检查' },
+      exam: { path: 'eval/', note: '受保护 · 从合并基点读取' },
+      keep: { current: '现在的 harness', next: '改过的 harness' },
+      machines: [
+        { name: 'MacBook', state: '在线' },
+        { name: 'Mac mini', state: '在线' },
+      ],
+      approval: { ask: '合并到 main？', no: '先不', yes: '同意' },
     },
     fit: {
       title: '适合谁',
       yesTitle: '适合你，如果你',
       yes: [
-        '写代码或配合代码工作，希望把调研、改代码、跑测试交给后台，自己只负责拍板；',
-        '手边有一台可常开的桌面端、家里的主机或 VPS，出门时偶尔用手机跟进结果；',
-        '已经在付 ChatGPT / Claude Code 订阅或握有 API key，想接着用现有额度而不是再买一份云算力；',
-        '在意源码、邮件和各类密钥必须留在自己的硬件上。',
+        '写代码或天天和代码打交道，想把调研、改代码、跑测试交出去，自己只管拍板；',
+        '有一台能一直开着的电脑、家里的主机或 VPS，出门时想用手机看看进展；',
+        '已经在付 ChatGPT / Claude Code 订阅或有 API key，想把这份额度用起来，而不是再买一份云算力；',
+        '希望源码、邮件和各种密钥都只留在自己的机器上。',
       ],
       noTitle: '不适合你，如果你想要',
       no: [
@@ -155,11 +171,11 @@ export const copy = {
     },
     selling: {
       title: '“那你们卖什么？”',
-      body: '目前什么都不卖。全部代码基于 Apache-2.0 开源且无功能分级；仅评测题库中极小一部分私有轮换留出集不公开。当前不提供托管服务也不转售算力，后续计划推出省心官方托管版 Cairn Cloud，但自建运行始终免费且功能完整。',
+      body: '现在什么都不卖。代码全部以 Apache-2.0 开源，没有付费才能用的功能；只有评测题库里一小部分轮换的留出题不公开，免得被背答案。以后可能会有一个省心的托管版 Cairn Cloud，但自己运行永远免费、功能完整。',
     },
     install: {
       title: '下载应用，三分钟跑起第一件事',
-      lede: 'macOS、Windows、Linux 桌面端已内置本地服务与执行器，打开安装包即可直接用，无需安装 Node.js 或敲命令行。无界面服务器也支持 npm 自建。',
+      lede: '桌面版（macOS、Windows、Linux）自带本地服务和执行器，打开就能用，不用装 Node.js，也不用敲命令。没有界面的服务器，也可以用 npm 自己跑。',
       steps: [
         {
           title: '下载桌面应用（或跑命令行服务端）',
@@ -208,12 +224,14 @@ export const copy = {
     nav: {
       docs: 'Docs',
       github: 'GitHub',
+      how: 'How it works',
+      install: 'Install',
       theme: 'Toggle theme',
       themeToDark: 'Switch to dark theme',
       themeToLight: 'Switch to light theme',
     },
     h1: ['Better at your work,', 'better at working with you'],
-    lede: 'Cairn runs your agents on your own machines with your own subscriptions, and makes them better at your job each run: what you correct comes back as memory, a mistake you correct twice gets a check proposed in your repo, and a failed run hands its lessons to the retry. The measured “keep only if it scores better” half is being built.',
+    lede: 'Cairn runs your agents on your own computers, on the subscriptions you already pay for. Correct it once and it remembers. Correct the same mistake twice and it offers to add a check to your repo. When a run fails, the retry starts with what went wrong. The other half, keeping a change only when it scores better, is still being built.',
     proof: {
       label: 'How “better” is measured',
       cases: 'fixed cases',
@@ -256,21 +274,24 @@ export const copy = {
     heroAlt: 'Coordinator conversation and thread report screenshot',
     how: {
       title: 'Say what you want, step away, decide what matters',
-      lede: 'Give clear context once; research, implementation, and verification run in parallel behind the scenes.',
+      lede: 'Brief it the way you would brief a colleague you trust: what you want, and what good looks like. The research, code and tests happen in the background.',
       steps: [
         {
           title: 'Describe the goal',
+          body: '“Exporting orders takes 40 seconds on big stores. Make it fast.” From your phone is fine.',
           img: 'ios-home',
           alt: 'Coordinator conversation screenshot (mobile)',
         },
         {
           title: 'Research, then build in its worktree',
+          body: 'It reads how strong open-source projects solved the same problem, then works in its own git worktree, away from the code you are editing.',
           claim: 'research-first',
           img: 'work',
           alt: 'Thread work trace screenshot',
         },
         {
           title: 'Only real decisions reach you',
+          body: 'Details it can settle, it settles. When a call is yours, like whether to cap the export, you get one clear question.',
           img: 'report',
           alt: 'Thread report screenshot',
         },
@@ -282,44 +303,55 @@ export const copy = {
         {
           title: 'Remembers what you correct',
           claim: 'memory',
-          body: 'A correction worth keeping becomes memory, brought back when it matters; a failed run writes its lessons into the next attempt.',
+          body: 'Tell it once to stream big exports instead of loading them into memory, and it brings that back the next time it matters. A failed run writes its lessons into the retry.',
         },
         {
           title: 'A repeat mistake becomes a check',
           claim: 'repeat-check',
-          body: 'The second time you correct the same thing, the Coordinator points at the saved rule and offers to add a repository check as a task. It never installs one unasked.',
+          body: 'Correct the same thing a second time and the Coordinator points at the rule it saved and offers to add a repository check as a task. Nothing is installed until you say yes.',
         },
         {
           title: 'Measured on an exam it cannot edit',
           claim: 'eval-exam',
-          body: 'Recorded Coordinator turns, real coding tasks and canaries run daily; the cases and scorers are a protected path read from the merge base, so an agent change cannot rewrite the exam it is judged by.',
+          body: 'Every day it sits the same exam: recorded conversations, real coding tasks and canaries. The questions and scorers live in a protected path, so an agent cannot rewrite the exam it is graded on.',
         },
         {
           title: 'Kept only when it scores better',
           claim: 'keep-rule',
           tag: 'Being built',
-          body: 'Changes to prompts, skills, routing or tool use are kept only when they beat the current harness on that exam while delivery and interruption guards hold. That step is being built; memory, checks and retries are what work today.',
+          body: 'Changes to prompts, skills, routing or tool use stay only if they beat the current version on that exam, without delivering less or interrupting you more. This part is being built; memory, checks and retries are what work today.',
         },
         {
           title: 'On your machines, with your subscriptions',
           claim: 'own-machines',
-          body: 'One Runner per machine, each task in its own git worktree, on your ChatGPT / Codex subscription, Claude Code or an API key. Cairn resells no compute.',
+          body: 'One Runner per computer and every task in its own git worktree, on the ChatGPT / Codex, Claude Code or API key you already have. Cairn resells no compute.',
         },
         {
           title: 'Nothing irreversible without your yes',
           claim: 'irreversible-approval',
-          body: 'Merges, sends, deletes and credential changes wait for you.',
+          body: 'Before it merges, sends, deletes or changes a credential, it stops and waits for you.',
         },
       ],
+    },
+    viz: {
+      memory: { label: 'Memory', text: 'Stream big exports; never load the table into memory' },
+      check: { label: 'Second correction, same mistake', action: 'Add a repository check' },
+      exam: { path: 'eval/', note: 'protected · read from the merge base' },
+      keep: { current: 'current harness', next: 'changed harness' },
+      machines: [
+        { name: 'MacBook', state: 'online' },
+        { name: 'Mac mini', state: 'online' },
+      ],
+      approval: { ask: 'Merge into main?', no: 'Not yet', yes: 'Approve' },
     },
     fit: {
       title: 'Who it is for',
       yesTitle: 'It fits you if you',
       yes: [
-        'write or ship alongside code and want background execution while keeping final architecture calls;',
-        'run an always-on Mac, desktop, home server, or VPS and want to check in from a laptop or phone;',
-        'already subscribe to ChatGPT / Claude Code or keep API keys instead of paying another cloud markup;',
-        'want source code, mail, and secrets stored strictly on your own machines.',
+        'write code, or work next to it every day, and want the research, edits and tests done for you while you keep the final say;',
+        'have a Mac, desktop, home server or VPS that stays on, and want to check in from a laptop or phone;',
+        'already pay for ChatGPT / Claude Code or hold API keys, and would rather use them than pay for another cloud;',
+        'want your code, mail and secrets to stay on your own machines.',
       ],
       noTitle: 'It is not the right fit if you want',
       no: [
@@ -332,11 +364,11 @@ export const copy = {
     },
     selling: {
       title: '“Wait, what are you selling?”',
-      body: 'Today, nothing. Everything is Apache-2.0 with zero feature gating; only a small rotating holdout slice of eval tasks remains private. A hosted option (Cairn Cloud) is planned for convenience later, while self-hosting stays complete and free forever.',
+      body: 'Nothing, for now. All of it is Apache-2.0 with no paid tier; only a small rotating slice of eval tasks stays private so it cannot be memorised. A hosted Cairn Cloud may come later for convenience, and running it yourself stays complete and free.',
     },
     install: {
       title: 'Download the app, ship your first task in minutes',
-      lede: 'The macOS, Windows, and Linux desktop apps bundle the local server and runner — no Node.js or terminal setup needed. Headless servers can still self-host via npm.',
+      lede: 'The desktop app for macOS, Windows and Linux brings its own local server and runner. Open it and go: no Node.js, no terminal. Headless servers can still self-host with npm.',
       steps: [
         {
           title: 'Download the desktop app (or run headless)',

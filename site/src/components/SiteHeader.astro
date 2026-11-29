@@ -16,6 +16,8 @@ const t = copy[lang];
     <span>Cairn</span>
   </a>
   <nav class="nav-links" aria-label={t.navLabel}>
+    <a href={`${t.home}#how-it-works`} class="anchor">{t.nav.how}</a>
+    <a href={`${t.home}#start`} class="anchor">{t.nav.install}</a>
     <a href={t.docs}>{t.nav.docs}</a>
     <a href={links.repo} class="gh">{t.nav.github}</a>
     <a
@@ -133,9 +135,16 @@ const t = copy[lang];
     color: var(--ink-2);
     cursor: pointer;
   }
+  .icon-btn {
+    position: relative;
+  }
   .icon-btn svg {
+    position: absolute;
+    inset: 0;
+    margin: auto;
     width: 20px;
     height: 20px;
+    transition: opacity 300ms cubic-bezier(0.2, 0, 0, 1), filter 300ms cubic-bezier(0.2, 0, 0, 1), scale 300ms cubic-bezier(0.2, 0, 0, 1);
   }
   @media (pointer: coarse) {
     .brand {
@@ -157,7 +166,7 @@ const t = copy[lang];
       min-width: 44px;
       min-height: 44px;
     }
-    .nav-links .gh {
+    .nav-links .gh, .nav-links .anchor {
       display: none;
     }
     .nav-links a {
@@ -176,6 +185,8 @@ const t = copy[lang];
 <style is:global>
   html[data-theme="dark"] .icon-btn .moon,
   html:not([data-theme="dark"]) .icon-btn .sun {
-    display: none;
+    opacity: 0;
+    filter: blur(4px);
+    scale: 0.6;
   }
 </style>
