@@ -123,6 +123,28 @@ describe('a channel greeting shows one reply, not the model’s pre-tool narrati
     expect(robots(stream ?? []).map((item) => item.markdown)).toEqual([GREETING]);
   });
 
+  test('chips stored before the greeting text open the channel instead of crashing the app', () => {
+    const stream = channelStream([
+      {
+        id: 'user-echo',
+        role: 'user',
+        content: GREETING_ECHO,
+        origin: 'task-prompt',
+        createdAt: NOW,
+        projectId: 'p-1',
+      },
+      call('s-1', 'suggest_replies', NOW + 1, { replies: ['接着看看项目里最近的活'] }),
+      {
+        id: 'quick-replies-first',
+        role: 'system',
+        content: JSON.stringify({ kind: 'quick_replies', stepId: 'step', replies: ['做个计划'] }),
+        createdAt: NOW + 2,
+        projectId: 'p-1',
+      },
+    ]);
+    expect(robots(stream ?? [])).toEqual([]);
+  });
+
   test('chips asked for after the greeting keep the greeting as the one bubble', () => {
     const stream = channelStream([
       text('g-1', GREETING, NOW),

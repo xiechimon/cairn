@@ -2307,8 +2307,12 @@ function collectChiefStream(
     const chipsAt = openingChipsAt;
     const keep =
       !openingFailed && chipsAt !== null
-        ? openingRobots.reduce((best, row) =>
-            Math.abs(row.at - chipsAt) < Math.abs(best.at - chipsAt) ? row : best,
+        ? openingRobots.reduce<{ index: number; at: number } | undefined>(
+            (best, row) =>
+              best === undefined || Math.abs(row.at - chipsAt) < Math.abs(best.at - chipsAt)
+                ? row
+                : best,
+            undefined,
           )
         : openingRobots.at(-1);
     const drop = openingFailed ? openingRobots : openingRobots.filter((row) => row !== keep);

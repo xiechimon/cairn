@@ -97,7 +97,11 @@ const PAGE_ROUTES = withBoundary([
 
 export const router = createBrowserRouter([
   {
-    element: <LiveDataBridge />,
+    element: (
+      <RouteBoundary>
+        <LiveDataBridge />
+      </RouteBoundary>
+    ),
     children: [
       { path: '/tray', element: <TrayPage /> },
       {
