@@ -68,10 +68,9 @@ A lane verifies on GitHub before it enters the landing queue:
   `scripts/*.test.mjs`; a Playwright `*.spec.ts` or a deletion does not count)
   is red, no test is run, and CI still checks that the tests fail on the
   parent. `scripts/plan-gate.mjs` also runs in the cheap-checks step and
-  `check-core`, refusing Tier 1 commits without a hash-verified `PASS` plan
-  reviewed by an independent `Reviewer-Model` (!= `Author-Model`), missing
-  `"this change"` proving test files, or commits without an added/modified
-  runnable proving test (`docs/ops/plan-gate.md`), while
+  `check-core`, refusing Tier 1 commits without a boundary list, a
+  `"this change"` proving test file, or an added/modified runnable proving test
+  (`docs/ops/plan-gate.md`), while
   `scripts/regression-inversion-gate.mjs` proves those tests fail against the
   parent product source. On a machine that refuses multi-file test runs
   (no `CI`, `CAIRN_MINI_TEST` or `CAIRN_LOCAL_HEAVY`), `pnpm test:changed`
@@ -129,11 +128,6 @@ A lane verifies on GitHub before it enters the landing queue:
 3. **`unverified`**: neither holds (including any conflict edit, subject edit,
    added/dropped commit, backward rebase, merge commit, red `S`, or unreachable
    GitHub API -> fail closed); `push-queue` refuses (or runs `preflight` under `--wait`).
-
-To overlap CI wait with landing review, lanes may run
-`node scripts/ops/preflight.mjs --stamp-only` first to freeze `Lane:` trailers on
-`HEAD`, then run `node scripts/ops/preflight.mjs --wait` concurrently with
-`review-head` on that exact SHA, fixing all findings in one batch.
 
 ## States and failure behaviour
 

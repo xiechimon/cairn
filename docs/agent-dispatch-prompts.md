@@ -50,7 +50,7 @@ node scripts/design-rules-for.mjs apps/web/src/chief/chief-conversation.tsx apps
 
 ## Plan gate
 
-Follow `docs/ops/plan-gate.md` for risk tiers, the independent one-review contract, edge rows, proving tests and Tier 1 commit trailers. Code review checks the diff row by row against the plan.
+Follow `docs/ops/plan-gate.md` for risk tiers, the boundary list, edge rows, proving tests and Tier 1 commit trailers. Split big work into small rows, each with its own boundary and red test. Check the diff row by row against the plan.
 
 ## Worker prompt
 

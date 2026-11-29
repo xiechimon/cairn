@@ -6,12 +6,10 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mergeBase } from './diff-base.mjs';
 import {
-  computePlanHash,
   extractPlanTrailer,
   extractProvingTestPaths,
   isTier1Commit,
   isValidPlanPath,
-  normalizeModelId,
   parseSliceStatus,
   validatePlanContent,
 } from './plan-spec.mjs';
@@ -25,14 +23,7 @@ import {
   isTestHarnessFile,
 } from './regression-inversion-gate.mjs';
 
-export {
-  computePlanHash,
-  extractProvingTestPaths,
-  isValidPlanPath,
-  normalizeModelId,
-  parseSliceStatus,
-  validatePlanContent,
-};
+export { extractProvingTestPaths, isValidPlanPath, parseSliceStatus, validatePlanContent };
 
 const git = (cwd, args) =>
   execFileSync('git', args, {
@@ -128,7 +119,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const argv = process.argv.slice(2);
     const opts = {};
     for (let i = 0; i < argv.length; i += 2) {
-      if (!['--hash', '--check-file', '--commit', '--base', '--head', '--mode'].includes(argv[i]))
+      if (!['--check-file', '--commit', '--base', '--head', '--mode'].includes(argv[i]))
         throw new Error(`unknown argument ${argv[i]}`);
       if (i + 1 >= argv.length) throw new Error(`missing value for ${argv[i]}`);
       opts[argv[i].slice(2)] = argv[i + 1];
@@ -138,14 +129,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       throw new Error('--mode must be static, light or integration');
     const cwd = process.cwd();
     const read = (p) => readFileSync(resolve(cwd, p), 'utf8');
-    if (opts.hash) {
-      console.log(computePlanHash(read(opts.hash)));
-      process.exit(0);
-    }
     if (opts['check-file']) {
-      const { ok, errors, expectedHash } = validatePlanContent(read(opts['check-file']));
+      const { ok, errors } = validatePlanContent(read(opts['check-file']));
       console.log(
-        `[plan-gate] ${ok ? 'PASS' : 'FAIL'} ${opts['check-file']}: ${ok ? expectedHash : errors.join('; ')}`,
+        `[plan-gate] ${ok ? 'PASS' : 'FAIL'} ${opts['check-file']}: ${ok ? 'boundaries, edge cases and proving tests present' : errors.join('; ')}`,
       );
       process.exit(ok ? 0 : 1);
     }

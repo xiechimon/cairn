@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 const FEAT = /^feat(?:\(|:|\s|$)/;
 const EXEMPT =
   /^(?:fix|test|docs|chore|ci|ops|refactor|style|perf|security)(?:\(|:|\s|$)|^Revert\s/;
@@ -9,10 +7,16 @@ const PLAN_PATH = /^docs\/design\/[a-z0-9][a-z0-9._-]*\.md$/i;
 const RESERVED = /^docs\/design\/(?:README|tested-sha-landing|preflight-ci-verification)\.md$/i;
 const PLACEHOLDER =
   /^(?:todo|tbd)(?:\b|$)|^(?:n\/?a|none|placeholder|pending|later|\.\.\.|-|<[^>]+>)$/i;
-const HOLLOW_MODEL =
-  /^(?:same|self|author|subagent|agent|reviewer|fresh(?:[- ]context)?(?:\s+subagent)?|plan\s+gate\s+reviewer|model|unknown|auto|default)$/i;
 const PROVING_TEST_RX =
   /(?:^|[\s`"'([+,;])((?:apps|packages|integration|eval)\/[A-Za-z0-9._/@-]+\.(?:test|spec)\.(?:ts|tsx|mts|mjs)|scripts\/[A-Za-z0-9._/@-]+\.test\.mjs)(?=$|[\s`"'()\]+,;:])/g;
+const REPO_PATH_RX =
+  /(?:^|[\s`"'(])((?:[A-Za-z0-9._@-]+\/)+[A-Za-z0-9._@-]*|(?:AGENTS|CLAUDE|README|package|pnpm-workspace)\.(?:md|json|ya?ml))(?=$|[\s`"'),;:])/gi;
+const BOUNDARY_COLUMNS = [
+  ['in scope', 'inScope'],
+  ['out of scope', 'outOfScope'],
+  ['files', 'files'],
+  ['red test', 'redTest'],
+];
 
 const stripOuter = (text) =>
   String(text ?? '')
@@ -52,6 +56,18 @@ export function extractProvingTestPaths(cell) {
   return out;
 }
 
+export function extractRepoPaths(cell) {
+  const out = [];
+  const seen = new Set();
+  for (const match of String(cell ?? '').matchAll(REPO_PATH_RX)) {
+    const path = match[1];
+    if (path.includes('..') || seen.has(path)) continue;
+    seen.add(path);
+    out.push(path);
+  }
+  return out;
+}
+
 export function parseSliceStatus(raw) {
   const clean = stripOuter(raw);
   if (!clean) return { kind: 'missing', target: null };
@@ -65,32 +81,12 @@ export function parseSliceStatus(raw) {
   return { kind: 'invalid', target: null };
 }
 
-export function normalizeModelId(raw) {
-  if (typeof raw !== 'string') return '';
-  const stripped = stripOuter(raw);
-  if (!stripped || PLACEHOLDER.test(stripped) || HOLLOW_MODEL.test(stripped)) return '';
-  const withoutNotes = stripped
-    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-    .replace(/\s+via\s+.+$/i, '')
-    .trim();
-  const base = withoutNotes.includes('/')
-    ? withoutNotes.slice(withoutNotes.lastIndexOf('/') + 1)
-    : withoutNotes;
-  const cleaned = base
-    .toLowerCase()
-    .replace(/@.*$/, '')
-    .replace(/[-_. ]?20\d{6}(?:[-_.]?\d+)?$/, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  if (cleaned.length < 3 || PLACEHOLDER.test(cleaned) || HOLLOW_MODEL.test(cleaned)) return '';
-  return cleaned;
-}
-
 export function scanPlan(content) {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   const sections = new Map();
   const headings = [];
-  let [fence, cur, revAt] = [null, null, -1];
+  let fence = null;
+  let cur = null;
   for (let i = 0; i < lines.length; i += 1) {
     const line = i === 0 ? lines[i].replace(/^\uFEFF/, '') : lines[i];
     const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
@@ -107,20 +103,14 @@ export function scanPlan(content) {
     if (h) {
       const name = h[1].toLowerCase();
       headings.push(name);
-      if (revAt === -1 && name === 'review') revAt = i;
       cur = [];
       sections.set(name, cur);
       continue;
     }
     if (cur) cur.push(line);
   }
-  const body = `${(revAt === -1 ? lines : lines.slice(0, revAt)).join('\n').trimEnd()}\n`;
-  const review = revAt === -1 ? null : (sections.get('review') ?? []).join('\n');
-  return { sections, body, review, headings };
+  return { sections, headings };
 }
-
-export const computePlanHash = (content) =>
-  createHash('sha256').update(scanPlan(content).body, 'utf8').digest('hex');
 
 const splitRow = (line) =>
   line
@@ -129,14 +119,49 @@ const splitRow = (line) =>
     .split(/(?<!\\)\|/)
     .map((cell) => cell.replace(/\\\|/g, '|').trim());
 
+const tableRows = (lines) =>
+  lines.map((line) => line.trim()).filter((line) => line.startsWith('|'));
+
+const hasTableSeparator = (rows) =>
+  rows.length >= 2 && /^\|[\s:-]+(?:\|[\s:-]+)+\|?$/.test(rows[1]);
+
+export function parseBoundaries(sections) {
+  const rows = tableRows(sections.get('boundaries') ?? []);
+  const header = rows.length >= 1 ? splitRow(rows[0]).map((cell) => cell.toLowerCase()) : [];
+  const separator = hasTableSeparator(rows);
+  const columns = Object.fromEntries(
+    BOUNDARY_COLUMNS.map(([name]) => [name, header.indexOf(name)]),
+  );
+  return {
+    lineCount: rows.length,
+    hasSeparator: separator,
+    header,
+    columns,
+    missingColumns: BOUNDARY_COLUMNS.filter(([name]) => columns[name] === -1).map(([name]) => name),
+    rows: separator
+      ? rows.slice(2).map((line, index) => {
+          const cells = splitRow(line);
+          const cell = (name) => cells[columns[name]] ?? '';
+          return {
+            index: index + 1,
+            inScope: cell('in scope'),
+            outOfScope: cell('out of scope'),
+            files: cell('files'),
+            redTest: cell('red test'),
+            filePaths: extractRepoPaths(cell('files')),
+            redTestPaths: extractProvingTestPaths(cell('red test')),
+          };
+        })
+      : [],
+  };
+}
+
 export function parseEdgeCases(sections) {
-  const edges = (sections.get('edge cases') ?? [])
-    .map((l) => l.trim())
-    .filter((l) => l.startsWith('|'));
+  const edges = tableRows(sections.get('edge cases') ?? []);
   const headerCells = edges.length >= 1 ? splitRow(edges[0]) : [];
-  const hasSeparator = edges.length >= 2 && /^\|[\s:-]+(?:\|[\s:-]+)+\|?$/.test(edges[1]);
+  const separator = hasTableSeparator(edges);
   const hasSliceColumn = headerCells.length >= 4 && /slice|status/i.test(headerCells[3]);
-  const rows = hasSeparator
+  const rows = separator
     ? edges.slice(2).map((line, idx) => {
         const cells = splitRow(line);
         const sliceStatusRaw = cells[3] ?? '';
@@ -161,7 +186,7 @@ export function parseEdgeCases(sections) {
   );
   return {
     lineCount: edges.length,
-    hasSeparator,
+    hasSeparator: separator,
     hasSliceColumn,
     rows,
     requiredTestPaths,
@@ -174,21 +199,34 @@ export function validatePlanContent(content) {
   const pushOnce = (msg) => {
     if (!errors.includes(msg)) errors.push(msg);
   };
-  const { sections, body, review, headings } = scanPlan(content);
-  for (const name of ['user scenario', 'scope', 'edge cases', 'out of scope', 'review']) {
+  const { sections, headings } = scanPlan(content);
+  for (const name of ['boundaries', 'user scenario', 'edge cases']) {
     if (headings.filter((heading) => heading === name).length > 1)
       errors.push(`Duplicate ## ${name} section`);
   }
-  const reviewIndex = headings.indexOf('review');
-  if (reviewIndex !== -1 && reviewIndex !== headings.length - 1)
-    errors.push('## Review must be the final level-two section');
-  const expectedHash = createHash('sha256').update(body, 'utf8').digest('hex');
   const list = (key, rx) => (sections.get(key) ?? []).map((l) => rx.exec(l)?.[1]).filter(Boolean);
+  const boundaries = parseBoundaries(sections);
+  if (!headings.includes('boundaries')) errors.push('Missing ## Boundaries section');
+  else if (headings[0] !== 'boundaries')
+    errors.push('## Boundaries must be the first level-two section');
+  if (boundaries.lineCount < 3 || !boundaries.hasSeparator)
+    errors.push('Boundaries must be a table with at least one row');
+  else {
+    if (boundaries.missingColumns.length > 0)
+      errors.push(
+        `Boundaries table must include ${boundaries.missingColumns.join(', ')} column(s)`,
+      );
+    for (const row of boundaries.rows) {
+      if (isHollow(row.inScope, 8) || isHollow(row.outOfScope, 8))
+        pushOnce('Every Boundaries row must fill in scope and out of scope');
+      if (row.filePaths.length === 0)
+        pushOnce('Every Boundaries row Files must name a repository path');
+      if (row.redTestPaths.length === 0)
+        pushOnce('Every Boundaries row Red test must name a test file path');
+    }
+  }
   if (isHollow((sections.get('user scenario') ?? []).join(' '), 40))
     errors.push('User scenario must be a concrete >=40-char scenario');
-  const scope = list('scope', /^\s*\d+\.\s+(.+)$/);
-  if (scope.length === 0 || scope.some((x) => isHollow(x, 10)))
-    errors.push('Scope must contain numbered rows with concrete behavior');
   const edgeCases = parseEdgeCases(sections);
   if (edgeCases.lineCount < 4 || !edgeCases.hasSeparator)
     errors.push('Edge cases table must have at least 2 concrete rows');
@@ -210,52 +248,7 @@ export function validatePlanContent(content) {
         );
     }
   }
-  const out = list('out of scope', /^\s*[-*]\s+(.+)$/);
-  if (out.length === 0 || out.some((x) => isHollow(x, 8)))
-    errors.push('Out of scope must list at least one concrete bullet item');
-  if (review === null) errors.push('Missing ## Review section');
-  else {
-    const fields = new Map();
-    const metadata =
-      /^\s*(?:[-*+]\s+)?(Verdict|Plan-SHA256|Author-Model|Reviewer|Reviewer-Model|Findings|Fix-check|Fix-check-Plan-SHA256):[ \t]*(.*)$/i;
-    for (const line of review.split('\n')) {
-      const match = metadata.exec(line);
-      if (!match) continue;
-      const key = match[1].toLowerCase();
-      if (fields.has(key)) errors.push(`Duplicate ## Review ${match[1]} field`);
-      else fields.set(key, match[2]);
-    }
-    const field = (name) => fields.get(name.toLowerCase()) ?? '';
-    const verdict = field('Verdict').trim().toUpperCase();
-    if (!['PASS', 'CONCERNS', 'BLOCK', 'FAIL'].includes(verdict))
-      errors.push('## Review must record a valid Verdict');
-    const hm = /^([0-9a-f]{64})$/i.exec(field('Plan-SHA256').trim());
-    if (!hm) errors.push('## Review missing 64-char Plan-SHA256');
-    else if (verdict === 'PASS' && hm[1].toLowerCase() !== expectedHash)
-      errors.push(`Plan-SHA256 mismatch (expected ${expectedHash})`);
-    const needsFixCheck = ['CONCERNS', 'BLOCK', 'FAIL'].includes(verdict);
-    if (needsFixCheck || fields.has('fix-check') || fields.has('fix-check-plan-sha256')) {
-      if (field('Fix-check').trim().toUpperCase() !== 'PASS')
-        errors.push('## Review must record Fix-check: PASS');
-    }
-    if (needsFixCheck || fields.has('fix-check-plan-sha256')) {
-      const fixHash = /^([0-9a-f]{64})$/i.exec(field('Fix-check-Plan-SHA256').trim());
-      if (!fixHash) errors.push('## Review missing 64-char Fix-check-Plan-SHA256');
-      else if (fixHash[1].toLowerCase() !== expectedHash)
-        errors.push(`Fix-check-Plan-SHA256 mismatch (expected ${expectedHash})`);
-    }
-    if (isHollow(field('Reviewer'), 3)) errors.push('## Review must name Reviewer');
-    const authorModel = field('Author-Model');
-    const reviewerModel = field('Reviewer-Model');
-    const authorNorm = normalizeModelId(authorModel);
-    const reviewerNorm = normalizeModelId(reviewerModel);
-    if (!authorNorm) errors.push('## Review must record Author-Model');
-    if (!reviewerNorm) errors.push('## Review must record Reviewer-Model');
-    if (authorNorm && reviewerNorm && authorNorm === reviewerNorm)
-      errors.push(
-        `## Review Reviewer-Model (${reviewerModel.trim()}) must differ from Author-Model (${authorModel.trim()})`,
-      );
-    if (isHollow(field('Findings'), 5)) errors.push('## Review must summarize Findings');
-  }
-  return { ok: errors.length === 0, errors, expectedHash, edgeCases };
+  const scope = list('scope', /^\s*\d+\.\s+(.+)$/);
+  if (scope.some((x) => isHollow(x, 10))) errors.push('Scope rows must have concrete behavior');
+  return { ok: errors.length === 0, errors, boundaries, edgeCases };
 }

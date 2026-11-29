@@ -5,7 +5,6 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { computePlanHash } from './plan-spec.mjs';
 import {
   changedFilesForCommit,
   evaluateFixCommit,
@@ -179,19 +178,17 @@ function writeSignedPlan(write, provingTest, integrationTest = null) {
       ? `| Integration path | Syncs cleanly | ${integrationTest} | this change |`
       : '| Future offline | Queues safely | apps/web/e2e/offline.spec.ts | later: slice 2 |',
   ].join('\n');
-  const body = `# Plan Inversion — plan, 2026-11-27
+  const plan = `# Plan Inversion — plan, 2026-11-27
+## Boundaries
+| # | In scope | Out of scope | Files | Red test |
+|---|---|---|---|---|
+| 1 | Add the new feature behavior. | Extra settings panels. | \`apps/server/src/thing.ts\` | ${provingTest} |
 ## User scenario
 A new user opens the view and triggers the new feature path without manual setup.
-## Scope
-1. Add the new feature behavior.
-2. Keep existing views unchanged.
 ## Edge cases
 | Edge case | What the user sees | Proving test | Slice/Status |
 |---|---|---|---|
-${rows}
-## Out of scope
-- Extra settings panels.`;
-  const plan = `${body}\n\n## Review\n\n- Verdict: PASS\n- Plan-SHA256: ${computePlanHash(body)}\n- Author-Model: claude-opus-4-6\n- Reviewer: fresh-codex\n- Reviewer-Model: openai-codex/gpt-6.2-sol\n- Findings: 0 blocking\n`;
+${rows}`;
   write('docs/design/inversion.md', plan);
   return 'docs/design/inversion.md';
 }

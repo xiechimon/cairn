@@ -261,6 +261,20 @@ test('PASS-only plan instructions are retired without matching the current templ
   assert.equal(r.check(), '');
 });
 
+test('the retired plan review names are registered', () => {
+  const { terms } = JSON.parse(
+    readFileSync(resolve(import.meta.dirname, '..', REGISTRY_REL), 'utf8'),
+  );
+  const planTerm = terms.find((entry) => entry.id === 'plan-model-review');
+  assert.ok(planTerm, 'registry must retire the independent plan review names');
+  for (const sample of [
+    'Reviewer-Model: openai-codex/gpt-6.2-sol',
+    '- Plan-SHA256: <hash>',
+    '- Verdict: PASS',
+  ])
+    assert.match(sample, new RegExp(planTerm.pattern), sample);
+});
+
 test('the committed registry keeps the four retired mechanisms', () => {
   const { terms } = JSON.parse(
     readFileSync(resolve(import.meta.dirname, '..', REGISTRY_REL), 'utf8'),
