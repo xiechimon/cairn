@@ -50,7 +50,6 @@
     "Noto Sans CJK SC", serif;
   --font-jetbrains-mono: "jetbrainsMono", "jetbrainsMono Fallback";
   --font-songti-serif: "sourceSerif4", "Songti SC", "STSong", Georgia, serif;
-  --font-system-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
 :root:not(.light) .optical-medium {

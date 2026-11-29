@@ -121,7 +121,7 @@ export function EmptySection() {
               ? [0, 1].map((i) => (
                   <div
                     key={i}
-                    className="flex h-21 flex-col gap-2.5 rounded-(--radius-card) bg-card px-3.5 py-3 shadow-(--e1)"
+                    className="flex h-21 flex-col gap-2 rounded-(--radius-card) bg-card px-3.5 py-3 shadow-(--e1)"
                   >
                     <Skeleton className="h-4 w-4/5" />
                     <Skeleton className="h-3 w-2/5" />

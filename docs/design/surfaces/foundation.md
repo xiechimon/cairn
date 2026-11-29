@@ -38,7 +38,7 @@ Shared visual, copy and accessibility rows; they load for every path under `apps
 | V5 | ~90% neutral surfaces and ink; one accent (ochre) for waiting-on-you, focus ring, enabled send and on-switch, plus green running dot and rust failure (exceptions: task tint, count badge, PR state, chart series). | G `ui-drift-gate`, `test/anti-slop-foundations.test.ts`; H |
 | V6 | One primary action per screen, the `primary` Button; card actions are text links; sibling settings actions share `outline`. | M `e2e/design-rules-measure.spec.ts`: at most one filled `primary` outside dialog footers on each main surface; `e2e/settings-routing.spec.ts` |
 | V7 | Elevation is `--e1`, `--e1-lift`, `--e2` or `--e3` only; no second ring, no raw `box-shadow`. | G `ui-drift-gate` |
-| V8 | Spacing stays on the 4px grid (4/8/12/16/24 steps via tokens and Tailwind scale; arbitrary pixel spacing only shrinks). | G `ui-debt-gate`; H |
+| V8 | Spacing stays on the 4px grid (4/8/12/16/24 steps via tokens and the Tailwind scale) plus the 2px and 6px half steps; gaps never use 10px or 14px; the frontmatter padding tokens and pristine vendored shadcn files are the named exceptions; arbitrary pixel spacing only shrinks. | M `test/design-vocabulary-rules.test.ts` (V8); G `ui-debt-gate`; H |
 | V9 | Icons are lucide from the project icon set; never invent an icon name. | G `pnpm typecheck` |
 | V10 | Pages compose existing pieces before building their own. | G `ui-page-style-gate`, `ui-drift-gate` |
 | V11 | A project carries no colour: its chosen icon or a name-derived neutral glyph; only a person's `SeededAvatar` may be a tinted letter. | M; G `test/anti-slop-foundations.test.ts`, `test/avatar-tint.test.ts`, `e2e/avatar-initial.spec.ts` |
@@ -53,9 +53,9 @@ Shared visual, copy and accessibility rows; they load for every path under `apps
 | V20 | An object list is rows in one card, not a grid of identical cards; the results panel's preview row is the exception. | M; G `e2e/design-rules-measure.spec.ts`: no grid or stack of three or more outlined 12px-corner cards outside the results panel |
 | V21 | No hover shadows or elevation; a hover background covers the whole row or control. | G `ui-drift-gate` G8 |
 | V22 | Sentence case and normal tracking: no uppercase labels; `letter-spacing` normal on every text node. | M; G `test/unslop-signs.test.ts` |
-| V23 | No weight of 800 or more and no italic in chrome; emphasis is weight or ink step. | M; G `test/unslop-signs.test.ts` |
+| V23 | No weight of 800 or more and no italic in chrome; emphasis is weight or ink step; bold (`strong`, `b`) is 600. | M; `test/design-vocabulary-rules.test.ts` (V23); G `test/unslop-signs.test.ts` |
 | V25 | Text keeps the platform's default font smoothing: no `-webkit-font-smoothing` or `antialiased` utilities. | G `test/font-smoothing.test.ts` |
-| V27 | Every count, time and figure renders in tabular figures. | M `e2e/texture-tabular-figures.spec.ts` |
+| V27 | Every count, time and figure renders in tabular figures; the body sets `tabular-nums` so text inherits them. | M `test/design-vocabulary-rules.test.ts` (V27), `e2e/texture-tabular-figures.spec.ts` |
 | V28 | Dark layers separate by surface lightness, not stroke; an outlined group fills with `card` in dark. | M `test/dark-text-tertiary-contrast.test.ts` |
 | V29 | A status glyph sits on the optical centre of its box. | M `e2e/texture-glyph-alignment.spec.ts` |
 | V30 | A row of controls or fields fills its card: no blank region of 40% of a row's width at one side while a sibling spans full width; one-line sentences exempt. | M `e2e/design-rules-measure.spec.ts`: blank region beside content |
@@ -79,12 +79,24 @@ Shared visual, copy and accessibility rows; they load for every path under `apps
 | T6 | Rendered transcript `<pre>` and `<code>` elements set `translate="no"`; `transition-all` and `hover:font-*` weight shifts are banned. | M `test/ui-guidelines-static.test.ts` checks `src/detail/` and utility classes |
 | T7 | Chinese UI copy uses typographic `…`, single spaces around standalone numeric units like `10 MB`, and `text-autospace: normal`. | M `test/ui-guidelines-static.test.ts` scans CJK strings and `src/styles/app.css` |
 | V31 | UI chrome forbids light font weights below 400 (`font-thin`, `font-extralight`, `font-light`) and sets `-webkit-text-size-adjust: 100%`. | M `test/ui-guidelines-static.test.ts` scans weights and `src/styles/app.css` |
-| A8 | WCAG 2.2 target size minimum (SC 2.5.8): interactive controls outside inline prose links measure at least 24 by 24 CSS pixels on desktop and 44 by 44 on touch. | M `e2e/design-rules-guidelines.spec.ts` |
+| A8 | WCAG 2.2 target size minimum (SC 2.5.8): interactive controls outside inline prose links measure at least 24 by 24 CSS pixels on desktop and 44 by 44 on touch, a small control widening its hit area with an `after:` inset; the usage heatmap's day cells are exempt as essential presentation. | M `e2e/design-rules-guidelines.spec.ts` |
 | A9 | WCAG 2.2 focus not obscured (SC 2.4.11): tabbed controls are not covered by sticky headers, docked composers or overlays. | M `e2e/design-rules-guidelines.spec.ts` |
 | A10 | Drag-reorderable lists keep pointer drag and keyboard reordering (Space + arrow keys on the row or drag handle) without extra hover up/down move buttons (owner decision 2026-11-27). | M `e2e/providers-order.spec.ts`, `e2e/settings-routing.spec.ts` |
 | V32 | Titles are 18px at 600, body 16px and UI text 14px at 400 or 500; text has two inks, primary `ink` and secondary `ink-2` (light `#181818`/`#545454`, dark `#ededed`/`#b0b0b0`), besides the V5 role colours. | M `e2e/design-rules-measure.spec.ts`: computed title, section, label and secondary text in light and dark, 1440px and 390px |
-| V33 | Radii scale with component size from tokens (8px controls/items, 12px cards/sheets, 14px menus/composer, 18px bubbles; concentric outer = inner + padding; zero arbitrary pixel radii). | M `test/design-doc.test.ts`; G `ui-debt-gate` |
+| V33 | Radii scale with component size from tokens (6px compact rows and inline code, 8px controls/items, 12px cards/sheets, 14px menus/composer, 18px bubbles; concentric outer = inner + padding; zero arbitrary pixel radii). | M `test/design-doc.test.ts`; G `ui-debt-gate` |
 | T8 | No taglines, subtitles or explanatory text — convey hierarchy by type, alignment and spacing; helper text only ratchets down. | M `test/settings-row-status.test.ts`; G `ui-debt-gate` (helperText); H |
+| V34 | A count badge is caption size at 600 in tabular figures and caps at `99+` (`BadgeCount`). | M `test/design-vocabulary-rules.test.ts` (V34) |
+| V35 | A label and its value share one row: the label at the start, the value or control end-aligned in the shared value column (`SettingsRow`, `SETTINGS_VALUE_COL_CLS`), never stacked label over value in a settings card. | H |
+| V36 | Text of different sizes on one line aligns on the baseline (`items-baseline`); an icon or control beside text aligns on the centre (`items-center`). | H |
+| V37 | A media frame holds its aspect ratio before it loads (`aspect-square` thumbnails and avatars, `aspect-[16/10]` screens, `aspect-[1/1.414]` pages), so loading never resizes it. | H |
+| T9 | Inline code is one skin, `CODE_PILL_CLS`: JetBrains Mono at `text-code` 13px on `--prose-code-fill` with the 6px compact radius; no `<code>` builds its own pill. | M `test/design-vocabulary-rules.test.ts` (T9) |
+| T10 | A one-line label truncates with an end ellipsis (`truncate`); a multi-line preview clamps at two or three lines and never above five; the full text is one click away. | M `test/design-vocabulary-rules.test.ts` (T10) |
+| T11 | A file name, branch or path cuts in the middle (`truncateMiddle`), keeping its start and extension, with the full value as its `title`. | M `test/design-vocabulary-rules.test.ts` (T11) |
+| C49 | A horizontal strip of cards or attachments snaps each item's start (`snap-x snap-mandatory`, `snap-start`); a vertical list never snaps. | M `test/design-vocabulary-rules.test.ts` (C49) |
+| C50 | A scroll area whose content continues past an edge fades that edge (`scroll-fade` utilities, `useScrollFade`) only while more content lies that way. | M `e2e/chat-composer-inset.spec.ts` |
+| C51 | A dragged row lifts above its siblings (`bg-popover`, `--e2`, `cursor-grabbing`) and settles back with no shadow at rest (V21). | H |
+| C52 | A switch applies its setting the moment it flips; a checkbox marks a choice that a later Save, Add or Import button commits, or a list item done. | H |
+| C53 | Renaming edits in place: the row becomes the field with the name selected; Enter or blur saves, Escape or an unchanged name cancels; no rename dialog. | M `e2e/sidebar-projects.spec.ts` |
 
 ## Direction
 

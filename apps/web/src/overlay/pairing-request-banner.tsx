@@ -112,12 +112,12 @@ export function PairingRequestBanner() {
   };
 
   const banner = (
-    <div className="pointer-events-none fixed top-[calc(1rem+var(--titlebar-safe-top))] right-4 z-(--z-gate) flex w-80 max-w-[calc(100vw-32px)] flex-col gap-2.5">
+    <div className="pointer-events-none fixed top-[calc(1rem+var(--titlebar-safe-top))] right-4 z-(--z-gate) flex w-80 max-w-[calc(100vw-32px)] flex-col gap-2">
       {pending !== undefined && (
         <div
           data-testid="pairing-request-banner"
           role="status"
-          className="desktop-titlebar-no-drag pointer-events-auto flex flex-col gap-2.5 rounded-(--radius-card) bg-popover p-4 shadow-(--e2) ring-1 ring-border"
+          className="desktop-titlebar-no-drag pointer-events-auto flex flex-col gap-2 rounded-(--radius-card) bg-popover p-4 shadow-(--e2) ring-1 ring-border"
         >
           <div className="flex flex-col gap-0.5">
             <p className="m-0 text-ui font-medium text-foreground">{t('有新设备请求配对')}</p>
@@ -160,7 +160,7 @@ export function PairingRequestBanner() {
         <div
           data-testid="im-pairing-request-banner"
           role="status"
-          className="desktop-titlebar-no-drag pointer-events-auto flex flex-col gap-2.5 rounded-(--radius-card) bg-popover p-4 shadow-(--e2) ring-1 ring-border"
+          className="desktop-titlebar-no-drag pointer-events-auto flex flex-col gap-2 rounded-(--radius-card) bg-popover p-4 shadow-(--e2) ring-1 ring-border"
         >
           <div className="flex flex-col gap-0.5">
             <p className="m-0 text-ui font-medium text-foreground">{t('有新的聊天配对请求')}</p>

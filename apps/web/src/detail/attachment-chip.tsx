@@ -1,6 +1,7 @@
 import { INLINE_IMAGE_EXTS } from '@cairn/shared';
 import type { MouseEvent } from 'react';
 import { Button } from '../components/ui/button.js';
+import { truncateMiddle } from '../lib/truncate-middle.js';
 
 export function attachmentIdFromKey(key: string): string {
   const lastSlash = key.lastIndexOf('/');
@@ -20,6 +21,8 @@ export const SPEC_CHIP =
 export const SPEC_CHIP_IMAGE =
   'border-none bg-transparent p-0.5 hover:bg-transparent dark:hover:bg-transparent';
 export const SPEC_CHIP_IMG = 'block max-h-40 max-w-full rounded-(--cds-radius-sm)';
+
+const CHIP_NAME_MAX = 32;
 
 export const COMPOSER_CHIP_LABEL = 'block min-w-0 max-w-65 truncate';
 
@@ -80,7 +83,7 @@ export function AttachmentChip({
           }
         : {})}
     >
-      {name}
+      {truncateMiddle(name, CHIP_NAME_MAX)}
     </a>
   );
 }

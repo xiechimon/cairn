@@ -1,6 +1,7 @@
 import { cn } from 'cn';
 import type { ReactNode } from 'react';
 import { useI18n } from '../../i18n/provider.js';
+import { BadgeCount } from '../growth.js';
 import { Button } from '../ui/button.js';
 
 export interface PhoneTab {
@@ -31,7 +32,7 @@ export function PhoneTabBar({ tabs, active, onChange }: PhoneTabBarProps) {
           aria-current={tab.id === active ? 'page' : undefined}
           onClick={() => onChange?.(tab.id)}
           className={cn(
-            'relative h-full flex-1 flex-col gap-0.75 text-caption font-normal hover:bg-transparent dark:hover:bg-transparent',
+            'relative h-full flex-1 flex-col gap-1 text-caption font-normal hover:bg-transparent dark:hover:bg-transparent',
             tab.id === active ? 'font-semibold text-foreground' : 'text-content-tertiary',
           )}
         >
@@ -39,7 +40,7 @@ export function PhoneTabBar({ tabs, active, onChange }: PhoneTabBarProps) {
           {tab.label}
           {tab.badge != null && tab.badge > 0 && (
             <span className="absolute top-1.5 left-[calc(50%+6px)] grid h-4 min-w-4 place-items-center rounded-full bg-pebble-waiting px-1 text-caption leading-none font-semibold text-(--text-on-accent)">
-              {tab.badge}
+              <BadgeCount value={tab.badge} />
             </span>
           )}
         </Button>

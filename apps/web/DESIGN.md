@@ -15,19 +15,19 @@ colors-dark:
   tint-wait: '#3d3014'; tint-wait-soft: '#2e2510'; tint-wait-ink: '#f2cf86'; tint-quiet: '#2a2b2a'; tint-quiet-soft: '#222322'; tint-quiet-ink: '#b0b0b0'; tint-fail: '#4a2a24'; tint-fail-soft: '#3a2420'; tint-fail-ink: '#f09a88'
 typography:
   greeting: { fontFamily: serif, fontSize: 32px, fontWeight: '360' }; page-title: { fontFamily: serif, fontSize: 18px, fontWeight: '600' }; brand: { fontFamily: serif, fontSize: 18px, fontWeight: '500' }; response: { fontFamily: serif, fontSize: 16px, fontWeight: '400', lineHeight: '22px' }; reply: { fontFamily: reply, fontSize: 16px, fontWeight: '400', lineHeight: '30px' }
-  heading: { fontFamily: display, fontSize: 18px, fontWeight: '600' }; card-title: { fontFamily: sans, fontSize: 16px, fontWeight: '600', lineHeight: '22px' }; ui: { fontFamily: sans, fontSize: 14px, fontWeight: '400' }
+  chat: { fontFamily: sans, fontSize: 14px, fontWeight: '400', lineHeight: '22px' }; heading: { fontFamily: display, fontSize: 18px, fontWeight: '600' }; card-title: { fontFamily: sans, fontSize: 16px, fontWeight: '600', lineHeight: '22px' }; ui: { fontFamily: sans, fontSize: 14px, fontWeight: '400' }
   meta: { fontFamily: sans, fontSize: 14px, fontWeight: '400' }; caption: { fontFamily: sans, fontSize: 12px, fontWeight: '500' }; code: { fontFamily: mono, fontSize: 13px, fontWeight: '400' }
 fonts:
   serif: var(--font-source-serif); display: var(--font-display); sans: var(--font-sans); mono: var(--font-mono); reply: var(--font-songti-serif)
 rounded:
-  field: 8px; control: 8px; menu-item: 8px; card: 12px; sheet: 12px; menu: 14px; bubble: 18px; composer: 14px; full: 9999px
+  compact: 6px; field: 8px; control: 8px; menu-item: 8px; card: 12px; sheet: 12px; menu: 14px; bubble: 18px; composer: 14px; full: 9999px
 spacing:
   grid: 4px; card-padding: 12px 14px; column-gap: 16px; board-padding: 18px 24px; header-height: 56px; sidebar-width: 220px; nav-row-height: 34px; menu-row-height: 32px; dialog-s: 400px; dialog-m: 480px; dialog-l: 640px
 ---
 
 # Cairn web design
 
-The single entry for UI work. `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide rendering this frontmatter on the real tokens (`src/styles/shadcn.css`); `scripts/ui-page-style-gate.mjs` rejects palette colours, arbitrary colour values and inline type outside design files, and `scripts/ui-debt-gate.mjs` only lets arbitrary sizes shrink. Run `node scripts/design-rules-for.mjs <paths>` to print all applicable rules (`DESIGN.md` + `foundation.md` + `motion.md` + the touched surface file). Procedures live in three skills: `.claude/skills/design-cairn/SKILL.md` (UI brief & build workflow), `.claude/skills/options-prototype-cairn/SKILL.md` (grayscale options for owner pick), and `.claude/skills/cairn-design-review/SKILL.md` (read-only surface, diff & motion review). The machine-checked primitive manifest lives at `src/components/ui/INVENTORY.md`.
+The single entry for UI work. `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide rendering this frontmatter on the real tokens (`src/styles/shadcn.css`); `scripts/ui-page-style-gate.mjs` rejects palette colours, arbitrary colour values and inline type outside design files, and `scripts/ui-debt-gate.mjs` only lets arbitrary sizes shrink. Run `node scripts/design-rules-for.mjs <paths>` to print all applicable rules (`DESIGN.md` + `foundation.md` + `motion.md` + the touched surface file). Name a design idea by its term in `docs/design/vocabulary.json` (`node scripts/design-rules-for.mjs padding` prints the term, its say line and its rules; `/design.html#vocabulary` shows before and after). Procedures live in three skills: `.claude/skills/design-cairn/SKILL.md` (UI brief & build workflow), `.claude/skills/options-prototype-cairn/SKILL.md` (grayscale options for owner pick), and `.claude/skills/cairn-design-review/SKILL.md` (read-only surface, diff & motion review). The machine-checked primitive manifest lives at `src/components/ui/INVENTORY.md`.
 
 ## Surfaces
 

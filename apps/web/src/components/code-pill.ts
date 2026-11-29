@@ -1,2 +1,2 @@
 export const CODE_PILL_CLS =
-  'box-decoration-clone rounded-(--cds-radius-sm) bg-(--code-pill-bg) px-1.5 py-px font-mono text-code text-foreground ring-1 ring-(--code-pill-ring) ring-inset';
+  'box-decoration-clone rounded-(--cds-radius-md) bg-(--prose-code-fill) px-1 py-px font-mono text-code whitespace-pre-wrap [overflow-wrap:anywhere]';

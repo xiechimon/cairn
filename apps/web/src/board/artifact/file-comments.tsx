@@ -431,7 +431,7 @@ function AnchorComposer({
     <form
       aria-label={t('写批注')}
       data-testid="artifact-comment-composer"
-      className="absolute z-(--z-floating) flex flex-col gap-2.5 rounded-(--radius-popover) border border-border bg-popover p-3 text-popover-foreground shadow-(--shadow-popover)"
+      className="absolute z-(--z-floating) flex flex-col gap-2 rounded-(--radius-popover) border border-border bg-popover p-3 text-popover-foreground shadow-(--shadow-popover)"
       style={{ left, top, width: Math.min(COMPOSER_W, width - GAP * 2) }}
       onSubmit={(event) => {
         event.preventDefault();

@@ -35,6 +35,12 @@ export function RollNumber({ value }: { value: number }) {
   );
 }
 
+const COUNT_CAP = 99;
+
+export function BadgeCount({ value }: { value: number }) {
+  return value > COUNT_CAP ? `${COUNT_CAP}+` : <RollNumber value={value} />;
+}
+
 export function GrowText({ text }: { text: string }) {
   return Array.from(text, (char, n) => (
     <span

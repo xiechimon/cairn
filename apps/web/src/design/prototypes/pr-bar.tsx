@@ -44,7 +44,7 @@ function ToggleRow({
   const id = useId();
   const helpId = useId();
   return (
-    <div className="flex items-start gap-2.5 px-1 py-1.5 text-ui text-foreground">
+    <div className="flex items-start gap-2 px-1 py-1.5 text-ui text-foreground">
       <ToggleSwitch
         id={id}
         checked={checked}
@@ -82,7 +82,7 @@ export function PrBar({
       data-slot="pr-bar"
       data-merged={merged ? '' : undefined}
       className={cn(
-        'flex items-center gap-2.5 rounded-xl bg-card py-2 pr-2.5 pl-3 text-meta shadow-(--e1)',
+        'flex items-center gap-2 rounded-xl bg-card py-2 pr-2.5 pl-3 text-meta shadow-(--e1)',
         className,
       )}
     >

@@ -215,6 +215,35 @@ test('tasks panel: a row checkbox keeps its 16px box and takes clicks across 24p
   expect(misses, 'A1: a desktop click target is at least 24px').toEqual([]);
 });
 
+test('a reply: 14/22 chat text, bold at 600, inline code in JetBrains Mono 13px with 6px corners', async ({
+  page,
+}) => {
+  await open(page, '/app?scenario=chief-md-ref');
+  const bubble = page
+    .locator('[data-slot=message-bubble][data-side=coordinator]')
+    .filter({ has: page.locator('strong') })
+    .filter({ has: page.locator('code') })
+    .first();
+  await expect(bubble).toBeVisible();
+  const m = await bubble.evaluate((el) => {
+    const style = (node: Element | null) => (node === null ? null : getComputedStyle(node));
+    const body = style(el)!;
+    const strong = style(el.querySelector('strong'));
+    const code = style(el.querySelector('code:not(pre code)'));
+    return {
+      body: [body.fontSize, body.lineHeight],
+      strong: strong?.fontWeight ?? null,
+      code:
+        code === null
+          ? null
+          : [code.fontFamily.split(',')[0]?.replace(/["']/g, '').trim(), code.fontSize, code.borderTopLeftRadius],
+    };
+  });
+  expect(m.body, 'C54: chat text is 14px on a 22px line').toEqual(['14px', '22px']);
+  expect(m.strong, 'V23: bold is 600').toBe('600');
+  expect(m.code, 'T9: inline code skin').toEqual(['jetbrainsMono', '13px', '6px']);
+});
+
 const INKS = {
   light: { ink: 'rgb(24, 24, 24)', ink2: 'rgb(84, 84, 84)' },
   dark: { ink: 'rgb(237, 237, 237)', ink2: 'rgb(176, 176, 176)' },

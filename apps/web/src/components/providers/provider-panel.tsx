@@ -152,7 +152,7 @@ export function ProviderInstanceRow({
         onClick={onSelect}
         className="h-auto min-w-0 flex-1 items-start justify-start gap-3 border-0 p-0 text-left font-normal whitespace-normal pointer-coarse:min-h-11 hover:bg-transparent dark:hover:bg-transparent"
       >
-        <span className="flex min-w-0 flex-1 items-start gap-2.5 p-px">
+        <span className="flex min-w-0 flex-1 items-start gap-2 p-px">
           <item.Mark
             aria-hidden
             className={cn('mt-0.5 size-4 flex-none text-content-secondary', MONO_MARK_CLS)}

@@ -488,7 +488,7 @@ export function ContextMeterLine({
       aria-busy={loading}
       data-mock={context == null ? '' : undefined}
       data-percent={filled}
-      className="flex h-8 items-center gap-2.5 px-2.5 text-meta tabular-nums text-content-tertiary"
+      className="flex h-8 items-center gap-2 px-2.5 text-meta tabular-nums text-content-tertiary"
     >
       <ContextMeterGlyph filled={loading ? 0 : filled} />
       {lines.join(' · ')}

@@ -43,7 +43,7 @@ export function ProjectCard({
   return (
     <article
       data-slot="project-card"
-      className="group/pcard relative flex items-start gap-3.5 rounded-(--radius-card) bg-card p-4 shadow-(--e1)"
+      className="group/pcard relative flex items-start gap-3 rounded-(--radius-card) bg-card p-4 shadow-(--e1)"
     >
       <ProjectAvatar name={name} tone={tone} icon={icon} color={color} />
       <div className="min-w-0 flex-1">
@@ -66,7 +66,7 @@ export function ProjectCard({
         </p>
         <p className="mt-2 mb-0 line-clamp-2 text-ui text-content-secondary">{goal}</p>
         <p className="mt-2.5 mb-0 flex gap-3 text-meta text-content-tertiary">
-          <span className="inline-flex items-center gap-1.25">
+          <span className="inline-flex items-center gap-1">
             <ToneGlyph tone="working" still className="size-3" />
             {t('{n} 个运行中', { n: running })}
           </span>
@@ -106,7 +106,7 @@ export function ArchivedProjectCard({
       data-slot="project-card"
       data-archived=""
       className={cn(
-        'flex items-start gap-3.5 rounded-(--radius-card) bg-card p-4 opacity-60 shadow-(--e1)',
+        'flex items-start gap-3 rounded-(--radius-card) bg-card p-4 opacity-60 shadow-(--e1)',
         className,
       )}
     >

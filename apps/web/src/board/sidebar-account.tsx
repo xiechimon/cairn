@@ -130,7 +130,7 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
   } = props;
   return (
     <>
-      <div className="flex items-center gap-2.5 px-1.5 py-1.5">
+      <div className="flex items-center gap-2 px-1.5 py-1.5">
         <SeededAvatar
           className={POPOVER_AVATAR_CLS}
           name={displayName}

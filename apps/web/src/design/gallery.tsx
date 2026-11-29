@@ -48,6 +48,7 @@ import {
   ShapeSection,
   TypeSection,
 } from './foundations.js';
+import { GALLERY_NAV } from './gallery-nav.js';
 import { ProvidersPattern } from './patterns.js';
 import { AccountsSection } from './product-accounts.js';
 import { ProductAddProviderSection } from './product-add-provider.js';
@@ -60,89 +61,7 @@ import { ProductProviders } from './product-providers.js';
 import { ProductThreadReplySection } from './product-thread-reply.js';
 import { ScreensSection } from './screens.js';
 import { GroupTitle, OnlySpecimen, useOnlySpecimen } from './specimen.js';
-
-const NAV = [
-  {
-    id: 'foundations',
-    title: 'Foundations',
-    items: [
-      ['color', 'Color'],
-      ['type', 'Type'],
-      ['shape', 'Shape'],
-      ['elevation', 'Elevation'],
-      ['motion', 'Motion'],
-      ['doc-check', 'Doc check'],
-    ],
-  },
-  {
-    id: 'components',
-    title: 'Components',
-    items: [
-      ['button', 'Button'],
-      ['badge', 'Badge and chips'],
-      ['tooltip', 'Tooltip and key caps'],
-      ['input', 'Inputs and forms'],
-      ['choice', 'Selection'],
-      ['menu', 'Menu'],
-      ['dialog', 'Dialog'],
-      ['toast', 'Toast'],
-      ['empty', 'Empty and loading'],
-      ['settings', 'Settings list'],
-      ['avatar', 'Avatar'],
-      ['conversation', 'Conversation'],
-      ['trace', 'Trace'],
-      ['structure', 'Structure primitives'],
-      ['identity', 'Agents and models'],
-      ['stream', 'Live stream'],
-    ],
-  },
-  {
-    id: 'product',
-    title: 'Product',
-    items: [
-      ['product-board', 'Banners'],
-      ['product-detail', 'Task detail'],
-      ['product-chief', 'Coordinator'],
-      ['product-thread-reply', 'Thread reply'],
-      ['product-overlays', 'Overlays and pickers'],
-      ['product-pages', 'Page parts'],
-      ['product-add-provider', 'Add provider'],
-    ],
-  },
-  {
-    id: 'inbox-threads',
-    title: 'Inbox and threads',
-    items: [
-      ['stone', 'Inbox groups'],
-      ['thread-card', 'Thread card'],
-      ['thread-row', 'Thread row and bulk bar'],
-      ['permission', 'Permission and proposal'],
-      ['plan', 'Plan approval, usage'],
-      ['thread-usage', 'Thread usage'],
-      ['pr-bar', 'Pull request bar'],
-      ['pr-card', 'PR card'],
-      ['pr-list', 'PR list'],
-      ['task-row', 'Task row'],
-      ['scheduled', 'Scheduled task row'],
-      ['schedule-detail', 'Scheduled task detail'],
-      ['thread-automation', 'Thread automation badge'],
-      ['sidebar', 'Sidebar parts'],
-      ['projects-lists', 'Projects, lists, phone'],
-      ['coordinator', 'Coordinator stream'],
-      ['side-panel', 'Side panel, title menus'],
-      ['routing', 'Model routing'],
-      ['accounts', 'Accounts'],
-    ],
-  },
-  {
-    id: 'patterns',
-    title: 'Patterns',
-    items: [
-      ['providers', 'Empty to filled'],
-      ['screens', 'Screens'],
-    ],
-  },
-] as const;
+import { VocabularySection } from './vocabulary.js';
 
 function useActiveSection(scroller: RefObject<HTMLElement | null>): string {
   const [active, setActive] = useState('color');
@@ -187,6 +106,7 @@ function GallerySections({ theme }: { theme: GalleryTheme }) {
         <ElevationSection />
         <MotionSection />
         {only == null && <DocCheckSection theme={theme} />}
+        <VocabularySection />
       </div>
       <GroupTitle
         id="components"
@@ -319,7 +239,7 @@ export function Gallery() {
         </a>
         <span className="px-2.5 pb-5 text-meta text-content-tertiary">Design system</span>
         <nav aria-label="Gallery" className="flex flex-col gap-5">
-          {NAV.map((group) => (
+          {GALLERY_NAV.map((group) => (
             <div key={group.id} className="flex flex-col gap-px">
               <a
                 href={`#${group.id}`}

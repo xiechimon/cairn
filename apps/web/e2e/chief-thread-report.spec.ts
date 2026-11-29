@@ -686,6 +686,45 @@ test('a mirrored task row keeps its status word and Open link inside a 390px vie
   }
 });
 
+test('A8: a mirrored task row takes clicks on its Open link across 24px', async ({ page }) => {
+  await mockLive(page, {
+    threads: [THREAD, { ...THREAD, id: 'chief-cairn', projectId: 'proj-cairn', title: 'Cairn' }],
+    projects: [{ ...PROJECT, id: 'proj-cairn', name: 'Cairn' }],
+    messages: [
+      { id: 'request', role: 'user', content: 'Repair the board counts', createdAt: 10 },
+      {
+        id: 'report',
+        role: 'system',
+        content: JSON.stringify({
+          kind: 'thread-report',
+          todoId: TASK.id,
+          phase: 'done',
+          seqNum: TASK.seqNum,
+          title: 'Repair board counts',
+          fromThreadId: 'chief-cairn',
+        }),
+        createdAt: 20,
+      },
+    ],
+    todos: [{ ...TASK, phase: 'done' }],
+  });
+  await page.goto('/app');
+  const open = page.getByTestId('home-c').getByTestId('chief-channel-mirror').getByRole('link');
+  await expect(open).toHaveText('去看');
+  const misses = await open.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    return [
+      [x - 11.5, y],
+      [x + 11.5, y],
+      [x, y - 11.5],
+      [x, y + 11.5],
+    ].filter(([px, py]) => document.elementFromPoint(px ?? 0, py ?? 0)?.closest('a') !== el);
+  });
+  expect(misses, 'the Open link answers across 24px').toEqual([]);
+});
+
 test('a short channel name stays whole at 390px while the task title truncates', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const channelTitle =

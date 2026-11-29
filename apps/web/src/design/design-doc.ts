@@ -55,6 +55,7 @@ export const COLOR_VARS: Record<string, string> = {
 };
 
 export const RADIUS_EXPRS: Record<string, string> = {
+  compact: 'var(--cds-radius-md)',
   field: 'var(--radius-md)',
   control: 'var(--radius-control)',
   'menu-item': 'var(--radius-menu-item)',

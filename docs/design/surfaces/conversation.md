@@ -22,6 +22,8 @@ Scope: `apps/web/src/chief/` `apps/web/src/detail/` `apps/web/src/components/cha
 | C18 | After sending, the user's message and the reply's start are in the viewport; a jump-to-latest control appears after scrolling away. | M `e2e/chief-home-follow-send.spec.ts` |
 | C32 | A failed, retrying, parked or quota-held step or turn in any conversation is one `NoticeLine` (`components/chat/notice-line.tsx`): icon, short plain reason, guidance behind the info tip, at most one filled action, `详情` opening the run-log dialog at that turn (or the raw error when no run exists), and `收起` on the same row; no file draws its own status row. | G `test/notice-line-reuse.test.ts` |
 | C46 | A reply table sizes each cell to its text up to 16rem and wraps only past 16rem without breaking short words mid-word; a table wider than the reply column scrolls sideways inside its own surface, and the page does not. | M `e2e/chief-reply-bubbles.spec.ts` (C46 tests) |
+| C54 | Chat body text, in both bubbles, is 14px on a 22px line (`chat` in the frontmatter, `CHAT_BODY_CLS`). | M `test/design-vocabulary-rules.test.ts` (C54) |
+| C55 | A bare web link in a reply reads as a short citation, its host and last path part cut in the middle at 40 characters, with the full URL as its `title`. | M `test/design-vocabulary-rules.test.ts` (C55), `test/chat-markdown-parser.test.ts` |
 
 ## Shell and top bar
 

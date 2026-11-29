@@ -103,3 +103,12 @@ test('parseRuleSection reads scope and rows', () => {
   );
   assert.equal(parseRuleSection('# x\n\n## Other\n'), null);
 });
+
+test('a vocabulary term prints its say line, its rules and the terms citing them', () => {
+  const out = run('padding');
+  assert.match(out, /^Say: /m);
+  assert.match(out, /\| V8 \|/);
+  assert.match(out, /^Terms: V8 padding, gap$/m);
+  assert.match(run('breadcrumb'), /^Not applicable: /m);
+  assert.match(run('--terms'), /^tabular-numbers\tTabular Numbers\tcovered\tV27$/m);
+});

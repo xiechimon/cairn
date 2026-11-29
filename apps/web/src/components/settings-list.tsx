@@ -232,7 +232,7 @@ export function SettingsRow({
         labelColumn
       ) : (
         <span
-          className={cn('flex min-w-0 items-center gap-2.5', withStatus && 'max-w-3/5 flex-auto')}
+          className={cn('flex min-w-0 items-center gap-2', withStatus && 'max-w-3/5 flex-auto')}
         >
           {icon}
           {labelColumn}

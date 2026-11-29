@@ -51,7 +51,7 @@ export function ThreadRow({
       data-tone={tone}
       data-selected={selected ? '' : undefined}
       className={cn(
-        'group/row relative flex items-start gap-2.5 rounded-(--radius-control) py-1.75 pr-2.5 hover:bg-(--menu-hover)',
+        'group/row relative flex items-start gap-2 rounded-(--radius-control) py-1.75 pr-2.5 hover:bg-(--menu-hover)',
         flush ? 'pl-2' : 'pl-8.5',
         selected && 'bg-(--menu-hover)',
       )}

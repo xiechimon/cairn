@@ -1,5 +1,6 @@
 import { FolderSearch, TriangleAlert } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
+import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ListCard, ListRow } from '../components/list-card.js';
 import { Button } from '../components/ui/button.js';
@@ -48,7 +49,7 @@ export function ProjectNotFound({
         />
         <code
           data-testid="project-not-found-id"
-          className="max-w-full truncate rounded-md bg-sidebar-hover px-2 py-1 text-meta text-content-secondary"
+          className={`${CODE_PILL_CLS} max-w-full truncate whitespace-nowrap text-content-secondary`}
         >
           {unknownId}
         </code>

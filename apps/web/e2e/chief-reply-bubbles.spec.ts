@@ -354,7 +354,9 @@ for (const width of [1440, 390]) {
       expect(cell.width, `long path/url cell "${cell.text}" caps around 16rem`).toBeLessThanOrEqual(286);
       expect(cell.textSpill, `long path/url cell "${cell.text}" stays inside cell bounds`).toBeLessThanOrEqual(1);
     }
-    for (const prefix of ['pnpm ', 'apps/web/src/', 'https://example.com/']) {
+    const urlCell = longPaths.cells.find((c) => c.text.startsWith('example.com/'));
+    expect(urlCell?.text.length, 'C55: a bare link cell shows a short host/…/last label').toBeLessThanOrEqual(40);
+    for (const prefix of ['pnpm ', 'apps/web/src/']) {
       const wrappedCell = longPaths.cells.find((c) => c.text.startsWith(prefix));
       expect(wrappedCell, `long token cell "${prefix}" exists`).toBeDefined();
       if (!wrappedCell) throw new Error(`missing long token cell ${prefix}`);

@@ -73,7 +73,7 @@ export function PrList({ rows, onOpenThread, onViewChanges }: PrListProps) {
           key={row.buildId}
           data-slot="pr-list-row"
           data-state={row.state}
-          className="group/row relative flex items-start gap-2.5 rounded-(--radius-control) py-1.75 pr-2 pl-2.5 hover:bg-(--menu-hover)"
+          className="group/row relative flex items-start gap-2 rounded-(--radius-control) py-1.75 pr-2 pl-2.5 hover:bg-(--menu-hover)"
         >
           <Glyph state={row.state} />
           <Button

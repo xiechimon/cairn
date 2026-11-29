@@ -72,7 +72,7 @@ function ChoiceRow({
 }) {
   const id = useId();
   return (
-    <div className="flex items-center gap-2.5">
+    <div className="flex items-center gap-2">
       {control(id)}
       <label
         htmlFor={id}

@@ -1,5 +1,6 @@
 import { cn } from 'cn';
 import { Check, Lock, X } from 'lucide-react';
+import { CODE_PILL_CLS } from '../../components/code-pill.js';
 import { Button } from '../../components/ui/button.js';
 
 export type PermissionChoice = 'deny' | 'once' | 'always';
@@ -47,8 +48,7 @@ export function PermissionCard({
       >
         <Icon className="size-5 flex-none text-content-tertiary" />
         <span className="min-w-0 truncate">
-          {RESOLVED_LABEL[resolution]}:{' '}
-          <code className="rounded-sm bg-canvas px-1 font-mono text-meta">{firstLine}</code>
+          {RESOLVED_LABEL[resolution]}: <code className={CODE_PILL_CLS}>{firstLine}</code>
         </span>
         {resolvedBy != null && (
           <span className="ml-auto flex-none text-meta font-normal text-content-tertiary">

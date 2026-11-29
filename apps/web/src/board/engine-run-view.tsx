@@ -57,7 +57,7 @@ export function EngineRawView({ run }: { run: EngineRun }) {
           role="log"
           aria-label={t('原始输出')}
           data-testid="engine-raw"
-          className={`scroll-fade m-0 min-h-0 flex-1 overflow-auto px-5 py-3 font-prose-mono text-code whitespace-pre-wrap text-(--foreground) [overflow-wrap:anywhere] ${FOCUS_RING_INSET}`}
+          className={`scroll-fade m-0 min-h-0 flex-1 overflow-auto px-5 py-3 font-mono text-code whitespace-pre-wrap text-(--foreground) [overflow-wrap:anywhere] ${FOCUS_RING_INSET}`}
         >
           {empty ? (
             <span className="block font-sans text-ui text-content-tertiary">

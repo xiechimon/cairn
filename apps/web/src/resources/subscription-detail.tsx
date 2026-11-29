@@ -823,7 +823,7 @@ export function SubscriptionDetail({
         verification={verification}
         anchor={verifyEl}
       />
-      <section data-testid="subscription-models" className="flex min-w-0 flex-col gap-2.5">
+      <section data-testid="subscription-models" className="flex min-w-0 flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
           <h3 className="m-0 text-heading font-title text-foreground">{t('模型')}</h3>
           <span

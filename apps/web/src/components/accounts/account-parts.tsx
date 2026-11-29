@@ -16,6 +16,7 @@ import {
   OpenAIMark,
   PiMark,
 } from '../brand-marks.js';
+import { CODE_PILL_CLS } from '../code-pill.js';
 import { MachineName } from '../machine-label.js';
 import { SETTINGS_ROW_CLS, SettingsCard } from '../settings-list.js';
 import { StatusChip, type StatusTone } from '../ui/status-chip.js';
@@ -84,10 +85,7 @@ export function ProviderRow({ provider }: { provider: MachineProvider }) {
         {provider.login === 'logged-out' && provider.loginCommand !== null && (
           <span className="truncate">
             {t('在这台执行机上运行')}{' '}
-            <code
-              data-testid="provider-login-command"
-              className="rounded-sm bg-secondary px-1.5 py-0.5 font-mono text-code text-foreground"
-            >
+            <code data-testid="provider-login-command" className={CODE_PILL_CLS}>
               {provider.loginCommand}
             </code>
           </span>

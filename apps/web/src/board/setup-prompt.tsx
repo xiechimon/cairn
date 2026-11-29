@@ -7,6 +7,7 @@ import { useChief, useMachines, useProviders } from '../api/hooks.js';
 import { useModelRouting } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { BANNER_CLS } from '../chief/chief-outage-banner.js';
+import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { Button } from '../components/ui/button.js';
 import { toastError } from '../components/ui/toaster.js';
 import { localRunnerBridge, localRunnerCapabilityState } from '../desktop-shell.js';
@@ -22,8 +23,6 @@ import {
   modelSourceCount,
   resolveLiveSetupStep,
 } from './first-run-checklist-model.js';
-
-const CODE_CLS = 'rounded bg-(--menu-hover) px-1 py-px font-mono text-meta text-(--text-secondary)';
 
 export interface SetupStep {
   next: FirstRunStepId;
@@ -66,7 +65,7 @@ function withCode(text: string): ReactNode {
     const key = offset;
     offset += part.length + 1;
     return order % 2 === 1 ? (
-      <code key={key} className={CODE_CLS}>
+      <code key={key} className={CODE_PILL_CLS}>
         {part}
       </code>
     ) : (

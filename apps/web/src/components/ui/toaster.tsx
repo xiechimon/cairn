@@ -121,7 +121,7 @@ function Toaster({ ...props }: ToasterProps) {
           closeButtonAriaLabel: closeLabel,
           classNames: {
             toast:
-              'grid! grid-cols-[auto_1fr_auto]! items-center! gap-x-2.5! gap-y-2! border-0! p-4! font-sans! shadow-(--shadow-popover)!',
+              'grid! grid-cols-[auto_1fr_auto]! items-center! gap-x-2! gap-y-2! border-0! p-4! font-sans! shadow-(--shadow-popover)!',
             icon: 'col-start-1 row-start-1 m-0!',
             content: 'col-start-2 row-start-1',
             title: 'text-ui font-medium! text-foreground!',

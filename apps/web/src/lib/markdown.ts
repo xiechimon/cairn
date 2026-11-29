@@ -3,6 +3,7 @@ import { Lexer, Marked, type Token, type Tokens } from 'marked';
 import markedCjkFriendly from 'marked-cjk-friendly';
 import type { DocSegment } from '../fixtures/records.js';
 import { ATTACHMENT_LINE } from '../overlay/attachment-paste.js';
+import { citationLabel } from './truncate-middle.js';
 
 export type TableAlign = 'left' | 'center' | 'right' | null;
 export type TaskState = AgentTodoItem['state'];
@@ -195,7 +196,14 @@ function linkSegment(target: string, label: string, raw: string, flags: Flags): 
   if (localPath !== null)
     return withFlags({ text: fileNameOf(localPath) || label || '/', style: 'link' }, flags);
   if (WEB_TARGET.test(target))
-    return withFlags({ text: label !== '' ? label : target, style: 'anchor', href: target }, flags);
+    return withFlags(
+      {
+        text: label === '' || label === target ? citationLabel(target) : label,
+        style: 'anchor',
+        href: target,
+      },
+      flags,
+    );
   if (target.startsWith('/'))
     return withFlags(
       { text: label !== '' ? label : target, style: 'anchor', href: target, internal: true },

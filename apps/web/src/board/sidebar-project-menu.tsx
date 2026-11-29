@@ -41,10 +41,10 @@ import { isProjectFilter, PROJECT_FILTERS, type ProjectFilter } from './sidebar-
 
 const NAME_FORM = 'sidebar-name-form';
 
-export const SIDEBAR_MENU_CLS = 'w-auto min-w-42 rounded-(--radius-tile) p-1.5';
+export const SIDEBAR_MENU_CLS = 'w-auto min-w-42 rounded-(--radius-popover) p-1.5';
 
 export const SIDEBAR_MENU_ITEM_CLS =
-  'h-6.75 gap-2.5 rounded-(--cds-radius-md) px-2.5 text-meta whitespace-nowrap focus:bg-(--sidebar-active) data-open:bg-(--sidebar-active) data-popup-open:bg-(--sidebar-active) [&_svg]:text-sidebar-ink [&_svg:not([class*=size-])]:size-5';
+  'h-6.75 gap-2 rounded-(--radius-menu-item) px-2.5 text-meta whitespace-nowrap focus:bg-(--sidebar-active) data-open:bg-(--sidebar-active) data-popup-open:bg-(--sidebar-active) [&_svg]:text-sidebar-ink [&_svg:not([class*=size-])]:size-5';
 
 function NameDialog({
   open,

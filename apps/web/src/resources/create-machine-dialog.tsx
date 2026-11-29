@@ -347,7 +347,7 @@ export function CreateMachineDialog({
           <p className="m-0 text-ui text-content-secondary">
             {t('两台电脑通过 Tailscale 连接，这台电脑要保持开机联网。')}
           </p>
-          <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
+          <ol className="m-0 flex list-none flex-col gap-3 p-0">
             <li className={STEP_CLS}>
               <span className={STEP_NUM_CLS}>1</span>
               <div className={STEP_BODY_CLS}>
@@ -357,7 +357,7 @@ export function CreateMachineDialog({
             </li>
           </ol>
           {startCmd !== null && serverUrl !== null && (
-            <div data-testid="add-machine-mode-tabs" className="flex flex-col gap-3.5">
+            <div data-testid="add-machine-mode-tabs" className="flex flex-col gap-3">
               <SegmentedTabs
                 value={mode}
                 onChange={setMode}
@@ -370,7 +370,7 @@ export function CreateMachineDialog({
                 ]}
               />
               {mode === 'desktop' ? (
-                <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
+                <ol className="m-0 flex list-none flex-col gap-3 p-0">
                   <li className={STEP_CLS}>
                     <span className={STEP_NUM_CLS}>2</span>
                     <div className={STEP_BODY_CLS}>
@@ -409,8 +409,8 @@ export function CreateMachineDialog({
                   </li>
                 </ol>
               ) : (
-                <div className="flex flex-col gap-3.5">
-                  <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
+                <div className="flex flex-col gap-3">
+                  <ol className="m-0 flex list-none flex-col gap-3 p-0">
                     <li className={STEP_CLS}>
                       <span className={STEP_NUM_CLS}>2</span>
                       <div className={STEP_BODY_CLS}>

@@ -207,7 +207,7 @@ export function CoordinatorStreamSection() {
         note="The greeting line that opens the Coordinator home"
         code={`<Greeting since="Since last night">Morning, ian.</Greeting>`}
       >
-        <div className="flex w-full max-w-170 flex-col gap-3.5">
+        <div className="flex w-full max-w-170 flex-col gap-3">
           <Greeting since="Since last night">Morning, ian.</Greeting>
         </div>
       </Specimen>

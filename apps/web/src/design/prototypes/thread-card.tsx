@@ -40,7 +40,7 @@ export function ThreadCard({
         data-slot="thread-card"
         data-tone={tone}
         className={cn(
-          '@container flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-(--radius-card) bg-card px-3 py-1.5 shadow-(--e1)',
+          '@container flex flex-wrap items-center gap-x-2 gap-y-2 rounded-(--radius-card) bg-card px-3 py-1.5 shadow-(--e1)',
           className,
         )}
       >
@@ -87,7 +87,7 @@ export function ThreadCard({
     >
       <ToneGlyph tone={tone} className="mt-0.75" />
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2.5">
+        <div className="flex items-baseline gap-2">
           <h3 className="m-0 min-w-0 truncate text-ui font-semibold text-foreground">{title}</h3>
           <span className="sr-only">{stateLabel}</span>
           {prLink != null && (

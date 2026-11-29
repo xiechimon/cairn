@@ -13,7 +13,6 @@
   --color-icon: var(--icon);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
-  --font-prose-mono: var(--font-system-mono);
   --font-heading: var(--font-display);
   --font-serif: var(--font-source-serif);
   --font-reply: var(--font-songti-serif);
@@ -47,8 +46,6 @@
   --text-caption--line-height: calc(18 / 12);
   --text-code-block: calc(0.875rem * var(--type-scale));
   --text-code-block--line-height: 1.625;
-  --text-code-inline: 0.9em;
-  --text-code-inline--line-height: 1;
   --text-code-lang: var(--type-caption);
   --text-code-lang--line-height: calc(17 / 12);
   --spacing-list-indent: 2em;
@@ -76,8 +73,13 @@
     font-size: 14px;
     font-weight: 400;
     line-height: calc(20 / 14);
+    font-variant-numeric: tabular-nums;
     text-autospace: normal;
     overflow: hidden;
+  }
+  b,
+  strong {
+    font-weight: 600;
   }
   svg {
     display: block;

@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import type { ComponentProps } from 'react';
 
-export const CHAT_BODY_CLS = 'text-ui leading-5';
+export const CHAT_BODY_CLS = 'text-ui leading-5.5';
 
 export const MESSAGE_COL_MAX_CLS =
   'max-w-[min(85%,42rem)] sm:max-w-[min(85%,42rem,calc(100%-10rem))]';

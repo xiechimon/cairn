@@ -269,7 +269,7 @@ export function TaskPrLine({
     <div
       data-slot="task-pr-line"
       data-grow={newLine ? '' : undefined}
-      className="relative -mt-1.5 flex min-w-0 items-center gap-2.5 pr-2.5 pb-2 pl-12 text-meta leading-6"
+      className="relative -mt-1.5 flex min-w-0 items-center gap-2 pr-2.5 pb-2 pl-12 text-meta leading-6"
       style={newLine ? ({ '--grow-delay': '0ms' } as CSSProperties) : undefined}
     >
       <span

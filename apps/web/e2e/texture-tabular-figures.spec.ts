@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 const PAGES = [
   '/app?scenario=home-c',
   '/app?scenario=home-c&pane=tasks',
+  '/app?scenario=01&pane=tasks&tab=scheduled',
   '/app?scenario=home-c&pane=made',
   '/app?scenario=home-c-machines&pane=machines',
   '/app?scenario=home-c&thread=home-c-review',
@@ -22,7 +23,7 @@ for (const url of PAGES) {
       for (const el of document.querySelectorAll<HTMLElement>('body *')) {
         if (el.children.length > 0) continue;
         const text = (el.textContent ?? '').trim();
-        if (!/\d/.test(text) || text.length > 24) continue;
+        if (!/\d/.test(text) || text.length > 64) continue;
         if (/[A-Za-z]/.test(text.replace(unit, ''))) continue;
         const box = el.getBoundingClientRect();
         if (box.width <= 1 || box.height <= 1) continue;

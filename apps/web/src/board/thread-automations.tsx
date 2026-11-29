@@ -225,7 +225,7 @@ function AutomationItem({
       : [schedule.pausedReason === null ? t('已暂停') : t('已自动暂停'), lastRun];
   return (
     <section
-      className="flex min-w-0 flex-col gap-2.5 not-first:border-t not-first:border-border not-first:pt-3"
+      className="flex min-w-0 flex-col gap-2 not-first:border-t not-first:border-border not-first:pt-3"
       aria-label={automationCadence(schedule, locale, t)}
     >
       <div className="flex items-start gap-2">

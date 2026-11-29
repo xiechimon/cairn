@@ -109,7 +109,7 @@ describe('markdown blocks through the maintained parser', () => {
 
   it('autolinks a bare URL', () => {
     expect(inlineSegments('见 https://example.com/a 页')).toContainEqual({
-      text: 'https://example.com/a',
+      text: 'example.com/a',
       style: 'anchor',
       href: 'https://example.com/a',
     });

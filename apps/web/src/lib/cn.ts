@@ -17,7 +17,6 @@ export const cn = createCn({
             'code',
             'caption',
             'code-block',
-            'code-inline',
             'code-lang',
           ],
         },

@@ -22,6 +22,7 @@ import {
 import { MessageMeta } from '../components/chat/message-meta.js';
 import type { MessageActions } from '../components/chat/message-press-menu.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
+import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { useArrivals } from '../components/growth.js';
 import { MachineName } from '../components/machine-label.js';
 import { ModelMark, resolveModelClientEntry } from '../components/model-identity.js';
@@ -144,7 +145,8 @@ function BubbleReports({ todoIds }: { todoIds: readonly string[] }) {
   );
 }
 
-const MIRROR_LINK_CLS = 'flex-none text-(--chat-link) no-underline hover:underline';
+const MIRROR_LINK_CLS =
+  'relative flex-none text-(--chat-link) no-underline after:absolute after:-inset-x-1 after:-inset-y-1 hover:underline';
 
 function ChannelMirrorRow({ mirror }: { mirror: ChannelMirror }) {
   const { t } = useI18n();
@@ -195,11 +197,7 @@ function Segments({ segments }: { segments: ChiefSegment[] }) {
         if (s.todo != null) return <TodoSegmentLink key={i} seq={s.todo} />;
         if (s.code)
           return (
-            <code
-              key={i}
-              translate="no"
-              className="rounded-(--cds-radius-sm) bg-(--muted) px-1 py-px font-mono text-meta"
-            >
+            <code key={i} translate="no" className={CODE_PILL_CLS}>
               {s.text}
             </code>
           );

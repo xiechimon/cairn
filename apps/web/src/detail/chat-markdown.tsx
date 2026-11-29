@@ -497,7 +497,7 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
       <div className="overflow-x-auto overscroll-x-contain">
         <pre
           translate="no"
-          className="chat-md-code m-0 px-5 py-3 font-prose-mono text-code whitespace-pre text-(--foreground)"
+          className="chat-md-code m-0 px-5 py-3 font-mono text-code whitespace-pre text-(--foreground)"
           data-lang={lang ?? ''}
           data-testid="md-code"
         >
@@ -532,7 +532,7 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
           <div className="overflow-x-auto overscroll-x-contain">
             <pre
               translate="no"
-              className="m-0 px-5 py-3 font-prose-mono text-code whitespace-pre text-(--foreground)"
+              className="m-0 px-5 py-3 font-mono text-code whitespace-pre text-(--foreground)"
             >
               <CodeLines lines={lines} text={text} />
             </pre>

@@ -10,6 +10,7 @@ import {
   leaveTaskRef,
   useTaskRefSignal,
 } from '../chief/task-ref-signal.js';
+import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { MachineName } from '../components/machine-label.js';
 import { type GlyphKind, StatusGlyph } from '../components/status-glyph.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
@@ -21,9 +22,8 @@ import { AttachmentChip } from './attachment-chip.js';
 import { WorkspaceFileLink, WorkspaceFileSourceContext } from './workspace-file-link.js';
 
 const CODE_SKIN: Record<string, string> = {
-  'chat-code':
-    'rounded-(--cds-radius-sm) bg-(--prose-code-fill) px-1 py-px font-prose-mono text-code-inline whitespace-pre-wrap [overflow-wrap:anywhere]',
-  'doc-code': 'mx-0.5 rounded-(--cds-radius-sm) bg-(--muted) px-1 py-px font-mono text-code',
+  'chat-code': CODE_PILL_CLS,
+  'doc-code': `mx-0.5 ${CODE_PILL_CLS}`,
 };
 const ANCHOR_SKIN =
   'text-inherit underline decoration-current/40 underline-offset-3 hover:decoration-current';
@@ -409,6 +409,7 @@ export function Segments({ segments, codeClassName }: SegmentsProps) {
               <a
                 key={j}
                 href={seg.href}
+                title={seg.text === seg.href ? undefined : seg.href}
                 target="_blank"
                 rel="noreferrer"
                 className={cn(

@@ -58,7 +58,7 @@ export function SettingsNav({
                   aria-description={item.note}
                   aria-current={current === item.id ? 'page' : undefined}
                   className={cn(
-                    'flex h-7.75 flex-none items-center gap-3.5 rounded-(--radius-control) px-2.5 text-ui no-underline transition-colors duration-(--dur-fast) outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'flex h-7.75 flex-none items-center gap-3 rounded-(--radius-control) px-2.5 text-ui no-underline transition-colors duration-(--dur-fast) outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     current === item.id
                       ? 'bg-(--sidebar-active) text-foreground'
                       : 'text-foreground hover:bg-sidebar-hover',

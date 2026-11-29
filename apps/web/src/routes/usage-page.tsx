@@ -46,7 +46,6 @@ const LEVEL_BG = [
   'bg-(--heat-4)',
 ] as const;
 const TYPE_INKS = ['bg-(--heat-4)', 'bg-(--heat-3)', 'bg-(--heat-2)', 'bg-(--heat-1)'] as const;
-const CELL_GAP = 0.2;
 
 const CARD_CLS = 'rounded-(--radius-card) bg-card shadow-(--e1)';
 
@@ -284,14 +283,17 @@ function roundedLoop(loop: Point[], pitch: number, gap: number, radius: number):
 }
 
 function useCellMetrics(ref: RefObject<HTMLDivElement | null>) {
-  const [metrics, setMetrics] = useState<{ pitch: number; radius: number } | null>(null);
+  const [metrics, setMetrics] = useState<{ pitch: number; gap: number; radius: number } | null>(
+    null,
+  );
   useLayoutEffect(() => {
     const grid = ref.current;
     if (!grid) return;
     const measure = () => {
       const cell = grid.querySelector('[data-day]');
       const radius = cell ? Number.parseFloat(getComputedStyle(cell).borderTopLeftRadius) : 0;
-      setMetrics({ pitch: grid.clientHeight / (7 - CELL_GAP), radius });
+      const gap = Number.parseFloat(getComputedStyle(grid).rowGap) || 0;
+      setMetrics({ pitch: (grid.getBoundingClientRect().height + gap) / 7, gap, radius });
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -357,12 +359,7 @@ function Heatmap({
       ? null
       : monthLoops(grid, month)
           .map((loop) =>
-            roundedLoop(
-              loop,
-              metrics.pitch,
-              metrics.pitch * CELL_GAP,
-              metrics.radius + (metrics.pitch * CELL_GAP) / 2,
-            ),
+            roundedLoop(loop, metrics.pitch, metrics.gap, metrics.radius + metrics.gap / 2),
           )
           .join('');
   const weeks = grid.weeks.length;
@@ -371,7 +368,7 @@ function Heatmap({
       data-testid="usage-heatmap-frame"
       style={{ '--weeks': weeks } as CSSProperties}
       className={cn(
-        'grid grid-cols-[2rem_auto] gap-x-1.5 gap-y-1 [--cell:calc(var(--pitch)*0.8)] [--gap:calc(var(--pitch)*0.2)]',
+        'grid grid-cols-[2rem_auto] gap-x-1.5 gap-y-1 [--cell:calc(var(--pitch)-var(--gap))] [--gap:calc(var(--spacing)*1)]',
         narrow
           ? 'w-max [--pitch:1.25rem]'
           : 'w-full [--pitch:min(calc((100cqw-2.375rem)/var(--weeks)),1.5rem)]',

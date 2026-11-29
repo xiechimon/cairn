@@ -1,6 +1,6 @@
 {
   "frozenFrom": {
-    "sha": "5ce739f93ba499e8dda3afdc17ff44eb725b0739",
+    "sha": "cdba4da9fad62fa64b7c5b57ae9345dc0deb425b",
     "date": "2026-11-29"
   },
   "scope": "apps/web/src/components/ui (#989, map #980). kind registry = shadcn base-nova registry item (upstreamItem names it; status pristine = hash must equal the vendored snapshot in scripts/ui-upstream-snapshots.json, deviated = registered divergence with reason). kind adapter = local composition over registry items or a repo-specific primitive (reason required). hash = sha256 over the comment-stripped, line-normalized file content (scripts/ui-normalize.mjs); comment-only edits do not move it, code edits always do. Scope is exactly this directory — domain-directory skins are ui-debt-gate/ui-drift-gate territory.",
@@ -25,7 +25,7 @@
       "kind": "registry",
       "upstreamItem": "attachment",
       "status": "deviated",
-      "hash": "fad0fd98b0e925ee94d485b3f405d23d47e949f0d54d9b41829c0389073b425d",
+      "hash": "af86a69ae4e839f4bffc3545a0cc04d0f8ea07b1dbdd863952651a0c6a8713a2",
       "reason": "AttachmentTrigger carries only the shared trigger styling: the covering variant's absolute inset-0 and the media variant's relative block size-full live at the tile call site, so an image or video attachment is itself the element under the pointer and the native right-click menu sees it as media instead of an empty overlay button."
     },
     "avatar.tsx": {
@@ -145,7 +145,7 @@
     "menu.ts": {
       "kind": "adapter",
       "reason": "Shared Paper menu classes (surface, item, indicator, separator) consumed by dropdown-menu.tsx and the hand-built menus outside components/ui, so every menu uses one padding token and the concentric --radius-menu-item.",
-      "hash": "47ba97af684cd377dafef5c38a032c8ed0c5ad77662eafee55b5dfffb602a006"
+      "hash": "bf3a94638cd1f2ee9a4d4a8fde2c3afdd51f1bf90babb915cf03ab31af89556a"
     },
     "message-scroller.tsx": {
       "kind": "registry",
@@ -165,7 +165,7 @@
       "upstreamItem": "popover",
       "status": "deviated",
       "reason": "#733 single z ladder (z-50 → z-(--z-dialog), a repo overlay-architecture slot, not skin); #805 scale-fade motion retired to the upstream default (#991 Q9: motion is part of the base-nova form). Paper menu face: popup consumes --radius-popover (10px) + --shadow-popover (light 1px ring + soft pool, dark inset highlight); text-sm -> text-ui (docs/design/surfaces/foundation.md type scale). Portal keepMounted exposed on PopoverContent so the Tasks panel PR hover cards are pre-rendered and open instantly (1 consumer, owner 2026-11-13). Positioner anchor exposed on PopoverContent so the phone schedule editor covers the whole schedule list instead of its row (1 consumer, 2026-11-15).",
-      "hash": "5cb475ad76d7cfa53819af51ebeb560588d6d43117dc9404f7e73e13d7585e12"
+      "hash": "5e5ca222990b659ebf4babb4ffa129ee7d6d16c1963250f284b2280718af06a1"
     },
     "ring-spinner.tsx": {
       "kind": "adapter",
@@ -234,7 +234,7 @@
     "toaster.tsx": {
       "kind": "adapter",
       "reason": "#631: sonner official recipe adapted to the repo theme inversion (MutationObserver on the root class; dark is the :root default) + popover-family token skin, zero new color values. #1236: toastSuccess helper next to toastError (delegated-action receipts). Foundation C5: toastError maps errors through lib/error-copy.ts so raw server/network strings do not leak to users. The official recipe's lucide status icons, tinted with the status tokens, and the popover radius. #2565: toasts anchor top-center (below the narrow menu button on phones), so they never cover navigation or the composer. Motion pick: the dormant loading icon is the shared RingSpinner (ring-spinner.tsx), not a lucide loader. C13/C4: toastError marks mutation errors already surfaced so the QueryClient fallback does not duplicate them; the close button gets the close label as its native tooltip because sonner exposes aria text but no title hook.",
-      "hash": "ede95228fcf7056d9377553cd73b01164f96e3d3b81888ed4fae7dcc22856b05"
+      "hash": "d132718a7ff9ad1513ecf18d3afd711618d148b10eaef47af95af92e00f4a39d"
     },
     "tooltip.tsx": {
       "kind": "registry",

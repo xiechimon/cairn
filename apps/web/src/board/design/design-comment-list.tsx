@@ -104,7 +104,7 @@ function CommentRow({
       data-state={state}
       data-anchor={located?.state}
       data-focused={focused || undefined}
-      className="flex gap-2.5 border-b border-border px-3 py-3 data-focused:bg-(--surface-1)"
+      className="flex gap-2 border-b border-border px-3 py-3 data-focused:bg-(--surface-1)"
     >
       <span className="mt-0.5 flex size-5 flex-none items-center justify-center rounded-full bg-secondary text-caption font-medium text-foreground tabular-nums">
         {comment.pin}

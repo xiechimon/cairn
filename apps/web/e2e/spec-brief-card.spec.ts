@@ -134,7 +134,10 @@ test('4b. wide screens line length takes the 68ch cap (same law as the 60–75 c
   const capped = await page.locator('.spec-block .chat-md-head--1').evaluate((block) => {
     const cs = getComputedStyle(block);
     const probe = document.createElement('span');
-    probe.style.font = cs.font;
+    probe.style.fontFamily = cs.fontFamily;
+    probe.style.fontSize = cs.fontSize;
+    probe.style.fontWeight = cs.fontWeight;
+    probe.style.fontVariantNumeric = 'normal';
     probe.style.visibility = 'hidden';
     probe.textContent = '0';
     document.body.appendChild(probe);

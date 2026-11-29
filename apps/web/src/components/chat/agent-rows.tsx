@@ -58,7 +58,7 @@ export function ThinkingRow({
               {single}
             </pre>
           ) : (
-            <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
+            <ol className="m-0 flex list-none flex-col gap-2 p-0">
               {steps.map((step, index) => (
                 <li key={index} className="min-w-0">
                   <div className="text-caption font-medium text-content-tertiary tabular-nums">

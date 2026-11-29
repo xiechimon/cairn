@@ -201,7 +201,7 @@ export function FoundationsHero({ theme }: { theme: GalleryTheme }) {
         </p>
         <a
           href="#doc-check"
-          className="mt-6 inline-flex items-center gap-2.5 rounded-(--radius-card) bg-card px-3.5 py-2.5 text-ui text-foreground no-underline shadow-(--e1)"
+          className="mt-6 inline-flex items-center gap-2 rounded-(--radius-card) bg-card px-3.5 py-2.5 text-ui text-foreground no-underline shadow-(--e1)"
         >
           <span
             className={cn(
@@ -215,7 +215,7 @@ export function FoundationsHero({ theme }: { theme: GalleryTheme }) {
         </a>
       </div>
       <div className="flex flex-col items-center">
-        <div className="mb-1 flex items-center gap-2.5">
+        <div className="mb-1 flex items-center gap-2">
           <span className="h-6 w-11 rounded-full bg-(--card-button) shadow-(--e2)" />
           <span className="text-meta text-content-tertiary">
             accent {tokenHex('--card-button')}
@@ -745,7 +745,7 @@ export function DocCheckSection({ theme }: { theme: GalleryTheme }) {
                   key={c.key}
                   className="grid grid-cols-[1.2fr_1fr_auto] items-center gap-3 px-5 py-2"
                 >
-                  <span className="flex items-center gap-2.5 text-ui">
+                  <span className="flex items-center gap-2 text-ui">
                     <DocSwatch value={c.expected} kind={c.kind} />
                     {c.key}
                   </span>

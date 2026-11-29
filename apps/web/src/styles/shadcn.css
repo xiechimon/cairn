@@ -286,7 +286,6 @@
   --switch-on: var(--card-button);
   --avatar-tint: 26%;
   --avatar-ink: 55%;
-  --code-pill-bg: #262726;
   --prose-code-fill: rgb(255 255 255 / 0.075);
   --code-token-plain: currentColor;
   --code-token-keyword: color-mix(in oklab, var(--col-dot-done) 80%, var(--foreground));
@@ -305,7 +304,6 @@
   --task-wait-tint: #24402a;
   --task-wait-ink: #8fd18a;
   --reply-bubble-highlight: #313231;
-  --code-pill-ring: #2f302f;
   --switch-off: #434443;
   --switch-thumb: var(--foreground);
   --switch-thumb-on: var(--card);
@@ -445,7 +443,6 @@
   --switch-on: var(--card-button);
   --avatar-tint: 15%;
   --avatar-ink: 70%;
-  --code-pill-bg: #e0dfda;
   --bubble-fill: #e2d2ae;
   --bubble-highlight: #d8c69e;
   --reply-bubble-fill: #e0dfda;
@@ -454,7 +451,6 @@
   --task-wait-tint: #d2ebcc;
   --task-wait-ink: #2f6b2a;
   --reply-bubble-highlight: #d4d3cf;
-  --code-pill-ring: #d5d4cf;
   --switch-off: #787873;
   --switch-thumb: #ffffff;
   --switch-thumb-on: var(--switch-thumb);

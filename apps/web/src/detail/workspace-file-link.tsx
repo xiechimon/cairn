@@ -99,7 +99,7 @@ export function WorkspaceFileLink({
           ) : outcome.status === 'ok' ? (
             <pre
               translate="no"
-              className="m-0 font-prose-mono text-code whitespace-pre-wrap text-(--foreground) [overflow-wrap:anywhere]"
+              className="m-0 font-mono text-code whitespace-pre-wrap text-(--foreground) [overflow-wrap:anywhere]"
               data-testid="workspace-file-text"
             >
               {outcome.text}

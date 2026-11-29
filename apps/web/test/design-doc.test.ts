@@ -70,9 +70,9 @@ describe('parseFrontmatter', () => {
     );
     expect(Object.keys(doc.colors ?? {}).length).toBe(44);
     expect(Object.keys(doc['colors-dark'] ?? {}).length).toBe(44);
-    expect(Object.keys(doc.rounded ?? {}).length).toBe(9);
+    expect(Object.keys(doc.rounded ?? {}).length).toBe(10);
     expect(Object.keys(doc.spacing ?? {}).length).toBe(11);
-    expect(Object.keys(doc.typography ?? {}).length).toBe(11);
+    expect(Object.keys(doc.typography ?? {}).length).toBe(12);
     expect(Object.keys(doc.fonts ?? {}).length).toBe(5);
   });
 });
@@ -119,6 +119,8 @@ describe('V33 radii scale with component size', () => {
       expect(raw, `missing rounded.${key}`).toBeDefined();
       return Number.parseFloat(String(raw));
     };
+    expect(px('compact')).toBe(6);
+    expect(px('compact')).toBeLessThan(px('control'));
     expect(px('field')).toBe(px('control'));
     expect(px('control')).toBe(px('menu-item'));
     expect(px('control')).toBeLessThan(px('card'));

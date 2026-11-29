@@ -1,0 +1,1158 @@
+{
+  "source": "https://topinspo.design/vocabulary",
+  "terms": [
+    {
+      "id": "padding",
+      "term": "Padding",
+      "category": "Spacing",
+      "definition": "Room between a container edge and what sits inside it.",
+      "status": "covered",
+      "say": "Pad cards 12px 14px (card-padding token), dialogs 16px/24px; never an arbitrary pixel padding.",
+      "rules": [
+        "V8"
+      ],
+      "demo": "structure",
+      "source": "https://topinspo.design/vocabulary?term=padding"
+    },
+    {
+      "id": "gap",
+      "term": "Gap",
+      "category": "Spacing",
+      "definition": "Room between sibling items in a row, column or grid.",
+      "status": "covered",
+      "say": "Use the 4px grid for gaps (4/8/12/16/24) plus the 2px and 6px half steps; never 10px or 14px.",
+      "rules": [
+        "V8"
+      ],
+      "demo": "gap",
+      "source": "https://topinspo.design/vocabulary?term=gap"
+    },
+    {
+      "id": "line-height",
+      "term": "Line Height",
+      "category": "Spacing",
+      "definition": "Vertical distance from one line of text to the next.",
+      "status": "covered",
+      "say": "Set chat text at 14px on a 22px line (CHAT_BODY_CLS).",
+      "rules": [
+        "C54",
+        "V32"
+      ],
+      "demo": "line-height",
+      "source": "https://topinspo.design/vocabulary?term=line-height"
+    },
+    {
+      "id": "proximity",
+      "term": "Proximity",
+      "category": "Spacing",
+      "definition": "Related things sit close; unrelated things sit apart.",
+      "status": "covered",
+      "say": "Group related rows with space (4px inside, 12px between groups) instead of lines.",
+      "rules": [
+        "V4"
+      ],
+      "demo": "structure",
+      "source": "https://topinspo.design/vocabulary?term=proximity"
+    },
+    {
+      "id": "whitespace",
+      "term": "Whitespace",
+      "category": "Spacing",
+      "definition": "Empty space used on purpose to group and calm a layout.",
+      "status": "covered",
+      "say": "Convey hierarchy with spacing and type, never with taglines or extra boxes.",
+      "rules": [
+        "T8",
+        "V30"
+      ],
+      "demo": "structure",
+      "source": "https://topinspo.design/vocabulary?term=whitespace"
+    },
+    {
+      "id": "divider-vs-space",
+      "term": "Divider vs. Space",
+      "category": "Spacing",
+      "definition": "Choosing a drawn line or plain space to separate groups.",
+      "status": "covered",
+      "say": "Separate sibling groups with space; one Separator between groups at most, never <hr> or border-t.",
+      "rules": [
+        "V4"
+      ],
+      "demo": "structure",
+      "source": "https://topinspo.design/vocabulary?term=divider-vs-space"
+    },
+    {
+      "id": "key-value-alignment",
+      "term": "Key-Value Alignment",
+      "category": "Spacing",
+      "definition": "How a label and its value line up across rows.",
+      "status": "covered",
+      "say": "Put label and value on one SettingsRow, value end-aligned in the value column.",
+      "rules": [
+        "V35"
+      ],
+      "demo": "settings",
+      "source": "https://topinspo.design/vocabulary?term=key-value-alignment"
+    },
+    {
+      "id": "bottom-aligned-cta",
+      "term": "Bottom-Aligned CTA",
+      "category": "Spacing",
+      "definition": "A main action pinned to the bottom of a screen or sheet.",
+      "status": "na",
+      "rules": [
+        "V6"
+      ],
+      "reason": "Cairn is a desktop-first workbench whose actions sit with their content (V6); no screen is a mobile funnel ending in one pinned button.",
+      "source": "https://topinspo.design/vocabulary?term=bottom-aligned-cta"
+    },
+    {
+      "id": "hierarchy",
+      "term": "Hierarchy",
+      "category": "Typography",
+      "definition": "Size, weight and ink that tell the eye what to read first.",
+      "status": "covered",
+      "say": "Title 18px/600 in ink, body 16px, UI 14px; secondary lines in ink-2; at most 6 sizes per screen.",
+      "rules": [
+        "V32",
+        "V13"
+      ],
+      "demo": "type",
+      "source": "https://topinspo.design/vocabulary?term=hierarchy"
+    },
+    {
+      "id": "font-weight",
+      "term": "Font Weight",
+      "category": "Typography",
+      "definition": "How thick the strokes of a typeface are drawn.",
+      "status": "covered",
+      "say": "Use 400 body, 500 labels, 600 titles and bold; never 700 or more.",
+      "rules": [
+        "V23",
+        "V13"
+      ],
+      "demo": "font-weight",
+      "source": "https://topinspo.design/vocabulary?term=font-weight"
+    },
+    {
+      "id": "tracking",
+      "term": "Tracking",
+      "category": "Typography",
+      "definition": "Uniform spacing added or removed between letters.",
+      "status": "covered",
+      "say": "Keep letter-spacing normal; no uppercase labels.",
+      "rules": [
+        "V22"
+      ],
+      "demo": "type",
+      "source": "https://topinspo.design/vocabulary?term=tracking"
+    },
+    {
+      "id": "tabular-numbers",
+      "term": "Tabular Numbers",
+      "category": "Typography",
+      "definition": "Digits of equal width so columns and timers stay still.",
+      "status": "covered",
+      "say": "Numbers inherit tabular figures from the body; do not switch them off.",
+      "rules": [
+        "V27"
+      ],
+      "demo": "tabular-numbers",
+      "source": "https://topinspo.design/vocabulary?term=tabular-numbers"
+    },
+    {
+      "id": "text-balance",
+      "term": "Text Balance",
+      "category": "Typography",
+      "definition": "Wrapping a heading so its lines come out about equally long.",
+      "status": "covered",
+      "say": "Headings set text-wrap: balance.",
+      "rules": [
+        "C40"
+      ],
+      "demo": "type",
+      "source": "https://topinspo.design/vocabulary?term=text-balance"
+    },
+    {
+      "id": "line-clamp",
+      "term": "Line Clamp",
+      "category": "Typography",
+      "definition": "Cutting multi-line text after a set number of lines.",
+      "status": "covered",
+      "say": "Truncate one-line labels; clamp previews at two or three lines; keep the full text one click away.",
+      "rules": [
+        "T10"
+      ],
+      "demo": "line-clamp",
+      "source": "https://topinspo.design/vocabulary?term=line-clamp"
+    },
+    {
+      "id": "baseline-alignment",
+      "term": "Baseline Alignment",
+      "category": "Typography",
+      "definition": "Lining up mixed text sizes on the line their letters sit on.",
+      "status": "covered",
+      "say": "Align mixed text sizes with items-baseline; icons beside text with items-center.",
+      "rules": [
+        "V36"
+      ],
+      "demo": "type",
+      "source": "https://topinspo.design/vocabulary?term=baseline-alignment"
+    },
+    {
+      "id": "shortcut-hint",
+      "term": "Shortcut Hint",
+      "category": "Typography",
+      "definition": "A small key cap that names the keyboard shortcut for an action.",
+      "status": "covered",
+      "say": "Show a key as a Kbd cap on the right of its row or control, never in parentheses in the label.",
+      "rules": [],
+      "spec": "docs/design/surfaces/chrome.md",
+      "demo": "tooltip",
+      "source": "https://topinspo.design/vocabulary?term=shortcut-hint"
+    },
+    {
+      "id": "middle-truncation",
+      "term": "Middle Truncation",
+      "category": "Typography",
+      "definition": "Shortening a long name by cutting its middle, keeping both ends.",
+      "status": "covered",
+      "say": "Cut file names and paths with truncateMiddle and put the full value in title.",
+      "rules": [
+        "T11"
+      ],
+      "demo": "middle-truncation",
+      "source": "https://topinspo.design/vocabulary?term=middle-truncation"
+    },
+    {
+      "id": "inline-code",
+      "term": "Inline Code",
+      "category": "Typography",
+      "definition": "Code inside running text, set in mono on a small fill.",
+      "status": "covered",
+      "say": "Render inline code with CODE_PILL_CLS: JetBrains Mono 13px, 6px corners.",
+      "rules": [
+        "T9",
+        "V2",
+        "T3"
+      ],
+      "demo": "inline-code",
+      "source": "https://topinspo.design/vocabulary?term=inline-code"
+    },
+    {
+      "id": "accent",
+      "term": "Accent",
+      "category": "Color",
+      "definition": "The one strong colour reserved for what matters most.",
+      "status": "covered",
+      "say": "Ochre only for waiting-on-you, focus, enabled send and on-switch.",
+      "rules": [
+        "V5",
+        "V12"
+      ],
+      "demo": "color",
+      "source": "https://topinspo.design/vocabulary?term=accent"
+    },
+    {
+      "id": "contrast",
+      "term": "Contrast",
+      "category": "Color",
+      "definition": "Lightness difference between text and its background.",
+      "status": "covered",
+      "say": "Text uses ink or ink-2; both hold 4.5:1 on every surface.",
+      "rules": [
+        "A3",
+        "V32"
+      ],
+      "demo": "color",
+      "source": "https://topinspo.design/vocabulary?term=contrast"
+    },
+    {
+      "id": "muted-text",
+      "term": "Muted Text",
+      "category": "Color",
+      "definition": "Secondary text in a softer ink than the main text.",
+      "status": "covered",
+      "say": "Secondary lines use ink-2; no third grey.",
+      "rules": [
+        "V32"
+      ],
+      "demo": "color",
+      "source": "https://topinspo.design/vocabulary?term=muted-text"
+    },
+    {
+      "id": "semantic-color",
+      "term": "Semantic Color",
+      "category": "Color",
+      "definition": "Colours that carry a fixed meaning such as running or failed.",
+      "status": "covered",
+      "say": "Color status by meaning (green running, ochre waiting, rust failed) and always pair it with icon and text.",
+      "rules": [
+        "V5"
+      ],
+      "demo": "color",
+      "source": "https://topinspo.design/vocabulary?term=semantic-color"
+    },
+    {
+      "id": "tint-and-shade",
+      "term": "Tint & Shade",
+      "category": "Color",
+      "definition": "Lighter and darker steps mixed from one base colour.",
+      "status": "covered",
+      "say": "Status fills use the tint token with its -ink text, never a solid hue.",
+      "rules": [
+        "V5"
+      ],
+      "demo": "color",
+      "source": "https://topinspo.design/vocabulary?term=tint-and-shade"
+    },
+    {
+      "id": "disabled-state",
+      "term": "Disabled State",
+      "category": "Color",
+      "definition": "How a control looks and behaves when it cannot be used.",
+      "status": "covered",
+      "say": "A disabled control paints secondary at 50% and says why beside it.",
+      "rules": [
+        "C7"
+      ],
+      "demo": "button",
+      "source": "https://topinspo.design/vocabulary?term=disabled-state"
+    },
+    {
+      "id": "destructive-action",
+      "term": "Destructive Action",
+      "category": "Color",
+      "definition": "An action that removes or breaks something, styled as such.",
+      "status": "covered",
+      "say": "Put destructive actions last, in rust, behind a confirm that names the action.",
+      "rules": [
+        "V5"
+      ],
+      "demo": "button",
+      "source": "https://topinspo.design/vocabulary?term=destructive-action"
+    },
+    {
+      "id": "status-dot",
+      "term": "Status Dot",
+      "category": "Color",
+      "definition": "A small coloured dot that shows the state of an item.",
+      "status": "covered",
+      "say": "Needs-you state is a 6px ochre dot, no number.",
+      "rules": [
+        "L2"
+      ],
+      "demo": "badge",
+      "source": "https://topinspo.design/vocabulary?term=status-dot"
+    },
+    {
+      "id": "border-radius",
+      "term": "Border Radius",
+      "category": "Shape",
+      "definition": "How round the corners of a box are.",
+      "status": "covered",
+      "say": "Pick the radius token by size: 6 compact, 8 control, 12 card, 14 menu, 18 bubble.",
+      "rules": [
+        "V33"
+      ],
+      "demo": "border-radius",
+      "source": "https://topinspo.design/vocabulary?term=border-radius"
+    },
+    {
+      "id": "concentric-radius",
+      "term": "Concentric Radius",
+      "category": "Shape",
+      "definition": "Inner corners that equal the outer corner minus the padding.",
+      "status": "covered",
+      "say": "Inner radius = outer radius − padding.",
+      "rules": [
+        "V33"
+      ],
+      "demo": "concentric-radius",
+      "source": "https://topinspo.design/vocabulary?term=concentric-radius"
+    },
+    {
+      "id": "nested-cards",
+      "term": "Nested Cards",
+      "category": "Shape",
+      "definition": "Cards placed inside other cards.",
+      "status": "covered",
+      "say": "Never nest cards; one card with rows grouped by space.",
+      "rules": [
+        "V4"
+      ],
+      "demo": "shape",
+      "source": "https://topinspo.design/vocabulary?term=nested-cards"
+    },
+    {
+      "id": "hairline-border",
+      "term": "Hairline Border",
+      "category": "Shape",
+      "definition": "A one-pixel low-contrast line around or between surfaces.",
+      "status": "covered",
+      "say": "Borders are 1px of the line token (10% alpha); no heavier strokes.",
+      "rules": [
+        "V7"
+      ],
+      "demo": "shape",
+      "source": "https://topinspo.design/vocabulary?term=hairline-border"
+    },
+    {
+      "id": "optical-alignment",
+      "term": "Optical Alignment",
+      "category": "Shape",
+      "definition": "Nudging shapes so they look centred rather than measure centred.",
+      "status": "covered",
+      "say": "Centre status glyphs optically in their box.",
+      "rules": [
+        "V29"
+      ],
+      "demo": "shape",
+      "source": "https://topinspo.design/vocabulary?term=optical-alignment"
+    },
+    {
+      "id": "avatar-stack",
+      "term": "Avatar Stack",
+      "category": "Shape",
+      "definition": "Overlapping profile pictures that show a group of people.",
+      "status": "na",
+      "rules": [
+        "V17"
+      ],
+      "reason": "Cairn has one owner per install and no shared presence, so there is never a group of people to stack (V17).",
+      "source": "https://topinspo.design/vocabulary?term=avatar-stack"
+    },
+    {
+      "id": "icon-container",
+      "term": "Icon Container",
+      "category": "Shape",
+      "definition": "A tile or shape drawn behind an icon.",
+      "status": "covered",
+      "say": "No tinted tiles behind list icons; a neutral glyph sits directly in the row.",
+      "rules": [
+        "L3"
+      ],
+      "demo": "task-row",
+      "source": "https://topinspo.design/vocabulary?term=icon-container"
+    },
+    {
+      "id": "badge-counter",
+      "term": "Badge Counter",
+      "category": "Shape",
+      "definition": "A small pill that shows how many items wait.",
+      "status": "covered",
+      "say": "Show a count with BadgeCount: caption size, 600, tabular, capped at 99+.",
+      "rules": [
+        "V34",
+        "V15"
+      ],
+      "demo": "badge-counter",
+      "source": "https://topinspo.design/vocabulary?term=badge-counter"
+    },
+    {
+      "id": "aspect-ratio",
+      "term": "Aspect Ratio",
+      "category": "Shape",
+      "definition": "A fixed width-to-height proportion for a frame.",
+      "status": "covered",
+      "say": "Give media frames an aspect class so they do not resize when they load.",
+      "rules": [
+        "V37"
+      ],
+      "demo": "avatar",
+      "source": "https://topinspo.design/vocabulary?term=aspect-ratio"
+    },
+    {
+      "id": "segmented-bar",
+      "term": "Segmented Bar",
+      "category": "Shape",
+      "definition": "One bar split into parts that show shares of a whole.",
+      "status": "covered",
+      "say": "Show parts of one total as one bar with segment gaps.",
+      "rules": [],
+      "spec": "docs/design/surfaces/sidebar.md",
+      "demo": "thread-usage",
+      "source": "https://topinspo.design/vocabulary?term=segmented-bar"
+    },
+    {
+      "id": "layered-shadow",
+      "term": "Layered Shadow",
+      "category": "Depth",
+      "definition": "Several soft shadows stacked to show height.",
+      "status": "covered",
+      "say": "Lift with --e2 (menus) or --e3 (dialogs) only.",
+      "rules": [
+        "V7"
+      ],
+      "demo": "elevation",
+      "source": "https://topinspo.design/vocabulary?term=layered-shadow"
+    },
+    {
+      "id": "scrim",
+      "term": "Scrim",
+      "category": "Depth",
+      "definition": "A dim layer behind a dialog that pushes the page back.",
+      "status": "covered",
+      "say": "Dim behind dialogs with --dialog-backdrop, no blur.",
+      "rules": [],
+      "spec": "docs/design/surfaces/motion.md",
+      "demo": "dialog",
+      "source": "https://topinspo.design/vocabulary?term=scrim"
+    },
+    {
+      "id": "edge-fade",
+      "term": "Edge Fade",
+      "category": "Depth",
+      "definition": "A soft fade at a scroll edge that hints at more content.",
+      "status": "covered",
+      "say": "Fade a scroll edge with the scroll-fade utilities only while more content lies that way.",
+      "rules": [
+        "C50"
+      ],
+      "demo": "conversation",
+      "source": "https://topinspo.design/vocabulary?term=edge-fade"
+    },
+    {
+      "id": "sticky-header",
+      "term": "Sticky Header",
+      "category": "Depth",
+      "definition": "A header that stays in view while the page scrolls under it.",
+      "status": "covered",
+      "say": "Pin headers on an opaque surface with a hairline; never cover focused controls.",
+      "rules": [
+        "A9"
+      ],
+      "demo": "side-panel",
+      "source": "https://topinspo.design/vocabulary?term=sticky-header"
+    },
+    {
+      "id": "floating-bar",
+      "term": "Floating Bar",
+      "category": "Depth",
+      "definition": "A toolbar that hovers above content, detached from the edges.",
+      "status": "na",
+      "rules": [
+        "A9"
+      ],
+      "reason": "Every bar docks to an edge or a row; a floating toolbar would cover the conversation (A9).",
+      "source": "https://topinspo.design/vocabulary?term=floating-bar"
+    },
+    {
+      "id": "card-stack",
+      "term": "Card Stack",
+      "category": "Depth",
+      "definition": "Cards drawn as a pile, one behind the other.",
+      "status": "na",
+      "rules": [
+        "V4",
+        "V20"
+      ],
+      "reason": "Lists are rows in one card (V4, V20); nothing is shown as a pile.",
+      "source": "https://topinspo.design/vocabulary?term=card-stack"
+    },
+    {
+      "id": "drag-lift",
+      "term": "Drag Lift",
+      "category": "Depth",
+      "definition": "A dragged item rising above the rest while it moves.",
+      "status": "covered",
+      "say": "Lift a dragged row with bg-popover, --e2 and cursor-grabbing; flat at rest.",
+      "rules": [
+        "C51",
+        "A10"
+      ],
+      "demo": "providers",
+      "source": "https://topinspo.design/vocabulary?term=drag-lift"
+    },
+    {
+      "id": "easing",
+      "term": "Easing",
+      "category": "Motion",
+      "definition": "The speed curve of an animation over its duration.",
+      "status": "covered",
+      "say": "Animate with --ease-out-strong or --ease-out-expo at --dur-fast/--dur-overlay; never linear except loops.",
+      "rules": [
+        "V24"
+      ],
+      "spec": "docs/design/surfaces/motion.md",
+      "demo": "motion",
+      "source": "https://topinspo.design/vocabulary?term=easing"
+    },
+    {
+      "id": "directional-motion",
+      "term": "Directional Motion",
+      "category": "Motion",
+      "definition": "Motion that moves the way the content is going.",
+      "status": "covered",
+      "say": "Panels enter from the side they live on.",
+      "rules": [],
+      "spec": "docs/design/surfaces/motion.md",
+      "demo": "motion",
+      "source": "https://topinspo.design/vocabulary?term=directional-motion"
+    },
+    {
+      "id": "spring",
+      "term": "Spring",
+      "category": "Motion",
+      "definition": "Motion that settles like a spring instead of a fixed curve.",
+      "status": "covered",
+      "say": "Only the done check springs, critically damped.",
+      "rules": [],
+      "spec": "docs/design/surfaces/motion.md",
+      "demo": "motion",
+      "source": "https://topinspo.design/vocabulary?term=spring"
+    },
+    {
+      "id": "stagger",
+      "term": "Stagger",
+      "category": "Motion",
+      "definition": "Starting a group of animations one after another.",
+      "status": "covered",
+      "say": "Stagger only arriving content, 80–100ms apart, capped.",
+      "rules": [],
+      "spec": "docs/design/surfaces/motion.md",
+      "demo": "motion",
+      "source": "https://topinspo.design/vocabulary?term=stagger"
+    },
+    {
+      "id": "press-state",
+      "term": "Press State",
+      "category": "Motion",
+      "definition": "The visible answer while a control is held down.",
+      "status": "covered",
+      "say": "Labelled buttons dip to 0.97 on press; icon buttons and rows never move.",
+      "rules": [],
+      "spec": "docs/design/surfaces/motion.md",
+      "demo": "button",
+      "source": "https://topinspo.design/vocabulary?term=press-state"
+    },
+    {
+      "id": "shared-element",
+      "term": "Shared Element",
+      "category": "Motion",
+      "definition": "One element that travels from one screen to the next.",
+      "status": "na",
+      "rules": [],
+      "reason": "Surfaces switch in place without route transitions that carry an element across.",
+      "source": "https://topinspo.design/vocabulary?term=shared-element"
+    },
+    {
+      "id": "origin-aware-motion",
+      "term": "Origin-Aware Motion",
+      "category": "Motion",
+      "definition": "A popup that grows out of the control that opened it.",
+      "status": "covered",
+      "say": "Menus scale from their trigger (var(--transform-origin)).",
+      "rules": [],
+      "spec": "docs/design/surfaces/motion.md",
+      "demo": "motion",
+      "source": "https://topinspo.design/vocabulary?term=origin-aware-motion"
+    },
+    {
+      "id": "hover-reveal",
+      "term": "Hover Reveal",
+      "category": "Motion",
+      "definition": "Secondary controls that appear on hover or focus.",
+      "status": "covered",
+      "say": "Secondary row actions appear on hover/focus and take no space when hidden.",
+      "rules": [
+        "C3"
+      ],
+      "demo": "sidebar",
+      "source": "https://topinspo.design/vocabulary?term=hover-reveal"
+    },
+    {
+      "id": "loading-button",
+      "term": "Loading Button",
+      "category": "Motion",
+      "definition": "A button that shows progress in place while its action runs.",
+      "status": "covered",
+      "say": "A busy button keeps its width and shows RingSpinner inside.",
+      "rules": [
+        "C34"
+      ],
+      "demo": "button",
+      "source": "https://topinspo.design/vocabulary?term=loading-button"
+    },
+    {
+      "id": "exit-motion",
+      "term": "Exit Motion",
+      "category": "Motion",
+      "definition": "How things leave the screen when they close.",
+      "status": "covered",
+      "say": "Dialogs fade out in --dur-fast; menus close instantly.",
+      "rules": [],
+      "spec": "docs/design/surfaces/motion.md",
+      "demo": "motion",
+      "source": "https://topinspo.design/vocabulary?term=exit-motion"
+    },
+    {
+      "id": "scroll-snap",
+      "term": "Scroll Snap",
+      "category": "Motion",
+      "definition": "Scrolling that comes to rest on item boundaries.",
+      "status": "covered",
+      "say": "Snap horizontal strips with snap-x snap-mandatory and snap-start; never snap vertical lists.",
+      "rules": [
+        "C49"
+      ],
+      "demo": "conversation",
+      "source": "https://topinspo.design/vocabulary?term=scroll-snap"
+    },
+    {
+      "id": "number-ticker",
+      "term": "Number Ticker",
+      "category": "Motion",
+      "definition": "Digits that roll when a number changes.",
+      "status": "covered",
+      "say": "Changing digits roll; unchanged digits stay.",
+      "rules": [
+        "A2"
+      ],
+      "spec": "docs/design/surfaces/motion.md",
+      "demo": "motion",
+      "source": "https://topinspo.design/vocabulary?term=number-ticker"
+    },
+    {
+      "id": "button-hierarchy",
+      "term": "Button Hierarchy",
+      "category": "Layout & UI",
+      "definition": "Primary, secondary and quiet buttons ranked by importance.",
+      "status": "covered",
+      "say": "One primary Button per screen; others outline or text links.",
+      "rules": [
+        "V6"
+      ],
+      "demo": "button",
+      "source": "https://topinspo.design/vocabulary?term=button-hierarchy"
+    },
+    {
+      "id": "touch-target",
+      "term": "Touch Target",
+      "category": "Layout & UI",
+      "definition": "The area that answers a click or tap, often larger than the glyph.",
+      "status": "covered",
+      "say": "Give a small control a 24px hit area with an after: inset; 44px on touch.",
+      "rules": [
+        "A1",
+        "A8"
+      ],
+      "demo": "touch-target",
+      "source": "https://topinspo.design/vocabulary?term=touch-target"
+    },
+    {
+      "id": "empty-state",
+      "term": "Empty State",
+      "category": "Layout & UI",
+      "definition": "What a view shows when it has nothing in it yet.",
+      "status": "covered",
+      "say": "An empty state is one sentence and at most one primary action.",
+      "rules": [
+        "C12"
+      ],
+      "demo": "empty",
+      "source": "https://topinspo.design/vocabulary?term=empty-state"
+    },
+    {
+      "id": "inline-validation",
+      "term": "Inline Validation",
+      "category": "Layout & UI",
+      "definition": "Field errors shown next to the field as the user fills it.",
+      "status": "covered",
+      "say": "Show the error under its field and mark the field invalid.",
+      "rules": [],
+      "spec": "docs/design/surfaces/foundation.md",
+      "demo": "input",
+      "source": "https://topinspo.design/vocabulary?term=inline-validation"
+    },
+    {
+      "id": "skeleton",
+      "term": "Skeleton",
+      "category": "Layout & UI",
+      "definition": "Grey placeholders in the shape of content that is loading.",
+      "status": "covered",
+      "say": "After 150–300ms show a skeleton in the final shape.",
+      "rules": [
+        "A4"
+      ],
+      "demo": "empty",
+      "source": "https://topinspo.design/vocabulary?term=skeleton"
+    },
+    {
+      "id": "popover-vs-tooltip",
+      "term": "Popover vs. Tooltip",
+      "category": "Layout & UI",
+      "definition": "A clickable floating panel versus a hover label.",
+      "status": "covered",
+      "say": "Tooltips hold a label; anything interactive goes in a Popover.",
+      "rules": [
+        "C22"
+      ],
+      "demo": "tooltip",
+      "source": "https://topinspo.design/vocabulary?term=popover-vs-tooltip"
+    },
+    {
+      "id": "modal-vs-drawer",
+      "term": "Modal vs. Drawer",
+      "category": "Layout & UI",
+      "definition": "A centred dialog versus a panel sliding in from an edge.",
+      "status": "covered",
+      "say": "Task detail opens in the SidePanel; dialogs are for confirms and short forms.",
+      "rules": [
+        "C14"
+      ],
+      "demo": "dialog",
+      "source": "https://topinspo.design/vocabulary?term=modal-vs-drawer"
+    },
+    {
+      "id": "tabs-vs-segmented",
+      "term": "Tabs vs. Segmented",
+      "category": "Layout & UI",
+      "definition": "Tabs that switch views versus a segmented control that picks a value.",
+      "status": "covered",
+      "say": "Pages switch with tabs; a value range is a segmented control.",
+      "rules": [],
+      "spec": "apps/web/DESIGN.md",
+      "demo": "choice",
+      "source": "https://topinspo.design/vocabulary?term=tabs-vs-segmented"
+    },
+    {
+      "id": "switch-vs-checkbox",
+      "term": "Switch vs. Checkbox",
+      "category": "Layout & UI",
+      "definition": "A toggle that applies at once versus a box that is committed later.",
+      "status": "covered",
+      "say": "Use a Switch when the change applies now; a Checkbox when a Save button commits it.",
+      "rules": [
+        "C52"
+      ],
+      "demo": "switch-vs-checkbox",
+      "source": "https://topinspo.design/vocabulary?term=switch-vs-checkbox"
+    },
+    {
+      "id": "command-palette",
+      "term": "Command Palette",
+      "category": "Layout & UI",
+      "definition": "A keyboard-first search box that runs commands and opens things.",
+      "status": "covered",
+      "say": "Every action is reachable from ⌘K.",
+      "rules": [],
+      "spec": "docs/design/surfaces/chrome.md",
+      "demo": "product-overlays",
+      "source": "https://topinspo.design/vocabulary?term=command-palette"
+    },
+    {
+      "id": "bento-grid",
+      "term": "Bento Grid",
+      "category": "Layout & UI",
+      "definition": "A dashboard of mixed-size tiles.",
+      "status": "na",
+      "rules": [
+        "V20"
+      ],
+      "reason": "Object lists are rows in one card, not tile grids (V20); no dashboard page exists.",
+      "source": "https://topinspo.design/vocabulary?term=bento-grid"
+    },
+    {
+      "id": "progressive-disclosure",
+      "term": "Progressive Disclosure",
+      "category": "Layout & UI",
+      "definition": "Showing the basics first and details on demand.",
+      "status": "covered",
+      "say": "Reasons and rare settings go behind an InfoTip or Disclosure.",
+      "rules": [
+        "T4",
+        "C25"
+      ],
+      "demo": "settings",
+      "source": "https://topinspo.design/vocabulary?term=progressive-disclosure"
+    },
+    {
+      "id": "combobox",
+      "term": "Combobox",
+      "category": "Layout & UI",
+      "definition": "A text field that filters a list of choices as you type.",
+      "status": "covered",
+      "say": "A picker over 10 options filters as you type.",
+      "rules": [
+        "C19"
+      ],
+      "demo": "input",
+      "source": "https://topinspo.design/vocabulary?term=combobox"
+    },
+    {
+      "id": "input-affix",
+      "term": "Input Affix",
+      "category": "Layout & UI",
+      "definition": "A fixed label, unit or icon attached to the start or end of a field.",
+      "status": "covered",
+      "say": "Units and prefixes sit in InputGroup addons, not in the label.",
+      "rules": [],
+      "spec": "apps/web/DESIGN.md",
+      "demo": "input",
+      "source": "https://topinspo.design/vocabulary?term=input-affix"
+    },
+    {
+      "id": "split-button",
+      "term": "Split Button",
+      "category": "Layout & UI",
+      "definition": "A button with a main action and a menu of alternatives.",
+      "status": "na",
+      "rules": [
+        "V6"
+      ],
+      "reason": "One primary action per screen (V6); alternatives live in a menu, not fused into the button.",
+      "source": "https://topinspo.design/vocabulary?term=split-button"
+    },
+    {
+      "id": "breadcrumb",
+      "term": "Breadcrumb",
+      "category": "Layout & UI",
+      "definition": "A trail of links showing where a page sits in a hierarchy.",
+      "status": "na",
+      "rules": [
+        "L5"
+      ],
+      "reason": "The sidebar tree already shows where a project sits (L5); pages are at most two levels deep.",
+      "source": "https://topinspo.design/vocabulary?term=breadcrumb"
+    },
+    {
+      "id": "step-indicator",
+      "term": "Step Indicator",
+      "category": "Layout & UI",
+      "definition": "Marks that show progress through a multi-step flow.",
+      "status": "covered",
+      "say": "Only first run shows steps; thread panels never carry a stepper.",
+      "rules": [
+        "C9",
+        "C14"
+      ],
+      "demo": "choice",
+      "source": "https://topinspo.design/vocabulary?term=step-indicator"
+    },
+    {
+      "id": "selection-card",
+      "term": "Selection Card",
+      "category": "Layout & UI",
+      "definition": "A card or row that is picked as one option of several.",
+      "status": "covered",
+      "say": "An option row is the whole hit target.",
+      "rules": [
+        "C11"
+      ],
+      "demo": "choice",
+      "source": "https://topinspo.design/vocabulary?term=selection-card"
+    },
+    {
+      "id": "otp-input",
+      "term": "OTP Input",
+      "category": "Layout & UI",
+      "definition": "A row of boxes for typing a one-time code.",
+      "status": "na",
+      "rules": [],
+      "reason": "Sign-in is local or delegated to the provider page; Cairn never asks for a one-time code itself.",
+      "source": "https://topinspo.design/vocabulary?term=otp-input"
+    },
+    {
+      "id": "inline-edit",
+      "term": "Inline Edit",
+      "category": "Layout & UI",
+      "definition": "Editing a value right where it is shown, without a dialog.",
+      "status": "covered",
+      "say": "Rename in the row: the row turns into the field, Enter saves, Escape cancels.",
+      "rules": [
+        "C53"
+      ],
+      "demo": "sidebar",
+      "source": "https://topinspo.design/vocabulary?term=inline-edit"
+    },
+    {
+      "id": "secret-field",
+      "term": "Secret Field",
+      "category": "Layout & UI",
+      "definition": "A field that hides a key or password and reveals it on demand.",
+      "status": "covered",
+      "say": "Show a secret once in a modal; lists show only the masked form.",
+      "rules": [
+        "C28"
+      ],
+      "demo": "input",
+      "source": "https://topinspo.design/vocabulary?term=secret-field"
+    },
+    {
+      "id": "range-slider",
+      "term": "Range Slider",
+      "category": "Layout & UI",
+      "definition": "A track and thumb for choosing a number in a range.",
+      "status": "na",
+      "rules": [],
+      "reason": "No setting takes a continuous number; choices are segmented values or typed numbers.",
+      "source": "https://topinspo.design/vocabulary?term=range-slider"
+    },
+    {
+      "id": "prompt-composer",
+      "term": "Prompt Composer",
+      "category": "AI Patterns",
+      "definition": "The box where a user writes to an AI and sends it.",
+      "status": "covered",
+      "say": "The composer is one raised field with + attach, context ring and send.",
+      "rules": [
+        "C8"
+      ],
+      "demo": "conversation",
+      "source": "https://topinspo.design/vocabulary?term=prompt-composer"
+    },
+    {
+      "id": "streaming-text",
+      "term": "Streaming Text",
+      "category": "AI Patterns",
+      "definition": "An answer that appears as it is generated.",
+      "status": "covered",
+      "say": "Stream replies in place without moving what is already shown.",
+      "rules": [
+        "C23"
+      ],
+      "demo": "conversation",
+      "source": "https://topinspo.design/vocabulary?term=streaming-text"
+    },
+    {
+      "id": "thinking-disclosure",
+      "term": "Thinking Disclosure",
+      "category": "AI Patterns",
+      "definition": "A folded view of the model reasoning or work behind an answer.",
+      "status": "covered",
+      "say": "Fold work and thinking into one WorkTrace summary line above the answer.",
+      "rules": [
+        "C26"
+      ],
+      "demo": "trace",
+      "source": "https://topinspo.design/vocabulary?term=thinking-disclosure"
+    },
+    {
+      "id": "citation-pill",
+      "term": "Citation Pill",
+      "category": "AI Patterns",
+      "definition": "A short label that links an answer to its source.",
+      "status": "covered",
+      "say": "Show a bare link as its host and last path part, full URL in title.",
+      "rules": [
+        "C55"
+      ],
+      "demo": "citation-pill",
+      "source": "https://topinspo.design/vocabulary?term=citation-pill"
+    },
+    {
+      "id": "slash-command",
+      "term": "Slash Command",
+      "category": "AI Patterns",
+      "definition": "Typing a slash to open a list of commands.",
+      "status": "covered",
+      "say": "Typing / opens commands at the cursor.",
+      "rules": [],
+      "spec": "docs/design/surfaces/chrome.md",
+      "demo": "product-overlays",
+      "source": "https://topinspo.design/vocabulary?term=slash-command"
+    },
+    {
+      "id": "diff-view",
+      "term": "Diff View",
+      "category": "AI Patterns",
+      "definition": "Before and after text shown side by side or interleaved.",
+      "status": "covered",
+      "say": "A code change shows as one diff card per file.",
+      "rules": [
+        "C26"
+      ],
+      "demo": "product-chief",
+      "source": "https://topinspo.design/vocabulary?term=diff-view"
+    },
+    {
+      "id": "undo-toast",
+      "term": "Undo Toast",
+      "category": "AI Patterns",
+      "definition": "A brief notice after an action that offers to undo it.",
+      "status": "covered",
+      "say": "Reversible frequent actions land at once with an Undo toast.",
+      "rules": [],
+      "spec": "docs/design/surfaces/foundation.md",
+      "demo": "toast",
+      "source": "https://topinspo.design/vocabulary?term=undo-toast"
+    },
+    {
+      "id": "suggested-prompts",
+      "term": "Suggested Prompts",
+      "category": "AI Patterns",
+      "definition": "Ready-made replies or questions offered as buttons.",
+      "status": "covered",
+      "say": "Suggested replies are faint pills under the last reply.",
+      "rules": [
+        "C33"
+      ],
+      "demo": "conversation",
+      "source": "https://topinspo.design/vocabulary?term=suggested-prompts"
+    },
+    {
+      "id": "tool-call-steps",
+      "term": "Tool Call Steps",
+      "category": "AI Patterns",
+      "definition": "A list of the actions an agent took, one row per step.",
+      "status": "covered",
+      "say": "One row per tool call: verb in ink-2, target in ink.",
+      "rules": [
+        "C26"
+      ],
+      "demo": "trace",
+      "source": "https://topinspo.design/vocabulary?term=tool-call-steps"
+    },
+    {
+      "id": "context-chips",
+      "term": "Context Chips",
+      "category": "AI Patterns",
+      "definition": "Small chips that show what is attached to a message.",
+      "status": "covered",
+      "say": "Attached context shows as removable chips above the input.",
+      "rules": [],
+      "spec": "docs/design/surfaces/conversation.md",
+      "demo": "conversation",
+      "source": "https://topinspo.design/vocabulary?term=context-chips"
+    },
+    {
+      "id": "approval-gate",
+      "term": "Approval Gate",
+      "category": "AI Patterns",
+      "definition": "A pause where the agent waits for the user to allow an action.",
+      "status": "covered",
+      "say": "An action needing approval is one card naming the action.",
+      "rules": [
+        "C11"
+      ],
+      "demo": "permission",
+      "source": "https://topinspo.design/vocabulary?term=approval-gate"
+    },
+    {
+      "id": "structured-output",
+      "term": "Structured Output",
+      "category": "AI Patterns",
+      "definition": "An answer rendered as a chart, table or card instead of prose.",
+      "status": "covered",
+      "say": "Structured results render as cards, not prose.",
+      "rules": [
+        "C26"
+      ],
+      "demo": "product-chief",
+      "source": "https://topinspo.design/vocabulary?term=structured-output"
+    },
+    {
+      "id": "ghost-text",
+      "term": "Ghost Text",
+      "category": "AI Patterns",
+      "definition": "Greyed suggested text that completes what the user is typing.",
+      "status": "na",
+      "rules": [
+        "C33"
+      ],
+      "reason": "The composer does not autocomplete the user text; suggestions are separate reply pills (C33).",
+      "source": "https://topinspo.design/vocabulary?term=ghost-text"
+    }
+  ]
+}

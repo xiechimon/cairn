@@ -111,7 +111,7 @@ export function NarrowTopControls({
           }
         >
           <ListChecks aria-hidden className={NARROW_ICON_CLS} strokeWidth={1.75} />
-          {badge > 0 && <NeedsYouCount count={badge} className="-top-1 -right-1" />}
+          <NeedsYouCount count={badge} className="-top-1 -right-1" />
         </IconTooltip>
       </div>
     </div>

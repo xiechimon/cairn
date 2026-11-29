@@ -34,7 +34,7 @@ export function StoneGroup({
         variant="ghost"
         aria-expanded={!collapsed}
         onClick={() => onCollapsedChange?.(!collapsed)}
-        className="h-8 w-full justify-start gap-2.5 px-2.5 text-meta font-medium text-content-secondary hover:bg-transparent hover:text-foreground aria-expanded:bg-transparent dark:hover:bg-transparent"
+        className="h-8 w-full justify-start gap-2 px-2.5 text-meta font-medium text-content-secondary hover:bg-transparent hover:text-foreground aria-expanded:bg-transparent dark:hover:bg-transparent"
       >
         <ToneGlyph tone={tone} />
         {label}
