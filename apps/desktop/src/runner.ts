@@ -20,8 +20,10 @@ import {
   machineEnrollStartResponseSchema,
   machineJsonSchema,
   OWNER_CHANNEL_HEADER,
+  RUNNER_ALREADY_SERVING_CODE,
 } from '@cairn/shared';
 import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
+import { findServingRunner, runnerServingHomes } from '@cairn/shared/runner-serving';
 import {
   applyShellEnvironment,
   SHELL_ENV_RESOLVED_VAR,
@@ -49,6 +51,7 @@ export interface RunnerOptions {
   ownerChannelKey: string;
   authMode?: 'token' | 'session';
   fetchImpl?: typeof fetch;
+  serveHomes?: readonly string[];
   otelFile: string | null;
   agentDesktop: string | null;
   agentBrowser: string | null;
@@ -60,6 +63,17 @@ export class RunnerAuthPendingError extends Error {
   constructor(status: number) {
     super(`Remote runner enrollment waiting for sign-in (HTTP ${status})`);
     this.name = 'RunnerAuthPendingError';
+  }
+}
+
+export class RunnerAlreadyServingError extends Error {
+  constructor(readonly servingHome: string | null = null) {
+    super(
+      servingHome === null
+        ? 'another Cairn runner is already serving this computer'
+        : `the Cairn runner in ${servingHome} is already serving this computer`,
+    );
+    this.name = 'RunnerAlreadyServingError';
   }
 }
 
@@ -83,6 +97,10 @@ async function postJson(
   });
   if (response.status === 401 || response.status === 403) {
     throw new RunnerAuthPendingError(response.status);
+  }
+  if (response.status === 409) {
+    const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+    if (body?.code === RUNNER_ALREADY_SERVING_CODE) throw new RunnerAlreadyServingError();
   }
   if (!response.ok) throw new Error(`${new URL(url).pathname} answered HTTP ${response.status}`);
   return response.json();
@@ -245,8 +263,14 @@ export async function startLocalRunner(options: RunnerOptions): Promise<LocalRun
     previousForOrigin?.hostKey,
     ...siblingStored.map((entry) => entry.hostKey),
   ]);
+  const serving = await findServingRunner({
+    homes:
+      options.serveHomes ?? runnerServingHomes({ home: options.home, extraHomes: legacyHomes }),
+    origin: options.origin,
+    fetchImpl,
+  });
+  if (serving !== null) throw new RunnerAlreadyServingError(serving.home);
   const reuseExisting =
-    authMode === 'session' &&
     previousForOrigin !== undefined &&
     (await verifyStoredMachine(options.origin, previousForOrigin.token, fetchImpl));
   if (!reuseExisting) {

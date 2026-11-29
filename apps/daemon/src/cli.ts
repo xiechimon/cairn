@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { BRAND, ENV_VARS, PROVIDER_COMMAND_NOTICE, sleep } from '@cairn/shared';
 import { activeManagedBin } from '@cairn/shared/managed-bin';
 import { parentPidFromEnv, watchParentProcess } from '@cairn/shared/parent-watch';
+import { findServingRunner, runnerServingHomes } from '@cairn/shared/runner-serving';
 import { runTokenCommand } from '@cairn/shared/token-command';
 import { Command } from 'commander';
 import { shutdownDaemonOtel } from './backend/otel.js';
@@ -132,6 +133,11 @@ export async function runForeground(opts: StartOptions): Promise<void> {
     idleSleepPrevention: true,
     ...(opts.keepAwakeFile !== undefined ? { keepAwakeFile: opts.keepAwakeFile } : {}),
     hookTimeoutMs: config.hookTimeoutMs,
+    localRunnerServing: () =>
+      findServingRunner({
+        homes: runnerServingHomes({ home: config.home }),
+        origin: config.serverUrl,
+      }),
   });
   const onSignal = (signal: string) => {
     void handle.stop(signal);

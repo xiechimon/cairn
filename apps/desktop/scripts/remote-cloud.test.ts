@@ -168,4 +168,17 @@ describe('Switch Host native menus', () => {
     switcher?.submenu?.[0]?.click?.();
     expect(switchHost).toHaveBeenCalledWith('local');
   });
+
+  test('trayMenuTemplate says the local runner is served when this computer already runs one', () => {
+    const items = trayMenuTemplate(null, 'system', false, {
+      open: vi.fn(),
+      setKeepAwake: vi.fn(),
+      runnerServed: true,
+      quit: vi.fn(),
+    });
+    expect(items[0]).toMatchObject({
+      label: "Served by this computer's Cairn runner",
+      enabled: false,
+    });
+  });
 });

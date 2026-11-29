@@ -34,6 +34,11 @@ export const machineQueuedThreadSchema = z.object({
 });
 export type MachineQueuedThread = z.infer<typeof machineQueuedThreadSchema>;
 
+export const RUNNER_ALREADY_SERVING_CODE = 'runner-already-serving';
+
+export const RUNNER_ALREADY_SERVING_REFUSAL =
+  'this computer is already served by a running Cairn runner; stop that runner before enrolling it again';
+
 export const machineRecordSchema = z.object({
   id: recordId,
   name: z.string(),

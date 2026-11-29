@@ -13,12 +13,14 @@ export interface TrayMenuActions {
   setKeepAwake: (mode: KeepAwakeMode) => void;
   switchHost?: (id: string) => void;
   hosts?: readonly TrayHostOption[];
+  runnerServed?: boolean;
   quit: () => void;
 }
 
 const LABELS = {
   zh: {
     status: (host: string | null) => (host === null ? '正在运行' : `已连接 ${host}`),
+    served: '由本机已在运行的 Cairn 执行机服务',
     open: '打开 Cairn',
     switchHost: '切换主机',
     keepAwakeHeading: '有任务运行时保持唤醒',
@@ -29,6 +31,7 @@ const LABELS = {
   },
   en: {
     status: (host: string | null) => (host === null ? 'Running' : `Running at ${host}`),
+    served: "Served by this computer's Cairn runner",
     open: 'Open Cairn',
     switchHost: 'Switch Host',
     keepAwakeHeading: 'Stay awake while tasks run',
@@ -69,7 +72,7 @@ export function trayMenuTemplate(
     click: () => actions.setKeepAwake(mode),
   });
   return [
-    { label: copy.status(host), enabled: false },
+    { label: actions.runnerServed === true ? copy.served : copy.status(host), enabled: false },
     { type: 'separator' },
     { label: copy.open, click: actions.open },
     ...switchHostItem,

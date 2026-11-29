@@ -75,6 +75,7 @@ async function openMachineStream(app: Hono, token: string) {
   });
   const events: MachineStreamEvent[] = [];
   let ended = false;
+  let connectionId: string | null = null;
   const reader = res.body?.getReader();
   const decoder = new TextDecoder();
   const pump = (async () => {
@@ -92,7 +93,8 @@ async function openMachineStream(app: Hono, token: string) {
           for (const line of frame.split('\n')) {
             if (!line.startsWith('data:')) continue;
             const ev = JSON.parse(line.slice(5).trim()) as MachineStreamEvent;
-            if (ev.type !== 'hello') events.push(ev);
+            if (ev.type === 'hello') connectionId = ev.connectionId;
+            else events.push(ev);
           }
           idx = buf.indexOf('\n\n');
         }
@@ -105,6 +107,7 @@ async function openMachineStream(app: Hono, token: string) {
   return {
     status: res.status,
     events,
+    connectionId: () => connectionId,
     async waitEnded(timeoutMs = 3000): Promise<boolean> {
       const deadline = Date.now() + timeoutMs;
       while (!ended && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
@@ -456,18 +459,30 @@ describe('machine token revocation (#2494)', () => {
     }
   });
 
-  test('re-enrollment with the same key rotates the token, closes the old stream, and the new token connects', async () => {
+  test('re-enrollment with the same key is refused while the stream is live and rotates once it has ended', async () => {
     const w = await setupWorld();
     try {
       const oldStream = await openMachineStream(w.s.app, w.a.token);
       await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 1);
 
+      const refused = await call(w.s.app, 'POST', '/api/machine/enroll', {
+        cred: w.apiKey,
+        body: readyMachine({ teamId: w.s.team.id, name: 'host-a', cliVersion: '0.1.1' }),
+      });
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ code: 'runner-already-serving' });
+      expect(oldStream.events.some((event) => event.type === 'shutdown')).toBe(false);
+      expect((await call(w.s.app, 'GET', '/api/machine/me', { cred: w.a.token })).status).toBe(200);
+
+      await waitFor(() => oldStream.connectionId() !== null);
+      await call(w.s.app, 'POST', '/api/machine/offline', {
+        cred: w.a.token,
+        body: { connectionId: oldStream.connectionId() },
+      });
+      await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 0);
       const rotated = await enroll(w.s, w.apiKey, 'host-a');
       expect(rotated.machineId).toBe(w.a.machineId);
       expect(rotated.token).not.toBe(w.a.token);
-
-      expect(await oldStream.waitEnded()).toBe(true);
-      expect(oldStream.events.at(0)).toEqual({ type: 'shutdown' });
       expect((await call(w.s.app, 'GET', '/api/machine/me', { cred: w.a.token })).status).toBe(401);
 
       const fresh = await openMachineStream(w.s.app, rotated.token);
@@ -481,11 +496,13 @@ describe('machine token revocation (#2494)', () => {
     }
   });
 
-  test('owner-approved re-claim of the local machine closes the previous local stream', async () => {
+  test('owner-approved re-claim of the local machine is refused while its stream is live, then rotates after it ends', async () => {
     const w = await setupWorld({ authToken: OWNER_TOKEN, pinRoute: false });
     try {
       seedLocalMachine(w.s.db, w.s.team.id);
-      const claimLocal = async (): Promise<{ machineId: string; token: string }> => {
+      const claimLocal = async (
+        expected: number,
+      ): Promise<{ machineId: string; token: string } | null> => {
         const start = await call(w.s.app, 'POST', '/api/machine/enroll/start', {
           body: { name: hostname(), teamId: w.s.team.id },
           peer: '127.0.0.1',
@@ -495,19 +512,30 @@ describe('machine token revocation (#2494)', () => {
           cred: OWNER_TOKEN,
           body: { enrollId },
         });
-        expect(confirmed.status).toBe(200);
+        expect(confirmed.status).toBe(expected);
+        if (expected !== 200) return null;
         return ((await confirmed.json()) as { machine: { machineId: string; token: string } })
           .machine;
       };
-      const first = await claimLocal();
+      const first = (await claimLocal(200))!;
       const oldStream = await openMachineStream(w.s.app, first.token);
       await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 1);
 
-      const second = await claimLocal();
+      expect(await claimLocal(409)).toBeNull();
+      expect(oldStream.events.some((event) => event.type === 'shutdown')).toBe(false);
+      expect((await call(w.s.app, 'GET', '/api/machine/me', { cred: first.token })).status).toBe(
+        200,
+      );
+
+      await waitFor(() => oldStream.connectionId() !== null);
+      await call(w.s.app, 'POST', '/api/machine/offline', {
+        cred: first.token,
+        body: { connectionId: oldStream.connectionId() },
+      });
+      await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 0);
+      const second = (await claimLocal(200))!;
       expect(second.machineId).toBe(first.machineId);
       expect(second.token).not.toBe(first.token);
-      expect(await oldStream.waitEnded()).toBe(true);
-      expect(oldStream.events.at(0)).toEqual({ type: 'shutdown' });
       expect((await call(w.s.app, 'GET', '/api/machine/me', { cred: first.token })).status).toBe(
         401,
       );
@@ -519,7 +547,7 @@ describe('machine token revocation (#2494)', () => {
     }
   });
 
-  test('byKey rotation of an already-online machine keeps it online and publishes nothing before closing the stream', async () => {
+  test('byKey rotation of an already-online machine is refused and leaves the row, hold and stream untouched', async () => {
     const w = await setupWorld({ pinRoute: false });
     try {
       const present = await call(w.s.app, 'POST', '/api/machine/presence', {
@@ -536,9 +564,11 @@ describe('machine token revocation (#2494)', () => {
       await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 1);
       const order = watchRevokeOrder(w.s, w.a.machineId, events);
 
-      const rotated = await enroll(w.s, w.apiKey, 'host-a');
-      expect(rotated.machineId).toBe(w.a.machineId);
-      expect(rotated.token).not.toBe(w.a.token);
+      const refused = await call(w.s.app, 'POST', '/api/machine/enroll', {
+        cred: w.apiKey,
+        body: readyMachine({ teamId: w.s.team.id, name: 'host-a', cliVersion: '0.1.1' }),
+      });
+      expect(refused.status).toBe(409);
       const row = w.s.db
         .select()
         .from(machineTable)
@@ -550,29 +580,29 @@ describe('machine token revocation (#2494)', () => {
         order,
         hold: pinnedHold(w.s, w.a.machineId),
         oldToken: (await call(w.s.app, 'GET', '/api/machine/me', { cred: w.a.token })).status,
-        newToken: (await call(w.s.app, 'GET', '/api/machine/me', { cred: rotated.token })).status,
-        streamEnded: await stream.waitEnded(),
-        shutdown: stream.events.at(0),
+        streamEnded: await stream.waitEnded(100),
+        shutdown: stream.events.some((event) => event.type === 'shutdown'),
       }).toEqual({
         online: true,
         events: [],
-        order: ['revoke-while-online'],
+        order: [],
         hold: { claim: false, waitingFor: w.a.machineId },
-        oldToken: 401,
-        newToken: 200,
-        streamEnded: true,
-        shutdown: { type: 'shutdown' },
+        oldToken: 200,
+        streamEnded: false,
+        shutdown: false,
       });
     } finally {
       w.s.dispose();
     }
   });
 
-  test('authorizeEnrollmentMachine rotation of an already-online local machine keeps it online and publishes nothing before closing the stream', async () => {
+  test('authorizeEnrollmentMachine rotation of an already-online local machine is refused and keeps it serving', async () => {
     const w = await setupWorld({ authToken: OWNER_TOKEN, pinRoute: false });
     try {
       seedLocalMachine(w.s.db, w.s.team.id);
-      const claimLocal = async (): Promise<{ machineId: string; token: string }> => {
+      const claimLocal = async (
+        expected: number,
+      ): Promise<{ machineId: string; token: string } | null> => {
         const start = await call(w.s.app, 'POST', '/api/machine/enroll/start', {
           body: { name: hostname(), teamId: w.s.team.id },
           peer: '127.0.0.1',
@@ -582,11 +612,12 @@ describe('machine token revocation (#2494)', () => {
           cred: OWNER_TOKEN,
           body: { enrollId },
         });
-        expect(confirmed.status).toBe(200);
+        expect(confirmed.status).toBe(expected);
+        if (expected !== 200) return null;
         return ((await confirmed.json()) as { machine: { machineId: string; token: string } })
           .machine;
       };
-      const first = await claimLocal();
+      const first = (await claimLocal(200))!;
       const present = await call(w.s.app, 'POST', '/api/machine/presence', {
         cred: first.token,
         body: {},
@@ -601,9 +632,7 @@ describe('machine token revocation (#2494)', () => {
       await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 1);
       const order = watchRevokeOrder(w.s, first.machineId, events);
 
-      const second = await claimLocal();
-      expect(second.machineId).toBe(first.machineId);
-      expect(second.token).not.toBe(first.token);
+      expect(await claimLocal(409)).toBeNull();
       const row = w.s.db
         .select()
         .from(machineTable)
@@ -615,18 +644,16 @@ describe('machine token revocation (#2494)', () => {
         order,
         hold: pinnedHold(w.s, first.machineId),
         oldToken: (await call(w.s.app, 'GET', '/api/machine/me', { cred: first.token })).status,
-        newToken: (await call(w.s.app, 'GET', '/api/machine/me', { cred: second.token })).status,
-        streamEnded: await stream.waitEnded(),
-        shutdown: stream.events.at(0),
+        streamEnded: await stream.waitEnded(100),
+        shutdown: stream.events.some((event) => event.type === 'shutdown'),
       }).toEqual({
         online: true,
         events: [],
-        order: ['revoke-while-online'],
+        order: [],
         hold: { claim: false, waitingFor: first.machineId },
-        oldToken: 401,
-        newToken: 200,
-        streamEnded: true,
-        shutdown: { type: 'shutdown' },
+        oldToken: 200,
+        streamEnded: false,
+        shutdown: false,
       });
     } finally {
       w.s.dispose();

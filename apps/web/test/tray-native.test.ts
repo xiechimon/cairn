@@ -209,6 +209,11 @@ test('the Runner switch follows every Runner state, and nothing toggles before m
   expect(runner(state({ runner: 'off' }))).toMatchObject({ detail: '已关闭', on: false, enabled: true });
   expect(runner(state({ runner: 'starting' }))).toMatchObject({ detail: '正在启动', on: true, enabled: false });
   expect(runner(state({ runner: 'failed' }))).toMatchObject({ detail: '已停止', on: false, enabled: true, warn: true });
+  expect(runner(state({ runner: 'served' }))).toMatchObject({
+    detail: '已由此电脑的 Cairn 运行',
+    on: false,
+    enabled: false,
+  });
   expect(runner(null)).toMatchObject({ enabled: false });
   for (const id of ['keep-awake-screen-on', 'keep-awake-system']) {
     expect(byId(model('zh', { state: null }), id)).toMatchObject({ on: false, enabled: false });

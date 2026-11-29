@@ -170,6 +170,7 @@ import {
 import { createRestartBudget } from './restart-budget.js';
 import {
   type LocalRunner,
+  RunnerAlreadyServingError,
   RunnerAuthPendingError,
   readRunnerRegistration,
   startLocalRunner,
@@ -255,6 +256,7 @@ const HEALTH_PROBE_MS = 5_000;
 const HEALTH_PROBE_TIMEOUT_MS = 5_000;
 const IDLE_TICK_MS = 60_000;
 const BOOT_LOCK_WAIT_MS = 60_000;
+const SERVED_RUNNER_RECHECK_MS = 30_000;
 const NEW_TASK_SHORTCUT = 'Control+Alt+N';
 const TRAY_FIRST_HEIGHT = 440;
 const TRAY_MAX_HEIGHT = 900;
@@ -1223,6 +1225,7 @@ function showTray(origin: string, controls: TrayControls): { destroy: () => void
           setKeepAwake,
           hosts: hostMenuEntries(app.getPath('userData')),
           switchHost: (id) => switchDesktopHost(app.getPath('userData'), id),
+          runnerServed: controls.runner() === 'served',
           quit: () => app.quit(),
         },
         desktopLocale(app.getLocale()),
@@ -2409,6 +2412,16 @@ async function boot(): Promise<void> {
     );
     currentRunnerHome = activeRunnerHome;
     let runnerWanted = true;
+    let served: { home: string | null } | null = null;
+    let serveCheck: NodeJS.Timeout | null = null;
+    const watchServedRunner = (): void => {
+      if (serveCheck !== null) return;
+      serveCheck = setInterval(() => {
+        if (quitting || !runnerWanted || runner !== null || runnerStarting !== null) return;
+        void bringRunnerUp();
+      }, SERVED_RUNNER_RECHECK_MS);
+      serveCheck.unref();
+    };
     const bringRunnerUp = (): Promise<void> => {
       if (runner !== null) {
         runner.ensureRunning();
@@ -2451,10 +2464,18 @@ async function boot(): Promise<void> {
         .then(
           (started) => {
             runner = started;
+            served = null;
           },
           (error: unknown) => {
             if (error instanceof RunnerAuthPendingError) {
               console.info(error.message);
+              return;
+            }
+            if (error instanceof RunnerAlreadyServingError) {
+              const home = error.servingHome;
+              if (served?.home !== home) console.info(`Cairn Runner: ${error.message}`);
+              served = { home };
+              watchServedRunner();
               return;
             }
             console.error('Cairn Runner did not start:', error);
@@ -2489,8 +2510,12 @@ async function boot(): Promise<void> {
     tray = showTray(origin, {
       connectionLabel: activeConn.kind === 'local' ? null : activeConn.name || new URL(origin).host,
       runner: () => {
-        if (runner === null) return runnerStarting !== null ? 'starting' : 'failed';
-        if (runner.isRunning()) return 'on';
+        if (runner !== null) {
+          if (runner.isRunning()) return 'on';
+          return runnerWanted ? 'failed' : 'off';
+        }
+        if (runnerStarting !== null) return 'starting';
+        if (served !== null) return 'served';
         return runnerWanted ? 'failed' : 'off';
       },
       setRunner: async (on) => {

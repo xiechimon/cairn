@@ -81,7 +81,11 @@ describe('online sequence canon (02 §5.4/r3 §1.5)', () => {
         return createService(opts);
       });
     onTestFinished(() => spy.mockRestore());
-    const started = startMachine({ api, preEnrolled: { serverUrl: 'http://other-host:60805' } });
+    const started = startMachine({
+      api,
+      preEnrolled: { serverUrl: 'http://other-host:60805' },
+      servingRunner: { home: '/Users/owner/.cairn', machineId: 'm-app' },
+    });
     onTestFinished(() => {
       releaseTestTempDir(started.home);
     });
@@ -97,6 +101,10 @@ describe('online sequence canon (02 §5.4/r3 §1.5)', () => {
     const notice = started.lines.find((l) => l.includes('rejected them'));
     expect(notice).toContain('http://other-host:60805');
     expect(notice).toContain('http://server');
+    await waitFor(() => started.lines.some((l) => l.includes('another Cairn runner')));
+    const serving = started.lines.find((l) => l.includes('another Cairn runner'));
+    expect(serving).toContain('/Users/owner/.cairn');
+    expect(serving).toContain('m-app');
     supportChanged();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(api.presenceBodies).toHaveLength(0);

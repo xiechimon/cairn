@@ -2769,6 +2769,7 @@ export const EN: Record<string, string> = {
   归档项目: 'Archive project',
   正在启动: 'Starting',
   已停止: 'Stopped',
+  '已由此电脑的 Cairn 运行': "Served by this computer's Cairn runner",
   有任务运行时保持唤醒: 'Stay awake while tasks run',
   屏幕常亮: 'Keep the screen on',
   屏幕可熄灭: 'Let the screen sleep',

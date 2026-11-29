@@ -27,6 +27,7 @@ function clampId(value: string): string {
 export const RUNNER_WORD: Record<DesktopRunnerState, string> = {
   starting: '正在启动',
   on: '运行中',
+  served: '已由此电脑的 Cairn 运行',
   off: '已关闭',
   failed: '已停止',
 };
@@ -198,7 +199,7 @@ export function trayMenuModel({
       detail: clampText(t(RUNNER_WORD[runner])),
       ...(runner === 'failed' ? { warn: true } : {}),
       on: runner === 'on' || runner === 'starting',
-      enabled: state !== null && runner !== 'starting',
+      enabled: state !== null && runner !== 'starting' && runner !== 'served',
     },
     disclosure,
     { kind: 'command', id: 'settings', title: clampText(t('设置')), key: ',' },

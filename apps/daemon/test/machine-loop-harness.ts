@@ -353,6 +353,7 @@ export interface BootOpts {
   platform?: string;
   strandedUploadReplayMs?: number;
   strandedUploadMinAgeMs?: number;
+  servingRunner?: { home: string; machineId: string };
   claudeManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
   devinManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
   geminiManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
@@ -454,6 +455,9 @@ export function startMachine(opts: BootOpts) {
         : {}),
       ...(opts.doubaoProbe !== undefined ? { doubaoProbe: opts.doubaoProbe } : {}),
       ...(opts.otel !== undefined ? { otel: opts.otel } : {}),
+      ...(opts.servingRunner !== undefined
+        ? { localRunnerServing: async () => opts.servingRunner ?? null }
+        : {}),
     });
     return { handlePromise, api, lines, paths, home, ownsHome };
   } catch (error) {

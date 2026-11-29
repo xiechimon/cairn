@@ -352,7 +352,7 @@ export function TrayPage() {
           aria-checked={runnerOn}
           data-testid="tray-runner"
           data-state={runner}
-          disabled={bridge === null || runner === 'starting'}
+          disabled={bridge === null || runner === 'starting' || runner === 'served'}
           className="tray-tile"
           onClick={() => void bridge?.setRunner(!runnerOn)}
         >

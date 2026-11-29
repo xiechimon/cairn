@@ -29,6 +29,7 @@ import {
   type ManagedUpdateRuntime,
   ORPHAN_WORKTREE_TTL_MS,
   osPlatformOf,
+  RUNNER_ALREADY_SERVING_REFUSAL,
   RUNNER_PROTOCOL_VERSION,
   type RuntimeUpdateStatus,
   sleep,
@@ -196,6 +197,7 @@ export interface MachineLoopOpts {
   platform?: string;
   strandedUploadReplayMs?: number;
   strandedUploadMinAgeMs?: number;
+  localRunnerServing?: () => Promise<{ home: string; machineId: string } | null>;
 }
 
 export interface MachineHandle {
@@ -239,6 +241,7 @@ async function waitForReenrollment(
     enrolledServer: string;
     machineId: string;
     server: string;
+    servingElsewhere?: () => Promise<{ home: string; machineId: string } | null>;
   },
 ): Promise<never> {
   const seen = readFileOrNull(machineJsonPath);
@@ -249,6 +252,12 @@ async function waitForReenrollment(
   ctx.log(
     `credentials in ${machineJsonPath} (machine ${ctx.machineId}): ${rejection} (401). Re-enroll this runner: cairn logout, then cairn start. Waiting for machine.json to change.`,
   );
+  const other = await ctx.servingElsewhere?.();
+  if (other !== null && other !== undefined) {
+    ctx.log(
+      `another Cairn runner on this computer (${other.home}, machine ${other.machineId}) is serving this server; stop it before starting another runner`,
+    );
+  }
   for (;;) {
     await ctx.sleep(ctx.pollMs);
     if (readFileOrNull(machineJsonPath) !== seen) {
@@ -286,6 +295,9 @@ function enrollmentRefusalAdvice(status: number, cause: string): string {
   }
   if (cause === LOCAL_MACHINE_NEEDS_OWNER_REFUSAL) {
     return "an API key cannot enroll the server's own computer: start without --api-key and approve it in the browser; a different computer that only shares its name needs another --name";
+  }
+  if (cause === RUNNER_ALREADY_SERVING_REFUSAL) {
+    return 'stop the Cairn runner already serving this computer (quit the desktop app or run cairn stop), then start this one';
   }
   if (cause.includes('revoked machine')) {
     return 'approve this computer again through browser enrollment';
@@ -1379,6 +1391,9 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
             enrolledServer,
             machineId,
             server: config.serverUrl,
+            ...(opts.localRunnerServing !== undefined
+              ? { servingElsewhere: opts.localRunnerServing }
+              : {}),
           });
         }
         if (error instanceof MachineApiError && error.status < 500) throw error;

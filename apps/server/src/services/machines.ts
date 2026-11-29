@@ -30,6 +30,8 @@ import {
   PROGRESS_ACTIVITY_PHASES,
   parseReportedCapabilities,
   parseStoredCapabilities,
+  RUNNER_ALREADY_SERVING_CODE,
+  RUNNER_ALREADY_SERVING_REFUSAL,
   transcriptPromptRowId,
   WORKER_ASK_USER_TOOL,
   WORKER_CLOSE_AS_DUPLICATE_TOOL,
@@ -524,6 +526,7 @@ export function enrollMachine(
   if (existing !== undefined && existing.retiredAt !== null) {
     throw new HttpError(403, 'a revoked machine re-registers through the authorize page');
   }
+  refuseWhileRunnerServing(deps, existing);
   if (existing !== undefined) {
     const retiredIds = db.transaction(() => {
       const upgradedHostKey = upgradedHostKeyOf(
@@ -626,6 +629,16 @@ export function enrollMachine(
   adoptAsDefaultIfUnset(db, input.teamId, machineId);
   scheduleMachineTokenRotation(db, machineId);
   return { machineId, token: token.plain, teamId: input.teamId, serverUrl: input.serverUrl };
+}
+
+function refuseWhileRunnerServing(
+  deps: Pick<MachineDeps, 'machineHub'>,
+  existing: { id: string } | undefined,
+): void {
+  if (existing === undefined || !deps.machineHub.isConnected(existing.id)) return;
+  throw new HttpError(409, RUNNER_ALREADY_SERVING_REFUSAL, undefined, {
+    code: RUNNER_ALREADY_SERVING_CODE,
+  });
 }
 
 function enrollmentExistingRow(
@@ -743,6 +756,7 @@ export function authorizeEnrollmentMachine(
   if (refusal !== null) {
     throw new HttpError(403, refusal);
   }
+  refuseWhileRunnerServing(deps, existing);
   const retireToken = input.ownerApproved ? input.retireToken : undefined;
   if (existing) {
     const promotesToLocal = existing.kind !== 'local' && isLocal;
