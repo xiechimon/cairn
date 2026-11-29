@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, like } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   actionProposal,
@@ -30,6 +30,7 @@ import type {
 import { upsertChiefRow } from '../src/services/machine-deps.js';
 import { executeMemoryToolForStep } from '../src/services/memory-corrections.js';
 import { notifyChiefMessage } from '../src/services/notifications.js';
+import { readRunTrace } from '../src/services/run-trace.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
 
 let s: TestServer;
@@ -282,6 +283,14 @@ describe('pairing', () => {
 });
 
 describe('inbound turns and origin scoping', () => {
+  const imRows = () =>
+    s.db
+      .select()
+      .from(chiefMessage)
+      .where(like(chiefMessage.id, 'im-%'))
+      .orderBy(asc(chiefMessage.createdAt))
+      .all();
+
   test('a paired message opens a coordinator turn with im provenance', async () => {
     await connectAndPair('55');
     sessions[0]?.handlers.onMessage(inbound('55', 'what is on my plate?'));
@@ -289,6 +298,59 @@ describe('inbound turns and origin scoping', () => {
     expect(stepRow?.prompt).toContain('provenance=im:telegram:');
     expect(stepRow?.prompt).toContain('what is on my plate?');
     expect(stepRow?.freshSession).toBe(true);
+  });
+
+  test("the owner's message is a transcript row in the same thread", async () => {
+    await connectAndPair('55');
+    sessions[0]?.handlers.onMessage(inbound('55', 'what is on my plate?'));
+    const stepRow = latestChiefStep();
+    const row = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `im-telegram-${stepRow.id}`))
+      .get();
+    expect(row).toMatchObject({
+      threadId: stepRow.buildId,
+      role: 'user',
+      origin: 'user',
+      content: 'what is on my plate?',
+    });
+    expect(stepRow.ownerMessageIds).toContain(row?.id);
+  });
+
+  test('two messages before the turn starts stay one turn with both bubbles', async () => {
+    await connectAndPair('55');
+    sessions[0]?.handlers.onMessage(inbound('55', 'hello?'));
+    sessions[0]?.handlers.onMessage(inbound('55', 'are you there?'));
+    const stepRow = latestChiefStep();
+    expect(imRows().map((row) => row.content)).toEqual(['hello?', 'are you there?']);
+    expect(imRows().map((row) => row.id)).toEqual([
+      `im-telegram-${stepRow.id}`,
+      `im-telegram-${stepRow.id}-2`,
+    ]);
+    expect(stepRow.ownerMessageIds).toEqual(imRows().map((row) => row.id));
+  });
+
+  test('an inbound photo shows on the owner row as an attachment', async () => {
+    await connectAndPair('55');
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46]).toString('base64');
+    sessions[0]?.handlers.onMessage({
+      ...inbound('55', 'see this'),
+      images: [{ name: 'photo.jpg', mimeType: 'image/jpeg', dataBase64: jpeg }],
+    });
+    const stored = s.db.select().from(attachment).all()[0];
+    const [row] = imRows();
+    expect(row?.content).toBe(`![photo.jpg](attachment:${stored?.storageKey})\nsee this`);
+  });
+
+  test('the run trace names the IM message as its input', async () => {
+    await connectAndPair('55');
+    sessions[0]?.handlers.onMessage(inbound('55', 'trace me'));
+    const stepRow = latestChiefStep();
+    const trace = readRunTrace(s.db, s.team.id, stepRow.id, false);
+    expect(trace.items.filter((item) => item.kind === 'user')).toMatchObject([
+      { text: 'trace me', channel: 'telegram' },
+    ]);
   });
 
   test('the finished turn replies to the origin chat only', async () => {

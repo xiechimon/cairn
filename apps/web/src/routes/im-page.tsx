@@ -17,6 +17,7 @@ import {
   useMachines,
 } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
+import { imPlatformLabel } from '../chief/im-channel.js';
 import { FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
@@ -39,7 +40,6 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { SLACK_APP_CREATE_URL } from '../lib/slack-app-manifest.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
-import { imPlatformLabel } from '../overlay/pairing-request-banner.js';
 import { PageShell } from '../pages/shell.js';
 import { IntegrationRow, ResourceRow, RowDesc, RowText, RowTitle } from '../resources/parts.js';
 

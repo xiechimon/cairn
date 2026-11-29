@@ -3,6 +3,7 @@ import {
   BUILD_FAILURE_ROW_KIND,
   COMPACTION_BOUNDARY_ROW_KIND,
   chiefTurnErrorContentSchema,
+  imPlatformOfTranscriptRow,
   modelCallRowSchema,
   RUN_TRACE_VALUE_CAP,
   type RunListPage,
@@ -338,7 +339,16 @@ function turnTrace(db: Db, thread: TeamThread, stepId: string, capResults: boole
       const text = textOf(m.content);
       if (wakeReason !== 'user' && !owners.has(m.id))
         items.push({ kind: 'wake', id: m.id, at: m.createdAt, reason: wakeReason });
-      else if (text !== '') items.push({ kind: 'user', id: m.id, at: m.createdAt, text });
+      else if (text !== '') {
+        const channel = imPlatformOfTranscriptRow(m.id);
+        items.push({
+          kind: 'user',
+          id: m.id,
+          at: m.createdAt,
+          text,
+          ...(channel === null ? {} : { channel }),
+        });
+      }
       continue;
     }
     if (m.id === transcriptPromptRowId(stepId)) {

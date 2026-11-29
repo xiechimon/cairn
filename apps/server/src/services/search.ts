@@ -1,6 +1,7 @@
 import {
   extractPlainMessageText,
   isChiefPromptEcho,
+  isSilentWakePrompt,
   type ParsedSearchFilter,
   parseSearchQuery,
   type SearchFilterResult,
@@ -10,7 +11,6 @@ import {
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   visibleChiefMessageText,
   WAITING_PHASES,
-  WAKE_MARKER_PREFIX_RE,
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, not, notLike, or, type SQL, sql } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
@@ -300,7 +300,7 @@ function searchMessages(
         continue;
       }
       if (row.role === 'user' && isChiefPromptEcho(row)) {
-        eventTurn = WAKE_MARKER_PREFIX_RE.test(extractPlainMessageText(content).trim());
+        eventTurn = isSilentWakePrompt(extractPlainMessageText(content).trim());
         continue;
       }
       if (row.role === 'user') eventTurn = false;

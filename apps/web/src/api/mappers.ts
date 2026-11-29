@@ -50,10 +50,12 @@ import {
   failureReasonKey,
   GATE_ANNOUNCEMENTS,
   GIT_CREDENTIAL_ROW_KIND,
+  imPlatformOfTranscriptRow,
   infoReportMessageSchema,
   isChannelGreetingPrompt,
   isChiefPromptEcho,
   isOwnComputerTool,
+  isSilentWakePrompt,
   liveQuickReplies,
   MODEL_SOURCE_RUNTIME_LABELS,
   missingSetupCommand,
@@ -101,7 +103,6 @@ import {
   VERIFY_VERDICT_KIND,
   verifyVerdictSchema,
   visibleChiefMessageText,
-  WAKE_MARKER_PREFIX_RE,
   WORKSPACE_HOOK_ROW_KIND,
 } from '@cairn/shared';
 import { relativeTime } from '../board/rel-time.js';
@@ -2330,7 +2331,7 @@ function collectChiefStream(
     }
     if (m.role === 'user' && isChiefPromptEcho(m)) {
       const echo = textOfContent(m.content).trim();
-      eventTurn = WAKE_MARKER_PREFIX_RE.test(echo);
+      eventTurn = isSilentWakePrompt(echo);
       settleTurn = echo.startsWith(SETTLE_WAKE_MARKER);
       if (eventTurn) pendingTools = [];
       if (!isChannelGreetingPrompt(echo)) finishOpening();
@@ -2596,6 +2597,7 @@ function collectChiefStream(
       sawUser = true;
       pendingTools = [];
       flushCards();
+      const channel = imPlatformOfTranscriptRow(m.id);
       items.push({
         kind: 'user',
         text: visible.text,
@@ -2603,6 +2605,7 @@ function collectChiefStream(
         markdown: visible.text,
         at: clockTime(m.createdAt),
         createdAt: m.createdAt,
+        ...(channel !== null ? { channel } : {}),
         ...(m.clientMessageId != null ? { outboxKey: m.clientMessageId } : {}),
         ...rowProject(m),
       });

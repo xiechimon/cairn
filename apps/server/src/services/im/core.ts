@@ -13,6 +13,8 @@ import type {
 } from '@cairn/shared';
 import {
   chatBlockSchema,
+  imPlatformOfTranscriptRow,
+  imTranscriptRowId,
   isAllowedAttachmentExt,
   SHOW_CHART_TOOL,
   SHOW_DIFF_TOOL,
@@ -58,6 +60,7 @@ import {
   enqueueChiefStep,
   ensureChief,
   extractText,
+  insertChiefMessageOnce,
 } from '../chief.js';
 import {
   askQuestionContentOf,
@@ -506,6 +509,7 @@ export function createImService(deps: ImServiceDeps): ImService {
   };
 
   const imOwned = (id: string): boolean => {
+    if (imPlatformOfTranscriptRow(id) !== null) return true;
     if (imOwnedMessageIds.has(id)) return true;
     const found = deps.db
       .select({ id: externalEffect.id })
@@ -631,7 +635,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     connId: string,
     file: ImInboundFile,
     index: number,
-  ): { id: string; name: string } => {
+  ): { id: string; name: string; key: string } => {
     const bytes = Buffer.from(file.dataBase64 ?? '', 'base64');
     const named = isValidFileName(file.name) ? file.name : `im-file-${index}`;
     const fileName = isAllowedAttachmentExt(extOf(named))
@@ -667,7 +671,13 @@ export function createImService(deps: ImServiceDeps): ImService {
       rmSync(join(deps.attachmentsDir, key), { force: true });
       throw error;
     }
-    return { id, name: fileName };
+    return { id, name: fileName, key };
+  };
+
+  const inboundUserText = (msg: ImInboundMessage, stored: { name: string; key: string }[]) => {
+    const tokens = stored.map((file) => `![${file.name}](attachment:${file.key})`);
+    const text = msg.text.trim();
+    return [...tokens, ...(text === '' ? [] : [text])].join('\n');
   };
 
   const inboundPrompt = (
@@ -889,7 +899,7 @@ export function createImService(deps: ImServiceDeps): ImService {
         return;
       }
     }
-    const stored: { id: string; name: string }[] = [];
+    const stored: { id: string; name: string; key: string }[] = [];
     let dropped = 0;
     for (const [index, file] of [...msg.images, ...msg.files].entries()) {
       if (file.dataBase64 === null) {
@@ -905,6 +915,34 @@ export function createImService(deps: ImServiceDeps): ImService {
     const chiefRow = ensureChief(deps, row.teamId);
     const threadRow = coordinatorThreadRow(deps, chiefRow);
     const bodyText = inboundPrompt(row, msg, stored, dropped);
+    const userText = inboundUserText(msg, stored);
+    const userRowValues = (stepId: string, seq: number) => ({
+      id: imTranscriptRowId(row.platform, stepId, seq),
+      threadId: threadRow.id,
+      role: 'user' as const,
+      content: userText,
+      projectId: threadRow.projectId,
+      origin: 'user' as const,
+      createdAt: nowMs(),
+    });
+    const writeUserRow = (stepId: string, seq: number) => {
+      if (userText === '') return null;
+      const values = userRowValues(stepId, seq);
+      const written = insertChiefMessageOnce(deps.db, values);
+      return written === null ? null : values;
+    };
+    const rowSeq = (stepId: string): number => {
+      if (userText === '') return 0;
+      const base = imTranscriptRowId(row.platform, stepId);
+      const prefix = `${base}%`;
+      return deps.db
+        .select({ id: chiefMessage.id })
+        .from(chiefMessage)
+        .where(and(eq(chiefMessage.threadId, threadRow.id), sql`${chiefMessage.id} like ${prefix}`))
+        .all()
+        .filter((row) => row.id === base || /^-\d+$/.test(row.id.slice(base.length))).length;
+    };
+    let coalescedRow: ReturnType<typeof writeUserRow> = null;
     const coalescePending = () => {
       const pendingRows = deps.db
         .select()
@@ -939,9 +977,15 @@ export function createImService(deps: ImServiceDeps): ImService {
             : candidate.ownerSaid
               ? `${candidate.ownerSaid}\n${msg.text}`
               : msg.text;
+        const written = writeUserRow(candidate.id, rowSeq(candidate.id) + 1);
+        if (written === null && userText !== '') continue;
+        const ownerMessageIds =
+          written === null
+            ? candidate.ownerMessageIds
+            : [...(candidate.ownerMessageIds ?? []), written.id];
         const res = deps.db
           .update(step)
-          .set({ prompt: updatedPrompt, ownerSaid: updatedSaid })
+          .set({ prompt: updatedPrompt, ownerSaid: updatedSaid, ownerMessageIds })
           .where(
             and(
               eq(step.id, candidate.id),
@@ -951,11 +995,20 @@ export function createImService(deps: ImServiceDeps): ImService {
             ),
           )
           .run();
-        if (res.changes === 1) return true;
+        if (res.changes === 1) {
+          coalescedRow = written;
+          return true;
+        }
+        if (written !== null) {
+          deps.db.delete(chiefMessage).where(eq(chiefMessage.id, written.id)).run();
+        }
       }
       return false;
     };
-    if (deps.db.transaction(() => coalescePending())) return;
+    if (deps.db.transaction(() => coalescePending())) {
+      if (coalescedRow !== null) deps.convHub?.publishMessage(threadRow.id, coalescedRow);
+      return;
+    }
     const claimedSameOrigin = deps.db
       .select()
       .from(step)
@@ -972,15 +1025,22 @@ export function createImService(deps: ImServiceDeps): ImService {
           turnIsImOnly(candidate.id)
         );
       });
-    const stepId = enqueueChiefStep(deps, threadRow.id, {
-      prompt: bodyText,
-      trigger: 'wake',
-      provenance: `im:${row.platform}:${connId}:${msg.chat.key}`,
-      ownerMessageIds: [],
-      deferWake: claimedSameOrigin !== undefined,
+    const stepId = newRecordId();
+    const userRow = deps.db.transaction(() => {
+      const written = writeUserRow(stepId, 1);
+      enqueueChiefStep(deps, threadRow.id, {
+        id: stepId,
+        prompt: bodyText,
+        trigger: 'wake',
+        provenance: `im:${row.platform}:${connId}:${msg.chat.key}`,
+        ownerMessageIds: written === null ? [] : [written.id],
+        deferWake: claimedSameOrigin !== undefined,
+      });
+      return written;
     });
     if (msg.text !== '')
       deps.db.update(step).set({ ownerSaid: msg.text }).where(eq(step.id, stepId)).run();
+    if (userRow !== null) deps.convHub?.publishMessage(threadRow.id, userRow);
     deps.db
       .insert(imTurnOrigin)
       .values({
