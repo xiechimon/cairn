@@ -9,8 +9,8 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { devNull, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { devNull, homedir, tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 
 const FOUND = 1;
 const COULD_NOT_RUN = 2;
@@ -26,10 +26,13 @@ const FILE_REMEDY = `${LEAKED} For a false positive, commit its Fingerprint line
 const messageRemedy = (commit) =>
   `The finding is in the message of ${commit}. ${LEAKED} For a false positive, reword the message.`;
 
-function isolatedEnv() {
-  const inherited = Object.entries(process.env).filter(([key]) => !/^(GIT|GITLEAKS)_/.test(key));
+export function isolatedEnv(env = process.env) {
+  const inherited = Object.entries(env).filter(([key]) => !/^(GIT|GITLEAKS)_/.test(key));
+  const localBin = join(homedir(), '.local', 'bin');
+  const path = (env.PATH ?? '').split(delimiter).filter((entry) => entry !== '');
   return {
     ...Object.fromEntries(inherited),
+    PATH: [localBin, ...path].join(delimiter),
     GIT_CONFIG_GLOBAL: devNull,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_ATTR_NOSYSTEM: '1',

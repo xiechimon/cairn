@@ -263,7 +263,7 @@ test('usage is hidden before anything ran today and reports the tightest Claude 
   });
   expect(trayUsage(day(0, 0), [sub([0.5])], 0)).toBeNull();
   expect(trayUsage(day(240_000, 1_000_000), [sub([0.2, 0.38]), sub([0.1])], 0)).toEqual({
-    tokens: '1.24M',
+    tokens: '1.2M',
     quota: { key: 'Claude 额度 {pct}%', vars: { pct: 38 } },
   });
   expect(trayUsage(day(1, 0), [sub([1], { state: 'exhausted', cooldownUntil: 50 })], 10)?.quota?.key).toBe(

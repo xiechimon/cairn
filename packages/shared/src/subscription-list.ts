@@ -13,13 +13,40 @@ export interface ClaudeSubscriptionQuotaWindow {
   observedAt: number;
 }
 
+export interface SubscriptionQuotaWindow {
+  name: string;
+  utilization: number;
+  resetsAt: number | null;
+  observedAt: number;
+}
+
+export interface SubscriptionQuotaBalance {
+  currency: string;
+  total: number;
+}
+
+export type SubscriptionQuotaSource = 'vendor' | 'cairn';
+
 export interface SubscriptionQuota {
+  source: SubscriptionQuotaSource;
   windows: ClaudeSubscriptionQuotaWindow[];
+  balances: SubscriptionQuotaBalance[];
   activity: {
     fiveHour: { runs: number; limited: number };
     sevenDay: { runs: number; limited: number };
     resetsAt: number | null;
   };
+}
+
+const DAY_MS = 86_400_000;
+
+export function currentQuotaWindows(
+  windows: readonly ClaudeSubscriptionQuotaWindow[],
+  now: number,
+): ClaudeSubscriptionQuotaWindow[] {
+  return windows.filter((window) =>
+    window.resetsAt === null ? window.observedAt > now - DAY_MS : window.resetsAt > now,
+  );
 }
 
 export interface ClaudeSubscriptionListEntry extends ClaudeSubscription {

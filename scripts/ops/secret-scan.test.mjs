@@ -10,9 +10,11 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
+import { isolatedEnv } from './secret-scan.mjs';
 
 const SCRIPT = join(import.meta.dirname, 'secret-scan.mjs');
 const hasGitleaks = spawnSync('gitleaks', ['version']).status === 0;
@@ -298,4 +300,10 @@ test('a merge with more than two parents is red, because its own text is not sho
   const run = stubbed({ exit: 0 });
   assert.equal(run.status, 2);
   assert.match(run.stderr, /more than two parents/);
+});
+
+test('the scan finds a per-user gitleaks under ~/.local/bin', () => {
+  const env = isolatedEnv({ PATH: '/usr/bin:/bin' });
+  assert.equal(env.PATH.split(delimiter)[0], join(homedir(), '.local', 'bin'));
+  assert.ok(env.PATH.split(delimiter).includes('/usr/bin'));
 });

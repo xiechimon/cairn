@@ -13,12 +13,12 @@ import {
   RESEARCH_BEFORE_PLAN_SOURCE_KIND,
   RESEARCH_STUCK_SOURCE_KIND,
 } from '@cairn/shared';
+import { formatTokens } from '../api/mappers.js';
 import { glyphOf, isWaiting, type TaskEntry, type TasksView } from '../board/tasks-sections.js';
 import { threadHref } from '../board/thread-copy.js';
 import { machineDisplayName } from '../components/machine-display-name.js';
 import type { GlyphKind } from '../components/status-glyph.js';
 import type { TVars } from '../i18n/translate.js';
-import { formatTokens } from '../usage/usage-model.js';
 
 export const TRAY_MAX_ROWS = 6;
 export const TRAY_MACHINE_MAX_ROWS = 5;

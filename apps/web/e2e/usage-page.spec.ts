@@ -53,13 +53,13 @@ test.describe('live', () => {
     await expect.poll(() => asked.at(-1)?.get('tz')).toBe('Asia/Shanghai');
     expect(asked.at(-1)?.get('days')).toBe('371');
     const stats = page.getByTestId('usage-stats');
-    await expect(stats).toContainText('Past year864K token');
+    await expect(stats).toContainText('Past year864k token');
     await expect(stats).toContainText('Coordinator 71% · Tasks 29%');
     await expect(stats).toContainText('80%');
     await expect(page.locator('[data-testid="usage-heatmap"] [data-day]')).toHaveCount(365);
     await expect(page.getByTestId('usage-legend')).toHaveText('LessMore');
     await expect(page.getByTestId('usage-since')).toHaveText('Started 11/15');
-    await expect(readout(page)).toHaveText('This month · 864K token · Coordinator 616K · Tasks 248K');
+    await expect(readout(page)).toHaveText('This month · 864k token · Coordinator 616k · Tasks 248k');
     await expect(page.getByTestId('usage-current-month')).toBeVisible();
     const card = (await page.getByTestId('usage-year').boundingBox())!;
     const frame = (await page.getByTestId('usage-heatmap-frame').boundingBox())!;
@@ -69,24 +69,24 @@ test.describe('live', () => {
 
     await cell(page, '2026-11-16').hover();
     await expect(readout(page)).toHaveText(
-      'Mon, November 16 · 860K token · Coordinator 612K · Tasks 248K',
+      'Mon, November 16 · 860k token · Coordinator 612k · Tasks 248k',
     );
     await expect(page.getByTestId('usage-models')).toContainText('Big ModelGateway');
-    await expect(page.getByTestId('usage-projects')).toContainText('cairn248K100%');
+    await expect(page.getByTestId('usage-projects')).toContainText('cairn248k100%');
 
     await cell(page, '2026-11-15').click();
     await expect(cell(page, '2026-11-15')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('usage-models')).not.toContainText('Big Model');
     await expect(page.getByTestId('usage-projects')).toHaveCount(0);
     await page.mouse.move(0, 0);
-    await expect(readout(page)).toHaveText('Sun, November 15 · 4K token · Coordinator 4K · Tasks 0');
+    await expect(readout(page)).toHaveText('Sun, November 15 · 4k token · Coordinator 4k · Tasks 0');
 
     await page.keyboard.press('ArrowDown');
     await expect(cell(page, '2026-11-16')).toBeFocused();
     await expect(cell(page, '2026-11-16')).toHaveAttribute('aria-pressed', 'true');
     await cell(page, '2026-11-16').click();
     await expect(cell(page, '2026-11-16')).toHaveAttribute('aria-pressed', 'false');
-    await expect(stats).toContainText('864K token');
+    await expect(stats).toContainText('864k token');
   });
 
   test('the current month outline runs in the gaps around its days', async ({ page }) => {

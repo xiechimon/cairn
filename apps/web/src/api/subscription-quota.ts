@@ -1,4 +1,4 @@
-import type { SubscriptionQuota } from '@cairn/shared';
+import type { SubscriptionQuota, SubscriptionQuotaBalance } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
 import type { AccountVendor } from './claude-accounts.js';
 import { api } from './client.js';
@@ -29,29 +29,52 @@ function isCountPair(value: unknown): boolean {
   );
 }
 
-function isSubscriptionQuota(value: unknown): value is SubscriptionQuota {
-  if (!isRecord(value) || !Array.isArray(value.windows) || !isRecord(value.activity)) return false;
-  return (
-    value.windows.every(
-      (window: unknown) =>
-        isRecord(window) &&
-        typeof window.name === 'string' &&
-        window.name.trim().length > 0 &&
-        typeof window.utilization === 'number' &&
-        Number.isFinite(window.utilization) &&
-        window.utilization >= 0 &&
-        isTimestamp(window.observedAt) &&
-        (window.resetsAt === null || isTimestamp(window.resetsAt)),
-    ) &&
+function balanceOf(value: unknown): SubscriptionQuotaBalance | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.currency !== 'string' || value.currency.trim() === '') return null;
+  if (typeof value.total !== 'number' || !Number.isFinite(value.total)) return null;
+  return { currency: value.currency, total: value.total };
+}
+
+export function parseSubscriptionQuota(value: unknown): SubscriptionQuota {
+  if (!isRecord(value) || !Array.isArray(value.windows) || !isRecord(value.activity))
+    throw new Error('Invalid subscription quota response');
+  const windowsOk = value.windows.every(
+    (window: unknown) =>
+      isRecord(window) &&
+      typeof window.name === 'string' &&
+      window.name.trim().length > 0 &&
+      typeof window.utilization === 'number' &&
+      Number.isFinite(window.utilization) &&
+      window.utilization >= 0 &&
+      isTimestamp(window.observedAt) &&
+      (window.resetsAt === null || isTimestamp(window.resetsAt)),
+  );
+  const activityOk =
     isCountPair(value.activity.fiveHour) &&
     isCountPair(value.activity.sevenDay) &&
-    (value.activity.resetsAt === null || isTimestamp(value.activity.resetsAt))
-  );
+    (value.activity.resetsAt === null || isTimestamp(value.activity.resetsAt));
+  if (!windowsOk || !activityOk) throw new Error('Invalid subscription quota response');
+  const windows = value.windows as SubscriptionQuota['windows'];
+  const balances = Array.isArray(value.balances)
+    ? value.balances.map(balanceOf).filter((balance) => balance !== null)
+    : [];
+  return {
+    source:
+      value.source === 'vendor' || value.source === 'cairn'
+        ? value.source
+        : windows.length > 0 || balances.length > 0
+          ? 'vendor'
+          : 'cairn',
+    windows,
+    balances,
+    activity: value.activity as SubscriptionQuota['activity'],
+  };
 }
 
 export function useSubscriptionQuota(
   teamId: string,
-  kind: AccountVendor,
+  kind: AccountVendor | string,
   id: string,
   revision: string | number | null,
 ) {
@@ -59,11 +82,10 @@ export function useSubscriptionQuota(
     queryKey: ['subscriptionQuota', teamId, kind, id, revision],
     queryFn: async ({ signal }) => {
       const data = await api.get<unknown>(
-        `/api/teams/${encodeURIComponent(teamId)}/subscription-quota/${kind}/${encodeURIComponent(id)}`,
+        `/api/teams/${encodeURIComponent(teamId)}/subscription-quota/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`,
         signal,
       );
-      if (!isSubscriptionQuota(data)) throw new Error('Invalid subscription quota response');
-      return data;
+      return parseSubscriptionQuota(data);
     },
     retry: false,
     gcTime: 0,

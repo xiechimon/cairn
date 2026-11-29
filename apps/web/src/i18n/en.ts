@@ -101,6 +101,8 @@ export const EN: Record<string, string> = {
   '顺序未能保存，已恢复原来的顺序。': 'The order was not saved; the previous order is restored.',
   '近 24 小时': 'Last 24 hours',
   订阅额度: 'Subscription allowance',
+  账户余额: 'Account balance',
+  余额: 'Balance',
   'Cairn 记录': 'Recorded by Cairn',
   '近 5 小时': 'Last 5 hours',
   '近 7 天': 'Last 7 days',

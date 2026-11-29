@@ -773,9 +773,12 @@ export function TeamProviderEditor({
               : t('有新版本 v{version} 可用', { version: runtimeUpdate.availableVersion ?? '' })}
         </p>
       )}
-      {SUBSCRIPTION_PRESET_IDS.includes(record.providerId) && (
-        <QuotaSection id={record.id} kind="codex" now={Date.now()} revision={record.updatedAt} />
-      )}
+      <QuotaSection
+        id={record.id}
+        kind={record.providerId}
+        now={Date.now()}
+        revision={record.updatedAt}
+      />
       <div className="@container">
         <div
           data-testid="provider-connection"

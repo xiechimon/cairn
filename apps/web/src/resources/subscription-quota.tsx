@@ -1,4 +1,8 @@
-import type { SubscriptionQuota } from '@cairn/shared';
+import {
+  currentQuotaWindows,
+  type SubscriptionQuota,
+  type SubscriptionQuotaBalance,
+} from '@cairn/shared';
 import { cn } from 'cn';
 import { useEffect, useState } from 'react';
 import type { AccountVendor, QuotaWindow } from '../api/claude-accounts.js';
@@ -99,7 +103,7 @@ export function QuotaSection({
   revision = null,
 }: {
   id: string;
-  kind: AccountVendor;
+  kind: AccountVendor | string;
   now: number;
   windows?: readonly QuotaWindow[];
   stepsLast24h?: number | null;
@@ -118,6 +122,7 @@ export function QuotaSection({
       />
     );
   }
+  if (stepsLast24h == null) return null;
   return <QuotaReadings now={at} stepsLast24h={stepsLast24h} />;
 }
 
@@ -145,8 +150,26 @@ function useQuotaTime(
   return at;
 }
 
-export function currentQuotaWindows(windows: readonly QuotaWindow[], now: number): QuotaWindow[] {
-  return windows.filter((w) => (w.resetsAt === null ? w.observedAt > now - DAY : w.resetsAt > now));
+export function quotaSourceLabel(
+  windows: readonly QuotaWindow[],
+  balances: readonly SubscriptionQuotaBalance[],
+  t: TFunc,
+): string {
+  if (windows.length > 0) return t('订阅额度');
+  if (balances.length > 0) return t('账户余额');
+  return t('Cairn 记录');
+}
+
+function formatBalance(balance: SubscriptionQuotaBalance): string {
+  try {
+    return new Intl.NumberFormat('zh-CN', {
+      style: 'currency',
+      currency: balance.currency,
+      maximumFractionDigits: 2,
+    }).format(balance.total);
+  } catch {
+    return `${balance.total.toFixed(2)} ${balance.currency}`;
+  }
 }
 
 function LiveQuota({
@@ -158,7 +181,7 @@ function LiveQuota({
   stepsLast24h,
 }: {
   teamId: string;
-  kind: AccountVendor;
+  kind: AccountVendor | string;
   id: string;
   now: number;
   revision: string | number | null;
@@ -170,6 +193,7 @@ function LiveQuota({
     <QuotaReadings
       now={at}
       windows={currentQuotaWindows(query.data?.windows ?? [], at)}
+      balances={query.data?.balances ?? []}
       activity={query.data?.activity}
       loading={query.isPending}
       stepsLast24h={stepsLast24h}
@@ -180,12 +204,14 @@ function LiveQuota({
 function QuotaReadings({
   now,
   windows = [],
+  balances = [],
   activity,
   loading,
   stepsLast24h,
 }: {
   now: number;
   windows?: readonly QuotaWindow[];
+  balances?: readonly SubscriptionQuotaBalance[];
   activity?: SubscriptionQuota['activity'] | undefined;
   loading?: boolean;
   stepsLast24h?: number | null;
@@ -204,16 +230,54 @@ function QuotaReadings({
         <span>{t('{n} 次运行', { n: stepsLast24h })}</span>
       </div>
     );
+  const counts = loading ? (
+    <div className="settings-row flex min-h-11 items-center py-2" role="status">
+      <span className="sr-only">{t('正在读取额度')}</span>
+      <Skeleton className="h-4 w-full" />
+    </div>
+  ) : activity === undefined ? (
+    <div className="settings-row flex min-h-11 items-center justify-between gap-2 py-2 text-meta text-content-secondary tabular-nums">
+      {t('读取额度失败')}
+    </div>
+  ) : (
+    <>
+      {(
+        [
+          ['近 5 小时', activity.fiveHour],
+          ['近 7 天', activity.sevenDay],
+        ] as const
+      ).map(([label, values]) => (
+        <div
+          key={label}
+          className="settings-row flex min-h-11 flex-wrap items-center justify-between gap-x-2 py-2 text-meta tabular-nums"
+        >
+          <span className="text-content-secondary">{t(label)}</span>
+          <span>
+            {t('{n} 次运行', { n: values.runs })} · {t('{n} 次限流', { n: values.limited })}
+          </span>
+        </div>
+      ))}
+      {reset !== null && (
+        <div
+          data-testid="subscription-quota-reset"
+          className="settings-row flex min-h-11 flex-wrap items-center justify-between gap-x-2 py-2 text-meta tabular-nums"
+        >
+          <span className="text-content-secondary">{t('最近限流')}</span>
+          <span>{reset}</span>
+        </div>
+      )}
+    </>
+  );
   return (
     <SettingsSection title={t('额度')} testId="subscription-quota">
       <span className="text-meta text-content-secondary">
-        {ordered.length ? t('订阅额度') : t('Cairn 记录')}
+        {quotaSourceLabel(ordered, balances, t)}
       </span>
       {ordered.length ? (
         <SettingsCard className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_max-content_max-content] gap-x-2">
           {ordered.map((window) => {
             const { label, left, remaining, value } = quotaReading(window, t);
-            const reset =
+            const windowReset =
               window.resetsAt === null ? null : resetsIn(window.resetsAt, now, t, clock);
             const low = isLowQuota(left);
             return (
@@ -256,13 +320,13 @@ function QuotaReadings({
                 >
                   {value}
                 </span>
-                {reset !== null && (
+                {windowReset !== null && (
                   <span
                     data-testid="subscription-quota-reset"
-                    title={reset}
+                    title={windowReset}
                     className="flex-none whitespace-nowrap text-caption text-content-tertiary"
                   >
-                    {`· ${reset}`}
+                    {`· ${windowReset}`}
                   </span>
                 )}
               </div>
@@ -270,46 +334,23 @@ function QuotaReadings({
           })}
           {lastDay}
         </SettingsCard>
+      ) : balances.length ? (
+        <SettingsCard>
+          {balances.map((balance) => (
+            <div
+              key={balance.currency}
+              data-testid="subscription-quota-balance"
+              className="settings-row flex min-h-11 items-center justify-between gap-2 py-2 text-meta tabular-nums"
+            >
+              <span className="text-content-secondary">{t('余额')}</span>
+              <span className="text-foreground">{formatBalance(balance)}</span>
+            </div>
+          ))}
+          {lastDay}
+        </SettingsCard>
       ) : (
         <SettingsCard>
-          {loading ? (
-            <div className="settings-row flex min-h-11 items-center py-2" role="status">
-              <span className="sr-only">{t('正在读取额度')}</span>
-              <Skeleton className="h-4 w-full" />
-            </div>
-          ) : activity === undefined ? (
-            <div className="settings-row flex min-h-11 items-center justify-between gap-2 py-2 text-meta text-content-secondary tabular-nums">
-              {t('读取额度失败')}
-            </div>
-          ) : (
-            <>
-              {(
-                [
-                  ['近 5 小时', activity.fiveHour],
-                  ['近 7 天', activity.sevenDay],
-                ] as const
-              ).map(([label, counts]) => (
-                <div
-                  key={label}
-                  className="settings-row flex min-h-11 flex-wrap items-center justify-between gap-x-2 py-2 text-meta tabular-nums"
-                >
-                  <span className="text-content-secondary">{t(label)}</span>
-                  <span>
-                    {t('{n} 次运行', { n: counts.runs })} · {t('{n} 次限流', { n: counts.limited })}
-                  </span>
-                </div>
-              ))}
-              {reset !== null && (
-                <div
-                  data-testid="subscription-quota-reset"
-                  className="settings-row flex min-h-11 flex-wrap items-center justify-between gap-x-2 py-2 text-meta tabular-nums"
-                >
-                  <span className="text-content-secondary">{t('最近限流')}</span>
-                  <span>{reset}</span>
-                </div>
-              )}
-            </>
-          )}
+          {counts}
           {lastDay}
         </SettingsCard>
       )}

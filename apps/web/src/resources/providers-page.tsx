@@ -1,6 +1,7 @@
 import {
   antigravitySubscriptionModelSchema,
   claudeSubscriptionModelSchema,
+  currentQuotaWindows,
   devinSubscriptionModelSchema,
   type ManagedUpdateRuntime,
   type ModelSource,
@@ -110,7 +111,7 @@ import {
   subscriptionSummary,
   teamProviderStatusView,
 } from './subscription-detail.js';
-import { currentQuotaWindows, QuotaMark } from './subscription-quota.js';
+import { QuotaMark } from './subscription-quota.js';
 import { groupAntigravityUpstream, groupDevinUpstream } from './upstream-model-groups.js';
 import { UpstreamModelPicker } from './upstream-model-picker.js';
 

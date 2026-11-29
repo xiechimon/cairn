@@ -721,22 +721,29 @@ export function recordStepUsage(
               costTotal: (prior?.costTotal ?? 0) + reported.total,
             }
           : null;
-      tx.insert(tokenUsage)
-        .values({
-          buildId: stepRow.buildId,
-          model: u.model,
-          ...tokens,
-          costInput: cost?.costInput ?? null,
-          costOutput: cost?.costOutput ?? null,
-          costCacheRead: cost?.costCacheRead ?? null,
-          costCacheWrite: cost?.costCacheWrite ?? null,
-          costTotal: cost?.costTotal ?? null,
-        })
-        .onConflictDoUpdate({
-          target: [tokenUsage.buildId, tokenUsage.model],
-          set: cost === null ? tokens : { ...tokens, ...cost },
-        })
-        .run();
+      const counted =
+        tokens.input !== 0 ||
+        tokens.output !== 0 ||
+        tokens.cacheRead !== 0 ||
+        tokens.cacheWrite !== 0;
+      if (counted || cost !== null) {
+        tx.insert(tokenUsage)
+          .values({
+            buildId: stepRow.buildId,
+            model: u.model,
+            ...tokens,
+            costInput: cost?.costInput ?? null,
+            costOutput: cost?.costOutput ?? null,
+            costCacheRead: cost?.costCacheRead ?? null,
+            costCacheWrite: cost?.costCacheWrite ?? null,
+            costTotal: cost?.costTotal ?? null,
+          })
+          .onConflictDoUpdate({
+            target: [tokenUsage.buildId, tokenUsage.model],
+            set: cost === null ? tokens : { ...tokens, ...cost },
+          })
+          .run();
+      }
       if (mirrorsTurnUsage) {
         tx.insert(chiefTurnUsage)
           .values({

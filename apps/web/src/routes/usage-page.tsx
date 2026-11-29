@@ -14,6 +14,7 @@ import {
 import { useSearchParams } from 'react-router';
 import { useConnectionOutage } from '../api/connection-state.js';
 import { useTeams } from '../api/hooks.js';
+import { formatTokens } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { useDailyUsage } from '../api/usage-daily.js';
 import { useNarrow } from '../board/use-narrow.js';
@@ -25,7 +26,6 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { RouteDialog } from '../overlay/route-dialog.js';
 import {
-  formatTokens,
   localDay,
   shiftDay,
   USAGE_FETCH_DAYS,

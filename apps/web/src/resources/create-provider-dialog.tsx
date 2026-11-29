@@ -1,11 +1,14 @@
 import {
   OAUTH_FAMILIES,
+  PRESET_GROUPS,
   PROVIDER_CODEX_PRESET,
   PROVIDER_OAUTH_PRESET_IDS,
   PROVIDER_PRESET_DEFAULTS,
+  PROVIDER_PRESET_GROUP,
   PROVIDER_PRESET_IDS,
   PROVIDER_PRESET_LABELS,
   PROVIDER_XAI_PRESET,
+  type PresetGroup,
   type ProbeProviderModelsRequest,
   type ProbeProviderModelsResult,
   type ProviderApi,
@@ -53,58 +56,22 @@ const PICKER_GROUP_CLS = 'm-0 flex min-w-0 flex-col border-0 p-0';
 
 const PICKER_GROUP_HEAD_CLS = 'px-2.5 pt-3 pb-1 text-caption font-medium text-content-tertiary';
 
-const PRESET_GROUPS = ['订阅', '模型厂商', '云平台', '推理平台', '网关与聚合'] as const;
-
-type PresetGroup = (typeof PRESET_GROUPS)[number] | '其他';
-
-const GROUP_HINTS: Record<PresetGroup, string> = {
-  订阅: '包月套餐：用登录或套餐密钥连接',
-  模型厂商: '厂商直连的 API',
-  云平台: '云厂商托管的模型',
-  推理平台: '按量计费的第三方推理',
-  网关与聚合: '一个密钥访问多家模型',
-  其他: '自己的 OpenAI 兼容端点',
+const GROUP_LABEL: Record<PresetGroup | '其他', string> = {
+  subscription: '订阅',
+  vendor: '模型厂商',
+  cloud: '云平台',
+  inference: '推理平台',
+  gateway: '网关与聚合',
+  其他: '其他',
 };
 
-const PRESET_GROUP: Record<(typeof PROVIDER_PRESET_IDS)[number], (typeof PRESET_GROUPS)[number]> = {
-  'github-copilot': '订阅',
-  'openai-codex': '订阅',
-  opencode: '订阅',
-  'opencode-go': '订阅',
-  'kimi-coding': '订阅',
-  'qwen-token-plan': '订阅',
-  'qwen-token-plan-cn': '订阅',
-  'qwen-token-plan-individual': '订阅',
-  'xiaomi-token-plan-ams': '订阅',
-  'xiaomi-token-plan-cn': '订阅',
-  'xiaomi-token-plan-sgp': '订阅',
-  'z-ai-coding-cn': '订阅',
-  anthropic: '模型厂商',
-  openai: '模型厂商',
-  google: '模型厂商',
-  xai: '模型厂商',
-  deepseek: '模型厂商',
-  mistral: '模型厂商',
-  moonshotai: '模型厂商',
-  'moonshotai-cn': '模型厂商',
-  minimax: '模型厂商',
-  'minimax-cn': '模型厂商',
-  'ant-ling': '模型厂商',
-  xiaomi: '模型厂商',
-  'z-ai': '模型厂商',
-  'amazon-bedrock': '云平台',
-  'google-vertex': '云平台',
-  'cloudflare-workers-ai': '云平台',
-  groq: '推理平台',
-  cerebras: '推理平台',
-  fireworks: '推理平台',
-  baseten: '推理平台',
-  huggingface: '推理平台',
-  nvidia: '推理平台',
-  together: '推理平台',
-  'cloudflare-ai-gateway': '网关与聚合',
-  'vercel-ai-gateway': '网关与聚合',
-  openrouter: '网关与聚合',
+const GROUP_HINTS: Record<PresetGroup | '其他', string> = {
+  subscription: '包月套餐：用登录或套餐密钥连接',
+  vendor: '厂商直连的 API',
+  cloud: '云厂商托管的模型',
+  inference: '按量计费的第三方推理',
+  gateway: '一个密钥访问多家模型',
+  其他: '自己的 OpenAI 兼容端点',
 };
 
 const API_OPTIONS: readonly { value: ProviderApi; label: string }[] = [
@@ -209,7 +176,7 @@ const WIRED_OAUTH_IDS: ReadonlySet<string> = new Set([
 const PRESET_ROWS = PROVIDER_PRESET_IDS.map((id) => ({
   id,
   label: PRESET_LABELS[id],
-  group: PRESET_GROUP[id],
+  group: PROVIDER_PRESET_GROUP[id],
   oauth: (PROVIDER_OAUTH_PRESET_IDS as readonly string[]).includes(id),
 }))
   .filter((row) => !row.oauth || WIRED_OAUTH_IDS.has(row.id))
@@ -224,15 +191,15 @@ function FoundMark({ providerId, label }: { providerId: string; label: string })
   );
 }
 
-function GroupLegend({ group, inline }: { group: PresetGroup; inline: boolean }) {
+function GroupLegend({ group, inline }: { group: PresetGroup | '其他'; inline: boolean }) {
   const { t } = useI18n();
   return (
     <legend className={inline ? 'sr-only' : PICKER_GROUP_HEAD_CLS}>
       {inline ? (
-        t(group)
+        t(GROUP_LABEL[group])
       ) : (
         <span className="inline-flex items-center gap-1">
-          {t(group)}
+          {t(GROUP_LABEL[group])}
           <InfoTip info={t(GROUP_HINTS[group])} />
         </span>
       )}
@@ -344,7 +311,7 @@ export function CreateProviderDialog({
 
   const q = query.trim().toLowerCase();
   const shownLabel = (row: (typeof PRESET_ROWS)[number]) =>
-    row.group === '订阅' ? t(row.label) : row.label;
+    row.group === 'subscription' ? t(row.label) : row.label;
   const foundRows = (found?.rows ?? []).filter(
     (row) => q === '' || row.label.toLowerCase().includes(q) || row.providerId.includes(q),
   );
@@ -562,15 +529,15 @@ export function CreateProviderDialog({
           {PRESET_GROUPS.map((group) => {
             const groupRows = rows.filter((row) => row.group === group);
             const claudeRow =
-              group === '订阅' &&
+              group === 'subscription' &&
               onPickClaudeSubscription !== undefined &&
               matchesQuery(t('Claude 订阅').toLowerCase(), query);
             const devinRow =
-              group === '订阅' &&
+              group === 'subscription' &&
               onPickDevinSubscription !== undefined &&
               matchesQuery(t('Devin 订阅').toLowerCase(), query);
             const antigravityRow =
-              group === '订阅' &&
+              group === 'subscription' &&
               onPickAntigravitySubscription !== undefined &&
               matchesQuery(t('Antigravity 订阅').toLowerCase(), query);
             if (groupRows.length === 0 && !claudeRow && !devinRow && !antigravityRow) return null;

@@ -336,6 +336,45 @@ interface AcpPromptResponse {
   usage?: AcpPromptUsage;
 }
 
+export interface AcpUsageUpdate {
+  used: number;
+  size: number;
+  cost?: { amount: number; currency: string } | null | undefined;
+  _meta?: Record<string, unknown> | null | undefined;
+}
+
+export function usageUpdateReading(
+  update: AcpUsageUpdate,
+  existing: ModelUsage | undefined,
+  modelId: string,
+  compactAt: number | undefined,
+): ModelUsage {
+  const meta = update._meta;
+  const num = (key: string): number | undefined => {
+    const value = meta?.[`cognition.ai/${key}`];
+    return typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : undefined;
+  };
+  const tokens = [
+    num('inputTokens'),
+    num('outputTokens'),
+    num('cachedReadTokens'),
+    num('cachedWriteTokens'),
+  ];
+  const reported = tokens.some((value) => value !== undefined);
+  const keep = (index: number, current: number | undefined): number =>
+    reported ? (tokens[index] ?? current ?? 0) : (current ?? 0);
+  return {
+    model: modelId,
+    input: keep(0, existing?.input),
+    output: keep(1, existing?.output),
+    cacheRead: keep(2, existing?.cacheRead),
+    cacheWrite: keep(3, existing?.cacheWrite),
+    contextTokens: update.used > 0 ? update.used : (existing?.contextTokens ?? 0),
+    contextWindow: update.size > 0 ? update.size : existing?.contextWindow,
+    ...(compactAt !== undefined ? { compactAt } : {}),
+  };
+}
+
 interface AcpHostToolsCheck {
   toolNames: readonly string[];
   hasListedTools: () => boolean;
@@ -722,21 +761,11 @@ class AcpSession implements AgentSessionHandle {
     if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text')
       this.text += update.content.text;
     if (update.sessionUpdate === 'usage_update' && this.adapter?.usageEvents === true) {
-      const meta = update._meta as Record<string, unknown> | undefined;
-      const num = (key: string) => {
-        const value = meta?.[`cognition.ai/${key}`];
-        return typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : 0;
-      };
-      this.usageRows.splice(0, this.usageRows.length, {
-        model: this.modelId,
-        input: num('inputTokens') || update.used,
-        output: num('outputTokens'),
-        cacheRead: num('cachedReadTokens'),
-        cacheWrite: num('cachedWriteTokens'),
-        contextTokens: update.used,
-        contextWindow: update.size,
-        ...(this.compactAt !== undefined ? { compactAt: this.compactAt } : {}),
-      });
+      this.usageRows.splice(
+        0,
+        this.usageRows.length,
+        usageUpdateReading(update, this.usageRows[0], this.modelId, this.compactAt),
+      );
       this.push({ type: 'usage', usage: [...this.usageRows] });
       return;
     }

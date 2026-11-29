@@ -1,7 +1,9 @@
 import {
   classifyRetryFailureWithCode,
+  currentQuotaWindows,
   type SecretBox,
   type SubscriptionQuota,
+  type SubscriptionQuotaBalance,
 } from '@cairn/shared';
 import { and, between, eq, or, sql } from 'drizzle-orm';
 import { CODEX_PROVIDER_ID } from '../coordinator/codex-login.js';
@@ -22,7 +24,9 @@ import {
 import { notFound } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
 import { includingArchived } from './active-records.js';
+import { claudeQuotaWindow } from './claude-subscriptions.js';
 import { readCodexQuotaCredential } from './codex-device-login.js';
+import { hasProviderUsageEndpoint, readProviderUsage } from './provider-usage.js';
 
 const HOUR = 3_600_000;
 const subscriptions = {
@@ -30,6 +34,45 @@ const subscriptions = {
   antigravity: [antigravitySubscription, stepSubscription.antigravitySubscriptionId],
   devin: [devinSubscription, stepSubscription.devinSubscriptionId],
 } as const;
+
+const LEGACY_PROVIDER_KINDS: Readonly<Record<string, string>> = { codex: CODEX_PROVIDER_ID };
+
+function providerRow(deps: { db: Db }, teamId: string, kind: string, id: string) {
+  const row = deps.db
+    .select({
+      providerId: provider.providerId,
+      baseUrl: provider.baseUrl,
+      cipher: provider.apiKeyCipher,
+    })
+    .from(provider)
+    .where(and(eq(provider.id, id), eq(provider.teamId, teamId)))
+    .get();
+  if (row === undefined) return undefined;
+  const expected = LEGACY_PROVIDER_KINDS[kind] ?? kind;
+  return row.providerId === expected ? row : undefined;
+}
+
+function localWindows(deps: { db: Db }, kind: string, id: string, now: number) {
+  if (kind === 'claude') {
+    const row = deps.db
+      .select({ windows: claudeSubscription.quotaWindows })
+      .from(claudeSubscription)
+      .where(eq(claudeSubscription.id, id))
+      .get();
+    return (row?.windows ?? [])
+      .map((window) => claudeQuotaWindow(window, now))
+      .filter((window) => window !== null);
+  }
+  if (kind === 'antigravity') {
+    const row = deps.db
+      .select({ windows: antigravitySubscription.quotaWindows })
+      .from(antigravitySubscription)
+      .where(eq(antigravitySubscription.id, id))
+      .get();
+    return currentQuotaWindows(row?.windows ?? [], now);
+  }
+  return [];
+}
 
 export async function getSubscriptionQuota(
   deps: { db: Db; box: SecretBox; fetch: FetchLike },
@@ -40,20 +83,6 @@ export async function getSubscriptionQuota(
   now = Date.now(),
 ): Promise<SubscriptionQuota> {
   const { db } = deps;
-  const account =
-    kind === 'codex'
-      ? db
-          .select({ cipher: provider.apiKeyCipher })
-          .from(provider)
-          .where(
-            and(
-              eq(provider.id, id),
-              eq(provider.teamId, teamId),
-              eq(provider.providerId, CODEX_PROVIDER_ID),
-            ),
-          )
-          .get()
-      : undefined;
   const local = Object.hasOwn(subscriptions, kind)
     ? subscriptions[kind as keyof typeof subscriptions]
     : undefined;
@@ -68,16 +97,17 @@ export async function getSubscriptionQuota(
     ) {
       throw notFound('subscription');
     }
-  } else if (!account) {
-    throw notFound('subscription');
   }
+  const account = local === undefined ? providerRow(deps, teamId, kind, id) : undefined;
+  if (!local && account === undefined) throw notFound('subscription');
   const limited = sql`coalesce(${step.failureCode} in ('rate_limit', 'quota') or json_extract(${stepQuota.quotaBlock}, '$.source') = 'claude_rate_limit', 0)`;
+  const providerScope = account === undefined ? null : account.providerId;
   const scope = and(
     local
       ? eq(local[1], id)
       : and(
           or(eq(todo.teamId, teamId), eq(chiefThread.teamId, teamId)),
-          sql`json_extract(${stepQuota.ranModel}, '$.provider') = ${CODEX_PROVIDER_ID}`,
+          sql`json_extract(${stepQuota.ranModel}, '$.provider') = ${providerScope}`,
         ),
     between(step.claimedAt, now - 7 * 24 * HOUR, now),
   );
@@ -133,26 +163,83 @@ export async function getSubscriptionQuota(
     sevenDay: { runs: counts?.runs7d ?? 0, limited: counts?.limits7d ?? 0 },
     resetsAt: reset !== null && reset > now ? reset : null,
   };
-  if (account?.cipher == null) return { windows: [], activity };
+  if (local) {
+    const windows = localWindows(deps, kind, id, now);
+    return { source: windows.length ? 'vendor' : 'cairn', windows, balances: [], activity };
+  }
+  if (account === undefined || account.cipher == null) {
+    return { source: 'cairn', windows: [], balances: [], activity };
+  }
+  if (account.providerId === CODEX_PROVIDER_ID) {
+    const windows = await readCodexWindows(deps, account.cipher, signal, now);
+    const unchanged = providerStillHolds(deps, teamId, id, account.providerId, account.cipher);
+    const kept = unchanged ? windows : [];
+    return {
+      source: kept.length ? 'vendor' : 'cairn',
+      windows: kept,
+      balances: [],
+      activity,
+    };
+  }
+  if (!hasProviderUsageEndpoint(account.providerId)) {
+    return { source: 'cairn', windows: [], balances: [], activity };
+  }
+  let apiKey: string;
+  try {
+    apiKey = deps.box.open(account.cipher);
+  } catch {
+    return { source: 'cairn', windows: [], balances: [], activity };
+  }
+  const usage = await readProviderUsage(
+    { fetch: deps.fetch, signal, now },
+    { providerId: account.providerId, baseUrl: account.baseUrl, apiKey },
+  );
+  const unchanged = providerStillHolds(deps, teamId, id, account.providerId, account.cipher);
+  const windows = unchanged ? usage.windows : [];
+  const balances: SubscriptionQuotaBalance[] = unchanged ? usage.balances : [];
+  return {
+    source: windows.length || balances.length ? 'vendor' : 'cairn',
+    windows,
+    balances,
+    activity,
+  };
+}
+
+function providerStillHolds(
+  deps: { db: Db },
+  teamId: string,
+  id: string,
+  providerId: string,
+  cipher: string,
+): boolean {
+  return (
+    deps.db
+      .select({ id: provider.id })
+      .from(provider)
+      .where(
+        and(
+          eq(provider.id, id),
+          eq(provider.teamId, teamId),
+          eq(provider.providerId, providerId),
+          eq(provider.apiKeyCipher, cipher),
+        ),
+      )
+      .get() !== undefined
+  );
+}
+
+async function readCodexWindows(
+  deps: { db: Db; box: SecretBox; fetch: FetchLike },
+  sealed: string,
+  signal: AbortSignal,
+  now: number,
+) {
   let credential: ReturnType<typeof readCodexQuotaCredential>;
   try {
-    credential = readCodexQuotaCredential(deps.box, account.cipher, now);
+    credential = readCodexQuotaCredential(deps.box, sealed, now);
   } catch {
-    return { windows: [], activity };
+    return [];
   }
-  if (!credential) return { windows: [], activity };
-  const windows = await readCodexQuota(deps.fetch, credential, signal, now);
-  const unchanged = db
-    .select({ id: provider.id })
-    .from(provider)
-    .where(
-      and(
-        eq(provider.id, id),
-        eq(provider.teamId, teamId),
-        eq(provider.providerId, CODEX_PROVIDER_ID),
-        eq(provider.apiKeyCipher, account.cipher),
-      ),
-    )
-    .get();
-  return { windows: unchanged ? windows : [], activity };
+  if (!credential) return [];
+  return readCodexQuota(deps.fetch, credential, signal, now);
 }

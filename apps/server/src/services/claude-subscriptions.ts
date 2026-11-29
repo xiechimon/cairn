@@ -251,7 +251,7 @@ export function disableClaudeSubscription(
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function quotaWindowWire(
+export function claudeQuotaWindow(
   window: ClaudeRateLimitWindow,
   now: number,
 ): ClaudeSubscriptionQuotaWindow | null {
@@ -286,7 +286,7 @@ export function listClaudeSubscriptions(deps: Deps, teamId: string): ClaudeSubsc
     return {
       ...toRecord(row),
       windows: stored
-        .map((window) => quotaWindowWire(window, now))
+        .map((window) => claudeQuotaWindow(window, now))
         .filter((window) => window !== null),
       lastCheck: row.lastCheck,
       ...(block !== null ? { state: 'exhausted' as const, cooldownUntil: block.until } : {}),

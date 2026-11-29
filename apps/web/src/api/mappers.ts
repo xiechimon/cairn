@@ -403,9 +403,16 @@ export function cacheHitShare(usage: {
   return total === 0 ? null : usage.cacheRead / total;
 }
 
+function scaledTokens(n: number, divisor: number): string {
+  return (n / divisor).toFixed(1).replace(/\.0$/, '');
+}
+
 export function formatTokens(n: number): string {
-  if (n < 1000) return String(n);
-  return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  const value = Math.round(n);
+  if (value >= 999_950_000) return `${scaledTokens(value, 1_000_000_000)}B`;
+  if (value >= 999_950) return `${scaledTokens(value, 1_000_000)}M`;
+  if (value >= 1_000) return `${scaledTokens(value, 1_000)}k`;
+  return String(value);
 }
 
 export function formatUsd(n: number): string {

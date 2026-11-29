@@ -60,6 +60,14 @@ vi.mock('../src/components/providers/provider-panel.js', async (importOriginal) 
     children,
   ],
 }));
+const quotaCalls = vi.hoisted(() => ({ sections: [] as { id: string; kind: string }[] }));
+vi.mock('../src/resources/subscription-quota.js', () => ({
+  QuotaMark: () => null,
+  QuotaSection: (props: { id: string; kind: string }) => {
+    quotaCalls.sections.push({ id: props.id, kind: props.kind });
+    return null;
+  },
+}));
 vi.mock('../src/resources/subscription-detail.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/resources/subscription-detail.js')>()),
   SubscriptionDetail: ({ actions }: ComponentProps<
@@ -1437,5 +1445,15 @@ it.each(['settled', 'late'] as const)('does not reuse a %s catalog from another 
   await picker.click(picker.byTestId('upstream-save')[0]!);
   expect(api.patch).toHaveBeenCalledExactlyOnceWith(`${prefix}/antigravity-subscriptions/second`, {
     models: [{ id: shared.id, name: shared.id }],
+  });
+});
+
+describe('provider usage reading', () => {
+  it('gives the opened provider its own usage section', async () => {
+    quotaCalls.sections.length = 0;
+    await mount(h(TeamProviderEditor, {
+      record: customProvider, deadModels: new Set<string>(), actions: { patch: vi.fn() },
+    }));
+    expect(quotaCalls.sections).toContainEqual({ id: 'custom-api', kind: 'custom-api' });
   });
 });

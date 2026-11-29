@@ -107,6 +107,28 @@ const daily = (days: number, tz = SG, now = NOW) =>
     tasks,
   }));
 
+describe('recordStepUsage separates context from tokens', () => {
+  test('a context-only reading records the context and no zero-token row', () => {
+    vi.setSystemTime(NOW);
+    addBuild('build-ctx', NOW);
+    report('sctx', 'build-ctx', [
+      {
+        model: 'doubao/9',
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        contextTokens: 31_000,
+        contextWindow: 262_000,
+      },
+    ]);
+    expect(H.s.db.select().from(tokenUsage).all()).toEqual([]);
+    expect(H.s.db.select().from(stepUsage).all()).toMatchObject([
+      { stepId: 'sctx', model: 'doubao/9', contextTokens: 31_000, contextWindow: 262_000 },
+    ]);
+  });
+});
+
 describe('recordStepUsage writes one step_usage row per step and model', () => {
   test('a task step records its team, build, kind and counts, with nothing mirrored', () => {
     vi.setSystemTime(NOW);

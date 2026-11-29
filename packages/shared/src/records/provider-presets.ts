@@ -6,6 +6,58 @@ import {
   providerApiSchema,
 } from './provider.js';
 
+export const PRESET_GROUPS = ['subscription', 'vendor', 'cloud', 'inference', 'gateway'] as const;
+export type PresetGroup = (typeof PRESET_GROUPS)[number];
+
+export const SUBSCRIPTION_PRESET_IDS: readonly (typeof PROVIDER_PRESET_IDS)[number][] = [
+  'github-copilot',
+  'openai-codex',
+  'opencode',
+  'opencode-go',
+  'kimi-coding',
+  'qwen-token-plan',
+  'qwen-token-plan-cn',
+  'qwen-token-plan-individual',
+  'xiaomi-token-plan-ams',
+  'xiaomi-token-plan-cn',
+  'xiaomi-token-plan-sgp',
+  'z-ai-coding-cn',
+];
+
+const SUBSCRIPTION_PRESETS = new Set<string>(SUBSCRIPTION_PRESET_IDS);
+
+function presetGroup(id: (typeof PROVIDER_PRESET_IDS)[number]): PresetGroup {
+  if (SUBSCRIPTION_PRESETS.has(id)) return 'subscription';
+  if (
+    id === 'anthropic' ||
+    id === 'openai' ||
+    id === 'google' ||
+    id === 'xai' ||
+    id === 'deepseek' ||
+    id === 'mistral' ||
+    id === 'moonshotai' ||
+    id === 'moonshotai-cn' ||
+    id === 'minimax' ||
+    id === 'minimax-cn' ||
+    id === 'ant-ling' ||
+    id === 'xiaomi' ||
+    id === 'z-ai'
+  )
+    return 'vendor';
+  if (id === 'amazon-bedrock' || id === 'google-vertex' || id === 'cloudflare-workers-ai')
+    return 'cloud';
+  if (id === 'cloudflare-ai-gateway' || id === 'vercel-ai-gateway' || id === 'openrouter')
+    return 'gateway';
+  return 'inference';
+}
+
+export const PROVIDER_PRESET_GROUP: Readonly<
+  Record<(typeof PROVIDER_PRESET_IDS)[number], PresetGroup>
+> = Object.fromEntries(PROVIDER_PRESET_IDS.map((id) => [id, presetGroup(id)])) as Record<
+  (typeof PROVIDER_PRESET_IDS)[number],
+  PresetGroup
+>;
+
 export interface ProviderPresetDefaults {
   baseUrl: string;
   api: ProviderApi;
