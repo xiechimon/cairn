@@ -8,7 +8,7 @@ export const GITHUB_HOSTED_RUNNER_SLOTS = 20;
 export const MAX_CI_PARALLEL_RUNNER_DEMAND = GITHUB_HOSTED_RUNNER_SLOTS;
 export const MAX_CONCURRENT_PREFLIGHT_RUNS = 2;
 
-const FIXED_HEAVY_JOBS = ['check-core', 'tsnet-sidecar', 'pack-smoke', 'gates', 'eval'];
+const FIXED_HEAVY_JOBS = ['check-core', 'tsnet-sidecar', 'pack-smoke', 'gates', 'eval', 'journeys'];
 const MATRIX_JOBS = {
   vitestLight: 'vitest-light',
   vitestIntegration: 'vitest-integration',

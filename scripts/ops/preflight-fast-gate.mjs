@@ -42,6 +42,7 @@ const SKIPPED = {
   'eval/run.ts': 'model eval',
   'eval/compare.ts': 'model eval',
   'scripts/pack-smoke.sh': 'builds the package',
+  'scripts/packaged-journey.mjs': 'browser journeys',
   'pnpm install': 'setup',
   'pnpm lint': 'its own fast-gate step',
   'pnpm typecheck': 'its own fast-gate step',
@@ -51,6 +52,7 @@ const SKIPPED = {
   'pnpm test': 'test suite',
   'pnpm e2e:affected': 'browser tests',
   'pnpm exec': 'web build',
+  'pnpm build': 'web build',
   'pnpm db:check': '2 s in CI',
   'pnpm db:generate': 'rewrites files',
 };

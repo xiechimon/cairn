@@ -2,11 +2,11 @@
   "journeys": {
     "new-task": {
       "features": ["threads"],
-      "modes": ["local-server", "remote-server"]
+      "modes": ["local-server", "remote-server", "browser"]
     },
     "chat-and-thread": {
       "features": ["coordinator-chat", "thread-transcript"],
-      "modes": ["local-server", "remote-server"]
+      "modes": ["local-server", "remote-server", "browser"]
     },
     "providers-and-routing": {
       "features": [
@@ -14,27 +14,27 @@
         "harness-dispatch",
         "providers"
       ],
-      "modes": ["local-server", "remote-server"]
+      "modes": ["local-server", "remote-server", "browser"]
     },
     "coordinator-chat": {
       "features": ["coordinator-chat"],
-      "modes": ["local-server"]
+      "modes": ["local-server", "browser"]
     },
     "thread-transcript": {
       "features": ["thread-transcript"],
-      "modes": ["local-server", "remote-server"]
+      "modes": ["local-server", "remote-server", "browser"]
     },
     "coordinator-turn-failure": {
       "features": ["coordinator-chat", "run-log"],
-      "modes": ["local-server", "remote-server"]
+      "modes": ["local-server", "remote-server", "browser"]
     },
     "message-workspace-files": {
       "features": ["message-workspace-files"],
-      "modes": ["local-server", "remote-server"]
+      "modes": ["local-server", "remote-server", "browser"]
     },
     "cloud-account": {
       "features": ["cloud-account"],
-      "modes": ["local-server", "remote-server"]
+      "modes": ["local-server", "remote-server", "browser"]
     }
   }
 }

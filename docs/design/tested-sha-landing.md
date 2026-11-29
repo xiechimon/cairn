@@ -190,7 +190,11 @@ Versions are built in, never renamed. Distinct candidates package in
 parallel. Signed ARM64 smoke, both journey modes and migration verify
 the same run's update ZIP independently. Publication requires all
 platform packages, those verifiers and the isolated `live-verify`
-new-task journey, which archives its evidence.
+new-task journey, which archives its evidence. Before landing, the
+`journeys` job in `ci` walks the same registered journeys in a browser
+against the candidate tree's server (`packaged-journey.mjs --mode
+browser`, gated by `e2e-gate`), so a web or server change that breaks a
+journey is red in pre-flight instead of in every later release.
 
 The `desktop-release` group serializes finalization. Admission checks
 exact-SHA CI and main ancestry and requires a newer version and a strict

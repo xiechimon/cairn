@@ -42,6 +42,7 @@ function run({
   previousBaseline = null,
   features = FEATURES,
   desktopMac = RUNNER,
+  ci = RUNNER,
   strayWalks = [],
 }) {
   const journeys =
@@ -53,6 +54,7 @@ function run({
     [REGISTRY]: JSON.stringify({ journeys }),
     [BASELINE]: JSON.stringify({ features: baseline }),
     [WALK]: walk ?? null,
+    '.github/workflows/ci.yml': ci,
     '.github/workflows/desktop-mac.yml': desktopMac,
     '.github/workflows/desktop-release.yml': RUNNER,
   };
@@ -68,6 +70,13 @@ test('the checked-in registry and baseline pass', () => {
   const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
   const walkFiles = readdirSync('apps/desktop/scripts/journeys');
   assert.deepEqual(evaluate({ read, walkFiles }).errors, []);
+});
+
+test('ci that stops walking the journeys before landing is refused', () => {
+  assert.match(
+    run({ baseline: ['providers', 'step-claim'], ci: 'name: ci' }),
+    /ci\.yml does not run scripts\/packaged-journey\.mjs/,
+  );
 });
 
 test('features on the baseline do not block, and planned ones need nothing', () => {

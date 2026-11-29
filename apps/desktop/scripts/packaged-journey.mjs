@@ -16,10 +16,11 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { _electron as electron } from '@playwright/test';
+import { chromium, _electron as electron } from '@playwright/test';
 import { mainWindow } from './main-window.mjs';
 
-const VALID_MODES = ['local-server', 'remote-server'];
+const PACKAGED_MODES = ['local-server', 'remote-server'];
+const VALID_MODES = [...PACKAGED_MODES, 'browser'];
 
 export function parsePackagedJourneyArgs(argv, cwd = process.cwd()) {
   const positionals = [];
@@ -51,13 +52,13 @@ export function parsePackagedJourneyArgs(argv, cwd = process.cwd()) {
   const [appPath, evidenceRoot = join(cwd, 'release', 'packaged-journeys')] = positionals;
   if (appPath === undefined) {
     throw new Error(
-      'usage: node scripts/packaged-journey.mjs <Cairn.app> [evidence-dir] [--mode <local-server|remote-server>]',
+      'usage: node scripts/packaged-journey.mjs <Cairn.app | web dist for --mode browser> [evidence-dir] [--mode <local-server|remote-server|browser>]',
     );
   }
   return {
     appPath,
     evidenceRoot,
-    modes: selectedMode === null ? [...VALID_MODES] : [selectedMode],
+    modes: selectedMode === null ? [...PACKAGED_MODES] : [selectedMode],
   };
 }
 
@@ -213,6 +214,21 @@ function disposableCopy(appRoot) {
   return realpathSync(copy);
 }
 
+function recordLogs(window) {
+  const logs = [];
+  window.on('console', (message) => logs.push(`[${message.type()}] ${message.text()}`));
+  window.on('pageerror', (error) => logs.push(`[pageerror] ${error.message}`));
+  return logs;
+}
+
+async function openBrowser(url) {
+  const app = await chromium.launch();
+  const window = await app.newPage();
+  const logs = recordLogs(window);
+  await window.goto(url);
+  return { app, window, logs };
+}
+
 async function launch(userData, appRoot) {
   const home = mkdtempSync(join(tmpdir(), 'cairn-journey-home-'));
   const env = { ...process.env, HOME: home, CAIRN_SMOKE_ISOLATED_SESSION: '1' };
@@ -224,9 +240,7 @@ async function launch(userData, appRoot) {
     env,
   });
   const window = await mainWindow(app, 120_000);
-  const logs = [];
-  window.on('console', (message) => logs.push(`[${message.type()}] ${message.text()}`));
-  window.on('pageerror', (error) => logs.push(`[pageerror] ${error.message}`));
+  const logs = recordLogs(window);
   await window.waitForLoadState('load');
   return { app, window, logs };
 }
@@ -273,19 +287,26 @@ async function main(argv) {
       const evidenceDir = join(evidenceRoot, mode, id);
       mkdirSync(evidenceDir, { recursive: true });
       const remote =
-        mode === 'remote-server'
-          ? await startRemoteServer(
+        mode === 'local-server'
+          ? null
+          : await startRemoteServer(
               evidenceDir,
-              join(appRoot, 'Contents', 'Resources', 'server', 'web'),
-            )
-          : null;
-      const userData = mkdtempSync(join(tmpdir(), `cairn-packaged-${mode}-`));
-      if (remote !== null) seedRemoteConnection(userData, remote.url);
-      const running = await launch(userData, appRoot);
+              mode === 'browser'
+                ? appRoot
+                : join(appRoot, 'Contents', 'Resources', 'server', 'web'),
+            );
+      let running;
+      if (mode === 'browser') {
+        running = await openBrowser(remote.url);
+      } else {
+        const userData = mkdtempSync(join(tmpdir(), `cairn-packaged-${mode}-`));
+        if (remote !== null) seedRemoteConnection(userData, remote.url);
+        running = await launch(userData, appRoot);
+      }
       try {
         const { origin } = new URL(running.window.url());
         if (remote !== null) {
-          assert.equal(origin, remote.url, 'the packaged app did not connect to the remote server');
+          assert.equal(origin, remote.url, 'the app did not connect to the remote server');
           await signInToRemote(running.window, remote.token);
         }
         await walk({ window: running.window, mode, evidenceDir });

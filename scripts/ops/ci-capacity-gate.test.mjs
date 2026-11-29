@@ -13,13 +13,13 @@ const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
 test('ci capacity gate keeps the clean current shard shape inside the runner slots', () => {
   const demand = heavyParallelDemand(workflow);
   assert.deepEqual(demand, {
-    fixed: 5,
+    fixed: 6,
     vitestLight: 6,
     vitestIntegration: 2,
     e2e: 6,
     e2eAffected: 6,
     e2ePeak: 6,
-    total: 19,
+    total: 20,
   });
   assert.deepEqual(evaluateCapacityPolicy({ workflowText: workflow }), {
     ok: true,
@@ -37,10 +37,10 @@ test('ci capacity gate goes red on the real 6/8 shard overcapacity mistake', () 
   assert.notEqual(bad, workflow);
   const demand = heavyParallelDemand(bad);
   assert.equal(demand.e2e, 8);
-  assert.equal(demand.total, 21);
+  assert.equal(demand.total, 22);
   const result = evaluateCapacityPolicy({ workflowText: bad });
   assert.equal(result.ok, false);
-  assert.match(result.error, /21 > 20/);
+  assert.match(result.error, /22 > 20/);
   assert.match(result.error, /45584537243|ci-exp-shards-20261125/);
 });
 

@@ -165,7 +165,8 @@ test('no e2e tier runs when the classifier found nothing left to test', () => {
   }
 });
 
-function expectedGate(tier, hasCode, e2e, affected) {
+function expectedGate(tier, hasCode, e2e, affected, journeys) {
+  if (journeys !== 'success' && !(hasCode === 'false' && journeys === 'skipped')) return false;
   if (tier === 'none') return e2e === 'skipped' && affected === 'skipped';
   if (tier !== 'full' && tier !== 'affected') return false;
   const ran = tier === 'full' ? e2e : affected;
@@ -174,7 +175,7 @@ function expectedGate(tier, hasCode, e2e, affected) {
 }
 
 test('e2e-gate passes only when the tier it picked ran and succeeded', () => {
-  assert.match(job('e2e-gate'), /^ {4}needs: \[changes, e2e, e2e-affected\]$/m);
+  assert.match(job('e2e-gate'), /^ {4}needs: \[changes, e2e, e2e-affected, journeys\]$/m);
   assert.match(job('e2e-gate'), /^ {4}if: always\(\)$/m);
   assert.doesNotMatch(job('e2e-gate'), /uses:|checkout|continue-on-error/);
   const outcomes = ['success', 'failure', 'cancelled'];
@@ -189,12 +190,13 @@ test('e2e-gate passes only when the tier it picked ran and succeeded', () => {
       const ran = plan(github, hasCode, classified);
       for (const e2e of ran.e2e ? outcomes : ['skipped'])
         for (const affected of ran['e2e-affected'] ? outcomes : ['skipped'])
-          scenarios.push({
-            name,
-            results: { changes: 'success', e2e, 'e2e-affected': affected },
-            outputs: { 'has-code': hasCode, 'e2e-tier': ran.tier },
-            expected: expectedGate(ran.tier, hasCode, e2e, affected),
-          });
+          for (const journeys of hasCode === 'true' ? outcomes : ['skipped'])
+            scenarios.push({
+              name,
+              results: { changes: 'success', e2e, 'e2e-affected': affected, journeys },
+              outputs: { 'has-code': hasCode, 'e2e-tier': ran.tier },
+              expected: expectedGate(ran.tier, hasCode, e2e, affected, journeys),
+            });
     }
   gatePasses(scenarios).forEach((passed, index) => {
     const { name, results, outputs, expected } = scenarios[index];
@@ -210,10 +212,11 @@ test('e2e-gate never turns a failed, cancelled or wrong-tier input into a pass',
       for (const changes of values)
         for (const e2e of values)
           for (const affected of values)
-            scenarios.push({
-              results: { changes, e2e, 'e2e-affected': affected },
-              outputs: { 'has-code': hasCode, 'e2e-tier': tier },
-            });
+            for (const journeys of values)
+              scenarios.push({
+                results: { changes, e2e, 'e2e-affected': affected, journeys },
+                outputs: { 'has-code': hasCode, 'e2e-tier': tier },
+              });
   const passes = gatePasses(scenarios);
   assert.ok(passes.some(Boolean));
   passes.forEach((passed, index) => {
@@ -222,7 +225,13 @@ test('e2e-gate never turns a failed, cancelled or wrong-tier input into a pass',
     const label = JSON.stringify({ ...results, ...outputs });
     assert.equal(results.changes, 'success', label);
     assert.equal(
-      expectedGate(outputs['e2e-tier'], outputs['has-code'], results.e2e, results['e2e-affected']),
+      expectedGate(
+        outputs['e2e-tier'],
+        outputs['has-code'],
+        results.e2e,
+        results['e2e-affected'],
+        results.journeys,
+      ),
       true,
       label,
     );
@@ -299,11 +308,21 @@ test('reused-sha on main push skips heavy jobs and satisfies e2e-gate only on re
   const [okMain, okFeature] = gatePasses(
     [
       {
-        results: { changes: 'success', e2e: 'skipped', 'e2e-affected': 'skipped' },
+        results: {
+          changes: 'success',
+          e2e: 'skipped',
+          'e2e-affected': 'skipped',
+          journeys: 'skipped',
+        },
         outputs: { 'has-code': 'true', 'e2e-tier': 'full', 'reused-sha': 'true' },
       },
       {
-        results: { changes: 'success', e2e: 'skipped', 'e2e-affected': 'skipped' },
+        results: {
+          changes: 'success',
+          e2e: 'skipped',
+          'e2e-affected': 'skipped',
+          journeys: 'skipped',
+        },
         outputs: { 'has-code': 'true', 'e2e-tier': 'full', 'reused-sha': 'true' },
       },
     ].map((s, idx) => ({ ...s, githubRef: idx === 0 ? 'refs/heads/main' : 'refs/heads/feature' })),
@@ -315,7 +334,7 @@ test('reused-sha on main push skips heavy jobs and satisfies e2e-gate only on re
 test('a queue/try run that reused a same-tree verdict satisfies both required aggregates', () => {
   const reused = {
     outputs: { 'has-code': 'true', 'e2e-tier': 'full', 'reused-sha': 'true' },
-    results: { changes: 'success', e2e: 'skipped', 'e2e-affected': 'skipped' },
+    results: { changes: 'success', e2e: 'skipped', 'e2e-affected': 'skipped', journeys: 'skipped' },
   };
   const verdicts = gatePasses(
     ['refs/heads/queue/try/1-a', 'refs/heads/preflight/host/lane', 'refs/heads/queue/main'].map(

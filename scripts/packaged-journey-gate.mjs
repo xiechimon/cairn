@@ -9,12 +9,14 @@ const REPO_ROOT = resolve(import.meta.dirname, '..');
 const FEATURE_MAP = '.claude/skills/verify-cairn/feature-map.json';
 const REGISTRY = '.claude/skills/verify-cairn/packaged-journeys.json';
 const BASELINE = '.claude/skills/verify-cairn/packaged-journey-baseline.json';
-const MODES = ['local-server', 'remote-server'];
+const PACKAGED_MODES = ['local-server', 'remote-server'];
+const JOURNEY_MODES = [...PACKAGED_MODES, 'browser'];
 const JOURNEY_DIR = 'apps/desktop/scripts/journeys';
 const RUNNER_CALL = 'scripts/packaged-journey.mjs';
 const BUILT_APP_WALK = `${RUNNER_CALL} release/mac-arm64/Cairn.app`;
 const LIVE_SMOKE_STEP = 'run: pnpm smoke';
-const PACKAGED_APP_WORKFLOWS = [
+const JOURNEY_WORKFLOWS = [
+  '.github/workflows/ci.yml',
   '.github/workflows/desktop-mac.yml',
   '.github/workflows/desktop-release.yml',
 ];
@@ -77,7 +79,8 @@ function validateRegistry(registry, features, read, walkFiles) {
     if (!Array.isArray(journey.modes) || journey.modes.length === 0)
       errors.push(`${REGISTRY}: ${id} needs at least one mode`);
     for (const mode of journey.modes ?? []) {
-      if (!MODES.includes(mode)) errors.push(`${REGISTRY}: ${id} names unknown mode ${mode}`);
+      if (!JOURNEY_MODES.includes(mode))
+        errors.push(`${REGISTRY}: ${id} names unknown mode ${mode}`);
     }
     const script = `${JOURNEY_DIR}/${id}.mjs`;
     const source = read(script);
@@ -108,7 +111,7 @@ function validateRegistry(registry, features, read, walkFiles) {
     if (file.endsWith('.mjs') && !Object.hasOwn(journeys, file.slice(0, -'.mjs'.length)))
       errors.push(`${JOURNEY_DIR}/${file} is not registered in ${REGISTRY}, so it never runs`);
   }
-  for (const workflow of PACKAGED_APP_WORKFLOWS) {
+  for (const workflow of JOURNEY_WORKFLOWS) {
     const text = read(workflow);
     if (!text?.includes(RUNNER_CALL)) {
       errors.push(`${workflow} does not run ${RUNNER_CALL}, so registered journeys never walk`);
@@ -135,7 +138,7 @@ function ratchetErrors({ features, coverage, baseline, previousBaseline }) {
       errors.push(`${BASELINE}: remove ${id}; it is not a shipped or partial feature`);
   }
   for (const [id, feature] of shipped) {
-    const absent = MODES.filter((mode) => !coverage.get(id)?.has(mode));
+    const absent = PACKAGED_MODES.filter((mode) => !coverage.get(id)?.has(mode));
     if (absent.length === 0) {
       if (listed.has(id))
         errors.push(
