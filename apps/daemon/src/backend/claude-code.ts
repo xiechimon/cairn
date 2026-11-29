@@ -1482,6 +1482,7 @@ export interface ClaudeSdkOptionParts {
   builtinTools?: string[];
   deferredTools?: boolean;
   lockedDown: boolean;
+  hostMcp?: boolean;
   mcpServers: Record<string, McpServerConfig>;
   strictMcpConfig?: boolean;
   effort?: EffortLevel;
@@ -1534,13 +1535,14 @@ export function buildClaudeSdkOptions(parts: ClaudeSdkOptionParts): Options {
   const hostMcp = Object.fromEntries(
     Object.entries(parts.mcpServers).filter(([slug]) => slug === HOST_MCP_SERVER_NAME),
   );
-  const mcpSection: Pick<Options, 'mcpServers' | 'strictMcpConfig'> = locked
-    ? { mcpServers: hostMcp, strictMcpConfig: true }
-    : managedMcp
-      ? { mcpServers: parts.mcpServers, strictMcpConfig: true }
-      : Object.keys(parts.mcpServers).length > 0
-        ? { mcpServers: parts.mcpServers }
-        : {};
+  const mcpSection: Pick<Options, 'mcpServers' | 'strictMcpConfig'> =
+    locked && parts.hostMcp !== true
+      ? { mcpServers: hostMcp, strictMcpConfig: true }
+      : managedMcp
+        ? { mcpServers: parts.mcpServers, strictMcpConfig: true }
+        : Object.keys(parts.mcpServers).length > 0
+          ? { mcpServers: parts.mcpServers }
+          : {};
   return {
     cwd: parts.cwd,
     model: parts.modelId,
@@ -1550,6 +1552,11 @@ export function buildClaudeSdkOptions(parts: ClaudeSdkOptionParts): Options {
           allowedTools: [
             ...HOST_ALLOWED_TOOLS,
             ...(parts.deferredTools === true ? [TOOL_SEARCH_BUILTIN] : []),
+            ...(parts.hostMcp === true
+              ? Object.keys(parts.mcpServers)
+                  .filter((slug) => slug !== HOST_MCP_SERVER_NAME)
+                  .map((slug) => `mcp__${slug}`)
+              : []),
           ],
         }
       : { permissionMode: 'bypassPermissions' as const }),
@@ -1730,6 +1737,7 @@ export class ClaudeCodeBackend implements AgentBackend {
         sessionId,
         disallowedTools,
         lockedDown: opts.lockedDown === true,
+        ...(opts.hostMcp === true ? { hostMcp: true } : {}),
         ...(opts.remoteToolsOnly === true
           ? { builtinTools: deferredTools ? [TOOL_SEARCH_BUILTIN] : [] }
           : {}),

@@ -384,7 +384,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       const calls = JSON.parse(text.slice(text.indexOf('[')));
       const startMode = mode ?? (ask ? 'default' : devin ? 'bypass' : 'full-access');
       void (async () => {
-        const outcomes = { __mode: startMode, __disallowed: sessionMeta?.claudeCode?.options?.disallowedTools ?? null };
+        const outcomes = {
+          __mode: startMode,
+          __disallowed: sessionMeta?.claudeCode?.options?.disallowedTools ?? null,
+          __mcp: sessionMcpServers.map((server) => server.name),
+        };
         const executed = [];
         for (const [index, call] of calls.entries()) {
           const { hostTool, exec, ...toolCall } = call;

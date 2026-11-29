@@ -75,6 +75,7 @@ export function composeStepSessionOpts(input: StepSessionOptsInput): SessionOpts
     ...(policy.readOnly ? { readOnly: true } : {}),
     ...(policy.lockedDown ? { lockedDown: true } : {}),
     ...(policy.remoteToolsOnly ? { remoteToolsOnly: true } : {}),
+    ...(isChief ? { hostMcp: true } : {}),
     ...(input.telemetry !== undefined ? { telemetry: input.telemetry } : {}),
     ...(input.secrets !== undefined ? { secrets: input.secrets } : {}),
     ...(Object.keys(input.env).length > 0 ? { env: input.env } : {}),

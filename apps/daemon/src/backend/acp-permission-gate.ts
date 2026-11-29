@@ -148,6 +148,7 @@ export function decideAcpPermission(input: {
   toolCall: AcpToolCall;
   hostToolNames: readonly string[];
   normal: AcpNormalGate;
+  hostMcp?: boolean;
 }): AcpGateDecision {
   const { policy, toolCall } = input;
   const kind = toolCall.kind ?? 'other';
@@ -161,6 +162,9 @@ export function decideAcpPermission(input: {
   if (policy !== 'normal') {
     if (isHostToolCall(toolCall, input.hostToolNames)) {
       return { allow: true, reason: 'Cairn relay tool' };
+    }
+    if (input.hostMcp === true && kind === 'other') {
+      return { allow: true, reason: 'user MCP server tool granted to this turn' };
     }
     if (policy === 'read-only' && READ_KINDS.has(kind)) {
       return { allow: true, reason: 'read-only turn allows read-type built-ins' };

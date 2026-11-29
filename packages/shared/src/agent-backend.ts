@@ -177,6 +177,7 @@ export interface SessionOpts {
   teamSkillsDir?: string;
   readOnly?: boolean;
   remoteToolsOnly?: boolean;
+  hostMcp?: boolean;
   env?: Record<string, string>;
   secrets?: () => readonly (string | undefined)[];
   telemetry?: StepOtelContext;

@@ -30,10 +30,11 @@ Someone who installed Cairn today opens the Coordinator, points at a project and
 | The Coordinator says the files are in the repository with no task, or a task that never pushed | The stored and streamed reply says nothing is committed to the repository yet; `notify_user` fails with the recorded state and nothing is posted | `apps/server/test/coordinator-repo-claim.test.ts` | this change |
 | A task in the turn pushed a commit, or a merge step finished | The same sentence passes unchanged | `apps/server/test/coordinator-repo-claim.test.ts` | this change |
 | A sentence that merely mentions an empty repository, or a file the turn made in its own folder | Passes unchanged; the repository guard only matches placement claims | `apps/server/test/coordinator-repo-claim.test.ts` | this change |
+| A Coordinator turn on a machine with a configured local MCP server | The runtime session lists that server and its tool call is allowed, while `exec` and the file editors stay denied; a turn without the grant lists only Cairn's host server | `apps/daemon/test/coordinator-mcp-tools.test.ts` | this change |
 
 ## Out of scope
 
 - Moving or loosening the existing terminal-claim outcomes (merged, landed, pushed, released, tests).
 - Giving the Coordinator a Cairn tool that runs a command on the machine it runs on; `user_computer_shell` stays the only shell, offered where the machine supports the owner's computer.
-- Local MCP servers declared on a machine: a relay-only Coordinator turn no longer receives them as host MCP servers. Connector tools still reach the Coordinator as Cairn relay tools (`docs/design/connector-fabric.md`).
+- Which MCP servers a user configures, or new coordinator MCP tools. A Coordinator turn keeps the granted MCP servers of its machine (owner decision 2026-11-29: the Coordinator reads pages through his Browser MCP, so the incident class is writes and repository claims, not reads); it still may not run the runtime's shell or editors.
 - The in-server runtime, plan-gate process, and any UI.

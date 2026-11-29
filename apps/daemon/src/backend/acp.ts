@@ -1182,7 +1182,8 @@ class AcpBackend implements AgentBackend {
       ...(toolCallBudgetMs !== null ? { toolCallBudgetMs } : {}),
     };
     const toolDigest = computeAcpToolsDigest(opts, acpToolsOptions);
-    const externalMcpAllowed = (!adapter || adapter.allowHostMcp === true) && !isRestricted;
+    const externalMcpAllowed =
+      (!adapter || adapter.allowHostMcp === true) && (!isRestricted || opts.hostMcp === true);
     const externalMcpDigest = externalMcpAllowed ? digestValue(opts.mcpServers ?? []) : '';
 
     const validated = validateGeminiSession({
@@ -1418,6 +1419,7 @@ class AcpBackend implements AgentBackend {
                   ? (adapter.permissions ?? 'deny')
                   : (this.options.permissions ?? 'allow-once'),
               },
+              ...(opts.hostMcp === true ? { hostMcp: true } : {}),
             })
           : {
               allow: false,
