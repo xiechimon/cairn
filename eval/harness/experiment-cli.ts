@@ -10,7 +10,6 @@ import { EXAM } from '../exam/index.js';
 import { type CliModel, cliModelFromEnv } from './cli-arm.js';
 import {
   confirmationSet,
-  type DelegatedArm,
   holdoutSet,
   openCampaign,
   pairsFor,
@@ -72,7 +71,9 @@ export function campaignPlan(mode: CampaignMode, proposalPath?: string): Campaig
   return { mode, root: CONTROL_GAIN, proposal: REAL_GAIN };
 }
 
-function sum(arms: DelegatedArm[]): { starts: number; wallMs: number; costUsd: number } {
+type Arm = Awaited<ReturnType<typeof runPolicyArm>>;
+
+function sum(arms: Arm[]): { starts: number; wallMs: number; costUsd: number } {
   return arms.reduce(
     (total, arm) => ({
       starts: total.starts + arm.starts,
