@@ -304,6 +304,10 @@ export const SERVER_TEXT = {
     zh: '任务「{task}」：合并没有成功：{detail}',
     en: 'Task "{task}": the merge did not succeed: {detail}',
   },
+  mcp_servers_not_started: {
+    zh: '本轮没有加载 MCP 服务：{servers} 启动失败，已在不带这些工具的情况下继续。',
+    en: 'These MCP servers did not load this turn: {servers}. The turn continued without their tools.',
+  },
 } as const satisfies Record<string, { zh: string; en: string }>;
 
 export type ServerTextKey = keyof typeof SERVER_TEXT;

@@ -136,6 +136,13 @@ export function validateGeminiSession(opts: GeminiSessionValidation): {
   return { prompt: opts.prompt, resumeId: opts.resumeId };
 }
 
+function reportedSessionModelId(response: unknown): string | undefined {
+  const models = (response as { models?: unknown }).models;
+  if (models === null || typeof models !== 'object') return undefined;
+  const current = (models as { currentModelId?: unknown }).currentModelId;
+  return typeof current === 'string' && current !== '' ? current : undefined;
+}
+
 function advertisedAcpModels(
   option: SessionConfigOption,
   thoughtByModel: Record<string, readonly SessionConfigOption[]>,
@@ -1849,6 +1856,7 @@ class AcpBackend implements AgentBackend {
           throw new Error(`${adapter?.harness ?? 'Gemini'} ACP returned no sessionId`);
         const modelOption = response.configOptions?.find((option) => option.category === 'model');
         let configOptions = response.configOptions ?? [];
+        let ranModelId = opts.modelId;
         if (modelOption) {
           if (currentValueOf(modelOption) !== opts.modelId) {
             const selected = await connection.agent.request<SetSessionConfigOptionResponse>(
@@ -1881,7 +1889,8 @@ class AcpBackend implements AgentBackend {
             if (models.length > 0) adapter.onDoubaoModels?.(models);
           }
         } else if (adapter) {
-          throw new Error('ACP adapter did not advertise model configuration');
+          ranModelId = reportedSessionModelId(response) ?? opts.modelId;
+          adapter.onModelFallback?.({ requested: opts.modelId, ran: ranModelId });
         } else {
           process.stderr.write(
             `Gemini ACP: no model configuration advertised; using the CLI default instead of ${opts.modelId}\n`,
@@ -2006,7 +2015,7 @@ class AcpBackend implements AgentBackend {
           caps?.promptCapabilities?.image === true,
           onSessionFinish,
           adapter,
-          opts.modelId,
+          ranModelId,
           opts.compactAt,
           settleUnexpectedClose,
           resumeId && hostTools
@@ -2108,6 +2117,7 @@ export interface AcpBackendOptions {
   skills?: { skillsDir: string; cwd: string };
   onSkillsLog?: (msg: string) => void;
   onDevinModels?: (models: ModelSourceModel[]) => void;
+  onModelFallback?: (choice: { requested: string; ran: string }) => void;
   onAntigravityModels?: (models: ModelSourceModel[]) => void;
   onDoubaoModels?: (models: ModelSourceModel[]) => void;
   onDoubaoAuthFailure?: () => void;

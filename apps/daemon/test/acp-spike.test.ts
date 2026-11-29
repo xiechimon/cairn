@@ -422,8 +422,52 @@ describe('ACP spike with a real scripted stdio child', () => {
     expect(await collect(session.events)).toContainEqual({ type: 'done', usage: [] });
   });
 
-  test.each(['no-model', 'bad-version', 'hang-init'])('fails closed on %s', async (scenario) => {
+  test.each(['bad-version', 'hang-init'])('fails closed on %s', async (scenario) => {
     await expect(adapter(scenario).createSession(opts)).rejects.toThrow();
+  });
+
+  test('runs the session model a doubao adapter reports when it advertises no model option', async () => {
+    const onModelFallback = vi.fn();
+    const backend = createAcpBackend({
+      harness: 'doubao',
+      command: process.execPath,
+      args: [fixture, 'doubao-no-model'],
+      usageEvents: true,
+      initializeTimeoutMs: 3_000,
+      onModelFallback,
+    });
+    const session = await backend.createSession({ ...opts, modelId: 'person-glm-5-4' });
+    const events = await collect(session.events);
+    expect(events).toContainEqual({
+      type: 'usage',
+      usage: [expect.objectContaining({ model: 'person-deepseek-v4-1-flash-261017' })],
+    });
+    expect(onModelFallback).toHaveBeenCalledWith({
+      requested: 'person-glm-5-4',
+      ran: 'person-deepseek-v4-1-flash-261017',
+    });
+  });
+
+  test('runs the requested model when a doubao adapter reports no model either', async () => {
+    const onModelFallback = vi.fn();
+    const backend = createAcpBackend({
+      harness: 'doubao',
+      command: process.execPath,
+      args: [fixture, 'doubao-no-model-blind'],
+      usageEvents: true,
+      initializeTimeoutMs: 3_000,
+      onModelFallback,
+    });
+    const session = await backend.createSession({ ...opts, modelId: 'person-glm-5-4' });
+    const events = await collect(session.events);
+    expect(events).toContainEqual({
+      type: 'usage',
+      usage: [expect.objectContaining({ model: 'person-glm-5-4' })],
+    });
+    expect(onModelFallback).toHaveBeenCalledWith({
+      requested: 'person-glm-5-4',
+      ran: 'person-glm-5-4',
+    });
   });
 
   test('enforces readOnly and remoteToolsOnly permission policies and strips external MCP', async () => {

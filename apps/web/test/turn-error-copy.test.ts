@@ -80,3 +80,39 @@ test('a non-runner disk-full failure uses source-neutral copy', () => {
     actions: ['retry'],
   });
 });
+
+test('a runtime that advertised no model configuration names the login and quota causes', () => {
+  const copy = turnErrorCopy(
+    {
+      message:
+        'ACP initialize failed (protocolVersion client=1, agent=1): ACP adapter did not advertise model configuration',
+      provider: 'doubao',
+      model: 'DeepSeek V4.1 Flash',
+    },
+    false,
+  );
+  expect(copy).toMatchObject({
+    kind: 'runtime-no-model',
+    title: '运行环境没有可用模型',
+    why: '这个运行环境没有提供可用的模型：通常是对应的订阅账号已退出登录，或者额度、并发已用满。重新登录该运行环境，或为 Coordinator 换一个模型后重试。',
+    actions: ['swap', 'retry'],
+  });
+});
+
+test('an MCP server that failed to start is explained as a stopped turn with a retry', () => {
+  const copy = turnErrorCopy(
+    {
+      message:
+        'ACP initialize failed (protocolVersion client=1, agent=1): Internal error: MCP server startup failed.',
+      provider: 'doubao',
+      model: 'DeepSeek V4.1 Flash',
+    },
+    false,
+  );
+  expect(copy).toMatchObject({
+    kind: 'mcp-startup',
+    title: 'MCP 工具没有加载',
+    why: '这个运行环境里有 MCP 服务没有启动，这一轮停下了。检查 MCP 服务和连接器后重试。',
+    actions: ['retry'],
+  });
+});

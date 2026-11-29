@@ -892,6 +892,12 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   let doubaoBackend: AgentBackend | null = null;
   let claudeAnnounced = false;
   let geminiAnnounced = false;
+  const acpModelFallback =
+    (harness: string) =>
+    ({ ran, requested }: { ran: string; requested: string }): void =>
+      logger.machine(
+        `${harness} ACP advertised no model configuration; running its model ${ran} instead of ${requested}`,
+      );
   const backendFor = (agentProviderId: string | null | undefined): AgentBackend => {
     if (agentProviderId === 'antigravity') {
       const install = antigravityManaged.current();
@@ -917,6 +923,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
             usageEvents: true,
             skills: { skillsDir: config.skillsDir, cwd: config.home },
             onSkillsLog: (msg) => logger.skills(msg),
+            onModelFallback: acpModelFallback('antigravity'),
             onAntigravityModels: (models) => {
               for (const model of models) {
                 if (model.thinkingLevels !== undefined) {
@@ -960,6 +967,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         usageEvents: false,
         skills: { skillsDir: config.skillsDir, cwd: config.home },
         onSkillsLog: (msg) => logger.skills(msg),
+        onModelFallback: acpModelFallback('doubao'),
         onDoubaoModels: (models) => {
           for (const model of models) {
             if (model.thinkingLevels !== undefined) {
@@ -999,6 +1007,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         warmSessionIdleMs: COORDINATOR_WARM_IDLE_MS,
         allowHostMcp: true,
         usageEvents: true,
+        onModelFallback: acpModelFallback('devin'),
         onDevinModels: (models) => {
           devinModels = models.map((model) => {
             const learned = devinModels.find((known) => known.id === model.id);

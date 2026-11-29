@@ -7,6 +7,8 @@ import {
 
 export const TURN_ERROR_KINDS = [
   'no-model',
+  'runtime-no-model',
+  'mcp-startup',
   'interrupted',
   'turn-limit',
   'runtime-update',
@@ -27,6 +29,11 @@ export type TurnErrorKind = (typeof TURN_ERROR_KINDS)[number];
 const RULES: readonly [TurnErrorKind, Pick<RegExp, 'test'>][] = [
   ['disk', { test: isDiskFullFailure }],
   ['no-model', /\bno_model\b|no keyed provider|has no model or chief context/i],
+  ['runtime-no-model', /did not advertise model configuration/i],
+  [
+    'mcp-startup',
+    /mcp server startup failed|mcp servers? (?:failed to start|could not start|did not become ready)/i,
+  ],
   [
     'interrupted',
     /\b(interrupted|restart_limit|faulted|orphaned|(?<!connection[ _])reset)\b|journal lost|server restarted|stream disconnected|executor lost/i,

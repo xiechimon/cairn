@@ -19,6 +19,13 @@ export function isSessionNotResumableError(text: string): boolean {
   return SESSION_NOT_RESUMABLE_TEXT.test(text);
 }
 
+const MCP_STARTUP_FAILED_TEXT =
+  /\bmcp servers? (?:startup failed|failed to start|could not start|did not become ready)\b|\bmcp server startup failed\b/i;
+
+export function isMcpStartupFailure(error: unknown): boolean {
+  return MCP_STARTUP_FAILED_TEXT.test(error instanceof Error ? error.message : String(error));
+}
+
 export class SessionNotResumableError extends Error {
   constructor(sessionId: string, detail?: string) {
     super(

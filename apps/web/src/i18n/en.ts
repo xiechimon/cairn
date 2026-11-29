@@ -1590,6 +1590,12 @@ export const EN: Record<string, string> = {
   'Coordinator 暂无可用的模型': 'The Coordinator has no usable model',
   'Coordinator 的模型没有选，或者它的服务商已经删掉了。选一个模型后再重试。':
     'No Coordinator model is chosen, or its provider was removed. Pick a model, then retry.',
+  运行环境没有可用模型: 'The runtime has no available model',
+  '这个运行环境没有提供可用的模型：通常是对应的订阅账号已退出登录，或者额度、并发已用满。重新登录该运行环境，或为 Coordinator 换一个模型后重试。':
+    'This runtime did not offer any usable model: its subscription account is usually signed out, or its quota or concurrency is used up. Sign in on that runtime again, or switch the Coordinator to another model and retry.',
+  'MCP 工具没有加载': 'The MCP tools did not load',
+  '这个运行环境里有 MCP 服务没有启动，这一轮停下了。检查 MCP 服务和连接器后重试。':
+    'An MCP server in this runtime did not start, so this turn stopped. Check the MCP servers and connectors, then retry.',
   这一轮被打断了: 'This turn was interrupted',
   'Cairn 在回复途中重启或断开，本轮未完成。已完成的操作不会撤回；重试会重新发送刚才的消息。':
     'Cairn restarted or disconnected mid-reply, so this turn did not finish. Finished actions stay done; retry sends your last message again.',

@@ -3,10 +3,15 @@ import type {
   AgentSessionHandle,
   ClaimedStep,
   DeliveredImage,
+  McpEndpoint,
   SessionOpts,
 } from '@cairn/shared';
-import { noVisionSignalOf, transcriptPromptRowId } from '@cairn/shared';
-import { isSessionNotResumableError, SessionNotResumableError } from './backend/errors.js';
+import { noVisionSignalOf, serverText, transcriptPromptRowId } from '@cairn/shared';
+import {
+  isMcpStartupFailure,
+  isSessionNotResumableError,
+  SessionNotResumableError,
+} from './backend/errors.js';
 import type { StepJournal, TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
 import type { MachineApi } from './machine-client.js';
@@ -41,6 +46,7 @@ export class StepSessionOpener {
   imageSupport: boolean | null;
   private activePrompt: string;
   private noVisionDegraded = false;
+  private mcpDegraded = false;
   private sessionResetTried = false;
 
   constructor(private readonly input: StepSessionOpenerInput) {
@@ -60,20 +66,71 @@ export class StepSessionOpener {
   }
 
   open(): Promise<AgentSessionHandle> {
-    const { backend, sessionOpts } = this.input;
-    if (this.continueId === null) return backend.createSession(this.newSessionOpts());
-    return backend.continueSession(this.continueId, sessionOpts).catch(async (err: unknown) => {
-      if (!(err instanceof SessionNotResumableError)) throw err;
-      await this.fallBackToNewSession();
-      return backend.createSession(this.newSessionOpts());
+    return this.openWithMcpRecovery(this.input.sessionOpts);
+  }
+
+  private openOnce(opts: SessionOpts): Promise<AgentSessionHandle> {
+    const { backend } = this.input;
+    if (this.continueId === null) return backend.createSession(this.newSessionOpts(opts));
+    return backend.continueSession(this.continueId, opts).catch(async (error: unknown) => {
+      if (!(error instanceof SessionNotResumableError)) throw error;
+      await this.fallBackToNewSession(opts);
+      return backend.createSession(this.newSessionOpts(opts));
     });
   }
 
-  private newSessionOpts(): SessionOpts {
-    const { sessionOpts, claimed } = this.input;
+  private async openWithMcpRecovery(opts: SessionOpts): Promise<AgentSessionHandle> {
+    try {
+      return await this.openOnce(opts);
+    } catch (error) {
+      if (this.mcpDegraded || !isMcpStartupFailure(error)) throw error;
+      const servers = opts.mcpServers ?? [];
+      if (servers.length === 0) throw error;
+      this.mcpDegraded = true;
+      return this.openWithoutFailingMcpServers(opts, servers, error);
+    }
+  }
+
+  private async openWithoutFailingMcpServers(
+    opts: SessionOpts,
+    servers: readonly McpEndpoint[],
+    failure: unknown,
+  ): Promise<AgentSessionHandle> {
+    const accepted: McpEndpoint[] = [];
+    let session: AgentSessionHandle | null = null;
+    for (const server of servers) {
+      try {
+        const opened = await this.openOnce({ ...opts, mcpServers: [...accepted, server] });
+        if (session !== null) void session.stop().catch(() => {});
+        session = opened;
+        accepted.push(server);
+      } catch (error) {
+        if (!isMcpStartupFailure(error)) throw error;
+      }
+    }
+    if (session === null) throw failure;
+    this.noteMissingMcpTools(servers.filter((server) => !accepted.includes(server)));
+    return session;
+  }
+
+  private noteMissingMcpTools(dropped: readonly McpEndpoint[]): void {
+    if (dropped.length === 0) return;
+    const slugs = dropped.map((server) => server.slug).join(', ');
+    const { logger, transcript, stepId, now } = this.input;
+    logger.step(`mcp degrade: ${slugs} failed to start; running the turn without them`);
+    transcript.upsert({
+      id: `mcp-skip-${stepId}`,
+      role: 'system',
+      content: serverText('zh', 'mcp_servers_not_started', { servers: slugs }),
+      createdAt: now(),
+    });
+  }
+
+  private newSessionOpts(opts: SessionOpts): SessionOpts {
+    const { claimed } = this.input;
     const history = claimed.chief?.history;
-    if (history === undefined || sessionOpts.prompt === undefined) return sessionOpts;
-    return { ...sessionOpts, prompt: `${history}\n\n${sessionOpts.prompt}` };
+    if (history === undefined || opts.prompt === undefined) return opts;
+    return { ...opts, prompt: `${history}\n\n${opts.prompt}` };
   }
 
   async retryFreshSessionAfter(failureText: string): Promise<boolean> {
@@ -81,7 +138,7 @@ export class StepSessionOpener {
     this.sessionResetTried = true;
     if (this.continueId === null) return false;
     try {
-      await this.fallBackToNewSession();
+      await this.fallBackToNewSession(this.input.sessionOpts);
       return true;
     } catch (error) {
       this.input.logger.step(
@@ -139,9 +196,9 @@ export class StepSessionOpener {
     return true;
   }
 
-  private async fallBackToNewSession(): Promise<void> {
+  private async fallBackToNewSession(opts: SessionOpts): Promise<void> {
     const { input } = this;
-    const { stepId, claimed, resume, logger, transcript, sessionOpts, modelKey, now } = input;
+    const { stepId, claimed, resume, logger, transcript, modelKey, now } = input;
     if (resume?.prompt === null) {
       throw new Error(
         `recover step ${stepId}: continue session ${this.continueId} unavailable and no journal prompt to resend`,
@@ -173,10 +230,7 @@ export class StepSessionOpener {
           ...(input.backend.describeImage === undefined
             ? {}
             : {
-                describeImage: input.backend.describeImage.bind(
-                  input.backend,
-                  sessionOpts.provider,
-                ),
+                describeImage: input.backend.describeImage.bind(input.backend, opts.provider),
               }),
         });
         delivery = resolved.text;
@@ -190,10 +244,10 @@ export class StepSessionOpener {
           });
         }
       }
-      sessionOpts.prompt = delivery;
+      opts.prompt = delivery;
       this.promptImages = images;
-      if (images !== undefined) sessionOpts.promptImages = images;
-      else delete sessionOpts.promptImages;
+      if (images !== undefined) opts.promptImages = images;
+      else delete opts.promptImages;
       transcript.upsert({
         id: transcriptPromptRowId(stepId),
         role: 'user',

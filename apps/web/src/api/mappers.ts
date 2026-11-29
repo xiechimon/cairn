@@ -1920,6 +1920,18 @@ export function turnErrorCopy(error: TurnErrorFacts, onMac: boolean): TurnErrorC
         'Coordinator 的模型没有选，或者它的服务商已经删掉了。选一个模型后再重试。',
         ['pick', 'retry'],
       );
+    case 'runtime-no-model':
+      return copy(
+        '运行环境没有可用模型',
+        '这个运行环境没有提供可用的模型：通常是对应的订阅账号已退出登录，或者额度、并发已用满。重新登录该运行环境，或为 Coordinator 换一个模型后重试。',
+        ['swap', 'retry'],
+      );
+    case 'mcp-startup':
+      return copy(
+        'MCP 工具没有加载',
+        '这个运行环境里有 MCP 服务没有启动，这一轮停下了。检查 MCP 服务和连接器后重试。',
+        ['retry'],
+      );
     case 'interrupted':
       return copy(
         '这一轮被打断了',

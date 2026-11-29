@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 const scenario = process.argv[2] ?? 'complete';
 const expectedThinking = process.argv[3] === 'unset' ? null : (process.argv[3] ?? 'high');
 const devin = scenario.startsWith('devin');
+const doubao = scenario.startsWith('doubao');
 const gate = scenario.endsWith('gate');
 const ask = scenario === 'ask-gate';
 const gateWaiters = new Map();
@@ -187,7 +188,15 @@ for await (const line of createInterface({ input: process.stdin })) {
       result: {
         sessionId,
         modes: {
-          currentModeId: ask ? 'default' : gate ? (devin ? 'bypass' : 'full-access') : 'read-only',
+          currentModeId: ask
+            ? 'default'
+            : gate
+              ? devin
+                ? 'bypass'
+                : 'full-access'
+              : doubao
+                ? 'default'
+                : 'read-only',
           availableModes: ask
             ? [{ id: 'default', name: 'Default' }]
             : gate
@@ -202,10 +211,27 @@ for await (const line of createInterface({ input: process.stdin })) {
                 ]
             : devin
               ? [{ id: 'bypass', name: 'Bypass' }]
-              : [{ id: 'full-access', name: 'Full access' }],
+              : doubao
+                ? [
+                    { id: 'default', name: 'Default' },
+                    { id: 'plan', name: 'Plan' },
+                    { id: 'bypass_permissions', name: 'Bypass approvals' },
+                  ]
+                : [{ id: 'full-access', name: 'Full access' }],
         },
+        ...(doubao
+          ? {
+              models:
+                scenario === 'doubao-no-model-blind'
+                  ? { currentModelId: '', availableModels: [] }
+                  : {
+                      currentModelId: 'person-deepseek-v4-1-flash-261017',
+                      availableModels: [],
+                    },
+            }
+          : {}),
         configOptions:
-          scenario === 'no-model'
+          scenario === 'no-model' || scenario === 'doubao-no-model' || scenario === 'doubao-no-model-blind'
             ? []
             : [
                 {
@@ -254,7 +280,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       },
     });
   } else if (method === 'session/set_mode') {
-    if (!gate && params.modeId !== (devin ? 'bypass' : 'full-access')) throw new Error('Wrong mode');
+    if (
+      !gate &&
+      params.modeId !== (devin ? 'bypass' : doubao ? 'bypass_permissions' : 'full-access')
+    )
+      throw new Error('Wrong mode');
     mode = params.modeId;
     send({ id, result: {} });
   } else if (method === 'session/set_config_option') {
@@ -289,7 +319,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       },
     });
   } else if (method === 'session/prompt') {
-    if (!configuredModel) throw new Error('Model was not configured before prompting');
+    if (!configuredModel && !doubao)
+      throw new Error('Model was not configured before prompting');
     if (scenario === 'thinking' && configuredThinking !== expectedThinking) {
       throw new Error(`Expected thinking ${expectedThinking}, got ${configuredThinking}`);
     }
