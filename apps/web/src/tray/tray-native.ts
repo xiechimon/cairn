@@ -67,7 +67,12 @@ interface MachineFigures {
 function machineTip({ mem, cpu, load, cores, disk, total }: MachineFigures, t: Translate): string {
   if (total === null) {
     return cpu === null
-      ? t('内存压力 {mem}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB', { mem, load, cores, disk })
+      ? t('内存压力 {mem}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB', {
+          mem,
+          load,
+          cores,
+          disk,
+        })
       : t('内存压力 {mem}%；CPU {cpu}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB', {
           mem,
           cpu,
@@ -137,7 +142,12 @@ export function machineReading(state: TrayMachineState, now: number, t: Translat
       strained: true,
     });
   }
-  const tip = clampText(machineTip({ mem, cpu, load, cores: state.cores, disk: state.diskGb, total: state.memoryGb }, t));
+  const tip = clampText(
+    machineTip(
+      { mem, cpu, load, cores: state.cores, disk: state.diskGb, total: state.memoryGb },
+      t,
+    ),
+  );
   const spoken = clampText(
     [...state.strain.map((reason) => t(STRAIN_WORD[reason])), ...parts.map((p) => p.text)].join(
       ', ',
