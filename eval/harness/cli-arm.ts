@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isScorerProtectedPath, runIsolatedCommand } from './lane.js';
@@ -335,6 +335,11 @@ export async function runCliCase(
     linkDependencyDirs(options.repoRoot, workDir);
     for (const name of ['AGENTS.md', 'CLAUDE.md', '.claude', '.cursor'])
       rmSync(join(workDir, name), { recursive: true, force: true });
+    if (options.model.launcher === 'opencode') {
+      const config = process.env.OPENCODE_CONFIG;
+      if (config !== undefined && existsSync(config))
+        cpSync(config, join(workDir, 'opencode.json'));
+    }
     initBaselineRepo(workDir);
     const runnerPrompt =
       options.model.launcher === 'opencode'
