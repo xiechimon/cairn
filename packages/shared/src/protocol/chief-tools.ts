@@ -809,7 +809,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'schedule_todo',
     description:
-      'Schedule a message on this Coordinator thread (omit todoId and pass prompt) or schedule an existing todo to rerun (hourly/daily/weekly/once; a one-off may start at any minute, so keep the minute the user asked for). For recurring summaries, news/competitor monitoring, or reminders without a repo build, schedule directly on the current thread with the user request in prompt.',
+      'Schedule a message on this Coordinator thread (omit todoId and pass prompt) or schedule an existing todo to rerun (hourly/daily/weekly/once). A once schedule fires at the exact time given, any minute, with no quarter-hour rounding. For a one-off reminder at a stated time use set_wake instead, and never create both a wake and a schedule for the same reminder. For recurring summaries, news/competitor monitoring, or reminders without a repo build, schedule directly on the current thread with the user request in prompt.',
     parameters: obj(
       {
         todoId: str('Optional todo id. Omit to schedule on the current Coordinator thread.'),
@@ -924,7 +924,8 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: 'set_wake',
-    description: 'Schedule a wake-up to check back on a topic at a given time.',
+    description:
+      'Schedule a one-off check-back at an exact time. A reminder the user asked to be told at a specific time is delivered by this wake; do not also create a once schedule for the same reminder.',
     parameters: obj(
       {
         at: { type: 'number', description: 'Epoch ms to wake at.' },
