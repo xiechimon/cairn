@@ -432,7 +432,7 @@ export async function runPolicyArm(options: {
         tokens += (usage?.input ?? 0) + (usage?.output ?? 0) + (usage?.cacheRead ?? 0);
         outcomes.set(family.id, outcome.passed);
       } finally {
-        rmSync(materialized.repoRoot, { recursive: true, force: true });
+        materialized.cleanup();
       }
     }
   };

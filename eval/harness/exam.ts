@@ -392,6 +392,7 @@ export interface MaterializedCase {
   family: ExamFamily;
   repoRoot: string;
   task: JourneyTask;
+  cleanup: () => void;
 }
 
 const git = (cwd: string, args: string[]): string =>
@@ -443,7 +444,12 @@ export function materializeCase(family: ExamFamily, baseTmp = tmpdir()): Materia
     checks: { files: [], commands: ['node --test test/behaviour.test.mjs'] },
     gate: true,
   };
-  return { family, repoRoot, task };
+  return {
+    family,
+    repoRoot,
+    task,
+    cleanup: () => rmSync(repoRoot, { recursive: true, force: true }),
+  };
 }
 
 export function examFromFamilies(families: ExamFamily[]): Exam {

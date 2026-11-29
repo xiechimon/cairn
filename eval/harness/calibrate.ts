@@ -189,6 +189,7 @@ export async function calibrate(options: CalibrationOptions): Promise<Calibratio
       return outcome.passed;
     } finally {
       if (reservation.ok) ledger.charge(reservation.id, Date.now() - startedMs);
+      materialized.cleanup();
     }
   };
 
