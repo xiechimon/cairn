@@ -1429,6 +1429,8 @@ describe('automatic runner token rotation', () => {
         runner.arm();
         await waitFor(() => stream.events.some((ev) => ev.type === 'token.rotate'));
 
+        stream.abort();
+        await waitFor(() => w.s.machineHub.connectionId(w.a.machineId) === undefined);
         const reEnrolled = await enroll(w.s, w.apiKey, 'host-a', HOST_KEY_A);
         expect(reEnrolled.machineId).toBe(w.a.machineId);
         const dueAfterEnroll = w.s.db
