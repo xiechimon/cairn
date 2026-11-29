@@ -867,7 +867,11 @@ export function openProjectChannel(
   deps: ChiefDeps,
   teamId: string,
   projectId: string,
+  tz?: string,
 ): { thread: ChiefThread; created: boolean } {
+  if (tz !== undefined && !isValidTimezone(tz)) throw new HttpError(400, 'invalid time zone');
+  const chiefRow = ensureChief(deps, teamId);
+  rememberChiefTimeZone(deps.db, chiefRow, tz);
   const { row, picked, created } = ensureProjectChannelThread(deps, teamId, projectId);
   if (created && coordinatorProfile(deps.db, teamId, picked.id)?.modelId) {
     enqueueChiefStep(deps, row.id, {
@@ -1285,6 +1289,8 @@ export function submitChiefMessage(
   opts: { ownerWords?: boolean; ownerComposed?: boolean } = {},
 ): { result: ChiefSendResult; replayed: boolean } {
   const chiefRow = ensureChief(deps, teamId);
+  if (body.tz !== undefined && !isValidTimezone(body.tz))
+    throw new HttpError(400, 'invalid time zone');
   rememberChiefTimeZone(deps.db, chiefRow, body.tz);
   const replay = replayedChiefSend(deps, teamId, chiefRow, body);
   if (replay !== undefined) return { result: replay, replayed: true };

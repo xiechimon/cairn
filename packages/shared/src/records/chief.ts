@@ -271,6 +271,11 @@ export const chiefSendMessageBodySchema = z
   );
 export type ChiefSendMessageBody = z.infer<typeof chiefSendMessageBodySchema>;
 
+export const chiefChannelOpenBodySchema = z.object({
+  tz: z.string().min(1).max(64).optional(),
+});
+export type ChiefChannelOpenBody = z.infer<typeof chiefChannelOpenBodySchema>;
+
 export const chiefMemoryTraceSchema = z.object({
   teamMemoryIds: z.array(z.string()).default([]),
   teamMemoriesOmitted: z.number().int().nonnegative().default(0),

@@ -1765,8 +1765,12 @@ export function useApiMutations(teamId: string | undefined) {
     }),
     chiefOpenChannel: useMutation({
       meta: { action: '打开项目频道' },
-      mutationFn: (projectId: string) =>
-        api.post<ChiefThread>(`/api/teams/${teamId}/chief/channels/${projectId}`, {}),
+      mutationFn: (projectId: string) => {
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        return api.post<ChiefThread>(`/api/teams/${teamId}/chief/channels/${projectId}`, {
+          ...(timeZone ? { tz: timeZone } : {}),
+        });
+      },
       onSuccess: (thread) => {
         void qc.cancelQueries({ queryKey: ['chiefThreads', teamId] });
         qc.setQueryData<ChiefThread[]>(['chiefThreads', teamId], (threads) => {

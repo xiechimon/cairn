@@ -1,6 +1,7 @@
 import {
   buildSteerBodySchema,
   type ChiefSendMessageBody,
+  chiefChannelOpenBodySchema,
   chiefRewindBodySchema,
   chiefSendMessageBodySchema,
   chiefStopBodySchema,
@@ -241,10 +242,11 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
     return c.json(result, 201);
   });
 
-  app.post('/api/teams/:id/chief/channels/:projectId', (c) => {
+  app.post('/api/teams/:id/chief/channels/:projectId', async (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
-    const { thread, created } = openProjectChannel(svc, teamId, c.req.param('projectId'));
+    const body = parseWith(chiefChannelOpenBodySchema, (await jsonBody(c)) ?? {}, 'body');
+    const { thread, created } = openProjectChannel(svc, teamId, c.req.param('projectId'), body.tz);
     return c.json(thread, created ? 201 : 200);
   });
 
