@@ -244,7 +244,6 @@ export function releaseQuotaWaitsForModelSwitch(
         holdUntil: null,
         holdCount: 0,
         machineId: null,
-        doubaoSubscriptionId: null,
         targetMachineId: null,
         routedFromMachineId: null,
         routedReason: null,

@@ -18,8 +18,6 @@ import {
   type MachineComputerFramesBody,
   type MachineComputerFramesResponse,
   type MachineDoneBody,
-  type MachineDoubaoLoginEventBody,
-  type MachineDoubaoVerifyBody,
   type MachineEnrollResponse,
   type MachineHeartbeatBody,
   type MachineImEventBody,
@@ -229,8 +227,6 @@ export interface MachineApi {
     signal: AbortSignal,
   ): Promise<void>;
   reportAntigravityVerify?(body: MachineAntigravityVerifyBody, signal?: AbortSignal): Promise<void>;
-  reportDoubaoVerify?(body: MachineDoubaoVerifyBody, signal?: AbortSignal): Promise<void>;
-  reportDoubaoLoginEvent?(body: MachineDoubaoLoginEventBody, signal?: AbortSignal): Promise<void>;
   replyWorkspaceFile?(
     requestId: string,
     connectionId: string,
@@ -865,25 +861,6 @@ export class MachineClient implements MachineApi {
     signal?: AbortSignal,
   ): Promise<void> {
     await this.request('POST', '/api/machine/antigravity/verify', {
-      body,
-      signal: signal ?? AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
-      parse: (raw) => machineOkResponseSchema.parse(raw),
-    });
-  }
-
-  async reportDoubaoVerify(body: MachineDoubaoVerifyBody, signal?: AbortSignal): Promise<void> {
-    await this.request('POST', '/api/machine/doubao/verify', {
-      body,
-      signal: signal ?? AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
-      parse: (raw) => machineOkResponseSchema.parse(raw),
-    });
-  }
-
-  async reportDoubaoLoginEvent(
-    body: MachineDoubaoLoginEventBody,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    await this.request('POST', '/api/machine/doubao-login-event', {
       body,
       signal: signal ?? AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
       parse: (raw) => machineOkResponseSchema.parse(raw),

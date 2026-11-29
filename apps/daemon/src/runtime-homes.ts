@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { BRAND } from '@cairn/shared';
@@ -60,4 +60,23 @@ export function migrateRuntimeHomes(cairnHome: string, realHome = homedir()): st
     'devin-home',
   );
   return moved;
+}
+
+export function removeRetiredRuntimeDirs(cairnHome: string): string[] {
+  const removed: string[] = [];
+  for (const [label, path] of [
+    ['tools/doubao', toolInstallRoot(cairnHome, 'doubao')],
+    ['homes/doubao', runtimeHome(cairnHome, 'doubao')],
+  ] as const) {
+    try {
+      lstatSync(path);
+    } catch {
+      continue;
+    }
+    try {
+      rmSync(path, { recursive: true, force: true });
+      removed.push(label);
+    } catch {}
+  }
+  return removed;
 }

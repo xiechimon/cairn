@@ -24,7 +24,6 @@ const RUNTIME_LABEL: Record<string, string> = {
 };
 
 function runtimeLabel(locale: Locale, runtime: string): string {
-  if (runtime === 'doubao') return uiText(locale, 'misc.provider.doubao');
   return RUNTIME_LABEL[runtime] ?? uiText(locale, 'misc.provider.other');
 }
 

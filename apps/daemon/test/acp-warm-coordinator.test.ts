@@ -22,8 +22,8 @@ async function collect(events: AsyncIterable<StepEvent>): Promise<StepEvent[]> {
   return result;
 }
 
-function writeDoubaoMock(dir: string, logFile: string): string {
-  const agent = join(dir, 'doubao-acp-mock.mjs');
+function writeAcpMock(dir: string, logFile: string): string {
+  const agent = join(dir, 'acp-mock.mjs');
   writeFileSync(
     agent,
     [
@@ -34,16 +34,16 @@ function writeDoubaoMock(dir: string, logFile: string): string {
       'const record = (ev) => appendFileSync(logFile, JSON.stringify({ pid: process.pid, ...ev }) + "\\n");',
       'const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");',
       'record({ kind: "spawn" });',
-      'let activeSid = "doubao-" + String(process.pid);',
+      'let activeSid = "acp-" + String(process.pid);',
       'const configOptions = (sid) => [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "person-deepseek-v4-1-flash-261017", options: [{ value: "person-deepseek-v4-1-flash-261017", name: "DeepSeek V4.1 Flash" }, { value: "person-glm-5-4", name: "GLM 5.4" }] }, { id: "thought_level", name: "Thinking", category: "thought_level", type: "select", currentValue: "low", options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] }];',
-      'const sessionResult = (sid) => ({ sessionId: sid, modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }, { id: "bypass_permissions", name: "Bypass" }] }, configOptions: configOptions(sid) });',
+      'const sessionResult = (sid) => ({ sessionId: sid, modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }, { id: "bypass", name: "Bypass" }] }, configOptions: configOptions(sid) });',
       'for await (const line of createInterface({ input: process.stdin })) {',
       '  const msg = JSON.parse(line);',
       '  if (msg.method === "initialize") {',
       '    send({ id: msg.id, result: { protocolVersion: msg.params.protocolVersion, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} }, promptCapabilities: { image: false } } } });',
       '  } else if (msg.method === "session/new" || msg.method === "session/resume" || msg.method === "session/load") {',
       '    const requested = msg.params.sessionId ?? null;',
-      '    activeSid = requested ?? "doubao-" + String(process.pid);',
+      '    activeSid = requested ?? "acp-" + String(process.pid);',
       '    record({ kind: msg.method, sid: activeSid });',
       '    send({ id: msg.id, result: sessionResult(activeSid) });',
       '  } else if (msg.method === "session/set_config_option" || msg.method === "session/set_mode") {',
@@ -79,7 +79,7 @@ function readLog(logFile: string): Array<Record<string, unknown>> {
 function coordinatorOpts(dir: string, overrides: Partial<SessionOpts> = {}): SessionOpts {
   return {
     cwd: dir,
-    provider: { kind: 'api_key', providerId: 'doubao' },
+    provider: { kind: 'api_key', providerId: 'devin' },
     modelId: 'person-deepseek-v4-1-flash-261017',
     compactAt: 150_000,
     lockedDown: true,
@@ -94,7 +94,7 @@ function coordinatorOpts(dir: string, overrides: Partial<SessionOpts> = {}): Ses
 
 function backendFor(agent: string) {
   return createAcpBackend({
-    harness: 'doubao',
+    harness: 'devin',
     command: agent,
     permissions: 'allow-once',
     sessionResume: true,
@@ -103,11 +103,11 @@ function backendFor(agent: string) {
   });
 }
 
-describe('a Doubao Coordinator session stays warm across turns', () => {
+describe('an ACP Coordinator session stays warm across turns', () => {
   test('reuses the parked process and sends no session/load on the second turn', async () => {
-    const dir = tempDir('doubao-warm-');
+    const dir = tempDir('acp-warm-');
     const logFile = join(dir, 'events.jsonl');
-    const backend = backendFor(writeDoubaoMock(dir, logFile));
+    const backend = backendFor(writeAcpMock(dir, logFile));
 
     const first = await backend.createSession(coordinatorOpts(dir, { prompt: 'first turn' }));
     const events = await collect(first.events);
@@ -132,9 +132,9 @@ describe('a Doubao Coordinator session stays warm across turns', () => {
   });
 
   test('spawns a fresh process when the model changes', async () => {
-    const dir = tempDir('doubao-warm-model-');
+    const dir = tempDir('acp-warm-model-');
     const logFile = join(dir, 'events.jsonl');
-    const backend = backendFor(writeDoubaoMock(dir, logFile));
+    const backend = backendFor(writeAcpMock(dir, logFile));
 
     const first = await backend.createSession(coordinatorOpts(dir, { prompt: 'one' }));
     await collect(first.events);
@@ -149,9 +149,9 @@ describe('a Doubao Coordinator session stays warm across turns', () => {
   });
 
   test('spawns a fresh process when the credential changes', async () => {
-    const dir = tempDir('doubao-warm-credential-');
+    const dir = tempDir('acp-warm-credential-');
     const logFile = join(dir, 'events.jsonl');
-    const backend = backendFor(writeDoubaoMock(dir, logFile));
+    const backend = backendFor(writeAcpMock(dir, logFile));
 
     const first = await backend.createSession(
       coordinatorOpts(dir, { prompt: 'one', env: { HOME: dir, WINDSURF_API_KEY: 'account-a' } }),
@@ -168,9 +168,9 @@ describe('a Doubao Coordinator session stays warm across turns', () => {
   });
 
   test('terminates a parked session that emits a late notification', async () => {
-    const dir = tempDir('doubao-warm-stray-');
+    const dir = tempDir('acp-warm-stray-');
     const logFile = join(dir, 'events.jsonl');
-    const backend = backendFor(writeDoubaoMock(dir, logFile));
+    const backend = backendFor(writeAcpMock(dir, logFile));
 
     const first = await backend.createSession(
       coordinatorOpts(dir, { prompt: 'LATE_NOTIFY_WHILE_PARKED' }),
@@ -190,9 +190,9 @@ describe('a Doubao Coordinator session stays warm across turns', () => {
 
 describe('the Coordinator system prompt travels once per session', () => {
   test('a new session carries it and a cold resume does not', async () => {
-    const dir = tempDir('doubao-prompt-once-');
+    const dir = tempDir('acp-prompt-once-');
     const logFile = join(dir, 'events.jsonl');
-    const agent = writeDoubaoMock(dir, logFile);
+    const agent = writeAcpMock(dir, logFile);
 
     const firstBackend = backendFor(agent);
     const first = await firstBackend.createSession(coordinatorOpts(dir, { prompt: 'first turn' }));
@@ -218,9 +218,9 @@ describe('the Coordinator system prompt travels once per session', () => {
   });
 
   test('a worker continuation without the flag keeps the old prompt shape', async () => {
-    const dir = tempDir('doubao-prompt-worker-');
+    const dir = tempDir('acp-prompt-worker-');
     const logFile = join(dir, 'events.jsonl');
-    const agent = writeDoubaoMock(dir, logFile);
+    const agent = writeAcpMock(dir, logFile);
 
     const firstBackend = backendFor(agent);
     const first = await firstBackend.createSession(coordinatorOpts(dir, { prompt: 'first turn' }));

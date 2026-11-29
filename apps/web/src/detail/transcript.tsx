@@ -1,4 +1,4 @@
-import { type StepPromptOrigin, type StepQueueBlocked, serverText } from '@cairn/shared';
+import { type StepPromptOrigin, serverText } from '@cairn/shared';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { joinMeta } from '../board/rel-time.js';
 import { CoordinatorFixLinks } from '../chief/chief-message-rows.js';
@@ -35,10 +35,6 @@ import { WorkTrace } from './work-trace.js';
 interface TranscriptProps {
   transcript: TranscriptItem[];
   result?: ReactNode;
-  blockedActions?: (
-    kind: StepQueueBlocked['kind'] | undefined,
-    waitingFor?: { machineId: string; name: string },
-  ) => ReactNode;
 }
 
 const ROW_BASE = 'flex items-start';
@@ -150,7 +146,6 @@ function Row({
   defaultExpanded,
   entering,
   enteringUser,
-  blockedActions,
 }: {
   item: TranscriptItem;
   prev: TranscriptItem | undefined;
@@ -160,10 +155,6 @@ function Row({
   defaultExpanded: boolean;
   entering: Set<string>;
   enteringUser: string | null;
-  blockedActions?: (
-    kind: StepQueueBlocked['kind'] | undefined,
-    waitingFor?: { machineId: string; name: string },
-  ) => ReactNode;
 }) {
   const margin = rowMargin(item, prev);
   switch (item.kind) {
@@ -424,11 +415,7 @@ function Row({
           {item.blocked === true ? (
             <TaskBlockedRow
               text={t(item.label, item.labelVars)}
-              actions={
-                blockedActions?.(item.blockedKind, item.waitingFor) ?? (
-                  <CoordinatorFixLinks kind={item.blockedKind} />
-                )
-              }
+              actions={<CoordinatorFixLinks kind={item.blockedKind} />}
             />
           ) : (
             <TaskLiveRow
@@ -711,7 +698,7 @@ function EnteringItem({
   );
 }
 
-export function Transcript({ transcript, result, blockedActions }: TranscriptProps) {
+export function Transcript({ transcript, result }: TranscriptProps) {
   const { t, locale } = useI18n();
   const previous = useRef<{ live: boolean; ids: Set<string> }>({ live: false, ids: new Set() });
   const live = transcript.some(
@@ -791,7 +778,6 @@ export function Transcript({ transcript, result, blockedActions }: TranscriptPro
           defaultExpanded={item.kind === 'work' && item.expanded === true}
           entering={entering}
           enteringUser={enteringUser}
-          blockedActions={blockedActions}
         />
       </EnteringItem>
     );

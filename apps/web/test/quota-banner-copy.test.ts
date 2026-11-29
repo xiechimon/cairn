@@ -39,9 +39,9 @@ describe('quota banner wording', () => {
       projectId: 'sandbox-archived',
       quotaWait: {
         kind: 'quota',
-        providerId: 'doubao',
-        label: 'Doubao subscription',
-        modelId: 'person-deepseek-v4-1-flash-261017',
+        providerId: 'antigravity',
+        label: 'Antigravity subscription',
+        modelId: 'gemini-4-carbon',
         retryAfterMs: 6 * 24 * 3_600_000,
         probeAt: LATER,
       },

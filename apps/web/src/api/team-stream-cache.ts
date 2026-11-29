@@ -1,6 +1,5 @@
 import {
   buildRecordSchema,
-  doubaoLoginEventSchema,
   type NotificationRecord,
   notificationRecordSchema,
   projectUpdatedEventSchema,
@@ -197,18 +196,6 @@ export function applyTeamStreamEvent(
         teamId,
         projectId: data.projectId,
       });
-      break;
-    }
-    case 'doubao.login': {
-      const { data } = doubaoLoginEventSchema.safeParse(ev);
-      if (data !== undefined) {
-        void invalidateEventQueries(qc, {
-          type: 'doubao.login',
-          teamId,
-          machineId: data.machineId,
-          status: data.status,
-        });
-      }
       break;
     }
   }

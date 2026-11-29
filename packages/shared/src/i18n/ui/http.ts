@@ -232,10 +232,6 @@ export const UI_HTTP = {
     zh: '执行机 {name} 尚未安装 Antigravity（agy 未检测到且托管下载失败或未上线）：请安装 agy 或重启执行机。',
     en: 'Runner {name} does not have Antigravity installed yet (agy was not detected and the managed download failed or is not available): install agy or restart the runner.',
   },
-  'http.dispatch.missing_doubao': {
-    zh: '执行机 {name} 暂不支持豆包 CLI（需受支持平台且执行机已升级到支持豆包的版本）。',
-    en: 'Runner {name} does not support the Doubao CLI yet (it needs a supported platform and a runner version that supports Doubao).',
-  },
   'http.dispatch.missing_runtime': {
     zh: '执行机 {name} 上没有检测到 {runtime}：安装后重启执行机。',
     en: '{runtime} was not found on runner {name}: install it and restart the runner.',
@@ -251,10 +247,6 @@ export const UI_HTTP = {
   'http.dispatch.model_not_configured': {
     zh: '执行机 {name} 未配置模型 {model}（在该执行机的 ~/.claude/settings.json 配上，或在路由规则里换模型）。',
     en: 'Model {model} is not configured on runner {name} (add it to ~/.claude/settings.json on that runner, or pick another model in the routing rules).',
-  },
-  'http.dispatch.doubao_model_missing': {
-    zh: '执行机 {name} 的豆包账号未提供模型 {model}。',
-    en: 'The Doubao account on runner {name} does not offer model {model}.',
   },
   'http.dispatch.quota_hold': {
     zh: '等额度：模型额度用尽，已挂起等待恢复（{message}）。下次尝试 {when}，额度恢复后将自动继续，无需人工重新运行。',
@@ -330,23 +322,6 @@ export const UI_HTTP = {
   'http.build.stalled_run': {
     zh: '这一轮已经结束，但任务没有收到结果，系统把它标为失败。',
     en: 'This round ended but the task received no result, so the system marked it failed.',
-  },
-
-  'http.doubao.runner_offline': {
-    zh: '执行机已离线，请在恢复在线后重试。',
-    en: 'The runner is offline; retry once it is back online.',
-  },
-  'http.doubao.running_tasks': {
-    zh: '该电脑上有正在运行的豆包任务，请等任务结束后再切换账号。',
-    en: 'Doubao tasks are running on this computer; wait for them to finish before switching accounts.',
-  },
-  'http.doubao.qr_expired': {
-    zh: '登录二维码已过期，请刷新后重新扫码。',
-    en: 'The login QR code expired; refresh it and scan again.',
-  },
-  'http.doubao.runner_retired': {
-    zh: '该执行机已停用或已移出当前团队，无法完成登录。',
-    en: 'This runner was retired or removed from the team, so the login cannot be completed.',
   },
 
   'http.routing.platform_locked': {

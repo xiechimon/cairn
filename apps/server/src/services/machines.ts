@@ -47,7 +47,6 @@ import {
   build,
   computer,
   computerCall,
-  doubaoSubscription,
   machine,
   phone,
   routingRule,
@@ -82,7 +81,6 @@ import {
   ownedStepRow,
   profileForStep,
 } from './machine-deps.js';
-import { isDoubaoAccountSwitching } from './machine-doubao-login.js';
 import {
   cancelMachineTokenRotation,
   scheduleMachineTokenRotation,
@@ -902,17 +900,10 @@ export function markPresence(
       previousLogin?.expiresAt !== reportedLogin?.expiresAt);
   const capabilities = parseCapabilitiesField(body.capabilities);
   const previousCapabilities = parseStoredCapabilities(row.capabilities) ?? null;
-  const rawMerged =
+  const merged =
     capabilities !== undefined
       ? mergeReportedCapabilities(previousCapabilities, capabilities)
       : undefined;
-  const merged =
-    rawMerged !== undefined &&
-    rawMerged.doubao?.authenticated === true &&
-    deps.machineHub !== undefined &&
-    isDoubaoAccountSwitching(deps.machineHub, machineId)
-      ? { ...rawMerged, doubao: { ...rawMerged.doubao, authenticated: false } }
-      : rawMerged;
   const reportedHostKey = body.hostKey ?? null;
   const legacyHostKeys = body.legacyHostKeys ?? [];
   const { retiredIds, computerChanged } = db.transaction(() => {
@@ -974,9 +965,6 @@ export function markPresence(
   const antigravityChanged =
     merged !== undefined &&
     JSON.stringify(merged.antigravity) !== JSON.stringify(row.capabilities?.antigravity);
-  const doubaoChanged =
-    merged !== undefined &&
-    JSON.stringify(merged.doubao) !== JSON.stringify(row.capabilities?.doubao);
   const githubPushChanged =
     merged !== undefined &&
     JSON.stringify(merged.githubPush) !== JSON.stringify(row.capabilities?.githubPush);
@@ -987,14 +975,13 @@ export function markPresence(
     computerChanged ||
     strainChanged ||
     antigravityChanged ||
-    doubaoChanged ||
     runtimeUpdateChanged ||
     githubPushChanged
   ) {
     const online = admitOnline || row.online;
     hub.publish(row.teamId, () => ({ type: 'machine_presence', machineId, online }));
   }
-  if (githubPushChanged || doubaoChanged) {
+  if (githubPushChanged) {
     deps.machineHub.wake(row.teamId);
   }
 }
@@ -1058,10 +1045,6 @@ function reassignMachineReferencesInTx(
   db.update(antigravitySubscription)
     .set({ runnerId: target.id })
     .where(eq(antigravitySubscription.runnerId, dup.id))
-    .run();
-  db.update(doubaoSubscription)
-    .set({ runnerId: target.id })
-    .where(eq(doubaoSubscription.runnerId, dup.id))
     .run();
 }
 

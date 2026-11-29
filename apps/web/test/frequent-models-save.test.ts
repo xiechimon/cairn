@@ -7,7 +7,7 @@ import { saveFrequentModels } from '../src/api/frequent-models.js';
 vi.mock('../src/api/client.js', () => ({ api: { put: vi.fn(), get: vi.fn() } }));
 
 const A: TopModel = { provider: 'devin', modelId: 'swe-2-1-medium', thinkingLevel: null };
-const B: TopModel = { provider: 'doubao', modelId: 'auto', thinkingLevel: null };
+const B: TopModel = { provider: 'antigravity', modelId: 'gemini-4-carbon', thinkingLevel: null };
 
 test('two quick Settings saves run one after another with the version the previous one returned', async () => {
   let version = 1;

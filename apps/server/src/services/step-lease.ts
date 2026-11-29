@@ -47,7 +47,6 @@ export interface WorkerStepLeaseInput {
   claudeSubscriptionId: string | null;
   devinSubscriptionId: string | null;
   antigravitySubscriptionId: string | null;
-  doubaoSubscriptionId: string | null;
   ranModel: StepRanModel | null;
   fallback?: StepFallbackRow | null;
   mcpGrant: string[] | null;
@@ -69,7 +68,6 @@ export function acquireWorkerStepLease(
       claimedRepo: input.claimedRepo,
       claimedRepoId: input.claimedRepoId,
       lastHeartbeatAt: input.claimedAt,
-      doubaoSubscriptionId: input.doubaoSubscriptionId,
       holdReason: null,
       holdUntil: null,
       mcpGrant: input.mcpGrant,
@@ -95,9 +93,8 @@ export function acquireWorkerStepLease(
 export interface ChiefStepLeaseInput {
   machineId: string | null;
   claimedAt: number;
-  bind: { runtime: 'claude-code' | 'devin' | 'antigravity' | 'doubao'; teamId: string } | null;
+  bind: { runtime: 'claude-code' | 'devin' | 'antigravity'; teamId: string } | null;
   antigravitySubscriptionId: string | null;
-  doubaoSubscriptionId: string | null;
   model: StepRanModel | null;
   fallback?: StepFallbackRow | null;
   mcpGrant: string[] | null;
@@ -115,7 +112,6 @@ export function acquireChiefStepLease(
     .set({
       status: 'claimed',
       machineId: input.machineId,
-      doubaoSubscriptionId: input.doubaoSubscriptionId,
       claimedAt: input.claimedAt,
       lastHeartbeatAt: input.claimedAt,
       holdReason: null,

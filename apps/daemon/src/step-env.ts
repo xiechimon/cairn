@@ -7,7 +7,6 @@ import {
   antigravityFileStorageEnv,
   claudeConfigDir,
   prepareAntigravityHome,
-  prepareDoubaoHome,
   prepareGeminiHome,
   unlinkedAgentHome,
   writeAntigravityOAuthCredential,
@@ -195,10 +194,6 @@ function isolatedConfigEnv(input: StepEnvInput): Record<string, string> {
       };
     case 'gemini':
       return { GEMINI_CLI_HOME: prepareGeminiHome({ cairnHome, realHome }) };
-    case 'doubao': {
-      const home = prepareDoubaoHome({ cairnHome, realHome });
-      return { HOME: home, CFFIXED_USER_HOME: home, DOUBAO_CLI_NO_UPDATE_CHECK: '1' };
-    }
     default:
       return {};
   }

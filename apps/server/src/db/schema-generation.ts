@@ -48,7 +48,6 @@ export const step = sqliteTable(
     claudeSubscriptionId: text('claudeSubscriptionId'),
     devinSubscriptionId: text('devinSubscriptionId'),
     antigravitySubscriptionId: text('antigravitySubscriptionId'),
-    doubaoSubscriptionId: text('doubaoSubscriptionId'),
     freshSession: bool('freshSession').notNull().default(false),
     skillInjection: json<SkillInjectionRecord>('skillInjection'),
     blockerHandoff: json<BlockerHandoffRecord>('blockerHandoff'),

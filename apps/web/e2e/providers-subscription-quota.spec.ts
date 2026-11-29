@@ -19,8 +19,7 @@ async function open(page: Page, opts: { old?: boolean; quotaResponse?: unknown; 
     if (path === '/api/teams/t1/antigravity-subscriptions') return json([account('antigravity', 'antigravity', [
       { ...window, name: 'gemini-5h' }, { ...window, name: 'gemini-weekly' },
     ])]);
-    if (path === '/api/teams/t1/devin-subscriptions') return json([account('devin')]);
-    if (path === '/api/teams/t1/doubao-subscriptions') return json({ subscriptions: [account('doubao')], runnerLogins: [] });
+    if (path === '/api/teams/t1/devin-subscriptions') return json([account('devin'), account('devin', 'devin-idle')]);
     if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [{
       id: 'chatgpt', label: 'ChatGPT', kind: 'custom', providerId: 'openai-codex',
       baseUrl: 'https://chatgpt.com/backend-api', api: 'openai-responses', authHeader: false,
@@ -34,7 +33,7 @@ async function open(page: Page, opts: { old?: boolean; quotaResponse?: unknown; 
         return opts.slowDevin.then(() => json({ windows: [], activity })).catch(() => {});
       }
       const chatgpt = path.endsWith('/chatgpt');
-      return json({ windows: chatgpt ? [window] : [], activity: path.endsWith('/doubao')
+      return json({ windows: chatgpt ? [window] : [], activity: path.endsWith('/devin-idle')
         ? { ...activity, fiveHour: { runs: 0, limited: 0 } } : activity });
     }
     return undefined;
@@ -60,7 +59,7 @@ for (const [kind, id, bars] of [['Claude reported window', 'subscription:claude'
   });
 }
 
-for (const kind of ['devin', 'doubao', 'expired']) {
+for (const kind of ['devin', 'expired']) {
   test(`${kind}: recorded activity replaces missing or expired snapshot`, async ({ page }) => {
     await open(page);
     await select(page, `subscription:${kind}`);
@@ -91,7 +90,7 @@ test('switch during read on a narrow dark screen', async ({ page }) => {
   await expect(quota(page)).toContainText('正在读取额度');
   await page.getByTestId('subscription-detail').waitFor();
   await page.goBack();
-  await select(page, 'subscription:doubao');
+  await select(page, 'subscription:devin-idle');
   resolve();
   await expect(quota(page)).toContainText('0 次运行');
   await expect(quota(page)).not.toContainText('2 次运行');

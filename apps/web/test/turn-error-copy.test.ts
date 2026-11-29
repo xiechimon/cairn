@@ -86,8 +86,8 @@ test('a runtime that advertised no model configuration names the login and quota
     {
       message:
         'ACP initialize failed (protocolVersion client=1, agent=1): ACP adapter did not advertise model configuration',
-      provider: 'doubao',
-      model: 'DeepSeek V4.1 Flash',
+      provider: 'antigravity',
+      model: 'Gemini 4 Carbon',
     },
     false,
   );
@@ -104,8 +104,8 @@ test('an MCP server that failed to start is explained as a stopped turn with a r
     {
       message:
         'ACP initialize failed (protocolVersion client=1, agent=1): Internal error: MCP server startup failed.',
-      provider: 'doubao',
-      model: 'DeepSeek V4.1 Flash',
+      provider: 'antigravity',
+      model: 'Gemini 4 Carbon',
     },
     false,
   );

@@ -250,14 +250,6 @@
       "reason": "Sentence-boundary punctuation regex used to shorten tool text."
     },
     {
-      "path": "apps/daemon/src/backend/doubao-login.ts",
-      "reason": "Doubao CLI output matching for QR and sign-in states; messages go through daemonText."
-    },
-    {
-      "path": "apps/daemon/src/backend/doubao-probe.ts",
-      "reason": "Doubao CLI auth output detection regex."
-    },
-    {
       "path": "apps/daemon/src/step-spoken-quota.ts",
       "reason": "Quota and rate-limit phrase detection regexes."
     },

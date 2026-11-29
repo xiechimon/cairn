@@ -51,10 +51,6 @@ import {
   stepRuntimeFor,
   unassignedStepReason,
 } from './dispatch-eligibility.js';
-import {
-  doubaoSubscriptionAllowsRunner,
-  enabledDoubaoSubscriptionId,
-} from './doubao-subscriptions.js';
 import { githubRepoOfProject, projectOfTodo } from './git.js';
 import { githubReadToken } from './github-autonomous-token.js';
 import { localFolderActionAuthorizationRefusal } from './local-folder-action.js';
@@ -80,7 +76,6 @@ import {
   upsertMessage,
   withFencedTransaction,
 } from './machine-deps.js';
-import { isDoubaoAccountSwitching } from './machine-doubao-login.js';
 import {
   chiefIneligibility,
   priorSessionOf,
@@ -249,26 +244,12 @@ async function buildChiefClaim(
   const model = effectiveModel(agentRow, quota);
   const runtime = stepRuntimeFor(model.provider);
   if (
-    runtime === 'doubao' &&
-    deps.machineHub !== undefined &&
-    isDoubaoAccountSwitching(deps.machineHub, machineId)
-  ) {
-    return null;
-  }
-  if (
     !machineRow ||
     chiefIneligibility(deps.db, machineRow, agentRow, model.provider, nowMs()) !== null
   )
     return null;
   const readmeSection = await greetingReadmeSection(deps, stepRow, threadRow, signal);
   if (!stillAuthorized()) return null;
-  if (
-    runtime === 'doubao' &&
-    deps.machineHub !== undefined &&
-    isDoubaoAccountSwitching(deps.machineHub, machineId)
-  ) {
-    return null;
-  }
   const freshMachine = deps.db.select().from(machine).where(eq(machine.id, machineId)).get();
   if (
     !freshMachine ||
@@ -276,10 +257,7 @@ async function buildChiefClaim(
   )
     return null;
   const bindSubscription =
-    runtime === 'claude-code' ||
-    runtime === 'devin' ||
-    runtime === 'antigravity' ||
-    runtime === 'doubao'
+    runtime === 'claude-code' || runtime === 'devin' || runtime === 'antigravity'
       ? { runtime, teamId: threadRow.teamId }
       : null;
   const routeSwitch =
@@ -721,18 +699,10 @@ async function tryClaim(
     const claimRuntimeIsClaudeCode = stepRuntimeFor(model.provider) === 'claude-code';
     const claimRuntimeIsDevin = stepRuntimeFor(model.provider) === 'devin';
     const claimRuntimeIsAntigravity = stepRuntimeFor(model.provider) === 'antigravity';
-    const claimRuntimeIsDoubao = stepRuntimeFor(model.provider) === 'doubao';
     const enabledId = enabledSubscriptionId({ db }, teamId);
     const enabledDevinId = enabledDevinSubscriptionId({ db }, teamId);
     const enabledAntigravityId = enabledAntigravitySubscriptionId({ db }, teamId);
-    const enabledDoubaoId = enabledDoubaoSubscriptionId({ db }, teamId);
     if (claimRuntimeIsAntigravity && enabledAntigravityId === null) continue;
-    if (
-      claimRuntimeIsDoubao &&
-      (enabledDoubaoId === null ||
-        (deps.machineHub !== undefined && isDoubaoAccountSwitching(deps.machineHub, machineId)))
-    )
-      continue;
     const prior = priorSessionOf(
       db,
       cand.stepRow,
@@ -741,21 +711,16 @@ async function tryClaim(
         claude: enabledId,
         devin: enabledDevinId,
         antigravity: enabledAntigravityId,
-        doubao: enabledDoubaoId,
       },
       model.provider,
     );
-    const { priorSessionId, priorMachineId, priorMachineLiveId, priorStepAt } = prior;
+    const { priorSessionId, priorMachineId, priorMachineLiveId } = prior;
     const explicitOverrideMachineId = cand.todoRow.routeOverride?.machineId ?? null;
     const movedOffPrior =
       explicitOverrideMachineId !== null &&
       priorMachineId !== null &&
       explicitOverrideMachineId !== priorMachineId;
-    const switchedAfterPrior =
-      claimRuntimeIsDoubao &&
-      machineRow.capabilities?.doubao?.switchedAt !== undefined &&
-      (priorStepAt ?? 0) < machineRow.capabilities.doubao.switchedAt;
-    const freshSession = prior.freshSession || switchedAfterPrior || movedOffPrior;
+    const freshSession = prior.freshSession || movedOffPrior;
     if (claimRuntimeIsClaudeCode && accountHeld(cand.stepRow, prior, enabledId)) continue;
     const sessionOnOtherMachine =
       priorSessionId !== null && priorMachineId !== null && priorMachineId !== machineId;
@@ -805,7 +770,6 @@ async function tryClaim(
           teamId,
           Math.max(claimedAt, nowMs()),
         );
-        const boundDoubaoId = enabledDoubaoSubscriptionId({ db: tx }, teamId);
         if (claimRuntimeIsClaudeCode) {
           if (boundId !== enabledId) return false;
           const fresh = priorSessionOf(
@@ -836,14 +800,6 @@ async function tryClaim(
             !antigravitySubscriptionAllowsRunner(tx, teamId, machineId))
         )
           return false;
-        if (
-          claimRuntimeIsDoubao &&
-          (boundDoubaoId === null ||
-            boundDoubaoId !== enabledDoubaoId ||
-            !doubaoSubscriptionAllowsRunner(tx, teamId, machineId) ||
-            (deps.machineHub !== undefined && isDoubaoAccountSwitching(deps.machineHub, machineId)))
-        )
-          return false;
         const latestTodo = tx.select().from(todo).where(eq(todo.id, cand.todoRow.id)).get();
         if (latestTodo === undefined) return false;
         if (
@@ -871,15 +827,6 @@ async function tryClaim(
         if (!freshMachine) return false;
         resolvedMachine = freshMachine;
         workerMcp = stepMcpGrant(tx, freshMachine, false);
-        if (
-          claimRuntimeIsDoubao &&
-          freshSession !==
-            (prior.freshSession ||
-              (freshMachine?.capabilities?.doubao?.switchedAt !== undefined &&
-                (priorStepAt ?? 0) < freshMachine.capabilities.doubao.switchedAt))
-        ) {
-          return false;
-        }
         const txGithubPushRepo = requiredGithubPushRepoForStep({
           project: claimProject,
           step: cand.stepRow,
@@ -920,7 +867,6 @@ async function tryClaim(
             claudeSubscriptionId: claimRuntimeIsClaudeCode ? boundId : null,
             devinSubscriptionId: claimRuntimeIsDevin ? boundDevinId : null,
             antigravitySubscriptionId: claimRuntimeIsAntigravity ? boundAntigravityId : null,
-            doubaoSubscriptionId: claimRuntimeIsDoubao ? boundDoubaoId : null,
             ranModel: pinnedModel,
             ...(switchedFallback !== null ? { fallback: switchedFallback } : {}),
             mcpGrant: workerMcp ?? null,

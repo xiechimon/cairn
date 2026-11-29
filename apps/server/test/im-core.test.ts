@@ -1761,7 +1761,7 @@ describe('honest IM turn failures', () => {
     sessions[0]?.handlers.onMessage(inbound('55', 'second ask'));
     failTurn(
       pendingChiefStep().id,
-      'doubao ACP exited (3): auth_unavailable: 运行时与共享服务断开连接',
+      'devin ACP exited (3): auth_unavailable: 运行时与共享服务断开连接',
     );
     await vi.waitFor(() => expect(sentTexts()).toContain(failureText('模型服务连接断开了')));
   });

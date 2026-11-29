@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { expect, test, vi } from 'vitest';
-import { build, chiefThread, doubaoSubscription, provider } from '../src/db/schema.js';
+import { build, chiefThread, provider } from '../src/db/schema.js';
 import {
   bootServer,
   insertDevinSubscription,
@@ -97,54 +97,46 @@ test.each([null, { ...weekly, used_percent: 100, limit_window_seconds: 18000 }])
   },
 );
 
-test.each(['devin', 'doubao'] as const)(
-  '%s recorded activity is scoped and uses rolling claim times',
-  async (kind) => {
-    const fetch = vi.fn();
-    const s = bootServer({ oauthFetch: fetch });
-    const id = kind === 'devin' ? insertDevinSubscription(s) : 'doubao';
-    if (kind === 'doubao')
-      s.db
-        .insert(doubaoSubscription)
-        .values({ id, teamId: s.team.id, label: 'Doubao', createdAt: NOW })
-        .run();
-    const now = Date.now();
-    const claimed = (key: string, hours: number, account = id) => ({
-      id: key,
-      buildId: key,
-      kind: 'build' as const,
-      createdAt: 1,
-      claimedAt: now - hours * HOUR,
-      ...(kind === 'devin' ? { devinSubscriptionId: account } : { doubaoSubscriptionId: account }),
-    });
-    for (const row of [
-      {
-        ...claimed('recent', 1),
-        status: 'failed' as const,
-        failureCode: 'rate_limit' as const,
-        finishedAt: now - HOUR / 2,
-      },
-      { ...claimed('yesterday', 24), status: 'done' as const },
-      { ...claimed('old', 170), status: 'done' as const },
-      { ...claimed('other', 1, 'other'), status: 'done' as const },
-      { ...claimed('future', -1), status: 'done' as const },
-      { ...claimed('unclaimed', 1), status: 'pending' as const, claimedAt: null },
-    ]) {
-      insertStepFixture(s.db, row);
-    }
-    const res = await req(s.app, 'GET', endpoint(s, kind, id));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
-      windows: [],
-      activity: {
-        fiveHour: { runs: 1, limited: 1 },
-        sevenDay: { runs: 2, limited: 1 },
-        resetsAt: null,
-      },
-    });
-    expect(fetch).not.toHaveBeenCalled();
-  },
-);
+test('devin recorded activity is scoped and uses rolling claim times', async () => {
+  const fetch = vi.fn();
+  const s = bootServer({ oauthFetch: fetch });
+  const id = insertDevinSubscription(s);
+  const now = Date.now();
+  const claimed = (key: string, hours: number, account = id) => ({
+    id: key,
+    buildId: key,
+    kind: 'build' as const,
+    createdAt: 1,
+    claimedAt: now - hours * HOUR,
+    devinSubscriptionId: account,
+  });
+  for (const row of [
+    {
+      ...claimed('recent', 1),
+      status: 'failed' as const,
+      failureCode: 'rate_limit' as const,
+      finishedAt: now - HOUR / 2,
+    },
+    { ...claimed('yesterday', 24), status: 'done' as const },
+    { ...claimed('old', 170), status: 'done' as const },
+    { ...claimed('other', 1, 'other'), status: 'done' as const },
+    { ...claimed('future', -1), status: 'done' as const },
+    { ...claimed('unclaimed', 1), status: 'pending' as const, claimedAt: null },
+  ]) {
+    insertStepFixture(s.db, row);
+  }
+  const res = await req(s.app, 'GET', endpoint(s, 'devin', id));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({
+    windows: [],
+    activity: {
+      fiveHour: { runs: 1, limited: 1 },
+      sevenDay: { runs: 2, limited: 1 },
+      resetsAt: null,
+    },
+  });
+  expect(fetch).not.toHaveBeenCalled();
+});
 
 test('recorded activity shows an explicit reset from the attributable Devin failure', async () => {
   const s = bootServer();

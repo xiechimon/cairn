@@ -29,7 +29,6 @@ import { questionNoticeText } from '../src/services/chief-question-store.js';
 import { deliverableManifestFailure } from '../src/services/machine-deliverables.js';
 import { mailNotice } from '../src/services/mail.js';
 import { addMailRule } from '../src/services/mail-accounts.js';
-import { loadTeamModelCatalog, resolveTeamModelEntry } from '../src/services/model-catalog.js';
 import { notificationDisplayText } from '../src/services/notification-router.js';
 import {
   type NotificationDeps,
@@ -293,7 +292,7 @@ describe('server notice localization', () => {
           })
           .run();
         const stepRow = s.db.select().from(step).where(eq(step.id, stepId)).get();
-        convertProviderSchedules(deps, stepRow!, 'doubao', claimedAt + 20);
+        convertProviderSchedules(deps, stepRow!, 'devin', claimedAt + 20);
         return String(
           s.db
             .select({ content: chiefMessage.content })
@@ -305,12 +304,12 @@ describe('server notice localization', () => {
 
       await setLocale(s, 'en');
       const en = convertedNotice('en', 10_000);
-      expect(en).toContain('created the cloud schedule "Weekly digest en" in Doubao');
+      expect(en).toContain('created the cloud schedule "Weekly digest en" in Devin');
       expect(HAN.test(en)).toBe(false);
 
       await setLocale(s, 'zh');
       expect(convertedNotice('zh', 20_000)).toContain(
-        '检测到你本轮的回复在豆包里创建了云端定时任务「Weekly digest zh」',
+        '检测到你本轮的回复在Devin里创建了云端定时任务「Weekly digest zh」',
       );
     } finally {
       s.dispose();
@@ -358,7 +357,7 @@ describe('server notice localization', () => {
     }
   });
 
-  test('mail rule names, question notices and Doubao labels follow the recipient language', async () => {
+  test('mail rule names and question notices follow the recipient language', async () => {
     const s = bootServer();
     try {
       const accountId = newRecordId();
@@ -402,14 +401,6 @@ describe('server notice localization', () => {
       ];
       expect(questionNoticeText(questions, 'en')).toBe('Ship the checkout flow? (Yes / No)');
       expect(questionNoticeText(questions, 'zh')).toBe('Ship the checkout flow?（Yes / No）');
-
-      const catalog = loadTeamModelCatalog(s.db, s.team.id);
-      expect(
-        runWithLocale('en', () => resolveTeamModelEntry(catalog, 'doubao/Auto').providerLabel),
-      ).toBe('Doubao');
-      expect(
-        runWithLocale('zh', () => resolveTeamModelEntry(catalog, 'doubao/Auto').providerLabel),
-      ).toBe('豆包');
     } finally {
       s.dispose();
     }

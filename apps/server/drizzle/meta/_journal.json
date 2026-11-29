@@ -1919,6 +1919,13 @@
       "when": 1795925233102,
       "tag": "0278_bizarre_mesmero",
       "breakpoints": true
+    },
+    {
+      "idx": 279,
+      "version": "6",
+      "when": 1795964978214,
+      "tag": "0279_remove_doubao_subscription",
+      "breakpoints": true
     }
   ]
 }

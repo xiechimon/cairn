@@ -12,11 +12,11 @@ afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
 
-function world(runtime: 'doubao' | 'devin' = 'doubao') {
+function world() {
   const s = bootServer();
   disposables.push(() => s.dispose());
   insertMachine(s, { name: 'mac-runner' });
-  seedRoute(s, 'coordinator', { provider: runtime, modelId: 'm' });
+  seedRoute(s, 'coordinator', { provider: 'devin', modelId: 'm' });
   const chiefRow = ensureChief(s.svc, s.team.id);
   const threadRow = coordinatorThreadRow(s.svc, chiefRow);
   return { s, chiefRow, threadRow };
@@ -29,7 +29,7 @@ function deps(s: TestServer) {
 function addStep(
   s: TestServer,
   threadRow: typeof chiefThread.$inferSelect,
-  options: { claimedAt: number; runtime: 'doubao' | 'devin' | 'pi' },
+  options: { claimedAt: number; runtime: 'devin' | 'pi' },
 ): typeof step.$inferSelect {
   const id = `step-${Math.random().toString(36).slice(2)}`;
   s.db
@@ -88,10 +88,10 @@ function notices(s: TestServer, threadId: string) {
 }
 
 describe('provider scheduler conversion', () => {
-  test('a doubao one-shot reminder becomes a Cairn schedule and a visible notice', () => {
+  test('a devin one-shot reminder becomes a Cairn schedule and a visible notice', () => {
     const { s, threadRow } = world();
     const claimedAt = Date.UTC(2026, 10, 29, 1, 44, 0);
-    const row = addStep(s, threadRow, { claimedAt, runtime: 'doubao' });
+    const row = addStep(s, threadRow, { claimedAt, runtime: 'devin' });
     addToolCall(
       s,
       threadRow,
@@ -117,10 +117,10 @@ describe('provider scheduler conversion', () => {
     expect(notices(s, threadRow.id).join('\n')).toContain('已在 Cairn 重新创建同名定时任务');
   });
 
-  test('a doubao cron schedule keeps the cron expression', () => {
+  test('a devin cron schedule keeps the cron expression', () => {
     const { s, threadRow } = world();
     const claimedAt = Date.UTC(2026, 10, 29, 1, 44, 0);
-    const row = addStep(s, threadRow, { claimedAt, runtime: 'doubao' });
+    const row = addStep(s, threadRow, { claimedAt, runtime: 'devin' });
     addToolCall(
       s,
       threadRow,
@@ -144,7 +144,7 @@ describe('provider scheduler conversion', () => {
   test('an unreadable vendor time creates no schedule and asks the user to set one', () => {
     const { s, threadRow } = world();
     const claimedAt = Date.UTC(2026, 10, 29, 1, 44, 0);
-    const row = addStep(s, threadRow, { claimedAt, runtime: 'doubao' });
+    const row = addStep(s, threadRow, { claimedAt, runtime: 'devin' });
     addToolCall(
       s,
       threadRow,
@@ -162,7 +162,7 @@ describe('provider scheduler conversion', () => {
   test('a list call is reported but never converted', () => {
     const { s, threadRow } = world();
     const claimedAt = Date.UTC(2026, 10, 29, 1, 44, 0);
-    const row = addStep(s, threadRow, { claimedAt, runtime: 'doubao' });
+    const row = addStep(s, threadRow, { claimedAt, runtime: 'devin' });
     addToolCall(s, threadRow, 'list_cron_jobs', {}, claimedAt + 10);
 
     finishCoordinatorTurn(deps(s), row, { status: 'success' });
@@ -174,7 +174,7 @@ describe('provider scheduler conversion', () => {
   test('tool calls from an earlier turn are not converted', () => {
     const { s, threadRow } = world();
     const claimedAt = Date.UTC(2026, 10, 29, 1, 44, 0);
-    const row = addStep(s, threadRow, { claimedAt, runtime: 'doubao' });
+    const row = addStep(s, threadRow, { claimedAt, runtime: 'devin' });
     addToolCall(
       s,
       threadRow,
@@ -191,7 +191,7 @@ describe('provider scheduler conversion', () => {
   test('a Cairn schedule created in the same turn is not duplicated', () => {
     const { s, threadRow } = world();
     const claimedAt = Date.UTC(2026, 10, 29, 1, 44, 0);
-    const row = addStep(s, threadRow, { claimedAt, runtime: 'doubao' });
+    const row = addStep(s, threadRow, { claimedAt, runtime: 'devin' });
     addToolCall(
       s,
       threadRow,
@@ -215,6 +215,6 @@ describe('provider scheduler conversion', () => {
     finishCoordinatorTurn(deps(s), row, { status: 'success' });
 
     expect(schedulesOf(s, threadRow.id)).toHaveLength(0);
-    expect(notices(s, threadRow.id).join('\n')).toContain('请到豆包里删除原来的任务');
+    expect(notices(s, threadRow.id).join('\n')).toContain('请到Devin里删除原来的任务');
   });
 });

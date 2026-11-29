@@ -83,7 +83,6 @@ import {
   coordinatorConversation,
   coordinatorEntry,
   devinSubscription,
-  doubaoSubscription,
   type MessageFileSource,
   machine,
   memoryCorrection,
@@ -141,7 +140,6 @@ import {
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
 import { ABANDONED_CLAIM_QUARANTINE_LIMIT, stepActivityAt } from './dispatch-timeouts.js';
-import { activeDoubaoSource } from './doubao-subscriptions.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { resolveFileSource } from './file-source.js';
 import { type ProjectReadmeResult, type RepoReadCtx, readProjectReadme } from './git.js';
@@ -338,8 +336,7 @@ function outageReasonFromQueue(
   if (
     blocked === 'claude-logged-out' ||
     blocked === 'devin-subscription' ||
-    blocked === 'antigravity-subscription' ||
-    blocked === 'doubao-subscription'
+    blocked === 'antigravity-subscription'
   ) {
     return { reason: 'subscription', retryAt: null };
   }
@@ -447,17 +444,6 @@ function chiefOutage(db: Db, chiefId: string, threadId: string | null = null): C
   ) {
     return { reason: 'subscription', model, retryAt: null };
   }
-  if (
-    runtime === 'doubao' &&
-    activeDoubaoSource(db, chiefRow.teamId).kind === 'none' &&
-    db
-      .select({ id: doubaoSubscription.id })
-      .from(doubaoSubscription)
-      .where(eq(doubaoSubscription.teamId, chiefRow.teamId))
-      .get() !== undefined
-  ) {
-    return { reason: 'subscription', model, retryAt: null };
-  }
   if (!coordinatorInServerEnabled() || runtime !== 'pi') {
     const runners = db
       .select({
@@ -559,7 +545,6 @@ export function releaseParkedCoordinatorSteps(
           holdUntil: null,
           holdCount: 0,
           machineId: null,
-          doubaoSubscriptionId: null,
           mcpGrant: null,
           targetMachineId: null,
           routedFromMachineId: null,

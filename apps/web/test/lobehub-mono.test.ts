@@ -8,7 +8,6 @@ import {
   ClaudeCodeMark,
   ClaudeMark,
   DevinMark,
-  DoubaoMark,
   GeminiMark,
   GrokMark,
   OpenAIMark,
@@ -53,7 +52,6 @@ const upstream = {
   'claude-code': 'f07191f621ae8afaa381654688daa120d88baccc67a2a7517f9680dbc669e292',
   devin: '1f476608b84c2bab6084c760ad497f1bed6f1f9227d54ed52e54b47c19069be3',
   antigravity: 'adb0c2ccb62a2d52702c79243c00f69aa6ceb7e62d69e3b87165095e9505b938',
-  doubao: '715154b270706d65a7c76c71a0243b8e76aa32c92851b869e71d52c96fe54430',
 } as const;
 
 describe('LobeHub mono icon provenance', () => {
@@ -83,11 +81,5 @@ describe('LobeHub mono icon provenance', () => {
     const paths = [...svg.matchAll(/<path\b[^>]*\bd="([^"]+)"/g)].map((match) => match[1]);
     const digest = createHash('sha256').update(JSON.stringify({ viewBox, paths })).digest('hex');
     expect(digest).toBe(expected);
-  });
-
-  it('renders the Doubao paths with the opacity in the upstream SVG', () => {
-    const svg = renderToStaticMarkup(createElement(DoubaoMark));
-    expect(svg.match(/<path\b/g)).toHaveLength(3);
-    expect(svg.match(/fill-opacity="0.5"/g)).toHaveLength(2);
   });
 });

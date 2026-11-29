@@ -5,7 +5,7 @@ const scenario = process.argv[2] ?? 'complete';
 const expectedThinking = process.argv[3] === 'unset' ? null : (process.argv[3] ?? 'high');
 const devin = scenario.startsWith('devin');
 const devinModes = scenario === 'devin-modes-gate';
-const doubao = scenario.startsWith('doubao');
+const reportsModel = scenario.startsWith('reported-model');
 const gate = scenario.endsWith('gate');
 const ask = scenario === 'ask-gate';
 const gateWaiters = new Map();
@@ -198,9 +198,7 @@ for await (const line of createInterface({ input: process.stdin })) {
                   ? devin
                     ? 'bypass'
                     : 'full-access'
-                  : doubao
-                    ? 'default'
-                    : 'read-only',
+                  : 'read-only',
           availableModes: devinModes
             ? [
                 { id: 'accept-edits', name: 'Code' },
@@ -223,18 +221,12 @@ for await (const line of createInterface({ input: process.stdin })) {
                 ]
             : devin
               ? [{ id: 'bypass', name: 'Bypass' }]
-              : doubao
-                ? [
-                    { id: 'default', name: 'Default' },
-                    { id: 'plan', name: 'Plan' },
-                    { id: 'bypass_permissions', name: 'Bypass approvals' },
-                  ]
-                : [{ id: 'full-access', name: 'Full access' }],
+              : [{ id: 'full-access', name: 'Full access' }],
         },
-        ...(doubao
+        ...(reportsModel
           ? {
               models:
-                scenario === 'doubao-no-model-blind'
+                scenario === 'reported-model-blind'
                   ? { currentModelId: '', availableModels: [] }
                   : {
                       currentModelId: 'person-deepseek-v4-1-flash-261017',
@@ -243,7 +235,7 @@ for await (const line of createInterface({ input: process.stdin })) {
             }
           : {}),
         configOptions:
-          scenario === 'no-model' || scenario === 'doubao-no-model' || scenario === 'doubao-no-model-blind'
+          scenario === 'no-model' || reportsModel
             ? []
             : [
                 {
@@ -297,7 +289,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         throw new Error('Unknown mode');
     } else if (
       !gate &&
-      params.modeId !== (devin ? 'bypass' : doubao ? 'bypass_permissions' : 'full-access')
+      params.modeId !== (devin ? 'bypass' : 'full-access')
     )
       throw new Error('Wrong mode');
     mode = params.modeId;
@@ -334,7 +326,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       },
     });
   } else if (method === 'session/prompt') {
-    if (!configuredModel && !doubao)
+    if (!configuredModel && !reportsModel)
       throw new Error('Model was not configured before prompting');
     if (scenario === 'thinking' && configuredThinking !== expectedThinking) {
       throw new Error(`Expected thinking ${expectedThinking}, got ${configuredThinking}`);

@@ -19,7 +19,7 @@ import { PI_CAPABILITIES } from '../src/backend/pi.js';
 import { gitPrim } from '../src/git.js';
 import { StepJournal } from '../src/journal.js';
 import type { DaemonLogger } from '../src/log.js';
-import { type MachineApi, MachineApiError } from '../src/machine-client.js';
+import type { MachineApi, MachineApiError } from '../src/machine-client.js';
 import { runStep } from '../src/runner.js';
 import { statePaths } from '../src/state.js';
 import { WorkspaceManager } from '../src/workspace.js';

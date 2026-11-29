@@ -8,7 +8,6 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { createDoubaoSubscription } from '../src/services/doubao-subscriptions.js';
 import { createProvider } from '../src/services/providers.js';
 import { readTopModels, writeTopModels } from '../src/services/top-models.js';
 import { H, ownerTodo, registerChiefHarness, relay } from './chief-harness.js';
@@ -51,32 +50,6 @@ function ownerMessage(words: string, ownerComposedAt: number | null): string {
   return id;
 }
 
-function doubaoMachine() {
-  return insertMachine(H.s, {
-    name: 'mac-mini',
-    capabilities: {
-      mcpServers: [],
-      skills: [],
-      executor: 'host',
-      doubao: {
-        installed: true,
-        authenticated: true,
-        platformSupported: true,
-        version: '2.38.4',
-        probedAt: Date.now(),
-        models: [{ id: 'auto', name: 'Auto' }],
-      },
-    },
-  });
-}
-
-function enableDoubaoAuto() {
-  const machineId = doubaoMachine();
-  createDoubaoSubscription({ db: H.s.db }, H.teamId, { label: 'Doubao', runnerId: machineId });
-  frequent({ provider: 'devin', modelId: 'swe-2-1' });
-  return machineId;
-}
-
 function provider(providerId: string, ...models: { id: string; name: string }[]) {
   createProvider(
     { db: H.s.db, box: H.s.secretBox },
@@ -92,6 +65,16 @@ function provider(providerId: string, ...models: { id: string; name: string }[])
       },
     },
   );
+}
+
+function enableRelayAuto() {
+  const machineId = insertMachine(H.s, {
+    name: 'mac-mini',
+    capabilities: { mcpServers: [], skills: [], executor: 'host' },
+  });
+  provider('relay', { id: 'auto', name: 'Auto' });
+  frequent({ provider: 'devin', modelId: 'swe-2-1' });
+  return machineId;
 }
 
 async function answerCard(proposalId: string, choice: string, origin = true) {
@@ -114,25 +97,25 @@ function pendingProposal(proposalId: string) {
 
 describe('the owner names a model that is not in 常用模型', () => {
   test('the named model is added to the list, reported once, and the task then runs', async () => {
-    const machineId = enableDoubaoAuto();
+    const machineId = enableRelayAuto();
     expect(frequentModels()).toEqual(['devin/swe-2-1']);
-    const messageId = ownerMessage('在 Mac mini 上用豆包 Auto 整理文档', nowMs());
+    const messageId = ownerMessage('在 Mac mini 上用 Relay Auto 整理文档', nowMs());
     const added = (await relay(
       'settings',
-      { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: '豆包 Auto' },
+      { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: 'Relay Auto' },
       { turnMessageIds: [messageId] },
     )) as { added: boolean; provider: string; modelId: string };
-    expect(added).toMatchObject({ added: true, provider: 'doubao', modelId: 'auto' });
-    expect(frequentModels()).toEqual(['devin/swe-2-1', 'doubao/auto']);
+    expect(added).toMatchObject({ added: true, provider: 'relay', modelId: 'auto' });
+    expect(frequentModels()).toEqual(['devin/swe-2-1', 'relay/auto']);
     const created = (await relay('create_todo', {
-      ...ownerTodo('在 Mac mini 上用豆包 Auto 整理文档'),
+      ...ownerTodo('在 Mac mini 上用 Relay Auto 整理文档'),
       machine: machineId,
-      model: 'doubao/auto',
+      model: 'relay/auto',
     })) as { id: string; phase: string };
     expect(created.phase).toBe('queued');
     expect(
       H.s.db.select().from(todoTable).where(eq(todoTable.id, created.id)).get()?.request?.model,
-    ).toEqual({ provider: 'doubao', modelId: 'auto', thinkingLevel: null });
+    ).toEqual({ provider: 'relay', modelId: 'auto', thinkingLevel: null });
   });
 
   test('the qualified model is refused for a task until it is in the list, and nothing is created', async () => {
@@ -145,12 +128,12 @@ describe('the owner names a model that is not in 常用模型', () => {
   });
 
   test('a message the server never marked as owner-typed cannot add a model', async () => {
-    enableDoubaoAuto();
-    const messageId = ownerMessage('用豆包 Auto 跑一个任务', null);
+    enableRelayAuto();
+    const messageId = ownerMessage('用 Relay Auto 跑一个任务', null);
     await expect(
       relay(
         'settings',
-        { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: '豆包 Auto' },
+        { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: 'Relay Auto' },
         { turnMessageIds: [messageId] },
       ),
     ).rejects.toThrow(/was not typed by the owner/);
@@ -158,12 +141,12 @@ describe('the owner names a model that is not in 常用模型', () => {
   });
 
   test('a message outside the current turn cannot add a model', async () => {
-    enableDoubaoAuto();
-    const messageId = ownerMessage('用豆包 Auto 跑一个任务', nowMs());
+    enableRelayAuto();
+    const messageId = ownerMessage('用 Relay Auto 跑一个任务', nowMs());
     await expect(
       relay(
         'settings',
-        { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: '豆包 Auto' },
+        { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: 'Relay Auto' },
         { turnMessageIds: [] },
       ),
     ).rejects.toThrow(/did not start this turn/);
@@ -171,12 +154,12 @@ describe('the owner names a model that is not in 常用模型', () => {
   });
 
   test('a negated or hypothetical mention asks instead of adding', async () => {
-    enableDoubaoAuto();
-    const messageId = ownerMessage('别用豆包 Auto，还是用 Devin', nowMs());
+    enableRelayAuto();
+    const messageId = ownerMessage('别用 Relay Auto，还是用 Devin', nowMs());
     await expect(
       relay(
         'settings',
-        { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: '豆包 Auto' },
+        { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: 'Relay Auto' },
         { turnMessageIds: [messageId] },
       ),
     ).rejects.toThrow(/do not plainly ask/);
@@ -184,12 +167,17 @@ describe('the owner names a model that is not in 常用模型', () => {
   });
 
   test('a quote that is not an exact part of the message is refused', async () => {
-    enableDoubaoAuto();
-    const messageId = ownerMessage('用豆包 Auto 跑一个任务', nowMs());
+    enableRelayAuto();
+    const messageId = ownerMessage('用 Relay Auto 跑一个任务', nowMs());
     await expect(
       relay(
         'settings',
-        { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: '用豆包 Auto 建个报表' },
+        {
+          operation: 'addFavoriteModel',
+          model: 'Auto',
+          messageId,
+          quote: '用 Relay Auto 建个报表',
+        },
         { turnMessageIds: [messageId] },
       ),
     ).rejects.toThrow(/not an exact part of message/);
@@ -198,10 +186,10 @@ describe('the owner names a model that is not in 常用模型', () => {
 
 describe('a model the owner did not name goes through the approval card', () => {
   test('an unnamed model asks first, and only a page click on the card adds it', async () => {
-    enableDoubaoAuto();
+    enableRelayAuto();
     const proposed = (await relay('settings', {
       operation: 'addFavoriteModel',
-      model: 'doubao/auto',
+      model: 'relay/auto',
     })) as { status: string; proposalId: string };
     expect(proposed.status).toBe('pending');
     expect(frequentModels()).toEqual(['devin/swe-2-1']);
@@ -212,14 +200,14 @@ describe('a model the owner did not name goes through the approval card', () => 
   });
 
   test('a same-origin card click adds the model once and closes the proposal', async () => {
-    enableDoubaoAuto();
+    enableRelayAuto();
     const proposed = (await relay('settings', {
       operation: 'addFavoriteModel',
       model: 'Auto',
     })) as { proposalId: string };
     const answered = await answerCard(proposed.proposalId, '批准执行');
     expect(answered.status).toBe(200);
-    expect(frequentModels()).toEqual(['devin/swe-2-1', 'doubao/auto']);
+    expect(frequentModels()).toEqual(['devin/swe-2-1', 'relay/auto']);
     expect(pendingProposal(proposed.proposalId).status).toBe('executed');
     const again = (await relay('settings', {
       operation: 'addFavoriteModel',
@@ -227,11 +215,11 @@ describe('a model the owner did not name goes through the approval card', () => 
     })) as { status?: string; added?: boolean; proposalId?: string };
     expect(again).toMatchObject({ added: false });
     expect(again.proposalId).toBeUndefined();
-    expect(frequentModels()).toEqual(['devin/swe-2-1', 'doubao/auto']);
+    expect(frequentModels()).toEqual(['devin/swe-2-1', 'relay/auto']);
   });
 
   test('the generic proposal-answer route and a non-page card click cannot approve it', async () => {
-    enableDoubaoAuto();
+    enableRelayAuto();
     const proposed = (await relay('settings', {
       operation: 'addFavoriteModel',
       model: 'Auto',
@@ -252,7 +240,7 @@ describe('a model the owner did not name goes through the approval card', () => 
   });
 
   test('an expired card adds nothing', async () => {
-    enableDoubaoAuto();
+    enableRelayAuto();
     const proposed = (await relay('settings', {
       operation: 'addFavoriteModel',
       model: 'Auto',
@@ -268,30 +256,30 @@ describe('a model the owner did not name goes through the approval card', () => 
   });
 
   test('the approval wake names the model and tells the Coordinator to continue', async () => {
-    enableDoubaoAuto();
+    enableRelayAuto();
     const proposed = (await relay('settings', {
       operation: 'addFavoriteModel',
       model: 'Auto',
     })) as { proposalId: string };
     await answerCard(proposed.proposalId, '批准执行');
     const prompts = H.s.db.select({ prompt: stepTable.prompt }).from(stepTable).all();
-    expect(prompts.some((row) => (row.prompt ?? '').includes('doubao/auto 加进常用模型'))).toBe(
+    expect(prompts.some((row) => (row.prompt ?? '').includes('relay/auto 加进常用模型'))).toBe(
       true,
     );
   });
 
   test('a queued task keeps its model after that model leaves the list', async () => {
-    const machineId = enableDoubaoAuto();
-    frequent({ provider: 'devin', modelId: 'swe-2-1' }, { provider: 'doubao', modelId: 'auto' });
+    const machineId = enableRelayAuto();
+    frequent({ provider: 'devin', modelId: 'swe-2-1' }, { provider: 'relay', modelId: 'auto' });
     const created = (await relay('create_todo', {
-      ...ownerTodo('在 Mac mini 上用豆包 Auto 跑一个只读任务'),
+      ...ownerTodo('在 Mac mini 上用 Relay Auto 跑一个只读任务'),
       machine: machineId,
-      model: 'doubao/auto',
+      model: 'relay/auto',
     })) as { id: string };
     frequent({ provider: 'devin', modelId: 'swe-2-1' });
     expect(
       H.s.db.select().from(todoTable).where(eq(todoTable.id, created.id)).get()?.request?.model,
-    ).toEqual({ provider: 'doubao', modelId: 'auto', thinkingLevel: null });
+    ).toEqual({ provider: 'relay', modelId: 'auto', thinkingLevel: null });
   });
 
   test('a disabled model is refused before any card exists', async () => {
@@ -307,7 +295,7 @@ describe('a model the owner did not name goes through the approval card', () => 
 describe('the settings operation is narrow and idempotent', () => {
   test('an ambiguous display name lists the candidates and changes nothing', async () => {
     provider('alpha', { id: 'auto', name: 'Auto' });
-    enableDoubaoAuto();
+    enableRelayAuto();
     await expect(
       relay('settings', { operation: 'addFavoriteModel', model: 'Auto' }),
     ).rejects.toThrow(/matches 2 models/);
@@ -315,42 +303,42 @@ describe('the settings operation is narrow and idempotent', () => {
   });
 
   test('adding a model that is already listed is a no-op', async () => {
-    enableDoubaoAuto();
-    const messageId = ownerMessage('再用一次豆包 Auto', nowMs());
+    enableRelayAuto();
+    const messageId = ownerMessage('再用一次 Relay Auto', nowMs());
     await relay(
       'settings',
-      { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: '豆包 Auto' },
+      { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: 'Relay Auto' },
       { turnMessageIds: [messageId] },
     );
-    const secondMessage = ownerMessage('再用豆包 Auto', nowMs());
+    const secondMessage = ownerMessage('再用 Relay Auto', nowMs());
     const second = (await relay(
       'settings',
       {
         operation: 'addFavoriteModel',
         model: 'Auto',
         messageId: secondMessage,
-        quote: '豆包 Auto',
+        quote: 'Relay Auto',
       },
       { turnMessageIds: [secondMessage] },
     )) as { added: boolean };
     expect(second.added).toBe(false);
-    expect(frequentModels()).toEqual(['devin/swe-2-1', 'doubao/auto']);
+    expect(frequentModels()).toEqual(['devin/swe-2-1', 'relay/auto']);
   });
 
   test('the list keeps its order and unrelated entries', async () => {
-    enableDoubaoAuto();
+    enableRelayAuto();
     provider('stub-gw', { id: 'fast-model', name: 'Fast' });
     frequent(
       { provider: 'stub-gw', modelId: 'fast-model' },
       { provider: 'devin', modelId: 'swe-2-1' },
     );
-    const messageId = ownerMessage('用豆包 Auto', nowMs());
+    const messageId = ownerMessage('用 Relay Auto', nowMs());
     await relay(
       'settings',
-      { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: '豆包 Auto' },
+      { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: 'Relay Auto' },
       { turnMessageIds: [messageId] },
     );
-    expect(frequentModels()).toEqual(['stub-gw/fast-model', 'devin/swe-2-1', 'doubao/auto']);
+    expect(frequentModels()).toEqual(['stub-gw/fast-model', 'devin/swe-2-1', 'relay/auto']);
   });
 
   test('an unknown operation is refused', async () => {
@@ -360,20 +348,20 @@ describe('the settings operation is narrow and idempotent', () => {
   });
 
   test('an expressly named model appends against an empty list', async () => {
-    enableDoubaoAuto();
+    enableRelayAuto();
     frequent();
-    const messageId = ownerMessage('用豆包 Auto 跑一个只读任务', nowMs());
+    const messageId = ownerMessage('用 Relay Auto 跑一个只读任务', nowMs());
     const added = (await relay(
       'settings',
-      { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: '豆包 Auto' },
+      { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: 'Relay Auto' },
       { turnMessageIds: [messageId] },
     )) as { added: boolean };
     expect(added.added).toBe(true);
-    expect(frequentModels()).toEqual(['doubao/auto']);
+    expect(frequentModels()).toEqual(['relay/auto']);
   });
 
   test('a stored list that cannot be parsed is never overwritten', async () => {
-    enableDoubaoAuto();
+    enableRelayAuto();
     H.s.db
       .insert(teamTopModels)
       .values({ teamId: H.teamId, models: 'not json', updatedAt: nowMs() })
@@ -382,11 +370,11 @@ describe('the settings operation is narrow and idempotent', () => {
         set: { models: 'not json', updatedAt: nowMs() },
       })
       .run();
-    const messageId = ownerMessage('用豆包 Auto 跑一个只读任务', nowMs());
+    const messageId = ownerMessage('用 Relay Auto 跑一个只读任务', nowMs());
     await expect(
       relay(
         'settings',
-        { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: '豆包 Auto' },
+        { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: 'Relay Auto' },
         { turnMessageIds: [messageId] },
       ),
     ).rejects.toThrow(/损坏/);
@@ -400,13 +388,13 @@ describe('the settings operation is narrow and idempotent', () => {
   });
 
   test('a Settings save from a stale list is refused instead of overwriting the chat append', async () => {
-    enableDoubaoAuto();
+    enableRelayAuto();
     const loaded = (await H.s.app.request(`/api/teams/${H.teamId}/top-models`)) as Response;
     const { updatedAt } = (await loaded.json()) as { updatedAt: number | null };
-    const messageId = ownerMessage('用豆包 Auto 跑一个只读任务', nowMs());
+    const messageId = ownerMessage('用 Relay Auto 跑一个只读任务', nowMs());
     await relay(
       'settings',
-      { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: '豆包 Auto' },
+      { operation: 'addFavoriteModel', model: 'Auto', messageId, quote: 'Relay Auto' },
       { turnMessageIds: [messageId] },
     );
     const stale = await H.s.app.request(`/api/teams/${H.teamId}/top-models`, {
@@ -418,13 +406,13 @@ describe('the settings operation is narrow and idempotent', () => {
       }),
     });
     expect(stale.status).toBe(409);
-    expect(frequentModels()).toEqual(['devin/swe-2-1', 'doubao/auto']);
+    expect(frequentModels()).toEqual(['devin/swe-2-1', 'relay/auto']);
   });
 });
 
 describe('an owner message that only mentions the model does not grant an add', () => {
   test('a statement or a longer word containing the id asks instead of adding', async () => {
-    enableDoubaoAuto();
+    enableRelayAuto();
     provider('stub-automation', { id: 'automation', name: 'Automation' });
     const statement = ownerMessage('Automation 太慢了', nowMs());
     await expect(
@@ -452,11 +440,11 @@ describe('an owner message that only mentions the model does not grant an add', 
         { turnMessageIds: [longer] },
       ),
     ).rejects.toThrow(/do not plainly ask/);
-    const opinion = ownerMessage('豆包 Auto 就是慢', nowMs());
+    const opinion = ownerMessage('Relay Auto 就是慢', nowMs());
     await expect(
       relay(
         'settings',
-        { operation: 'addFavoriteModel', model: 'Auto', messageId: opinion, quote: '豆包 Auto' },
+        { operation: 'addFavoriteModel', model: 'Auto', messageId: opinion, quote: 'Relay Auto' },
         { turnMessageIds: [opinion] },
       ),
     ).rejects.toThrow(/do not plainly ask/);
@@ -472,11 +460,11 @@ describe('an owner message that only mentions the model does not grant an add', 
   });
 
   test('switching to the named model in the owner words is permission', async () => {
-    enableDoubaoAuto();
-    const switchTo = ownerMessage('换成豆包 Auto 跑这个只读任务', nowMs());
+    enableRelayAuto();
+    const switchTo = ownerMessage('换成 Relay Auto 跑这个只读任务', nowMs());
     const added = (await relay(
       'settings',
-      { operation: 'addFavoriteModel', model: 'Auto', messageId: switchTo, quote: '豆包 Auto' },
+      { operation: 'addFavoriteModel', model: 'Auto', messageId: switchTo, quote: 'Relay Auto' },
       { turnMessageIds: [switchTo] },
     )) as { added: boolean };
     expect(added.added).toBe(true);
@@ -489,7 +477,7 @@ describe('the chat ingress marks only text the owner typed in their own window',
       const res = await H.s.app.request(`/api/conversations/${H.threadId}/messages`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...headers },
-        body: JSON.stringify({ content: '用豆包 Auto 跑一个只读任务' }),
+        body: JSON.stringify({ content: '用 Relay Auto 跑一个只读任务' }),
       });
       return (await res.json()) as { message: { id: string } };
     };
@@ -502,7 +490,7 @@ describe('the chat ingress marks only text the owner typed in their own window',
     const created = await H.s.app.request(`/api/teams/${H.teamId}/chief/threads`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
-      body: JSON.stringify({ content: '用豆包 Auto 跑一个只读任务' }),
+      body: JSON.stringify({ content: '用 Relay Auto 跑一个只读任务' }),
     });
     expect(created.status).toBe(201);
     const threadMessage = (await created.json()) as {
@@ -530,7 +518,7 @@ describe('the chat ingress marks only text the owner typed in their own window',
           authorization: `Bearer ${token}`,
           'sec-fetch-site': 'same-origin',
         },
-        body: JSON.stringify({ content: '用豆包 Auto 跑一个只读任务' }),
+        body: JSON.stringify({ content: '用 Relay Auto 跑一个只读任务' }),
       });
       expect(created.status, await created.clone().text()).toBe(201);
       const body = (await created.json()) as { message: { id: string } };

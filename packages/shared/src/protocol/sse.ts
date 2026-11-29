@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { agentTodoSchema } from '../agent-todo.js';
-import { doubaoLoginStatusSchema } from '../doubao-subscription.js';
 import { buildRecordSchema } from '../records/build.js';
 import { recordId } from '../records/common.js';
 import { transcriptRowSchema } from '../records/message.js';
@@ -88,15 +87,6 @@ export const projectUpdatedEventSchema = z.object({
 });
 export type ProjectUpdatedEvent = z.infer<typeof projectUpdatedEventSchema>;
 
-export const doubaoLoginEventSchema = z.object({
-  type: z.literal('doubao.login'),
-  machineId: recordId,
-  loginId: z.string(),
-  status: doubaoLoginStatusSchema,
-  revision: z.number().int().nonnegative(),
-});
-export type DoubaoLoginEvent = z.infer<typeof doubaoLoginEventSchema>;
-
 export const conversationMessageEventSchema = z.object({
   type: z.literal('message'),
   conversationId: recordId.optional(),
@@ -178,7 +168,6 @@ export const teamStreamEventSchema = z.discriminatedUnion('type', [
   notificationEventSchema,
   computerStateEventSchema,
   chiefUpdatedEventSchema,
-  doubaoLoginEventSchema,
   streamHelloEventSchema,
   conversationEnvelopeEventSchema,
 ]);

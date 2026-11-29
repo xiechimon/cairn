@@ -1,67 +1,6 @@
 import type { UiText } from './types.js';
 
 export const UI_DAEMON = {
-  'daemon.doubao.qr_expired': {
-    zh: '登录二维码已过期，请刷新后重新扫码。',
-    en: 'The login QR code expired; refresh and scan again.',
-  },
-  'daemon.doubao.keychain_locked': {
-    zh: '本机钥匙串已锁定或不可访问，请在这台电脑解锁登录钥匙串后重试。',
-    en: 'The keychain on this computer is locked or unavailable; unlock the login keychain on this computer and retry.',
-  },
-  'daemon.doubao.cancelled': {
-    zh: '已在手机上取消本次登录。',
-    en: 'This sign-in was cancelled on the phone.',
-  },
-  'daemon.doubao.account_restricted': {
-    zh: '当前账号受限或需要额外验证，暂不支持用于 CLI 登录，请更换账号重试。',
-    en: 'This account is restricted or needs extra verification, so it cannot be used for CLI sign-in; use another account and retry.',
-  },
-  'daemon.doubao.logout_timeout': {
-    zh: '退出当前豆包账号超时，请重试。',
-    en: 'Timed out signing out of the current Doubao account; retry.',
-  },
-  'daemon.doubao.logout_failed_exit': {
-    zh: '退出当前豆包账号失败（exit {code}）。',
-    en: 'Failed to sign out of the current Doubao account (exit {code}).',
-  },
-  'daemon.doubao.unsupported_platform': {
-    zh: '当前平台（{platform}/{arch}）暂不支持豆包 CLI。',
-    en: 'The Doubao CLI is not supported on this platform ({platform}/{arch}).',
-  },
-  'daemon.doubao.install_failed': {
-    zh: '无法下载或校验豆包 CLI 运行时，请检查网络连接后重试。',
-    en: 'Could not download or verify the Doubao CLI runtime; check the network connection and retry.',
-  },
-  'daemon.doubao.logout_failed': {
-    zh: '退出当前豆包账号失败，请重试。',
-    en: 'Failed to sign out of the current Doubao account; retry.',
-  },
-  'daemon.doubao.login_spawn_failed': {
-    zh: '无法启动豆包登录进程，请重试。',
-    en: 'Could not start the Doubao sign-in process; retry.',
-  },
-  'daemon.doubao.qr_invalid': {
-    zh: '登录二维码图片无效或体积过大。',
-    en: 'The login QR image is invalid or too large.',
-  },
-  'daemon.doubao.verify_failed': {
-    zh: '登录已完成但本机验证未通过，请重试。',
-    en: 'Sign-in finished but local verification did not pass; retry.',
-  },
-  'daemon.doubao.verify_status_failed': {
-    zh: '无法验证登录状态，请重试。',
-    en: 'Could not verify the sign-in status; retry.',
-  },
-
-  'daemon.acp.runtime_missing': {
-    zh: '未找到豆包 CLI 运行时，请在 Cairn 中重新触发豆包扫码登录以自动安装。',
-    en: 'Could not find the Doubao CLI runtime. Start Doubao QR sign-in in Cairn again to install it automatically.',
-  },
-  'daemon.acp.not_logged_in': {
-    zh: '豆包未登录或登录已失效，请在 Cairn 中重新扫码登录。 {detail}',
-    en: 'Doubao is not signed in or the sign-in expired. Scan the QR code in Cairn again. {detail}',
-  },
   'daemon.acp.workspace_busy': {
     zh: '另一个对话仍在使用这个工作区，等了 {seconds} 秒也没结束。等它结束后再发一次这条消息。',
     en: 'Another conversation is still using this workspace and did not finish within {seconds} seconds. Send this message again after it ends.',
@@ -111,10 +50,6 @@ export const UI_DAEMON = {
   'daemon.preflight.antigravity_missing': {
     zh: '团队暂无可用的 Antigravity 订阅：请在桌面端登录本机 agy，或在「我的订阅」中填入 GEMINI_API_KEY 后重试。',
     en: 'The team has no available Antigravity subscription: sign in to agy on this desktop, or add GEMINI_API_KEY under "My subscriptions" and retry.',
-  },
-  'daemon.preflight.doubao_missing': {
-    zh: '团队暂无可用的豆包订阅或当前电脑尚未扫码登录：请在「设置 → 模型」添加豆包订阅，或在当前任务卡片中用豆包 App 扫码登录后重试。',
-    en: 'The team has no available Doubao subscription, or this computer is not signed in by QR code: add a Doubao subscription in Settings → Models, or scan the QR code with the Doubao app on the task card and retry.',
   },
   'daemon.preflight.missing_tools': {
     zh: 'Agent 未获「{tools}」授权（Agent 详情页权限 tab），合并步拒绝执行',

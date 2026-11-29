@@ -426,12 +426,12 @@ describe('ACP spike with a real scripted stdio child', () => {
     await expect(adapter(scenario).createSession(opts)).rejects.toThrow();
   });
 
-  test('runs the session model a doubao adapter reports when it advertises no model option', async () => {
+  test('runs the session model an adapter reports when it advertises no model option', async () => {
     const onModelFallback = vi.fn();
     const backend = createAcpBackend({
-      harness: 'doubao',
+      harness: 'claude-code',
       command: process.execPath,
-      args: [fixture, 'doubao-no-model'],
+      args: [fixture, 'reported-model'],
       usageEvents: true,
       initializeTimeoutMs: 3_000,
       onModelFallback,
@@ -448,12 +448,12 @@ describe('ACP spike with a real scripted stdio child', () => {
     });
   });
 
-  test('runs the requested model when a doubao adapter reports no model either', async () => {
+  test('runs the requested model when an adapter reports no model either', async () => {
     const onModelFallback = vi.fn();
     const backend = createAcpBackend({
-      harness: 'doubao',
+      harness: 'claude-code',
       command: process.execPath,
-      args: [fixture, 'doubao-no-model-blind'],
+      args: [fixture, 'reported-model-blind'],
       usageEvents: true,
       initializeTimeoutMs: 3_000,
       onModelFallback,

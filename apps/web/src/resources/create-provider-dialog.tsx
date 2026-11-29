@@ -14,7 +14,6 @@ import {
 } from '@cairn/shared';
 import { ArrowLeft, Search } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { DoubaoMark } from '../components/brand-marks.js';
 import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { InfoTip } from '../components/info-tip.js';
@@ -265,7 +264,6 @@ interface CreateProviderDialogProps {
   onPickClaudeSubscription?: () => void;
   onPickDevinSubscription?: () => void;
   onPickAntigravitySubscription?: () => void;
-  onPickDoubaoSubscription?: () => void;
   onXaiSignIn?: () => void;
   onCodexSignIn?: () => void;
   signIn?: SignInParts | null;
@@ -288,7 +286,6 @@ export function CreateProviderDialog({
   onPickClaudeSubscription,
   onPickDevinSubscription,
   onPickAntigravitySubscription,
-  onPickDoubaoSubscription,
   onXaiSignIn,
   onCodexSignIn,
   signIn = null,
@@ -534,12 +531,7 @@ export function CreateProviderDialog({
               group === '订阅' &&
               onPickAntigravitySubscription !== undefined &&
               matchesQuery(t('Antigravity 订阅').toLowerCase(), query);
-            const doubaoRow =
-              group === '订阅' &&
-              onPickDoubaoSubscription !== undefined &&
-              matchesQuery(t('豆包订阅').toLowerCase(), query);
-            if (groupRows.length === 0 && !claudeRow && !devinRow && !antigravityRow && !doubaoRow)
-              return null;
+            if (groupRows.length === 0 && !claudeRow && !devinRow && !antigravityRow) return null;
             return (
               <fieldset key={group} className={PICKER_GROUP_CLS}>
                 <GroupLegend group={group} inline={inline} />
@@ -580,19 +572,6 @@ export function CreateProviderDialog({
                       <MonoMark mark={LOBEHUB_MONO.antigravity} />
                     </span>
                     <span className="min-w-0 truncate">{t('Antigravity 订阅')}</span>
-                  </Button>
-                )}
-                {doubaoRow && (
-                  <Button
-                    variant="ghost"
-                    data-preset-id="doubao-subscription"
-                    className={PICKER_ROW_CLS}
-                    onClick={onPickDoubaoSubscription}
-                  >
-                    <span aria-hidden className={PICKER_TILE_CLS}>
-                      <DoubaoMark width={14} height={14} />
-                    </span>
-                    <span className="min-w-0 truncate">{t('豆包订阅')}</span>
                   </Button>
                 )}
                 {groupRows.map((row) => (

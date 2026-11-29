@@ -264,10 +264,6 @@ export class MachineWakeHub {
     }
   }
 
-  pushDoubaoVerify(machineId: string, checkId: string): boolean {
-    return this.sendToMachine(machineId, { type: 'doubao.verify', checkId });
-  }
-
   sendToMachine(machineId: string, ev: MachineStreamEvent): boolean {
     const entry = this.streamsByMachine.get(machineId);
     if (!entry) return false;

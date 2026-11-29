@@ -10,7 +10,6 @@ export const UI_MISC = {
     en: '{count} signed-in computers',
   },
 
-  'misc.provider.doubao': { zh: '豆包', en: 'Doubao' },
   'misc.default_project.research': { zh: '调研', en: 'Research' },
   'misc.provider.other': { zh: '模型服务商', en: 'the model provider' },
 

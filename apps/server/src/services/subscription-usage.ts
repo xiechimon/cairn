@@ -14,8 +14,7 @@ export function subscriptionUsageStats(
   column:
     | typeof stepSubscription.claudeSubscriptionId
     | typeof stepSubscription.devinSubscriptionId
-    | typeof stepSubscription.antigravitySubscriptionId
-    | typeof step.doubaoSubscriptionId,
+    | typeof stepSubscription.antigravitySubscriptionId,
   ids: readonly string[],
   since: number,
 ): Map<string, SubscriptionUsage> {

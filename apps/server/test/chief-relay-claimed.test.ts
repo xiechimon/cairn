@@ -137,9 +137,9 @@ describe('Coordinator tool relay runs only for the machine holding a claimed tur
         teamId: s.team.id,
         createdBy: s.svc.user.id,
         body: {
-          providerId: 'stub-doubao',
-          label: 'Doubao',
-          baseUrl: 'http://127.0.0.1:9/doubao',
+          providerId: 'stub-relay',
+          label: 'Relay',
+          baseUrl: 'http://127.0.0.1:9/relay',
           api: 'openai-completions',
           models: [{ id: 'auto', name: 'Auto' }],
         },
@@ -171,7 +171,7 @@ describe('Coordinator tool relay runs only for the machine holding a claimed tur
     });
     expect(response.status).toBe(200);
     expect(readTopModels(s.db, s.team.id).models).toContainEqual(
-      expect.objectContaining({ provider: 'stub-doubao', modelId: 'auto' }),
+      expect.objectContaining({ provider: 'stub-relay', modelId: 'auto' }),
     );
   });
 

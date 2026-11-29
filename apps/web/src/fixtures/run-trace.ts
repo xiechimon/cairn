@@ -342,7 +342,7 @@ const model = (
   kind: 'model',
   id,
   at: R + start,
-  model: 'doubao-seed-2.0-pro',
+  model: 'gemini-4-carbon',
   usage: { input, output, cacheRead, cacheWrite: 0 },
   startedAt: R + start,
   endedAt: R + end,
@@ -378,7 +378,7 @@ const busyItems: RunTraceItem[] = [
     kind: 'user',
     id: 'user-turn-r',
     at: R,
-    text: '用豆包订阅的模型建个任务：读 README 并概括项目',
+    text: '用 Antigravity 订阅的模型建个任务：读 README 并概括项目',
   },
   model('model-r-1', 0.3 * SEC, 2.6 * SEC, 9_800, 140, 8_200),
   busyTool(
@@ -434,14 +434,18 @@ const busyItems: RunTraceItem[] = [
   thought(
     'think-r-3',
     33.1 * SEC,
-    'The user\'s request "豆包订阅的模型" likely means using the subscription model, so I should ask before changing settings.',
+    'The user\'s request "Antigravity 订阅的模型" likely means using the subscription model, so I should ask before changing settings.',
   ),
   busyTool(
     'call-r-ask',
     33.2 * SEC,
     52.3 * SEC,
     'ask_user',
-    { questions: [{ header: '豆包模型', question: '要把豆包 Auto 加进常用模型再建任务吗？' }] },
+    {
+      questions: [
+        { header: 'Antigravity 模型', question: '要把 Gemini 4 Carbon 加进常用模型再建任务吗？' },
+      ],
+    },
     { answer: '先别加，用 Auto 试试' },
   ),
   model('model-r-6', 52.4 * SEC, 55.0 * SEC, 13_400, 150, 12_900),
@@ -464,20 +468,20 @@ const busyItems: RunTraceItem[] = [
     kind: 'reply',
     id: 'msg-r-reply',
     at: R + 61.6 * SEC,
-    text: '任务还没建成：服务器拒绝使用豆包 Auto，因为它不在你的“常用模型”里；目前常用模型只有 devin/swe-2-1-medium。把豆包 Auto 加进设置里的常用模型后，我再建一次。',
+    text: '任务还没建成：服务器拒绝使用 Gemini 4 Carbon，因为它不在你的“常用模型”里；目前常用模型只有 devin/swe-2-1-medium。把 Gemini 4 Carbon 加进设置里的常用模型后，我再建一次。',
   },
 ];
 
 const busyTrace: RunTrace = {
   kind: 'coordinator',
   id: 'turn-r',
-  title: '用豆包订阅的模型建个任务：读 README 并概括项目',
+  title: '用 Antigravity 订阅的模型建个任务：读 README 并概括项目',
   threadId: BUSY_THREAD,
   todoId: null,
   status: 'done',
   startedAt: R,
   finishedAt: R + 61.6 * SEC,
-  models: ['doubao-seed-2.0-pro'],
+  models: ['gemini-4-carbon'],
   usage: { input: 84_800, output: 1_980, cacheRead: 79_100, cacheWrite: 0 },
   failure: null,
   items: busyItems,
@@ -530,7 +534,7 @@ const busyRuns: RunListRow[] = [
   busyTurn({
     id: 'turn-r5',
     at: R + 2 * 60_000,
-    firstLine: '好了，豆包 Auto 已加进常用模型，再建一次',
+    firstLine: '好了，Gemini 4 Carbon 已加进常用模型，再建一次',
     toolCount: 6,
     durationMs: 52_400,
   }),

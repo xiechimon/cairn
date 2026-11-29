@@ -8,10 +8,10 @@ import {
 } from '../src/ask-park.js';
 
 describe('ask park budget against runtime tool timeouts', () => {
-  test('doubao parks before its measured 60s tool-call timeout', () => {
-    const park = askParkMsForRuntime('doubao');
-    expect(ACP_TOOL_CALL_TIMEOUT_MS.doubao).toBe(60_000);
-    expect(park + ASK_PARK_MARGIN_MS).toBeLessThanOrEqual(ACP_TOOL_CALL_TIMEOUT_MS.doubao ?? 0);
+  test('devin parks before its measured 60s tool-call timeout', () => {
+    const park = askParkMsForRuntime('devin');
+    expect(ACP_TOOL_CALL_TIMEOUT_MS.devin).toBe(60_000);
+    expect(park + ASK_PARK_MARGIN_MS).toBeLessThanOrEqual(ACP_TOOL_CALL_TIMEOUT_MS.devin ?? 0);
   });
 
   test('devin is held to the same conservative budget until a larger limit is measured', () => {
@@ -32,13 +32,11 @@ describe('ask park budget against runtime tool timeouts', () => {
 });
 
 describe('ACP tool-call budget used for deferred handoff', () => {
-  test('doubao and devin leave a 10s margin below a 60s tool call', () => {
-    expect(acpToolCallBudgetMs('doubao')).toBe(50_000);
+  test('devin leaves a 10s margin below a 60s tool call', () => {
     expect(acpToolCallBudgetMs('devin')).toBe(50_000);
   });
 
   test('the handoff budget stays above the ask card park so a parked card keeps its turn', () => {
-    expect(acpToolCallBudgetMs('doubao') ?? 0).toBeGreaterThan(askParkMsForRuntime('doubao'));
     expect(acpToolCallBudgetMs('devin') ?? 0).toBeGreaterThan(askParkMsForRuntime('devin'));
   });
 

@@ -10,7 +10,6 @@ import { compactionSummaryText } from '../../src/coordinator/runtime/compaction.
 import {
   chiefMessage,
   chiefThread,
-  doubaoSubscription,
   memoryConsolidation,
   project,
   provider,
@@ -34,12 +33,25 @@ import {
 } from '../../src/services/memory.js';
 import { executeMemoryDocumentTool } from '../../src/services/memory-documents.js';
 import { coordinatorMemoryOwner } from '../../src/services/routing-rules.js';
-import { insertMachine, postProject, req } from '../helpers.js';
+import { insertDevinSubscription, insertMachine, postProject, req } from '../helpers.js';
 import { boot, type World, world } from './runner-world.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const CONSOLIDATION_CALL = "one scope's long-term memory";
+
+function devinRunner(w: World, name: string): string {
+  insertDevinSubscription(w.s);
+  return insertMachine(w.s, {
+    name,
+    capabilities: {
+      mcpServers: [],
+      skills: [],
+      executor: 'host',
+      devin: { installed: true, models: [{ id: 'swe-2-1-medium', name: 'SWE-2.1' }] },
+    },
+  });
+}
 
 function owner(w: World): string {
   const agentId = coordinatorMemoryOwner(w.s.db, w.teamId);
@@ -569,7 +581,7 @@ describe('memory consolidation', () => {
       .insert(stepQuota)
       .values({
         stepId: 'estimate-step',
-        ranModel: { provider: 'doubao', modelId: 'person-deepseek-v4-1-flash-261017' },
+        ranModel: { provider: 'devin', modelId: 'swe-2-1-medium' },
       })
       .run();
     for (const index of [1, 2])
@@ -583,114 +595,45 @@ describe('memory consolidation', () => {
           createdAt: Date.now() + index,
         })
         .run();
-    expect(rotatesPastCompaction(w.s.db, w.threadId, 'doubao')).toBe(true);
+    expect(rotatesPastCompaction(w.s.db, w.threadId, 'devin')).toBe(true);
   });
 
   it('resolves the background model from a subscription when no provider row exists', async () => {
     const w = await world('记住：发布在周四。');
-    const machineId = insertMachine(w.s, {
-      name: 'doubao-runner',
-      capabilities: {
-        doubao: {
-          installed: true,
-          authenticated: true,
-          platformSupported: true,
-          models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }],
-        },
-      } as never,
-    });
+    devinRunner(w, 'devin-runner');
     w.s.db.delete(provider).where(eq(provider.teamId, w.teamId)).run();
     w.s.db.delete(routingRule).where(eq(routingRule.teamId, w.teamId)).run();
-    w.s.db
-      .insert(doubaoSubscription)
-      .values({
-        id: 'doubao-wP4',
-        teamId: w.teamId,
-        label: 'Doubao',
-        runnerId: machineId,
-        enabledAt: Date.now(),
-        models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }] as never,
-        lastCheck: null,
-        createdAt: Date.now(),
-      })
-      .run();
     expect(backgroundModelRoute({ db: w.s.db, box: w.s.secretBox }, w.teamId, null)).toEqual({
       kind: 'turn',
-      provider: 'doubao',
-      modelId: 'person-deepseek-v4-1-flash-261017',
+      provider: 'devin',
+      modelId: 'swe-2-1-medium',
     });
   });
 
   it('prefers the connected Coordinator subscription over an HTTP default', async () => {
     const w = await world('记住：发布在周四。');
-    const machineId = insertMachine(w.s, {
-      name: 'doubao-chat-runner',
-      capabilities: {
-        doubao: {
-          installed: true,
-          authenticated: true,
-          platformSupported: true,
-          models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }],
-        },
-      } as never,
-    });
+    devinRunner(w, 'devin-chat-runner');
     w.s.db
       .update(routingRule)
-      .set({ provider: 'doubao', modelId: 'person-deepseek-v4-1-flash-261017' })
+      .set({ provider: 'devin', modelId: 'swe-2-1-medium' })
       .where(eq(routingRule.teamId, w.teamId))
-      .run();
-    w.s.db
-      .insert(doubaoSubscription)
-      .values({
-        id: 'doubao-chat-wP4',
-        teamId: w.teamId,
-        label: 'Doubao',
-        runnerId: machineId,
-        enabledAt: Date.now(),
-        models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }] as never,
-        lastCheck: null,
-        createdAt: Date.now(),
-      })
       .run();
     expect(backgroundModelRoute({ db: w.s.db, box: w.s.secretBox }, w.teamId, null)).toEqual({
       kind: 'turn',
-      provider: 'doubao',
-      modelId: 'person-deepseek-v4-1-flash-261017',
+      provider: 'devin',
+      modelId: 'swe-2-1-medium',
     });
   });
 
   it("routes a project's pass to the Coordinator that serves that project", async () => {
     const w = await world('记住：发布在周四。');
-    const machineId = insertMachine(w.s, {
-      name: 'doubao-project-runner',
-      capabilities: {
-        doubao: {
-          installed: true,
-          authenticated: true,
-          platformSupported: true,
-          models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }],
-        },
-      } as never,
-    });
-    w.s.db
-      .insert(doubaoSubscription)
-      .values({
-        id: 'doubao-project-wP4',
-        teamId: w.teamId,
-        label: 'Doubao',
-        runnerId: machineId,
-        enabledAt: Date.now(),
-        models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }] as never,
-        lastCheck: null,
-        createdAt: Date.now(),
-      })
-      .run();
+    devinRunner(w, 'devin-project-runner');
     const projectId = await postProject(w.s.app, 'project-scope-wP4');
     const patched = await req(w.s.app, 'PATCH', `/api/projects/${projectId}`, {
       modelOverrides: {
         coordinator: {
-          provider: 'doubao',
-          modelId: 'person-deepseek-v4-1-flash-261017',
+          provider: 'devin',
+          modelId: 'swe-2-1-medium',
           thinkingLevel: null,
         },
       },
@@ -698,43 +641,20 @@ describe('memory consolidation', () => {
     expect(patched.status).toBe(200);
     expect(backgroundModelRoute({ db: w.s.db, box: w.s.secretBox }, w.teamId, projectId)).toEqual({
       kind: 'turn',
-      provider: 'doubao',
-      modelId: 'person-deepseek-v4-1-flash-261017',
+      provider: 'devin',
+      modelId: 'swe-2-1-medium',
     });
   });
 
   it("runs a project's pass on the runtime that serves that project", async () => {
     const w = await world('记住：发布在周四。');
-    const machineId = insertMachine(w.s, {
-      name: 'doubao-pass-runner',
-      capabilities: {
-        doubao: {
-          installed: true,
-          authenticated: true,
-          platformSupported: true,
-          models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }],
-        },
-      } as never,
-    });
-    w.s.db
-      .insert(doubaoSubscription)
-      .values({
-        id: 'doubao-pass-wP4',
-        teamId: w.teamId,
-        label: 'Doubao',
-        runnerId: machineId,
-        enabledAt: Date.now(),
-        models: [{ id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1 Flash' }] as never,
-        lastCheck: null,
-        createdAt: Date.now(),
-      })
-      .run();
+    const machineId = devinRunner(w, 'devin-pass-runner');
     const projectId = await postProject(w.s.app, 'pass-runtime-wP4');
     const patched = await req(w.s.app, 'PATCH', `/api/projects/${projectId}`, {
       modelOverrides: {
         coordinator: {
-          provider: 'doubao',
-          modelId: 'person-deepseek-v4-1-flash-261017',
+          provider: 'devin',
+          modelId: 'swe-2-1-medium',
           thinkingLevel: null,
         },
       },
@@ -776,8 +696,8 @@ describe('memory consolidation', () => {
       'http://localhost',
     );
     expect(claimed?.agent).toMatchObject({
-      provider: 'doubao',
-      modelId: 'person-deepseek-v4-1-flash-261017',
+      provider: 'devin',
+      modelId: 'swe-2-1-medium',
     });
     const reply = JSON.stringify({ edits: [], dropFiles: [] });
     w.s.db

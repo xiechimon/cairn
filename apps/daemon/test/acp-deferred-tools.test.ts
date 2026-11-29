@@ -182,7 +182,7 @@ rl.on('line', (line) => {
     log({ event: 'session_new', mcp: mcp !== null });
     reply(id, {
       sessionId,
-      modes: { currentModeId: 'default', availableModes: [{ id: 'default' }, { id: 'bypass_permissions' }] },
+      modes: { currentModeId: 'default', availableModes: [{ id: 'default' }, { id: 'bypass' }] },
       configOptions: [{ id: 'model', category: 'model', type: 'select', currentValue: '4', options: [{ value: '4', name: 'Fake' }] }],
     });
     return;
@@ -237,14 +237,14 @@ async function runFakeSession(options: {
   process.env.FAKE_ACP_CALLS = String(options.calls);
   try {
     const backend = createAcpBackend({
-      harness: 'doubao',
+      harness: 'devin',
       command: stub,
       args: [],
       allowHostMcp: true,
       toolCallBudgetMs: options.budgetMs,
     });
     const session = await backend.createSession({
-      provider: { kind: 'http', providerId: 'doubao' },
+      provider: { kind: 'http', providerId: 'devin' },
       modelId: '4',
       cwd: dir,
       prompt: 'run the slow tool',

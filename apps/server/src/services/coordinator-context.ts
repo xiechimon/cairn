@@ -9,7 +9,6 @@ import {
   isBackendRuntimeId,
   parseModelKey,
   tokenUsageSchema,
-  uiText,
 } from '@cairn/shared';
 import { and, asc, desc, eq, gt, inArray, type SQL, sql } from 'drizzle-orm';
 import {
@@ -212,7 +211,7 @@ export function lastContextBearingTurnUsage(
   );
 }
 
-const SESSION_ROTATING_RUNTIMES: ReadonlySet<string> = new Set(['devin', 'antigravity', 'doubao']);
+const SESSION_ROTATING_RUNTIMES: ReadonlySet<string> = new Set(['devin', 'antigravity']);
 
 export function rotatesPastCompaction(db: Db, threadId: string, runtime: string): boolean {
   if (!SESSION_ROTATING_RUNTIMES.has(runtime)) return false;
@@ -334,7 +333,6 @@ const HARNESS_LABELS: Record<string, string> = {
   pi: 'Cairn',
   devin: 'Devin',
   antigravity: 'Antigravity',
-  doubao: uiText('zh', 'misc.provider.doubao'),
   gemini: 'Gemini',
 };
 

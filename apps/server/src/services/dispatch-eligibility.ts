@@ -28,7 +28,6 @@ import { t } from '../lib/ui.js';
 import { activeAntigravitySource } from './antigravity-subscriptions.js';
 import { hasActiveClaudeSubscription } from './claude-subscriptions.js';
 import { hasActiveDevinSubscription } from './devin-subscriptions.js';
-import { activeDoubaoSource } from './doubao-subscriptions.js';
 import { githubRepoOfProject } from './git.js';
 import { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-availability.js';
 
@@ -36,11 +35,10 @@ export { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-ava
 
 export function stepRuntimeFor(
   agentProvider: string | null | undefined,
-): 'pi' | 'claude-code' | 'gemini' | 'devin' | 'antigravity' | 'doubao' {
+): 'pi' | 'claude-code' | 'gemini' | 'devin' | 'antigravity' {
   if (agentProvider === 'gemini') return 'gemini';
   if (agentProvider === 'devin') return 'devin';
   if (agentProvider === 'antigravity') return 'antigravity';
-  if (agentProvider === 'doubao') return 'doubao';
   return isBackendRuntimeId(agentProvider) ? 'claude-code' : 'pi';
 }
 
@@ -48,14 +46,7 @@ export function machineRuntimeClaimable(
   machineRow: MachineRuntimeFacts,
   runtime: MachineRuntime,
 ): boolean {
-  if (runtime === 'gemini') return true;
-  if (runtime === 'doubao') {
-    return (
-      machineRow.capabilities?.doubao !== undefined &&
-      machineRow.capabilities.doubao.platformSupported !== false
-    );
-  }
-  return machineRuntimeAvailable(machineRow, runtime);
+  return runtime === 'gemini' || machineRuntimeAvailable(machineRow, runtime);
 }
 
 export function availableRuntimes(machineRow: MachineRuntimeFacts): MachineRuntime[] {
@@ -124,11 +115,6 @@ export function antigravityUsable(db: Pick<Db, 'select'>, teamId: string): boole
     );
 }
 
-export function doubaoUsable(db: Pick<Db, 'select'>, teamId: string): boolean {
-  const source = activeDoubaoSource(db, teamId);
-  return source.kind === 'host' && source.login.status === 'ok';
-}
-
 export function codexProviderKeyed(db: Pick<Db, 'select'>, teamId: string): boolean {
   return (
     db
@@ -151,9 +137,6 @@ function runtimeMissingReason(name: string, runtime: MachineRuntime): string {
   }
   if (runtime === 'antigravity') {
     return t('http.dispatch.missing_antigravity', { name });
-  }
-  if (runtime === 'doubao') {
-    return t('http.dispatch.missing_doubao', { name });
   }
   return t('http.dispatch.missing_runtime', {
     name,
@@ -278,20 +261,6 @@ export function homeMachineRejectReason(
       });
     }
   }
-  const doubaoModels = machineRow.capabilities?.doubao?.models ?? [];
-  if (
-    runtime === 'doubao' &&
-    agentRow.modelId != null &&
-    agentRow.modelId !== '' &&
-    machineRow.capabilities?.doubao?.authenticated === true &&
-    doubaoModels.length > 0 &&
-    !doubaoModels.some((m) => m.id === agentRow.modelId)
-  ) {
-    return t('http.dispatch.doubao_model_missing', {
-      name: machineRow.name,
-      model: agentRow.modelId,
-    });
-  }
   return null;
 }
 
@@ -314,8 +283,6 @@ export interface EligibilityInput {
   devinSubscriptionMissing: boolean;
   antigravitySubscriptionMissing?: boolean;
   antigravityHostLogin?: boolean;
-  doubaoSubscriptionMissing?: boolean;
-  doubaoLoginRequired?: boolean;
   githubPushMissing?: boolean;
 }
 
@@ -373,8 +340,6 @@ export type MachineIneligibility =
         | 'claude-login'
         | 'devin-subscription'
         | 'antigravity-subscription'
-        | 'doubao-subscription'
-        | 'doubao-login-required'
         | 'github-push';
     }
   | { kind: 'model'; reason: string }
@@ -391,7 +356,7 @@ export function machineEligibility(input: EligibilityInput): MachineIneligibilit
   }
   if (!machineRuntimeClaimable(machineRow, runtime)) return { kind: 'runtime' };
   const modelReject =
-    agentRow.machineId === machineRow.id && runtime !== 'doubao'
+    agentRow.machineId === machineRow.id
       ? null
       : homeMachineRejectReason(machineRow, model, input.catalog);
   if (modelReject !== null) return { kind: 'model', reason: modelReject };
@@ -409,12 +374,6 @@ export function machineEligibility(input: EligibilityInput): MachineIneligibilit
   }
   if (runtime === 'antigravity' && input.antigravitySubscriptionMissing === true) {
     return { kind: 'antigravity-subscription' };
-  }
-  if (runtime === 'doubao' && input.doubaoSubscriptionMissing === true) {
-    return { kind: 'doubao-subscription' };
-  }
-  if (runtime === 'doubao' && input.doubaoLoginRequired === true) {
-    return { kind: 'doubao-login-required' };
   }
   if (input.githubPushMissing === true) {
     return { kind: 'github-push' };

@@ -46,6 +46,15 @@ function stepRows(sqlite: Database.Database): Row[] {
   return sqlite.prepare('SELECT rowid, * FROM step ORDER BY rowid').all() as Row[];
 }
 
+function withLiveStepColumns(sqlite: Database.Database, rows: Row[]): Row[] {
+  const live = new Set(
+    (sqlite.pragma('table_info(step)') as { name: string }[]).map(({ name }) => name),
+  );
+  return rows.map((row) =>
+    Object.fromEntries(Object.entries(row).filter(([key]) => key === 'rowid' || live.has(key))),
+  );
+}
+
 function stepSchemaObjects(sqlite: Database.Database): Row[] {
   return sqlite
     .prepare(
@@ -136,7 +145,7 @@ test('startup moves all six groups on a populated online backup without changing
       expect(
         Object.keys(getTableColumns(schema.step)).filter((column) => moved.has(column)),
       ).toEqual([]);
-      expect(stepRows(sqlite)).toEqual(before);
+      expect(stepRows(sqlite)).toEqual(withLiveStepColumns(sqlite, before));
       const retainedNames = new Set(schemaObjects.map(({ name }) => name));
       const nextSchema = stepSchemaObjects(sqlite);
       expect(nextSchema.filter(({ name }) => retainedNames.has(name))).toEqual(schemaObjects);
@@ -197,7 +206,7 @@ test('startup moves all six groups on a populated online backup without changing
         expect(() =>
           legacy.prepare("UPDATE agent_memory SET layer = 'searchable' WHERE layer = 'log'").run(),
         ).toThrow(/cairn_step_write_generation/);
-        expect(stepRows(legacy)).toEqual(before);
+        expect(stepRows(legacy)).toEqual(withLiveStepColumns(legacy, before));
       } finally {
         legacy.close();
       }
@@ -236,7 +245,6 @@ test('startup moves all six groups on a populated online backup without changing
         claudeSubscriptionId: 'winning-account',
         devinSubscriptionId: null,
         antigravitySubscriptionId: null,
-        doubaoSubscriptionId: 'winning-doubao',
         ranModel: null,
         mcpGrant: null,
       };
@@ -251,7 +259,6 @@ test('startup moves all six groups on a populated online backup without changing
             claimedAt: 31,
             machineId: 'loser',
             claudeSubscriptionId: 'losing-account',
-            doubaoSubscriptionId: 'losing-doubao',
           }),
         ),
       ).toBeNull();
@@ -261,12 +268,8 @@ test('startup moves all six groups on a populated online backup without changing
           .get(),
       ).toEqual({ claudeSubscriptionId: 'winning-account' });
       expect(
-        sqlite
-          .prepare(
-            "SELECT claudeSubscriptionId, doubaoSubscriptionId FROM step WHERE id = 'pending'",
-          )
-          .get(),
-      ).toEqual({ claudeSubscriptionId: null, doubaoSubscriptionId: 'winning-doubao' });
+        sqlite.prepare("SELECT claudeSubscriptionId FROM step WHERE id = 'pending'").get(),
+      ).toEqual({ claudeSubscriptionId: null });
       sqlite.prepare("DELETE FROM step WHERE id IN ('claimed', 'failed', 'done')").run();
       for (const table of Object.keys(groups)) {
         expect(

@@ -17,10 +17,6 @@ export function antigravitySubscriptionMissingMessage(): string {
   return daemonText('daemon.preflight.antigravity_missing');
 }
 
-export function doubaoSubscriptionMissingMessage(): string {
-  return daemonText('daemon.preflight.doubao_missing');
-}
-
 export function agentStepRefusal(input: {
   stepKind: string;
   agentTools: readonly string[] | undefined;
@@ -29,7 +25,6 @@ export function agentStepRefusal(input: {
   hasDevinToken?: boolean;
   hasAntigravityToken?: boolean;
   hasAntigravityHostAuth?: boolean;
-  hasDoubaoHostAuth?: boolean;
 }): string | null {
   const agentTools = input.agentTools;
   if (input.stepKind === 'merge' && agentTools !== undefined) {
@@ -52,9 +47,6 @@ export function agentStepRefusal(input: {
     input.hasAntigravityHostAuth !== true
   ) {
     return antigravitySubscriptionMissingMessage();
-  }
-  if (input.runtimeId === 'doubao' && input.hasDoubaoHostAuth !== true) {
-    return doubaoSubscriptionMissingMessage();
   }
   return null;
 }

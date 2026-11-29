@@ -62,7 +62,6 @@ test.describe('a server with a GitHub OAuth client', () => {
       'Claude 订阅',
       'Devin 订阅',
       'GitHub Copilot 订阅',
-      '豆包订阅',
       'OpenCode Go',
       'OpenCode Zen',
       'Qwen Token Plan',

@@ -12,7 +12,6 @@ export const ACP_TOOL_CALL_TIMEOUT_MS: Record<BackendRuntimeId, number | null> =
   'claude-code': null,
   devin: 60_000,
   antigravity: 180_000,
-  doubao: 60_000,
   gemini: 600_000,
 };
 

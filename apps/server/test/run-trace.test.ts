@@ -861,7 +861,7 @@ describe('run trace', () => {
         chiefRow('owner-runner-model-turn', T0, 'user', '读一下'),
         chiefRow('model-runner-model-turn-1795903189061', T0 + 10, 'assistant', {
           kind: 'modelCall',
-          model: 'doubao/person-deepseek',
+          model: 'devin/swe-2-1',
           usage: null,
           startedAt: null,
           endedAt: null,

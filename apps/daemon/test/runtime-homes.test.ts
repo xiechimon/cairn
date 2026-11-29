@@ -1,4 +1,11 @@
-import { existsSync, lstatSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -6,6 +13,7 @@ import {
   claudeConfigHome,
   migrateRuntimeHomes,
   piHome,
+  removeRetiredRuntimeDirs,
   runtimeHome,
   toolInstallRoot,
 } from '../src/runtime-homes.js';
@@ -101,5 +109,41 @@ describe('migrateRuntimeHomes', () => {
     expect(moved).toEqual([]);
     expect(existsSync(legacy)).toBe(true);
     expect(existsSync(toolInstallRoot(cairn, 'devin'))).toBe(false);
+  });
+});
+
+describe('removeRetiredRuntimeDirs', () => {
+  test('deletes the retired Doubao install and home without touching what their links point at', () => {
+    const root = tmp();
+    const real = join(root, 'real');
+    const cairn = join(root, 'cairn');
+    const keychains = join(real, 'Library', 'Keychains');
+    const signIn = join(
+      real,
+      'Library',
+      'Application Support',
+      'doubao_cli',
+      'doubao-cli-pc-login',
+    );
+    mkdirSync(keychains, { recursive: true });
+    writeFileSync(join(keychains, 'login.keychain-db'), 'keychain');
+    mkdirSync(signIn, { recursive: true });
+    writeFileSync(join(signIn, 'session.json'), 'signed-in');
+    const tools = toolInstallRoot(cairn, 'doubao');
+    mkdirSync(join(tools, 'versions', '2.38.4'), { recursive: true });
+    writeFileSync(join(tools, 'versions', '2.38.4', 'doubao'), 'binary');
+    const home = runtimeHome(cairn, 'doubao');
+    const homeSupport = join(home, 'Library', 'Application Support', 'doubao_cli');
+    mkdirSync(homeSupport, { recursive: true });
+    symlinkSync(keychains, join(home, 'Library', 'Keychains'));
+    symlinkSync(signIn, join(homeSupport, 'doubao-cli-pc-login'));
+
+    expect(removeRetiredRuntimeDirs(cairn).sort()).toEqual(['homes/doubao', 'tools/doubao']);
+
+    expect(existsSync(tools)).toBe(false);
+    expect(existsSync(home)).toBe(false);
+    expect(readFileSync(join(keychains, 'login.keychain-db'), 'utf8')).toBe('keychain');
+    expect(readFileSync(join(signIn, 'session.json'), 'utf8')).toBe('signed-in');
+    expect(removeRetiredRuntimeDirs(cairn)).toEqual([]);
   });
 });

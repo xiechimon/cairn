@@ -6,10 +6,6 @@ import {
   routingRule,
   todo as todoTable,
 } from '../src/db/schema.js';
-import {
-  createDoubaoSubscription,
-  disableDoubaoSubscription,
-} from '../src/services/doubao-subscriptions.js';
 import { createProvider, getModelSources } from '../src/services/providers.js';
 import {
   listRoutingSettings,
@@ -58,29 +54,39 @@ function provider(providerId: string, ...models: string[]) {
   );
 }
 
-function doubaoMachine() {
-  return insertMachine(H.s, {
+function antigravityHost(enabledAt: number | null) {
+  const machineId = insertMachine(H.s, {
     name: 'mac-mini',
     capabilities: {
       mcpServers: [],
       skills: [],
       executor: 'host',
-      doubao: {
+      antigravity: {
         installed: true,
         authenticated: true,
-        platformSupported: true,
-        version: '2.38.4',
-        probedAt: Date.now(),
-        models: [{ id: 'auto', name: 'Auto' }],
+        models: [{ id: 'host-model', name: 'Host model' }],
       },
     },
   });
+  H.s.db
+    .insert(antigravitySubscription)
+    .values({
+      id: 'host-sub',
+      teamId: H.teamId,
+      label: 'Host',
+      runnerId: machineId,
+      tokenCipher: null,
+      enabledAt,
+      createdAt: Date.now(),
+      models: [{ id: 'host-model', name: 'Host model' }],
+    })
+    .run();
+  return machineId;
 }
 
 describe('the Coordinator picks a task model from the configured models', () => {
-  test('a named Mac mini runs a qualified Doubao model only once it is a frequent model', async () => {
-    const machineId = doubaoMachine();
-    createDoubaoSubscription({ db: H.s.db }, H.teamId, { label: 'Doubao', runnerId: machineId });
+  test('a named Mac mini runs a qualified subscription model only once it is a frequent model', async () => {
+    const machineId = antigravityHost(Date.now());
     frequent({ provider: 'devin', modelId: 'swe-2-1-medium' });
     const catalog = (await relay('models', {})) as {
       provider: string;
@@ -89,33 +95,38 @@ describe('the Coordinator picks a task model from the configured models', () => 
     }[];
     expect(catalog).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ provider: 'doubao', modelId: 'auto', modelName: 'Auto' }),
+        expect.objectContaining({
+          provider: 'antigravity',
+          modelId: 'host-model',
+          modelName: 'Host model',
+        }),
       ]),
     );
     expect(
-      catalog.find((row) => row.provider === 'doubao' && row.modelId === 'auto')?.frequent,
+      catalog.find((row) => row.provider === 'antigravity' && row.modelId === 'host-model')
+        ?.frequent,
     ).toBeUndefined();
     await expect(
       relay('create_todo', {
-        ...ownerTodo('在 Mac mini 上用 Doubao Auto 整理文档'),
+        ...ownerTodo('在 Mac mini 上用 Host model 整理文档'),
         machine: machineId,
-        model: 'doubao/auto',
+        model: 'antigravity/host-model',
       }),
     ).rejects.toThrow(/not in 常用模型/);
     expect(H.s.db.select().from(todoTable).all()).toEqual([]);
     frequent(
       { provider: 'devin', modelId: 'swe-2-1-medium' },
-      { provider: 'doubao', modelId: 'auto' },
+      { provider: 'antigravity', modelId: 'host-model' },
     );
     const created = (await relay('create_todo', {
-      ...ownerTodo('再在 Mac mini 上用 Doubao Auto 整理文档'),
+      ...ownerTodo('再在 Mac mini 上用 Host model 整理文档'),
       machine: machineId,
-      model: 'doubao/auto',
+      model: 'antigravity/host-model',
     })) as { id: string; phase: string };
     expect(created.phase).toBe('queued');
     expect(todoRow(created.id).request?.model).toEqual({
-      provider: 'doubao',
-      modelId: 'auto',
+      provider: 'antigravity',
+      modelId: 'host-model',
       thinkingLevel: null,
     });
     expect(todoRow(created.id).routeOverride).toEqual({ machineId });
@@ -249,11 +260,11 @@ describe('the Coordinator picks a task model from the configured models', () => 
   });
 
   test('reserved runtimes are not offered as custom gateways, while Codex remains routable through pi', async () => {
-    for (const id of ['claude-code', 'gemini', 'devin', 'antigravity', 'doubao', 'openai-codex']) {
+    for (const id of ['claude-code', 'gemini', 'devin', 'antigravity', 'openai-codex']) {
       provider(id, `${id}-custom-model`);
     }
     const rows = (await relay('models', {})) as { provider: string; modelId: string }[];
-    for (const id of ['claude-code', 'gemini', 'devin', 'antigravity', 'doubao']) {
+    for (const id of ['claude-code', 'gemini', 'devin', 'antigravity']) {
       expect(rows.some((row) => row.modelId === `${id}-custom-model`)).toBe(false);
       await expect(
         relay('create_todo', { ...ownerTodo('写文档'), model: `${id}/${id}-custom-model` }),
@@ -307,21 +318,16 @@ describe('the Coordinator picks a task model from the configured models', () => 
     });
   });
 
-  test('a disabled Doubao subscription cannot authorize a stale reported model or favorite', async () => {
-    const machineId = doubaoMachine();
-    const sub = createDoubaoSubscription({ db: H.s.db }, H.teamId, {
-      label: 'Doubao',
-      runnerId: machineId,
-    });
-    disableDoubaoSubscription({ db: H.s.db }, H.teamId, sub.id);
-    frequent({ provider: 'doubao', modelId: 'auto' });
+  test('a disabled subscription cannot authorize a stale reported model or favorite', async () => {
+    const machineId = antigravityHost(null);
+    frequent({ provider: 'antigravity', modelId: 'host-model' });
     await expect(
       relay('create_todo', {
         ...ownerTodo('写文档'),
         machine: machineId,
-        model: 'doubao/auto',
+        model: 'antigravity/host-model',
       }),
-    ).rejects.toThrow(/model doubao\/auto is not a configured model/);
+    ).rejects.toThrow(/model antigravity\/host-model is not a configured model/);
     expect(H.s.db.select().from(todoTable).all()).toEqual([]);
   });
 

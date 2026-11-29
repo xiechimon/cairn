@@ -415,11 +415,7 @@ function savedBy(time: number, entry: Entry, versions: readonly Row[]): boolean 
 }
 
 function promptMayNotBeResent(tx: Tx, turn: StepRow): boolean {
-  if (
-    readSubscription(tx, turn.id).antigravitySubscriptionId === null &&
-    turn.doubaoSubscriptionId === null
-  )
-    return false;
+  if (readSubscription(tx, turn.id).antigravitySubscriptionId === null) return false;
   if (turn.sessionId !== null) return true;
   return (
     tx

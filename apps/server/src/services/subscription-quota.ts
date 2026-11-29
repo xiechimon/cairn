@@ -13,7 +13,6 @@ import {
   chiefThread,
   claudeSubscription,
   devinSubscription,
-  doubaoSubscription,
   provider,
   step,
   stepQuota,
@@ -30,7 +29,6 @@ const subscriptions = {
   claude: [claudeSubscription, stepSubscription.claudeSubscriptionId],
   antigravity: [antigravitySubscription, stepSubscription.antigravitySubscriptionId],
   devin: [devinSubscription, stepSubscription.devinSubscriptionId],
-  doubao: [doubaoSubscription, step.doubaoSubscriptionId],
 } as const;
 
 export async function getSubscriptionQuota(
