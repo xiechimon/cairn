@@ -207,7 +207,17 @@ describe('schedule_todo minute contract', () => {
   });
 
   it('names the any-minute rule the server enforces for a one-off', () => {
-    expect(tool?.description).toMatch(/one-off may start at any minute/i);
+    expect(tool?.description).toMatch(/any minute/);
+  });
+
+  it('points a one-off reminder at set_wake and forbids a duplicate schedule', () => {
+    expect(tool?.description).toContain('set_wake');
+    expect(tool?.description).toMatch(/never create both a wake and a schedule/i);
+  });
+
+  it('set_wake owns one-off reminders and forbids a duplicate schedule', () => {
+    const wake = CHIEF_REMOTE_TOOLS.find((entry) => entry.name === 'set_wake');
+    expect(wake?.description).toContain('do not also create a once schedule');
   });
 });
 
