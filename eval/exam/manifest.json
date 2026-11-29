@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "createdAt": "2026-11-29T10:00:27.983Z",
+  "createdAt": "2026-11-29T10:37:03.433Z",
   "families": 76,
   "pools": {
     "screen": 8,
@@ -8,7 +8,7 @@
     "holdout": 12,
     "public": 16
   },
-  "digest": "4b64c1fc8e9bb8c04baf8d517b61ed2f76b6171278cea4e9de3eda30433afc04",
+  "digest": "e4a9f30ba6a534a37f8965178a3feb3ae7c77451f40e4337ca3c27b3f4416c91",
   "preregistration": {
     "targetPoints": 30,
     "confirmationPairs": 40,

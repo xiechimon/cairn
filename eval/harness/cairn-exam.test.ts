@@ -51,7 +51,7 @@ describe('real-work exam', () => {
     const issues = staticIssues({
       ...EXAM,
       families: EXAM.families.map((family) =>
-        family.id === first.id
+        family.kind === 'repo' && family.id === first.id
           ? { ...family, sourcePaths: [...family.sourcePaths, family.testFiles[0] as string] }
           : family,
       ),
