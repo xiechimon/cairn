@@ -70,7 +70,9 @@ const REQUIRED_FLAGS: Record<'doubao' | 'pi' | 'opencode', string[]> = {
  */
 export function probeCliLauncher(model: CliModel): Promise<string | null> {
   return new Promise((resolve) => {
-    const child = spawn(model.command, [...(model.args ?? []), '--help'], {
+    const helpArgs =
+      model.launcher === 'opencode' ? ['run', '--help'] : [...(model.args ?? []), '--help'];
+    const child = spawn(model.command, helpArgs, {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let text = '';
