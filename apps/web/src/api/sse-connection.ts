@@ -166,7 +166,7 @@ export function connect(
       open();
       return;
     }
-    if (es.readyState !== 1 || forced || Date.now() - lastFrameAt > SSE_ALIVE_MS) {
+    if (es.readyState !== 1 || forced || !deviceOnline() || Date.now() - lastFrameAt > SSE_ALIVE_MS) {
       retryDelay = SSE_RETRY_BASE_MS;
       replaceCurrent?.();
     }

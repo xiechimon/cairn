@@ -149,6 +149,35 @@ describe('wake hints', () => {
     dispose();
   });
 
+  it('a device that reports no network replaces its stream at once', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    const { sources, transport } = fakeTransport();
+    const hints: { wake?: (forced: boolean) => void } = {};
+    const dispose = connect(
+      async () => ({ url: URL, transport }),
+      (_event, attachment) => attachment.establish(),
+      guards,
+      {
+        onWakeHint: (listener) => {
+          hints.wake = listener;
+          return () => {
+            hints.wake = undefined;
+          };
+        },
+      },
+    );
+    await settled();
+    const first = sources[0] as FakeSource;
+    openGreeting(first);
+
+    hints.wake?.(false);
+    await settled();
+
+    expect(first.closed).toBe(true);
+    expect(sources.length).toBeGreaterThanOrEqual(2);
+    dispose();
+  });
+
   it('a hint leaves a stream that is still carrying frames alone', async () => {
     const { sources, transport } = fakeTransport();
     const hints: { wake?: (forced: boolean) => void } = {};
