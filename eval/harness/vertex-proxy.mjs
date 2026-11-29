@@ -38,6 +38,10 @@ const server = createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const body = Buffer.concat(chunks);
+  try {
+    const parsed = JSON.parse(body.toString('utf8'));
+    if (parsed?.model !== undefined) console.log(`proxy ${req.method} ${req.url} model=${parsed.model} ua=${req.headers['user-agent']}`);
+  } catch {}
   const headers = {
     authorization: `Bearer ${accessToken()}`,
     'x-goog-user-project': project,

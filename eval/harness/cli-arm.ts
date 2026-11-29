@@ -28,7 +28,7 @@ export interface CliModel {
   permissionMode: string;
   timeoutMs: number;
   /** Which documented CLI shape this launcher speaks. */
-  launcher?: 'doubao' | 'pi';
+  launcher?: 'doubao' | 'pi' | 'opencode';
   /** pi resolves the provider by name; the approved model lives under it. */
   provider?: string;
   /** The runner system prompt the arm starts with; a policy candidate replaces it. */
@@ -42,7 +42,8 @@ export function cliModelFromEnv(env: NodeJS.ProcessEnv = process.env): CliModel 
   const timeoutMs = Number(env.EVAL_ARM_TIMEOUT_MS ?? 180_000);
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
     throw new Error('eval: EVAL_ARM_TIMEOUT_MS must be a positive number of milliseconds');
-  const launcher = env.EVAL_ARM_LAUNCHER?.trim() === 'pi' ? 'pi' : 'doubao';
+  const rawLauncher = env.EVAL_ARM_LAUNCHER?.trim();
+  const launcher = rawLauncher === 'pi' ? 'pi' : rawLauncher === 'opencode' ? 'opencode' : 'doubao';
   return {
     command,
     modelId,
@@ -57,9 +58,10 @@ export function cliModelFromEnv(env: NodeJS.ProcessEnv = process.env): CliModel 
   };
 }
 
-const REQUIRED_FLAGS: Record<'doubao' | 'pi', string[]> = {
+const REQUIRED_FLAGS: Record<'doubao' | 'pi' | 'opencode', string[]> = {
   doubao: ['-p', '-C', '--model', '--output-format', '--permission-mode', '--effort'],
   pi: ['-p', '--provider', '--model', '--mode', '--system-prompt'],
+  opencode: ['run', '--model', '--format', '--auto'],
 };
 
 /**
@@ -144,7 +146,53 @@ export function piUsage(stdout: string): CliLaunch['usage'] {
   return seen ? { input, output, cacheRead, costUsd } : undefined;
 }
 
+/** Sums the step-finish token records opencode writes in `--format json`. */
+export function opencodeUsage(stdout: string): CliLaunch['usage'] {
+  let input = 0;
+  let output = 0;
+  let cacheRead = 0;
+  let costUsd = 0;
+  let seen = false;
+  for (const line of stdout.split('\n')) {
+    if (!line.startsWith('{')) continue;
+    let event: {
+      type?: string;
+      part?: {
+        type?: string;
+        cost?: number;
+        tokens?: { input?: number; output?: number; cache?: { read?: number } };
+      };
+    };
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (event.type !== 'step_finish' || event.part?.tokens === undefined) continue;
+    input += event.part.tokens.input ?? 0;
+    output += event.part.tokens.output ?? 0;
+    cacheRead += event.part.tokens.cache?.read ?? 0;
+    costUsd += event.part.cost ?? 0;
+    seen = true;
+  }
+  return seen ? { input, output, cacheRead, costUsd } : undefined;
+}
+
 export function launchArgs(model: CliModel, prompt: string, workDir: string): string[] {
+  if (model.launcher === 'opencode') {
+    return [
+      ...(model.args ?? []),
+      'run',
+      prompt,
+      '--model',
+      `${model.provider ?? 'vertex'}/${model.modelId}`,
+      '--format',
+      'json',
+      '--auto',
+      '--title',
+      'cairn-eval',
+    ];
+  }
   if ((model.launcher ?? 'doubao') === 'pi') {
     return [
       ...(model.args ?? []),
@@ -239,7 +287,12 @@ export function launchCliAgent(
       });
     });
     child.on('close', (code) => {
-      const usage = (model.launcher ?? 'doubao') === 'pi' ? piUsage(stdout) : undefined;
+      const usage =
+        (model.launcher ?? 'doubao') === 'pi'
+          ? piUsage(stdout)
+          : model.launcher === 'opencode'
+            ? opencodeUsage(stdout)
+            : undefined;
       settle({
         exitCode: code,
         timedOut,

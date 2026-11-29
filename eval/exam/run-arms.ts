@@ -50,8 +50,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     throw new Error('eval: set EVAL_ARM_CLI, EVAL_ARM_MODEL_ID and EVAL_ARM_LAUNCHER=pi');
   const unsupported = await probeCliLauncher(model);
   if (unsupported !== null) throw new Error(`eval: ${unsupported}`);
+  const only = new Set((arg(argv, 'only') ?? '').split(',').filter(Boolean));
   const families = EXAM.families.filter(
-    (family): family is RepoFamily => family.kind === 'repo' && pools.has(family.pool),
+    (family): family is RepoFamily =>
+      family.kind === 'repo' && pools.has(family.pool) && (only.size === 0 || only.has(family.id)),
   );
   const runs: ArmRun[] = new Array(families.length);
   let next = 0;
