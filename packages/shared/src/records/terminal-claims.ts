@@ -1,6 +1,6 @@
 import { escapeRegExp } from '../text.js';
 
-export type TerminalOutcome = 'merged' | 'landed' | 'pushed' | 'deployed' | 'tests';
+export type TerminalOutcome = 'merged' | 'landed' | 'pushed' | 'deployed' | 'tests' | 'repo';
 
 export type MergeRecord = 'none' | 'in-flight' | 'done' | 'failed';
 
@@ -79,6 +79,19 @@ const CLAIM_PHRASES: readonly ClaimPhrase[] = [
   { outcome: 'tests', text: 'test passed' },
   { outcome: 'tests', text: 'all tests pass' },
   { outcome: 'tests', text: 'all test pass' },
+  ...['已', '已经'].flatMap((lead) =>
+    ['放进', '放入', '加进', '加入', '写进', '写入', '提交到', '提交进', '推到', '推送到'].flatMap(
+      (verb) =>
+        ['仓库', '仓库了', '了仓库'].map((tail) => ({
+          outcome: 'repo' as const,
+          text: `${lead}${verb}${tail}`,
+        })),
+    ),
+  ),
+  { outcome: 'repo', text: 'added to the repo' },
+  { outcome: 'repo', text: 'committed to the repo' },
+  { outcome: 'repo', text: 'pushed to the repo' },
+  { outcome: 'repo', text: 'in the repo now' },
 ];
 
 const LATIN_PHRASE = /^[a-z ]+$/i;
@@ -96,6 +109,7 @@ const CLAIM_OUTCOMES: readonly TerminalOutcome[] = [
   'pushed',
   'deployed',
   'tests',
+  'repo',
 ];
 
 const CLAIM_PATTERNS: readonly ClaimPattern[] = CLAIM_OUTCOMES.map((outcome) => {
@@ -186,6 +200,8 @@ export function claimBacked(claim: TerminalClaim, facts: TerminalClaimFacts): bo
       return facts.deployed;
     case 'tests':
       return facts.tests;
+    case 'repo':
+      return facts.pushed || facts.merge === 'done';
   }
 }
 
@@ -220,6 +236,8 @@ export function groundedPhrase(claim: TerminalClaim, facts: TerminalClaimFacts):
       return facts.deployed ? claim.phrase : '部署没有记录';
     case 'tests':
       return facts.tests ? claim.phrase : '测试结果以任务报告为准';
+    case 'repo':
+      return claimBacked(claim, facts) ? claim.phrase : '还没有提交到仓库';
   }
   return claim.phrase;
 }

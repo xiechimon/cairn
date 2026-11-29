@@ -27,9 +27,9 @@ Someone who installed Cairn today opens the Coordinator, points at a project and
 | Coordinator turn resumes a thread session opened before this change | The turn starts a fresh session with the new surface (tool digest differs), no stale permissive session is reused | `apps/daemon/test/coordinator-normal-permissions.test.ts` | this change |
 | Mail, memory-edit or background-summary Coordinator turn | Stays `relay-only` as today | `apps/daemon/test/coordinator-normal-permissions.test.ts` | this change |
 | Build, review and subagent steps | Keep today's `read-only`/`normal` policy and skill lists | `apps/daemon/test/step-session-opts.test.ts` | this change |
-| The Coordinator says the files are in the repository with no task, or a task that never pushed | The stored and streamed reply says nothing is committed to the repository yet; `notify_user` fails with the recorded state and nothing is posted | `apps/server/test/coordinator-repo-claim.test.ts` | later: slice 2 |
-| A task in the turn pushed a commit, or a merge step finished | The same sentence passes unchanged | `apps/server/test/coordinator-repo-claim.test.ts` | later: slice 2 |
-| A sentence that merely mentions an empty repository, or a file the turn made in its own folder | Passes unchanged; the repository guard only matches placement claims | `apps/server/test/coordinator-repo-claim.test.ts` | later: slice 2 |
+| The Coordinator says the files are in the repository with no task, or a task that never pushed | The stored and streamed reply says nothing is committed to the repository yet; `notify_user` fails with the recorded state and nothing is posted | `apps/server/test/coordinator-repo-claim.test.ts` | this change |
+| A task in the turn pushed a commit, or a merge step finished | The same sentence passes unchanged | `apps/server/test/coordinator-repo-claim.test.ts` | this change |
+| A sentence that merely mentions an empty repository, or a file the turn made in its own folder | Passes unchanged; the repository guard only matches placement claims | `apps/server/test/coordinator-repo-claim.test.ts` | this change |
 
 ## Out of scope
 

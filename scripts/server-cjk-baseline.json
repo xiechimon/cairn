@@ -1293,7 +1293,11 @@
     "{ outcome: 'tests', text: '测试均通过' },",
     "{ outcome: 'tests', text: '测试已通过' },",
     "{ outcome: 'tests', text: '测试通过' },",
-    "{ outcome: 'tests', text: '测试都通过' },"
+    "{ outcome: 'tests', text: '测试都通过' },",
+    "...['已', '已经'].flatMap((lead) =>",
+    "['放进', '放入', '加进', '加入', '写进', '写入', '提交到', '提交进', '推到', '推送到'].flatMap(",
+    "['仓库', '仓库了', '了仓库'].map((tail) => ({",
+    "return claimBacked(claim, facts) ? claim.phrase : '还没有提交到仓库';"
   ],
   "packages/shared/src/records/turn-error.ts": [
     "['quota', /insufficient_quota|insufficient.balance|quota|billing|余额|额度/i],"
