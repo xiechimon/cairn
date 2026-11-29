@@ -206,14 +206,25 @@ test.describe('the home sends to the project it is filtered to (#2531)', () => {
     await homeInput(page).press('Enter');
     await expect
       .poll(() => state.sent)
-      .toEqual([{ content: '把按钮颜色统一一下', projectId: 'proj-2', clientMessageId: expect.any(String) }]);
+      .toEqual([
+        {
+          content: '把按钮颜色统一一下',
+          projectId: 'proj-2',
+          clientMessageId: expect.any(String),
+          tz: expect.any(String),
+        },
+      ]);
     expect(state.sentTo).toEqual(['chief-proj-2']);
     await page.goto('/app');
     await homeInput(page).fill('早上的摘要没收到');
     await homeInput(page).press('Enter');
     await expect
       .poll(() => state.sent.at(-1))
-      .toEqual({ content: '早上的摘要没收到', clientMessageId: expect.any(String) });
+      .toEqual({
+        content: '早上的摘要没收到',
+        clientMessageId: expect.any(String),
+        tz: expect.any(String),
+      });
   });
 
   test('phone width keeps the composer on screen', async ({ page }) => {

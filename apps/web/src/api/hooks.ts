@@ -1576,12 +1576,10 @@ export function useApiMutations(teamId: string | undefined) {
     deleteSchedule: useMutation({
       meta: { action: '删除定时任务' },
       mutationFn: (id: string) => api.del<void>(`/api/schedules/${id}`),
-      onMutate: (id) => editScheduleRows(qc, (rows) => rows.filter((row) => row.id !== id)),
-      onError: (_error, _id, optimistic) => {
-        if (optimistic !== undefined) qc.setQueryData(SCHEDULES_KEY, optimistic.previous);
+      onSuccess: (_deleted, id) => {
+        editScheduleRows(qc, (rows) => rows.filter((row) => row.id !== id));
         invalidateAll();
       },
-      onSuccess: invalidateAll,
     }),
     runSchedule: useMutation({
       meta: { action: '运行定时任务' },

@@ -100,10 +100,31 @@ describe('schedule editor wire values', () => {
   });
   test('a one-time schedule the user paused stays in the list, not in Ended', () => {
     expect(
-      scheduleEnded({ kind: 'once', enabled: false, pausedReason: null, nextRunAt: null }),
+      scheduleEnded({
+        kind: 'once',
+        enabled: false,
+        pausedReason: null,
+        lastRunAt: null,
+        nextRunAt: null,
+      }),
     ).toBe(false);
     expect(
-      scheduleEnded({ kind: 'once', enabled: false, pausedReason: 'Task archived', nextRunAt: null }),
+      scheduleEnded({
+        kind: 'once',
+        enabled: false,
+        pausedReason: 'Task archived',
+        lastRunAt: null,
+        nextRunAt: null,
+      }),
+    ).toBe(true);
+    expect(
+      scheduleEnded({
+        kind: 'once',
+        enabled: false,
+        pausedReason: null,
+        lastRunAt: NOW,
+        nextRunAt: null,
+      }),
     ).toBe(true);
   });
   test('pause reasons read as plain Chinese and an agent-written reason is kept', () => {

@@ -106,7 +106,7 @@ it('patchSchedule puts the row back when the pause fails', async () => {
   expect(rows(qc)?.[0]).toMatchObject({ enabled: true, nextRunAt: 1_795_939_200_000 });
 });
 
-it('deleteSchedule removes the row immediately and keeps it removed', async () => {
+it('deleteSchedule removes the row as soon as the server confirms, without a refetch', async () => {
   const { qc, mutations } = setup();
   qc.setQueryData<ScheduleRecord[]>(['schedules'], [schedule('row-1'), schedule('row-2')]);
   vi.spyOn(api, 'del').mockResolvedValue(undefined);
@@ -117,7 +117,7 @@ it('deleteSchedule removes the row immediately and keeps it removed', async () =
   expect(api.del).toHaveBeenCalledWith('/api/schedules/row-1');
 });
 
-it('deleteSchedule puts the row back when the delete fails', async () => {
+it('deleteSchedule leaves the row in place while the delete is refused', async () => {
   const { qc, mutations } = setup();
   qc.setQueryData<ScheduleRecord[]>(['schedules'], [schedule('row-1'), schedule('row-2')]);
   vi.spyOn(api, 'del').mockRejectedValue(new Error('nope'));

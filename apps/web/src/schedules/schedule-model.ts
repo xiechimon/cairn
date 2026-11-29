@@ -190,10 +190,12 @@ export function scheduleEnded(schedule: {
   kind: string;
   enabled?: boolean;
   pausedReason?: string | null;
+  lastRunAt?: number | null;
   nextRunAt: number | null;
 }): boolean {
   if (schedule.kind !== 'once') return false;
-  const pausedByUser = schedule.enabled === false && schedule.pausedReason == null;
+  const pausedByUser =
+    schedule.enabled === false && schedule.pausedReason == null && schedule.lastRunAt == null;
   return !pausedByUser && (schedule.enabled === false || schedule.nextRunAt === null);
 }
 
