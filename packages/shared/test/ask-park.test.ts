@@ -3,6 +3,7 @@ import {
   ACP_TOOL_CALL_TIMEOUT_MS,
   ASK_PARK_MARGIN_MS,
   ASK_PARK_MS,
+  acpToolCallBudgetMs,
   askParkMsForRuntime,
 } from '../src/ask-park.js';
 
@@ -27,5 +28,22 @@ describe('ask park budget against runtime tool timeouts', () => {
       expect(ACP_TOOL_CALL_TIMEOUT_MS[runtime] ?? 0).toBeGreaterThan(ASK_PARK_MS);
       expect(askParkMsForRuntime(runtime)).toBe(ASK_PARK_MS);
     }
+  });
+});
+
+describe('ACP tool-call budget used for deferred handoff', () => {
+  test('doubao and devin leave the 15s margin below a 60s tool call', () => {
+    expect(acpToolCallBudgetMs('doubao')).toBe(45_000);
+    expect(acpToolCallBudgetMs('devin')).toBe(45_000);
+  });
+
+  test('longer ACP runtimes derive their budget from the same margin', () => {
+    expect(acpToolCallBudgetMs('antigravity')).toBe(165_000);
+    expect(acpToolCallBudgetMs('gemini')).toBe(585_000);
+  });
+
+  test('runtimes without a per-call ACP timeout never defer a tool call', () => {
+    expect(acpToolCallBudgetMs('claude-code')).toBeNull();
+    expect(acpToolCallBudgetMs(null)).toBeNull();
   });
 });

@@ -19,3 +19,9 @@ export function askParkMsForRuntime(runtimeId: BackendRuntimeId | null): number 
   if (toolTimeout === null) return ASK_PARK_MS;
   return Math.max(ASK_PARK_MIN_MS, Math.min(ASK_PARK_MS, toolTimeout - ASK_PARK_MARGIN_MS));
 }
+
+export function acpToolCallBudgetMs(runtimeId: BackendRuntimeId | null): number | null {
+  const toolTimeout = runtimeId === null ? null : ACP_TOOL_CALL_TIMEOUT_MS[runtimeId];
+  if (toolTimeout === null) return null;
+  return Math.max(1_000, toolTimeout - ASK_PARK_MARGIN_MS);
+}
