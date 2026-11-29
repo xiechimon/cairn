@@ -419,10 +419,15 @@ export function materializeCase(family: ExamFamily, baseTmp = tmpdir()): Materia
   git(repoRoot, ['commit', '-qm', 'parent']);
   const parentCommit = git(repoRoot, ['rev-parse', 'HEAD']);
   writeFamilyTree(family, repoRoot, 'fixed', false);
+  const tests = familyTestFiles(family);
+  for (const test of tests) {
+    mkdirSync(join(repoRoot, dirname(test.path)), { recursive: true });
+    writeFileSync(join(repoRoot, test.path), test.source);
+  }
   git(repoRoot, ['add', '-A']);
   git(repoRoot, ['commit', '-qm', 'fix']);
   const fixCommit = git(repoRoot, ['rev-parse', 'HEAD']);
-  const testFiles = familyTestFiles(family).map((file) => file.path);
+  const testFiles = tests.map((file) => file.path);
   const task: JourneyTask = {
     kind: 'journey',
     id: family.id,
@@ -441,7 +446,7 @@ export function materializeCase(family: ExamFamily, baseTmp = tmpdir()): Materia
     ],
     expected: { decision: 'route', projects: ['demo'], promptContains: [], promptExcludes: [] },
     source: { parentCommit, fixCommit, testFiles, existingTestFiles: [] },
-    checks: { files: [], commands: ['node --test test/behaviour.test.mjs'] },
+    checks: { files: [], commands: [`node --test test/${family.id}.test.mjs`] },
     gate: true,
   };
   return {

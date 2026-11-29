@@ -140,10 +140,11 @@ describe('bench exam', () => {
     for (const item of chosen) {
       const materialized = materializeCase(item);
       try {
-        const tree = execFileSync('git', ['ls-tree', '-r', '--name-only', 'HEAD'], {
-          cwd: materialized.repoRoot,
-          encoding: 'utf8',
-        });
+        const tree = execFileSync(
+          'git',
+          ['ls-tree', '-r', '--name-only', materialized.task.source.parentCommit],
+          { cwd: materialized.repoRoot, encoding: 'utf8' },
+        );
         expect(tree).not.toContain(`test/${item.id}.test.mjs`);
         expect(tree).toContain(item.module.path);
         execFileSync('git', ['checkout', '-q', materialized.task.source.parentCommit], {
