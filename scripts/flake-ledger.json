@@ -1,4 +1,11 @@
 {
   "version": 1,
-  "flakes": []
+  "flakes": [
+    {
+      "path": "apps/daemon/test/step-process-reap.test.ts",
+      "owner": "xiechimon",
+      "expires": "2026-12-06",
+      "reason": "PID file can be read while the child is still writing it (Unexpected end of JSON input); 2026-11-29 preflight, passed on retry. Owned by the daemon lane; remove after the read waits for a complete record."
+    }
+  ]
 }
