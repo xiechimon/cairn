@@ -168,7 +168,9 @@ export function AddProviderFlow({
                   mutations.startProviderOAuth.mutate(presetId, {
                     onSuccess: (data) => window.location.assign(data.authorizationUrl),
                     onError: (err) =>
-                      onConnectError(describeError(err, t) ?? t('无法发起登录，请重试。')),
+                      onConnectError(
+                        describeError(err, t, { serverText: false }) ?? t('无法发起登录，请重试。'),
+                      ),
                   });
                 }
               : undefined

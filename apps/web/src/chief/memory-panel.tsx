@@ -22,6 +22,7 @@ import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dia
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
+import { Separator } from '../components/ui/separator.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -158,7 +159,8 @@ function MemoryConsolidationList({
           '空闲时 Coordinator 会把这里的笔记和最近的对话对照一遍，合并重复、改写被推翻的说法、删掉没用的条目。每次改动都能撤销。',
         )}
       </p>
-      <ul className="-mx-3 mt-2 border-t border-border">
+      <Separator className="-mx-3 mt-2 w-auto" />
+      <ul className="-mx-3">
         {records.map((record) => {
           const undone = record.undoneAt !== null;
           return (
@@ -365,7 +367,8 @@ export function MemoryPanel({
     list.length === 0 ? null : (
       <div className="mt-5">
         <h3 className={HEAD_CLS}>{heading}</h3>
-        <ul className="-mx-3 mt-2 border-t border-border">
+        <Separator className="-mx-3 mt-2 w-auto" />
+        <ul className="-mx-3">
           {list.map((memory) => (
             <li key={memory.id} className="border-b border-border">
               <Button
@@ -421,7 +424,8 @@ export function MemoryPanel({
       return (
         <div role="status" aria-label={t('正在加载记忆')} className="mt-5">
           <Skeleton className="h-4 w-24" />
-          <div className="-mx-3 mt-2 border-t border-border">
+          <Separator className="-mx-3 mt-2 w-auto" />
+          <div className="-mx-3">
             {[0, 1, 2].map((key) => (
               <div key={key} className={cn(ROW_GRID_CLS, 'border-b border-border px-3 py-3')}>
                 <Skeleton className="h-4 w-28" />
@@ -459,49 +463,52 @@ export function MemoryPanel({
         {ids.length === 0 ? (
           <p className="mt-2 text-ui text-content-secondary">{t('这一轮没有注入记忆。')}</p>
         ) : (
-          <ul className="-mx-3 mt-2 border-t border-border">
-            {ids.map(({ id, tag }) => {
-              const memory = byId.get(id);
-              return (
-                <li key={`${tag ?? 'team'}-${id}`} className="border-b border-border">
-                  {memory === undefined ? (
-                    <div className="px-3 py-3 text-ui text-content-tertiary">
-                      {t('已失效的记忆')}
-                      {tag !== null && <span className="ml-2 text-meta">{tag}</span>}
-                    </div>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      data-slot="memory-row"
-                      aria-label={t('打开记忆：{title}', { title: memory.title })}
-                      className="h-auto min-h-11 w-full justify-start rounded-none border-0 px-3 py-3 text-left text-ui font-normal whitespace-normal"
-                      onClick={() => setOpenId(memory.id)}
-                    >
-                      <span className={ROW_GRID_CLS}>
-                        <span
-                          data-slot="memory-title"
-                          className="col-start-1 row-start-1 min-w-0 truncate text-foreground underline decoration-content-tertiary underline-offset-4"
-                        >
-                          {memory.title}
-                        </span>
-                        <span
-                          data-slot="memory-summary"
-                          className="col-span-2 row-start-2 truncate text-content-secondary sm:col-span-1 sm:col-start-2 sm:row-start-1"
-                        >
-                          {splitMemoryContent(memory.content).summary}
-                        </span>
-                        {tag !== null && (
-                          <span className="col-start-2 row-start-1 whitespace-nowrap text-content-tertiary sm:col-start-3">
-                            {tag}
+          <>
+            <Separator className="-mx-3 mt-2 w-auto" />
+            <ul className="-mx-3">
+              {ids.map(({ id, tag }) => {
+                const memory = byId.get(id);
+                return (
+                  <li key={`${tag ?? 'team'}-${id}`} className="border-b border-border">
+                    {memory === undefined ? (
+                      <div className="px-3 py-3 text-ui text-content-tertiary">
+                        {t('已失效的记忆')}
+                        {tag !== null && <span className="ml-2 text-meta">{tag}</span>}
+                      </div>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        data-slot="memory-row"
+                        aria-label={t('打开记忆：{title}', { title: memory.title })}
+                        className="h-auto min-h-11 w-full justify-start rounded-none border-0 px-3 py-3 text-left text-ui font-normal whitespace-normal"
+                        onClick={() => setOpenId(memory.id)}
+                      >
+                        <span className={ROW_GRID_CLS}>
+                          <span
+                            data-slot="memory-title"
+                            className="col-start-1 row-start-1 min-w-0 truncate text-foreground underline decoration-content-tertiary underline-offset-4"
+                          >
+                            {memory.title}
                           </span>
-                        )}
-                      </span>
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+                          <span
+                            data-slot="memory-summary"
+                            className="col-span-2 row-start-2 truncate text-content-secondary sm:col-span-1 sm:col-start-2 sm:row-start-1"
+                          >
+                            {splitMemoryContent(memory.content).summary}
+                          </span>
+                          {tag !== null && (
+                            <span className="col-start-2 row-start-1 whitespace-nowrap text-content-tertiary sm:col-start-3">
+                              {tag}
+                            </span>
+                          )}
+                        </span>
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
       </div>
     );

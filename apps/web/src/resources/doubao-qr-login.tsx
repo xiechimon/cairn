@@ -11,6 +11,7 @@ import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { machineDisplayName } from '../components/machine-label.js';
 import { SettingsCard, SettingsSection } from '../components/settings-list.js';
+import { SignInView } from '../components/sign-in-view.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
@@ -21,7 +22,13 @@ function terminalFailureText(
   session: DoubaoLoginSession,
   machineName: string,
   t: (source: string, vars?: Record<string, string | number>) => string,
-): { summary: string; retryLabel: string; logoutFirst?: boolean; retryable: boolean } {
+): {
+  summary: string;
+  detail?: string;
+  retryLabel: string;
+  logoutFirst?: boolean;
+  retryable: boolean;
+} {
   if (session.status === 'expired') {
     return { summary: t('二维码已过期'), retryLabel: t('刷新二维码'), retryable: true };
   }
@@ -69,7 +76,8 @@ function terminalFailureText(
       };
     default:
       return {
-        summary: session.detail ?? t('登录未完成，请重试。'),
+        summary: t('登录未完成，请重试。'),
+        ...(session.detail !== undefined ? { detail: session.detail } : {}),
         retryLabel: t('重试'),
         retryable: true,
       };
@@ -236,7 +244,10 @@ export function DoubaoQrLoginCard({
           role="alert"
           className="flex flex-wrap items-center justify-between gap-2 text-meta text-destructive"
         >
-          <span>{describeError(sessionQ.error, t) ?? t('无法获取扫码状态，请重试。')}</span>
+          <span title={sessionQ.error instanceof Error ? sessionQ.error.message : undefined}>
+            {describeError(sessionQ.error, t, { serverText: false }) ??
+              t('无法获取扫码状态，请重试。')}
+          </span>
           <Button
             type="button"
             variant="outline"
@@ -251,8 +262,12 @@ export function DoubaoQrLoginCard({
       )}
 
       {cancel.isError && (
-        <p role="alert" className="m-0 text-meta text-destructive">
-          {describeError(cancel.error, t) ?? t('取消失败，请重试。')}
+        <p
+          role="alert"
+          title={cancel.error instanceof Error ? cancel.error.message : undefined}
+          className="m-0 text-meta text-destructive"
+        >
+          {describeError(cancel.error, t, { serverText: false }) ?? t('取消失败，请重试。')}
         </p>
       )}
 
@@ -261,7 +276,10 @@ export function DoubaoQrLoginCard({
           role="alert"
           className="flex flex-wrap items-center justify-between gap-2 text-meta text-destructive"
         >
-          <span>{describeError(start.error, t) ?? t('无法发起扫码登录，请重试。')}</span>
+          <span title={start.error instanceof Error ? start.error.message : undefined}>
+            {describeError(start.error, t, { serverText: false }) ??
+              t('无法发起扫码登录，请重试。')}
+          </span>
           <Button
             type="button"
             variant="outline"
@@ -319,19 +337,19 @@ export function DoubaoQrLoginCard({
       )}
 
       {session?.status === 'qr' && session.qrPngBase64 !== undefined && (
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="doubao-qr-frame inline-flex border border-border">
-            <img
-              data-testid="doubao-qr-image"
-              src={`data:image/png;base64,${session.qrPngBase64}`}
-              alt={t('{machine} 豆包登录二维码', { machine: machineName })}
-              className="size-40 object-contain"
-            />
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
-            <p className="m-0 text-meta text-content-secondary">
-              {t('用手机豆包 App 扫描二维码确认登录；无需在这台电脑打开终端。')}
-            </p>
+        <SignInView
+          instruction={t('用手机豆包 App 扫描二维码确认登录；无需在这台电脑打开终端。')}
+          media={
+            <div className="doubao-qr-frame inline-flex border border-border">
+              <img
+                data-testid="doubao-qr-image"
+                src={`data:image/png;base64,${session.qrPngBase64}`}
+                alt={t('{machine} 豆包登录二维码', { machine: machineName })}
+                className="size-40 object-contain"
+              />
+            </div>
+          }
+          actions={
             <Button
               type="button"
               variant="outline"
@@ -343,8 +361,8 @@ export function DoubaoQrLoginCard({
               <RefreshCw aria-hidden className="size-4" />
               {t('刷新二维码')}
             </Button>
-          </div>
-        </div>
+          }
+        />
       )}
 
       {session?.status === 'qr' && session.qrPngBase64 === undefined && (
@@ -396,6 +414,7 @@ export function DoubaoQrLoginCard({
           return (
             <div className="flex flex-wrap items-center justify-between gap-2 text-meta">
               <span
+                title={failure.detail}
                 className={
                   session.status === 'failed' ? 'text-destructive' : 'text-content-secondary'
                 }

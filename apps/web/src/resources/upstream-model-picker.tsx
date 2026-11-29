@@ -9,6 +9,7 @@ import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shel
 import { FieldError } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
+import { Separator } from '../components/ui/separator.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { useI18n } from '../i18n/provider.js';
 
@@ -512,7 +513,8 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
           )}
         </div>
         <div className="flex flex-col gap-2">
-          <div className="flex w-full flex-none flex-col gap-1.5 border-t border-border pt-3">
+          <Separator />
+          <div className="flex w-full flex-none flex-col gap-1.5 pt-1">
             <span className="text-meta text-content-tertiary">{t('输入模型 ID，按回车添加')}</span>
             <div className="flex items-center gap-2">
               <Input

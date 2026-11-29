@@ -18,10 +18,12 @@ import { joinMeta, relativeTime } from '../board/rel-time.js';
 import { EmptyState } from '../components/empty-state.js';
 import { QrCode } from '../components/qr-code.js';
 import { SettingsCard, SettingsRow } from '../components/settings-list.js';
+import { SignInView } from '../components/sign-in-view.js';
 import { ToggleSwitch } from '../components/toggle-switch.js';
 import { Button } from '../components/ui/button.js';
 import { Card } from '../components/ui/card.js';
 import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { Empty } from '../components/ui/empty.js';
 import {
   Select,
   SelectContent,
@@ -352,41 +354,53 @@ export function RemoteAccessPage() {
             />
           </SettingsRow>
           {loginUrl !== null && (
-            <div className="flex flex-col items-center gap-3 px-4 py-4" data-testid="tailnet-login">
-              <QrCode text={loginUrl} label={t('Tailscale 登录二维码')} />
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  className={DIALOG_PRIMARY_BUTTON}
-                  render={<a href={loginUrl} target="_blank" rel="noreferrer" />}
-                >
-                  {t('打开 Tailscale 登录')}
-                </Button>
-                <Button
-                  variant="outline"
-                  className={DIALOG_PRIMARY_BUTTON}
-                  onClick={() => {
-                    copyTextWithFeedback(
-                      loginUrl,
-                      () => {
-                        setLoginCopied(true);
-                        toastSuccess(t('已复制链接'));
-                        if (loginCopyTimerRef.current !== null) {
-                          window.clearTimeout(loginCopyTimerRef.current);
-                        }
-                        loginCopyTimerRef.current = window.setTimeout(() => {
-                          loginCopyTimerRef.current = null;
-                          setLoginCopied(false);
-                        }, 2_000);
-                      },
-                      (error) => toastError(t('复制失败，请重试。'), error),
-                    );
-                  }}
-                >
-                  {loginCopied ? t('已复制') : t('复制链接')}
-                </Button>
-              </div>
-            </div>
+            <SignInView
+              testId="tailnet-login"
+              className="px-4 py-4"
+              media={<QrCode text={loginUrl} label={t('Tailscale 登录二维码')} />}
+              actions={
+                <>
+                  <Button
+                    variant="outline"
+                    className={DIALOG_PRIMARY_BUTTON}
+                    render={<a href={loginUrl} target="_blank" rel="noreferrer" />}
+                  >
+                    {t('打开 Tailscale 登录')}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className={DIALOG_PRIMARY_BUTTON}
+                    onClick={() => {
+                      copyTextWithFeedback(
+                        loginUrl,
+                        () => {
+                          setLoginCopied(true);
+                          toastSuccess(t('已复制链接'));
+                          if (loginCopyTimerRef.current !== null) {
+                            window.clearTimeout(loginCopyTimerRef.current);
+                          }
+                          loginCopyTimerRef.current = window.setTimeout(() => {
+                            loginCopyTimerRef.current = null;
+                            setLoginCopied(false);
+                          }, 2_000);
+                        },
+                        (error) => toastError(t('复制失败，请重试。'), error),
+                      );
+                    }}
+                  >
+                    {loginCopied ? t('已复制') : t('复制链接')}
+                  </Button>
+                </>
+              }
+              waiting={t('登录后自动开启')}
+              cancelTestId="tailnet-login-cancel"
+              onCancel={() => {
+                setTailnet.reset();
+                setTailnet.mutate(false, {
+                  onError: (error) => toastError(t('操作失败，请重试。'), error),
+                });
+              }}
+            />
           )}
         </SettingsCard>
       )}
@@ -410,9 +424,12 @@ export function RemoteAccessPage() {
       {live && routesQ.data === undefined ? null : pairingBlocked && !awaitingTailnetLogin ? (
         (!live || devicesQ.data !== undefined) &&
         devices.length === 0 && (
-          <p className="m-0 mt-3 text-meta text-content-tertiary" data-testid="remote-routes-empty">
+          <Empty
+            data-testid="remote-routes-empty"
+            className="mt-3 flex-none items-start justify-start p-0 text-left text-meta text-content-tertiary"
+          >
             {t('暂无已配对的设备')}
-          </p>
+          </Empty>
         )
       ) : routes.length === 0 ? (
         <EmptyState

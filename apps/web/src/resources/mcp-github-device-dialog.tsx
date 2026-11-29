@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client.js';
 import { useApiMutations } from '../api/hooks.js';
 import { FormStack } from '../components/form-layout.js';
-import { DeviceCode, useCodeCopy } from '../components/sign-in-view.js';
+import { SignInView, useCodeCopy } from '../components/sign-in-view.js';
 import { Button } from '../components/ui/button.js';
 import {
   DIALOG_PRIMARY_BUTTON,
@@ -173,19 +173,15 @@ export function GithubDeviceDialog({
   let hint: string | undefined;
   if (step.kind === 'starting') {
     title = t('在 GitHub 上授权 Cairn');
-    body = (
-      <p className="m-0 text-ui text-content-secondary">{t('正在向 GitHub 要一个授权代码…')}</p>
-    );
+    body = <SignInView code="loading" waiting={t('正在向 GitHub 要一个授权代码…')} />;
     primary = { label: t('打开 GitHub'), onClick: () => {}, disabled: true };
   } else if (step.kind === 'code') {
     title = t('在 GitHub 上授权 Cairn');
     body = (
-      <>
-        <p className="m-0 text-ui text-foreground">
-          {t('打开 GitHub，输入下面的代码，然后点授权。')}
-        </p>
-        <DeviceCode code={step.userCode} clipboard={clipboard} />
-      </>
+      <SignInView
+        instruction={t('打开 GitHub，输入下面的代码，然后点授权。')}
+        code={{ value: step.userCode, clipboard }}
+      />
     );
     hint = t('授权后自动继续');
     primary = {
@@ -197,7 +193,7 @@ export function GithubDeviceDialog({
     };
   } else if (step.kind === 'ended') {
     title = step.title;
-    body = <p className="m-0 text-ui text-foreground">{step.body}</p>;
+    body = <SignInView failure={step.body} />;
     primary = {
       label: t('重新开始'),
       onClick: () => {

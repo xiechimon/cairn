@@ -56,7 +56,10 @@ export function taskDelivery(mutations: ApiMutations, qc: QueryClient): Deliver 
 export function taskSendFailed(t: TFunc): SendFailed {
   return (entry, error) => {
     if (entry.task === undefined) return;
-    taskOutboxErrors.set(entry.task.todoId, describeError(error, t) ?? t('发送失败，请重试。'));
+    taskOutboxErrors.set(
+      entry.task.todoId,
+      describeError(error, t, { serverText: false }) ?? t('发送失败，请重试。'),
+    );
   };
 }
 

@@ -14,6 +14,7 @@ import { TaskPrLine } from '../components/thread/task-pr-line.js';
 import { TaskRow } from '../components/thread/task-row.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
+import { Separator } from '../components/ui/separator.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
@@ -205,7 +206,7 @@ function SelectionBar({
         <RollNumber value={todos.length} />
         {selectedParts[1] ?? ''}
       </span>
-      <span aria-hidden className="h-5 w-px bg-background/20" />
+      <Separator orientation="vertical" className="h-5 self-auto bg-background/20" />
       <Button
         variant="ghost"
         data-testid="tasks-selection-resolve"
@@ -220,7 +221,7 @@ function SelectionBar({
         )}
         {t('完成')}
       </Button>
-      <span aria-hidden className="h-5 w-px bg-background/20" />
+      <Separator orientation="vertical" className="h-5 self-auto bg-background/20" />
       <IconTooltip
         label={t('取消选择')}
         trigger={

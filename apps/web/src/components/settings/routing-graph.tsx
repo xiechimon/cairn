@@ -2,6 +2,7 @@ import { cn } from 'cn';
 import { TriangleAlert } from 'lucide-react';
 import {
   type ComponentType,
+  Fragment,
   type ReactNode,
   type SVGProps,
   useLayoutEffect,
@@ -10,6 +11,7 @@ import {
 } from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { IconTooltip } from '../icon-tooltip.js';
+import { Separator } from '../ui/separator.js';
 
 export interface RoutingSource {
   id: string;
@@ -156,40 +158,42 @@ export function RoutingGraph({
               {group.label}
             </div>
             <div className="overflow-hidden rounded-lg border border-border bg-card">
-              {group.nodes.map((node) => {
+              {group.nodes.map((node, index) => {
                 const key = sourceKey(group.label, node.id);
                 return (
-                  <div
-                    key={node.id}
-                    data-slot="routing-node"
-                    data-routing-source={node.id}
-                    data-broken={node.broken === true ? '' : undefined}
-                    data-wire-out={key}
-                    onPointerEnter={() => setHot(key)}
-                    className={cn(
-                      'flex h-8 items-center gap-2 border-t border-border px-2.5 text-meta first:border-t-0 max-sm:h-7 max-sm:px-1.5 max-sm:text-caption',
-                      hotNodes.has(key) && 'bg-sidebar-hover',
-                      node.broken === true ? 'text-destructive' : 'text-foreground',
-                    )}
-                  >
-                    {node.broken === true ? (
-                      <TriangleAlert aria-hidden className="size-4 flex-none" />
-                    ) : (
-                      node.lead
-                    )}
-                    <span className="min-w-0 truncate">{node.name}</span>
-                    {node.broken === true ? (
-                      <span className="ml-auto flex-none text-caption max-sm:hidden">
-                        {t('不可用')}
-                      </span>
-                    ) : (
-                      node.tag != null && (
-                        <span className="ml-auto flex-none truncate text-caption text-content-tertiary max-sm:hidden">
-                          {node.tag}
+                  <Fragment key={node.id}>
+                    {index > 0 && <Separator />}
+                    <div
+                      data-slot="routing-node"
+                      data-routing-source={node.id}
+                      data-broken={node.broken === true ? '' : undefined}
+                      data-wire-out={key}
+                      onPointerEnter={() => setHot(key)}
+                      className={cn(
+                        'flex h-8 items-center gap-2 px-2.5 text-meta max-sm:h-7 max-sm:px-1.5 max-sm:text-caption',
+                        hotNodes.has(key) && 'bg-sidebar-hover',
+                        node.broken === true ? 'text-destructive' : 'text-foreground',
+                      )}
+                    >
+                      {node.broken === true ? (
+                        <TriangleAlert aria-hidden className="size-4 flex-none" />
+                      ) : (
+                        node.lead
+                      )}
+                      <span className="min-w-0 truncate">{node.name}</span>
+                      {node.broken === true ? (
+                        <span className="ml-auto flex-none text-caption max-sm:hidden">
+                          {t('不可用')}
                         </span>
-                      )
-                    )}
-                  </div>
+                      ) : (
+                        node.tag != null && (
+                          <span className="ml-auto flex-none truncate text-caption text-content-tertiary max-sm:hidden">
+                            {node.tag}
+                          </span>
+                        )
+                      )}
+                    </div>
+                  </Fragment>
                 );
               })}
             </div>

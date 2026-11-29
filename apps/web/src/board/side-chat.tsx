@@ -34,6 +34,7 @@ import { IconTooltip } from '../components/icon-tooltip.js';
 import { QueuedCapsules } from '../components/queued-capsules.js';
 import { SidePanel } from '../components/side-panel.js';
 import { Button } from '../components/ui/button.js';
+import { Separator } from '../components/ui/separator.js';
 import { toastError } from '../components/ui/toaster.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { Composer } from '../detail/composer.js';
@@ -469,14 +470,17 @@ export function ChangesCard({
           ))}
       </div>
       {plainAlertText !== null && plainAlertText !== '' && (
-        <div
-          role="alert"
-          data-testid="plain-folder-conflict"
-          className="flex items-start gap-2 border-t border-(--border) px-3 py-2 text-ui text-destructive"
-        >
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 flex-none" />
-          <span className="min-w-0 flex-1 break-words">{plainAlertText}</span>
-        </div>
+        <>
+          <Separator />
+          <div
+            role="alert"
+            data-testid="plain-folder-conflict"
+            className="flex items-start gap-2 px-3 py-2 text-ui text-destructive"
+          >
+            <CircleAlert aria-hidden="true" className="mt-0.5 size-4 flex-none" />
+            <span className="min-w-0 flex-1 break-words">{plainAlertText}</span>
+          </div>
+        </>
       )}
       {open && files.length > 0 && (
         <div data-testid="side-chat-changes-body">
@@ -488,18 +492,16 @@ export function ChangesCard({
               wrap
             />
           ) : (
-            files.map((file) => {
+            files.map((file, index) => {
               const fileOpen = openFiles.has(file.path);
               const dir = dirName(file.path);
               return (
                 <div
                   key={file.path}
                   data-grow={arrived.has(file.path) ? '' : undefined}
-                  className={cn(
-                    'border-t border-(--border) first:border-t-0',
-                    arrived.has(file.path) && 'grow-enter',
-                  )}
+                  className={cn(arrived.has(file.path) && 'grow-enter')}
                 >
+                  {index > 0 && <Separator />}
                   <div className="flex min-h-9 items-center pointer-coarse:min-h-11">
                     <Button
                       variant="ghost"
@@ -528,7 +530,8 @@ export function ChangesCard({
                     )}
                   </div>
                   {fileOpen && (
-                    <div className="border-t border-(--border)">
+                    <div>
+                      <Separator />
                       <DiffFileBody
                         file={file}
                         buildId={buildId}

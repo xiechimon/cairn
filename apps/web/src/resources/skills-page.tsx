@@ -18,6 +18,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.js';
+import { Empty } from '../components/ui/empty.js';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../components/ui/input-group.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { resolveScenario } from '../fixtures/scenario.js';
@@ -164,9 +165,12 @@ export function SkillsPage() {
           </DropdownMenu>
         </div>
         {skills.length === 0 ? (
-          <p data-testid="skill-search-empty" className="mt-4 text-meta text-content-tertiary">
+          <Empty
+            data-testid="skill-search-empty"
+            className="mt-4 flex-none items-start justify-start p-0 text-left text-meta text-content-tertiary"
+          >
             {t('没有匹配的技能。')}
-          </p>
+          </Empty>
         ) : (
           <ResourceList>
             {skills.map((skill) => (

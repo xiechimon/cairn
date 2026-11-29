@@ -24,9 +24,11 @@ import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { QrCode } from '../components/qr-code.js';
 import { mergeQueries, QueryBoundary } from '../components/query-state.js';
 import { SETTINGS_SELECT_TRIGGER_CLS, SettingsCard } from '../components/settings-list.js';
+import { SignInView } from '../components/sign-in-view.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
+import { Empty } from '../components/ui/empty.js';
 import { Input } from '../components/ui/input.js';
 import {
   Select,
@@ -285,9 +287,12 @@ function ImessageConnectDialog({
               {machinesError ? t('执行机未能加载') : t('正在加载执行机')}
             </p>
           ) : machines.length === 0 ? (
-            <p className="m-0 text-meta text-content-secondary" data-testid="im-no-machines">
+            <Empty
+              data-testid="im-no-machines"
+              className="flex-none items-start justify-start p-0 text-left text-meta text-content-secondary"
+            >
               {t('暂无已注册的执行机。请先在一台 Mac 上启动执行机。')}
-            </p>
+            </Empty>
           ) : (
             <Select
               value={selectedMachineId}
@@ -366,19 +371,12 @@ function WechatLoginDialog({
       }
     >
       {failed ? (
-        <p
-          className="m-0 text-center text-meta text-content-secondary"
-          data-testid="im-wechat-expired"
-        >
-          {failedText}
-        </p>
+        <SignInView testId="im-wechat-expired" failure={failedText} />
       ) : (
-        <div className="flex flex-col items-center gap-3">
-          <QrCode text={login.qr ?? ''} label={t('微信登录二维码')} />
-          <p className="m-0 max-w-full text-center text-meta text-content-tertiary">
-            {t('等待微信确认…')}
-          </p>
-        </div>
+        <SignInView
+          media={<QrCode text={login.qr ?? ''} label={t('微信登录二维码')} />}
+          waiting={t('等待微信确认…')}
+        />
       )}
     </DialogShell>
   );

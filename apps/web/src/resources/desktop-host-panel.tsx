@@ -8,6 +8,7 @@ import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dia
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
+import { Separator } from '../components/ui/separator.js';
 import { toastError } from '../components/ui/toaster.js';
 import { type DesktopHostStatus, desktopHost } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
@@ -231,53 +232,56 @@ export function DesktopHostPanel() {
           );
         })}
         {isLocalActive && adding && (
-          <form
-            onSubmit={(e) => void handleConnectRemote(e)}
-            className="flex flex-col gap-2 border-t border-border px-4 py-3"
-          >
-            <Input
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder={t('主机地址，例如 https://studio-mac.tail4c2a.ts.net')}
-              aria-label={t('主机地址')}
-              disabled={busy}
-            />
-            <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={t('主机名称（可选），例如 Mac mini')}
-              aria-label={t('主机名称')}
-              disabled={busy}
-            />
-            <p className="m-0 text-meta text-content-secondary">
-              {t('连接并登录后，这台电脑会自动注册为该主机的执行机。')}
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="pointer-coarse:h-11"
+          <>
+            <Separator />
+            <form
+              onSubmit={(e) => void handleConnectRemote(e)}
+              className="flex flex-col gap-2 px-4 py-3"
+            >
+              <Input
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder={t('主机地址，例如 https://studio-mac.tail4c2a.ts.net')}
+                aria-label={t('主机地址')}
                 disabled={busy}
-                onClick={() => setAdding(false)}
-              >
-                {t('取消')}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="pointer-coarse:h-11"
+              />
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={t('主机名称（可选），例如 Mac mini')}
+                aria-label={t('主机名称')}
                 disabled={busy}
-                onClick={() => void handleSaveRemote()}
-              >
-                {t('保存')}
-              </Button>
-              <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={busy}>
-                {busy ? t('正在连接…') : t('连接并重启')}
-              </Button>
-            </div>
-          </form>
+              />
+              <p className="m-0 text-meta text-content-secondary">
+                {t('连接并登录后，这台电脑会自动注册为该主机的执行机。')}
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="pointer-coarse:h-11"
+                  disabled={busy}
+                  onClick={() => setAdding(false)}
+                >
+                  {t('取消')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="pointer-coarse:h-11"
+                  disabled={busy}
+                  onClick={() => void handleSaveRemote()}
+                >
+                  {t('保存')}
+                </Button>
+                <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={busy}>
+                  {busy ? t('正在连接…') : t('连接并重启')}
+                </Button>
+              </div>
+            </form>
+          </>
         )}
       </div>
       <AlertDialogShell

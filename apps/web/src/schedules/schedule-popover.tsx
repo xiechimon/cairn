@@ -219,7 +219,7 @@ function ScheduleEditor({
   const record = schedule === null ? null : toWireSchedule(schedule);
   const [draft, setDraft] = useState(() => scheduleDraft(record, now, tz));
   const [todoId, setTodoId] = useState(schedule?.todoId ?? candidates[0]?.id ?? '');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; detail?: string } | null>(null);
   const [confirmRotate, setConfirmRotate] = useState(false);
   const target =
     schedule === null
@@ -274,12 +274,14 @@ function ScheduleEditor({
       if (saved.webhookUrl !== undefined) onWebhookUrl(saved.webhookUrl);
       onDone();
     } catch (failure) {
-      setError(
-        describeError(failure, t) ??
+      setError({
+        text:
+          describeError(failure, t, { serverText: false }) ??
           (failure instanceof Error && failure.message in SCHEDULE_VALIDATION_KEYS
             ? t(failure.message)
             : t('定时未能保存，请重试。')),
-      );
+        ...(failure instanceof Error ? { detail: failure.message } : {}),
+      });
     }
   };
   const closeRotateConfirm = () => {
@@ -313,7 +315,10 @@ function ScheduleEditor({
       onDone();
     } catch (failure) {
       closeRotateConfirm();
-      setError(describeError(failure, t) ?? t('定时未能保存，请重试。'));
+      setError({
+        text: describeError(failure, t, { serverText: false }) ?? t('定时未能保存，请重试。'),
+        ...(failure instanceof Error ? { detail: failure.message } : {}),
+      });
     }
   };
   const state = record === null ? null : scheduleViewState(record);
@@ -442,8 +447,12 @@ function ScheduleEditor({
           />
         )}
         {error !== null && (
-          <p role="alert" className="m-0 break-words text-meta text-destructive">
-            {error}
+          <p
+            role="alert"
+            title={error.detail}
+            className="m-0 break-words text-meta text-destructive"
+          >
+            {error.text}
           </p>
         )}
       </div>

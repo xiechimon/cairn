@@ -41,6 +41,7 @@ import { StatusGlyph } from '../components/status-glyph.js';
 import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
 import { SeededAvatar } from '../components/ui/seeded-avatar.js';
+import { Switch } from '../components/ui/switch.js';
 import { desktopTray } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import { USAGE_PATH } from '../resources/hrefs.js';
@@ -146,7 +147,7 @@ function moveFocus(event: KeyboardEvent<HTMLElement>, hide: () => void) {
   event.preventDefault();
   const items = [
     ...event.currentTarget.querySelectorAll<HTMLElement>(
-      'button:enabled, input[type=radio]:enabled',
+      'button:enabled, [role="switch"]:not([data-disabled]), input[type=radio]:enabled',
     ),
   ];
   const at = items.indexOf(document.activeElement as HTMLElement);
@@ -346,24 +347,25 @@ export function TrayPage() {
       )}
 
       <div className="tray-row">
-        <Button
-          variant="ghost"
-          role="switch"
-          aria-checked={runnerOn}
-          data-testid="tray-runner"
-          data-state={runner}
-          disabled={bridge === null || runner === 'starting' || runner === 'served'}
-          className="tray-tile"
-          onClick={() => void bridge?.setRunner(!runnerOn)}
-        >
+        <label htmlFor="tray-runner-switch" className="tray-tile">
           <span className="tray-badge">
             <Laptop className="size-4" aria-hidden="true" />
           </span>
-          <span className="min-w-0">
+          <span className="min-w-0 flex-1">
             <span className="tray-tile-title">{t('本机执行机')}</span>
             <span className="tray-tile-sub">{t(RUNNER_WORD[runner])}</span>
           </span>
-        </Button>
+          <Switch
+            id="tray-runner-switch"
+            size="sm"
+            checked={runnerOn}
+            aria-label={t('本机执行机')}
+            data-testid="tray-runner"
+            data-state={runner}
+            disabled={bridge === null || runner === 'starting' || runner === 'served'}
+            onCheckedChange={(checked) => void bridge?.setRunner(checked)}
+          />
+        </label>
         <Button
           variant="ghost"
           className="tray-disc"

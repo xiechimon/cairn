@@ -6,8 +6,10 @@ import { useFsList, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
+import { Empty } from '../components/ui/empty.js';
 import { Input } from '../components/ui/input.js';
 import { PopoverContent } from '../components/ui/popover.js';
+import { Separator } from '../components/ui/separator.js';
 import { useI18n } from '../i18n/provider.js';
 import { describeError } from '../lib/error-copy.js';
 import { baseName } from '../lib/path-name.js';
@@ -193,12 +195,13 @@ function FolderList({
           </div>
         ))}
         {groups.length === 0 && typedPath === null && (
-          <div className="px-2.5 py-2 text-meta text-content-tertiary">
+          <Empty className="flex-none items-start justify-start px-2.5 py-2 text-left text-meta text-content-tertiary">
             {q === '' ? t('暂无用过的文件夹') : t('没有匹配的文件夹')}
-          </div>
+          </Empty>
         )}
       </div>
-      <div className="-mx-2.5 mt-1 border-t border-border px-1 pt-1">
+      <Separator className="-mx-2.5 mt-1 w-auto" />
+      <div className="-mx-2.5 px-1 pt-1">
         <Button
           variant="ghost"
           className={LIST_ROW_CLS}
@@ -321,7 +324,10 @@ function FolderTree({ onPick, onBack }: { onPick: (path: string) => void; onBack
             className="flex items-center justify-between gap-2 px-3 py-2 text-xs leading-4 text-destructive"
             role="alert"
           >
-            <span>{describeError(listQ.error, t) ?? t('未能加载目录内容，请重试。')}</span>
+            <span title={listQ.error instanceof Error ? listQ.error.message : undefined}>
+              {describeError(listQ.error, t, { serverText: false }) ??
+                t('未能加载目录内容，请重试。')}
+            </span>
             <Button variant="ghost" size="xs" onClick={() => void listQ.refetch()}>
               {t('重试')}
             </Button>
@@ -376,11 +382,15 @@ function FolderTree({ onPick, onBack }: { onPick: (path: string) => void; onBack
           )}
       </ul>
       {listQ.data?.truncated === true && (
-        <div className="border-t border-border p-1 text-xs leading-4 text-muted-foreground">
-          {t('目录条目过多，只列出前 {n} 条', { n: FS_LIST_MAX_ENTRIES })}
-        </div>
+        <>
+          <Separator />
+          <div className="p-1 text-xs leading-4 text-muted-foreground">
+            {t('目录条目过多，只列出前 {n} 条', { n: FS_LIST_MAX_ENTRIES })}
+          </div>
+        </>
       )}
-      <div className="flex items-center justify-between gap-2 border-t border-border pt-1">
+      <Separator />
+      <div className="flex items-center justify-between gap-2 pt-1">
         <Button
           variant="ghost"
           size="xs"

@@ -12,6 +12,7 @@ import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { SidePanel, SidePanelHead, SidePanelTitle } from '../components/side-panel.js';
 import { Button } from '../components/ui/button.js';
+import { Empty } from '../components/ui/empty.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -175,12 +176,12 @@ export function WorkPanel({
   const emptyView =
     source.length === 0 ? (
       tab === 'archived' ? (
-        <p
+        <Empty
           data-testid="made-archived-empty"
-          className="m-0 px-4 pt-8 text-ui text-content-tertiary"
+          className="flex-none items-start justify-start px-4 pt-8 text-left text-ui text-content-tertiary"
         >
           {t('暂无已归档的成果')}
-        </p>
+        </Empty>
       ) : (
         <EmptyState
           testId="made-empty"

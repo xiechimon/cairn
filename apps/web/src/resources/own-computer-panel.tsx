@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLiveData } from '../api/provider.js';
 import { UpdateCairnNotice } from '../board/desktop-update.js';
 import { Button } from '../components/ui/button.js';
+import { Separator } from '../components/ui/separator.js';
 import { desktopHost, ownComputerBridge, ownComputerCapabilityState } from '../desktop-shell.js';
 import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
@@ -159,48 +160,48 @@ export function useOwnComputerRow(machine: MachineRow): {
   );
 
   const drawer = !expanded ? null : (
-    <div
-      data-testid="own-computer-drawer"
-      className="flex min-w-0 flex-col gap-2 border-t border-border px-4 py-2"
-    >
-      <p
-        data-testid="own-computer-status"
-        role="status"
-        className="m-0 text-meta text-content-secondary"
-      >
-        {stateText(state, t)}
-      </p>
-      {NEEDS_ACTION.has(state) &&
-        (live && capability === 'needs-update' ? (
-          <UpdateCairnNotice
-            message={t('更新 Cairn 后即可在这里授权并检查。')}
-            buttonTestId="own-computer-update-cairn"
-          />
-        ) : live &&
-          (capability === 'hidden' || (hostBridge !== null && hostLocal !== true)) ? null : (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              data-testid="own-computer-guide"
-              disabled={bridge === undefined}
-              onClick={() => void bridge?.guide()}
-            >
-              {t('打开系统设置')}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid="own-computer-recheck"
-              disabled={bridge === undefined || checking}
-              aria-busy={checking}
-              onClick={() => void recheck()}
-            >
-              {t('再检查一次')}
-            </Button>
-          </div>
-        ))}
-    </div>
+    <>
+      <Separator />
+      <div data-testid="own-computer-drawer" className="flex min-w-0 flex-col gap-2 px-4 py-2">
+        <p
+          data-testid="own-computer-status"
+          role="status"
+          className="m-0 text-meta text-content-secondary"
+        >
+          {stateText(state, t)}
+        </p>
+        {NEEDS_ACTION.has(state) &&
+          (live && capability === 'needs-update' ? (
+            <UpdateCairnNotice
+              message={t('更新 Cairn 后即可在这里授权并检查。')}
+              buttonTestId="own-computer-update-cairn"
+            />
+          ) : live &&
+            (capability === 'hidden' || (hostBridge !== null && hostLocal !== true)) ? null : (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="own-computer-guide"
+                disabled={bridge === undefined}
+                onClick={() => void bridge?.guide()}
+              >
+                {t('打开系统设置')}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="own-computer-recheck"
+                disabled={bridge === undefined || checking}
+                aria-busy={checking}
+                onClick={() => void recheck()}
+              >
+                {t('再检查一次')}
+              </Button>
+            </div>
+          ))}
+      </div>
+    </>
   );
 
   return { state, meta, drawer };

@@ -13,6 +13,7 @@ import {
 } from '../components/providers/provider-panel.js';
 import { SETTINGS_ROW_CLS, SettingsCard, SettingsSection } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
+import { Empty } from '../components/ui/empty.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { ThinkingLevelSelect } from './thinking-level-select.js';
@@ -205,14 +206,17 @@ export function FrequentModelsCard({
     >
       <SettingsCard>
         {models.length === 0 ? (
-          <p
+          <Empty
             data-testid="frequent-models-empty"
-            className={cn(SETTINGS_ROW_CLS, 'm-0 text-meta text-pretty text-content-tertiary')}
+            className={cn(
+              SETTINGS_ROW_CLS,
+              'flex-none flex-row items-center justify-start text-left text-meta text-pretty text-content-tertiary',
+            )}
           >
             {addable.length === 0
               ? t('暂无可添加的模型。')
               : t('暂无常用模型，任务默认使用 Coordinator 的模型。')}
-          </p>
+          </Empty>
         ) : models.length === 1 ? (
           models.map((model, index) => (
             <FrequentModelRow

@@ -5,6 +5,7 @@ import { formatUsd, mapTokenUsage } from '../api/mappers.js';
 import { engineRuntimeOf, resolveModelClientEntry } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
+import { Separator } from '../components/ui/separator.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import {
   type UsageBreakdownData,
@@ -450,10 +451,10 @@ export function ContextMeterRing({
       >
         {context != null && <ContextMeterPanel context={context} />}
         {hasUsage && usage != null && (
-          <ChannelUsageSection
-            usage={usage}
-            className={context != null ? 'mt-3 border-t border-border pt-3' : undefined}
-          />
+          <>
+            {context != null && <Separator className="my-3" />}
+            <ChannelUsageSection usage={usage} />
+          </>
         )}
       </PopoverContent>
     </Popover>
@@ -473,10 +474,13 @@ export function ContextMeterLine({
       <div data-testid="composer-context-meter" data-percent={filled} aria-busy={false}>
         {context != null && <ContextMeterPanel context={context} className="px-2.5 py-2" />}
         {hasUsage && usage != null && (
-          <ChannelUsageSection
-            usage={usage}
-            className={cn('px-2.5 py-2', context != null && 'border-t border-border pt-2.5')}
-          />
+          <>
+            {context != null && <Separator />}
+            <ChannelUsageSection
+              usage={usage}
+              className={cn('px-2.5 py-2', context != null && 'pt-2.5')}
+            />
+          </>
         )}
       </div>
     );

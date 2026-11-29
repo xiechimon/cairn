@@ -191,7 +191,7 @@ function AutomationItem({
   const { t, locale } = useI18n();
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; detail?: string } | null>(null);
   const finished = automationFinished(schedule);
   const change = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -200,7 +200,10 @@ function AutomationItem({
     try {
       await action();
     } catch (failure) {
-      setError(describeError(failure, t) ?? t('定时更新失败，请重试。'));
+      setError({
+        text: describeError(failure, t, { serverText: false }) ?? t('定时更新失败，请重试。'),
+        ...(failure instanceof Error ? { detail: failure.message } : {}),
+      });
     } finally {
       setBusy(false);
     }
@@ -285,8 +288,8 @@ function AutomationItem({
         </div>
       )}
       {error !== null && (
-        <p role="alert" className="m-0 break-words text-meta text-destructive">
-          {error}
+        <p role="alert" title={error.detail} className="m-0 break-words text-meta text-destructive">
+          {error.text}
         </p>
       )}
       <DeleteConfirm

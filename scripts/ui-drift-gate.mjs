@@ -367,7 +367,6 @@ checkPatternGuard({
       'board/computer-screen-dialog.tsx',
       'viewportRoot full-bleed VNC viewer dialog over DialogShell',
     ],
-    ['chief/selection-reply.tsx', 'active-lane floating selection toolbar'],
     ['overlay/search-panel.tsx', 'viewportRoot command palette over DialogShell'],
   ]),
   message: 'hand-written role="dialog" — use DialogShell, AlertDialogShell, or Popover',

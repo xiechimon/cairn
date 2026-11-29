@@ -290,11 +290,16 @@ export function MachinePhoneRows({
                   stateDotClass(view.state),
                 )}
               />
-              <span className="min-w-0 truncate text-content-secondary" data-testid="phone-state">
+              <span
+                className="min-w-0 truncate text-content-secondary"
+                data-testid="phone-state"
+                title={
+                  view.row?.lastError != null && view.row.lastError !== ''
+                    ? view.row.lastError
+                    : undefined
+                }
+              >
                 {stateText(view, t)}
-                {view.row?.lastError != null && view.row.lastError !== '' && (
-                  <span className="text-destructive"> · {view.row.lastError}</span>
-                )}
               </span>
             </div>
           </div>

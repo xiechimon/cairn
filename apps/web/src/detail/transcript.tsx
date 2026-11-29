@@ -20,6 +20,7 @@ import {
   CollapsibleTrigger,
 } from '../components/ui/collapsible.js';
 import { MessageScrollerItem } from '../components/ui/message-scroller.js';
+import { Separator } from '../components/ui/separator.js';
 import type { RobotPara, TranscriptItem } from '../fixtures/records.js';
 import type { Locale } from '../i18n/locale.js';
 import { useI18n } from '../i18n/provider.js';
@@ -68,6 +69,18 @@ const ROW_MARGIN_KINDS = new Set<TranscriptItem['kind']>([
   'user',
 ]);
 
+function needsSectionSeparator(item: TranscriptItem, prev: TranscriptItem | undefined): boolean {
+  if (prev?.kind === 'note' || prev?.kind === 'automatic-retry') return false;
+  return (
+    hasMessageMeta(prev) &&
+    (item.kind === 'robot' ||
+      item.kind === 'streaming' ||
+      item.kind === 'review' ||
+      item.kind === 'verify' ||
+      item.kind === 'report')
+  );
+}
+
 function rowMargin(item: TranscriptItem, prev: TranscriptItem | undefined): string {
   if (prev?.kind === 'note' || prev?.kind === 'automatic-retry') return 'mt-1.5';
   switch (item.kind) {
@@ -76,11 +89,7 @@ function rowMargin(item: TranscriptItem, prev: TranscriptItem | undefined): stri
     case 'review':
     case 'verify':
     case 'report':
-      return hasMessageMeta(prev)
-        ? 'mt-5 border-t border-border/60 pt-5'
-        : endsWithAgentRow(prev)
-          ? 'mt-1'
-          : 'mt-5';
+      return hasMessageMeta(prev) ? 'mt-5' : endsWithAgentRow(prev) ? 'mt-1' : 'mt-5';
     case 'chief':
       return hasMessageMeta(prev) ? 'mt-3' : 'mt-1';
     case 'user':
@@ -782,6 +791,7 @@ export function Transcript({ transcript, result, blockedActions }: TranscriptPro
         enter={stableId !== undefined && enteringRows.has(stableId)}
         afterAgent={afterAgent}
       >
+        {needsSectionSeparator(item, prev) && <Separator className="mt-5 bg-border/60" />}
         <Row
           item={item}
           prev={prev}

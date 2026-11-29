@@ -1,6 +1,7 @@
 import { cn } from 'cn';
 import type { ComponentProps, ComponentType, ReactNode, SVGProps } from 'react';
 import { CODE_PILL_CLS } from './code-pill.js';
+import { Separator } from './ui/separator.js';
 
 export type NoticeTone = 'info' | 'waiting' | 'warning' | 'danger';
 
@@ -64,7 +65,8 @@ export function NoticeBanner({
           {icon}
           {text}
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-3">
+        <Separator />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div className="min-w-0 flex-1 basis-48 text-meta leading-5 text-content-secondary">
             {footer}
           </div>

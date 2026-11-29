@@ -31,6 +31,7 @@ import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
 import { Popover, PopoverContent } from '../components/ui/popover.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
+import { Separator } from '../components/ui/separator.js';
 import { useI18n } from '../i18n/provider.js';
 import {
   dropModelCheck,
@@ -285,31 +286,34 @@ export function CheckResultPopover({
             <span>{sentence}</span>
           </span>
           {detail !== null && detail.length > 0 && (
-            <dl
-              data-testid={detailTestId}
-              className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 border-t border-border pt-2.5 text-meta"
-            >
-              {detail.map((fact) => (
-                <div key={`${fact.label}/${fact.value}`} className="contents">
-                  <dt
-                    className={cn(
-                      'text-content-secondary',
-                      fact.code === true && 'font-mono text-caption leading-5',
-                    )}
-                  >
-                    {fact.label}
-                  </dt>
-                  <dd
-                    className={cn(
-                      'm-0 text-foreground tabular-nums [overflow-wrap:anywhere]',
-                      fact.code === true && 'font-mono text-caption leading-5',
-                    )}
-                  >
-                    {fact.value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            <>
+              <Separator />
+              <dl
+                data-testid={detailTestId}
+                className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 pt-0.5 text-meta"
+              >
+                {detail.map((fact) => (
+                  <div key={`${fact.label}/${fact.value}`} className="contents">
+                    <dt
+                      className={cn(
+                        'text-content-secondary',
+                        fact.code === true && 'font-mono text-caption leading-5',
+                      )}
+                    >
+                      {fact.label}
+                    </dt>
+                    <dd
+                      className={cn(
+                        'm-0 text-foreground tabular-nums [overflow-wrap:anywhere]',
+                        fact.code === true && 'font-mono text-caption leading-5',
+                      )}
+                    >
+                      {fact.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </>
           )}
         </div>
       </PopoverContent>

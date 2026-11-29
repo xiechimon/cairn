@@ -570,7 +570,8 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
       mutations.sendSteer.variables?.queuedMessageId !== undefined &&
       mutations.sendSteer.variables.cancelQueued !== true &&
       mutations.sendSteer.variables?.editQueued !== true
-        ? (describeError(mutations.sendSteer.error, t) ?? t('发送失败，请重试。'))
+        ? (describeError(mutations.sendSteer.error, t, { serverText: false }) ??
+          t('发送失败，请重试。'))
         : null),
     ...(unsent !== undefined ? { unsent } : {}),
     queuedMessages: live ? newest?.queuedMessages : undefined,

@@ -343,13 +343,10 @@ for (const [reason, copy] of [
   ['not_found', '路径不存在'],
   ['not_git', '不是 git 仓库'],
   ['not_absolute', '需要绝对路径'],
-  [undefined, 'invalid body at localPath: case none'],
+  [undefined, '请求未通过，请检查填写内容后重试。'],
 ] as const) {
   test(`a 400 localPath reason renders the error row: ${copy}`, async ({ page }) => {
     await stubBoot(page);
-    // #386: the error row classifies by the structured reason code (shared
-    // PROJECT_LOCAL_ERROR_REASONS vocabulary); reasonless / unclassified 400s
-    // show the server message verbatim.
     await stubCreateProject(page, () => ({
       status: 400,
       json: { error: `invalid body at localPath: case ${reason ?? 'none'}`, ...(reason !== undefined ? { reason } : {}) },
@@ -360,9 +357,12 @@ for (const [reason, copy] of [
     const error = page.getByRole('alert');
     await expect(error).toBeVisible();
     await expect(error).toHaveText(copy);
+    await expect(error).toHaveAttribute(
+      'title',
+      `invalid body at localPath: case ${reason ?? 'none'}`,
+    );
     expect(await error.evaluate((el) => getComputedStyle(el).color)).toBe(DANGER);
     await expect(page).toHaveURL(/\/app\/project\/new/);
-    // editing the path clears the stale error
     await page.locator('#prj-new-repo').fill('/nope2');
     await expect(error).toHaveCount(0);
   });

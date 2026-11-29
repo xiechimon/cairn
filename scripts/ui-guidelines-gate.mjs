@@ -516,6 +516,18 @@ function checkSignInAndToasts(rel, sub, text, keys, push) {
       );
     }
   }
+  if (sub !== 'lib/error-copy.ts') {
+    for (const match of code.matchAll(
+      /\bdescribeError\s*\((?![^()]*\bserverText\s*:\s*false\s*[,}])/g,
+    )) {
+      push(
+        'C5',
+        rel,
+        lineNumberAt(text, match.index),
+        'describeError in UI copy must pass { serverText: false }',
+      );
+    }
+  }
   if (rel.endsWith('.tsx') && !SIGN_IN_VIEW_FILES.has(sub)) {
     for (const match of code.matchAll(DEVICE_FIELD_READ)) {
       push(

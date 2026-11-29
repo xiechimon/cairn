@@ -2266,6 +2266,7 @@ export const EN: Record<string, string> = {
   '正在启动远程访问…': 'Starting remote access…',
   'Tailscale 登录二维码': 'Tailscale sign-in QR code',
   '打开 Tailscale 登录': 'Open Tailscale sign-in',
+  登录后自动开启: 'Turns on automatically after sign-in',
   Tailscale: 'Tailscale',
   局域网: 'Local network',
   '配对已关闭：当前页面的地址只在这台电脑上有效，手机扫码后会连到它自己。请打开上面的远程访问开关，或用局域网或 Tailscale 地址打开本页。':

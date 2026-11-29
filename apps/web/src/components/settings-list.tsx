@@ -7,6 +7,7 @@ import { Button } from './ui/button.js';
 import { Card } from './ui/card.js';
 import { DIALOG_PRIMARY_BUTTON } from './ui/dialog-shell.js';
 import { SelectTrigger } from './ui/select.js';
+import { Separator } from './ui/separator.js';
 
 export const CARD_RADIUS_CLS = 'rounded-(--radius-card)';
 
@@ -90,7 +91,7 @@ export function SettingsRows({ children }: { children: ReactNode }) {
 export const SETTINGS_VALUE_COL_CLS = '@xl:w-56 @xl:flex-none justify-end';
 
 const SETTINGS_FLAT_CLS =
-  'rounded-none bg-transparent shadow-none ring-0 border-t border-border [&_.settings-row]:px-0 [&_.settings-flat-block]:px-0';
+  'rounded-none bg-transparent shadow-none ring-0 [&>[data-slot=separator]+*]:border-t-0 [&_.settings-row]:px-0 [&_.settings-flat-block]:px-0';
 
 export function SettingsFlat({ children }: { children: ReactNode }) {
   return <SettingsFlatContext.Provider value>{children}</SettingsFlatContext.Provider>;
@@ -101,7 +102,10 @@ export function SettingsCard({ className, children }: { className?: string; chil
   const rows = useContext(SettingsRowsContext);
   if (rows) return <div className={cn(SETTINGS_ROWS_CLS, className)}>{children}</div>;
   return (
-    <Card className={cn(SETTINGS_CARD_CLS, flat && SETTINGS_FLAT_CLS, className)}>{children}</Card>
+    <Card className={cn(SETTINGS_CARD_CLS, flat && SETTINGS_FLAT_CLS, className)}>
+      {flat && <Separator />}
+      {children}
+    </Card>
   );
 }
 
