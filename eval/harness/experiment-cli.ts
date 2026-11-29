@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -22,7 +22,7 @@ import {
   runPolicyArm,
   screenSet,
 } from './experiment.js';
-import { renderCampaign } from './scorecard.js';
+import { writeCampaignScorecard } from './scorecard.js';
 
 /**
  * One campaign: a proposal against the retained policy, an 8-pair screen, a
@@ -164,8 +164,7 @@ export async function runCampaign(options: {
   }
 
   const state = readCampaign(options.dir);
-  const reportPath = resolve(options.dir, 'scorecard.html');
-  writeFileSync(reportPath, renderCampaign(state), { mode: 0o600 });
+  const reportPath = writeCampaignScorecard(resolve(options.dir, 'scorecard.html'), state);
   return { stage: state.stage, reportPath, kept, qualified };
 }
 

@@ -34,8 +34,8 @@ function family(overrides: Partial<ExamFamily> = {}): ExamFamily {
       parent: 'export const label = (s) => s;\n',
       fixed: 'export const label = (s) => s.toLowerCase();\n',
     },
-    behaviour: [{ call: "('A')", expected: "'a'", equality: 'strict' }],
-    preserve: [{ call: "('a')", expected: "'a'", equality: 'strict' }],
+    behaviour: [{ call: "('A')", expected: "'a'", equality: 'strict', full: false }],
+    preserve: [{ call: "('a')", expected: "'a'", equality: 'strict', full: false }],
     async: false,
   };
   return { ...base, ...overrides };

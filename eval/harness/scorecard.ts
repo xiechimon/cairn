@@ -121,6 +121,10 @@ ${incomplete}
 `;
 }
 
+function shortDigest(digest: string): string {
+  return /^[0-9a-f]{64}$/.test(digest) ? digest.slice(0, 12) : digest;
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -134,6 +138,15 @@ export function writeScorecard(path: string, result: PilotResult, mode = 0o600):
   const target = resolve(path);
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, renderScorecard(result), { mode });
+  chmodSync(target, mode);
+  return target;
+}
+
+/** Writes the campaign scorecard owner-only, like the pilot scorecard. */
+export function writeCampaignScorecard(path: string, state: CampaignState, mode = 0o600): string {
+  const target = resolve(path);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, renderCampaign(state), { mode });
   chmodSync(target, mode);
   return target;
 }
@@ -155,7 +168,7 @@ export function renderCampaign(state: CampaignState): string {
       (proposal) => `
     <tr>
       <td>${escapeHtml(proposal.id)}</td>
-      <td>${escapeHtml(proposal.digest.slice(0, 12))}</td>
+      <td>${escapeHtml(shortDigest(proposal.digest))}</td>
       <td>${escapeHtml(proposal.stage)}</td>
       <td>${proposal.screen === undefined ? '—' : `${proposal.screen.wins}W/${proposal.screen.losses}L`}</td>
       <td>${proposal.confirmation === undefined ? '—' : `${proposal.confirmation.wins}W/${proposal.confirmation.losses}L`}</td>
@@ -196,7 +209,7 @@ export function renderCampaign(state: CampaignState): string {
   <tr>
     <td>${escapeHtml(state.stage)}</td>
     <td>${escapeHtml(state.stopReason ?? 'still active')}</td>
-    <td><code>${escapeHtml(state.retained.digest.slice(0, 12))}</code></td>
+    <td><code>${escapeHtml(shortDigest(state.retained.digest))}</code></td>
     <td>${state.proposals.length}</td>
     <td>${state.proposals.filter((p) => p.stage === 'kept').length}</td>
   </tr>

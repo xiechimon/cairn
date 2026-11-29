@@ -32,6 +32,7 @@ export type CampaignStage =
   | 'aborted'
   | 'qualified'
   | 'not-qualified'
+  | 'invalidated'
   | 'incomplete';
 
 export interface CampaignBudget {

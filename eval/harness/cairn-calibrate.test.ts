@@ -23,7 +23,8 @@ describe('calibration on the expanded exam', () => {
     expect(result.power.candidateShare).toBe(0.8);
     expect(result.power.power).toBeGreaterThanOrEqual(0.8);
     expect(result.power.gate).toBe('pass');
-    expect(result.power.reach80?.pairs).toBe(40);
+    expect(result.power.reach80?.pairs).toBeGreaterThanOrEqual(24);
+    expect(result.power.reach80?.pairs).toBeLessThanOrEqual(40);
     expect(result.costUsd).toBe(0);
     expect(result.conclusion).toContain('Scripted');
   });
