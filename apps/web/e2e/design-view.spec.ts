@@ -7,7 +7,7 @@ const HTML: Record<string, string> = {
   'ver-1':
     '<!doctype html><html><body><h1 data-od-id="title">Simple pricing</h1><button>升级到 Pro</button></body></html>',
   'ver-2':
-    '<!doctype html><html><body><h1 data-od-id="title">随你一起长大的定价</h1><p>一个工作区</p><button>升级到 Pro</button></body></html>',
+    '<!doctype html><html><body><h1 data-od-id="title">随你一起长大的定价</h1><p>一个工作区</p><p><a href="https://example.com/pricing">看完整案例</a> <a href="https://example.com/pro" target="_blank">新窗口看 Pro</a></p><button>升级到 Pro</button></body></html>',
 };
 
 interface Version {
@@ -362,6 +362,33 @@ test('comments: pick an element, save, edit, delete, send with the next message,
 
   await page.keyboard.press('Escape');
   await expect(pane.getByTestId('artifact-comment-strip')).toHaveCount(0);
+});
+
+test('links inside a page open outside without replacing the artifact', async ({ page, context }) => {
+  await context.route('https://example.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>outside</title>' }),
+  );
+  await openDesign(page);
+  const pane = page.getByTestId('artifact-panel');
+  const frame = pane.getByTestId('design-frame');
+  const content = frame.contentFrame();
+  await expect(content.getByRole('heading', { name: '随你一起长大的定价' })).toBeVisible();
+
+  const [outside] = await Promise.all([
+    context.waitForEvent('page'),
+    content.getByRole('link', { name: '看完整案例' }).click(),
+  ]);
+  expect(outside.url()).toBe('https://example.com/pricing');
+  await outside.close();
+  await expect(content.getByRole('heading', { name: '随你一起长大的定价' })).toBeVisible();
+
+  const [blank] = await Promise.all([
+    context.waitForEvent('page'),
+    content.getByRole('link', { name: '新窗口看 Pro' }).click(),
+  ]);
+  expect(blank.url()).toBe('https://example.com/pro');
+  await blank.close();
+  await expect(content.getByRole('heading', { name: '随你一起长大的定价' })).toBeVisible();
 });
 
 test('comments: a forged style from the frame cannot make the board fetch a url', async ({

@@ -8,6 +8,7 @@ export const COMMENT_BRIDGE_MESSAGES = {
   scroll: 'od:preview-scroll',
   wheel: 'od:preview-wheel',
   keydown: 'od:preview-keydown',
+  openLink: 'od:preview-open-link',
   ready: 'od:comment-ready',
 } as const;
 

@@ -161,6 +161,20 @@ export function useCommentBridge({
             });
           }
           return;
+        case COMMENT_BRIDGE_MESSAGES.openLink: {
+          if (typeof message.url !== 'string') return;
+          if (document.activeElement !== frameRef.current || !navigator.userActivation?.isActive)
+            return;
+          try {
+            const url = new URL(message.url);
+            if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:')
+              return;
+            window.open(url.href, '_blank', 'noopener,noreferrer');
+          } catch {
+            return;
+          }
+          return;
+        }
         case COMMENT_BRIDGE_MESSAGES.keydown:
           if (
             typeof message.key === 'string' &&

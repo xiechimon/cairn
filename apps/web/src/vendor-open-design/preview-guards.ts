@@ -116,14 +116,13 @@ export function buildPreviewSandboxShim(): string {
           setLocalHash(href);
         }
       }
-    } else if (link.getAttribute('target') === '_blank') {
+    } else {
       e.preventDefault();
-      var safe = false;
       try {
         var parsedUrl = new URL(href, location.href);
-        safe = parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'mailto:';
+        var safe = parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'mailto:';
+        if (safe) window.parent.postMessage({ type: 'od:preview-open-link', url: parsedUrl.href }, '*');
       } catch (_) { console.debug('cairn: recoverable operation failed', _); }
-      if (safe) window.open(href, '_blank', 'noopener,noreferrer');
     }
   });
 })();</script>`;
