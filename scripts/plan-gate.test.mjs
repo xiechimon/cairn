@@ -143,6 +143,19 @@ test('Slice/Status and proving test path extraction', () => {
     expectPlan(BODY.replace('| this change |', `| ${badSlice} |`), false, badSlice);
 });
 
+test('packaged desktop journeys count as proving tests', () => {
+  const journey = 'apps/desktop/scripts/journeys/coordinator-turn-failure.mjs';
+  assert.deepEqual(extractProvingTestPaths(`\`${journey}\``), [journey]);
+  assert.deepEqual(extractProvingTestPaths(`\`${journey}\`: timed out on waitForURL`), [journey]);
+  assert.deepEqual(extractProvingTestPaths('`apps/desktop/scripts/not-a-journey.mjs`'), []);
+  expectPlan(
+    BODY.replace('`apps/server/test/todo.test.ts`', `\`${journey}\``),
+    true,
+    'journey red test',
+  );
+  expectPlan(BODY.replace('apps/server/test/todo.test.ts', journey), true, 'journey edge test');
+});
+
 test('red-first replay: missed-edge feat fails without plan; docs-only control passes', () => {
   const missed = evaluatePlanCommit(REPO, '8714d08efd3f1170577fd14777d73d558e728c29');
   assert.equal(missed.ok, false);

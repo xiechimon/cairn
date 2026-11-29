@@ -8,7 +8,7 @@ const RESERVED = /^docs\/design\/(?:README|tested-sha-landing|preflight-ci-verif
 const PLACEHOLDER =
   /^(?:todo|tbd)(?:\b|$)|^(?:n\/?a|none|placeholder|pending|later|\.\.\.|-|<[^>]+>)$/i;
 const PROVING_TEST_RX =
-  /(?:^|[\s`"'([+,;])((?:apps|packages|integration|eval)\/[A-Za-z0-9._/@-]+\.(?:test|spec)\.(?:ts|tsx|mts|mjs)|scripts\/[A-Za-z0-9._/@-]+\.test\.mjs)(?=$|[\s`"'()\]+,;:])/g;
+  /(?:^|[\s`"'([+,;])((?:apps\/desktop\/scripts\/journeys\/[A-Za-z0-9._@-]+\.mjs|(?:apps|packages|integration|eval)\/[A-Za-z0-9._/@-]+\.(?:test|spec)\.(?:ts|tsx|mts|mjs)|scripts\/[A-Za-z0-9._/@-]+\.test\.mjs))(?=$|[\s`"'()\]+,;:])/g;
 const REPO_PATH_RX =
   /(?:^|[\s`"'(])((?:[A-Za-z0-9._@-]+\/)+[A-Za-z0-9._@-]*|(?:AGENTS|CLAUDE|README|package|pnpm-workspace)\.(?:md|json|ya?ml))(?=$|[\s`"'),;:])/gi;
 const BOUNDARY_COLUMNS = [
