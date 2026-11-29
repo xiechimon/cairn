@@ -706,6 +706,7 @@ export function ChiefConversation({
       onWithdraw={onWithdraw != null ? withdrawSteer : undefined}
       joinsPrev={run?.joinsPrev === true}
       joinsNext={run?.joinsNext === true}
+      continuesChannel={run?.continuesChannel === true}
       {...(started !== undefined ? { started } : {})}
       {...(reports !== undefined ? { reports } : {})}
       glancesReady={glancesReady}

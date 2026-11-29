@@ -6,6 +6,7 @@ import type { GroupedRow } from './thread-activity.js';
 export interface BubbleRun {
   joinsPrev: boolean;
   joinsNext: boolean;
+  continuesChannel?: true;
 }
 
 export interface BubbleRunOptions {
@@ -61,6 +62,14 @@ export function bubbleRuns(
       const prevRun = runs[prevVisibleIdx];
       const currRun = runs[n];
       if (prevRun !== undefined) prevRun.joinsNext = true;
+      if (
+        prevRun !== undefined &&
+        prevItem.kind === 'user' &&
+        item.kind === 'user' &&
+        prevItem.channel !== undefined &&
+        prevItem.channel === item.channel
+      )
+        prevRun.continuesChannel = true;
       if (currRun !== undefined) currRun.joinsPrev = true;
     }
     prevVisibleIdx = n;

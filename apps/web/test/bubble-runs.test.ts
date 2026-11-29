@@ -134,4 +134,26 @@ describe('bubbleRuns', () => {
     );
     expect(runs.map((run) => run.joinsPrev)).toEqual([false, false, false, true]);
   });
+
+  it('marks a chat-app origin once, under the last message of a same-channel run', () => {
+    const runs = bubbleRuns(
+      rows([
+        { kind: 'user', text: 'typed here' },
+        { kind: 'user', text: 'from telegram', channel: 'telegram' },
+        { kind: 'robot', paragraphs: [], seconds: '' },
+        { kind: 'user', text: 'test', channel: 'wechat' },
+        { kind: 'user', text: 'and the CI', channel: 'wechat' },
+        { kind: 'user', text: 'back on the web' },
+      ]),
+      null,
+    );
+    expect(runs.map((run) => run.continuesChannel === true)).toEqual([
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+    ]);
+  });
 });

@@ -297,6 +297,7 @@ interface ChiefStreamRowProps {
   entering?: boolean;
   joinsPrev?: boolean;
   joinsNext?: boolean;
+  continuesChannel?: boolean;
   started?: readonly string[];
   reports?: readonly string[];
   glancesReady?: boolean;
@@ -584,6 +585,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   entering = false,
   joinsPrev = false,
   joinsNext = false,
+  continuesChannel = false,
   started = NO_TASKS,
   reports = NO_REPORTS,
   glancesReady = true,
@@ -667,6 +669,12 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           ? () => onWithdraw(item.id ?? '', item.text)
           : undefined,
     };
+    const channelNote =
+      item.channel !== undefined && !continuesChannel ? (
+        <span data-testid="chief-user-channel">
+          {t('来自{platform}', { platform: imPlatformLabel(item.channel, t) })}
+        </span>
+      ) : undefined;
     const bubble = (
       <MessageBubble
         side="owner"
@@ -691,21 +699,13 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           data-run={runAttr(joinsPrev, joinsNext)}
         >
           <MessageContent className={`${BUBBLE_COL_CLS} items-end`} data-testid="chief-msg-col">
-            {item.channel !== undefined && (
-              <span
-                data-testid="chief-user-channel"
-                className="mb-1 text-meta text-(--text-tertiary)"
-              >
-                {t('来自{platform}', { platform: imPlatformLabel(item.channel, t) })}
-              </span>
-            )}
             {sentFiles.length > 0 && (
               <div className={`relative max-w-full ${showBubble ? 'mb-2' : ''}`}>
                 <SentAttachments files={sentFiles} />
               </div>
             )}
             {showBubble && (
-              <MessageMeta side="owner" actions={actions} disabled={sending}>
+              <MessageMeta side="owner" actions={actions} note={channelNote} disabled={sending}>
                 {bubble}
               </MessageMeta>
             )}
