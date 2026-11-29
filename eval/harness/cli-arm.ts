@@ -26,6 +26,12 @@ export interface CliModel {
   effort: string;
   permissionMode: string;
   timeoutMs: number;
+  /** Which documented CLI shape this launcher speaks. */
+  launcher?: 'doubao' | 'pi';
+  /** pi resolves the provider by name; the approved model lives under it. */
+  provider?: string;
+  /** The runner system prompt the arm starts with; a policy candidate replaces it. */
+  systemPrompt?: string;
 }
 
 export function cliModelFromEnv(env: NodeJS.ProcessEnv = process.env): CliModel | null {
@@ -35,16 +41,25 @@ export function cliModelFromEnv(env: NodeJS.ProcessEnv = process.env): CliModel 
   const timeoutMs = Number(env.EVAL_ARM_TIMEOUT_MS ?? 180_000);
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
     throw new Error('eval: EVAL_ARM_TIMEOUT_MS must be a positive number of milliseconds');
+  const launcher = env.EVAL_ARM_LAUNCHER?.trim() === 'pi' ? 'pi' : 'doubao';
   return {
     command,
     modelId,
     effort: env.EVAL_ARM_EFFORT?.trim() || 'low',
     permissionMode: env.EVAL_ARM_PERMISSION?.trim() || 'always_allow',
     timeoutMs,
+    launcher,
+    provider: env.EVAL_ARM_PROVIDER?.trim() || 'opencode-go',
+    systemPrompt:
+      env.EVAL_ARM_SYSTEM_PROMPT?.trim() ||
+      'You are Cairn\'s runner. Work in the checkout, fix the reported problem, run the tests, and finish.',
   };
 }
 
-const REQUIRED_FLAGS = ['-p', '-C', '--model', '--output-format', '--permission-mode', '--effort'];
+const REQUIRED_FLAGS: Record<'doubao' | 'pi', string[]> = {
+  doubao: ['-p', '-C', '--model', '--output-format', '--permission-mode', '--effort'],
+  pi: ['-p', '--provider', '--model', '--mode', '--system-prompt'],
+};
 
 /**
  * Refuses a launcher whose own help does not document every flag this arm
@@ -72,7 +87,9 @@ export function probeCliLauncher(model: CliModel): Promise<string | null> {
     });
     child.on('close', () => {
       clearTimeout(timer);
-      const missing = REQUIRED_FLAGS.filter((flag) => !text.includes(flag));
+      const missing = REQUIRED_FLAGS[model.launcher ?? 'doubao'].filter(
+        (flag) => !text.includes(flag),
+      );
       resolve(
         missing.length === 0
           ? null
@@ -87,14 +104,72 @@ export interface CliLaunch {
   timedOut: boolean;
   wallMs: number;
   detail?: string;
+  usage?: { input: number; output: number; cacheRead: number; costUsd: number };
 }
 
-export function launchCliAgent(
-  model: CliModel,
-  prompt: string,
-  workDir: string,
-): Promise<CliLaunch> {
-  const args = [
+/** Sums the usage lines pi writes in `--mode json`; a launcher without them reports none. */
+export function piUsage(stdout: string): CliLaunch['usage'] {
+  let input = 0;
+  let output = 0;
+  let cacheRead = 0;
+  let costUsd = 0;
+  let seen = false;
+  for (const line of stdout.split('\n')) {
+    if (!line.startsWith('{')) continue;
+    let event: {
+      type?: string;
+      message?: {
+        usage?: {
+          input?: number;
+          output?: number;
+          cacheRead?: number;
+          cost?: { total?: number };
+        };
+      };
+    };
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (event.type !== 'turn_end' || event.message?.usage === undefined) continue;
+    const usage = event.message.usage;
+    input += usage.input ?? 0;
+    output += usage.output ?? 0;
+    cacheRead += usage.cacheRead ?? 0;
+    costUsd += usage.cost?.total ?? 0;
+    seen = true;
+  }
+  return seen ? { input, output, cacheRead, costUsd } : undefined;
+}
+
+export function launchArgs(model: CliModel, prompt: string, workDir: string): string[] {
+  if ((model.launcher ?? 'doubao') === 'pi') {
+    return [
+      ...(model.args ?? []),
+      '-p',
+      prompt,
+      '--provider',
+      model.provider ?? 'opencode-go',
+      '--model',
+      model.modelId,
+      '--mode',
+      'json',
+      '--thinking',
+      model.effort,
+      '--no-session',
+      '--no-context-files',
+      '--no-skills',
+      '--no-extensions',
+      '--no-mcp',
+      '--system-prompt',
+      model.systemPrompt ?? '',
+      '--tools',
+      'read,edit,bash',
+      '--approve',
+    ];
+  }
+  return [
     ...(model.args ?? []),
     '-p',
     prompt,
@@ -109,10 +184,19 @@ export function launchCliAgent(
     '--effort',
     model.effort,
   ];
+}
+
+export function launchCliAgent(
+  model: CliModel,
+  prompt: string,
+  workDir: string,
+): Promise<CliLaunch> {
+  const args = launchArgs(model, prompt, workDir);
   return new Promise((resolve) => {
     const started = Date.now();
     const child = spawn(model.command, args, { cwd: workDir, stdio: ['ignore', 'pipe', 'pipe'] });
     let stderr = '';
+    let stdout = '';
     let timedOut = false;
     let settled = false;
     let termTimer: NodeJS.Timeout | undefined;
@@ -126,7 +210,9 @@ export function launchCliAgent(
       clearTimeout(giveUpTimer);
       resolve(launch);
     };
-    child.stdout.resume();
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout = `${stdout}${chunk.toString()}`.slice(-4_000_000);
+    });
     child.stderr.on('data', (chunk: Buffer) => {
       stderr = `${stderr}${chunk.toString()}`.slice(-4000);
     });
@@ -152,11 +238,13 @@ export function launchCliAgent(
       });
     });
     child.on('close', (code) => {
+      const usage = (model.launcher ?? 'doubao') === 'pi' ? piUsage(stdout) : undefined;
       settle({
         exitCode: code,
         timedOut,
         wallMs: Date.now() - started,
         ...(stderr === '' ? {} : { detail: stderr.trim().slice(-1200) }),
+        ...(usage === undefined ? {} : { usage }),
       });
     });
   });
