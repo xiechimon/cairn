@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { streamDividers } from '../src/chief/time-dividers.js';
 import {
   messageStampLabel,
   needsTimeDivider,
@@ -17,13 +18,29 @@ describe('needsTimeDivider', () => {
   test('first message never gets a divider', () => {
     expect(needsTimeDivider(null, now)).toBe(false);
   });
-  test('only a gap above an hour does', () => {
-    expect(TIME_DIVIDER_GAP_MS).toBe(60 * 60 * 1000);
+  test('only a gap above half an hour does', () => {
+    expect(TIME_DIVIDER_GAP_MS).toBe(30 * 60 * 1000);
     expect(needsTimeDivider(now - TIME_DIVIDER_GAP_MS, now)).toBe(false);
     expect(needsTimeDivider(now - TIME_DIVIDER_GAP_MS - 1, now)).toBe(true);
+    expect(needsTimeDivider(now - 43 * 60 * 1000, now)).toBe(true);
   });
   test('a day change does, however short the gap', () => {
     expect(needsTimeDivider(at(2026, 11, 9, 23, 55), at(2026, 11, 10, 0, 2))).toBe(true);
+  });
+});
+
+describe('streamDividers', () => {
+  test('two replies 43 minutes apart are split by one divider', () => {
+    const start = at(2026, 11, 10, 15, 59);
+    const rows = [
+      { item: { kind: 'robot' as const, paragraphs: [], seconds: '', createdAt: start }, i: 0 },
+      {
+        item: { kind: 'robot' as const, paragraphs: [], seconds: '', createdAt: start + 43 * 60_000 },
+        i: 1,
+      },
+    ];
+    const { dividers } = streamDividers(rows, null, null);
+    expect(dividers).toEqual([null, start + 43 * 60_000]);
   });
 });
 
