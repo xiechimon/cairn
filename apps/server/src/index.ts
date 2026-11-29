@@ -1,7 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
-import { setTimeout as waitTimeout } from 'node:timers/promises';
 import { ENV_VARS } from '@cairn/shared';
 import { reapCredentialProfiles } from '@cairn/shared/credential-profile';
 import { probeHostKey } from '@cairn/shared/host-identity';
@@ -88,6 +87,7 @@ import { retireGithubIssueEffects } from './services/retired-effects.js';
 import { seedDefaultRouting } from './services/routing-migration.js';
 import { createScheduler } from './services/scheduler.js';
 import { maybeRetriggerIdleHostUpdate } from './services/server-version.js';
+import { runShutdownSteps } from './services/shutdown-sequence.js';
 import { pathsOverlap, sharedAgentSkillRoots } from './services/skills.js';
 import { prepareSkillsHome } from './services/skills-home.js';
 import { drainThenReleaseStreams } from './services/stream-drain.js';
@@ -604,24 +604,24 @@ async function shutdown(): Promise<void> {
       stopUnclaimedUpgrades();
     },
   });
-  await Promise.race([
-    tailscale.withdraw().catch(() => {}),
-    waitTimeout(TAILSCALE_WITHDRAW_MS, undefined, { ref: false }),
-  ]);
-  await Promise.race([
-    coordinator.close(),
-    waitTimeout(COORDINATOR_CLOSE_MS, undefined, { ref: false }),
-  ]);
-  await drained;
-  await Promise.race([
-    Promise.allSettled([tailnetReady.then(() => tailnet.stop()), im.shutdown(), mail.shutdown()]),
-    waitTimeout(SHUTDOWN_STEP_MS, undefined, { ref: false }),
-  ]);
+  await runShutdownSteps(
+    [
+      { run: () => drained, deadlineMs: SHUTDOWN_STEP_MS },
+      { run: () => tailscale.withdraw(), deadlineMs: TAILSCALE_WITHDRAW_MS },
+      { run: () => coordinator.close(), deadlineMs: COORDINATOR_CLOSE_MS },
+      {
+        run: () =>
+          Promise.allSettled([
+            tailnetReady.then(() => tailnet.stop()),
+            im.shutdown(),
+            mail.shutdown(),
+          ]),
+        deadlineMs: SHUTDOWN_STEP_MS,
+      },
+    ],
+    { run: () => sealRuntimeOtel(), deadlineMs: OTEL_SEAL_MS },
+  );
   setImRuntime(null);
-  await Promise.race([
-    sealRuntimeOtel().catch(() => {}),
-    waitTimeout(OTEL_SEAL_MS, undefined, { ref: false }),
-  ]);
   const dropped = spansDroppedBySeal();
   if (dropped > 0) {
     logger.warn({ spans: dropped }, 'spans dropped after the final tracing shutdown');
