@@ -16,6 +16,7 @@ const T1_ALLOWED_LATIN = new Set([
   'codex',
   'anthropic',
   'openai',
+  'opencode',
   'gemini',
   'chatgpt',
   'supergrok',

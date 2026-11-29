@@ -502,6 +502,15 @@ export const EN: Record<string, string> = {
   全部导入: 'Import all',
   '在这台 Mac 上找到 {n} 个服务商': 'Found {n} {n#provider|providers} on this Mac',
   '来自 Pi': 'from Pi',
+  '来自 OpenCode': 'from OpenCode',
+  更新密钥: 'Update key',
+  还不支持: 'Not supported yet',
+  'Cairn 还不支持导入 {name}': 'Cairn cannot import {name} yet',
+  '{name} 已不在这台 Mac 上': '{name} is no longer on this Mac',
+  '已导入 {name}': '{name} imported',
+  '{name} 已导入，测试未完成': '{name} imported; the test did not finish',
+  '{name} 已导入，连接正常': '{name} imported; it connects',
+  '{name} 测试未通过：{reason}': '{name} failed its test: {reason}',
   '建项目前要先把模型配好，还差第 1 步：接入模型。':
     'Set up your models before creating a project. Step 1 is still open: connect models.',
   '建项目前要先把模型配好，还差第 2 步：确认设置。':

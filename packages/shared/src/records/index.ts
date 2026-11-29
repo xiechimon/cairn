@@ -57,6 +57,7 @@ export * from './prompts.js';
 export * from './provider.js';
 export * from './provider-model-input.js';
 export * from './provider-preset-data.js';
+export * from './provider-preset-labels.js';
 export * from './provider-presets.js';
 export * from './push.js';
 export * from './quick-replies.js';

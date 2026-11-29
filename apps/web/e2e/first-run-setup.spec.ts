@@ -46,7 +46,7 @@ async function open(page: Page, world: World, path = '/app') {
           providerId, label: providerId, models: row.models ?? [{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }],
         }];
         world.bound = true;
-        return { providerId, status: 'saved', id: `p-${providerId}` };
+        return { providerId, status: 'saved', id: `p-${providerId}`, action: 'created' };
       });
     });
     await page.addInitScript((rows) => {

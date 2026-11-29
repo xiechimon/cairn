@@ -1,0 +1,36 @@
+# Provider one-click import from OpenCode and Pi — plan, 2026-11-29
+
+## Boundaries
+
+| # | In scope | Out of scope | Files | Red test |
+|---|---|---|---|---|
+| 1 | Read OpenCode `~/.local/share/opencode/auth.json` and Pi `~/.pi/agent/auth.json` + `models.json`, map ids onto `PROVIDER_PRESET_DEFAULTS`, and return metadata only until an explicit import is requested | Any other agent tool's credential files; OAuth token refresh; writing files | `packages/shared/src/local-providers.ts`, `packages/shared/src/records/provider-preset-labels.ts` | `packages/shared/test/local-providers.test.ts` |
+| 2 | Desktop import creates a provider from preset metadata, replaces the key of an existing provider with the same id, and reports created/updated/unsupported without logging key material | New server routes; changing how providers store keys; provider deletion | `apps/desktop/src/local-providers.ts`, `apps/desktop/src/local-credential-actions.ts`, `packages/shared/src/desktop-local-credentials.ts` | `apps/desktop/scripts/local-provider-import.test.ts` |
+| 3 | Settings → Model providers shows the found rows with one Import/Update action per row, imports to the connected server, retests once and paints the provider row's check or failure | First-run flow redesign; import from the web build (no local file access); new dialog | `apps/web/src/components/providers/local-provider-import.tsx`, `apps/web/src/board/local-provider-import.tsx`, `apps/web/src/resources/providers-page.tsx`, `apps/web/src/components/providers/found-providers.ts` | `apps/web/e2e/provider-one-click-import.spec.ts` |
+
+## User scenario
+
+Someone who already uses OpenCode or Pi installs Cairn and opens Settings → Model providers. The desktop app reads the two tools' auth files on that Mac, shows each provider id it can map onto a Cairn preset with a source label and one Import button, and leaves ids it cannot map under "not supported yet". Pressing Import on a new id creates the provider with the preset's base URL, protocol and models; pressing it on an id Cairn already has (for example anthropic-ultra with an invalid key) replaces only that provider's key. Cairn then tests the provider once, so the list row shows a check mark, or the failure sentence the provider actually returned. The key travels only in the desktop process's authenticated request to the server and is stored the way provider keys already are; it is never shown in the page, put in a URL or written to a log. A browser-only Cairn shows no import card at all.
+
+## Edge cases
+
+| Edge case | What the user sees | Proving test | Slice/Status |
+|---|---|---|---|
+| No auth file, malformed JSON, or an OAuth-only credential | That id is absent or marked needs sign-in in Cairn; nothing throws and nothing is imported | `packages/shared/test/local-providers.test.ts` | this change |
+| Id has no preset and no existing provider | It is listed as not supported yet with no action | `apps/web/e2e/provider-one-click-import.spec.ts` | this change |
+| An existing provider has the same id | Its key is replaced, its label/base URL/models stay, and it is retested once | `apps/desktop/scripts/local-provider-import.test.ts` | this change |
+| The imported key is rejected upstream | The provider row shows the failure status and a sentence naming the provider's failure | `apps/web/e2e/provider-one-click-import.spec.ts` | this change |
+| Repeated press while the import is in flight | The row action is disabled until the request and test finish | `apps/web/e2e/provider-one-click-import.spec.ts` | this change |
+| Desktop connected to a remote server | The key is sent over the authenticated provider create/patch API and stored as `apiKeyCipher` | `apps/desktop/scripts/local-provider-import.test.ts` | this change |
+| Key material in logs, scan output or URLs | The scan result and every log line never contain the key; only the request body does | `apps/desktop/scripts/local-provider-import.test.ts` | this change |
+| Browser build without the desktop bridge | No import card is rendered | `apps/web/e2e/provider-one-click-import.spec.ts` | this change |
+
+## Slices
+
+1. Shared parser and preset mapping, plus desktop create-or-replace: lands and clears its own preflight.
+2. Settings card and single-test result: lands after slice 1 and carries the live-stack screenshots.
+
+## Notes
+
+- The desktop reads files, the server keeps keys; there is no new API surface.
+- `anthropic-ultra` has no preset: it is importable only when Cairn already has a provider with that id, which is exactly the key-replacement case.

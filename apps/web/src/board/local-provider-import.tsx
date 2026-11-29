@@ -1,8 +1,9 @@
 import type { DesktopLocalProvider } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useProviders } from '../api/hooks.js';
+import { useFoundProviders } from '../components/providers/found-providers.js';
 import { Button } from '../components/ui/button.js';
 import { Card } from '../components/ui/card.js';
 import { Checkbox } from '../components/ui/checkbox.js';
@@ -18,21 +19,7 @@ type Row = Omit<DesktopLocalProvider, 'state'> & {
 
 function useLocalProviders(teamId: string | undefined, live: boolean): Row[] {
   const providersQ = useProviders(teamId, live);
-  const [found, setFound] = useState<DesktopLocalProvider[]>([]);
-  useEffect(() => {
-    const bridge = localProviderBridge();
-    if (bridge === null) return;
-    let mounted = true;
-    void bridge.scan().then(
-      (rows) => {
-        if (mounted) setFound(rows);
-      },
-      () => {},
-    );
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  const found = useFoundProviders();
   const existing = new Set((providersQ.data?.providers ?? []).map((p) => p.providerId));
   return found.map((row) => (existing.has(row.providerId) ? { ...row, state: 'exists' } : row));
 }
@@ -42,7 +29,7 @@ function reasonOf(state: Row['state'], t: TFunc): string | null {
     ? t('要在 Cairn 里登录')
     : state === 'needs-key'
       ? t('密钥不在配置文件里')
-      : state === 'unsupported'
+      : state === 'unsupported' || state === 'key-only'
         ? t('Cairn 还不支持')
         : state === 'exists'
           ? t('已添加')
@@ -151,7 +138,6 @@ export function LocalProviderImportCard({
       ) : (
         <div className="min-w-0 flex-1 text-pretty break-keep">
           {t('在这台 Mac 上找到 {n} 个服务商', { n: ready.length })}
-          <span className="ml-2 text-meta text-content-tertiary">{t('来自 Pi')}</span>
         </div>
       )}
       <div className="ml-auto flex items-center gap-2">
