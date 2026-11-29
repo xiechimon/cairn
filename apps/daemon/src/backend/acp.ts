@@ -1419,7 +1419,9 @@ class AcpBackend implements AgentBackend {
                   ? (adapter.permissions ?? 'deny')
                   : (this.options.permissions ?? 'allow-once'),
               },
-              ...(opts.hostMcp === true ? { hostMcp: true } : {}),
+              ...(opts.hostMcp === true && opts.mcpServers !== undefined
+                ? { mcpServers: opts.mcpServers.map((server) => server.slug) }
+                : {}),
             })
           : {
               allow: false,

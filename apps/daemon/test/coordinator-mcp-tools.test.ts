@@ -83,13 +83,39 @@ describe('a Coordinator turn keeps the user MCP servers and nothing else', () =>
     const normal = { mode: 'allow-once' as const };
     const policy = acpTurnPolicy(opts());
 
+    const devinStyleCall = {
+      toolCallId: 't-devin-mcp',
+      title: 'Calling sandbox_note from sandbox-note',
+      kind: 'other' as const,
+    };
+    const granted = ['sandbox-note'];
+
     expect(
-      decideAcpPermission({ policy, toolCall: mcpCall, hostToolNames: [], normal, hostMcp: true })
-        .allow,
+      decideAcpPermission({
+        policy,
+        toolCall: mcpCall,
+        hostToolNames: [],
+        normal,
+        mcpServers: granted,
+      }).allow,
     ).toBe(true);
     expect(
-      decideAcpPermission({ policy, toolCall: shellCall, hostToolNames: [], normal, hostMcp: true })
-        .allow,
+      decideAcpPermission({
+        policy,
+        toolCall: devinStyleCall,
+        hostToolNames: [],
+        normal,
+        mcpServers: granted,
+      }).allow,
+    ).toBe(true);
+    expect(
+      decideAcpPermission({
+        policy,
+        toolCall: shellCall,
+        hostToolNames: [],
+        normal,
+        mcpServers: granted,
+      }).allow,
     ).toBe(false);
     expect(
       decideAcpPermission({
@@ -97,7 +123,7 @@ describe('a Coordinator turn keeps the user MCP servers and nothing else', () =>
         toolCall: editorCall,
         hostToolNames: [],
         normal,
-        hostMcp: true,
+        mcpServers: granted,
       }).allow,
     ).toBe(false);
     expect(
@@ -106,7 +132,7 @@ describe('a Coordinator turn keeps the user MCP servers and nothing else', () =>
         toolCall: otherShellCall,
         hostToolNames: [],
         normal,
-        hostMcp: true,
+        mcpServers: granted,
       }).allow,
     ).toBe(false);
     expect(
@@ -115,7 +141,25 @@ describe('a Coordinator turn keeps the user MCP servers and nothing else', () =>
         toolCall: otherReadCall,
         hostToolNames: [],
         normal,
-        hostMcp: true,
+        mcpServers: granted,
+      }).allow,
+    ).toBe(false);
+    expect(
+      decideAcpPermission({
+        policy,
+        toolCall: otherShellCall,
+        hostToolNames: [],
+        normal,
+        mcpServers: granted,
+      }).allow,
+    ).toBe(false);
+    expect(
+      decideAcpPermission({
+        policy,
+        toolCall: otherReadCall,
+        hostToolNames: [],
+        normal,
+        mcpServers: granted,
       }).allow,
     ).toBe(false);
     expect(

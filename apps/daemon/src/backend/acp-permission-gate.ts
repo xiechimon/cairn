@@ -115,9 +115,16 @@ function nameCandidates(toolCall: AcpToolCall): string[] {
 const MCP_TOOL_NAME = /(?:^|[^a-z])mcp__/i;
 const MCP_TOOL_PREFIX = /^mcp[_/:.-]/i;
 
-export function isMcpToolCall(toolCall: AcpToolCall): boolean {
-  return nameCandidates(toolCall).some(
-    (candidate) => MCP_TOOL_NAME.test(candidate) || MCP_TOOL_PREFIX.test(candidate),
+export function isMcpToolCall(toolCall: AcpToolCall, granted: readonly string[] = []): boolean {
+  const candidates = nameCandidates(toolCall);
+  const gift = granted.filter((name) => name !== '');
+  return candidates.some(
+    (candidate) =>
+      MCP_TOOL_NAME.test(candidate) ||
+      MCP_TOOL_PREFIX.test(candidate) ||
+      gift.some((name) =>
+        new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(name)}(?:[^a-z0-9]|$)`, 'i').test(candidate),
+      ),
   );
 }
 
@@ -157,7 +164,7 @@ export function decideAcpPermission(input: {
   toolCall: AcpToolCall;
   hostToolNames: readonly string[];
   normal: AcpNormalGate;
-  hostMcp?: boolean;
+  mcpServers?: readonly string[];
 }): AcpGateDecision {
   const { policy, toolCall } = input;
   const kind = toolCall.kind ?? 'other';
@@ -172,7 +179,11 @@ export function decideAcpPermission(input: {
     if (isHostToolCall(toolCall, input.hostToolNames)) {
       return { allow: true, reason: 'Cairn relay tool' };
     }
-    if (input.hostMcp === true && isMcpToolCall(toolCall)) {
+    if (
+      input.mcpServers !== undefined &&
+      input.mcpServers.length > 0 &&
+      isMcpToolCall(toolCall, input.mcpServers)
+    ) {
       return { allow: true, reason: 'MCP tool call granted to this turn' };
     }
     if (policy === 'read-only' && READ_KINDS.has(kind)) {
