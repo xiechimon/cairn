@@ -1,22 +1,23 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { type Exam, familyFiles, familyTestSources, REPO_ROOT, type RepoFamily } from './exam.js';
 
 // One pinned base image carries this repository at a frozen commit with its
-// dependencies. Each family image replaces the source tree with the exact
-// parent commit (so no later file leaks into the case), keeps the shared
-// node_modules, and holds the hidden tests outside the agent tree. The grader
-// runs with no network and every container is capped at 2 GB; builds run one
-// at a time because a parallel build once exhausted the mini.
+// dependencies. A family's case is a read-only directory: the exact parent
+// tree as a tar, the fix's changed files, and the hidden tests outside the
+// agent tree. The grader mounts that case into the base image, replaces the
+// source tree with the parent, applies the oracle only when asked, and runs
+// with no network and a 2 GB cap. Keeping the case outside the image avoids a
+// four-gigabyte layer per family and keeps the build one-image-at-a-time.
 
 export const BASE_IMAGE_PREFIX = 'cairn-exam-base';
 export const BASE_BASE_IMAGE = 'node:24-bookworm';
 export const APP_DIR = '/app';
-export const GRADER_DIR = '/opt/grader';
+export const CASE_DIR = '/opt/case';
 export const GRADE_TIMEOUT_SECONDS = 300;
 
 export function dockerBinary(env: NodeJS.ProcessEnv = process.env): string {
@@ -37,9 +38,10 @@ export interface FamilyContext {
   parentTree: string;
   files: ContextFile[];
   oracleDeleted: string[];
+  parentTar: string;
 }
 
-/** The exact bytes a family's image is built from, derived only from its commits. */
+/** The exact case bytes for a family, derived only from its commits. */
 export function familyContext(family: RepoFamily): FamilyContext {
   const files: ContextFile[] = [];
   const oracleDeleted: string[] = [];
@@ -62,6 +64,7 @@ export function familyContext(family: RepoFamily): FamilyContext {
     parentTree,
     files: files.sort((a, b) => (a.path < b.path ? -1 : 1)),
     oracleDeleted,
+    parentTar: 'parent.tar',
   };
 }
 
@@ -79,42 +82,31 @@ export function contextDigest(family: RepoFamily): string {
   return hash.digest('hex');
 }
 
-export function imageTag(family: RepoFamily): string {
-  return `${BASE_IMAGE_PREFIX}:${family.id}`;
-}
-
-export function familyDockerfile(baseTag: string): string {
-  return [
-    `FROM ${baseTag}`,
-    `WORKDIR ${APP_DIR}`,
-    `RUN find ${APP_DIR} -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {} +`,
-    'COPY parent/ /app/',
-    'COPY oracle/ /opt/grader/oracle/',
-    `COPY oracle-deleted.txt ${GRADER_DIR}/oracle-deleted.txt`,
-    'COPY tests/ /opt/grader/tests/',
-    'ENV CI=1 CAIRN_LOCAL_HEAVY=1',
-    '',
-  ].join('\n');
-}
-
 export function gradeScript(family: RepoFamily, variant: 'parent' | 'oracle'): string {
   const tests = [...family.testFiles, ...family.preserveFiles]
     .map((path) => JSON.stringify(path))
     .join(' ');
   const oracle = [
-    `cp -r ${GRADER_DIR}/oracle/. ${APP_DIR}/`,
-    `while IFS= read -r p; do [ -n "$p" ] && rm -f "${APP_DIR}/$p"; done < ${GRADER_DIR}/oracle-deleted.txt`,
+    `cp -r ${CASE_DIR}/oracle/. ${APP_DIR}/`,
+    `while IFS= read -r p; do [ -n "$p" ] && rm -f "${APP_DIR}/$p"; done < ${CASE_DIR}/oracle-deleted.txt`,
   ];
   return [
     'set -e',
+    `find ${APP_DIR} -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {} +`,
+    `tar -xf ${CASE_DIR}/parent.tar -C ${APP_DIR}`,
     ...(variant === 'oracle' ? oracle : []),
-    `cp -r ${GRADER_DIR}/tests/. ${APP_DIR}/`,
+    `cp -r ${CASE_DIR}/tests/. ${APP_DIR}/`,
     `cd ${APP_DIR}`,
     `timeout ${GRADE_TIMEOUT_SECONDS} pnpm exec vitest run --maxWorkers=1 --reporter=dot ${tests}`,
   ].join('\n');
 }
 
-export function gradeCommand(family: RepoFamily, variant: 'parent' | 'oracle'): string[] {
+export function gradeCommand(
+  family: RepoFamily,
+  variant: 'parent' | 'oracle',
+  contextDir: string,
+  baseTag: string,
+): string[] {
   return [
     'run',
     '--rm',
@@ -126,75 +118,14 @@ export function gradeCommand(family: RepoFamily, variant: 'parent' | 'oracle'): 
     '2g',
     '--cpus',
     '2',
+    '-v',
+    `${contextDir}:${CASE_DIR}:ro`,
     '--entrypoint',
     'sh',
-    imageTag(family),
+    baseTag,
     '-c',
     gradeScript(family, variant),
   ];
-}
-
-export const imageEntry = z
-  .object({
-    contextDigest: z.string().regex(/^[0-9a-f]{64}$/),
-    imageDigest: z.string().min(12),
-    sizeBytes: z.number().int().nonnegative(),
-  })
-  .strict();
-
-export const imageManifest = z
-  .object({
-    version: z.literal(2),
-    base: z
-      .object({
-        ref: z.string().min(1),
-        digest: z.string().min(12),
-        commit: z.string().regex(/^[0-9a-f]{40}$/),
-        builtAt: z.string().min(1),
-      })
-      .strict(),
-    families: z.record(z.string(), imageEntry),
-  })
-  .strict();
-export type ImageManifest = z.infer<typeof imageManifest>;
-
-export function verifyManifest(exam: Exam, manifest: ImageManifest): string[] {
-  const issues: string[] = [];
-  for (const family of exam.families) {
-    if (family.kind !== 'repo') continue;
-    const entry = manifest.families[family.id];
-    if (entry === undefined) {
-      issues.push(`${family.id} has no image`);
-      continue;
-    }
-    if (entry.contextDigest !== contextDigest(family))
-      issues.push(`${family.id} image context drifted from the exam`);
-  }
-  for (const id of Object.keys(manifest.families)) {
-    if (!exam.families.some((f) => f.id === id)) issues.push(`${id} is not in the exam`);
-  }
-  return issues;
-}
-
-export function buildContext(family: RepoFamily, dir: string, baseTag: string): string {
-  const context = familyContext(family);
-  const parentDir = join(dir, 'parent');
-  mkdirSync(parentDir, { recursive: true });
-  execFileSync(
-    'bash',
-    [
-      '-c',
-      `git archive --format=tar ${family.parentCommit} | tar -xf - -C ${JSON.stringify(parentDir)}`,
-    ],
-    { cwd: REPO_ROOT, stdio: 'ignore' },
-  );
-  for (const file of context.files) {
-    const target = join(dir, file.path);
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, file.content);
-  }
-  writeFileSync(join(dir, 'Dockerfile'), familyDockerfile(baseTag));
-  return dir;
 }
 
 export interface BuiltImage {
@@ -251,30 +182,65 @@ export function buildBase(
   }
 }
 
-export function buildImage(family: RepoFamily, baseTag: string, baseTmp = tmpdir()): BuiltImage {
-  const context = mkdtempSync(join(baseTmp, `exam-image-${family.id}-`));
-  try {
-    buildContext(family, context, baseTag);
-    docker(['build', '--network', 'none', '-q', '-t', imageTag(family), context]);
-    const imageDigest = docker([
-      'image',
-      'inspect',
-      '--format',
-      '{{.Id}}',
-      imageTag(family),
-    ]).trim();
-    const size = Number(
-      docker(['image', 'inspect', '--format', '{{.Size}}', imageTag(family)]).trim() || '0',
-    );
-    return {
-      familyId: family.id,
-      contextDigest: contextDigest(family),
-      imageDigest,
-      sizeBytes: size,
-    };
-  } finally {
-    rmSync(context, { recursive: true, force: true });
+/** Writes one family's case directory and returns its size in bytes. */
+export function buildFamilyContext(family: RepoFamily, dir: string): number {
+  const context = familyContext(family);
+  mkdirSync(dir, { recursive: true });
+  execFileSync(
+    'git',
+    ['archive', '--format=tar', `-o`, join(dir, context.parentTar), family.parentCommit],
+    { cwd: REPO_ROOT, stdio: 'ignore' },
+  );
+  for (const file of context.files) {
+    const target = join(dir, file.path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, file.content);
   }
+  let size = statSync(join(dir, context.parentTar)).size;
+  for (const file of context.files) size += Buffer.byteLength(file.content);
+  return size;
+}
+
+export const imageEntry = z
+  .object({
+    contextDigest: z.string().regex(/^[0-9a-f]{64}$/),
+    imageDigest: z.string().min(12),
+    sizeBytes: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const imageManifest = z
+  .object({
+    version: z.literal(2),
+    base: z
+      .object({
+        ref: z.string().min(1),
+        digest: z.string().min(12),
+        commit: z.string().regex(/^[0-9a-f]{40}$/),
+        builtAt: z.string().min(1),
+      })
+      .strict(),
+    families: z.record(z.string(), imageEntry),
+  })
+  .strict();
+export type ImageManifest = z.infer<typeof imageManifest>;
+
+export function verifyManifest(exam: Exam, manifest: ImageManifest): string[] {
+  const issues: string[] = [];
+  for (const family of exam.families) {
+    if (family.kind !== 'repo') continue;
+    const entry = manifest.families[family.id];
+    if (entry === undefined) {
+      issues.push(`${family.id} has no image`);
+      continue;
+    }
+    if (entry.contextDigest !== contextDigest(family))
+      issues.push(`${family.id} image context drifted from the exam`);
+  }
+  for (const id of Object.keys(manifest.families)) {
+    if (!exam.families.some((f) => f.id === id)) issues.push(`${id} is not in the exam`);
+  }
+  return issues;
 }
 
 export interface GradeProof {
@@ -285,10 +251,14 @@ export interface GradeProof {
   oracleGreen: boolean;
 }
 
-export function proveFamilyImage(family: RepoFamily): GradeProof {
+export function proveFamilyImage(
+  family: RepoFamily,
+  contextDir: string,
+  baseTag: string,
+): GradeProof {
   const run = (variant: 'parent' | 'oracle'): number => {
     try {
-      execFileSync(dockerBinary(), gradeCommand(family, variant), {
+      execFileSync(dockerBinary(), gradeCommand(family, variant, contextDir, baseTag), {
         stdio: 'ignore',
         timeout: (GRADE_TIMEOUT_SECONDS + 60) * 1000,
       });

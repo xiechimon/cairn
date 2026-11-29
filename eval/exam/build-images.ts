@@ -1,11 +1,13 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EXAM } from '../exam/index.js';
 import type { RepoFamily } from '../harness/exam.js';
 import {
   buildBase,
-  buildImage,
+  buildFamilyContext,
+  contextDigest,
   type GradeProof,
   type ImageManifest,
   proveFamilyImage,
@@ -51,20 +53,25 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   };
   const proofs: GradeProof[] = [];
   for (const family of families) {
-    const built = buildImage(family, base.ref);
-    manifest.families[built.familyId] = {
-      contextDigest: built.contextDigest,
-      imageDigest: built.imageDigest,
-      sizeBytes: built.sizeBytes,
-    };
-    if (!noProof && (proveSample === 0 || proofs.length < proveSample)) {
-      const proof = proveFamilyImage(family);
-      proofs.push(proof);
-      console.log(
-        `${proof.parentRed ? 'RED' : 'BAD'} ${proof.oracleGreen ? 'GREEN' : 'BAD'} ${family.id} parent=${proof.parentExit} oracle=${proof.oracleExit} ${(built.sizeBytes / 1e6).toFixed(1)}MB`,
-      );
-    } else {
-      console.log(`BUILT ${family.id} ${(built.sizeBytes / 1e6).toFixed(1)}MB`);
+    const contextDir = mkdtempSync(join(tmpdir(), `exam-case-${family.id}-`));
+    try {
+      const sizeBytes = buildFamilyContext(family, contextDir);
+      manifest.families[family.id] = {
+        contextDigest: contextDigest(family),
+        imageDigest: base.digest,
+        sizeBytes,
+      };
+      if (!noProof && (proveSample === 0 || proofs.length < proveSample)) {
+        const proof = proveFamilyImage(family, contextDir, base.ref);
+        proofs.push(proof);
+        console.log(
+          `${proof.parentRed ? 'RED' : 'BAD'} ${proof.oracleGreen ? 'GREEN' : 'BAD'} ${family.id} parent=${proof.parentExit} oracle=${proof.oracleExit} ${(sizeBytes / 1e6).toFixed(1)}MB`,
+        );
+      } else {
+        console.log(`BUILT ${family.id} ${(sizeBytes / 1e6).toFixed(1)}MB`);
+      }
+    } finally {
+      rmSync(contextDir, { recursive: true, force: true });
     }
   }
   mkdirSync(dirname(out), { recursive: true });

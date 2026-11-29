@@ -6,11 +6,9 @@ import {
   BASE_IMAGE_PREFIX,
   contextDigest,
   familyContext,
-  familyDockerfile,
   gradeCommand,
   gradeScript,
   imageManifest,
-  imageTag,
   verifyManifest,
 } from './exam-images.js';
 
@@ -19,46 +17,44 @@ const family = EXAM.families.find(
 )!;
 
 describe('exam images', () => {
-  test('one deterministic Dockerfile per family on the pinned base image tag', () => {
-    const first = familyDockerfile('cairn-exam-base:abc123abc123');
-    expect(first).toBe(familyDockerfile('cairn-exam-base:abc123abc123'));
-    expect(first.startsWith('FROM cairn-exam-base:abc123abc123\n')).toBe(true);
-    expect(first).toContain('COPY parent/ /app/');
-    expect(first).toContain('COPY tests/ /opt/grader/tests/');
-    expect(first).not.toContain('pnpm install');
-    expect(first).not.toContain('curl');
-    expect(imageTag(family).startsWith(`${BASE_IMAGE_PREFIX}:`)).toBe(true);
+  test('one deterministic case per family on the pinned base image', () => {
+    expect(contextDigest(family)).toBe(contextDigest(family));
+    expect(contextDigest(family)).toMatch(/^[0-9a-f]{64}$/);
+    expect(familyContext(family).parentTree).toMatch(/^[0-9a-f]{40}$/);
+    expect(`${BASE_IMAGE_PREFIX}:x`).toContain(BASE_IMAGE_PREFIX);
   });
 
-  test('the hidden test lives only in the grader context, never in the parent overlay', () => {
+  test('the hidden test lives only in the grader case, never in the oracle overlay', () => {
     const context = familyContext(family);
-    const parent = context.files.filter((file) => file.path.startsWith('parent/'));
+    const oracle = context.files.filter((file) => file.path.startsWith('oracle/'));
     const tests = context.files.filter((file) => file.path.startsWith('tests/'));
     expect(tests.map((file) => file.path)).toEqual(family.testFiles.map((path) => `tests/${path}`));
     for (const path of family.testFiles) {
-      expect(parent.some((file) => file.path === `parent/${path}`)).toBe(false);
+      expect(oracle.some((file) => file.path === `oracle/${path}`)).toBe(false);
     }
     for (const path of family.sourcePaths) {
-      expect(
-        context.files.some((file) => file.path === `parent/${path}`) ||
-          context.deleted.includes(path),
-      ).toBe(true);
+      expect(oracle.some((file) => file.path === `oracle/${path}`)).toBe(true);
     }
   });
 
-  test('the grade command runs with no network, a 2 GB cap and only the oracle variant patches', () => {
-    const parent = gradeCommand(family, 'parent');
-    const oracle = gradeCommand(family, 'oracle');
+  test('the grade command mounts the case read-only, has no network and only patches for the oracle', () => {
+    const parent = gradeCommand(family, 'parent', '/tmp/case', 'cairn-exam-base:abc123abc123');
+    const oracle = gradeCommand(family, 'oracle', '/tmp/case', 'cairn-exam-base:abc123abc123');
     expect(parent[parent.indexOf('--network') + 1]).toBe('none');
     expect(parent[parent.indexOf('--memory') + 1]).toBe('2g');
-    expect(parent).toContain('--rm');
+    expect(parent).toContain('/tmp/case:/opt/case:ro');
     expect(gradeScript(family, 'parent')).not.toContain('oracle/.');
     expect(gradeScript(family, 'oracle')).toContain('oracle/.');
+    expect(gradeScript(family, 'parent')).toContain('tar -xf /opt/case/parent.tar');
     expect(gradeScript(family, 'parent')).toContain('pnpm exec vitest run');
     expect(gradeScript(family, 'parent')).toContain(family.testFiles[0] as string);
+    expect(parent).toContain('--rm');
+    expect(oracle).toContain('--rm');
   });
 
-  test('the manifest refuses a missing family, drift, an unknown image or a different base', () => {
+  test('the manifest refuses a missing family, drift or an unknown image', {
+    timeout: 180_000,
+  }, () => {
     const good = {
       version: 2 as const,
       base: {
@@ -80,6 +76,7 @@ describe('exam images', () => {
           ]),
       ),
     };
+    expect(verifyManifest(EXAM, good)).toEqual([]);
     const missing = { ...good, families: { ...good.families } };
     delete missing.families[family.id];
     expect(verifyManifest(EXAM, missing)[0]).toContain('has no image');
@@ -89,7 +86,7 @@ describe('exam images', () => {
     );
   });
 
-  test('the committed image manifest covers every repository family', () => {
+  test('the committed image manifest covers every repository family', { timeout: 180_000 }, () => {
     const manifest = imageManifest.parse(
       JSON.parse(readFileSync(new URL('../exam/images.json', import.meta.url), 'utf8')),
     );

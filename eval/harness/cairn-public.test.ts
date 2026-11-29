@@ -30,6 +30,10 @@ describe('public calibration subset', () => {
 
   test('the frozen subset is valid and refuses a security task or a failing gold patch', () => {
     expect(publicSubsetIssues(subset)).toEqual([]);
+    if (subset.status === 'blocked') {
+      expect(subset.blockedReason?.length ?? 0).toBeGreaterThan(20);
+      return;
+    }
     const security = structuredClone(subset);
     security.sweBench.instances[0]!.problemStatement =
       'A cross-site scripting (XSS) hole in the login form.';

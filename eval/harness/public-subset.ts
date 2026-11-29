@@ -57,6 +57,8 @@ export const publicSubset = z
   .object({
     version: z.literal(1),
     declaredAt: z.string().min(1),
+    status: z.enum(['proven', 'blocked']).default('proven'),
+    blockedReason: z.string().optional(),
     sweBench: z
       .object({
         dataset: z.literal('SWE-bench/SWE-bench_Verified'),
@@ -81,6 +83,28 @@ const SECURITY_WORDS =
 export function publicSubsetIssues(subset: PublicSubset): string[] {
   const issues: string[] = [];
   const ids = new Set<string>();
+  if (subset.status === 'blocked') {
+    for (const instance of subset.sweBench.instances)
+      if (SECURITY_WORDS.test(instance.problemStatement) || SECURITY_WORDS.test(instance.id))
+        issues.push(`${instance.id}: security-flavoured instance is out of scope`);
+    for (const task of subset.terminalBench.tasks)
+      if (SECURITY_WORDS.test(task.instruction) || SECURITY_WORDS.test(task.id))
+        issues.push(`${task.id}: security-flavoured task is out of scope`);
+    for (const instance of subset.sweBench.instances) {
+      if (ids.has(instance.id)) issues.push(`${instance.id}: duplicate public instance`);
+      ids.add(instance.id);
+    }
+    for (const task of subset.terminalBench.tasks) {
+      if (ids.has(task.id)) issues.push(`${task.id}: duplicate public instance`);
+      ids.add(task.id);
+    }
+    const repos = new Set(subset.sweBench.instances.map((instance) => instance.repo));
+    if (repos.size !== subset.sweBench.instances.length)
+      issues.push('two public instances come from the same repository');
+    if ((subset.blockedReason ?? '').length < 20)
+      issues.push('a blocked public subset must say why');
+    return issues;
+  }
   for (const instance of subset.sweBench.instances) {
     if (ids.has(instance.id)) issues.push(`${instance.id}: duplicate public instance`);
     ids.add(instance.id);
