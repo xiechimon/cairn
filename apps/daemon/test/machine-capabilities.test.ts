@@ -1,9 +1,9 @@
 import * as fs from 'node:fs';
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { archOf, machineHardwareSchema, osPlatformOf } from '@cairn/shared';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   cpuUtilizationBetween,
   createMachineCapabilitiesProbe,
@@ -18,13 +18,26 @@ vi.mock('node:fs', async (importOriginal) => {
   return { ...actual, readFileSync: vi.fn(actual.readFileSync) };
 });
 
+const originalPath = process.env.PATH;
 const tmpDirs: string[] = [];
 function tmpRoot(): string {
   const dir = testTempDir('cairn-caps-');
   tmpDirs.push(dir);
   return dir;
 }
+
+beforeEach(() => {
+  const binDir = join(tmpRoot(), 'bins');
+  mkdirSync(binDir, { recursive: true });
+  const npxPath = join(binDir, 'npx');
+  writeFileSync(npxPath, '#!/bin/sh\nexit 0\n');
+  chmodSync(npxPath, 0o755);
+  process.env.PATH = originalPath ? `${binDir}:${originalPath}` : binDir;
+});
+
 afterEach(() => {
+  if (originalPath === undefined) delete process.env.PATH;
+  else process.env.PATH = originalPath;
   vi.restoreAllMocks();
   vi.mocked(fs.readFileSync).mockReset();
   vi.unstubAllGlobals();
@@ -77,6 +90,44 @@ describe('probeMachineCapabilities (one-shot probe, whole function)', () => {
     );
     const caps = probeMachineCapabilities({ mcpConfigPath: cfg, skillsDir: join(root, 'x') });
     expect(caps.mcpServers).toEqual(['ctx', 'figma']);
+  });
+
+  test('filters unreachable local stdio MCPs from both one-shot and cached capability probes', () => {
+    const root = tmpRoot();
+    const binDir = join(root, 'bin');
+    mkdirSync(binDir, { recursive: true });
+    const py = join(binDir, 'python3');
+    writeFileSync(py, '#!/bin/sh\nexit 0\n');
+    chmodSync(py, 0o755);
+    const validScript = join(root, 'iphone_use.py');
+    writeFileSync(validScript, 'print("ok")\n');
+
+    const cfg = join(root, 'mcp.json');
+    writeFileSync(
+      cfg,
+      JSON.stringify({
+        mcpServers: {
+          'computer-use': {
+            command:
+              './Codex Computer Use.app/Contents/SharedSupport/SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient',
+          },
+          dead_path: { command: 'missing-mcp-cmd' },
+          dead_script: { command: 'python3', args: [join(root, 'absent.py')] },
+          iphone_use: { command: 'python3', args: [validScript] },
+          remote_http: { url: 'https://remote.example/mcp' },
+        },
+      }),
+    );
+
+    const sources = {
+      mcpConfigPath: cfg,
+      skillsDir: join(root, 'skills'),
+      realHome: root,
+      pathEnv: binDir,
+    };
+    expect(probeMachineCapabilities(sources).mcpServers).toEqual(['iphone_use', 'remote_http']);
+    const beat = createMachineCapabilitiesProbe(sources);
+    expect(beat().mcpServers).toEqual(['iphone_use', 'remote_http']);
   });
 
   test('failure mode 4: skills = first-level subdirectory names containing SKILL.md', () => {

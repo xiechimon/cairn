@@ -20,7 +20,7 @@ export function isSessionNotResumableError(text: string): boolean {
 }
 
 const MCP_STARTUP_FAILED_TEXT =
-  /\bmcp servers? (?:startup failed|failed to start|could not start|did not become ready)\b|\bmcp server startup failed\b|\bmcp command must be an absolute executable path\b/i;
+  /\bmcp servers? (?:startup failed|failed to start|could not start|did not become ready|did not connect)\b|\bmcp server startup failed\b|\bmcp command must be an absolute executable path\b|\bfailed to start mcp\b/i;
 
 export function isMcpStartupFailure(error: unknown): boolean {
   return MCP_STARTUP_FAILED_TEXT.test(error instanceof Error ? error.message : String(error));

@@ -11,11 +11,14 @@ import {
   osPlatformOf,
   parseClaudeMcpEntries,
 } from '@cairn/shared';
+import { type StdioMcpCheckOptions, stdioMcpUnreachableReason } from './backend/mcp-config.js';
 import { agentReachEnabled } from './web-tools.js';
 
 export interface MachineCapabilitySources {
   mcpConfigPath: string;
   skillsDir: string;
+  realHome?: string | undefined;
+  pathEnv?: string | undefined;
 }
 
 function probeOsDistribution(): string | undefined {
@@ -54,10 +57,19 @@ export function probeDeviceName(
   };
 }
 
-function scanMcpSlugs(mcpConfigPath: string): string[] {
+function scanMcpSlugs(mcpConfigPath: string, options?: StdioMcpCheckOptions): string[] {
   try {
     const json: unknown = JSON.parse(readFileSync(mcpConfigPath, 'utf8'));
-    return [...new Set(parseClaudeMcpEntries(json).map((e) => e.slug))].sort();
+    return [
+      ...new Set(
+        parseClaudeMcpEntries(json)
+          .filter(
+            ({ entry }) =>
+              !('command' in entry) || stdioMcpUnreachableReason(entry, options) === null,
+          )
+          .map((e) => e.slug),
+      ),
+    ].sort();
   } catch {
     return [];
   }
@@ -195,7 +207,10 @@ export function probeMachineCapabilities(sources: MachineCapabilitySources): Mac
     arch: archOf(process.arch),
     ...(osDistribution !== undefined ? { osDistribution } : {}),
     ...probeDeviceName(),
-    mcpServers: scanMcpSlugs(sources.mcpConfigPath),
+    mcpServers: scanMcpSlugs(sources.mcpConfigPath, {
+      realHome: sources.realHome,
+      pathEnv: sources.pathEnv,
+    }),
     skills: scanSkillNames(sources.skillsDir).filter(
       (name) => name !== 'agent-reach' || agentReachEnabled(),
     ),
@@ -236,12 +251,16 @@ export function createMachineCapabilitiesProbe(
   };
 
   return () => {
+    const mcpCheckOpts: StdioMcpCheckOptions = {
+      realHome: sources.realHome,
+      pathEnv: sources.pathEnv,
+    };
     const mcpMtime = mtimeOf(sources.mcpConfigPath);
     if (mcpMtime !== null && (mcpCache === null || mcpCache.mtimeMs !== mcpMtime)) {
-      mcpCache = { mtimeMs: mcpMtime, value: scanMcpSlugs(sources.mcpConfigPath) };
+      mcpCache = { mtimeMs: mcpMtime, value: scanMcpSlugs(sources.mcpConfigPath, mcpCheckOpts) };
     }
     if (mcpCache === null) {
-      mcpCache = { mtimeMs: Number.NaN, value: scanMcpSlugs(sources.mcpConfigPath) };
+      mcpCache = { mtimeMs: Number.NaN, value: scanMcpSlugs(sources.mcpConfigPath, mcpCheckOpts) };
     }
     const skillsMtime = mtimeOf(sources.skillsDir);
     if (skillsMtime !== null && (skillsCache === null || skillsCache.mtimeMs !== skillsMtime)) {

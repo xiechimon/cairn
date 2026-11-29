@@ -524,6 +524,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     createMachineCapabilitiesProbe({
       mcpConfigPath: config.mcpConfigPath,
       skillsDir: config.skillsDir,
+      pathEnv: capEnv.PATH,
     });
   const stagingRoot = defaultStagingRoot();
   const workspaceFiles =
@@ -892,6 +893,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
             usageEvents: true,
             skills: { skillsDir: config.skillsDir, cwd: config.home },
             onSkillsLog: (msg) => logger.skills(msg),
+            onMcpLog: (msg) => logger.mcp(msg),
             onModelFallback: acpModelFallback('antigravity'),
             onAntigravityModels: (models) => {
               for (const model of models) {
@@ -964,6 +966,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         },
         skills: { skillsDir: config.skillsDir, cwd: config.home },
         onSkillsLog: (msg) => logger.skills(msg),
+        onMcpLog: (msg) => logger.mcp(msg),
         createUpdateNormalizer: createDevinUpdateNormalizer,
         gate: { log: (msg) => logger.gate(msg) },
       });
@@ -998,6 +1001,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
           gate: { log: (msg) => logger.gate(msg) },
           skills: { skillsDir: config.skillsDir, cwd: config.home },
           onSkillsLog: (msg) => logger.skills(msg),
+          onMcpLog: (msg) => logger.mcp(msg),
         });
       return geminiBackend;
     }

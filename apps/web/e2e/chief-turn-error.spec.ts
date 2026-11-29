@@ -559,3 +559,45 @@ for (const width of [1440, 390]) {
       .toBeGreaterThanOrEqual(frame.width * 0.8);
   });
 }
+
+test('an MCP server startup failure renders the dedicated mcp-startup card in zh and en and retries cleanly', async ({
+  page,
+}) => {
+  const sent: string[] = [];
+  const rewound: string[] = [];
+  const raw =
+    'ACP initialize failed (protocolVersion client=1, agent=1): Internal error: MCP server startup failed.';
+  await open(
+    page,
+    [
+      { id: 'm1', role: 'user', content: '帮我看一下今天待办', createdAt: 10 },
+      failure('m2', 11, { message: raw, provider: 'Antigravity', model: 'Gemini 4 Carbon' }),
+    ],
+    sent,
+    rewound,
+  );
+  const card = page.getByTestId('chief-turn-error-card');
+  await expect(card).toHaveAttribute('data-kind', 'mcp-startup');
+  await expect(card).toContainText('MCP 工具没有加载');
+  await expect(card).not.toContainText('这一轮没有完成');
+  await expect(card.getByTestId('info-tip')).toHaveAttribute(
+    'aria-label',
+    /检查 MCP 服务和连接器后重试/,
+  );
+  await card.getByRole('button', { name: '详情', exact: true }).click();
+  await expect(card.getByTestId('chief-turn-error-raw')).toContainText(
+    'MCP server startup failed.',
+  );
+  await card.getByTestId('chief-turn-retry').click();
+  await expect.poll(() => rewound).toEqual(['m1']);
+  expect(sent).toEqual([]);
+
+  await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
+  await page.reload();
+  await expect(card).toHaveAttribute('data-kind', 'mcp-startup');
+  await expect(card).toContainText('The MCP tools did not load');
+  await expect(card.getByTestId('info-tip')).toHaveAttribute(
+    'aria-label',
+    /An MCP server in this runtime did not start/,
+  );
+});

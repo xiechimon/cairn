@@ -180,6 +180,7 @@ export interface SessionOpts {
   hostMcp?: boolean;
   env?: Record<string, string>;
   secrets?: () => readonly (string | undefined)[];
+  log?: { mcp?: (line: string) => void };
   telemetry?: StepOtelContext;
   cwd: string;
   prompt?: string;

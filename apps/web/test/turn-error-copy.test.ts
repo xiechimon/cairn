@@ -116,3 +116,16 @@ test('an MCP server that failed to start is explained as a stopped turn with a r
     actions: ['retry'],
   });
 });
+
+test.each([
+  'Failed to start MCP server "computer-use": No such file or directory',
+  'Cairn host tools did not attach to this antigravity ACP session (MCP server did not connect). Start a new session or retry.',
+])('every MCP attach or startup variant translates cleanly in zh and en: %s', (message) => {
+  const zhNotice = failureCardNotice({ message }, translateFor('zh'));
+  expect(zhNotice.kind).toBe('mcp-startup');
+  expect(zhNotice.title).toBe('MCP 工具没有加载');
+
+  const enNotice = failureCardNotice({ message }, translateFor('en'));
+  expect(enNotice.kind).toBe('mcp-startup');
+  expect(enNotice.title).toBe('The MCP tools did not load');
+});

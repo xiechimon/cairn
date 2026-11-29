@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { parseClaudeMcpEntries } from '@cairn/shared';
 import { parse as parseToml } from 'smol-toml';
 import { z } from 'zod';
+import { type StdioMcpSpec, stdioMcpUnreachableReason } from './backend/mcp-config.js';
 import { agentConfigImportMarker, claudeConfigHome } from './runtime-homes.js';
 
 const IMPORT_VERSION = 1;
@@ -144,6 +145,24 @@ export function importAgentConfig(
         reason: 'already present in managed config',
       });
       return;
+    }
+    if (
+      entry !== null &&
+      typeof entry === 'object' &&
+      'command' in entry &&
+      typeof (entry as { command?: unknown }).command === 'string'
+    ) {
+      const unreachable = stdioMcpUnreachableReason(entry as StdioMcpSpec, {
+        realHome,
+        pathEnv: env.PATH ?? process.env.PATH,
+      });
+      if (unreachable !== null) {
+        report.skipped.push({
+          item: `${source}:mcp/${name}`,
+          reason: unreachable,
+        });
+        return;
+      }
     }
     if (!inClaude) {
       managedServers[name] = entry;

@@ -35,6 +35,15 @@ describe('turnErrorKind names the failure from the stored raw text', () => {
       'ACP initialize failed (protocolVersion client=1, agent=1): Invalid params: MCP command must be an absolute executable path.',
       'mcp-startup',
     ],
+    [
+      'Failed to start MCP server "computer-use": No such file or directory (os error 2)',
+      'mcp-startup',
+    ],
+    [
+      'Cairn host tools did not attach to this antigravity ACP session (MCP server did not connect). Start a new session or retry.',
+      'mcp-startup',
+    ],
+    ['MCP servers did not connect before the turn started.', 'mcp-startup'],
     ['Coordinator turn ended: interrupted "generation, 3 times"', 'interrupted'],
     ['daemon journal lost across restart', 'interrupted'],
     ['executor lost', 'interrupted'],

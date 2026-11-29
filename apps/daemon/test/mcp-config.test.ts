@@ -1,8 +1,12 @@
-import { writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MCP_NOT_IN_CONFIG_CANON } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { notInConfigLine, resolveMcpEndpoints } from '../src/backend/mcp-config.js';
+import {
+  notInConfigLine,
+  resolveMcpEndpoints,
+  stdioMcpUnreachableReason,
+} from '../src/backend/mcp-config.js';
 import { testTempDir } from './test-temp-dir.js';
 
 function cfg(content: unknown): string {
@@ -73,5 +77,101 @@ describe('resolveMcpEndpoints — slug → local config resolution (spec 13)', (
 
   test('empty slug list = empty endpoint set (zero cost, no file read)', () => {
     expect(resolveMcpEndpoints(cfg(CONFIG), [])).toEqual([]);
+  });
+});
+
+describe('stdioMcpUnreachableReason', () => {
+  test('rejects empty and relative commands including app-bundle relative paths', () => {
+    expect(stdioMcpUnreachableReason({ command: '   ' })).toBe('empty MCP command');
+    expect(
+      stdioMcpUnreachableReason({
+        command:
+          './Codex Computer Use.app/Contents/SharedSupport/SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient',
+      }),
+    ).toContain('relative command path');
+    expect(stdioMcpUnreachableReason({ command: '../bin/mcp-server' })).toContain(
+      'relative command path',
+    );
+    expect(stdioMcpUnreachableReason({ command: 'bin/mcp-server' })).toContain(
+      'relative command path',
+    );
+  });
+
+  test('validates explicit absolute and home-relative executables on disk', () => {
+    const root = testTempDir('mcp-stdio-check-');
+    const homeBin = join(root, '.local', 'bin');
+    mkdirSync(homeBin, { recursive: true });
+    const present = join(homeBin, 'tool-server');
+    writeFileSync(present, '#!/bin/sh\nexit 0\n');
+    chmodSync(present, 0o755);
+
+    expect(stdioMcpUnreachableReason({ command: present })).toBeNull();
+    expect(
+      stdioMcpUnreachableReason({ command: '~/.local/bin/tool-server' }, { realHome: root }),
+    ).toBeNull();
+    expect(
+      stdioMcpUnreachableReason({ command: '~/.local/bin/missing-server' }, { realHome: root }),
+    ).toContain('was not found on disk');
+    expect(stdioMcpUnreachableReason({ command: join(root, 'absent-bin') })).toContain(
+      'was not found on disk',
+    );
+  });
+
+  test('resolves bare commands against pathEnv and entry.env.PATH including ~/ directories', () => {
+    const root = testTempDir('mcp-stdio-path-');
+    const binDir = join(root, 'bin');
+    mkdirSync(binDir, { recursive: true });
+    const bin = join(binDir, 'custom-mcp');
+    writeFileSync(bin, '#!/bin/sh\nexit 0\n');
+    chmodSync(bin, 0o755);
+
+    expect(
+      stdioMcpUnreachableReason({ command: 'custom-mcp' }, { realHome: root, pathEnv: '' }),
+    ).toContain('was not found in PATH');
+    expect(
+      stdioMcpUnreachableReason({ command: 'custom-mcp' }, { realHome: root, pathEnv: '~/bin' }),
+    ).toBeNull();
+    expect(
+      stdioMcpUnreachableReason(
+        { command: 'custom-mcp', env: { PATH: binDir } },
+        { realHome: root, pathEnv: '' },
+      ),
+    ).toBeNull();
+  });
+
+  test('checks explicit interpreter script arguments while allowing inline eval and skipping value flags', () => {
+    const root = testTempDir('mcp-stdio-script-');
+    const script = join(root, 'server.py');
+    writeFileSync(script, 'print("ok")\n');
+    const loader = join(root, 'preload.mjs');
+    writeFileSync(loader, 'export {};\n');
+
+    expect(
+      stdioMcpUnreachableReason({
+        command: process.execPath,
+        args: ['--import', loader, script],
+      }),
+    ).toBeNull();
+    expect(
+      stdioMcpUnreachableReason({
+        command: process.execPath,
+        args: ['--import', loader, join(root, 'missing.mjs')],
+      }),
+    ).toContain('was not found on disk');
+    expect(
+      stdioMcpUnreachableReason({
+        command: process.execPath,
+        args: ['--input-type=module', '-e', 'console.log(1)'],
+      }),
+    ).toBeNull();
+    expect(
+      stdioMcpUnreachableReason(
+        {
+          command: process.execPath,
+          args: ['~/missing-plugin.js'],
+        },
+        { realHome: root },
+      ),
+    ).toContain('was not found on disk');
   });
 });

@@ -828,4 +828,33 @@ describe('ACP stdio host tools lifecycle', () => {
       upstream.closeAllConnections();
     }
   });
+
+  test('injects ELECTRON_RUN_AS_NODE=1 on stdio relay declarations when running under Electron', async () => {
+    const plainHost = await openAcpTools(
+      {
+        ...opts,
+        localTools: [{ name: 'local', description: 'Local', execute: async () => 'ok' }],
+      },
+      { electronRunAsNode: false },
+    );
+    expect(plainHost?.declaration.env).toEqual([]);
+    plainHost?.close();
+
+    const electronHost = await openAcpTools(
+      {
+        ...opts,
+        localTools: [{ name: 'local', description: 'Local', execute: async () => 'ok' }],
+      },
+      { electronRunAsNode: true },
+    );
+    expect(electronHost?.declaration.env).toEqual([{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }]);
+    electronHost?.close();
+
+    const electronHttp = await bridgeHttpMcpToStdio(
+      { slug: 'ext', transport: 'http', url: 'https://ext.example/mcp' },
+      { electronRunAsNode: true },
+    );
+    expect(electronHttp.declaration.env).toEqual([{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }]);
+    electronHttp.close();
+  });
 });

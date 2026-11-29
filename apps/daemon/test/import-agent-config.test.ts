@@ -1,9 +1,10 @@
-import { lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { agentConfigImportDone, importAgentConfig } from '../src/import-agent-config.js';
 
+const originalPath = process.env.PATH;
 const tempDirs: string[] = [];
 function tempDir(prefix: string): string {
   const dir = makeTestTempDir(prefix);
@@ -11,7 +12,25 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
+function makeBins(dir: string, names: readonly string[]): string {
+  const binDir = join(dir, 'bins');
+  mkdirSync(binDir, { recursive: true });
+  for (const name of names) {
+    const file = join(binDir, name);
+    writeFileSync(file, '#!/bin/sh\nexit 0\n');
+    chmodSync(file, 0o755);
+  }
+  return binDir;
+}
+
+beforeEach(() => {
+  const binDir = makeBins(tempDir('import-bins-'), ['npx', 'python3']);
+  process.env.PATH = originalPath ? `${binDir}:${originalPath}` : binDir;
+});
+
 afterEach(() => {
+  if (originalPath === undefined) delete process.env.PATH;
+  else process.env.PATH = originalPath;
   for (const dir of tempDirs.splice(0)) releaseTestTempDir(dir);
 });
 
@@ -121,7 +140,7 @@ describe('importAgentConfig', () => {
     const report = importAgentConfig({
       cairnHome: cairn,
       realHome: real,
-      env: { CONTEXT7_KEY: 'k1', LINEAR_TOKEN: 'tok-1' },
+      env: { CONTEXT7_KEY: 'k1', LINEAR_TOKEN: 'tok-1', PATH: process.env.PATH },
     });
     expect(report?.skipped).toContainEqual(expect.objectContaining({ item: 'codex:mcp/context7' }));
     const managed = JSON.parse(
@@ -144,7 +163,7 @@ describe('importAgentConfig', () => {
     importAgentConfig({
       cairnHome: cairn,
       realHome: real,
-      env: { CONTEXT7_KEY: 'resolved' },
+      env: { CONTEXT7_KEY: 'resolved', PATH: process.env.PATH },
     });
     const managed = JSON.parse(
       readFileSync(join(cairn, 'homes', 'claude', '.claude.json'), 'utf8'),
@@ -153,6 +172,82 @@ describe('importAgentConfig', () => {
       command: 'npx',
       env: { CONTEXT7_KEY: 'resolved' },
     });
+  });
+
+  test('skips unreachable stdio MCP entries from codex and claude.json while importing valid ones', () => {
+    const { cairn, real } = homes();
+    const binDir = makeBins(real, ['python3']);
+    const validScript = join(real, '.codex', 'plugins', 'iphone_use.py');
+    mkdirSync(join(real, '.codex', 'plugins'), { recursive: true });
+    writeFileSync(validScript, 'print("ok")\n');
+
+    writeFileSync(
+      join(real, '.codex', 'config.toml'),
+      [
+        '[mcp_servers."computer-use"]',
+        'command = "./Codex Computer Use.app/Contents/SharedSupport/SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient"',
+        '',
+        '[mcp_servers.missing_script]',
+        'command = "python3"',
+        `args = [${JSON.stringify(join(real, 'missing.py'))}]`,
+        '',
+        '[mcp_servers.iphone_use]',
+        'command = "python3"',
+        `args = [${JSON.stringify(validScript)}]`,
+        '',
+      ].join('\n'),
+    );
+    writeFileSync(
+      join(real, '.claude.json'),
+      JSON.stringify({
+        mcpServers: {
+          dead_bin: { command: '~/absent-dir/mcp-bin' },
+          dead_cmd: { command: 'not-installed-mcp-cli' },
+          remote_ok: { url: 'https://ok.example/mcp' },
+        },
+      }),
+    );
+
+    const report = importAgentConfig({
+      cairnHome: cairn,
+      realHome: real,
+      env: { PATH: binDir },
+    });
+
+    expect(report?.copied).toEqual(
+      expect.arrayContaining(['codex:mcp/iphone_use', 'claude.json:mcp/remote_ok']),
+    );
+    expect(report?.skipped).toContainEqual(
+      expect.objectContaining({
+        item: 'codex:mcp/computer-use',
+        reason: expect.stringContaining('relative command path'),
+      }),
+    );
+    expect(report?.skipped).toContainEqual(
+      expect.objectContaining({
+        item: 'codex:mcp/missing_script',
+        reason: expect.stringContaining('was not found on disk'),
+      }),
+    );
+    expect(report?.skipped).toContainEqual(
+      expect.objectContaining({
+        item: 'claude.json:mcp/dead_bin',
+        reason: expect.stringContaining('was not found on disk'),
+      }),
+    );
+    expect(report?.skipped).toContainEqual(
+      expect.objectContaining({
+        item: 'claude.json:mcp/dead_cmd',
+        reason: expect.stringContaining('was not found in PATH'),
+      }),
+    );
+
+    const daemon = JSON.parse(readFileSync(join(cairn, 'mcp.json'), 'utf8'));
+    expect(Object.keys(daemon.mcpServers).sort()).toEqual(['iphone_use', 'remote_ok']);
+    const managed = JSON.parse(
+      readFileSync(join(cairn, 'homes', 'claude', '.claude.json'), 'utf8'),
+    );
+    expect(Object.keys(managed.mcpServers).sort()).toEqual(['iphone_use', 'remote_ok']);
   });
 
   test('skill symlinks stay symlinks instead of dereferencing outside files', () => {
@@ -198,6 +293,7 @@ describe('importAgentConfig', () => {
         CAIRN_AUTH: 'cairn-internal',
         SECRET_SESSION_TOKEN: 'tok',
         PLAIN_NAME: 'plain',
+        PATH: process.env.PATH,
       },
     });
     expect(report?.skipped).toContainEqual(expect.objectContaining({ item: 'codex:mcp/leaky' }));

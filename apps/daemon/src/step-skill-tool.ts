@@ -1,9 +1,11 @@
 import { homedir } from 'node:os';
 import type { ClaimedStep, LocalToolDef, McpConnectorEndpoint, McpEndpoint } from '@cairn/shared';
 import {
+  connectFailedLine,
   notInConfigLine,
   resolveMcpEndpoints,
   shadowedLocalLine,
+  stdioMcpUnreachableReason,
   withheldConnectorLine,
 } from './backend/mcp-config.js';
 import {
@@ -37,6 +39,7 @@ export function stepMcpEndpoints(
   log: (line: string) => void,
   fromServer: StepMcpConnectors = {},
   realHome: string = homedir(),
+  pathEnv?: string,
 ): McpEndpoint[] {
   const slugs = claimedMcp ?? [];
   const connectorBySlug = new Map(
@@ -60,7 +63,18 @@ export function stepMcpEndpoints(
     } else if (withheld.has(key)) {
       log(withheldConnectorLine(slug));
     } else if (entry !== undefined) {
-      endpoints.push(withUserToolEnv(entry, realHome));
+      const resolved = withUserToolEnv(entry, realHome);
+      if (resolved.transport === 'stdio' && resolved.command !== undefined) {
+        const reason = stdioMcpUnreachableReason(
+          { command: resolved.command, args: resolved.args, env: resolved.env },
+          { realHome, pathEnv },
+        );
+        if (reason !== null) {
+          log(connectFailedLine(slug, reason));
+          continue;
+        }
+      }
+      endpoints.push(resolved);
       fromFile.push(slug);
     } else {
       log(notInConfigLine(slug));

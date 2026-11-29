@@ -56,6 +56,7 @@ import {
 } from '@cairn/shared/credential-profile';
 import { createTempEnvironment } from '@cairn/shared/temp-environment';
 import { readJsonObject, writeJsonObject } from '../agent-config.js';
+import { stepCredentialRedactor } from '../credential-output.js';
 import { daemonText } from '../machine-locale.js';
 import { STEP_TREE_ENV } from '../process-tree.js';
 import { DAEMON_VERSION } from '../version.js';
@@ -82,12 +83,14 @@ import { installAntigravityTurnHooks } from './antigravity-hooks.js';
 
 import {
   FAILED_SPAWN,
+  isMcpStartupFailure,
   MISSING_HOST_TOOL,
   SessionNotResumableError,
   StepFailureError,
   stepFailureOf,
 } from './errors.js';
 import { isLearnedNoVision, rememberNoVision } from './image-support.js';
+import { connectFailedLine, stdioMcpUnreachableReason } from './mcp-config.js';
 import { runtimeChildEnv } from './otel.js';
 
 import { appendSkillsCatalog, composeSkillsSection } from './skills.js';
@@ -926,6 +929,7 @@ export interface GeminiBackendOptions {
   permissions?: 'deny' | 'allow-once';
   skills?: { skillsDir: string; cwd: string };
   onSkillsLog?: (msg: string) => void;
+  onMcpLog?: (msg: string) => void;
   spawnProcess?: (
     command: string,
     args: string[],
@@ -1165,7 +1169,11 @@ class AcpBackend implements AgentBackend {
     return this.open(opts, id);
   }
 
-  private async open(opts: SessionOpts, resumeId: string | undefined): Promise<AgentSessionHandle> {
+  private async open(
+    opts: SessionOpts,
+    resumeId: string | undefined,
+    allowExternalMcpRetry = true,
+  ): Promise<AgentSessionHandle> {
     const adapter = this.options.adapter;
     if (
       adapter &&
@@ -1204,7 +1212,8 @@ class AcpBackend implements AgentBackend {
     const toolDigest = computeAcpToolsDigest(opts, acpToolsOptions);
     const externalMcpAllowed =
       (!adapter || adapter.allowHostMcp === true) && (!isRestricted || opts.hostMcp === true);
-    const externalMcpDigest = externalMcpAllowed ? digestValue(opts.mcpServers ?? []) : '';
+    const externalMcpDigest =
+      externalMcpAllowed && (opts.mcpServers?.length ?? 0) > 0 ? digestValue(opts.mcpServers) : '';
 
     const validated = validateGeminiSession({
       cwd: opts.cwd,
@@ -1212,6 +1221,16 @@ class AcpBackend implements AgentBackend {
       ...(resumeId !== undefined ? { resumeId } : {}),
       ...(opts.prompt !== undefined ? { prompt: opts.prompt } : {}),
     });
+    const redact = stepCredentialRedactor(opts.secrets, opts.provider.apiKey);
+    const onMcpLogSink = this.options.onMcpLog ?? adapter?.onMcpLog;
+    const logMcp = (line: string): void => {
+      const clean = redact(line);
+      opts.log?.mcp?.(clean);
+      onMcpLogSink?.(clean);
+    };
+    let retryRespawnWithoutExternalMcp = false;
+    let loggedExternalMcpFailure = false;
+    const attemptedExternalSlugs: string[] = [];
 
     const runOpen = async (): Promise<AgentSessionHandle> => {
       if (warmEligible && resumeId !== undefined) {
@@ -1416,6 +1435,7 @@ class AcpBackend implements AgentBackend {
       const gateOptions = this.options.gate;
       let session: AcpSession | null = null;
       let warmEntry: WarmAcpEntry | null = null;
+      const activeExternalSlugs: string[] = [];
       const currentSession = () => (warmEntry !== null ? warmEntry.activeSession : session);
       app.onRequest(methods.client.session.requestPermission, ({ params }) => {
         if (warmEntry?.state === 'parked') {
@@ -1436,8 +1456,8 @@ class AcpBackend implements AgentBackend {
                   ? (adapter.permissions ?? 'deny')
                   : (this.options.permissions ?? 'allow-once'),
               },
-              ...(opts.hostMcp === true && opts.mcpServers !== undefined
-                ? { mcpServers: opts.mcpServers.map((server) => server.slug) }
+              ...(opts.hostMcp === true && activeExternalSlugs.length > 0
+                ? { mcpServers: activeExternalSlugs }
                 : {}),
             })
           : {
@@ -1665,6 +1685,15 @@ class AcpBackend implements AgentBackend {
           killTimer = setTimeout(() => terminate('SIGKILL'), 1_000);
         }
       };
+      const isChildAlive = (): boolean => {
+        const proc = child as { exitCode?: number | null; signalCode?: NodeJS.Signals | null };
+        return (
+          !exited &&
+          !stdoutEnded &&
+          (proc.exitCode === undefined || proc.exitCode === null) &&
+          (proc.signalCode === undefined || proc.signalCode === null)
+        );
+      };
       if (registerWarm) {
         const entry: WarmAcpEntry = {
           sessionId: resumeId ?? '',
@@ -1684,15 +1713,7 @@ class AcpBackend implements AgentBackend {
           state: 'opening',
           activeSession: null,
           terminated,
-          isAlive: () => {
-            const proc = child as { exitCode?: number | null; signalCode?: NodeJS.Signals | null };
-            return (
-              !exited &&
-              !stdoutEnded &&
-              (proc.exitCode === undefined || proc.exitCode === null) &&
-              (proc.signalCode === undefined || proc.signalCode === null)
-            );
-          },
+          isAlive: isChildAlive,
           terminate: () => {
             if (entry.state === 'terminated' || entry.state === 'terminating') return;
             if (entry.sessionId !== '' && this.warmPool.get(entry.sessionId) === entry) {
@@ -1768,6 +1789,7 @@ class AcpBackend implements AgentBackend {
         if (externalMcpAllowed) {
           for (const endpoint of opts.mcpServers ?? []) {
             if (endpoint.transport === 'http' && endpoint.url !== undefined) {
+              activeExternalSlugs.push(endpoint.slug);
               if (caps?.mcpCapabilities?.http === true) {
                 externalMcpServers.push({
                   type: 'http',
@@ -1786,6 +1808,18 @@ class AcpBackend implements AgentBackend {
                 externalMcpServers.push(bridge.declaration);
               }
             } else if (endpoint.transport === 'stdio' && endpoint.command !== undefined) {
+              const unreachable = stdioMcpUnreachableReason(
+                { command: endpoint.command, args: endpoint.args, env: endpoint.env },
+                {
+                  realHome: endpoint.env?.HOME ?? opts.env?.HOME,
+                  pathEnv: endpoint.env?.PATH ?? opts.env?.PATH ?? process.env.PATH,
+                },
+              );
+              if (unreachable !== null) {
+                logMcp(connectFailedLine(endpoint.slug, unreachable));
+                continue;
+              }
+              activeExternalSlugs.push(endpoint.slug);
               externalMcpServers.push({
                 name: endpoint.slug,
                 command: endpoint.command,
@@ -1797,61 +1831,124 @@ class AcpBackend implements AgentBackend {
               });
             }
           }
+          if (warmEntry !== null && activeExternalSlugs.length < (opts.mcpServers?.length ?? 0)) {
+            warmEntry.externalMcpDigest =
+              activeExternalSlugs.length === 0
+                ? ''
+                : digestValue(
+                    (opts.mcpServers ?? []).filter((s) => activeExternalSlugs.includes(s.slug)),
+                  );
+          }
         }
+        attemptedExternalSlugs.splice(0, attemptedExternalSlugs.length, ...activeExternalSlugs);
         const combinedSystemPrompt =
           opts.systemPrompt && hostTools?.systemPromptAppendix
             ? `${opts.systemPrompt}\n\n${hostTools.systemPromptAppendix}`
             : (opts.systemPrompt ?? hostTools?.systemPromptAppendix);
         const sessionMeta =
           adapter?.harness === 'claude-code' ? claudeAcpSessionMeta(policy) : undefined;
-        const request = {
-          cwd: opts.cwd,
-          ...(sessionMeta !== undefined ? { _meta: sessionMeta } : {}),
-          mcpServers: [...externalMcpServers, ...(hostTools ? [hostTools.declaration] : [])],
+        const openSessionRequest = async (
+          mcpServers: McpServer[],
+        ): Promise<NewSessionResponse | ResumeSessionResponse | LoadSessionResponse> => {
+          const request = {
+            cwd: opts.cwd,
+            ...(sessionMeta !== undefined ? { _meta: sessionMeta } : {}),
+            mcpServers,
+          };
+          if (!resumeId) {
+            return connection.agent.request<NewSessionResponse>(methods.agent.session.new, request);
+          }
+          if (caps?.sessionCapabilities?.resume) {
+            try {
+              return await connection.agent.request<ResumeSessionResponse>(
+                methods.agent.session.resume,
+                { ...request, sessionId: resumeId },
+              );
+            } catch (error) {
+              const crash = await settleUnexpectedClose();
+              if (crash !== null) {
+                throw new StepFailureError(crash.message, crash.code, crash.detail);
+              }
+              const detail = error instanceof Error ? error.message : String(error);
+              if (
+                (externalMcpServers.length > 0 && isMcpStartupFailure(error)) ||
+                (adapter?.harness === 'antigravity' && isAntigravityAuthError(error, detail))
+              ) {
+                throw error;
+              }
+              if (!caps?.loadSession) {
+                throw new SessionNotResumableError(resumeId, detail);
+              }
+            }
+          }
+          if (caps?.loadSession) {
+            try {
+              return await connection.agent.request<LoadSessionResponse>(
+                methods.agent.session.load,
+                { ...request, sessionId: resumeId },
+              );
+            } catch (error) {
+              const crash = await settleUnexpectedClose();
+              if (crash !== null) {
+                throw new StepFailureError(crash.message, crash.code, crash.detail);
+              }
+              const detail = error instanceof Error ? error.message : String(error);
+              if (
+                (externalMcpServers.length > 0 && isMcpStartupFailure(error)) ||
+                (adapter?.harness === 'antigravity' && isAntigravityAuthError(error, detail))
+              ) {
+                throw error;
+              }
+              throw new SessionNotResumableError(resumeId, detail);
+            }
+          }
+          throw new SessionNotResumableError(resumeId);
         };
-        const response = resumeId
-          ? await (async () => {
-              if (caps?.sessionCapabilities?.resume) {
-                try {
-                  return await connection.agent.request<ResumeSessionResponse>(
-                    methods.agent.session.resume,
-                    { ...request, sessionId: resumeId },
-                  );
-                } catch (error) {
-                  const crash = await settleUnexpectedClose();
-                  if (crash !== null) {
-                    throw new StepFailureError(crash.message, crash.code, crash.detail);
-                  }
-                  const detail = error instanceof Error ? error.message : String(error);
-                  if (adapter?.harness === 'antigravity' && isAntigravityAuthError(error, detail)) {
-                    throw error;
-                  }
-                  if (!caps?.loadSession) {
-                    throw new SessionNotResumableError(resumeId, detail);
-                  }
-                }
-              }
-              if (caps?.loadSession) {
-                try {
-                  return await connection.agent.request<LoadSessionResponse>(
-                    methods.agent.session.load,
-                    { ...request, sessionId: resumeId },
-                  );
-                } catch (error) {
-                  const crash = await settleUnexpectedClose();
-                  if (crash !== null) {
-                    throw new StepFailureError(crash.message, crash.code, crash.detail);
-                  }
-                  const detail = error instanceof Error ? error.message : String(error);
-                  if (adapter?.harness === 'antigravity' && isAntigravityAuthError(error, detail)) {
-                    throw error;
-                  }
-                  throw new SessionNotResumableError(resumeId, detail);
-                }
-              }
-              throw new SessionNotResumableError(resumeId);
-            })()
-          : await connection.agent.request<NewSessionResponse>(methods.agent.session.new, request);
+        let response: NewSessionResponse | ResumeSessionResponse | LoadSessionResponse;
+        try {
+          response = await openSessionRequest([
+            ...externalMcpServers,
+            ...(hostTools ? [hostTools.declaration] : []),
+          ]);
+        } catch (error) {
+          if (externalMcpServers.length === 0) {
+            throw error;
+          }
+          const crash = acpErrorCode(error) !== undefined ? null : await settleUnexpectedClose();
+          const directMatch = isMcpStartupFailure(error);
+          if (!directMatch && (crash === null || !isMcpStartupFailure(crash.message))) {
+            throw error;
+          }
+          const detail =
+            directMatch || crash === null
+              ? error instanceof Error
+                ? error.message
+                : String(error)
+              : crash.message;
+          for (const bridge of mcpBridges) bridge.close();
+          mcpBridges.length = 0;
+          for (const slug of activeExternalSlugs) {
+            logMcp(connectFailedLine(slug, detail));
+          }
+          loggedExternalMcpFailure = true;
+          activeExternalSlugs.length = 0;
+          externalMcpServers.length = 0;
+          if (warmEntry !== null) warmEntry.externalMcpDigest = '';
+          const settledCrash = crash ?? (await settleUnexpectedClose());
+          if (settledCrash !== null || !isChildAlive()) {
+            retryRespawnWithoutExternalMcp = allowExternalMcpRetry;
+            throw error;
+          }
+          try {
+            response = await openSessionRequest(hostTools ? [hostTools.declaration] : []);
+          } catch (retryError) {
+            const retryCrash = await settleUnexpectedClose();
+            if ((retryCrash !== null || !isChildAlive()) && allowExternalMcpRetry) {
+              retryRespawnWithoutExternalMcp = true;
+            }
+            throw retryError;
+          }
+        }
         const sessionId =
           'sessionId' in response && typeof response.sessionId === 'string'
             ? response.sessionId
@@ -2055,7 +2152,20 @@ class AcpBackend implements AgentBackend {
         clearTimeout(initializeTimer);
       }
     };
-    return warmEligible ? this.withCwdLock(opts.cwd, runOpen) : runOpen();
+    try {
+      return await (warmEligible ? this.withCwdLock(opts.cwd, runOpen) : runOpen());
+    } catch (error) {
+      if (retryRespawnWithoutExternalMcp && allowExternalMcpRetry) {
+        if (!loggedExternalMcpFailure) {
+          const detail = error instanceof Error ? error.message : String(error);
+          for (const slug of attemptedExternalSlugs) {
+            logMcp(connectFailedLine(slug, detail));
+          }
+        }
+        return this.open({ ...opts, mcpServers: [] }, resumeId, false);
+      }
+      throw error;
+    }
   }
 }
 
@@ -2083,6 +2193,7 @@ export interface AcpBackendOptions {
   usageEvents?: boolean;
   skills?: { skillsDir: string; cwd: string };
   onSkillsLog?: (msg: string) => void;
+  onMcpLog?: (msg: string) => void;
   onDevinModels?: (models: ModelSourceModel[]) => void;
   onModelFallback?: (choice: { requested: string; ran: string }) => void;
   onAntigravityModels?: (models: ModelSourceModel[]) => void;
@@ -2100,6 +2211,7 @@ export function createAcpBackend(options: AcpBackendOptions): AgentBackend {
   return new AcpBackend({
     adapter: options,
     ...(options.gate ? { gate: options.gate } : {}),
+    ...(options.onMcpLog ? { onMcpLog: options.onMcpLog } : {}),
     ...(options.spawnProcess ? { spawnProcess: options.spawnProcess } : {}),
   });
 }

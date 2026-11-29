@@ -1,8 +1,31 @@
-import { writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sessionInjectedSkills, stepMcpEndpoints } from '../src/step-skill-tool.js';
 import { testTempDir } from './test-temp-dir.js';
+
+const originalPath = process.env.PATH;
+
+function installStubBins(names: readonly string[]): string {
+  const binDir = join(testTempDir('mcp-step-bins-'), 'bin');
+  mkdirSync(binDir, { recursive: true });
+  for (const name of names) {
+    const binPath = join(binDir, name);
+    writeFileSync(binPath, '#!/bin/sh\nexit 0\n');
+    chmodSync(binPath, 0o755);
+  }
+  return binDir;
+}
+
+beforeEach(() => {
+  const binDir = installStubBins(['files-mcp', 'npx', 'tools-mcp', 'python3']);
+  process.env.PATH = originalPath ? `${binDir}:${originalPath}` : binDir;
+});
+
+afterEach(() => {
+  if (originalPath === undefined) delete process.env.PATH;
+  else process.env.PATH = originalPath;
+});
 
 describe('sessionInjectedSkills', () => {
   it('moves the default skill to the front without duplicating it', () => {
@@ -138,5 +161,49 @@ describe('stepMcpEndpoints', () => {
       }),
     ).toEqual([]);
     expect(lines).toEqual([]);
+  });
+
+  it('omits unreachable local stdio entries and logs connect failed while keeping valid servers', () => {
+    const root = testTempDir('mcp-step-filter-');
+    const validScript = join(root, 'valid.py');
+    writeFileSync(validScript, 'print("ok")\n');
+    const binDir = installStubBins(['python3']);
+    const configPath = join(root, 'mcp.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          'computer-use': {
+            command:
+              './Codex Computer Use.app/Contents/SharedSupport/SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient',
+          },
+          ghost_cli: { command: 'nonexistent-cli-binary' },
+          broken_script: { command: 'python3', args: [join(root, 'missing.py')] },
+          iphone_use: { command: 'python3', args: [validScript] },
+        },
+      }),
+    );
+    const lines: string[] = [];
+    const endpoints = stepMcpEndpoints(
+      configPath,
+      ['computer-use', 'ghost_cli', 'broken_script', 'iphone_use'],
+      (line) => lines.push(line),
+      {},
+      root,
+      binDir,
+    );
+    expect(endpoints.map((e) => e.slug)).toEqual(['iphone_use']);
+    expect(lines).toContainEqual(
+      expect.stringContaining('computer-use: connect failed — its tools are unavailable this turn'),
+    );
+    expect(lines).toContainEqual(
+      expect.stringContaining('ghost_cli: connect failed — its tools are unavailable this turn'),
+    );
+    expect(lines).toContainEqual(
+      expect.stringContaining(
+        'broken_script: connect failed — its tools are unavailable this turn',
+      ),
+    );
+    expect(lines.at(-1)).toBe(`loaded from ${configPath}: iphone_use`);
   });
 });

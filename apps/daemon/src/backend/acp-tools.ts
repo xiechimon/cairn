@@ -40,6 +40,7 @@ export interface OpenAcpToolsOptions {
   deferTools?: boolean;
   toolCallBudgetMs?: number;
   deferredToolMaxWaitMs?: number;
+  electronRunAsNode?: boolean;
 }
 
 export interface AcpStdioBridge {
@@ -294,6 +295,7 @@ async function openStdioMcpListener(
   toolNames: readonly string[],
   registerHandlers: (server: Server) => void,
   onClose?: () => void,
+  electronRunAsNode?: boolean,
 ): Promise<AcpStdioBridge> {
   const token = randomBytes(32).toString('hex');
   const expectedToken = Buffer.from(token, 'utf8');
@@ -400,12 +402,13 @@ async function openStdioMcpListener(
     throw new Error('ACP stdio MCP listener has no address');
   }
 
+  const runAsNode = electronRunAsNode ?? Boolean(process.versions.electron);
   return {
     declaration: {
       name,
       command: process.execPath,
       args: ['--input-type=module', '-e', STDIO_RELAY_SCRIPT, String(address.port), token],
-      env: [],
+      env: runAsNode ? [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }] : [],
     },
     port: address.port,
     token,
@@ -857,107 +860,117 @@ export async function openAcpTools(
     options?.toolCallBudgetMs !== undefined && options.toolCallBudgetMs > 0
       ? new DeferredToolLedger(options.toolCallBudgetMs, options.deferredToolMaxWaitMs)
       : undefined;
-  const bridge = await openStdioMcpListener('cairn', resolved.names, (server) => {
-    server.setRequestHandler(ListToolsRequestSchema, () => {
-      listedTools = true;
-      return { tools: resolved.definitions };
-    });
-    server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-      if (!turnState.bound) {
-        tainted = true;
-        setTimeout(() => onStrayCall?.(), 15).unref?.();
-        return {
-          content: [{ type: 'text', text: 'ACP host tools are unbound between turns' }],
-          isError: true,
-        };
-      }
-      const signature = `${params.name}\0${JSON.stringify(params.arguments ?? {})}`;
-      const localTool = turnState.local.find((tool) => tool.name === params.name);
-      const remoteTool = turnState.eagerRemote.find((tool) => tool.name === params.name);
-      const deferredWrapper =
-        turnState.deferredRemote.length > 0 &&
-        (params.name === TOOL_SEARCH_NAME || params.name === CALL_TOOL_NAME);
-      if (!deferredWrapper && !localTool && !remoteTool) {
-        throw new Error('Undeclared ACP host tool');
-      }
-      if (deferredLedger !== undefined) {
-        const reused = deferredLedger.existing(signature);
-        if (reused !== undefined) {
-          if (reused.outcome !== undefined) {
-            const taken = deferredLedger.take(reused.handle) ?? reused.outcome;
-            return mcpReply([{ type: 'text' as const, text: taken.text }], taken.isError);
-          }
-          const text = deferredToolStartedText(params.name, reused.handle, true);
-          return mcpReply([{ type: 'text' as const, text }], false);
+  const bridge = await openStdioMcpListener(
+    'cairn',
+    resolved.names,
+    (server) => {
+      server.setRequestHandler(ListToolsRequestSchema, () => {
+        listedTools = true;
+        return { tools: resolved.definitions };
+      });
+      server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+        if (!turnState.bound) {
+          tainted = true;
+          setTimeout(() => onStrayCall?.(), 15).unref?.();
+          return {
+            content: [{ type: 'text', text: 'ACP host tools are unbound between turns' }],
+            isError: true,
+          };
         }
-      }
-      inFlightCalls += 1;
-      const execution = (async (): Promise<{
-        content: ReturnType<typeof hostToolContent>;
-        text: string;
-        isError: boolean;
-      }> => {
-        try {
-          const args =
-            typeof params.arguments === 'object' &&
-            params.arguments !== null &&
-            !Array.isArray(params.arguments)
-              ? (params.arguments as Record<string, unknown>)
-              : {};
-          if (turnState.deferredRemote.length > 0 && params.name === TOOL_SEARCH_NAME) {
-            const text = searchDeferredTools(turnState.deferredRemote, args.query, args.limit);
-            return { content: [{ type: 'text' as const, text }], text, isError: false };
-          }
-          if (turnState.deferredRemote.length > 0 && params.name === CALL_TOOL_NAME) {
-            const targetName = typeof args.name === 'string' ? args.name : '';
-            const deferredTool = turnState.deferredRemote.find((tool) => tool.name === targetName);
-            if (!deferredTool) {
-              const text = `${targetName || '(missing)'} is not an available deferred Cairn tool; find one with ${TOOL_SEARCH_NAME}.`;
-              return { content: [{ type: 'text' as const, text }], text, isError: true };
+        const signature = `${params.name}\0${JSON.stringify(params.arguments ?? {})}`;
+        const localTool = turnState.local.find((tool) => tool.name === params.name);
+        const remoteTool = turnState.eagerRemote.find((tool) => tool.name === params.name);
+        const deferredWrapper =
+          turnState.deferredRemote.length > 0 &&
+          (params.name === TOOL_SEARCH_NAME || params.name === CALL_TOOL_NAME);
+        if (!deferredWrapper && !localTool && !remoteTool) {
+          throw new Error('Undeclared ACP host tool');
+        }
+        if (deferredLedger !== undefined) {
+          const reused = deferredLedger.existing(signature);
+          if (reused !== undefined) {
+            if (reused.outcome !== undefined) {
+              const taken = deferredLedger.take(reused.handle) ?? reused.outcome;
+              return mcpReply([{ type: 'text' as const, text: taken.text }], taken.isError);
             }
-            const rawToolArgs = args.arguments;
-            const toolArgs =
-              typeof rawToolArgs === 'object' && rawToolArgs !== null && !Array.isArray(rawToolArgs)
-                ? (rawToolArgs as Record<string, unknown>)
+            const text = deferredToolStartedText(params.name, reused.handle, true);
+            return mcpReply([{ type: 'text' as const, text }], false);
+          }
+        }
+        inFlightCalls += 1;
+        const execution = (async (): Promise<{
+          content: ReturnType<typeof hostToolContent>;
+          text: string;
+          isError: boolean;
+        }> => {
+          try {
+            const args =
+              typeof params.arguments === 'object' &&
+              params.arguments !== null &&
+              !Array.isArray(params.arguments)
+                ? (params.arguments as Record<string, unknown>)
                 : {};
+            if (turnState.deferredRemote.length > 0 && params.name === TOOL_SEARCH_NAME) {
+              const text = searchDeferredTools(turnState.deferredRemote, args.query, args.limit);
+              return { content: [{ type: 'text' as const, text }], text, isError: false };
+            }
+            if (turnState.deferredRemote.length > 0 && params.name === CALL_TOOL_NAME) {
+              const targetName = typeof args.name === 'string' ? args.name : '';
+              const deferredTool = turnState.deferredRemote.find(
+                (tool) => tool.name === targetName,
+              );
+              if (!deferredTool) {
+                const text = `${targetName || '(missing)'} is not an available deferred Cairn tool; find one with ${TOOL_SEARCH_NAME}.`;
+                return { content: [{ type: 'text' as const, text }], text, isError: true };
+              }
+              const rawToolArgs = args.arguments;
+              const toolArgs =
+                typeof rawToolArgs === 'object' &&
+                rawToolArgs !== null &&
+                !Array.isArray(rawToolArgs)
+                  ? (rawToolArgs as Record<string, unknown>)
+                  : {};
+              try {
+                const text = await turnState.executeRemoteTool?.(deferredTool.name, toolArgs);
+                const content = hostToolContent(deferredTool.name, text ?? '');
+                return { content, text: replyText(content), isError: false };
+              } catch (error) {
+                const text = error instanceof Error ? error.message : String(error);
+                return { content: [{ type: 'text' as const, text }], text, isError: true };
+              }
+            }
             try {
-              const text = await turnState.executeRemoteTool?.(deferredTool.name, toolArgs);
-              const content = hostToolContent(deferredTool.name, text ?? '');
+              const text = localTool
+                ? await localTool.execute(params.arguments ?? {})
+                : await turnState.executeRemoteTool?.(params.name, params.arguments ?? {});
+              const content = hostToolContent(params.name, text ?? '');
               return { content, text: replyText(content), isError: false };
             } catch (error) {
               const text = error instanceof Error ? error.message : String(error);
               return { content: [{ type: 'text' as const, text }], text, isError: true };
             }
-          }
-          try {
-            const text = localTool
-              ? await localTool.execute(params.arguments ?? {})
-              : await turnState.executeRemoteTool?.(params.name, params.arguments ?? {});
-            const content = hostToolContent(params.name, text ?? '');
-            return { content, text: replyText(content), isError: false };
           } catch (error) {
             const text = error instanceof Error ? error.message : String(error);
             return { content: [{ type: 'text' as const, text }], text, isError: true };
+          } finally {
+            inFlightCalls -= 1;
           }
-        } catch (error) {
-          const text = error instanceof Error ? error.message : String(error);
-          return { content: [{ type: 'text' as const, text }], text, isError: true };
-        } finally {
-          inFlightCalls -= 1;
+        })();
+        if (deferredLedger === undefined) {
+          const result = await execution;
+          return mcpReply(result.content, result.isError);
         }
-      })();
-      if (deferredLedger === undefined) {
-        const result = await execution;
-        return mcpReply(result.content, result.isError);
-      }
-      const raced = await deferredLedger.race(execution, params.name, signature);
-      if (raced.kind === 'settled') {
-        return mcpReply(raced.value.content, raced.value.isError);
-      }
-      const text = deferredToolStartedText(params.name, raced.handle, false);
-      return mcpReply([{ type: 'text' as const, text }], false);
-    });
-  });
+        const raced = await deferredLedger.race(execution, params.name, signature);
+        if (raced.kind === 'settled') {
+          return mcpReply(raced.value.content, raced.value.isError);
+        }
+        const text = deferredToolStartedText(params.name, raced.handle, false);
+        return mcpReply([{ type: 'text' as const, text }], false);
+      });
+    },
+    undefined,
+    options?.electronRunAsNode,
+  );
 
   return {
     ...bridge,
@@ -1013,7 +1026,7 @@ function httpMcpCacheKey(targetUrl: URL, headers: Record<string, string>): strin
 
 export async function bridgeHttpMcpToStdio(
   endpoint: McpEndpoint,
-  options?: { toolsCache?: HttpMcpToolsCache },
+  options?: { toolsCache?: HttpMcpToolsCache; electronRunAsNode?: boolean },
 ): Promise<AcpStdioBridge> {
   if (endpoint.transport !== 'http' || endpoint.url === undefined) {
     throw new Error(`Cannot bridge non-HTTP MCP endpoint ${endpoint.slug}`);
@@ -1075,6 +1088,7 @@ export async function bridgeHttpMcpToStdio(
       clients.clear();
       pendingClient = null;
     },
+    options?.electronRunAsNode,
   );
   return {
     ...bridge,
