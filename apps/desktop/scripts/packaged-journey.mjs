@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
+  copyFileSync,
   createWriteStream,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
@@ -158,7 +160,19 @@ async function withDeadline(promise, ms) {
   }
 }
 
-async function captureFailure(window, evidenceDir, mode, logs) {
+export function copyServerLogs(userData, evidenceDir) {
+  const logsDir = join(userData, 'logs');
+  if (!existsSync(logsDir)) return [];
+  const copied = [];
+  for (const name of readdirSync(logsDir)) {
+    if (!name.includes('.log')) continue;
+    copyFileSync(join(logsDir, name), join(evidenceDir, name));
+    copied.push(name);
+  }
+  return copied;
+}
+
+async function captureFailure(window, evidenceDir, mode, logs, userData) {
   await window.screenshot({ path: join(evidenceDir, `${mode}-failure.png`) }).catch(() => {});
   const state = await window
     .evaluate(() => ({
@@ -174,6 +188,7 @@ async function captureFailure(window, evidenceDir, mode, logs) {
     join(evidenceDir, `${mode}-failure.json`),
     `${JSON.stringify({ state, logs }, null, 2)}\n`,
   );
+  copyServerLogs(userData, evidenceDir);
 }
 
 async function signInToRemote(window, token) {
@@ -312,7 +327,7 @@ async function main(argv) {
         await walk({ window: running.window, mode, evidenceDir });
         console.log(`[packaged-journey] ${id} passed in ${mode} against ${origin}`);
       } catch (error) {
-        await captureFailure(running.window, evidenceDir, mode, running.logs);
+        await captureFailure(running.window, evidenceDir, mode, running.logs, userData);
         throw error;
       } finally {
         await close(running.app);

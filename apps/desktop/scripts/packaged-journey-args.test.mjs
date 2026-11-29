@@ -2,6 +2,33 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parsePackagedJourneyArgs } from './packaged-journey.mjs';
 
+test('copyServerLogs keeps the packaged server log with the failure evidence', async () => {
+  const { copyServerLogs } = await import('./packaged-journey.mjs');
+  const { makeTestTempDir, releaseTestTempDir } = await import('../../../scripts/test-tmpdir.mjs');
+  const { mkdirSync, writeFileSync, readFileSync, existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const scratch = makeTestTempDir('packaged-journey-logs-');
+  try {
+    const userData = join(scratch, 'profile');
+    const evidence = join(scratch, 'evidence');
+    mkdirSync(join(userData, 'logs'), { recursive: true });
+    mkdirSync(evidence, { recursive: true });
+    writeFileSync(join(userData, 'logs', 'server.log'), 'unhandled error: boom\n');
+    writeFileSync(join(userData, 'logs', 'server.log.1'), 'older\n');
+    writeFileSync(join(userData, 'logs', 'notes.txt'), 'not a log\n');
+    assert.deepEqual(copyServerLogs(userData, evidence).sort(), ['server.log', 'server.log.1']);
+    assert.equal(
+      readFileSync(join(evidence, 'server.log'), 'utf8'),
+      'unhandled error: boom\n',
+      'the 500 that failed the journey must survive in the evidence',
+    );
+    assert.equal(existsSync(join(evidence, 'notes.txt')), false);
+    assert.deepEqual(copyServerLogs(join(scratch, 'missing'), evidence), []);
+  } finally {
+    releaseTestTempDir(scratch);
+  }
+});
+
 test('parsePackagedJourneyArgs defaults to both server modes when --mode is omitted', () => {
   assert.deepEqual(parsePackagedJourneyArgs(['release/mac-arm64/Cairn.app'], '/work'), {
     appPath: 'release/mac-arm64/Cairn.app',
