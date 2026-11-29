@@ -45,6 +45,7 @@ import {
   acpThoughtLevel,
   acpThoughtLevels,
   acpThoughtValue,
+  acpToolCallBudgetMs,
   CLAUDE_TODO_STATUS_STATES,
   devinCatalogFamilies,
   isInternalAntigravityModelId,
@@ -70,6 +71,7 @@ import {
   type AcpStdioBridge,
   bridgeHttpMcpToStdio,
   computeAcpToolsDigest,
+  type DeferredToolLedger,
   type HttpMcpToolsCache,
   type HttpMcpToolsResult,
   openAcpTools,
@@ -377,6 +379,7 @@ class AcpSession implements AgentSessionHandle {
   private readonly toolOutputs = new Map<string, unknown>();
   private readonly rawCalls = new Map<string, AcpToolCall>();
   private cancelTimer: ReturnType<typeof setTimeout> | undefined;
+  private deferredKeepAliveTimer: ReturnType<typeof setInterval> | undefined;
   private midTurnPrompt: Promise<AcpPromptResponse> | null = null;
   private readonly normalizer?: (update: SessionUpdate) => AcpUpdateNormalization;
 
@@ -392,6 +395,7 @@ class AcpSession implements AgentSessionHandle {
     private readonly compactAt?: number,
     private readonly settleUnexpectedClose?: () => Promise<AcpTerminalFailure | null>,
     private readonly hostToolsCheck?: AcpHostToolsCheck,
+    private readonly deferredTools?: DeferredToolLedger,
   ) {
     this.sessionId = sessionId;
     this.normalizer = adapter?.createUpdateNormalizer?.();
@@ -507,8 +511,10 @@ class AcpSession implements AgentSessionHandle {
           });
           continue;
         }
-        if (this.text)
+        if (this.text) {
           this.push({ type: 'message_end', message: { role: 'assistant', content: this.text } });
+          this.text = '';
+        }
         if (this.adapter && result.stopReason === 'cancelled' && !this.cancelled) {
           throw new Error('ACP agent cancelled the prompt without a stop request');
         }
@@ -517,6 +523,18 @@ class AcpSession implements AgentSessionHandle {
         } else if (result.stopReason === 'end_turn') {
           if (this.adapter && [...this.calls.values()].some((call) => call.result === undefined)) {
             throw new Error('ACP prompt completed with unfinished tool calls');
+          }
+          const followUp = await this.takeDeferredFollowUp();
+          if (followUp !== null) {
+            wait = this.connection.agent.request(methods.agent.session.prompt, {
+              sessionId: this.sessionId,
+              prompt: [{ type: 'text', text: followUp }],
+            });
+            continue;
+          }
+          if (this.cancelled) {
+            this.push({ type: 'message_stop', message: { role: 'assistant', content: this.text } });
+            break;
           }
           if (this.missingHostToolsError !== null && !this.hostToolsCheck?.hasListedTools()) {
             this.push({
@@ -599,9 +617,29 @@ class AcpSession implements AgentSessionHandle {
     }
   }
 
+  private async takeDeferredFollowUp(): Promise<string | null> {
+    const deferred = this.deferredTools;
+    if (deferred === undefined || deferred.pendingCount + deferred.readyCount === 0) return null;
+    if (this.deferredKeepAliveTimer === undefined) {
+      this.deferredKeepAliveTimer = setInterval(() => {
+        this.push({ type: 'usage', usage: this.usageRows });
+      }, DEFERRED_TOOL_KEEP_ALIVE_MS);
+      this.deferredKeepAliveTimer.unref?.();
+    }
+    try {
+      return await deferred.nextFollowUp();
+    } finally {
+      clearInterval(this.deferredKeepAliveTimer);
+      this.deferredKeepAliveTimer = undefined;
+    }
+  }
+
   private finish(): void {
     if (this.stopped) return;
     clearTimeout(this.cancelTimer);
+    clearInterval(this.deferredKeepAliveTimer);
+    this.deferredKeepAliveTimer = undefined;
+    this.deferredTools?.close();
     this.stopped = true;
     const canKeepWarm =
       this.cleanEndTurn &&
@@ -828,6 +866,7 @@ class AcpSession implements AgentSessionHandle {
   async stop(): Promise<void> {
     if (this.stopped) return;
     this.cancelled = true;
+    this.deferredTools?.cancel();
     if (this.adapter) {
       if (!this.promptStarted) {
         this.push({ type: 'message_stop', message: { role: 'assistant', content: this.text } });
@@ -875,6 +914,7 @@ export interface GeminiBackendOptions {
 }
 
 const HTTP_MCP_TOOLS_CACHE_TTL_MS = 5 * 60_000;
+const DEFERRED_TOOL_KEEP_ALIVE_MS = 60_000;
 const MAX_WARM_SESSIONS = 2;
 const CWD_TERMINATE_WAIT_MS = 4_000;
 
@@ -1125,6 +1165,12 @@ class AcpBackend implements AgentBackend {
     ]);
     const acpToolsOptions =
       adapter?.harness === 'antigravity' ? { maxToolBytes: 950, deferTools: true } : undefined;
+    const toolCallBudgetMs =
+      adapter?.toolCallBudgetMs ?? acpToolCallBudgetMs(adapter?.harness ?? 'gemini');
+    const acpToolOptions = {
+      ...(acpToolsOptions ?? {}),
+      ...(toolCallBudgetMs !== null ? { toolCallBudgetMs } : {}),
+    };
     const toolDigest = computeAcpToolsDigest(opts, acpToolsOptions);
     const externalMcpAllowed = (!adapter || adapter.allowHostMcp === true) && !isRestricted;
     const externalMcpDigest = externalMcpAllowed ? digestValue(opts.mcpServers ?? []) : '';
@@ -1174,6 +1220,7 @@ class AcpBackend implements AgentBackend {
                   runtime,
                 }
               : undefined,
+            warm.hostTools?.deferred,
           );
           warm.activeSession = session;
           return session;
@@ -1209,7 +1256,7 @@ class AcpBackend implements AgentBackend {
           );
         }
       }
-      const hostTools = await openAcpTools(opts, acpToolsOptions);
+      const hostTools = await openAcpTools(opts, acpToolOptions);
       const hostToolNames =
         hostTools?.toolNames ??
         [...(opts.remoteTools ?? []), ...(opts.localTools ?? [])].map((tool) => tool.name);
@@ -1938,6 +1985,7 @@ class AcpBackend implements AgentBackend {
           resumeId && hostTools
             ? { toolNames: hostToolNames, hasListedTools: hostTools.hasListedTools, runtime }
             : undefined,
+          hostTools?.deferred,
         );
         if (warmEntry !== null) {
           warmEntry.sessionId = sessionId;
@@ -2039,6 +2087,7 @@ export interface AcpBackendOptions {
   createUpdateNormalizer?: () => (update: SessionUpdate) => AcpUpdateNormalization;
   initializeTimeoutMs?: number;
   cancelTimeoutMs?: number;
+  toolCallBudgetMs?: number;
   warmSessionIdleMs?: number;
   acquireRuntime?: () => () => void;
   spawnProcess?: GeminiBackendOptions['spawnProcess'];

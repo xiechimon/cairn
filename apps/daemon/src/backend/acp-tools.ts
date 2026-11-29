@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type Socket } from 'node:net';
 import { PassThrough } from 'node:stream';
 import type { McpServerStdio } from '@agentclientprotocol/sdk';
@@ -38,6 +38,8 @@ const STDIO_RELAY_SCRIPT = [
 export interface OpenAcpToolsOptions {
   maxToolBytes?: number;
   deferTools?: boolean;
+  toolCallBudgetMs?: number;
+  deferredToolMaxWaitMs?: number;
 }
 
 export interface AcpStdioBridge {
@@ -47,12 +49,240 @@ export interface AcpStdioBridge {
   toolNames: readonly string[];
   toolDigest?: string;
   systemPromptAppendix?: string;
+  deferred?: DeferredToolLedger;
   hasListedTools: () => boolean;
   rebind?: (opts: SessionOpts) => void;
   unbind?: () => void;
   hasInFlightCalls?: () => boolean;
   setOnStrayCall?: (fn: (() => void) | undefined) => void;
   close: () => void;
+}
+
+interface PendingDeferredTool {
+  name: string;
+  signature: string;
+  startedAt: number;
+  deadline: number;
+}
+
+export interface DeferredToolOutcome {
+  handle: string;
+  name: string;
+  signature: string;
+  text: string;
+  isError: boolean;
+  startedAt: number;
+  endedAt: number;
+}
+
+const DEFAULT_DEFERRED_TOOL_MAX_WAIT_MS = 20 * 60_000;
+
+export function deferredToolStartedText(name: string, handle: string, reused: boolean): string {
+  return reused
+    ? `Cairn tool "${name}" is already running (handle ${handle}). Its result will arrive as a later message; do not start it again.`
+    : `Cairn tool "${name}" is still running (handle ${handle}). Its result will be delivered automatically as a later message after this turn ends; do not call it again and do not wait for it in this turn.`;
+}
+
+export class DeferredToolLedger {
+  private readonly pending = new Map<string, PendingDeferredTool>();
+  private readonly ready: DeferredToolOutcome[] = [];
+  private readonly signatures = new Map<string, string>();
+  private readonly waiters: Array<() => void> = [];
+  private closed = false;
+  private cancelled = false;
+
+  constructor(
+    readonly budgetMs: number,
+    private readonly maxWaitMs: number = DEFAULT_DEFERRED_TOOL_MAX_WAIT_MS,
+    private readonly now: () => number = () => Date.now(),
+  ) {}
+
+  get pendingCount(): number {
+    return this.pending.size;
+  }
+
+  get readyCount(): number {
+    return this.ready.length;
+  }
+
+  existing(signature: string): { handle: string; outcome?: DeferredToolOutcome } | undefined {
+    const handle = this.signatures.get(signature);
+    if (handle === undefined) return undefined;
+    const outcome = this.ready.find((row) => row.handle === handle);
+    return outcome === undefined ? { handle } : { handle, outcome };
+  }
+
+  take(handle: string): DeferredToolOutcome | undefined {
+    const index = this.ready.findIndex((row) => row.handle === handle);
+    if (index < 0) return undefined;
+    const [outcome] = this.ready.splice(index, 1);
+    if (outcome !== undefined) this.signatures.delete(outcome.signature);
+    return outcome;
+  }
+
+  async race<T>(
+    execution: Promise<T>,
+    name: string,
+    signature: string,
+  ): Promise<{ kind: 'settled'; value: T } | { kind: 'deferred'; handle: string }> {
+    const outcome = await new Promise<{ kind: 'settled'; value: T } | { kind: 'deferred' }>(
+      (resolve) => {
+        const timer = setTimeout(() => resolve({ kind: 'deferred' }), this.budgetMs);
+        timer.unref?.();
+        execution.then(
+          (value) => {
+            clearTimeout(timer);
+            resolve({ kind: 'settled', value });
+          },
+          () => {
+            clearTimeout(timer);
+            resolve({ kind: 'deferred' });
+          },
+        );
+      },
+    );
+    if (outcome.kind === 'settled') return outcome;
+    if (this.closed || this.cancelled) {
+      return { kind: 'settled', value: await execution };
+    }
+    const handle = randomUUID();
+    const startedAt = this.now();
+    this.pending.set(handle, {
+      name,
+      signature,
+      startedAt,
+      deadline: startedAt + this.maxWaitMs,
+    });
+    this.signatures.set(signature, handle);
+    execution.then(
+      (value) => this.settle(handle, value, false),
+      (error) => this.settle(handle, error instanceof Error ? error.message : String(error), true),
+    );
+    return { kind: 'deferred', handle };
+  }
+
+  async nextFollowUp(): Promise<string | null> {
+    if (this.closed || this.cancelled) return null;
+    if (this.ready.length === 0 && this.pending.size === 0) return null;
+    if (this.ready.length === 0) await this.waitForNext();
+    if (this.closed || this.cancelled) return null;
+    if (this.ready.length === 0) return null;
+    const rows = this.ready.splice(0);
+    for (const row of rows) this.signatures.delete(row.signature);
+    const blocks = rows.map(
+      (row) =>
+        `### ${row.name} (handle ${row.handle}) ${row.isError ? 'failed' : 'finished'}\n${row.text.trim() === '' ? '(empty result)' : row.text}`,
+    );
+    return [
+      'Cairn tool results that arrived after your last turn:',
+      ...blocks,
+      'Continue from these results. A tool that is still running will deliver its result the same way after this turn ends.',
+    ].join('\n\n');
+  }
+
+  cancel(): void {
+    this.cancelled = true;
+    this.wake();
+  }
+
+  close(): void {
+    this.closed = true;
+    this.pending.clear();
+    this.ready.length = 0;
+    this.signatures.clear();
+    this.wake();
+  }
+
+  reset(): void {
+    this.closed = false;
+    this.cancelled = false;
+    this.pending.clear();
+    this.ready.length = 0;
+    this.signatures.clear();
+    this.wake();
+  }
+
+  private settle(handle: string, value: unknown, isError: boolean): void {
+    if (this.closed) return;
+    const pending = this.pending.get(handle);
+    if (pending === undefined) return;
+    this.pending.delete(handle);
+    this.ready.push({
+      handle,
+      name: pending.name,
+      signature: pending.signature,
+      text: textOfDeferredValue(value),
+      isError,
+      startedAt: pending.startedAt,
+      endedAt: this.now(),
+    });
+    this.wake();
+  }
+
+  private async waitForNext(): Promise<void> {
+    const deadlines = [...this.pending.values()].map((row) => row.deadline);
+    const deadline = deadlines.length === 0 ? this.now() : Math.min(...deadlines);
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(
+        () => {
+          this.expireDue();
+          resolve();
+        },
+        Math.max(0, deadline - this.now()),
+      );
+      timer.unref?.();
+      this.waiters.push(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+
+  private expireDue(): void {
+    const now = this.now();
+    for (const [handle, pending] of [...this.pending]) {
+      if (pending.deadline > now) continue;
+      this.pending.delete(handle);
+      this.signatures.delete(pending.signature);
+      this.ready.push({
+        handle,
+        name: pending.name,
+        signature: pending.signature,
+        text: `The tool is still running after ${Math.round(this.maxWaitMs / 60_000)} minutes. Continue without it; its eventual result will not be reported.`,
+        isError: true,
+        startedAt: pending.startedAt,
+        endedAt: now,
+      });
+    }
+    this.wake();
+  }
+
+  private wake(): void {
+    for (const waiter of this.waiters.splice(0)) waiter();
+  }
+}
+
+function textOfDeferredValue(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value !== null && typeof value === 'object' && 'text' in value) {
+    const text = (value as { text?: unknown }).text;
+    if (typeof text === 'string') return text;
+  }
+  return value === undefined ? '' : JSON.stringify(value);
+}
+
+function replyText(content: ReturnType<typeof hostToolContent>): string {
+  return content
+    .map((part) => ('text' in part && typeof part.text === 'string' ? part.text : ''))
+    .filter((text) => text !== '')
+    .join('\n');
+}
+
+function mcpReply(
+  content: ReturnType<typeof hostToolContent>,
+  isError: boolean,
+): { content: ReturnType<typeof hostToolContent>; isError?: boolean } {
+  return { content, ...(isError ? { isError: true } : {}) };
 }
 
 function tokensMatch(supplied: Buffer, expected: Buffer): boolean {
@@ -623,6 +853,10 @@ export async function openAcpTools(
   let inFlightCalls = 0;
   let tainted = false;
   let onStrayCall: (() => void) | undefined;
+  const deferredLedger =
+    options?.toolCallBudgetMs !== undefined && options.toolCallBudgetMs > 0
+      ? new DeferredToolLedger(options.toolCallBudgetMs, options.deferredToolMaxWaitMs)
+      : undefined;
   const bridge = await openStdioMcpListener('cairn', resolved.names, (server) => {
     server.setRequestHandler(ListToolsRequestSchema, () => {
       listedTools = true;
@@ -637,80 +871,98 @@ export async function openAcpTools(
           isError: true,
         };
       }
-      inFlightCalls += 1;
-      try {
-        const args =
-          typeof params.arguments === 'object' &&
-          params.arguments !== null &&
-          !Array.isArray(params.arguments)
-            ? (params.arguments as Record<string, unknown>)
-            : {};
-        if (turnState.deferredRemote.length > 0 && params.name === TOOL_SEARCH_NAME) {
-          return {
-            content: [
-              {
-                type: 'text',
-                text: searchDeferredTools(turnState.deferredRemote, args.query, args.limit),
-              },
-            ],
-          };
-        }
-        if (turnState.deferredRemote.length > 0 && params.name === CALL_TOOL_NAME) {
-          const targetName = typeof args.name === 'string' ? args.name : '';
-          const deferredTool = turnState.deferredRemote.find((tool) => tool.name === targetName);
-          if (!deferredTool) {
-            return {
-              content: [
-                {
-                  type: 'text',
-                  text: `${targetName || '(missing)'} is not an available deferred Cairn tool; find one with ${TOOL_SEARCH_NAME}.`,
-                },
-              ],
-              isError: true,
-            };
-          }
-          const rawToolArgs = args.arguments;
-          const toolArgs =
-            typeof rawToolArgs === 'object' && rawToolArgs !== null && !Array.isArray(rawToolArgs)
-              ? (rawToolArgs as Record<string, unknown>)
-              : {};
-          try {
-            const text = await turnState.executeRemoteTool?.(deferredTool.name, toolArgs);
-            return { content: hostToolContent(deferredTool.name, text ?? '') };
-          } catch (error) {
-            return {
-              content: [
-                { type: 'text', text: error instanceof Error ? error.message : String(error) },
-              ],
-              isError: true,
-            };
-          }
-        }
-        const localTool = turnState.local.find((tool) => tool.name === params.name);
-        const remoteTool = turnState.eagerRemote.find((tool) => tool.name === params.name);
-        if (!localTool && !remoteTool) throw new Error('Undeclared ACP host tool');
-        try {
-          const text = localTool
-            ? await localTool.execute(params.arguments ?? {})
-            : await turnState.executeRemoteTool?.(params.name, params.arguments ?? {});
-          return { content: hostToolContent(params.name, text ?? '') };
-        } catch (error) {
-          return {
-            content: [
-              { type: 'text', text: error instanceof Error ? error.message : String(error) },
-            ],
-            isError: true,
-          };
-        }
-      } finally {
-        inFlightCalls -= 1;
+      const signature = `${params.name}\0${JSON.stringify(params.arguments ?? {})}`;
+      const localTool = turnState.local.find((tool) => tool.name === params.name);
+      const remoteTool = turnState.eagerRemote.find((tool) => tool.name === params.name);
+      const deferredWrapper =
+        turnState.deferredRemote.length > 0 &&
+        (params.name === TOOL_SEARCH_NAME || params.name === CALL_TOOL_NAME);
+      if (!deferredWrapper && !localTool && !remoteTool) {
+        throw new Error('Undeclared ACP host tool');
       }
+      if (deferredLedger !== undefined) {
+        const reused = deferredLedger.existing(signature);
+        if (reused !== undefined) {
+          if (reused.outcome !== undefined) {
+            const taken = deferredLedger.take(reused.handle) ?? reused.outcome;
+            return mcpReply([{ type: 'text' as const, text: taken.text }], taken.isError);
+          }
+          const text = deferredToolStartedText(params.name, reused.handle, true);
+          return mcpReply([{ type: 'text' as const, text }], false);
+        }
+      }
+      inFlightCalls += 1;
+      const execution = (async (): Promise<{
+        content: ReturnType<typeof hostToolContent>;
+        text: string;
+        isError: boolean;
+      }> => {
+        try {
+          const args =
+            typeof params.arguments === 'object' &&
+            params.arguments !== null &&
+            !Array.isArray(params.arguments)
+              ? (params.arguments as Record<string, unknown>)
+              : {};
+          if (turnState.deferredRemote.length > 0 && params.name === TOOL_SEARCH_NAME) {
+            const text = searchDeferredTools(turnState.deferredRemote, args.query, args.limit);
+            return { content: [{ type: 'text' as const, text }], text, isError: false };
+          }
+          if (turnState.deferredRemote.length > 0 && params.name === CALL_TOOL_NAME) {
+            const targetName = typeof args.name === 'string' ? args.name : '';
+            const deferredTool = turnState.deferredRemote.find((tool) => tool.name === targetName);
+            if (!deferredTool) {
+              const text = `${targetName || '(missing)'} is not an available deferred Cairn tool; find one with ${TOOL_SEARCH_NAME}.`;
+              return { content: [{ type: 'text' as const, text }], text, isError: true };
+            }
+            const rawToolArgs = args.arguments;
+            const toolArgs =
+              typeof rawToolArgs === 'object' && rawToolArgs !== null && !Array.isArray(rawToolArgs)
+                ? (rawToolArgs as Record<string, unknown>)
+                : {};
+            try {
+              const text = await turnState.executeRemoteTool?.(deferredTool.name, toolArgs);
+              const content = hostToolContent(deferredTool.name, text ?? '');
+              return { content, text: replyText(content), isError: false };
+            } catch (error) {
+              const text = error instanceof Error ? error.message : String(error);
+              return { content: [{ type: 'text' as const, text }], text, isError: true };
+            }
+          }
+          try {
+            const text = localTool
+              ? await localTool.execute(params.arguments ?? {})
+              : await turnState.executeRemoteTool?.(params.name, params.arguments ?? {});
+            const content = hostToolContent(params.name, text ?? '');
+            return { content, text: replyText(content), isError: false };
+          } catch (error) {
+            const text = error instanceof Error ? error.message : String(error);
+            return { content: [{ type: 'text' as const, text }], text, isError: true };
+          }
+        } catch (error) {
+          const text = error instanceof Error ? error.message : String(error);
+          return { content: [{ type: 'text' as const, text }], text, isError: true };
+        } finally {
+          inFlightCalls -= 1;
+        }
+      })();
+      if (deferredLedger === undefined) {
+        const result = await execution;
+        return mcpReply(result.content, result.isError);
+      }
+      const raced = await deferredLedger.race(execution, params.name, signature);
+      if (raced.kind === 'settled') {
+        return mcpReply(raced.value.content, raced.value.isError);
+      }
+      const text = deferredToolStartedText(params.name, raced.handle, false);
+      return mcpReply([{ type: 'text' as const, text }], false);
     });
   });
 
   return {
     ...bridge,
     toolDigest: resolved.digest,
+    ...(deferredLedger !== undefined ? { deferred: deferredLedger } : {}),
     hasListedTools: () => listedTools,
     hasInFlightCalls: () => inFlightCalls > 0 || tainted,
     setOnStrayCall: (fn) => {
@@ -723,6 +975,7 @@ export async function openAcpTools(
       turnState.deferredRemote = split.deferredRemote;
       turnState.executeRemoteTool = nextOpts.executeRemoteTool;
       turnState.bound = true;
+      deferredLedger?.reset();
     },
     unbind: () => {
       turnState.bound = false;
@@ -730,6 +983,11 @@ export async function openAcpTools(
       turnState.eagerRemote = [];
       turnState.deferredRemote = [];
       turnState.executeRemoteTool = undefined;
+      deferredLedger?.reset();
+    },
+    close: () => {
+      deferredLedger?.close();
+      bridge.close();
     },
     ...(resolved.systemPromptAppendix !== undefined
       ? { systemPromptAppendix: resolved.systemPromptAppendix }
