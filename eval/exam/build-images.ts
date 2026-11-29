@@ -24,6 +24,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const argv = process.argv.slice(2);
   const out = resolve(arg(argv, 'out') ?? 'eval/exam/images.json');
   const only = arg(argv, 'only')?.split(',').filter(Boolean);
+  const noProof = argv.includes('--no-proof');
+  const proveSample = Number(arg(argv, 'prove-sample') ?? 0);
   const commit = arg(argv, 'commit');
   const existingRef = arg(argv, 'base-tag');
   const existingDigest = arg(argv, 'base-digest');
@@ -55,11 +57,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       imageDigest: built.imageDigest,
       sizeBytes: built.sizeBytes,
     };
-    const proof = proveFamilyImage(family);
-    proofs.push(proof);
-    console.log(
-      `${proof.parentRed ? 'RED' : 'BAD'} ${proof.oracleGreen ? 'GREEN' : 'BAD'} ${family.id} parent=${proof.parentExit} oracle=${proof.oracleExit} ${(built.sizeBytes / 1e6).toFixed(1)}MB`,
-    );
+    if (!noProof && (proveSample === 0 || proofs.length < proveSample)) {
+      const proof = proveFamilyImage(family);
+      proofs.push(proof);
+      console.log(
+        `${proof.parentRed ? 'RED' : 'BAD'} ${proof.oracleGreen ? 'GREEN' : 'BAD'} ${family.id} parent=${proof.parentExit} oracle=${proof.oracleExit} ${(built.sizeBytes / 1e6).toFixed(1)}MB`,
+      );
+    } else {
+      console.log(`BUILT ${family.id} ${(built.sizeBytes / 1e6).toFixed(1)}MB`);
+    }
   }
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(manifest, null, 2)}\n`);
