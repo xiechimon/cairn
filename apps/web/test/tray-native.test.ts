@@ -30,7 +30,7 @@ const groups: TrayGroup[] = [
     key: 'machine:m1',
     label: 'build-box',
     literal: true,
-    machine: { kind: 'online', memory: 0.94, cpu: 0.31, load: 3.1, cores: 12, diskGb: 212, strain: ['memory'] },
+    machine: { kind: 'online', memory: 0.94, memoryGb: 24, cpu: 0.31, load: 3.1, cores: 12, diskGb: 212, strain: ['memory'] },
     rows: [
       {
         key: 'hung',
@@ -92,13 +92,13 @@ test('the native menu carries the tray content in order and passes the schema ma
     title: 'build-box',
     reading: {
       parts: [
-        { text: '内存 94%', strained: true },
+        { text: '内存 94% / 24 GB', strained: true },
         { text: 'CPU 31%', strained: false },
         { text: '负载 3.1 / 12 核', strained: false },
       ],
       faint: false,
-      spoken: '内存吃紧, 内存 94%, CPU 31%, 负载 3.1 / 12 核',
-      tip: '内存压力 94%；CPU 31%；负载 3.1 / 12 核；剩余磁盘 212 GB',
+      spoken: '内存吃紧, 内存 94% / 24 GB, CPU 31%, 负载 3.1 / 12 核',
+      tip: '内存压力 94% / 24 GB；CPU 31%；负载 3.1 / 12 核；剩余磁盘 212 GB',
     },
   });
   expect(byId(menu, 'waiting')).not.toHaveProperty('reading');
@@ -136,14 +136,21 @@ test('the menu speaks the app language through the same t() strings', () => {
   expect(byId(menu, 'waiting')).toMatchObject({ title: EN['等你'] ?? '等你' });
   expect(byId(menu, 'machine:m1')).toMatchObject({
     title: 'build-box',
-    reading: { parts: [{ text: 'Memory 94%' }, { text: 'CPU 31%' }, { text: 'Load 3.1 / 12 cores' }] },
+    reading: {
+      parts: [{ text: 'Memory 94% / 24 GB' }, { text: 'CPU 31%' }, { text: 'Load 3.1 / 12 cores' }],
+      tip: 'Memory pressure 94% / 24 GB; CPU 31%; Load 3.1 / 12 cores; 212 GB disk free',
+    },
   });
 });
 
 test('every computer reads its memory and load, including idle, strained, offline and unreported ones', () => {
   const reading = (state: Parameters<typeof machineReading>[0], locale: Locale = 'zh') =>
     machineReading(state, NOW, t(locale));
-  const online = { kind: 'online', memory: 0.42, cpu: 0.31, load: 3.1, cores: 12, diskGb: 212, strain: [] } as const;
+  const online = { kind: 'online', memory: 0.42, memoryGb: null, cpu: 0.31, load: 3.1, cores: 12, diskGb: 212, strain: [] } as const;
+  expect(reading({ ...online, memoryGb: 24 }).parts[0]?.text).toBe('内存 42% / 24 GB');
+  expect(reading({ ...online, memoryGb: 24, cpu: null }, 'en').tip).toBe(
+    'Memory pressure 42% / 24 GB; Load 3.1 / 12 cores; 212 GB disk free',
+  );
   expect(reading(online).parts.map((part) => part.text)).toEqual(['内存 42%', 'CPU 31%', '负载 3.1 / 12 核']);
   expect(reading(online).parts.every((part) => !part.strained)).toBe(true);
   expect(reading({ ...online, cpu: 0.97, strain: ['cpu'] }).parts[1]).toEqual({ text: 'CPU 97%', strained: true });
@@ -274,6 +281,7 @@ test('trayMenuModel clamps oversized titles, tips, ids and item counts to stay s
       machine: {
         kind: 'online',
         memory: 0.95,
+        memoryGb: 64,
         cpu: 0.92,
         load: 12.4,
         cores: 16,

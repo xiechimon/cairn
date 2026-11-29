@@ -1882,6 +1882,15 @@ export const EN: Record<string, string> = {
   '内存压力 {mem}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB':
     'Memory pressure {mem}%; Load {load} / {cores#1 core|# cores}; {disk} GB disk free',
   '内存 {mem}%': 'Memory {mem}%',
+  '内存 {mem}% / {total} GB': 'Memory {mem}% / {total} GB',
+  '内存压力 {mem}% / {total} GB；CPU {cpu}%；剩余磁盘 {disk} GB':
+    'Memory pressure {mem}% / {total} GB; CPU {cpu}%; {disk} GB disk free',
+  '内存压力 {mem}% / {total} GB；剩余磁盘 {disk} GB':
+    'Memory pressure {mem}% / {total} GB; {disk} GB disk free',
+  '内存压力 {mem}% / {total} GB；CPU {cpu}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB':
+    'Memory pressure {mem}% / {total} GB; CPU {cpu}%; Load {load} / {cores#1 core|# cores}; {disk} GB disk free',
+  '内存压力 {mem}% / {total} GB；负载 {load} / {cores} 核；剩余磁盘 {disk} GB':
+    'Memory pressure {mem}% / {total} GB; Load {load} / {cores#1 core|# cores}; {disk} GB disk free',
   '负载 {load} / {cores} 核': 'Load {load} / {cores#1 core|# cores}',
   '剩余磁盘 {disk} GB': '{disk} GB disk free',
   '离线 · 最后在线 {ago}': 'Offline · Last seen {ago}',

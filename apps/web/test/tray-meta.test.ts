@@ -13,6 +13,7 @@ function render(meta: NonNullable<TrayGroup['meta']>): string {
 
 const meta = (over: Partial<NonNullable<TrayGroup['meta']>> = {}) => ({
   percent: 94,
+  memoryGb: null,
   level: 'full' as const,
   warn: true,
   tip: {
@@ -36,4 +37,9 @@ test.each(['normal', 'high'] as const)('level %s renders the same bare percentag
   const html = render(meta({ percent: 61, level, warn: level !== 'normal' }));
   expect(html).toContain(`data-level="${level}"`);
   expect(stripHtmlTags(html)).toBe('61%');
+});
+
+test('a computer that reports its total memory shows it beside the percentage', () => {
+  const html = render(meta({ percent: 23, memoryGb: 24, level: 'normal', warn: false }));
+  expect(stripHtmlTags(html)).toBe('23% · 24 GB');
 });

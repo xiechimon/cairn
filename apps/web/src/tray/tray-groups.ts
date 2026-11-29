@@ -55,7 +55,13 @@ export interface TrayGroup {
   label: string;
   literal?: boolean;
   os?: Pick<MachineCapabilities, 'osPlatform' | 'osDistribution'> | null;
-  meta?: { percent: number; level: TrayMetaLevel; warn: boolean; tip: TrayText };
+  meta?: {
+    percent: number;
+    memoryGb: number | null;
+    level: TrayMetaLevel;
+    warn: boolean;
+    tip: TrayText;
+  };
   machine?: TrayMachineState;
   rows: TrayRow[];
 }
@@ -64,6 +70,7 @@ export type TrayMachineState =
   | {
       kind: 'online';
       memory: number | null;
+      memoryGb: number | null;
       cpu: number | null;
       load: number;
       cores: number;
@@ -165,6 +172,10 @@ function memoryOf(machine: TrayMachine): number | null {
   );
 }
 
+function memoryGbOf(totalMb: number | undefined): number | null {
+  return totalMb === undefined || totalMb <= 0 ? null : Math.ceil(totalMb / 1024);
+}
+
 function machineState(machine: TrayMachine): TrayMachineState {
   if (!machine.online) return { kind: 'offline', lastSeenAt: machine.lastSeenAt ?? null };
   const hardware = machine.capabilities?.hardware;
@@ -172,12 +183,27 @@ function machineState(machine: TrayMachine): TrayMachineState {
   return {
     kind: 'online',
     memory: memoryOf(machine),
+    memoryGb: memoryGbOf(hardware.memoryTotalMb),
     cpu: hardware.cpuUtilization ?? null,
     load: hardware.loadAvg1,
     cores: hardware.cpuCores,
     diskGb: Math.round(hardware.diskFreeMb / 1024),
     strain: machine.strain ?? machineStrain(hardware),
   };
+}
+
+function machineTip(mem: number, total: number | null, cpu: number | null, disk: number): TrayText {
+  if (total === null) {
+    return cpu === null
+      ? { key: '内存压力 {mem}%；剩余磁盘 {disk} GB', vars: { mem, disk } }
+      : { key: '内存压力 {mem}%；CPU {cpu}%；剩余磁盘 {disk} GB', vars: { mem, cpu, disk } };
+  }
+  return cpu === null
+    ? { key: '内存压力 {mem}% / {total} GB；剩余磁盘 {disk} GB', vars: { mem, total, disk } }
+    : {
+        key: '内存压力 {mem}% / {total} GB；CPU {cpu}%；剩余磁盘 {disk} GB',
+        vars: { mem, total, cpu, disk },
+      };
 }
 
 function machineMeta(machine: TrayMachine): TrayGroup['meta'] {
@@ -195,17 +221,13 @@ function machineMeta(machine: TrayMachine): TrayGroup['meta'] {
         : 'normal';
   const disk = Math.round(hardware.diskFreeMb / 1024);
   const mem = Math.round((memory ?? 0) * 100);
+  const total = memoryGbOf(hardware.memoryTotalMb);
   return {
     percent: Math.round(pressure * 100),
+    memoryGb: total,
     level,
     warn: strain.length > 0,
-    tip:
-      cpu === null
-        ? { key: '内存压力 {mem}%；剩余磁盘 {disk} GB', vars: { mem, disk } }
-        : {
-            key: '内存压力 {mem}%；CPU {cpu}%；剩余磁盘 {disk} GB',
-            vars: { mem, cpu: Math.round(cpu * 100), disk },
-          },
+    tip: machineTip(mem, total, cpu === null ? null : Math.round(cpu * 100), disk),
   };
 }
 

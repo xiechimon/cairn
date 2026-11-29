@@ -161,6 +161,7 @@ test('the popover shows an idle computer only when strained, with a pressure per
   expect(groups[0]?.machine).toEqual({
     kind: 'online',
     memory: 0.94,
+    memoryGb: 16,
     cpu: 0.02,
     load: 2,
     cores: 10,
@@ -173,10 +174,10 @@ test('the popover shows an idle computer only when strained, with a pressure per
   expect(meta?.percent).toBe(94);
   expect(meta?.level).toBe('full');
   expect(meta?.tip).toEqual({
-    key: '内存压力 {mem}%；CPU {cpu}%；剩余磁盘 {disk} GB',
-    vars: { mem: 94, cpu: 2, disk: 2 },
+    key: '内存压力 {mem}% / {total} GB；CPU {cpu}%；剩余磁盘 {disk} GB',
+    vars: { mem: 94, total: 16, cpu: 2, disk: 2 },
   });
-  expect(meta && Object.keys(meta).sort()).toEqual(['level', 'percent', 'tip', 'warn']);
+  expect(meta && Object.keys(meta).sort()).toEqual(['level', 'memoryGb', 'percent', 'tip', 'warn']);
 });
 
 test('the header percent is the worse of CPU utilization and memory pressure', () => {
@@ -223,8 +224,8 @@ test('a Mac with load 12 on 8 cores and idle CPU reads as its CPU and memory, no
       capabilities: { hardware } as TrayMachine['capabilities'],
     }),
   ])[0]?.meta;
-  expect(meta).toMatchObject({ percent: 63, level: 'high', warn: false });
-  expect(meta?.tip.vars).toEqual({ mem: 63, cpu: 3, disk: 178 });
+  expect(meta).toMatchObject({ percent: 63, memoryGb: 16, level: 'high', warn: false });
+  expect(meta?.tip.vars).toEqual({ mem: 63, total: 16, cpu: 3, disk: 178 });
 });
 
 test('a Runner that reports no CPU utilization falls back to memory pressure alone', () => {
@@ -284,5 +285,31 @@ test('usage is hidden before anything ran today and reports the tightest Claude 
   expect(trayUsage(day(100_000, 0), [sub([0.2])], 0, [agy([0.44])])?.quota).toEqual({
     key: 'Antigravity 额度 {pct}%',
     vars: { pct: 44 },
+  });
+});
+
+test('every computer reports its total memory in whole gigabytes, rounding up what the OS keeps back', () => {
+  const machineOf = (memoryTotalMb: number | undefined) =>
+    trayGroups({ questions: [], entries: [] }, [
+      machine({
+        running: [thread('t', 0)],
+        capabilities: {
+          hardware: {
+            cpuCores: 6,
+            ...(memoryTotalMb === undefined ? {} : { memoryTotalMb }),
+            memoryAvailableMb: 4_000,
+            loadAvg1: 1,
+            memoryPressure: 0.23,
+            diskFreeMb: 100_000,
+          },
+        } as TrayMachine['capabilities'],
+      }),
+    ])[0];
+  expect(machineOf(23_976)?.machine).toMatchObject({ memoryGb: 24 });
+  expect(machineOf(16_384)?.machine).toMatchObject({ memoryGb: 16 });
+  expect(machineOf(undefined)?.machine).toMatchObject({ memoryGb: null });
+  expect(machineOf(undefined)?.meta?.tip).toEqual({
+    key: '内存压力 {mem}%；剩余磁盘 {disk} GB',
+    vars: { mem: 23, disk: 98 },
   });
 });

@@ -11,7 +11,7 @@ export function TrayHeadMeta({ meta, tip }: { meta: NonNullable<TrayGroup['meta'
       className={cn('tray-head-meta', `tray-meta-${meta.level}`)}
     >
       <Gauge aria-hidden="true" />
-      {meta.percent}%
+      {meta.memoryGb === null ? `${meta.percent}%` : `${meta.percent}% · ${meta.memoryGb} GB`}
     </span>
   );
 }

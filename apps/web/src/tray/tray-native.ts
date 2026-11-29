@@ -55,6 +55,45 @@ function ago(lastSeenAt: number, now: number, t: Translate): string {
   return t('{n} 天前', { n: Math.floor(n / (24 * 60)) });
 }
 
+interface MachineFigures {
+  mem: number;
+  cpu: number | null;
+  load: string;
+  cores: number;
+  disk: number;
+  total: number | null;
+}
+
+function machineTip({ mem, cpu, load, cores, disk, total }: MachineFigures, t: Translate): string {
+  if (total === null) {
+    return cpu === null
+      ? t('内存压力 {mem}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB', { mem, load, cores, disk })
+      : t('内存压力 {mem}%；CPU {cpu}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB', {
+          mem,
+          cpu,
+          load,
+          cores,
+          disk,
+        });
+  }
+  return cpu === null
+    ? t('内存压力 {mem}% / {total} GB；负载 {load} / {cores} 核；剩余磁盘 {disk} GB', {
+        mem,
+        total,
+        load,
+        cores,
+        disk,
+      })
+    : t('内存压力 {mem}% / {total} GB；CPU {cpu}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB', {
+        mem,
+        total,
+        cpu,
+        load,
+        cores,
+        disk,
+      });
+}
+
 export function machineReading(state: TrayMachineState, now: number, t: Translate): Reading {
   if (state.kind === 'offline') {
     const text = clampText(
@@ -79,7 +118,11 @@ export function machineReading(state: TrayMachineState, now: number, t: Translat
   const parts: Reading['parts'] = [];
   if (state.memory !== null) {
     parts.push({
-      text: clampText(t('内存 {mem}%', { mem })),
+      text: clampText(
+        state.memoryGb === null
+          ? t('内存 {mem}%', { mem })
+          : t('内存 {mem}% / {total} GB', { mem, total: state.memoryGb }),
+      ),
       strained: state.strain.includes('memory'),
     });
   }
@@ -94,22 +137,7 @@ export function machineReading(state: TrayMachineState, now: number, t: Translat
       strained: true,
     });
   }
-  const tip = clampText(
-    cpu === null
-      ? t('内存压力 {mem}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB', {
-          mem,
-          load,
-          cores: state.cores,
-          disk: state.diskGb,
-        })
-      : t('内存压力 {mem}%；CPU {cpu}%；负载 {load} / {cores} 核；剩余磁盘 {disk} GB', {
-          mem,
-          cpu,
-          load,
-          cores: state.cores,
-          disk: state.diskGb,
-        }),
-  );
+  const tip = clampText(machineTip({ mem, cpu, load, cores: state.cores, disk: state.diskGb, total: state.memoryGb }, t));
   const spoken = clampText(
     [...state.strain.map((reason) => t(STRAIN_WORD[reason])), ...parts.map((p) => p.text)].join(
       ', ',
