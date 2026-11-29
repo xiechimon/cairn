@@ -105,7 +105,7 @@ export async function runBackgroundTurn(
     ) {
       if (row.status !== 'done')
         throw new BackgroundTurnFailed(`background turn ended ${row.status}`);
-      const reply = deps.db
+      const replies = deps.db
         .select({ content: chiefMessage.content })
         .from(chiefMessage)
         .where(
@@ -116,9 +116,12 @@ export async function runBackgroundTurn(
           ),
         )
         .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
-        .limit(1)
-        .get();
-      const text = reply === undefined ? '' : assistantReplyText(reply.content);
+        .limit(50)
+        .all();
+      const text =
+        replies
+          .map((reply) => assistantReplyText(reply.content))
+          .find((candidate) => candidate !== '') ?? '';
       if (text === '') throw new BackgroundTurnFailed('background turn returned no text');
       return text;
     }

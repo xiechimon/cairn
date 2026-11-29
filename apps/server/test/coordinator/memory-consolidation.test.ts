@@ -828,6 +828,22 @@ describe('memory consolidation', () => {
         createdAt: Date.now(),
       })
       .run();
+    w.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'background-turn-model-call',
+        threadId: turn!.buildId,
+        role: 'assistant',
+        content: {
+          kind: 'modelCall',
+          model: null,
+          usage: null,
+          startedAt: null,
+          endedAt: null,
+        },
+        createdAt: Date.now() + 1,
+      })
+      .run();
     w.s.db.update(step).set({ status: 'done' }).where(eq(step.id, turn!.id)).run();
     await expect(pending).resolves.toBe(reply);
   });

@@ -90,6 +90,18 @@ describe('stepRemoteToolExecutor', () => {
     expect(h.relayed.at(-1)?.opts).toEqual({});
   });
 
+  test('memory tools carry a fresh call id so a memory-edit turn records its receipt', async () => {
+    const h = harness({});
+    await h.execute('update_memory', { file: 'MEMORY.md', content: '- fact' });
+    await h.execute('delete_memory', { file: 'old.md' });
+    await h.execute('memories', { scope: 'team' });
+    const [update, remove, read] = h.relayed.map((r) => r.opts);
+    expect(update?.toolCallId).toBeTruthy();
+    expect(remove?.toolCallId).toBeTruthy();
+    expect(read?.toolCallId).toBeTruthy();
+    expect(update?.toolCallId).not.toBe(remove?.toolCallId);
+  });
+
   test('request_secret waits as long as a handoff', async () => {
     const h = harness({});
     await h.execute('request_secret', {

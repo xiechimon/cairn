@@ -45,6 +45,7 @@ export function stepRemoteToolExecutor(input: {
     executeSubagent,
   } = input;
   const textRelay = guardCredentialOutputs(client, redact);
+  const memoryTools = new Set(['save_memory', 'update_memory', 'delete_memory', 'memories']);
   return (name, params) => {
     if (name === SUBAGENT_TOOL_NAME && executeSubagent !== undefined)
       return executeSubagent(params);
@@ -73,11 +74,9 @@ export function stepRemoteToolExecutor(input: {
       isComputerBrowserTool(name) || isOwnComputerTool(name) || name === 'attach_file' || ownerWait;
     return textRelay.relayTool(stepId, name, params, {
       ...(def?.replaySafe ? { replaySafe: true } : {}),
+      ...(computerCall || memoryTools.has(name) ? { toolCallId: randomUUID() } : {}),
       ...(computerCall
-        ? {
-            toolCallId: randomUUID(),
-            timeoutMs: ownerWait ? TAKEOVER_RELAY_TIMEOUT_MS : COMPUTER_TOOL_RELAY_TIMEOUT_MS,
-          }
+        ? { timeoutMs: ownerWait ? TAKEOVER_RELAY_TIMEOUT_MS : COMPUTER_TOOL_RELAY_TIMEOUT_MS }
         : {}),
     });
   };

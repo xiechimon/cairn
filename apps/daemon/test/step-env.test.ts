@@ -474,6 +474,9 @@ describe('prepareStepEnv', () => {
     );
     mkdirSync(signIn, { recursive: true });
     writeFileSync(join(signIn, 'account'), 'signed-in');
+    const hostKeychain = join(hostHome, 'Library', 'Keychains', 'login.keychain-db');
+    mkdirSync(dirname(hostKeychain), { recursive: true });
+    writeFileSync(hostKeychain, 'keychain');
     const cleanups: (() => void | Promise<void>)[] = [];
     const prepared = prepareStepEnv(
       (() => {
@@ -492,7 +495,10 @@ describe('prepareStepEnv', () => {
       expect(home).toBe(join(hostHome, '.cairn', 'homes', 'doubao'));
       expect(prepared.env.CFFIXED_USER_HOME).toBe(home);
       expect(prepared.env.DOUBAO_CLI_NO_UPDATE_CHECK).toBe('1');
-      expect(existsSync(join(home, 'Library', 'Keychains'))).toBe(true);
+      const keychains = join(home, 'Library', 'Keychains');
+      expect(lstatSync(keychains).isSymbolicLink()).toBe(true);
+      expect(realpathSync(keychains)).toBe(join(hostHome, 'Library', 'Keychains'));
+      expect(readFileSync(join(keychains, 'login.keychain-db'), 'utf8')).toBe('keychain');
       const linked = join(
         home,
         'Library',
