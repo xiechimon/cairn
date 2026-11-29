@@ -15,9 +15,11 @@ import {
   ANTIGRAVITY_ACP_ARGS,
   antigravityCliInstalls,
   antigravityCliTarget,
+  antigravityInstallRoot,
   antigravityInstallSupported,
   currentAntigravityManagedInstall,
   ensureAntigravityManagedInstall,
+  isLinuxNoexecMount,
   parseAntigravityCliRelease,
   pruneAntigravityVersions,
 } from '../src/node/antigravity-install.js';
@@ -447,5 +449,34 @@ describe('antigravity managed install', () => {
     );
     const install = await ensureAntigravityManagedInstall(options(offlineRoot, null, fixture));
     expect(install?.version).toBe(CLI_VERSION);
+  });
+
+  test('relocates antigravity install root off Linux noexec mounts and cleans stale staging dirs', async () => {
+    const mounts = [
+      '/dev/sda1 / ext4 rw,relatime 0 0',
+      'tmpfs /tmp tmpfs rw,nosuid,nodev,noexec,relatime 0 0',
+      '/dev/sda2 /home ext4 rw,relatime 0 0',
+    ].join('\n');
+    expect(isLinuxNoexecMount('/tmp/cairn-dogfood/tools/antigravity', mounts)).toBe(true);
+    expect(isLinuxNoexecMount('/home/alice/.cache/cairn/tools/antigravity', mounts)).toBe(false);
+    expect(
+      antigravityInstallRoot('/tmp/cairn-dogfood', { HOME: '/home/alice' }, 'linux', mounts),
+    ).toBe('/home/alice/.cache/cairn/tools/antigravity');
+    expect(
+      antigravityInstallRoot('/home/alice/.cairn', { HOME: '/home/alice' }, 'linux', mounts),
+    ).toBe('/home/alice/.cairn/tools/antigravity');
+
+    const dir = join(tmp, 'stale-staging');
+    const fixture = makeTar(dir);
+    const root = join(dir, 'managed');
+    const staleStaging = join(root, '.staging-leftover');
+    mkdirSync(staleStaging, { recursive: true });
+    writeFileSync(join(staleStaging, 'partial'), 'junk');
+    chmodSync(staleStaging, 0o500);
+    const install = await ensureAntigravityManagedInstall(
+      options(root, cliManifest(fixture), fixture),
+    );
+    expect(install?.version).toBe(CLI_VERSION);
+    expect(existsSync(staleStaging)).toBe(false);
   });
 });

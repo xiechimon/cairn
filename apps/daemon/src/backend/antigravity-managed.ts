@@ -28,8 +28,8 @@ import {
   type AntigravityManagedBin,
   currentAntigravityManagedInstall,
   ensureAntigravityManagedInstall,
+  antigravityInstallRoot as resolveAntigravityInstallRoot,
 } from '@cairn/shared/antigravity-install';
-import { toolInstallRoot } from '../runtime-homes.js';
 import { DAEMON_VERSION } from '../version.js';
 
 const PROBE_INIT_TIMEOUT_MS = 30_000;
@@ -91,7 +91,7 @@ export interface AntigravityManagedOptions {
 }
 
 export function antigravityInstallRoot(cairnHome: string): string {
-  return toolInstallRoot(cairnHome, 'antigravity');
+  return resolveAntigravityInstallRoot(cairnHome);
 }
 
 const PROBE_ENV_KEYS = [
