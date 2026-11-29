@@ -1,8 +1,16 @@
 export const SSE_SILENCE_WATCHDOG_MS = 20_000;
 
+export const SSE_ALIVE_MS = 12_000;
+
 export const SSE_BIZ_SILENCE_BASE_MS = 20_000;
 
 export const SSE_BIZ_SILENCE_MAX_MS = 300_000;
+
+export const SSE_RETRY_BASE_MS = 1_000;
+
+export const SSE_RETRY_CAP_MS = 2_000;
+
+export const SSE_RETRY_MAX_MS = 30_000;
 
 export interface StreamGuards {
   inFlight: () => boolean;
@@ -40,7 +48,7 @@ export interface StreamTarget {
 
 export interface StreamConnectionOptions {
   onConnectionChange?: (connected: boolean) => void;
-  onOnlineHint?: (retry: () => void) => () => void;
+  onWakeHint?: (wake: (forced: boolean) => void) => () => void;
 }
 
 function eventSourceTransport(url: string, sink: StreamSourceSink): StreamSource {
@@ -121,7 +129,9 @@ export function connect(
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   let bizTimer: ReturnType<typeof setTimeout> | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
-  let retryDelay = 1_000;
+  let retryDelay = SSE_RETRY_BASE_MS;
+  let lastFrameAt = 0;
+  let replaceCurrent: (() => void) | null = null;
 
   const setReconnecting = (value: boolean) => {
     if (reconnecting === value || disposed) return;
@@ -129,33 +139,36 @@ export function connect(
     guards.onReconnecting?.(value);
   };
 
+  const deviceOnline = (): boolean =>
+    typeof navigator === 'undefined' || navigator.onLine !== false;
+
   const scheduleRetry = () => {
     if (disposed || retryTimer !== undefined) return;
-    const delay = retryDelay;
-    retryDelay = Math.min(retryDelay * 2, 30_000);
+    const delay = deviceOnline() ? Math.min(retryDelay, SSE_RETRY_CAP_MS) : retryDelay;
+    retryDelay = Math.min(retryDelay * 2, SSE_RETRY_MAX_MS);
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
       if (!disposed) open();
     }, delay);
   };
 
-  const retryNow = () => {
+  const retryNow = (forced = false) => {
     if (disposed) return;
     if (retryTimer !== undefined) {
       clearTimeout(retryTimer);
       retryTimer = undefined;
-      retryDelay = 1_000;
+      retryDelay = SSE_RETRY_BASE_MS;
       open();
       return;
     }
-    if (es !== null && es.readyState !== 1) {
-      const stuck = es;
-      es = null;
-      clearTimeout(watchdog);
-      clearTimeout(bizTimer);
-      stuck.close();
-      retryDelay = 1_000;
+    if (es === null) {
+      retryDelay = SSE_RETRY_BASE_MS;
       open();
+      return;
+    }
+    if (es.readyState !== 1 || forced || Date.now() - lastFrameAt > SSE_ALIVE_MS) {
+      retryDelay = SSE_RETRY_BASE_MS;
+      replaceCurrent?.();
     }
   };
 
@@ -193,6 +206,7 @@ export function connect(
     const replace = (backoff: boolean, transportLost: boolean) => {
       if (es !== source) return;
       es = null;
+      replaceCurrent = null;
       recovery?.abort();
       recovery = undefined;
       clearTimeout(watchdog);
@@ -205,6 +219,7 @@ export function connect(
       if (backoff) scheduleRetry();
       else open();
     };
+    replaceCurrent = () => replace(false, true);
     const armWatchdog = () => {
       clearTimeout(watchdog);
       watchdog = setTimeout(() => replace(false, true), SSE_SILENCE_WATCHDOG_MS);
@@ -232,7 +247,7 @@ export function connect(
         if (es !== source) return false;
         established = true;
         acknowledged = true;
-        retryDelay = 1_000;
+        retryDelay = SSE_RETRY_BASE_MS;
         bizWindow = SSE_BIZ_SILENCE_BASE_MS;
         armBusinessTimer();
         if (!needsRecovery) return false;
@@ -255,6 +270,7 @@ export function connect(
     const sink: StreamSourceSink = {
       open() {
         if (es !== source) return;
+        lastFrameAt = Date.now();
         options?.onConnectionChange?.(true);
         armWatchdog();
       },
@@ -263,6 +279,7 @@ export function connect(
       },
       message(data, lastEventId) {
         if (es !== source || source.readyState !== 1) return;
+        lastFrameAt = Date.now();
         armWatchdog();
         let parsed: unknown;
         try {
@@ -298,14 +315,15 @@ export function connect(
     armWatchdog();
   }
 
-  const stopOnlineHint = options?.onOnlineHint?.(retryNow);
+  const stopWakeHint = options?.onWakeHint?.((forced) => retryNow(forced));
   open();
 
   return () => {
     disposed = true;
-    stopOnlineHint?.();
+    stopWakeHint?.();
     recovery?.abort();
     recovery = undefined;
+    replaceCurrent = null;
     clearTimeout(watchdog);
     clearTimeout(bizTimer);
     clearTimeout(retryTimer);

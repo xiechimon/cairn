@@ -150,7 +150,7 @@ export function startTeamStream(
     },
     {
       onConnectionChange: connection.setConnected,
-      onOnlineHint: connectionStore.onOnlineHint,
+      onWakeHint: connectionStore.onWakeHint,
     },
   );
   void resolveCurrentClientId();

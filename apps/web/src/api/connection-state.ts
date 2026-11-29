@@ -5,20 +5,25 @@ export const LONG_OUTAGE_MS = 60_000;
 
 export type OutagePhase = 'connected' | 'grace' | 'reconnecting' | 'long-outage';
 
-interface OnlineWindow {
-  addEventListener: (type: 'online', listener: () => void) => void;
-  removeEventListener: (type: 'online', listener: () => void) => void;
+interface WakeWindow {
+  addEventListener: (type: string, listener: () => void) => void;
+  removeEventListener: (type: string, listener: () => void) => void;
 }
+
+export const WAKE_EVENTS = ['online', 'offline', 'focus', 'pageshow', 'visibilitychange'] as const;
 
 export interface StreamConnectionHandle {
   setConnected: (connected: boolean) => void;
   detach: () => void;
 }
 
-export function createConnectionStore(win: OnlineWindow | undefined) {
+export type WakeListener = (forced: boolean) => void;
+
+export function createConnectionStore(win: WakeWindow | undefined) {
   const streams = new Map<symbol, boolean>();
   const listeners = new Set<() => void>();
   const onlineListeners = new Set<() => void>();
+  const wakeListeners = new Set<WakeListener>();
   let snapshot = true;
   let disconnectedSince: number | null = null;
 
@@ -32,6 +37,10 @@ export function createConnectionStore(win: OnlineWindow | undefined) {
 
   const handleOnline = (): void => {
     for (const listener of onlineListeners) listener();
+  };
+
+  const handleWake = (): void => {
+    for (const listener of wakeListeners) listener(false);
   };
 
   const getOutagePhase = (now = Date.now()): OutagePhase => {
@@ -48,6 +57,7 @@ export function createConnectionStore(win: OnlineWindow | undefined) {
     getOutagePhase,
     retryNow: () => {
       for (const listener of onlineListeners) listener();
+      for (const listener of wakeListeners) listener(true);
     },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -77,6 +87,19 @@ export function createConnectionStore(win: OnlineWindow | undefined) {
       return () => {
         onlineListeners.delete(listener);
         if (onlineListeners.size === 0) win.removeEventListener('online', handleOnline);
+      };
+    },
+    onWakeHint: (listener: WakeListener) => {
+      if (win === undefined) return () => {};
+      if (wakeListeners.size === 0) {
+        for (const type of WAKE_EVENTS) win.addEventListener(type, handleWake);
+      }
+      wakeListeners.add(listener);
+      return () => {
+        wakeListeners.delete(listener);
+        if (wakeListeners.size === 0) {
+          for (const type of WAKE_EVENTS) win.removeEventListener(type, handleWake);
+        }
       };
     },
   };

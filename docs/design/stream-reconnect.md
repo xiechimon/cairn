@@ -1,0 +1,37 @@
+# Stream reconnect — plan, 2026-11-29
+
+A browser or desktop client that loses its server stream must be back on screen within a
+second or two of the server answering again, instead of waiting out an exponential backoff.
+
+## Boundaries
+
+| # | In scope | Out of scope | Files | Red test |
+|---|---|---|---|---|
+| 1 | Retry cadence after a dropped stream: first retry after 1s, then at most 2s apart while the device reports a network; the long exponential ramp (up to 30s) survives only for a device that reports no network at all | What the outage banner says and when it appears; the desktop app's own offline page | `apps/web/src/api/sse-connection.ts` | `apps/web/test/stream-reconnect.test.ts` |
+| 2 | Wake hints: `online`, `offline`, `focus`, `pageshow` and `visibilitychange` replace a stream that has been silent longer than one heartbeat, and leave a live stream alone | The manual "retry now" button behaviour, notification and outbox flushing | `apps/web/src/api/sse-connection.ts`, `apps/web/src/api/connection-state.ts`, `apps/web/src/api/sse.ts` | `apps/web/test/stream-reconnect.test.ts` |
+| 3 | Heartbeat: the server pings the team stream every 10s so one late or lost ping on a loaded machine no longer tears down a healthy stream; the 20s silence watchdog stays | Any change to detection of a silently dead path (still the watchdog), to the build/machine stream payloads, or to the business-silence reconcile window | `packages/shared/src/protocol/sse.ts` | `apps/web/test/stream-heartbeat.test.ts` |
+
+## User scenario
+
+Someone who installed Cairn today opens the desktop app, which talks to a server of theirs (a
+Mac mini at home over Tailscale, or a small VPS). Their server is restarted — an update, a
+reboot, a power cut, or simply their laptop closing and reopening on a different Wi-Fi network.
+What they meet today is a chat banner that says the connection dropped and it is reconnecting, for ten to forty seconds, and after
+a network change up to twenty seconds where the page still looks connected while every new
+message fails. The fix makes the client dial again the moment the server answers, and the moment
+the device reports a network event or comes back into view. They need no account, key or
+setting: the client already holds its session cookie, and a stream ticket is one request that
+the client already knows how to ask for.
+
+## Edge cases
+
+| Edge case | What the user sees | Proving test | Slice/Status |
+|---|---|---|---|
+| Server restarted (deploy, reboot) and back in ~8s | Banner for the restart, gone within ~2s of the server accepting connections | `apps/web/test/stream-reconnect.test.ts` | this change |
+| Device offline for minutes, then network returns | Same short recovery; no request storm while offline | `apps/web/test/stream-reconnect.test.ts` | this change |
+| Network path changes without an offline event (Wi-Fi roam, VPN switch) | Eye-level silence of one heartbeat, then a reconnect within 2s | `apps/web/test/stream-reconnect.test.ts` | this change |
+| One ping is late because the host is busy | Nothing: the stream stays up | `apps/web/test/stream-heartbeat.test.ts` | this change |
+| Tab regains focus with frames flowing | Nothing happens; no extra reattach or refetch | `apps/web/test/stream-reconnect.test.ts` | this change |
+| Tab regains focus after a frozen device (sleep/wake) | Immediate dial instead of waiting out the pending backoff | `apps/web/test/stream-reconnect.test.ts` | this change |
+| Auth ticket answers 401 (session revoked while away) | Retries continue but never faster than the cadence; the token gate owns the outcome | `apps/web/test/stream-reconnect.test.ts` | later: stream auth gate |
+| Server stays down for hours | Backoff climbs to 30s while the device has no network | `apps/web/test/stream-reconnect.test.ts` | this change |
