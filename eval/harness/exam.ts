@@ -154,7 +154,7 @@ export function hiddenTestSource(family: ExamFamily, which: 'behaviour' | 'prese
           : `assert.equal(${family.async ? `await (${target})` : target}, ${row.expected});`;
     const name = JSON.stringify(`${family.id} ${index + 1}`);
     return family.async
-      ? `test(${name}, async () => { ${assertion} });`
+      ? `test(${name}, { timeout: 10_000 }, async () => { ${assertion} });`
       : `test(${name}, () => { ${assertion} });`;
   });
   return `${[...header, ...body].join('\n')}\n`;

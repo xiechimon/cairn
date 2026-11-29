@@ -79,7 +79,7 @@ export function gradeCommand(family: ExamFamily, variant: 'parent' | 'oracle'): 
     'sh',
     imageTag(family),
     '-c',
-    `${apply}${tests} && node --test test/${family.id}.test.mjs`,
+    `${apply}${tests} && timeout 30 node --test test/${family.id}.test.mjs`,
   ];
 }
 
@@ -192,7 +192,10 @@ export interface GradeProof {
 export function proveFamilyImage(family: ExamFamily): GradeProof {
   const run = (variant: 'parent' | 'oracle'): number => {
     try {
-      execFileSync('docker', [...gradeCommand(family, variant)], { stdio: 'ignore' });
+      execFileSync('docker', [...gradeCommand(family, variant)], {
+        stdio: 'ignore',
+        timeout: 90_000,
+      });
       return 0;
     } catch (error) {
       return (error as { status?: number }).status ?? 1;
