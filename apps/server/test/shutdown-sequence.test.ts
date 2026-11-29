@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { runShutdownSteps } from '../src/services/shutdown-sequence.js';
+import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from '../src/services/shutdown-sequence.js';
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -42,4 +42,22 @@ test('a failing step does not stop the rest or the final seal', async () => {
     },
   );
   expect(sealed).toEqual(['otel']);
+});
+
+test('an in-flight turn gets minutes to finish, not the seconds a deploy restart takes', () => {
+  expect(SHUTDOWN_TURN_DRAIN_MS).toBeGreaterThanOrEqual(60_000);
+});
+
+test('the shutdown waits for a turn that is still answering', async () => {
+  let finished = false;
+  await runShutdownSteps([
+    {
+      run: async () => {
+        await sleep(400);
+        finished = true;
+      },
+      deadlineMs: SHUTDOWN_TURN_DRAIN_MS,
+    },
+  ]);
+  expect(finished).toBe(true);
 });

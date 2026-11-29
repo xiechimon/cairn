@@ -36,6 +36,7 @@ import { importAgentConfig } from './import-agent-config.js';
 import { createDaemonLogger } from './log.js';
 import { machineNameSuffix, pendingEnrollmentUrl } from './machine-enroll.js';
 import { runMachine } from './machine-loop.js';
+import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { claudeConfigHome } from './runtime-homes.js';
 import {
@@ -115,6 +116,7 @@ function reportStarted(started: SupervisorStart): void {
 export { ensureDaemonShellEnv } from './shell-env.js';
 
 export async function runForeground(opts: StartOptions): Promise<void> {
+  yieldToServer();
   await ensureDaemonShellEnv();
   let config: DaemonConfig;
   try {

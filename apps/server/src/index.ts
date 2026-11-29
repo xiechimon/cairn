@@ -87,7 +87,7 @@ import { retireGithubIssueEffects } from './services/retired-effects.js';
 import { seedDefaultRouting } from './services/routing-migration.js';
 import { createScheduler } from './services/scheduler.js';
 import { maybeRetriggerIdleHostUpdate } from './services/server-version.js';
-import { runShutdownSteps } from './services/shutdown-sequence.js';
+import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './services/shutdown-sequence.js';
 import { pathsOverlap, sharedAgentSkillRoots } from './services/skills.js';
 import { prepareSkillsHome } from './services/skills-home.js';
 import { drainThenReleaseStreams } from './services/stream-drain.js';
@@ -581,7 +581,7 @@ const antigravityQuotaPollTimer = isTestMode
     }, ANTIGRAVITY_QUOTA_POLL_MS);
 antigravityQuotaPollTimer?.unref();
 
-const COORDINATOR_CLOSE_MS = 5_000;
+const COORDINATOR_CLOSE_MS = SHUTDOWN_TURN_DRAIN_MS;
 const TAILSCALE_WITHDRAW_MS = 3_000;
 const SHUTDOWN_STEP_MS = 3_000;
 const OTEL_SEAL_MS = 2_000;

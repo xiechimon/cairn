@@ -1,5 +1,7 @@
 export const SHUTDOWN_DEADLINE_MS = 3_000;
 
+export const SHUTDOWN_TURN_DRAIN_MS = 10 * 60_000;
+
 export interface ShutdownStep {
   run: () => Promise<unknown>;
   deadlineMs?: number;
