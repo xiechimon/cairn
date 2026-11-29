@@ -132,47 +132,10 @@ describe('assembleStepEnv', () => {
     );
     expect(env).toEqual({
       HOME: '/managed/devin/home',
-      BROWSER_MCP_HOME: '/Users/real/.browsermcp',
       KEEP: '1',
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
       ...(process.platform === 'win32' ? {} : { COREPACK_HOME: '/host/corepack' }),
     });
-  });
-});
-
-describe('Browser MCP shares the browser the owner paired', () => {
-  test('a devin step points Browser MCP at the owner home instead of its isolated one', () => {
-    const { env } = assembleStepEnv(
-      input({
-        inherited: { HOME: '/Users/real' },
-        runtimeId: 'devin',
-        agentConfig: { cairnHome: '/cairn-home', realHome: '/Users/real' },
-        devinHome: '/managed/devin/home',
-      }),
-    );
-    expect(env.HOME).toBe('/managed/devin/home');
-    expect(env.BROWSER_MCP_HOME).toBe('/Users/real/.browsermcp');
-  });
-
-  test('an Antigravity step with a Cairn home points Browser MCP at the owner home too', () => {
-    const root = realpathSync(testTempDir('agent-home-browser-'));
-    const realHome = join(root, 'real');
-    mkdirSync(realHome, { recursive: true });
-    const { env } = assembleStepEnv(
-      input({
-        inherited: { HOME: realHome },
-        runtimeId: 'antigravity',
-        agentConfig: { cairnHome: join(root, 'cairn'), realHome },
-      }),
-    );
-    expect(env.HOME?.startsWith(join(root, 'cairn'))).toBe(true);
-    expect(env.BROWSER_MCP_HOME).toBe(join(realHome, '.browsermcp'));
-  });
-
-  test('a runtime that keeps the owner home is untouched', () => {
-    expect(
-      assembleStepEnv(input({ inherited: { HOME: '/Users/real' } })).env.BROWSER_MCP_HOME,
-    ).toBeUndefined();
   });
 });
 

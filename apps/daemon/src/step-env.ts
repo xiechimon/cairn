@@ -144,7 +144,6 @@ export function assembleStepEnv(input: StepEnvInput): StepEnv {
     Object.assign(env, isolation);
   }
   if (isolatedHome !== undefined) {
-    env.BROWSER_MCP_HOME = join(input.agentConfig.realHome ?? homedir(), '.browsermcp');
     const hostEnv = { ...(input.agentConfig.hostEnv ?? process.env), ...input.inherited };
     const temporaryRoot = input.temporary.CAIRN_TEST_TEMP_ROOT;
     try {

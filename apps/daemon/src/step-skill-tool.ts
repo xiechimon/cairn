@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import type { ClaimedStep, LocalToolDef, McpConnectorEndpoint, McpEndpoint } from '@cairn/shared';
 import {
   notInConfigLine,
@@ -13,6 +14,7 @@ import {
   withSkillDispatchDirectives,
 } from './backend/skills.js';
 import { buildSkillLoadTool } from './skill-tool.js';
+import { withUserToolEnv } from './user-tool-env.js';
 
 type StepAgent = NonNullable<ClaimedStep['agent']>;
 
@@ -34,6 +36,7 @@ export function stepMcpEndpoints(
   claimedMcp: string[] | undefined,
   log: (line: string) => void,
   fromServer: StepMcpConnectors = {},
+  realHome: string = homedir(),
 ): McpEndpoint[] {
   const slugs = claimedMcp ?? [];
   const connectorBySlug = new Map(
@@ -57,7 +60,7 @@ export function stepMcpEndpoints(
     } else if (withheld.has(key)) {
       log(withheldConnectorLine(slug));
     } else if (entry !== undefined) {
-      endpoints.push(entry);
+      endpoints.push(withUserToolEnv(entry, realHome));
       fromFile.push(slug);
     } else {
       log(notInConfigLine(slug));

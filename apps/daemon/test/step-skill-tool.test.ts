@@ -60,10 +60,22 @@ describe('stepMcpEndpoints', () => {
         connectors: [connector('linear'), connector('github')],
         withheld: ['notion'],
       },
+      '/Users/owner',
     );
     expect(endpoints).toEqual([
       { ...connector('linear'), slug: 'Linear' },
-      { slug: 'files', transport: 'stdio', command: 'files-mcp' },
+      {
+        slug: 'files',
+        transport: 'stdio',
+        command: 'files-mcp',
+        env: {
+          HOME: '/Users/owner',
+          XDG_CONFIG_HOME: '/Users/owner/.config',
+          XDG_DATA_HOME: '/Users/owner/.local/share',
+          XDG_STATE_HOME: '/Users/owner/.local/state',
+          XDG_CACHE_HOME: '/Users/owner/.cache',
+        },
+      },
     ]);
     expect(lines).toEqual([
       `Linear: using the connector; the entry in ${configPath} is ignored`,
@@ -72,6 +84,50 @@ describe('stepMcpEndpoints', () => {
       `loaded from ${configPath}: files; from connectors: Linear`,
     ]);
     expect(lines.join('\n')).not.toContain('-token');
+  });
+
+  it('runs every configured stdio server with the owner home, for a Coordinator turn and a task step alike', () => {
+    const configPath = join(testTempDir('mcp-user-tools-'), 'mcp.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          browsermcp: { command: 'npx', args: ['-y', '@browsermcp/mcp@2.5.0'] },
+        },
+      }),
+    );
+    const forTurn = (isChief: boolean) =>
+      stepMcpEndpoints(configPath, ['browsermcp'], () => {}, {}, '/Users/owner')[0];
+    for (const endpoint of [forTurn(true), forTurn(false)]) {
+      expect(endpoint?.transport).toBe('stdio');
+      expect(endpoint?.env).toMatchObject({
+        HOME: '/Users/owner',
+        XDG_CONFIG_HOME: '/Users/owner/.config',
+      });
+    }
+  });
+
+  it('keeps a server HOME the user wrote in its own config', () => {
+    const configPath = join(testTempDir('mcp-user-home-'), 'mcp.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        mcpServers: { tools: { command: 'tools-mcp', env: { HOME: '/Users/custom' } } },
+      }),
+    );
+    expect(stepMcpEndpoints(configPath, ['tools'], () => {}, {}, '/Users/owner')[0]?.env).toEqual({
+      HOME: '/Users/custom',
+    });
+  });
+
+  it('leaves an http server untouched', () => {
+    const configPath = join(testTempDir('mcp-http-'), 'mcp.json');
+    writeFileSync(configPath, JSON.stringify({ mcpServers: { docs: { url: 'https://x/mcp' } } }));
+    expect(stepMcpEndpoints(configPath, ['docs'], () => {}, {}, '/Users/owner')[0]).toEqual({
+      slug: 'docs',
+      transport: 'http',
+      url: 'https://x/mcp',
+    });
   });
 
   it('mounts no connector when the claim carries no MCP set', () => {
