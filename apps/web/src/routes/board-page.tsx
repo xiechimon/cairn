@@ -234,6 +234,7 @@ export function BoardPage() {
   const setupDecision = setupShown({
     projects: setup.projects,
     progress: setup.progress,
+    skipped: setup.skipped,
   });
   const showSetup = setupHome && setupDecision === true;
   useEffect(() => {
@@ -291,6 +292,7 @@ export function BoardPage() {
       projects: setup.projects,
       remembered: firstRunRemembered(),
       failed: setup.failed,
+      skipped: setup.skipped,
     })
   ) {
     return (

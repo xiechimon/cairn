@@ -82,7 +82,10 @@ export function ApiKeyCreateDialog({
               role={badName ? 'alert' : undefined}
               className={badName ? 'text-destructive' : undefined}
             >
-              {t('只能用大写字母、数字和下划线，不能以数字开头。')}
+              {t(
+                '支持字母、数字、连字符、点、空格和下划线，需以字母或下划线开头，且不能以 {reserved} 开头。',
+                { reserved: 'git-step-' },
+              )}
             </span>
           }
         >
@@ -92,7 +95,7 @@ export function ApiKeyCreateDialog({
             value={name}
             aria-invalid={badName}
             aria-describedby="apikey-name-rule"
-            autoCapitalize="characters"
+            autoCapitalize="none"
             autoCorrect="off"
             autoComplete="off"
             spellCheck={false}

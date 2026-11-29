@@ -71,7 +71,7 @@ import {
   markNotificationRead,
   markNotificationUnread,
 } from './services/notifications.js';
-import { pairedDeviceIdOfToken } from './services/paired-devices.js';
+import { pairedDeviceExists, pairedDeviceIdOfToken } from './services/paired-devices.js';
 import { releaseQuotaWaitsForModelSwitch } from './services/quota-wait.js';
 import { routingRuleIssues } from './services/routing-rule-issues.js';
 import {

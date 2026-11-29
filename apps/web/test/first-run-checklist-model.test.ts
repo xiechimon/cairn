@@ -89,6 +89,8 @@ test('creating the first project is blocked until both steps are done; later pro
   const open = { models: both, confirmed: false };
   const done = { models: both, confirmed: true };
   expect(projectCreationBlocked({ projects: 0, progress: open })).toBe(true);
+  expect(projectCreationBlocked({ projects: 0, progress: open, skipped: true })).toBe(false);
+  expect(setupShown({ projects: 0, progress: open, skipped: true })).toBe(false);
   expect(projectCreationBlocked({ projects: 0, progress: done })).toBe(false);
   expect(projectCreationBlocked({ projects: 2, progress: open })).toBe(false);
   expect(projectCreationBlocked({ projects: undefined, progress: open })).toBe(false);

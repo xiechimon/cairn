@@ -1,7 +1,7 @@
 import type { ProviderRecord, RoutingRuleRecord } from '@cairn/shared';
 import { cn } from 'cn';
 import { Check } from 'lucide-react';
-import { type CSSProperties, useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useState, useSyncExternalStore } from 'react';
 import {
   useApiMutations,
   useChief,
@@ -29,7 +29,7 @@ import { useI18n } from '../i18n/provider.js';
 import { AddProviderFlow, type AddProviderView } from '../resources/add-provider-flow.js';
 import { ConnectRemoteHostDialog } from '../resources/connect-remote-host-dialog.js';
 import { ModelPicker } from '../resources/routing-settings-page.js';
-import { safeLocalStorage } from '../safe-storage.js';
+import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import {
   canSelectSetupStep,
   coordinatorCanAnswer,
@@ -55,9 +55,35 @@ import {
 export const SETUP_HREF = '/app';
 
 export const FIRST_RUN_OPEN_KEY = 'cairn.firstRunOpen';
+export const FIRST_RUN_SKIP_KEY = 'cairn.firstRunSkipped';
+
+let memorySkipped = false;
+const skipListeners = new Set<() => void>();
+
+function readFirstRunSkipped(): boolean {
+  return memorySkipped || safeLocalStorage()?.getItem(FIRST_RUN_SKIP_KEY) === '1';
+}
+
+function subscribeFirstRunSkipped(listener: () => void): () => void {
+  skipListeners.add(listener);
+  return () => {
+    skipListeners.delete(listener);
+  };
+}
+
+export function skipFirstRun(): void {
+  memorySkipped = true;
+  safeSetItem(FIRST_RUN_SKIP_KEY, '1');
+  rememberFirstRun(false);
+  for (const listener of skipListeners) listener();
+}
+
+export function useFirstRunSkipped(): boolean {
+  return useSyncExternalStore(subscribeFirstRunSkipped, readFirstRunSkipped, () => false);
+}
 
 export function firstRunRemembered(): boolean {
-  return safeLocalStorage()?.getItem(FIRST_RUN_OPEN_KEY) === '1';
+  return !readFirstRunSkipped() && safeLocalStorage()?.getItem(FIRST_RUN_OPEN_KEY) === '1';
 }
 
 export function rememberFirstRun(open: boolean): void {
@@ -83,6 +109,7 @@ export function FirstRunFrame() {
 
 export function useFirstRunSetup() {
   const { live, teamId, teamsQuery } = useLiveData();
+  const skipped = useFirstRunSkipped();
   const projectsQ = useProjects(teamId, live, { includeArchived: true });
   const providersQ = useProviders(teamId, live);
   const routingQ = useModelRouting(teamId, live);
@@ -108,6 +135,7 @@ export function useFirstRunSetup() {
   return {
     live,
     teamId,
+    skipped,
     projects: live ? projectsQ.data?.length : undefined,
     progress,
     failed,
@@ -663,8 +691,8 @@ export function FirstRunSetup({ setup }: { setup: Setup }) {
             <InkSpiral hangs={NO_HANGS} drawn={open === 'models' ? 1 / 3 : 2 / 3} size={150} />
           </div>
         </div>
-        {canConnectRemoteHost && (
-          <div className="mt-5 flex flex-wrap items-center gap-2 lg:mt-auto lg:pt-6">
+        <div className="mt-5 flex flex-wrap items-center gap-2 lg:mt-auto lg:pt-6">
+          {canConnectRemoteHost && (
             <Button
               type="button"
               variant="outline"
@@ -675,8 +703,18 @@ export function FirstRunSetup({ setup }: { setup: Setup }) {
             >
               {t('连接已有 Cairn 主机')}
             </Button>
-          </div>
-        )}
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-content-secondary pointer-coarse:h-11"
+            data-testid="first-run-skip"
+            onClick={skipFirstRun}
+          >
+            {t('稍后设置，先进入工作台')}
+          </Button>
+        </div>
       </aside>
       <div className="flex flex-1 flex-col px-5 pt-8 pb-[calc(env(safe-area-inset-bottom)+2rem)] lg:items-center lg:overflow-y-auto lg:px-16 lg:pt-28 lg:pb-15">
         <section

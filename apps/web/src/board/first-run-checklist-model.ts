@@ -145,7 +145,9 @@ export function holdFirstRunFrame(input: {
   projects: number | undefined;
   remembered: boolean;
   failed: boolean;
+  skipped?: boolean;
 }): boolean {
+  if (input.skipped === true) return false;
   if (!input.setupHome || input.decision !== undefined || input.failed) return false;
   return input.remembered || input.projects === 0;
 }
@@ -153,7 +155,9 @@ export function holdFirstRunFrame(input: {
 export function setupShown(input: {
   projects: number | undefined;
   progress: SetupProgress | undefined;
+  skipped?: boolean;
 }): boolean | undefined {
+  if (input.skipped === true) return false;
   if (input.projects === undefined) return undefined;
   if (input.projects > 0) return false;
   if (input.progress === undefined) return undefined;
@@ -163,7 +167,9 @@ export function setupShown(input: {
 export function projectCreationBlocked(input: {
   projects: number | undefined;
   progress: SetupProgress | undefined;
+  skipped?: boolean;
 }): boolean {
+  if (input.skipped === true) return false;
   if (input.projects === undefined || input.projects > 0 || input.progress === undefined) {
     return false;
   }

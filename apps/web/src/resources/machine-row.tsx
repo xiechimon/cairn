@@ -1,6 +1,8 @@
 import {
   type MachineCapabilities,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
+  MODEL_SOURCE_RUNTIME_LABELS,
+  type ModelSourceRuntime,
   runnerNeedsUpdate,
   runnerOutOfWindow,
 } from '@cairn/shared';
@@ -157,6 +159,25 @@ export function MachineRowView({
   };
 
   const osName = machinePlatformLabel(machine);
+  const hw = machine.capabilities?.hardware;
+  const runtimeLabels = (machine.enabledRuntimes ?? []).map(
+    (rt) => MODEL_SOURCE_RUNTIME_LABELS[rt as ModelSourceRuntime] ?? rt,
+  );
+  const specItems: string[] = [
+    ...(machine.cliVersion !== undefined
+      ? [t('CLI 版本 v{version}', { version: machine.cliVersion })]
+      : []),
+    ...(hw?.cpuCores !== undefined ? [t('{cores} 核', { cores: hw.cpuCores })] : []),
+    ...(hw?.memoryTotalMb !== undefined && hw.memoryTotalMb > 0
+      ? [t('{mem} GB 内存', { mem: Math.max(1, Math.round(hw.memoryTotalMb / 1024)) })]
+      : []),
+    ...(hw?.diskFreeMb !== undefined
+      ? [t('剩余磁盘 {disk} GB', { disk: Math.max(0, Math.round(hw.diskFreeMb / 1024)) })]
+      : []),
+    ...(runtimeLabels.length > 0
+      ? [t('运行时：{list}', { list: runtimeLabels.join(t('、')) })]
+      : []),
+  ];
   return (
     <div
       data-testid="machine-item"
@@ -251,6 +272,23 @@ export function MachineRowView({
             )}
             {ownComputer.meta}
           </div>
+          {specItems.length > 0 && (
+            <div
+              data-testid="machine-specs"
+              className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-caption text-content-tertiary"
+            >
+              {specItems.map((item, idx) => (
+                <span key={item} className="inline-flex items-center gap-x-1.5 whitespace-nowrap">
+                  {idx > 0 && (
+                    <span aria-hidden className="text-content-dim">
+                      ·
+                    </span>
+                  )}
+                  <span>{item}</span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
         <DropdownMenu>
           <IconTooltip

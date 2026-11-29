@@ -222,10 +222,10 @@ const TABBABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const LAYER_ABOVE_SETTINGS =
-  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-content"]';
 
-function trapTab(root: HTMLElement, event: KeyboardEvent): void {
-  if (event.key !== 'Tab' || !root.contains(event.target as Node)) return;
+function trapTab(root: HTMLElement, event: KeyboardEvent, hasLayerAbove: () => boolean): void {
+  if (event.key !== 'Tab' || hasLayerAbove() || !root.contains(event.target as Node)) return;
   const tabbable = [...root.querySelectorAll<HTMLElement>(TABBABLE)].filter(
     (el) => el.offsetParent !== null && el.tabIndex >= 0,
   );
@@ -287,21 +287,21 @@ export function SettingsDialog({
     setFocusNode(node);
   }, []);
   const searchRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (focusNode === null) return;
-    const onKeyDown = (event: KeyboardEvent) => trapTab(focusNode, event);
-    focusNode.addEventListener('keydown', onKeyDown);
-    return () => focusNode.removeEventListener('keydown', onKeyDown);
-  }, [focusNode]);
-  const searchNow = useCallback(() => {
-    const input = searchRef.current;
-    return input === null || input.offsetParent === null ? null : input;
-  }, []);
   const layerAbove = useCallback(() => {
     const selfDialog = focusRef.current?.closest('[role="dialog"]') ?? null;
     return [...document.querySelectorAll(LAYER_ABOVE_SETTINGS)].some(
       (el) => el !== selfDialog && el.checkVisibility(),
     );
+  }, []);
+  useEffect(() => {
+    if (focusNode === null) return;
+    const onKeyDown = (event: KeyboardEvent) => trapTab(focusNode, event, layerAbove);
+    focusNode.addEventListener('keydown', onKeyDown);
+    return () => focusNode.removeEventListener('keydown', onKeyDown);
+  }, [focusNode, layerAbove]);
+  const searchNow = useCallback(() => {
+    const input = searchRef.current;
+    return input === null || input.offsetParent === null ? null : input;
   }, []);
   useTypeToFocus(searchNow, layerAbove);
   const hrefFor = (id: string): To => ({ pathname: `${SETTINGS_HREF}/${id}`, search });

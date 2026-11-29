@@ -1235,8 +1235,8 @@ export const EN: Record<string, string> = {
   失败: 'Failed',
   默认: 'Default',
   创建: 'Create',
-  '只能用大写字母、数字和下划线，不能以数字开头。':
-    'Capital letters, digits and _ only; no leading digit.',
+  '支持字母、数字、连字符、点、空格和下划线，需以字母或下划线开头，且不能以 {reserved} 开头。':
+    'Use letters, digits, hyphens, dots, spaces, or underscores; start with a letter or underscore, and do not start with {reserved}.',
   值: 'Value',
   全部: 'All',
   进行中: 'In progress',
@@ -3628,4 +3628,18 @@ export const EN: Record<string, string> = {
   '这段对话没有可显示的原文。': 'This conversation has no original text to show.',
   上下文已压缩: 'Context compacted',
   加载更早: 'Load earlier',
+  首次登录这台电脑: 'First sign-in on this computer',
+  '这台服务器尚无已登录的浏览器，可点击下方「用访问令牌登录」完成首次登录，或通过命令行批准下方配对码。':
+    'No browser is signed in on this server yet; click Sign in with access token below for the first sign-in, or approve the pairing code below from the CLI.',
+  '不能选择 Cairn 自身的数据目录或其上下级目录':
+    'Cannot select Cairn’s own data folder or one of its parent or child folders',
+  '稍后设置，先进入工作台': 'Set up later — open the workbench',
+  'CLI 版本 v{version}': 'CLI v{version}',
+  '{cores} 核': '{cores#1 core|# cores}',
+  '{mem} GB 内存': '{mem} GB RAM',
+  '运行时：{list}': 'Runtimes: {list}',
+  'Bot Token 格式应为 数字ID:密钥（例如 123456:ABC-DEF…）。':
+    'Bot token must look like 123456:ABC-DEF… (numeric ID, colon, secret).',
+  'App-Level Token 需以 {prefix} 开头。': 'App-Level Token must start with {prefix}.',
+  'Bot Token 需以 {prefix} 开头。': 'Bot Token must start with {prefix}.',
 };

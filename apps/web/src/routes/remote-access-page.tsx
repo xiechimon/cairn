@@ -339,7 +339,7 @@ export function RemoteAccessPage() {
               </Button>
             )}
             <ToggleSwitch
-              checked={tailnetOn}
+              checked={tailnetOn && !tailnetFailed}
               disabled={!live || routesQ.data === undefined || setTailnet.isPending}
               aria-label={t('远程访问')}
               data-testid="remote-access-switch"

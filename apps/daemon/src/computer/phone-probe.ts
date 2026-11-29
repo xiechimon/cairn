@@ -82,7 +82,6 @@ export function adbInstallHint(platform: string = process.platform): string {
   return 'Install Android platform-tools (brew install --cask android-platform-tools), then restart the Cairn runner';
 }
 
-
 export interface AdbDeviceEntry {
   serial: string;
   state: string;
