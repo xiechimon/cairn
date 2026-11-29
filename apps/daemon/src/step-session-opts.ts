@@ -52,6 +52,7 @@ export function composeStepSessionOpts(input: StepSessionOptsInput): SessionOpts
     modelId: input.modelId,
     ...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
     systemPrompt: [input.systemPrompt, WEB_RESEARCH_GUIDANCE].filter(Boolean).join('\n\n'),
+    ...(isChief ? { systemPromptOnNewSession: true } : {}),
     cwd,
     ...(input.prompt !== null ? { prompt: input.prompt } : {}),
     ...(input.promptImages !== undefined ? { promptImages: input.promptImages } : {}),

@@ -20,6 +20,7 @@ import {
   type StepPassState,
 } from './step-pass-events.js';
 import { planStepPassRetry } from './step-pass-retry.js';
+import type { StepPhases } from './step-phases.js';
 import type { StepSessionOpener } from './step-session-opener.js';
 import type { RunStop } from './step-stops.js';
 
@@ -40,6 +41,7 @@ export interface StepPassLoopInput
   credentialValues: () => readonly (string | undefined)[];
   sessionHandles: Map<string, AgentSessionHandle> | undefined;
   networkRetryDelays: readonly number[];
+  phases: StepPhases;
 }
 
 export interface StepPassLoopResult {
@@ -71,6 +73,7 @@ async function drainPass(
     transcript: input.transcript,
     agentTodo: input.agentTodo,
     toolStartedAt: input.toolStartedAt,
+    phases: input.phases,
   };
   input.sessionHandles?.set(input.stepId, handle);
   let promptDelivered = false;
@@ -139,7 +142,15 @@ export async function runStepPasses(input: StepPassLoopInput): Promise<StepPassL
     input.activity.setPhase('starting', pass > 0 ? { resetLive: true } : undefined);
     let handle: AgentSessionHandle;
     try {
+      input.phases.markPrepareEnd();
+      input.phases.markOpenStart();
       handle = await opener.open();
+      input.phases.markOpenEnd();
+      const systemChars =
+        sessionOpts.systemPromptOnNewSession === true && opener.continueId !== null
+          ? 0
+          : (sessionOpts.systemPrompt?.length ?? 0);
+      input.phases.setPromptChars(systemChars + (sessionOpts.prompt?.length ?? 0));
       input.session.current = handle;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -216,6 +227,7 @@ export async function runStepPasses(input: StepPassLoopInput): Promise<StepPassL
     if (await retryWithoutImages(retry.failureText)) continue;
     break;
   }
+  input.phases.flush();
   return {
     openError: null,
     openFailureCode: null,

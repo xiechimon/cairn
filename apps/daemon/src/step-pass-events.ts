@@ -26,6 +26,7 @@ import type { QuotaTrip } from './claude-quota-trip.js';
 import type { TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
 import type { MachineApi } from './machine-client.js';
+import type { StepPhases } from './step-phases.js';
 import type { StepTranscriptStream } from './step-transcript-stream.js';
 import type { StreamWatchdog } from './stream-watchdog.js';
 
@@ -61,6 +62,7 @@ export interface StepPassEventContext {
   transcript: TranscriptBuffer;
   agentTodo: AgentTodoReporter;
   toolStartedAt: Map<string, number>;
+  phases: StepPhases;
 }
 
 const CHANGE_TOOLS = new Set([
@@ -172,10 +174,13 @@ export async function consumeStepPassEvent(
     transcript,
     agentTodo,
     toolStartedAt,
+    phases,
   } = ctx;
   const segments = stream.segments;
+  phases.markEvent();
   switch (ev.type) {
     case 'text_delta': {
+      phases.markText();
       watchdog.noteProgress();
       s.sawProgress = true;
       s.zeroProgressRetries = 0;
@@ -185,6 +190,7 @@ export async function consumeStepPassEvent(
       break;
     }
     case 'thinking_delta': {
+      phases.markThinking();
       watchdog.noteProgress();
       s.sawProgress = true;
       s.zeroProgressRetries = 0;
@@ -194,6 +200,7 @@ export async function consumeStepPassEvent(
       break;
     }
     case 'thinking': {
+      phases.markThinking();
       watchdog.noteProgress();
       activity.setPhase('thinking');
       await segments.replace('thinking', ev.text);

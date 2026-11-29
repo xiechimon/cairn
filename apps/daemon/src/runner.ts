@@ -48,6 +48,7 @@ import { runLocalMergeStep } from './step-local-merge.js';
 import { createStepPassControls } from './step-pass-controls.js';
 import { newStepPassState } from './step-pass-events.js';
 import { runStepPasses } from './step-pass-loop.js';
+import { createStepPhases } from './step-phases.js';
 import { agentStepRefusal, prepareStepPromptDelivery } from './step-preflight.js';
 import {
   composeWorkerSystemPrompt,
@@ -413,6 +414,13 @@ async function runClaimedStep(
   deps.stepSteeringSupport?.set(stepId, backend.capabilities.steering !== false);
   const modelKey = `${provider?.providerId ?? agent.provider}/${agent.modelId}`;
   logger.raw(`using model ${modelKey}`);
+  const phases = createStepPhases({
+    stepId,
+    modelKey,
+    startedAt: now(),
+    now,
+    log: (line) => logger.step(line),
+  });
 
   const delivery = await prepareStepPromptDelivery({
     backend,
@@ -778,6 +786,7 @@ async function runClaimedStep(
     stop,
     askChannel,
     journal,
+    phases,
     credentialValues: () => credentials.values(),
     sessionHandles: deps.sessionHandles,
     networkRetryDelays,

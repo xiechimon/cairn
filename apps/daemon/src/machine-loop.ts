@@ -884,6 +884,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   };
 
   const ANTIGRAVITY_WARM_IDLE_MS = 5 * 60_000;
+  const COORDINATOR_WARM_IDLE_MS = 2 * 60_000;
   let claudeBackend: AgentBackend | null = opts.claudeCodeBackend ?? null;
   let geminiBackend: AgentBackend | null = opts.geminiBackend ?? null;
   let devinBackend: AgentBackend | null = null;
@@ -954,6 +955,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         },
         permissions: 'allow-once',
         sessionResume: true,
+        warmSessionIdleMs: COORDINATOR_WARM_IDLE_MS,
         allowHostMcp: true,
         usageEvents: false,
         skills: { skillsDir: config.skillsDir, cwd: config.home },
@@ -994,6 +996,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         permissions: 'allow-once',
         steering: 'mid-turn',
         sessionResume: true,
+        warmSessionIdleMs: COORDINATOR_WARM_IDLE_MS,
         allowHostMcp: true,
         usageEvents: true,
         onDevinModels: (models) => {

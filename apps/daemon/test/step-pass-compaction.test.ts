@@ -51,6 +51,16 @@ function harness() {
     } as unknown as TranscriptBuffer,
     agentTodo: {} as AgentTodoReporter,
     toolStartedAt: new Map(),
+    phases: {
+      markPrepareEnd: () => {},
+      markOpenStart: () => {},
+      markOpenEnd: () => {},
+      setPromptChars: () => {},
+      markEvent: () => {},
+      markThinking: () => {},
+      markText: () => {},
+      flush: () => {},
+    },
   };
   return { ctx, rows, relayed, phases };
 }

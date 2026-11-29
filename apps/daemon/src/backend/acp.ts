@@ -1161,7 +1161,7 @@ class AcpBackend implements AgentBackend {
     const runtime = adapter?.harness ?? 'gemini';
     const warmIdleMs = adapter?.warmSessionIdleMs ?? 0;
     const warmEligible =
-      adapter?.harness === 'antigravity' &&
+      adapter !== undefined &&
       adapter.sessionResume === true &&
       warmIdleMs > 0 &&
       opts.compactAt !== undefined &&
@@ -1170,6 +1170,8 @@ class AcpBackend implements AgentBackend {
       opts.env?.HOME ?? '',
       opts.env?.CAIRN_ANTIGRAVITY_AUTH_MODE ?? '',
       opts.env?.GEMINI_API_KEY ?? '',
+      opts.env?.CLAUDE_CODE_OAUTH_TOKEN ?? '',
+      opts.env?.WINDSURF_API_KEY ?? '',
     ]);
     const acpToolsOptions =
       adapter?.harness === 'antigravity' ? { maxToolBytes: 950, deferTools: true } : undefined;
@@ -1981,7 +1983,9 @@ class AcpBackend implements AgentBackend {
         const sessionPrompt =
           adapter?.harness === 'antigravity'
             ? validated.prompt
-            : combinedSystemPrompt && validated.prompt !== undefined
+            : combinedSystemPrompt &&
+                validated.prompt !== undefined &&
+                !(opts.systemPromptOnNewSession === true && resumeId !== undefined)
               ? `${combinedSystemPrompt}\n\n${validated.prompt}`
               : validated.prompt;
         const onSessionFinish = warmEntry
@@ -2076,7 +2080,7 @@ class AcpBackend implements AgentBackend {
         clearTimeout(initializeTimer);
       }
     };
-    return adapter?.harness === 'antigravity' ? this.withCwdLock(opts.cwd, runOpen) : runOpen();
+    return warmEligible ? this.withCwdLock(opts.cwd, runOpen) : runOpen();
   }
 }
 

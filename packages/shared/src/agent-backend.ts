@@ -161,6 +161,7 @@ export interface SessionOpts {
   modelId: string;
   thinkingLevel?: string;
   systemPrompt?: string;
+  systemPromptOnNewSession?: boolean;
   tools?: ToolSpec[];
   remoteTools?: import('./protocol/chief-tools.js').RemoteToolDef[];
   executeRemoteTool?: (name: string, params: Record<string, unknown>) => Promise<string>;
