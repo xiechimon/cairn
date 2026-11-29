@@ -116,6 +116,29 @@ describe('retry cadence after a dropped stream', () => {
     expect(Math.max(...gaps)).toBeGreaterThanOrEqual(16_000);
     expect(attempts.length).toBeLessThan(12);
   });
+  it('retries when the ticket request never answers, instead of waiting for its own timeout', async () => {
+    let attempts = 0;
+    const dispose = connect(
+      () => {
+        attempts += 1;
+        return new Promise<string>(() => {});
+      },
+      () => {},
+      guards,
+    );
+    await settled();
+    expect(attempts).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(attempts).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(attempts).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(attempts).toBe(2);
+    dispose();
+  });
 });
 
 describe('wake hints', () => {

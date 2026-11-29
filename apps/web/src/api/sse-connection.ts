@@ -16,6 +16,8 @@ export const SSE_RETRY_MAX_MS = 30_000;
 
 export const SSE_PLANNED_RETRY_MS = 500;
 
+export const SSE_RESOLVE_TIMEOUT_MS = 5_000;
+
 export interface StreamGuards {
   inFlight: () => boolean;
   reconcile: () => void | Promise<void>;
@@ -187,19 +189,25 @@ export function connect(
     if (disposed) return;
     const resolved = typeof path === 'function' ? path() : path;
     if (typeof resolved !== 'string') {
-      void resolved.then(
-        (target) => {
-          if (disposed) return;
-          attach(target);
-        },
-        () => {
-          if (disposed) return;
-          needsRecovery = true;
-          options?.onConnectionChange?.(false);
-          guards.onAttemptFailed?.();
-          scheduleRetry();
-        },
-      );
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const fail = () => {
+        if (settled || disposed) return;
+        settled = true;
+        clearTimeout(timer);
+        needsRecovery = true;
+        options?.onConnectionChange?.(false);
+        guards.onAttemptFailed?.();
+        scheduleRetry();
+      };
+      timer = setTimeout(fail, SSE_RESOLVE_TIMEOUT_MS);
+      void resolved.then((target) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (disposed) return;
+        attach(target);
+      }, fail);
       return;
     }
     attach(resolved);
