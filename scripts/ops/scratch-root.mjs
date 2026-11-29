@@ -1,7 +1,15 @@
 #!/usr/bin/env node
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,8 +18,8 @@ export const DEFAULT_SCRATCH_ROOT = join(homedir(), '.cairn-scratch');
 export const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const PROTECTED_ENTRIES = new Set(['mt']);
 
-export function scratchRoot(env = process.env) {
-  return resolve(env.CAIRN_SCRATCH_ROOT ?? DEFAULT_SCRATCH_ROOT);
+export function scratchRoot() {
+  return resolve(DEFAULT_SCRATCH_ROOT);
 }
 
 export function isInside(parent, child) {
@@ -134,7 +142,10 @@ function main(argv) {
   if (command === 'new') {
     const name = rest[0];
     if (name === undefined) throw new Error('usage: scratch-root.mjs new <name>');
-    const dir = join(root, `${slugOf(name)}-${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}`);
+    const dir = join(
+      root,
+      `${slugOf(name)}-${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}`,
+    );
     mkdirSync(dir, { recursive: true });
     process.stdout.write(`${dir}\n`);
     return;

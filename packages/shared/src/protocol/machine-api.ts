@@ -15,6 +15,10 @@ export const MACHINE_ENDPOINTS: readonly MachineEndpoint[] = [
   },
   { path: '/api/machine/recover', note: '步 journal 恢复（细节 [推断]，02 §5.4/§11）' },
   { path: '/api/machine/tasks/claim', note: '长轮询领取（~75–76s 节奏，r3 §1.5）' },
+  {
+    path: '/api/machine/workspaces/reclaimable',
+    note: '哪些本机工作区属于已结束或已归档的任务（可回收）',
+  },
   { path: '/api/machine/stream', note: 'wake SSE 低延迟派发（02 §1.2/§5.4）' },
   { path: '/api/machine/heartbeat/{stepId}', note: '步骤 journal 续活（02 §5.4）' },
   { path: '/api/machine/tool/{stepId}', note: '工具调用回传；remoteTools relay 同径（r5 §3.1）' },

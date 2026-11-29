@@ -126,8 +126,8 @@ describe('phase values authoritative single source (02 §4.1, locked)', () => {
 });
 
 describe('machine protocol (02 §5, r3 §1.6)', () => {
-  it('has the 15 machine-face endpoints', () => {
-    expect(MACHINE_ENDPOINTS).toHaveLength(15);
+  it('has the 16 machine-face endpoints', () => {
+    expect(MACHINE_ENDPOINTS).toHaveLength(16);
     expect(MACHINE_ENDPOINTS.map((e) => e.path)).toEqual([
       '/api/machine/enroll',
       '/api/machine/enroll/start',
@@ -137,6 +137,7 @@ describe('machine protocol (02 §5, r3 §1.6)', () => {
       '/api/machine/rate-limit',
       '/api/machine/recover',
       '/api/machine/tasks/claim',
+      '/api/machine/workspaces/reclaimable',
       '/api/machine/stream',
       '/api/machine/heartbeat/{stepId}',
       '/api/machine/tool/{stepId}',
@@ -699,8 +700,8 @@ describe('thinking-level capability read surface (XMON-16 / #499 B3 ruling A)', 
 });
 
 describe('machine wire (02 §5 canonical, wire layer enters CI)', () => {
-  it('MACHINE_WIRE covers exactly the 15 endpoint paths (single source)', () => {
-    expect(MACHINE_WIRE).toHaveLength(15);
+  it('MACHINE_WIRE covers exactly the 16 endpoint paths (single source)', () => {
+    expect(MACHINE_WIRE).toHaveLength(16);
     expect(MACHINE_WIRE.map((w) => w.path)).toEqual(MACHINE_ENDPOINTS.map((e) => e.path));
   });
 

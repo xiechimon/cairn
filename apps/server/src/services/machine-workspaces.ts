@@ -1,8 +1,4 @@
-import {
-  ACTIVE_STEP_STATUSES,
-  isEndedPhase,
-  MACHINE_WORKSPACE_QUERY_MAX,
-} from '@cairn/shared';
+import { ACTIVE_STEP_STATUSES, isEndedPhase, MACHINE_WORKSPACE_QUERY_MAX } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, step, todo } from '../db/schema.js';
@@ -32,12 +28,7 @@ export function reclaimableWorkspaceIds(
     deps.db
       .select({ buildId: step.buildId })
       .from(step)
-      .where(
-        and(
-          inArray(step.buildId, ended),
-          inArray(step.status, [...ACTIVE_STEP_STATUSES]),
-        ),
-      )
+      .where(and(inArray(step.buildId, ended), inArray(step.status, [...ACTIVE_STEP_STATUSES])))
       .all()
       .map((row) => row.buildId),
   );

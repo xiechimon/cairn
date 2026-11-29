@@ -12095,6 +12095,10 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > machine surface 1
     "path": "/api/machine/tasks/claim",
   },
   {
+    "note": "哪些本机工作区属于已结束或已归档的任务（可回收）",
+    "path": "/api/machine/workspaces/reclaimable",
+  },
+  {
     "note": "wake SSE 低延迟派发（02 §1.2/§5.4）",
     "path": "/api/machine/stream",
   },

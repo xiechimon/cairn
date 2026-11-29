@@ -101,7 +101,6 @@ import { createImsgBridge } from './imsg-bridge.js';
 import { StepJournal, type TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
 import { createMachineCapabilitiesProbe } from './machine-capabilities.js';
-import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
 import {
   bindMachineClaim,
   type MachineApi,
@@ -146,6 +145,7 @@ import { createTaskSleepPrevention, type TaskSleepPrevention } from './task-slee
 import { DAEMON_VERSION } from './version.js';
 import { agentReachEnabled, readScrapling, ScraplingProbe } from './web-tools.js';
 import { WorkspaceManager } from './workspace.js';
+import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from './workspace-file-read.js';
 
 export interface MachineLoopOpts {
@@ -1483,6 +1483,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     ...runningConversations.keys(),
   ];
   const sweepFinishedWorkspaces = async (): Promise<number> => {
+    if (client.reclaimableWorkspaces === undefined) return 0;
     const held = workspace.listConversationWorkspaces(config.workspacesDir);
     if (held.length === 0) return 0;
     const approved: string[] = [];
@@ -1496,9 +1497,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       activeConversationIds: activeConversationIds(),
     });
     if (removed.length > 0) {
-      logger.workspace(
-        `finished workspaces released: ${removed.length} (${removed.join(', ')})`,
-      );
+      logger.workspace(`finished workspaces released: ${removed.length} (${removed.join(', ')})`);
     }
     return removed.length;
   };
@@ -1537,13 +1536,16 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       `finished workspace release failed: ${err instanceof Error ? err.message : String(err)}`,
     );
   });
-  const workspaceReclaimTimer = setInterval(() => {
-    void sweepFinishedWorkspaces().catch((err: unknown) => {
-      logger.workspace(
-        `finished workspace release failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    });
-  }, opts.workspaceReclaimIntervalMs ?? 10 * 60 * 1000);
+  const workspaceReclaimTimer = setInterval(
+    () => {
+      void sweepFinishedWorkspaces().catch((err: unknown) => {
+        logger.workspace(
+          `finished workspace release failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    },
+    opts.workspaceReclaimIntervalMs ?? 10 * 60 * 1000,
+  );
   workspaceReclaimTimer.unref?.();
 
   await Promise.all(

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 import { isInside, reapScratch, scratchRoot } from './scratch-root.mjs';
 
 function rootDir() {
-  return mkdtempSync(join(tmpdir(), 'cairn-scratch-test-'));
+  return makeTestTempDir('cairn-scratch-test-');
 }
 
 function oldDir(root, name) {
@@ -18,12 +18,8 @@ function oldDir(root, name) {
   return dir;
 }
 
-test('the scratch root is one configured directory', () => {
-  assert.equal(
-    scratchRoot({ CAIRN_SCRATCH_ROOT: '/tmp/cairn-scratch' }),
-    '/tmp/cairn-scratch',
-  );
-  assert.match(scratchRoot({}), /\.cairn-scratch$/);
+test('agent scratch has one root under the home directory', () => {
+  assert.match(scratchRoot(), /\.cairn-scratch$/);
 });
 
 test('a path counts as in use when a process works inside it', () => {
@@ -40,7 +36,7 @@ test('a path counts as in use when a process works inside it', () => {
     });
     assert.deepEqual(removed, [other]);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    releaseTestTempDir(root);
   }
 });
 
@@ -64,6 +60,6 @@ test('reaping keeps fresh entries, removes old idle ones, and a dry run removes 
     assert.equal(existsSync(fresh), true);
     assert.equal(existsSync(join(root, 'mt')), true, 'the mini-test service root is never reaped');
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    releaseTestTempDir(root);
   }
 });

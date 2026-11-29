@@ -109,6 +109,7 @@ import {
   receiveSessionUpload,
   receiveUpload,
 } from './services/machine-uploads.js';
+import { reclaimableWorkspaceIds } from './services/machine-workspaces.js';
 import {
   ackSteer,
   authorizeEnrollmentMachine,
@@ -139,7 +140,6 @@ import {
   stepToken,
   toMachineRecord,
 } from './services/machines.js';
-import { reclaimableWorkspaceIds } from './services/machine-workspaces.js';
 import { phoneRowsForPresence } from './services/phone-computer.js';
 import { resumeRuntimeHeldBuilds } from './services/runtime-holds.js';
 import { readServerVersionInfo } from './services/server-version.js';

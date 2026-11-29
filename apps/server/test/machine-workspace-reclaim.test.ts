@@ -46,10 +46,7 @@ function seedBuild(
 ): void {
   const teamId = opts.teamId ?? w.s.team.id;
   if (teamId !== w.s.team.id) {
-    w.s.db
-      .insert(teamTable)
-      .values({ id: teamId, name: teamId, createdAt: Date.now() })
-      .run();
+    w.s.db.insert(teamTable).values({ id: teamId, name: teamId, createdAt: Date.now() }).run();
     w.s.db
       .insert(projectTable)
       .values({ id: `proj-${teamId}`, name: teamId, teamId })
@@ -111,7 +108,10 @@ describe('a Runner learns which of its workspaces belong to ended or archived ta
     seedBuild(w, 'b-review', 'review');
     seedBuild(w, 'b-needs-input', 'needs_input');
     seedBuild(w, 'b-done-pending-step', 'done', { stepStatus: 'pending' });
-    seedBuild(w, 'b-archived-waiting-step', 'closed', { archivedAt: 9, stepStatus: 'waiting_quota' });
+    seedBuild(w, 'b-archived-waiting-step', 'closed', {
+      archivedAt: 9,
+      stepStatus: 'waiting_quota',
+    });
 
     const answer = await ask(w, [
       'b-done',

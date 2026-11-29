@@ -145,7 +145,7 @@ export interface MachineApi {
   offline?(body: MachineOfflineBody, signal?: AbortSignal): Promise<MachineOfflineResponse>;
   recover(): Promise<MachineRecoverResponse>;
   claim(signal?: AbortSignal, body?: MachineClaimBody): Promise<ClaimedStep | null>;
-  reclaimableWorkspaces(conversationIds: string[]): Promise<string[]>;
+  reclaimableWorkspaces?(conversationIds: string[]): Promise<string[]>;
   heartbeat(stepId: string, body?: MachineHeartbeatBody): Promise<void>;
   localMergeRecheck?(
     stepId: string,

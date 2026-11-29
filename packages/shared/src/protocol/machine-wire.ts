@@ -165,9 +165,7 @@ export type MachineWorkspaceReclaimBody = z.infer<typeof machineWorkspaceReclaim
 export const machineWorkspaceReclaimResponseSchema = z.object({
   conversationIds: z.array(recordId),
 });
-export type MachineWorkspaceReclaimResponse = z.infer<
-  typeof machineWorkspaceReclaimResponseSchema
->;
+export type MachineWorkspaceReclaimResponse = z.infer<typeof machineWorkspaceReclaimResponseSchema>;
 
 export const machineOfflineBodySchema = z.object({ connectionId: z.string().min(1).max(64) });
 export type MachineOfflineBody = z.infer<typeof machineOfflineBodySchema>;
