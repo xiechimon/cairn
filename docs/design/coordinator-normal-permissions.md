@@ -1,4 +1,4 @@
-# Coordinator normal task permissions — plan, 2026-11-28
+# Coordinator normal task permissions — plan, 2026-11-28 (superseded 2026-11-29 by `coordinator-task-only-surface.md`)
 
 ## User scenario
 

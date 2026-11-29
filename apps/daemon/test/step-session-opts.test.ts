@@ -68,15 +68,16 @@ describe('composeStepSessionOpts', () => {
     expect(opts({ isReview: true })).toMatchObject({ readOnly: true, lockedDown: true });
   });
 
-  test('a normal chief step uses normal task permissions while keeping compaction and ignoring worker skill lists', () => {
+  test('a Coordinator step runs on Cairn relay tools only while keeping compaction and ignoring worker skill lists', () => {
     const result = opts({ isChief: true, skillsAllowlist: ['a'], injectedSkills: ['b'] });
-    expect(result.lockedDown).toBeUndefined();
+    expect(result.remoteToolsOnly).toBe(true);
+    expect(result.lockedDown).toBe(true);
     expect(result.readOnly).toBeUndefined();
-    expect(result.remoteToolsOnly).toBeUndefined();
     expect(result.skillsAllowlist).toBeUndefined();
     expect(result.injectedSkills).toBeUndefined();
     expect(result.compactAt).toBe(COORDINATOR_COMPACT_AT);
     expect(opts({}).compactAt).toBeUndefined();
+    expect(opts({}).remoteToolsOnly).toBeUndefined();
   });
 
   test('a remote-only chief step stays locked down', () => {
