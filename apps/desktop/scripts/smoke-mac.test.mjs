@@ -8,6 +8,51 @@ import { matchingPopover } from './tray-click.mjs';
 
 const CLI = join(import.meta.dirname, 'smoke-mac.mjs');
 
+const fakeClock = (stepMs) => {
+  let clock = 0;
+  return () => (clock += stepMs);
+};
+
+test('the recovery show is awaited, not sampled once', async () => {
+  const { waitForRead } = await import('./wait-for-read.mjs');
+  const shows = [15, 15, 16];
+  let read = 0;
+  const result = await waitForRead(
+    async () => ({ shows: shows[Math.min(read++, shows.length - 1)] }),
+    ({ shows: seen }) => seen !== 15,
+    { timeoutMs: 10_000, pollMs: 0, now: fakeClock(1_000) },
+  );
+  assert.equal(result.shows, 16);
+});
+
+test('a popover that never shows reports nothing', async () => {
+  const { waitForRead } = await import('./wait-for-read.mjs');
+  const result = await waitForRead(
+    async () => ({ shows: 15 }),
+    ({ shows }) => shows !== 15,
+    {
+      timeoutMs: 1_000,
+      pollMs: 0,
+      now: fakeClock(500),
+    },
+  );
+  assert.equal(result, null);
+});
+
+test('a second show stays visible to the caller', async () => {
+  const { waitForRead } = await import('./wait-for-read.mjs');
+  const result = await waitForRead(
+    async () => ({ shows: 17 }),
+    ({ shows }) => shows !== 15,
+    {
+      timeoutMs: 10_000,
+      pollMs: 0,
+      now: fakeClock(1_000),
+    },
+  );
+  assert.equal(result.shows, 17);
+});
+
 test('only the forked NodeService helper counts as the server', () => {
   const helper = '/x/Cairn.app/Contents/Frameworks/Cairn Helper.app/Contents/MacOS/Cairn Helper';
   const server = `${helper} --type=utility --utility-sub-type=node.mojom.NodeService --lang=en-US --service-sandbox-type=none`;

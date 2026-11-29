@@ -30,6 +30,7 @@ import {
   TrayDriver,
   TrayDriverStopped,
 } from './tray-click.mjs';
+import { waitForRead } from './wait-for-read.mjs';
 
 const LAUNCH_TIMEOUT_MS = 120_000;
 const GATE_SETTLE_MS = 5_000;
@@ -868,15 +869,7 @@ try {
   };
   outcomes.push(loadingGap, heldDocument, heldEscape, warmReload);
 
-  const waitForPopover = async (ready) => {
-    const deadline = Date.now() + GAP_TIMEOUT_MS;
-    while (Date.now() < deadline) {
-      const state = await popoverState();
-      if (ready(state)) return state;
-      await new Promise((wake) => setTimeout(wake, 50));
-    }
-    return null;
-  };
+  const waitForPopover = (ready) => waitForRead(popoverState, ready, { timeoutMs: GAP_TIMEOUT_MS });
   const loadPopover = (url) =>
     popoverWindow(
       ({ BrowserWindow }, args) => {
@@ -1414,8 +1407,10 @@ try {
       true,
       `the click recovered ${JSON.stringify(settled.watch)} instead of the tray`,
     );
+    const shown = await waitForPopover(({ shows }) => shows !== before.shows);
+    assert.ok(shown !== null, 'the recovery click did not show the popover');
     assert.equal(
-      settled.shows,
+      shown.shows,
       before.shows + 1,
       'the recovery click did not show the popover exactly once',
     );
