@@ -327,6 +327,26 @@ describe('memory consolidation', () => {
     expect(records(w)[0]?.summary).toContain('JSON');
   });
 
+  it('names the bullet a replacement line needs when the model writes a plain line', async () => {
+    const w = await world('记住：发布在周四。');
+    quiet(w);
+    seedIndex(w, DUPLICATES);
+    const provider = providerFor(() =>
+      answer([
+        {
+          op: 'merge',
+          lines: [1, 2],
+          text: '审计表每周一 10:00 前交部门周报',
+          why: 'same deadline, two phrasings',
+        },
+      ]),
+    );
+    await runOnce(w, provider);
+    expect(indexText(w)).toBe(DUPLICATES);
+    expect(records(w)[0]?.status).toBe('rejected');
+    expect(records(w)[0]?.summary).toBe('a replacement line must start with "- "');
+  });
+
   it('refuses an edit that would lengthen the index', async () => {
     const w = await world('记住：发布在周四。');
     quiet(w);

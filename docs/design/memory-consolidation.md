@@ -6,6 +6,7 @@
 |---|---|---|---|---|
 | 1 | The offline pass resolves the Coordinator its scope uses — the team rule or default, then the project's Coordinator override — and runs on that runtime: HTTP for a pi provider, the subscription's locked side turn for Doubao, Claude, Codex or Devin | Changing the routing rules themselves, the compaction rule, or another scope's memory | `apps/server/src/services/routing-rules.ts`, `apps/server/src/coordinator/credentials.ts` | `apps/server/test/coordinator/memory-consolidation.test.ts` |
 | 2 | A side turn carries its scope's project on the step (`scopeProjectId`), so the in-server claim and the runner claim pick that project's Coordinator rather than the team's | Moving background threads into a project's conversation list, changing what a project conversation thread is | `apps/server/src/services/background-turn.ts`, `apps/server/src/services/chief-rows.ts`, `apps/server/src/services/machine-claim.ts`, `apps/server/src/services/step-queue.ts`, `apps/server/src/coordinator/memory-consolidation.ts`, `apps/server/src/coordinator/idle-memory.ts` | `apps/server/test/coordinator/memory-consolidation.test.ts` |
+| 3 | A rejected pass says which prefix its replacement line needs, instead of saying the line has that prefix | The index's line format, the plan gate's other rules, retention | `apps/server/src/services/memory-consolidation.ts` | `apps/server/test/coordinator/memory-consolidation.test.ts` |
 
 ## User scenario
 
