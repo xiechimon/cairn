@@ -9,7 +9,7 @@ function rows(items: GroupedRow['item'][]): GroupedRow[] {
   return items.map((item, i) => ({ item, i }));
 }
 
-describe('streamDividers (owner 2026-11-26: a divider only at a day change or a gap over an hour)', () => {
+describe('streamDividers (owner 2026-11-29: a divider at a day change or a gap over half an hour)', () => {
   it('puts no divider between consecutive Coordinator replies minutes apart', () => {
     const { dividers, lastAt } = streamDividers(
       rows([
@@ -25,17 +25,17 @@ describe('streamDividers (owner 2026-11-26: a divider only at a day change or a 
     expect(lastAt).toBe(at(26, 14, 5));
   });
 
-  it('marks a gap over an hour for every author, and not a gap of 59 minutes', () => {
+  it('marks a gap over half an hour for every author, and not a gap of 30 minutes', () => {
     const { dividers } = streamDividers(
       rows([
         { kind: 'robot', paragraphs: [], seconds: '', createdAt: at(26, 9, 0) },
-        { kind: 'user', text: 'a', createdAt: at(26, 9, 59) },
-        { kind: 'robot', paragraphs: [], seconds: '', createdAt: at(26, 11, 0) },
+        { kind: 'user', text: 'a', createdAt: at(26, 9, 30) },
+        { kind: 'robot', paragraphs: [], seconds: '', createdAt: at(26, 10, 1) },
       ]),
       at(26, 8, 0) - 61 * MIN,
       null,
     );
-    expect(dividers).toEqual([at(26, 9, 0), null, at(26, 11, 0)]);
+    expect(dividers).toEqual([at(26, 9, 0), null, at(26, 10, 1)]);
   });
 
   it('marks a day change even when the gap is short', () => {

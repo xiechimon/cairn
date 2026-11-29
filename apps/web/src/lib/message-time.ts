@@ -1,7 +1,7 @@
 import type { TFunc } from '../i18n/translate.js';
 import { dateTimeFormat, formatClockTime } from './date-format.js';
 
-export const TIME_DIVIDER_GAP_MS = 60 * 60 * 1000;
+export const TIME_DIVIDER_GAP_MS = 30 * 60 * 1000;
 
 function startOfDay(at: number): number {
   const day = new Date(at);
