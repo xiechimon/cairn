@@ -32,6 +32,8 @@ export const SSE_CHANNELS = [
 
 export const TEAM_STREAM_PING_INTERVAL_MS = 10_000;
 
+export const STREAM_RESTART_CLOSE_CODE = 1012;
+
 export const pingEventSchema = z.object({
   type: z.literal('ping'),
   seq: z.number().int(),

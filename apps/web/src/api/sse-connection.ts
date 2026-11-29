@@ -1,3 +1,5 @@
+import { STREAM_RESTART_CLOSE_CODE } from '@cairn/shared';
+
 export const SSE_SILENCE_WATCHDOG_MS = 20_000;
 
 export const SSE_ALIVE_MS = 12_000;
@@ -12,11 +14,15 @@ export const SSE_RETRY_CAP_MS = 2_000;
 
 export const SSE_RETRY_MAX_MS = 30_000;
 
+export const SSE_PLANNED_RETRY_MS = 500;
+
 export interface StreamGuards {
   inFlight: () => boolean;
   reconcile: () => void | Promise<void>;
   onTransportLost?: () => void;
   onReconnecting?: (reconnecting: boolean) => void;
+  onAttemptFailed?: () => void;
+  onPlannedRestart?: () => void;
 }
 
 export interface StreamAttachment {
@@ -31,7 +37,7 @@ export interface StreamAttachment {
 export interface StreamSourceSink {
   open: () => void;
   message: (data: string, lastEventId: string) => void;
-  error: () => void;
+  error: (closeCode?: number) => void;
 }
 
 export interface StreamSource {
@@ -75,12 +81,12 @@ function socketUrl(url: string): string {
 export function webSocketTransport(url: string, sink: StreamSourceSink): StreamSource {
   const ws = new WebSocket(socketUrl(url));
   let failed = false;
-  const fail = () => {
+  const fail = (closeCode?: number) => {
     if (failed) return;
     failed = true;
     clearTimeout(handshake);
     ws.close();
-    sink.error();
+    sink.error(closeCode);
   };
   const handshake = setTimeout(fail, SOCKET_HANDSHAKE_TIMEOUT_MS);
   ws.onopen = () => {
@@ -99,8 +105,8 @@ export function webSocketTransport(url: string, sink: StreamSourceSink): StreamS
     if (typeof data !== 'string') return;
     sink.message(data, String(id));
   };
-  ws.onclose = fail;
-  ws.onerror = fail;
+  ws.onclose = (event) => fail(event?.code);
+  ws.onerror = () => fail();
   return {
     get readyState() {
       if (ws.readyState === 0) return 0;
@@ -190,6 +196,7 @@ export function connect(
           if (disposed) return;
           needsRecovery = true;
           options?.onConnectionChange?.(false);
+          guards.onAttemptFailed?.();
           scheduleRetry();
         },
       );
@@ -208,7 +215,7 @@ export function connect(
     let bizWindow = SSE_BIZ_SILENCE_BASE_MS;
     let lastFrameId = 0;
 
-    const replace = (backoff: boolean, transportLost: boolean) => {
+    const replace = (backoff: boolean, transportLost: boolean, planned = false) => {
       if (es !== source) return;
       es = null;
       replaceCurrent = null;
@@ -219,6 +226,8 @@ export function connect(
       source.close();
       options?.onConnectionChange?.(false);
       guards.onTransportLost?.();
+      if (transportLost && planned) guards.onPlannedRestart?.();
+      else if (transportLost) guards.onAttemptFailed?.();
       needsRecovery = true;
       if (everEstablished && transportLost) setReconnecting(true);
       if (backoff) scheduleRetry();
@@ -279,8 +288,10 @@ export function connect(
         options?.onConnectionChange?.(true);
         armWatchdog();
       },
-      error() {
-        replace(typeof path === 'function', true);
+      error(closeCode) {
+        const planned = closeCode === STREAM_RESTART_CLOSE_CODE;
+        if (planned) retryDelay = Math.min(retryDelay, SSE_PLANNED_RETRY_MS);
+        replace(typeof path === 'function', true, planned);
       },
       message(data, lastEventId) {
         if (es !== source || source.readyState !== 1) return;

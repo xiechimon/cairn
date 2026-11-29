@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
-export const RECONNECT_GRACE_MS = 2_000;
+export const RECONNECT_GRACE_MS = 3_000;
 export const LONG_OUTAGE_MS = 60_000;
 
 export type OutagePhase = 'connected' | 'grace' | 'reconnecting' | 'long-outage';
@@ -16,6 +16,8 @@ export const WAKE_DOCUMENT_EVENTS = ['visibilitychange'] as const;
 
 export interface StreamConnectionHandle {
   setConnected: (connected: boolean) => void;
+  noteFailedAttempt: () => void;
+  markPlannedRestart: () => void;
   detach: () => void;
 }
 
@@ -31,12 +33,18 @@ export function createConnectionStore(
   const wakeListeners = new Set<WakeListener>();
   let snapshot = true;
   let disconnectedSince: number | null = null;
+  let failedAttempts = 0;
+  let plannedRestart = false;
 
   const notify = (): void => {
     const next = [...streams.values()].every(Boolean);
     if (next === snapshot) return;
     snapshot = next;
     disconnectedSince = next ? null : Date.now();
+    if (next) {
+      failedAttempts = 0;
+      plannedRestart = false;
+    }
     for (const listener of listeners) listener();
   };
 
@@ -51,9 +59,10 @@ export function createConnectionStore(
   const getOutagePhase = (now = Date.now()): OutagePhase => {
     if (snapshot || disconnectedSince === null) return 'connected';
     const elapsed = Math.max(0, now - disconnectedSince);
-    if (elapsed < RECONNECT_GRACE_MS) return 'grace';
-    if (elapsed < LONG_OUTAGE_MS) return 'reconnecting';
-    return 'long-outage';
+    if (elapsed >= LONG_OUTAGE_MS) return 'long-outage';
+    if (plannedRestart) return 'grace';
+    if (elapsed < RECONNECT_GRACE_MS || failedAttempts === 0) return 'grace';
+    return 'reconnecting';
   };
 
   return {
@@ -78,6 +87,19 @@ export function createConnectionStore(
           if (!streams.has(id) || streams.get(id) === connected) return;
           streams.set(id, connected);
           notify();
+        },
+        markPlannedRestart: () => {
+          if (!streams.has(id) || snapshot || plannedRestart) return;
+          plannedRestart = true;
+          for (const listener of listeners) listener();
+        },
+        noteFailedAttempt: () => {
+          if (!streams.has(id) || snapshot || plannedRestart) return;
+          const before = getOutagePhase();
+          failedAttempts += 1;
+          if (failedAttempts === 1 && getOutagePhase() !== before) {
+            for (const listener of listeners) listener();
+          }
         },
         detach: () => {
           if (!streams.delete(id)) return;
@@ -127,6 +149,11 @@ export function useConnectionOutage(): {
   retryNow: () => void;
 } {
   const connected = useConnected();
+  const phase = useSyncExternalStore(
+    connectionStore.subscribe,
+    connectionStore.getOutagePhase,
+    () => 'connected' as const,
+  );
   const disconnectedSince = useSyncExternalStore(
     connectionStore.subscribe,
     connectionStore.getDisconnectedSince,
@@ -151,7 +178,7 @@ export function useConnectionOutage(): {
 
   return {
     connected,
-    phase: connectionStore.getOutagePhase(),
+    phase,
     retryNow: connectionStore.retryNow,
   };
 }

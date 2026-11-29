@@ -578,6 +578,27 @@ function upgradeAttempt(port: number, teamId: string): Promise<boolean> {
   });
 }
 
+test('a restart tells the client it is a restart, not a lost connection', async () => {
+  const s = bootServer({ authToken: 'secret-token' }) as TestServer;
+  const server = serve({ fetch: s.app.fetch, port: 0, hostname: '127.0.0.1' });
+  await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+  const stop = attachTeamStreamSockets(server, s.ctx);
+  const closeUnclaimed = closeUnclaimedUpgrades(server);
+  const port = (server.address() as AddressInfo).port;
+  const { ticket } = await ticketOf(s, 'secret-token');
+  const { socket, inbox } = await connect(port, s.team.id, ticket);
+  await inbox.next((ev) => ev.type === 'hello');
+
+  const closed = new Promise<{ code: number; reason: string }>((resolve) => {
+    socket.once('close', (code, reason) => resolve({ code, reason: String(reason) }));
+  });
+  stop();
+  closeUnclaimed();
+
+  expect(await closed).toEqual({ code: 1012, reason: 'server restarting' });
+  server.close();
+});
+
 test('shutdown releases the follow set and refuses later upgrades', async () => {
   const s = bootServer({ authToken: 'secret-token' }) as TestServer;
   const server = serve({ fetch: s.app.fetch, port: 0, hostname: '127.0.0.1' });

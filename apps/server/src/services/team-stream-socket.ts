@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { TLSSocket } from 'node:tls';
+import { STREAM_RESTART_CLOSE_CODE } from '@cairn/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { AppContext } from '../context.js';
 import { forwardedOrigin } from '../lib/forwarded-origin.js';
@@ -172,8 +173,13 @@ export function attachTeamStreamSockets(server: UpgradeServer, ctx: AppContext):
   server.on('upgrade', upgrade);
   return () => {
     server.off('upgrade', upgrade);
-    for (const ws of live) ws.terminate();
+    const closing = [...live];
     live.clear();
+    for (const ws of closing) ws.close(STREAM_RESTART_CLOSE_CODE, 'server restarting');
+    const deadline = setTimeout(() => {
+      for (const ws of closing) ws.terminate();
+    }, 250);
+    deadline.unref();
     sockets.close();
   };
 }

@@ -210,7 +210,7 @@ describe('connection state from server stream reachability', () => {
     expect(cb).not.toHaveBeenCalled();
   });
 
-  it('tracks outage grace (2s), reconnecting, long-outage (60s), and triggers immediate manual retryNow', async () => {
+  it('tracks outage grace (3s after a failed dial), reconnecting, long-outage (60s), and triggers immediate manual retryNow', async () => {
     await loadModules(true);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     let failTicket = false;
@@ -230,7 +230,7 @@ describe('connection state from server stream reachability', () => {
     first.fireError();
     expect(connectionState.connectionStore.getOutagePhase(Date.now())).toBe('grace');
 
-    await vi.advanceTimersByTimeAsync(1_999);
+    await vi.advanceTimersByTimeAsync(2_999);
     expect(connectionState.connectionStore.getOutagePhase(Date.now())).toBe('grace');
 
     await vi.advanceTimersByTimeAsync(1);

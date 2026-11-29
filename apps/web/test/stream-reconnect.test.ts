@@ -285,6 +285,110 @@ describe('wake hints', () => {
   });
 });
 
+describe('the outage banner waits for a real failure', () => {
+  it('stays hidden past three seconds while no dial has failed yet', () => {
+    vi.useFakeTimers();
+    const store = createConnectionStore(undefined);
+    const stream = store.attach();
+    stream.setConnected(false);
+
+    vi.advanceTimersByTime(3_500);
+    expect(store.getOutagePhase()).toBe('grace');
+
+    stream.noteFailedAttempt();
+    expect(store.getOutagePhase()).toBe('reconnecting');
+    stream.setConnected(true);
+    expect(store.getOutagePhase()).toBe('connected');
+  });
+
+  it('shows nothing at all through a restart that reconnects inside three seconds', () => {
+    vi.useFakeTimers();
+    const store = createConnectionStore(undefined);
+    const stream = store.attach();
+    stream.setConnected(false);
+    vi.advanceTimersByTime(500);
+    stream.noteFailedAttempt();
+    vi.advanceTimersByTime(2_400);
+
+    expect(store.getOutagePhase()).toBe('grace');
+
+    stream.setConnected(true);
+    expect(store.getOutagePhase()).toBe('connected');
+  });
+
+  it('still reaches long-outage after a minute of real downtime', () => {
+    vi.useFakeTimers();
+    const store = createConnectionStore(undefined);
+    const stream = store.attach();
+    stream.setConnected(false);
+    stream.noteFailedAttempt();
+    vi.advanceTimersByTime(60_000);
+    expect(store.getOutagePhase()).toBe('long-outage');
+  });
+});
+
+describe('a restart the server announces is not an outage', () => {
+  it('a 1012 close keeps the banner hidden and dials again inside half a second', async () => {
+    const { sources, transport } = fakeTransport();
+    const planned = vi.fn();
+    const dispose = connect(
+      async () => ({ url: URL, transport }),
+      (_event, attachment) => attachment.establish(),
+      { ...guards, onPlannedRestart: planned },
+    );
+    await settled();
+    const first = sources[0] as FakeSource;
+    openGreeting(first);
+
+    first.readyState = 2;
+    first.sink.error(1012);
+    expect(planned).toHaveBeenCalledOnce();
+
+    await vi.advanceTimersByTimeAsync(499);
+    expect(sources).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sources).toHaveLength(2);
+    dispose();
+  });
+
+  it('an abrupt close is still treated as a failure', async () => {
+    const { sources, transport } = fakeTransport();
+    const planned = vi.fn();
+    const failed = vi.fn();
+    const dispose = connect(
+      async () => ({ url: URL, transport }),
+      (_event, attachment) => attachment.establish(),
+      { ...guards, onPlannedRestart: planned, onAttemptFailed: failed },
+    );
+    await settled();
+    const first = sources[0] as FakeSource;
+    openGreeting(first);
+
+    first.readyState = 2;
+    first.sink.error(1006);
+
+    expect(planned).not.toHaveBeenCalled();
+    expect(failed).toHaveBeenCalledOnce();
+    dispose();
+  });
+
+  it('the store keeps a planned restart silent past three seconds and shows a real outage', () => {
+    const store = createConnectionStore(undefined);
+    const stream = store.attach();
+    stream.setConnected(false);
+    stream.markPlannedRestart();
+    stream.noteFailedAttempt();
+    vi.advanceTimersByTime(4_000);
+    expect(store.getOutagePhase()).toBe('grace');
+
+    stream.setConnected(true);
+    stream.setConnected(false);
+    stream.noteFailedAttempt();
+    vi.advanceTimersByTime(3_100);
+    expect(store.getOutagePhase()).toBe('reconnecting');
+  });
+});
+
 describe('the connection store hands wake signals to the stream', () => {
   it('tells every stream on online, offline, focus, pageshow and visibilitychange', () => {
     const win = fakeWindow();

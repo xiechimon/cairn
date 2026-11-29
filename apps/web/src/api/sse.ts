@@ -143,6 +143,8 @@ export function startTeamStream(
     },
     {
       onReconnecting,
+      onAttemptFailed: connection.noteFailedAttempt,
+      onPlannedRestart: connection.markPlannedRestart,
       onTransportLost: detachConnection,
       inFlight: () => hasInFlightWork(qc) || conversationsInFlight(),
       reconcile: () =>
