@@ -14,6 +14,7 @@ import {
   type StepPassOutcomeInput,
   type StepRewindInput,
 } from '../src/step-pass-outcome.js';
+import { noopStepPhases } from '../src/step-phases.js';
 import type { StepTranscriptStream } from '../src/step-transcript-stream.js';
 import type { StreamWatchdog } from '../src/stream-watchdog.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -179,6 +180,7 @@ describe('resolveStepPassOutcome', () => {
       transcript: {} as TranscriptBuffer,
       agentTodo: {} as AgentTodoReporter,
       toolStartedAt: new Map(),
+      phases: noopStepPhases,
     };
     await consumeStepPassEvent(
       {
@@ -229,6 +231,7 @@ describe('resolveStepPassOutcome', () => {
       transcript: {} as TranscriptBuffer,
       agentTodo: {} as AgentTodoReporter,
       toolStartedAt: new Map(),
+      phases: noopStepPhases,
     };
     await consumeStepPassEvent(
       {
@@ -290,6 +293,7 @@ describe('resolveStepPassOutcome', () => {
       transcript: {} as TranscriptBuffer,
       agentTodo: {} as AgentTodoReporter,
       toolStartedAt: new Map(),
+      phases: noopStepPhases,
     };
     await consumeStepPassEvent(
       {

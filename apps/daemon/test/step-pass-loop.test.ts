@@ -9,6 +9,7 @@ import { describe, expect, test } from 'vitest';
 import type { DaemonLogger } from '../src/log.js';
 import { newStepPassState } from '../src/step-pass-events.js';
 import { runStepPasses, type StepPassLoopInput } from '../src/step-pass-loop.js';
+import { noopStepPhases } from '../src/step-phases.js';
 import type { StepSessionOpener } from '../src/step-session-opener.js';
 import { StepStops } from '../src/step-stops.js';
 
@@ -62,6 +63,7 @@ function harness(
     modelKey: 'p1/m',
     retryStormMax: 3,
     now: () => 1,
+    phases: noopStepPhases,
     watchdog: {
       trippedArm: null,
       startPass: () => {},

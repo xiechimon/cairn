@@ -19,8 +19,21 @@ export interface StepPhaseOptions {
 
 const EMPTY = '-';
 
-function since(startedAt: number, at: number | undefined): string {
-  return at === undefined ? EMPTY : String(Math.max(0, Math.round(at - startedAt)));
+export const noopStepPhases: StepPhases = {
+  markPrepareEnd: () => {},
+  markOpenStart: () => {},
+  markOpenEnd: () => {},
+  setPromptChars: () => {},
+  markEvent: () => {},
+  markThinking: () => {},
+  markText: () => {},
+  flush: () => {},
+};
+
+function since(start: number | undefined, at: number | undefined): string {
+  return at === undefined || start === undefined
+    ? EMPTY
+    : String(Math.max(0, Math.round(at - start)));
 }
 
 export function createStepPhases(options: StepPhaseOptions): StepPhases {
