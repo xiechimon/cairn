@@ -809,7 +809,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       usage: NonNullable<ReturnType<typeof lastContextBearingTurnUsage>>;
       summary: ReturnType<typeof providerBinding>;
       trigger: NonNullable<ReturnType<typeof compactionTrigger>>;
-      retentionMs: number | null;
       cacheExpiresAt: number | null;
       warm: boolean;
     }[] = [];
@@ -853,7 +852,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         cacheExpiresAt,
       });
       if (trigger === null) continue;
-      plans.push({ row, usage, summary, trigger, retentionMs, cacheExpiresAt, warm });
+      plans.push({ row, usage, summary, trigger, cacheExpiresAt, warm });
     }
     const plan = plans.sort((a, b) =>
       compareIdleCompactionPlans(
@@ -863,8 +862,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     )[0];
     if (plan === undefined) return;
     {
-      const { row, usage, summary, trigger, retentionMs, warm } = plan;
-      const retention = resolveCacheRetentionTier();
+      const { row, usage, summary, trigger } = plan;
       idleCompactedUsage.set(row.id, usage.createdAt);
       const run = runtime
         .compactWhileIdle(row.id, {
@@ -872,8 +870,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           summary,
           contextTokens: usage.contextTokens,
           usageCreatedAt: usage.createdAt,
-          warmCache: warm,
-          ...(retentionMs === null ? {} : { cacheRetention: retention }),
         })
         .catch((error: unknown): IdleCompactionOutcome => {
           logger.error(

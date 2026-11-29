@@ -383,10 +383,3 @@ export const COORDINATOR_SUMMARY_PROMPT_HEAD = [
   `Merge the earlier summary with the new messages below into one updated summary of at most ${COORDINATOR_SUMMARY_MAX_CHARS} characters.`,
   COORDINATOR_SUMMARY_RULES,
 ].join('\n');
-
-export const COORDINATOR_SUMMARY_CONTEXT_ASK = [
-  'You maintain the rolling summary of one Coordinator conversation between the user and their Coordinator.',
-  'The messages above are that conversation. Write its rolling summary now.',
-  `It is one summary of at most ${COORDINATOR_SUMMARY_MAX_CHARS} characters; when the conversation starts with an earlier summary, fold it into this one.`,
-  COORDINATOR_SUMMARY_RULES,
-].join('\n');

@@ -63,30 +63,14 @@ prefix costs full price, so the compaction is worth running before it lapses.
    only. After expiry the rule
    stays quiet: compacting then would pay full input price, which the threshold path already does
    after the answer.
-3. **A summary that reads the warm cache.** `HookApi` hands the before-compact hook only the
-   summarizable entries, never the live context, so the runtime builds the summary itself before it
-   asks for a compaction: it replays the messages of the last generation request on that
-   conversation, captured before the provider saw it (system sections, tool declarations and the
-   turn's own volatile notes, byte for byte, so the provider recognises its cached prefix), appends
-   one instruction asking for the rolling summary, and calls the summary model on that exact prefix.
-   When the thread has no captured request, it falls back to `Conversation.context().messages`. The
-   provider therefore reads the
-   cached prefix at the cache-read rate (0.1× input on Anthropic, implicit for providers that cache
-   on their own) instead of re-reading a serialized transcript, which is what pi-durable's own
-   summarize phase and `foldSummary` do. `cacheRetention` is passed only when the provider has an
-   explicit cache mode whose TTL `cacheTtlMsFor` knows; providers that cache implicitly send none
-   and pay no cache write for the summary. The answer is kept per conversation with the newest
-   entry it read, and the extension places it instead of `foldSummary` only when the newest entry is
-   still that one (a turn admitted mid-summary makes it stale and the fold path runs), when it is
-   non-empty, and after cutting it to `COORDINATOR_SUMMARY_MAX_CHARS`. The precomputed summary is
-   made only when the summary model is the last turn's model — including a project's own coordinator
-   override, judged from the turn's recorded model and not from the team router — and the cache is
-   plausibly warm: a known TTL has not lapsed, or a provider with no known TTL keeps its own cache
-   (its last turn wrote none and still read cache tokens, so the prefix costs no write). A provider
-   whose explicit cache TTL is unknown, or a lapsed one, falls back to the transcript fold instead of
-   paying a write for a prefix that is no longer cached. Otherwise, when the measured context does
-   not fit the summary model's window, or when the conversation has no model configured yet, none is
-   made and the existing fold path runs (or the sweep skips the thread).
+3. **A summary from the transcript.** The compaction keeps `foldSummary` as the only summary path:
+   it batches the summarizable entries into a transcript and folds them, which is what the turn
+   path already does. Sending the live context instead (so the provider reads its warm prefix) was
+   built and measured in production on the Mac mini: the provider reported the whole context as a
+   fresh cache write (`cache_read: 0`, `cache_creation: 126215`) even when the request replayed the
+   last generation byte for byte, so that path was removed rather than pay a write premium for a
+   prefix that was not read. The idle and pre-expiry rules therefore buy an earlier compaction, not
+   a cheaper one. A conversation with no model configured yet is skipped, never failed.
 4. **Invisible, and never in the user's way.** The compaction is admitted through
    `Conversation.compact()` (conversation-owned, not a run), so a user message that arrives mid
    summary is admitted at once and its turn starts generating without waiting for the summary; the
@@ -98,9 +82,8 @@ prefix costs full price, so the compaction is worth running before it lapses.
 5. **Durable state and retries.** No new table, column, setting or env var. The sweep keeps its
    decisions in process: a per-thread backoff of `IDLE_MEMORY_FLUSH_RETRY_MS` after a failure, a
    marker of the usage row it compacted so one turn size is compacted once, and one in-flight
-   compaction, bounded as a whole by `IDLE_COMPACT_TIMEOUT_MS` plus a minute and aborted when it
-   passes that deadline or when the server shuts down, so a hung summary can neither stall every
-   thread nor delay a restart. An idle compaction does not run the memory flush a second time: the
+   compaction, bounded as a whole by `IDLE_COMPACT_TIMEOUT_MS` plus a minute and aborted through
+   the harness when it passes that deadline, so a hung summary cannot stall every thread. An idle compaction does not run the memory flush a second time: the
    idle memory sweep on the same tick already owns it. A restart re-evaluates from
    `chief_turn_usage` and skips a conversation whose head marker (the compaction entry's message
    timestamp) is newer than that turn's usage row, so a restart does not summarize the same cleared
@@ -118,17 +101,14 @@ prefix costs full price, so the compaction is worth running before it lapses.
 | Idle short chat: idle for the window but below `idleCompactAt` | No request, no marker; the conversation is unchanged | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | Idle long chat past the gate | Nothing new in the transcript; the next turn sends the summary instead of the history and the context meter drops | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | User types during the compaction | The message is admitted at once and its turn starts generating without waiting for the summary; the precomputed summary is dropped as stale, and the user's exchange survives in the model's next context | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
-| Summary model routed to another model than the chat turn | Idle rule only, no cache-expiry rule and no context-prefix summary; the summary comes from the fold path | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
-| A project picks its own coordinator model, different from the team router | The prefix summary is still used when the project's own model owns the cache | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
-| The conversation has no model configured when the sweep reaches it | Nothing is summarized, no failure is reported, and the thread is retried on a later tick | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
-| Process restarted since the last turn, so no request is captured | The summary replays `Conversation.context().messages` instead, which may miss the cache but never loses messages | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | Provider without a known cache TTL | Idle rule only; the cache-expiry rule never fires, and the prefix is reused only when the provider caches on its own (last turn wrote no cache and read some) | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | A subscription provider whose id hides its API (`anthropic-ultra`) | Same five-minute expiry rule as `anthropic`, read from the API so the compaction still lands before the cache lapses | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | Cache TTL 5 min vs 1 h | 5 min fires the pre-expiry rule inside the 180 s lead; after a lapsed TTL the idle rule compacts through the transcript instead; 1 h lets the ten-minute idle rule fire first, with the same size gate | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | Summary route missing, or its credentials cannot be opened | No compaction request at all; the thread is retried on a later tick | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
-| Server restart mid-compaction | Shutdown aborts the summary and places nothing partial; after restart the conversation compacts once, and a later restart with a head marker newer than the usage row skips | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
+| Server restart after a compaction | Nothing partial is placed; after restart the conversation compacts once, and a later restart with a head marker newer than the usage row skips | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | Same usage row seen by a second tick | One compaction per turn size, retry only after a failure backoff | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
-| Summary model does not fit the live context, or the summary is empty or over `COORDINATOR_SUMMARY_MAX_CHARS` | No context-prefix summary (empty) or a summary cut to the cap; the existing fold path compacts when it does not fit | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
+| The conversation has no model configured when the sweep reaches it | Nothing is summarized, no failure is reported, and the thread is retried on a later tick | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
+| A project picks its own coordinator model, different from the team router | The compaction still runs through the fold path | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | Summary request fails, is aborted by shutdown, or the fold path hangs | Compaction reported as a failure, no marker, retry after the backoff; a hung compaction is aborted at its deadline and stops blocking the sweep and `idle()` | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | The thread is archived during the compaction, or its active model changes between the decision and the run | Nothing partial is placed and the next tick re-decides from the current row; a turn that starts mid-compaction rebinds its own provider and summary model | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
 | Idle compaction and the idle memory flush on the same tick | The memory is flushed once, by the idle memory sweep; the compaction does not flush again | `apps/server/test/coordinator/idle-compact.test.ts` | this change |
@@ -156,4 +136,4 @@ prefix costs full price, so the compaction is worth running before it lapses.
 - Reviewer-Model: anthropic/claude-opus-5-5
 - Findings: 9 should-fix, 4 notes, 0 blocking. A user turn committing mid-summary would have placed a summary that never saw it; the idle rule treated a lapsed cache as warm and paid full input; the Proving tests were red on the parent only by a missing import; the memory flush ran twice on one tick; only the prefix request was bounded while the fold path could stall the sweep and `idle()`; the compaction mutated shared thread state; the pre-expiry rule lacked data; the newcomer scenario table and the missing edge rows. Fixed in one commit: stale-summary guard by newest entry, warm only while a known TTL lasts or a proven cache read, dynamic test imports so the integration rows run on the parent, no second flush during an idle compaction, a whole-compaction deadline with abort, ref/provider restore, the data and scenario table above, and the added edge rows.
 - Fix-check: PASS
-- Fix-check-Plan-SHA256: 2e17acded8b1e5497d5313c1ea9998741938e9eff3dfa7f6ef156243e3cab599
+- Fix-check-Plan-SHA256: fa7b89097d947d65e95cf2b8381a5b53f4cd2d72e07676b5ab40822697f729dc

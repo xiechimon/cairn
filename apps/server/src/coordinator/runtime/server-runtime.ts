@@ -26,8 +26,6 @@ import {
   coordinatorCompactionSettings,
   type MemoryFlush,
   type ModelRef,
-  summarizerOverContext,
-  type WarmSummary,
 } from './compaction.js';
 import { activeConversation, withRegisteredMailConversation } from './conversations.js';
 import {
@@ -38,12 +36,7 @@ import {
   taskFailure,
 } from './failure-report.js';
 import { generationTelemetryExtension } from './generation-telemetry.js';
-import {
-  type CompactionTrigger,
-  IDLE_COMPACT_TIMEOUT_MS,
-  summaryOutputBudget,
-  summaryPrefix,
-} from './idle-compact.js';
+import { type CompactionTrigger, IDLE_COMPACT_TIMEOUT_MS } from './idle-compact.js';
 import { createInputReceipts, type InputReceipts } from './input-receipts.js';
 import { replayCoordinatorInputs } from './input-replay.js';
 import type { MachineApi } from './machine-api.js';
@@ -125,12 +118,8 @@ interface ThreadState {
   volatile: VolatileContext;
   responsiveness: ResponsivenessTracker;
   summary: { ref: ModelRef | null };
-  /** Summaries computed from a live context, waiting for the compaction that places them. */
-  warmSummaries: Map<ConversationId, WarmSummary>;
   /** Compactions this runtime runs while nobody waits, which own the memory flush themselves. */
   idleCompacting: { count: number };
-  /** The last request each conversation sent, byte-identical to what the provider cached. */
-  lastRequests: Map<ConversationId, readonly Message[]>;
   syncConnectorTools: () => void;
 }
 
@@ -141,10 +130,6 @@ export interface IdleCompactionPlan {
   contextTokens: number;
   /** Timestamp of the usage row this plan was decided from. */
   usageCreatedAt: number;
-  /** Whether the summary model is the last turn's model, so its request reads that warm cache. */
-  warmCache: boolean;
-  /** The explicit cache mode the last turn used, absent when the provider caches on its own. */
-  cacheRetention?: 'short' | 'long';
 }
 
 export type IdleCompactionOutcome = 'compacted' | 'empty' | 'skipped' | 'failed';
@@ -152,7 +137,6 @@ export type IdleCompactionOutcome = 'compacted' | 'empty' | 'skipped' | 'failed'
 export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi) {
   const context = BACKGROUND_CONTEXT;
   let shuttingDown = false;
-  const shutdown = new AbortController();
   const settings = (models: CoordinatorModels) => () => ({
     steeringMode: 'all' as const,
     compaction: coordinatorCompactionSettings(
@@ -195,9 +179,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
     const volatile = createVolatileContext();
     const responsiveness = createResponsivenessTracker();
     const summary: ThreadState['summary'] = { ref: null };
-    const warmSummaries: ThreadState['warmSummaries'] = new Map();
     const idleCompacting: ThreadState['idleCompacting'] = { count: 0 };
-    const lastRequests: ThreadState['lastRequests'] = new Map();
     const registry = createRegistry();
     const memoryThread = isChiefMemoryThreadId(threadId);
     const buildToolsExtension = (connectorTools: RemoteToolDef[]) =>
@@ -284,11 +266,6 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         () => summary.ref,
         () => (idleCompacting.count > 0 ? null : (config.memoryFlush?.(threadId) ?? null)),
         threadId,
-        (conversationId) => {
-          const warm = warmSummaries.get(conversationId);
-          warmSummaries.delete(conversationId);
-          return warm ?? null;
-        },
         {
           ...(config.compactionState === undefined
             ? {}
@@ -304,9 +281,6 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         {
           mark: (name) => setup.mark(threadId, name),
           end: () => setup.end(threadId),
-        },
-        (conversationId, messages) => {
-          lastRequests.set(Number(conversationId) as ConversationId, messages);
         },
       ),
     ];
@@ -341,9 +315,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
       volatile,
       responsiveness,
       summary,
-      warmSummaries,
       idleCompacting,
-      lastRequests,
       inputs,
       syncConnectorTools,
     };
@@ -431,32 +403,8 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         const view = await conversation.context(context);
         const compactedAt = view.head?.model?.[0]?.timestamp;
         if (compactedAt !== undefined && compactedAt >= plan.usageCreatedAt) return 'skipped';
-        const model = state.models.models.getModel(ref.provider, ref.modelId);
-        const budget =
-          !plan.warmCache || model === undefined
-            ? null
-            : summaryOutputBudget(plan.contextTokens, model.contextWindow, model.maxTokens);
         const startedAt = Date.now();
         try {
-          if (budget !== null) {
-            const summary = await summarizerOverContext(
-              state.models.models,
-              ref,
-              {
-                ...scope,
-                stage,
-                timeoutMs: IDLE_COMPACT_TIMEOUT_MS,
-                maxTokens: budget,
-                signal: shutdown.signal,
-              },
-              plan.cacheRetention,
-            )(summaryPrefix(state.lastRequests.get(conversation.id), view.messages));
-            const newest = view.entries.at(-1);
-            state.warmSummaries.set(conversation.id, {
-              summary,
-              tail: newest === undefined ? null : String(newest.id),
-            });
-          }
           const taskId = await conversation.compact(undefined, context);
           abortCompaction = async () => {
             await harness.abortTask(taskId, context);
@@ -480,9 +428,6 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         } catch (error) {
           reportCompactionFailure(scope, stage, error, startedAt);
           return 'failed';
-        } finally {
-          state.warmSummaries.delete(conversation.id);
-          state.lastRequests.delete(conversation.id);
         }
       };
       const settle = work().catch((error: unknown): IdleCompactionOutcome => {
@@ -656,9 +601,14 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
     },
     close: async (): Promise<void> => {
       shuttingDown = true;
-      shutdown.abort();
       const results = await Promise.allSettled([...open.keys()].map(closeThread));
-      await Promise.allSettled([...compacting.values()]);
+      await Promise.race([
+        Promise.allSettled([...compacting.values()]),
+        new Promise<void>((resolve) => {
+          const grace = setTimeout(resolve, 2_000);
+          grace.unref();
+        }),
+      ]);
       const failures = results.flatMap((result) =>
         result.status === 'rejected' ? [result.reason] : [],
       );

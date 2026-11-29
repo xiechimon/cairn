@@ -4,7 +4,7 @@ import {
   observationAttributes,
   otelErrorMessage,
 } from '@cairn/shared';
-import { getSystemMessageText, type Message } from '@earendil-works/pi-ai';
+import { getSystemMessageText } from '@earendil-works/pi-ai';
 import { defineExtension, GenerationTask, hook } from '@earendil-works/pi-durable';
 import { emitCoordinatorTurnSpans } from '../../runtime-otel.js';
 import { modelResponseTiming } from './models.js';
@@ -12,7 +12,6 @@ import { modelResponseTiming } from './models.js';
 export function generationTelemetryExtension(
   turnFor: (conversationId: string) => Promise<{ threadId: string; stepId: string }>,
   setup: { mark(name: string): void; end(): void },
-  onRequest?: (conversationId: string, messages: readonly Message[]) => void,
 ) {
   const requests = new Map<string, Attributes>();
   return defineExtension({
@@ -26,9 +25,6 @@ export function generationTelemetryExtension(
         },
         beforeRequest: (request, api) => {
           setup.mark('request hooks');
-          try {
-            onRequest?.(String(api.conversationId), request.messages);
-          } catch {}
           try {
             if (requests.size >= 64) requests.delete(requests.keys().next().value ?? '');
             requests.set(

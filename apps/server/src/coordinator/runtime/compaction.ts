@@ -1,7 +1,6 @@
 import {
   COORDINATOR_COMPACT_AT,
   COORDINATOR_MEMORY_FLUSH_TRANSCRIPT_MAX_CHARS,
-  COORDINATOR_SUMMARY_CONTEXT_ASK,
   COORDINATOR_SUMMARY_MAX_CHARS,
   COORDINATOR_SUMMARY_PROMPT_HEAD,
   COORDINATOR_SUMMARY_TRANSCRIPT_MAX_CHARS,
@@ -19,7 +18,6 @@ import type { Models } from '@earendil-works/pi-ai/models';
 import {
   type CompactionSettings,
   CompactionTask,
-  type ConversationId,
   defineExtension,
   hook,
 } from '@earendil-works/pi-durable';
@@ -293,44 +291,6 @@ export function summarizerFor(
   };
 }
 
-/**
- * Summarize the conversation itself: the live model context followed by the instruction, so the
- * provider reads its prompt cache instead of a fresh transcript.
- */
-export function summarizerOverContext(
-  models: Pick<Models, 'getModel' | 'completeSimple'>,
-  ref: ModelRef | null,
-  scope: FailureScope & {
-    stage?: string;
-    timeoutMs?: number;
-    signal?: AbortSignal;
-    maxTokens?: number;
-  } = {},
-  cacheRetention?: 'short' | 'long',
-): (messages: readonly Message[]) => Promise<string> {
-  const { model, reasoning } = summaryModelOf(models, ref);
-  return async (messages) =>
-    completeSummary(
-      models,
-      model,
-      reasoning,
-      { messages: contextSummaryRequest(messages, Date.now()) },
-      scope,
-      cacheRetention,
-    );
-}
-
-export function contextSummaryRequest(messages: readonly Message[], now: number): Message[] {
-  return [
-    ...messages,
-    {
-      role: 'user',
-      content: [{ type: 'text', text: COORDINATOR_SUMMARY_CONTEXT_ASK }],
-      timestamp: now,
-    },
-  ];
-}
-
 function summaryModelOf(
   models: Pick<Models, 'getModel'>,
   ref: ModelRef | null,
@@ -406,12 +366,6 @@ async function completeSummary(
   }
 }
 
-export interface WarmSummary {
-  summary: string;
-  /** Newest entry of the context the summary was computed from, so a later entry makes it stale. */
-  tail: string | null;
-}
-
 export interface CompactionEvidence {
   threadId: string;
   firstKept: string;
@@ -459,7 +413,6 @@ export function coordinatorCompactionExtension(
   summaryModel: () => ModelRef | null,
   flush: () => MemoryFlush | null = () => null,
   threadId?: string,
-  pendingSummary: (conversationId: ConversationId) => WarmSummary | null = () => null,
   hooks: CompactionHooks = {},
 ) {
   const scope = threadId === undefined ? {} : { threadId };
@@ -491,18 +444,7 @@ export function coordinatorCompactionExtension(
               await api.memo(FLUSH_MEMO, true, context);
             }
             startAt = Date.now();
-            const warm = pendingSummary(api.conversationId);
-            let warmSummary: string | null = null;
-            if (warm !== null) {
-              const newest = (await api.entries({}, 1, undefined, context)).items[0];
-              const tail = newest === undefined ? null : String(newest.id);
-              if (tail === warm.tail) {
-                const trimmed = warm.summary.trim();
-                if (trimmed !== '') warmSummary = trimmed.slice(0, COORDINATOR_SUMMARY_MAX_CHARS);
-              }
-            }
-            const summary =
-              warmSummary ?? (await foldSummary(previous, summaryBatches(lines), summarize));
+            const summary = await foldSummary(previous, summaryBatches(lines), summarize);
             const stored = appendCompactionState(summary, readCompactionState(hooks.state, scope));
             const result = { summary: await api.memo(SUMMARY_MEMO, stored, context) };
             if (threadId !== undefined && compaction.messages.length > 0 && hooks.record) {
@@ -514,7 +456,7 @@ export function coordinatorCompactionExtension(
                 summaryChars: summary.length,
               });
             }
-            if (warmSummary === null) recordCompactionSuccess(scope, 'summary-fold', startAt);
+            recordCompactionSuccess(scope, 'summary-fold', startAt);
             return result;
           } catch (error) {
             reportCompactionFailure(scope, 'summary-fold', error, startAt);

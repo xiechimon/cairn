@@ -6,7 +6,6 @@ export const CACHE_EXPIRY_LEAD_MS = 180_000;
 /** Below this summarized history no automatic compaction is worth its summary request. */
 export const MIN_IDLE_COMPACT_TOKENS = 32_768;
 export const IDLE_COMPACT_TIMEOUT_MS = 3 * 60_000;
-const SUMMARY_ROOM_TOKENS = 16_384;
 
 export type CompactionTrigger = 'idle' | 'cache-expiry';
 
@@ -54,17 +53,6 @@ export function compareIdleCompactionPlans(
   return (a.lastAt ?? 0) - (b.lastAt ?? 0);
 }
 
-/**
- * The messages a warm summary replays: the last request the provider cached, byte for byte, and the
- * conversation view only when this process has no captured request (for example after a restart).
- */
-export function summaryPrefix<T>(
-  captured: readonly T[] | undefined,
-  view: readonly T[],
-): readonly T[] {
-  return captured ?? view;
-}
-
 /** A prompt cache belongs to one provider/model pair, so a summary elsewhere reads none of it. */
 export function reusesPromptCache(summaryModel: string, lastTurnModel: string): boolean {
   return summaryModel === lastTurnModel;
@@ -82,15 +70,4 @@ export function compactionTrigger(facts: IdleCompactFacts): CompactionTrigger | 
     if (left > 0 && left <= CACHE_EXPIRY_LEAD_MS) return 'cache-expiry';
   }
   return null;
-}
-
-/** The output budget of a summary of `tokens` prompt tokens on a model of `contextWindow`. */
-export function summaryOutputBudget(
-  tokens: number,
-  contextWindow: number,
-  maxTokens: number,
-): number | null {
-  const room = contextWindow - SUMMARY_ROOM_TOKENS - tokens;
-  if (room <= 0) return null;
-  return Math.max(1_024, Math.min(maxTokens > 0 ? maxTokens : room, room));
 }

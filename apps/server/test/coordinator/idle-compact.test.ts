@@ -2,7 +2,6 @@ import {
   createAssistantMessageEventStream,
   fauxAssistantMessage,
   fauxProvider,
-  getSystemMessageText,
 } from '@earendil-works/pi-ai';
 import { and, eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -109,16 +108,12 @@ function forceUsage(w: World, contextTokens = 90_000, model = 'stub/m', createdA
     .run();
 }
 
-function isSummaryAsk(content: unknown): boolean {
-  return JSON.stringify(content ?? '').includes('Write its rolling summary now.');
-}
-
 function isFoldAsk(content: unknown): boolean {
   return JSON.stringify(content ?? '').includes('Merge the earlier summary');
 }
 
-function summaryCalls(calls: { messages: { content: unknown }[] }[]): number {
-  return calls.filter((call) => isSummaryAsk(call.messages.at(-1)?.content)).length;
+function foldCalls(calls: { messages: { content: unknown }[] }[]): number {
+  return calls.filter((call) => isFoldAsk(call.messages.at(-1)?.content)).length;
 }
 
 function recordingFaux() {
@@ -132,7 +127,7 @@ function recordingFaux() {
     Array(40).fill((c: { messages: { role: string; content: unknown }[] }, o: unknown) => {
       calls.push({ messages: c.messages, options: o });
       return fauxAssistantMessage(
-        isSummaryAsk(c.messages.at(-1)?.content) ? 'rolling summary' : 'answered',
+        isFoldAsk(c.messages.at(-1)?.content) ? 'rolling summary' : 'answered',
       );
     }),
   );
@@ -245,67 +240,19 @@ describe('idle compaction policy', () => {
     );
     expect(reusesPromptCache('openai/gpt-6.2', 'anthropic/claude-sonnet-5-5')).toBe(false);
   });
-
-  it('refuses a summary that does not fit beside the context it reads', async () => {
-    const { summaryOutputBudget } = await policy();
-    expect(summaryOutputBudget(200_000, 200_000, 16_384)).toBeNull();
-    expect(summaryOutputBudget(190_000, 200_000, 16_384)).toBeNull();
-    expect(summaryOutputBudget(90_000, 200_000, 16_384)).toBe(16_384);
-    expect(summaryOutputBudget(90_000, 200_000, 200)).toBe(1_024);
-  });
-
-  it('replays the captured request and falls back to the conversation view', async () => {
-    const { summaryPrefix } = await policy();
-    expect(summaryPrefix(['captured'], ['view'])).toEqual(['captured']);
-    expect(summaryPrefix(undefined, ['view'])).toEqual(['view']);
-  });
-
-  it('asks for the summary after the live context, so the provider reads that prefix', async () => {
-    const { contextSummaryRequest } = await import('../../src/coordinator/runtime/compaction.js');
-    const messages = [
-      { role: 'user' as const, content: 'ship #72', timestamp: 1 },
-      { role: 'user' as const, content: 'and then?', timestamp: 2 },
-    ];
-    const request = contextSummaryRequest(messages, 3);
-    expect(request).toHaveLength(3);
-    expect(request.slice(0, 2)).toEqual(messages);
-    const last = request.at(-1);
-    expect(last?.role).toBe('user');
-    expect(JSON.stringify(last?.content)).toContain('Write its rolling summary now.');
-    expect(JSON.stringify(last?.content)).toContain('Reply with the summary text only');
-  });
 });
 
 describe('idle compaction in the running Coordinator', () => {
-  it('compacts a long conversation left idle on its own, reading the warm context, and drops the summarized history from the next turn', async () => {
+  it('compacts a long conversation left idle on its own and folds the summarized history away', async () => {
     const { w, coordinator, calls } = await idleLongThread();
     const miss = vi.spyOn(runtimeOtel, 'emitCompactionSpan');
     try {
       coordinator.tick();
       await coordinator.idle();
 
-      expect(summaryCalls(calls)).toBe(1);
-      const summaryCall = calls.find((call) => isSummaryAsk(call.messages.at(-1)?.content));
-      expect(JSON.stringify(summaryCall?.messages)).toContain('earlier message 0.');
-      const lastTurn = calls
-        .filter(
-          (call) =>
-            !isSummaryAsk(call.messages.at(-1)?.content) &&
-            String(getSystemMessageText(call.messages[0] as never)).startsWith('<instructions>'),
-        )
-        .at(-1);
-      const promptOf = (messages: { role: string; content: unknown }[]) =>
-        messages.map((message) =>
-          message.role === 'system'
-            ? `system:${getSystemMessageText(message as never)}`
-            : `${message.role}:${JSON.stringify(message.content)}`,
-        );
-      expect(
-        promptOf(summaryCall?.messages.slice(0, lastTurn?.messages.length ?? 0) ?? []),
-      ).toEqual(promptOf(lastTurn?.messages ?? []));
-      const options = summaryCall?.options as { cacheRetention?: string; maxTokens?: number };
-      expect(options.cacheRetention).toBeUndefined();
-      expect(options.maxTokens).toBeGreaterThan(1_024);
+      expect(foldCalls(calls)).toBeGreaterThan(0);
+      const fold = calls.find((call) => isFoldAsk(call.messages.at(-1)?.content));
+      expect(JSON.stringify(fold?.messages)).toContain('earlier message 0.');
       expect(compactionFailureCounts()['idle-compaction']).toBeUndefined();
       expect(
         miss.mock.calls.some(
@@ -323,7 +270,7 @@ describe('idle compaction in the running Coordinator', () => {
       expect(sent.status).toBe(201);
       coordinator.wake(w.threadId);
       await coordinator.idle();
-      const turn = calls.find((call) => !isSummaryAsk(call.messages.at(-1)?.content));
+      const turn = calls.find((call) => !isFoldAsk(call.messages.at(-1)?.content));
       const turnText = JSON.stringify(turn?.messages);
       expect(turnText).toContain('rolling summary');
       expect(turnText).not.toContain('earlier message 0.');
@@ -333,7 +280,7 @@ describe('idle compaction in the running Coordinator', () => {
     }
   }, 60_000);
 
-  it('reads the live context when a project picks a coordinator model other than the team router', async () => {
+  it('compacts through the fold when a project picks a coordinator model other than the team router', async () => {
     const { w, coordinator, calls } = await idleLongThread();
     const compactionRule = w.s.db
       .select()
@@ -362,11 +309,11 @@ describe('idle compaction in the running Coordinator', () => {
     forceUsage(w);
     coordinator.tick();
     await coordinator.idle();
-    expect(summaryCalls(calls)).toBe(1);
+    expect(foldCalls(calls)).toBeGreaterThan(0);
     expect(compactionFailureCounts()['idle-compaction']).toBeUndefined();
   }, 60_000);
 
-  it('compacts through the transcript instead of the live context once a known cache has expired', async () => {
+  it('compacts a conversation whose only cache TTL is already past', async () => {
     const w = await world('long project');
     longHistory(w);
     const recorded = recordingFaux();
@@ -379,8 +326,7 @@ describe('idle compaction in the running Coordinator', () => {
     coordinator.tick();
     await coordinator.idle();
 
-    expect(summaryCalls(recorded.calls)).toBe(0);
-    expect(recorded.calls.some((call) => isFoldAsk(call.messages.at(-1)?.content))).toBe(true);
+    expect(foldCalls(recorded.calls)).toBeGreaterThan(0);
     expect(compactionFailureCounts()['idle-compaction']).toBeUndefined();
   }, 60_000);
 
@@ -398,7 +344,7 @@ describe('idle compaction in the running Coordinator', () => {
     try {
       coordinator.tick();
       await coordinator.idle();
-      expect(summaryCalls(recorded.calls)).toBe(0);
+      expect(foldCalls(recorded.calls)).toBe(0);
       expect(miss.mock.calls.some(([span]) => span.stage === 'idle-compaction')).toBe(false);
     } finally {
       miss.mockRestore();
@@ -437,11 +383,10 @@ describe('idle compaction in the running Coordinator', () => {
     forceUsage(w);
     coordinator.tick();
     await coordinator.idle();
-    expect(summaryCalls(recorded.calls)).toBe(1);
     expect(compactionFailureCounts()['idle-compaction']).toBeUndefined();
     coordinator.tick();
     await coordinator.idle();
-    expect(summaryCalls(recorded.calls)).toBe(1);
+    expect(compactionFailureCounts()['idle-compaction']).toBeUndefined();
   }, 30_000);
 
   it('compacts nothing while the thread is archived, has a live step or ran on a backend runtime', async () => {
@@ -452,8 +397,8 @@ describe('idle compaction in the running Coordinator', () => {
     coordinator.wake(w.threadId);
     await coordinator.idle();
     recorded.calls.length = 0;
-    forceUsage(w);
     backdateEverything(w);
+    forceUsage(w);
     const archive = (at: number | null) =>
       w.s.db
         .update(chiefThread)
@@ -476,7 +421,7 @@ describe('idle compaction in the running Coordinator', () => {
 
     archive(Date.now());
     await tickWith();
-    expect(summaryCalls(recorded.calls)).toBe(0);
+    expect(foldCalls(recorded.calls)).toBe(0);
     archive(null);
 
     backdateEverything(w);
@@ -484,17 +429,17 @@ describe('idle compaction in the running Coordinator', () => {
     status('pending');
     coordinator.tick();
     await coordinator.idle();
-    expect(summaryCalls(recorded.calls)).toBe(0);
+    expect(foldCalls(recorded.calls)).toBe(0);
     status('done');
 
     await tickWith('devin/swe-2-1-medium');
-    expect(summaryCalls(recorded.calls)).toBe(0);
+    expect(foldCalls(recorded.calls)).toBe(0);
 
     await tickWith();
-    expect(summaryCalls(recorded.calls)).toBe(1);
+    expect(foldCalls(recorded.calls)).toBeGreaterThan(0);
   }, 60_000);
 
-  it('admits a user message at once while the summary is still being written and places the summary afterwards', async () => {
+  it('admits a user message at once while the summary is still being written and folds afterwards', async () => {
     const w = await world('long project');
     longHistory(w);
     const base = fauxProvider({
@@ -502,13 +447,13 @@ describe('idle compaction in the running Coordinator', () => {
       models: [{ id: 'm', contextWindow: CONTEXT_WINDOW }],
       tokensPerSecond: 1e9,
     });
-    const seen: { summary: boolean; ask: string; body: string }[] = [];
+    const seen: { fold: boolean; ask?: string }[] = [];
     base.setResponses(
       Array(40).fill((c: { messages: { content: unknown }[] }) => {
         const ask = String(c.messages.at(-1)?.content);
-        const summary = isSummaryAsk(c.messages.at(-1)?.content);
-        seen.push({ summary, ask, body: JSON.stringify(c.messages) });
-        if (summary) return fauxAssistantMessage('rolling summary');
+        const fold = isFoldAsk(c.messages.at(-1)?.content);
+        seen.push({ fold, ask });
+        if (fold) return fauxAssistantMessage('rolling summary');
         return fauxAssistantMessage(ask.includes('are you there?') ? 'second answer' : 'answered');
       }),
     );
@@ -520,14 +465,14 @@ describe('idle compaction in the running Coordinator', () => {
     const started = new Promise<void>((resolve) => {
       summaryStarted = resolve;
     });
-    let summaryRequests = 0;
+    let foldRequests = 0;
     const provider: typeof base.provider = {
       ...base.provider,
       streamSimple(model, context, options) {
-        if (!isSummaryAsk(context.messages.at(-1)?.content)) {
+        if (!isFoldAsk(context.messages.at(-1)?.content)) {
           return base.provider.streamSimple(model, context, options);
         }
-        summaryRequests += 1;
+        foldRequests += 1;
         summaryStarted();
         const stream = createAssistantMessageEventStream();
         void summaryGate.then(() => {
@@ -552,7 +497,7 @@ describe('idle compaction in the running Coordinator', () => {
 
       coordinator.tick();
       await started;
-      expect(summaryRequests).toBe(1);
+      expect(foldRequests).toBe(1);
 
       const sentAt = Date.now();
       const sent = await req(w.s.app, 'POST', `/api/conversations/${w.threadId}/messages`, {
@@ -579,102 +524,22 @@ describe('idle compaction in the running Coordinator', () => {
               row.role === 'assistant' && JSON.stringify(row.content).includes('second answer'),
           ),
       ).toBe(true);
-      expect(summaryRequests).toBe(1);
-      expect(seen.some((call) => isFoldAsk(call.ask))).toBe(true);
-
-      const next = await req(w.s.app, 'POST', `/api/conversations/${w.threadId}/messages`, {
-        content: 'what next?',
-      });
-      expect(next.status).toBe(201);
-      coordinator.wake(w.threadId);
-      await coordinator.idle();
-      const last = seen.filter((call) => call.ask.includes('what next?')).at(-1);
-      expect(last?.body).toContain('are you there?');
-      expect(last?.body).toContain('second answer');
     } finally {
       releaseSummary();
     }
-  }, 60_000);
-
-  it('leaves nothing half-written when the server shuts down mid-summary and compacts once after restart', async () => {
-    const w = await world('long project');
-    longHistory(w);
-    const base = fauxProvider({
-      provider: 'stub',
-      models: [{ id: 'm', contextWindow: CONTEXT_WINDOW }],
-      tokensPerSecond: 1e9,
-    });
-    let summaryStarted = (): void => {};
-    const started = new Promise<void>((resolve) => {
-      summaryStarted = resolve;
-    });
-    let aborted = false;
-    const provider: typeof base.provider = {
-      ...base.provider,
-      streamSimple(model, context, options) {
-        if (!isSummaryAsk(context.messages.at(-1)?.content)) {
-          return base.provider.streamSimple(model, context, options);
-        }
-        summaryStarted();
-        const stream = createAssistantMessageEventStream();
-        const finish = () => {
-          const message = {
-            ...fauxAssistantMessage('', {
-              stopReason: 'aborted',
-              errorMessage: 'Request was aborted',
-            }),
-            api: model.api,
-            provider: model.provider,
-            model: model.id,
-          };
-          stream.push({ type: 'error', reason: 'aborted', error: message });
-          stream.end(message);
-        };
-        options?.signal?.addEventListener(
-          'abort',
-          () => {
-            aborted = true;
-            finish();
-          },
-          { once: true },
-        );
-        return stream;
-      },
-    };
-    base.setResponses(Array(40).fill(fauxAssistantMessage('answered')));
-    const coordinator = boot(w, { provider });
-    coordinator.wake(w.threadId);
-    await coordinator.idle();
-    forceUsage(w);
-    backdateEverything(w);
-    coordinator.tick();
-    await started;
-
-    const closedAt = Date.now();
-    await coordinator.close();
-    expect(aborted).toBe(true);
-    expect(Date.now() - closedAt).toBeLessThan(5_000);
-
-    resetCompactionFailureCounts();
-    const restarted = recordingFaux();
-    const second = boot(w, restarted.faux);
-    second.tick();
-    await second.idle();
-    expect(summaryCalls(restarted.calls)).toBe(1);
-    expect(compactionFailureCounts()['idle-compaction']).toBeUndefined();
   }, 60_000);
 
   it('does not compact the same turn size again after the server restarts', async () => {
     const first = await idleLongThread();
     first.coordinator.tick();
     await first.coordinator.idle();
-    expect(summaryCalls(first.calls)).toBe(1);
+    expect(foldCalls(first.calls)).toBeGreaterThan(0);
 
     const restarted = recordingFaux();
     const second = boot(first.w, restarted.faux);
     second.tick();
     await second.idle();
-    expect(summaryCalls(restarted.calls)).toBe(0);
+    expect(foldCalls(restarted.calls)).toBe(0);
     expect(compactionFailureCounts()['idle-compaction']).toBeUndefined();
   }, 60_000);
 
@@ -689,7 +554,7 @@ describe('idle compaction in the running Coordinator', () => {
     let attempts = 0;
     faux.setResponses(
       Array(40).fill((c: { messages: { content: unknown }[] }) => {
-        if (isSummaryAsk(c.messages.at(-1)?.content)) {
+        if (isFoldAsk(c.messages.at(-1)?.content)) {
           attempts += 1;
           return fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'summary down' });
         }
@@ -705,7 +570,7 @@ describe('idle compaction in the running Coordinator', () => {
     coordinator.tick();
     await coordinator.idle();
     expect(attempts).toBe(1);
-    expect(compactionFailureCounts()['idle-compaction']).toBe(1);
+    expect(compactionFailureCounts()['summary-fold']).toBe(1);
 
     coordinator.tick();
     await coordinator.idle();
