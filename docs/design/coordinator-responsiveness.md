@@ -1,83 +1,36 @@
-# Coordinator first feedback comes from the request, not the model — plan, 2026-11-28
+# Coordinator first reply comes from the model, not from the request — plan, 2026-11-29
 
 ## User scenario
 
-Someone who installed Cairn today opens Home or a project channel, types a question, and presses Enter. Their own message appears at once; what they watch for next is whether the Coordinator heard them. Today the answer to that is "wait for the model": on a warm cache the first Coordinator text took 7.03 s on Claude Opus, 9.74 s on DeepSeek Flash and 23.30 s on a repeat interjection, said nothing at all across three Doubao Lite trials, and Devin's turn was still queued at 85 s. This change puts the first feedback in the request path instead: within about a second of admission the Coordinator writes one short line that names the user's own request in their own words ("I'll check "…"", "On it — "…"" for a task, "Got it — "…"" for a mid-work interjection) and then goes quiet until it has something real to say. That line quotes the user's own words only to name what is being worked on: it never asserts a result, never answers the request, and never appears for a bare greeting or thanks — nor when the model has already spoken first. It asks for no new account, payment, or key, and it is not a second model call: it costs no tokens. Nothing new is stored beyond one line in the thread the user is already looking at, written the way a mid-turn `notify_user` notice is written — one `chief_message` row, `role: 'system'`, inserted once under `ack-<messageId>` and published on `convHub` — but under its own `chief_ack` kind so the client draws it as the Coordinator's line; a reload shows the same line, and it is never replayed into the model's context. When the turn later fails, the failure notice still appears underneath that line; when the user stops the turn, the line stays as the record of what was being worked on.
+Someone opens a project channel, types a question and presses Enter. Their own message appears at once; what they watch for next is the Coordinator's first real words. On the Doubao DeepSeek route a fresh channel answered after 11–15 s, about 5 s of which passed before the ACP session was even open. The 2026-11-28 change (`d685b06e3`) filled that silence with one line derived from the user's own text (`我先核对「…」`). It was rejected: it parrots the request instead of answering it, and the user reads it as filler. This change removes that line end to end and shortens the real gap: the Coordinator's ACP session is reused while it is warm, and the system prompt is sent once per session instead of at the head of every user prompt. It asks for no new account, key or payment, stores nothing new, and changes no layout. Until the model speaks, the existing status row and progress notices are the only feedback; that is the honest state.
 
-## Why
+## What runs now
 
-The 2026-11-27 plan (`f53c60389`) shipped ack-first prompt wording, a generalised `notify_user`, and a responsiveness middleware. Its own target was warm `TTFR <= 3 s p50` and interjection `TTIR <= 5 s p50`. The gap measured on production afterwards (project-scoped browser probe, sandbox project only, `~/Pictures/cairn-review/followhand/` and the follow-up probe of 2026-11-28):
+1. **Admission and claim.** A composer message becomes one `chief` step and wakes the server and the runner. The step records `createdAt`, `claimedAt` and `finishedAt`; `claimedAt - createdAt` is claim latency. A cold connector hydration is the only known multi-second part of this step, and it runs once per process.
+2. **ACP session.** Doubao, Devin, Claude Code and Antigravity Coordinator turns run over ACP on the runner. A session-resumable adapter with `warmSessionIdleMs > 0` parks its process after a clean turn and the next turn reuses it when cwd, model, thinking level, policy, tool digest, MCP digest and credential key all match. A mismatch, a stray MCP call, a late notification or an unfinished tool at `end_turn` terminates the parked process instead. Antigravity was the first harness on this path; the warm pool is now shared by all four.
+3. **Prompt.** A new ACP session receives the combined system prompt at the head of its first prompt. A continuation (warm or `session/load`) receives only the user instruction, because the system prompt is already in that session's history. Coordinator turns set this one-shot rule; worker steps keep their old behaviour because their system prompt can carry new per-step metadata. A resume failure falls back to a new session, which sends the prompt again.
+4. **First text.** Assistant text deltas stream through `DeltaRelay` (leading flush for chief turns) to the server, which publishes them on `convHub`; the page appends them to the live text store on the next animation frame. A turn's `phase` log line records `prepareMs`, `openMs`, `promptChars`, `firstThinkingMs` and `firstTextMs`, so the next measurement separates our overhead from provider time instead of guessing.
+5. **No request-path line.** `apps/server/src/services/first-feedback.ts`, the `chief_ack` row kind, the web mapper branch and their tests are gone. A legacy `chief_ack` row already in a production thread renders nothing, and no new one is written. The prompt's acknowledgement wording is another lane's work and is not touched here.
 
-| Coordinator model | First acknowledge (lookup turn) | Interjection answered | Verdict |
-|---|---|---|---|
-| Claude Opus | 7.03 s | 1.85 s | Prompt wording cannot move model TTFT |
-| GPT (Terra) | 1.97 s (repeat lookup) | 2.99 s | Meets the target only when the model chooses to speak first |
-| DeepSeek Flash | 9.74 s | 23.30 s (repeat) | Misses both |
-| Doubao Lite | no reply in 3 trials (ACP rejected a history-only session after 3.39–5.91 s active) | — | The model lane never produced text |
-| Devin | 85.25 s / 87.71 s queued before failing; one probe merged with later input, first text 87.59 s incl. 76.11 s queue | — | Queue time alone exceeds the target |
+## Measured gap (production, 2026-11-29 before this change)
 
-The conclusion from the table is that the first writer of the user's screen is the model's first decision: an ack that exists only as prompt wording inherits model TTFT, tool-schema size, thinking budget, queue time and provider health. Two of the five families cannot produce any text on a normal turn, so no prompt or streaming change can meet the target there. Four candidate mechanisms were compared (research note §3, `docs/research/coordinator-responsiveness-2026-11-27.md`):
+Sandbox project `instant-first-reply-1795933`, Doubao `person-deepseek-v4-1-flash-261017`, default thinking, three turns on one channel, `agent-passage chat-latency`:
 
-- a `send_message`/`notify_user` tool the model calls first — still waits for the model's first decision and duplicates an existing channel; rejected.
-- a runtime ack generated by a *fast model* — buys a different provider's TTFT while adding a second call per message, a second quota and routing surface, and still fails when that call is slow or rejected; not chosen because the measured gap is structural, not model-specific, and nothing proved it meets the deadline.
-- streaming the first text round — kept, it is how real work output arrives; it cannot make absent output arrive.
-- splitting ack and work into two turns — with a tool-less first round it would break the shared prompt/tool prefix (the cache hit that keeps warm turns cheap) before the work round; rejected as the ack carrier.
+| turn | POST→step | step→runner claim | runner claim→session open | session open→first model text | first model text on screen |
+|---|---:|---:|---:|---:|---:|
+| 1 | 0.44 s | 4.0 s (cold connector hydration) | 5 s | 3.3 s | 12.5 s |
+| 2 | 0.28 s | 1.2 s | 5 s | 4.9 s | 11.1 s |
+| 3 | 0.43 s | 0.5 s | 5 s | 4.9 s | 15.2 s |
 
-What is left is the one carrier that does not depend on a model at all: the request path itself. That is this change. It removes the dead prompt rule it replaces, keeps streaming and the silence-guard middleware for real progress, and leaves greeting behaviour alone.
+The 5 s is process spawn + initialize + `session/load` on every turn. The block after it is provider prefill and thinking; a resumed session was also re-sent the whole Coordinator preamble before each user prompt, so that block carried a repeated multi-thousand-character prefix. Neither is fixed by prompt wording.
 
-## Scope
+## What stays provider-bound
 
-1. **`apps/server/src/services/first-feedback.ts` (new)**: a per-thread guard that, when armed, publishes one grounded first line if no assistant-visible text arrives within 1200 ms of admission. `firstFeedbackLine()` turns the user's text into that line in the user's script: a question (`？`/`?` or an interrogative word) takes the check line; any other request takes the working line; a message that arrives while the turn is already working takes the got-it line (both Chinese and English wording live in `first-feedback.ts`). The excerpt is the user's own words flattened to one line, ≤ 28 characters plus "…", with markdown, fences and attachment tokens removed. A message that is only a greeting, thanks or an emoji — measured by stripping courtesy words and punctuation and finding nothing left — is never armed. The guard keeps at most one pending ack per thread: a later message inside the same burst replaces the line and the admission time while keeping the earliest deadline, so one ack answers the burst and names its latest words. It never states a result, and it is armed only from the composer path, so an event, gate or mail turn never receives one.
-2. **Arm at composer admission (`apps/server/src/services/chief.ts`)**: `sendChiefMessageFromComposer` arms the guard for the message it just admitted, after it knows whether the message landed as a steer into a running turn (`steerChiefMessage(...).steered`), so an interjection gets the interjection line and a fresh request gets the request line. The publish closure writes one `chief_ack` row (`ack-<messageId>`, `role: 'system'`, `provenance: 'user'`, the thread's project) through `insertChiefMessageOnce` and pushes it on `convHub` — the same dedupe and delivery path a `notify_user` notice uses, under its own kind so the client renders it as the Coordinator's line — and relays nothing to IM. Before writing, it re-checks the thread for assistant text newer than the message and stays silent if there is any.
-3. **Settle on visible output (`apps/server/src/coordinator/runtime/turn.ts`, `apps/server/src/coordinator/runtime/server-runtime.ts`, `apps/server/src/services/chief-tools.ts`, `apps/server/src/services/chief-turns.ts`)**: the guard records the turn start and the start of every model response, taken from the live view's message timestamp rather than the submit, so deltas still flushing from an interrupted response keep the boundary they started under. A streamed text delta or stored assistant text row settles only a pending line admitted at or before that boundary, so a line for a message that arrives while an older answer is still streaming survives until a response that has actually seen the message produces text. A turn end settles the same way, so a message queued during the turn but not consumed by it keeps its line for its own turn. `notify_user` and `ask_user` settle any pending line because a visible row is in the thread now; withdrawing the message settles that message's line; closing the thread settles all of its lines.
-4. **Retire the prompt ack-first rule (`apps/server/src/services/chief.ts`)**: `COORDINATOR_SYSTEM_PROMPT`'s `<responsiveness>` section drops the rule that every tool-using turn must start with a model-written acknowledgement (the runtime now guarantees the first line, and a model ack after it would be the same sentence twice); it keeps the direct-answer rule, the interjection rule and the no-repeat-progress rule, and restores the model's own brief acknowledgement for tool-using turns unless the web chat already showed its receipt line for that message; this leaves IM and other non-composer surfaces with an acknowledgement and accepts that a web turn may occasionally show the runtime line and a short model line. Greeting turns never pass through the composer path and stay exactly as they are.
-5. **Latency verification**: on the production mini, per Coordinator model family, report three separate numbers before and after: the first visible line (`TTFR`, composer POST to any visible Coordinator text, which the runtime line meets), the model's first real text (the first visible text after that line, which shows what the provider still costs), and `TTIR` (interjection POST to the first visible text that names it). The table never merges the runtime line and the model's own text into one pass. Save the before/after table plus a screen recording of one lookup question and one interjection under `~/Pictures/cairn-review/coordinator-ack/`.
+Thinking tokens and the provider's own first-token latency are not ours to move. The after-change measurement reports them separately (thinking first, then text), and the p50 time-to-first-model-text per model is stated with the provider named. Do not add a fake typing indicator, a second fast-model call, or a lower thinking default to hide them; those are not fixes and are out of scope.
 
-## Edge cases
+## Previous work kept as reference
 
-| Edge case | What the user sees | Proving test | Slice/Status |
-|---|---|---|---|
-| Model produces its first text inside the deadline (warm GPT, direct question answer) | Only the model's own reply; no duplicate runtime line | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Model is slow, silent, queued or stuck (Claude/DeepSeek/Doubao/Devin from the table) | One line at ~1.2 s naming their request, then real text, progress or a failure notice when it comes | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Two or three messages typed in one burst before the deadline | One ack naming the latest message, at the earliest deadline; an older answer's text cannot clear it | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Interjection while a turn is running, after this turn's ack already fired | A second line naming the interjection, then the steered reply | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Interjection while the older answer is still streaming | The interjection line survives the older answer's remaining deltas and is settled only when a request that has seen it answers | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Message queued during a turn but not consumed by it | The earlier turn's end does not clear its line; its own turn delivers it | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Line fired, then the backend stays queued or silent for a long time | The line stays as the last visible text; the existing status row, progress notices and silence guard continue, and the failure or stop notice follows when it comes; no second line | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Bare greeting, thanks or emoji | Nothing extra; the model's own reply only | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Turn ends, fails or is stopped before the deadline | No ack after the answer, error or stop notice | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Assistant text already stored in the thread when the deadline lands (race between settle paths) | Nothing extra | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Long, multi-line or noisy message (fences, links, attachment tokens) | A single short quoted line in the user's script, ≤ 28 characters plus ellipsis | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Desktop notification and IM relay for the runtime line | No banner mid-turn, no IM message; IM still receives the turn's real outcome | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Reload or reopen the thread after the line landed | The same one line in the same place; an empty stored line renders nothing | `apps/web/test/chief-ack-row.test.ts` | this change |
-| Greeting turn of a new project channel | Unchanged single greeting bubble; the greeting step path never arms the guard | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Prompt-cache prefix and replay seeds | Unchanged: the ack row is `role: 'system'` and an unknown kind, so the seed skips it and it never reaches model context | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| User message from IM, MCP or an orchestration, which never passes through the composer | No runtime line; the model may still acknowledge on those surfaces, which the prompt allows | `apps/server/test/coordinator/first-feedback.test.ts` | this change |
-| Server restart before the deadline | The in-memory line is lost; the thread shows the user message and the next turn's output | `apps/server/test/coordinator/first-feedback.test.ts` | later: no restart harness in this change |
+- 2026-11-27 (`f53c60389`): ack-first prompt wording, generalised `notify_user`, responsiveness middleware.
+- 2026-11-28 (`d685b06e3`): the request-path line. Retired by this plan; its measurements remain above.
 
-## Out of scope
-
-- A second model call (a "fast model" acknowledgement lane), new keys, cross-provider routing or quota spend for first feedback.
-- A new `send_message` tool, or changing `notify_user`'s contract beyond settling the guard.
-- Changing greeting behaviour, the single-bubble opening, or the silence-guard middleware.
-- Aborting side-effecting tools mid-execution, or changing the steer/barge-in admission rules.
-- IM receipts (the delivered/read states of an IM message) — the IM surface already acknowledges delivery.
-
-## Previous work kept as reference (2026-11-27 scope, landed `f53c60389`)
-
-The 2026-11-27 scope (ack-first prompt contract, generalised `notify_user` with `toolCallId` dedupe, lower subagent default timeout, runtime responsiveness middleware, multi-bubble handoff integrity, synchronous Enter clear, and its own edge-case table) is landed on `main`. This change keeps the middleware, the `notify_user` contract, the handoff and composer work unchanged, and only retires the prompt ack-first rule because the runtime carrier replaces it. Its review record: Verdict PASS, Plan-SHA256 `889edcd93026971569ea71c4a86346a683ec450fb690d82326b5178256c30b4d`, Author-Model google/gemini-2.5-pro, Reviewer codex-plan-review, Reviewer-Model openai/gpt-6.1-sol, reviewed 2026-11-27.
-
-Research note for the mechanism comparison and measured numbers: `docs/research/coordinator-responsiveness-2026-11-27.md` §3 and §4.
-
-## Review
-
-- Verdict: CONCERNS
-- Plan-SHA256: 04e78bf52b46ba3dcf31e63b20f2ddfc214cf9f091e78477b9569a5a0a7e408f
-- Author-Model: doubao-work/desktop-main
-- Reviewer: pi-review plan, fresh context
-- Reviewer-Model: anthropic/claude-opus-5-5
-- Findings: 13 numbered — 9 should-fix (1-9), 4 note (10-13). Fixed in this change: per-request settle keeps a mid-stream interjection line and a queued message's line (1, 2); the prompt allows a model acknowledgement on IM and other non-composer surfaces (3); the plan covers a fired line followed by long silence (4); the verification reports the runtime line and the model's own first text separately (5); the excerpt wording no longer contradicts itself (6); real-path withdraw, turn-end, notify_user, ask_user and steered-interjection tests (7, 8); seed, greeting-path and IM rows with server tests (9); the review record (12). Notes addressed: English interrogative word boundaries (10), publish failures logged (13). Not changed: design comments share the composer path and quote their payload (11), and the regexes remain heuristic.
-- Fix-check: PASS
-- Fix-check-Plan-SHA256: caf2081370a10c635e9fcdaca751fe9c04087fd269bef5e26fb6448b7f823f08
-
-
+Research note for the mechanism comparison: `docs/research/coordinator-responsiveness-2026-11-27.md` §3 and §4.

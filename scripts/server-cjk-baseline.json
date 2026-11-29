@@ -506,12 +506,6 @@
     "const options = picked.map((row) => `${qualified(row)}（${row.providerLabel}）`).join('、');",
     "return row.modelName === row.modelId ? row.modelId : `${row.modelName}（${row.providerLabel}）`;"
   ],
-  "apps/server/src/services/first-feedback.ts": [
-    "/[?？]|吗|呢|什么|怎么|为什么|哪(?!怕)|谁|多少|几点|几时|如何|是否|是不是|有没有|能不能|可不可以|\\bwhy\\b|\\bhow\\b|\\bwhat\\b|\\bwhen\\b|\\bwhere\\b|\\bwhich\\b|\\bwho\\b|\\bcould you\\b|\\bcan you\\b|\\bdo you\\b|\\bdoes\\b|\\bis there\\b|\\bare there\\b/iu;",
-    "/^(?:你们好|你好|您好|在不在|在吗|在么|嗨|哈+|嘿嘿|呵呵|谢谢(?:你|您)?|多谢|谢了|感谢|辛苦(?:了|你|您)?|麻烦你了|好(?:的|滴|嘞|呀)?|行|可以|没问题|没事|嗯+|哦+|收到|明白了|知道了|okay|ok|hi|hello|hey|thanks|thank you|thx|sure|cool|nice|great|yes|no|yep|nope|right|👍|👌|🙏|😂)(?:$|[\\s\\p{P}\\p{Emoji_Presentation}])/iu;",
-    "if (source === 'steer') return `收到你这条：「${excerpt}」。`;",
-    "return ask ? `我先核对「${excerpt}」。` : `收到，我来处理「${excerpt}」。`;"
-  ],
   "apps/server/src/services/fs-pick.ts": [
     "'return \"PATH:\" & (POSIX path of (choose folder with prompt \"cairn · 选择项目文件夹\"))',"
   ],

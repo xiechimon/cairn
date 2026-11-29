@@ -92,7 +92,6 @@ import {
   isFavorite,
   resolveCatalogModel,
 } from './favorite-models.js';
-import { firstFeedback } from './first-feedback.js';
 import { isGithubRepoRef, PROJECT_FILES_MAX_LIMIT, readFile, readFiles } from './git.js';
 import { assertGithubConnectionCurrent } from './github-connection.js';
 import { executeGithubReadTool } from './github-reads.js';
@@ -1394,7 +1393,6 @@ export async function executeChiefTool(
         provenance,
         askedFor: [...(ctx.turnMessageIds ?? [])],
       });
-      firstFeedback.settle(ctx.threadId);
       if (!created) announceQuestion(questionDeps, ctx.threadId, requestId);
       return json({
         status: content.status,
@@ -1443,7 +1441,6 @@ export async function executeChiefTool(
         } satisfies ChiefNoticeContent),
         createdAt: nowMs(),
       };
-      firstFeedback.settle(ctx.threadId);
       const stored = insertChiefMessageOnce(db, notice);
       if (stored === null) {
         const existing = db.select().from(chiefMessage).where(eq(chiefMessage.id, noticeId)).get();

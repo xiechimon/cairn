@@ -10,16 +10,13 @@ import {
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type {
   Api,
-  Message,
   Model,
   ModelThinkingLevel,
   Provider,
   ProviderResponse,
 } from '@earendil-works/pi-ai';
-import type { ConversationId } from '@earendil-works/pi-durable';
 import { createRegistry, type Harness } from '@earendil-works/pi-durable';
 import type { BrowserOffer } from '../../services/coordinator-browser.js';
-import { firstFeedback } from '../../services/first-feedback.js';
 import {
   type CompactionEvidence,
   coordinatorCompactionExtension,
@@ -340,7 +337,6 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
     open.delete(threadId);
     lastUsed.delete(threadId);
     const shutdown = (async () => {
-      firstFeedback.settle(threadId);
       state.responsiveness.clear();
       const harness = await state.harness.catch(() => null);
       state.inputs?.stop();

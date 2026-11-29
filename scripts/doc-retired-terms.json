@@ -1,6 +1,12 @@
 {
   "terms": [
     {
+      "id": "request-path-first-line",
+      "pattern": "\\bfirst-feedback\\b|\\bfirstFeedback\\b|\\bchief_ack\\b|我先核对「",
+      "canary": "first-feedback.ts writes 我先核对「…」",
+      "reason": "the request-path line parroted the user's message and was retired on 2026-11-29; the first reply is the model's own text"
+    },
+    {
       "id": "plan-model-review",
       "pattern": "\\b(?:Reviewer-Model|Plan-SHA256)\\b|\\bVerdict:\\s*(?:PASS|CONCERNS|BLOCK|FAIL)\\b",
       "canary": "- Verdict: PASS\n- Plan-SHA256: <hash>",
