@@ -6,6 +6,12 @@
       "owner": "xiechimon",
       "expires": "2026-12-06",
       "reason": "PID file can be read while the child is still writing it (Unexpected end of JSON input); 2026-11-29 preflight, passed on retry. Owned by the daemon lane; remove after the read waits for a complete record."
+    },
+    {
+      "path": "apps/daemon/test/acp-deferred-tools.test.ts",
+      "owner": "xiechimon",
+      "expires": "2026-12-06",
+      "reason": "The fake ACP peer's slow-tool call races its own LIMIT_MS budget on a loaded shard, so the turn reports 'Execution could not be confirmed stopped' instead of the deferred-tool reply; 2026-11-29 preflight and a queue/try run, green on retry and locally. Owned by the daemon lane; remove after the fixture derives its budget from SLOW_MS."
     }
   ]
 }
