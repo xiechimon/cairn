@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { BRAND } from '../brand.js';
 import { epochMs, recordId } from './common.js';
 
-export const KEY_NAME_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
+export const KEY_NAME_PATTERN = /^(?!git-step-)[A-Za-z_][A-Za-z0-9._ -]{0,63}$/i;
 
 export const apiKeyRecordSchema = z.object({
   name: z.string().nullable(),

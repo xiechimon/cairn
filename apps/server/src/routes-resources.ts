@@ -41,6 +41,7 @@ import {
   testProviderBodySchema,
   updateScheduleBodySchema,
 } from '@cairn/shared';
+
 import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import type { AppContext } from './context.js';
@@ -134,6 +135,7 @@ import {
   patchDoubaoSubscription,
   verifyDoubaoSubscriptionConnection,
 } from './services/doubao-subscriptions.js';
+import { probeGuiSession } from './services/fs-pick.js';
 import {
   deleteGithubConnection,
   hasGithubConnection,
@@ -141,6 +143,7 @@ import {
   refreshingGithubFetch,
   teamGithubToken,
 } from './services/github-connection.js';
+
 import {
   cancelGithubConnectionDevice,
   type GithubConnectionDeviceDeps,
@@ -489,7 +492,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     return c.json(result);
   });
 
-  app.get('/api/capabilities', (c) => {
+  app.get('/api/capabilities', async (c) => {
     return c.json(
       capabilitiesResponseSchema.parse({
         thinkingLevels: THINKING_LEVELS,
@@ -497,6 +500,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
         githubDeviceInstallUrl: githubConnectionInstallUrl(
           githubAppOfDeps(ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp }),
         ),
+        nativeFolderPicker: await probeGuiSession(),
       }),
     );
   });
@@ -1416,6 +1420,25 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
     deleteGithubConnection({ db: ctx.db, box: ctx.secretBox }, teamId);
+    return c.body(null, 204);
+  });
+
+  app.post('/api/teams/:id/github/webhook', (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    const minted = mintGithubWebhook({ db: ctx.db }, teamId);
+    if (minted === null) throw notFound('github connection');
+    return c.json({
+      webhookUrl: `${requestOrigin(c)}/api/webhook/github/${minted.token}`,
+      token: minted.token,
+      masked: minted.masked,
+    });
+  });
+
+  app.delete('/api/teams/:id/github/webhook', (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    if (!revokeGithubWebhook({ db: ctx.db }, teamId)) throw notFound('github connection');
     return c.body(null, 204);
   });
 

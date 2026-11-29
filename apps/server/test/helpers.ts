@@ -99,6 +99,7 @@ export function bootServer(
     logger?: AppContext['logger'];
     oauthClient?: AppContext['oauthClient'];
     oauthFetch?: AppContext['oauthFetch'];
+    providerTestFetch?: AppContext['providerTestFetch'];
     providerTestTimeoutMs?: number;
     antigravityVerifyTimeoutMs?: number;
     tokenRotationTimeoutMs?: number;
@@ -219,6 +220,9 @@ export function bootServer(
       mcpOAuthState,
       oauthClient: opts.oauthClient ?? null,
       ...(opts.oauthFetch !== undefined ? { oauthFetch: opts.oauthFetch } : {}),
+      ...(opts.providerTestFetch !== undefined
+        ? { providerTestFetch: opts.providerTestFetch }
+        : {}),
       ...(opts.providerTestTimeoutMs === undefined
         ? {}
         : { providerTestTimeoutMs: opts.providerTestTimeoutMs }),

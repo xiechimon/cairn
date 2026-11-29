@@ -13,6 +13,7 @@ describe('GET /api/capabilities (capabilities read surface)', () => {
       thinkingLevels: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
       githubOAuth: false,
       githubDeviceInstallUrl: 'https://github.com/apps/cairnwright/installations/new',
+      nativeFolderPicker: expect.any(Boolean),
     });
   });
 

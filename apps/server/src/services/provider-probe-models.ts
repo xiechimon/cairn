@@ -37,15 +37,20 @@ export async function probeProviderModels(
     }
     return response;
   };
+  const normalizedKey =
+    typeof input.apiKey === 'string' && input.apiKey.trim() !== '' ? input.apiKey.trim() : null;
   const listed = await fetchUpstreamModels({
     fetch: recording,
     timeoutMs: deps.timeoutMs ?? 10_000,
-    baseUrl: input.baseUrl,
+    baseUrl: input.baseUrl.trim(),
     api: input.api,
     authHeader: input.authHeader ?? true,
-    apiKey: input.apiKey,
+    apiKey: normalizedKey,
   });
-  const detail = redactedUpstreamDetail(errorBody ?? '', [input.apiKey]);
+  const detail = redactedUpstreamDetail(
+    errorBody ?? '',
+    normalizedKey === null ? [] : [normalizedKey],
+  );
   if (listed.ok) return { status: 'ok', models: listed.models, detail };
   const known = presetModels(input.providerId);
   const listless =

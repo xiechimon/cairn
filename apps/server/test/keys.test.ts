@@ -162,6 +162,33 @@ describe('provider surface (r3 section 2 + 02 section 8)', () => {
     await expectErrorShape(await req(s.app, 'DELETE', teamPath(s, `/${created.id}`)), 404);
     await expectErrorShape(await req(s.app, 'GET', '/api/teams/nope/providers'), 404);
   });
+
+  test('POST /providers/probe-models lists models before saving including keyless gateways', async () => {
+    const s = bootServer({
+      providerTestFetch: async () =>
+        new Response(
+          JSON.stringify({
+            data: [{ id: 'qwen2.5-coder:7b', name: 'Qwen 2.5 Coder 7B' }, { id: 'llama3.3:70b' }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    });
+    const res = await req(s.app, 'POST', teamPath(s, '/probe-models'), {
+      providerId: 'local-ollama',
+      baseUrl: 'https://api.example.com/v1',
+      api: 'openai-completions',
+      apiKey: '',
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      status: 'ok',
+      models: [
+        { id: 'llama3.3:70b', name: 'llama3.3:70b' },
+        { id: 'qwen2.5-coder:7b', name: 'Qwen 2.5 Coder 7B' },
+      ],
+      detail: null,
+    });
+  });
 });
 
 describe('secret surface (team secrets, r2 section 6.3 + 02 section 8 write-only)', () => {
@@ -318,13 +345,24 @@ describe('apiKey surface (r3 section 6 observed display rules + 02 section 8 has
     await expectErrorShape(await req(s.app, 'GET', '/api/teams/nope/api-keys'), 404);
   });
 
-  test('POST needs a name shaped like MY_KEY; anything else is 400 and creates nothing', async () => {
+  test('POST accepts flexible human-readable key names while rejecting invalid or reserved prefixes', async () => {
     const s = bootServer();
     const access = { gitAccess: false, mcpAccess: false, toolGrants: { read: [], write: [] } };
-    for (const name of [undefined, null, '', 'laptop', 'My_Key', '1KEY', 'MY-KEY', 'MY KEY'])
+    for (const name of [
+      undefined,
+      null,
+      '',
+      '   ',
+      '1KEY',
+      '-key',
+      '.key',
+      'git-step-123',
+      'GIT-STEP-abc',
+      'bad/slash',
+    ])
       await expectErrorShape(await req(s.app, 'POST', teamPath(s), { ...access, name }), 400);
     expect(s.db.select().from(apiKeyTable).all()).toHaveLength(0);
-    for (const name of ['MY_KEY2', '_X'])
+    for (const name of ['MY_KEY2', '_X', 'laptop', 'My_Key', 'dogfood-test-key', 'CI Key 1.0'])
       expect((await req(s.app, 'POST', teamPath(s), { ...access, name })).status).toBe(201);
     await expectErrorShape(
       await req(s.app, 'POST', teamPath(s), { name: 'K', gitAccess: 'yes', toolGrants: {} }),

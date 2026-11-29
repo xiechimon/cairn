@@ -14,7 +14,7 @@ export function warnTeamsWithoutCoordinatorRule(db: Db, logger: CoordinatorLogge
       .get();
     if (rule?.modelId || defaultCoordinatorRule(db, id) !== null) continue;
     missing.push(id);
-    logger.error(
+    logger.warn(
       { teamId: id },
       'in-server Coordinator is on but this team has no coordinator routing rule with a model and no provider it can run on; chat is refused until one is set (PATCH /api/teams/:id/routing-rules/coordinator)',
     );

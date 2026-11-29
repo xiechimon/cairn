@@ -394,6 +394,7 @@ export const PROJECT_LOCAL_ERROR_REASONS = [
   'not_absolute',
   'protected_folder',
   'not_directory',
+  'cairn_dir',
 ] as const;
 export type LocalErrorReason = (typeof PROJECT_LOCAL_ERROR_REASONS)[number];
 
@@ -403,6 +404,7 @@ export const LOCAL_ERROR_REASON_COPY: LocalErrorReasonMap<string> = {
   not_absolute: '需要绝对路径',
   protected_folder: '不能选择根目录、主目录或桌面/文稿/下载等系统文件夹',
   not_directory: '路径不是文件夹',
+  cairn_dir: '不能选择 Cairn 自身的数据目录或其上下级目录',
 };
 
 export type LocalErrorBody = { error: string; reason?: LocalErrorReason };
