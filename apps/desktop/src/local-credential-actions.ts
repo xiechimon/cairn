@@ -31,6 +31,7 @@ export function desktopCredentialActions(
   ownerChannel: string,
   appData: string,
   workerPath?: string,
+  fetchImpl?: typeof fetch,
 ) {
   const request = async (
     teamId: string,
@@ -40,12 +41,13 @@ export function desktopCredentialActions(
     signal?: AbortSignal,
   ): Promise<unknown> => {
     const limit = AbortSignal.timeout(15_000);
-    const response = await fetch(`${origin}/api/teams/${teamId}/${path}`, {
+    const response = await (fetchImpl ?? fetch)(`${origin}/api/teams/${teamId}/${path}`, {
       method,
       redirect: 'error',
       signal: signal === undefined ? limit : AbortSignal.any([limit, signal]),
       headers: {
-        authorization: `Bearer ${owner}`,
+        origin: new URL(origin).origin,
+        ...(owner === '' ? {} : { authorization: `Bearer ${owner}` }),
         [OWNER_CHANNEL_HEADER]: ownerChannel,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },

@@ -39,7 +39,7 @@ export function createDesktopShellDescriptor({
       remoteServerUpdate: false,
       antigravitySignIn: true,
       hostSwitch: true,
-      localProviders: localMode,
+      localProviders: true,
       devinSignIn: localMode,
       localRunner: true,
       ownComputer: localMode && isMac,

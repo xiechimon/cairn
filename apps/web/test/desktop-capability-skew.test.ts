@@ -55,7 +55,7 @@ describe('desktop shell descriptor & capability negotiation', () => {
     ).toMatchObject({
       antigravitySignIn: true,
       localRunner: true,
-      localProviders: false,
+      localProviders: true,
       devinSignIn: false,
       ownComputer: false,
     });
@@ -140,6 +140,17 @@ describe('desktop shell descriptor & capability negotiation', () => {
     expect(devinCapabilityState()).toBe('hidden');
     expect(ownComputerCapabilityState()).toBe('hidden');
     expect(desktopCapabilityState('hostSwitch', true)).toBe('allowed');
+  });
+
+  it('offers local provider import when the desktop is connected to a remote server', () => {
+    const localProviders = { scan: vi.fn(), import: vi.fn() };
+    vi.stubGlobal('window', {
+      cairnDesktop: {
+        shell: createDesktopShellDescriptor({ shellVersion: '0.1.910', localMode: false, isMac: true }),
+        localProviders,
+      },
+    });
+    expect(localProviderBridge()).toBe(localProviders);
   });
 
   it('returns each bridge when shell descriptor allows it', () => {

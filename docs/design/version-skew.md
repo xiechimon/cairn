@@ -58,7 +58,7 @@ export interface DesktopShellDescriptor {
     remoteServerUpdate: boolean; // supports remote-version controller
     antigravitySignIn: boolean;  // supports antigravity.signIn in local & remote mode
     hostSwitch: boolean;         // supports desktop-host IPC
-    localProviders: boolean;     // local-only provider scan/import
+    localProviders: boolean;     // provider scan/import on the connected server, local or remote
   };
 }
 ```
