@@ -36,7 +36,16 @@ A lane verifies on GitHub before it enters the landing queue:
   via `--last-failed`, including Vitest, `node --test`, and non-baseline
   Playwright specs, then the secret scan, revert guard, CI's cheap checks,
   `pnpm lint`, touched-package `typecheck`, and `pnpm test:changed`), and
-  refuses to push if any fail. The secret scan runs first, after the trailer stamping has fixed the
+  refuses to push if any fail. Every stage runs even after an earlier one fails
+  (no stage reads another's output), so one pre-flight reports every failing
+  stage instead of one per run; only a dirty worktree stops before the first
+  stage. At the end it prints a summary with each failing stage's output tail
+  and the exact command to rerun just that stage, and exits `1` when the
+  failures are ordinary or `2` when a stage could not run (spawn error, missing
+  interpreter, or the 30-minute per-stage timeout, which kills the stage and
+  continues). Every test file named by a failing rerun step or by the
+  `test:changed` JSON report is written back to the last-failed cache. The
+  secret scan runs first, after the trailer stamping has fixed the
   SHAs: `scripts/ops/secret-scan.mjs` runs gitleaks, redacted, over the diffs
   and commit messages since `origin/main`, in a bare copy of the repository so
   local git configuration cannot hide text. It honours only committed
@@ -78,7 +87,10 @@ A lane verifies on GitHub before it enters the landing queue:
   leaves them to the `ci` run. Setting `CAIRN_PREFLIGHT_GATE_WRAPPER`
   (whitespace-split command prefix) combines that plan into a single
   `<wrapper...> sh -c "..."` call so hosts can offload the gate to a dedicated
-  test runner without hardcoding host-specific paths in the repository.
+  test runner without hardcoding host-specific paths in the repository. That
+  script runs every stage, streams output through `tee`, prints the same
+  summary with output tails and rerun commands, and exits `1`/`2`; it does not
+  stop at the first failure as an `&&` chain would.
 - `scripts/ops/preflight.mjs` admits at most two active (`queued` or
   `in_progress`) preflight `ci` runs and serializes local pushes on each machine
   in strict FIFO order through `withPreflightAdmission` (`PREFLIGHT_PUSH_POOL`,

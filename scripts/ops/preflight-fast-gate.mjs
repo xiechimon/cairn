@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { execFileSync, spawn as spawnChild, spawnSync } from 'node:child_process';
+import { execFileSync, spawn as spawnChild } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, posix, relative, resolve } from 'node:path';
@@ -16,6 +16,10 @@ const REVERT_GUARD_STEP = ['node', 'scripts/ops/revert-guard.mjs'];
 const CHEAP_CHECKS_FLAG = '--cheap-checks';
 const CHEAP_CHECKS_STEP = ['node', 'scripts/ops/preflight-fast-gate.mjs', CHEAP_CHECKS_FLAG];
 const COULD_NOT_RUN = 2;
+const STAGE_TIMEOUT_MS = 30 * 60_000;
+const OUTPUT_TAIL_BYTES = 16 * 1024;
+const OUTPUT_TAIL_LINES = 20;
+const ANSI_ESCAPE = new RegExp(`(?:${String.fromCharCode(27)}|\\^\\[)\\[[0-9;]*m`, 'g');
 const STATIC_REGRESSION_STEP = [
   'node',
   'scripts/regression-inversion-gate.mjs',
@@ -180,6 +184,109 @@ function runStep([command, ...args], { cwd, env }) {
     child.on('error', (error) => finish(null, error.message));
     child.on('close', (status) => finish(status));
   });
+}
+
+function stageResultFromSync(result) {
+  return {
+    status: result?.status ?? null,
+    signal: result?.signal ?? null,
+    error: result?.error ? String(result.error.message ?? result.error) : null,
+    output: typeof result?.output === 'string' ? result.output : '',
+    timedOut: false,
+  };
+}
+
+function collectStage(child, { timeoutMs, write, writeError }) {
+  return new Promise((done) => {
+    let output = '';
+    const keep = (text) => {
+      output = `${output}${text}`.slice(-OUTPUT_TAIL_BYTES);
+    };
+    child.stdout?.on('data', (chunk) => {
+      const text = chunk.toString();
+      keep(text);
+      write(text);
+    });
+    child.stderr?.on('data', (chunk) => {
+      const text = chunk.toString();
+      keep(text);
+      writeError(text);
+    });
+    let timedOut = false;
+    let timer = null;
+    let killTimer = null;
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        child.kill('SIGTERM');
+        killTimer = setTimeout(() => child.kill('SIGKILL'), 5_000);
+      }, timeoutMs);
+    }
+    const finish = (result) => {
+      if (timer) clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+      done({ ...result, output, timedOut });
+    };
+    child.on('error', (error) => finish({ status: null, signal: null, error: error.message }));
+    child.on('close', (status, signal) =>
+      finish({
+        status,
+        signal,
+        error: timedOut ? `timed out after ${Math.round(timeoutMs / 1000)}s` : null,
+      }),
+    );
+  });
+}
+
+async function runGateStage([command, ...args], { cwd, env, spawn, timeoutMs, write, writeError }) {
+  const child = spawn(command, args, {
+    cwd,
+    stdio: ['inherit', 'pipe', 'pipe'],
+    ...(env ? { env } : {}),
+  });
+  if (!child || typeof child.on !== 'function') return stageResultFromSync(child);
+  return collectStage(child, { timeoutMs, write, writeError });
+}
+
+async function waitForWrapper(child) {
+  if (!child || typeof child.on !== 'function') return stageResultFromSync(child);
+  return new Promise((done) => {
+    child.on('error', (error) =>
+      done({ status: null, signal: null, error: error.message, output: '', timedOut: false }),
+    );
+    child.on('close', (status, signal) =>
+      done({ status, signal, error: null, output: '', timedOut: false }),
+    );
+  });
+}
+
+function outputTail(text) {
+  const normalized = String(text ?? '')
+    .replace(ANSI_ESCAPE, '')
+    .replace(/\r\n/g, '\n')
+    .trimEnd();
+  if (!normalized) return '';
+  return normalized.split('\n').slice(-OUTPUT_TAIL_LINES).join('\n');
+}
+
+function stageFailureLabel({ status, error, timedOut }) {
+  if (status === null || status === COULD_NOT_RUN || timedOut) {
+    if (status === COULD_NOT_RUN) return 'COULD NOT RUN (exit 2)';
+    return `COULD NOT RUN (${error ?? (timedOut ? 'timed out' : 'no status')})`;
+  }
+  return `FAIL (exit ${status})`;
+}
+
+export function testFilesForStep([command, ...args]) {
+  const files = [];
+  if (command === 'node' && args[0] === '--test') files.push(...args.slice(1));
+  else if (command === 'pnpm' && args[0] === 'exec' && args[1] === 'vitest' && args[2] === 'run')
+    files.push(...args.slice(3));
+  else if (command === 'pnpm' && args.includes('playwright') && args.includes('test')) {
+    const at = args.indexOf('--reporter=list');
+    if (at >= 0) files.push(...args.slice(at + 1).map((file) => `apps/web/${file}`));
+  }
+  return files.filter((file) => TEST_FILE_PATTERN.test(file));
 }
 
 function selectChecks(cwd) {
@@ -435,8 +542,51 @@ function shellQuote(arg) {
   return `'${arg.replace(/'/g, "'\\''")}'`;
 }
 
-export function fastGateShellCommand(plan) {
-  return plan.map((step) => step.map(shellQuote).join(' ')).join(' && ');
+export function fastGateShellScript(plan) {
+  const lines = [
+    'set +e',
+    `tmp=$(mktemp -d "\${TMPDIR:-/tmp}/cairn-fast-gate.XXXXXX") || exit 2`,
+    'trap \'rm -rf "$tmp"\' EXIT',
+    'failed=0',
+    'hard=0',
+    'run() {',
+    '  n=$1',
+    '  display=$2',
+    '  shift 2',
+    '  printf \'%s\\n\' "$display" >"$tmp/$n.display"',
+    '  { "$@" 2>&1; printf \'%s\\n\' "$?" >"$tmp/$n.exit"; } | tee "$tmp/$n.log"',
+    '  code=$(cat "$tmp/$n.exit")',
+    '  if [ "$code" -ne 0 ]; then',
+    '    failed=$((failed + 1))',
+    '    printf \'%s %s\\n\' "$code" "$n" >>"$tmp/failures"',
+    '    if [ "$code" -ne 1 ]; then hard=1; fi',
+    '  fi',
+    '}',
+  ];
+  for (const [index, step] of plan.entries()) {
+    const display = step.map(shellQuote).join(' ');
+    lines.push(`run ${index + 1} ${shellQuote(display)} ${display}`);
+  }
+  lines.push(
+    'if [ "$failed" -ne 0 ]; then',
+    `  printf '[preflight-fast-gate] %s of ${plan.length} stages did not pass; nothing is pushed.\\n' "$failed"`,
+    '  while read -r code n; do',
+    '    display=$(cat "$tmp/$n.display")',
+    '    label=FAIL',
+    '    if [ "$code" -ne 1 ]; then label=\'COULD NOT RUN\'; fi',
+    '    printf \'[preflight-fast-gate]   %s (exit %s) %s\\n\' "$label" "$code" "$display"',
+    '    if [ -s "$tmp/$n.log" ]; then',
+    "      esc=$(printf '\\033')",
+    '      sed "s/$esc\\[[0-9;]*m//g" "$tmp/$n.log" | tail -n 20 | sed \'s/^/    /\'',
+    '    fi',
+    '    printf \'[preflight-fast-gate]     rerun: %s\\n\' "$display"',
+    '  done <"$tmp/failures"',
+    '  if [ "$hard" -eq 1 ]; then exit 2; fi',
+    '  exit 1',
+    'fi',
+    "printf '[preflight-fast-gate] PASS\\n'",
+  );
+  return lines.join('\n');
 }
 
 function git(args, cwd) {
@@ -456,16 +606,19 @@ export function exactTreeError(cwd) {
   return 'the worktree does not exactly match HEAD; commit or remove the uncommitted files so the gate tests the tree that preflight pushes';
 }
 
-export function runFastGate({
+export async function runFastGate({
   cwd,
   wrapper = process.env.CAIRN_PREFLIGHT_GATE_WRAPPER ?? '',
   env: gateEnv = process.env,
-  spawn = spawnSync,
+  spawn = spawnChild,
   log = console.log,
+  write = (text) => process.stdout.write(text),
+  writeError = (text) => process.stderr.write(text),
   checkTree = exactTreeError,
   listPaths = committedPaths,
   lastFailedTests,
   cachePath = lastFailedCachePath(cwd),
+  stageTimeoutMs = STAGE_TIMEOUT_MS,
 }) {
   const dirty = checkTree(cwd);
   if (dirty !== null) return { ok: false, error: dirty };
@@ -490,15 +643,16 @@ export function runFastGate({
   const wrapperTokens = parseGateWrapper(wrapper);
   if (wrapperTokens.length > 0) {
     const [wrapperCommand, ...wrapperArgs] = wrapperTokens;
-    const shellCommand = fastGateShellCommand(plan);
-    const args = [...wrapperArgs, 'sh', '-c', shellCommand];
-    log(`[preflight-fast-gate] ${wrapperCommand} ${args.join(' ')}`);
-    const result = spawn(wrapperCommand, args, { cwd, stdio: 'inherit' });
+    const args = [...wrapperArgs, 'sh', '-c', fastGateShellScript(plan)];
+    log(
+      `[preflight-fast-gate] ${wrapperCommand} ${wrapperArgs.join(' ')} sh -c <${plan.length} fast-gate stages>`,
+    );
+    const result = await waitForWrapper(spawn(wrapperCommand, args, { cwd, stdio: 'inherit' }));
     if (result.status !== 0) {
       return {
         ok: false,
         error: `${wrapperCommand} failed on the exact HEAD tree; fix it before preflight pushes`,
-        status: result.status ?? 1,
+        status: result.status ?? COULD_NOT_RUN,
       };
     }
     const dirtyAfter = checkTree(cwd);
@@ -506,41 +660,73 @@ export function runFastGate({
     return { ok: true, plan, wrapped: true };
   }
   const reportPath = cachePath ? `${cachePath}.report.json` : null;
-  for (const [command, ...args] of plan) {
-    log(`[preflight-fast-gate] ${command} ${args.join(' ')}`);
+  const failures = [];
+  for (const step of plan) {
+    const [command, ...args] = step;
+    const display = step.map(shellQuote).join(' ');
+    log(`[preflight-fast-gate] ${display}`);
     const isTestChanged = command === 'pnpm' && args[0] === 'test:changed' && reportPath !== null;
-    const env = isTestChanged
-      ? { ...process.env, CAIRN_TEST_CHANGED_JSON_OUT: reportPath }
-      : undefined;
     if (isTestChanged) {
       mkdirSync(dirname(reportPath), { recursive: true });
       rmSync(reportPath, { force: true });
     }
-    const result = spawn(
-      command,
-      args,
-      env ? { cwd, stdio: 'inherit', env } : { cwd, stdio: 'inherit' },
-    );
-    if (result.status !== 0) {
-      if (isTestChanged && cachePath && reportPath && existsSync(reportPath)) {
-        const failed = extractFailedTestFiles(reportPath, cwd);
-        rmSync(reportPath, { force: true });
-        if (failed.length > 0) {
-          writeFileSync(cachePath, JSON.stringify({ failedTests: failed }));
-        }
-      }
-      return {
-        ok: false,
-        error: `${command} ${args.join(' ')} failed on the exact HEAD tree; fix it before preflight pushes`,
-        status: result.status ?? 1,
-      };
-    }
-    if (isTestChanged && reportPath) rmSync(reportPath, { force: true });
+    const env = isTestChanged
+      ? { ...process.env, CAIRN_TEST_CHANGED_JSON_OUT: reportPath }
+      : undefined;
+    const result = await runGateStage(step, {
+      cwd,
+      env,
+      spawn,
+      timeoutMs: stageTimeoutMs,
+      write,
+      writeError,
+    });
+    if (result.status !== 0) failures.push({ step, display, isTestChanged, ...result });
   }
-  if (cachePath) rmSync(cachePath, { force: true });
+  const failedTestFiles = new Set();
+  for (const failure of failures) {
+    if (failure.isTestChanged && reportPath && existsSync(reportPath)) {
+      for (const file of extractFailedTestFiles(reportPath, cwd)) failedTestFiles.add(file);
+      continue;
+    }
+    for (const file of testFilesForStep(failure.step)) {
+      if (existsSync(resolve(cwd, file))) failedTestFiles.add(file);
+    }
+  }
+  if (reportPath) rmSync(reportPath, { force: true });
+  if (failures.length === 0) {
+    if (cachePath) rmSync(cachePath, { force: true });
+    const dirtyAfter = checkTree(cwd);
+    if (dirtyAfter !== null) return { ok: false, error: dirtyAfter };
+    return { ok: true, plan, wrapped: false };
+  }
+  if (cachePath && failedTestFiles.size > 0) {
+    writeFileSync(cachePath, JSON.stringify({ failedTests: [...failedTestFiles].sort() }));
+  }
+  log(
+    `[preflight-fast-gate] ${failures.length} of ${plan.length} stages did not pass; nothing is pushed.`,
+  );
+  for (const failure of failures) {
+    log(`[preflight-fast-gate]   ${stageFailureLabel(failure)} ${failure.display}`);
+    const tail = outputTail(failure.output);
+    if (tail) for (const line of tail.split('\n')) log(`[preflight-fast-gate]     ${line}`);
+    log(`[preflight-fast-gate]     rerun: ${failure.display}`);
+  }
   const dirtyAfter = checkTree(cwd);
-  if (dirtyAfter !== null) return { ok: false, error: dirtyAfter };
-  return { ok: true, plan, wrapped: false };
+  const dirtyNote = dirtyAfter ? ` ${dirtyAfter}` : '';
+  return {
+    ok: false,
+    error: `${failures.map((failure) => failure.display).join('; ')} failed on the exact HEAD tree; fix it before preflight pushes.${dirtyNote}`,
+    status: failures.some((failure) => failure.status !== 1) ? COULD_NOT_RUN : 1,
+    failures: failures.map(({ step, display, status, signal, error, timedOut }) => ({
+      step,
+      display,
+      status,
+      signal,
+      error,
+      timedOut,
+    })),
+  };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -548,7 +734,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (parsed.cheapChecks) {
     process.exitCode = await runCheapChecks({ cwd: process.cwd() });
   } else {
-    const result = runFastGate({
+    const result = await runFastGate({
       cwd: process.cwd(),
       lastFailedTests: parsed.lastFailedTests.length > 0 ? parsed.lastFailedTests : undefined,
     });

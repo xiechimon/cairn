@@ -10,7 +10,7 @@ import {
   exactTreeError,
   extractFailedTestFiles,
   fastGatePlan,
-  fastGateShellCommand,
+  fastGateShellScript,
   parseFastGateArgs,
   parseGateWrapper,
   readLastFailedTests,
@@ -100,9 +100,10 @@ test('exact tree and committed path helpers read only the committed candidate', 
   }
 });
 
-test('runFastGate stops before test:changed when a typecheck fails', () => {
+test('runFastGate keeps running after a typecheck fails and reports every failing stage', async () => {
   const calls = [];
-  const result = runFastGate({
+  const lines = [];
+  const result = await runFastGate({
     cwd: process.cwd(),
     wrapper: '',
     checkTree: () => null,
@@ -111,31 +112,143 @@ test('runFastGate stops before test:changed when a typecheck fails', () => {
       calls.push([command, ...args].join(' '));
       return { status: args.includes('typecheck') ? 1 : 0 };
     },
-    log: () => {},
+    log: (line) => lines.push(line),
   });
   assert.equal(result.ok, false);
   assert.match(result.error, /failed on the exact HEAD tree/);
   assert.ok(calls.some((call) => call.includes('typecheck')));
-  assert.ok(!calls.some((call) => call === 'pnpm test:changed'));
+  assert.ok(calls.includes('pnpm test:changed'));
+  assert.match(lines.join('\n'), /rerun: pnpm --filter @cairn\/web typecheck/);
 });
 
-test('CAIRN_PREFLIGHT_GATE_WRAPPER runs the full fast-gate plan in one sh -c call', () => {
+test('every failing fast-gate stage is reported in one run and later stages still run', async () => {
+  const calls = [];
+  const lines = [];
+  const result = await runFastGate({
+    cwd: '/wt',
+    wrapper: '',
+    checkTree: () => null,
+    listPaths: () => ['apps/web/src/App.tsx'],
+    cachePath: null,
+    spawn: (command, args) => {
+      const display = [command, ...args].join(' ');
+      calls.push(display);
+      return {
+        status: display === 'pnpm lint' || display === 'pnpm --filter @cairn/web typecheck' ? 1 : 0,
+      };
+    },
+    log: (line) => lines.push(line),
+  });
+  const output = lines.join('\n');
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 1);
+  assert.ok(calls.includes('pnpm lint'));
+  assert.ok(calls.includes('pnpm --filter @cairn/web typecheck'));
+  assert.ok(calls.includes('pnpm test:changed'), 'the stage after the second failure still ran');
+  assert.match(output, /pnpm lint/);
+  assert.match(output, /pnpm --filter @cairn\/web typecheck/);
+  assert.equal((output.match(/^\[preflight-fast-gate\] {5}rerun: /gm) ?? []).length, 2);
+});
+
+test('a stage that cannot run is reported separately from a failure and later stages still run', async () => {
+  const calls = [];
+  const lines = [];
+  const result = await runFastGate({
+    cwd: '/wt',
+    wrapper: '',
+    checkTree: () => null,
+    listPaths: () => ['apps/web/src/App.tsx'],
+    cachePath: null,
+    spawn: (command, args) => {
+      const display = [command, ...args].join(' ');
+      calls.push(display);
+      if (display === 'pnpm lint')
+        return { status: null, signal: 'SIGTERM', error: 'stage timed out' };
+      return { status: 0 };
+    },
+    log: (line) => lines.push(line),
+  });
+  const output = lines.join('\n');
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 2);
+  assert.match(output, /COULD NOT RUN \(stage timed out\) pnpm lint/);
+  assert.ok(calls.includes('pnpm test:changed'));
+});
+
+test('a failed rerun step and a failed test:changed both land in the last-failed cache', async () => {
+  const root = makeTestTempDir('preflight-fail-union-');
+  try {
+    mkdirSync(join(root, 'apps/web/test'), { recursive: true });
+    for (const file of ['a.test.ts', 'b.test.ts']) {
+      writeFileSync(join(root, 'apps/web/test', file), 'export {};\n');
+    }
+    const cachePath = join(root, 'cache.json');
+    writeFileSync(cachePath, JSON.stringify({ failedTests: ['apps/web/test/a.test.ts'] }));
+    const result = await runFastGate({
+      cwd: root,
+      wrapper: '',
+      checkTree: () => null,
+      listPaths: () => ['apps/web/src/App.tsx'],
+      cachePath,
+      spawn: (command, args, options) => {
+        const display = [command, ...args].join(' ');
+        if (display === 'pnpm exec vitest run apps/web/test/a.test.ts') return { status: 1 };
+        if (display === 'pnpm test:changed') {
+          writeFileSync(
+            options.env.CAIRN_TEST_CHANGED_JSON_OUT,
+            JSON.stringify({
+              testResults: [{ name: join(root, 'apps/web/test/b.test.ts'), status: 'failed' }],
+            }),
+          );
+          return { status: 1 };
+        }
+        return { status: 0 };
+      },
+      log: () => {},
+    });
+    assert.equal(result.ok, false);
+    assert.deepEqual(JSON.parse(readFileSync(cachePath, 'utf8')).failedTests, [
+      'apps/web/test/a.test.ts',
+      'apps/web/test/b.test.ts',
+    ]);
+  } finally {
+    releaseTestTempDir(root);
+  }
+});
+
+test('the wrapped gate runs every stage and reports every failure in one call', () => {
+  const plan = [
+    ['node', '-e', 'process.exit(1)'],
+    ['node', '-e', 'console.log("second stage ran"); process.exit(1)'],
+    ['node', '-e', 'console.log("third stage ran")'],
+  ];
+  assert.equal(typeof fastGate.fastGateShellScript, 'function');
+  const result = spawnSync('sh', ['-c', fastGate.fastGateShellScript(plan)], {
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /third stage ran/);
+  assert.equal((result.stdout.match(/FAIL \(exit 1\)/g) ?? []).length, 2);
+  assert.equal((result.stdout.match(/rerun: /g) ?? []).length, 2);
+});
+
+test('CAIRN_PREFLIGHT_GATE_WRAPPER runs every fast-gate stage in one sh -c call', async () => {
   assert.deepEqual(parseGateWrapper('  remote-runner   /tmp/wt --  '), [
     'remote-runner',
     '/tmp/wt',
     '--',
   ]);
-  assert.equal(
-    fastGateShellCommand([
-      ['pnpm', 'lint'],
-      ['pnpm', '--filter', '@cairn/web', 'typecheck'],
-      ['pnpm', 'test:changed'],
-    ]),
-    'pnpm lint && pnpm --filter @cairn/web typecheck && pnpm test:changed',
-  );
+  const script = fastGateShellScript([
+    ['pnpm', 'lint'],
+    ['pnpm', '--filter', '@cairn/web', 'typecheck'],
+    ['pnpm', 'test:changed'],
+  ]);
+  for (const command of ['pnpm lint', 'pnpm --filter @cairn/web typecheck', 'pnpm test:changed'])
+    assert.match(script, new RegExp(`run \\d+ '${command.replace(/[/@]/g, '\\$&')}'`));
+  assert.doesNotMatch(script, / && /);
 
   const calls = [];
-  const ok = runFastGate({
+  const ok = await runFastGate({
     cwd: '/wt',
     wrapper: 'remote-runner /wt --',
     checkTree: () => null,
@@ -149,19 +262,13 @@ test('CAIRN_PREFLIGHT_GATE_WRAPPER runs the full fast-gate plan in one sh -c cal
   assert.equal(ok.ok, true);
   assert.equal(ok.wrapped, true);
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0], {
-    command: 'remote-runner',
-    args: [
-      '/wt',
-      '--',
-      'sh',
-      '-c',
-      'node scripts/ops/secret-scan.mjs && node scripts/ops/revert-guard.mjs && node scripts/ops/preflight-fast-gate.mjs --cheap-checks && node scripts/regression-inversion-gate.mjs --mode static && pnpm lint && pnpm --filter @cairn/web typecheck && pnpm test:changed',
-    ],
-    options: { cwd: '/wt', stdio: 'inherit' },
-  });
+  assert.equal(calls[0].command, 'remote-runner');
+  assert.deepEqual(calls[0].args.slice(0, 4), ['/wt', '--', 'sh', '-c']);
+  assert.match(calls[0].args[4], /run 1 'node scripts\/ops\/secret-scan\.mjs'/);
+  assert.match(calls[0].args[4], /pnpm test:changed/);
+  assert.deepEqual(calls[0].options, { cwd: '/wt', stdio: 'inherit' });
 
-  const failed = runFastGate({
+  const failed = await runFastGate({
     cwd: '/wt',
     wrapper: 'remote-runner --',
     checkTree: () => null,
@@ -174,7 +281,7 @@ test('CAIRN_PREFLIGHT_GATE_WRAPPER runs the full fast-gate plan in one sh -c cal
   assert.match(failed.error, /remote-runner failed on the exact HEAD tree/);
 });
 
-test('fastGatePlan puts previously failed vitest files first and runFastGate clears cache on pass', () => {
+test('fastGatePlan puts previously failed vitest files first and runFastGate clears cache on pass', async () => {
   assert.deepEqual(fastGatePlan(['apps/web/src/App.tsx'], ['apps/web/test/remote-host.test.ts']), [
     SECRET_STEP,
     REVERT_GUARD_STEP,
@@ -200,7 +307,7 @@ test('fastGatePlan puts previously failed vitest files first and runFastGate cle
     assert.deepEqual(readLastFailedTests(cachePath, root), [testRel]);
 
     const calls = [];
-    const failFirst = runFastGate({
+    const failFirst = await runFastGate({
       cwd: root,
       wrapper: '',
       checkTree: () => null,
@@ -213,13 +320,14 @@ test('fastGatePlan puts previously failed vitest files first and runFastGate cle
       log: () => {},
     });
     assert.equal(failFirst.ok, false);
-    assert.deepEqual(calls, [
+    assert.deepEqual(calls.slice(0, 5), [
       SECRET_STEP.join(' '),
       REVERT_GUARD_STEP.join(' '),
       CHEAP_STEP.join(' '),
       'node scripts/regression-inversion-gate.mjs --mode static',
       `pnpm exec vitest run ${testRel}`,
     ]);
+    assert.ok(calls.includes('pnpm test:changed'));
     assert.equal(existsSync(cachePath), true);
 
     writeFileSync(
@@ -233,7 +341,7 @@ test('fastGatePlan puts previously failed vitest files first and runFastGate cle
     );
     assert.deepEqual(extractFailedTestFiles(reportPath, root), [testRel]);
 
-    const passed = runFastGate({
+    const passed = await runFastGate({
       cwd: root,
       wrapper: '',
       checkTree: () => null,
@@ -250,7 +358,7 @@ test('fastGatePlan puts previously failed vitest files first and runFastGate cle
   }
 });
 
-test('cached failures that this machine refuses to run together do not block the gate', () => {
+test('cached failures that this machine refuses to run together do not block the gate', async () => {
   const root = makeTestTempDir('preflight-cached-multi-');
   try {
     mkdirSync(join(root, 'apps/web/test'), { recursive: true });
@@ -259,7 +367,7 @@ test('cached failures that this machine refuses to run together do not block the
     const cachePath = join(root, 'cache.json');
     writeFileSync(cachePath, JSON.stringify({ failedTests }));
     const calls = [];
-    const result = runFastGate({
+    const result = await runFastGate({
       cwd: root,
       wrapper: '',
       env: {},
@@ -458,9 +566,9 @@ test('a check run through the retry script still runs in the local fast gate', (
   assert.deepEqual(selected(['docs/spec/a.md'], wrapped), ['scripts/brand-new-gate.mjs']);
 });
 
-test('runFastGate fails if the worktree becomes dirty while checks are running', () => {
+test('runFastGate fails if the worktree becomes dirty while checks are running', async () => {
   let dirty = false;
-  const result = runFastGate({
+  const result = await runFastGate({
     cwd: '/wt',
     wrapper: '',
     checkTree: () =>
@@ -478,7 +586,7 @@ test('runFastGate fails if the worktree becomes dirty while checks are running',
   assert.match(result.error, /does not exactly match HEAD/);
 });
 
-test('parseFastGateArgs and fastGatePlan partition failed vitest, node:test, and linux-only playwright steps and pass them through wrapper', () => {
+test('parseFastGateArgs and fastGatePlan partition failed vitest, node:test, and linux-only playwright steps and pass them through wrapper', async () => {
   assert.deepEqual(
     parseFastGateArgs([
       '--last-failed',
@@ -570,7 +678,7 @@ test('parseFastGateArgs and fastGatePlan partition failed vitest, node:test, and
     writeFileSync(join(root, 'apps/server/test/a.test.ts'), 'export {};\n');
     writeFileSync(join(root, 'apps/web/e2e/b.spec.ts'), 'export {};\n');
     const calls = [];
-    const wrapped = runFastGate({
+    const wrapped = await runFastGate({
       cwd: root,
       wrapper: 'remote-runner --',
       checkTree: () => null,
