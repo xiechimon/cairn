@@ -376,7 +376,7 @@ describe('ACP stdio host tools lifecycle', () => {
 
     const originalCreateTodo = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === 'create_todo');
     expect(originalCreateTodo).toBeDefined();
-    expect(bridge.systemPromptAppendix).toContain('## Cairn Tool Reference');
+    expect(bridge.systemPromptAppendix).toContain('## Tool Reference');
     expect(bridge.systemPromptAppendix).toContain('### create_todo');
     expect(bridge.systemPromptAppendix).toContain(originalCreateTodo?.description ?? '');
 

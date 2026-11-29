@@ -4,11 +4,11 @@
 
 | # | In scope | Out of scope | Files | Red test |
 |---|---|---|---|---|
-| 1 | Antigravity ACP sessions receive Cairn's instructions as a prefix of the first user prompt instead of `_meta.antigravity.systemPrompt.append`, so agy classifies the conversation as the default agent instead of a custom agent | UI copy or layout; version pinning; the model catalog; `--include-default-customizations`; other ACP harnesses; live quota measurement (deferred by the owner) | `apps/daemon/src/backend/acp.ts` | `apps/daemon/test/antigravity-acp.test.ts` |
+| 1 | Antigravity ACP sessions receive instructions through a per-step isolated `.gemini/GEMINI.md` runtime overlay instead of `_meta.antigravity.systemPrompt.append` or user-prompt prefixing, so `agy` classifies the conversation as the default agent instead of a custom agent | UI copy or layout; version pinning; the model catalog; live quota measurement (deferred by the owner) | `apps/daemon/src/backend/acp.ts`, `apps/daemon/src/runtime-overlay.ts` | `apps/daemon/test/antigravity-acp.test.ts` |
 
 ## User scenario
 
-Someone installing Cairn today connects an Antigravity subscription and runs a task on a Gemini model. Since agy 1.5.17 Google bills a conversation run by a custom agent at four times the quota rate of the default agent, and a session that carries an appended system prompt is created with `agentScript=true`, the same marker agy logs for `--agent` conversations. Cairn sends its brief through that append on every new Antigravity session, so the user burns four times the subscription quota for the same work. With this change the brief travels in the first user message, agy keeps `agentScript=false`, and the subscription is spent at the standard rate. Nothing changes in the UI, accounts, keys or stored data.
+Someone installing Cairn today connects an Antigravity subscription and runs a task on a Gemini model. Since agy 1.5.17 Google bills a conversation run by a custom agent at four times the quota rate of the default agent, and a session that carries an appended system prompt is created with `agentScript=true`, the same marker agy logs for `--agent` conversations. With the unified per-step runtime overlay (see `docs/design/unified-runtime-overlay.md`), guidance is materialized in `<overlay>/.gemini/GEMINI.md` without `--include-default-customizations=false` or custom-agent `_meta`, `agy` keeps `agentScript=false`, user prompts stay clean, and the subscription is spent at the standard rate. Nothing changes in the UI, accounts, keys or stored data.
 
 ## Edge cases
 

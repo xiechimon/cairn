@@ -25,10 +25,11 @@ async function collect(events: AsyncIterable<StepEvent>): Promise<StepEvent[]> {
   return result;
 }
 
-function backend(env: Record<string, string> = {}) {
+function backend(env: Record<string, string> = {}, onSpawn?: (env: NodeJS.ProcessEnv) => void) {
   return createGeminiBackend({
     executablePath: 'gemini',
-    spawnProcess: () => {
+    spawnProcess: (_command, _args, options) => {
+      onSpawn?.(options.env ?? {});
       const child = new ChildProcess();
       const stdin = new PassThrough();
       const stdout = new PassThrough();
@@ -309,9 +310,15 @@ test('ACP children keep host git and GitHub token variables', async () => {
 });
 
 test.each(['new', 'load', 'resume'])(
-  'Gemini %s delivers runtime guidance through the ACP prompt',
+  'Gemini %s delivers runtime guidance through the overlay and keeps the ACP prompt clean',
   async (mode) => {
-    const agent = backend({ ACP_RESUME: mode });
+    let overlayRules = '';
+    const agent = backend({ ACP_RESUME: mode }, (env) => {
+      const home = env.GEMINI_CLI_HOME;
+      if (home !== undefined) {
+        overlayRules = readFileSync(join(home, '.gemini', 'GEMINI.md'), 'utf8').trim();
+      }
+    });
     const sessionOpts = {
       ...opts,
       systemPrompt: 'Agent description\nMemory sentinel\nProject instructions',
@@ -321,8 +328,9 @@ test.each(['new', 'load', 'resume'])(
         ? await agent.createSession(sessionOpts)
         : await agent.continueSession('session-1', sessionOpts);
     const events = await collect(session.events);
+    expect(overlayRules).toBe(sessionOpts.systemPrompt);
     expect(events.filter((event) => event.type === 'text_delta')).toEqual([
-      { type: 'text_delta', text: `${sessionOpts.systemPrompt}\n\n${opts.prompt}` },
+      { type: 'text_delta', text: opts.prompt },
     ]);
     expect(events).toContainEqual({ type: 'done', usage: [] });
   },

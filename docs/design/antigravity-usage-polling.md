@@ -21,21 +21,21 @@ When someone installs Cairn and connects an Antigravity subscription in **Settin
 | Situation | What the user sees | What the system does | Wait & cost |
 |---|---|---|---|
 | Enabled OAuth or Host subscription with online runner | 4 quota windows (`Gemini · 5 小时`, `Gemini · 每周`, `Claude / GPT · 5 小时`, `Claude / GPT · 每周`) and tightest row badge | Server dispatches `antigravity.usage` over runner SSE, runner claims single-use payload, spawns `agy --output-format json -p "/usage"`, posts parsed windows, persists `quotaWindows` | ~5–7s on probe; 0 tokens |
-| API-key Antigravity subscription | 24h run count only (`用量`), no quota bars | `refreshAntigravityQuota` / `pollAllAntigravityQuotas` skips API-key rows without dispatching a probe | 0ms, 0 cost |
+| API-key Antigravity subscription | 24h run count only (`用量`), no quota bars | `refreshAntigravityQuota` skips API-key rows without dispatching a probe | 0ms, 0 cost |
 | Fresh windows already stored (`observedAt` < 5m old, `force` false) | Existing quota bars immediately | Returns DB-cached windows without dispatching to runner | < 5ms |
 | Repeated refresh within 60s cooldown (`force` false) | Same quota bars | Deduplicates concurrent calls via in-flight promise or returns cached list within 60s window | < 5ms |
 | Host-login subscription with bound runner offline or missing local login | Previously cached non-expired windows (or none if never probed) | Skips or fails with `not-found`/`auth`; does not clear prior valid windows | 0ms if offline; ~5s if `agy` rejects auth |
 | OAuth credential expired or revoked | Previously cached non-expired windows | Daemon exits with `failure: 'auth'`, deletes temp profile in `finally`, server leaves `quotaWindows` unchanged | <= 25s, 0 tokens |
 | `agy -p "/usage"` hangs or exits non-zero | Previously cached non-expired windows | Daemon aborts/kills child process group at 25s timeout, deletes temp profile, reports `timeout`/`upstream` | <= 25s |
 | Stored window whose `resetsAt <= now` | Expired window hidden on next read | `listAntigravitySubscriptions` filters out expired windows (`resetsAt !== null && resetsAt <= now`) | 0ms |
-| Background periodic polling | Fresh quota stays visible even without opening Providers | Server runs `pollAllAntigravityQuotas` ~15s after boot and every 5 minutes (`ANTIGRAVITY_QUOTA_POLL_MS`) | Background, 0 tokens |
+| On-demand refresh only | Quota updates when the user opens Providers or clicks refresh without background timers | Server runs `refreshAntigravityQuota` only on explicit API requests (no boot or 5-minute background timers) | On demand, 0 tokens |
 
 ## State Transitions
 
 Per-subscription quota state transitions:
 
 ```text
-idle ──(refresh / background poll)──▶ probing ──(ok: windows parsed)──▶ fresh (observedAt = now, < 5m)
+idle ──(user-initiated refresh)──▶ probing ──(ok: windows parsed)──▶ fresh (observedAt = now, < 5m)
   ▲                                      │                                   │
   │                                      └──(failed / timeout / offline)──▶ failed (preserve prior quotaWindows)
   │                                                                          │

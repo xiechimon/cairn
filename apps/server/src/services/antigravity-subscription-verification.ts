@@ -32,7 +32,7 @@ const DEFAULT_PROFILE_ROOT = join(homedir(), '.cairn', 'server');
 export const ANTIGRAVITY_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 const FORWARDED_ENV = [...ACP_PROBE_FORWARDED_ENV, 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS'];
 const AUTH_FAILURE =
-  /authentication|401|invalid|expired|login|unauthorized|forbidden|auth method|api key/i;
+  /authentication|authenticate|401|invalid|expired|login|unauthorized|forbidden|auth method|api key/i;
 
 function childEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { HOME: homedir(), AGY_CLI_DISABLE_AUTO_UPDATE: '1' };

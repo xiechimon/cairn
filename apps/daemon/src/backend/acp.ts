@@ -59,6 +59,11 @@ import { readJsonObject, writeJsonObject } from '../agent-config.js';
 import { stepCredentialRedactor } from '../credential-output.js';
 import { daemonText } from '../machine-locale.js';
 import { STEP_TREE_ENV } from '../process-tree.js';
+import {
+  type OverlayRuntimeId,
+  prepareRuntimeOverlay,
+  type RuntimeOverlay,
+} from '../runtime-overlay.js';
 import { DAEMON_VERSION } from '../version.js';
 import {
   type AcpToolCall,
@@ -80,7 +85,6 @@ import {
   openAcpTools,
 } from './acp-tools.js';
 import { installAntigravityTurnHooks } from './antigravity-hooks.js';
-
 import {
   FAILED_SPAWN,
   isMcpStartupFailure,
@@ -92,8 +96,7 @@ import {
 import { isLearnedNoVision, rememberNoVision } from './image-support.js';
 import { connectFailedLine, stdioMcpUnreachableReason } from './mcp-config.js';
 import { runtimeChildEnv } from './otel.js';
-
-import { appendSkillsCatalog, composeSkillsSection } from './skills.js';
+import { appendSkillsCatalog, collectOverlaySkillEntries, composeSkillsSection } from './skills.js';
 
 const spawnedProcessGroups = new Set<number>();
 
@@ -961,6 +964,7 @@ interface WarmAcpEntry {
   authKey: string;
   toolDigest: string;
   externalMcpDigest: string;
+  guidanceDigest: string;
   imageCapability: boolean;
   connection: ReturnType<ReturnType<typeof client>['connect']>;
   hostTools: AcpStdioBridge | null;
@@ -1122,6 +1126,7 @@ class AcpBackend implements AgentBackend {
     authKey: string,
     toolDigest: string,
     externalMcpDigest: string,
+    guidanceDigest: string,
   ): WarmAcpEntry | null {
     const entry = this.warmPool.get(resumeId);
     if (entry === undefined) return null;
@@ -1142,7 +1147,8 @@ class AcpBackend implements AgentBackend {
       entry.thinkingLevel === (opts.thinkingLevel ?? null) &&
       entry.authKey === authKey &&
       entry.toolDigest === toolDigest &&
-      entry.externalMcpDigest === externalMcpDigest;
+      entry.externalMcpDigest === externalMcpDigest &&
+      entry.guidanceDigest === guidanceDigest;
     if (!compatible) {
       entry.terminate();
       return null;
@@ -1214,6 +1220,12 @@ class AcpBackend implements AgentBackend {
       (!adapter || adapter.allowHostMcp === true) && (!isRestricted || opts.hostMcp === true);
     const externalMcpDigest =
       externalMcpAllowed && (opts.mcpServers?.length ?? 0) > 0 ? digestValue(opts.mcpServers) : '';
+    const guidanceDigest = digestValue([
+      opts.systemPrompt ?? '',
+      opts.skillsAllowlist ?? null,
+      opts.injectedSkills ?? null,
+      opts.teamSkillsDir ?? null,
+    ]);
 
     const validated = validateGeminiSession({
       cwd: opts.cwd,
@@ -1242,6 +1254,7 @@ class AcpBackend implements AgentBackend {
           authKey,
           toolDigest,
           externalMcpDigest,
+          guidanceDigest,
         );
         if (warm !== null) {
           if ((opts.promptImages?.length ?? 0) > 0 && !warm.imageCapability) {
@@ -1323,6 +1336,10 @@ class AcpBackend implements AgentBackend {
         }
       }
       const hostTools = await openAcpTools(opts, acpToolOptions);
+      const combinedSystemPrompt =
+        opts.systemPrompt && hostTools?.systemPromptAppendix
+          ? `${opts.systemPrompt}\n\n${hostTools.systemPromptAppendix}`
+          : (opts.systemPrompt ?? hostTools?.systemPromptAppendix);
       const hostToolNames =
         hostTools?.toolNames ??
         [...(opts.remoteTools ?? []), ...(opts.localTools ?? [])].map((tool) => tool.name);
@@ -1367,20 +1384,15 @@ class AcpBackend implements AgentBackend {
       const releaseRuntime = adapter?.acquireRuntime?.();
       let cleanupHooks: (() => void) | undefined;
       let warmTemp: ReturnType<typeof createTempEnvironment> | undefined;
+      let overlay: RuntimeOverlay | undefined;
       let child: ReturnType<NonNullable<GeminiBackendOptions['spawnProcess']>>;
       try {
-        const rawArgs =
+        const args =
           resolvedLaunch !== null
             ? [...resolvedLaunch.args]
             : adapter
               ? [...(adapter.args ?? [])]
               : [...(this.options.executableArgs ?? ['--acp'])];
-        const args =
-          adapter?.harness === 'antigravity' &&
-          rawArgs.includes('acp') &&
-          !rawArgs.some((arg) => arg.startsWith('--include-default-customizations'))
-            ? [...rawArgs, '--include-default-customizations=false']
-            : rawArgs;
         const sessionEnv: NodeJS.ProcessEnv = { ...opts.env };
         if (registerWarm) {
           delete sessionEnv[STEP_TREE_ENV];
@@ -1405,6 +1417,48 @@ class AcpBackend implements AgentBackend {
           syncAntigravityToolPermission(sessionEnv.HOME, policy);
           cleanupHooks = installAntigravityTurnHooks(opts.cwd, policy);
         }
+        const overlayRuntime: OverlayRuntimeId = !adapter ? 'gemini' : adapter.harness;
+        const skillsCfg = this.options.skills ?? adapter?.skills;
+        const overlaySkills = collectOverlaySkillEntries(skillsCfg, {
+          ...(opts.skillsAllowlist !== undefined ? { skillsAllowlist: opts.skillsAllowlist } : {}),
+          ...(opts.injectedSkills !== undefined ? { injectedSkills: opts.injectedSkills } : {}),
+          ...(opts.teamSkillsDir !== undefined ? { teamSkillsDir: opts.teamSkillsDir } : {}),
+        });
+        const rawBaseHome = !adapter
+          ? sessionEnv.GEMINI_CLI_HOME
+          : adapter.harness === 'claude-code'
+            ? sessionEnv.CLAUDE_CONFIG_DIR
+            : sessionEnv.HOME;
+        const persistToBaseHome =
+          rawBaseHome !== undefined &&
+          resolve(rawBaseHome) !== resolve(homedir()) &&
+          resolve(rawBaseHome) !== resolve(join(homedir(), '.claude'));
+        overlay = prepareRuntimeOverlay({
+          runtime: overlayRuntime,
+          ...(rawBaseHome !== undefined ? { baseHome: rawBaseHome } : {}),
+          persistToBaseHome,
+          guidance: combinedSystemPrompt,
+          skills: overlaySkills,
+          ...(adapter?.harness === 'claude-code' && isRestricted
+            ? { excludeBaseEntries: ['settings.json', 'settings.local.json', '.mcp.json'] }
+            : {}),
+          env: sessionEnv,
+        });
+        if (!adapter) {
+          sessionEnv.GEMINI_CLI_HOME = overlay.home;
+        } else if (adapter.harness === 'claude-code') {
+          sessionEnv.CLAUDE_CONFIG_DIR = overlay.home;
+        } else if (adapter.harness === 'antigravity') {
+          sessionEnv.HOME = overlay.home;
+          if (sessionEnv.GEMINI_CLI_HOME !== undefined) {
+            sessionEnv.GEMINI_CLI_HOME = overlay.home;
+          }
+          if (sessionEnv.GEMINI_HOME !== undefined) {
+            sessionEnv.GEMINI_HOME = join(overlay.home, '.gemini');
+          }
+        } else {
+          sessionEnv.HOME = overlay.home;
+        }
         const env = runtimeChildEnv(sessionEnv);
         child = spawnProcess(command, args, {
           cwd: opts.cwd,
@@ -1414,6 +1468,7 @@ class AcpBackend implements AgentBackend {
         });
       } catch (error) {
         cleanupHooks?.();
+        overlay?.cleanup();
         warmTemp?.cleanup();
         releaseProfile?.();
         releaseRuntime?.();
@@ -1612,6 +1667,9 @@ class AcpBackend implements AgentBackend {
           cleanupHooks?.();
         } catch {}
         try {
+          overlay?.cleanup();
+        } catch {}
+        try {
           warmTemp?.cleanup();
         } catch {}
         try {
@@ -1667,6 +1725,7 @@ class AcpBackend implements AgentBackend {
         if (cleanedUp) return;
         cleanedUp = true;
         cleanupHooks?.();
+        overlay?.cleanup();
         warmTemp?.cleanup();
         releaseProfile?.();
         releaseRuntime?.();
@@ -1705,6 +1764,7 @@ class AcpBackend implements AgentBackend {
           authKey,
           toolDigest,
           externalMcpDigest,
+          guidanceDigest,
           imageCapability: false,
           connection,
           hostTools,
@@ -1841,10 +1901,6 @@ class AcpBackend implements AgentBackend {
           }
         }
         attemptedExternalSlugs.splice(0, attemptedExternalSlugs.length, ...activeExternalSlugs);
-        const combinedSystemPrompt =
-          opts.systemPrompt && hostTools?.systemPromptAppendix
-            ? `${opts.systemPrompt}\n\n${hostTools.systemPromptAppendix}`
-            : (opts.systemPrompt ?? hostTools?.systemPromptAppendix);
         const sessionMeta =
           adapter?.harness === 'claude-code' ? claudeAcpSessionMeta(policy) : undefined;
         const openSessionRequest = async (
@@ -2061,13 +2117,7 @@ class AcpBackend implements AgentBackend {
             }
           }
         }
-        const sessionPrompt =
-          (adapter?.harness !== 'antigravity' || resumeId === undefined) &&
-          combinedSystemPrompt !== undefined &&
-          validated.prompt !== undefined &&
-          !(opts.systemPromptOnNewSession === true && resumeId !== undefined)
-            ? `${combinedSystemPrompt}\n\n${validated.prompt}`
-            : validated.prompt;
+        const sessionPrompt = validated.prompt;
         const onSessionFinish = warmEntry
           ? (keepWarm: boolean) => {
               if (keepWarm && !this.closed && warmEntry.state === 'active') {

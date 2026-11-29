@@ -28,12 +28,17 @@ function writeAcpMock(dir: string, logFile: string): string {
     agent,
     [
       '#!/usr/bin/env node',
-      "import { appendFileSync } from 'node:fs';",
+      "import { appendFileSync, existsSync, readFileSync } from 'node:fs';",
+      "import { join } from 'node:path';",
       "import { createInterface } from 'node:readline';",
       `const logFile = ${JSON.stringify(logFile)};`,
       'const record = (ev) => appendFileSync(logFile, JSON.stringify({ pid: process.pid, ...ev }) + "\\n");',
       'const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");',
-      'record({ kind: "spawn" });',
+      'const agentsRulesFile = join(process.env.HOME ?? "", ".agents", "AGENTS.md");',
+      'record({',
+      '  kind: "spawn",',
+      '  agentsRules: existsSync(agentsRulesFile) ? readFileSync(agentsRulesFile, "utf8") : null,',
+      '});',
       'let activeSid = "acp-" + String(process.pid);',
       'const configOptions = (sid) => [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "person-deepseek-v4-1-flash-261017", options: [{ value: "person-deepseek-v4-1-flash-261017", name: "DeepSeek V4.1 Flash" }, { value: "person-glm-5-4", name: "GLM 5.4" }] }, { id: "thought_level", name: "Thinking", category: "thought_level", type: "select", currentValue: "low", options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] }];',
       'const sessionResult = (sid) => ({ sessionId: sid, modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }, { id: "bypass", name: "Bypass" }] }, configOptions: configOptions(sid) });',
@@ -104,7 +109,7 @@ function backendFor(agent: string) {
 }
 
 describe('an ACP Coordinator session stays warm across turns', () => {
-  test('reuses the parked process and sends no session/load on the second turn', async () => {
+  test('reuses the parked process, materializes overlay rules, and keeps user prompts clean', async () => {
     const dir = tempDir('acp-warm-');
     const logFile = join(dir, 'events.jsonl');
     const backend = backendFor(writeAcpMock(dir, logFile));
@@ -121,11 +126,13 @@ describe('an ACP Coordinator session stays warm across turns', () => {
     await collect(second.events);
 
     const entries = readLog(logFile);
-    expect(entries.filter((entry) => entry.kind === 'spawn')).toHaveLength(1);
+    const spawns = entries.filter((entry) => entry.kind === 'spawn');
+    expect(spawns).toHaveLength(1);
+    expect(spawns[0]?.agentsRules).toBe('COORDINATOR_SYS\n');
     expect(entries.filter((entry) => entry.kind === 'session/load')).toHaveLength(0);
     expect(entries.filter((entry) => entry.kind === 'session/resume')).toHaveLength(0);
     expect(entries.filter((entry) => entry.kind === 'prompt').map((entry) => entry.text)).toEqual([
-      'COORDINATOR_SYS\n\nfirst turn',
+      'first turn',
       'second turn',
     ]);
     backend.close?.();
@@ -145,6 +152,25 @@ describe('an ACP Coordinator session stays warm across turns', () => {
     await collect(second.events);
 
     expect(readLog(logFile).filter((entry) => entry.kind === 'spawn')).toHaveLength(2);
+    backend.close?.();
+  });
+
+  test('spawns a fresh process when guidance changes', async () => {
+    const dir = tempDir('acp-warm-guidance-');
+    const logFile = join(dir, 'events.jsonl');
+    const backend = backendFor(writeAcpMock(dir, logFile));
+
+    const first = await backend.createSession(coordinatorOpts(dir, { prompt: 'one' }));
+    await collect(first.events);
+    const second = await backend.continueSession(
+      first.sessionId,
+      coordinatorOpts(dir, { systemPrompt: 'UPDATED_COORDINATOR_SYS', prompt: 'two' }),
+    );
+    await collect(second.events);
+
+    const spawns = readLog(logFile).filter((entry) => entry.kind === 'spawn');
+    expect(spawns).toHaveLength(2);
+    expect(spawns[1]?.agentsRules).toBe('UPDATED_COORDINATOR_SYS\n');
     backend.close?.();
   });
 
@@ -188,8 +214,8 @@ describe('an ACP Coordinator session stays warm across turns', () => {
   });
 });
 
-describe('the Coordinator system prompt travels once per session', () => {
-  test('a new session carries it and a cold resume does not', async () => {
+describe('cold session resume delivers guidance via overlay without polluting user prompts', () => {
+  test('both initial session and cold resume read overlay rules and send clean user turns', async () => {
     const dir = tempDir('acp-prompt-once-');
     const logFile = join(dir, 'events.jsonl');
     const agent = writeAcpMock(dir, logFile);
@@ -211,33 +237,12 @@ describe('the Coordinator system prompt travels once per session', () => {
       (entry) => entry.kind === 'session/load' || entry.kind === 'session/resume',
     );
     expect(loads).toHaveLength(1);
+    const spawns = entries.filter((entry) => entry.kind === 'spawn');
+    expect(spawns).toHaveLength(2);
+    expect(spawns[0]?.agentsRules).toBe('COORDINATOR_SYS\n');
+    expect(spawns[1]?.agentsRules).toBe('COORDINATOR_SYS\n');
     const prompts = entries.filter((entry) => entry.kind === 'prompt').map((entry) => entry.text);
-    expect(prompts[0]).toBe('COORDINATOR_SYS\n\nfirst turn');
-    expect(prompts[1]).toBe('second turn');
-    resumedBackend.close?.();
-  });
-
-  test('a worker continuation without the flag keeps the old prompt shape', async () => {
-    const dir = tempDir('acp-prompt-worker-');
-    const logFile = join(dir, 'events.jsonl');
-    const agent = writeAcpMock(dir, logFile);
-
-    const firstBackend = backendFor(agent);
-    const first = await firstBackend.createSession(coordinatorOpts(dir, { prompt: 'first turn' }));
-    await collect(first.events);
-    firstBackend.close?.();
-
-    const resumedBackend = backendFor(agent);
-    const resumed = await resumedBackend.continueSession(
-      first.sessionId,
-      coordinatorOpts(dir, { prompt: 'second turn' }),
-    );
-    await collect(resumed.events);
-
-    const prompts = readLog(logFile)
-      .filter((entry) => entry.kind === 'prompt')
-      .map((entry) => entry.text);
-    expect(prompts[1]).toBe('COORDINATOR_SYS\n\nsecond turn');
+    expect(prompts).toEqual(['first turn', 'second turn']);
     resumedBackend.close?.();
   });
 });

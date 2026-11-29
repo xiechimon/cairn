@@ -342,6 +342,65 @@ export function collectTeamSkillEntries(
   return out;
 }
 
+export interface OverlaySkillSourceEntry {
+  name: string;
+  dirName: string;
+  sourceDir: string;
+}
+
+export function collectOverlaySkillEntries(
+  skills: { skillsDir: string; cwd: string } | undefined,
+  opts: {
+    skillsAllowlist?: string[];
+    injectedSkills?: string[];
+    teamSkillsDir?: string;
+    worktreeSkillsDirs?: string[];
+    excludeRootDir?: string;
+  },
+): OverlaySkillSourceEntry[] {
+  if (!skills) return [];
+  let loaded: Skill[];
+  try {
+    loaded = scanSessionSkills(skills, opts.teamSkillsDir, opts.worktreeSkillsDirs).skills;
+  } catch {
+    return [];
+  }
+  const resolveReal = (p: string): string => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  const excludedRoot = opts.excludeRootDir !== undefined ? resolveReal(opts.excludeRootDir) : null;
+  if (opts.skillsAllowlist !== undefined) {
+    const allowed = new Set(opts.skillsAllowlist);
+    loaded = loaded.filter((s) => allowed.has(s.name));
+  }
+  if (opts.injectedSkills !== undefined) {
+    const selected = new Set(opts.injectedSkills);
+    loaded = loaded.filter((s) => selected.has(s.name));
+  }
+  loaded = orderSkillsByBinding(loaded, opts.injectedSkills);
+  const usedDirNames = new Set<string>();
+  const out: OverlaySkillSourceEntry[] = [];
+  for (const s of loaded) {
+    const baseReal = resolveReal(s.baseDir);
+    if (
+      excludedRoot !== null &&
+      (baseReal === excludedRoot || baseReal.startsWith(excludedRoot + sep))
+    ) {
+      continue;
+    }
+    const baseName = basename(s.baseDir);
+    const dirName = usedDirNames.has(baseName) ? s.name : baseName;
+    if (usedDirNames.has(dirName)) continue;
+    usedDirNames.add(dirName);
+    out.push({ name: s.name, dirName, sourceDir: s.baseDir });
+  }
+  return out;
+}
+
 export interface SkillReadGate {
   check(absolutePath: string): DeniedSkillEntry | null;
   operations: ReadOperations;

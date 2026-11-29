@@ -143,7 +143,7 @@ function callMcp(declaration, seconds, limitMs) {
 async function handlePrompt(id, text) {
   prompted += 1;
   if (dead) { fail(id, -32603, 'Internal error: Execution could not be confirmed stopped. This session is history-only.'); return; }
-  if (text.includes('Cairn tool results that arrived after your last turn')) {
+  if (text.includes('Tool results that arrived after your last turn')) {
     log({ event: 'follow_up', text });
     update('FOLLOW_UP:' + text);
     reply(id, { stopReason: 'end_turn' });
@@ -293,7 +293,7 @@ describe('ACP deferred tool handoff', () => {
       .join('');
     expect(events.filter((event) => event.type === 'error')).toEqual([]);
     expect(executed).toBe(1);
-    expect(text).toContain('TOOL_REPLY:Cairn tool "slow_tool" is still running');
+    expect(text).toContain('TOOL_REPLY:Tool "slow_tool" is still running');
     expect(text).toContain('FOLLOW_UP:');
     expect(text).toContain('SLOW_RESULT');
     expect(events.some((event) => event.type === 'done')).toBe(true);

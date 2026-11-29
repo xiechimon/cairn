@@ -165,15 +165,9 @@ test('two default desktop sign-ins save distinct encrypted credentials and read 
     expect(
       openAntigravitySubscription({ db: s.db, box: s.secretBox }, s.team.id, 'antigravity', row.id),
     ).toBe(JSON.stringify({ kind: 'oauth-personal', token: tokenFor(account), expiresAt }));
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (_url: unknown, init: RequestInit) => {
-        expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${tokenFor(account)}`);
-        return Response.json({
-          models: { [`gemini-account-${account}`]: { displayName: `Account ${account}` } },
-        });
-      }),
-    );
+    mockServerRefreshProbe(tokenFor(account), [
+      { id: `gemini-account-${account}`, name: `Account ${account}` },
+    ]);
     const result = await s.app.request(`${path}/${id}/upstream-models`, {
       method: 'POST',
       headers,
@@ -261,7 +255,10 @@ test.each(['missing', 'expired', 'malformed'] as const)(
   },
 );
 
-function mockServerRefreshProbe(mintedAccessToken: string) {
+function mockServerRefreshProbe(
+  mintedAccessToken: string,
+  models: readonly { id: string; name: string }[] = [],
+) {
   vi.mocked(spawn).mockImplementationOnce((_cmd, _args, options) => {
     const cwd = String((options as { cwd?: string } | undefined)?.cwd ?? '');
     const stdin = new PassThrough();
@@ -295,7 +292,20 @@ function mockServerRefreshProbe(mintedAccessToken: string) {
             current.token.expiry = new Date(Date.now() + 3_600_000).toISOString();
             writeFileSync(tokenPath, JSON.stringify(current));
             stdout.write(
-              `${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'ok' } })}\n`,
+              `${JSON.stringify({
+                jsonrpc: '2.0',
+                id: msg.id,
+                result: {
+                  sessionId: 'ok',
+                  configOptions: [
+                    {
+                      category: 'model',
+                      type: 'select',
+                      options: models.map((model) => ({ value: model.id, name: model.name })),
+                    },
+                  ],
+                },
+              })}\n`,
             );
           }
         } catch {}

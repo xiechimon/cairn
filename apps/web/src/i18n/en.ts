@@ -3027,6 +3027,8 @@ export const EN: Record<string, string> = {
     'Finish on the phone, then tap "hand back" and the Coordinator continues.',
   '账号访问令牌加密保存，到期后需重新接入':
     'The account access token is stored encrypted. Connect the account again after it expires.',
+  '账号访问令牌加密保存，到期后需重新接入。个人 Google 账号仅供单人使用；多人协作或高频后台编排建议改用 API key 或其他服务商。':
+    'The account access token is stored encrypted; connect again after it expires. Personal Google accounts are for individual use; for shared teams or high-frequency background orchestration, use an API key or another provider.',
   'Token 加密保存': 'The token is stored encrypted',
   '不用再配 API key，Token 加密保存': 'No API key needed; the token is stored encrypted',
   仅提取所需的访问凭据并加密保存: 'Only the needed credential is extracted and stored encrypted',

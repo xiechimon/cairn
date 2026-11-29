@@ -379,7 +379,7 @@ describe('#931 a failed restart reworks on the original branch: the reuse decisi
     expect(steps[0]!.freshSession).toBe(false);
   });
 
-  test('fresh restart after a session build -> a session step with the session brief', async () => {
+  test('fresh restart after a session build -> a session step without user-prompt brief prefix', async () => {
     const w = makeWorld({ prFields: false });
     w.s.db
       .insert(stepTable)

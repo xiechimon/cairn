@@ -63,6 +63,7 @@ import {
   SettingsManager,
 } from '@earendil-works/pi-coding-agent';
 import { stepCredentialRedactor } from '../credential-output.js';
+import { prepareRuntimeOverlay } from '../runtime-overlay.js';
 import { compactionCeilingFetch } from './compaction-ceiling.js';
 import { SessionNotResumableError } from './errors.js';
 import { EventQueue } from './event-queue.js';
@@ -82,6 +83,7 @@ import {
 import {
   appendSkillsCatalog,
   collectDeniedSkillDirs,
+  collectOverlaySkillEntries,
   composeSkillsSection,
   createSkillReadGate,
   piWorktreeSkillDirs,
@@ -840,6 +842,7 @@ export class PiSessionHandle implements AgentSessionHandle {
     diagnose?: (message: string) => string,
     private readonly spans?: PiStepSpanSink,
     private readonly onCompactionLog?: (line: string) => void,
+    private readonly onRelease?: () => void,
   ) {
     this.sessionId = session.sessionId;
     this.sessionFile = session.sessionFile;
@@ -891,6 +894,7 @@ export class PiSessionHandle implements AgentSessionHandle {
     const flushed = this.spans !== undefined ? this.spans.flush() : Promise.resolve();
     const disposed = this.shutdownExtensions().finally(() => {
       this.session.dispose();
+      this.onRelease?.();
     });
     this.closing = Promise.allSettled([flushed, disposed]).then(() => undefined);
   }
@@ -1214,135 +1218,157 @@ export class PiBackend implements AgentBackend {
         onMcpLog?.(connectFailedLine(slug, reason));
       }
     }, askRelay);
-    const runtimePrompt = opts.systemPrompt;
-    const loader = new DefaultResourceLoader({
-      cwd: opts.cwd,
-      agentDir: this.opts.agentDir,
-      settingsManager,
-      noSkills: true,
-      ...(runtimePrompt !== undefined
-        ? { appendSystemPromptOverride: (base) => [...base, runtimePrompt] }
-        : {}),
-      extensionFactories: [
-        mcpRegisterExtension,
-        createMcpExtension({
-          loadConfig: () => ({ servers: [], errors: [] }),
-          credentials: this.mcpCredentials,
-          createTransport: redactingMcpTransports(redact),
-          logPath: join(this.opts.agentDir, 'mcp.log'),
-        }),
-      ],
-    });
-    await loader.reload();
-    const sessionManager = resumeFile
-      ? SessionManager.open(resumeFile, this.opts.sessionDir, opts.cwd)
-      : SessionManager.create(opts.cwd, this.opts.sessionDir);
-    const customTools =
-      remoteTools.length > 0 && relay
-        ? remoteTools.map((def) =>
-            defineTool({
-              name: def.name,
-              label: def.label ?? def.name,
-              description: def.description,
-              parameters: (def.parameters ?? { type: 'object', properties: {} }) as never,
-              execute: async (_id: string, params: Record<string, unknown>) => {
-                try {
-                  const text = await relay(def.name, params ?? {});
-                  return { content: hostToolContent(def.name, text), details: {} };
-                } catch (err) {
-                  const msg = err instanceof Error ? err.message : String(err);
-                  return {
-                    content: [{ type: 'text' as const, text: `${def.name} rejected: ${msg}` }],
-                    details: {},
-                  };
-                }
-              },
-            }),
-          )
-        : [];
-    const localTools = (opts.localTools ?? []).map((def) =>
-      defineTool({
-        name: def.name,
-        label: def.label ?? def.name,
-        description: def.description,
-        parameters: (def.parameters ?? { type: 'object', properties: {} }) as never,
-        execute: async (_id: string, params: Record<string, unknown>) => {
-          try {
-            const text = await def.execute(params ?? {});
-            return { content: [{ type: 'text' as const, text }], details: {} };
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            return {
-              content: [{ type: 'text' as const, text: `${def.name} failed: ${msg}` }],
-              details: {},
-            };
-          }
-        },
-      }),
-    );
-    const deniedSkills = collectDeniedSkillDirs(this.opts.skills, {
+    const overlaySkills = collectOverlaySkillEntries(this.opts.skills, {
       ...(opts.skillsAllowlist !== undefined ? { skillsAllowlist: opts.skillsAllowlist } : {}),
+      ...(opts.injectedSkills !== undefined ? { injectedSkills: opts.injectedSkills } : {}),
       ...(opts.teamSkillsDir !== undefined ? { teamSkillsDir: opts.teamSkillsDir } : {}),
       worktreeSkillsDirs: piWorktreeSkillDirs(opts.cwd),
     });
-    const gatedRead =
-      deniedSkills.length > 0
-        ? defineTool(
-            createReadToolDefinition(opts.cwd, {
-              operations: createSkillReadGate(deniedSkills, log.skills).operations,
-            }),
-          )
-        : null;
-    if (deniedSkills.length > 0) {
-      log.skills?.(`deny: ${deniedSkills.length} skill dir(s) hard-blocked`);
-    }
-    const envBash = defineTool(
-      createBashToolDefinition(opts.cwd, {
-        spawnHook: (ctx) => ({
-          ...ctx,
-          env: piBashEnv(ctx.env, opts.env, this.opts.agentDir),
-        }),
-      }),
-    );
-    const { session } = await createAgentSession({
-      cwd: opts.cwd,
-      agentDir: this.opts.agentDir,
-      model,
-      ...(opts.thinkingLevel !== undefined
-        ? {
-            thinkingLevel: opts.thinkingLevel as
-              | 'off'
-              | 'minimal'
-              | 'low'
-              | 'medium'
-              | 'high'
-              | 'xhigh'
-              | 'max',
-          }
-        : {}),
-      modelRuntime: runtime,
-      resourceLoader: loader,
-      sessionManager,
-      settingsManager,
-      tools: [
-        ...sessionToolNames({
-          readOnly: opts.readOnly === true,
-          remoteToolsOnly: opts.remoteToolsOnly === true,
-          remoteTools: remoteTools.map((t) => t.name),
-          mcpTools: [],
-          localTools: localTools.map((t) => t.name),
-        }),
-        ...(mcpEndpoints.length > 0 && opts.remoteToolsOnly !== true
-          ? [...MCP_TOOL_ALLOWLIST]
-          : []),
-      ],
-      customTools: [...(gatedRead ? [gatedRead] : []), envBash, ...customTools, ...localTools],
+    const overlay = prepareRuntimeOverlay({
+      runtime: 'pi',
+      baseHome: this.opts.agentDir,
+      guidance: opts.systemPrompt,
+      skills: overlaySkills,
+      env: opts.env,
     });
-    await session.bindExtensions(
-      mcpEndpoints.length > 0 || askRelay !== undefined ? { uiContext: mcpCaptureUi } : {},
-    );
+    let session: AgentSession;
+    try {
+      const loader = new DefaultResourceLoader({
+        cwd: opts.cwd,
+        agentDir: overlay.home,
+        settingsManager,
+        noSkills: true,
+        extensionFactories: [
+          mcpRegisterExtension,
+          createMcpExtension({
+            loadConfig: () => ({ servers: [], errors: [] }),
+            credentials: this.mcpCredentials,
+            createTransport: redactingMcpTransports(redact),
+            logPath: join(this.opts.agentDir, 'mcp.log'),
+          }),
+        ],
+      });
+      await loader.reload();
+      const sessionManager = resumeFile
+        ? SessionManager.open(resumeFile, this.opts.sessionDir, opts.cwd)
+        : SessionManager.create(opts.cwd, this.opts.sessionDir);
+      const customTools =
+        remoteTools.length > 0 && relay
+          ? remoteTools.map((def) =>
+              defineTool({
+                name: def.name,
+                label: def.label ?? def.name,
+                description: def.description,
+                parameters: (def.parameters ?? { type: 'object', properties: {} }) as never,
+                execute: async (_id: string, params: Record<string, unknown>) => {
+                  try {
+                    const text = await relay(def.name, params ?? {});
+                    return { content: hostToolContent(def.name, text), details: {} };
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : String(err);
+                    return {
+                      content: [{ type: 'text' as const, text: `${def.name} rejected: ${msg}` }],
+                      details: {},
+                    };
+                  }
+                },
+              }),
+            )
+          : [];
+      const localTools = (opts.localTools ?? []).map((def) =>
+        defineTool({
+          name: def.name,
+          label: def.label ?? def.name,
+          description: def.description,
+          parameters: (def.parameters ?? { type: 'object', properties: {} }) as never,
+          execute: async (_id: string, params: Record<string, unknown>) => {
+            try {
+              const text = await def.execute(params ?? {});
+              return { content: [{ type: 'text' as const, text }], details: {} };
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              return {
+                content: [{ type: 'text' as const, text: `${def.name} failed: ${msg}` }],
+                details: {},
+              };
+            }
+          },
+        }),
+      );
+      const deniedSkills = collectDeniedSkillDirs(this.opts.skills, {
+        ...(opts.skillsAllowlist !== undefined ? { skillsAllowlist: opts.skillsAllowlist } : {}),
+        ...(opts.teamSkillsDir !== undefined ? { teamSkillsDir: opts.teamSkillsDir } : {}),
+        worktreeSkillsDirs: piWorktreeSkillDirs(opts.cwd),
+      });
+      const gatedRead =
+        deniedSkills.length > 0
+          ? defineTool(
+              createReadToolDefinition(opts.cwd, {
+                operations: createSkillReadGate(deniedSkills, log.skills).operations,
+              }),
+            )
+          : null;
+      if (deniedSkills.length > 0) {
+        log.skills?.(`deny: ${deniedSkills.length} skill dir(s) hard-blocked`);
+      }
+      const envBash = defineTool(
+        createBashToolDefinition(opts.cwd, {
+          spawnHook: (ctx) => ({
+            ...ctx,
+            env: piBashEnv(ctx.env, opts.env, this.opts.agentDir),
+          }),
+        }),
+      );
+      ({ session } = await createAgentSession({
+        cwd: opts.cwd,
+        agentDir: this.opts.agentDir,
+        model,
+        ...(opts.thinkingLevel !== undefined
+          ? {
+              thinkingLevel: opts.thinkingLevel as
+                | 'off'
+                | 'minimal'
+                | 'low'
+                | 'medium'
+                | 'high'
+                | 'xhigh'
+                | 'max',
+            }
+          : {}),
+        modelRuntime: runtime,
+        resourceLoader: loader,
+        sessionManager,
+        settingsManager,
+        tools: [
+          ...sessionToolNames({
+            readOnly: opts.readOnly === true,
+            remoteToolsOnly: opts.remoteToolsOnly === true,
+            remoteTools: remoteTools.map((t) => t.name),
+            mcpTools: [],
+            localTools: localTools.map((t) => t.name),
+          }),
+          ...(mcpEndpoints.length > 0 && opts.remoteToolsOnly !== true
+            ? [...MCP_TOOL_ALLOWLIST]
+            : []),
+        ],
+        customTools: [...(gatedRead ? [gatedRead] : []), envBash, ...customTools, ...localTools],
+      }));
+      await session.bindExtensions(
+        mcpEndpoints.length > 0 || askRelay !== undefined ? { uiContext: mcpCaptureUi } : {},
+      );
+    } catch (error) {
+      overlay.cleanup();
+      throw error;
+    }
     this.opts.onSession?.(session.sessionId, session.sessionFile);
-    const handle = new PiSessionHandle(session, model, diagnose, spans, log.compaction);
+    const handle = new PiSessionHandle(
+      session,
+      model,
+      diagnose,
+      spans,
+      log.compaction,
+      overlay.cleanup,
+    );
     if (opts.prompt !== undefined) {
       const promptImages =
         opts.promptImages !== undefined && opts.promptImages.length > 0
