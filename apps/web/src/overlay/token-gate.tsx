@@ -3,8 +3,10 @@ import { cn } from 'cn';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   consumePairFragment,
+  consumePrefetchedGateConfig,
   ensurePairRequest,
   fetchClerkAuthConfig,
+  normalizeOwnerTokenInput,
   requestNewPairAttempt,
   signInWithClerkToken,
   signInWithOwnerToken,
@@ -252,10 +254,16 @@ export function TokenGate() {
   useEffect(() => {
     if (!auth.gateOpen) {
       setClerkConfig(null);
+      setTokenError(null);
+      return;
+    }
+    const cached = consumePrefetchedGateConfig();
+    if (cached !== null) {
+      setClerkConfig(cached);
       return;
     }
     let active = true;
-    void fetchClerkAuthConfig().then((cfg) => {
+    void fetchClerkAuthConfig({ gate: true }).then((cfg) => {
       if (active) setClerkConfig(cfg);
     });
     return () => {
@@ -277,12 +285,21 @@ export function TokenGate() {
   }, [auth.gateOpen, hostBridge]);
 
   const showClerk = clerkConfig?.enabled === true && !useFallback;
+  const firstBootOwnerOnly = clerkConfig?.hasActiveApprover === false;
+  const showingTokenForm = tokenMode || firstBootOwnerOnly;
 
   useEffect(() => {
-    if (auth.gateOpen && !auth.pairing && !auth.retrying && clerkConfig !== null && !showClerk) {
+    if (
+      auth.gateOpen &&
+      !auth.pairing &&
+      !auth.retrying &&
+      clerkConfig !== null &&
+      !showClerk &&
+      !firstBootOwnerOnly
+    ) {
       ensurePairRequest();
     }
-  }, [auth.gateOpen, auth.pairing, auth.retrying, clerkConfig, showClerk]);
+  }, [auth.gateOpen, auth.pairing, auth.retrying, clerkConfig, showClerk, firstBootOwnerOnly]);
 
   if (!auth.gateOpen) return null;
   const pair = auth.pair;
@@ -321,7 +338,9 @@ export function TokenGate() {
       onClose={stayOpen}
       onBackdropClick={stayOpen}
       zIndex="var(--z-gate)"
-      title={showClerk ? t('登录 Cairn') : t('配对这台电脑')}
+      title={
+        showClerk ? t('登录 Cairn') : firstBootOwnerOnly ? t('首次登录这台电脑') : t('配对这台电脑')
+      }
       width="auto"
       height="100dvh"
       className="desktop-titlebar-overlay inset-0! top-0! left-0! max-h-none! translate-x-0! translate-y-0! animate-none! items-center justify-center rounded-none! bg-background! pb-[env(safe-area-inset-bottom)] shadow-none! duration-0!"
@@ -335,12 +354,12 @@ export function TokenGate() {
       ) : (
         <div className="token-gate flex w-90 max-w-[calc(100vw-48px)] flex-col gap-3 rounded-(--radius-sheet) bg-card p-6 shadow-(--e2) ring-1 ring-border">
           <h1 className="token-gate-title m-0 text-heading font-semibold text-foreground">
-            {t('配对这台电脑')}
+            {firstBootOwnerOnly ? t('首次登录这台电脑') : t('配对这台电脑')}
           </h1>
           <p
             className="m-0 text-meta leading-normal text-content-secondary"
             data-testid={
-              terminal
+              !firstBootOwnerOnly && terminal
                 ? pair.phase === 'denied'
                   ? 'pair-request-denied'
                   : pair.phase === 'expired'
@@ -349,17 +368,21 @@ export function TokenGate() {
                 : undefined
             }
           >
-            {terminal
-              ? pair.phase === 'denied'
-                ? t('那台电脑拒绝了这次配对。')
-                : pair.phase === 'expired'
-                  ? t('5 分钟内没有人批准，这个码已过期。')
-                  : t('配对请求发送失败，请重试。')
-              : t(
-                  '在已经登录 Cairn 的电脑上，直接点弹出的批准提醒，或打开左下角「设置 → 远程访问」核对下方配对码后点「批准」。',
-                )}
+            {firstBootOwnerOnly
+              ? t(
+                  '这是全新启动的 Cairn 服务，还没有已登录的浏览器来批准配对码。请输入服务器访问令牌完成首次登录。',
+                )
+              : terminal
+                ? pair.phase === 'denied'
+                  ? t('那台电脑拒绝了这次配对。')
+                  : pair.phase === 'expired'
+                    ? t('5 分钟内没有人批准，这个码已过期。')
+                    : t('配对请求发送失败，请重试。')
+                : t(
+                    '在已经登录 Cairn 的电脑上，直接点弹出的批准提醒，或打开左下角「设置 → 远程访问」核对下方配对码后点「批准」。',
+                  )}
           </p>
-          {pair?.code != null && (
+          {!firstBootOwnerOnly && pair?.code != null && (
             <div
               data-testid="pair-request-code"
               className={cn(
@@ -371,34 +394,35 @@ export function TokenGate() {
               {formatCode(pair.code)}
             </div>
           )}
-          {terminal ? (
-            <Button
-              className="rounded-md border-0 px-3 text-meta font-normal"
-              data-testid="pair-request-retry"
-              onClick={() => requestNewPairAttempt()}
-            >
-              {pair.phase === 'unavailable' ? t('重新发送') : t('换一个码')}
-            </Button>
-          ) : (
-            <p
-              className="m-0 flex items-center justify-center gap-2 text-center text-meta text-content-tertiary tabular-nums"
-              role="status"
-            >
-              <RingSpinner aria-hidden="true" className="size-4" />
-              {auth.pairing
-                ? t('正在配对…')
-                : pair?.phase === 'pending' && remaining !== null
-                  ? t('等待批准 · {remaining} 后失效', { remaining })
-                  : t('正在发送配对请求…')}
-            </p>
-          )}
+          {!firstBootOwnerOnly &&
+            (terminal ? (
+              <Button
+                className="rounded-md border-0 px-3 text-meta font-normal"
+                data-testid="pair-request-retry"
+                onClick={() => requestNewPairAttempt()}
+              >
+                {pair.phase === 'unavailable' ? t('重新发送') : t('换一个码')}
+              </Button>
+            ) : (
+              <p
+                className="m-0 flex items-center justify-center gap-2 text-center text-meta text-content-tertiary tabular-nums"
+                role="status"
+              >
+                <RingSpinner aria-hidden="true" className="size-4" />
+                {auth.pairing
+                  ? t('正在配对…')
+                  : pair?.phase === 'pending' && remaining !== null
+                    ? t('等待批准 · {remaining} 后失效', { remaining })
+                    : t('正在发送配对请求…')}
+              </p>
+            ))}
           {auth.rejected && (
             <p className="m-0 text-xs text-destructive" role="alert">
               {t('配对链接无效或已过期。')}
             </p>
           )}
-          <Separator />
-          {tokenMode ? (
+          {!firstBootOwnerOnly && <Separator />}
+          {showingTokenForm ? (
             <form onSubmit={(e) => void submitOwnerToken(e)} className="flex flex-col gap-2">
               <Input
                 type="password"
@@ -428,24 +452,26 @@ export function TokenGate() {
                 </p>
               )}
               <div className="flex items-center justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="pointer-coarse:h-11"
-                  onClick={() => {
-                    setTokenMode(false);
-                    setTokenError(null);
-                  }}
-                >
-                  {t('返回配对码')}
-                </Button>
+                {!firstBootOwnerOnly && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="pointer-coarse:h-11"
+                    onClick={() => {
+                      setTokenMode(false);
+                      setTokenError(null);
+                    }}
+                  >
+                    {t('返回配对码')}
+                  </Button>
+                )}
                 <Button
                   type="submit"
                   size="sm"
                   className="pointer-coarse:h-11"
                   data-testid="owner-token-submit"
-                  disabled={tokenSubmitting || tokenInput.trim() === ''}
+                  disabled={tokenSubmitting || normalizeOwnerTokenInput(tokenInput) === ''}
                 >
                   {tokenSubmitting ? t('正在登录…') : t('登录')}
                 </Button>

@@ -7,7 +7,7 @@ import {
   parsePairFragment,
   type RemoteDescriptor,
 } from '@cairn/shared';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { DEMO_MODE } from '../demo/demo-gate.js';
 
 export const TOKEN_STORAGE_KEY = 'cairn.token';
@@ -86,6 +86,23 @@ let snapshot: AuthSnapshot = {
 };
 const listeners = new Set<() => void>();
 
+let liveAuthChecked = DEMO_MODE;
+let liveAuthBootstrap: Promise<void> | null = null;
+let prefetchedGateConfig: ClerkAuthConfigResponse | null = null;
+const liveAuthListeners = new Set<() => void>();
+
+function markLiveAuthChecked(): void {
+  if (liveAuthChecked) return;
+  liveAuthChecked = true;
+  for (const listener of liveAuthListeners) listener();
+}
+
+export function consumePrefetchedGateConfig(): ClerkAuthConfigResponse | null {
+  const next = prefetchedGateConfig;
+  prefetchedGateConfig = null;
+  return next;
+}
+
 function publish(confirmedReplacement = false): void {
   const gateOpen = retrying || gate !== 'hidden';
   const rejected = !retrying && gate === 'rejected';
@@ -106,10 +123,13 @@ function publish(confirmedReplacement = false): void {
   for (const listener of listeners) listener();
 }
 
-export async function fetchClerkAuthConfig(): Promise<ClerkAuthConfigResponse> {
+export async function fetchClerkAuthConfig(options?: {
+  gate?: boolean;
+}): Promise<ClerkAuthConfigResponse> {
   if (DEMO_MODE) return { enabled: false, publishableKey: null, issuer: null };
+  const url = options?.gate === true ? '/api/auth/clerk/config?gate=1' : '/api/auth/clerk/config';
   try {
-    const response = await fetch('/api/auth/clerk/config', {
+    const response = await fetch(url, {
       cache: 'no-store',
       credentials: 'same-origin',
       mode: 'same-origin',
@@ -126,6 +146,10 @@ export async function fetchClerkAuthConfig(): Promise<ClerkAuthConfigResponse> {
         typeof body.issuer === 'string',
       publishableKey: typeof body.publishableKey === 'string' ? body.publishableKey : null,
       issuer: typeof body.issuer === 'string' ? body.issuer : null,
+      ...(typeof body.authenticated === 'boolean' ? { authenticated: body.authenticated } : {}),
+      ...(typeof body.hasActiveApprover === 'boolean'
+        ? { hasActiveApprover: body.hasActiveApprover }
+        : {}),
     };
   } catch {
     return { enabled: false, publishableKey: null, issuer: null };
@@ -187,8 +211,26 @@ export async function signOutSession(): Promise<void> {
 
 export type OwnerTokenSignInOutcome = 'ok' | 'invalid' | 'owner-channel-required' | 'unavailable';
 
+export function normalizeOwnerTokenInput(rawToken: string): string {
+  const lines = rawToken.split(/\r?\n/);
+  const filtered =
+    lines.length > 1
+      ? lines.map((line) => line.trim()).filter((line) => line !== '' && !line.startsWith('#'))
+      : [rawToken.trim()];
+  let value = (filtered[0] ?? '').trim();
+  value = value.replace(/^(?:export\s+)?CAIRN_TOKEN\s*=\s*/, '');
+  if (
+    value.length >= 2 &&
+    ((value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'")))
+  ) {
+    value = value.slice(1, -1);
+  }
+  return value.trim();
+}
+
 export async function signInWithOwnerToken(rawToken: string): Promise<OwnerTokenSignInOutcome> {
-  const token = rawToken.trim();
+  const token = normalizeOwnerTokenInput(rawToken);
   if (token === '') return 'invalid';
   try {
     const response = await fetch(BROWSER_SESSION_PATH, {
@@ -317,15 +359,76 @@ function applyVerdict(
   retrying = false;
   const authenticated = verdict === 'authenticated';
   if (authenticated) {
+    prefetchedGateConfig = null;
     abortPairAttempt();
     if (gate !== 'hidden' || replacement) clearLegacyBrowserToken();
     gate = 'hidden';
+    markLiveAuthChecked();
   } else if (verdict === 'signed-out' && (gate === 'hidden' || signedOutGate === 'rejected')) {
     gate = signedOutGate;
     clearLegacyBrowserToken();
   }
   publish(authenticated && replacement);
   return authenticated;
+}
+
+function subscribeLiveAuth(listener: () => void): () => void {
+  liveAuthListeners.add(listener);
+  return () => {
+    liveAuthListeners.delete(listener);
+  };
+}
+
+function liveAuthSnapshot(): boolean {
+  return liveAuthChecked;
+}
+
+export function bootstrapLiveAuth(): Promise<void> {
+  if (DEMO_MODE || liveAuthChecked) return Promise.resolve();
+  if (snapshot.gateOpen) {
+    markLiveAuthChecked();
+    return Promise.resolve();
+  }
+  if (liveAuthBootstrap !== null) return liveAuthBootstrap;
+  liveAuthBootstrap = (async () => {
+    try {
+      const paired = consumePairFragment();
+      if (paired !== null) {
+        await paired;
+        return;
+      }
+      const cfg = await fetchClerkAuthConfig({ gate: true });
+      if (cfg.authenticated === false) {
+        const controller = new AbortController();
+        const exchanged = await exchangeAccessIdentity(controller.signal);
+        if (exchanged) {
+          const verdict = await probeSession(controller.signal);
+          if (verdict === 'authenticated') {
+            applyVerdict('authenticated', 'waiting', true);
+            return;
+          }
+        }
+        prefetchedGateConfig = cfg;
+        applyVerdict('signed-out', 'waiting');
+      }
+    } finally {
+      markLiveAuthChecked();
+      liveAuthBootstrap = null;
+    }
+  })();
+  return liveAuthBootstrap;
+}
+
+export function useLiveAuthReady(enabled = true): boolean {
+  const auth = useAuth();
+  const checked = useSyncExternalStore(subscribeLiveAuth, liveAuthSnapshot);
+  useEffect(() => {
+    if (!enabled || DEMO_MODE || checked) return;
+    void bootstrapLiveAuth();
+  }, [enabled, checked]);
+  if (!enabled) return false;
+  if (DEMO_MODE) return true;
+  return checked && !auth.gateOpen;
 }
 
 function browserDetail(): string | undefined {
