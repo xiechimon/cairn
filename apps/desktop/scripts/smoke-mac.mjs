@@ -517,6 +517,18 @@ try {
         `the native menu lacks ${title}: ${JSON.stringify(content)}`,
       );
     }
+    for (let open = 1; open <= 6; open += 1) {
+      const widths = (await driver.send({ cmd: 'menuItems', pid: helper })).items.map((item) =>
+        Math.round(item.width),
+      );
+      assert.equal(
+        Math.max(...widths),
+        TRAY_POPOVER_WIDTH,
+        `open ${open} drew the native menu ${Math.max(...widths)} pt wide`,
+      );
+      await closeNativeMenu(helper);
+      await openNativeMenu(helper);
+    }
     if (trayShotPath !== undefined) {
       execFileSync('screencapture', ['-x', trayShotPath.replace(/\.png$/, '-native.png')]);
     }
