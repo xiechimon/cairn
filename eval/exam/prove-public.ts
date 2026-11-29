@@ -44,7 +44,7 @@ function pull(ref: string): string {
   return docker(['image', 'inspect', '--format', '{{.Id}}', ref]).output.trim();
 }
 
-const FAILURE_LINE = /^(?:FAILED|ERROR)\s/m;
+const FAILURE_LINE = /(?:^|\n)(?:FAILED|ERROR|FAIL:)\s/m;
 
 function proofOf(instance: PublicSubset['sweBench']['instances'][number]): {
   parentExit: number;
