@@ -304,8 +304,10 @@ describe.each(['realpath', 'stat'] as const)('host preflight delayed at %s', (st
       });
       await gate.started;
       const closing = stop === 'shutdown' ? dispatcher.close() : undefined;
-      if (stop === 'timeout') await new Promise((resolve) => setTimeout(resolve, 1200));
-      const aborted = execute.mock.calls[0]?.[0].signal.aborted;
+      const signal = execute.mock.calls[0]?.[0].signal;
+      if (stop === 'timeout' && signal && !signal.aborted)
+        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+      const aborted = signal?.aborted;
       gate.release();
       await running;
       await closing;
