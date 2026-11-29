@@ -50,6 +50,7 @@ import {
   recoverGateWake,
 } from './chief.js';
 import { announcePrimaryRestored } from './chief-model-switch.js';
+import { chiefRowOf } from './chief-rows.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
 import { recordChiefStop, steeredMessageScopes } from './chief-turns.js';
 import { coordinatorRunsOnPi } from './coordinator-context.js';
@@ -222,15 +223,18 @@ function foldQueuedChiefSteps(db: MachineDeps['db'], head: StepRow, now: number)
     .run();
 }
 
-function scheduleTimeZoneOfStep(db: Db, scheduleId: string | null): string {
-  const fallback = serverTimezone();
-  if (scheduleId === null) return fallback;
-  const tz = db
-    .select({ tz: schedule.tz })
-    .from(schedule)
-    .where(eq(schedule.id, scheduleId))
-    .get()?.tz;
-  return tz !== undefined && isValidTimezone(tz) ? tz : fallback;
+function scheduleTimeZoneOfStep(deps: MachineDeps, stepRow: StepRow, teamId: string): string {
+  const scheduleId = readSchedule(deps.db, stepRow.id).scheduleId;
+  if (scheduleId !== null) {
+    const tz = deps.db
+      .select({ tz: schedule.tz })
+      .from(schedule)
+      .where(eq(schedule.id, scheduleId))
+      .get()?.tz;
+    if (tz !== undefined && isValidTimezone(tz)) return tz;
+  }
+  const chiefTz = chiefRowOf(deps, teamId)?.tz ?? null;
+  return chiefTz !== null && isValidTimezone(chiefTz) ? chiefTz : serverTimezone();
 }
 
 function nowNote(at: number, timeZone: string): string {
@@ -248,7 +252,7 @@ function turnStateSection(
 ): string {
   return [
     TURN_STATE_OPEN,
-    nowNote(at, scheduleTimeZoneOfStep(deps.db, readSchedule(deps.db, stepRow.id).scheduleId)),
+    nowNote(at, scheduleTimeZoneOfStep(deps, stepRow, threadRow.teamId)),
     coordinatorTurnState(deps, threadRow.teamId, threadRow.projectId),
     '</turn_state>',
   ].join('\n');

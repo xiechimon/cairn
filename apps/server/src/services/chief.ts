@@ -167,6 +167,7 @@ import {
   coordinatorProfile,
   type RouteProfile,
 } from './routing-rules.js';
+import { isValidTimezone } from './schedules.js';
 import { readQuota, writeQuota } from './step-groups/quota.js';
 import { writeSchedule } from './step-groups/schedule.js';
 import { readSkillInjection } from './step-groups/skill-injection.js';
@@ -216,6 +217,12 @@ export function ensureChief(deps: ChiefDeps, teamId: string): ChiefRow {
   const row = deps.db.select().from(chief).where(eq(chief.id, id)).get();
   if (!row) throw new Error('chief missing after insert');
   return row;
+}
+
+function rememberChiefTimeZone(db: Db, chiefRow: ChiefRow, tz: string | undefined): void {
+  if (tz === undefined || !isValidTimezone(tz) || chiefRow.tz === tz) return;
+  db.update(chief).set({ tz }).where(eq(chief.id, chiefRow.id)).run();
+  chiefRow.tz = tz;
 }
 
 function toChiefRecord(row: ChiefRow, profile: RouteProfile | null): ChiefGetResponse['chief'] {
@@ -1225,6 +1232,7 @@ export interface ChiefSendBody {
   content: string;
   projectId?: string | null | undefined;
   clientMessageId?: string | undefined;
+  tz?: string | undefined;
 }
 
 export interface ChiefSendResult {
@@ -1277,6 +1285,7 @@ export function submitChiefMessage(
   opts: { ownerWords?: boolean; ownerComposed?: boolean } = {},
 ): { result: ChiefSendResult; replayed: boolean } {
   const chiefRow = ensureChief(deps, teamId);
+  rememberChiefTimeZone(deps.db, chiefRow, body.tz);
   const replay = replayedChiefSend(deps, teamId, chiefRow, body);
   if (replay !== undefined) return { result: replay, replayed: true };
   requireCoordinatorRule(deps, teamId);

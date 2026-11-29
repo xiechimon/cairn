@@ -1680,10 +1680,12 @@ export function useApiMutations(teamId: string | undefined) {
         designCommentIds?: readonly string[];
         signal?: AbortSignal;
       }) => {
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
         const body = {
           content: input.content,
           ...(input.projectId != null ? { projectId: input.projectId } : {}),
           ...(input.clientMessageId ? { clientMessageId: input.clientMessageId } : {}),
+          ...(timeZone ? { tz: timeZone } : {}),
           ...(input.designCommentIds !== undefined && input.designCommentIds.length > 0
             ? { designCommentIds: input.designCommentIds }
             : {}),

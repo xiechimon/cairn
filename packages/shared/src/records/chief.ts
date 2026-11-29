@@ -262,6 +262,7 @@ export const chiefSendMessageBodySchema = z
     content: z.string(),
     projectId: z.string().min(1).nullish(),
     clientMessageId: z.string().min(1).max(200),
+    tz: z.string().min(1).max(64).optional(),
     designCommentIds: designCommentIdsSchema.optional(),
   })
   .refine(
