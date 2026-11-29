@@ -30,7 +30,7 @@ export const SSE_CHANNELS = [
   },
 ] as const;
 
-export const TEAM_STREAM_PING_INTERVAL_MS = 15_000;
+export const TEAM_STREAM_PING_INTERVAL_MS = 10_000;
 
 export const pingEventSchema = z.object({
   type: z.literal('ping'),
