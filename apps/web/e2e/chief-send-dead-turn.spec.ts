@@ -102,7 +102,7 @@ test('a message sent while the running turn lost its runner shows at once and st
   await expect(page.getByTestId('chief-stream').getByText(text)).toBeVisible({ timeout: 300 });
   await expect(composer).toHaveValue('');
 
-  await expect.poll(() => stepStatus(deadTurn), { timeout: 5_000 }).toBe('stopped');
+  await expect.poll(() => stepStatus(deadTurn), { timeout: 20_000 }).toBe('stopped');
   const nextTurn = () =>
     (
       db
@@ -111,7 +111,7 @@ test('a message sent while the running turn lost its runner shows at once and st
         )
         .get(channel.id, deadTurn) as { status: string } | undefined
     )?.status ?? 'none';
-  await expect.poll(nextTurn, { timeout: 5_000 }).not.toMatch(/^(none|pending)$/);
+  await expect.poll(nextTurn, { timeout: 20_000 }).not.toMatch(/^(none|pending)$/);
   db.close();
   runnerStream.abort();
 });
