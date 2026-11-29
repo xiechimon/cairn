@@ -354,18 +354,12 @@ write_record() {
 }
 
 active_work_count() {
-  local chief=0 runner=0 computer=0 kind_column
+  local claimed=0 computer=0
   if [ -s "$DB" ]; then
-    kind_column="$(sqlite_ro "$DB" "select count(*) from pragma_table_info('step') where name='kind'" 2>/dev/null || echo 0)"
-    if [ "$kind_column" = 1 ]; then
-      chief="$(sqlite_ro "$DB" "select count(*) from step where kind='chief' and status='claimed' and machineId is null" 2>/dev/null || echo 0)"
-    fi
-    if [ -n "$RUNNER_CHECKOUT" ]; then
-      runner="$(sqlite_ro "$DB" "select count(*) from step where status='claimed' and machineId is not null" 2>/dev/null || echo 0)"
-    fi
+    claimed="$(sqlite_ro "$DB" "select count(*) from step where status='claimed'" 2>/dev/null || echo 0)"
     computer="$(sqlite_ro "$DB" "select count(*) from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || echo 0)"
   fi
-  echo $((chief + runner + computer))
+  echo $((claimed + computer))
 }
 
 acquire_lease() {
@@ -394,7 +388,7 @@ wait_for_active_work() {
     [[ "$open" =~ ^[0-9]+$ ]] || refuse "invalid active work count"
     [ "$open" = 0 ] && return 0
     if [ "$(date +%s)" -ge "$deadline" ]; then
-      busy "active Coordinator turn, runner step, or computer call still open ($open after ${COORDINATOR_WAIT_SECONDS}s)"
+      busy "a claimed step or computer call is still open ($open after ${COORDINATOR_WAIT_SECONDS}s)"
     fi
     sleep 1
   done
@@ -861,6 +855,30 @@ if [ "$live_marker" = present ] && ! artifact_marker_aware "$RELEASE_DIR"; then
   exit 1
 fi
 clear_in_progress
+
+release_fingerprint() {
+  [ -d "$1" ] || return 1
+  ( cd "$1" && find . -type f ! -name DEPLOYED_SHA -print0 | LC_ALL=C sort -z |
+      xargs -0 shasum -a 256 | shasum -a 256 | awk '{print $1}' )
+}
+
+build_unchanged() {
+  local previous_runtime
+  [ -n "${PREVIOUS_RELEASE:-}" ] && [ -d "$PREVIOUS_RELEASE" ] || return 1
+  previous_runtime="$(release_fingerprint "$PREVIOUS_RELEASE")" || return 1
+  [ -n "$previous_runtime" ] || return 1
+  [ "$previous_runtime" = "$(release_fingerprint "$RELEASE_DIR")" ] || return 1
+  git -C "$BUILD_CHECKOUT" diff --quiet "$PREVIOUS" "$TARGET" -- apps/daemon packages
+}
+
+if build_unchanged; then
+  atomic_link "$RELEASE_DIR" || refuse "pointing the application path at $TARGET failed"
+  write_record "$TARGET" "$PREVIOUS" deployed "" ""
+  clear_in_progress
+  prune_old
+  log "deployed $TARGET without a restart: the server build and the runner source are unchanged"
+  exit 0
+fi
 
 log "pausing claims and waiting for in-server work"
 acquire_lease

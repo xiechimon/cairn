@@ -136,6 +136,7 @@ async function fixture({
   manager = 'systemd',
   claimedCoordinator = 0,
   claimedRunner = 0,
+  claimedSession = 0,
   openComputerCalls = 0,
   runner = false,
   journalMode = 'WAL',
@@ -186,6 +187,8 @@ async function fixture({
     sqlite(db, `insert into step values ('c${i}', 'chief', 'claimed', null, null)`);
   for (let i = 0; i < claimedRunner; i++)
     sqlite(db, `insert into step values ('r${i}', 'build', 'claimed', 'm1', null)`);
+  for (let i = 0; i < claimedSession; i++)
+    sqlite(db, `insert into step values ('s${i}', 'session', 'claimed', null, null)`);
   for (let i = 0; i < openComputerCalls; i++)
     sqlite(db, `insert into computer_call values ('cc${i}', 'click', 'running')`);
 
@@ -1152,6 +1155,21 @@ test('an active in-server Coordinator turn makes the attempt busy before any sna
   }
 });
 
+test('a claimed in-server session turn blocks the restart before any snapshot', async () => {
+  const f = await fixture({ claimedSession: 1 });
+  try {
+    const target = pushTarget(f);
+    const result = await f.run(DEPLOY, [target]);
+    assert.equal(result.status, 75, result.stderr + result.stdout);
+    assert.match(result.stderr, /claimed step|busy/);
+    assert.equal(serviceLog(f), '');
+    assert.equal(readdirSync(f.backups).length, 0);
+    assert.equal(readlinkSync(f.root), f.previousRelease);
+  } finally {
+    f.close();
+  }
+});
+
 test('open computer calls other than takeover requests block the restart', async () => {
   const f = await fixture({ openComputerCalls: 1 });
   try {
@@ -1159,6 +1177,26 @@ test('open computer calls other than takeover requests block the restart', async
     const result = await f.run(DEPLOY, [target]);
     assert.equal(result.status, 75, result.stderr + result.stdout);
     assert.equal(serviceLog(f), '');
+  } finally {
+    f.close();
+  }
+});
+
+test('a target whose server build and runner source are unchanged is recorded without a restart', async () => {
+  const f = await fixture();
+  try {
+    const first = pushTarget(f, 'unchanged');
+    const fresh = await f.run(DEPLOY, [first]);
+    assert.equal(fresh.status, 0, fresh.stderr + fresh.stdout);
+    const restarts = serviceLog(f).split('\n').filter(Boolean).length;
+    assert.ok(restarts > 0, 'the first deploy restarts the service');
+
+    const second = pushTarget(f, 'unchanged', { 'docs/note-about-the-same-build.md': 'doc\n' });
+    const skipped = await f.run(DEPLOY, [second]);
+    assert.equal(skipped.status, 0, skipped.stderr + skipped.stdout);
+    assert.equal(serviceLog(f).split('\n').filter(Boolean).length, restarts);
+    assert.match(skipped.stdout, /without a restart/);
+    assert.match(readFileSync(join(f.data, 'deploy.json'), 'utf8'), new RegExp(second));
   } finally {
     f.close();
   }
