@@ -10,7 +10,9 @@ interface WakeWindow {
   removeEventListener: (type: string, listener: () => void) => void;
 }
 
-export const WAKE_EVENTS = ['online', 'offline', 'focus', 'pageshow', 'visibilitychange'] as const;
+export const WAKE_EVENTS = ['online', 'offline', 'focus', 'pageshow'] as const;
+
+export const WAKE_DOCUMENT_EVENTS = ['visibilitychange'] as const;
 
 export interface StreamConnectionHandle {
   setConnected: (connected: boolean) => void;
@@ -19,7 +21,10 @@ export interface StreamConnectionHandle {
 
 export type WakeListener = (forced: boolean) => void;
 
-export function createConnectionStore(win: WakeWindow | undefined) {
+export function createConnectionStore(
+  win: WakeWindow | undefined,
+  doc: WakeWindow | undefined = win,
+) {
   const streams = new Map<symbol, boolean>();
   const listeners = new Set<() => void>();
   const onlineListeners = new Set<() => void>();
@@ -93,12 +98,14 @@ export function createConnectionStore(win: WakeWindow | undefined) {
       if (win === undefined) return () => {};
       if (wakeListeners.size === 0) {
         for (const type of WAKE_EVENTS) win.addEventListener(type, handleWake);
+        for (const type of WAKE_DOCUMENT_EVENTS) doc?.addEventListener(type, handleWake);
       }
       wakeListeners.add(listener);
       return () => {
         wakeListeners.delete(listener);
         if (wakeListeners.size === 0) {
           for (const type of WAKE_EVENTS) win.removeEventListener(type, handleWake);
+          for (const type of WAKE_DOCUMENT_EVENTS) doc?.removeEventListener(type, handleWake);
         }
       };
     },
@@ -107,6 +114,7 @@ export function createConnectionStore(win: WakeWindow | undefined) {
 
 export const connectionStore = createConnectionStore(
   typeof window === 'undefined' ? undefined : window,
+  typeof document === 'undefined' ? undefined : document,
 );
 
 export function useConnected(): boolean {

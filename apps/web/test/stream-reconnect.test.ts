@@ -288,20 +288,26 @@ describe('wake hints', () => {
 describe('the connection store hands wake signals to the stream', () => {
   it('tells every stream on online, offline, focus, pageshow and visibilitychange', () => {
     const win = fakeWindow();
-    const store = createConnectionStore(win as unknown as Parameters<typeof createConnectionStore>[0]);
+    const doc = fakeWindow();
+    const store = createConnectionStore(
+      win as unknown as Parameters<typeof createConnectionStore>[0],
+      doc as unknown as Parameters<typeof createConnectionStore>[0],
+    );
     const seen: boolean[] = [];
     store.onWakeHint((forced) => seen.push(forced));
 
-    for (const type of ['online', 'offline', 'focus', 'pageshow', 'visibilitychange']) {
-      win.fire(type);
-    }
+    for (const type of ['online', 'offline', 'focus', 'pageshow']) win.fire(type);
+    doc.fire('visibilitychange');
 
     expect(seen).toEqual([false, false, false, false, false]);
+    expect(win.count('visibilitychange')).toBe(0);
   });
 
   it('the manual retry button asks for a forced dial and hands it to the stream', () => {
     const win = fakeWindow();
-    const store = createConnectionStore(win as unknown as Parameters<typeof createConnectionStore>[0]);
+    const store = createConnectionStore(
+      win as unknown as Parameters<typeof createConnectionStore>[0],
+    );
     const seen: boolean[] = [];
     store.onWakeHint((forced) => seen.push(forced));
 
@@ -312,12 +318,18 @@ describe('the connection store hands wake signals to the stream', () => {
 
   it('stops listening once no stream is attached', () => {
     const win = fakeWindow();
-    const store = createConnectionStore(win as unknown as Parameters<typeof createConnectionStore>[0]);
+    const doc = fakeWindow();
+    const store = createConnectionStore(
+      win as unknown as Parameters<typeof createConnectionStore>[0],
+      doc as unknown as Parameters<typeof createConnectionStore>[0],
+    );
     const stop = store.onWakeHint(() => {});
     expect(win.count('focus')).toBe(1);
+    expect(doc.count('visibilitychange')).toBe(1);
 
     stop();
 
     expect(win.count('focus')).toBe(0);
+    expect(doc.count('visibilitychange')).toBe(0);
   });
 });
