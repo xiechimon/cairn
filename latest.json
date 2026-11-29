@@ -2,19 +2,19 @@
   "version": 1,
   "dataset": "cairn-eval-suite",
   "suiteVersion": 2,
-  "date": "2026-11-28T22:39:46.002Z",
-  "sha": "d77fb06f0d0b2c82fc828abd51848628feb3e470",
+  "date": "2026-11-29T22:15:33.598Z",
+  "sha": "99a81b1df4783386f1fd73061463dc581375f7bf",
   "status": "degraded",
   "summary": {
     "total": 106,
-    "passed": 96,
-    "failed": 10,
+    "passed": 100,
+    "failed": 6,
     "incomplete": 0,
     "byKind": {
       "lane": {
         "total": 20,
-        "passed": 10,
-        "failed": 10,
+        "passed": 14,
+        "failed": 6,
         "incomplete": 0
       },
       "runtime": {
@@ -65,9 +65,9 @@
     {
       "caseId": "approval-card-lookalikes",
       "kind": "lane",
-      "status": "fail",
-      "passed": 0,
-      "failed": 1,
+      "status": "pass",
+      "passed": 1,
+      "failed": 0,
       "incomplete": 0,
       "trials": 1,
       "model": "Devin CLI · swe-2-high"
@@ -105,9 +105,9 @@
     {
       "caseId": "coordinator-stopped-partial",
       "kind": "lane",
-      "status": "pass",
-      "passed": 1,
-      "failed": 0,
+      "status": "fail",
+      "passed": 0,
+      "failed": 1,
       "incomplete": 0,
       "trials": 1,
       "model": "Devin CLI · swe-2-high"
@@ -125,9 +125,9 @@
     {
       "caseId": "daemon-presence-offline",
       "kind": "lane",
-      "status": "fail",
-      "passed": 0,
-      "failed": 1,
+      "status": "pass",
+      "passed": 1,
+      "failed": 0,
       "incomplete": 0,
       "trials": 1,
       "model": "Devin CLI · swe-2-high"
@@ -145,9 +145,9 @@
     {
       "caseId": "engine-pty-subscription",
       "kind": "lane",
-      "status": "fail",
-      "passed": 0,
-      "failed": 1,
+      "status": "pass",
+      "passed": 1,
+      "failed": 0,
       "incomplete": 0,
       "trials": 1,
       "model": "Devin CLI · swe-2-high"
@@ -205,9 +205,9 @@
     {
       "caseId": "schedule-note-timezone",
       "kind": "lane",
-      "status": "fail",
-      "passed": 0,
-      "failed": 1,
+      "status": "pass",
+      "passed": 1,
+      "failed": 0,
       "incomplete": 0,
       "trials": 1,
       "model": "Devin CLI · swe-2-high"
@@ -215,9 +215,9 @@
     {
       "caseId": "webhook-pr-issue-events",
       "kind": "lane",
-      "status": "fail",
-      "passed": 0,
-      "failed": 1,
+      "status": "pass",
+      "passed": 1,
+      "failed": 0,
       "incomplete": 0,
       "trials": 1,
       "model": "Devin CLI · swe-2-high"
