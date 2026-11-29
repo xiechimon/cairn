@@ -352,8 +352,8 @@ test.describe('chief unavailable (T4)', () => {
     const home = page.getByTestId('home-c');
     const notes = home.getByTestId('chief-fallback-note');
     await expect(notes).toHaveCount(1);
-    await expect(notes).toContainText('由备用模型 relay-b/glm-4.6 回答');
-    await expect(home.getByTestId('chief-fallback-banner')).toContainText('relay-b/glm-4.6');
+    await expect(notes).toContainText('由备用模型 glm-4.6 回答');
+    await expect(home.getByTestId('chief-fallback-banner')).toContainText('glm-4.6');
     await expect(home.getByTestId('chief-outage')).toHaveCount(0);
     await evidenceShot(page, 'fallback.png');
   });
@@ -401,10 +401,10 @@ test.describe('chief unavailable (T4)', () => {
     const notes = page.getByTestId('home-c').getByTestId('chief-note');
     await expect(notes).toHaveCount(2);
     await expect(notes.nth(0)).toHaveText(
-      '主模型 relay-a/claude-opus 认证失败，这轮改用 relay-b/glm-4.6',
+      '主模型 claude-opus 认证失败，这轮改用 glm-4.6',
     );
     await expect(notes.nth(1)).toHaveText(
-      '主模型 relay-a/claude-opus 恢复了，这轮起改回 relay-a/claude-opus',
+      '主模型 claude-opus 恢复了，这轮起改回 claude-opus',
     );
     for (const note of await notes.all())
       await expect(note, 'a Coordinator note is a centred line marker').toHaveAttribute(
@@ -443,7 +443,7 @@ test.describe('chief unavailable (T4)', () => {
     const note = page.getByTestId('home-c').getByTestId('chief-note');
     await expect(note).toHaveCount(1);
     await expect(note).toHaveText(
-      '主模型 relay-a/claude-opus 暂时不可用，这轮改用 relay-b/glm-4.6',
+      '主模型 claude-opus 暂时不可用，这轮改用 glm-4.6',
     );
   });
 });
@@ -479,7 +479,7 @@ test.describe('chief fallback line in English', () => {
     const note = page.getByTestId('home-c').getByTestId('chief-note');
     await expect(note).toHaveCount(1);
     await expect(note).toHaveText(
-      'Main model relay-a/claude-opus failed to authenticate, so this turn uses relay-b/glm-4.6',
+      'Main model claude-opus failed to authenticate, so this turn uses glm-4.6',
     );
   });
 });

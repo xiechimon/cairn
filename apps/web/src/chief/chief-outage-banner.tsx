@@ -1,3 +1,4 @@
+import { formatModelDisplayName } from '@cairn/shared';
 import { Info, WifiOff } from 'lucide-react';
 import { formatRetryWhen } from '../board/retry-copy.js';
 import {
@@ -99,6 +100,7 @@ export function ChiefFallbackBanner({
   onSettings?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
+  const label = formatModelDisplayName(model);
   return (
     <div className={NOTICE_WRAP_CLS}>
       <NoticeLine
@@ -108,9 +110,9 @@ export function ChiefFallbackBanner({
         icon={Info}
         testId="chief-fallback-banner"
         contentClassName={NOTICE_ROW_TEXT_CLS}
-        label={t('本次用备用模型 {model} 回复', { model })}
+        label={t('本次用备用模型 {model} 回复', { model: label })}
         info={t('Coordinator 的主模型暂时不可用，本次改用备用模型 {model} 回复，判断可能不够准确', {
-          model,
+          model: label,
         })}
         actions={
           onSettings != null && (

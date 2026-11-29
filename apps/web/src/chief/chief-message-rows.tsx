@@ -1,4 +1,5 @@
 import {
+  formatModelDisplayName,
   type RunnerOfflineContent,
   type StepQueueBlocked,
   serverText,
@@ -773,7 +774,9 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
     item.fallbackModel != null && fallbackResolved !== null ? (
       <span data-testid="chief-fallback-note" className="inline-flex items-center gap-1">
         <ModelMark modelId={fallbackResolved.modelId} provider={fallbackResolved.provider} />
-        <span>{t('由备用模型 {model} 回答', { model: item.fallbackModel })}</span>
+        <span>
+          {t('由备用模型 {model} 回答', { model: formatModelDisplayName(item.fallbackModel) })}
+        </span>
       </span>
     ) : undefined;
   const sourceHighlighted =
