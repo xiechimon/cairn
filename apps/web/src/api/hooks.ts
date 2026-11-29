@@ -422,7 +422,7 @@ export const useBuildChangeFile = (
 
 export const useSchedules = (enabled: boolean) =>
   useQuery({
-    queryKey: ['schedules'],
+    queryKey: SCHEDULES_KEY,
     queryFn: ({ signal }) => api.get<ScheduleRecord[]>('/api/schedules', signal),
     enabled,
   });
@@ -1304,6 +1304,28 @@ async function stopIfRunning<T>(request: Promise<T>, alreadyStopped: T): Promise
   }
 }
 
+const SCHEDULES_KEY = ['schedules'] as const;
+
+function writeScheduleRow(qc: QueryClient, record: ScheduleRecord): void {
+  qc.setQueryData<ScheduleRecord[]>(SCHEDULES_KEY, (rows) =>
+    rows === undefined
+      ? rows
+      : rows.some((row) => row.id === record.id)
+        ? rows.map((row) => (row.id === record.id ? record : row))
+        : [...rows, record],
+  );
+}
+
+function editScheduleRows(
+  qc: QueryClient,
+  update: (rows: ScheduleRecord[]) => ScheduleRecord[],
+): { previous: ScheduleRecord[] } | undefined {
+  const previous = qc.getQueryData<ScheduleRecord[]>(SCHEDULES_KEY);
+  if (previous === undefined) return undefined;
+  qc.setQueryData<ScheduleRecord[]>(SCHEDULES_KEY, update(previous));
+  return { previous };
+}
+
 export function useApiMutations(teamId: string | undefined) {
   const qc = useQueryClient();
   const invalidateAll = () => {
@@ -1503,7 +1525,10 @@ export function useApiMutations(teamId: string | undefined) {
           '/api/schedules',
           body,
         ),
-      onSuccess: invalidateAll,
+      onSuccess: (saved) => {
+        writeScheduleRow(qc, saved);
+        invalidateAll();
+      },
     }),
     updateSchedule: useMutation({
       meta: { action: '保存定时任务' },
@@ -1512,17 +1537,40 @@ export function useApiMutations(teamId: string | undefined) {
           `/api/schedules/${encodeURIComponent(input.id)}`,
           input.body,
         ),
-      onSuccess: invalidateAll,
+      onSuccess: (saved) => {
+        writeScheduleRow(qc, saved);
+        invalidateAll();
+      },
     }),
     patchSchedule: useMutation({
       meta: { action: '保存定时任务' },
       mutationFn: (input: { id: string; body: PatchScheduleBody }) =>
         api.patch<ScheduleRecord>(`/api/schedules/${input.id}`, input.body),
-      onSuccess: invalidateAll,
+      onMutate: (input) =>
+        input.body.enabled
+          ? undefined
+          : editScheduleRows(qc, (rows) =>
+              rows.map((row) =>
+                row.id === input.id ? { ...row, enabled: false, nextRunAt: null } : row,
+              ),
+            ),
+      onError: (_error, _input, optimistic) => {
+        if (optimistic !== undefined) qc.setQueryData(SCHEDULES_KEY, optimistic.previous);
+        invalidateAll();
+      },
+      onSuccess: (saved) => {
+        writeScheduleRow(qc, saved);
+        invalidateAll();
+      },
     }),
     deleteSchedule: useMutation({
       meta: { action: '删除定时任务' },
       mutationFn: (id: string) => api.del<void>(`/api/schedules/${id}`),
+      onMutate: (id) => editScheduleRows(qc, (rows) => rows.filter((row) => row.id !== id)),
+      onError: (_error, _id, optimistic) => {
+        if (optimistic !== undefined) qc.setQueryData(SCHEDULES_KEY, optimistic.previous);
+        invalidateAll();
+      },
       onSuccess: invalidateAll,
     }),
     runSchedule: useMutation({

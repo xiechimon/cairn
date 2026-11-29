@@ -189,9 +189,12 @@ export function schedulePauseReason(reason: string, t: TFunc): string {
 export function scheduleEnded(schedule: {
   kind: string;
   enabled?: boolean;
+  pausedReason?: string | null;
   nextRunAt: number | null;
 }): boolean {
-  return schedule.kind === 'once' && (schedule.enabled === false || schedule.nextRunAt === null);
+  if (schedule.kind !== 'once') return false;
+  const pausedByUser = schedule.enabled === false && schedule.pausedReason == null;
+  return !pausedByUser && (schedule.enabled === false || schedule.nextRunAt === null);
 }
 
 export function toWireSchedule(schedule: DisplaySchedule): ScheduleRecord {

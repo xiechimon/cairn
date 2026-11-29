@@ -3,8 +3,8 @@ import { eq } from 'drizzle-orm';
 import { expect, it } from 'vitest';
 import { chief, coordinatorTurnSnapshot, machine } from '../../src/db/schema.js';
 import { setCoordinatorInServer } from '../../src/services/coordinator-context.js';
-import { finishStepForClaim } from '../helpers.js';
 import { claimStep } from '../../src/services/machine-claim.js';
+import { finishStepForClaim } from '../helpers.js';
 import { KEY, world } from './runner-world.js';
 
 const CHATHAM = 'Pacific/Chatham';

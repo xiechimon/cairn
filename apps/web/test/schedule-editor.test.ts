@@ -93,11 +93,18 @@ describe('schedule editor wire values', () => {
     expect(scheduleViewState({ ...record, enabled: false })).toBe('paused');
     expect(scheduleViewState({ ...record, enabled: false, pausedReason: 'Host removed' })).toBe('disabled');
   });
-  test('only one-time schedules that are off or have no next run count as ended', () => {
+  test('only one-time schedules that ran or have no next run count as ended', () => {
     expect(scheduleEnded({ kind: 'once', enabled: true, nextRunAt: NOW })).toBe(false);
-    expect(scheduleEnded({ kind: 'once', enabled: false, nextRunAt: NOW })).toBe(true);
     expect(scheduleEnded({ kind: 'once', enabled: true, nextRunAt: null })).toBe(true);
     expect(scheduleEnded({ kind: 'daily', enabled: false, nextRunAt: null })).toBe(false);
+  });
+  test('a one-time schedule the user paused stays in the list, not in Ended', () => {
+    expect(
+      scheduleEnded({ kind: 'once', enabled: false, pausedReason: null, nextRunAt: null }),
+    ).toBe(false);
+    expect(
+      scheduleEnded({ kind: 'once', enabled: false, pausedReason: 'Task archived', nextRunAt: null }),
+    ).toBe(true);
   });
   test('pause reasons read as plain Chinese and an agent-written reason is kept', () => {
     const t = ((key: string) => key) as TFunc;
