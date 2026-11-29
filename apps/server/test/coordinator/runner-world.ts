@@ -44,7 +44,7 @@ export interface World {
 export async function world(
   content = 'hello',
   apiKey = KEY,
-  opts: { mcpFetch?: typeof fetch } = {},
+  opts: { mcpFetch?: typeof fetch; tz?: string } = {},
 ): Promise<World> {
   const s = bootServer(opts.mcpFetch === undefined ? {} : { mcpFetch: opts.mcpFetch });
   insertMachine(s);
@@ -77,7 +77,10 @@ export async function world(
       updatedAt: 1,
     })
     .run();
-  const sent = await req(s.app, 'POST', `/api/teams/${teamId}/chief/threads`, { content });
+  const sent = await req(s.app, 'POST', `/api/teams/${teamId}/chief/threads`, {
+    content,
+    ...(opts.tz === undefined ? {} : { tz: opts.tz }),
+  });
   expect(sent.status).toBe(201);
   const { thread } = (await sent.json()) as { thread: { id: string } };
   const stepRow = s.db.select().from(step).get();

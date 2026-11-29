@@ -195,6 +195,7 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
       content?: unknown;
       projectId?: unknown;
       clientMessageId?: unknown;
+      tz?: unknown;
       designCommentIds?: unknown;
     };
     const body = parseWith(
@@ -204,6 +205,7 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
         content: raw?.content,
         projectId: raw?.projectId,
         clientMessageId: raw?.clientMessageId,
+        tz: raw?.tz,
         designCommentIds: raw?.designCommentIds,
       },
       'body',
@@ -382,6 +384,7 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
       content?: unknown;
       projectId?: unknown;
       clientMessageId?: unknown;
+      tz?: unknown;
       designCommentIds?: unknown;
     };
     const thread = getChiefThread(svc, conversationId);
@@ -393,6 +396,7 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
         content: raw?.content,
         projectId: raw?.projectId,
         clientMessageId: raw?.clientMessageId,
+        tz: raw?.tz,
         designCommentIds: raw?.designCommentIds,
       },
       'body',
