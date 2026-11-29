@@ -1031,3 +1031,20 @@ test('prod remote failures and non-JSON output are redacted before they surface'
     return true;
   });
 });
+
+test('production docs name the implemented prod overrides', () => {
+  const docs = readFileSync(
+    new URL('../../docs/ops/production-checks.md', import.meta.url),
+    'utf8',
+  );
+  const feature = readFileSync(
+    new URL('../../.claude/skills/verify-cairn/features/agent-passages.md', import.meta.url),
+    'utf8',
+  );
+  for (const text of [docs, feature]) {
+    assert.equal(text.includes('AGENT_PASSAGE_PROD_LOCAL=1'), true);
+    assert.equal(text.includes('AGENT_PASSAGE_SSH_HOST'), true);
+    assert.equal(text.includes('CAIRN_PROD_LOCAL'), false);
+    assert.equal(text.includes('AGENT_PASSAGE_PROD_SSH_HOST'), false);
+  }
+});
