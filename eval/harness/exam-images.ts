@@ -93,7 +93,7 @@ export function imageTag(family: RepoFamily): string {
   return `${BASE_IMAGE_PREFIX}:${family.id}`;
 }
 
-export function familyDockerfile(family: RepoFamily, baseTag: string): string {
+export function familyDockerfile(baseTag: string): string {
   return [
     `FROM ${baseTag}`,
     `WORKDIR ${APP_DIR}`,
@@ -194,7 +194,7 @@ export function buildContext(family: RepoFamily, dir: string, baseTag: string): 
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, file.content);
   }
-  writeFileSync(join(dir, 'Dockerfile'), familyDockerfile(family, baseTag));
+  writeFileSync(join(dir, 'Dockerfile'), familyDockerfile(baseTag));
   return dir;
 }
 

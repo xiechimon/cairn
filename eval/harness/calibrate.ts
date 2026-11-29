@@ -5,10 +5,10 @@ import { type CliModel, cliModelFromEnv, probeCliLauncher, runCliCase } from './
 import {
   confirmationDraw,
   type Exam,
-  type RepoFamily,
   examDigest,
   materializeCase,
   preregisteredPower,
+  type RepoFamily,
   staticIssues,
 } from './exam.js';
 import { type Decision, decide, discordance, type Pair, powerAt } from './paired.js';

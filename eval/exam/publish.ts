@@ -7,7 +7,7 @@ import { EXAM } from './index.js';
 // symptom in plain words, where it came from and its pool. Static HTML, no
 // listener and no upload.
 
-function escape(value: string): string {
+function esc(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -18,8 +18,8 @@ function escape(value: string): string {
 const POOL_ORDER = ['screen', 'dev', 'holdout', 'public'] as const;
 
 function source(family: (typeof EXAM.families)[number]): string {
-  if (family.kind === 'repo') return `<code>${escape(family.fixCommit.slice(0, 8))}</code>`;
-  return `<code>${escape(family.instanceId)}</code>`;
+  if (family.kind === 'repo') return `<code>${esc(family.fixCommit.slice(0, 8))}</code>`;
+  return `<code>${esc(family.instanceId)}</code>`;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -31,11 +31,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const body = families
       .map(
         (family) => `<tr>
-<td><code>${escape(family.id)}</code></td>
+<td><code>${esc(family.id)}</code></td>
 <td><span class="pool ${pool}">${pool}</span></td>
-<td>${escape(family.difficulty)}</td>
+<td>${esc(family.difficulty)}</td>
 <td>${source(family)}</td>
-<td>${escape(family.request)}</td>
+<td>${esc(family.request)}</td>
 </tr>`,
       )
       .join('\n');

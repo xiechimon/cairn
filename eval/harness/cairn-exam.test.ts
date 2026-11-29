@@ -118,7 +118,7 @@ describe('real-work exam', () => {
       ),
     };
     expect(examDigest(mutated)).not.toBe(digest);
-    expect(familyDigest(EXAM.families[0]!)).toMatch(/^[0-9a-f]{64}$/);
+    expect(familyDigest(EXAM.families[0] as ExamFamily)).toMatch(/^[0-9a-f]{64}$/);
   });
 
   test('the frozen manifest matches the exam digest and the power preregistration', () => {

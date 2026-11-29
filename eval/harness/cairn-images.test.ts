@@ -20,8 +20,8 @@ const family = EXAM.families.find(
 
 describe('exam images', () => {
   test('one deterministic Dockerfile per family on the pinned base image tag', () => {
-    const first = familyDockerfile(family, 'cairn-exam-base:abc123abc123');
-    expect(first).toBe(familyDockerfile(family, 'cairn-exam-base:abc123abc123'));
+    const first = familyDockerfile('cairn-exam-base:abc123abc123');
+    expect(first).toBe(familyDockerfile('cairn-exam-base:abc123abc123'));
     expect(first.startsWith('FROM cairn-exam-base:abc123abc123\n')).toBe(true);
     expect(first).toContain('COPY parent/ /app/');
     expect(first).toContain('COPY tests/ /opt/grader/tests/');
@@ -34,9 +34,7 @@ describe('exam images', () => {
     const context = familyContext(family);
     const parent = context.files.filter((file) => file.path.startsWith('parent/'));
     const tests = context.files.filter((file) => file.path.startsWith('tests/'));
-    expect(tests.map((file) => file.path)).toEqual(
-      family.testFiles.map((path) => `tests/${path}`),
-    );
+    expect(tests.map((file) => file.path)).toEqual(family.testFiles.map((path) => `tests/${path}`));
     for (const path of family.testFiles) {
       expect(parent.some((file) => file.path === `parent/${path}`)).toBe(false);
     }

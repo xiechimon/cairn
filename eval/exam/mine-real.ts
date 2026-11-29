@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parentOfCommit } from '../harness/snapshot.js';
@@ -84,12 +84,7 @@ function testFilesAt(commit: string, scope: string): { path: string; size: numbe
     .filter((entry) => TEST_PATH_RE.test(entry.path));
 }
 
-function pickPreserve(
-  parent: string,
-  fix: string,
-  testFiles: string[],
-  sourcePaths: string[],
-): string[] {
+function pickPreserve(parent: string, testFiles: string[], sourcePaths: string[]): string[] {
   const touched = new Set([...testFiles, ...sourcePaths]);
   const testDir = dirname(testFiles[0] ?? '');
   const scopes = [
@@ -177,7 +172,6 @@ export function scan(options: { ref?: string; since?: string; limit?: number } =
     const testFiles = tests.map((file) => file.path);
     const preserveFiles = pickPreserve(
       parentCommit,
-      fixCommit,
       testFiles,
       changed.map((file) => file.path),
     );
