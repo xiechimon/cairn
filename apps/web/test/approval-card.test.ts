@@ -188,6 +188,40 @@ describe('an unsandboxed host shell escalation approval card', () => {
     expect(elements(doc, 'approval-card-quote')[0]?.text).toContain('echo line-8');
   });
 
+  test('an English approval card keeps its English buttons and a keyed answer renders as approved', () => {
+    const item: ChiefQuestionItem = {
+      kind: 'question',
+      id: 'approval-en',
+      requestId: 'approval-en',
+      status: 'pending',
+      questions: [
+        {
+          header: 'Approval',
+          question: 'Delete project "Demo": this cannot be undone.',
+          options: [
+            { label: 'Approve', decision: 'allow-once' },
+            { label: 'Decline', decision: 'refuse' },
+          ],
+        },
+      ],
+      answers: null,
+    };
+    const doc = render(item, 'en');
+    expect(texts(doc, 'chief-question-option-0-0')).toEqual(['Approve']);
+    expect(texts(doc, 'chief-question-option-0-1')).toEqual(['Decline']);
+    const answered = inI18n(
+      createElement(ApprovalAnswered, {
+        item: {
+          ...item,
+          status: 'answered',
+          answers: [{ header: 'Approval', choices: ['allow-once'] }],
+        },
+      }),
+      'en',
+    );
+    expect(texts(answered, 'approval-history-text')).toEqual(['Approved · Approval']);
+  });
+
   test('renders expired cancelled approval card as expired', () => {
     const doc = inI18n(
       createElement(ApprovalAnswered, {

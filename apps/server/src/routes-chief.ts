@@ -4,6 +4,7 @@ import {
   chiefRewindBodySchema,
   chiefSendMessageBodySchema,
   chiefStopBodySchema,
+  decisionOfAnswer,
   isChiefSideThreadId,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -18,13 +19,10 @@ import { pairedDeviceIdOf, sameOriginPageWrite } from './lib/token-auth.js';
 import { t } from './lib/ui.js';
 import { jsonBody, requireTeam, svcOf } from './routes-helpers.js';
 import {
-  ALWAYS_CHOICE,
-  APPROVE_CHOICE,
   answerProposal,
   type Decision,
   dispatchActionWakes,
   proposalCardId,
-  SEND_CHOICE,
 } from './services/action-proposals.js';
 import { sendBuildSteer } from './services/builds.js';
 import {
@@ -314,11 +312,9 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
       const choices = answers.length === 1 ? answers[0]?.choices : undefined;
       const choice = choices?.length === 1 ? choices[0] : undefined;
       const decision: Decision =
-        choice === APPROVE_CHOICE || choice === SEND_CHOICE
-          ? 'allow-once'
-          : choice === ALWAYS_CHOICE
-            ? 'always'
-            : 'refuse';
+        choice === undefined
+          ? 'refuse'
+          : decisionOfAnswer(choice, card.questions[0]?.options ?? []);
       answerCard(teamId, threadId, requestId, proposalId, decision, c);
       const settled = ctx.db
         .select()

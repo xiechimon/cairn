@@ -63,6 +63,26 @@ describe('Coordinator question drafts stay on their own request', () => {
     });
   });
 
+  test('an approval option carries its decision key, not its label', () => {
+    const approval = [
+      {
+        options: [
+          { label: 'Approve', decision: 'allow-once' as const },
+          { label: 'Decline', decision: 'refuse' as const },
+        ],
+      },
+    ];
+    const picked = applyQuestionPick(emptyQuestionDrafts(approval), 0, approval[0]!, 0);
+    expect(picked[0]).toEqual({
+      kind: 'choices',
+      picked: ['allow-once'],
+      other: false,
+      otherText: '',
+    });
+    const plain = applyQuestionPick(emptyQuestionDrafts(questions), 0, questions[0]!, 0);
+    expect(plain[0]).toMatchObject({ picked: ['Active only'] });
+  });
+
   test('a failed submit keeps the draft and only clears the in-flight flag', () => {
     const key = questionDraftKey({ teamId: 't1', conversationId: 'c1', requestId: 'q1' });
     const drafts = emptyQuestionDrafts(questions);

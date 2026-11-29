@@ -14,6 +14,7 @@ import type {
 } from '@cairn/shared';
 import {
   chatBlockSchema,
+  decisionOfOption,
   imPlatformOfTranscriptRow,
   imTranscriptRowId,
   isAllowedAttachmentExt,
@@ -40,15 +41,7 @@ import {
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
-import {
-  ALWAYS_CHOICE,
-  APPROVE_CHOICE,
-  answerProposal,
-  type Decision,
-  dispatchActionWakes,
-  type ProposalStatus,
-  SEND_CHOICE,
-} from '../action-proposals.js';
+import { answerProposal, dispatchActionWakes, type ProposalStatus } from '../action-proposals.js';
 import { attachmentMime } from '../agent-attachments.js';
 import {
   extOf,
@@ -1175,13 +1168,6 @@ export function createImService(deps: ImServiceDeps): ImService {
       .run();
   };
 
-  const cardDecision = (label: string): Decision =>
-    label === APPROVE_CHOICE || label === SEND_CHOICE
-      ? 'allow-once'
-      : label === ALWAYS_CHOICE
-        ? 'always'
-        : 'refuse';
-
   const settleCardUi = (connId: string, action: ImInboundAction, summary: string): void => {
     if (action.cardMessage === undefined) return;
     void live
@@ -1244,7 +1230,7 @@ export function createImService(deps: ImServiceDeps): ImService {
           {
             proposalId,
             teamId: row.teamId,
-            decision: cardDecision(option.label),
+            decision: decisionOfOption(option),
             decidedBy: `im:${action.sender.id}`,
             viaCard: true,
             interactive: 'im',

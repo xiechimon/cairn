@@ -10,10 +10,12 @@ import {
   imTurnOrigin,
   memoryCorrection,
   notification,
+  project,
   step,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { CARD_ENDINGS, proposeAction } from '../src/services/action-proposals.js';
+import { executeAction } from '../src/services/action-registry.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
 import { announceQuestion, createOrGetQuestion } from '../src/services/chief-questions.js';
 import { coordinatorInputs, releaseCoordinatorInput } from '../src/services/coordinator-inputs.js';
@@ -945,6 +947,45 @@ describe('cards, actions and attachments', () => {
         .get()?.content,
     );
     expect(settled?.status).toBe('answered');
+  });
+
+  test('an English approval card shows English buttons in the chat app and its approve press allows', async () => {
+    await connectAndPair('55');
+    const stepRow = await claimImStep('delete the demo project');
+    s.db.insert(project).values({ id: 'project-en', teamId: s.team.id, name: 'Demo' }).run();
+    const result = executeAction(
+      { db: s.db, reposDir: s.reposDir, hub: s.hub, locale: 'en' },
+      {
+        id: 'project.delete',
+        input: { projectId: 'project-en' },
+        actor: 'coordinator',
+        surface: 'coordinator',
+        teamId: s.team.id,
+        threadId: stepRow.buildId,
+        scopeProjectId: null,
+      },
+    );
+    expect(result.status).toBe('pending');
+    if (result.status !== 'pending') return;
+    announceQuestion(
+      { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user },
+      stepRow.buildId,
+      `approval-${result.proposalId}`,
+    );
+    await vi.waitFor(() => expect(sessions[0]?.sent).toHaveLength(1));
+    expect(sessions[0]?.sent[0]?.buttons?.[0]).toEqual([
+      { label: 'Approve', value: `imcb:approval-${result.proposalId}:0` },
+      { label: 'Decline', value: `imcb:approval-${result.proposalId}:1` },
+    ]);
+    expect(s.db.select().from(project).where(eq(project.id, 'project-en')).get()).toBeDefined();
+
+    tap(`imcb:approval-${result.proposalId}:0`);
+
+    expect(s.db.select().from(project).where(eq(project.id, 'project-en')).get()).toBeUndefined();
+    expect(
+      s.db.select().from(actionProposal).where(eq(actionProposal.id, result.proposalId)).get()
+        ?.status,
+    ).toBe('executed');
   });
 
   test('a tap from an unpaired sender is ignored', async () => {

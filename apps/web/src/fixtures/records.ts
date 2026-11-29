@@ -1,5 +1,6 @@
 import {
   type AgentTodoItem,
+  type ApprovalDecision,
   type BackgroundTask,
   type ChatBlockResult,
   type ChiefOutage,
@@ -527,7 +528,12 @@ export type TranscriptItem =
       questions: {
         header: string;
         question: string;
-        options: { label: string; description?: string; recommended?: boolean }[];
+        options: {
+          label: string;
+          description?: string;
+          recommended?: boolean;
+          decision?: ApprovalDecision;
+        }[];
         multiSelect?: boolean;
       }[];
       answers: { header: string; choices?: string[]; text?: string }[] | null;
@@ -683,7 +689,12 @@ export type ChiefStreamItem =
       questions: {
         header: string;
         question: string;
-        options: { label: string; description?: string; recommended?: boolean }[];
+        options: {
+          label: string;
+          description?: string;
+          recommended?: boolean;
+          decision?: ApprovalDecision;
+        }[];
         multiSelect?: boolean;
       }[];
       answers: { header: string; choices?: string[]; text?: string }[] | null;

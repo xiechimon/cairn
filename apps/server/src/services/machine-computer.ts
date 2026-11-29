@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   agentWebsitePendingNote,
+  approvalOptions,
   type BrowserSecretFillAction,
   browserSecretFillActionSchema,
   CLOAK_LICENSE_SECRET,
@@ -51,12 +52,7 @@ import {
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import {
-  APPROVE_CHOICE,
-  proposalCardId,
-  proposeAction,
-  REFUSE_CHOICE,
-} from './action-proposals.js';
+import { proposalCardId, proposeAction } from './action-proposals.js';
 import { attachCoordinatorFile } from './agent-attachments.js';
 import { requireAttachmentRow } from './attachments.js';
 import {
@@ -1330,8 +1326,6 @@ export async function forwardComputerCall(
           card: hostShellEscalationCard(
             hostRow?.name ?? 'Mac',
             binding.command,
-            APPROVE_CHOICE,
-            REFUSE_CHOICE,
             binding.cwd,
             localeOfUser(db, thread.userId),
           ),
@@ -1814,7 +1808,7 @@ function authorizeSecretFills(
               name: row.name,
               machine: machineId,
             }),
-            options: [{ label: APPROVE_CHOICE }, { label: REFUSE_CHOICE }],
+            options: approvalOptions(websiteLocale, ['approve', 'refuse']),
           },
         ],
       });

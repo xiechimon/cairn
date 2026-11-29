@@ -3,6 +3,7 @@ import {
   type ActionEntry,
   type ActionSurface,
   type AskUserQuestion,
+  approvalOptions,
   type ExternalActionClass,
   type FavoriteModelInput,
   isConnectorActionId,
@@ -24,15 +25,7 @@ import type { Db } from '../db/client.js';
 import { actionJournal, actionProposal, project, todo } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import {
-  ALWAYS_CHOICE,
-  APPROVE_CHOICE,
-  DECLINE_SEND_CHOICE,
-  proposeAction,
-  REFUSE_CHOICE,
-  SEND_CHOICE,
-  settlePendingProposal,
-} from './action-proposals.js';
+import { proposeAction, settlePendingProposal } from './action-proposals.js';
 import { catalogModel } from './favorite-models.js';
 import { isOwnerDecider } from './instance-owner.js';
 import { isPersonalSpace } from './personal-space.js';
@@ -132,7 +125,7 @@ function bindTodoDelete(
           count: rows.length,
           items: lines.join(uiText(locale, 'card.todoDelete.separator')),
         }),
-        options: [{ label: APPROVE_CHOICE }, { label: REFUSE_CHOICE }],
+        options: approvalOptions(locale, ['approve', 'refuse']),
       },
     ],
   };
@@ -249,7 +242,7 @@ function outboundCallCard(entry: ActionEntry, input: unknown, locale: Locale): A
         subject: cardText(subject, CARD_TARGET_MAX_CHARS),
         call: describeCall(input, locale),
       }),
-      options: [{ label: SEND_CHOICE }, { label: DECLINE_SEND_CHOICE }],
+      options: approvalOptions(locale, ['send', 'decline-send']),
     },
   ];
 }
@@ -259,8 +252,8 @@ function externalCard(entry: ActionEntry, targetId: string, locale: Locale): Ask
     ? EXTERNAL_CLASS_KEYS[entry.class]
     : EXTERNAL_CLASS_KEYS.send;
   const options = entry.standingGrant
-    ? [{ label: APPROVE_CHOICE }, { label: ALWAYS_CHOICE }, { label: REFUSE_CHOICE }]
-    : [{ label: APPROVE_CHOICE }, { label: REFUSE_CHOICE }];
+    ? approvalOptions(locale, ['approve', 'always', 'refuse'])
+    : approvalOptions(locale, ['approve', 'refuse']);
   return [
     {
       header: uiText(locale, 'card.header.approval'),
@@ -285,7 +278,7 @@ function bindProjectDelete(
         question: uiText(locale, 'card.projectDelete.question', {
           name: cardText(row.name, CARD_PROJECT_MAX_CHARS),
         }),
-        options: [{ label: APPROVE_CHOICE }, { label: REFUSE_CHOICE }],
+        options: approvalOptions(locale, ['approve', 'refuse']),
       },
     ],
   };
@@ -307,7 +300,7 @@ function bindFavoriteModel(
           model: cardText(row.modelName, CARD_TITLE_MAX_CHARS),
           provider: cardText(row.providerLabel, CARD_PROJECT_MAX_CHARS),
         }),
-        options: [{ label: APPROVE_CHOICE }, { label: REFUSE_CHOICE }],
+        options: approvalOptions(locale, ['approve', 'refuse']),
       },
     ],
   };

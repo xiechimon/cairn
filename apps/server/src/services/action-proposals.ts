@@ -3,6 +3,7 @@ import {
   ACTION_PROPOSAL_TTL_MS,
   type ActionEntry,
   AGENT_MODEL_NAME_FALLBACK,
+  type ApprovalDecision,
   ASK_USER_QUESTION_KIND,
   type AskUserQuestion,
   type AskUserQuestionContent,
@@ -61,11 +62,7 @@ import { deleteProject, type ProjectTx } from './projects.js';
 import { deleteTodo } from './todos.js';
 import { localeOfTeam } from './user-locale.js';
 
-export const APPROVE_CHOICE = uiText('zh', 'card.choice.approve');
-export const REFUSE_CHOICE = uiText('zh', 'card.choice.refuse');
-export const ALWAYS_CHOICE = uiText('zh', 'card.choice.always');
-export const SEND_CHOICE = uiText('zh', 'card.choice.send');
-export const DECLINE_SEND_CHOICE = uiText('zh', 'card.choice.declineSend');
+export type Decision = ApprovalDecision;
 
 export type ProposalStatus =
   | 'pending'
@@ -74,7 +71,6 @@ export type ProposalStatus =
   | 'failed'
   | 'expired'
   | 'superseded';
-export type Decision = 'refuse' | 'allow-once' | 'always';
 type ProposalRow = typeof actionProposal.$inferSelect;
 
 export interface ProposeInput {

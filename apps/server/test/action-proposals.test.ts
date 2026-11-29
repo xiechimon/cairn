@@ -1,4 +1,4 @@
-import type { ActionEntry } from '@cairn/shared';
+import { type ActionEntry, LEGACY_APPROVAL_LABELS, uiText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
@@ -19,16 +19,11 @@ import {
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import {
-  ALWAYS_CHOICE,
-  APPROVE_CHOICE,
   answerProposal,
-  DECLINE_SEND_CHOICE,
   type Decision,
   dispatchActionWakes,
   proposalById,
   proposeAction,
-  REFUSE_CHOICE,
-  SEND_CHOICE,
   sweepExpiredActionProposals,
 } from '../src/services/action-proposals.js';
 import { executeAction } from '../src/services/action-registry.js';
@@ -38,6 +33,12 @@ import { answerQuestion } from '../src/services/chief-questions.js';
 import { executeChiefTool } from '../src/services/chief-tools.js';
 import { fakeMachineApi } from './coordinator/fake-machine-api.js';
 import { bootServer, req } from './helpers.js';
+
+const APPROVE_CHOICE = LEGACY_APPROVAL_LABELS.approve;
+const REFUSE_CHOICE = LEGACY_APPROVAL_LABELS.refuse;
+const ALWAYS_CHOICE = LEGACY_APPROVAL_LABELS.always;
+const SEND_CHOICE = LEGACY_APPROVAL_LABELS.send;
+const DECLINE_SEND_CHOICE = LEGACY_APPROVAL_LABELS.declineSend;
 
 const noted: ActionEntry = {
   id: 'project.delete',
@@ -156,9 +157,9 @@ describe('action proposals', () => {
     const question = card?.questions[0];
     expect(question?.question).toContain('Alpha');
     expect(question?.question).toContain('无法恢复');
-    expect(question?.options.map((option) => option.label)).toEqual([
-      APPROVE_CHOICE,
-      REFUSE_CHOICE,
+    expect(question?.options).toEqual([
+      { label: uiText('zh', 'card.choice.approve'), decision: 'allow-once' },
+      { label: uiText('zh', 'card.choice.refuse'), decision: 'refuse' },
     ]);
     const direct = await req(
       s.app,
@@ -1089,6 +1090,27 @@ describe('outbound mail approval', () => {
     });
     expect(res.status).toBe(200);
     expect(proposalById(s.db, proposed.proposalId)?.status).toBe('executed');
+    s.dispose();
+  });
+
+  test('a card stored before decision keys still answers from its Chinese label', async () => {
+    const s = world();
+    const proposalId = parkMailSend(s);
+    const stored = askQuestionContentOf(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `approval-${proposalId}`))
+        .get()?.content,
+    );
+    expect(stored?.questions[0]?.options.every((option) => option.decision === undefined)).toBe(
+      true,
+    );
+    const res = await answerMail(s, proposalId, SEND_CHOICE, {
+      'sec-fetch-site': 'same-origin',
+    });
+    expect(res.status).toBe(200);
+    expect(proposalById(s.db, proposalId)?.status).toBe('executed');
     s.dispose();
   });
 });

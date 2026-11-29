@@ -1,6 +1,7 @@
 import type {
   AgentTodo,
   AgentTodoItem,
+  ApprovalDecision,
   BuildRecord,
   ChiefGetResponse,
   ChiefModelFallbackReason,
@@ -1997,7 +1998,7 @@ export function askQuestionOfContent(content: unknown): {
   questions: {
     header: string;
     question: string;
-    options: { label: string; description?: string }[];
+    options: { label: string; description?: string; decision?: ApprovalDecision }[];
     multiSelect?: boolean;
   }[];
   answers: { header: string; choices?: string[]; text?: string }[] | null;

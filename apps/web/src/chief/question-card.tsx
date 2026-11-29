@@ -351,7 +351,9 @@ export function QuestionCard({
   if (approval !== null) {
     const submittedIndex =
       submitting && draft?.kind === 'choices'
-        ? question.options.findIndex((option) => option.label === draft.picked[0])
+        ? question.options.findIndex(
+            (option) => (option.decision ?? option.label) === draft.picked[0],
+          )
         : -1;
     return (
       <section

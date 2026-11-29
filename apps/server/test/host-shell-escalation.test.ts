@@ -1,5 +1,5 @@
 import type { ComputerCall, MachineStreamEvent } from '@cairn/shared';
-import { ACTION_PROPOSAL_TTL_MS } from '@cairn/shared';
+import { ACTION_PROPOSAL_TTL_MS, uiText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -13,11 +13,9 @@ import {
   step as stepTable,
 } from '../src/db/schema.js';
 import {
-  APPROVE_CHOICE,
   answerProposal,
   dispatchActionWakes,
   proposalCardId,
-  REFUSE_CHOICE,
   sweepExpiredActionProposals,
 } from '../src/services/action-proposals.js';
 import {
@@ -205,8 +203,8 @@ describe('host shell sandbox denial and escalation state machine', () => {
     expect(card?.parkedAt).toEqual(expect.any(Number));
     expect(card?.questions[0]?.question).toContain(command);
     expect(card?.questions[0]?.options.map((o) => o.label)).toEqual([
-      APPROVE_CHOICE,
-      REFUSE_CHOICE,
+      uiText('zh', 'card.choice.approve'),
+      uiText('zh', 'card.choice.refuse'),
     ]);
 
     cancelPendingQuestions({ db: s.db, convHub: s.convHub }, THREAD, 'turn ended');

@@ -29,6 +29,9 @@ const APPROVAL_CHOICE_LABELS: Record<string, string> = {
   以后都允许: '以后都允许',
   发送: '发送',
   不发: '不发',
+  'allow-once': '批准执行',
+  always: '以后都允许',
+  refuse: '不执行',
 };
 
 export function approvalChoiceLabel(label: string, t: Translate): string {

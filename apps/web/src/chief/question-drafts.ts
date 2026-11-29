@@ -13,7 +13,7 @@ export type QuestionSubmitState = {
 };
 
 export type QuestionPrompt = {
-  options: { label: string }[];
+  options: { label: string; decision?: 'allow-once' | 'always' | 'refuse' }[];
   multiSelect?: boolean;
 };
 
@@ -78,7 +78,8 @@ export function applyQuestionPick(
       return replaceDraft(prev, index, { ...current, other: !current.other });
     return replaceDraft(prev, index, { ...current, picked: [], other: true });
   }
-  const label = question.options[optionIndex]?.label;
+  const option = question.options[optionIndex];
+  const label = option === undefined ? undefined : (option.decision ?? option.label);
   if (label === undefined) return prev;
   if (question.multiSelect === true) {
     const picked = current.picked.includes(label)

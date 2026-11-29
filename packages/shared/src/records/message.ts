@@ -7,6 +7,7 @@ import {
   UNSAFE_OPTION_ACTION_ZH,
   UNSAFE_QUESTION_CONTEXT_ZH,
 } from '../chinese-detection-patterns.js';
+import { approvalDecisionSchema } from '../i18n/approval-choice.js';
 import { fill } from '../i18n/ui/fill.js';
 import { UI_SHARED } from '../i18n/ui/shared.js';
 import { workspaceFilePathSchema } from '../protocol/workspace-file.js';
@@ -399,6 +400,7 @@ export const askUserQuestionSchema = z.object({
         label: z.string().min(1),
         description: z.string().optional(),
         recommended: z.boolean().optional(),
+        decision: approvalDecisionSchema.optional(),
       }),
     )
     .max(8),

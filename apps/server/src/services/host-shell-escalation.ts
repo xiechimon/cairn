@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   type AskUserQuestion,
+  approvalOptions,
   type ComputerCall,
   HOST_SHELL_ESCALATION_DENIED,
   type Locale,
@@ -148,8 +149,6 @@ function safeComputerLabel(name: string): string {
 export function hostShellEscalationCard(
   computerName: string,
   command: string,
-  approveLabel: string,
-  refuseLabel: string,
   cwd?: string,
   locale: Locale = 'zh',
 ): AskUserQuestion[] {
@@ -162,7 +161,7 @@ export function hostShellEscalationCard(
     {
       header: uiText(locale, 'card.header.approval'),
       question,
-      options: [{ label: approveLabel }, { label: refuseLabel }],
+      options: approvalOptions(locale, ['approve', 'refuse']),
     },
   ];
 }

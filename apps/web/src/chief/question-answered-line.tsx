@@ -58,7 +58,12 @@ export function ApprovalAnswered({ item }: { item: ChiefQuestionItem }) {
     );
   }
   const choice = item.answers?.[0]?.choices?.[0] ?? null;
-  const index = choice === null ? -1 : question.options.findIndex((o) => o.label === choice);
+  const index =
+    choice === null
+      ? -1
+      : question.options.findIndex(
+          (option) => option.decision === choice || option.label === choice,
+        );
   const declined = index > 0 && index === question.options.length - 1;
   const status =
     index === 0
