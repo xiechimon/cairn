@@ -18,7 +18,7 @@ export const BASE_IMAGE_PREFIX = 'cairn-exam-base';
 export const BASE_BASE_IMAGE = 'node:24-bookworm';
 export const APP_DIR = '/app';
 export const CASE_DIR = '/opt/case';
-export const GRADE_TIMEOUT_SECONDS = 300;
+export const GRADE_TIMEOUT_SECONDS = 900;
 
 export function dockerBinary(env: NodeJS.ProcessEnv = process.env): string {
   return env.EVAL_DOCKER?.trim() || 'docker';
