@@ -151,6 +151,24 @@ describe('local Tailscale peer parsing', () => {
     });
   });
 
+  test('normalizes the macOS label Tailscale publishes to darwin', () => {
+    const parsed = parseTailnetStatus(
+      status({
+        Peer: {
+          mac: {
+            ID: 'mac-node',
+            HostName: 'studio-mac',
+            OS: 'macOS',
+            Online: true,
+            UserID: OWNER_ID,
+            TailscaleIPs: ['100.64.0.6'],
+          },
+        },
+      }),
+    );
+    expect(parsed?.peers[0]).toMatchObject({ os: 'darwin', name: 'studio-mac' });
+  });
+
   test('prefers a tailnet IP when MagicDNS is unavailable', () => {
     const parsed = parseTailnetStatus(status());
     const linux = parsed?.peers.find((peer) => peer.id === 'linux-node');

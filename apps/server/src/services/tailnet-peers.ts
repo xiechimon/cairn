@@ -64,6 +64,11 @@ function cleanName(value: string): string {
   return value.replace(/\p{C}/gu, '').trim().slice(0, 253) || 'unnamed-computer';
 }
 
+function normalizedOs(value: unknown): string {
+  const os = text(value)?.toLowerCase() ?? 'unknown';
+  return os === 'macos' || os === 'mac os x' ? 'darwin' : os;
+}
+
 export function parseTailnetStatus(input: unknown): ParsedTailnetStatus | null {
   const root = record(input);
   const self = record(root?.Self);
@@ -98,7 +103,7 @@ export function parseTailnetStatus(input: unknown): ParsedTailnetStatus | null {
     peers.push({
       id,
       name: cleanName(text(item.HostName) ?? text(item.DNSName) ?? id),
-      os: text(item.OS)?.toLowerCase() ?? 'unknown',
+      os: normalizedOs(item.OS),
       online: item.Online === true,
       lastSeen,
       sshHostKeys: strings(item.sshHostKeys).slice(0, 8),
