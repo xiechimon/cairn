@@ -29,7 +29,10 @@ export function seed(db: Db): SeedResult {
         .where(eq(user.id, existingUser.id))
         .run();
     }
-    return { user: toUserRecord(existingUser), team: toTeamRecord(existingTeam) };
+    return {
+      user: toUserRecord({ ...existingUser, locale: userLocaleOf(db, existingUser.id) }),
+      team: toTeamRecord(existingTeam),
+    };
   }
 
   const userId = newRecordId();
@@ -47,7 +50,10 @@ export function seed(db: Db): SeedResult {
   const userRow = db.select(userRecordColumns).from(user).where(eq(user.id, userId)).get();
   const teamRow = db.select(teamRecordColumns).from(team).where(eq(team.id, teamId)).get();
   if (!userRow || !teamRow) throw new Error('seed failed: rows missing after insert');
-  return { user: toUserRecord(userRow), team: toTeamRecord(teamRow) };
+  return {
+    user: toUserRecord({ ...userRow, locale: userLocaleOf(db, userRow.id) }),
+    team: toTeamRecord(teamRow),
+  };
 }
 
 const userRecordColumns = {
@@ -55,6 +61,16 @@ const userRecordColumns = {
   displayName: user.displayName,
   avatarUrl: user.avatarUrl,
 };
+
+function userLocaleOf(db: Db, id: string): 'zh' | 'en' | null {
+  try {
+    return (
+      db.select({ locale: user.locale }).from(user).where(eq(user.id, id)).get()?.locale ?? null
+    );
+  } catch {
+    return null;
+  }
+}
 
 const teamRecordColumns = {
   id: team.id,
@@ -70,8 +86,15 @@ export function toUserRecord(row: {
   id: string;
   displayName: string;
   avatarUrl: string | null;
+  locale?: 'zh' | 'en' | null;
 }): UserRecord {
-  return { type: 'user', id: row.id, displayName: row.displayName, avatarUrl: row.avatarUrl };
+  return {
+    type: 'user',
+    id: row.id,
+    displayName: row.displayName,
+    avatarUrl: row.avatarUrl,
+    locale: row.locale ?? null,
+  };
 }
 
 export function toTeamRecord(

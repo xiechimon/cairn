@@ -81,7 +81,7 @@ function userItems(items: TranscriptItem[]) {
 function noteItems(items: TranscriptItem[]) {
   return items
     .filter((i): i is Extract<TranscriptItem, { kind: 'note' }> => i.kind === 'note')
-    .map((i) => ({ ...i, text: translate('zh', {}, i.text, i.vars) }));
+    .map((i) => ({ ...i, text: translate('zh', {}, i.text ?? '', i.vars) }));
 }
 
 describe('mapTranscript synthesized-prompt filtering (#612)', () => {
@@ -296,7 +296,7 @@ describe('mapTranscript synthesized-prompt filtering (#612)', () => {
     expect(userItems(byOwner).map((item) => item.text)).toEqual(['确认']);
     expect(noteItems(byOwner).map((item) => item.text)).toEqual([`Ada ${CONFIRM_ANNOUNCEMENT}`]);
     const note = byOwner.find((item) => item.kind === 'note');
-    expect(note?.kind === 'note' && translate('en', EN, note.text, note.vars)).toBe(
+    expect(note?.kind === 'note' && translate('en', EN, note.text ?? '', note.vars)).toBe(
       'Ada approved the plan',
     );
   });

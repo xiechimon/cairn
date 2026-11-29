@@ -15,10 +15,10 @@ import {
   MEMORY_UI_COPY,
   NOTIFICATION_BANNER_COPY,
   PROVIDER_PRESET_LABELS,
+  SERVER_TEXT,
   SKILL_PAGE_COPY,
 } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
-import { NOTIFICATION_TITLES } from '../src/api/sse.js';
 import { PROBE_TOOL_CALL_LABEL } from '../src/fixtures/fixtures.js';
 import { EN } from '../src/i18n/en.js';
 import { translate } from '../src/i18n/translate.js';
@@ -139,13 +139,6 @@ const COMPUTED_KEYS = new Set<string>([
   ...Object.values(PROVIDER_PRESET_LABELS).filter((label) => /[一-鿿]/.test(label)),
 ]);
 
-/** The desktop-notification titles the SSE path translates, as
- *  `type`/source-key pairs (api/ sits outside the static scan above, so its
- *  translation keys are named here instead of discovered). */
-const NOTIFICATION_TITLE_SOURCES = Object.entries(NOTIFICATION_TITLES).flatMap(
-  ([type, source]) => (source === undefined ? [] : [{ type, source }]),
-);
-
 const EXCLUDED_DIRS = ['fixtures', 'api'];
 const EXCLUDED_FILES = ['i18n/en.ts'];
 const LATIN_EXCLUDED_DIRS = ['fixtures', 'api', 'design'];
@@ -195,17 +188,10 @@ describe('EN dict coverage of computed keys', () => {
     expect(missing).toEqual([]);
   });
 
-  it('every desktop-notification title the SSE path shows resolves in EN', () => {
-    const missing = NOTIFICATION_TITLE_SOURCES.filter(({ source }) => !(source in EN)).map(
-      ({ type, source }) => `${type}: ${source}`,
-    );
-    expect(missing).toEqual([]);
-  });
-
-  it('no desktop-notification title falls back to Chinese on an English desktop', () => {
-    const chinese = NOTIFICATION_TITLE_SOURCES.map(
-      ({ type, source }) => `${type}: ${translate('en', EN, source)}`,
-    ).filter((shown) => /[一-鿿]/.test(shown));
+  it('every shared server notice and title has an English rendering without CJK', () => {
+    const chinese = Object.entries(SERVER_TEXT)
+      .filter(([, text]) => /[一-鿿]/.test(text.en))
+      .map(([key]) => key);
     expect(chinese).toEqual([]);
   });
 });

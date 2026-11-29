@@ -10,6 +10,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { serverText } from '@cairn/shared';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import webpush from 'web-push';
 import type { Db } from '../db/client.js';
@@ -21,6 +22,7 @@ import {
   pushDigestItem,
   pushSubscription,
   todo,
+  user,
 } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { type ApnsConfig, sendApns } from './apns.js';
@@ -454,8 +456,11 @@ export async function sweepPushDigest(db: Db, vapid: VapidKeys | null): Promise<
       return false;
     });
     if (items.length === 0) continue;
+    const locale =
+      db.select({ locale: user.locale }).from(user).where(eq(user.id, group.userId)).get()
+        ?.locale ?? 'zh';
     const delivered = await sendPushToUser(db, vapid, group.userId, group.teamId, {
-      title: '每日简报',
+      title: serverText(locale, 'push_daily_brief'),
       body: buildDigestBody(items).slice(0, 800),
       href: '/app',
       tag: `${group.userId}:digest`,

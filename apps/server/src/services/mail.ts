@@ -1,5 +1,11 @@
-import type { MailAccountStatus, MailEventStatus, MailRank, UserRecord } from '@cairn/shared';
-import { fenceMailText } from '@cairn/shared';
+import type {
+  Locale,
+  MailAccountStatus,
+  MailEventStatus,
+  MailRank,
+  UserRecord,
+} from '@cairn/shared';
+import { fenceMailText, serverNotice, serverText } from '@cairn/shared';
 import { and, asc, eq, isNotNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import type { CommitEffects } from '../db/commit-effects.js';
@@ -40,8 +46,11 @@ export interface MailDeps extends CommitEffects {
   pushToUser?: typeof pushToUserSafely;
 }
 
-export function mailNotice(ruleName: string): { title: string; body: string } {
-  return { title: '有邮件', body: `规则「${ruleName}」命中。打开协调者线程。` };
+export function mailNotice(ruleName: string, locale: Locale): { title: string; body: string } {
+  return {
+    title: serverText(locale, 'mail_push_title'),
+    body: serverText(locale, 'mail_push_body', { rule: ruleName }),
+  };
 }
 
 export function transitionMailAccount(
@@ -152,7 +161,7 @@ export function deliverMailEvent(
       return;
     }
     const ruleName = event.ruleName ?? 'default';
-    const notice = mailNotice(ruleName);
+    const notice = mailNotice(ruleName, deps.user.locale ?? 'zh');
     if (event.rank === 'can_wait') {
       const chief = ensureChief(deps, account.teamId);
       const thread = coordinatorThreadRow(deps, chief);
@@ -171,7 +180,7 @@ export function deliverMailEvent(
     moveEvent(deps.db, event.id, 'ranked', 'delivered', {});
     notifyChiefMessage(deps, {
       threadId: thread.id,
-      message: notice.body,
+      notice: serverNotice('mail_rule_hit', { rule: ruleName }),
       agent: { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl },
       skipAwayDispatch: true,
     });

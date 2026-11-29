@@ -30,6 +30,7 @@ import {
   redactSecrets,
   type SecretBox,
   STAGE_ATTACHMENT_TIMEOUT_MS,
+  serverText,
   TAKEOVER_HANDED_BACK,
   WORKSPACE_FILE_CWD,
 } from '@cairn/shared';
@@ -137,6 +138,7 @@ import {
 } from './phone-computer.js';
 import { sendMustReachAlert } from './push-alerts.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
+import { localeOfUser } from './user-locale.js';
 
 export {
   COMPUTER_CANCELLED,
@@ -822,9 +824,10 @@ async function holdTakeover(
   const reason =
     typeof asked === 'string' && asked.trim() !== '' ? redact(asked).slice(0, 200) : '';
   if (!resumed) {
+    const locale = localeOfUser(db, thread.userId);
     void sendMustReachAlert(db, deps.vapidKeys ?? null, thread.userId, thread.teamId, {
-      title: '需要你登录',
-      body: reason || 'Coordinator 需要你接管它的电脑。',
+      title: serverText(locale, 'push_computer_login_title'),
+      body: reason || serverText(locale, 'push_computer_login_body'),
       href: thread.id === NO_CARD_THREAD ? '/app' : `/app?chief=${encodeURIComponent(thread.id)}`,
       tag: `${thread.userId}:${callId}`,
     }).catch(() => {
@@ -935,9 +938,12 @@ async function holdPhoneTakeover(
       ? redact(askedReason).slice(0, 200)
       : '';
   if (!resumed) {
+    const takeoverLocale = localeOfUser(db, thread.userId);
     void sendMustReachAlert(db, deps.vapidKeys ?? null, thread.userId, thread.teamId, {
-      title: '需要你接管手机',
-      body: reason || `Coordinator 需要你在 ${target.name} 上操作。`,
+      title: serverText(takeoverLocale, 'push_computer_takeover_title'),
+      body:
+        reason ||
+        serverText(takeoverLocale, 'push_computer_takeover_body', { target: target.name }),
       href: thread.id === NO_CARD_THREAD ? '/app' : `/app?chief=${encodeURIComponent(thread.id)}`,
       tag: `${thread.userId}:${callId}`,
     }).catch(() => {

@@ -1,0 +1,446 @@
+import { z } from 'zod';
+import type { StallNoticeReason } from '../records/message.js';
+
+export const LOCALES = ['zh', 'en'] as const;
+export type Locale = (typeof LOCALES)[number];
+export const localeSchema = z.enum(LOCALES);
+
+export type ServerTextVars = Record<string, string | number>;
+
+export const SERVER_TEXT = {
+  quota_wait_quota: {
+    zh: '{provider} 额度空：任务挂起等额度，额度恢复后自动继续运行',
+    en: '{provider} is out of quota; the task is parked until quota recovers, then continues automatically',
+  },
+  quota_wait_capacity: {
+    zh: '{provider} 限流：任务挂起等额度，额度恢复后自动继续运行',
+    en: '{provider} is rate-limited; the task is parked until the limit clears, then continues automatically',
+  },
+  model_fallback_quota: {
+    zh: '已换备用模型：{from} 额度用完，改用 {to} 继续运行。换了服务商不续旧会话，任务说明会重新带上。',
+    en: 'Fallback model: {from} ran out of quota, so {to} continues the run. Switching providers does not continue the old session, so the task prompt is carried over.',
+  },
+  model_fallback_model_unavailable: {
+    zh: '已换备用模型：{from} 模型不可用，改用 {to} 继续运行。换了服务商不续旧会话，任务说明会重新带上。',
+    en: 'Fallback model: {from} is unavailable, so {to} continues the run. Switching providers does not continue the old session, so the task prompt is carried over.',
+  },
+  model_fallback_auth: {
+    zh: '已换备用模型：{from} 认证失败，改用 {to} 继续运行。换了服务商不续旧会话，任务说明会重新带上。',
+    en: 'Fallback model: {from} failed authentication, so {to} continues the run. Switching providers does not continue the old session, so the task prompt is carried over.',
+  },
+  model_fallback_capacity: {
+    zh: '已换备用模型：{from} 限流，改用 {to} 继续运行。换了服务商不续旧会话，任务说明会重新带上。',
+    en: 'Fallback model: {from} is rate-limited, so {to} continues the run. Switching providers does not continue the old session, so the task prompt is carried over.',
+  },
+  model_fallback_provider_outage: {
+    zh: '已换备用模型：{from} 服务暂时不可用，改用 {to} 继续运行。换了服务商不续旧会话，任务说明会重新带上。',
+    en: 'Fallback model: {from} service is temporarily unavailable, so {to} continues the run. Switching providers does not continue the old session, so the task prompt is carried over.',
+  },
+  model_fallback_network: {
+    zh: '已换备用模型：{from} 网络连接失败，改用 {to} 继续运行。换了服务商不续旧会话，任务说明会重新带上。',
+    en: 'Fallback model: {from} network connection failed, so {to} continues the run. Switching providers does not continue the old session, so the task prompt is carried over.',
+  },
+  route_switch_missing_key: {
+    zh: '已换备用模型：{from}（未配置密钥），改用 {to} 运行。',
+    en: 'Fallback model: {from} (no key configured); running on {to}.',
+  },
+  route_switch_provider_unavailable: {
+    zh: '已换备用模型：{from}（服务商不可用），改用 {to} 运行。',
+    en: 'Fallback model: {from} (provider unavailable); running on {to}.',
+  },
+  watchdog_stuck: {
+    zh: '步骤 {kind} 自 {time} 起没有任何新进展，任务可能已停滞',
+    en: 'Step {kind} has made no progress since {time}; the task may be stalled',
+  },
+  watchdog_gate_block: {
+    zh: '验收已连续 {count} 轮拦下改动（BLOCK），任务在同一处打转',
+    en: 'Acceptance blocked the change {count} rounds in a row; the task is going in circles',
+  },
+  watchdog_gate_mismatch: {
+    zh: '验收 {count} 次判定交付版本与预期不一致，改动可能偏离了任务',
+    en: 'Acceptance found the delivered version different from the expected one {count} times; the change may be drifting from the task',
+  },
+  watchdog_repeated_failure: {
+    zh: '同一个失败已连续出现 {count} 次：{error}',
+    en: 'The same failure repeated {count} times: {error}',
+  },
+  no_machine_capability_missing: {
+    zh: '没有在线执行机满足要求（缺 {missing}），已等待 {minutes} 分钟',
+    en: 'No online machine meets the requirements (missing {missing}); waiting {minutes} min',
+  },
+  no_machine_machine_retired: {
+    zh: '这一步绑定的执行机已删除或注销，这一步不会改派：重新注册这台执行机，或在「设置 → 模型」中重新配置，已等待 {minutes} 分钟',
+    en: 'The machine bound to this step was removed or signed out, and the step will not be reassigned. Register that machine again or reconfigure it in Settings → Models; waiting {minutes} min',
+  },
+  no_machine_machine_retired_named: {
+    zh: '{runner} 已删除或注销，这一步不会改派：重新注册这台执行机，或在「设置 → 模型」中重新配置，已等待 {minutes} 分钟',
+    en: '{runner} was removed or signed out, and this step will not be reassigned. Register that machine again or reconfigure it in Settings → Models; waiting {minutes} min',
+  },
+  no_machine_github_push_missing: {
+    zh: '在线执行机无法推送到该 GitHub 仓库，在执行机上运行 gh auth login 后自动继续，已等待 {minutes} 分钟',
+    en: 'The online machine cannot push to that GitHub repository. Run gh auth login on the machine and the step continues; waiting {minutes} min',
+  },
+  no_machine_github_push_missing_named: {
+    zh: '{runner} 无法推送到该 GitHub 仓库，在{runner}上运行 gh auth login 后自动继续，已等待 {minutes} 分钟',
+    en: '{runner} cannot push to that GitHub repository. Run gh auth login on {runner} and the step continues; waiting {minutes} min',
+  },
+  no_machine_runner_cannot_run: {
+    zh: '{runner} 无法运行这一步，不会改派到其他执行机，已等待 {minutes} 分钟',
+    en: '{runner} cannot run this step and it will not be reassigned; waiting {minutes} min',
+  },
+  no_machine_no_runner: {
+    zh: '没有可运行这一步的在线执行机，已等待 {minutes} 分钟',
+    en: 'No online machine can run this step; waiting {minutes} min',
+  },
+  schedule_failed_retry: {
+    zh: '计划运行失败：{reason}（5 分钟后重试）',
+    en: 'Scheduled run failed: {reason} (will retry in 5m)',
+  },
+  schedule_failed_paused: {
+    zh: '计划运行失败：{reason}（计划已暂停）',
+    en: 'Scheduled run failed: {reason} (schedule paused)',
+  },
+  local_merge_failed: {
+    zh: '本地合并失败：{reason}',
+    en: 'Local merge failed: {reason}',
+  },
+  mail_rule_hit: {
+    zh: '规则「{rule}」命中。打开协调者线程。',
+    en: 'Rule "{rule}" matched. Open the Coordinator thread.',
+  },
+  notif_title_plan_ready: { zh: '方案已就绪', en: 'Plan ready' },
+  notif_title_build_review: { zh: '构建待审核', en: 'Build needs review' },
+  notif_title_coordinator_handoff: { zh: '需要你决定', en: 'Needs your decision' },
+  notif_title_task_fallback: { zh: '任务', en: 'Task' },
+  away_task_done: { zh: '任务「{title}」已完成', en: 'Task "{title}" finished' },
+  away_task_failed: { zh: '任务「{title}」运行失败', en: 'Task "{title}" failed' },
+  away_schedule_run: {
+    zh: '任务「{title}」计划运行结束',
+    en: 'Scheduled run for "{title}" finished',
+  },
+  away_build_review: { zh: '任务「{title}」等你审核', en: 'Task "{title}" is ready for review' },
+  away_plan_ready: {
+    zh: '任务「{title}」的方案等你确认',
+    en: 'Task "{title}" has a plan to approve',
+  },
+  away_coordinator_handoff: {
+    zh: '任务「{title}」交给你处理',
+    en: 'Task "{title}" is handed to you',
+  },
+  away_watchdog_flag: {
+    zh: '任务「{title}」需要你处理',
+    en: 'Task "{title}" needs your attention',
+  },
+  away_no_machine: { zh: '任务「{title}」没有可用的执行机', en: 'No machine can run "{title}"' },
+  away_quota_wait: { zh: '任务「{title}」在等额度', en: 'Task "{title}" is waiting for quota' },
+  away_model_fallback: {
+    zh: '任务「{title}」换用了备用模型',
+    en: 'Task "{title}" switched to a fallback model',
+  },
+  away_chief_message: { zh: '任务「{title}」有新消息', en: '"{title}" has a new message' },
+  away_chief_question: { zh: '「{title}」需要你回答', en: '"{title}" needs your answer' },
+  away_default: { zh: '任务「{title}」有新消息', en: '"{title}" has a new message' },
+  push_daily_brief: { zh: '每日简报', en: 'Daily brief' },
+  push_computer_login_title: { zh: '需要你登录', en: 'Sign-in needed' },
+  push_computer_login_body: {
+    zh: 'Coordinator 需要你接管它的电脑。',
+    en: 'The Coordinator needs you to take over its computer.',
+  },
+  push_computer_takeover_title: { zh: '需要你接管手机', en: 'Take over the phone' },
+  push_computer_takeover_body: {
+    zh: 'Coordinator 需要你在 {target} 上操作。',
+    en: 'The Coordinator needs you to act on {target}.',
+  },
+  mail_push_title: { zh: '有邮件', en: 'New mail' },
+  mail_push_body: {
+    zh: '规则「{rule}」命中。打开协调者线程。',
+    en: 'Rule "{rule}" matched. Open the Coordinator thread.',
+  },
+  im_pairing_requested: {
+    zh: '你的配对请求已记录：请在 Cairn 应用弹窗或「设置 → 聊天应用」里批准后，再继续对话。',
+    en: 'Your pairing request is recorded. Approve it in the Cairn app or Settings → Chat apps, then keep chatting.',
+  },
+  im_pairing_approved: {
+    zh: '已通过配对：现在可以直接在这里和 Cairn 对话。',
+    en: 'Pairing approved: you can talk to Cairn here now.',
+  },
+  im_turn_failed: {
+    zh: '本轮处理失败：{reason}。请再发一次。',
+    en: 'This turn failed: {reason}. Send it again.',
+  },
+  im_failure_timeout: { zh: '模型运行环境启动超时', en: 'the model runtime did not start in time' },
+  im_failure_tools: {
+    zh: '模型运行环境需要的工具服务没能按时启动',
+    en: 'the tool services the model runtime needs did not start in time',
+  },
+  im_failure_disconnected: {
+    zh: '模型服务连接断开了',
+    en: 'the model service disconnected',
+  },
+  im_failure_skills: { zh: '技能服务连不上', en: 'the skills service is unreachable' },
+  im_failure_unknown: { zh: '服务没有记录原因', en: 'the service recorded no reason' },
+  im_card_processed: { zh: '已处理', en: 'Done' },
+  im_card_processed_period: { zh: '已处理。', en: 'Done.' },
+  im_card_already_handled: {
+    zh: '这条消息已经处理过了。',
+    en: 'This message was already handled.',
+  },
+  im_card_approval_gone: {
+    zh: '这条审批已经处理过或失效了。',
+    en: 'This approval was already handled or has expired.',
+  },
+  im_card_selected: { zh: '已选择：{option}', en: 'Selected: {option}' },
+  im_slack_too_long: {
+    zh: '内容太长或无法完整显示，这里不提供按钮：请在 Cairn 里查看全文后作答。',
+    en: 'The content is too long to show in full, so no buttons are offered here. Read it in Cairn and answer there.',
+  },
+  proposal_refused: {
+    zh: '你选择了不执行，没有执行。',
+    en: 'You chose not to run it; nothing ran.',
+  },
+  proposal_executed: { zh: '已按你的批准执行。', en: 'Ran as you approved.' },
+  proposal_failed: {
+    zh: '批准后执行失败，没有改动任何数据。',
+    en: 'The approved action failed; no data changed.',
+  },
+  proposal_expired: { zh: '审批已过期，没有执行。', en: 'The approval expired; nothing ran.' },
+  proposal_superseded: {
+    zh: '这张审批已被新的审批替换，没有执行。',
+    en: 'A newer approval replaced this one; nothing ran.',
+  },
+  stall_permission_wait_chief: {
+    zh: '正在等待你确认一个问题或审批操作，尚未收到回复。',
+    en: 'Waiting for you to answer a question or approve an action; no reply yet.',
+  },
+  stall_permission_wait_worker: {
+    zh: '任务正在等待你的确认或权限授权，尚未收到回复。',
+    en: 'The task is waiting for your answer or permission; no reply yet.',
+  },
+  stall_local_merge_stalled: {
+    zh: '本地合并步骤长时间无新进展，未自动重启，请检查是否卡在本地冲突或终端确认。',
+    en: 'The local merge step has made no progress for a while and was not restarted automatically. Check whether it is stuck on a local conflict or a terminal prompt.',
+  },
+  stall_missing_tools_requeued: {
+    zh: '检测到 Cairn 宿主工具未挂载，已停止旧会话并新建会话重试一次。',
+    en: 'Cairn host tools were not mounted. The old session was stopped and a new session started to retry once.',
+  },
+  stall_missing_tools_requeued_missing: {
+    zh: '检测到 Cairn 宿主工具未挂载，已停止旧会话并新建会话重试一次。（还缺：{missing}）',
+    en: 'Cairn host tools were not mounted. The old session was stopped and a new session started to retry once. (Still missing: {missing})',
+  },
+  stall_missing_tools_terminal: {
+    zh: '重新发起会话后 Cairn 宿主工具仍未挂载，已停止当前运行，请检查运行器或 MCP 配置。',
+    en: 'Cairn host tools were still not mounted after the new session, so the run was stopped. Check the runner or MCP configuration.',
+  },
+  stall_missing_tools_terminal_missing: {
+    zh: '重新发起会话后 Cairn 宿主工具仍未挂载，已停止当前运行，请检查运行器或 MCP 配置。（还缺：{missing}）',
+    en: 'Cairn host tools were still not mounted after the new session, so the run was stopped. Check the runner or MCP configuration. (Still missing: {missing})',
+  },
+  stall_dead_turn_requeued: {
+    zh: '原运行器已失联且心跳中断，已自动重新排队继续执行。',
+    en: 'The original runner stopped responding and its heartbeat is gone; the task was requeued automatically.',
+  },
+  stall_dead_turn_requeued_missing: {
+    zh: '原运行器已失联且心跳中断，已自动重新排队继续执行。（还缺：{missing}）',
+    en: 'The original runner stopped responding and its heartbeat is gone; the task was requeued automatically. (Still missing: {missing})',
+  },
+  stall_dead_turn_terminal: {
+    zh: '重派后的运行器再次失联中断，已结束本轮避免循环，请检查执行机状态。',
+    en: 'The reassigned runner also stopped responding; this turn ended to avoid a loop. Check the machine.',
+  },
+  stall_dead_turn_terminal_missing: {
+    zh: '重派后的运行器再次失联中断，已结束本轮避免循环，请检查执行机状态。（还缺：{missing}）',
+    en: 'The reassigned runner also stopped responding; this turn ended to avoid a loop. Check the machine. (Still missing: {missing})',
+  },
+  stall_silent_turn_requeued_chief: {
+    zh: '对话已有一段时间无新工具调用或输出，已自动停止旧回合并重启本轮。',
+    en: 'The conversation had no new tool calls or output for a while; the old turn was stopped and this turn restarted automatically.',
+  },
+  stall_silent_turn_requeued_worker: {
+    zh: '步骤已有一段时间无新工具调用或输出，已自动停止旧会话并新建会话重试一次。',
+    en: 'The step had no new tool calls or output for a while; the old session was stopped and a new session started to retry once.',
+  },
+  stall_silent_turn_requeued_worker_missing: {
+    zh: '步骤已有一段时间无新工具调用或输出，已自动停止旧会话并新建会话重试一次。（还缺：{missing}）',
+    en: 'The step had no new tool calls or output for a while; the old session was stopped and a new session started to retry once. (Still missing: {missing})',
+  },
+  stall_silent_turn_terminal: {
+    zh: '自动重启后本轮仍无新进展，未继续重启，请查看当前执行状态。',
+    en: 'This turn still made no progress after the automatic restart and was not restarted again. Check the current run state.',
+  },
+  stall_silent_turn_terminal_missing: {
+    zh: '自动重启后本轮仍无新进展，未继续重启，请查看当前执行状态。（还缺：{missing}）',
+    en: 'This turn still made no progress after the automatic restart and was not restarted again. Check the current run state. (Still missing: {missing})',
+  },
+  stall_quota_parked_worker: {
+    zh: '模型 {provider} 额度或限流持续重试超过 60 秒且无可用备用模型，已挂起等待恢复。',
+    en: 'Model {provider} has been rate-limited or out of quota for over 60 seconds and no fallback model is available; the task is parked until it recovers.',
+  },
+  stall_quota_parked_chief: {
+    zh: '模型 {provider} 额度或限流持续重试超过 60 秒且无可用备用模型，已暂停等待恢复。',
+    en: 'Model {provider} has been rate-limited or out of quota for over 60 seconds and no fallback model is available; the run is paused until it recovers.',
+  },
+} as const satisfies Record<string, { zh: string; en: string }>;
+
+export type ServerTextKey = keyof typeof SERVER_TEXT;
+
+const PLACEHOLDER = /\{(\w+)\}/g;
+
+export function serverText(locale: Locale, key: ServerTextKey, vars?: ServerTextVars): string {
+  const template = SERVER_TEXT[key][locale];
+  if (vars === undefined) return template;
+  return template.replace(PLACEHOLDER, (match, name: string) =>
+    Object.hasOwn(vars, name) ? String(vars[name]) : match,
+  );
+}
+
+export function serverTextOrNull(
+  locale: Locale,
+  key: string,
+  vars?: ServerTextVars,
+): string | null {
+  return Object.hasOwn(SERVER_TEXT, key) ? serverText(locale, key as ServerTextKey, vars) : null;
+}
+
+export const STALL_TEXT_KEYS = {
+  permission_wait_chief: 'stall_permission_wait_chief',
+  permission_wait_worker: 'stall_permission_wait_worker',
+  local_merge_stalled: 'stall_local_merge_stalled',
+  missing_tools_requeued: 'stall_missing_tools_requeued',
+  missing_tools_requeued_missing: 'stall_missing_tools_requeued_missing',
+  missing_tools_terminal: 'stall_missing_tools_terminal',
+  missing_tools_terminal_missing: 'stall_missing_tools_terminal_missing',
+  dead_turn_requeued: 'stall_dead_turn_requeued',
+  dead_turn_requeued_missing: 'stall_dead_turn_requeued_missing',
+  dead_turn_terminal: 'stall_dead_turn_terminal',
+  dead_turn_terminal_missing: 'stall_dead_turn_terminal_missing',
+  silent_turn_requeued_chief: 'stall_silent_turn_requeued_chief',
+  silent_turn_requeued_worker: 'stall_silent_turn_requeued_worker',
+  silent_turn_requeued_worker_missing: 'stall_silent_turn_requeued_worker_missing',
+  silent_turn_terminal: 'stall_silent_turn_terminal',
+  silent_turn_terminal_missing: 'stall_silent_turn_terminal_missing',
+  quota_parked_worker: 'stall_quota_parked_worker',
+  quota_parked_chief: 'stall_quota_parked_chief',
+  model_fallback_quota: 'model_fallback_quota',
+  model_fallback_model_unavailable: 'model_fallback_model_unavailable',
+  model_fallback_auth: 'model_fallback_auth',
+  model_fallback_capacity: 'model_fallback_capacity',
+  model_fallback_provider_outage: 'model_fallback_provider_outage',
+  model_fallback_network: 'model_fallback_network',
+  route_switch_missing_key: 'route_switch_missing_key',
+  route_switch_provider_unavailable: 'route_switch_provider_unavailable',
+} as const satisfies Record<StallNoticeReason, ServerTextKey>;
+
+export const SERVER_NOTICE_KIND = 'server_notice';
+export const SERVER_NOTICE_REASONS = [
+  'quota_wait_quota',
+  'quota_wait_capacity',
+  'model_fallback_quota',
+  'model_fallback_model_unavailable',
+  'model_fallback_auth',
+  'model_fallback_capacity',
+  'model_fallback_provider_outage',
+  'model_fallback_network',
+  'route_switch_missing_key',
+  'route_switch_provider_unavailable',
+  'watchdog_stuck',
+  'watchdog_gate_block',
+  'watchdog_gate_mismatch',
+  'watchdog_repeated_failure',
+  'no_machine_capability_missing',
+  'no_machine_machine_retired',
+  'no_machine_machine_retired_named',
+  'no_machine_github_push_missing',
+  'no_machine_github_push_missing_named',
+  'no_machine_runner_cannot_run',
+  'no_machine_no_runner',
+  'schedule_failed_retry',
+  'schedule_failed_paused',
+  'local_merge_failed',
+  'mail_rule_hit',
+  'stall_permission_wait_chief',
+  'stall_permission_wait_worker',
+  'stall_local_merge_stalled',
+  'stall_missing_tools_requeued',
+  'stall_missing_tools_requeued_missing',
+  'stall_missing_tools_terminal',
+  'stall_missing_tools_terminal_missing',
+  'stall_dead_turn_requeued',
+  'stall_dead_turn_requeued_missing',
+  'stall_dead_turn_terminal',
+  'stall_dead_turn_terminal_missing',
+  'stall_silent_turn_requeued_chief',
+  'stall_silent_turn_requeued_worker',
+  'stall_silent_turn_requeued_worker_missing',
+  'stall_silent_turn_terminal',
+  'stall_silent_turn_terminal_missing',
+  'stall_quota_parked_worker',
+  'stall_quota_parked_chief',
+] as const;
+export type ServerNoticeReason = (typeof SERVER_NOTICE_REASONS)[number];
+
+export const serverNoticePartSchema = z.object({
+  reason: z.enum(SERVER_NOTICE_REASONS),
+  vars: z.record(z.string(), z.string()).optional(),
+});
+export type ServerNoticePart = z.infer<typeof serverNoticePartSchema>;
+
+export const serverNoticeSchema = z.object({
+  kind: z.literal(SERVER_NOTICE_KIND),
+  parts: z.array(serverNoticePartSchema).min(1).max(8),
+});
+export type ServerNotice = z.infer<typeof serverNoticeSchema>;
+
+export function serverNotice(
+  reason: ServerNoticeReason,
+  vars?: Record<string, string>,
+): ServerNotice {
+  return { kind: SERVER_NOTICE_KIND, parts: [vars === undefined ? { reason } : { reason, vars }] };
+}
+
+export function renderServerNotice(locale: Locale, notice: ServerNotice): string {
+  return notice.parts
+    .map((part) => serverTextOrNull(locale, part.reason, part.vars))
+    .filter((text): text is string => text !== null)
+    .join('\n');
+}
+
+const SHORT_NOTIFICATION_TITLES: Partial<Record<string, ServerTextKey>> = {
+  plan_ready: 'notif_title_plan_ready',
+  build_review: 'notif_title_build_review',
+  coordinator_handoff: 'notif_title_coordinator_handoff',
+};
+
+const AWAY_TITLES: Partial<Record<string, ServerTextKey>> = {
+  todo_done: 'away_task_done',
+  todo_failed: 'away_task_failed',
+  schedule_run: 'away_schedule_run',
+  build_review: 'away_build_review',
+  plan_ready: 'away_plan_ready',
+  coordinator_handoff: 'away_coordinator_handoff',
+  watchdog_flag: 'away_watchdog_flag',
+  no_machine: 'away_no_machine',
+  quota_wait: 'away_quota_wait',
+  model_fallback: 'away_model_fallback',
+  chief_message: 'away_chief_message',
+};
+
+export function notificationTitleText(locale: Locale, type: string, title: string): string {
+  const key = SHORT_NOTIFICATION_TITLES[type];
+  return key === undefined
+    ? title || serverText(locale, 'notif_title_task_fallback')
+    : serverText(locale, key);
+}
+
+export function awayNotificationTitle(
+  locale: Locale,
+  type: string,
+  title: string,
+  question: boolean,
+): string {
+  if (type === 'chief_message' && question) {
+    return serverText(locale, 'away_chief_question', { title });
+  }
+  const key = AWAY_TITLES[type] ?? 'away_default';
+  return serverText(locale, key, { title });
+}

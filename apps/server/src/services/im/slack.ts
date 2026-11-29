@@ -1,3 +1,4 @@
+import { type Locale, serverText } from '@cairn/shared';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
@@ -24,8 +25,10 @@ const SECTION_TEXT_MAX_CHARS = 3000;
 const MESSAGE_MAX_BLOCKS = 50;
 const MESSAGE_MAX_BLOCK_CHARS = 12000;
 const MESSAGE_MAX_FALLBACK_CHARS = 40_000;
-export const CARD_TOO_LONG_NOTICE =
-  '内容太长或无法完整显示，这里不提供按钮：请在 Cairn 里查看全文后作答。';
+export function cardTooLongNotice(locale: Locale = 'zh'): string {
+  return serverText(locale, 'im_slack_too_long');
+}
+export const CARD_TOO_LONG_NOTICE = cardTooLongNotice();
 const FILE_MAX_BYTES = 10 * 1024 * 1024;
 const APP_TOKEN_PREFIX = 'xapp-';
 const BOT_TOKEN_PREFIX = 'xoxb-';
@@ -368,7 +371,12 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
       }
     },
 
-    async connect(fields, handlers: ImConnectionHandlers, env: ImEnv) {
+    async connect(
+      fields,
+      handlers: ImConnectionHandlers,
+      env: ImEnv,
+      ctx?: { connId: string; locale?: Locale },
+    ) {
       const appToken = (fields.appToken ?? '').trim();
       const botToken = (fields.botToken ?? '').trim();
       if (appToken === '') throw new Error('slack connection missing appToken');
@@ -667,7 +675,7 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
                     parse: 'none',
                     blocks,
                   }
-                : { channel: msg.chatKey, text: CARD_TOO_LONG_NOTICE },
+                : { channel: msg.chatKey, text: cardTooLongNotice(ctx?.locale) },
             );
             return;
           }

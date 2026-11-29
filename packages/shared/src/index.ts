@@ -29,6 +29,7 @@ export * from './failure-attribution.js';
 export * from './failure-review.js';
 export * from './genai-conventions.js';
 export * from './git-ops.js';
+export * from './i18n/server-notice.js';
 export * from './im.js';
 export * from './image-caption.js';
 export * from './linear-text.js';

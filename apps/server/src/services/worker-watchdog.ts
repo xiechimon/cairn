@@ -1,4 +1,4 @@
-import type { Phase } from '@cairn/shared';
+import { type Phase, SERVER_NOTICE_KIND, type ServerNoticePart } from '@cairn/shared';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { build, gateVerdict, step, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
@@ -18,7 +18,7 @@ const WATCHED_PHASES: readonly Phase[] = ['queued', 'planning', 'building', 'rev
 const SNIPPET_ERROR_CHARS = 80;
 
 function clockTime(at: number): string {
-  return new Date(at).toLocaleTimeString('zh-CN', {
+  return new Date(at).toLocaleTimeString('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
@@ -29,7 +29,11 @@ function stepProgressAt(row: typeof step.$inferSelect): number {
   return row.lastProgressAt ?? row.claimedAt ?? row.createdAt;
 }
 
-function stuckReason(db: NotificationDeps['db'], buildId: string, now: number): string | null {
+function stuckReason(
+  db: NotificationDeps['db'],
+  buildId: string,
+  now: number,
+): ServerNoticePart | null {
   const claimed = db
     .select()
     .from(step)
@@ -40,10 +44,17 @@ function stuckReason(db: NotificationDeps['db'], buildId: string, now: number): 
   if (silent.length === 0) return null;
   if (pendingWorkerQuestions(db, buildId).length > 0) return null;
   const longest = silent.reduce((a, b) => (stepProgressAt(a) <= stepProgressAt(b) ? a : b));
-  return `步骤 ${longest.kind} 自 ${clockTime(stepProgressAt(longest))} 起没有任何新进展，任务可能已停滞`;
+  return {
+    reason: 'watchdog_stuck',
+    vars: { kind: longest.kind, time: clockTime(stepProgressAt(longest)) },
+  };
 }
 
-function gateReason(db: NotificationDeps['db'], todoId: string, buildId: string): string | null {
+function gateReason(
+  db: NotificationDeps['db'],
+  todoId: string,
+  buildId: string,
+): ServerNoticePart[] {
   const verdicts = db
     .select({ outcome: gateVerdict.outcome, createdAt: gateVerdict.createdAt })
     .from(gateVerdict)
@@ -65,12 +76,12 @@ function gateReason(db: NotificationDeps['db'], todoId: string, buildId: string)
       lastPassAt = Math.max(lastPassAt, verdict.createdAt);
     }
   }
-  const reasons: string[] = [];
+  const reasons: ServerNoticePart[] = [];
   if (blockCount >= WATCHDOG_BLOCK_ROUNDS && lastBlockAt > lastPassAt) {
-    reasons.push(`验收已连续 ${blockCount} 轮拦下改动（BLOCK），任务在同一处打转`);
+    reasons.push({ reason: 'watchdog_gate_block', vars: { count: String(blockCount) } });
   }
   if (mismatchCount > 0 && lastMismatchAt > lastPassAt) {
-    reasons.push(`验收 ${mismatchCount} 次判定交付版本与预期不一致，改动可能偏离了任务`);
+    reasons.push({ reason: 'watchdog_gate_mismatch', vars: { count: String(mismatchCount) } });
   }
   const counts = new Map<string, number>();
   for (const row of db
@@ -85,9 +96,12 @@ function gateReason(db: NotificationDeps['db'], todoId: string, buildId: string)
   const repeated = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
   if (repeated !== undefined && repeated[1] >= WATCHDOG_REPEAT_FAILURES) {
     const firstLine = (repeated[0].split('\n', 1)[0] ?? '').slice(0, SNIPPET_ERROR_CHARS);
-    reasons.push(`同一个失败已连续出现 ${repeated[1]} 次：${firstLine}`);
+    reasons.push({
+      reason: 'watchdog_repeated_failure',
+      vars: { count: String(repeated[1]), error: firstLine },
+    });
   }
-  return reasons.length === 0 ? null : reasons.join('\n');
+  return reasons;
 }
 
 export function sweepWorkerWatchdog(deps: NotificationDeps, now: number = nowMs()): number {
@@ -106,14 +120,14 @@ export function sweepWorkerWatchdog(deps: NotificationDeps, now: number = nowMs(
   for (const row of rows) {
     const buildId = row.latestBuildId;
     if (buildId === null) continue;
-    const snippet = [stuckReason(deps.db, buildId, now), gateReason(deps.db, row.id, buildId)]
-      .filter((reason): reason is string => reason !== null)
-      .join('\n');
-    if (snippet === '') continue;
+    const stuck = stuckReason(deps.db, buildId, now);
+    const parts = [...(stuck === null ? [] : [stuck]), ...gateReason(deps.db, row.id, buildId)];
+    if (parts.length === 0) continue;
+    const fingerprint = JSON.stringify(parts);
     flagged.push({
       subjectId: row.id,
-      fingerprint: snippet,
-      notify: () => notifyWatchdogFlag(deps, row, snippet),
+      fingerprint,
+      notify: () => notifyWatchdogFlag(deps, row, { kind: SERVER_NOTICE_KIND, parts }),
     });
   }
   return raiseConditionNotices(deps, 'watchdog_flag', flagged, now);

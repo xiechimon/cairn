@@ -493,6 +493,7 @@ describe('notification (02 §9.1, r5 §7.2 measured override)', () => {
     entityRef: { title: 'r3 lifecycle probe', projectId: 'prj_r3', seqNum: 1 },
     agent: { name: 'r3-builder', avatarUrl: null },
     snippet: null,
+    notice: null,
     id: 'usr_mon:todo_01',
     readAt: null,
     createdAt: 1758531600000,

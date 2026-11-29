@@ -27,6 +27,7 @@ import {
   type RunnerOfflineContent,
   type RunTrace,
   type SecretListEntry,
+  type ServerTextKey,
   type StepPromptOrigin,
   type StepQueueBlocked,
   type TaskRequest,
@@ -488,6 +489,7 @@ export type TranscriptItem =
   | {
       kind: 'note';
       text: string;
+      key?: ServerTextKey;
       vars?: Record<string, string>;
       id?: string;
     }
@@ -629,7 +631,14 @@ export interface QueueWait {
 export type ChiefStreamItem =
   | (ThreadReportContent & { id: string; projectId?: string | null })
   | (ThreadMessageContent & { id: string; projectId?: string | null })
-  | { kind: 'note'; text: string; vars?: Record<string, string>; id?: string; machineName?: string }
+  | {
+      kind: 'note';
+      text: string;
+      key?: ServerTextKey;
+      vars?: Record<string, string>;
+      id?: string;
+      machineName?: string;
+    }
   | {
       kind: 'error';
       text: string;

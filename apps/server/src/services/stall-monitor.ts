@@ -6,7 +6,9 @@ import {
   type MachineDoneBody,
   type Phase,
   parseMissingEvidenceLine,
+  SERVER_NOTICE_KIND,
   STALL_NOTICE_KIND,
+  STALL_TEXT_KEYS,
   type StallNotice,
   type StallNoticeReason,
 } from '@cairn/shared';
@@ -244,7 +246,6 @@ function postStallNote(
   notice: StallNotice,
   now: number,
   notifyWorker = false,
-  notifyText = '',
 ): void {
   if (context.kind === 'worker') {
     upsertMessage(deps, {
@@ -254,7 +255,12 @@ function postStallNote(
       content: JSON.stringify(notice),
       createdAt: now,
     });
-    if (notifyWorker) notifyWatchdogFlag(deps, context.todoRow, notifyText || notice.reason);
+    if (notifyWorker) {
+      notifyWatchdogFlag(deps, context.todoRow, {
+        kind: SERVER_NOTICE_KIND,
+        parts: [{ reason: STALL_TEXT_KEYS[notice.reason], vars: notice.vars }],
+      });
+    }
     return;
   }
   upsertChiefRow(deps, {
@@ -312,7 +318,6 @@ function reportOnce(
   diagnosis: Diagnosis,
   now: number,
   notice: StallNotice,
-  notifyText: string,
   isLocalMerge: boolean,
 ): void {
   const recoveryCount = current.stallState?.recoveryCount ?? 0;
@@ -331,7 +336,7 @@ function reportOnce(
     .run();
   if (updated.changes === 0) return;
   const id = `stall-report-${current.id}-${diagnosis.cause}-${shortHash(fingerprint)}`;
-  postStallNote(deps, context, current, id, notice, now, context.kind === 'worker', notifyText);
+  postStallNote(deps, context, current, id, notice, now, context.kind === 'worker');
 }
 
 function requeueTurn(
@@ -650,10 +655,6 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
       const recoveryCount = current.stallState?.recoveryCount ?? 0;
 
       if (diagnosis.cause === 'permission_wait') {
-        const text =
-          freshContext.kind === 'chief'
-            ? '正在等待你确认一个问题或审批操作，尚未收到回复。'
-            : '任务正在等待你的确认或权限授权，尚未收到回复。';
         reportOnce(
           txDeps,
           current,
@@ -665,14 +666,12 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
             reason:
               freshContext.kind === 'chief' ? 'permission_wait_chief' : 'permission_wait_worker',
           },
-          text,
           false,
         );
         return;
       }
 
       if (isLocalMerge) {
-        const text = '本地合并步骤长时间无新进展，未自动重启，请检查是否卡在本地冲突或终端确认。';
         reportOnce(
           txDeps,
           current,
@@ -680,7 +679,6 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
           diagnosis,
           now,
           { kind: STALL_NOTICE_KIND, reason: 'local_merge_stalled' },
-          text,
           true,
         );
         return;
@@ -791,7 +789,6 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
             kind: STALL_NOTICE_KIND,
             reason: 'silent_turn_terminal',
           }),
-          '自动重启后本轮仍无新进展，未继续重启，请查看当前执行状态。',
           false,
         );
       }

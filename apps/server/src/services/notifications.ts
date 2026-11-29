@@ -1,7 +1,11 @@
 import {
+  type Locale,
   type NeedsYouReason,
   type NotificationRecord,
+  renderServerNotice,
+  type ServerNotice,
   SILENT_NOTIFICATION_TYPES,
+  serverNotice,
   type UserRecord,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -43,6 +47,7 @@ export function toNotificationRecord(row: NotificationRow): NotificationRecord {
     entityRef: row.entityRef,
     agent: { name: row.agentName, avatarUrl: row.agentAvatarUrl },
     snippet: row.snippet,
+    notice: row.notice ?? null,
     id: row.id,
     readAt: row.readAt,
     createdAt: row.createdAt,
@@ -57,6 +62,19 @@ interface NotificationInput {
   entityRef: NotificationRecord['entityRef'];
   agent: { name: string; avatarUrl: string | null };
   snippet: string | null;
+  notice?: ServerNotice | null;
+}
+
+function userLocale(user: Pick<UserRecord, 'locale'> | null | undefined): Locale {
+  return user?.locale ?? 'zh';
+}
+
+function noticeText(
+  deps: Pick<NotificationDeps, 'user'>,
+  notice: ServerNotice | null | undefined,
+  snippet: string | null,
+): string | null {
+  return notice == null ? snippet : renderServerNotice(userLocale(deps.user), notice);
 }
 
 function upsertAndPublish(
@@ -96,6 +114,7 @@ function upsertAndPublish(
         agentName: input.agent.name,
         agentAvatarUrl: input.agent.avatarUrl,
         snippet: input.snippet,
+        notice: input.notice ?? null,
         readAt: null,
         createdAt,
         channels: ['in_app'],
@@ -112,6 +131,7 @@ function upsertAndPublish(
           agentName: input.agent.name,
           agentAvatarUrl: input.agent.avatarUrl,
           snippet: input.snippet,
+          notice: input.notice ?? null,
           readAt: null,
           createdAt,
           deliveryId: null,
@@ -146,6 +166,7 @@ function upsertAndPublish(
       agentName: input.agent.name,
       agentAvatarUrl: input.agent.avatarUrl,
       snippet: input.snippet,
+      notice: input.notice ?? null,
       readAt: null,
       createdAt,
       channels: ['in_app'],
@@ -162,6 +183,7 @@ function upsertAndPublish(
         agentName: input.agent.name,
         agentAvatarUrl: input.agent.avatarUrl,
         snippet: input.snippet,
+        notice: input.notice ?? null,
         readAt: null,
         createdAt,
         deliveryId,
@@ -196,7 +218,7 @@ export function notifyTodo(
   deps: NotificationDeps,
   todo: TodoNoticeSource,
   type: NotificationRecord['type'],
-  snippet: string | null = null,
+  notice: ServerNotice | null = null,
 ): NotificationRecord {
   return upsertAndPublish(deps, {
     teamId: todo.teamId,
@@ -204,7 +226,8 @@ export function notifyTodo(
     entityId: todo.id,
     entityRef: { title: todo.title, projectId: todo.projectId, seqNum: todo.seqNum },
     agent: todoNoticeAgent(deps),
-    snippet,
+    snippet: noticeText(deps, notice, null),
+    notice,
   });
 }
 
@@ -226,7 +249,8 @@ export function notifyOwnership(
 export function notifyScheduleRun(
   deps: NotificationDeps,
   targetRow: TodoNoticeSource,
-  snippet: string | null,
+  notice: ServerNotice | null,
+  snippet: string | null = null,
 ): NotificationRecord {
   return upsertAndPublish(deps, {
     teamId: targetRow.teamId,
@@ -234,14 +258,15 @@ export function notifyScheduleRun(
     entityId: targetRow.id,
     entityRef: { title: targetRow.title, projectId: targetRow.projectId, seqNum: targetRow.seqNum },
     agent: todoNoticeAgent(deps),
-    snippet,
+    snippet: noticeText(deps, notice, snippet),
+    notice,
   });
 }
 
 export function notifyWatchdogFlag(
   deps: NotificationDeps,
   todoRow: TodoNoticeSource,
-  snippet: string,
+  notice: ServerNotice,
 ): NotificationRecord {
   return upsertAndPublish(deps, {
     teamId: todoRow.teamId,
@@ -249,7 +274,8 @@ export function notifyWatchdogFlag(
     entityId: todoRow.id,
     entityRef: { title: todoRow.title, projectId: todoRow.projectId, seqNum: todoRow.seqNum },
     agent: todoNoticeAgent(deps),
-    snippet,
+    snippet: noticeText(deps, notice, null),
+    notice,
   });
 }
 
@@ -347,7 +373,8 @@ export function notifyChiefMessage(
   deps: NotificationDeps,
   input: {
     threadId: string;
-    message: string;
+    message?: string;
+    notice?: ServerNotice;
     agent: { name: string; avatarUrl: string | null };
     card?: { requestId: string };
     projectId?: string | null;
@@ -355,6 +382,10 @@ export function notifyChiefMessage(
     final?: boolean;
   },
 ): NotificationRecord {
+  const text =
+    input.notice === undefined
+      ? (input.message ?? '')
+      : renderServerNotice(userLocale(deps.user), input.notice);
   const thread = deps.db.select().from(chiefThread).where(eq(chiefThread.id, input.threadId)).get();
   if (!thread) throw notFound(`chief thread ${input.threadId}`);
   const questionProject =
@@ -379,7 +410,8 @@ export function notifyChiefMessage(
         seqNum: null,
       },
       agent: input.agent,
-      snippet: input.message,
+      snippet: text,
+      notice: input.notice ?? null,
     },
     { skipAwayDispatch: input.skipAwayDispatch },
   );
@@ -387,7 +419,7 @@ export function notifyChiefMessage(
     runAfterCommit(deps, 'imNotice', () =>
       imNotice(
         input.threadId,
-        input.message,
+        text,
         input.card,
         deps.db,
         input.final === true ? { final: true } : undefined,
@@ -442,21 +474,24 @@ export function notifyQuotaWait(
   block: { kind: 'quota' | 'capacity'; providerId: string; label: string | null },
 ): NotificationRecord {
   const lane = block.label ?? block.providerId;
-  const kindText = block.kind === 'quota' ? '额度空' : '限流';
+  const notice = serverNotice(block.kind === 'quota' ? 'quota_wait_quota' : 'quota_wait_capacity', {
+    provider: lane,
+  });
   return upsertAndPublish(deps, {
     teamId: todoRow.teamId,
     type: 'quota_wait',
     entityId: todoRow.id,
     entityRef: { title: todoRow.title, projectId: todoRow.projectId, seqNum: todoRow.seqNum },
     agent: todoNoticeAgent(deps),
-    snippet: `${lane} ${kindText}：任务挂起等额度，额度恢复后自动继续运行`,
+    snippet: noticeText(deps, notice, null),
+    notice,
   });
 }
 
 export function notifyNoMachine(
   deps: NotificationDeps,
   todoRow: { id: string; teamId: string; title: string; projectId: string; seqNum: number },
-  snippet: string,
+  notice: ServerNotice,
 ): NotificationRecord {
   return upsertAndPublish(deps, {
     teamId: todoRow.teamId,
@@ -464,7 +499,8 @@ export function notifyNoMachine(
     entityId: todoRow.id,
     entityRef: { title: todoRow.title, projectId: todoRow.projectId, seqNum: todoRow.seqNum },
     agent: { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl },
-    snippet,
+    snippet: noticeText(deps, notice, null),
+    notice,
   });
 }
 
@@ -472,7 +508,7 @@ export function notifyModelFallback(
   deps: NotificationDeps,
   todoRow: { id: string; teamId: string; title: string; projectId: string; seqNum: number },
   agentRow: { displayName: string } | null,
-  snippet: string,
+  notice: ServerNotice,
 ): NotificationRecord {
   return upsertAndPublish(deps, {
     teamId: todoRow.teamId,
@@ -482,7 +518,8 @@ export function notifyModelFallback(
     agent: agentRow
       ? { name: agentRow.displayName, avatarUrl: null }
       : { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl },
-    snippet,
+    snippet: noticeText(deps, notice, null),
+    notice,
   });
 }
 

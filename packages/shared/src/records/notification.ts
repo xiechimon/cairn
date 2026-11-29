@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { serverNoticeSchema } from '../i18n/server-notice.js';
 import { epochMs, recordId } from './common.js';
 
 export const NOTIFICATION_TYPES = [
@@ -42,6 +43,7 @@ export const notificationRecordSchema = z.object({
     avatarUrl: z.string().nullable(),
   }),
   snippet: z.string().nullable(),
+  notice: serverNoticeSchema.nullable().default(null),
   id: z.string(),
   readAt: epochMs.nullable(),
   createdAt: epochMs,

@@ -1,7 +1,13 @@
 import {
+  awayNotificationTitle,
   isChiefConversationId,
+  type Locale,
   type NotificationDelivery,
   type NotificationRecord,
+  notificationTitleText,
+  renderServerNotice,
+  type ServerNotice,
+  serverText,
   type UserRecord,
 } from '@cairn/shared';
 import { and, eq, isNull, sql } from 'drizzle-orm';
@@ -26,6 +32,7 @@ import { imHasActiveOrigin, imSendAwayNotice } from './im/runtime.js';
 import { canDeliverNotification } from './project-visibility.js';
 import { type PushMessage, sendPushToUser, type VapidKeys } from './push.js';
 import { evaluatePresenceRouting } from './thread-presence.js';
+import { localeOfUser } from './user-locale.js';
 
 export interface NotificationRoutingDeps extends CommitEffects {
   db: Db;
@@ -79,51 +86,35 @@ export function notificationHref(entityId: string): string {
     : `/app/todo/${encodeURIComponent(entityId)}`;
 }
 
-export function notificationDisplayText(record: NotificationRecord): {
+export function notificationBodyText(
+  record: Pick<NotificationRecord, 'snippet' | 'notice' | 'entityRef'>,
+  locale: Locale,
+): string {
+  if (record.notice !== null) return renderServerNotice(locale, record.notice);
+  const snippet = record.snippet ?? '';
+  return snippet === '' ? record.entityRef.title : snippet;
+}
+
+export function notificationDisplayText(
+  record: NotificationRecord,
+  locale: Locale,
+): {
   title: string;
   body: string;
   href: string;
 } {
   const href = notificationHref(record.entityId);
-  const taskTitle = record.entityRef.title;
-  const snippet = record.snippet ?? '';
-  switch (record.type) {
-    case 'plan_ready':
-      return { title: '方案已就绪', body: snippet || taskTitle, href };
-    case 'build_review':
-      return { title: '构建待审核', body: snippet ? `${taskTitle} · ${snippet}` : taskTitle, href };
-    case 'coordinator_handoff':
-      return { title: '协调者交给你处理', body: snippet || taskTitle, href };
-    case 'chief_message':
-      return { title: taskTitle || record.agent.name || 'Coordinator', body: snippet, href };
-    case 'schedule_run':
-      return { title: taskTitle, body: snippet || 'Scheduled run finished', href };
-    case 'quota_wait':
-      return { title: taskTitle, body: snippet || 'Waiting for quota', href };
-    case 'model_fallback':
-      return { title: taskTitle, body: snippet || 'Switched to fallback model', href };
-    case 'no_machine':
-      return { title: taskTitle, body: snippet || 'No runner online', href };
-    case 'watchdog_flag':
-      return { title: taskTitle, body: snippet || 'Needs attention', href };
-    default:
-      return { title: taskTitle, body: snippet, href };
-  }
+  const taskTitle =
+    record.type === 'chief_message'
+      ? record.entityRef.title || record.agent.name || 'Coordinator'
+      : record.entityRef.title;
+  const title = notificationTitleText(locale, record.type, taskTitle);
+  const body =
+    record.type === 'build_review' && record.notice !== null && record.entityRef.title !== ''
+      ? `${record.entityRef.title} · ${notificationBodyText(record, locale)}`
+      : notificationBodyText(record, locale);
+  return { title, body, href };
 }
-
-const AWAY_STATE_HEADLINE: Partial<Record<NotificationRecord['type'], (title: string) => string>> =
-  {
-    todo_done: (title) => `任务「${title}」已完成`,
-    todo_failed: (title) => `任务「${title}」运行失败`,
-    schedule_run: (title) => `任务「${title}」计划运行结束`,
-    build_review: (title) => `任务「${title}」等你审核`,
-    plan_ready: (title) => `任务「${title}」的方案等你确认`,
-    coordinator_handoff: (title) => `任务「${title}」交给你处理`,
-    watchdog_flag: (title) => `任务「${title}」需要你处理`,
-    no_machine: (title) => `任务「${title}」没有可用的执行机`,
-    quota_wait: (title) => `任务「${title}」在等额度`,
-    model_fallback: (title) => `任务「${title}」换用了备用模型`,
-  };
 
 const TODO_LINK_RE = /todo:([A-Za-z0-9_-]+)/;
 
@@ -139,12 +130,13 @@ function awayHeadline(
 ): string {
   const subject = awaySubject(record);
   const taskTitle = subject === null ? null : todoTitle(deps, subject);
-  const title = (taskTitle ?? record.entityRef.title) || record.agent.name || '任务';
-  if (record.type === 'chief_message') {
-    return question === null ? `任务「${title}」有新消息` : `「${title}」需要你回答`;
-  }
-  const line = AWAY_STATE_HEADLINE[record.type];
-  return line === undefined ? `任务「${title}」有新消息` : line(title);
+  const title = (taskTitle ?? record.entityRef.title) || record.agent.name;
+  return awayNotificationTitle(
+    deps.user.locale ?? 'zh',
+    record.type,
+    title === '' ? serverText(deps.user.locale ?? 'zh', 'notif_title_task_fallback') : title,
+    question !== null,
+  );
 }
 
 function todoTitle(deps: NotificationRoutingDeps, todoId: string): string | null {
@@ -167,8 +159,14 @@ interface AwayPushPayload {
   notificationId: string;
   userId: string;
   teamId: string;
-  msg: PushMessage;
   deliveryId: string;
+  type: NotificationRecord['type'];
+  entityTitle: string;
+  notice: ServerNotice | null;
+  snippet: string | null;
+  href: string;
+  tag: string;
+  msg?: PushMessage;
 }
 
 function awayPushPayload(payload: unknown): AwayPushPayload | null {
@@ -178,13 +176,39 @@ function awayPushPayload(payload: unknown): AwayPushPayload | null {
     typeof p.notificationId !== 'string' ||
     typeof p.userId !== 'string' ||
     typeof p.teamId !== 'string' ||
-    typeof p.deliveryId !== 'string' ||
-    typeof p.msg !== 'object' ||
-    p.msg === null ||
-    typeof p.msg.title !== 'string' ||
-    typeof p.msg.body !== 'string' ||
-    typeof p.msg.href !== 'string' ||
-    typeof p.msg.tag !== 'string'
+    typeof p.deliveryId !== 'string'
+  ) {
+    return null;
+  }
+  if (
+    typeof p.msg === 'object' &&
+    p.msg !== null &&
+    typeof p.msg.title === 'string' &&
+    typeof p.msg.body === 'string' &&
+    typeof p.msg.href === 'string' &&
+    typeof p.msg.tag === 'string'
+  ) {
+    return {
+      notificationId: p.notificationId,
+      userId: p.userId,
+      teamId: p.teamId,
+      deliveryId: p.deliveryId,
+      type: 'chief_message',
+      entityTitle: '',
+      notice: null,
+      snippet: null,
+      href: p.msg.href,
+      tag: p.msg.tag,
+      msg: p.msg,
+    };
+  }
+  if (
+    typeof p.type !== 'string' ||
+    typeof p.entityTitle !== 'string' ||
+    typeof p.href !== 'string' ||
+    typeof p.tag !== 'string' ||
+    (p.notice !== null && typeof p.notice !== 'object') ||
+    (p.snippet !== null && typeof p.snippet !== 'string')
   ) {
     return null;
   }
@@ -192,8 +216,23 @@ function awayPushPayload(payload: unknown): AwayPushPayload | null {
     notificationId: p.notificationId,
     userId: p.userId,
     teamId: p.teamId,
-    msg: p.msg,
     deliveryId: p.deliveryId,
+    type: p.type as NotificationRecord['type'],
+    entityTitle: p.entityTitle,
+    notice: (p.notice ?? null) as ServerNotice | null,
+    snippet: p.snippet ?? null,
+    href: p.href,
+    tag: p.tag,
+  };
+}
+
+function awayPushMessage(p: AwayPushPayload, locale: Locale): PushMessage {
+  if (p.msg !== undefined) return p.msg;
+  return {
+    title: notificationTitleText(locale, p.type, p.entityTitle),
+    body: p.notice !== null ? renderServerNotice(locale, p.notice) : (p.snippet ?? p.entityTitle),
+    href: p.href,
+    tag: p.tag,
   };
 }
 
@@ -228,7 +267,7 @@ function ensureAwayPushEffectRegistered(): void {
         vapidKeys,
         p.userId,
         p.teamId,
-        p.msg,
+        awayPushMessage(p, localeOfUser(rootDb, p.userId)),
         { id: p.deliveryId, required: false },
         { singleDevice: true },
       );
@@ -292,7 +331,8 @@ function dispatchAwayInsideTx(
   question: ReturnType<typeof pendingQuestionInThread>,
 ): string | null {
   if (!canDeliverNotification(deps.db, record.id)) return null;
-  const { title, body, href } = notificationDisplayText(record);
+  const locale = deps.user.locale ?? 'zh';
+  const { href } = notificationDisplayText(record, locale);
   const subject = awaySubject(record);
   const imResult = imSendAwayNotice(
     {
@@ -302,7 +342,7 @@ function dispatchAwayInsideTx(
       notificationId: record.id,
       ...(subject !== null ? { subjectId: subject } : {}),
       title: awayHeadline(deps, record, question),
-      body: record.snippet ?? '',
+      body: notificationBodyText(record, locale),
       href,
       deliveryId,
       ...(question !== null ? { question } : {}),
@@ -318,12 +358,6 @@ function dispatchAwayInsideTx(
   ensureAwayPushEffectRegistered();
   const rootDb = databaseIdentity(deps.db);
   vapidKeysByDb.set(rootDb, vapidKeys);
-  const msg: PushMessage = {
-    title,
-    body,
-    href,
-    tag: `${record.userId}:${record.entityId}`,
-  };
   const scopeKind = isChiefConversationId(record.entityId) ? 'chiefThread' : 'todo';
   const { row } = recordEffect(rootDb, {
     teamId: record.teamId,
@@ -335,8 +369,13 @@ function dispatchAwayInsideTx(
       notificationId: record.id,
       userId: record.userId,
       teamId: record.teamId,
-      msg,
       deliveryId,
+      type: record.type,
+      entityTitle: record.entityRef.title,
+      notice: record.notice,
+      snippet: record.snippet,
+      href,
+      tag: `${record.userId}:${record.entityId}`,
     } satisfies AwayPushPayload,
   });
   runAfterCommit(deps, 'dispatchAwayPush', () => {
@@ -509,6 +548,7 @@ function rowToRecord(row: typeof notification.$inferSelect): NotificationRecord 
     entityRef: row.entityRef,
     agent: { name: row.agentName, avatarUrl: row.agentAvatarUrl },
     snippet: row.snippet,
+    notice: row.notice ?? null,
     id: row.id,
     readAt: row.readAt,
     createdAt: row.createdAt,

@@ -1,4 +1,4 @@
-import type { ImPlatform } from '@cairn/shared';
+import type { ImPlatform, Locale } from '@cairn/shared';
 
 export interface ImSocketHandlers {
   onOpen?(): void;
@@ -77,7 +77,7 @@ export interface ImAdapter {
     fields: Record<string, string>,
     handlers: ImConnectionHandlers,
     env: ImEnv,
-    ctx?: { connId: string },
+    ctx?: { connId: string; locale?: Locale },
   ): Promise<{
     send(msg: ImOutboundMessage): Promise<void>;
     settleCard?(ref: ImCardMessageRef, summary: string): Promise<void>;

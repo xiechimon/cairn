@@ -75,7 +75,13 @@ async function listen(app: Hono): Promise<string> {
 async function world() {
   const s = bootServer({ authToken: AUTH });
   server = s;
-  const bob: UserRecord = { type: 'user', id: 'bob', displayName: 'Bob', avatarUrl: null };
+  const bob: UserRecord = {
+    type: 'user',
+    id: 'bob',
+    displayName: 'Bob',
+    avatarUrl: null,
+    locale: null,
+  };
   s.db.insert(user).values({ id: bob.id, displayName: bob.displayName }).run();
   s.db
     .insert(machine)

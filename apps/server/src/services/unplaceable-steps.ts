@@ -1,3 +1,4 @@
+import { serverNotice } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { build, machine, step, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
@@ -65,18 +66,37 @@ export function sweepUnplaceableSteps(deps: NotificationDeps, now: number = nowM
             : preferredName !== null
               ? 'runner-cannot-run'
               : 'no-runner';
-    const waitedFor = `步骤已等 ${minutes} 分钟`;
-    const snippet = {
-      'capability-missing': `没有在线执行机满足要求（缺 ${queue.blocked.missing.join('、')}），${waitedFor}`,
-      'machine-retired': `${runnerName ?? '这一步绑定的执行机'} 已删除或注销，这一步不会改派：重新注册这台执行机，或在「设置 → 模型」中重新配置，${waitedFor}`,
-      'github-push-missing': `${runnerName ?? '在线执行机'} 无法推送到该 GitHub 仓库，在${runnerName ?? '执行机'}上运行 gh auth login 后自动继续，${waitedFor}`,
-      'runner-cannot-run': `${preferredName} 无法运行这一步，不会改派到其他执行机，${waitedFor}`,
-      'no-runner': `没有可运行这一步的在线执行机，${waitedFor}`,
+    const waitedVars = { minutes: String(minutes) };
+    const notice = {
+      'capability-missing': serverNotice('no_machine_capability_missing', {
+        ...waitedVars,
+        missing:
+          queue.blocked.kind === 'capability-missing' ? queue.blocked.missing.join(', ') : '',
+      }),
+      'machine-retired':
+        runnerName === null
+          ? serverNotice('no_machine_machine_retired', waitedVars)
+          : serverNotice('no_machine_machine_retired_named', {
+              ...waitedVars,
+              runner: runnerName,
+            }),
+      'github-push-missing':
+        runnerName === null
+          ? serverNotice('no_machine_github_push_missing', waitedVars)
+          : serverNotice('no_machine_github_push_missing_named', {
+              ...waitedVars,
+              runner: runnerName,
+            }),
+      'runner-cannot-run': serverNotice('no_machine_runner_cannot_run', {
+        ...waitedVars,
+        runner: preferredName ?? '',
+      }),
+      'no-runner': serverNotice('no_machine_no_runner', waitedVars),
     }[reason];
     unplaceable.push({
       subjectId: stepRow.id,
       fingerprint: `${reason}:${since}`,
-      notify: () => notifyNoMachine(deps, todoRow, snippet),
+      notify: () => notifyNoMachine(deps, todoRow, notice),
     });
   }
   return raiseConditionNotices(deps, 'no_machine', unplaceable, now);

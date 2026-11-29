@@ -64,6 +64,7 @@ import type {
   ScheduleKind,
   ScheduleTriggerSpec,
   SecretDelivery,
+  ServerNotice,
   SkillInjectionRecord,
   SplitPolicy,
   StepFailureCode,
@@ -111,6 +112,7 @@ export const user = sqliteTable('user', {
   displayName: text('displayName').notNull(),
   displayNameEdited: bool('displayNameEdited'),
   avatarUrl: text('avatarUrl'),
+  locale: text('locale').$type<'zh' | 'en'>(),
   lastDesktopActiveAt: epochMs('lastDesktopActiveAt'),
 });
 
@@ -723,6 +725,7 @@ export const notification = sqliteTable(
     agentName: text('agentName').notNull(),
     agentAvatarUrl: text('agentAvatarUrl'),
     snippet: text('snippet'),
+    notice: json<ServerNotice>('notice'),
     readAt: epochMs('readAt'),
     createdAt: epochMs('createdAt').notNull(),
     channels: json<['in_app']>('channels').notNull().default(['in_app']),

@@ -267,6 +267,10 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
         .run();
       ctx.user.displayName = body.displayName;
     }
+    if (body.locale !== undefined) {
+      ctx.db.update(user).set({ locale: body.locale }).where(eq(user.id, ctx.user.id)).run();
+      ctx.user.locale = body.locale;
+    }
     return c.json(ctx.user);
   });
 

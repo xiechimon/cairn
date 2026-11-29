@@ -969,14 +969,9 @@ export const EN: Record<string, string> = {
   '在要执行任务的执行机上运行注册命令，它就会出现在这里。':
     'Run the enroll command on the Runner that should run tasks and it appears here.',
   '删除执行机失败，请重试。': 'Could not delete the Runner. Try again.',
-  方案已就绪: 'Plan ready',
-  构建待审核: 'Build awaiting review',
-  需要你决定: 'Waiting for your decision',
   等额度: 'Waiting for quota',
   等待额度: 'Waiting for quota',
   等待限流: 'Waiting for the rate limit',
-  已换备用模型: 'Switched to fallback model',
-  没有可运行的执行机: 'No Runner can run it',
   '{lane}：等待额度 · {probe} 恢复': '{lane}: waiting for quota, resumes {probe}',
   '{lane}：等待限流 · {probe} 恢复': '{lane}: waiting for the rate limit, resumes {probe}',
   '{lane} {kind}，{count} 个任务挂起等额度':
@@ -1615,58 +1610,6 @@ export const EN: Record<string, string> = {
     'Task "{task}" is paused: its model needs {runtime} {required} or newer. Update Cairn, then try again.',
   '任务「{task}」已暂停：Cairn 自带的 {runtime} {current} 太旧，它的模型需要 {required} 或更新的版本。更新 Cairn 后再重试。':
     'Task "{task}" is paused: Cairn\'s built-in {runtime} {current} is too old, and its model needs {required} or newer. Update Cairn, then try again.',
-  '正在等待你确认一个问题或审批操作，尚未收到回复。':
-    'Waiting for you to answer a question or approve an action; no reply yet.',
-  '任务正在等待你的确认或权限授权，尚未收到回复。':
-    'The task is waiting for your confirmation or permission; no reply yet.',
-  '本地合并步骤长时间无新进展，未自动重启，请检查是否卡在本地冲突或终端确认。':
-    'The local merge step has made no progress for a while and was not restarted; check for a local conflict or a terminal prompt.',
-  '检测到 Cairn 宿主工具未挂载，已停止旧会话并新建会话重试一次。':
-    "Cairn's host tools were not mounted, so the old session was stopped and a new session is retrying once.",
-  '检测到 Cairn 宿主工具未挂载，已停止旧会话并新建会话重试一次。（还缺：{missing}）':
-    "Cairn's host tools were not mounted, so the old session was stopped and a new session is retrying once. Still missing: {missing}.",
-  '重新发起会话后 Cairn 宿主工具仍未挂载，已停止当前运行，请检查运行器或 MCP 配置。':
-    "Cairn's host tools were still not mounted after a new session, so this run stopped. Check the Runner or the MCP configuration.",
-  '重新发起会话后 Cairn 宿主工具仍未挂载，已停止当前运行，请检查运行器或 MCP 配置。（还缺：{missing}）':
-    "Cairn's host tools were still not mounted after a new session, so this run stopped. Check the Runner or the MCP configuration. Still missing: {missing}.",
-  '原运行器已失联且心跳中断，已自动重新排队继续执行。':
-    'The Runner working on this went offline, so it was queued again and will continue automatically.',
-  '原运行器已失联且心跳中断，已自动重新排队继续执行。（还缺：{missing}）':
-    'The Runner working on this went offline, so it was queued again and will continue automatically. Still missing: {missing}.',
-  '重派后的运行器再次失联中断，已结束本轮避免循环，请检查执行机状态。':
-    'The Runner went offline again after the retry, so this run ended to avoid a loop. Check the Runner status.',
-  '重派后的运行器再次失联中断，已结束本轮避免循环，请检查执行机状态。（还缺：{missing}）':
-    'The Runner went offline again after the retry, so this run ended to avoid a loop. Check the Runner status. Still missing: {missing}.',
-  '对话已有一段时间无新工具调用或输出，已自动停止旧回合并重启本轮。':
-    'This turn had no new tool calls or output for a while, so the old turn was stopped and this one restarted.',
-  '步骤已有一段时间无新工具调用或输出，已自动停止旧会话并新建会话重试一次。':
-    'This step had no new tool calls or output for a while, so the old session was stopped and a new one is retrying once.',
-  '步骤已有一段时间无新工具调用或输出，已自动停止旧会话并新建会话重试一次。（还缺：{missing}）':
-    'This step had no new tool calls or output for a while, so the old session was stopped and a new one is retrying once. Still missing: {missing}.',
-  '自动重启后本轮仍无新进展，未继续重启，请查看当前执行状态。':
-    'This turn still made no progress after the restart, so it was not restarted again. Check the current run state.',
-  '自动重启后本轮仍无新进展，未继续重启，请查看当前执行状态。（还缺：{missing}）':
-    'This turn still made no progress after the restart, so it was not restarted again. Check the current run state. Still missing: {missing}.',
-  '模型 {provider} 额度或限流持续重试超过 60 秒且无可用备用模型，已挂起等待恢复。':
-    'The model {provider} kept hitting quota or rate limits for over 60 seconds and no backup model was available, so it is parked until it recovers.',
-  '模型 {provider} 额度或限流持续重试超过 60 秒且无可用备用模型，已暂停等待恢复。':
-    'The model {provider} kept hitting quota or rate limits for over 60 seconds and no backup model was available, so it is paused until it recovers.',
-  '已换备用模型：{from} 额度用完，改用 {to} 继续运行。换了服务商不续旧会话，任务说明会重新带上。':
-    'Switched to a backup model: {from} ran out of quota, so {to} is continuing. A provider switch does not resume the old session; the task brief is carried over.',
-  '已换备用模型：{from} 模型不可用，改用 {to} 继续运行。换了服务商不续旧会话，任务说明会重新带上。':
-    'Switched to a backup model: {from} is unavailable, so {to} is continuing. A provider switch does not resume the old session; the task brief is carried over.',
-  '已换备用模型：{from} 认证失败，改用 {to} 继续运行。换了服务商不续旧会话，任务说明会重新带上。':
-    'Switched to a backup model: {from} failed authentication, so {to} is continuing. A provider switch does not resume the old session; the task brief is carried over.',
-  '已换备用模型：{from} 限流，改用 {to} 继续运行。换了服务商不续旧会话，任务说明会重新带上。':
-    'Switched to a backup model: {from} hit its rate limit, so {to} is continuing. A provider switch does not resume the old session; the task brief is carried over.',
-  '已换备用模型：{from} 服务暂时不可用，改用 {to} 继续运行。换了服务商不续旧会话，任务说明会重新带上。':
-    'Switched to a backup model: {from} is temporarily unavailable, so {to} is continuing. A provider switch does not resume the old session; the task brief is carried over.',
-  '已换备用模型：{from} 网络连接失败，改用 {to} 继续运行。换了服务商不续旧会话，任务说明会重新带上。':
-    'Switched to a backup model: {from} had a network connection failure, so {to} is continuing. A provider switch does not resume the old session; the task brief is carried over.',
-  '已换备用模型：{from}（未配置密钥），改用 {to} 运行。':
-    'Switched to a backup model: {from} has no key configured, so {to} is running instead.',
-  '已换备用模型：{from}（服务商不可用），改用 {to} 运行。':
-    'Switched to a backup model: {from} is unavailable, so {to} is running instead.',
   服务商返回了错误: 'The model provider returned an error',
   无法连接服务商: 'Cannot connect to the provider',
   '服务商不接受这个 API key': 'The provider did not accept this API key',
@@ -2402,7 +2345,6 @@ export const EN: Record<string, string> = {
   暂停播放: 'Pause',
   重来: 'Restart',
   '事件 {n} / {total}': 'Event {n} / {total}',
-  运行的执行机: 'Runner',
   目录: 'Folder',
   '等「{title}」': 'Waits for “{title}”',
   '等 {n} 个任务': 'Waits for {n#1 task|# tasks}',

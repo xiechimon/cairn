@@ -57,7 +57,13 @@ export const ALWAYS_CHOICE = '以后都允许';
 export const SEND_CHOICE = '发送';
 export const DECLINE_SEND_CHOICE = '不发';
 
-type ProposalStatus = 'pending' | 'refused' | 'executed' | 'failed' | 'expired' | 'superseded';
+export type ProposalStatus =
+  | 'pending'
+  | 'refused'
+  | 'executed'
+  | 'failed'
+  | 'expired'
+  | 'superseded';
 export type Decision = 'refuse' | 'allow-once' | 'always';
 type ProposalRow = typeof actionProposal.$inferSelect;
 

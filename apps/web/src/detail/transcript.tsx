@@ -1,4 +1,4 @@
-import type { StepPromptOrigin, StepQueueBlocked } from '@cairn/shared';
+import { type StepPromptOrigin, type StepQueueBlocked, serverText } from '@cairn/shared';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { joinMeta } from '../board/rel-time.js';
 import { CoordinatorFixLinks } from '../chief/chief-message-rows.js';
@@ -21,6 +21,7 @@ import {
 } from '../components/ui/collapsible.js';
 import { MessageScrollerItem } from '../components/ui/message-scroller.js';
 import type { RobotPara, TranscriptItem } from '../fixtures/records.js';
+import type { Locale } from '../i18n/locale.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { Clock } from '../icons/index.js';
@@ -145,6 +146,7 @@ function Row({
   prev,
   next,
   t,
+  locale,
   defaultExpanded,
   entering,
   enteringUser,
@@ -154,6 +156,7 @@ function Row({
   prev: TranscriptItem | undefined;
   next: TranscriptItem | undefined;
   t: TFunc;
+  locale: Locale;
   defaultExpanded: boolean;
   entering: Set<string>;
   enteringUser: string | null;
@@ -228,7 +231,9 @@ function Row({
     case 'note':
       return (
         <NoticeLine layout="plain" className="mt-5" testId="transcript-note">
-          {t(item.text, item.vars)}
+          {item.key === undefined
+            ? t(item.text, item.vars)
+            : serverText(locale, item.key, item.vars)}
         </NoticeLine>
       );
     case 'automatic-retry': {
@@ -707,7 +712,7 @@ function EnteringItem({
 }
 
 export function Transcript({ transcript, result, blockedActions }: TranscriptProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const previous = useRef<{ live: boolean; ids: Set<string> }>({ live: false, ids: new Set() });
   const live = transcript.some(
     (item) => item.kind === 'streaming' || (item.kind === 'work' && item.running === true),
@@ -782,6 +787,7 @@ export function Transcript({ transcript, result, blockedActions }: TranscriptPro
           prev={prev}
           next={transcript[index + 1]}
           t={t}
+          locale={locale}
           defaultExpanded={item.kind === 'work' && item.expanded === true}
           entering={entering}
           enteringUser={enteringUser}

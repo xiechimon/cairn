@@ -35,7 +35,7 @@ describe('stall-monitor web mappers', () => {
     expect(items).toContainEqual(
       expect.objectContaining({
         kind: 'note',
-        text: '原运行器已失联且心跳中断，已自动重新排队继续执行。（还缺：{missing}）',
+        key: 'stall_dead_turn_requeued_missing',
         vars: { missing: 'production evidence' },
       }),
     );
@@ -54,7 +54,7 @@ describe('stall-monitor web mappers', () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
       kind: 'robot',
-      plain: { key: '正在等待你确认一个问题或审批操作，尚未收到回复。' },
+      plain: { key: 'stall_permission_wait_chief' },
     });
   });
 

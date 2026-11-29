@@ -739,6 +739,7 @@ test('code changes keep suites in CI and out of local plans', () => {
         ['node', 'scripts/english-only-gate.mjs'],
         ['node', 'scripts/public-content-gate.mjs'],
         ['node', 'scripts/conflict-marker-gate.mjs'],
+        ['node', 'scripts/cjk-literal-gate.mjs'],
         ['node', 'scripts/doc-refs-gate.mjs'],
         ['node', 'scripts/doc-retired-terms-gate.mjs'],
         ['node', 'scripts/claim-proof-gate.mjs'],

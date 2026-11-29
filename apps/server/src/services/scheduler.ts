@@ -62,7 +62,7 @@ import {
   assertWorkerScheduleInterval,
   computeNextRunAt,
   dueSchedules,
-  formatScheduleFailureSnippet,
+  formatScheduleFailureNotice,
   isRecurring,
   isTriggerKind,
   isWorkerSchedule,
@@ -174,7 +174,7 @@ export function createScheduler(
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
         pauseSchedule(deps, row.id, reason);
-        notifyScheduleTarget(deps, row, formatScheduleFailureSnippet(reason));
+        notifyScheduleTarget(deps, row, formatScheduleFailureNotice(reason));
         return;
       }
     }
@@ -398,7 +398,7 @@ export function createScheduler(
         }
         const reason = err instanceof Error ? err.message : String(err);
         recordScheduleFailure(deps, row.id, reason, now);
-        notifyScheduleTarget(deps, row, formatScheduleFailureSnippet(reason));
+        notifyScheduleTarget(deps, row, formatScheduleFailureNotice(reason));
         process.stderr.write(`Schedule ${row.id} failed: ${reason}\n`);
       })
       .catch(() => {

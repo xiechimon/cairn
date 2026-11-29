@@ -12,6 +12,8 @@ import {
   isChiefSideThreadId,
   isProviderOutage,
   SCHEDULE_MINUTE_STEPS,
+  type ServerNotice,
+  serverNotice,
 } from '@cairn/shared';
 import { CronExpressionParser } from 'cron-parser';
 import { and, desc, eq, inArray, isNotNull, isNull, like, lte, max, or, sql } from 'drizzle-orm';
@@ -943,19 +945,22 @@ function extractScheduleSummary(db: Db, stepRow: typeof step.$inferSelect): stri
   return null;
 }
 
-export function formatScheduleFailureSnippet(reason: string): string {
-  const suffix = scheduleFailureIsTransient(reason) ? 'will retry in 5m' : 'schedule paused';
-  return `Scheduled run failed: ${reason} (${suffix})`;
+export function formatScheduleFailureNotice(reason: string): ServerNotice {
+  return serverNotice(
+    scheduleFailureIsTransient(reason) ? 'schedule_failed_retry' : 'schedule_failed_paused',
+    { reason },
+  );
 }
 
 export function notifyScheduleTarget(
   deps: ScheduleDeps & { user: UserRecord },
   row: Pick<ScheduleRow, 'todoId' | 'chiefThreadId'>,
-  snippet: string | null,
+  notice: ServerNotice | null,
+  snippet: string | null = null,
 ): void {
   if (row.todoId !== null) {
     const todoRow = deps.db.select().from(todo).where(eq(todo.id, row.todoId)).get();
-    if (todoRow) notifyScheduleRun(deps, todoRow, snippet);
+    if (todoRow) notifyScheduleRun(deps, todoRow, notice, snippet);
     return;
   }
   if (row.chiefThreadId !== null) {
@@ -974,6 +979,7 @@ export function notifyScheduleTarget(
           projectId: null,
           seqNum: null,
         },
+        notice,
         snippet,
       );
     }
@@ -997,11 +1003,9 @@ export function finishScheduledStep(
     .get();
   if (!row || FINISHED_RUN_STATUSES.has(row.lastRunStatus ?? '')) return;
   if (outcome.status !== 'stopped') {
-    const snippet =
-      outcome.status === 'failed'
-        ? formatScheduleFailureSnippet(outcome.error)
-        : extractScheduleSummary(deps.db, stepRow);
-    notifyScheduleTarget(deps, row, snippet);
+    const notice = outcome.status === 'failed' ? formatScheduleFailureNotice(outcome.error) : null;
+    const snippet = outcome.status === 'failed' ? null : extractScheduleSummary(deps.db, stepRow);
+    notifyScheduleTarget(deps, row, notice, snippet);
   }
   if (outcome.status === 'failed') {
     recordScheduleFailure(deps, row.id, outcome.error, nowMs(), stepRow.id);

@@ -573,7 +573,7 @@ function applyStepReport(deps: MachineDeps, report: StepReport): void {
         id: `model-fallback-${stepRow.id}-${plan.row.tried.length}`,
         content: JSON.stringify(plan.notice),
       });
-      notifyModelFallback(deps, worker.todoRow, worker.agentRow, plan.note);
+      notifyModelFallback(deps, worker.todoRow, worker.agentRow, plan.notification);
       return;
     }
   }

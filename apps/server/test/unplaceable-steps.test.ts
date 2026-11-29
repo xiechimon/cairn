@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { RunnerOfflineContent } from '@cairn/shared';
+import { type RunnerOfflineContent, serverNotice } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { MIGRATIONS_FOLDER } from '../src/db/client.js';
@@ -613,7 +613,12 @@ describe('coexisting conditions on one task each notify once', () => {
       if (tick === 3) {
         const todoRow = w.s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
         if (todoRow === undefined) throw new Error('seeded todo missing');
-        notifyModelFallback(w.s.svc, todoRow, null, 'switched to the fallback model');
+        notifyModelFallback(
+          w.s.svc,
+          todoRow,
+          null,
+          serverNotice('model_fallback_model_unavailable', { from: 'a/one', to: 'b/two' }),
+        );
       }
     }
     expect(published.map((p) => p.type)).toEqual(['no_machine', 'watchdog_flag', 'model_fallback']);

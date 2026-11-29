@@ -17,8 +17,10 @@ import {
   imPlatformOfTranscriptRow,
   imTranscriptRowId,
   isAllowedAttachmentExt,
+  type ServerTextKey,
   SHOW_CHART_TOOL,
   SHOW_DIFF_TOOL,
+  serverText,
 } from '@cairn/shared';
 import { and, asc, desc, eq, gte, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -42,9 +44,9 @@ import {
   ALWAYS_CHOICE,
   APPROVE_CHOICE,
   answerProposal,
-  CARD_ENDINGS,
   type Decision,
   dispatchActionWakes,
+  type ProposalStatus,
   SEND_CHOICE,
 } from '../action-proposals.js';
 import { attachmentMime } from '../agent-attachments.js';
@@ -135,16 +137,20 @@ export interface ImService {
   shutdown(): Promise<void>;
 }
 
-const PAIRING_REQUESTED_TEXT =
-  '你的配对请求已记录：请在 Cairn 应用弹窗或「设置 → 聊天应用」里批准后，再继续对话。';
-const PAIRING_APPROVED_TEXT = '已通过配对：现在可以直接在这里和 Cairn 对话。';
 const SEND_ATTEMPTS = 4;
-const TURN_FAILURE_REASONS: readonly [RegExp, string][] = [
-  [/ACP initialization timed out/i, '模型运行环境启动超时'],
-  [/MCP servers did not become ready in time/i, '模型运行环境需要的工具服务没能按时启动'],
-  [/(?:ACP exited|auth_unavailable|运行时与共享服务断开连接)/i, '模型服务连接断开了'],
-  [/team skills distribution failed/i, '技能服务连不上'],
+const TURN_FAILURE_REASONS: readonly [RegExp, ServerTextKey][] = [
+  [/ACP initialization timed out/i, 'im_failure_timeout'],
+  [/MCP servers did not become ready in time/i, 'im_failure_tools'],
+  [/(?:ACP exited|auth_unavailable|运行时与共享服务断开连接)/i, 'im_failure_disconnected'],
+  [/team skills distribution failed/i, 'im_failure_skills'],
 ];
+const PROPOSAL_ENDING_KEYS = {
+  refused: 'proposal_refused',
+  executed: 'proposal_executed',
+  failed: 'proposal_failed',
+  expired: 'proposal_expired',
+  superseded: 'proposal_superseded',
+} as const satisfies Record<Exclude<ProposalStatus, 'pending'>, ServerTextKey>;
 
 function scrubFailureLine(text: string): string {
   return (
@@ -273,6 +279,7 @@ function imSendPayload(payload: unknown): { connId: string; message: ImOutboundM
 }
 
 export function createImService(deps: ImServiceDeps): ImService {
+  const imLocale = () => deps.user.locale ?? 'zh';
   const live = new Map<string, LiveSession>();
   const mixed = new Set<string>();
   const imOwnedMessageIds = new Set<string>();
@@ -627,10 +634,11 @@ export function createImService(deps: ImServiceDeps): ImService {
         if (typeof parsed?.message === 'string') message = parsed.message;
       } catch {}
     }
+    const locale = imLocale();
     const known = TURN_FAILURE_REASONS.find(([pattern]) => pattern.test(message));
-    const scrubbed = known?.[1] ?? scrubFailureLine(message);
-    const sentence = scrubbed === '' ? '服务没有记录原因' : scrubbed;
-    return `本轮处理失败：${sentence}。请再发一次。`;
+    const scrubbed = known === undefined ? scrubFailureLine(message) : serverText(locale, known[1]);
+    const sentence = scrubbed === '' ? serverText(locale, 'im_failure_unknown') : scrubbed;
+    return serverText(locale, 'im_turn_failed', { reason: sentence });
   };
 
   const blockFallbacks = (stepRow: ImStepRow): string[] => {
@@ -926,7 +934,7 @@ export function createImService(deps: ImServiceDeps): ImService {
       row.id,
       {
         chatKey: msg.chat.key,
-        text: PAIRING_REQUESTED_TEXT,
+        text: serverText(imLocale(), 'im_pairing_requested'),
         replyToMessageId: msg.messageId,
       },
       { kind: 'imConnection', id: row.id, dedupe: `pairing:${msg.sender.id}` },
@@ -1213,10 +1221,10 @@ export function createImService(deps: ImServiceDeps): ImService {
     const content = card === undefined ? null : askQuestionContentOf(card.content);
     if (card === undefined || content === null) return;
     if (content.status !== 'pending' || content.questions.length !== 1) {
-      settleCardUi(connId, action, '已处理');
+      settleCardUi(connId, action, serverText(imLocale(), 'im_card_processed'));
       enqueueSend(
         connId,
-        { chatKey: action.chat.key, text: '这条消息已经处理过了。' },
+        { chatKey: action.chat.key, text: serverText(imLocale(), 'im_card_already_handled') },
         {
           kind: 'imConnection',
           id: connId,
@@ -1242,18 +1250,28 @@ export function createImService(deps: ImServiceDeps): ImService {
             interactive: 'im',
           },
         );
-        settleCardUi(connId, action, `已选择：${option.label}`);
+        settleCardUi(
+          connId,
+          action,
+          serverText(imLocale(), 'im_card_selected', { option: option.label }),
+        );
         enqueueSend(
           connId,
-          { ...chat, text: CARD_ENDINGS[result.status] || '已处理。' },
+          {
+            ...chat,
+            text:
+              result.status === 'pending'
+                ? serverText(imLocale(), 'im_card_processed_period')
+                : serverText(imLocale(), PROPOSAL_ENDING_KEYS[result.status]),
+          },
           { kind: 'imConnection', id: connId, dedupe: `card-done:${parsed.requestId}` },
         );
       } catch (error) {
         if (error instanceof HttpError) {
-          settleCardUi(connId, action, '已处理');
+          settleCardUi(connId, action, serverText(imLocale(), 'im_card_processed'));
           enqueueSend(
             connId,
-            { ...chat, text: '这条审批已经处理过或失效了。' },
+            { ...chat, text: serverText(imLocale(), 'im_card_approval_gone') },
             { kind: 'imConnection', id: connId, dedupe: `card-fail:${parsed.requestId}` },
           );
           return;
@@ -1277,13 +1295,17 @@ export function createImService(deps: ImServiceDeps): ImService {
         requestId: parsed.requestId,
         answers: [{ header: content.questions[0]?.header ?? '', choices: [option.label] }],
       });
-      settleCardUi(connId, action, `已选择：${option.label}`);
+      settleCardUi(
+        connId,
+        action,
+        serverText(imLocale(), 'im_card_selected', { option: option.label }),
+      );
     } catch (error) {
       if (error instanceof HttpError) {
-        settleCardUi(connId, action, '已处理');
+        settleCardUi(connId, action, serverText(imLocale(), 'im_card_processed'));
         enqueueSend(
           connId,
-          { ...chat, text: '这条消息已经处理过了。' },
+          { ...chat, text: serverText(imLocale(), 'im_card_already_handled') },
           { kind: 'imConnection', id: connId, dedupe: `card-fail:${parsed.requestId}` },
         );
         return;
@@ -1357,7 +1379,7 @@ export function createImService(deps: ImServiceDeps): ImService {
           onSecretField: (key, value) => saveSecretField(connId, key, value),
         },
         deps.env,
-        { connId },
+        { connId, locale: imLocale() },
       );
     } catch (err) {
       const fresh = connRow(connId);
@@ -1666,7 +1688,7 @@ export function createImService(deps: ImServiceDeps): ImService {
           found.conn.id,
           {
             chatKey: found.request.chatKey,
-            text: PAIRING_APPROVED_TEXT,
+            text: serverText(imLocale(), 'im_pairing_approved'),
           },
           { kind: 'imConnection', id: found.conn.id, dedupe: `paired:${found.request.senderId}` },
         );

@@ -59,7 +59,7 @@ export const teamMemberSchema = z
     teamId: recordId,
     actorId: recordId,
     memberType: memberTypeSchema,
-    actor: z.union([userRecordSchema.loose(), agentRecordSchema.loose()]).optional(),
+    actor: z.union([agentRecordSchema.loose(), userRecordSchema.loose()]).optional(),
   })
   .loose();
 export type TeamMember = z.infer<typeof teamMemberSchema>;

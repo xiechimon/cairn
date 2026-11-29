@@ -79,6 +79,7 @@ import {
   SECRET_REQUEST_SAVED_PREFIX,
   SHOW_CHART_TOOL,
   SHOW_DIFF_TOOL,
+  STALL_TEXT_KEYS,
   SUBAGENT_TOOL_NAME,
   SUGGEST_REPLIES_TOOL_NAME,
   type SystemRow,
@@ -114,7 +115,6 @@ import {
   scheduledRetryPhrase,
 } from '../board/retry-copy.js';
 import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
-import { STALL_NOTICE_KEYS } from '../chief/stall-notice-copy.js';
 import type {
   ChiefContent,
   ChiefContextUsage,
@@ -884,7 +884,13 @@ export function mapTranscript(input: TranscriptInput): TranscriptItem[] {
       if (stall !== null) {
         entries.push({
           at: m.createdAt,
-          item: { kind: 'note', text: STALL_NOTICE_KEYS[stall.reason], vars: stall.vars, id: m.id },
+          item: {
+            kind: 'note',
+            text: '',
+            key: STALL_TEXT_KEYS[stall.reason],
+            vars: stall.vars,
+            id: m.id,
+          },
         });
         continue;
       }
@@ -2382,7 +2388,7 @@ function collectChiefStream(
           kind: 'robot',
           markdown: '',
           seconds: '',
-          plain: { key: STALL_NOTICE_KEYS[stall.data.reason], vars: stall.data.vars ?? {} },
+          plain: { key: STALL_TEXT_KEYS[stall.data.reason], vars: stall.data.vars ?? {} },
           id: m.id,
         });
         continue;

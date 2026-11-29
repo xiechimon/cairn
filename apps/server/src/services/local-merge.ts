@@ -7,6 +7,7 @@ import {
   type MachineLocalMergeRecheckBody,
   type MachineLocalMergeRecheckResponse,
   parseLocalMergeInstruction,
+  serverNotice,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -190,7 +191,7 @@ export function applyLocalMergeReport(
       deps,
       record,
       'build_review',
-      `Local merge ${result.outcome}: ${result.reason}`,
+      serverNotice('local_merge_failed', { reason: result.reason }),
     );
     upsertMessage(deps, {
       id: `local-merge-notice-${row.id}`,

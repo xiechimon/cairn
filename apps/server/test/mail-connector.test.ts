@@ -261,7 +261,7 @@ describe('mail connector slice 1', () => {
       eventId,
     );
     const row = s.db.select().from(step).where(eq(step.id, eventId)).get();
-    const notice = mailNotice('Payroll');
+    const notice = mailNotice('Payroll', 'zh');
     expect(result).toEqual({ status: 'delivered', pushId: eventId });
     expect(row?.prompt).toMatch(new RegExp(`^\\[wake:wake\\] provenance=mail:${eventId}\\n`));
     expect(row?.prompt).toContain(MAIL_FENCE_OPEN);
@@ -312,7 +312,7 @@ describe('mail connector slice 1', () => {
     deliverMailEvent(mailDeps(), eventId);
     const items = s.db.select().from(pushDigestItem).all();
     expect(items).toHaveLength(1);
-    expect(items[0]?.body).toBe(mailNotice('default').body);
+    expect(items[0]?.body).toBe(mailNotice('default', 'zh').body);
     expect(items[0]?.body).not.toContain('SECRET SUBJECT');
     expect(s.db.select().from(step).all()).toEqual([]);
     expect(s.db.select().from(mailEvent).where(eq(mailEvent.id, eventId)).get()?.status).toBe(

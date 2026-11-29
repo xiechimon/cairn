@@ -20,9 +20,7 @@ import { useEffect, useState } from 'react';
 import { readNotifyPref } from '../board/notify-pref.js';
 import { DEMO_MODE } from '../demo/demo-gate.js';
 import { desktopNotify, desktopPresence } from '../desktop-shell.js';
-import { EN } from '../i18n/en.js';
 import { readStoredLocale } from '../i18n/locale.js';
-import { translate } from '../i18n/translate.js';
 import { resolveCurrentClientId } from '../pwa/thread-presence.js';
 import { safeLocalStorage } from '../safe-storage.js';
 import { activityStore } from './activity.js';
@@ -44,6 +42,7 @@ import { liveTextStore } from './live-text.js';
 import { liveThinkingStore } from './live-thinking.js';
 import { textOfContent, thinkingOfContent } from './mappers.js';
 import { cacheUserMessage, trackQueueConfirmations } from './message-cache.js';
+import { notificationDisplayFor } from './notification-display.js';
 import { connect, SSE_SILENCE_WATCHDOG_MS, type StreamTarget } from './sse-connection.js';
 import { hasInFlightWork } from './sse-guards.js';
 import { streamTargetOf } from './stream-target.js';
@@ -186,15 +185,6 @@ export function startTeamStream(
   };
 }
 
-export const NOTIFICATION_TITLES: Partial<Record<NotificationRecord['type'], string>> = {
-  plan_ready: '方案已就绪',
-  coordinator_handoff: '需要你决定',
-  build_review: '构建待审核',
-  quota_wait: '等额度',
-  model_fallback: '已换备用模型',
-  no_machine: '没有可运行的执行机',
-};
-
 const deliveredTagsByEntity = new Map<string, string>();
 const pendingDeliveryMeta = new Map<string, { teamId: string; entityId: string }>();
 
@@ -226,12 +216,6 @@ function syncDeliveredBanners(unreadEntityIds: readonly string[]): void {
       desktop?.dismiss?.(tag);
     }
   }
-}
-
-function notificationHref(record: NotificationRecord): string {
-  return isChiefConversationId(record.entityId)
-    ? `/app?chief=${encodeURIComponent(record.entityId)}`
-    : `/app?thread=${encodeURIComponent(record.entityId)}`;
 }
 
 async function showViaServiceWorker(
@@ -286,11 +270,10 @@ async function handleNotificationEvent(
     return;
   }
 
-  const t = (source: string) => translate(readStoredLocale(safeLocalStorage()), EN, source);
-  const titleSource = NOTIFICATION_TITLES[record.type];
-  const title = titleSource === undefined ? record.entityRef.title : t(titleSource);
-  const body = record.snippet ?? record.entityRef.title;
-  const href = notificationHref(record);
+  const { title, body, href } = notificationDisplayFor(
+    record,
+    readStoredLocale(safeLocalStorage()),
+  );
   const desktop = desktopNotify();
   if (desktop !== null) {
     if (delivery?.id !== undefined) {

@@ -1227,9 +1227,9 @@ describe('one WeChat message per task state change', () => {
       projectId: s.projectId,
       seqNum: 1,
     };
-    notifyScheduleRun({ db: s.db, hub: s.hub, user: s.user }, source, 'run one finished');
+    notifyScheduleRun({ db: s.db, hub: s.hub, user: s.user }, source, null, 'run one finished');
     await vi.waitFor(() => expect(sent).toHaveLength(1));
-    notifyScheduleRun({ db: s.db, hub: s.hub, user: s.user }, source, 'run one finished');
+    notifyScheduleRun({ db: s.db, hub: s.hub, user: s.user }, source, null, 'run one finished');
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(sent).toHaveLength(1);
   });
@@ -1244,9 +1244,14 @@ describe('one WeChat message per task state change', () => {
       projectId: s.projectId,
       seqNum: 1,
     };
-    notifyScheduleRun({ db: s.db, hub: s.hub, user: s.user }, source, 'run one finished');
+    notifyScheduleRun({ db: s.db, hub: s.hub, user: s.user }, source, null, 'run one finished');
     await vi.waitFor(() => expect(sent).toHaveLength(1));
-    notifyScheduleRun({ db: s.db, hub: s.hub, user: s.user }, source, 'run two failed to upload');
+    notifyScheduleRun(
+      { db: s.db, hub: s.hub, user: s.user },
+      source,
+      null,
+      'run two failed to upload',
+    );
     await vi.waitFor(() => expect(sent).toHaveLength(2));
   });
 
@@ -1267,7 +1272,7 @@ describe('one WeChat message per task state change', () => {
       projectId: s.projectId,
       seqNum: 1,
     };
-    notifyScheduleRun({ db: s.db, hub: s.hub, user: s.user }, source, 'run one finished');
+    notifyScheduleRun({ db: s.db, hub: s.hub, user: s.user }, source, null, 'run one finished');
     await vi.waitFor(() =>
       expect(
         s.db.select().from(externalEffect).where(eq(externalEffect.kind, 'im-send')).all(),
@@ -1278,7 +1283,7 @@ describe('one WeChat message per task state change', () => {
         s.db.select().from(externalEffect).where(eq(externalEffect.kind, 'im-send')).get()?.state,
       ).not.toBe('sending'),
     );
-    notifyScheduleRun({ db: s.db, hub: s.hub, user: s.user }, source, 'run one finished');
+    notifyScheduleRun({ db: s.db, hub: s.hub, user: s.user }, source, null, 'run one finished');
     markNotificationRead({ db: s.db, hub: s.hub, user: s.user }, s.team.id, s.todoId);
     holding = false;
     await drainEffects(s.db, effectRegistry, { now: nowMs() + 120_000 });
@@ -1342,9 +1347,9 @@ describe('one WeChat message per task state change', () => {
       projectId: s.projectId,
       seqNum: 1,
     };
-    notifyScheduleRun({ db: s.db, hub: s.hub, user: s.user }, source, 'run one finished');
+    notifyScheduleRun({ db: s.db, hub: s.hub, user: s.user }, source, null, 'run one finished');
     await vi.waitFor(() => expect(sent).toHaveLength(1));
-    notifyTodo({ db: s.db, hub: s.hub, user: s.user }, source, 'build_review', 'waiting for you');
+    notifyTodo({ db: s.db, hub: s.hub, user: s.user }, source, 'build_review', null);
     await vi.waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.msg.text.split('\n')[0]).toBe('任务「Daily digest check」等你审核');
   });
@@ -1435,7 +1440,7 @@ describe('one WeChat message per task state change', () => {
       projectId: s.projectId,
       seqNum: 1,
     };
-    notifyTodo({ db: s.db, hub: s.hub, user: s.user }, source, 'build_review', 'waiting for you');
+    notifyTodo({ db: s.db, hub: s.hub, user: s.user }, source, 'build_review', null);
     await vi.waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.msg.text.split('\n')[0]).toBe('任务「Daily digest check」等你审核');
   });
@@ -1450,7 +1455,7 @@ describe('one WeChat message per task state change', () => {
       projectId: s.projectId,
       seqNum: 1,
     };
-    notifyTodo({ db: s.db, hub: s.hub, user: s.user }, source, 'build_review', 'waiting for you');
+    notifyTodo({ db: s.db, hub: s.hub, user: s.user }, source, 'build_review', null);
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     const deliveryId = s.db
       .select()

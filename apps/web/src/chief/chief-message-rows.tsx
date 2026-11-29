@@ -1,4 +1,9 @@
-import type { RunnerOfflineContent, StepQueueBlocked } from '@cairn/shared';
+import {
+  type RunnerOfflineContent,
+  type StepQueueBlocked,
+  serverText,
+  serverTextOrNull,
+} from '@cairn/shared';
 import { CircleAlert, CircleStop } from 'lucide-react';
 import { type CSSProperties, memo, type ReactNode, useContext, useState } from 'react';
 import { Link } from 'react-router';
@@ -583,7 +588,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   reports = NO_REPORTS,
   glancesReady = true,
 }: ChiefStreamRowProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const highlightedSource = useContext(ReplySourceHighlightContext);
   const cardFailure = useContext(CardFailureContext);
   const highlight = (id: string | undefined) =>
@@ -630,7 +635,9 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
     return (
       <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className={EVENT_ROW_CLS}>
         <NoticeLine icon={null} testId="chief-note">
-          {t(item.text, item.vars)}
+          {item.key === undefined
+            ? t(item.text, item.vars)
+            : serverText(locale, item.key, item.vars)}
           {item.machineName && (
             <>
               <span className="underline decoration-current/40 underline-offset-3">
@@ -776,7 +783,11 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   const subagents = (item.tools ?? []).flatMap((tool) =>
     tool.subagent !== undefined ? [tool.subagent] : [],
   );
-  const markdown = item.plain !== undefined ? t(item.plain.key, item.plain.vars) : item.markdown;
+  const markdown =
+    item.plain !== undefined
+      ? (serverTextOrNull(locale, item.plain.key, item.plain.vars) ??
+        t(item.plain.key, item.plain.vars))
+      : item.markdown;
   const whole = markdown ?? robotText(item);
   const fallbackResolved =
     item.fallbackModel != null ? resolveModelClientEntry(item.fallbackModel) : null;

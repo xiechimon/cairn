@@ -64,6 +64,16 @@ export function subscribeLocaleStorage(
   return () => target.removeEventListener('storage', listener);
 }
 
+export type LocaleSyncAction = 'seed' | 'adopt' | 'none';
+
+export function localeSyncAction(
+  serverLocale: Locale | null | undefined,
+  clientLocale: Locale,
+): LocaleSyncAction {
+  if (serverLocale == null) return 'seed';
+  return serverLocale === clientLocale ? 'none' : 'adopt';
+}
+
 export const LOCALES: readonly Locale[] = ['zh', 'en'];
 
 export const LOCALE_NAMES: Record<Locale, string> = { zh: '简体中文', en: 'English' };

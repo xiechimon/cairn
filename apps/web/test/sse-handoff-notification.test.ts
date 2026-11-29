@@ -2,7 +2,6 @@ import { notificationRecordSchema } from '@cairn/shared';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, expect, test, vi } from 'vitest';
 import { startTeamStream } from '../src/api/sse.js';
-import { EN } from '../src/i18n/en.js';
 import type { Locale } from '../src/i18n/locale.js';
 
 const CJK = /[一-鿿]/;
@@ -71,5 +70,5 @@ test('a handoff reaches the desktop as a decision rather than a build review', a
 test('the handoff notification title is English on an English desktop', async () => {
   const title = await handoffTitle('en');
   expect(CJK.test(title)).toBe(false);
-  expect(title).toBe(EN['需要你决定']);
+  expect(title).toBe('Needs your decision');
 });

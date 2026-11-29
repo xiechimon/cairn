@@ -7,9 +7,12 @@ import {
   isProviderOutage,
   type MachineDoneBody,
   type ModelRef,
+  type ServerNotice,
+  type ServerNoticeReason,
   STALL_NOTICE_KIND,
   type StallNotice,
   type StepKind,
+  serverNotice,
   tierFallbackOrder,
 } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
@@ -64,23 +67,15 @@ const MODEL_FALLBACK_STEP_KINDS: readonly StepKind[] = [
 
 export type FallbackTrigger = ChiefModelFallbackReason;
 
-const TRIGGER_TEXT: Record<FallbackTrigger, string> = {
-  quota: '额度用完',
-  model_unavailable: '模型不可用',
-  auth: '认证失败',
-  capacity: '限流',
-  provider_outage: '服务暂时不可用',
-  network: 'network connection failed',
-};
-
-const FALLBACK_NOTICE_REASON: Record<FallbackTrigger, StallNotice['reason']> = {
-  quota: 'model_fallback_quota',
-  model_unavailable: 'model_fallback_model_unavailable',
-  auth: 'model_fallback_auth',
-  capacity: 'model_fallback_capacity',
-  provider_outage: 'model_fallback_provider_outage',
-  network: 'model_fallback_network',
-};
+const FALLBACK_NOTICE_REASON: Record<FallbackTrigger, StallNotice['reason'] & ServerNoticeReason> =
+  {
+    quota: 'model_fallback_quota',
+    model_unavailable: 'model_fallback_model_unavailable',
+    auth: 'model_fallback_auth',
+    capacity: 'model_fallback_capacity',
+    provider_outage: 'model_fallback_provider_outage',
+    network: 'model_fallback_network',
+  };
 
 const PROVIDER_WIDE_TRIGGERS: readonly FallbackTrigger[] = ['quota', 'auth', 'provider_outage'];
 
@@ -163,8 +158,8 @@ export interface FallbackPlan {
   from: ModelRef;
   to: ModelRef;
   row: StepFallbackRow;
-  note: string;
   notice: StallNotice;
+  notification: ServerNotice;
 }
 
 export function planModelFallback(
@@ -258,12 +253,15 @@ export function planModelFallback(
     trigger,
     from,
     to,
-    note: `已换备用模型：${modelKey(from)} ${TRIGGER_TEXT[trigger]}，改用 ${modelKey(to)} 继续运行。换了服务商不续旧会话，任务说明会重新带上。`,
     notice: {
       kind: STALL_NOTICE_KIND,
       reason: FALLBACK_NOTICE_REASON[trigger],
       vars: { from: modelKey(from), to: modelKey(to) },
     },
+    notification: serverNotice(FALLBACK_NOTICE_REASON[trigger], {
+      from: modelKey(from),
+      to: modelKey(to),
+    }),
     row: {
       model: { provider: to.provider, modelId: to.modelId },
       tried: [...tried, modelKey(to)],
