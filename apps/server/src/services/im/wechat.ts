@@ -359,6 +359,13 @@ function toWechatSendError(error: unknown): ImSendError {
   return asSendError(error);
 }
 
+function isStaleContextToken(answer: IlinkObject): boolean {
+  const code = Number(answer.ret ?? answer.errcode);
+  if (code !== REPLY_NEEDS_INBOUND) return false;
+  const detail = typeof answer.errmsg === 'string' ? answer.errmsg.trim().toLowerCase() : '';
+  return detail === 'prepare failed' || detail === 'unknown error';
+}
+
 function wechatSendFailure(answer: IlinkObject): ImSendError {
   const code = Number(answer.ret ?? answer.errcode);
   const detail =
@@ -669,29 +676,47 @@ export function createWechatAdapter(): ImAdapter {
           if (stopped) {
             throw new ImSendError('permanent', 'WeChat connection is stopped');
           }
-          const contextToken = contextTokens.get(msg.chatKey);
+          const sendOnce = (text: string, contextToken: string | undefined) =>
+            call(
+              'sendmessage',
+              {
+                msg: {
+                  from_user_id: '',
+                  to_user_id: msg.chatKey,
+                  client_id: `cairn-${randomBytes(8).toString('hex')}`,
+                  message_type: 2,
+                  message_state: 2,
+                  item_list: [{ type: 1, text_item: { text } }],
+                  ...(contextToken !== undefined && contextToken !== ''
+                    ? { context_token: contextToken }
+                    : {}),
+                },
+              },
+              SEND_TIMEOUT_MS,
+            );
+          const dropContextToken = () => {
+            contextTokens.delete(msg.chatKey);
+            handlers.onSecretField?.(
+              'contextTokensJson',
+              JSON.stringify(Object.fromEntries(contextTokens)),
+            );
+          };
           for (const text of chunk(msg.text, TEXT_LIMIT)) {
+            let contextToken = contextTokens.get(msg.chatKey);
             let answer: IlinkObject;
             try {
-              answer = await call(
-                'sendmessage',
-                {
-                  msg: {
-                    from_user_id: '',
-                    to_user_id: msg.chatKey,
-                    client_id: `cairn-${randomBytes(8).toString('hex')}`,
-                    message_type: 2,
-                    message_state: 2,
-                    item_list: [{ type: 1, text_item: { text } }],
-                    ...(contextToken !== undefined && contextToken !== ''
-                      ? { context_token: contextToken }
-                      : {}),
-                  },
-                },
-                SEND_TIMEOUT_MS,
-              );
+              answer = await sendOnce(text, contextToken);
             } catch (error) {
               throw toWechatSendError(error);
+            }
+            if (isStaleContextToken(answer) && contextToken !== undefined && contextToken !== '') {
+              dropContextToken();
+              contextToken = undefined;
+              try {
+                answer = await sendOnce(text, undefined);
+              } catch (error) {
+                throw toWechatSendError(error);
+              }
             }
             const sendCode = answer.ret ?? answer.errcode;
             if (sendCode !== undefined && Number(sendCode) !== 0) {

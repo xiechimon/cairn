@@ -2141,4 +2141,65 @@ describe('away notice delivery across channels', () => {
       'wechat-needs-inbound',
     );
   });
+
+  test('a permanent refusal is stored once and survives a restart until reconnect', async () => {
+    const { wechat } = await readyConnections();
+    const wechatSession = wechatSessions[0];
+    if (wechatSession === undefined) throw new Error('expected a wechat session');
+    wechatSession.failWith = new ImSendError(
+      'permanent',
+      'WeChat could not prepare the reply (prepare failed)',
+      { reason: 'wechat-needs-inbound' },
+    );
+    const { row } = recordEffect(s.db, {
+      teamId: s.team.id,
+      scopeKind: 'imConnection',
+      scopeId: wechat.id,
+      kind: 'im-send',
+      dedupeKey: effectDedupeKey('im-send', 'durable-failure-1'),
+      payload: {
+        connId: wechat.id,
+        chatKey: 'wx-chat',
+        text: '本轮结果',
+        replyToMessageId: null,
+        buttons: null,
+        requestId: null,
+        owned: null,
+        deliveryId: null,
+        notice: null,
+      },
+    });
+    await runEffectRow(s.db, effectRegistry, row.id);
+
+    expect(wechatSession.sendCount).toBe(1);
+    const stored = s.db
+      .select({ state: externalEffect.state, attempts: externalEffect.attempts })
+      .from(externalEffect)
+      .where(eq(externalEffect.id, row.id))
+      .get();
+    expect(stored).toEqual({ state: 'failed', attempts: 1 });
+
+    await service.shutdown();
+    const restarted = createImService({
+      db: s.db,
+      hub: s.hub,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      box: s.secretBox,
+      user: s.user,
+      env: env(),
+      attachmentsDir: s.attachmentsDir,
+      reposDir: s.reposDir,
+      adapters: { telegram: adapter, wechat: wechatAdapterFake },
+    });
+    const afterRestart = restarted.listConnections(s.team.id).find((c) => c.id === wechat.id);
+    expect(afterRestart?.lastSendErrorReason).toBe('wechat-needs-inbound');
+    expect(afterRestart?.lastSendError).toContain('prepare failed');
+
+    await restarted.reconnectConnection(s.team.id, wechat.id);
+    expect(
+      restarted.listConnections(s.team.id).find((c) => c.id === wechat.id)?.lastSendErrorReason,
+    ).toBeNull();
+    await restarted.shutdown();
+  });
 });

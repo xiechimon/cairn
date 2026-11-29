@@ -1905,6 +1905,13 @@
       "when": 1795905746772,
       "tag": "0276_unique_cloak",
       "breakpoints": true
+    },
+    {
+      "idx": 277,
+      "version": "6",
+      "when": 1795921815669,
+      "tag": "0277_nebulous_steel_serpent",
+      "breakpoints": true
     }
   ]
 }

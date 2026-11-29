@@ -277,7 +277,6 @@ export function createImService(deps: ImServiceDeps): ImService {
   const mixed = new Set<string>();
   const imOwnedMessageIds = new Set<string>();
   const queueChains = new Map<string, Promise<void>>();
-  const sendErrors = new Map<string, { message: string; reason: ImSendFailureReason | null }>();
 
   const connRow = (connId: string): ConnectionRow | undefined =>
     deps.db.select().from(imConnection).where(eq(imConnection.id, connId)).get();
@@ -301,19 +300,35 @@ export function createImService(deps: ImServiceDeps): ImService {
     };
   };
 
-  const recordOf = (row: ConnectionRow): ImConnectionRecord => {
-    const failure = sendErrors.get(row.id);
-    return {
-      id: row.id,
-      platform: row.platform,
-      accountLabel: row.accountLabel,
-      status: row.status,
-      statusDetail: row.statusDetail,
-      pairedSenders: row.pairedSenders,
-      lastSendError: failure?.message ?? null,
-      lastSendErrorReason: failure?.reason ?? null,
-      createdAt: row.createdAt,
-    };
+  const recordOf = (row: ConnectionRow): ImConnectionRecord => ({
+    id: row.id,
+    platform: row.platform,
+    accountLabel: row.accountLabel,
+    status: row.status,
+    statusDetail: row.statusDetail,
+    pairedSenders: row.pairedSenders,
+    lastSendError: row.lastSendError,
+    lastSendErrorReason: row.lastSendErrorReason,
+    createdAt: row.createdAt,
+  });
+
+  const recordSendFailure = (
+    connId: string,
+    failure: { message: string; reason: ImSendFailureReason | null },
+  ): void => {
+    deps.db
+      .update(imConnection)
+      .set({ lastSendError: failure.message.slice(0, 500), lastSendErrorReason: failure.reason })
+      .where(eq(imConnection.id, connId))
+      .run();
+  };
+
+  const clearSendFailure = (connId: string): void => {
+    deps.db
+      .update(imConnection)
+      .set({ lastSendError: null, lastSendErrorReason: null })
+      .where(eq(imConnection.id, connId))
+      .run();
   };
 
   const markStatus = (connId: string, status: ImConnectionStatus, detail: string | null): void => {
@@ -353,7 +368,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     for (let attempt = 0; attempt < SEND_ATTEMPTS; attempt += 1) {
       try {
         await session.send(msg);
-        if (live.get(connId) === session) sendErrors.delete(connId);
+        if (live.get(connId) === session) clearSendFailure(connId);
         return 'delivered';
       } catch (err) {
         const sendErr = asSendError(err);
@@ -361,14 +376,12 @@ export function createImService(deps: ImServiceDeps): ImService {
         if (current && sendErr.authExpired) markStatus(connId, 'expired', sendErr.message);
         if (sendErr.kind === 'drop') return 'dropped';
         if (sendErr.kind === 'permanent') {
-          if (current) {
-            sendErrors.set(connId, { message: sendErr.message, reason: sendErr.reason });
-          }
+          if (current) recordSendFailure(connId, sendErr);
           return 'permanent';
         }
         if (!current) return 'offline';
         if (attempt === SEND_ATTEMPTS - 1) {
-          sendErrors.set(connId, { message: sendErr.message, reason: sendErr.reason });
+          recordSendFailure(connId, sendErr);
           return 'failed';
         }
         await deps.env.sleep(sendErr.retryAfterMs ?? sendBackoffMs(attempt));
@@ -1550,7 +1563,6 @@ export function createImService(deps: ImServiceDeps): ImService {
       requireConn(teamId, connId);
       const session = live.get(connId);
       live.delete(connId);
-      sendErrors.delete(connId);
       const connOrigins = deps.db
         .select({ stepId: imTurnOrigin.stepId })
         .from(imTurnOrigin)
@@ -1578,7 +1590,7 @@ export function createImService(deps: ImServiceDeps): ImService {
         live.delete(connId);
         await session.stop().catch(() => {});
       }
-      sendErrors.delete(connId);
+      clearSendFailure(connId);
       markStatus(connId, 'connecting', null);
       await startConnection(row.id);
       const fresh = connRow(connId);

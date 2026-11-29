@@ -5,13 +5,13 @@ import { imSendErrorText } from '../src/routes/im-send-error.js';
 const zh = (source: string, vars?: Record<string, string | number>) =>
   translate('zh', {}, source, vars);
 const enDict = {
-  '微信回复窗口已关闭：请在微信里给 Cairn 发一条消息，之后的提醒会恢复。':
-    'The WeChat reply window is closed.',
+  '微信暂时发不出回复：请点「重连」；如果还是失败，请在微信里给 Cairn 发一条消息后再试。':
+    'WeChat cannot send a reply right now.',
 };
 const en = (source: string, vars?: Record<string, string | number>) =>
   translate('en', enDict, source, vars);
 
-test('a WeChat reply-window refusal names the window and the action in plain words', () => {
+test('a WeChat sentence names the reconnect action and the fallback in plain words', () => {
   const text = imSendErrorText(
     {
       platform: 'wechat',
@@ -21,7 +21,9 @@ test('a WeChat reply-window refusal names the window and the action in plain wor
     zh,
     '微信',
   );
-  expect(text).toBe('微信回复窗口已关闭：请在微信里给 Cairn 发一条消息，之后的提醒会恢复。');
+  expect(text).toBe(
+    '微信暂时发不出回复：请点「重连」；如果还是失败，请在微信里给 Cairn 发一条消息后再试。',
+  );
 });
 
 test('another platform refusal names the platform', () => {
@@ -64,5 +66,5 @@ test('the English UI translates the WeChat sentence instead of showing Chinese',
     en,
     'WeChat',
   );
-  expect(text).toBe('The WeChat reply window is closed.');
+  expect(text).toBe('WeChat cannot send a reply right now.');
 });

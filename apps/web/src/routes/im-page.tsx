@@ -502,7 +502,10 @@ export function ImConnectionsPage() {
       >
         {t('重新扫码')}
       </Button>
-    ) : conn.status === 'degraded' || conn.status === 'expired' || conn.status === 'error' ? (
+    ) : conn.status === 'degraded' ||
+      conn.status === 'expired' ||
+      conn.status === 'error' ||
+      conn.lastSendErrorReason !== null ? (
       <Button
         variant="outline"
         size="sm"
@@ -520,7 +523,10 @@ export function ImConnectionsPage() {
 
   const connectionRow = (conn: ImConnectionRecord) => {
     const failing =
-      conn.status === 'degraded' || conn.status === 'expired' || conn.status === 'error';
+      conn.status === 'degraded' ||
+      conn.status === 'expired' ||
+      conn.status === 'error' ||
+      conn.lastSendErrorReason !== null;
     const sendErrorText =
       conn.statusDetail === null
         ? imSendErrorText(conn, t, t(PLATFORM_COPY[conn.platform].name))

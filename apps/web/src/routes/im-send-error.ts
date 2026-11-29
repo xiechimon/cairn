@@ -12,7 +12,9 @@ export function imSendErrorText(
   platformLabel: string,
 ): string | null {
   if (conn.lastSendErrorReason === 'wechat-needs-inbound') {
-    return t('微信回复窗口已关闭：请在微信里给 Cairn 发一条消息，之后的提醒会恢复。');
+    return t(
+      '微信暂时发不出回复：请点「重连」；如果还是失败，请在微信里给 Cairn 发一条消息后再试。',
+    );
   }
   if (conn.lastSendErrorReason === 'platform-refused') {
     return t('{platform} 拒绝了这条消息，连接正常时重试即可。', { platform: platformLabel });

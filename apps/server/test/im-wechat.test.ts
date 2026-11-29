@@ -88,11 +88,13 @@ async function waitFor(check: () => boolean, timeoutMs = 5_000): Promise<void> {
 function makeHandlers() {
   const messages: ImInboundMessage[] = [];
   const statuses: { status: string; detail?: string }[] = [];
+  const secretFields: { key: string; value: string }[] = [];
   const handlers: ImConnectionHandlers = {
     onMessage: (msg) => messages.push(msg),
     onStatus: (status, detail) => statuses.push({ status, ...(detail ? { detail } : {}) }),
+    onSecretField: (key, value) => secretFields.push({ key, value }),
   };
-  return { handlers, messages, statuses };
+  return { handlers, messages, statuses, secretFields };
 }
 
 const callsTo = (calls: RecordedCall[], key: string) =>
@@ -209,9 +211,9 @@ describe('wechat adapter QR login', () => {
 describe('wechat adapter connect', () => {
   async function connectWith(script: Record<string, ScriptEntry[]>) {
     const { env, calls, sleeps } = makeEnv(sequence(script));
-    const { handlers, messages, statuses } = makeHandlers();
+    const { handlers, messages, statuses, secretFields } = makeHandlers();
     const connection = await wechatAdapter.connect(FIELDS, handlers, env);
-    return { env, calls, sleeps, messages, statuses, ...connection };
+    return { env, calls, sleeps, messages, statuses, secretFields, ...connection };
   }
 
   test('opens the session, polls getupdates and normalizes messages', async () => {
@@ -350,11 +352,86 @@ describe('wechat adapter connect', () => {
     await stop();
   });
 
-  test('prepare failed marks the reply window as needing a new inbound message', async () => {
-    const { send, stop } = await connectWith({
+  test('prepare failed drops the stale context token and resends without it', async () => {
+    const { calls, messages, send, stop, secretFields } = await connectWith({
+      notifystart: [{}],
+      getupdates: [
+        {
+          msgs: [
+            {
+              from_user_id: 'u1@im.wechat',
+              context_token: 'CTX-STALE',
+              item_list: [{ type: 1, text_item: { text: 'hi' } }],
+            },
+          ],
+        },
+      ],
+      sendmessage: [{ ret: -2, errmsg: 'prepare failed' }, { ret: 0 }, { ret: 0 }],
+    });
+    await waitFor(() => messages.length === 1);
+    expect(secretFields.at(-1)).toEqual({
+      key: 'contextTokensJson',
+      value: JSON.stringify({ 'u1@im.wechat': 'CTX-STALE' }),
+    });
+
+    await send({ chatKey: 'u1@im.wechat', text: 'first reply' });
+
+    const sends = callsTo(calls, 'sendmessage');
+    expect(sends).toHaveLength(2);
+    expect((callBody(sends[0] as RecordedCall).msg as Record<string, unknown>).context_token).toBe(
+      'CTX-STALE',
+    );
+    expect(
+      'context_token' in (callBody(sends[1] as RecordedCall).msg as Record<string, unknown>),
+    ).toBe(false);
+    expect(secretFields.at(-1)).toEqual({ key: 'contextTokensJson', value: '{}' });
+
+    await send({ chatKey: 'u1@im.wechat', text: 'second reply' });
+    const after = callsTo(calls, 'sendmessage');
+    expect(after).toHaveLength(3);
+    expect(
+      'context_token' in (callBody(after[2] as RecordedCall).msg as Record<string, unknown>),
+    ).toBe(false);
+    await stop();
+  });
+
+  test('prepare failed after the tokenless resend stays permanent with the platform text', async () => {
+    const { calls, messages, send, stop } = await connectWith({
+      notifystart: [{}],
+      getupdates: [
+        {
+          msgs: [
+            {
+              from_user_id: 'u1@im.wechat',
+              context_token: 'CTX-STALE',
+              item_list: [{ type: 1, text_item: { text: 'hi' } }],
+            },
+          ],
+        },
+      ],
+      sendmessage: [
+        { ret: -2, errmsg: 'prepare failed' },
+        { ret: -2, errmsg: 'prepare failed' },
+      ],
+    });
+    await waitFor(() => messages.length === 1);
+
+    await expect(send({ chatKey: 'u1@im.wechat', text: 'hi' })).rejects.toSatisfy(
+      (error) =>
+        error instanceof ImSendError &&
+        error.kind === 'permanent' &&
+        error.reason === 'wechat-needs-inbound' &&
+        error.message.includes('prepare failed'),
+    );
+    expect(callsTo(calls, 'sendmessage')).toHaveLength(2);
+    await stop();
+  });
+
+  test('prepare failed with no cached token refuses without a duplicate send', async () => {
+    const { calls, send, stop } = await connectWith({
       notifystart: [{}],
       getupdates: [{ msgs: [] }],
-      sendmessage: [{ ret: -2, errcode: 0, errmsg: 'prepare failed' }],
+      sendmessage: [{ ret: -2, errmsg: 'prepare failed' }],
     });
     await expect(send({ chatKey: 'u1', text: 'hi' })).rejects.toSatisfy(
       (error) =>
@@ -363,6 +440,11 @@ describe('wechat adapter connect', () => {
         error.reason === 'wechat-needs-inbound' &&
         error.message.includes('prepare failed'),
     );
+    expect(callsTo(calls, 'sendmessage')).toHaveLength(1);
+    expect(
+      'context_token' in
+        (callBody(callsTo(calls, 'sendmessage')[0] as RecordedCall).msg as Record<string, unknown>),
+    ).toBe(false);
     await stop();
   });
 
