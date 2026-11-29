@@ -204,6 +204,42 @@ describe('a Coordinator turn keeps the user MCP servers and nothing else', () =>
     expect(summary.__executed).toEqual([]);
   });
 
+  test('a Devin Coordinator turn runs in a mode that can call the user MCP tools and still denies exec', async () => {
+    const bashCall = JSON.stringify([
+      {
+        toolCallId: 'cmd-1',
+        title: 'exec',
+        kind: 'execute',
+        rawInput: { command: 'uptime' },
+        exec: true,
+      },
+    ]);
+    const backend = createAcpBackend({
+      harness: 'devin',
+      command: process.execPath,
+      args: [acpFixture, 'devin-modes-gate'],
+      steering: 'mid-turn',
+      allowHostMcp: true,
+      initializeTimeoutMs: 3_000,
+      cancelTimeoutMs: 100,
+    });
+    const session = await backend.createSession(
+      opts({ prompt: `Hello ${bashCall}`, remoteTools: [{ name: 'todos' } as RemoteToolDef] }),
+    );
+    const events: unknown[] = [];
+    for await (const event of session.events) events.push(event);
+    const end = events
+      .filter(
+        (event): event is { type: 'message_end'; message: { content: unknown } } =>
+          (event as { type?: string }).type === 'message_end',
+      )
+      .at(-1);
+    const summary = JSON.parse(String(end?.message.content));
+    expect(summary.__mode).toBe('accept-edits');
+    expect(summary.__mcp).toEqual(['sandbox-note', 'cairn']);
+    expect(summary['cmd-1']).toBe('deny');
+  });
+
   test('a Claude Code Coordinator session keeps the user servers allowed and its editors off', () => {
     const chief = opts({ provider: { ...provider, providerId: 'claude-code' } as ProviderConfig });
     const base = {

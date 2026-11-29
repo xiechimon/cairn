@@ -66,6 +66,7 @@ import {
   claudeAcpSessionMeta,
   decideAcpPermission,
   isHostToolCall,
+  mcpToolAcpMode,
   restrictiveAcpMode,
 } from './acp-permission-gate.js';
 import {
@@ -1926,7 +1927,11 @@ class AcpBackend implements AgentBackend {
         const modes = 'modes' in response ? response.modes : null;
         if (policy !== 'normal' || isRestricted) {
           if (modes && modes.availableModes.length > 0) {
-            const target = restrictiveAcpMode(modes);
+            const mcpToolMode =
+              policy === 'relay-only' && opts.hostMcp === true && adapter?.harness === 'devin'
+                ? mcpToolAcpMode(modes)
+                : null;
+            const target = mcpToolMode ?? restrictiveAcpMode(modes);
             if (target !== null) {
               await connection.agent.request(methods.agent.session.setMode, {
                 sessionId,

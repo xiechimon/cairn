@@ -31,6 +31,7 @@ Someone who installed Cairn today opens the Coordinator, points at a project and
 | A task in the turn pushed a commit, or a merge step finished | The same sentence passes unchanged | `apps/server/test/coordinator-repo-claim.test.ts` | this change |
 | A sentence that merely mentions an empty repository, or a file the turn made in its own folder | Passes unchanged; the repository guard only matches placement claims | `apps/server/test/coordinator-repo-claim.test.ts` | this change |
 | A Coordinator turn on a machine with a configured local MCP server | The runtime session lists that server and its tool call is allowed, while `exec` and the file editors stay denied; a turn without the grant lists only Cairn's host server | `apps/daemon/test/coordinator-mcp-tools.test.ts` | this change |
+| A Devin Coordinator turn with the user's MCP servers granted | Devin runs in its Code (`accept-edits`) mode, the only one measured to call a non-read-only MCP tool while still asking Cairn before `exec` and file edits (Ask mode hides those tools, Smart and Bypass run the shell without asking); the gate refuses the shell and the editor, allows the MCP call | `apps/daemon/test/coordinator-mcp-tools.test.ts` | this change |
 
 ## Out of scope
 

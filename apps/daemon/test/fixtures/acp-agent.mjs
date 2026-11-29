@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 const scenario = process.argv[2] ?? 'complete';
 const expectedThinking = process.argv[3] === 'unset' ? null : (process.argv[3] ?? 'high');
 const devin = scenario.startsWith('devin');
+const devinModes = scenario === 'devin-modes-gate';
 const doubao = scenario.startsWith('doubao');
 const gate = scenario.endsWith('gate');
 const ask = scenario === 'ask-gate';
@@ -188,16 +189,27 @@ for await (const line of createInterface({ input: process.stdin })) {
       result: {
         sessionId,
         modes: {
-          currentModeId: ask
-            ? 'default'
-            : gate
-              ? devin
-                ? 'bypass'
-                : 'full-access'
-              : doubao
+          currentModeId:
+            devinModes
+              ? 'ask'
+              : ask
                 ? 'default'
-                : 'read-only',
-          availableModes: ask
+                : gate
+                  ? devin
+                    ? 'bypass'
+                    : 'full-access'
+                  : doubao
+                    ? 'default'
+                    : 'read-only',
+          availableModes: devinModes
+            ? [
+                { id: 'accept-edits', name: 'Code' },
+                { id: 'smart', name: 'Smart' },
+                { id: 'ask', name: 'Ask' },
+                { id: 'plan', name: 'Plan' },
+                { id: 'bypass', name: 'Bypass Permissions' },
+              ]
+            : ask
             ? [{ id: 'default', name: 'Default' }]
             : gate
             ? devin
@@ -280,7 +292,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       },
     });
   } else if (method === 'session/set_mode') {
-    if (
+    if (devinModes) {
+      if (!['accept-edits', 'smart', 'ask', 'plan', 'bypass'].includes(params.modeId))
+        throw new Error('Unknown mode');
+    } else if (
       !gate &&
       params.modeId !== (devin ? 'bypass' : doubao ? 'bypass_permissions' : 'full-access')
     )
@@ -413,7 +428,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     if (gate) {
       const calls = JSON.parse(text.slice(text.indexOf('[')));
-      const startMode = mode ?? (ask ? 'default' : devin ? 'bypass' : 'full-access');
+      const startMode =
+        mode ?? (devinModes ? 'ask' : ask ? 'default' : devin ? 'bypass' : 'full-access');
       void (async () => {
         const outcomes = {
           __mode: startMode,

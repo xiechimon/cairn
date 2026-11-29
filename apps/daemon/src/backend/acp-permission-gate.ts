@@ -31,6 +31,7 @@ const PERMISSIVE_MODES = new Set([
   'yolo',
 ]);
 const RESTRICTIVE_MODE_ORDER = ['read-only', 'default', 'normal', 'ask', 'plan'];
+const MCP_TOOL_MODE_ORDER = ['accept-edits', 'normal', 'default'];
 const READ_KINDS = new Set(['read', 'search', 'think']);
 const CLAUDE_BUILTIN_WRITE_TOOLS = [
   'Bash',
@@ -66,6 +67,16 @@ export function restrictiveAcpMode(modes: {
   throw new Error(
     'ACP agent starts in a mode that skips permission prompts and offers no restrictive mode: refusing a locked turn (fail-closed)',
   );
+}
+
+export function mcpToolAcpMode(modes: {
+  availableModes: readonly { id: string }[];
+}): string | null {
+  for (const wanted of MCP_TOOL_MODE_ORDER) {
+    const found = modes.availableModes.find((mode) => mode.id.toLowerCase() === wanted);
+    if (found) return found.id;
+  }
+  return null;
 }
 
 export const UNMANAGED_PROVIDER_ACTIONS = PROVIDER_SCHEDULE_DENY_TOOLS;
