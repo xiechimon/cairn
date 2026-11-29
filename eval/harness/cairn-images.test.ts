@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { EXAM } from '../exam/index.js';
 import { familyTestFiles } from './exam.js';
@@ -79,6 +80,14 @@ describe('exam images', () => {
     expect(verifyManifest(EXAM, extra).some((i) => i.includes('not in the exam'))).toBe(true);
     const otherBase = { ...good, baseImage: 'node:latest' };
     expect(verifyManifest(EXAM, otherBase)[0]).toContain('base image');
+  });
+
+  test('the committed image manifest covers every family on the pinned base', () => {
+    const manifest = imageManifest.parse(
+      JSON.parse(readFileSync(new URL('../exam/images.json', import.meta.url), 'utf8')),
+    );
+    expect(Object.keys(manifest.families)).toHaveLength(EXAM.families.length);
+    expect(verifyManifest(EXAM, manifest)).toEqual([]);
   });
 
   test('the manifest schema refuses unknown fields so a stale builder cannot slip extra state in', () => {

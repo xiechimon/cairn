@@ -17,16 +17,26 @@ Owner decision 11-29 (asks 243/254): expand the exam, set the budget, measure, a
 
 ## Budget (measured, 2026-11-29)
 
-The arm launches the approved model through the pi runtime with the OpenCode Go provider (`opencode-go/deepseek-v4.1-flash`), on the existing OpenCode Go subscription this lane's own agent work uses; no new purchase, plan upgrade or account fallback is implied. A lean runner system prompt measured $0.00056 and 6,629 tokens per arm start (1,823 input, 454 output, 4,352 cache read) on this Mac.
+The arm launches the approved model through the pi runtime with the OpenCode Go provider (`opencode-go/deepseek-v4.1-flash`), on the existing OpenCode Go subscription this lane's own agent work uses; no new purchase, plan upgrade or account fallback is implied. That account is the operator's paid account; the caps below are hard and the controller stops at them.
+
+The first real 40-pair A/A calibration (`cal-20261129022533-5a42ca0d-pi`) metered **$0.00132 and 14,812 tokens per arm start** (2,289 input, 727 output, 5,120 cache read on its first case; 1.18M tokens and $0.105 for 80 starts), so the table below uses those measured rates. No start was refused and the wall clock was 57.5 minutes at four slots on the loaded host.
 
 | Run | Starts (ceiling) | Wall minutes (hard cap) | Dollars | Tokens |
 |---|---:|---:|---:|---:|
-| Calibration A/A, 40 pairs | 80 | 90 | $0.05 | 0.53M |
-| One dev iteration (proposal + 8-pair screen + 40-pair confirmation) | 160 | 120 | $0.10 | 1.1M |
-| Sealed holdout qualification | 80 | 90 | $0.05 | 0.53M |
-| Full unattended search (stop after 3 non-keeps / 8 proposals / 600 wall minutes) | 480 | 600 | $0.30 | 3.2M |
+| Calibration A/A, 40 pairs | 80 | 90 | $0.11 | 1.2M |
+| One dev iteration (proposal + 8-pair screen + 40-pair confirmation) | 160 | 120 | $0.21 | 2.4M |
+| Sealed holdout qualification | 80 | 90 | $0.11 | 1.2M |
+| Full unattended search (stop after 3 non-keeps / 8 proposals / 600 wall minutes) | 480 | 600 | $0.64 | 7.1M |
 
-Caps are enforced by `eval/harness/reserve.ts` before a start, and the measured spend is reported from the launcher's own usage records, not estimated. Three starts of headroom per arm cover a follow-up and one retry.
+Caps are enforced by `eval/harness/reserve.ts` and the campaign budget before a start, and spend is reported from the launcher's own usage records, not estimated. Three starts of headroom per arm cover a follow-up and one retry. The full run therefore costs well under one dollar; if a later profile needs more, the controller stops at the cap and reports instead of spending on.
+
+## Calibration result (2026-11-29)
+
+`cal-20261129024827-5a42ca0d-pi` ran the frozen 40-pair confirmation twice on `opencode-go/deepseek-v4.1-flash` through the pi runtime: 80 starts, 51.5 minutes at four slots, $0.1032 and 1,285,460 tokens. A/A gave 2W/3L/35T (12.5% discordance) with 36/40 and 35/40 passes, so the harness itself is stable and the two arms disagree only on five cases.
+
+At the preregistered scenario (40 pairs, 50% discordance, 80% of discordant pairs favouring the candidate) the design reaches **84.2% power**; 80% first appears at 38 pairs. That is the gate's number and it passes.
+
+The same run also measures the ceiling: the retained policy passes about 90% of these families, so the largest effect this exam can show is about ten points, and a 30-point improvement is not reachable here by any policy. The campaign below therefore proves the keep path with a known-positive control whose root policy is deliberately degraded, and it reports a real proposal's result as it lands, including all ties.
 
 ## Boundaries of each step
 
@@ -36,8 +46,8 @@ Each step lands on its own: red test on the parent tree first, one preflight, `p
 - **Step 2, images.** In: `eval/harness/exam-images.ts`, `eval/exam/images.json`, `eval/harness/cairn-images.test.ts`, image build on the mini. Out: changing family content, pushing an image registry, arm execution. Red test: the builder emits one deterministic Dockerfile per family from the manifest, refuses a family missing from the manifest, and the recorded digest does not match a mutated Dockerfile.
 - **Step 3, calibration.** In: `eval/harness/cli-arm.ts` (pi launcher and usage accounting), `eval/harness/calibrate.ts`, `eval/harness/cairn-calibrate.test.ts`, this plan's budget row. Out: the optimizer, product code, the holdout. Red test: a scripted calibration over the frozen exam reports ≥ 80% power at 40 pairs, the run id, and refuses to report a power that the preregistered scenario does not support.
 - **Step 4, policy seam.** In: `packages/shared/src/experiment-policy.ts`, `apps/server/src/coordinator/*`, `apps/daemon/src/runner*`, `scripts/product-surface-registry.json`, tests. Out: any change when the bundle is absent, new user settings, exam or model changes. Red test: absent bundle keeps both prompts byte-identical; a bundle drives both roles to one digest; an out-of-allowlist key is refused.
-- **Step 5, optimizer.** In: `eval/harness/optimizer.ts`, `scripts/ops/harness-experiment.mjs`, `scripts/ops/harness-experiment.test.mjs`, spec 18 ruling line. Out: automatic merge, deployment, new permissions, editing the exam or the controller. Red test: a regression is discarded, a known-positive gain is kept, an interrupted journal resumes at the prior policy, and no path edits the exam or shipped settings.
-- **Step 6, scorecard and holdout.** In: `eval/harness/scorecard.ts`, `eval/harness/calibrate.ts` report fields, `scripts/ops/harness-scorecard.mjs`, `scripts/ops/harness-scorecard.test.mjs`. Out: public leaderboard, uploads, raw holdout exposure. Red test: a second qualification on a consumed holdout is refused; the export binds policy digest, Cairn SHA, model roster and exam digest; the report is mode 0600 and carries aggregates only.
+- **Step 5, optimizer.** In: `eval/harness/experiment.ts`, `eval/harness/experiment-cli.ts`, `eval/harness/cairn-experiment.test.ts`, the spec 18 ruling line. Out: automatic merge, deployment, new permissions, editing the exam or the controller. Red test: a regression is discarded, a known-positive gain is kept, an interrupted journal resumes at the prior policy, and no path edits the exam or shipped settings.
+- **Step 6, scorecard and holdout.** In: `eval/harness/scorecard.ts`, `eval/harness/cairn-campaign-report.test.ts`, `eval/harness/experiment-cli.ts` holdout stage. Out: public leaderboard, uploads, raw holdout exposure. Red test: a second qualification on a consumed holdout is refused; the export binds policy digest, Cairn SHA, model roster and exam digest; the report is mode 0600 and carries aggregates only.
 
 ## User scenario
 
