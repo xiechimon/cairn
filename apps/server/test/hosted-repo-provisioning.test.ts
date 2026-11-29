@@ -54,7 +54,7 @@ record('start');
 setTimeout(() => {
   if (args[0] === process.env.FAKE_GIT_FAIL_COMMAND) process.exit(2);
   if (args[0] === '--version') process.stdout.write('fake-git\\n');
-  if (args[0] === 'commit-tree') process.stdout.write('a'.repeat(40) + '\\n');
+  if (args[0] === 'fast-import') process.stdout.write('a'.repeat(40) + '\\n');
   record('end');
 }, Number(process.env.FAKE_GIT_DELAY_MS));
 `,
@@ -94,8 +94,8 @@ async function createHosted(name: string) {
 }
 
 describe('hosted repository provisioning', () => {
-  test('does not serialize independent git steps past the project-create deadline', async () => {
-    const fake = installFakeGit(400);
+  test('finishes hosted provisioning within the client deadline with two git processes', async () => {
+    const fake = installFakeGit(500);
     const probe = await runGit(['--version']);
     expect(probe.stdout.toString()).toContain('fake-git');
     const started = performance.now();
@@ -103,12 +103,13 @@ describe('hosted repository provisioning', () => {
     const elapsedMs = performance.now() - started;
     expect(response.status).toBe(201);
     const events = fake.events();
+    const commands = events
+      .filter((event) => event.event === 'start' && event.command !== '--version')
+      .map((event) => event.command);
 
-    expect.soft(elapsedMs).toBeLessThan(1_800);
-    expect
-      .soft(events.filter((event) => event.event === 'start' && event.command === 'config'))
-      .toHaveLength(0);
-    expect.soft(maxActiveGit(events)).toBeGreaterThanOrEqual(2);
+    expect.soft(elapsedMs).toBeLessThan(1_400);
+    expect.soft(commands).toEqual(['init', 'fast-import']);
+    expect.soft(maxActiveGit(events)).toBe(1);
   });
 
   test('keeps the bare repository contract with real git', async () => {
@@ -137,7 +138,7 @@ describe('hosted repository provisioning', () => {
   });
 
   test('removes the partial repository and inserts no project when git setup fails', async () => {
-    installFakeGit(20, 'symbolic-ref');
+    installFakeGit(20, 'fast-import');
     const response = await createHosted('failed-hosted-create');
     expect(response.status).toBe(500);
     expect(

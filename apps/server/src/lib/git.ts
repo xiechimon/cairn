@@ -379,38 +379,34 @@ export async function fileHistory(
 }
 
 async function seedInitialCommit(dir: string, message: string): Promise<string> {
-  const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
-  const env: NodeJS.ProcessEnv = {
-    GIT_AUTHOR_NAME: 'cairn-git',
-    GIT_AUTHOR_EMAIL: 'git@localhost',
-    GIT_COMMITTER_NAME: 'cairn-git',
-    GIT_COMMITTER_EMAIL: 'git@localhost',
-  };
-  const ct = await runGit(['commit-tree', emptyTree, '-m', message], {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const input = [
+    `commit refs/heads/${DEFAULT_HEAD_BRANCH}`,
+    'mark :1',
+    `author cairn-git <git@localhost> ${timestamp} +0000`,
+    `committer cairn-git <git@localhost> ${timestamp} +0000`,
+    `data ${Buffer.byteLength(message)}`,
+    message,
+    'get-mark :1',
+    '',
+  ].join('\n');
+  const imported = await runGit(['fast-import', '--quiet'], {
     cwd: dir,
-    env,
+    stdin: Buffer.from(input),
     timeoutMs: META_TIMEOUT_MS,
   });
-  if (ct.code !== 0) throw new Error(`git commit-tree failed: ${ct.stderr}`);
-  const sha = ct.stdout.toString('utf8').trim();
-  const up = await runGit(['update-ref', `refs/heads/${DEFAULT_HEAD_BRANCH}`, sha], {
-    cwd: dir,
-    timeoutMs: META_TIMEOUT_MS,
-  });
-  if (up.code !== 0) throw new Error(`git update-ref failed: ${up.stderr}`);
+  if (imported.code !== 0) throw new Error(`git fast-import failed: ${imported.stderr}`);
+  const sha = imported.stdout.toString('utf8').trim();
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('git fast-import returned no commit mark');
   return sha;
 }
 
 export const systemGitOps: GitOps = {
   async initBareRepo(dir, initialCommitMessage) {
-    const initStarted = Date.now();
-    const init = await runGit(['init', '--bare', dir], { timeoutMs: META_TIMEOUT_MS });
+    const init = await runGit(['init', '--bare', '--initial-branch', DEFAULT_HEAD_BRANCH, dir], {
+      timeoutMs: META_TIMEOUT_MS,
+    });
     if (init.code !== 0) throw new Error(`git init --bare failed: ${init.stderr}`);
-    console.error(
-      '[DEBUG-create-project] init',
-      JSON.stringify({ initMs: Date.now() - initStarted }),
-    );
-    const appendStarted = Date.now();
     appendFileSync(
       join(dir, 'config'),
       [
@@ -423,28 +419,9 @@ export const systemGitOps: GitOps = {
         '',
       ].join('\n'),
     );
-    console.error(
-      '[DEBUG-create-project] config',
-      JSON.stringify({ appendMs: Date.now() - appendStarted }),
-    );
-    const head = runGit(['symbolic-ref', 'HEAD', `refs/heads/${DEFAULT_HEAD_BRANCH}`], {
-      cwd: dir,
-      timeoutMs: META_TIMEOUT_MS,
-    }).then((result) => {
-      if (result.code !== 0) throw new Error(`git symbolic-ref failed: ${result.stderr}`);
-    });
-    const seed =
-      initialCommitMessage === undefined
-        ? Promise.resolve()
-        : seedInitialCommit(dir, initialCommitMessage);
-    const setupStarted = Date.now();
-    const settled = await Promise.allSettled([head, seed]);
-    console.error(
-      '[DEBUG-create-project] setup',
-      JSON.stringify({ setupMs: Date.now() - setupStarted }),
-    );
-    const failed = settled.find((result) => result.status === 'rejected');
-    if (failed?.status === 'rejected') throw failed.reason;
+    if (initialCommitMessage !== undefined) {
+      await seedInitialCommit(dir, initialCommitMessage);
+    }
   },
 
   async seedInitialCommit(dir, message) {
