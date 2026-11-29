@@ -30,7 +30,7 @@ const TRIGGER_LABELS: Record<ScheduleTrigger, string> = {
   webhook: 'Webhook',
 };
 const HOURS = Array.from({ length: 24 }, (_, value) => String(value).padStart(2, '0'));
-const MINUTES = ['00', '15', '30', '45'];
+const MINUTES = Array.from({ length: 60 }, (_, value) => String(value).padStart(2, '0'));
 const TIME_TRIGGER = 'w-16 justify-between tabular-nums pointer-coarse:h-11';
 
 function zoneName(tz: string, locale: string): string {

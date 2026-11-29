@@ -327,21 +327,16 @@ test('updateSchedule moving deadline to now fires before tickMs while daily prom
     expect(promptOnly?.record.prompt).toBe('Prompt edit only');
     expect(s.stored().retryNotBefore).toBe(retryAt);
 
-    const resched = updateSchedule(
-      s.svc,
-      s.saved.id,
-      {
-        teamId: s.team.id,
-        todoId: s.todoId,
-        projectId: s.projectId,
-        kind: 'once',
-        at: clock.now(),
-        prompt: 'Run now via edit',
-        tz: 'UTC',
-        enabled: true,
-      },
-      { allowAnyMinute: true },
-    );
+    const resched = updateSchedule(s.svc, s.saved.id, {
+      teamId: s.team.id,
+      todoId: s.todoId,
+      projectId: s.projectId,
+      kind: 'once',
+      at: clock.now(),
+      prompt: 'Run now via edit',
+      tz: 'UTC',
+      enabled: true,
+    });
     expect(resched?.record.nextRunAt).toBe(clock.now());
     expect(s.stored().retryNotBefore).toBeNull();
     await clock.advance(100);

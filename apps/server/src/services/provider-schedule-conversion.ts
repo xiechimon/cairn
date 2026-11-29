@@ -105,7 +105,6 @@ function createConverted(
           tz: serverTimezone(),
           createdBy: 'coordinator',
         },
-    { allowAnyMinute: true },
   );
   return { nextRunAt: record.nextRunAt };
 }

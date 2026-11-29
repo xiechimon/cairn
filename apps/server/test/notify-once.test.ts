@@ -490,19 +490,15 @@ describe('notify-once presence routing', () => {
         sessionOpenedAt: now,
       })
       .run();
-    const sched = createSchedule(
-      s.svc,
-      {
-        teamId: s.team.id,
-        createdBy: s.user.id,
-        chiefThreadId: threadId,
-        kind: 'once',
-        at: now + 900_000,
-        prompt: 'Check CI status',
-        tz: 'UTC',
-      },
-      { allowAnyMinute: true },
-    );
+    const sched = createSchedule(s.svc, {
+      teamId: s.team.id,
+      createdBy: s.user.id,
+      chiefThreadId: threadId,
+      kind: 'once',
+      at: now + 900_000,
+      prompt: 'Check CI status',
+      tz: 'UTC',
+    });
     const stepId = newRecordId();
     insertStepFixture(s.db, {
       id: stepId,
@@ -574,19 +570,15 @@ describe('notify-once presence routing', () => {
 
     // Todo schedule completion followed by todo_done must preserve schedule_run and delivery target.
     const todoStep = s.db.select().from(step).where(eq(step.buildId, s.buildId)).get()!;
-    const todoSched = createSchedule(
-      s.svc,
-      {
-        teamId: s.team.id,
-        createdBy: s.user.id,
-        todoId: s.todoId,
-        kind: 'once',
-        at: now + 900_000,
-        prompt: 'Check build',
-        tz: 'UTC',
-      },
-      { allowAnyMinute: true },
-    );
+    const todoSched = createSchedule(s.svc, {
+      teamId: s.team.id,
+      createdBy: s.user.id,
+      todoId: s.todoId,
+      kind: 'once',
+      at: now + 900_000,
+      prompt: 'Check build',
+      tz: 'UTC',
+    });
     s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, s.todoId)).run();
     s.db
       .update(schedule)
@@ -876,19 +868,15 @@ describe('notify-once presence routing', () => {
   test('scheduler pre-step failure emits schedule_run notification with error reason', async () => {
     const s = await setupWorld();
     const now = nowMs();
-    const sched = createSchedule(
-      s.svc,
-      {
-        teamId: s.team.id,
-        createdBy: s.user.id,
-        todoId: s.todoId,
-        kind: 'once',
-        at: now - 1000,
-        prompt: 'Check',
-        tz: 'UTC',
-      },
-      { allowAnyMinute: true },
-    );
+    const sched = createSchedule(s.svc, {
+      teamId: s.team.id,
+      createdBy: s.user.id,
+      todoId: s.todoId,
+      kind: 'once',
+      at: now - 1000,
+      prompt: 'Check',
+      tz: 'UTC',
+    });
     moveToReview(s.svc, s.todoId);
     s.db
       .update(schedule)

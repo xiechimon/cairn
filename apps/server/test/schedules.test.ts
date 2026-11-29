@@ -133,7 +133,7 @@ describe('schedule CRUD (record = the r3 §8.3 measured shape)', () => {
     expect(list).toHaveLength(0);
   });
 
-  test('validation surface: a once-schedule minute outside the slots 400 (the four 00/15/30/45 slots, r5 §8); a bad body 400; an unknown todo 404', async () => {
+  test('validation surface: a once-schedule keeps any minute; a bad body 400; an unknown todo 404', async () => {
     const s = await withTodo();
     await expect(
       req(s.app, 'POST', '/api/schedules', {
@@ -142,8 +142,9 @@ describe('schedule CRUD (record = the r3 §8.3 measured shape)', () => {
         at: new Date('2026-09-24T14:07:00+08:00').getTime(),
         tz: TZ,
       }).then(async (r) => {
-        expect(r.status).toBe(400);
-        expect(Object.keys((await r.json()) as Record<string, unknown>)).toEqual(['error']);
+        expect(r.status).toBe(201);
+        const body = (await r.json()) as { at: number };
+        expect(body.at).toBe(new Date('2026-09-24T14:07:00+08:00').getTime());
       }),
     ).resolves.toBeUndefined();
     expect(
@@ -156,7 +157,7 @@ describe('schedule CRUD (record = the r3 §8.3 measured shape)', () => {
         })
       ).status,
     ).toBe(201);
-    for (const minute of [0, 15, 30, 45]) {
+    for (const minute of [7, 47]) {
       const at = new Date(`2026-09-24T14:${String(minute).padStart(2, '0')}:00+08:00`).getTime();
       const res = await req(s.app, 'POST', '/api/schedules', {
         todoId: s.todoDoc.id,

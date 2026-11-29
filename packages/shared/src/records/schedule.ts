@@ -12,8 +12,6 @@ export const scheduleKindSchema = z.enum([
 ]);
 export type ScheduleKind = z.infer<typeof scheduleKindSchema>;
 
-export const SCHEDULE_MINUTE_STEPS = [0, 15, 30, 45] as const;
-
 export const scheduleEventTopicSchema = z.enum(['todo.build.completed']);
 export type ScheduleEventTopic = z.infer<typeof scheduleEventTopicSchema>;
 

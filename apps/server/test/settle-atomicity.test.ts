@@ -279,18 +279,14 @@ describe('settle atomicity (effect-paths-audit rows 2 and 3)', () => {
       automation: false,
     });
     expect(isViewingThread(deps.db, s.user.id, s.team.id, `/app/todo/${todoId}`)).toBe(true);
-    const scheduled = createSchedule(
-      s.svc,
-      {
-        teamId: s.team.id,
-        projectId,
-        todoId,
-        kind: 'once',
-        at: Date.now() + 3600_000,
-        createdBy: s.user.id,
-      },
-      { allowAnyMinute: true },
-    );
+    const scheduled = createSchedule(s.svc, {
+      teamId: s.team.id,
+      projectId,
+      todoId,
+      kind: 'once',
+      at: Date.now() + 3600_000,
+      createdBy: s.user.id,
+    });
     const wake = vi.fn();
     setScheduleClockListener(s.db, wake);
     try {

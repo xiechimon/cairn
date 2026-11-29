@@ -77,17 +77,13 @@ export function executeThreadScheduleTool(
         'task already has a trigger schedule; clear it with schedule_clear or ask the owner',
       );
     }
-    createSchedule(
-      deps,
-      {
-        ...parseThreadCadence(body.cadence),
-        todoId: todoRow.id,
-        teamId: todoRow.teamId,
-        createdBy,
-        prompt: body.prompt,
-      },
-      { allowAnyMinute: true },
-    );
+    createSchedule(deps, {
+      ...parseThreadCadence(body.cadence),
+      todoId: todoRow.id,
+      teamId: todoRow.teamId,
+      createdBy,
+      prompt: body.prompt,
+    });
   } else if (name === 'get_schedule') {
     parseWith(getSchema, params, 'params');
   } else if (name === 'schedule_update') {

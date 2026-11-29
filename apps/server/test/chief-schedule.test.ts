@@ -337,19 +337,15 @@ describe('Coordinator-thread scheduling', () => {
     const { s, deps, clock, scheduler, threadRow } = setupWorld(start);
     scheduler.start();
 
-    const once = createSchedule(
-      s.svc,
-      {
-        teamId: s.team.id,
-        chiefThreadId: threadRow.id,
-        kind: 'once',
-        at: start + 60_000,
-        tz: 'UTC',
-        prompt: 'One-shot check',
-        createdBy: s.user.id,
-      },
-      { allowAnyMinute: true },
-    );
+    const once = createSchedule(s.svc, {
+      teamId: s.team.id,
+      chiefThreadId: threadRow.id,
+      kind: 'once',
+      at: start + 60_000,
+      tz: 'UTC',
+      prompt: 'One-shot check',
+      createdBy: s.user.id,
+    });
 
     await clock.advance(60_000);
     const firstStep = s.db
@@ -484,32 +480,24 @@ describe('Coordinator-thread scheduling', () => {
     const projId = await postProject(s.app, 'Conc Project');
     const dueAt = start + 60_000;
 
-    const first = createSchedule(
-      s.svc,
-      {
-        teamId: s.team.id,
-        chiefThreadId: threadRow.id,
-        kind: 'daily',
-        at: dueAt,
-        tz: 'UTC',
-        prompt: 'First concurrent prompt',
-        createdBy: s.user.id,
-      },
-      { allowAnyMinute: true },
-    );
-    const second = createSchedule(
-      s.svc,
-      {
-        teamId: s.team.id,
-        chiefThreadId: threadRow.id,
-        kind: 'daily',
-        at: dueAt,
-        tz: 'UTC',
-        prompt: 'Second concurrent prompt',
-        createdBy: s.user.id,
-      },
-      { allowAnyMinute: true },
-    );
+    const first = createSchedule(s.svc, {
+      teamId: s.team.id,
+      chiefThreadId: threadRow.id,
+      kind: 'daily',
+      at: dueAt,
+      tz: 'UTC',
+      prompt: 'First concurrent prompt',
+      createdBy: s.user.id,
+    });
+    const second = createSchedule(s.svc, {
+      teamId: s.team.id,
+      chiefThreadId: threadRow.id,
+      kind: 'daily',
+      at: dueAt,
+      tz: 'UTC',
+      prompt: 'Second concurrent prompt',
+      createdBy: s.user.id,
+    });
 
     await clock.advance(60_000);
     await scheduler.tick(clock.now());

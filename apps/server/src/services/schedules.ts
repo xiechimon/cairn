@@ -11,7 +11,6 @@ import {
   classifyStepFailure,
   isChiefSideThreadId,
   isProviderOutage,
-  SCHEDULE_MINUTE_STEPS,
   type ServerNotice,
   serverNotice,
 } from '@cairn/shared';
@@ -89,16 +88,6 @@ export function wallClockParts(
   const DOW: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
   const hour = Number.parseInt(get('hour'), 10) % 24;
   return { minute: Number.parseInt(get('minute'), 10), hour, dow: DOW[get('weekday')] ?? 0 };
-}
-
-export function assertMinuteStep(atMs: number, tz: string): void {
-  const { minute } = wallClockParts(atMs, tz);
-  if (!(SCHEDULE_MINUTE_STEPS as readonly number[]).includes(minute)) {
-    throw new HttpError(
-      400,
-      `invalid schedule minute: ${minute} (allowed steps: ${SCHEDULE_MINUTE_STEPS.join('/')})`,
-    );
-  }
 }
 
 export function isTriggerKind(kind: ScheduleKind): kind is 'event' | 'webhook' {
@@ -255,7 +244,7 @@ export function listSchedules(deps: ScheduleDeps, teamId: string): ScheduleRecor
 export function createSchedule(
   deps: ScheduleDeps,
   input: CreateScheduleBody & { teamId: string; createdBy: string },
-  options: { allowAnyMinute?: boolean; webhookToken?: string } = {},
+  options: { webhookToken?: string } = {},
 ): ScheduleRecord {
   const hasTodo = input.todoId !== undefined;
   const hasThread = input.chiefThreadId !== undefined;
@@ -304,7 +293,6 @@ export function createSchedule(
   }
   const tz = input.tz ?? serverTimezone();
   assertValidTimezone(tz);
-  if (input.kind === 'once' && !options.allowAnyMinute) assertMinuteStep(input.at, tz);
   const now = nowMs();
   const id = newRecordId();
   const at = input.at ?? null;
@@ -369,7 +357,7 @@ export function updateSchedule(
   deps: ScheduleDeps,
   id: string,
   input: UpdateScheduleBody & { teamId: string },
-  options: { allowAnyMinute?: boolean; webhookToken?: string } = {},
+  options: { webhookToken?: string } = {},
 ): UpdateScheduleResult | null {
   const existing = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
   if (!existing || existing.teamId !== input.teamId) return null;
@@ -391,7 +379,6 @@ export function updateSchedule(
   }
   const tz = input.tz ?? existing.tz;
   assertValidTimezone(tz);
-  if (input.kind === 'once' && !options.allowAnyMinute) assertMinuteStep(input.at, tz);
   const now = nowMs();
   const at = input.at ?? null;
   const cron = cronExpressionFor(input.kind, at, tz, input.cron ?? null);
