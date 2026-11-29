@@ -183,6 +183,7 @@ export interface SessionOpts {
   prompt?: string;
   promptImages?: readonly DeliveredImage[];
   onClaudeRateLimit?: (notice: ClaudeRateLimitNotice) => void;
+  onWorkspaceWait?: (notice: { waitMs: number }) => void;
 }
 
 export interface DeliveredImage {

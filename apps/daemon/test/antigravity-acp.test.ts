@@ -1589,6 +1589,14 @@ describe('warm Antigravity Coordinator session pool', () => {
           '      send({ method: "session/update", params: { sessionId: activeSid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "bye-soon" } } } });',
           '      send({ id: msg.id, result: { stopReason: "end_turn" } });',
           '      setTimeout(() => process.exit(0), 60);',
+          '    } else if (promptText.includes("HOLD_FOR_FILE:")) {',
+          '      const releaseFile = promptText.slice(promptText.indexOf("HOLD_FOR_FILE:") + "HOLD_FOR_FILE:".length).trim();',
+          '      record({ kind: "holding", sid: activeSid, releaseFile });',
+          '      for (let i = 0; i < 600 && !existsSync(releaseFile); i += 1) {',
+          '        await new Promise((r) => setTimeout(r, 25));',
+          '      }',
+          '      send({ method: "session/update", params: { sessionId: activeSid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "held-done:" + promptText } } } });',
+          '      send({ id: msg.id, result: { stopReason: "end_turn" } });',
           '    } else {',
           '      send({ method: "session/update", params: { sessionId: activeSid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok:" + promptText + ":" + process.pid } } } });',
           '      send({ id: msg.id, result: { stopReason: "end_turn" } });',
@@ -2052,5 +2060,100 @@ describe('warm Antigravity Coordinator session pool', () => {
     spawned.child?.kill('SIGKILL');
     await new Promise((r) => setTimeout(r, 150));
     expect(existsSync(join(dir, '.agents/hooks.json'))).toBe(false);
+  });
+
+  async function waitForHolding(logFile: string): Promise<void> {
+    const deadline = Date.now() + 5_000;
+    while (!readLog(logFile).some((entry) => entry.kind === 'holding')) {
+      if (Date.now() > deadline) throw new Error('the mock turn never started holding');
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+
+  test('a second turn on an owned workspace waits for the running turn and reports why', async () => {
+    const dir = tempDir('ag-cwd-wait-');
+    const logFile = join(dir, 'events.jsonl');
+    const agent = writeWarmMock(dir, logFile);
+    const backend = createAcpBackend({
+      harness: 'antigravity',
+      command: agent,
+      permissions: 'allow-once',
+      allowHostMcp: true,
+      sessionResume: true,
+      warmSessionIdleMs: 30_000,
+      workspaceWaitMs: 10_000,
+    } as Parameters<typeof createAcpBackend>[0]);
+
+    const release = join(dir, 'release');
+    const s1 = await backend.createSession(
+      baseChiefOpts(dir, { prompt: `HOLD_FOR_FILE:${release}` }),
+    );
+    const firstTurn = collect(s1.events);
+    await waitForHolding(logFile);
+
+    const waits: number[] = [];
+    let secondFinished = false;
+    const secondOpen = backend
+      .createSession({
+        ...baseChiefOpts(dir, { prompt: 'second' }),
+        onWorkspaceWait: (notice: { waitMs: number }) => waits.push(notice.waitMs),
+      } as SessionOpts)
+      .then((session) => {
+        secondFinished = true;
+        return session;
+      });
+
+    await new Promise((r) => setTimeout(r, 500));
+    expect(secondFinished).toBe(false);
+    expect(waits).toEqual([10_000]);
+
+    writeFileSync(release, 'go');
+    const [firstEvents, second] = await Promise.all([firstTurn, secondOpen]);
+    expect(firstEvents.some((event) => event.type === 'message_end')).toBe(true);
+    const secondEvents = await collect(second.events);
+    expect(
+      secondEvents.some(
+        (event) =>
+          event.type === 'message_end' &&
+          JSON.stringify(event.message.content).includes('ok:second:'),
+      ),
+    ).toBe(true);
+    expect(readLog(logFile).filter((entry) => entry.kind === 'spawn')).toHaveLength(2);
+    backend.close?.();
+  });
+
+  test('an owned workspace that never frees fails with a clear retryable timeout', async () => {
+    const dir = tempDir('ag-cwd-wait-timeout-');
+    const logFile = join(dir, 'events.jsonl');
+    const agent = writeWarmMock(dir, logFile);
+    const backend = createAcpBackend({
+      harness: 'antigravity',
+      command: agent,
+      permissions: 'allow-once',
+      allowHostMcp: true,
+      sessionResume: true,
+      warmSessionIdleMs: 30_000,
+      workspaceWaitMs: 400,
+    } as Parameters<typeof createAcpBackend>[0]);
+
+    const release = join(dir, 'release');
+    const s1 = await backend.createSession(
+      baseChiefOpts(dir, { prompt: `HOLD_FOR_FILE:${release}` }),
+    );
+    const firstTurn = collect(s1.events);
+    await waitForHolding(logFile);
+
+    const waits: number[] = [];
+    await expect(
+      backend.createSession({
+        ...baseChiefOpts(dir, { prompt: 'second' }),
+        onWorkspaceWait: (notice: { waitMs: number }) => waits.push(notice.waitMs),
+      } as SessionOpts),
+    ).rejects.toThrow(/另一个对话仍在使用这个工作区/);
+    expect(waits).toEqual([400]);
+
+    writeFileSync(release, 'go');
+    await firstTurn;
+    backend.close?.();
   });
 });

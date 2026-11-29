@@ -50,6 +50,25 @@ describe('StepTranscriptStream', () => {
     ]);
   });
 
+  test('a workspace wait note is stored as a chief notice and relayed', async () => {
+    const h = harness();
+    const stream = h.stream as unknown as { pushWorkspaceWait(waitMs: number): Promise<void> };
+    await stream.pushWorkspaceWait(60_000);
+    expect(h.calls).toEqual(['row:msg-s1-1']);
+    expect(h.rows).toEqual([
+      {
+        id: 'msg-s1-1',
+        role: 'system',
+        content: JSON.stringify({
+          kind: 'chief_notice',
+          message: '另一个对话正在使用这个工作区，这条消息在等它结束后再继续（最多 60 秒）。',
+          provenance: 'workspace-wait',
+        }),
+        createdAt: 100,
+      },
+    ]);
+  });
+
   test('row timestamps and message ids stay strictly increasing under a frozen clock', () => {
     const h = harness();
     expect([h.stream.rowCreatedAt(), h.stream.rowCreatedAt(), h.stream.rowCreatedAt()]).toEqual([

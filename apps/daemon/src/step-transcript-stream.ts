@@ -1,4 +1,4 @@
-import { errorMessage } from '@cairn/shared';
+import { CHIEF_NOTICE_KIND, errorMessage } from '@cairn/shared';
 import { type AgentTodoReporter, parseAgentTodoText } from './agent-todo.js';
 import { DeltaRelay } from './delta-relay.js';
 import type { TranscriptBuffer } from './journal.js';
@@ -58,6 +58,27 @@ export class StepTranscriptStream {
 
   pushThinking(text: string): void {
     this.thinkingDeltas.push(text);
+  }
+
+  async pushWorkspaceWait(waitMs: number): Promise<void> {
+    const { client, stepId, transcript, log } = this.options;
+    const seconds = Math.max(1, Math.round(waitMs / 1000));
+    const row = {
+      id: this.nextMessageId(),
+      role: 'system' as const,
+      content: JSON.stringify({
+        kind: CHIEF_NOTICE_KIND,
+        message: `另一个对话正在使用这个工作区，这条消息在等它结束后再继续（最多 ${seconds} 秒）。`,
+        provenance: 'workspace-wait',
+      }),
+      createdAt: this.rowCreatedAt(),
+    };
+    transcript.upsert(row);
+    try {
+      await client.transcriptRow?.(stepId, row);
+    } catch (err: unknown) {
+      log(`workspace wait notice relay failed: ${errorMessage(err)}`);
+    }
   }
 
   discardAttempt(): void {

@@ -64,5 +64,8 @@ export function createStepPassControls(input: StepPassControlsInput): StepPassCo
     passState.quotaTrip = trip;
     void session.current?.stop();
   };
+  input.sessionOpts.onWorkspaceWait = ({ waitMs }) => {
+    void stream.pushWorkspaceWait(waitMs);
+  };
   return { watchdog, stream, session, toolStartedAt: new Map<string, number>() };
 }

@@ -917,8 +917,14 @@ const HTTP_MCP_TOOLS_CACHE_TTL_MS = 5 * 60_000;
 const DEFERRED_TOOL_KEEP_ALIVE_MS = 60_000;
 const MAX_WARM_SESSIONS = 2;
 const CWD_TERMINATE_WAIT_MS = 4_000;
+const CWD_ACTIVE_WAIT_MS = 60_000;
+const CWD_OWNER_POLL_MS = 250;
 
 type WarmEntryState = 'opening' | 'active' | 'parked' | 'terminating' | 'terminated';
+
+function cwdOwnerIsRunning(entry: WarmAcpEntry): boolean {
+  return entry.state === 'opening' || entry.state === 'active';
+}
 
 interface WarmAcpEntry {
   sessionId: string;
@@ -954,6 +960,7 @@ class AcpBackend implements AgentBackend {
   private readonly activeWarm = new Set<WarmAcpEntry>();
   private readonly cwdOwners = new Map<string, WarmAcpEntry>();
   private readonly cwdLocks = new Map<string, Promise<void>>();
+  private readonly cwdActiveWaitMs: number;
 
   private async withCwdLock<T>(cwd: string, fn: () => Promise<T>): Promise<T> {
     const previous = this.cwdLocks.get(cwd) ?? Promise.resolve();
@@ -998,6 +1005,7 @@ class AcpBackend implements AgentBackend {
   constructor(
     private readonly options: GeminiBackendOptions & { adapter?: AcpBackendOptions } = {},
   ) {
+    this.cwdActiveWaitMs = options.adapter?.workspaceWaitMs ?? CWD_ACTIVE_WAIT_MS;
     const adapter = options.adapter;
     this.capabilities = adapter
       ? {
@@ -1234,7 +1242,21 @@ class AcpBackend implements AgentBackend {
           parkedById.terminate();
         }
       }
-      const existingCwdOwner = this.cwdOwners.get(opts.cwd);
+      let existingCwdOwner = this.cwdOwners.get(opts.cwd);
+      if (existingCwdOwner !== undefined && cwdOwnerIsRunning(existingCwdOwner)) {
+        const waitMs = this.cwdActiveWaitMs;
+        opts.onWorkspaceWait?.({ waitMs });
+        const deadline = Date.now() + waitMs;
+        while (existingCwdOwner !== undefined && cwdOwnerIsRunning(existingCwdOwner)) {
+          if (Date.now() >= deadline) {
+            throw new Error(
+              `另一个对话仍在使用这个工作区，等了 ${Math.round(waitMs / 1000)} 秒也没结束。等它结束后再发一次这条消息。`,
+            );
+          }
+          await delay(CWD_OWNER_POLL_MS, false, { ref: false });
+          existingCwdOwner = this.cwdOwners.get(opts.cwd);
+        }
+      }
       if (existingCwdOwner !== undefined) {
         if (existingCwdOwner.state === 'parked' || existingCwdOwner.state === 'terminating') {
           if (this.warmPool.get(existingCwdOwner.sessionId) === existingCwdOwner) {
@@ -2089,6 +2111,7 @@ export interface AcpBackendOptions {
   cancelTimeoutMs?: number;
   toolCallBudgetMs?: number;
   warmSessionIdleMs?: number;
+  workspaceWaitMs?: number;
   acquireRuntime?: () => () => void;
   spawnProcess?: GeminiBackendOptions['spawnProcess'];
 }
