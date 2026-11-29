@@ -50,8 +50,8 @@ import {
   recoverGateWake,
 } from './chief.js';
 import { announcePrimaryRestored } from './chief-model-switch.js';
-import { chiefRowOf } from './chief-rows.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
+import { chiefRowOf } from './chief-rows.js';
 import { recordChiefStop, steeredMessageScopes } from './chief-turns.js';
 import { coordinatorRunsOnPi } from './coordinator-context.js';
 import { openTurnCapture, sealCoordinatorTurnSnapshot } from './coordinator-turn-capture.js';
