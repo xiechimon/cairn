@@ -79,6 +79,7 @@ import { appMenuTemplate, localizeApplicationMenu } from './app-menu.js';
 import {
   activeConnectionOf,
   addRemoteConnection,
+  changeRemoteConnectionUrl,
   LOCAL_CONNECTION_ID,
   normalizeRemoteUrl,
   readConnectionCatalog,
@@ -847,6 +848,7 @@ function showOfflineFallback(window: BrowserWindow, origin: string): void {
     locale,
     hostName: activeRemoteHostName ?? new URL(origin).host,
     hostUrl: origin,
+    remote: activeConnectionOf(readConnectionCatalog(userData)).kind === 'remote',
   });
   const offlineUrl = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
   expectedOfflineUrl = offlineUrl;
@@ -2632,6 +2634,25 @@ async function boot(): Promise<void> {
       if (!canSwitchHost(activeConn.kind, offline, id)) return null;
       switchDesktopHost(userData, id);
       return hostStatus();
+    });
+    ipcMain.handle('desktop-host:change-address', async (event, rawUrl: unknown) => {
+      if (!fromOfflinePage(event) || activeConn.kind !== 'remote') return null;
+      let url: string;
+      try {
+        url = normalizeRemoteUrl(typeof rawUrl === 'string' ? rawUrl : '');
+      } catch {
+        return { ok: false, reason: 'invalid' };
+      }
+      try {
+        await probeRemoteReachable(url);
+      } catch {
+        return { ok: false, reason: 'no-answer' };
+      }
+      changeRemoteConnectionUrl(userData, activeConn.id, url);
+      showingOfflinePage = false;
+      expectedOfflineUrl = null;
+      relaunchForHostTransition();
+      return { ok: true };
     });
     ipcMain.handle('desktop-host:retry', async (event) => {
       if (!fromHostMainPage(event) && !fromOfflinePage(event)) return false;

@@ -4,6 +4,7 @@ export interface OfflinePageInput {
   locale: DesktopLocale;
   hostName: string;
   hostUrl: string;
+  remote: boolean;
 }
 
 function escapeHtml(text: string): string {
@@ -24,6 +25,19 @@ export function offlinePageHtml(input: OfflinePageInput): string {
   const retryLabel = zh ? '立即重试' : 'Retry now';
   const retryingLabel = zh ? '正在连接…' : 'Connecting…';
   const autoRetryStatus = zh ? '正在自动重试…' : 'Retrying automatically…';
+  const changeLabel = zh ? '更换服务器地址' : 'Change server address';
+  const localLabel = zh ? '改用本机' : 'Use this computer';
+  const switchingLocalLabel = zh ? '正在切换到本机…' : 'Switching to this computer…';
+  const addressLabel = zh ? '新的服务器地址' : 'New server address';
+  const saveLabel = zh ? '连接' : 'Connect';
+  const savingLabel = zh ? '正在连接…' : 'Connecting…';
+  const cancelLabel = zh ? '取消' : 'Cancel';
+  const invalidText = zh
+    ? '地址格式不对，请填写 http:// 或 https:// 开头的地址。'
+    : 'Enter an address that starts with http:// or https://.';
+  const noAnswerText = zh
+    ? '这个地址连不上，请检查后重试。'
+    : 'That address does not respond. Check it and try again.';
 
   return `<!doctype html>
 <html lang="${zh ? 'zh-CN' : 'en'}">
@@ -129,6 +143,48 @@ export function offlinePageHtml(input: OfflinePageInput): string {
     background: var(--primary);
     color: var(--on-primary);
   }
+  .btn-secondary {
+    background: transparent;
+    color: var(--ink);
+    border-color: var(--line);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  form[hidden], .actions[hidden] {
+    display: none;
+  }
+  label {
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  input {
+    width: 100%;
+    min-height: 36px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--canvas);
+    color: var(--ink);
+    font: 13px/1.2 "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+  input:focus-visible {
+    outline: 2px solid #c27829;
+    outline-offset: 1px;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+  }
+  .error {
+    color: #c0392b;
+    font-size: 12px;
+  }
   .status {
     text-align: center;
     font-size: 12px;
@@ -142,10 +198,29 @@ export function offlinePageHtml(input: OfflinePageInput): string {
     <h1>${escapeHtml(title)}</h1>
     <p>${escapeHtml(subtitle)}</p>
     <p class="meta">${escapeHtml(input.hostUrl)}</p>
-    <div class="actions">
+    <div class="actions" id="actions">
       <button type="button" class="btn-primary" id="retry-btn">${escapeHtml(retryLabel)}</button>
+      ${
+        input.remote
+          ? `<button type="button" class="btn-secondary" id="change-btn" data-testid="offline-change-address">${escapeHtml(changeLabel)}</button>
+      <button type="button" class="btn-secondary" id="local-btn" data-testid="offline-use-local">${escapeHtml(localLabel)}</button>`
+          : ''
+      }
       <p class="status" role="status">${escapeHtml(autoRetryStatus)}</p>
     </div>
+    ${
+      input.remote
+        ? `<form id="address-form" data-testid="offline-address-form" hidden novalidate>
+      <label for="address-input">${escapeHtml(addressLabel)}</label>
+      <input id="address-input" type="url" inputmode="url" autocomplete="off" spellcheck="false" value="${escapeHtml(input.hostUrl)}">
+      <p class="error" id="address-error" role="alert" hidden></p>
+      <div class="row">
+        <button type="button" class="btn-secondary" id="address-cancel">${escapeHtml(cancelLabel)}</button>
+        <button type="submit" class="btn-primary" id="address-save">${escapeHtml(saveLabel)}</button>
+      </div>
+    </form>`
+        : ''
+    }
   </main>
   <script>
     const retryBtn = document.getElementById('retry-btn');
@@ -168,6 +243,57 @@ export function offlinePageHtml(input: OfflinePageInput): string {
         busy = false;
         retryBtn.disabled = false;
         retryBtn.textContent = idleLabel;
+      }
+    });
+    const host = window.cairnDesktop?.host;
+    const actions = document.getElementById('actions');
+    const form = document.getElementById('address-form');
+    const input = document.getElementById('address-input');
+    const errorLine = document.getElementById('address-error');
+    const saveBtn = document.getElementById('address-save');
+    const localBtn = document.getElementById('local-btn');
+    const copy = ${JSON.stringify({ saveLabel, savingLabel, invalidText, noAnswerText, switchingLocalLabel, localLabel })};
+    const showError = (text) => {
+      errorLine.textContent = text;
+      errorLine.hidden = text === '';
+    };
+    document.getElementById('change-btn')?.addEventListener('click', () => {
+      actions.hidden = true;
+      form.hidden = false;
+      showError('');
+      input.focus();
+      input.select();
+    });
+    document.getElementById('address-cancel')?.addEventListener('click', () => {
+      form.hidden = true;
+      actions.hidden = false;
+    });
+    form?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (saveBtn.disabled) return;
+      saveBtn.disabled = true;
+      saveBtn.textContent = copy.savingLabel;
+      showError('');
+      let outcome = null;
+      try {
+        outcome = await host?.changeAddress?.(input.value);
+      } catch {
+        outcome = null;
+      }
+      if (outcome?.ok === true) return;
+      saveBtn.disabled = false;
+      saveBtn.textContent = copy.saveLabel;
+      showError(outcome?.reason === 'invalid' ? copy.invalidText : copy.noAnswerText);
+    });
+    localBtn?.addEventListener('click', async () => {
+      if (localBtn.disabled) return;
+      localBtn.disabled = true;
+      localBtn.textContent = copy.switchingLocalLabel;
+      try {
+        if ((await host?.switch?.('local')) == null) throw new Error('refused');
+      } catch {
+        localBtn.disabled = false;
+        localBtn.textContent = copy.localLabel;
       }
     });
   </script>

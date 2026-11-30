@@ -249,8 +249,6 @@ export async function startLocalRunner(options: RunnerOptions): Promise<LocalRun
   const authMode = options.authMode ?? 'token';
   const fetchImpl = options.fetchImpl ?? fetch;
   const previous = readStoredMachine(options.home);
-  const previousForOrigin =
-    previous !== undefined && previous.serverUrl === options.origin ? previous : undefined;
   const legacyHomes = options.legacyHomes ?? [];
   const siblingStored = legacyHomes
     .map((dir) => readStoredMachine(dir, true))
@@ -258,10 +256,10 @@ export async function startLocalRunner(options: RunnerOptions): Promise<LocalRun
       (entry): entry is MachineJson => entry !== undefined && entry.serverUrl === options.origin,
     );
   const probed = probeHostIdentity(options.home, undefined, legacyHomes);
-  const hostKey = probed?.hostKey ?? previousForOrigin?.hostKey ?? undefined;
+  const hostKey = probed?.hostKey ?? previous?.hostKey ?? undefined;
   const legacyHostKeys = collectLegacyHostKeys(hostKey, [
     ...(probed?.legacyHostKeys ?? []),
-    previousForOrigin?.hostKey,
+    previous?.hostKey,
     ...siblingStored.map((entry) => entry.hostKey),
   ]);
   const serving = await findServingRunner({
@@ -272,10 +270,13 @@ export async function startLocalRunner(options: RunnerOptions): Promise<LocalRun
   });
   if (serving !== null) throw new RunnerAlreadyServingError(serving.home);
   const reuseExisting =
-    previousForOrigin !== undefined &&
-    (await verifyStoredMachine(options.origin, previousForOrigin.token, fetchImpl));
+    previous !== undefined &&
+    (await verifyStoredMachine(options.origin, previous.token, fetchImpl));
+  if (reuseExisting && previous.serverUrl !== options.origin) {
+    writeMachineJson(options.home, { ...previous, serverUrl: options.origin });
+  }
   if (!reuseExisting) {
-    const retireToken = previousForOrigin?.token ?? siblingStored[0]?.token;
+    const retireToken = previous?.token ?? siblingStored[0]?.token;
     writeMachineJson(options.home, {
       ...(await enrollLocalMachine(
         options.origin,

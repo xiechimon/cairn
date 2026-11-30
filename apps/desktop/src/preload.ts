@@ -328,6 +328,8 @@ contextBridge.exposeInMainWorld('cairnDesktop', {
       ipcRenderer.invoke('desktop-host:remove-remote', id),
     switch: (id: string): Promise<unknown> => ipcRenderer.invoke('desktop-host:switch', id),
     retry: (): Promise<boolean> => ipcRenderer.invoke('desktop-host:retry'),
+    changeAddress: (url: string): Promise<unknown> =>
+      ipcRenderer.invoke('desktop-host:change-address', url),
     setResident: (enabled: boolean): Promise<unknown> =>
       ipcRenderer.invoke('desktop-host:set-resident', enabled),
   },

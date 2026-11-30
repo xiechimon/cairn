@@ -110,6 +110,27 @@ export function addRemoteConnection(
   return { catalog: next, added };
 }
 
+export function changeRemoteConnectionUrl(
+  userData: string,
+  id: string,
+  rawUrl: string,
+): ConnectionCatalog {
+  const url = normalizeRemoteUrl(rawUrl);
+  const catalog = readConnectionCatalog(userData);
+  const current = catalog.items.find((item) => item.id === id);
+  if (current === undefined) throw new Error(`Unknown connection ${id}`);
+  const name = current.name === new URL(current.url).host ? new URL(url).host : current.name;
+  const next: ConnectionCatalog = {
+    activeId: id,
+    items: catalog.items.flatMap((item) => {
+      if (item.id === id) return [{ ...item, name, url }];
+      return item.url === url ? [] : [item];
+    }),
+  };
+  writeConnectionCatalog(userData, next);
+  return next;
+}
+
 export function removeRemoteConnection(userData: string, id: string): ConnectionCatalog {
   const catalog = readConnectionCatalog(userData);
   const items = catalog.items.filter((item) => item.id !== id);

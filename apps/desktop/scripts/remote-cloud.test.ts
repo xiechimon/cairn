@@ -34,6 +34,7 @@ describe('offlinePageHtml', () => {
       locale: 'zh',
       hostName: 'Cloud <prod>',
       hostUrl: 'https://cloud.example.com',
+      remote: true,
     });
     expect(html).toContain('无法连接 Cloud &lt;prod&gt;');
     expect(html).toContain('https://cloud.example.com');
@@ -54,6 +55,7 @@ describe('offlinePageHtml', () => {
       locale: 'en',
       hostName: 'Cloud',
       hostUrl: 'https://cloud.example.com',
+      remote: true,
     });
     expect(html).toContain('Cannot connect to Cloud');
     expect(html).toContain('Retry now');
