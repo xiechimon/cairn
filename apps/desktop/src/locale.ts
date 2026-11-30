@@ -9,6 +9,13 @@ export function desktopLocale(lang: unknown): DesktopLocale {
   return typeof lang === 'string' && lang.toLowerCase().startsWith('zh') ? 'zh' : 'en';
 }
 
+export function resolvedDesktopLocale(
+  persisted: DesktopLocale | null,
+  appLocale: unknown,
+): DesktopLocale {
+  return persisted ?? desktopLocale(appLocale);
+}
+
 export function readPersistedDesktopLocale(userData: string): DesktopLocale | null {
   const path = join(userData, LOCALE_FILE_NAME);
   if (!existsSync(path)) return null;

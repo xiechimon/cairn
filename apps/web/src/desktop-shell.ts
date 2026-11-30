@@ -172,7 +172,7 @@ export interface DesktopTrayBridge {
   resize: (height: number) => void;
   hide: () => void;
   quit: () => void;
-  publish: (menu: NativeTrayMenu) => void;
+  publish: (menu: NativeTrayMenu, locale?: 'zh' | 'en') => void;
   onOpened: (listener: () => void) => () => void;
 }
 

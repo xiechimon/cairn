@@ -52,6 +52,7 @@ import {
   type IpcMainInvokeEvent,
   ipcMain,
   Menu,
+  type MenuItemConstructorOptions,
   type MessageBoxOptions,
   type MessageBoxReturnValue,
   type NativeImage,
@@ -114,6 +115,7 @@ import {
   type DesktopLocale,
   desktopLocale,
   readPersistedDesktopLocale,
+  resolvedDesktopLocale,
   resolveWindowLocale,
   writePersistedDesktopLocale,
 } from './locale.js';
@@ -318,7 +320,7 @@ let offlineRecovery: OfflineRecoveryController | null = null;
 let activeRemoteHostName: string | null = null;
 let mainWindowShown = false;
 let windowState: WindowStateStore | null = null;
-let tray: { destroy: () => void } | null = null;
+let tray: { refreshLocale: () => void; destroy: () => void } | null = null;
 let trayOpenUntil = 0;
 let runner: LocalRunner | null = null;
 let runnerStarting: Promise<void> | null = null;
@@ -840,7 +842,7 @@ async function refreshRemoteClerkIssuer(remoteOrigin: string): Promise<void> {
 function showOfflineFallback(window: BrowserWindow, origin: string): void {
   if (window.isDestroyed()) return;
   const userData = app.getPath('userData');
-  const locale = readPersistedDesktopLocale(userData) ?? desktopLocale(app.getLocale());
+  const locale = resolvedDesktopLocale(readPersistedDesktopLocale(userData), app.getLocale());
   const html = offlinePageHtml({
     locale,
     hostName: activeRemoteHostName ?? new URL(origin).host,
@@ -1170,6 +1172,13 @@ async function windowLocale(): Promise<DesktopLocale> {
   );
 }
 
+function desktopUiLocale(): DesktopLocale {
+  return resolvedDesktopLocale(
+    readPersistedDesktopLocale(app.getPath('userData')),
+    app.getLocale(),
+  );
+}
+
 function nativeTrayHelper(): string | null {
   if (!IS_MAC) return null;
   const helper = app.isPackaged
@@ -1178,7 +1187,10 @@ function nativeTrayHelper(): string | null {
   return existsSync(helper) ? helper : null;
 }
 
-function showTray(origin: string, controls: TrayControls): { destroy: () => void } {
+function showTray(
+  origin: string,
+  controls: TrayControls,
+): { refreshLocale: () => void; destroy: () => void } {
   const trayIcon = (name: string): NativeImage => {
     const image = nativeImage.createFromPath(join(app.getAppPath(), 'assets', name));
     image.setTemplateImage(true);
@@ -1192,9 +1204,12 @@ function showTray(origin: string, controls: TrayControls): { destroy: () => void
   let created: Tray | null = null;
   let native: NativeTray | null = null;
   let pageMenu: NativeTrayMenu | null = null;
-  let sentMenu: NativeTrayMenu = skeletonTrayMenu(desktopLocale(app.getLocale()));
+  let pageLocale: DesktopLocale | null = null;
+  let sentMenu: NativeTrayMenu = skeletonTrayMenu(desktopUiLocale());
   let sentMenuJson = '';
+  let fallbackMenuJson = '';
   const acceptPageMenu = createNativeTrayMenuReceiver((line) => console.error(line));
+  const trayLocale = (): DesktopLocale => pageLocale ?? desktopUiLocale();
   const sendIcon = (): void => {
     native?.send({ type: 'icon', awake: keepAwake.isHolding(), tooltip });
   };
@@ -1202,43 +1217,50 @@ function showTray(origin: string, controls: TrayControls): { destroy: () => void
     created?.setImage(keepAwake.isHolding() ? awakeIcon : idleIcon);
     sendIcon();
   };
+  const lidClosedAvailable = (): boolean => IS_MAC && !powerMonitor.isOnBatteryPower();
+  const fallbackTemplate = (): MenuItemConstructorOptions[] =>
+    trayMenuTemplate(
+      controls.connectionLabel,
+      keepAwake.mode(),
+      lidClosedAvailable(),
+      {
+        open: focusWindow,
+        setKeepAwake,
+        hosts: hostMenuEntries(app.getPath('userData')),
+        switchHost: (id) => switchDesktopHost(app.getPath('userData'), id),
+        runnerServed: controls.runner() === 'served',
+        quit: () => app.quit(),
+      },
+      trayLocale(),
+    );
+  const refreshFallback = (): void => {
+    if (created === null || IS_MAC) return;
+    const template = fallbackTemplate();
+    const json = JSON.stringify(template);
+    if (json === fallbackMenuJson) return;
+    fallbackMenuJson = json;
+    created.setContextMenu(Menu.buildFromTemplate(template));
+  };
   const pushMenu = (force = false): void => {
-    if (native === null) return;
-    const menu = nativeMenuWithHostState(pageMenu, desktopLocale(app.getLocale()), {
+    const menu = nativeMenuWithHostState(pageMenu, trayLocale(), {
       keepAwake: keepAwake.mode(),
       lidClosedAvailable: lidClosedAvailable(),
       runner: controls.runner(),
     });
     const json = JSON.stringify(menu);
-    if (!force && json === sentMenuJson) return;
-    sentMenu = menu;
-    sentMenuJson = json;
-    native.send({ type: 'menu', menu });
+    if (native !== null && (force || json !== sentMenuJson)) {
+      sentMenu = menu;
+      sentMenuJson = json;
+      native.send({ type: 'menu', menu });
+    }
+    refreshFallback();
   };
-  const fallbackMenu = (): Menu =>
-    Menu.buildFromTemplate(
-      trayMenuTemplate(
-        controls.connectionLabel,
-        keepAwake.mode(),
-        lidClosedAvailable(),
-        {
-          open: focusWindow,
-          setKeepAwake,
-          hosts: hostMenuEntries(app.getPath('userData')),
-          switchHost: (id) => switchDesktopHost(app.getPath('userData'), id),
-          runnerServed: controls.runner() === 'served',
-          quit: () => app.quit(),
-        },
-        desktopLocale(app.getLocale()),
-      ),
-    );
-  const lidClosedAvailable = (): boolean => IS_MAC && !powerMonitor.isOnBatteryPower();
   const setKeepAwake = (mode: unknown): void => {
     if (!isKeepAwakeMode(mode)) return;
     if (mode === 'lid-closed' && !lidClosedAvailable()) return;
     keepAwake.setMode(mode);
     syncPower();
-    if (!IS_MAC) created?.setContextMenu(fallbackMenu());
+    refreshFallback();
   };
   const syncPower = (): void => {
     keepAwake.sync({ runner: controls.runner(), inFlight: controls.stepsInFlight() });
@@ -1391,8 +1413,9 @@ function showTray(origin: string, controls: TrayControls): { destroy: () => void
     fallback.setToolTip(tooltip);
     fallback.on('click', toggle);
     if (IS_MAC) fallback.on('right-click', toggle);
-    else fallback.setContextMenu(fallbackMenu());
     created = fallback;
+    fallbackMenuJson = '';
+    refreshFallback();
   };
   const hideFallback = (): void => {
     hide();
@@ -1472,15 +1495,17 @@ function showTray(origin: string, controls: TrayControls): { destroy: () => void
   ipcMain.on('desktop-tray:quit', (event) => {
     if (fromPopover(event)) app.quit();
   });
-  ipcMain.on('desktop-tray:menu', (event, menu: unknown) => {
+  ipcMain.on('desktop-tray:menu', (event, menu: unknown, locale: unknown) => {
     if (!fromPopover(event)) return;
     const accepted = acceptPageMenu(menu);
     if (accepted === null) return;
+    pageLocale = locale === 'zh' || locale === 'en' ? locale : null;
     pageMenu = accepted;
     pushMenu();
   });
   loadTray();
   return {
+    refreshLocale: () => pushMenu(true),
     destroy: () => {
       clearInterval(refreshTimer);
       powerMonitor.off('on-ac', publish);
@@ -1642,7 +1667,7 @@ function serveUpdates(
               focused.webContents.reloadIgnoringCache();
             },
           },
-          readPersistedDesktopLocale(app.getPath('userData')) ?? desktopLocale(app.getLocale()),
+          desktopUiLocale(),
           {
             entries: hostMenuEntries(app.getPath('userData')),
             switchHost: (id) => switchDesktopHost(app.getPath('userData'), id),
@@ -1838,6 +1863,7 @@ function serveUpdates(
   ipcMain.on('desktop-shell:locale', (event, locale: unknown) => {
     if (!fromOwnPage(event) || (locale !== 'zh' && locale !== 'en')) return;
     writePersistedDesktopLocale(app.getPath('userData'), locale);
+    tray?.refreshLocale();
     showMenu(created.state());
   });
   ipcMain.handle('desktop-update:state', (event) =>

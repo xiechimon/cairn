@@ -192,7 +192,7 @@ function TrayItem({
 }
 
 export function TrayPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { user } = useLiveData();
   const bridge = useMemo(desktopTray, []);
   const [state, setState] = useState<DesktopTrayState | null>(null);
@@ -262,8 +262,8 @@ export function TrayPage() {
     const serialized = JSON.stringify(menu);
     if (serialized === lastPublishedRef.current) return;
     lastPublishedRef.current = serialized;
-    bridge.publish(menu as NativeTrayMenu);
-  }, [bridge, menu, stateReady]);
+    bridge.publish(menu as NativeTrayMenu, locale);
+  }, [bridge, menu, locale, stateReady]);
 
   const open = (target: DesktopTrayOpen) => bridge?.open(target);
   const runner = state?.runner ?? 'starting';

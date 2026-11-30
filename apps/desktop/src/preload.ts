@@ -297,7 +297,8 @@ contextBridge.exposeInMainWorld('cairnDesktop', {
     resize: (height: number): void => ipcRenderer.send('desktop-tray:resize', height),
     hide: (): void => ipcRenderer.send('desktop-tray:hide'),
     quit: (): void => ipcRenderer.send('desktop-tray:quit'),
-    publish: (menu: NativeTrayMenu): void => ipcRenderer.send('desktop-tray:menu', menu),
+    publish: (menu: NativeTrayMenu, locale?: 'zh' | 'en'): void =>
+      ipcRenderer.send('desktop-tray:menu', menu, locale),
     onOpened: (listener: () => void): (() => void) => {
       const relay = () => listener();
       ipcRenderer.on('desktop-tray:opened', relay);
