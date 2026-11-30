@@ -12,6 +12,7 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { BRAND, ENV_VARS, PROVIDER_COMMAND_NOTICE, sleep } from '@cairn/shared';
 import { activeManagedBin } from '@cairn/shared/managed-bin';
+import { runPasswordCommand } from '@cairn/shared/owner-password';
 import { parentPidFromEnv, watchParentProcess } from '@cairn/shared/parent-watch';
 import {
   acquireRunnerLock,
@@ -338,6 +339,17 @@ export function buildProgram(): Command {
         { rotate: opts.rotate === true },
         { env: process.env, writeOut: (text) => process.stdout.write(text) },
       );
+      if (code !== 0) process.exitCode = code;
+    });
+
+  program
+    .command('password')
+    .description('Set a new random sign-in password for the server on this machine and print it')
+    .action(() => {
+      const code = runPasswordCommand({
+        env: process.env,
+        writeOut: (text) => process.stdout.write(text),
+      });
       if (code !== 0) process.exitCode = code;
     });
 

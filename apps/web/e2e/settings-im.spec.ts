@@ -365,9 +365,6 @@ test('IM pairing banner pops up on /app, enforces arm delay, and fits 390px', as
   await page.route('**/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: 'Me', avatarUrl: null } }),
   );
-  await page.route('**/api/remote/pairing-requests', (route) =>
-    route.fulfill({ json: { requests: [] } }),
-  );
   let approved = false;
   await page.route('**/api/teams/team-1/im/pairing-requests', (route) =>
     route.fulfill({

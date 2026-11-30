@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { BROWSER_AUTH_HEADER, DAILY_BACKUP_STALE_AFTER_MS } from '@cairn/shared';
+import { DAILY_BACKUP_STALE_AFTER_MS } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -39,6 +39,7 @@ import {
   createBackupService,
   restoreBackupArchiveToDir,
 } from '../src/services/backup-service.js';
+import { issueBrowserSession } from '../src/services/browser-session.js';
 import { openProviderKey } from '../src/services/providers.js';
 import { createSecret, listSecretsWithEnvValues } from '../src/services/secrets.js';
 import { bootServer } from './helpers.js';
@@ -932,17 +933,7 @@ describe('createBackupService end-to-end backup, export, and restore', () => {
         });
         expect(unauthRes.status).toBe(401);
 
-        const sessionRes = await s.app.request('/api/auth/session', {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${token}`,
-            [BROWSER_AUTH_HEADER]: '1',
-            origin: 'http://localhost',
-          },
-        });
-        expect(sessionRes.status).toBe(204);
-        const rawCookie = sessionRes.headers.get('set-cookie')?.split(';')[0] ?? '';
-        expect(rawCookie).toContain('cairn_auth=');
+        const rawCookie = `cairn_auth=${issueBrowserSession(s.db, 'owner', null).token}`;
 
         const csrfRes = await s.app.request('/api/server/backup/import', {
           method: 'POST',

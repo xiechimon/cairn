@@ -1133,26 +1133,6 @@ export const pairingGrant = sqliteTable(
   (t) => [uniqueIndex('pairing_grant_codeHash_unique').on(t.codeHash)],
 );
 
-export const pairingRequest = sqliteTable(
-  'pairing_request',
-  {
-    id: text('id').primaryKey(),
-    secretHash: text('secretHash').notNull(),
-    code: text('code').notNull(),
-    name: text('name').notNull(),
-    detail: text('detail'),
-    source: text('source').notNull(),
-    peer: text('peer').notNull(),
-    status: text('status').notNull().default('pending'),
-    expiresAt: epochMs('expiresAt').notNull(),
-    createdAt: epochMs('createdAt').notNull(),
-    decidedAt: epochMs('decidedAt'),
-    deviceId: text('deviceId'),
-    browserMarkHash: text('browserMarkHash'),
-  },
-  (t) => [uniqueIndex('pairing_request_secretHash_unique').on(t.secretHash)],
-);
-
 export const browserSession = sqliteTable(
   'browser_session',
   {
@@ -1162,7 +1142,6 @@ export const browserSession = sqliteTable(
     deviceId: text('deviceId').references(() => pairedDevice.id, { onDelete: 'cascade' }),
     expiresAt: epochMs('expiresAt').notNull(),
     createdAt: epochMs('createdAt').notNull(),
-    browserMarkHash: text('browserMarkHash'),
   },
   (t) => [uniqueIndex('browser_session_tokenHash_unique').on(t.tokenHash)],
 );

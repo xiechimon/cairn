@@ -29,13 +29,13 @@ pnpm start
 
 This builds the web UI and serves Cairn on **http://127.0.0.1:8787/app**. The first boot creates the database under `~/.cairn`, runs migrations, and seeds a default team. Use a different port with `PORT=9000 pnpm start`.
 
-The server listens on loopback only and always requires an access token for non-browser clients. The first start generates one in `~/.cairn/token` (mode 0600). The first browser session comes from a pairing code minted with the owner token:
+The server listens on loopback only and always requires an access token for non-browser clients. The first start generates one in `~/.cairn/token` (mode 0600); `cairn token` (from the installed Runner) prints it for this machine only. Browsers sign in with the server's sign-in password instead. Set it once on the server host:
 
 ```sh
-curl -s -X POST -H "Authorization: Bearer $(cairn token | head -1)" http://127.0.0.1:8787/api/remote/pairing
+cairn password
 ```
 
-Open the returned code in the browser pairing page. Another device uses the same one-time code from Remote access. `cairn token` (from the installed Runner) prints the owner token for this machine only. To reach the server from another machine, put Tailscale Serve or another route in front of loopback; the route does not sign the browser in. `CAIRN_AUTH=off` disables auth and works only on a loopback bind.
+It prints a new random password; open the app and sign in with it on any computer or phone. A signed-in browser can change it under **Settings → Remote access → Sign-in password**. A phone can also scan the one-time pairing QR code from Remote access. To reach the server from another machine, put Tailscale Serve or another route in front of loopback; the route does not sign the browser in. `CAIRN_AUTH=off` disables auth and works only on a loopback bind.
 
 A browser signed in with a pairing code is a paired device, not the owner, so on macOS and Windows, and in any browser on another machine, it cannot yet add providers, secrets or API keys, manage pairing, or approve the server's own machine as a Runner ([#5201](https://github.com/xiechimon/cairn/issues/5201)). Do those with the owner token for now. For example, to approve the Runner that `cairn start --server` printed a link for, take the `enroll=` value from that link:
 

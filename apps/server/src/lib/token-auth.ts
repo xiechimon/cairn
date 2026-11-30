@@ -1,8 +1,14 @@
 import { timingSafeEqual } from 'node:crypto';
-import { BROWSER_AUTH_HEADER, BROWSER_SESSION_PATH, isBrowserAuthExempt } from '@cairn/shared';
+import {
+  BROWSER_AUTH_HEADER,
+  BROWSER_SESSION_PATH,
+  isBrowserAuthExempt,
+  OWNER_PASSWORD_PATH,
+} from '@cairn/shared';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { AUTH_COOKIE, type ResolvedBrowserSession } from '../services/browser-session.js';
 import { sha256Hex } from './crypto.js';
+import { HttpError } from './errors.js';
 import { type OwnerChannel, ownerChannelAdmits } from './owner-channel.js';
 import { requestOrigin } from './request-origin.js';
 
@@ -32,7 +38,7 @@ export interface TokenAuthOptions {
   resolveSession?: (cookie: string) => ResolvedBrowserSession | null;
   redeemTicket?: (ticket: string) => ResolvedBrowserSession | null;
   ownerChannel?: OwnerChannel;
-  accessExchange?: boolean;
+  accessExchange?: () => boolean;
   webOrigin?: string;
   trustedProxies?: ReadonlySet<string>;
 }
@@ -115,6 +121,23 @@ export function pairedDeviceIdOf(c: Context): string | null {
   return c.get('pairedDeviceId') ?? null;
 }
 
+function bearerToken(c: Context): string | null {
+  const match = /^Bearer\s+(.+)$/i.exec(c.req.header('authorization') ?? '');
+  return match?.[1] ?? null;
+}
+
+export function isOwnerCaller(c: Context, authToken: string | null): boolean {
+  const owner = c.get('ownerIdentity');
+  if (pairedDeviceIdOf(c) !== null || owner?.via === 'device') return false;
+  if (authToken === null || owner?.via === 'session' || owner?.via === 'access') return true;
+  const provided = bearerToken(c);
+  return provided !== null && matchesAuthToken(authToken, provided);
+}
+
+export function requireOwnerCaller(c: Context, authToken: string | null): void {
+  if (!isOwnerCaller(c, authToken)) throw new HttpError(403, 'owner session required');
+}
+
 export function registerTokenAuth(
   app: Hono,
   token: string | null,
@@ -126,8 +149,7 @@ export function registerTokenAuth(
   );
   app.use(BROWSER_SESSION_PATH, requireBrowserOriginProof);
   app.on('POST', '/api/remote/pair', requireBrowserOriginProof);
-  app.on('POST', '/api/remote/pair/request', requireBrowserOriginProof);
-  app.on('POST', '/api/remote/pair/claim', requireBrowserOriginProof);
+  app.on('POST', OWNER_PASSWORD_PATH, requireBrowserOriginProof);
   if (token === null) return;
   const verifyOwner = makeVerifier(token);
   app.use('*', async (c, next) => {
@@ -148,7 +170,7 @@ export function registerTokenAuth(
     const admit = () => {
       if (!READ_METHODS.has(c.req.method.toUpperCase())) {
         return (
-          ownerChannelAdmits(c, options.ownerChannel, options.accessExchange === true) ?? next()
+          ownerChannelAdmits(c, options.ownerChannel, options.accessExchange?.() === true) ?? next()
         );
       }
       return next();

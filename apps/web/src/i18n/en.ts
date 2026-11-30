@@ -1388,22 +1388,13 @@ export const EN: Record<string, string> = {
   '在云服务器上运行？改用 API key 注册':
     'Running on a cloud server? Register with an API key instead',
   '获取 API key →': 'Get an API key →',
-  配对这台电脑: 'Pair this computer',
   '正在配对…': 'Pairing…',
-  '等待批准 · {remaining} 后失效': 'Waiting for approval · expires in {remaining}',
-  '正在发送配对请求…': 'Sending the pairing request…',
-  '那台电脑拒绝了这次配对。': 'The other computer denied this pairing.',
-  '5 分钟内没有人批准，这个码已过期。': 'Nobody approved within 5 minutes. This code has expired.',
-  换一个码: 'Get a new code',
-  '配对请求发送失败，请重试。': 'Could not send the pairing request. Try again.',
   重新发送: 'Send again',
   '配对链接无效或已过期。': 'The pairing link is invalid or expired.',
   配对码: 'Pairing code',
   未使用的配对码: 'Unused pairing codes',
   作废配对码: 'Revoke code',
   进入: 'Continue',
-  '服务器地址 {host} · 令牌只发一次，存在这台设备的浏览器里':
-    'Server {host} · the token is issued once and stays in this browser on this device',
   授权执行机: 'Authorize Runner',
   '在要接入的电脑上依次运行这两条命令。终端会给出授权链接，打开它就能确认。':
     'Run these two commands, in order, on the computer you are adding. The terminal prints an authorization link; open it to confirm.',
@@ -2308,12 +2299,7 @@ export const EN: Record<string, string> = {
   '配对已关闭：当前页面的地址只在这台电脑上有效，手机扫码后会连到它自己。请用局域网或 Tailscale 地址打开本页。':
     'Pairing is off: this page is open on an address that only works on this computer, so a phone would connect to itself. Open this page through its LAN or Tailscale address.',
   当前页面地址: 'This page’s address',
-  新设备请求配对: 'A new device is asking to pair',
-  '先确认这个码和那台电脑屏幕上的一样，再批准。':
-    'Check that this code matches the one on that computer’s screen, then approve.',
   这台电脑: 'This computer',
-  外部网络: 'External network',
-  不明: 'Unknown',
   '操作失败，请重试。': 'The action failed. Try again.',
   暂无已配对的设备: 'No paired devices',
   撤销设备: 'Revoke',
@@ -3103,7 +3089,6 @@ export const EN: Record<string, string> = {
   '身份认证服务暂时不可用，请稍后重试。':
     'Authentication service is temporarily unavailable. Try again later.',
   '登录状态已失效，请重新登录。': 'Sign-in expired. Sign in again.',
-  改用配对码或访问令牌: 'Use pairing code or access token instead',
   返回账号登录: 'Back to account sign-in',
   '服务器地址 {host}': 'Server {host}',
   账号登录: 'Account sign-in',
@@ -3270,11 +3255,6 @@ export const EN: Record<string, string> = {
   '此项目文件夹仅在该执行机本地。确认电脑已开机、Cairn 正在运行，上线后本轮会自动继续。':
     'This project folder exists only on that Runner. Check that it is awake and running Cairn.',
   '切换执行机失败，请重试。': 'Could not switch Runner. Try again.',
-  用访问令牌登录: 'Sign in with access token',
-  粘贴服务器访问令牌: 'Paste server access token',
-  服务器访问令牌: 'Server access token',
-  '访问令牌无效，请检查后重试。': 'Invalid access token. Check and try again.',
-  返回配对码: 'Back to pairing code',
   '正在登录…': 'Signing in…',
   主机连接与常驻: 'Host connection and resident service',
   连接远程主机: 'Connect remote host',
@@ -3314,11 +3294,6 @@ export const EN: Record<string, string> = {
   查看表格: 'Show table',
   '复制 CSV': 'Copy CSV',
   正在生成图表: 'Preparing the chart',
-  '在已经登录 Cairn 的电脑上，直接点弹出的批准提醒，或打开左下角「设置 → 远程访问」核对下方配对码后点「批准」。':
-    'On a signed-in Cairn computer, click Approve in the popup notice, or open Settings → Remote access and approve this code.',
-  '在主机终端运行 cairn token，或查看主机 ~/.cairn-server/token 获取令牌。':
-    'Run cairn token on the host, or read ~/.cairn-server/token on the host.',
-  有新设备请求配对: 'New device pairing request',
   有新的聊天配对请求: 'New chat app pairing request',
   已批准配对: 'Device pairing approved',
   已拒绝配对: 'Device pairing denied',
@@ -3434,8 +3409,6 @@ export const EN: Record<string, string> = {
   机器人: 'bot',
   远程: 'remote',
   确认码: 'Confirmation code',
-  '这台主机仅接受其他设备使用配对码登录，请返回使用配对码。':
-    'This host accepts only pairing-code sign-in from other devices. Return and use the pairing code.',
   '已完成（部分结果）': 'Done (partial)',
   已超时: 'Timed out',
   已失败: 'Failed',
@@ -3655,8 +3628,6 @@ export const EN: Record<string, string> = {
   加载更早: 'Load earlier',
   '不能选择 Cairn 自身的数据目录或其上下级目录':
     'Cannot select Cairn’s own data folder or one of its parent or child folders',
-  '这台服务器尚无已登录的浏览器，可点击下方「用访问令牌登录」完成首次登录，或通过命令行批准下方配对码。':
-    'No browser is signed in on this server yet; click Sign in with access token below for the first sign-in, or approve the pairing code below from the CLI.',
   'CLI 版本 v{version}': 'CLI v{version}',
   '{cores} 核': '{cores#1 core|# cores}',
   '{mem} GB 内存': '{mem} GB RAM',
@@ -3704,4 +3675,18 @@ export const EN: Record<string, string> = {
   编辑常用模型: 'Edit frequent models',
   '暂无常用模型。在设置里加几个，之后在这里按服务商切换。':
     'No frequent models yet. Add a few in Settings, then switch between providers here.',
+  用密码登录: 'Sign in with password',
+  '这台服务器还没有登录密码。在已登录的 Cairn 里打开「设置 → 远程访问」设置，或在服务器上运行 {command}。':
+    'This server has no sign-in password yet. Set one in a signed-in Cairn under Settings → Remote access, or run {command} on the server.',
+  服务器登录密码: 'Server sign-in password',
+  '密码不对，请重试。': 'Wrong password. Try again.',
+  '尝试次数太多，请稍后再试。': 'Too many attempts. Try again later.',
+  登录密码已保存: 'Sign-in password saved',
+  '保存登录密码失败，请重试。': 'Could not save the sign-in password. Try again.',
+  设置登录密码: 'Set sign-in password',
+  '正在保存…': 'Saving…',
+  登录密码: 'Sign-in password',
+  '至少 {count} 个字符': 'At least {count#1 character|# characters}',
+  更改密码: 'Change password',
+  设置密码: 'Set password',
 };

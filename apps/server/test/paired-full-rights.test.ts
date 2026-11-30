@@ -162,7 +162,6 @@ describe('paired devices hold full owner rights', () => {
       const checks: Array<[string, string, unknown?]> = [
         ['GET', '/api/remote/pairing'],
         ['POST', '/api/remote/pairing'],
-        ['GET', '/api/remote/pairing-requests'],
         ['POST', '/api/remote/tailnet', { enabled: false }],
         ['POST', '/api/remote/tailscale'],
         ['DELETE', `/api/remote/devices/${other.deviceId}`],

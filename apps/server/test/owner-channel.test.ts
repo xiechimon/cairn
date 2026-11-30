@@ -159,7 +159,7 @@ describe('owner channel gate', () => {
   test('a stolen owner cookie still cannot answer without the channel', async () => {
     const s = world({ key: KEY });
     const proposalId = pendingProposal(s);
-    const session = issueBrowserSession(s.db, 'owner', null, null);
+    const session = issueBrowserSession(s.db, 'owner', null);
     const res = await answer(s, proposalId, {
       cookie: `cairn_auth=${session.token}`,
       'sec-fetch-site': 'same-origin',
@@ -199,7 +199,7 @@ describe('owner channel gate', () => {
   test('an access-exchanged owner session answers without the channel', async () => {
     const s = world({ key: KEY }, { accessVerifier: async () => ({ kind: 'invalid' }) });
     const proposalId = pendingProposal(s);
-    const session = issueBrowserSession(s.db, 'external', null, null);
+    const session = issueBrowserSession(s.db, 'external', null);
     const res = await answer(s, proposalId, {
       cookie: `cairn_auth=${session.token}`,
       'sec-fetch-site': 'same-origin',
@@ -211,7 +211,7 @@ describe('owner channel gate', () => {
 
   test('a forged external session is refused where no access exchange exists', async () => {
     const s = world({ key: KEY });
-    const session = issueBrowserSession(s.db, 'external', null, null);
+    const session = issueBrowserSession(s.db, 'external', null);
     const res = await s.app.request(`/api/teams/${s.team.id}/top-models`, {
       method: 'PUT',
       headers: {
@@ -379,7 +379,7 @@ describe('owner channel gate', () => {
       },
     );
     expect(devicePairing.status).toBe(201);
-    const access = issueBrowserSession(s.db, 'external', null, null);
+    const access = issueBrowserSession(s.db, 'external', null);
     const accessWrite = await s.app.request(`/api/teams/${s.team.id}/top-models`, {
       method: 'PUT',
       headers: {
@@ -395,7 +395,7 @@ describe('owner channel gate', () => {
 
   test('a stolen owner cookie cannot mutate ordinary routes either', async () => {
     const s = world({ key: KEY });
-    const session = issueBrowserSession(s.db, 'owner', null, null);
+    const session = issueBrowserSession(s.db, 'owner', null);
     const res = await s.app.request('/api/todos/todo-x', {
       method: 'DELETE',
       headers: {
@@ -431,24 +431,6 @@ describe('owner channel gate', () => {
       body: JSON.stringify({ models: [] }),
     });
     expect(res.status).toBe(200);
-    s.dispose();
-  });
-
-  test('POST /api/auth/session without owner channel returns structured owner-channel-required code', async () => {
-    const s = world({ key: KEY });
-    const res = await s.app.request('/api/auth/session', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${TOKEN}`,
-        'x-cairn-browser-auth': '1',
-        'sec-fetch-site': 'same-origin',
-      },
-    });
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({
-      error: 'owner channel required',
-      code: 'owner-channel-required',
-    });
     s.dispose();
   });
 

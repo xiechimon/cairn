@@ -72,9 +72,9 @@ import type {
   NotificationRecord,
   NotificationsResponse,
   OAuthAuthorizeResponse,
+  OwnerPasswordState,
   PairedDevice,
   PairingCodeResponse,
-  PairingRequestView,
   PatchMachineBody,
   PatchMcpConnectorBody,
   PatchMemoryBody,
@@ -134,6 +134,7 @@ import {
   IN_PROGRESS_PHASES,
   isRegisteredMachine,
   NOTHING_TO_STOP,
+  OWNER_PASSWORD_SETTING_PATH,
   SKILL_ENTRY_FILE,
   tasksQuerySchema,
 } from '@cairn/shared';
@@ -951,26 +952,6 @@ export function useApproveMachineEnrollment(teamId: string | undefined) {
   });
 }
 
-export function applyOptimisticPairDecision(
-  queryClient: QueryClient,
-  id: string,
-): PairingRequestView[] | undefined {
-  const previous = queryClient.getQueryData<PairingRequestView[]>(['pairingRequests']);
-  queryClient.setQueryData<PairingRequestView[]>(['pairingRequests'], (current) =>
-    current?.filter((item) => item.id !== id),
-  );
-  return previous;
-}
-
-export function restoreOptimisticPairDecision(
-  queryClient: QueryClient,
-  previous: PairingRequestView[] | undefined,
-): void {
-  if (previous !== undefined) {
-    queryClient.setQueryData(['pairingRequests'], previous);
-  }
-}
-
 export function useRemoteMutations() {
   const queryClient = useQueryClient();
   return {
@@ -989,32 +970,19 @@ export function useRemoteMutations() {
       mutationFn: (id: string) => api.del<void>(`/api/remote/pairing/${encodeURIComponent(id)}`),
       onSuccess: () => queryClient.invalidateQueries({ queryKey: ['pairingGrants'] }),
     }),
-    decidePairRequest: useMutation({
-      meta: { action: '处理配对请求' },
-      mutationFn: ({ id, decision }: { id: string; decision: 'approve' | 'deny' }) =>
-        api.post<void>(`/api/remote/pairing-requests/${encodeURIComponent(id)}/${decision}`, {}),
-      onMutate: async ({ id }) => {
-        await queryClient.cancelQueries({ queryKey: ['pairingRequests'] });
-        return { previous: applyOptimisticPairDecision(queryClient, id) };
-      },
-      onError: (_error, _variables, context) => {
-        restoreOptimisticPairDecision(queryClient, context?.previous);
-      },
-      onSettled: () => {
-        void queryClient.invalidateQueries({ queryKey: ['pairingRequests'] });
-        void queryClient.invalidateQueries({ queryKey: ['remoteDevices'] });
-      },
+    setSignInPassword: useMutation({
+      meta: { action: '设置登录密码' },
+      mutationFn: (password: string) => api.put<void>(OWNER_PASSWORD_SETTING_PATH, { password }),
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ownerPasswordState'] }),
     }),
   };
 }
 
-export const usePairingRequests = (enabled: boolean) =>
+export const useOwnerPasswordState = (enabled: boolean) =>
   useQuery({
-    queryKey: ['pairingRequests'],
-    queryFn: () => api.get<PairingRequestView[]>('/api/remote/pairing-requests'),
+    queryKey: ['ownerPasswordState'],
+    queryFn: () => api.get<OwnerPasswordState>(OWNER_PASSWORD_SETTING_PATH),
     enabled,
-    retry: false,
-    refetchInterval: DEVICES_POLL_MS,
   });
 
 export const usePairingGrants = (enabled: boolean) =>

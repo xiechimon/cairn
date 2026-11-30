@@ -120,7 +120,6 @@ describe('cloud account routes and persistence', () => {
       code: grant.code,
       teamId: s.team.id,
       name: 'iPhone',
-      browserMarkHash: null,
     });
     expect(paired).not.toBeNull();
     const deviceHeaders = { authorization: `Bearer ${paired!.token}` };

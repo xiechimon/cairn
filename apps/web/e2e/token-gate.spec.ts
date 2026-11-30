@@ -126,38 +126,30 @@ test('a forged Tailscale-User-Login header does not open the board', async ({ pa
   await expect(page.locator('.token-gate')).toBeVisible();
 });
 
-for (const secondTab of ['is closed', 'stays open'] as const) {
-  test(`signing in leaves no pairing request pending when the tab that asked ${secondTab}`, async ({
-    context,
-    request,
-  }) => {
-    const openSignIn = async (path: string) => {
-      const page = await context.newPage();
-      const issued = page.waitForResponse((res) => res.url().endsWith('/api/remote/pair/request'));
-      await page.goto(`${authed.base}${path}`);
-      return { page, id: ((await (await issued).json()) as { id: string }).id };
-    };
-    const first = await openSignIn('/app');
-    const second = await openSignIn('/tray');
-    const pendingFromThisBrowser = async () => {
-      const res = await request.get(`${authed.base}/api/remote/pairing-requests`, {
-        headers: { authorization: `Bearer ${GATE_TOKEN}` },
-      });
-      const pending = (await res.json()) as { id: string }[];
-      return [first.id, second.id].filter((id) => pending.some((entry) => entry.id === id));
-    };
-    expect(await pendingFromThisBrowser()).toEqual([second.id]);
-    if (secondTab === 'is closed') await second.page.close();
+test('auth on: a new browser signs in with the server password, with no other device involved', async ({
+  page,
+  request,
+}) => {
+  await page.goto(`${authed.base}/app`);
+  await expect(page.locator('.token-gate')).toBeVisible();
+  await expect(page.getByTestId('password-not-set')).toBeVisible();
+  await expect(page.getByTestId('password-input')).toHaveCount(0);
 
-    await first.page.getByTestId('owner-token-toggle').click();
-    await first.page.getByTestId('owner-token-input').fill(GATE_TOKEN);
-    await first.page.getByTestId('owner-token-submit').click();
-    await expect(first.page.locator('.token-gate')).toHaveCount(0);
-
-    await expect.poll(pendingFromThisBrowser).toEqual([]);
-    await expect(first.page.getByTestId('pairing-request-banner')).toHaveCount(0);
-    if (secondTab === 'stays open') {
-      await expect(second.page.locator('.token-gate')).toHaveCount(0);
-    }
+  const set = await request.put(`${authed.base}/api/remote/sign-in-password`, {
+    headers: { authorization: `Bearer ${GATE_TOKEN}` },
+    data: { password: 'e2e sign-in password' },
   });
-}
+  expect(set.status()).toBe(204);
+
+  await page.reload();
+  await expect(page.locator('.token-gate')).toBeVisible();
+  await expect(page.getByText(/access token|approve/i)).toHaveCount(0);
+  await page.getByTestId('password-input').fill('not the password');
+  await page.getByTestId('password-submit').click();
+  await expect(page.getByTestId('password-error')).toHaveText('密码不对，请重试。');
+
+  await page.getByTestId('password-input').fill('e2e sign-in password');
+  await page.getByTestId('password-submit').click();
+  await expect(page.locator('.token-gate')).toHaveCount(0);
+  await expect(page.locator('.board-sidebar, [data-testid="first-run-setup"]')).toBeVisible();
+});

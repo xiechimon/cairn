@@ -1,6 +1,5 @@
 import { isIP } from 'node:net';
 import { TLSSocket } from 'node:tls';
-import type { PairRequestSource } from '@cairn/shared';
 import type { Http2Bindings, HttpBindings } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import type { Context } from 'hono';
@@ -101,10 +100,6 @@ export function isDirectLoopbackPeer(c: Context): boolean {
   );
 }
 
-const TAILSCALE_PEER = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2}$/;
-const LAN_PEER =
-  /^(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|f[cd][0-9a-f]*:|fe80:)/i;
-
 function parseIpCandidate(raw: string): string | null {
   let value = raw.trim();
   if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
@@ -182,26 +177,14 @@ function extractProxiedClientIp(c: Context, trustedProxies?: ReadonlySet<string>
   return null;
 }
 
-export function pairRequestPeerOf(
-  c: Context,
-  trustedProxies?: ReadonlySet<string>,
-): { source: PairRequestSource; peer: string } {
-  const tailnetIdentity = tailnetIdentityOf(c);
+export function requestPeerOf(c: Context, trustedProxies?: ReadonlySet<string>): string {
   const address = peerAddressOf(c);
-  const peer = tailnetIdentity?.login ?? address ?? 'unknown';
-  if (tailnetOriginOf(c) !== null) return { source: 'tailnet', peer };
-  if (address === undefined) return { source: 'unknown', peer };
+  const peer = tailnetIdentityOf(c)?.login ?? address ?? 'unknown';
+  if (tailnetOriginOf(c) !== null || address === undefined) return peer;
   if (isTrustedProxyPeer(c, trustedProxies) && hasProxyForwardingHeaders(c)) {
-    const clientIp = extractProxiedClientIp(c, trustedProxies);
-    if (clientIp === null) return { source: 'public', peer: `proxied:${address}` };
-    if (TAILSCALE_PEER.test(clientIp)) return { source: 'tailnet', peer: clientIp };
-    if (LAN_PEER.test(clientIp)) return { source: 'lan', peer: clientIp };
-    return { source: 'public', peer: clientIp };
+    return extractProxiedClientIp(c, trustedProxies) ?? `proxied:${address}`;
   }
-  if (isLoopbackAddress(address)) return { source: 'loopback', peer };
-  if (TAILSCALE_PEER.test(address)) return { source: 'tailnet', peer };
-  if (LAN_PEER.test(address)) return { source: 'lan', peer };
-  return { source: 'public', peer };
+  return peer;
 }
 
 export function forwardedHostFor(

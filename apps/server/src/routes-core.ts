@@ -5,6 +5,11 @@ import {
   type ClerkAuthConfigResponse,
   dailyUsageQuerySchema,
   isBrowserAuthExempt,
+  OWNER_PASSWORD_PATH,
+  OWNER_PASSWORD_SETTING_PATH,
+  type OwnerPasswordState,
+  ownerPasswordSetBodySchema,
+  ownerPasswordSignInBodySchema,
   patchRoutingRuleBodySchema,
   patchUserBodySchema,
   patchWorkPolicyBodySchema,
@@ -15,22 +20,29 @@ import {
   streamConversationsBodySchema,
   type TeamMember,
 } from '@cairn/shared';
-import { eq, gt } from 'drizzle-orm';
+import {
+  hasOwnerPassword,
+  verifyOwnerPassword,
+  writeOwnerPassword,
+} from '@cairn/shared/owner-password';
+import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
-import { browserSession, pairedDevice, team, user } from './db/schema.js';
+import { team, user } from './db/schema.js';
 import { toTeamRecord } from './db/seed.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError, parseWith } from './lib/errors.js';
 import { nowMs } from './lib/ids.js';
-import { requestOrigin } from './lib/request-origin.js';
+import { requestOrigin, requestPeerOf } from './lib/request-origin.js';
 import { openSseStream } from './lib/sse-headers.js';
 import {
   isOpenRemotePath,
+  isOwnerCaller,
   matchesAuthToken,
   pairedDeviceIdOf,
+  requireOwnerCaller,
   sameOriginPageWrite,
 } from './lib/token-auth.js';
 import { t } from './lib/ui.js';
@@ -43,9 +55,7 @@ import {
 import { readBackupHealth } from './services/backup-status.js';
 import {
   AUTH_COOKIE,
-  browserMarkHashOf,
   clearAuthCookie,
-  forgetBrowserSignIn,
   issueBrowserSession,
   requestIsSecure,
   resolveBrowserSession,
@@ -66,6 +76,7 @@ import {
   markNotificationRead,
   markNotificationUnread,
 } from './services/notifications.js';
+import { createPasswordAttempts } from './services/owner-password.js';
 import { pairedDeviceExists, pairedDeviceIdOfToken } from './services/paired-devices.js';
 import { releaseQuotaWaitsForModelSwitch } from './services/quota-wait.js';
 import { routingRuleIssues } from './services/routing-rule-issues.js';
@@ -101,38 +112,6 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
   const streamSessions = streamSessionsOf(ctx);
   app.get('/api/auth/session', (c) => c.body(null, 204));
 
-  app.post('/api/auth/session', (c) => {
-    c.header('cache-control', 'no-store');
-    if (ctx.authToken === null) return c.body(null, 204);
-    const match = /^Bearer\s+(.+)$/i.exec(c.req.header('authorization') ?? '');
-    const provided = match?.[1] ?? null;
-    if (provided === null) {
-      return c.json({ error: 'access token required' }, 403);
-    }
-    if (matchesAuthToken(ctx.authToken, provided)) {
-      const session = issueBrowserSession(ctx.db, 'owner', null, browserMarkHashOf(c));
-      setAuthCookie(
-        c,
-        session.token,
-        requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies),
-        session.expiresAt,
-      );
-      return c.body(null, 204);
-    }
-    const deviceId = pairedDeviceIdOfToken(ctx.db, provided);
-    if (deviceId !== null) {
-      const session = issueBrowserSession(ctx.db, 'device', deviceId, browserMarkHashOf(c));
-      setAuthCookie(
-        c,
-        session.token,
-        requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies),
-        session.expiresAt,
-      );
-      return c.body(null, 204);
-    }
-    return c.json({ error: 'access token required' }, 403);
-  });
-
   app.use('/api/*', async (c, next) => {
     if (
       !getCookie(c, SESSION_COOKIE) &&
@@ -157,14 +136,7 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
       return c.json({ error: refusal.error }, refusal.status);
     }
     ctx.logger?.info({ outcome: verdict.kind, status: 200 }, 'access exchange');
-    const session = issueBrowserSession(
-      ctx.db,
-      'external',
-      null,
-      browserMarkHashOf(c),
-      undefined,
-      verdict.expiresAt,
-    );
+    const session = issueBrowserSession(ctx.db, 'external', null, undefined, verdict.expiresAt);
     setAuthCookie(
       c,
       session.token,
@@ -215,16 +187,68 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
         authenticated = true;
       }
     }
+    return c.json({ ...base, authenticated, passwordSet: hasOwnerPassword(ctx.homeDir) });
+  });
+
+  const passwordAttempts = createPasswordAttempts();
+
+  app.post(OWNER_PASSWORD_PATH, async (c) => {
+    if (ctx.authToken === null) return c.json({ error: 'sign-in is off on this server' }, 409);
+    const body = parseWith(ownerPasswordSignInBodySchema, await jsonBody(c), 'body');
+    if (!hasOwnerPassword(ctx.homeDir)) {
+      return c.json({ error: 'no sign-in password is set', code: 'password-not-set' }, 409);
+    }
+    const peer = requestPeerOf(c, ctx.trustedProxies);
     const now = nowMs();
-    const hasActiveApprover =
-      ctx.authToken === null ||
-      ctx.db
-        .select({ id: browserSession.id })
-        .from(browserSession)
-        .where(gt(browserSession.expiresAt, now))
-        .get() !== undefined ||
-      ctx.db.select({ id: pairedDevice.id }).from(pairedDevice).get() !== undefined;
-    return c.json({ ...base, authenticated, hasActiveApprover });
+    if (passwordAttempts.blocked(peer, now)) {
+      return c.json({ error: 'too many attempts; wait and retry', code: 'rate-limited' }, 429);
+    }
+    if (!verifyOwnerPassword(ctx.homeDir, body.password)) {
+      passwordAttempts.fail(peer, now);
+      ctx.logger?.info({ outcome: 'wrong-password', status: 401 }, 'password sign-in');
+      return c.json({ error: 'wrong password', code: 'wrong-password' }, 401);
+    }
+    passwordAttempts.clear(peer);
+    ctx.logger?.info({ outcome: 'owner', status: 204 }, 'password sign-in');
+    const session = issueBrowserSession(ctx.db, 'external', null);
+    setAuthCookie(
+      c,
+      session.token,
+      requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies),
+      session.expiresAt,
+    );
+    return c.body(null, 204);
+  });
+
+  app.get(OWNER_PASSWORD_SETTING_PATH, (c) => {
+    c.header('cache-control', 'no-store');
+    const state: OwnerPasswordState = {
+      available: ctx.authToken !== null && isOwnerCaller(c, ctx.authToken),
+      set: hasOwnerPassword(ctx.homeDir),
+    };
+    return c.json(state);
+  });
+
+  app.put(OWNER_PASSWORD_SETTING_PATH, async (c) => {
+    c.header('cache-control', 'no-store');
+    if (ctx.authToken === null) return c.json({ error: 'sign-in is off on this server' }, 409);
+    requireOwnerCaller(c, ctx.authToken);
+    const body = parseWith(ownerPasswordSetBodySchema, await jsonBody(c), 'body');
+    const cookie = getCookie(c, AUTH_COOKIE);
+    const callerHasExternalSession =
+      cookie !== undefined && resolveBrowserSession(ctx.db, cookie)?.kind === 'external';
+    writeOwnerPassword(ctx.homeDir, body.password);
+    revokeAllExternalBrowserSessions(ctx.db);
+    if (callerHasExternalSession) {
+      const session = issueBrowserSession(ctx.db, 'external', null);
+      setAuthCookie(
+        c,
+        session.token,
+        requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies),
+        session.expiresAt,
+      );
+    }
+    return c.body(null, 204);
   });
 
   app.post('/api/auth/clerk', async (c) => {
@@ -249,7 +273,7 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
       return c.json({ error: refusal.error }, refusal.status);
     }
     ctx.logger?.info({ outcome: verdict.kind, status: 200 }, 'clerk auth exchange');
-    const session = issueBrowserSession(ctx.db, 'external', null, browserMarkHashOf(c));
+    const session = issueBrowserSession(ctx.db, 'external', null);
     setAuthCookie(
       c,
       session.token,
@@ -270,7 +294,6 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
     }
     const token = getCookie(c, AUTH_COOKIE);
     if (token !== undefined && token !== '') revokeBrowserSession(ctx.db, token);
-    forgetBrowserSignIn(ctx.db, browserMarkHashOf(c));
     if (c.req.query('all') === '1' && c.get('ownerIdentity') !== undefined) {
       revokeAllExternalBrowserSessions(ctx.db);
     }

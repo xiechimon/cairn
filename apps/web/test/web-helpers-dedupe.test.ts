@@ -11,7 +11,6 @@ function readWeb(relPath: string): string {
 describe('web helper deduplication guards', () => {
   test('interval clock hooks reuse hooks/use-interval-now.ts', () => {
     for (const rel of [
-      'overlay/token-gate.tsx',
       'chief/memory-edit-composer.tsx',
       'chief/takeover-card.tsx',
     ]) {

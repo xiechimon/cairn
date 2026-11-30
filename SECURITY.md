@@ -25,7 +25,7 @@ You will get an acknowledgement within 7 days. Once the issue is confirmed, a fi
 
 Cairn runs AI agents that execute code on machines you register. By design an agent step can run shell commands, use the git and GitHub credentials given to it, and read the team secrets it is allowed to fetch. Reports are most useful when they cross a boundary Cairn claims to enforce, for example:
 
-- reaching protected `/api/*` without a valid access token, paired-device token, authorized owner identity on the private tailnet listener or an owner-uid loopback browser, or with a revoked API key;
+- reaching protected `/api/*` without a valid access token, paired-device token, server sign-in password session, authorized owner identity on the private tailnet listener or an owner-uid loopback browser, or with a revoked API key;
 - one team reading or changing another team's data, secrets or machines;
 - a merge landing without the human gates (plan and diff approval, AI review verdict) it was configured to pass;
 - secrets leaving encrypted storage other than through a recorded, permitted fetch.
@@ -38,7 +38,7 @@ Requests whose `X-Forwarded-For` is one of the serving node's own Tailscale addr
 
 An untagged node's own user login takes priority. If unavailable, or if the server is tagged, only the explicit socket-scoped allowlist applies. Missing identity, other users and tagged sources still need a token. The sidecar strips client-supplied identity headers and withholds identity for sharees. System Serve must rewrite identity headers and connect directly to the private socket.
 
-Ambient identity on unsafe methods requires same-origin fetch metadata or an Origin matching the tailnet origin. Valid Bearer credentials are exempt from this ambient CSRF check and retain their original authority: paired-device tokens cannot perform owner-only operations. WebSocket origin and subprotocol checks remain unchanged. Token/login-link and revocable QR pairing remain fallback authentication; a fresh home opens no tailnet listener.
+Ambient identity on unsafe methods requires same-origin fetch metadata or an Origin matching the tailnet origin. Valid Bearer credentials are exempt from this ambient CSRF check and retain their original authority: paired-device tokens cannot perform owner-only operations. WebSocket origin and subprotocol checks remain unchanged. The server sign-in password and revocable QR pairing remain fallback authentication; a fresh home opens no tailnet listener.
 
 See [deployment instructions](docs/deploy/tailscale-mobile.md). Repointing a live Serve target is an operator action after merge, not an implementation step.
 

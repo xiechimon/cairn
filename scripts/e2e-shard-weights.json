@@ -214,7 +214,6 @@
   "thread-route-override.spec.ts": 1400,
   "title-band-clicks.spec.ts": 8556,
   "token-gate-enroll-poll.spec.ts": 7200,
-  "token-gate-pair-request.spec.ts": 12500,
   "token-gate-tailnet-owner.spec.ts": 5000,
   "token-gate.spec.ts": 2527,
   "transcript-history-paging.spec.ts": 2460,

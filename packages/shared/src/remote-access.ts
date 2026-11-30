@@ -6,10 +6,10 @@ export const PAIRING_CODE_TTL_MS = 300_000;
 export const PAIRING_CODE_CAP = 20;
 export const PAIRED_DEVICE_CAP = 50;
 export const DEVICE_NAME_MAX_CHARS = 80;
-export const PAIRING_REQUEST_CLAIM_GRACE_MS = 120_000;
-export const PAIRING_REQUEST_CAP = 20;
-export const PAIRING_REQUEST_RATE_CAP = 20;
-export const PAIRING_REQUEST_RATE_WINDOW_MS = 600_000;
+export const OWNER_PASSWORD_MIN_CHARS = 8;
+export const OWNER_PASSWORD_MAX_CHARS = 256;
+export const OWNER_PASSWORD_PATH = '/api/auth/password';
+export const OWNER_PASSWORD_SETTING_PATH = '/api/remote/sign-in-password';
 export const PAIR_FRAGMENT_KEY = 'pair';
 export const PAIR_FRAGMENT_ENVIRONMENT_KEY = 'env';
 export const DEVICE_TOKEN_PREFIX = 'cairn_dev_';
@@ -22,9 +22,7 @@ export function isOpenRemotePath(pathname: string): boolean {
   return (
     pathname === '/api/remote/descriptor' ||
     pathname === LOCAL_PROOF_PATH ||
-    pathname === '/api/remote/pair' ||
-    pathname === '/api/remote/pair/request' ||
-    pathname === '/api/remote/pair/claim'
+    pathname === '/api/remote/pair'
   );
 }
 
@@ -41,6 +39,7 @@ export function isBrowserAuthExempt(pathname: string): boolean {
     pathname === '/api/auth/access' ||
     pathname === '/api/auth/clerk/config' ||
     pathname === '/api/auth/clerk' ||
+    pathname === OWNER_PASSWORD_PATH ||
     isOpenRemotePath(pathname)
   );
 }
@@ -50,9 +49,24 @@ export const clerkAuthConfigResponseSchema = z.object({
   publishableKey: z.string().min(1).nullable(),
   issuer: z.string().url().nullable(),
   authenticated: z.boolean().optional(),
-  hasActiveApprover: z.boolean().optional(),
+  passwordSet: z.boolean().optional(),
 });
 export type ClerkAuthConfigResponse = z.infer<typeof clerkAuthConfigResponseSchema>;
+
+export const ownerPasswordSignInBodySchema = z
+  .object({ password: z.string().min(1).max(OWNER_PASSWORD_MAX_CHARS) })
+  .strict();
+export type OwnerPasswordSignInBody = z.infer<typeof ownerPasswordSignInBodySchema>;
+
+export const ownerPasswordSetBodySchema = z
+  .object({ password: z.string().min(OWNER_PASSWORD_MIN_CHARS).max(OWNER_PASSWORD_MAX_CHARS) })
+  .strict();
+export type OwnerPasswordSetBody = z.infer<typeof ownerPasswordSetBodySchema>;
+
+export interface OwnerPasswordState {
+  available: boolean;
+  set: boolean;
+}
 
 export const remoteDescriptorSchema = z
   .object({
@@ -282,57 +296,6 @@ export const pairResponseSchema = z.object({
   environmentId: z.string().min(1),
 });
 export type PairResponse = z.infer<typeof pairResponseSchema>;
-
-export const pairRequestSourceSchema = z.enum(['loopback', 'lan', 'tailnet', 'public', 'unknown']);
-export type PairRequestSource = z.infer<typeof pairRequestSourceSchema>;
-
-export const pairRequestBodySchema = z
-  .object({
-    name: deviceNameSchema,
-    detail: z.string().trim().min(1).max(120).optional(),
-  })
-  .strict();
-export type PairRequestBody = z.infer<typeof pairRequestBodySchema>;
-
-export const pairRequestResponseSchema = z.object({
-  id: recordId,
-  secret: z.string().min(1),
-  code: z.string().min(1),
-  expiresAt: epochMs,
-});
-export type PairRequestResponse = z.infer<typeof pairRequestResponseSchema>;
-
-export const pairClaimBodySchema = z
-  .object({
-    id: z.string().min(1).max(128),
-    secret: z.string().min(1).max(256),
-  })
-  .strict();
-export type PairClaimBody = z.infer<typeof pairClaimBodySchema>;
-
-export const pairClaimResponseSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('pending') }),
-  z.object({
-    status: z.literal('approved'),
-    token: z.string().min(1),
-    deviceId: recordId,
-    environmentId: z.string().min(1),
-  }),
-  z.object({ status: z.literal('denied') }),
-  z.object({ status: z.literal('expired') }),
-]);
-export type PairClaimResponse = z.infer<typeof pairClaimResponseSchema>;
-
-export const pairingRequestViewSchema = z.object({
-  id: recordId,
-  code: z.string(),
-  name: z.string(),
-  detail: z.string().nullable(),
-  source: pairRequestSourceSchema,
-  createdAt: epochMs,
-  expiresAt: epochMs,
-});
-export type PairingRequestView = z.infer<typeof pairingRequestViewSchema>;
 
 export const pairedDeviceSchema = z.object({
   id: recordId,

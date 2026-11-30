@@ -64,7 +64,7 @@ export function parsePackagedJourneyArgs(argv, cwd = process.cwd()) {
   };
 }
 
-const PAIRING_SETTLE_TIMEOUT_MS = 10_000;
+const REMOTE_PASSWORD = 'packaged-journey-password';
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..');
 
 function freePort() {
@@ -117,7 +117,13 @@ async function startRemoteServer(evidenceDir, webDir) {
   child.stderr.pipe(out);
   const url = `http://127.0.0.1:${port}`;
   await waitForRemote(url, child, logPath);
-  return { child, token, url };
+  const set = await fetch(`${url}/api/remote/sign-in-password`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ password: REMOTE_PASSWORD }),
+  });
+  assert.equal(set.status, 204, 'the remote server did not accept a sign-in password');
+  return { child, url };
 }
 
 function seedRemoteConnection(userData, url) {
@@ -191,36 +197,14 @@ async function captureFailure(window, evidenceDir, mode, logs, userData) {
   copyServerLogs(userData, evidenceDir);
 }
 
-async function signInToRemote(window, token) {
-  await window.getByTestId('pair-request-code').waitFor({ timeout: 30_000 });
-  await window.getByTestId('owner-token-toggle').click();
-  await window.getByTestId('owner-token-input').fill(token);
-  await window.getByTestId('owner-token-submit').click();
-  await window.getByTestId('owner-token-input').waitFor({ state: 'detached', timeout: 30_000 });
+async function signInToRemote(window) {
+  await window.getByTestId('password-input').fill(REMOTE_PASSWORD);
+  await window.getByTestId('password-submit').click();
+  await window.getByTestId('password-input').waitFor({ state: 'detached', timeout: 30_000 });
   await window
     .locator('[data-testid="home-c"], [data-testid="first-run-setup"]')
     .first()
     .waitFor({ timeout: 30_000 });
-  await assertNoPairingRequestLeft(window);
-}
-
-async function assertNoPairingRequestLeft(window) {
-  const read = () =>
-    window.evaluate(async () => {
-      const response = await fetch('/api/remote/pairing-requests');
-      return { status: response.status, requests: await response.json() };
-    });
-  const deadline = Date.now() + PAIRING_SETTLE_TIMEOUT_MS;
-  let pending = await read();
-  while (pending.requests.length > 0 && Date.now() < deadline) {
-    await window.waitForTimeout(250);
-    pending = await read();
-  }
-  assert.equal(pending.status, 200, 'the signed-in app cannot read pairing requests');
-  assert.deepEqual(pending.requests, [], 'signing in left a pairing request waiting for approval');
-  await window
-    .getByTestId('pairing-request-banner')
-    .waitFor({ state: 'detached', timeout: PAIRING_SETTLE_TIMEOUT_MS });
 }
 
 function disposableCopy(appRoot) {
@@ -322,7 +306,7 @@ async function main(argv) {
         const { origin } = new URL(running.window.url());
         if (remote !== null) {
           assert.equal(origin, remote.url, 'the app did not connect to the remote server');
-          await signInToRemote(running.window, remote.token);
+          await signInToRemote(running.window);
         }
         await walk({ window: running.window, mode, evidenceDir });
         console.log(`[packaged-journey] ${id} passed in ${mode} against ${origin}`);

@@ -95,7 +95,7 @@ describe('cairn token (print)', () => {
     expect(out).toContain(token);
     expect(out).not.toContain('#token=');
     expect(out).not.toContain('Login link:');
-    expect(out).toContain('pairing code');
+    expect(out).toContain('cairn password');
   });
 
   test('failure mode 4: neither -> guidance, exit 0', () => {

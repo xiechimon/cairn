@@ -629,7 +629,7 @@ Reach:
 - Web routes: none
 - Settings: `设置` (Settings) › `安全` (Security) › `远程访问` (Remote access)
 - Keyboard shortcuts in its code: none
-- Test ids in its code: `clerk-account-card`, `clerk-signout-btn`, `pair-new-device`, `pair-request`, `pairing-blocked`, `pairing-route-select`, `remote-access-switch`, `remote-routes-empty`, `remote-routes-error`, `remote-routes-retry`, `tailnet-login`
+- Test ids in its code: `clerk-account-card`, `clerk-signout-btn`, `pair-new-device`, `pairing-blocked`, `pairing-route-select`, `remote-access-switch`, `remote-routes-empty`, `remote-routes-error`, `remote-routes-retry`, `sign-in-password-input`, `sign-in-password-open`, `sign-in-password-row`, `sign-in-password-save`, `tailnet-login`
 - Research: [docs/research/remote-access-tsnet.md](../../../docs/research/remote-access-tsnet.md), [docs/research/seamless-device-auth-2026-11-08.md](../../../docs/research/seamless-device-auth-2026-11-08.md) (not on main)
 - Frontend design: **gap**: the remote access page, route list and pairing flow have no design
 - Backend design: [docs/research/remote-access-tsnet.md](../../../docs/research/remote-access-tsnet.md)
@@ -666,7 +666,7 @@ Reach:
 
 - Web routes: none
 - Keyboard shortcuts in its code: none
-- Test ids in its code: `clerk-auth-error`, `clerk-auth-not-allowed`, `clerk-auth-status`, `clerk-fallback-toggle`, `clerk-sign-in-gate`, `denied`, `desktop-host-switch-local`, `expired`, `owner-token-error`, `owner-token-input`, `owner-token-submit`, `owner-token-toggle`, `pair-request-code`, `pair-request-denied`, `pair-request-expired`, `pair-request-retry`, `pair-request-unavailable`
+- Test ids in its code: `clerk-auth-error`, `clerk-auth-not-allowed`, `clerk-auth-status`, `clerk-password-toggle`, `clerk-sign-in-gate`, `desktop-host-switch-local`, `password-error`, `password-input`, `password-not-set`, `password-sign-in-gate`, `password-submit`
 - Research: [docs/research/seamless-device-auth-2026-11-08.md](../../../docs/research/seamless-device-auth-2026-11-08.md) (not on main)
 - Frontend design: **gap**: the sign-in gate and the signed-in-by-tailnet state have no design
 - Backend design: [docs/research/seamless-device-auth-2026-11-08.md](../../../docs/research/seamless-device-auth-2026-11-08.md) (not on main), [docs/design/pairing-gate-close.md](../../../docs/design/pairing-gate-close.md)

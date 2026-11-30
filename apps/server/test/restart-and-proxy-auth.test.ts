@@ -6,9 +6,10 @@ import {
   DEVICE_TOKEN_PREFIX,
   LOCAL_PROOF_PATH,
   LOCAL_PROOF_PREFIX,
-  type PairClaimResponse,
-  type PairingRequestView,
+  OWNER_PASSWORD_PATH,
+  type PairResponse,
 } from '@cairn/shared';
+import { writeOwnerPassword } from '@cairn/shared/owner-password';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
@@ -36,10 +37,7 @@ function call(
   options: { headers?: Record<string, string>; body?: unknown; peer?: string } = {},
 ): Promise<Response> {
   const openPair =
-    method === 'POST' &&
-    (path === '/api/remote/pair' ||
-      path === '/api/remote/pair/request' ||
-      path === '/api/remote/pair/claim');
+    method === 'POST' && (path === '/api/remote/pair' || path === OWNER_PASSWORD_PATH);
   return Promise.resolve(
     s.app.request(
       path,
@@ -66,6 +64,8 @@ function authCookieOf(res: Response): string {
   return pair;
 }
 
+const PASSWORD = 'correct horse battery';
+
 describe('session persistence across server restart', () => {
   test('paired device cookie and bearer token survive full server restart against same SQLite DB', async () => {
     const dir = tempDir();
@@ -73,33 +73,18 @@ describe('session persistence across server restart', () => {
 
     const firstHandle = openDbWithHandle(dbPath);
     const first = bootServer({ db: firstHandle.db, authToken: OWNER });
-    const reqRes = await call(first, 'POST', '/api/remote/pair/request', {
-      body: { name: 'macOS', detail: 'Chrome 156' },
+    const grantRes = await call(first, 'POST', '/api/remote/pairing', { headers: ownerHeaders });
+    expect(grantRes.status).toBe(201);
+    const { code } = (await grantRes.json()) as { code: string };
+
+    const pairRes = await call(first, 'POST', '/api/remote/pair', {
+      body: { code, name: 'macOS' },
       peer: '100.64.0.21',
     });
-    expect(reqRes.status).toBe(201);
-    const created = (await reqRes.json()) as { id: string; secret: string };
-
-    const approveRes = await call(
-      first,
-      'POST',
-      `/api/remote/pairing-requests/${created.id}/approve`,
-      {
-        headers: ownerHeaders,
-      },
-    );
-    expect(approveRes.status).toBe(200);
-
-    const claimRes = await call(first, 'POST', '/api/remote/pair/claim', {
-      body: { id: created.id, secret: created.secret },
-      peer: '100.64.0.21',
-    });
-    expect(claimRes.status).toBe(200);
-    const cookie = authCookieOf(claimRes);
-    const claimed = (await claimRes.json()) as PairClaimResponse;
-    expect(claimed.status).toBe('approved');
-    if (claimed.status !== 'approved') return;
-    expect(claimed.token.startsWith(DEVICE_TOKEN_PREFIX)).toBe(true);
+    expect(pairRes.status).toBe(201);
+    const cookie = authCookieOf(pairRes);
+    const paired = (await pairRes.json()) as PairResponse;
+    expect(paired.token.startsWith(DEVICE_TOKEN_PREFIX)).toBe(true);
 
     first.dispose();
     firstHandle.close();
@@ -123,7 +108,7 @@ describe('session persistence across server restart', () => {
       expect(ticketRes.status).toBe(200);
 
       const bearerRes = await call(second, 'GET', '/api/teams', {
-        headers: { authorization: `Bearer ${claimed.token}` },
+        headers: { authorization: `Bearer ${paired.token}` },
       });
       expect(bearerRes.status).toBe(200);
     } finally {
@@ -133,9 +118,10 @@ describe('session persistence across server restart', () => {
   });
 });
 
-describe('reverse proxy origin and peer classification', () => {
-  test('loopback reverse proxy rewriting Host to 127.0.0.1:8787 with X-Forwarded-Host allows pairing and never labels request as local', async () => {
+describe('reverse proxy origin', () => {
+  test('a loopback reverse proxy rewriting Host with X-Forwarded-Host signs in with a Secure cookie', async () => {
     const s = bootServer({ authToken: OWNER });
+    writeOwnerPassword(s.ctx.homeDir, PASSWORD);
     const proxyHeaders = {
       host: '127.0.0.1:8787',
       'x-forwarded-host': 'app.instabox.example',
@@ -145,78 +131,20 @@ describe('reverse proxy origin and peer classification', () => {
       'sec-fetch-site': 'same-origin',
     };
 
-    const reqRes = await call(s, 'POST', '/api/remote/pair/request', {
+    const signIn = await call(s, 'POST', OWNER_PASSWORD_PATH, {
       headers: proxyHeaders,
-      body: { name: 'Browser', detail: 'Chrome 158' },
+      body: { password: PASSWORD },
       peer: '127.0.0.1',
     });
-    expect(reqRes.status).toBe(201);
-    const created = (await reqRes.json()) as { id: string; secret: string };
-
-    const listRes = await call(s, 'GET', '/api/remote/pairing-requests', { headers: ownerHeaders });
-    const rows = (await listRes.json()) as PairingRequestView[];
-    const row = rows.find((item) => item.id === created.id);
-    expect(row?.source).toBe('public');
-
-    const approveRes = await call(s, 'POST', `/api/remote/pairing-requests/${created.id}/approve`, {
-      headers: ownerHeaders,
-    });
-    expect(approveRes.status).toBe(200);
-
-    const claimRes = await call(s, 'POST', '/api/remote/pair/claim', {
-      headers: proxyHeaders,
-      body: { id: created.id, secret: created.secret },
-      peer: '127.0.0.1',
-    });
-    expect(claimRes.status).toBe(200);
-    expect(claimRes.headers.get('set-cookie')).toContain('; Secure');
-    const cookie = authCookieOf(claimRes);
+    expect(signIn.status).toBe(204);
+    expect(signIn.headers.get('set-cookie')).toContain('; Secure');
+    const cookie = authCookieOf(signIn);
 
     const sessionRes = await call(s, 'GET', '/api/auth/session', {
       headers: { ...proxyHeaders, [BROWSER_AUTH_HEADER]: '1', cookie },
       peer: '127.0.0.1',
     });
     expect(sessionRes.status).toBe(204);
-  });
-
-  test('proxied loopback requests without X-Forwarded-For or with spoofed 127.0.0.1 are never labeled loopback', async () => {
-    const s = bootServer({ authToken: OWNER });
-    const cases: Array<Record<string, string>> = [
-      {
-        host: '127.0.0.1:8787',
-        'x-forwarded-host': 'app.instabox.example',
-        'x-forwarded-proto': 'https',
-        origin: 'https://app.instabox.example',
-      },
-      {
-        host: '127.0.0.1:8787',
-        'x-forwarded-host': 'app.instabox.example',
-        'x-forwarded-proto': 'https',
-        'x-forwarded-for': '127.0.0.1, 203.0.113.55',
-        origin: 'https://app.instabox.example',
-      },
-      {
-        host: '127.0.0.1:8787',
-        'x-forwarded-host': 'app.instabox.example',
-        'x-forwarded-proto': 'https',
-        'x-forwarded-for': '127.0.0.1',
-        origin: 'https://app.instabox.example',
-      },
-    ];
-    for (const headers of cases) {
-      const reqRes = await call(s, 'POST', '/api/remote/pair/request', {
-        headers,
-        body: { name: 'Browser' },
-        peer: '127.0.0.1',
-      });
-      expect(reqRes.status).toBe(201);
-      const { id } = (await reqRes.json()) as { id: string };
-      const listRes = await call(s, 'GET', '/api/remote/pairing-requests', {
-        headers: ownerHeaders,
-      });
-      const rows = (await listRes.json()) as PairingRequestView[];
-      expect(rows.find((row) => row.id === id)?.source).toBe('public');
-    }
   });
 
   test('forwarded host is accepted from a configured trusted proxy and rejected from an untrusted peer', async () => {
@@ -226,28 +154,23 @@ describe('reverse proxy origin and peer classification', () => {
       authToken: OWNER,
       trustedProxies: new Set([trustedProxy]),
     });
+    writeOwnerPassword(s.ctx.homeDir, PASSWORD);
 
-    const trustedHeaders = {
-      host: '127.0.0.1:8787',
-      'x-forwarded-host': 'box.example.com',
-      'x-forwarded-proto': 'https',
-      'x-forwarded-for': '198.51.100.7',
-      origin: 'https://box.example.com',
-      'sec-fetch-site': 'same-origin',
-    };
-
-    const allowed = await call(s, 'POST', '/api/remote/pair/request', {
-      headers: trustedHeaders,
-      body: { name: 'Browser' },
+    const allowed = await call(s, 'POST', OWNER_PASSWORD_PATH, {
+      headers: {
+        host: '127.0.0.1:8787',
+        'x-forwarded-host': 'box.example.com',
+        'x-forwarded-proto': 'https',
+        'x-forwarded-for': '198.51.100.7',
+        origin: 'https://box.example.com',
+        'sec-fetch-site': 'same-origin',
+      },
+      body: { password: PASSWORD },
       peer: trustedProxy,
     });
-    expect(allowed.status).toBe(201);
-    const { id } = (await allowed.json()) as { id: string };
-    const listRes = await call(s, 'GET', '/api/remote/pairing-requests', { headers: ownerHeaders });
-    const rows = (await listRes.json()) as PairingRequestView[];
-    expect(rows.find((row) => row.id === id)?.source).toBe('public');
+    expect(allowed.status).toBe(204);
 
-    const spoofed = await call(s, 'POST', '/api/remote/pair/request', {
+    const spoofed = await call(s, 'POST', OWNER_PASSWORD_PATH, {
       headers: {
         host: '127.0.0.1:8787',
         'x-forwarded-host': 'evil.example',
@@ -256,16 +179,17 @@ describe('reverse proxy origin and peer classification', () => {
         origin: 'https://evil.example',
         'sec-fetch-site': 'same-origin',
       },
-      body: { name: 'Browser' },
+      body: { password: PASSWORD },
       peer: untrustedPeer,
     });
     expect(spoofed.status).toBe(403);
   });
 
-  test('ignores spoofed X-Forwarded-Host when Host is non-loopback and aborts X-Forwarded-For scan at non-IP or header boundary', async () => {
+  test('ignores a spoofed X-Forwarded-Host when Host is not loopback', async () => {
     const s = bootServer({ authToken: OWNER });
+    writeOwnerPassword(s.ctx.homeDir, PASSWORD);
 
-    const nonLoopbackHostOverride = await call(s, 'POST', '/api/remote/pair/request', {
+    const nonLoopbackHostOverride = await call(s, 'POST', OWNER_PASSWORD_PATH, {
       headers: {
         host: 'real.example.com',
         'x-forwarded-host': 'evil.example',
@@ -274,44 +198,10 @@ describe('reverse proxy origin and peer classification', () => {
         origin: 'https://evil.example',
         'sec-fetch-site': 'same-origin',
       },
-      body: { name: 'Browser' },
+      body: { password: PASSWORD },
       peer: '127.0.0.1',
     });
     expect(nonLoopbackHostOverride.status).toBe(403);
-
-    const unknownBoundary = await call(s, 'POST', '/api/remote/pair/request', {
-      headers: {
-        host: '127.0.0.1:8787',
-        'x-forwarded-host': 'app.instabox.example',
-        'x-forwarded-proto': 'https',
-        'x-forwarded-for': '100.64.0.1, unknown',
-        origin: 'https://app.instabox.example',
-      },
-      body: { name: 'Browser' },
-      peer: '127.0.0.1',
-    });
-    expect(unknownBoundary.status).toBe(201);
-    const { id: id1 } = (await unknownBoundary.json()) as { id: string };
-
-    const noFallthrough = await call(s, 'POST', '/api/remote/pair/request', {
-      headers: {
-        host: '127.0.0.1:8787',
-        'x-forwarded-host': 'app.instabox.example',
-        'x-forwarded-proto': 'https',
-        'x-forwarded-for': '0:0:0:0:0:0:0:1',
-        'x-real-ip': '100.64.0.9',
-        origin: 'https://app.instabox.example',
-      },
-      body: { name: 'Browser' },
-      peer: '127.0.0.2',
-    });
-    expect(noFallthrough.status).toBe(201);
-    const { id: id2 } = (await noFallthrough.json()) as { id: string };
-
-    const listRes = await call(s, 'GET', '/api/remote/pairing-requests', { headers: ownerHeaders });
-    const rows = (await listRes.json()) as PairingRequestView[];
-    expect(rows.find((row) => row.id === id1)?.source).toBe('public');
-    expect(rows.find((row) => row.id === id2)?.source).toBe('public');
   });
 
   test('local-proof endpoint proves owner token possession via HMAC and refuses proxied callers', async () => {
@@ -334,69 +224,5 @@ describe('reverse proxy origin and peer classification', () => {
       peer: '127.0.0.1',
     });
     expect(proxied.status).toBe(403);
-  });
-});
-
-describe('paired device cookie session approving pairing popup', () => {
-  test('paired device cookie session approves a pending pairing request over plain HTTP and behind a trusted reverse proxy', async () => {
-    const s = bootServer({ authToken: OWNER });
-    const grantRes = await call(s, 'POST', '/api/remote/pairing', { headers: ownerHeaders });
-    const { code } = (await grantRes.json()) as { code: string };
-    const pairedRes = await call(s, 'POST', '/api/remote/pair', {
-      body: { code, name: 'owner-laptop' },
-    });
-    expect(pairedRes.status).toBe(201);
-    const deviceCookie = authCookieOf(pairedRes);
-
-    const httpReq = await call(s, 'POST', '/api/remote/pair/request', {
-      body: { name: 'Browser', detail: 'Chrome 156' },
-      peer: '100.64.0.21',
-    });
-    expect(httpReq.status).toBe(201);
-    const req1 = (await httpReq.json()) as { id: string; secret: string };
-
-    const approveHttp = await call(s, 'POST', `/api/remote/pairing-requests/${req1.id}/approve`, {
-      headers: {
-        cookie: deviceCookie,
-        host: 'mac-mini.tail.ts.net:8787',
-        origin: 'http://mac-mini.tail.ts.net:8787',
-      },
-      body: {},
-      peer: '100.64.0.22',
-    });
-    expect(approveHttp.status).toBe(200);
-    const claim1 = (await (
-      await call(s, 'POST', '/api/remote/pair/claim', {
-        body: { id: req1.id, secret: req1.secret },
-      })
-    ).json()) as PairClaimResponse;
-    expect(claim1.status).toBe('approved');
-
-    const proxyReq = await call(s, 'POST', '/api/remote/pair/request', {
-      headers: {
-        host: '127.0.0.1:8787',
-        'x-forwarded-host': 'app.instabox.example',
-        'x-forwarded-proto': 'https',
-        'x-forwarded-for': '203.0.113.88',
-        origin: 'https://app.instabox.example',
-      },
-      body: { name: 'Browser', detail: 'Chrome 158' },
-      peer: '127.0.0.1',
-    });
-    expect(proxyReq.status).toBe(201);
-    const req2 = (await proxyReq.json()) as { id: string; secret: string };
-
-    const approveProxy = await call(s, 'POST', `/api/remote/pairing-requests/${req2.id}/approve`, {
-      headers: {
-        cookie: deviceCookie,
-        host: '127.0.0.1:8787',
-        'x-forwarded-host': 'app.instabox.example',
-        'x-forwarded-proto': 'https',
-        origin: 'https://app.instabox.example',
-      },
-      body: {},
-      peer: '127.0.0.1',
-    });
-    expect(approveProxy.status).toBe(200);
   });
 });

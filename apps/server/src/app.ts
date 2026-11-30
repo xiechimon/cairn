@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
-import { BROWSER_SESSION_PATH } from '@cairn/shared';
+import { hasOwnerPassword } from '@cairn/shared/owner-password';
 import { Hono } from 'hono';
 import { compress } from 'hono/compress';
 import type { Logger } from 'pino';
@@ -14,11 +14,7 @@ import { registerRoutes } from './routes.js';
 import { registerCloudRoutes } from './routes-cloud.js';
 import { registerMachineAuth, registerMachineRoutes } from './routes-machine.js';
 import { registerRemoteRoutes } from './routes-remote.js';
-import {
-  browserMarkMiddleware,
-  requestIsSecure,
-  resolveBrowserSession,
-} from './services/browser-session.js';
+import { resolveBrowserSession } from './services/browser-session.js';
 import { NotFoundError } from './services/builds.js';
 import {
   deviceStreamsOf,
@@ -95,25 +91,12 @@ function registerStaticSpa(app: Hono, webDir: string): void {
   });
 }
 
-const BROWSER_MARK_PATHS = [
-  BROWSER_SESSION_PATH,
-  '/api/auth/access',
-  '/api/auth/clerk',
-  '/api/auth/signout',
-  '/api/remote/pair',
-  '/api/remote/pair/request',
-  '/api/remote/pair/claim',
-];
-
 export function createApp(ctx: AppContext, logger?: Logger): Hono {
   const app = new Hono();
-  const markBrowser = browserMarkMiddleware((c) =>
-    requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies),
-  );
-  for (const path of BROWSER_MARK_PATHS) app.use(path, markBrowser);
   registerTokenAuth(app, ctx.authToken, {
     ownerChannel: ctx.ownerChannel,
-    accessExchange: ctx.accessVerifier != null || ctx.clerkAuth != null,
+    accessExchange: () =>
+      ctx.accessVerifier != null || ctx.clerkAuth != null || hasOwnerPassword(ctx.homeDir),
     webOrigin: ctx.webOrigin,
     trustedProxies: ctx.trustedProxies,
     resolveDeviceId: (provided) => pairedDeviceIdOfToken(ctx.db, provided),

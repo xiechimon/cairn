@@ -1,4 +1,5 @@
 import { BROWSER_AUTH_HEADER } from '@cairn/shared';
+import { writeOwnerPassword } from '@cairn/shared/owner-password';
 import {
   createLocalJWKSet,
   errors,
@@ -11,6 +12,7 @@ import pino from 'pino';
 import { afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { createClerkVerifier } from '../src/lib/clerk-auth.js';
+import { issueBrowserSession } from '../src/services/browser-session.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const ISSUER = 'https://example.clerk.accounts.dev';
@@ -222,7 +224,7 @@ describe('Clerk auth HTTP endpoints', () => {
     });
   });
 
-  test('GET /api/auth/clerk/config?gate=1 reports pre-auth session and active approver state', async () => {
+  test('GET /api/auth/clerk/config?gate=1 reports the session and whether a sign-in password is set', async () => {
     const s = boot(false);
     const initial = await s.app.request('/api/auth/clerk/config?gate=1');
     expect(initial.status).toBe(200);
@@ -231,19 +233,11 @@ describe('Clerk auth HTTP endpoints', () => {
       publishableKey: null,
       issuer: null,
       authenticated: false,
-      hasActiveApprover: false,
+      passwordSet: false,
     });
 
-    const login = await s.app.request('/api/auth/session', {
-      method: 'POST',
-      headers: {
-        [BROWSER_AUTH_HEADER]: '1',
-        authorization: 'Bearer owner-token',
-      },
-    });
-    expect(login.status).toBe(204);
-    const cookie = cookieOf(login);
-
+    writeOwnerPassword(s.ctx.homeDir, 'correct horse battery');
+    const cookie = `cairn_auth=${issueBrowserSession(s.db, 'external', null).token}`;
     const signedIn = await s.app.request('/api/auth/clerk/config?gate=1', {
       headers: { cookie },
     });
@@ -252,16 +246,7 @@ describe('Clerk auth HTTP endpoints', () => {
       publishableKey: null,
       issuer: null,
       authenticated: true,
-      hasActiveApprover: true,
-    });
-
-    const secondBrowser = await s.app.request('/api/auth/clerk/config?gate=1');
-    expect(await secondBrowser.json()).toEqual({
-      enabled: false,
-      publishableKey: null,
-      issuer: null,
-      authenticated: false,
-      hasActiveApprover: true,
+      passwordSet: true,
     });
   });
 

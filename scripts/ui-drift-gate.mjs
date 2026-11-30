@@ -310,7 +310,6 @@ checkPatternGuard({
   allowlist: new Map([
     ['board/local-provider-import.tsx', 'legacy ui/card visual site awaiting owner design pass'],
     ['routes/machine-authorize-page.tsx', 'legacy ui/card visual site awaiting owner design pass'],
-    ['routes/remote-access-page.tsx', 'legacy ui/card visual site awaiting owner design pass'],
   ]),
   message:
     'components/ui/card import — INVENTORY forbids ui/card as a visual primitive; use ListCard, SettingsCard, or per-face classes',

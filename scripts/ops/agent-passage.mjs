@@ -768,7 +768,7 @@ export function buildBrowserSessionScript({
     viewport,
     timeoutMs,
     scriptSource,
-    gateText: '需要访问令牌',
+    gateText: '登录 Cairn',
   });
   return `
 import { chromium } from '@playwright/test';
@@ -811,7 +811,7 @@ try {
     pageStatus,
     url: page.url(),
     title: await page.title(),
-    gateVisible: visible.includes(cfg.gateText) || /access token/i.test(visible),
+    gateVisible: visible.includes(cfg.gateText) || /sign in to cairn/i.test(visible),
     logs,
     shots,
     screenshotBase64: image.toString('base64'),
@@ -839,7 +839,7 @@ export function buildChatLatencyScript({
     timeoutMs,
     turns,
     message,
-    gateText: '需要访问令牌',
+    gateText: '登录 Cairn',
   });
   return `
 import { chromium } from '@playwright/test';
@@ -961,7 +961,7 @@ try {
     pageStatus: response?.status() ?? 0,
     url: page.url(),
     title: await page.title(),
-    gateVisible: visible.includes(cfg.gateText) || /access token/i.test(visible),
+    gateVisible: visible.includes(cfg.gateText) || /sign in to cairn/i.test(visible),
     turns: results,
     requests: posted.map((entry) => ({
       id: entry.id,

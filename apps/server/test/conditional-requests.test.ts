@@ -423,7 +423,6 @@ describe('conditional requests on hot list endpoints', () => {
           code,
           teamId: s.team.id,
           name: 'phone-1',
-          browserMarkHash: null,
         });
         if (paired === null) throw new Error('pairing failed');
       },
@@ -455,7 +454,6 @@ describe('sensitive list endpoints stay uncacheable', () => {
       code: grant.code,
       teamId: s.team.id,
       name: 'phone-1',
-      browserMarkHash: null,
     });
     if (paired === null) throw new Error('pairing failed');
     const device = { authorization: `Bearer ${paired.token}` };
@@ -506,7 +504,6 @@ describe('sensitive list endpoints stay uncacheable', () => {
       code: grant.code,
       teamId: s.team.id,
       name: 'phone-1',
-      browserMarkHash: null,
     });
     if (paired === null) throw new Error('pairing failed');
     issuePairingGrant(s.db);

@@ -55,7 +55,7 @@ import {
   forwardedHostFor,
   isDirectLoopbackPeer,
   isTrustedProxyPeer,
-  pairRequestPeerOf,
+  requestPeerOf,
 } from './lib/request-origin.js';
 import { openSseStream } from './lib/sse-headers.js';
 import { tailnetOriginOf } from './lib/tailnet-listener.js';
@@ -399,7 +399,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
 
   app.post('/api/machine/enroll/start', async (c) => {
     const now = Date.now();
-    const { peer } = pairRequestPeerOf(c, ctx.trustedProxies);
+    const peer = requestPeerOf(c, ctx.trustedProxies);
     const cutoff = now - ENROLL_START_RATE_WINDOW_MS;
     if (enrollStartRates.size >= ENROLL_START_PEER_CAP && !enrollStartRates.has(peer)) {
       for (const [trackedPeer, timestamps] of enrollStartRates) {

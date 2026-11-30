@@ -1,9 +1,9 @@
 import { cloudConnectStartBodySchema } from '@cairn/shared';
-import type { Context, Hono } from 'hono';
+import type { Hono } from 'hono';
 import type { AppContext } from './context.js';
-import { HttpError, parseWith } from './lib/errors.js';
+import { parseWith } from './lib/errors.js';
 import { requestOrigin } from './lib/request-origin.js';
-import { matchesAuthToken, pairedDeviceIdOf } from './lib/token-auth.js';
+import { requireOwnerCaller } from './lib/token-auth.js';
 import { jsonBody } from './routes-helpers.js';
 import {
   type CloudAccountDeps,
@@ -16,28 +16,6 @@ import {
   startCloudConnect,
 } from './services/cloud-account.js';
 
-function bearerToken(c: Context): string | null {
-  const match = /^Bearer\s+(.+)$/i.exec(c.req.header('authorization') ?? '');
-  return match?.[1] ?? null;
-}
-
-function requireCloudOwner(c: Context, ctx: AppContext): void {
-  const deviceId = pairedDeviceIdOf(c);
-  const owner = c.get('ownerIdentity');
-  if (deviceId !== null || owner?.via === 'device') {
-    throw new HttpError(403, 'owner session required');
-  }
-  if (ctx.authToken !== null) {
-    const ownerCookieOrAccess = owner?.via === 'session' || owner?.via === 'access';
-    if (!ownerCookieOrAccess) {
-      const provided = bearerToken(c);
-      if (provided === null || !matchesAuthToken(ctx.authToken, provided)) {
-        throw new HttpError(403, 'owner session required');
-      }
-    }
-  }
-}
-
 export function registerCloudRoutes(app: Hono, ctx: AppContext): void {
   const pkceStates = ctx.cloudPkceStates ?? new Map<string, CloudPkceEntry>();
   const deps = (): CloudAccountDeps => ({
@@ -49,13 +27,13 @@ export function registerCloudRoutes(app: Hono, ctx: AppContext): void {
   });
 
   app.get('/api/cloud/status', async (c) => {
-    requireCloudOwner(c, ctx);
+    requireOwnerCaller(c, ctx.authToken);
     c.header('cache-control', 'no-store');
     return c.json(await getCloudStatus(deps()));
   });
 
   app.post('/api/cloud/connect/start', async (c) => {
-    requireCloudOwner(c, ctx);
+    requireOwnerCaller(c, ctx.authToken);
     c.header('cache-control', 'no-store');
     const rawBody = await jsonBody(c);
     const body = rawBody === null ? {} : parseWith(cloudConnectStartBodySchema, rawBody, 'body');
@@ -83,19 +61,19 @@ export function registerCloudRoutes(app: Hono, ctx: AppContext): void {
   });
 
   app.post('/api/cloud/checkout', async (c) => {
-    requireCloudOwner(c, ctx);
+    requireOwnerCaller(c, ctx.authToken);
     c.header('cache-control', 'no-store');
     return c.json(await startCloudCheckout(deps()));
   });
 
   app.post('/api/cloud/billing-portal', async (c) => {
-    requireCloudOwner(c, ctx);
+    requireOwnerCaller(c, ctx.authToken);
     c.header('cache-control', 'no-store');
     return c.json(await openCloudBillingPortal(deps()));
   });
 
   app.post('/api/cloud/disconnect', async (c) => {
-    requireCloudOwner(c, ctx);
+    requireOwnerCaller(c, ctx.authToken);
     c.header('cache-control', 'no-store');
     await disconnectCloudAccount(deps());
     return c.json({ ok: true });

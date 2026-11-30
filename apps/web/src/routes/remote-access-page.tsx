@@ -1,27 +1,26 @@
-import { type PairingCodeResponse, pairingLink } from '@cairn/shared';
+import { OWNER_PASSWORD_MIN_CHARS, type PairingCodeResponse, pairingLink } from '@cairn/shared';
 import { Smartphone } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { signOutSession } from '../api/auth.js';
 import {
   useClerkAuthConfig,
+  useOwnerPasswordState,
   usePairingGrants,
-  usePairingRequests,
   useRemoteDevices,
   useRemoteMutations,
   useRemoteRoutes,
   useSetTailnetAccess,
 } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { joinMeta, relativeTime } from '../board/rel-time.js';
 import { EmptyState } from '../components/empty-state.js';
 import { QrCode } from '../components/qr-code.js';
 import { SettingsCard, SettingsRow } from '../components/settings-list.js';
 import { ToggleSwitch } from '../components/toggle-switch.js';
 import { Button } from '../components/ui/button.js';
-import { Card } from '../components/ui/card.js';
 import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { Input } from '../components/ui/input.js';
 import {
   Select,
   SelectContent,
@@ -40,15 +39,10 @@ import {
   pairingCandidates,
 } from '../lib/pairing-origin.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
-import { pairRequestSourceLabel } from '../overlay/pairing-request-banner.js';
 import { PageShell } from '../pages/shell.js';
 import { ResourceList, ResourceRow, RowDesc, RowText, RowTitle } from '../resources/parts.js';
 
 export const REMOTE_ACCESS_ROUTE = 'remote-access';
-
-function displayPairCode(code: string): string {
-  return code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
-}
 
 function selectedCandidateLabel(
   candidates: PairingCandidate[],
@@ -131,6 +125,55 @@ function PairingDialog({
   );
 }
 
+function SignInPasswordDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
+  const { setSignInPassword } = useRemoteMutations();
+  const [password, setPassword] = useState('');
+  const tooShort = password.length < OWNER_PASSWORD_MIN_CHARS;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (tooShort || setSignInPassword.isPending) return;
+    setSignInPassword.mutate(password, {
+      onSuccess: () => {
+        toastSuccess(t('登录密码已保存'));
+        onClose();
+      },
+      onError: (error) => toastError(t('保存登录密码失败，请重试。'), error),
+    });
+  };
+  return (
+    <DialogShell
+      title={t('设置登录密码')}
+      onClose={onClose}
+      footer={
+        <Button
+          type="submit"
+          form="sign-in-password-form"
+          className={DIALOG_PRIMARY_BUTTON}
+          disabled={tooShort || setSignInPassword.isPending}
+          data-testid="sign-in-password-save"
+        >
+          {setSignInPassword.isPending ? t('正在保存…') : t('保存')}
+        </Button>
+      }
+    >
+      <form id="sign-in-password-form" onSubmit={submit} className="flex flex-col gap-2">
+        <Input
+          type="password"
+          autoComplete="new-password"
+          spellCheck={false}
+          autoFocus
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          placeholder={t('至少 {count} 个字符', { count: OWNER_PASSWORD_MIN_CHARS })}
+          aria-label={t('登录密码')}
+          data-testid="sign-in-password-input"
+        />
+      </form>
+    </DialogShell>
+  );
+}
+
 export function RemoteAccessPage() {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
@@ -140,7 +183,8 @@ export function RemoteAccessPage() {
   const clerkConfigQ = useClerkAuthConfig(live);
   const devicesQ = useRemoteDevices(live);
   const grantsQ = usePairingGrants(live);
-  const requestsQ = usePairingRequests(live);
+  const passwordQ = useOwnerPasswordState(live);
+  const [settingPassword, setSettingPassword] = useState(false);
   const mutations = useRemoteMutations();
   const setTailnet = useSetTailnetAccess();
   const [pairing, setPairing] = useState<PairingCodeResponse | null>(null);
@@ -192,24 +236,12 @@ export function RemoteAccessPage() {
   const awaitingTailnetLogin = loginUrl !== null;
   const devices = devicesQ.data ?? [];
   const grants = grantsQ.data ?? [];
-  const requests = requestsQ.data ?? [];
   const [revokingDevice, setRevokingDevice] = useState<{ id: string; name: string } | null>(null);
   const startPairing = () =>
     mutations.createPairingCode.mutate(undefined, {
       onSuccess: setPairing,
       onError: (error) => toastError(t('生成配对码失败，请重试。'), error),
     });
-  const decideRequest = (id: string, decision: 'approve' | 'deny') =>
-    mutations.decidePairRequest.mutate(
-      { id, decision },
-      {
-        onError: (error) =>
-          toastError(
-            decision === 'approve' ? t('批准失败，请重试。') : t('拒绝失败，请重试。'),
-            error,
-          ),
-      },
-    );
   const handleSignOut = async () => {
     if (signingOut) return;
     setSigningOut(true);
@@ -258,46 +290,21 @@ export function RemoteAccessPage() {
         ) : null
       }
     >
-      {requests.map((request) => (
-        <Card key={request.id} className="mt-3 gap-2 p-4" data-testid="pair-request">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <p className="m-0 text-ui font-medium">{t('新设备请求配对')}</p>
-            <p className="m-0 text-meta text-content-tertiary">
-              {joinMeta([
-                request.name,
-                request.detail,
-                pairRequestSourceLabel(request.source, t),
-                relativeTime(request.createdAt, Date.now(), t),
-              ])}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="font-mono text-2xl font-semibold text-foreground tabular-nums select-none">
-              {displayPairCode(request.code)}
-            </span>
-            <span className="flex-1" />
+      {passwordQ.data?.available === true && (
+        <SettingsCard className="mt-3">
+          <SettingsRow label={t('登录密码')} testId="sign-in-password-row">
             <Button
-              variant="ghost"
-              className={DIALOG_PRIMARY_BUTTON}
-              disabled={mutations.decidePairRequest.isPending}
-              onClick={() => decideRequest(request.id, 'deny')}
-            >
-              {t('拒绝')}
-            </Button>
-            <Button
+              size="sm"
               variant="outline"
-              className={DIALOG_PRIMARY_BUTTON}
-              disabled={mutations.decidePairRequest.isPending}
-              onClick={() => decideRequest(request.id, 'approve')}
+              className="pointer-coarse:h-11"
+              data-testid="sign-in-password-open"
+              onClick={() => setSettingPassword(true)}
             >
-              {t('批准')}
+              {passwordQ.data.set ? t('更改密码') : t('设置密码')}
             </Button>
-          </div>
-          <p className="m-0 text-meta text-content-tertiary">
-            {t('先确认这个码和那台电脑屏幕上的一样，再批准。')}
-          </p>
-        </Card>
-      ))}
+          </SettingsRow>
+        </SettingsCard>
+      )}
       {live && clerkConfigQ.data?.enabled === true && (
         <SettingsCard className="mt-3" data-testid="clerk-account-card">
           <SettingsRow label={t('账号登录')}>
@@ -390,23 +397,20 @@ export function RemoteAccessPage() {
           )}
         </SettingsCard>
       )}
-      {pairingBlocked &&
-        !awaitingTailnetLogin &&
-        requestsQ.data !== undefined &&
-        requests.length === 0 && (
-          <p
-            className="m-0 mt-3 min-h-16 sm:min-h-10 text-meta text-content-secondary"
-            data-testid="pairing-blocked"
-          >
-            {tailnetOn
-              ? t(
-                  '配对已关闭：当前页面的地址只在这台电脑上有效，手机扫码后会连到它自己。请用局域网或 Tailscale 地址打开本页。',
-                )
-              : t(
-                  '配对已关闭：当前页面的地址只在这台电脑上有效，手机扫码后会连到它自己。请打开上面的远程访问开关，或用局域网或 Tailscale 地址打开本页。',
-                )}
-          </p>
-        )}
+      {pairingBlocked && !awaitingTailnetLogin && (
+        <p
+          className="m-0 mt-3 min-h-16 sm:min-h-10 text-meta text-content-secondary"
+          data-testid="pairing-blocked"
+        >
+          {tailnetOn
+            ? t(
+                '配对已关闭：当前页面的地址只在这台电脑上有效，手机扫码后会连到它自己。请用局域网或 Tailscale 地址打开本页。',
+              )
+            : t(
+                '配对已关闭：当前页面的地址只在这台电脑上有效，手机扫码后会连到它自己。请打开上面的远程访问开关，或用局域网或 Tailscale 地址打开本页。',
+              )}
+        </p>
+      )}
       {live && routesQ.data === undefined ? null : pairingBlocked && !awaitingTailnetLogin ? (
         (!live || devicesQ.data !== undefined) &&
         devices.length === 0 && (
@@ -493,6 +497,7 @@ export function RemoteAccessPage() {
           onClose={() => setPairing(null)}
         />
       )}
+      {settingPassword && <SignInPasswordDialog onClose={() => setSettingPassword(false)} />}
       <DeleteConfirm
         open={revokingDevice !== null}
         title={t('撤销后，这台已配对设备需要重新扫码配对才能访问')}
