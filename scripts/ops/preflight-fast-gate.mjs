@@ -16,6 +16,7 @@ const REVERT_GUARD_STEP = ['node', 'scripts/ops/revert-guard.mjs'];
 const CHEAP_CHECKS_FLAG = '--cheap-checks';
 const CHEAP_CHECKS_STEP = ['node', 'scripts/ops/preflight-fast-gate.mjs', CHEAP_CHECKS_FLAG];
 const COULD_NOT_RUN = 2;
+export const HOST_UNREACHABLE = 255;
 const STAGE_TIMEOUT_MS = 30 * 60_000;
 const OUTPUT_TAIL_BYTES = 16 * 1024;
 const OUTPUT_TAIL_LINES = 20;
@@ -648,6 +649,13 @@ export async function runFastGate({
       `[preflight-fast-gate] ${wrapperCommand} ${wrapperArgs.join(' ')} sh -c <${plan.length} fast-gate stages>`,
     );
     const result = await waitForWrapper(spawn(wrapperCommand, args, { cwd, stdio: 'inherit' }));
+    if (result.status === HOST_UNREACHABLE) {
+      return {
+        ok: false,
+        error: `${wrapperCommand} lost its connection to the test host (exit ${HOST_UNREACHABLE}), so the gate did not judge this HEAD; nothing in the change is red. Rerun preflight unchanged; if it repeats, report the host to the owner`,
+        status: HOST_UNREACHABLE,
+      };
+    }
     if (result.status !== 0) {
       return {
         ok: false,

@@ -90,7 +90,10 @@ A lane verifies on GitHub before it enters the landing queue:
   test runner without hardcoding host-specific paths in the repository. That
   script runs every stage, streams output through `tee`, prints the same
   summary with output tails and rerun commands, and exits `1`/`2`; it does not
-  stop at the first failure as an `&&` chain would.
+  stop at the first failure as an `&&` chain would. Exit `255` is reserved for
+  the wrapper itself (ssh's transport code): it means the wrapper lost its test
+  host, the gate judged nothing, and `preflight.mjs` says so and exits `255`
+  instead of reporting a red change, so the caller reruns unchanged.
 - `scripts/ops/preflight.mjs` admits at most two active (`queued` or
   `in_progress`) preflight `ci` runs and serializes local pushes on each machine
   in strict FIFO order through `withPreflightAdmission` (`PREFLIGHT_PUSH_POOL`,

@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { acquireSlot } from '../heavy-slots.mjs';
 import { MAX_CONCURRENT_PREFLIGHT_RUNS } from './ci-capacity-gate.mjs';
+import { HOST_UNREACHABLE } from './preflight-fast-gate.mjs';
 import { localLane, parsePreflightArgs, stampUnownedCommits } from './push-queue.mjs';
 import { ENQUEUE_PREFIX, TRY_PREFIX } from './speculative-queue.mjs';
 
@@ -553,6 +554,12 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     `[preflight] running the fast gate through ${invocation.runner}; nothing is pushed unless it passes`,
   );
   const gate = runFastGateBeforePush({ root, invocation });
+  if (gate.status === HOST_UNREACHABLE) {
+    console.error(
+      '[preflight] the fast gate never reached its test host, so this is not a red round: nothing was judged or pushed. Run preflight again without changing anything.',
+    );
+    process.exit(HOST_UNREACHABLE);
+  }
   if (gate.status !== 0) {
     console.error('[preflight] fast gate failed on the exact HEAD tree; nothing was pushed.');
     process.exit(gate.status ?? 1);

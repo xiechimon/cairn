@@ -281,6 +281,23 @@ test('CAIRN_PREFLIGHT_GATE_WRAPPER runs every fast-gate stage in one sh -c call'
   assert.match(failed.error, /remote-runner failed on the exact HEAD tree/);
 });
 
+test('a wrapper that loses its test host reports infra, not a red change', async () => {
+  const dropped = await runFastGate({
+    cwd: '/wt',
+    wrapper: 'remote-runner --',
+    checkTree: () => null,
+    listPaths: () => ['apps/web/src/App.tsx'],
+    spawn: () => ({ status: 255 }),
+    log: () => {},
+  });
+  assert.equal(dropped.ok, false);
+  assert.equal(dropped.status, 255);
+  assert.match(dropped.error, /lost its connection to the test host/);
+  assert.match(dropped.error, /Rerun preflight unchanged/);
+  assert.doesNotMatch(dropped.error, /fix it/);
+  assert.doesNotMatch(fastGateShellScript([['pnpm', 'lint']]), /exit 255/);
+});
+
 test('fastGatePlan puts previously failed vitest files first and runFastGate clears cache on pass', async () => {
   assert.deepEqual(fastGatePlan(['apps/web/src/App.tsx'], ['apps/web/test/remote-host.test.ts']), [
     SECRET_STEP,
