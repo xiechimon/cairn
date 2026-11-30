@@ -843,8 +843,7 @@ describe('router tools', () => {
 
     test('prompt and tool descriptions tell the Coordinator that queued tasks have not started running', () => {
       const prompt = buildChiefSystemPrompt(toolDeps(), H.teamId, H.threadId).text;
-      expect(prompt).toContain('queued, not started or running');
-      expect(prompt).toContain('workspace setup');
+      expect(prompt).toContain('a new task is queued, not running');
       const createTodo = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === 'create_todo')!;
       expect(createTodo.description).toContain('queued to run');
       expect(createTodo.description).toContain('workspace setup');

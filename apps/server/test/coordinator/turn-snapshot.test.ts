@@ -419,7 +419,7 @@ it('captures claim inputs when a Runner claims and finishes a Coordinator turn',
   expect(payload?.claim).not.toBeNull();
   expect(payload?.claim?.instruction).toBe('what should I harvest?');
   expect(payload?.claim?.systemPrompt).toContain('Coordinator');
-  expect(payload?.claim?.systemPrompt).toContain('<quick_replies>');
+  expect(payload?.claim?.systemPrompt).not.toContain('<quick_replies>');
   expect(payload?.claim?.trigger).toBe('user');
   expect(Array.isArray(payload?.claim?.memories)).toBe(true);
   expect(payload?.claim?.memories.join('\n')).toContain('记忆文件');

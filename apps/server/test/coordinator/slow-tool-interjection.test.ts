@@ -1,4 +1,9 @@
-import type { ComputerCall, MachineCapabilities, MachineStreamEvent } from '@cairn/shared';
+import {
+  type ComputerCall,
+  type MachineCapabilities,
+  type MachineStreamEvent,
+  OWN_COMPUTER_TOOLS,
+} from '@cairn/shared';
 import {
   type AssistantMessage,
   createAssistantMessageEventStream,
@@ -15,7 +20,7 @@ import type { Coordinator } from '../../src/coordinator/index.js';
 import { SUGGEST_REPLIES_ASK } from '../../src/coordinator/runtime/suggest-replies.js';
 import { chiefMessage, chiefThread, computerCall, machine, step } from '../../src/db/schema.js';
 import { nowMs } from '../../src/lib/ids.js';
-import { COORDINATOR_SYSTEM_PROMPT, sendChiefMessage } from '../../src/services/chief.js';
+import { sendChiefMessage } from '../../src/services/chief.js';
 import { setCoordinatorWake } from '../../src/services/coordinator-context.js';
 import {
   dropComputerWaiters,
@@ -165,8 +170,9 @@ async function idleWithin(c: Coordinator, timeoutMs = 2_500): Promise<void> {
 
 describe('Coordinator slow-tool interjection and background shell detach', () => {
   it('detaches slow user_computer_shell on user interjection, survives Turn 1 completion, and wakes Coordinator on done frame', async () => {
-    expect(COORDINATOR_SYSTEM_PROMPT).toContain('running_in_background');
-    expect(COORDINATOR_SYSTEM_PROMPT).toContain('cancelCallId');
+    const shellTool = OWN_COMPUTER_TOOLS.find((tool) => tool.name === 'user_computer_shell');
+    expect(shellTool?.description).toContain('running_in_background');
+    expect(shellTool?.description).toContain('cancelCallId');
 
     const w = await world('跑一下构建脚本');
     const pushed = attachLocalMac(w);

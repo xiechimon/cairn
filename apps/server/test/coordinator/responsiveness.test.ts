@@ -214,31 +214,20 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     expect(properties?.maxTurns).toBeUndefined();
   });
 
-  it('updates COORDINATOR_SYSTEM_PROMPT for ack-first, ~30s delegation keeping inline host file jobs, and all interjection intents', () => {
+  it('tells the Coordinator to answer first, hand slow work away and put interjections first', () => {
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/consecutive user messages/i);
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/corrects or replaces/i);
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/receipt line/i);
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/notify_user/);
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/~?30\s*s|30 seconds/i);
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/cancel|replace|side question/i);
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/user_computer_shell|attach_file/);
-  });
-
-  it('ends a read request with what was read and still reports it after an interjection', () => {
-    const how =
-      COORDINATOR_SYSTEM_PROMPT.match(/<how_you_work>([\s\S]*?)<\/how_you_work>/)?.[1] ?? '';
-    expect(how).toMatch(/read, watch or look something up/i);
-    expect(how).toMatch(/what that page, article, document or message actually says/i);
-    expect(how).toMatch(/never only that you read it/i);
-    expect(how).toMatch(/answer that first and still deliver what you read/i);
+    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/about 30 s/i);
+    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/cancel means stop and confirm/i);
+    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/side question/i);
+    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/Report what you looked up, not that you looked/);
   });
 
   it('lets the Coordinator decide small work itself and hand only long work to a task', () => {
-    const how =
-      COORDINATOR_SYSTEM_PROMPT.match(/<how_you_work>([\s\S]*?)<\/how_you_work>/)?.[1] ?? '';
-    expect(how).toMatch(/you do yourself in this turn/i);
-    expect(how).toMatch(/in this channel's project when it has one/i);
-    expect(how).toMatch(/never open a task for something you can finish in this turn/i);
+    const work = COORDINATOR_SYSTEM_PROMPT.match(/<work>([\s\S]*?)<\/work>/)?.[1] ?? '';
+    expect(work).toMatch(/do a small change yourself/i);
+    expect(work).toMatch(/in this channel's project when it has one/i);
+    expect(work).toMatch(/never open a task for something you can finish now/i);
     expect(COORDINATOR_SYSTEM_PROMPT).not.toMatch(/however small|always goes to create_todo/i);
     expect(COORDINATOR_SYSTEM_PROMPT).not.toMatch(
       /judge the task's difficulty|difficulty \("easy"/i,
@@ -248,34 +237,19 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
   it('defaults reversible choices and uses Cairn schedules for recurring briefs', () => {
     const asking = COORDINATOR_SYSTEM_PROMPT.match(/<asking>([\s\S]*?)<\/asking>/)?.[1] ?? '';
     const tools = COORDINATOR_SYSTEM_PROMPT.match(/<tools>([\s\S]*?)<\/tools>/)?.[1] ?? '';
-    const scheduling =
-      COORDINATOR_SYSTEM_PROMPT.match(/<scheduling>([\s\S]*?)<\/scheduling>/)?.[1] ?? '';
+    const describe = (name: string) =>
+      CHIEF_REMOTE_TOOLS.find((tool) => tool.name === name)?.description ?? '';
 
-    expect(asking).toMatch(/choose and state a reasonable, reversible default/i);
-    expect(asking).toMatch(/project references first/i);
-    expect(asking).toMatch(/well-known context-appropriate choices/i);
-    expect(asking).toMatch(/do not ask for a competitor list just because/i);
-    expect(asking).toMatch(/need itself is ambiguous/i);
+    expect(asking).toMatch(/choose a reasonable, reversible default/i);
+    expect(asking).toMatch(/need is ambiguous/i);
     expect(asking).toMatch(/spend money.*credentials.*irreversible.*other people/i);
-    expect(scheduling).toMatch(/the workspace's own schedule operation on every runtime/i);
-    expect(scheduling).toMatch(/never use the model provider's own scheduler/i);
-    expect(scheduling).toMatch(/never use .*create_cron_job, CronCreate or ScheduleWakeup/i);
-    expect(scheduling).toMatch(/confirm it only after the workspace returns the schedule record/i);
-    expect(tools).toMatch(
-      /every scheduled or recurring request.*the workspace's own schedule operation on every runtime/i,
-    );
-    expect(tools).toMatch(/never use the model provider's own scheduler/i);
-    expect(tools).toMatch(/never call create_cron_job, CronCreate, ScheduleWakeup/i);
-    expect(tools).toMatch(/create the workspace schedule in that same turn/i);
-    expect(tools).toMatch(/do not ask for the list or for confirmation first/i);
-    expect(tools).toMatch(/recurring brief or research.*current Coordinator thread/i);
-    expect(tools).toMatch(/not in a separate task or in a provider's scheduler/i);
-    expect(tools).toMatch(/a provider's own scheduler is external to this workspace/i);
-    expect(tools).toMatch(
-      /if one was created anyway, tell the user and create the workspace schedule/i,
-    );
-    expect(tools).toMatch(/defaults you chose in the scheduled instructions/i);
-    expect(tools).toMatch(/confirm.*only after the workspace returns the schedule record/i);
+    expect(tools).toMatch(/never a model vendor's scheduler/i);
+    expect(tools).toMatch(/create_cron_job, CronCreate or ScheduleWakeup/);
+    expect(tools).toMatch(/confirm one only after the workspace returns its record/i);
+    expect(describe('schedule_todo')).toMatch(/project references or well-known sources/);
+    expect(describe('schedule_todo')).toMatch(/do not ask for the list or for confirmation first/);
+    expect(describe('schedule_todo')).toMatch(/defaults you chose in the prompt/);
+    expect(describe('schedule_todo')).toMatch(/schedule directly on the current thread/);
     expect(CORE_COORDINATOR_TOOLS.has('schedule_todo')).toBe(true);
     expect(CORE_COORDINATOR_TOOLS.has('unschedule_todo')).toBe(true);
   });

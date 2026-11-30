@@ -340,7 +340,7 @@ const COORDINATOR_UPDATE_MEMORY_DESCRIPTION = [
   '写陈述句。属于某个项目的事写进那个项目的记忆：scope 填项目 id；团队偏好里新写的一行提到项目名会被拒。',
   `偏好总长不能超过 ${TEAM_MEMORY_MAX_CHARS.toLocaleString('en-US')} 字；超了会写入失败，先合并或删掉旧条目。`,
   '用法：先用 memories 读 scope 的 MEMORY.md 拿到 baseVersion；传 content 整体替换，或传一段唯一的原文 old_str 和 new_str。restoreVersion 恢复保留的旧版本；记忆文件可以 renameTo 或 moveTo，MEMORY.md 不能。baseVersion 过期返回 409。',
-  '重复已有条目时传 correction: true 与 repeats，若返回 next 则按其提示向用户提议建检查任务或说明无法检查。',
+  '用户纠正你且值得记下时，写入时传 correction: true；已记过的，再传 repeats，填那一行原文或文件名。只标用户本人说的纠正。',
 ].join('\n');
 
 export const COORDINATOR_MEMORY_REMOTE_TOOLS: readonly RemoteToolDef[] =
@@ -440,7 +440,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'docs',
     description:
-      "Inspect a project's bound repository (including private GitHub repositories) through Cairn's connected GitHub account. Use docs when you need Cairn's connected GitHub account or the machine has no git or gh credentials; otherwise gh or git in the shell is fine. Omit paths (or set tree: true) to list the file tree; pass several paths at once to batch-read files (README, docs, source) in one call.",
+      "Inspect a project's bound repository (including private GitHub repositories) through Cairn's connected GitHub account. Use docs when you need Cairn's connected GitHub account or the machine has no git or gh credentials; otherwise gh or git in the shell is fine. Omit paths (or set tree: true) to list the file tree; pass several paths at once to batch-read files (README, docs, source) in one call. If it reports that the Cairn GitHub App lacks access to a repository, tell the user to grant that repository to the Cairn GitHub App on GitHub rather than blaming local credentials.",
     parameters: obj(
       {
         projectId: str('Project id.'),
@@ -498,7 +498,8 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: 'attachment',
-    description: 'Fetch an attachment referenced by a todo or message.',
+    description:
+      'Fetch an attachment referenced by a todo or message. To show it inline in chat or notify_user, put the returned attachmentToken as ![name](attachment:...) on its own separate line; when the user asks for an image from a repository or task, export or read the deliverable instead of saying chat cannot show images.',
     parameters: obj({ attachmentId: str('Attachment id.') }, ['attachmentId']),
     replaySafe: true,
   },
@@ -781,7 +782,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'schedule_todo',
     description:
-      'Schedule a message on this Coordinator thread (omit todoId and pass prompt) or schedule an existing todo to rerun (hourly/daily/weekly/once). A once schedule fires at the exact time given, any minute, with no quarter-hour rounding. For a one-off reminder at a stated time use set_wake instead, and never create both a wake and a schedule for the same reminder. For recurring summaries, news/competitor monitoring, or reminders without a repo build, schedule directly on the current thread with the user request in prompt.',
+      'Schedule a message on this Coordinator thread (omit todoId and pass prompt) or schedule an existing todo to rerun (hourly/daily/weekly/once). A once schedule fires at the exact time given, any minute, with no quarter-hour rounding. For a one-off reminder at a stated time use set_wake instead, and never create both a wake and a schedule for the same reminder. For recurring summaries, news/competitor monitoring, or reminders without a repo build, schedule directly on the current thread with the user request in prompt, in the same turn: choose the subject list yourself from the project references or well-known sources, put the defaults you chose in the prompt, say what you chose, and do not ask for the list or for confirmation first.',
     parameters: obj(
       {
         todoId: str('Optional todo id. Omit to schedule on the current Coordinator thread.'),
@@ -990,7 +991,7 @@ export const CHIEF_ROUTER_TOOLS: readonly RemoteToolDef[] = [
 export const CHIEF_REPLY_TOOLS: readonly RemoteToolDef[] = [
   {
     name: SUGGEST_REPLIES_TOOL_NAME,
-    description: `Offer the user up to ${QUICK_REPLIES_MAX} short replies to your reply in this turn; they show as buttons above the input and a click sends that text as the user's message. Written in the user's language, each one something they would send as is. Never for destructive or irreversible confirmations: use ask_user for those. Each reply is plain text of at most ${QUICK_REPLY_MAX_CHARS} characters; calling it again in the same turn replaces the earlier set. Skip it when this turn will not reach the user, such as an event turn.`,
+    description: `Offer the user up to ${QUICK_REPLIES_MAX} short replies to your reply in this turn; they show as buttons above the input and a click sends that text as the user's message. Written in the user's language, each one something they would send as is. Never for destructive or irreversible confirmations: use ask_user for those. Each reply is plain text of at most ${QUICK_REPLY_MAX_CHARS} characters; calling it again in the same turn replaces the earlier set. Call it only after a substantive multi-step answer where one to three concrete next actions genuinely help, never before answering; skip it on simple questions, short replies, after ask_user, and when this turn will not reach the user, such as an event turn.`,
     parameters: obj(
       {
         replies: arr(
@@ -1003,7 +1004,7 @@ export const CHIEF_REPLY_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: SHOW_DIFF_TOOL,
-    description: `Show the user one key change of a task inside your reply: the key lines of one file (at most ${GLANCE_MAX_LINES}), with an optional one-sentence note under the lines it explains. Call it where the change belongs in your reply, then keep writing; for a second key change, call it again at that point. Name the lines with focus when you know which part explains the change; without focus the changed lines and one line around them are picked. Do not paste the same diff as text.`,
+    description: `Show the user one key change of a task inside your reply: the key lines of one file (at most ${GLANCE_MAX_LINES}), with an optional one-sentence note under the lines it explains. Call it where the change belongs in your reply, then keep writing; for a second key change, call it again at that point. Name the lines with focus when you know which part explains the change; without focus the changed lines and one line around them are picked. Do not paste the same diff as text, and do not call it just to deliver a file, an attachment or a finished-task report.`,
     parameters: obj(
       {
         todoId: str('Todo id whose latest build diff to show.'),

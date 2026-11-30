@@ -114,8 +114,8 @@ First request of the plain chat turn "really?" right after the Devin rotation (m
 
 | Edge case | What the user sees | Proving test | Slice/Status |
 |---|---|---|---|
-| A Coordinator reply or task message would name #142, a tool, a helper or a checkpoint | The core and task prompts forbid it; turn state carries no `#N` | `apps/server/test/coordinator-plain-words.test.ts` | this change |
-| Core prompt over 3,000 characters, or missing the short-reply, interjection or helper/task rule | CI fails before it ships | `apps/server/test/coordinator-core-prompt.test.ts` | later: R1 |
+| A Coordinator reply or task message would name #142, a tool, a helper or a checkpoint | The core and task prompts forbid it; turn state carries no `#N` | `apps/server/test/coordinator-plain-words.test.ts` | later: R0 (landed) |
+| Core prompt over 3,000 characters, or missing the short-reply, interjection or helper/task rule | CI fails before it ships | `apps/server/test/coordinator-core-prompt.test.ts` | this change |
 | Second turn of a session with no task change | The turn carries no `<turn_state>` block at all | `apps/server/test/coordinator-turn-state-delta.test.ts` | later: R2 |
 | A task fails between two turns | The next turn carries only the changed `Failed tasks` line | `apps/server/test/coordinator-turn-state-delta.test.ts` | later: R2 |
 | New session after rotation | Its first turn carries the full short note again | `apps/server/test/coordinator-turn-state-delta.test.ts` | later: R2 |

@@ -231,7 +231,7 @@ export function resolveSubagentAllowedTools(
 }
 
 const CONTROL_TAG_OPEN_RE =
-  /<(\/?(?:system-reminder|turn_state|untrusted|preferences|how_you_work|channel|asking|talking|events|delivery|tools|turn_notes|quick_replies))\b/i;
+  /<(\/?(?:system-reminder|turn_state|untrusted|preferences|how_you_work|work|interjections|truth|channel|asking|talking|events|delivery|tools|turn_notes|quick_replies))\b/i;
 const ROLE_LINE_RE = /^([ \t]*)(Human|Assistant|System):/gm;
 
 export function sanitizeSubagentSummary(
