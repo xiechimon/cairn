@@ -604,17 +604,11 @@ export function committedPaths(cwd) {
 const JOURNAL_PATH = 'apps/server/drizzle/meta/_journal.json';
 
 function biomeFormat(cwd, paths) {
+  const biome = resolve(cwd, 'node_modules/.bin/biome');
+  if (!existsSync(biome)) return;
   execFileSync(
-    'pnpm',
-    [
-      'exec',
-      'biome',
-      'format',
-      '--write',
-      '--no-errors-on-unmatched',
-      '--files-ignore-unknown=true',
-      ...paths,
-    ],
+    biome,
+    ['format', '--write', '--no-errors-on-unmatched', '--files-ignore-unknown=true', ...paths],
     { cwd, stdio: ['ignore', 'ignore', 'inherit'] },
   );
 }
