@@ -1,6 +1,6 @@
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { StepEvent } from '@cairn/shared';
+import type { RemoteToolDef, StepEvent } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { createAcpBackend } from '../src/backend/acp.js';
@@ -128,6 +128,7 @@ function callMcp(declaration, seconds, limitMs) {
       if (!init.result) { finish({ timedOut: false, error: 'mcp initialize failed' }); return; }
       mcpChild.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
       const list = await request('tools/list', {});
+      log({ event: 'tools', names: (list.result?.tools ?? []).map((entry) => entry.name) });
       const tool = list.result?.tools?.find((entry) => entry.name === 'slow_tool');
       if (!tool) { finish({ timedOut: false, error: 'slow_tool missing' }); return; }
       const result = await request('tools/call', {
@@ -227,6 +228,7 @@ async function runFakeSession(options: {
   budgetMs: number;
   calls: number;
   execute: () => Promise<string>;
+  remoteTools?: RemoteToolDef[];
 }): Promise<{ events: StepEvent[]; log: Array<Record<string, unknown>> }> {
   const dir = tempDir('acp-deferred-');
   const stub = writeStubRuntime(dir, FAKE_RUNTIME);
@@ -260,6 +262,12 @@ async function runFakeSession(options: {
           execute: options.execute,
         },
       ],
+      ...(options.remoteTools === undefined
+        ? {}
+        : {
+            remoteTools: options.remoteTools,
+            executeRemoteTool: async (name: string) => `ran:${name}`,
+          }),
     });
     const events = await collect(session.events);
     return { events, log: readLog(logPath) };
@@ -270,6 +278,32 @@ async function runFakeSession(options: {
     delete process.env.FAKE_ACP_CALLS;
   }
 }
+
+describe('Devin tool loading', () => {
+  test('Devin sees the core Cairn tools plus tool_search and call_tool, not every schema', async () => {
+    const { log } = await runFakeSession({
+      slowMs: 10,
+      limitMs: 5_000,
+      budgetMs: 5_000,
+      calls: 1,
+      execute: async () => 'done',
+      remoteTools: [
+        { name: 'notify_user', description: 'Tell the user.', parameters: { type: 'object' } },
+        {
+          name: 'archive_project',
+          description: 'Archive a project.',
+          parameters: { type: 'object' },
+          deferred: true,
+        },
+      ],
+    });
+    const names = (log.find((row) => row.event === 'tools')?.names ?? []) as string[];
+    expect(names).toContain('notify_user');
+    expect(names).toContain('tool_search');
+    expect(names).toContain('call_tool');
+    expect(names).not.toContain('archive_project');
+  });
+});
 
 describe('ACP deferred tool handoff', () => {
   test('a tool that outlives the runtime budget returns a handle and its result arrives in a later prompt', async () => {
