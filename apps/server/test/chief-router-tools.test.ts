@@ -773,6 +773,36 @@ describe('router tools', () => {
       expect(state).toContain('Waiting on someone: none');
     });
 
+    test('turn state lists open projects only, never archived ones', () => {
+      H.s.db
+        .insert(project)
+        .values({ id: 'live-project', name: 'live-one', teamId: H.teamId })
+        .run();
+      H.s.db
+        .insert(project)
+        .values({ id: 'gone-project', name: 'archived-one', teamId: H.teamId, archivedAt: 5 })
+        .run();
+      const state = coordinatorTurnState(toolDeps(), H.teamId);
+      expect(state).toContain('live-one');
+      expect(state).not.toContain('archived-one');
+    });
+
+    test('turn state names the channel project and the few most recent, and points to the projects tool for the rest', () => {
+      for (let i = 0; i < 30; i++) {
+        H.s.db
+          .insert(project)
+          .values({ id: `many-${i}`, name: `many-project-${i}`, teamId: H.teamId })
+          .run();
+      }
+      const state = coordinatorTurnState(toolDeps(), H.teamId, 'many-29');
+      const listed = state
+        .split('\n')
+        .filter((line) => line.startsWith('- ') && line.includes('(id:'));
+      expect(listed.length).toBeLessThanOrEqual(8);
+      expect(listed[0]).toContain('many-project-29');
+      expect(state).toMatch(/and \d+ more open projects; the projects tool lists them all/);
+    });
+
     test('failed tasks are listed under Failed tasks rather than Running tasks', async () => {
       const opened = await openThread({ seqNum: 4 });
       H.s.db.update(todo).set({ phase: 'failed' }).where(eq(todo.id, opened.todoId)).run();

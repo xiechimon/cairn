@@ -7,7 +7,7 @@ import {
   shortEvent,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
 } from '@cairn/shared';
-import { and, desc, eq, like, lt, ne, not, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, like, lt, ne, not, notInArray, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefMessage, type chiefThread, type step } from '../db/schema.js';
 import { extractText } from './chief.js';
@@ -90,7 +90,7 @@ export function chiefHistoryFor(
       and(
         conversational(threadRow.id),
         not(like(chiefMessage.id, `${TRANSCRIPT_PROMPT_ROW_ID_PREFIX}%`)),
-        lt(chiefMessage.createdAt, stepRow.createdAt),
+        or(ne(chiefMessage.role, 'user'), lt(chiefMessage.createdAt, stepRow.createdAt)),
         ownerMessageIds.length > 0 ? notInArray(chiefMessage.id, ownerMessageIds) : undefined,
         sql`CASE WHEN json_valid(${chiefMessage.content}) THEN json_type(${chiefMessage.content}) != 'object' ELSE 0 END`,
       ),

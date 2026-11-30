@@ -79,59 +79,6 @@ function explicitCompactionRule(db: Db, teamId: string) {
   return stored === undefined ? null : resolveRuleProvider(db, stored, true);
 }
 
-export function idleSummaryRoute(
-  deps: CredentialDeps,
-  teamId: string,
-  projectId: string | null,
-): CoordinatorModelRoute | null {
-  const openedByProvider = new Map<string, ReturnType<typeof openProviderKey>>();
-  const usable = (
-    provider: string,
-    modelId: string,
-    thinkingLevel: string | null,
-    automatic = false,
-  ): CoordinatorModelRoute | null => {
-    if (stepRuntimeFor(provider) !== 'pi' || modelId === '') return null;
-    if (!openedByProvider.has(provider)) {
-      try {
-        openedByProvider.set(provider, openProviderKey(deps, teamId, provider));
-      } catch {
-        openedByProvider.set(provider, null);
-      }
-    }
-    const opened = openedByProvider.get(provider);
-    if (!opened?.row.models.some((model) => model.id === modelId)) return null;
-    if (!opened.apiKey) {
-      if (!keylessEndpoint(provider)) return null;
-      if (automatic) {
-        try {
-          if (!isLoopbackHost(new URL(opened.row.baseUrl).hostname)) return null;
-        } catch {
-          return null;
-        }
-      }
-    }
-    return routeFromOpened(opened, provider, modelId, thinkingLevel);
-  };
-  const rule = explicitCompactionRule(deps.db, teamId);
-  if (rule !== null) {
-    const explicit = usable(rule.provider, rule.modelId, rule.thinkingLevel ?? null);
-    if (explicit !== null) return explicit;
-  }
-  const chat = coordinatorRoute(deps.db, teamId, projectId);
-  const current = chat === null ? null : usable(chat.provider, chat.modelId, null);
-  if (current !== null) return current;
-  const fallback = defaultCoordinatorChoice(
-    deps.db,
-    teamId,
-    (provider, modelId) => usable(provider, modelId, null, true) !== null,
-  );
-  return fallback !== null &&
-    (fallback.reason === 'anthropic-key' || fallback.reason === 'provider')
-    ? usable(fallback.provider, fallback.modelId, null, true)
-    : null;
-}
-
 function httpRoute(
   deps: CredentialDeps,
   teamId: string,

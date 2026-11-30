@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import {
   type ClaimedStep,
   type MachineDoneBody,
-  parseModelKey,
   redactSecrets,
   startTurnHeartbeat,
   type ThinkingLevel,
@@ -31,11 +30,7 @@ import {
 import { compactionStateBlock, recordCompactionMarker } from '../services/compaction-state.js';
 import { connectorToolDefsForTeam } from '../services/connector-broker.js';
 import { browserOfferFor } from '../services/coordinator-browser.js';
-import {
-  contextWindowOf,
-  lastContextBearingTurnUsage,
-  lastTurnUsageForColdResume,
-} from '../services/coordinator-context.js';
+import { lastTurnUsageForColdResume } from '../services/coordinator-context.js';
 import { resolveCoordinatorRemoteTools } from '../services/coordinator-diagnostics.js';
 import { migrateUnfetchedCoordinatorInputs } from '../services/coordinator-input-upgrade.js';
 import { coordinatorInputIsLive } from '../services/coordinator-inputs.js';
@@ -46,7 +41,6 @@ import {
 } from '../services/coordinator-steps.js';
 import { captureCoordinatorClaim } from '../services/coordinator-turn-capture.js';
 import { readDeployLease } from '../services/deploy-lease.js';
-import { stepRuntimeFor } from '../services/dispatch-eligibility.js';
 import { serverTurnModel } from '../services/machine-claim.js';
 import {
   stageTurnAttachments,
@@ -69,15 +63,9 @@ import { readQuota } from '../services/step-groups/quota.js';
 import {
   type CoordinatorProviders,
   coordinatorProviders,
-  idleSummaryRoute,
   scrubProviderError,
 } from './credentials.js';
-import {
-  createIdleMemorySweep,
-  IDLE_MEMORY_FLUSH_MS,
-  IDLE_MEMORY_FLUSH_RETRY_MS,
-  THREAD_READY,
-} from './idle-memory.js';
+import { createIdleMemorySweep } from './idle-memory.js';
 import { acquireLease, type Lease, LeaseHeldError } from './lease.js';
 import { settleInterruptedMailConversation } from './mail-owner.js';
 import { createMemoryConsolidationSweep } from './memory-consolidation.js';
@@ -86,18 +74,11 @@ import { providerBinding } from './provider-binding.js';
 import { cacheTtlMsFor, isColdResume, resolveCacheRetentionTier } from './runtime/cold-slim.js';
 import { thrownErrorText } from './runtime/error-text.js';
 import { setFailureSink } from './runtime/failure-report.js';
-import {
-  apiCacheTtlMs,
-  compactionTrigger,
-  compareIdleCompactionPlans,
-  reusesPromptCache,
-} from './runtime/idle-compact.js';
 import type { MachineApi } from './runtime/machine-api.js';
 import type { ReconcileFacts } from './runtime/reconcile.js';
 import type { SeedRow } from './runtime/seed.js';
 import {
   createServerRuntime,
-  type IdleCompactionOutcome,
   type ProviderBinding,
   type ServerRuntimeConfig,
 } from './runtime/server-runtime.js';
@@ -790,124 +771,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     },
   );
 
-  const idleCompactions = new Map<string, Promise<IdleCompactionOutcome>>();
-  const idleCompactRetryAt = new Map<string, number>();
-  const idleCompactedUsage = new Map<string, number>();
-
-  const sweepIdleCompaction = (now = nowMs()): void => {
-    if (closing || idleCompactions.size > 0) return;
-    const idleAfterMs = options.idleMemoryFlushMs ?? IDLE_MEMORY_FLUSH_MS;
-    const rows = db.all<{
-      id: string;
-      teamId: string;
-      projectId: string | null;
-      lastAt: number | null;
-    }>(sql`
-      select t.id as id, t.teamId as teamId, t.projectId as projectId,
-             (select m.createdAt from chief_message m
-              where m.threadId = t.id and m.role in ('user', 'assistant')
-                and m.id not like 'chief-digest-%' and m.id not like 'chief-report-%'
-              order by m.createdAt desc, m.rowid desc limit 1) as lastAt
-      from chief_thread t
-      where ${THREAD_READY}
-        and t.id not like 'chief-digest-%' and t.id not like 'chief-memory-%' and t.id not like 'chief-background-%'
-      order by lastAt asc`);
-    const plans: {
-      row: (typeof rows)[number];
-      usage: NonNullable<ReturnType<typeof lastContextBearingTurnUsage>>;
-      summary: ReturnType<typeof providerBinding>;
-      trigger: NonNullable<ReturnType<typeof compactionTrigger>>;
-      cacheExpiresAt: number | null;
-      warm: boolean;
-    }[] = [];
-    for (const row of rows) {
-      const usage = lastContextBearingTurnUsage(db, row.id);
-      if (usage === null || usage.contextTokens <= 0) continue;
-      if (stepRuntimeFor(parseModelKey(usage.model).provider) !== 'pi') continue;
-      if (idleCompactedUsage.get(row.id) === usage.createdAt) continue;
-      const backoff = idleCompactRetryAt.get(row.id);
-      if (backoff !== undefined) {
-        if (backoff > now) continue;
-        idleCompactRetryAt.delete(row.id);
-      }
-      const contextWindow = usage.contextWindow ?? contextWindowOf(db, row.teamId, usage.model);
-      const route = idleSummaryRoute(
-        { db: machine.db, box: machine.box },
-        row.teamId,
-        row.projectId,
-      );
-      if (route === null) continue;
-      const summary = providerBinding({ db: machine.db, box: machine.box }, row.teamId, route);
-      const retention = resolveCacheRetentionTier();
-      const retentionMs =
-        cacheTtlMsFor(retention, usage.model, {
-          total: usage.cacheWrite,
-          oneHour: usage.cacheWrite1h,
-        }) ?? apiCacheTtlMs(summary.config.api, usage.cacheWrite1h);
-      const cacheExpiresAt = retentionMs === null ? null : usage.createdAt + retentionMs;
-      const warm =
-        reusesPromptCache(`${summary.config.providerId}/${summary.modelId}`, usage.model) &&
-        (cacheExpiresAt === null
-          ? usage.cacheWrite === 0 && usage.cacheRead > 0
-          : now < cacheExpiresAt);
-      const trigger = compactionTrigger({
-        now,
-        idleAfterMs,
-        lastActivityAt: row.lastAt,
-        contextTokens: usage.contextTokens,
-        contextWindow,
-        warm,
-        cacheExpiresAt,
-      });
-      if (trigger === null) continue;
-      plans.push({ row, usage, summary, trigger, cacheExpiresAt, warm });
-    }
-    const plan = plans.sort((a, b) =>
-      compareIdleCompactionPlans(
-        { trigger: a.trigger, cacheExpiresAt: a.cacheExpiresAt, lastAt: a.row.lastAt },
-        { trigger: b.trigger, cacheExpiresAt: b.cacheExpiresAt, lastAt: b.row.lastAt },
-      ),
-    )[0];
-    if (plan === undefined) return;
-    {
-      const { row, usage, summary, trigger } = plan;
-      idleCompactedUsage.set(row.id, usage.createdAt);
-      const run = runtime
-        .compactWhileIdle(row.id, {
-          trigger,
-          summary,
-          contextTokens: usage.contextTokens,
-          usageCreatedAt: usage.createdAt,
-        })
-        .catch((error: unknown): IdleCompactionOutcome => {
-          logger.error(
-            {
-              threadId: row.id,
-              error: String(redactSecrets(String(error)).value),
-            },
-            'coordinator idle compaction failed',
-          );
-          return 'failed';
-        })
-        .then((outcome) => {
-          if (outcome === 'failed') {
-            idleCompactedUsage.delete(row.id);
-            idleCompactRetryAt.set(
-              row.id,
-              nowMs() + (options.idleMemoryRetryMs ?? IDLE_MEMORY_FLUSH_RETRY_MS),
-            );
-          } else {
-            logger.info({ threadId: row.id, trigger, outcome }, 'coordinator idle compaction');
-          }
-          return outcome;
-        })
-        .finally(() => {
-          idleCompactions.delete(row.id);
-        });
-      idleCompactions.set(row.id, run);
-    }
-  };
-
   const consolidation = createMemoryConsolidationSweep(
     {
       db: machine.db,
@@ -950,7 +813,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     for (const threadId of liveThreads()) wake(threadId);
     idleMemory.sweep();
     consolidation.sweep();
-    sweepIdleCompaction();
     void runtime
       .closeIdle(options.idleCloseMs ?? IDLE_CLOSE_MS)
       .then((closed) => {
@@ -974,7 +836,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       await Promise.resolve();
       while (draining.size > 0) await Promise.allSettled([...draining.values()]);
       await idleMemory.drain();
-      while (idleCompactions.size > 0) await Promise.allSettled([...idleCompactions.values()]);
       await consolidation.drain();
     },
     close: async (): Promise<void> => {

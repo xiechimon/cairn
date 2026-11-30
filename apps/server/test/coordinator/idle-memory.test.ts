@@ -6,7 +6,6 @@ import {
 import { desc, eq, SQL, sql } from 'drizzle-orm';
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { idleSummaryRoute } from '../../src/coordinator/credentials.js';
 import {
   compactionFailureCounts,
   resetCompactionFailureCounts,
@@ -147,99 +146,6 @@ async function until(check: () => boolean, ms = 8_000) {
 beforeEach(() => resetCompactionFailureCounts());
 
 describe('idle memory extraction', () => {
-  it('skips an older invalid default before a valid HTTP candidate', async () => {
-    const w = await world('Remember: use amber labels.');
-    w.s.db
-      .update(routingRule)
-      .set({ provider: 'devin', modelId: 'runner' })
-      .where(eq(routingRule.teamId, w.teamId))
-      .run();
-    createProvider(
-      { db: w.s.db, box: w.s.secretBox },
-      {
-        teamId: w.teamId,
-        createdBy: w.s.user.id,
-        body: {
-          providerId: 'devin',
-          label: 'Runner',
-          baseUrl: 'http://127.0.0.1:9',
-          api: 'openai-completions',
-          apiKey: 'synthetic-key',
-          models: [{ id: 'runner', name: 'runner' }],
-        },
-      },
-    );
-    w.s.db.update(provider).set({ createdAt: 1 }).where(eq(provider.providerId, 'devin')).run();
-    expect(idleSummaryRoute({ db: w.s.db, box: w.s.secretBox }, w.teamId, null)?.provider).toBe(
-      'stub',
-    );
-  });
-
-  it('keeps a current LAN keyless HTTP route', async () => {
-    const w = await world('Remember: use amber labels.');
-    createProvider(
-      { db: w.s.db, box: w.s.secretBox },
-      {
-        teamId: w.teamId,
-        createdBy: w.s.user.id,
-        body: {
-          providerId: 'lan',
-          label: 'LAN',
-          baseUrl: 'http://192.168.1.2:8000',
-          api: 'openai-completions',
-          models: [{ id: 'local-model', name: 'local-model' }],
-        },
-      },
-    );
-    w.s.db
-      .update(routingRule)
-      .set({ provider: 'lan', modelId: 'local-model' })
-      .where(eq(routingRule.teamId, w.teamId))
-      .run();
-    expect(idleSummaryRoute({ db: w.s.db, box: w.s.secretBox }, w.teamId, null)?.provider).toBe(
-      'lan',
-    );
-  });
-
-  it('falls through a compaction credential that cannot be decrypted', async () => {
-    const w = await world('Remember: use amber labels.');
-    createProvider(
-      { db: w.s.db, box: w.s.secretBox },
-      {
-        teamId: w.teamId,
-        createdBy: w.s.user.id,
-        body: {
-          providerId: 'broken',
-          label: 'Broken',
-          baseUrl: 'https://example.invalid',
-          api: 'openai-completions',
-          apiKey: 'synthetic-key',
-          models: [{ id: 'broken-model', name: 'broken-model' }],
-        },
-      },
-    );
-    w.s.db
-      .update(provider)
-      .set({ apiKeyCipher: 'invalid' })
-      .where(eq(provider.providerId, 'broken'))
-      .run();
-    w.s.db
-      .insert(routingRule)
-      .values({
-        id: 'summary-rule',
-        teamId: w.teamId,
-        use: 'compaction',
-        provider: 'broken',
-        modelId: 'broken-model',
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
-    expect(idleSummaryRoute({ db: w.s.db, box: w.s.secretBox }, w.teamId, null)?.provider).toBe(
-      'stub',
-    );
-  });
-
   it('uses the team HTTP default for subscription chat', async () => {
     const w = await world('Remember: use amber labels.');
     w.s.db
@@ -437,9 +343,6 @@ describe('idle memory extraction', () => {
     w.s.db.update(step).set({ status: 'done' }).where(eq(step.id, w.stepId)).run();
     backdateMessages(w, 11 * MINUTE);
     const { faux } = countingFaux(() => fauxAssistantMessage('unused'));
-    expect(idleSummaryRoute({ db: w.s.db, box: w.s.secretBox }, w.teamId, null)?.provider).toBe(
-      'local-test',
-    );
     const local = fauxProvider({
       provider: 'local-test',
       models: [{ id: 'local-model', contextWindow: 200_000 }],

@@ -65,6 +65,33 @@ function spawnStdioRpc(declaration: { command: string; args: string[] }) {
 }
 
 describe('ACP stdio host tools lifecycle', () => {
+  test("the cairn server introduces itself as the Coordinator's own tools, naming them, so a fresh session knows it has them", async () => {
+    const bridge = await openAcpTools({
+      ...opts,
+      localTools: [
+        { name: 'create_todo', description: 'Create', execute: async () => 'ok' },
+        { name: 'inspect_run', description: 'Inspect', execute: async () => 'ok' },
+      ],
+    });
+    if (!bridge) throw new Error('Missing bridge');
+    const rpc = spawnStdioRpc(bridge.declaration);
+    try {
+      const init = (await rpc.call('initialize', {
+        protocolVersion: '2025-11-25',
+        capabilities: {},
+        clientInfo: { name: 'test', version: '1' },
+      })) as { result: { instructions?: string } };
+      const instructions = init.result.instructions ?? '';
+      expect(instructions).toContain('Cairn');
+      expect(instructions).toContain('create_todo');
+      expect(instructions).toContain('inspect_run');
+      expect(instructions).toContain('mcp_list_tools');
+    } finally {
+      rpc.close();
+      bridge.close();
+    }
+  });
+
   test('requires TCP token auth, serves MCP over stdio relay, and closes sockets cleanly', async () => {
     const bridge = await openAcpTools({
       ...opts,

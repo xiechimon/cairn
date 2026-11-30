@@ -377,6 +377,12 @@
       "pattern": "\\bNot delivered\\b|\\bno-deliverable-",
       "canary": "Not delivered",
       "reason": "the task never waits on a deliverable or an unpushed commit; the agent report, branch, commits and attachments are shown as facts"
+    },
+    {
+      "id": "coordinator-idle-compaction",
+      "pattern": "\\bcompactWhileIdle\\b|\\bidle-compact\\.ts\\b|\\bidleCompactAt\\b|\\bidleSummaryRoute\\b|\\bcache-expiry-compaction\\b|\\bidle compaction\\b",
+      "canary": "runtime.compactWhileIdle(threadId, plan) from the idle compaction sweep",
+      "reason": "the in-server Coordinator no longer compacts a conversation in the background while it is idle (owner decision 2026-11-30); compaction runs only on the turn path"
     }
   ],
   "baseline": {
@@ -460,6 +466,7 @@
       "docs/spec/18-positioning-and-differentiation.md": 1
     },
     "task-acceptance-gate": {},
-    "not-delivered-card": {}
+    "not-delivered-card": {},
+    "coordinator-idle-compaction": {}
   }
 }

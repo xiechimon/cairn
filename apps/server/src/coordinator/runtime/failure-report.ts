@@ -8,8 +8,6 @@ export type CompactionStage =
   | 'memory-consolidation'
   | 'summary-fold'
   | 'background-compaction'
-  | 'idle-compaction'
-  | 'cache-expiry-compaction'
   | 'state'
   | 'archive';
 

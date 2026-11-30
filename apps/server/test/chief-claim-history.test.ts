@@ -148,6 +148,18 @@ describe('the earlier conversation carried to a Runner claim', () => {
     expect(claimed?.chief?.systemPrompt).not.toContain('plan the release');
   });
 
+  test("a message queued while the previous turn ran still sees that turn's reply", async () => {
+    const { s, machineId } = world();
+    message(s, 'q1', 'user', 'is compaction close?', 10);
+    message(s, 'q2', 'user', 'really?', 12);
+    chiefStep(s, 's2', 12, { ownerMessageIds: ['q2'] });
+    message(s, 'r1', 'assistant', 'yes: 147774 of 150000 tokens used', 20);
+    const { claimed, history } = await historyOf(s, machineId);
+    expect(claimed?.step.id).toBe('s2');
+    expect(history).toContain('Coordinator：yes: 147774 of 150000 tokens used');
+    expect(history).not.toContain('really?');
+  });
+
   test('a secret in a message is redacted', async () => {
     const { s, machineId } = world();
     message(s, 'm1', 'user', `my key is ${LEAKED}`, 10);

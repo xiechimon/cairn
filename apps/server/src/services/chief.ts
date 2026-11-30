@@ -2538,17 +2538,48 @@ function projectStateLine(p: typeof project.$inferSelect): string {
   return `- ${promptProjectName(p.name)} (id: ${p.id})${facts.length > 0 ? `: ${facts.join('; ')}` : ''}`;
 }
 
+const TURN_STATE_PROJECTS_MAX = 8;
+
+function turnStateProjects(
+  db: Db,
+  teamId: string,
+  projectId: string | null,
+): (typeof project.$inferSelect)[] {
+  const lastActive = db
+    .select({ projectId: todo.projectId, at: sql<number>`max(${todo.phaseAt})`.as('at') })
+    .from(todo)
+    .where(eq(todo.teamId, teamId))
+    .groupBy(todo.projectId)
+    .as('last_active');
+  return db
+    .select({ row: project })
+    .from(project)
+    .leftJoin(lastActive, eq(lastActive.projectId, project.id))
+    .where(and(listedProjects(teamId), isNull(project.archivedAt)))
+    .orderBy(
+      sql`case when ${project.id} = ${projectId ?? ''} then 0 else 1 end`,
+      sql`coalesce(${lastActive.at}, 0) desc`,
+      asc(project.name),
+    )
+    .all()
+    .map(({ row }) => row);
+}
+
 export function coordinatorTurnState(
   deps: { db: Db },
   teamId: string,
   projectId: string | null = null,
 ): string {
   const coordinator = coordinatorProfile(deps.db, teamId, projectId);
-  const projects = deps.db.select().from(project).where(listedProjects(teamId)).all();
+  const projects = turnStateProjects(deps.db, teamId, projectId);
+  const hidden = projects.length - TURN_STATE_PROJECTS_MAX;
   return [
     `Your model: ${coordinator ? `${coordinator.provider ?? 'n/a'}/${coordinator.modelId ?? 'n/a'}` : 'no Coordinator routing rule yet'}`,
     'Projects:',
-    ...(projects.length > 0 ? projects.map(projectStateLine) : ['- none yet']),
+    ...(projects.length > 0
+      ? projects.slice(0, TURN_STATE_PROJECTS_MAX).map(projectStateLine)
+      : ['- none yet']),
+    ...(hidden > 0 ? [`- and ${hidden} more open projects; the projects tool lists them all`] : []),
     ...taskStateLines(deps.db, teamId),
   ].join('\n');
 }

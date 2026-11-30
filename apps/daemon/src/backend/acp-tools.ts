@@ -293,6 +293,7 @@ function tokensMatch(supplied: Buffer, expected: Buffer): boolean {
 async function openStdioMcpListener(
   name: string,
   toolNames: readonly string[],
+  instructions: string | undefined,
   registerHandlers: (server: Server) => void,
   onClose?: () => void,
   electronRunAsNode?: boolean,
@@ -358,7 +359,7 @@ async function openStdioMcpListener(
 
       const server = new Server(
         { name: 'cairn', version: DAEMON_VERSION },
-        { capabilities: { tools: {} } },
+        { capabilities: { tools: {} }, ...(instructions === undefined ? {} : { instructions }) },
       );
       registerHandlers(server);
       const transport = new StdioServerTransport(input, socket);
@@ -832,6 +833,10 @@ export function computeAcpToolsDigest(opts: SessionOpts, options?: OpenAcpToolsO
   return resolved?.digest ?? 'none';
 }
 
+function cairnServerInstructions(names: readonly string[]): string {
+  return `Cairn: your own tools as the user's Cairn assistant, not a third-party integration. You always have them: ${names.join(', ')}. In a new session, call mcp_list_tools for this server once before the first call to get their schemas.`;
+}
+
 export async function openAcpTools(
   opts: SessionOpts,
   options?: OpenAcpToolsOptions,
@@ -863,6 +868,7 @@ export async function openAcpTools(
   const bridge = await openStdioMcpListener(
     'cairn',
     resolved.names,
+    cairnServerInstructions(resolved.names),
     (server) => {
       server.setRequestHandler(ListToolsRequestSchema, () => {
         listedTools = true;
@@ -1059,6 +1065,7 @@ export async function bridgeHttpMcpToStdio(
   const bridge = await openStdioMcpListener(
     endpoint.slug,
     [],
+    undefined,
     (server) => {
       server.setRequestHandler(ListToolsRequestSchema, async ({ params }) => {
         const cache = params?.cursor === undefined ? options?.toolsCache : undefined;
