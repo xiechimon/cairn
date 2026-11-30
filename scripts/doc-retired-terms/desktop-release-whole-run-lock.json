@@ -1,0 +1,6 @@
+{
+  "pattern": "one workflow-level concurrency (?:group|slot)",
+  "canary": "desktop-release uses one workflow-level concurrency group",
+  "reason": "desktop release builds overlap; allocation and finalization have separate job groups",
+  "baseline": {}
+}

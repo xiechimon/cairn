@@ -1,0 +1,6 @@
+{
+  "pattern": "\\b(?:info-card-runner|info-card-guard|info-card-tools|info-repo-snapshot|infoCardPlan|infoCardTodoOf|closeInfoCardTab|INFO_HOST_SUBMIT_REPORT_DEF)\\b",
+  "canary": "info-card-runner",
+  "reason": "the dedicated info-card execution pipeline was retired; scheduled work runs directly in Coordinator threads or ordinary tasks",
+  "baseline": {}
+}

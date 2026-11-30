@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bSTEP_SESSION_RETENTION_MS\\b",
+  "canary": "STEP_SESSION_RETENTION_MS",
+  "reason": "a live step's session record is kept forever; only orphans of deleted steps are reclaimed",
+  "baseline": {}
+}

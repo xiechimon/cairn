@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bmergeVerdict\\b",
+  "canary": "BuildDeps.mergeVerdict",
+  "reason": "the unwired build dependency was removed; the retired merge-gate verdict settlement has no read-side hook on a build",
+  "baseline": {}
+}

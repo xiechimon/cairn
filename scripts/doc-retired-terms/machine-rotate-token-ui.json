@@ -1,0 +1,6 @@
+{
+  "pattern": "确认更换令牌|更换令牌|machine-menu-rotate-token|machine-token-reauth",
+  "canary": "确认更换令牌",
+  "reason": "manual runner token rotation UI and reauth drawer were removed in favor of silent background auto-rotation",
+  "baseline": {}
+}

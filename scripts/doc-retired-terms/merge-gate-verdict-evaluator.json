@@ -1,0 +1,8 @@
+{
+  "pattern": "\\b(?:mergeReadiness|readGateGithubFacts|qualifyingEvidenceLinks|correctionDoneCheck)\\b|merge-gate/evidence-link\\.ts",
+  "canary": "mergeReadiness(build)",
+  "reason": "the verdict evaluator and its private inputs were removed; GitHub merges still enforce required checks at the pinned head",
+  "baseline": {
+    ".claude/skills/verify-merge-gate/evidence/findings.md": 5
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bone-page design\\b",
+  "canary": "write a one-page design",
+  "reason": "replaced by the hash-verified plan gate in docs/ops/plan-gate.md and scripts/plan-gate.mjs",
+  "baseline": {}
+}

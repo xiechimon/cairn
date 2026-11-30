@@ -1,13 +1,34 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mergeBase } from './diff-base.mjs';
 import { isLivingDoc, livingText } from './living-docs.mjs';
 import { scrubGitEnv } from './scrub-git-env.mjs';
 
-export const REGISTRY_REL = 'scripts/doc-retired-terms.json';
+export const REGISTRY_REL = 'scripts/doc-retired-terms';
+
+export function registryFiles(registry) {
+  return Object.fromEntries(
+    registry.terms.map(({ id, ...term }) => [
+      `${REGISTRY_REL}/${id}.json`,
+      registry.baseline?.[id] ? { ...term, baseline: registry.baseline[id] } : term,
+    ]),
+  );
+}
+
+export function parseRegistry(files) {
+  const terms = [];
+  const baseline = {};
+  for (const [name, text] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
+    const id = name.replace(/\.json$/, '');
+    const { baseline: counts, ...term } = JSON.parse(text);
+    terms.push({ id, ...term });
+    if (counts) baseline[id] = counts;
+  }
+  return { terms, baseline };
+}
 
 function git(root, args, options = {}) {
   return execFileSync('git', args, {
@@ -174,12 +195,24 @@ export function renamesSince(root, rev, head, carries = isLivingDoc) {
 }
 
 function registryAt(root, rev) {
-  if (nulList(git(root, ['ls-tree', '-z', '--name-only', rev, '--', REGISTRY_REL])).length === 0)
-    return null;
-  return JSON.parse(git(root, ['show', `${rev}:${REGISTRY_REL}`]).toString('utf8'));
+  const names = nulList(
+    git(root, ['ls-tree', '-z', '--name-only', rev, '--', `${REGISTRY_REL}/`]),
+  ).filter((path) => path.endsWith('.json'));
+  if (names.length === 0) return null;
+  return parseRegistry(
+    names.map((path) => [
+      path.slice(REGISTRY_REL.length + 1),
+      git(root, ['show', `${rev}:${path}`]).toString('utf8'),
+    ]),
+  );
 }
 
-const readRegistry = (root) => JSON.parse(readFileSync(join(root, REGISTRY_REL), 'utf8'));
+export const readRegistry = (root) =>
+  parseRegistry(
+    (existsSync(join(root, REGISTRY_REL)) ? readdirSync(join(root, REGISTRY_REL)) : [])
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => [name, readFileSync(join(root, REGISTRY_REL, name), 'utf8')]),
+  );
 
 export function checkRepo(root, baseRev) {
   const headDocs = workingDocs(root);
@@ -226,10 +259,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const docs = workingDocs(root);
     const counts = new Map(registry.terms.map((term) => [term.id, countTerm(docs, term.pattern)]));
     const renames = baseRev ? renamesSince(root, baseRev) : new Map();
-    writeFileSync(
-      join(root, REGISTRY_REL),
-      `${JSON.stringify(nextBaseline(registry, counts, renames), null, 2)}\n`,
-    );
+    rmSync(join(root, REGISTRY_REL), { recursive: true, force: true });
+    mkdirSync(join(root, REGISTRY_REL), { recursive: true });
+    for (const [path, entry] of Object.entries(
+      registryFiles(nextBaseline(registry, counts, renames)),
+    ))
+      writeFileSync(join(root, path), `${JSON.stringify(entry, null, 2)}\n`);
     console.log(`[doc-retired-terms-gate] wrote ${REGISTRY_REL}`);
     process.exit(0);
   }

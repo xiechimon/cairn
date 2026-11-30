@@ -1,0 +1,6 @@
+{
+  "pattern": "\\.cairn/tools/backup/db-backup\\.sh",
+  "canary": "~/.cairn/tools/backup/db-backup.sh",
+  "reason": "use the server's built-in backup or scripts/ops/backup-server-db.sh directly",
+  "baseline": {}
+}

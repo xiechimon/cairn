@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bSUBAGENT_MAX_PER_TURN\\b",
+  "canary": "SUBAGENT_MAX_PER_TURN",
+  "reason": "the 8-subagents-per-turn refusal was removed on 2026-11-30; extra subagents queue behind the 4 concurrent slots",
+  "baseline": {}
+}

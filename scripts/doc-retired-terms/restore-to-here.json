@@ -1,0 +1,6 @@
+{
+  "pattern": "恢复到此处",
+  "canary": "`恢复到此处` for owner messages",
+  "reason": "the owner removed restoring a conversation to a message on 2026-11-26; failed turns retry from the failure card",
+  "baseline": {}
+}

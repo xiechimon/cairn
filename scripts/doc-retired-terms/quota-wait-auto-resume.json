@@ -1,0 +1,5 @@
+{
+  "pattern": "恢复后自动继续|auto-resumes when the quota returns|resumes automatically when quota",
+  "canary": "恢复后自动继续",
+  "reason": "a quota hold waits for the user's 到点继续 press; it never resumes silently (2026-11-30)"
+}

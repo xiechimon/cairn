@@ -1,0 +1,6 @@
+{
+  "pattern": "frequentModelFor|the frequently used models the Coordinator picks from per task",
+  "canary": "the frequently used models the Coordinator picks from per task",
+  "reason": "explicit task model selection now uses the configured catalog, not the favorites shortlist",
+  "baseline": {}
+}

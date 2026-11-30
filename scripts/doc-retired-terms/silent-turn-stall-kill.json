@@ -1,0 +1,5 @@
+{
+  "pattern": "silent_turn|\\bsilent turn\\b|no new tool calls or output for a while",
+  "canary": "silent_turn_requeued_worker",
+  "reason": "a quiet worker or Coordinator turn is no longer killed or restarted; only a gone runner requeues the same session (owner decision 2026-11-30)"
+}

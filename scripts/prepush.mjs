@@ -35,7 +35,9 @@ export const prepushModules = [
   'scripts/doc-refs-gate.mjs',
   'scripts/doc-retired-terms-gate.mjs',
   'scripts/claim-proof-gate.mjs',
-  'scripts/doc-retired-terms.json',
+  ...readdirSync(join(root, 'scripts/doc-retired-terms'))
+    .sort()
+    .map((name) => `scripts/doc-retired-terms/${name}`),
   'scripts/deleted-referenced-file-gate.mjs',
   'scripts/living-docs.mjs',
   'scripts/prod-token-usage-gate.mjs',

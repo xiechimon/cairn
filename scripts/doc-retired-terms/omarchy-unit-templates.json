@@ -1,0 +1,6 @@
+{
+  "pattern": "scripts/ops/systemd/cairn-(?:daemon\\.service|server\\.service|self-deploy\\.(?:service|timer))|\\bcairn-(?:daemon-orb\\.service|db-backup\\.(?:service|timer))\\b",
+  "canary": "cairn-daemon-orb.service",
+  "reason": "the Omarchy unit templates are gone; use the current server installation and backup runbooks",
+  "baseline": {}
+}

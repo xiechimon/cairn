@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bPLAN_VERIFICATION_RULE\\b|\\bcheckPlanContract\\b|\\bbuildPlanContractRewritePrompt\\b",
+  "canary": "PLAN_VERIFICATION_RULE",
+  "reason": "retired in refactor(plan); plan.md verification contract checks were replaced by mandatory real acceptance on delivery",
+  "baseline": {}
+}

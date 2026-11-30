@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bexperience-candidate\\b|\\bexperienceCandidate\\b|\\bexperienceProposalSchema\\b|\\bPROMOTION_MIN_BUILDS\\b",
+  "canary": "experience-candidate",
+  "reason": "experience-candidate was deleted; repeated corrections go through Coordinator check-task proposals",
+  "baseline": {}
+}

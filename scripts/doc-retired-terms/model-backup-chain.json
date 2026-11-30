@@ -1,0 +1,6 @@
+{
+  "pattern": "\\b(?:fallbackModels|withBackupChain|planModelFallback|tierFallbackChain|ChiefFallbackBanner|notifyModelFallback|requeueChiefStepOnFallback|chiefThreadFallbackModel)\\b|不可用时，依次使用",
+  "canary": "routing_rule.fallbackModels feeds planModelFallback",
+  "reason": "Cairn never switches a model on its own (owner decision 2026-11-30); a stopped turn offers usable favorite models in its notice instead of a backup chain",
+  "baseline": {}
+}

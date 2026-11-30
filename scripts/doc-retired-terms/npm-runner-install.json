@@ -1,0 +1,6 @@
+{
+  "pattern": "npm (?:i|install) (?:-g|--global) @xiechimon/cairn-cli",
+  "canary": "npm i -g @xiechimon/cairn-cli",
+  "reason": "the npm Runner package is stuck at 0.2.3 and cannot self-update to current builds; install the Runner from the GitHub release archive with scripts/install-runner.sh",
+  "baseline": {}
+}

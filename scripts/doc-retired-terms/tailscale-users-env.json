@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bCAIRN_TAILSCALE_USERS\\b",
+  "canary": "CAIRN_TAILSCALE_USERS",
+  "reason": "Tailscale identity never grants Cairn access; remote devices sign in with pairing codes",
+  "baseline": {}
+}

@@ -1,0 +1,6 @@
+{
+  "pattern": "npx @xiechimon/cairn(?:-cli)?\\b",
+  "canary": "npx @xiechimon/cairn",
+  "reason": "the npm packages are removed (owner decision 2026-11-30); run the server from source (pnpm start) or Docker and install the Runner with scripts/install-runner.sh",
+  "baseline": {}
+}

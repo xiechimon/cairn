@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -1213,7 +1214,7 @@ test('local prepush waits for the heavy slot before it runs a single check', asy
       { cwd: repo, stdio: 'pipe' },
     );
   try {
-    for (const file of prepushModules) copyFileSync(file, join(repo, file));
+    for (const file of prepushModules) cpSync(file, join(repo, file));
     pinSingleSlot(join(repo, 'scripts/heavy-slots.mjs'));
     git('init');
     writeFileSync(join(repo, 'README.md'), 'first\n');
@@ -1258,7 +1259,7 @@ test('local prepush ignores a squatted slot port because fast checks do not bind
       { cwd: repo, stdio: 'pipe' },
     );
   try {
-    for (const file of prepushModules) copyFileSync(file, join(repo, file));
+    for (const file of prepushModules) cpSync(file, join(repo, file));
     pinSingleSlot(join(repo, 'scripts/heavy-slots.mjs'));
     git('init');
     writeFileSync(join(repo, 'README.md'), 'first\n');

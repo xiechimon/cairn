@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bcoordinator-snapshot-gc\\b|\\bgc:coordinator-snapshots\\b",
+  "canary": "gc:coordinator-snapshots",
+  "reason": "the snapshot GC due-event is retired; the migration deletes leftover rows",
+  "baseline": {}
+}

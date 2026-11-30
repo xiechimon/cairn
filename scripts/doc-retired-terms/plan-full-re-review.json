@@ -1,0 +1,6 @@
+{
+  "pattern": "`?Plan-SHA256`?[^\\n]*until re-reviewed",
+  "canary": "Editing invalidates `Plan-SHA256` until re-reviewed.",
+  "reason": "plan body changes use confirmation only, not another full review",
+  "baseline": {}
+}

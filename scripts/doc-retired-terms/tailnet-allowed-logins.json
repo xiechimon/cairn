@@ -1,0 +1,6 @@
+{
+  "pattern": "\\ballowedLogins\\b",
+  "canary": "allowedLogins",
+  "reason": "the tailnet identity allowlist is retired; Tailscale identity never grants Cairn access",
+  "baseline": {}
+}

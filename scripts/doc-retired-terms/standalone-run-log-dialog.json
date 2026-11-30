@@ -1,0 +1,5 @@
+{
+  "pattern": "\\b(?:RunLogButton|run-trace-hint|run-log-button\\.tsx|runs/run-page\\.tsx)\\b",
+  "canary": "apps/web/src/runs/run-page.tsx",
+  "reason": "the Coordinator and task share one run log dialog"
+}

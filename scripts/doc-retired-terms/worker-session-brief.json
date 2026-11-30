@@ -1,0 +1,5 @@
+{
+  "pattern": "\\b(?:SESSION_BRIEF|CODEBASE_MAINTAINER_GUIDANCE)\\b",
+  "canary": "SESSION_BRIEF",
+  "reason": "the worker process brief and maintainer refactor guidance were retired on 2026-11-30; a task gets the user request and its repository's own AGENTS.md"
+}

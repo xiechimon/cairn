@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { checkRepo, nextBaseline, REGISTRY_REL, renamesSince } from './doc-retired-terms-gate.mjs';
+import {
+  checkRepo,
+  nextBaseline,
+  readRegistry,
+  registryFiles,
+  renamesSince,
+} from './doc-retired-terms-gate.mjs';
 import { testGitEnv } from './test-git-env.mjs';
 import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
 
@@ -30,7 +36,7 @@ function repo(t, files, registry) {
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.com');
   git('config', 'user.name', 'Test');
-  write({ ...files, [REGISTRY_REL]: registry });
+  write({ ...files, ...registryFiles(registry) });
   git('commit', '-q', '-m', 'base');
   return { root, git, write, check: () => checkRepo(root, 'HEAD').failures.join('\n') };
 }
@@ -56,7 +62,7 @@ test('raising the committed count does not admit a mention', (t) => {
   const r = repo(t, base, registry);
   r.write({
     'docs/ops/a.md': 'Never push queue/main. Or queue/main.\n',
-    [REGISTRY_REL]: { terms: [term], baseline: { 'manual-queue': { 'docs/ops/a.md': 2 } } },
+    ...registryFiles({ terms: [term], baseline: { 'manual-queue': { 'docs/ops/a.md': 2 } } }),
   });
   assert.match(r.check(), /baseline grew/);
   assert.match(r.check(), /docs\/ops\/a\.md has 2/);
@@ -75,7 +81,7 @@ test('renaming a living doc carries its count and still refuses growth', (t) => 
   const r = repo(t, base, registry);
   r.git('mv', 'docs/ops/a.md', 'docs/ops/renamed.md');
   r.write({
-    [REGISTRY_REL]: { terms: [term], baseline: { 'manual-queue': { 'docs/ops/renamed.md': 1 } } },
+    ...registryFiles({ terms: [term], baseline: { 'manual-queue': { 'docs/ops/renamed.md': 1 } } }),
   });
   assert.equal(r.check(), '');
   r.write({ 'docs/ops/renamed.md': 'Never push queue/main. Or queue/main.\n' });
@@ -89,7 +95,7 @@ test('a rename and a later rewrite stacked on one base keep the carried count', 
   const from = r.git('rev-parse', 'HEAD').toString().trim();
   const moved = { terms: [term], baseline: { 'manual-queue': { 'docs/ops/b.md': 1 } } };
   r.git('mv', 'docs/ops/a.md', 'docs/ops/b.md');
-  r.write({ [REGISTRY_REL]: moved });
+  r.write(registryFiles(moved));
   r.git('commit', '-q', '-m', 'rename');
   r.write({ 'docs/ops/b.md': `Never push queue/main.\n${body('new')}\n` });
   r.git('commit', '-q', '-m', 'rewrite');
@@ -109,10 +115,10 @@ test('a path re-created after its rename cannot hand its count to both files', (
   r.git('commit', '-q', '-m', 'rename');
   r.write({
     'docs/ops/a.md': 'Never push queue/main.\n',
-    [REGISTRY_REL]: {
+    ...registryFiles({
       terms: [term],
       baseline: { 'manual-queue': { 'docs/ops/a.md': 1, 'docs/ops/b.md': 1 } },
-    },
+    }),
   });
   assert.match(checkRepo(r.root, from).failures.join('\n'), /b\.md has 1/);
 });
@@ -135,10 +141,10 @@ test('dropping or loosening a term does not admit a mention in the same change',
   const r = repo(t, base, registry);
   r.write({
     'docs/ops/b.md': 'Use queue/main.\n',
-    [REGISTRY_REL]: {
+    ...registryFiles({
       terms: [{ ...term, pattern: 'queue/mainline', canary: 'queue/mainline' }],
       baseline: {},
-    },
+    }),
   });
   assert.match(r.check(), /docs\/ops\/b\.md has 1/);
 });
@@ -147,10 +153,10 @@ test('a retiring change registers a term with today counts and cannot add it els
   const r = repo(t, { 'docs/ops/a.md': 'old-tool runs.\n' }, registry);
   const added = { id: 'old-tool', pattern: 'old-tool', canary: 'old-tool', reason: 'removed' };
   r.write({
-    [REGISTRY_REL]: {
+    ...registryFiles({
       terms: [term, added],
       baseline: { 'old-tool': { 'docs/ops/a.md': 1 } },
-    },
+    }),
   });
   assert.equal(r.check(), '');
   r.write({ 'docs/ops/c.md': 'old-tool\n' });
@@ -165,7 +171,8 @@ for (const [name, hollow] of [
 ]) {
   test(`hollow registry is red: ${name}`, (t) => {
     const r = repo(t, base, registry);
-    r.write({ [REGISTRY_REL]: { terms: hollow, baseline: registry.baseline } });
+    r.git('rm', '-rq', 'scripts/doc-retired-terms');
+    r.write(registryFiles({ terms: hollow, baseline: registry.baseline }));
     assert.notEqual(r.check(), '');
   });
 }
@@ -222,9 +229,7 @@ test('the command CI runs fails on a mention the base commit does not have', (t)
 });
 
 test('retired plan re-review wording is rejected in living docs', (t) => {
-  const committed = JSON.parse(
-    readFileSync(resolve(import.meta.dirname, '..', REGISTRY_REL), 'utf8'),
-  );
+  const committed = readRegistry(resolve(import.meta.dirname, '..'));
   const planTerm = committed.terms.find((entry) => entry.id === 'plan-full-re-review');
   assert.ok(planTerm, 'registry must retire the old full re-review requirement');
   const r = repo(
@@ -240,9 +245,7 @@ test('retired plan re-review wording is rejected in living docs', (t) => {
 });
 
 test('PASS-only plan instructions are retired without matching the current template', (t) => {
-  const committed = JSON.parse(
-    readFileSync(resolve(import.meta.dirname, '..', REGISTRY_REL), 'utf8'),
-  );
+  const committed = readRegistry(resolve(import.meta.dirname, '..'));
   const planTerm = committed.terms.find((entry) => entry.id === 'plan-pass-only');
   assert.ok(planTerm, 'registry must retire both old PASS-only instructions');
   const r = repo(
@@ -262,9 +265,7 @@ test('PASS-only plan instructions are retired without matching the current templ
 });
 
 test('the retired plan review names are registered', () => {
-  const { terms } = JSON.parse(
-    readFileSync(resolve(import.meta.dirname, '..', REGISTRY_REL), 'utf8'),
-  );
+  const { terms } = readRegistry(resolve(import.meta.dirname, '..'));
   const planTerm = terms.find((entry) => entry.id === 'plan-model-review');
   assert.ok(planTerm, 'registry must retire the independent plan review names');
   for (const sample of [
@@ -276,9 +277,7 @@ test('the retired plan review names are registered', () => {
 });
 
 test('the committed registry keeps the four retired mechanisms', () => {
-  const { terms } = JSON.parse(
-    readFileSync(resolve(import.meta.dirname, '..', REGISTRY_REL), 'utf8'),
-  );
+  const { terms } = readRegistry(resolve(import.meta.dirname, '..'));
   for (const [id, sample] of [
     ['adr-number', 'ADR 0026'],
     ['adr-number', 'adr-0026'],
@@ -289,4 +288,22 @@ test('the committed registry keeps the four retired mechanisms', () => {
     ['design-rules-file', 'DESIGN-RULES.md'],
   ])
     assert.match(sample, new RegExp(terms.find((entry) => entry.id === id).pattern), id);
+});
+
+test('two lanes that each retire a name merge without a conflict', (t) => {
+  const r = repo(t, base, registry);
+  const retire = (id) =>
+    registryFiles({ terms: [{ id, pattern: id, canary: id, reason: 'gone' }] });
+  r.git('checkout', '-q', '-b', 'lane-a');
+  r.write(retire('old-alpha'));
+  r.git('commit', '-q', '-m', 'retire alpha');
+  r.git('checkout', '-q', 'main');
+  r.write(retire('old-beta'));
+  r.git('commit', '-q', '-m', 'retire beta');
+  r.git('merge', '-q', '--no-edit', 'lane-a');
+  assert.deepEqual(
+    readRegistry(r.root).terms.map((entry) => entry.id),
+    ['manual-queue', 'old-alpha', 'old-beta'],
+  );
+  assert.equal(r.check(), '');
 });

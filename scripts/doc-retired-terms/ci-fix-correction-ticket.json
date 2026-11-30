@@ -1,0 +1,5 @@
+{
+  "pattern": "纠错待归因",
+  "canary": "纠错待归因",
+  "reason": "a green ci-fix opens no correction ticket; the event is still recorded and read by retry lessons"
+}

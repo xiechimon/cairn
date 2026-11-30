@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bDecisionDock\\b|\\bdecision-dock\\b",
+  "canary": "apps/web/src/chief/decision-dock.tsx",
+  "reason": "pending questions and approvals are QuestionCard rows in the transcript; nothing docks above the composer",
+  "baseline": {}
+}

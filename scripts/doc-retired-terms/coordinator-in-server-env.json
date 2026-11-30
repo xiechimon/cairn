@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bCAIRN_COORDINATOR_IN_SERVER\\b",
+  "canary": "CAIRN_COORDINATOR_IN_SERVER=0",
+  "reason": "removed CAIRN_COORDINATOR_IN_SERVER env toggle; in-server Coordinator always starts when config loads",
+  "baseline": {}
+}

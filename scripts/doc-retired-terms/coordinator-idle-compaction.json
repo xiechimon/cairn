@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bcompactWhileIdle\\b|\\bidle-compact\\.ts\\b|\\bidleCompactAt\\b|\\bidleSummaryRoute\\b|\\bcache-expiry-compaction\\b|\\bidle compaction\\b",
+  "canary": "runtime.compactWhileIdle(threadId, plan) from the idle compaction sweep",
+  "reason": "the in-server Coordinator no longer compacts a conversation in the background while it is idle (owner decision 2026-11-30); compaction runs only on the turn path",
+  "baseline": {}
+}

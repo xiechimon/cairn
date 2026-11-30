@@ -1,0 +1,5 @@
+{
+  "pattern": "\\bwritebackSelfIssueTitle\\b|\\bissueTitleWriteback\\b|\\bretrySelfIssueCreate\\b",
+  "canary": "writebackSelfIssueTitle",
+  "reason": "Cairn opens no issue per task and writes no issue title; a rename lands locally only"
+}

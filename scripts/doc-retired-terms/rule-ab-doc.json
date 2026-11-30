@@ -1,0 +1,6 @@
+{
+  "pattern": "\\brule-ab\\.md\\b",
+  "canary": "docs/design/rule-ab.md",
+  "reason": "docs/design/rule-ab.md was retired; rules enter from real audit findings or measured values and stay only while they change output",
+  "baseline": {}
+}

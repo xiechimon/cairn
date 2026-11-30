@@ -1,0 +1,5 @@
+{
+  "pattern": "\\b[Dd]oubao[- _]?(?:[Ss]ubscription|login|probe|managed|install)\\b|豆包订阅|豆包扫码",
+  "canary": "Settings -> Add -> Doubao Subscription; doubao-login QR card",
+  "reason": "the Doubao subscription runtime (managed doubao CLI, QR sign-in, subscription records) was removed on 2026-11-29; Doubao models reach Cairn only through an ordinary API-key provider"
+}

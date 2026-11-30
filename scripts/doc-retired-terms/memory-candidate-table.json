@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bmemory_candidate\\b|\\bmemoryCandidate\\b",
+  "canary": "memory_candidate",
+  "reason": "memory_candidate and experience-candidate were deleted; repeated corrections go through Coordinator check-task proposals",
+  "baseline": {}
+}

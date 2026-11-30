@@ -1,0 +1,5 @@
+{
+  "pattern": "\\b(?:assertGroundedClaims|rewriteTerminalClaims|TerminalClaimError|terminal-claims)\\b",
+  "canary": "assertGroundedClaims",
+  "reason": "the server stopped rewriting or refusing the Coordinator's prose on 2026-11-30; the model's text is shown as written"
+}

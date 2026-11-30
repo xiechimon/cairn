@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bCOORDINATOR_SNAPSHOT_CLEANUP_INTERVAL_MS\\b",
+  "canary": "COORDINATOR_SNAPSHOT_CLEANUP_INTERVAL_MS",
+  "reason": "the daily snapshot cleanup interval is retired with the sweep",
+  "baseline": {}
+}

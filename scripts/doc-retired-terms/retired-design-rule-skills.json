@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bcairn-(?:a11y|copy|motion|motion-audit|polish|type)\\b",
+  "canary": "cairn-polish",
+  "reason": "domain design-rule wrapper skills were folded into apps/web/DESIGN.md, docs/design/surfaces/*.md and cairn-design-review",
+  "baseline": {}
+}

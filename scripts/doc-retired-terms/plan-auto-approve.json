@@ -1,0 +1,5 @@
+{
+  "pattern": "\\b(?:planAutoApproveEnabled|planAutoApproveAt|planAwaitsAutoConfirm|planAutoConfirmation|sweepPlanAutoConfirm|confirmPlanAutomatically|autoApprovePausedAt)\\b|pause-auto-approve",
+  "canary": "planAutoApproveEnabled",
+  "reason": "the dead plan re-entry path and its timed auto-approve setting were retired on 2026-11-30; rework continues in the same session"
+}

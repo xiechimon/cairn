@@ -1,0 +1,6 @@
+{
+  "pattern": "\\beval-weekly(?:\\.yml)?\\b",
+  "canary": ".github/workflows/eval-weekly.yml",
+  "reason": "the GitHub Actions weekly eval workflow was retired; daily real-task eval runs on a dedicated macOS host via scripts/ops/eval-daily.mjs and launchd (docs/ops/eval-daily.md)",
+  "baseline": {}
+}

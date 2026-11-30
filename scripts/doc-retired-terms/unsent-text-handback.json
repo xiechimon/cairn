@@ -1,0 +1,5 @@
+{
+  "pattern": "\\bwithoutReturnedText\\b|\\bsubscribeLateArrival\\b|\\bannounceUnsent\\b|不确定是否送达",
+  "canary": "announceUnsent shows 不确定是否送达 and withoutReturnedText strips the handed-back text",
+  "reason": "a failed send no longer goes back to the composer with a toast; on 2026-11-30 it became a bubble that stays in the thread, resends itself after an outage and marks only a refused send 未发送 · 重试"
+}
