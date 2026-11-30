@@ -613,17 +613,18 @@ function biomeFormat(cwd, paths) {
   );
 }
 
-export function refreshMain({ cwd }) {
-  try {
-    execFileSync('git', ['fetch', '--quiet', 'origin', 'main'], {
-      cwd,
-      stdio: ['ignore', 'ignore', 'inherit'],
-      env: scrubGitEnv({ ...process.env }),
-    });
-    return true;
-  } catch {
-    return false;
+export function refreshMain({ cwd, attempts = 3 }) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      execFileSync('git', ['fetch', '--quiet', 'origin', 'main'], {
+        cwd,
+        stdio: ['ignore', 'ignore', 'inherit'],
+        env: scrubGitEnv({ ...process.env }),
+      });
+      return true;
+    } catch {}
   }
+  return false;
 }
 
 export function applyMechanicalFixes({
