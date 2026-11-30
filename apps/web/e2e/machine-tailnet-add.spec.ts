@@ -10,7 +10,7 @@ const ROUTE = '/app/resources/machines';
 const TEAM = 'team-1';
 const CHECK_URL = 'https://login.tailscale.com/f/ssh?node=linux-box.test';
 
-type Mode = 'installing' | 'check' | 'failed' | 'online';
+type Mode = 'installing' | 'check' | 'failed' | 'install-failed' | 'auth-refused' | 'online';
 
 interface StubState {
   peers: TailnetPeer[];
@@ -93,6 +93,24 @@ function job(state: StubState): RunnerBootstrapJob {
       installPath: '~/.cairn/versions/0.1.2',
       version: '0.1.2',
       machineId: 'machine-new',
+    };
+  }
+  if (state.mode === 'install-failed') {
+    return {
+      ...base,
+      status: 'failed',
+      step: 'installing',
+      errorKind: 'host-key-unknown',
+      message: 'The SSH host key is not trusted. Verify it on the server before retrying.',
+    };
+  }
+  if (state.mode === 'auth-refused') {
+    return {
+      ...base,
+      status: 'failed',
+      step: 'installing',
+      errorKind: 'auth-refused',
+      message: 'Tailscale did not allow this login user.',
     };
   }
   if (state.mode === 'failed') {
@@ -347,6 +365,34 @@ test('online confirmation answers whether the new runner can take tasks', async 
   await dialog.getByRole('button', { name: '完成' }).click();
   await expect(page.getByRole('dialog', { name: /执行机/ })).toBeHidden();
   await expect(page.getByTestId('machine-list')).toContainText('linux-box');
+  expect(state.starts).toBe(1);
+});
+
+test('a refused login at the install step offers the login user and retries with it', async ({
+  page,
+}) => {
+  const state = await stubStack(page, { mode: 'auth-refused' });
+  const dialog = await openDialog(page);
+  await dialog.getByTestId('tailnet-start').click();
+  const failed = dialog.getByTestId('tailnet-failed');
+  await expect(failed).toBeVisible();
+  await expect(failed.getByText('这台电脑不允许 Cairn 登录', { exact: true })).toBeVisible();
+  await dialog.getByLabel('登录用户').fill('xmon');
+  await dialog.getByRole('button', { name: '重试' }).click();
+  await expect(dialog.getByTestId('tailnet-online')).toBeVisible();
+  expect(state.retries).toBe(1);
+  expect(state.jobs[0]?.loginUser).toBe('xmon');
+});
+
+test('install failure names the cause in the install step and keeps retry', async ({ page }) => {
+  const state = await stubStack(page, { mode: 'install-failed' });
+  const dialog = await openDialog(page);
+  await dialog.getByTestId('tailnet-start').click();
+  const failed = dialog.getByTestId('tailnet-failed');
+  await expect(failed).toBeVisible();
+  await expect(failed.getByText('SSH 主机密钥未知', { exact: true })).toBeVisible();
+  await expect(failed.getByRole('button')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '重试' })).toBeVisible();
   expect(state.starts).toBe(1);
 });
 

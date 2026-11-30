@@ -51,6 +51,8 @@ const T1_ALLOWED_LATIN = new Set([
   'json',
   'yaml',
   'pnpm',
+  'node',
+  'nodejs',
   'lint',
   'repo',
   'main',

@@ -1213,6 +1213,7 @@ export const runnerBootstrapJob = sqliteTable(
     os: text('os').notNull(),
     address: text('address').notNull(),
     loginUser: text('loginUser').notNull(),
+    hostKeys: text('hostKeys'),
     status: text('status')
       .$type<
         'installing' | 'enrolling' | 'starting' | 'online' | 'failed' | 'cancelled' | 'interrupted'

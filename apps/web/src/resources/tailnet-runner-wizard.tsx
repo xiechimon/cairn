@@ -222,8 +222,10 @@ function errorCopy(kind: RunnerBootstrapErrorKind | null, step: string, t: TFunc
     };
   if (kind === 'no-node')
     return {
-      title: t('需要 22.19 或更新版本的程序运行环境'),
-      message: t('安装失败，已安装的部分会保留。重试会从这一步继续。'),
+      title: t('未能安装 Node.js'),
+      message: t(
+        'Cairn 会在这台电脑上安装一份自己的 Node.js；下载失败时请确认它能访问 nodejs.org，然后重试。',
+      ),
     };
   if (kind === 'network-unreachable')
     return {
@@ -249,6 +251,22 @@ function errorCopy(kind: RunnerBootstrapErrorKind | null, step: string, t: TFunc
     };
   }
   return { title: t('安装失败'), message: t('安装失败，已安装的部分会保留。重试会从这一步继续。') };
+}
+
+function LoginUserField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { t } = useI18n();
+  return (
+    <Field>
+      <FieldLabel htmlFor="tailnet-login-user">{t('登录用户')}</FieldLabel>
+      <Input
+        id="tailnet-login-user"
+        value={value}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </Field>
+  );
 }
 
 type StepState = 'done' | 'running' | 'failed' | 'pending';
@@ -377,7 +395,22 @@ function BootstrapProgress({
           detail={
             job.installPath === null ? undefined : t('已装到 {path}', { path: job.installPath })
           }
-        />
+          testId={failed && job.step === 'installing' ? 'tailnet-failed' : undefined}
+        >
+          {failed && job.step === 'installing' && (
+            <div className="mt-1 flex flex-col gap-3 rounded-(--radius-control) border border-border border-l-2 border-l-destructive bg-card p-3">
+              <div className="flex flex-col gap-1">
+                <span className="text-ui font-medium text-foreground">{copy.title}</span>
+                <span className="text-meta text-balance text-content-secondary">
+                  {copy.message}
+                </span>
+              </div>
+              {job.errorKind === 'auth-refused' && (
+                <LoginUserField value={loginUser} onChange={onLoginUser} />
+              )}
+            </div>
+          )}
+        </BootstrapStep>
         <BootstrapStep
           state={enrollState}
           title={t('加入团队 {team}', { team: teamName })}
@@ -431,16 +464,7 @@ function BootstrapProgress({
                 </span>
               </div>
               {job.errorKind === 'auth-refused' && (
-                <Field>
-                  <FieldLabel htmlFor="tailnet-login-user">{t('登录用户')}</FieldLabel>
-                  <Input
-                    id="tailnet-login-user"
-                    value={loginUser}
-                    autoComplete="off"
-                    spellCheck={false}
-                    onChange={(event) => onLoginUser(event.target.value)}
-                  />
-                </Field>
+                <LoginUserField value={loginUser} onChange={onLoginUser} />
               )}
             </div>
           )}

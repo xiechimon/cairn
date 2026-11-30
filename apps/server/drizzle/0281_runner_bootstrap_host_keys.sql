@@ -1,0 +1,1 @@
+ALTER TABLE `runner_bootstrap_job` ADD `hostKeys` text;

@@ -1,7 +1,43 @@
 const RELEASE_BASE = 'https://github.com/xiechimon/cairn/releases/latest/download';
+const NODE_RUNTIME_BASE = 'https://nodejs.org/dist/latest-v22.x';
+const NODE_VERSION_PROBE =
+  'const current=process.versions.node.split(".").map(Number); const required=[22,19,0]; for (let i=0;i<required.length;i++) { if (current[i]>required[i]) process.exit(0); if (current[i]<required[i]) process.exit(1); }';
 
 export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
+}
+
+export function ensureNodeScript(): string {
+  return `ensure_node() {
+  if command -v node >/dev/null 2>&1 && node -e '${NODE_VERSION_PROBE}' >/dev/null 2>&1; then
+    return 0
+  fi
+  runtime="$HOME/.cairn/runtime"
+  mkdir -p "$runtime" || return 1
+  sums=$(curl -fsSL ${shellQuote(`${NODE_RUNTIME_BASE}/SHASUMS256.txt`)}) || return 1
+  line=$(printf '%s\\n' "$sums" | grep -E " node-v[0-9]+\\.[0-9]+\\.[0-9]+-$platform\\.tar\\.gz$" | head -n 1)
+  [ -n "$line" ] || return 1
+  sum=\${line%% *}
+  file=\${line##* }
+  archive="$runtime/.\${file}.part"
+  curl -fSL "${NODE_RUNTIME_BASE}/$file" -o "$archive" || return 1
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual=$(sha256sum "$archive" | awk '{print $1}')
+  else
+    actual=$(shasum -a 256 "$archive" | awk '{print $1}')
+  fi
+  if [ "$actual" != "$sum" ]; then
+    rm -f "$archive"
+    return 1
+  fi
+  tar -xzf "$archive" -C "$runtime" || { rm -f "$archive"; return 1; }
+  rm -f "$archive"
+  ln -sfn "\${file%.tar.gz}" "$runtime/current" || return 1
+  PATH="$runtime/current/bin:$PATH"
+  export PATH
+  command -v node >/dev/null 2>&1
+}
+`;
 }
 
 export function buildRunnerBootstrapScript(input: {
@@ -15,7 +51,7 @@ export function buildRunnerBootstrapScript(input: {
   const pollSecret = shellQuote(input.pollSecret);
   const peerName = shellQuote(input.peerName);
   const wrapper = shellQuote(
-    `#!/bin/sh\nexec node "$HOME/.cairn/current/dist/cli.mjs" start --foreground --server ${shellQuote(input.serverUrl)} --name ${shellQuote(input.peerName)}\n`,
+    `#!/bin/sh\nPATH="$HOME/.cairn/runtime/current/bin:$PATH"\nexec node "$HOME/.cairn/current/dist/cli.mjs" start --foreground --server ${shellQuote(input.serverUrl)} --name ${shellQuote(input.peerName)}\n`,
   );
   const systemdUnit = shellQuote(
     `[Unit]\nDescription=Cairn Runner\nAfter=network-online.target\n\n[Service]\nExecStart=%h/.cairn/current/start-bootstrap.sh\nRestart=always\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n`,
@@ -35,10 +71,8 @@ fail() {
   exit 1
 }
 
-command -v node >/dev/null 2>&1 || fail no-node
 command -v curl >/dev/null 2>&1 || fail network-unreachable
 command -v tar >/dev/null 2>&1 || fail remote-command
-node -e 'const current=process.versions.node.split(".").map(Number); const required=[22,19,0]; for (let i=0;i<required.length;i++) { if (current[i]>required[i]) process.exit(0); if (current[i]<required[i]) process.exit(1); }' || fail no-node
 
 os=$(uname -s)
 case "$os" in
@@ -52,6 +86,10 @@ case $(uname -m) in
   *) fail unsupported-platform ;;
 esac
 platform="$platform_os-$arch"
+
+${ensureNodeScript()}
+ensure_node || fail no-node
+node -e '${NODE_VERSION_PROBE}' || fail no-node
 
 meta=$(curl -fsSL ${shellQuote(`${RELEASE_BASE}/runner-latest.json`)}) || fail network-unreachable
 version=$(printf '%s' "$meta" | node -e 'let text=""; process.stdin.on("data", chunk => text += chunk); process.stdin.on("end", () => { const value = JSON.parse(text); if (typeof value.version !== "string" || !/^[0-9][0-9A-Za-z.+-]*$/.test(value.version)) process.exit(1); process.stdout.write(value.version); });') || fail remote-command

@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
-import { userInfo } from 'node:os';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   MACHINE_ENROLL_TTL_MS,
@@ -28,6 +30,7 @@ export interface RunnerSshInput {
   script: string;
   signal: AbortSignal;
   onOutput: (output: string) => void;
+  hostKeys?: readonly string[];
 }
 
 export interface RunnerSshResult {
@@ -47,6 +50,7 @@ export interface RunnerBootstrapDeps {
     | Promise<TailnetPeerView[]>
     | Promise<{ state: TailnetDiscovery['state']; peers: TailnetPeerView[] }>;
   runSsh: (input: RunnerSshInput) => Promise<RunnerSshResult>;
+  peerHostKeys?: (peerId: string) => Promise<string[] | null>;
   waitForOnline?: (machineId: string, signal: AbortSignal) => Promise<boolean>;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -88,6 +92,18 @@ function eventText(value: unknown, maxLength: number): string | null {
 function sshTarget(address: string, loginUser: string): string {
   const host = address.includes(':') && !address.startsWith('[') ? `[${address}]` : address;
   return `${loginUser}@${host}`;
+}
+
+function parseHostKeys(value: string | null): string[] {
+  if (value === null) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed)
+      ? parsed.filter((key): key is string => typeof key === 'string' && key.trim() !== '')
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function toView(row: JobRow): RunnerBootstrapJob {
@@ -170,6 +186,23 @@ export function classifySshFailure(result: RunnerSshResult): {
   };
 }
 
+function pinnedKnownHosts(
+  target: string,
+  keys: readonly string[],
+): { dir: string; file: string } | null {
+  const at = target.lastIndexOf('@');
+  const host = (at >= 0 ? target.slice(at + 1) : target).replace(/^\[(.*)\]$/, '$1');
+  const lines = keys
+    .map((key) => key.trim())
+    .filter((key) => /^ssh-(rsa|ed25519|dss)|^ecdsa-sha2-nistp(256|384|521) /.test(key))
+    .map((key) => `${host} ${key}\n`);
+  if (host === '' || lines.length === 0) return null;
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-known-hosts-'));
+  const file = join(dir, 'known_hosts');
+  writeFileSync(file, lines.join(''), { mode: 0o600 });
+  return { dir, file };
+}
+
 export async function spawnRunnerSsh(input: {
   bin: string;
   prefixArgs: readonly string[];
@@ -179,7 +212,12 @@ export async function spawnRunnerSsh(input: {
   signal: AbortSignal;
   onOutput: (output: string) => void;
   timeoutMs?: number;
+  hostKeys?: readonly string[];
 }): Promise<RunnerSshResult> {
+  const pinned =
+    input.transport === 'ssh' && input.hostKeys !== undefined && input.hostKeys.length > 0
+      ? pinnedKnownHosts(input.target, input.hostKeys)
+      : null;
   const args =
     input.transport === 'tailscale'
       ? [...input.prefixArgs, 'ssh', input.target, 'sh', '-s']
@@ -190,38 +228,45 @@ export async function spawnRunnerSsh(input: {
           'StrictHostKeyChecking=yes',
           '-o',
           'ConnectTimeout=5',
+          ...(pinned === null
+            ? []
+            : ['-o', `UserKnownHostsFile=${pinned.file}`, '-o', 'GlobalKnownHostsFile=/dev/null']),
           input.target,
           'sh',
           '-s',
         ];
-  return new Promise((resolve) => {
-    let stdout = '';
-    let stderr = '';
-    const child = spawn(input.bin, args, {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-      signal: input.signal,
+  try {
+    return await new Promise((resolve) => {
+      let stdout = '';
+      let stderr = '';
+      const child = spawn(input.bin, args, {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+        signal: input.signal,
+      });
+      const timer = setTimeout(() => child.kill(), input.timeoutMs ?? 10 * 60_000);
+      const settle = (result: RunnerSshResult) => {
+        clearTimeout(timer);
+        resolve(result);
+      };
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => {
+        stdout += chunk;
+        input.onOutput(`${stdout}\n${stderr}`);
+      });
+      child.stderr.on('data', (chunk: string) => {
+        stderr += chunk;
+        input.onOutput(`${stdout}\n${stderr}`);
+      });
+      child.once('error', (error) => settle({ code: null, stdout, stderr: error.message }));
+      child.once('close', (code) => settle({ code, stdout, stderr }));
+      child.stdin.on('error', () => {});
+      child.stdin.end(input.script);
     });
-    const timer = setTimeout(() => child.kill(), input.timeoutMs ?? 10 * 60_000);
-    const settle = (result: RunnerSshResult) => {
-      clearTimeout(timer);
-      resolve(result);
-    };
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => {
-      stdout += chunk;
-      input.onOutput(`${stdout}\n${stderr}`);
-    });
-    child.stderr.on('data', (chunk: string) => {
-      stderr += chunk;
-      input.onOutput(`${stdout}\n${stderr}`);
-    });
-    child.once('error', (error) => settle({ code: null, stdout, stderr: error.message }));
-    child.once('close', (code) => settle({ code, stdout, stderr }));
-    child.stdin.on('error', () => {});
-    child.stdin.end(input.script);
-  });
+  } finally {
+    if (pinned !== null) rmSync(pinned.dir, { recursive: true, force: true });
+  }
 }
 
 export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstrap {
@@ -480,12 +525,23 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
           pollSecret,
           peerName: row.peerName,
         });
+        let hostKeys = parseHostKeys(row.hostKeys);
+        if (deps.peerHostKeys !== undefined) {
+          const fresh = await deps.peerHostKeys(row.peerId).catch(() => null);
+          if (fresh !== null && fresh.length > 0) {
+            hostKeys = fresh;
+            if (JSON.stringify(fresh) !== JSON.stringify(parseHostKeys(row.hostKeys))) {
+              update(id, { hostKeys: JSON.stringify(fresh) });
+            }
+          }
+        }
         const result = await deps.runSsh({
           transport: deps.tailscaleSshAvailable === false ? 'ssh' : 'tailscale',
           target: sshTarget(row.address, row.loginUser),
           script,
           signal: controller.signal,
           onOutput,
+          ...(hostKeys.length > 0 ? { hostKeys } : {}),
         });
         if (checkMode) return;
         if (controller.signal.aborted || rowOf(id)?.status === 'cancelled') return;
@@ -593,6 +649,7 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
             os: peer.os,
             address,
             loginUser,
+            hostKeys: JSON.stringify(peer.sshHostKeys),
             status: 'installing',
             step: 'installing',
             errorKind: null,

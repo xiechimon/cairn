@@ -1400,7 +1400,9 @@ export const EN: Record<string, string> = {
   '检查 Tailscale ACL，或换一个登录用户。': 'Check the Tailscale ACL or choose another login user.',
   'SSH 主机密钥未知': 'The SSH host key is not trusted',
   'SSH 主机密钥已变化': 'The SSH host key changed',
-  '需要 22.19 或更新版本的程序运行环境': 'Node.js 22.19 or newer is required',
+  '未能安装 Node.js': 'Could not install Node.js',
+  'Cairn 会在这台电脑上安装一份自己的 Node.js；下载失败时请确认它能访问 nodejs.org，然后重试。':
+    'Cairn installs its own Node.js on this computer; if the download failed, check that it can reach nodejs.org and retry.',
   '无法通过 Tailscale 连接': 'Could not connect over Tailscale',
   加入凭证已过期: 'The enrollment credential expired',
   安装被中断: 'Setup was interrupted',

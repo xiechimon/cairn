@@ -448,6 +448,12 @@ const runnerBootstrap = createRunnerBootstrap({
     if (client === null) throw new Error('Tailscale is not connected');
     return spawnRunnerSsh({ bin: client.bin, prefixArgs: client.prefixArgs, ...input });
   },
+  peerHostKeys: async (peerId) => {
+    const snapshot = await tailscale.peerStatus();
+    if (snapshot.state !== 'ready') return null;
+    const parsed = parseTailnetStatus(snapshot.status);
+    return parsed?.peers.find((peer) => peer.id === peerId)?.sshHostKeys ?? null;
+  },
   tailscaleSshAvailable: process.platform !== 'darwin',
 });
 if (ctx.remote !== undefined) ctx.remote.runnerBootstrap = runnerBootstrap;
