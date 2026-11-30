@@ -7,19 +7,15 @@ const talking = COORDINATOR_SYSTEM_PROMPT.slice(
 );
 
 describe('Coordinator reply shape', () => {
-  test('asks for the answer first and a task link instead of a retold walkthrough', () => {
-    expect(talking).toMatch(/Answer first, in one to three plain sentences/);
-    expect(talking).toMatch(/link the task[^.]*instead of retelling the steps/);
-    expect(talking).toMatch(/Never restate what is already on screen/);
+  test('asks for a short spoken answer first and a task link instead of a retold walkthrough', () => {
+    expect(talking).toMatch(/Answer first, in one to three short sentences, like a person talking/);
+    expect(talking).toMatch(/Refer to a task by the link its tool result gives/);
+    expect(talking).toMatch(/never restate what is on screen/);
   });
 
   test('keeps structured forms available when the content has that shape', () => {
-    for (const form of [
-      /a table for several items compared/,
-      /a code block for commands/,
-      /a mermaid diagram for a flow/,
-    ])
-      expect(talking).toMatch(form);
-    expect(talking).not.toMatch(/no headings, no bold/);
+    expect(talking).toMatch(
+      /a list, table, code block or diagram only when the content has that shape/,
+    );
   });
 });

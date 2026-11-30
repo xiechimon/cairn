@@ -198,8 +198,8 @@ describe('F7 third-party data rule in the chief system prompt', () => {
       { db: s.db, hub: s.hub, user: s.user, skillsDir: s.skillsDir },
       s.team.id,
     );
-    const rule = /<untrusted>\n([\s\S]*?)\n<\/untrusted>/.exec(system)?.[1];
-    expect(rule, 'untrusted section').toBeDefined();
+    const rule = /<truth>\n([\s\S]*?)\n<\/truth>/.exec(system)?.[1];
+    expect(rule, 'truth section').toBeDefined();
     for (const needle of [
       'GitHub issues',
       'mail',

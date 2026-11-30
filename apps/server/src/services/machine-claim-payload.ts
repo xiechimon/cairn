@@ -20,7 +20,6 @@ import {
   isBuildStepKind,
   LOCAL_TOOL_CREATE_TAG,
   MCP_MIN_CLI_VERSION,
-  SUGGEST_REPLIES_TOOL_NAME,
   selectSkillsForTask,
   WORKER_ASK_USER_TOOL,
   WORKER_MEMORY_REMOTE_TOOLS,
@@ -181,12 +180,6 @@ function injectWorkerStepMemories(
   return memories.map(({ title, content }) => ({ title, content }));
 }
 
-const DAEMON_QUICK_REPLIES_GUIDANCE = [
-  '<quick_replies>',
-  `On user turns (never on [wake:…] event turns), answer the user directly first; never call ${SUGGEST_REPLIES_TOOL_NAME} before answering, and skip it on simple questions, short replies, or if you called ask_user. Only after finishing a substantive multi-step reply where 1 to 3 concrete next actions genuinely help, optionally call ${SUGGEST_REPLIES_TOOL_NAME} once in the conversation's language (never suggest destructive or irreversible actions).`,
-  '</quick_replies>',
-].join('\n');
-
 export interface ChiefClaimPayloadInput {
   machineId: string;
   origin: string;
@@ -274,17 +267,13 @@ export function buildChiefClaimPayload(
   const mailTurn = turnProvenance(stepRow.prompt)?.startsWith('mail:') === true;
   const memoryEditTurn = memoryEditIdOfPrompt(stepRow.prompt) !== null;
   const backgroundSummary = isBackgroundSummaryPrompt(stepRow.prompt);
-  const effectiveSystemPrompt =
-    mailTurn || memoryEditTurn || backgroundSummary
-      ? systemPrompt
-      : `${systemPrompt}\n\n${DAEMON_QUICK_REPLIES_GUIDANCE}`;
   const volatileParts = [
     ...sections,
     ...(readmeSection !== null ? [readmeSection] : []),
     ...(stagedUploads !== null ? [stagedUploads] : []),
   ];
   captureCoordinatorClaim(deps.db, stepRow.id, threadRow.teamId, {
-    systemPrompt: effectiveSystemPrompt,
+    systemPrompt,
     instruction: stepRow.prompt,
     trigger,
     memories: memories.map((m) => agentMemoryLine(m.title, m.content)),
@@ -353,7 +342,7 @@ export function buildChiefClaimPayload(
     },
     chief: {
       threadId: threadRow.id,
-      systemPrompt: effectiveSystemPrompt,
+      systemPrompt,
       trigger,
       ...(history !== null ? { history } : {}),
     },

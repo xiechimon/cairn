@@ -186,13 +186,12 @@ describe('chief envelope; PATCH /chief is gone', () => {
     const prompt = composeChiefSystemPrompt(promptDeps(), H.teamId);
     expect(prompt.startsWith('You are the Coordinator')).toBe(true);
     const tags = [
-      '<how_you_work>',
-      '<asking>',
       '<talking>',
-      '<events>',
-      '<untrusted>',
+      '<work>',
+      '<interjections>',
+      '<asking>',
+      '<truth>',
       '<tools>',
-      '<turn_notes>',
       '<preferences>',
     ];
     const at = tags.map((tag) => prompt.indexOf(tag));

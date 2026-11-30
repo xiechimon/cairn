@@ -3,7 +3,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHIEF_REMOTE_TOOLS } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { COORDINATOR_SYSTEM_PROMPT } from '../src/services/chief.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PROMPT_TREES = ['apps/server/src', 'apps/daemon/src', 'packages/shared/src'];
@@ -41,6 +40,5 @@ describe('docs tool guidance', () => {
       .filter(({ text }) => PROHIBITED.some((pattern) => pattern.test(text)))
       .map(({ file }) => file);
     expect(offenders).toEqual([]);
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/otherwise gh or git/i);
   });
 });

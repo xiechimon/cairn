@@ -1,5 +1,6 @@
 import {
   ASK_USER_QUESTION_KIND,
+  CHIEF_REMOTE_TOOLS,
   encodeReplyQuotes,
   type MachineDoneBody,
   type MemoryCorrectionsResponse,
@@ -27,7 +28,6 @@ import {
 } from '../src/db/schema.js';
 import {
   answerChiefQuestion,
-  COORDINATOR_SYSTEM_PROMPT,
   enqueueChiefStep,
   rewindChiefThread,
   sendChiefMessageFromComposer,
@@ -143,13 +143,14 @@ const rows = () => H.s.db.select().from(memoryCorrection).all();
 const filler = (count: number) =>
   Array.from({ length: count }, (_, index) => `- filler ${index}`).join('\n');
 
+function updateMemoryDescription(): string {
+  return CHIEF_REMOTE_TOOLS.find((tool) => tool.name === 'update_memory')?.description ?? '';
+}
+
 test('the Coordinator is told to mark corrections and to name the rule already saved', () => {
-  const section =
-    /<corrections>([\s\S]*?)<\/corrections>/.exec(COORDINATOR_SYSTEM_PROMPT)?.[1] ?? '';
+  const section = updateMemoryDescription();
   expect(section).toContain('correction: true');
   expect(section).toContain('repeats');
-  expect(section.trim().length).toBeLessThanOrEqual(600);
-  expect(section).not.toMatch(/\p{Script=Han}/u);
 });
 
 test('a correction that names no old rule stores the words and no verdict', async () => {

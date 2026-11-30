@@ -497,7 +497,7 @@ describe('cache-stable system prompt', () => {
 
   test('the fixed rules come first and the preferences snapshot last', () => {
     const { text } = buildChiefSystemPrompt(resource(), H.teamId, H.threadId);
-    const order = ['<how_you_work>', '<untrusted>', '<preferences>'].map((m) => text.indexOf(m));
+    const order = ['<work>', '<truth>', '<preferences>'].map((m) => text.indexOf(m));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
