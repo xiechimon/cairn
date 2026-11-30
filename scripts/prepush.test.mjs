@@ -418,7 +418,7 @@ test('folded gates stay visibly red, continue after failures and retain full his
   assert.ok(gates);
   assert.match(gates, /permissions:\n {6}contents: read\n {6}issues: read/);
   const expected = [
-    ['Comment discipline gate (advisory, #1520)', 'COMMENT_DISCIPLINE_BASE_SHA', '!cancelled()'],
+    ['Comment discipline gate (#1520)', 'COMMENT_DISCIPLINE_BASE_SHA', '!cancelled()'],
     ['Probe reach gate (advisory, #1542)', 'VP_REACH_BASE_SHA', '!cancelled()'],
     [
       'Dispatch agent start/check round trip (#1556)',
