@@ -8,6 +8,7 @@ Nothing here is built yet. Every row lands on its own through pre-flight and pro
 
 | # | In scope | Out of scope | Files | Red test |
 |---|---|---|---|---|
+| R0 | Plain words to the user (owner amendment 2026-11-30): the Coordinator prompt and the task prompt both say that every message the user reads names what is happening in plain words and never an internal id or mechanism: no task numbers such as #142, no tool names, no helper, subagent, checkpoint, session, turn or step. A task is named by its title link. Model-facing text the server writes stops inviting numbers: turn state lists tasks by title link instead of `#N`, the blocked-task wake names the blocker by its link, and the compaction state lists titles | GitHub pull request and issue numbers (they are the user's own external references); error text returned to the model by tools | `apps/server/src/services/chief.ts`, `apps/server/src/services/compaction-state.ts`, `apps/daemon/src/step-prompt.ts` | `apps/server/test/coordinator-plain-words.test.ts` |
 | R1 | Core prompt: `COORDINATOR_SYSTEM_PROMPT` shrinks from 12,492 to at most 3,000 characters and carries only identity plus the owner-approved rules: one or two plain sentences at a time, several short messages instead of a block; on an interjection answer first in one or two sentences, then adjust, stop only on stop; answers, one-file reads and seconds-long commands yourself, research and log reading to a helper, deliverables to a task. Detailed rules move to the description of the tool they govern (`schedule_*`, `create_todo`, `notify_user`, `update_memory`, `docs`, `suggest_replies`), so they load with that tool. The "web chat receipt line" clause and `DAEMON_QUICK_REPLIES_GUIDANCE` are deleted | Server-side reply rewrites (`delivery` claims stay enforced by the server); runtime-owned prompts (Devin's own 17,640 characters) | `apps/server/src/services/chief.ts`, `apps/server/src/services/machine-claim-payload.ts`, `packages/shared/src/protocol/chief-tools.ts` | `apps/server/test/coordinator-core-prompt.test.ts` |
 | R2 | Turn state as changes only, one path for every runtime: the first turn of a session gets time, model and the open task groups; later turns get only the lines that changed since the last note this session delivered, and nothing at all when nothing changed. No project list in any turn; the `projects` tool answers on demand. pi's `TURN_STATE_UNCHANGED` request rewrite is deleted in favour of the server-built note | Task state wording; the `projects` tool | `apps/server/src/services/coordinator-steps.ts`, `apps/server/src/services/chief.ts`, `apps/server/src/coordinator/runtime/volatile.ts` | `apps/server/test/coordinator-turn-state-delta.test.ts` |
 | R3 | Memory on demand: the `<preferences>` block no longer inlines the memory index into the system prompt or the turn; each user turn gets only recall hits for that message (at most 3 entries, 1,200 characters) plus entries saved with `correction: true` (at most 800 characters), and one line with the entry count and the `memories` tool | How memories are saved, consolidated or recalled (scoring stays) | `apps/server/src/services/chief.ts`, `apps/server/src/services/coordinator-steps.ts`, `apps/server/src/services/memory-recall.ts` | `apps/server/test/coordinator-memory-on-demand.test.ts` |
@@ -28,6 +29,30 @@ Nothing here is built yet. Every row lands on its own through pre-flight and pro
 | R14 | No missed interjection: a message that arrives while the claim is still opening the runtime session joins the opening prompt; a message still unread when the runtime ends the turn starts the next turn with both messages and the reply just given, and a note to answer once and correct the earlier reply in one sentence if it now differs. `steer_missed` stops being a separate answer | Withdrawing a queued message (send-stays-in-thread owns it) | `apps/server/src/services/chief-turns.ts`, `apps/server/src/services/coordinator-inputs.ts`, `apps/daemon/src/machine-loop.ts` | `apps/server/test/chief-queue-steer-stop.test.ts` |
 | R15 | Short turns in code: after four tool rounds or 12 s without a user-visible reply, the reminder tells the model to hand the rest to a helper and reply; from the seventh tool round of a user turn, read tools other than `helper`, `create_todo`, `read_result` and `tool_search` return "hand this to a helper" instead of running | Event turns and helper children | `apps/server/src/coordinator/runtime/responsiveness.ts`, `apps/server/src/coordinator/runtime/tools.ts` | `apps/server/test/coordinator/responsiveness.test.ts` |
 | R16 | Retire and document: delete the mechanisms listed in `## Retired`, rewrite the living documents that describe them, register retired names in `scripts/doc-retired-terms.json` | Records under `docs/design/` and `docs/research/` | `scripts/doc-retired-terms.json`, `docs/spec/26-pi-session-runtime-and-trust-surface.md`, `docs/spec/17-dual-runtime-execution-surface.md`, `docs/privacy.md` | `scripts/doc-retired-terms-gate.test.mjs` |
+
+## Per-harness coverage
+
+Measured in code on 2026-11-30 (owner amendment: every harness, not only Devin). Coordinator turns run in one of two places: in the server for every pi provider (Codex and OpenCode are pi providers and share that row), or as a runner chief step for Claude Code, Devin, Antigravity and Gemini. pi on a runner runs only in tests.
+
+| Harness | Interjection mid-turn | Deferred tools | MCP output through Cairn | Checkpoint and restart | Fixed per-turn baseline |
+|---|---|---|---|---|---|
+| In-server pi (all pi providers) | Yes: steers injected while the turn runs; a waiting steer yields a read-only tool after 1.5 s (`tool-steer-yield.ts`) | Yes: core tools eager, the rest behind `tool_search` / `call_tool` | Yes: connectors run in the server, capped at 32,768 bytes today | Compaction at 150K inside the warm thread; R7a checkpoint is a call on the warm thread | Core prompt (12,492 chars today) plus core schemas; turn state deduped |
+| Claude Code | Yes: streaming input queue; an unread steer is marked missed and runs next turn | Yes: non-core tools `alwaysLoad:false`, loaded by Claude's own `ToolSearch` | Cairn tools yes, uncapped; external MCP goes straight to the SDK | Native compaction at about 150K; each turn resumes a new process, no warm session | `claude_code` preset plus the brief on every turn |
+| Devin (ACP) | Yes: second `session/prompt` (`cognition.ai/midTurnPrompts`) | No: full schemas up front | Cairn tools yes, uncapped; GitHub HTTP MCP goes direct because Devin advertises `mcpCapabilities.http` | Rotation at 150K plus a 16,000-char history replay; warm session idle 2 min | Devin's own prompt 22,085 chars plus the brief once per session |
+| Antigravity (ACP) | No: the steer waits and runs as the next turn | Yes (`deferTools`, `maxToolBytes: 950`) | Same as Devin | Same rotation as Devin; warm idle 5 min; the brief is lost on resume | Not measured |
+| Gemini (ACP, no adapter) | Treated as supported; untested | No: full schemas up front | Same as Devin | No compaction, no resume, no warm session | Brief on the first prompt only |
+
+How each row covers every harness:
+
+| Row | In-server pi | Claude Code | Devin | Antigravity | Gemini |
+|---|---|---|---|---|---|
+| R0, R1, R2, R3, R15 | Prompt and turn-state text, shared by every harness | same | same | same | same |
+| R4 deferred tools | Already | Already, through `ToolSearch` | Turn on `deferTools` | Already | Turn on `deferTools` |
+| R5a tool-result preview | Replace the 32 KB cap | Cap in the relay (`machine-relay.ts`) | Cap in the relay | Cap in the relay | Cap in the relay |
+| R5b MCP preview | Connector results already pass the server | External MCP bypasses Cairn: fallback is to route team connectors through the broker only | Stop advertising direct HTTP MCP; bridge it through `acp-tools.ts` and cap there | Same as Devin | Same as Devin |
+| R7 checkpoint | R7a on the warm thread | Fallback: native compaction stays; the checkpoint text replaces the history replay on the next resume | R7b hidden prompt on the warm session | R7b, and the brief is re-sent after a checkpoint | Fallback: no checkpoint; history replay capped as today |
+| R9 to R12 helper | Server-side helper | Daemon helper in its own process | Daemon helper in a separate working folder: today a second ACP session in the same folder waits 60 s for the warm owner and fails `workspace_busy`, so R11 opens the helper in a scratch folder | Same as Devin | Daemon helper |
+| R13, R14 interjection | Already yields | Missed steer runs next turn; R14 makes it say so | Same as Claude Code | Fallback: steer always queued; the receipt line tells the user it will be read next | Same as Claude Code |
 
 ## User scenario
 
@@ -50,10 +75,10 @@ Token figures are per model request; "Devin fixed" is Devin's own prompt and too
 | Situation | What the user sees | What the system does | Wait | Token cost |
 |---|---|---|---|---|
 | Plain chat ("今天谁在跑任务？") | A one- or two-sentence answer, streamed | One turn: core prompt, turn-state changes (often nothing), relevant memory, checkpoint plus last two exchanges | First token as today, minus the larger prompt | Devin: about 16K fixed + 3–4K Cairn = 19–20K per request (today 30K after rotation, up to 147K before). pi: 4–6K plus core tool schemas |
-| Research question ("查一下 thinking 模型和非 thinking 的区别") | "我让助手去查了，几分钟内回你。" then later one or two sentences with the finding and a link if useful | Coordinator starts a helper with a brief; its turn ends within seconds. The helper reads code and docs on its own context; its conclusion starts one Coordinator turn | Seconds for the first sentence; the answer when the helper finishes | Main thread: two short turns of about 20K each. Helper: its own context (the 93K example's 2.23M input moves there, smaller with R5a previews, about 1.5M) |
+| Research question ("查一下 thinking 模型和非 thinking 的区别") | "我去查一下。" then later one or two sentences with the finding and a link if useful | Coordinator starts a helper with a brief; its turn ends within seconds. The helper reads code and docs on its own context; its conclusion starts one Coordinator turn | Seconds for the first sentence; the answer when the helper finishes | Main thread: two short turns of about 20K each. Helper: its own context (the 93K example's 2.23M input moves there, smaller with R5a previews, about 1.5M) |
 | A question while a helper runs ("顺便，#230 合了吗？") | An answer to the new question within seconds; the helper's finding arrives later as its own short message | The front is idle (helpers never hold the turn), so the question starts a normal turn | One model turn | One normal turn |
-| "别查了" | "好，停了。" | Coordinator calls `helper stop`; the child is aborted, its partial output is discarded, nothing more is said about it | One model turn | One normal turn; the helper stops spending |
-| An add-on instruction ("也看看 Amp 怎么做的") | "好，让它一起看。" and later one combined finding | Coordinator calls `helper tell`; the child reads it at its next step and widens its search | One model turn | One normal turn |
+| "别查了" | "好，不查了。" | Coordinator calls `helper stop`; the child is aborted, its partial output is discarded, nothing more is said about it | One model turn | One normal turn; the helper stops spending |
+| An add-on instruction ("也看看 Amp 怎么做的") | "好，一起看。" and later one combined finding | Coordinator calls `helper tell`; the child reads it at its next step and widens its search | One model turn | One normal turn |
 | A deliverable ("把这个改成代码合进去" / "写一份文档") | One sentence and a task row, as today | `create_todo`; the task runs on a runner and wakes the Coordinator when done | Seconds | One normal turn; the task's tokens never enter the Coordinator's context |
 | Crossing the checkpoint size (a turn ends at 40K or more) | Nothing | About 30 s later, one checkpoint call on the warm session with the thread's own model; the next turn starts a fresh session from the checkpoint plus the last two exchanges | None; the user is not waiting | One call: input mostly cached, about 1–2K output. The next turn starts at about 20K instead of 40K and above |
 | User sends while the checkpoint is being written | A normal reply, no delay they can notice | The checkpoint call is cancelled; the turn runs on the old session | The cancel (pi: immediate; Devin: one `session/cancel`, 推断 under a second) | Half a checkpoint call wasted |
@@ -63,7 +88,7 @@ Token figures are per model request; "Devin fixed" is Devin's own prompt and too
 | A slow tool when the user interjects | The interjection is answered within seconds | Read-only tool interrupted at 1.5 s; a side-effect tool detaches and wakes the thread when done | 1.5 s plus one model step | A re-query later if needed |
 | The user interjects just as the turn ends | One reply covering both messages; never two replies that disagree | The next turn carries both messages and the reply just given, with the instruction to answer once | One model turn | One turn |
 | Helper fails (model error, timeout, tool refused) | "没查到：<reason in a few words>。要我换个方式再试吗？" | The failure reaches the Coordinator as the helper's result; nothing reruns on its own | One model turn | One normal turn |
-| Server restarts mid-helper | After the restart, one sentence: the lookup was interrupted, with an offer to start it again | Boot marks the helper `interrupted` and starts one Coordinator turn with that fact | Restart time plus one turn | One normal turn |
+| Server restarts mid-helper | After the restart, one sentence: "刚才没查完，要我接着查吗？" | Boot marks the helper `interrupted` and starts one Coordinator turn with that fact | Restart time plus one turn | One normal turn |
 
 ## Current composition against the target
 
@@ -89,6 +114,7 @@ First request of the plain chat turn "是吗？" right after the Devin rotation 
 
 | Edge case | What the user sees | Proving test | Slice/Status |
 |---|---|---|---|
+| A Coordinator reply or task message would name #142, a tool, a helper or a checkpoint | The core and task prompts forbid it; turn state carries no `#N` | `apps/server/test/coordinator-plain-words.test.ts` | later: R0 |
 | Core prompt over 3,000 characters, or missing the short-reply, interjection or helper/task rule | CI fails before it ships | `apps/server/test/coordinator-core-prompt.test.ts` | later: R1 |
 | Second turn of a session with no task change | The turn carries no `<turn_state>` block at all | `apps/server/test/coordinator-turn-state-delta.test.ts` | later: R2 |
 | A task fails between two turns | The next turn carries only the changed `Failed tasks` line | `apps/server/test/coordinator-turn-state-delta.test.ts` | later: R2 |
@@ -153,9 +179,10 @@ One path per concern; each retirement lands in the row named.
 
 Living documents updated in R16: `docs/spec/26-pi-session-runtime-and-trust-surface.md` (compaction), `docs/spec/17-dual-runtime-execution-surface.md` (steer semantics), `docs/privacy.md` (checkpoints, helper records, stored tool results), `docs/configuration.md` if a row adds a setting (none planned), `.claude/skills/verify-cairn/feature-map.json` and `docs/feature-map.md` via `node scripts/generate-feature-map.mjs` (helper journey). Retired names go into `scripts/doc-retired-terms.json`.
 
-## Decision for the owner
+## Decisions
 
-1. The compaction routing rule (a user can pick a separate model for summaries today, `credentials.ts:222-233`) conflicts with "the checkpoint uses the thread's own model while its cache is warm". Recommended: delete the rule and its settings row in R7a, since a different model gets no cache benefit and is the failure seen on 2026-11-30.
+1. Approved by the owner on 2026-11-30: the separate compaction model setting (`explicitCompactionRule`, `credentials.ts:222-233`, and its settings row) is deleted in R7a; checkpoints always use the thread's own model, which is the only one with a warm cache.
+2. Approved on 2026-11-30 with R0: no internal mechanics or ids in anything the user reads.
 
 Choices made without asking, each reversible by one constant: checkpoint trigger 40K tokens; checkpoint at most 4,000 characters; preview 1,500 of a 2,000-character threshold; helper conclusion at most 2,000 characters; handoff bound at the seventh tool round.
 
