@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { formatOverlap, overlaps } from './lane-overlap.mjs';
+
+test('preflight names another lane that changes the same files and is not on main yet', () => {
+  const now = Date.parse('2026-11-30T12:00:00Z');
+  const fresh = '2026-11-30T10:00:00Z';
+  const found = overlaps({
+    now,
+    ownFiles: ['apps/server/src/services/chief.ts', 'docs/a.md'],
+    landedSubjects: new Set(['feat(x): already landed']),
+    heads: [
+      {
+        ref: 'refs/heads/preflight/m-1/coordinator-direct-edit',
+        sha: 'f5e74280f0000000000000000000000000000000',
+        files: ['apps/server/src/services/chief.ts', 'apps/web/src/x.tsx'],
+        subjects: ['feat(coordinator): edit small changes directly'],
+        date: fresh,
+      },
+      {
+        ref: 'refs/heads/preflight/m-1/landed-lane',
+        sha: 'aaaaaaaaa0000000000000000000000000000000',
+        files: ['apps/server/src/services/chief.ts'],
+        subjects: ['feat(x): already landed'],
+        date: fresh,
+      },
+      {
+        ref: 'refs/heads/enqueue/1-bbbbbbbbb',
+        sha: 'bbbbbbbbb0000000000000000000000000000000',
+        files: ['apps/web/src/y.tsx'],
+        subjects: ['fix(web): y'],
+        date: fresh,
+      },
+      {
+        ref: 'refs/heads/preflight/m-1/abandoned',
+        sha: 'ccccccccc0000000000000000000000000000000',
+        files: ['docs/a.md'],
+        subjects: ['wip: abandoned five days ago'],
+        date: '2026-11-25T10:00:00Z',
+      },
+    ],
+  });
+  assert.deepEqual(found, [
+    {
+      ref: 'refs/heads/preflight/m-1/coordinator-direct-edit',
+      sha: 'f5e74280f0000000000000000000000000000000',
+      files: ['apps/server/src/services/chief.ts'],
+    },
+  ]);
+  assert.match(
+    formatOverlap(found[0]),
+    /preflight\/m-1\/coordinator-direct-edit \(f5e74280f\) also changes apps\/server\/src\/services\/chief\.ts/,
+  );
+});

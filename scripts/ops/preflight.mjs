@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { acquireSlot } from '../heavy-slots.mjs';
 import { MAX_CONCURRENT_PREFLIGHT_RUNS } from './ci-capacity-gate.mjs';
+import { formatOverlap, laneOverlaps } from './lane-overlap.mjs';
 import { repairMigrations } from './migration-repair.mjs';
 import { applyMechanicalFixes, HOST_UNREACHABLE, refreshMain } from './preflight-fast-gate.mjs';
 import { localLane, parsePreflightArgs, stampUnownedCommits } from './push-queue.mjs';
@@ -553,6 +554,20 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   if (lastFailedFiles.length > 0) {
     console.log(
       `[preflight] rerunning ${lastFailedFiles.length} previously failed test file(s) from run ${lastFailedRunId ?? lastEntry?.sha?.slice(0, 9)}: ${lastFailedFiles.join(', ')}`,
+    );
+  }
+  try {
+    const found = await laneOverlaps({
+      repo,
+      cwd: root,
+      ownRef: ref,
+      ownSha: sha,
+      ownFiles: git(['diff', '--name-only', 'origin/main...HEAD']).split('\n').filter(Boolean),
+    });
+    for (const overlap of found) console.warn(formatOverlap(overlap));
+  } catch (error) {
+    console.warn(
+      `[preflight] could not compare this head with other lanes: ${error.message.split('\n')[0]}`,
     );
   }
   const invocation = fastGateInvocation({ lastFailedFiles });

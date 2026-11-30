@@ -26,7 +26,11 @@ A lane verifies on GitHub before it enters the landing queue:
   before judging. On a clean tree it then runs `biome check --write` with the
   linter off (formatting and import sorting) over the branch's changed files
   and restores the migration journal's final newline, folding any change into
-  `HEAD`, so a formatting or import-order slip never costs a round. It then stamps any unowned commits in
+  `HEAD`, so a formatting or import-order slip never costs a round. Before the
+  fast gate it lists the other lanes' `preflight/*` and `enqueue/*` heads
+  committed in the last day whose commits are not on `origin/main` yet, and
+  prints one warning per head that changes a file this head changes, so two
+  lanes in the same files find out before either lands; it never blocks. It then stamps any unowned commits in
   `origin/main..HEAD` with `Lane: <lane>` first, then pushes that `HEAD` SHA
   there with `--force-with-lease` and, with `--wait`, follows the `ci` run to a
   conclusion. It pushes the SHA it handed to the fast gate and no tags, and its

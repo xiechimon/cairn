@@ -64,6 +64,7 @@ export const selfTests = [
   'scripts/ops/eval-public-results.test.mjs',
   'scripts/ops/preflight-fast-gate.test.mjs',
   'scripts/ops/migration-repair.test.mjs',
+  'scripts/ops/lane-overlap.test.mjs',
   'scripts/ops/remote-playwright-browser.test.mjs',
   'scripts/ops/agent-passage.test.mjs',
   'scripts/prod-token-usage-gate.test.mjs',
