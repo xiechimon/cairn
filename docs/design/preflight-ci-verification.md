@@ -100,6 +100,12 @@ A lane verifies on GitHub before it enters the landing queue:
   the wrapper itself (ssh's transport code): it means the wrapper lost its test
   host, the gate judged nothing, and `preflight.mjs` says so and exits `255`
   instead of reporting a red change, so the caller reruns unchanged.
+- Preflight counts judged rounds per lane and task branch until one of the
+  branch's heads lands: a red fast gate and a pushed `ci` run each count once
+  per `HEAD`, an unchanged rerun or an exit `255` does not. The third round
+  stops before the gate with a message to report to whoever dispatched the
+  lane; it runs only with `--reason "<why>"`, which is stamped into the head as
+  a `Preflight-Reason:` trailer.
 - `scripts/ops/preflight.mjs` admits at most two active (`queued` or
   `in_progress`) preflight `ci` runs and serializes local pushes on each machine
   in strict FIFO order through `withPreflightAdmission` (`PREFLIGHT_PUSH_POOL`,

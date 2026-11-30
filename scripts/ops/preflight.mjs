@@ -59,32 +59,21 @@ export function pruneLandedEntries(entries, isAncestorOfMain) {
   return lastLanded === -1 ? list : list.slice(lastLanded + 1);
 }
 
-export function evaluateGreenRerunGuard({
-  priorEntries,
-  sha,
-  reason,
-  lane,
-  taskBranch,
-  previousConclusion,
-}) {
+export function evaluateRoundGuard({ priorEntries, sha, reason, lane, taskBranch }) {
   const prior = Array.isArray(priorEntries) ? priorEntries : [];
   const last = prior.at(-1) ?? null;
   if (last && last.sha === sha) {
     return { ok: true, sameSha: true, round: prior.length };
   }
   const round = prior.length + 1;
-  if (round < 3) {
-    return { ok: true, sameSha: false, round };
-  }
-  const prevConclusion = previousConclusion ?? last?.conclusion ?? null;
-  if (prevConclusion !== 'success' || reason) {
+  if (round < 3 || reason) {
     return { ok: true, sameSha: false, round };
   }
   return {
     ok: false,
     sameSha: false,
     round,
-    error: `[preflight] 第 ${round} 次预检（${lane} @ ${taskBranch}）上一次已绿，先把评审发现批量改完再推；确实需重跑请加 --reason "<原因>"`,
+    error: `[preflight] 停下：这是 ${lane} @ ${taskBranch} 的第 ${round} 轮预检，前 ${round - 1} 轮（本地 fast gate 和 GitHub 都算）都没让它落地。先向派单方汇报卡在哪里；获准再跑时加 --reason "<原因>"`,
   };
 }
 
@@ -507,13 +496,12 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       if (matched?.id !== undefined) lastFailedRunId = matched.id;
     } catch {}
   }
-  const guard = evaluateGreenRerunGuard({
+  const guard = evaluateRoundGuard({
     priorEntries,
     sha,
     reason: effectiveReason,
     lane,
     taskBranch,
-    previousConclusion,
   });
   if (!guard.ok) {
     console.error(guard.error);
@@ -570,6 +558,20 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     process.exit(HOST_UNREACHABLE);
   }
   if (gate.status !== 0) {
+    if (!guard.sameSha) {
+      history[historyKey] = [
+        ...priorEntries,
+        {
+          sha,
+          pushedAt: null,
+          reason: effectiveReason ?? null,
+          conclusion: 'fast-gate-failure',
+          runId: null,
+          failedFiles: null,
+        },
+      ];
+      writePreflightHistory(historyPath, history);
+    }
     console.error('[preflight] fast gate failed on the exact HEAD tree; nothing was pushed.');
     process.exit(gate.status ?? 1);
   }

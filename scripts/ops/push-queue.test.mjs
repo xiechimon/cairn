@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 import {
   cancelSupersededRuns,
-  evaluateGreenRerunGuard,
+  evaluateRoundGuard,
   extractCiFailedTestFiles,
   fastGateInvocation,
   isActivePreflightRun,
@@ -1175,13 +1175,13 @@ test('parsePreflightArgs parses --wait, --stamp-only, and validates --reason val
   assert.equal(parsePreflightArgs(['--reason', '--wait']).ok, false);
 });
 
-test('evaluateGreenRerunGuard blocks round 3+ after a green run unless --reason is provided', () => {
+test('evaluateRoundGuard stops every third judged round, red or green, until a --reason is given', () => {
   const twoGreens = [
     { sha: '111', conclusion: 'success' },
     { sha: '222', conclusion: 'success' },
   ];
   assert.equal(
-    evaluateGreenRerunGuard({
+    evaluateRoundGuard({
       priorEntries: [],
       sha: '111',
       reason: null,
@@ -1192,7 +1192,7 @@ test('evaluateGreenRerunGuard blocks round 3+ after a green run unless --reason 
     true,
   );
   assert.equal(
-    evaluateGreenRerunGuard({
+    evaluateRoundGuard({
       priorEntries: [{ sha: '111', conclusion: 'success' }],
       sha: '222',
       reason: null,
@@ -1203,7 +1203,7 @@ test('evaluateGreenRerunGuard blocks round 3+ after a green run unless --reason 
     true,
   );
   assert.equal(
-    evaluateGreenRerunGuard({
+    evaluateRoundGuard({
       priorEntries: twoGreens,
       sha: '222',
       reason: null,
@@ -1213,21 +1213,28 @@ test('evaluateGreenRerunGuard blocks round 3+ after a green run unless --reason 
     }).sameSha,
     true,
   );
-  assert.equal(
-    evaluateGreenRerunGuard({
-      priorEntries: [
-        { sha: '111', conclusion: 'success' },
-        { sha: '222', conclusion: 'failure' },
-      ],
+  for (const prior of [
+    [
+      { sha: '111', conclusion: 'success' },
+      { sha: '222', conclusion: 'failure' },
+    ],
+    [
+      { sha: '111', conclusion: 'fast-gate-failure' },
+      { sha: '222', conclusion: 'fast-gate-failure' },
+    ],
+  ]) {
+    const stopped = evaluateRoundGuard({
+      priorEntries: prior,
       sha: '333',
       reason: null,
       lane: 'm-1/wt',
       taskBranch: 'feat',
-      previousConclusion: 'failure',
-    }).ok,
-    true,
-  );
-  const blocked = evaluateGreenRerunGuard({
+      previousConclusion: prior[1].conclusion,
+    });
+    assert.equal(stopped.ok, false);
+    assert.match(stopped.error, /停下/);
+  }
+  const blocked = evaluateRoundGuard({
     priorEntries: twoGreens,
     sha: '333',
     reason: null,
@@ -1237,9 +1244,9 @@ test('evaluateGreenRerunGuard blocks round 3+ after a green run unless --reason 
   });
   assert.equal(blocked.ok, false);
   assert.equal(blocked.round, 3);
-  assert.match(blocked.error, /先把评审发现批量改完/);
+  assert.match(blocked.error, /停下/);
   assert.match(blocked.error, /--reason/);
-  const allowed = evaluateGreenRerunGuard({
+  const allowed = evaluateRoundGuard({
     priorEntries: twoGreens,
     sha: '333',
     reason: 'batch review fixes',
@@ -1305,7 +1312,7 @@ test('preflight CLI enforces --reason on 3rd green rerun for same lane+branch an
     mkdirSync(join(work, 'scripts/ops'), { recursive: true });
     writeFileSync(
       join(work, 'scripts/ops/preflight-fast-gate.mjs'),
-      `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(gateLog)}, '1\\n');\n`,
+      `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(gateLog)}, '1\\n');\nprocess.exit(Number(process.env.STUB_GATE_EXIT ?? 0));\n`,
     );
     git(['add', 'scripts/ops/preflight-fast-gate.mjs']);
     git(['commit', '--quiet', '-m', 'chore: base']);
@@ -1371,7 +1378,7 @@ if (apiUrl.includes('status=')) {
     const gateCountBefore = readFileSync(gateLog, 'utf8').trim().split('\n').length;
     const r3Blocked = runCli();
     assert.notEqual(r3Blocked.status, 0, '3rd green rerun without --reason must refuse');
-    assert.match(r3Blocked.stderr, /先把评审发现批量改完/);
+    assert.match(r3Blocked.stderr, /停下/);
     assert.equal(readFileSync(gateLog, 'utf8').trim().split('\n').length, gateCountBefore);
     const id = readFileSync(join(home, '.config/cairn-dev/lane-machine-id'), 'utf8').trim();
     assert.notEqual(
@@ -1428,11 +1435,28 @@ if (apiUrl.includes('status=')) {
     git(['add', 't2c.txt']);
     git(['commit', '--quiet', '-m', 'fix: retry red without reason']);
     const rAfterRed = runCli();
-    assert.equal(
-      rAfterRed.status,
-      0,
-      `other-branch green run must not block red-predecessor retry: ${rAfterRed.stderr}`,
-    );
+    assert.notEqual(rAfterRed.status, 0, 'a third round after a red run stops too');
+    assert.match(rAfterRed.stderr, /停下/);
+
+    git(['checkout', '--quiet', '-b', 'task-3', 'origin/main']);
+    writeFileSync(join(work, 't3.txt'), 't3\n');
+    git(['add', 't3.txt']);
+    git(['commit', '--quiet', '-m', 'fix: local red round 1']);
+    const rLocalRed = runCli([], { STUB_GATE_EXIT: '1' });
+    assert.notEqual(rLocalRed.status, 0);
+    const rLocalRedAgain = runCli([], { STUB_GATE_EXIT: '1' });
+    assert.notEqual(rLocalRedAgain.status, 0);
+    assert.doesNotMatch(rLocalRedAgain.stderr, /停下/, 'an unchanged HEAD is the same round');
+    writeFileSync(join(work, 't3b.txt'), 't3b\n');
+    git(['add', 't3b.txt']);
+    git(['commit', '--quiet', '-m', 'fix: round 2']);
+    assert.equal(runCli().status, 0);
+    writeFileSync(join(work, 't3c.txt'), 't3c\n');
+    git(['add', 't3c.txt']);
+    git(['commit', '--quiet', '-m', 'fix: round 3']);
+    const rThirdAfterLocal = runCli();
+    assert.notEqual(rThirdAfterLocal.status, 0, 'a local fast-gate red counts as a round');
+    assert.match(rThirdAfterLocal.stderr, /停下/);
   } finally {
     releaseTestTempDir(root);
   }
@@ -2093,7 +2117,8 @@ if (args[0] === 'run' && args[1] === 'view' && args.includes('--log-failed')) {
     writeFileSync(join(work, 'scripts/demo-flag.txt'), 'ok\n');
     git(['add', 'scripts/demo-flag.txt']);
     git(['commit', '--quiet', '-m', 'fix: restore ok flag']);
-    const r3 = runCli();
+    assert.match(runCli().stderr, /停下/);
+    const r3 = runCli(['--reason', 'the flag file is restored']);
     assert.equal(r3.status, 0, r3.stderr);
     const sha3 = git(['rev-parse', 'HEAD']);
     assert.equal(git(['ls-remote', 'origin', preflightRef(`${id}/work`)]).split(/\s+/)[0], sha3);
