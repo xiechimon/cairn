@@ -135,20 +135,27 @@ export function taskRowCopy(
         (todo.phase === 'planning' || todo.phase === 'building') &&
         todo.quotaWait == null &&
         todo.waitingOn?.on !== 'quota';
+      const dead = deadEndBlockers(todo, lookup);
       const what: Phrase =
-        retryPhrase !== null
-          ? retryPhrase
-          : todo.quotaWait != null
-            ? quotaResumePhrase(todo.quotaWait.kind, todo.quotaWait.probeAt, todo.quotaWait.modelId)
-            : todo.waitingOn?.on === 'quota'
-              ? { key: threadCopy(todo).reason }
-              : todo.owner === 'coordinator'
-                ? { key: 'Coordinator 在跟进' }
-                : todo.phase === 'failed'
-                  ? todo.missingCommand != null && todo.missingCommand !== ''
-                    ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
-                    : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
-                  : { key: threadCopy(todo).reason };
+        dead.length > 0
+          ? (waitsForPhrase(todo, lookup) ?? { key: threadCopy(todo).reason })
+          : retryPhrase !== null
+            ? retryPhrase
+            : todo.quotaWait != null
+              ? quotaResumePhrase(
+                  todo.quotaWait.kind,
+                  todo.quotaWait.probeAt,
+                  todo.quotaWait.modelId,
+                )
+              : todo.waitingOn?.on === 'quota'
+                ? { key: threadCopy(todo).reason }
+                : todo.owner === 'coordinator'
+                  ? { key: 'Coordinator 在跟进' }
+                  : todo.phase === 'failed'
+                    ? todo.missingCommand != null && todo.missingCommand !== ''
+                      ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
+                      : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
+                    : { key: threadCopy(todo).reason };
       return { ...base, running, word: '进行中', what, where: null };
     }
     case 'resolved': {

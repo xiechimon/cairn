@@ -122,6 +122,18 @@ describe('a task waiting on another task reads as waiting on it, not on a Runner
   });
 });
 
+describe('a working row held by a dead-end blocker names the failure', () => {
+  test('the working row shows the failed prerequisite instead of a start note', () => {
+    const failed = entry(7, 'failed', 'needs_input', { title: 'Build the forecast API' }).todo;
+    const held = entry(8, 'queued', 'working', { blockedBy: [failed.id] });
+    const find = (id: string) => (id === failed.id ? failed : undefined);
+    expect(taskRowCopy(held, undefined, find).what).toEqual({
+      key: '前置任务失败：{title}',
+      params: { title: 'Build the forecast API' },
+    });
+  });
+});
+
 describe('a needs-you row says what is waiting and where to act', () => {
   test('a legacy missing-evidence field never replaces the row copy', () => {
     const legacy = {
