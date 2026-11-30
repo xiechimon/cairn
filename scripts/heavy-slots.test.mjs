@@ -16,7 +16,7 @@ import {
 } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -903,10 +903,7 @@ appendFileSync(${JSON.stringify(events)}, 'end ' + process.pid + ' ' + Date.now(
           ['-c', 'user.name=heavy-slots-test', '-c', 'user.email=heavy@example.invalid', ...args],
           { cwd: repo, stdio: 'pipe' },
         );
-      for (const file of prepushModules) {
-        mkdirSync(dirname(join(repo, file)), { recursive: true });
-        copyFileSync(file, join(repo, file));
-      }
+      for (const file of prepushModules) cpSync(file, join(repo, file), { recursive: true });
       pinSingleSlot(join(repo, 'scripts/heavy-slots.mjs'));
       writeFileSync(join(repo, 'scripts/english-only-gate.mjs'), stub);
       writeFileSync(join(repo, 'scripts/public-content-gate.mjs'), 'process.exit(1);\n');
@@ -1214,7 +1211,7 @@ test('local prepush waits for the heavy slot before it runs a single check', asy
       { cwd: repo, stdio: 'pipe' },
     );
   try {
-    for (const file of prepushModules) cpSync(file, join(repo, file));
+    for (const file of prepushModules) cpSync(file, join(repo, file), { recursive: true });
     pinSingleSlot(join(repo, 'scripts/heavy-slots.mjs'));
     git('init');
     writeFileSync(join(repo, 'README.md'), 'first\n');
@@ -1259,7 +1256,7 @@ test('local prepush ignores a squatted slot port because fast checks do not bind
       { cwd: repo, stdio: 'pipe' },
     );
   try {
-    for (const file of prepushModules) cpSync(file, join(repo, file));
+    for (const file of prepushModules) cpSync(file, join(repo, file), { recursive: true });
     pinSingleSlot(join(repo, 'scripts/heavy-slots.mjs'));
     git('init');
     writeFileSync(join(repo, 'README.md'), 'first\n');

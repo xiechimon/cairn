@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
@@ -412,7 +412,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
     mkdirSync(repo, { recursive: true });
     for (const rel of prepushModules) {
       mkdirSync(dirname(join(repo, rel)), { recursive: true });
-      copyFileSync(rel, join(repo, rel));
+      cpSync(rel, join(repo, rel), { recursive: true });
     }
     mkdirSync(join(repo, '.claude/skills/verify-cairn'), { recursive: true });
     writeFileSync(join(repo, '.claude/skills/verify-cairn/feature-map.json'), '{}\n');

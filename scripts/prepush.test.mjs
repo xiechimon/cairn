@@ -125,7 +125,8 @@ test('--has-sidecar prints only a boolean and fails closed', () => {
   };
   try {
     mkdirSync(join(directory, 'scripts'));
-    for (const file of prepushFixtureFiles) cpSync(file, join(directory, file));
+    for (const file of prepushFixtureFiles)
+      cpSync(file, join(directory, file), { recursive: true });
     gitIn(directory, ['init']);
     gitIn(directory, ['add', ...prepushFixtureFiles]);
     gitIn(directory, ['commit', '-m', 'initial']);
@@ -157,7 +158,8 @@ test('--has-code prints only a boolean, uses the supplied base and fails closed'
   };
   try {
     mkdirSync(join(directory, 'scripts'));
-    for (const file of prepushFixtureFiles) cpSync(file, join(directory, file));
+    for (const file of prepushFixtureFiles)
+      cpSync(file, join(directory, file), { recursive: true });
     gitIn(directory, ['init']);
     gitIn(directory, ['add', ...prepushFixtureFiles]);
     gitIn(directory, ['commit', '-m', 'initial']);
@@ -623,7 +625,8 @@ test('--self-test runs exactly the selfTests files, skips change detection and f
     });
   try {
     mkdirSync(join(directory, 'scripts'));
-    for (const file of prepushFixtureFiles) cpSync(file, join(directory, file));
+    for (const file of prepushFixtureFiles)
+      cpSync(file, join(directory, file), { recursive: true });
     for (const file of selfTests) {
       mkdirSync(join(directory, file, '..'), { recursive: true });
       writeFileSync(
@@ -970,7 +973,8 @@ test('CLI skips real document changes and rejects a missing base', () => {
     );
   try {
     mkdirSync(join(directory, 'scripts'));
-    for (const file of prepushFixtureFiles) cpSync(file, join(directory, file));
+    for (const file of prepushFixtureFiles)
+      cpSync(file, join(directory, file), { recursive: true });
     runGit(['init']);
     writeFileSync(join(directory, 'README.md'), 'first\n');
     runGit(['add', 'README.md', ...prepushFixtureFiles]);
@@ -1046,7 +1050,7 @@ test('a stale local origin/main is refreshed by fetch before computing changes',
     gitIn(directory, ['init', '--bare', remote]);
     gitIn(directory, ['clone', remote, upstream]);
     mkdirSync(join(upstream, 'scripts'));
-    for (const file of prepushFixtureFiles) cpSync(file, join(upstream, file));
+    for (const file of prepushFixtureFiles) cpSync(file, join(upstream, file), { recursive: true });
     writeFileSync(join(upstream, 'README.md'), 'first\n');
     gitIn(upstream, ['add', 'README.md', ...prepushFixtureFiles]);
     gitIn(upstream, ['commit', '-m', 'initial']);
@@ -1077,7 +1081,7 @@ test('fetch failure falls back to the local origin/main and prints a stale notic
   try {
     gitIn(directory, ['init', work]);
     mkdirSync(join(work, 'scripts'));
-    for (const file of prepushFixtureFiles) cpSync(file, join(work, file));
+    for (const file of prepushFixtureFiles) cpSync(file, join(work, file), { recursive: true });
     writeFileSync(join(work, 'README.md'), 'first\n');
     gitIn(work, ['add', 'README.md', ...prepushFixtureFiles]);
     gitIn(work, ['commit', '-m', 'initial']);
@@ -1100,7 +1104,7 @@ test('a dead configured base falls back to origin/main only under a queue ref', 
   try {
     gitIn(directory, ['init', work]);
     mkdirSync(join(work, 'scripts'));
-    for (const file of prepushFixtureFiles) cpSync(file, join(work, file));
+    for (const file of prepushFixtureFiles) cpSync(file, join(work, file), { recursive: true });
     writeFileSync(join(work, 'README.md'), 'first\n');
     gitIn(work, ['add', 'README.md', ...prepushFixtureFiles]);
     gitIn(work, ['commit', '-m', 'initial']);
@@ -1257,7 +1261,8 @@ test('forced push coverage preserves the English gate range across multiple comm
   const directory = mkdtempSync(join(tmpdir(), 'cairn-push-english-'));
   try {
     mkdirSync(join(directory, 'scripts'));
-    for (const file of prepushFixtureFiles) cpSync(file, join(directory, file));
+    for (const file of prepushFixtureFiles)
+      cpSync(file, join(directory, file), { recursive: true });
     gitIn(directory, ['init']);
     gitIn(directory, ['add', ...prepushFixtureFiles]);
     gitIn(directory, ['commit', '-m', 'initial']);

@@ -15,7 +15,7 @@ import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { evaluate } from '../doc-retired-terms-gate.mjs';
+import { evaluate, readRegistry } from '../doc-retired-terms-gate.mjs';
 import { OWNED_PROCESS_CLI, processInfo } from '../owned-process.mjs';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 import {
@@ -871,9 +871,7 @@ test('install-eval-daily generates valid 0600 plist with env sourcing and PATH f
 });
 
 test('doc-retired-terms-gate rejects eval-weekly.yml in living docs', () => {
-  const registry = JSON.parse(
-    readFileSync(join(ROOT, 'scripts', 'doc-retired-terms.json'), 'utf8'),
-  );
+  const registry = readRegistry(ROOT);
   const result = evaluate({
     registry,
     headDocs: new Map([
