@@ -6,7 +6,9 @@ import {
   needsModelSource,
   pickedValue,
 } from '../src/chief/composer-model-chip.js';
+import { pickCount } from '../src/components/filter-picker.js';
 import type { ModelOption } from '../src/fixtures/records.js';
+import { EN } from '../src/i18n/en.js';
 import { translate } from '../src/i18n/translate.js';
 
 const t = (source: string, vars?: Record<string, string | number>) =>
@@ -113,4 +115,10 @@ test('a conversation whose stored model has no source left asks to connect one',
   expect(needsModelSource(stale, [], true)).toBe(true);
   expect(needsModelSource(stale, [], false)).toBe(false);
   expect(needsModelSource(stale, OPTIONS, true)).toBe(false);
+});
+
+test('the picker counts each model once in a plural, not the follow-default or favourite rows', () => {
+  const count = pickCount(rows(model()));
+  expect(translate('en', EN, '{count} 个模型', { count })).toBe('4 models');
+  expect(translate('en', EN, '{count} 个模型', { count: 1 })).toBe('1 model');
 });

@@ -32,6 +32,7 @@ export function ProjectBaseBranchSelect({ project }: { project: ProjectRecord })
       label: branches.data?.defaultBranch
         ? t('{branch}（默认）', { branch: branches.data.defaultBranch })
         : t('默认分支'),
+      uncounted: true,
     },
     ...(selected !== '' && !names.includes(selected) ? [{ value: selected, label: selected }] : []),
     ...names.map((name) => ({ value: name, label: name })),
@@ -52,6 +53,7 @@ export function ProjectBaseBranchSelect({ project }: { project: ProjectRecord })
           label={t('目标分支')}
           placeholder={t('搜索分支')}
           noun={t('分支')}
+          countLabel={(count) => t('{count} 个分支', { count })}
           triggerTestId="project-base-branch"
           triggerClassName="w-48"
         />

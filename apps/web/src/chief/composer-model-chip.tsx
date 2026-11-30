@@ -95,6 +95,7 @@ export function modelPickRows(input: {
             ...row(option, favoriteValue(option), modelGroupName(option)),
             group: FAVORITE,
             groupLabel: t('常用模型'),
+            uncounted: true,
           },
         ];
   });
@@ -106,6 +107,7 @@ export function modelPickRows(input: {
         ? {}
         : { note: modelNameOf(model.projectDefault, unique) ?? '' }),
       group: FOLLOW_DEFAULT,
+      uncounted: true,
       groupLabel: '',
     },
     ...favoriteRows,
@@ -180,6 +182,7 @@ function ModelPicker({
       label={t('这个对话的模型：{model}', { model: name })}
       placeholder={t('搜索模型或服务商')}
       noun={t('模型')}
+      countLabel={(count) => t('{count} 个模型', { count })}
       align="end"
       popupTestId="composer-model-picker"
       triggerTestId={anchored ? 'composer-model-anchor' : 'composer-model-chip'}

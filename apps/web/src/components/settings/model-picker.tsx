@@ -66,6 +66,7 @@ export function ModelPicker({
                 value: FOLLOW_DEFAULT,
                 label: followDefault.label,
                 group: FOLLOW_DEFAULT,
+                uncounted: true,
                 groupLabel: '',
               },
             ]),
@@ -114,6 +115,7 @@ export function ModelPicker({
       }
       placeholder={t('搜索模型或服务商')}
       noun={t('模型')}
+      countLabel={(count) => t('{count} 个模型', { count })}
       align="end"
       triggerClassName={
         triggerClassName ??

@@ -397,6 +397,7 @@ function ScheduleEditor({
                 label={t('任务')}
                 placeholder={t('搜索任务或项目')}
                 noun={t('任务')}
+                countLabel={(count) => t('{count} 个任务', { count })}
                 triggerId={taskId}
                 triggerClassName="w-full min-w-0 pointer-coarse:h-11"
                 popupClassName="w-(--anchor-width) max-sm:w-(--anchor-width)"

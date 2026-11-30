@@ -417,6 +417,7 @@ export function ProjectNewPage() {
                         placeholder={t('搜索仓库')}
                         filterLabel={t('搜索仓库')}
                         noun={t('仓库')}
+                        countLabel={(count) => t('{count} 个仓库', { count })}
                         emptyText={t('没有匹配的仓库')}
                         popupTestId="github-picker"
                         triggerId="prj-new-repo"

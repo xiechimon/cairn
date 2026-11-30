@@ -190,6 +190,7 @@ export function FrequentModelsCard({
           label={t('添加模型')}
           placeholder={t('搜索模型或服务商')}
           noun={t('模型')}
+          countLabel={(count) => t('{count} 个模型', { count })}
           align="end"
           trigger={<Button variant="outline" size="sm" />}
           triggerTestId="frequent-models-add"

@@ -14,6 +14,7 @@ export interface PickOption {
   groupLabel?: string;
   disabled?: boolean;
   keywords?: string;
+  uncounted?: boolean;
 }
 
 interface PickGroup {
@@ -38,6 +39,10 @@ export function matchesQuery(option: PickOption, query: string): boolean {
     .filter((part): part is string => part !== undefined)
     .map(fold);
   return words.every((word) => hay.some((part) => part.includes(word)));
+}
+
+export function pickCount(options: readonly PickOption[]): number {
+  return options.filter((option) => option.uncounted !== true).length;
 }
 
 function Marked({ text, query }: { text: string; query: string }) {
@@ -90,6 +95,7 @@ export function FilterPicker({
   label,
   placeholder,
   noun,
+  countLabel,
   open,
   onOpenChange,
   alwaysFilter = false,
@@ -115,6 +121,7 @@ export function FilterPicker({
   label: string;
   placeholder: string;
   noun: string;
+  countLabel: (count: number) => string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   alwaysFilter?: boolean;
@@ -141,6 +148,7 @@ export function FilterPicker({
   const groups = grouped(options);
   const shown = typed === '' ? groups : grouped(options.filter((o) => matchesQuery(o, typed)));
   const count = shown.reduce((sum, group) => sum + group.items.length, 0);
+  const tally = pickCount(typed === '' ? options : options.filter((o) => matchesQuery(o, typed)));
   const picked = options.find((option) => option.value === value) ?? null;
   const hasEmptyCopy =
     !loading && (typed !== '' || (options.length === 0 && emptyText !== undefined));
@@ -258,7 +266,7 @@ export function FilterPicker({
               />
               {filterable && !loading && (
                 <span className="flex-none text-caption text-content-tertiary">
-                  {t('{count} 个{noun}', { count: typed === '' ? options.length : count, noun })}
+                  {countLabel(tally)}
                 </span>
               )}
             </div>
@@ -341,7 +349,7 @@ export function FilterPicker({
                   {typed === '' ? (
                     <>
                       <span>{t('输入可筛选')}</span>
-                      <span>{t('{count} 个{noun}', { count: options.length, noun })}</span>
+                      <span>{countLabel(tally)}</span>
                     </>
                   ) : (
                     <>
