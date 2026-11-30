@@ -239,7 +239,7 @@ export async function finishStep(
   const buildToDrain = withFencedTransaction(deps, (settled) => {
     const row = settled.db.select().from(step).where(eq(step.id, stepId)).get();
     if (row === undefined || row.claimedAt !== prepared.stepRow.claimedAt) return null;
-    stopStepComputer(settled, stepId);
+    stopStepComputer(settled, stepId, { includeBackgrounded: row.status !== 'done' });
     return row.kind !== 'review' && row.kind !== 'verify' && !isChiefConversation(row.buildId)
       ? row.buildId
       : null;

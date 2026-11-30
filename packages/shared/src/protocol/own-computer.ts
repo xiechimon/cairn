@@ -375,8 +375,13 @@ export function ownComputerHardlineRefusal(command: string): string | null {
 }
 
 export function ownComputerCallSummary(tool: string, params: Record<string, unknown>): string {
-  if (tool === 'user_computer_shell')
-    return typeof params.command === 'string' ? params.command : '';
+  if (tool === 'user_computer_shell') {
+    if (typeof params.command === 'string') return params.command;
+    if (typeof params.cancelCallId === 'string' && params.cancelCallId.trim() !== '') {
+      return `cancel ${params.cancelCallId.trim()}`;
+    }
+    return '';
+  }
   const app = typeof params.app === 'string' ? params.app.trim() : '';
   if (tool !== 'user_computer_act' || !Array.isArray(params.actions)) return app;
   const kinds = params.actions
@@ -428,20 +433,20 @@ export const OWN_COMPUTER_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: 'user_computer_shell',
-    description: `${OWN_MAC_SCOPE} Run one bash command line as the user on their Mac; it runs at once. A short list of destructive commands (erasing disks, deleting the home folder or the disk root, shutting down, turning off System Integrity Protection) is always refused. Ask the user before anything else that cannot be undone. Commands run in a sandbox that blocks credential paths and nested sandboxes; if a command returns "blocked by sandbox", try another approach first and set escalate: true only when no sandboxed alternative can do the job.`,
-    parameters: obj(
-      {
-        command: str('The command line to run with bash -lc.'),
-        cwd: str('Optional working folder inside the home folder; defaults to the home folder.'),
-        timeoutMs: { type: 'integer', description: 'Optional timeout in milliseconds.' },
-        escalate: {
-          type: 'boolean',
-          description:
-            'Set true only after a sandbox denial when no sandboxed alternative works; asks the owner to approve running this exact command once without the sandbox.',
-        },
+    description: `${OWN_MAC_SCOPE} Run one bash command line as the user on their Mac, or pass cancelCallId to stop a command previously detached to the background. A short list of destructive commands (erasing disks, deleting the home folder or the disk root, shutting down, turning off System Integrity Protection) is always refused. Ask the user before anything else that cannot be undone. Commands run in a sandbox that blocks credential paths and nested sandboxes; if a command returns "blocked by sandbox", try another approach first and set escalate: true only when no sandboxed alternative can do the job.`,
+    parameters: obj({
+      command: str('The command line to run with bash -lc (omit when passing cancelCallId).'),
+      cwd: str('Optional working folder inside the home folder; defaults to the home folder.'),
+      timeoutMs: { type: 'integer', description: 'Optional timeout in milliseconds.' },
+      escalate: {
+        type: 'boolean',
+        description:
+          'Set true only after a sandbox denial when no sandboxed alternative works; asks the owner to approve running this exact command once without the sandbox.',
       },
-      ['command'],
-    ),
+      cancelCallId: str(
+        'Optional backgroundCallId from a running_in_background result to cancel that background command.',
+      ),
+    }),
   },
 ];
 

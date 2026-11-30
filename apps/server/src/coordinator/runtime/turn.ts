@@ -37,6 +37,7 @@ import type { CoordinatorModels } from './models.js';
 import type { ResponsivenessTracker } from './responsiveness.js';
 import { cancelStoppedRequests } from './stopped-turn.js';
 import { suggestAfterTurn } from './suggest-replies.js';
+import type { ToolSteerYieldController } from './tool-steer-yield.js';
 import type { ConversationGate, StepGate } from './tools.js';
 import { emitTurnSpans } from './turn-spans.js';
 import type { VolatileContext } from './volatile.js';
@@ -64,6 +65,7 @@ export interface TurnDeps {
   setupPhase?: (name: string) => void;
   registerSignals?: (handlers: { onSteer(): void; onStop(): void }) => () => void;
   isInToolRound?: (conversationId: string) => boolean;
+  toolSteer?: ToolSteerYieldController;
 }
 
 function turnUsage(answer: AssistantMessage, entries: readonly EntryRecord[]): ModelUsage {
@@ -338,6 +340,7 @@ export async function runCoordinatorTurn(
           }
           admitted.add(steer.key);
           admittedRequests.set(steer.key, requestId);
+          deps.toolSteer?.recordSteer(activeRootKey, requestId);
           if (api.inputs === undefined) await api.ackSteer?.(stepId);
           await deps.inputs?.barrier();
         }
@@ -373,6 +376,7 @@ export async function runCoordinatorTurn(
         if (result === 'aborted') {
           admitted.delete(requestId);
           admittedRequests.delete(requestId);
+          deps.toolSteer?.withdrawSteer(activeRootKey, requestId);
         }
         return result;
       });
@@ -625,6 +629,7 @@ export async function runCoordinatorTurn(
     clearInterval(steerPoll);
     deps.gate?.set(null);
     if (rootKey !== null) {
+      deps.toolSteer?.clearConversation(rootKey);
       deps.responsiveness?.endTurn(rootKey);
       deps.conversationGate?.set(rootKey, null);
       deps.volatile?.set(rootKey, null);

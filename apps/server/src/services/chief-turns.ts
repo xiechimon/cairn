@@ -28,6 +28,7 @@ import {
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
+import { stopThreadBackgroundComputerCalls } from './computer-call-store.js';
 import {
   queueCoordinatorInput,
   STEER_WITHDRAW_HOLD,
@@ -748,6 +749,9 @@ export function stopChiefTurn(
   const thread = requireThread(deps.db, teamId, threadId);
   const target = chiefTurnToStop(liveChiefSteps(deps.db, threadId), messageId);
   if (target === undefined) {
+    if (messageId === undefined && stopThreadBackgroundComputerCalls(deps, threadId) > 0) {
+      return { delegated: false };
+    }
     throw new HttpError(
       409,
       'no chief turn in flight (Coordinator 当前没有在回复)',
@@ -818,6 +822,7 @@ function stopClaimedChiefStep(
         },
       })
       .run();
+    stopThreadBackgroundComputerCalls(deps, threadId);
     deps.machineHub?.stopSignal(thread.teamId, head.id);
     signalCoordinator(threadId, 'stop');
     return { delegated: true };
@@ -840,6 +845,7 @@ export function endChiefStepAsStopped(
     .where(eq(step.id, head.id))
     .run();
   deps.db.delete(stopPending).where(eq(stopPending.stepId, head.id)).run();
+  stopThreadBackgroundComputerCalls(deps, threadId);
   releaseUnconsumedSteer(deps.db, head);
   settleMemoryEditTurn(deps.db, head, 'stopped', memoryEditReason);
   deps.machineHub?.stopSignal(thread.teamId, head.id);

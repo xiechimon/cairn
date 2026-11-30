@@ -29,6 +29,7 @@ import { boundCoordinatorImages, prepareCoordinatorImage } from './images.js';
 import type { MachineApi } from './machine-api.js';
 import { deferToolsOf } from './models.js';
 import { createToolArgsRepair } from './tool-args-repair.js';
+import type { ToolSteerYieldController, ToolSteerYieldMode } from './tool-steer-yield.js';
 
 export class ShutdownInterrupt extends Error {
   constructor() {
@@ -168,6 +169,36 @@ export function createStepGate(): StepGate {
 
 const EMPTY_PARAMETERS = { type: 'object', properties: {} };
 
+const NON_YIELDING_TOOLS: ReadonlySet<string> = new Set([
+  'ask_user',
+  'request_takeover',
+  'request_secret',
+]);
+
+function toolYieldMode(def: RemoteToolDef, params: Record<string, unknown>): ToolSteerYieldMode {
+  if (NON_YIELDING_TOOLS.has(def.name)) return 'none';
+  if (def.name === 'user_computer_shell') {
+    const hasCancel = typeof params.cancelCallId === 'string' && params.cancelCallId.trim() !== '';
+    return params.escalate === true || hasCancel ? 'none' : 'detach_shell';
+  }
+  return def.replaySafe === true ? 'interrupt_readonly' : 'none';
+}
+
+function interruptedReadonlyOutput(toolName: string): { output: TextContent[] } {
+  return {
+    output: [
+      {
+        type: 'text',
+        text: JSON.stringify({
+          status: 'interrupted_by_user_message',
+          tool: toolName,
+          note: 'Stopped early because a new user message arrived; address the latest user message first and re-run this read-only lookup only if still needed.',
+        }),
+      },
+    ],
+  };
+}
+
 export function coordinatorTool(
   def: RemoteToolDef,
   channel: ToolChannel,
@@ -177,6 +208,7 @@ export function coordinatorTool(
   storeId?: () => string | undefined,
   ocrRunner?: OcrRunner,
   imageTextCache?: Map<string, ImageTextCacheEntry>,
+  toolSteer?: ToolSteerYieldController,
 ): ToolRegistration {
   return defineTool({
     name: def.name,
@@ -196,6 +228,10 @@ export function coordinatorTool(
       const store = storeId?.();
       const callId = store === undefined ? api.callId : coordinatorToolSourceId(store, api.callId);
       const params = args as Record<string, unknown>;
+      const yieldMode = toolYieldMode(def, params);
+      const steerHandle = toolSteer?.watchCall(conversationId, yieldMode, context.abortSignal);
+      const callAbortSignal = steerHandle?.abortSignal ?? context.abortSignal;
+      const callDetachSignal = steerHandle?.detachSignal;
       let driving: Promise<Awaited<ReturnType<typeof api.models.getModel>>> | undefined;
       const drivingModel = () =>
         (driving ??= api
@@ -227,8 +263,12 @@ export function coordinatorTool(
             def.name,
             params,
             callId,
-            context.abortSignal,
+            callAbortSignal,
+            callDetachSignal,
           );
+          if (yieldMode === 'interrupt_readonly' && steerHandle?.didYield()) {
+            return interruptedReadonlyOutput(def.name);
+          }
           const images = seesImages
             ? await Promise.all(
                 (result.images ?? []).map((image) =>
@@ -238,7 +278,10 @@ export function coordinatorTool(
             : [];
           return { output: [{ type: 'text', text: result.text }, ...images] };
         }
-        const text = await scoped.relayTool(stepId, def.name, params, callId, context.abortSignal);
+        const text = await scoped.relayTool(stepId, def.name, params, callId, callAbortSignal);
+        if (yieldMode === 'interrupt_readonly' && steerHandle?.didYield()) {
+          return interruptedReadonlyOutput(def.name);
+        }
         if (def.name === 'attachment' || def.name === 'read_file') {
           let attachment:
             | {
@@ -320,8 +363,13 @@ export function coordinatorTool(
         return { output: [{ type: 'text', text }] };
       } catch (error) {
         if (error instanceof ShutdownInterrupt) throw error;
+        if (yieldMode === 'interrupt_readonly' && steerHandle?.didYield()) {
+          return interruptedReadonlyOutput(def.name);
+        }
         const message = error instanceof Error ? error.message : String(error);
         return { output: [{ type: 'text', text: message }], isError: true };
+      } finally {
+        steerHandle?.dispose();
       }
     },
   });
@@ -496,6 +544,7 @@ export function coordinatorToolsExtension(
     shuttingDown?: () => boolean;
     beforeTool?: (signal?: AbortSignal, conversationId?: string) => Promise<void>;
     onToolRound?: (conversationId: string, active: boolean) => void;
+    toolSteer?: ToolSteerYieldController;
     storeId?: () => string | undefined;
     ocrRunner?: OcrRunner;
     imageTextCache?: Map<string, ImageTextCacheEntry>;
@@ -517,8 +566,10 @@ export function coordinatorToolsExtension(
       createToolArgsRepair(),
       hook(GenerationTask, {
         beforeRequest: async ({ messages }, api, context) => {
-          options.onToolRound?.(String(api.conversationId), false);
-          await options.beforeTool?.(context.abortSignal, String(api.conversationId));
+          const convId = String(api.conversationId);
+          options.onToolRound?.(convId, false);
+          options.toolSteer?.clearConversation(convId);
+          await options.beforeTool?.(context.abortSignal, convId);
           return { messages: boundCoordinatorImages(messages) };
         },
         afterResponse: (message, api) => {
@@ -532,7 +583,9 @@ export function coordinatorToolsExtension(
           }
         },
         afterTools: (_assistant, _results, api) => {
-          options.onToolRound?.(String(api.conversationId), false);
+          const convId = String(api.conversationId);
+          options.onToolRound?.(convId, false);
+          options.toolSteer?.clearConversation(convId);
         },
       }),
     ],
@@ -547,6 +600,7 @@ export function coordinatorToolsExtension(
           options.storeId,
           options.ocrRunner,
           options.imageTextCache,
+          options.toolSteer,
         );
         return deferred.includes(def) ? { ...tool, deferred: true } : tool;
       }),

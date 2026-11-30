@@ -49,6 +49,7 @@ import {
   phone,
   secret,
   step,
+  user,
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -62,9 +63,10 @@ import {
   requireBrowserPassword,
 } from './browser-passwords.js';
 import { NotFoundError } from './builds.js';
-import { parseChiefTrigger } from './chief.js';
+import { enqueueChiefStep, parseChiefTrigger } from './chief.js';
 import { announceQuestion } from './chief-questions.js';
 import {
+  backgroundThreadIdOfParams,
   COMPUTER_CANCELLED,
   COMPUTER_INTERRUPTED,
   COMPUTER_NOT_CONNECTED,
@@ -77,17 +79,23 @@ import {
   COMPUTER_SHELL_DEADLINE_SLACK_MS,
   COMPUTER_START_ALLOWANCE_MS,
   COMPUTER_STORED_PARAM_CHARS,
+  type ComputerCallWakeDeps,
+  cancelSingleComputerCall,
   computerCallId,
   computerDeadlineMs,
   dropComputerWaiters,
   getPendingComputerCall,
+  isBackgroundedComputerCall,
   isFinalComputerCallState,
   openPendingComputerCall,
   type PendingComputerCall,
   publishComputerCallChanged,
   resultOfComputerCallRow,
+  setComputerCallSettledHook,
   settleComputerCall,
+  stopThreadBackgroundComputerCalls,
   storedComputerParams,
+  sweepExpiredBackgroundComputerCalls,
 } from './computer-call-store.js';
 import {
   COMPUTER_HANDOFF_POLL_MS,
@@ -113,6 +121,7 @@ import {
   storedBrowserDriver,
   teamMachines,
 } from './coordinator-browser.js';
+import { wakeCoordinator } from './coordinator-context.js';
 import type { TeamStreamHub } from './events.js';
 import {
   HOST_SHELL_ESCALATION_ACTION,
@@ -155,6 +164,8 @@ export {
   computerDeadlineMs,
   dropComputerWaiters,
   settleComputerCall,
+  stopThreadBackgroundComputerCalls,
+  sweepExpiredBackgroundComputerCalls,
 };
 
 export const COMPUTER_OUTPUT_PENDING_CHARS = 64 * 1024;
@@ -317,6 +328,97 @@ function applyFrames(
   };
 }
 
+function runningInBackgroundResult(row: CallRow): ComputerRelayResult {
+  const command = typeof row.params.command === 'string' ? row.params.command : '';
+  const outputSoFar = redact(row.outputHead + row.outputTail).slice(0, 4_096);
+  return {
+    text: JSON.stringify({
+      status: 'running_in_background',
+      backgroundCallId: row.id,
+      command,
+      ...(outputSoFar !== '' ? { outputSoFar } : {}),
+      note: 'The command is still running on the user Mac in the background because a new user message arrived. Address the user message now. Cairn will automatically wake you with [wake:wake] provenance=shell:<callId> when it finishes, fails, or times out. If the user asks to stop it, call user_computer_shell with cancelCallId set to backgroundCallId.',
+    }),
+  };
+}
+
+function buildBackgroundShellWakePrompt(row: CallRow): string {
+  const command = typeof row.params.command === 'string' ? redact(row.params.command) : '';
+  const summary = resultOfComputerCallRow(row).text.trim().slice(0, 4_000);
+  const exitLine = row.state === 'done' ? `done (exit code ${row.exitCode ?? 0})` : row.state;
+  return [
+    `Background Mac shell command (${row.id}) finished: ${exitLine}.`,
+    command !== '' ? `Command: ${command}` : null,
+    summary !== '' ? `Output:\n${summary}` : 'Output: (empty)',
+    `If the user needs to know this outcome, report it briefly with notify_user (pass provenance "shell:${row.id}"); if already superseded or no longer relevant, end the turn silently.`,
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+}
+
+function maybeWakeBackgroundShell(db: Db, row: CallRow, wakeDeps: ComputerCallWakeDeps): void {
+  if (row.tool !== 'user_computer_shell') return;
+  if (row.state !== 'done' && row.state !== 'error' && row.state !== 'interrupted') return;
+  const threadId = backgroundThreadIdOfParams(row.params);
+  if (threadId === null || threadId === NO_CARD_THREAD) return;
+  if (
+    typeof row.params.completionWakeStepId === 'string' &&
+    row.params.completionWakeStepId !== ''
+  ) {
+    return;
+  }
+  const threadRow = db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
+  if (!threadRow || threadRow.archivedAt !== null) return;
+  const userRow =
+    wakeDeps.user ?? db.select().from(user).where(eq(user.id, threadRow.userId)).get();
+  if (!userRow) return;
+  const fallbackHub: TeamStreamHub = {
+    publish: () => {},
+    publishPrivate: () => {},
+    publishBuildDoc: () => {},
+  } as unknown as TeamStreamHub;
+  const wakeStepId = newRecordId();
+  const claimed = db.transaction((tx) => {
+    const fresh = tx.select().from(computerCall).where(eq(computerCall.id, row.id)).get();
+    if (
+      !fresh ||
+      (typeof fresh.params.completionWakeStepId === 'string' &&
+        fresh.params.completionWakeStepId !== '')
+    ) {
+      return false;
+    }
+    tx.update(computerCall)
+      .set({ params: { ...fresh.params, completionWakeStepId: wakeStepId } })
+      .where(eq(computerCall.id, row.id))
+      .run();
+    enqueueChiefStep(
+      {
+        db: tx,
+        hub: wakeDeps.hub ?? fallbackHub,
+        user: userRow,
+        ...(wakeDeps.convHub !== undefined ? { convHub: wakeDeps.convHub } : {}),
+      },
+      threadId,
+      {
+        id: wakeStepId,
+        prompt: buildBackgroundShellWakePrompt(fresh),
+        trigger: 'wake',
+        provenance: `shell:${row.id}`,
+        ownerMessageIds: [],
+        scopeProjectId: threadRow.projectId,
+        deferWake: true,
+      },
+    );
+    return true;
+  });
+  if (claimed) {
+    wakeDeps.machineHub?.wake(threadRow.teamId);
+    wakeCoordinator(threadId);
+  }
+}
+
+setComputerCallSettledHook(maybeWakeBackgroundShell);
+
 export function clearPendingComputerOutput(callId: string): void {
   pendingOutput.delete(callId);
 }
@@ -328,6 +430,7 @@ export function receiveComputerFrames(
   callId: string,
   frames: readonly ComputerFrame[],
   box?: SecretBox,
+  wakeDeps?: ComputerCallWakeDeps,
 ): MachineComputerFramesResponse {
   const result = db.transaction((tx) => {
     const row = tx.select().from(computerCall).where(eq(computerCall.id, callId)).get();
@@ -338,7 +441,8 @@ export function receiveComputerFrames(
         .from(step)
         .where(eq(step.id, row.stepId))
         .get();
-      if (owner && owner.status !== 'claimed') {
+      const keepBackgrounded = owner?.status === 'done' && isBackgroundedComputerCall(row);
+      if (owner && owner.status !== 'claimed' && !keepBackgrounded) {
         tx.update(computerCall)
           .set({ state: 'cancelled', errorDelivery: 'unknown' })
           .where(eq(computerCall.id, callId))
@@ -447,7 +551,7 @@ export function receiveComputerFrames(
   else if (result.pending !== null) pendingOutput.set(callId, result.pending);
   const live = getPendingComputerCall(callId);
   const publishHub = live?.hub ?? hub;
-  if (result.finished) settleComputerCall(db, callId, hub);
+  if (result.finished) settleComputerCall(db, callId, hub, wakeDeps);
   else if (result.publishOutput) {
     const row = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
     if (row) publishComputerCallChanged(db, publishHub, row);
@@ -495,14 +599,17 @@ const storedParams = storedComputerParams;
 const resultOfRow = resultOfComputerCallRow;
 const publishComputerChanged = publishComputerCallChanged;
 
-type PendingDeps = Pick<MachineDeps, 'commitEffects' | 'db' | 'hub' | 'machineHub'>;
+type PendingDeps = Pick<MachineDeps, 'commitEffects' | 'db' | 'hub' | 'machineHub'> &
+  Partial<Pick<MachineDeps, 'convHub' | 'user'>>;
 type PendingCall = PendingComputerCall;
 
 function openPending(
   deps: PendingDeps,
   call: { callId: string; stepId: string; deadlineAt: number },
 ): PendingCall {
-  return openPendingComputerCall(deps, call, () => stopStepComputer(deps, call.stepId));
+  return openPendingComputerCall(deps, call, () =>
+    stopStepComputer(deps, call.stepId, { includeBackgrounded: true }),
+  );
 }
 
 function releaseExecutionLease(db: Db, stepId: string): void {
@@ -526,23 +633,30 @@ function releaseExecutionLease(db: Db, stepId: string): void {
 }
 
 export function stopStepComputer(
-  deps: Pick<MachineDeps, 'commitEffects' | 'db'> & { machineHub?: MachineWakeHub },
+  deps: Pick<MachineDeps, 'commitEffects' | 'db'> & {
+    hub?: TeamStreamHub;
+    machineHub?: MachineWakeHub;
+  },
   stepId: string,
+  opts: { includeBackgrounded?: boolean } = {},
 ): void {
   const { db } = deps;
+  const includeBackgrounded = opts.includeBackgrounded ?? true;
   const open = db
-    .select({ id: computerCall.id })
+    .select()
     .from(computerCall)
     .where(
       and(eq(computerCall.stepId, stepId), inArray(computerCall.state, ['dispatched', 'running'])),
     )
-    .all();
+    .all()
+    .filter((row) => includeBackgrounded || !isBackgroundedComputerCall(row));
   if (open.length > 0) {
+    const ids = open.map((row) => row.id);
     db.update(computerCall)
       .set({ state: 'cancelled', errorDelivery: 'unknown' })
       .where(
         and(
-          eq(computerCall.stepId, stepId),
+          inArray(computerCall.id, ids),
           inArray(computerCall.state, ['dispatched', 'running']),
           isNull(computerCall.finishedAt),
         ),
@@ -551,7 +665,7 @@ export function stopStepComputer(
   }
   releaseExecutionLease(db, stepId);
   for (const { id } of open) {
-    runAfterCommit(deps, 'settleComputerCall', () => settleComputerCall(db, id));
+    runAfterCommit(deps, 'settleComputerCall', () => settleComputerCall(db, id, deps.hub));
   }
 }
 
@@ -751,20 +865,96 @@ function acquireBrowserLease(
     .run();
 }
 
+function detachShellCall(db: Db, callId: string, threadId: string): ComputerRelayResult | null {
+  return db.transaction((tx) => {
+    const current = tx.select().from(computerCall).where(eq(computerCall.id, callId)).get();
+    if (!current) return null;
+    if (isFinalState(current.state) || current.finishedAt !== null) {
+      return resultOfRow(current);
+    }
+    if (backgroundThreadIdOfParams(current.params) !== null) {
+      return runningInBackgroundResult(current);
+    }
+    const nextParams = {
+      ...current.params,
+      backgroundedAt: nowMs(),
+      backgroundThreadId: threadId,
+    };
+    const updated = tx
+      .update(computerCall)
+      .set({ params: nextParams })
+      .where(
+        and(
+          eq(computerCall.id, callId),
+          inArray(computerCall.state, ['dispatched', 'running']),
+          isNull(computerCall.finishedAt),
+        ),
+      )
+      .run();
+    const latest = tx.select().from(computerCall).where(eq(computerCall.id, callId)).get();
+    if (!latest) return null;
+    if (updated.changes === 0 || isFinalState(latest.state)) {
+      return resultOfRow(latest);
+    }
+    return runningInBackgroundResult(latest);
+  });
+}
+
+function abortSingleCall(
+  deps: Pick<MachineDeps, 'db'> & { hub?: TeamStreamHub },
+  stepId: string,
+  callId: string,
+): void {
+  cancelSingleComputerCall(deps.db, callId, deps.hub);
+  const remaining = deps.db
+    .select({ id: computerCall.id })
+    .from(computerCall)
+    .where(
+      and(eq(computerCall.stepId, stepId), inArray(computerCall.state, ['dispatched', 'running'])),
+    )
+    .get();
+  if (remaining === undefined) releaseExecutionLease(deps.db, stepId);
+}
+
 async function waitForCall(
-  deps: Pick<MachineDeps, 'db'> & { machineHub?: MachineWakeHub },
+  deps: Pick<MachineDeps, 'db'> & { hub?: TeamStreamHub; machineHub?: MachineWakeHub },
   pending: PendingCall,
   stepId: string,
+  callId: string,
   signal: AbortSignal | undefined,
+  detach?: { signal: AbortSignal | undefined; threadId: string },
 ): Promise<ComputerRelayResult> {
-  if (!signal) return pending.result;
-  const onAbort = () => stopStepComputer(deps, stepId);
-  if (signal.aborted) onAbort();
-  else signal.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) {
+    abortSingleCall(deps, stepId, callId);
+    return pending.result;
+  }
+  const detachSignal =
+    detach !== undefined && detach.threadId !== NO_CARD_THREAD ? detach.signal : undefined;
+  if (detachSignal?.aborted && detach !== undefined) {
+    const detached = detachShellCall(deps.db, callId, detach.threadId);
+    if (detached !== null) return detached;
+    return pending.result;
+  }
+  if (!signal && !detachSignal) return pending.result;
+  const onAbort = () => abortSingleCall(deps, stepId, callId);
+  if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  let onDetach: (() => void) | undefined;
   try {
-    return await pending.result;
+    if (!detachSignal || detach === undefined) {
+      return await pending.result;
+    }
+    const detachRace = new Promise<ComputerRelayResult>((resolve) => {
+      onDetach = () => {
+        if (signal?.aborted) return;
+        const detached = detachShellCall(deps.db, callId, detach.threadId);
+        if (detached !== null) resolve(detached);
+      };
+      detachSignal.addEventListener('abort', onDetach, { once: true });
+    });
+    return await Promise.race([pending.result, detachRace]);
   } finally {
-    signal.removeEventListener('abort', onAbort);
+    if (signal) signal.removeEventListener('abort', onAbort);
+    if (detachSignal && onDetach) detachSignal.removeEventListener('abort', onDetach);
   }
 }
 
@@ -1220,6 +1410,7 @@ export async function forwardComputerCall(
   body: MachineComputerRelayBody,
   opts: {
     signal?: AbortSignal;
+    detachSignal?: AbortSignal;
     takeover?: { timeoutMs?: number; pollMs?: number };
   } = {},
 ): Promise<ComputerRelayResult> {
@@ -1290,6 +1481,56 @@ export async function forwardComputerCall(
       }
       own = { machineId: target.machineId };
       if (tool === 'user_computer_shell') {
+        const hasCommand =
+          typeof body.params.command === 'string' && body.params.command.trim() !== '';
+        const hasCancel =
+          typeof body.params.cancelCallId === 'string' && body.params.cancelCallId.trim() !== '';
+        if (hasCommand === hasCancel) {
+          throw new HttpError(
+            400,
+            'user_computer_shell requires either a non-empty command or cancelCallId, not both',
+          );
+        }
+        if (hasCancel) {
+          const targetCallId = (body.params.cancelCallId as string).trim();
+          const targetRow = db
+            .select()
+            .from(computerCall)
+            .where(eq(computerCall.id, targetCallId))
+            .get();
+          if (!targetRow || targetRow.teamId !== thread.teamId) {
+            throw new HttpError(404, `background shell call ${targetCallId} not found`);
+          }
+          const bgThreadId = backgroundThreadIdOfParams(targetRow.params);
+          const ownerStep = db.select().from(step).where(eq(step.id, targetRow.stepId)).get();
+          const targetThreadId =
+            bgThreadId ?? (ownerStep ? (computerThreadOf(db, ownerStep)?.id ?? null) : null);
+          if (targetThreadId !== thread.id) {
+            throw new HttpError(
+              403,
+              'cannot cancel a computer call belonging to another conversation',
+            );
+          }
+          if (targetRow.tool !== 'user_computer_shell') {
+            throw new HttpError(400, 'cancelCallId can only cancel user_computer_shell calls');
+          }
+          if (isFinalState(targetRow.state)) {
+            return {
+              text: JSON.stringify({
+                status: 'already_finished',
+                cancelledCallId: targetCallId,
+                finalState: targetRow.state,
+              }),
+            };
+          }
+          cancelSingleComputerCall(db, targetCallId, deps.hub);
+          return {
+            text: JSON.stringify({
+              status: 'cancelled',
+              cancelledCallId: targetCallId,
+            }),
+          };
+        }
         const unsupported = workspaceCwdRefusal(db, target.machineId, body.params);
         if (unsupported !== null) return { text: unsupported };
       }
@@ -1356,11 +1597,18 @@ export async function forwardComputerCall(
   if (existing && existing.tool !== tool) {
     throw new HttpError(409, `tool call ${body.toolCallId} was already used for ${existing.tool}`);
   }
+  if (existing && !isFinalState(existing.state) && isBackgroundedComputerCall(existing)) {
+    return runningInBackgroundResult(existing);
+  }
   const live = getPendingComputerCall(callId);
   if (live) {
     const waitingRow =
       existing ?? db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
-    const result = waitForCall(deps, live, stepId, opts.signal);
+    const detach =
+      tool === 'user_computer_shell' && thread.id !== NO_CARD_THREAD
+        ? { signal: opts.detachSignal, threadId: thread.id }
+        : undefined;
+    const result = waitForCall(deps, live, stepId, callId, opts.signal, detach);
     return waitingRow === undefined
       ? result
       : result.then((settled) => {
@@ -1442,6 +1690,7 @@ export async function forwardComputerCall(
       : body.params,
     replaySafe: safe,
     signal: opts.signal,
+    detachSignal: opts.detachSignal,
   };
   const onTarget = () => {
     if (phoneTarget !== null)
@@ -1546,6 +1795,7 @@ interface DispatchRequest {
   params: Record<string, unknown>;
   replaySafe: boolean;
   signal: AbortSignal | undefined;
+  detachSignal: AbortSignal | undefined;
   ownerChromeFallbackReasons?: string;
 }
 
@@ -1961,7 +2211,11 @@ async function dispatchComputerCall(
   const pending = openPending(deps, call);
   const row = db.select().from(computerCall).where(eq(computerCall.id, dispatchId)).get();
   if (row) publishComputerChanged(db, deps.hub, row);
-  const result = await waitForCall(deps, pending, stepId, request.signal);
+  const detach =
+    tool === 'user_computer_shell' && thread.id !== NO_CARD_THREAD
+      ? { signal: request.detachSignal, threadId: thread.id }
+      : undefined;
+  const result = await waitForCall(deps, pending, stepId, dispatchId, request.signal, detach);
   const finished = db.select().from(computerCall).where(eq(computerCall.id, dispatchId)).get();
   return {
     callId: dispatchId,
@@ -2159,7 +2413,13 @@ export async function stageTurnAttachments(
       lines.push(`- ${safeName}: could not be staged (${COMPUTER_NOT_CONNECTED})`);
       continue;
     }
-    const settled = await waitForCall(deps, openPending(deps, call), stepRow.id, signal);
+    const settled = await waitForCall(
+      deps,
+      openPending(deps, call),
+      stepRow.id,
+      dispatchId,
+      signal,
+    );
     let stagedPath: string | null = null;
     try {
       const parsed = JSON.parse(settled.text) as { path?: unknown };

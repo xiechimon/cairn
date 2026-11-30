@@ -311,6 +311,8 @@ export function settleCoordinatorTurn(
     return { fellBack: true };
   }
   finishCoordinatorTurn(deps, stepRow, outcome, opts?.observation);
-  if (opts?.stopComputer) stopStepComputer(deps, stepRow.id);
+  if (opts?.stopComputer) {
+    stopStepComputer(deps, stepRow.id, { includeBackgrounded: outcome.status !== 'success' });
+  }
   return { fellBack: false };
 }

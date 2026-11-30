@@ -48,7 +48,11 @@ import { captureCoordinatorClaim } from '../services/coordinator-turn-capture.js
 import { readDeployLease } from '../services/deploy-lease.js';
 import { stepRuntimeFor } from '../services/dispatch-eligibility.js';
 import { serverTurnModel } from '../services/machine-claim.js';
-import { stageTurnAttachments, teamOffersDesktop } from '../services/machine-computer.js';
+import {
+  stageTurnAttachments,
+  sweepExpiredBackgroundComputerCalls,
+  teamOffersDesktop,
+} from '../services/machine-computer.js';
 import { type MachineDeps, publishStepStatus, upsertChiefRow } from '../services/machine-deps.js';
 import {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,
@@ -128,6 +132,7 @@ export interface CoordinatorOptions {
   memoryConsolidationTimeoutMs?: number;
   memoryConsolidationRetryMs?: number;
   stopPollMs?: number;
+  steerYieldGraceMs?: number;
   owner?: string;
 }
 
@@ -331,6 +336,9 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       routerTools: options.routerTools ?? true,
       ...(options.fixedProviders === undefined ? {} : { fixedProviders: options.fixedProviders }),
       ...(options.stopPollMs === undefined ? {} : { stopPollMs: options.stopPollMs }),
+      ...(options.steerYieldGraceMs === undefined
+        ? {}
+        : { steerYieldGraceMs: options.steerYieldGraceMs }),
       factsFor,
       desktopTools: (threadId) => {
         const teamId = threadTeam(threadId);
@@ -923,6 +931,13 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
 
   const tick = (): void => {
     if (closing) return;
+    sweepExpiredBackgroundComputerCalls({
+      db: machine.db,
+      hub: machine.hub,
+      machineHub: machine.machineHub,
+      ...(machine.convHub === undefined ? {} : { convHub: machine.convHub }),
+      user: machine.user,
+    });
     for (const [threadId, lease] of leases) {
       if (!lease.heartbeat()) {
         logger.warn({ threadId }, 'coordinator lease lost');

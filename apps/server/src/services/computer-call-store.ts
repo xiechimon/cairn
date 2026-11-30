@@ -5,13 +5,15 @@ import {
   type ComputerTool,
   HOST_SHELL_SANDBOX_BLOCKED_PREFIX,
   redactSecrets,
+  type UserRecord,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
+import { type CommitEffects, runAfterCommit } from '../db/commit-effects.js';
 import { computerCall } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { computerCallOwnerUserId, ownedPrivateComputer } from './computer-access.js';
-import type { TeamStreamHub } from './events.js';
+import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 
 export const COMPUTER_OUTPUT_HEAD_CHARS = 16 * 1024;
@@ -44,9 +46,17 @@ const SCREEN_TOOLS: ReadonlySet<ComputerTool> = new Set([
 
 export type ComputerCallRow = typeof computerCall.$inferSelect;
 
+export interface ComputerCallWakeDeps {
+  hub?: TeamStreamHub;
+  machineHub?: MachineWakeHub;
+  convHub?: ConversationStreamHub;
+  user?: UserRecord;
+}
+
 export interface PendingComputerCall {
   result: Promise<ComputerRelayResult>;
   hub: TeamStreamHub;
+  wakeDeps: ComputerCallWakeDeps;
   resolve: (result: ComputerRelayResult) => void;
   dispose: () => void;
 }
@@ -55,9 +65,32 @@ export interface PendingComputerDeps {
   db: Db;
   hub: TeamStreamHub;
   machineHub: MachineWakeHub;
+  convHub?: ConversationStreamHub;
+  user?: UserRecord;
 }
 
+type ComputerCallSettledHook = (
+  db: Db,
+  row: ComputerCallRow,
+  wakeDeps: ComputerCallWakeDeps,
+) => void;
+
 const pendingCalls = new Map<string, PendingComputerCall>();
+let settledHook: ComputerCallSettledHook | null = null;
+
+export function setComputerCallSettledHook(hook: ComputerCallSettledHook | null): void {
+  settledHook = hook;
+}
+
+export function backgroundThreadIdOfParams(params: Record<string, unknown>): string | null {
+  return typeof params.backgroundThreadId === 'string' && params.backgroundThreadId !== ''
+    ? params.backgroundThreadId
+    : null;
+}
+
+export function isBackgroundedComputerCall(row: Pick<ComputerCallRow, 'tool' | 'params'>): boolean {
+  return row.tool === 'user_computer_shell' && backgroundThreadIdOfParams(row.params) !== null;
+}
 
 export function getPendingComputerCall(callId: string): PendingComputerCall | undefined {
   return pendingCalls.get(callId);
@@ -184,7 +217,12 @@ export function publishComputerCallChanged(db: Db, hub: TeamStreamHub, row: Comp
   }));
 }
 
-export function settleComputerCall(db: Db, callId: string, hub?: TeamStreamHub): void {
+export function settleComputerCall(
+  db: Db,
+  callId: string,
+  hub?: TeamStreamHub,
+  wakeDeps?: ComputerCallWakeDeps,
+): void {
   const live = pendingCalls.get(callId);
   const row = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
   if (!row || !isFinalComputerCallState(row.state)) return;
@@ -192,15 +230,113 @@ export function settleComputerCall(db: Db, callId: string, hub?: TeamStreamHub):
     pendingCalls.delete(callId);
     live.dispose();
   }
-  const publishHub = live?.hub ?? hub;
+  const publishHub = wakeDeps?.hub ?? live?.hub ?? hub;
+  const mergedWakeDeps: ComputerCallWakeDeps = {
+    ...(live?.wakeDeps ?? {}),
+    ...(publishHub !== undefined ? { hub: publishHub } : {}),
+    ...(wakeDeps ?? {}),
+  };
   try {
     if (publishHub) publishComputerCallChanged(db, publishHub, row);
+    settledHook?.(db, row, mergedWakeDeps);
   } finally {
     live?.resolve(resultOfComputerCallRow(row));
   }
 }
 
-function expireComputerCall(db: Db, callId: string): void {
+export function cancelSingleComputerCall(
+  db: Db,
+  callId: string,
+  hub?: TeamStreamHub,
+  wakeDeps?: ComputerCallWakeDeps,
+): boolean {
+  const updated = db
+    .update(computerCall)
+    .set({ state: 'cancelled', errorDelivery: 'unknown' })
+    .where(
+      and(
+        eq(computerCall.id, callId),
+        inArray(computerCall.state, ['dispatched', 'running']),
+        isNull(computerCall.finishedAt),
+      ),
+    )
+    .run();
+  if (updated.changes > 0) settleComputerCall(db, callId, hub, wakeDeps);
+  return updated.changes > 0;
+}
+
+export function stopThreadBackgroundComputerCalls(
+  deps: CommitEffects & { db: Db; hub?: TeamStreamHub },
+  threadId: string,
+): number {
+  const { db } = deps;
+  const open = db
+    .select()
+    .from(computerCall)
+    .where(inArray(computerCall.state, ['dispatched', 'running']))
+    .all()
+    .filter((row) => backgroundThreadIdOfParams(row.params) === threadId);
+  if (open.length === 0) return 0;
+  const ids = open.map((row) => row.id);
+  const updated = db
+    .update(computerCall)
+    .set({ state: 'cancelled', errorDelivery: 'unknown' })
+    .where(
+      and(
+        inArray(computerCall.id, ids),
+        inArray(computerCall.state, ['dispatched', 'running']),
+        isNull(computerCall.finishedAt),
+      ),
+    )
+    .run();
+  for (const id of ids) {
+    runAfterCommit(deps, 'settleComputerCall', () => settleComputerCall(db, id, deps.hub));
+  }
+  return updated.changes;
+}
+
+export function sweepExpiredBackgroundComputerCalls(
+  deps: { db: Db } & ComputerCallWakeDeps,
+  now: number = nowMs(),
+): number {
+  const candidates = deps.db
+    .select()
+    .from(computerCall)
+    .where(
+      and(
+        inArray(computerCall.state, ['dispatched', 'running']),
+        lte(computerCall.deadlineAt, now),
+      ),
+    )
+    .all()
+    .filter(isBackgroundedComputerCall);
+  let count = 0;
+  for (const row of candidates) {
+    const updated = deps.db
+      .update(computerCall)
+      .set({
+        state: 'interrupted',
+        errorMessage: 'the deadline passed with no result',
+        errorDelivery: 'unknown',
+        finishedAt: now,
+      })
+      .where(
+        and(
+          eq(computerCall.id, row.id),
+          inArray(computerCall.state, ['dispatched', 'running']),
+          isNull(computerCall.finishedAt),
+        ),
+      )
+      .run();
+    if (updated.changes > 0) {
+      count += 1;
+      settleComputerCall(deps.db, row.id, deps.hub, deps);
+    }
+  }
+  return count;
+}
+
+function expireComputerCall(db: Db, callId: string, wakeDeps: ComputerCallWakeDeps): void {
   const row = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
   if (row && !isFinalComputerCallState(row.state)) {
     db.update(computerCall)
@@ -214,7 +350,7 @@ function expireComputerCall(db: Db, callId: string): void {
       .where(eq(computerCall.id, callId))
       .run();
   }
-  settleComputerCall(db, callId);
+  settleComputerCall(db, callId, wakeDeps.hub, wakeDeps);
 }
 
 export function openPendingComputerCall(
@@ -226,8 +362,14 @@ export function openPendingComputerCall(
   const result = new Promise<ComputerRelayResult>((r) => {
     resolve = r;
   });
+  const wakeDeps: ComputerCallWakeDeps = {
+    hub: deps.hub,
+    machineHub: deps.machineHub,
+    ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+    ...(deps.user !== undefined ? { user: deps.user } : {}),
+  };
   const timer = setTimeout(
-    () => expireComputerCall(deps.db, call.callId),
+    () => expireComputerCall(deps.db, call.callId, wakeDeps),
     Math.max(0, call.deadlineAt - nowMs()),
   );
   timer.unref();
@@ -235,6 +377,7 @@ export function openPendingComputerCall(
   const pending: PendingComputerCall = {
     result,
     hub: deps.hub,
+    wakeDeps,
     resolve,
     dispose: () => {
       clearTimeout(timer);

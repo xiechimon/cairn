@@ -236,7 +236,9 @@ export function createCoordinatorServerApi(deps: MachineDeps): MachineApi {
             owned.claimedAt !== expectedGeneration
           : recovered || owned.status !== 'claimed' || owned.machineId !== null;
       if (mismatch) {
-        if (owned.status !== 'claimed') stopStepComputer(txDeps, stepId);
+        if (owned.status !== 'claimed') {
+          stopStepComputer(txDeps, stepId, { includeBackgrounded: owned.status !== 'done' });
+        }
         if (strictGeneration || (recovered && expectedGeneration === undefined)) {
           throw new HttpError(409, `step ${stepId} claim generation mismatch`);
         }
@@ -360,8 +362,17 @@ export function createCoordinatorServerApi(deps: MachineDeps): MachineApi {
       touchStepProgress(deps.db, stepId);
       return result;
     },
-    relayComputer: async (stepId, name, params, toolCallId, signal) => {
-      const result = await relayComputerTool(deps, null, stepId, name, params, toolCallId, signal);
+    relayComputer: async (stepId, name, params, toolCallId, signal, detachSignal) => {
+      const result = await relayComputerTool(
+        deps,
+        null,
+        stepId,
+        name,
+        params,
+        toolCallId,
+        signal,
+        detachSignal,
+      );
       touchStepProgress(deps.db, stepId);
       return result;
     },
@@ -463,7 +474,7 @@ export function createCoordinatorServerApi(deps: MachineDeps): MachineApi {
         );
         return result;
       },
-      relayComputer: async (stepId, name, params, toolCallId, signal) => {
+      relayComputer: async (stepId, name, params, toolCallId, signal, detachSignal) => {
         ensureStepId(stepId);
         deps.db.transaction(() => assertClaimed(stepId, boundGeneration), {
           behavior: 'immediate',
@@ -476,6 +487,7 @@ export function createCoordinatorServerApi(deps: MachineDeps): MachineApi {
           params,
           toolCallId,
           signal,
+          detachSignal,
         );
         deps.db.transaction(
           () => {

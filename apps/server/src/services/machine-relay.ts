@@ -152,6 +152,7 @@ export async function relayComputerTool(
   params: Record<string, unknown>,
   toolCallId?: string,
   signal?: AbortSignal,
+  detachSignal?: AbortSignal,
 ): Promise<ComputerRelayResult> {
   const row = ownedStepRow(deps, machineId, stepId);
   refuseRestrictedTurnTool(deps.db, row.prompt, name, params, row.ownerMessageIds ?? []);
@@ -174,7 +175,10 @@ export async function relayComputerTool(
       toolCallId: toolCallId ?? randomUUID(),
       params,
     },
-    signal !== undefined ? { signal } : {},
+    {
+      ...(signal !== undefined ? { signal } : {}),
+      ...(detachSignal !== undefined ? { detachSignal } : {}),
+    },
   );
 }
 

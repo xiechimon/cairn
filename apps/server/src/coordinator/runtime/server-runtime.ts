@@ -49,6 +49,10 @@ import { coordinatorStoreId } from './store-identity.js';
 import { coordinatorSubagentExtension, SubagentTurnLimiter } from './subagent.js';
 import { threadStorePath } from './thread-harnesses.js';
 import {
+  createToolSteerYieldController,
+  type ToolSteerYieldController,
+} from './tool-steer-yield.js';
+import {
   CORE_COORDINATOR_TOOLS,
   type ConversationGate,
   coordinatorToolsExtension,
@@ -68,6 +72,7 @@ export interface ServerRuntimeConfig {
   routerTools: boolean;
   fixedProviders?: readonly Provider[];
   stopPollMs?: number;
+  steerYieldGraceMs?: number;
   factsFor(threadId: string): ReconcileFacts;
   desktopTools?(threadId: string): boolean;
   connectorTools?(threadId: string): RemoteToolDef[];
@@ -114,6 +119,7 @@ interface ThreadState {
   gate: ConversationGate;
   volatile: VolatileContext;
   responsiveness: ResponsivenessTracker;
+  toolSteer: ToolSteerYieldController;
   summary: { ref: ModelRef | null };
   /** Compactions this runtime runs while nobody waits, which own the memory flush themselves. */
   idleCompacting: { count: number };
@@ -175,6 +181,9 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
           );
     const volatile = createVolatileContext();
     const responsiveness = createResponsivenessTracker();
+    const toolSteer = createToolSteerYieldController({
+      ...(config.steerYieldGraceMs === undefined ? {} : { graceMs: config.steerYieldGraceMs }),
+    });
     const summary: ThreadState['summary'] = { ref: null };
     const idleCompacting: ThreadState['idleCompacting'] = { count: 0 };
     const registry = createRegistry();
@@ -197,6 +206,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
           if (active) toolRounds.add(key);
           else toolRounds.delete(key);
         },
+        toolSteer,
         ...(inputs === undefined
           ? {}
           : {
@@ -254,6 +264,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
                 else childParents.set(childId, parentId);
               },
               limiter: subagentLimiter,
+              toolSteer,
             }),
           ]
         : []),
@@ -311,6 +322,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
       gate,
       volatile,
       responsiveness,
+      toolSteer,
       summary,
       idleCompacting,
       inputs,
@@ -563,6 +575,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
                 };
               },
               isInToolRound: (id) => toolRounds.has(`${threadId}:${id}`),
+              toolSteer: current.toolSteer,
             },
             turn.claimed,
           );

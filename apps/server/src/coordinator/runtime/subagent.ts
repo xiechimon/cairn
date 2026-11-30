@@ -36,6 +36,7 @@ import {
 } from '@earendil-works/pi-durable';
 import type { MachineApi } from './machine-api.js';
 import type { CoordinatorModels } from './models.js';
+import type { ToolSteerYieldController } from './tool-steer-yield.js';
 import type { ConversationGate } from './tools.js';
 
 interface TurnSemaphoreState {
@@ -133,6 +134,7 @@ export interface CoordinatorSubagentOptions {
   now?: () => number;
   minTimeoutMs?: number;
   limiter?: SubagentTurnLimiter;
+  toolSteer?: ToolSteerYieldController;
 }
 
 function textFromAssistant(message: AssistantMessage): string {
@@ -372,10 +374,19 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
               .catch(() => undefined);
           };
 
+          const steerHandle = options.toolSteer?.watchCall(
+            parentConversationId,
+            'interrupt_readonly',
+            context.abortSignal,
+            startedAt,
+          );
+          const effectiveAbortSignal = steerHandle?.abortSignal ?? context.abortSignal;
+
           let release: (() => void) | null = null;
           try {
-            release = await limiter.acquire(stepId, context.abortSignal);
+            release = await limiter.acquire(stepId, effectiveAbortSignal);
           } catch (error) {
+            steerHandle?.dispose();
             const isAborted = error instanceof SubagentAbortedError;
             const rejected: SubagentToolResult = {
               status: isAborted ? 'aborted' : 'failed',
@@ -502,10 +513,10 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
               void childHandle.abort(BACKGROUND_CONTEXT).catch(() => undefined);
             };
             const onParentAbort = () => abortChild();
-            if (context.abortSignal?.aborted) {
+            if (effectiveAbortSignal?.aborted) {
               abortChild();
             } else {
-              context.abortSignal?.addEventListener('abort', onParentAbort, { once: true });
+              effectiveAbortSignal?.addEventListener('abort', onParentAbort, { once: true });
             }
 
             timeoutHandle = setTimeout(() => {
@@ -515,7 +526,7 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
 
             let lastPublishedToolCalls = 0;
             progressTimer = setInterval(() => {
-              if (childId === null || context.abortSignal?.aborted || timedOut) return;
+              if (childId === null || effectiveAbortSignal?.aborted || timedOut) return;
               void api
                 .commit(
                   (tx) =>
@@ -552,6 +563,9 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
               },
               context,
             );
+            if (effectiveAbortSignal?.aborted) {
+              abortChild();
+            }
 
             let settledStatus: 'done' | 'unanswered' = 'unanswered';
             let unansweredReason: string | undefined;
@@ -569,14 +583,14 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
                       : JSON.stringify(settled.detail);
               }
             } catch (waitError) {
-              if (!timedOut && !context.abortSignal?.aborted) {
+              if (!timedOut && !effectiveAbortSignal?.aborted) {
                 throw waitError;
               }
             } finally {
-              context.abortSignal?.removeEventListener('abort', onParentAbort);
+              effectiveAbortSignal?.removeEventListener('abort', onParentAbort);
             }
 
-            if (timedOut) {
+            if (timedOut || steerHandle?.didYield()) {
               await childHandle.waitForIdle(BACKGROUND_CONTEXT).catch(() => undefined);
             }
 
@@ -602,7 +616,7 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
               status = 'timed_out';
               partial = true;
               rawSummary = metrics.partialText;
-            } else if (context.abortSignal?.aborted || unansweredReason === 'aborted') {
+            } else if (effectiveAbortSignal?.aborted || unansweredReason === 'aborted') {
               status = 'aborted';
               rawSummary = metrics.partialText;
             } else if (unansweredReason === 'turn_limit') {
@@ -649,7 +663,7 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
             const rawErr = error instanceof Error ? error.message : String(error);
             const scrubbed = options.scrubError ? options.scrubError(stepId, rawErr) : rawErr;
             const failed: SubagentToolResult = {
-              status: context.abortSignal?.aborted ? 'aborted' : 'failed',
+              status: effectiveAbortSignal?.aborted ? 'aborted' : 'failed',
               summary: '',
               error: scrubbed,
               childId: childId === null ? '' : String(childId),
@@ -668,6 +682,7 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
               details: failed,
             };
           } finally {
+            steerHandle?.dispose();
             if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
             if (progressTimer !== undefined) clearInterval(progressTimer);
             if (childRegistered && childId !== null) {

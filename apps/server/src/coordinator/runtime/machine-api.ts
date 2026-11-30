@@ -41,6 +41,7 @@ export interface MachineApi {
     params: Record<string, unknown>,
     toolCallId: string,
     signal?: AbortSignal,
+    detachSignal?: AbortSignal,
   ): Promise<ComputerRelayResult>;
   askUser(stepId: string, body: MachineAskBody, signal?: AbortSignal): Promise<MachineAskResponse>;
   transcriptRow(
