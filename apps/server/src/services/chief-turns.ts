@@ -749,9 +749,13 @@ export function stopChiefTurn(
   return { delegated: false };
 }
 
-export function sweepOverlongChiefTurns(deps: ChiefTurnDeps, now: number = nowMs()): void {
-  const overlong = deps.db
-    .select({ step, thread: chiefThread })
+export function sweepOverlongChiefTurns(
+  deps: ChiefTurnDeps,
+  now: number = nowMs(),
+  sleptSince: (from: number) => number = () => 0,
+): void {
+  const candidates = deps.db
+    .select({ step, thread: chiefThread, stopRequestedAt: stopPending.createdAt })
     .from(step)
     .innerJoin(chiefThread, eq(chiefThread.id, step.buildId))
     .leftJoin(stopPending, eq(stopPending.stepId, step.id))
@@ -766,7 +770,15 @@ export function sweepOverlongChiefTurns(deps: ChiefTurnDeps, now: number = nowMs
       ),
     )
     .all();
-  for (const row of overlong) stopClaimedChiefStep(deps, row.thread, row.step, now);
+  for (const row of candidates) {
+    const claimedAt = row.step.claimedAt ?? now;
+    const awakeMs = now - claimedAt - sleptSince(claimedAt);
+    const stopOverdue =
+      row.stopRequestedAt !== null && row.stopRequestedAt <= now - CHIEF_TURN_STOP_GRACE_MS;
+    if (awakeMs > CHIEF_TURN_MAX_MS || stopOverdue) {
+      stopClaimedChiefStep(deps, row.thread, row.step, now);
+    }
+  }
 }
 
 export function stopAbandonedChiefTurn(

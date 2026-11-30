@@ -30,7 +30,7 @@ describe('threadCopy', () => {
   it('a rate-limited task says it waits for the rate limit', () => {
     expect(threadCopy(todo({ quotaWait: { ...WAIT, kind: 'capacity' as const } }))).toEqual({
       state: '已限流',
-      reason: '已限流，点「到点继续」按恢复时间继续。',
+      reason: '被限流，恢复后自动继续运行。',
     });
   });
 

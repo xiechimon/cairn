@@ -1574,10 +1574,10 @@ export function useApiMutations(teamId: string | undefined) {
     }),
     quotaResume: useMutation({
       meta: { action: '到点继续' },
-      mutationFn: (input: { buildId: string; scheduled: boolean }) =>
-        api.post<{ delegated: true; resumeAt: number | null }>(
-          `/api/builds/${encodeURIComponent(input.buildId)}/quota-resume`,
-          { scheduled: input.scheduled },
+      mutationFn: (input: { todoId: string; resume: boolean }) =>
+        api.post<{ userResumeAt: number | null }>(
+          `/api/todos/${encodeURIComponent(input.todoId)}/resume`,
+          { resume: input.resume },
         ),
       onSuccess: invalidateAll,
       onError: invalidateAll,

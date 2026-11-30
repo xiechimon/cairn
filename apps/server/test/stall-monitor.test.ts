@@ -26,6 +26,7 @@ import {
 } from '../src/db/schema.js';
 import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
 import { withFencedTransaction } from '../src/services/machine-deps.js';
+import { priorSessionOf } from '../src/services/machine-routing.js';
 import { finishStep, reportActivity, reportTool } from '../src/services/machines.js';
 import { createScheduler } from '../src/services/scheduler.js';
 import {
@@ -36,7 +37,6 @@ import {
   STALL_STOP_SETTLE_MS,
   sweepStallMonitor,
 } from '../src/services/stall-monitor.js';
-import { writeQuota } from '../src/services/step-groups/quota.js';
 import { writeWorkerQuestion } from '../src/services/worker-question-store.js';
 import { bootServer, seedRoute, seedSessionRoute, type TestServer } from './helpers.js';
 import { insertStepFixture, readStepFixture } from './step-groups-fixture.js';
@@ -659,6 +659,13 @@ describe('stall-monitor', () => {
     expect(getStep(s, w.stepId).freshSession).toBe(false);
     expect(getStep(s, w.stepId).sessionId).toBe('session-dead-1');
     expect(getStep(s, w.stepId).stallState?.recoveryCount).toBe(1);
+    const requeuedBuild = s.db.select().from(buildTable).where(eq(buildTable.id, w.buildId)).get()!;
+    expect(
+      priorSessionOf(s.db, { ...getStep(s, w.stepId), fallback: null }, requeuedBuild, {
+        claude: null,
+        devin: null,
+      }),
+    ).toMatchObject({ priorSessionId: 'session-dead-1', priorMachineId: machine.id });
     expect(taskSystemMessages(s, w.buildId)).toHaveLength(1);
     expect(
       stallNoticeSchema.parse(JSON.parse(String(taskSystemMessages(s, w.buildId)[0]?.content))),

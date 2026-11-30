@@ -7,7 +7,6 @@ import { MIGRATIONS_FOLDER } from '../src/db/client.js';
 import {
   build as buildTable,
   chiefMessage,
-  gateVerdict,
   machine as machineTable,
   noticeMark as noticeMarkTable,
   notification as notificationTable,
@@ -337,7 +336,7 @@ describe('an offline Runner with waiting tasks keeps one Coordinator status row 
     expect(notice?.todos.filter((t) => t.state === 'waiting')).toHaveLength(10);
   });
 
-  test('the host seat no daemon ever connected is not a Runner a task can start on or wait for', async () => {
+  test('the host seat no daemon ever connected is not a Runner a started task waits for', async () => {
     const w = await world();
     seedLocalMachine(w.s.db, w.s.team.id);
     routeOf(w, null);
@@ -349,7 +348,7 @@ describe('an offline Runner with waiting tasks keeps one Coordinator status row 
     const started = await req(w.s.app, 'POST', `/api/projects/${w.projectId}/builds`, {
       todoIds: [todoId],
     });
-    expect(started.status).toBe(409);
+    expect(started.status).toBe(201);
     const stepId = pendingStep(w);
     sweepOfflineRunners(w.s.svc, Date.now());
     expect(notices(w)).toEqual([]);

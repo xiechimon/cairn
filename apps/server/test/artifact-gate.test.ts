@@ -429,7 +429,7 @@ describe('build step fallback report (#1492)', () => {
   });
 });
 
-const STREAM_TIMEOUT = 'stream timeout (arm=duration, cap=3600000ms)';
+const STREAM_TIMEOUT = 'stream timeout (arm=idle, idle=480000ms)';
 
 function residualNote(stepId: string, reason: string): string {
   return `Plan step ${stepId} reported a failure after the plan was delivered and the confirm gate was parked: ${reason}. The delivered plan and the confirm gate are unchanged.`;
@@ -456,7 +456,7 @@ function planContent(w: World, buildId: string): string {
 }
 
 describe('delivered plan stays parked when a residual plan segment fails', () => {
-  test('a later claimed plan step killed by the duration cap does not leave confirm', async () => {
+  test('a later claimed plan step killed by the stream watchdog does not leave confirm', async () => {
     const w = await setupWorld();
     try {
       const { buildId, machineId } = await deliverPlanToConfirm(w);

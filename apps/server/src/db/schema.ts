@@ -269,8 +269,8 @@ export const build = sqliteTable('build', {
   retryAttempt: integer('retryAttempt').notNull().default(0),
   retryClass: text('retryClass').$type<RetryFailureClass | null>(),
   retryNextAt: epochMs('retryNextAt'),
-  retryWindowStartedAt: epochMs('retryWindowStartedAt'),
   retryParkReason: text('retryParkReason').$type<RetryReasonCode | null>(),
+  quotaResumeArmed: integer('quotaResumeArmed', { mode: 'boolean' }).notNull().default(false),
   createdAt: epochMs('createdAt').notNull(),
 });
 
@@ -284,7 +284,7 @@ export interface QuotaWaitRow {
   lastAt: number;
   attempts: number;
   probeAt: number;
-  resumeAt?: number | null;
+  userResumeAt?: number | null;
   source?: 'claude_rate_limit' | 'subscription_policy';
 }
 

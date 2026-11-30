@@ -59,6 +59,7 @@ import { uploadMessageAttachments } from '../overlay/attachment-paste.js';
 import { useThreadPresence } from '../pwa/thread-presence.js';
 import type { EngineRun, EngineRunStage } from './engine-run.js';
 import { liveEngineRun } from './live-engine-run.js';
+import { isWaitingToRetry } from './retry-copy.js';
 import {
   liveTaskDelivery,
   liveTaskSendFailed,
@@ -103,6 +104,7 @@ export interface ThreadChat {
   started: boolean;
   locked: boolean;
   running: boolean;
+  retryWaiting: boolean;
   stopping: boolean;
   waitingOnChecks: boolean;
   machine: NamedMachine | null;
@@ -446,8 +448,9 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
         : undefined,
     [live, outbox, todoId],
   );
+  const retryWaiting = todo != null && isWaitingToRetry(todo);
   const stop =
-    writable && buildId != null && running
+    writable && buildId != null && (running || retryWaiting)
       ? () => {
           if (stopRequested.current) return;
           stopRequested.current = true;
@@ -555,6 +558,7 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
     started,
     locked: !open,
     running,
+    retryWaiting,
     stopping,
     waitingOnChecks:
       todo?.phase === 'building' &&

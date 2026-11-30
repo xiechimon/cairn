@@ -51,11 +51,7 @@ export interface StepPassLoopResult {
   openFailureDetail: StepFailureDetail | null;
 }
 
-async function drainPass(
-  input: StepPassLoopInput,
-  handle: AgentSessionHandle,
-  pass: number,
-): Promise<void> {
+async function drainPass(input: StepPassLoopInput, handle: AgentSessionHandle): Promise<void> {
   const { passState, watchdog, activity, askChannel, logger, stop } = input;
   const passEvents: StepPassEventContext = {
     stepId: input.stepId,
@@ -80,7 +76,7 @@ async function drainPass(
   stop.attach(handle).catch((err: unknown) => {
     logger.step(`stop delivery failed: ${err instanceof Error ? err.message : String(err)}`);
   });
-  watchdog.startPass(pass === 0);
+  watchdog.startPass();
   try {
     for await (const ev of credentialSafeEvents(handle.events, input.credentialValues)) {
       if (!promptDelivered) {
@@ -182,7 +178,7 @@ export async function runStepPasses(input: StepPassLoopInput): Promise<StepPassL
       }
     }
     input.journal.update(stepId, { state: 'running', sessionId: handle.sessionId });
-    await drainPass(input, handle, pass);
+    await drainPass(input, handle);
     if (
       passState.lastModelError !== null &&
       !passState.sawProgress &&

@@ -36,7 +36,7 @@ function quotaWait(retryAfterMs: number | null): QuotaWait {
     modelId: null,
     retryAfterMs,
     probeAt: NOW + 60_000,
-    resumeAt: null,
+    userResumeAt: null,
   };
 }
 

@@ -13,7 +13,7 @@ The owner signs in to one Cairn account from a Linux, a Mac and a Windows comput
 | Fact | Where |
 |---|---|
 | A step's machine is the prior session's machine, else the routing rule's machine (`归属机`, shown as `首选机器`), else the only machine. With no target, no daemon claims it. | `routeTargets` and `soleClaimMachineId` in `apps/server/src/services/machine-routing.ts`; `tryClaim` in `machine-claim.ts`; `workerRouting` in `step-queue.ts` |
-| With two or more machines and no rule machine, starting a task returns 409 `Name a machine before starting this task`, and the settings page forces a machine on the `session` rule. | `namedMachineForStart` in `apps/server/src/services/build-start.ts`; `mustNameMachine` in `apps/web/src/resources/routing-settings-page.tsx` |
+| With two or more online machines, no rule machine and no default, starting a task leaves it unpinned and any eligible online machine claims it; a step no online machine can run shows `等待可用的电脑`. | `namedMachineForStart` in `apps/server/src/services/build-start.ts`; `workerRouting` in `apps/server/src/services/step-queue.ts` |
 | A waiting step raises a `no_machine` notice after 10 minutes and says it will not move to another machine. | `apps/server/src/services/unplaceable-steps.ts` |
 | Hard gates are runtime, model, required capabilities (MCP servers, models, Orb executor), local path, Claude login and quota, and Linux confinement. | `machineEligibility` in `apps/server/src/services/dispatch-eligibility.ts` |
 | A task can carry `routeOverride: { machineId, requiredCapabilities }`, stored as JSON on `todo`. Required capabilities merge with the rule's. | `routeOverrideSchema` in `packages/shared/src/records/routing-rule.ts`; `withOverride` in `apps/server/src/services/routing-rules.ts` |
@@ -82,7 +82,7 @@ No new page, no dashboard, no new composer control. When the start-location pick
 | Machine enroll | Writes the default when none exists | Enroll failure leaves the default unchanged | second enroll keeps the first as default |
 | Machine revoke or delete | Clears the default if it pointed there | Waiting tasks show `没有默认 Runner`; nothing claims by accident | revoked default stops new claims by that machine |
 | Migration | Seeds from the `session` rule or the only machine | Ambiguous (several machines, no rule machine) leaves null | rule machine becomes default; rule unchanged |
-| `namedMachineForStart` | Reads default | No default and several machines keeps today's 409 | start succeeds with a default and two machines |
+| `namedMachineForStart` | Reads default | No default and several machines starts unpinned for the pool | start succeeds with a default and two machines |
 | `routeTargets` in claim, queue projection and `unplaceable-steps` | Reads default, task `os`, machine `osPlatform` | All three call one function, so claim and the shown reason agree | iOS task on Linux default is claimed by the Mac, refused by Linux |
 | `missingCapabilityItems` | Reads `os` | Unknown OS is missing | old daemon without `osPlatform` cannot claim a macOS task |
 | Daemon presence | Writes `osPlatform` including `windows` | Unparsable value omitted, so the OS becomes unknown | `win32` reports `windows` |

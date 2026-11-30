@@ -54,7 +54,6 @@ export {
   STEP_KIND_TEXT,
 } from './build-lookups.js';
 export {
-  assertNamedMachineForNewTask,
   dispatchSplitChildren,
   startBuilds,
 } from './build-start.js';

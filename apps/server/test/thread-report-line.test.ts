@@ -76,7 +76,7 @@ describe('thread_report line hygiene', () => {
 
 describe('D65 report line on every thread', () => {
   test.each(['review', 'done', 'failed'] as const)(
-    'an unwatched thread reaching %s writes a coordinator report with the session own line',
+    'an unwatched thread reaching %s for good writes a coordinator report with the session own line',
     (phase) => {
       const { todoId, buildId, stepRow } = startSession();
       recordThreadReportLine(
@@ -85,6 +85,13 @@ describe('D65 report line on every thread', () => {
         'Export added; 12 tests pass, CSV and JSON verified.',
       );
       if (phase === 'done') setTodoPhase(deps(), todoId, 'review');
+      if (phase === 'failed') {
+        H.s.db
+          .update(build)
+          .set({ errorMessage: '401 Unauthorized: invalid x-api-key', failureCode: 'auth' })
+          .where(eq(build.id, buildId))
+          .run();
+      }
       setTodoPhase(deps(), todoId, phase);
       const last = reports().at(-1)!;
       const coordinator = coordinatorThreadRow(deps(), ensureChief(deps(), H.teamId));

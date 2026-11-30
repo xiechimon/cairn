@@ -40,6 +40,7 @@ import {
 import { projectOfTodo } from './git.js';
 import { externalClientMessageId, moveQueuedMessages, refuseRemovedSend } from './queued-send.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
+import { nextRetryAttempt } from './retry-policy.js';
 import { setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
 import { cancelPendingWorkerQuestions } from './worker-question-store.js';
@@ -258,14 +259,7 @@ export async function sendBuildSteer(
         origin: continuationOptions.origin ?? (human ? 'user' : 'synthetic'),
       };
       const keepRetryEpisode = human !== true && todoRow?.phase === 'failed';
-      const nextRetryAttempt = !keepRetryEpisode
-        ? 0
-        : buildRow.retryClass === 'rate_limit'
-          ? buildRow.retryAttempt
-          : buildRow.retryAttempt + 1;
-      const nextRetryWindowStartedAt = keepRetryEpisode
-        ? (buildRow.retryWindowStartedAt ?? todoRow?.phaseAt ?? now)
-        : null;
+      const retryAttempt = nextRetryAttempt(buildRow.retryAttempt, keepRetryEpisode);
       if (targetBuildId !== conversationId) {
         db.insert(build)
           .values({
@@ -274,10 +268,9 @@ export async function sendBuildSteer(
             withPlan: false,
             prevPhase: todoRow?.phase ?? 'done',
             triggerSource: 'user',
-            retryAttempt: nextRetryAttempt,
+            retryAttempt,
             retryClass: null,
             retryNextAt: null,
-            retryWindowStartedAt: nextRetryWindowStartedAt,
             retryParkReason: null,
             failureCode: null,
             failureDetail: null,
@@ -354,10 +347,9 @@ export async function sendBuildSteer(
               failureCode: null,
               failureDetail: null,
               prevPhase: todoRow?.phase ?? 'done',
-              retryAttempt: nextRetryAttempt,
+              retryAttempt,
               retryClass: null,
               retryNextAt: null,
-              retryWindowStartedAt: nextRetryWindowStartedAt,
               retryParkReason: null,
             })
             .where(eq(build.id, targetBuildId))

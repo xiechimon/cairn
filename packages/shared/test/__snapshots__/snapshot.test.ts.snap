@@ -6757,7 +6757,7 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
                 "providerId": {
                   "type": "string",
                 },
-                "resumeAt": {
+                "retryAfterMs": {
                   "anyOf": [
                     {
                       "maximum": 9007199254740991,
@@ -6769,7 +6769,7 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
                     },
                   ],
                 },
-                "retryAfterMs": {
+                "userResumeAt": {
                   "anyOf": [
                     {
                       "maximum": 9007199254740991,
@@ -8655,7 +8655,7 @@ exports[`body/envelope schema snapshots > stepJournalRow > stepJournalRow.json 1
         "providerId": {
           "type": "string",
         },
-        "resumeAt": {
+        "retryAfterMs": {
           "anyOf": [
             {
               "maximum": 9007199254740991,
@@ -8667,7 +8667,7 @@ exports[`body/envelope schema snapshots > stepJournalRow > stepJournalRow.json 1
             },
           ],
         },
-        "retryAfterMs": {
+        "userResumeAt": {
           "anyOf": [
             {
               "maximum": 9007199254740991,
@@ -9266,7 +9266,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                     "providerId": {
                       "type": "string",
                     },
-                    "resumeAt": {
+                    "retryAfterMs": {
                       "anyOf": [
                         {
                           "maximum": 9007199254740991,
@@ -9278,7 +9278,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                         },
                       ],
                     },
-                    "retryAfterMs": {
+                    "userResumeAt": {
                       "anyOf": [
                         {
                           "maximum": 9007199254740991,
@@ -11169,7 +11169,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                             "providerId": {
                               "type": "string",
                             },
-                            "resumeAt": {
+                            "retryAfterMs": {
                               "anyOf": [
                                 {
                                   "maximum": 9007199254740991,
@@ -11181,7 +11181,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                                 },
                               ],
                             },
-                            "retryAfterMs": {
+                            "userResumeAt": {
                               "anyOf": [
                                 {
                                   "maximum": 9007199254740991,
@@ -16336,7 +16336,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             "providerId": {
               "type": "string",
             },
-            "resumeAt": {
+            "retryAfterMs": {
               "anyOf": [
                 {
                   "maximum": 9007199254740991,
@@ -16348,7 +16348,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
                 },
               ],
             },
-            "retryAfterMs": {
+            "userResumeAt": {
               "anyOf": [
                 {
                   "maximum": 9007199254740991,

@@ -282,7 +282,7 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
             modelId: waiting.ran?.modelId ?? null,
             retryAfterMs: block.retryAfterMs,
             probeAt: block.probeAt,
-            resumeAt: block.resumeAt ?? null,
+            userResumeAt: block.userResumeAt ?? null,
           },
     );
   }
@@ -374,7 +374,6 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
             retryAttempt: build.retryAttempt,
             retryClass: build.retryClass,
             retryNextAt: build.retryNextAt,
-            retryWindowStartedAt: build.retryWindowStartedAt,
             retryParkReason: build.retryParkReason,
           })
           .from(build)

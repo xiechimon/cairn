@@ -14,7 +14,7 @@ import {
   sweepAbandonedBuildSteps,
 } from '../src/services/build-abandoned-sweep.js';
 import { ABANDONED_CLAIM_QUARANTINE_LIMIT } from '../src/services/dispatch-timeouts.js';
-import { claimStep } from '../src/services/machines.js';
+import { claimStep, MACHINE_STALE_OFFLINE_MS } from '../src/services/machines.js';
 import { createScheduler } from '../src/services/scheduler.js';
 import {
   bootServer,
@@ -771,5 +771,80 @@ describe('#2582 crash-loop quarantine (releaseClaimedStep counts abandoned claim
 
   test('quarantine limit is a small fixed number, not a sweeping timeout', () => {
     expect(ABANDONED_CLAIM_QUARANTINE_LIMIT).toBe(3);
+  });
+});
+
+describe('a host that slept keeps its runners and their turns', () => {
+  function sleptWorld() {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const w = makeWorld({
+      status: 'claimed',
+      createdAgo: 60_000,
+      heartbeatAgo: 1_000,
+      machineOnline: true,
+    });
+    vi.setSystemTime(w.base);
+    w.s.db
+      .update(machineTable)
+      .set({ lastSeenAt: w.base })
+      .where(eq(machineTable.id, w.machineId))
+      .run();
+    const scheduler = createScheduler(w.s.svc, { tickMs: 60_000 });
+    onTestFinished(() => {
+      scheduler.stop();
+    });
+    scheduler.tick(w.base);
+    const tickUntil = (until: number, from: number) => {
+      for (let at = from + 60_000; at < until; at += 60_000) {
+        vi.setSystemTime(at);
+        scheduler.tick(at);
+      }
+      vi.setSystemTime(until);
+      scheduler.tick(until);
+    };
+    return { w, scheduler, tickUntil };
+  }
+
+  function machineOnline(w: BuildWorld): boolean {
+    return (
+      w.s.db.select().from(machineTable).where(eq(machineTable.id, w.machineId)).get()?.online ===
+      true
+    );
+  }
+
+  test('waking from a two-hour sleep does not release the turn or mark the runner offline', () => {
+    const { w, scheduler, tickUntil } = sleptWorld();
+    const woke = w.base + 2 * 3_600_000;
+    vi.setSystemTime(woke);
+    scheduler.tick(woke);
+    expect(stepRowOf(w).status).toBe('claimed');
+    expect(machineOnline(w)).toBe(true);
+
+    w.s.db
+      .update(machineTable)
+      .set({ lastSeenAt: woke + 30_000 })
+      .where(eq(machineTable.id, w.machineId))
+      .run();
+    w.s.db
+      .update(stepTable)
+      .set({ lastHeartbeatAt: woke + 30_000 })
+      .where(eq(stepTable.id, w.stepId))
+      .run();
+    tickUntil(woke + MACHINE_STALE_OFFLINE_MS + 1_000, woke);
+    expect(stepRowOf(w).status).toBe('claimed');
+    expect(machineOnline(w)).toBe(true);
+  });
+
+  test('a runner that stays gone after the wake is released once the grace runs out', () => {
+    const { w, scheduler, tickUntil } = sleptWorld();
+    const woke = w.base + 2 * 3_600_000;
+    vi.setSystemTime(woke);
+    scheduler.tick(woke);
+    tickUntil(woke + MACHINE_STALE_OFFLINE_MS + 1_000, woke);
+    expect(machineOnline(w)).toBe(false);
+    expect(stepRowOf(w).status).toBe('pending');
   });
 });

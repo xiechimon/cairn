@@ -6,7 +6,7 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import {
   chiefMessage,
@@ -245,6 +245,46 @@ describe('overlong chief turns are stopped so one turn cannot block the thread',
     ).toEqual(['running']);
     const row = H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'ask-parked')).get();
     expect((JSON.parse(row?.content as string) as { status: string }).status).toBe('pending');
+  });
+
+  test('the time a host sleeps does not count toward the cap', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const claimed = 10_000_000;
+    vi.setSystemTime(claimed);
+    seedClaimed('slept', claimed, claimed);
+    const scheduler = createScheduler(H.s.svc, { tickMs: 60_000 });
+    onTestFinished(() => {
+      scheduler.stop();
+    });
+    const tickAt = (at: number) => {
+      vi.setSystemTime(at);
+      H.s.db.update(stepTable).set({ lastHeartbeatAt: at }).where(eq(stepTable.id, 'slept')).run();
+      scheduler.tick(at);
+    };
+    tickAt(claimed);
+    const woke = claimed + 5 * 60_000 + 2 * 3_600_000;
+    tickAt(claimed + 5 * 60_000);
+    for (let at = woke; at < woke + CHIEF_TURN_MAX_MS - 10 * 60_000; at += 60_000) tickAt(at);
+    expect(H.s.db.select().from(stopPending).all()).toEqual([]);
+    expect(H.s.db.select().from(stepTable).where(eq(stepTable.id, 'slept')).get()?.status).toBe(
+      'claimed',
+    );
+    for (
+      let at = woke + CHIEF_TURN_MAX_MS - 10 * 60_000;
+      at < woke + CHIEF_TURN_MAX_MS;
+      at += 60_000
+    )
+      tickAt(at);
+    expect(
+      H.s.db
+        .select()
+        .from(stopPending)
+        .all()
+        .map((r) => r.stepId),
+    ).toEqual(['slept']);
   });
 
   test('the scheduler tick runs the watchdog', () => {

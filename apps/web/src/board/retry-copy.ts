@@ -241,5 +241,5 @@ export function todoRetryPhrase(todo: TodoRecord): RetryPhrase | null {
 
 export function canRetryNow(todo: TodoRecord): boolean {
   if (todo.archivedAt != null) return false;
-  return todo.phase === 'failed';
+  return todo.phase === 'failed' || todo.quotaWait != null || todo.waitingOn?.on === 'quota';
 }

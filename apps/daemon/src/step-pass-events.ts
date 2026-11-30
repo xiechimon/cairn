@@ -168,7 +168,6 @@ export async function consumeStepPassEvent(
     promptImages,
     retryStormMax,
     now,
-    watchdog,
     activity,
     stream,
     transcript,
@@ -181,7 +180,6 @@ export async function consumeStepPassEvent(
   switch (ev.type) {
     case 'text_delta': {
       phases.markText();
-      watchdog.noteProgress();
       s.sawProgress = true;
       s.zeroProgressRetries = 0;
       activity.setPhase('responding');
@@ -191,7 +189,6 @@ export async function consumeStepPassEvent(
     }
     case 'thinking_delta': {
       phases.markThinking();
-      watchdog.noteProgress();
       s.sawProgress = true;
       s.zeroProgressRetries = 0;
       activity.setPhase('thinking');
@@ -201,7 +198,6 @@ export async function consumeStepPassEvent(
     }
     case 'thinking': {
       phases.markThinking();
-      watchdog.noteProgress();
       activity.setPhase('thinking');
       await segments.replace('thinking', ev.text);
       break;
@@ -221,7 +217,6 @@ export async function consumeStepPassEvent(
         };
         toolStartedAt.delete(ev.call.id);
       }
-      watchdog.noteProgress();
       s.sawProgress = true;
       s.zeroProgressRetries = 0;
       if (ev.call.name && CHANGE_TOOLS.has(ev.call.name.toLowerCase())) {
@@ -298,7 +293,6 @@ export async function consumeStepPassEvent(
         );
       }
       if (ev.message.role === 'assistant' && ev.message.stopReason !== 'error') {
-        watchdog.noteProgress();
         s.sawProgress = true;
         s.zeroProgressRetries = 0;
       }

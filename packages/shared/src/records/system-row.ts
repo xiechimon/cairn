@@ -57,6 +57,7 @@ const buildFailureRowSchema = z.object({
   fileCount: z.number().int().nonnegative().nullable(),
   commits: z.array(z.string()),
   pr: z.object({ number: z.number().int(), url: z.string().nullable() }).nullable(),
+  autoRetry: z.boolean().optional(),
 });
 
 const automaticRetryRowSchema = z.object({
@@ -146,6 +147,7 @@ export function buildFailureRowContent(args: {
   commits?: readonly string[];
   files?: readonly string[];
   pr: { number: number; url: string | null } | null;
+  autoRetry?: boolean;
 }): string {
   const row: BuildFailureRow = {
     kind: BUILD_FAILURE_ROW_KIND,
@@ -154,6 +156,7 @@ export function buildFailureRowContent(args: {
     fileCount: args.files === undefined ? null : args.files.length,
     commits: [...(args.commits ?? [])],
     pr: args.pr,
+    ...(args.autoRetry === true ? { autoRetry: true } : {}),
   };
   return JSON.stringify(row);
 }

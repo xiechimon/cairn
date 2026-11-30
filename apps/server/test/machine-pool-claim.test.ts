@@ -457,16 +457,45 @@ describe('a worker step runs only on its named machine', () => {
     expect(statusOf(w, stepId)).toBe('pending');
   });
 
-  test('two online machines, no name and no default Runner: start is refused; one online machine is pinned', async () => {
+  test('two online machines, no name and no default Runner: start succeeds unpinned and either machine claims it', async () => {
+    const w = await world();
+    await machineOf(w, 'omarchy');
+    const mac = await machineOf(w, 'mac');
+    setDefault(w, null);
+    routeOf(w, null);
+    const pooled = queuedTodo(w);
+    startBuilds(w.s.svc, { projectId: w.projectId, todoIds: [pooled] });
+    const pooledRow = w.s.db.select().from(todoTable).where(eq(todoTable.id, pooled)).get();
+    expect(pooledRow?.phase).toBe('queued');
+    expect(pooledRow?.routeOverride ?? null).toBeNull();
+    expect((await claimOn(w, mac))?.step.buildId).toBe(pooledRow?.latestBuildId);
+  });
+
+  test('a task no online computer can run waits as no-computer instead of a machine connection', async () => {
+    const w = await world();
+    await machineOf(w, 'omarchy', { online: false });
+    await machineOf(w, 'mac', { online: false });
+    setDefault(w, null);
+    routeOf(w, null);
+    const stepId = pendingStep(w, { ageMs: 2 * 60 * 60_000 });
+    const row = w.s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get()!;
+    const queue = stepQueueProjector(w.s.db, w.s.team.id).project({
+      id: stepId,
+      createdAt: row.createdAt,
+      homeMachineId: null,
+    });
+    expect(queue?.waitingFor).toBeNull();
+    expect(queue?.blocked).toEqual({ kind: 'no-computer', missing: [] });
+    expect(statusOf(w, stepId)).toBe('pending');
+  });
+
+  test('one online machine of two is pinned at start', async () => {
     const w = await world();
     const omarchy = await machineOf(w, 'omarchy');
     const mac = await machineOf(w, 'mac');
     setDefault(w, null);
     routeOf(w, null);
     const todoId = queuedTodo(w);
-    expect(() => startBuilds(w.s.svc, { projectId: w.projectId, todoIds: [todoId] })).toThrow(
-      /Name a machine/,
-    );
     w.s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, mac)).run();
     startBuilds(w.s.svc, { projectId: w.projectId, todoIds: [todoId] });
     expect(

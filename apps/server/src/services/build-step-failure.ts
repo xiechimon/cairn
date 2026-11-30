@@ -166,6 +166,7 @@ export function applyStepFailure(
     .set({ errorMessage, failureCode, failureDetail })
     .where(eq(build.id, buildRow.id))
     .run();
+  const retry = scheduleOrParkFailedBuild(deps, buildRow.id);
   if (isBuildStepKind(stepRow.kind)) {
     const changes = buildRow.changes;
     const files =
@@ -180,6 +181,7 @@ export function applyStepFailure(
         ...(preservedCommits !== undefined ? { commits: preservedCommits } : {}),
         ...(files !== undefined ? { files } : {}),
         pr: buildRow.prNumber !== null ? { number: buildRow.prNumber, url: buildRow.prUrl } : null,
+        autoRetry: retry.nextRetryAt !== null,
       }),
       createdAt: nowMs(),
     });
@@ -188,7 +190,6 @@ export function applyStepFailure(
   runAfterCommit(deps, 'emitRuntimeBuildSpan', () =>
     emitRuntimeBuildSpan(db, buildRow.id, 'failed'),
   );
-  scheduleOrParkFailedBuild(deps, buildRow.id);
   if (
     todoRow &&
     todoRow.latestBuildId === buildRow.id &&

@@ -116,9 +116,27 @@
     },
     {
       "id": "quota-wait-auto-resume",
-      "pattern": "恢复后自动继续|auto-resumes when the quota returns|resumes automatically when quota",
-      "canary": "恢复后自动继续",
-      "reason": "a quota hold waits for the user's 到点继续 press; it never resumes silently (2026-11-30)"
+      "pattern": "\u6062\u590d\u540e\u81ea\u52a8\u7ee7\u7eed|auto-resumes when the quota returns|resumes automatically when quota",
+      "canary": "\u6062\u590d\u540e\u81ea\u52a8\u7ee7\u7eed",
+      "reason": "a quota hold waits for the user's \u5230\u70b9\u7ee7\u7eed press; it never resumes silently (2026-11-30)"
+    },
+    {
+      "id": "stream-duration-cap",
+      "pattern": "CAIRN_STREAM_DURATION_CAP_MS|STREAM_DURATION_CAP|arm=duration|stream duration cap",
+      "canary": "CAIRN_STREAM_DURATION_CAP_MS",
+      "reason": "a turn that keeps streaming is never cut off by its length; only the first-event, idle and body arms remain (2026-11-30)"
+    },
+    {
+      "id": "name-a-machine-before-start",
+      "pattern": "Name a machine before starting|needsMachineName|assertNamedMachineForNewTask|\u5148\u9009\u62e9\u6267\u884c\u673a",
+      "canary": "Name a machine before starting this task",
+      "reason": "with several online computers and no pin, a started task goes to the pool and any eligible computer claims it (2026-11-30)"
+    },
+    {
+      "id": "retry-window-started-at",
+      "pattern": "\\bretryWindowStartedAt\\b",
+      "canary": "retryWindowStartedAt",
+      "reason": "automatic retries have no window; the column was dropped on 2026-11-30"
     },
     {
       "id": "adr-number",

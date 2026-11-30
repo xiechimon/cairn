@@ -84,9 +84,12 @@ describe('create_todo parking', () => {
     expect(started.latestBuildId).toBe(opened.buildId);
   });
 
-  test('a parked task needs no machine to be named, while a started one still does', async () => {
+  test('with two computers and no name, a started task queues for any computer and a parked one stays unstarted', async () => {
     insertMachine(H.s, { name: 'second' });
-    await expect(relay('create_todo', ownerTodo('整理季度报告'))).rejects.toThrow(/Name a machine/);
+    const started = (await relay('create_todo', ownerTodo('整理季度报告'))) as { id: string };
+    expect(H.s.db.select().from(todoTable).where(eq(todoTable.id, started.id)).get()?.phase).toBe(
+      'queued',
+    );
     const parked = (await relay('create_todo', {
       ...ownerTodo('先把季度报告放到待办'),
       start: false,

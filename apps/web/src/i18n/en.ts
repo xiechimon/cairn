@@ -1618,7 +1618,7 @@ export const EN: Record<string, string> = {
   '运行环境磁盘空间不足，无法继续写入。清理对应设备空间后再重试。':
     'The execution environment ran out of disk space and could not write files. Free disk space there, then retry.',
   这一轮没有完成: 'This turn did not finish',
-  '排队中：等电脑就绪': 'Queued: waiting for the computer',
+  等待可用的电脑: 'Waiting for an available computer',
   '排队中：等执行机上线': 'Queued: waiting for a Runner to come online',
   'Coordinator 的电脑尚未就绪': 'The Coordinator computer is not ready',
   '执行机 {machine} 离线': 'Runner {machine} is offline',
@@ -1810,11 +1810,7 @@ export const EN: Record<string, string> = {
     'The Coordinator plans first, then dispatches each piece to the right agent.',
   查看会话: 'View session',
   未能开始编排: 'Could not start orchestration',
-  先选择执行机: 'Choose a Runner first',
   选择执行机: 'Choose a Runner',
-  '多台执行机在线时，开工前要在规则里点名一台。':
-    'Name a Runner in routing rules before starting, while several are online.',
-  去选择: 'Choose',
   '等 {machine} 上线': 'waiting for {machine} to come online',
   等执行机上线: 'waiting for a Runner to come online',
   '缺 {missing}': 'missing {missing}',
@@ -3706,8 +3702,7 @@ export const EN: Record<string, string> = {
   '最早 {probe} 恢复': 'Earliest resumes {probe}',
   '额度用完，点「到点继续」按恢复时间继续。':
     'Out of quota. Press Resume at reset to continue at the reset time.',
-  '已限流，点「到点继续」按恢复时间继续。':
-    'Rate limited. Press Resume at reset to continue at the reset time.',
+  '被限流，恢复后自动继续运行。': 'Rate limited. It continues once the limit lifts.',
   '{lane}：额度用完 · {probe} 恢复': '{lane}: out of quota · resumes {probe}',
   '改用 {model}': 'Use {model}',
   '换模型失败，请重试。': 'Could not switch the model. Try again.',

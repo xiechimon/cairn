@@ -156,6 +156,7 @@ export function priorSessionOf(
     .select({
       sessionId: step.sessionId,
       machineId: step.machineId,
+      stallState: step.stallState,
       fallback: stepQuota.fallback,
       ranModel: stepQuota.ranModel,
       createdAt: step.createdAt,
@@ -193,6 +194,8 @@ export function priorSessionOf(
       : null;
   const planHandoffMissing =
     stepRow.kind === 'build' && buildRow.withPlan && buildRow.planDocId === null;
+  const priorMachineId =
+    priorRow?.machineId ?? priorRow?.stallState?.lastRecoveredFromMachineId ?? null;
   const priorSubscriptionId = priorRow?.subscriptionId ?? null;
   const priorDevinSubscriptionId = priorRow?.devinSubscriptionId ?? null;
   const priorAntigravitySubscriptionId = priorRow?.antigravitySubscriptionId ?? null;
@@ -205,11 +208,11 @@ export function priorSessionOf(
         priorAntigravitySubscriptionId !== (enabledSubscriptionIds.antigravity ?? null)));
   return {
     priorSessionId: startsNewRun ? null : (priorRow?.sessionId ?? null),
-    priorMachineId: startsNewRun ? null : (priorRow?.machineId ?? null),
+    priorMachineId: startsNewRun ? null : priorMachineId,
     priorMachineLiveId:
-      startsNewRun || priorRow?.machineId == null || !machineCanReturn(db, priorRow.machineId)
+      startsNewRun || priorMachineId === null || !machineCanReturn(db, priorMachineId)
         ? null
-        : priorRow.machineId,
+        : priorMachineId,
     priorSubscriptionId,
     priorStepAt: priorRow === null ? null : (priorRow.claimedAt ?? priorRow.createdAt),
     freshSession:

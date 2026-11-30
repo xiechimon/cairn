@@ -1,4 +1,9 @@
-import { automaticRetryRowContent, type BuildRecord, type RetryReasonCode } from '@cairn/shared';
+import {
+  automaticRetryRowContent,
+  type BuildRecord,
+  buildFailureRowContent,
+  type RetryReasonCode,
+} from '@cairn/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -88,6 +93,37 @@ function retryClock(locale: 'zh' | 'en'): string {
 }
 
 afterEach(() => setActiveLocale('zh'));
+
+function retriedFailures(record: TodoRecord) {
+  const failure = (id: string, at: number) => ({
+    id,
+    role: 'system' as const,
+    content: buildFailureRowContent({ reason: 'fetch failed: ECONNRESET', pr: null, autoRetry: true }),
+    createdAt: at,
+  });
+  return mapTranscript({
+    messages: [
+      { id: 'm1', role: 'user', content: '修一下网络超时', createdAt: NOW - 50_000 },
+      failure('f1', NOW - 40_000),
+      failure('f2', NOW - 30_000),
+    ],
+    steps: [],
+    build: { ...FAILED_BUILD, todoId: record.id },
+    todo: record,
+    machineName: null,
+    userName: 'ian',
+    liveText: '',
+  }).filter((item) => item.kind === 'fail');
+}
+
+describe('failures that were retried leave no failure rows behind', () => {
+  test('two retried failures show one retry hint while waiting and nothing once the task is done', () => {
+    const waiting = retriedFailures(WAITING_TODO);
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]).toMatchObject({ label: '自动重试中' });
+    expect(retriedFailures({ ...todo(1, 'done'), retry: null })).toEqual([]);
+  });
+});
 
 describe('waiting-to-retry exact clock time and waiting visual treatment', () => {
   test('uses exact clock time across retry phrase, header subtitle, task list row, transcript, and English table', () => {

@@ -117,7 +117,7 @@ export function TaskRowMenu({
   const mutations = useApiMutations(teamId);
   const retryBuild = useRetryBuildNow(teamId, todo);
   const quotaResume = useQuotaResume(teamId, todo);
-  const quotaHeld = todo.quotaWait != null || todo.waitingOn?.on === 'quota';
+  const quotaHeld = todo.quotaWait?.kind === 'quota';
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null);
   const continueAnyway = () => {
     if (!live) {

@@ -180,6 +180,7 @@ const INFERRED_ROUTES = [
   'POST /api/todos/{id}/stop-and-done',
   'POST /api/todos/{id}/archive',
   'POST /api/todos/{id}/unarchive',
+  'POST /api/todos/{id}/resume',
   'GET /api/needs-you',
   'DELETE /api/machines/{id}',
   'POST /api/machines/{id}/revoke',
@@ -220,7 +221,6 @@ const INFERRED_ROUTES = [
   'PUT /api/teams/{id}/drafts/{scope}',
   'POST /api/builds/{id}/stop',
   'POST /api/builds/{id}/retry-now',
-  'POST /api/builds/{id}/quota-resume',
   'GET /api/builds/{id}/model-choices',
   'POST /api/builds/{id}/model',
   'GET /api/teams/{id}/chief/threads/{tid}/model-choices',
@@ -300,7 +300,6 @@ const M5_ROUTES = [
   'GET /api/builds/{id}/changes',
   'GET /api/builds/{id}/changes/file',
   'GET /api/builds/{id}/usage',
-  'POST /api/builds/{id}/quota-resume',
 ];
 
 function normalizePath(path: string): string {
@@ -570,7 +569,7 @@ describe('the build surface + the nine-value phase transitions (the server-side 
     return { ...s, projectId, todoDoc };
   }
 
-  test('POST builds with no registered machine is refused', async () => {
+  test('POST builds with no registered machine queues the task until a computer connects', async () => {
     const s = bootServer();
     const projectId = await postProject(s.app);
     const todoDoc = todoRecordSchema.parse(
@@ -581,7 +580,7 @@ describe('the build surface + the nine-value phase transitions (the server-side 
     const res = await req(s.app, 'POST', `/api/projects/${projectId}/builds`, {
       todoIds: [todoDoc.id],
     });
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(201);
     s.dispose();
   });
 

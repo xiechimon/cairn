@@ -684,16 +684,19 @@ describe('a model the owner picks from the stopped notice', () => {
     const buildId = await startBuild(w);
     const first = await claim(w);
     await done(w, first.stepId, quotaDone('relay-a'));
-    const resumeAt = () => stepRow(w, first.stepId).quotaBlock?.resumeAt ?? null;
-    expect(setQuotaResume(w.s.svc, buildId, true)?.resumeAt).toBeTypeOf('number');
+    const resumeAt = () => stepRow(w, first.stepId).quotaBlock?.userResumeAt ?? null;
+    const armed = () =>
+      w.s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get()?.quotaResumeArmed;
+    expect(setQuotaResume(w.s.svc, buildId, true)?.userResumeAt).toBeTypeOf('number');
     expect(resumeAt()).toBeTypeOf('number');
-    expect(setQuotaResume(w.s.svc, buildId, false)?.resumeAt).toBeNull();
+    expect(setQuotaResume(w.s.svc, buildId, false)?.userResumeAt).toBeNull();
     expect(resumeAt()).toBeNull();
     expect(stepRow(w, first.stepId).status).toBe('waiting_quota');
     setQuotaResume(w.s.svc, buildId, true);
     expect((await pick(w, buildId, RELAY_B_FAVORITE)).status).toBe(202);
     expect(stepRow(w, first.stepId).fallback?.model).toEqual({ provider: 'relay-b', modelId: 'm' });
     expect(stepRow(w, first.stepId).status).toBe('pending');
+    expect(armed()).toBe(false);
   });
 
   test('an unattended task with no press keeps waiting on its own model', async () => {

@@ -516,6 +516,7 @@ export type TranscriptItem =
       schedule?: { key: string; vars: Record<string, string | number> };
       raw: string;
       facts?: FailFacts;
+      autoRetry?: boolean;
       id?: string;
       createdAt?: number;
     }

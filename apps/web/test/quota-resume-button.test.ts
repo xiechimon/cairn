@@ -24,7 +24,7 @@ function held(patch: Partial<TodoRecord> = {}): TodoRecord {
       modelId: null,
       retryAfterMs: 6 * 24 * 3_600_000,
       probeAt: AT,
-      resumeAt: null,
+      userResumeAt: null,
     },
     ...patch,
   } as TodoRecord;
@@ -42,12 +42,15 @@ describe('quota 到点继续', () => {
       quotaResumePhrase('quota', AT),
     );
     expect(threadActionOf(todo, false)).toBe('quota-resume');
+    expect(
+      threadActionOf(held({ quotaWait: { ...held().quotaWait!, kind: 'capacity' } }), true),
+    ).not.toBe('quota-resume');
     expect(quotaResumeArmed(todo)).toBe(false);
   });
 
   test('arming and disarming is one stored resume time on the step', () => {
     expect(quotaResumeArmed(held())).toBe(false);
-    expect(quotaResumeArmed(held({ quotaWait: { ...held().quotaWait!, resumeAt: AT } }))).toBe(
+    expect(quotaResumeArmed(held({ quotaWait: { ...held().quotaWait!, userResumeAt: AT } }))).toBe(
       true,
     );
   });

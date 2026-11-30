@@ -69,9 +69,7 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     const quota = todo.quotaWait.kind === 'quota';
     return {
       state: quota ? STATUS_WORDS.waitingQuota : STATUS_WORDS.waitingRateLimit,
-      reason: quota
-        ? '额度用完，点「到点继续」按恢复时间继续。'
-        : '已限流，点「到点继续」按恢复时间继续。',
+      reason: quota ? '额度用完，点「到点继续」按恢复时间继续。' : '被限流，恢复后自动继续运行。',
     };
   }
   switch (todo.phase) {

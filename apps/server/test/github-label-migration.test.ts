@@ -95,8 +95,8 @@ test('cutover preserves exact label identities and metadata, moved origins and s
         retryAttempt: 0,
         retryClass: null,
         retryNextAt: null,
-        retryWindowStartedAt: null,
         retryParkReason: null,
+        quotaResumeArmed: 0,
       })),
     );
     expect(opened.db.all('PRAGMA foreign_key_check')).toEqual([]);

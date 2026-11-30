@@ -36,7 +36,7 @@ import {
   setMachineTokenRotationClockListener,
   syncMachineTokenRotationDueEvents,
 } from './machine-rotate-token.js';
-import { sweepStaleMachines } from './machines.js';
+import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from './machines.js';
 import { purgeExpiredMemoryVersions } from './memory.js';
 import { sweepAbandonedMemoryEditSteps } from './memory-edit-turns.js';
 import { sweepFailedRetries } from './needs-you.js';
@@ -102,6 +102,9 @@ export interface AttachmentGcRun {
 
 const SCHEDULE_GATE_PHASES: ReadonlySet<string> = new Set(WAITING_PHASES);
 
+export const HOST_SLEEP_GAP_MS = 60_000;
+const HOST_SLEEPS_KEPT = 64;
+
 export function createScheduler(
   deps: BuildDeps,
   opts: SchedulerOptions,
@@ -134,6 +137,11 @@ export function createScheduler(
     return prSweep;
   }
   let lastGcAt = 0;
+  let lastSweepWallAt: number | null = null;
+  let hostWokeAt = Number.NEGATIVE_INFINITY;
+  const hostSleeps: Array<{ from: number; to: number }> = [];
+  const sleptSince = (from: number): number =>
+    hostSleeps.reduce((sum, nap) => sum + Math.max(0, nap.to - Math.max(nap.from, from)), 0);
   let gcImmediate: NodeJS.Immediate | null = null;
   let gcBatches: ReturnType<typeof sweepAttachmentBatches> | null = null;
   let dueStarted = false;
@@ -396,6 +404,14 @@ export function createScheduler(
   }
 
   function runTick(now: number): Promise<void> {
+    const wall = nowMs();
+    if (lastSweepWallAt !== null && wall - lastSweepWallAt > opts.tickMs + HOST_SLEEP_GAP_MS) {
+      hostWokeAt = wall;
+      hostSleeps.push({ from: lastSweepWallAt + opts.tickMs, to: wall });
+      if (hostSleeps.length > HOST_SLEEPS_KEPT) hostSleeps.shift();
+    }
+    lastSweepWallAt = wall;
+    const hostSettling = wall - hostWokeAt < MACHINE_STALE_OFFLINE_MS;
     sweepExpiredActionProposals(deps.db, now, deps.convHub);
     dispatchActionWakes(deps);
     if (deps.reposDir) dispatchHostedCleanup(deps.db, deps.reposDir, now);
@@ -436,16 +452,18 @@ export function createScheduler(
       }
     }
     releaseBlockedSteps(deps);
-    sweepStaleMachines(deps);
+    if (!hostSettling) sweepStaleMachines(deps);
     sweepAbandonedMemoryEditSteps(deps, now);
-    sweepOverlongChiefTurns(deps, now);
-    sweepStallMonitor(deps, now);
-    sweepAbandonedChiefSteps(deps, now);
-    sweepAbandonedBuildSteps(deps, now);
+    sweepOverlongChiefTurns(deps, now, sleptSince);
+    if (!hostSettling) {
+      sweepStallMonitor(deps, now);
+      sweepAbandonedChiefSteps(deps, now);
+      sweepAbandonedBuildSteps(deps, now);
+    }
     sweepZombieQueuedTodos(deps, now);
     sweepStalledRunningTodos(deps, now);
     sweepQuotaWaitSteps(deps, now);
-    sweepOfflineRunners(deps, now);
+    if (!hostSettling) sweepOfflineRunners(deps, now);
     sweepUnplaceableSteps(deps, now);
     void sweepFailedRetries(deps).catch(() => {});
     const digestTimes = opts.pushDigestTimes ?? [];

@@ -33,6 +33,7 @@ import {
   assertPermanentRefusalCleared,
   retryIsParked,
 } from './retry-parking.js';
+import { nextRetryAttempt } from './retry-policy.js';
 import { writeQuota } from './step-groups/quota.js';
 import { getTodo, setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
@@ -61,9 +62,7 @@ export async function restartFailedBuild(
   }
   const resuming =
     row.retryParkReason != null || retryIsParked(row.errorMessage ?? '', row.failureCode);
-  const nextRetryAttempt = origin === 'person' || resuming ? 0 : row.retryAttempt + 1;
-  const nextWindowStartedAt =
-    origin === 'person' || resuming ? null : (row.retryWindowStartedAt ?? todoRecord.phaseAt);
+  const retryAttempt = nextRetryAttempt(row.retryAttempt, origin !== 'person' && !resuming);
   const feedbackText = body.feedback.trim() === '' ? null : body.feedback;
   const preservedStep = deps.db
     .select({ id: step.id })
@@ -187,10 +186,9 @@ export async function restartFailedBuild(
           failureCode: null,
           failureDetail: null,
           prevPhase: 'failed',
-          retryAttempt: nextRetryAttempt,
+          retryAttempt,
           retryClass: null,
           retryNextAt: null,
-          retryWindowStartedAt: nextWindowStartedAt,
           retryParkReason: null,
         })
         .where(eq(build.id, reworkTarget.id))
@@ -232,10 +230,9 @@ export async function restartFailedBuild(
         withPlan: false,
         prevPhase: todoRecord.phase,
         triggerSource: RESTART_TRIGGER_SOURCE[origin],
-        retryAttempt: nextRetryAttempt,
+        retryAttempt,
         retryClass: null,
         retryNextAt: null,
-        retryWindowStartedAt: nextWindowStartedAt,
         retryParkReason: null,
         planDocId: null,
         errorMessage: null,

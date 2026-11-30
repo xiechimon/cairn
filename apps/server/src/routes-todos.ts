@@ -3,6 +3,7 @@ import {
   IN_PROGRESS_PHASES,
   isStartedTodo,
   needsYouQuerySchema,
+  resumedAtBodySchema,
   runTodoOnBodySchema,
   type TodoRecord,
   tasksQuerySchema,
@@ -12,7 +13,7 @@ import type { Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { AGENTS_REMOVED_MESSAGE } from './lib/agents-removed.js';
 import { conditionalGet } from './lib/conditional-get.js';
-import { conflict, HttpError, notFound, parseWith } from './lib/errors.js';
+import { conflict, HttpError, notFound, parseWith, taskArchived } from './lib/errors.js';
 import {
   jsonBody,
   patchTodoBodySchema,
@@ -30,6 +31,7 @@ import { listNeedsYou } from './services/needs-you.js';
 import { orchestrateTodo } from './services/orchestrate.js';
 import { PhaseTransitionError } from './services/phase.js';
 import { assertProjectWritable } from './services/project-writable.js';
+import { setQuotaResume } from './services/quota-wait.js';
 import { assertPlatformUnlocked } from './services/routing-rules.js';
 import { moveTaskToMachine } from './services/task-move.js';
 import { listTasks } from './services/tasks.js';
@@ -72,6 +74,19 @@ export function registerTodoRoutes(app: Hono, ctx: AppContext): void {
     const record = getTodo(svc, id);
     if (!record) throw notFound(`todo ${id}`);
     return c.json(record);
+  });
+
+  app.post('/api/todos/:id/resume', async (c) => {
+    const id = c.req.param('id');
+    requireTeamTodo(ctx.db, id, ctx.team.id);
+    const body = parseWith(resumedAtBodySchema, await jsonBody(c), 'body');
+    const record = getTodo(svc, id);
+    if (!record) throw notFound(`todo ${id}`);
+    if (record.archivedAt != null) throw taskArchived();
+    const result =
+      record.latestBuildId == null ? null : setQuotaResume(svc, record.latestBuildId, body.resume);
+    if (result === null) throw conflict('This task is not waiting for quota');
+    return c.json(result);
   });
 
   app.post('/api/todos/:id/orchestrate', (c) => {

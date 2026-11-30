@@ -27,7 +27,6 @@ import {
   useChiefThreadById,
   useChiefThreads,
   useConversationMessages,
-  useMachines,
   useNotifications,
   useProjects,
   useSession,
@@ -37,7 +36,6 @@ import { liveTextStore } from '../api/live-text.js';
 import { liveThinkingStore } from '../api/live-thinking.js';
 import { mapChief } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
-import { useRoutingSettings } from '../api/routing-settings.js';
 import { useConversationStream } from '../api/sse.js';
 import { MESSAGE_PARAM } from '../board/message-jump.js';
 import { THREAD_PARAM } from '../board/thread-copy.js';
@@ -49,7 +47,6 @@ import type { ChiefContent, FixtureSet } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { ensureGestureKeys } from '../overlay/gesture-machine.js';
-import { settingsHref } from '../settings/settings-href.js';
 import { announceUnsent, reportedByOutbox } from './announce-unsent.js';
 import { isApprovalRequest } from './approval-card-model.js';
 import {
@@ -57,7 +54,6 @@ import {
   coordinatorLoad,
   globalCoordinatorThread,
 } from './coordinator-load.js';
-import { needsMachineName } from './needs-machine-name.js';
 import {
   chiefOutbox,
   failedOutboxForChannel,
@@ -190,8 +186,6 @@ function unsentCoordinatorHref(entry: OutboxEntry): string {
 export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): ChiefSurface {
   const { live, teamId } = useLiveData();
   const navigate = useNavigate();
-  const machines = useMachines(teamId, live).data;
-  const routingRules = useRoutingSettings(teamId, live).data?.rules;
   const { t } = useI18n();
   const chiefQ = useChief(teamId, live);
   const chiefThreadsQ = useChiefThreads(teamId, live);
@@ -711,19 +705,6 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
         ) {
           toast.error(t('这个对话现在不能发消息。'));
           const refusal = new Error('Channel is not available');
-          markErrorSurfaced(refusal);
-          return Promise.reject(refusal);
-        }
-        const sessionMachineId = routingRules?.find((rule) => rule.use === 'session')?.machineId;
-        if (activeThread == null && needsMachineName(machines, sessionMachineId)) {
-          toast.warning(t('先选择执行机'), {
-            description: t('多台执行机在线时，开工前要在规则里点名一台。'),
-            action: {
-              label: t('去选择'),
-              onClick: () => navigate(settingsHref('routing')),
-            },
-          });
-          const refusal = new Error('Name a machine first');
           markErrorSurfaced(refusal);
           return Promise.reject(refusal);
         }

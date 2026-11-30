@@ -67,12 +67,7 @@ import { type RunStop, StepStops, type StopRequest } from './step-stops.js';
 import { prepareStepTooling } from './step-tooling.js';
 import { seedStepTranscript } from './step-transcript-seed.js';
 import { resetReusedWorkspaceForFreshSession, setUpStepWorkspace } from './step-workspace.js';
-import {
-  STREAM_DURATION_CAP_DEFAULT_MS,
-  STREAM_DURATION_CAP_ENV,
-  STREAM_FIRST_EVENT_ENV,
-  STREAM_IDLE_ENV,
-} from './stream-watchdog.js';
+import { STREAM_FIRST_EVENT_ENV, STREAM_IDLE_ENV } from './stream-watchdog.js';
 import type { WorkspaceFileService } from './workspace-file-read.js';
 
 export interface RunStepDeps {
@@ -108,7 +103,6 @@ export interface RunStepOptions {
   stopRequest?: StopRequest;
   retryStormMax?: number;
   streamTimeouts?: { first: number; idle: number; body: number };
-  streamDurationCapMs?: number;
 }
 
 export const PROVIDER_NETWORK_RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 16_000] as const;
@@ -139,13 +133,7 @@ function redactionVariants(value: string | undefined, minLength = 1): string[] {
   return escaped === value ? [value] : [escaped, value];
 }
 
-export {
-  RETRY_STORM_MAX,
-  STREAM_DURATION_CAP_DEFAULT_MS,
-  STREAM_DURATION_CAP_ENV,
-  STREAM_FIRST_EVENT_ENV,
-  STREAM_IDLE_ENV,
-};
+export { RETRY_STORM_MAX, STREAM_FIRST_EVENT_ENV, STREAM_IDLE_ENV };
 
 export async function runStep(
   deps: RunStepDeps,
@@ -753,7 +741,6 @@ async function runClaimedStep(
     stepKind: claimed.step.kind,
     machineId: claimed.step.machineId,
     streamTimeouts: opts.streamTimeouts,
-    streamDurationCapMs: opts.streamDurationCapMs,
     askChannel,
     sessionOpts,
     passState,

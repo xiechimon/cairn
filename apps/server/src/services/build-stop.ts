@@ -29,6 +29,7 @@ import { isClaimedStepDead } from './dispatch-timeouts.js';
 import { announceMergeStepOutcome } from './merge-announcement.js';
 import { canStopTransitionPhase, stopReturnPhase } from './phase.js';
 import { publishStepRow } from './quota-wait.js';
+import { automaticRetryOwed } from './retry-policy.js';
 import { finishScheduledStep } from './schedules.js';
 import { setTodoPhase, settleSplitOnDone } from './todos.js';
 
@@ -82,6 +83,7 @@ export function requestStop(
     .all()
     .at(-1);
   if (!active) {
+    if (cancelScheduledRetry(deps, buildRow, by)) return { delegated: false };
     throw new HttpError(
       409,
       'no active step on this build (stop only applies to running tasks)',
@@ -104,6 +106,18 @@ export function requestStop(
   const todoRow = db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
   if (todoRow) deps.machineHub?.stopSignal(todoRow.teamId, active.id);
   return { delegated: true };
+}
+
+function cancelScheduledRetry(deps: BuildDeps, buildRow: BuildRow, by: StopAttribution): boolean {
+  const todoRow = deps.db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
+  if (todoRow?.latestBuildId !== buildRow.id || todoRow.phase !== 'failed') return false;
+  if (!automaticRetryOwed(deps.db, buildRow)) return false;
+  recordStop(deps.db, buildRow.id, by);
+  deps.db.update(build).set({ retryNextAt: null }).where(eq(build.id, buildRow.id)).run();
+  setTodoPhase(deps, todoRow.id, 'stopped', {}, { cause: 'stop' });
+  const stoppedBuild = deps.db.select().from(build).where(eq(build.id, buildRow.id)).get();
+  if (stoppedBuild) publishBuild(deps, stoppedBuild);
+  return true;
 }
 
 export function requestBackgroundTaskStop(deps: BuildDeps, buildId: string, taskId: string): void {

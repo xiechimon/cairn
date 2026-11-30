@@ -233,11 +233,6 @@ describe('classified retry policy (permanent / transient / rate_limit / unknown)
 
     const retry1BuildId = getTodo(w.deps, w.todoId)?.latestBuildId ?? '';
     const retry1Step = pendingStep(w, retry1BuildId);
-    w.s.db
-      .update(buildTable)
-      .set({ retryWindowStartedAt: nowMs() - 16 * 60_000 })
-      .where(eq(buildTable.id, retry1BuildId))
-      .run();
 
     failStep(w, retry1Step.id, error);
     expect(latestBuild(w)?.errorMessage ?? '').not.toContain('Task parked');

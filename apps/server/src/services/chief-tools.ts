@@ -55,7 +55,6 @@ import { readAttachmentMeta, resolveToolAttachmentId } from './attachments.js';
 import { browserPasswordIds } from './browser-passwords.js';
 import {
   applyBuildStepAction,
-  assertNamedMachineForNewTask,
   cancelBuild,
   requestMerge,
   stopActiveStepsAfterExit,
@@ -890,7 +889,6 @@ export async function executeChiefTool(
       const body = parseWith(coordinatorCreateTodoParamsSchema, params, 'params');
       const untrustedTurn = turnForcesOutboundApproval(db, turnPrompt);
       const parked = untrustedTurn || body.start === false;
-      if (!parked && body.machine === undefined) assertNamedMachineForNewTask(svc, ctx.teamId);
       const record = db.transaction(() => {
         const projectRow =
           body.projectId === undefined

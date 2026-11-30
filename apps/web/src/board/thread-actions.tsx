@@ -39,7 +39,7 @@ export type ThreadActionKind = 'start' | 'approve' | 'retry' | 'quota-resume' | 
 
 export function threadActionOf(todo: TodoRecord, running: boolean): ThreadActionKind | null {
   if (todo.archivedAt != null) return 'unarchive';
-  if (todo.quotaWait != null || todo.waitingOn?.on === 'quota') return 'quota-resume';
+  if (todo.quotaWait?.kind === 'quota') return 'quota-resume';
   if (todo.phase === 'needs_input' || running) return null;
   switch (todo.phase) {
     case 'todo':

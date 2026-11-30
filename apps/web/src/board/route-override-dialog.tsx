@@ -10,7 +10,6 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useApiMutations, useMachines, useMcpServers } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { useRoutingSettings } from '../api/routing-settings.js';
 import { MachineName } from '../components/machine-label.js';
 import {
   SETTINGS_ROW_CLS,
@@ -78,10 +77,7 @@ export function RouteOverrideDialog({
   const mutations = useApiMutations(teamId);
   const active = open === true;
   const machinesQ = useMachines(teamId, live && active);
-  const routingQ = useRoutingSettings(teamId, live && active);
   const mcpQ = useMcpServers(teamId, live && active);
-  const sessionHasMachine =
-    routingQ.data?.rules?.some((rule) => rule.use === 'session' && rule.machineId != null) === true;
   const [machineId, setMachineId] = useState<string | null>(initial?.machineId ?? null);
   const [mcpServers, setMcpServers] = useState<string[]>(
     initial?.requiredCapabilities?.mcpServers ?? [],
@@ -201,7 +197,7 @@ export function RouteOverrideDialog({
               >
                 <SelectValue>
                   {machineId === null ? (
-                    t(machines.length > 1 && !sessionHasMachine ? '选择执行机' : '不固定')
+                    t('不固定')
                   ) : pickedMachine === undefined ? (
                     machineId
                   ) : (
@@ -210,9 +206,7 @@ export function RouteOverrideDialog({
                 </SelectValue>
               </SelectTrigger>
               <SelectContent className="w-max min-w-0 max-w-(--available-width)">
-                {machines.length > 1 && !sessionHasMachine && machineId === null ? null : (
-                  <SelectItem value={null}>{t('不固定')}</SelectItem>
-                )}
+                <SelectItem value={null}>{t('不固定')}</SelectItem>
                 {machines.map((machine) => (
                   <SelectItem
                     key={machine.id}

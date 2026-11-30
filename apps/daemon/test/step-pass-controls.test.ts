@@ -28,7 +28,6 @@ function controls(
     stepKind,
     machineId,
     streamTimeouts: undefined,
-    streamDurationCapMs: undefined,
     askChannel,
     sessionOpts,
     passState,
@@ -56,7 +55,7 @@ function controls(
 describe('createStepPassControls', () => {
   it('wires the ask channel keep-alive to the watchdog', () => {
     const { askChannel, built } = controls();
-    const keepAlive = vi.spyOn(built.watchdog, 'keepAlive');
+    const keepAlive = vi.spyOn(built.watchdog, 'noteEvent');
     askChannel.keepAlive?.();
     expect(keepAlive).toHaveBeenCalledOnce();
     built.watchdog.stop();

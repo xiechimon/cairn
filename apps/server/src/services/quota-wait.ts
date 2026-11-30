@@ -43,7 +43,7 @@ export function toQuotaWait(row: QuotaWaitRow, modelId: string | null = null): Q
     modelId,
     retryAfterMs: row.retryAfterMs,
     probeAt: row.probeAt,
-    resumeAt: row.resumeAt ?? null,
+    userResumeAt: row.userResumeAt ?? null,
   };
 }
 
@@ -57,7 +57,7 @@ function statedResumeMs(retryAfterMs: number | null | undefined, attempts: numbe
 }
 
 function probeDueAt(block: QuotaWaitRow): number | null {
-  return block.resumeAt ?? null;
+  return block.kind === 'capacity' ? block.probeAt : (block.userResumeAt ?? null);
 }
 
 export function publishStepRow(deps: Pick<QuotaWaitDeps, 'db' | 'convHub'>, row: StepRow): void {
@@ -93,6 +93,13 @@ export function applyQuotaWaitStep(
     const prev = readQuota(tx, stepRow.id).quotaBlock;
     const sameLane = prev !== null && prev.providerId === block.providerId;
     const attempts = sameLane ? prev.attempts + 1 : 1;
+    const probeAt = now + statedResumeMs(block.retryAfterMs, attempts);
+    const ownBuild = tx
+      .select({ armed: build.quotaResumeArmed })
+      .from(build)
+      .where(eq(build.id, stepRow.buildId))
+      .get();
+    const armed = block.kind === 'quota' && (ownBuild === undefined || ownBuild.armed);
     const row: QuotaWaitRow = {
       kind: block.kind,
       providerId: block.providerId,
@@ -102,8 +109,8 @@ export function applyQuotaWaitStep(
       firstSeenAt: sameLane ? prev.firstSeenAt : now,
       lastAt: now,
       attempts,
-      probeAt: now + statedResumeMs(block.retryAfterMs, attempts),
-      resumeAt: null,
+      probeAt,
+      userResumeAt: armed ? probeAt : null,
     };
     const winner = tx
       .update(step)
@@ -143,44 +150,39 @@ function teamOfStep(db: Db, row: StepRow): string | null {
 export function setQuotaResume(
   deps: QuotaWaitDeps,
   buildId: string,
-  scheduled: boolean,
-  now: number = nowMs(),
-): { resumeAt: number | null } | null {
+  resume: boolean,
+): { userResumeAt: number | null } | null {
   const result = deps.db.transaction((tx) => {
     const waiting = tx
       .select()
       .from(step)
       .where(and(eq(step.buildId, buildId), eq(step.status, 'waiting_quota')))
       .all();
-    if (waiting.length === 0) return null;
-    let resumeAt: number | null = null;
+    let userResumeAt: number | null = null;
+    let held = 0;
     for (const row of waiting) {
       const block = readQuota(tx, row.id).quotaBlock;
-      if (block === null) continue;
-      const next: QuotaWaitRow = {
-        ...block,
-        resumeAt: scheduled ? Math.max(block.probeAt, now) : null,
-      };
-      if (scheduled) resumeAt = next.resumeAt ?? now;
+      if (block === null || block.kind !== 'quota') continue;
+      held += 1;
+      const next: QuotaWaitRow = { ...block, userResumeAt: resume ? block.probeAt : null };
+      if (resume) userResumeAt = block.probeAt;
       writeQuota(tx, row.id, { quotaBlock: next });
     }
-    return { winners: waiting, resumeAt };
+    if (held === 0 && resume) return null;
+    tx.update(build).set({ quotaResumeArmed: resume }).where(eq(build.id, buildId)).run();
+    return { winners: waiting, userResumeAt };
   });
   if (result === null) return null;
-  let teamId: string | null = null;
   for (const row of result.winners) {
     const fresh = deps.db.select().from(step).where(eq(step.id, row.id)).get();
-    if (fresh === undefined) continue;
-    publishStepRow(deps, fresh);
-    if (teamId === null) teamId = teamOfStep(deps.db, fresh);
+    if (fresh !== undefined) publishStepRow(deps, fresh);
   }
   const buildRow = deps.db.select().from(build).where(eq(build.id, buildId)).get();
   if (buildRow !== undefined) {
     const record = getTodo(deps, buildRow.todoId);
     if (record) deps.hub.publishTodoDoc(record.teamId, record);
   }
-  if (scheduled && teamId !== null) deps.machineHub?.wake(teamId);
-  return { resumeAt: result.resumeAt };
+  return { userResumeAt: result.userResumeAt };
 }
 
 export function sweepQuotaWaitSteps(deps: QuotaWaitDeps, now: number = nowMs()): number {
@@ -260,8 +262,14 @@ export function releaseParkedSteps(
         mcpGrant: null,
       })
       .where(and(inArray(step.id, ids), parkedStepCondition))
-      .returning({ id: step.id })
+      .returning({ id: step.id, buildId: step.buildId })
       .all();
+    if (picked !== null && rows.length > 0) {
+      tx.update(build)
+        .set({ quotaResumeArmed: false })
+        .where(inArray(build.id, [...new Set(rows.map((row) => row.buildId))]))
+        .run();
+    }
     for (const row of rows) {
       const before = readQuota(tx, row.id);
       const ranProvider =

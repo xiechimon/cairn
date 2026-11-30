@@ -9,14 +9,11 @@ import { teamDefaultMachineId } from './machine-routing.js';
 import { assertPhaseTransition } from './phase.js';
 import { retryLessonsOf } from './retry-lessons.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
+import { nextRetryAttempt } from './retry-policy.js';
 import { profileForStep } from './routing-rules.js';
 import { assertSplitProposalExecutable } from './split-proposal.js';
 import { childrenOfTodo, getTodo, setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
-
-export function assertNamedMachineForNewTask(deps: BuildDeps, teamId: string): void {
-  namedMachineForStart(deps, { teamId }, undefined);
-}
 
 function namedMachineForStart(
   deps: BuildDeps,
@@ -57,7 +54,7 @@ function namedMachineForStart(
   if (registered.length === 1 && onlyRegistered !== undefined) {
     return { machineId: onlyRegistered.id, pin: true };
   }
-  throw new HttpError(409, 'Name a machine before starting this task');
+  return null;
 }
 
 export function startBuilds(
@@ -121,7 +118,6 @@ export function startBuilds(
     if (todoRecord.archivedAt != null) throw taskArchived();
     if (triggerSource !== 'user') assertAutomaticRetryAllowed(deps, todoId);
     assertSplitProposalExecutable(previous?.errorMessage ?? null);
-    namedMachineForStart(deps, todoRecord, input.routeOverride);
   }
   const created: BuildRecord[] = [];
   for (const todoId of input.todoIds) {
@@ -142,28 +138,15 @@ export function startBuilds(
           };
     const id = newUuidv7();
     const createdAt = nowMs();
-    const previousRetry =
+    const previousAttempt =
       triggerSource !== 'user' && todoRecord.phase === 'failed' && todoRecord.latestBuildId !== null
         ? deps.db
-            .select({
-              retryAttempt: build.retryAttempt,
-              retryClass: build.retryClass,
-              retryWindowStartedAt: build.retryWindowStartedAt,
-            })
+            .select({ retryAttempt: build.retryAttempt })
             .from(build)
             .where(eq(build.id, todoRecord.latestBuildId))
-            .get()
+            .get()?.retryAttempt
         : undefined;
-    const nextRetryAttempt =
-      previousRetry === undefined
-        ? 0
-        : previousRetry.retryClass === 'rate_limit'
-          ? previousRetry.retryAttempt
-          : previousRetry.retryAttempt + 1;
-    const nextRetryWindowStartedAt =
-      previousRetry === undefined
-        ? null
-        : (previousRetry.retryWindowStartedAt ?? todoRecord.phaseAt);
+    const retryAttempt = nextRetryAttempt(previousAttempt ?? 0, previousAttempt !== undefined);
     const afterCommit: (() => void)[] = [];
     deps.db.transaction(() => {
       deps.db
@@ -174,10 +157,9 @@ export function startBuilds(
           withPlan: false,
           prevPhase: todoRecord.phase,
           triggerSource,
-          retryAttempt: nextRetryAttempt,
+          retryAttempt,
           retryClass: null,
           retryNextAt: null,
-          retryWindowStartedAt: nextRetryWindowStartedAt,
           retryParkReason: null,
           scheduledBy: input.scheduledBy ?? null,
           planDocId: null,

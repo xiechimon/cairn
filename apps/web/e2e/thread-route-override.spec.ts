@@ -15,7 +15,7 @@ test('thread more menu opens the per-todo route override dialog', async ({ page 
   await expect(dialog.getByText('派发时要求执行机已安装这些 MCP 服务器')).toHaveCount(0);
   await expect(dialog.getByTestId('route-override-machine')).toBeVisible();
   await dialog.getByTestId('route-override-machine').click();
-  await expect(page.getByRole('option', { name: '不固定' })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: '不固定' })).toBeVisible();
   await expect(page.getByRole('option').first()).toBeVisible();
   await page.keyboard.press('Escape');
 

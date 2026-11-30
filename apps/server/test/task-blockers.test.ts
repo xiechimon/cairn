@@ -268,7 +268,7 @@ describe('blockedBy holds a task until its blockers are satisfied', () => {
     expect(row(id).blockedBy ?? []).toEqual([]);
   });
 
-  test('create_todo with two online machines and no pin creates nothing', async () => {
+  test('create_todo with two online machines and no pin creates the task for any computer', async () => {
     const before = H.s.db.select().from(todo).all().length;
     H.s.db
       .insert(machine)
@@ -283,8 +283,9 @@ describe('blockedBy holds a task until its blockers are satisfied', () => {
       })
       .run();
     H.s.db.update(machine).set({ online: true }).where(eq(machine.teamId, H.teamId)).run();
-    await expect(create()).rejects.toMatchObject({ status: 409 });
-    expect(H.s.db.select().from(todo).all()).toHaveLength(before);
+    const id = await create();
+    expect(H.s.db.select().from(todo).all()).toHaveLength(before + 1);
+    expect(row(id).routeOverride?.machineId ?? null).toBeNull();
   });
 
   test('create_todo with an invalid blockedBy creates nothing', async () => {

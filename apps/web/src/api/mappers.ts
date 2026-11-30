@@ -171,7 +171,7 @@ const RUNNER_REFUSAL_LABELS: Partial<Record<StepQueueBlocked['kind'], string>> =
     '排队中：Claude 账号已切换，这一步保留旧账号的进度——先停止，再点继续，会用新账号重新开始',
   'coordinator-provider-missing': 'Coordinator 规则使用的服务商「{name}」尚未添加',
   'coordinator-provider-no-key': 'Coordinator 规则用的服务商「{name}」没有 API key',
-  'no-computer': '排队中：团队暂无可用的在线执行机',
+  'no-computer': '等待可用的电脑',
   'server-updating': '排队中：Cairn 正在更新，手头的任务做完后自动开始',
   'github-push-missing':
     '排队中：{machine} 无法推送到该 GitHub 仓库——在 {machine} 上运行 gh auth login 登录 GitHub，或确认该账号有仓库写权限',
@@ -1258,6 +1258,17 @@ export function mapTranscript(input: TranscriptInput): TranscriptItem[] {
     items.push({ kind: 'streaming', label: '执行中…' });
   }
 
+  const retryPending = todo.phase === 'failed' && todo.retry?.state === 'scheduled';
+  let keptRetryFail = false;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item?.kind !== 'fail' || item.autoRetry !== true) continue;
+    if (retryPending && !keptRetryFail) {
+      keptRetryFail = true;
+      continue;
+    }
+    items.splice(i, 1);
+  }
   if (
     build?.errorMessage &&
     todo.phase === 'failed' &&
@@ -1396,6 +1407,7 @@ function systemRowItem(row: SystemRow, id: string, createdAt: number): Transcrip
           commits: row.commits.map((commit) => commit.slice(0, 9)),
           pr: row.pr?.number ?? null,
         },
+        ...(row.autoRetry === true ? { autoRetry: true } : {}),
       };
     case AUTOMATIC_RETRY_ROW_KIND:
       return {
@@ -2763,7 +2775,7 @@ export function mapChief(
         if (waitKind === 'no-computer' || waitKind === 'machine-offline') {
           chiefStream.push({
             kind: 'streaming',
-            label: waitKind === 'no-computer' ? '排队中：等电脑就绪' : '排队中：等执行机上线',
+            label: waitKind === 'no-computer' ? '等待可用的电脑' : '排队中：等执行机上线',
             queueWait: {
               kind: waitKind,
               ...(turnQueue.waitingFor != null ? { machine: turnQueue.waitingFor.name } : {}),

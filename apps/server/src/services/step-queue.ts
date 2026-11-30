@@ -297,7 +297,7 @@ export function stepQueueProjector(db: Db, teamId: string) {
         verdict,
         blocked:
           need === undefined
-            ? { kind: 'machine-offline', missing: [] }
+            ? { kind: 'no-computer', missing: [] }
             : { kind: 'capability-missing', missing: [RUNNER_OS_LABELS[need]], ...platform },
         ...extra,
       };

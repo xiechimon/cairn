@@ -2108,6 +2108,7 @@ export function triggerChiefWakes(
   options: { silentSettleThreadId?: string } = {},
 ): void {
   if (to !== 'review' && to !== 'done' && to !== 'failed') return;
+  if (to === 'failed' && todoRecord.retry?.state === 'scheduled') return;
   if (to !== 'done') {
     postThreadReport(deps, todoRecord, to);
     if (to === 'failed') removeChiefWatches(deps, todoRecord.teamId, [todoRecord.id]);

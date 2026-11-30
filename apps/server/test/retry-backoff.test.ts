@@ -2,13 +2,15 @@ import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import {
   build as buildTable,
+  chiefMessage as chiefMessageTable,
+  message as messageTable,
   project as projectTable,
   step as stepTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import { sweepStalledRunningTodos } from '../src/services/build-stalled-sweep.js';
-import { applyStepFailure, type BuildDeps } from '../src/services/builds.js';
+import { applyStepFailure, type BuildDeps, requestStop } from '../src/services/builds.js';
 import { sweepFailedRetries } from '../src/services/needs-you.js';
 import {
   automaticRetryDueAt,
@@ -121,6 +123,42 @@ function setBuild(w: World, values: Partial<typeof buildTable.$inferInsert>): vo
   w.s.db.update(buildTable).set(values).where(eq(buildTable.id, w.buildId)).run();
 }
 
+function failedReports(w: World): number {
+  return w.s.db
+    .select()
+    .from(chiefMessageTable)
+    .all()
+    .filter((row) => String(row.content).includes('"thread-report"')).length;
+}
+
+function failureRowMarks(w: World): (boolean | undefined)[] {
+  return w.s.db
+    .select()
+    .from(messageTable)
+    .where(eq(messageTable.conversationId, w.buildId))
+    .all()
+    .map((row) => String(row.content))
+    .filter((content) => content.startsWith('{"kind":"build-failure"'))
+    .map((content) => JSON.parse(content) as { autoRetry?: boolean })
+    .map((row) => row.autoRetry);
+}
+
+describe('a failure that will retry stays out of the Coordinator thread', () => {
+  test('a transient failure posts no failed report; a permanent one still does', () => {
+    const quiet = openWorld();
+    failStep(quiet);
+    expect(getTodo(quiet.deps, quiet.todoId)?.retry?.state).toBe('scheduled');
+    expect(failedReports(quiet)).toBe(0);
+    expect(failureRowMarks(quiet)).toEqual([true]);
+
+    const loud = openWorld();
+    failStep(loud, '401 Unauthorized: invalid x-api-key');
+    expect(getTodo(loud.deps, loud.todoId)?.retry?.state).not.toBe('scheduled');
+    expect(failedReports(loud)).toBe(1);
+    expect(failureRowMarks(loud)).toEqual([undefined]);
+  });
+});
+
 describe('automatic retry never parks a transient failure', () => {
   test('a transient failure at the old 20-attempt cap still retries', async () => {
     const w = openWorld();
@@ -149,7 +187,7 @@ describe('automatic retry never parks a transient failure', () => {
 
   test('a rate limit past the old 24-hour window still retries', () => {
     const w = openWorld();
-    setBuild(w, { retryAttempt: 50, retryWindowStartedAt: nowMs() - 25 * 3_600_000 });
+    setBuild(w, { retryAttempt: 50 });
     failStep(w, '429 too many requests');
 
     const retry = getTodo(w.deps, w.todoId)?.retry;
@@ -236,5 +274,34 @@ describe('automatic retry never parks a transient failure', () => {
     const row = latestBuild(w);
     expect(row?.retryAttempt).toBe(1);
     expect(automaticRetryDueAt(nowMs(), row!)).toBeGreaterThan(nowMs());
+  });
+});
+
+describe('stopping a task while it waits to retry', () => {
+  test('stop during the backoff wait ends the task and no retry starts later', async () => {
+    const w = openWorld();
+    failStep(w);
+    expect(getTodo(w.deps, w.todoId)?.retry?.state).toBe('scheduled');
+
+    expect(
+      requestStop(w.deps, w.buildId, { discard: false }, { actor: 'person', reason: 'stop' }),
+    ).toEqual({ delegated: false });
+    expect(phaseOf(w)).toBe('stopped');
+    expect(getTodo(w.deps, w.todoId)?.retry).toBeFalsy();
+
+    agePhase(w, nowMs() - 60 * minute);
+    setBuild(w, { retryNextAt: nowMs() - minute });
+    await sweepFailedRetries(w.deps);
+    expect(phaseOf(w)).toBe('stopped');
+    expect(buildCount(w)).toBe(1);
+  });
+
+  test('stop on a permanently failed task with no retry pending is still refused', () => {
+    const w = openWorld();
+    failStep(w, 'invalid api key');
+    expect(() =>
+      requestStop(w.deps, w.buildId, { discard: false }, { actor: 'person', reason: 'stop' }),
+    ).toThrow(/no active step/);
+    expect(phaseOf(w)).toBe('failed');
   });
 });

@@ -15,13 +15,7 @@ import { PI_CAPABILITIES } from '../src/backend/pi.js';
 import { StepJournal } from '../src/journal.js';
 import type { DaemonLogger } from '../src/log.js';
 import type { MachineApi } from '../src/machine-client.js';
-import {
-  runStep,
-  STREAM_DURATION_CAP_DEFAULT_MS,
-  STREAM_DURATION_CAP_ENV,
-  STREAM_FIRST_EVENT_ENV,
-  STREAM_IDLE_ENV,
-} from '../src/runner.js';
+import { runStep, STREAM_FIRST_EVENT_ENV, STREAM_IDLE_ENV } from '../src/runner.js';
 import { statePaths } from '../src/state.js';
 import { type StreamTimeoutArm, streamTimeoutMessage } from '../src/stream-watchdog.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -282,7 +276,6 @@ const WIDE = 4_000;
 async function run(opts: {
   backend: AgentBackend;
   timeouts: { first: number; idle: number; body: number };
-  durationCapMs?: number;
   env?: Record<string, string>;
 }): Promise<MachineDoneBody> {
   const home = testTempDir('cairn-runner-timeout-');
@@ -307,10 +300,7 @@ async function run(opts: {
         heartbeatIntervalMs: 60_000,
       },
       claimedBuildStep(),
-      {
-        streamTimeouts: opts.timeouts,
-        ...(opts.durationCapMs !== undefined ? { streamDurationCapMs: opts.durationCapMs } : {}),
-      },
+      { streamTimeouts: opts.timeouts },
     );
   } finally {
     for (const [k, v] of prevEnv) {
@@ -329,7 +319,6 @@ describe('runner stream-timeout guardrails (#699)', () => {
       backend: streamingBackend({ firstEventMs: 20, intervalMs: 40, events: 10, finish: 'done' })
         .backend,
       timeouts: { first: WIDE, idle: WIDE, body: 120 },
-      durationCapMs: WIDE,
     });
     expect(Date.now() - started).toBeGreaterThanOrEqual(350);
     expect(body.status).toBe('success');
@@ -341,50 +330,19 @@ describe('runner stream-timeout guardrails (#699)', () => {
       backend: streamingBackend({ firstEventMs: 20, intervalMs: WIDE, events: 1, finish: 'silent' })
         .backend,
       timeouts: { first: WIDE, idle: 80, body: WIDE },
-      durationCapMs: WIDE,
     });
     expect(body.status).toBe('failed');
     expect(body.errorMessage).toBe('stream timeout (arm=idle, idle=80ms)');
   });
 
-  test('build progress resets the duration budget', async () => {
+  test('a stream that keeps producing events runs past the retired duration cap', async () => {
     const body = await run({
-      backend: streamingBackend({ firstEventMs: 20, intervalMs: 40, events: 8, finish: 'done' })
+      backend: streamingBackend({ firstEventMs: 20, intervalMs: 30, events: 12, finish: 'done' })
         .backend,
       timeouts: { first: WIDE, idle: WIDE, body: WIDE },
-      durationCapMs: 150,
+      env: { CAIRN_STREAM_DURATION_CAP_MS: '150' },
     });
     expect(body.status).toBe('success');
-  });
-
-  test('failure mode 3: a continuously active but unbounded stream hits the step-level absolute cap (not reset by events)', async () => {
-    const body = await run({
-      backend: streamingBackend({
-        firstEventMs: 20,
-        intervalMs: 30,
-        events: Number.POSITIVE_INFINITY,
-        finish: 'silent',
-      }).backend,
-      timeouts: { first: WIDE, idle: WIDE, body: WIDE },
-      env: { [STREAM_DURATION_CAP_ENV]: '150' },
-    });
-    expect(body.status).toBe('failed');
-    expect(body.errorMessage).toBe('stream timeout (arm=duration, cap=150ms)');
-  });
-
-  test('failure mode 3 (env knob): CAIRN_STREAM_DURATION_CAP_MS configures the cap', async () => {
-    const body = await run({
-      backend: streamingBackend({
-        firstEventMs: 20,
-        intervalMs: 30,
-        events: Number.POSITIVE_INFINITY,
-        finish: 'silent',
-      }).backend,
-      timeouts: { first: WIDE, idle: WIDE, body: WIDE },
-      env: { [STREAM_DURATION_CAP_ENV]: '250' },
-    });
-    expect(body.status).toBe('failed');
-    expect(body.errorMessage).toBe('stream timeout (arm=duration, cap=250ms)');
   });
 
   test('failure mode 3b (env knob): CAIRN_STREAM_IDLE_MS widens the idle arm for slow providers', async () => {
@@ -392,7 +350,6 @@ describe('runner stream-timeout guardrails (#699)', () => {
       backend: streamingBackend({ firstEventMs: 20, intervalMs: 150, events: 3, finish: 'done' })
         .backend,
       timeouts: { first: WIDE, idle: 80, body: 120 },
-      durationCapMs: WIDE,
       env: { [STREAM_IDLE_ENV]: '600' },
     });
     expect(body.status).toBe('success');
@@ -403,7 +360,6 @@ describe('runner stream-timeout guardrails (#699)', () => {
       backend: streamingBackend({ firstEventMs: 150, intervalMs: 20, events: 3, finish: 'done' })
         .backend,
       timeouts: { first: 60, idle: WIDE, body: 100 },
-      durationCapMs: WIDE,
       env: { [STREAM_FIRST_EVENT_ENV]: '600' },
     });
     expect(body.status).toBe('success');
@@ -414,7 +370,6 @@ describe('runner stream-timeout guardrails (#699)', () => {
       backend: streamingBackend({ firstEventMs: 20, intervalMs: WIDE, events: 1, finish: 'silent' })
         .backend,
       timeouts: { first: WIDE, idle: 80, body: WIDE },
-      durationCapMs: WIDE,
       env: { [STREAM_IDLE_ENV]: 'twenty minutes' },
     });
     expect(body.status).toBe('failed');
@@ -430,7 +385,6 @@ describe('runner stream-timeout guardrails (#699)', () => {
         finish: 'silent',
       }).backend,
       timeouts: { first: 60, idle: WIDE, body: WIDE },
-      durationCapMs: WIDE,
     });
     expect(body.status).toBe('failed');
     expect(body.errorMessage).toBe('stream timeout (arm=first, first=60ms)');
@@ -441,27 +395,21 @@ describe('runner stream-timeout guardrails (#699)', () => {
       backend: streamingBackend({ firstEventMs: 20, intervalMs: WIDE, events: 1, finish: 'silent' })
         .backend,
       timeouts: { first: WIDE, idle: WIDE, body: 80 },
-      durationCapMs: WIDE,
     });
     expect(body.status).toBe('failed');
     expect(body.errorMessage).toBe('stream timeout (arm=body, body=80ms)');
   });
 
-  test("failure mode 4 (wording single source): all four arms' wording names the arm and value", () => {
-    const timeouts = { first: 300_000, idle: 480_000, body: 540_000, durationCap: 3_600_000 };
+  test("failure mode 4 (wording single source): each arm's wording names the arm and value", () => {
+    const timeouts = { first: 300_000, idle: 480_000, body: 540_000 };
     const cases: [StreamTimeoutArm, string][] = [
       ['first', 'stream timeout (arm=first, first=300000ms)'],
       ['idle', 'stream timeout (arm=idle, idle=480000ms)'],
       ['body', 'stream timeout (arm=body, body=540000ms)'],
-      ['duration', 'stream timeout (arm=duration, cap=3600000ms)'],
     ];
     for (const [arm, expected] of cases) {
       expect(streamTimeoutMessage(arm, timeouts)).toBe(expected);
     }
-  });
-
-  test('cap default = 3600000 (falls back to the default wall when env is unset)', () => {
-    expect(STREAM_DURATION_CAP_DEFAULT_MS).toBe(3_600_000);
   });
 });
 
@@ -471,7 +419,6 @@ describe('runner tool-execution liveness (#1591)', () => {
     const body = await run({
       backend,
       timeouts: { first: WIDE, idle: 80, body: WIDE },
-      durationCapMs: WIDE,
     });
     expect(body.status).toBe('success');
     expect(observations).toEqual({ completedTools: 1, stoppedDuringTool: false });
@@ -482,7 +429,6 @@ describe('runner tool-execution liveness (#1591)', () => {
     const body = await run({
       backend,
       timeouts: { first: WIDE, idle: 80, body: 120 },
-      durationCapMs: WIDE,
     });
     expect(body.status).toBe('success');
     expect(observations).toEqual({ completedTools: 1, stoppedDuringTool: false });
@@ -493,31 +439,9 @@ describe('runner tool-execution liveness (#1591)', () => {
     const body = await run({
       backend,
       timeouts: { first: WIDE, idle: 80, body: WIDE },
-      durationCapMs: WIDE,
     });
     expect(observations.completedTools).toBe(1);
     expect(body.status).toBe('failed');
     expect(body.errorMessage).toBe('stream timeout (arm=idle, idle=80ms)');
-  });
-
-  test('a running tool call holds the non-absolute duration cap, while an explicit cap env still applies', async () => {
-    const held = toolExecutionBackend({ finish: 'done' });
-    const heldBody = await run({
-      backend: held.backend,
-      timeouts: { first: WIDE, idle: 80, body: WIDE },
-      durationCapMs: 160,
-    });
-    expect(held.observations).toEqual({ completedTools: 1, stoppedDuringTool: false });
-    expect(heldBody.status).toBe('success');
-
-    const capped = toolExecutionBackend({ finish: 'done' });
-    const cappedBody = await run({
-      backend: capped.backend,
-      timeouts: { first: WIDE, idle: 80, body: WIDE },
-      env: { [STREAM_DURATION_CAP_ENV]: '160' },
-    });
-    expect(capped.observations.stoppedDuringTool).toBe(true);
-    expect(cappedBody.status).toBe('failed');
-    expect(cappedBody.errorMessage).toBe('stream timeout (arm=duration, cap=160ms)');
   });
 });

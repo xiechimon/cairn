@@ -67,9 +67,12 @@ export const quotaWaitSchema = z.object({
   modelId: z.string().nullable().optional(),
   retryAfterMs: z.number().int().nullable(),
   probeAt: z.number().int(),
-  resumeAt: z.number().int().nullable().optional(),
+  userResumeAt: z.number().int().nullable().optional(),
 });
 export type QuotaWait = z.infer<typeof quotaWaitSchema>;
+
+export const resumedAtBodySchema = z.object({ resume: z.boolean() });
+export type ResumedAtBody = z.infer<typeof resumedAtBodySchema>;
 
 const promptRound = z.number().int().min(1);
 

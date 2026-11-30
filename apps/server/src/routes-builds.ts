@@ -24,7 +24,6 @@ import { openSseStream } from './lib/sse-headers.js';
 import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { jsonBody, requireProject, svcOf } from './routes-helpers.js';
 import { enqueueLocalFolderAction } from './services/build-merge-request.js';
-import { setBuildQuotaResume } from './services/build-quota-resume.js';
 import { retryBuildNow } from './services/build-retry-now.js';
 import {
   applyBuildStepAction,
@@ -54,10 +53,6 @@ import { requireTeamBuild, requireTeamConversation } from './services/tool-guard
 
 const buildRetryNowBodySchema = z.object({
   clientMessageId: z.string().min(1).max(128).optional(),
-});
-
-const buildQuotaResumeBodySchema = z.object({
-  scheduled: z.boolean(),
 });
 
 function chiefPageContent(content: unknown): unknown {
@@ -279,14 +274,6 @@ export function registerBuildRoutes(app: Hono, ctx: AppContext): void {
       if (err instanceof PhaseTransitionError) throw new HttpError(409, err.message, 'conflict');
       throw err;
     }
-  });
-
-  app.post('/api/builds/:id/quota-resume', async (c) => {
-    const buildId = c.req.param('id');
-    requireTeamBuild(ctx.db, buildId, ctx.team.id);
-    const body = parseWith(buildQuotaResumeBodySchema, (await jsonBody(c)) ?? {}, 'body');
-    const result = setBuildQuotaResume(svc, buildId, body.scheduled);
-    return c.json({ delegated: true, ...result }, 202);
   });
 
   app.get('/api/builds/:id/model-choices', (c) => {

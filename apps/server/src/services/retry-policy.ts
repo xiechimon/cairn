@@ -42,8 +42,11 @@ export interface RetryBuildSlice {
   retryAttempt: number;
   retryClass?: RetryFailureClass | null;
   retryNextAt?: number | null;
-  retryWindowStartedAt?: number | null;
   retryParkReason?: RetryReasonCode | null;
+}
+
+export function nextRetryAttempt(previousAttempt: number, continuesEpisode: boolean): number {
+  return continuesEpisode ? previousAttempt + 1 : 0;
 }
 
 export function retryIsParked(error: string, failureCode?: StepFailureCode | null): boolean {

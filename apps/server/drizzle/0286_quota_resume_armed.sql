@@ -1,0 +1,1 @@
+ALTER TABLE `build` ADD `quotaResumeArmed` integer DEFAULT false NOT NULL;

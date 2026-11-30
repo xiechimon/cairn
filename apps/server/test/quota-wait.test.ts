@@ -4,6 +4,8 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import {
   build as buildTable,
+  chief as chiefTable,
+  chiefThread as chiefThreadTable,
   machine as machineTable,
   message as messageTable,
   notification as notificationTable,
@@ -11,7 +13,7 @@ import {
   step as stepTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
+import { applyQuotaWaitStep, sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
 import {
   bootServer,
   claimedGeneration,
@@ -20,7 +22,7 @@ import {
   seedSessionRoute,
   type TestServer,
 } from './helpers.js';
-import { readStepFixture } from './step-groups-fixture.js';
+import { insertStepFixture, readStepFixture } from './step-groups-fixture.js';
 
 async function call(
   app: Hono,
@@ -208,28 +210,28 @@ describe('quota hold (#1261)', () => {
 
   test('W4: a quota hold never resumes by itself; scheduling it releases at the reset time', async () => {
     const w = await setupWorld();
-    const buildId = await startBuild(w);
+    await startBuild(w);
     const { stepId } = await claim(w);
     const at = Date.now();
     await done(w, stepId, {
       status: 'failed',
-      errorMessage: '429: rate limited',
-      quotaBlock: { ...QUOTA_BLOCK, kind: 'capacity', retryAfterMs: 60_000 },
+      errorMessage: '402: quota exhausted',
+      quotaBlock: { ...QUOTA_BLOCK, retryAfterMs: 60_000 },
     });
     let stepRow = readStepFixture(w.s.db, stepId)!;
     expect(stepRow.status).toBe('waiting_quota');
-    const block = stepRow.quotaBlock as { probeAt: number; resumeAt?: number | null };
-    expect(block.resumeAt ?? null).toBeNull();
+    const block = stepRow.quotaBlock as { probeAt: number; userResumeAt?: number | null };
+    expect(block.userResumeAt ?? null).toBeNull();
     sweepQuotaWaitSteps(w.s.svc, at + 1_000);
     sweepQuotaWaitSteps(w.s.svc, block.probeAt + 1);
     expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
 
-    const armed = await call(w.s.app, 'POST', `/api/builds/${buildId}/quota-resume`, {
-      body: { scheduled: true },
+    const armed = await call(w.s.app, 'POST', `/api/todos/${w.todoId}/resume`, {
+      body: { resume: true },
     });
-    expect(armed.status).toBe(202);
-    const stored = readStepFixture(w.s.db, stepId)!.quotaBlock as { resumeAt: number | null };
-    expect(stored.resumeAt).toBe(block.probeAt);
+    expect(armed.status).toBe(200);
+    const stored = readStepFixture(w.s.db, stepId)!.quotaBlock as { userResumeAt: number | null };
+    expect(stored.userResumeAt).toBe(block.probeAt);
     sweepQuotaWaitSteps(w.s.svc, block.probeAt + 1);
     stepRow = readStepFixture(w.s.db, stepId)!;
     expect(stepRow.status).toBe('pending');
@@ -243,7 +245,7 @@ describe('quota hold (#1261)', () => {
 
   test('W4b: pressing 到点继续 again before the time cancels the scheduled resume', async () => {
     const w = await setupWorld();
-    const buildId = await startBuild(w);
+    await startBuild(w);
     const { stepId } = await claim(w);
     await done(w, stepId, {
       status: 'failed',
@@ -251,22 +253,137 @@ describe('quota hold (#1261)', () => {
       quotaBlock: QUOTA_BLOCK,
     });
     const first = readStepFixture(w.s.db, stepId)!.quotaBlock as { probeAt: number };
-    const on = await call(w.s.app, 'POST', `/api/builds/${buildId}/quota-resume`, {
-      body: { scheduled: true },
+    const on = await call(w.s.app, 'POST', `/api/todos/${w.todoId}/resume`, {
+      body: { resume: true },
     });
-    expect(on.status).toBe(202);
+    expect(on.status).toBe(200);
     expect(
-      (readStepFixture(w.s.db, stepId)!.quotaBlock as { resumeAt: number | null }).resumeAt,
+      (readStepFixture(w.s.db, stepId)!.quotaBlock as { userResumeAt: number | null }).userResumeAt,
     ).toBe(first.probeAt);
-    const off = await call(w.s.app, 'POST', `/api/builds/${buildId}/quota-resume`, {
-      body: { scheduled: false },
+    const off = await call(w.s.app, 'POST', `/api/todos/${w.todoId}/resume`, {
+      body: { resume: false },
     });
-    expect(off.status).toBe(202);
+    expect(off.status).toBe(200);
     expect(
-      (readStepFixture(w.s.db, stepId)!.quotaBlock as { resumeAt: number | null }).resumeAt,
+      (readStepFixture(w.s.db, stepId)!.quotaBlock as { userResumeAt: number | null }).userResumeAt,
     ).toBeNull();
     sweepQuotaWaitSteps(w.s.svc, first.probeAt + 1);
     expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
+  });
+
+  test('W4e: a Coordinator turn out of quota continues by itself at the reset time', async () => {
+    const w = await setupWorld();
+    const now = Date.now();
+    const chiefId = `chief-${w.s.user.id}-${w.s.team.id}`;
+    w.s.db
+      .insert(chiefTable)
+      .values({
+        id: chiefId,
+        userId: w.s.user.id,
+        teamId: w.s.team.id,
+        watches: [],
+        wakes: [],
+        lastTurnAt: null,
+        createdAt: now,
+        tz: 'UTC',
+      })
+      .run();
+    w.s.db
+      .insert(chiefThreadTable)
+      .values({
+        id: 'chief-quota',
+        chiefId,
+        userId: w.s.user.id,
+        teamId: w.s.team.id,
+        projectId: null,
+        title: 'Coordinator',
+        createdAt: now,
+        updatedAt: now,
+        lastTurnAt: null,
+        sessionRuntime: 'pi',
+        sessionId: '',
+        sessionOpenedAt: now,
+        pendingSessionResumeAt: null,
+        toolDefHashes: {},
+        toolResultHashes: {},
+        activeRun: { phase: 'chief' },
+      })
+      .run();
+    insertStepFixture(w.s.db, {
+      id: 'chief-quota-step',
+      buildId: 'chief-quota',
+      kind: 'chief',
+      machineId: null,
+      status: 'claimed',
+      holdReason: null,
+      holdUntil: null,
+      holdCount: 0,
+      createdAt: now,
+    });
+    const stepRow = w.s.db
+      .select()
+      .from(stepTable)
+      .where(eq(stepTable.id, 'chief-quota-step'))
+      .get()!;
+    applyQuotaWaitStep(w.s.svc, stepRow, { ...QUOTA_BLOCK, retryAfterMs: 3_600_000 });
+    const block = readStepFixture(w.s.db, 'chief-quota-step')!.quotaBlock as { probeAt: number };
+    sweepQuotaWaitSteps(w.s.svc, block.probeAt - 1);
+    expect(readStepFixture(w.s.db, 'chief-quota-step')!.status).toBe('waiting_quota');
+    sweepQuotaWaitSteps(w.s.svc, block.probeAt + 1);
+    expect(readStepFixture(w.s.db, 'chief-quota-step')!.status).toBe('pending');
+  });
+
+  test('W4c: a capacity hold retries on its own at the probe time', async () => {
+    const w = await setupWorld();
+    await startBuild(w);
+    const { stepId } = await claim(w);
+    await done(w, stepId, {
+      status: 'failed',
+      errorMessage: '529: overloaded',
+      quotaBlock: { ...QUOTA_BLOCK, kind: 'capacity', retryAfterMs: 60_000 },
+    });
+    const block = readStepFixture(w.s.db, stepId)!.quotaBlock as { probeAt: number };
+    sweepQuotaWaitSteps(w.s.svc, block.probeAt - 1);
+    expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
+    sweepQuotaWaitSteps(w.s.svc, block.probeAt + 1);
+    expect(readStepFixture(w.s.db, stepId)!.status).toBe('pending');
+  });
+
+  test('W4f: cancelling 到点继续 just after the reset released the step disarms the next hold', async () => {
+    const w = await setupWorld();
+    await startBuild(w);
+    const first = await claim(w);
+    await done(w, first.stepId, { status: 'failed', errorMessage: '402', quotaBlock: QUOTA_BLOCK });
+    await call(w.s.app, 'POST', `/api/todos/${w.todoId}/resume`, { body: { resume: true } });
+    const armedAt = readStepFixture(w.s.db, first.stepId)!.quotaBlock as { probeAt: number };
+    sweepQuotaWaitSteps(w.s.svc, armedAt.probeAt + 1);
+    const cancel = await call(w.s.app, 'POST', `/api/todos/${w.todoId}/resume`, {
+      body: { resume: false },
+    });
+    expect(cancel.status).toBe(200);
+    const again = await claim(w);
+    await done(w, again.stepId, { status: 'failed', errorMessage: '402', quotaBlock: QUOTA_BLOCK });
+    const held = readStepFixture(w.s.db, again.stepId)!.quotaBlock as {
+      userResumeAt: number | null;
+    };
+    expect(held.userResumeAt).toBeNull();
+  });
+
+  test('W4d: an armed resume stays armed when the reset comes and quota is still out', async () => {
+    const w = await setupWorld();
+    await startBuild(w);
+    const first = await claim(w);
+    await done(w, first.stepId, { status: 'failed', errorMessage: '402', quotaBlock: QUOTA_BLOCK });
+    await call(w.s.app, 'POST', `/api/todos/${w.todoId}/resume`, { body: { resume: true } });
+    const armedAt = readStepFixture(w.s.db, first.stepId)!.quotaBlock as { probeAt: number };
+    sweepQuotaWaitSteps(w.s.svc, armedAt.probeAt + 1);
+    const again = await claim(w);
+    await done(w, again.stepId, { status: 'failed', errorMessage: '402', quotaBlock: QUOTA_BLOCK });
+    const held = readStepFixture(w.s.db, again.stepId)!.quotaBlock as {
+      probeAt: number;
+      userResumeAt: number | null;
+    };
+    expect(held.userResumeAt).toBe(held.probeAt);
   });
 
   test('W7: a provider-stated resume time is kept as the row’s stated date', async () => {
@@ -288,7 +405,7 @@ describe('quota hold (#1261)', () => {
 
   test('W10: a stated resume weeks away stays waiting until the user arms it', async () => {
     const w = await setupWorld();
-    const buildId = await startBuild(w);
+    await startBuild(w);
     const { stepId } = await claim(w);
     const sevenDays = 7 * 24 * 3_600_000;
     await done(w, stepId, {
@@ -299,18 +416,16 @@ describe('quota hold (#1261)', () => {
     const block = readStepFixture(w.s.db, stepId)!.quotaBlock as {
       lastAt: number;
       probeAt: number;
-      resumeAt?: number | null;
+      userResumeAt?: number | null;
     };
     expect(block.probeAt - block.lastAt).toBe(sevenDays);
-    expect(block.resumeAt ?? null).toBeNull();
+    expect(block.userResumeAt ?? null).toBeNull();
     expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + 30_000)).toBe(0);
     expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + 60_001)).toBe(0);
     expect(sweepQuotaWaitSteps(w.s.svc, block.probeAt + 1)).toBe(0);
     expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
 
-    await call(w.s.app, 'POST', `/api/builds/${buildId}/quota-resume`, {
-      body: { scheduled: true },
-    });
+    await call(w.s.app, 'POST', `/api/todos/${w.todoId}/resume`, { body: { resume: true } });
     expect(sweepQuotaWaitSteps(w.s.svc, block.probeAt + 1)).toBe(1);
     expect(readStepFixture(w.s.db, stepId)!.status).toBe('pending');
   });
@@ -331,7 +446,7 @@ describe('quota hold (#1261)', () => {
       expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
     }
   });
-  test('W12: a capacity wait keeps the provider retry-after as its reset time and stays waiting', async () => {
+  test('W12: a capacity wait keeps the provider’s retry-after instead of probing early', async () => {
     const w = await setupWorld();
     await startBuild(w);
     const { stepId } = await claim(w);
@@ -344,13 +459,11 @@ describe('quota hold (#1261)', () => {
     const block = readStepFixture(w.s.db, stepId)!.quotaBlock as {
       lastAt: number;
       probeAt: number;
-      resumeAt?: number | null;
     };
     expect(block.probeAt - block.lastAt).toBe(ninetyMin);
-    expect(block.resumeAt ?? null).toBeNull();
     expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + 60_000)).toBe(0);
-    expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + ninetyMin)).toBe(0);
-    expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
+    expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + ninetyMin - 1)).toBe(0);
+    expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + ninetyMin)).toBe(1);
   });
   test('W8: a notice with no resume time keeps the exponential probe', async () => {
     const w = await setupWorld();
@@ -370,7 +483,7 @@ describe('quota hold (#1261)', () => {
 
   test('W5: a second hold after a manual resume starts a fresh wait', async () => {
     const w = await setupWorld();
-    const buildId = await startBuild(w);
+    await startBuild(w);
     const { stepId } = await claim(w);
     await done(w, stepId, {
       status: 'failed',
@@ -386,9 +499,7 @@ describe('quota hold (#1261)', () => {
     };
     expect(b1.attempts).toBe(1);
     const window1 = b1.probeAt - b1.lastAt;
-    await call(w.s.app, 'POST', `/api/builds/${buildId}/quota-resume`, {
-      body: { scheduled: true },
-    });
+    await call(w.s.app, 'POST', `/api/todos/${w.todoId}/resume`, { body: { resume: true } });
     sweepQuotaWaitSteps(w.s.svc, b1.probeAt + 1);
     const { stepId: again } = await claim(w);
     expect(again).toBe(stepId);
@@ -452,9 +563,7 @@ describe('quota hold (#1261)', () => {
     const probeAt = (held.quotaBlock as { probeAt: number }).probeAt;
     sweepQuotaWaitSteps(w.s.svc, probeAt + 1);
     expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
-    await call(w.s.app, 'POST', `/api/builds/${buildId}/quota-resume`, {
-      body: { scheduled: true },
-    });
+    await call(w.s.app, 'POST', `/api/todos/${w.todoId}/resume`, { body: { resume: true } });
     sweepQuotaWaitSteps(w.s.svc, probeAt + 1);
     const again = await claim(w);
     await done(w, again.stepId, {
