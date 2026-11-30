@@ -234,9 +234,10 @@ export function fastGateInvocation({ env = process.env, lastFailedFiles = [] } =
 export function runFastGateBeforePush({
   root,
   spawn = spawnSync,
-  invocation = fastGateInvocation(),
+  env = process.env,
+  invocation = fastGateInvocation({ env }),
 }) {
-  return spawn(invocation.command, invocation.args, { cwd: root, stdio: 'inherit' });
+  return spawn(invocation.command, invocation.args, { cwd: root, stdio: 'inherit', env });
 }
 
 export { MAX_CONCURRENT_PREFLIGHT_RUNS };
@@ -550,12 +551,17 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   console.log(
     `[preflight] running the fast gate through ${invocation.runner}; nothing is pushed unless it passes`,
   );
-  const gate = runFastGateBeforePush({ root, invocation });
+  let gate = runFastGateBeforePush({ root, invocation });
   if (gate.status === HOST_UNREACHABLE) {
+    const env = { ...process.env, CAIRN_PREFLIGHT_GATE_WRAPPER: '' };
     console.error(
-      '[preflight] the fast gate never reached its test host, so this is not a red round: nothing was judged or pushed. Run preflight again without changing anything.',
+      '[preflight] the test host did not answer (exit 255); running the same fast gate on this machine instead, one test file at a time, and GitHub CI runs everything it skips',
     );
-    process.exit(HOST_UNREACHABLE);
+    gate = runFastGateBeforePush({
+      root,
+      env,
+      invocation: fastGateInvocation({ env, lastFailedFiles }),
+    });
   }
   if (gate.status !== 0) {
     if (!guard.sameSha) {

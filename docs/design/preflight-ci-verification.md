@@ -103,11 +103,14 @@ A lane verifies on GitHub before it enters the landing queue:
   summary with output tails and rerun commands, and exits `1`/`2`; it does not
   stop at the first failure as an `&&` chain would. Exit `255` is reserved for
   the wrapper itself (ssh's transport code): it means the wrapper lost its test
-  host, the gate judged nothing, and `preflight.mjs` says so and exits `255`
-  instead of reporting a red change, so the caller reruns unchanged.
+  host and the gate judged nothing. `preflight.mjs` then runs the same fast
+  gate on the local machine without the wrapper (one test file at a time;
+  `test:changed` runs only when it selects a single file) and continues on its
+  verdict, so no lane depends on reaching one test host; GitHub CI runs
+  everything the local gate skips.
 - Preflight counts judged rounds per lane and task branch until one of the
   branch's heads lands: a red fast gate and a pushed `ci` run each count once
-  per `HEAD`, an unchanged rerun or an exit `255` does not. The third round
+  per `HEAD`, an unchanged rerun does not. The third round
   stops before the gate with a message to report to whoever dispatched the
   lane; it runs only with `--reason "<why>"`, which is stamped into the head as
   a `Preflight-Reason:` trailer.

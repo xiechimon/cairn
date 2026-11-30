@@ -1312,7 +1312,7 @@ test('preflight CLI enforces --reason on 3rd green rerun for same lane+branch an
     mkdirSync(join(work, 'scripts/ops'), { recursive: true });
     writeFileSync(
       join(work, 'scripts/ops/preflight-fast-gate.mjs'),
-      `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(gateLog)}, '1\\n');\nprocess.exit(Number(process.env.STUB_GATE_EXIT ?? 0));\n`,
+      `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(gateLog)}, (process.env.CAIRN_PREFLIGHT_GATE_WRAPPER ? 'host' : 'local') + '\\n');\nprocess.exit(process.env.CAIRN_PREFLIGHT_GATE_WRAPPER ? 255 : Number(process.env.STUB_GATE_EXIT ?? 0));\n`,
     );
     git(['add', 'scripts/ops/preflight-fast-gate.mjs']);
     git(['commit', '--quiet', '-m', 'chore: base']);
@@ -1457,6 +1457,16 @@ if (apiUrl.includes('status=')) {
     const rThirdAfterLocal = runCli();
     assert.notEqual(rThirdAfterLocal.status, 0, 'a local fast-gate red counts as a round');
     assert.match(rThirdAfterLocal.stderr, /停下/);
+
+    git(['checkout', '--quiet', '-b', 'task-4', 'origin/main']);
+    writeFileSync(join(work, 't4.txt'), 't4\n');
+    git(['add', 't4.txt']);
+    git(['commit', '--quiet', '-m', 'fix: the test host is gone']);
+    writeFileSync(gateLog, '');
+    const rHostGone = runCli([], { CAIRN_PREFLIGHT_GATE_WRAPPER: 'lost-host --' });
+    assert.equal(rHostGone.status, 0, rHostGone.stderr);
+    assert.match(rHostGone.stderr, /running the same fast gate on this machine/);
+    assert.deepEqual(readFileSync(gateLog, 'utf8').trim().split('\n'), ['host', 'local']);
   } finally {
     releaseTestTempDir(root);
   }
