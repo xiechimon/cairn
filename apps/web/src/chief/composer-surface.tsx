@@ -13,7 +13,7 @@ import { useChief } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { coordinatorCanAnswer } from '../board/first-run-checklist-model.js';
 import { useNarrow } from '../board/use-narrow.js';
-import { CHAT_BODY_CLS } from '../components/chat/message-bubble.js';
+import { CHAT_BODY_CLS } from '../components/chat/chat-body.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { Button } from '../components/ui/button.js';
@@ -41,7 +41,7 @@ export const SEND_BTN_CLS =
   'ml-auto size-7 cursor-pointer rounded-(--radius-control) border-0 bg-transparent text-(--text-tertiary) hover:bg-(--menu-hover) hover:text-(--text-secondary) dark:hover:bg-(--menu-hover) aria-expanded:bg-transparent';
 export const SEND_ON_CLS = 'text-foreground hover:text-foreground dark:hover:text-foreground';
 export const STOP_CLS =
-  'text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover)';
+  'text-foreground hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover)';
 export const STOP_GLYPH_CLS = 'size-2.5 rounded-(--cds-radius-xs) bg-current';
 export const SEND_ICON_CLS = 'size-4.5';
 export const ROUND_HIT_CLS =
@@ -401,7 +401,7 @@ export function ComposerSurface({
               }
             >
               {narrow ? (
-                <span className={`${ROUND_FACE_CLS} bg-(--hover-1) text-(--text-secondary)`}>
+                <span className={`${ROUND_FACE_CLS} bg-(--hover-1)`}>
                   <span className={STOP_GLYPH_CLS} />
                 </span>
               ) : (

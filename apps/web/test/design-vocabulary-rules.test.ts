@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { CHAT_BODY_CLS } from '../src/components/chat/message-bubble.js';
+import { CHAT_BODY_CLS } from '../src/components/chat/chat-body.js';
 import { CODE_PILL_CLS } from '../src/components/code-pill.js';
 import { BadgeCount } from '../src/components/growth.js';
 import { parseFrontmatter } from '../src/design/design-doc.js';

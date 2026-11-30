@@ -22,6 +22,7 @@ const ANSWER = [
 const DRAFT = [
   '1. 测试一段很长的列表项，用来看换行以后第二行是不是和第一行的正文对齐，而不是跑到序号底下去，再多写一点让它一定换行',
   `2. ${LONG_DIGITS}`,
+  '   - 嵌套的子项也要挂在自己的正文下面，再多写一些字让它在窄屏和宽屏都一定会换行，继续再写一点点，不管用哪种字体都要比输入框宽，所以这里再补上一整句话把它撑开',
   '- 无序项也一样',
 ].join('\n');
 
@@ -60,7 +61,7 @@ async function openConversation(page: Page, scheme: 'light' | 'dark', width: num
   await expect(home.getByTestId('chief-composer-stop')).toBeVisible();
   const composer = home.getByTestId('chief-composer-input');
   await composer.fill(DRAFT);
-  await expect(home.getByTestId('mention-highlight').locator('[data-list-marker]')).toHaveCount(3);
+  await expect(home.getByTestId('mention-highlight').locator('[data-list-marker]')).toHaveCount(4);
   return home;
 }
 
@@ -94,7 +95,9 @@ for (const scheme of ['light', 'dark'] as const) {
           home.evaluate((root) => {
             const ta = root.querySelector('[data-testid="chief-composer-input"]');
             const mirror = root.querySelector('[data-testid="mention-highlight"]');
-            return ta !== null && mirror !== null && ta.scrollTop > 0 && ta.scrollTop === mirror.scrollTop;
+            if (ta === null || mirror === null) return false;
+            const atBottom = Math.abs(ta.scrollHeight - ta.clientHeight - ta.scrollTop) <= 1;
+            return atBottom && ta.scrollTop === mirror.scrollTop;
           }),
         )
         .toBe(true);
@@ -129,9 +132,12 @@ for (const scheme of ['light', 'dark'] as const) {
         const stop = root.querySelector('[data-testid="chief-composer-stop"]');
         const send = stop?.nextElementSibling;
         const stopGlyph = stop?.querySelector('span');
+        const nestedMarker = mirror?.querySelector<HTMLElement>('[data-list-marker="bullet"]');
+        const nestedText = nestedMarker?.nextElementSibling?.firstChild;
         const sendGlyph = send?.querySelector('svg');
         const draftEnd = mirror?.lastElementChild?.firstChild;
         if (
+          !nestedMarker || !nestedText ||
           !stop || !send || !stopGlyph || !sendGlyph || !draftEnd ||
           !oneLine || !listReply || !tailed || !typing || !dot || !intro || !list || !longItem ||
           !textarea || !field || !mirror || !marker || !itemText
@@ -145,7 +151,13 @@ for (const scheme of ['light', 'dark'] as const) {
         range.selectNodeContents(draftEnd);
         const lastLine = [...range.getClientRects()].filter((r) => r.width > 0).sort((a, b) => b.top - a.top)[0];
         const center = (el: Element) => rect(el).top + rect(el).height / 2;
+        const nestedLine = (nestedText.textContent ?? '').split('\n')[0] ?? '';
+        const nestedSpaces = /^ */.exec(nestedLine)?.[0].length ?? 0;
         return {
+          nestedRects: rangeRects(nestedText, nestedSpaces, nestedLine.length),
+          nestedMarkerRight: rect(nestedMarker).right,
+          stopInk: getComputedStyle(stop).color,
+          sendInk: getComputedStyle(send).color,
           stopBox: [rect(stop).width, rect(stop).height],
           sendBox: [rect(send).width, rect(send).height],
           stopGlyph: rect(stopGlyph).width,
@@ -193,11 +205,17 @@ for (const scheme of ['light', 'dark'] as const) {
       for (const left of bubbleItemLines)
         expect(Math.abs(left - (bubbleItemLines[0] ?? 0)), 'C56: a wrapped bubble item hangs under its text').toBeLessThanOrEqual(1);
       expect(geo.markerFill, 'C56: a composer list number has no chip').toBe('rgba(0, 0, 0, 0)');
+      const nestedLines = lineLefts(geo.nestedRects);
+      const hangColumn = nestedLines[0] ?? 0;
       expect(draftLines.length, 'C56: the long composer item wraps').toBeGreaterThan(1);
-      for (const left of draftLines.slice(1)) {
+      expect(nestedLines.length, 'C56: the long nested composer item wraps').toBeGreaterThan(1);
+      expect(hangColumn, 'C56: the hang column clears the widest marker').toBeGreaterThanOrEqual(geo.draftTextLeft);
+      for (const left of [...draftLines.slice(1), ...nestedLines.slice(1)]) {
         expect(left, 'C56: nothing sits under the composer list number').toBeGreaterThan(geo.markerRight);
-        expect(Math.abs(left - geo.draftTextLeft), 'C56: a wrapped composer item hangs under its text').toBeLessThanOrEqual(1);
+        expect(left, 'C56: nothing sits under a nested list marker').toBeGreaterThan(geo.nestedMarkerRight);
+        expect(Math.abs(left - hangColumn), 'C56: wrapped composer items hang on one column past every marker').toBeLessThanOrEqual(1);
       }
+      expect(geo.stopInk, 'C56: stop and send share one ink while there is a draft').toBe(geo.sendInk);
       expect(geo.stopBox, 'C56: stop and send sit in the same box').toEqual(geo.sendBox);
       expect(geo.stopGlyph, 'C56: the stop square is 10px').toBe(10);
       expect(geo.sendGlyph, 'C56: the send glyph is 18px').toBe(18);

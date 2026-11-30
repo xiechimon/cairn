@@ -16,6 +16,7 @@ import {
   STOP_GLYPH_CLS,
   TOOL_BTN_CLS,
 } from '../chief/composer-surface.js';
+import { CHAT_BODY_CLS } from '../components/chat/chat-body.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { type QueuedCapsule, QueuedCapsules } from '../components/queued-capsules.js';
@@ -40,8 +41,7 @@ import type { FileMentionEntry, MentionGroups } from '../overlay/mention-token.j
 const COMPOSER_FIELD =
   'composer relative flex flex-col rounded-(--radius-composer) border-0 data-drop-target:ring-2 data-drop-target:ring-(--focus-ring)';
 const COMPOSER_FIELD_READ_ONLY = 'bg-secondary shadow-(--shadow-composer)';
-const COMPOSER_INPUT =
-  'field-sizing-fixed h-7 min-h-0 max-h-(--composer-max-h) overflow-y-auto resize-none rounded-none border-none bg-transparent px-0.5 py-0.75 font-sans text-ui leading-5.5 md:text-ui text-(--foreground) tabular-nums shadow-none transition-none outline-none placeholder:text-(--text-tertiary) focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent';
+const COMPOSER_INPUT = `field-sizing-fixed h-7 min-h-0 max-h-(--composer-max-h) overflow-y-auto resize-none rounded-none border-none bg-transparent px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} md:text-ui text-(--foreground) tabular-nums shadow-none transition-none outline-none placeholder:text-(--text-tertiary) focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent`;
 
 interface ComposerProps {
   placeholder: string;
@@ -289,7 +289,7 @@ export function Composer({
             </div>
           ) : (
             <div
-              className="flex min-h-7 min-w-0 flex-1 items-center gap-2 px-0.5 text-ui leading-5.5 text-(--text-secondary)"
+              className={`flex min-h-7 min-w-0 flex-1 items-center gap-2 px-0.5 ${CHAT_BODY_CLS} text-(--text-secondary)`}
               data-testid="composer-placeholder"
             >
               {readOnly && <Lock className="size-5 flex-none" />}
@@ -314,7 +314,7 @@ export function Composer({
                 }
               >
                 {narrow ? (
-                  <span className={`${ROUND_FACE_CLS} bg-(--hover-1) text-(--text-secondary)`}>
+                  <span className={`${ROUND_FACE_CLS} bg-(--hover-1)`}>
                     {stopping ? (
                       <RingSpinner className="size-3.5" />
                     ) : (

@@ -44,20 +44,15 @@ export const MENTION_TEXTAREA_CLS =
 type Piece =
   | { text: string; kind?: undefined; listKind?: undefined }
   | { text: string; kind: MentionKind; listKind?: undefined }
-  | { text: string; kind?: undefined; listKind: ListMarkerKind; nested: boolean };
+  | { text: string; kind?: undefined; listKind: ListMarkerKind };
 
 function pieces(text: string, mentions: DisplayMention[], markers: ListMarkerSpan[]): Piece[] {
   const spans: (
     | { start: number; end: number; kind: MentionKind; listKind?: undefined }
-    | { start: number; end: number; kind?: undefined; listKind: ListMarkerKind; nested: boolean }
+    | { start: number; end: number; kind?: undefined; listKind: ListMarkerKind }
   )[] = [
     ...mentions.map((hit) => ({ start: hit.start, end: hit.end, kind: hit.kind })),
-    ...markers.map((marker) => ({
-      start: marker.start,
-      end: marker.end,
-      listKind: marker.kind,
-      nested: marker.start > marker.lineStart,
-    })),
+    ...markers.map((marker) => ({ start: marker.start, end: marker.end, listKind: marker.kind })),
   ].sort((a, b) => a.start - b.start);
 
   const out: Piece[] = [];
@@ -68,7 +63,7 @@ function pieces(text: string, mentions: DisplayMention[], markers: ListMarkerSpa
     out.push(
       hit.kind !== undefined
         ? { text: text.slice(hit.start, hit.end), kind: hit.kind }
-        : { text: text.slice(hit.start, hit.end), listKind: hit.listKind, nested: hit.nested },
+        : { text: text.slice(hit.start, hit.end), listKind: hit.listKind },
     );
     cursor = hit.end;
   }
@@ -91,12 +86,10 @@ function listHang(mirror: HTMLDivElement): number {
       range.setStart(token, 0);
       range.setEnd(rest, spaces);
       const right = range.getBoundingClientRect().right - lineLeft;
-      return [{ right, nested: marker.dataset.listNested !== undefined }];
+      return [right];
     },
   );
-  const top = prefixes.filter((prefix) => !prefix.nested);
-  const pool = top.length > 0 ? top : prefixes;
-  return pool.reduce((widest, prefix) => Math.max(widest, prefix.right), 0);
+  return prefixes.reduce((widest, right) => Math.max(widest, right), 0);
 }
 
 function hangTextarea(ta: HTMLTextAreaElement, mirror: HTMLDivElement) {
@@ -111,6 +104,17 @@ function syncGeometry(ta: HTMLTextAreaElement, mirror: HTMLDivElement) {
   mirror.style.top = `${ta.offsetTop}px`;
   mirror.style.width = `${ta.offsetWidth}px`;
   mirror.style.height = `${ta.offsetHeight}px`;
+  const style = getComputedStyle(ta);
+  const scrollbar =
+    ta.offsetWidth -
+    ta.clientWidth -
+    Number.parseFloat(style.borderLeftWidth) -
+    Number.parseFloat(style.borderRightWidth);
+  mirror.style.paddingRight = `${Number.parseFloat(style.paddingRight) + Math.max(0, scrollbar)}px`;
+  const paddingBottom = Number.parseFloat(style.paddingBottom);
+  mirror.style.paddingBottom = `${paddingBottom}px`;
+  const shortfall = ta.scrollHeight - mirror.scrollHeight;
+  if (shortfall > 0) mirror.style.paddingBottom = `${paddingBottom + shortfall}px`;
   mirror.scrollTop = ta.scrollTop;
 }
 
@@ -186,12 +190,7 @@ export function MentionHighlight({
             {part.text}
           </span>
         ) : part.listKind !== undefined ? (
-          <span
-            key={i}
-            data-list-marker={part.listKind}
-            data-list-nested={part.nested ? '' : undefined}
-            className={LIST_MARKER_SKIN}
-          >
+          <span key={i} data-list-marker={part.listKind} className={LIST_MARKER_SKIN}>
             {part.text}
           </span>
         ) : (

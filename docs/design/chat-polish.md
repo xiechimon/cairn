@@ -38,7 +38,7 @@ When you ask the Coordinator two numbered questions and it answers with a number
 | Typing that carries a blocked notice | Does not join the run | `apps/web/test/bubble-runs.test.ts` | this change |
 | Typing straight after the owner's message | Stands alone with full corners | `apps/web/test/bubble-runs.test.ts` | this change |
 | Long unbroken string in a list item | Wraps inside the item's text column | `apps/web/e2e/chat-text-column.spec.ts` | this change |
-| Composer list with nested and top-level markers | Hangs at the widest top-level marker | `apps/web/e2e/chat-text-column.spec.ts` | this change |
+| Composer list with nested and top-level markers | Hangs at the widest marker, nested included, so no wrapped line sits under any marker | `apps/web/e2e/chat-text-column.spec.ts` | this change |
 | Composer marker styling | Plain secondary ink, no fill or radius | `apps/web/e2e/chief-composer-list.spec.ts`, `apps/web/test/mention-highlight.test.ts` | this change |
 | Stop and send in light and dark at 1440 and 390 | Same box, centred on the last line | `apps/web/e2e/chat-text-column.spec.ts` | this change |
 | A spec brief card list, which shares the bubble list | 20px indent like a reply list | `apps/web/e2e/spec-brief-card.spec.ts` | this change |

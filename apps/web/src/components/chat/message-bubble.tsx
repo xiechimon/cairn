@@ -1,7 +1,6 @@
 import { cn } from 'cn';
 import type { ComponentProps } from 'react';
-
-export const CHAT_BODY_CLS = 'text-ui leading-5.5';
+import { CHAT_BODY_CLS } from './chat-body.js';
 
 export const MESSAGE_COL_MAX_CLS =
   'max-w-[min(85%,42rem)] sm:max-w-[min(85%,42rem,calc(100%-10rem))]';
@@ -22,6 +21,8 @@ const JOINED_CLS: Record<MessageSide, Record<BubbleRun, string>> = {
     last: 'rounded-tl-(--radius-sm)',
   },
 };
+
+export const REPLY_BUBBLE_SKIN_CLS = 'rounded-(--radius-bubble) bg-(--reply-bubble-fill) px-4';
 
 const BUBBLE_CLS = `relative w-fit max-w-full min-w-0 rounded-(--radius-bubble) px-4 py-2 font-sans ${CHAT_BODY_CLS} text-(--foreground) [overflow-wrap:anywhere]`;
 

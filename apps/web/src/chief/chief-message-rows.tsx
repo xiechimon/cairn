@@ -14,12 +14,13 @@ import { useLiveData } from '../api/provider.js';
 import { relativeTime } from '../board/rel-time.js';
 import { reportStatusWord } from '../board/status-words.js';
 import { ThreadLink } from '../board/thread-link.js';
+import { CHAT_BODY_CLS } from '../components/chat/chat-body.js';
 import { LiveRow, TYPING_JOINED_CLS, TypingDots } from '../components/chat/live-row.js';
 import {
   type BubbleRun,
-  CHAT_BODY_CLS,
   MESSAGE_COL_MAX_CLS,
   MessageBubble,
+  REPLY_BUBBLE_SKIN_CLS,
 } from '../components/chat/message-bubble.js';
 import { MessageMeta } from '../components/chat/message-meta.js';
 import type { MessageActions } from '../components/chat/message-press-menu.js';
@@ -756,7 +757,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
               notice={isLiveNotice(item.label)}
               blocked={item.blocked === true}
               blockedActions={<CoordinatorFixLinks kind={item.blockedKind} />}
-              joinsPrev={joinsPrev}
+              typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, joinsPrev && TYPING_JOINED_CLS)}
             />
           </MessageContent>
         </Message>
@@ -869,7 +870,9 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
             </MessageMeta>
           )}
           {item.typing === true && (
-            <TypingDots className={typingBelow ? cn('mt-0.5', TYPING_JOINED_CLS) : undefined} />
+            <TypingDots
+              className={cn(REPLY_BUBBLE_SKIN_CLS, typingBelow && cn('mt-0.5', TYPING_JOINED_CLS))}
+            />
           )}
         </MessageContent>
       </Message>

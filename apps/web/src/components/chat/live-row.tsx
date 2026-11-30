@@ -55,8 +55,7 @@ export function LivePulse({ className }: { className?: string }) {
 
 export const TYPING_JOINED_CLS = 'rounded-tl-(--radius-sm)';
 
-const TYPING_PILL =
-  'inline-flex h-9.5 w-fit items-center gap-1 rounded-(--radius-bubble) bg-(--reply-bubble-fill) px-4';
+const TYPING_PILL = 'inline-flex h-9.5 w-fit items-center gap-1 rounded-full bg-secondary px-4';
 
 function TypingDotMarks() {
   return [0, 1, 2].map((n) => (
@@ -146,10 +145,18 @@ export function TaskBlockedRow({ text, actions }: { text: string; actions?: Reac
   );
 }
 
-export function BlockedTyping({ text, actions }: { text: string; actions?: ReactNode }) {
+export function BlockedTyping({
+  text,
+  actions,
+  typingClassName,
+}: {
+  text: string;
+  actions?: ReactNode;
+  typingClassName?: string;
+}) {
   return (
     <span className="flex min-w-0 flex-col items-start gap-1" data-testid="queue-blocked">
-      <TypingDots />
+      <TypingDots className={typingClassName} />
       <span className="text-meta text-content-secondary [overflow-wrap:anywhere]">{text}</span>
       {actions}
     </span>
@@ -172,7 +179,7 @@ export interface LiveRowProps {
   blocked?: boolean;
   blockedActions?: ReactNode;
   disclosure?: { expand: string; collapse: string } | null;
-  joinsPrev?: boolean;
+  typingClassName?: string;
   children?: ReactNode;
 }
 
@@ -185,7 +192,7 @@ export function LiveRow({
   blocked = false,
   blockedActions,
   disclosure = null,
-  joinsPrev = false,
+  typingClassName,
   children,
 }: LiveRowProps) {
   const { t } = useI18n();
@@ -200,13 +207,19 @@ export function LiveRow({
   const testid = variant === 'detail' ? 'live-row' : undefined;
   if (variant === 'chief') {
     const labelText = t(label, labelVars);
-    if (blocked) return <BlockedTyping text={labelText} actions={blockedActions} />;
-    const joined = joinsPrev ? TYPING_JOINED_CLS : undefined;
-    if (!notice) return <TypingDots className={joined} label={labelText} />;
+    if (blocked)
+      return (
+        <BlockedTyping
+          text={labelText}
+          actions={blockedActions}
+          typingClassName={typingClassName}
+        />
+      );
+    if (!notice) return <TypingDots className={typingClassName} label={labelText} />;
     return (
       <Tooltip>
         <TooltipTrigger render={<span className="w-fit" />}>
-          <TypingDots className={joined} label={labelText} />
+          <TypingDots className={typingClassName} label={labelText} />
         </TooltipTrigger>
         <TooltipContent side="top" align="start" sideOffset={6} data-testid="chief-live-notice">
           {labelText}
