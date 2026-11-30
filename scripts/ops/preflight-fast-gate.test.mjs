@@ -729,6 +729,7 @@ test('preflight folds formatter and journal-newline fixes into HEAD, and never t
 test('the fold sorts imports as well as formatting, so an import-order nit never costs a round', () => {
   const root = makeTestTempDir('preflight-imports-');
   try {
+    writeFileSync(join(root, 'biome.json'), '{}\n');
     writeFileSync(
       join(root, 'b.ts'),
       "import { z } from './z';\nimport { a } from './a';\nexport const x = [a,   z];\n",
