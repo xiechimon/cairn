@@ -373,9 +373,10 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
           ? snapshot.peers.map((peer) => {
               const enrolled = rows.find(
                 (row) =>
-                  normalizedMachineName(row.name) === normalizedMachineName(peer.name) ||
-                  normalizedMachineName(row.capabilities?.hostname ?? '') ===
-                    normalizedMachineName(peer.name),
+                  (row.online || row.lastSeenAt !== null) &&
+                  (normalizedMachineName(row.name) === normalizedMachineName(peer.name) ||
+                    normalizedMachineName(row.capabilities?.hostname ?? '') ===
+                      normalizedMachineName(peer.name)),
               );
               return {
                 id: peer.id,
@@ -635,6 +636,18 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
       const address = peerAddress(peer);
       if (address === null)
         throw new HttpError(409, 'This computer has no reachable Tailscale address');
+      deps.db
+        .delete(machine)
+        .where(
+          and(
+            eq(machine.teamId, deps.teamId),
+            isNull(machine.retiredAt),
+            eq(machine.online, false),
+            isNull(machine.lastSeenAt),
+            eq(machine.name, peer.name),
+          ),
+        )
+        .run();
       const loginUser = body.loginUser ?? userInfo().username;
       const id = newRecordId();
       const createdAt = now();
