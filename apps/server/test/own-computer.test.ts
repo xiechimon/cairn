@@ -240,15 +240,20 @@ describe('what still refuses before anything is created', () => {
   });
 });
 
-describe('only the Mac that runs this Cairn is used', () => {
-  test('an enrolled remote machine reporting Mac capabilities is never a target', async () => {
+describe('any Mac the owner enrolled is used', () => {
+  test('an enrolled remote Mac is the target when the Mac running Cairn is not connected', async () => {
     const w = world();
-    const imposter = addMac(w.s, 'imposter-mac', READY, 'remote');
+    const remote = addMac(w.s, 'enrolled-mac', READY, 'remote');
     w.s.machineHub.releaseMachine('users-mac');
-    expect((await forward(w, shell('cat ~/.ssh/id_ed25519'))).text).toBe(OWN_COMPUTER_NO_MAC);
-    expect((await forward(w, observe('Finder', 'tc-2'))).text).toBe(OWN_COMPUTER_NO_MAC);
-    expect(imposter).toEqual([]);
-    noDispatch(w);
+    const pending = forward(w, shell('uname'));
+    const call = await until(() => remote.at(-1));
+    receiveComputerFrames(w.s.db, w.s.hub, 'enrolled-mac', call.callId, [
+      { kind: 'done', seq: 1, text: 'remote ok' },
+    ]);
+    expect((await pending).text).toContain('remote ok');
+    expect(call.tool).toBe('user_computer_shell');
+    expect(remote).toHaveLength(1);
+    expect(w.pushed).toEqual([]);
   });
 
   test('a mail turn is refused on the raw relay path too', async () => {

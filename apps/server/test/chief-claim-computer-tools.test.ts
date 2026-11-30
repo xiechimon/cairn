@@ -117,24 +117,21 @@ describe('a Runner-claimed chief turn offers the computer tools the machine repo
   });
 
   test.each([
-    ['the local Mac that runs Cairn', 'local', true],
-    ['a remote machine reporting the same capabilities', 'remote', false],
-  ])(
-    "%s decides whether the user's own-Mac tools are on the claim payload",
-    async (_label, kind, offered) => {
-      const s = boot();
-      const mac = insertMachine(s, {
-        name: 'users-mac',
-        capabilities: {
-          mcpServers: [],
-          skills: [],
-          ownComputer: true,
-          ownComputerShell: true,
-        },
-      });
-      s.db.update(machineTable).set({ kind }).where(eq(machineTable.id, mac)).run();
-      const names = await toolNames(s);
-      for (const name of OWN_TOOLS) expect(names.includes(name)).toBe(offered);
-    },
-  );
+    ['the local Mac that runs Cairn', 'local'],
+    ['a remote Mac the owner enrolled that reports the same capabilities', 'remote'],
+  ])("%s carries the user's own-Mac tools on the claim payload", async (_label, kind) => {
+    const s = boot();
+    const mac = insertMachine(s, {
+      name: 'users-mac',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        ownComputer: true,
+        ownComputerShell: true,
+      },
+    });
+    s.db.update(machineTable).set({ kind }).where(eq(machineTable.id, mac)).run();
+    const names = await toolNames(s);
+    for (const name of OWN_TOOLS) expect(names).toContain(name);
+  });
 });

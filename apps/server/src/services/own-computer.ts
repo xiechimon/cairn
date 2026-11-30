@@ -14,8 +14,10 @@ import type { MachineDeps } from './machine-deps.js';
 type ThreadRow = typeof chiefThread.$inferSelect;
 type MachineRow = typeof machine.$inferSelect;
 
-function servesTool(row: MachineRow, tool: OwnComputerTool): boolean {
-  if (row.kind !== 'local') return false;
+type OwnComputerHost = Pick<MachineRow, 'retiredAt' | 'apiKeyId' | 'capabilities'>;
+
+export function machineServesOwnComputer(row: OwnComputerHost, tool: OwnComputerTool): boolean {
+  if (row.retiredAt !== null || row.apiKeyId !== null) return false;
   return tool === 'user_computer_shell'
     ? row.capabilities?.ownComputerShell === true
     : row.capabilities?.ownComputer === true;
@@ -27,7 +29,11 @@ export function teamOffersOwnComputer(db: Db, teamId: string): boolean {
     .from(machine)
     .where(eq(machine.teamId, teamId))
     .all()
-    .some((row) => servesTool(row, 'user_computer_shell') || servesTool(row, 'user_computer_act'));
+    .some(
+      (row) =>
+        machineServesOwnComputer(row, 'user_computer_shell') ||
+        machineServesOwnComputer(row, 'user_computer_act'),
+    );
 }
 
 export function ownComputerOffered(db: Db, threadId: string): boolean {
@@ -47,7 +53,13 @@ function selectedOwnComputerHost(
     .from(machine)
     .where(eq(machine.teamId, thread.teamId))
     .all()
-    .find((row) => servesTool(row, tool) && deps.machineHub.isConnected(row.id));
+    .filter((row) => machineServesOwnComputer(row, tool) && deps.machineHub.isConnected(row.id))
+    .sort(
+      (a, b) =>
+        Number(b.kind === 'local') - Number(a.kind === 'local') ||
+        (b.lastSeenAt ?? 0) - (a.lastSeenAt ?? 0) ||
+        a.id.localeCompare(b.id),
+    )[0];
 }
 
 /**

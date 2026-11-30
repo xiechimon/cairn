@@ -28,7 +28,7 @@ import {
   storedComputerParams,
 } from './computer-call-store.js';
 import { isOwnerDecider } from './instance-owner.js';
-import { workspaceCwdRefusal } from './own-computer.js';
+import { machineServesOwnComputer, workspaceCwdRefusal } from './own-computer.js';
 
 export const HOST_SHELL_ESCALATION_ACTION = 'host.shell.escalate';
 export const HOST_SHELL_ESCALATION_TOOL_CALL_ID = 'host-shell-escalate';
@@ -199,7 +199,7 @@ export function validateHostShellEscalationApproval(
     .from(machine)
     .where(and(eq(machine.teamId, teamId), eq(machine.id, binding.machineId)))
     .get();
-  if (host?.kind !== 'local' || host.capabilities?.ownComputerShell !== true) {
+  if (host === undefined || !machineServesOwnComputer(host, 'user_computer_shell')) {
     throw new HttpError(409, 'this Mac is no longer available for host shell commands');
   }
   return binding;

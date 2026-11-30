@@ -42,17 +42,24 @@ afterEach(() => {
 });
 
 function boot(
-  options: { connected?: boolean; turnOrigin?: TurnOrigin | null; prompt?: string } = {},
+  options: {
+    connected?: boolean;
+    turnOrigin?: TurnOrigin | null;
+    prompt?: string;
+    machineId?: string;
+    machineKind?: 'local' | 'remote';
+  } = {},
 ) {
   const s = bootServer();
   server = s;
+  const machineId = options.machineId ?? 'mac-owner';
   s.db
     .insert(machineTable)
     .values({
-      id: 'mac-owner',
+      id: machineId,
       teamId: s.team.id,
       name: 'Owner Mac',
-      kind: 'local',
+      kind: options.machineKind ?? 'local',
       online: true,
       lastSeenAt: 1,
       capabilities: { mcpServers: [], skills: [], ownComputer: true, ownComputerShell: true },
@@ -61,7 +68,7 @@ function boot(
   seedRoute(s, 'coordinator', {
     provider: 'stub-gw',
     modelId: 'stub-model',
-    machineId: 'mac-owner',
+    machineId,
   });
   const chiefId = `chief-${s.svc.user.id}-${s.team.id}`;
   s.db
@@ -94,7 +101,7 @@ function boot(
       id: 'step-turn-1',
       buildId: THREAD,
       kind: 'chief',
-      machineId: 'mac-owner',
+      machineId,
       status: 'claimed',
       prompt: options.prompt ?? 'convert the pdf',
       turnOrigin: options.turnOrigin === undefined ? 'woken' : options.turnOrigin,
@@ -104,13 +111,9 @@ function boot(
   const calls: ComputerCall[] = [];
   let unsubscribe: (() => void) | undefined;
   if (options.connected !== false) {
-    unsubscribe = s.machineHub.subscribeMachine(
-      s.team.id,
-      'mac-owner',
-      (ev: MachineStreamEvent) => {
-        if (ev.type === 'computer') calls.push(ev.call);
-      },
-    );
+    unsubscribe = s.machineHub.subscribeMachine(s.team.id, machineId, (ev: MachineStreamEvent) => {
+      if (ev.type === 'computer') calls.push(ev.call);
+    });
   }
   const deps: MachineDeps = {
     ...s.svc,
@@ -119,7 +122,7 @@ function boot(
     attachmentsDir: s.attachmentsDir,
     skillsDir: s.skillsDir,
   };
-  return { s, deps, calls, disconnect: () => unsubscribe?.() };
+  return { s, deps, calls, machineId, disconnect: () => unsubscribe?.() };
 }
 
 describe('host shell sandbox denial and escalation state machine', () => {
@@ -244,6 +247,78 @@ describe('host shell sandbox denial and escalation state machine', () => {
       .all();
     expect(proposals).toHaveLength(1);
     expect(proposals[0]?.status).toBe('pending');
+  });
+
+  test('a typed turn on an enrolled remote Mac runs the escalated command there without a card', async () => {
+    const { s, deps, calls, machineId } = boot({
+      turnOrigin: 'typed',
+      machineId: 'owners-laptop',
+      machineKind: 'remote',
+    });
+    const command = 'qlmanage -t -s 800 -o /tmp/out /tmp/a.pdf';
+    const escalated = forwardComputerCall(deps, machineId, 'step-turn-1', {
+      computer: true,
+      name: 'user_computer_shell',
+      toolCallId: 'tc-remote-escalate',
+      params: { command, escalate: true },
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.hostShellEscalation).toBe('approved');
+    expect(calls[0]?.params.command).toBe(command);
+    expect(
+      s.db
+        .select()
+        .from(actionProposal)
+        .where(eq(actionProposal.actionId, HOST_SHELL_ESCALATION_ACTION))
+        .all(),
+    ).toHaveLength(0);
+    receiveComputerFrames(s.db, s.hub, machineId, calls[0]!.callId, [
+      { kind: 'output', seq: 1, stream: 'stdout', text: 'Produced /tmp/out/a.pdf.png\n' },
+      { kind: 'done', seq: 2, text: 'exit code: 0', exitCode: 0 },
+    ]);
+    expect((await escalated).text).toContain('Produced /tmp/out/a.pdf.png');
+  });
+
+  test('a woken turn on an enrolled remote Mac shows the card, and a retired Mac reports instead of running', async () => {
+    const { s, deps, calls, machineId } = boot({
+      turnOrigin: 'woken',
+      machineId: 'owners-laptop',
+      machineKind: 'remote',
+    });
+    const command = 'qlmanage -t -s 800 -o /tmp/out /tmp/a.pdf';
+    const asked = await forwardComputerCall(deps, machineId, 'step-turn-1', {
+      computer: true,
+      name: 'user_computer_shell',
+      toolCallId: 'tc-remote-card',
+      params: { command, escalate: true },
+    });
+    expect(calls).toHaveLength(0);
+    expect(asked.text).toMatch(/approval/i);
+    const proposal = s.db
+      .select()
+      .from(actionProposal)
+      .where(eq(actionProposal.actionId, HOST_SHELL_ESCALATION_ACTION))
+      .get()!;
+    expect(proposal.status).toBe('pending');
+
+    s.db.update(machineTable).set({ retiredAt: 99 }).where(eq(machineTable.id, machineId)).run();
+    answerProposal(deps, {
+      proposalId: proposal.id,
+      teamId: s.team.id,
+      decision: 'allow-once',
+      decidedBy: s.user.id,
+      viaCard: true,
+      interactive: 'page',
+    });
+    dispatchActionWakes(deps);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(calls).toHaveLength(0);
+    const wakeStep = s.db
+      .select()
+      .from(stepTable)
+      .where(eq(stepTable.id, `wake:${proposal.id}:${THREAD}`))
+      .get();
+    expect(wakeStep?.prompt).toContain('did not run');
   });
 
   test('a step recorded before this change has no origin and keeps the card', async () => {

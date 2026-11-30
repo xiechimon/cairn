@@ -37,7 +37,7 @@ Prior art across 10 open-source personal agents (`personal-agents-inline-actions
   - `<safeThreadId>` and `<safeAttachmentId>`: validated against `/^[A-Za-z0-9_-]{1,128}$/` (hashed fallback if ever outside).
   - `<safeFileName>`: `basename` with path separators, NUL, and control/format chars stripped; defaults to `attachment.<ext>` if empty or `.`/`..`.
   - Directory mode `0o700`, file mode `0o600`, written atomically (`O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW` temp file + `rename`).
-- **Who writes it**: The owner's connected local daemon (`apps/daemon/src/computer/staging.ts`), triggered by the server when a Coordinator turn's prompt contains `attachment:<teamId>/<id>.<ext>` tokens and `ownComputerTarget(deps, threadRow, 'user_computer_shell')` resolves to an online local Mac.
+- **Who writes it**: The owner's connected daemon on the Mac the Coordinator targets (`apps/daemon/src/computer/staging.ts`), triggered by the server when a Coordinator turn's prompt contains `attachment:<teamId>/<id>.<ext>` tokens and `ownComputerTarget(deps, threadRow, 'user_computer_shell')` resolves to an online Mac the owner enrolled.
   - Server pushes a `ComputerCall` (`tool: 'stage_attachment'`, `params: { threadId, attachmentId, fileName }`, 30 s deadline) over `MachineWakeHub.pushComputer`.
   - Daemon fetches raw binary bytes via `GET /api/machine/computer/:callId/attachment` (authenticated by machine bearer token; server authorizes strictly against the live `computer_call` row owned by that machine and the `attachment` row's `teamId` + `status = 'ready'`).
   - Daemon writes the staged file and finishes the call with `done` `{ text: JSON.stringify({ path, sizeBytes }) }`.
@@ -49,7 +49,7 @@ Prior art across 10 open-source personal agents (`personal-agents-inline-actions
 
 ### 2. Outbound `attach_file` Tool Contract
 
-- **Offer condition**: `when_owner_thread_and_team_has_mac` — identical to `user_computer_shell` (owner thread + team has a local machine with `capabilities.ownComputerShell === true`). Offered in `coordinatorToolDefs({ ownComputer: true })` and routed through `isCoordinatorComputerTool`.
+- **Offer condition**: `when_owner_thread_and_team_has_mac` — identical to `user_computer_shell` (owner thread + the team has a Mac the owner enrolled that reports `capabilities.ownComputerShell === true`; the server's own host counts the same way as an enrolled remote Mac). Offered in `coordinatorToolDefs({ ownComputer: true })` and routed through `isCoordinatorComputerTool`.
 - **Parameters**:
   - `path` (string, required, 1–4096 chars, no NUL): absolute or `~/`-prefixed path on the owner's computer (may be in `<tmpdir>`, `$HOME`, or any non-denied location).
   - `caption` (string, optional, max 2000 chars): display name/label for the attachment token; defaults to the file basename.
@@ -57,7 +57,7 @@ Prior art across 10 open-source personal agents (`personal-agents-inline-actions
   - Size cap: `1 <= sizeBytes <= ATTACHMENT_MAX_BYTES` (`10 MiB`).
   - Allowed types & content verification: reuses `attachmentMime(fileName, bytes)` + `validateAttachmentUpload()` + `writeAttachmentFile()` from `apps/server/src/services/agent-attachments.ts` and `attachments.ts` (PNG, JPEG, GIF, WebP, PDF verified by magic bytes; UTF-8 text/JSON/XML verified for encoding & syntax; plus allowed office/archive/media types in `ATTACHMENT_TYPES` when magic bytes do not contradict extension? Single path: reuse `attachmentMime` for images/PDF/text/JSON/XML, and allow `ATTACHMENT_TYPES` download extensions like `zip`/`docx`/`xlsx`/`pptx` via `resolveAttachmentMime` only when not an image/PDF/text mismatch — actually keeping `attachmentMime` exact for image/PDF/JSON/XML/UTF-8 text matches worker `attach_file` with zero drift, and explicitly rejects spoofed extensions or binary control bytes!).
 - **Wire & storage flow**:
-  1. Server checks claimed `chief` step, `refuseRestrictedTurnTool` (blocks untrusted mail/report turns), `ownComputerTarget(deps, threadRow, 'user_computer_shell')` (owner check + connected local Mac).
+  1. Server checks claimed `chief` step, `refuseRestrictedTurnTool` (blocks untrusted mail/report turns), `ownComputerTarget(deps, threadRow, 'user_computer_shell')` (owner check + a connected Mac the owner enrolled).
   2. Server validates `path` and `caption`, creates `computer_call` (`tool: 'attach_file'`, `replaySafe: false`), pushes `ComputerCall` to the Mac daemon.
   3. Daemon (`handleAttachFile`) expands `~`, resolves `realpathSync`, verifies `!confinement.denied(requested)` and `!confinement.denied(resolved)`, opens with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, verifies `fstat` regular file + matching `dev`/`ino` + `!confinement.denied(openedPath)` + `0 < size <= 10 MiB`, reads exact bytes, and uploads raw binary to `POST /api/machine/computer/:callId/attachment` (headers `x-cairn-filename`, optional `x-cairn-caption`, body limit `ATTACHMENT_MAX_BYTES + 64 KiB`).
   4. Server route validates machine auth + live `computer_call` (`tool === 'attach_file'`, `state IN ('dispatched', 'running')`, `step.status === 'claimed'`), runs `attachCoordinatorFile(deps, stepRow, threadRow, { fileName, caption, bytes })`:
