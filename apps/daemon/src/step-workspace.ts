@@ -185,6 +185,8 @@ export interface StepWorkspaceSetupInput {
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
   cleanups: (() => void | Promise<void>)[];
+  allowRepoFallback?: boolean;
+  onRepoFallback?: (error: string) => void;
 }
 
 export type StepWorkspaceSetup =
@@ -215,11 +217,15 @@ export async function setUpStepWorkspace(
       ...(input.signal !== undefined ? { signal: input.signal } : {}),
       env: input.env,
     });
-    if ('error' in prepared) return prepared;
-    ws = prepared.ws;
-    if (ws?.release !== undefined) {
-      const release = ws.release;
-      input.cleanups.push(() => release());
+    if ('error' in prepared) {
+      if (input.allowRepoFallback !== true) return prepared;
+      input.onRepoFallback?.(prepared.error);
+    } else {
+      ws = prepared.ws;
+      if (ws?.release !== undefined) {
+        const release = ws.release;
+        input.cleanups.push(() => release());
+      }
     }
   }
   let cwd = ws?.cwd ?? join(input.workspacesRoot, input.claimed.conversationId);

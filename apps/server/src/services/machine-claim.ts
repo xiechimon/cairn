@@ -231,6 +231,7 @@ export function serverTakesTurn(
 async function buildChiefClaim(
   deps: MachineDeps,
   machineId: string,
+  origin: string,
   stepRow: typeof step.$inferSelect,
   threadRow: typeof chiefThread.$inferSelect,
   agentRow: RouteProfile,
@@ -329,6 +330,7 @@ async function buildChiefClaim(
       : null;
   return buildChiefClaimPayload(deps, {
     machineId,
+    origin,
     stepRow: claimed,
     threadRow,
     agentRow,
@@ -352,6 +354,7 @@ async function claimChiefTurn(
   deps: MachineDeps,
   machineId: string,
   teamId: string,
+  origin: string,
   maxWorkers: number | undefined,
   createdUpTo: number,
   stillAuthorized: () => boolean,
@@ -433,6 +436,7 @@ async function claimChiefTurn(
     const claimed = await buildChiefClaim(
       deps,
       machineId,
+      origin,
       cand.stepRow,
       cand.threadRow,
       cand.agentRow,
@@ -488,6 +492,7 @@ async function tryClaim(
     deps,
     machineId,
     teamId,
+    origin,
     maxWorkers,
     earliestWorker,
     stillAuthorized,
@@ -984,6 +989,7 @@ async function tryClaim(
     deps,
     machineId,
     teamId,
+    origin,
     maxWorkers,
     Number.POSITIVE_INFINITY,
     stillAuthorized,

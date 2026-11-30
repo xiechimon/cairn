@@ -438,7 +438,7 @@ async function runClaimedStep(
 
   logger.workspace(daemonText('daemon.step.preparing_workspace'));
   const checkout = isReview && reviewGate === 'review';
-  const repo = isChief || (isReview && !checkout) ? null : (claimed.project?.repo ?? null);
+  const repo = isReview && !checkout ? null : (claimed.project?.repo ?? null);
   const hostedGitCred = repo?.kind === 'hosted' ? creds.git : null;
   const setup = await setUpStepWorkspace({
     workspace: deps.workspace,
@@ -457,6 +457,15 @@ async function runClaimedStep(
     signal: stop.signal,
     env: attachmentVerify ? { ...treeEnv, ...READONLY_GIT_ENV } : treeEnv,
     cleanups: stepCleanups,
+    ...(isChief
+      ? {
+          allowRepoFallback: true,
+          onRepoFallback: (reason: string) =>
+            logger.workspace(
+              `project checkout unavailable (${reason}); using the thread's own folder`,
+            ),
+        }
+      : {}),
   });
   if ('error' in setup) {
     clearCredentials(creds);

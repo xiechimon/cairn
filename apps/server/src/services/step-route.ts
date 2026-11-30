@@ -182,7 +182,14 @@ export function capabilityCandidates(
   const difficulty = options.difficulty ?? 'standard';
   const candidates: CapabilityCandidate[] = [];
   for (const source of sources) {
-    for (const modelId of tierFallbackOrder(source.tiers, difficulty)) {
+    const preferred =
+      options.preferredModelId != null &&
+      source.provider === options.primaryProvider &&
+      source.models.some((model) => model.id === options.preferredModelId)
+        ? [options.preferredModelId]
+        : [];
+    const order = [...new Set([...preferred, ...tierFallbackOrder(source.tiers, difficulty)])];
+    for (const modelId of order) {
       if (options.excludedKeys?.has(`${source.provider}/${modelId}`) === true) continue;
       for (const row of machines) {
         const status = candidateAvailableOnMachine(db, row, source, modelId, catalog, {
@@ -348,7 +355,18 @@ export function decideStepRoute(
           .get()
       : undefined;
   return routeWork(
-    { kind, difficulty },
+    {
+      kind,
+      difficulty,
+      ...(options.primaryProvider != null && options.preferredModelId != null
+        ? {
+            preferred: {
+              provider: options.primaryProvider,
+              modelId: options.preferredModelId,
+            },
+          }
+        : {}),
+    },
     capabilityCandidates(db, todoRow.teamId, constraints, {
       ...options,
       ...(options.primaryProvider === undefined && storedSessionRule !== undefined

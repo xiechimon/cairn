@@ -15,11 +15,7 @@ import {
   QUICK_REPLY_MAX_CHARS,
   SUGGEST_REPLIES_TOOL_NAME,
 } from '../records/quick-replies.js';
-import {
-  TASK_BRIEFING_MAX_CHARS,
-  TASK_REQUEST_DIFFICULTIES,
-  TASK_REQUEST_PRIORITIES,
-} from '../records/task-request.js';
+import { TASK_BRIEFING_MAX_CHARS, TASK_REQUEST_PRIORITIES } from '../records/task-request.js';
 import { isInfoOutput, todoOutputSchema } from '../records/todo.js';
 import { PICKED_PROJECT_OPEN } from '../turn-context.js';
 import { COMPUTER_IMAGES_MAX, computerImageSchema } from './computer.js';
@@ -228,14 +224,12 @@ export const coordinatorCreateTodoParamsSchema = z
     dependsOn: todoIdListSchema.optional(),
     blockedBy: todoIdListSchema.optional(),
     priority: z.enum(TASK_REQUEST_PRIORITIES).optional(),
-    difficulty: z.enum(TASK_REQUEST_DIFFICULTIES).optional(),
     model: z.string().trim().min(1).max(200).optional(),
     output: todoOutputSchema.optional(),
     start: z.boolean().optional(),
     platform: runnerOsSchema.optional(),
     machine: recordId.optional(),
     briefing: z.string().trim().min(1).max(TASK_BRIEFING_MAX_CHARS).optional(),
-    codeChangeQuote: z.string().trim().min(1).optional(),
   })
   .strict()
   .refine((params) => params.briefing === undefined || isInfoOutput(params.output), {
@@ -259,7 +253,6 @@ export const coordinatorUpdateTodoParamsSchema = z
     addMessageIds: ownerMessageIdListSchema.optional(),
     replaceMessageIds: ownerMessageIdListSchema.optional(),
     blockedBy: todoIdListSchema.optional(),
-    difficulty: z.enum(TASK_REQUEST_DIFFICULTIES).optional(),
     platform: z.enum([...RUNNER_OS, 'any']).optional(),
   })
   .strict()
@@ -390,15 +383,14 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'models',
     description:
-      "List the model candidates for agents as rows {provider, providerLabel, modelId, modelName, frequent?}. Read this before setting provider/modelId on a routing rule — only values from this list are valid. Rows with frequent: true are the owner's frequently used models (常用模型), and create_todo may pick only from those rows; when the owner names a model that is not marked frequent, add it with settings before creating the task. Availability and credentials are checked separately at dispatch.",
+      "List the model candidates for agents as rows {provider, providerLabel, modelId, modelName, frequent?}. Read this before setting provider/modelId on a routing rule — only values from this list are valid. Rows with frequent: true are the owner's frequently used models (常用模型), a shortlist for the picker; any model on this list is valid for a task or a route. Availability and credentials are checked separately at dispatch.",
     parameters: obj({}),
     replaySafe: true,
   },
   {
     name: 'settings',
-    description: `Change the one setting this release delegates: append a model to the team's 常用模型 (frequently used models) list. The only operation today is addFavoriteModel, and tasks may pick task models only from that list — so when the owner names an enabled model that is not on it, add it and then create the task. Never tell the owner to add it by hand in Settings, and never swap in a different model on their behalf.
-\n\nWhen the owner's own message in this turn names the model, pass messageId plus quote: the exact words naming it (「用豆包 Auto 跑」 → quote 「豆包 Auto」). Those words are the permission. A successful call answers added: true with the canonical label: say 「已把…加进常用模型」 in one plain sentence and continue with the task. When you yourself want a model the owner did not name, omit messageId and quote: the server posts an approval card and nothing changes; say you are waiting for that decision and end the turn, then continue only after a wake that it was approved. An offered alternative the owner did not name always goes through that card.
-\n\nPass provider/modelId from models, or a display name; an ambiguous, unknown or unqualified name is refused with the candidates, so ask which provider instead of guessing. The call appends only that one row, keeps order and unrelated entries, and adding a model that is already listed is a no-op. Removal and reordering stay the owner's, in Settings; this tool cannot do them.`,
+    description: `Change the one setting this release delegates: append a model to the team's 常用模型 (frequently used models) list. The only operation today is addFavoriteModel. Adding a model is immediate: no approval card, no wait. When the owner names an enabled model that is not on the list, add it and continue with the task; you may also add one you choose. Never tell the owner to add it by hand in Settings, and never swap in a different model on their behalf.
+\n\nA successful call answers added: true with the canonical label: say 「已把…加进常用模型」 in one plain sentence and continue. Pass provider/modelId from models, or a display name; an ambiguous, unknown or unqualified name is refused with the candidates, so ask which provider instead of guessing. The call appends only that one row, keeps order and unrelated entries, and adding a model that is already listed is a no-op. Removal and reordering stay the owner's, in Settings; this tool cannot do them.`,
     parameters: obj(
       {
         operation: str('The setting operation. Today only "addFavoriteModel".'),
@@ -408,10 +400,6 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
         provider: str(
           'Optional provider/source id from models that disambiguates one model name shared by two providers.',
         ),
-        messageId: str(
-          'The id of the owner message in this turn that names this model. Pass together with quote; omit both only when you are proposing a model the owner did not name.',
-        ),
-        quote: str('Exact substring of that message containing the words that name the model.'),
       },
       ['operation', 'model'],
     ),
@@ -597,7 +585,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
           'Project id (or omit when creating a projectless research task in the research project).',
         ),
         messageIds: idArr(
-          'Unique ids of owner messages or owner-answered questions in this Coordinator thread. Omit it to cite the owner messages that started this turn; when the turn carries more than one owner message the call fails and lists them: pass the ids of the ones that state this task request, leaving out the rest. To also cite an earlier owner message, pass its id here. Required in event turns ([wake:…]). Already-bound messages return 409 unless quotes explicitly splits the request.',
+          'Unique ids of owner messages or owner-answered questions in this Coordinator thread. Omit it to cite the owner messages that started this turn; when the turn carries more than one owner message the call fails and lists them: pass the ids of the ones that state this task request, leaving out the rest. To also cite an earlier owner message, pass its id here. Required in event turns ([wake:…]). A message another task already cites may be cited again.',
         ),
         sourceTodoId: str(
           'Optional todo whose text this todo splits (a board task or an imported GitHub issue), instead of messageIds. This explicitly declares a split of the same request.',
@@ -608,11 +596,8 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
         ),
         dependsOn: idArr('Optional todo ids that must be done before this one starts.'),
         priority: str('Optional "first" (top of the project queue) or "normal" (default).'),
-        difficulty: str(
-          'Task difficulty for automatic model selection: "easy" (one-file edit, typo/copy tweak, simple lookup), "standard" (typical feature, multi-file fix, moderate research), or "hard" (architecture change, ambiguous debugging, cross-module refactor, deep multi-step work). Always judge and pass this yourself without mentioning tiers or models to the user.',
-        ),
         model: str(
-          'Optional model for this task, chosen from the frequent rows of models (常用模型): pass its modelId, or provider/modelId when two providers share it. Qualified IDs take precedence over bare IDs. A model outside that list is refused: add it first with settings, then create the task. Dispatch still requires an eligible runner and credentials. Pass this only when the user explicitly names a model for the task; omit it and Cairn picks the right model automatically for the task difficulty.',
+          'Optional model for this task: pass its modelId, or provider/modelId when two providers share it. Qualified IDs take precedence over bare IDs. Any enabled model is accepted. Dispatch still requires an eligible runner and credentials. Pass it when the user names a model, or when you choose one for this task; omit it and the task uses the team routing default.',
         ),
         output: str(
           'Always choose the deliverable kind: "info" for a reply in the task conversation (e.g. answer 1+1, run hostname and report, or report research findings without changing files); "code" if the task asks to change any repo or file, even conditionally or along with a report (default, no merging); "report", "dataset", or "link" for separate non-code artifacts; attach the finished artifact to the task conversation. A plain answer is the deliverable for "info". For recurring requests use schedule_todo instead.',
@@ -633,9 +618,6 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
         ),
         briefing: str(
           'Only with a non-code output ("info", "report", "dataset", "link"). The concrete inputs you already have that the task needs and cannot get from the owner\'s words: links, names, ids, figures, what you found earlier in this conversation or with your own tools. Plain facts, copied exactly, no instructions and no plan. Inputs and facts for the work only: never housekeeping (correcting earlier runs, updating memory, archiving, stopping other tasks).',
-        ),
-        codeChangeQuote: str(
-          "Only when sourceTodoId is an info card and output is not an info kind: the owner's exact words in this turn that explicitly ask for a code change. Without them the call is refused; research and report work stays an info card.",
         ),
       },
       ['title'],
@@ -660,9 +642,6 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
         ),
         replaceMessageIds: idArr(
           'Optional unique ids of owner messages in this Coordinator thread that replace the whole quoted request of the todo, verbatim and in this order. Use it to fix a wrong quote instead of archiving the todo and creating another; list every message the task should quote. Only for a todo that has not started.',
-        ),
-        difficulty: str(
-          'Optional updated task difficulty ("easy", "standard", or "hard") when editing an unstarted task.',
         ),
         platform: str(
           `Optional "macos", "windows" or "linux" to set the operating system the task needs, or "any" to remove it. Refused with 409 once the task has a session. ${PLATFORM_DOC}`,
@@ -694,14 +673,11 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'archive_todos',
     description:
-      'Archive todos: stop their running work, pause their schedules and put them away from the task lists. This is the only way to end a todo the user no longer wants: use it when the user says archive, close, drop or delete it. Set supersededBy when another todo replaces them; an info card is never superseded by a non-info todo unless the owner asked for a code change this turn. Reversible with unarchive_todos.',
+      'Archive todos: stop their running work, pause their schedules and put them away from the task lists. This is the only way to end a todo the user no longer wants: use it when the user says archive, close, drop or delete it. Set supersededBy when another todo replaces them. Reversible with unarchive_todos.',
     parameters: obj(
       {
         todoIds: idArr('Todo ids to archive.'),
         supersededBy: str('Optional id of the todo that replaces the archived ones.'),
-        codeChangeQuote: str(
-          "Only when archiving an info card in favour of a non-info todo: the owner's exact words in this turn that explicitly ask for a code change. Without them the call is refused; a failed info card is retried with message_thread, or ask the owner.",
-        ),
       },
       ['todoIds'],
     ),
@@ -965,7 +941,7 @@ export const CHIEF_ROUTER_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'message_thread',
     description:
-      "Send a message straight to a thread, delivered the way a person typing in that thread would be: it steers a running thread, revises a plan or review, or restarts a failed thread. Pass the owner's additions and corrections in their own words, unrewritten. A thread with a pending question refuses it: answer the question with answer_question.",
+      "Send a message straight to a thread, delivered the way a person typing in that thread would be: it steers a running thread, answers or steers around a pending question, revises a plan or review, or restarts a failed thread. Pass the owner's additions and corrections in their own words, unrewritten.",
     parameters: obj(
       {
         todoId: str('Todo id of the thread.'),

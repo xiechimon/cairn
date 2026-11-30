@@ -156,6 +156,15 @@ describe('one live card per covered request (#5386)', () => {
     expect(H.s.db.select().from(todoTable).all()).toHaveLength(2);
   });
 
+  test('a message bound to a failed task can start a second task', () => {
+    const id = message(LONG_WORDS);
+    const first = unstarted({ projectId: H.projectId, messageIds: [id] });
+    H.s.db.update(todoTable).set({ phase: 'failed' }).where(eq(todoTable.id, first.id)).run();
+    const second = unstarted({ projectId: H.projectId, messageIds: [id] });
+    expect(second.id).not.toBe(first.id);
+    expect(row(second.id).request?.segments.map((segment) => segment.text)).toEqual([LONG_WORDS]);
+  });
+
   test('a failed card continued by the same words is marked superseded, noticed, and blocks a third card', async () => {
     const id = message(`${LONG_WORDS}。`);
     const first = (await relay('create_todo', {

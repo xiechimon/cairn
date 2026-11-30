@@ -72,23 +72,11 @@ function sendFromComposer(
   deps: Parameters<typeof sendDesignComments>[0],
   teamId: string,
   body: ChiefSendMessageBody,
-  ownerComposed: boolean,
 ): ReturnType<typeof sendDesignComments> {
   const { designCommentIds, ...rest } = body;
   if (designCommentIds === undefined)
-    return Promise.resolve(sendChiefMessageFromComposer(deps, teamId, rest, { ownerComposed }));
+    return Promise.resolve(sendChiefMessageFromComposer(deps, teamId, rest));
   return sendDesignComments(deps, teamId, { ...rest, designCommentIds });
-}
-
-function ownerComposedHere(ctx: AppContext, c: Parameters<typeof pairedDeviceIdOf>[0]): boolean {
-  const ownerSession =
-    ctx.authToken === null ||
-    (c.get('ownerIdentity')?.via === 'session' && c.req.header('authorization') === undefined);
-  return (
-    ownerSession &&
-    isOwner(ctx.db, ctx.user.id) &&
-    sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
-  );
 }
 
 export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
@@ -224,12 +212,7 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
       body.projectId == null || replayInMain || channel === null
         ? body
         : { ...body, threadId: channel.id };
-    const { result, replayed } = await sendFromComposer(
-      svc,
-      teamId,
-      target,
-      ownerComposedHere(ctx, c),
-    );
+    const { result, replayed } = await sendFromComposer(svc, teamId, target);
     if (!replayed)
       ctx.convHub?.publishMessage(
         result.thread.id,
@@ -415,12 +398,7 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
         ? (existingProjectChannelThread(svc, thread.teamId, body.projectId)?.id ?? conversationId)
         : conversationId;
     const target = { ...body, threadId: targetThreadId };
-    const { result, replayed } = await sendFromComposer(
-      svc,
-      thread.teamId,
-      target,
-      ownerComposedHere(ctx, c),
-    );
+    const { result, replayed } = await sendFromComposer(svc, thread.teamId, target);
     if (!replayed)
       ctx.convHub?.publishMessage(
         result.thread.id,

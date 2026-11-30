@@ -26,6 +26,7 @@ import {
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_SYSTEM_PROMPT } from '../src/services/chief.js';
 import { executeChiefTool } from '../src/services/chief-tools.js';
+import { claimStep } from '../src/services/machines.js';
 import { providerHealth } from '../src/services/provider-health.js';
 import { createProvider, writeProviderOrder } from '../src/services/providers.js';
 import { retryQuotaWaitNow, sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
@@ -191,13 +192,24 @@ async function createAndBuild(
   words: string,
   extra: Record<string, unknown> = {},
 ): Promise<{ todoId: string; buildId: string }> {
+  const { difficulty, ...params } = extra as { difficulty?: 'easy' | 'standard' | 'hard' } & Record<
+    string,
+    unknown
+  >;
   const created = await relayTool(w, 'create_todo', {
     ...ownerTodoParams(w.s.db, w.threadId, w.projectId, words),
     title: words.slice(0, 30),
-    ...extra,
+    ...params,
   });
   const todoId = String(created.id);
   const todoRow = w.s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()!;
+  if (difficulty !== undefined && todoRow.request !== null) {
+    w.s.db
+      .update(todoTable)
+      .set({ request: { ...todoRow.request, difficulty } })
+      .where(eq(todoTable.id, todoId))
+      .run();
+  }
   return { todoId, buildId: todoRow.latestBuildId! };
 }
 
@@ -207,9 +219,25 @@ async function claim(w: World, token = w.machineToken): Promise<ClaimedStep | nu
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: '{}',
   });
-  expect(res.status).toBe(200);
+  if (res.status !== 200) throw new Error(`claim ${res.status}: ${await res.text()}`);
   const body = (await res.json()) as { step: unknown };
   return body.step ? claimedStepSchema.parse(body.step) : null;
+}
+
+function claimDirect(w: World, machineId: string) {
+  return claimStep(
+    {
+      ...w.s.svc,
+      box: w.s.secretBox,
+      reposDir: w.s.reposDir,
+      attachmentsDir: w.s.attachmentsDir,
+      skillsDir: w.s.skillsDir,
+    },
+    machineId,
+    w.s.team.id,
+    10,
+    'http://localhost',
+  );
 }
 
 async function done(
@@ -280,7 +308,7 @@ describe('one source with 1, 2, or many models across API, Antigravity, Claude C
     await createAndBuild(w2, 'tiny copy tweak', { difficulty: 'easy' });
     await createAndBuild(w2, 'medium feature', { difficulty: 'standard' });
     await createAndBuild(w2, 'complex refactor', { difficulty: 'hard' });
-    expect((await claim(w2))?.agent?.modelId).toBe('duo-mini');
+    expect((await claim(w2))?.agent?.modelId).toBe('duo-core');
     expect((await claim(w2))?.agent?.modelId).toBe('duo-core');
     expect((await claim(w2))?.agent?.modelId).toBe('duo-core');
 
@@ -303,16 +331,16 @@ describe('one source with 1, 2, or many models across API, Antigravity, Claude C
     const cEasy = await claim(w3);
     const cMid = await claim(w3);
     const cHard = await claim(w3);
-    expect(cEasy?.agent?.modelId).toBe('claude-haiku-5-5');
+    expect(cEasy?.agent?.modelId).toBe('claude-sonnet-5-5');
     expect(cMid?.agent?.modelId).toBe('claude-sonnet-5-5');
-    expect(cHard?.agent?.modelId).toBe('claude-opus-5-5');
+    expect(cHard?.agent?.modelId).toBe('claude-sonnet-5-5');
     expect(readStepFixture(w3.s.db, cEasy!.step.id)?.ranModel).toEqual({
       provider: 'anthropic-ultra',
-      modelId: 'claude-haiku-5-5',
+      modelId: 'claude-sonnet-5-5',
     });
     expect(readStepFixture(w3.s.db, cHard!.step.id)?.ranModel).toEqual({
       provider: 'anthropic-ultra',
-      modelId: 'claude-opus-5-5',
+      modelId: 'claude-sonnet-5-5',
     });
     expect(systemNotes(w3, e3.buildId).some((n) => n.includes('已换备用模型'))).toBe(false);
     expect(systemNotes(w3, m3.buildId).some((n) => n.includes('已换备用模型'))).toBe(false);
@@ -341,9 +369,8 @@ describe('one source with 1, 2, or many models across API, Antigravity, Claude C
     await createAndBuild(wAg, 'complex architecture overhaul', { difficulty: 'hard' });
     const agEasy = await claim(wAg);
     const agHard = await claim(wAg);
-    expect(agEasy?.agent).toMatchObject({ provider: 'antigravity', modelId: 'gemini-3.8-flash' });
-    expect(agHard?.agent?.provider).toBe('antigravity');
-    expect(agHard?.agent?.modelId).not.toBe('gemini-3.8-flash');
+    expect(agEasy?.agent).toMatchObject({ provider: 'antigravity', modelId: 'gemini-4-hydrogen' });
+    expect(agHard?.agent).toMatchObject({ provider: 'antigravity', modelId: 'gemini-4-hydrogen' });
 
     const wCc = await setupWorld();
     insertClaudeSubscription(wCc.s);
@@ -363,7 +390,7 @@ describe('one source with 1, 2, or many models across API, Antigravity, Claude C
     await createAndBuild(wCc, 'small fix', { difficulty: 'easy' });
     expect((await claim(wCc))?.agent).toMatchObject({
       provider: 'claude-code',
-      modelId: 'claude-haiku-5-5',
+      modelId: 'claude-opus-5-5',
     });
 
     const wDv = await setupWorld();
@@ -387,15 +414,15 @@ describe('one source with 1, 2, or many models across API, Antigravity, Claude C
     await createAndBuild(wDv, 'deep migration', { difficulty: 'hard' });
     expect((await claim(wDv))?.agent).toMatchObject({
       provider: 'devin',
-      modelId: 'swe-2-flash-medium',
+      modelId: 'swe-2-high',
     });
     expect((await claim(wDv))?.agent).toMatchObject({
       provider: 'devin',
-      modelId: 'swe-2-1-medium',
+      modelId: 'swe-2-high',
     });
   });
 
-  test('size-differentiated models pick distinct tiers', async () => {
+  test('task size never changes the routing default', async () => {
     const w = await setupWorld();
     addApiProvider(w, 'open-weights', [
       { id: 'acme-7b', name: 'Acme 7B' },
@@ -405,8 +432,8 @@ describe('one source with 1, 2, or many models across API, Antigravity, Claude C
     seedRoute(w.s, 'session', { provider: 'open-weights', modelId: 'acme-32b' });
     await createAndBuild(w, 'small fix', { difficulty: 'easy' });
     await createAndBuild(w, 'hard refactor', { difficulty: 'hard' });
-    expect((await claim(w))?.agent?.modelId).toBe('acme-7b');
-    expect((await claim(w))?.agent?.modelId).toBe('acme-70b');
+    expect((await claim(w))?.agent?.modelId).toBe('acme-32b');
+    expect((await claim(w))?.agent?.modelId).toBe('acme-32b');
   });
 
   test('zero-signal custom relay keeps rule default', async () => {
@@ -431,8 +458,8 @@ describe('one source with 1, 2, or many models across API, Antigravity, Claude C
     seedRoute(w.s, 'session', { provider: 'opaque-relay', modelId: 'alias-b' });
     await createAndBuild(w, 'easy with cost', { difficulty: 'easy' });
     await createAndBuild(w, 'hard with cost', { difficulty: 'hard' });
-    expect((await claim(w))?.agent?.modelId).toBe('alias-a');
-    expect((await claim(w))?.agent?.modelId).toBe('alias-c');
+    expect((await claim(w))?.agent?.modelId).toBe('alias-b');
+    expect((await claim(w))?.agent?.modelId).toBe('alias-b');
 
     w.s.db
       .update(providerTable)
@@ -486,15 +513,15 @@ describe('one source with 1, 2, or many models across API, Antigravity, Claude C
   });
 });
 
-describe('Coordinator difficulty and fallback lifecycle', () => {
-  test('Coordinator create_todo difficulty drives claimed ranModel', async () => {
+describe('Coordinator model choice and fallback lifecycle', () => {
+  test('create_todo carries no difficulty and the routing default wins', async () => {
     const createTodoDef = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'create_todo');
     expect(createTodoDef?.parameters).toBeDefined();
     const props = (
       createTodoDef!.parameters as { properties: Record<string, { description: string }> }
     ).properties;
-    expect(props.difficulty?.description).toContain('Always judge and pass this');
-    expect(COORDINATOR_SYSTEM_PROMPT).toContain('difficulty');
+    expect(props.difficulty).toBeUndefined();
+    expect(COORDINATOR_SYSTEM_PROMPT).not.toMatch(/difficulty/i);
 
     const w = await setupWorld();
     addApiProvider(w, 'tiered', [
@@ -509,10 +536,10 @@ describe('Coordinator difficulty and fallback lifecycle', () => {
     seedRoute(w.s, 'session', { provider: 'tiered', modelId: 'm-mid' });
     await createAndBuild(w, 'ambiguous request with short text', { difficulty: 'hard' });
     const claimed = await claim(w);
-    expect(claimed?.agent?.modelId).toBe('m-pro');
+    expect(claimed?.agent?.modelId).toBe('m-mid');
   });
 
-  test('update_todo refreshes stale difficulty and board tasks fall back to spec length', async () => {
+  test('update_todo keeps the routing default and board tasks use it too', async () => {
     const w = await setupWorld();
     addApiProvider(w, 'tiered', [
       {
@@ -526,7 +553,6 @@ describe('Coordinator difficulty and fallback lifecycle', () => {
     const created = await relayTool(w, 'create_todo', {
       ...ownerTodoParams(w.s.db, w.threadId, w.projectId, 'rename label'),
       title: 'rename label',
-      difficulty: 'easy',
       start: false,
     });
     const extraMsg = ownerTodoParams(w.s.db, w.threadId, w.projectId, 'x'.repeat(3500))
@@ -546,7 +572,7 @@ describe('Coordinator difficulty and fallback lifecycle', () => {
     });
     const boardId = ((await boardRes.json()) as { id: string }).id;
     const boardTodo = w.s.db.select().from(todoTable).where(eq(todoTable.id, boardId)).get()!;
-    expect(profileForStep(w.s.db, boardTodo, 'session')?.modelId).toBe('m-fast');
+    expect(profileForStep(w.s.db, boardTodo, 'session')?.modelId).toBe('m-pro');
   });
 
   test('two sources failover, source removal, rename, and pending reorder', async () => {
@@ -571,7 +597,7 @@ describe('Coordinator difficulty and fallback lifecycle', () => {
     writeProviderOrder(w.s.db, w.s.team.id, [`provider:${p1.id}`]);
     const t1 = await createAndBuild(w, 'easy job', { difficulty: 'easy' });
     const c1 = await claim(w);
-    expect(c1?.agent).toMatchObject({ provider: 'primary-gw', modelId: 'p1-fast' });
+    expect(c1?.agent).toMatchObject({ provider: 'primary-gw', modelId: 'p1-pro' });
     await done(w, c1!.step.id, { status: 'success' });
     await req(w.s.app, 'PATCH', `/api/teams/${w.s.team.id}/providers/${p1.id}`, {
       providerId: 'renamed-gw',
@@ -612,11 +638,11 @@ describe('Coordinator difficulty and fallback lifecycle', () => {
 
     const { buildId: b429 } = await createAndBuild(w, 'rate limited work', { difficulty: 'easy' });
     const c429 = await claim(w);
-    expect(c429?.agent).toMatchObject({ provider: 'gw-a', modelId: 'a-fast' });
+    expect(c429?.agent).toMatchObject({ provider: 'gw-a', modelId: 'a-mid' });
     await done(w, c429!.step.id, { status: 'failed', errorMessage: '429 Too Many Requests' });
     const retried429 = await claim(w);
     expect(retried429?.step.id).toBe(c429!.step.id);
-    expect(retried429?.agent).toMatchObject({ provider: 'gw-a', modelId: 'a-mid' });
+    expect(retried429?.agent).toMatchObject({ provider: 'gw-a', modelId: 'a-pro' });
     expect(systemNotes(w, b429).some((n) => n.includes('已换备用模型'))).toBe(true);
 
     await done(w, retried429!.step.id, {
@@ -819,20 +845,6 @@ describe('Coordinator difficulty and fallback lifecycle', () => {
     );
     const advancedPastStale = await claim(w);
     expect(advancedPastStale?.agent).toMatchObject({ provider: 'tiered', modelId: 'm-fast' });
-
-    await expect(
-      relayTool(w, 'update_todo', {
-        todoId: pinnedStale.todoId,
-        title: 'should not partially write',
-        difficulty: 'hard',
-      }),
-    ).rejects.toThrow(/has started/);
-    const afterReject = w.s.db
-      .select()
-      .from(todoTable)
-      .where(eq(todoTable.id, pinnedStale.todoId))
-      .get()!;
-    expect(afterReject.title).not.toBe('should not partially write');
   });
 
   test('github push permission filters machines before choosing primary vs secondary source', async () => {
@@ -869,7 +881,6 @@ describe('Coordinator difficulty and fallback lifecycle', () => {
       ),
     });
     expect(enroll2.status).toBe(200);
-    const token2 = ((await enroll2.json()) as { token: string }).token;
     const box2 = w.s.db
       .select()
       .from(machineTable)
@@ -928,12 +939,11 @@ describe('Coordinator difficulty and fallback lifecycle', () => {
     const created = await relayTool(w, 'create_todo', {
       ...ownerTodoParams(w.s.db, w.threadId, repoProjId, 'needs github push'),
       title: 'needs github push',
-      difficulty: 'easy',
     });
     expect(String(created.id).length).toBeGreaterThan(0);
 
-    expect(await claim(w)).toBeNull();
-    const claimed2 = await claim(w, token2);
+    expect(await claimDirect(w, w.machineId)).toBeNull();
+    const claimed2 = await claimDirect(w, box2.id);
     expect(claimed2?.agent).toMatchObject({ provider: backup.providerId, modelId: 'bp-fast' });
   });
 });

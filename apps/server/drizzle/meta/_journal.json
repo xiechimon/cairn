@@ -1947,6 +1947,13 @@
       "when": 1796022550251,
       "tag": "0282_unusual_retro_girl",
       "breakpoints": true
+    },
+    {
+      "idx": 283,
+      "version": "6",
+      "when": 1796032625981,
+      "tag": "0283_parallel_machine_man",
+      "breakpoints": true
     }
   ]
 }

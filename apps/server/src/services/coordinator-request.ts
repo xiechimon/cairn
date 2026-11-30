@@ -186,30 +186,6 @@ function requireTeamTodos(db: Db, teamId: string, ids: readonly string[]): void 
   if (missing !== undefined) throw new HttpError(404, `todo ${missing}`);
 }
 
-function requireUnboundMessages(
-  db: Db,
-  ctx: RequestCtx,
-  segments: readonly TaskSegment[],
-  exceptTodoId?: string,
-): void {
-  const keys = new Set(segments.map((segment) => segmentKey(segment.source)));
-  const existing = db
-    .select({ id: todo.id, request: todo.request })
-    .from(todo)
-    .where(and(eq(todo.teamId, ctx.teamId), isNotNull(todo.request), includingArchived()))
-    .all();
-  for (const row of existing) {
-    if (row.id === exceptTodoId) continue;
-    const bound = row.request?.segments.find((segment) => keys.has(segmentKey(segment.source)));
-    if (bound !== undefined) {
-      throw new HttpError(
-        409,
-        `source ${segmentKey(bound.source)} is already bound to todo ${row.id}; use that todo, or explicitly split with quotes or sourceTodoId`,
-      );
-    }
-  }
-}
-
 const LIVE_REQUEST_PHASES: readonly Phase[] = [
   'todo',
   'queued',
@@ -416,16 +392,10 @@ export function createRequestTodo(
     }
     const selected = matches[0];
     const favorite = favoriteModelOf(readTopModels(db, ctx.teamId).models, selected);
-    if (favorite === undefined) {
-      throw new HttpError(
-        400,
-        `model ${selected.provider}/${selected.modelId} is enabled but not in 常用模型, so a task cannot use it yet and nothing was created. Add it first with settings {operation:"addFavoriteModel", model:"${selected.provider}/${selected.modelId}"}: the owner's own words in their message are the permission (pass that messageId and the exact words), and a model they did not name goes through the approval card. Then call create_todo again. Never swap in a different model on the owner's behalf.`,
-      );
-    }
     model = {
       provider: selected.provider,
       modelId: selected.modelId,
-      thinkingLevel: favorite.thinkingLevel ?? null,
+      thinkingLevel: favorite?.thinkingLevel ?? null,
     };
   }
   const messageIds = params.messageIds ?? defaultQuoteIds(db, ctx);
@@ -438,9 +408,6 @@ export function createRequestTodo(
       : citedMessages(db, ctx, messageIds);
   const segments =
     params.quotes === undefined ? cited.map((c) => c.segment) : quoted(cited, params.quotes);
-  if (params.quotes === undefined && params.sourceTodoId === undefined) {
-    requireUnboundMessages(db, ctx, segments);
-  }
   const { predecessors } = requireUncoveredRequest(db, ctx, params, cited, segments);
   requireTeamTodos(db, ctx.teamId, params.dependsOn ?? []);
   const keys = new Set(cited.map((c) => segmentKey(c.quoteSource)));
@@ -449,7 +416,7 @@ export function createRequestTodo(
   const request: TaskRequest = {
     segments,
     siblings: siblings.map((row) => row.id),
-    difficulty: params.difficulty ?? null,
+    difficulty: null,
     titleSource: summaryTitle !== '' ? 'coordinator' : (segments[0]?.author ?? 'owner'),
     titleSourceRef: summaryTitle !== '' ? null : (segments[0]?.sourceRef ?? null),
     ...(params.briefing !== undefined ? { briefing: params.briefing } : {}),
@@ -588,18 +555,7 @@ export function updateRequestTodo(
   const citedIds = params.replaceMessageIds ?? params.addMessageIds;
   const added =
     citedIds === undefined ? null : citedMessages(db, ctx, citedIds).map((c) => c.segment);
-  const row =
-    added !== null || params.difficulty !== undefined
-      ? appendableRow(db, ctx, params.todoId)
-      : null;
-  if (added !== null) {
-    requireUnboundMessages(
-      db,
-      ctx,
-      added,
-      params.replaceMessageIds === undefined ? undefined : params.todoId,
-    );
-  }
+  const row = added !== null ? appendableRow(db, ctx, params.todoId) : null;
   const summaryTitle =
     params.title === undefined ? undefined : derivePlaceholderTitle(params.title);
   if (params.title !== undefined && summaryTitle === '') {
@@ -628,21 +584,12 @@ export function updateRequestTodo(
         : replacing
           ? added
           : [...row.request.segments, ...added];
-  const difficulty =
-    row === null
-      ? null
-      : params.difficulty !== undefined
-        ? params.difficulty
-        : added !== null
-          ? null
-          : row.request.difficulty;
   const request: TaskRequest | null =
     row === null || segments === null
       ? null
       : {
           ...row.request,
           segments,
-          difficulty,
         };
   const grants =
     row === null || added === null

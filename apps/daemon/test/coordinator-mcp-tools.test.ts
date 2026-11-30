@@ -53,11 +53,11 @@ function opts(overrides: Partial<StepSessionOptsInput> = {}) {
   });
 }
 
-describe('a Coordinator turn keeps the user MCP servers and nothing else', () => {
-  test('the turn asks its runtime for the granted MCP servers while staying on Cairn tools', () => {
+describe('a Coordinator turn keeps the user MCP servers and normal tools', () => {
+  test('the turn asks its runtime for the granted MCP servers with normal permissions', () => {
     const chief = opts();
-    expect(chief.remoteToolsOnly).toBe(true);
-    expect(chief.lockedDown).toBe(true);
+    expect(chief.remoteToolsOnly).toBeUndefined();
+    expect(chief.lockedDown).toBeUndefined();
     expect(chief.hostMcp).toBe(true);
     expect(chief.mcpServers).toEqual([sandboxMcp]);
 
@@ -66,7 +66,7 @@ describe('a Coordinator turn keeps the user MCP servers and nothing else', () =>
     expect(task.remoteToolsOnly).toBeUndefined();
   });
 
-  test('the permission gate lets a user MCP tool call through and still refuses a shell or an editor', () => {
+  test('normal permissions let the user MCP call and the runtime shell and editor through', () => {
     const mcpCall = {
       toolCallId: 't-mcp',
       title: 'mcp__sandbox-note__sandbox_note',
@@ -74,100 +74,34 @@ describe('a Coordinator turn keeps the user MCP servers and nothing else', () =>
     };
     const shellCall = { toolCallId: 't-exec', title: 'exec', kind: 'execute' as const };
     const otherShellCall = { toolCallId: 't-exec-other', title: 'exec', kind: 'other' as const };
-    const otherReadCall = { toolCallId: 't-grep', title: 'grep', kind: 'other' as const };
     const editorCall = {
       toolCallId: 't-write',
       title: 'Write file worktime.py',
       kind: 'edit' as const,
     };
-    const normal = { mode: 'allow-once' as const };
-    const policy = acpTurnPolicy(opts());
-
     const devinStyleCall = {
       toolCallId: 't-devin-mcp',
       title: 'Calling sandbox_note from sandbox-note',
       kind: 'other' as const,
     };
+    const normal = { mode: 'allow-once' as const };
+    const policy = acpTurnPolicy(opts());
+    expect(policy).toBe('normal');
     const granted = ['sandbox-note'];
-
-    expect(
-      decideAcpPermission({
-        policy,
-        toolCall: mcpCall,
-        hostToolNames: [],
-        normal,
-        mcpServers: granted,
-      }).allow,
-    ).toBe(true);
-    expect(
-      decideAcpPermission({
-        policy,
-        toolCall: devinStyleCall,
-        hostToolNames: [],
-        normal,
-        mcpServers: granted,
-      }).allow,
-    ).toBe(true);
-    expect(
-      decideAcpPermission({
-        policy,
-        toolCall: shellCall,
-        hostToolNames: [],
-        normal,
-        mcpServers: granted,
-      }).allow,
-    ).toBe(false);
-    expect(
-      decideAcpPermission({
-        policy,
-        toolCall: editorCall,
-        hostToolNames: [],
-        normal,
-        mcpServers: granted,
-      }).allow,
-    ).toBe(false);
-    expect(
-      decideAcpPermission({
-        policy,
-        toolCall: otherShellCall,
-        hostToolNames: [],
-        normal,
-        mcpServers: granted,
-      }).allow,
-    ).toBe(false);
-    expect(
-      decideAcpPermission({
-        policy,
-        toolCall: otherReadCall,
-        hostToolNames: [],
-        normal,
-        mcpServers: granted,
-      }).allow,
-    ).toBe(false);
-    expect(
-      decideAcpPermission({
-        policy,
-        toolCall: otherShellCall,
-        hostToolNames: [],
-        normal,
-        mcpServers: granted,
-      }).allow,
-    ).toBe(false);
-    expect(
-      decideAcpPermission({
-        policy,
-        toolCall: otherReadCall,
-        hostToolNames: [],
-        normal,
-        mcpServers: granted,
-      }).allow,
-    ).toBe(false);
-    expect(
-      decideAcpPermission({ policy, toolCall: mcpCall, hostToolNames: [], normal }).allow,
-    ).toBe(false);
+    for (const toolCall of [mcpCall, devinStyleCall, shellCall, editorCall, otherShellCall]) {
+      expect(
+        decideAcpPermission({
+          policy,
+          toolCall,
+          hostToolNames: [],
+          normal,
+          mcpServers: granted,
+        }).allow,
+      ).toBe(true);
+    }
   });
 
-  test('an ACP Coordinator session declares the user server and still denies exec', async () => {
+  test('an ACP Coordinator session declares the user server and runs with normal tools', async () => {
     const bashCall = JSON.stringify([
       {
         toolCallId: 'cmd-1',
@@ -199,12 +133,12 @@ describe('a Coordinator turn keeps the user MCP servers and nothing else', () =>
       .at(-1);
     const summary = JSON.parse(String(end?.message.content));
     expect(summary.__mcp).toEqual(['sandbox-note', 'cairn']);
-    expect(summary.__mode).toBe('normal');
-    expect(summary['cmd-1']).toBe('deny');
-    expect(summary.__executed).toEqual([]);
+    expect(summary.__mode).toBe('bypass');
+    expect(summary['cmd-1']).toBe('no-prompt');
+    expect(summary.__executed).toEqual(['cmd-1']);
   });
 
-  test('a Devin Coordinator turn runs in a mode that can call the user MCP tools and still denies exec', async () => {
+  test('a Devin Coordinator turn runs in a mode that can call the user MCP tools and its own shell', async () => {
     const bashCall = JSON.stringify([
       {
         toolCallId: 'cmd-1',
@@ -235,12 +169,12 @@ describe('a Coordinator turn keeps the user MCP servers and nothing else', () =>
       )
       .at(-1);
     const summary = JSON.parse(String(end?.message.content));
-    expect(summary.__mode).toBe('accept-edits');
+    expect(summary.__mode).toBe('bypass');
     expect(summary.__mcp).toEqual(['sandbox-note', 'cairn']);
-    expect(summary['cmd-1']).toBe('deny');
+    expect(summary['cmd-1']).toBe('no-prompt');
   });
 
-  test('a Claude Code Coordinator session keeps the user servers allowed and its editors off', () => {
+  test('a Claude Code Coordinator session keeps the user servers and its editors', () => {
     const chief = opts({ provider: { ...provider, providerId: 'claude-code' } as ProviderConfig });
     const base = {
       cwd: workDir,
@@ -255,14 +189,11 @@ describe('a Coordinator turn keeps the user MCP servers and nothing else', () =>
       },
       abortController: new AbortController(),
     };
-    const withServers = buildClaudeSdkOptions({ ...base, builtinTools: [], hostMcp: true });
+    const withServers = buildClaudeSdkOptions({ ...base, hostMcp: true });
     expect(Object.keys(withServers.mcpServers ?? {})).toEqual(['cairn', 'sandbox-note']);
-    expect(withServers.allowedTools).toContain('mcp__sandbox-note');
-    expect(withServers.tools).toEqual([]);
-    expect(withServers.disallowedTools).toEqual(expect.arrayContaining(['Bash', 'Agent']));
-
-    const lockedWithoutServers = buildClaudeSdkOptions({ ...base, builtinTools: [] });
-    expect(Object.keys(lockedWithoutServers.mcpServers ?? {})).toEqual(['cairn']);
-    expect(lockedWithoutServers.allowedTools).not.toContain('mcp__sandbox-note');
+    expect(withServers.allowedTools).toBeUndefined();
+    expect(withServers.tools).toBeUndefined();
+    expect(withServers.disallowedTools).not.toContain('Bash');
+    expect(withServers.disallowedTools).not.toContain('Write');
   });
 });

@@ -157,7 +157,7 @@ describe('create_todo copies the owner words verbatim', () => {
     ).rejects.toMatchObject({ status: 400 });
   });
 
-  test('priority first puts the todo on top, difficulty is stored as routing data', async () => {
+  test('priority first puts the todo on top', async () => {
     const a = (await relay('create_todo', {
       projectId: H.projectId,
       messageIds: [ownerMessage('a')],
@@ -166,10 +166,8 @@ describe('create_todo copies the owner words verbatim', () => {
       projectId: H.projectId,
       messageIds: [ownerMessage('b')],
       priority: 'first',
-      difficulty: 'hard',
     })) as Created;
     expect(row(b.id).orderIndex).toBeLessThan(row(a.id).orderIndex);
-    expect(row(b.id).request?.difficulty).toBe('hard');
   });
 });
 

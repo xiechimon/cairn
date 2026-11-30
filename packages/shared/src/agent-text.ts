@@ -1,5 +1,3 @@
-export const AGENT_MODEL_NAME_FALLBACK = '用户选的模型';
-
 export const AGENT_SKILL_CREATE_WORD = '创建';
 
 export const AGENT_SKILL_UPDATE_WORD = '更新';
@@ -19,14 +17,6 @@ export const AGENT_STALL_MISSING_TOOLS_TERMINAL =
 
 export const AGENT_FAVORITE_LIST_CORRUPT =
   '常用模型列表在本机已损坏，聊天不会覆盖它。先在 设置 · 模型 里重新保存一次列表，再让我添加。';
-
-export function agentFavoriteModelApproved(proposalId: string, name: string): string {
-  return `审批 ${proposalId} 已由用户批准，服务端已把 ${name} 加进常用模型。继续用户原来的请求；要建任务时用 create_todo 选这个模型。`;
-}
-
-export function agentFavoriteModelRejected(proposalId: string, outcome: string): string {
-  return `审批 ${proposalId} 的结果是 ${outcome}：没有加进常用模型，也没有建任务。除非用户重新要求，不要再次发起同一动作。`;
-}
 
 export function agentProposalApprovedWithArguments(proposalId: string, argsJson: string): string {
   return `审批 ${proposalId} 已由用户批准：以已批准的输入重新发起该动作即会执行。审批卡上的文字经过规整，不能照卡重写参数；必须逐字复制下面的参数，任何标点、空白的改动都会被当成新的动作重新审批。\n已批准的参数：${argsJson}`;

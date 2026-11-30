@@ -229,9 +229,9 @@ describe('chief envelope; PATCH /chief is gone', () => {
     expect(tool('create_todo')).toContain('You write no task text');
     expect(tool('create_todo')).toContain('search todos with query');
     expect(JSON.stringify(definition('create_todo').parameters)).toContain(
-      'frequent rows of models',
+      'Any enabled model is accepted',
     );
-    expect(tool('models')).toContain('create_todo may pick only from those rows');
+    expect(tool('models')).toContain('any model on this list is valid for a task');
     expect(tool('create_todo')).toContain(
       'One message about several projects becomes one todo per project',
     );

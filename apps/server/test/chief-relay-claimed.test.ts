@@ -158,7 +158,6 @@ describe('Coordinator tool relay runs only for the machine holding a claimed tur
         content: '用豆包 Auto 跑一个只读任务',
         projectId: null,
         origin: 'user',
-        ownerComposedAt: 1,
         createdAt: 3,
       })
       .run();
@@ -166,8 +165,6 @@ describe('Coordinator tool relay runs only for the machine holding a claimed tur
     const response = await relay(s, owner.token, 'settings', {
       operation: 'addFavoriteModel',
       model: 'Auto',
-      messageId,
-      quote: '豆包 Auto',
     });
     expect(response.status).toBe(200);
     expect(readTopModels(s.db, s.team.id).models).toContainEqual(

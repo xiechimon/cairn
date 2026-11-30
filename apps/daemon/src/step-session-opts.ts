@@ -44,7 +44,7 @@ export function composeStepSessionOpts(input: StepSessionOptsInput): SessionOpts
     conversationId: input.conversationId ?? (isChief ? 'chief-session' : 'build-session'),
     isReview,
     ...(input.readOnly === true ? { readOnly: true } : {}),
-    remoteToolsOnly: input.remoteToolsOnly || isChief,
+    remoteToolsOnly: input.remoteToolsOnly,
   });
   return {
     provider: input.provider,

@@ -84,15 +84,11 @@ describe('Coordinator source bindings', () => {
     ).toBe(true);
   });
 
-  test.each(['same turn', 'later turn', 'closed task', 'archived task'])(
-    '%s cannot bind a whole owner message again',
+  test.each(['same turn', 'later turn'])(
+    'a live task that covers the request refuses a second whole binding (%s)',
     async (state) => {
       const id = message('Fix the caret.');
       const first = unstarted([id]);
-      if (state === 'closed task') await relay('archive_todos', { todoIds: [first.id] });
-      if (state === 'archived task') {
-        H.s.db.update(todo).set({ archivedAt: Date.now() }).where(eq(todo.id, first.id)).run();
-      }
       await expect(
         relay(
           'create_todo',
@@ -101,6 +97,24 @@ describe('Coordinator source bindings', () => {
         ),
       ).rejects.toMatchObject({ status: 409, message: expect.stringContaining(first.id) });
       expect(H.s.db.select().from(todo).all()).toHaveLength(1);
+    },
+  );
+
+  test.each(['closed task', 'archived task'])(
+    'a message bound to a %s can start a new task',
+    async (state) => {
+      const id = message('Fix the caret.');
+      const first = unstarted([id]);
+      if (state === 'closed task') await relay('archive_todos', { todoIds: [first.id] });
+      if (state === 'archived task') {
+        H.s.db.update(todo).set({ archivedAt: Date.now() }).where(eq(todo.id, first.id)).run();
+      }
+      const second = (await relay('create_todo', {
+        projectId: H.projectId,
+        messageIds: [id],
+      })) as { id: string };
+      expect(second.id).not.toBe(first.id);
+      expect(H.s.db.select().from(todo).all()).toHaveLength(2);
     },
   );
 
@@ -122,12 +136,9 @@ describe('Coordinator source bindings', () => {
         relay('create_todo', { projectId: H.projectId, messageIds: [id], quotes: [quote] }),
       ).resolves.toMatchObject({ spec: `> ${quote}` });
     }
-    await expect(
-      relay('create_todo', { projectId: H.projectId, messageIds: [id] }),
-    ).rejects.toMatchObject({ status: 409 });
   });
 
-  test('a quoted binding also prevents a later implicit whole-message task', async () => {
+  test('a later whole-message task can follow a quoted split', async () => {
     const id = message('Fix the caret. Add preview.');
     await relay('create_todo', {
       projectId: H.projectId,
@@ -136,22 +147,22 @@ describe('Coordinator source bindings', () => {
     });
     await expect(
       relay('create_todo', { projectId: H.projectId, messageIds: [id] }),
-    ).rejects.toMatchObject({ status: 409 });
+    ).resolves.toMatchObject({ spec: 'Fix the caret. Add preview.' });
   });
 
-  test('append cannot bind a message already used by another task', async () => {
+  test('append can bind a message another task already cites', async () => {
     const id = message('Fix the caret.');
     const first = unstarted([id]);
     const second = unstarted([message('Add preview.')]);
-    await expect(
-      relay('update_todo', { todoId: second.id, title: 'Must not change', addMessageIds: [id] }),
-    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining(first.id) });
-    expect(H.s.db.select().from(todo).where(eq(todo.id, second.id)).get()?.spec).toBe(
-      'Add preview.',
-    );
-    expect(H.s.db.select().from(todo).where(eq(todo.id, second.id)).get()?.title).toBe(
-      'Add preview.',
-    );
+    await relay('update_todo', {
+      todoId: second.id,
+      title: 'Must not change',
+      addMessageIds: [id],
+    });
+    const appended = H.s.db.select().from(todo).where(eq(todo.id, second.id)).get()!;
+    expect(appended.spec).toContain('Fix the caret.');
+    expect(appended.title).toBe('Must not change');
+    expect(first.id).not.toBe(second.id);
   });
 
   test.each(['tool', 'request-service'] as const)(

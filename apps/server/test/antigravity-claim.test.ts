@@ -216,7 +216,7 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
     const claimed = await claim(s, authMachine);
     expect(claimed?.agent).toMatchObject({
       provider: 'antigravity',
-      modelId: 'gemini-3.8-flash',
+      modelId: 'gemini-4-carbon',
     });
     expect(readStepFixture(s.db, 's1')?.antigravitySubscriptionId).toBe(subId);
 
@@ -498,7 +498,7 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
     const workerClaim = await claim(s, unauthMachine);
     expect(workerClaim?.agent).toMatchObject({
       provider: 'antigravity',
-      modelId: 'gemini-3.8-flash',
+      modelId: 'gemini-4-carbon',
     });
     expect(readStepFixture(s.db, 's-port')?.antigravitySubscriptionId).toBe(subId);
 

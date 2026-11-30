@@ -499,13 +499,13 @@ describe('chief remote-tools-only execution surface', () => {
     expect(captured[0]!.localTools).toBeUndefined();
   });
 
-  test('host lockdown: every chief session is locked down; review is locked down; verify and build sessions are not', async () => {
+  test('host permissions: a mail/remote-only chief session is locked down; a normal chief turn is not; review is locked down; verify and build sessions are not', async () => {
     const remoteChief = await setup(claimedRemoteOnly);
     expect(remoteChief.captured[0]!.lockedDown).toBe(true);
     const { remoteToolsOnly: _ignored, ...normalChiefClaim } = claimedRemoteOnly;
     const normalChief = await setup(normalChiefClaim);
-    expect(normalChief.captured[0]!.lockedDown).toBe(true);
-    expect(normalChief.captured[0]!.remoteToolsOnly).toBe(true);
+    expect(normalChief.captured[0]!.lockedDown).toBeUndefined();
+    expect(normalChief.captured[0]!.remoteToolsOnly).toBeUndefined();
     const review = await setup(claimedReview('review', HOSTED_REPO));
     expect(review.captured[0]!.lockedDown).toBe(true);
     const base = claimedReview('review', HOSTED_REPO);

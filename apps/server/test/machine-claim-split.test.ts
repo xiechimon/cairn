@@ -575,6 +575,7 @@ describe('machine-claim split: protocol, lease kernel, and payload builder', () 
       .get()!;
     machineClaimPayload.buildChiefClaimPayload(machineDepsOf(w.s), {
       machineId: w.machineId,
+      origin: 'http://localhost',
       stepRow: { ...w.stepRow(), claimedAt: null },
       threadRow,
       agentRow: {

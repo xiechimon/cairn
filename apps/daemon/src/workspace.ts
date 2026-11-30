@@ -369,8 +369,11 @@ export class WorkspaceManager implements WorktreeOps {
     convDir: string,
   ): Promise<PreparedWorkspace> {
     const scan = this.shadow.measureFolder(realFolder);
+    const editableStep =
+      input.stepKind === 'chief' ||
+      (input.stepKind !== undefined && isBuildStepKind(input.stepKind));
     const nonBuildReadonly =
-      input.readonly === true || (input.stepKind !== undefined && !isBuildStepKind(input.stepKind));
+      input.readonly === true || (input.stepKind !== undefined && !editableStep);
     const readonlyDirect = (): PreparedWorkspace => ({
       cwd: realFolder,
       baseRepoDir: this.shadow.shadowDirFor(input.workspacesRoot, realFolder),
@@ -415,6 +418,9 @@ export class WorkspaceManager implements WorktreeOps {
         release: res.release,
       };
     };
+    if (input.stepKind === 'chief') {
+      return runInPlace();
+    }
     if (scan.huge) {
       return runInPlace();
     }

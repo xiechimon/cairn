@@ -64,13 +64,11 @@ describe('Coordinator tools that write todo text take no task text', () => {
         'dependsOn',
         'blockedBy',
         'priority',
-        'difficulty',
         'output',
         'start',
         'platform',
         'machine',
         'briefing',
-        'codeChangeQuote',
         'model',
       ].sort(),
     );
@@ -124,9 +122,26 @@ describe('Coordinator tools that write todo text take no task text', () => {
         'replaceMessageIds',
         'blockedBy',
         'platform',
-        'difficulty',
       ].sort(),
     );
+  });
+
+  it('the tools carry no codeChangeQuote or difficulty and a bound message may be cited again', () => {
+    for (const name of ['create_todo', 'update_todo', 'archive_todos']) {
+      const def = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === name)!;
+      const names = Object.keys(
+        (def.parameters as { properties?: Record<string, unknown> }).properties ?? {},
+      );
+      expect(names).not.toContain('codeChangeQuote');
+      expect(names).not.toContain('difficulty');
+      expect(def.description).not.toMatch(/difficulty|codeChangeQuote/i);
+    }
+    const create = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === 'create_todo')!;
+    const messageIds = (
+      create.parameters as { properties: { messageIds: { description: string } } }
+    ).properties.messageIds;
+    expect(messageIds.description).toMatch(/may be cited again/i);
+    expect(messageIds.description).not.toMatch(/409|already-bound/i);
   });
 
   it('the strict param schemas refuse task body text; both tools may take a summary title', () => {

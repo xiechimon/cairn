@@ -430,13 +430,14 @@ describe('answer_question answers one request id on the same build', () => {
     ]);
   });
 
-  test('the Coordinator cannot answer a pending question by free text: message_thread points at answer_question', async () => {
+  test('the Coordinator can send free text to a thread with a pending question; the question is answered', async () => {
     const { todoId, buildId, stepRow } = await askAndPark();
     endStep(stepRow.id);
-    await expect(
-      relay('message_thread', { todoId, content: 'Repo rule wins.' }),
-    ).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/answer_question/) });
-    expect(questionStatus(buildId, REQUEST_A)).toBe('pending');
+    const out = (await relay('message_thread', { todoId, content: 'Repo rule wins.' })) as {
+      delivered: string;
+    };
+    expect(out.delivered).toBeTruthy();
+    expect(questionStatus(buildId, REQUEST_A)).toBe('answered');
   });
 });
 
@@ -520,7 +521,6 @@ async function startCoordinatorTask(
     ...ownerTodo(spec),
     title: 'Read-only check',
     output,
-    difficulty: 'easy',
     blockedBy,
   })) as { id: string; buildId: string };
   const first = H.s.db.select().from(step).where(eq(step.buildId, buildId)).get()!;
