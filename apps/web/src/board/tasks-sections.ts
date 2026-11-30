@@ -131,11 +131,12 @@ export function taskRowCopy(
       return { ...base, word: '待处理', what, where: '到任务里处理' };
     }
     case 'working': {
+      const dead = deadEndBlockers(todo, lookup);
       const running =
+        dead.length === 0 &&
         (todo.phase === 'planning' || todo.phase === 'building') &&
         todo.quotaWait == null &&
         todo.waitingOn?.on !== 'quota';
-      const dead = deadEndBlockers(todo, lookup);
       const what: Phrase =
         dead.length > 0
           ? (waitsForPhrase(todo, lookup) ?? { key: threadCopy(todo).reason })
@@ -156,7 +157,14 @@ export function taskRowCopy(
                       ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
                       : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
                     : { key: threadCopy(todo).reason };
-      return { ...base, running, word: '进行中', what, where: null };
+      return {
+        ...base,
+        waiting: base.waiting || dead.length > 0,
+        running,
+        word: '进行中',
+        what,
+        where: null,
+      };
     }
     case 'resolved': {
       const word = todo.phase === 'closed' ? '已归档' : '已完成';

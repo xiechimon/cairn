@@ -127,9 +127,10 @@ describe('a working row held by a dead-end blocker names the failure', () => {
     const failed = entry(7, 'failed', 'needs_input', { title: 'Build the forecast API' }).todo;
     const held = entry(8, 'queued', 'working', { blockedBy: [failed.id] });
     const find = (id: string) => (id === failed.id ? failed : undefined);
-    expect(taskRowCopy(held, undefined, find).what).toEqual({
-      key: '前置任务失败：{title}',
-      params: { title: 'Build the forecast API' },
+    expect(taskRowCopy(held, undefined, find)).toMatchObject({
+      waiting: true,
+      running: false,
+      what: { key: '前置任务失败：{title}', params: { title: 'Build the forecast API' } },
     });
   });
 });
