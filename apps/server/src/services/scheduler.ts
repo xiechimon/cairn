@@ -72,7 +72,6 @@ import {
   setScheduleClockListener,
   updateNextRunAt,
   WORKER_SCHEDULE_MIN_INTERVAL_MS,
-  WORKER_SCHEDULE_RUN_LIMIT,
   workerScheduleRunHistory,
 } from './schedules.js';
 import { sweepStallMonitor } from './stall-monitor.js';
@@ -213,16 +212,7 @@ export function createScheduler(
       return;
     }
     const workerCreated = isWorkerSchedule(row.createdBy);
-    const runLimited = workerCreated || isTriggerKind(row.kind);
-    const history = runLimited ? workerScheduleRunHistory(deps, row.todoId) : null;
-    if (history !== null && history.consecutive >= WORKER_SCHEDULE_RUN_LIMIT) {
-      pauseSchedule(
-        deps,
-        row.id,
-        'Paused after 10 consecutive scheduled runs without a human message',
-      );
-      return;
-    }
+    const history = workerCreated ? workerScheduleRunHistory(deps, row.todoId) : null;
     if (workerCreated && history !== null) {
       if (SCHEDULE_GATE_PHASES.has(todoRow.phase)) {
         try {

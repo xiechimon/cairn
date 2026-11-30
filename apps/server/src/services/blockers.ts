@@ -80,6 +80,12 @@ export function deadEndBlocker(
   return blockers.find((blocker) => DEAD_ENDS.has(blocker.phase)) ?? null;
 }
 
+export function deadEndBlockerTitles(db: Db, row: Pick<TodoRow, 'blockedBy'>): string[] {
+  return blockersOf(db, row)
+    .filter((blocker) => DEAD_ENDS.has(blocker.phase))
+    .map((blocker) => blocker.title);
+}
+
 export function blockedHold(): { holdReason: string; holdUntil: number } {
   return { holdReason: BLOCKED_BY_HOLD, holdUntil: Date.now() + HOLD_MS };
 }

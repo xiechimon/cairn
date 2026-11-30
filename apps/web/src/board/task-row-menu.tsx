@@ -1,4 +1,13 @@
-import { Archive, ArrowUpRight, Check, Ellipsis, Pencil, RotateCw, Trash2 } from 'lucide-react';
+import {
+  Archive,
+  ArrowUpRight,
+  Check,
+  Ellipsis,
+  Pencil,
+  Play,
+  RotateCw,
+  Trash2,
+} from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useApiMutations } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -94,10 +103,12 @@ export function RenameDialog({
 
 export function TaskRowMenu({
   todo,
+  deadEndBlockers = [],
   onOpen,
   onMarkDone,
 }: {
   todo: TodoRecord;
+  deadEndBlockers?: readonly string[];
   onOpen: () => void;
   onMarkDone: () => void;
 }) {
@@ -108,6 +119,14 @@ export function TaskRowMenu({
   const quotaResume = useQuotaResume(teamId, todo);
   const quotaHeld = todo.quotaWait != null || todo.waitingOn?.on === 'quota';
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null);
+  const continueAnyway = () => {
+    if (!live) {
+      blockDemoWrite();
+      return;
+    }
+    const remaining = (todo.blockedBy ?? []).filter((id) => !deadEndBlockers.includes(id));
+    mutations.patchTodo.mutate({ id: todo.id, body: { blockedBy: remaining } });
+  };
   const archive = () => {
     if (!live) {
       blockDemoWrite();
@@ -207,6 +226,13 @@ export function TaskRowMenu({
               {t('到点继续')}
             </KeyedMenuItem>
           )}
+          {deadEndBlockers.length > 0 && (
+            <KeyedMenuItem data-action="continue-anyway" onClick={continueAnyway}>
+              <Play />
+              {t('继续运行')}
+            </KeyedMenuItem>
+          )}
+
           <MoveToProjectSub todo={todo} />
           {canMarkDone(todo) && (
             <KeyedMenuItem shortcut="C" data-action="done" onClick={onMarkDone}>

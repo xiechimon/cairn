@@ -208,7 +208,7 @@ describe('Coordinator sub-agents (paths 1-12)', () => {
     await harness.close(ctx);
   });
 
-  it('path 3: parallel fan-out enforces max 4 concurrent and max 8 per turn', async () => {
+  it('path 3: parallel fan-out keeps max 4 concurrent and queues the rest instead of refusing', async () => {
     let active = 0;
     let peak = 0;
     const faux = fauxProvider({
@@ -229,7 +229,7 @@ describe('Coordinator sub-agents (paths 1-12)', () => {
           { stopReason: 'toolUse' },
         ),
     ];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 9; i++) {
       responses.push(async () => {
         active += 1;
         peak = Math.max(peak, active);
@@ -238,7 +238,7 @@ describe('Coordinator sub-agents (paths 1-12)', () => {
         return fauxAssistantMessage([fauxText(`done-${i + 1}`)]);
       });
     }
-    responses.push(() => fauxAssistantMessage([fauxText('Aggregated all 8.')]));
+    responses.push(() => fauxAssistantMessage([fauxText('Aggregated all 9.')]));
     faux.setResponses(responses);
 
     const childParents = new Map<string, string>();
@@ -302,8 +302,8 @@ describe('Coordinator sub-agents (paths 1-12)', () => {
       .map((c) => subagentToolResultSchema.parse(JSON.parse(c.call?.result?.[0]?.text ?? '{}')));
     const completed = settledCalls.filter((r) => r.status === 'completed');
     const rejected = settledCalls.filter((r) => r.status === 'failed' && r.error?.includes('8'));
-    expect(completed.length).toBe(8);
-    expect(rejected.length).toBe(1);
+    expect(completed.length).toBe(9);
+    expect(rejected.length).toBe(0);
     expect(api.dones[0]?.body.status).toBe('success');
     await harness.close(ctx);
   });
@@ -424,7 +424,7 @@ describe('Coordinator sub-agents (paths 1-12)', () => {
     expect(untrustedAllowed).toEqual(['todos']);
   });
 
-  it('path 6: wall-clock timeout aborts child and returns partial result so parent continues', async () => {
+  it('path 6: a child that takes a while still returns its answer so the parent continues', async () => {
     const faux = fauxProvider({
       provider: 'stub',
       models: [{ id: 'm', contextWindow: 200_000 }],
@@ -432,19 +432,29 @@ describe('Coordinator sub-agents (paths 1-12)', () => {
     });
     faux.setResponses([
       () =>
-        fauxAssistantMessage(
-          [fauxToolCall(SUBAGENT_TOOL_NAME, { task: 'Slow lookup', timeoutSec: 1 })],
-          { stopReason: 'toolUse' },
-        ),
+        fauxAssistantMessage([fauxToolCall(SUBAGENT_TOOL_NAME, { task: 'Slow lookup' })], {
+          stopReason: 'toolUse',
+        }),
       () => fauxAssistantMessage([fauxToolCall('todos', {})], { stopReason: 'toolUse' }),
       async (_context, options) => {
         await new Promise<void>((resolve) => {
-          if (options?.signal?.aborted) resolve();
-          else options?.signal?.addEventListener('abort', () => resolve(), { once: true });
+          const timer = setTimeout(resolve, 300);
+          options?.signal?.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            { once: true },
+          );
         });
-        return fauxAssistantMessage([fauxText('partial working')]);
+        return fauxAssistantMessage([
+          fauxText(
+            options?.signal?.aborted === true ? 'partial working' : 'Finished after a slow lookup.',
+          ),
+        ]);
       },
-      () => fauxAssistantMessage([fauxText('Recovered from timeout.')]),
+      () => fauxAssistantMessage([fauxText('Parent continued after the slow lookup.')]),
     ]);
 
     const models = createCoordinatorModels([faux.provider]);
@@ -457,7 +467,6 @@ describe('Coordinator sub-agents (paths 1-12)', () => {
         gate,
         models,
         api,
-        minTimeoutMs: 3_000,
       }),
     );
     const harness = await openCoordinatorHarness(storagePath(), models.models, ctx, { registry });
@@ -476,14 +485,14 @@ describe('Coordinator sub-agents (paths 1-12)', () => {
     );
 
     const result = parseSubagentToolResult(api.rows);
-    expect(result.status).toBe('timed_out');
-    expect(result.partial).toBe(true);
-    expect(result.toolCalls).toBeGreaterThanOrEqual(1);
+    expect(result.status).toBe('completed');
+    expect(result.partial).toBeUndefined();
+    expect(result.summary).toContain('Finished after a slow lookup.');
     expect(api.dones[0]?.body.status).toBe('success');
     await harness.close(ctx);
   });
 
-  it('path 7: maxTurns cap stops child cleanly and returns partial summary', async () => {
+  it('path 7: a child runs past the old fifteen-round limit and returns its own answer', async () => {
     const faux = fauxProvider({
       provider: 'stub',
       models: [{ id: 'm', contextWindow: 200_000 }],
@@ -491,15 +500,15 @@ describe('Coordinator sub-agents (paths 1-12)', () => {
     });
     faux.setResponses([
       () =>
-        fauxAssistantMessage(
-          [fauxToolCall(SUBAGENT_TOOL_NAME, { task: 'Looping child', maxTurns: 1 })],
-          { stopReason: 'toolUse' },
-        ),
+        fauxAssistantMessage([fauxToolCall(SUBAGENT_TOOL_NAME, { task: 'Looping child' })], {
+          stopReason: 'toolUse',
+        }),
       () =>
         fauxAssistantMessage([fauxText('Step 1 finding'), fauxToolCall('todos', {})], {
           stopReason: 'toolUse',
         }),
-      () => fauxAssistantMessage([fauxText('Parent recovered after maxTurns.')]),
+      () => fauxAssistantMessage([fauxText('Child finished all rounds.')]),
+      () => fauxAssistantMessage([fauxText('Parent continued after the child.')]),
     ]);
 
     const childParents = new Map<string, string>();
@@ -546,8 +555,8 @@ describe('Coordinator sub-agents (paths 1-12)', () => {
 
     const result = parseSubagentToolResult(api.rows);
     expect(result.status).toBe('completed');
-    expect(result.partial).toBe(true);
-    expect(result.summary).toContain('Step 1 finding');
+    expect(result.partial).toBeUndefined();
+    expect(result.summary).toContain('Child finished all rounds.');
     expect(api.dones[0]?.body.status).toBe('success');
     await harness.close(ctx);
   });

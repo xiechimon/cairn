@@ -265,9 +265,23 @@ describe('request_secret holds the turn until the owner answers', () => {
     expect(rows(s)).toEqual([]);
   });
 
-  test('the request ends unsaved when the time runs out, the turn ends or the call aborts', async () => {
+  test('the request waits past fifteen minutes and resumes when the owner answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const { s } = boot();
+      const pending = hold(s, TEAM_PARAMS, { pollMs: 5 * 60_000 });
+      await vi.advanceTimersByTimeAsync(16 * 60_000);
+      expect((await answer(s, save(SENTINEL))).status).toBe(200);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(await pending).toBe(secretRequestSaved(NAME, 'team'));
+      expect(rows(s)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('the request ends unsaved when the turn ends or the call aborts', async () => {
     const { s } = boot();
-    expect(await hold(s, TEAM_PARAMS, { timeoutMs: 20 })).toBe(SECRET_REQUEST_NOT_SAVED);
     const stopped = hold(s);
     s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.id, 'step-a')).run();
     expect(await stopped).toBe(SECRET_REQUEST_NOT_SAVED);

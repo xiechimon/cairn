@@ -1,34 +1,16 @@
-import { join } from 'node:path';
 import { ASK_USER_QUESTION_KIND, type AskUserQuestionContent } from '@cairn/shared';
-import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import {
-  type Context,
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxToolCall,
-} from '@earendil-works/pi-ai';
 import { eq } from 'drizzle-orm';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { AskChannel } from '../../daemon/src/ask-channel.js';
-import { buildHostTools } from '../../daemon/src/backend/claude-code.js';
-import { MachineClient } from '../../daemon/src/machine-client.js';
-import { stepRemoteToolExecutor } from '../../daemon/src/step-remote-tools.js';
-import { openCoordinatorHarness } from '../src/coordinator/runtime/harness.js';
-import { createCoordinatorModels } from '../src/coordinator/runtime/models.js';
-import { coordinatorToolsExtension, createStepGate } from '../src/coordinator/runtime/tools.js';
-import { runCoordinatorTurn } from '../src/coordinator/runtime/turn.js';
 import {
   chiefMessage,
   chiefThread,
   externalEffect,
   imTurnOrigin,
-  machine,
   notification,
   step,
 } from '../src/db/schema.js';
-import { hashCredential } from '../src/lib/hash.js';
 import { nowMs } from '../src/lib/ids.js';
 import { askQuestionContentOf, writeQuestion } from '../src/services/chief-question-store.js';
 import { announceQuestion } from '../src/services/chief-questions.js';
@@ -36,11 +18,7 @@ import { drainEffects, effectRegistry, recordEffect } from '../src/services/exte
 import { createImService } from '../src/services/im/core.js';
 import { ImSendError } from '../src/services/im/errors.js';
 import { setImRuntime } from '../src/services/im/runtime.js';
-import {
-  CARD_TOO_LONG_NOTICE,
-  createSlackAdapter,
-  slackCardBlocks,
-} from '../src/services/im/slack.js';
+import { createSlackAdapter, slackCardBlocks } from '../src/services/im/slack.js';
 import type {
   ImConnectionHandlers,
   ImEnv,
@@ -49,8 +27,7 @@ import type {
 } from '../src/services/im/types.js';
 import { machineAsk } from '../src/services/machine-relay.js';
 import { turnProvenance } from '../src/services/turn-provenance.js';
-import { chiefStep, fakeMachineApi } from './coordinator/fake-machine-api.js';
-import { bootServer, insertMachine, req, seedRoute } from './helpers.js';
+import { bootServer } from './helpers.js';
 
 vi.mock('mdast-util-from-markdown', async (importOriginal) => {
   const actual = await importOriginal<typeof import('mdast-util-from-markdown')>();
@@ -225,7 +202,6 @@ function messageEvent(overrides: Record<string, unknown> = {}): Record<string, u
 
 const SHORT_QUESTION = { header: 'Pick', question: 'Which option?', options: [{ label: 'A' }] };
 const LONG_QUESTION = { ...SHORT_QUESTION, question: `Which option? ${'&'.repeat(8_001)}` };
-const SHORTEN_ERROR = /too long for the Slack card.*ask a shorter question.*ordinary message/i;
 const ANSWERS = [{ header: 'Pick', choices: ['A'] }];
 
 async function slackQuestionWorld() {
@@ -337,11 +313,12 @@ describe('Slack question size guard', () => {
         { holdMs: 0 },
       );
       if (length > 40_000) {
-        await expect(ask).rejects.toMatchObject({
-          status: 422,
-          message: expect.stringMatching(SHORTEN_ERROR),
-        });
-        expect(state()).toEqual(before);
+        await expect(ask).resolves.toMatchObject({ status: 'pending', requestId });
+        expect(state().questions).toBe(before.questions + 1);
+        await vi.waitFor(() => expect(posts()).toHaveLength(2));
+        expect(posts()[1]?.body.blocks).toContainEqual(
+          expect.objectContaining({ type: 'actions' }),
+        );
         return;
       }
       await expect(ask).resolves.toMatchObject({ status: 'pending', requestId });
@@ -353,7 +330,7 @@ describe('Slack question size guard', () => {
     4_000,
   );
 
-  test('a server-written approval over the escaped fallback limit sends only the notice', async () => {
+  test('a server-written approval over the escaped fallback limit still reaches Slack as text and a shortened card', async () => {
     const { s, deps, origin, posts, questions } = await slackQuestionWorld();
     s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, origin.stepId)).run();
     const requestId = 'ask-33333333-4444-5555-6666-777777777777';
@@ -377,13 +354,13 @@ describe('Slack question size guard', () => {
       nowMs(),
     );
     announceQuestion(deps, origin.threadId, requestId);
-    await vi.waitFor(() => expect(posts()).toHaveLength(1));
-    expect(Object.keys(posts()[0]!.body).sort()).toEqual(['channel', 'text']);
-    expect(posts()[0]?.body.text).toBe(CARD_TOO_LONG_NOTICE);
+    await vi.waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[0]?.body.blocks).not.toBeUndefined();
+    expect(posts()[1]?.body.blocks).toContainEqual(expect.objectContaining({ type: 'actions' }));
     expect(questions()).toEqual([expect.objectContaining({ requestId, status: 'pending' })]);
   }, 4_000);
 
-  test('draining an oversized queued snapshot sends only the notice', async () => {
+  test('draining an oversized queued snapshot sends the text and a shortened card', async () => {
     const { s, origin, posts } = await slackQuestionWorld();
     const requestId = 'ask-33333333-4444-5555-6666-777777777777';
     writeQuestion(
@@ -416,8 +393,8 @@ describe('Slack question size guard', () => {
     });
 
     await drainEffects(s.db, effectRegistry);
-    expect(posts()).toHaveLength(1);
-    expect(posts()[0]?.body).toEqual({ channel: origin.chatKey, text: CARD_TOO_LONG_NOTICE });
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1]?.body.blocks).toContainEqual(expect.objectContaining({ type: 'actions' }));
     expect(
       s.db.select().from(externalEffect).where(eq(externalEffect.id, row.id)).get()?.state,
     ).toBe('delivered');
@@ -529,207 +506,6 @@ describe('Slack question size guard', () => {
     expect(pointsRead).toBe(75);
     expect(blocks?.[1]).toMatchObject({ elements: [{ text: { text: word + ' '.repeat(70) } }] });
   }, 3_000);
-
-  test('the in-server model gets a tool error without a card and can shorten its ask', async () => {
-    const { s, deps, storageDir, turn, provenance, posts, state, clickShortCard } =
-      await slackQuestionWorld();
-    const stepId = turn().id;
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, stepId))
-      .run();
-    const before = state();
-    const faux = fauxProvider({
-      provider: 'stub',
-      models: [{ id: 'm', contextWindow: 200_000 }],
-      tokensPerSecond: 1e9,
-    });
-    let received: { result: unknown; state: ReturnType<typeof state> } | undefined;
-    const sawAnswer = vi.fn();
-    faux.setResponses([
-      fauxAssistantMessage([fauxToolCall('ask_user', { provenance, questions: [LONG_QUESTION] })], {
-        stopReason: 'toolUse',
-      }),
-      (context: Context) => {
-        const result = context.messages.at(-1);
-        received = { result, state: state() };
-        if (result?.role !== 'toolResult' || !result.isError)
-          return fauxAssistantMessage('No refusal received.');
-        return fauxAssistantMessage(
-          [fauxToolCall('ask_user', { provenance, questions: [SHORT_QUESTION] })],
-          { stopReason: 'toolUse' },
-        );
-      },
-      (context: Context) => {
-        sawAnswer(context.messages.at(-1));
-        return fauxAssistantMessage('I will use option A.');
-      },
-    ]);
-    const ctx = BACKGROUND_CONTEXT;
-    const models = createCoordinatorModels([faux.provider]);
-    const api = fakeMachineApi();
-    api.askUser = (id, body) =>
-      machineAsk(deps, null, id, body, {
-        holdMs: body.questions[0]?.question === LONG_QUESTION.question ? 0 : 4000,
-      });
-    const gate = createStepGate();
-    const harness = await openCoordinatorHarness(
-      join(storageDir, 'coordinator.sqlite'),
-      models.models,
-      ctx,
-      { extensions: [coordinatorToolsExtension(api, gate)] },
-    );
-    const running = runCoordinatorTurn(
-      { harness, models, api, context: ctx, heartbeatMs: 1000, now: Date.now, gate },
-      chiefStep(stepId, 'Ask the Slack user.'),
-    );
-    try {
-      await vi.waitFor(() => expect(received !== undefined || posts().length > 0).toBe(true), {
-        timeout: 4000,
-      });
-      expect(received?.state ?? state()).toEqual(before);
-      expect(received?.result).toMatchObject({
-        role: 'toolResult',
-        isError: true,
-        content: [{ type: 'text', text: expect.stringMatching(SHORTEN_ERROR) }],
-      });
-      await clickShortCard();
-    } finally {
-      await running;
-      await harness.close(ctx);
-    }
-    expect(sawAnswer).toHaveBeenCalledWith(
-      expect.objectContaining({
-        role: 'toolResult',
-        content: [
-          expect.objectContaining({ text: expect.stringContaining('"status":"answered"') }),
-        ],
-      }),
-    );
-    expect(api.dones.map(({ body }) => body.status)).toEqual(['success']);
-  }, 8_000);
-
-  test.each(['ask', 'tool'] as const)(
-    'the daemon %s relay gets a tool error, then sends a clickable shorter ask',
-    async (path) => {
-      const { s, storageDir, turn, provenance, posts, questions, state, clickShortCard } =
-        await slackQuestionWorld();
-      const machineId = insertMachine(s);
-      const token = 'slack-question-fixture-token';
-      s.db
-        .update(machine)
-        .set({ tokenHash: hashCredential(token) })
-        .where(eq(machine.id, machineId))
-        .run();
-      const claim = (id: string) =>
-        s.db
-          .update(step)
-          .set({ status: 'claimed', machineId, claimedAt: nowMs() })
-          .where(eq(step.id, id))
-          .run();
-      const stepId = turn().id;
-      claim(stepId);
-      const client = new MachineClient({
-        claim: { stepId, generation: turn().claimedAt! },
-        serverUrl: 'http://fixture.invalid',
-        getToken: () => token,
-        fetchImpl: async (input, init) => {
-          init?.signal?.throwIfAborted();
-          const url = new URL(String(input));
-          if (url.pathname.startsWith('/api/machine/ask/')) url.searchParams.set('holdMs', '400');
-          return s.app.request(new Request(url, init));
-        },
-      });
-      const channel = new AskChannel({
-        client: path === 'ask' ? client : {},
-        stepId,
-        log: () => {},
-      });
-      const definition = { name: 'ask_user', description: 'Ask the user.' };
-      const relay = stepRemoteToolExecutor({
-        client,
-        stepId,
-        cwd: storageDir,
-        remoteTools: [definition],
-        askChannel: channel,
-        attachFiles: false,
-        verifyEvidence: null,
-      });
-      const tool = buildHostTools({ remoteTools: [definition], localTools: [], relay })[0]!;
-      const requestId = 'ask-11111111-2222-3333-4444-555555555555';
-      const ask = (question: typeof SHORT_QUESTION) =>
-        tool.handler({ provenance, requestId, questions: [question] }, undefined as never);
-      const before = state();
-      let received: Awaited<ReturnType<typeof ask>> | undefined;
-      const rejected = ask(LONG_QUESTION).then((result) => {
-        received = result;
-      });
-      try {
-        await vi.waitFor(() => expect(received !== undefined || posts().length > 0).toBe(true));
-        expect(state()).toEqual(before);
-        expect(received).toMatchObject({
-          isError: true,
-          content: [{ type: 'text', text: expect.stringMatching(SHORTEN_ERROR) }],
-        });
-        expect(turn().status).toBe('claimed');
-        const shortened = ask(SHORT_QUESTION);
-        if (path === 'tool') {
-          await shortened;
-          const replay = await ask(LONG_QUESTION);
-          expect(replay.isError).not.toBe(true);
-          expect(questions()).toEqual([
-            expect.objectContaining({ requestId, questions: [SHORT_QUESTION] }),
-          ]);
-        }
-        await clickShortCard();
-        if (path === 'ask') {
-          expect(await shortened).toMatchObject({
-            content: [{ type: 'text', text: expect.stringContaining('"status":"answered"') }],
-          });
-        }
-      } finally {
-        channel.abort();
-        await rejected;
-      }
-
-      s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepId)).run();
-      seedRoute(s, 'coordinator');
-      const presenceRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/presence`, {
-        clientId: 'cairn-web',
-        kind: 'web',
-        focused: true,
-        activeThreadId: null,
-        screenLocked: false,
-        systemIdleSec: 0,
-        canNotify: false,
-        seq: 1,
-      });
-      expect(presenceRes.status).toBe(200);
-      const sent = await req(s.app, 'POST', `/api/teams/${s.team.id}/chief/threads`, {
-        content: 'Ask me from Cairn.',
-      });
-      expect(sent.status).toBe(201);
-      const webStep = s.db.select().from(step).where(eq(step.status, 'pending')).get()!;
-      claim(webStep.id);
-      const webRequestId = 'ask-22222222-3333-4444-5555-666666666666';
-      const web = await s.app.request(`/api/machine/ask/${webStep.id}?holdMs=0`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ requestId: webRequestId, questions: [LONG_QUESTION] }),
-      });
-      expect(web.status).toBe(200);
-      expect(questions()).toContainEqual(
-        expect.objectContaining({
-          requestId: webRequestId,
-          status: 'pending',
-          questions: [LONG_QUESTION],
-        }),
-      );
-      expect(posts()).toHaveLength(1);
-    },
-    8_000,
-  );
 });
 
 describe('slack adapter', () => {
@@ -752,7 +528,6 @@ describe('slack adapter', () => {
     return session;
   }
 
-  const cardNotice = '内容太长或无法完整显示，这里不提供按钮：请在 Cairn 里查看全文后作答。';
   const chatPosts = () => slack.calls.filter((call) => call.method === 'chat.postMessage');
   const blocksOf = (post: RecordedCall) =>
     (post.body.blocks ?? []) as { type: string; text?: { text: string } }[];
@@ -1023,7 +798,7 @@ describe('slack adapter', () => {
     await session.stop();
   });
 
-  test('send answers a blank question with the notice alone', async () => {
+  test('send answers a blank carded message with its buttons alone', async () => {
     const session = await readySession({ onMessage: () => {}, onStatus: () => {} });
     slack.queue('chat.postMessage', { ok: true, ts: '1' });
     slack.queue('chat.postMessage', { ok: true, ts: '2' });
@@ -1036,10 +811,22 @@ describe('slack adapter', () => {
     }
     const posts = chatPosts();
     expect(posts).toHaveLength(2);
-    expect(posts.map((post) => post.body)).toEqual([
-      { channel: 'D0DM', text: cardNotice },
-      { channel: 'D0DM', text: cardNotice },
-    ]);
+    for (const post of posts) {
+      expect(post.body.text).toBe('Approve');
+      expect(post.body.blocks).toEqual([
+        {
+          type: 'actions',
+          elements: [
+            {
+              type: 'button',
+              text: { type: 'plain_text', text: 'Approve' },
+              value: 'approve-1',
+              action_id: 'cairn-0-0',
+            },
+          ],
+        },
+      ]);
+    }
     await session.stop();
   });
 
@@ -1136,21 +923,21 @@ describe('slack adapter', () => {
     await session.stop();
   });
 
-  test('send drops the buttons when the card would exceed the block limit', async () => {
+  test('send posts the text without buttons when the buttons cannot fit a card', async () => {
     const session = await readySession({ onMessage: () => {}, onStatus: () => {} });
     slack.queue('chat.postMessage', { ok: true, ts: '1' });
-    slack.queue('chat.postMessage', { ok: true, ts: '2' });
     const rows = Array.from({ length: 50 }, (_, index) => [
       { label: `Option ${index + 1}`, value: `option-${index + 1}` },
     ]);
     await session.send({ chatKey: 'D0DM', text: 'ship it?', buttons: rows });
     const posts = chatPosts();
     expect(posts).toHaveLength(1);
-    expect(posts[0]?.body).toEqual({ channel: 'D0DM', text: cardNotice });
+    expect(posts[0]?.body.text).toBe('ship it?');
+    expect(posts[0]?.body.blocks).toEqual([{ type: 'markdown', text: 'ship it?' }]);
     await session.stop();
   });
 
-  test('send answers an over-limit card with plain text sections', async () => {
+  test('send keeps a 12,500-character card in plain sections with its buttons', async () => {
     const session = await readySession({ onMessage: () => {}, onStatus: () => {} });
     slack.queue('chat.postMessage', { ok: true, ts: '1' });
     const text = `${'x'.repeat(3000)}${' '.repeat(3000)}${'y'.repeat(6500)}`;
@@ -1175,9 +962,10 @@ describe('slack adapter', () => {
     await session.stop();
   });
 
-  test('send drops the buttons when the card would exceed the character budget', async () => {
+  test('send keeps the text and still shortens the card past the character budget', async () => {
     const session = await readySession({ onMessage: () => {}, onStatus: () => {} });
     slack.queue('chat.postMessage', { ok: true, ts: '1' });
+    slack.queue('chat.postMessage', { ok: true, ts: '2' });
     const text = 'x'.repeat(45_000);
     await session.send({
       chatKey: 'D0DM',
@@ -1185,8 +973,12 @@ describe('slack adapter', () => {
       buttons: [[{ label: 'Approve', value: 'approve-1' }]],
     });
     const posts = chatPosts();
-    expect(posts).toHaveLength(1);
-    expect(posts[0]?.body).toEqual({ channel: 'D0DM', text: cardNotice });
+    expect(posts).toHaveLength(2);
+    const [plain, card] = posts as [RecordedCall, RecordedCall];
+    expect(sectionsOf(plain).join('')).toBe(text);
+    expect(sectionsOf(card)).toHaveLength(1);
+    expect(sectionsOf(card)[0]).toBe(`${'x'.repeat(2999)}…`);
+    expect(blocksOf(card).at(-1)?.type).toBe('actions');
     await session.stop();
   });
 

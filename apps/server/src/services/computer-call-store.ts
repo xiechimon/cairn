@@ -309,7 +309,9 @@ export function sweepExpiredBackgroundComputerCalls(
       ),
     )
     .all()
-    .filter(isBackgroundedComputerCall);
+    .filter(
+      (row) => isBackgroundedComputerCall(row) && getPendingComputerCall(row.id) === undefined,
+    );
   let count = 0;
   for (const row of candidates) {
     const updated = deps.db
@@ -338,18 +340,25 @@ export function sweepExpiredBackgroundComputerCalls(
 
 function expireComputerCall(db: Db, callId: string, wakeDeps: ComputerCallWakeDeps): void {
   const row = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
-  if (row && !isFinalComputerCallState(row.state)) {
-    db.update(computerCall)
-      .set({
-        ...(row.replaySafe
-          ? { state: 'error' as const, errorMessage: 'the computer call timed out' }
-          : { state: 'interrupted' as const, errorMessage: 'the deadline passed with no result' }),
-        errorDelivery: 'unknown',
-        finishedAt: nowMs(),
-      })
-      .where(eq(computerCall.id, callId))
-      .run();
+  if (!row) {
+    settleComputerCall(db, callId, wakeDeps.hub, wakeDeps);
+    return;
   }
+  if (isFinalComputerCallState(row.state)) {
+    settleComputerCall(db, callId, wakeDeps.hub, wakeDeps);
+    return;
+  }
+  if (row.tool === 'user_computer_shell' || row.tool === 'shell') return;
+  db.update(computerCall)
+    .set({
+      ...(row.replaySafe
+        ? { state: 'error' as const, errorMessage: 'the computer call timed out' }
+        : { state: 'interrupted' as const, errorMessage: 'the deadline passed with no result' }),
+      errorDelivery: 'unknown',
+      finishedAt: nowMs(),
+    })
+    .where(eq(computerCall.id, callId))
+    .run();
   settleComputerCall(db, callId, wakeDeps.hub, wakeDeps);
 }
 
@@ -357,6 +366,7 @@ export function openPendingComputerCall(
   deps: PendingComputerDeps,
   call: { callId: string; stepId: string; deadlineAt: number },
   onStop?: () => void,
+  onDeadline?: () => ComputerRelayResult | null,
 ): PendingComputerCall {
   let resolve!: (result: ComputerRelayResult) => void;
   const result = new Promise<ComputerRelayResult>((r) => {
@@ -369,7 +379,14 @@ export function openPendingComputerCall(
     ...(deps.user !== undefined ? { user: deps.user } : {}),
   };
   const timer = setTimeout(
-    () => expireComputerCall(deps.db, call.callId, wakeDeps),
+    () => {
+      const detached = onDeadline?.();
+      if (detached !== null && detached !== undefined) {
+        resolve(detached);
+        return;
+      }
+      expireComputerCall(deps.db, call.callId, wakeDeps);
+    },
     Math.max(0, call.deadlineAt - nowMs()),
   );
   timer.unref();

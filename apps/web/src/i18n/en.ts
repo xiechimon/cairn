@@ -2458,6 +2458,9 @@ export const EN: Record<string, string> = {
   目录: 'Folder',
   '等「{title}」': 'Waits for “{title}”',
   '等 {n} 个任务': 'Waits for {n#1 task|# tasks}',
+  '前置任务失败：{title}': 'Its prerequisite failed: {title}',
+  '前置任务失败：{n} 个任务': 'Its prerequisites failed: {n#1 task|# tasks}',
+  继续运行: 'Continue anyway',
   '{name} 拒绝了这个令牌。检查令牌是否填对、有没有过期，然后换一个新的。':
     '{name} rejected this token. Check that it is correct and not expired, then use a new one.',
   '令牌有效，但权限不够。给令牌加上需要的权限后重新连接。':

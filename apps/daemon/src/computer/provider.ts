@@ -7,7 +7,7 @@ export interface ComputerExecuteRequest {
   cwd?: string;
   env?: Readonly<Record<string, string>>;
   stdin?: string;
-  timeoutMs: number;
+  timeoutMs?: number;
   signal: AbortSignal;
   unsandboxed?: boolean;
   managedCwd?: true;

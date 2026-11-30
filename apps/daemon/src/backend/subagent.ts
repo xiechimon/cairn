@@ -1,13 +1,10 @@
 import {
   type AgentBackend,
   buildSubagentUserPrompt,
-  clampSubagentMaxTurns,
-  clampSubagentTimeoutSec,
   resolveSubagentAllowedTools,
   type SessionOpts,
   SUBAGENT_CHILD_STEPS_MAX,
   SUBAGENT_MAX_CONCURRENT,
-  SUBAGENT_MAX_PER_TURN,
   SUBAGENT_SYSTEM_PROMPT,
   type SubagentChildStep,
   type SubagentToolResult,
@@ -25,7 +22,6 @@ export interface DaemonSubagentExecutorOptions {
   readOnlyConnectorNames?: ReadonlySet<string>;
   scrubError?: (message: string) => string;
   now?: () => number;
-  minTimeoutMs?: number;
 }
 
 export function createDaemonSubagentExecutor(
@@ -33,14 +29,9 @@ export function createDaemonSubagentExecutor(
 ): (params: Record<string, unknown>) => Promise<string> {
   const now = options.now ?? Date.now;
   let active = 0;
-  let total = 0;
   const waiters: Array<() => void> = [];
 
   const acquire = async (): Promise<() => void> => {
-    if (total >= SUBAGENT_MAX_PER_TURN) {
-      throw new Error(`max subagents per turn (${SUBAGENT_MAX_PER_TURN}) reached`);
-    }
-    total += 1;
     if (active < SUBAGENT_MAX_CONCURRENT) {
       active += 1;
     } else {
@@ -75,12 +66,6 @@ export function createDaemonSubagentExecutor(
 
     const input = parsed.data;
     const label = subagentLabelOf(input);
-    const timeoutSec = clampSubagentTimeoutSec(input.timeoutSec);
-    const timeoutMs =
-      options.minTimeoutMs !== undefined && input.timeoutSec !== undefined && input.timeoutSec < 10
-        ? options.minTimeoutMs
-        : timeoutSec * 1000;
-    const maxTurns = clampSubagentMaxTurns(input.maxTurns);
 
     let release: (() => void) | null = null;
     try {
@@ -103,13 +88,9 @@ export function createDaemonSubagentExecutor(
     }
 
     let childId = '';
-    let timedOut = false;
-    let maxTurnsHit = false;
-    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
     const textChunks: string[] = [];
     const childSteps: SubagentChildStep[] = [];
     let toolCalls = 0;
-    let assistantTurns = 0;
 
     try {
       const parentRemote = options.parentSessionOpts.remoteTools ?? [];
@@ -169,10 +150,6 @@ export function createDaemonSubagentExecutor(
       } else {
         options.parentSignal.addEventListener('abort', onParentAbort, { once: true });
       }
-      timeoutHandle = setTimeout(() => {
-        timedOut = true;
-        void handle.stop().catch(() => undefined);
-      }, timeoutMs);
 
       try {
         for await (const event of handle.events) {
@@ -193,13 +170,6 @@ export function createDaemonSubagentExecutor(
                 ...(durationMs !== undefined ? { durationMs } : {}),
               });
             }
-          } else if (event.type === 'message_end') {
-            assistantTurns += 1;
-            if (assistantTurns >= maxTurns) {
-              maxTurnsHit = true;
-              await handle.stop().catch(() => undefined);
-              break;
-            }
           }
         }
       } finally {
@@ -214,20 +184,17 @@ export function createDaemonSubagentExecutor(
         cacheWriteTokens: usageRows.reduce((sum, row) => sum + row.cacheWrite, 0),
       };
       const rawText = textChunks.join('').trim();
-      const status: SubagentToolResult['status'] = timedOut
-        ? 'timed_out'
-        : options.parentSignal.aborted
-          ? 'aborted'
-          : 'completed';
-      const partial = timedOut || maxTurnsHit;
+      const status: SubagentToolResult['status'] = options.parentSignal.aborted
+        ? 'aborted'
+        : 'completed';
       const sanitized = sanitizeSubagentSummary(
-        rawText || (partial ? 'No partial findings were captured before stopping.' : ''),
+        rawText ||
+          (status === 'aborted' ? 'No partial findings were captured before stopping.' : ''),
         childId,
       );
       const result: SubagentToolResult = {
         status,
         summary: sanitized.summary,
-        ...(partial ? { partial: true } : {}),
         childId,
         runtime,
         model: modelLabel,
@@ -257,7 +224,6 @@ export function createDaemonSubagentExecutor(
       };
       return JSON.stringify(failed);
     } finally {
-      if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
       release?.();
     }
   };

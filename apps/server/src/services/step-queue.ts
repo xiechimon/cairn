@@ -24,7 +24,7 @@ import {
 import { nowMs } from '../lib/ids.js';
 import { activeThreadScope, activeTodoScope } from './active-records.js';
 import { enabledAntigravitySubscriptionId } from './antigravity-subscriptions.js';
-import { BLOCKED_BY_HOLD, unmetBlockerTitles } from './blockers.js';
+import { BLOCKED_BY_HOLD, deadEndBlockerTitles, unmetBlockerTitles } from './blockers.js';
 import { accountHeld } from './claude-account-hold.js';
 import { enabledSubscriptionId } from './claude-subscriptions.js';
 import { coordinatorInServerEnabled } from './coordinator-context.js';
@@ -403,12 +403,14 @@ export function stepQueueProjector(db: Db, teamId: string) {
     const position = pool.findIndex((r) => r.id === target.id) + 1;
     if (position === 0) return null;
     if (target.holdReason === BLOCKED_BY_HOLD) {
+      const deadEnd = 'todoRow' in queueRow ? deadEndBlockerTitles(db, queueRow.todoRow) : [];
       return {
         position,
         waitingFor: null,
         blocked: {
           kind: 'blocked-by',
           missing: 'todoRow' in queueRow ? unmetBlockerTitles(db, queueRow.todoRow) : [],
+          ...(deadEnd.length > 0 ? { deadEnd } : {}),
         },
       };
     }

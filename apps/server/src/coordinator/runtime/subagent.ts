@@ -1,14 +1,11 @@
 import {
   buildSubagentUserPrompt,
-  clampSubagentMaxTurns,
-  clampSubagentTimeoutSec,
   contextTokensOf,
   coordinatorToolSourceId,
   resolveSubagentAllowedTools,
   SUBAGENT_CHILD_STEPS_MAX,
   SUBAGENT_FORK_MAX_CONTEXT_RATIO,
   SUBAGENT_MAX_CONCURRENT,
-  SUBAGENT_MAX_PER_TURN,
   SUBAGENT_REQUEST_ID_PREFIX,
   SUBAGENT_SYSTEM_PROMPT,
   SUBAGENT_TOOL_DEF,
@@ -41,20 +38,12 @@ import type { ConversationGate } from './tools.js';
 
 interface TurnSemaphoreState {
   active: number;
-  total: number;
   queue: Array<{
     resolve: () => void;
     reject: (error: Error) => void;
     signal?: AbortSignal;
     onAbort?: () => void;
   }>;
-}
-
-class SubagentCapError extends Error {
-  constructor(limit: number) {
-    super(`max subagents per turn (${limit}) reached`);
-    this.name = 'SubagentCapError';
-  }
 }
 
 class SubagentAbortedError extends Error {
@@ -67,22 +56,15 @@ class SubagentAbortedError extends Error {
 export class SubagentTurnLimiter {
   private readonly turns = new Map<string, TurnSemaphoreState>();
 
-  constructor(
-    private readonly maxConcurrent = SUBAGENT_MAX_CONCURRENT,
-    private readonly maxPerTurn = SUBAGENT_MAX_PER_TURN,
-  ) {}
+  constructor(private readonly maxConcurrent = SUBAGENT_MAX_CONCURRENT) {}
 
   async acquire(stepId: string, signal?: AbortSignal): Promise<() => void> {
     if (signal?.aborted) throw new SubagentAbortedError();
     let state = this.turns.get(stepId);
     if (state === undefined) {
-      state = { active: 0, total: 0, queue: [] };
+      state = { active: 0, queue: [] };
       this.turns.set(stepId, state);
     }
-    if (state.total >= this.maxPerTurn) {
-      throw new SubagentCapError(this.maxPerTurn);
-    }
-    state.total += 1;
     if (state.active < this.maxConcurrent) {
       state.active += 1;
       return () => this.release(stepId);
@@ -132,7 +114,6 @@ export interface CoordinatorSubagentOptions {
   scrubError?: (stepId: string, message: string) => string;
   onChildLifecycle?: (childConversationId: string, parentConversationId: string | null) => void;
   now?: () => number;
-  minTimeoutMs?: number;
   limiter?: SubagentTurnLimiter;
   toolSteer?: ToolSteerYieldController;
 }
@@ -334,21 +315,6 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
           const input = parsedInput.data;
           const label = subagentLabelOf(input);
           const requestedMode = input.mode ?? 'fresh';
-          const timeoutSec = clampSubagentTimeoutSec(input.timeoutSec);
-          const timeoutMs =
-            options.minTimeoutMs !== undefined
-              ? Math.min(
-                  timeoutSec * 1000,
-                  Math.max(options.minTimeoutMs, (input.timeoutSec ?? timeoutSec) * 1000),
-                )
-              : timeoutSec * 1000;
-          const effectiveTimeoutMs =
-            options.minTimeoutMs !== undefined &&
-            input.timeoutSec !== undefined &&
-            input.timeoutSec < 10
-              ? options.minTimeoutMs
-              : timeoutMs;
-          const maxTurns = clampSubagentMaxTurns(input.maxTurns);
           const store = options.storeId?.();
           const rowCallId =
             store === undefined ? api.callId : coordinatorToolSourceId(store, api.callId);
@@ -412,9 +378,7 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
           let effectiveMode: 'fresh' | 'fork' = requestedMode;
           let fallbackFromFork = false;
           let childRegistered = false;
-          let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
           let progressTimer: ReturnType<typeof setInterval> | undefined;
-          let timedOut = false;
 
           try {
             const parentToolNames = parentAgent.callable.map((tool) => tool.name);
@@ -482,7 +446,6 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
                 extensions: { remove: [extensionRef] },
                 tools: allowedTools,
                 modelTools: allowedTools,
-                maxTurns,
               });
               return { id: record.id, mode: forkMode, fallback: fellBack, reused: false };
             }, context);
@@ -519,14 +482,9 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
               effectiveAbortSignal?.addEventListener('abort', onParentAbort, { once: true });
             }
 
-            timeoutHandle = setTimeout(() => {
-              timedOut = true;
-              abortChild();
-            }, effectiveTimeoutMs);
-
             let lastPublishedToolCalls = 0;
             progressTimer = setInterval(() => {
-              if (childId === null || effectiveAbortSignal?.aborted || timedOut) return;
+              if (childId === null || effectiveAbortSignal?.aborted) return;
               void api
                 .commit(
                   (tx) =>
@@ -583,14 +541,14 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
                       : JSON.stringify(settled.detail);
               }
             } catch (waitError) {
-              if (!timedOut && !effectiveAbortSignal?.aborted) {
+              if (!effectiveAbortSignal?.aborted) {
                 throw waitError;
               }
             } finally {
               effectiveAbortSignal?.removeEventListener('abort', onParentAbort);
             }
 
-            if (timedOut || steerHandle?.didYield()) {
+            if (steerHandle?.didYield()) {
               await childHandle.waitForIdle(BACKGROUND_CONTEXT).catch(() => undefined);
             }
 
@@ -612,11 +570,7 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
             let errorMessage: string | undefined;
             let rawSummary = metrics.finalText;
 
-            if (timedOut) {
-              status = 'timed_out';
-              partial = true;
-              rawSummary = metrics.partialText;
-            } else if (effectiveAbortSignal?.aborted || unansweredReason === 'aborted') {
+            if (effectiveAbortSignal?.aborted || unansweredReason === 'aborted') {
               status = 'aborted';
               rawSummary = metrics.partialText;
             } else if (unansweredReason === 'turn_limit') {
@@ -683,7 +637,6 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
             };
           } finally {
             steerHandle?.dispose();
-            if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
             if (progressTimer !== undefined) clearInterval(progressTimer);
             if (childRegistered && childId !== null) {
               options.gate.set(String(childId), null);

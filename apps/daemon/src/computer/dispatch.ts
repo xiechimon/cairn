@@ -63,13 +63,11 @@ export const FILE_TRUNCATED_MARKER = '\n[file truncated]';
 export const BROWSER_TRUNCATED_MARKER = '\n[browser output truncated]';
 export const COMPUTER_FRAME_ERROR_MAX_CHARS = 4096;
 
-export const COMPUTER_COMMAND_TIMEOUT_MS = 5 * 60_000;
 export const COMPUTER_OUTPUT_CAP_CHARS = 2 * 1024 * 1024;
 const SANDBOX_DENIAL_SCAN_CHARS = 8 * 1024;
 export const COMPUTER_FLUSH_MS = 250;
 export const COMPUTER_HEARTBEAT_MS = 10_000;
 const FINAL_FRAME_MARGIN_MS = 5_000;
-const MIN_COMMAND_TIMEOUT_MS = 1_000;
 const REMEMBERED_CALLS = 4096;
 const CLOSE_WAIT_MS = 3_000;
 
@@ -145,7 +143,6 @@ export interface ComputerDispatcherOptions {
   now?: () => number;
   flushMs?: number;
   heartbeatMs?: number;
-  commandTimeoutMs?: number;
   outputCapChars?: number;
   retryBaseMs?: number;
   retryMaxMs?: number;
@@ -260,12 +257,16 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     };
   }
 
-  function posterFor(call: ComputerCall, controller: AbortController): FramePoster {
+  function posterFor(
+    call: ComputerCall,
+    controller: AbortController,
+    opts: { unbounded?: true } = {},
+  ): FramePoster {
     return new FramePoster({
       client: options.client,
       callId: call.callId,
       signal: postingLifetime.signal,
-      deadlineAt: call.deadlineAt,
+      ...(opts.unbounded === true ? {} : { deadlineAt: call.deadlineAt }),
       flushMs: options.flushMs ?? COMPUTER_FLUSH_MS,
       heartbeatMs: options.heartbeatMs ?? COMPUTER_HEARTBEAT_MS,
       outputCapChars: options.outputCapChars ?? COMPUTER_OUTPUT_CAP_CHARS,
@@ -285,44 +286,30 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     call: ComputerCall,
     host: ComputerProvider,
     params: z.infer<typeof shellParams>,
-    timeoutMs: number,
-    executionDeadline: number,
     controller: AbortController,
     managedDir?: string,
   ): Promise<void> {
-    const poster = posterFor(call, controller);
+    const poster = posterFor(call, controller, { unbounded: true });
     const unsandboxed =
       call.tool === 'user_computer_shell' && call.hostShellEscalation === 'approved';
     const checkSandboxDenial = call.tool === 'user_computer_shell' && !unsandboxed;
     let events: AsyncIterable<ComputerProcessEvent>;
-    const setupTimer = setTimeout(
-      () => controller.abort('timeout'),
-      Math.max(0, executionDeadline - now()),
-    );
-    setupTimer.unref();
     try {
-      try {
-        const treeMarker = options.stepTreeMarkers?.get(call.stepId);
-        events = await host.execute({
-          argv: ['bash', '-lc', params.command],
-          ...(managedDir !== undefined
-            ? { cwd: managedDir, managedCwd: true as const }
-            : params.cwd !== undefined
-              ? { cwd: params.cwd }
-              : {}),
-          ...(treeMarker !== undefined ? { env: { [STEP_TREE_ENV]: treeMarker } } : {}),
-          timeoutMs,
-          signal: controller.signal,
-          ...(unsandboxed ? { unsandboxed: true } : {}),
-        });
-      } finally {
-        clearTimeout(setupTimer);
-      }
+      const treeMarker = options.stepTreeMarkers?.get(call.stepId);
+      events = await host.execute({
+        argv: ['bash', '-lc', params.command],
+        ...(managedDir !== undefined
+          ? { cwd: managedDir, managedCwd: true as const }
+          : params.cwd !== undefined
+            ? { cwd: params.cwd }
+            : {}),
+        ...(treeMarker !== undefined ? { env: { [STEP_TREE_ENV]: treeMarker } } : {}),
+        signal: controller.signal,
+        ...(unsandboxed ? { unsandboxed: true } : {}),
+      });
     } catch (error) {
       const message = controller.signal.aborted
-        ? controller.signal.reason === 'timeout'
-          ? 'The command timed out before it could be started'
-          : 'The command was cancelled before it could be started'
+        ? 'The command was cancelled before it could be started'
         : error instanceof ComputerRefusal
           ? error.message
           : 'The command could not be started';
@@ -363,17 +350,8 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     if (exit?.delivery === 'not_delivered') {
       await poster.finish({
         kind: 'error',
-        message:
-          exit.reason === 'timeout'
-            ? 'The command timed out before it could be started'
-            : 'The command was cancelled before it could be started',
+        message: 'The command was cancelled before it could be started',
         delivery: 'not_delivered',
-      });
-    } else if (reason === 'timeout' || exit?.reason === 'timeout') {
-      await poster.finish({
-        kind: 'error',
-        message: `Command timed out after ${timeoutMs} ms and its process tree was killed`,
-        delivery: 'unknown',
       });
     } else if (controller.signal.aborted) {
       const message =
@@ -424,16 +402,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       await refuse(call, refusal);
       return;
     }
-    const startedAt = now();
-    const executionDeadline = Math.min(
-      startedAt + (options.commandTimeoutMs ?? COMPUTER_COMMAND_TIMEOUT_MS),
-      call.deadlineAt - FINAL_FRAME_MARGIN_MS,
-    );
-    const timeoutMs = Math.max(0, executionDeadline - startedAt);
-    if (call.deadlineAt - FINAL_FRAME_MARGIN_MS - startedAt < MIN_COMMAND_TIMEOUT_MS) {
-      await refuse(call, 'Too little time was left before the call deadline, so nothing ran');
-      return;
-    }
     let managedDir: string | undefined;
     if (call.tool === 'user_computer_shell' && params.data.cwd === WORKSPACE_FILE_CWD) {
       try {
@@ -452,15 +420,7 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
         return;
       }
     }
-    await runShell(
-      call,
-      route.provider,
-      params.data,
-      timeoutMs,
-      executionDeadline,
-      controller,
-      managedDir,
-    );
+    await runShell(call, route.provider, params.data, controller, managedDir);
   }
 
   async function fileText(

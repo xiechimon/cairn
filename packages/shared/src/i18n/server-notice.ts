@@ -174,10 +174,6 @@ export const SERVER_TEXT = {
     en: 'This approval was already handled or has expired.',
   },
   im_card_selected: { zh: '已选择：{option}', en: 'Selected: {option}' },
-  im_slack_too_long: {
-    zh: '内容太长或无法完整显示，这里不提供按钮：请在 Cairn 里查看全文后作答。',
-    en: 'The content is too long to show in full, so no buttons are offered here. Read it in Cairn and answer there.',
-  },
   proposal_refused: {
     zh: '你选择了不执行，没有执行。',
     en: 'You chose not to run it; nothing ran.',

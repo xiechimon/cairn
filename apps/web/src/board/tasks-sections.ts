@@ -60,11 +60,30 @@ export function isWaiting(section: TaskSection): boolean {
   return WAITING.has(section);
 }
 
+const DEAD_END_PHASES: ReadonlySet<string> = new Set(['failed', 'closed']);
+
+export function deadEndBlockers(
+  todo: TodoRecord,
+  lookup: (id: string) => TodoRecord | undefined,
+): string[] {
+  return (todo.blockedBy ?? []).filter((id) => {
+    const blocker = lookup(id);
+    return blocker !== undefined && DEAD_END_PHASES.has(blocker.phase);
+  });
+}
+
 function waitsForPhrase(
   todo: TodoRecord,
   lookup: (id: string) => TodoRecord | undefined,
 ): Phrase | null {
   if (todo.phase === 'todo') return null;
+  const dead = deadEndBlockers(todo, lookup);
+  if (dead.length > 0) {
+    const only = lookup(dead[0] ?? '');
+    return only === undefined
+      ? { key: '前置任务失败：{n} 个任务', params: { n: dead.length } }
+      : { key: '前置任务失败：{title}', params: { title: only.title } };
+  }
   const open = (todo.blockedBy ?? []).filter((id) => lookup(id)?.phase !== 'done');
   if (open.length === 0) return null;
   const only = open.length === 1 ? lookup(open[0] ?? '') : undefined;
@@ -99,9 +118,12 @@ export function taskRowCopy(
           what: { key: threadCopy(todo).reason },
           where: '到任务里回答',
         };
+      const dead = deadEndBlockers(todo, lookup);
       const what: Phrase =
         (todo.blockedBy?.length ?? 0) > 0
-          ? { key: '已阻塞，等待你处理。' }
+          ? dead.length > 0
+            ? (waitsForPhrase(todo, lookup) ?? { key: '已阻塞，等待你处理。' })
+            : { key: '已阻塞，等待你处理。' }
           : (retryPhrase ??
             (todo.phase === 'failed' && todo.missingCommand != null && todo.missingCommand !== ''
               ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }

@@ -15,7 +15,7 @@ import {
   serverNotice,
 } from '@cairn/shared';
 import { CronExpressionParser } from 'cron-parser';
-import { and, desc, eq, inArray, isNotNull, isNull, like, lte, max, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../db/commit-effects.js';
 import { databaseIdentity } from '../db/identity.js';
@@ -49,8 +49,7 @@ export interface ScheduleDeps extends CommitEffects {
 
 type ScheduleRow = typeof schedule.$inferSelect;
 
-export const WORKER_SCHEDULE_MIN_INTERVAL_MS = 15 * 60_000;
-export const WORKER_SCHEDULE_RUN_LIMIT = 10;
+export const WORKER_SCHEDULE_MIN_INTERVAL_MS = 60_000;
 
 export function isWorkerSchedule(createdBy: string): boolean {
   return createdBy.startsWith('worker:');
@@ -650,7 +649,7 @@ export function assertWorkerScheduleInterval(
   const first = computeNextRunAt(cadence.kind, cadence.at, cadence.tz, fromMs, cadence.cron);
   if (cadence.kind === 'once') {
     if (checkOnce && first - fromMs < WORKER_SCHEDULE_MIN_INTERVAL_MS) {
-      throw new HttpError(400, 'worker schedules require an interval of at least 15 minutes');
+      throw new HttpError(400, 'worker schedules require an interval of at least 1 minute');
     }
     return;
   }
@@ -666,7 +665,7 @@ export function assertWorkerScheduleInterval(
     while (previous <= first + dayMs) {
       const next = fires.next().getTime();
       if (next - previous < WORKER_SCHEDULE_MIN_INTERVAL_MS) {
-        throw new HttpError(400, 'worker schedules require an interval of at least 15 minutes');
+        throw new HttpError(400, 'worker schedules require an interval of at least 1 minute');
       }
       previous = next;
     }
@@ -679,28 +678,14 @@ export function assertWorkerScheduleInterval(
 export function workerScheduleRunHistory(
   deps: ScheduleDeps,
   todoId: string,
-): { consecutive: number; lastRunAt: number | null } {
-  const lastHuman =
-    deps.db
-      .select({ at: max(message.createdAt) })
-      .from(message)
-      .innerJoin(build, eq(message.conversationId, build.id))
-      .where(
-        and(
-          eq(build.todoId, todoId),
-          eq(message.role, 'user'),
-          like(message.id, 'human-%'),
-          isNotNull(message.actor),
-        ),
-      )
-      .get()?.at ?? null;
+): { lastRunAt: number | null } {
   const legacy = deps.db
-    .select()
+    .select({ createdAt: build.createdAt })
     .from(build)
     .where(and(eq(build.todoId, todoId), eq(build.triggerSource, 'schedule')))
     .orderBy(desc(build.createdAt), desc(build.id))
-    .limit(WORKER_SCHEDULE_RUN_LIMIT)
-    .all();
+    .limit(1)
+    .get();
   const continued = deps.db
     .select({ createdAt: step.createdAt })
     .from(step)
@@ -708,17 +693,13 @@ export function workerScheduleRunHistory(
     .innerJoin(stepSchedule, eq(stepSchedule.stepId, step.id))
     .where(and(eq(build.todoId, todoId), isNotNull(stepSchedule.scheduledBy)))
     .orderBy(desc(step.createdAt), desc(step.id))
-    .limit(WORKER_SCHEDULE_RUN_LIMIT)
-    .all();
-  const recent = [...legacy, ...continued].sort((a, b) => b.createdAt - a.createdAt);
-  let consecutive = 0;
-  for (const row of recent) {
-    if (lastHuman !== null && row.createdAt <= lastHuman) break;
-    consecutive++;
-  }
+    .limit(1)
+    .get();
   return {
-    consecutive,
-    lastRunAt: recent[0]?.createdAt ?? null,
+    lastRunAt:
+      legacy === undefined && continued === undefined
+        ? null
+        : Math.max(legacy?.createdAt ?? 0, continued?.createdAt ?? 0),
   };
 }
 

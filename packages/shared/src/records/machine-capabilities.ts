@@ -527,6 +527,7 @@ export const stepQueueBlockedSchema = z.object({
     'server-updating',
   ]),
   missing: z.array(z.string()),
+  deadEnd: z.array(z.string()).optional(),
   platform: runnerOsSchema.optional(),
 });
 export type StepQueueBlocked = z.infer<typeof stepQueueBlockedSchema>;

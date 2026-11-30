@@ -690,7 +690,7 @@ describe('Coordinator slow-tool interjection and background shell detach', () =>
               ),
               fauxToolCall(
                 'subagent',
-                { task: 'slow lookup', label: 'lookup', timeoutSec: 30 },
+                { task: 'slow lookup', label: 'lookup' },
                 { id: 'tc-mix-sub' },
               ),
             ],

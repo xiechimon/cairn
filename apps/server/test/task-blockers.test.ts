@@ -133,6 +133,21 @@ describe('blockedBy holds a task until its blockers are satisfied', () => {
     expect(session?.queue?.waitingFor).toBeNull();
   });
 
+  test('the queue of a task behind a failed blocker names the failure', async () => {
+    const blocker = await create();
+    const id = await create({ blockedBy: [blocker] });
+    finish(blocker, 'failed');
+    releaseBlockedSteps(toolDeps());
+    const session = listSteps(toolDeps(), row(id).latestBuildId!).find(
+      (entry) => entry.kind === 'session',
+    );
+    expect(session?.queue?.blocked).toMatchObject({
+      kind: 'blocked-by',
+      missing: [row(blocker).title],
+      deadEnd: [row(blocker).title],
+    });
+  });
+
   test('dependsOn and blockedBy both hold the automatically started session', async () => {
     const first = await create();
     const second = await create();
@@ -489,6 +504,18 @@ describe('blockedBy holds a task until its blockers are satisfied', () => {
     reconcileOwners(toolDeps());
     expect(getTodo(toolDeps(), id)?.owner).toBe('owner');
     expect(sessions(id)[0]?.holdReason).toBe(BLOCKED_BY_HOLD);
+  });
+
+  test('the owner can drop a failed blocker through PATCH and the held step releases at once', async () => {
+    const blocker = await create();
+    const id = await create({ blockedBy: [blocker] });
+    finish(blocker, 'failed');
+    releaseBlockedSteps(toolDeps());
+    expect(sessions(id)[0]?.holdReason).toBe(BLOCKED_BY_HOLD);
+    const response = await req(H.s.app, 'PATCH', `/api/todos/${id}`, { blockedBy: [] });
+    expect(response.status).toBe(200);
+    expect(row(id).blockedBy ?? []).toEqual([]);
+    expect(sessions(id)[0]?.holdReason).toBeNull();
   });
 
   test('the Coordinator dropping the edge releases the task', async () => {

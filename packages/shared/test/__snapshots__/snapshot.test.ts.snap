@@ -6614,6 +6614,12 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
                 "blocked": {
                   "additionalProperties": false,
                   "properties": {
+                    "deadEnd": {
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
                     "kind": {
                       "enum": [
                         "machine-offline",
@@ -8506,6 +8512,12 @@ exports[`body/envelope schema snapshots > stepJournalRow > stepJournalRow.json 1
         "blocked": {
           "additionalProperties": false,
           "properties": {
+            "deadEnd": {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
             "kind": {
               "enum": [
                 "machine-offline",
@@ -11014,6 +11026,12 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                             "blocked": {
                               "additionalProperties": false,
                               "properties": {
+                                "deadEnd": {
+                                  "items": {
+                                    "type": "string",
+                                  },
+                                  "type": "array",
+                                },
                                 "kind": {
                                   "enum": [
                                     "machine-offline",
@@ -13565,6 +13583,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > chi
             "blocked": {
               "additionalProperties": false,
               "properties": {
+                "deadEnd": {
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
                 "kind": {
                   "enum": [
                     "machine-offline",

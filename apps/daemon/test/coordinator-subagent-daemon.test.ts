@@ -6,8 +6,10 @@ import type {
   StepEvent,
 } from '@cairn/shared';
 import { SUBAGENT_TOOL_NAME, subagentToolResultSchema } from '@cairn/shared';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { createDaemonSubagentExecutor } from '../src/backend/subagent.js';
+
+vi.setConfig({ testTimeout: 30_000 });
 
 function fakeBackend(
   handler: (opts: SessionOpts) => {
@@ -131,30 +133,80 @@ describe('path 14: daemon-backed Coordinator subagent executor', () => {
     expect(offeredNames).not.toContain('ask_user');
   });
 
-  test('timeout aborts child and returns partial summary; parent abort stops child immediately', async () => {
-    let aborted = false;
+  test('a slow child outlives the old timeout and still returns its answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const { backend } = fakeBackend(() => ({
+        delayMs: 6_000,
+        events: [
+          { type: 'text_delta', text: 'Still working.' },
+          { type: 'text_delta', text: 'Finished after the old limit.' },
+        ],
+      }));
+
+      const exec = createDaemonSubagentExecutor({
+        backend,
+        parentSessionOpts: PARENT_OPTS,
+        parentSignal: new AbortController().signal,
+        untrustedTurn: false,
+      });
+      const pending = exec({ task: 'Slow daemon child', timeoutSec: 1 });
+      await vi.advanceTimersByTimeAsync(13_000);
+      const parsed = subagentToolResultSchema.parse(JSON.parse(await pending));
+      expect(parsed.status).toBe('completed');
+      expect(parsed.partial).toBeUndefined();
+      expect(parsed.summary).toContain('Finished after the old limit.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a child keeps taking turns past the old fifteen-round limit', async () => {
+    const turn = (index: number) => ({
+      type: 'message_end' as const,
+      message: { role: 'assistant' as const, content: `turn ${index}` },
+    });
     const { backend } = fakeBackend(() => ({
-      delayMs: 300,
-      onAbort: () => {
-        aborted = true;
-      },
       events: [
-        { type: 'text_delta', text: 'Partial daemon progress.' },
-        { type: 'text_delta', text: 'More text after delay.' },
+        ...Array.from({ length: 16 }, (_, index) => turn(index)),
+        { type: 'text_delta', text: 'Completed all rounds.' },
       ],
     }));
-
     const exec = createDaemonSubagentExecutor({
       backend,
       parentSessionOpts: PARENT_OPTS,
       parentSignal: new AbortController().signal,
       untrustedTurn: false,
-      minTimeoutMs: 50,
     });
-    const raw = await exec({ task: 'Slow daemon child', timeoutSec: 1 });
-    const parsed = subagentToolResultSchema.parse(JSON.parse(raw));
-    expect(aborted).toBe(true);
-    expect(parsed.status).toBe('timed_out');
-    expect(parsed.partial).toBe(true);
+    const parsed = subagentToolResultSchema.parse(JSON.parse(await exec({ task: 'Long lookup' })));
+    expect(parsed.status).toBe('completed');
+    expect(parsed.partial).toBeUndefined();
+    expect(parsed.summary).toContain('Completed all rounds.');
+  });
+
+  test('nine children in one turn all run instead of refusing the ninth', async () => {
+    let active = 0;
+    let peak = 0;
+    const { backend, seenOpts } = fakeBackend(() => {
+      active += 1;
+      peak = Math.max(peak, active);
+      setTimeout(() => {
+        active -= 1;
+      }, 0);
+      return { delayMs: 20, events: [{ type: 'text_delta', text: 'done' }] };
+    });
+    const exec = createDaemonSubagentExecutor({
+      backend,
+      parentSessionOpts: PARENT_OPTS,
+      parentSignal: new AbortController().signal,
+      untrustedTurn: false,
+    });
+    const results = await Promise.all(
+      Array.from({ length: 9 }, (_, index) => exec({ task: `lookup ${index}` })),
+    );
+    const parsed = results.map((raw) => subagentToolResultSchema.parse(JSON.parse(raw)));
+    expect(parsed.every((row) => row.status === 'completed')).toBe(true);
+    expect(seenOpts).toHaveLength(9);
+    expect(peak).toBeLessThanOrEqual(4);
   });
 });

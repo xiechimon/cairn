@@ -21,11 +21,6 @@ export interface ImAwayNoticeInput {
 }
 
 export interface ImRuntimeHooks {
-  assertQuestionFits(
-    threadId: string,
-    requestId: string,
-    questions: readonly AskUserQuestion[],
-  ): void;
   notice(
     threadId: string,
     text: string,
@@ -56,15 +51,6 @@ function resolveHooks(db?: Db): ImRuntimeHooks | null {
     if (found !== undefined) return found;
   }
   return current;
-}
-
-export function assertImQuestionFits(
-  threadId: string,
-  requestId: string,
-  questions: readonly AskUserQuestion[],
-  db?: Db,
-): void {
-  resolveHooks(db)?.assertQuestionFits(threadId, requestId, questions);
 }
 
 export function imNotice(

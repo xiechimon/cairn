@@ -4,6 +4,7 @@ import { formatRetryWhen } from '../src/board/retry-copy.js';
 import {
   ACTIVE_SECTIONS,
   bySection,
+  deadEndBlockers,
   needsYouBadge,
   questionOpenStep,
   questionRowCopy,
@@ -97,6 +98,27 @@ describe('a task waiting on another task reads as waiting on it, not on a Runner
   test('its status line no longer says it waits for a Runner', () => {
     expect(taskRowCopy(waiting, undefined, lookup).what.key).not.toMatch(/排队/);
     expect(threadCopy(waiting.todo).reason).toBe('等前置任务完成。');
+  });
+
+  test('a failed or closed blocker names the failure and offers the edges to drop', () => {
+    const failed = entry(3, 'failed', 'needs_input', { title: 'Build the forecast API' }).todo;
+    const closed = entry(4, 'closed', 'resolved', { title: 'Retire the old job' }).todo;
+    const held = entry(5, 'queued', 'up_next', { blockedBy: [failed.id, closed.id] });
+    const find = (id: string) => [failed, closed].find((row) => row.id === id);
+    expect(taskRowCopy(held, undefined, find).what).toEqual({
+      key: '前置任务失败：{title}',
+      params: { title: 'Build the forecast API' },
+    });
+    expect(deadEndBlockers(held.todo, find)).toEqual([failed.id, closed.id]);
+  });
+
+  test('a blocker the panel has not loaded is not called a failure', () => {
+    const held = entry(6, 'queued', 'up_next', { blockedBy: ['gone'] });
+    expect(taskRowCopy(held, undefined, () => undefined).what).toEqual({
+      key: '等 {n} 个任务',
+      params: { n: 1 },
+    });
+    expect(deadEndBlockers(held.todo, () => undefined)).toEqual([]);
   });
 });
 

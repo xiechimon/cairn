@@ -190,7 +190,7 @@ test('overlapping ticks enqueue only one continuation', async () => {
   expect(s.db.select().from(step).all()).toHaveLength(2);
 });
 
-test('continued runs count toward the worker cap across scheduler restarts', async () => {
+test('continued runs never pause the worker schedule, across scheduler restarts', async () => {
   const s = await world();
   const clock = vi.spyOn(Date, 'now');
   for (let index = 0; index < 10; index++) {
@@ -200,14 +200,13 @@ test('continued runs count toward the worker cap across scheduler restarts', asy
     s.db.update(step).set({ status: 'done' }).run();
     s.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, s.todoId)).run();
   }
-  expect(workerScheduleRunHistory(s.svc, s.todoId).consecutive).toBe(10);
   await createScheduler(s.svc, { tickMs: 60_000 }).tick(s.due + 10 * 900_000);
-  expect(s.stored()).toMatchObject({
-    enabled: false,
-    pausedReason: expect.stringMatching(/10.*human message/i),
-  });
+  const after = s.stored();
+  expect(after).toMatchObject({ enabled: true, pausedReason: null });
+  expect(after?.nextRunAt ?? 0).toBeGreaterThan(s.due + 10 * 900_000);
+  expect(workerScheduleRunHistory(s.svc, s.todoId).lastRunAt).not.toBeNull();
   expect(s.db.select().from(build).all()).toHaveLength(1);
-  expect(s.db.select().from(step).all()).toHaveLength(11);
+  expect(s.db.select().from(step).all()).toHaveLength(12);
 });
 
 test('a locally merged task pauses instead of creating a replacement build', async () => {

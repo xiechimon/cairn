@@ -328,16 +328,21 @@ function applyFrames(
   };
 }
 
-function runningInBackgroundResult(row: CallRow): ComputerRelayResult {
+function runningInBackgroundResult(
+  row: CallRow,
+  reason: 'message' | 'wait' = 'message',
+): ComputerRelayResult {
   const command = typeof row.params.command === 'string' ? row.params.command : '';
   const outputSoFar = redact(row.outputHead + row.outputTail).slice(0, 4_096);
+  const cause =
+    reason === 'wait' ? "because the turn's wait ended" : 'because a new user message arrived';
   return {
     text: JSON.stringify({
       status: 'running_in_background',
       backgroundCallId: row.id,
       command,
       ...(outputSoFar !== '' ? { outputSoFar } : {}),
-      note: 'The command is still running on the user Mac in the background because a new user message arrived. Address the user message now. Cairn will automatically wake you with [wake:wake] provenance=shell:<callId> when it finishes, fails, or times out. If the user asks to stop it, call user_computer_shell with cancelCallId set to backgroundCallId.',
+      note: `The command is still running on the user Mac in the background ${cause}. Cairn will automatically wake you with [wake:wake] provenance=shell:<callId> when it finishes or fails. If the user asks to stop it, call user_computer_shell with cancelCallId set to backgroundCallId.`,
     }),
   };
 }
@@ -606,9 +611,13 @@ type PendingCall = PendingComputerCall;
 function openPending(
   deps: PendingDeps,
   call: { callId: string; stepId: string; deadlineAt: number },
+  onDeadline?: () => ComputerRelayResult | null,
 ): PendingCall {
-  return openPendingComputerCall(deps, call, () =>
-    stopStepComputer(deps, call.stepId, { includeBackgrounded: true }),
+  return openPendingComputerCall(
+    deps,
+    call,
+    () => stopStepComputer(deps, call.stepId, { includeBackgrounded: true }),
+    onDeadline,
   );
 }
 
@@ -865,7 +874,12 @@ function acquireBrowserLease(
     .run();
 }
 
-function detachShellCall(db: Db, callId: string, threadId: string): ComputerRelayResult | null {
+function detachShellCall(
+  db: Db,
+  callId: string,
+  threadId: string,
+  reason: 'message' | 'wait' = 'message',
+): ComputerRelayResult | null {
   return db.transaction((tx) => {
     const current = tx.select().from(computerCall).where(eq(computerCall.id, callId)).get();
     if (!current) return null;
@@ -873,7 +887,7 @@ function detachShellCall(db: Db, callId: string, threadId: string): ComputerRela
       return resultOfRow(current);
     }
     if (backgroundThreadIdOfParams(current.params) !== null) {
-      return runningInBackgroundResult(current);
+      return runningInBackgroundResult(current, reason);
     }
     const nextParams = {
       ...current.params,
@@ -896,7 +910,7 @@ function detachShellCall(db: Db, callId: string, threadId: string): ComputerRela
     if (updated.changes === 0 || isFinalState(latest.state)) {
       return resultOfRow(latest);
     }
-    return runningInBackgroundResult(latest);
+    return runningInBackgroundResult(latest, reason);
   });
 }
 
@@ -931,7 +945,7 @@ async function waitForCall(
   const detachSignal =
     detach !== undefined && detach.threadId !== NO_CARD_THREAD ? detach.signal : undefined;
   if (detachSignal?.aborted && detach !== undefined) {
-    const detached = detachShellCall(deps.db, callId, detach.threadId);
+    const detached = detachShellCall(deps.db, callId, detach.threadId, 'message');
     if (detached !== null) return detached;
     return pending.result;
   }
@@ -946,7 +960,7 @@ async function waitForCall(
     const detachRace = new Promise<ComputerRelayResult>((resolve) => {
       onDetach = () => {
         if (signal?.aborted) return;
-        const detached = detachShellCall(deps.db, callId, detach.threadId);
+        const detached = detachShellCall(deps.db, callId, detach.threadId, 'message');
         if (detached !== null) resolve(detached);
       };
       detachSignal.addEventListener('abort', onDetach, { once: true });
@@ -2208,13 +2222,21 @@ async function dispatchComputerCall(
     releaseExecutionLease(db, stepId);
     throw new HttpError(409, COMPUTER_NOT_CONNECTED);
   }
-  const pending = openPending(deps, call);
+  const detachThreadId =
+    tool === 'user_computer_shell' && thread.id !== NO_CARD_THREAD ? thread.id : undefined;
+  const pending = openPending(
+    deps,
+    call,
+    detachThreadId === undefined
+      ? undefined
+      : () => detachShellCall(db, dispatchId, detachThreadId, 'wait'),
+  );
   const row = db.select().from(computerCall).where(eq(computerCall.id, dispatchId)).get();
   if (row) publishComputerChanged(db, deps.hub, row);
   const detach =
-    tool === 'user_computer_shell' && thread.id !== NO_CARD_THREAD
-      ? { signal: request.detachSignal, threadId: thread.id }
-      : undefined;
+    detachThreadId === undefined
+      ? undefined
+      : { signal: request.detachSignal, threadId: detachThreadId };
   const result = await waitForCall(deps, pending, stepId, dispatchId, request.signal, detach);
   const finished = db.select().from(computerCall).where(eq(computerCall.id, dispatchId)).get();
   return {

@@ -209,6 +209,12 @@ function queueLabel(queue: NonNullable<StepRow['queue']>): {
   const blocked = queue.blocked;
   if (blocked === undefined || blocked.kind === 'machine-offline') return null;
   if (blocked.kind === 'blocked-by') {
+    const deadEnd = blocked.deadEnd ?? [];
+    if (deadEnd.length > 0)
+      return {
+        label: '前置任务失败：{title}',
+        vars: { title: deadEnd[0] ?? '' },
+      };
     const titles = blocked.missing;
     if (titles.length === 1) return { label: '等「{title}」', vars: { title: titles[0] ?? '' } };
     if (titles.length > 1) return { label: '等 {n} 个任务', vars: { n: titles.length } };

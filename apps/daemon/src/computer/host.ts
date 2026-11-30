@@ -230,20 +230,28 @@ export class HostComputerProvider implements ComputerProvider {
   }
 
   async execute(request: ComputerExecuteRequest): Promise<AsyncIterable<ComputerProcessEvent>> {
-    const deadlineAt = Date.now() + request.timeoutMs;
-    const timeoutMessage = `command timed out after ${request.timeoutMs} ms; process tree killed`;
+    const deadlineAt = request.timeoutMs === undefined ? undefined : Date.now() + request.timeoutMs;
     const lifetime = new AbortController();
     const signal = AbortSignal.any([request.signal, lifetime.signal]);
-    const deadlineTimer = setTimeout(() => lifetime.abort('timeout'), request.timeoutMs);
-    deadlineTimer.unref();
+    const deadlineTimer =
+      request.timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => lifetime.abort('timeout'), request.timeoutMs);
+    deadlineTimer?.unref();
+    const timeoutMessage =
+      request.timeoutMs === undefined
+        ? 'command aborted'
+        : `command timed out after ${request.timeoutMs} ms; process tree killed`;
     const pending = {
       async stop() {
         lifetime.abort('shutdown');
       },
     };
     const stoppedBeforeSpawn = () => {
-      clearTimeout(deadlineTimer);
-      const timedOut = signal.reason === 'timeout' || (!signal.aborted && Date.now() >= deadlineAt);
+      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
+      const timedOut =
+        signal.reason === 'timeout' ||
+        (deadlineAt !== undefined && !signal.aborted && Date.now() >= deadlineAt);
       return immediate([
         {
           kind: 'stderr',
@@ -277,7 +285,7 @@ export class HostComputerProvider implements ComputerProvider {
         browserEnv = await awaitWithSignal(this.options.browserEnvironment(request.argv), signal);
     } catch (error) {
       if (signal.aborted) return stoppedBeforeSpawn();
-      clearTimeout(deadlineTimer);
+      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
       throw error;
     } finally {
       this.running.delete(pending);
@@ -288,10 +296,11 @@ export class HostComputerProvider implements ComputerProvider {
         ? (this.options.agentBrowserBinary ?? requested)
         : requested;
     if (!command) {
-      clearTimeout(deadlineTimer);
+      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
       throw new ComputerRefusal('empty command');
     }
-    if (signal.aborted || Date.now() >= deadlineAt) return stoppedBeforeSpawn();
+    if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt))
+      return stoppedBeforeSpawn();
 
     const marker = randomBytes(12).toString('hex');
     const env: Record<string, string> = {
@@ -318,7 +327,7 @@ export class HostComputerProvider implements ComputerProvider {
         stdio: [request.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       });
     } catch (error) {
-      clearTimeout(deadlineTimer);
+      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
       throw error;
     }
     const tree = child.pid
@@ -333,7 +342,7 @@ export class HostComputerProvider implements ComputerProvider {
     const finish = (code: number, reason?: 'timeout' | 'aborted', note?: string) => {
       if (settled) return;
       settled = true;
-      clearTimeout(deadlineTimer);
+      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
       signal.removeEventListener('abort', abort);
       this.running.delete(handle);
       child.stdout?.destroy();
@@ -380,7 +389,7 @@ export class HostComputerProvider implements ComputerProvider {
       finish(1);
     });
     child.on('exit', (code, signal) => {
-      clearTimeout(deadlineTimer);
+      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
       setTimeout(() => {
         if (stopping) return;
         finish(code ?? 1, undefined, signal ? `command terminated by ${signal}` : undefined);

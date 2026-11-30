@@ -19,7 +19,7 @@ export class FramePostTimeoutError extends Error {
 export interface FramePosterOptions {
   client: Pick<MachineApi, 'computerFrames'>;
   callId: string;
-  deadlineAt: number;
+  deadlineAt?: number;
   flushMs: number;
   heartbeatMs: number;
   outputCapChars: number;
@@ -199,10 +199,11 @@ export class FramePoster {
     while (this.queue.length > 0 && !this.gaveUp) {
       const batch = this.queue.slice(0, COMPUTER_FRAMES_PER_POST_MAX);
       try {
-        const budget = Math.min(
-          this.options.postTimeoutMs ?? FRAME_POST_TIMEOUT_MS,
-          this.options.deadlineAt - this.options.now(),
-        );
+        const remaining =
+          this.options.deadlineAt === undefined
+            ? Number.POSITIVE_INFINITY
+            : this.options.deadlineAt - this.options.now();
+        const budget = Math.min(this.options.postTimeoutMs ?? FRAME_POST_TIMEOUT_MS, remaining);
         const response = await withTimeout(
           (signal) =>
             this.options.client.computerFrames?.(this.options.callId, { frames: batch }, signal),
@@ -215,7 +216,10 @@ export class FramePoster {
         backoff = this.options.retryBaseMs;
         if (response.cancelled) this.options.onStop('cancelled');
       } catch (error) {
-        const remaining = this.options.deadlineAt - this.options.now();
+        const remaining =
+          this.options.deadlineAt === undefined
+            ? Number.POSITIVE_INFINITY
+            : this.options.deadlineAt - this.options.now();
         if (this.gaveUp || isTerminalPostError(error) || remaining <= 0) return this.giveUp();
         try {
           await delay(Math.min(backoff, remaining), undefined, { signal: this.lifetime.signal });

@@ -928,6 +928,7 @@ export function updateAutonomousTodo(
 
   if (sets.blockedBy !== undefined && row.latestBuildId !== null)
     holdBlockedBuild(db, row.latestBuildId);
+  if (sets.blockedBy !== undefined) releaseBlockedSteps(deps);
   const record = getTodo(deps, id);
   if (!record) return null;
   hub.publishTodoDoc(record.teamId, record);

@@ -207,6 +207,19 @@ test.each(['card', 'reply'] as const)(
   },
 );
 
+test('an over-limit card posts its text first and a shortened card with the buttons after', async () => {
+  const text = 'x'.repeat(45_000);
+  const { posts } = await send('card', text);
+  expect(posts).toHaveLength(2);
+  const [plain, card] = posts as [FakePost, FakePost];
+  expect(sectionTexts(plain).join('')).toBe(text);
+  const blocks = card.blocks ?? [];
+  expect(blocks.at(-1)?.type).toBe('actions');
+  expect(sectionTexts(card)).toHaveLength(1);
+  expect(sectionTexts(card)[0]).toBe(`${'x'.repeat(2999)}…`);
+  expect(card.text).toBe(`${'x'.repeat(2999)}…`);
+});
+
 test('a card that fits its posted fields is accepted', async () => {
   const text = 'a@b.co '.repeat(5714);
   const { posts } = await send('card', text);

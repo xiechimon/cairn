@@ -1420,6 +1420,7 @@ export function useApiMutations(teamId: string | undefined) {
           phase?: string;
           orderIndex?: number;
           projectId?: string;
+          blockedBy?: string[];
           routeOverride?: RouteOverride | null;
         };
       }) => api.patch<TodoRecord>(`/api/todos/${input.id}`, input.body),

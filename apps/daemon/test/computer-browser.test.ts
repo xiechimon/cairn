@@ -320,7 +320,7 @@ describe('runBrowserTool', () => {
     const timeouts: number[] = [];
     const provider: ComputerProvider = {
       async execute(request) {
-        timeouts.push(request.timeoutMs);
+        timeouts.push(request.timeoutMs ?? 0);
         clock += 400;
         return (async function* () {
           if (request.argv.includes('snapshot')) {

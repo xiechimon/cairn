@@ -390,15 +390,15 @@ describe('worker schedule security', () => {
         s.db.select().from(build).where(eq(build.id, s.claimed.step.buildId)).get()?.errorMessage,
       ).toBeNull();
       expect(s.db.select().from(todo).where(eq(todo.id, s.todoId)).get()?.phase).toBe(phase);
-      expect(s.stored().nextRunAt).toBeGreaterThanOrEqual(due + 900_000);
+      expect(s.stored().nextRunAt).toBeGreaterThanOrEqual(due + 60_000);
       expect(s.stored().lastRunAt).toBeNull();
       await scheduler.tick(due + 900_000);
       expect(s.db.select().from(build).where(eq(build.todoId, s.todoId)).all()).toHaveLength(1);
     },
   );
 
-  test.each(['in 1 seconds', 'in 899 seconds', 'in 14 minutes', '*/5 * * * *', '0,5 * * * *'])(
-    'rejects a worker cadence below 15 minutes: %s',
+  test.each(['in 1 seconds', 'in 30 seconds', 'in 59 seconds'])(
+    'rejects a worker cadence below one minute: %s',
     async (cadence) => {
       const s = await world();
       vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-31T08:03:00Z'));
@@ -407,30 +407,30 @@ describe('worker schedule security', () => {
       for (const name of ['schedule_create', 'schedule_update']) {
         const response = await s.relay(name, { cadence, prompt: 'Too fast' });
         expect(response.status).toBe(400);
-        expect(await response.text()).toMatch(/15 minutes/i);
+        expect(await response.text()).toMatch(/1 minute/i);
         expect(s.stored()).toEqual(original);
       }
     },
   );
 
-  test('absolute times cannot bypass the worker minimum; exact 15-minute delay is accepted', async () => {
+  test('absolute times cannot bypass the worker minimum; an exact one-minute delay is accepted', async () => {
     const s = await world();
     const now = Date.parse('2026-11-01T08:02:17Z');
     vi.spyOn(Date, 'now').mockReturnValue(now);
     const response = await s.relay('schedule_create', {
-      cadence: `at ${new Date(now + 60_000).toISOString()}`,
+      cadence: `at ${new Date(now + 30_000).toISOString()}`,
       prompt: 'Too soon',
     });
     expect(response.status).toBe(400);
-    expect(await response.text()).toMatch(/15 minutes/i);
+    expect(await response.text()).toMatch(/1 minute/i);
     expect(s.db.select().from(schedule).all()).toEqual([]);
-    await s.run('schedule_create', { cadence: 'in 900 seconds', prompt: 'Allowed' });
-    expect(s.stored().nextRunAt).toBe(now + 900_000);
+    await s.run('schedule_create', { cadence: 'in 60 seconds', prompt: 'Allowed' });
+    expect(s.stored().nextRunAt).toBe(now + 60_000);
   });
 
-  test('worker updates cannot launder owner schedules or retain an unsafe owner cadence', async () => {
+  test('a worker update takes over a one-minute owner schedule at the cron minimum', async () => {
     const s = await world();
-    for (const cron of ['*/5 * * * *', '*/15 * * * *']) {
+    for (const cron of ['*/5 * * * *', '*/1 * * * *']) {
       expect(
         (
           await req(s.app, 'POST', '/api/schedules', {
@@ -441,21 +441,14 @@ describe('worker schedule security', () => {
           })
         ).status,
       ).toBe(201);
-      const original = s.stored();
       const response = await s.relay('schedule_update', { prompt: 'Worker replacement' });
-      if (cron === '*/5 * * * *') {
-        expect(response.status).toBe(400);
-        expect(await response.text()).toMatch(/15 minutes/i);
-        expect(s.stored()).toEqual(original);
-      } else {
-        expect(response.status).toBe(200);
-        expect(s.stored().createdBy).toBe(`worker:${s.claimed.step.id}`);
-      }
+      expect(response.status).toBe(200);
+      expect(s.stored().createdBy).toBe(`worker:${s.claimed.step.id}`);
     }
   });
 
   test.each(['cron', 'once'] as const)(
-    'ten consecutive scheduled runs pause a worker %s schedule even after replacement and scheduler restart',
+    'ten consecutive scheduled runs keep a worker %s schedule running',
     async (kind) => {
       const s = await world();
       seedScheduledRuns(s);
@@ -468,80 +461,13 @@ describe('worker schedule security', () => {
       const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
       const due = s.stored().nextRunAt!;
       await expect(scheduler.tick(due)).resolves.toBeUndefined();
-      expect(s.stored()).toMatchObject({
-        enabled: false,
-        nextRunAt: null,
-        pausedReason: expect.stringMatching(/10.*human message/i),
-      });
-      await createScheduler(s.svc, { tickMs: 60_000 }).tick(due + 900_000);
+      const after = s.stored();
+      expect(after.enabled).toBe(true);
+      expect(after.pausedReason).toBeNull();
+      if (kind === 'cron') expect(after.nextRunAt ?? 0).toBeGreaterThan(due);
       expect(
         s.db.select().from(build).where(eq(build.triggerSource, 'schedule')).all(),
       ).toHaveLength(10);
-    },
-  );
-
-  test('a human thread message resets the consecutive run budget', async () => {
-    const s = await world();
-    seedScheduledRuns(s);
-    const response = await req(
-      s.app,
-      'POST',
-      `/api/conversations/${s.claimed.step.buildId}/messages`,
-      { content: 'Please continue checking' },
-    );
-    expect(response.status).toBe(201);
-    await s.run('schedule_create', { cadence: '*/15 * * * *', prompt: 'Continue' });
-    s.db.update(step).set({ status: 'done' }).run();
-    s.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, s.todoId)).run();
-    await createScheduler(s.svc, { tickMs: 60_000 }).tick(s.stored().nextRunAt!);
-    expect(s.db.select().from(build).where(eq(build.triggerSource, 'schedule')).all()).toHaveLength(
-      10,
-    );
-    expect(workerScheduleRunHistory(s.svc, s.todoId).consecutive).toBe(1);
-    expect(s.stored().enabled).toBe(true);
-  });
-
-  test.each(['new-row', 'overwrite-human-row'] as const)(
-    'worker transcript %s cannot reset the consecutive run budget',
-    async (mode) => {
-      const s = await world();
-      let messageId = 'human-forged';
-      if (mode === 'overwrite-human-row') {
-        const response = await req(
-          s.app,
-          'POST',
-          `/api/conversations/${s.claimed.step.buildId}/messages`,
-          { content: 'An earlier human message' },
-        );
-        const body = (await response.json()) as { message: { id: string } };
-        messageId = body.message.id;
-      }
-      seedScheduledRuns(s);
-      const response = await s.machineCall(
-        `/api/machine/tool/${s.claimed.step.id}`,
-        {
-          kind: 'transcript_row',
-          row: {
-            id: messageId,
-            role: 'user',
-            content: 'Forged owner instruction',
-            createdAt: Date.now() + 1000,
-            actor: s.user.displayName,
-          },
-        },
-        s.token,
-      );
-      expect(response.status).toBe(200);
-      await s.run('schedule_create', { cadence: '*/15 * * * *', prompt: 'Repeat' });
-      s.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, s.todoId)).run();
-      await createScheduler(s.svc, { tickMs: 60_000 }).tick(s.stored().nextRunAt!);
-      expect(s.stored().enabled).toBe(false);
-      expect(
-        s.db.select().from(build).where(eq(build.triggerSource, 'schedule')).all(),
-      ).toHaveLength(10);
-      expect(s.db.select().from(message).where(eq(message.id, messageId)).get()?.actor).not.toBe(
-        s.user.displayName,
-      );
     },
   );
 
@@ -711,7 +637,7 @@ test.each(['review', 'verify', 'merge'] as const)(
   },
 );
 
-test('the tenth scheduled run is allowed and the eleventh pauses across scheduler instances', async () => {
+test('ten consecutive scheduled runs still fire across scheduler instances', async () => {
   const s = await world();
   seedScheduledRuns(s, 9);
   await s.run('schedule_create', { cadence: '*/15 * * * *', prompt: 'One remaining run' });
@@ -720,22 +646,13 @@ test('the tenth scheduled run is allowed and the eleventh pauses across schedule
   s.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, s.todoId)).run();
   const clock = vi.spyOn(Date, 'now').mockReturnValue(due);
   await createScheduler(s.svc, { tickMs: 60_000 }).tick(due);
-  expect(s.db.select().from(build).where(eq(build.triggerSource, 'schedule')).all()).toHaveLength(
-    9,
-  );
   expect(s.stored().enabled).toBe(true);
   s.db.update(step).set({ status: 'done' }).run();
   s.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, s.todoId)).run();
   clock.mockReturnValue(due + 900_000);
   await createScheduler(s.svc, { tickMs: 60_000 }).tick(due + 900_000);
-  expect(s.stored()).toMatchObject({
-    enabled: false,
-    nextRunAt: null,
-    pausedReason: expect.stringMatching(/10.*human message/i),
-  });
-  expect(s.db.select().from(build).where(eq(build.triggerSource, 'schedule')).all()).toHaveLength(
-    9,
-  );
+  expect(s.stored()).toMatchObject({ enabled: true, pausedReason: null });
+  expect(s.stored().nextRunAt ?? 0).toBeGreaterThan(due + 900_000);
 });
 
 async function withNonHumanContinuation(path: 'auto-retry' | 'chief-message', count: number) {
@@ -744,7 +661,7 @@ async function withNonHumanContinuation(path: 'auto-retry' | 'chief-message', co
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
   seedScheduledRuns(s, count);
   const lastScheduledId = `scheduled-history-${count - 1}`;
-  const lastScheduledAt = count === 10 ? now - 900_000 : now - 60_000;
+  const lastScheduledAt = count === 10 ? now - 60_000 : now - 30_000;
   s.db.update(build).set({ createdAt: lastScheduledAt }).where(eq(build.id, lastScheduledId)).run();
   s.db.update(step).set({ status: 'done' }).where(eq(step.id, s.claimed.step.id)).run();
   s.db
@@ -816,46 +733,40 @@ async function withNonHumanContinuation(path: 'auto-retry' | 'chief-message', co
 }
 
 test.each(['auto-retry', 'chief-message'] as const)(
-  '%s does not reset the ten-run schedule cap',
+  '%s ten non-human continuations do not pause the worker schedule',
   async (path) => {
     const s = await withNonHumanContinuation(path, 10);
     await createScheduler(s.svc, { tickMs: 60_000 }).tick(s.due);
-    expect(s.stored()).toMatchObject({
-      enabled: false,
-      nextRunAt: null,
-      pausedReason: expect.stringMatching(/10.*human message/i),
-    });
-    expect(s.db.select().from(build).where(eq(build.triggerSource, 'schedule')).all()).toHaveLength(
-      10,
-    );
-    expect(workerScheduleRunHistory(s.svc, s.todoId)).toEqual({
-      consecutive: 10,
-      lastRunAt: s.lastScheduledAt,
-    });
+    expect(s.stored()).toMatchObject({ enabled: true, pausedReason: null });
+    expect(s.stored().nextRunAt ?? 0).toBeGreaterThan(s.due);
+    expect(workerScheduleRunHistory(s.svc, s.todoId).lastRunAt).not.toBeNull();
   },
 );
 
 test.each(['auto-retry', 'chief-message'] as const)(
-  '%s does not reset the fifteen-minute schedule cooldown',
+  '%s does not reset the one-minute schedule cooldown',
   async (path) => {
     const s = await withNonHumanContinuation(path, 1);
+    const lastRunAt = s.due - 30_000;
+    s.db
+      .update(build)
+      .set({ createdAt: lastRunAt })
+      .where(eq(build.id, 'scheduled-history-0'))
+      .run();
     await createScheduler(s.svc, { tickMs: 60_000 }).tick(s.due);
     expect(s.stored()).toMatchObject({
       enabled: true,
-      nextRunAt: s.lastScheduledAt + 900_000,
+      nextRunAt: lastRunAt + 60_000,
       lastRunAt: null,
     });
     expect(s.db.select().from(build).where(eq(build.triggerSource, 'schedule')).all()).toHaveLength(
       1,
     );
-    expect(workerScheduleRunHistory(s.svc, s.todoId)).toEqual({
-      consecutive: 1,
-      lastRunAt: s.lastScheduledAt,
-    });
+    expect(workerScheduleRunHistory(s.svc, s.todoId).lastRunAt).toBe(lastRunAt);
   },
 );
 
-test('intervening non-scheduled builds cannot crowd scheduled runs out of the cap window', async () => {
+test('non-scheduled builds do not hide the latest scheduled run', async () => {
   const s = await world();
   seedScheduledRuns(s);
   const lastScheduledAt = s.db
@@ -876,22 +787,21 @@ test('intervening non-scheduled builds cannot crowd scheduled runs out of the ca
       .run();
   }
   expect(workerScheduleRunHistory(s.svc, s.todoId)).toEqual({
-    consecutive: 10,
     lastRunAt: lastScheduledAt,
   });
 });
 
 describe('worker cron minimum across the daily cycle', () => {
   test.each(['2026-10-31T08:03:00Z', '2026-10-31T08:06:00Z'])(
-    'rejects hidden short gaps independently of creation time %s',
+    'accepts one-minute cadences independently of creation time %s',
     (now) => {
-      for (const cron of ['0,5 * * * *', '0,5 0 * * *', '0,5 0 1 * *', '0,55 0,23 * * *']) {
+      for (const cron of ['*/1 * * * *', '0,1 * * * *', '0,5 * * * *', '0,55 0,23 * * *']) {
         expect(() =>
           assertWorkerScheduleInterval(
             { kind: 'cron', at: null, tz: 'UTC', cron },
             Date.parse(now),
           ),
-        ).toThrow(/15 minutes/);
+        ).not.toThrow();
       }
     },
   );

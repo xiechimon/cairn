@@ -1,4 +1,4 @@
-import { type Locale, serverText } from '@cairn/shared';
+import type { Locale } from '@cairn/shared';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
@@ -25,10 +25,6 @@ const SECTION_TEXT_MAX_CHARS = 3000;
 const MESSAGE_MAX_BLOCKS = 50;
 const MESSAGE_MAX_BLOCK_CHARS = 12000;
 const MESSAGE_MAX_FALLBACK_CHARS = 40_000;
-export function cardTooLongNotice(locale: Locale = 'zh'): string {
-  return serverText(locale, 'im_slack_too_long');
-}
-export const CARD_TOO_LONG_NOTICE = cardTooLongNotice();
 const FILE_MAX_BYTES = 10 * 1024 * 1024;
 const APP_TOKEN_PREFIX = 'xapp-';
 const BOT_TOKEN_PREFIX = 'xoxb-';
@@ -343,6 +339,35 @@ export function slackCardBlocks({ text, buttons }: Pick<ImOutboundMessage, 'text
   return [...pieces.map(plainSection), ...actions];
 }
 
+export function shortenedSlackCard({
+  text,
+  buttons,
+}: Pick<ImOutboundMessage, 'text' | 'buttons'>): {
+  text: string;
+  blocks: Record<string, unknown>[];
+} | null {
+  const actions = actionBlocks(buttons);
+  if (actions.length === 0 || actions.length >= MESSAGE_MAX_BLOCKS) return null;
+  if (text.trim() === '') {
+    const fallback = (buttons ?? [])
+      .flat()
+      .map((button) => button.label)
+      .join(' / ')
+      .slice(0, FALLBACK_TEXT_MAX_CHARS);
+    return { text: fallback, blocks: actions };
+  }
+  const limit = SECTION_TEXT_MAX_CHARS - 1;
+  const [first] = plainPieces(text, limit);
+  const clipped = first === undefined ? '' : text.length > limit ? `${first}…` : first;
+  return {
+    text: clipped,
+    blocks: [
+      ...Array.from(plainPieces(clipped, SECTION_TEXT_MAX_CHARS)).map(plainSection),
+      ...actions,
+    ],
+  };
+}
+
 export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
   return {
     platform: 'slack',
@@ -375,7 +400,7 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
       fields,
       handlers: ImConnectionHandlers,
       env: ImEnv,
-      ctx?: { connId: string; locale?: Locale },
+      _ctx?: { connId: string; locale?: Locale },
     ) {
       const appToken = (fields.appToken ?? '').trim();
       const botToken = (fields.botToken ?? '').trim();
@@ -661,57 +686,73 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
               throw toSendError(err, appToken, botToken);
             }
           };
+          const postText = async (text: string): Promise<void> => {
+            if (text.trim() === '') return;
+            const escaped = escapeText(text);
+            if (
+              escaped.length <= MESSAGE_MAX_BLOCK_CHARS &&
+              markdownSafe(text) &&
+              markdownSafe(escaped)
+            ) {
+              await post({
+                channel: msg.chatKey,
+                text: fallbackText(text),
+                parse: 'none',
+                link_names: false,
+                mrkdwn: false,
+                unfurl_links: false,
+                unfurl_media: false,
+                blocks: [{ type: 'markdown', text: escaped }],
+              });
+              return;
+            }
+            const pieces = Array.from(plainPieces(text, SECTION_TEXT_MAX_CHARS));
+            for (let at = 0; at < pieces.length; at += MESSAGE_MAX_BLOCKS) {
+              const group = pieces.slice(at, at + MESSAGE_MAX_BLOCKS);
+              await post({
+                channel: msg.chatKey,
+                text: fallbackText(group.join('')),
+                parse: 'none',
+                link_names: false,
+                mrkdwn: false,
+                unfurl_links: false,
+                unfurl_media: false,
+                blocks: group.map(plainSection),
+              });
+            }
+          };
           const carded = msg.buttons !== undefined && msg.buttons.length > 0;
           if (carded) {
             const blocks = slackCardBlocks(msg);
-            await post(
-              blocks !== null
-                ? {
-                    channel: msg.chatKey,
-                    text: escapeText(msg.text),
-                    unfurl_links: false,
-                    unfurl_media: false,
-                    mrkdwn: false,
-                    parse: 'none',
-                    blocks,
-                  }
-                : { channel: msg.chatKey, text: cardTooLongNotice(ctx?.locale) },
-            );
+            if (blocks !== null) {
+              await post({
+                channel: msg.chatKey,
+                text: escapeText(msg.text),
+                unfurl_links: false,
+                unfurl_media: false,
+                mrkdwn: false,
+                parse: 'none',
+                blocks,
+              });
+              return;
+            }
+            await postText(msg.text);
+            const shortened = shortenedSlackCard(msg);
+            if (shortened !== null) {
+              await post({
+                channel: msg.chatKey,
+                text: escapeText(shortened.text),
+                parse: 'none',
+                link_names: false,
+                mrkdwn: false,
+                unfurl_links: false,
+                unfurl_media: false,
+                blocks: shortened.blocks,
+              });
+            }
             return;
           }
-          if (msg.text.trim() === '') return;
-          const escaped = escapeText(msg.text);
-          if (
-            escaped.length <= MESSAGE_MAX_BLOCK_CHARS &&
-            markdownSafe(msg.text) &&
-            markdownSafe(escaped)
-          ) {
-            await post({
-              channel: msg.chatKey,
-              text: fallbackText(msg.text),
-              parse: 'none',
-              link_names: false,
-              mrkdwn: false,
-              unfurl_links: false,
-              unfurl_media: false,
-              blocks: [{ type: 'markdown', text: escaped }],
-            });
-            return;
-          }
-          const pieces = Array.from(plainPieces(msg.text, SECTION_TEXT_MAX_CHARS));
-          for (let at = 0; at < pieces.length; at += MESSAGE_MAX_BLOCKS) {
-            const group = pieces.slice(at, at + MESSAGE_MAX_BLOCKS);
-            await post({
-              channel: msg.chatKey,
-              text: fallbackText(group.join('')),
-              parse: 'none',
-              link_names: false,
-              mrkdwn: false,
-              unfurl_links: false,
-              unfurl_media: false,
-              blocks: group.map(plainSection),
-            });
-          }
+          await postText(msg.text);
         },
         settleCard: async (ref: ImCardMessageRef, summary: string): Promise<void> => {
           if (stopped) return;

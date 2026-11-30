@@ -65,7 +65,6 @@ test('a completed command keeps its result while output drains past the executio
   const dispatcher = createComputerDispatcher({
     cairnOrigins: [],
     host: provider,
-    commandTimeoutMs: 2000,
     client: {
       async computerFrames(_callId, body) {
         frames.push(...body.frames);
@@ -208,7 +207,7 @@ describe.each(['realpath', 'stat'] as const)('host preflight delayed at %s', (st
     },
   );
 
-  test.each(['timeout', 'shutdown'] as const)(
+  test.each(['shutdown'] as const)(
     'the dispatcher sends a terminal refusal on %s without awaiting lookup',
     async (stop) => {
       const marker = path.join(root, 'started');
@@ -232,10 +231,10 @@ describe.each(['realpath', 'stat'] as const)('host preflight delayed at %s', (st
         deadlineAt: Date.now() + 6100,
       });
       await gate.started;
-      const closing = stop === 'shutdown' ? dispatcher.close() : undefined;
+      const closing = dispatcher.close();
       try {
-        await bounded(running, stop === 'timeout' ? 2000 : 500);
-        if (closing) await bounded(closing, 500);
+        await bounded(running, 500);
+        await bounded(closing, 500);
         expect(frames.at(-1)).toMatchObject({ kind: 'error', delivery: 'not_delivered' });
       } finally {
         gate.release();
@@ -278,7 +277,7 @@ describe.each(['realpath', 'stat'] as const)('host preflight delayed at %s', (st
     expect(result.at(-1)).toMatchObject({ kind: 'exit', code: 124, reason: 'timeout' });
   });
 
-  test.each(['timeout', 'shutdown'] as const)(
+  test.each(['shutdown'] as const)(
     'dispatcher %s during preflight never starts a child or writes input',
     async (stop) => {
       const marker = path.join(root, 'started');
@@ -303,10 +302,8 @@ describe.each(['realpath', 'stat'] as const)('host preflight delayed at %s', (st
         deadlineAt: Date.now() + 6100,
       });
       await gate.started;
-      const closing = stop === 'shutdown' ? dispatcher.close() : undefined;
+      const closing = dispatcher.close();
       const signal = execute.mock.calls[0]?.[0].signal;
-      if (stop === 'timeout' && signal && !signal.aborted)
-        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
       const aborted = signal?.aborted;
       gate.release();
       await running;
@@ -316,8 +313,61 @@ describe.each(['realpath', 'stat'] as const)('host preflight delayed at %s', (st
       expect(vi.mocked(spawn).mock.calls.length).toBe(0);
       expect(existsSync(marker)).toBe(false);
       expect(frames.at(-1)).toMatchObject({ kind: 'error' });
-      if (stop === 'timeout')
-        expect(frames.at(-1)).toHaveProperty('message', expect.stringContaining('timed out'));
     },
   );
+});
+
+test('a shell command outlives the old five-minute dispatch budget and still ends with done', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+  try {
+    const frames: ComputerFrameBody[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const dispatcher = createComputerDispatcher({
+      cairnOrigins: [],
+      host: {
+        async execute(request) {
+          return (async function* () {
+            await gate;
+            if (request.signal.aborted) {
+              yield { kind: 'exit' as const, code: 130, reason: 'aborted' as const };
+              return;
+            }
+            yield { kind: 'stdout' as const, text: 'LATE\n' };
+            yield { kind: 'exit' as const, code: 0 };
+          })();
+        },
+        async listFiles() {
+          return [];
+        },
+        async readFile() {
+          return '';
+        },
+        async writeFile() {},
+        async killAll() {},
+      },
+      client: {
+        async computerFrames(_callId, body) {
+          frames.push(...body.frames);
+          return { ok: true as const, cancelled: false };
+        },
+      },
+    });
+    const running = dispatcher.dispatch({
+      callId: '9'.repeat(64),
+      stepId: 'step',
+      tool: 'user_computer_shell',
+      params: { command: 'late' },
+      deadlineAt: Date.now() + 3_600_000,
+    });
+    await vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000);
+    release();
+    await running;
+    expect(frames.at(-1)).toMatchObject({ kind: 'done', exitCode: 0 });
+    await dispatcher.close();
+  } finally {
+    vi.useRealTimers();
+  }
 });

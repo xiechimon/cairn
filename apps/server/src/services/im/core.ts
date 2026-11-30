@@ -79,7 +79,6 @@ import {
 } from '../external-effects.js';
 import { asSendError } from './errors.js';
 import type { ImAwayNoticeInput, ImRuntimeHooks, ImStepRow } from './runtime.js';
-import { slackCardBlocks } from './slack.js';
 import type {
   ImAdapter,
   ImCardMessageRef,
@@ -1477,22 +1476,6 @@ export function createImService(deps: ImServiceDeps): ImService {
 
   const service: ImService = {
     runtime: {
-      assertQuestionFits(threadId, requestId, questions): void {
-        const card = questionCard(requestId, questions);
-        if (
-          card !== undefined &&
-          noticeOrigins(threadId).some(
-            ({ origin }) => connRow(origin.connId)?.platform === 'slack',
-          ) &&
-          slackCardBlocks(card) === null
-        ) {
-          throw new HttpError(
-            422,
-            'The question is too long for the Slack card. Ask a shorter question; send the details in an ordinary message first if needed.',
-          );
-        }
-      },
-
       notice(
         threadId: string,
         text: string,

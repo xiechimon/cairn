@@ -1,6 +1,48 @@
 {
   "terms": [
     {
+      "id": "mac-command-timeout",
+      "pattern": "\\bCOMPUTER_COMMAND_TIMEOUT_MS\\b",
+      "canary": "COMPUTER_COMMAND_TIMEOUT_MS",
+      "reason": "the Mac shell 5-minute kill was removed on 2026-11-30; a command runs until it ends and detaches to the background when the turn wait ends"
+    },
+    {
+      "id": "subagent-per-turn-cap",
+      "pattern": "\\bSUBAGENT_MAX_PER_TURN\\b",
+      "canary": "SUBAGENT_MAX_PER_TURN",
+      "reason": "the 8-subagents-per-turn refusal was removed on 2026-11-30; extra subagents queue behind the 4 concurrent slots"
+    },
+    {
+      "id": "subagent-timeout-clamp",
+      "pattern": "\\bSUBAGENT_TIMEOUT_(?:DEFAULT|MIN|MAX)_SEC\\b|\\bclampSubagentTimeoutSec\\b",
+      "canary": "SUBAGENT_TIMEOUT_DEFAULT_SEC",
+      "reason": "the 10-300 s subagent timeout was removed on 2026-11-30; a subagent runs until it finishes or the user stops it"
+    },
+    {
+      "id": "subagent-turn-cap",
+      "pattern": "\\bSUBAGENT_MAX_TURNS_(?:DEFAULT|MIN|MAX)\\b|\\bclampSubagentMaxTurns\\b",
+      "canary": "SUBAGENT_MAX_TURNS_DEFAULT",
+      "reason": "the subagent 15-round cap was removed on 2026-11-30; a subagent runs until it finishes or the user stops it"
+    },
+    {
+      "id": "worker-schedule-run-cap",
+      "pattern": "\\bWORKER_SCHEDULE_RUN_LIMIT\\b",
+      "canary": "WORKER_SCHEDULE_RUN_LIMIT",
+      "reason": "the 10-run worker schedule auto-pause was removed on 2026-11-30; a schedule runs until its task is archived or the user pauses it"
+    },
+    {
+      "id": "worker-schedule-pause-after-ten",
+      "pattern": "Paused after 10 consecutive scheduled runs without a human message",
+      "canary": "Paused after 10 consecutive scheduled runs without a human message",
+      "reason": "the 10-run worker schedule auto-pause was removed on 2026-11-30"
+    },
+    {
+      "id": "slack-card-too-long-notice",
+      "pattern": "\\bCARD_TOO_LONG_NOTICE\\b|\\bcardTooLongNotice\\b|\\bim_slack_too_long\\b",
+      "canary": "CARD_TOO_LONG_NOTICE",
+      "reason": "the Slack too-long 422 and notice-only fallback were removed on 2026-11-30; the text is sent and a shortened card carries the buttons"
+    },
+    {
       "id": "request-path-first-line",
       "pattern": "\\bfirst-feedback\\b|\\bfirstFeedback\\b|\\bchief_ack\\b|我先核对「",
       "canary": "first-feedback.ts writes 我先核对「…」",
@@ -446,6 +488,13 @@
     }
   ],
   "baseline": {
+    "mac-command-timeout": {},
+    "subagent-per-turn-cap": {},
+    "subagent-timeout-clamp": {},
+    "subagent-turn-cap": {},
+    "worker-schedule-run-cap": {},
+    "worker-schedule-pause-after-ten": {},
+    "slack-card-too-long-notice": {},
     "plan-model-review": {},
     "plan-full-re-review": {},
     "desktop-release-whole-run-lock": {},

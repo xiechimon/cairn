@@ -1,5 +1,4 @@
 import {
-  COMPUTER_HANDOFF_TIMEOUT_MS,
   SECRET_REQUEST_CANCELLED,
   SECRET_REQUEST_NOT_SAVED,
   SECRET_REQUEST_REFUSED_PREFIX,
@@ -66,7 +65,7 @@ function projectListed(db: Db, teamId: string, projectId: string): boolean {
 export async function holdSecretRequest(
   db: Db,
   input: { teamId: string; stepId: string; params: Record<string, unknown> },
-  opts: { signal?: AbortSignal; timeoutMs?: number; pollMs?: number } = {},
+  opts: { signal?: AbortSignal; pollMs?: number } = {},
 ): Promise<string> {
   const parsed = secretRequestParamsSchema.safeParse(input.params);
   if (!parsed.success)
@@ -82,7 +81,6 @@ export async function holdSecretRequest(
   };
   const waiting = waitingRequestsOf(db);
   waiting.add(entry);
-  const deadline = Date.now() + (opts.timeoutMs ?? COMPUTER_HANDOFF_TIMEOUT_MS);
   const pollMs = opts.pollMs ?? COMPUTER_HANDOFF_POLL_MS;
   try {
     for (;;) {
@@ -93,7 +91,7 @@ export async function holdSecretRequest(
         .from(step)
         .where(eq(step.id, input.stepId))
         .get();
-      if (current?.status !== 'claimed' || opts.signal?.aborted === true || Date.now() >= deadline)
+      if (current?.status !== 'claimed' || opts.signal?.aborted === true)
         return SECRET_REQUEST_NOT_SAVED;
       await pause(pollMs, opts.signal);
     }

@@ -3,8 +3,6 @@ import {
   CHIEF_REMOTE_TOOLS,
   CHIEF_TOOL_COUNT,
   CORE_COORDINATOR_TOOLS,
-  SUBAGENT_TIMEOUT_DEFAULT_SEC,
-  SUBAGENT_TIMEOUT_MAX_SEC,
   SUBAGENT_TOOL_DEF,
 } from '@cairn/shared';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
@@ -200,9 +198,7 @@ afterEach(() => {
 });
 
 describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runtime middleware', () => {
-  it('lowers SUBAGENT_TIMEOUT_DEFAULT_SEC to 30 while preserving explicit max 300 and tool parity', () => {
-    expect(SUBAGENT_TIMEOUT_DEFAULT_SEC).toBe(30);
-    expect(SUBAGENT_TIMEOUT_MAX_SEC).toBe(300);
+  it('keeps the subagent tool free of a time limit while preserving tool parity', () => {
     expect(CHIEF_TOOL_COUNT).toBe(49);
     expect(CHIEF_REMOTE_TOOLS).toHaveLength(CHIEF_TOOL_COUNT);
 
@@ -211,13 +207,11 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     expect(notifyDef?.description).toMatch(/omit.*provenance|without.*provenance/i);
     expect(notifyDef?.description).toMatch(/\[wake:/i);
 
-    const timeoutDesc = (
-      SUBAGENT_TOOL_DEF.parameters as {
-        properties?: { timeoutSec?: { description?: string } };
-      }
-    )?.properties?.timeoutSec?.description;
-    expect(timeoutDesc).toContain('default 30');
-    expect(timeoutDesc).toContain('300');
+    const properties = (
+      SUBAGENT_TOOL_DEF.parameters as { properties?: Record<string, { description?: string }> }
+    )?.properties;
+    expect(properties?.timeoutSec).toBeUndefined();
+    expect(properties?.maxTurns).toBeUndefined();
   });
 
   it('updates COORDINATOR_SYSTEM_PROMPT for ack-first, ~30s delegation keeping inline host file jobs, and all interjection intents', () => {
@@ -290,7 +284,6 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     const w = await world('查一下');
     const imCalls: { threadId: string; text: string }[] = [];
     setImRuntime({
-      assertQuestionFits: () => {},
       notice: (threadId, text) => imCalls.push({ threadId, text }),
       turnFinished: () => {},
     });
@@ -659,7 +652,7 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     );
   }, 20_000);
 
-  it('silence guard triggers at 4 silent tool calls and >=12s elapsed, ignores failed notify_user isError=true, resets on visible text or ok notify_user/ask_user, completes slow non-subagent tools before steer, keeps timeoutSec=300 subagent barge-in, and stays off in event turns', async () => {
+  it('silence guard triggers at 4 silent tool calls and >=12s elapsed, ignores failed notify_user isError=true, resets on visible text or ok notify_user/ask_user, completes slow non-subagent tools before steer, keeps slow subagent barge-in, and stays off in event turns', async () => {
     const w = await world('连续查很多项');
     const p = makeStreamingProvider([
       (_ctx, model) =>
@@ -778,13 +771,7 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
         instantStream(
           model,
           fauxAssistantMessage(
-            [
-              fauxToolCall(
-                'subagent',
-                { task: 'slow read', label: 'check', timeoutSec: 300 },
-                { id: 'sub-300' },
-              ),
-            ],
+            [fauxToolCall('subagent', { task: 'slow read', label: 'check' }, { id: 'sub-300' })],
             { stopReason: 'toolUse' },
           ),
         ),

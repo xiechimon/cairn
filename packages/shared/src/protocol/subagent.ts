@@ -9,16 +9,9 @@ export const SUBAGENT_MAX_CONCURRENT = 4;
 export function isSubagentRequestId(requestId: string | undefined): boolean {
   return requestId?.startsWith(SUBAGENT_REQUEST_ID_PREFIX) === true;
 }
-export const SUBAGENT_MAX_PER_TURN = 8;
 export const SUBAGENT_SUMMARY_MAX_CHARS = 8_000;
 export const SUBAGENT_CONTEXT_MAX_CHARS = 16_000;
 export const SUBAGENT_LABEL_MAX_CHARS = 60;
-export const SUBAGENT_TIMEOUT_DEFAULT_SEC = 30;
-export const SUBAGENT_TIMEOUT_MIN_SEC = 10;
-export const SUBAGENT_TIMEOUT_MAX_SEC = 300;
-export const SUBAGENT_MAX_TURNS_DEFAULT = 15;
-export const SUBAGENT_MAX_TURNS_MIN = 1;
-export const SUBAGENT_MAX_TURNS_MAX = 30;
 export const SUBAGENT_FORK_MAX_CONTEXT_RATIO = 0.6;
 export const SUBAGENT_CHILD_STEPS_MAX = 30;
 
@@ -116,8 +109,6 @@ export const subagentToolInputSchema = z.object({
   context: z.string().max(SUBAGENT_CONTEXT_MAX_CHARS).optional(),
   mode: z.enum(['fresh', 'fork']).optional(),
   tools: z.union([z.literal('read-only'), z.array(z.string().min(1))]).optional(),
-  timeoutSec: z.number().finite().positive().optional(),
-  maxTurns: z.number().int().positive().optional(),
 });
 export type SubagentToolInput = z.infer<typeof subagentToolInputSchema>;
 
@@ -199,28 +190,10 @@ export const SUBAGENT_TOOL_DEF: RemoteToolDef = {
         items: { type: 'string' },
         description: 'Optional read-only tool subset; omit for all default read-only tools.',
       },
-      timeoutSec: {
-        type: 'integer',
-        description: 'Optional wall-clock timeout in seconds (10 to 300, default 30).',
-      },
-      maxTurns: {
-        type: 'integer',
-        description: 'Optional max tool rounds (1 to 30, default 15).',
-      },
     },
     required: ['task'],
   },
 };
-
-export function clampSubagentTimeoutSec(value: number | undefined): number {
-  if (value === undefined || !Number.isFinite(value)) return SUBAGENT_TIMEOUT_DEFAULT_SEC;
-  return Math.min(SUBAGENT_TIMEOUT_MAX_SEC, Math.max(SUBAGENT_TIMEOUT_MIN_SEC, Math.round(value)));
-}
-
-export function clampSubagentMaxTurns(value: number | undefined): number {
-  if (value === undefined || !Number.isFinite(value)) return SUBAGENT_MAX_TURNS_DEFAULT;
-  return Math.min(SUBAGENT_MAX_TURNS_MAX, Math.max(SUBAGENT_MAX_TURNS_MIN, Math.round(value)));
-}
 
 export function resolveSubagentAllowedTools(
   requested: 'read-only' | readonly string[] | undefined,

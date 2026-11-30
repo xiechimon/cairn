@@ -16,7 +16,6 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
-  COMPUTER_COMMAND_TIMEOUT_MS,
   createComputerDispatcher,
   NO_COMPUTER_PROVIDER_MESSAGE,
 } from '../src/computer/dispatch.js';
@@ -96,8 +95,10 @@ function host() {
   });
 }
 
-function countingProvider(): ComputerProvider & { executed: Array<{ timeoutMs: number }> } {
-  const executed: Array<{ timeoutMs: number }> = [];
+function countingProvider(): ComputerProvider & {
+  executed: Array<{ timeoutMs: number | undefined }>;
+} {
+  const executed: Array<{ timeoutMs: number | undefined }> = [];
   return {
     executed,
     async execute(request) {
@@ -206,28 +207,14 @@ describe('computer dispatcher: refusals post one not-delivered error and run not
     expect(api.frames[0]).toMatchObject({ kind: 'error', delivery: 'not_delivered' });
   });
 
-  test('a call with less time left than the minimum command timeout is refused', async () => {
+  test('a call near its deadline still runs instead of being refused for the remaining wait', async () => {
     const api = fakeClient();
     const provider = countingProvider();
     await createComputerDispatcher({ client: api.client, host: provider, ...FAST }).dispatch(
       call({ deadlineAt: Date.now() + 3_000 }),
     );
-    expect(provider.executed).toEqual([]);
-    expect(api.frames).toHaveLength(1);
-    expect(api.frames[0]).toMatchObject({ kind: 'error', delivery: 'not_delivered' });
-  });
-
-  test('a frame post that never settles is abandoned at the call deadline', async () => {
-    const stalled = {
-      computerFrames: () => new Promise<never>(() => {}),
-    };
-    const started = Date.now();
-    await createComputerDispatcher({
-      client: stalled,
-      host: countingProvider(),
-      ...FAST,
-    }).dispatch(call({ deadlineAt: Date.now() + 1_500 }));
-    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(provider.executed).toHaveLength(1);
+    expect(api.frames.at(-1)).toMatchObject({ kind: 'done', exitCode: 0 });
   });
 
   test('invalid params are refused', async () => {
@@ -300,16 +287,12 @@ describe('computer dispatcher: running a command', () => {
     expect(api.frames.at(-1)).toMatchObject({ kind: 'done', text: 'exit code: 3', exitCode: 3 });
   });
 
-  test('the command timeout is the default, capped by the remaining deadline', async () => {
+  test('the command runs without a timeout, even when the call is near its deadline', async () => {
     const api = fakeClient();
     const provider = countingProvider();
     const dispatcher = createComputerDispatcher({ client: api.client, host: provider, ...FAST });
     await dispatcher.dispatch(call({ callId: '1'.repeat(64), deadlineAt: Date.now() + 3_600_000 }));
-    await dispatcher.dispatch(call({ callId: '2'.repeat(64), deadlineAt: Date.now() + 20_000 }));
-    expect(provider.executed[0]?.timeoutMs).toBe(COMPUTER_COMMAND_TIMEOUT_MS);
-    const capped = provider.executed[1]?.timeoutMs ?? 0;
-    expect(capped).toBeLessThanOrEqual(20_000);
-    expect(capped).toBeGreaterThan(10_000);
+    expect(provider.executed[0]?.timeoutMs).toBeUndefined();
   });
 
   test('secret-looking output is forwarded as is and never logged by the daemon', async () => {
@@ -358,18 +341,21 @@ describe('computer dispatcher: running a command', () => {
 });
 
 describe('computer dispatcher: runaway commands', () => {
-  test('runaway output is bounded, truncated once, and the process killed at the timeout', async () => {
-    const api = fakeClient();
+  test('runaway output is bounded and truncates once, and only the user stops the process', async () => {
     const cap = 300_000;
-    const started = Date.now();
+    const api = fakeClient((post) =>
+      post.frames.some(
+        (frame) => frame.kind === 'output' && frame.text.includes(OUTPUT_TRUNCATED_MARKER),
+      )
+        ? { ok: true as const, cancelled: true }
+        : { ok: true as const, cancelled: false },
+    );
     await createComputerDispatcher({
       client: api.client,
       host: host(),
       ...FAST,
       outputCapChars: cap,
-      commandTimeoutMs: 1_500,
     }).dispatch(call({ command: 'yes' }));
-    expect(Date.now() - started).toBeLessThan(6_000);
     expectContiguous(api.frames);
     for (const post of api.posts)
       expect(post.frames.length).toBeLessThanOrEqual(COMPUTER_FRAMES_PER_POST_MAX);
@@ -382,47 +368,7 @@ describe('computer dispatcher: runaway commands', () => {
     expect(all.split(OUTPUT_TRUNCATED_MARKER)).toHaveLength(2);
     const last = api.frames.at(-1);
     expect(last).toMatchObject({ kind: 'error', delivery: 'unknown' });
-    expect((last as { message: string }).message).toContain('timed out');
-  });
-
-  test('sleeping past the timeout kills the whole tree and reports the timeout', async () => {
-    const api = fakeClient();
-    const pidFile = path.join(home, 'pids');
-    await createComputerDispatcher({
-      client: api.client,
-      host: host(),
-      ...FAST,
-      commandTimeoutMs: 600,
-    }).dispatch(
-      call({
-        command: script(
-          'tree.sh',
-          `sleep 60 & echo $! >> ${pidFile}\n(sleep 60 & echo $! >> ${pidFile})\nsleep 60\n`,
-        ),
-      }),
-    );
-    expect(api.frames.at(-1)).toMatchObject({ kind: 'error', delivery: 'unknown' });
-    expect((api.frames.at(-1) as { message: string }).message).toContain('timed out after 600 ms');
-    await expectGone(pidsIn(pidFile));
-  });
-
-  test('a nested tree of 20 sleepers dies with its call', async () => {
-    const api = fakeClient();
-    const pidFile = path.join(home, 'pids');
-    const nested = [
-      `spawn() { if [ "$1" -gt 0 ]; then ( sleep 60 & echo $! >> ${pidFile}; spawn $(($1 - 1)) ) & fi; }`,
-      'spawn 20',
-      'sleep 60',
-    ].join('\n');
-    await createComputerDispatcher({
-      client: api.client,
-      host: host(),
-      ...FAST,
-      commandTimeoutMs: 800,
-    }).dispatch(call({ command: script('nested.sh', nested) }));
-    const pids = pidsIn(pidFile);
-    expect(pids).toHaveLength(20);
-    await expectGone(pids);
+    expect((last as { message: string }).message).toContain('cancelled');
   });
 });
 
@@ -553,19 +499,6 @@ describe('computer dispatcher: cancel, retry and shutdown', () => {
     );
     expect(api.attempts).toBeLessThan(10);
     await expectGone(pidsIn(pidFile));
-  });
-
-  test('retries stop at the call deadline', async () => {
-    const api = fakeClient(() => {
-      throw new Error('network down');
-    });
-    const started = Date.now();
-    await createComputerDispatcher({
-      client: api.client,
-      host: countingProvider(),
-      ...FAST,
-    }).dispatch(call({ deadlineAt: Date.now() + 400 }));
-    expect(Date.now() - started).toBeLessThan(3_000);
   });
 
   test('close kills in-flight commands and reports the shutdown', async () => {

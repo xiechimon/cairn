@@ -742,6 +742,69 @@ describe('forwardComputerCall daemon errors and deadlines', () => {
     expect(callRow(s, computerCallId('step-a', 'r1')).state).toBe('error');
   });
 
+  test('a Shell call past its wait detaches to the background and wakes the thread when it finishes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    const { s, deps } = boot();
+    s.db
+      .update(chiefThreadTable)
+      .set({ archivedAt: null })
+      .where(eq(chiefThreadTable.id, THREAD))
+      .run();
+    addMachine(s, 'omarchy', { computer: true });
+    s.db
+      .update(machineTable)
+      .set({
+        kind: 'local',
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          computer: true,
+          ownComputer: true,
+          ownComputerShell: true,
+          hostPermissions: {
+            accessibility: 'granted',
+            automation: 'unknown',
+            screenRecording: 'granted',
+          },
+        },
+      })
+      .where(eq(machineTable.id, 'omarchy'))
+      .run();
+    s.db.update(stepTable).set({ machineId: 'omarchy' }).where(eq(stepTable.id, 'step-a')).run();
+    connect(s, 'omarchy');
+    const body = {
+      computer: true as const,
+      name: 'user_computer_shell' as const,
+      toolCallId: 'tc-shell',
+      params: { command: 'sleep 10', timeoutMs: 1_000 },
+    };
+    const result = forwardComputerCall(deps, 'omarchy', 'step-a', body);
+    await vi.advanceTimersByTimeAsync(31_000);
+    const parsed = JSON.parse((await result).text) as {
+      status?: string;
+      backgroundCallId?: string;
+    };
+    expect(parsed.status).toBe('running_in_background');
+    const id = computerCallId('step-a', 'tc-shell');
+    expect(parsed.backgroundCallId).toBe(id);
+    expect(callRow(s, id).finishedAt).toBeNull();
+    expect(callRow(s, id).params.backgroundThreadId).toBe(THREAD);
+
+    receiveComputerFrames(s.db, s.hub, 'omarchy', id, [done(1, 'BUILD_OK')], s.secretBox, {
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      user: s.user,
+    });
+    const wakes = s.db
+      .select()
+      .from(stepTable)
+      .where(eq(stepTable.buildId, THREAD))
+      .all()
+      .filter((row) => (row.prompt ?? '').includes(`provenance=shell:${id}`));
+    expect(wakes).toHaveLength(1);
+    expect(callRow(s, id).state).toBe('done');
+  });
+
   test('deadlines follow Rakazo: shell timeout plus 30 s, screen 2 min, the rest 10 min', () => {
     expect(computerDeadlineMs('shell', { command: 'x' })).toBe(5 * 60_000 + 30_000);
     expect(computerDeadlineMs('user_computer_shell', { command: 'x', timeoutMs: 60_000 })).toBe(

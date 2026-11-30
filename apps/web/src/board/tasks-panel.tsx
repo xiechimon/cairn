@@ -31,6 +31,7 @@ import {
   ACTIVE_SECTIONS,
   type ActiveSection,
   bySection,
+  deadEndBlockers,
   glyphOf,
   isWaiting,
   type Phrase,
@@ -309,7 +310,14 @@ function PanelTaskRow({
               }
             : 'none'
         }
-        menu={<TaskRowMenu todo={entry.todo} onOpen={open} onMarkDone={markDone} />}
+        menu={
+          <TaskRowMenu
+            todo={entry.todo}
+            deadEndBlockers={deadEndBlockers(entry.todo, lookup)}
+            onOpen={open}
+            onMarkDone={markDone}
+          />
+        }
         below={prs.length > 0 ? <TaskPrLine prs={prs} now={now} arrived={prsArrived} /> : null}
         onOpen={open}
         open={expanded}
