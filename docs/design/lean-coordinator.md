@@ -122,10 +122,10 @@ First request of the plain chat turn "really?" right after the Devin rotation (m
 | A memory unrelated to the message | Not in the turn; a correction-marked memory is | `apps/server/test/coordinator-memory-on-demand.test.ts` | later: R3 |
 | Devin session lists Cairn tools | Core tools with schemas, the rest by name through `tool_search` | `apps/daemon/test/acp-deferred-tools.test.ts` | later: R4 (landed) |
 | Warm Devin session created before R4 lands | The tool digest differs, so the next claim opens a new session instead of reusing a stale tool list | `apps/daemon/test/acp-deferred-tools.test.ts` | later: R4 (landed) |
-| A Cairn tool returns 10,200 characters | The model sees 1,500 characters and `result:<id>`; `read_result` returns the rest in pages | `apps/server/test/coordinator/tool-result-preview.test.ts` | this change |
-| `read_result` with an id from another thread | Refused as not found | `apps/server/test/coordinator/tool-result-preview.test.ts` | this change |
+| A Cairn tool returns 10,200 characters | The model sees 1,500 characters and `result:<id>`; `read_result` returns the rest in pages | `apps/server/test/coordinator/tool-result-preview.test.ts` | later: R5a (landed) |
+| `read_result` with an id from another thread | Refused as not found | `apps/server/test/coordinator/tool-result-preview.test.ts` | later: R5a (landed) |
 | GitHub MCP `search_code` returns 10,000 characters on Devin | Previewed by the runner bridge | `apps/daemon/test/acp-mcp-bridge-preview.test.ts` | later: R5b |
-| An earlier turn's tool result on pi | One line with the pointer | `apps/server/test/coordinator/cold-slim.test.ts` | later: R6 |
+| An earlier turn's tool result on pi | A result that was previewed becomes one line with its pointer; a result short enough to arrive whole keeps the existing 1,024-character slice | `apps/server/test/coordinator/cold-slim.test.ts` | this change |
 | A turn ends at 40K or more on pi | A checkpoint row exists, written by the thread's own model; no chat row | `apps/server/test/coordinator/checkpoint-writer.test.ts` | later: R7a |
 | The thread's model fails or exceeds 90 s while writing a checkpoint | No row, no retry scheduled, no chat or UI row | `apps/server/test/coordinator/checkpoint-writer.test.ts` | later: R7a |
 | A user turn starts while a checkpoint is being written | The checkpoint is cancelled and the turn runs at once | `apps/server/test/coordinator/checkpoint-writer.test.ts` | later: R7a |

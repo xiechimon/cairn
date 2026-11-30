@@ -4,6 +4,17 @@ export const READ_RESULT_TOOL = 'read_result';
 export const TOOL_RESULT_PREVIEW_OVER_CHARS = 2_000;
 export const TOOL_RESULT_PREVIEW_CHARS = 1_500;
 export const TOOL_RESULT_PAGE_CHARS = 4_000;
+export const TOOL_RESULT_LINE_CHARS = 160;
+
+const PREVIEW_POINTER = /\n\[result:([0-9a-f]+): \d+ characters, shown 0-\d+;[^\]\n]*\]$/;
+
+export function toolResultPreviewNote(id: string, total: number): string {
+  return `[result:${id}: ${total} characters, shown 0-${TOOL_RESULT_PREVIEW_CHARS}; read_result with offset ${TOOL_RESULT_PREVIEW_CHARS} reads on]`;
+}
+
+export function previewedResultId(text: string): string | null {
+  return PREVIEW_POINTER.exec(text)?.[1] ?? null;
+}
 
 export const READ_RESULT_TOOL_DEF: RemoteToolDef = {
   name: READ_RESULT_TOOL,
