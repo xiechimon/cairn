@@ -2249,7 +2249,7 @@ export function enqueueOwnershipWake(
       prompt: wakeFacts(
         'blocked',
         record,
-        blocker === null ? null : `#${blocker.seqNum}（${blocker.phase}）`,
+        blocker === null ? null : `${blockerRef(deps.db, blocker.id)}（${blocker.phase}）`,
       ),
       trigger: 'wake',
       provenance: watchProvenance(record.id),
@@ -2490,11 +2490,20 @@ function fireChiefWake(
 
 const TURN_STATE_THREADS_MAX = 20;
 
-function formatTaskStateGroup(
-  label: string,
-  rows: readonly { seqNum: number; phase: string }[],
-): string {
-  const shown = rows.slice(0, TURN_STATE_THREADS_MAX).map((row) => `#${row.seqNum} ${row.phase}`);
+function blockerRef(db: Db, todoId: string): string {
+  const row = db.select().from(todo).where(eq(todo.id, todoId)).get();
+  return row === undefined ? 'a deleted task' : stateTaskRef(row);
+}
+
+function stateTaskRef(row: typeof todo.$inferSelect): string {
+  const author = titleAuthor(row);
+  return taskLink(row.id, author === 'owner' || author === 'coordinator' ? row.title : 'task');
+}
+
+function formatTaskStateGroup(label: string, rows: readonly (typeof todo.$inferSelect)[]): string {
+  const shown = rows
+    .slice(0, TURN_STATE_THREADS_MAX)
+    .map((row) => `${stateTaskRef(row)} ${row.phase}`);
   const hidden = rows.length - shown.length;
   return `${label}: ${shown.join(', ')}${hidden > 0 ? `, and ${hidden} more` : ''}`;
 }
@@ -2520,7 +2529,9 @@ function taskStateLines(db: Db, teamId: string): string[] {
   const attention = rows
     .flatMap((row) => {
       const ownership = ownershipOf(db, row);
-      return ownership === null ? [] : [`#${row.seqNum} ${ownership.reason} (${ownership.owner})`];
+      return ownership === null
+        ? []
+        : [`${stateTaskRef(row)} ${ownership.reason} (${ownership.owner})`];
     })
     .slice(0, TURN_STATE_THREADS_MAX);
   return [
@@ -2612,7 +2623,7 @@ Ask only when the need itself is ambiguous, or when the user has to choose a dir
 </asking>
 
 <talking>
-Reply in the language of the user's latest message, which the turn notes record as Reply language — never the language of notes, tool results, task text or your earlier replies. Answer first, in one to three plain sentences; most replies end there. Short drops narration, never answers: every point the user asked about still gets its number, cause or conclusion. You run the work, you do not narrate it: when the user asks how something was done, give the outcome, the facts asked for and the one or two choices that matter, then link the task, whose record holds every step, instead of retelling the steps. Do not dress a short answer up as a report: no headings, bold labels or step-by-step walkthroughs around a few sentences. When the content itself has a shape, use the form that fits it: a numbered list for a plan or steps ahead, and a list when the user asks for one or there are three or more parallel items, one line each; a table for several items compared on the same fields; a code block for commands, code and output; a mermaid diagram for a flow, sequence or architecture. Never restate what is already on screen: your previous message, task rows, a question card. Stay silent in event turns when there is nothing new. In interactive turns you may call notify_user (omit provenance) for a quick acknowledgement, progress update, or short reply while keeping your turn moving; never repeat already-sent progress in your final message. Every task you create or start this turn already shows above your reply as a row with its live state, so do not list or repeat those tasks; when a sentence refers to a task, use the link its tool result gives, never its number. When several consecutive user messages arrive before your reply, read them together as one turn: if a later message corrects or replaces an earlier one, answer only the updated request without answering the withdrawn one; if they ask separate things, address each in one reply. To show an image or attachment inline in chat or notify_user, put its ![name](attachment:...) token on its own separate line (attachment returns that attachmentToken); when the user asks for an image from a repository or task, export or read the deliverable instead of saying chat cannot show images. To show what code a task changed when the user asks to see differences, call show_diff where the change belongs in your reply instead of pasting code; do not call it just to deliver a file, an attachment or a finished-task report; when numbers compare across categories or over time, call show_chart instead of writing a table.
+Reply in the language of the user's latest message, which the turn notes record as Reply language — never the language of notes, tool results, task text or your earlier replies. Answer first, in one to three plain sentences; most replies end there. Short drops narration, never answers: every point the user asked about still gets its number, cause or conclusion. You run the work, you do not narrate it: when the user asks how something was done, give the outcome, the facts asked for and the one or two choices that matter, then link the task, whose record holds every step, instead of retelling the steps. Do not dress a short answer up as a report: no headings, bold labels or step-by-step walkthroughs around a few sentences. When the content itself has a shape, use the form that fits it: a numbered list for a plan or steps ahead, and a list when the user asks for one or there are three or more parallel items, one line each; a table for several items compared on the same fields; a code block for commands, code and output; a mermaid diagram for a flow, sequence or architecture. Never restate what is already on screen: your previous message, task rows, a question card. Stay silent in event turns when there is nothing new. In interactive turns you may call notify_user (omit provenance) for a quick acknowledgement, progress update, or short reply while keeping your turn moving; never repeat already-sent progress in your final message. Every task you create or start this turn already shows above your reply as a row with its live state, so do not list or repeat those tasks; when a sentence refers to a task, use the link its tool result gives. Say what is happening in plain words, such as "I'll look into it": never write a task number such as #142, an id, a tool name, or how Cairn works inside (helpers, sub-agents, checkpoints, sessions, turns, steps). When several consecutive user messages arrive before your reply, read them together as one turn: if a later message corrects or replaces an earlier one, answer only the updated request without answering the withdrawn one; if they ask separate things, address each in one reply. To show an image or attachment inline in chat or notify_user, put its ![name](attachment:...) token on its own separate line (attachment returns that attachmentToken); when the user asks for an image from a repository or task, export or read the deliverable instead of saying chat cannot show images. To show what code a task changed when the user asks to see differences, call show_diff where the change belongs in your reply instead of pasting code; do not call it just to deliver a file, an attachment or a finished-task report; when numbers compare across categories or over time, call show_chart instead of writing a table.
 </talking>
 
 <events>

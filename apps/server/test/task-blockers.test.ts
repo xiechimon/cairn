@@ -491,7 +491,8 @@ describe('blockedBy holds a task until its blockers are satisfied', () => {
       .where(and(eq(step.kind, 'chief'), like(step.prompt, `%watch:${id}%`)))
       .all();
     expect(wakes).toHaveLength(1);
-    expect(wakes[0]?.prompt).toContain(`#${row(blocker).seqNum}`);
+    expect(wakes[0]?.prompt).toContain(`(todo:${blocker})`);
+    expect(wakes[0]?.prompt).not.toContain(`#${row(blocker).seqNum}`);
   });
 
   test('an ended blocked-task wake hands the unchanged task to the owner', async () => {

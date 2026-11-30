@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { composeTaskMetaInstruction, composeWorkerSystemPrompt } from '../src/step-prompt.js';
+import {
+  composeTaskMetaInstruction,
+  composeWorkerSystemPrompt,
+  WORKER_PLAIN_WORDS,
+} from '../src/step-prompt.js';
 
 describe('composeTaskMetaInstruction', () => {
   it('instructs ordinary workers to set a title without category arguments or vocabulary', () => {
@@ -46,7 +50,8 @@ describe('the taskMeta switch of composeWorkerSystemPrompt', () => {
     expect(on).toContain('set_task_meta');
     expect(on).toContain('「占位标题」');
     const off = composeWorkerSystemPrompt('职责文本', undefined);
-    expect(off).toBe('职责文本');
+    expect(off).toContain('职责文本');
+    expect(off).not.toContain('set_task_meta');
   });
 
   it('taskMeta.meta passthrough: github vocabulary enters the injected text (F28)', () => {
@@ -72,8 +77,8 @@ describe('composeWorkerSystemPrompt project instructions (D74 P1)', () => {
   });
 
   it('adds nothing when the project has no instructions', () => {
-    expect(
-      composeWorkerSystemPrompt(undefined, undefined, { project: { name: 'cairn' } }),
-    ).toBeUndefined();
+    expect(composeWorkerSystemPrompt(undefined, undefined, { project: { name: 'cairn' } })).toBe(
+      WORKER_PLAIN_WORDS,
+    );
   });
 });

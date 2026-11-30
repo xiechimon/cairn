@@ -422,14 +422,15 @@ describe('summary input keeps events short and tool results useful', () => {
       })
       .run();
     const block = compactionStateBlock(db, { teamId: 'team-1', threadId: 'thread-1' });
-    expect(block).toContain('#106');
-    expect(block).toContain('#107');
+    expect(block).toContain('修好压缩');
+    expect(block).toContain('跑长测试');
     expect(block).toContain('发布');
-    expect(block).not.toContain('#200');
-    const summary = await foldSummary(null, ['用户：决定周五发布 #106'], async () => 'lossy');
+    expect(block).not.toContain('另一个项目的任务');
+    expect(block).not.toMatch(/#\d/);
+    const summary = await foldSummary(null, ['用户：决定周五发布修好压缩'], async () => 'lossy');
     const stored = appendCompactionState(summary, block);
-    expect(stored).toContain('#106');
-    expect(stored).toContain('#107');
+    expect(stored).toContain('修好压缩');
+    expect(stored).toContain('跑长测试');
     expect(stored).toContain('发布');
   });
 
