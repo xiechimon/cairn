@@ -146,6 +146,27 @@ describe('setUpStepWorkspace', () => {
     expect(result).toMatchObject({ ws, cwd: ws.cwd, headAtStart: 'a'.repeat(40) });
   });
 
+  it('a Coordinator turn without a reachable project keeps its own folder', async () => {
+    const root = testTempDir('step-workspace-fallback');
+    const fallbacks: string[] = [];
+    const result = await setup({
+      workspacesRoot: root,
+      repo,
+      workspace: ops(async () => {
+        throw new LocalRepoUnreachableError('/repo', 'not_found');
+      }),
+      allowRepoFallback: true,
+      onRepoFallback: (reason) => fallbacks.push(reason),
+    });
+    expect('error' in result).toBe(false);
+    if (!('error' in result)) {
+      expect(result.cwd).toBe(join(root, 'conv_1'));
+      expect(existsSync(result.cwd)).toBe(true);
+    }
+    expect(fallbacks).toHaveLength(1);
+    expect(fallbacks[0]).toContain('box');
+  });
+
   it('passes a verify clone failure through', async () => {
     const result = await setup({ attachmentVerify: true, evidenceDirectory: 'bad' });
     expect(result).toEqual({ error: 'Verify evidence directory unavailable or invalid' });

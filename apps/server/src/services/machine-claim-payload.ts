@@ -34,7 +34,7 @@ import {
   type build,
   type chiefThread,
   type machine,
-  type project,
+  project,
   type StepFallbackRow,
   step,
   type todo,
@@ -189,6 +189,7 @@ const DAEMON_QUICK_REPLIES_GUIDANCE = [
 
 export interface ChiefClaimPayloadInput {
   machineId: string;
+  origin: string;
   stepRow: typeof step.$inferSelect;
   threadRow: typeof chiefThread.$inferSelect;
   agentRow: RouteProfile;
@@ -294,6 +295,20 @@ export function buildChiefClaimPayload(
   });
   const locked = chiefTurnLocked(stepRow);
   const history = locked ? null : chiefHistoryFor(deps.db, threadRow, stepRow);
+  const channelProject =
+    locked || stepRow.scopeProjectId === null
+      ? undefined
+      : deps.db
+          .select()
+          .from(project)
+          .where(
+            and(
+              eq(project.id, stepRow.scopeProjectId),
+              eq(project.teamId, threadRow.teamId),
+              isNull(project.archivedAt),
+            ),
+          )
+          .get();
   const chiefMcp = input.hasMcpServers
     ? input.mcpServers
     : stepRow.mcpGrant !== null
@@ -342,6 +357,18 @@ export function buildChiefClaimPayload(
       trigger,
       ...(history !== null ? { history } : {}),
     },
+    ...(channelProject !== undefined
+      ? {
+          project: {
+            id: channelProject.id,
+            name: channelProject.name,
+            ...(channelProject.instructions !== null
+              ? { instructions: channelProject.instructions }
+              : {}),
+            repo: projectRepoRef(channelProject, input.origin),
+          },
+        }
+      : {}),
     remoteTools: [
       ...(mailTurn || backgroundSummary
         ? []

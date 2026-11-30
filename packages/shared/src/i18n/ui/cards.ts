@@ -54,10 +54,6 @@ export const UI_CARDS = {
     zh: '删除项目「{name}」：它的任务、构建、对话和定时会一起删除，正在运行的工作会被移除，删除后无法恢复。',
     en: 'Delete project "{name}": its tasks, builds, chats and schedules are deleted with it, running work is stopped, and this cannot be undone.',
   },
-  'card.favoriteModel.question': {
-    zh: '把「{model}」（{provider}）加进常用模型？加进后你在聊天里为任务点名模型时，Coordinator 就能用它；你可以在 设置 · 模型 里随时移除。',
-    en: 'Add "{model}" ({provider}) to favorite models? Once added, the Coordinator can use it when you name a model for a task in chat; you can remove it any time in Settings · Models.',
-  },
   'card.outbound.question': {
     zh: '对外发送：{subject}\n{call}\n\n只会按上面的内容发出，发出后无法收回。',
     en: 'Sending out: {subject}\n{call}\n\nOnly the content above is sent, and it cannot be recalled once sent.',

@@ -196,18 +196,18 @@ async function claim(w: World): Promise<ClaimedStep | null> {
 }
 
 describe('one path decides what a dispatched step runs on', () => {
-  test('easy work goes to Haiku, hard work to Opus, on the same rule row', async () => {
+  test('the rule model wins for easy and hard work alike', async () => {
     const w = await setupWorld();
     equipMachine(w, { claude: true, codex: true });
     const easy = await buildTodo(w, 'rename one label');
     expect(profileForStep(w.s.db, easy, 'build')).toMatchObject({
       provider: 'claude-code',
-      modelId: 'claude-haiku-5-5',
+      modelId: 'claude-sonnet-5-5',
     });
     const hard = await buildTodo(w, `difficulty:hard ${'migrate the queue '.repeat(10)}`);
     expect(profileForStep(w.s.db, hard, 'build')).toMatchObject({
       provider: 'claude-code',
-      modelId: 'claude-opus-5-5',
+      modelId: 'claude-sonnet-5-5',
     });
   });
 
@@ -231,12 +231,11 @@ describe('one path decides what a dispatched step runs on', () => {
     });
   });
 
-  test('quota exhausted on Codex: hard work routes to Opus and records the rejection', async () => {
+  test('quota exhausted on Claude: the rule model is rejected and Codex takes the work', async () => {
     const w = await setupWorld();
-    equipMachine(w, { claude: true, codex: true, weeklyUtilization: 0.1 });
-    equipCodexProvider(w, false);
+    equipMachine(w, { claude: true, codex: true, weeklyUtilization: 0.7 });
     const hard = await buildTodo(w, `difficulty:hard ${'migrate the queue '.repeat(10)}`);
-    expect(profileForStep(w.s.db, hard, 'build')).toMatchObject({ modelId: 'claude-opus-5-5' });
+    expect(profileForStep(w.s.db, hard, 'build')).toMatchObject({ modelId: 'gpt-6.1-sol' });
   });
 
   test('Claude quota at 70% weekly use moves standard work to Codex', async () => {
@@ -274,7 +273,7 @@ describe('the router agrees with what dispatch can execute', () => {
     equipSubscription(w);
     expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({
       provider: 'claude-code',
-      modelId: 'claude-haiku-5-5',
+      modelId: 'claude-sonnet-5-5',
     });
   });
 
@@ -290,7 +289,7 @@ describe('the router agrees with what dispatch can execute', () => {
     const checker = w.s.db.select().from(todoTable).where(eq(todoTable.id, todoRow.id)).get()!;
     expect(profileForStep(w.s.db, checker, 'build')).toMatchObject({
       provider: 'claude-code',
-      modelId: 'claude-opus-5-5',
+      modelId: 'claude-sonnet-5-5',
     });
   });
 
@@ -532,7 +531,7 @@ describe('the router respects where the step can actually run', () => {
     const hard = await buildTodo(w, `difficulty:hard ${'migrate the queue '.repeat(10)}`);
     expect(profileForStep(w.s.db, hard, 'build')).toMatchObject({
       provider: 'claude-code',
-      modelId: 'claude-opus-5-5',
+      modelId: 'claude-sonnet-5-5',
       machineId: w.machineId,
     });
   });
@@ -568,10 +567,10 @@ describe('the decision is recorded at claim and never changes in flight', () => 
     expect(row).toMatchObject({
       harness: 'claude-code',
       provider: 'claude-code',
-      modelId: 'claude-haiku-5-5',
+      modelId: 'claude-sonnet-5-5',
       difficulty: 'easy',
       machineId: w.machineId,
-      reason: 'easy: claude-code/claude-haiku-5-5 (tier easy)',
+      reason: 'claude-code/claude-sonnet-5-5',
     });
   });
 
@@ -710,7 +709,7 @@ describe('claim-time routes are reconsidered only while pending without continui
       machineId: w.machineId,
       difficulty: 'standard',
       reason:
-        're-routed: claude-sonnet-5-5 no longer runnable (quota); standard: openai-codex/gpt-6.1-sol (tier fallback)',
+        're-routed: claude-sonnet-5-5 no longer runnable (quota); openai-codex/gpt-6.1-sol (fallback)',
       rejected: expect.arrayContaining([
         { modelId: 'claude-sonnet-5-5', machineId: w.machineId, why: 'quota' },
       ]),

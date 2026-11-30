@@ -118,12 +118,6 @@ async function deliver(
     beforeCommit?.();
   };
   const pending = pendingWorkerQuestionIds(deps.db, buildId);
-  if (origin.origin === 'coordinator' && pending.length > 0) {
-    throw new HttpError(
-      409,
-      `thread #${row.seqNum} has a pending question (requestId ${pending.join(', ')}); answer it with answer_question`,
-    );
-  }
   const deadTurnEnded = origin.origin === 'user' ? endDeadBuildTurn(deps, buildId) : false;
   const running = hasClaimedStep(deps, buildId);
   if (!running && (pending.length > 0 || row.phase === 'needs_input')) {

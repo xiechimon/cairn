@@ -28,8 +28,8 @@ describe('slice 1 action registry', () => {
       ['web', 'coordinator'],
       ['web', 'coordinator'],
       ['coordinator'],
-      ['coordinator'],
     ]);
+    expect(SLICE1_ACTIONS.map((entry) => entry.id)).not.toContain('settings.favorite-model.add');
     expect(projectDeleteAction.standingGrant).toBe(false);
     expect(projectDeleteAction.class).toBe('confirm-once');
     expect(projectDeleteAction.inverse).toBeNull();

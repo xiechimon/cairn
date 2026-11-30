@@ -22,6 +22,7 @@ export interface CapabilityCandidate {
 export interface RouteWorkRequest {
   kind: StepKind;
   difficulty: Difficulty;
+  preferred?: { provider: string; modelId: string };
   inFlight?: { provider: string; modelId: string; machineId: string | null };
 }
 
@@ -131,11 +132,23 @@ export function routeWork(
     group.pool.push(candidate);
   }
 
-  const first = groups[0];
-  const desired = first === undefined ? null : { provider: first.provider, modelId: first.modelId };
+  const keyOf = (entry: { provider: string; modelId: string }) =>
+    `${entry.provider}\0${entry.modelId}`;
+  const preferredKey = request.preferred === undefined ? null : keyOf(request.preferred);
+  const ordered =
+    preferredKey === null
+      ? groups
+      : [
+          ...groups.filter((group) => keyOf(group) === preferredKey),
+          ...groups.filter((group) => keyOf(group) !== preferredKey),
+        ];
+  const first = ordered[0];
+  const desired =
+    request.preferred ??
+    (first === undefined ? null : { provider: first.provider, modelId: first.modelId });
   const rejected: RouteRejection[] = [];
 
-  for (const [groupIndex, group] of groups.entries()) {
+  for (const [groupIndex, group] of ordered.entries()) {
     if (isBannedModelId(group.modelId)) continue;
     const usable = group.pool
       .filter((candidate) => {
@@ -147,15 +160,20 @@ export function routeWork(
       .sort((a, b) => (a.weeklyUsedPercent ?? 0) - (b.weeklyUsedPercent ?? 0));
     const best = usable[0];
     if (best !== undefined) {
-      const fellBack = groupIndex > 0;
+      const fellBack = preferredKey === null ? groupIndex > 0 : keyOf(group) !== preferredKey;
       return {
         chosen: choiceOf(best),
         desired,
         fellBack,
         difficulty,
-        reason: fellBack
-          ? `${difficulty}: ${best.provider}/${best.modelId} (tier fallback)`
-          : `${difficulty}: ${best.provider}/${best.modelId} (tier ${difficulty})`,
+        reason:
+          preferredKey === null
+            ? fellBack
+              ? `${difficulty}: ${best.provider}/${best.modelId} (tier fallback)`
+              : `${difficulty}: ${best.provider}/${best.modelId} (tier ${difficulty})`
+            : fellBack
+              ? `${best.provider}/${best.modelId} (fallback)`
+              : `${best.provider}/${best.modelId}`,
         rejected,
       };
     }
@@ -166,7 +184,8 @@ export function routeWork(
     desired,
     fellBack: false,
     difficulty,
-    reason: `${difficulty}: no available candidate`,
+    reason:
+      preferredKey === null ? `${difficulty}: no available candidate` : 'no available candidate',
     rejected,
   };
 }

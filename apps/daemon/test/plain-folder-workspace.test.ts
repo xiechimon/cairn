@@ -1009,6 +1009,29 @@ describe('plain-folder workspace + shadow repo + CoW lifecycle', () => {
     expect(existsSync(join(f4, 'b.txt'))).toBe(false);
   }, 30_000);
 
+  test('a Coordinator turn edits a plain folder in place with a checkpoint to undo', async () => {
+    const root = testTempDir('cairn-pf-chief-root-');
+    const folder = testTempDir('cairn-pf-chief-dir-');
+    writeFileSync(join(folder, 'README.md'), 'before\n');
+    const wsMgr = makeWorkspace();
+    const ws = await wsMgr.prepare({
+      projectId: 'p-chief',
+      conversationId: 'conv-chief',
+      cloneUrl: folder,
+      repoKind: 'local',
+      workspacesRoot: root,
+      credentials: null,
+      stepKind: 'chief',
+    });
+    expect(ws.plainFolder?.mode).toBe('in-place');
+    expect(ws.cwd).toBe(folder);
+    writeFileSync(join(folder, 'README.md'), 'after\n');
+    expect(readFileSync(join(folder, 'README.md'), 'utf8')).toBe('after\n');
+    await wsMgr.restoreCheckpoint(folder, ws.plainFolder!.baseCommit!);
+    expect(readFileSync(join(folder, 'README.md'), 'utf8')).toBe('before\n');
+    ws.release?.();
+  }, 30_000);
+
   test('marks huge non-build plan step readonly and clones attachment verify workspace from shadowRepo', async () => {
     const root = testTempDir('cairn-pf-rev5-root-');
     const hugeDir = testTempDir('cairn-pf-rev5-huge-');

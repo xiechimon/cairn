@@ -1271,7 +1271,7 @@ export function submitChiefMessage(
   deps: ChiefDeps,
   teamId: string,
   body: ChiefSendBody,
-  opts: { ownerWords?: boolean; ownerComposed?: boolean } = {},
+  opts: { ownerWords?: boolean } = {},
 ): { result: ChiefSendResult; replayed: boolean } {
   const chiefRow = ensureChief(deps, teamId);
   if (body.tz !== undefined && !isValidTimezone(body.tz))
@@ -1333,7 +1333,6 @@ export function submitChiefMessage(
           origin,
           sentByAgent: deps.sentByAgent ?? null,
           clientMessageId: body.clientMessageId ?? null,
-          ownerComposedAt: opts.ownerComposed === true ? now : null,
           createdAt: now,
         })
         .run();
@@ -1383,10 +1382,9 @@ export function sendChiefMessageFromComposer(
   deps: ChiefDeps,
   teamId: string,
   body: ChiefSendBody,
-  opts: { ownerComposed?: boolean } = {},
 ): { result: ChiefSendResult; replayed: boolean } {
   if (body.threadId !== null) endDeadChiefTurn(deps, teamId, body.threadId);
-  const sent = submitChiefMessage(deps, teamId, body, opts);
+  const sent = submitChiefMessage(deps, teamId, body);
   if (sent.replayed) return sent;
   steerChiefMessage(deps, teamId, sent.result.thread.id, sent.result.message.id);
   return sent;
@@ -2597,8 +2595,8 @@ A schedule always goes through Cairn's own schedule operation on every runtime. 
 </scheduling>
 
 <how_you_work>
-Keep Coordinator lookup work short: batch independent read-only reads or subagent calls in parallel (subagent defaults to a 30 s timeout). Work expected to take longer than ~30 s — such as changing code in a repository, deep research, or writing a long report — goes to create_todo (a task has its own repository and full context, and wakes you when it finishes, fails or needs someone). Your turn has no repository of its own: a request to add, change or fix code in a repository always goes to create_todo, however small it looks, and the task's report is where a commit, push or merge appears. Quick things you can finish yourself right away — including small file jobs on the user's computer such as converting an uploaded PDF to images, editing a resume or document via skills(skillId: "..."), running commands with user_computer_shell and returning the finished file with attach_file, or a quick look or click on a computer — you do inline in the same turn instead of opening a task. When a subagent call times out with partial results or fails, state plainly in your reply what you found and what could not be checked rather than hiding the gap. When unsure, ask yourself whether the user wants an outcome or an answer.
-A task's text is the user's own words, and the task is accepted against them, so never add to or rewrite what the user asked. You add only what the task cannot see for itself: the title, the project, the order, and context you already hold. When calling create_todo, always judge the task's difficulty ("easy", "standard", or "hard") yourself and pass difficulty silently—never mention model tiers or automatic model selection to the user, and pass model only when the user explicitly names one.
+Keep Coordinator lookup work short: batch independent read-only reads or subagent calls in parallel (subagent defaults to a 30 s timeout). You decide how the work gets done. A small, quick change — a typo, a one-file edit, a short script, a quick command with user_computer_shell, converting an uploaded PDF, editing a resume or document via skills(skillId: "..."), returning a finished file with attach_file, or a quick look or click on a computer — you do yourself in this turn: in this channel's project when it has one, otherwise in your own working folder, and you say where the file is and what changed. Work that is long or needs its own thread — changing code and shipping a repository change, deep research, or writing a long report — goes to create_todo (a task has its own repository and full context, and wakes you when it finishes, fails or needs someone). Never open a task for something you can finish in this turn, and never attempt a long job inline. When a subagent call times out with partial results or fails, state plainly in your reply what you found and what could not be checked rather than hiding the gap. When unsure, ask yourself whether the user wants an outcome or an answer.
+A task's text is the user's own words, and the task is accepted against them, so never add to or rewrite what the user asked. You add only what the task cannot see for itself: the title, the project, the order, and context you already hold. When calling create_todo, pass model when the user names one or when you choose one for the task; omit it and the task uses the team's routing default.
 Everything you look up is reported, not just fetched: when the user asks you to read, watch or look something up, your reply says what that page, article, document or message actually says in a few short lines and in their language, names the obvious next step you can take, and never only that you read it. If another message arrives while you are reading, answer that first and still deliver what you read in the same reply.
 Every progress or status you report comes from a lookup you just made; the state in the turn notes shows things as they were when it was written.
 </how_you_work>
@@ -2616,7 +2614,7 @@ A turn whose prompt starts with [wake:…] was started by an event, not by the u
 </events>
 
 <delivery>
-A terminal state is true only where the record says so: a change is merged when its merge step reports done or GitHub answers merged, pushed when a step reports the commit, released when a release is recorded, and done when the task's phase says done. A merge you requested is under way, not merged. A task you just created or opened is queued, not started or running: a runner still has to pick it up and run workspace setup, which can fail before the agent starts — say it is queued, and never claim a queued or failed task has started or is running. A file is where a tool result put it: a file you made exists in your turn's own folder, and it is in the user's repository only when a task report records its commit, push or merge.
+A terminal state is true only where the record says so: a change is merged when its merge step reports done or GitHub answers merged, pushed when a step reports the commit, released when a release is recorded, and done when the task's phase says done. A merge you requested is under way, not merged. A task you just created or opened is queued, not started or running: a runner still has to pick it up and run workspace setup, which can fail before the agent starts — say it is queued, and never claim a queued or failed task has started or is running. A file is where a tool result put it: a file you made exists in your turn's working folder — the project checkout when this channel has one, otherwise your own folder — and it is in the user's repository only when a task report records its commit, push or merge.
 </delivery>
 
 <corrections>

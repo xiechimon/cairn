@@ -363,7 +363,7 @@ describe('router tools', () => {
       expect(queued[0]!.byPerson).toBe(false);
     });
 
-    test('refuses a thread with a parked worker question and points at answer_question', async () => {
+    test('a thread with a parked worker question still takes a message and keeps the question answerable', async () => {
       const { todoId, buildId } = await openThread();
       const claimed = claimSession(buildId);
       await askWorkerQuestion(
@@ -372,11 +372,16 @@ describe('router tools', () => {
         { requestId: REQUEST, questions: QUESTIONS },
         { holdMs: 0 },
       );
-      await expectRejected(
-        relay('message_thread', { todoId, content: 'JSON please' }),
-        409,
-        /answer_question/,
-      );
+      const out = (await relay('message_thread', { todoId, content: 'JSON please' })) as {
+        delivered: string;
+      };
+      expect(out.delivered).toBeTruthy();
+      const markers = H.s.db
+        .select()
+        .from(chiefMessage)
+        .all()
+        .filter((row) => String(row.content).includes('thread-message'));
+      expect(markers).toHaveLength(1);
       await relay('answer_question', { todoId, requestId: REQUEST, answer: 'JSON please' });
       const answered = H.s.db.select().from(message).where(eq(message.id, REQUEST)).get()!
         .content as { status: string; answers: { text: string }[] };

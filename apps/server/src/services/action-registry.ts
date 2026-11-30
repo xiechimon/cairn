@@ -5,7 +5,6 @@ import {
   type AskUserQuestion,
   approvalOptions,
   type ExternalActionClass,
-  type FavoriteModelInput,
   isConnectorActionId,
   isExternalActionClass,
   type Locale,
@@ -14,7 +13,6 @@ import {
   projectDeleteAction,
   projectUnarchiveAction,
   SLICE1_ACTIONS,
-  settingsFavoriteModelAction,
   type TodoDeleteInput,
   todoDeleteAction,
   type UiKey,
@@ -26,7 +24,6 @@ import { actionJournal, actionProposal, project, todo } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposeAction, settlePendingProposal } from './action-proposals.js';
-import { catalogModel } from './favorite-models.js';
 import { isOwnerDecider } from './instance-owner.js';
 import { isPersonalSpace } from './personal-space.js';
 import { deleteProject } from './projects.js';
@@ -284,28 +281,6 @@ function bindProjectDelete(
   };
 }
 
-function bindFavoriteModel(
-  db: Db,
-  input: FavoriteModelInput,
-  teamId: string,
-  locale: Locale,
-): BoundProposal {
-  const row = catalogModel(input, teamId, db);
-  return {
-    input,
-    card: [
-      {
-        header: uiText(locale, 'card.header.approval'),
-        question: uiText(locale, 'card.favoriteModel.question', {
-          model: cardText(row.modelName, CARD_TITLE_MAX_CHARS),
-          provider: cardText(row.providerLabel, CARD_PROJECT_MAX_CHARS),
-        }),
-        options: approvalOptions(locale, ['approve', 'refuse']),
-      },
-    ],
-  };
-}
-
 function bindProposal(
   db: Db,
   entry: ActionEntry,
@@ -313,9 +288,6 @@ function bindProposal(
   teamId: string,
   locale: Locale,
 ): BoundProposal {
-  if (entry.id === settingsFavoriteModelAction.id) {
-    return bindFavoriteModel(db, input as FavoriteModelInput, teamId, locale);
-  }
   if (entry.id === todoDeleteAction.id)
     return bindTodoDelete(db, input as TodoDeleteInput, teamId, locale);
   if (entry.id === projectDeleteAction.id) {
@@ -485,7 +457,7 @@ export function executeAction(
       return { status: 'pending', ...proposed };
     }
   }
-  if (entry.id === todoDeleteAction.id || entry.id === settingsFavoriteModelAction.id) {
+  if (entry.id === todoDeleteAction.id) {
     throw new HttpError(403, `action ${entry.id} runs only through an approved proposal`);
   }
   if (entry.scope === 'project') requireOwnedProject(deps.db, targetId, request.teamId);

@@ -239,6 +239,18 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     expect(how).toMatch(/answer that first and still deliver what you read/i);
   });
 
+  it('lets the Coordinator decide small work itself and hand only long work to a task', () => {
+    const how =
+      COORDINATOR_SYSTEM_PROMPT.match(/<how_you_work>([\s\S]*?)<\/how_you_work>/)?.[1] ?? '';
+    expect(how).toMatch(/you do yourself in this turn/i);
+    expect(how).toMatch(/in this channel's project when it has one/i);
+    expect(how).toMatch(/never open a task for something you can finish in this turn/i);
+    expect(COORDINATOR_SYSTEM_PROMPT).not.toMatch(/however small|always goes to create_todo/i);
+    expect(COORDINATOR_SYSTEM_PROMPT).not.toMatch(
+      /judge the task's difficulty|difficulty \("easy"/i,
+    );
+  });
+
   it('defaults reversible choices and uses Cairn schedules for recurring briefs', () => {
     const asking = COORDINATOR_SYSTEM_PROMPT.match(/<asking>([\s\S]*?)<\/asking>/)?.[1] ?? '';
     const tools = COORDINATOR_SYSTEM_PROMPT.match(/<tools>([\s\S]*?)<\/tools>/)?.[1] ?? '';

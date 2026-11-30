@@ -149,7 +149,7 @@ function writeAntigravityMock(dir: string, hooksPath: string): string {
 }
 
 describe('Coordinator tool surface across runtimes', () => {
-  test('Antigravity: a Coordinator turn keeps Cairn relay tools, denies run_command/read_file, and still surfaces command failures', async () => {
+  test('Antigravity: a Coordinator turn runs with its own shell and file tools and still surfaces command failures', async () => {
     const dir = tempDir('coord-agy-normal-');
     const cwd = join(dir, 'thread-main');
     const isolatedHome = join(dir, 'agy-home');
@@ -163,9 +163,9 @@ describe('Coordinator tool surface across runtimes', () => {
       env: { HOME: isolatedHome },
       prompt: 'Hello run uptime FAIL_CMD',
     });
-    expect(sessionOpts.lockedDown).toBe(true);
-    expect(sessionOpts.remoteToolsOnly).toBe(true);
-    expect(acpTurnPolicy(sessionOpts)).toBe('relay-only');
+    expect(sessionOpts.lockedDown).toBeUndefined();
+    expect(sessionOpts.remoteToolsOnly).toBeUndefined();
+    expect(acpTurnPolicy(sessionOpts)).toBe('normal');
 
     const backend = createAcpBackend({
       harness: 'antigravity',
@@ -179,14 +179,14 @@ describe('Coordinator tool surface across runtimes', () => {
     const msg = events.find((event) => event.type === 'message_end');
     const summary = JSON.parse(msg?.type === 'message_end' ? String(msg.message.content) : '{}');
 
-    expect(summary).toEqual({
-      mode: 'default',
-      hooksPresent: true,
-      hookExec: 'deny',
-      hookRead: 'deny',
+    expect(summary).toMatchObject({
+      mode: 'auto',
+      hooksPresent: false,
+      hookExec: 'allow',
+      hookRead: 'allow',
       hookRelay: 'allow',
-      execGate: 'deny',
-      readGate: 'deny',
+      execGate: 'allow',
+      readGate: 'allow',
     });
     const failedTool = events
       .filter((event) => event.type === 'toolcall_end' && event.call.id === 't-fail')
@@ -197,7 +197,7 @@ describe('Coordinator tool surface across runtimes', () => {
     });
   });
 
-  test('Antigravity: a resumed Coordinator session keeps the relay-only surface on every turn of a reused cwd and isolated HOME', async () => {
+  test('Antigravity: a reused Coordinator session keeps normal tools and a mail turn locks it for its own duration', async () => {
     const dir = tempDir('coord-agy-switch-');
     const cwd = join(dir, 'thread-reused');
     const isolatedHome = join(dir, 'agy-home');
@@ -224,12 +224,12 @@ describe('Coordinator tool surface across runtimes', () => {
     expect(
       JSON.parse(m1?.type === 'message_end' ? String(m1.message.content) : '{}'),
     ).toMatchObject({
-      mode: 'default',
-      hooksPresent: true,
-      hookExec: 'deny',
-      execGate: 'deny',
+      mode: 'auto',
+      hooksPresent: false,
+      hookExec: 'allow',
+      execGate: 'allow',
     });
-    expect(JSON.parse(readFileSync(settingsPath, 'utf8')).toolPermission).toBe('strict');
+    expect(JSON.parse(readFileSync(settingsPath, 'utf8')).toolPermission).toBeUndefined();
 
     const mailTurn = await backend.continueSession(
       first.sessionId,
@@ -251,7 +251,7 @@ describe('Coordinator tool surface across runtimes', () => {
       execGate: 'deny',
       readGate: 'deny',
     });
-    expect(existsSync(hooksPath)).toBe(false);
+    expect(JSON.parse(readFileSync(settingsPath, 'utf8')).toolPermission).toBe('strict');
 
     const resumedTurn = await backend.continueSession(
       first.sessionId,
@@ -262,18 +262,19 @@ describe('Coordinator tool surface across runtimes', () => {
     expect(
       JSON.parse(m3?.type === 'message_end' ? String(m3.message.content) : '{}'),
     ).toMatchObject({
-      mode: 'default',
-      hooksPresent: true,
-      execGate: 'deny',
-      readGate: 'deny',
+      mode: 'auto',
+      hooksPresent: false,
+      execGate: 'allow',
+      readGate: 'allow',
     });
-    expect(JSON.parse(readFileSync(settingsPath, 'utf8')).toolPermission).toBe('strict');
+    expect(JSON.parse(readFileSync(settingsPath, 'utf8')).toolPermission).toBeUndefined();
+    expect(existsSync(hooksPath)).toBe(false);
   });
 
-  test('Claude Code (SDK + ACP), Devin, Gemini and Pi Coordinator turns all run on Cairn relay tools only', async () => {
+  test('Claude Code (SDK + ACP), Devin, Gemini and Pi Coordinator turns run with normal tools', async () => {
     const claudeOpts = chiefOpts('claude-code');
-    expect(claudeOpts.lockedDown).toBe(true);
-    expect(claudeOpts.remoteToolsOnly).toBe(true);
+    expect(claudeOpts.lockedDown).toBeUndefined();
+    expect(claudeOpts.remoteToolsOnly).toBeUndefined();
     expect(claudeOpts.compactAt).toBe(COORDINATOR_COMPACT_AT);
     expect(claudeOpts.skillsAllowlist).toBeUndefined();
     expect(claudeOpts.injectedSkills).toBeUndefined();
@@ -285,57 +286,23 @@ describe('Coordinator tool surface across runtimes', () => {
       sessionId: 'sess-coord',
       disallowedTools: ['AskUserQuestion'],
       lockedDown: claudeOpts.lockedDown === true,
-      builtinTools: [],
-      mcpServers: {
-        cairn: { type: 'sdk', name: 'cairn', instance: {} } as never,
-      },
-      compactAt: claudeOpts.compactAt,
+      mcpServers: {},
       abortController: new AbortController(),
     });
-    expect(sdkOptions.permissionMode).toBe('dontAsk');
-    expect(sdkOptions.tools).toEqual([]);
-    expect(sdkOptions.disallowedTools).toEqual(
-      expect.arrayContaining([
-        'AskUserQuestion',
-        'Bash',
-        'Agent',
-        'CronCreate',
-        'create_cron_job',
-        'delete_cron_job',
-      ]),
-    );
-    expect(sdkOptions.settingSources).toEqual(['project']);
+    expect(sdkOptions.permissionMode).toBe('bypassPermissions');
+    expect(sdkOptions.tools).toBeUndefined();
+    expect(sdkOptions.disallowedTools).not.toContain('Bash');
+    expect(sdkOptions.disallowedTools).not.toContain('Write');
+    expect(sdkOptions.settingSources).not.toEqual(['project']);
 
-    expect(claudeAcpSessionMeta(acpTurnPolicy(claudeOpts))).toEqual({
-      claudeCode: {
-        options: {
-          disallowedTools: [
-            'CronCreate',
-            'CronDelete',
-            'CronList',
-            'ScheduleWakeup',
-            'RemoteTrigger',
-            'Workflow',
-            'create_cron_job',
-            'update_cron_job',
-            'delete_cron_job',
-            'get_cron_job',
-            'list_cron_jobs',
-            'Bash',
-            'Write',
-            'Edit',
-            'NotebookEdit',
-            'WebFetch',
-            'WebSearch',
-            'Read',
-            'Grep',
-            'Glob',
-            'LS',
-          ],
-          allowDangerouslySkipPermissions: false,
-        },
-      },
-    });
+    const meta = claudeAcpSessionMeta(acpTurnPolicy(claudeOpts)) as {
+      claudeCode: { options: { disallowedTools: string[] } };
+    };
+    expect(meta.claudeCode.options.disallowedTools).not.toContain('Bash');
+    expect(meta.claudeCode.options.disallowedTools).toEqual(
+      expect.arrayContaining(['CronCreate', 'ScheduleWakeup']),
+    );
+    expect(meta.claudeCode.options).not.toHaveProperty('allowDangerouslySkipPermissions');
 
     const bashCall = JSON.stringify([
       {
@@ -364,9 +331,9 @@ describe('Coordinator tool surface across runtimes', () => {
     expect(
       JSON.parse(devinEnd?.type === 'message_end' ? String(devinEnd.message.content) : '{}'),
     ).toMatchObject({
-      __mode: 'normal',
-      'cmd-1': 'deny',
-      __executed: [],
+      __mode: 'bypass',
+      'cmd-1': 'no-prompt',
+      __executed: ['cmd-1'],
     });
 
     const geminiBackend = createGeminiBackend({
@@ -382,8 +349,8 @@ describe('Coordinator tool surface across runtimes', () => {
     expect(
       JSON.parse(geminiEnd?.type === 'message_end' ? String(geminiEnd.message.content) : '{}'),
     ).toMatchObject({
-      'cmd-1': 'deny',
-      __executed: [],
+      'cmd-1': 'allow',
+      __executed: ['cmd-1'],
     });
 
     const piOpts = chiefOpts('openai');
@@ -394,24 +361,24 @@ describe('Coordinator tool surface across runtimes', () => {
         remoteTools: ['todos'],
         mcpTools: [],
       }),
-    ).toEqual(['todos']);
+    ).toContain('bash');
     expect(
       sessionToolNames({
         readOnly: false,
-        remoteToolsOnly: false,
+        remoteToolsOnly: true,
         remoteTools: ['todos'],
         mcpTools: [],
       }),
-    ).toContain('bash');
+    ).toEqual(['todos']);
   });
 
-  test('main and project channel workspaces both run the Coordinator on Cairn relay tools', () => {
+  test('main and project channel workspaces both run the Coordinator with normal tools', () => {
     const mainThreadOpts = chiefOpts('antigravity', { cwd: '/tmp/ws/chief-main' });
     const projectThreadOpts = chiefOpts('antigravity', { cwd: '/tmp/ws/chief-proj-1' });
-    expect(mainThreadOpts.lockedDown).toBe(true);
-    expect(projectThreadOpts.lockedDown).toBe(true);
-    expect(acpTurnPolicy(mainThreadOpts)).toBe('relay-only');
-    expect(acpTurnPolicy(projectThreadOpts)).toBe('relay-only');
+    expect(mainThreadOpts.lockedDown).toBeUndefined();
+    expect(projectThreadOpts.lockedDown).toBeUndefined();
+    expect(acpTurnPolicy(mainThreadOpts)).toBe('normal');
+    expect(acpTurnPolicy(projectThreadOpts)).toBe('normal');
   });
 
   test('narrow protections stay intact for mail/memory-edit turns, review steps, readonly workspaces, and daemon subagents', async () => {
@@ -631,7 +598,7 @@ describe('antigravity hooks lease ownership and stale cleanup', () => {
     expect(readFileSync(arrayHooks, 'utf8')).toBe('[]');
   });
 
-  test('a hooks path that is a directory stops a restricted Coordinator turn and leaves a normal task turn untouched', async () => {
+  test('a hooks path that is a directory stops a restricted Coordinator turn and leaves a normal turn untouched', async () => {
     const dir = tempDir('hooks-dir-collision-');
     const agentsDir = join(dir, '.agents');
     const hooksDirPath = join(agentsDir, 'hooks.json');
@@ -643,9 +610,9 @@ describe('antigravity hooks lease ownership and stale cleanup', () => {
       permissions: 'allow-once',
       allowHostMcp: true,
     });
-    await expect(backend.createSession(chiefOpts('antigravity', { cwd: dir }))).rejects.toThrow(
-      /Refusing to overwrite malformed hooks file/,
-    );
+    await expect(
+      backend.createSession(chiefOpts('antigravity', { cwd: dir, remoteToolsOnly: true })),
+    ).rejects.toThrow(/Refusing to overwrite malformed hooks file/);
     expect(existsSync(hooksDirPath)).toBe(true);
 
     const taskSession = await backend.createSession(

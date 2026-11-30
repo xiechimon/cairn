@@ -4,6 +4,7 @@ import {
   antigravitySubscription,
   machine,
   routingRule,
+  teamTopModels,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { createProvider, getModelSources } from '../src/services/providers.js';
@@ -85,9 +86,10 @@ function antigravityHost(enabledAt: number | null) {
 }
 
 describe('the Coordinator picks a task model from the configured models', () => {
-  test('a named Mac mini runs a qualified subscription model only once it is a frequent model', async () => {
+  test('a named Mac mini subscription model is used without being a frequent model', async () => {
     const machineId = antigravityHost(Date.now());
     frequent({ provider: 'devin', modelId: 'swe-2-1-medium' });
+    const favoritesBefore = H.s.db.select().from(teamTopModels).all();
     const catalog = (await relay('models', {})) as {
       provider: string;
       modelId: string;
@@ -106,20 +108,8 @@ describe('the Coordinator picks a task model from the configured models', () => 
       catalog.find((row) => row.provider === 'antigravity' && row.modelId === 'host-model')
         ?.frequent,
     ).toBeUndefined();
-    await expect(
-      relay('create_todo', {
-        ...ownerTodo('在 Mac mini 上用 Host model 整理文档'),
-        machine: machineId,
-        model: 'antigravity/host-model',
-      }),
-    ).rejects.toThrow(/not in 常用模型/);
-    expect(H.s.db.select().from(todoTable).all()).toEqual([]);
-    frequent(
-      { provider: 'devin', modelId: 'swe-2-1-medium' },
-      { provider: 'antigravity', modelId: 'host-model' },
-    );
     const created = (await relay('create_todo', {
-      ...ownerTodo('再在 Mac mini 上用 Host model 整理文档'),
+      ...ownerTodo('在 Mac mini 上用 Host model 整理文档'),
       machine: machineId,
       model: 'antigravity/host-model',
     })) as { id: string; phase: string };
@@ -130,6 +120,7 @@ describe('the Coordinator picks a task model from the configured models', () => 
       thinkingLevel: null,
     });
     expect(todoRow(created.id).routeOverride).toEqual({ machineId });
+    expect(H.s.db.select().from(teamTopModels).all()).toEqual(favoritesBefore);
   });
 
   test('a host Antigravity account retains configured models after runner logout', async () => {
