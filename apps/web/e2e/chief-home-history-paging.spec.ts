@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, type Row, THREAD } from './chief-home-mock';
 import { evidenceShot } from './evidence';
+import { expectDraft } from './plain-field';
 
 const historyOf = (total: number): Row[] =>
   Array.from({ length: total }, (_, i) => ({
@@ -190,6 +191,6 @@ test('typing in the composer does not re-render the conversation rows', async ({
   const { rows } = await rowProps();
   expect(rows).toBeGreaterThan(5);
   await page.getByTestId('home-c').getByTestId('chief-composer-input').pressSequentially('hello');
-  await expect(page.getByTestId('home-c').getByTestId('chief-composer-input')).toHaveValue('hello');
+  await expectDraft(page.getByTestId('home-c').getByTestId('chief-composer-input')).toBe('hello');
   expect(await rowProps()).toEqual({ rows, rerendered: 0 });
 });

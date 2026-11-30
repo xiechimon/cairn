@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { mockLive, PROJECT, TASK, taskEntry, THREAD } from './chief-home-mock.js';
+import { draftOf } from './plain-field.js';
 import { measureScriptThroughput, REFERENCE_OPS_PER_MS, scaledBudgetMs } from './vitals-budget.js';
 
 test.afterEach(async ({ page }) => {
@@ -171,10 +172,12 @@ async function measureTypingLongTasks(
     w.__c36Observer = observer;
   });
 
-  let typed = await input.inputValue();
+  const isInput = await input.evaluate((el) => el instanceof HTMLInputElement);
+  const read = () => (isInput ? input.inputValue() : draftOf(input));
+  let typed = await read();
   for (const character of text) {
     await page.keyboard.type(character);
-    await expect(input).toHaveValue(`${typed}${character}`);
+    await expect.poll(read).toBe(`${typed}${character}`);
     await page.evaluate(
       () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
     );
@@ -526,7 +529,7 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
       sidePanel.getByTestId('side-chat-action').getByRole('button', { name: '批准计划' }),
       'C35: thread action pending state must paint within 200ms',
     ).toBeDisabled({ timeout: 200 });
-    const threadInput = sidePanel.locator('[data-testid="composer-card"] textarea');
+    const threadInput = sidePanel.locator('[data-testid="composer-card"] [data-compose-target]');
     await threadInput.click();
     await page.keyboard.type('Reply INP', { delay: 20 });
     await threadInput.press('Enter');

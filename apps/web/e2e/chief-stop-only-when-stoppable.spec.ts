@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, type Row, THREAD } from './chief-home-mock.js';
+import { expectDraft } from './plain-field';
 
 const QUEUED = {
   position: 1,
@@ -61,7 +62,7 @@ for (const [name, thread] of [
     await expect(page.getByText('上一轮回复。')).toBeVisible();
     await expect(page.getByTestId('chief-composer-stop')).toHaveCount(0);
     await expect(page.getByTestId('chief-composer-input')).toHaveAttribute(
-      'placeholder',
+      'aria-placeholder',
       '尚未开始，新消息会排在后面',
     );
     await pressEscape(page);
@@ -83,7 +84,7 @@ test('a queued message waiting for a computer keeps stop, and Esc stops it witho
   await expect(page.getByTestId('chief-composer-stop')).toBeVisible();
   await pressEscape(page);
   await expect.poll(() => stops).toEqual([`${STOP} {"messageId":"q1"}`]);
-  await expect(page.getByTestId('chief-composer-input')).toHaveValue('');
+  await expectDraft(page.getByTestId('chief-composer-input')).toBe('');
 });
 
 for (const waitingRerun of ['ready', 'held'] as const) {
@@ -142,7 +143,7 @@ test('stop on a queued message whose turn already ended stays quiet and keeps th
   await expect.poll(() => stops.length).toBe(1);
   await page.waitForTimeout(500);
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
-  await expect(page.getByTestId('chief-composer-input')).toHaveValue('');
+  await expectDraft(page.getByTestId('chief-composer-input')).toBe('');
 });
 
 for (const [name, thread] of [

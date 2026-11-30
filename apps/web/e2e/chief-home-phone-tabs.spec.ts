@@ -1,10 +1,11 @@
 import { expect, type Page, test } from '@playwright/test';
+import { expectDraft } from './plain-field';
 
 const HOME = '/app?scenario=home-c';
 
 const tabs = (page: Page) => page.getByRole('navigation', { name: '对话、任务和成果' });
 const panel = (page: Page) => page.getByRole('complementary', { name: '任务' });
-const composer = (page: Page) => page.locator('.chief-composer textarea');
+const composer = (page: Page) => page.locator('.chief-composer [data-compose-target]');
 
 test.describe('at phone width', () => {
   test.use({ viewport: { width: 390, height: 844 } });
@@ -79,7 +80,7 @@ test.describe('at phone width', () => {
     await panel(page).getByTestId('tasks-add-input').fill('Check the relay probe');
     await panel(page).getByTestId('tasks-add-input').press('Enter');
     await expect(panel(page)).toHaveCount(0);
-    await expect(composer(page)).toHaveValue('Check the relay probe');
+    await expectDraft(composer(page)).toBe('Check the relay probe');
     await expect(composer(page)).toBeInViewport();
   });
 
@@ -93,7 +94,7 @@ test.describe('at phone width', () => {
     await input.fill('Check the relay probe');
     await input.press('Enter');
     await expect(panel(page)).toHaveCount(0);
-    await expect(composer(page)).toHaveValue('Check the relay probe');
+    await expectDraft(composer(page)).toBe('Check the relay probe');
   });
 
   test('drawer project rows keep their status in the description, not a second line', async ({ page }) => {

@@ -133,7 +133,7 @@ async function stubLiveDetail(page: Page) {
 async function geometry(page: Page) {
   return page.evaluate(() => {
     const cardEl = document.querySelector('.side-panel [data-testid="composer-card"]')!;
-    const ta = cardEl.querySelector('textarea')!.getBoundingClientRect();
+    const ta = cardEl.querySelector('[data-compose-target]')!.getBoundingClientRect();
     const send = cardEl.querySelector('.composer-send')!.getBoundingClientRect();
     const card = cardEl.getBoundingClientRect();
     const plus = document
@@ -154,8 +154,8 @@ test('CDS composer: one line at rest, like the main composer', async ({ page }) 
   await stubLiveDetail(page);
   await page.goto(`/app/todo/${CARD_ID}`);
   const card = page.locator('.side-panel [data-testid="composer-card"]');
-  await expect(card.locator('textarea')).toBeVisible();
-  await expect(card.locator('textarea')).toHaveAttribute('placeholder', /回复这个任务|开始后才能回复/);
+  await expect(card.locator('[data-compose-target]')).toBeVisible();
+  await expect(card.locator('[data-compose-target]')).toHaveAttribute('aria-placeholder', /回复这个任务|开始后才能回复/);
   const geom = await geometry(page);
   expect(Math.round(geom.cardHeight)).toBe(46);
   expect(geom).toMatchObject({
@@ -174,7 +174,7 @@ test('CDS composer: a multi-line draft grows the card and the text never runs un
   await stubLiveDetail(page);
   await page.goto(`/app/todo/${CARD_ID}`);
   const card = page.locator('.side-panel [data-testid="composer-card"]');
-  const input = card.locator('textarea');
+  const input = card.locator('[data-compose-target]');
   await expect(input).toBeVisible();
   await input.fill('line one\nline two\nline three');
   await expect.poll(async () => (await geometry(page)).cardHeight).toBeGreaterThan(44);
@@ -191,7 +191,7 @@ test('CDS composer: a wrapped paragraph grows the card at a narrow width', async
   await stubLiveDetail(page);
   await page.goto(`/app/todo/${CARD_ID}`);
   const card = page.locator('.side-panel [data-testid="composer-card"]');
-  const input = card.locator('textarea');
+  const input = card.locator('[data-compose-target]');
   await expect(input).toBeVisible();
   await input.fill('wrap '.repeat(80).trim());
   await expect.poll(async () => (await geometry(page)).cardHeight).toBeGreaterThan(44);

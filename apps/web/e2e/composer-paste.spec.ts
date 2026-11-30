@@ -1,5 +1,6 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { evidenceShot } from './evidence';
+import { caretOf, expectDraft, setCaret } from './plain-field';
 
 const TEAM_ID = 'team-1';
 const USER = { id: 'user-1', displayName: '我', avatarUrl: null };
@@ -108,7 +109,7 @@ async function pasteFiles(page: Page, selector: string, files: PastedFile[]) {
   await page.evaluate(
     ({ selector, files }) => {
       const ta = document.querySelector(selector);
-      if (!(ta instanceof HTMLTextAreaElement)) throw new Error(`no textarea: ${selector}`);
+      if (!(ta instanceof HTMLElement) || !ta.isContentEditable) throw new Error(`no composer: ${selector}`);
       const dt = new DataTransfer();
       for (const f of files) {
         const buf =
@@ -127,7 +128,7 @@ async function pasteTextOnly(page: Page, selector: string, text: string): Promis
   return page.evaluate(
     ({ selector, text }) => {
       const ta = document.querySelector(selector);
-      if (!(ta instanceof HTMLTextAreaElement)) throw new Error(`no textarea: ${selector}`);
+      if (!(ta instanceof HTMLElement) || !ta.isContentEditable) throw new Error(`no composer: ${selector}`);
       const dt = new DataTransfer();
       dt.setData('text/plain', text);
       const event = new ClipboardEvent('paste', {
@@ -139,18 +140,6 @@ async function pasteTextOnly(page: Page, selector: string, text: string): Promis
       return event.defaultPrevented;
     },
     { selector, text },
-  );
-}
-
-async function setCaret(page: Page, selector: string, caret: number) {
-  await page.evaluate(
-    ({ selector, caret }) => {
-      const ta = document.querySelector(selector);
-      if (!(ta instanceof HTMLTextAreaElement)) throw new Error(`no textarea: ${selector}`);
-      ta.focus();
-      ta.setSelectionRange(caret, caret);
-    },
-    { selector, caret },
   );
 }
 
@@ -239,7 +228,7 @@ async function stubDetailSurface(page: Page) {
   });
 }
 
-const COMPOSER = '[data-testid="composer-card"] textarea';
+const COMPOSER = '[data-testid="composer-card"] [data-compose-target]';
 const TOKEN_1 = '![pasted-image-1.png](attachment:team-1/att-1.png)';
 const TOKEN_2 = '![pasted-image-2.png](attachment:team-1/att-2.png)';
 
@@ -259,10 +248,10 @@ test('detail face: a mid-line image paste becomes a tile and leaves the text and
   const input = await bootDetail(page);
 
   await input.fill('hello world');
-  await setCaret(page, COMPOSER, 5);
+  await setCaret(input, 5);
   await pasteFiles(page, COMPOSER, [{ name: 'image.png', type: 'image/png' }]);
 
-  await expect(input).toHaveValue('hello world');
+  await expectDraft(input).toBe('hello world');
   await expect(page.getByTestId('composer-attachments').locator('[data-state="ready"]')).toHaveCount(1);
   // FM2/FM6: the generic clipboard blob got the synthesized per-draft name,
   // and exactly one grant + one upload hit the wire (no double-fire).
@@ -274,7 +263,7 @@ test('detail face: a mid-line image paste becomes a tile and leaves the text and
   });
   await expect.poll(() => uploads.uploads).toBe(1);
   await expect
-    .poll(() => input.evaluate((el) => (el as HTMLTextAreaElement).selectionStart))
+    .poll(() => caretOf(input))
     .toBe(5);
   await evidenceShot(page, 'paste-detail-caret-insert.png');
 });
@@ -288,7 +277,7 @@ test('detail face: one multi-image paste makes one tile per image', async ({ pag
     { name: 'image.png', type: 'image/png' },
   ]);
 
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await expect(page.getByTestId('composer-attachments').locator('[data-state="ready"]')).toHaveCount(2);
   await expect.poll(() => uploads.grants.length).toBe(2);
   // Same-draft numbering never collides (FM6).
@@ -305,12 +294,12 @@ test('detail face: a text-only paste is never preventDefaulted (FM7 zero change)
   const input = await bootDetail(page);
 
   await input.fill('draft stays');
-  await setCaret(page, COMPOSER, 5);
+  await setCaret(input, 5);
   const prevented = await pasteTextOnly(page, COMPOSER, 'plain text');
 
   expect(prevented).toBe(false);
   expect(uploads.grants).toEqual([]);
-  await expect(input).toHaveValue('draft stays');
+  await expectDraft(input).toBe('draft stays');
 });
 
 test('detail face: a non-whitelisted paste is rejected with a toast, grant never fires', async ({
@@ -328,7 +317,7 @@ test('detail face: a non-whitelisted paste is rejected with a toast, grant never
   await expect(toast).toContainText('evil.exe');
   expect(uploads.grants).toEqual([]);
   // FM12: the draft survives the rejection untouched.
-  await expect(input).toHaveValue('kept');
+  await expectDraft(input).toBe('kept');
   await evidenceShot(page, 'paste-detail-reject-toast.png');
 });
 
@@ -357,7 +346,7 @@ test('detail face: a non-image whitelist file (text/plain) is accepted under its
   await pasteFiles(page, COMPOSER, [{ name: 'notes.txt', type: 'text/plain' }]);
 
   // Real names are never renamed — only generic clipboard blobs are.
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await expect(page.getByTestId('composer-attachments').locator('[data-state="ready"]')).toHaveCount(1);
   await expect(page.getByTestId('composer-attachments').getByRole('img', { name: 'notes.txt' })).toBeVisible();
   await expect.poll(() => uploads.grants.length).toBe(1);
@@ -378,7 +367,7 @@ test('detail face: a 0-byte .txt and an .xlsx are accepted as tiles', async ({ p
     { name: 'sheet.xlsx', type: xlsxType, size: 12 },
   ]);
 
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await expect(page.getByTestId('composer-attachments').locator('[data-state="ready"]')).toHaveCount(2);
   await expect(page.getByTestId('composer-attachments').getByRole('img', { name: 'empty.txt' })).toBeVisible();
   await expect(page.getByTestId('composer-attachments').getByRole('img', { name: 'sheet.xlsx' })).toBeVisible();
@@ -396,8 +385,8 @@ test('detail face: a mixed file+text clipboard takes the files and drops the tex
   // The synthetic event carries both a file and plain text; the handler
   // must preventDefault (text dropped — files win per the ticket ruling).
   const prevented = await page.evaluate(() => {
-    const ta = document.querySelector('[data-testid="composer-card"] textarea');
-    if (!(ta instanceof HTMLTextAreaElement)) throw new Error('no composer');
+    const ta = document.querySelector('[data-testid="composer-card"] [data-compose-target]');
+    if (!(ta instanceof HTMLElement) || !ta.isContentEditable) throw new Error('no composer');
     const dt = new DataTransfer();
     dt.setData('text/plain', 'copied caption');
     dt.items.add(new File([new Uint8Array([1, 2, 3])], 'image.png', { type: 'image/png' }));
@@ -411,7 +400,7 @@ test('detail face: a mixed file+text clipboard takes the files and drops the tex
   });
 
   expect(prevented).toBe(true);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await expect(page.getByTestId('composer-attachments').locator('[data-state="ready"]')).toHaveCount(1);
   await expect.poll(() => uploads.grants.length).toBe(1);
 });
@@ -428,14 +417,14 @@ test('detail face: a failed upload toasts and the draft survives untouched', asy
   const input = page.locator(COMPOSER);
   await expect(input).toBeVisible();
   await input.fill('words that must survive');
-  await setCaret(page, COMPOSER, 5);
+  await setCaret(input, 5);
   await pasteFiles(page, COMPOSER, [{ name: 'image.png', type: 'image/png' }]);
 
   const toast = page.locator('[data-sonner-toast]');
   await expect(toast).toBeVisible();
   await expect(toast).toContainText('附件上传失败');
   // FM12: not one character lost, not a newline inserted.
-  await expect(input).toHaveValue('words that must survive');
+  await expectDraft(input).toBe('words that must survive');
 });
 
 test('detail face: Enter during the upload waits until it lands and then sends the token', async ({
@@ -458,12 +447,12 @@ test('detail face: Enter during the upload waits until it lands and then sends t
   const input = page.locator(COMPOSER);
   await expect(input).toBeVisible();
   await input.fill('look at this');
-  await setCaret(page, COMPOSER, 12);
+  await setCaret(input, 12);
   await pasteFiles(page, COMPOSER, [{ name: 'image.png', type: 'image/png' }]);
 
   await input.press('Enter');
   expect(steers).toBe(0);
-  await expect(input).toHaveValue('look at this');
+  await expectDraft(input).toBe('look at this');
 
   await expect.poll(() => deferred.held.length).toBe(1);
   await deferred.releaseAll();
@@ -472,7 +461,7 @@ test('detail face: Enter during the upload waits until it lands and then sends t
   await expect.poll(() => steers).toBe(1);
   expect(lastContent).toBe(`${TOKEN_1}\nlook at this`);
   await expect(page.getByTestId('composer-attachments').locator('[data-state="ready"]')).toHaveCount(0);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await evidenceShot(page, 'paste-detail-send-after-upload.png');
 });
 
@@ -526,7 +515,7 @@ test('detail face probe: a real Cmd/Ctrl+V clipboard image paste rides the same 
   });
   test.skip(!fired, 'real keyboard paste unavailable on this platform — synthetic route covers it');
 
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await expect(page.getByTestId('composer-attachments').locator('[data-state="ready"]')).toHaveCount(1);
   expect(uploads.grants[0]?.fileName).toBe('pasted-image-1.png');
   await evidenceShot(page, 'paste-detail-real-keyboard.png');

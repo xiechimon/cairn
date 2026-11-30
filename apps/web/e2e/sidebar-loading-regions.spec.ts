@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, THREAD } from './chief-home-mock';
+import { expectDraft } from './plain-field';
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -117,7 +118,7 @@ test('home: the composer stays usable while loading and send is disabled', async
   await expect(composer).toBeVisible();
   await composer.getByRole('textbox').fill('draft typed while loading');
   await composer.getByRole('textbox').press('Enter');
-  await expect(composer.getByRole('textbox')).toHaveValue('draft typed while loading');
+  await expectDraft(composer.getByRole('textbox')).toBe('draft typed while loading');
   await expect(composer.getByRole('button', { name: '发送' })).toBeDisabled();
 });
 
@@ -140,7 +141,7 @@ test('home: text typed while loading is still in the composer after loading, and
   await loading.getByRole('textbox').fill('hello');
   release();
   const composer = page.getByTestId('chief-composer-input');
-  await expect(composer).toHaveValue('hello');
+  await expectDraft(composer).toBe('hello');
   await expect(page.getByTestId('loading-composer')).toHaveCount(0);
   await composer.press('Enter');
   await expect.poll(() => sent).toContain('hello');

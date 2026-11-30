@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { mockLive, THREAD } from './chief-home-mock';
+import { expectDraft } from './plain-field';
 
 function question(requestId: string, header: string, text: string, options: unknown[]) {
   return {
@@ -71,7 +72,7 @@ test('two pending decisions are two cards in the conversation; the recommended o
   await expect(card.getByTestId('chief-question-other-0')).toBeVisible();
   await expect(other.getByTestId('chief-question-other-0')).toBeVisible();
   await expect(page.getByTestId('chief-composer-input')).not.toHaveAttribute(
-    'placeholder',
+    'aria-placeholder',
     'relay-186 cannot run glm-5.3-flash. Which model?',
   );
   await card.getByTestId('chief-question-option-0-0').click();
@@ -143,5 +144,5 @@ test('every pending question shows as its own card and the tasks panel rows brin
   await expect(first).toBeInViewport();
   await rows.filter({ hasText: 'Merge · #2271' }).click();
   await expect(second).toBeInViewport();
-  await expect(page.getByTestId('chief-composer-input')).toHaveValue('');
+  await expectDraft(page.getByTestId('chief-composer-input')).toBe('');
 });

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { mockLive, type Row, TASK, THREAD } from './chief-home-mock.js';
+import { expectDraft } from './plain-field';
 
 type Reply = { status: number; body: unknown };
 interface FileCall {
@@ -425,7 +426,7 @@ test('the Coordinator keeps its composer draft and pending question in place whi
   expect([await rectOf(message), await rectOf(asked)]).toEqual(before);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(input).toHaveValue('half-written follow-up');
+  await expectDraft(input).toBe('half-written follow-up');
   expect([await rectOf(message), await rectOf(asked)]).toEqual(before);
   expect(w.calls).toHaveLength(1);
 });

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { stubCoordinatorChief } from './helpers.js';
 import { evidenceShot } from './evidence';
+import { expectDraft } from './plain-field';
 
 // Composer wire single source (#625): both composer faces — the detail
 // conversation composer and the chief drawer composer — run the same
@@ -165,13 +166,13 @@ test('detail face: a rejected steer (409) stays as an unsent bubble and one pres
 
   await page.goto(`/app/todo/${CARD_ID}`);
 
-  const input = page.locator('[data-testid="composer-card"] textarea');
+  const input = page.locator('[data-testid="composer-card"] [data-compose-target]');
   await expect(input).toBeVisible();
   await input.fill(DETAIL_DRAFT);
   await input.press('Enter');
 
   await expect.poll(() => posts).toBe(1);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await expect(page.getByTestId('user-msg-retry')).toHaveText('未发送 · 重试');
   await expect(
     page.getByTestId('user-bubble').filter({ hasText: DETAIL_DRAFT }),
@@ -197,13 +198,13 @@ test('detail face: an accepted steer clears the draft', async ({ page }) => {
 
   await page.goto(`/app/todo/${CARD_ID}`);
 
-  const input = page.locator('[data-testid="composer-card"] textarea');
+  const input = page.locator('[data-testid="composer-card"] [data-compose-target]');
   await expect(input).toBeVisible();
   await input.fill(DETAIL_DRAFT);
   await input.press('Enter');
 
   await expect.poll(() => posts).toBe(1);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 });
 
 
@@ -242,7 +243,7 @@ test('chief face: a rejected send (500) stays as an unsent bubble and one press 
   await input.press('Enter');
 
   await expect.poll(() => posts).toBe(1);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await expect(page.getByTestId('user-msg-retry')).toHaveText('未发送 · 重试');
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
   await evidenceShot(page, 'chief-reject-stays-in-thread.png');
@@ -268,7 +269,7 @@ test('chief face: an accepted send clears the draft', async ({ page }) => {
   await input.press('Enter');
 
   await expect.poll(() => posts).toBe(1);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await evidenceShot(page, 'chief-send-clears-draft.png');
 });
 
@@ -295,13 +296,13 @@ test('chief face: blur during IME composition without compositionend lets subseq
   expect(posts).toBe(0);
 
   await input.evaluate((el) => {
-    (el as HTMLTextAreaElement).blur();
+    (el as HTMLElement).blur();
   });
   await input.click();
   await input.press('Enter');
 
   await expect.poll(() => posts).toBe(1);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 });
 
 test('chief face: window blur and document visibilitychange during IME composition reset stuck state', async ({
@@ -326,7 +327,7 @@ test('chief face: window blur and document visibilitychange during IME compositi
   });
   await input.press('Enter');
   await expect.poll(() => posts).toBe(1);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 
   await input.click();
   await input.fill(CHIEF_DRAFT);
@@ -337,7 +338,7 @@ test('chief face: window blur and document visibilitychange during IME compositi
   });
   await input.press('Enter');
   await expect.poll(() => posts).toBe(2);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 });
 
 test('detail face: blur during IME composition without compositionend lets subsequent Enter send', async ({
@@ -356,7 +357,7 @@ test('detail face: blur during IME composition without compositionend lets subse
   );
 
   await page.goto(`/app/todo/${CARD_ID}`);
-  const input = page.locator('[data-testid="composer-card"] textarea');
+  const input = page.locator('[data-testid="composer-card"] [data-compose-target]');
   await expect(input).toBeVisible();
   await input.click();
   await input.fill(DETAIL_DRAFT);
@@ -367,13 +368,13 @@ test('detail face: blur during IME composition without compositionend lets subse
   expect(posts).toBe(0);
 
   await input.evaluate((el) => {
-    (el as HTMLTextAreaElement).blur();
+    (el as HTMLElement).blur();
   });
   await input.click();
   await input.press('Enter');
 
   await expect.poll(() => posts).toBe(1);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 });
 
 test('chief face: compositioncancel and non-composing input reset stuck composing state', async ({
@@ -398,29 +399,25 @@ test('chief face: compositioncancel and non-composing input reset stuck composin
   });
   await input.press('Enter');
   await expect.poll(() => posts).toBe(1);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 
   await input.click();
   await input.fill(CHIEF_DRAFT);
   await input.evaluate((el, draft) => {
-    const ta = el as HTMLTextAreaElement;
-    ta.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
-    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
-    setter.call(ta, `${draft}a`);
-    ta.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data: 'a' }));
+    el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+    el.textContent = `${draft}a`;
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data: 'a' }));
   }, CHIEF_DRAFT);
   await input.press('Enter');
   expect(posts).toBe(1);
 
   await input.evaluate((el, draft) => {
-    const ta = el as HTMLTextAreaElement;
-    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
-    setter.call(ta, `${draft}b`);
-    ta.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: false, data: 'b' }));
+    el.textContent = `${draft}b`;
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: false, data: 'b' }));
   }, CHIEF_DRAFT);
   await input.press('Enter');
   await expect.poll(() => posts).toBe(2);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 });
 
 test('detail face: compositioncancel during IME composition lets subsequent Enter send', async ({
@@ -439,7 +436,7 @@ test('detail face: compositioncancel during IME composition lets subsequent Ente
   );
 
   await page.goto(`/app/todo/${CARD_ID}`);
-  const input = page.locator('[data-testid="composer-card"] textarea');
+  const input = page.locator('[data-testid="composer-card"] [data-compose-target]');
   await expect(input).toBeVisible();
   await input.click();
   await input.fill(DETAIL_DRAFT);
@@ -450,5 +447,5 @@ test('detail face: compositioncancel during IME composition lets subsequent Ente
   await input.press('Enter');
 
   await expect.poll(() => posts).toBe(1);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 });

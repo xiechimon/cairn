@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, type Page, test } from '@playwright/test';
 import { bootLiveServer, type LiveServer } from './live-server';
+import { expectDraft } from './plain-field';
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -115,7 +116,7 @@ test('a task message sent while the running turn lost its runner shows at once a
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto(`${server.base}/app?project=${project.id}&thread=${todo.id}`);
   const sidePanel = page.getByTestId('side-chat-panel');
-  const composer = sidePanel.locator('[data-testid="composer-card"] textarea');
+  const composer = sidePanel.locator('[data-testid="composer-card"] [data-compose-target]');
   await expect(composer).toBeEditable();
   const text = '直接插话重开这一轮';
   await composer.fill(text);
@@ -123,7 +124,7 @@ test('a task message sent while the running turn lost its runner shows at once a
   await expect(sidePanel.getByTestId('user-bubble').filter({ hasText: text })).toBeVisible({
     timeout: 300,
   });
-  await expect(composer).toHaveValue('');
+  await expectDraft(composer).toBe('');
   await shot(page, 'dead-turn-optimistic.png');
 
   await expect.poll(() => stepStatus(deadTurn), { timeout: 5_000 }).toBe('stopped');
@@ -211,7 +212,7 @@ test('task thread rapid repeated sends stay optimistic and in order, and a faile
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto(`${server.base}/app?project=${project.id}&thread=${todo.id}`);
   const sidePanel = page.getByTestId('side-chat-panel');
-  const composer = sidePanel.locator('[data-testid="composer-card"] textarea');
+  const composer = sidePanel.locator('[data-testid="composer-card"] [data-compose-target]');
   await expect(composer).toBeEditable();
 
   await composer.fill('第一条快速消息');
@@ -219,14 +220,14 @@ test('task thread rapid repeated sends stay optimistic and in order, and a faile
   await expect(
     sidePanel.getByTestId('user-bubble').filter({ hasText: '第一条快速消息' }),
   ).toBeVisible({ timeout: 300 });
-  await expect(composer).toHaveValue('');
+  await expectDraft(composer).toBe('');
 
   await composer.fill('第二条快速消息');
   await composer.press('Enter');
   await expect(
     sidePanel.getByTestId('user-bubble').filter({ hasText: '第二条快速消息' }),
   ).toBeVisible({ timeout: 300 });
-  await expect(composer).toHaveValue('');
+  await expectDraft(composer).toBe('');
   await shot(page, 'rapid-two-sending-1440-light.png');
 
   await expect.poll(() => postedOrder).toEqual(['第一条快速消息']);
@@ -246,7 +247,7 @@ test('task thread rapid repeated sends stay optimistic and in order, and a faile
   await expect(
     sidePanel.getByTestId('user-bubble').filter({ hasText: '会失败的消息' }),
   ).toBeVisible({ timeout: 300 });
-  await expect(composer).toHaveValue('');
+  await expectDraft(composer).toBe('');
   await expect.poll(() => postedOrder).toEqual([
     '第一条快速消息',
     '第二条快速消息',
@@ -261,7 +262,7 @@ test('task thread rapid repeated sends stay optimistic and in order, and a faile
   await expect(failedBubble).toHaveAttribute('data-delivery', 'failed');
   await expect(sidePanel.getByTestId('user-msg-retry')).toHaveText('未发送 · 重试');
   await expect(sidePanel.getByTestId('side-chat-send-error')).toHaveCount(0);
-  await expect(composer).toHaveValue('');
+  await expectDraft(composer).toBe('');
   await shot(page, 'failed-stays-in-thread-1440-light.png');
 
   await sidePanel.getByTestId('user-msg-retry').click();
@@ -273,7 +274,7 @@ test('task thread rapid repeated sends stay optimistic and in order, and a faile
   ]);
   await expect(sidePanel.getByTestId('user-msg-retry')).toHaveCount(0);
   await expect(failedBubble).toHaveCount(1);
-  await expect(composer).toHaveValue('');
+  await expectDraft(composer).toBe('');
 
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot(page, 'failed-stays-in-thread-1440-dark.png');

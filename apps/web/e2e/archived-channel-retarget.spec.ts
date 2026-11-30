@@ -1,5 +1,6 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { mockLive, PROJECT, THREAD } from './chief-home-mock';
+import { expectDraft } from './plain-field';
 
 const CHANNEL = { ...THREAD, id: 'chief-channel', projectId: PROJECT.id, title: PROJECT.name };
 const GONE_CHANNEL = { ...THREAD, id: 'chief-gone', projectId: 'proj-gone', title: 'gone' };
@@ -136,7 +137,7 @@ test('a channel archived by another client keeps its channel and never sends to 
 
   await page.getByTestId('archived-project-bar-unarchive').click();
   await expect(page.getByTestId('archived-project-bar')).toHaveCount(0);
-  await expect(page.getByTestId('chief-composer-input')).toHaveValue('half a sentence');
+  await expectDraft(page.getByTestId('chief-composer-input')).toBe('half a sentence');
 });
 
 test('a cold deep link to an archived channel shows that channel read-only, not the Coordinator', async ({
@@ -181,7 +182,7 @@ test('project.updated alone turns the open project read-only without a reload', 
 
   await page.getByTestId('archived-project-bar-unarchive').click();
   await expect(page.getByTestId('archived-project-bar')).toHaveCount(0);
-  await expect(page.getByTestId('chief-composer-input')).toHaveValue('keep this draft');
+  await expectDraft(page.getByTestId('chief-composer-input')).toBe('keep this draft');
 });
 
 test('a stale page turns read-only after the server refuses an archived project send', async ({

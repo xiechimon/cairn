@@ -72,7 +72,7 @@ test('the sidebar lists project names only, and the project chat filters the tas
   await expect(words.filter({ hasText: 'Orb canary round 7' })).toHaveCount(0);
   await expect(page.getByTestId('chief-stream')).not.toContainText('Run the orb canary until it passes');
   await expect(page.getByTestId('chief-stream')).toContainText('Fold finished turns before review');
-  await expect(composer(page)).toHaveAttribute('placeholder', /in cairn|Or reply directly/);
+  await expect(composer(page)).toHaveAttribute('aria-placeholder', /in cairn|Or reply directly/);
   await expect(page.getByTestId('home-c').getByRole('heading', { level: 1 })).toHaveText('cairn');
 });
 

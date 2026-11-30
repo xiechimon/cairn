@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { HISTORY, mockLive, THREAD } from './chief-home-mock';
 import { evidenceShot } from './evidence';
+import { expectDraft } from './plain-field';
 
 const LAST_REPLY = '这条和 #9 是同一处，已经补给它了。';
 const LAST_WIRE = `<!-- reply source=m6 -->\n> ${LAST_REPLY}`;
@@ -163,7 +164,7 @@ test.describe('a staged or queued quote keeps its source', () => {
     await expect(page.getByTestId('composer-quote-text')).toHaveText(LAST_REPLY);
     await expect(page.getByTestId('composer-quote-reply')).toHaveText('补完记得跑一下 e2e');
     const input = home.getByTestId('chief-composer-input');
-    await expect(input).toHaveValue('');
+    await expectDraft(input).toBe('');
     await input.press('Enter');
     await expect.poll(() => sent.at(-1)).toBe(wire);
   });
@@ -197,7 +198,7 @@ test.describe('a staged or queued quote keeps its source', () => {
     await home.getByTestId('chief-queued-message').getByRole('button', { name: '撤回' }).click();
     await expect(page.getByTestId('composer-quote-reply')).toHaveText('补完记得跑一下 e2e');
     await expect(home.getByTestId('composer-attachments')).toHaveCount(1);
-    await expect(home.getByTestId('chief-composer-input')).toHaveValue('');
+    await expectDraft(home.getByTestId('chief-composer-input')).toBe('');
   });
 
   test('with a question pending, erasing the draft keeps the quote on the thread composer', async ({
@@ -282,7 +283,7 @@ test.describe('many staged quotes', () => {
       await home.getByTestId('chief-queued-message').getByRole('button', { name: '撤回' }).click();
       const list = page.getByTestId('composer-quotes');
       await expect(list.getByTestId('composer-quote')).toHaveCount(10);
-      await expect(input).toHaveValue('先写的草稿\n整体没问题');
+      await expectDraft(input).toBe('先写的草稿\n整体没问题');
       await expect(input).toBeInViewport();
       const box = await list.evaluate((el) => ({
         scrolls: el.scrollHeight > el.clientHeight,

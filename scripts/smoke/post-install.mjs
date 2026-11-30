@@ -836,7 +836,7 @@ async function checkMenu(page, ctx) {
       selection.addRange(range);
     }, paragraphEl);
     await rightClick(page, paragraph);
-    const composer = page.locator('textarea[data-compose-target]').first();
+    const composer = page.locator('[data-compose-target]').first();
     await composer.click({ timeout: UI_WAIT_MS });
     await rightClick(page, composer);
     const flat = (await capturedMenus(app)).flat();
@@ -1167,7 +1167,7 @@ async function checkSettingsTitlebar(page, ctx) {
 
 async function checkImeComposition(page, ctx) {
   await openCoordinator(page, ctx);
-  const composer = page.locator('textarea[data-compose-target]').first();
+  const composer = page.locator('[data-compose-target]').first();
   await composer.waitFor({ timeout: UI_WAIT_MS });
 
   let posts = 0;
@@ -1228,7 +1228,7 @@ async function checkImeComposition(page, ctx) {
     const blurDeadline = Date.now() + UI_WAIT_MS;
     while (posts < 1 && Date.now() < blurDeadline) await delay(100);
     assert.equal(posts, 1, 'Enter after blur without compositionend must send');
-    const afterBlur = await composer.inputValue();
+    const afterBlur = await composer.evaluate((el) => (el.textContent ?? '').replace(/\n$/, ''));
     assert.equal(afterBlur, '', `expected composer draft to clear after send, got "${afterBlur}"`);
 
     await composer.click({ timeout: UI_WAIT_MS });
@@ -1241,7 +1241,7 @@ async function checkImeComposition(page, ctx) {
     const cancelDeadline = Date.now() + UI_WAIT_MS;
     while (posts < 2 && Date.now() < cancelDeadline) await delay(100);
     assert.equal(posts, 2, 'Enter after compositioncancel must send');
-    const afterCancel = await composer.inputValue();
+    const afterCancel = await composer.evaluate((el) => (el.textContent ?? '').replace(/\n$/, ''));
     assert.equal(
       afterCancel,
       '',

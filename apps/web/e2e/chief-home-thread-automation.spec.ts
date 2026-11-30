@@ -250,7 +250,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(violations.map((violation) => violation.id)).toEqual([]);
     await evidencePanelShot(page, `thread-automation-phone-${theme}.png`, page.locator('.side-panel'));
     await page.keyboard.press('Escape');
-    await expect(page.locator('.side-panel .composer textarea')).toBeEditable();
+    await expect(page.locator('.side-panel .composer [data-compose-target]')).toBeEditable();
   });
 }
 
@@ -294,7 +294,7 @@ for (const theme of ['light', 'dark'] as const) {
       await automationEvidenceShot(page, `automation-retained-finished-${suffix}.png`);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
       await page.keyboard.press('Escape');
-      await expect(page.locator('.side-panel .composer textarea')).toBeEditable();
+      await expect(page.locator('.side-panel .composer [data-compose-target]')).toBeEditable();
     });
   }
 }

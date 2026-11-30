@@ -30,20 +30,20 @@ import {
 } from '../components/ui/dropdown-menu.js';
 import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
-import { Textarea } from '../components/ui/textarea.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { useI18n } from '../i18n/provider.js';
 import { ComposerAttachments } from '../overlay/composer-attachments.js';
 import { useComposerWire } from '../overlay/composer-wire.js';
 import { useFileDrop } from '../overlay/file-drop.js';
-import { MENTION_TEXTAREA_CLS, MentionHighlight } from '../overlay/mention-highlight.js';
+import { MENTION_EDITOR_CLS, MentionHighlight } from '../overlay/mention-highlight.js';
 import { MentionInline } from '../overlay/mention-inline.js';
 import type { FileMentionEntry, MentionGroups } from '../overlay/mention-token.js';
+import { PlainEditor } from '../overlay/plain-editor.js';
 
 const COMPOSER_FIELD =
   'composer relative flex flex-col rounded-(--radius-composer) border-0 data-drop-target:ring-2 data-drop-target:ring-(--focus-ring)';
 const COMPOSER_FIELD_READ_ONLY = 'bg-secondary shadow-(--shadow-composer)';
-const COMPOSER_INPUT = `field-sizing-fixed h-7 min-h-0 max-h-(--composer-max-h) overflow-y-auto resize-none rounded-none border-none bg-transparent px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} md:text-ui text-(--foreground) tabular-nums shadow-none transition-none outline-none placeholder:text-(--text-tertiary) focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent`;
+const COMPOSER_INPUT = `min-h-7 max-h-(--composer-max-h) overflow-y-auto px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} md:text-ui tabular-nums focus-visible:outline-none`;
 
 interface ComposerProps {
   placeholder: string;
@@ -100,14 +100,14 @@ export function Composer({
     tokens,
     removeToken,
     send,
-    handleChange,
+    handleValueChange,
     handleKeyDown,
     handleCaretMoved,
     handleCompositionStart,
     handleCompositionEnd,
     suppressedListLines,
     handleBlur,
-    textareaRef,
+    editorRef,
     fileInputRef,
     openFilePicker,
     attachFiles,
@@ -140,12 +140,11 @@ export function Composer({
       available: streaming && onStop !== undefined,
       ...(onStop !== undefined ? { onStop } : {}),
     },
-    growCap: 384,
   });
   useImperativeHandle(
     handleRef,
-    () => ({ focus: (options) => textareaRef.current?.focus(options) }),
-    [textareaRef],
+    () => ({ focus: (options) => editorRef.current?.focus(options) }),
+    [editorRef],
   );
 
   const hasContent =
@@ -191,7 +190,7 @@ export function Composer({
         side="top"
         sideOffset={6}
         aria-label={t('更多')}
-        finalFocus={textareaRef}
+        finalFocus={editorRef}
         className={MENU_CONTENT_CLS}
       >
         <KeyedMenuItem shortcut="A" disabled={attaching || !onAttachment} onClick={openFilePicker}>
@@ -244,14 +243,13 @@ export function Composer({
           {narrow && plusMenu}
           {editable ? (
             <div className="relative min-w-0 flex-1">
-              <Textarea
-                ref={textareaRef}
+              <PlainEditor
+                ref={editorRef}
                 data-compose-target=""
-                aria-label={t(placeholder)}
-                className={`composer-placeholder composer-input ${COMPOSER_INPUT} ${MENTION_TEXTAREA_CLS}`}
+                className={`composer-input ${COMPOSER_INPUT} ${MENTION_EDITOR_CLS}`}
                 placeholder={t(placeholder)}
                 value={draft}
-                onChange={handleChange}
+                onValueChange={handleValueChange}
                 onKeyDown={handleKeyDown}
                 onPaste={handlePaste}
                 onKeyUp={handleCaretMoved}
@@ -272,10 +270,18 @@ export function Composer({
                   ? { 'aria-activedescendant': `${inlineListboxId}-opt-${inlineHighlight}` }
                   : {})}
               />
+              {draft === '' && (
+                <span
+                  aria-hidden
+                  className={`pointer-events-none absolute inset-x-0 top-0 truncate px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} md:text-ui tabular-nums text-(--text-tertiary)`}
+                >
+                  {t(placeholder)}
+                </span>
+              )}
               <MentionHighlight
                 text={draft}
                 registry={mentionRegistry}
-                textareaRef={textareaRef}
+                editorRef={editorRef}
                 suppressedListLines={suppressedListLines}
               />
               <MentionInline

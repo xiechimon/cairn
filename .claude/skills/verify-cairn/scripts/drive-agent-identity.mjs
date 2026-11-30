@@ -211,7 +211,7 @@ if (!EXPECT_OLD) {
 
   await page.goBack();
   await ensureDrawer();
-  await page.locator('.chief-composer textarea').focus();
+  await page.locator('.chief-composer [data-compose-target]').focus();
   let reached = false;
   for (let i = 0; i < 30 && !reached; i += 1) {
     await page.keyboard.press('Shift+Tab');

@@ -2,6 +2,7 @@ import { todoDocEventSchema } from '@cairn/shared';
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, TASK, taskEntry, THREAD } from './chief-home-mock';
 import { tops } from './live-stability';
+import { expectDraft } from './plain-field';
 
 const HOME = '/app?scenario=home-c';
 
@@ -226,7 +227,7 @@ test('the plus button opens an inline add input; Escape closes it; without a ser
   await input.fill('Audit the relay probe retries');
   await input.press('Enter');
   await expect(input).toHaveCount(0);
-  await expect(page.locator('.chief-composer textarea')).toHaveValue(
+  await expectDraft(page.locator('.chief-composer [data-compose-target]')).toBe(
     'Audit the relay probe retries',
   );
 });

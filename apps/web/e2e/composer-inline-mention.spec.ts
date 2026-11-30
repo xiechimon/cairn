@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { evidenceShot } from './evidence';
 import { mirrorGlyphMismatches } from './mirror-glyphs';
+import { caretOf, draftOf, expectDraft } from './plain-field';
 
 // #728: inline `@` completion aligned with the Claude Code interaction
 // canon (#727 §1). Acceptance is FEEL — every test drives a keyboard /
@@ -142,7 +143,7 @@ async function openDetail(
   );
   await page.goto(`/app/todo/${CARD_ID}`);
   await skillsLoaded;
-  const input = page.locator('[data-testid="composer-card"] textarea');
+  const input = page.locator('[data-testid="composer-card"] [data-compose-target]');
   await expect(input).toBeVisible();
   await expect(input).toBeEditable();
   const listbox = page.locator('.mention-inline');
@@ -241,7 +242,7 @@ test('Enter with a highlight inserts WITHOUT sending; the second Enter sends (r9
   // The whole @query is consumed (no residue) and one trailing space lands
   // (rule 26 + r9 §3.2); the caret sits after the space — proven by the
   // follow-up typing test below.
-  await expect(input).toHaveValue(`${D_BUILDER} `);
+  await expectDraft(input).toBe(`${D_BUILDER} `);
   await expect(listbox).toBeHidden();
   // The value/hidden assertions above already spanned multiple render
   // round-trips — an accidental send (synchronous in the same handler)
@@ -254,7 +255,7 @@ test('Enter with a highlight inserts WITHOUT sending; the second Enter sends (r9
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).toContain(T_BUILDER);
   // Async 201 → the draft clears (the #75/#631 success half, unchanged).
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 });
 
 test('Enter without a highlight sends as typed (F1: composer-wire-reject law survives)', async ({
@@ -274,13 +275,13 @@ test('Tab inserts the top match without sending and keeps focus (rule 22/56)', a
   const { input, listbox, sent } = await openDetail(page);
   await input.fill('@bu');
   await input.press('Tab');
-  await expect(input).toHaveValue(`${D_BUILDER} `);
+  await expectDraft(input).toBe(`${D_BUILDER} `);
   await expect(listbox).toBeHidden();
   await expect(input).toBeFocused(); // Tab did not move focus away
   expect(sent).toHaveLength(0);
 });
 
-test('mouse: hover highlights, click inserts, the textarea never loses focus (F4 combobox)', async ({
+test('mouse: hover highlights, click inserts, the composer never loses focus (F4 combobox)', async ({
   page,
 }) => {
   const { input, listbox, rows, sent } = await openDetail(page);
@@ -305,7 +306,7 @@ test('mouse: hover highlights, click inserts, the textarea never loses focus (F4
 
   // Click inserts — and focus stays on the textarea (mousedown prevented).
   await rows.first().click();
-  await expect(input).toHaveValue(`${D_BUILDER} `);
+  await expectDraft(input).toBe(`${D_BUILDER} `);
   await expect(listbox).toBeHidden();
   await expect(input).toBeFocused();
   expect(sent).toHaveLength(0);
@@ -318,11 +319,11 @@ test('insert lands a trailing space and the caret after it — typing continues 
   await input.fill('hi @bu');
   await input.press('ArrowDown');
   await input.press('Enter');
-  await expect(input).toHaveValue(`hi ${D_BUILDER} `);
+  await expectDraft(input).toBe(`hi ${D_BUILDER} `);
 
   await input.press('x');
-  await expect(input).toHaveValue(`hi ${D_BUILDER} x`);
-  const caret = await input.evaluate((el) => el.selectionStart);
+  await expectDraft(input).toBe(`hi ${D_BUILDER} x`);
+  const caret = await caretOf(input);
   expect(caret).toBe(`hi ${D_BUILDER} x`.length);
 });
 
@@ -336,7 +337,7 @@ test('close set: Esc closes the listbox and stays on the detail (#634 layering)'
   await expect(listbox).toBeHidden();
   // The Esc was consumed by the listbox — the detail page did not exit.
   await expect(page).toHaveURL(/[?&]thread=/);
-  await expect(input).toHaveValue('@bu'); // text untouched
+  await expectDraft(input).toBe('@bu'); // text untouched
 
   // The dismissing key's own keyup re-judges the (unchanged) token — the
   // listbox must NOT instantly reopen. A key that leaves the caret where
@@ -367,7 +368,7 @@ test('close set: backspace shortens the query, backspacing past @ closes (F7)', 
 
   await input.press('Backspace'); // '' — past the trigger, closed
   await expect(listbox).toBeHidden();
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 });
 
 test('close set: typing a space ends the token (rule 34)', async ({ page }) => {
@@ -411,7 +412,7 @@ test('close set: clicking outside the composer closes the list', async ({ page }
   await expect(listbox).toBeVisible();
   await page.getByTestId('side-chat').click({ position: { x: 4, y: 4 } });
   await expect(listbox).toBeHidden();
-  await expect(input).toHaveValue('@bu'); // the draft survives the dismiss
+  await expectDraft(input).toBe('@bu'); // the draft survives the dismiss
 });
 
 test('multiple mentions: a second @ after an insert opens fresh and lands in order (F10)', async ({
@@ -421,7 +422,7 @@ test('multiple mentions: a second @ after an insert opens fresh and lands in ord
   await input.fill('@bu');
   await input.press('ArrowDown');
   await input.press('Enter');
-  await expect(input).toHaveValue(`${D_BUILDER} `);
+  await expectDraft(input).toBe(`${D_BUILDER} `);
 
   // The caret landed after the trailing space; typing @ again must open
   // with an empty stale-range slate.
@@ -431,7 +432,7 @@ test('multiple mentions: a second @ after an insert opens fresh and lands in ord
   await expect(rows.first()).toContainText('reviewer');
   await input.press('ArrowDown');
   await input.press('Enter');
-  await expect(input).toHaveValue(`${D_BUILDER} ${D_REVIEWER} `);
+  await expectDraft(input).toBe(`${D_BUILDER} ${D_REVIEWER} `);
   await evidenceShot(page, 'multiple-mentions.png');
 });
 
@@ -453,7 +454,7 @@ test('IME: a composing Enter neither inserts nor sends (F8)', async ({ page }) =
       }),
     );
   });
-  await expect(input).toHaveValue('@bu');
+  await expectDraft(input).toBe('@bu');
   await expect(listbox).toBeVisible();
   await expect(rows.first()).toHaveClass(/mention-inline-row--active/);
   expect(sent).toHaveLength(0);
@@ -461,7 +462,7 @@ test('IME: a composing Enter neither inserts nor sends (F8)', async ({ page }) =
   // The very next real Enter inserts normally — the guard skips composing
   // keys only.
   await input.press('Enter');
-  await expect(input).toHaveValue(`${D_BUILDER} `);
+  await expectDraft(input).toBe(`${D_BUILDER} `);
   expect(sent).toHaveLength(0);
 });
 
@@ -506,7 +507,7 @@ async function openDetailWithFiles(page: Page) {
 
   await page.reload();
   await Promise.all([filesLoaded, skillsLoaded]);
-  const input = page.locator('[data-testid="composer-card"] textarea');
+  const input = page.locator('[data-testid="composer-card"] [data-compose-target]');
   await expect(input).toBeVisible();
   await expect(input).toBeEditable();
   return { ...opened, input, listbox: page.locator('.mention-inline'), rows: page.locator('.mention-inline-row') };
@@ -548,7 +549,7 @@ test('files: Enter inserts the bare path with a trailing space and sends on seco
   await input.press('ArrowDown');
   await input.press('Enter');
 
-  await expect(input).toHaveValue('apps/web/src/ui/button.tsx ');
+  await expectDraft(input).toBe('apps/web/src/ui/button.tsx ');
   await expect(listbox).toBeHidden();
   expect(sent).toHaveLength(0);
   await evidenceShot(page, 'files-insert-path.png');
@@ -567,7 +568,7 @@ test('files: directory row inserts with a trailing slash', async ({ page }) => {
   await input.press('ArrowDown');
   await input.press('ArrowDown');
   await input.press('Enter');
-  await expect(input).toHaveValue('apps/web/src/ui/ ');
+  await expectDraft(input).toBe('apps/web/src/ui/ ');
 });
 
 function mentionSpan(page: Page, kind: string) {
@@ -580,7 +581,7 @@ test('highlight: Enter-select paints the file mention inline', async ({ page }) 
   await expect(rows).toHaveCount(1);
   await input.press('ArrowDown');
   await input.press('Enter');
-  await expect(input).toHaveValue('apps/web/src/ui/button.tsx ');
+  await expectDraft(input).toBe('apps/web/src/ui/button.tsx ');
   await expect(page.locator('.composer-chips')).toHaveCount(0);
   await evidenceShot(page, 'highlight-file.png');
 });
@@ -602,14 +603,14 @@ test('highlight: Enter, Tab and click paint the identical mention (identical acc
   await input.fill('@bld');
   await expect(rows).toHaveCount(1);
   await input.press('Tab');
-  await expect(input).toHaveValue('@builder ');
+  await expectDraft(input).toBe('@builder ');
   await expect(mentionSpan(page, 'skill')).toHaveText('@builder');
 
   await input.fill('@bld');
   await expect(rows).toHaveCount(1);
   await input.press('ArrowDown');
   await input.press('Enter');
-  await expect(input).toHaveValue('@builder ');
+  await expectDraft(input).toBe('@builder ');
   await expect(mentionSpan(page, 'skill')).toHaveText('@builder');
 
   await input.fill('');
@@ -617,22 +618,22 @@ test('highlight: Enter, Tab and click paint the identical mention (identical acc
   await input.fill('@bld');
   await expect(rows).toHaveCount(1);
   await rows.first().click();
-  await expect(input).toHaveValue('@builder ');
+  await expectDraft(input).toBe('@builder ');
   await expect(mentionSpan(page, 'skill')).toHaveText('@builder');
 });
 
-test('highlight: a mention chip mid-line on a continued list item draws every glyph where the textarea puts its caret', async ({
+test('highlight: a mention chip mid-line on a continued list item draws every glyph where the editor puts its caret', async ({
   page,
 }) => {
   const { input, rows } = await openDetailWithFiles(page);
   await input.pressSequentially('1. 你好');
   await input.press('Shift+Enter');
-  await expect(input).toHaveValue('1. 你好\n2. ');
+  await expectDraft(input).toBe('1. 你好\n2. ');
   await input.pressSequentially('请 @bld');
   await expect(rows).toHaveCount(1);
   await input.press('Tab');
   await input.pressSequentially('看一下');
-  await expect(input).toHaveValue('1. 你好\n2. 请 @builder 看一下');
+  await expectDraft(input).toBe('1. 你好\n2. 请 @builder 看一下');
   await expect(mentionSpan(page, 'skill')).toHaveText('@builder');
   expect(await mirrorGlyphMismatches(input)).toEqual([]);
 });
@@ -648,13 +649,13 @@ test('highlight: deleting a letter inside the label retires the highlight', asyn
   await input.press('ArrowLeft');
   await input.press('ArrowLeft');
   await input.press('Backspace');
-  await expect(input).toHaveValue('@buildr ');
+  await expectDraft(input).toBe('@buildr ');
   await expect(mentionSpan(page, 'skill')).toHaveCount(0);
 });
 
 for (const theme of ['light', 'dark'] as const) {
   for (const width of [1440, 390]) {
-    test(`caret alignment: numeric glyphs match the textarea at ${width}px in ${theme}`, async ({ page }, testInfo) => {
+    test(`caret alignment: numeric glyphs match the composer at ${width}px in ${theme}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
       const { input } = await openDetail(page);
       await page.evaluate(async (theme) => {
@@ -665,15 +666,15 @@ for (const theme of ['light', 'dark'] as const) {
       await input.press('ArrowLeft');
       await input.press('ArrowLeft');
       await input.press('5');
-      await expect(input).toHaveValue('1111111111 01234567589');
+      await expectDraft(input).toBe('1111111111 01234567589');
       const mirror = page.getByTestId('composer-card').getByTestId('mention-highlight');
-      for (const value of [await input.inputValue(), '数字 1111111111 abc\n' + '0123456789 '.repeat(12)]) {
+      for (const value of [await draftOf(input), '数字 1111111111 abc\n' + '0123456789 '.repeat(12)]) {
         await input.fill(value);
         await expect(mirror).toContainText(value.trim());
-        const metrics = await input.evaluate((textarea) => {
-          const mirror = textarea.parentElement?.querySelector('[data-testid="mention-highlight"]');
+        const metrics = await input.evaluate((field) => {
+          const mirror = field.parentElement?.querySelector('[data-testid="mention-highlight"]');
           if (!(mirror instanceof HTMLElement)) throw new Error('Missing text mirror');
-          const style = getComputedStyle(textarea);
+          const style = getComputedStyle(field);
           const probe = mirror.cloneNode(true) as HTMLElement;
           probe.style.fontVariantNumeric = style.fontVariantNumeric;
           probe.style.visibility = 'hidden';
@@ -738,7 +739,7 @@ test('four-kind: skill Tab-inserts the display form and the highlight confirms',
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('code-review');
   await input.press('Tab');
-  await expect(input).toHaveValue('@code-review ');
+  await expectDraft(input).toBe('@code-review ');
   await expect(mentionSpan(page, 'skill')).toHaveText('@code-review');
   await evidenceShot(page, 'four-kind-skill-insert.png');
 });
@@ -749,16 +750,16 @@ test('four-kind: a task query matches nothing — no # trigger path (C15)', asyn
   const { input, listbox, rows } = await openDetail(page, FOUR_KIND);
   await input.fill('#');
   await expect(listbox).toBeHidden();
-  await expect(input).toHaveValue('#');
+  await expectDraft(input).toBe('#');
 
   await input.fill('#9');
   await expect(listbox).toBeHidden();
-  await expect(input).toHaveValue('#9');
+  await expectDraft(input).toBe('#9');
 
   await input.fill('@内联');
   await expect(rows).toHaveCount(0);
   await expect(page.locator('.mention-inline-empty')).toContainText('没有与"@内联"匹配的结果');
-  await expect(input).toHaveValue('@内联');
+  await expectDraft(input).toBe('@内联');
 });
 
 test('four-kind: project click inserts the display form and the highlight confirms', async ({
@@ -768,7 +769,7 @@ test('four-kind: project click inserts the display form and the highlight confir
   await input.fill('@cair');
   await expect(rows).toHaveCount(1);
   await rows.first().click();
-  await expect(input).toHaveValue('@cairn ');
+  await expectDraft(input).toBe('@cairn ');
   await expect(mentionSpan(page, 'project')).toHaveText('@cairn');
 });
 
@@ -780,7 +781,7 @@ test('four-kind: machine Enter-inserts without sending; second Enter sends', asy
   await expect(rows).toHaveCount(1);
   await input.press('ArrowDown');
   await input.press('Enter');
-  await expect(input).toHaveValue('@mea ');
+  await expectDraft(input).toBe('@mea ');
   await expect(listbox).toBeHidden();
   expect(sent).toHaveLength(0);
   await input.press('Enter');

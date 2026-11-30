@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { pressAndExpect } from './helpers.js';
+import { draftOf } from './plain-field';
 
 export interface AuditPage {
   name: string;
@@ -16,15 +17,23 @@ const searchInput = (page: Page) => searchDialog(page).getByLabel('搜索');
 export const composerInput = (page: Page) =>
   page.getByTestId('home-c').getByTestId('chief-composer-input');
 
+async function expectFieldText(field: Locator, text: string, message: string): Promise<void> {
+  if (await field.evaluate((node) => (node as HTMLElement).isContentEditable)) {
+    await expect.poll(() => draftOf(field), { message }).toBe(text);
+  } else {
+    await expect(field, message).toHaveValue(text);
+  }
+}
+
 export async function expectTypedInFull(field: Locator, text: string): Promise<void> {
-  await expect(field, `the capture must show "${text}" typing complete`).toHaveValue(text);
+  await expectFieldText(field, text, `the capture must show "${text}" typing complete`);
 }
 
 export async function typeIntoField(page: Page, field: Locator, text: string): Promise<void> {
   await expect(field).toBeVisible();
   if (!(await field.evaluate((node) => node === document.activeElement))) await field.click();
   await expect(field, 'typing starts in the focused field').toBeFocused();
-  await expect(field, 'typing starts from an empty field').toHaveValue('');
+  await expectFieldText(field, '', 'typing starts from an empty field');
   await page.keyboard.type(text);
   await expectTypedInFull(field, text);
 }

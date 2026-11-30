@@ -276,7 +276,7 @@ export function HomeC({
     threadId: null,
     chiefThreadId: chiefData.threadId ?? null,
   });
-  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerRef = useRef<HTMLDivElement | null>(null);
   const loaded = surface.load === 'ready';
   useEffect(() => {
     if (composeAt === null || !loaded) return;

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { type MockState, mockLive, PROJECT, type Row, THREAD, toolRow } from './chief-home-mock';
+import { expectDraft } from './plain-field';
 
 const REPLIES = ['好，等你汇报', '先只看 README'];
 
@@ -159,7 +160,7 @@ test('clicking a chip sends exactly its text as an owner message and the chips g
   await chips(page).nth(1).click();
   await expect.poll(() => sent).toEqual(['先只看 README']);
   await expect(page.getByTestId('chief-quick-replies')).toHaveCount(0);
-  await expect(page.getByTestId('home-c').getByTestId('chief-composer-input')).toHaveValue('');
+  await expectDraft(page.getByTestId('home-c').getByTestId('chief-composer-input')).toBe('');
 });
 
 test('a pending question hides the suggested replies: the question card wins, even after the composer is typed in and cleared', async ({ page }) => {
@@ -187,7 +188,7 @@ test('typing in the composer keeps the suggested replies, and a chip still sends
   await chips(page).nth(1).click();
   await expect.poll(() => sent).toEqual(['先只看 README']);
   await expect(page.getByTestId('chief-quick-replies')).toHaveCount(0);
-  await expect(input).toHaveValue('我自己来写');
+  await expectDraft(input).toBe('我自己来写');
 });
 
 const STREAM = `/api/conversations/${THREAD.id}/stream`;

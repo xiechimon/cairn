@@ -8,7 +8,8 @@ const sidebarRows = (page) =>
   page.locator(
     '[data-slot="sidebar-nav-row"], [data-slot="sidebar-thread-row"], [data-slot="sidebar-project-row"]',
   );
-const composer = (page) => page.locator('[data-testid="chief-composer-block"] textarea').first();
+const composer = (page) =>
+  page.locator('[data-testid="chief-composer-block"] [data-compose-target]').first();
 const transcript = (page) => page.locator('[data-slot="message-scroller-viewport"]').first();
 const jumpButton = (page) => page.locator('[data-slot="message-scroller-jump"]').first();
 const sidebarToggle = (page) =>
@@ -344,8 +345,8 @@ export const roles = {
   'sidebar.section': '[data-testid="thread-groups"] button, [data-testid="project-group"] button',
   'sidebar.footer': '[data-testid="sidebar-footer"]',
   'home.greeting': '[data-slot="greeting"] h2, [data-slot="greeting"] h1',
-  'composer.input': '[data-testid="chief-composer-block"] textarea',
-  'composer.box': '[data-testid="chief-composer-block"] textarea >>rounded',
+  'composer.input': '[data-testid="chief-composer-block"] [data-compose-target]',
+  'composer.box': '[data-testid="chief-composer-block"] [data-compose-target] >>rounded',
   'composer.button': '[data-testid="chief-composer-block"] button',
   'composer.model': '[data-testid="chief-composer-block"] [data-slot="dropdown-menu-trigger"]',
   'message.user': '[data-testid="chief-bubble"]',

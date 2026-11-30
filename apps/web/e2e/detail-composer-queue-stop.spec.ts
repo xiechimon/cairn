@@ -1,6 +1,7 @@
 import { chiefGetResponseSchema } from '@cairn/shared';
 import { expect, type Page, test } from '@playwright/test';
 import { installConversationStreams } from './tab-stream-fakes.js';
+import { expectDraft } from './plain-field';
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -275,7 +276,7 @@ test('a confirmed queue capsule is visible before a slow transcript read without
   await task.input.press('Control+Enter');
   await expect(page.getByTestId('composer-card').getByTestId('queued-message')).toContainText('Wait for the current turn', { timeout: 700 });
   await expect(page.getByTestId('user-bubble').filter({ hasText: 'Wait for the current turn' })).toHaveCount(0);
-  await expect(task.input).toHaveValue('');
+  await expectDraft(task.input).toBe('');
   expect(task.steerPending).toEqual([]);
 });
 
@@ -288,7 +289,7 @@ for (const chord of ['Meta+Enter', 'Control+Enter']) {
     await expect(page.getByTestId('transcript-col').getByTestId('queued-message')).toHaveCount(0);
     expect(task.steerPending).toEqual([]);
     expect(task.sent).toEqual([{ content: 'Run the next turn', mode: 'queue', clientMessageId: expect.any(String) }]);
-    await expect(task.input).toHaveValue('');
+    await expectDraft(task.input).toBe('');
     await expect(page.getByTestId('transcript-col').getByTestId('queued-message')).toHaveCount(0);
     await page.reload();
     await expect(page.getByTestId('composer-card').getByTestId('queued-message')).toBeVisible();
@@ -400,7 +401,7 @@ test('a capsule dispatched while it is being edited is not resurrected and its e
   task.finish();
   await page.getByTestId('save-queued-message').click();
   await expect(page.getByTestId('composer-card').getByTestId('queued-message')).toHaveCount(0);
-  await expect(task.input).toHaveValue('Dispatch me, edited');
+  await expectDraft(task.input).toBe('Dispatch me, edited');
   await expect(page.getByText('这条排队消息已经发出，改动没有生效')).toBeVisible();
   expect(task.queuedMessages).toEqual([]);
   expect(task.turns()).toBe(1);
@@ -441,7 +442,7 @@ test('Escape stops and a second Escape queues the draft after cancellation', asy
   await task.input.press('Escape');
   await task.input.press('Escape');
   await expect.poll(() => task.stops).toEqual([{ discard: false }]);
-  await expect(task.input).toHaveValue('');
+  await expectDraft(task.input).toBe('');
   expect(task.stops).toHaveLength(1);
   await expect.poll(() => task.sent).toEqual([{ content: 'A stays queued', mode: 'queue', clientMessageId: expect.any(String) }, { content: 'Use this draft next', mode: 'queue', deliverAfterStop: true, clientMessageId: expect.any(String) }]);
   expect(task.steerPending).toEqual([]);
@@ -569,7 +570,7 @@ test('a send refused after its task view was closed waits in that thread as unse
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
   await page.goto('/app/todo/completed-task');
   await expect(page.getByTestId('user-msg-retry')).toBeVisible();
-  await expect(page.getByTestId('composer-card').getByRole('textbox')).toHaveValue('');
+  await expectDraft(page.getByTestId('composer-card').getByRole('textbox')).toBe('');
 });
 
 for (const shut of ['archived', 'closed'] as const)

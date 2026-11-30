@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, type Route, test } from '@playwright/test';
 import { stubCoordinatorChief } from './helpers.js';
 import { evidenceShot } from './evidence';
+import { expectDraft } from './plain-field';
 
 const TEAM_ID = 'team-1';
 const USER = { id: 'user-1', displayName: '我', avatarUrl: null };
@@ -146,7 +147,7 @@ async function pastePng(page: Page, selector: string, b64: string, name = 'image
   await page.evaluate(
     ({ selector, name, b64 }) => {
       const ta = document.querySelector(selector);
-      if (!(ta instanceof HTMLTextAreaElement)) throw new Error(`no textarea: ${selector}`);
+      if (!(ta instanceof HTMLElement)) throw new Error(`no composer: ${selector}`);
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       const dt = new DataTransfer();
       dt.items.add(new File([bytes], name, { type: 'image/png' }));
@@ -276,7 +277,7 @@ test('detail face: paste paints a placeholder, landing swaps it for a chip at th
   await expect
     .poll(() => thumb.evaluate((el) => (el as HTMLImageElement).naturalWidth))
     .toBe(CARD_W);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   const beforeBox = await settledBox(placeholder);
   expect(beforeBox).not.toBeNull();
   await evidenceShot(page, 'strip-detail-placeholder.png');
@@ -285,8 +286,8 @@ test('detail face: paste paints a placeholder, landing swaps it for a chip at th
   await deferred.releaseAll(); // grant
   await expect.poll(() => deferred.held.length).toBe(1);
   await deferred.releaseAll(); // upload
-  await expect(input).toHaveValue('');
-  await expect(input).not.toHaveValue(/attachment:/);
+  await expectDraft(input).toBe('');
+  await expectDraft(input).not.toMatch(/attachment:/);
 
   await expect(placeholder).toHaveCount(0);
   const chip = strip.getByRole('button', { name: 'pasted-image-1.png', exact: true });
@@ -326,8 +327,8 @@ test('detail face: clicking the settled chip opens the image in the artifact pan
   await deferred.releaseAll(); // grant
   await expect.poll(() => deferred.held.length).toBe(1);
   await deferred.releaseAll(); // upload
-  await expect(input).toHaveValue('');
-  await expect(input).not.toHaveValue(/attachment:/);
+  await expectDraft(input).toBe('');
+  await expectDraft(input).not.toMatch(/attachment:/);
 
   const chip = page.getByTestId('composer-attachments').getByRole('button', { name: 'pasted-image-1.png', exact: true });
   await chip.click();
@@ -342,8 +343,8 @@ test('detail face: clicking the settled chip opens the image in the artifact pan
   await panel.getByTestId('artifact-close').click();
   await expect(panel).toHaveCount(0);
   await expect(page.locator(COMPOSER)).toBeVisible();
-  await expect(input).toHaveValue('');
-  await expect(input).not.toHaveValue(/attachment:/);
+  await expectDraft(input).toBe('');
+  await expectDraft(input).not.toMatch(/attachment:/);
 });
 
 test('detail face: a failed upload keeps an error tile, toasts, keeps the draft', async ({
@@ -380,11 +381,11 @@ test('detail face: a failed upload keeps an error tile, toasts, keeps the draft'
   const failed = strip.getByTestId('attachment-pending');
   await expect(failed).toHaveAttribute('data-state', 'error');
   await expect(failed).toContainText('上传失败');
-  await expect(input).toHaveValue('words that must survive');
+  await expectDraft(input).toBe('words that must survive');
   await failed.getByRole('button', { name: /^移除附件/ }).focus();
   await page.keyboard.press('Enter');
   await expect(strip).toHaveCount(0);
-  await expect(input).toHaveValue('words that must survive');
+  await expectDraft(input).toBe('words that must survive');
 });
 
 test('detail face: a picked file shows an uploading tile, then a file tile whose remove drops its token', async ({
@@ -415,7 +416,7 @@ test('detail face: a picked file shows an uploading tile, then a file tile whose
   await deferred.releaseAll();
   await expect.poll(() => deferred.held.length).toBe(1);
   await deferred.releaseAll();
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 
   const tile = strip.locator('[data-state="ready"]');
   await expect(tile).toHaveCount(1);
@@ -429,7 +430,7 @@ test('detail face: a picked file shows an uploading tile, then a file tile whose
 
   await remove.click();
   await expect(strip).toHaveCount(0);
-  await expect(input).not.toHaveValue(/attachment:/);
+  await expectDraft(input).not.toMatch(/attachment:/);
 });
 
 // —— chief face ————
@@ -475,8 +476,8 @@ test('chief face: placeholder → settled chip → artifact panel preview', asyn
   await deferred.releaseAll(); // grant
   await expect.poll(() => deferred.held.length).toBe(1);
   await deferred.releaseAll(); // upload
-  await expect(input).toHaveValue('');
-  await expect(input).not.toHaveValue(/attachment:/);
+  await expectDraft(input).toBe('');
+  await expectDraft(input).not.toMatch(/attachment:/);
 
   const chip = strip.getByRole('button', { name: 'pasted-image-1.png', exact: true });
   await expect(chip).toBeVisible();

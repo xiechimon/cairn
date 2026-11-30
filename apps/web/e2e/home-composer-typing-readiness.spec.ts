@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { composerInput, expectTypedInFull, PAGES } from './audit-pages.js';
+import { draftOf, expectDraft } from './plain-field';
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -33,7 +34,7 @@ test('the composer capture types into a focused field and keeps the whole word',
   await capture.open?.(page);
 
   await expect(composerInput(page)).toBeFocused();
-  await expect(composerInput(page)).toHaveValue('probe');
+  await expectDraft(composerInput(page)).toBe('probe');
 });
 
 test('typing as soon as the home appears keeps every character under CPU throttling', async ({
@@ -46,7 +47,7 @@ test('typing as soon as the home appears keeps every character under CPU throttl
   await page.keyboard.type('probe');
 
   await expect(composerInput(page)).toBeFocused();
-  await expect(composerInput(page)).toHaveValue('probe');
+  await expectDraft(composerInput(page)).toBe('probe');
   await restore();
 });
 
@@ -69,5 +70,5 @@ test('a field that lost characters fails the capture instead of becoming a compa
   );
 
   expect(rejected.message).toContain('probe');
-  expect(await composerInput(page).inputValue()).not.toBe('probe');
+  expect(await draftOf(composerInput(page))).not.toBe('probe');
 });

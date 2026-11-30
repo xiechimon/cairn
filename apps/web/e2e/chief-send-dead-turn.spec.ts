@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { bootLiveServer, type LiveServer } from './live-server';
+import { expectDraft } from './plain-field';
 
 let server: LiveServer;
 
@@ -100,7 +101,7 @@ test('a message sent while the running turn lost its runner shows at once and st
   await composer.fill(text);
   await composer.press('Enter');
   await expect(page.getByTestId('chief-stream').getByText(text)).toBeVisible({ timeout: 300 });
-  await expect(composer).toHaveValue('');
+  await expectDraft(composer).toBe('');
 
   await expect.poll(() => stepStatus(deadTurn), { timeout: 20_000 }).toBe('stopped');
   const nextTurn = () =>

@@ -213,7 +213,7 @@ export interface ChiefConversationProps {
   below?: ReactNode;
   heroCollapsed?: boolean;
   todoGlances?: ReadonlyMap<string, TodoGlance>;
-  composerRef?: (node: HTMLTextAreaElement | null) => void;
+  composerRef?: (node: HTMLDivElement | null) => void;
   day?: { earlier: number; today: ReactNode };
   lead?: ReactNode;
   draftScope?: string;

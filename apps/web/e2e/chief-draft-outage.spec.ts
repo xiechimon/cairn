@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { PROJECT } from './chief-home-mock';
+import { expectDraft } from './plain-field';
 
 const TEAM = { id: 't1', name: '团队' };
 const USER = { id: 'u1', displayName: 'ian', avatarUrl: null };
@@ -146,19 +147,19 @@ test('a send pressed while the server is down is held pending and goes out once 
   await composer(page).fill(full);
   await composer(page).press('Enter');
 
-  await expect(composer(page)).toHaveValue('');
+  await expectDraft(composer(page)).toBe('');
   await expect(sending(page)).toHaveText(full);
   await expect(page.getByText('发送失败，请重试。')).toHaveCount(0);
 
   await composer(page).fill('接着补充的第二句');
-  await expect(composer(page)).toHaveValue('接着补充的第二句');
+  await expectDraft(composer(page)).toBe('接着补充的第二句');
 
   state.up = true;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
 
   await expect(bubbles(page).filter({ hasText: full })).toHaveCount(1);
   await expect(sending(page)).toHaveCount(0);
-  await expect(composer(page)).toHaveValue('接着补充的第二句');
+  await expectDraft(composer(page)).toBe('接着补充的第二句');
   expect(ledger.size).toBe(1);
   expect(posts.filter((post) => post.content === full)).toHaveLength(1);
 });
@@ -176,14 +177,14 @@ test('a draft typed across a server restart survives the reconnect word for word
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const full = '用你自己的电脑跑一下 uptime 命令，把输出原件告诉我，不要建任务。';
-  await expect(composer(page)).toHaveValue(full);
+  await expectDraft(composer(page)).toBe(full);
 
   state.up = true;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(composer(page)).toHaveValue(full);
+  await expectDraft(composer(page)).toBe(full);
   await composer(page).press('Enter');
   await expect(bubbles(page).filter({ hasText: full })).toHaveCount(1);
-  await expect(composer(page)).toHaveValue('');
+  await expectDraft(composer(page)).toBe('');
 });
 
 test('a proxy answering 503 during a restart keeps the draft and the send, and delivers once', async ({
@@ -198,17 +199,17 @@ test('a proxy answering 503 during a restart keeps the draft and the send, and d
   await composer(page).fill(full);
   await composer(page).press('Enter');
 
-  await expect(composer(page)).toHaveValue('');
+  await expectDraft(composer(page)).toBe('');
   await expect(sending(page)).toHaveText(full);
   await expect(page.getByText('发送失败，请重试。')).toHaveCount(0);
 
   await composer(page).fill('接着补充的第二句');
-  await expect(composer(page)).toHaveValue('接着补充的第二句');
+  await expectDraft(composer(page)).toBe('接着补充的第二句');
 
   state.gateway = false;
   await expect(bubbles(page).filter({ hasText: full })).toHaveCount(1);
   await expect(sending(page)).toHaveCount(0);
-  await expect(composer(page)).toHaveValue('接着补充的第二句');
+  await expectDraft(composer(page)).toBe('接着补充的第二句');
   expect(ledger.size).toBe(1);
   expect(posts.filter((post) => post.content === full)).toHaveLength(1);
 });

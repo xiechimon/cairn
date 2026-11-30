@@ -74,7 +74,7 @@ export function findLowContrast(page: Page, selector = 'body'): Promise<LowContr
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node.textContent?.trim();
       const el = node.parentElement;
-      if (!text || !el || el.closest('script, style, svg, textarea')) continue;
+      if (!text || !el || el.closest('script, style, svg, textarea, [data-compose-target]')) continue;
       const inKbd = el.closest('kbd') !== null;
       if (!inKbd && el.closest('[aria-hidden="true"]')) continue;
       const kind = inKbd ? 'kbd' : el.closest(':disabled, [aria-disabled="true"]') ? 'disabled' : 'text';
@@ -89,6 +89,13 @@ export function findLowContrast(page: Page, selector = 'body'): Promise<LowContr
     for (const el of root.querySelectorAll('input[placeholder], textarea[placeholder]')) {
       const placeholder = el.getAttribute('placeholder');
       if (placeholder) check(el, getComputedStyle(el, '::placeholder').color, 'placeholder', placeholder);
+    }
+    for (const field of root.querySelectorAll('[data-compose-target][aria-placeholder]')) {
+      const placeholder = field.getAttribute('aria-placeholder');
+      const shown = [...(field.parentElement?.querySelectorAll(':scope > span[aria-hidden="true"]') ?? [])].find(
+        (span) => span.textContent === placeholder,
+      );
+      if (placeholder && shown) check(shown, getComputedStyle(shown).color, 'placeholder', placeholder);
     }
     return found;
   }, selector);

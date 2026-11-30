@@ -1,6 +1,7 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { HISTORY, mockLive, TASK, THREAD } from './chief-home-mock';
 import { decodePng } from './png';
+import { expectDraft } from './plain-field';
 
 const LAST_REPLY = '这条和 #9 是同一处，已经补给它了。';
 
@@ -60,7 +61,7 @@ test('selecting a reply shows the pill; R opens the quote box and Enter stages t
   await expect(page.getByTestId('composer-quote-text')).toContainText('已经补给它了');
   await expect(page.getByTestId('composer-quote-reply')).toHaveText('拖拽的 e2e 也补上');
   const composer = page.getByTestId('home-c').getByTestId('chief-composer-input');
-  await expect(composer).toHaveValue('');
+  await expectDraft(composer).toBe('');
   await expect(composer).toBeFocused();
   await composer.press('Enter');
   await expect
@@ -180,7 +181,7 @@ test('two quotes, each with its own reply, and the main text go out as one messa
   await expect(items).toHaveCount(2);
   await expect(items.nth(0).getByTestId('composer-quote-reply')).toHaveText('这句改成 X');
   await expect(items.nth(1).getByTestId('composer-quote-reply')).toHaveText('这句删掉');
-  await expect(composer).toHaveValue('其余都没问题');
+  await expectDraft(composer).toBe('其余都没问题');
   const inCard = await items
     .first()
     .evaluate((el) => el.closest('.chief-composer') !== null);
@@ -279,10 +280,10 @@ test('withdrawing a refused send brings every quote back with its reply', async 
   await expect(bubble).toBeVisible();
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
   await expect(page.getByTestId('composer-quote-reply')).toHaveCount(0);
-  await expect(composer).toHaveValue('');
+  await expectDraft(composer).toBe('');
   await bubble.hover();
   await page.getByTestId('home-c').getByTestId('chief-steer-withdraw').click();
   await expect(bubble).toHaveCount(0);
   await expect(page.getByTestId('composer-quote-reply')).toHaveText(['第一条', '第二条']);
-  await expect(composer).toHaveValue('其余没问题');
+  await expectDraft(composer).toBe('其余没问题');
 });

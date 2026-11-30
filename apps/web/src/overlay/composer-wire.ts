@@ -47,6 +47,8 @@ import {
   lineStartAt,
 } from './ordered-list.js';
 import { usePendingAttachments } from './pending-attachments.js';
+import { plainSelection, setPlainSelection } from './plain-editor.js';
+import { readPlainValue } from './plain-text.js';
 
 export interface ComposerWireOptions {
   editable?: boolean;
@@ -62,8 +64,6 @@ export interface ComposerWireOptions {
     available: boolean;
     onStop?: () => void;
   };
-  growCap?: number;
-  active?: boolean;
   onPickProject?: (project: { id: string; label: string }) => void;
   sendEmpty?: boolean;
 }
@@ -75,15 +75,15 @@ export interface ComposerWire {
   removeToken: (index: number) => void;
   send: () => void;
   queue: () => void;
-  handleChange: (event: ChangeEvent<HTMLTextAreaElement>) => void;
-  handleKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  handleValueChange: (next: string, composing: boolean) => void;
+  handleKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   handleCaretMoved: () => void;
   handleCompositionStart: () => void;
   handleCompositionEnd: () => void;
   handleCompositionCancel: () => void;
   suppressedListLines: ReadonlySet<number> | null;
   handleBlur: () => void;
-  textareaRef: MutableRefObject<HTMLTextAreaElement | null>;
+  editorRef: MutableRefObject<HTMLDivElement | null>;
   fileInputRef: RefObject<HTMLInputElement | null>;
   openFilePicker: () => void;
   attachFiles: (files: File[]) => void;
@@ -91,7 +91,7 @@ export interface ComposerWire {
   attaching: boolean;
   pendingAttachments: PendingAttachment[];
   onPickFiles: (event: ChangeEvent<HTMLInputElement>) => void;
-  handlePaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
+  handlePaste: (event: ClipboardEvent<HTMLDivElement>) => void;
   inlineOpen: boolean;
   inlineCaret: number | null;
   inlineQuery: string;
@@ -120,8 +120,6 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     mentionGroups,
     mentionFiles,
     stop: stopOptions,
-    growCap,
-    active = true,
     onPickProject,
     sendEmpty = false,
   } = options;
@@ -168,7 +166,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     tokensRef.current = tokens;
     fullDraftRef.current = fullDraft;
   }
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const inlineListboxRef = useRef<HTMLDivElement | null>(null);
   const [attaching, setAttaching] = useState(false);
@@ -220,10 +218,11 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
 
   const reevaluate = useCallback(() => {
     if (!editable) return;
-    const ta = textareaRef.current;
-    if (ta == null) return;
-    const caret = ta.selectionStart ?? ta.value.length;
-    applyRange(detectCompletionToken(ta.value, caret, MENTION_COMPLETION_SPEC));
+    const field = editorRef.current;
+    if (field == null) return;
+    const value = readPlainValue(field);
+    const caret = plainSelection(field)?.end ?? value.length;
+    applyRange(detectCompletionToken(value, caret, MENTION_COMPLETION_SPEC));
   }, [editable, applyRange]);
 
   const reevaluateFromChange = useCallback(() => {
@@ -336,7 +335,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     runAttachment(files);
   };
 
-  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+  const handlePaste = (event: ClipboardEvent<HTMLDivElement>) => {
     if (!onAttachment) return;
     const files = filesFromClipboardData(event.clipboardData);
     if (files.length === 0) return;
@@ -354,31 +353,11 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     if (pending == null) return;
     pendingInsertRef.current = null;
     if (pending.value !== draft) return;
-    const ta = textareaRef.current;
-    if (ta == null) return;
-    ta.focus();
-    ta.setSelectionRange(pending.caret, pending.caret);
+    const field = editorRef.current;
+    if (field == null) return;
+    field.focus();
+    setPlainSelection(field, pending.caret);
   }, [draft]);
-
-  useLayoutEffect(() => {
-    if (growCap == null || !active) return;
-    const ta = textareaRef.current;
-    if (ta == null) return;
-    const grow = () => {
-      ta.style.height = '';
-      const grown = Math.min(ta.scrollHeight, growCap);
-      if (grown > ta.clientHeight) ta.style.height = `${grown}px`;
-    };
-    grow();
-    let width = ta.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (ta.clientWidth === width) return;
-      width = ta.clientWidth;
-      grow();
-    });
-    observer.observe(ta);
-    return () => observer.disconnect();
-  }, [draft, growCap, active]);
 
   const applyTextInsert = (
     produce: (
@@ -388,12 +367,13 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     ) => { value: string; caret: number },
     range: CompletionRange | null,
   ) => {
-    const ta = textareaRef.current;
-    if (ta == null) {
+    const field = editorRef.current;
+    if (field == null) {
       setDraft((current) => produce(current, current.length, undefined).value);
       return;
     }
-    const start = range !== null ? range.start : (ta.selectionStart ?? ta.value.length);
+    const start =
+      range !== null ? range.start : (plainSelection(field)?.start ?? readPlainValue(field).length);
     const replaceEnd = range !== null ? range.end : undefined;
     closeInline();
     pendingInsertRef.current = null;
@@ -456,17 +436,14 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
   const insertFile = (path: string) => {
     insertFileAt(path, inlineOpen ? inlineRangeRef.current : null);
   };
-  const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
-    if ((event.nativeEvent as InputEvent | undefined)?.isComposing === false) {
-      resetComposition();
-    }
-    const next = event.target.value;
+  const handleValueChange = (next: string, composing: boolean) => {
+    if (!composing) resetComposition();
     setDraft(next);
     if (!editable) return;
     reevaluateFromChange();
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const isComposing = event.nativeEvent.isComposing || composingRef.current;
     const intent = completionKeyIntent(
       { key: event.key, shiftKey: event.shiftKey, isComposing },
@@ -524,9 +501,10 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
       !event.altKey &&
       !event.shiftKey
     ) {
-      const ta = textareaRef.current;
-      if (ta != null && (ta.selectionStart ?? 0) === (ta.selectionEnd ?? 0)) {
-        const cut = applyOrderedListBackspace(ta.value, ta.selectionStart ?? 0);
+      const field = editorRef.current;
+      const selection = field != null ? plainSelection(field) : null;
+      if (field != null && selection !== null && selection.start === selection.end) {
+        const cut = applyOrderedListBackspace(readPlainValue(field), selection.start);
         if (cut !== null) {
           event.preventDefault();
           pendingInsertRef.current = { value: cut.value, caret: cut.caret };
@@ -542,9 +520,13 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
         event.ctrlKey !== true &&
         event.altKey !== true
       ) {
-        const ta = textareaRef.current;
-        if (ta != null) {
-          const continued = applyOrderedListEnter(ta.value, ta.selectionStart ?? ta.value.length);
+        const field = editorRef.current;
+        if (field != null) {
+          const value = readPlainValue(field);
+          const continued = applyOrderedListEnter(
+            value,
+            plainSelection(field)?.start ?? value.length,
+          );
           if (continued !== null) {
             event.preventDefault();
             pendingInsertRef.current = { value: continued.value, caret: continued.caret };
@@ -566,8 +548,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (target == null) return;
-      const ta = textareaRef.current;
-      if (ta?.contains(target)) return;
+      if (editorRef.current?.contains(target)) return;
       const box = inlineListboxRef.current;
       if (box?.contains(target)) return;
       closeInline();
@@ -578,10 +559,11 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
 
   const handleCompositionStart = useCallback(() => {
     composingRef.current = true;
-    const ta = textareaRef.current;
-    if (ta == null) return;
-    const start = lineStartAt(ta.value, ta.selectionStart ?? ta.value.length);
-    const hasMarker = findListMarkers(ta.value).some((marker) => marker.lineStart === start);
+    const field = editorRef.current;
+    if (field == null) return;
+    const value = readPlainValue(field);
+    const start = lineStartAt(value, plainSelection(field)?.start ?? value.length);
+    const hasMarker = findListMarkers(value).some((marker) => marker.lineStart === start);
     if (!hasMarker) setSuppressedListLines(new Set([start]));
   }, []);
 
@@ -597,7 +579,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
 
   useEffect(() => {
     const onCompositionCancel = (event: Event) => {
-      if (event.target === textareaRef.current) {
+      if (event.target === editorRef.current) {
         endComposition();
       }
     };
@@ -618,7 +600,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     removeToken,
     send,
     queue,
-    handleChange,
+    handleValueChange,
     handleKeyDown,
     handleCaretMoved: reevaluate,
     handleCompositionStart,
@@ -626,7 +608,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     handleCompositionCancel: endComposition,
     suppressedListLines,
     handleBlur,
-    textareaRef,
+    editorRef,
     fileInputRef,
     openFilePicker,
     attachFiles: (files: File[]) => {

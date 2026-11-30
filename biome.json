@@ -215,7 +215,7 @@
       }
     },
     {
-      "includes": ["apps/web/src/components/ui/field.tsx"],
+      "includes": ["apps/web/src/components/ui/field.tsx", "apps/web/src/overlay/plain-editor.tsx"],
       "linter": {
         "rules": {
           "a11y": {

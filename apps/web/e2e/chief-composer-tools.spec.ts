@@ -1,6 +1,7 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { stubCoordinatorChief } from './helpers.js';
 import { evidenceShot } from './evidence';
+import { expectDraft, setCaret as setFieldCaret } from './plain-field';
 
 const TEAM_ID = 'team-1';
 const USER = { id: 'user-1', displayName: '我', avatarUrl: null };
@@ -163,7 +164,7 @@ async function pasteFiles(page: Page, selector: string, files: { name: string; t
   await page.evaluate(
     ({ selector, files }) => {
       const ta = document.querySelector(selector);
-      if (!(ta instanceof HTMLTextAreaElement)) throw new Error(`no textarea: ${selector}`);
+      if (!(ta instanceof HTMLElement)) throw new Error(`no composer: ${selector}`);
       const dt = new DataTransfer();
       for (const f of files) dt.items.add(new File([new Uint8Array(3)], f.name, { type: f.type }));
       ta.dispatchEvent(
@@ -175,15 +176,7 @@ async function pasteFiles(page: Page, selector: string, files: { name: string; t
 }
 
 async function setCaret(page: Page, selector: string, caret: number) {
-  await page.evaluate(
-    ({ selector, caret }) => {
-      const ta = document.querySelector(selector);
-      if (!(ta instanceof HTMLTextAreaElement)) throw new Error(`no textarea: ${selector}`);
-      ta.focus();
-      ta.setSelectionRange(caret, caret);
-    },
-    { selector, caret },
-  );
+  await setFieldCaret(page.locator(selector), caret);
 }
 
 /** Count the chief send POSTs (fresh-thread route). */
@@ -213,7 +206,6 @@ test('trigger: @ opens the inline listbox inside the coordinator; arrows + Enter
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('verify-cairn');
 
-  // Combobox wiring while open (the textarea keeps DOM focus).
   await expect(input).toHaveAttribute('role', 'combobox');
   await expect(input).toHaveAttribute('aria-expanded', 'true');
   const listboxId = await listbox.getAttribute('id');
@@ -224,7 +216,7 @@ test('trigger: @ opens the inline listbox inside the coordinator; arrows + Enter
   await input.press('Enter');
 
   // Whole @query consumed, trailing space landed, nothing sent (FM10).
-  await expect(input).toHaveValue('@verify-cairn ');
+  await expectDraft(input).toBe('@verify-cairn ');
   await expect(listbox).toBeHidden();
   expect(sent).toHaveLength(0);
   await expect(input).toBeFocused();
@@ -244,7 +236,7 @@ test('mouse: hover highlights and the row click inserts without stealing focus (
   await expect(input).toHaveAttribute('aria-activedescendant', rowId as string);
 
   await rows.first().click();
-  await expect(input).toHaveValue('@verify-cairn ');
+  await expectDraft(input).toBe('@verify-cairn ');
   await expect(listbox).toBeHidden();
   await expect(input).toBeFocused();
 });
@@ -261,10 +253,6 @@ test('geometry: the listbox anchors above the composer wrap, left-aligned and no
   await page.waitForTimeout(300);
 
   const lb = await listbox.boundingBox();
-  // #950: the wrap anchor migrated to the textarea box — the
-  // .chief-composer-input-wrap class died with chief.css, and its only in-flow
-  // child was the textarea (the listboxes are absolutely positioned), so the
-  // textarea's box is the same in-flow geometry the wrap carried.
   const wrap = await input.boundingBox();
   expect(lb).not.toBeNull();
   expect(wrap).not.toBeNull();
@@ -284,7 +272,7 @@ test('Esc closes the listbox and the coordinator survives (#146 ladder, FM9)', a
   await input.press('Escape');
   await expect(listbox).toBeHidden();
   await expect(coordinator).toBeVisible();
-  await expect(input).toHaveValue('@ver');
+  await expectDraft(input).toBe('@ver');
 });
 
 // —— clipboard paste face (FM6/FM10) ——
@@ -301,7 +289,7 @@ test('a mid-line image paste becomes a tile and leaves the text alone (FM6)', as
   await setCaret(page, COMPOSER, 5);
   await pasteFiles(page, COMPOSER, [{ name: 'image.png', type: 'image/png' }]);
 
-  await expect(input).toHaveValue('hello world');
+  await expectDraft(input).toBe('hello world');
   await expect(page.getByTestId('composer-attachments').locator('[data-state="ready"]')).toHaveCount(1);
   await expect.poll(() => uploads.grants.length).toBe(1);
   expect(uploads.grants[0]).toMatchObject({
@@ -330,7 +318,7 @@ test('Enter during the upload waits and sends with the token once the upload lan
 
   await input.press('Enter');
   expect(sent).toHaveLength(0);
-  await expect(input).toHaveValue('look at this');
+  await expectDraft(input).toBe('look at this');
 
   await expect.poll(() => deferred.held.length).toBe(1);
   await deferred.releaseAll();
@@ -338,7 +326,7 @@ test('Enter during the upload waits and sends with the token once the upload lan
   await deferred.releaseAll();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).toBe(`${TOKEN_1}\nlook at this`);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 });
 
 // —— transcript rendering (FM7) ——
@@ -449,11 +437,11 @@ test('C15: typing # opens no picker and @ never offers tasks or inserts #seq', a
 
   await input.fill('#');
   await expect(listbox).toBeHidden();
-  await expect(input).toHaveValue('#');
+  await expectDraft(input).toBe('#');
 
   await input.fill('#9');
   await expect(listbox).toBeHidden();
-  await expect(input).toHaveValue('#9');
+  await expectDraft(input).toBe('#9');
 
   await input.fill('@');
   await expect(listbox).toBeVisible();
@@ -463,7 +451,7 @@ test('C15: typing # opens no picker and @ never offers tasks or inserts #seq', a
   await input.fill('@提及');
   await expect(rows).toHaveCount(0);
   await expect(listbox.locator('.mention-inline-empty')).toContainText('没有与"@提及"匹配的结果');
-  await expect(input).toHaveValue('@提及');
+  await expectDraft(input).toBe('@提及');
 });
 
 test('C15: stored [#n](todo:<id>) in Coordinator transcript still renders as task title and links to thread', async ({

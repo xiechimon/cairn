@@ -790,9 +790,9 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
 
     const actionCard = sidePanel.getByTestId('side-chat-action');
     await expectNoLayoutShift(page, actionCard, 'thread panel send reply error', async () => {
-      const textarea = composerCard.locator('textarea');
-      await textarea.fill('Will fail');
-      await textarea.press('Enter');
+      const field = composerCard.locator('[data-compose-target]');
+      await field.fill('Will fail');
+      await field.press('Enter');
       await expect(sidePanel.getByTestId('user-msg-retry')).toBeVisible();
     });
   });

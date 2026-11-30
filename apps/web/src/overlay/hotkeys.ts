@@ -1,4 +1,6 @@
 import { useLayoutEffect } from 'react';
+import { setPlainSelection } from './plain-editor.js';
+import { readPlainValue } from './plain-text.js';
 
 const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 
@@ -35,15 +37,15 @@ function isOnTop(el: HTMLElement): boolean {
   return hit !== null && surface.contains(hit);
 }
 
-function visibleComposeTarget(): HTMLTextAreaElement | null {
-  const usable = [
-    ...document.querySelectorAll<HTMLTextAreaElement>(`textarea[${COMPOSE_TARGET_ATTR}]`),
-  ].filter((el) => !el.readOnly && !el.disabled && el.checkVisibility() && isOnTop(el));
+function visibleComposeTarget(): HTMLElement | null {
+  const usable = [...document.querySelectorAll<HTMLElement>(`[${COMPOSE_TARGET_ATTR}]`)].filter(
+    (el) => el.isContentEditable && el.checkVisibility() && isOnTop(el),
+  );
   return usable[0] ?? null;
 }
 
 export function useTypeToFocus(
-  fieldNow: () => HTMLInputElement | HTMLTextAreaElement | null,
+  fieldNow: () => HTMLInputElement | HTMLTextAreaElement | HTMLElement | null,
   blocked: () => boolean,
 ): void {
   useLayoutEffect(() => {
@@ -56,8 +58,12 @@ export function useTypeToFocus(
       const field = fieldNow();
       if (field === null) return;
       field.focus({ preventScroll: true });
-      const end = field.value.length;
-      field.setSelectionRange(end, end);
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+        const end = field.value.length;
+        field.setSelectionRange(end, end);
+      } else {
+        setPlainSelection(field, readPlainValue(field).length);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

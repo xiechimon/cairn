@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, TASK } from './chief-home-mock.js';
+import { expectDraft } from './plain-field';
 
 const HOME = '/app?scenario=home-c';
 
@@ -151,7 +152,7 @@ test('a thread that has not started says so and takes no message', async ({ page
   await expect(page.locator('.side-panel').getByTestId('composer-placeholder')).toHaveText(
     '开始后才能回复',
   );
-  await expect(page.locator('.side-panel textarea')).toHaveCount(0);
+  await expect(page.locator('.side-panel [data-compose-target]')).toHaveCount(0);
 });
 
 test('an unknown thread id shows a not-found state', async ({ page }) => {
@@ -481,9 +482,9 @@ test('the composer stays usable with the changes open, and switching threads kee
   page,
 }) => {
   await page.goto(`${HOME}&thread=home-c-review&view=changes`);
-  const input = page.locator('.side-panel textarea');
+  const input = page.locator('.side-panel [data-compose-target]');
   await input.fill('looks good');
-  await expect(input).toHaveValue('looks good');
+  await expectDraft(input).toBe('looks good');
   await expect(changesBody(page)).toBeVisible();
 
   await page.goto(`${HOME}&thread=home-c-working-a`);

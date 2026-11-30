@@ -240,8 +240,8 @@ test.describe('mac-desktop titlebar inset', () => {
           for (let x = zone.x + 4; x < zone.x + zone.width; x += 8)
             for (let y = zone.y + 4; y < zone.y + zone.height; y += 8)
               for (const el of document.elementsFromPoint(x, y))
-                if (el.closest('button, a, [role="tab"], input, textarea') !== null)
-                  hits.push(el.closest('button, a, [role="tab"], input, textarea')!.outerHTML.slice(0, 80));
+                if (el.closest('button, a, [role="tab"], [role="textbox"], input, textarea') !== null)
+                  hits.push(el.closest('button, a, [role="tab"], [role="textbox"], input, textarea')!.outerHTML.slice(0, 80));
           return [...new Set(hits)];
         }, TRAFFIC_LIGHT_ZONE);
         expect(covered).toEqual([]);

@@ -162,7 +162,7 @@ test('the thread composer is the main composer: the field, then a tool row with 
         const plus = [...root.querySelectorAll('[data-testid="composer-plus"]')]
           .map((node) => node.getBoundingClientRect())
           .find((rect) => rect.width > 0)!;
-        const input = card.querySelector('textarea')!.getBoundingClientRect();
+        const input = card.querySelector('[data-compose-target]')!.getBoundingClientRect();
         const style = getComputedStyle(card);
         return {
           height: Math.round(box.height),

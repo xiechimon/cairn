@@ -23,7 +23,7 @@ describe('MentionHighlight', () => {
       createElement(MentionHighlight, {
         text,
         registry,
-        textareaRef: { current: null },
+        editorRef: { current: null },
       }),
     );
 
@@ -50,21 +50,21 @@ describe('MentionHighlight', () => {
         createElement(MentionHighlight, {
           text,
           registry,
-          textareaRef: { current: null },
+          editorRef: { current: null },
         }),
       );
       expect(html).not.toContain('data-list-marker=');
     }
   });
 
-  it('moves no glyph off the textarea caret: mirror spans carry only ink, fill and corners, and nothing indents the textarea', () => {
+  it('moves no glyph off the editor caret: mirror spans carry only ink, fill and corners, and nothing pads or spaces the mirror alone', () => {
     const registry = createMentionRegistry();
     registerMention(registry, { kind: 'skill', id: 's1', label: 'code-review' });
     const html = renderToStaticMarkup(
       createElement(MentionHighlight, {
         text: '1. 你好\n2. 请 @code-review 看一下\n- 子项',
         registry,
-        textareaRef: { current: null },
+        editorRef: { current: null },
       }),
     );
     const classes = [...html.matchAll(/<span[^>]*class="([^"]*)"/g)].flatMap((match) =>
@@ -75,6 +75,6 @@ describe('MentionHighlight', () => {
       expect(cls).toMatch(/^(?:text-content-|text-\(--|bg-|rounded-|box-decoration-)/);
     }
     const source = readFileSync(new URL('../src/overlay/mention-highlight.tsx', import.meta.url), 'utf8');
-    expect(source).not.toMatch(/\.style\.(?:textIndent|paddingLeft|letterSpacing|wordSpacing)\s*=/);
+    expect(source).not.toMatch(/\.style\.(?:paddingLeft|letterSpacing|wordSpacing)\s*=/);
   });
 });

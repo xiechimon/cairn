@@ -1,6 +1,7 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { type MockState, mockLive, PROJECT, TASK, taskEntry, THREAD } from './chief-home-mock.js';
 import { evidencePanelShot } from './evidence.js';
+import { expectDraft } from './plain-field';
 
 type Json = (body: unknown, status?: number) => Promise<void>;
 
@@ -169,7 +170,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(input(page)).toBeFocused();
     await expect(field(page)).toHaveCSS('outline-style', 'solid');
     expect(sent).toEqual([]);
-    await expect(page.locator('.chief-composer textarea')).toHaveValue('');
+    await expectDraft(page.locator('.chief-composer [data-compose-target]')).toBe('');
     await expect(page).not.toHaveURL(/thread=/);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await evidencePanelShot(page, `tasks-add-saved-${theme}.png`, panel(page));

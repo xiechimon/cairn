@@ -23,15 +23,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.js';
-import { Textarea } from '../components/ui/textarea.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import type { ComposerFileSeed } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { ComposerAttachments } from '../overlay/composer-attachments.js';
 import { useComposerWire } from '../overlay/composer-wire.js';
-import { MENTION_TEXTAREA_CLS, MentionHighlight } from '../overlay/mention-highlight.js';
+import { MENTION_EDITOR_CLS, MentionHighlight } from '../overlay/mention-highlight.js';
 import { MentionInline } from '../overlay/mention-inline.js';
 import type { MentionGroups } from '../overlay/mention-token.js';
+import { PlainEditor } from '../overlay/plain-editor.js';
 import type { ComposerBinding } from './composer-binding.js';
 import { useComposerModel } from './composer-model-chip.js';
 
@@ -94,7 +94,7 @@ export interface ComposerSurfaceProps {
   onCancelReply?: (() => void) | undefined;
   sendEmpty?: boolean;
   placeholder: string;
-  composerRef?: ((node: HTMLTextAreaElement | null) => void) | undefined;
+  composerRef?: ((node: HTMLDivElement | null) => void) | undefined;
   tab?: ReactNode;
   above: ReactNode;
   threadId?: string | null;
@@ -142,8 +142,6 @@ export function ComposerSurface({
     ...(mentionGroups !== undefined ? { mentionGroups } : {}),
     ...(onPickProject !== undefined ? { onPickProject } : {}),
     ...(stop !== undefined ? { stop } : {}),
-    growCap: 120,
-    active,
     sendEmpty,
   });
   const {
@@ -167,7 +165,7 @@ export function ComposerSurface({
     inlineListboxId,
     inlineListboxRef,
     acceptInlineRow,
-    textareaRef,
+    editorRef,
   } = wire;
   const [seeded, setSeeded] = useState(seededFiles ?? []);
   const attachRef = useRef(wire.attachFiles);
@@ -175,17 +173,17 @@ export function ComposerSurface({
   useImperativeHandle(
     handleRef,
     () => ({
-      focus: (options) => textareaRef.current?.focus(options),
+      focus: (options) => editorRef.current?.focus(options),
       attach: (files) => attachRef.current(files),
     }),
-    [textareaRef],
+    [editorRef],
   );
   const attachComposer = useCallback(
-    (node: HTMLTextAreaElement | null) => {
-      textareaRef.current = node;
+    (node: HTMLDivElement | null) => {
+      editorRef.current = node;
       composerRef?.(node);
     },
-    [textareaRef, composerRef],
+    [editorRef, composerRef],
   );
   const narrow = useNarrow();
   const hasDraft =
@@ -241,7 +239,7 @@ export function ComposerSurface({
         side="top"
         sideOffset={6}
         aria-label={t('更多')}
-        finalFocus={textareaRef}
+        finalFocus={editorRef}
         className={MENU_CONTENT_CLS}
       >
         <KeyedMenuItem
@@ -294,14 +292,14 @@ export function ComposerSurface({
         <div className="flex items-end gap-2">
           {narrow && showPlus && plusMenu}
           <div className="relative min-w-0 flex-1">
-            <Textarea
+            <PlainEditor
               ref={attachComposer}
               data-testid={active ? (inputTestId ?? 'chief-composer-input') : undefined}
               data-compose-target=""
-              className={`h-7 max-h-30 min-h-0 resize-none overflow-y-auto rounded-none border-none bg-transparent px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} md:text-ui tabular-nums shadow-none field-sizing-fixed focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent ${MENTION_TEXTAREA_CLS} placeholder:text-(--text-tertiary) [&::placeholder]:whitespace-nowrap [&::placeholder]:opacity-0`}
+              className={`min-h-7 max-h-30 overflow-y-auto px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} md:text-ui tabular-nums focus-visible:outline-none ${MENTION_EDITOR_CLS}`}
               readOnly={!editable}
               value={wire.draft}
-              onChange={wire.handleChange}
+              onValueChange={wire.handleValueChange}
               onKeyDown={(event) => {
                 if (
                   onCancelReply !== undefined &&
@@ -352,7 +350,7 @@ export function ComposerSurface({
             <MentionHighlight
               text={wire.draft}
               registry={wire.mentionRegistry}
-              textareaRef={wire.textareaRef}
+              editorRef={wire.editorRef}
               suppressedListLines={suppressedListLines}
             />
             <MentionInline

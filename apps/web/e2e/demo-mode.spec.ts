@@ -214,7 +214,7 @@ test('write: a new task is blocked with the toast and nothing is added', async (
 test('write: sending in the detail composer is blocked', async ({ page }) => {
   const traffic = watchTraffic(page);
   await page.goto(`${demo.base}/app/todo/${DEMO.cartMerge}`);
-  await page.locator('.side-panel textarea').fill('请改成先合并再校验库存');
+  await page.locator('.side-panel [data-compose-target]').fill('请改成先合并再校验库存');
   await page.locator('.side-panel .composer-send').click();
   await expect(toast(page)).toBeVisible();
   await expect(page.getByTestId('side-chat-status')).toContainText('待你回答');

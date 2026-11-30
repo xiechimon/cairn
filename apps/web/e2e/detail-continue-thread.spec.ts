@@ -1,5 +1,6 @@
 import { chiefGetResponseSchema } from '@cairn/shared';
 import { expect, test } from '@playwright/test';
+import { expectDraft } from './plain-field';
 
 test('a completed task accepts a follow-up and shows its user bubble and running indicator', async ({
   page,
@@ -160,7 +161,7 @@ test('a completed task accepts a follow-up and shows its user bubble and running
   ).toBeVisible();
   await expect(page.getByText('当前没有运行中的会话，消息未送出', { exact: true })).toHaveCount(0);
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await page.getByTestId('user-msg-retry').click();
   await expect.poll(() => sent).toEqual(['Add a regression test']);
   await expect(
@@ -168,6 +169,6 @@ test('a completed task accepts a follow-up and shows its user bubble and running
   ).toBeVisible();
   await expect(page.getByTestId('live-row')).toBeVisible();
   await expect(page.getByTestId('side-chat-status')).toContainText('运行中');
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   expect(pageErrors).toEqual([]);
 });

@@ -167,7 +167,7 @@ check(
 );
 await shot(page, '01-detail-live.png');
 
-const ta = page.locator('[data-testid="composer-card"] textarea');
+const ta = page.locator('[data-testid="composer-card"] [data-compose-target]');
 const taCount = await ta.count();
 if (taCount === 1) {
   const geo = await ta.evaluate((el) => {
@@ -290,7 +290,7 @@ await page.goto(`${WEB}/app/todo/${todoId}`);
 await page.waitForSelector('[data-testid="detail-head"]', { timeout: 15_000 });
 await probeContrast(page, '[data-testid="detail-title"]', 'head title primary/surface', 4.5);
 await probeContrast(page, '.detail-chip [data-tone]', 'status chip tone pair', 4.5);
-await probeContrast(page, '[data-testid="composer-placeholder"], [data-testid="composer-card"] textarea', 'composer ink', 3);
+await probeContrast(page, '[data-testid="composer-placeholder"], [data-testid="composer-card"] [data-compose-target]', 'composer ink', 3);
 
 writeFileSync(join(EVIDENCE, 'result.json'), JSON.stringify({ checks, artifacts, failures }, null, 1));
 writeFileSync(join(EVIDENCE, 'contrast.json'), JSON.stringify(contrastRows, null, 1));

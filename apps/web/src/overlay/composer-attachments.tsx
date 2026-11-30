@@ -26,7 +26,7 @@ export function ComposerAttachments({
   const thenFocusInput = (remove: () => void) => () => {
     const host = stripRef.current?.parentElement ?? null;
     remove();
-    requestAnimationFrame(() => host?.querySelector<HTMLTextAreaElement>('textarea')?.focus());
+    requestAnimationFrame(() => host?.querySelector<HTMLElement>('[data-compose-target]')?.focus());
   };
   if (pending.length === 0 && settled.length === 0 && seeded.length === 0) return null;
   return (

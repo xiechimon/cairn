@@ -56,7 +56,7 @@ function keyboard(key: string) {
     nativeEvent: { isComposing: false },
     preventDefault: vi.fn(),
     stopPropagation: vi.fn(),
-  } as unknown as KeyboardEvent<HTMLTextAreaElement>;
+  } as unknown as KeyboardEvent<HTMLDivElement>;
 }
 
 const clients: QueryClient[] = [];

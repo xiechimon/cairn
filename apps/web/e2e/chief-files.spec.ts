@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { HISTORY, mockLive, THREAD } from './chief-home-mock';
+import { expectDraft } from './plain-field';
 
 const TEXT_DEEP_LINK =
   '/app?scenario=chief-files&artifact=team-files/att-test-txt.txt&artifactName=test.txt';
@@ -351,7 +352,7 @@ test('a failed drop upload leaves an error tile and a toast, and keeps the draft
   ]);
   await expect(page.locator('[data-sonner-toast]')).toContainText('附件上传失败');
   await expect(page.getByTestId('attachment-pending')).toHaveAttribute('data-state', 'error');
-  await expect(input).toHaveValue('这段话要留着');
+  await expectDraft(input).toBe('这段话要留着');
 });
 
 test('the artifact panel fills the phone screen and switches to the chat', async ({

@@ -200,7 +200,7 @@ test.describe('the home sends to the project it is filtered to (#2531)', () => {
   }) => {
     const state = await mockLive(page);
     await page.goto('/app?project=proj-2&chat=1');
-    await expect(homeInput(page)).toHaveAttribute('placeholder', /cairn-site/);
+    await expect(homeInput(page)).toHaveAttribute('aria-placeholder', /cairn-site/);
     await expect(page.getByTestId('home-c').getByTestId('chief-project-chip')).toHaveCount(0);
     await homeInput(page).fill('把按钮颜色统一一下');
     await homeInput(page).press('Enter');

@@ -38,8 +38,8 @@ const KIND_SKIN: Record<MentionKind, string> = {
 
 const LIST_MARKER_SKIN = 'text-content-secondary';
 
-export const MENTION_TEXTAREA_CLS =
-  'relative z-10 bg-transparent text-transparent caret-foreground selection:bg-(--focus-halo) selection:text-transparent placeholder:text-content-tertiary';
+export const MENTION_EDITOR_CLS =
+  'relative z-10 bg-transparent text-transparent caret-foreground selection:bg-(--focus-halo) selection:text-transparent whitespace-pre-wrap break-words';
 
 type Piece =
   | { text: string; kind?: undefined; listKind?: undefined }
@@ -71,30 +71,57 @@ function pieces(text: string, mentions: DisplayMention[], markers: ListMarkerSpa
   return out;
 }
 
-function syncGeometry(ta: HTMLTextAreaElement, mirror: HTMLDivElement) {
-  mirror.style.left = `${ta.offsetLeft}px`;
-  mirror.style.top = `${ta.offsetTop}px`;
-  mirror.style.width = `${ta.offsetWidth}px`;
-  mirror.style.height = `${ta.offsetHeight}px`;
-  const style = getComputedStyle(ta);
+function listHang(mirror: HTMLDivElement): number {
+  const box = mirror.getBoundingClientRect();
+  const style = getComputedStyle(mirror);
+  const lineLeft =
+    box.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft);
+  return [...mirror.querySelectorAll<HTMLElement>('[data-list-marker]')].reduce(
+    (widest, marker) => {
+      const token = marker.firstChild;
+      const rest = marker.nextElementSibling?.firstChild;
+      if (token === null || rest == null) return widest;
+      const spaces = /^ */.exec(rest.textContent ?? '')?.[0].length ?? 0;
+      const range = document.createRange();
+      range.setStart(token, 0);
+      range.setEnd(rest, spaces);
+      return Math.max(widest, range.getBoundingClientRect().right - lineLeft);
+    },
+    0,
+  );
+}
+
+function hangLists(field: HTMLDivElement, mirror: HTMLDivElement) {
+  const hang = listHang(mirror);
+  const indent = hang > 0 ? `${Math.round(hang * 100) / 100}px hanging each-line` : '';
+  if (field.style.textIndent !== indent) field.style.textIndent = indent;
+  if (mirror.style.textIndent !== indent) mirror.style.textIndent = indent;
+}
+
+function syncGeometry(field: HTMLDivElement, mirror: HTMLDivElement) {
+  mirror.style.left = `${field.offsetLeft}px`;
+  mirror.style.top = `${field.offsetTop}px`;
+  mirror.style.width = `${field.offsetWidth}px`;
+  mirror.style.height = `${field.offsetHeight}px`;
+  const style = getComputedStyle(field);
   const scrollbar =
-    ta.offsetWidth -
-    ta.clientWidth -
+    field.offsetWidth -
+    field.clientWidth -
     Number.parseFloat(style.borderLeftWidth) -
     Number.parseFloat(style.borderRightWidth);
   mirror.style.paddingRight = `${Number.parseFloat(style.paddingRight) + Math.max(0, scrollbar)}px`;
-  mirror.scrollTop = ta.scrollTop;
+  mirror.scrollTop = field.scrollTop;
 }
 
 export function MentionHighlight({
   text,
   registry,
-  textareaRef,
+  editorRef,
   suppressedListLines,
 }: {
   text: string;
   registry: MentionRegistry;
-  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  editorRef: RefObject<HTMLDivElement | null>;
   suppressedListLines?: ReadonlySet<number> | null;
 }) {
   const mirrorRef = useRef<HTMLDivElement | null>(null);
@@ -105,34 +132,37 @@ export function MentionHighlight({
   );
 
   useLayoutEffect(() => {
-    const ta = textareaRef.current;
+    const field = editorRef.current;
     const mirror = mirrorRef.current;
-    if (ta == null || mirror == null) return;
+    if (field == null || mirror == null) return;
     mirror.style.boxSizing = 'border-box';
     const sync = () => {
-      const style = getComputedStyle(ta);
+      const style = getComputedStyle(field);
       for (const key of MIRRORED) mirror.style[key] = style[key];
-      syncGeometry(ta, mirror);
+      syncGeometry(field, mirror);
     };
     sync();
     const frame = requestAnimationFrame(sync);
     const observer = new ResizeObserver(sync);
-    observer.observe(ta);
-    ta.addEventListener('scroll', sync);
+    observer.observe(field);
+    field.addEventListener('scroll', sync);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
-      ta.removeEventListener('scroll', sync);
+      field.removeEventListener('scroll', sync);
     };
-  }, [textareaRef]);
+  }, [editorRef]);
 
   useLayoutEffect(() => {
     let current = true;
     queueMicrotask(() => {
-      const ta = textareaRef.current;
+      const field = editorRef.current;
       const mirror = mirrorRef.current;
-      if (current && ta != null && mirror != null) syncGeometry(ta, mirror);
+      if (current && field != null && mirror != null) syncGeometry(field, mirror);
     });
+    const field = editorRef.current;
+    const mirror = mirrorRef.current;
+    if (field != null && mirror != null) hangLists(field, mirror);
     return () => {
       current = false;
     };

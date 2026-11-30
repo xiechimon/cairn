@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, READY_MACHINE, THREAD } from './chief-home-mock';
+import { expectDraft } from './plain-field';
 
 const composer = (page: Page) => page.getByTestId('home-c').getByTestId('chief-composer-input');
 const bubbles = (page: Page) => page.getByTestId('home-c').getByTestId('chief-bubble');
@@ -86,7 +87,7 @@ test('a slow connection keeps a sent message in the thread without reporting a d
   await composer(page).press('Enter');
 
   await expect(sending(page)).toHaveText('Slow but working', { timeout: 1_000 });
-  await expect(composer(page)).toHaveValue('');
+  await expectDraft(composer(page)).toBe('');
   await page.waitForTimeout(9_000);
   await expect(connectionLine(page)).toHaveCount(0);
   await expect(bubbles(page).filter({ hasText: 'Slow but working' })).toHaveCount(1, {
@@ -123,7 +124,7 @@ test('a rejected send stays in the thread as unsent and one press retries it und
   await composer(page).press('Enter');
 
   await expect(retry(page)).toHaveText('未发送 · 重试', { timeout: 2_000 });
-  await expect(composer(page)).toHaveValue('');
+  await expectDraft(composer(page)).toBe('');
   await expect(toast(page)).toHaveCount(0);
   const bubble = bubbles(page).filter({ hasText: 'Needs one retry' });
   await expect(bubble).toHaveAttribute('data-delivery', 'failed');
@@ -157,7 +158,7 @@ test('withdrawing an unsent message takes it out of the thread and puts its word
   await bubble.hover();
   await page.getByTestId('home-c').getByTestId('chief-steer-withdraw').click();
   await expect(bubble).toHaveCount(0);
-  await expect(composer(page)).toHaveValue('Take this back');
+  await expectDraft(composer(page)).toBe('Take this back');
   await expect
     .poll(() =>
       page.evaluate(
@@ -208,7 +209,7 @@ test('a dropped send retries itself in place and never asks the user to check', 
   await expect.poll(() => posts.length, { timeout: 5_000 }).toBe(2);
   expect(posts[1]?.clientMessageId).toBe(posts[0]?.clientMessageId);
   await expect(sending(page)).toHaveCount(0);
-  await expect(composer(page)).toHaveValue('');
+  await expectDraft(composer(page)).toBe('');
   await expect(toast(page)).toHaveCount(0);
 });
 

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { evidenceShot } from './evidence';
+import { expectDraft } from './plain-field';
 
 const TEAM_ID = 'team-1';
 const USER = { id: 'user-1', displayName: '我', avatarUrl: null };
@@ -97,7 +98,7 @@ test('live face: the draft survives a full-page reload', async ({ page }) => {
   await reloadHoldingStorage(page);
 
   await expect(input).toBeVisible();
-  await expect(input).toHaveValue(DRAFT);
+  await expectDraft(input).toBe(DRAFT);
   await expect.poll(() => storedDraft(page)).toBe(DRAFT);
   const focused = await page.evaluate(() =>
     document.activeElement?.getAttribute('data-testid'),
@@ -125,14 +126,14 @@ test('live face: an accepted send clears the persisted draft (no resurrection)',
   await input.press('Enter');
 
   await expect.poll(() => posts).toBe(1);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 
   await expect.poll(() => storedDraft(page)).toBeNull();
   await evidenceShot(page, 'send-accepted-storage-cleared.png');
 
   await reloadHoldingStorage(page);
   await expect(input).toBeVisible();
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 });
 
 test('live face: a rejected send moves out of the box into the thread and stays there after a reload (#631)', async ({
@@ -151,13 +152,13 @@ test('live face: a rejected send moves out of the box into the thread and stays 
   const unsent = page.locator('[data-testid=chief-bubble][data-delivery=failed]').filter({ hasText: DRAFT });
   await expect(unsent).toBeVisible();
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await expect.poll(() => storedDraft(page)).toBeNull();
   await evidenceShot(page, 'send-rejected-kept-in-thread.png');
 
   await reloadHoldingStorage(page);
   await expect(input).toBeVisible();
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await expect(unsent).toBeVisible();
 });
 
@@ -171,14 +172,14 @@ test('live face: route switches keep the draft (D6 zero regression)', async ({ p
   await expect(page).toHaveURL(/\/app\/settings\/skills/);
   await page.getByRole('dialog', { name: '设置' }).getByRole('button', { name: '关闭设置' }).click();
   await expect(page).toHaveURL(/\/app$/);
-  await expect(input).toHaveValue(DRAFT);
+  await expectDraft(input).toBe(DRAFT);
   await page.goto('/app?pane=tasks&tab=scheduled');
   await expect(page.getByRole('complementary', { name: '任务' })).toBeVisible();
   await page.getByTestId('sidebar-reopen').click();
   await page.mouse.move(700, 400);
   await page.getByRole('complementary').locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' }).click();
   await expect(page).toHaveURL(/\/app$/);
-  await expect(page.getByTestId('home-c').getByTestId('chief-composer-input')).toHaveValue(DRAFT);
+  await expectDraft(page.getByTestId('home-c').getByTestId('chief-composer-input')).toBe(DRAFT);
   await evidenceShot(page, 'd6-legs-draft-intact.png');
 });
 
@@ -192,7 +193,7 @@ test('fixture face: zero writes, zero reads (A0 S11 shape)', async ({ page }) =>
   const input = page.getByTestId('chief-composer-input');
   await expect(input).toBeVisible();
 
-  await expect(input).not.toHaveValue('SEEDED-BY-TEST');
+  await expectDraft(input).not.toBe('SEEDED-BY-TEST');
   await input.fill('fixture typing');
   await expect.poll(() => storedDraft(page)).toBe('SEEDED-BY-TEST');
   await evidenceShot(page, 'fixture-face-storage-untouched.png');
@@ -211,7 +212,7 @@ test('live face: the draft is saved to the server and a fresh device restores it
 
   await page.evaluate(() => localStorage.clear());
   await reloadHoldingStorage(page);
-  await expect(input).toHaveValue(DRAFT);
+  await expectDraft(input).toBe(DRAFT);
   await evidenceShot(page, 'server-draft-restored-on-fresh-device.png');
 });
 
@@ -219,7 +220,7 @@ test('live face: a draft stored by another device appears on open (D110)', async
   const { input } = await openChiefComposer(page, {
     seed: '![shot.png](attachment:team-1/att-1.png)\n来自另一台设备的草稿',
   });
-  await expect(input).toHaveValue(/来自另一台设备的草稿/);
+  await expectDraft(input).toMatch(/来自另一台设备的草稿/);
   await evidenceShot(page, 'server-draft-from-other-device.png');
 });
 
@@ -243,12 +244,12 @@ test('live face: an accepted send clears the server draft, also when it lands on
   await input.press('Enter');
   const unsent = page.locator('[data-testid=chief-bubble][data-delivery=failed]').filter({ hasText: DRAFT });
   await expect(unsent).toBeVisible();
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
 
   accept = true;
   await page.getByTestId('user-msg-retry').click();
   await expect(unsent).toHaveCount(0);
-  await expect(input).toHaveValue('');
+  await expectDraft(input).toBe('');
   await expect.poll(() => store.content).toBe('');
   expect(store.updatedAt).toBeNull();
 });

@@ -53,8 +53,8 @@ vi.mock('react', () => ({
 vi.mock('../src/i18n/provider.js', () => ({ useI18n: () => ({ t: (text: string) => text }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-function keyboard(key: string, modifiers: Partial<KeyboardEvent<HTMLTextAreaElement>> = {}) {
-  return { key, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, repeat: false, nativeEvent: { isComposing: false }, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...modifiers } as unknown as KeyboardEvent<HTMLTextAreaElement>;
+function keyboard(key: string, modifiers: Partial<KeyboardEvent<HTMLDivElement>> = {}) {
+  return { key, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, repeat: false, nativeEvent: { isComposing: false }, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...modifiers } as unknown as KeyboardEvent<HTMLDivElement>;
 }
 
 function composer() {
@@ -99,7 +99,7 @@ test('Escape stops without clearing; a second Escape sends the draft without a s
 
 test('IME composition and repeated Escape never stop or send', () => {
   const wire = composer();
-  wire.handleKeyDown(keyboard('Escape', { nativeEvent: { isComposing: true } as KeyboardEvent<HTMLTextAreaElement>['nativeEvent'] }));
+  wire.handleKeyDown(keyboard('Escape', { nativeEvent: { isComposing: true } as KeyboardEvent<HTMLDivElement>['nativeEvent'] }));
   wire.handleKeyDown(keyboard('Escape', { repeat: true }));
   expect(wire.onStop).not.toHaveBeenCalled();
   expect(wire.onQueue).not.toHaveBeenCalled();
@@ -202,27 +202,14 @@ test('compositioncancel resets composing so subsequent Enter sends', () => {
   expect(wire.onSend).toHaveBeenCalledExactlyOnceWith('Next message');
 });
 
-test('non-composing handleChange resets stuck composing while composing or unspecified handleChange preserves it', () => {
+test('a non-composing value change resets stuck composing while a composing one preserves it', () => {
   const wire = composer();
   wire.handleCompositionStart();
-  wire.handleChange({
-    target: { value: 'Next message' },
-    nativeEvent: { isComposing: true },
-  } as unknown as Parameters<typeof wire.handleChange>[0]);
+  wire.handleValueChange('Next message', true);
   wire.handleKeyDown(keyboard('Enter'));
   expect(wire.onSend).not.toHaveBeenCalled();
 
-  wire.handleChange({
-    target: { value: 'Next message' },
-    nativeEvent: {},
-  } as unknown as Parameters<typeof wire.handleChange>[0]);
-  wire.handleKeyDown(keyboard('Enter'));
-  expect(wire.onSend).not.toHaveBeenCalled();
-
-  wire.handleChange({
-    target: { value: 'Next message' },
-    nativeEvent: { isComposing: false },
-  } as unknown as Parameters<typeof wire.handleChange>[0]);
+  wire.handleValueChange('Next message', false);
   wire.handleKeyDown(keyboard('Enter'));
   expect(wire.onSend).toHaveBeenCalledExactlyOnceWith('Next message');
 });
@@ -287,10 +274,7 @@ test('async caller preserves M2 typed before M1 promise settles', async () => {
   wire1.handleKeyDown(keyboard('Enter'));
   expect(draftProp).toBe('First');
 
-  wire1.handleChange({
-    target: { value: 'Second' },
-    nativeEvent: { isComposing: false },
-  } as unknown as Parameters<typeof wire1.handleChange>[0]);
+  wire1.handleValueChange('Second', false);
   expect(draftProp).toBe('Second');
   render();
 

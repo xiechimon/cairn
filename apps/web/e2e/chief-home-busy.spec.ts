@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { evidenceShot } from './evidence';
 import { verticalGap } from './helpers.js';
+import { expectDraft } from './plain-field';
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -234,7 +235,7 @@ test.describe('chief unavailable (T4)', () => {
     await expect(home.getByTestId('chief-stream').getByTestId('chief-queued-message')).toHaveCount(0);
     await expect(home.getByRole('button', { name: '停止 Coordinator 这次回复' })).toHaveCount(0);
     await expect(home.getByTestId('chief-composer-input')).toHaveAttribute(
-      'placeholder',
+      'aria-placeholder',
       '可以继续说，恢复后按顺序处理',
     );
     await evidenceShot(page, 'outage-desktop.png');
@@ -296,7 +297,7 @@ test.describe('chief unavailable (T4)', () => {
     const home = page.getByTestId('home-c');
     await home.getByTestId('chief-queued-message').nth(1).getByRole('button', { name: '撤回' }).click();
     await expect.poll(() => calls).toContain('DELETE /messages/m2');
-    await expect(home.getByTestId('chief-composer-input')).toHaveValue('顺便把空列提示也改一下');
+    await expectDraft(home.getByTestId('chief-composer-input')).toBe('顺便把空列提示也改一下');
     await expect(home.getByTestId('chief-queued-message')).toHaveCount(1);
   });
 
@@ -505,7 +506,7 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     await row.getByTestId('chief-bubble').hover();
     await row.locator('[data-slot="message-meta"]').getByTestId('chief-steer-withdraw').click();
     await expect.poll(() => calls).toContain('DELETE /messages/m4');
-    await expect(home.getByTestId('chief-composer-input')).toHaveValue('再顺便看下空列提示');
+    await expectDraft(home.getByTestId('chief-composer-input')).toBe('再顺便看下空列提示');
   });
 
   test('withdrawing an unread quoted steer while a draft exists keeps the draft and brings the quote back as an item', async ({
@@ -525,7 +526,7 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     await row.getByTestId('chief-bubble').hover();
     await row.locator('[data-slot="message-meta"]').getByTestId('chief-steer-withdraw').click();
     await expect.poll(() => calls).toContain('DELETE /messages/m4');
-    await expect(input).toHaveValue('还在写的草稿');
+    await expectDraft(input).toBe('还在写的草稿');
     await expect(home.getByTestId('composer-quote-reply')).toHaveText('再顺便看下空列提示');
   });
 
@@ -568,7 +569,7 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     await input.fill('还在写的草稿');
     await rows.last().getByRole('button', { name: '删除' }).click();
     await expect.poll(() => calls).toContain('DELETE /messages/m4');
-    await expect(input).toHaveValue('还在写的草稿\n再顺便看下空列提示');
+    await expectDraft(input).toBe('还在写的草稿\n再顺便看下空列提示');
   });
 
   test('a queued message of quotes alone is listed by its quoted words', async ({ page }) => {
@@ -648,7 +649,7 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     await input.press('Escape');
     await expect.poll(() => calls).toContain('POST /stop');
     expect(calls).not.toContain('DELETE /messages/m1');
-    await expect(input).toHaveValue('');
+    await expectDraft(input).toBe('');
     await expect(home.getByText(FIRST.content, { exact: true })).toBeVisible();
     await expect(home.getByRole('button', { name: '发送' })).toBeVisible();
     await evidenceShot(page, 'stop-queued-turn.png');
@@ -670,7 +671,7 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     });
     await page.goto('/app');
     const input = page.getByTestId('home-c').getByTestId('chief-composer-input');
-    await expect(input).toHaveAttribute('placeholder', '尚未开始，新消息会排在后面');
+    await expect(input).toHaveAttribute('aria-placeholder', '尚未开始，新消息会排在后面');
   });
 
   test('a running turn takes new messages into itself and the composer says so', async ({
@@ -680,7 +681,7 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     await page.goto('/app');
     const home = page.getByTestId('home-c');
     await expect(home.getByTestId('chief-composer-input')).toHaveAttribute(
-      'placeholder',
+      'aria-placeholder',
       '继续说，会直接打断',
     );
     await expect(home.getByTestId('chief-queue')).toHaveCount(0);
@@ -851,11 +852,11 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
     await input.click();
     await input.pressSequentially('第一条插话', { delay: 5 });
     await input.press('Enter');
-    await expect(input).toHaveValue('');
+    await expectDraft(input).toBe('');
 
     await input.pressSequentially('第二条插话', { delay: 5 });
     await input.press('Enter');
-    await expect(input).toHaveValue('');
+    await expectDraft(input).toBe('');
 
     await expect.poll(() => bodies.length).toBe(2);
     expect(bodies[0]).toMatchObject({ content: '第一条插话' });

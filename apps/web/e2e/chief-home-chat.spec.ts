@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { HISTORY, mockLive, type Row, THREAD } from './chief-home-mock';
 import { evidenceShot } from './evidence';
 import { expectNoReplySteps, pressOpenCoordinator } from './helpers.js';
+import { expectDraft } from './plain-field';
 
 test.describe('home is one continuous Coordinator chat (T1)', () => {
   test('a fresh home shows a greeting bubble with starter replies, the composer, and no floating Coordinator', async ({
@@ -115,7 +116,7 @@ test.describe('home is one continuous Coordinator chat (T1)', () => {
     ).toBeVisible();
     await expect(page.getByTestId('home-c').getByTestId('user-msg-retry')).toHaveText('未发送 · 重试');
     await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
-    await expect(input).toHaveValue('');
+    await expectDraft(input).toBe('');
   });
 
   test('a reply names its task as a live task word, a hand-off row and no steps view; reload keeps it', async ({

@@ -1,5 +1,6 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { mockLive, THREAD } from './chief-home-mock';
+import { expectDraft } from './plain-field';
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -144,7 +145,7 @@ test('C11: a pending question is a card in the conversation where it was asked: 
   await expect(question.getByTestId('chief-question-skip')).toHaveText('跳过');
   await expect(question.getByRole('button', { name: '收起' })).toHaveCount(0);
   await expect(page.getByTestId('chief-composer-input')).not.toHaveAttribute(
-    'placeholder',
+    'aria-placeholder',
     'relay-186 cannot run glm-5.3-flash. Which model?',
   );
   await expect.poll(() => posts.some((path) => path.includes('/questions/'))).toBe(false);
@@ -185,7 +186,7 @@ test('a question with no options is a Coordinator message among the choice cards
   await composer.press('Enter');
   await expect.poll(() => sent).toContain('relay-fix');
   await expect(stream.getByTestId('chief-bubble').filter({ hasText: 'relay-fix' })).toBeVisible();
-  await expect(composer).toHaveValue('');
+  await expectDraft(composer).toBe('');
   await expect(stream.getByTestId('chief-question')).toHaveCount(2);
   expect(answered).toEqual([]);
 });
@@ -340,12 +341,12 @@ test('each card keeps its own written answer while the tasks panel moves between
   await focusQuestion(page, A);
   await expect(otherA).toHaveValue('draft for A');
   await expect(otherB).toHaveValue('draft for B');
-  await expect(composer).toHaveValue('');
+  await expectDraft(composer).toBe('');
   await otherA.press('Enter');
   await expect(cardA(page).getByTestId('chief-question-error')).toBeVisible();
   await expect(otherA).toHaveValue('draft for A');
   await expect(otherB).toHaveValue('draft for B');
-  await expect(composer).toHaveValue('');
+  await expectDraft(composer).toBe('');
 });
 
 test('at 375px each card sits in the conversation where it was asked, inside the window, with the composer whole below', async ({
@@ -778,7 +779,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(resting.drops).toBeGreaterThanOrEqual(1);
     expect(resting.radius).toBe('14px');
     expect(Math.round(resting.height)).toBe(46);
-    await composer.locator('textarea').focus();
+    await composer.locator('[data-compose-target]').focus();
     await expect.poll(async () => (await read()).ring).not.toBe(resting.ring);
   });
 }
@@ -889,11 +890,11 @@ test('text typed while the conversation loads stays in the composer when the car
   await page.getByTestId('loading-composer').getByRole('textbox').fill('typed while loading');
   releaseLoad();
   await expect(page.getByTestId('chief-question')).toHaveCount(2);
-  await expect(composer).toHaveValue('typed while loading');
+  await expectDraft(composer).toBe('typed while loading');
   await expect(cardB(page).getByTestId('chief-question-option-0-0')).toBeEnabled();
   await composer.fill('');
   await page.getByTestId('home-c').getByTestId('chief-queued-message').getByRole('button', { name: '撤回' }).click();
-  await expect(composer).toHaveValue('queued note');
+  await expectDraft(composer).toBe('queued note');
   await expect(composer).toBeFocused();
   await expect(page.getByTestId('home-c').getByTestId('chief-queued-message')).toHaveCount(0);
   await expect(cardB(page)).toBeVisible();
@@ -935,7 +936,7 @@ test('a question that arrives while you write leaves the composer text and its u
   );
   const card = cardOf(page, 'ask-0000000c');
   await expect(card).toBeVisible();
-  await expect(composer).toHaveValue('threadDraft');
+  await expectDraft(composer).toBe('threadDraft');
   await expect(async () => {
     await release();
     await expect(activeComposer.getByTestId('attachment-pending')).toHaveCount(0, { timeout: 500 });
@@ -945,7 +946,7 @@ test('a question that arrives while you write leaves the composer text and its u
   await expect
     .poll(() => answered.at(-1)?.body)
     .toEqual({ answers: [{ header: 'Late · #9', choices: ['Yes'] }] });
-  await expect(composer).toHaveValue('threadDraft');
+  await expectDraft(composer).toBe('threadDraft');
   await expect(activeComposer.getByTestId('composer-attachments')).toContainText('late.log');
 });
 

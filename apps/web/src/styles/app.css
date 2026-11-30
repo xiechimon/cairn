@@ -329,7 +329,7 @@
     --tw-ring-shadow: 0 0 transparent;
   }
 
-  .composer textarea:focus-visible {
+  .composer [data-compose-target]:focus-visible {
     outline: none;
   }
 

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { pressAndExpect } from './helpers.js';
+import { expectDraft } from './plain-field';
 
 const SCHEDULES = '/app?scenario=01&pane=tasks&tab=scheduled';
 
@@ -82,7 +83,7 @@ test('editable focus swallows C and ⌘J — the c lands IN the input', async ({
   await expect(field).toHaveValue('c');
 });
 
-test('textarea focus (Coordinator composer) swallows C', async ({ page }) => {
+test('composer focus (Coordinator composer) swallows C', async ({ page }) => {
   await page.goto(SCHEDULES);
   await page.waitForSelector('.board-sidebar', { state: 'attached' });
   await pressAndExpect(page, 'Meta+j', tasksPanel(page), 'hidden');
@@ -90,7 +91,7 @@ test('textarea focus (Coordinator composer) swallows C', async ({ page }) => {
   await expect(composer).toBeFocused();
   await page.keyboard.press('c');
   await expect(dialog(page)).toHaveCount(0);
-  await expect(composer).toHaveValue('c');
+  await expectDraft(composer).toBe('c');
 });
 
 test('Space on a focused button activates it natively; ⌘J fires past button focus', async ({

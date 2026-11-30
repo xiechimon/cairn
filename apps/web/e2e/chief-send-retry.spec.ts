@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { PROJECT } from './chief-home-mock';
+import { draftOf, expectDraft } from './plain-field';
 
 const TEAM = { id: 't1', name: '团队' };
 const USER = { id: 'u1', displayName: 'ian', avatarUrl: null };
@@ -180,7 +181,7 @@ test('a sent message shows at once and dimmed, and the composer clears before th
   await composer(page).fill('Show me before the server answers');
   await composer(page).press('Enter');
   await expect(sending(page)).toHaveText('Show me before the server answers', { timeout: 700 });
-  await expect(composer(page)).toHaveValue('', { timeout: 700 });
+  await expect.poll(() => draftOf(composer(page)), { timeout: 700 }).toBe('');
   await composer(page).press('Enter');
   await expect(sending(page)).toHaveCount(0);
   await expect(bubbles(page).filter({ hasText: 'Show me before the server answers' })).toHaveCount(1);
@@ -196,7 +197,7 @@ test('a rejected send stays in the thread as unsent, and one press retries it wi
   await composer(page).fill('Do not lose this message');
   await composer(page).press('Enter');
   await expect(page.getByTestId('user-msg-retry')).toHaveText('未发送 · 重试');
-  await expect(composer(page)).toHaveValue('');
+  await expectDraft(composer(page)).toBe('');
   const bubble = bubbles(page).filter({ hasText: 'Do not lose this message' });
   await expect(bubble).toHaveAttribute('data-delivery', 'failed');
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
@@ -204,7 +205,7 @@ test('a rejected send stays in the thread as unsent, and one press retries it wi
   await page.getByTestId('user-msg-retry').click();
   await expect(page.getByTestId('user-msg-retry')).toHaveCount(0);
   await expect(bubble).toHaveCount(1);
-  await expect(composer(page)).toHaveValue('');
+  await expectDraft(composer(page)).toBe('');
   await expect(sending(page)).toHaveCount(0);
   expect(posts).toHaveLength(2);
   expect(posts[1]?.clientMessageId).toBe(posts[0]?.clientMessageId);
@@ -219,7 +220,7 @@ test('a send whose response is lost stays pending and is delivered once with the
   await expect(bubbles(page)).toHaveCount(1);
   await composer(page).fill('Retry me');
   await composer(page).press('Enter');
-  await expect(composer(page)).toHaveValue('');
+  await expectDraft(composer(page)).toBe('');
   await expect(sending(page)).toHaveText('Retry me');
   await expect.poll(() => posts.length).toBe(2);
   const [first, second] = posts;
@@ -239,7 +240,7 @@ test('a new message sent while an earlier one is unsent gets its own client mess
   await composer(page).fill('Fix my typo');
   await composer(page).press('Enter');
   await expect(page.getByTestId('user-msg-retry')).toBeVisible();
-  await expect(composer(page)).toHaveValue('');
+  await expectDraft(composer(page)).toBe('');
   await composer(page).fill('Fixed my typo');
   await composer(page).press('Enter');
   await expect(bubbles(page).filter({ hasText: 'Fixed my typo' })).toHaveCount(1);
@@ -257,7 +258,7 @@ test('text typed after sending stays in the composer when that send fails', asyn
   await expect(sending(page)).toHaveText('Sent first');
   await composer(page).fill('Typed while it was sending');
   await expect(page.getByTestId('user-msg-retry')).toBeVisible();
-  await expect(composer(page)).toHaveValue('Typed while it was sending');
+  await expectDraft(composer(page)).toBe('Typed while it was sending');
   await expect(bubbles(page).filter({ hasText: 'Sent first' })).toHaveCount(1);
 });
 
@@ -269,7 +270,7 @@ test('messages sent back to back are posted one at a time, in the order they wer
   await expect(bubbles(page)).toHaveCount(1);
   await composer(page).fill('First of two');
   await composer(page).press('Enter');
-  await expect(composer(page)).toHaveValue('');
+  await expectDraft(composer(page)).toBe('');
   await composer(page).fill('Second of two');
   await composer(page).press('Enter');
   await expect(sending(page)).toHaveCount(2);
@@ -287,7 +288,7 @@ test('a second message sent while the first one is still creating the conversati
   await expect(composer(page)).toBeEditable();
   await composer(page).fill('Opening message');
   await composer(page).press('Enter');
-  await expect(composer(page)).toHaveValue('');
+  await expectDraft(composer(page)).toBe('');
   await composer(page).fill('Follow-up message');
   await composer(page).press('Enter');
   await expect(bubbles(page)).toHaveText(['Opening message', 'Follow-up message']);
@@ -351,7 +352,7 @@ test('a message the server never received survives a renderer crash and is sent 
   expect(posts).toHaveLength(2);
   expect(posts[1]?.clientMessageId).toBe(posts[0]?.clientMessageId);
   expect(ledger.size).toBe(1);
-  await expect(composer(reopened)).toHaveValue('');
+  await expectDraft(composer(reopened)).toBe('');
 });
 
 test('a message the server stored before the renderer crashed comes back once, not twice', async ({

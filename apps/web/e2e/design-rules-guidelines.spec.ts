@@ -58,11 +58,11 @@ test('C7: disabled controls sit beside clear explanatory context', async ({ page
   await page.goto('/app/todo/r8-12?scenario=54');
   const panel = page.getByTestId('side-chat-panel');
   const send = panel.locator('.composer-send');
-  const textarea = panel.locator('textarea[data-compose-target]');
+  const field = panel.locator('[data-compose-target]');
   await expect(send).toBeVisible();
   await expect(send).toBeDisabled();
-  await expect(textarea).toHaveAttribute('placeholder', '回复这个任务');
-  await textarea.fill('ok');
+  await expect(field).toHaveAttribute('aria-placeholder', '回复这个任务');
+  await field.fill('ok');
   await expect(send).toBeEnabled();
 
   await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {

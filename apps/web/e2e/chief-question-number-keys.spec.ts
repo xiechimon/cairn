@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectDraft } from './plain-field';
 
 test('digits are ordinary text in the composer; inside the card a digit moves to that numbered row', async ({ page }) => {
   await page.goto('/app?scenario=home-c');
@@ -9,7 +10,7 @@ test('digits are ordinary text in the composer; inside the card a digit moves to
   await expect(first).toContainText('1');
   await composer.focus();
   await page.keyboard.press('1');
-  await expect(composer).toHaveValue('1');
+  await expectDraft(composer).toBe('1');
   await expect(first).toHaveAttribute('aria-pressed', 'false');
   await composer.fill('');
   await first.focus();

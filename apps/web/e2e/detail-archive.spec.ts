@@ -240,9 +240,9 @@ test('an archived thread locks the composer; unarchive restores it without chang
   await expect(bar).toBeVisible();
   await expect(bar).toContainText('这个任务已归档。取消归档后才能发消息。');
   await expect(page.locator('.side-panel').getByTestId('composer-card')).toHaveCount(0);
-  await expect(page.locator('.side-panel textarea')).toHaveCount(0);
+  await expect(page.locator('.side-panel [data-compose-target]')).toHaveCount(0);
   await page.locator('[data-testid="side-chat-action"][data-action="unarchive"]').getByRole('button', { name: '取消归档' }).click();
-  await expect(page.locator('.side-panel textarea')).toBeVisible();
+  await expect(page.locator('.side-panel [data-compose-target]')).toBeVisible();
   await expect(page.locator('[data-testid="side-chat-action"][data-action="unarchive"]')).toHaveCount(0);
   await continueFromComposer(page, revisions);
   await expect.poll(() => actions).toEqual(['/api/todos/todo-archive/unarchive']);
@@ -289,9 +289,9 @@ test('archive toast Undo restores the composer immediately', async ({
     ),
     page.goto('/app/todo/todo-archive'),
   ]);
-  await expect(page.locator('.side-panel textarea')).toBeVisible();
+  await expect(page.locator('.side-panel [data-compose-target]')).toBeVisible();
   await archive(page);
-  await expect(page.locator('.side-panel textarea')).toHaveCount(0);
+  await expect(page.locator('.side-panel [data-compose-target]')).toHaveCount(0);
   let releaseUnarchive = () => {};
   const unarchiveAllowed = new Promise<void>((resolve) => {
     releaseUnarchive = resolve;
@@ -318,7 +318,7 @@ test('archive toast Undo restores the composer immediately', async ({
     const unarchiveStarted = page.waitForRequest('**/api/todos/todo-archive/unarchive');
     await page.getByRole('button', { name: '撤销', exact: true }).click();
     await unarchiveStarted;
-    await expect(page.locator('.side-panel textarea')).toBeVisible();
+    await expect(page.locator('.side-panel [data-compose-target]')).toBeVisible();
     const refreshedTitle = 'Archive probe after reconnect';
     renameOnReconnect(refreshedTitle);
     await Promise.all([
@@ -329,7 +329,7 @@ test('archive toast Undo restores the composer immediately', async ({
       page.evaluate((eventName) => window.dispatchEvent(new Event(eventName)), disconnectEvent),
     ]);
     await expect(page.getByTestId('side-chat-panel')).toHaveAttribute('aria-label', refreshedTitle);
-    await expect(page.locator('.side-panel textarea')).toBeVisible();
+    await expect(page.locator('.side-panel [data-compose-target]')).toBeVisible();
     await expect(page.locator('[data-testid="side-chat-action"][data-action="unarchive"]')).toHaveCount(0);
   } finally {
     releaseUnarchive();

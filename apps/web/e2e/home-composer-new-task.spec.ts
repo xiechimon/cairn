@@ -18,7 +18,7 @@ async function raiseToast(page: Page) {
   await composer(page).click();
   await page.evaluate(() => {
     const input = document.querySelector('[data-testid=home-c] [data-testid=chief-composer-input]');
-    if (!(input instanceof HTMLTextAreaElement)) throw new Error('no home composer');
+    if (!(input instanceof HTMLElement) || !input.isContentEditable) throw new Error('no home composer');
     const files = new DataTransfer();
     files.items.add(new File([new Uint8Array(3)], 'evil.exe', { type: 'application/x-msdownload' }));
     input.dispatchEvent(

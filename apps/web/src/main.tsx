@@ -48,7 +48,8 @@ function isPersistedOrSearchField(field: HTMLElement): boolean {
     return true;
   }
   return (
-    field instanceof HTMLTextAreaElement && field.closest('[data-testid="side-chat"]') !== null
+    (field instanceof HTMLTextAreaElement || field.isContentEditable) &&
+    field.closest('[data-testid="side-chat"]') !== null
   );
 }
 

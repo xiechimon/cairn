@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, TASK, THREAD } from './chief-home-mock';
+import { expectDraft } from './plain-field';
 
 const HOME = '/app?scenario=home-c';
 
@@ -12,7 +13,7 @@ test('typing with nothing focused lands the keys in the home composer', async ({
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.type('Hi there');
   await expect(composer).toBeFocused();
-  await expect(composer).toHaveValue('Hi there');
+  await expectDraft(composer).toBe('Hi there');
 });
 
 test('typing after clicking a sidebar row still reaches the composer', async ({ page }) => {
@@ -22,7 +23,7 @@ test('typing after clicking a sidebar row still reaches the composer', async ({ 
   await page.getByRole('button', { name: '搜索' }).focus();
   await page.keyboard.press('x');
   await expect(composer).toBeFocused();
-  await expect(composer).toHaveValue('x');
+  await expectDraft(composer).toBe('x');
 });
 
 test('modifier chords, Space and Enter do not steal focus', async ({ page }) => {
@@ -35,7 +36,7 @@ test('modifier chords, Space and Enter do not steal focus', async ({ page }) => 
     await expect(composer).not.toBeFocused();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   }
-  await expect(composer).toHaveValue('');
+  await expectDraft(composer).toBe('');
 });
 
 test('an open dialog keeps its keys', async ({ page }) => {
@@ -46,7 +47,7 @@ test('an open dialog keeps its keys', async ({ page }) => {
   await expect(field).toBeFocused();
   await page.keyboard.type('ab');
   await expect(field).toHaveValue('ab');
-  await expect(homeComposer(page)).toHaveValue('');
+  await expectDraft(homeComposer(page)).toBe('');
 });
 
 async function mockPendingQuestion(page: Page) {
@@ -83,6 +84,6 @@ test('a pending question leaves digits alone: typed with nothing focused, they l
   await expect(option).toBeVisible();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('1');
-  await expect(composer).toHaveValue('1');
+  await expectDraft(composer).toBe('1');
   await expect(option).toHaveAttribute('aria-pressed', 'false');
 });
