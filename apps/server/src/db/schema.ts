@@ -74,6 +74,7 @@ import type {
   TodoSourceKind,
   TranscriptUserOrigin,
   TriggerSource,
+  TurnOrigin,
 } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
 import {
@@ -174,6 +175,7 @@ export const todo = sqliteTable(
     v: integer('v').notNull().default(1),
     createdBy: text('createdBy'),
     ownerId: text('ownerId'),
+    turnOrigin: text('turnOrigin').$type<TurnOrigin>(),
     sourceBuildId: text('sourceBuildId'),
     sourceKind: text('sourceKind').$type<TodoSourceKind | null>(),
     sourceRef: text('sourceRef'),
@@ -339,6 +341,7 @@ export const step = sqliteTable(
     lastProgressAt: epochMs('lastProgressAt'),
     finishedAt: epochMs('finishedAt'),
     prompt: text('prompt'),
+    turnOrigin: text('turnOrigin').$type<TurnOrigin>(),
     promptOrigin: json<StepPromptOrigin>('promptOrigin'),
     scopeProjectId: text('scopeProjectId'),
     ownerMessageIds: json<string[]>('ownerMessageIds'),

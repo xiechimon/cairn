@@ -76,6 +76,9 @@ export type ResumedAtBody = z.infer<typeof resumedAtBodySchema>;
 
 const promptRound = z.number().int().min(1);
 
+export const TURN_ORIGINS = ['typed', 'woken'] as const;
+export type TurnOrigin = (typeof TURN_ORIGINS)[number];
+
 export const stepPromptOriginSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('ci-fix'),

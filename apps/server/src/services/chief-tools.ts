@@ -136,6 +136,7 @@ import {
 } from './tool-guards.js';
 import { readTopModels } from './top-models.js';
 import { insertGateAnnouncement } from './transcript.js';
+import { turnOriginOfStep } from './turn-provenance.js';
 
 export interface ChiefToolDeps extends CommitEffects {
   githubAppTokenSocket?: string | null | undefined;
@@ -904,6 +905,7 @@ export async function executeChiefTool(
                 ? ctx.userId
                 : ctx.chiefAgentId,
             ownerId: ctx.userId,
+            turnOrigin: turnOriginOfStep(db, ctx.stepId),
           },
         );
         db.update(todo).set({ sourceBuildId: ctx.chiefId }).where(eq(todo.id, created.id)).run();

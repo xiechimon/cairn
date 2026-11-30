@@ -16,6 +16,7 @@ import type {
   ThreadReportContent,
   TodoRecord,
   TranscriptUserOrigin,
+  TurnOrigin,
   UserRecord,
 } from '@cairn/shared';
 import {
@@ -870,6 +871,7 @@ export function openProjectChannel(
       ),
       trigger: 'user',
       ownerMessageIds: [],
+      turnOrigin: 'woken',
     });
   }
   const thread = getChiefThread(deps, row.id) ?? row;
@@ -949,6 +951,7 @@ export function retryProjectGreeting(
         prompt: failed.prompt,
         trigger: 'user',
         ownerMessageIds: [],
+        turnOrigin: 'woken',
       });
       return chiefThreadView(scoped, teamId, getChiefThread(scoped, threadId) ?? thread);
     },
@@ -1270,7 +1273,7 @@ export function submitChiefMessage(
   deps: ChiefDeps,
   teamId: string,
   body: ChiefSendBody,
-  opts: { ownerWords?: boolean } = {},
+  opts: { ownerWords?: boolean; turnOrigin?: TurnOrigin } = {},
 ): { result: ChiefSendResult; replayed: boolean } {
   const chiefRow = ensureChief(deps, teamId);
   if (body.tz !== undefined && !isValidTimezone(body.tz))
@@ -1346,6 +1349,7 @@ export function submitChiefMessage(
         trigger: 'user',
         id: message.id,
         ownerMessageIds: opts.ownerWords === false ? [] : [message.id],
+        turnOrigin: opts.turnOrigin ?? 'woken',
         scopeProjectId: picked?.id ?? null,
       });
       completeClientMessage(deps.db, threadRow.id, body.clientMessageId, {
@@ -1381,9 +1385,10 @@ export function sendChiefMessageFromComposer(
   deps: ChiefDeps,
   teamId: string,
   body: ChiefSendBody,
+  opts: { turnOrigin?: TurnOrigin } = {},
 ): { result: ChiefSendResult; replayed: boolean } {
   if (body.threadId !== null) endDeadChiefTurn(deps, teamId, body.threadId);
-  const sent = submitChiefMessage(deps, teamId, body);
+  const sent = submitChiefMessage(deps, teamId, body, opts);
   if (sent.replayed) return sent;
   steerChiefMessage(deps, teamId, sent.result.thread.id, sent.result.message.id);
   return sent;
@@ -1451,6 +1456,7 @@ function enqueueResumedTurn(
       `你之前用 ask_user 提的问题，用户现在答复了：\n${lines.join('\n')}\n请从这里继续。`,
     ),
     trigger: 'user',
+    turnOrigin: 'woken',
     scopeProjectId: projectId,
   });
 }
@@ -1480,6 +1486,7 @@ export function enqueueChiefStep(
     id?: string;
     scopeProjectId?: string | null;
     ownerMessageIds: string[];
+    turnOrigin?: TurnOrigin;
     deferWake?: boolean;
     scheduleId?: string | null;
     scheduledBy?: string | null;
@@ -1501,6 +1508,7 @@ export function enqueueChiefStep(
         machineId: null,
         status: 'pending',
         prompt,
+        turnOrigin: opts.turnOrigin ?? 'woken',
         scopeProjectId: threadRow.projectId ?? opts.scopeProjectId ?? null,
         ownerMessageIds: opts.ownerMessageIds,
         createdAt: nowMs(),
@@ -1650,6 +1658,7 @@ export function scheduleChiefThreadTurn(
         ),
         trigger: 'user',
         ownerMessageIds: [messageId],
+        turnOrigin: 'woken',
         scopeProjectId: threadRow.projectId,
         deferWake: true,
         scheduleId: input.scheduleId,
@@ -1767,6 +1776,7 @@ export function rewindChiefThread(
       prompt: promptWithPickedProject(pickedProjectOf(tx, teamId, anchor.projectId), content),
       trigger: 'user',
       ownerMessageIds: [anchor.id],
+      turnOrigin: 'woken',
       scopeProjectId: anchor.projectId,
       deferWake: true,
     });
@@ -2148,6 +2158,7 @@ export function triggerChiefWakes(
       trigger: 'settle',
       provenance: watchProvenance(todoRecord.id),
       ownerMessageIds: [],
+      turnOrigin: 'woken',
       scopeProjectId: todoRecord.projectId,
     });
   }
@@ -2240,6 +2251,7 @@ export function enqueueOwnershipWake(
       trigger: 'wake',
       provenance: watchProvenance(record.id),
       ownerMessageIds: [],
+      turnOrigin: 'woken',
       scopeProjectId: record.projectId,
     });
   }
@@ -2260,6 +2272,7 @@ export function enqueueOwnershipWake(
     trigger: reason === 'failed' ? 'failed' : 'wake',
     provenance: watchProvenance(record.id),
     ownerMessageIds: [],
+    turnOrigin: 'woken',
     scopeProjectId: record.projectId,
   });
 }
@@ -2308,6 +2321,7 @@ function enqueueGateWake(
     trigger: 'gate',
     provenance: report === null ? watchProvenance(record.id) : reportProvenance(record.id),
     ownerMessageIds: [],
+    turnOrigin: 'woken',
     scopeProjectId: record.projectId,
   });
   if (retry) deps.db.update(step).set({ freshSession: true }).where(eq(step.id, id)).run();
@@ -2469,6 +2483,7 @@ function fireChiefWake(
       trigger: 'wake',
       provenance: wakeProvenance(String(wake.id)),
       ownerMessageIds: [],
+      turnOrigin: 'woken',
       scopeProjectId: wakeTodoProjectId(deps.db, teamId, wake.todoId),
     });
   });

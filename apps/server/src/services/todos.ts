@@ -11,6 +11,7 @@ import type {
   TodoSection,
   TodoSourceKind,
   TodoWaitingOn,
+  TurnOrigin,
   UserRecord,
 } from '@cairn/shared';
 import {
@@ -674,6 +675,7 @@ export function createAutonomousTodo(
     ownerId: string | null;
     sourceKind?: TodoSourceKind;
     sourceRef?: string;
+    turnOrigin?: TurnOrigin;
     issueState?: 'open' | 'closed';
     orchestration?: { threadId: string };
     output?: TodoOutputKind;
@@ -735,6 +737,7 @@ export function createAutonomousTodo(
         v: 1,
         createdBy: input.createdBy,
         ownerId: input.ownerId,
+        turnOrigin: input.turnOrigin ?? 'woken',
         sourceBuildId: null,
         sourceKind:
           input.sourceKind ?? (input.orchestration !== undefined ? 'orchestration' : null),

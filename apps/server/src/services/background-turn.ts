@@ -91,6 +91,7 @@ export async function runBackgroundTurn(
     trigger: 'wake',
     provenance: backgroundSummaryProvenance(),
     ownerMessageIds: [],
+    turnOrigin: 'woken',
     scopeProjectId: input.projectId,
   });
   const deadline = Date.now() + input.timeoutMs;

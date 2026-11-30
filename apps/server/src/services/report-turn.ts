@@ -55,7 +55,9 @@ const MAIL_TURN_OPEN_TOOLS: ReadonlySet<string> = new Set([
 ]);
 const ACTION_WAKE_PROVENANCE_PREFIX = 'action-proposal:';
 
-function mailTurnAllows(name: string): boolean {
+function mailTurnAllows(name: string, params: Record<string, unknown>): boolean {
+  if (name === 'user_computer_shell')
+    return params.escalate === true && params.cancelCallId === undefined;
   return MAIL_TURN_OPEN_TOOLS.has(name) || name.startsWith(CONNECTOR_TOOL_PREFIX);
 }
 
@@ -174,7 +176,7 @@ export function refuseRestrictedTurnTool(
   ownerMessageIds: readonly string[] = [],
 ): void {
   if (turnForcesOutboundApproval(db, prompt)) {
-    if (mailTurnAllows(name)) return;
+    if (mailTurnAllows(name, params)) return;
     throw new HttpError(403, `mail turn cannot call ${name}`);
   }
   if (memoryEditIdOfPrompt(prompt) !== null) {

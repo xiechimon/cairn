@@ -277,6 +277,7 @@ export function submitMemoryEdit(
       trigger: 'wake',
       provenance: memoryEditProvenance(row.id),
       ownerMessageIds: [],
+      turnOrigin: 'woken',
     });
     tx.update(memoryEdit).set({ stepId }).where(eq(memoryEdit.id, row.id)).run();
     return { record: toMemoryEditRecord(tx, { ...row, stepId }), threadId: thread.id };

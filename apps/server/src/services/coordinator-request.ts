@@ -17,6 +17,7 @@ import {
   type TaskSegment,
   type TodoRecord,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
+  type TurnOrigin,
   uncoveredText,
 } from '@cairn/shared';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
@@ -373,7 +374,7 @@ export function createRequestTodo(
   deps: TodoDeps,
   ctx: RequestCtx,
   params: CoordinatorCreateTodoParams & { projectId: string },
-  provenance: { createdBy: string | null; ownerId: string },
+  provenance: { createdBy: string | null; ownerId: string; turnOrigin?: TurnOrigin },
 ): TodoRecord & { uncovered?: string[]; continued?: ContinuedRequest } {
   const { db } = deps;
   let model: TaskRequest['model'];
@@ -445,6 +446,7 @@ export function createRequestTodo(
     spec: renderTaskText(request),
     createdBy: provenance.createdBy,
     ownerId: provenance.ownerId,
+    turnOrigin: provenance.turnOrigin ?? 'woken',
     orchestration: { threadId: ctx.threadId },
     request,
     userSpecAttachmentIds: ownerGrants(segments, ctx.teamId),

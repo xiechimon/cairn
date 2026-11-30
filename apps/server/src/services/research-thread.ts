@@ -63,6 +63,7 @@ export function openResearchThread(
       spec: researchPrompt({ tier: input.tier, title: input.title, question: input.question }),
       createdBy: deps.user.id,
       ownerId: deps.user.id,
+      turnOrigin: 'woken',
       output: 'info',
       ...(input.source === undefined
         ? {}

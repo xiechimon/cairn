@@ -202,6 +202,7 @@ export function deliverMailEvent(
         trigger: 'wake',
         provenance: `mail:${event.id}`,
         ownerMessageIds: [],
+        turnOrigin: 'woken',
         scopeProjectId: null,
       });
     }

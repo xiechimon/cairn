@@ -1975,6 +1975,13 @@
       "when": 1796037448322,
       "tag": "0286_quota_resume_armed",
       "breakpoints": true
+    },
+    {
+      "idx": 290,
+      "version": "6",
+      "when": 1796041033567,
+      "tag": "0290_typed_turn_origin",
+      "breakpoints": true
     }
   ]
 }

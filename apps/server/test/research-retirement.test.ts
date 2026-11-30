@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { expect, onTestFinished, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import * as schema from '../src/db/schema.js';
-import { build, message, step, todo } from '../src/db/schema.js';
+import { build, message, step } from '../src/db/schema.js';
 
 import {
   bootServer,
@@ -35,20 +35,11 @@ test('an upgrade stops only active retired research steps and discards their lat
   const sources = ['research-intake', 'research-citation-check', 'research-stuck', null] as const;
   for (const [index, sourceKind] of sources.entries()) {
     const id = `research-${index}`;
-    s.db
-      .insert(todo)
-      .values({
-        id,
-        projectId,
-        teamId: s.team.id,
-        title: id,
-        sourceKind,
-        seqNum: index + 1,
-        phase: 'building',
-        phaseAt: 1,
-        latestBuildId: id,
-      })
-      .run();
+    sqlite
+      .prepare(
+        'INSERT INTO todo (id, projectId, teamId, title, sourceKind, seqNum, phase, phaseAt, latestBuildId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(id, projectId, s.team.id, id, sourceKind, index + 1, 'building', 1, id);
     insertBuildIntoOldSchema(sqlite, [
       { id, todoId: id, withPlan: false, triggerSource: 'chief', createdAt: 1 },
     ]);
@@ -73,7 +64,7 @@ test('an upgrade stops only active retired research steps and discards their lat
       ]);
     }
   }
-  const tasks = s.db.select().from(todo).all();
+  const tasks = sqlite.prepare('SELECT * FROM todo ORDER BY id').all();
   const before = stepRowsRaw(sqlite);
   migrateAll(sqlite);
   for (const row of before) {
@@ -96,7 +87,19 @@ test('an upgrade stops only active retired research steps and discards their lat
     );
   }
   migrateAll(sqlite);
-  expect(s.db.select().from(todo).all()).toEqual(tasks);
+  const withoutRetiredColumns = (rows: unknown[]) =>
+    rows.map((row) => {
+      const {
+        snoozedUntil: _snoozedUntil,
+        snoozeMode: _snoozeMode,
+        turnOrigin: _turnOrigin,
+        ...rest
+      } = row as Record<string, unknown>;
+      return rest;
+    });
+  expect(withoutRetiredColumns(sqlite.prepare('SELECT * FROM todo ORDER BY id').all())).toEqual(
+    withoutRetiredColumns(tasks),
+  );
   expect(s.db.select().from(build).all()).toEqual(builds);
   expect(s.db.select().from(step).all()).toEqual(stopped);
   expect(s.db.select().from(message).all()).toEqual(messages);

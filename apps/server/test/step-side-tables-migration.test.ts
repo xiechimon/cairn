@@ -55,6 +55,13 @@ function withLiveStepColumns(sqlite: Database.Database, rows: Row[]): Row[] {
   );
 }
 
+function withReferenceColumns(reference: Row[], rows: Row[]): Row[] {
+  const keys = new Set(Object.keys(reference[0] ?? {}));
+  return rows.map((row) =>
+    Object.fromEntries(Object.entries(row).filter(([key]) => keys.has(key))),
+  );
+}
+
 function stepSchemaObjects(sqlite: Database.Database): Row[] {
   return sqlite
     .prepare(
@@ -145,7 +152,9 @@ test('startup moves all six groups on a populated online backup without changing
       expect(
         Object.keys(getTableColumns(schema.step)).filter((column) => moved.has(column)),
       ).toEqual([]);
-      expect(stepRows(sqlite)).toEqual(withLiveStepColumns(sqlite, before));
+      expect(withReferenceColumns(before, stepRows(sqlite))).toEqual(
+        withLiveStepColumns(sqlite, before),
+      );
       const retainedNames = new Set(schemaObjects.map(({ name }) => name));
       const nextSchema = stepSchemaObjects(sqlite);
       expect(nextSchema.filter(({ name }) => retainedNames.has(name))).toEqual(schemaObjects);
@@ -206,7 +215,9 @@ test('startup moves all six groups on a populated online backup without changing
         expect(() =>
           legacy.prepare("UPDATE agent_memory SET layer = 'searchable' WHERE layer = 'log'").run(),
         ).toThrow(/cairn_step_write_generation/);
-        expect(stepRows(legacy)).toEqual(withLiveStepColumns(legacy, before));
+        expect(withReferenceColumns(before, stepRows(legacy))).toEqual(
+          withLiveStepColumns(legacy, before),
+        );
       } finally {
         legacy.close();
       }

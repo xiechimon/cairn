@@ -145,6 +145,7 @@ import {
 } from './phone-computer.js';
 import { sendMustReachAlert } from './push-alerts.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
+import { turnOriginOf } from './turn-provenance.js';
 import { localeOfTeam, localeOfUser } from './user-locale.js';
 
 export {
@@ -410,6 +411,7 @@ function maybeWakeBackgroundShell(db: Db, row: CallRow, wakeDeps: ComputerCallWa
         trigger: 'wake',
         provenance: `shell:${row.id}`,
         ownerMessageIds: [],
+        turnOrigin: 'woken',
         scopeProjectId: threadRow.projectId,
         deferWake: true,
       },
@@ -1460,6 +1462,7 @@ export async function forwardComputerCall(
   }
   let own: { machineId: string } | null = null;
   let phoneTarget: Extract<PhoneComputerTarget, { kind: 'ready' }> | null = null;
+  let escalatedTurn = false;
   if (isOwnComputerTool(tool) || tool === 'attach_file' || isPhoneTool(tool)) {
     const chiefRow =
       stepRow.kind === 'chief'
@@ -1549,47 +1552,48 @@ export async function forwardComputerCall(
         if (unsupported !== null) return { text: unsupported };
       }
       if (tool === 'user_computer_shell' && body.params.escalate === true) {
-        if (turnForcesOutboundApproval(db, stepRow.prompt)) {
-          throw new HttpError(403, 'untrusted turn cannot escalate host shell commands');
-        }
-        if (thread.id === NO_CARD_THREAD) {
-          throw new HttpError(
-            409,
-            'No Coordinator conversation can ask the owner to approve this command.',
-          );
-        }
         const validated = validateHostShellEscalationParams(body.params);
         if (validated.kind === 'refused') return { text: validated.text };
-        const hostRow = db
-          .select({ name: machine.name })
-          .from(machine)
-          .where(eq(machine.id, target.machineId))
-          .get();
-        const binding = {
-          machineId: target.machineId,
-          command: validated.command,
-          ...(validated.cwd !== undefined ? { cwd: validated.cwd } : {}),
-          ...(validated.timeoutMs !== undefined ? { timeoutMs: validated.timeoutMs } : {}),
-        };
-        const proposal = proposeAction(db, {
-          teamId: thread.teamId,
-          actionId: HOST_SHELL_ESCALATION_ACTION,
-          targetId: hostShellEscalationTargetId(thread.id, binding),
-          input: binding,
-          threadId: thread.id,
-          scopeProjectId: stepRow.scopeProjectId,
-          card: hostShellEscalationCard(
-            hostRow?.name ?? 'Mac',
-            binding.command,
-            binding.cwd,
-            localeOfUser(db, thread.userId),
-          ),
-        });
-        if (proposal.created)
-          announceQuestion(deps, thread.id, proposalCardId(proposal.proposalId));
-        return {
-          text: `Waiting for owner approval (proposal ${proposal.proposalId}) to run this command without the sandbox. Nothing has run yet. Tell the owner this step needs their approval on the card and end your turn.`,
-        };
+        if (turnOriginOf(stepRow) === 'typed') {
+          escalatedTurn = true;
+        } else {
+          if (thread.id === NO_CARD_THREAD) {
+            throw new HttpError(
+              409,
+              'No Coordinator conversation can ask the owner to approve this command.',
+            );
+          }
+          const hostRow = db
+            .select({ name: machine.name })
+            .from(machine)
+            .where(eq(machine.id, target.machineId))
+            .get();
+          const binding = {
+            machineId: target.machineId,
+            command: validated.command,
+            ...(validated.cwd !== undefined ? { cwd: validated.cwd } : {}),
+            ...(validated.timeoutMs !== undefined ? { timeoutMs: validated.timeoutMs } : {}),
+          };
+          const proposal = proposeAction(db, {
+            teamId: thread.teamId,
+            actionId: HOST_SHELL_ESCALATION_ACTION,
+            targetId: hostShellEscalationTargetId(thread.id, binding),
+            input: binding,
+            threadId: thread.id,
+            scopeProjectId: stepRow.scopeProjectId,
+            card: hostShellEscalationCard(
+              hostRow?.name ?? 'Mac',
+              binding.command,
+              binding.cwd,
+              localeOfUser(db, thread.userId),
+            ),
+          });
+          if (proposal.created)
+            announceQuestion(deps, thread.id, proposalCardId(proposal.proposalId));
+          return {
+            text: `Waiting for owner approval (proposal ${proposal.proposalId}) to run this command without the sandbox. Nothing has run yet. Tell the owner this step needs their approval on the card and end your turn.`,
+          };
+        }
       }
     } else {
       const target = phoneComputerTarget(deps, thread, stepId, tool, body.params);
@@ -1718,6 +1722,7 @@ export async function forwardComputerCall(
         machineId: own.machineId,
         computerId: null,
         hostTool: true,
+        ...(escalatedTurn ? { hostShellEscalation: 'approved' as const } : {}),
       }).then((sent) => sent.result);
     const pinnedCairn =
       followsCurrentPage && pageProducer?.ownerChrome === false
@@ -1821,6 +1826,7 @@ interface DispatchRoute {
   scopeKey?: string;
   phone?: Extract<PhoneComputerTarget, { kind: 'ready' }>;
   hostTool?: true;
+  hostShellEscalation?: 'approved';
   ownerChrome?: true;
   browserRows?: BrowserSecretRow[];
 }
@@ -2200,6 +2206,9 @@ async function dispatchComputerCall(
       ? { tabScope: browserTabScope(stepRow), browserScope: browserScopeFor(thread) }
       : {}),
     ...(target.ownerChrome === true ? { ownerChrome: 'browsermcp' as const } : {}),
+    ...(target.hostShellEscalation === 'approved'
+      ? { hostShellEscalation: 'approved' as const }
+      : {}),
     ...(target.hostTool !== true && target.phone === undefined
       ? { computerGrant: browserTool ? ('browser' as const) : ('desktop' as const) }
       : {}),

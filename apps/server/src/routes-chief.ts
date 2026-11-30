@@ -77,7 +77,9 @@ function sendFromComposer(
 ): ReturnType<typeof sendDesignComments> {
   const { designCommentIds, ...rest } = body;
   if (designCommentIds === undefined)
-    return Promise.resolve(sendChiefMessageFromComposer(deps, teamId, rest));
+    return Promise.resolve(
+      sendChiefMessageFromComposer(deps, teamId, rest, { turnOrigin: 'typed' }),
+    );
   return sendDesignComments(deps, teamId, { ...rest, designCommentIds });
 }
 

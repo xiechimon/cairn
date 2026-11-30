@@ -5,6 +5,7 @@ import type {
   StepFailureCode,
   StepKind,
   StepPromptOrigin,
+  TurnOrigin,
 } from '@cairn/shared';
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { QuotaWaitRow, StepFallbackRow, StepRanModel, StepStallMeta } from './schema.js';
@@ -40,6 +41,7 @@ export const step = sqliteTable(
     lastProgressAt: epochMs('lastProgressAt'),
     finishedAt: epochMs('finishedAt'),
     prompt: text('prompt'),
+    turnOrigin: text('turnOrigin').$type<TurnOrigin>(),
     promptOrigin: json<StepPromptOrigin>('promptOrigin'),
     scopeProjectId: text('scopeProjectId'),
     ownerMessageIds: json<string[]>('ownerMessageIds'),

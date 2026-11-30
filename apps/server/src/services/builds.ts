@@ -46,6 +46,7 @@ import { type StepSchedulePatch, writeSchedule } from './step-groups/schedule.js
 import { skillInjectionColumns } from './step-groups/skill-injection.js';
 import { stepQueueProjector } from './step-queue.js';
 import { type BuildStepRoute, listBuildStepRoutes } from './step-route.js';
+import { turnOriginOf } from './turn-provenance.js';
 import type { QuestionAnswer } from './worker-questions.js';
 
 export {
@@ -266,6 +267,18 @@ export function enqueueStep(
     current === undefined || !BLOCKED_STEP_KINDS.includes(kind)
       ? undefined
       : deps.db.select().from(todo).where(eq(todo.id, current.todoId)).get();
+  const inheritedTurnOrigin =
+    byPerson === true
+      ? ('typed' as const)
+      : current === undefined
+        ? ('woken' as const)
+        : turnOriginOf(
+            deps.db
+              .select({ turnOrigin: todo.turnOrigin })
+              .from(todo)
+              .where(eq(todo.id, current.todoId))
+              .get() ?? { turnOrigin: null },
+          );
   deps.db.transaction((tx) => {
     tx.insert(step)
       .values({
@@ -275,6 +288,7 @@ export function enqueueStep(
         machineId: null,
         status: 'pending',
         prompt: prompt ?? null,
+        turnOrigin: inheritedTurnOrigin,
         promptOrigin: promptOrigin ?? null,
         freshSession: freshSession === true,
         byPerson: byPerson === true,

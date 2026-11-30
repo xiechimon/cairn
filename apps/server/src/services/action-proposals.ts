@@ -743,6 +743,7 @@ export function dispatchActionWakes(deps: ChiefDeps & { registry?: readonly Acti
         prompt,
         scopeProjectId: subscriber.scopeProjectId,
         ownerMessageIds: [],
+        turnOrigin: 'woken',
         trigger: 'wake',
         provenance: `action-proposal:${row.proposalId}`,
       });

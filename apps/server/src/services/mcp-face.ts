@@ -268,6 +268,7 @@ export async function executeMcpTool(
         spec: str(args, 'spec'),
         createdBy: null,
         ownerId: ctx.user.id,
+        turnOrigin: 'woken',
       });
       if (platform === undefined) return json(record);
       setTodoPlatform(db, requireTeamTodo(db, record.id, ctx.teamId), platform);

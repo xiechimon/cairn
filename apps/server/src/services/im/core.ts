@@ -1091,6 +1091,7 @@ export function createImService(deps: ImServiceDeps): ImService {
         trigger: 'wake',
         provenance: `im:${row.platform}:${connId}:${msg.chat.key}`,
         ownerMessageIds: written === null ? [] : [written.id],
+        turnOrigin: 'woken',
         deferWake: claimedSameOrigin !== undefined,
       });
       return written;
