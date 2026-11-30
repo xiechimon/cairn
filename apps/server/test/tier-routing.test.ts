@@ -615,7 +615,7 @@ describe('Coordinator model choice and fallback lifecycle', () => {
     expect(t1.todoId).not.toBe(t2.todoId);
   });
 
-  test('mid-step 429/quota/outage/auth fallback, stale fallback advance, quota-wait release clears tried, and zero-usage pins ranModel', async () => {
+  test('a routed task stays on its model through 429 and quota, quota-wait release clears tried, and zero-usage pins ranModel', async () => {
     const w = await setupWorld();
     const p1 = addApiProvider(w, 'gw-a', [
       {
@@ -640,45 +640,39 @@ describe('Coordinator model choice and fallback lifecycle', () => {
     const c429 = await claim(w);
     expect(c429?.agent).toMatchObject({ provider: 'gw-a', modelId: 'a-mid' });
     await done(w, c429!.step.id, { status: 'failed', errorMessage: '429 Too Many Requests' });
-    const retried429 = await claim(w);
-    expect(retried429?.step.id).toBe(c429!.step.id);
-    expect(retried429?.agent).toMatchObject({ provider: 'gw-a', modelId: 'a-pro' });
-    expect(systemNotes(w, b429).some((n) => n.includes('已换备用模型'))).toBe(true);
+    expect(await claim(w)).toBeNull();
+    expect(systemNotes(w, b429).some((n) => n.includes('已换备用模型'))).toBe(false);
 
-    await done(w, retried429!.step.id, {
+    const qa = await setupWorld();
+    addApiProvider(qa, 'gw-a', [{ id: 'a-fast', name: 'A Fast' }]);
+    addApiProvider(qa, 'gw-b', [{ id: 'b-fast', name: 'B Fast' }]);
+    seedRoute(qa.s, 'session', { provider: 'gw-a', modelId: 'a-fast' });
+    await createAndBuild(qa, 'quota work', { difficulty: 'easy' });
+    const cq = await claim(qa);
+    expect(cq?.agent?.provider).toBe('gw-a');
+    await done(qa, cq!.step.id, {
       status: 'failed',
       errorMessage: 'insufficient quota',
       quotaBlock: { kind: 'quota', providerId: 'gw-a', reason: 'insufficient quota' },
     });
-    const jumped = await claim(w);
-    expect(jumped?.agent?.provider).toBe('gw-b');
+    const parked = readStepFixture(qa.s.db, cq!.step.id)!;
+    expect(parked.status).toBe('waiting_quota');
+    expect(parked.fallback).toBeNull();
+    expect(await claim(qa)).toBeNull();
 
-    await done(w, jumped!.step.id, {
+    const zw = await setupWorld();
+    addApiProvider(zw, 'gw-z', [{ id: 'z-1', name: 'Z1' }]);
+    seedRoute(zw.s, 'session', { provider: 'gw-z', modelId: 'z-1' });
+    await createAndBuild(zw, 'zero usage job', { difficulty: 'easy' });
+    const cz = await claim(zw);
+    await done(zw, cz!.step.id, {
       status: 'success',
       noOutput: true,
       hasChanges: false,
       usage: [],
     });
-    const zeroRetry = await claim(w);
-    expect(zeroRetry?.agent).toEqual(
-      expect.objectContaining({ provider: 'gw-b', modelId: jumped!.agent!.modelId }),
-    );
-
-    await done(w, zeroRetry!.step.id, {
-      status: 'failed',
-      errorMessage: '402 quota',
-      quotaBlock: { kind: 'quota', providerId: 'gw-b', reason: 'exhausted' },
-    });
-    const stalePending = readStepFixture(w.s.db, zeroRetry!.step.id)!;
-    if (stalePending.status === 'pending' && stalePending.fallback?.model) {
-      w.s.db
-        .update(providerTable)
-        .set({ models: [] })
-        .where(eq(providerTable.providerId, stalePending.fallback.model.provider))
-        .run();
-      const advanced = await claim(w);
-      expect(advanced).not.toBeNull();
-    }
+    const zeroRetry = await claim(zw);
+    expect(zeroRetry?.agent).toEqual(expect.objectContaining({ provider: 'gw-z', modelId: 'z-1' }));
 
     const qw = await setupWorld();
     addApiProvider(qw, 'only-q', [{ id: 'q-1', name: 'Q1' }]);
@@ -771,7 +765,7 @@ describe('Coordinator model choice and fallback lifecycle', () => {
     });
   });
 
-  test('explicit task model pin, checkpoint continuity, and merge/review unchanged', async () => {
+  test('explicit task model pin, checkpoint continuity, a picked model never swapped, and merge/review unchanged', async () => {
     const w = await setupWorld();
     addApiProvider(w, 'tiered', [
       {
@@ -825,7 +819,7 @@ describe('Coordinator model choice and fallback lifecycle', () => {
     w.s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.id, first!.step.id)).run();
 
     addApiProvider(w, 'unauthorized-backup', [{ id: 'unauth-1', name: 'Unauth 1' }]);
-    const pinnedStale = await createAndBuild(w, 'pinned stale fallback stays scoped', {
+    const pinnedStale = await createAndBuild(w, 'a picked model that cannot run is never swapped', {
       difficulty: 'easy',
       model: 'm-pro',
     });
@@ -843,8 +837,7 @@ describe('Coordinator model choice and fallback lifecycle', () => {
         },
       }),
     );
-    const advancedPastStale = await claim(w);
-    expect(advancedPastStale?.agent).toMatchObject({ provider: 'tiered', modelId: 'm-fast' });
+    expect(await claim(w)).toBeNull();
   });
 
   test('github push permission filters machines before choosing primary vs secondary source', async () => {

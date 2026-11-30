@@ -10,7 +10,6 @@ import {
   step as stepTable,
 } from '../src/db/schema.js';
 import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
-import { serverTakesTurn } from '../src/services/machine-claim.js';
 import { getModelLiveness } from '../src/services/model-liveness.js';
 import { providerHealth } from '../src/services/provider-health.js';
 import { createProvider } from '../src/services/providers.js';
@@ -218,40 +217,6 @@ describe('the model a Coordinator step ran is recorded at claim, not re-derived 
     expect(res.status).toBe(200);
     const tok = (await res.json()) as { provider: { providerId: string } | null };
     expect(tok.provider?.providerId).toBe('workbuddy');
-  });
-
-  test('a fallback-pinned step is not swallowed by the in-server drain after the rule changed', async () => {
-    const s = bootServer({ claimHoldMs: 100 });
-    disposables.push(() => s.dispose());
-    insertClaudeSubscription(s);
-    const { token, machineId } = await enroll(s, CLAUDE_REPORT);
-    addProvider(s, 'workbuddy', [{ id: 'deepseek-v4.1-flash' }]);
-    seedRoute(s, 'coordinator', {
-      provider: 'claude-code',
-      modelId: 'claude-sonnet-5-5',
-      fallbackModels: [{ provider: 'claude-code', modelId: 'claude-opus-5-5' }],
-      machineId,
-    });
-    const stepId = await newTurn(s);
-    const claimed = await claim(s, token);
-    expect(claimed?.agent).toMatchObject({ provider: 'claude-code' });
-    await done(s, token, stepId, {
-      status: 'failed',
-      errorMessage: '404 model not found',
-    });
-    expect(stepRow(s, stepId).fallback?.model).toEqual({
-      provider: 'claude-code',
-      modelId: 'claude-opus-5-5',
-    });
-    seedRoute(s, 'coordinator', {
-      provider: 'workbuddy',
-      modelId: 'deepseek-v4.1-flash',
-      machineId,
-    });
-    setCoordinatorInServer(true);
-    expect(serverTakesTurn(s.db, s.team.id, stepRow(s, stepId))).toBe(false);
-    const again = await claim(s, token);
-    expect(again?.agent).toMatchObject({ provider: 'claude-code', modelId: 'claude-opus-5-5' });
   });
 
   test('in-server providers run the model the step carries, not the live rule', async () => {

@@ -730,7 +730,6 @@ export const routingRule = sqliteTable(
     provider: text('provider').notNull(),
     modelId: text('modelId').notNull(),
     thinkingLevel: text('thinkingLevel'),
-    fallbackModels: json<ModelRef[] | null>('fallbackModels'),
     machineId: text('machineId').references(() => machine.id),
     requiredCapabilities: json<RequiredCapabilities | null>('requiredCapabilities'),
     seededFromAgentId: text('seededFromAgentId'),

@@ -1,4 +1,4 @@
-import type { StepActionOrigin, TodoRecord, TriggerSource } from '@cairn/shared';
+import type { ModelRef, StepActionOrigin, TodoRecord, TriggerSource } from '@cairn/shared';
 import {
   buildFailureRowContent,
   buildRestartPrompt,
@@ -33,6 +33,7 @@ import {
   assertPermanentRefusalCleared,
   retryIsParked,
 } from './retry-parking.js';
+import { writeQuota } from './step-groups/quota.js';
 import { getTodo, setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
 
@@ -47,7 +48,7 @@ export async function restartFailedBuild(
   deps: BuildDeps,
   row: typeof build.$inferSelect,
   initialTodo: TodoRecord,
-  body: { feedback: string; clientMessageId: string },
+  body: { feedback: string; clientMessageId: string; model?: ModelRef },
   actorName: string,
   origin: StepActionOrigin,
   beforeCommit: (() => void) | undefined,
@@ -96,6 +97,13 @@ export async function restartFailedBuild(
       conversationId,
     });
     beforeCommit?.();
+  };
+  const runOnPicked = (stepId: string) => {
+    const model = body.model;
+    if (model === undefined) return;
+    deps.db.transaction((tx) =>
+      writeQuota(tx, stepId, { fallback: { model, tried: [], zeroUsageRetried: false } }),
+    );
   };
   deps.db.transaction(() => {
     claimClientMessage(deps.db, buildId, body.clientMessageId, {
@@ -188,7 +196,7 @@ export async function restartFailedBuild(
         .where(eq(build.id, reworkTarget.id))
         .run();
       continueOn(reworkTarget.id);
-      enqueueStep(
+      const reused = enqueueStep(
         deps,
         reworkTarget.id,
         reuseKind,
@@ -202,6 +210,7 @@ export async function restartFailedBuild(
         origin === 'person',
         { kind: 'restart' },
       );
+      runOnPicked(reused.id);
       setTodoPhase(deps, todoRecord.id, 'queued', {
         latestBuildId: reworkTarget.id,
         lastRunAt: now,
@@ -272,9 +281,17 @@ export async function restartFailedBuild(
     const stepPrompt =
       [restartPrompt, priorLessons].filter((part) => part != null && part !== '').join('\n\n') ||
       undefined;
-    enqueueStep(deps, newId, 'session', todoRecord.teamId, stepPrompt, false, origin === 'person', {
-      kind: 'first-task',
-    });
+    const first = enqueueStep(
+      deps,
+      newId,
+      'session',
+      todoRecord.teamId,
+      stepPrompt,
+      false,
+      origin === 'person',
+      { kind: 'first-task' },
+    );
+    runOnPicked(first.id);
     setTodoPhase(deps, todoRecord.id, 'queued', {
       latestBuildId: newId,
       lastRunAt: createdAt,

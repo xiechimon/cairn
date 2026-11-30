@@ -586,7 +586,6 @@ describe('machine-claim split: protocol, lease kernel, and payload builder', () 
         provider: agentRow.provider,
         modelId: agentRow.modelId,
         thinkingLevel: agentRow.thinkingLevel,
-        fallbackModels: null,
         machineId: agentRow.machineId,
         requiredCapabilities: null,
         tools: [],

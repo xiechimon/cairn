@@ -81,7 +81,6 @@ describe('Coordinator-blocked attribution in login warnings', () => {
             provider: 'devin',
             modelId: 'swe-2',
             thinkingLevel: null,
-            fallbackModels: null,
             machineId: null,
             requiredCapabilities: null,
             seededFromAgentId: null,

@@ -2857,7 +2857,6 @@ export function mapChief(
     ...(opts.draft !== undefined ? { draft: opts.draft } : {}),
     ...(env.outage != null ? { outage: env.outage } : {}),
     ...(outageMachines.length > 0 ? { outageMachines } : {}),
-    ...(active?.fallbackModel != null ? { fallbackModel: active.fallbackModel } : {}),
     ...(quickReplies.length > 0 ? { quickReplies } : {}),
   };
 }

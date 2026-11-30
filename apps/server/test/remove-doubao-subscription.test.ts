@@ -159,27 +159,10 @@ test('the upgrade moves every Doubao setting and open step back to what the user
   try {
     const all = (query: string) => sqlite.prepare(query).all() as Row[];
     const parsed = (value: unknown) => (typeof value === 'string' ? JSON.parse(value) : value);
-    expect(
-      all('SELECT id, fallbackModels FROM routing_rule ORDER BY id').map((row) => ({
-        ...row,
-        fallbackModels: parsed(row.fallbackModels),
-      })),
-    ).toEqual([
-      {
-        id: 'rule-clean',
-        fallbackModels: [
-          { provider: 'relay', modelId: 'two' },
-          { provider: 'relay', modelId: 'one' },
-        ],
-      },
-      {
-        id: 'rule-mixed',
-        fallbackModels: [
-          { provider: 'relay', modelId: 'one' },
-          { provider: 'relay', modelId: 'two' },
-        ],
-      },
-      { id: 'rule-only-doubao', fallbackModels: null },
+    expect(all('SELECT id FROM routing_rule ORDER BY id')).toEqual([
+      { id: 'rule-clean' },
+      { id: 'rule-mixed' },
+      { id: 'rule-only-doubao' },
     ]);
     expect(
       all('SELECT id, modelOverrides FROM project ORDER BY id').map((row) => ({

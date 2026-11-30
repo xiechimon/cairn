@@ -48,6 +48,7 @@ export * from './merge-gate.js';
 export * from './message.js';
 export * from './model-display.js';
 export * from './model-source.js';
+export * from './model-unavailable.js';
 export * from './needs-you.js';
 export * from './notification.js';
 export * from './plan.js';

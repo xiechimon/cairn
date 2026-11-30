@@ -1,8 +1,6 @@
 import {
   type AgentTurnKind,
   agentTurnKindOf,
-  CHIEF_MODEL_FALLBACK_KIND,
-  type ChiefModelFallbackContent,
   type MachineDoneBody,
   type OtelObservation,
   type StepKind,
@@ -20,7 +18,6 @@ import {
   stopPending,
 } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import { fallbackAnnounced } from './chief-model-switch.js';
 import { releaseUnconsumedSteer } from './chief-turns.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import { finishCoordinatorTurn, recordStepUsage } from './coordinator-steps.js';
@@ -33,13 +30,7 @@ import {
   upsertChiefRow,
   upsertMessage,
 } from './machine-deps.js';
-import {
-  modelKey,
-  planModelFallback,
-  ranModel,
-  recordProviderOutcome,
-  withBackupChain,
-} from './model-fallback.js';
+import { ranModel, recordProviderOutcome } from './model-fallback.js';
 import { markModelDead } from './model-liveness.js';
 import { stepScopeProjectId } from './picked-project.js';
 import { coordinatorProfile, type RouteProfile } from './routing-rules.js';
@@ -229,37 +220,6 @@ export function chiefStepAgent(deps: MachineDeps, stepRow: StepRow): RouteProfil
   return thread ? coordinatorProfile(deps.db, thread.teamId, thread.projectId) : null;
 }
 
-export function requeueChiefStepOnFallback(
-  deps: MachineDeps,
-  stepRow: StepRow,
-  agentRow: RouteProfile | null,
-  outcome: MachineDoneBody,
-): boolean {
-  if (agentRow === null) return false;
-  const plan = planModelFallback(
-    deps,
-    { ...stepRow, ...readQuota(deps.db, stepRow.id) },
-    withBackupChain(deps.db, agentRow),
-    outcome,
-    { derivedChain: agentRow.fallbackModels === null },
-  );
-  if (plan === null) return false;
-  if (plan.trigger === 'model_unavailable') markTurnModelDead(deps, stepRow, plan.from);
-  const content: ChiefModelFallbackContent = {
-    kind: CHIEF_MODEL_FALLBACK_KIND,
-    from: modelKey(plan.from),
-    to: modelKey(plan.to),
-    stepId: stepRow.id,
-    reason: plan.trigger,
-    announced: fallbackAnnounced(deps.db, stepRow.buildId, modelKey(plan.to)),
-  };
-  requeueTurnStep(deps, stepRow, plan.row, {
-    id: `chief-fallback-${stepRow.id}-${plan.row.tried.length}`,
-    content: JSON.stringify(content),
-  });
-  return true;
-}
-
 export function settleCoordinatorTurn(
   deps: MachineDeps,
   stepRow: StepRow,
@@ -271,7 +231,6 @@ export function settleCoordinatorTurn(
     deferProviderOutcome?: boolean;
     alreadyReleasedSteer?: boolean;
     alreadyRecordedOutcome?: boolean;
-    skipFallback?: boolean;
     chiefAgent?: RouteProfile | null;
     stopComputer?: boolean;
   },
@@ -292,10 +251,6 @@ export function settleCoordinatorTurn(
       false,
       opts?.deferProviderOutcome ?? false,
     );
-  }
-  if (!opts?.skipFallback && requeueChiefStepOnFallback(deps, stepRow, chiefAgent, outcome)) {
-    if (opts?.stopComputer) stopStepComputer(deps, stepRow.id);
-    return { fellBack: true };
   }
   finishCoordinatorTurn(deps, stepRow, outcome, opts?.observation);
   if (opts?.stopComputer) {

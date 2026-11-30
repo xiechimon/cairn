@@ -1,5 +1,5 @@
-import { formatModelDisplayName } from '@cairn/shared';
-import { Info, WifiOff } from 'lucide-react';
+import { WifiOff } from 'lucide-react';
+import { ModelChoices } from '../board/model-choice-chips.js';
 import { formatRetryWhen } from '../board/retry-copy.js';
 import {
   NOTICE_ACTION_CLS,
@@ -40,10 +40,12 @@ function outageWhy(
 
 export function ChiefOutageBanner({
   outage,
+  thread = null,
   onSettings,
   className,
 }: {
   outage: NonNullable<ChiefContent['outage']>;
+  thread?: { teamId: string; threadId: string } | null;
   onSettings?: (() => void) | undefined;
   className?: string | undefined;
 }) {
@@ -60,6 +62,17 @@ export function ChiefOutageBanner({
     : time !== null
       ? t('{time} 会自动再试', { time })
       : t('恢复时间还不确定');
+  const settings = onSettings != null && (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={t('给 Coordinator 换模型')}
+      className={NOTICE_ACTION_CLS}
+      onClick={onSettings}
+    >
+      {t('换模型')}
+    </Button>
+  );
   return (
     <div className={className ?? NOTICE_WRAP_CLS}>
       <NoticeLine
@@ -75,50 +88,15 @@ export function ChiefOutageBanner({
           when: whenLong,
         })}
         actions={
-          onSettings != null && (
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={t('给 Coordinator 换模型')}
+          thread !== null && outage.reason !== 'runner-offline' ? (
+            <ModelChoices
+              scope={{ kind: 'chief', ...thread }}
+              stopKey={`${outage.reason}|${outage.retryAt ?? ''}`}
               className={NOTICE_ACTION_CLS}
-              onClick={onSettings}
-            >
-              {t('换模型')}
-            </Button>
-          )
-        }
-      />
-    </div>
-  );
-}
-
-export function ChiefFallbackBanner({
-  model,
-  onSettings,
-}: {
-  model: string;
-  onSettings?: (() => void) | undefined;
-}) {
-  const { t } = useI18n();
-  const label = formatModelDisplayName(model);
-  return (
-    <div className={NOTICE_WRAP_CLS}>
-      <NoticeLine
-        layout="plain"
-        tone="waiting"
-        live
-        icon={Info}
-        testId="chief-fallback-banner"
-        contentClassName={NOTICE_ROW_TEXT_CLS}
-        label={t('本次用备用模型 {model} 回复', { model: label })}
-        info={t('Coordinator 的主模型暂时不可用，本次改用备用模型 {model} 回复，判断可能不够准确', {
-          model: label,
-        })}
-        actions={
-          onSettings != null && (
-            <Button variant="ghost" size="sm" className={NOTICE_ACTION_CLS} onClick={onSettings}>
-              {t('换模型')}
-            </Button>
+              fallback={settings}
+            />
+          ) : (
+            settings
           )
         }
       />

@@ -7,6 +7,7 @@ import {
   turnErrorCopy,
 } from '../api/mappers.js';
 import { canUpdateDesktop, updateDesktopNow } from '../board/desktop-update.js';
+import { ModelChoices } from '../board/model-choice-chips.js';
 import { PANE_PARAM } from '../board/work-panel.js';
 import {
   NOTICE_ACTION_CLS,
@@ -89,6 +90,7 @@ export function TurnFailureCard({
   onRetry,
   retrying = false,
   onDismiss,
+  thread = null,
 }: {
   error: TurnErrorFacts;
   runId: string | null;
@@ -96,9 +98,11 @@ export function TurnFailureCard({
   onRetry?: (() => void) | undefined;
   retrying?: boolean;
   onDismiss: () => void;
+  thread?: { teamId: string; threadId: string } | null;
 }) {
   const { t } = useI18n();
   const notice = failureCardNotice(error, t);
+  const choiceScope = thread === null ? null : { kind: 'chief' as const, ...thread };
   const actions = notice.actions.filter((action) =>
     action === 'update'
       ? canUpdateDesktop()
@@ -165,6 +169,13 @@ export function TurnFailureCard({
                 </Button>
               );
             })}
+            {choiceScope !== null && (
+              <ModelChoices
+                scope={choiceScope}
+                stopKey={`${runId ?? ''}|${error.message}`}
+                className={NOTICE_ACTION_CLS}
+              />
+            )}
             {runId !== null && <RunTraceLink runId={runId} />}
             <Button
               variant="ghost"

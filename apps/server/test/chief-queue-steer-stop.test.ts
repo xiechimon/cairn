@@ -1,6 +1,6 @@
 import type { ClaimedStep } from '@cairn/shared';
 import { claimedStepSchema, stripTurnContext } from '@cairn/shared';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { afterAll, beforeEach, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
@@ -18,13 +18,13 @@ import { sendChiefMessage } from '../src/services/chief.js';
 import { CHIEF_TURN_STOP_GRACE_MS, sweepOverlongChiefTurns } from '../src/services/chief-turns.js';
 import { providerHealth } from '../src/services/provider-health.js';
 import { sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
+import { writeTopModels } from '../src/services/top-models.js';
 import {
   bootServer,
   claimedGeneration,
   insertClaudeSubscription,
   issueApiKey,
   seedRoute,
-  subscriptionClaudeReport,
   type TestServer,
 } from './helpers.js';
 import { readStepFixture } from './step-groups-fixture.js';
@@ -65,16 +65,12 @@ interface ThreadView {
   id: string;
   activeRun: unknown;
   pending?: PendingEntry[];
-  fallbackModel?: string | null;
   turnQueue?: unknown;
   turnRunning?: boolean;
   waitingRerun?: 'ready' | 'held' | null;
 }
 
-async function setupWorld(
-  fallbackModels: { provider: string; modelId: string }[] | null = null,
-  providerIds: readonly string[] = ['relay-a', 'relay-b'],
-) {
+async function setupWorld(providerIds: readonly string[] = ['relay-a', 'relay-b']) {
   const s: TestServer = bootServer({ claimHoldMs: 100, pingIntervalMs: 3_600_000 });
   insertClaudeSubscription(s);
   disposables.push(() => s.dispose());
@@ -111,7 +107,6 @@ async function setupWorld(
     provider: 'relay-a',
     modelId: 'model-a',
     machineId,
-    fallbackModels,
   });
   const projRes = await call(s.app, 'POST', '/api/projects', { body: { name: 'queue-proj' } });
   const projectId = ((await projRes.json()) as { id: string }).id;
@@ -180,7 +175,13 @@ async function setupWorld(
     async envelope() {
       const res = await call(s.app, 'GET', `/api/teams/${teamId}/chief`);
       return (await res.json()) as {
-        outage?: { reason: string; retryAt: number | null; model: string | null } | null;
+        outage?: {
+          reason: string;
+          retryAt: number | null;
+          model: string | null;
+          resumable?: boolean;
+          resumeAt?: number | null;
+        } | null;
       };
     },
     messages() {
@@ -729,7 +730,7 @@ describe('stop (T5)', () => {
     ['a login error', 'Antigravity login failed: Authentication required'],
     ['a quota error', QUOTA_ERROR],
   ])('an accepted stop stays a stop when the turn then ends in %s', async (_name, errorMessage) => {
-    const w = await setupWorld([{ provider: 'relay-b', modelId: 'm' }]);
+    const w = await setupWorld();
     await w.send('第一句');
     const running = await w.claim();
     expect((await w.stop()).status).toBe(200);
@@ -821,27 +822,9 @@ describe('stop (T5)', () => {
 const CAPACITY_ERROR = '529: overloaded_error';
 
 const REQUEUES = [
-  {
-    cause: 'moved to its backup model',
-    errorMessage: '429: too many requests',
-    fallback: [{ provider: 'relay-b', modelId: 'model-b' }],
-    waiting: 'ready',
-  },
-  // A turn parks only when no backup model can take it, so these worlds hold one provider.
-  { cause: 'was held for quota', errorMessage: QUOTA_ERROR, fallback: null, waiting: 'held' },
-  {
-    cause: 'is waiting on capacity',
-    errorMessage: CAPACITY_ERROR,
-    fallback: null,
-    waiting: 'held',
-  },
+  { cause: 'was held for quota', errorMessage: QUOTA_ERROR },
+  { cause: 'is waiting on capacity', errorMessage: CAPACITY_ERROR },
 ] as const;
-
-function requeueWorld(fallback: readonly { provider: string; modelId: string }[] | null) {
-  return fallback === null
-    ? setupWorld(null, ['relay-a'])
-    : setupWorld([...(fallback as readonly { provider: string; modelId: string }[])]);
-}
 
 type World = Awaited<ReturnType<typeof setupWorld>>;
 
@@ -863,11 +846,11 @@ function userIds(w: World): string[] {
 describe('a Stop press never deletes a message', () => {
   test.each(REQUEUES)(
     'stop ends a turn that $cause, keeps the message and marks it stopped',
-    async ({ errorMessage, fallback, waiting }) => {
-      const w = await requeueWorld(fallback);
+    async ({ errorMessage }) => {
+      const w = await setupWorld(['relay-a']);
       const first = await requeued(w, errorMessage);
       const view = await w.thread();
-      expect(view.waitingRerun).toBe(waiting);
+      expect(view.waitingRerun).toBe('held');
       expect(view.pending).toEqual([]);
       const res = await w.stop();
       expect(res.status).toBe(200);
@@ -885,8 +868,8 @@ describe('a Stop press never deletes a message', () => {
 
   test.each(REQUEUES)(
     'the message of a turn that $cause can no longer be withdrawn',
-    async ({ errorMessage, fallback }) => {
-      const w = await requeueWorld(fallback);
+    async ({ errorMessage }) => {
+      const w = await setupWorld(['relay-a']);
       const first = await requeued(w, errorMessage);
       const refused = await w.withdraw(first);
       expect(refused.status).toBe(409);
@@ -897,7 +880,7 @@ describe('a Stop press never deletes a message', () => {
   );
 
   test('stop ends a merged turn that waits to run again and keeps every message', async () => {
-    const w = await setupWorld([{ provider: 'relay-b', modelId: 'model-b' }]);
+    const w = await setupWorld(['relay-a']);
     const first = await w.send('第一句');
     const running = await w.claim();
     const second = w.queue('第二句');
@@ -956,7 +939,7 @@ describe('a Stop press never deletes a message', () => {
   });
 
   test('a later message held behind a waiting turn stays withdrawable', async () => {
-    const w = await setupWorld(null, ['relay-a']);
+    const w = await setupWorld(['relay-a']);
     await requeued(w, QUOTA_ERROR);
     const second = w.queue('第二句');
     expect((await w.thread()).pending).toEqual([{ messageId: second, state: 'held' }]);
@@ -1005,7 +988,7 @@ describe('a message sent to a dead turn starts a new turn at once', () => {
 
 describe('chief unavailable (T4)', () => {
   test('a quota failure with no backup parks the turn, reports an outage, and the held messages resume together', async () => {
-    const w = await setupWorld(null, ['relay-a']);
+    const w = await setupWorld(['relay-a']);
     const first = await w.send('第一句');
     const running = await w.claim();
     await w.done(running!.step.id, { status: 'failed', errorMessage: QUOTA_ERROR });
@@ -1025,7 +1008,7 @@ describe('chief unavailable (T4)', () => {
   });
 
   test('capacity without a backup parks the chief with the effective provider', async () => {
-    const w = await setupWorld(null, ['relay-a']);
+    const w = await setupWorld(['relay-a']);
     await w.send('第一句');
     const running = await w.claim();
     expect(running).not.toBeNull();
@@ -1058,6 +1041,55 @@ describe('chief unavailable (T4)', () => {
     },
   );
 
+  test('a parked turn offers other favorites, and a press runs only that turn on the picked one', async () => {
+    const w = await setupWorld();
+    writeTopModels(w.s.db, w.teamId, [
+      { provider: 'relay-a', modelId: 'm', thinkingLevel: null },
+      { provider: 'relay-b', modelId: 'm', thinkingLevel: null },
+    ]);
+    const first = await w.send('第一句');
+    const running = await w.claim();
+    await w.done(running!.step.id, { status: 'failed', errorMessage: QUOTA_ERROR });
+    expect(w.stepRow(first)).toMatchObject({ status: 'pending', holdReason: 'quota' });
+    expect(await w.claim()).toBeNull();
+    const base = `/api/teams/${w.teamId}/chief/threads/${w.threadId}`;
+    const listed = await call(w.s.app, 'GET', `${base}/model-choices`);
+    expect(((await listed.json()) as { models: unknown[] }).models).toEqual([
+      expect.objectContaining({ provider: 'relay-b', modelId: 'm' }),
+    ]);
+    const picked = await call(w.s.app, 'POST', `${base}/model`, {
+      body: { provider: 'relay-b', modelId: 'm', thinkingLevel: null },
+    });
+    expect(picked.status).toBe(202);
+    const rerun = await w.claim();
+    expect(rerun?.step.id).toBe(first);
+    expect(rerun?.agent?.provider).toBe('relay-b');
+    expect(rerun?.agent?.modelId).toBe('m');
+    expect(w.s.db.select().from(routingRule).all()[0]?.provider).toBe('relay-a');
+  });
+
+  test('a turn that failed on its model reruns your message on the picked favorite', async () => {
+    const w = await setupWorld();
+    writeTopModels(w.s.db, w.teamId, [{ provider: 'relay-b', modelId: 'm', thinkingLevel: null }]);
+    const first = await w.send('第一句');
+    const running = await w.claim();
+    await w.done(running!.step.id, {
+      status: 'failed',
+      errorMessage: '404: {"type":"model_not_found","message":"model-a is not supported"}',
+    });
+    expect(w.stepRow(first)?.status).toBe('failed');
+    const picked = await call(
+      w.s.app,
+      'POST',
+      `/api/teams/${w.teamId}/chief/threads/${w.threadId}/model`,
+      { body: { provider: 'relay-b', modelId: 'm', thinkingLevel: null } },
+    );
+    expect(picked.status).toBe(202);
+    const rerun = await w.claim();
+    expect(rerun?.agent?.provider).toBe('relay-b');
+    expect(stripTurnContext(rerun?.instruction ?? '')).toBe('第一句');
+  });
+
   test('a held message can be withdrawn while the chief is down', async () => {
     const w = await setupWorld();
     await w.send('第一句');
@@ -1066,127 +1098,5 @@ describe('chief unavailable (T4)', () => {
     const second = w.queue('第二句');
     expect((await w.withdraw(second)).status).toBe(200);
     expect(w.messages().some((m) => m.id === second)).toBe(false);
-  });
-
-  test('with a backup model the turn retries on it, no outage, and the thread names the model', async () => {
-    const w = await setupWorld([{ provider: 'relay-b', modelId: 'model-b' }]);
-    await w.send('第一句');
-    const running = await w.claim();
-    await w.done(running!.step.id, { status: 'failed', errorMessage: QUOTA_ERROR });
-    expect((await w.envelope()).outage ?? null).toBeNull();
-    const retried = await w.claim();
-    expect(retried?.step.id).toBe(running!.step.id);
-    expect(retried?.agent?.provider).toBe('relay-b');
-    expect(retried?.agent?.modelId).toBe('model-b');
-    expect((await w.thread()).fallbackModel).toBe('relay-b/model-b');
-    const note = w.messages().find((m) => m.id.startsWith('chief-fallback-'));
-    expect(JSON.parse(note!.content as string)).toEqual({
-      kind: 'chief_model_fallback',
-      from: 'relay-a/model-a',
-      to: 'relay-b/model-b',
-      stepId: running!.step.id,
-      reason: 'quota',
-      announced: true,
-    });
-  });
-
-  test('the thread says once when a turn runs on the backup and when the primary is back, and a flapping provider adds no lines', async () => {
-    const w = await setupWorld([{ provider: 'relay-b', modelId: 'model-b' }]);
-    const shownSwitches = () =>
-      w.s.db
-        .select()
-        .from(chiefMessage)
-        .where(eq(chiefMessage.threadId, w.threadId))
-        .orderBy(chiefMessage.createdAt, sql`rowid`)
-        .all()
-        .filter((m) => m.role === 'system' && m.id.startsWith('chief-'))
-        .map((m) => JSON.parse(m.content as string) as Record<string, unknown>)
-        .filter(
-          (c) =>
-            (c.kind === 'chief_model_fallback' && c.announced === true) ||
-            c.kind === 'chief_model_restored',
-        );
-    const turn = async (failFirst: boolean) => {
-      await w.send(`turn ${w.messages().length}`);
-      const running = await w.claim();
-      if (failFirst) {
-        await w.done(running!.step.id, { status: 'failed', errorMessage: QUOTA_ERROR });
-        const retried = await w.claim();
-        await w.done(retried!.step.id, { status: 'success' });
-      } else {
-        await w.done(running!.step.id, { status: 'success' });
-      }
-    };
-    await turn(true);
-    await turn(false);
-    expect(shownSwitches()).toEqual([
-      expect.objectContaining({
-        kind: 'chief_model_fallback',
-        from: 'relay-a/model-a',
-        to: 'relay-b/model-b',
-      }),
-      expect.objectContaining({ kind: 'chief_model_restored', model: 'relay-a/model-a' }),
-    ]);
-    await turn(true);
-    await turn(false);
-    await turn(true);
-    expect(shownSwitches()).toHaveLength(2);
-    w.s.db
-      .update(chiefMessage)
-      .set({ createdAt: sql`${chiefMessage.createdAt} - ${16 * 60_000}` })
-      .where(eq(chiefMessage.threadId, w.threadId))
-      .run();
-    await turn(false);
-    await turn(true);
-    expect(shownSwitches()).toHaveLength(3);
-    expect(shownSwitches()[2]).toEqual(
-      expect.objectContaining({ kind: 'chief_model_fallback', to: 'relay-b/model-b' }),
-    );
-  });
-
-  test('a backup model on another runtime is skipped when no machine can run it', async () => {
-    const w = await setupWorld([{ provider: 'claude-code', modelId: 'sonnet' }]);
-    w.s.db;
-    await w.send('第一句');
-    const running = await w.claim();
-    await w.done(running!.step.id, { status: 'failed', errorMessage: QUOTA_ERROR });
-    expect((await w.envelope()).outage?.reason).toBe('quota');
-    expect(w.stepRow(running!.step.id)?.fallback ?? null).toBeNull();
-  });
-
-  test('a backup model on a different backend runtime takes over the turn', async () => {
-    const w = await setupWorld([{ provider: 'gemini', modelId: 'gemini-pro' }]);
-    w.s.db
-      .update(routingRule)
-      .set({ provider: 'claude-code', modelId: 'sonnet' })
-      .where(eq(routingRule.use, 'coordinator'))
-      .run();
-    w.s.db
-      .update(machineTable)
-      .set({
-        claudeCodeReport: subscriptionClaudeReport,
-      })
-      .run();
-    await w.send('第一句');
-    const running = await w.claim();
-    expect(running?.agent?.provider).toBe('claude-code');
-    await w.done(running!.step.id, { status: 'failed', errorMessage: QUOTA_ERROR });
-    expect(w.stepRow(running!.step.id)?.fallback?.model).toEqual({
-      provider: 'gemini',
-      modelId: 'gemini-pro',
-    });
-    const retried = await w.claim();
-    expect(retried?.agent?.provider).toBe('gemini');
-    expect(retried?.agent?.modelId).toBe('gemini-pro');
-  });
-
-  test('fallback chain exhausted: the turn parks on quota and the outage shows', async () => {
-    const w = await setupWorld([{ provider: 'relay-b', modelId: 'model-b' }]);
-    await w.send('第一句');
-    const first = await w.claim();
-    await w.done(first!.step.id, { status: 'failed', errorMessage: QUOTA_ERROR });
-    const second = await w.claim();
-    await w.done(second!.step.id, { status: 'failed', errorMessage: QUOTA_ERROR });
-    expect((await w.envelope()).outage?.reason).toBe('quota');
   });
 });

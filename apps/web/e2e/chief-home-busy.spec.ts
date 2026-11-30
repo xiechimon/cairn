@@ -64,7 +64,6 @@ type Outage = {
 interface State {
   activeRun: { phase: string } | null;
   pending: Pending[];
-  fallbackModel: string | null;
   outage: Outage;
   messages: Row[];
   bodies?: unknown[];
@@ -93,7 +92,6 @@ const thread = (s: State) => ({
   toolResultHashes: {},
   activeRun: s.activeRun,
   pending: s.pending,
-  fallbackModel: s.fallbackModel,
   turnQueue: s.turnQueue ?? null,
 });
 
@@ -196,7 +194,6 @@ const outageState = (): State => ({
     { messageId: 'm1', state: 'held' },
     { messageId: 'm2', state: 'held' },
   ],
-  fallbackModel: null,
   outage: { reason: 'quota', model: 'relay-a/claude-opus', retryAt: RETRY_AT },
   messages: [FIRST, { id: 'm2', role: 'user', content: '顺便把空列提示也改一下', createdAt: 20 }],
 });
@@ -207,7 +204,6 @@ const busyState = (): State => ({
     { messageId: 'm3', state: 'steering' },
     { messageId: 'm4', state: 'steering' },
   ],
-  fallbackModel: null,
   outage: null,
   messages: [
     FIRST,
@@ -252,7 +248,6 @@ test.describe('chief unavailable (T4)', () => {
     await mockLive(page, {
       activeRun: null,
       pending: [],
-      fallbackModel: null,
       outage: { reason: 'runner-offline', model: null, retryAt: null },
       turnQueue: {
         stepId: 'step-1',
@@ -321,13 +316,12 @@ test.describe('chief unavailable (T4)', () => {
     expect(width).toBeLessThanOrEqual(390);
   });
 
-  test('with a backup model the banner names it and the reply says which model answered', async ({
+  test('a stored backup-model reply still says which model answered', async ({
     page,
   }) => {
     await mockLive(page, {
       activeRun: null,
       pending: [],
-      fallbackModel: 'relay-b/glm-4.6',
       outage: null,
       messages: [
         FIRST,
@@ -353,7 +347,6 @@ test.describe('chief unavailable (T4)', () => {
     const notes = home.getByTestId('chief-fallback-note');
     await expect(notes).toHaveCount(1);
     await expect(notes).toContainText('由备用模型 glm-4.6 回答');
-    await expect(home.getByTestId('chief-fallback-banner')).toContainText('glm-4.6');
     await expect(home.getByTestId('chief-outage')).toHaveCount(0);
     await evidenceShot(page, 'fallback.png');
   });
@@ -364,7 +357,6 @@ test.describe('chief unavailable (T4)', () => {
     await mockLive(page, {
       activeRun: null,
       pending: [],
-      fallbackModel: null,
       outage: null,
       messages: [
         FIRST,
@@ -420,7 +412,6 @@ test.describe('chief unavailable (T4)', () => {
     await mockLive(page, {
       activeRun: null,
       pending: [],
-      fallbackModel: null,
       outage: null,
       messages: [
         FIRST,
@@ -455,7 +446,6 @@ test.describe('chief fallback line in English', () => {
     await mockLive(page, {
       activeRun: null,
       pending: [],
-      fallbackModel: null,
       outage: null,
       messages: [
         FIRST,
@@ -642,7 +632,6 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     const calls = await mockLive(page, {
       activeRun: { phase: 'chief' },
       pending: [],
-      fallbackModel: null,
       outage: null,
       messages: [FIRST],
       turnQueue: {
@@ -671,7 +660,6 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     await mockLive(page, {
       activeRun: { phase: 'chief' },
       pending: [],
-      fallbackModel: null,
       outage: null,
       messages: [FIRST],
       turnQueue: {
@@ -713,7 +701,6 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     await mockLive(page, {
       activeRun: { phase: 'chief' },
       pending: [],
-      fallbackModel: null,
       outage: null,
       messages: [
         { id: 'u-q', role: 'user', content: '？', createdAt: 1 },
@@ -741,7 +728,6 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     await mockLive(page, {
       activeRun: null,
       pending: [],
-      fallbackModel: null,
       outage: null,
       messages: [
         FIRST,
@@ -765,7 +751,6 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     await mockLive(page, {
       activeRun: null,
       pending: [],
-      fallbackModel: null,
       outage: null,
       messages: [
         FIRST,
@@ -804,7 +789,6 @@ test.describe('held messages never push the input out of the composer', () => {
       await mockLive(page, {
         activeRun: { phase: 'chief' },
         pending: held.map((row) => ({ messageId: row.id, state: 'held' as const })),
-        fallbackModel: null,
         outage: { reason: 'quota', model: 'relay-a/claude-opus', retryAt: RETRY_AT },
         messages: [FIRST, ...held],
       });
@@ -948,7 +932,6 @@ test.describe('the floating status mark and the home banner', () => {
     await mockLive(page, {
       activeRun: { phase: 'chief' },
       pending: [],
-      fallbackModel: null,
       outage: null,
       messages: [FIRST],
       claudeSubscriptions: [
@@ -977,7 +960,6 @@ test.describe('the floating status mark and the home banner', () => {
     await mockLive(page, {
       activeRun: { phase: 'chief' },
       pending: [],
-      fallbackModel: null,
       outage: null,
       messages: [FIRST],
       todoQuota: {

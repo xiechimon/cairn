@@ -126,24 +126,16 @@ function providerRow(s: TestServer, providerId: string) {
 }
 
 describe('provider PATCH rename rewrites every stored reference', () => {
-  test('routing_rule provider and fallbackModels move to the new id', async () => {
+  test('routing_rule provider moves to the new id', async () => {
     const { s, deps } = world();
     const pid = addProvider(s, 'relay-old');
     seedRoute(s, 'session', {
       provider: 'relay-old',
       modelId: 'glm',
-      fallbackModels: [
-        { provider: 'relay-old', modelId: 'glm-fb' },
-        { provider: 'other-provider', modelId: 'keep' },
-      ],
     });
     updateProvider(deps, s.team.id, pid, { providerId: 'relay-new' });
     const rule = s.db.select().from(routingRule).get()!;
     expect(rule.provider).toBe('relay-new');
-    expect(rule.fallbackModels).toEqual([
-      { provider: 'relay-new', modelId: 'glm-fb' },
-      { provider: 'other-provider', modelId: 'keep' },
-    ]);
   });
 
   test('project modelOverrides move to the new id', async () => {

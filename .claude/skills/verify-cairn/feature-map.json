@@ -758,6 +758,10 @@
           "/api/builds/:id/stop",
           "/api/builds/:id/retry-now",
           "/api/builds/:id/quota-resume",
+          "/api/builds/:id/model-choices",
+          "/api/builds/:id/model",
+          "/api/teams/:id/chief/threads/:tid/model-choices",
+          "/api/teams/:id/chief/threads/:tid/model",
           "/api/builds/:id/tasks/:taskId/stop"
         ]
       },

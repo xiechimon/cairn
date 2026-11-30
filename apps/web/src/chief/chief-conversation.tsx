@@ -60,7 +60,6 @@ import { type BubbleRun, bubbleRuns } from './bubble-runs.js';
 import { ChiefStreamRow, chiefStreamRowKey, chiefStreamRowKeys } from './chief-message-rows.js';
 import {
   ChiefConnectionBanner,
-  ChiefFallbackBanner,
   ChiefOutageBanner,
   NOTICE_WRAP_CLS,
 } from './chief-outage-banner.js';
@@ -644,6 +643,10 @@ export function ChiefConversation({
     chief.outageMachines ?? [],
   );
   const shownOutage = shownNotice.outage;
+  const threadRef =
+    live && teamId !== undefined && chief.threadId != null
+      ? { teamId, threadId: chief.threadId }
+      : null;
   const shownQueueWait = shownNotice.queueWait;
   const cardFailure =
     connected && chief.outage == null && queueWait === null ? (failure?.id ?? null) : null;
@@ -905,7 +908,7 @@ export function ChiefConversation({
         )}
 
         {shownOutage != null ? (
-          <ChiefOutageBanner outage={shownOutage} onSettings={onSettings} />
+          <ChiefOutageBanner outage={shownOutage} thread={threadRef} onSettings={onSettings} />
         ) : shownQueueWait !== null ? (
           <QueueWaitCard
             key={shownQueueWait.kind}
@@ -924,9 +927,8 @@ export function ChiefConversation({
             onRetry={failure.retry}
             retrying={failure.retrying}
             onDismiss={() => setDismissedFailure(failure.key)}
+            thread={threadRef}
           />
-        ) : chief.fallbackModel != null ? (
-          <ChiefFallbackBanner model={chief.fallbackModel} onSettings={onSettings} />
         ) : (
           notice
         )}

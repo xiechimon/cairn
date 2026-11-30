@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { mapChiefStream, type MessageRow } from '../src/api/mappers.js';
-import { ChiefFallbackBanner } from '../src/chief/chief-outage-banner.js';
 import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
@@ -52,11 +51,7 @@ describe('Coordinator fallback model labels', () => {
     });
   });
 
-  test('the fallback banner and reply note show the human model name', () => {
-    const banner = render(createElement(ChiefFallbackBanner, { model: 'devin/swe-2-1-medium' }));
-    expect(banner).toContain('SWE-2.1');
-    expect(banner).not.toContain('devin/swe-2-1-medium');
-
+  test('a stored fallback reply note shows the human model name', () => {
     const reply = render(createElement(ChiefStreamRow, {
       item: {
         kind: 'robot',

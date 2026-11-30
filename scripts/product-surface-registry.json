@@ -450,6 +450,21 @@
       "key": "CAIRN_DAEMON_LOG_REDIRECTED",
       "scope": "product",
       "userScenario": "Nothing to set: passed internally by the Runner supervisor when stdout and stderr are already redirected to daemon.log so the child Runner does not write each line twice."
+    },
+    {
+      "type": "setting",
+      "key": "pickModelBodySchema.provider",
+      "userScenario": "When a task or Coordinator turn stops because its model is out of quota, rate-limited, refused or gone, the thread offers up to three of your favorite models that can run now; pressing one reruns only that task or turn on it."
+    },
+    {
+      "type": "setting",
+      "key": "pickModelBodySchema.modelId",
+      "userScenario": "When a task or Coordinator turn stops because its model is out of quota, rate-limited, refused or gone, the thread offers up to three of your favorite models that can run now; pressing one reruns only that task or turn on it."
+    },
+    {
+      "type": "setting",
+      "key": "pickModelBodySchema.thinkingLevel",
+      "userScenario": "When a task or Coordinator turn stops because its model is out of quota, rate-limited, refused or gone, the thread offers up to three of your favorite models that can run now; pressing one reruns only that task or turn on it at that favorite's thinking level."
     }
   ]
 }

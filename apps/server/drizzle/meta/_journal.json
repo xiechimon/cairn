@@ -1954,6 +1954,13 @@
       "when": 1796032625981,
       "tag": "0283_parallel_machine_man",
       "breakpoints": true
+    },
+    {
+      "idx": 284,
+      "version": "6",
+      "when": 1796034498471,
+      "tag": "0284_drop_fallback_chain",
+      "breakpoints": true
     }
   ]
 }

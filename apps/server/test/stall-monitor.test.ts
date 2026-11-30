@@ -20,7 +20,6 @@ import {
   message as messageTable,
   project as projectTable,
   provider as providerTable,
-  routingRule,
   step as stepTable,
   stopPending,
   todo as todoTable,
@@ -125,7 +124,6 @@ function seedWorkerStep(
     lastHeartbeatAt?: number | null;
     lastProgressAt?: number | null;
     provider?: string;
-    fallbackModels?: { provider: string; modelId: string }[];
     prompt?: string;
     archived?: boolean;
     superseded?: boolean;
@@ -143,7 +141,6 @@ function seedWorkerStep(
     provider: opts.provider ?? 'antigravity',
     modelId: 'm1',
     machineId: opts.machineId ?? null,
-    fallbackModels: opts.fallbackModels ?? [],
   });
   server.db
     .insert(todoTable)
@@ -201,7 +198,6 @@ function seedChiefStep(
     lastHeartbeatAt?: number | null;
     lastProgressAt?: number | null;
     provider?: string;
-    fallbackModels?: { provider: string; modelId: string }[];
     prompt?: string;
     ranModel?: { provider: string; modelId: string } | null;
     stallState?: Record<string, unknown> | null;
@@ -216,7 +212,6 @@ function seedChiefStep(
     id: `route-chief-${suffix}`,
     provider: opts.provider ?? 'antigravity',
     modelId: 'm1',
-    fallbackModels: opts.fallbackModels ?? [],
   });
   server.db
     .insert(chiefTable)
@@ -539,7 +534,7 @@ describe('stall-monitor', () => {
     expect(taskSystemMessages(s, w.buildId).length).toBeGreaterThanOrEqual(2);
   });
 
-  test('quota: switches to eligible fallback clearing ranModel, parks without fallback, ignores bare attempt>=2, preserves firstSeenAt', () => {
+  test('quota: parks the step without switching models, ignores bare attempt>=2, preserves firstSeenAt', () => {
     s = bootServer();
     setupProjectAndProvider(s, 'anthropic');
     setupProjectAndProvider(s, 'openai');
@@ -551,40 +546,6 @@ describe('stall-monitor', () => {
       claudeCodeReport: { installed: true, hostname: 'mac', models: [] },
       capabilities: { claimGeneration: true },
     });
-
-    const wFallback = seedWorkerStep(s, {
-      suffix: 'q-fb',
-      machineId: machine.id,
-      provider: 'anthropic',
-      fallbackModels: [{ provider: 'openai', modelId: 'm1' }],
-      claimedAt: now - 2 * MINUTE,
-      lastHeartbeatAt: now,
-      lastProgressAt: now - 2 * MINUTE,
-      stallState: { recoveryCount: 1 },
-    });
-    reportActivity(machineDeps(s), machine.id, wFallback.stepId, {
-      phase: 'retrying',
-      attempt: 1,
-      stallSignal: 'quota',
-      detail: '429 quota exceeded',
-    } as StepActivityReport);
-    const qFirstAt = getStep(s, wFallback.stepId).stallState?.activity?.firstSeenAt ?? 0;
-    expect(qFirstAt).toBeGreaterThan(0);
-    reportActivity(machineDeps(s), machine.id, wFallback.stepId, {
-      phase: 'retrying',
-      attempt: 2,
-      stallSignal: 'quota',
-      detail: '429 quota exceeded again',
-    } as StepActivityReport);
-    expect(getStep(s, wFallback.stepId).stallState?.activity?.firstSeenAt).toBe(qFirstAt);
-
-    sweepStallMonitor(s.svc, qFirstAt + QUOTA_LOOP_GRACE_MS + 1_000);
-    const fbStep = getStep(s, wFallback.stepId);
-    expect(fbStep.status).toBe('pending');
-    expect(fbStep.fallback?.model).toEqual({ provider: 'openai', modelId: 'm1' });
-    expect(fbStep.ranModel).toBeNull();
-    expect(fbStep.freshSession).toBe(true);
-    expect(taskSystemMessages(s, wFallback.buildId)).toHaveLength(1);
 
     const wNoFb = seedWorkerStep(s, {
       suffix: 'q-nofb',
@@ -607,7 +568,7 @@ describe('stall-monitor', () => {
     expect(parkedWorker.status).toBe('waiting_quota');
     expect(parkedWorker.stallState?.lastRecoveredAt).toBeTypeOf('number');
     expect(parkedWorker.stallState?.lastRecoveredFromMachineId).toBe(machine.id);
-    expect(taskSystemMessages(s, wNoFb.buildId)).toHaveLength(1);
+    expect(taskSystemMessages(s, wNoFb.buildId)).toHaveLength(0);
 
     const cNoFb = seedChiefStep(s, {
       suffix: 'q-chief',
@@ -652,52 +613,6 @@ describe('stall-monitor', () => {
     expect(plainFirst).toBeGreaterThan(0);
     sweepStallMonitor(s.svc, plainFirst + QUOTA_LOOP_GRACE_MS + 1_000);
     expect(getStep(s, wPlainRetry.stepId).status).toBe('claimed');
-  });
-
-  test('quota: a Coordinator with no backup list of its own moves to a connected model', () => {
-    s = bootServer();
-    setupProjectAndProvider(s, 'anthropic');
-    setupProjectAndProvider(s, 'openai');
-    const now = Date.now();
-    const machine = seedMachine(s, {
-      id: 'm-derived',
-      name: 'mac',
-      online: true,
-      capabilities: { claimGeneration: true },
-    });
-    const chief = seedChiefStep(s, {
-      suffix: 'q-derived',
-      machineId: machine.id,
-      provider: 'anthropic',
-      claimedAt: now - 2 * MINUTE,
-      lastHeartbeatAt: now,
-      lastProgressAt: now - 2 * MINUTE,
-    });
-    s.db
-      .update(routingRule)
-      .set({ fallbackModels: null })
-      .where(eq(routingRule.id, 'route-chief-q-derived'))
-      .run();
-    reportActivity(machineDeps(s), machine.id, chief.stepId, {
-      phase: 'retrying',
-      attempt: 2,
-      stallSignal: 'quota',
-      detail: 'quota exceeded',
-    } as StepActivityReport);
-    const firstAt = getStep(s, chief.stepId).stallState?.activity?.firstSeenAt ?? 0;
-    expect(firstAt).toBeGreaterThan(0);
-    sweepStallMonitor(s.svc, firstAt + QUOTA_LOOP_GRACE_MS + 1_000);
-    const row = getStep(s, chief.stepId);
-    expect(row.status).toBe('pending');
-    expect(row.ranModel).toBeNull();
-    expect(row.fallback?.model).toEqual({ provider: 'openai', modelId: 'm1' });
-    expect(row.freshSession).toBe(true);
-    expect(chiefSystemMessages(s, chief.threadId)).toHaveLength(1);
-    expect(
-      stallNoticeSchema.parse(
-        JSON.parse(String(chiefSystemMessages(s, chief.threadId)[0]?.content)),
-      ),
-    ).toMatchObject({ kind: STALL_NOTICE_KIND, reason: 'model_fallback_quota' });
   });
 
   test('dead_turn: respects 60s grace and admitPresence reconnect, keeps the same session across requeues', () => {

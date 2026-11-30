@@ -229,8 +229,8 @@ export const SERVER_TEXT = {
     en: 'The original runner stopped responding and its heartbeat is gone; the task was requeued automatically. (Still missing: {missing})',
   },
   stall_quota_parked_chief: {
-    zh: '模型 {provider} 额度或限流持续重试超过 60 秒且无可用备用模型，已暂停等待恢复。',
-    en: 'Model {provider} has been rate-limited or out of quota for over 60 seconds and no fallback model is available; the run is paused until it recovers.',
+    zh: '模型 {provider} 额度或限流持续重试超过 60 秒，已暂停等待恢复。',
+    en: 'Model {provider} has been rate-limited or out of quota for over 60 seconds; the run is paused until it recovers.',
   },
   quota_wait_no_fallback: {
     zh: '{provider} 额度用完，且没有其它可用的模型：任务停在「到点继续」，点一下按恢复时间继续；或在「设置 > 模型」里换一个模型立即重新开始。',

@@ -5,6 +5,7 @@ import {
   buildStopBodySchema,
   COMPACTION_ROW_KIND,
   conversationMessagesQuerySchema,
+  pickModelBodySchema,
   planResponseSchema,
   prPanelListSchema,
   prPanelQuerySchema,
@@ -44,6 +45,7 @@ import { workspaceFileLinksOf } from './services/file-source.js';
 import { readBuildChangeFile, readBuildChanges } from './services/git.js';
 import { isChiefConversation } from './services/machines.js';
 import { latestAgentTodo, newestMessagePage } from './services/message-page.js';
+import { buildModelChoices, pickBuildModel } from './services/model-pick.js';
 import { deviceStreamsOf, pairedDeviceExists } from './services/paired-devices.js';
 import { PhaseTransitionError } from './services/phase.js';
 import { drainTaskMessageQueue, readQueuedMessages } from './services/task-message-queue.js';
@@ -285,6 +287,19 @@ export function registerBuildRoutes(app: Hono, ctx: AppContext): void {
     const body = parseWith(buildQuotaResumeBodySchema, (await jsonBody(c)) ?? {}, 'body');
     const result = setBuildQuotaResume(svc, buildId, body.scheduled);
     return c.json({ delegated: true, ...result }, 202);
+  });
+
+  app.get('/api/builds/:id/model-choices', (c) => {
+    const buildId = c.req.param('id');
+    requireTeamBuild(ctx.db, buildId, ctx.team.id);
+    return c.json({ models: buildModelChoices(svc, buildId) });
+  });
+
+  app.post('/api/builds/:id/model', async (c) => {
+    const buildId = c.req.param('id');
+    requireTeamBuild(ctx.db, buildId, ctx.team.id);
+    const body = parseWith(pickModelBodySchema, await jsonBody(c), 'body');
+    return c.json(await pickBuildModel(svc, buildId, body), 202);
   });
 
   app.post('/api/builds/:id/stop', async (c) => {

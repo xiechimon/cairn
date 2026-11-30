@@ -427,7 +427,7 @@ describe('quota hold (#1261)', () => {
     expect(buildRow.errorMessage).not.toBeNull();
   });
 
-  test('W13: a long quota wait says so once and waits for the user to arm it', async () => {
+  test('W13: a long quota wait is told by the held step alone, with no extra note, and waits for the user to arm it', async () => {
     const w = await setupWorld();
     const buildId = await startBuild(w);
     const { stepId } = await claim(w);
@@ -445,13 +445,10 @@ describe('quota hold (#1261)', () => {
         .filter(
           (m) => typeof m.content === 'string' && m.content.includes('"quota_wait_no_fallback"'),
         );
-    expect(notices()).toHaveLength(1);
-    expect(JSON.parse(String(notices()[0]!.content))).toMatchObject({
-      reason: 'quota_wait_no_fallback',
-      vars: { provider: 'Relay 186' },
-    });
+    expect(notices()).toHaveLength(0);
     const held = readStepFixture(w.s.db, stepId)!;
     expect(held.status).toBe('waiting_quota');
+    expect(held.quotaBlock).toMatchObject({ kind: 'quota', retryAfterMs: expect.any(Number) });
     const probeAt = (held.quotaBlock as { probeAt: number }).probeAt;
     sweepQuotaWaitSteps(w.s.svc, probeAt + 1);
     expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
@@ -465,7 +462,7 @@ describe('quota hold (#1261)', () => {
       errorMessage: LONG_QUOTA_BLOCK.reason,
       quotaBlock: LONG_QUOTA_BLOCK,
     });
-    expect(notices()).toHaveLength(1);
+    expect(notices()).toHaveLength(0);
   });
   test('W14: switching the task model releases a task parked on the old model', async () => {
     const w = await setupWorld();

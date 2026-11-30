@@ -27,7 +27,6 @@ interface AgentRow {
   provider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
-  fallbackModels: string | null;
   machineId: string | null;
   requiredCapabilities: string | null;
   tools: string;
@@ -112,8 +111,8 @@ function insertRule(sqlite: Database.Database, use: string, source: AgentRow, id
   const now = nowMs();
   sqlite
     .prepare(
-      'INSERT INTO routing_rule (id, teamId, use, provider, modelId, thinkingLevel, fallbackModels, machineId, requiredCapabilities, mcpServers, seededFromAgentId, createdAt, updatedAt)' +
-        ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
+      'INSERT INTO routing_rule (id, teamId, use, provider, modelId, thinkingLevel, machineId, requiredCapabilities, mcpServers, seededFromAgentId, createdAt, updatedAt)' +
+        ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
     )
     .run(
       id,
@@ -122,7 +121,6 @@ function insertRule(sqlite: Database.Database, use: string, source: AgentRow, id
       source.provider,
       source.modelId,
       source.thinkingLevel,
-      source.fallbackModels,
       source.machineId,
       use === 'coordinator' ? requirementOf(sqlite, source) : null,
       use === 'coordinator' ? source.mcpServers : null,

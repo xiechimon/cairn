@@ -13387,12 +13387,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > chi
       "minimum": -9007199254740991,
       "type": "integer",
     },
-    "fallbackModel": {
-      "type": [
-        "string",
-        "null",
-      ],
-    },
     "id": {
       "type": "string",
     },

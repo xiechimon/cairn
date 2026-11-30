@@ -49,7 +49,6 @@ async function open(page: Page, patches: unknown[]) {
         provider: body.provider,
         modelId: body.modelId,
         thinkingLevel: null,
-        fallbackModels: null,
         machineId: null,
         requiredCapabilities: null,
         seededFromAgentId: null,

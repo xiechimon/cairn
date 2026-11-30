@@ -1,4 +1,5 @@
 import {
+  type ModelRef,
   QUOTA_RESUME_MAX_MS,
   type QuotaBlock,
   type QuotaWait,
@@ -232,15 +233,80 @@ export function sweepQuotaWaitSteps(deps: QuotaWaitDeps, now: number = nowMs()):
   return released;
 }
 
+export const parkedStepCondition = or(
+  eq(step.status, 'waiting_quota'),
+  and(eq(step.status, 'pending'), eq(step.holdReason, 'quota')),
+);
+
+export function releaseParkedSteps(
+  deps: QuotaWaitDeps,
+  teamId: string,
+  ids: string[],
+  picked: ModelRef | null,
+): string[] {
+  if (ids.length === 0) return [];
+  const released = deps.db.transaction((tx) => {
+    const rows = tx
+      .update(step)
+      .set({
+        status: 'pending',
+        holdReason: null,
+        holdUntil: null,
+        holdCount: 0,
+        machineId: null,
+        targetMachineId: null,
+        routedFromMachineId: null,
+        routedReason: null,
+        mcpGrant: null,
+      })
+      .where(and(inArray(step.id, ids), parkedStepCondition))
+      .returning({ id: step.id })
+      .all();
+    for (const row of rows) {
+      const before = readQuota(tx, row.id);
+      const ranProvider =
+        before.ranModel?.provider ??
+        before.fallback?.model?.provider ??
+        before.quotaBlock?.providerId;
+      if (picked !== null && ranProvider !== picked.provider) {
+        tx.update(step)
+          .set({ sessionId: null, freshSession: true })
+          .where(eq(step.id, row.id))
+          .run();
+      }
+      writeQuota(tx, row.id, {
+        quotaBlock: null,
+        ranModel: null,
+        fallback: picked === null ? null : { model: picked, tried: [], zeroUsageRetried: false },
+      });
+      writeSubscription(tx, row.id, {
+        claudeSubscriptionId: null,
+        devinSubscriptionId: null,
+        antigravitySubscriptionId: null,
+      });
+    }
+    return rows.map((row) => row.id);
+  });
+  if (released.length === 0) return [];
+  for (const id of released) {
+    const fresh = deps.db.select().from(step).where(eq(step.id, id)).get();
+    if (fresh === undefined) continue;
+    publishStepRow(deps, fresh);
+    const buildRow = deps.db.select().from(build).where(eq(build.id, fresh.buildId)).get();
+    if (buildRow !== undefined) {
+      const record = getTodo(deps, buildRow.todoId);
+      if (record) deps.hub.publishTodoDoc(record.teamId, record);
+    }
+  }
+  deps.machineHub?.wake(teamId);
+  return released;
+}
+
 export function releaseQuotaWaitsForModelSwitch(
   deps: QuotaWaitDeps,
   teamId: string,
   replaced: { provider: string; modelId: string },
 ): number {
-  const parkedCondition = or(
-    eq(step.status, 'waiting_quota'),
-    and(eq(step.status, 'pending'), eq(step.holdReason, 'quota')),
-  );
   const candidates = deps.db
     .select({
       id: step.id,
@@ -256,7 +322,7 @@ export function releaseQuotaWaitsForModelSwitch(
     .innerJoin(build, eq(build.id, step.buildId))
     .innerJoin(todo, eq(todo.id, build.todoId))
     .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-    .where(and(eq(todo.teamId, teamId), ne(step.kind, 'chief'), parkedCondition))
+    .where(and(eq(todo.teamId, teamId), ne(step.kind, 'chief'), parkedStepCondition))
     .all();
   const tied = candidates.filter((row) => {
     if (row.request?.model != null) return false;
@@ -268,48 +334,12 @@ export function releaseQuotaWaitsForModelSwitch(
     }
     return ran !== null && (ran.provider === replaced.provider || ran.modelId === replaced.modelId);
   });
-  if (tied.length === 0) return 0;
-  const ids = tied.map((row) => row.id);
-  const released = deps.db.transaction((tx) => {
-    const rows = tx
-      .update(step)
-      .set({
-        status: 'pending',
-        holdReason: null,
-        holdUntil: null,
-        holdCount: 0,
-        machineId: null,
-        targetMachineId: null,
-        routedFromMachineId: null,
-        routedReason: null,
-        mcpGrant: null,
-      })
-      .where(and(inArray(step.id, ids), parkedCondition))
-      .returning({ id: step.id })
-      .all();
-    for (const row of rows) {
-      writeQuota(tx, row.id, { quotaBlock: null, fallback: null, ranModel: null });
-      writeSubscription(tx, row.id, {
-        claudeSubscriptionId: null,
-        devinSubscriptionId: null,
-        antigravitySubscriptionId: null,
-      });
-    }
-    return rows.map((row) => row.id);
-  });
-  if (released.length === 0) return 0;
-  for (const id of released) {
-    const fresh = deps.db.select().from(step).where(eq(step.id, id)).get();
-    if (fresh === undefined) continue;
-    publishStepRow(deps, fresh);
-    const buildRow = deps.db.select().from(build).where(eq(build.id, fresh.buildId)).get();
-    if (buildRow !== undefined) {
-      const record = getTodo(deps, buildRow.todoId);
-      if (record) deps.hub.publishTodoDoc(record.teamId, record);
-    }
-  }
-  deps.machineHub?.wake(teamId);
-  return released.length;
+  return releaseParkedSteps(
+    deps,
+    teamId,
+    tied.map((row) => row.id),
+    null,
+  ).length;
 }
 
 export function retryQuotaWaitNow(

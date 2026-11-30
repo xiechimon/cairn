@@ -1,4 +1,4 @@
-import type { StepActionOrigin } from '@cairn/shared';
+import type { ModelRef, StepActionOrigin } from '@cairn/shared';
 import { SESSION_REWORK_BRIEF } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build } from '../db/schema.js';
@@ -28,7 +28,7 @@ export async function applyBuildStepAction(
   body:
     | { action: 'confirm' }
     | { action: 'revision'; feedback: string; clientMessageId: string }
-    | { action: 'restart'; feedback: string; clientMessageId: string },
+    | { action: 'restart'; feedback: string; clientMessageId: string; model?: ModelRef },
   actor?: string,
   origin: StepActionOrigin = 'person',
   beforeCommit?: () => void,

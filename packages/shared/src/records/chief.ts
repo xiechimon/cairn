@@ -226,7 +226,6 @@ export const chiefThreadSchema = z.object({
   pending: z.array(chiefPendingMessageSchema).optional(),
   turnRunning: z.boolean().optional(),
   waitingRerun: chiefWaitingRerunSchema.nullable().optional(),
-  fallbackModel: z.string().nullable().optional(),
   orchestration: chiefOrchestrationSchema.nullable().optional(),
   turnQueue: z
     .object({

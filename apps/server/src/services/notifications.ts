@@ -507,25 +507,6 @@ export function notifyNoMachine(
   });
 }
 
-export function notifyModelFallback(
-  deps: NotificationDeps,
-  todoRow: { id: string; teamId: string; title: string; projectId: string; seqNum: number },
-  agentRow: { displayName: string } | null,
-  notice: ServerNotice,
-): NotificationRecord {
-  return upsertAndPublish(deps, {
-    teamId: todoRow.teamId,
-    type: 'model_fallback',
-    entityId: todoRow.id,
-    entityRef: { title: todoRow.title, projectId: todoRow.projectId, seqNum: todoRow.seqNum },
-    agent: agentRow
-      ? { name: agentRow.displayName, avatarUrl: null }
-      : { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl },
-    snippet: noticeText(deps, notice, null),
-    notice,
-  });
-}
-
 export type NoticeCondition = (typeof noticeMark.$inferSelect)['condition'];
 
 export interface ActiveCondition {

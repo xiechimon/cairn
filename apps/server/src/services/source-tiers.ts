@@ -5,16 +5,13 @@ import {
   DEFAULT_ANTIGRAVITY_MODELS,
   DEFAULT_CLAUDE_CODE_MODELS,
   DEFAULT_DEVIN_MODELS,
-  type Difficulty,
   devinInferredThinking,
   devinWireModelAtEffort,
   isInternalAntigravityModelId,
-  type ModelRef,
   orderByKeys,
   PROVIDER_PRESET_IDS,
   type SourceTiers,
   selectSourceTiers,
-  tierFallbackOrder,
 } from '@cairn/shared';
 import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import {
@@ -297,40 +294,6 @@ export function listConnectedTierSources(
       models: source.models,
       tiers,
     });
-  }
-  return out;
-}
-
-export function tierFallbackChain(
-  sources: readonly ConnectedTierSource[],
-  difficulty: Difficulty,
-  explicitFallbacks: readonly ModelRef[] | null | undefined,
-  exclude: ModelRef | null = null,
-): ModelRef[] {
-  const out: ModelRef[] = [];
-  const seen = new Set<string>();
-  const push = (ref: ModelRef) => {
-    const key = `${ref.provider}\0${ref.modelId}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push(ref);
-  };
-  for (const ref of explicitFallbacks ?? []) push(ref);
-  const [primary, ...rest] = sources;
-  if (primary !== undefined) {
-    const order = tierFallbackOrder(primary.tiers, difficulty);
-    const ids =
-      exclude === null
-        ? order.slice(1)
-        : order.filter(
-            (modelId) => primary.provider !== exclude.provider || modelId !== exclude.modelId,
-          );
-    for (const modelId of ids) push({ provider: primary.provider, modelId });
-  }
-  for (const source of rest) {
-    for (const modelId of tierFallbackOrder(source.tiers, difficulty)) {
-      push({ provider: source.provider, modelId });
-    }
   }
   return out;
 }

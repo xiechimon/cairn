@@ -842,7 +842,6 @@ export interface ChiefContent {
   waitingRerun?: boolean;
   outage?: ChiefOutage;
   outageMachines?: string[];
-  fallbackModel?: string;
   hasEarlier?: boolean;
   quickReplies?: string[];
   context?: ChiefContextUsage;

@@ -96,7 +96,6 @@ function ruleFix(db: Pick<Db, 'select'>, rule: RoutingRuleRow): RuleFix | null {
     modelId: choice.modelId,
     ...(rule.machineId === null ? {} : { machineId: null }),
     ...(rule.requiredCapabilities === null ? {} : { requiredCapabilities: null }),
-    ...(rule.fallbackModels === null ? {} : { fallbackModels: null }),
     ...(rule.thinkingLevel === null ? {} : { thinkingLevel: null }),
     expectedUpdatedAt: rule.updatedAt,
   };

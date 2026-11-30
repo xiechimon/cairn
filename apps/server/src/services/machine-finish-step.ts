@@ -36,7 +36,6 @@ import {
   readTurnTranscriptContents,
   recordTurnProviderOutcome,
   releaseStallRecoveryHold,
-  requeueChiefStepOnFallback,
   requeueTurnStep,
   settleCoordinatorTurn,
 } from './agent-turn-kernel.js';
@@ -87,13 +86,10 @@ import {
 } from './machine-merge-landing.js';
 import {
   isZeroUsageSilentSuccess,
-  planModelFallback,
-  quotaWaitNotice,
   ranModel,
   ZERO_USAGE_FAILURE,
   ZERO_USAGE_RETRY_NOTE,
 } from './model-fallback.js';
-import { notifyModelFallback } from './notifications.js';
 import { applyQuotaWaitStep } from './quota-wait.js';
 import type { RouteProfile } from './routing-rules.js';
 import { finishScheduledStep } from './schedules.js';
@@ -103,21 +99,6 @@ import { drainTaskMessageQueue } from './task-message-queue.js';
 
 function emitSettledStepSpan(deps: MachineDeps, stepId: string): void {
   runAfterCommit(deps, 'emitRuntimeStepSpan', () => emitRuntimeStepSpan(deps.db, stepId));
-}
-
-function postQuotaWaitNotice(
-  deps: MachineDeps,
-  stepRow: typeof step.$inferSelect,
-  block: QuotaBlock,
-): void {
-  const notice = quotaWaitNotice(block);
-  if (notice === null) return;
-  emitTurnRow(deps, stepRow, {
-    id: `quota-wait-no-fallback-${stepRow.id}`,
-    role: 'system',
-    content: JSON.stringify(notice),
-    createdAt: nowMs(),
-  });
 }
 
 function holdStepForQuota(
@@ -578,22 +559,6 @@ function applyStepReport(deps: MachineDeps, report: StepReport): void {
     releaseUnconsumedSteer(db, stepRow);
     recordTurnProviderOutcome(deps, stepRow, chiefAgent, outcome, false);
   }
-  if (requeueChiefStepOnFallback(deps, stepRow, chiefAgent, outcome)) return;
-  const modelUnavailable =
-    outcome.status === 'failed' &&
-    classifyStepFailure(outcome.errorMessage ?? '') === 'model_unavailable';
-  if (worker !== null && (!modelUnavailable || worker.agentRow?.routed === true)) {
-    const plan = planModelFallback(deps, stepRow, worker.agentRow, outcome);
-    if (plan !== null) {
-      if (plan.trigger === 'model_unavailable') markTurnModelDead(deps, stepRow, plan.from);
-      requeueTurnStep(deps, stepRow, plan.row, {
-        id: `model-fallback-${stepRow.id}-${plan.row.tried.length}`,
-        content: JSON.stringify(plan.notice),
-      });
-      notifyModelFallback(deps, worker.todoRow, worker.agentRow, plan.notification);
-      return;
-    }
-  }
   if (recoverClaudeRateLimitFailure(deps, stepRow, outcome)) return;
   if (
     worker !== null &&
@@ -617,8 +582,7 @@ function applyStepReport(deps: MachineDeps, report: StepReport): void {
     return;
   }
   if (outcome.status === 'failed' && outcome.quotaBlock !== undefined) {
-    const wait = applyQuotaWaitStep(deps, stepRow, outcome.quotaBlock);
-    if (wait?.firstAttempt === true) postQuotaWaitNotice(deps, stepRow, outcome.quotaBlock);
+    applyQuotaWaitStep(deps, stepRow, outcome.quotaBlock);
     return;
   }
   if (outcome.status === 'failed' && classifyStepFailure(outcome.errorMessage ?? '') === 'quota') {
@@ -638,8 +602,7 @@ function applyStepReport(deps: MachineDeps, report: StepReport): void {
       reason: (outcome.errorMessage ?? '').slice(0, QUOTA_BLOCK_REASON_MAX_CHARS),
       ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
     };
-    const wait = applyQuotaWaitStep(deps, stepRow, block);
-    if (wait?.firstAttempt === true) postQuotaWaitNotice(deps, stepRow, block);
+    applyQuotaWaitStep(deps, stepRow, block);
     return;
   }
   if (
@@ -658,7 +621,6 @@ function applyStepReport(deps: MachineDeps, report: StepReport): void {
     settleCoordinatorTurn(deps, stepRow, outcome, {
       alreadyReleasedSteer: chiefAgent !== null,
       alreadyRecordedOutcome: chiefAgent !== null,
-      skipFallback: true,
       chiefAgent,
     });
     return;

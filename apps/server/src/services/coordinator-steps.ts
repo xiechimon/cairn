@@ -49,7 +49,6 @@ import {
   parseChiefTrigger,
   recoverGateWake,
 } from './chief.js';
-import { announcePrimaryRestored } from './chief-model-switch.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
 import { chiefRowOf } from './chief-rows.js';
 import { recordChiefStop, steeredMessageScopes } from './chief-turns.js';
@@ -603,7 +602,6 @@ export function finishCoordinatorTurn(
     outcome.errorMessage ?? undefined,
   );
   if (outcome.status === 'success') settleNotifiedReportTurn(deps, stepRow);
-  if (outcome.status === 'success') announcePrimaryRestored(deps, stepRow);
   if (outcome.status === 'success' && scheduleId === null)
     notifyChiefTurn(
       deps,

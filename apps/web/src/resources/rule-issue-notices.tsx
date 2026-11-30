@@ -15,7 +15,6 @@ import { useI18n } from '../i18n/provider.js';
 const RESET_LABELS = {
   machineId: '首选执行机',
   requiredCapabilities: '执行机要求',
-  fallbackModels: '备用模型',
   thinkingLevel: '思考强度',
 } as const satisfies Partial<Record<keyof RuleFix, string>>;
 

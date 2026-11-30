@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChiefFallbackBanner, ChiefOutageBanner } from '../chief/chief-outage-banner.js';
+import { ChiefOutageBanner } from '../chief/chief-outage-banner.js';
 import { QuestionReceipt } from '../chief/question-answered-line.js';
 import { QuestionCard } from '../chief/question-card.js';
 import { ChatChartBlock, ChatChartSkeleton } from '../components/chat/chat-chart.js';
@@ -87,7 +87,7 @@ export function ProductChiefSection() {
       <Specimen
         id="outage-banners"
         title="Outage banners"
-        note="ChiefOutageBanner, ChiefFallbackBanner"
+        note="ChiefOutageBanner"
         stage="canvas"
         className="flex-col"
       >
@@ -101,12 +101,6 @@ export function ProductChiefSection() {
           <ChiefOutageBanner
             outage={{ reason: 'capacity', model: null, retryAt: null }}
             onSettings={() => setLast('Open Coordinator settings')}
-          />
-        </Labeled>
-        <Labeled label="Answered by the fallback model">
-          <ChiefFallbackBanner
-            model="claude-sonnet-5-5"
-            onSettings={() => setLast('Change model')}
           />
         </Labeled>
       </Specimen>

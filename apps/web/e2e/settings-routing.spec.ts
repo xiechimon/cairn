@@ -40,6 +40,7 @@ test('model selector lists the frequently used models in place of the task row, 
   await expect(settings.getByTestId('routing-rule-review')).toHaveCount(0);
   await expect(settings.getByTestId('routing-rule-new-coordinator')).toBeVisible();
   await expect(settings.locator('[data-testid^="work-policy-"]')).toHaveCount(0);
+  await expect(settings.getByText('不可用时，依次使用')).toHaveCount(0);
 });
 
 test('V6: the two add actions on the Model page are the same outline tier, and a set Coordinator row carries no subtitle', async ({
@@ -472,7 +473,6 @@ test('navigating to #route-compaction scrolls with scroll-mt-4 breathing room', 
             provider: 'relay',
             modelId: 'glm-5.3',
             thinkingLevel: null,
-            fallbackModels: null,
             machineId: null,
             requiredCapabilities: null,
             seededFromAgentId: null,
@@ -486,7 +486,6 @@ test('navigating to #route-compaction scrolls with scroll-mt-4 breathing room', 
             provider: 'relay',
             modelId: 'glm-5.3',
             thinkingLevel: null,
-            fallbackModels: null,
             machineId: null,
             requiredCapabilities: null,
             seededFromAgentId: null,
@@ -739,203 +738,3 @@ const SOURCE_DEVIN = {
   models: [{ id: 'swe-2-1-medium', name: 'SWE-2.1' }],
 };
 
-type Fallback = { provider: string; modelId: string };
-
-function fallbackRule(fallbackModels: Fallback[] | null) {
-  return {
-    id: 'r-coordinator',
-    teamId: 't1',
-    use: 'coordinator',
-    provider: 'claude-code',
-    modelId: 'claude-sonnet-5',
-    thinkingLevel: null,
-    fallbackModels,
-    machineId: null,
-    requiredCapabilities: null,
-    seededFromAgentId: null,
-    createdAt: 1,
-    updatedAt: 1,
-  };
-}
-
-async function mountFallbacks(
-  page: import('@playwright/test').Page,
-  initial: Fallback[] | null,
-  opts: { sources?: unknown[]; fail?: boolean; holdFirst?: boolean } = {},
-) {
-  let rules = [fallbackRule(initial)];
-  const patches: Fallback[][] = [];
-  let release: (() => void) | null = null;
-  await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
-    const method = route.request().method();
-    if (path === '/api/teams/t1/routing-settings') return json({ rules, policies: [] });
-    if (path === '/api/teams/t1/routing-rules/coordinator' && method === 'PATCH') {
-      const body = route.request().postDataJSON() as { fallbackModels?: Fallback[] | null };
-      const next = body.fallbackModels ?? null;
-      patches.push(next ?? []);
-      if (opts.fail === true) return json({ error: 'boom' }, 500);
-      const respond = () => {
-        rules = rules.map((rule) =>
-          rule.use === 'coordinator'
-            ? { ...rule, fallbackModels: next, updatedAt: rule.updatedAt + 1 }
-            : rule,
-        );
-        return json(rules[0]);
-      };
-      if (opts.holdFirst === true && patches.length === 1) {
-        return new Promise<void>((resolve) => {
-          release = () => {
-            void respond().then(resolve);
-          };
-        });
-      }
-      return respond();
-    }
-    if (path === '/api/teams/t1/machines') return json([]);
-    if (path === '/api/teams/t1/model-sources') {
-      return json({ sources: opts.sources ?? [SOURCE_CC, SOURCE_R3, SOURCE_DEVIN] });
-    }
-    return undefined;
-  });
-  return {
-    patches,
-    release: () => release?.(),
-  };
-}
-
-test('with one provider the fallback chain stays hidden', async ({ page }) => {
-  await mountFallbacks(page, null, { sources: [{ ...SOURCE_R3 }] });
-  await page.goto('/app/settings/routing');
-  const settings = page.getByRole('dialog', { name: '设置' });
-  await expect(settings.getByTestId('routing-rule-coordinator')).toBeVisible();
-  await expect(settings.getByTestId('routing-fallbacks-coordinator')).toHaveCount(0);
-  await expect(settings.getByTestId('routing-fallback-add-coordinator')).toHaveCount(0);
-});
-
-test('the saved chain shows in order, then adds, reorders and removes', async ({ page }) => {
-  const seen = await mountFallbacks(page, [
-    { provider: 'r3-gateway', modelId: 'gpt-5.2' },
-    { provider: 'r3-gateway', modelId: 'claude-opus-4-5' },
-  ]);
-  await page.goto('/app/settings/routing');
-  const settings = page.getByRole('dialog', { name: '设置' });
-  const chain = settings.getByTestId('routing-fallbacks-coordinator');
-  await expect(chain).toBeVisible();
-  const rows = chain.locator('[data-testid^="routing-fallback-coordinator-"]');
-  await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0)).toContainText('GPT-5.2');
-  await expect(rows.nth(1)).toContainText('Claude Opus 4.5');
-
-  await rows.nth(0).getByTestId('routing-fallback-grip-coordinator-0').focus();
-  await page.keyboard.press('Space');
-  await expect(chain.locator('[data-dragging="true"]')).toHaveCount(1);
-  await chain.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-  await page.keyboard.press('ArrowDown');
-  await expect(rows.nth(1)).toHaveAttribute('style', /translate3d\(0px, -/);
-  await page.keyboard.press('Space');
-  await expect
-    .poll(() => seen.patches.at(-1))
-    .toEqual([
-      { provider: 'r3-gateway', modelId: 'claude-opus-4-5' },
-      { provider: 'r3-gateway', modelId: 'gpt-5.2' },
-    ]);
-
-  await chain.getByTestId('routing-fallback-add-coordinator').click();
-  await page
-    .locator('[data-slot="select-content"][aria-label="添加备用模型"]')
-    .locator('.routing-fallback-option', { hasText: 'SWE-2.1' })
-    .click();
-  await expect
-    .poll(() => seen.patches.at(-1))
-    .toEqual([
-      { provider: 'r3-gateway', modelId: 'claude-opus-4-5' },
-      { provider: 'r3-gateway', modelId: 'gpt-5.2' },
-      { provider: 'devin', modelId: 'swe-2-1-medium' },
-    ]);
-  await expect(rows).toHaveCount(3);
-
-  await rows.nth(1).getByRole('button', { name: '删除 GPT-5.2' }).click();
-  await expect
-    .poll(() => seen.patches.at(-1))
-    .toEqual([
-      { provider: 'r3-gateway', modelId: 'claude-opus-4-5' },
-      { provider: 'devin', modelId: 'swe-2-1-medium' },
-    ]);
-  await expect(rows).toHaveCount(2);
-});
-
-test('two adds while the first save is in flight keep both and save the final order', async ({
-  page,
-}) => {
-  const seen = await mountFallbacks(page, null, { holdFirst: true });
-  await page.goto('/app/settings/routing');
-  const chain = page.getByRole('dialog', { name: '设置' }).getByTestId(
-    'routing-fallbacks-coordinator',
-  );
-  const add = chain.getByTestId('routing-fallback-add-coordinator');
-  await add.click();
-  await page
-    .locator('[data-slot="select-content"][aria-label="添加备用模型"]')
-    .locator('.routing-fallback-option', { hasText: 'GPT-5.2' })
-    .click();
-  await expect.poll(() => seen.patches.length).toBe(1);
-  const rows = chain.locator('[data-testid^="routing-fallback-coordinator-"]');
-  await expect(rows).toHaveCount(1);
-  await add.click();
-  await page
-    .locator('[data-slot="select-content"][aria-label="添加备用模型"]')
-    .locator('.routing-fallback-option', { hasText: 'SWE-2.1' })
-    .click();
-  await expect(rows).toHaveCount(2);
-  seen.release();
-  await expect.poll(() => seen.patches.at(-1)).toEqual([
-    { provider: 'r3-gateway', modelId: 'gpt-5.2' },
-    { provider: 'devin', modelId: 'swe-2-1-medium' },
-  ]);
-  await expect(rows).toHaveCount(2);
-});
-
-test('a failed fallback save puts the previous chain back and says so', async ({ page }) => {
-  await mountFallbacks(
-    page,
-    [{ provider: 'r3-gateway', modelId: 'gpt-5.2' }],
-    { fail: true },
-  );
-  await page.goto('/app/settings/routing');
-  const chain = page.getByRole('dialog', { name: '设置' }).getByTestId(
-    'routing-fallbacks-coordinator',
-  );
-  const rows = chain.locator('[data-testid^="routing-fallback-coordinator-"]');
-  await expect(rows).toHaveCount(1);
-  await chain.getByTestId('routing-fallback-add-coordinator').click();
-  await page
-    .locator('[data-slot="select-content"][aria-label="添加备用模型"]')
-    .locator('.routing-fallback-option', { hasText: 'SWE-2.1' })
-    .click();
-  await expect(page.locator('[data-sonner-toast]').first()).toContainText('保存失败，请重试。');
-  await expect(rows).toHaveCount(1);
-  await expect(rows.nth(0)).toContainText('GPT-5.2');
-});
-
-test('a long fallback name truncates at 390px without horizontal scroll', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await mountFallbacks(page, [
-    {
-      provider: 'r3-gateway',
-      modelId: 'deepseek-v4.1-flash-super-long-context-ultra-2026-11-30',
-    },
-  ]);
-  await page.goto('/app/settings/routing');
-  const settings = page.getByRole('dialog', { name: '设置' });
-  const row = settings.getByTestId('routing-fallback-coordinator-0');
-  await expect(row).toBeVisible();
-  const long = row.locator('.routing-fallback-model-select');
-  await expect(long).toContainText('deepseek-v4.1-flash');
-  const overflow = await settings.getByTestId('settings-body').evaluate((body) => {
-    const scroller = body.querySelector('.overflow-y-auto') ?? body;
-    return scroller.scrollWidth - scroller.clientWidth;
-  });
-  expect(overflow).toBeLessThanOrEqual(0);
-});

@@ -165,7 +165,7 @@ function readAtEpoch(s: TestServer) {
 }
 
 describe('routing rule issues and the one-click fix', () => {
-  test('runtime-disabled: the fix moves to the default and clears the old pin, fallback and thinking', async () => {
+  test('runtime-disabled: the fix moves to the default and clears the old pin and thinking', async () => {
     const s = bootServer();
     const machineId = insertMachine(s);
     addProvider(s, 'vani');
@@ -174,7 +174,6 @@ describe('routing rule issues and the one-click fix', () => {
       modelId: 'claude-sonnet-5-5',
       machineId,
       thinkingLevel: 'high',
-      fallbackModels: [{ provider: 'claude-code', modelId: 'claude-haiku-5-5' }],
     });
     readAtEpoch(s);
     const before = ruleRow(s, 'session')!;
@@ -188,7 +187,6 @@ describe('routing rule issues and the one-click fix', () => {
           provider: 'vani',
           modelId: 'glm-5.3',
           machineId: null,
-          fallbackModels: null,
           thinkingLevel: null,
           expectedUpdatedAt: before.updatedAt,
         },
@@ -203,7 +201,6 @@ describe('routing rule issues and the one-click fix', () => {
       provider: 'vani',
       modelId: 'glm-5.3',
       machineId: null,
-      fallbackModels: null,
       thinkingLevel: null,
     });
     expect((await settings(s)).ruleIssues).toEqual([]);

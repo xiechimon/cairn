@@ -7,6 +7,7 @@ import {
   chiefStopBodySchema,
   decisionOfAnswer,
   isChiefSideThreadId,
+  pickModelBodySchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
@@ -58,6 +59,7 @@ import { chiefIneligibility } from './services/machine-routing.js';
 import { isChiefConversation } from './services/machines.js';
 import { listMemoryCorrections } from './services/memory-corrections.js';
 import { effectiveModel } from './services/model-fallback.js';
+import { chiefModelChoices, pickChiefTurnModel } from './services/model-pick.js';
 import { coordinatorProfile } from './services/routing-rules.js';
 import { readQuota } from './services/step-groups/quota.js';
 import {
@@ -163,6 +165,19 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
     if (chiefRow === undefined || row.chiefId !== chiefRow.id)
       throw notFound(`chief thread ${row.id}`);
     return c.json(chiefThreadView(svc, teamId, row));
+  });
+
+  app.get('/api/teams/:id/chief/threads/:tid/model-choices', (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    return c.json({ models: chiefModelChoices(svc, teamId, c.req.param('tid')) });
+  });
+
+  app.post('/api/teams/:id/chief/threads/:tid/model', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    const body = parseWith(pickModelBodySchema, await jsonBody(c), 'body');
+    return c.json(pickChiefTurnModel(svc, teamId, c.req.param('tid'), body), 202);
   });
 
   app.get('/api/teams/:id/chief/memory-usage', (c) => {

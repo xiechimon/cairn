@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type RunnerOfflineContent, serverNotice } from '@cairn/shared';
+import type { RunnerOfflineContent } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { MIGRATIONS_FOLDER } from '../src/db/client.js';
@@ -19,7 +19,7 @@ import {
 import { newRecordId } from '../src/lib/ids.js';
 import { BLOCKED_BY_HOLD } from '../src/services/blockers.js';
 import { seedLocalMachine } from '../src/services/machines.js';
-import { notifyModelFallback } from '../src/services/notifications.js';
+import { notifyQuotaWait } from '../src/services/notifications.js';
 import { RUNNER_OFFLINE_NOTICE_MS, sweepOfflineRunners } from '../src/services/runner-offline.js';
 import { stepQueueProjector } from '../src/services/step-queue.js';
 import { NO_MACHINE_ALERT_MS, sweepUnplaceableSteps } from '../src/services/unplaceable-steps.js';
@@ -598,14 +598,9 @@ describe('coexisting conditions on one task each notify once', () => {
       if (tick === 3) {
         const todoRow = w.s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
         if (todoRow === undefined) throw new Error('seeded todo missing');
-        notifyModelFallback(
-          w.s.svc,
-          todoRow,
-          null,
-          serverNotice('model_fallback_model_unavailable', { from: 'a/one', to: 'b/two' }),
-        );
+        notifyQuotaWait(w.s.svc, todoRow, { kind: 'quota', providerId: 'a', label: null });
       }
     }
-    expect(published.map((p) => p.type)).toEqual(['no_machine', 'model_fallback']);
+    expect(published.map((p) => p.type)).toEqual(['no_machine', 'quota_wait']);
   });
 });

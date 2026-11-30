@@ -26,6 +26,7 @@ import { MoreMenu } from '../overlay/more-menu.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
 import { useTraceNav } from '../runs/trace-nav.js';
 import { toastArchived } from './archive-toast.js';
+import { MODEL_CHOICE_CHIP_CLS, ModelChoices } from './model-choice-chips.js';
 import { RouteOverrideDialog } from './route-override-dialog.js';
 import { MoveToProjectSub } from './task-move-menu.js';
 import { RenameDialog } from './task-row-menu.js';
@@ -50,6 +51,16 @@ export function threadActionOf(todo: TodoRecord, running: boolean): ThreadAction
     default:
       return null;
   }
+}
+
+export function modelChoiceStopKey(todo: TodoRecord, kind: ThreadActionKind | null): string | null {
+  if (kind === 'quota-resume') {
+    const wait = todo.quotaWait;
+    return wait != null
+      ? `${wait.providerId}|${wait.probeAt}`
+      : `quota|${todo.waitingOn?.retryAt ?? ''}`;
+  }
+  return kind === 'retry' && todo.phase === 'failed' ? `failed|${todo.phaseAt}` : null;
 }
 
 const ACTION_COPY: Record<ThreadActionKind, { reason: string; primary: string }> = {
@@ -168,6 +179,7 @@ export function useThreadActions({
     })();
 
   const kind = threadActionOf(todo, running);
+  const modelStopKey = modelChoiceStopKey(todo, kind);
   const coordinatorOutage = live
     ? resolveCoordinatorOutage(
         chiefQ.data?.outage ?? null,
@@ -255,6 +267,13 @@ export function useThreadActions({
                 {t(ACTION_COPY[kind].reason)}
               </TooltipContent>
             </Tooltip>
+            {modelStopKey !== null && buildId != null && (
+              <ModelChoices
+                scope={{ kind: 'build', buildId }}
+                stopKey={modelStopKey}
+                className={MODEL_CHOICE_CHIP_CLS}
+              />
+            )}
             {kind === 'approve' && onViewPlan !== undefined && (
               <Button variant="ghost" onClick={onViewPlan} className={cn(REPLY_CHIP_CLS, 'w-auto')}>
                 {t('查看计划')}

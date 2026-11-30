@@ -11,6 +11,7 @@ import type {
   ChiefWakeKind,
   ChiefWatch,
   MachineDoneBody,
+  ModelRef,
   Phase,
   ThreadReportContent,
   TodoRecord,
@@ -112,7 +113,6 @@ import {
   addTurnOwnerMessage,
   CHIEF_ABANDONED_STEP_MS,
   chiefPendingMessages,
-  chiefThreadFallbackModel,
   chiefWaitingRerun,
   endDeadChiefTurn,
   hasRunningChiefTurn,
@@ -974,7 +974,6 @@ export function chiefThreadView(deps: ChiefDeps, teamId: string, r: ThreadRow): 
   const record = {
     ...toLiveChiefThreadRecord(deps.db, teamId, r),
     pending: chiefPendingMessages(deps.db, r.id),
-    fallbackModel: chiefThreadFallbackModel(deps.db, r.id),
   };
   const latest = deps.db
     .select()
@@ -1009,7 +1008,7 @@ function latestOrchestrationStep(db: Db, threadId: string): typeof step.$inferSe
     .find((row) => orchestratedTodoIdOf(row.prompt) !== null);
 }
 
-function turnErrorOf(db: Db, stepId: string): string | null {
+export function turnErrorOf(db: Db, stepId: string): string | null {
   const error = db
     .select()
     .from(chiefMessage)
@@ -1719,6 +1718,7 @@ export function rewindChiefThread(
   teamId: string,
   threadId: string,
   body: { messageId: string },
+  picked: ModelRef | null = null,
 ): { deletedCount: number; thread: ChiefThread } {
   const result = deps.db.transaction((tx) => {
     const txDeps: ChiefDeps = { ...deps, db: tx, machineHub: undefined };
@@ -1777,13 +1777,18 @@ export function rewindChiefThread(
     tx.update(chiefMessage).set({ delivery: null }).where(eq(chiefMessage.id, anchor.id)).run();
     const content =
       typeof anchor.content === 'string' ? anchor.content : (extractText(anchor.content) ?? '');
-    enqueueChiefStep(txDeps, threadId, {
+    const rerunId = enqueueChiefStep(txDeps, threadId, {
       prompt: promptWithPickedProject(pickedProjectOf(tx, teamId, anchor.projectId), content),
       trigger: 'user',
       ownerMessageIds: [anchor.id],
       scopeProjectId: anchor.projectId,
       deferWake: true,
     });
+    if (picked !== null) {
+      writeQuota(tx, rerunId, {
+        fallback: { model: picked, tried: [], zeroUsageRetried: false },
+      });
+    }
     const fresh = getChiefThread(txDeps, threadId);
     if (!fresh) throw new Error('chief thread missing after rewind');
     return {

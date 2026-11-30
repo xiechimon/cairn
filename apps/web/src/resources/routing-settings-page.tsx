@@ -22,8 +22,6 @@ import { InfoTip } from '../components/info-tip.js';
 import { ModelMark } from '../components/model-identity.js';
 import { QueryBoundary } from '../components/query-state.js';
 import { RouteUseGlyph } from '../components/route-use-glyph.js';
-import { FallbackChain, type FallbackSaveReason } from '../components/settings/fallback-chain.js';
-import { type FallbackModel, fallbackPatch } from '../components/settings/fallback-chain-model.js';
 import { currentOption, ModelPicker, type RuleModel } from '../components/settings/model-picker.js';
 import { SettingsCard, SettingsRow } from '../components/settings-list.js';
 import { ProjectGlyph } from '../components/shell/sidebar-project.js';
@@ -113,21 +111,19 @@ export function RuleRow({
   rule,
   options,
   onSave,
-  onSaveFallbacks,
   followDefault,
   testId,
 }: {
   use: RouteUse;
   label: string;
   status: ReactNode;
-  rule: (RuleModel & Partial<Pick<RoutingRuleRecord, 'thinkingLevel' | 'fallbackModels'>>) | null;
+  rule: (RuleModel & Partial<Pick<RoutingRuleRecord, 'thinkingLevel'>>) | null;
   options: ModelOption[];
   onSave: (body: {
     provider: string;
     modelId: string;
     thinkingLevel: ThinkingLevel | null;
   }) => void;
-  onSaveFallbacks?: (models: FallbackModel[], reason: FallbackSaveReason) => Promise<void>;
   followDefault?: { label: string; detail: string | null; onPick: () => void };
   testId?: string;
 }) {
@@ -177,15 +173,6 @@ export function RuleRow({
           />
         </div>
       </SettingsRow>
-      {onSaveFallbacks !== undefined && (
-        <FallbackChain
-          use={use}
-          label={label}
-          rule={rule}
-          options={options}
-          onCommit={onSaveFallbacks}
-        />
-      )}
     </div>
   );
 }
@@ -356,14 +343,6 @@ export function ModelRulesSection() {
         { onError: (error) => toastError(t('保存失败，请重试。'), error) },
       );
     };
-  const saveFallbacks =
-    (use: RouteUse) =>
-    (models: FallbackModel[], _reason: FallbackSaveReason): Promise<void> => {
-      if (!live) return Promise.resolve();
-      return mutations.patchRule
-        .mutateAsync({ use, body: { fallbackModels: fallbackPatch(models) } })
-        .then(() => undefined);
-    };
   const agentUses = [...AGENT_USES, ...STORED_ONLY_USES.filter((use) => ruleOf(use) !== null)];
   const fixing = mutations.fixRule.isPending ? (mutations.fixRule.variables?.use ?? null) : null;
   const fix = (use: RouteUse, body: RuleFix) => {
@@ -425,7 +404,6 @@ export function ModelRulesSection() {
               rule={ruleOf(use)}
               options={options}
               onSave={save(use)}
-              {...(use === 'coordinator' ? { onSaveFallbacks: saveFallbacks(use) } : {})}
             />
           ))}
         </SettingsCard>

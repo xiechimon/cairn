@@ -215,7 +215,6 @@ test('settings: the project Coordinator picker lists models of every runtime the
             provider: 'claude-code',
             modelId: 'sonnet',
             thinkingLevel: null,
-            fallbackModels: null,
             machineId: null,
             requiredCapabilities: null,
             seededFromAgentId: null,

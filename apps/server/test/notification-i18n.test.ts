@@ -31,7 +31,6 @@ import { addMailRule } from '../src/services/mail-accounts.js';
 import { notificationDisplayText } from '../src/services/notification-router.js';
 import {
   type NotificationDeps,
-  notifyModelFallback,
   notifyNoMachine,
   notifyQuotaWait,
   notifyScheduleRun,
@@ -75,20 +74,6 @@ describe('server notice localization', () => {
       const todo = await sandbox(s);
       await setLocale(s, 'en');
       const deps = depsOf(s);
-
-      const fallback = notifyModelFallback(
-        deps,
-        todo,
-        null,
-        serverNotice('model_fallback_quota', {
-          from: 'anthropic/claude',
-          to: 'openai/gpt',
-        }),
-      );
-      expect(fallback.notice?.parts[0]?.reason).toBe('model_fallback_quota');
-      expect(fallback.snippet).toContain('ran out of quota');
-      expect(HAN.test(fallback.snippet ?? '')).toBe(false);
-      expect(HAN.test(notificationDisplayText(fallback, 'en').body)).toBe(false);
 
       const machine = notifyWatchdogFlag(deps, todo, {
         kind: 'server_notice',

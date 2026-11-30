@@ -437,6 +437,12 @@
       "pattern": "Task difficulty for automatic model selection|always judge the task's difficulty|picks the right model automatically for the task difficulty",
       "canary": "Task difficulty for automatic model selection",
       "reason": "owner decision 2026-11-30: task difficulty no longer selects a model; the named model or the routing default is used"
+    },
+    {
+      "id": "model-backup-chain",
+      "pattern": "\\b(?:fallbackModels|withBackupChain|planModelFallback|tierFallbackChain|ChiefFallbackBanner|notifyModelFallback|requeueChiefStepOnFallback|chiefThreadFallbackModel)\\b|\u4e0d\u53ef\u7528\u65f6\uff0c\u4f9d\u6b21\u4f7f\u7528",
+      "canary": "routing_rule.fallbackModels feeds planModelFallback",
+      "reason": "Cairn never switches a model on its own (owner decision 2026-11-30); a stopped turn offers usable favorite models in its notice instead of a backup chain"
     }
   ],
   "baseline": {
@@ -521,6 +527,7 @@
     },
     "task-acceptance-gate": {},
     "not-delivered-card": {},
-    "coordinator-idle-compaction": {}
+    "coordinator-idle-compaction": {},
+    "model-backup-chain": {}
   }
 }

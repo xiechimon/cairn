@@ -3,7 +3,6 @@ import {
   AGENT_STALL_MISSING_TOOLS_TERMINAL,
   isBackendRuntimeId,
   isChiefSideThreadId,
-  type MachineDoneBody,
   type Phase,
   SERVER_NOTICE_KIND,
   STALL_NOTICE_KIND,
@@ -39,7 +38,6 @@ import {
   withFencedTransaction,
 } from './machine-deps.js';
 import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
-import { planModelFallback, quotaWaitNotice, withBackupChain } from './model-fallback.js';
 import { notifyWatchdogFlag } from './notifications.js';
 import { stepScopeProjectId } from './picked-project.js';
 import { applyQuotaWaitStep, publishStepRow, QUOTA_PROBE_BASE_MS } from './quota-wait.js';
@@ -431,37 +429,10 @@ function handleQuotaDiagnosis(
   context: StepContext,
   diagnosis: Extract<Diagnosis, { cause: 'quota' }>,
   now: number,
-  holdSettle: boolean,
 ): void {
   const quota = readQuota(txDeps.db, current.id);
   const currentModel = quota.ranModel ?? quota.fallback?.model;
   const providerId = currentModel?.provider ?? context.agentRow?.provider ?? 'unknown';
-  const outcome: MachineDoneBody = {
-    status: 'failed',
-    errorMessage:
-      diagnosis.detail ?? (diagnosis.signal === 'capacity' ? 'rate limit' : 'quota exceeded'),
-    quotaBlock: {
-      kind: diagnosis.signal,
-      providerId,
-      reason: diagnosis.detail ?? diagnosis.signal,
-    },
-  };
-  const agentRow =
-    context.kind === 'chief' && context.agentRow !== null
-      ? withBackupChain(txDeps.db, context.agentRow)
-      : context.agentRow;
-  const fallback = planModelFallback(txDeps, { ...current, ...quota }, agentRow, outcome, {
-    derivedChain: context.kind === 'chief' && context.agentRow?.fallbackModels === null,
-  });
-  if (fallback !== null) {
-    requeueTurn(txDeps, current, context, 'quota', now, fallback.notice, {
-      freshSession: true,
-      incrementRecovery: false,
-      fallback: fallback.row,
-      holdSettle,
-    });
-    return;
-  }
   const nextMeta: StepStallMeta = {
     ...cleanedBaseMeta(current.stallState),
     lastCause: 'quota',
@@ -487,7 +458,7 @@ function handleQuotaDiagnosis(
       providerId,
       reason: diagnosis.detail ?? diagnosis.signal,
     };
-    const wait = applyQuotaWaitStep(
+    applyQuotaWaitStep(
       txDeps,
       {
         ...current,
@@ -498,18 +469,6 @@ function handleQuotaDiagnosis(
       },
       block,
     );
-    const notice = wait?.firstAttempt === true ? quotaWaitNotice(block) : null;
-    if (notice !== null) {
-      postStallNote(
-        txDeps,
-        context,
-        current,
-        `stall-report-${current.id}-quota-${now}`,
-        notice,
-        now,
-        false,
-      );
-    }
     return;
   }
   const holdUntil = now + QUOTA_PROBE_BASE_MS;
@@ -695,7 +654,7 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
       }
 
       if (diagnosis.cause === 'quota') {
-        handleQuotaDiagnosis(txDeps, current, freshContext, diagnosis, now, holdSettle);
+        handleQuotaDiagnosis(txDeps, current, freshContext, diagnosis, now);
         return;
       }
 

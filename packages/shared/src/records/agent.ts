@@ -58,12 +58,6 @@ export const AGENT_PERMISSION_COPY = {
   skillsAllowlist: UI_SHARED['agent.permission.skills_allowlist'].zh,
 } as const;
 
-export const FALLBACK_MODELS_MAX = 5;
-
-export const fallbackModelsSchema = z
-  .array(z.object({ provider: z.string().min(1), modelId: z.string().min(1) }))
-  .max(FALLBACK_MODELS_MAX);
-
 export const agentRecordSchema = z.object({
   id: recordId,
   displayName: z.string(),
@@ -81,6 +75,5 @@ export const agentRecordSchema = z.object({
   maxConcurrentTasks: z.number().int().nullable().optional(),
   machineId: recordId.nullable().optional(),
   requiredCapabilities: requiredCapabilitiesSchema.nullish(),
-  fallbackModels: fallbackModelsSchema.nullish(),
 });
 export type AgentRecord = z.infer<typeof agentRecordSchema>;

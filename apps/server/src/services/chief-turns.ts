@@ -147,21 +147,6 @@ export function chiefPendingMessages(db: Db, threadId: string): ChiefPendingMess
   return out;
 }
 
-export function chiefModelLabel(model: {
-  provider: string | null;
-  modelId: string | null;
-}): string | null {
-  return model.provider !== null && model.modelId !== null
-    ? `${model.provider}/${model.modelId}`
-    : null;
-}
-
-export function chiefThreadFallbackModel(db: Db, threadId: string): string | null {
-  const first = liveChiefSteps(db, threadId)[0];
-  const model = first === undefined ? null : readQuota(db, first.id).fallback?.model;
-  return model == null ? null : chiefModelLabel(model);
-}
-
 export function settleChiefActiveRun(db: Db, threadId: string): void {
   if (liveChiefSteps(db, threadId).length > 0) return;
   db.update(chiefThread)

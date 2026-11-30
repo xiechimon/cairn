@@ -352,7 +352,6 @@ const routingRule = (
   provider,
   modelId,
   thinkingLevel,
-  fallbackModels: null,
   machineId: null,
   requiredCapabilities: null,
   seededFromAgentId: null,

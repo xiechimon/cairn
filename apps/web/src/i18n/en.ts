@@ -1236,10 +1236,6 @@ export const EN: Record<string, string> = {
     'The key is stored encrypted and cannot be viewed again after saving.',
   '输入模型 ID，按回车添加': 'Type a model ID and press Enter to add it',
   添加模型: 'Add model',
-  '不可用时，依次使用': 'If unavailable, use',
-  添加备用模型: 'Add fallback model',
-  '拖动调整 {model} 的备用顺序': 'Drag to change the fallback order of {model}',
-  '{use} 的第 {n} 个备用模型': 'Fallback model {n} for {use}',
   移除模型: 'Remove model',
   连接设置: 'Connection',
   没有匹配的模型: 'No models match.',
@@ -1783,7 +1779,6 @@ export const EN: Record<string, string> = {
   恢复时间还不确定: 'no recovery time yet',
   'Coordinator 暂时不可用': 'The Coordinator is unavailable',
   '{time} 自动再试': 'retries at {time}',
-  '本次用备用模型 {model} 回复': 'Replying with backup model {model}',
   就绪后自动继续: 'resumes once ready',
   上线后自动继续: 'resumes once online',
   '{why}，{when}。任务照常运行；你的消息已保存，恢复后按顺序处理。':
@@ -1791,8 +1786,6 @@ export const EN: Record<string, string> = {
   详情: 'Details',
   看代码改动: 'See code changes',
   '给 Coordinator 换模型': "Change the Coordinator's model",
-  'Coordinator 的主模型暂时不可用，本次改用备用模型 {model} 回复，判断可能不够准确':
-    'The Coordinator main model is unavailable, so backup model {model} is replying. Its judgment may be less accurate.',
   换模型: 'Change model',
   '可以继续说，恢复后按顺序处理': 'Keep typing; it resumes in order',
   '还有 {n} 条': '{n} more',
@@ -1905,7 +1898,6 @@ export const EN: Record<string, string> = {
   定稿: 'Final',
   '提交回答失败，请重试。': 'Could not submit your answers. Try again.',
   '取消提问失败，请重试。': 'Could not dismiss the question. Try again.',
-  备用模型: 'Fallback models',
   建议回复: 'Suggested replies',
   '未能拦截的原因：{why}': 'Why it was not stopped: {why}',
   '防护：{safeguard}': 'Safeguard: {safeguard}',
@@ -3712,5 +3704,7 @@ export const EN: Record<string, string> = {
   '已限流，点「到点继续」按恢复时间继续。':
     'Rate limited. Press Resume at reset to continue at the reset time.',
   '{lane}：额度用完 · {probe} 恢复': '{lane}: out of quota · resumes {probe}',
+  '改用 {model}': 'Use {model}',
+  '换模型失败，请重试。': 'Could not switch the model. Try again.',
   '{lane}：已限流 · {probe} 恢复': '{lane}: rate limited · resumes {probe}',
 };

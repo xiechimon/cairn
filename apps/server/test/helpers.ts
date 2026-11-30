@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import {
   BROWSER_AUTH_HEADER,
   type MachineDoneBody,
-  type ModelRef,
   type PolicyUse,
   type ProjectRepoKind,
   type RequiredCapabilities,
@@ -771,7 +770,6 @@ export interface RouteSeed {
   thinkingLevel?: string | null;
   machineId?: string | null;
   requiredCapabilities?: RequiredCapabilities | null;
-  fallbackModels?: ModelRef[] | null;
 }
 
 export function seedRoute(s: TestServer, use: RouteUse, opts: RouteSeed = {}): string {
@@ -786,7 +784,6 @@ export function seedRoute(s: TestServer, use: RouteUse, opts: RouteSeed = {}): s
     thinkingLevel: opts.thinkingLevel ?? null,
     machineId: opts.machineId ?? null,
     requiredCapabilities: opts.requiredCapabilities ?? null,
-    fallbackModels: opts.fallbackModels ?? null,
     updatedAt: Date.now(),
   };
   if (existing !== undefined) {

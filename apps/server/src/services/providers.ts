@@ -699,17 +699,9 @@ function renameChiefTurnUsageKeys(
 
 function renameProviderReferences(db: Db, teamId: string, from: string, to: string): void {
   for (const rule of db.select().from(routingRule).where(eq(routingRule.teamId, teamId)).all()) {
-    const fallbackModels = rule.fallbackModels?.map((m) =>
-      m.provider === from ? { ...m, provider: to } : m,
-    );
-    const fallbackChanged = rule.fallbackModels?.some((m) => m.provider === from) ?? false;
-    if (rule.provider === from || fallbackChanged) {
+    if (rule.provider === from) {
       db.update(routingRule)
-        .set({
-          ...(rule.provider === from ? { provider: to } : {}),
-          ...(fallbackChanged ? { fallbackModels: fallbackModels ?? null } : {}),
-          updatedAt: nowMs(),
-        })
+        .set({ provider: to, updatedAt: nowMs() })
         .where(eq(routingRule.id, rule.id))
         .run();
     }

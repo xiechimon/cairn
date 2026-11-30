@@ -1,7 +1,6 @@
 import {
   CODEX_MODEL,
   type CoordinatorDefault,
-  classifyDifficulty,
   DEFAULT_ANTIGRAVITY_MODELS,
   DEFAULT_DEVIN_MODELS,
   devinSweVariant,
@@ -63,7 +62,7 @@ import {
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
 import { DEFAULT_SESSION_MODEL, DEFAULT_SESSION_PROVIDER } from './routing-migration.js';
-import { isKeylessEndpoint, listConnectedTierSources, tierFallbackChain } from './source-tiers.js';
+import { isKeylessEndpoint, listConnectedTierSources } from './source-tiers.js';
 import { decideStepRoute, primarySourceOnlyOffline } from './step-route.js';
 
 type RoutingRuleRow = typeof routingRule.$inferSelect;
@@ -83,7 +82,6 @@ export interface RouteProfile {
   defaultSkill: string | null;
   skillsAllowlist: string[] | null;
   requiredCapabilities: RequiredCapabilities | null;
-  fallbackModels: RoutingRuleRow['fallbackModels'];
   routed: boolean;
   switchedFrom?: { provider: string; modelId: string; reason: string };
 }
@@ -387,7 +385,6 @@ function syntheticRule(
     provider: choice.provider,
     modelId: choice.modelId,
     thinkingLevel: null,
-    fallbackModels: null,
     machineId: null,
     requiredCapabilities: null,
     seededFromAgentId: null,
@@ -540,7 +537,6 @@ export function routeProfile(
     requiredCapabilities: session
       ? withOverride(route.requiredCapabilities, override?.requiredCapabilities)
       : route.requiredCapabilities,
-    fallbackModels: route.fallbackModels,
     routed: false,
   };
 }
@@ -606,19 +602,7 @@ export function profileForStep(
   const route = routeForStep(db, todoRow, kind);
   if (route?.use !== 'session' || !isSessionStepKind(kind)) return base;
   const sources = listConnectedTierSources(db, todoRow.teamId, base.provider, base.modelId);
-  const difficulty = classifyDifficulty({
-    title: todoRow.title ?? '',
-    spec: todoRow.spec ?? null,
-    request: todoRow.request ?? null,
-  });
-  if (taskModelChoice(todoRow) !== null) {
-    if (base.fallbackModels !== null) return base;
-    const fallbackModels = tierFallbackChain(sources, difficulty, null, {
-      provider: base.provider ?? '',
-      modelId: base.modelId ?? '',
-    });
-    return fallbackModels.length > 0 ? { ...base, fallbackModels } : base;
-  }
+  if (taskModelChoice(todoRow) !== null) return base;
   const stepProject =
     todoRow.projectId == null
       ? undefined
@@ -653,11 +637,6 @@ export function profileForStep(
       githubPushRepo,
     },
   );
-  const fallbacks =
-    base.fallbackModels === null
-      ? tierFallbackChain(sources, decision.difficulty, null)
-      : base.fallbackModels;
-  const fallbackModels = fallbacks.length > 0 ? fallbacks : base.fallbackModels;
   const primarySource =
     base.provider === null ? undefined : sources.find((s) => s.provider === base.provider);
   const uncataloguedCustomModel =
@@ -667,7 +646,7 @@ export function profileForStep(
     base.modelId !== null &&
     !primarySource.models.some((m) => m.id === base.modelId);
   if (decision.chosen === null || uncataloguedCustomModel) {
-    return { ...base, fallbackModels };
+    return base;
   }
   if (
     base.provider !== null &&
@@ -684,7 +663,7 @@ export function profileForStep(
       },
     )
   ) {
-    return { ...base, fallbackModels };
+    return base;
   }
   const primaryConnected =
     base.provider !== null && sources.some((source) => source.provider === base.provider);
@@ -717,7 +696,6 @@ export function profileForStep(
     provider: decision.chosen.provider,
     modelId: decision.chosen.modelId,
     thinkingLevel: sameAsBase ? base.thinkingLevel : null,
-    fallbackModels,
     routed: true,
     ...(isFallback && fromRef !== null
       ? {
@@ -831,15 +809,6 @@ export function memoryOpsAreTeamScoped(kind: StepKind): boolean {
   return kind !== 'review' && kind !== 'verify';
 }
 
-function hydrateFallback(
-  ref: NonNullable<RoutingRuleRow['fallbackModels']>[number],
-): NonNullable<RoutingRuleRecord['fallbackModels']>[number] {
-  const fallback = ref.provider === 'devin' ? devinSweVariant(ref.modelId) : null;
-  return fallback === null
-    ? ref
-    : { ...ref, modelId: fallback.baseId, thinkingLevel: fallback.level };
-}
-
 function toRoutingRuleRecord(row: RoutingRuleRow): RoutingRuleRecord {
   const variant = row.provider === 'devin' ? devinSweVariant(row.modelId) : null;
   return {
@@ -849,7 +818,6 @@ function toRoutingRuleRecord(row: RoutingRuleRow): RoutingRuleRecord {
     provider: row.provider,
     modelId: variant?.baseId ?? row.modelId,
     thinkingLevel: variant?.level ?? row.thinkingLevel ?? null,
-    fallbackModels: row.fallbackModels?.map(hydrateFallback) ?? null,
     machineId: row.machineId,
     requiredCapabilities: row.requiredCapabilities,
     seededFromAgentId: row.seededFromAgentId,
@@ -977,23 +945,6 @@ function writeRoutingRule(
     throw new HttpError(409, 'routing rule changed since it was read');
   }
   if (body.machineId != null) requireTeamMachine(db, teamId, body.machineId);
-  const remainingFallbacks = [...(existing?.fallbackModels ?? [])];
-  const fallbackModels =
-    body.fallbackModels?.map(({ provider, modelId, thinkingLevel }) => {
-      const index = remainingFallbacks.findIndex((stored) => {
-        const hydrated = hydrateFallback(stored);
-        return (
-          hydrated.provider === provider &&
-          hydrated.modelId === modelId &&
-          hydrated.thinkingLevel === thinkingLevel
-        );
-      });
-      if (index !== -1) return remainingFallbacks.splice(index, 1)[0]!;
-      return {
-        provider,
-        modelId: devinWireModelAtEffort(provider, modelId, thinkingLevel) ?? modelId,
-      };
-    }) ?? body.fallbackModels;
   const now = nowMs();
   if (existing === undefined) {
     const fallback =
@@ -1018,7 +969,6 @@ function writeRoutingRule(
           devinWireModelAtEffort(created.provider, created.modelId, body.thinkingLevel) ??
           created.modelId,
         thinkingLevel: body.thinkingLevel ?? null,
-        fallbackModels: fallbackModels ?? null,
         machineId: body.machineId ?? null,
         requiredCapabilities: body.requiredCapabilities ?? null,
         seededFromAgentId: null,
@@ -1051,7 +1001,6 @@ function writeRoutingRule(
       : (devinWireModelAtEffort(provider, modelId, effort) ?? modelId);
   }
   if (body.thinkingLevel !== undefined) sets.thinkingLevel = body.thinkingLevel;
-  if (fallbackModels !== undefined) sets.fallbackModels = fallbackModels;
   if (body.machineId !== undefined) sets.machineId = body.machineId;
   if (body.requiredCapabilities !== undefined) {
     sets.requiredCapabilities = body.requiredCapabilities;
