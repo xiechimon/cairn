@@ -726,6 +726,23 @@ test('preflight folds formatter and journal-newline fixes into HEAD, and never t
   }
 });
 
+test('the fold sorts imports as well as formatting, so an import-order nit never costs a round', () => {
+  const root = makeTestTempDir('preflight-imports-');
+  try {
+    writeFileSync(
+      join(root, 'b.ts'),
+      "import { z } from './z';\nimport { a } from './a';\nexport const x = [a,   z];\n",
+    );
+    fastGate.biomeFix(root, ['b.ts'], join(process.cwd(), 'node_modules/.bin/biome'));
+    assert.match(
+      readFileSync(join(root, 'b.ts'), 'utf8'),
+      /^import \{ a \} from ["']\.\/a["'];\nimport \{ z \} from ["']\.\/z["'];\nexport const x = \[a, z\];\n$/,
+    );
+  } finally {
+    releaseTestTempDir(root);
+  }
+});
+
 test('preflight judges against the main that exists now, not the one fetched at the last rebase', () => {
   const root = makeTestTempDir('preflight-fresh-main-');
   const run = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();

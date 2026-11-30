@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { execFileSync, spawn as spawnChild } from 'node:child_process';
+import { execFileSync, spawn as spawnChild, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, posix, relative, resolve } from 'node:path';
@@ -595,12 +595,18 @@ export function committedPaths(cwd) {
 
 const JOURNAL_PATH = 'apps/server/drizzle/meta/_journal.json';
 
-function biomeFormat(cwd, paths) {
-  const biome = resolve(cwd, 'node_modules/.bin/biome');
+export function biomeFix(cwd, paths, biome = resolve(cwd, 'node_modules/.bin/biome')) {
   if (!existsSync(biome)) return;
-  execFileSync(
+  spawnSync(
     biome,
-    ['format', '--write', '--no-errors-on-unmatched', '--files-ignore-unknown=true', ...paths],
+    [
+      'check',
+      '--write',
+      '--linter-enabled=false',
+      '--no-errors-on-unmatched',
+      '--files-ignore-unknown=true',
+      ...paths,
+    ],
     { cwd, stdio: ['ignore', 'ignore', 'inherit'] },
   );
 }
@@ -622,7 +628,7 @@ export function refreshMain({ cwd, attempts = 3 }) {
 export function applyMechanicalFixes({
   cwd,
   paths = committedPaths(cwd),
-  format = biomeFormat,
+  format = biomeFix,
   log = console.log,
 }) {
   if (exactTreeError(cwd) !== null) return [];
