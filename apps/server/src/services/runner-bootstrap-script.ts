@@ -110,8 +110,8 @@ if [ ! -f "$version_dir/.complete" ]; then
   : > "$version_dir/.complete"
 fi
 ln -sfn "versions/$version" "$current_link"
-node -e 'process.stdout.write(JSON.stringify({step:"installed",version:process.argv[1],path:process.argv[2]}))' "$version" "$version_dir"
-printf '\\n'
+installed=$(node -e 'process.stdout.write(JSON.stringify({step:"installed",version:process.argv[1],path:process.argv[2]}))' "$version" "$version_dir")
+emit "$installed"
 
 machine_file="$root/machine.json"
 if [ ! -f "$machine_file" ]; then
@@ -136,10 +136,12 @@ if [ "$os" = Linux ] && command -v systemctl >/dev/null 2>&1; then
     XDG_RUNTIME_DIR="/run/user/$(id -u)"
     export XDG_RUNTIME_DIR
   fi
+  loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || true
   if systemctl --user daemon-reload >/dev/null 2>&1 && systemctl --user enable --now cairn-runner.service >/dev/null 2>&1; then
     service=systemd
   else
-    node "$current_link/dist/cli.mjs" start --server ${serverUrl} --name ${peerName} >/dev/null
+    nohup "$current_link/start-bootstrap.sh" >/dev/null 2>&1 < /dev/null &
+    service=detached
   fi
 elif [ "$os" = Darwin ] && command -v launchctl >/dev/null 2>&1; then
   launch_dir="$HOME/Library/LaunchAgents"
@@ -149,12 +151,14 @@ elif [ "$os" = Darwin ] && command -v launchctl >/dev/null 2>&1; then
   if launchctl bootstrap "gui/$(id -u)" "$plist" >/dev/null 2>&1; then
     service=launchd
   else
-    node "$current_link/dist/cli.mjs" start --server ${serverUrl} --name ${peerName} >/dev/null
+    nohup "$current_link/start-bootstrap.sh" >/dev/null 2>&1 < /dev/null &
+    service=detached
   fi
 else
-  node "$current_link/dist/cli.mjs" start --server ${serverUrl} --name ${peerName} >/dev/null
+  nohup "$current_link/start-bootstrap.sh" >/dev/null 2>&1 < /dev/null &
+  service=detached
 fi
-node -e 'process.stdout.write(JSON.stringify({step:"starting",service:process.argv[1]}))' "$service"
-printf '\\n'
+starting=$(node -e 'process.stdout.write(JSON.stringify({step:"starting",service:process.argv[1]}))' "$service")
+emit "$starting"
 `;
 }
