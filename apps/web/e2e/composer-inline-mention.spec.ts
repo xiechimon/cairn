@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { evidenceShot } from './evidence';
+import { mirrorGlyphMismatches } from './mirror-glyphs';
 
 // #728: inline `@` completion aligned with the Claude Code interaction
 // canon (#727 §1). Acceptance is FEEL — every test drives a keyboard /
@@ -618,6 +619,22 @@ test('highlight: Enter, Tab and click paint the identical mention (identical acc
   await rows.first().click();
   await expect(input).toHaveValue('@builder ');
   await expect(mentionSpan(page, 'skill')).toHaveText('@builder');
+});
+
+test('highlight: a mention chip mid-line on a continued list item draws every glyph where the textarea puts its caret', async ({
+  page,
+}) => {
+  const { input, rows } = await openDetailWithFiles(page);
+  await input.pressSequentially('1. 你好');
+  await input.press('Shift+Enter');
+  await expect(input).toHaveValue('1. 你好\n2. ');
+  await input.pressSequentially('请 @bld');
+  await expect(rows).toHaveCount(1);
+  await input.press('Tab');
+  await input.pressSequentially('看一下');
+  await expect(input).toHaveValue('1. 你好\n2. 请 @builder 看一下');
+  await expect(mentionSpan(page, 'skill')).toHaveText('@builder');
+  expect(await mirrorGlyphMismatches(input)).toEqual([]);
 });
 
 test('highlight: deleting a letter inside the label retires the highlight', async ({ page }) => {

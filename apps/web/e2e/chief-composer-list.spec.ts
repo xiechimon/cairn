@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { mirrorGlyphMismatches } from './mirror-glyphs';
 
 test.describe('Coordinator composer unified list markers and keys', () => {
   test('1. / 2. / 10. and - live-render as distinct list markers immediately on Space and stay aligned with textarea', async ({
@@ -202,5 +203,26 @@ test.describe('Coordinator composer unified list markers and keys', () => {
       }
     });
     await expect(composer).toHaveValue('1. 粘贴甲\n2. 粘贴乙');
+  });
+
+  test('the caret after a continued list number sits where the mirror draws it, on every line and every wrap', async ({
+    page,
+  }) => {
+    await page.goto('/app?scenario=114');
+    const home = page.getByTestId('home-c');
+    const composer = home.getByTestId('chief-composer-input');
+    const mirror = home.getByTestId('mention-highlight');
+    await composer.click();
+    await composer.pressSequentially('1. 你好');
+    await composer.press('Shift+Enter');
+    await expect(composer).toHaveValue('1. 你好\n2. ');
+    await expect(mirror.locator('[data-list-marker="ordered"]')).toHaveCount(2);
+    expect(await mirrorGlyphMismatches(composer)).toEqual([]);
+
+    await composer.pressSequentially('第二项写得很长，'.repeat(12));
+    await composer.press('Shift+Enter');
+    await composer.pressSequentially('第三项');
+    await expect(mirror.locator('[data-list-marker="ordered"]')).toHaveCount(3);
+    expect(await mirrorGlyphMismatches(composer)).toEqual([]);
   });
 });

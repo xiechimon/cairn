@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, THREAD } from './chief-home-mock.js';
 import { evidenceShot } from './evidence';
+import { mirrorGlyphMismatches } from './mirror-glyphs';
 
 const LONG_DIGITS = `12${'3'.repeat(88)}`;
 
@@ -143,8 +144,6 @@ for (const scheme of ['light', 'dark'] as const) {
           !textarea || !field || !mirror || !marker || !itemText
         )
           return null;
-        const spaces = /^ */.exec(itemText.textContent ?? '')?.[0].length ?? 0;
-        const firstChar = rangeRects(itemText, spaces, spaces + 1)[0];
         const draftLine = (itemText.textContent ?? '').split('\n')[0] ?? '';
         const draftRects = rangeRects(itemText, 0, draftLine.length);
         const range = document.createRange();
@@ -155,7 +154,6 @@ for (const scheme of ['light', 'dark'] as const) {
         const nestedSpaces = /^ */.exec(nestedLine)?.[0].length ?? 0;
         return {
           nestedRects: rangeRects(nestedText, nestedSpaces, nestedLine.length),
-          nestedMarkerRight: rect(nestedMarker).right,
           stopInk: getComputedStyle(stop).color,
           sendInk: getComputedStyle(send).color,
           stopBox: [rect(stop).width, rect(stop).height],
@@ -176,8 +174,7 @@ for (const scheme of ['light', 'dark'] as const) {
           listIndent: getComputedStyle(list).paddingInlineStart,
           bubbleItemRects: rangeRects(longItem),
           markerFill: getComputedStyle(marker).backgroundColor,
-          markerRight: rect(marker).right,
-          draftTextLeft: firstChar?.left ?? 0,
+          markerLeft: rect(marker).left,
           draftRects,
           tailTip: rect(tailed).right + 6,
           composerRight: rect(field).right,
@@ -206,15 +203,12 @@ for (const scheme of ['light', 'dark'] as const) {
         expect(Math.abs(left - (bubbleItemLines[0] ?? 0)), 'C56: a wrapped bubble item hangs under its text').toBeLessThanOrEqual(1);
       expect(geo.markerFill, 'C56: a composer list number has no chip').toBe('rgba(0, 0, 0, 0)');
       const nestedLines = lineLefts(geo.nestedRects);
-      const hangColumn = nestedLines[0] ?? 0;
       expect(draftLines.length, 'C56: the long composer item wraps').toBeGreaterThan(1);
       expect(nestedLines.length, 'C56: the long nested composer item wraps').toBeGreaterThan(1);
-      expect(hangColumn, 'C56: the hang column clears the widest marker').toBeGreaterThanOrEqual(geo.draftTextLeft);
       for (const left of [...draftLines.slice(1), ...nestedLines.slice(1)]) {
-        expect(left, 'C56: nothing sits under the composer list number').toBeGreaterThan(geo.markerRight);
-        expect(left, 'C56: nothing sits under a nested list marker').toBeGreaterThan(geo.nestedMarkerRight);
-        expect(Math.abs(left - hangColumn), 'C56: wrapped composer items hang on one column past every marker').toBeLessThanOrEqual(1);
+        expect(Math.abs(left - geo.markerLeft), 'C56: a wrapped composer line starts at the text edge, as the textarea lays it out').toBeLessThanOrEqual(1);
       }
+      expect(await mirrorGlyphMismatches(home.getByTestId('chief-composer-input')), 'C56: every mirror glyph sits on its textarea caret').toEqual([]);
       expect(geo.stopInk, 'C56: stop and send share one ink while there is a draft').toBe(geo.sendInk);
       expect(geo.stopBox, 'C56: stop and send sit in the same box').toEqual(geo.sendBox);
       expect(geo.stopGlyph, 'C56: the stop square is 10px').toBe(10);

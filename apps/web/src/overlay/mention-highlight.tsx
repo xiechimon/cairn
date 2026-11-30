@@ -71,34 +71,6 @@ function pieces(text: string, mentions: DisplayMention[], markers: ListMarkerSpa
   return out;
 }
 
-function listHang(mirror: HTMLDivElement): number {
-  const box = mirror.getBoundingClientRect();
-  const style = getComputedStyle(mirror);
-  const lineLeft =
-    box.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft);
-  const prefixes = [...mirror.querySelectorAll<HTMLElement>('[data-list-marker]')].flatMap(
-    (marker) => {
-      const token = marker.firstChild;
-      const rest = marker.nextElementSibling?.firstChild;
-      if (token === null || rest == null) return [];
-      const spaces = /^ */.exec(rest.textContent ?? '')?.[0].length ?? 0;
-      const range = document.createRange();
-      range.setStart(token, 0);
-      range.setEnd(rest, spaces);
-      const right = range.getBoundingClientRect().right - lineLeft;
-      return [right];
-    },
-  );
-  return prefixes.reduce((widest, right) => Math.max(widest, right), 0);
-}
-
-function hangTextarea(ta: HTMLTextAreaElement, mirror: HTMLDivElement) {
-  const hang = listHang(mirror);
-  const indent = hang > 0 ? `${Math.round(hang * 100) / 100}px hanging each-line` : '';
-  if (ta.style.textIndent !== indent) ta.style.textIndent = indent;
-  mirror.style.textIndent = getComputedStyle(ta).textIndent;
-}
-
 function syncGeometry(ta: HTMLTextAreaElement, mirror: HTMLDivElement) {
   mirror.style.left = `${ta.offsetLeft}px`;
   mirror.style.top = `${ta.offsetTop}px`;
@@ -111,10 +83,6 @@ function syncGeometry(ta: HTMLTextAreaElement, mirror: HTMLDivElement) {
     Number.parseFloat(style.borderLeftWidth) -
     Number.parseFloat(style.borderRightWidth);
   mirror.style.paddingRight = `${Number.parseFloat(style.paddingRight) + Math.max(0, scrollbar)}px`;
-  const paddingBottom = Number.parseFloat(style.paddingBottom);
-  mirror.style.paddingBottom = `${paddingBottom}px`;
-  const shortfall = ta.scrollHeight - mirror.scrollHeight;
-  if (shortfall > 0) mirror.style.paddingBottom = `${paddingBottom + shortfall}px`;
   mirror.scrollTop = ta.scrollTop;
 }
 
@@ -165,9 +133,6 @@ export function MentionHighlight({
       const mirror = mirrorRef.current;
       if (current && ta != null && mirror != null) syncGeometry(ta, mirror);
     });
-    const ta = textareaRef.current;
-    const mirror = mirrorRef.current;
-    if (ta != null && mirror != null) hangTextarea(ta, mirror);
     return () => {
       current = false;
     };
