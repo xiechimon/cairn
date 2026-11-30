@@ -369,7 +369,7 @@ Work for after phase 2 graduates: the native iOS app . Research and design only 
 
 ### conversation-model
 
-**Model for one conversation** (shipped). The model chip under the Coordinator and task composers: it names the model the next turn runs on and opens a picker (follow project default, frequent models, every model by provider) that changes the model for that one conversation from the next turn.
+**Model for one conversation** (shipped). The model chip under the Coordinator and task composers: it names the model the next turn runs on and opens two panes (follow project default across the top, the providers of the frequent models on the left, that provider's frequent models on the right) that change the model for that one conversation from the next turn.
 
 - Research: **gap**: owner-approved prototype in ~/Pictures/cairn-review/composer-model-picker
 - Frontend design: [docs/design/surfaces/conversation.md](design/surfaces/conversation.md)

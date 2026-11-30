@@ -5,8 +5,6 @@ import { useSearchParams } from 'react-router';
 import type { ModelOption } from '../fixtures/records.js';
 import { RESOURCES } from '../fixtures/resources.js';
 import { resolveScenario } from '../fixtures/scenario.js';
-import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
-import { settingsHref } from '../settings/settings-href.js';
 import { api } from './client.js';
 import { useFrequentModels } from './frequent-models.js';
 import { useChief, useModelSources } from './hooks.js';
@@ -16,7 +14,6 @@ import { useLiveData } from './provider.js';
 export interface ModelControl {
   model: ConversationModel | null;
   noModel: boolean;
-  defaultHref: string;
   choose: (model: TopModel | null) => void;
 }
 
@@ -49,6 +46,7 @@ function useFixtureModel(enabled: boolean): {
   choose: (model: TopModel | null) => void;
 } {
   const { options } = useModelCatalog();
+  const [params] = useSearchParams();
   const [choice, setChoice] = useState<TopModel | null>(null);
   const first = options[0];
   if (!enabled || first === undefined) return { model: null, choose: setChoice };
@@ -59,7 +57,7 @@ function useFixtureModel(enabled: boolean): {
       next: choice === null ? fallback : { provider: choice.provider, modelId: choice.modelId },
       projectDefault: fallback,
       fromNextTurn: false,
-      out: null,
+      out: resolveScenario(params).modelOut ?? null,
     },
     choose: setChoice,
   };
@@ -115,7 +113,6 @@ export function useThreadModelControl(
     return {
       model: fixture.model,
       noModel,
-      defaultHref: COORDINATOR_ROUTING_HREF,
       choose: fixture.choose,
     };
   }
@@ -125,7 +122,6 @@ export function useThreadModelControl(
   return {
     model,
     noModel,
-    defaultHref: COORDINATOR_ROUTING_HREF,
     choose: (choice) => save.mutate(choice),
   };
 }
@@ -165,7 +161,6 @@ export function useTaskModelControl(todoId: string, running: boolean): ModelCont
     return {
       model: fixture.model,
       noModel: false,
-      defaultHref: settingsHref('routing'),
       choose: fixture.choose,
     };
   }
@@ -173,7 +168,6 @@ export function useTaskModelControl(todoId: string, running: boolean): ModelCont
   return {
     model: query.data,
     noModel: false,
-    defaultHref: settingsHref('routing'),
     choose: (choice) => save.mutate(choice),
   };
 }

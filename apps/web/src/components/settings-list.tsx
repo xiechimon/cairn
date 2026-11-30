@@ -260,6 +260,7 @@ export function SettingsSection({
   action,
   className,
   testId,
+  anchor,
   children,
 }: {
   title: string;
@@ -267,12 +268,14 @@ export function SettingsSection({
   action?: ReactNode;
   className?: string;
   testId?: string;
+  anchor?: string;
   children: ReactNode;
 }) {
   const flat = useContext(SettingsFlatContext);
   const rows = useContext(SettingsRowsContext);
   return (
     <section
+      id={anchor}
       data-testid={testId}
       className={cn('flex flex-col', rows ? 'gap-3' : 'gap-2', className)}
     >

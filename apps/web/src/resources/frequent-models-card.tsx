@@ -15,6 +15,7 @@ import { SETTINGS_ROW_CLS, SettingsCard, SettingsSection } from '../components/s
 import { Button } from '../components/ui/button.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { FREQUENT_MODELS_ANCHOR } from './hrefs.js';
 import { ThinkingLevelSelect } from './thinking-level-select.js';
 
 export function vendorMark({
@@ -156,6 +157,7 @@ export function FrequentModelsCard({
   return (
     <SettingsSection
       testId="frequent-models"
+      anchor={FREQUENT_MODELS_ANCHOR}
       title={t('常用模型')}
       {...(models.length > 0
         ? {

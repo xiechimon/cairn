@@ -35,9 +35,22 @@ async function addSecondModel(window) {
         ],
       }),
     });
-    return response.ok ? null : `${response.status}: ${await response.text()}`;
+    if (!response.ok) return `${response.status}: ${await response.text()}`;
+    const favorites = await fetch(`/api/teams/${team.id}/top-models`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        models: ['journey-model', 'journey-model-b'].map((modelId) => ({
+          provider: 'journey-gateway',
+          modelId,
+          thinkingLevel: null,
+        })),
+        updatedAt: null,
+      }),
+    });
+    return favorites.ok ? null : `${favorites.status}: ${await favorites.text()}`;
   });
-  assert.equal(failed, null, `add second model: ${failed}`);
+  assert.equal(failed, null, `add second model and favourites: ${failed}`);
 }
 
 async function send(window, text) {
@@ -65,8 +78,8 @@ export default async function conversationModel({ window, mode, evidenceDir }) {
     const picker = window.getByTestId('composer-model-picker');
     await picker.waitFor({ timeout: 15_000 });
     await picker
-      .getByRole('option', { name: /journey-model-b/ })
-      .last()
+      .getByTestId('composer-model-option')
+      .filter({ hasText: 'journey-model-b' })
       .click();
     await window.waitForFunction(
       () =>

@@ -3699,4 +3699,9 @@ export const EN: Record<string, string> = {
   项目默认: 'Project default',
   下一轮起: 'next turn',
   切换模型: 'Switch model',
+  正在使用: 'In use',
+  添加常用模型: 'Add frequent models',
+  编辑常用模型: 'Edit frequent models',
+  '暂无常用模型。在设置里加几个，之后在这里按服务商切换。':
+    'No frequent models yet. Add a few in Settings, then switch between providers here.',
 };

@@ -263,6 +263,7 @@ export interface ApiKeysContent {
 export interface FixtureSet {
   todos: TodoRecord[];
   now: number;
+  modelOut?: import('@cairn/shared').ConversationModel['out'];
   detail?: DetailContent;
   details?: Record<string, DetailContent>;
   overlay?: OverlayState;

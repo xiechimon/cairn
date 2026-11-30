@@ -1,250 +1,129 @@
-import type { ConversationModel, ModelRef, TopModel } from '@cairn/shared';
+import type { ConversationModel } from '@cairn/shared';
 import { cn } from 'cn';
-import { ChevronDown, ChevronRight, Key } from 'lucide-react';
+import { ChevronRight, Key } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 import { type ModelControl, useModelCatalog } from '../api/conversation-model.js';
-import { formatRetryWhen } from '../board/retry-copy.js';
-import { FilterPicker, type PickOption } from '../components/filter-picker.js';
 import { KeyedMenuItem } from '../components/menu-keys.js';
 import { modelMarkFor } from '../components/model-identity.js';
-import { modelGroupKey, modelGroupName } from '../components/model-select-core.js';
-import { FOLLOW_DEFAULT, modelKey } from '../components/settings/model-picker.js';
 import { Button } from '../components/ui/button.js';
-import type { ModelOption } from '../fixtures/records.js';
+import { Dialog, DialogContent, DialogTitle } from '../components/ui/dialog.js';
+import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { useI18n } from '../i18n/provider.js';
-import type { TFunc } from '../i18n/translate.js';
 import { settingsHref } from '../settings/settings-href.js';
-
-const FAVORITE = 'favorite';
-const favoriteValue = (option: ModelOption) => `${FAVORITE}:${modelKey(option)}`;
+import { isOut, modelNameOf, needsModelSource, optionOf, outReason } from './model-pane-data.js';
+import { ModelPanes, type PaneColumn, PaneFooter } from './model-panes.js';
 
 const CHIP_CLS =
   'flex h-7 max-w-72 min-w-0 cursor-pointer items-center gap-1.5 rounded-(--radius-control) border-0 bg-transparent px-2 text-meta text-(--text-secondary) outline-none hover:bg-(--menu-hover) hover:text-foreground focus-visible:ring-2 focus-visible:ring-(--focus-ring) aria-expanded:bg-(--menu-hover) aria-expanded:text-foreground';
 
-function sameRef(a: ModelRef | null, option: ModelOption): boolean {
-  return a !== null && a.provider === option.provider && a.modelId === option.modelId;
-}
-
-function optionOf(ref: ModelRef | null, options: readonly ModelOption[]): ModelOption | undefined {
-  return options.find((option) => sameRef(ref, option));
-}
-
-function isOut(model: ConversationModel | null, option: ModelOption): boolean {
-  const out = model?.out ?? null;
-  if (out === null || out.provider !== option.provider) return false;
-  return out.wholeProvider || out.modelId === option.modelId;
-}
-
-export function outReason(model: ConversationModel, t: TFunc, now: number): string | null {
-  const out = model.out;
-  if (out === null) return null;
-  const when = out.resumesAt === null ? null : formatRetryWhen(out.resumesAt, now);
-  if (out.reason === 'quota') {
-    return when === null ? t('额度用完') : t('额度用完 · {time} 恢复', { time: when });
-  }
-  if (out.reason === 'rate_limit') {
-    return when === null ? t('限流中') : t('限流中 · {time} 恢复', { time: when });
-  }
-  return t('暂时不可用');
-}
-
-export function modelNameOf(ref: ModelRef | null, options: readonly ModelOption[]): string | null {
-  if (ref === null) return null;
-  const option = optionOf(ref, options);
-  if (option === undefined) return ref.modelId;
-  const twin = options.some(
-    (other) => other.modelName === option.modelName && other.provider !== option.provider,
-  );
-  return twin ? `${option.modelName} · ${modelGroupName(option)}` : option.modelName;
-}
-
-export function modelPickRows(input: {
-  model: ConversationModel;
-  options: readonly ModelOption[];
-  favorites: readonly TopModel[];
-  t: TFunc;
-  now: number;
-}): PickOption[] {
-  const { model, t } = input;
-  const unique = [...new Map(input.options.map((o) => [modelKey(o), o])).values()];
-  const reason = outReason(model, t, input.now);
-  const row = (option: ModelOption, value: string, note: string | undefined): PickOption => {
-    const Mark = modelMarkFor(option);
-    const out = isOut(model, option);
-    const stale = option.liveness === 'dead' || option.updateRequired !== undefined;
-    const shownNote = out && reason !== null ? reason : note;
-    return {
-      value,
-      label: option.modelName,
-      icon: <Mark aria-hidden="true" className="size-4" />,
-      ...(shownNote === undefined ? {} : { note: shownNote }),
-      detail: modelGroupName(option),
-      disabled: out || stale,
-      keywords: `${option.modelId} ${option.runtime} ${modelGroupName(option)}`,
-    };
-  };
-  const favoriteRows = input.favorites.flatMap((favorite) => {
-    const option = unique.find(
-      (o) => o.provider === favorite.provider && o.modelId === favorite.modelId,
-    );
-    return option === undefined
-      ? []
-      : [
-          {
-            ...row(option, favoriteValue(option), modelGroupName(option)),
-            group: FAVORITE,
-            groupLabel: t('常用模型'),
-            uncounted: true,
-          },
-        ];
-  });
-  return [
-    {
-      value: FOLLOW_DEFAULT,
-      label: t('跟随项目默认'),
-      ...(model.projectDefault === null
-        ? {}
-        : { note: modelNameOf(model.projectDefault, unique) ?? '' }),
-      group: FOLLOW_DEFAULT,
-      uncounted: true,
-      groupLabel: '',
-    },
-    ...favoriteRows,
-    ...unique.map((option) => ({
-      ...row(option, modelKey(option), undefined),
-      group: modelGroupKey(option),
-      groupLabel: modelGroupName(option),
-    })),
-  ];
-}
-
-export function pickedValue(
-  model: ConversationModel,
-  options: readonly ModelOption[],
-  favorites: readonly TopModel[],
-): string | null {
-  if (model.choice === null) return FOLLOW_DEFAULT;
-  const option = optionOf(model.choice, options);
-  if (option === undefined) return null;
-  const favored = favorites.some(
-    (f) => f.provider === option.provider && f.modelId === option.modelId,
-  );
-  return favored ? favoriteValue(option) : modelKey(option);
-}
+const SHEET_CLS =
+  'top-auto bottom-0 left-0 flex max-h-4/5 w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-t-(--radius-sheet) rounded-b-none p-0 sm:max-w-none data-open:slide-in-from-bottom data-open:zoom-in-100 data-closed:slide-out-to-bottom data-closed:zoom-out-100';
 
 function ModelPicker({
   control,
   model,
   open,
   onOpenChange,
-  anchored,
+  sheet,
 }: {
   control: ModelControl;
   model: ConversationModel;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  anchored: boolean;
+  sheet: boolean;
 }) {
   const { t } = useI18n();
   const { options, favorites } = useModelCatalog();
-  const rows = modelPickRows({ model, options, favorites, t, now: Date.now() });
+  const [column, setColumn] = useState<PaneColumn>('provider');
   const name = modelNameOf(model.next, options) ?? t('跟随项目默认');
   const current = optionOf(model.next, options);
   const Mark = modelMarkFor(
     current ?? { runtime: model.next?.provider ?? '', modelId: model.next?.modelId ?? '' },
   );
   const outNow = current !== undefined && isOut(model, current);
-  return (
-    <FilterPicker
-      options={rows}
-      value={pickedValue(model, options, favorites)}
-      onPick={(value) => {
-        if (value === FOLLOW_DEFAULT) {
-          control.choose(null);
-          return;
-        }
-        const key = value.startsWith(`${FAVORITE}:`) ? value.slice(FAVORITE.length + 1) : value;
-        const option = options.find((o) => modelKey(o) === key);
-        if (option === undefined) return;
-        const favorite = favorites.find(
-          (f) => f.provider === option.provider && f.modelId === option.modelId,
-        );
-        control.choose({
-          provider: option.provider,
-          modelId: option.modelId,
-          thinkingLevel: favorite?.thinkingLevel ?? null,
-        });
-      }}
-      open={open}
-      onOpenChange={onOpenChange}
-      alwaysFilter
-      label={t('这个对话的模型：{model}', { model: name })}
-      placeholder={t('搜索模型或服务商')}
-      noun={t('模型')}
-      countLabel={(count) => t('{count} 个模型', { count })}
-      align="end"
-      popupTestId="composer-model-picker"
-      triggerTestId={anchored ? 'composer-model-anchor' : 'composer-model-chip'}
-      footer={
-        <div className="flex items-center justify-between gap-2">
-          <span>{t('只改这个对话，下一轮起生效')}</span>
-          <Link
-            to={control.defaultHref}
-            className="flex flex-none items-center text-(--text-secondary) hover:text-foreground"
-          >
-            {t('项目默认')}
-            <ChevronRight aria-hidden className="size-4" />
-          </Link>
-        </div>
-      }
-      trigger={
-        anchored ? (
-          <span
-            aria-hidden
-            tabIndex={-1}
-            className="pointer-events-none absolute inset-x-0 top-0 h-0"
-          />
-        ) : (
-          <Button variant="ghost" size="sm" />
-        )
-      }
-      triggerClassName={anchored ? undefined : CHIP_CLS}
-      triggerContent={
-        anchored ? null : (
-          <>
-            {outNow && (
-              <span
-                data-testid="composer-model-out"
-                className="size-1.5 flex-none rounded-full bg-(--waiting-ink)"
-              >
-                <span className="sr-only">{outReason(model, t, Date.now())}</span>
-              </span>
-            )}
-            <Mark aria-hidden className="size-4 flex-none" />
-            <span className="min-w-0 truncate">{name}</span>
-            {model.fromNextTurn && (
-              <span
-                data-testid="composer-model-next-turn"
-                className="flex-none rounded-(--radius-compact) bg-(--menu-hover) px-1.5 text-caption"
-              >
-                {t('下一轮起')}
-              </span>
-            )}
-            <ChevronDown aria-hidden className="size-4 flex-none text-(--text-tertiary)" />
-          </>
-        )
-      }
-    />
+  const label = t('这个对话的模型：{model}', { model: name });
+  const change = (next: boolean, details?: { reason: string; cancel: () => void }) => {
+    if (!next && details?.reason === 'escape-key' && column === 'model') {
+      details.cancel();
+      setColumn('provider');
+      return;
+    }
+    if (!next) setColumn('provider');
+    onOpenChange(next);
+  };
+  const panes = (
+    <>
+      <ModelPanes
+        model={model}
+        options={options}
+        favorites={favorites}
+        column={column}
+        onColumnChange={setColumn}
+        sheet={sheet}
+        onChoose={(choice) => {
+          control.choose(choice);
+          change(false);
+        }}
+      />
+      <PaneFooter />
+    </>
   );
-}
-
-export function needsModelSource(
-  control: Pick<ModelControl, 'noModel' | 'model'>,
-  options: readonly ModelOption[],
-  ready: boolean,
-): boolean {
-  return control.noModel || control.model === null || (ready && options.length === 0);
+  if (sheet) {
+    return (
+      <Dialog open={open} onOpenChange={change}>
+        <DialogContent
+          showCloseButton={false}
+          data-testid="composer-model-picker"
+          className={SHEET_CLS}
+        >
+          <DialogTitle className="sr-only">{label}</DialogTitle>
+          <div aria-hidden className="mx-auto mt-2 mb-1 h-1 w-9 flex-none rounded-full bg-border" />
+          {panes}
+        </DialogContent>
+      </Dialog>
+    );
+  }
+  return (
+    <Popover open={open} onOpenChange={change}>
+      <PopoverTrigger
+        data-testid="composer-model-chip"
+        aria-label={label}
+        render={<Button variant="ghost" size="sm" />}
+        className={CHIP_CLS}
+      >
+        {outNow && (
+          <span
+            data-testid="composer-model-out"
+            className="size-1.5 flex-none rounded-full bg-(--waiting-ink)"
+          >
+            <span className="sr-only">{outReason(model, t, Date.now())}</span>
+          </span>
+        )}
+        <Mark aria-hidden className="size-4 flex-none" />
+        <span className="min-w-0 truncate">{name}</span>
+        {model.fromNextTurn && (
+          <span
+            data-testid="composer-model-next-turn"
+            className="flex-none rounded-(--radius-compact) bg-(--menu-hover) px-1.5 text-caption"
+          >
+            {t('下一轮起')}
+          </span>
+        )}
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="end"
+        sideOffset={6}
+        collisionPadding={16}
+        data-testid="composer-model-picker"
+        aria-label={label}
+        className="max-h-(--available-height) w-115 gap-0 overflow-hidden p-0"
+      >
+        {panes}
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 export function useComposerModel(
@@ -276,7 +155,7 @@ export function useComposerModel(
       model={model}
       open={open}
       onOpenChange={setOpen}
-      anchored={narrow}
+      sheet={narrow}
     />
   );
   if (!narrow) return { chip: picker, menuRow: null };

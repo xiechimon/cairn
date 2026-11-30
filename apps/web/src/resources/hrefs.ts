@@ -11,3 +11,5 @@ export const USAGE_PATH = '/app/usage';
 export const RUN_PATH = '/app/runs/:runId?';
 export const COORDINATOR_ROUTE_ANCHOR = 'route-coordinator';
 export const COORDINATOR_ROUTING_HREF = `${settingsHref('routing')}#${COORDINATOR_ROUTE_ANCHOR}`;
+export const FREQUENT_MODELS_ANCHOR = 'frequent-models';
+export const FREQUENT_MODELS_HREF = `${settingsHref('routing')}#${FREQUENT_MODELS_ANCHOR}`;

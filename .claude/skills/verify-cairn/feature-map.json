@@ -1940,13 +1940,14 @@
     {
       "id": "conversation-model",
       "name": "Model for one conversation",
-      "summary": "The model chip under the Coordinator and task composers: it names the model the next turn runs on and opens a picker (follow project default, frequent models, every model by provider) that changes the model for that one conversation from the next turn.",
-      "states": "Following the project default, a picked model, a pick waiting for the next turn while a turn runs (`下一轮起`), the conversation's model or provider out of quota or rate limited (dot on the chip, greyed rows with the time it comes back), a picked model later removed (falls back to the default), no model source connected (`接入模型来源` link), and the phone `+` menu row with its sheet; light and dark.",
+      "summary": "The model chip under the Coordinator and task composers: it names the model the next turn runs on and opens two panes (follow project default across the top, the providers of the frequent models on the left, that provider's frequent models on the right) that change the model for that one conversation from the next turn.",
+      "states": "Following the project default, a picked model, a pick waiting for the next turn while a turn runs (`下一轮起`), the conversation's model or provider out of quota or rate limited (dot on the chip, greyed rows with the time it comes back), a picked model later removed from the favourites (listed under its provider, marked current) or from settings (falls back to the default), no favourites (one line and `添加常用模型`), no model source connected (`接入模型来源` link), and the phone `+` menu row with its bottom sheet and provider tabs; light and dark.",
       "centrality": 2,
       "status": "shipped",
       "code": {
         "web": [
           "apps/web/src/chief/composer-model-chip.tsx",
+          "apps/web/src/chief/model-panes.tsx",
           "apps/web/src/api/conversation-model.ts"
         ],
         "server": [
@@ -1979,6 +1980,7 @@
       ],
       "evidence": [
         "apps/web/test/composer-model-chip.test.ts",
+        "apps/web/e2e/chief-composer-model-chip.spec.ts",
         "apps/server/test/conversation-model.test.ts"
       ],
       "batch": "B7"

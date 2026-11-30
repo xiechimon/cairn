@@ -212,6 +212,25 @@ const routingSettingsFixture: FixtureSet = {
   },
 };
 
+const homeCModels: FixtureSet = {
+  ...homeC,
+  resources: {
+    ...RESOURCES,
+    ...homeC.resources,
+    providerSources: RESOURCES.providerSources.map((source) =>
+      source.runtime === 'pi'
+        ? { ...source, provider: 'r3-gateway', providerLabel: 'R3 网关' }
+        : source,
+    ),
+    topModels: [
+      { provider: 'r3-gateway', modelId: 'claude-sonnet-5', thinkingLevel: null },
+      { provider: 'r3-gateway', modelId: 'gpt-5.2', thinkingLevel: null },
+      { provider: 'claude-code', modelId: 'claude-opus-4-5', thinkingLevel: 'high' },
+      { provider: 'claude-code', modelId: 'claude-sonnet-5', thinkingLevel: null },
+    ],
+  },
+};
+
 const scenarios = {
   '01': boardDefault,
   '01b': boardDefault,
@@ -259,9 +278,23 @@ const scenarios = {
   'home-c-machines': homeCMachines,
   'home-c-engine': homeCEngine,
   'home-c-retry': homeCRetry,
-  'home-c-models': {
+  'home-c-models': homeCModels,
+  'home-c-models-out': {
+    ...homeCModels,
+    modelOut: {
+      provider: 'claude-code',
+      modelId: 'claude-opus-4-5',
+      wholeProvider: true,
+      reason: 'quota',
+      resumesAt: Date.now() + 3 * 60 * 60 * 1000,
+    },
+  },
+  'home-c-models-none': {
     ...homeC,
-    resources: { ...homeC.resources, providerSources: RESOURCES.providerSources },
+    resources: {
+      ...homeC.resources,
+      providerSources: homeCModels.resources?.providerSources ?? [],
+    },
   },
   'sessions-ref': sessionsRef,
   'make-ref': makeRef,

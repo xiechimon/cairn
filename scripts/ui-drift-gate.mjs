@@ -324,6 +324,7 @@ checkPatternGuard({
   allowlist: new Map([
     ['board/app-sidebar.tsx', 'full-height mobile drawer sheet over Dialog primitive'],
     ['overlay/route-dialog.tsx', 'DialogClose/DialogTitle helpers beside DialogShell'],
+    ['chief/composer-model-chip.tsx', 'phone bottom sheet over Dialog primitive'],
   ]),
   message:
     'direct components/ui/dialog import — use DialogShell from components/ui/dialog-shell.tsx',
@@ -353,6 +354,10 @@ checkPatternGuard({
       'legacy listbox combobox awaiting FilterPicker migration',
     ],
     ['overlay/mention-inline.tsx', 'inline editor mention popover listbox'],
+    [
+      'chief/model-panes.tsx',
+      'two-pane picker with its own arrow-key navigation, not a searchable list',
+    ],
   ]),
   message: 'hand-written role="listbox" — compose from components/filter-picker.tsx',
 });
