@@ -331,6 +331,17 @@ test('installing survives close and reopen while the server job continues', asyn
   await expect(page.getByTestId('machine-list')).toContainText('linux-box');
 });
 
+test('a waiting Tailscale confirmation survives close and reopen', async ({ page }) => {
+  await stubStack(page, { mode: 'check' });
+  let dialog = await openDialog(page);
+  await dialog.getByTestId('tailnet-start').click();
+  await expect(dialog.getByTestId('tailnet-check')).toBeVisible();
+  await dialog.getByRole('button', { name: '关闭，后台继续' }).click();
+  dialog = await openDialog(page);
+  await expect(dialog.getByTestId('tailnet-check')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '已确认，继续' })).toBeVisible();
+});
+
 test('online polling refreshes the runner list after the machine comes online', async ({ page }) => {
   const state = await stubStack(page);
   const dialog = await openDialog(page);
