@@ -13,10 +13,17 @@ interface SeenCall {
   provider: string;
   id: string;
   hasImage: boolean;
+  routing: string | undefined;
 }
 
 function catalog(
-  modelList: { provider: string; id: string; input?: string[]; costInput?: number }[],
+  modelList: {
+    provider: string;
+    id: string;
+    input?: string[];
+    costInput?: number;
+    baseUrl?: string;
+  }[],
   respond: (seen: SeenCall) => { stopReason?: string; text?: string } = () => ({
     text: 'described',
   }),
@@ -29,10 +36,15 @@ function catalog(
         modelList.map((m) => ({
           provider: m.provider,
           id: m.id,
+          baseUrl: m.baseUrl ?? 'https://provider.example/v1',
           input: m.input ?? ['text'],
           cost: { input: m.costInput ?? 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         })),
-      completeSimple: async (model: unknown, context: { messages: { content: unknown }[] }) => {
+      completeSimple: async (
+        model: unknown,
+        context: { messages: { content: unknown }[] },
+        options?: { headers?: Record<string, string> },
+      ) => {
         const m = model as { provider: string; id: string };
         const content = context.messages.at(-1)?.content;
         calls.push({
@@ -40,8 +52,9 @@ function catalog(
           id: m.id,
           hasImage:
             Array.isArray(content) && content.some((b) => (b as { type: string }).type === 'image'),
+          routing: options?.headers?.['x-opencode-session'],
         });
-        const r = respond({ provider: m.provider, id: m.id, hasImage: true });
+        const r = respond({ provider: m.provider, id: m.id, hasImage: true, routing: undefined });
         return {
           stopReason: r.stopReason ?? 'stop',
           content: [{ type: 'text', text: r.text ?? 'described' }],
@@ -62,6 +75,24 @@ describe('describeImageWithModels', () => {
     const out = await describeImageWithModels(models, undefined, image);
     expect(out).toEqual({ text: 'described', attribution: 'v/vm' });
     expect(calls[0]?.hasImage).toBe(true);
+  });
+
+  it('captions through OpenCode Go with its routing header, and only there', async () => {
+    const { models, calls } = catalog([
+      {
+        provider: 'opencode-go',
+        id: 'og',
+        input: ['text', 'image'],
+        baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+      },
+      { provider: 'other', id: 'o1', input: ['text', 'image'], costInput: 5 },
+    ]);
+    await describeImageWithModels(models, 'opencode-go', image);
+    await describeImageWithModels(models, 'other', image);
+    expect(calls.map((c) => [c.provider, typeof c.routing])).toEqual([
+      ['opencode-go', 'string'],
+      ['other', 'undefined'],
+    ]);
   });
 
   it('prefers the driving provider over cheaper candidates', async () => {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   AGGREGATOR_PRESET_IDS,
   distinctThinkingLevels,
@@ -9,12 +10,13 @@ import {
   strippedCatalogModelId,
   type ThinkingLevel,
 } from '@cairn/shared';
-import type {
-  AnthropicMessagesCompat,
-  Api,
-  Model,
-  Provider,
-  ProviderStreams,
+import {
+  type AnthropicMessagesCompat,
+  type Api,
+  getOpenCodeSessionHeaders,
+  type Model,
+  type Provider,
+  type ProviderStreams,
 } from '@earendil-works/pi-ai';
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy';
 import { openAICodexResponsesApi } from '@earendil-works/pi-ai/api/openai-codex-responses.lazy';
@@ -263,6 +265,29 @@ export function inServerThinking(
 
 export type KeyResolver = () => string | null | Promise<string | null>;
 
+function withOpenCodeRouting(
+  streams: ProviderStreams,
+  target: { provider: string; baseUrl: string },
+): ProviderStreams {
+  if (getOpenCodeSessionHeaders(target, 'routing-check') === undefined) return streams;
+  const routed = <O extends { sessionId?: string; headers?: Record<string, string | null> }>(
+    options: O | undefined,
+  ): O =>
+    ({
+      ...options,
+      headers: {
+        ...getOpenCodeSessionHeaders(target, options?.sessionId ?? randomUUID()),
+        ...options?.headers,
+      },
+    }) as O;
+  return {
+    ...streams,
+    stream: (model, context, options) => streams.stream(model, context, routed(options)),
+    streamSimple: (model, context, options) =>
+      streams.streamSimple(model, context, routed(options)),
+  };
+}
+
 export function stepProvider(config: ProviderConfig, resolveKey?: KeyResolver): Provider | null {
   const subscription = isCodexSubscription(config);
   const api = subscription ? CODEX_API : config.api;
@@ -311,6 +336,6 @@ export function stepProvider(config: ProviderConfig, resolveKey?: KeyResolver): 
       },
     },
     models,
-    api: { [api]: streams() },
+    api: { [api]: withOpenCodeRouting(streams(), { provider: config.providerId, baseUrl }) },
   });
 }

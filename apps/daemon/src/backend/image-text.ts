@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   type DescribableImage,
   extractCaptionReplyText,
@@ -7,7 +8,7 @@ import {
   type ImageDescription,
   rankImageCaptionModels,
 } from '@cairn/shared';
-import type { Message } from '@earendil-works/pi-ai';
+import { getOpenCodeSessionHeaders, type Message } from '@earendil-works/pi-ai';
 import type { Models } from '@earendil-works/pi-ai/models';
 
 export { IMAGE_CAPTION_ASK };
@@ -40,6 +41,10 @@ export async function describeImageWithModels(
           maxTokens: IMAGE_CAPTION_MAX_TOKENS,
           timeoutMs: IMAGE_CAPTION_TIMEOUT_MS,
           signal,
+          headers: getOpenCodeSessionHeaders(
+            { provider: model.provider, baseUrl: model.baseUrl },
+            randomUUID(),
+          ),
         },
       );
       const text = extractCaptionReplyText(reply);

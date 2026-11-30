@@ -148,6 +148,27 @@ describe('provider connection check', () => {
     expect(calls[0]?.headers.get('authorization') === `Bearer ${KEY}`).toBe(true);
   });
 
+  test('passes OpenCode Go routing so its check reaches the key check', async () => {
+    const calls = transport((call) =>
+      call.headers.get('x-opencode-session')
+        ? { status: 200, body: completion() }
+        : {
+            status: 400,
+            body: { type: 'error', error: { type: 'MissingSessionID', message: 'missing' } },
+          },
+    );
+    const s = bootServer();
+    const data = await result(
+      s,
+      await addProvider(s, {
+        providerId: 'opencode-go',
+        baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+      }),
+    );
+    expect(data.status).toBe('ok');
+    expect(calls).toHaveLength(1);
+  });
+
   test('sends the access token, not the stored OAuth secret, for a subscription provider', async () => {
     const secret = JSON.stringify({
       kind: 'xai-oauth',
