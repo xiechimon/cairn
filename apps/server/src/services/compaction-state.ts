@@ -88,15 +88,11 @@ export function compactionStateBlock(
   const lines: string[] = [];
   if (running.length > 0) {
     lines.push(
-      `Tasks in flight: ${running
-        .map((task) => `#${task.seqNum} "${task.title}" (${task.phase})`)
-        .join('; ')}`,
+      `Tasks in flight: ${running.map((task) => `"${task.title}" (${task.phase})`).join('; ')}`,
     );
   }
   if (watches.length > 0) {
-    lines.push(
-      `Waiting to report: ${watches.map((watch) => `#${watch.seqNum} "${watch.title}"`).join('; ')}`,
-    );
+    lines.push(`Waiting to report: ${watches.map((watch) => `"${watch.title}"`).join('; ')}`);
   }
   if (questions.length > 0) {
     lines.push(

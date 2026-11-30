@@ -159,6 +159,9 @@ export function runnerPolicyConfigured(env: NodeJS.ProcessEnv = process.env): bo
   return (env[EXPERIMENT_POLICY_ENV]?.trim() ?? '') !== '';
 }
 
+export const WORKER_PLAIN_WORDS =
+  '## 对用户说话\n写给用户看的话，用平常话说清在做什么、做成了什么：不写任务编号（如 #142）、内部 id 或工具名，也不讲 Cairn 内部怎么运作（子代理、检查点、会话、轮次、步骤）。GitHub 上的 PR 和 issue 编号照常写。';
+
 export function composeWorkerSystemPrompt(
   description: string | null | undefined,
   memories: readonly { title: string; content: string }[] | undefined,
@@ -167,7 +170,7 @@ export function composeWorkerSystemPrompt(
     attachments?: boolean;
     project?: { name: string; instructions?: string | undefined };
   },
-): string | undefined {
+): string {
   const parts: string[] = [];
   if (opts?.attachments) {
     parts.push(
@@ -186,7 +189,8 @@ export function composeWorkerSystemPrompt(
   if (opts?.taskMeta) {
     parts.push(composeTaskMetaInstruction(opts.taskMeta.currentTitle, opts.taskMeta.meta));
   }
-  return parts.length > 0 ? parts.join('\n\n') : undefined;
+  parts.push(WORKER_PLAIN_WORDS);
+  return parts.join('\n\n');
 }
 
 const FAILED_SETUP_OUTPUT_MAX_CHARS = 4_000;
