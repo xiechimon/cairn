@@ -91,7 +91,7 @@ test('a provider out of quota stays in place, opens to its models and cannot be 
   await expect(picker.getByTestId('composer-model-out-note')).toContainText('额度用完');
   const models = picker.getByTestId('composer-model-option');
   await expect(models).toHaveCount(2);
-  await models.first().click();
+  await models.first().click({ force: true });
   await expect(picker).toBeVisible();
   await expect(chip).toContainText('Claude Sonnet 5（R3 网关）');
 });
