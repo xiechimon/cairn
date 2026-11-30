@@ -18,12 +18,13 @@ import { toModelOptions } from '../api/mappers.js';
 import { ROUTE_USE_LABELS } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings, useRoutingSettingsMutations } from '../api/routing-settings.js';
-import { FilterPicker } from '../components/filter-picker.js';
 import { InfoTip } from '../components/info-tip.js';
-import { ModelMark, modelMarkFor } from '../components/model-identity.js';
-import { modelGroupKey, modelGroupName } from '../components/model-select-core.js';
+import { ModelMark } from '../components/model-identity.js';
 import { QueryBoundary } from '../components/query-state.js';
 import { RouteUseGlyph } from '../components/route-use-glyph.js';
+import { FallbackChain, type FallbackSaveReason } from '../components/settings/fallback-chain.js';
+import { type FallbackModel, fallbackPatch } from '../components/settings/fallback-chain-model.js';
+import { currentOption, ModelPicker, type RuleModel } from '../components/settings/model-picker.js';
 import { SettingsCard, SettingsRow } from '../components/settings-list.js';
 import { ProjectGlyph } from '../components/shell/sidebar-project.js';
 import { Button } from '../components/ui/button.js';
@@ -31,7 +32,7 @@ import { toastError } from '../components/ui/toaster.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
-import { FrequentModelsCard, vendorMark } from './frequent-models-card.js';
+import { FrequentModelsCard } from './frequent-models-card.js';
 import { COORDINATOR_ROUTE_ANCHOR } from './hrefs.js';
 import { RuleIssueNotices } from './rule-issue-notices.js';
 import { ThinkingLevelSelect } from './thinking-level-select.js';
@@ -56,11 +57,6 @@ export function projectsWithModelOverride<T extends OverridableProject>(
 const STORED_ONLY_USES: readonly RouteUse[] = ['compaction'];
 
 const EMPTY_SETTINGS: TeamRoutingSettings = { rules: [], policies: [] };
-
-const modelKey = (option: Pick<ModelOption, 'provider' | 'modelId'>) =>
-  JSON.stringify([option.provider, option.modelId]);
-
-const FOLLOW_DEFAULT = 'follow-default';
 
 export function canSaveFrequentModels(
   live: boolean,
@@ -110,134 +106,6 @@ function CoordinatorDefaultHint({
   );
 }
 
-type RuleModel = Pick<RoutingRuleRecord, 'provider' | 'modelId'>;
-
-function currentOption(rule: RuleModel | null, options: readonly ModelOption[]) {
-  if (rule === null) return undefined;
-  if (rule.provider === 'pi') {
-    return options.find((o) => o.runtime === 'pi' && o.modelId === rule.modelId);
-  }
-  return options.find((o) => o.provider === rule.provider && o.modelId === rule.modelId);
-}
-
-export function ModelPicker({
-  use,
-  rule,
-  options,
-  onPick,
-  trigger,
-  followDefault,
-}: {
-  use: RouteUse;
-  rule: RuleModel | null;
-  options: ModelOption[];
-  onPick: (option: ModelOption) => void;
-  trigger?: { label: string; className: string };
-  followDefault?: { label: string; detail: string | null; onPick: () => void };
-}) {
-  const { t } = useI18n();
-  const picked = currentOption(rule, options);
-  const shownId = picked?.modelId ?? rule?.modelId ?? '';
-  const Vendor = vendorMark({ runtime: picked?.runtime ?? rule?.provider ?? '', modelId: shownId });
-  const byKey = new Map(options.map((o) => [modelKey(o), o]));
-  const rows = [...byKey.values()];
-  return (
-    <FilterPicker
-      options={[
-        ...(followDefault === undefined
-          ? []
-          : [
-              {
-                value: FOLLOW_DEFAULT,
-                label: followDefault.label,
-                group: FOLLOW_DEFAULT,
-                groupLabel: '',
-              },
-            ]),
-        ...rows.map((o) => {
-          const OptionMark = modelMarkFor(o);
-          return {
-            value: modelKey(o),
-            label:
-              o.liveness === 'dead'
-                ? t('{model}（已下架）', { model: o.modelName })
-                : o.updateRequired !== undefined
-                  ? t('{model}（需要更新 Cairn）', { model: o.modelName })
-                  : o.modelName,
-            icon: <OptionMark aria-hidden="true" className="size-4" />,
-            detail: modelGroupName(o),
-            group: modelGroupKey(o),
-            groupLabel: modelGroupName(o),
-            disabled: o.liveness === 'dead' || o.updateRequired !== undefined,
-            keywords: `${o.modelId} ${o.runtime}`,
-          };
-        }),
-      ]}
-      value={
-        picked !== undefined
-          ? modelKey(picked)
-          : followDefault !== undefined && rule === null
-            ? FOLLOW_DEFAULT
-            : null
-      }
-      onPick={(key) => {
-        if (key === FOLLOW_DEFAULT) {
-          followDefault?.onPick();
-          return;
-        }
-        const option = byKey.get(key);
-        if (option !== undefined) onPick(option);
-      }}
-      label={
-        trigger === undefined
-          ? t('{use} 的模型', { use: t(ROUTE_USE_LABELS[use]) })
-          : t('{label}（{use} 的模型）', { label: trigger.label, use: t(ROUTE_USE_LABELS[use]) })
-      }
-      placeholder={t('搜索模型或服务商')}
-      noun={t('模型')}
-      align="end"
-      triggerClassName={
-        trigger?.className ??
-        'routing-rule-model-select w-auto max-w-72 min-w-0 border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted max-sm:h-7 max-sm:max-w-full max-sm:text-meta'
-      }
-      triggerContent={
-        trigger !== undefined ? (
-          trigger.label
-        ) : followDefault !== undefined && rule === null ? (
-          <>
-            <span className="flex-none truncate">{followDefault.label}</span>
-            {followDefault.detail !== null && (
-              <span className="min-w-0 truncate text-meta text-content-tertiary">
-                {followDefault.detail}
-              </span>
-            )}
-          </>
-        ) : shownId === '' ? (
-          t('未设置模型')
-        ) : (
-          <>
-            <Vendor aria-hidden className="size-4 flex-none" />
-            <span className="max-w-full flex-none truncate">
-              {picked?.modelName ??
-                options.find((o) => o.modelId === shownId)?.modelName ??
-                shownId}
-            </span>
-            {picked === undefined ? (
-              <span className="text-content-tertiary">{t('不可用')}</span>
-            ) : (
-              <span className="min-w-0 truncate text-meta text-content-tertiary">
-                {modelGroupName(picked)}
-              </span>
-            )}
-          </>
-        )
-      }
-      popupClassName="routing-rule-model-menu"
-      rowClassName="routing-rule-model-row"
-    />
-  );
-}
-
 export function RuleRow({
   use,
   label,
@@ -245,19 +113,21 @@ export function RuleRow({
   rule,
   options,
   onSave,
+  onSaveFallbacks,
   followDefault,
   testId,
 }: {
   use: RouteUse;
   label: string;
   status: ReactNode;
-  rule: (RuleModel & Partial<Pick<RoutingRuleRecord, 'thinkingLevel'>>) | null;
+  rule: (RuleModel & Partial<Pick<RoutingRuleRecord, 'thinkingLevel' | 'fallbackModels'>>) | null;
   options: ModelOption[];
   onSave: (body: {
     provider: string;
     modelId: string;
     thinkingLevel: ThinkingLevel | null;
   }) => void;
+  onSaveFallbacks?: (models: FallbackModel[], reason: FallbackSaveReason) => Promise<void>;
   followDefault?: { label: string; detail: string | null; onPick: () => void };
   testId?: string;
 }) {
@@ -307,6 +177,15 @@ export function RuleRow({
           />
         </div>
       </SettingsRow>
+      {onSaveFallbacks !== undefined && (
+        <FallbackChain
+          use={use}
+          label={label}
+          rule={rule}
+          options={options}
+          onCommit={onSaveFallbacks}
+        />
+      )}
     </div>
   );
 }
@@ -477,6 +356,14 @@ export function ModelRulesSection() {
         { onError: (error) => toastError(t('保存失败，请重试。'), error) },
       );
     };
+  const saveFallbacks =
+    (use: RouteUse) =>
+    (models: FallbackModel[], _reason: FallbackSaveReason): Promise<void> => {
+      if (!live) return Promise.resolve();
+      return mutations.patchRule
+        .mutateAsync({ use, body: { fallbackModels: fallbackPatch(models) } })
+        .then(() => undefined);
+    };
   const agentUses = [...AGENT_USES, ...STORED_ONLY_USES.filter((use) => ruleOf(use) !== null)];
   const fixing = mutations.fixRule.isPending ? (mutations.fixRule.variables?.use ?? null) : null;
   const fix = (use: RouteUse, body: RuleFix) => {
@@ -538,6 +425,7 @@ export function ModelRulesSection() {
               rule={ruleOf(use)}
               options={options}
               onSave={save(use)}
+              {...(use === 'coordinator' ? { onSaveFallbacks: saveFallbacks(use) } : {})}
             />
           ))}
         </SettingsCard>

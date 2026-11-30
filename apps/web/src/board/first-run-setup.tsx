@@ -18,6 +18,7 @@ import { BrandGlyph } from '../components/brand-glyph.js';
 import { InkSpiral, type SpiralHang } from '../components/ink-spiral.js';
 import { ModelLabel } from '../components/model-identity.js';
 import { SegmentedRadio } from '../components/segmented.js';
+import { ModelPicker } from '../components/settings/model-picker.js';
 import { SettingsCard } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
@@ -28,7 +29,6 @@ import { LOCALE_NAMES, LOCALES } from '../i18n/locale.js';
 import { useI18n } from '../i18n/provider.js';
 import { AddProviderFlow, type AddProviderView } from '../resources/add-provider-flow.js';
 import { ConnectRemoteHostDialog } from '../resources/connect-remote-host-dialog.js';
-import { ModelPicker } from '../resources/routing-settings-page.js';
 import { safeLocalStorage } from '../safe-storage.js';
 import {
   canSelectSetupStep,
