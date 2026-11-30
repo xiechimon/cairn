@@ -4,6 +4,8 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { compareVersions } from '../antigravity-local.js';
 import { compareManagedVersions } from '../records/model-source.js';
 
+export const FIRST_RUN_VERSION_PROBE_TIMEOUT_MS = 60_000;
+
 export function insidePath(parent: string, child: string): boolean {
   const rel = relative(parent, child);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));

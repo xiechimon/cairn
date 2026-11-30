@@ -3,6 +3,7 @@ import { accessSync, constants } from 'node:fs';
 import { createRequire as createModuleRequire } from 'node:module';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { arch, platform } from 'node:process';
+import { FIRST_RUN_VERSION_PROBE_TIMEOUT_MS } from '@cairn/shared/managed-bin';
 
 export interface ClaudeBinInfo {
   path: string;
@@ -23,8 +24,6 @@ export interface ClaudeBinProbeOpts {
   env?: { PATH?: string };
   bundledPath?: string | null;
 }
-
-const DEFAULT_TIMEOUT_MS = 2_000;
 
 const VERSION_PATTERN = /(?<!\d)\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?/;
 
@@ -95,7 +94,7 @@ function defaultRun(
 
 export async function probeClaudeBin(opts: ClaudeBinProbeOpts = {}): Promise<ClaudeBinInfo | null> {
   const override = opts.command ?? process.env.CAIRN_CLAUDE_BIN;
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs = opts.timeoutMs ?? FIRST_RUN_VERSION_PROBE_TIMEOUT_MS;
   if (opts.run !== undefined) {
     const command =
       override ??

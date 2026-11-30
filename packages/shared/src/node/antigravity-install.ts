@@ -19,7 +19,12 @@ import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { compareVersions } from '../antigravity-local.js';
-import { insidePath, unsafeManagedVersion, verifiedManagedBin } from './managed-bin.js';
+import {
+  FIRST_RUN_VERSION_PROBE_TIMEOUT_MS,
+  insidePath,
+  unsafeManagedVersion,
+  verifiedManagedBin,
+} from './managed-bin.js';
 
 const exec = promisify(execFile);
 
@@ -33,7 +38,6 @@ export const ANTIGRAVITY_ACP_ARGS = ['acp', '--app-data-dir', 'antigravity-acp']
 const LOCK_STALE_MS = 15 * 60_000;
 const FETCH_TIMEOUT_MS = 15_000;
 const DOWNLOAD_TIMEOUT_MS = 600_000;
-const VERSION_PROBE_TIMEOUT_MS = 60_000;
 const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
 
 const releaseSchema = z.object({
@@ -444,7 +448,7 @@ async function installRelease(
 
     if (options.versionProbe !== false) {
       const probe = await exec(binPath, ['--version'], {
-        timeout: VERSION_PROBE_TIMEOUT_MS,
+        timeout: FIRST_RUN_VERSION_PROBE_TIMEOUT_MS,
         env: {
           PATH: process.env.PATH ?? '',
           HOME: process.env.HOME ?? tmpdir(),

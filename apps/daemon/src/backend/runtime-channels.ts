@@ -17,7 +17,10 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { BRAND } from '@cairn/shared';
-import { unsafeManagedVersion } from '@cairn/shared/managed-bin';
+import {
+  FIRST_RUN_VERSION_PROBE_TIMEOUT_MS,
+  unsafeManagedVersion,
+} from '@cairn/shared/managed-bin';
 import { z } from 'zod';
 import { childEnv } from '../child-env.js';
 import { toolInstallRoot } from '../runtime-homes.js';
@@ -36,7 +39,6 @@ const exec = promisify(execFile);
 
 const FETCH_TIMEOUT_MS = 15_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
-const VALIDATE_TIMEOUT_MS = 15_000;
 const MAX_REDIRECTS = 5;
 const MAX_METADATA_BYTES = 2 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
@@ -230,7 +232,7 @@ async function runVersionValidation(
       CLAUDE_CODE_ENABLE_TELEMETRY: '0',
     });
     const { stdout } = await exec(command, [...args], {
-      timeout: VALIDATE_TIMEOUT_MS,
+      timeout: FIRST_RUN_VERSION_PROBE_TIMEOUT_MS,
       encoding: 'utf8',
       env,
     });

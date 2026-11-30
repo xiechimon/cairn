@@ -162,6 +162,21 @@ describe('probeClaudeBin', () => {
     }
   });
 
+  test('a freshly unpacked binary whose first --version takes 3 s is still reported installed', async () => {
+    const dir = testTempDir('cairn-cc-bin-');
+    try {
+      const stub = makeStub(
+        dir,
+        'claude',
+        `#!/bin/sh\nif [ ! -e "${dir}/ran" ]; then touch "${dir}/ran"; sleep 3; fi\necho "2.1.289 (Claude Code)"\n`,
+      );
+      const info = await probeClaudeBin({ bundledPath: stub });
+      expect(info).toEqual({ path: stub, version: '2.1.289', source: 'bundled' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+
   test('failure mode 4: output but no version number → path still reported, version null', async () => {
     const dir = testTempDir('cairn-cc-bin-');
     try {
