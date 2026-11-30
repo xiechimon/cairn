@@ -515,6 +515,12 @@
       "pattern": "\\brequireTurnProvenance\\b|notify_user omitting provenance",
       "canary": "requireTurnProvenance refuses notify_user",
       "reason": "ask_user and notify_user record the turn's own provenance; event turns no longer have to cite it"
+    },
+    {
+      "id": "prod-write-verification",
+      "pattern": "\\b(?:browser-session|top-journeys|coordinator-task|computer-run|chat-result|chat-latency|diagnose) --target prod\\b|\\bapi --target prod (?:<METHOD>|POST|PUT|PATCH|DELETE)\\b",
+      "canary": "node scripts/ops/agent-passage.mjs top-journeys --target prod --live",
+      "reason": "production is read-only (health and api GET); journeys run in the verify-journey workflow on an isolated stack at the landed SHA"
     }
   ],
   "baseline": {

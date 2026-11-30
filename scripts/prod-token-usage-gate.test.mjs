@@ -53,7 +53,7 @@ test('passes the supported command and negation wording', () => {
   const green = [
     `Never read or print \`${TOKEN_FILE}\`; use \`node scripts/ops/agent-passage.mjs api --target prod GET /api/user/me\` instead.`,
     `Do not cat ${TOKEN_FILE} or paste a session cookie into a script.`,
-    `node scripts/ops/agent-passage.mjs browser-session --target prod --out evidence`,
+    `node scripts/ops/agent-passage.mjs health --target prod --expect-sha HEAD`,
     `The token lives at ${TOKEN_FILE} on the mini; the CLI reads it there.`,
     'cat README.md',
   ];

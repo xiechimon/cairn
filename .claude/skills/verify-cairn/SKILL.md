@@ -109,18 +109,11 @@ Core probes (`scripts/drive.mjs <probe>`, each a real user journey with assertio
 
 GitHub-facing PR evidence: `features/github-emulator.md` and `vp.mjs drive github-emulator pr-watch` (real PR-watch poller over HTTP, no GitHub credentials).
 
-Agent passages (Coordinator health, task creation, computer run, chat result, failure diagnosis): `features/agent-passages.md` and `vp.mjs drive agent-passages health` / `vp.mjs drive agent-passages top-journeys`, backed by `scripts/ops/agent-passage.mjs` (supports both `--target local` and `--target prod`).
+Agent passages (Coordinator health, task creation, computer run, chat result, failure diagnosis): `features/agent-passages.md` and `vp.mjs drive agent-passages health` / `vp.mjs drive agent-passages top-journeys`, backed by `scripts/ops/agent-passage.mjs` (`--target local`; `--target prod` allows only `health` and `api GET`).
 
 ## Production checks
 
-Never read, echo or paste the owner token or a session cookie. The two supported commands read the token on the mini and keep it there:
-
-```sh
-node scripts/ops/agent-passage.mjs api --target prod GET /api/user/me
-node scripts/ops/agent-passage.mjs browser-session --target prod --page /app --out <evidence dir>
-```
-
-`browser-session` issues a cookie, requires `GET /api/auth/session` to answer 204 before it opens the page, screenshots it, and revokes the session before returning. Failure modes, redaction and the direct-read gate: `docs/ops/production-checks.md`; the lane rule in `AGENTS.md` Ship step 9.
+Production is read-only: `node scripts/ops/agent-passage.mjs health --target prod --expect-sha <landed-sha>` and `node scripts/ops/agent-passage.mjs api --target prod GET <path>` are the only commands that reach the owner's server, and the CLI refuses the rest. Walk journeys on an isolated stack at the landed SHA with `gh workflow run verify-journey.yml -f sha=<landed-sha> -f page=<route> [-f script=<journey module>]`. Never read, echo or paste the owner token or a session cookie. Failure modes and the direct-read gate: `docs/ops/production-checks.md`; the lane rule in `AGENTS.md` Ship step 9.
 
 ## Evidence
 

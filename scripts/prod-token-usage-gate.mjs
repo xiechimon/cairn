@@ -148,7 +148,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
     );
     console.error(`  ${finding.snippet}`);
     console.error(
-      '  use node scripts/ops/agent-passage.mjs api --target prod <METHOD> <path> or browser-session --target prod',
+      '  use node scripts/ops/agent-passage.mjs api --target prod GET <path>, or the verify-journey workflow for a journey',
     );
   }
   process.exit(1);

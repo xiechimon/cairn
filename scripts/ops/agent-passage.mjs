@@ -46,7 +46,7 @@ Commands:
   chat-latency      Send real chat turns from the composer and time the first visible reply
 
 Options:
-  --target <local|prod>   Target stack (default: local)
+  --target <local|prod>   Target stack (default: local); prod accepts only health and api GET
   --expect-sha <sha>      Require deployed SHA to contain <sha> as an ancestor
   --machine <name|id>     Target runner machine name or id
   --todo <id>             Todo id to inspect or drive
@@ -246,6 +246,11 @@ export function parseArgs(argv) {
       if (!opts.requestPath?.startsWith('/')) {
         throw new Error('api requires a path starting with /: api <METHOD> <path>');
       }
+    }
+    if (opts.target === 'prod' && !prodReadOnly(opts)) {
+      throw new Error(
+        `--target prod is read-only: only health and api GET reach the production server, which is a real user's environment. Run ${opts.command === 'api' ? `api ${opts.method}` : opts.command} on an isolated verify-cairn stack at the landed SHA (--target local --own-stack).`,
+      );
     }
     if (opts.command === 'chat-latency') {
       if (typeof opts.message !== 'string' || opts.message.trim() === '') {
@@ -729,8 +734,6 @@ print(json.dumps({
 
 export function buildBrowserSessionScript({
   origin,
-  mode,
-  tokenFile = null,
   pagePath = '/app',
   viewport = { width: 1440, height: 732 },
   timeoutMs = 45_000,
@@ -738,8 +741,6 @@ export function buildBrowserSessionScript({
 }) {
   const config = JSON.stringify({
     origin,
-    mode,
-    tokenFile,
     pagePath,
     viewport,
     timeoutMs,
@@ -748,56 +749,8 @@ export function buildBrowserSessionScript({
   });
   return `
 import { chromium } from '@playwright/test';
-import { readFileSync } from 'node:fs';
 
 const cfg = ${config};
-
-function readOwnerToken(file) {
-  let raw = '';
-  try {
-    raw = readFileSync(String(file).replace(/^~(?=\\/)/, process.env.HOME ?? ''), 'utf8');
-  } catch {
-    return null;
-  }
-  let bare = null;
-  for (const line of raw.split('\\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq < 0) { bare ??= trimmed; continue; }
-    if (trimmed.slice(0, eq).trim() !== 'CAIRN_TOKEN') continue;
-    let value = trimmed.slice(eq + 1).trim();
-    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) {
-      value = value.slice(1, -1);
-    }
-    return value || null;
-  }
-  return bare;
-}
-
-const headers = { 'x-cairn-browser-auth': '1' };
-let cookie = null;
-let sessionChecked = false;
-if (cfg.mode === 'prod') {
-  const token = readOwnerToken(cfg.tokenFile);
-  if (!token) throw new Error('owner token file is missing or empty on the server host');
-  const created = await fetch(cfg.origin + '/api/auth/session', {
-    method: 'POST',
-    headers: { ...headers, authorization: 'Bearer ' + token },
-  });
-  if (created.status !== 204) throw new Error('POST /api/auth/session returned ' + created.status);
-  const setCookie = created.headers.get('set-cookie') ?? '';
-  const match = /(?:^|[,\\s])cairn_auth=([^;,\\s]+)/.exec(setCookie);
-  if (!match) throw new Error('POST /api/auth/session returned no cairn_auth cookie');
-  cookie = match[1];
-  const probe = await fetch(cfg.origin + '/api/auth/session', {
-    headers: { ...headers, cookie: 'cairn_auth=' + cookie },
-  });
-  if (probe.status !== 204) {
-    throw new Error('GET /api/auth/session with the issued cookie returned ' + probe.status);
-  }
-  sessionChecked = true;
-}
 
 const browser = await chromium.launch({ headless: true });
 try {
@@ -806,19 +759,6 @@ try {
     colorScheme: 'dark',
     locale: 'zh-CN',
   });
-  if (cookie) {
-    await context.addCookies([
-      {
-        name: 'cairn_auth',
-        value: cookie,
-        domain: '127.0.0.1',
-        path: '/',
-        httpOnly: true,
-        secure: false,
-        sameSite: 'Lax',
-      },
-    ]);
-  }
   const page = await context.newPage();
   const shots = {};
   const shot = async (name) => {
@@ -845,7 +785,6 @@ try {
   const image = await page.screenshot({ type: 'png' });
   console.log(JSON.stringify({
     ok: true,
-    sessionChecked,
     pageStatus,
     url: page.url(),
     title: await page.title(),
@@ -856,25 +795,12 @@ try {
   }));
 } finally {
   await browser.close();
-  if (cookie) {
-    await fetch(cfg.origin + '/api/auth/session', {
-      method: 'DELETE',
-      headers: {
-        'x-cairn-browser-auth': '1',
-        cookie: 'cairn_auth=' + cookie,
-        origin: cfg.origin,
-        'sec-fetch-site': 'same-origin',
-      },
-    }).catch(() => {});
-  }
 }
 `.trim();
 }
 
 export function buildChatLatencyScript({
   origin,
-  mode,
-  tokenFile = null,
   pagePath,
   projectId,
   viewport = { width: 1440, height: 732 },
@@ -884,8 +810,6 @@ export function buildChatLatencyScript({
 }) {
   const config = JSON.stringify({
     origin,
-    mode,
-    tokenFile,
     pagePath,
     projectId,
     viewport,
@@ -896,57 +820,8 @@ export function buildChatLatencyScript({
   });
   return `
 import { chromium } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-
 const cfg = ${config};
 const ACK = /^(?:收到，我来处理|收到你这条|我先核对|On it —|Got it —|Let me check)/;
-
-function readOwnerToken(file) {
-  let raw = '';
-  try {
-    raw = readFileSync(String(file).replace(/^~(?=\\/)/, process.env.HOME ?? ''), 'utf8');
-  } catch {
-    return null;
-  }
-  let bare = null;
-  for (const line of raw.split('\\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq < 0) { bare ??= trimmed; continue; }
-    if (trimmed.slice(0, eq).trim() !== 'CAIRN_TOKEN') continue;
-    let value = trimmed.slice(eq + 1).trim();
-    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) {
-      value = value.slice(1, -1);
-    }
-    return value || null;
-  }
-  return bare;
-}
-
-const headers = { 'x-cairn-browser-auth': '1' };
-let cookie = null;
-let sessionChecked = false;
-if (cfg.mode === 'prod') {
-  const token = readOwnerToken(cfg.tokenFile);
-  if (!token) throw new Error('owner token file is missing or empty on the server host');
-  const created = await fetch(cfg.origin + '/api/auth/session', {
-    method: 'POST',
-    headers: { ...headers, authorization: 'Bearer ' + token },
-  });
-  if (created.status !== 204) throw new Error('POST /api/auth/session returned ' + created.status);
-  const setCookie = created.headers.get('set-cookie') ?? '';
-  const match = /(?:^|[,\\s])cairn_auth=([^;,\\s]+)/.exec(setCookie);
-  if (!match) throw new Error('POST /api/auth/session returned no cairn_auth cookie');
-  cookie = match[1];
-  const probe = await fetch(cfg.origin + '/api/auth/session', {
-    headers: { ...headers, cookie: 'cairn_auth=' + cookie },
-  });
-  if (probe.status !== 204) {
-    throw new Error('GET /api/auth/session with the issued cookie returned ' + probe.status);
-  }
-  sessionChecked = true;
-}
 
 const browser = await chromium.launch({ headless: true });
 try {
@@ -955,19 +830,6 @@ try {
     colorScheme: 'dark',
     locale: 'zh-CN',
   });
-  if (cookie) {
-    await context.addCookies([
-      {
-        name: 'cairn_auth',
-        value: cookie,
-        domain: '127.0.0.1',
-        path: '/',
-        httpOnly: true,
-        secure: false,
-        sameSite: 'Lax',
-      },
-    ]);
-  }
   const page = await context.newPage();
   const posted = [];
   page.on('request', (request) => {
@@ -1073,7 +935,6 @@ try {
   const visible = await page.evaluate(() => (document.body?.innerText ?? '').slice(0, 600));
   console.log(JSON.stringify({
     ok: true,
-    sessionChecked,
     pageStatus: response?.status() ?? 0,
     url: page.url(),
     title: await page.title(),
@@ -1087,17 +948,6 @@ try {
   }));
 } finally {
   await browser.close();
-  if (cookie) {
-    await fetch(cfg.origin + '/api/auth/session', {
-      method: 'DELETE',
-      headers: {
-        'x-cairn-browser-auth': '1',
-        cookie: 'cairn_auth=' + cookie,
-        origin: cfg.origin,
-        'sec-fetch-site': 'same-origin',
-      },
-    }).catch(() => {});
-  }
 }
 `.trim();
 }
@@ -1295,53 +1145,6 @@ export async function createTargetClient(
         );
         return parseRemoteJson(raw, 'remote request');
       },
-      async openBrowserSession(config) {
-        const appDir = config.appDir ?? env.AGENT_PASSAGE_PROD_APP_DIR ?? '~/cairn-runner/apps/web';
-        const script = buildBrowserSessionScript({
-          origin: `http://127.0.0.1:${port}`,
-          mode: 'prod',
-          tokenFile: env.AGENT_PASSAGE_PROD_TOKEN_FILE ?? '~/.cairn-server/token',
-          appDir,
-          pagePath: config.pagePath,
-          viewport: config.viewport,
-          timeoutMs: config.timeoutMs,
-          scriptSource: config.scriptSource ?? null,
-        });
-        const raw = runProdCommand(
-          'zsh',
-          [
-            '-lc',
-            `cd ${appDir} && exec "$(readlink -f "$(command -v node)")" --input-type=module -`,
-          ],
-          undefined,
-          { env, spawnFn, rawStdin: script },
-        );
-        return parseBrowserSessionOutput(raw);
-      },
-      async probeChat(config) {
-        const appDir = config.appDir ?? env.AGENT_PASSAGE_PROD_APP_DIR ?? '~/cairn-runner/apps/web';
-        const script = buildChatLatencyScript({
-          origin: `http://127.0.0.1:${port}`,
-          mode: 'prod',
-          tokenFile: env.AGENT_PASSAGE_PROD_TOKEN_FILE ?? '~/.cairn-server/token',
-          pagePath: config.pagePath,
-          projectId: config.projectId,
-          viewport: config.viewport,
-          timeoutMs: config.timeoutMs,
-          turns: config.turns,
-          message: config.message,
-        });
-        const raw = runProdCommand(
-          'zsh',
-          [
-            '-lc',
-            `cd ${appDir} && exec "$(readlink -f "$(command -v node)")" --input-type=module -`,
-          ],
-          undefined,
-          { env, spawnFn, rawStdin: script },
-        );
-        return parseBrowserSessionOutput(raw);
-      },
       queryDb(sql, params = []) {
         const raw = runProdCommand(
           'python3',
@@ -1430,7 +1233,6 @@ export async function createTargetClient(
       const appDir = join(repoRoot, 'apps', 'web');
       const script = buildBrowserSessionScript({
         origin: `http://127.0.0.1:${stack.webPort}`,
-        mode: 'local',
         pagePath: config.pagePath,
         viewport: config.viewport,
         timeoutMs: config.timeoutMs,
@@ -1442,7 +1244,6 @@ export async function createTargetClient(
       const appDir = join(repoRoot, 'apps', 'web');
       const script = buildChatLatencyScript({
         origin: `http://127.0.0.1:${stack.webPort}`,
-        mode: 'local',
         pagePath: config.pagePath,
         projectId: config.projectId,
         viewport: config.viewport,
@@ -1561,12 +1362,10 @@ async function resolveProjectForProbe(client, teamId, opts, allowCreate) {
   if (opts.projectId) {
     return { projectId: opts.projectId, createdProjectId: null };
   }
-  if (!(opts.live && client.target === 'prod')) {
-    const projectsRes = await client.requestJson('GET', '/api/projects');
-    if (projectsRes.status === 200 && Array.isArray(projectsRes.data)) {
-      const active = projectsRes.data.find((p) => !p.archivedAt);
-      if (active) return { projectId: active.id, createdProjectId: null };
-    }
+  const projectsRes = await client.requestJson('GET', '/api/projects');
+  if (projectsRes.status === 200 && Array.isArray(projectsRes.data)) {
+    const active = projectsRes.data.find((p) => !p.archivedAt);
+    if (active) return { projectId: active.id, createdProjectId: null };
   }
   if (!allowCreate) {
     throw new Error('No active project found; pass --project <id>');
@@ -2163,13 +1962,6 @@ export async function runBrowserSession(client, opts) {
   const image = Buffer.from(result.screenshotBase64 ?? '', 'base64');
   if (image.length === 0) throw new Error('browser session produced no screenshot');
   const checks = [];
-  if (client.target === 'prod') {
-    checks.push({
-      id: 'auth-session',
-      ok: result.sessionChecked === true,
-      detail: result.sessionChecked === true ? '204 before page load' : 'cookie was not verified',
-    });
-  }
   const pageStatus = Number(result.pageStatus ?? 0);
   if (opts.script === undefined) {
     checks.push({
@@ -2216,13 +2008,6 @@ export async function runChatLatency(client, opts) {
     message: opts.message,
   });
   const checks = [];
-  if (client.target === 'prod') {
-    checks.push({
-      id: 'auth-session',
-      ok: result.sessionChecked === true,
-      detail: result.sessionChecked === true ? '204 before page load' : 'cookie was not verified',
-    });
-  }
   const pageStatus = Number(result.pageStatus ?? 0);
   checks.push({
     id: 'page-load',
@@ -2397,6 +2182,10 @@ function printHumanSummary(report) {
     return;
   }
   console.log(JSON.stringify(report, null, 2));
+}
+
+function prodReadOnly(opts) {
+  return opts.command === 'health' || (opts.command === 'api' && opts.method === 'GET');
 }
 
 export async function runCli(argv, deps = {}) {

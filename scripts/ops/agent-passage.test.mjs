@@ -7,7 +7,6 @@ import { afterEach, test } from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 import {
   assertSafeOutDir,
-  buildBrowserSessionScript,
   createTargetClient,
   evaluateDeployAlignment,
   evaluateHealth,
@@ -100,14 +99,14 @@ test('parseArgs accepts api METHOD path with a JSON body and browser-session pag
   const api = parseArgs([
     'api',
     '--target',
-    'prod',
+    'local',
     'POST',
     '/api/projects',
     '--json',
     '{"name":"probe"}',
   ]);
   assert.equal(api.command, 'api');
-  assert.equal(api.target, 'prod');
+  assert.equal(api.target, 'local');
   assert.equal(api.method, 'POST');
   assert.equal(api.requestPath, '/api/projects');
   assert.deepEqual(api.body, { name: 'probe' });
@@ -116,7 +115,7 @@ test('parseArgs accepts api METHOD path with a JSON body and browser-session pag
   const browser = parseArgs([
     'browser-session',
     '--target',
-    'prod',
+    'local',
     '--page',
     '/app/todos',
     '--out',
@@ -802,12 +801,12 @@ function createMockClient({
 
 test('runCli top-journeys --live succeeds, cleans up probe todo, and writes redacted result.json', async () => {
   const outDir = makeTempDir('agent-passage-out-');
-  const mockClient = createMockClient({ target: 'prod' });
+  const mockClient = createMockClient();
   const { exitCode, report } = await runCli(
     [
       'top-journeys',
       '--target',
-      'prod',
+      'local',
       '--live',
       '--expect-sha',
       'aaaabbbb',
@@ -826,7 +825,7 @@ test('runCli top-journeys --live succeeds, cleans up probe todo, and writes reda
     ['health', 'coordinator-task', 'computer-run', 'chat-result'],
   );
   assert.equal(mockClient.deletedTodo, true);
-  assert.equal(mockClient.deletedProject, true);
+  assert.equal(mockClient.deletedProject, false);
 
   const written = JSON.parse(readFileSync(join(outDir, 'result.json'), 'utf8'));
   assert.equal(written.ok, true);
@@ -837,21 +836,20 @@ test('runCli top-journeys --live succeeds, cleans up probe todo, and writes reda
 test('runCli top-journeys automatically runs diagnose on step failure and redacts logs', async () => {
   const outDir = makeTempDir('agent-passage-fail-');
   const mockClient = createMockClient({
-    target: 'prod',
     stepStatus: 'failed',
     failureCode: 'execution_error',
     errorMessage: 'Runner exited with Bearer secret_should_redact_123',
   });
 
   const { exitCode, report } = await runCli(
-    ['top-journeys', '--target', 'prod', '--live', '--timeout-ms', '2000', '--out', outDir],
+    ['top-journeys', '--target', 'local', '--live', '--timeout-ms', '2000', '--out', outDir],
     { createClient: async () => mockClient },
   );
 
   assert.equal(exitCode, 1);
   assert.equal(report.ok, false);
   assert.equal(mockClient.deletedTodo, true);
-  assert.equal(mockClient.deletedProject, true);
+  assert.equal(mockClient.deletedProject, false);
   assert.ok(report.diagnosis);
   assert.equal(report.diagnosis.traceId, otlpTraceIdOfBuild('build-1'));
   assert.match(report.diagnosis.langfusePath, /\/api\/public\/v2\/observations\?traceId=/);
@@ -861,11 +859,10 @@ test('runCli top-journeys automatically runs diagnose on step failure and redact
 
 test('runCli top-journeys triggers diagnose when Coordinator loses tools or runner mismatches SHA', async () => {
   const toolDropClient = createMockClient({
-    target: 'prod',
     coreToolsPresent: false,
     missingCoreTools: ['create_todo'],
   });
-  const res1 = await runCli(['top-journeys', '--target', 'prod'], {
+  const res1 = await runCli(['top-journeys', '--target', 'local'], {
     createClient: async () => toolDropClient,
   });
   assert.equal(res1.exitCode, 1);
@@ -946,7 +943,7 @@ test('browser-session writes the screenshot, reports checks, and never exposes t
   };
 
   const { exitCode, report } = await runCli(
-    ['browser-session', '--target', 'prod', '--out', outDir],
+    ['browser-session', '--target', 'local', '--out', outDir],
     { createClient: async () => client },
   );
   assert.equal(exitCode, 0);
@@ -959,7 +956,6 @@ test('browser-session writes the screenshot, reports checks, and never exposes t
   assert.deepEqual(
     report.checks.map((c) => [c.id, c.ok]),
     [
-      ['auth-session', true],
       ['page-load', true],
       ['no-auth-gate', true],
     ],
@@ -969,7 +965,7 @@ test('browser-session writes the screenshot, reports checks, and never exposes t
   assert.equal(JSON.stringify(written).includes('cairn_auth'), false);
 });
 
-test('browser-session fails when the auth gate is visible or the cookie check did not run', async () => {
+test('browser-session fails when the auth gate is visible', async () => {
   const outDir = makeTempDir('agent-passage-browser-fail-');
   const client = {
     target: 'prod',
@@ -987,30 +983,47 @@ test('browser-session fails when the auth gate is visible or the cookie check di
     async cleanup() {},
   };
   const { exitCode, report } = await runCli(
-    ['browser-session', '--target', 'prod', '--out', outDir],
+    ['browser-session', '--target', 'local', '--out', outDir],
     { createClient: async () => client },
   );
   assert.equal(exitCode, 1);
   assert.equal(report.ok, false);
-  assert.equal(report.checks.find((c) => c.id === 'auth-session').ok, false);
   assert.equal(report.checks.find((c) => c.id === 'no-auth-gate').ok, false);
   assert.equal(report.title.includes('leaking-title-value-123'), false);
 });
 
-test('buildBrowserSessionScript reads the token on the host and never embeds it', () => {
-  const script = buildBrowserSessionScript({
-    origin: 'http://127.0.0.1:8787',
-    mode: 'prod',
-    tokenFile: '/home/test/.cairn-server/token',
-    pagePath: '/app',
-  });
-  assert.match(script, /readFileSync/);
-  assert.match(script, /api\/auth\/session/);
-  assert.match(script, /cairn_auth/);
-  assert.match(script, /method: 'DELETE'/);
-  assert.doesNotMatch(script, /Bearer [A-Za-z0-9]/);
-  assert.doesNotMatch(script, /test-owner-token-value/);
-  assert.match(script, /'x-cairn-browser-auth': '1'/);
+test('--target prod reaches only health and api GET, so a verification run never writes to the owner server', async () => {
+  for (const argv of [
+    ['top-journeys', '--target', 'prod', '--live'],
+    ['coordinator-task', '--target', 'prod', '--live'],
+    ['computer-run', '--target', 'prod'],
+    ['chat-result', '--target', 'prod'],
+    ['diagnose', '--target', 'prod'],
+    ['browser-session', '--target', 'prod'],
+    ['chat-latency', '--target', 'prod', '--message', 'hi', '--project', 'p1'],
+    ['api', '--target', 'prod', 'POST', '/api/projects', '--json', '{"name":"probe"}'],
+    ['api', '--target', 'prod', 'DELETE', '/api/projects/p1'],
+  ]) {
+    const writes = [];
+    await assert.rejects(
+      runCli(argv, {
+        createClient: async () => {
+          const client = createMockClient({ target: 'prod' });
+          const requestJson = client.requestJson.bind(client);
+          client.requestJson = async (method, path, body) => {
+            if (method !== 'GET') writes.push(`${method} ${path}`);
+            return requestJson(method, path, body);
+          };
+          return client;
+        },
+      }),
+      /--target prod is read-only/,
+      argv.join(' '),
+    );
+    assert.deepEqual(writes, [], argv.join(' '));
+  }
+  assert.equal(parseArgs(['health', '--target', 'prod']).command, 'health');
+  assert.equal(parseArgs(['api', '--target', 'prod', 'GET', '/api/user/me']).method, 'GET');
 });
 
 test('parseBrowserSessionOutput tolerates host text before the JSON result and redacts errors', () => {

@@ -1,23 +1,29 @@
-# Production checks without the owner token
+# Production checks
 
-A verification lane that needs the deployed Mac mini's API or page opens it through `scripts/ops/agent-passage.mjs`. The owner token stays on the mini: the CLI reads it inside the remote request process, and nothing in the transcript, the report or a thrown error carries the token or a session cookie.
+Production is read-only. The owner's Mac mini `cairn-server` / `cairn-runner` is a real user's environment: verification there is limited to the deployed SHA and `GET` requests, so it never creates projects, tasks, sessions or devices in his app or makes it disconnect. `scripts/ops/agent-passage.mjs` refuses every other `--target prod` command before it connects.
 
 ```sh
+node scripts/ops/agent-passage.mjs health --target prod --expect-sha <landed-sha>
 node scripts/ops/agent-passage.mjs api --target prod GET /api/user/me
-node scripts/ops/agent-passage.mjs api --target prod POST /api/projects --json '{"name":"probe","repoKind":"hosted"}'
-node scripts/ops/agent-passage.mjs browser-session --target prod --page /app --out ~/Pictures/cairn-review/<topic>
 ```
 
-## What each command does
+Journeys run on an isolated verify-cairn stack at the landed SHA on a GitHub runner:
+
+```sh
+gh workflow run verify-journey.yml -f sha=<landed-sha> -f page=/app
+gh workflow run verify-journey.yml -f sha=<landed-sha> -f script=<journey module in that tree>
+```
+
+The journey module exports `default async ({ page, shot, log, origin })` and does its own `goto`. The run's artifact holds `health.json` (the stack's health report), `journey.json` (checks, URL, title) and the screenshots.
+
+## What each production command does
 
 | Command | What the agent gets | What stays on the mini |
 |---|---|---|
-| `api --target prod <METHOD> <path> [--json <body>]` | `{status, data}` as redacted JSON; exit 1 on HTTP 4xx/5xx | The owner token, read per request and sent as `Authorization` to `127.0.0.1:8787` |
-| `browser-session --target prod [--page /app] [--out <dir>]` | `PASS/FAIL` checks, the page URL and title, `<dir>/browser-session.png`, `<dir>/result.json` | The token and the `cairn_auth` cookie: created with `POST /api/auth/session`, injected into headless Chromium, revoked with `DELETE /api/auth/session` before the command returns |
+| `health --target prod [--expect-sha <sha>]` | Deployed SHA, runner SHA, Coordinator tools and runner connectivity as `PASS/FAIL` checks | Everything; it only reads |
+| `api --target prod GET <path>` | `{status, data}` as redacted JSON; exit 1 on HTTP 4xx/5xx | The owner token, read per request and sent as `Authorization` to `127.0.0.1:8787` |
 
-`browser-session` refuses to open a page unless `GET /api/auth/session` returns 204 with the issued cookie. That check is the difference between an authenticated page and a device-pairing popup on the owner's screen.
-
-Both commands run headless Chromium and Node on the mini through `ssh -o BatchMode=yes macmini` (or locally when `AGENT_PASSAGE_PROD_LOCAL=1` or the hostname is `macmini`), using `~/cairn-runner/apps/web` for the Playwright package. `AGENT_PASSAGE_SSH_HOST`, `AGENT_PASSAGE_PROD_PORT`, `AGENT_PASSAGE_PROD_APP_DIR` and `AGENT_PASSAGE_PROD_TOKEN_FILE` override the defaults.
+Both run through `ssh -o BatchMode=yes macmini` (or locally when `AGENT_PASSAGE_PROD_LOCAL=1` or the hostname is `macmini`). `AGENT_PASSAGE_SSH_HOST` and `AGENT_PASSAGE_PROD_PORT` override the defaults.
 
 ## Never read the token file
 
@@ -27,17 +33,16 @@ Never read or print `~/.cairn-server/token`: do not run `cat`, `sed`, `awk`, `gr
 
 | Situation | Output | What to do |
 |---|---|---|
+| A write or journey command aimed at prod | `--target prod is read-only: ...` | Run it in `verify-journey.yml` at the landed SHA |
 | Token file missing or empty on the mini | `owner token file is missing or empty on the server host` | Check `~/.cairn-server/token` on the mini as the owner; do not copy it |
-| `POST /api/auth/session` not 204 | `POST /api/auth/session returned 403` (or another status) | Stop; the page would raise a pairing popup |
-| Cookie check not 204 | `GET /api/auth/session with the issued cookie returned <status>` | Stop; report the server state |
-| Token gate still visible | `FAIL no-auth-gate token gate visible` | Treat the session as broken and report it |
 | Remote command fails | Redacted stderr; `Authorization`, `Cookie` and `Bearer` values are masked | Fix the remote condition; do not re-run with the token in the command |
-| Page itself returns 4xx/5xx | `FAIL page-load status=<n>` | Report the API problem, not the credential |
+| A `GET` returns 4xx/5xx | `{status, data}` with exit 1 | Report the API problem, not the credential |
+| The deployed SHA lacks the landed commit | `health` fails `prod-deploy-sha` | Wait for `desktop-release` / the deploy, then check again |
 
 Evidence directories are ordinary directories: `--out` refuses only `docs/verify/`. Keep screenshots in the gitignored evidence directory or under `~/Pictures/cairn-review/`, never in the repository.
 
 ## Related
 
-- Agent-passage health and journey checks: `.claude/skills/verify-cairn/features/agent-passages.md`.
-- Production verification as part of landing: `AGENTS.md` Ship step 9.
+- Agent-passage commands: `.claude/skills/verify-cairn/features/agent-passages.md`.
+- Verification as part of landing: `AGENTS.md` Ship step 9.
 - Local isolated stacks and Playwright probes: `.claude/skills/verify-cairn/SKILL.md`.
