@@ -26,7 +26,7 @@ export const COMMANDS = [
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const DEFAULT_LOCAL_RUN_DIR = join(REPO_ROOT, '.claude', 'verify-run');
-const DEFAULT_PROD_SSH_HOST = 'macmini';
+const DEFAULT_PROD_SSH_HOST = 'tw-dev';
 const DEFAULT_PROD_PORT = 8787;
 const DEFAULT_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 1_500;
@@ -348,6 +348,7 @@ export function evaluateDeployAlignment({
   deployRecordSha = null,
   versionCommit = null,
   runnerSha = null,
+  runnerRelease = null,
   localHeadSha = null,
   isAncestor = (anc, desc) => isGitAncestor(anc, desc),
 }) {
@@ -377,13 +378,19 @@ export function evaluateDeployAlignment({
       }
     }
 
+    const selfUpdatingRunner = !runnerSha && typeof runnerRelease === 'string' && runnerRelease;
     const runnerMatches = Boolean(
-      hasDeploySha && runnerSha && (runnerSha === deploySha || isAncestor(deploySha, runnerSha)),
+      selfUpdatingRunner ||
+        (hasDeploySha &&
+          runnerSha &&
+          (runnerSha === deploySha || isAncestor(deploySha, runnerSha))),
     );
     checks.push({
       id: 'runner-sha-match',
       ok: runnerMatches,
-      detail: `runner=${runnerSha ?? 'missing'} deployed=${deploySha ?? 'missing'}`,
+      detail: selfUpdatingRunner
+        ? `runner=release ${runnerRelease} (self-updating) deployed=${deploySha ?? 'missing'}`
+        : `runner=${runnerSha ?? 'missing'} deployed=${deploySha ?? 'missing'}`,
     });
     if (!runnerMatches) {
       errors.push(
@@ -694,28 +701,44 @@ def read_json(p):
         return json.load(open(p, encoding='utf-8'))
     except Exception:
         return None
+runner_dir = os.path.join(home, 'cairn-runner')
 runner_sha = None
-try:
-    runner_sha = subprocess.check_output(
-        ['git', '-C', os.path.join(home, 'cairn-runner'), 'rev-parse', 'HEAD'],
-        text=True,
-        stderr=subprocess.DEVNULL,
-    ).strip() or None
-except Exception:
-    pass
+runner_release = None
+if os.path.exists(os.path.join(runner_dir, '.git')):
+    try:
+        runner_sha = subprocess.check_output(
+            ['git', '-C', runner_dir, 'rev-parse', 'HEAD'],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip() or None
+    except Exception:
+        pass
+else:
+    runner_release = (read_json(os.path.join(runner_dir, 'package.json')) or {}).get('version')
 print(json.dumps({
     'deployedShaFile': read_trim(os.path.join(home, 'cairn-server', 'DEPLOYED_SHA')),
     'deployJson': read_json(os.path.join(home, '.cairn-server', 'server', 'deploy.json')),
     'runnerSha': runner_sha,
+    'runnerRelease': runner_release,
 }))
 `.trim();
 }
 
 function buildRemoteTailScript(lines) {
   return `
-import json, os
+import json, os, subprocess
 home = os.path.expanduser('~')
 limit = ${Number(lines)}
+def journal(unit):
+    try:
+        out = subprocess.check_output(
+            ['journalctl', '--user', '-u', unit, '-n', str(limit), '--no-pager', '-o', 'cat'],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return out or None
+    except Exception:
+        return None
 def tail(p):
     try:
         raw = open(p, encoding='utf-8', errors='replace').read().strip()
@@ -725,7 +748,7 @@ def tail(p):
     except Exception:
         return None
 print(json.dumps({
-    'serverErr': tail(os.path.join(home, '.cairn-server', 'launchd-server.err.log')),
+    'serverErr': tail(os.path.join(home, '.cairn-server', 'launchd-server.err.log')) or journal('cairn-server.service'),
     'serverOut': tail(os.path.join(home, '.cairn-server', 'launchd-server.out.log')),
     'daemonLog': tail(os.path.join(home, '.cairn', 'daemon.log')) or tail(os.path.join(home, 'Library', 'Application Support', '@cairn', 'desktop', 'runner', 'daemon.log')),
 }))
@@ -1333,6 +1356,7 @@ export async function runHealth(client, opts) {
     deployRecordSha: artifacts.deployJson?.sha ?? deployApiSha,
     versionCommit: versionRes.data?.commit ?? null,
     runnerSha: artifacts.runnerSha ?? null,
+    runnerRelease: artifacts.runnerRelease ?? null,
     localHeadSha: artifacts.localHeadSha ?? null,
     isAncestor: (anc, desc) => client.isAncestor(anc, desc),
   });

@@ -248,6 +248,27 @@ test('evaluateDeployAlignment accepts a runner ahead of the server and rejects a
     /cairn-runner HEAD .* does not contain deployed SHA/,
   );
 
+  const selfUpdatingRunner = evaluateDeployAlignment({
+    target: 'prod',
+    expectSha: '111111111111',
+    deploySha: '222222222222',
+    deployRecordSha: '222222222222',
+    versionCommit: '2222222',
+    runnerRelease: '0.1.1002',
+    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
+  });
+  assert.equal(selfUpdatingRunner.ok, true);
+
+  const runnerMissing = evaluateDeployAlignment({
+    target: 'prod',
+    expectSha: '111111111111',
+    deploySha: '222222222222',
+    deployRecordSha: '222222222222',
+    versionCommit: '2222222',
+    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
+  });
+  assert.equal(runnerMissing.ok, false);
+
   const badAncestor = evaluateDeployAlignment({
     target: 'prod',
     expectSha: 'deadbeef0000',
@@ -469,7 +490,7 @@ test('createTargetClient prod mode invokes ssh BatchMode with shell-safe python3
   assert.equal(res.status, 200);
   assert.equal(sshCalls[0].cmd, 'ssh');
   assert.equal(sshCalls[0].args.includes('BatchMode=yes'), true);
-  assert.equal(sshCalls[0].args.includes('macmini'), true);
+  assert.equal(sshCalls[0].args.includes('tw-dev'), true);
   assert.equal(JSON.parse(sshCalls[0].input).token, undefined);
 
   const roundTripNode = formatRemoteSshCommand('node', [
@@ -487,7 +508,8 @@ test('createTargetClient prod mode invokes ssh BatchMode with shell-safe python3
   assert.deepEqual(JSON.parse(pyOut), { ok: true });
 
   assert.equal(isProdLocalHost({ AGENT_PASSAGE_PROD_LOCAL: '1' }, 'laptop'), true);
-  assert.equal(isProdLocalHost({}, 'macmini.local'), true);
+  assert.equal(isProdLocalHost({}, 'tw-dev'), true);
+  assert.equal(isProdLocalHost({}, 'Ians-Mac-mini.local'), false);
   assert.equal(isProdLocalHost({}, 'MacBook-Pro.local'), false);
 });
 

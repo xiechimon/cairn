@@ -1,6 +1,6 @@
 # Agent passages
 
-Zero-secret agent verification on the isolated local stack, plus read-only checks of the production Mac mini (`health` and `api GET` only), using `scripts/ops/agent-passage.mjs` and `.claude/skills/verify-cairn/scripts/drive-agent-passages.mjs`.
+Zero-secret agent verification on the isolated local stack, plus read-only checks of the production server host `tw-dev` (`health` and `api GET` only), using `scripts/ops/agent-passage.mjs` and `.claude/skills/verify-cairn/scripts/drive-agent-passages.mjs`.
 
 ## Sub-features
 
@@ -35,4 +35,4 @@ node scripts/ops/agent-passage.mjs health --target prod --expect-sha HEAD
 node scripts/ops/agent-passage.mjs api --target prod GET /api/user/me
 ```
 
-`--target prod` accepts only `health` and `api GET`; every other command is refused before it connects, because the owner's server is a real user's environment. On `--target prod`, the CLI uses `ssh -o BatchMode=yes macmini` (or local execution when `AGENT_PASSAGE_PROD_LOCAL=1` or hostname matches `macmini`) and reads the owner token on the server host inside the remote request process. It never prints or persists the token; every error and report line has `Authorization`, `Bearer` and cookie values redacted. Never read `~/.cairn-server/token` directly in a lane script: `scripts/prod-token-usage-gate.mjs` fails `check` on those command shapes, and `docs/ops/production-checks.md` lists the failure modes.
+`--target prod` accepts only `health` and `api GET`; every other command is refused before it connects, because the owner's server is a real user's environment. On `--target prod`, the CLI uses `ssh -o BatchMode=yes tw-dev` (or local execution when `AGENT_PASSAGE_PROD_LOCAL=1` or the short hostname is `tw-dev`) and reads the owner token on the server host inside the remote request process. It never prints or persists the token; every error and report line has `Authorization`, `Bearer` and cookie values redacted. Never read `~/.cairn-server/token` directly in a lane script: `scripts/prod-token-usage-gate.mjs` fails `check` on those command shapes, and `docs/ops/production-checks.md` lists the failure modes.

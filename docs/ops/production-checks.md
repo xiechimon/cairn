@@ -1,6 +1,6 @@
 # Production checks
 
-Production is read-only. The owner's Mac mini `cairn-server` / `cairn-runner` is a real user's environment: verification there is limited to the deployed SHA and `GET` requests, so it never creates projects, tasks, sessions or devices in his app or makes it disconnect. `scripts/ops/agent-passage.mjs` refuses every other `--target prod` command before it connects.
+Production is read-only. The owner's `cairn-server` runs on the Linux host behind the `tw-dev` ssh alias (native Node under the `cairn-server.service` systemd user unit, auto-deployed by `cairn-self-deploy.timer`) and is a real user's environment: verification there is limited to the deployed SHA and `GET` requests, so it never creates projects, tasks, sessions or devices in his app or makes it disconnect. `scripts/ops/agent-passage.mjs` refuses every other `--target prod` command before it connects.
 
 ```sh
 node scripts/ops/agent-passage.mjs health --target prod --expect-sha <landed-sha>
@@ -18,12 +18,12 @@ The journey module exports `default async ({ page, shot, log, origin })` and doe
 
 ## What each production command does
 
-| Command | What the agent gets | What stays on the mini |
+| Command | What the agent gets | What stays on the server host |
 |---|---|---|
 | `health --target prod [--expect-sha <sha>]` | Deployed SHA, runner SHA, Coordinator tools and runner connectivity as `PASS/FAIL` checks | Everything; it only reads |
 | `api --target prod GET <path>` | `{status, data}` as redacted JSON; exit 1 on HTTP 4xx/5xx | The owner token, read per request and sent as `Authorization` to `127.0.0.1:8787` |
 
-Both run through `ssh -o BatchMode=yes macmini` (or locally when `AGENT_PASSAGE_PROD_LOCAL=1` or the hostname is `macmini`). `AGENT_PASSAGE_SSH_HOST` and `AGENT_PASSAGE_PROD_PORT` override the defaults.
+Both run through `ssh -o BatchMode=yes tw-dev` (or locally when `AGENT_PASSAGE_PROD_LOCAL=1` or the short hostname is `tw-dev`). `AGENT_PASSAGE_SSH_HOST` and `AGENT_PASSAGE_PROD_PORT` override the defaults.
 
 ## Never read the token file
 
@@ -34,7 +34,7 @@ Never read or print `~/.cairn-server/token`: do not run `cat`, `sed`, `awk`, `gr
 | Situation | Output | What to do |
 |---|---|---|
 | A write or journey command aimed at prod | `--target prod is read-only: ...` | Run it in `verify-journey.yml` at the landed SHA |
-| Token file missing or empty on the mini | `owner token file is missing or empty on the server host` | Check `~/.cairn-server/token` on the mini as the owner; do not copy it |
+| Token file missing or empty on the server host | `owner token file is missing or empty on the server host` | Check `~/.cairn-server/token` on the server host as the owner; do not copy it |
 | Remote command fails | Redacted stderr; `Authorization`, `Cookie` and `Bearer` values are masked | Fix the remote condition; do not re-run with the token in the command |
 | A `GET` returns 4xx/5xx | `{status, data}` with exit 1 | Report the API problem, not the credential |
 | The deployed SHA lacks the landed commit | `health` fails `prod-deploy-sha` | Wait for `desktop-release` / the deploy, then check again |
