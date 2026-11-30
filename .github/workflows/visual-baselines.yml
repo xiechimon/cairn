@@ -17,6 +17,11 @@ on:
         required: false
         default: ''
         type: string
+      spec:
+        description: Optional web e2e spec under apps/web (e2e/<name>.spec.ts) to run on Linux instead of the visual baselines
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: visual-baselines-${{ inputs.ref }}
@@ -31,13 +36,20 @@ env:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Validate inputs
         env:
           INPUT_REF: ${{ inputs.ref }}
           INPUT_SHA: ${{ inputs.sha }}
+          INPUT_SPEC: ${{ inputs.spec }}
         run: |
+          if [ -n "$INPUT_SPEC" ] && ! printf '%s' "$INPUT_SPEC" | grep -qE '^e2e/[A-Za-z0-9._/-]+\.spec\.ts$'; then
+            echo "::error::spec must look like e2e/<name>.spec.ts (got: $INPUT_SPEC)"
+            exit 1
+          fi
+          echo "SPEC=${INPUT_SPEC:-e2e/visual-baseline.spec.ts}" >> "$GITHUB_ENV"
+          echo "SNAPSHOT_DIR=apps/web/${INPUT_SPEC:-e2e/visual-baseline.spec.ts}-snapshots" >> "$GITHUB_ENV"
           if ! printf '%s' "$INPUT_REF" | grep -qE '^refs/heads/baselines/[A-Za-z0-9._/-]+$'; then
             echo "::error::ref must start with refs/heads/baselines/ (got: $INPUT_REF)"
             exit 1
@@ -75,16 +87,26 @@ jobs:
       - name: Install Playwright chromium
         uses: ./.github/actions/playwright-chromium
 
-      - name: Render Linux visual baselines
+      - name: Run the spec on Linux and render its baselines
         working-directory: apps/web
         env:
           VISUAL_SURFACES: ${{ inputs.surfaces }}
-        run: pnpm exec playwright test e2e/visual-baseline.spec.ts --update-snapshots
+        run: pnpm exec playwright test "$SPEC" --update-snapshots
 
       - name: Upload rendered baselines
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: visual-baselines-${{ inputs.sha }}
-          path: apps/web/e2e/visual-baseline.spec.ts-snapshots/*.png
+          path: ${{ env.SNAPSHOT_DIR }}/*.png
           retention-days: 3
-          if-no-files-found: error
+          if-no-files-found: ignore
+
+      - name: Upload failure evidence
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: e2e-evidence-${{ inputs.sha }}
+          path: apps/web/test-results/
+          retention-days: 3
+          if-no-files-found: ignore

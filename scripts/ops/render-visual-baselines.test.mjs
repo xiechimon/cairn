@@ -46,6 +46,26 @@ test('parseArgs parses --surfaces forms, --no-apply, --keep-ref, and rejects inv
   assert.equal(parseArgs(['--unknown-flag']).ok, false);
 });
 
+test('--spec runs one web e2e spec on Linux, named from the repo root or apps/web', () => {
+  for (const form of [
+    ['--spec', 'apps/web/e2e/chat-text-column.spec.ts'],
+    ['--spec=e2e/chat-text-column.spec.ts'],
+  ])
+    assert.deepEqual(parseArgs(form), {
+      ok: true,
+      surfaces: [],
+      apply: true,
+      keepRef: false,
+      spec: 'e2e/chat-text-column.spec.ts',
+    });
+  assert.equal(parseArgs(['--spec', 'apps/web/test/a.test.ts']).ok, false);
+  assert.equal(parseArgs(['--spec']).ok, false);
+  assert.equal(
+    parseArgs(['--spec', 'e2e/chat-text-column.spec.ts', '--surfaces', 'workbench']).ok,
+    false,
+  );
+});
+
 test('resolveRequestedSurfaces validates against registry surfaces and deduplicates', () => {
   const registry = [{ id: 'workbench' }, { id: 'thread' }, { id: 'vault' }];
   assert.deepEqual(resolveRequestedSurfaces([], registry), []);
@@ -174,12 +194,13 @@ test('visual-baselines workflow uses read-only dispatch, pinned actions, env inp
     (step) => typeof step.run === 'string' && step.run.includes('--update-snapshots'),
   );
   assert.ok(renderStep, 'must run playwright --update-snapshots');
-  assert.match(renderStep.run, /e2e\/visual-baseline\.spec\.ts/);
+  assert.match(renderStep.run, /"\$SPEC"/);
+  assert.match(raw, /SPEC=\$\{INPUT_SPEC:-e2e\/visual-baseline\.spec\.ts\}/);
   const uploadStep = (job.steps ?? []).find(
     (step) => typeof step.uses === 'string' && step.uses.startsWith('actions/upload-artifact@'),
   );
   assert.ok(uploadStep, 'must upload rendered PNG artifact');
-  assert.equal(uploadStep.with?.path, 'apps/web/e2e/visual-baseline.spec.ts-snapshots/*.png');
+  assert.equal(uploadStep.with?.path, `${ghExpr('env.SNAPSHOT_DIR')}/*.png`);
 });
 
 test('visual-baseline spec collects filtered surfaces and rejects unknown ids via playwright --list', () => {

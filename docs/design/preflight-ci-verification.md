@@ -39,10 +39,15 @@ A lane verifies on GitHub before it enters the landing queue:
 - `scripts/ops/preflight.mjs` runs `scripts/ops/preflight-fast-gate.mjs` on
   the exact committed `HEAD` tree before pushing `refs/heads/preflight/<lane>`
   (any test files extracted from the branch's previous red preflight CI run
-  via `--last-failed`, including Vitest, `node --test`, and non-baseline
-  Playwright specs, then the secret scan, revert guard, CI's cheap checks,
-  `pnpm lint`, touched-package `typecheck`, and `pnpm test:changed`), and
-  refuses to push if any fail. Every stage runs even after an earlier one fails
+  via `--last-failed`, Vitest and `node --test` files, then the secret scan,
+  revert guard, CI's cheap checks, `pnpm lint`, the CI self-tests (the
+  `selfTests` list in `scripts/prepush.mjs`) that are changed, whose script is
+  changed or that name a changed file outside `apps/` and `packages/`,
+  touched-package `typecheck`, and `pnpm test:changed`), and refuses to push if
+  any fail. Web e2e runs only on Linux CI: a failed spec from the previous run
+  is not rerun on the gate host; preflight prints
+  `node scripts/ops/render-visual-baselines.mjs --spec <spec>`, which runs that
+  one spec on a GitHub Linux runner and applies its rendered baselines. Every stage runs even after an earlier one fails
   (no stage reads another's output), so one pre-flight reports every failing
   stage instead of one per run; only a dirty worktree stops before the first
   stage. At the end it prints a summary with each failing stage's output tail

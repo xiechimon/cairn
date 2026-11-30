@@ -31,7 +31,7 @@ CI side (step breakdown of the green run 37098721348): check job 7.4min, among w
 |---|---|---|---|
 | **unit** | vitest projects, each package colocated `test/`, pure functions / schema / mapper | **CI required check**; run related tests during development | `pnpm test`; related tests `pnpm test:changed` |
 | **stack integration** | vitest `integration` project: in-process real server + daemon + Chromium walking the full chain | **CI required check**; run related tests by hand when changing the server / daemon / shared contract surface | `VITEST_PROJECT_SET=integration pnpm test` |
-| **web e2e** | playwright fixture surface: 83 specs / 617 cases, UI behavior and geometry | **CI runs it after the push**; locally only the one spec being written or fixed | one spec `pnpm exec playwright test <spec>`; CI selection `pnpm --filter @cairn/web e2e:affected` |
+| **web e2e** | playwright fixture surface: 83 specs / 617 cases, UI behavior and geometry | **runs only on GitHub's Linux runners**, after the push or one spec at a time | one spec `node scripts/ops/render-visual-baselines.mjs --spec <spec>`; CI selection `pnpm --filter @cairn/web e2e:affected` |
 | **verify-cairn** | isolated live stack (free server/web ports allocated per worktree and recorded in its `ports.json`, independent CAIRN_HOME) walking real user paths | **ticket-level acceptance** (proof before delivery that "it really runs", not daily regression) | `.claude/skills/verify-cairn/SKILL.md` |
 
 One-sentence memory: **prepush runs fast checks, CI owns suite results, development uses related tests by hand, live probes provide ticket-level acceptance.**

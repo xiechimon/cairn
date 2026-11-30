@@ -2,7 +2,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -12,14 +12,27 @@ import { localLane } from './push-queue.mjs';
 const WORKFLOW_FILE = 'visual-baselines.yml';
 const REGISTRY_REL = 'apps/web/e2e/visual-surfaces.json';
 const SNAPSHOTS_REL = 'apps/web/e2e/visual-baseline.spec.ts-snapshots';
+const VISUAL_SPEC = 'e2e/visual-baseline.spec.ts';
+const SPEC_PATH = /^e2e\/[A-Za-z0-9._/-]+\.spec\.ts$/;
 
 export function parseArgs(argv) {
   const surfaces = [];
   let apply = true;
   let keepRef = false;
+  let spec = null;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--no-apply') {
+    if (arg === '--spec' || arg.startsWith('--spec=')) {
+      const value = arg === '--spec' ? argv[++i] : arg.slice('--spec='.length);
+      spec = String(value ?? '').replace(/^apps\/web\//, '');
+      if (!SPEC_PATH.test(spec)) {
+        return {
+          ok: false,
+          error:
+            '[visual-baselines] --spec takes a web e2e spec such as apps/web/e2e/<name>.spec.ts',
+        };
+      }
+    } else if (arg === '--no-apply') {
       apply = false;
     } else if (arg === '--keep-ref') {
       keepRef = true;
@@ -51,7 +64,13 @@ export function parseArgs(argv) {
       return { ok: false, error: `[visual-baselines] unknown option: ${arg}` };
     }
   }
-  return { ok: true, surfaces, apply, keepRef };
+  if (spec && spec !== VISUAL_SPEC && surfaces.length > 0) {
+    return {
+      ok: false,
+      error: '[visual-baselines] --surfaces applies only to the visual baselines',
+    };
+  }
+  return { ok: true, surfaces, apply, keepRef, ...(spec && spec !== VISUAL_SPEC ? { spec } : {}) };
 }
 
 export function resolveRequestedSurfaces(requested, registrySurfaces) {
@@ -170,47 +189,16 @@ function waitForDispatchedRun({ repo, sha, ref, cwd, pollSeconds }) {
   );
 }
 
-function main(argv) {
-  const parsed = parseArgs(argv);
-  if (!parsed.ok) {
-    console.error(parsed.error);
-    return 1;
-  }
-  const cwd = process.cwd();
-  const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
-    cwd,
-    encoding: 'utf8',
-  }).trim();
-  const registry = JSON.parse(readFileSync(join(repoRoot, REGISTRY_REL), 'utf8')).surfaces;
-  const requested = resolveRequestedSurfaces(parsed.surfaces, registry);
-  const expectedIds = requested.length > 0 ? requested : registry.map((surface) => surface.id);
-  const snapshotPaths = targetSnapshotPaths(expectedIds, registry.length);
-
-  assertNoUncommittedPaths(
-    repoRoot,
-    ['apps/web/src', REGISTRY_REL, ...(parsed.apply ? snapshotPaths : [])],
-    'uncommitted changes detected',
-  );
-
-  const startedAt = Date.now();
+function dispatchAndWatch(repoRoot, inputs, { keepRef = false } = {}) {
   const headSha = execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: repoRoot,
     encoding: 'utf8',
   }).trim();
   const repo = process.env.CAIRN_REPO ?? 'xiechimon/cairn';
-  const lane = localLane(repoRoot);
-  const ref = baselineRef(lane);
+  const ref = baselineRef(localLane(repoRoot));
   const pollSeconds = Number(process.env.VISUAL_BASELINES_POLL_SECONDS ?? 3);
-  const downloadRoot = mkdtempSync(join(tmpdir(), 'cairn-visual-baselines-'));
-  let pushed = false;
-
+  execFileSync('git', ['push', 'origin', `${headSha}:${ref}`], { cwd: repoRoot, stdio: 'inherit' });
   try {
-    execFileSync('git', ['push', 'origin', `${headSha}:${ref}`], {
-      cwd: repoRoot,
-      stdio: 'inherit',
-    });
-    pushed = true;
-
     runCommand(
       'gh',
       [
@@ -223,20 +211,111 @@ function main(argv) {
         `ref=${ref}`,
         '-f',
         `sha=${headSha}`,
-        '-f',
-        `surfaces=${requested.join(',')}`,
+        ...Object.entries(inputs).flatMap(([key, value]) => ['-f', `${key}=${value}`]),
       ],
       { cwd: repoRoot },
     );
-
     const run = waitForDispatchedRun({ repo, sha: headSha, ref, cwd: repoRoot, pollSeconds });
     console.log(
       `[visual-baselines] watching ${WORKFLOW_FILE} run ${run.id} (${run.html_url ?? ''})`,
     );
-    runCommand('gh', ['run', 'watch', String(run.id), '--exit-status', '--interval', '10'], {
-      cwd: repoRoot,
-      inherit: true,
-    });
+    const watched = spawnSync(
+      'gh',
+      ['run', 'watch', String(run.id), '--exit-status', '--interval', '10'],
+      { cwd: repoRoot, stdio: 'inherit' },
+    );
+    return { run, headSha, passed: watched.status === 0 };
+  } finally {
+    if (!keepRef)
+      spawnSync('git', ['push', 'origin', `:${ref}`], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        stdio: 'pipe',
+      });
+  }
+}
+
+function runSpec(repoRoot, parsed) {
+  const snapshotsRel = `apps/web/${parsed.spec}-snapshots`;
+  assertNoUncommittedPaths(repoRoot, ['apps/web'], 'uncommitted web changes would not be tested');
+  const { run, headSha, passed } = dispatchAndWatch(repoRoot, { spec: parsed.spec });
+  const gitDir = resolve(
+    repoRoot,
+    execFileSync('git', ['rev-parse', '--git-dir'], { cwd: repoRoot, encoding: 'utf8' }).trim(),
+  );
+  const downloadRoot = mkdtempSync(join(tmpdir(), 'cairn-linux-e2e-'));
+  try {
+    spawnSync(
+      'gh',
+      ['run', 'download', String(run.id), '-n', `visual-baselines-${headSha}`, '-D', downloadRoot],
+      { cwd: repoRoot, stdio: 'ignore' },
+    );
+    const pngs = listPngFiles(downloadRoot);
+    if (parsed.apply && pngs.length > 0) {
+      mkdirSync(join(repoRoot, snapshotsRel), { recursive: true });
+      for (const file of pngs) copyFileSync(file.full, join(repoRoot, snapshotsRel, file.name));
+      const changed = execFileSync('git', ['status', '--porcelain=v1', '--', snapshotsRel], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+      }).trim();
+      console.log(
+        changed
+          ? `[visual-baselines] Linux baselines for ${parsed.spec} changed:\n${changed}`
+          : `[visual-baselines] Linux baselines for ${parsed.spec} match the committed ones`,
+      );
+    }
+  } finally {
+    rmSync(downloadRoot, { recursive: true, force: true });
+  }
+  if (passed) {
+    console.log(`[visual-baselines] ${parsed.spec} passed on Linux at ${headSha.slice(0, 9)}`);
+    return 0;
+  }
+  const evidence = join(gitDir, 'cairn-linux-e2e', String(run.id));
+  spawnSync(
+    'gh',
+    ['run', 'download', String(run.id), '-n', `e2e-evidence-${headSha}`, '-D', evidence],
+    { cwd: repoRoot, stdio: 'ignore' },
+  );
+  console.error(
+    `[visual-baselines] ${parsed.spec} failed on Linux at ${headSha.slice(0, 9)}; traces and screenshots: ${evidence}`,
+  );
+  return 1;
+}
+
+function main(argv) {
+  const parsed = parseArgs(argv);
+  if (!parsed.ok) {
+    console.error(parsed.error);
+    return 1;
+  }
+  const cwd = process.cwd();
+  const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+    cwd,
+    encoding: 'utf8',
+  }).trim();
+  if (parsed.spec) return runSpec(repoRoot, parsed);
+  const registry = JSON.parse(readFileSync(join(repoRoot, REGISTRY_REL), 'utf8')).surfaces;
+  const requested = resolveRequestedSurfaces(parsed.surfaces, registry);
+  const expectedIds = requested.length > 0 ? requested : registry.map((surface) => surface.id);
+  const snapshotPaths = targetSnapshotPaths(expectedIds, registry.length);
+
+  assertNoUncommittedPaths(
+    repoRoot,
+    ['apps/web/src', REGISTRY_REL, ...(parsed.apply ? snapshotPaths : [])],
+    'uncommitted changes detected',
+  );
+
+  const startedAt = Date.now();
+  const downloadRoot = mkdtempSync(join(tmpdir(), 'cairn-visual-baselines-'));
+
+  try {
+    const { run, headSha, passed } = dispatchAndWatch(
+      repoRoot,
+      { surfaces: requested.join(',') },
+      { keepRef: parsed.keepRef },
+    );
+    if (!passed) throw new Error(`[visual-baselines] ${WORKFLOW_FILE} run ${run.id} failed`);
 
     runCommand(
       'gh',
@@ -291,13 +370,6 @@ function main(argv) {
     return 0;
   } finally {
     rmSync(downloadRoot, { recursive: true, force: true });
-    if (pushed && !parsed.keepRef) {
-      spawnSync('git', ['push', 'origin', `:${ref}`], {
-        cwd: repoRoot,
-        encoding: 'utf8',
-        stdio: 'pipe',
-      });
-    }
   }
 }
 

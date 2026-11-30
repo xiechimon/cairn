@@ -7,7 +7,7 @@ import { dirname, posix, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import { mergeBase } from '../diff-base.mjs';
-import { hasCode, needsGates, prepushPlan, testsRead } from '../prepush.mjs';
+import { hasCode, needsGates, prepushPlan, selfTests, testsRead } from '../prepush.mjs';
 import { scrubGitEnv } from '../scrub-git-env.mjs';
 import { heavyRunAuthorized } from '../test-admission.mjs';
 
@@ -53,7 +53,7 @@ const SKIPPED = {
   'pnpm lint': 'its own fast-gate step',
   'pnpm typecheck': 'its own fast-gate step',
   'pnpm spec:parse': '13 s in CI',
-  'pnpm prepush --self-test': 'self-tests',
+  'pnpm prepush --self-test': 'self-tests; those that read the change run as their own stage',
   'pnpm prepush --e2e-shard': 'browser tests',
   'pnpm test': 'test suite',
   'pnpm e2e:affected': 'browser tests',
@@ -283,10 +283,6 @@ export function testFilesForStep([command, ...args]) {
   if (command === 'node' && args[0] === '--test') files.push(...args.slice(1));
   else if (command === 'pnpm' && args[0] === 'exec' && args[1] === 'vitest' && args[2] === 'run')
     files.push(...args.slice(3));
-  else if (command === 'pnpm' && args.includes('playwright') && args.includes('test')) {
-    const at = args.indexOf('--reporter=list');
-    if (at >= 0) files.push(...args.slice(at + 1).map((file) => `apps/web/${file}`));
-  }
   return files.filter((file) => TEST_FILE_PATTERN.test(file));
 }
 
@@ -399,7 +395,6 @@ export function ciSchedulingGateSteps(paths) {
 
 const NODE_TEST_FILE = /\.test\.[cm]js$/;
 const PW_SPEC_FILE = /^apps\/web\/e2e\/.+\.spec\.[cm]?[jt]sx?$/;
-const VISUAL_BASELINE_SPEC = 'apps/web/e2e/visual-baseline.spec.ts';
 const TEST_FILE_PATTERN = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
 export function parseFastGateArgs(argv = []) {
@@ -432,12 +427,7 @@ export function parseFastGateArgs(argv = []) {
 
 export function rerunFailedTestSteps(
   files = [],
-  {
-    platform = process.platform,
-    allowPlaywright = true,
-    allowMultiVitest = true,
-    log = console.log,
-  } = {},
+  { allowMultiVitest = true, log = console.log } = {},
 ) {
   const nodeFiles = [];
   const playwrightFiles = [];
@@ -445,17 +435,8 @@ export function rerunFailedTestSteps(
   for (const file of files) {
     if (typeof file !== 'string' || !file) continue;
     if (NODE_TEST_FILE.test(file)) nodeFiles.push(file);
-    else if (PW_SPEC_FILE.test(file)) {
-      if (file === VISUAL_BASELINE_SPEC && platform !== 'linux') {
-        log(
-          `[preflight-fast-gate] skipping ${file} on ${platform} (Linux pixel baselines; run node scripts/ops/render-visual-baselines.mjs instead)`,
-        );
-        continue;
-      }
-      playwrightFiles.push(file);
-    } else if (TEST_FILE_PATTERN.test(file)) {
-      vitestFiles.push(file);
-    }
+    else if (PW_SPEC_FILE.test(file)) playwrightFiles.push(file);
+    else if (TEST_FILE_PATTERN.test(file)) vitestFiles.push(file);
   }
   const steps = [];
   if (nodeFiles.length > 0) steps.push(['node', '--test', ...nodeFiles]);
@@ -463,25 +444,35 @@ export function rerunFailedTestSteps(
     if (allowMultiVitest) steps.push(['pnpm', 'exec', 'vitest', 'run', ...vitestFiles]);
     else for (const file of vitestFiles) steps.push(['pnpm', 'exec', 'vitest', 'run', file]);
   }
-  if (playwrightFiles.length > 0) {
-    if (allowPlaywright) {
-      steps.push([
-        'pnpm',
-        '--filter',
-        '@cairn/web',
-        'exec',
-        'playwright',
-        'test',
-        '--reporter=list',
-        ...playwrightFiles.map((file) => file.slice('apps/web/'.length)),
-      ]);
-    } else {
-      log(
-        `[preflight-fast-gate] skipping ${playwrightFiles.length} previously failed Playwright spec(s) without CAIRN_PREFLIGHT_GATE_WRAPPER or heavy authorization`,
-      );
-    }
-  }
+  for (const file of playwrightFiles)
+    log(
+      `[preflight-fast-gate] web e2e runs only on Linux CI; check ${file} there before pushing with: node scripts/ops/render-visual-baselines.mjs --spec ${file}`,
+    );
   return steps;
+}
+
+export function selfTestsReading(paths, readTest = (file) => readFileSync(file, 'utf8')) {
+  const tooling = paths.filter((path) => !/^(apps|packages)\//.test(path));
+  if (tooling.length === 0) return [];
+  return selfTests.filter((file) => {
+    if (tooling.includes(file) || tooling.includes(file.replace(/\.test\.mjs$/, '.mjs')))
+      return true;
+    let body;
+    try {
+      body = readTest(file);
+    } catch {
+      return false;
+    }
+    return tooling.some((path) => body.includes(path));
+  });
+}
+
+function selfTestSteps(paths, { allowMultiVitest = true, readTest } = {}) {
+  const files = selfTestsReading(paths, readTest);
+  if (files.length === 0) return [];
+  return allowMultiVitest
+    ? [['node', '--test', ...files]]
+    : files.map((file) => ['node', '--test', file]);
 }
 
 export function fastGatePlan(paths, lastFailedTests = [], options = {}) {
@@ -489,6 +480,7 @@ export function fastGatePlan(paths, lastFailedTests = [], options = {}) {
     ...rerunFailedTestSteps(lastFailedTests, options),
     ['pnpm', 'lint'],
     ...ciSchedulingGateSteps(paths),
+    ...selfTestSteps(paths, options),
     ...typecheckPackagesForPaths(paths).map((name) => ['pnpm', '--filter', name, 'typecheck']),
     ['pnpm', 'test:changed'],
   ];
@@ -684,9 +676,8 @@ export async function runFastGate({
   const resolvedFailed =
     !explicitFailed && !authorized && cachedFailed.length > 1 ? [] : cachedFailed;
   const plan = fastGatePlan(listPaths(cwd), resolvedFailed, {
-    platform: process.platform,
-    allowPlaywright: authorized,
     allowMultiVitest: authorized,
+    readTest: (file) => readFileSync(resolve(cwd, file), 'utf8'),
     log,
   });
   const wrapperTokens = parseGateWrapper(wrapper);

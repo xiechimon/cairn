@@ -603,7 +603,7 @@ test('runFastGate fails if the worktree becomes dirty while checks are running',
   assert.match(result.error, /does not exactly match HEAD/);
 });
 
-test('parseFastGateArgs and fastGatePlan partition failed vitest, node:test, and linux-only playwright steps and pass them through wrapper', async () => {
+test('parseFastGateArgs and fastGatePlan rerun failed vitest and node:test files and send failed web e2e to Linux CI', async () => {
   assert.deepEqual(
     parseFastGateArgs([
       '--last-failed',
@@ -628,60 +628,26 @@ test('parseFastGateArgs and fastGatePlan partition failed vitest, node:test, and
     'apps/web/e2e/chief-home-questions.spec.ts',
     'apps/web/e2e/visual-baseline.spec.ts',
   ];
-  const darwinPlan = fastGatePlan(['apps/web/src/App.tsx'], mixed, {
-    platform: 'darwin',
-    allowPlaywright: true,
-  });
-  assert.deepEqual(darwinPlan.slice(4, 7), [
-    ['node', '--test', 'scripts/ops/push-queue.test.mjs'],
-    ['pnpm', 'exec', 'vitest', 'run', 'apps/server/test/d121-owner-controls.test.ts'],
-    [
-      'pnpm',
-      '--filter',
-      '@cairn/web',
-      'exec',
-      'playwright',
-      'test',
-      '--reporter=list',
-      'e2e/chief-home-questions.spec.ts',
-    ],
-  ]);
-
-  const linuxPlan = fastGatePlan(['apps/web/src/App.tsx'], mixed, {
-    platform: 'linux',
-    allowPlaywright: true,
-  });
-  assert.deepEqual(linuxPlan.slice(4, 7), [
-    ['node', '--test', 'scripts/ops/push-queue.test.mjs'],
-    ['pnpm', 'exec', 'vitest', 'run', 'apps/server/test/d121-owner-controls.test.ts'],
-    [
-      'pnpm',
-      '--filter',
-      '@cairn/web',
-      'exec',
-      'playwright',
-      'test',
-      '--reporter=list',
-      'e2e/chief-home-questions.spec.ts',
-      'e2e/visual-baseline.spec.ts',
-    ],
-  ]);
-
-  const noPwPlan = fastGatePlan(['apps/web/src/App.tsx'], mixed, {
-    platform: 'darwin',
-    allowPlaywright: false,
-    allowMultiVitest: false,
-  });
-  assert.deepEqual(noPwPlan.slice(4, 6), [
+  const logged = [];
+  const plan = fastGatePlan(['apps/web/src/App.tsx'], mixed, { log: (line) => logged.push(line) });
+  assert.deepEqual(plan.slice(4, 6), [
     ['node', '--test', 'scripts/ops/push-queue.test.mjs'],
     ['pnpm', 'exec', 'vitest', 'run', 'apps/server/test/d121-owner-controls.test.ts'],
   ]);
-  assert.ok(!noPwPlan.some((step) => step.includes('playwright')));
+  assert.ok(!plan.some((step) => step.includes('playwright')));
+  for (const spec of [
+    'apps/web/e2e/chief-home-questions.spec.ts',
+    'apps/web/e2e/visual-baseline.spec.ts',
+  ])
+    assert.ok(
+      logged.some((line) => line.includes(`render-visual-baselines.mjs --spec ${spec}`)),
+      spec,
+    );
 
   const splitVitestPlan = fastGatePlan(
     ['apps/web/src/App.tsx'],
     ['apps/web/test/a.test.ts', 'apps/web/test/b.test.ts'],
-    { platform: 'darwin', allowPlaywright: false, allowMultiVitest: false },
+    { allowMultiVitest: false },
   );
   assert.deepEqual(splitVitestPlan.slice(4, 6), [
     ['pnpm', 'exec', 'vitest', 'run', 'apps/web/test/a.test.ts'],
@@ -710,7 +676,7 @@ test('parseFastGateArgs and fastGatePlan partition failed vitest, node:test, and
     assert.equal(wrapped.ok, true);
     const shCmd = calls[0].at(-1);
     assert.match(shCmd, /pnpm exec vitest run apps\/server\/test\/a\.test\.ts/);
-    assert.match(shCmd, /playwright test --reporter=list e2e\/b\.spec\.ts/);
+    assert.doesNotMatch(shCmd, /playwright/);
   } finally {
     releaseTestTempDir(root);
   }
@@ -784,4 +750,19 @@ test('preflight judges against the main that exists now, not the one fetched at 
   } finally {
     releaseTestTempDir(root);
   }
+});
+
+test('a workflow or script change runs the CI self-tests that read it before pushing', () => {
+  const selfTestStep = (plan) =>
+    plan.find(
+      (step) =>
+        step[0] === 'node' && step[1] === '--test' && step.includes('scripts/prepush.test.mjs'),
+    );
+  const renamed = fastGatePlan(['.github/workflows/ci.yml'], []);
+  assert.ok(selfTestStep(renamed), JSON.stringify(renamed));
+  assert.ok(!renamed.flat().includes('scripts/eval-results-pages.test.mjs'));
+  assert.ok(selfTestStep(fastGatePlan(['scripts/prepush.mjs'], [])));
+  assert.equal(selfTestStep(fastGatePlan(['apps/web/src/App.tsx'], [])), undefined);
+  const serial = fastGatePlan(['.github/workflows/ci.yml'], [], { allowMultiVitest: false });
+  assert.ok(serial.some((step) => step.join(' ') === 'node --test scripts/prepush.test.mjs'));
 });
