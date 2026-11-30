@@ -233,7 +233,6 @@ export function resolveConflictRetestEvidence({
   checkRunsOf,
   drift,
   runSteps,
-  record,
   log = console.log,
 }) {
   for (const sha of candidateShas) {
@@ -252,10 +251,21 @@ export function resolveConflictRetestEvidence({
       log('[push-queue] those tests failed; falling back to a full preflight');
       return { ok: false };
     }
-    record(sha);
     return { ok: true, sha, mode: 'conflict-retest', drift: confined.drift };
   }
   return { ok: false };
+}
+
+export function retestRef(sha) {
+  return `refs/heads/conflict-retest/${sha}`;
+}
+
+export function publishConflictRetest({ repo, pushedSha, testedSha, run }) {
+  if (
+    run('git', ['push', '--no-follow-tags', 'origin', `${pushedSha}:${retestRef(pushedSha)}`]) !== 0
+  )
+    return false;
+  return run('gh', retestStatusArgs(repo, pushedSha, testedSha)) === 0;
 }
 
 export const RED_CONCLUSIONS = ['failure', 'timed_out', 'cancelled'];
@@ -409,9 +419,6 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
           console.log(`[push-queue] ${[command, ...args].join(' ')}`);
           return spawnSync(command, args, { stdio: 'inherit' }).status === 0;
         }),
-      record: (testedSha) => {
-        execFileSync('gh', retestStatusArgs(repo, headSha, testedSha), { stdio: 'ignore' });
-      },
     });
   };
 
@@ -559,6 +566,17 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const initialMainSha = refreshed.mainSha;
   const already = refreshed.entries.find((item) => item.sha === pushedSha);
   const enqueueRef = already?.ref ?? `${ENQUEUE_PREFIX}${makeEnqueueId(pushedSha)}`;
+  const runQuiet = (command, args) => spawnSync(command, args, { stdio: 'inherit' }).status;
+  if (
+    !already &&
+    rebaseEvidence.mode === 'conflict-retest' &&
+    !publishConflictRetest({ repo, pushedSha, testedSha: rebaseEvidence.sha, run: runQuiet })
+  ) {
+    console.error(
+      `[push-queue] not pushed: could not record the conflict retest of ${pushedSha.slice(0, 9)} on GitHub; run it again.`,
+    );
+    process.exit(1);
+  }
   if (!already) {
     const pushEnq = spawnSync(
       'git',
@@ -570,6 +588,8 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       process.exit(pushEnq.status ?? 1);
     }
   }
+  if (rebaseEvidence.mode === 'conflict-retest')
+    runQuiet('git', ['push', '--quiet', 'origin', '--delete', retestRef(pushedSha)]);
   console.log(
     `[push-queue] enqueued ${pushedSha.slice(0, 9)} -> ${enqueueRef} (queue depth ${already ? refreshed.entries.length : refreshed.entries.length + 1})`,
   );

@@ -46,6 +46,7 @@ import {
   missingGreenContexts,
   pollWaitStep,
   preflightEvidence,
+  publishConflictRetest,
   resolveConflictRetestEvidence,
   resolveRebaseOnlyEvidence,
   retestSteps,
@@ -916,7 +917,6 @@ test('a conflict resolved in files main also changed runs only their tests, then
     conclusion: 'success',
   }));
   const ran = [];
-  const recorded = [];
   const base = {
     pushedSha: 'resolved',
     candidateShas: ['red', 'tested'],
@@ -927,7 +927,6 @@ test('a conflict resolved in files main also changed runs only their tests, then
       ran.push(files);
       return true;
     },
-    record: (sha) => recorded.push(sha),
     log: () => {},
   };
   assert.deepEqual(resolveConflictRetestEvidence(base), {
@@ -937,9 +936,7 @@ test('a conflict resolved in files main also changed runs only their tests, then
     drift: ['scripts/doc-retired-terms.json'],
   });
   assert.deepEqual(ran, [['scripts/doc-retired-terms.json']]);
-  assert.deepEqual(recorded, ['tested']);
 
-  recorded.length = 0;
   assert.deepEqual(resolveConflictRetestEvidence({ ...base, runSteps: () => false }), {
     ok: false,
   });
@@ -950,7 +947,39 @@ test('a conflict resolved in files main also changed runs only their tests, then
     }),
     { ok: false },
   );
-  assert.deepEqual(recorded, []);
+});
+
+test('the retest status is posted only after GitHub has the rebased commit', () => {
+  const calls = [];
+  const run = (command, args) => {
+    calls.push([command, args.join(' ')]);
+    return 0;
+  };
+  assert.equal(
+    publishConflictRetest({ repo: 'o/r', pushedSha: 'abc', testedSha: 'def', run }),
+    true,
+  );
+  assert.deepEqual(
+    calls.map(([command]) => command),
+    ['git', 'gh'],
+  );
+  assert.match(calls[0][1], /abc:refs\/heads\/conflict-retest\/abc/);
+  assert.match(calls[1][1], /statuses\/abc .*description=tested def/);
+
+  calls.length = 0;
+  assert.equal(
+    publishConflictRetest({
+      repo: 'o/r',
+      pushedSha: 'abc',
+      testedSha: 'def',
+      run: (c, a) => (run(c, a), 1),
+    }),
+    false,
+  );
+  assert.deepEqual(
+    calls.map(([command]) => command),
+    ['git'],
+  );
 });
 
 test('the conflict retest runs the tests named after each drifted file', () => {
