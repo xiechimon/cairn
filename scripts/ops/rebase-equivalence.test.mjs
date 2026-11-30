@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
-import { isCleanRebaseOf, rebaseOwnerLane } from './rebase-equivalence.mjs';
+import { isCleanRebaseOf, ownerOf, rebaseOwnerLane } from './rebase-equivalence.mjs';
 
 const ENV = {
   GIT_AUTHOR_NAME: 'xiechimon',
@@ -126,4 +126,26 @@ test('rebaseOwnerLane returns lane only for Lane trailers, never Amp-Thread-ID o
     null,
   );
   assert.equal(rebaseOwnerLane('feat(ci): plain commit\n'), null);
+});
+
+test('ownerOf reads the last owner trailer: an Amp thread as URL or bare id, or a lane', () => {
+  assert.equal(ownerOf('subject\n\nbody\n'), null);
+  assert.deepEqual(
+    ownerOf(
+      's\n\nAmp-Thread-ID: https://ampcode.com/threads/T-01a1f406-0526-758a-9293-f3cf47c2e3e8\n',
+    ),
+    {
+      key: 'amp:T-01a1f406-0526-758a-9293-f3cf47c2e3e8',
+      label: 'https://ampcode.com/threads/T-01a1f406-0526-758a-9293-f3cf47c2e3e8',
+    },
+  );
+  assert.equal(
+    ownerOf('s\n\nAmp-Thread-ID: T-aaaa-1\nAmp-Thread-ID: T-bbbb-2\n').key,
+    'amp:T-bbbb-2',
+  );
+  assert.deepEqual(ownerOf('s\n\nLane: macbook/ecstatic-brahmagupta\n'), {
+    key: 'lane:macbook/ecstatic-brahmagupta',
+    label: 'lane macbook/ecstatic-brahmagupta',
+  });
+  assert.equal(ownerOf('subject that mentions Lane: x\n\n  Lane: indented is not a trailer'), null);
 });

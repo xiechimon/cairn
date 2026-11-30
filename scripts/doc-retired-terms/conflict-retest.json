@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bconflict-retest\\b",
+  "canary": "admitted through conflict-retest",
+  "reason": "a conflict resolution always reruns preflight; the drifted-file retest path is retired",
+  "baseline": {}
+}

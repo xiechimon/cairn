@@ -40,7 +40,7 @@ test('scrubGateEnv drops every gate base SHA, the force-full switch and the Acti
     ENGLISH_ONLY_BASE_SHA: 'b',
     PREPUSH_BASE_SHA: 'c',
     PREPUSH_FORCE_FULL: 'true',
-    GITHUB_REF: 'refs/heads/queue/main',
+    GITHUB_REF: 'refs/heads/preflight/host/lane',
     GITHUB_EVENT_NAME: 'push',
     GIT_DIR: 'g',
   };
@@ -214,7 +214,7 @@ test('CI classifies before heavy work and skips it only for a classified reason'
   assert.match(readFileSync('.github/workflows/ci.yml', 'utf8'), /^jobs:$/m);
   assert.ok(
     readFileSync('.github/workflows/ci.yml', 'utf8').includes(
-      "on:\n  push:\n    branches: [main, 'queue/**', 'preflight/**']\n  pull_request:\n",
+      "on:\n  push:\n    branches: [main, 'preflight/**']\n  pull_request:\n",
     ),
   );
   assert.match(changes, /has-code: \$\{\{ steps.classify.outputs.has-code \}\}/);
@@ -237,15 +237,11 @@ test('CI classifies before heavy work and skips it only for a classified reason'
   for (const name of ['vitest-light', 'pack-smoke']) {
     const job = jobs.get(name);
     assert.match(job ?? '', /^ {4}needs: changes$/m, name);
-    assert.match(
-      job,
-      /^ {4}if: needs\.changes\.outputs\.has-code != 'false' && needs\.changes\.outputs\.reused-sha != 'true'$/m,
-      name,
-    );
+    assert.match(job, /^ {4}if: needs\.changes\.outputs\.has-code != 'false'$/m, name);
   }
   assert.match(
     jobs.get('vitest-integration') ?? '',
-    /^ {4}if: needs\.changes\.outputs\.has-code != 'false' && needs\.changes\.outputs\.needs-integration != 'false' && needs\.changes\.outputs\.reused-sha != 'true'$/m,
+    /^ {4}if: needs\.changes\.outputs\.has-code != 'false' && needs\.changes\.outputs\.needs-integration != 'false'$/m,
   );
   for (const name of sidecarJobs) {
     const job = jobs.get(name);
@@ -277,7 +273,7 @@ test('CI classifies before heavy work and skips it only for a classified reason'
   assert.ok(!check.includes('playwright install'));
   const core = jobs.get('check-core');
   assert.match(core ?? '', /^ {4}needs: changes$/m);
-  assert.match(core ?? '', /^ {4}if: needs\.changes\.outputs\.reused-sha != 'true'$/m);
+  assert.doesNotMatch(core ?? '', /^ {4}if:/m);
   const verify = core
     .split(/\n(?= {6}- )/)
     .find((step) => step.includes('name: verify-cairn CLI self-test'));
@@ -382,8 +378,6 @@ test('required aggregates only accept skipped work its classification excused', 
             if (expression === 'needs.changes.outputs.needs-integration') return needsIntegration;
             if (expression === 'needs.changes.outputs.eval-needed') return vars.evalNeeded;
             if (expression === 'needs.changes.outputs.gates-needed') return gatesNeeded;
-            if (expression === 'needs.changes.outputs.reused-sha') return 'false';
-            if (expression === 'needs.changes.outputs.reused-run-id') return '';
             if (expression === 'github.event_name') return 'push';
             if (expression === 'vars.EVAL_ENABLED') return vars.evalEnabled;
             const match = /^needs\.([\w-]+)\.result$/.exec(expression);
@@ -393,7 +387,7 @@ test('required aggregates only accept skipped work its classification excused', 
           });
           const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', shell], {
             encoding: 'utf8',
-            env: { ...process.env, GITHUB_REF: 'refs/heads/queue/main' },
+            env: { ...process.env, GITHUB_REF: 'refs/heads/preflight/host/lane' },
           });
           assert.equal(
             result.status === 0,
@@ -1098,7 +1092,7 @@ test('fetch failure falls back to the local origin/main and prints a stale notic
   }
 });
 
-test('a dead configured base falls back to origin/main only under a queue ref', () => {
+test('a dead configured base falls back to origin/main only under a force-pushed preflight ref', () => {
   const directory = makeTestTempDir('cairn-prepush-queue-');
   const work = join(directory, 'work');
   try {
@@ -1116,7 +1110,7 @@ test('a dead configured base falls back to origin/main only under a queue ref', 
     const queued = spawnSync(process.execPath, ['scripts/prepush.mjs', '--ci'], {
       cwd: work,
       encoding: 'utf8',
-      env: prepushEnv({ PREPUSH_BASE_SHA: dead, GITHUB_REF: 'refs/heads/queue/main' }),
+      env: prepushEnv({ PREPUSH_BASE_SHA: dead, GITHUB_REF: 'refs/heads/preflight/host/lane' }),
     });
     assert.equal(queued.status, 0, `${queued.stdout}\n${queued.stderr}`);
     assert.match(queued.stdout, /PASS \(8 checks\)/);

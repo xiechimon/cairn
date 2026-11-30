@@ -114,7 +114,7 @@ Cairn does not settle a separate set of review and verification verdicts to merg
 
 ### P4 · Autonomous merge (policy + executor + brakes)
 
-For changes to Cairn itself, follow [the tested-SHA landing process](../design/tested-sha-landing.md). It uses the preflight checks and the speculative queue, not PR review verdicts.
+For changes to Cairn itself, follow [the tested-SHA landing process](../design/tested-sha-landing.md). It uses the preflight checks, direct landing on `main` and the `main-guard` revert, not PR review verdicts.
 
 ### P5 · Autonomous intake + internalizing the repo rules
 

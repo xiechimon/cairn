@@ -4,7 +4,7 @@ run-name: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/
 # Third-party actions are pinned to full commit SHAs (#1076); the trailing version is Dependabot's anchor.
 on:
   push:
-    branches: [main, 'queue/**', 'preflight/**']
+    branches: [main, 'preflight/**']
   pull_request:
 
 permissions:
@@ -36,8 +36,6 @@ jobs:
       base-sha: ${{ steps.classify.outputs.base-sha }}
       desktop-smoke: ${{ steps.classify.outputs.desktop-smoke }}
       e2e-tier: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft) && 'none' || steps.classify.outputs.e2e-tier }}
-      reused-sha: ${{ steps.reuse.outputs.reused-sha }}
-      reused-run-id: ${{ steps.reuse.outputs.reused-run-id }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -61,7 +59,7 @@ jobs:
           e2e_tier=full
           base_ref=""
           case "$GITHUB_REF" in
-            refs/heads/queue/* | refs/heads/preflight/*)
+            refs/heads/preflight/*)
               base_ref=$(git merge-base origin/main HEAD 2>/dev/null || true)
               ;;
             *)
@@ -84,6 +82,11 @@ jobs:
             if ! printf '%s\n' "$changed" | grep -qE '^(apps/desktop/|scripts/(smoke/|desktop-smoke)|\.github/workflows/ci\.yml$|pnpm-lock\.yaml$)'; then
               desktop_smoke=false
             fi
+            case "$GITHUB_REF" in
+              refs/heads/preflight/*)
+                git log -1 --format='%(trailers:key=Desktop-Smoke,valueonly)' HEAD | grep -qx run || desktop_smoke=false
+                ;;
+            esac
             has_code=$(PREPUSH_BASE_SHA="$base_ref" node scripts/prepush.mjs --has-code) || has_code=true
             has_sidecar=$(PREPUSH_BASE_SHA="$base_ref" node scripts/prepush.mjs --has-sidecar) || has_sidecar=true
             gates_needed=$(PREPUSH_BASE_SHA="$base_ref" node scripts/prepush.mjs --needs-gates) || gates_needed=true
@@ -107,13 +110,6 @@ jobs:
           echo "desktop-smoke=$desktop_smoke" >> "$GITHUB_OUTPUT"
           echo "e2e-tier=$e2e_tier" >> "$GITHUB_OUTPUT"
 
-      - name: Reuse verified CI
-        id: reuse
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HAS_SIDECAR: ${{ steps.classify.outputs.has-sidecar }}
-          EVAL_REQUIRED: ${{ steps.classify.outputs.eval-needed == 'true' && vars.EVAL_ENABLED == 'true' && 'true' || 'false' }}
-        run: node scripts/ops/ci-reuse-verified.mjs >> "$GITHUB_OUTPUT"
 
   # #762: branch protection treats skipped jobs as success; always() ensures aggregates report failures.
   check:
@@ -124,17 +120,11 @@ jobs:
       - name: Aggregate check parts
         run: |
           [ "${{ needs.changes.result }}" = "success" ]
-          if [ "${{ needs.changes.outputs.reused-sha }}" = "true" ]; then
-            [ "$GITHUB_REF" = "refs/heads/main" ] || [ "${GITHUB_REF#refs/heads/queue/try/}" != "$GITHUB_REF" ]
-            [ "${{ github.event_name }}" = "push" ]
-            [ -n "${{ needs.changes.outputs.reused-run-id }}" ]
-            exit 0
-          fi
           ev_result="${{ needs.eval.result }}"
           if [ "$ev_result" != "success" ]; then
             if [ "$ev_result" = "skipped" ]; then
               case "$GITHUB_REF" in
-                refs/heads/queue/* | refs/heads/preflight/*)
+                refs/heads/preflight/*)
                   if [ "${{ needs.changes.outputs.eval-needed }}" = "true" ] && \
                      [ "${{ vars.EVAL_ENABLED }}" = "true" ]; then
                     exit 1
@@ -171,7 +161,6 @@ jobs:
 
   check-core:
     needs: changes
-    if: needs.changes.outputs.reused-sha != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -256,7 +245,7 @@ jobs:
 
   vitest-light:
     needs: changes
-    if: needs.changes.outputs.has-code != 'false' && needs.changes.outputs.reused-sha != 'true'
+    if: needs.changes.outputs.has-code != 'false'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -296,7 +285,7 @@ jobs:
 
   vitest-integration:
     needs: changes
-    if: needs.changes.outputs.has-code != 'false' && needs.changes.outputs.needs-integration != 'false' && needs.changes.outputs.reused-sha != 'true'
+    if: needs.changes.outputs.has-code != 'false' && needs.changes.outputs.needs-integration != 'false'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -343,7 +332,7 @@ jobs:
 
   e2e:
     needs: changes
-    if: needs.changes.outputs.e2e-tier == 'full' && needs.changes.outputs.has-code != 'false' && needs.changes.outputs.reused-sha != 'true'
+    if: needs.changes.outputs.e2e-tier == 'full' && needs.changes.outputs.has-code != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -396,7 +385,7 @@ jobs:
 
   e2e-affected:
     needs: changes
-    if: needs.changes.outputs.e2e-tier == 'affected' && needs.changes.outputs.has-code != 'false' && needs.changes.outputs.reused-sha != 'true'
+    if: needs.changes.outputs.e2e-tier == 'affected' && needs.changes.outputs.has-code != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -457,7 +446,7 @@ jobs:
 
   journeys:
     needs: changes
-    if: needs.changes.outputs.has-code != 'false' && needs.changes.outputs.reused-sha != 'true'
+    if: needs.changes.outputs.has-code != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -494,7 +483,7 @@ jobs:
 
   desktop-smoke:
     needs: changes
-    if: needs.changes.outputs.desktop-smoke != 'false' && needs.changes.outputs.reused-sha != 'true'
+    if: needs.changes.outputs.desktop-smoke != 'false'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -539,11 +528,6 @@ jobs:
       - name: Aggregate the e2e tier
         run: |
           [ "${{ needs.changes.result }}" = "success" ]
-          if [ "${{ needs.changes.outputs.reused-sha }}" = "true" ]; then
-            if [ "$GITHUB_REF" = "refs/heads/main" ] || [ "${GITHUB_REF#refs/heads/queue/try/}" != "$GITHUB_REF" ]; then
-              exit 0
-            fi
-          fi
           case "${{ needs.journeys.result }}/${{ needs.changes.outputs.has-code }}" in
             success/* | skipped/false) ;;
             *) exit 1 ;;
@@ -630,7 +614,7 @@ jobs:
 
   pack-smoke:
     needs: changes
-    if: needs.changes.outputs.has-code != 'false' && needs.changes.outputs.reused-sha != 'true'
+    if: needs.changes.outputs.has-code != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -651,7 +635,7 @@ jobs:
   gates:
     timeout-minutes: 10
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.gates-needed != 'false' && needs.changes.outputs.reused-sha != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.gates-needed != 'false' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -707,9 +691,9 @@ jobs:
         if: ${{ !cancelled() && needs.changes.outputs.ops-selftests == 'true' }}
         run: node scripts/ops/ci-failed-only.mjs node-test --key gates-dispatch -- node --test scripts/dispatch-agent.test.mjs scripts/dispatch-dedupe.test.mjs
 
-      - name: Workflow concurrency, scalars and queue promotion
+      - name: Workflow concurrency, scalars and direct landing
         if: ${{ !cancelled() && needs.changes.outputs.ops-selftests == 'true' }}
-        run: node scripts/ops/ci-failed-only.mjs node-test --key gates-workflows -- node --test scripts/workflow-concurrency.test.mjs scripts/workflow-scalars.test.mjs scripts/ops/speculative-queue.test.mjs scripts/ops/promote-queue.test.mjs scripts/ops/push-queue.test.mjs scripts/ops/ci-reuse-verified.test.mjs scripts/ops/ci-failed-only.test.mjs scripts/ops/ci-capacity-gate.test.mjs scripts/ops/merge-queue-invariants.test.mjs scripts/ops/release-gate.test.mjs scripts/ops/release-plan.test.mjs scripts/ops/rebase-equivalence.test.mjs scripts/ops/preflight-rework.test.mjs scripts/desktop-release.test.mjs
+        run: node scripts/ops/ci-failed-only.mjs node-test --key gates-workflows -- node --test scripts/workflow-concurrency.test.mjs scripts/workflow-scalars.test.mjs scripts/ops/push-queue.test.mjs scripts/ops/main-guard.test.mjs scripts/ops/ci-failed-only.test.mjs scripts/ops/ci-capacity-gate.test.mjs scripts/ops/merge-queue-invariants.test.mjs scripts/ops/release-gate.test.mjs scripts/ops/release-plan.test.mjs scripts/ops/rebase-equivalence.test.mjs scripts/ops/preflight-rework.test.mjs scripts/desktop-release.test.mjs
 
       - name: Commit identity allowlist and hooks (#2289)
         if: ${{ !cancelled() && needs.changes.outputs.ops-selftests == 'true' }}
@@ -802,7 +786,7 @@ jobs:
     if: >-
       needs.changes.outputs.eval-needed == 'true' &&
       vars.EVAL_ENABLED == 'true' &&
-      (startsWith(github.ref, 'refs/heads/queue/') || startsWith(github.ref, 'refs/heads/preflight/'))
+      startsWith(github.ref, 'refs/heads/preflight/')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:

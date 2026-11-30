@@ -2,7 +2,7 @@ name: agent-sdk-bump
 
 # Keeps the bundled agent SDKs on their latest release, so the Claude Code CLI
 # Cairn ships never falls behind the models it offers. A bump lands only through
-# the normal path: preflight ci on the bump commit, then push-queue and promote.
+# the normal path: preflight ci on the bump commit, then push-queue lands it on main.
 on:
   schedule:
     - cron: '0 3 * * *'
@@ -60,7 +60,7 @@ jobs:
           node scripts/ops/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"
           echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
 
-      - name: Preflight ci, then queue the bump for promotion
+      - name: Preflight ci, then land the bump on main
         if: steps.bump.outputs.bumped != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}

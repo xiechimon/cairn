@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bpromote\\.yml\\b|\\bpromote-queue\\b|`promote` workflow",
+  "canary": "dispatches promote.yml",
+  "reason": "the promote workflow is retired; push-queue.mjs lands on main directly",
+  "baseline": {}
+}

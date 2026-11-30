@@ -36,20 +36,15 @@ import {
   withPreflightAdmission,
 } from './preflight.mjs';
 import {
-  classifyWaitStatus,
-  commitCommentsApiArgs,
   failedGreenContexts,
   fetchCheckRuns,
+  isCheckLagRefusal,
   isTransientGitNetworkError,
   laneName,
   machineLaneId,
   missingGreenContexts,
-  pollWaitStep,
-  preflightEvidence,
-  publishConflictRetest,
-  resolveConflictRetestEvidence,
+  pushToMain,
   resolveRebaseOnlyEvidence,
-  retestSteps,
   stampCommand,
   unownedCommits,
 } from './push-queue.mjs';
@@ -88,7 +83,7 @@ test('a machine keeps one lane id, two machines differ, and a damaged id is refu
   }
 });
 
-test('the pre-flight gate needs the three green-main contexts on a tree-identical sha', () => {
+test('the landing gate needs the three green-main contexts', () => {
   const run = (name, conclusion) => ({ name, conclusion });
   assert.deepEqual(missingGreenContexts([]), ['check', 'pack-smoke', 'e2e-gate']);
   assert.deepEqual(missingGreenContexts([run('check', 'success'), run('pack-smoke', 'success')]), [
@@ -110,56 +105,6 @@ test('the pre-flight gate needs the three green-main contexts on a tree-identica
       run('e2e-gate', 'skipped'),
     ]).length,
     0,
-  );
-  const checkRunsOf = () => [
-    run('check', 'success'),
-    run('pack-smoke', 'success'),
-    run('e2e-gate', 'success'),
-  ];
-  assert.deepEqual(
-    preflightEvidence({
-      shas: ['aaa', 'bbb'],
-      pushedTree: 'T',
-      treeOf: (sha) => (sha === 'bbb' ? 'T' : 'other'),
-      checkRunsOf,
-    }),
-    { ok: true, sha: 'bbb' },
-  );
-  assert.deepEqual(
-    preflightEvidence({
-      shas: ['aaa'],
-      pushedTree: 'T',
-      treeOf: () => 'other',
-      checkRunsOf,
-    }),
-    { ok: false },
-  );
-  assert.deepEqual(
-    preflightEvidence({
-      shas: ['local-stamp', 'preflighted'],
-      pushedTree: 'T',
-      treeOf: () => 'T',
-      checkRunsOf: (sha) => (sha === 'local-stamp' ? null : checkRunsOf(sha)),
-    }),
-    { ok: true, sha: 'preflighted' },
-  );
-  assert.deepEqual(
-    preflightEvidence({
-      shas: ['local-stamp'],
-      pushedTree: 'T',
-      treeOf: () => 'T',
-      checkRunsOf: () => null,
-    }),
-    { ok: false },
-  );
-  assert.deepEqual(
-    preflightEvidence({
-      shas: ['aaa'],
-      pushedTree: 'T',
-      treeOf: () => 'T',
-      checkRunsOf: () => [run('check', 'success')],
-    }),
-    { ok: false },
   );
 });
 
@@ -339,20 +284,8 @@ if (during === 'gate' && args.some((a) => a.includes('status=queued'))) {
   console.error('asked for a CI slot for a HEAD that had already moved');
 }
 let checkRuns = [];
-if (process.env.STUB_QUEUE && checkRunsSha && git('ls-remote', 'origin', 'refs/heads/preflight/*').startsWith(checkRunsSha)) {
-  if (git('log', '-1', '--format=%s', checkRunsSha) === 'reworded after arming') {
-    checkRuns = ['check', 'pack-smoke', 'e2e-gate'].map((name) => ({ name, conclusion: 'success' }));
-  } else if (git('log', '-1', '--format=%s') !== 'reworded after arming') {
-    git('commit', '-q', '--allow-empty', '-m', 'reworded after arming');
-  }
-}
-if (process.env.STUB_QUEUE && args.some((a) => a.includes('head_sha='))) {
-  if (git('log', '-1', '--format=%s') === 'during push') {
-    git('commit', '-q', '--allow-empty', '-m', 'moved during child preflight');
-  }
-}
-if (process.env.STUB_QUEUE && args.some((a) => a.endsWith('/dispatches'))) {
-  git('push', '-q', '--no-follow-tags', 'origin', 'HEAD:refs/heads/main');
+if (process.env.STUB_QUEUE && checkRunsSha && checkRunsSha === git('rev-parse', 'HEAD') && git('ls-remote', 'origin', 'refs/heads/preflight/*').startsWith(checkRunsSha)) {
+  checkRuns = ['check', 'pack-smoke', 'e2e-gate'].map((name) => ({ name, conclusion: 'success' }));
 }
 console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workflow_runs: [{ id: 1, name: 'ci', path: '.github/workflows/ci.yml', head_sha: sha, head_branch: branch, html_url: 'https://example/run/1', status: 'completed', conclusion: 'success' }] }));
 `,
@@ -408,6 +341,8 @@ console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workfl
     assert.equal(remoteSha, headSha);
 
     git(work, ['commit', '--allow-empty', '-m', 'unowned change after preflight']);
+    const remoteMain = () => git(work, ['ls-remote', 'origin', 'refs/heads/main']).split(/\s+/)[0];
+    const mainBefore = remoteMain();
     const queued = spawnSync(
       process.execPath,
       [join(dirname(fileURLToPath(import.meta.url)), 'push-queue.mjs')],
@@ -423,7 +358,7 @@ console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workfl
       git(work, ['log', '-1', '--format=%B', 'HEAD']),
       new RegExp(`^Lane: ${lane}$`, 'm'),
     );
-    assert.equal(git(work, ['ls-remote', 'origin', 'refs/heads/enqueue/*']), '');
+    assert.equal(remoteMain(), mainBefore);
 
     const remotePreflight = () =>
       git(work, ['ls-remote', 'origin', preflightRef(lane)]).split(/\s+/)[0];
@@ -479,13 +414,11 @@ console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workfl
         }),
       },
     );
-    const reworded = git(work, ['rev-parse', 'HEAD']);
+    const landed = git(work, ['rev-parse', 'HEAD']);
     assert.equal(waited.status, 0, `${waited.stdout}${waited.stderr}`);
-    assert.equal(git(work, ['log', '-1', '--format=%s', reworded]), 'reworded after arming');
-    assert.match(
-      git(work, ['ls-remote', 'origin', 'refs/heads/enqueue/*']),
-      new RegExp(`^${reworded}\\s`),
-    );
+    assert.equal(git(work, ['log', '-1', '--format=%s', landed]), 'during push');
+    assert.equal(remotePreflight(), landed);
+    assert.equal(remoteMain(), landed);
     assert.equal(git(work, ['ls-remote', '--tags', 'origin']), '');
 
     const beforeRevert = remotePreflight();
@@ -500,96 +433,7 @@ console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workfl
   }
 });
 
-test('stamp-then-preflight produces exact-SHA evidence for train admission', () => {
-  const stampedSha = 'c'.repeat(40);
-  const tree = 't'.repeat(40);
-  const evidence = preflightEvidence({
-    shas: [stampedSha],
-    pushedTree: tree,
-    treeOf: () => tree,
-    checkRunsOf: (sha) =>
-      sha === stampedSha
-        ? [
-            { name: 'check', conclusion: 'success' },
-            { name: 'pack-smoke', conclusion: 'success' },
-            { name: 'e2e-gate', conclusion: 'success' },
-          ]
-        : null,
-  });
-  assert.deepEqual(evidence, { ok: true, sha: stampedSha });
-});
-
-test('classifyWaitStatus distinguishes landed (including rebased cherry), queued, and ejected', () => {
-  assert.deepEqual(
-    classifyWaitStatus({ stillQueued: false, onMain: true, cherryHasUnapplied: false }),
-    {
-      state: 'landed',
-    },
-  );
-  assert.deepEqual(
-    classifyWaitStatus({ stillQueued: false, onMain: false, cherryHasUnapplied: false }),
-    {
-      state: 'landed',
-    },
-  );
-  assert.deepEqual(
-    classifyWaitStatus({ stillQueued: true, onMain: false, cherryHasUnapplied: true }),
-    {
-      state: 'queued',
-    },
-  );
-  assert.deepEqual(
-    classifyWaitStatus({ stillQueued: false, onMain: false, cherryHasUnapplied: true }),
-    {
-      state: 'ejected',
-    },
-  );
-  assert.deepEqual(
-    classifyWaitStatus({
-      stillQueued: false,
-      onMain: false,
-      cherryHasUnapplied: true,
-      ejectedByComment: false,
-      matchedOnMainBySignature: false,
-    }),
-    {
-      state: 'ejected',
-    },
-  );
-  assert.deepEqual(
-    classifyWaitStatus({
-      stillQueued: false,
-      onMain: false,
-      cherryHasUnapplied: true,
-      ejectedByComment: false,
-      matchedOnMainBySignature: true,
-    }),
-    {
-      state: 'landed',
-    },
-  );
-  assert.deepEqual(
-    classifyWaitStatus({
-      stillQueued: false,
-      onMain: false,
-      cherryHasUnapplied: true,
-      ejectedByComment: true,
-      matchedOnMainBySignature: true,
-    }),
-    {
-      state: 'ejected',
-    },
-  );
-});
-
-test('commitCommentsApiArgs includes gh api subcommand so --wait reads ejection comments', () => {
-  assert.deepEqual(commitCommentsApiArgs('xiechimon/cairn', X), [
-    'api',
-    `repos/xiechimon/cairn/commits/${X}/comments?per_page=20`,
-  ]);
-});
-
-test('isTransientGitNetworkError and pollWaitStep retry transient TLS or network failures instead of aborting --wait', () => {
+test('isTransientGitNetworkError recognises transient TLS, network and shared-ref races', () => {
   assert.equal(
     isTransientGitNetworkError(
       new Error(
@@ -607,34 +451,18 @@ test('isTransientGitNetworkError and pollWaitStep retry transient TLS or network
   });
   assert.equal(isTransientGitNetworkError(truncatedListing), true);
 
-  const transient = pollWaitStep({
-    fetchMain: () => {
-      throw new Error(
-        "fatal: unable to access 'https://github.com/xiechimon/cairn.git/': LibreSSL SSL_connect: SSL_ERROR_SYSCALL",
-      );
-    },
-    listQueue: () => ({ entries: [], mainSha: null }),
-    isOnMain: () => false,
-    hasUnappliedCherry: () => true,
-    readRemovalNote: () => null,
-    sleep: () => {},
-  });
-  assert.equal(transient.state, 'retry');
-  assert.match(transient.reason, /SSL_ERROR_SYSCALL/);
-
-  assert.throws(() =>
-    pollWaitStep({
-      fetchMain: () => {
-        throw new Error('fatal: repository is corrupt');
-      },
-      listQueue: () => ({ entries: [], mainSha: null }),
-      isOnMain: () => false,
-      hasUnappliedCherry: () => true,
-      readRemovalNote: () => null,
-      sleep: () => {},
-      initialMainSha: X,
-    }),
-  );
+  for (const reason of [
+    'is at 7d69ef17fade78995ff2289f9768ce6e7aed78ab but expected 65f587b2647f07abfbc9d09cf57d981ac68283ec',
+    "Unable to create '/repo/.git/refs/remotes/origin/main.lock': File exists.",
+  ]) {
+    assert.equal(
+      isTransientGitNetworkError({
+        stderr: `error: cannot lock ref 'refs/remotes/origin/main': ${reason}\n`,
+      }),
+      true,
+      reason,
+    );
+  }
 });
 
 test('preflight capacity counts only active preflight runs and admits below two', () => {
@@ -732,7 +560,6 @@ test('a new preflight push cancels only older runs and leaves newer runs on the 
     repo: 'xiechimon/cairn',
     ref: 'preflight/host/lane',
     sha: 'b'.repeat(40),
-    queuedShas: () => new Set(),
     gh: (args) => {
       calls.push(args.at(-1));
       return {
@@ -768,78 +595,6 @@ test('an unreadable run list never blocks a preflight push', () => {
   assert.deepEqual(cancelled, []);
 });
 
-test('a superseded run whose sha is already queued keeps running', () => {
-  const run = (id, head_sha) => ({
-    id,
-    name: 'ci',
-    path: '.github/workflows/ci.yml',
-    status: 'in_progress',
-    head_branch: 'preflight/host/lane',
-    head_sha,
-  });
-  const cancelled = cancelSupersededRuns({
-    repo: 'xiechimon/cairn',
-    ref: 'preflight/host/lane',
-    sha: 'b'.repeat(40),
-    queuedShas: () => new Set(['c'.repeat(40)]),
-    gh: () => ({ workflow_runs: [run(1, 'a'.repeat(40)), run(2, 'c'.repeat(40))] }),
-    cancel: () => true,
-    log: () => {},
-  });
-  assert.deepEqual(cancelled, [1]);
-});
-
-test('a sha queued after the lane started waiting is still protected when old runs are cancelled', () => {
-  const run = (id, head_sha) => ({
-    id,
-    name: 'ci',
-    path: '.github/workflows/ci.yml',
-    status: 'in_progress',
-    head_branch: 'preflight/host/lane',
-    head_sha,
-  });
-  let queued = new Set();
-  const cancelled = cancelSupersededRuns({
-    repo: 'xiechimon/cairn',
-    ref: 'preflight/host/lane',
-    sha: 'b'.repeat(40),
-    queuedShas: () => queued,
-    gh: () => {
-      queued = new Set(['c'.repeat(40)]);
-      return { workflow_runs: [run(1, 'a'.repeat(40)), run(2, 'c'.repeat(40))] };
-    },
-    cancel: () => true,
-    log: () => {},
-  });
-  assert.deepEqual(cancelled, [1]);
-});
-
-test('an unreadable queue cancels nothing', () => {
-  const cancelled = cancelSupersededRuns({
-    repo: 'xiechimon/cairn',
-    ref: 'preflight/host/lane',
-    sha: 'b'.repeat(40),
-    queuedShas: () => {
-      throw new Error('ls-remote failed');
-    },
-    gh: () => ({
-      workflow_runs: [
-        {
-          id: 1,
-          name: 'ci',
-          path: '.github/workflows/ci.yml',
-          status: 'in_progress',
-          head_branch: 'preflight/host/lane',
-          head_sha: 'a'.repeat(40),
-        },
-      ],
-    }),
-    cancel: () => assert.fail('must not cancel without knowing the queue'),
-    log: () => {},
-  });
-  assert.deepEqual(cancelled, []);
-});
-
 test('runs this push is about to replace do not count against the preflight cap', () => {
   const run = (id, head_branch) => ({
     id,
@@ -858,26 +613,6 @@ test('runs this push is about to replace do not count against the preflight cap'
     log: () => {},
   });
   assert.deepEqual(verdict, { ok: true, activeCount: 1 });
-});
-
-test('pollWaitStep retries when another worktree holds or has moved the shared origin/main ref', () => {
-  for (const reason of [
-    'is at 7d69ef17fade78995ff2289f9768ce6e7aed78ab but expected 65f587b2647f07abfbc9d09cf57d981ac68283ec',
-    "Unable to create '/repo/.git/refs/remotes/origin/main.lock': File exists.",
-  ]) {
-    const raced = pollWaitStep({
-      fetchMain: () => {
-        throw new Error(`error: cannot lock ref 'refs/remotes/origin/main': ${reason}\n`);
-      },
-      listQueue: () => ({ entries: [], mainSha: null }),
-      isOnMain: () => false,
-      hasUnappliedCherry: () => true,
-      readRemovalNote: () => null,
-      sleep: () => {},
-      enqueueRef: 'refs/heads/enqueue/1-abc',
-    });
-    assert.equal(raced.state, 'retry', reason);
-  }
 });
 
 test('resolveRebaseOnlyEvidence reuses a green tested SHA only for a clean rebase with identical patches', () => {
@@ -909,100 +644,6 @@ test('resolveRebaseOnlyEvidence reuses a green tested SHA only for a clean rebas
     checkRunsOf: () => [{ name: 'check', conclusion: 'failure' }],
   });
   assert.deepEqual(redSource, { ok: false });
-});
-
-test('a conflict resolved in files main also changed runs only their tests, then reuses the green verdict', () => {
-  const greenChecks = ['check', 'pack-smoke', 'e2e-gate'].map((name) => ({
-    name,
-    conclusion: 'success',
-  }));
-  const ran = [];
-  const base = {
-    pushedSha: 'resolved',
-    candidateShas: ['red', 'tested'],
-    checkRunsOf: (sha) =>
-      sha === 'tested' ? greenChecks : [{ name: 'check', conclusion: 'failure' }],
-    drift: () => ({ ok: true, drift: ['scripts/doc-retired-terms.json'] }),
-    runSteps: (files) => {
-      ran.push(files);
-      return true;
-    },
-    log: () => {},
-  };
-  assert.deepEqual(resolveConflictRetestEvidence(base), {
-    ok: true,
-    sha: 'tested',
-    mode: 'conflict-retest',
-    drift: ['scripts/doc-retired-terms.json'],
-  });
-  assert.deepEqual(ran, [['scripts/doc-retired-terms.json']]);
-
-  assert.deepEqual(resolveConflictRetestEvidence({ ...base, runSteps: () => false }), {
-    ok: false,
-  });
-  assert.deepEqual(
-    resolveConflictRetestEvidence({
-      ...base,
-      drift: () => ({ ok: false, reason: 'tool.mjs changed but main never touched it' }),
-    }),
-    { ok: false },
-  );
-});
-
-test('the retest status is posted only after GitHub has the rebased commit', () => {
-  const calls = [];
-  const run = (command, args) => {
-    calls.push([command, args.join(' ')]);
-    return 0;
-  };
-  assert.equal(
-    publishConflictRetest({ repo: 'o/r', pushedSha: 'abc', testedSha: 'def', run }),
-    true,
-  );
-  assert.deepEqual(
-    calls.map(([command]) => command),
-    ['git', 'gh'],
-  );
-  assert.match(calls[0][1], /abc:refs\/heads\/conflict-retest\/abc/);
-  assert.match(calls[1][1], /statuses\/abc .*description=tested def/);
-
-  calls.length = 0;
-  assert.equal(
-    publishConflictRetest({
-      repo: 'o/r',
-      pushedSha: 'abc',
-      testedSha: 'def',
-      run: (c, a) => (run(c, a), 1),
-    }),
-    false,
-  );
-  assert.deepEqual(
-    calls.map(([command]) => command),
-    ['git'],
-  );
-});
-
-test('the conflict retest runs the tests named after each drifted file', () => {
-  const root = makeTestTempDir('retest-steps-');
-  try {
-    mkdirSync(join(root, 'scripts/ops'), { recursive: true });
-    writeFileSync(join(root, 'scripts/ops/push-queue.test.mjs'), '');
-    assert.deepEqual(
-      retestSteps(
-        ['scripts/ops/push-queue.mjs', 'scripts/doc-retired-terms.json', 'apps/daemon/src/cli.ts'],
-        {
-          cwd: root,
-          tests: ['apps/daemon/test/cli.test.ts', 'apps/server/test/cli.test.ts'],
-        },
-      ),
-      [
-        ['node', '--test', 'scripts/ops/push-queue.test.mjs'],
-        ['pnpm', 'exec', 'vitest', 'run', 'apps/daemon/test/cli.test.ts'],
-      ],
-    );
-  } finally {
-    releaseTestTempDir(root);
-  }
 });
 
 test('preflight --stamp-only stamps Lane trailer and exits 0 without running fast gate or pushing', () => {
@@ -1561,14 +1202,13 @@ if (apiUrl.includes('status=')) {
   const ready = sha && pushed === sha && n >= 3;
   const check_runs = ready
     ? ['check', 'pack-smoke', 'e2e-gate'].map((name) => ({ name, conclusion: 'success' }))
-    : [{ name: 'check', conclusion: null }];
+    : pushed === sha
+      ? [{ name: 'check', conclusion: null }]
+      : [];
   console.log(JSON.stringify([{ check_runs }]));
 } else if (apiUrl.includes('head_sha=')) {
   const sha = (apiUrl.match(/head_sha=([0-9a-f]+)/) || [])[1] || '';
   console.log(JSON.stringify({ workflow_runs: [{ id: 101, name: 'ci', path: '.github/workflows/ci.yml', head_sha: sha, head_branch: branch, status: 'completed', conclusion: 'success', html_url: 'https://example/run/101' }] }));
-} else if (apiUrl.endsWith('/dispatches')) {
-  gitOut('push', '-q', '--no-follow-tags', 'origin', 'HEAD:refs/heads/main');
-  console.log('{}');
 } else {
   console.log('{}');
 }
@@ -1593,12 +1233,16 @@ if (apiUrl.includes('status=')) {
       1,
       'push-queue --wait --reason must arm child preflight once and wait instead of re-arming',
     );
+    assert.equal(
+      git(['ls-remote', 'origin', 'refs/heads/main']).split(/\s+/)[0],
+      git(['rev-parse', 'HEAD']),
+    );
   } finally {
     releaseTestTempDir(root);
   }
 });
 
-test('push-queue runs secret-scan before enqueueing a rebase-only head whose commit body changed', () => {
+test('push-queue runs secret-scan before landing a rebase-only head whose commit body changed', () => {
   const root = makeTestTempDir('push-queue-rebase-scan-');
   const bare = join(root, 'origin.git');
   const work = join(root, 'wt');
@@ -1669,9 +1313,172 @@ if (args.includes('/check-runs')) {
     );
     assert.notEqual(push.status, 0);
     assert.match(push.stderr, /rotate it first/);
-    assert.equal(git(['ls-remote', 'origin', 'refs/heads/enqueue/*']), '');
+    assert.equal(
+      git(['ls-remote', 'origin', 'refs/heads/main']).split(/\s+/)[0],
+      git(['rev-parse', 'main']),
+    );
   } finally {
     releaseTestTempDir(root);
+  }
+});
+
+function landingRepo(prefix) {
+  const root = makeTestTempDir(prefix);
+  const bare = join(root, 'origin.git');
+  const work = join(root, 'wt');
+  const other = join(root, 'other');
+  const bin = join(root, 'bin');
+  const home = join(root, 'home');
+  const statuses = join(root, 'statuses');
+  for (const dir of [bare, bin, home]) mkdirSync(dir, { recursive: true });
+  const env = {
+    ...process.env,
+    PATH: `${bin}:${process.env.PATH}`,
+    HOME: home,
+    GIT_AUTHOR_NAME: 'xiechimon',
+    GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
+    GIT_COMMITTER_NAME: 'xiechimon',
+    GIT_COMMITTER_EMAIL: '157263579+xiechimon@users.noreply.github.com',
+  };
+  const gitIn = (cwd) => (args) => execFileSync('git', args, { cwd, encoding: 'utf8', env }).trim();
+  execFileSync('git', ['init', '--bare', '-b', 'main', bare], { encoding: 'utf8' });
+  execFileSync('git', ['clone', '-q', bare, work], { encoding: 'utf8' });
+  const git = gitIn(work);
+  writeFileSync(join(work, 'base.txt'), 'base\n');
+  git(['add', 'base.txt']);
+  git(['commit', '-qm', 'chore: base']);
+  git(['push', '-qu', 'origin', 'main']);
+  execFileSync('git', ['clone', '-q', bare, other], { encoding: 'utf8' });
+  writeFileSync(join(bin, 'gitleaks'), '#!/bin/sh\ncat > /dev/null\nexit 0\n');
+  chmodSync(join(bin, 'gitleaks'), 0o755);
+  writeFileSync(statuses, '');
+  const stubGh = (greenShas) => {
+    writeFileSync(
+      join(bin, 'gh'),
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const joined = args.join(' ');
+const green = ${JSON.stringify(greenShas)};
+if (joined.includes('/statuses/')) {
+  fs.appendFileSync(${JSON.stringify(statuses)}, joined + '\\n');
+  console.log('{}');
+} else if (joined.includes('/check-runs')) {
+  const sha = joined.match(/commits\\/([0-9a-f]+)\\/check-runs/)[1];
+  const runs = green.includes(sha)
+    ? ['check', 'pack-smoke', 'e2e-gate'].map((name) => ({ name, conclusion: 'success' }))
+    : [];
+  console.log(JSON.stringify([{ check_runs: runs }]));
+} else {
+  console.log(JSON.stringify({ workflow_runs: green.map((head_sha) => ({ head_sha })) }));
+}
+`,
+    );
+    chmodSync(join(bin, 'gh'), 0o755);
+  };
+  const stampAndPreflightRef = () => {
+    const stamp = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL('./preflight.mjs', import.meta.url)), '--stamp-only'],
+      { cwd: work, encoding: 'utf8', env },
+    );
+    assert.equal(stamp.status, 0, stamp.stderr);
+    const tested = git(['rev-parse', 'HEAD']);
+    const id = readFileSync(join(home, '.config/cairn-dev/lane-machine-id'), 'utf8').trim();
+    git(['push', '-q', 'origin', `${tested}:refs/heads/preflight/${id}/wt`]);
+    return tested;
+  };
+  const landOther = (file, text) => {
+    const otherGit = gitIn(other);
+    otherGit(['pull', '-q', 'origin', 'main']);
+    writeFileSync(join(other, file), text);
+    otherGit(['add', file]);
+    otherGit(['commit', '-qm', `fix: other lane changes ${file}`]);
+    otherGit(['push', '-q', 'origin', 'HEAD:main']);
+  };
+  const pushQueue = () =>
+    spawnSync(process.execPath, [fileURLToPath(new URL('./push-queue.mjs', import.meta.url))], {
+      cwd: work,
+      encoding: 'utf8',
+      env,
+    });
+  const remote = (ref) => git(['ls-remote', 'origin', ref]).split(/\s+/)[0] ?? '';
+  return { root, work, git, stubGh, stampAndPreflightRef, landOther, pushQueue, remote, statuses };
+}
+
+test('a green head on top of main lands on main directly, with no queue ref', () => {
+  const repo = landingRepo('push-queue-direct-');
+  try {
+    repo.git(['checkout', '-qb', 'feat']);
+    writeFileSync(join(repo.work, 'feat.txt'), 'feat\n');
+    repo.git(['add', 'feat.txt']);
+    repo.git(['commit', '-qm', 'fix: work']);
+    const tested = repo.stampAndPreflightRef();
+    repo.stubGh([tested]);
+    const landed = repo.pushQueue();
+    assert.equal(landed.status, 0, `${landed.stdout}${landed.stderr}`);
+    assert.equal(repo.remote('refs/heads/main'), tested);
+    assert.equal(
+      repo.git(['ls-remote', 'origin', 'refs/heads/enqueue/*', 'refs/heads/land/*']),
+      '',
+    );
+    assert.equal(readFileSync(repo.statuses, 'utf8'), '');
+  } finally {
+    releaseTestTempDir(repo.root);
+  }
+});
+
+test('a green head behind main is rebased, marked green by reuse on its new sha, and lands', () => {
+  const repo = landingRepo('push-queue-reuse-');
+  try {
+    repo.git(['checkout', '-qb', 'feat']);
+    writeFileSync(join(repo.work, 'feat.txt'), 'feat\n');
+    repo.git(['add', 'feat.txt']);
+    repo.git(['commit', '-qm', 'fix: work']);
+    const tested = repo.stampAndPreflightRef();
+    repo.stubGh([tested]);
+    repo.landOther('other.txt', 'other\n');
+    const otherTip = repo.remote('refs/heads/main');
+    const landed = repo.pushQueue();
+    assert.equal(landed.status, 0, `${landed.stdout}${landed.stderr}`);
+    const head = repo.git(['rev-parse', 'HEAD']);
+    assert.notEqual(head, tested);
+    assert.equal(repo.remote('refs/heads/main'), head);
+    assert.equal(repo.git(['rev-parse', 'HEAD~1']), otherTip);
+    const posted = readFileSync(repo.statuses, 'utf8').trim().split('\n');
+    assert.deepEqual(
+      posted.map((line) => /context=([\w-]+)/.exec(line)[1]),
+      ['check', 'pack-smoke', 'e2e-gate'],
+    );
+    for (const line of posted) {
+      assert.match(line, new RegExp(`statuses/${head}`));
+      assert.match(line, new RegExp(`green ${tested.slice(0, 9)}`));
+    }
+    assert.equal(repo.git(['ls-remote', 'origin', 'refs/heads/land/*']), '');
+  } finally {
+    releaseTestTempDir(repo.root);
+  }
+});
+
+test('a head that conflicts with main is not landed and is sent back to preflight', () => {
+  const repo = landingRepo('push-queue-conflict-');
+  try {
+    repo.git(['checkout', '-qb', 'feat']);
+    writeFileSync(join(repo.work, 'base.txt'), 'mine\n');
+    repo.git(['commit', '-qam', 'fix: mine']);
+    const tested = repo.stampAndPreflightRef();
+    repo.stubGh([tested]);
+    repo.landOther('base.txt', 'theirs\n');
+    const before = repo.remote('refs/heads/main');
+    const refused = repo.pushQueue();
+    assert.equal(refused.status, 1, `${refused.stdout}${refused.stderr}`);
+    assert.match(refused.stderr, /conflicts with origin\/main[\s\S]*preflight\.mjs --wait/);
+    assert.equal(repo.remote('refs/heads/main'), before);
+    assert.equal(repo.git(['rev-parse', 'HEAD']), tested);
+    assert.equal(repo.git(['status', '--porcelain']), '');
+    assert.equal(readFileSync(repo.statuses, 'utf8'), '');
+  } finally {
+    releaseTestTempDir(repo.root);
   }
 });
 
@@ -1926,7 +1733,7 @@ if (url.includes('status=')) {
     };
 
     const waitForEvent = async (needle) => {
-      const deadline = Date.now() + 10_000;
+      const deadline = Date.now() + 60_000;
       for (;;) {
         const text = readFileSync(eventsFile, 'utf8');
         if (text.includes(needle)) return text;
@@ -1980,7 +1787,7 @@ test('extractCiFailedTestFiles extracts existing vitest, playwright, and node:te
       'apps/web/e2e/providers-order.spec.ts',
       'scripts/ops/push-queue.test.mjs',
       'scripts/ops/ci-capacity-gate.test.mjs',
-      'scripts/ops/speculative-queue.test.mjs',
+      'scripts/ops/main-guard.test.mjs',
       'apps/web/test/ok.test.ts',
     ]) {
       mkdirSync(dirname(join(root, rel)), { recursive: true });
@@ -2003,7 +1810,7 @@ test('extractCiFailedTestFiles extracts existing vitest, playwright, and node:te
       'check\tnode\t  ',
       'check\tnode\t  1 !== 2',
       'check\tnode\t',
-      'check\tnode\ttest at scripts/ops/speculative-queue.test.mjs:5:12',
+      'check\tnode\ttest at scripts/ops/main-guard.test.mjs:5:12',
       'check\tnode\t✖ scripts/ops/push-queue.test.mjs (10ms)',
       'check\tnode\t    at /home/runner/work/cairn/cairn/apps/server/test/nonexistent.test.ts:1:1',
     ].join('\n');
@@ -2015,8 +1822,8 @@ test('extractCiFailedTestFiles extracts existing vitest, playwright, and node:te
       'apps/web/e2e/providers-order.spec.ts',
       'apps/web/e2e/web-vitals-perf.spec.ts',
       'scripts/ops/ci-capacity-gate.test.mjs',
+      'scripts/ops/main-guard.test.mjs',
       'scripts/ops/push-queue.test.mjs',
-      'scripts/ops/speculative-queue.test.mjs',
     ]);
   } finally {
     releaseTestTempDir(root);
@@ -2164,4 +1971,169 @@ if (args[0] === 'run' && args[1] === 'view' && args.includes('--log-failed')) {
   } finally {
     releaseTestTempDir(root);
   }
+});
+
+const SHA = 'a'.repeat(40);
+
+const MAIN_TIP = 'b'.repeat(40);
+
+const rulesetRefusal = (detail) =>
+  `remote: error: GH013: Repository rule violations found for refs/heads/main.
+remote: Review all repository rules at https://github.com/xiechimon/cairn/rules?ref=refs%2Fheads%2Fmain
+remote:
+remote: - ${detail}
+remote:
+ ! [remote rejected]     ${SHA} -> main (push declined due to repository rule violations)
+error: failed to push some refs to 'https://github.com/xiechimon/cairn'
+`;
+
+const REAL_REFUSAL_DETAILS = [
+  'Required status check "check" is expected.',
+  'Required status check "e2e-gate" is expected.',
+  '2 of 3 required status checks are expected.',
+  '3 of 3 required status checks have not succeeded: 2 expected.',
+];
+
+test('the GH013 ruleset check-lag refusal is the only retryable push failure', () => {
+  for (const detail of REAL_REFUSAL_DETAILS) {
+    assert.ok(isCheckLagRefusal(rulesetRefusal(detail)), detail);
+  }
+  assert.equal(
+    isCheckLagRefusal(
+      ` ! [rejected]        HEAD -> main (non-fast-forward)\nerror: failed to push some refs to 'https://github.com/xiechimon/cairn'\n`,
+    ),
+    false,
+  );
+  assert.equal(
+    isCheckLagRefusal(
+      `remote: error: GH013: Repository rule violations found for refs/heads/main.\nremote: - Commits must have verified signatures.\n`,
+    ),
+    false,
+  );
+  assert.equal(isCheckLagRefusal(''), false);
+});
+
+const noop = () => {};
+const stillHead = () => ({ mainTip: MAIN_TIP, landed: false });
+
+const landing = ({ push, recheck = stillHead, sleep = noop, log = noop, ...options }) =>
+  pushToMain({
+    sha: SHA,
+    mainTip: MAIN_TIP,
+    push,
+    recheck,
+    sleep,
+    log,
+    baseSeconds: 0,
+    ...options,
+  });
+
+const thrown = (fn) => {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+  assert.fail('expected the push helper to throw');
+};
+
+test('a GH013 refusal followed by success lands the push', () => {
+  let pushes = 0;
+  const sleeps = [];
+  let rechecks = 0;
+  landing({
+    push: () => {
+      pushes += 1;
+      return pushes === 1
+        ? { status: 1, stderr: rulesetRefusal('Required status check "check" is expected.') }
+        : { status: 0, stdout: '', stderr: '' };
+    },
+    recheck: () => {
+      rechecks += 1;
+      return stillHead();
+    },
+    sleep: (seconds) => sleeps.push(seconds),
+  });
+  assert.equal(pushes, 2);
+  assert.equal(rechecks, 1);
+  assert.equal(sleeps.length, 1);
+});
+
+test('a push refused because main moved asks the caller to rebase, without a retry', () => {
+  let pushes = 0;
+  let rechecks = 0;
+  const outcome = landing({
+    push: () => {
+      pushes += 1;
+      return {
+        status: 1,
+        stderr: ` ! [rejected]        HEAD -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/xiechimon/cairn'\n`,
+      };
+    },
+    recheck: () => {
+      rechecks += 1;
+      return stillHead();
+    },
+  });
+  assert.deepEqual(outcome, { landed: false, mainMoved: true });
+  assert.equal(pushes, 1);
+  assert.equal(rechecks, 0);
+});
+
+test('a push failure that is neither main moving nor check lag fails once, with its real exit code', () => {
+  let pushes = 0;
+  const error = thrown(() =>
+    landing({
+      push: () => {
+        pushes += 1;
+        return { status: 128, stderr: 'fatal: unable to access the remote\n' };
+      },
+    }),
+  );
+  assert.equal(error.status, 128);
+  assert.equal(pushes, 1);
+});
+
+test('a ruleset refusal that never clears gives up after the bounded attempts', () => {
+  let pushes = 0;
+  const error = thrown(() =>
+    landing({
+      attempts: 3,
+      push: () => {
+        pushes += 1;
+        return { status: 1, stderr: rulesetRefusal('2 of 3 required status checks are expected.') };
+      },
+    }),
+  );
+  assert.equal(error.status, 1);
+  assert.equal(pushes, 3);
+  assert.match(error.message, /GH013/);
+});
+
+test('a retry stops when main moved during the backoff and asks the caller to rebase', () => {
+  let pushes = 0;
+  const outcome = landing({
+    push: () => {
+      pushes += 1;
+      return {
+        status: 1,
+        stderr: rulesetRefusal('Required status check "e2e-gate" is expected.'),
+      };
+    },
+    recheck: () => ({ mainTip: 'd'.repeat(40), landed: false }),
+  });
+  assert.deepEqual(outcome, { landed: false, mainMoved: true });
+  assert.equal(pushes, 1);
+});
+
+test('main already containing the candidate during the backoff counts as landed', () => {
+  let pushes = 0;
+  landing({
+    push: () => {
+      pushes += 1;
+      return { status: 1, stderr: rulesetRefusal('2 of 3 required status checks are expected.') };
+    },
+    recheck: () => ({ mainTip: 'd'.repeat(40), landed: true }),
+  });
+  assert.equal(pushes, 1);
 });

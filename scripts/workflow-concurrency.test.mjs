@@ -85,28 +85,6 @@ test('a pull request never shares a group with a main push', () => {
   assert.match(pr.group, /^ci-pr-\d+$/);
 });
 
-test('queue pushes get per-commit groups so a refused stacked push cannot cancel the running candidate', () => {
-  const first = decision('ci', push('refs/heads/queue/main', 'aaaaaaa'));
-  const second = decision('ci', push('refs/heads/queue/main', 'bbbbbbb'));
-  assert.equal(first.group, 'ci-push-refs/heads/queue/main-aaaaaaa');
-  assert.notEqual(first.group, second.group);
-  assert.equal(first.cancel, false);
-  assert.equal(second.cancel, false);
-});
-
-test('promote listens for completed ci runs on queue refs, main pushes, dispatches, and schedule backstop', () => {
-  const text = readFileSync(join(WORKFLOWS, 'promote.yml'), 'utf8');
-  assert.match(
-    text,
-    /workflow_run:\s*\n\s*workflows: \[ci\]\s*\n\s*types: \[completed\]\s*\n\s*branches: \['queue\/\*\*'\]/,
-  );
-  assert.match(text, /push:\s*\n\s*branches: \[main\]/);
-  assert.match(text, /schedule:\s*\n\s*- cron: '\*\/5 \* \* \* \*'/);
-  const { group, cancel } = concurrencyOf('promote');
-  assert.equal(group, 'promote-main');
-  assert.equal(cancel, 'false');
-});
-
 test('desktop release serializes the two writers and does not evict queued finalizers', () => {
   const text = readFileSync(join(WORKFLOWS, 'desktop-release.yml'), 'utf8');
   assert.doesNotMatch(text, /^concurrency:/m);
@@ -131,7 +109,22 @@ test('desktop release serializes the two writers and does not evict queued final
   }
 });
 
-test('promote can be dispatched by push-queue', () => {
-  const text = readFileSync(join(WORKFLOWS, 'promote.yml'), 'utf8');
-  assert.match(text, /^ {2}workflow_dispatch:/m);
+test('preflight pushes get per-commit groups so a newer push never cancels the run it replaces', () => {
+  const first = decision('ci', push('refs/heads/preflight/m-1/lane', 'aaaaaaa'));
+  const second = decision('ci', push('refs/heads/preflight/m-1/lane', 'bbbbbbb'));
+  assert.equal(first.group, 'ci-push-refs/heads/preflight/m-1/lane-aaaaaaa');
+  assert.notEqual(first.group, second.group);
+  assert.equal(first.cancel, false);
+  assert.equal(second.cancel, false);
+});
+
+test('main-guard wakes on every completed ci run on main and never cancels a running guard', () => {
+  const text = readFileSync(join(WORKFLOWS, 'main-guard.yml'), 'utf8');
+  assert.match(
+    text,
+    /workflow_run:\s*\n\s*workflows: \[ci\]\s*\n\s*types: \[completed\]\s*\n\s*branches: \[main\]/,
+  );
+  const { group, cancel } = concurrencyOf('main-guard');
+  assert.equal(group, 'main-guard');
+  assert.equal(cancel, 'false');
 });

@@ -1,5 +1,16 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { ownerOf } from './promote-queue.mjs';
+
+const OWNER_TRAILER = /^(Amp-Thread-ID|Lane):[ \t]*(.+?)[ \t]*$/gim;
+
+export function ownerOf(message) {
+  const last = [...message.matchAll(OWNER_TRAILER)].at(-1);
+  if (!last) return null;
+  if (last[1].toLowerCase() === 'amp-thread-id') {
+    const id = /T-[0-9a-f-]+/.exec(last[2])?.[0];
+    return id ? { key: `amp:${id}`, label: `https://ampcode.com/threads/${id}` } : null;
+  }
+  return { key: `lane:${last[2]}`, label: `lane ${last[2]}` };
+}
 
 function gitOut(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }).trim();

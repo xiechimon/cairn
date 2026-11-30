@@ -9,7 +9,6 @@ import { formatOverlap, laneOverlaps } from './lane-overlap.mjs';
 import { repairMigrations } from './migration-repair.mjs';
 import { applyMechanicalFixes, HOST_UNREACHABLE, refreshMain } from './preflight-fast-gate.mjs';
 import { localLane, parsePreflightArgs, stampUnownedCommits } from './push-queue.mjs';
-import { ENQUEUE_PREFIX, TRY_PREFIX } from './speculative-queue.mjs';
 
 export { parsePreflightArgs };
 
@@ -254,8 +253,8 @@ export function isActivePreflightRun(run) {
   );
 }
 
-export function isSupersededRun(run, { ref, sha, keepShas, currentRun = null }) {
-  if (run.head_branch !== ref || run.head_sha === sha || keepShas.has(run.head_sha)) {
+export function isSupersededRun(run, { ref, sha, currentRun = null }) {
+  if (run.head_branch !== ref || run.head_sha === sha) {
     return false;
   }
   if (currentRun) {
@@ -281,7 +280,6 @@ export function cancelSupersededRuns({
   repo,
   ref,
   sha,
-  queuedShas,
   currentRun = null,
   gh,
   cancel,
@@ -312,16 +310,7 @@ export function cancelSupersededRuns({
       isActivePreflightRun(run),
   );
   if (active.length === 0) return [];
-  let keepShas;
-  try {
-    keepShas = queuedShas();
-  } catch (error) {
-    log(`[preflight] could not list queued shas (${error.message}); cancelling nothing`);
-    return [];
-  }
-  const superseded = active.filter((run) =>
-    isSupersededRun(run, { ref, sha, keepShas, currentRun: anchor }),
-  );
+  const superseded = active.filter((run) => isSupersededRun(run, { ref, sha, currentRun: anchor }));
   return superseded
     .map((run) => run.id)
     .filter((id) => {
@@ -621,13 +610,6 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   };
   refuseMovedHead();
   const sleep = (seconds) => spawnSync('sleep', [String(seconds)]);
-  const readQueuedShas = () =>
-    new Set(
-      git(['ls-remote', 'origin', `${ENQUEUE_PREFIX}*`, `${TRY_PREFIX}*`])
-        .split('\n')
-        .filter(Boolean)
-        .map((line) => line.split(/\s+/)[0]),
-    );
   const recordedEntries = guard.sameSha
     ? priorEntries
     : [
@@ -660,20 +642,12 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const admission = await withPreflightAdmission({ bypass: bypassConcurrency }, async () => {
     const preWaitMoved = movedHeadError();
     if (preWaitMoved) return { ok: false, exitCode: 1, error: preWaitMoved };
-    let keepShas = null;
-    try {
-      keepShas = readQueuedShas();
-    } catch (error) {
-      console.log(
-        `[preflight] could not list queued shas (${error.message}); counting every active run`,
-      );
-    }
     const capacity = waitForPreflightCapacity({
       repo,
       gh: ghJson,
       sleep,
       bypass: bypassConcurrency,
-      replaced: (run) => keepShas !== null && isSupersededRun(run, { ref, sha, keepShas }),
+      replaced: (run) => isSupersededRun(run, { ref, sha }),
     });
     if (!capacity.ok) {
       return { ok: false, exitCode: 1, error: `[preflight] ${capacity.error}` };
@@ -741,7 +715,6 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     ref,
     sha,
     currentRun: run,
-    queuedShas: readQueuedShas,
     gh: ghJson,
     cancel: (id) =>
       spawnSync('gh', ['api', '--method', 'POST', `repos/${repo}/actions/runs/${id}/cancel`], {

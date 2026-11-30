@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const read = (file) => readFileSync(join(ROOT, file), 'utf8');
 
-test('AGENTS.md lands work through queue/main without force and keeps the deploy as the safety net', () => {
+test('AGENTS.md lands work on main without force and keeps the deploy as the safety net', () => {
   const agents = read('AGENTS.md');
   assert.match(agents, /^## Ship$/m);
   assert.ok(agents.includes('`node scripts/ops/push-queue.mjs`'));
@@ -21,16 +21,15 @@ test('AGENTS.md lands work through queue/main without force and keeps the deploy
   assert.match(agents, /watch CI on your commit/);
 });
 
-test('AGENTS.md uses the speculative batching queue, retries once, and never lets an agent delete queued refs', () => {
+test('AGENTS.md lands green heads directly, reverts new reds on main, and names the owner lane', () => {
   const agents = read('AGENTS.md');
-  assert.match(agents, /speculative `refs\/heads\/queue\/try\/<id>` branches up to depth 4/);
-  assert.match(agents, /rerun once/);
-  assert.match(agents, /cancelled jobs alone count/);
+  assert.match(agents, /`push-queue\.mjs` fast-forwards `main` to `HEAD` itself/);
+  assert.match(agents, /marked green by reuse on its new SHA/);
+  assert.match(agents, /reruns a red `main` run's failed jobs once, then reverts/);
   assert.match(agents, /`Lane: <machine id>\/<worktree>` trailer/);
-  assert.match(agents, /never write a loop that deletes or recreates `queue\/main`/);
-  assert.match(agents, /you never remove one, not even one you think is yours or dead/);
+  assert.match(agents, /a conflict is the only reason to re-run pre-flight/);
   assert.match(agents, /whatever tool made the commits \(Amp, Claude Code, a Cairn task/);
-  assert.doesNotMatch(agents, /delete your own dead candidate/);
+  assert.doesNotMatch(agents, /queue\/try|enqueue\/|promote\.yml|speculative/);
 });
 
 test('AGENTS.md keeps the safety rules the ship flow relies on', () => {

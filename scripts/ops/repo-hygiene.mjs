@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { evaluateCoverage, manifestIssues } from '../issue-coverage.mjs';
 
 export const REPORT_TITLE = 'Repo hygiene report';
-export const PROTECTED_REFS = new Set(['main', 'queue/main', 'queue-state/main']);
+export const PROTECTED_REFS = new Set(['main']);
 export const PREFLIGHT_AGE_DAYS = 7;
 export const STALE_ISSUE_DAYS = 14;
 const DAY_MS = 86400000;
@@ -74,7 +74,7 @@ export function classifyBranch({
   tipAgeDays,
   changeOnMain,
 }) {
-  if (PROTECTED_REFS.has(name) || name.startsWith('queue/') || name.startsWith('enqueue/')) {
+  if (PROTECTED_REFS.has(name)) {
     return { action: 'keep', reason: 'protected ref' };
   }
   if (openPr !== null && openPr !== undefined) {
@@ -568,11 +568,7 @@ function collectBranches({ mainRef, prs }) {
   const branches = { deleted: [], kept: [], report: [] };
   const preflight = { deleted: [], kept: [], report: [] };
   for (const head of heads) {
-    if (
-      PROTECTED_REFS.has(head.name) ||
-      head.name.startsWith('queue/') ||
-      head.name.startsWith('enqueue/')
-    ) {
+    if (PROTECTED_REFS.has(head.name)) {
       branches.kept.push(head.name);
       continue;
     }

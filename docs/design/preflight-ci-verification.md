@@ -7,7 +7,7 @@ become the fast, optional preview, not the gate.
 
 ## Model
 
-A lane verifies on GitHub before it enters the landing queue:
+A lane verifies on GitHub before it lands on `main`:
 
 - `refs/heads/preflight/<lane>` is a scratch ref per lane
   (`<lane>` = `localLane(worktreeRoot)`, the same name stamped into `Lane:`
@@ -27,7 +27,7 @@ A lane verifies on GitHub before it enters the landing queue:
   linter off (formatting and import sorting) over the branch's changed files
   and restores the migration journal's final newline, folding any change into
   `HEAD`, so a formatting or import-order slip never costs a round. Before the
-  fast gate it lists the other lanes' `preflight/*` and `enqueue/*` heads
+  fast gate it lists the other lanes' `preflight/*` heads
   committed in the last day whose commits are not on `origin/main` yet, and
   prints one warning per head that changes a file this head changes, so two
   lanes in the same files find out before either lands; it never blocks. It then stamps any unowned commits in
@@ -39,14 +39,13 @@ A lane verifies on GitHub before it enters the landing queue:
   when pre-flight is about to report success makes it exit 1. The lane runs it
   again.
 - `ci.yml` triggers on `preflight/**` pushes and the `changes` job classifies
-  them like queue pushes: base is `git merge-base origin/main HEAD` on every
+  them by the merge base: base is `git merge-base origin/main HEAD` on every
   push, never `github.event.before` (which would make a second push to the
   same ref compare only the newest commits and could greenlight an untested
   diff).
-- `queue/` is untouched during preflight: `speculative-queue.mjs` reads
-  `refs/heads/enqueue/*` and builds `refs/heads/queue/try/*` only after a head
-  is preflight-green — a `preflight/*` run can never be promoted or counted as a
-  live queue candidate.
+- `desktop-smoke` packages the Mac app and is the slowest job; on a
+  `preflight/*` push it runs only when `HEAD` carries a `Desktop-Smoke: run`
+  trailer. `main` runs it whenever desktop paths changed.
 - `scripts/ops/preflight.mjs` runs `scripts/ops/preflight-fast-gate.mjs` on
   the exact committed `HEAD` tree before pushing `refs/heads/preflight/<lane>`
   (any test files extracted from the branch's previous red preflight CI run
@@ -144,61 +143,43 @@ A lane verifies on GitHub before it enters the landing queue:
 - Still-active `ci` runs on this lane's own ref that test another SHA are being
   replaced: they do not count against that cap, and once the new head is pushed
   they are cancelled. Nothing is cancelled when the wait or the push fails.
-  Other lanes' refs, completed runs, a run on the same SHA and a run whose SHA
-  sits under `enqueue/*` or `queue/try/*` (its verdict is still wanted) are left
-  alone. The queued SHAs are read again right before cancelling, after the
-  runs are listed, so a head queued during the capacity wait is kept; if those
-  refs cannot be listed, nothing is cancelled. A failed lookup or cancel never
-  blocks the push.
+  Other lanes' refs, completed runs and a run on the same SHA are left alone.
+  A failed lookup or cancel never blocks the push.
 - `scripts/ops/push-queue.mjs` refuses to land a head with no green
   pre-flight evidence; local `pnpm prepush` / `pnpm test:changed` stay
-  recommended but are no longer the gate. It always enqueues `HEAD` into
-  `refs/heads/enqueue/*` for parallel `scripts/ops/speculative-queue.mjs`
-  promotion, so the merge train is the single landing path.
+  recommended but are no longer the gate. It fast-forwards `main` to `HEAD`
+  itself, so it is the single landing path.
 
 ## Gate predicate
 
 `push-queue.mjs` admits `HEAD` with `conclusion: success` or `skipped` for
-`check`, `pack-smoke` and `e2e-gate` in one of three admission states:
+`check`, `pack-smoke` and `e2e-gate` in one of three states:
 
 1. **`exact-green`**: exact `HEAD` SHA holds the three required green checks.
-2. **`rebase-only-green`**: a tested `preflight/<lane>` SHA `S` holds the three
-   required green checks, and `isCleanRebaseOf({ cwd, baseRef: 'origin/main', testedSha: S, headSha: HEAD })`
+2. **`rebase-only-green`**: a tested SHA `S` (the head before `push-queue.mjs`
+   rebased it, or the `preflight/<lane>` tip) holds the three required green
+   checks, and `isCleanRebaseOf({ cwd, baseRef: 'origin/main', testedSha: S, headSha: HEAD })`
    holds (`testedBase = merge-base(origin/main, S)` is an ancestor of
    `headBase = merge-base(origin/main, HEAD)`, zero merge commits exist in either
    range, the commit ranges are non-empty, and every commit matches in order on
-   `git patch-id --verbatim`, subject, author name and author email). In this
-   state, `push-queue.mjs` and `speculative-queue.mjs` admit `HEAD` into
-   `enqueue/*` without re-running `preflight`, while `speculative-queue.mjs`
-   withholds `exactVerified` so the candidate MUST build and pass `queue/try/*`
-   CI on its rebased tree before promotion to `main`.
-3. **`conflict-retest`**: a tested `preflight/<lane>` SHA `S` holds the three
-   required green checks, and `confinedDrift({ cwd, baseRef, testedSha: S, headSha: HEAD })`
-   in `scripts/ops/conflict-retest.mjs` holds: the commit subjects match in order,
-   no merge commit, `testedBase` is an ancestor of `headBase`, and every file whose
-   per-file `git patch-id --verbatim` differs between the tested and the queued
-   range was also changed on `main` between `testedBase` and `headBase`.
-   `push-queue.mjs` then runs the tests named after those drifted files (the
-   sibling `*.test.mjs` of a script, the `test:changed` selection of a source
-   file; a registry or doc has none) and, when they pass, posts a
-   `conflict-retest` commit status `tested <S>` on `HEAD`. `speculative-queue.mjs`
-   admits the entry only when that status names an `S` that is still green and
-   `confinedDrift` still holds against the `main` tip; like `rebase-only-green`
-   it withholds `exactVerified`, so `queue/try/*` tests the merged tree first.
-4. **`unverified`**: none holds (including a conflict edit outside the files main changed, subject edit,
-   added/dropped commit, backward rebase, merge commit, red `S`, or unreachable
-   GitHub API -> fail closed); `push-queue` refuses (or runs `preflight` under `--wait`).
+   `git patch-id --verbatim`, subject, author name and author email).
+   `push-queue.mjs` posts `success` statuses for the three contexts on `HEAD`
+   naming `S` and lands it without re-running `preflight`.
+3. **`unverified`**: neither holds (including any conflict resolution, subject
+   edit, added/dropped commit, backward rebase, merge commit, red `S`, or
+   unreachable GitHub API -> fail closed); `push-queue` refuses (or runs
+   `preflight` under `--wait`).
 
 ## States and failure behaviour
 
 - **No pre-flight run for `S`**: push refused with the `preflight.mjs`
-  command to run. Nothing is enqueued. With `--wait`, `push-queue.mjs` pushes the
+  command to run. Nothing lands. With `--wait`, `push-queue.mjs` pushes the
   pre-flight ref itself, and again each time `HEAD` becomes another SHA, even
   with the same tree.
 - **Run still in progress**: without `--wait`, the same refusal.
 - **Run red**: the failed jobs are the ones to fix. The lane fixes, re-pushes
   its preflight ref and waits again.
-- **Green on `S`**: `S` is enqueued; the queue is described in
+- **Green on `S`**: `S` lands on `main`, as described in
   `docs/design/tested-sha-landing.md`.
 - **`gh` API unreachable**: the check-runs lookup fails and the push is
   refused with the API error; retry once connectivity is back. Failing closed
@@ -215,8 +196,7 @@ A lane verifies on GitHub before it enters the landing queue:
 Local verification stays available for fast iteration, but a lane that trusts
 the runners skips ~10–20 minutes of host load per push. GitHub minutes are
 free for this public repo; the marginal cost is one extra `ci` run per lane
-attempt; an entry stacked behind another in the queue is tested once more on its
-`queue/try/*` ref.
+attempt, plus one full run on `main` after landing.
 
-See `docs/design/tested-sha-landing.md` for the queue and promote mechanics
-this gate sits in front of.
+See `docs/design/tested-sha-landing.md` for the landing and `main-guard`
+mechanics this gate sits in front of.

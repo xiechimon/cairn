@@ -274,13 +274,7 @@ test('branch backing an open PR is kept', () => {
 });
 
 test('protected refs and branches with a live ci run are never deleted', () => {
-  for (const name of [
-    'main',
-    'queue/main',
-    'queue-state/main',
-    'queue/try/1732510000000-aaaaaaaaa',
-    'enqueue/1732510000000-aaaaaaaaa',
-  ]) {
+  for (const name of ['main']) {
     assert.equal(
       classifyBranch({
         name,
@@ -494,7 +488,7 @@ test('repo hygiene cannot delete a release or a tag', async () => {
 });
 
 test('caches on deleted refs are pruned; caches on live refs kept', () => {
-  const liveRefs = new Set(['refs/heads/main', 'refs/heads/queue/main']);
+  const liveRefs = new Set(['refs/heads/main', 'refs/heads/preflight/h/live']);
   assert.equal(
     classifyCache({ key: 'node-cache-x', ref: 'refs/heads/preflight/h/gone', liveRefs }),
     'delete',

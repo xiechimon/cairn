@@ -25,7 +25,7 @@ test('preflight names another lane that changes the same files and is not on mai
         date: fresh,
       },
       {
-        ref: 'refs/heads/enqueue/1-bbbbbbbbb',
+        ref: 'refs/heads/preflight/m-2/unrelated',
         sha: 'bbbbbbbbb0000000000000000000000000000000',
         files: ['apps/web/src/y.tsx'],
         subjects: ['fix(web): y'],

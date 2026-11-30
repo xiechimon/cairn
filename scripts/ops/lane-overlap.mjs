@@ -22,9 +22,7 @@ export function formatOverlap({ ref, sha, files }) {
 
 export async function laneOverlaps({ repo, cwd, ownRef, ownSha, ownFiles }) {
   const git = async (args) => (await run('git', args, { cwd, maxBuffer: 16 * 1024 * 1024 })).stdout;
-  const listed = (
-    await git(['ls-remote', 'origin', 'refs/heads/preflight/*', 'refs/heads/enqueue/*'])
-  )
+  const listed = (await git(['ls-remote', 'origin', 'refs/heads/preflight/*']))
     .split('\n')
     .filter(Boolean)
     .map((line) => line.split(/\s+/))

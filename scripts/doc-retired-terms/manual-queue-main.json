@@ -2,7 +2,5 @@
   "pattern": "\\bqueue/main\\b(?! release:)",
   "canary": "git push origin HEAD:queue/main",
   "reason": "nobody lands through queue/main by hand; scripts/ops/push-queue.mjs is the one landing route",
-  "baseline": {
-    "AGENTS.md": 3
-  }
+  "baseline": {}
 }

@@ -3,13 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { selectVerifiedPriorRun } from './ci-reuse-verified.mjs';
-import {
-  commitCommentsApiArgs,
-  DEFAULT_POLL_SECONDS,
-  isTransientGitNetworkError,
-} from './push-queue.mjs';
-import { MAX_SPECULATIVE_DEPTH } from './speculative-queue.mjs';
+import { DEFAULT_POLL_SECONDS, isTransientGitNetworkError } from './push-queue.mjs';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '../..');
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
@@ -22,56 +16,36 @@ test('safety invariant: merge-gate-paths protects CI workflows, ops scripts, and
   assert.ok(gatePaths.humanQueue.evalConfig.includes('eval/**'));
 });
 
-test('safety invariant: promote workflow keeps main-only environment, serialized concurrency, and speculative enforcer', () => {
-  const promote = read('.github/workflows/promote.yml');
-  assert.match(promote, /group:\s*promote-main/);
-  assert.match(promote, /cancel-in-progress:\s*false/);
-  assert.match(promote, /environment:\s*desktop-release/);
-  assert.match(promote, /run:\s*node scripts\/ops\/speculative-queue\.mjs --enforce/);
-});
-
-test('safety invariant: ci workflow keeps green-main contexts, non-cancelling queue groups, and verified-only reuse', () => {
+test('safety invariant: ci runs on main and preflight pushes only, never reuses a verdict, and keeps its own gates', () => {
   const ci = read('.github/workflows/ci.yml');
+  assert.match(ci, /push:\s*\n\s*branches: \[main, 'preflight\/\*\*'\]/);
   assert.match(ci, /cancel-in-progress:\s*\$\{\{\s*github\.event_name == 'pull_request'\s*\}\}/);
-  assert.match(ci, /reused-sha:\s*\$\{\{\s*steps\.reuse\.outputs\.reused-sha\s*\}\}/);
-  assert.match(ci, /GITHUB_REF"\s*=\s*"refs\/heads\/main"/);
-  assert.match(ci, /scripts\/ops\/ci-reuse-verified\.mjs/);
+  assert.doesNotMatch(ci, /reused-sha|ci-reuse-verified|queue\/try|enqueue\//);
   assert.match(ci, /scripts\/ops\/merge-queue-invariants\.test\.mjs/);
+  assert.match(ci, /scripts\/ops\/main-guard\.test\.mjs/);
   assert.match(ci, /node scripts\/ops\/ci-capacity-gate\.mjs/);
 });
 
-test('safety invariant: reuse never covers a tree without green ci, and main stays bound to the exact sha', () => {
-  const green = {
-    id: 1,
-    name: 'ci',
-    event: 'push',
-    status: 'completed',
-    conclusion: 'success',
-    head_sha: 'b'.repeat(40),
-    head_branch: 'preflight/host/lane',
-    head_commit: { tree_id: 'c'.repeat(40) },
-  };
-  const reuses = (ref, tree, run = green) =>
-    selectVerifiedPriorRun({
-      ref,
-      eventName: 'push',
-      repo: 'xiechimon/cairn',
-      sha: 'a'.repeat(40),
-      tree,
-      hasSidecar: false,
-      evalRequired: false,
-      runs: [run],
-      jobsOf: () =>
-        ['check', 'pack-smoke', 'e2e-gate'].map((name) => ({ name, conclusion: 'success' })),
-    }).reuse;
-  assert.equal(reuses('refs/heads/queue/try/1-a', 'c'.repeat(40)), true);
-  assert.equal(reuses('refs/heads/queue/try/1-a', 'd'.repeat(40)), false);
-  assert.equal(
-    reuses('refs/heads/queue/try/1-a', 'c'.repeat(40), { ...green, conclusion: 'failure' }),
-    false,
+test('safety invariant: push-queue lands only a green or patch-equivalent head, by fast-forward, never by force', () => {
+  const pushQueue = read('scripts/ops/push-queue.mjs');
+  assert.match(pushQueue, /resolveRebaseOnlyEvidence/);
+  assert.match(pushQueue, /isCleanRebaseOf/);
+  assert.match(pushQueue, /'push', '--no-follow-tags', 'origin', `\$\{head\}:refs\/heads\/main`/);
+  assert.doesNotMatch(pushQueue, /--force|\+\$\{head\}:refs\/heads\/main/);
+  assert.doesNotMatch(pushQueue, /enqueue\/|queue\/try|promote\.yml/);
+});
+
+test('safety invariant: main-guard reruns once, then reverts through the same preflight and push-queue path', () => {
+  const guard = read('.github/workflows/main-guard.yml');
+  assert.match(guard, /workflows: \[ci\]\s*\n\s*types: \[completed\]\s*\n\s*branches: \[main\]/);
+  assert.match(guard, /group:\s*main-guard\s*\n\s*cancel-in-progress:\s*false/);
+  assert.match(
+    guard,
+    /node scripts\/ops\/preflight\.mjs --wait[^\n]*\n\s*node scripts\/ops\/push-queue\.mjs --wait/,
   );
-  assert.equal(reuses('refs/heads/main', 'c'.repeat(40)), false);
-  assert.equal(reuses('refs/heads/preflight/host/lane', 'c'.repeat(40)), false);
+  const script = read('scripts/ops/main-guard.mjs');
+  assert.match(script, /rerun-failed-jobs/);
+  assert.doesNotMatch(script, /refs\/heads\/main/);
 });
 
 test('safety invariant: no ci job can fail while all three required contexts stay green', () => {
@@ -101,40 +75,7 @@ test('safety invariant: no ci job can fail while all three required contexts sta
   );
 });
 
-test('safety invariant: speculative queue verifies admission checks and never force-pushes main', () => {
-  const spec = read('scripts/ops/speculative-queue.mjs');
-  assert.match(spec, /REQUIRED_CHECKS/);
-  assert.match(spec, /commits\/\$\{sha\}\/check-runs/);
-  assert.match(spec, /GIT_COMMITTER_NAME:\s*'xiechimon'/);
-  assert.doesNotMatch(spec, /'push'[^\n]*'--force'[^\n]*refs\/heads\/main/);
-});
-
-test('safety invariant: rebase-only admission requires clean patch equivalence and still runs queue/try before main', () => {
-  const spec = read('scripts/ops/speculative-queue.mjs');
-  assert.match(spec, /isCleanRebaseOf/);
-  assert.match(spec, /item\.exactVerified !== false/);
-  const pushQueue = read('scripts/ops/push-queue.mjs');
-  assert.match(pushQueue, /resolveRebaseOnlyEvidence/);
-});
-
-test('safety invariant: conflict-retest admission needs a green tested sha and drift confined to files main changed', () => {
-  const spec = read('scripts/ops/speculative-queue.mjs');
-  assert.match(
-    spec,
-    /confinedDrift\(\{ cwd, baseRef: mainTip, testedSha, headSha: sha \}\)\.ok &&\s*hasVerifiedChecks\(repo, testedSha\)/,
-  );
-  const pushQueue = read('scripts/ops/push-queue.mjs');
-  assert.match(
-    pushQueue,
-    /missingGreenContexts\(runs\)\.length !== 0\) continue;\s*const confined = drift/,
-  );
-});
-
-test('efficiency invariant: queue depth, poll cadence, shard cap, and poll resilience stay bounded', () => {
-  assert.ok(
-    MAX_SPECULATIVE_DEPTH >= 2 && MAX_SPECULATIVE_DEPTH <= 6,
-    `MAX_SPECULATIVE_DEPTH=${MAX_SPECULATIVE_DEPTH} out of [2, 6]`,
-  );
+test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bounded', () => {
   assert.ok(
     DEFAULT_POLL_SECONDS >= 5 && DEFAULT_POLL_SECONDS <= 20,
     `DEFAULT_POLL_SECONDS=${DEFAULT_POLL_SECONDS} out of [5, 20]`,
@@ -143,7 +84,6 @@ test('efficiency invariant: queue depth, poll cadence, shard cap, and poll resil
     isTransientGitNetworkError(new Error('LibreSSL SSL_connect: SSL_ERROR_SYSCALL')),
     true,
   );
-  assert.equal(commitCommentsApiArgs('xiechimon/cairn', 'a'.repeat(40))[0], 'api');
 
   const ci = read('.github/workflows/ci.yml');
   const integrationBlock = ci.split('\n  vitest-integration:')[1]?.split('\n  e2e:')[0] ?? '';
@@ -156,7 +96,7 @@ test('efficiency invariant: queue depth, poll cadence, shard cap, and poll resil
   assert.ok(shards.length >= 1 && shards.length <= 2, `vitest-integration shards=${shards.length}`);
 });
 
-test('governance invariant: AGENTS.md locks merge-queue edits to invariant and efficiency checks', () => {
+test('governance invariant: AGENTS.md locks landing edits to invariant and efficiency checks', () => {
   const agents = read('AGENTS.md');
   assert.match(agents, /scripts\/ops\/merge-queue-invariants\.test\.mjs/);
   assert.match(agents, /green-main/);

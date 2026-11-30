@@ -56,13 +56,12 @@ function evaluate(expression, context) {
 const condition = (name) => job(name).match(/^ {4}if: (.*)$/m)?.[1];
 const tierExpression = job('changes').match(/^ {6}e2e-tier: (.*)$/m)?.[1];
 
-function githubContext({ event, draft = null, login = null, head = '', reusedSha = 'false' }) {
+function githubContext({ event, draft = null, login = null, head = '' }) {
   return {
     'github.event_name': event,
     'github.event.pull_request.draft': draft,
     'github.event.pull_request.user.login': login,
     'github.head_ref': head,
-    'needs.changes.outputs.reused-sha': reusedSha,
   };
 }
 
@@ -103,7 +102,6 @@ function gateShell({ results, outputs }) {
   return command.replace(/\$\{\{ (.*?) \}\}/g, (_, expression) => {
     const output = /^needs\.changes\.outputs\.([\w-]+)$/.exec(expression);
     if (output) {
-      if (output[1] === 'reused-sha' && !(output[1] in outputs)) return 'false';
       if (output[1] === 'desktop-smoke' && !(output[1] in outputs)) return 'false';
       assert.ok(output[1] in outputs, expression);
       return outputs[output[1]];
@@ -306,86 +304,6 @@ test('eval waits for check-core so a red typecheck or lint stops before the 30-m
   assert.match(job('eval'), /^ {4}needs: \[changes, check-core\]$/m);
 });
 
-test('reused-sha on main push skips heavy jobs and satisfies e2e-gate only on refs/heads/main', () => {
-  const mainCtx = githubContext({ event: 'push', reusedSha: 'true' });
-  assert.equal(
-    evaluate(condition('e2e'), {
-      ...mainCtx,
-      'needs.changes.outputs.has-code': 'true',
-      'needs.changes.outputs.e2e-tier': 'full',
-    }),
-    false,
-  );
-  assert.equal(
-    evaluate(condition('e2e-affected'), {
-      ...mainCtx,
-      'needs.changes.outputs.has-code': 'true',
-      'needs.changes.outputs.e2e-tier': 'affected',
-    }),
-    false,
-  );
-  assert.equal(
-    evaluate(condition('gates'), {
-      ...mainCtx,
-      'job.cancelled': false,
-      'needs.changes.outputs.gates-needed': 'true',
-    }),
-    false,
-  );
-  const [okMain, okFeature] = gatePasses(
-    [
-      {
-        results: {
-          changes: 'success',
-          e2e: 'skipped',
-          'e2e-affected': 'skipped',
-          journeys: 'skipped',
-        },
-        outputs: { 'has-code': 'true', 'e2e-tier': 'full', 'reused-sha': 'true' },
-      },
-      {
-        results: {
-          changes: 'success',
-          e2e: 'skipped',
-          'e2e-affected': 'skipped',
-          journeys: 'skipped',
-        },
-        outputs: { 'has-code': 'true', 'e2e-tier': 'full', 'reused-sha': 'true' },
-      },
-    ].map((s, idx) => ({ ...s, githubRef: idx === 0 ? 'refs/heads/main' : 'refs/heads/feature' })),
-  );
-  assert.equal(okMain, true);
-  assert.equal(okFeature, false);
-});
-
-test('a queue/try run that reused a same-tree verdict satisfies both required aggregates', () => {
-  const reused = {
-    outputs: { 'has-code': 'true', 'e2e-tier': 'full', 'reused-sha': 'true' },
-    results: { changes: 'success', e2e: 'skipped', 'e2e-affected': 'skipped', journeys: 'skipped' },
-  };
-  const verdicts = gatePasses(
-    ['refs/heads/queue/try/1-a', 'refs/heads/preflight/host/lane', 'refs/heads/queue/main'].map(
-      (githubRef) => ({ ...reused, githubRef }),
-    ),
-  );
-  assert.deepEqual(verdicts, [true, false, false]);
-
-  const aggregate = job('check').match(/run: \|\n([\s\S]*)/)[1];
-  const script = (ref) =>
-    aggregate
-      .replace(/^ {10}/gm, '')
-      .replaceAll('${{ needs.changes.result }}', 'success')
-      .replaceAll('${{ needs.changes.outputs.reused-sha }}', 'true')
-      .replaceAll('${{ needs.changes.outputs.reused-run-id }}', '42')
-      .replaceAll('${{ github.event_name }}', 'push')
-      .replace(/\$\{\{[^}]*\}\}/g, 'skipped')
-      .replace(/^/, `set -e\nGITHUB_REF=${ref}\n`);
-  const passes = (ref) => spawnSync('bash', ['-c', script(ref)]).status === 0;
-  assert.equal(passes('refs/heads/queue/try/1-a'), true);
-  assert.equal(passes('refs/heads/main'), true);
-  assert.equal(passes('refs/heads/preflight/host/lane'), false);
-});
-
 test('every classify step output is re-exported as a changes job output', () => {
   const block = job('changes');
   const exposed = new Set(
@@ -428,13 +346,13 @@ test('changes classify script sets outputs across push and pull_request diffs in
     const baseSha = git('rev-parse', 'HEAD').trim();
 
     let lastBaseSha = null;
-    const runClassify = (files, { baseOverride = baseSha, env = {} } = {}) => {
+    const runClassify = (files, { baseOverride = baseSha, env = {}, message = 'change' } = {}) => {
       for (const [rel, content] of Object.entries(files)) {
         mkdirSync(dirname(join(repo, rel)), { recursive: true });
         writeFileSync(join(repo, rel), content);
       }
       git('add', '.');
-      git('commit', '-q', '-m', 'change');
+      git('commit', '-q', '-m', message);
       writeFileSync(outputFile, '');
       const run = spawnSync('bash', ['-e', '-c', classifyScript], {
         cwd: repo,
@@ -568,6 +486,25 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'true',
     );
 
+    {
+      git('update-ref', 'refs/remotes/origin/main', baseSha);
+      const preflight = { GITHUB_REF: 'refs/heads/preflight/host/lane' };
+      assert.equal(
+        runClassify({ 'apps/desktop/src/tray.ts': 'export const t = 1;\n' }, { env: preflight })[
+          'desktop-smoke'
+        ],
+        'false',
+      );
+      assert.equal(
+        runClassify(
+          { 'apps/desktop/src/tray.ts': 'export const t = 2;\n' },
+          { env: preflight, message: 'fix(desktop): tray\n\nDesktop-Smoke: run' },
+        )['desktop-smoke'],
+        'true',
+      );
+      git('update-ref', '-d', 'refs/remotes/origin/main');
+    }
+
     assert.deepEqual(runClassify({ '.github/workflows/ci.yml': 'name: ci\n' }), {
       'has-code': 'true',
       'has-sidecar': 'false',
@@ -612,7 +549,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
         env: {
           ...scrubGateEnv(),
           PREPUSH_BASE_SHA: 'deadbeef000000000000000000000000000000',
-          GITHUB_REF: 'refs/heads/queue/main',
+          GITHUB_REF: 'refs/heads/preflight/host/lane',
           GITHUB_OUTPUT: outputFile,
         },
       });
@@ -651,7 +588,6 @@ test('check fails when the gates job is red, cancelled or skipped while it was n
     const script = aggregate
       .replaceAll('${{ needs.gates.result }}', gates)
       .replaceAll('${{ needs.changes.outputs.gates-needed }}', needed)
-      .replaceAll('${{ needs.changes.outputs.reused-sha }}', 'false')
       .replaceAll('${{ needs.changes.outputs.has-code }}', 'true')
       .replaceAll('${{ needs.changes.outputs.has-sidecar }}', 'true')
       .replaceAll('${{ needs.changes.outputs.needs-integration }}', 'true')
