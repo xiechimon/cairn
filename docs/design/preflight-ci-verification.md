@@ -13,7 +13,10 @@ A lane verifies on GitHub before it enters the landing queue:
   (`<lane>` = `localLane(worktreeRoot)`, the same name stamped into `Lane:`
   trailers: a random per-machine id kept in
   `~/.config/cairn-dev/lane-machine-id`, then the worktree name; it carries no
-  host name). On a clean tree, `node scripts/ops/preflight.mjs` first runs
+  host name). `node scripts/ops/preflight.mjs` first fetches `origin/main`, so
+  every base-relative check (migration numbering, revert guard, secret scan)
+  compares the head with the main that exists now; when the fetch fails it
+  judges nothing and exits `255`. On a clean tree it then runs
   `biome format --write` over the branch's changed files and restores the
   migration journal's final newline, folding any change into `HEAD`, so a
   formatting slip never costs a round. It then stamps any unowned commits in

@@ -442,7 +442,7 @@ test('a docs-only head gets every check CI runs for it, including those outside 
   assert.ok(code.includes('scripts/test-integrity-gate.mjs'));
   assert.ok(code.includes('scripts/plan-gate.mjs'));
   assert.ok(!docs.includes('scripts/plan-gate.mjs'));
-  assert.ok(!code.includes('scripts/comment-discipline-gate.mjs'));
+  assert.ok(code.includes('scripts/comment-discipline-gate.mjs'));
 });
 
 test('a new CI check is picked up with the condition CI gives it', () => {
@@ -755,6 +755,32 @@ test('preflight folds formatter and journal-newline fixes into HEAD, and never t
     });
     assert.deepEqual(untouched, []);
     assert.equal(readFileSync(join(root, 'a.ts'), 'utf8'), 'const a  =  2\n');
+  } finally {
+    releaseTestTempDir(root);
+  }
+});
+
+test('preflight judges against the main that exists now, not the one fetched at the last rebase', () => {
+  const root = makeTestTempDir('preflight-fresh-main-');
+  const run = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const identity = ['-c', 'user.email=lane@example.invalid', '-c', 'user.name=lane'];
+  try {
+    const origin = join(root, 'origin.git');
+    const lane = join(root, 'lane');
+    const other = join(root, 'other');
+    run(root, 'init', '--quiet', '--bare', '--initial-branch=main', origin);
+    run(root, 'clone', '--quiet', origin, other);
+    run(other, ...identity, 'commit', '--quiet', '--allow-empty', '-m', 'base');
+    run(other, 'push', '--quiet', 'origin', 'HEAD:main');
+    run(root, 'clone', '--quiet', origin, lane);
+    run(other, ...identity, 'commit', '--quiet', '--allow-empty', '-m', 'landed 0282');
+    run(other, 'push', '--quiet', 'origin', 'HEAD:main');
+    const landed = run(other, 'rev-parse', 'HEAD');
+    assert.notEqual(run(lane, 'rev-parse', 'origin/main'), landed);
+    assert.equal(fastGate.refreshMain({ cwd: lane }), true);
+    assert.equal(run(lane, 'rev-parse', 'origin/main'), landed);
+    run(lane, 'remote', 'set-url', 'origin', join(root, 'gone.git'));
+    assert.equal(fastGate.refreshMain({ cwd: lane }), false);
   } finally {
     releaseTestTempDir(root);
   }

@@ -613,6 +613,19 @@ function biomeFormat(cwd, paths) {
   );
 }
 
+export function refreshMain({ cwd }) {
+  try {
+    execFileSync('git', ['fetch', '--quiet', 'origin', 'main'], {
+      cwd,
+      stdio: ['ignore', 'ignore', 'inherit'],
+      env: scrubGitEnv({ ...process.env }),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function applyMechanicalFixes({
   cwd,
   paths = committedPaths(cwd),
