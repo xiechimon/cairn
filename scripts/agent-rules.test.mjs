@@ -72,7 +72,7 @@ test('AGENTS.md Ship requires post-landing production verification (done = verif
   const agents = read('AGENTS.md');
   const ship = agents.match(/^## Ship\n([\s\S]*?)^## /m)?.[1] ?? '';
   assert.ok(ship.includes('done = verified in production'));
-  assert.match(ship, /cairn-server.*cairn-runner/);
+  assert.match(ship, /`cairn-server` on the `tw-dev` host/);
   assert.match(ship, /git merge-base --is-ancestor <landed-sha> <deployed-sha>/);
   assert.match(ship, /agent-passage\.mjs health --target prod --expect-sha <landed-sha>/);
   assert.match(ship, /Production is read-only/);
