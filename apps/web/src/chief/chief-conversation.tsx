@@ -35,6 +35,7 @@ import { EarlierLoader, type EarlierPages } from '../components/chat/earlier-loa
 import { FadeScrollerViewport } from '../components/chat/fade-scroller-viewport.js';
 import { FOLLOW_THRESHOLD, JumpToLatestButton } from '../components/chat/jump-to-latest.js';
 import { TimeDivider } from '../components/chat/message-time.js';
+import type { UnsentActions } from '../components/chat/unsent-send-retry.js';
 import { machineSecondary } from '../components/machine-label.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_PRIMARY_BUTTON } from '../components/ui/dialog-shell.js';
@@ -70,7 +71,6 @@ import { serverDraftBinding } from './composer-binding.js';
 import { ComposerSurface, type ComposerSurfaceHandle } from './composer-surface.js';
 import { resolveCoordinatorNotice } from './coordinator-outage.js';
 import type { UnsentSends } from './outbox.js';
-import { type LateArrival, withoutReturnedText } from './outbox.js';
 import { awaitingStream } from './question-lifecycle.js';
 import { type QueuedMessage, QueueTabs } from './queue-tabs.js';
 import { QuickReplies } from './quick-replies.js';
@@ -381,46 +381,14 @@ export function ChiefConversation({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const connected = useConnected();
   const outage = useConnectionOutage();
-  const restoredQuotesRef = useRef(new Map<string, readonly StagedQuote[]>());
-  const restoreSent = (text: string, outboxKey?: string) => {
+  const restoreSent = (text: string) => {
     followSentRef.current = false;
     const { quotes, body } = draftFromSent(text);
-    if (outboxKey !== undefined) restoredQuotesRef.current.set(outboxKey, quotes);
     if (quotes.length > 0) setReplyQuotes((current) => [...current, ...quotes]);
     if (body !== '') restoreToThread((cur) => (cur === '' ? body : `${cur}\n${body}`));
   };
   const restoreSentRef = useRef(restoreSent);
   restoreSentRef.current = restoreSent;
-  const activeThreadId = chief.threadId ?? null;
-  const scopeProjectId = draftScope.startsWith('chief:') ? draftScope.slice('chief:'.length) : null;
-  useEffect(() => {
-    for (const entry of unsent?.failed ?? []) {
-      if (entry.threadId !== null) {
-        if (activeThreadId === null || entry.threadId !== activeThreadId) continue;
-      } else if (entry.projectId !== scopeProjectId) {
-        continue;
-      }
-      const text = unsent?.discard(entry.key) ?? null;
-      if (text !== null) restoreSentRef.current(text, entry.key);
-    }
-  }, [unsent, activeThreadId, scopeProjectId]);
-  const clearArrivedRef = useRef<LateArrival>(() => false);
-  clearArrivedRef.current = (entry) => {
-    const here =
-      entry.threadId !== null
-        ? entry.threadId === activeThreadId
-        : entry.projectId === scopeProjectId;
-    if (!here) return false;
-    const { body } = draftFromSent(entry.text);
-    if (body !== '' && withoutReturnedText(liveDraft, body) !== liveDraft)
-      restoreToThread((cur) => withoutReturnedText(cur, body));
-    const restored = restoredQuotesRef.current.get(entry.key) ?? [];
-    restoredQuotesRef.current.delete(entry.key);
-    if (restored.length > 0)
-      setReplyQuotes((current) => current.filter((quote) => !restored.includes(quote)));
-    return true;
-  };
-  useEffect(() => unsent?.onArrivedLate((entry) => clearArrivedRef.current(entry)), [unsent]);
   const withdraw =
     onWithdraw == null
       ? undefined
@@ -434,6 +402,18 @@ export function ChiefConversation({
   withdrawRef.current = withdraw;
   const withdrawSteer = useCallback(
     (messageId: string, text: string) => withdrawRef.current?.(messageId, text),
+    [],
+  );
+  const unsentRef = useRef(unsent);
+  unsentRef.current = unsent;
+  const unsentActions = useMemo<UnsentActions>(
+    () => ({
+      retry: (outboxKey) => unsentRef.current?.retry(outboxKey),
+      withdraw: (outboxKey) => {
+        const text = unsentRef.current?.discard(outboxKey) ?? null;
+        if (text !== null) restoreSentRef.current(text);
+      },
+    }),
     [],
   );
   const waitingRerun = chief.waitingRerun === true;
@@ -757,6 +737,7 @@ export function ChiefConversation({
       item={item}
       entering={enteringKey !== null && chiefStreamRowKey(item, i) === enteringKey}
       onWithdraw={onWithdraw != null ? withdrawSteer : undefined}
+      {...(unsent !== undefined ? { unsentActions } : {})}
       joinsPrev={run?.joinsPrev === true}
       joinsNext={run?.joinsNext === true}
       continuesChannel={run?.continuesChannel === true}
@@ -939,7 +920,7 @@ export function ChiefConversation({
         >
           {(outage.phase === 'reconnecting' || outage.phase === 'long-outage') && (
             <div className="pointer-events-none absolute inset-x-0 bottom-full z-(--z-floating)">
-              <ChiefConnectionBanner phase={outage.phase} onRetry={outage.retryNow} />
+              <ChiefConnectionBanner onRetry={outage.retryNow} />
             </div>
           )}
           {composerReplacement ?? (

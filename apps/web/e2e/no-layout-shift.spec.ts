@@ -292,7 +292,7 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     });
   });
 
-  test('Coordinator composer: send error toast, running stop button, context meter and tooltip never shift toolbar', async ({
+  test('Coordinator composer: unsent mark, running stop button, context meter and tooltip never shift toolbar', async ({
     page,
   }) => {
     let releaseSend!: () => void;
@@ -375,13 +375,13 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     await expectNoLayoutShift(
       page,
       plus,
-      'Coordinator composer send failure toast',
+      'Coordinator composer send failure marks the message unsent',
       async () => {
         await composer.fill('Failing message');
         await composer.press('Enter');
         await delay(650);
         releaseSend();
-        await expect(page.locator('[data-sonner-toast]').first()).toBeVisible();
+        await expect(chiefHome.getByTestId('user-msg-retry')).toBeVisible();
       },
       { ignoreSources: ['chief-virtual-rows'] },
     );
@@ -806,7 +806,7 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
       const textarea = composerCard.locator('textarea');
       await textarea.fill('Will fail');
       await textarea.press('Enter');
-      await expect(sidePanel.getByTestId('side-chat-send-error')).toBeVisible();
+      await expect(sidePanel.getByTestId('user-msg-retry')).toBeVisible();
     });
   });
 

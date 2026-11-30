@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SSE_SILENCE_WATCHDOG_MS } from '../src/api/sse-connection.js';
 import { ChiefConnectionBanner } from '../src/chief/chief-outage-banner.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
@@ -120,7 +121,8 @@ describe('connection state from server stream reachability', () => {
     first.fireError();
     expect(connectionState.useConnected()).toBe(false);
     expect(renderBanner()).toContain('data-testid="connection-lost"');
-    expect(renderBanner()).toContain('连接断开，正在重连…');
+    expect(renderBanner()).toContain('无法连接服务器');
+    expect(renderBanner()).toContain('正在自动重试');
 
     const second = FakeEventSource.instances[1] as FakeEventSource;
     second.fireOpen();
@@ -175,7 +177,9 @@ describe('connection state from server stream reachability', () => {
     first.fireOpen();
     expect(connectionState.useConnected()).toBe(true);
 
-    vi.advanceTimersByTime(20_000);
+    vi.advanceTimersByTime(SSE_SILENCE_WATCHDOG_MS - 1);
+    expect(connectionState.useConnected()).toBe(true);
+    vi.advanceTimersByTime(1);
     expect(connectionState.useConnected()).toBe(false);
     expect(renderBanner()).toContain('data-testid="connection-lost"');
 

@@ -137,15 +137,30 @@ async function stubDetailSurface(page: Page) {
 
 const DETAIL_DRAFT = '在执行中补一句话';
 
-test('detail face: a rejected steer (409) keeps the draft word for word', async ({ page }) => {
+test('detail face: a rejected steer (409) stays as an unsent bubble and one press retries it', async ({
+  page,
+}) => {
   await stubBoot(page);
   await stubDetailSurface(page);
   let posts = 0;
+  const stored: { id: string; role: 'user'; content: string; createdAt: number; clientMessageId?: string }[] = [];
   await page.route(
     new RegExp(`/api/(conversations/${BUILD_ID}|todos/[^/?]+)/messages(\\?|$)`), (route, request) => {
+    if (request.method() === 'GET')
+      return route.fulfill({ json: { ...EMPTY_CONVERSATION, messages: stored } });
     if (request.method() !== 'POST') return route.fallback();
     posts += 1;
-    return route.fulfill({ status: 409, json: { error: 'no active step' } });
+    if (posts === 1) return route.fulfill({ status: 409, json: { error: 'no active step' } });
+    const body = request.postDataJSON() as { content: string; clientMessageId?: string };
+    const message = {
+      id: 'msg-retried',
+      role: 'user' as const,
+      content: body.content,
+      createdAt: Date.now(),
+      ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
+    };
+    stored.push(message);
+    return route.fulfill({ status: 201, json: { message } });
   });
 
   await page.goto(`/app/todo/${CARD_ID}`);
@@ -155,11 +170,18 @@ test('detail face: a rejected steer (409) keeps the draft word for word', async 
   await input.fill(DETAIL_DRAFT);
   await input.press('Enter');
 
-  // Guard: the send really hit the wire, otherwise "draft survives" is
-  // testing a no-op.
   await expect.poll(() => posts).toBe(1);
-  await expect(input).toHaveValue(DETAIL_DRAFT);
-  await evidenceShot(page, 'detail-reject-keeps-draft.png');
+  await expect(input).toHaveValue('');
+  await expect(page.getByTestId('user-msg-retry')).toHaveText('未发送 · 重试');
+  await expect(
+    page.getByTestId('user-bubble').filter({ hasText: DETAIL_DRAFT }),
+  ).toHaveAttribute('data-delivery', 'failed');
+  await evidenceShot(page, 'detail-reject-stays-in-thread.png');
+
+  await page.getByTestId('user-msg-retry').click();
+  await expect.poll(() => posts).toBe(2);
+  await expect(page.getByTestId('user-msg-retry')).toHaveCount(0);
+  await expect(page.getByTestId('user-bubble').filter({ hasText: DETAIL_DRAFT })).toHaveCount(1);
 });
 
 test('detail face: an accepted steer clears the draft', async ({ page }) => {
@@ -201,26 +223,33 @@ async function openChiefHome(page: Page) {
   return input;
 }
 
-test('chief face: a rejected send (500) keeps the draft and toasts', async ({ page }) => {
+test('chief face: a rejected send (500) stays as an unsent bubble and one press retries it', async ({
+  page,
+}) => {
   const input = await openChiefHome(page);
   let posts = 0;
   await page.route(`**/api/teams/${TEAM_ID}/chief/threads`, (route, request) => {
     if (request.method() !== 'POST') return route.fallback();
     posts += 1;
-    return route.fulfill({ status: 500, json: { error: 'upstream refused' } });
+    if (posts === 1) return route.fulfill({ status: 500, json: { error: 'upstream refused' } });
+    return route.fulfill({
+      status: 200,
+      json: { thread: { id: 'chief-1', teamId: TEAM_ID, title: CHIEF_DRAFT, createdAt: 0 } },
+    });
   });
 
   await input.fill(CHIEF_DRAFT);
   await input.press('Enter');
 
   await expect.poll(() => posts).toBe(1);
-  await expect(input).toHaveValue(CHIEF_DRAFT);
-  const toast = page.locator('[data-sonner-toast]');
-  await expect(toast).toBeVisible();
-  await expect(toast).toContainText('发送失败，请重试。');
-  await expect(toast).toContainText('服务暂时异常，请稍后重试。');
-  await expect(toast).not.toContainText('upstream refused');
-  await evidenceShot(page, 'chief-reject-keeps-draft.png');
+  await expect(input).toHaveValue('');
+  await expect(page.getByTestId('user-msg-retry')).toHaveText('未发送 · 重试');
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+  await evidenceShot(page, 'chief-reject-stays-in-thread.png');
+
+  await page.getByTestId('user-msg-retry').click();
+  await expect.poll(() => posts).toBe(2);
+  await expect(page.getByTestId('user-msg-retry')).toHaveCount(0);
 });
 
 test('chief face: an accepted send clears the draft', async ({ page }) => {

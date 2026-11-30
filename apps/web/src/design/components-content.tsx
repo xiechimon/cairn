@@ -17,6 +17,7 @@ import { MessageBubble } from '../components/chat/message-bubble.js';
 import { MessageMeta } from '../components/chat/message-meta.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
 import { TraceGroup, type TraceStep, TraceSteps } from '../components/chat/trace-steps.js';
+import { UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { EmptyState } from '../components/empty-state.js';
 import { FORM_CONTROL_CLS } from '../components/form-layout.js';
 import {
@@ -288,7 +289,7 @@ export function ConversationSection() {
       <Specimen
         id="turns"
         title="Turns"
-        code={`<Message className="justify-end">\n  <MessageContent className="max-w-[min(85%,42rem)] items-end">\n    <MessageMeta side="owner" …>\n      <MessageBubble side="owner">…</MessageBubble>\n    </MessageMeta>\n  </MessageContent>\n</Message>\n<Message><MessageContent><TraceGroup … /><MessageMeta side="coordinator" …><MessageBubble side="coordinator"><ChatMarkdown bubbles /></MessageBubble></MessageMeta></MessageContent></Message>\n<NoticeLine layout="plain">Plan approved</NoticeLine>\n<NoticeLine label="This step ended abnormally" detail={{ lines, raw }} />`}
+        code={`<Message className="justify-end">\n  <MessageContent className="max-w-[min(85%,42rem)] items-end">\n    <MessageMeta side="owner" …>\n      <MessageBubble side="owner">…</MessageBubble>\n    </MessageMeta>\n  </MessageContent>\n</Message>\n<MessageBubble side="owner">…</MessageBubble>\n<UnsentSendRetry onRetry={retry} />\n<Message><MessageContent><TraceGroup … /><MessageMeta side="coordinator" …><MessageBubble side="coordinator"><ChatMarkdown bubbles /></MessageBubble></MessageMeta></MessageContent></Message>\n<NoticeLine layout="plain">Plan approved</NoticeLine>\n<NoticeLine label="This step ended abnormally" detail={{ lines, raw }} />`}
       >
         <div className="mx-auto flex w-full max-w-170 flex-col gap-4">
           <Message className="justify-end">
@@ -302,6 +303,12 @@ export function ConversationSection() {
               >
                 <MessageBubble side="owner">Why does pnpm install fail in CI?</MessageBubble>
               </MessageMeta>
+            </MessageContent>
+          </Message>
+          <Message className="justify-end">
+            <MessageContent className="max-w-[min(85%,42rem)] flex-none items-end gap-0">
+              <MessageBubble side="owner">Retry it with a clean cache</MessageBubble>
+              <UnsentSendRetry onRetry={() => undefined} />
             </MessageContent>
           </Message>
           <Message>

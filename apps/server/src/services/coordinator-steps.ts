@@ -17,7 +17,7 @@ import {
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   TURN_STATE_OPEN,
 } from '@cairn/shared';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, notLike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notLike, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { runAfterCommit } from '../db/commit-effects.js';
 import {
@@ -141,10 +141,57 @@ export function claimPendingChiefStep(
     });
     if (lease === null) return null;
     foldQueuedChiefSteps(db, stepRow, claimedAt);
-    return db.select().from(step).where(eq(step.id, stepRow.id)).get() ?? null;
+    const claimedRow = db.select().from(step).where(eq(step.id, stepRow.id)).get() ?? null;
+    if (claimedRow !== null) placeOwnersAfterEarlierTurns(db, claimedRow, claimedAt);
+    return claimedRow;
   });
   if (claimed !== null) openTurnCapture(stepRow.id);
   return claimed;
+}
+
+function placeOwnersAfterEarlierTurns(db: Db, head: StepRow, claimedAt: number): void {
+  const owners = head.ownerMessageIds ?? [];
+  if (owners.length === 0) return;
+  const earlierTurns = db
+    .select({ claimedAt: step.claimedAt, finishedAt: step.finishedAt })
+    .from(step)
+    .where(
+      and(
+        eq(step.buildId, head.buildId),
+        eq(step.kind, 'chief'),
+        isNotNull(step.claimedAt),
+        ne(step.id, head.id),
+      ),
+    )
+    .all();
+  for (const id of owners) {
+    const owner = db
+      .select({ createdAt: chiefMessage.createdAt })
+      .from(chiefMessage)
+      .where(
+        and(
+          eq(chiefMessage.id, id),
+          eq(chiefMessage.threadId, head.buildId),
+          eq(chiefMessage.role, 'user'),
+        ),
+      )
+      .get();
+    if (owner === undefined || owner.createdAt >= claimedAt) continue;
+    const waitedBehindTurn = earlierTurns.some(
+      (turn) =>
+        turn.claimedAt !== null &&
+        turn.claimedAt < claimedAt &&
+        (turn.finishedAt ?? claimedAt) > owner.createdAt,
+    );
+    if (!waitedBehindTurn) continue;
+    db.update(chiefMessage)
+      .set({
+        createdAt: claimedAt,
+        typedAt: sql`coalesce(${chiefMessage.typedAt}, ${chiefMessage.createdAt})`,
+      })
+      .where(eq(chiefMessage.id, id))
+      .run();
+  }
 }
 
 function foldQueuedChiefSteps(db: MachineDeps['db'], head: StepRow, now: number): void {

@@ -25,6 +25,7 @@ import {
 import { MessageMeta } from '../components/chat/message-meta.js';
 import type { MessageActions } from '../components/chat/message-press-menu.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
+import { type UnsentActions, UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { useArrivals } from '../components/growth.js';
 import { MachineName } from '../components/machine-label.js';
@@ -294,6 +295,7 @@ export function chiefStreamRowKey(item: GroupedRow['item'], index: number): stri
 interface ChiefStreamRowProps {
   item: GroupedRow['item'];
   onWithdraw?: ((messageId: string, text: string) => void) | undefined;
+  unsentActions?: UnsentActions | undefined;
   entering?: boolean;
   joinsPrev?: boolean;
   joinsNext?: boolean;
@@ -567,6 +569,7 @@ function SubagentProgressList({ items }: { items: readonly ChiefSubagentInfo[] }
 export const ChiefStreamRow = memo(function ChiefStreamRow({
   item,
   onWithdraw,
+  unsentActions,
   entering = false,
   joinsPrev = false,
   joinsNext = false,
@@ -646,15 +649,19 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
     const bubbleText = sentFiles.length > 0 ? split.text.trim() : split.text;
     const showBubble = bubbleText !== '' || reply !== null || sentFiles.length === 0;
     const sending = item.delivery === 'sending';
+    const failed = item.delivery === 'failed';
+    const outboxKey = item.outboxKey;
     const steering = item.pending === 'steering';
     const actions: MessageActions = {
       at: item.createdAt,
       fallbackAt: item.at,
       text: item.text,
       onWithdraw:
-        steering && onWithdraw !== undefined && item.id != null
-          ? () => onWithdraw(item.id ?? '', item.text)
-          : undefined,
+        failed && outboxKey != null && unsentActions?.withdraw !== undefined
+          ? () => unsentActions.withdraw?.(outboxKey)
+          : steering && onWithdraw !== undefined && item.id != null
+            ? () => onWithdraw(item.id ?? '', item.text)
+            : undefined,
     };
     const channelNote =
       item.channel !== undefined && !continuesChannel ? (
@@ -670,7 +677,11 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         data-md={shown != null ? '' : undefined}
         {...(item.id != null ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
         {...highlight(item.id)}
-        {...(sending ? { 'data-delivery': 'sending' } : {})}
+        {...(sending
+          ? { 'data-delivery': 'sending' }
+          : failed
+            ? { 'data-delivery': 'failed' }
+            : {})}
         {...(steering ? { 'data-steering': '' } : {})}
         className={shown != null ? BUBBLE_MD_CLS : undefined}
       >
@@ -698,6 +709,15 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
               <MessageMeta side="owner" actions={actions} note={channelNote} disabled={sending}>
                 {bubble}
               </MessageMeta>
+            )}
+            {failed && (
+              <UnsentSendRetry
+                onRetry={
+                  outboxKey != null && unsentActions !== undefined
+                    ? () => unsentActions.retry(outboxKey)
+                    : undefined
+                }
+              />
             )}
             {sending && (
               <span role="status" className="sr-only" data-testid="chief-msg-sending">

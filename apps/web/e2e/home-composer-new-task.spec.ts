@@ -1,18 +1,32 @@
 import { expect, type Page, test } from '@playwright/test';
-import { mockLive, PROJECT, TASK, THREAD } from './chief-home-mock';
+import { HISTORY, mockLive, PROJECT, TASK, THREAD } from './chief-home-mock';
 
 const SITE = { ...PROJECT, id: 'proj-2', name: 'cairn-site', repoName: 'cairn-site' };
 
 const composer = (page: Page) => page.getByTestId('home-c').getByTestId('chief-composer-input');
 
-async function mockWorld(page: Page, rejectSend = false) {
+async function mockWorld(page: Page, messages: typeof HISTORY = []) {
   await mockLive(page, {
-    threads: rejectSend ? [] : [THREAD],
-    messages: [],
+    threads: [THREAD],
+    messages,
     todos: [TASK],
     projects: [PROJECT, SITE],
-    rejectSend,
   });
+}
+
+async function raiseToast(page: Page) {
+  await composer(page).click();
+  await page.evaluate(() => {
+    const input = document.querySelector('[data-testid=home-c] [data-testid=chief-composer-input]');
+    if (!(input instanceof HTMLTextAreaElement)) throw new Error('no home composer');
+    const files = new DataTransfer();
+    files.items.add(new File([new Uint8Array(3)], 'evil.exe', { type: 'application/x-msdownload' }));
+    input.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: files, bubbles: true, cancelable: true }),
+    );
+  });
+  await page.getByRole('button', { name: '移除附件：evil.exe' }).click();
+  await expect(page.getByRole('button', { name: '移除附件：evil.exe' })).toHaveCount(0);
 }
 
 test('the home composer is one text box: no project chip and no save-as-draft', async ({
@@ -28,10 +42,9 @@ test('the home composer is one text box: no project chip and no save-as-draft', 
 test('a toast lands over the main column, clear of the sidebar and the composer', async ({
   page,
 }) => {
-  await mockWorld(page, true);
+  await mockWorld(page, HISTORY);
   await page.goto('/app');
-  await composer(page).fill('Toast placement');
-  await composer(page).press('Enter');
+  await raiseToast(page);
   const toast = page.locator('[data-sonner-toast]').first();
   await expect(toast).toBeVisible();
   await page.waitForTimeout(500);
@@ -51,10 +64,9 @@ test('at phone width a toast lands below the menu button and clear of the compos
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await mockWorld(page, true);
+  await mockWorld(page, HISTORY);
   await page.goto('/app');
-  await composer(page).fill('Toast placement narrow');
-  await composer(page).press('Enter');
+  await raiseToast(page);
   const toast = page.locator('[data-sonner-toast]').first();
   await expect(toast).toBeVisible();
   await page.waitForTimeout(500);

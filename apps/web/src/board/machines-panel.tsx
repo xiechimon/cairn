@@ -11,7 +11,6 @@ import {
 } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useAuth } from '../api/auth.js';
-import { useConnected } from '../api/connection-state.js';
 import { useApiMutations, useComputerSteps, useComputers } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useComputerControl } from '../api/use-computer-control.js';
@@ -90,13 +89,11 @@ export function MachineChip({
   round?: boolean;
 }) {
   const { t } = useI18n();
-  const connected = useConnected();
   const host = coordinatorMachine(machines);
   const fleet = fleetStatus(machines);
   const label = joinMeta([
     t('执行机'),
     host === null ? null : machineDisplayName(host),
-    connected ? null : t('连接断开，正在重连…'),
     fleetStatusLine(fleet, t),
   ]);
   return (
@@ -110,9 +107,8 @@ export function MachineChip({
           aria-pressed={open}
           onClick={onToggle}
           data-testid="machines-button"
-          data-connected={connected}
           className={cn(
-            'relative text-content-tertiary hover:text-foreground data-[connected=false]:opacity-60 aria-pressed:bg-(--hover-1) aria-pressed:text-foreground',
+            'relative text-content-tertiary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground',
             round &&
               'size-11.5 rounded-full bg-popover text-foreground shadow-(--e2) hover:bg-popover dark:hover:bg-popover aria-pressed:bg-(--hover-1) dark:aria-pressed:bg-(--hover-1)',
           )}

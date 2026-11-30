@@ -552,7 +552,7 @@ test('a reload during an unanswered send resends it under its key without openin
   expect(held[0]!.clientMessageId).toEqual(expect.any(String));
 });
 
-test('a send that fails after its task was closed says so and brings the text back', async ({ page }) => {
+test('a send refused after its task view was closed waits in that thread as unsent, with no toast', async ({ page }) => {
   const task = await runningTask(page);
   let refuse: (() => Promise<void>) | undefined;
   await page.route('**/api/conversations/completed-build/messages', (route) => {
@@ -565,11 +565,11 @@ test('a send that fails after its task was closed says so and brings the text ba
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(page.getByRole('textbox', { name: '回复这个任务' })).toHaveCount(0);
   await refuse!();
-  const toast = page.locator('[data-sonner-toast]');
-  await expect(toast).toHaveCount(1);
-  await expect(toast).toContainText('有一条消息尚未确认发出');
-  await toast.getByRole('button', { name: '打开对话' }).click();
-  await expect(page.getByTestId('composer-card').getByRole('textbox')).toHaveValue('Fails behind my back');
+  await page.waitForTimeout(1000);
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+  await page.goto('/app/todo/completed-task');
+  await expect(page.getByTestId('user-msg-retry')).toBeVisible();
+  await expect(page.getByTestId('composer-card').getByRole('textbox')).toHaveValue('');
 });
 
 for (const shut of ['archived', 'closed'] as const)
@@ -588,7 +588,10 @@ for (const shut of ['archived', 'closed'] as const)
   if (shut === 'archived') task.archive();
   else task.setPhase('closed');
   await page.reload();
-  await expect(page.getByTestId('side-chat-unsent-text')).toHaveText('Keep these words readable');
+  const unsent = page.getByTestId('user-bubble').filter({ hasText: 'Keep these words readable' });
+  await expect(unsent).toHaveAttribute('data-delivery', 'failed');
+  await expect(page.getByTestId('user-msg-retry')).toHaveText('未发送');
+  await expect(page.getByRole('button', { name: '未发送 · 重试' })).toHaveCount(0);
   await page.waitForTimeout(1000);
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
 });
@@ -611,7 +614,7 @@ test('a saved failed reply stays visible when the task turns missing or unavaila
   await page.reload();
   await expect(page.getByTestId('side-chat-unavailable')).toHaveAttribute('data-state', 'error');
   await expect(page.getByTestId('side-chat-unsent-text')).toHaveText('Keep failed reply visible across unavailable states');
-  await expect(page.getByTestId('side-chat-send-error')).toBeVisible();
+  await expect(page.getByTestId('side-chat-unavailable').getByTestId('user-msg-retry')).toHaveText('未发送');
 
   task.setTodoState(404);
   await page.getByTestId('side-chat-unavailable').getByRole('button', { name: '重试' }).click();

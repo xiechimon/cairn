@@ -1,6 +1,5 @@
 import type { KeyboardEvent } from 'react';
 import { expect, test, vi } from 'vitest';
-import { withoutReturnedText } from '../src/chief/outbox.js';
 import { useComposerWire } from '../src/overlay/composer-wire.js';
 import { DraftSync } from '../src/overlay/draft-sync.js';
 
@@ -301,11 +300,7 @@ test('async caller preserves M2 typed before M1 promise settles', async () => {
   expect(draftProp).toBe('Second');
 });
 
-test('failed-send withoutReturnedText restore does not merge new draft text and sendAfterUploadRef / draftSync.refresh preserve input', async () => {
-  expect(withoutReturnedText('M1', 'M1')).toBe('');
-  expect(withoutReturnedText('M1\nM2', 'M1')).toBe('M2');
-  expect(withoutReturnedText('M2\nM1', 'M1')).toBe('M2');
-
+test('a send waiting on an upload and a draft refresh both keep what the user typed', async () => {
   hooks.reset();
   let resolveUpload: ((tokens: string[]) => void) | undefined;
   let draftProp = 'Attach note';

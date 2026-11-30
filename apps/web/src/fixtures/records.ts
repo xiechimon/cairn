@@ -451,7 +451,7 @@ export type TranscriptItem =
       markdown?: string;
       id?: string;
       outboxKey?: string;
-      delivery?: 'sending';
+      delivery?: 'sending' | 'failed';
       at?: string;
       createdAt?: number;
     }
@@ -708,7 +708,7 @@ export type ChiefStreamItem =
       id?: string;
       markdown?: string;
       pending?: 'steering' | 'queued' | 'held';
-      delivery?: 'sending';
+      delivery?: 'sending' | 'failed';
       outboxKey?: string;
       at?: string;
       createdAt?: number;

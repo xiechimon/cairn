@@ -49,6 +49,12 @@
       "reason": "the request-path line parroted the user's message and was retired on 2026-11-29; the first reply is the model's own text"
     },
     {
+      "id": "unsent-text-handback",
+      "pattern": "\\bwithoutReturnedText\\b|\\bsubscribeLateArrival\\b|\\bannounceUnsent\\b|\u4e0d\u786e\u5b9a\u662f\u5426\u9001\u8fbe",
+      "canary": "announceUnsent shows \u4e0d\u786e\u5b9a\u662f\u5426\u9001\u8fbe and withoutReturnedText strips the handed-back text",
+      "reason": "a failed send no longer goes back to the composer with a toast; on 2026-11-30 it became a bubble that stays in the thread, resends itself after an outage and marks only a refused send \u672a\u53d1\u9001 \u00b7 \u91cd\u8bd5"
+    },
+    {
       "id": "plan-model-review",
       "pattern": "\\b(?:Reviewer-Model|Plan-SHA256)\\b|\\bVerdict:\\s*(?:PASS|CONCERNS|BLOCK|FAIL)\\b",
       "canary": "- Verdict: PASS\n- Plan-SHA256: <hash>",

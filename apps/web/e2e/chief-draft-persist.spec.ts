@@ -135,7 +135,7 @@ test('live face: an accepted send clears the persisted draft (no resurrection)',
   await expect(input).toHaveValue('');
 });
 
-test('live face: a rejected send keeps the draft in the box and in storage (#631)', async ({
+test('live face: a rejected send moves out of the box into the thread and stays there after a reload (#631)', async ({
   page,
 }) => {
   const { input } = await openChiefComposer(page);
@@ -148,14 +148,17 @@ test('live face: a rejected send keeps the draft in the box and in storage (#631
   await expect.poll(() => storedDraft(page)).toBe(DRAFT);
   await input.press('Enter');
 
-  await expect(page.getByText('发送失败，请重试。')).toBeVisible();
-  await expect(input).toHaveValue(DRAFT);
-  await expect.poll(() => storedDraft(page)).toBe(DRAFT);
-  await evidenceShot(page, 'send-rejected-draft-persisted.png');
+  const unsent = page.locator('[data-testid=chief-bubble][data-delivery=failed]').filter({ hasText: DRAFT });
+  await expect(unsent).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+  await expect(input).toHaveValue('');
+  await expect.poll(() => storedDraft(page)).toBeNull();
+  await evidenceShot(page, 'send-rejected-kept-in-thread.png');
 
   await reloadHoldingStorage(page);
   await expect(input).toBeVisible();
-  await expect(input).toHaveValue(DRAFT);
+  await expect(input).toHaveValue('');
+  await expect(unsent).toBeVisible();
 });
 
 test('live face: route switches keep the draft (D6 zero regression)', async ({ page }) => {
@@ -220,7 +223,7 @@ test('live face: a draft stored by another device appears on open (D110)', async
   await evidenceShot(page, 'server-draft-from-other-device.png');
 });
 
-test('live face: an accepted send clears the server draft; a rejected send keeps it (D110)', async ({
+test('live face: an accepted send clears the server draft, also when it lands on a retry (D110)', async ({
   page,
 }) => {
   const { input, store } = await openChiefComposer(page, {});
@@ -238,12 +241,13 @@ test('live face: an accepted send clears the server draft; a rejected send keeps
   await input.fill(DRAFT);
   await expect.poll(() => store.content).toBe(DRAFT);
   await input.press('Enter');
-  await expect(page.getByText('发送失败，请重试。')).toBeVisible();
-  await expect(input).toHaveValue(DRAFT);
-  await expect.poll(() => store.content).toBe(DRAFT);
+  const unsent = page.locator('[data-testid=chief-bubble][data-delivery=failed]').filter({ hasText: DRAFT });
+  await expect(unsent).toBeVisible();
+  await expect(input).toHaveValue('');
 
   accept = true;
-  await input.press('Enter');
+  await page.getByTestId('user-msg-retry').click();
+  await expect(unsent).toHaveCount(0);
   await expect(input).toHaveValue('');
   await expect.poll(() => store.content).toBe('');
   expect(store.updatedAt).toBeNull();

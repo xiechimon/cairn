@@ -44,7 +44,6 @@ export const MARK_DONE_MS = 2200;
 export const PILL_FADE_MS = 160;
 export const ANNOUNCE_SETTLE_MS = 600;
 
-const CONNECTION_LOST_LABEL = '连接断开，正在重连…';
 const OUTAGE_LABEL = '等待恢复';
 const RESPONDING_KEY = '模型输出中…';
 const QUOTA_WAIT_PREFIX = '等额度';
@@ -107,20 +106,14 @@ export function lastTurnOf(stream: readonly ChiefStreamItem[]): LastTurn {
 export interface StatusMarkInput {
   chief: Pick<ChiefContent, 'running' | 'runningTool' | 'stream' | 'outage'>;
   questionPending: boolean;
-  connected: boolean;
 }
 
 function view(id: StatusMarkId, label = STATUS_MARK_LABELS[id], announce = true): StatusMarkView {
   return { id, label, announce };
 }
 
-export function statusMarkView({
-  chief,
-  questionPending,
-  connected,
-}: StatusMarkInput): StatusMarkView {
+export function statusMarkView({ chief, questionPending }: StatusMarkInput): StatusMarkView {
   if (questionPending) return view('ask');
-  if (!connected) return view('offline', CONNECTION_LOST_LABEL, false);
   if (chief.outage != null) return view('offline', OUTAGE_LABEL, false);
   const stream = chief.stream ?? [];
   if (chief.running !== true) return view(lastTurnOf(stream) === 'error' ? 'error' : 'idle');
@@ -143,7 +136,6 @@ export function statusMarkView({
 }
 
 export function chatMarkView(input: StatusMarkInput): StatusMarkView {
-  if (!input.connected) return view('idle', '', false);
   const marked = statusMarkView(input);
   return marked.id === 'error' ? view('idle') : marked;
 }

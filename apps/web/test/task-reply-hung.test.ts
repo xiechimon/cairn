@@ -103,25 +103,3 @@ test('only the outbox reports a typed send, so a late arrival can take its error
   sendSteerFailure.variables = undefined;
 });
 
-test('once the task composer has seen a late arrival, the same words are a new message even if the draft had moved on', async () => {
-  const typed = {
-    account: null,
-    todoId: 'idle-task',
-    buildId: 'idle-task-build',
-    text: 'continue',
-    mode: 'queue' as const,
-    onFailed: () => {},
-  };
-  const first = enqueueTaskSend({
-    ...typed,
-    deliver: async () => {
-      throw new Error('no reply');
-    },
-  });
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  expect(discardTaskFailed(first)).toBe('continue');
-  const stop = runningTaskChat('idle-task').unsent?.onArrivedLate(() => false);
-  taskOutbox.land(first, 'stored-message');
-  stop?.();
-  expect(enqueueTaskSend({ ...typed, deliver: () => new Promise(() => {}) })).not.toBe(first);
-});

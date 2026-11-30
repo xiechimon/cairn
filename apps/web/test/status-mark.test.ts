@@ -23,7 +23,6 @@ function input(over: Partial<StatusMarkInput['chief']> = {}, rest: Partial<Statu
   return {
     chief: { running: true, stream: [USER], ...over },
     questionPending: false,
-    connected: true,
     ...rest,
   } satisfies StatusMarkInput;
 }
@@ -53,25 +52,11 @@ describe('statusMarkView', () => {
     ).toBe('idle');
   });
 
-  it('rests in chat when the connection drops so the composer card is the only disconnect notice', () => {
-    expect(chatMarkView(input({}, { connected: false }))).toEqual({
-      id: 'idle',
-      label: '',
-      announce: false,
-    });
-  });
 
   it('a pending question is ask, even while a tool runs', () => {
     expect(statusMarkView(input({ runningTool: 'bash' }, { questionPending: true })).id).toBe('ask');
   });
 
-  it('a lost connection is offline with the banner wording and no second announcement', () => {
-    expect(statusMarkView(input({}, { connected: false }))).toEqual({
-      id: 'offline',
-      label: '连接断开，正在重连…',
-      announce: false,
-    });
-  });
 
   it('an outage waits to resume', () => {
     const view = statusMarkView(

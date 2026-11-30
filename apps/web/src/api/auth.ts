@@ -264,7 +264,7 @@ const PAIR_PATH = '/api/remote/pair';
 const PAIR_REQUEST_PATH = '/api/remote/pair/request';
 const PAIR_CLAIM_PATH = '/api/remote/pair/claim';
 const PAIR_CLAIM_POLL_MS = 2_000;
-const SESSION_REQUEST_TIMEOUT_MS = 5_000;
+export const SESSION_REQUEST_TIMEOUT_MS = 30_000;
 const PROBE_RETRY_INITIAL_MS = 250;
 const PROBE_RETRY_MAX_MS = 4_000;
 

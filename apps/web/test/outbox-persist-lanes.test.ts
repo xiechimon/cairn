@@ -5,7 +5,6 @@ import {
   type OutboxEntry,
   type OutboxStore,
   type StoredOutboxEntry,
-  withoutReturnedText,
 } from '../src/chief/outbox.js';
 
 const MINUTE = 60_000;
@@ -54,7 +53,6 @@ function page(store: OutboxStore, id: string, sendTimeoutMs?: number) {
 
 const send = (threadId: string | null, text: string) => ({
   scope: 'u/team',
-  globalThreadId: null,
   threadId,
   projectId: null,
   text,
@@ -105,7 +103,7 @@ test('task replies are kept in browser storage', async () => {
   expect(open).toHaveBeenCalledWith('cairn-task-outbox', 1);
 });
 
-test('a send older than 10 minutes is not sent again by itself and its text is handed back', async () => {
+test('a send older than 10 minutes is not sent again by itself and comes back as unsent', async () => {
   const mem = memoryStore([
     {
       key: 'old',
@@ -125,11 +123,9 @@ test('a send older than 10 minutes is not sent again by itself and its text is h
   await wait(5);
 
   expect(next.calls).toHaveLength(0);
-  expect(box.entries()).toMatchObject([
-    { text: 'from this morning', state: 'failed', failure: 'stale' },
-  ]);
+  expect(box.entries()).toMatchObject([{ text: 'from this morning', state: 'failed' }]);
   expect(mem.rows.get('old')?.state).toBe('failed');
-  expect(failed).toEqual(['from this morning']);
+  expect(failed).toEqual([]);
 });
 
 test('a hung send does not delay a send in another conversation', async () => {
@@ -157,18 +153,35 @@ test('a new conversation keeps its order once it has an id', async () => {
   expect(texts()).toEqual(['one', 'two', 'three']);
 });
 
-test('a send with no reply is aborted, fails visibly, and the next one in the conversation goes out', async () => {
-  const box = page(memoryStore().store, 'a', 20);
+test('a send with no reply is aborted and resent under its key before the next one in the conversation goes out', async () => {
+  const box = createOutbox({
+    now: () => NOW,
+    mintKey: (() => {
+      let minted = 0;
+      return () => `a-${++minted}`;
+    })(),
+    sendTimeoutMs: 20,
+    retryBaseMs: 1,
+  });
   const { calls, deliver, texts } = gate();
   const failures: unknown[] = [];
   box.enqueue(send('t1', 'hangs'), deliver, { onFailed: (_entry, error) => failures.push(error) });
   box.enqueue(send('t1', 'next'), deliver);
-  await wait(30);
+  await vi.waitFor(() => {
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    expect(calls.at(-1)?.signal?.aborted).not.toBe(true);
+  });
 
   expect(calls[0]?.signal?.aborted).toBe(true);
-  expect(box.entries()[0]).toMatchObject({ state: 'failed', failure: 'timeout' });
-  expect(failures).toMatchObject([{ name: 'SendTimeoutError' }]);
-  expect(texts()).toEqual(['hangs', 'next']);
+  expect(box.entries()[0]).toMatchObject({ state: 'sending' });
+  expect(failures).toEqual([]);
+  expect(new Set(texts())).toEqual(new Set(['hangs']));
+  expect(new Set(calls.map((call) => call.entry.key))).toEqual(new Set(['a-1']));
+  calls.at(-1)?.resolve('t1');
+  await vi.waitFor(() => expect(texts()).toContain('next'));
+  const firstNext = texts().indexOf('next');
+  expect(new Set(texts().slice(0, firstNext))).toEqual(new Set(['hangs']));
+  expect(new Set(texts().slice(firstNext))).toEqual(new Set(['next']));
 });
 
 test('a message that arrives after its timeout counts as sent', async () => {
@@ -176,101 +189,42 @@ test('a message that arrives after its timeout counts as sent', async () => {
   const box = page(mem.store, 'a', 10);
   box.enqueue(send('t1', 'slow'), gate().deliver);
   await wait(30);
-  expect(box.entries()[0]?.state).toBe('failed');
+  expect(box.entries()[0]?.state).toBe('sending');
   box.land('a-1', 'message-1');
   await wait();
   expect(box.entries()).toMatchObject([{ state: 'sent', messageId: 'message-1' }]);
   expect(mem.rows.size).toBe(0);
 });
 
-test('a message that arrives after its text went back to the composer reports that text', async () => {
-  const mem = memoryStore();
-  const box = page(mem.store, 'a', 10);
-  const late: string[] = [];
-  box.subscribeLateArrival((entry) => {
-    late.push(entry.text);
-    return true;
-  });
-  box.enqueue(send('t1', 'slow'), gate().deliver);
-  await wait(30);
-  expect(box.discard('a-1')?.text).toBe('slow');
-  box.land('a-1', 'message-1');
-  await wait();
-  expect(late).toEqual(['slow']);
-  expect(mem.rows.size).toBe(0);
-});
-
 test('a failed send that is stored does not hold back an app update, an in-flight one does', async () => {
   const { hasPendingSend } = await import('../src/chief/outbox.js');
-  const box = page(memoryStore().store, 'a', 20);
-  box.enqueue(send('t1', 'hangs'), gate().deliver);
+  const box = page(memoryStore().store, 'a');
+  let refuse: () => void = () => {};
+  box.enqueue(send('t1', 'refused'), () => new Promise((_resolve, reject) => {
+    refuse = () => reject(new Error('refused'));
+  }));
+  await wait();
   expect(hasPendingSend(box.entries())).toBe(true);
-  await wait(40);
-  expect(box.entries()[0]?.state).toBe('failed');
+  refuse();
+  await vi.waitFor(() => expect(box.entries()[0]?.state).toBe('failed'));
   expect(hasPendingSend(box.entries())).toBe(false);
 });
 
-test('a timeout tells the user delivery is unknown and to look before resending', async () => {
-  const { SendTimeoutError } = await import('../src/lib/send-errors.js');
-  const { describeError } = await import('../src/lib/error-copy.js');
-  expect(describeError(new SendTimeoutError(), (source) => source)).toBe(
-    '不确定是否送达，重发前请先看对话里有没有这条。',
-  );
-});
-
-test('the same words typed after the ten-minute window are a new message, not a replay', async () => {
-  let clock = NOW;
-  let minted = 0;
-  const box = createOutbox({ now: () => clock, mintKey: () => `k${++minted}` });
-  const refused: Deliver = async () => {
-    throw new Error('refused');
-  };
-  const first = box.enqueue(send('t1', 'continue'), refused);
-  await wait();
-  box.discard(first);
-  clock += 11 * MINUTE;
-  expect(box.enqueue(send('t1', 'continue'), refused)).not.toBe(first);
-});
-
-test('a task reply resent after the task moved to a new build keeps its key and its place in line', async () => {
-  let minted = 0;
-  const box = createOutbox({ now: () => NOW, mintKey: () => `k${++minted}`, sendTimeoutMs: 20 });
-  const task = { todoId: 'todo-1', mode: 'reply' as const };
-  const silent: Deliver = () => new Promise(() => {});
-  const first = box.enqueue({ ...send('old-build', 'Say it once'), task }, silent);
-  await new Promise((resolve) => setTimeout(resolve, 40));
-  box.discard(first);
-  expect(box.enqueue({ ...send('new-build', 'Say it once'), task }, silent)).toBe(first);
-
-  const started: string[] = [];
-  box.enqueue({ ...send('newer-build', 'and then this'), task }, async (entry) => {
-    started.push(entry.text);
-    return { threadId: 'newer-build', messageId: null };
-  });
-  await wait();
-  expect(started).toEqual([]);
-});
-
-test('a joined draft drops whichever returned message turns out to have arrived', () => {
-  expect(withoutReturnedText('first one\nsecond one', 'first one')).toBe('second one');
-  expect(withoutReturnedText('first one\nsecond one\nthird one', 'second one')).toBe('first one\nthird one');
-  expect(withoutReturnedText('first one\nsecond one', 'second one')).toBe('first one');
-  expect(withoutReturnedText('first one, edited\nsecond one', 'first one')).toBe('first one, edited\nsecond one');
-});
-
-test('a failure already on record is not announced again on the next load', async () => {
+test('a failure already on record comes back as an unsent bubble without a new notice', async () => {
   const mem = memoryStore();
-  const first = page(mem.store, 'a', 10);
-  first.enqueue(send('t1', 'refused for good'), gate().deliver);
+  const first = page(mem.store, 'a');
+  first.enqueue(send('t1', 'refused for good'), async () => {
+    throw new Error('refused');
+  });
   await vi.waitFor(() => expect(mem.rows.get('a-1')?.state).toBe('failed'), { timeout: 5000 });
-  const repeats: (boolean | undefined)[] = [];
+  const notices: string[] = [];
   const next = page(mem.store, 'b');
   await next.resume('u/team', gate().deliver, {
-    onFailed: (_entry, _error, repeat) => repeats.push(repeat),
+    onFailed: (entry) => notices.push(entry.text),
   });
   await wait();
   expect(next.entries()).toMatchObject([{ state: 'failed', text: 'refused for good' }]);
-  expect(repeats).toEqual([true]);
+  expect(notices).toEqual([]);
 });
 
 test('a failed send that could not be stored holds back an app update', async () => {
@@ -279,8 +233,10 @@ test('a failed send that could not be stored holds back an app update', async ()
     ...memoryStore().store,
     put: () => Promise.reject(new Error('quota')),
   };
-  const box = page(broken, 'a', 10);
-  box.enqueue(send('t1', 'only in memory'), gate().deliver);
+  const box = page(broken, 'a');
+  box.enqueue(send('t1', 'only in memory'), async () => {
+    throw new Error('refused');
+  });
   await vi.waitFor(() => expect(box.entries()[0]?.state).toBe('failed'), { timeout: 5000 });
   expect(hasPendingSend(box.entries())).toBe(true);
 });

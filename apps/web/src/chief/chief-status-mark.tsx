@@ -1,6 +1,5 @@
 import { cn } from 'cn';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useConnected } from '../api/connection-state.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { formatClock, useLiveSeconds } from '../components/chat/live-row.js';
 import { Button } from '../components/ui/button.js';
@@ -264,17 +263,16 @@ export function ChiefStatusMark({
   className?: string;
   onTrace?: () => void;
 }) {
-  const connected = useConnected();
   const questionPending = useQuestionPending();
-  const base = chatMarkView({ chief, questionPending, connected });
+  const base = chatMarkView({ chief, questionPending });
   const stream = chief.stream ?? [];
   const lastTurn = lastTurnOf(stream);
   const sawActiveRef = useRef(false);
   const [done, setDone] = useState(false);
   useEffect(() => {
     if (isActiveMark(base.id)) sawActiveRef.current = true;
-    if (!connected || !finishedTurn(sawActiveRef.current, base.id, lastTurn)) {
-      if (!connected || base.id !== 'idle') setDone(false);
+    if (!finishedTurn(sawActiveRef.current, base.id, lastTurn)) {
+      if (base.id !== 'idle') setDone(false);
       return;
     }
     sawActiveRef.current = false;
@@ -284,7 +282,7 @@ export function ChiefStatusMark({
       window.clearTimeout(id);
       setDone(false);
     };
-  }, [base.id, connected, lastTurn]);
+  }, [base.id, lastTurn]);
   const live =
     chief.running === true ? stream.findLast((item) => item.kind === 'streaming') : undefined;
   const elapsed = useLiveSeconds(live?.kind === 'streaming' ? live.startedAt : null);
@@ -304,12 +302,9 @@ export function ChiefStatusMark({
 
 export function CoordinatorGlyph({ className = 'size-5' }: { className?: string }) {
   const root = useOptionalChiefRoot();
-  const connected = useConnected();
   const questionPending = useQuestionPending();
   const id =
-    root == null
-      ? 'idle'
-      : statusMarkView({ chief: root.surface.chiefData, questionPending, connected }).id;
+    root == null ? 'idle' : statusMarkView({ chief: root.surface.chiefData, questionPending }).id;
   if (id === 'error')
     return (
       <svg aria-hidden="true" viewBox="0 0 16 16" className={className} data-mark={id}>

@@ -155,10 +155,13 @@ test('a completed task accepts a follow-up and shows its user bubble and running
   await expect(input).toBeEnabled();
   await input.fill('Add a regression test');
   await composer.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.getByText(refusal, { exact: true }).first()).toBeVisible();
+  await expect(
+    page.locator('[data-testid=user-bubble][data-delivery=failed]').filter({ hasText: 'Add a regression test' }),
+  ).toBeVisible();
   await expect(page.getByText('当前没有运行中的会话，消息未送出', { exact: true })).toHaveCount(0);
-  await expect(input).toHaveValue('Add a regression test');
-  await composer.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+  await expect(input).toHaveValue('');
+  await page.getByTestId('user-msg-retry').click();
   await expect.poll(() => sent).toEqual(['Add a regression test']);
   await expect(
     page.getByTestId('user-bubble').filter({ hasText: 'Add a regression test' }),

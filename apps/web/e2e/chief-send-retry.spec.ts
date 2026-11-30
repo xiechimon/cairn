@@ -187,7 +187,7 @@ test('a sent message shows at once and dimmed, and the composer clears before th
   expect(posts).toHaveLength(1);
 });
 
-test('a rejected send returns the text to the composer, and sending it again reuses the client message id', async ({
+test('a rejected send stays in the thread as unsent, and one press retries it with the same client message id', async ({
   page,
 }) => {
   const { posts, ledger } = await mockCoordinator(page, false, { rejectFirst: true });
@@ -195,12 +195,15 @@ test('a rejected send returns the text to the composer, and sending it again reu
   await expect(bubbles(page)).toHaveCount(1);
   await composer(page).fill('Do not lose this message');
   await composer(page).press('Enter');
-  await expect(page.getByText('发送失败，请重试。')).toBeVisible();
-  await expect(composer(page)).toHaveValue('Do not lose this message');
-  await expect(bubbles(page)).toHaveCount(1);
+  await expect(page.getByTestId('user-msg-retry')).toHaveText('未发送 · 重试');
+  await expect(composer(page)).toHaveValue('');
+  const bubble = bubbles(page).filter({ hasText: 'Do not lose this message' });
+  await expect(bubble).toHaveAttribute('data-delivery', 'failed');
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
   expect(ledger.size).toBe(0);
-  await composer(page).press('Enter');
-  await expect(bubbles(page).filter({ hasText: 'Do not lose this message' })).toHaveCount(1);
+  await page.getByTestId('user-msg-retry').click();
+  await expect(page.getByTestId('user-msg-retry')).toHaveCount(0);
+  await expect(bubble).toHaveCount(1);
   await expect(composer(page)).toHaveValue('');
   await expect(sending(page)).toHaveCount(0);
   expect(posts).toHaveLength(2);
@@ -227,22 +230,25 @@ test('a send whose response is lost stays pending and is delivered once with the
   await expect(bubbles(page).filter({ hasText: 'Retry me' })).toHaveCount(1);
 });
 
-test('a returned message that is edited is sent under a new client message id', async ({ page }) => {
+test('a new message sent while an earlier one is unsent gets its own client message id', async ({
+  page,
+}) => {
   const { posts } = await mockCoordinator(page, false, { rejectFirst: true });
   await page.goto('/app');
   await expect(bubbles(page)).toHaveCount(1);
   await composer(page).fill('Fix my typo');
   await composer(page).press('Enter');
-  await expect(composer(page)).toHaveValue('Fix my typo');
-  await expect(bubbles(page)).toHaveCount(1);
+  await expect(page.getByTestId('user-msg-retry')).toBeVisible();
+  await expect(composer(page)).toHaveValue('');
   await composer(page).fill('Fixed my typo');
   await composer(page).press('Enter');
   await expect(bubbles(page).filter({ hasText: 'Fixed my typo' })).toHaveCount(1);
   await expect.poll(() => posts.length).toBe(2);
   expect(posts[1]?.clientMessageId).not.toBe(posts[0]?.clientMessageId);
+  await expect(bubbles(page).filter({ hasText: 'Fix my typo' })).toHaveCount(1);
 });
 
-test('text typed after sending is kept when that send fails', async ({ page }) => {
+test('text typed after sending stays in the composer when that send fails', async ({ page }) => {
   await mockCoordinator(page, false, { rejectFirst: true, postDelay: 600 });
   await page.goto('/app');
   await expect(bubbles(page)).toHaveCount(1);
@@ -250,9 +256,9 @@ test('text typed after sending is kept when that send fails', async ({ page }) =
   await composer(page).press('Enter');
   await expect(sending(page)).toHaveText('Sent first');
   await composer(page).fill('Typed while it was sending');
-  await expect(page.getByText('发送失败，请重试。')).toBeVisible();
-  await expect(composer(page)).toHaveValue('Typed while it was sending\nSent first');
-  await expect(bubbles(page)).toHaveCount(1);
+  await expect(page.getByTestId('user-msg-retry')).toBeVisible();
+  await expect(composer(page)).toHaveValue('Typed while it was sending');
+  await expect(bubbles(page).filter({ hasText: 'Sent first' })).toHaveCount(1);
 });
 
 test('messages sent back to back are posted one at a time, in the order they were sent', async ({

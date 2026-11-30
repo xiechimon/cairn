@@ -269,6 +269,35 @@ describe('chief turn queue (T5): one turn per thread, oldest first', () => {
     expect(stripTurnContext(next?.instruction ?? '')).toBe('第二句');
   });
 
+  test('a message the running reply never read reloads below that reply, keeping when it was typed', async () => {
+    const w = await setupWorld();
+    const first = await w.send('马上要压缩了');
+    const turn = await w.claim();
+    const second = await w.send('是吗？');
+    const typedAt = w.messages().find((m) => m.id === second)!.createdAt;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await w.reportTool(turn!.step.id, {
+      kind: 'transcript_row',
+      row: {
+        id: `${turn!.step.id}-reply`,
+        role: 'assistant',
+        content: [{ type: 'text', text: '是。上下文只剩 2,226 tokens。' }],
+        createdAt: Date.now(),
+      },
+    });
+    await w.done(turn!.step.id, { status: 'success' });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(stripTurnContext((await w.claim())?.instruction ?? '')).toBe('是吗？');
+    const res = await call(w.s.app, 'GET', `/api/conversations/${w.threadId}/messages`);
+    const shown = (
+      (await res.json()) as { messages: { id: string; origin?: string | null }[] }
+    ).messages
+      .filter((m) => m.id === first || m.id === second || m.id === `${turn!.step.id}-reply`)
+      .map((m) => m.id);
+    expect(shown).toEqual([first, `${turn!.step.id}-reply`, second]);
+    expect(w.messages().find((m) => m.id === second)!.typedAt).toBe(typedAt);
+  });
+
   test('a message from outside the composer while a turn runs waits as queued', async () => {
     const w = await setupWorld();
     await w.send('第一句');

@@ -145,7 +145,7 @@ export function LiveDataBridge() {
       {showOverlayBadge && (
         <div role="status" className="fixed top-2 right-3 z-(--z-dialog) flex items-center gap-1.5">
           <Badge variant="secondary" className="bg-popover text-muted-foreground transition-none">
-            {t(outage.phase === 'long-outage' ? '无法连接服务器' : '正在重新连接…')}
+            {t('无法连接服务器')}
           </Badge>
           <Button
             variant="ghost"

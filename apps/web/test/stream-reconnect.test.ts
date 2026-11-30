@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createConnectionStore } from '../src/api/connection-state.js';
 import {
+  SSE_ALIVE_MS,
+  SSE_RESOLVE_TIMEOUT_MS,
   type StreamGuards,
   type StreamSourceSink,
   type StreamTransport,
@@ -129,7 +131,7 @@ describe('retry cadence after a dropped stream', () => {
     await settled();
     expect(attempts).toBe(1);
 
-    await vi.advanceTimersByTimeAsync(4_900);
+    await vi.advanceTimersByTimeAsync(SSE_RESOLVE_TIMEOUT_MS - 100);
     expect(attempts).toBe(1);
 
     await vi.advanceTimersByTimeAsync(100);
@@ -161,7 +163,7 @@ describe('wake hints', () => {
     await settled();
     const first = sources[0] as FakeSource;
     openGreeting(first);
-    await vi.advanceTimersByTimeAsync(13_000);
+    await vi.advanceTimersByTimeAsync(SSE_ALIVE_MS + 1_000);
     expect(sources).toHaveLength(1);
 
     hints.wake?.(false);

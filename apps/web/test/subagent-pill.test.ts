@@ -84,7 +84,7 @@ describe('path 13: Coordinator subagent silent chat stream contract (Option A)',
       ],
     });
     expect(chief.stream?.map((item) => item.kind)).toEqual(['user', 'streaming']);
-    const mark = statusMarkView({ chief, questionPending: false, connected: true });
+    const mark = statusMarkView({ chief, questionPending: false });
     expect(mark.id).toBe('think');
     expect(mark.label).toBe('正在思考');
   });

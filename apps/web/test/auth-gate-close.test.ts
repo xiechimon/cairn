@@ -302,7 +302,7 @@ describe('the sign-in gate', () => {
   });
 
   it.each(['response', 'body'] as const)(
-    'shares one five-second deadline with the descriptor %s',
+    'shares one session deadline with the descriptor %s',
     async (step) => {
       vi.useFakeTimers();
       browser('#pair=link-code&env=test-env');
@@ -317,7 +317,7 @@ describe('the sign-in gate', () => {
         [SESSION]: unauthorized,
       });
       const pending = request(PROJECTS);
-      await vi.advanceTimersByTimeAsync(4_000);
+      await vi.advanceTimersByTimeAsync(auth.SESSION_REQUEST_TIMEOUT_MS - 1_000);
       if (step === 'body') {
         headers.resolve(response);
         await vi.advanceTimersByTimeAsync(0);
@@ -454,7 +454,7 @@ describe('the sign-in gate', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fetch.mock.calls.at(-1)?.[0]).toBe(endpoint);
     const signal = fetch.mock.calls.at(-1)?.[1]?.signal;
-    await vi.advanceTimersByTimeAsync(4_999);
+    await vi.advanceTimersByTimeAsync(auth.SESSION_REQUEST_TIMEOUT_MS - 1);
     expect(signal?.aborted).not.toBe(true);
     await vi.advanceTimersByTimeAsync(1);
     expect(signal?.aborted).toBe(true);

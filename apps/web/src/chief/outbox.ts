@@ -2,17 +2,11 @@ import { QUEUED_MESSAGE_CANCELLED } from '@cairn/shared';
 import { ApiError } from '../api/client.js';
 import { onConnectionRestored } from '../api/connection-state.js';
 import type { ChiefStreamItem } from '../fixtures/records.js';
+import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { randomId } from '../lib/random-id.js';
-import {
-  SendCancelledError,
-  SendStaleError,
-  SendTimeoutError,
-  ServerUnreachableError,
-} from '../lib/send-errors.js';
+import { SendTimeoutError, ServerUnreachableError } from '../lib/send-errors.js';
 
 export type OutboxState = 'sending' | 'failed' | 'sent';
-
-export type OutboxFailure = 'error' | 'timeout' | 'stale' | 'cancelled';
 
 export type TaskSendMode = 'reply' | 'queue' | 'stop-and-send';
 
@@ -29,7 +23,6 @@ export interface OutboxEntry {
   text: string;
   designCommentIds?: readonly string[];
   task?: TaskSend;
-  failure?: OutboxFailure;
   state: OutboxState;
   messageId: string | null;
   createdAt: number;
@@ -46,8 +39,7 @@ export interface StoredOutboxEntry {
   text: string;
   designCommentIds?: readonly string[];
   task?: TaskSend;
-  failure?: OutboxFailure;
-  state: 'sending' | 'failed' | 'returned';
+  state: 'sending' | 'failed';
   createdAt: number;
 }
 
@@ -70,15 +62,13 @@ export interface Delivered {
 
 export type Deliver = (entry: OutboxEntry, signal?: AbortSignal) => Promise<Delivered>;
 
-export type SendFailed = (entry: OutboxEntry, error: unknown, repeat?: boolean) => void;
-
-export type LateArrival = (entry: OutboxEntry) => boolean;
+export type SendFailed = (entry: OutboxEntry, error: unknown) => void;
 
 export interface UnsentSends {
   failed: readonly OutboxEntry[];
+  retry: (outboxKey: string) => void;
   discard: (outboxKey: string) => string | null;
   acknowledge?: (outboxKey: string) => void;
-  onArrivedLate: (listener: LateArrival) => () => void;
 }
 
 export interface Outbox {
@@ -88,7 +78,6 @@ export interface Outbox {
     input: {
       scope: string | null;
       threadId: string | null;
-      globalThreadId: string | null;
       projectId: string | null;
       text: string;
       designCommentIds?: readonly string[];
@@ -97,11 +86,11 @@ export interface Outbox {
     deliver: Deliver,
     options?: { awaitRefetch?: boolean; onFailed?: SendFailed },
   ): string;
+  retry(key: string): void;
   discard(key: string): OutboxEntry | null;
   acknowledge(key: string): void;
   land(key: string, messageId: string): void;
   landKnown(loaded: ReadonlyMap<string, string>): void;
-  subscribeLateArrival(listener: LateArrival): () => void;
   markRefetched(key: string): void;
   sentKey(messageId: string): string | null;
   settle(
@@ -116,7 +105,10 @@ export interface Outbox {
   ): Promise<void>;
 }
 
-export const RETURNED_KEY_TTL_MS = 10 * 60_000;
+export function reportedByOutbox(error: unknown): never {
+  markErrorSurfaced(error);
+  throw error;
+}
 
 export const RESEND_WINDOW_MS = 10 * 60_000;
 
@@ -217,11 +209,8 @@ export function pageLockOwner(): OutboxOwner {
   };
 }
 
-function failureOf(error: unknown): OutboxFailure {
-  if (error instanceof SendTimeoutError) return 'timeout';
-  return error instanceof ApiError && error.reason === QUEUED_MESSAGE_CANCELLED
-    ? 'cancelled'
-    : 'error';
+function withdrawnFromQueue(error: unknown): boolean {
+  return error instanceof ApiError && error.reason === QUEUED_MESSAGE_CANCELLED;
 }
 
 const OUTAGE_STATUSES = new Set([502, 503, 504]);
@@ -235,10 +224,8 @@ function isOutage(error: unknown): boolean {
   );
 }
 
-function restoredError(failure: OutboxFailure | undefined): Error | null {
-  if (failure === 'stale') return new SendStaleError();
-  if (failure === 'timeout') return new SendTimeoutError();
-  return failure === 'cancelled' ? new SendCancelledError() : null;
+function isRetryable(error: unknown): boolean {
+  return error instanceof SendTimeoutError || isOutage(error);
 }
 
 function conversationOf(
@@ -272,21 +259,14 @@ export function createOutbox({
   reconnect?: (retry: () => void) => () => void;
 } = {}): Outbox {
   let list: readonly OutboxEntry[] = [];
-  let returned: readonly OutboxEntry[] = [];
   let loading: Promise<unknown> | null = null;
   const lanes = new Map<string, Promise<void>>();
   const laneAliases = new Map<string, string>();
-  const lateListeners = new Set<LateArrival>();
   const resumed = new Map<string, Promise<void>>();
   const sentKeys = new Map<string, string>();
   const pendingRefetchKeys = new Set<string>();
-  const pendingLateArrivals = new Map<string, string>();
-  const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const retryAttempts = new Map<string, number>();
-  const retryWaiters = new Map<
-    string,
-    { lane: string; deliver: Deliver; onFailed: SendFailed | undefined }
-  >();
+  const retryWaits = new Map<string, { timer: ReturnType<typeof setTimeout>; wake: () => void }>();
+  const plans = new Map<string, { deliver: Deliver; onFailed: SendFailed | undefined }>();
   const knownLoaded = new Map<string, string>();
   const recordKnownLoaded = (key: string, messageId: string) => {
     if (knownLoaded.has(key)) knownLoaded.delete(key);
@@ -311,7 +291,6 @@ export function createOutbox({
             ? { designCommentIds: entry.designCommentIds }
             : {}),
           ...(entry.task !== undefined ? { task: entry.task } : {}),
-          ...(entry.failure !== undefined ? { failure: entry.failure } : {}),
           state,
           createdAt: entry.createdAt,
         };
@@ -347,6 +326,13 @@ export function createOutbox({
     list = next;
     for (const listener of listeners) listener();
   };
+  const drop = (key: string) => {
+    cancelRetry(key);
+    plans.delete(key);
+    pendingRefetchKeys.delete(key);
+    replace(list.filter((candidate) => candidate.key !== key));
+    forget(key);
+  };
   const sendingEntry = (key: string) => {
     const entry = list.find((candidate) => candidate.key === key);
     return entry?.state === 'sending' ? entry : null;
@@ -371,61 +357,65 @@ export function createOutbox({
       clearTimeout(timer);
     }
   };
-  const fail = async (
-    key: string,
-    failure: OutboxFailure,
-    error: unknown,
-    onFailed: SendFailed | undefined,
-  ) => {
+  const fail = async (key: string, error: unknown, onFailed: SendFailed | undefined) => {
     const failing = sendingEntry(key);
     if (failing === null) return;
-    const saved = await amend({ ...failing, failure }, 'failed');
+    const saved = await amend(failing, 'failed');
     const current = sendingEntry(key);
     if (current === null) return;
     const failed: OutboxEntry = {
       ...current,
       state: 'failed',
-      failure,
       ...(saved ? {} : { unsaved: true as const }),
     };
     replace(list.map((other) => (other === current ? failed : other)));
     onFailed?.(failed, error);
   };
-  const send = async (key: string, lane: string, deliver: Deliver, onFailed?: SendFailed) => {
-    const entry = sendingEntry(key);
-    if (entry === null) return;
-    try {
-      const delivered = await withinTimeout(entry, deliver);
-      cancelRetry(key);
-      if (delivered.messageId !== null) sentKeys.set(delivered.messageId, key);
-      if (delivered.threadId !== entry.threadId)
-        laneAliases.set(conversationOf({ ...entry, threadId: delivered.threadId }), lane);
-      replace(
-        list.map((other) =>
-          other.key === key
-            ? {
-                ...other,
-                state: 'sent',
-                threadId: delivered.threadId,
-                messageId: delivered.messageId ?? other.messageId,
-              }
-            : other.state !== 'sent' &&
-                other.threadId === null &&
-                entry.threadId === null &&
-                other.projectId === entry.projectId &&
-                other.scope === entry.scope
-              ? { ...other, threadId: delivered.threadId }
-              : other,
-        ),
-      );
-      forget(key);
-    } catch (error) {
-      if (isOutage(error) && sendingEntry(key) !== null) {
-        await keep(entry, 'sending');
-        scheduleRetry(key, lane, deliver, onFailed);
+  const accept = (entry: OutboxEntry, delivered: Delivered) => {
+    const key = entry.key;
+    const lane = laneOf(entry);
+    if (delivered.threadId !== entry.threadId)
+      laneAliases.set(conversationOf({ ...entry, threadId: delivered.threadId }), lane);
+    replace(
+      list.map((other) =>
+        other.key === key
+          ? {
+              ...other,
+              state: 'sent',
+              threadId: delivered.threadId,
+              messageId: delivered.messageId ?? other.messageId,
+            }
+          : other.state !== 'sent' &&
+              other.threadId === null &&
+              entry.threadId === null &&
+              other.projectId === entry.projectId &&
+              other.scope === entry.scope
+            ? { ...other, threadId: delivered.threadId }
+            : other,
+      ),
+    );
+    plans.delete(key);
+    forget(key);
+  };
+  const send = async (key: string, deliver: Deliver, onFailed?: SendFailed) => {
+    for (let attempt = 0; ; attempt += 1) {
+      const entry = sendingEntry(key);
+      if (entry === null) return;
+      try {
+        const delivered = await withinTimeout(entry, deliver);
+        if (delivered.messageId !== null) sentKeys.set(delivered.messageId, key);
+        accept(entry, delivered);
+        return;
+      } catch (error) {
+        if (isRetryable(error)) {
+          await keep(entry, 'sending');
+          await pauseBeforeRetry(key, attempt);
+          continue;
+        }
+        if (withdrawnFromQueue(error)) drop(key);
+        else await fail(key, error, onFailed);
         return;
       }
-      await fail(key, failureOf(error), error, onFailed);
     }
   };
   const chain = (lane: string, work: () => Promise<void>) => {
@@ -437,67 +427,29 @@ export function createOutbox({
     );
   };
   const cancelRetry = (key: string) => {
-    const timer = retryTimers.get(key);
-    if (timer !== undefined) clearTimeout(timer);
-    retryTimers.delete(key);
-    retryAttempts.delete(key);
-    retryWaiters.delete(key);
+    const waiting = retryWaits.get(key);
+    if (waiting === undefined) return;
+    clearTimeout(waiting.timer);
+    waiting.wake();
   };
-  const scheduleRetry = (
-    key: string,
-    lane: string,
-    deliver: Deliver,
-    onFailed: SendFailed | undefined,
-  ) => {
-    const attempts = (retryAttempts.get(key) ?? 0) + 1;
-    retryAttempts.set(key, attempts);
-    retryWaiters.set(key, { lane, deliver, onFailed });
-    const previous = retryTimers.get(key);
-    if (previous !== undefined) clearTimeout(previous);
-    const delay = Math.min(retryBaseMs * 2 ** (attempts - 1), retryMaxMs);
-    retryTimers.set(
-      key,
-      setTimeout(() => {
-        retryTimers.delete(key);
-        const waiter = retryWaiters.get(key);
-        if (waiter === undefined || sendingEntry(key) === null) return;
-        chain(waiter.lane, async () => {
-          await send(key, waiter.lane, waiter.deliver, waiter.onFailed);
-        });
-      }, delay),
-    );
-  };
+  const pauseBeforeRetry = (key: string, attempt: number) =>
+    new Promise<void>((resolve) => {
+      const wake = () => {
+        retryWaits.delete(key);
+        resolve();
+      };
+      const delay = Math.min(retryBaseMs * 2 ** attempt, retryMaxMs);
+      retryWaits.set(key, { timer: setTimeout(wake, delay), wake });
+    });
   const retryPending = () => {
-    for (const [key, timer] of [...retryTimers]) {
-      clearTimeout(timer);
-      retryTimers.delete(key);
-      retryAttempts.delete(key);
-      const waiter = retryWaiters.get(key);
-      if (waiter === undefined || sendingEntry(key) === null) continue;
-      chain(waiter.lane, async () => {
-        await send(key, waiter.lane, waiter.deliver, waiter.onFailed);
-      });
-    }
+    for (const key of [...retryWaits.keys()]) cancelRetry(key);
   };
   reconnect?.(retryPending);
   const landEntry = (key: string, messageId: string) => {
     cancelRetry(key);
+    plans.delete(key);
     recordKnownLoaded(key, messageId);
     pendingRefetchKeys.delete(key);
-    const handedBack = returned.find((candidate) => candidate.key === key);
-    if (handedBack !== undefined) {
-      const seenByItsComposer = [...lateListeners].map((listener) => listener(handedBack));
-      if (seenByItsComposer.includes(true)) {
-        returned = returned.filter((candidate) => candidate !== handedBack);
-        pendingLateArrivals.delete(key);
-        sentKeys.set(messageId, key);
-        forget(key);
-      } else {
-        pendingLateArrivals.set(key, messageId);
-      }
-      return;
-    }
-    pendingLateArrivals.delete(key);
     const entry = list.find((candidate) => candidate.key === key);
     if (entry === undefined) return;
     sentKeys.set(messageId, key);
@@ -512,27 +464,8 @@ export function createOutbox({
       return () => listeners.delete(listener);
     },
     entries: () => list,
-    enqueue({ globalThreadId, ...input }, deliver, options) {
-      const conversation = conversationOf(input);
-      const replaced = returned.filter(
-        (entry) =>
-          conversationOf(entry) === conversation ||
-          (entry.scope === input.scope &&
-            entry.threadId === null &&
-            input.threadId === globalThreadId),
-      );
-      returned = returned.filter((entry) => !replaced.includes(entry));
-      const key =
-        replaced.find(
-          (entry) =>
-            entry.text === input.text &&
-            entry.projectId === input.projectId &&
-            now() - entry.createdAt <= RETURNED_KEY_TTL_MS,
-        )?.key ?? mintKey();
-      for (const retired of replaced) {
-        pendingLateArrivals.delete(retired.key);
-        if (retired.key !== key) forget(retired.key);
-      }
+    enqueue(input, deliver, options) {
+      const key = mintKey();
       if (options?.awaitRefetch === true) pendingRefetchKeys.add(key);
       const entry: OutboxEntry = {
         ...input,
@@ -541,18 +474,32 @@ export function createOutbox({
         messageId: null,
         createdAt: now(),
       };
+      plans.set(key, { deliver, onFailed: options?.onFailed });
       replace([...list, entry]);
       const written = keep(entry, 'sending');
       const start = () => {
         const lane = laneOf(entry);
         chain(lane, async () => {
           await written;
-          await send(key, lane, deliver, options?.onFailed);
+          await send(key, deliver, options?.onFailed);
         });
       };
       if (loading === null) start();
       else void loading.then(start);
       return key;
+    },
+    retry(key) {
+      const entry = list.find((candidate) => candidate.key === key);
+      const plan = plans.get(key);
+      if (entry?.state !== 'failed' || plan === undefined) return;
+      const revived: OutboxEntry = { ...entry, state: 'sending' };
+      delete revived.noticeDone;
+      replace(list.map((other) => (other === entry ? revived : other)));
+      void keep(revived, 'sending');
+      const lane = laneOf(revived);
+      chain(lane, async () => {
+        await send(key, plan.deliver, plan.onFailed);
+      });
     },
     acknowledge(key) {
       const entry = list.find((candidate) => candidate.key === key);
@@ -564,47 +511,15 @@ export function createOutbox({
     discard(key) {
       const entry = list.find((candidate) => candidate.key === key);
       if (entry?.state !== 'failed') return null;
-      cancelRetry(key);
-      pendingRefetchKeys.delete(key);
-      pendingLateArrivals.delete(key);
-      replace(list.filter((candidate) => candidate.key !== key));
-      if (entry.failure === 'cancelled') {
-        forget(key);
-        return entry;
-      }
-      const handedBack = { ...entry, createdAt: now() };
-      returned = [...returned, handedBack];
-      void amend(handedBack, 'returned');
+      drop(key);
       return entry;
     },
     land: landEntry,
     landKnown(loaded) {
       for (const [key, messageId] of loaded) {
         recordKnownLoaded(key, messageId);
-        if (
-          list.some((candidate) => candidate.key === key) ||
-          returned.some((candidate) => candidate.key === key)
-        ) {
-          landEntry(key, messageId);
-        }
+        if (list.some((candidate) => candidate.key === key)) landEntry(key, messageId);
       }
-    },
-    subscribeLateArrival(listener) {
-      lateListeners.add(listener);
-      for (const [key, messageId] of [...pendingLateArrivals]) {
-        const handedBack = returned.find((candidate) => candidate.key === key);
-        if (handedBack === undefined) {
-          pendingLateArrivals.delete(key);
-          continue;
-        }
-        if (listener(handedBack)) {
-          returned = returned.filter((candidate) => candidate !== handedBack);
-          pendingLateArrivals.delete(key);
-          sentKeys.set(messageId, key);
-          forget(key);
-        }
-      }
-      return () => lateListeners.delete(listener);
     },
     markRefetched(key) {
       if (!pendingRefetchKeys.delete(key)) return;
@@ -626,21 +541,18 @@ export function createOutbox({
       if (started !== undefined) return started;
       const place = async () => {
         const [rows, live] = await Promise.all([store.load(), owner.live()]);
-        const held = new Set([...list, ...returned].map((entry) => entry.key));
+        const held = new Set(list.map((entry) => entry.key));
         const orphaned = rows.filter(
           (row) => row.scope === scope && !held.has(row.key) && !live.has(row.owner),
         );
-        const expired = (row: StoredOutboxEntry) =>
-          row.state === 'returned' && now() - row.createdAt > RETURNED_KEY_TTL_MS;
-        for (const row of orphaned) if (expired(row)) forget(row.key);
-        const restored = orphaned
-          .filter((row) => !expired(row))
-          .toSorted((a, b) => a.createdAt - b.createdAt);
+        const resendable = (row: StoredOutboxEntry) =>
+          row.state === 'sending' || row.state === 'failed';
+        for (const row of orphaned) if (!resendable(row)) forget(row.key);
+        const restored = orphaned.filter(resendable).toSorted((a, b) => a.createdAt - b.createdAt);
         const entryOf = ({ owner: _owner, state, ...row }: StoredOutboxEntry): OutboxEntry => {
           const tooOld = state === 'sending' && now() - row.createdAt > RESEND_WINDOW_MS;
           return {
             ...row,
-            ...(tooOld ? { failure: 'stale' as const } : {}),
             state: state === 'sending' && !tooOld ? 'sending' : 'failed',
             messageId: null,
           };
@@ -650,41 +562,26 @@ export function createOutbox({
         );
         const unsent: OutboxEntry[] = [];
         const writes: Promise<void>[] = [];
-        let restoredReturned = false;
         for (const row of restored) {
           const entry = entryOf(row);
           const knownMessageId = knownLoaded.get(row.key);
           if (knownMessageId !== undefined) {
-            if (row.state === 'returned') {
-              returned = [...returned, entry];
-              landEntry(entry.key, knownMessageId);
-              if (returned.includes(entry)) {
-                restoredReturned = true;
-                writes.push(keep(entry, 'returned'));
-              }
-            } else {
-              sentKeys.set(knownMessageId, row.key);
-              forget(row.key);
-            }
+            sentKeys.set(knownMessageId, row.key);
+            forget(row.key);
             continue;
           }
-          if (row.state === 'returned') {
-            returned = [...returned, entry];
-            restoredReturned = true;
-            writes.push(keep(entry, 'returned'));
-          } else {
-            unsent.push(entry);
-            writes.push(keep(entry, entry.state === 'sending' ? 'sending' : 'failed'));
-          }
+          unsent.push(entry);
+          writes.push(keep(entry, entry.state === 'sending' ? 'sending' : 'failed'));
         }
         const written = Promise.all(writes);
         for (const entry of unsent) {
+          plans.set(entry.key, { deliver, onFailed: options?.onFailed });
           if (entry.state !== 'sending') continue;
           if (options?.awaitRefetch?.(entry) === true) pendingRefetchKeys.add(entry.key);
           const lane = laneOf(entry);
           chain(lane, async () => {
             await written;
-            await send(entry.key, lane, deliver, options?.onFailed);
+            await send(entry.key, deliver, options?.onFailed);
           });
         }
         if (unsent.length > 0)
@@ -694,10 +591,6 @@ export function createOutbox({
             ),
             ...list,
           ]);
-        else if (restoredReturned) replace([...list]);
-        for (const entry of unsent)
-          if (entry.state === 'failed')
-            options?.onFailed?.(entry, restoredError(entry.failure), onRecord.has(entry.key));
       };
       const run = place().catch((error) => {
         console.debug('cairn: recoverable operation failed', error);
@@ -717,13 +610,6 @@ export function createOutbox({
       return run;
     },
   };
-}
-
-export function withoutReturnedText(draft: string, text: string): string {
-  if (draft === text) return '';
-  if (draft.endsWith(`\n${text}`)) return draft.slice(0, -text.length - 1);
-  if (draft.startsWith(`${text}\n`)) return draft.slice(text.length + 1);
-  return draft.replace(`\n${text}\n`, () => '\n');
 }
 
 export function hasPendingSend(entries: readonly OutboxEntry[]): boolean {
@@ -759,7 +645,6 @@ export function unlandedItems(
   knownClientIds?: ReadonlyMap<string, string> | ReadonlySet<string>,
 ): ChiefStreamItem[] {
   return entries.flatMap((entry) =>
-    entry.state === 'failed' ||
     knownClientIds?.has(entry.key) === true ||
     (entry.threadId !== null
       ? entry.threadId !== threadId
@@ -776,7 +661,11 @@ export function unlandedItems(
             outboxKey: entry.key,
             createdAt: entry.createdAt,
             ...(entry.projectId !== null ? { projectId: entry.projectId } : {}),
-            ...(entry.state === 'sending' ? { delivery: 'sending' as const } : {}),
+            ...(entry.state === 'sending'
+              ? { delivery: 'sending' as const }
+              : entry.state === 'failed'
+                ? { delivery: 'failed' as const }
+                : {}),
           },
         ],
   );

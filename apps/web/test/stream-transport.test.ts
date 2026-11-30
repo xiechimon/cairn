@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type StreamAttachment, type StreamTarget, webSocketTransport } from '../src/api/sse-connection.js';
+import {
+  SOCKET_HANDSHAKE_TIMEOUT_MS,
+  type StreamAttachment,
+  type StreamTarget,
+  webSocketTransport,
+} from '../src/api/sse-connection.js';
 
 class FakeSocket {
   static readonly CONNECTING = 0;
@@ -244,10 +249,10 @@ describe('team stream transport', () => {
     const { connect } = await loadModule();
     const dispose = connect(() => target('/api/teams/team-1/stream'), noop, guards);
     await settled();
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(SOCKET_HANDSHAKE_TIMEOUT_MS);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(FakeSocket.instances).toHaveLength(2);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(SOCKET_HANDSHAKE_TIMEOUT_MS);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(FakeSocket.instances).toHaveLength(3);
     expect(FakeEventSource.instances).toHaveLength(0);

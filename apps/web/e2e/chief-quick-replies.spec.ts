@@ -228,7 +228,7 @@ test('chips hide while a newer Coordinator turn is running', async ({ page }) =>
   await expect(page.getByTestId('chief-quick-replies')).toHaveCount(0);
 });
 
-test('a failed chip send shows the error and keeps the chips', async ({ page }) => {
+test('a refused chip send stays in the thread as not sent and one press resends it', async ({ page }) => {
   let posts = 0;
   await mockLive(page, state(), (path, route, json) => {
     if (path === `/api/conversations/${THREAD.id}/messages` && route.request().method() === 'POST') {
@@ -239,10 +239,15 @@ test('a failed chip send shows the error and keeps the chips', async ({ page }) 
   });
   await page.goto('/app');
   await chips(page).first().click();
-  await expect(page.getByText('发送失败，请重试。')).toBeVisible();
+  const bubble = page
+    .getByTestId('home-c')
+    .locator('[data-testid=chief-bubble][data-delivery=failed]')
+    .filter({ hasText: REPLIES[0] });
+  await expect(bubble).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
   expect(posts).toBe(1);
-  await expect(chips(page)).toHaveText(REPLIES);
-  await expect(chips(page).first()).toBeEnabled();
+  await page.getByTestId('home-c').getByTestId('user-msg-retry').click();
+  await expect.poll(() => posts).toBe(2);
 });
 
 const OTHER = { ...PROJECT, id: 'proj-2', name: 'landing' };

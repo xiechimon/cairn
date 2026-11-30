@@ -29,7 +29,6 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const input = {
   scope: 'u/team',
-  globalThreadId: null,
   threadId: 't1',
   projectId: null,
   text: '用你自己的电脑跑一下 uptime 命令',

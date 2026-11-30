@@ -100,15 +100,22 @@ test.describe('home is one continuous Coordinator chat (T1)', () => {
     ).toBe(0);
   });
 
-  test('a first send that fails brings the greeting back and keeps the text', async ({ page }) => {
+  test('a first send that is refused stays in the chat as not sent and leaves the box empty', async ({ page }) => {
     const sent = await mockLive(page, { threads: [], messages: [], rejectSend: true });
     await page.goto('/app');
     const input = page.getByTestId('home-c').getByTestId('chief-composer-input');
     await input.fill('看板拖完卡片计数不对');
     await input.press('Enter');
     await expect.poll(() => sent).toEqual(['看板拖完卡片计数不对']);
-    await expect(page.getByTestId('home-c').getByTestId('chief-stream')).toContainText('你想让我做什么？');
-    await expect(input).toHaveValue('看板拖完卡片计数不对');
+    await expect(
+      page
+        .getByTestId('home-c')
+        .locator('[data-testid=chief-bubble][data-delivery=failed]')
+        .filter({ hasText: '看板拖完卡片计数不对' }),
+    ).toBeVisible();
+    await expect(page.getByTestId('home-c').getByTestId('user-msg-retry')).toHaveText('未发送 · 重试');
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+    await expect(input).toHaveValue('');
   });
 
   test('a reply names its task as a live task word, a hand-off row and no steps view; reload keeps it', async ({

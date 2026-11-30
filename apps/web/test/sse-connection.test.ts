@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SSE_BIZ_SILENCE_BASE_MS,
+  SSE_SILENCE_WATCHDOG_MS,
   type StreamGuards,
   connect,
 } from '../src/api/sse-connection.js';
@@ -189,7 +190,7 @@ describe('gaps in attachment sequences', () => {
     es.push({ type: 'ping' }, 3);
     onEvent.mockClear();
 
-    vi.advanceTimersByTime(20_000);
+    vi.advanceTimersByTime(SSE_SILENCE_WATCHDOG_MS);
     const rebuilt = FakeEventSource.instances[1] as FakeEventSource;
     rebuilt.fireOpen();
     rebuilt.push({ type: 'ping' }, 1);
@@ -263,7 +264,7 @@ describe('#462 existing faces unchanged', () => {
     const { es } = openStream({ inFlight: () => true, reconcile: vi.fn(), onReconnecting, onTransportLost });
 
     es.push({ type: 'ping' }, 1);
-    vi.advanceTimersByTime(19_000);
+    vi.advanceTimersByTime(SSE_SILENCE_WATCHDOG_MS - 1_000);
     expect(FakeEventSource.instances).toHaveLength(1);
 
     vi.advanceTimersByTime(1_000);
@@ -279,7 +280,7 @@ describe('#462 existing faces unchanged', () => {
     const { es } = openStream({ inFlight: () => true, reconcile: vi.fn() });
     es.readyState = FakeEventSource.CONNECTING;
 
-    vi.advanceTimersByTime(20_000);
+    vi.advanceTimersByTime(SSE_SILENCE_WATCHDOG_MS);
 
     expect(es.readyState).toBe(FakeEventSource.CLOSED);
     expect(FakeEventSource.instances).toHaveLength(2);

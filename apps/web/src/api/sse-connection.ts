@@ -1,8 +1,8 @@
 import { STREAM_RESTART_CLOSE_CODE } from '@cairn/shared';
 
-export const SSE_SILENCE_WATCHDOG_MS = 20_000;
+export const SSE_SILENCE_WATCHDOG_MS = 30_000;
 
-export const SSE_ALIVE_MS = 12_000;
+export const SSE_ALIVE_MS = 20_000;
 
 export const SSE_BIZ_SILENCE_BASE_MS = 20_000;
 
@@ -16,7 +16,7 @@ export const SSE_RETRY_MAX_MS = 30_000;
 
 export const SSE_PLANNED_RETRY_MS = 500;
 
-export const SSE_RESOLVE_TIMEOUT_MS = 5_000;
+export const SSE_RESOLVE_TIMEOUT_MS = 30_000;
 
 export interface StreamGuards {
   inFlight: () => boolean;
@@ -72,7 +72,7 @@ function eventSourceTransport(url: string, sink: StreamSourceSink): StreamSource
   };
 }
 
-const SOCKET_HANDSHAKE_TIMEOUT_MS = 10_000;
+export const SOCKET_HANDSHAKE_TIMEOUT_MS = 30_000;
 
 function socketUrl(url: string): string {
   return url.startsWith('/')

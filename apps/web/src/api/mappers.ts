@@ -685,7 +685,7 @@ export interface TranscriptInput {
     outboxKey: string;
     text: string;
     createdAt: number;
-    delivery?: 'sending';
+    delivery?: 'sending' | 'failed';
   }[];
   sentKey?: (id: string) => string | null;
 }

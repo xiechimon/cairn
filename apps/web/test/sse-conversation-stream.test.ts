@@ -2,6 +2,7 @@ import type { ConversationMessagesResponse } from '@cairn/shared';
 import { type InfiniteData, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activityStore } from '../src/api/activity.js';
+import { SSE_SILENCE_WATCHDOG_MS } from '../src/api/sse-connection.js';
 import { agentTodoStore } from '../src/api/agent-todo.js';
 import { liveTextStore } from '../src/api/live-text.js';
 import { liveThinkingStore } from '../src/api/live-thinking.js';
@@ -201,7 +202,7 @@ describe('reconnect: rebuild clears (failure mode 2)', () => {
     es.push({ type: 'text_delta', text: '断线前' });
     expect(liveTextStore.get(CONV)).toBe('断线前');
 
-    vi.advanceTimersByTime(20_000);
+    vi.advanceTimersByTime(SSE_SILENCE_WATCHDOG_MS);
     const rebuilt = es;
     expect(rebuilt).toBeDefined();
     rebuilt.fireOpen();
@@ -573,7 +574,7 @@ describe('thinking increments (#1308)', () => {
   it('the new thinking snapshot does not stack on top of the old one', () => {
     const es = startStream(freshClient());
     es.push({ type: 'thinking_delta', text: '断线前' });
-    vi.advanceTimersByTime(20_000);
+    vi.advanceTimersByTime(SSE_SILENCE_WATCHDOG_MS);
     const rebuilt = es;
     rebuilt.fireOpen();
     expect(liveThinkingStore.get(CONV)).toBe('');

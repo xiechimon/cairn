@@ -12,6 +12,7 @@ import {
 } from '../components/chat/message-bubble.js';
 import { MessageMeta } from '../components/chat/message-meta.js';
 import { NoticeLine, RawTextDialog } from '../components/chat/notice-line.js';
+import { type UnsentActions, UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { MachineIcon } from '../components/machine-label.js';
 import { Button } from '../components/ui/button.js';
 import {
@@ -35,6 +36,7 @@ import { WorkTrace } from './work-trace.js';
 interface TranscriptProps {
   transcript: TranscriptItem[];
   result?: ReactNode;
+  unsentActions?: UnsentActions;
 }
 
 const ROW_BASE = 'flex items-start';
@@ -146,6 +148,7 @@ function Row({
   defaultExpanded,
   entering,
   enteringUser,
+  unsentActions,
 }: {
   item: TranscriptItem;
   prev: TranscriptItem | undefined;
@@ -155,6 +158,7 @@ function Row({
   defaultExpanded: boolean;
   entering: Set<string>;
   enteringUser: string | null;
+  unsentActions?: UnsentActions | undefined;
 }) {
   const margin = rowMargin(item, prev);
   switch (item.kind) {
@@ -298,8 +302,10 @@ function Row({
       );
     case 'user': {
       const sending = item.delivery === 'sending';
+      const failed = item.delivery === 'failed';
       const copy = item.markdown ?? item.text;
-      const keyId = item.outboxKey ?? item.id;
+      const outboxKey = item.outboxKey;
+      const keyId = outboxKey ?? item.id;
       return (
         <div
           className={`${USER_ROW} ${margin} ${keyId != null && keyId === enteringUser ? 'message-enter' : ''}`}
@@ -307,7 +313,15 @@ function Row({
           <div className={`relative flex ${MESSAGE_COL_MAX_CLS} flex-col items-end pe-1.5`}>
             <MessageMeta
               side="owner"
-              actions={{ at: item.createdAt, fallbackAt: item.at, text: copy }}
+              actions={{
+                at: item.createdAt,
+                fallbackAt: item.at,
+                text: copy,
+                onWithdraw:
+                  failed && outboxKey != null && unsentActions?.withdraw !== undefined
+                    ? () => unsentActions.withdraw?.(outboxKey)
+                    : undefined,
+              }}
               disabled={sending}
             >
               <MessageBubble
@@ -319,12 +333,25 @@ function Row({
                     : 'whitespace-pre-wrap'
                 } ${sending ? 'opacity-55' : ''}`}
                 data-testid="user-bubble"
-                {...(sending ? { 'data-delivery': 'sending' } : {})}
+                {...(sending
+                  ? { 'data-delivery': 'sending' }
+                  : failed
+                    ? { 'data-delivery': 'failed' }
+                    : {})}
                 {...(item.markdown != null ? { 'data-md': 'true' } : {})}
               >
                 {item.markdown != null ? <ChatMarkdown text={item.markdown} /> : item.text}
               </MessageBubble>
             </MessageMeta>
+            {failed && (
+              <UnsentSendRetry
+                onRetry={
+                  outboxKey != null && unsentActions !== undefined
+                    ? () => unsentActions.retry(outboxKey)
+                    : undefined
+                }
+              />
+            )}
           </div>
           {sending && (
             <span role="status" className="sr-only" data-testid="user-msg-sending">
@@ -698,7 +725,7 @@ function EnteringItem({
   );
 }
 
-export function Transcript({ transcript, result }: TranscriptProps) {
+export function Transcript({ transcript, result, unsentActions }: TranscriptProps) {
   const { t, locale } = useI18n();
   const previous = useRef<{ live: boolean; ids: Set<string> }>({ live: false, ids: new Set() });
   const live = transcript.some(
@@ -778,6 +805,7 @@ export function Transcript({ transcript, result }: TranscriptProps) {
           defaultExpanded={item.kind === 'work' && item.expanded === true}
           entering={entering}
           enteringUser={enteringUser}
+          {...(unsentActions !== undefined ? { unsentActions } : {})}
         />
       </EnteringItem>
     );

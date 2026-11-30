@@ -147,7 +147,7 @@ test('a task message sent while the running turn lost its runner shows at once a
   runnerStream.abort();
 });
 
-test('task thread rapid repeated sends stay optimistic and in order, and failures roll back with error and restored text', async ({
+test('task thread rapid repeated sends stay optimistic and in order, and a failed send stays as an unsent bubble that retries', async ({
   page,
 }) => {
   const [team] = await api<{ id: string }[]>('/api/teams', undefined, 'GET');
@@ -199,7 +199,7 @@ test('task thread rapid repeated sends stay optimistic and in order, and failure
       });
       return route.fallback();
     }
-    if (failThird) {
+    if (failThird && idx === 3) {
       await new Promise<void>((resolve) => {
         releaseThird = resolve;
       });
@@ -254,20 +254,33 @@ test('task thread rapid repeated sends stay optimistic and in order, and failure
   ]);
   releaseThird();
 
-  await expect(sidePanel.getByTestId('user-bubble').filter({ hasText: '会失败的消息' })).toHaveCount(
-    0,
-  );
-  await expect(sidePanel.getByTestId('side-chat-send-error')).toBeVisible();
-  await expect(sidePanel.getByTestId('side-chat-send-error')).toContainText('发送被服务端拒绝');
-  await expect(composer).toHaveValue('会失败的消息');
-  await shot(page, 'failed-rollback-1440-light.png');
+  const failedBubble = sidePanel
+    .getByTestId('user-bubble')
+    .filter({ hasText: '会失败的消息' });
+  await expect(failedBubble).toHaveCount(1);
+  await expect(failedBubble).toHaveAttribute('data-delivery', 'failed');
+  await expect(sidePanel.getByTestId('user-msg-retry')).toHaveText('未发送 · 重试');
+  await expect(sidePanel.getByTestId('side-chat-send-error')).toHaveCount(0);
+  await expect(composer).toHaveValue('');
+  await shot(page, 'failed-stays-in-thread-1440-light.png');
+
+  await sidePanel.getByTestId('user-msg-retry').click();
+  await expect.poll(() => postedOrder).toEqual([
+    '第一条快速消息',
+    '第二条快速消息',
+    '会失败的消息',
+    '会失败的消息',
+  ]);
+  await expect(sidePanel.getByTestId('user-msg-retry')).toHaveCount(0);
+  await expect(failedBubble).toHaveCount(1);
+  await expect(composer).toHaveValue('');
 
   await page.emulateMedia({ colorScheme: 'dark' });
-  await shot(page, 'failed-rollback-1440-dark.png');
+  await shot(page, 'failed-stays-in-thread-1440-dark.png');
   await page.setViewportSize({ width: 390, height: 844 });
-  await shot(page, 'failed-rollback-390-dark.png');
+  await shot(page, 'failed-stays-in-thread-390-dark.png');
   await page.emulateMedia({ colorScheme: 'light' });
-  await shot(page, 'failed-rollback-390-light.png');
+  await shot(page, 'failed-stays-in-thread-390-light.png');
 
   db.close();
 });

@@ -137,6 +137,7 @@ const CHIEF = [
   'start-task-echo',
   'home-composer',
   'composer-wire-reject',
+  'send-stays-in-thread',
   'elevation-',
   'attachment-strip',
   'page-scroll',

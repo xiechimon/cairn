@@ -207,7 +207,7 @@ describe('task thread composer send', () => {
     posted[1]!.resolve();
   });
 
-  test('a failed send rolls back the optimistic bubble, sets sendError, and yields failed text to restore', async () => {
+  test('a refused send stays in the thread as not sent, with no error line, and withdraw yields its text', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     clients.push(qc);
     seedChat(qc, 'todo-2', 'build-2');
@@ -256,8 +256,13 @@ describe('task thread composer send', () => {
       },
       'todo-2',
     );
-    expect(r3.chat.transcript.filter((item) => item.kind === 'user')).toEqual([]);
-    expect(r3.chat.sendError).not.toBeNull();
+    expect(
+      r3.chat.transcript
+        .filter((item) => item.kind === 'user')
+        .map((item) => [item.markdown, item.delivery]),
+    ).toEqual([['失败消息', 'failed']]);
+    expect(r3.chat.sendError).toBeNull();
+    expect(draft).toBe('');
     expect(r3.chat.unsent?.failed.map((entry) => entry.text)).toEqual(['失败消息']);
     const restored = r3.chat.unsent?.failed[0]
       ? r3.chat.unsent.discard(r3.chat.unsent.failed[0].key)

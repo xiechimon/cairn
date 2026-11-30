@@ -3,7 +3,7 @@ import { ApiError } from '../src/api/client.js';
 import { createProductQueryClient } from '../src/api/provider.js';
 import { createOutbox, hasPendingSend } from '../src/chief/outbox.js';
 import { liveTaskDelivery } from '../src/board/task-delivery.js';
-import { acknowledgeTaskFailed, taskOutbox, watchTask } from '../src/board/task-outbox.js';
+import { acknowledgeTaskFailed, taskOutbox } from '../src/board/task-outbox.js';
 import { translate } from '../src/i18n/translate.js';
 import { EN } from '../src/i18n/en.js';
 import { describeError } from '../src/lib/error-copy.js';
@@ -24,7 +24,6 @@ test.each(Object.entries(refusals))('the %s refusal is explained in Chinese', (r
 
 const reply = {
   scope: 'u/team',
-  globalThreadId: null,
   threadId: 'build-1',
   projectId: null,
   text: 'say it once',
@@ -51,12 +50,6 @@ test('text handed back after the message was removed from the queue is sent as a
   expect(box.enqueue(reply, nothing)).not.toBe(key);
 });
 
-test('text handed back after a timeout keeps its key', async () => {
-  const { box, key } = await failedWith(new SendTimeoutError());
-  box.discard(key);
-  expect(box.enqueue(reply, nothing)).toBe(key);
-});
-
 test('a saved failed task reply holds back the app update until it is dealt with', async () => {
   const { box, key } = await failedWith(new Error('offline'));
   expect(hasPendingSend(box.entries())).toBe(true);
@@ -68,10 +61,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test.each(['open', 'closed'])(
-  'a task send that times out with the chat %s raises no generic failure toast',
-  async (panel) => {
-    const close = panel === 'open' ? watchTask('todo-1') : () => {};
+test('a task send that times out raises no generic failure toast', async () => {
     const client = createProductQueryClient();
     const error = new SendTimeoutError();
     const mutate = () =>
@@ -86,9 +76,7 @@ test.each(['open', 'closed'])(
       })({ key: 'k', task: reply.task } as never, undefined),
     ).rejects.toBe(error);
     expect(errorWasSurfaced(error)).toBe(true);
-    close();
-  },
-);
+});
 
 const savedRow = {
   key: 'saved',
@@ -136,7 +124,6 @@ test('acknowledgeTaskFailed releases the app update for a deleted task while kee
   taskOutbox.enqueue(
     {
       scope: null,
-      globalThreadId: null,
       threadId: 'build-del',
       projectId: null,
       text: 'keep after task deletion',

@@ -259,7 +259,7 @@ test('Send now from the quote box sends only that quote and leaves the staged on
   await expect(page.getByTestId('composer-quote-reply')).toHaveText(['留着']);
 });
 
-test('a send that fails brings every quote back with its reply', async ({ page }) => {
+test('withdrawing a refused send brings every quote back with its reply', async ({ page }) => {
   let refused = false;
   await openChat(page, (path, route, json) => {
     if (refused || path !== `/api/conversations/${THREAD.id}/messages`) return undefined;
@@ -272,7 +272,17 @@ test('a send that fails brings every quote back with its reply', async ({ page }
   const composer = page.getByTestId('home-c').getByTestId('chief-composer-input');
   await composer.fill('其余没问题');
   await composer.press('Enter');
-  await expect(page.locator('[data-sonner-toast]').first()).toContainText('发送失败，请重试。');
+  const bubble = page
+    .getByTestId('home-c')
+    .locator('[data-testid=chief-bubble][data-delivery=failed]')
+    .filter({ hasText: '其余没问题' });
+  await expect(bubble).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+  await expect(page.getByTestId('composer-quote-reply')).toHaveCount(0);
+  await expect(composer).toHaveValue('');
+  await bubble.hover();
+  await page.getByTestId('home-c').getByTestId('chief-steer-withdraw').click();
+  await expect(bubble).toHaveCount(0);
   await expect(page.getByTestId('composer-quote-reply')).toHaveText(['第一条', '第二条']);
   await expect(composer).toHaveValue('其余没问题');
 });

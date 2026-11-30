@@ -60,12 +60,7 @@ import { useThreadPresence } from '../pwa/thread-presence.js';
 import type { EngineRun, EngineRunStage } from './engine-run.js';
 import { liveEngineRun } from './live-engine-run.js';
 import { isWaitingToRetry } from './retry-copy.js';
-import {
-  liveTaskDelivery,
-  liveTaskSendFailed,
-  openTaskChat,
-  taskDelivery,
-} from './task-delivery.js';
+import { liveTaskDelivery, liveTaskSendFailed, taskDelivery } from './task-delivery.js';
 import {
   consumeTaskReadyToSettle,
   discardTaskFailed,
@@ -74,7 +69,6 @@ import {
   landKnownTaskOutbox,
   landTaskOutbox,
   taskOutbox,
-  taskOutboxErrors,
   unlandedTaskBubbles,
 } from './task-outbox.js';
 import { deriveThreadChanges, type ThreadChanges } from './thread-changes.js';
@@ -199,15 +193,12 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
     buildId != null ? agentTodoStore.get(buildId) : null,
   );
   const outbox = useSyncExternalStore(taskOutbox.subscribe, taskOutbox.entries);
-  const outboxError = useSyncExternalStore(taskOutboxErrors.subscribe, () =>
-    taskOutboxErrors.get(todoId),
-  );
   const streamHandlers = useMemo(
     () => ({
       todoId,
       onMessage: (row: TranscriptRow, clientMessageId?: string) => {
         if (row.role === 'user' && clientMessageId !== undefined) {
-          landTaskOutbox(todoId, clientMessageId, row.id);
+          landTaskOutbox(clientMessageId, row.id);
         }
       },
     }),
@@ -216,7 +207,7 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
   useConversationStream(buildId ?? undefined, live, streamHandlers);
   useEffect(() => {
     if (!live || buildId == null) return;
-    landKnownTaskOutbox(todoId, knownClientIds);
+    landKnownTaskOutbox(knownClientIds);
     const messagesState = qc.getQueryState(['messages', buildId, 'pages']);
     const fetchSettled =
       !messagesQ.isPending && !messagesQ.isFetching && messagesState?.isInvalidated !== true;
@@ -419,7 +410,7 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
             text,
             mode,
             deliver: liveTaskDelivery(taskDelivery(mutations, qc)),
-            onFailed: liveTaskSendFailed(t),
+            onFailed: liveTaskSendFailed,
           });
         }
       : undefined;
@@ -429,21 +420,14 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
       : !live && open
         ? fixtureSend
         : undefined;
-  useEffect(() => openTaskChat(todoId), [todoId]);
   const unsent = useMemo<UnsentSends | undefined>(
     () =>
       live
         ? {
             failed: failedTaskOutbox(outbox, todoId),
+            retry: taskOutbox.retry,
             discard: discardTaskFailed,
             acknowledge: taskOutbox.acknowledge,
-            onArrivedLate: (listener) =>
-              taskOutbox.subscribeLateArrival((entry) => {
-                if (entry.task?.todoId !== todoId) return false;
-                listener(entry);
-                taskOutboxErrors.clear(todoId);
-                return true;
-              }),
           }
         : undefined,
     [live, outbox, todoId],
@@ -569,13 +553,12 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
     platformWait,
     stopped: buildQ.data?.errorMessage === STOP_MESSAGE,
     sendError:
-      outboxError ??
-      (mutations.sendSteer.isError &&
+      mutations.sendSteer.isError &&
       mutations.sendSteer.variables?.queuedMessageId !== undefined &&
       mutations.sendSteer.variables.cancelQueued !== true &&
       mutations.sendSteer.variables?.editQueued !== true
         ? (describeError(mutations.sendSteer.error, t) ?? t('发送失败，请重试。'))
-        : null),
+        : null,
     ...(unsent !== undefined ? { unsent } : {}),
     queuedMessages: live ? newest?.queuedMessages : undefined,
     retry: () => {

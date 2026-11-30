@@ -47,7 +47,6 @@ import type { ChiefContent, FixtureSet } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { ensureGestureKeys } from '../overlay/gesture-machine.js';
-import { announceUnsent, reportedByOutbox } from './announce-unsent.js';
 import { isApprovalRequest } from './approval-card-model.js';
 import {
   type CoordinatorLoad,
@@ -59,6 +58,7 @@ import {
   failedOutboxForChannel,
   keepSentKeys,
   type OutboxEntry,
+  reportedByOutbox,
   type UnsentSends,
   unlandedItems,
 } from './outbox.js';
@@ -173,14 +173,6 @@ function placeOf(pathname: string, search: string): string {
   params.delete(THREAD_PARAM);
   params.delete(MESSAGE_PARAM);
   return `${pathname}?${params.toString()}`;
-}
-
-function unsentCoordinatorHref(entry: OutboxEntry): string {
-  const params = new URLSearchParams();
-  if (entry.projectId !== null) params.set('project', entry.projectId);
-  else if (entry.threadId !== null) params.set('chief', entry.threadId);
-  const query = params.toString();
-  return query === '' ? '/app' : `/app?${query}`;
 }
 
 export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): ChiefSurface {
@@ -664,23 +656,17 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     }
     if (isCoordinatorNotReady(error))
       toastCoordinatorNotReady(t('Coordinator 还不能回答'), t('先接入模型来源，再发一次。'), error);
-    else toastError(t('发送失败，请重试。'), error);
   };
   const outboxScope = userId !== undefined && teamId !== undefined ? `${userId}/${teamId}` : null;
-  const resumeRef = useRef({ deliver, t, navigate });
-  resumeRef.current = { deliver, t, navigate };
+  const resumeRef = useRef({ deliver, sendFailed });
+  resumeRef.current = { deliver, sendFailed };
   useEffect(() => {
     if (live && outboxScope !== null)
       void chiefOutbox.resume(
         outboxScope,
         (entry, signal) => resumeRef.current.deliver(entry, signal),
         {
-          onFailed: (entry, error, repeat) => {
-            if (repeat !== true)
-              announceUnsent(error, resumeRef.current.t, () =>
-                resumeRef.current.navigate(unsentCoordinatorHref(entry)),
-              );
-          },
+          onFailed: (entry, error) => resumeRef.current.sendFailed(entry, error),
         },
       );
   }, [live, outboxScope]);
@@ -689,8 +675,8 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
       live
         ? {
             failed: failedOutboxForChannel(outbox, activeThreadId, channel),
+            retry: chiefOutbox.retry,
             discard: (outboxKey) => chiefOutbox.discard(outboxKey)?.text ?? null,
-            onArrivedLate: (listener) => chiefOutbox.subscribeLateArrival(listener),
           }
         : undefined,
     [live, outbox, activeThreadId, channel],
@@ -712,7 +698,6 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
           {
             scope: outboxScope,
             threadId: activeThread?.id ?? null,
-            globalThreadId,
             projectId,
             text,
             ...(designCommentIds !== undefined && designCommentIds.length > 0

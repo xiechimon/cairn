@@ -45,7 +45,7 @@ test('on a plain-http origin, without crypto.randomUUID, a send shows its bubble
     delivered.push(entry.key);
     return { threadId: 't1', messageId: 'm1' };
   };
-  const input = { scope: null, globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' };
+  const input = { scope: null, threadId: 't1', projectId: null, text: 'hello' };
   const first = box.enqueue(input, deliver);
   const second = box.enqueue(input, deliver);
   expect(box.entries().map((entry) => entry.text)).toEqual(['hello', 'hello']);

@@ -11,6 +11,7 @@ import {
 import { EarlierLoader, type EarlierPages } from '../components/chat/earlier-loader.js';
 import { FadeScrollerViewport } from '../components/chat/fade-scroller-viewport.js';
 import { FOLLOW_THRESHOLD, JumpToLatestButton } from '../components/chat/jump-to-latest.js';
+import type { UnsentActions } from '../components/chat/unsent-send-retry.js';
 import {
   MessageScroller,
   MessageScrollerContent,
@@ -42,6 +43,7 @@ interface TranscriptColumnProps {
   threadKey?: string;
   hasEarlier?: boolean;
   earlier?: EarlierPages;
+  unsentActions?: UnsentActions;
 }
 
 export const TranscriptColumn = forwardRef<TranscriptColumnHandle, TranscriptColumnProps>(
@@ -68,6 +70,7 @@ function TranscriptColumnInner({
   threadKey,
   hasEarlier = false,
   earlier,
+  unsentActions,
   handleRef,
   setUnpinned,
 }: Omit<TranscriptColumnProps, 'autoScroll'> & {
@@ -131,7 +134,12 @@ function TranscriptColumnInner({
       >
         <MessageScrollerContent className={CONTENT_CLS}>
           {lead}
-          <Transcript key={threadKey} transcript={transcript} result={result} />
+          <Transcript
+            key={threadKey}
+            transcript={transcript}
+            result={result}
+            {...(unsentActions !== undefined ? { unsentActions } : {})}
+          />
         </MessageScrollerContent>
       </FadeScrollerViewport>
       <JumpToLatestButton label={t('滚动到最新')}>

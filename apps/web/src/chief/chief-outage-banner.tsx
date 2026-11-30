@@ -104,15 +104,8 @@ export function ChiefOutageBanner({
   );
 }
 
-export function ChiefConnectionBanner({
-  phase = 'reconnecting',
-  onRetry,
-}: {
-  phase?: 'reconnecting' | 'long-outage';
-  onRetry?: (() => void) | undefined;
-} = {}) {
+export function ChiefConnectionBanner({ onRetry }: { onRetry?: (() => void) | undefined } = {}) {
   const { t } = useI18n();
-  const longOutage = phase === 'long-outage';
   return (
     <div className={`${NOTICE_WRAP_CLS} pointer-events-auto`}>
       <NoticeLine
@@ -123,12 +116,8 @@ export function ChiefConnectionBanner({
         testId="connection-lost"
         className="rounded-(--radius-card) bg-card px-3 py-1.5 shadow-(--e1) inset-ring-1 inset-ring-border"
         contentClassName={NOTICE_ROW_TEXT_CLS}
-        label={longOutage ? t('无法连接服务器') : t('连接断开，正在重连…')}
-        info={
-          longOutage
-            ? t('草稿已保留，恢复连接后自动继续。')
-            : t('草稿已保留，恢复连接前消息暂不发送。')
-        }
+        label={t('无法连接服务器')}
+        info={t('正在自动重试，恢复连接后会发出未发送的消息。')}
         actions={
           onRetry !== undefined ? (
             <Button

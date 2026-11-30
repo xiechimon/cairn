@@ -1791,11 +1791,6 @@ export const EN: Record<string, string> = {
   '还有 {n} 条': '{n} more',
   '尚未开始，新消息会排在后面': 'New messages queue behind it',
   '发送失败，请重试。': 'Send failed. Try again.',
-  '不确定是否送达，重发前请先看对话里有没有这条。':
-    'Delivery is not confirmed. Check the conversation for this message before sending it again.',
-  '超过 10 分钟未确认送达，已停止自动重发。':
-    'Not confirmed for over 10 minutes. It will not be resent automatically.',
-  有一条消息尚未确认发出: 'A message is not confirmed as sent',
   打开对话: 'Open conversation',
   '恢复失败，请重试。': 'Restore failed. Try again.',
   '附件超过 10 MB 上限': 'Attachment exceeds the 10 MB limit',
@@ -2072,6 +2067,8 @@ export const EN: Record<string, string> = {
   '已发出。': 'Sent.',
   '未能发送，请重试。': 'Not sent. Try again.',
   发送中: 'Sending',
+  未发送: 'Not sent',
+  '未发送 · 重试': 'Not sent · Retry',
   '回复这个任务…': 'Reply to this task…',
   回复这个任务: 'Reply to this task',
   验证服务商密钥: 'Check provider key',
@@ -2266,7 +2263,6 @@ export const EN: Record<string, string> = {
   管理: 'Manage',
   登录已过期: 'Sign-in expired',
   已接入的执行机: 'Connected Runners',
-  '连接断开，正在重连…': 'Connection lost, reconnecting…',
   '{n} 分钟后恢复': 'Back in {n#1 minute|# minutes}',
   '{n} 小时后恢复': 'Back in {n#1 hour|# hours}',
   '{n} 天后恢复': 'Back in {n#1 day|# days}',
@@ -3493,10 +3489,9 @@ export const EN: Record<string, string> = {
     'After connecting and signing in, this computer registers as a Runner on that host automatically.',
   文档已关闭: 'Document closed',
   '请回到对话里重新打开这篇内容。': 'Reopen this document from the conversation.',
-  '草稿已保留，恢复连接前消息暂不发送。':
-    'Your drafts are kept; new messages cannot send until connected.',
   无法连接服务器: 'Cannot connect to the server',
-  '草稿已保留，恢复连接后自动继续。': 'Your drafts are kept. Cairn continues once connected.',
+  '正在自动重试，恢复连接后会发出未发送的消息。':
+    'Retrying on its own. Unsent messages go out once the connection is back.',
   当前无法连接服务器: 'Cannot connect to the server',
   '恢复连接后自动重试。': 'Cairn retries automatically once connected.',
   正在加载聊天应用: 'Loading chat apps',

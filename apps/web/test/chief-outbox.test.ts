@@ -1,4 +1,7 @@
+import { QUEUED_MESSAGE_CANCELLED } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { ApiError } from '../src/api/client.js';
+import { unlandedTaskBubbles } from '../src/board/task-outbox.js';
 import { chiefStreamRowKey } from '../src/chief/chief-message-rows.js';
 import {
   createOutbox,
@@ -6,7 +9,6 @@ import {
   keepSentKeys,
   type OutboxEntry,
   type OutboxStore,
-  RETURNED_KEY_TTL_MS,
   type StoredOutboxEntry,
   unlandedItems,
 } from '../src/chief/outbox.js';
@@ -35,7 +37,7 @@ describe('chief outbox', () => {
   test('an enqueued message is sending at once and is handed to the sender with its own key', async () => {
     const box = outbox();
     const { calls, deliver } = gate();
-    const key = box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    const key = box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     expect(box.entries()).toEqual([
       {
         key: 'key-1',
@@ -55,7 +57,7 @@ describe('chief outbox', () => {
   test('a delivered message is kept as sent with its message id until the transcript holds it', async () => {
     const box = outbox();
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     await flush();
     calls[0]?.resolve({ threadId: 't1', messageId: 'm9' });
     await flush();
@@ -69,7 +71,7 @@ describe('chief outbox', () => {
   test('a delivered message keeps the row key it had while sending, so its bubble is not remounted', async () => {
     const box = outbox();
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     const [sending] = unlandedItems(box.entries(), 't1', new Set());
     await flush();
     calls[0]?.resolve({ threadId: 't1', messageId: 'm9' });
@@ -95,7 +97,7 @@ describe('chief outbox', () => {
   test('a message the stream reports stored lands before its send call answers and stays sent', async () => {
     const box = outbox();
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     await flush();
     box.land('key-1', 'm9');
     expect(unlandedItems(box.entries(), 't1', new Set(['m9']))).toEqual([]);
@@ -112,7 +114,7 @@ describe('chief outbox', () => {
         calls.push({ entry, resolve });
       });
 
-    box.enqueue({ scope: 'todo-1', globalThreadId: null, threadId: 'b1', projectId: null, text: 'first' }, deliver, { awaitRefetch: true });
+    box.enqueue({ scope: 'todo-1', threadId: 'b1', projectId: null, text: 'first' }, deliver, { awaitRefetch: true });
     await flush();
     box.land('key-1', 'm1');
     calls[0]?.resolve({ threadId: 'b1', messageId: null });
@@ -120,7 +122,7 @@ describe('chief outbox', () => {
     box.settle('b1', new Set(), (entry) => entry.scope === 'todo-1');
     expect(box.entries()[0]).toMatchObject({ key: 'key-1', state: 'sent', messageId: 'm1' });
 
-    box.enqueue({ scope: 'todo-1', globalThreadId: null, threadId: 'b1', projectId: null, text: 'second' }, deliver, { awaitRefetch: true });
+    box.enqueue({ scope: 'todo-1', threadId: 'b1', projectId: null, text: 'second' }, deliver, { awaitRefetch: true });
     await flush();
     calls[1]?.resolve({ threadId: 'b1', messageId: null });
     await flush();
@@ -138,17 +140,61 @@ describe('chief outbox', () => {
   test('a rejected message turns failed and keeps its text and key', async () => {
     const box = outbox();
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: 'p1', text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: 'p1', text: 'hello' }, deliver);
     await flush();
     calls[0]?.reject(new Error('refused'));
     await flush();
     expect(box.entries()[0]).toMatchObject({ key: 'key-1', state: 'failed', text: 'hello' });
   });
 
+  test('a send timeout keeps the message sending and retries it under the same key', async () => {
+    const box = createOutbox({
+      now: () => 1000,
+      mintKey: () => 'key-timeout',
+      sendTimeoutMs: 10,
+      retryBaseMs: 5,
+      retryMaxMs: 5,
+    });
+    let calls = 0;
+    const deliver: Deliver = () => {
+      calls += 1;
+      return calls === 1
+        ? new Promise(() => {})
+        : Promise.resolve({ threadId: 't1', messageId: 'm-timeout' });
+    };
+    box.enqueue(
+      { scope: 'u/team', threadId: 't1', projectId: null, text: 'slow' },
+      deliver,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(box.entries()[0]).toMatchObject({ key: 'key-timeout', state: 'sent', messageId: 'm-timeout' });
+    expect(calls).toBe(2);
+  });
+
+  test('retry sends a failed message again under its own key', async () => {
+    const box = outbox();
+    const { calls, deliver } = gate();
+    box.enqueue(
+      { scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' },
+      deliver,
+    );
+    await flush();
+    calls[0]?.reject(new ApiError(400, 'content is required'));
+    await flush();
+    expect(box.entries()[0]).toMatchObject({ key: 'key-1', state: 'failed' });
+    box.retry('key-1');
+    await flush();
+    expect(calls.map((call) => call.entry.key)).toEqual(['key-1', 'key-1']);
+    expect(box.entries()[0]?.state).toBe('sending');
+    calls[1]?.resolve({ threadId: 't1', messageId: 'm1' });
+    await flush();
+    expect(box.entries()[0]).toMatchObject({ state: 'sent', messageId: 'm1' });
+  });
+
   test('discard removes a failed message and returns it', async () => {
     const box = outbox();
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     await flush();
     calls[0]?.reject(new Error('refused'));
     await flush();
@@ -156,102 +202,50 @@ describe('chief outbox', () => {
     expect(box.entries()).toEqual([]);
   });
 
-  test('the same message sent again after it failed keeps its key', async () => {
-    const box = outbox();
-    const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
-    await flush();
-    calls[0]?.reject(new Error('refused'));
-    await flush();
-    box.discard('key-1');
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
-    await flush();
-    expect(calls.map((call) => call.entry.key)).toEqual(['key-1', 'key-1']);
-    calls[1]?.resolve({ threadId: 't1', messageId: 'm1' });
-    await flush();
-    box.settle('t1', new Set(['m1']));
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
-    await flush();
-    expect(calls[2]?.entry.key).toBe('key-2');
-  });
-
   test('a failed message that was edited before it is sent again gets a new key', async () => {
     const box = outbox();
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     await flush();
     calls[0]?.reject(new Error('refused'));
     await flush();
     box.discard('key-1');
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello there' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello there' }, deliver);
     await flush();
     expect(calls[1]?.entry.key).toBe('key-2');
-  });
-
-  test('a first message that failed keeps its key when its conversation has appeared since', async () => {
-    const box = outbox();
-    const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: null, projectId: null, text: 'hello' }, deliver);
-    await flush();
-    calls[0]?.reject(new Error('response lost'));
-    await flush();
-    box.discard('key-1');
-    box.enqueue({ scope: 'u/team', globalThreadId: 't1', threadId: 't1', projectId: null, text: 'hello' }, deliver);
-    await flush();
-    expect(calls[1]?.entry).toMatchObject({ key: 'key-1', threadId: 't1' });
-  });
-
-  test('sending an edited message retires the failed one, so its old text later gets a new key', async () => {
-    const box = outbox();
-    const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
-    await flush();
-    calls[0]?.reject(new Error('response lost'));
-    await flush();
-    box.discard('key-1');
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello there' }, deliver);
-    await flush();
-    calls[1]?.resolve({ threadId: 't1', messageId: 'm1' });
-    await flush();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
-    await flush();
-    expect(calls.map((call) => call.entry.key)).toEqual(['key-1', 'key-2', 'key-3']);
-  });
-
-  test('a send in another conversation neither takes nor retires the failed message key', async () => {
-    const box = outbox();
-    const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
-    await flush();
-    calls[0]?.reject(new Error('refused'));
-    await flush();
-    box.discard('key-1');
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't2', projectId: null, text: 'hello' }, deliver);
-    await flush();
-    calls[1]?.resolve({ threadId: 't2', messageId: 'm1' });
-    await flush();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
-    await flush();
-    expect(calls.map((call) => call.entry.key)).toEqual(['key-1', 'key-2', 'key-1']);
   });
 
   test('the same text for another project is a new message with a new key', async () => {
     const box = outbox();
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: 'p1', text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: 'p1', text: 'hello' }, deliver);
     await flush();
     calls[0]?.reject(new Error('refused'));
     await flush();
     box.discard('key-1');
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: 'p2', text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: 'p2', text: 'hello' }, deliver);
     await flush();
     expect(calls[1]?.entry.key).toBe('key-2');
+  });
+
+  test('a resend the server reports withdrawn from the queue leaves the thread without a failure', async () => {
+    const box = outbox();
+    const { calls, deliver } = gate();
+    const failures: string[] = [];
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver, {
+      onFailed: (entry) => failures.push(entry.key),
+    });
+    await flush();
+    calls[0]?.reject(new ApiError(409, 'Queued message was removed', QUEUED_MESSAGE_CANCELLED));
+    await flush();
+    expect(box.entries()).toEqual([]);
+    expect(failures).toEqual([]);
   });
 
   test('discard leaves a message that is still sending in place', async () => {
     const box = outbox();
     const { deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     await flush();
     expect(box.discard('key-1')).toBeNull();
     expect(box.entries()).toHaveLength(1);
@@ -260,8 +254,8 @@ describe('chief outbox', () => {
   test('the second message waits for the first one to settle, and a failure does not block it', async () => {
     const box = outbox();
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'one' }, deliver);
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'two' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'one' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'two' }, deliver);
     await flush();
     expect(calls.map((call) => call.entry.text)).toEqual(['one']);
     calls[0]?.reject(new Error('refused'));
@@ -272,8 +266,8 @@ describe('chief outbox', () => {
   test('messages waiting for a conversation follow the one the first message created', async () => {
     const box = outbox();
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: null, projectId: null, text: 'one' }, deliver);
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: null, projectId: null, text: 'two' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: null, projectId: null, text: 'one' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: null, projectId: null, text: 'two' }, deliver);
     await flush();
     calls[0]?.resolve({ threadId: 't-new', messageId: 'm1' });
     await flush();
@@ -283,8 +277,8 @@ describe('chief outbox', () => {
   test('a delivered message in another conversation does not move messages of this one', async () => {
     const box = outbox();
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'one' }, deliver);
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: null, projectId: null, text: 'two' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'one' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: null, projectId: null, text: 'two' }, deliver);
     await flush();
     calls[0]?.resolve({ threadId: 't1', messageId: 'm1' });
     await flush();
@@ -294,7 +288,7 @@ describe('chief outbox', () => {
   test('settle drops sent messages of a conversation that is no longer open', async () => {
     const box = outbox();
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'one' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'one' }, deliver);
     await flush();
     calls[0]?.resolve({ threadId: 't1', messageId: 'm1' });
     await flush();
@@ -309,7 +303,7 @@ describe('chief outbox', () => {
     const stop = box.subscribe(() => {
       heard += 1;
     });
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'one' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'one' }, deliver);
     await flush();
     calls[0]?.reject(new Error('refused'));
     await flush();
@@ -380,7 +374,7 @@ describe('persisted chief outbox', () => {
     mem.holdWrites();
     const box = storedOutbox(mem.store);
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: 'p1', text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: 'p1', text: 'hello' }, deliver);
     await flush();
     expect(calls).toHaveLength(0);
     mem.release();
@@ -406,7 +400,7 @@ describe('persisted chief outbox', () => {
       load: () => Promise.reject(new Error('blocked')),
     });
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     await flush();
     expect(calls).toHaveLength(1);
     void box.resume('u/team', deliver);
@@ -418,7 +412,7 @@ describe('persisted chief outbox', () => {
     const mem = memoryStore();
     const box = storedOutbox(mem.store);
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     await flush();
     calls[0]?.resolve({ threadId: 't1', messageId: 'm1' });
     await flush();
@@ -429,51 +423,37 @@ describe('persisted chief outbox', () => {
     const mem = memoryStore();
     const box = storedOutbox(mem.store);
     const { deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     await flush();
     box.land('key-1', 'm1');
     await flush();
     expect(mem.rows.size).toBe(0);
   });
 
-  test('a rejected message is stored as failed, and as returned once its text goes back', async () => {
+  test('a rejected message is stored as failed, and leaves the store once it is withdrawn', async () => {
     const mem = memoryStore();
     const box = storedOutbox(mem.store);
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     await flush();
     calls[0]?.reject(new Error('refused'));
     await flush();
     expect(mem.rows.get('key-1')?.state).toBe('failed');
     box.discard('key-1');
     await flush();
-    expect(mem.rows.get('key-1')?.state).toBe('returned');
+    expect(mem.rows.has('key-1')).toBe(false);
   });
 
   test('a rejected call after the stream reported the message stored writes nothing back', async () => {
     const mem = memoryStore();
     const box = storedOutbox(mem.store);
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     await flush();
     box.land('key-1', 'm1');
     calls[0]?.reject(new Error('response lost'));
     await flush();
     expect(mem.rows.size).toBe(0);
-  });
-
-  test('sending different text retires the stored returned key', async () => {
-    const mem = memoryStore();
-    const box = storedOutbox(mem.store);
-    const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
-    await flush();
-    calls[0]?.reject(new Error('refused'));
-    await flush();
-    box.discard('key-1');
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello there' }, deliver);
-    await flush();
-    expect([...mem.rows.keys()]).toEqual(['key-2']);
   });
 
   test('a message stored while sending is sent again under its key when the page comes back', async () => {
@@ -501,7 +481,7 @@ describe('persisted chief outbox', () => {
     const { calls, deliver } = gate();
     void box.resume('u/team', deliver);
     await flush();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'third' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'third' }, deliver);
     for (let i = 0; i < 3; i++) {
       await flush();
       calls[i]?.resolve({ threadId: 't1', messageId: `m${i}` });
@@ -510,7 +490,7 @@ describe('persisted chief outbox', () => {
     expect(calls.map((call) => call.entry.text)).toEqual(['first', 'second', 'third']);
   });
 
-  test('a stored failed message comes back as failed so its text returns to the composer', async () => {
+  test('a stored failed message comes back as a failed bubble and is not sent on its own', async () => {
     const mem = memoryStore([stored({ state: 'failed' })]);
     const box = storedOutbox(mem.store);
     const { calls, deliver } = gate();
@@ -519,18 +499,6 @@ describe('persisted chief outbox', () => {
     await flush();
     expect(calls).toHaveLength(0);
     expect(box.entries()).toMatchObject([{ key: 'old-1', state: 'failed' }]);
-  });
-
-  test('a stored returned message keeps its key when the same text is sent again', async () => {
-    const mem = memoryStore([stored({ state: 'returned' })]);
-    const box = storedOutbox(mem.store);
-    const { calls, deliver } = gate();
-    void box.resume('u/team', deliver);
-    await flush();
-    expect(box.entries()).toEqual([]);
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'kept' }, deliver);
-    await flush();
-    expect(calls.map((call) => call.entry.key)).toEqual(['old-1']);
   });
 
   test('resume leaves messages of another team stored and runs once per team', async () => {
@@ -551,7 +519,7 @@ describe('persisted chief outbox', () => {
     const mem = memoryStore();
     const box = storedOutbox(mem.store);
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     void box.resume('u/team', deliver);
     await flush();
     await flush();
@@ -567,7 +535,7 @@ describe('persisted chief outbox', () => {
       load: () => Promise.resolve([]),
     });
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(calls).toHaveLength(1);
     calls[0]?.reject(new Error('refused'));
@@ -589,7 +557,7 @@ describe('persisted chief outbox', () => {
         }),
     });
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     await flush();
     calls[0]?.reject(new Error('refused'));
     await flush();
@@ -604,26 +572,12 @@ describe('persisted chief outbox', () => {
     const mem = memoryStore();
     const box = storedOutbox(mem.store);
     const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'hello' }, deliver);
     await flush();
     mem.rows.delete('key-1');
     calls[0]?.reject(new Error('response lost'));
     await flush();
     expect(mem.rows.size).toBe(0);
-  });
-
-  test('the stream reporting a returned message does not drop its stored key', async () => {
-    const mem = memoryStore();
-    const box = storedOutbox(mem.store);
-    const { calls, deliver } = gate();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'hello' }, deliver);
-    await flush();
-    calls[0]?.reject(new Error('refused'));
-    await flush();
-    box.discard('key-1');
-    box.land('key-1', 'm1');
-    await flush();
-    expect(mem.rows.get('key-1')?.state).toBe('returned');
   });
 
   test('a stored message another open page still owns is left to that page', async () => {
@@ -646,13 +600,13 @@ describe('persisted chief outbox', () => {
     expect(mem.rows.get('old-1')?.owner).toBe('page-2');
   });
 
-  test('a returned key older than its limit is dropped when the page comes back', async () => {
-    const mem = memoryStore([stored({ state: 'returned', createdAt: 1000 - RETURNED_KEY_TTL_MS - 1 })]);
+  test('a row the retired hand-back stored is dropped when the page comes back', async () => {
+    const mem = memoryStore([stored({ state: 'returned' as never })]);
     const box = storedOutbox(mem.store);
     const { calls, deliver } = gate();
     void box.resume('u/team', deliver);
     await flush();
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'kept' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'kept' }, deliver);
     await flush();
     expect(calls[0]?.entry.key).toBe('key-1');
     expect(mem.rows.has('old-1')).toBe(false);
@@ -670,7 +624,7 @@ describe('persisted chief outbox', () => {
     });
     const { calls, deliver } = gate();
     void box.resume('u/team', deliver);
-    box.enqueue({ scope: 'u/team', globalThreadId: null, threadId: 't1', projectId: null, text: 'typed now' }, deliver);
+    box.enqueue({ scope: 'u/team', threadId: 't1', projectId: null, text: 'typed now' }, deliver);
     await flush();
     expect(calls).toHaveLength(0);
     finishLoad();
@@ -700,10 +654,28 @@ describe('unlanded rows', () => {
     ]);
   });
 
-  test('a failed message is not a row: its text goes back to the composer', () => {
-    expect(unlandedItems([entry({ state: 'failed', projectId: 'p1' })], 't1', new Set())).toEqual(
-      [],
-    );
+  test('a failed message stays a row marked failed', () => {
+    expect(unlandedItems([entry({ state: 'failed', projectId: 'p1' })], 't1', new Set())).toEqual([
+      {
+        kind: 'user',
+        text: 'hello',
+        outboxKey: 'k1',
+        createdAt: 5,
+        projectId: 'p1',
+        delivery: 'failed',
+      },
+    ]);
+  });
+
+  test('a failed task reply stays a bubble marked failed', () => {
+    const failed = entry({
+      state: 'failed',
+      threadId: 'build-1',
+      task: { todoId: 'todo-1', mode: 'reply' },
+    });
+    expect(unlandedTaskBubbles([failed], 'todo-1', new Set())).toEqual([
+      { id: 'k1', outboxKey: 'k1', text: 'hello', createdAt: 5, delivery: 'failed' },
+    ]);
   });
 
   test('a sending message keeps its project', () => {
