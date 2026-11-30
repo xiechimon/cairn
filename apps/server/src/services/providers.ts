@@ -457,32 +457,39 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
   };
 }
 
-export function taskModelCandidates(deps: CatalogDeps, teamId: string) {
+export function taskRunnableSources(deps: CatalogDeps, teamId: string): ModelSource[] {
   const claudeActive = hasActiveClaudeSubscription(deps, teamId);
   const devinActive = hasActiveDevinSubscription(deps, teamId);
   const antigravity = activeAntigravitySource(deps.db, teamId);
   const antigravityActive = antigravity.kind !== 'none';
-  const seen = new Set<string>();
-  const rows: { provider: string; providerLabel: string; modelId: string; modelName: string }[] =
-    [];
-  const sources: Pick<ModelSource, 'runtime' | 'provider' | 'providerLabel' | 'models'>[] =
-    getModelSources(deps, teamId).sources;
+  const sources = getModelSources(deps, teamId).sources;
   if (antigravity.kind === 'host' && antigravity.login.status !== 'ok') {
     sources.push({
       runtime: 'antigravity',
+      installed: false,
+      hostname: '',
       models: antigravity.models,
     });
   }
-  for (const source of sources) {
+  return sources.filter((source) => {
     if (
       source.runtime === 'pi' &&
       source.provider !== undefined &&
       stepRuntimeFor(source.provider) !== 'pi'
     )
-      continue;
-    if (source.runtime === 'claude-code' && !claudeActive) continue;
-    if (source.runtime === 'devin' && !devinActive) continue;
-    if (source.runtime === 'antigravity' && !antigravityActive) continue;
+      return false;
+    if (source.runtime === 'claude-code' && !claudeActive) return false;
+    if (source.runtime === 'devin' && !devinActive) return false;
+    if (source.runtime === 'antigravity' && !antigravityActive) return false;
+    return true;
+  });
+}
+
+export function taskModelCandidates(deps: CatalogDeps, teamId: string) {
+  const seen = new Set<string>();
+  const rows: { provider: string; providerLabel: string; modelId: string; modelName: string }[] =
+    [];
+  for (const source of taskRunnableSources(deps, teamId)) {
     const provider = source.provider ?? source.runtime;
     for (const model of source.models) {
       if (model.id === '') continue;

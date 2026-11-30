@@ -20,7 +20,7 @@ import { applyBuildStepAction } from './build-step-action.js';
 import type { BuildDeps } from './builds.js';
 import { type ChiefDeps, getChiefThread, rewindChiefThread, turnErrorOf } from './chief.js';
 import { wakeCoordinator } from './coordinator-context.js';
-import { getModelSources } from './providers.js';
+import { taskRunnableSources } from './providers.js';
 import { releaseParkedSteps } from './quota-wait.js';
 import { coordinatorProfile } from './routing-rules.js';
 import { readQuota } from './step-groups/quota.js';
@@ -59,7 +59,7 @@ function usableFavoriteModels(
     const runnable = sources
       .filter(
         (source) =>
-          source.provider === favorite.provider &&
+          (source.provider ?? source.runtime) === favorite.provider &&
           source.installed &&
           source.auth?.state !== 'not-logged-in',
       )
@@ -116,7 +116,7 @@ function outOf(
 function usableFavorites(db: Db, stopped: StoppedTurn, limit?: number): UsableFavorite[] {
   return usableFavoriteModels(
     readTopModels(db, stopped.teamId).models ?? [],
-    getModelSources({ db }, stopped.teamId).sources,
+    taskRunnableSources({ db }, stopped.teamId),
     stopped.out,
     limit,
   );

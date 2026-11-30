@@ -19,6 +19,7 @@ import { writeTopModels } from '../src/services/top-models.js';
 import {
   bootServer,
   claimedGeneration,
+  insertDevinSubscription,
   issueApiKey,
   postProject,
   seedRoute,
@@ -80,7 +81,10 @@ function insertProvider(s: TestServer, providerId: string): void {
     .run();
 }
 
-async function setupWorld(modelId = 'model-a'): Promise<World> {
+async function setupWorld(
+  modelId = 'model-a',
+  capabilities: Record<string, unknown> = {},
+): Promise<World> {
   const s = bootServer({ claimHoldMs: 200, pingIntervalMs: 3_600_000 });
   disposables.push(() => s.dispose());
   const key = await issueApiKey(s);
@@ -88,7 +92,12 @@ async function setupWorld(modelId = 'model-a'): Promise<World> {
   insertProvider(s, 'relay-b');
   const enrollRes = await call(s.app, 'POST', '/api/machine/enroll', {
     cred: key,
-    body: readyMachine({ teamId: s.team.id, name: 'fallback-box', cliVersion: '0.1.0' }),
+    body: readyMachine({
+      teamId: s.team.id,
+      name: 'fallback-box',
+      cliVersion: '0.1.0',
+      capabilities,
+    }),
   });
   expect(enrollRes.status).toBe(200);
   const token = ((await enrollRes.json()) as { token: string }).token;
@@ -605,6 +614,24 @@ describe('a model the owner picks from the stopped notice', () => {
     expect(await choices(w, buildId)).toEqual([
       expect.objectContaining({ provider: 'relay-b', modelId: 'm' }),
     ]);
+  });
+
+  test('a subscription favorite such as Devin is offered once its subscription is active, and pressing it runs on it', async () => {
+    const w = await setupWorld('model-a', { devin: { installed: true, version: '0.1.0' } });
+    favor(w, [{ provider: 'devin', modelId: 'swe-2-1', thinkingLevel: null }]);
+    const buildId = await startBuild(w);
+    const first = await claim(w);
+    await done(w, first.stepId, quotaDone('relay-a'));
+    expect(await choices(w, buildId)).toEqual([]);
+    insertDevinSubscription(w.s);
+    const offered = await choices(w, buildId);
+    expect(offered).toEqual([expect.objectContaining({ provider: 'devin', modelId: 'swe-2-1' })]);
+    const [devin] = offered as { provider: string; modelId: string; thinkingLevel: null }[];
+    const { provider, modelId, thinkingLevel } = devin!;
+    expect((await pick(w, buildId, { provider, modelId, thinkingLevel })).status).toBe(202);
+    const again = await claim(w);
+    expect(again.stepId).toBe(first.stepId);
+    expect(again.provider).toBe('devin');
   });
 
   test('with no other usable favorite the notice offers no model and the task keeps waiting', async () => {

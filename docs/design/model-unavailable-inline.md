@@ -24,6 +24,7 @@ A newcomer installs Cairn, connects one provider, and marks two or three models 
 |---|---|---|---|
 | A task runs out of quota and the user has a usable favorite on another provider | One notice line with the reason and reset, `到点继续`, and `改用 <model>`; the task waits | `apps/server/test/model-fallback.test.ts` | this change |
 | The same, rendered in the thread | The action row carries `到点继续` and the favorite button | `apps/web/test/model-stopped-notice.test.ts` | this change |
+| A favorite runs on a subscription runtime such as Devin or Claude Code | It is offered only while that subscription is active, and a press runs the task on it | `apps/server/test/model-fallback.test.ts` | follow-up fix |
 | No other favorite can run | No model button; the task keeps waiting and a forged pick is refused | `apps/server/test/model-fallback.test.ts` | this change |
 | A task failed on its model | The retry row offers `立即重试` and the favorite buttons; a task failed for another reason offers no model button | `apps/web/test/model-stopped-notice.test.ts` | this change |
 | The user presses a favorite on a waiting task | Only that task reruns on the pressed model in a fresh session; the routing rule keeps its model | `apps/server/test/model-fallback.test.ts` | this change |
