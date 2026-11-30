@@ -13,7 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer } from 'node:net';
+import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -614,6 +614,39 @@ test('a probe whose listener closes before accepting it reads as gone', {
     execFileSync(process.execPath, ['-e', UNTIL_REFUSED, probe]);
     assert.equal(await answer, false);
   } finally {
+    cleanup();
+  }
+});
+
+test('a holder too busy to accept its probe still reads as alive', {
+  skip: process.platform !== 'linux',
+}, async () => {
+  const { dir, cleanup } = sandbox(1);
+  const queued = [];
+  try {
+    const probe = join(dir, 'busy.sock');
+    const listener = watch(process.execPath, [
+      '-e',
+      `require('node:net').createServer().listen({ path: ${JSON.stringify(probe)}, backlog: 1 }, () => {
+          process.stdout.write('READY');
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+        });`,
+    ]);
+    await until(listener, 'out', /READY/);
+    let full = false;
+    while (!full && queued.length < 64) {
+      full = await new Promise((done) => {
+        const connection = createConnection(probe);
+        queued.push(connection);
+        connection.once('connect', () => done(false));
+        connection.once('error', (error) => done(error.code === 'EAGAIN'));
+      });
+    }
+    assert.equal(full, true, 'the listen backlog never filled');
+    assert.equal(await probeAnswers(probe), true);
+    listener.child.kill('SIGKILL');
+  } finally {
+    for (const connection of queued) connection.destroy();
     cleanup();
   }
 });

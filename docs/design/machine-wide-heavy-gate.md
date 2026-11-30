@@ -46,6 +46,10 @@ leave stale state behind.
   or the metadata is younger than the 2 s partial-write grace. Next claimant reclaims and deletes
   the orphan socket. Test: `kill -9 on the holder frees the slot for the queued process within 5
   seconds`, `simultaneous reclaim of one dead holder: exactly one process inherits the slot`.
+- **Holder too busy to accept its probe** (event loop blocked on a loaded host, listen backlog
+  full): Linux answers the connect with `EAGAIN`, which proves a live listener, so the holder reads
+  as held and the waiter keeps polling instead of crashing. Test: `a holder too busy to accept its
+  probe still reads as alive`.
 - **Two processes race for the last slot**: both take the guard flock in turn; only the one that
   finds the lock absent writes it. Test: `simultaneous grabs for the last slot: exactly one wins,
   every round`.

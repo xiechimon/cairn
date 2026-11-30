@@ -34,6 +34,7 @@ const CLOSED_PROBE_CODES = new Set([
   'ENAMETOOLONG',
 ]);
 const REACH_PROBE_CODES = new Set(['EPERM', 'EACCES', 'ENOTSOCK', 'ENOTDIR']);
+const BUSY_PROBE_CODES = new Set(['EAGAIN', 'EWOULDBLOCK']);
 const PROBE_PATH_LIMIT = 100;
 const DEFAULT_E2E_PORT = 8398;
 const PORT_STRIDE = 10;
@@ -250,21 +251,22 @@ export function probePath(token, tmp = tmpdir()) {
 
 export function probeAnswers(probe) {
   return new Promise((done, reject) => {
+    const settle = (error) => {
+      if (BUSY_PROBE_CODES.has(error.code)) done(true);
+      else if (unreachableProbeError(error)) done(false);
+      else reject(error);
+    };
     let connection;
     try {
       connection = createConnection(probe);
     } catch (error) {
-      if (unreachableProbeError(error)) return done(false);
-      return reject(error);
+      return settle(error);
     }
     connection.once('connect', () => {
       connection.destroy();
       done(true);
     });
-    connection.once('error', (error) => {
-      if (unreachableProbeError(error)) done(false);
-      else reject(error);
-    });
+    connection.once('error', settle);
   });
 }
 
