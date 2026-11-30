@@ -22,7 +22,7 @@ import { bootServer, req, seedSessionRoute } from '../../apps/server/test/helper
 import { readyMachine } from '../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
 
-async function failedBuild(failure: 'duration' | 'idle' | 'crash' = 'duration') {
+async function failedBuild(failure: 'idle' | 'crash' = 'idle') {
   const s = bootServer();
   const home = makeTestTempDir('cairn-1739-');
   const logger = createDaemonLogger({ logFile: join(home, 'daemon.log') });
@@ -138,8 +138,7 @@ async function failedBuild(failure: 'duration' | 'idle' | 'crash' = 'duration') 
     },
     claimed,
     {
-      streamDurationCapMs: failure === 'idle' ? 5000 : 500,
-      streamTimeouts: { first: 5000, idle: failure === 'idle' ? 200 : 5000, body: 5000 },
+      streamTimeouts: { first: 5000, idle: 200, body: 5000 },
     },
   );
   const body = machineDoneBodySchema.parse(client.doneBodies[0]!.body);
@@ -168,7 +167,7 @@ async function failedBuild(failure: 'duration' | 'idle' | 'crash' = 'duration') 
   };
 }
 
-test.each(['duration', 'idle', 'crash'] as const)(
+test.each(['idle', 'crash'] as const)(
   '%s failure pushes existing commits and exposes them in the fallback report and changes API',
   async (failure) => {
     const w = await failedBuild(failure);
