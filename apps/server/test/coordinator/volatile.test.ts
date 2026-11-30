@@ -22,7 +22,6 @@ import { runCoordinatorTurn } from '../../src/coordinator/runtime/turn.js';
 import {
   createVolatileContext,
   shortenEarlierEvents,
-  TURN_STATE_UNCHANGED,
   volatileContextExtension,
   withVolatileSection,
 } from '../../src/coordinator/runtime/volatile.js';
@@ -179,11 +178,10 @@ describe('volatile turn context', () => {
     expect(requests[1]).toContain('PROMPT-V1');
     expect(requests[1]).not.toContain('PROMPT-V2');
     expect(requests[2]).not.toContain('PROMPT-V2');
-    expect(requests[1]).toContain(
-      `second\\n\\n<turn_state>\\nNow: 10:01\\n${TURN_STATE_UNCHANGED}`,
-    );
+    expect(requests[1]).toContain('second');
+    expect(requests[1]).toContain('second\\n\\n<turn_state>\\nNow: 10:01\\n</turn_state>');
     expect(requests[2]).toContain(
-      'third\\n\\n<turn_state>\\nNow: 10:02\\nRunning tasks: TASKS-TWO',
+      'third\\n\\n<turn_state>\\nNow: 10:02\\nChanged since your last note:\\nRunning tasks: TASKS-TWO',
     );
     expect(requests[3]).toContain('PROMPT-V2');
     expect(requests[3]).toContain(

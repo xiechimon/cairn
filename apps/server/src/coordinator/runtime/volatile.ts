@@ -1,4 +1,9 @@
-import { shortEvent, transcriptPromptRowId, withHistoryMarker } from '@cairn/shared';
+import {
+  shortEvent,
+  transcriptPromptRowId,
+  turnStateDelta,
+  withHistoryMarker,
+} from '@cairn/shared';
 import type { Message } from '@earendil-works/pi-ai';
 import { defineExtension, GenerationTask, hook } from '@earendil-works/pi-durable';
 import {
@@ -114,8 +119,14 @@ interface SentRequest {
   section?: { text: string; index: number; state?: string };
 }
 
-export const TURN_STATE_UNCHANGED = 'Projects and tasks: unchanged since the last note.';
 const TURN_STATE = /(<turn_state>\n[^\n]*\n)([\s\S]*?)(\n<\/turn_state>)/;
+
+function withTurnStateDelta(section: string, baseline: string, state: string): string {
+  const delta = turnStateDelta(baseline, state);
+  return delta === null
+    ? section.replace(TURN_STATE, (_, open: string) => `${open.trimEnd()}\n</turn_state>`)
+    : section.replace(TURN_STATE, `$1${delta}$3`);
+}
 
 function turnStateOf(section: string): string | undefined {
   return TURN_STATE.exec(section)?.[2];
@@ -156,10 +167,10 @@ export function volatileContextExtension(
           const attach =
             section !== undefined && latestUser >= frozen && sentSection?.text !== section;
           const state = section === undefined ? undefined : turnStateOf(section);
-          const known = state !== undefined && sentSection?.state === state;
+          const baseline = sentSection?.state;
           const shown =
-            section !== undefined && known
-              ? section.replace(TURN_STATE, `$1${TURN_STATE_UNCHANGED}$3`)
+            section !== undefined && state !== undefined && baseline !== undefined
+              ? withTurnStateDelta(section, baseline, state)
               : section;
           const fresh =
             attach && shown !== undefined ? withVolatileSection(projected, shown) : projected;

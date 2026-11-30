@@ -1,4 +1,24 @@
 export const TURN_STATE_OPEN = '<turn_state>';
+export const TURN_STATE_CHANGED = 'Changed since your last note:';
+
+function stateEntries(body: string): Map<string, string> {
+  const entries = new Map<string, string>();
+  for (const line of body.split('\n')) {
+    const colon = line.indexOf(': ');
+    entries.set(colon === -1 ? line : line.slice(0, colon), line);
+  }
+  return entries;
+}
+
+export function turnStateDelta(baseline: string, current: string): string | null {
+  const before = stateEntries(baseline);
+  const after = stateEntries(current);
+  const changed = [
+    ...[...after].filter(([key, line]) => before.get(key) !== line).map(([, line]) => line),
+    ...[...before.keys()].filter((key) => !after.has(key)).map((key) => `${key}: none`),
+  ];
+  return changed.length === 0 ? null : [TURN_STATE_CHANGED, ...changed].join('\n');
+}
 export const PICKED_PROJECT_OPEN = '【输入框选定项目：';
 export const CHANNEL_GREETING_OPEN = '【新频道】';
 
