@@ -75,7 +75,7 @@ import {
   antigravitySignIn,
   stopAntigravityLogin,
 } from './antigravity-auth.js';
-import { appMenuTemplate } from './app-menu.js';
+import { appMenuTemplate, localizeApplicationMenu } from './app-menu.js';
 import {
   activeConnectionOf,
   addRemoteConnection,
@@ -1629,52 +1629,54 @@ function serveUpdates(
     connectionKind === 'remote'
       ? (input, init) => session.defaultSession.fetch(input as string, init)
       : undefined;
-  const showMenu = (state: DesktopUpdateState): void =>
-    Menu.setApplicationMenu(
-      Menu.buildFromTemplate(
-        appMenuTemplate(
-          state,
-          {
-            check: () => void checkFromMenu(),
-            install: () =>
-              remoteVersion !== null ? void remoteVersion.retry() : void installFromMenu(),
+  const showMenu = (state: DesktopUpdateState): void => {
+    const locale = desktopUiLocale();
+    const menu = Menu.buildFromTemplate(
+      appMenuTemplate(
+        state,
+        {
+          check: () => void checkFromMenu(),
+          install: () =>
+            remoteVersion !== null ? void remoteVersion.retry() : void installFromMenu(),
+        },
+        {
+          send: (command) => sendToWindow('desktop-menu', command),
+          back: () => BrowserWindow.getFocusedWindow()?.webContents.navigationHistory.goBack(),
+          forward: () =>
+            BrowserWindow.getFocusedWindow()?.webContents.navigationHistory.goForward(),
+          reload: () => {
+            const focused = BrowserWindow.getFocusedWindow();
+            if (focused === null) return;
+            if (focused === mainWindow && offlineRecovery !== null) {
+              void offlineRecovery.requestSafeReload();
+              return;
+            }
+            focused.webContents.reload();
           },
-          {
-            send: (command) => sendToWindow('desktop-menu', command),
-            back: () => BrowserWindow.getFocusedWindow()?.webContents.navigationHistory.goBack(),
-            forward: () =>
-              BrowserWindow.getFocusedWindow()?.webContents.navigationHistory.goForward(),
-            reload: () => {
-              const focused = BrowserWindow.getFocusedWindow();
-              if (focused === null) return;
-              if (focused === mainWindow && offlineRecovery !== null) {
-                void offlineRecovery.requestSafeReload();
-                return;
-              }
-              focused.webContents.reload();
-            },
-            forceReload: () => {
-              const focused = BrowserWindow.getFocusedWindow();
-              if (focused === null) return;
-              if (
-                focused === mainWindow &&
-                offlineRecovery !== null &&
-                activeRemoteHostName !== null
-              ) {
-                void offlineRecovery.requestSafeReload();
-                return;
-              }
-              focused.webContents.reloadIgnoringCache();
-            },
+          forceReload: () => {
+            const focused = BrowserWindow.getFocusedWindow();
+            if (focused === null) return;
+            if (
+              focused === mainWindow &&
+              offlineRecovery !== null &&
+              activeRemoteHostName !== null
+            ) {
+              void offlineRecovery.requestSafeReload();
+              return;
+            }
+            focused.webContents.reloadIgnoringCache();
           },
-          desktopUiLocale(),
-          {
-            entries: hostMenuEntries(app.getPath('userData')),
-            switchHost: (id) => switchDesktopHost(app.getPath('userData'), id),
-          },
-        ),
+        },
+        locale,
+        {
+          entries: hostMenuEntries(app.getPath('userData')),
+          switchHost: (id) => switchDesktopHost(app.getPath('userData'), id),
+        },
       ),
     );
+    localizeApplicationMenu(menu, locale);
+    Menu.setApplicationMenu(menu);
+  };
   let handledHostRequestId = initialHandledHostRequestId(cairnHome());
   let forcedRetryActive = false;
   const writeHostStatus = (state: DesktopUpdateState): void => {
