@@ -276,9 +276,15 @@ function MarkdownList({
   const parent = useContext(ListRun);
   const run = parent !== null && parent.ordered === block.ordered ? parent.run + 1 : 0;
   const taskList = block.items.every((item) => item.checked !== null);
+  const twoDigit = block.ordered && block.start + block.items.length - 1 >= 10;
   return (
     <Tag
-      className={cn('m-0', taskList ? 'list-none ps-2' : `ps-9 ${listStyle(block.ordered, run)}`)}
+      className={cn(
+        'm-0',
+        taskList
+          ? 'list-none ps-2'
+          : `${twoDigit ? 'ps-6' : 'ps-5'} ${listStyle(block.ordered, run)}`,
+      )}
       data-testid={block.ordered ? 'md-list-ordered' : taskList ? 'md-list-task' : 'md-list-bullet'}
       {...(block.ordered && block.start !== 1 ? { start: block.start } : {})}
     >
@@ -648,14 +654,14 @@ export function ChatMarkdown({
     () => (groups === null ? [] : groups.map((group) => surface !== undefined && group.bubble)),
     [groups, surface],
   );
-  const firstPainted = painted.indexOf(true);
-  const lastPainted = painted.lastIndexOf(true);
   const runOf = (index: number): BubbleRun | undefined => {
     if (!painted[index]) return undefined;
-    if (firstPainted === lastPainted) return run;
-    if (index === firstPainted) return 'last';
-    if (index === lastPainted) return 'first';
-    return 'middle';
+    const joinsAbove = index === 0 && (run === 'last' || run === 'middle');
+    const joinsBelow = index === painted.length - 1 && (run === 'first' || run === 'middle');
+    if (joinsAbove && joinsBelow) return 'middle';
+    if (joinsAbove) return 'last';
+    if (joinsBelow) return 'first';
+    return undefined;
   };
   const body =
     groups !== null ? (

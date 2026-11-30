@@ -13,6 +13,7 @@ import { useChief } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { coordinatorCanAnswer } from '../board/first-run-checklist-model.js';
 import { useNarrow } from '../board/use-narrow.js';
+import { CHAT_BODY_CLS } from '../components/chat/message-bubble.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { Button } from '../components/ui/button.js';
@@ -40,9 +41,11 @@ export const SEND_BTN_CLS =
   'ml-auto size-7 cursor-pointer rounded-(--radius-control) border-0 bg-transparent text-(--text-tertiary) hover:bg-(--menu-hover) hover:text-(--text-secondary) dark:hover:bg-(--menu-hover) aria-expanded:bg-transparent';
 export const SEND_ON_CLS = 'text-foreground hover:text-foreground dark:hover:text-foreground';
 export const STOP_CLS =
-  'text-foreground hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover)';
+  'text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover)';
+export const STOP_GLYPH_CLS = 'size-2.5 rounded-(--cds-radius-xs) bg-current';
+export const SEND_ICON_CLS = 'size-4.5';
 export const ROUND_HIT_CLS =
-  'group/round -m-1.5 size-11 flex-none cursor-pointer rounded-full border-0 bg-transparent p-0 text-foreground hover:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent';
+  'group/round -mx-1.5 -mt-1 -mb-2 size-11 flex-none cursor-pointer rounded-full border-0 bg-transparent p-0 text-foreground hover:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent';
 export const ROUND_FACE_CLS = 'grid size-8 place-items-center rounded-full';
 export const HOME_COMPOSER_CLS =
   'mx-auto mb-[max(var(--composer-bottom-gap),env(safe-area-inset-bottom))] w-[calc(100%-2rem)] max-w-chat flex-none';
@@ -300,14 +303,14 @@ export function ComposerSurface({
           seeded={seeded}
           onDismissSeeded={(index) => setSeeded((current) => current.filter((_, i) => i !== index))}
         />
-        <div className={cn('flex gap-2', narrow ? 'items-center' : 'items-end')}>
+        <div className="flex items-end gap-2">
           {narrow && showPlus && plusMenu}
           <div className="relative min-w-0 flex-1">
             <Textarea
               ref={attachComposer}
               data-testid={active ? (inputTestId ?? 'chief-composer-input') : undefined}
               data-compose-target=""
-              className={`h-7 max-h-30 min-h-0 resize-none overflow-y-auto rounded-none border-none bg-transparent px-0.5 py-1 font-sans text-ui leading-5 md:text-ui tabular-nums shadow-none field-sizing-fixed focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent ${MENTION_TEXTAREA_CLS} placeholder:text-(--text-tertiary) [&::placeholder]:whitespace-nowrap [&::placeholder]:opacity-0`}
+              className={`h-7 max-h-30 min-h-0 resize-none overflow-y-auto rounded-none border-none bg-transparent px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} md:text-ui tabular-nums shadow-none field-sizing-fixed focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent ${MENTION_TEXTAREA_CLS} placeholder:text-(--text-tertiary) [&::placeholder]:whitespace-nowrap [&::placeholder]:opacity-0`}
               readOnly={!editable}
               value={wire.draft}
               onChange={wire.handleChange}
@@ -353,7 +356,7 @@ export function ComposerSurface({
               <span
                 aria-hidden
                 data-testid={active ? 'chief-composer-placeholder' : undefined}
-                className="pointer-events-none absolute inset-x-0 top-0 truncate px-0.5 py-1 font-sans text-ui leading-5 tabular-nums text-(--text-tertiary)"
+                className={`pointer-events-none absolute inset-x-0 top-0 truncate px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} tabular-nums text-(--text-tertiary)`}
               >
                 {dropActive ? t('松开即可添加附件') : placeholder}
               </span>
@@ -398,11 +401,11 @@ export function ComposerSurface({
               }
             >
               {narrow ? (
-                <span className={`${ROUND_FACE_CLS} bg-(--hover-1)`}>
-                  <span className="size-3 rounded-(--cds-radius-xs) bg-current" />
+                <span className={`${ROUND_FACE_CLS} bg-(--hover-1) text-(--text-secondary)`}>
+                  <span className={STOP_GLYPH_CLS} />
                 </span>
               ) : (
-                <span className="size-3 rounded-(--cds-radius-xs) bg-current" />
+                <span className={STOP_GLYPH_CLS} />
               )}
             </IconTooltip>
           )}
@@ -441,10 +444,10 @@ export function ComposerSurface({
                   hasDraft ? 'text-foreground' : 'text-content-tertiary',
                 )}
               >
-                <ArrowUp width={20} height={20} />
+                <ArrowUp className={SEND_ICON_CLS} />
               </span>
             ) : (
-              <CornerDownLeft width={20} height={20} />
+              <CornerDownLeft className={SEND_ICON_CLS} />
             )}
           </IconTooltip>
         </div>

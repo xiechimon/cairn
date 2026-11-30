@@ -63,9 +63,7 @@ test.describe('Coordinator composer unified list markers and keys', () => {
       );
       if (!ord || !bul || !plain) return null;
       const probe = document.createElement('span');
-      probe.style.backgroundColor = 'var(--prose-code-fill)';
       probe.style.color = 'var(--text-secondary)';
-      probe.style.borderRadius = 'var(--cds-radius-xs)';
       el.appendChild(probe);
       const spotProbe = document.createElement('span');
       spotProbe.style.backgroundColor = 'var(--spot-soft)';
@@ -87,9 +85,7 @@ test.describe('Coordinator composer unified list markers and keys', () => {
         bulBoxShadow: csBul.boxShadow,
         plainBg: csPlain.backgroundColor,
         plainColor: csPlain.color,
-        expectedBg: csProbe.backgroundColor,
         expectedColor: csProbe.color,
-        expectedRadius: csProbe.borderRadius,
         spotBg: csSpot.backgroundColor,
         spotColor: csSpot.color,
       };
@@ -98,10 +94,9 @@ test.describe('Coordinator composer unified list markers and keys', () => {
       return result;
     });
     expect(styles).not.toBeNull();
-    expect(styles!.ordBg).toBe(styles!.expectedBg);
+    expect(styles!.ordBg, 'C56: a list number has no chip').toBe('rgba(0, 0, 0, 0)');
     expect(styles!.ordColor).toBe(styles!.expectedColor);
-    expect(styles!.ordRadius).toBe(styles!.expectedRadius);
-    expect(styles!.ordBg).not.toBe(styles!.plainBg);
+    expect(styles!.ordRadius).toBe('0px');
     expect(styles!.ordColor).not.toBe(styles!.plainColor);
     expect(styles!.ordBg).not.toBe(styles!.spotBg);
     expect(styles!.ordColor).not.toBe(styles!.spotColor);

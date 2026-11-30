@@ -19,6 +19,7 @@ type Author = 'user' | 'robot' | null;
 function opensAs(item: GroupedRow['item']): Author {
   if (item.kind === 'user') return 'user';
   if (item.kind === 'robot' || item.kind === 'chat-block') return 'robot';
+  if (item.kind === 'streaming' && item.blocked !== true) return 'robot';
   if (item.kind === 'question' && plainQuestionText(item) !== null) return 'robot';
   return null;
 }
@@ -27,7 +28,7 @@ function opensWithLeadingChrome(
   item: GroupedRow['item'],
   startedBy: ReadonlyMap<GroupedRow['item'], readonly string[]> | undefined,
 ): boolean {
-  if (item.kind !== 'robot') return false;
+  if (item.kind !== 'robot' && item.kind !== 'streaming') return false;
   if ((startedBy?.get(item)?.length ?? 0) > 0) return true;
   return (item.tools ?? []).some((tool) => tool.subagent !== undefined);
 }

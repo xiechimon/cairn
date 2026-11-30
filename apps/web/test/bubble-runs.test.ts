@@ -84,6 +84,24 @@ describe('bubbleRuns', () => {
     expect(runs[6]).toEqual({ joinsPrev: true, joinsNext: false });
   });
 
+  it('C56: the typing bubble joins the reply above it unless it carries a blocked notice', () => {
+    const reply: GroupedRow['item'] = { kind: 'robot', id: 'r1', markdown: 'one', seconds: '' };
+    const typing: GroupedRow['item'] = { kind: 'streaming', label: '正在回复' };
+    const blocked: GroupedRow['item'] = { kind: 'streaming', label: '等额度', blocked: true };
+    expect(bubbleRuns(rows([reply, typing]), null)).toEqual([
+      { joinsPrev: false, joinsNext: true },
+      { joinsPrev: true, joinsNext: false },
+    ]);
+    expect(bubbleRuns(rows([reply, blocked]), null)).toEqual([
+      { joinsPrev: false, joinsNext: false },
+      { joinsPrev: false, joinsNext: false },
+    ]);
+    expect(bubbleRuns(rows([{ kind: 'user', text: 'a' }, typing]), null)[1]).toEqual({
+      joinsPrev: false,
+      joinsNext: false,
+    });
+  });
+
   it('breaks the run on both sides when a reply starts with a task trunk', () => {
     const r1: GroupedRow['item'] = { kind: 'robot', id: 'r1', markdown: 'one', seconds: '' };
     const r2: GroupedRow['item'] = { kind: 'robot', id: 'r2', markdown: 'two', seconds: '' };

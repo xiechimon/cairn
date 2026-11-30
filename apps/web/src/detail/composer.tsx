@@ -10,8 +10,10 @@ import {
   ROUND_FACE_CLS,
   ROUND_HIT_CLS,
   SEND_BTN_CLS,
+  SEND_ICON_CLS,
   SEND_ON_CLS,
   STOP_CLS,
+  STOP_GLYPH_CLS,
   TOOL_BTN_CLS,
 } from '../chief/composer-surface.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
@@ -39,7 +41,7 @@ const COMPOSER_FIELD =
   'composer relative flex flex-col rounded-(--radius-composer) border-0 data-drop-target:ring-2 data-drop-target:ring-(--focus-ring)';
 const COMPOSER_FIELD_READ_ONLY = 'bg-secondary shadow-(--shadow-composer)';
 const COMPOSER_INPUT =
-  'field-sizing-fixed h-7 min-h-0 max-h-(--composer-max-h) overflow-y-auto resize-none rounded-none border-none bg-transparent px-0.5 py-1 font-sans text-ui leading-5 md:text-ui text-(--foreground) tabular-nums shadow-none transition-none outline-none placeholder:text-(--text-tertiary) focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent';
+  'field-sizing-fixed h-7 min-h-0 max-h-(--composer-max-h) overflow-y-auto resize-none rounded-none border-none bg-transparent px-0.5 py-0.75 font-sans text-ui leading-5.5 md:text-ui text-(--foreground) tabular-nums shadow-none transition-none outline-none placeholder:text-(--text-tertiary) focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent';
 
 interface ComposerProps {
   placeholder: string;
@@ -235,10 +237,7 @@ export function Composer({
             />
           </>
         )}
-        <div
-          className={cn('composer-toolbar flex gap-2', narrow ? 'items-center' : 'items-end')}
-          data-testid="composer-toolbar"
-        >
+        <div className="composer-toolbar flex items-end gap-2" data-testid="composer-toolbar">
           {narrow && plusMenu}
           {editable ? (
             <div className="relative min-w-0 flex-1">
@@ -290,7 +289,7 @@ export function Composer({
             </div>
           ) : (
             <div
-              className="flex min-h-7 min-w-0 flex-1 items-center gap-2 px-0.5 text-ui leading-5 text-(--text-secondary)"
+              className="flex min-h-7 min-w-0 flex-1 items-center gap-2 px-0.5 text-ui leading-5.5 text-(--text-secondary)"
               data-testid="composer-placeholder"
             >
               {readOnly && <Lock className="size-5 flex-none" />}
@@ -315,17 +314,17 @@ export function Composer({
                 }
               >
                 {narrow ? (
-                  <span className={`${ROUND_FACE_CLS} bg-(--hover-1)`}>
+                  <span className={`${ROUND_FACE_CLS} bg-(--hover-1) text-(--text-secondary)`}>
                     {stopping ? (
                       <RingSpinner className="size-3.5" />
                     ) : (
-                      <span className="size-3 rounded-(--cds-radius-xs) bg-current" />
+                      <span className={STOP_GLYPH_CLS} />
                     )}
                   </span>
                 ) : stopping ? (
                   <RingSpinner className="size-3.5" />
                 ) : (
-                  <span className="size-3 rounded-(--cds-radius-xs) bg-current" />
+                  <span className={STOP_GLYPH_CLS} />
                 )}
               </IconTooltip>
             ) : (
@@ -352,10 +351,10 @@ export function Composer({
                       hasContent ? 'text-foreground' : 'text-content-tertiary',
                     )}
                   >
-                    <ArrowUp width={20} height={20} />
+                    <ArrowUp className={SEND_ICON_CLS} />
                   </span>
                 ) : (
-                  <CornerDownLeft width={20} height={20} />
+                  <CornerDownLeft className={SEND_ICON_CLS} />
                 )}
               </IconTooltip>
             ))}

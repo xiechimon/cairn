@@ -5,6 +5,7 @@ import {
   serverText,
   serverTextOrNull,
 } from '@cairn/shared';
+import { cn } from 'cn';
 import { CircleAlert, CircleStop } from 'lucide-react';
 import { type CSSProperties, memo, type ReactNode, useContext, useState } from 'react';
 import { Link } from 'react-router';
@@ -13,7 +14,7 @@ import { useLiveData } from '../api/provider.js';
 import { relativeTime } from '../board/rel-time.js';
 import { reportStatusWord } from '../board/status-words.js';
 import { ThreadLink } from '../board/thread-link.js';
-import { LiveRow, TypingDots } from '../components/chat/live-row.js';
+import { LiveRow, TYPING_JOINED_CLS, TypingDots } from '../components/chat/live-row.js';
 import {
   type BubbleRun,
   CHAT_BODY_CLS,
@@ -683,7 +684,10 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           data-testid="chief-msg"
           data-run={runAttr(joinsPrev, joinsNext)}
         >
-          <MessageContent className={`${BUBBLE_COL_CLS} items-end`} data-testid="chief-msg-col">
+          <MessageContent
+            className={`${BUBBLE_COL_CLS} items-end pe-1.5`}
+            data-testid="chief-msg-col"
+          >
             {sentFiles.length > 0 && (
               <div className={`relative max-w-full ${showBubble ? 'mb-2' : ''}`}>
                 <SentAttachments files={sentFiles} />
@@ -741,7 +745,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
     );
     return (
       <MessageScrollerItem style={SCROLLER_ITEM_STYLE}>
-        <Message className={REPLY_ROW_CLS} data-testid="chief-msg">
+        <Message className={messageRowCls(joinsPrev)} data-testid="chief-msg">
           <MessageContent className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
             {subagents.length > 0 && <SubagentProgressList items={subagents} />}
             <TaskTrunk todoIds={started} live ready={glancesReady} />
@@ -752,6 +756,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
               notice={isLiveNotice(item.label)}
               blocked={item.blocked === true}
               blockedActions={<CoordinatorFixLinks kind={item.blockedKind} />}
+              joinsPrev={joinsPrev}
             />
           </MessageContent>
         </Message>
@@ -783,13 +788,15 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
     highlightedSource !== null && highlightedSource.sourceMessageId === item.id;
   const quoted = highlightedSource?.quote ?? '';
   const actions: MessageActions = { at: item.createdAt, text: whole };
-  const replyRun = runAttr(joinsPrev && started.length === 0, joinsNext);
+  const hasBody = whole.trim() !== '' || reports.length > 0;
+  const typingBelow = item.typing === true && hasBody;
+  const replyRun = runAttr(joinsPrev && started.length === 0, joinsNext || typingBelow);
   const bubble =
     markdown != null ? (
       <div
         data-testid="chief-reply"
         data-run={replyRun}
-        className="relative w-fit max-w-full font-sans text-ui leading-5 text-(--foreground)"
+        className={`relative w-fit max-w-full font-sans ${CHAT_BODY_CLS} text-(--foreground)`}
         {...(item.id != null && settled ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
       >
         <ChatMarkdown
@@ -841,7 +848,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         </div>
       </MessageBubble>
     );
-  const hasBody = whole.trim() !== '' || reports.length > 0;
   return (
     <MessageScrollerItem messageId={item.id} style={SCROLLER_ITEM_STYLE}>
       <Message
@@ -862,7 +868,9 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
               {bubble}
             </MessageMeta>
           )}
-          {item.typing === true && <TypingDots className="mt-1" />}
+          {item.typing === true && (
+            <TypingDots className={typingBelow ? cn('mt-0.5', TYPING_JOINED_CLS) : undefined} />
+          )}
         </MessageContent>
       </Message>
     </MessageScrollerItem>

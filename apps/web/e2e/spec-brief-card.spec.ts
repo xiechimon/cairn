@@ -178,7 +178,7 @@ test('6. ordered-list numerals are native list markers in the reference geometry
     expect(pin.display).toBe('list-item');
     expect(pin.listTag).toBe('OL');
     expect(pin.listStyle).toBe('decimal');
-    expect(Number.parseFloat(pin.listPad)).toBe(36);
+    expect(Number.parseFloat(pin.listPad)).toBe(20);
     expect(Number.parseFloat(pin.itemPad)).toBe(0);
     expect(pin.markerColor).toBe(pin.textColor);
   }

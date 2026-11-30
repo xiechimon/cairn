@@ -304,7 +304,7 @@ function Row({
         <div
           className={`${USER_ROW} ${margin} ${keyId != null && keyId === enteringUser ? 'message-enter' : ''}`}
         >
-          <div className={`relative flex ${MESSAGE_COL_MAX_CLS} flex-col items-end`}>
+          <div className={`relative flex ${MESSAGE_COL_MAX_CLS} flex-col items-end pe-1.5`}>
             <MessageMeta
               side="owner"
               actions={{ at: item.createdAt, fallbackAt: item.at, text: copy }}

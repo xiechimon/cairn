@@ -1,3 +1,4 @@
+import { cn } from 'cn';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useConnected } from '../../api/connection-state.js';
 import { formatTokens } from '../../api/mappers.js';
@@ -52,7 +53,10 @@ export function LivePulse({ className }: { className?: string }) {
   );
 }
 
-const TYPING_PILL = 'inline-flex w-fit items-center gap-1 rounded-full bg-secondary px-3 py-2.5';
+export const TYPING_JOINED_CLS = 'rounded-tl-(--radius-sm)';
+
+const TYPING_PILL =
+  'inline-flex h-9.5 w-fit items-center gap-1 rounded-(--radius-bubble) bg-(--reply-bubble-fill) px-4';
 
 function TypingDotMarks() {
   return [0, 1, 2].map((n) => (
@@ -81,7 +85,7 @@ export function TypingDots({
       role="status"
       aria-label={label === undefined ? t('正在回复') : undefined}
       data-testid={testId}
-      className={`${TYPING_PILL} ${className ?? ''}`}
+      className={cn(TYPING_PILL, className)}
     >
       <TypingDotMarks />
       {label !== undefined && <span className="sr-only">{label}</span>}
@@ -168,6 +172,7 @@ export interface LiveRowProps {
   blocked?: boolean;
   blockedActions?: ReactNode;
   disclosure?: { expand: string; collapse: string } | null;
+  joinsPrev?: boolean;
   children?: ReactNode;
 }
 
@@ -180,6 +185,7 @@ export function LiveRow({
   blocked = false,
   blockedActions,
   disclosure = null,
+  joinsPrev = false,
   children,
 }: LiveRowProps) {
   const { t } = useI18n();
@@ -195,11 +201,12 @@ export function LiveRow({
   if (variant === 'chief') {
     const labelText = t(label, labelVars);
     if (blocked) return <BlockedTyping text={labelText} actions={blockedActions} />;
-    if (!notice) return <TypingDots label={labelText} />;
+    const joined = joinsPrev ? TYPING_JOINED_CLS : undefined;
+    if (!notice) return <TypingDots className={joined} label={labelText} />;
     return (
       <Tooltip>
         <TooltipTrigger render={<span className="w-fit" />}>
-          <TypingDots label={labelText} />
+          <TypingDots className={joined} label={labelText} />
         </TooltipTrigger>
         <TooltipContent side="top" align="start" sideOffset={6} data-testid="chief-live-notice">
           {labelText}

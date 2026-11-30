@@ -36,7 +36,7 @@ const KIND_SKIN: Record<MentionKind, string> = {
   todo: 'bg-(--spot-soft) text-(--spot-text-on-tint)',
 };
 
-const LIST_MARKER_SKIN = 'rounded-(--cds-radius-xs) bg-(--prose-code-fill) text-content-secondary';
+const LIST_MARKER_SKIN = 'text-content-secondary';
 
 export const MENTION_TEXTAREA_CLS =
   'relative z-10 bg-transparent text-transparent caret-foreground selection:bg-(--focus-halo) selection:text-transparent placeholder:text-content-tertiary';
@@ -44,15 +44,20 @@ export const MENTION_TEXTAREA_CLS =
 type Piece =
   | { text: string; kind?: undefined; listKind?: undefined }
   | { text: string; kind: MentionKind; listKind?: undefined }
-  | { text: string; kind?: undefined; listKind: ListMarkerKind };
+  | { text: string; kind?: undefined; listKind: ListMarkerKind; nested: boolean };
 
 function pieces(text: string, mentions: DisplayMention[], markers: ListMarkerSpan[]): Piece[] {
   const spans: (
     | { start: number; end: number; kind: MentionKind; listKind?: undefined }
-    | { start: number; end: number; kind?: undefined; listKind: ListMarkerKind }
+    | { start: number; end: number; kind?: undefined; listKind: ListMarkerKind; nested: boolean }
   )[] = [
     ...mentions.map((hit) => ({ start: hit.start, end: hit.end, kind: hit.kind })),
-    ...markers.map((marker) => ({ start: marker.start, end: marker.end, listKind: marker.kind })),
+    ...markers.map((marker) => ({
+      start: marker.start,
+      end: marker.end,
+      listKind: marker.kind,
+      nested: marker.start > marker.lineStart,
+    })),
   ].sort((a, b) => a.start - b.start);
 
   const out: Piece[] = [];
@@ -63,12 +68,42 @@ function pieces(text: string, mentions: DisplayMention[], markers: ListMarkerSpa
     out.push(
       hit.kind !== undefined
         ? { text: text.slice(hit.start, hit.end), kind: hit.kind }
-        : { text: text.slice(hit.start, hit.end), listKind: hit.listKind },
+        : { text: text.slice(hit.start, hit.end), listKind: hit.listKind, nested: hit.nested },
     );
     cursor = hit.end;
   }
   out.push({ text: `${text.slice(cursor)}​` });
   return out;
+}
+
+function listHang(mirror: HTMLDivElement): number {
+  const box = mirror.getBoundingClientRect();
+  const style = getComputedStyle(mirror);
+  const lineLeft =
+    box.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft);
+  const prefixes = [...mirror.querySelectorAll<HTMLElement>('[data-list-marker]')].flatMap(
+    (marker) => {
+      const token = marker.firstChild;
+      const rest = marker.nextElementSibling?.firstChild;
+      if (token === null || rest == null) return [];
+      const spaces = /^ */.exec(rest.textContent ?? '')?.[0].length ?? 0;
+      const range = document.createRange();
+      range.setStart(token, 0);
+      range.setEnd(rest, spaces);
+      const right = range.getBoundingClientRect().right - lineLeft;
+      return [{ right, nested: marker.dataset.listNested !== undefined }];
+    },
+  );
+  const top = prefixes.filter((prefix) => !prefix.nested);
+  const pool = top.length > 0 ? top : prefixes;
+  return pool.reduce((widest, prefix) => Math.max(widest, prefix.right), 0);
+}
+
+function hangTextarea(ta: HTMLTextAreaElement, mirror: HTMLDivElement) {
+  const hang = listHang(mirror);
+  const indent = hang > 0 ? `${Math.round(hang * 100) / 100}px hanging each-line` : '';
+  if (ta.style.textIndent !== indent) ta.style.textIndent = indent;
+  mirror.style.textIndent = getComputedStyle(ta).textIndent;
 }
 
 function syncGeometry(ta: HTMLTextAreaElement, mirror: HTMLDivElement) {
@@ -126,6 +161,9 @@ export function MentionHighlight({
       const mirror = mirrorRef.current;
       if (current && ta != null && mirror != null) syncGeometry(ta, mirror);
     });
+    const ta = textareaRef.current;
+    const mirror = mirrorRef.current;
+    if (ta != null && mirror != null) hangTextarea(ta, mirror);
     return () => {
       current = false;
     };
@@ -148,7 +186,12 @@ export function MentionHighlight({
             {part.text}
           </span>
         ) : part.listKind !== undefined ? (
-          <span key={i} data-list-marker={part.listKind} className={LIST_MARKER_SKIN}>
+          <span
+            key={i}
+            data-list-marker={part.listKind}
+            data-list-nested={part.nested ? '' : undefined}
+            className={LIST_MARKER_SKIN}
+          >
             {part.text}
           </span>
         ) : (

@@ -5,7 +5,7 @@ import { createMentionRegistry, registerMention } from '../src/overlay/mention-d
 import { MentionHighlight } from '../src/overlay/mention-highlight.js';
 
 describe('MentionHighlight', () => {
-  it('renders list markers as subtle neutral grey markers while keeping other markdown syntax plain and mention chips styled', () => {
+  it('renders list markers as plain secondary-ink text with no chip while keeping other markdown syntax plain and mention chips styled', () => {
     const registry = createMentionRegistry();
     registerMention(registry, { kind: 'project', id: 'p1', label: 'X' });
     const text = [
@@ -32,9 +32,7 @@ describe('MentionHighlight', () => {
     expect(markers).toHaveLength(4);
     for (const tag of markers) {
       expect(tag).toContain('text-content-secondary');
-      expect(tag).toContain('bg-(--prose-code-fill)');
-      expect(tag).toContain('rounded-(--cds-radius-xs)');
-      expect(tag).not.toMatch(/--spot-soft|--spot-text-on-tint|inset-ring/);
+      expect(tag).not.toMatch(/bg-|rounded-|--spot-soft|--spot-text-on-tint|inset-ring/);
     }
 
     expect(html).toContain('<span> 列表项\n# 标题\n&gt; 引用\n`code` **粗体** </span>');
