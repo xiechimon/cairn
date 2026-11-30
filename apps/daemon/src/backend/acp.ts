@@ -1208,7 +1208,9 @@ class AcpBackend implements AgentBackend {
       opts.env?.WINDSURF_API_KEY ?? '',
     ]);
     const acpToolsOptions =
-      adapter?.harness === 'antigravity' ? { maxToolBytes: 950, deferTools: true } : undefined;
+      adapter?.harness === 'antigravity'
+        ? { maxToolBytes: 950, deferTools: true }
+        : { deferTools: true };
     const toolCallBudgetMs =
       adapter?.toolCallBudgetMs ?? acpToolCallBudgetMs(adapter?.harness ?? 'gemini');
     const acpToolOptions = {
