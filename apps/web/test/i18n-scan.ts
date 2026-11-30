@@ -514,3 +514,23 @@ export function scanFile(
     latin,
   );
 }
+
+export function literalIndex(sources: string[]): {
+  appears: (needle: string) => boolean;
+  substringScans: () => number;
+} {
+  const literals = new Set<string>();
+  for (const text of sources)
+    for (const match of text.matchAll(/(?<!\w)'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\$\n]*)`/g))
+      literals.add(match[1] ?? match[2] ?? match[3] ?? '');
+  const corpus = sources.join('\n');
+  let scans = 0;
+  return {
+    appears: (needle) => {
+      if (literals.has(needle)) return true;
+      scans += 1;
+      return corpus.includes(needle);
+    },
+    substringScans: () => scans,
+  };
+}

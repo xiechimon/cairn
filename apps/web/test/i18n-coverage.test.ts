@@ -18,11 +18,11 @@ import {
   SERVER_TEXT,
   SKILL_PAGE_COPY,
 } from '@cairn/shared';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { PROBE_TOOL_CALL_LABEL } from '../src/fixtures/fixtures.js';
 import { EN } from '../src/i18n/en.js';
 import { translate } from '../src/i18n/translate.js';
-import { scanFile } from './i18n-scan.js';
+import { literalIndex, scanFile } from './i18n-scan.js';
 
 const SRC = resolve(import.meta.dirname, '../src');
 
@@ -197,29 +197,33 @@ describe('EN dict coverage of computed keys', () => {
 });
 
 describe('EN dict liveness', () => {
-  it(
-    'every key appears as a literal somewhere in src/ (no dead entries)',
-    () => {
-      const corpus = files
+  const liveKeys = Object.keys(EN).filter((key) => !COMPUTED_KEYS.has(key));
+  let index: ReturnType<typeof literalIndex>;
+  let dead: string[];
+  beforeAll(() => {
+    index = literalIndex(
+      files
         .map((f) => readFileSync(f, 'utf8'))
         .concat(sourceFiles(join(SRC, 'fixtures')).map((f) => readFileSync(f, 'utf8')))
-        .concat(sourceFiles(join(SRC, 'api')).map((f) => readFileSync(f, 'utf8')))
-        .join('\n');
-      const dead = Object.keys(EN).filter(
-        (key) =>
-          !COMPUTED_KEYS.has(key) &&
-          !corpus.includes(key) &&
-          !corpus.includes(key.replaceAll('\u00a0', '\\u00a0')),
-      );
-      expect(dead).toEqual([]);
-    },
-    15_000,
-  );
+        .concat(sourceFiles(join(SRC, 'api')).map((f) => readFileSync(f, 'utf8'))),
+    );
+    dead = liveKeys.filter(
+      (key) => !index.appears(key) && !index.appears(key.replaceAll('\u00a0', '\\u00a0')),
+    );
+  });
+
+  it('every key appears as a literal somewhere in src/ (no dead entries)', () => {
+    expect(dead).toEqual([]);
+  });
 
   it('the retired wait-for-quota wording is gone', () => {
     expect('等待额度 · {time} 恢复' in EN).toBe(false);
     expect('等待限流 · {time} 恢复' in EN).toBe(false);
     expect('恢复后自动继续' in EN).toBe(true);
+  });
+
+  it('answers almost every key from the literal index instead of rescanning all of src/', () => {
+    expect(index.substringScans()).toBeLessThan(liveKeys.length / 10);
   });
 });
 
