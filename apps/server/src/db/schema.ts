@@ -407,6 +407,14 @@ export const stepMemoryTrace = sqliteTable('step_memory_trace', {
   memoryTrace: json<ChiefMemoryTrace>('memoryTrace').notNull(),
 });
 
+export const stepTurnState = sqliteTable('step_turn_state', {
+  stepId: text('stepId')
+    .primaryKey()
+    .notNull()
+    .references(() => step.id, { onDelete: 'cascade' }),
+  body: text('body').notNull(),
+});
+
 export const stepSkillInjection = sqliteTable('step_skill_injection', {
   stepId: text('stepId')
     .primaryKey()

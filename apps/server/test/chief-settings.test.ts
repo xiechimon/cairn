@@ -203,7 +203,7 @@ describe('chief envelope; PATCH /chief is gone', () => {
     expect(prompt).toContain(MEMORY_VERIFY_NOTE);
   });
 
-  test('systemPrompt carries no live data: projects, tasks and the model go in the turn notes', () => {
+  test('systemPrompt carries no live data: tasks and the model go in the turn notes, projects in the projects tool', () => {
     H.s.db
       .update(projectTable)
       .set({ description: 'static site for the homepage' })
@@ -214,7 +214,7 @@ describe('chief envelope; PATCH /chief is gone', () => {
     expect(prompt).not.toContain('static site for the homepage');
     expect(prompt).not.toContain('Your model');
     const state = coordinatorTurnState(promptDeps(), H.teamId);
-    expect(state).toMatch(/^- demo \(id: [^)]+\): static site for the homepage/m);
+    expect(state).not.toContain('static site for the homepage');
     expect(state).toContain('Your model:');
     expect(state).toContain('Running tasks: none');
   });

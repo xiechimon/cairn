@@ -16,8 +16,22 @@ import {
   suggestSkillsForMessage,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   TURN_STATE_OPEN,
+  turnStateDelta,
 } from '@cairn/shared';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notLike, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notLike,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { runAfterCommit } from '../db/commit-effects.js';
 import {
@@ -31,6 +45,7 @@ import {
   schedule,
   step,
   stepMemoryTrace,
+  stepTurnState,
   stepUsage,
   todo,
   tokenUsage,
@@ -253,16 +268,20 @@ function foldQueuedChiefSteps(db: MachineDeps['db'], head: StepRow, now: number)
     .run();
 }
 
-function scheduleTimeZoneOfStep(deps: MachineDeps, stepRow: StepRow, teamId: string): string {
+function scheduleZoneOfStep(deps: MachineDeps, stepRow: StepRow): string | null {
   const scheduleId = readSchedule(deps.db, stepRow.id).scheduleId;
-  if (scheduleId !== null) {
-    const tz = deps.db
-      .select({ tz: schedule.tz })
-      .from(schedule)
-      .where(eq(schedule.id, scheduleId))
-      .get()?.tz;
-    if (tz !== undefined && isValidTimezone(tz)) return tz;
-  }
+  if (scheduleId === null) return null;
+  const tz = deps.db
+    .select({ tz: schedule.tz })
+    .from(schedule)
+    .where(eq(schedule.id, scheduleId))
+    .get()?.tz;
+  return tz !== undefined && isValidTimezone(tz) ? tz : null;
+}
+
+function scheduleTimeZoneOfStep(deps: MachineDeps, stepRow: StepRow, teamId: string): string {
+  const scheduled = scheduleZoneOfStep(deps, stepRow);
+  if (scheduled !== null) return scheduled;
   const chiefTz = chiefRowOf(deps, teamId)?.tz ?? null;
   return chiefTz !== null && isValidTimezone(chiefTz) ? chiefTz : serverTimezone();
 }
@@ -274,16 +293,48 @@ function nowNote(at: number, timeZone: string): string {
   return `Now: ${stamp}, ${weekday} (${timeZone})`;
 }
 
+function sessionTurnStateBaseline(db: Db, threadId: string, sessionId: string): string | null {
+  return (
+    db
+      .select({ body: stepTurnState.body })
+      .from(step)
+      .innerJoin(stepTurnState, eq(stepTurnState.stepId, step.id))
+      .where(and(eq(step.buildId, threadId), eq(step.sessionId, sessionId)))
+      .orderBy(desc(step.createdAt))
+      .limit(1)
+      .get()?.body ?? null
+  );
+}
+
+export function writeTurnStateGuarded(
+  tx: Parameters<Parameters<Db['transaction']>[0]>[0],
+  stepId: string,
+  body: string,
+  guard: SQL,
+): void {
+  tx.run(
+    sql`INSERT INTO ${stepTurnState} ("stepId", "body") SELECT ${step.id}, ${body} FROM ${step} WHERE ${and(eq(step.id, stepId), guard)} ON CONFLICT ("stepId") DO UPDATE SET "body" = excluded."body"`,
+  );
+}
+
 function turnStateSection(
   deps: MachineDeps,
   stepRow: StepRow,
   threadRow: ThreadRow,
   at: number,
+  current: string,
+  continuedSessionId: string | null,
 ): string {
+  const baseline =
+    continuedSessionId === null
+      ? null
+      : sessionTurnStateBaseline(deps.db, threadRow.id, continuedSessionId);
+  const body = baseline === null ? current : turnStateDelta(baseline, current);
+  if (body === null) return '';
   return [
     TURN_STATE_OPEN,
     nowNote(at, scheduleTimeZoneOfStep(deps, stepRow, threadRow.teamId)),
-    coordinatorTurnState(deps, threadRow.teamId, threadRow.projectId),
+    body,
     '</turn_state>',
   ].join('\n');
 }
@@ -467,6 +518,7 @@ export function chiefTurnContext(
   stepRow: StepRow,
   threadRow: ThreadRow,
   agentId: string | null,
+  continuedSessionId: string | null = null,
 ) {
   const ctx = chiefClaimContext(deps, threadRow.id);
   const trigger = parseChiefTrigger(stepRow.prompt);
@@ -515,7 +567,16 @@ export function chiefTurnContext(
           ],
         )
       : null;
-  const state = ctx ? turnStateSection(deps, stepRow, threadRow, nowMs()) : '';
+  const scheduleZone = ctx ? scheduleZoneOfStep(deps, stepRow) : null;
+  const teamState = ctx ? coordinatorTurnState(deps, threadRow.teamId, threadRow.projectId) : null;
+  const turnState =
+    teamState === null || scheduleZone === null
+      ? teamState
+      : `Schedule time zone: ${scheduleZone}\n${teamState}`;
+  const state =
+    turnState === null
+      ? ''
+      : turnStateSection(deps, stepRow, threadRow, nowMs(), turnState, continuedSessionId);
   const replyLanguage = ctx
     ? replyLanguageOf(replyLanguageWords(deps.db, stepRow, threadRow))
     : null;
@@ -537,7 +598,7 @@ export function chiefTurnContext(
     stepRow.prompt === null
       ? null
       : [stepRow.prompt, ...sections].filter((part) => part).join('\n\n');
-  return { trigger, systemPrompt, memories, instruction, sections, memoryTrace };
+  return { trigger, systemPrompt, memories, instruction, sections, memoryTrace, turnState };
 }
 
 export function latestChiefMemoryUsage(db: Db, teamId: string) {

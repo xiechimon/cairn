@@ -20,6 +20,7 @@ const SCHEMA_TABLES = [
   'step_schedule',
   'step_skill_injection',
   'step_subscription',
+  'step_turn_state',
   'runner_bootstrap_job',
 ];
 

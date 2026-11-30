@@ -43,7 +43,7 @@ import { chiefHistoryFor } from './chief-claim-history.js';
 import { chiefLastRanOnOtherAccount, chiefLastRanOnOtherMachine } from './claude-account-hold.js';
 import { rotatesPastCompaction } from './coordinator-context.js';
 import { resolveCoordinatorRemoteTools } from './coordinator-diagnostics.js';
-import { chiefTurnContext } from './coordinator-steps.js';
+import { chiefTurnContext, writeTurnStateGuarded } from './coordinator-steps.js';
 import { captureCoordinatorClaim } from './coordinator-turn-capture.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 import { interruptedEffectsNote } from './external-effects.js';
@@ -197,33 +197,6 @@ export function buildChiefClaimPayload(
     input;
   const { fallback } = readQuota(deps.db, stepRow.id);
   const model = effectiveModel(agentRow, { fallback });
-  const { trigger, systemPrompt, memories, instruction, sections, memoryTrace } = chiefTurnContext(
-    deps,
-    stepRow,
-    threadRow,
-    coordinatorMemoryOwner(deps.db, threadRow.teamId) ?? null,
-  );
-  const baseInstruction =
-    instruction !== null && readmeSection !== null
-      ? `${instruction}\n\n${readmeSection}`
-      : (instruction ?? readmeSection);
-  const fullInstruction =
-    stagedUploads === null
-      ? baseInstruction
-      : baseInstruction !== null && baseInstruction !== ''
-        ? `${baseInstruction}\n\n${stagedUploads}`
-        : stagedUploads;
-  deps.db.transaction((tx) =>
-    writeMemoryTraceGuarded(
-      tx,
-      stepRow.id,
-      { memoryTrace },
-      and(
-        eq(step.status, 'claimed'),
-        stepRow.claimedAt === null ? isNull(step.claimedAt) : eq(step.claimedAt, stepRow.claimedAt),
-      )!,
-    ),
-  );
   const runtime = stepRuntimeFor(model.provider);
   const subscription =
     runtime === 'claude-code' || runtime === 'devin' || runtime === 'antigravity'
@@ -260,6 +233,32 @@ export function buildChiefClaimPayload(
           boundSubscriptionId,
           runtime,
         ));
+  const { trigger, systemPrompt, memories, instruction, sections, memoryTrace, turnState } =
+    chiefTurnContext(
+      deps,
+      stepRow,
+      threadRow,
+      coordinatorMemoryOwner(deps.db, threadRow.teamId) ?? null,
+      continuesSession ? threadRow.sessionId : null,
+    );
+  const baseInstruction =
+    instruction !== null && readmeSection !== null
+      ? `${instruction}\n\n${readmeSection}`
+      : (instruction ?? readmeSection);
+  const fullInstruction =
+    stagedUploads === null
+      ? baseInstruction
+      : baseInstruction !== null && baseInstruction !== ''
+        ? `${baseInstruction}\n\n${stagedUploads}`
+        : stagedUploads;
+  const claimGuard = and(
+    eq(step.status, 'claimed'),
+    stepRow.claimedAt === null ? isNull(step.claimedAt) : eq(step.claimedAt, stepRow.claimedAt),
+  )!;
+  deps.db.transaction((tx) => {
+    writeMemoryTraceGuarded(tx, stepRow.id, { memoryTrace }, claimGuard);
+    if (turnState !== null) writeTurnStateGuarded(tx, stepRow.id, turnState, claimGuard);
+  });
   const mailTurn = turnProvenance(stepRow.prompt)?.startsWith('mail:') === true;
   const memoryEditTurn = memoryEditIdOfPrompt(stepRow.prompt) !== null;
   const backgroundSummary = isBackgroundSummaryPrompt(stepRow.prompt);
