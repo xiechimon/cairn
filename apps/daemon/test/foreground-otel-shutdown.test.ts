@@ -58,10 +58,13 @@ test.each(['normal', 'control-stream', 'SIGTERM', 'SIGINT', 'failure'] as const)
     const stop = vi.fn(async () => {
       finishMachine();
     });
-    vi.mocked(runMachine).mockResolvedValueOnce({
-      machineId: 'synthetic',
-      done,
-      stop,
+    let machineStarted = () => {};
+    const started = new Promise<void>((resolve) => {
+      machineStarted = resolve;
+    });
+    vi.mocked(runMachine).mockImplementationOnce(async () => {
+      machineStarted();
+      return { machineId: 'synthetic', done, stop };
     });
     let completed = false;
     const termListeners = process.listeners('SIGTERM');
@@ -75,8 +78,9 @@ test.each(['normal', 'control-stream', 'SIGTERM', 'SIGINT', 'failure'] as const)
         completed = true;
       });
     try {
-      await vi.waitFor(() => expect(vi.mocked(runMachine)).toHaveBeenCalled());
-      await Promise.resolve();
+      await started;
+      expect(vi.mocked(runMachine)).toHaveBeenCalled();
+      await nextTurn();
       if (mode === 'SIGTERM' || mode === 'SIGINT') {
         const previous = mode === 'SIGTERM' ? termListeners : intListeners;
         const added = process.listeners(mode).filter((listener) => !previous.includes(listener));
