@@ -7,12 +7,7 @@ import {
 } from '@cairn/shared';
 import { type StepJournalEntry, TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
-import {
-  bindMachineClaim,
-  isTransientUploadError,
-  type MachineApi,
-  MachineApiError,
-} from './machine-client.js';
+import { bindMachineClaim, isTransientUploadError, type MachineApi } from './machine-client.js';
 import type { RunStepDeps } from './runner.js';
 import { readSessionJsonlForUpload } from './session-jsonl.js';
 

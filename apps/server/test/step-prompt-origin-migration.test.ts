@@ -5,8 +5,43 @@ import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER } from '../src/db/client.js';
-import { buildCiFixPrompt, buildMergeConflictPrompt } from '../src/services/ci-loop.js';
 import { migrateAll, migrateUpTo } from './migrate-helpers.js';
+
+const JSON_PULL = 'https://github.com/o/r/pull/12';
+
+function historicalCiFixPrompt(
+  prNumber: number,
+  prUrl: string | null,
+  round: number,
+  failures: { name: string; conclusion: string; summary: string | null }[],
+): string {
+  const listed = failures
+    .map(
+      (f) =>
+        `- ${f.name}（${f.conclusion}）${f.summary !== null ? `：${f.summary.slice(0, 800)}` : ''}`,
+    )
+    .join('\n');
+  return [
+    `[ci-fix] CI 修复轮（第 ${round} 轮）：PR #${prNumber}${prUrl !== null ? `（${prUrl}）` : ''} 的 CI 检查未通过。`,
+    '',
+    '失败的检查：',
+    listed,
+    '',
+    '请修复以上检查，并在同一分支上推送（不要新开分支、不要合并 PR）；推送后 CI 会重跑，系统会继续轮询直到检查通过。',
+  ].join('\n');
+}
+
+function historicalMergeConflictPrompt(
+  prNumber: number,
+  defaultBranch: string,
+  round: number,
+): string {
+  return [
+    `[merge-conflict] 解冲突轮（第 ${round} 轮）：PR #${prNumber} 与默认分支「${defaultBranch}」冲突，GitHub 合并不了。`,
+    '',
+    `请获取 origin '${defaultBranch}' 并按仓库自身规则解决冲突（merge 或 rebase 均可）后推送更新；推送后 CI 会重跑，系统会继续轮询。`,
+  ].join('\n');
+}
 
 const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta/_journal.json'), 'utf8')) as {
   entries: { idx: number; tag: string; when: number }[];
@@ -29,26 +64,17 @@ test('the upgrade labels stored ci-fix, merge-conflict and rework steps so their
     );
     insert.run(
       'prepush-pr',
-      buildCiFixPrompt({
-        prNumber: 12,
-        prUrl: null,
-        round: 1,
-        failures: [{ name: 'local pre-push hook', conclusion: 'failure', summary: null }],
-      }),
+      historicalCiFixPrompt(12, null, 1, [
+        { name: 'local pre-push hook', conclusion: 'failure', summary: null },
+      ]),
     );
     insert.run(
       'checks',
-      buildCiFixPrompt({
-        prNumber: 12,
-        prUrl: 'https://github.com/o/r/pull/12',
-        round: 3,
-        failures: [{ name: 'lint', conclusion: 'failure', summary: 'a/b: 2 errors' }],
-      }),
+      historicalCiFixPrompt(12, JSON_PULL, 3, [
+        { name: 'lint', conclusion: 'failure', summary: 'a/b: 2 errors' },
+      ]),
     );
-    insert.run(
-      'conflict',
-      buildMergeConflictPrompt({ prNumber: 12, prUrl: null, defaultBranch: 'main', round: 2 }),
-    );
+    insert.run('conflict', historicalMergeConflictPrompt(12, 'main', 2));
     insert.run('rework', `${SESSION_REWORK_BRIEF}\n\n哪个分支`);
     insert.run('owner', '[ci-fix] 这一轮为什么失败');
     insert.run('none', null);

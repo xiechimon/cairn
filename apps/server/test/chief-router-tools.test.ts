@@ -250,11 +250,6 @@ describe('router tools', () => {
       const out = (await relay('open_thread', { todoId: codeId })) as { buildId: string };
       const session = H.s.db.select().from(step).where(eq(step.buildId, out.buildId)).get();
       expect(session?.holdReason).toBe(BLOCKED_BY_HOLD);
-      H.s.db.update(todo).set({ phase: 'review' }).where(eq(todo.id, researchId)).run();
-      releaseBlockedSteps(toolDeps());
-      expect(H.s.db.select().from(step).where(eq(step.id, session!.id)).get()?.holdReason).toBe(
-        BLOCKED_BY_HOLD,
-      );
       storeInfoReport(
         { db: H.s.db, attachmentsDir: H.s.attachmentsDir },
         {
@@ -264,6 +259,7 @@ describe('router tools', () => {
           report: 'Stream the rows.\nhttps://example.com/export',
         },
       );
+      H.s.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, researchId)).run();
       releaseBlockedSteps(toolDeps());
       const released = H.s.db.select().from(step).where(eq(step.id, session!.id)).get();
       expect(released?.holdReason).toBeNull();

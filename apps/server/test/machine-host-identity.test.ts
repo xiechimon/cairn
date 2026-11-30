@@ -524,7 +524,7 @@ describe('a machine that can never return stops pinning work', () => {
       const localProject = await postProject(w.s.app, 'local-repo');
       w.s.db
         .update(projectTable)
-        .set({ repoKind: 'local', githubRepo: null, autonomy: { localChecks: [] } })
+        .set({ repoKind: 'local', githubRepo: null })
         .where(eq(projectTable.id, localProject))
         .run();
       const hostedProject = await postProject(w.s.app, 'hosted-repo');

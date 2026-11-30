@@ -1967,8 +1967,6 @@ export const EN: Record<string, string> = {
   看计划: 'Review plan',
   '在问你一个问题。': 'Asked you a question.',
   '计划已就绪，批准后开工。': 'Plan ready. Approve to start.',
-  '已就绪，等你审阅。': 'Ready for your review.',
-  'Coordinator 在跟进。': 'Coordinator is on it.',
   '失败了，打开它重试。': 'Failed. Open it to retry.',
   '准备开工。': 'Getting ready to start.',
   '等前置任务完成。': 'Waits for the task it depends on.',
@@ -2163,7 +2161,6 @@ export const EN: Record<string, string> = {
   没有同时满足这些筛选的任务: 'No threads match all of these filters',
   清除全部筛选: 'Clear all filters',
   语法: 'Syntax',
-  待审阅: 'Review',
   更早: 'Earlier',
   待定: 'Pending',
   需重新审核: 'Needs re-review',
@@ -2334,7 +2331,6 @@ export const EN: Record<string, string> = {
     'Add a new token before they expire so tasks are not interrupted.',
   '换上新的 token 之前，这些订阅不会接新任务。':
     'Until you add a new token, these subscriptions take no new tasks.',
-  待你审阅: 'Ready for review',
   待你回答: 'Needs input',
   已解决: 'Resolved',
   'PR #{n} 已合并': 'PR #{n} merged',
@@ -3411,7 +3407,6 @@ export const EN: Record<string, string> = {
   '接入失败，请重试。': 'Could not connect. Try again.',
   '撤销后，这台已配对设备需要重新扫码配对才能访问':
     'This paired device will need a new QR code scan to reconnect',
-  '完成请求未送出，请重试。': 'Could not mark task complete. Try again.',
   '任务开始后不能改，换平台请新开任务':
     'Locked once the task starts. Start a new task to change the platform.',
   '已通知停止，执行端确认后这 {n} 个任务会标记为完成。':

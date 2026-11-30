@@ -128,7 +128,7 @@ function makeWorld(opts: WorldOpts = {}) {
       id: b1Id,
       todoId,
       withPlan: true,
-      prevPhase: 'review',
+      prevPhase: 'done',
       triggerSource: 'user',
       planDocId: null,
       errorMessage: null,
@@ -164,7 +164,7 @@ function makeWorld(opts: WorldOpts = {}) {
         id: `step-1217-${suffix}-${i}`,
         buildId: b2Id,
         kind: opts.stepKind ?? 'build',
-        status: opts.todoPhase === 'review' ? 'done' : 'pending',
+        status: opts.todoPhase === 'done' ? 'done' : 'pending',
         machineId: null,
         createdAt: base - 50_000 + i,
       })
@@ -251,7 +251,7 @@ describe('#1217 the second-PR-per-todo guard (claim surface + merge surface + ba
 
   test('failure mode 3: the first PR merged + this build opened a second PR -> requestMerge 409 naming the double PR', async () => {
     const w = makeWorld({
-      todoPhase: 'review',
+      todoPhase: 'done',
       b2PrFields: true,
       pulls: { [PR1_NUMBER]: { state: 'closed', merged: true } },
     });
@@ -272,7 +272,7 @@ describe('#1217 the second-PR-per-todo guard (claim surface + merge surface + ba
 
   test('failure mode 4: this build own PR merged (the only PR build) -> the guard does not block (self excluded), reaching the next gate', async () => {
     const w = makeWorld({
-      todoPhase: 'review',
+      todoPhase: 'done',
       b1PrFields: false,
       b2PrFields: true,
       pulls: { [PR2_NUMBER]: { state: 'closed', merged: true } },
@@ -306,7 +306,7 @@ describe('#1217 the second-PR-per-todo guard (claim surface + merge surface + ba
     w.s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.buildId, w.b2Id)).run();
     w.s.db
       .update(todoTable)
-      .set({ phase: 'review', phaseAt: nowMs() })
+      .set({ phase: 'done', phaseAt: nowMs() })
       .where(eq(todoTable.id, w.todoId))
       .run();
     w.s.db

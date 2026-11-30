@@ -1,5 +1,6 @@
 {
   "pattern": "\\b(?:TraceTabs|trace-tabs\\.tsx|Conversation / Trace tabs)\\b",
   "canary": "apps/web/src/runs/trace-tabs.tsx",
-  "reason": "the run log opens as a dialog over the conversation; the Conversation / Trace header tabs were removed on 2026-11-29"
+  "reason": "the run log opens as a dialog over the conversation; the Conversation / Trace header tabs were removed on 2026-11-29",
+  "baseline": {}
 }

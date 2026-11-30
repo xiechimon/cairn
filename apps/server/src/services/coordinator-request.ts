@@ -194,7 +194,6 @@ const LIVE_REQUEST_PHASES: readonly Phase[] = [
   'confirm',
   'building',
   'needs_input',
-  'review',
 ];
 const CONTINUABLE_PHASES: readonly Phase[] = ['failed', 'stopped'];
 const TWIN_TEXT_MIN_CHARS = 24;

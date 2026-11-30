@@ -37,29 +37,6 @@ export function roundStart(deps: BuildDeps, buildId: string): number {
   );
 }
 
-export function hasMessageRow(
-  deps: BuildDeps,
-  buildId: string,
-  role: 'system' | 'user',
-  content: string,
-  since = 0,
-): boolean {
-  return (
-    deps.db
-      .select({ id: message.id })
-      .from(message)
-      .where(
-        and(
-          eq(message.conversationId, buildId),
-          eq(message.role, role),
-          eq(message.content, content),
-          gte(message.createdAt, since),
-        ),
-      )
-      .get() !== undefined
-  );
-}
-
 export function finishTodoDone(
   deps: BuildDeps,
   todoId: string,
@@ -71,7 +48,10 @@ export function finishTodoDone(
     .from(todo)
     .where(eq(todo.id, todoId))
     .get()?.phase;
-  if (current === 'done') return;
+  if (current === 'done') {
+    stopUnclaimedGateSteps(deps, buildId);
+    return;
+  }
   if (current !== undefined) assertPhaseTransition(current, 'done');
   stopUnclaimedGateSteps(deps, buildId);
   setTodoPhase(deps, todoId, 'done', extra, { landedMerge: true });

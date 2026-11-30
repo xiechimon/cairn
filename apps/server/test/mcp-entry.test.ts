@@ -110,7 +110,7 @@ function insertWork(
   s: TestServer,
   projectId: string,
   id: string,
-  phase: (typeof todo.$inferInsert)['phase'] = 'review',
+  phase: (typeof todo.$inferInsert)['phase'] = 'needs_input',
 ) {
   s.db
     .insert(todo)
@@ -193,7 +193,6 @@ describe('Coordinator terminal entry through an MCP client', () => {
       questions: [{ header: 'Scope', question: 'Which API?', options: [] }],
       askedFor: [],
     });
-    insertWork(s, projectId, 'needs-review');
     insertWork(s, projectId, 'needs-answer', 'needs_input');
     insertWork(s, projectId, 'working', 'building');
     insertWork(s, projectId, 'archived');
@@ -201,9 +200,7 @@ describe('Coordinator terminal entry through an MCP client', () => {
     insertWork(s, projectId, 'resolved');
     s.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, 'resolved')).run();
     const waiting = await call<{ id: string }[]>(client, 'threads_waiting_on_me', { projectId });
-    expect(waiting.map((t: { id: string }) => t.id).sort()).toEqual(
-      [threadId, 'needs-review'].sort(),
-    );
+    expect(waiting.map((t: { id: string }) => t.id).sort()).toEqual([threadId].sort());
     const read = await call(client, 'read_thread', { threadId });
     expect(read.thread.status).toBe('waiting_on_you');
     expect(read.questions[0]).toMatchObject({ requestId: 'question-one', status: 'pending' });
@@ -213,7 +210,7 @@ describe('Coordinator terminal entry through an MCP client', () => {
       answers: [{ header: 'Scope', text: 'The public API' }],
     });
     const after = await call<{ id: string }[]>(client, 'threads_waiting_on_me', {});
-    expect(after.map((t: { id: string }) => t.id).sort()).toEqual(['needs-review']);
+    expect(after.map((t: { id: string }) => t.id).sort()).toEqual([]);
     const duplicate = await client.callTool({
       name: 'reply_thread',
       arguments: {
@@ -331,7 +328,7 @@ describe('Coordinator terminal entry through an MCP client', () => {
       })
       .run();
     const read = await call(client, 'read_thread', { threadId: 'work' });
-    expect(read.thread).toMatchObject({ id: 'work', projectId, status: 'review' });
+    expect(read.thread).toMatchObject({ id: 'work', projectId, status: 'needs_input' });
     expect(read.conversation.messages[0]?.content).toBe('Ready');
     const links = await call(client, 'thread_pull_requests', { threadId });
     expect(links).toEqual([
@@ -656,7 +653,7 @@ describe('Coordinator terminal entry through an MCP client', () => {
         teamId: 'foreign-team',
         projectId: 'foreign-project',
         title: 'Private work',
-        phase: 'review',
+        phase: 'done',
         phaseAt: 1,
         seqNum: 1,
         sourceKind: 'orchestration',
@@ -768,7 +765,7 @@ describe('Thread wait, interrupt and search through an MCP client', () => {
       timeoutSeconds: 5,
     });
     expect(result).toMatchObject({
-      thread: { id: 'ready', status: 'review' },
+      thread: { id: 'ready', status: 'needs_input' },
       waitTimedOut: false,
     });
     expect(Date.now() - started).toBeLessThan(1000);
@@ -793,14 +790,17 @@ describe('Thread wait, interrupt and search through an MCP client', () => {
     const { s, client, projectId } = await world();
     insertWork(s, projectId, 'busy', 'building');
     setTimeout(() => {
-      s.db.update(todo).set({ phase: 'review' }).where(eq(todo.id, 'busy')).run();
+      s.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, 'busy')).run();
     }, 300);
     const started = Date.now();
     const result = await call<WaitResponse>(client, 'wait_thread', {
       threadId: 'busy',
       timeoutSeconds: 10,
     });
-    expect(result).toMatchObject({ thread: { id: 'busy', status: 'review' }, waitTimedOut: false });
+    expect(result).toMatchObject({
+      thread: { id: 'busy', status: 'done' },
+      waitTimedOut: false,
+    });
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
@@ -928,7 +928,7 @@ describe('Thread wait, interrupt and search through an MCP client', () => {
       kind: 'work',
       projectId,
       title: 'Rotate the webhook secret',
-      status: 'review',
+      status: 'needs_input',
     });
     const coordinator = await call<SearchHit[]>(client, 'search_threads', {
       query: 'Improve the Project',

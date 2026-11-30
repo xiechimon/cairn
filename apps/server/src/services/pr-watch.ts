@@ -7,16 +7,18 @@ import {
   githubCommitCheckRuns,
   githubPullPanel,
 } from '../lib/github.js';
-import type { AppToken, AutonomousToken, UserToken } from '../lib/github-token.js';
+import type { AppToken, UserToken } from '../lib/github-token.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { BuildDeps } from './builds.js';
-import { CI_CLOSED_CONFIRM_MS } from './ci-loop.js';
 import { githubRepoOfProject } from './git.js';
-import { autonomousToken, githubReadToken } from './github-autonomous-token.js';
-import { createPrWakes, settlePrWakeNotices } from './pr-wakes.js';
+import { githubReadToken } from './github-autonomous-token.js';
+import { canTransitionPhase } from './phase.js';
 import { type CheckTally, checkTallyOf, FINISHED_PR_STATES, mergeStateOf } from './thread-pr.js';
+import { setTodoPhase } from './todos.js';
 
 export const PR_WATCH_INTERVAL_MS = 60_000;
+
+export const CI_CLOSED_CONFIRM_MS = 50_000;
 
 export const PR_WATCH_SLOW_INTERVAL_MS = 300_000;
 
@@ -81,7 +83,6 @@ export function createPrWatch(
   deps: BuildDeps,
   run: { githubFetch: FetchLike; logger?: { info(obj: object, msg: string): void } },
 ): PrWatch {
-  const wake = createPrWakes(deps);
   const pulls = new Map<string, { etag: string | null; pull: GithubPullPanel }>();
   const checks = new Map<string, { sha: string; etag: string | null; runs: GithubCheckRun[] }>();
   const rates = new Map<string, RateWindow>();
@@ -224,15 +225,6 @@ export function createPrWatch(
     now: number,
     tally: PrWatchTally,
   ): Promise<void> {
-    let writeToken: Promise<AutonomousToken | null> | null = null;
-    const resolveToken = () => {
-      writeToken ??= autonomousToken(
-        { ...deps, githubFetch: run.githubFetch },
-        target.teamId,
-        target,
-      );
-      return writeToken;
-    };
     const key = `${target.teamId}:${target.fullName}#${target.prNumber}`;
     const existing = deps.db
       .select()
@@ -290,6 +282,18 @@ export function createPrWatch(
     tally.read += 1;
     const state = stateOf(key, pull, now, existing?.state);
     if (state === null) return;
+    if (state === 'merged' || state === 'closed') {
+      const todoRow = deps.db.select().from(todo).where(eq(todo.id, target.threadId)).get();
+      const wanted = state === 'merged' ? 'done' : 'closed';
+      if (
+        todoRow !== undefined &&
+        todoRow.latestBuildId === target.buildId &&
+        todoRow.archivedAt === null &&
+        todoRow.phase !== wanted &&
+        canTransitionPhase(todoRow.phase, wanted)
+      )
+        setTodoPhase(deps, todoRow.id, wanted);
+    }
     const finished = FINISHED_PR_STATES.includes(state);
     const head = pull.headSha ?? '';
     let counted: CheckTally | null = null;
@@ -383,19 +387,6 @@ export function createPrWatch(
         deps.db.update(threadPr).set({ lastReadAt: now }).where(eq(threadPr.id, existing.id)).run();
       }
     }
-    const row = deps.db.select().from(threadPr).where(eq(threadPr.buildId, target.buildId)).get();
-    if (row !== undefined && !finished)
-      await wake({
-        row,
-        pull,
-        runs: counted === null ? null : (checks.get(key)?.runs ?? null),
-        fetch: fetchImpl,
-        token,
-        resolveToken,
-        owner: target.owner,
-        repo: target.repo,
-        now,
-      });
   }
 
   return {
@@ -417,7 +408,6 @@ export function createPrWatch(
         for (const { id: teamId } of deps.db.select({ id: team.id }).from(team).all()) {
           try {
             tally.pruned += pruneSuperseded(teamId);
-            settlePrWakeNotices(deps, teamId);
             const pacing = pacingOf(rates.get(teamId), now);
             tally.pacing = pacing;
             const last = teamReadAt.get(teamId);
@@ -432,16 +422,7 @@ export function createPrWatch(
             const fetchImpl = observing(teamId, now);
             let targets = targetsOf(teamId);
             if (pacing === 'armed-only') {
-              targets = targets.filter((target) => {
-                const armed = deps.db
-                  .select({ id: threadPr.id })
-                  .from(threadPr)
-                  .where(
-                    and(eq(threadPr.buildId, target.buildId), eq(threadPr.mergeWhenReady, true)),
-                  )
-                  .get();
-                return armed !== undefined || isAwake(target.buildId);
-              });
+              targets = targets.filter((target) => isAwake(target.buildId));
             }
             for (const target of targets) {
               try {

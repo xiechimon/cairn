@@ -307,9 +307,7 @@ export function toProjectRecord(
     ...(row.repoName !== null ? { repoName: row.repoName } : {}),
     ...(row.githubRepo !== null ? { githubRepo: row.githubRepo } : {}),
     ...(row.localPath !== null && opts.includeLocalPath ? { localPath: row.localPath } : {}),
-    ...projectMergeConfigSchema.parse({
-      localChecks: (row.autonomy as { localChecks?: unknown } | null)?.localChecks,
-    }),
+    ...projectMergeConfigSchema.parse({}),
     ...(row.repoKind === 'hosted' && row.repoName !== null && origin !== undefined
       ? { cloneUrl: hostedCloneUrl(origin, row.teamId, row.repoName) }
       : {}),

@@ -105,7 +105,7 @@ export { applyBuildConfirm } from './build-confirm.js';
 export { assertDeliveredBuild, buildRunsSession, restoreFailedReview } from './build-delivery.js';
 export { assertMergeTools, buildMergePermission } from './build-merge-permission.js';
 export { requestMerge } from './build-merge-request.js';
-export { finishTodoDone, hasFailureRow, hasMessageRow, roundStart } from './build-rows.js';
+export { finishTodoDone, hasFailureRow, roundStart } from './build-rows.js';
 export { applyBuildStepAction } from './build-step-action.js';
 export { type CompleteStepOutcome, completeStep } from './build-step-complete.js';
 export {
@@ -152,7 +152,6 @@ export class BuildContinuationPhaseError extends HttpError {
 }
 
 export interface BuildSteerOptions {
-  allowReviewContinuation?: boolean;
   afterTurn?: boolean;
   human?: boolean;
   actor?: string;
@@ -196,7 +195,7 @@ export async function messageTodo(
     deps,
     row.latestBuildId,
     { content, ...(clientMessageId !== undefined ? { clientMessageId } : {}) },
-    { allowReviewContinuation: true, origin: 'user' },
+    { origin: 'user' },
   );
   return {
     todoId,

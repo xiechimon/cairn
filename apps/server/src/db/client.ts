@@ -75,6 +75,12 @@ export function migrateDatabase(
       runAgentLayerUpgrade(sqlite);
     }
     migrate(db, { migrationsFolder });
+    if (migrationsFolder === MIGRATIONS_FOLDER)
+      sqlite
+        .prepare(
+          "UPDATE step SET holdReason = NULL, holdUntil = NULL WHERE holdReason = 'research-wait'",
+        )
+        .run();
   } finally {
     if (foreignKeysOn) sqlite.pragma('foreign_keys = ON');
   }

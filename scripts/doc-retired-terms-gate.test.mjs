@@ -286,6 +286,13 @@ test('the committed registry keeps the four retired mechanisms', () => {
     ['pr-evidence-gate', 'pr-evidence'],
     ['manual-queue-main', 'HEAD:queue/main'],
     ['design-rules-file', 'DESIGN-RULES.md'],
+    ['pr-babysitting', 'pr-wakes.ts sends a @codex review wake'],
+    ['pr-babysitting', 'the cairn-review-hold label'],
+    ['research-rework-hold', 'research-stuck.ts holds research-wait'],
+    ['review-phase', 'section ready_for_review'],
+    ['review-phase', "phase: 'review'"],
+    ['merge-recheck-gates', 'judgedPatchDigest'],
+    ['merge-recheck-gates', 'localChecks'],
   ])
     assert.match(sample, new RegExp(terms.find((entry) => entry.id === id).pattern), id);
 });

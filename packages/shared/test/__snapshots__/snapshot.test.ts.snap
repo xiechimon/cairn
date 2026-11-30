@@ -212,17 +212,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "pattern": "^[0-9a-f]{40}$",
           "type": "string",
         },
-        "judgedPatchDigest": {
-          "pattern": "^pd2:[0-9a-f]{64}$",
-          "type": "string",
-        },
-        "localChecks": {
-          "items": {
-            "minLength": 1,
-            "type": "string",
-          },
-          "type": "array",
-        },
         "message": {
           "minLength": 1,
           "type": "string",
@@ -242,8 +231,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "workBranch",
         "judgedBase",
         "judgedHead",
-        "judgedPatchDigest",
-        "localChecks",
         "message",
         "identity",
       ],
@@ -529,7 +516,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                       "confirm",
                       "building",
                       "needs_input",
-                      "review",
                       "done",
                       "failed",
                       "stopped",
@@ -1230,17 +1216,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                   "pattern": "^[0-9a-f]{40}$",
                   "type": "string",
                 },
-                "judgedPatchDigest": {
-                  "pattern": "^pd2:[0-9a-f]{64}$",
-                  "type": "string",
-                },
-                "localChecks": {
-                  "items": {
-                    "minLength": 1,
-                    "type": "string",
-                  },
-                  "type": "array",
-                },
                 "message": {
                   "minLength": 1,
                   "type": "string",
@@ -1260,8 +1235,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                 "workBranch",
                 "judgedBase",
                 "judgedHead",
-                "judgedPatchDigest",
-                "localChecks",
                 "message",
                 "identity",
               ],
@@ -1547,7 +1520,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                               "confirm",
                               "building",
                               "needs_input",
-                              "review",
                               "done",
                               "failed",
                               "stopped",
@@ -2255,17 +2227,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
               "pattern": "^[0-9a-f]{40}$",
               "type": "string",
             },
-            "judgedPatchDigest": {
-              "pattern": "^pd2:[0-9a-f]{64}$",
-              "type": "string",
-            },
-            "localChecks": {
-              "items": {
-                "minLength": 1,
-                "type": "string",
-              },
-              "type": "array",
-            },
             "message": {
               "minLength": 1,
               "type": "string",
@@ -2285,8 +2246,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
             "workBranch",
             "judgedBase",
             "judgedHead",
-            "judgedPatchDigest",
-            "localChecks",
             "message",
             "identity",
           ],
@@ -2318,8 +2277,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                 "outcome": {
                   "enum": [
                     "held",
-                    "recheck",
-                    "checks-failed",
+                    "failed",
                   ],
                   "type": "string",
                 },
@@ -6245,7 +6203,6 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
                           "confirm",
                           "building",
                           "needs_input",
-                          "review",
                           "done",
                           "failed",
                           "stopped",
@@ -7867,7 +7824,6 @@ exports[`body/envelope schema snapshots > searchResponse > searchResponse.json 1
               "confirm",
               "building",
               "needs_input",
-              "review",
               "done",
               "failed",
               "stopped",
@@ -8143,7 +8099,6 @@ exports[`body/envelope schema snapshots > stepJournalRow > stepJournalRow.json 1
                   "confirm",
                   "building",
                   "needs_input",
-                  "review",
                   "done",
                   "failed",
                   "stopped",
@@ -9142,7 +9097,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 "confirm",
                 "building",
                 "needs_input",
-                "review",
                 "done",
                 "failed",
                 "stopped",
@@ -9737,7 +9691,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 {
                   "enum": [
                     "needs_input",
-                    "ready_for_review",
                     "up_next",
                     "working",
                     "resolved",
@@ -9973,7 +9926,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                     "confirm",
                     "building",
                     "needs_input",
-                    "review",
                     "done",
                     "failed",
                     "stopped",
@@ -10657,7 +10609,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                                       "confirm",
                                       "building",
                                       "needs_input",
-                                      "review",
                                       "done",
                                       "failed",
                                       "stopped",
@@ -12011,7 +11962,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > phase values + bo
     "needs_input": "agent 问了问题，等按 requestId 回答",
     "planning": "读仓库写计划",
     "queued": "已启动，等待空闲执行机",
-    "review": "改动就绪等你（\`待验收\`≡\`审核\` 同 phase，CONTEXT.md 裁决）",
     "stopped": "你在它交付前停下了",
     "todo": "已建档未开始",
   },
@@ -12022,7 +11972,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > phase values + bo
     "confirm",
     "building",
     "needs_input",
-    "review",
     "done",
     "failed",
     "stopped",
@@ -13102,7 +13051,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > bui
             "confirm",
             "building",
             "needs_input",
-            "review",
             "done",
             "failed",
             "stopped",
@@ -15188,13 +15136,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
     "instructions": {
       "type": "string",
     },
-    "localChecks": {
-      "items": {
-        "minLength": 1,
-        "type": "string",
-      },
-      "type": "array",
-    },
     "localPath": {
       "type": "string",
     },
@@ -15601,7 +15542,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
                 "confirm",
                 "building",
                 "needs_input",
-                "review",
                 "done",
                 "failed",
                 "stopped",
@@ -16212,7 +16152,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         "confirm",
         "building",
         "needs_input",
-        "review",
         "done",
         "failed",
         "stopped",
@@ -16807,7 +16746,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         {
           "enum": [
             "needs_input",
-            "ready_for_review",
             "up_next",
             "working",
             "resolved",

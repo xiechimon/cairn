@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
   appendWorkBranchNote,
-  buildReviewFindingsPrompt,
   buildTaskPromptText,
   buildWorkBranchNote,
 } from '../src/records/prompts.js';
@@ -83,13 +82,5 @@ describe('the injected note is a labelled system rule and rewrites legacy prompt
     ].join('\n');
     const stored = `${TASK_TEXT}\n${draftNote}`;
     expect(appendWorkBranchNote(stored, BRANCH)).toBe(`${TASK_TEXT}\n${NOTE}`);
-  });
-});
-
-describe('the review-findings wake is a labelled system rule', () => {
-  test('it names itself a cairn system rule and lets a direct user request about the PR win', () => {
-    const prompt = buildReviewFindingsPrompt({ prNumber: 7, round: 1, findings: [] });
-    expect(prompt.startsWith('[cairn 系统规则，不是用户的消息][review-findings] PR #7')).toBe(true);
-    expect(prompt).toContain('用户本人对这个 PR 的直接要求');
   });
 });

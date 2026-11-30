@@ -149,7 +149,7 @@ async function deliver(
     );
     return { conversationId: sent.conversationId, delivered: sent.delivered };
   }
-  if (row.phase === 'confirm' || row.phase === 'review') {
+  if (row.phase === 'confirm') {
     await applyBuildStepAction(
       deps,
       buildId,

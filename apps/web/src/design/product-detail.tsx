@@ -44,7 +44,7 @@ function ComposerSpecimen() {
       <Cell label="Empty: placeholder, attach, Review; send is muted until there is something to send">
         <div className="w-160 pt-2">
           <Composer
-            placeholder={PHASE_UI.review.placeholder ?? ''}
+            placeholder={PHASE_UI.done.placeholder ?? ''}
             streaming={false}
             editable
             mentionGroups={MENTION_GROUPS}
@@ -56,7 +56,7 @@ function ComposerSpecimen() {
       <Cell label="Typing: send turns ink (focus only darkens the ring)">
         <div className="w-160 pt-2">
           <Composer
-            placeholder={PHASE_UI.review.placeholder ?? ''}
+            placeholder={PHASE_UI.done.placeholder ?? ''}
             streaming={false}
             editable
             draft="Why does this crash on start?"
@@ -68,7 +68,7 @@ function ComposerSpecimen() {
       <Cell label="With attachments: two files from the draft, tiles sit above the text">
         <div className="w-160 pt-2">
           <Composer
-            placeholder={PHASE_UI.review.placeholder ?? ''}
+            placeholder={PHASE_UI.done.placeholder ?? ''}
             streaming={false}
             editable
             draft={ATTACHED_DRAFT}
@@ -181,7 +181,7 @@ function DialogsSpecimen() {
 }
 
 const TASK_REF_TITLE = 'Read the cairn repo';
-const TASK_REF_PHASES = ['building', 'review', 'done', 'failed', 'todo'] as const;
+const TASK_REF_PHASES = ['building', 'done', 'failed', 'todo'] as const;
 
 export function ProductDetailSection() {
   const { t } = useI18n();

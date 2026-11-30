@@ -1,5 +1,6 @@
 {
   "pattern": "CAIRN_STREAM_DURATION_CAP_MS|STREAM_DURATION_CAP|arm=duration|stream duration cap",
   "canary": "CAIRN_STREAM_DURATION_CAP_MS",
-  "reason": "a turn that keeps streaming is never cut off by its length; only the first-event, idle and body arms remain (2026-11-30)"
+  "reason": "a turn that keeps streaming is never cut off by its length; only the first-event, idle and body arms remain (2026-11-30)",
+  "baseline": {}
 }

@@ -65,13 +65,7 @@ import { isWaiting, SECTION_LABEL } from './tasks-sections.js';
 import { type ThreadActions, useThreadActions } from './thread-actions.js';
 import { ThreadAutomations } from './thread-automations.js';
 import type { ThreadChanges } from './thread-changes.js';
-import {
-  reviewOwnedByCoordinator,
-  THREAD_PARAM,
-  threadCopy,
-  threadStatus,
-  VIEW_PARAM,
-} from './thread-copy.js';
+import { THREAD_PARAM, threadCopy, threadStatus, VIEW_PARAM } from './thread-copy.js';
 import { ThreadLead } from './thread-lead.js';
 import {
   type ThreadChatStream,
@@ -165,7 +159,7 @@ function StatusLine({
             ? 'text-tint-wait-ink'
             : quotaHeld || scheduledRetry
               ? 'text-content-secondary'
-              : taskStatusInk(reviewOwnedByCoordinator(todo) ? 'building' : todo.phase),
+              : taskStatusInk(todo.phase),
         )}
       >
         {platformWait !== null

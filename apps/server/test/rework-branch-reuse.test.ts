@@ -116,7 +116,7 @@ function makeWorld(opts: WorldOpts = {}): World {
       id: buildId,
       todoId,
       withPlan: true,
-      prevPhase: 'review',
+      prevPhase: 'done',
       triggerSource: 'user',
       planDocId: null,
       errorMessage: '本轮无人认领：团队当前没有在线执行机',
@@ -409,7 +409,7 @@ describe('#931 a failed restart reworks on the original branch: the reuse decisi
         id: older,
         todoId: w.todoId,
         withPlan: true,
-        prevPhase: 'review',
+        prevPhase: 'done',
         triggerSource: 'chief',
         planDocId: null,
         errorMessage: null,
@@ -439,28 +439,5 @@ describe('#931 a failed restart reworks on the original branch: the reuse decisi
     const fresh = stepsOf(w, w.buildId).filter((st) => st.promptOrigin?.kind === 'restart');
     expect(fresh[0]!.prompt).toBeNull();
     expect(fresh[0]!.freshSession).toBe(true);
-  });
-
-  test('failure mode 9: a legacy review revision continues the same build and conversation', async () => {
-    const w = makeWorld();
-    await restart(w, '先改方案');
-    const buildStep = stepsOf(w, w.buildId).find((st) => st.kind === 'build')!;
-    completeStep(w.deps, buildStep.id, { hasChanges: true });
-    expect(todoRowOf(w).phase).toBe('done');
-    w.s.db.update(todoTable).set({ phase: 'review' }).where(eq(todoTable.id, w.todoId)).run();
-
-    await applyBuildStepAction(w.deps, w.buildId, {
-      action: 'revision',
-      feedback: '图标再小一点',
-      clientMessageId: 'cm-931-rev',
-    });
-    expect(buildsOf(w)).toHaveLength(1);
-    const rework = stepsOf(w, w.buildId)
-      .filter((st) => st.kind === 'session')
-      .at(-1)!;
-    expect(rework.prompt).toContain('图标再小一点');
-    expect(
-      messagesOf(w, w.buildId).some((m) => m.role === 'user' && m.content === '图标再小一点'),
-    ).toBe(true);
   });
 });

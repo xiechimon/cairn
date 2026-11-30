@@ -48,7 +48,6 @@ interface CreateReply {
   repoName?: string;
   githubRepo?: string;
   localPath?: string;
-  localChecks?: string[];
   cloneUrl?: string;
   error?: string;
   reason?: string;

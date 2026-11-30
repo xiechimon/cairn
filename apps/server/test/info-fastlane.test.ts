@@ -35,7 +35,7 @@ describe('#1626 info cards', () => {
       .run();
     server.db
       .update(todoTable)
-      .set({ output: 'info', phase: 'review', latestBuildId: buildId })
+      .set({ output: 'info', phase: 'done', latestBuildId: buildId })
       .where(eq(todoTable.id, todoId))
       .run();
     const attachmentId = storeInfoReport(
@@ -83,7 +83,7 @@ describe('#1626 info cards', () => {
         .run();
       server.db
         .update(todoTable)
-        .set({ phase: 'review', latestBuildId: buildId })
+        .set({ phase: 'done', latestBuildId: buildId })
         .where(eq(todoTable.id, todoId))
         .run();
       const merged = await req(server.app, 'POST', `/api/builds/${buildId}/merge`, {});

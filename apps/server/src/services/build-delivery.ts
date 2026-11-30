@@ -10,7 +10,7 @@ export function restoreFailedReview(deps: BuildDeps, row: BuildRow): void {
   const todoRow = deps.db.select().from(todo).where(eq(todo.id, row.todoId)).get();
   if (todoRow?.phase !== 'failed') return;
   assertDeliveredBuild(deps, row);
-  setTodoPhase(deps, todoRow.id, 'review');
+  setTodoPhase(deps, todoRow.id, 'done');
 }
 
 export function buildRunsSession(deps: BuildDeps, buildId: string): boolean {

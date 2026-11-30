@@ -46,7 +46,7 @@ async function messages(threadId = H.threadId) {
 }
 
 describe('worker reports in the chief conversation', () => {
-  test.each(['failed', 'review'] as const)(
+  test.each(['failed'] as const)(
     '%s persists and publishes a system report; any wake comes from the owner reconciler',
     async (phase) => {
       const { deps, todoId } = await seedTask(true);
@@ -257,7 +257,7 @@ describe('worker reports in the chief conversation', () => {
       .run();
     H.s.db
       .update(todo)
-      .set({ phase: 'review', latestBuildId: 'build-info-ack' })
+      .set({ phase: 'done', latestBuildId: 'build-info-ack' })
       .where(eq(todo.id, answered.id))
       .run();
     H.s.db

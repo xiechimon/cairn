@@ -162,7 +162,7 @@ test('the selling points browse end to end with no backend traffic', async ({ pa
   await expect(page.getByText('必须修改').first()).toBeVisible();
 
   await page.goto(`${demo.base}/app/todo/${DEMO.rateLimit}`);
-  await expect(page.getByTestId('side-chat-status')).toContainText('待你审阅');
+  await expect(page.getByTestId('side-chat-status')).toContainText('已完成');
   await expect(page.getByText('验证未通过').first()).toBeVisible();
   await expect(page.getByText('验证通过').first()).toBeVisible();
 
@@ -179,7 +179,8 @@ test('the selling points browse end to end with no backend traffic', async ({ pa
   await expect(home(page).getByText('购物车').first()).toBeVisible();
 
   await page.goto(`${demo.base}/app?pane=tasks`);
-  await expect(page.locator('[data-testid="tasks-section"][data-section="ready_for_review"]')).toContainText(
+  await page.getByRole('tab', { name: '已完成' }).click();
+  await expect(page.locator('[data-testid="tasks-section"][data-section="resolved"]')).toContainText(
     '给登录接口加限流与防刷',
   );
 

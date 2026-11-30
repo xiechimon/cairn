@@ -1617,7 +1617,6 @@ test.each([
   ['the task page message box', 'done', 'conversation'],
   ['a task reply from the Coordinator chat', 'done', 'thread'],
   ['plan revision feedback', 'confirm', 'revision'],
-  ['review rejection feedback', 'review', 'revision'],
 ])('words the user sent through %s are kept', async (_label, phase, route) => {
   seedIndex(RULE);
   const task = await startedTask();

@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build, machine, step, todo } from '../src/db/schema.js';
 import { completeStep, listSteps, startBuilds } from '../src/services/builds.js';
-import { countMarkedRounds } from '../src/services/ci-loop.js';
 import { priorSessionOf } from '../src/services/machine-routing.js';
 import { messageThreadAsUser } from '../src/services/thread-message.js';
 import { getTodo } from '../src/services/todos.js';
@@ -20,6 +19,10 @@ function deps() {
     machineHub: H.s.machineHub,
     user: H.s.user,
   };
+}
+
+function claim(stepId: string) {
+  H.s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, stepId)).run();
 }
 
 function seedTodo(id = 'session-todo') {
@@ -66,66 +69,12 @@ describe('session step kind', () => {
     expect(H.s.db.select().from(build).where(eq(build.id, buildId)).get()!.withPlan).toBe(false);
   });
 
-  test('rework at review continues the same session as a session step, not a plan', async () => {
-    const { todoId, buildId, stepRow } = startSession();
-    H.s.db
-      .update(step)
-      .set({ status: 'done', sessionId: 'sess-1' })
-      .where(eq(step.id, stepRow.id))
-      .run();
-    H.s.db.update(todo).set({ phase: 'review' }).where(eq(todo.id, todoId)).run();
-    const sent = await messageThreadAsUser(deps(), H.teamId, todoId, {
-      content: 'Also cover the empty board',
-      clientMessageId: 'c-1',
-    });
-    expect(sent.delivered).toBe('revision');
-    const next = H.s.db
-      .select()
-      .from(step)
-      .where(eq(step.buildId, buildId))
-      .all()
-      .find((r) => r.status === 'pending')!;
-    expect(next.kind).toBe('session');
-    expect(next.prompt).toContain('Also cover the empty board');
-    expect(next.promptOrigin).toEqual({ kind: 'rework' });
-    expect(listSteps(deps(), buildId).find((r) => r.id === next.id)?.promptOrigin).toEqual({
-      kind: 'rework',
-    });
-    expect(listSteps(deps(), buildId).find((r) => r.id === stepRow.id)?.promptOrigin).toEqual({
-      kind: 'first-task',
-    });
-    expect(getTodo(deps(), todoId)!.phase).toBe('queued');
-  });
-});
-
-describe('session steps share the build-step paths', () => {
-  function claim(stepId: string) {
-    H.s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, stepId)).run();
-    return H.s.db.select().from(step).where(eq(step.id, stepId)).get()!;
-  }
-
   test('a session turn with no changes and no question finishes the task', () => {
     const { todoId, stepRow } = startSession();
     H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
     claim(stepRow.id);
     completeStep(deps(), stepRow.id, { hasChanges: false });
     expect(getTodo(deps(), todoId)!.phase).toBe('done');
-  });
-
-  test('session steps count toward the marked repair rounds', () => {
-    const { buildId } = startSession();
-    H.s.db
-      .insert(step)
-      .values({
-        id: 'repair-1',
-        buildId,
-        kind: 'session',
-        status: 'done',
-        prompt: '[ci-fix] round 1',
-        createdAt: 5,
-      })
-      .run();
-    expect(countMarkedRounds(H.s.db, buildId, '[ci-fix]')).toBe(1);
   });
 
   test('restart reuses the build when a failed session step preserved a checkpoint', async () => {
@@ -162,7 +111,7 @@ describe('session steps share the build-step paths', () => {
         createdAt: 2,
       })
       .run();
-    H.s.db.update(todo).set({ phase: 'review' }).where(eq(todo.id, todoId)).run();
+    H.s.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, todoId)).run();
     await messageThreadAsUser(deps(), H.teamId, todoId, {
       content: 'Cover the empty board',
       clientMessageId: 'c-prior',
@@ -193,7 +142,7 @@ describe('session steps share the build-step paths', () => {
       .insert(step)
       .values({ id: 'fb-build', buildId, kind: 'build', status: 'pending', createdAt: 2 })
       .run();
-    H.s.db.update(build).set({ prevPhase: 'review' }).where(eq(build.id, buildId)).run();
+    H.s.db.update(build).set({ prevPhase: 'done' }).where(eq(build.id, buildId)).run();
     const buildRow = H.s.db.select().from(build).where(eq(build.id, buildId)).get()!;
     const next = readStepFixture(H.s.db, 'fb-build')!;
     expect(

@@ -26,7 +26,7 @@ describe('searchTodosLocally', () => {
   const todos = [
     make('failed-cairn', 'failed', 'p1', HOUR, 3),
     make('failed-docs', 'failed', 'p2', 2 * HOUR, 0.5),
-    make('review-cairn', 'review', 'p1', 10 * DAY, 9),
+    make('asking-cairn', 'needs_input', 'p1', 10 * DAY, 9),
     make('done-cairn', 'done', 'p1', DAY, 1),
   ];
   const ids = (query: string) => {
@@ -44,7 +44,7 @@ describe('searchTodosLocally', () => {
 
   test('is: maps to phases', () => {
     expect(ids('is:failed')).toEqual(['failed-cairn', 'failed-docs']);
-    expect(ids('is:waiting')).toEqual(['review-cairn']);
+    expect(ids('is:waiting')).toEqual(['asking-cairn']);
     expect(ids('is:done')).toEqual(['done-cairn']);
   });
 
@@ -54,12 +54,12 @@ describe('searchTodosLocally', () => {
   });
 
   test('negated filters exclude', () => {
-    expect(ids('-is:failed')).toEqual(['review-cairn', 'done-cairn']);
+    expect(ids('-is:failed')).toEqual(['asking-cairn', 'done-cairn']);
   });
 
   test('after: and cost: compare against phase time and priced cost', () => {
     expect(ids('after:2d')).toEqual(['failed-cairn', 'failed-docs', 'done-cairn']);
-    expect(ids('cost:>2')).toEqual(['failed-cairn', 'review-cairn']);
+    expect(ids('cost:>2')).toEqual(['failed-cairn', 'asking-cairn']);
     expect(ids('cost:<1')).toEqual(['failed-docs']);
   });
 

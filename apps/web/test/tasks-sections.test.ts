@@ -147,29 +147,6 @@ describe('a needs-you row says what is waiting and where to act', () => {
     expect(copy.what.key).toBe(threadCopy(legacy).reason);
   });
 
-  test('a report awaiting acceptance does not suggest merging its linked PR', () => {
-    const copy = taskRowCopy(entry(1, 'review', 'ready_for_review'), pr({}));
-    expect(copy).toMatchObject({
-      word: '待审阅',
-      what: { key: '已就绪，等你审阅。' },
-      where: null,
-      waiting: true,
-    });
-  });
-
-  test('linked PR failures do not change report acceptance copy', () => {
-    const copy = taskRowCopy(
-      entry(1, 'review', 'ready_for_review'),
-      pr({ checks: { passed: 37, failed: 1, total: 38 } }),
-    );
-    expect(copy.what).toEqual({ key: '已就绪，等你审阅。' });
-  });
-
-
-  test('a report without a PR has no merge direction', () => {
-    expect(taskRowCopy(entry(1, 'review', 'ready_for_review')).where).toBeNull();
-  });
-
   test('a plan waiting for approval says so and where to approve it', () => {
     expect(taskRowCopy(entry(1, 'confirm', 'needs_input'))).toMatchObject({
       word: '待回答',
@@ -221,7 +198,7 @@ describe('a needs-you row says what is waiting and where to act', () => {
 
   test('no waiting row asks the user to decide whether to merge', () => {
     const copies = [
-      taskRowCopy(entry(1, 'review', 'ready_for_review')),
+      taskRowCopy(entry(1, 'done', 'resolved')),
       taskRowCopy(entry(2, 'confirm', 'needs_input')),
       taskRowCopy(entry(3, 'needs_input', 'needs_input')),
     ];
@@ -300,13 +277,13 @@ describe('rows that do not wait on the owner', () => {
 });
 
 describe('sections and the badge come from the server section, not the phase', () => {
-  test('the active tab lists review, input and working only; resolved and up next have their own tabs', () => {
-    expect(ACTIVE_SECTIONS).toEqual(['ready_for_review', 'needs_input', 'working']);
+  test('the active tab lists input and working only; resolved and up next have their own tabs', () => {
+    expect(ACTIVE_SECTIONS).toEqual(['needs_input', 'working']);
   });
 
   test('rows group by their section, newest first, whatever their phase says', () => {
     const groups = bySection([
-      { ...entry(1, 'review', 'working'), todo: { ...todo(1, 'review'), phaseAt: 1 } },
+      { ...entry(1, 'done', 'working'), todo: { ...todo(1, 'done'), phaseAt: 1 } },
       { ...entry(2, 'building', 'working'), todo: { ...todo(2, 'building'), phaseAt: 2 } },
       entry(3, 'confirm', 'needs_input'),
       entry(4, 'todo', 'up_next'),
@@ -314,24 +291,23 @@ describe('sections and the badge come from the server section, not the phase', (
     expect(groups.working.map((row) => row.todo.seqNum)).toEqual([2, 1]);
     expect(groups.needs_input).toHaveLength(1);
     expect(groups.up_next).toHaveLength(1);
-    expect(groups.ready_for_review).toHaveLength(0);
   });
 
-  test('the badge counts needs-input and ready-for-review rows plus standalone questions', () => {
+  test('the badge counts needs-input rows plus standalone questions', () => {
     const entries = [
-      entry(1, 'review', 'ready_for_review'),
+      entry(1, 'done', 'resolved'),
       entry(2, 'confirm', 'needs_input'),
-      entry(3, 'review', 'working'),
+      entry(3, 'done', 'working'),
       entry(4, 'done', 'resolved'),
     ];
-    expect(needsYouBadge(entries, [{ requestId: 'q', threadId: null, header: 'h', createdAt: 0, projectId: null }])).toBe(3);
+    expect(needsYouBadge(entries, [{ requestId: 'q', threadId: null, header: 'h', createdAt: 0, projectId: null }])).toBe(2);
   });
 });
 
 describe('the panel reads the one Tasks query as the server sent it', () => {
   test('rows with a null section are dropped and questions keep their own list', () => {
     const wire = (seq: number, section: TaskSection | null) => ({
-      ...todo(seq, 'review'),
+      ...todo(seq, 'done'),
       ownerId: null,
       createdBy: null,
       sourceBuildId: null,
@@ -344,7 +320,7 @@ describe('the panel reads the one Tasks query as the server sent it', () => {
     });
     const view = tasksFromQuery({
       entries: [
-        wire(1, 'ready_for_review'),
+        wire(1, 'resolved'),
         wire(2, null),
         {
           kind: 'question',
@@ -358,7 +334,7 @@ describe('the panel reads the one Tasks query as the server sent it', () => {
         },
       ],
     } as unknown as Parameters<typeof tasksFromQuery>[0]);
-    expect(view.entries.map((row) => [row.todo.seqNum, row.section])).toEqual([[1, 'ready_for_review']]);
+    expect(view.entries.map((row) => [row.todo.seqNum, row.section])).toEqual([[1, 'resolved']]);
     expect(view.questions).toEqual([
       {
         requestId: 'r1',
@@ -374,8 +350,8 @@ describe('the panel reads the one Tasks query as the server sent it', () => {
     const view = scopeTasks(
       {
         entries: [
-          { ...entry(1, 'review', 'ready_for_review'), todo: { ...todo(1, 'review'), projectId: 'a' } },
-          { ...entry(2, 'review', 'ready_for_review'), todo: { ...todo(2, 'review'), projectId: 'b' } },
+          { ...entry(1, 'done', 'resolved'), todo: { ...todo(1, 'done'), projectId: 'a' } },
+          { ...entry(2, 'done', 'resolved'), todo: { ...todo(2, 'done'), projectId: 'b' } },
         ],
         questions: [
           { requestId: 'x', threadId: null, header: 'h', createdAt: 0, projectId: 'a' },

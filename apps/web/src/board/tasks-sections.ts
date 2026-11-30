@@ -8,20 +8,13 @@ import { threadCopy } from './thread-copy.js';
 
 export type TaskSection = TodoSection;
 
-const TASK_SECTIONS: readonly TaskSection[] = [
-  'ready_for_review',
-  'needs_input',
-  'working',
-  'resolved',
-  'up_next',
-];
+const TASK_SECTIONS: readonly TaskSection[] = ['needs_input', 'working', 'resolved', 'up_next'];
 
-export const ACTIVE_SECTIONS = ['ready_for_review', 'needs_input', 'working'] as const;
+export const ACTIVE_SECTIONS = ['needs_input', 'working'] as const;
 
 export type ActiveSection = (typeof ACTIVE_SECTIONS)[number];
 
 export const SECTION_LABEL: Record<TaskSection, string> = {
-  ready_for_review: '待你审阅',
   needs_input: '待你回答',
   working: '进行中',
   resolved: '已解决',
@@ -54,7 +47,7 @@ export interface TaskRowCopy {
   running: boolean;
 }
 
-const WAITING: ReadonlySet<TaskSection> = new Set(['ready_for_review', 'needs_input']);
+const WAITING: ReadonlySet<TaskSection> = new Set(['needs_input']);
 
 export function isWaiting(section: TaskSection): boolean {
   return WAITING.has(section);
@@ -101,13 +94,6 @@ export function taskRowCopy(
   const base = { waiting: isWaiting(section), running: false };
   const retryPhrase = todoRetryPhrase(todo);
   switch (section) {
-    case 'ready_for_review':
-      return {
-        ...base,
-        word: '待审阅',
-        what: { key: threadCopy(todo).reason },
-        where: null,
-      };
     case 'needs_input': {
       if (todo.phase === 'confirm')
         return { ...base, word: '待回答', what: { key: '计划写好了' }, where: '到任务里批准计划' };
@@ -212,8 +198,6 @@ export function unfinishableLead(todo: TaskEntry['todo']): { glyph: GlyphKind; w
 
 export function glyphOf(entry: TaskEntry): GlyphKind {
   switch (entry.section) {
-    case 'ready_for_review':
-      return 'three-quarter';
     case 'needs_input':
       return 'half';
     case 'resolved':
@@ -241,7 +225,6 @@ export function questionRowCopy(): TaskRowCopy {
 
 export function bySection(entries: readonly TaskEntry[]): Record<TaskSection, TaskEntry[]> {
   const out: Record<TaskSection, TaskEntry[]> = {
-    ready_for_review: [],
     needs_input: [],
     working: [],
     resolved: [],

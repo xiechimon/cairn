@@ -193,7 +193,7 @@ export function checkClaims({ cwd = DEFAULT_ROOT } = {}) {
           failures.push(`claim ${claim.id}: no copy item carries claim: '${claim.id}'`);
         } else if (!blocks.some((block) => blockText(lines, block).includes(anchor.text))) {
           failures.push(
-            textAt(anchor.file, blocks[0].line) + `: no item for ${claim.id} says "${anchor.text}"`,
+            `${textAt(anchor.file, blocks[0].line)}: no item for ${claim.id} says "${anchor.text}"`,
           );
         }
         continue;
@@ -203,7 +203,7 @@ export function checkClaims({ cwd = DEFAULT_ROOT } = {}) {
       if (index === -1) {
         failures.push(`${anchor.file}: anchor for ${claim.id} is gone: "${anchor.text}"`);
       } else if (!markersIn(lines[index]).includes(claim.id)) {
-        failures.push(textAt(anchor.file, index + 1) + `: claim ${claim.id} has no marker`);
+        failures.push(`${textAt(anchor.file, index + 1)}: claim ${claim.id} has no marker`);
       }
     }
   }
@@ -226,12 +226,12 @@ export function checkClaims({ cwd = DEFAULT_ROOT } = {}) {
     for (const bullet of bullets) {
       const markers = markersIn(bullet.text);
       if (markers.length === 0) {
-        failures.push(textAt(section.file, bullet.line) + ': claim line carries no proof marker');
+        failures.push(`${textAt(section.file, bullet.line)}: claim line carries no proof marker`);
         continue;
       }
       for (const marker of markers) {
         if (!ids.has(marker)) {
-          failures.push(textAt(section.file, bullet.line) + `: unknown claim ${marker}`);
+          failures.push(`${textAt(section.file, bullet.line)}: unknown claim ${marker}`);
         }
       }
     }
@@ -246,11 +246,11 @@ export function checkClaims({ cwd = DEFAULT_ROOT } = {}) {
       const body = blockText(lines, block);
       const match = body.match(/claim:\s*'([a-z0-9-]+)'/);
       if (!match) {
-        failures.push(textAt(COPY_FILE, block.line) + `: ${label} carries no claim`);
+        failures.push(`${textAt(COPY_FILE, block.line)}: ${label} carries no claim`);
         continue;
       }
       if (!ids.has(match[1])) {
-        failures.push(textAt(COPY_FILE, block.line) + `: unknown claim ${match[1]}`);
+        failures.push(`${textAt(COPY_FILE, block.line)}: unknown claim ${match[1]}`);
       }
     }
   }
@@ -261,7 +261,7 @@ export function checkClaims({ cwd = DEFAULT_ROOT } = {}) {
     const lines = readFileSync(target, 'utf8').split('\n');
     for (let index = 0; index < lines.length; index++) {
       for (const marker of markersIn(lines[index])) {
-        if (!ids.has(marker)) failures.push(textAt(file, index + 1) + `: unknown claim ${marker}`);
+        if (!ids.has(marker)) failures.push(`${textAt(file, index + 1)}: unknown claim ${marker}`);
       }
     }
   }

@@ -219,7 +219,7 @@ describe('W1-W5 chief wake prompt: issue-import task titles only inside the fenc
     const res = await call(s.app, 'POST', `/api/todos/${todoId}/orchestrate`);
     expect(res.status).toBe(201);
     const threadId = ((await res.json()) as { thread: { id: string } }).thread.id;
-    for (const phase of ['review', 'failed', 'done'] as const) {
+    for (const phase of ['failed', 'done'] as const) {
       s.db.update(todoTable).set({ phase }).where(eq(todoTable.id, todoId)).run();
       const record = getTodo(deps(), todoId)!;
       addChiefWatch(deps(), { teamId: s.team.id, todo: record, projectName: 'alpha', threadId });
@@ -233,11 +233,7 @@ describe('W1-W5 chief wake prompt: issue-import task titles only inside the fenc
       .all()
       .map((r) => r.prompt ?? '')
       .filter((p) => p.startsWith('[wake:'));
-    expect(prompts.map((p) => /^\[wake:(\w+)\]/.exec(p)?.[1]).sort()).toEqual([
-      'failed',
-      'gate',
-      'settle',
-    ]);
+    expect(prompts.map((p) => /^\[wake:(\w+)\]/.exec(p)?.[1]).sort()).toEqual(['failed', 'settle']);
     return prompts;
   }
 
@@ -292,13 +288,6 @@ describe('W1-W5 chief wake prompt: issue-import task titles only inside the fenc
     expect(prompts).toContain(
       `[wake:failed] ${provenance}${ref} 运行失败。先核实原因（machines 等工具），然后本轮必须落一个动作：用 message_thread 让它重试或换做法，或用 update_todo 调整 blockedBy 后再用 message_thread 重启，让系统按依赖放行，或用 archive_todos 归档。本轮结束时任务若仍是同一个失败，系统会把它交给用户处理。`,
     );
-    expect(
-      prompts.some((p) =>
-        p.startsWith(
-          `[wake:gate] ${provenance}${ref} 已交付工作分支上的改动（没有可合并的 PR），验收归你，不归用户：`,
-        ),
-      ),
-    ).toBe(true);
     for (const prompt of prompts) expect(prompt).not.toContain('【GitHub issue 原文');
     const plain = getTodo(deps(), id)!;
     for (const source of [

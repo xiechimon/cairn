@@ -49,7 +49,7 @@ test('the sidebar lists the Coordinator row and projects only, with no count on 
   await open(
     page,
     [PROJECT],
-    [task('t-rev', 'proj-1', 'Review the relay', 'review', 'ready_for_review')],
+    [task('t-rev', 'proj-1', 'Review the relay', 'needs_input', 'needs_input')],
   );
   const coordinator = sidebar(page).getByRole('button', { name: 'Coordinator', exact: true });
   await expect(coordinator).toBeVisible();
@@ -99,7 +99,7 @@ test('a waiting task puts an ochre dot on its project and the count lives only o
     page,
     [PROJECT, project('proj-2', 'dogfood-sandbox')],
     [
-      task('t-rev', 'proj-1', 'Review the relay', 'review', 'ready_for_review'),
+      task('t-rev', 'proj-1', 'Review the relay', 'needs_input', 'needs_input'),
       task('t-run', 'proj-2', 'Run the build', 'building', 'working'),
     ],
   );
@@ -289,7 +289,7 @@ test('the collapsed sidebar peeks on hover with the waiting dot on its project',
   await open(
     page,
     [PROJECT, project('proj-2', 'dogfood-sandbox')],
-    [task('t-rev', 'proj-1', 'Review the relay', 'review', 'ready_for_review')],
+    [task('t-rev', 'proj-1', 'Review the relay', 'needs_input', 'needs_input')],
   );
   await expect(page.getByRole('complementary')).toHaveCount(0);
   await page.getByTestId('sidebar-reopen').hover();

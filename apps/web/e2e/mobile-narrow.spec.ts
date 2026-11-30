@@ -112,7 +112,7 @@ for (const width of [360, 390]) {
     test('M7 completion leaves no merge dialog on a narrow screen', async ({ page }) => {
       await page.goto(DETAIL_REVIEW);
       await page.getByTestId('side-chat').getByRole('button', { name: '更多操作…' }).click();
-      await page.getByRole('menuitem', { name: '完成' }).click();
+      await expect(page.getByRole('menuitem', { name: '完成' })).toBeDisabled();
       await expect(page.getByRole('dialog', { name: '完成任务' })).toHaveCount(0);
       await expect(page.getByTestId('side-chat')).toBeVisible();
     });

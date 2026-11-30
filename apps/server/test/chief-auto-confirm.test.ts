@@ -37,18 +37,6 @@ describe('wakeFacts gate text', () => {
     expect(text).not.toContain('confirm_builds');
   });
 
-  test.each(['info', 'code'] as const)(
-    'a %s review gate hands acceptance to the Coordinator with accept, rework and close',
-    (output) => {
-      const text = wakeFacts('gate', todo({ phase: 'review', output }), null);
-      expect(text).toContain('验收归你');
-      for (const tool of ['complete_todos', 'message_thread', 'archive_todos']) {
-        expect(text).toContain(tool);
-      }
-      expect(text).not.toContain('confirm_builds');
-    },
-  );
-
   test('complete_todos accepts research without authorizing a code merge', () => {
     const description = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'complete_todos')?.description;
     expect(description).toContain('Accept a delivered research report you own');

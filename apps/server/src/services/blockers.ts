@@ -52,8 +52,7 @@ function reportLesson(db: Db, blocker: TodoRow): string | null {
 }
 
 function satisfied(db: Db, blocker: TodoRow): boolean {
-  if (blocker.phase === 'done') return true;
-  return blocker.phase === 'review' && reportLesson(db, blocker) !== null;
+  return blocker.phase === 'done';
 }
 
 export function blockedNow(db: Db, row: Pick<TodoRow, 'blockedBy'>): boolean {

@@ -524,7 +524,7 @@ describe('todo CRUD (the demo surface: curl create/read/update/delete)', () => {
     expect(moved.phase).toBe('done');
     expect(moved.v).toBe(reopened.v + 1);
     await expectErrorShape(
-      await req(s.app, 'PATCH', `/api/todos/${created.id}`, { phase: 'failed' }),
+      await req(s.app, 'PATCH', `/api/todos/${created.id}`, { phase: 'confirm' }),
       409,
     );
     const reordered = todoRecordSchema.parse(

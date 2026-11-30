@@ -1,5 +1,6 @@
 {
   "pattern": "\\b(?:close_as_duplicate|WORKER_CLOSE_AS_DUPLICATE_TOOL)\\b",
   "canary": "close_as_duplicate",
-  "reason": "a worker can no longer close the user's task as a duplicate; the tool and its prompt rule were retired on 2026-11-30"
+  "reason": "a worker can no longer close the user's task as a duplicate; the tool and its prompt rule were retired on 2026-11-30",
+  "baseline": {}
 }

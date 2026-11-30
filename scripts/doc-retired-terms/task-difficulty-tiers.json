@@ -1,5 +1,6 @@
 {
   "pattern": "Task difficulty for automatic model selection|always judge the task's difficulty|picks the right model automatically for the task difficulty",
   "canary": "Task difficulty for automatic model selection",
-  "reason": "owner decision 2026-11-30: task difficulty no longer selects a model; the named model or the routing default is used"
+  "reason": "owner decision 2026-11-30: task difficulty no longer selects a model; the named model or the routing default is used",
+  "baseline": {}
 }

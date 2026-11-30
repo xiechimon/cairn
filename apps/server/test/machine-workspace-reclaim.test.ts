@@ -102,10 +102,10 @@ describe('a Runner learns which of its workspaces belong to ended or archived ta
     seedBuild(w, 'b-done', 'done');
     seedBuild(w, 'b-stopped', 'stopped');
     seedBuild(w, 'b-closed', 'closed');
-    seedBuild(w, 'b-archived-review', 'review', { archivedAt: 9 });
+    seedBuild(w, 'b-archived-review', 'done', { archivedAt: 9 });
     seedBuild(w, 'b-archived-todo', 'todo', { archivedAt: 9 });
     seedBuild(w, 'b-building', 'building');
-    seedBuild(w, 'b-review', 'review');
+    seedBuild(w, 'b-review', 'done');
     seedBuild(w, 'b-needs-input', 'needs_input');
     seedBuild(w, 'b-done-pending-step', 'done', { stepStatus: 'pending' });
     seedBuild(w, 'b-archived-waiting-step', 'closed', {
@@ -128,7 +128,14 @@ describe('a Runner learns which of its workspaces belong to ended or archived ta
     ]);
 
     expect(answer.sort()).toEqual(
-      ['b-archived-review', 'b-archived-todo', 'b-closed', 'b-done', 'b-stopped'].sort(),
+      [
+        'b-archived-review',
+        'b-archived-todo',
+        'b-closed',
+        'b-done',
+        'b-review',
+        'b-stopped',
+      ].sort(),
     );
   });
 

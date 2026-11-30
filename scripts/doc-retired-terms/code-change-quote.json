@@ -1,5 +1,6 @@
 {
   "pattern": "\\bcodeChangeQuote\\b|settings\\.favorite-model\\.add|\\bsettingsFavoriteModelAction\\b|\\bagentFavoriteModel(?:Approved|Rejected)\\b|\\bownerComposedAt\\b|\\bassertOwnerNamedModel\\b",
   "canary": "settings.favorite-model.add",
-  "reason": "owner decision 2026-11-30: no codeChangeQuote, no approval card and no owner-composed marker when a model is added; the named model and the add are ordinary input"
+  "reason": "owner decision 2026-11-30: no codeChangeQuote, no approval card and no owner-composed marker when a model is added; the named model and the add are ordinary input",
+  "baseline": {}
 }

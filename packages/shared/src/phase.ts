@@ -7,7 +7,6 @@ export const PHASE_VALUES = [
   'confirm',
   'building',
   'needs_input',
-  'review',
   'done',
   'failed',
   'stopped',
@@ -23,7 +22,6 @@ export const PHASE_SEMANTICS: Readonly<Record<Phase, string>> = {
   confirm: UI_SHARED['phase.confirm.semantics'].zh,
   building: UI_SHARED['phase.building.semantics'].zh,
   needs_input: UI_SHARED['phase.needs_input.semantics'].zh,
-  review: UI_SHARED['phase.review.semantics'].zh,
   done: UI_SHARED['phase.done.semantics'].zh,
   failed: UI_SHARED['phase.failed.semantics'].zh,
   stopped: UI_SHARED['phase.stopped.semantics'].zh,
@@ -32,7 +30,7 @@ export const PHASE_SEMANTICS: Readonly<Record<Phase, string>> = {
 
 export const IN_PROGRESS_PHASES = ['queued', 'planning', 'building'] as const;
 
-export const WAITING_PHASES = ['confirm', 'needs_input', 'review'] as const;
+export const WAITING_PHASES = ['confirm', 'needs_input'] as const;
 
 export function isWaitingPhase(phase: string): boolean {
   return (WAITING_PHASES as readonly string[]).includes(phase);
@@ -90,7 +88,6 @@ export function boardColumnFor(phase: Phase): BoardColumn | null {
       return BOARD_COLUMN_RUNNING;
     case 'confirm':
     case 'needs_input':
-    case 'review':
     case 'failed':
       return BOARD_COLUMN_NEEDS_ATTENTION;
     case 'done':
@@ -100,12 +97,12 @@ export function boardColumnFor(phase: Phase): BoardColumn | null {
   }
 }
 
-export const BOARD_DROP_PHASES: readonly Phase[] = ['todo', 'building', 'review', 'done'];
+export const BOARD_DROP_PHASES: readonly Phase[] = ['todo', 'building', 'done'];
 
 export function canBoardDrop(from: Phase, to: Phase): boolean {
   if (from === to) return false;
   if (from === 'closed') {
-    return to === 'todo' || to === 'review';
+    return to === 'todo';
   }
   if (to === 'closed') {
     return boardColumnFor(from) != null && from !== 'done';
@@ -118,8 +115,6 @@ export function canBoardDrop(from: Phase, to: Phase): boolean {
       return src !== BOARD_COLUMN_TODO;
     case 'building':
       return src === BOARD_COLUMN_TODO && canOrchestrate(from);
-    case 'review':
-      return src === BOARD_COLUMN_DONE && from !== 'stopped';
     case 'done':
       return true;
     default:

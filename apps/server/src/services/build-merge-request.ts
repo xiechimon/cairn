@@ -101,7 +101,7 @@ export async function requestMerge(
   if (isInfoOutput(todoRow.output)) throw new HttpError(409, INFO_CARD_MERGE_REFUSAL);
   if (todoRow.latestBuildId !== buildId)
     throw new HttpError(409, 'Only the current delivery can be merged');
-  if (!['done', 'review', 'failed'].includes(todoRow.phase))
+  if (!['done', 'failed'].includes(todoRow.phase))
     throw new HttpError(409, 'Finish the task before requesting a merge');
   assertDeliveredBuild(deps, row);
   assertNoMergeStepInFlight(deps, buildId);
@@ -167,7 +167,7 @@ export async function requestMerge(
   if (
     current?.latestBuildId !== buildId ||
     current.archivedAt !== null ||
-    !['done', 'review', 'failed'].includes(current.phase) ||
+    !['done', 'failed'].includes(current.phase) ||
     current.projectId !== todoRow.projectId
   )
     throw new HttpError(409, 'The delivery changed while preparing the merge');

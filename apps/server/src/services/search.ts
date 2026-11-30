@@ -41,7 +41,6 @@ export function containsLike(column: AnySQLiteColumn, pattern: string) {
 const IS_CONDITIONS: Record<SearchIsState, SQL> = {
   failed: sql`${todo.phase} = 'failed'`,
   waiting: inArray(todo.phase, [...WAITING_PHASES]),
-  review: sql`${todo.phase} = 'review'`,
   running: sql`${todo.phase} IN ('queued', 'planning', 'building')`,
   done: sql`${todo.phase} IN ('done', 'closed')`,
 };

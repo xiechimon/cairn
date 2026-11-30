@@ -616,7 +616,7 @@ describe('retired writeback: local transitions never reach GitHub', () => {
     const projectId = insertLocalProject(s);
     s.db
       .update(projectTable)
-      .set({ localPath: '/repo', autonomy: { localChecks: [] } })
+      .set({ localPath: '/repo' })
       .where(eq(projectTable.id, projectId))
       .run();
     seedSessionRoute(s, {

@@ -228,7 +228,7 @@ describe('/api/mcp tool execution = key owner identity (02 section 7.2)', () => 
         teamId: 'team-b',
         projectId: 'proj-b',
         title: 'tb',
-        phase: 'review',
+        phase: 'done',
         phaseAt: now,
         seqNum: 1,
       })

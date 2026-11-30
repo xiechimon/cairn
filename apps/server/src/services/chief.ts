@@ -2110,11 +2110,11 @@ export function triggerChiefWakes(
   to: Phase,
   options: { silentSettleThreadId?: string } = {},
 ): void {
-  if (to !== 'review' && to !== 'done' && to !== 'failed') return;
+  if (to !== 'done' && to !== 'failed') return;
   if (to === 'failed' && todoRecord.retry?.state === 'scheduled') return;
-  if (to !== 'done') {
+  if (to === 'failed') {
     postThreadReport(deps, todoRecord, to);
-    if (to === 'failed') removeChiefWatches(deps, todoRecord.teamId, [todoRecord.id]);
+    removeChiefWatches(deps, todoRecord.teamId, [todoRecord.id]);
     return;
   }
   if (
@@ -2184,35 +2184,6 @@ function ownershipWakeThread(deps: ChiefDeps, todoRecord: TodoRecord): string {
   return coordinatorThreadRow(deps, ensureChief(deps, todoRecord.teamId)).id;
 }
 
-function reportRefOfTodo(deps: ChiefDeps, record: TodoRecord): ReportRef | 'origin-gone' | null {
-  if (!isInfoOutput(record.output) || record.phase !== 'review' || record.latestBuildId === null)
-    return null;
-  const attachmentId = deps.db
-    .select({ id: build.reportAttachmentId })
-    .from(build)
-    .where(eq(build.id, record.latestBuildId))
-    .get()?.id;
-  if (!attachmentId) return null;
-  const watched = deps.db
-    .select()
-    .from(chief)
-    .where(eq(chief.teamId, record.teamId))
-    .all()
-    .flatMap((chiefRow) => chiefRow.watches.filter((w) => w.todoId === record.id))
-    .map((w) => w.threadId);
-  const asker = researchAsker(record);
-  const asked = asker === null || watched.includes(asker) ? watched : [...watched, asker];
-  const origin = asked.find((id) => isLiveThread(deps, id));
-  if (origin === undefined && asked.length > 0) return 'origin-gone';
-  return {
-    todoId: record.id,
-    buildId: record.latestBuildId,
-    attachmentId,
-    threadId: origin ?? coordinatorThreadRow(deps, ensureChief(deps, record.teamId)).id,
-    originThreadId: origin ?? null,
-  };
-}
-
 const WAKE_QUESTION_TEXT_MAX = 300;
 
 function wakeQuestionText(text: string): string {
@@ -2236,16 +2207,10 @@ function questionLines(db: Db, buildId: string): string {
 export function enqueueOwnershipWake(
   deps: ChiefDeps,
   row: { id: string },
-  reason: 'question' | 'failed' | 'review' | 'blocked',
+  reason: 'question' | 'failed' | 'blocked',
 ): string | null {
   const record = getTodo(deps, row.id);
   if (record === null) return null;
-  if (reason === 'review') {
-    const report = reportRefOfTodo(deps, record);
-    if (report === 'origin-gone') return null;
-    const threadId = report?.threadId ?? ownershipWakeThread(deps, record);
-    return enqueueGateWake(deps, threadId, record, false, newRecordId(), report);
-  }
   const threadId = ownershipWakeThread(deps, record);
   if (reason === 'blocked') {
     const blocker = deadEndBlocker(deps.db, { blockedBy: record.blockedBy ?? null });
@@ -2337,7 +2302,7 @@ function enqueueGateWake(
 
 export function recoverGateWake(deps: ChiefDeps, failedStep: typeof step.$inferSelect): void {
   if (parseChiefTrigger(failedStep.prompt) !== 'gate') return;
-  const match = /\nGate todo=(\S+) build=(\S*) phase=(confirm|review) attempt=(0|1)$/.exec(
+  const match = /\nGate todo=(\S+) build=(\S*) phase=(confirm) attempt=(0|1)$/.exec(
     failedStep.prompt ?? '',
   );
   if (!match?.[1] || match[2] === undefined) return;
@@ -2404,12 +2369,6 @@ function wakeFactText(
 ): string {
   switch (kind) {
     case 'gate': {
-      if (todo.phase === 'review') {
-        const deliverable = isInfoOutput(todo.output)
-          ? '研究报告'
-          : '工作分支上的改动（没有可合并的 PR）';
-        return `任务 ${ref} 已交付${deliverable}，验收归你，不归用户：读完后三选一——满意就用 complete_todos 收下；需要补充或返工就用 message_thread 让它继续；不再需要就用 archive_todos 归档。只有需要用户决定的事才用 ask_user。`;
-      }
       return `任务 ${ref} 停驻在 ${todo.phase} 关口，等人处理。不要自己放行：需要用户知道或决定时，用 notify_user 或 ask_user 说明，否则直接结束本轮。`;
     }
     case 'report':

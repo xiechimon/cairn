@@ -31,7 +31,6 @@ const SHELL_ENV = /(?<![\w$])(CAIRN_[A-Z0-9_]+)\b/g;
 const PROMPT_FILES = [
   'apps/server/src/services/action-proposals.ts',
   'apps/server/src/services/chief.ts',
-  'apps/server/src/services/ci-fix-prompts.ts',
   'apps/server/src/services/im/core.ts',
   'apps/server/src/services/mail.ts',
   'apps/server/src/services/memory-edit.ts',

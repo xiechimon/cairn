@@ -5,7 +5,7 @@ import { todo } from './helpers.js';
 
 const TEAM = 'team-1';
 const doc = todoRecordSchema.parse({
-  ...todo(7, 'review'),
+  ...todo(7, 'done'),
   teamId: TEAM,
   projectId: 'project-a',
   title: 'Review the final release',
@@ -70,7 +70,7 @@ test.each([
   ['new task cannot have an earlier title', { ...todoEvent, doc: { ...doc, v: 1 } }, ['search', 'unrelated'], undefined, 'ignore'],
   ['renamed out of the result', todoEvent, ['search', 'old title'], { todos: [{ id: doc.id }] }, 'cancel'],
   ['prior title matches', { ...todoEvent, previous: { ...doc, title: 'old title' } }, ['search', 'old title'], undefined, 'cancel'],
-  ['status and title match', todoEvent, ['search', 'is:review RELEASE'], undefined, 'cancel'],
+  ['status and title match', todoEvent, ['search', 'is:done RELEASE'], undefined, 'cancel'],
   ['status and title exclude', { ...todoEvent, previous: doc }, ['search', 'is:running release'], undefined, 'ignore'],
   ['known title excludes build owner', buildEvent, ['search', 'pr:any unrelated'], undefined, 'ignore'],
   ['invalid positive filter', todoEvent, ['search', 'pr:none'], undefined, 'ignore'],

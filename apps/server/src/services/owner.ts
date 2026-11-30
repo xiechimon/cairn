@@ -1,7 +1,6 @@
 import {
   ASK_USER_QUESTION_KIND,
   isEndedPhase,
-  isInfoOutput,
   type NeedsYouReason,
   type TodoOwner,
   type TodoSection,
@@ -41,7 +40,7 @@ import { reportProvenance, turnProvenance } from './turn-provenance.js';
 type TodoRow = typeof todo.$inferSelect;
 type StepRow = typeof step.$inferSelect;
 
-export type CoordinatorReason = 'question' | 'failed' | 'review' | 'blocked';
+export type CoordinatorReason = 'question' | 'failed' | 'blocked';
 
 export type Ownership =
   | { owner: 'owner'; reason: Exclude<NeedsYouReason, 'handoff'>; workKey: string }
@@ -69,7 +68,7 @@ const PENDING_QUESTION: SQL = sql`json_extract(${message.content}, '$.kind') = $
 export const OWNED_CANDIDATE: SQL = and(
   isNull(todo.archivedAt),
   or(
-    inArray(todo.phase, ['confirm', 'needs_input', 'review', 'failed']),
+    inArray(todo.phase, ['confirm', 'needs_input', 'failed']),
     sql`exists (select 1 from ${message} where ${message.conversationId} = ${todo.latestBuildId} and ${PENDING_QUESTION})`,
     sql`exists (select 1 from ${step} where ${step.buildId} = ${todo.latestBuildId} and ${step.holdReason} = ${BLOCKED_BY_HOLD})`,
   ),
@@ -87,11 +86,6 @@ function pendingQuestionIds(db: Db, buildId: string): string[] {
 
 function phaseWork(row: TodoRow): string {
   return `${row.latestBuildId ?? ''}:${row.phaseAt}`;
-}
-
-function reviewOwnership(row: TodoRow): Ownership {
-  const workKey = `review:${phaseWork(row)}`;
-  return { owner: isInfoOutput(row.output) ? 'coordinator' : 'owner', reason: 'review', workKey };
 }
 
 function failedOwnership(db: Db, row: TodoRow): Ownership | null {
@@ -129,7 +123,6 @@ const OWNERSHIP_WAKE_TRIGGERS: Record<CoordinatorReason, string> = {
   question: 'wake',
   blocked: 'wake',
   failed: 'failed',
-  review: 'gate',
 };
 
 function liveOwnershipWakes(db: Db, todoId: string): StepRow[] {
@@ -195,7 +188,6 @@ function workOwnership(db: Db, row: TodoRow): Ownership | null {
   if (row.phase === 'confirm') {
     return { owner: 'owner', reason: 'confirm', workKey: `confirm:${phaseWork(row)}` };
   }
-  if (row.phase === 'review') return reviewOwnership(row);
   if (row.phase === 'failed') return failedOwnership(db, row);
   return null;
 }
@@ -217,17 +209,10 @@ export function sectionOf(
   }
   if (row.archivedAt !== null) return null;
   if (ownership?.owner === 'owner') {
-    const reason = ownership.reason === 'handoff' ? ownership.from : ownership.reason;
-    return reason === 'review' ? 'ready_for_review' : 'needs_input';
+    return 'needs_input';
   }
   if (ownership === null && waitsOnBlockers) return 'up_next';
   return row.phase === 'todo' ? 'up_next' : 'working';
-}
-
-export function coordinatorAcceptsReview(ownership: Ownership | null): boolean {
-  if (ownership === null) return false;
-  if (ownership.reason === 'handoff') return ownership.from === 'review';
-  return ownership.owner === 'coordinator' && ownership.reason === 'review';
 }
 
 function notifyOwner(deps: OwnerDeps, row: TodoRow, reason: NeedsYouReason): void {

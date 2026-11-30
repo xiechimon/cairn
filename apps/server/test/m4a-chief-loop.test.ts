@@ -239,7 +239,7 @@ describe('M4a Chief machine protocol full loop (02 section 4.3/5.4 + r5 sections
 
     const svc = { db: w.s.db, hub: w.s.hub, machineHub: w.s.machineHub, user: w.s.user };
     setTodoPhase(svc, created.id, 'building');
-    setTodoPhase(svc, created.id, 'review');
+    setTodoPhase(svc, created.id, 'done');
     const reports = w.s.db
       .select()
       .from(chiefMessage)

@@ -22,8 +22,8 @@ describe('sectionOf first-match table', () => {
   const cases: {
     phase: Phase;
     owner: TodoOwner;
-    reason?: 'question' | 'confirm' | 'review' | 'failed' | 'handoff';
-    from?: 'question' | 'failed' | 'review' | 'blocked';
+    reason?: 'question' | 'confirm' | 'failed' | 'handoff';
+    from?: 'question' | 'failed' | 'blocked';
     section: string;
   }[] = [
     { phase: 'todo', owner: null, section: 'up_next' },
@@ -32,19 +32,10 @@ describe('sectionOf first-match table', () => {
     { phase: 'building', owner: null, section: 'working' },
     { phase: 'needs_input', owner: 'coordinator', reason: 'question', section: 'working' },
     { phase: 'failed', owner: 'coordinator', reason: 'failed', section: 'working' },
-    { phase: 'review', owner: 'coordinator', reason: 'review', section: 'working' },
-    { phase: 'review', owner: null, section: 'working' },
+    { phase: 'done', owner: null, section: 'working' },
     { phase: 'confirm', owner: 'owner', reason: 'confirm', section: 'needs_input' },
     { phase: 'building', owner: 'owner', reason: 'question', section: 'needs_input' },
     { phase: 'todo', owner: 'owner', reason: 'question', section: 'needs_input' },
-    { phase: 'review', owner: 'owner', reason: 'review', section: 'ready_for_review' },
-    {
-      phase: 'review',
-      owner: 'owner',
-      reason: 'handoff',
-      from: 'review',
-      section: 'ready_for_review',
-    },
     {
       phase: 'needs_input',
       owner: 'owner',
@@ -121,10 +112,7 @@ test('every todo read derives section from current ownership, without reconcilia
     .get()?.lastNotifiedOwner;
   const publish = vi.spyOn(s.hub, 'publishNotification');
   expect(getTodo(s.svc, record.id)).toMatchObject({ owner: null, section: 'up_next' });
-  for (const [phase, section] of [
-    ['confirm', 'needs_input'],
-    ['review', 'ready_for_review'],
-  ] as const) {
+  for (const [phase, section] of [['confirm', 'needs_input']] as const) {
     s.db.update(todo).set({ phase }).where(eq(todo.id, record.id)).run();
     expect(getTodo(s.svc, record.id)).toMatchObject({ owner: 'owner', section });
     const response = await req(s.app, 'GET', `/api/todos/${record.id}`);

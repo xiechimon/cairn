@@ -97,7 +97,7 @@ function makeWorld(opts: WorldOpts = {}): World {
       projectId,
       title: 'merge through the API',
       spec: 'do it',
-      phase: opts.phase ?? 'review',
+      phase: opts.phase ?? 'done',
       phaseAt: base,
       seqNum: 1,
       hasChanges: true,
@@ -200,7 +200,7 @@ const PLAIN_BODY = 'Merged by cairn.';
 
 const MERGED_ROW = `PR #201 已由 cairn 经 GitHub 合并（squash，合并提交 ${MERGE_SHA.slice(0, 7)}）`;
 
-function expectUntouched(w: World, phase: Phase = 'review'): void {
+function expectUntouched(w: World, phase: Phase = 'done'): void {
   expect(w.systemRows()).toEqual([]);
   expect(w.userRows()).toEqual([]);
   expect(w.steps().filter((r) => r.kind === 'merge')).toEqual([]);
@@ -252,7 +252,7 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
     });
     await requestMerge(w.deps, w.buildId);
     expect(w.fake.puts()).toEqual([]);
-    expect(w.phase()).toBe('review');
+    expect(w.phase()).toBe('done');
   });
 
   test.each([
@@ -428,7 +428,7 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
     });
     expect(put.headers['content-type']).toBe('application/json');
     expect(w.userRows()).toEqual([{ content: MERGE_ANNOUNCEMENT, actor: 'Xmon' }]);
-    expect(w.systemRows()).toEqual([MERGED_ROW, DONE_ROW]);
+    expect(w.systemRows()).toEqual([MERGED_ROW]);
     expect(w.phase()).toBe('done');
     expect(w.steps().find((r) => r.kind === 'verify')?.status).toBe('stopped');
     expect(w.steps().filter((r) => r.kind === 'merge')).toEqual([]);
@@ -549,7 +549,7 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
       expect(w.fake.requests).toEqual([]);
       expect(w.systemRows()).toEqual([]);
       expect(w.userRows()).toEqual([]);
-      expect(w.phase()).toBe('review');
+      expect(w.phase()).toBe('done');
     },
   );
 
@@ -589,7 +589,7 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
     },
   );
 
-  test('[2b-D37] failed card whose PR is already merged on GitHub → restored to review with one row, 202, no PUT; the next sweep finishes it', async () => {
+  test('[2b-D37] failed card whose PR is already merged on GitHub → done with one row, 202, no PUT', async () => {
     const w = makeWorld({
       phase: 'failed',
       pull: { state: 'closed', merged: true, mergedBy: 'octo' },
@@ -599,13 +599,10 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
       alreadyMerged: true,
     });
     expect(w.fake.puts()).toEqual([]);
-    expect(w.phase()).toBe('review');
+    expect(w.phase()).toBe('done');
     expect(w.userRows()).toEqual([]);
     expect(w.systemRows()).toHaveLength(1);
     expect(w.systemRows()[0]).toContain('PR #201 已在 GitHub 合并');
-    await w.sweep();
-    expect(w.phase()).toBe('done');
-    expect(w.systemRows().filter((c) => c === DONE_ROW)).toHaveLength(1);
   });
 
   test.each([
@@ -680,17 +677,13 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
     expectUntouched(w);
   });
 
-  test('[2b-D6] the PR is already merged → 409 saying the reconcile finishes it; no PUT; the next sweep does', async () => {
+  test('[2b-D6] the PR is already merged → 409 saying it is already merged; no PUT', async () => {
     const w = makeWorld({ pull: { state: 'closed', merged: true, mergedBy: 'octo' } });
     const err = await refusal(requestMerge(w.deps, w.buildId));
     expect(err.status).toBe(409);
     expect(err.message).toContain('已在 GitHub 合并');
-    expect(err.message).toContain('没有再发起合并');
     expect(w.fake.puts()).toEqual([]);
     expectUntouched(w);
-    await w.sweep();
-    expect(w.phase()).toBe('done');
-    expect(w.systemRows().filter((c) => c === DONE_ROW)).toHaveLength(1);
   });
 
   test('[2b-D7] the PR is closed and not merged → 409; no PUT', async () => {
@@ -879,7 +872,7 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
       expect(w.systemRows()).toHaveLength(1);
       expect(w.systemRows()[0]).toContain('PR #201');
       expect(w.systemRows()[0]).toContain('没有明确答复');
-      expect(w.phase()).toBe('review');
+      expect(w.phase()).toBe('done');
       expect(w.steps().filter((r) => r.kind === 'merge')).toEqual([]);
     },
   );
@@ -968,40 +961,6 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
     expectUntouched(w, 'failed');
   });
 
-  test('[2b-D13b] after no clear answer, a sweep that reads the PR merged finishes the card once', async () => {
-    const w = makeWorld();
-    w.fake.mergeAnswer = 'timeout';
-    await requestMerge(w.deps, w.buildId);
-    const pull = w.fake.pulls[201] as PullFake;
-    pull.state = 'closed';
-    pull.merged = true;
-    pull.mergedBy = 'octo';
-    await w.sweep();
-    expect(w.phase()).toBe('done');
-    expect(w.systemRows().filter((c) => c === DONE_ROW)).toHaveLength(1);
-    expect(w.systemRows().filter((c) => c.startsWith('PR #201 已在 GitHub 合并'))).toHaveLength(1);
-    await w.sweep();
-    expect(w.systemRows().filter((c) => c === DONE_ROW)).toHaveLength(1);
-  });
-
-  test('[2b-D13c] after no clear answer, a sweep that reads the PR open changes nothing', async () => {
-    const w = makeWorld();
-    w.fake.mergeAnswer = { status: 502, raw: '' };
-    await requestMerge(w.deps, w.buildId);
-    expect(w.fake.puts()).toHaveLength(1);
-    const before = w.systemRows();
-    expect(before).toHaveLength(1);
-    expect(before[0]).toContain('没有明确答复');
-    const sent = w.fake.requests.length;
-    await w.sweep();
-    expect(w.fake.requests.slice(sent).map((r) => `${r.method} ${r.url}`)).toContain(
-      'GET https://api.github.com/repos/octo/demo/pulls/201',
-    );
-    expect(w.phase()).toBe('review');
-    expect(w.systemRows()).toEqual(before);
-    expect(w.steps().filter((r) => r.kind === 'merge')).toEqual([]);
-  });
-
   test('[2b-D15] two presses at once → one GET, one PUT; the other press gets 409', async () => {
     const w = makeWorld();
     w.fake.onGet = () => new Promise((r) => setTimeout(r, 20));
@@ -1015,7 +974,6 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
     expect((rejected.reason as HttpError).status).toBe(409);
     expect(w.fake.gets()).toHaveLength(1);
     expect(w.fake.puts()).toHaveLength(1);
-    expect(w.systemRows().filter((c) => c === DONE_ROW)).toHaveLength(1);
   });
 
   test('[2b-D16] the reconcile sweeps while the PUT is in flight and the PR reads merged → it neither reads nor writes', async () => {
@@ -1033,7 +991,7 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
     };
     await requestMerge(w.deps, w.buildId);
     expect(swept).toEqual([]);
-    expect(w.systemRows()).toEqual([MERGED_ROW, DONE_ROW]);
+    expect(w.systemRows()).toEqual([MERGED_ROW]);
     expect(w.phase()).toBe('done');
   });
 
@@ -1056,9 +1014,7 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
     w.fake.onGet = () => {
       w.s.db.update(todoTable).set({ phase: 'closed' }).where(eq(todoTable.id, w.todoId)).run();
     };
-    await expect(requestMerge(w.deps, w.buildId)).rejects.toThrow(
-      'illegal phase transition: closed -> done',
-    );
+    await expect(requestMerge(w.deps, w.buildId)).rejects.toThrow('读取 PR 期间任务相位已变为');
     expect(w.fake.puts()).toEqual([]);
     expectUntouched(w, 'closed');
   });
@@ -1074,11 +1030,11 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
     expect(w.phase()).toBe('closed');
   });
 
-  test('[2b-D18a] failed card that can be restored, GitHub merges → restored, then done', async () => {
+  test('[2b-D18a] failed card that can be restored, GitHub merges → done', async () => {
     const w = makeWorld({ phase: 'failed' });
     expect(await requestMerge(w.deps, w.buildId)).toMatchObject({ state: 'merged' });
     expect(w.phase()).toBe('done');
-    expect(w.systemRows()).toEqual([MERGED_ROW, DONE_ROW]);
+    expect(w.systemRows()).toEqual([MERGED_ROW]);
   });
 
   test('[2b-D18b] failed card that can be restored, GitHub refuses → stays failed, no row', async () => {
@@ -1095,7 +1051,7 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
     expect(await requestMerge(w.deps, w.buildId)).toMatchObject({
       state: 'unconfirmed',
     });
-    expect(w.phase()).toBe('review');
+    expect(w.phase()).toBe('done');
     expect(w.systemRows()).toHaveLength(1);
     expect(w.systemRows()[0]).toContain('没有明确答复');
   });
@@ -1158,10 +1114,10 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
       .find((r) => r.kind === 'merge');
     completeStep(w.deps, mergeStep?.id as string);
     expect(w.phase()).toBe('done');
-    expect(w.systemRows()).toEqual([DONE_ROW]);
+    expect(w.systemRows()).toEqual([]);
   });
 
-  test('[2b-D25] a merge step completes on a GitHub build with a PR → stays in review, one row naming the PR; a later GitHub merge is finished by the reconcile', async () => {
+  test('[2b-D25] a merge step completes on a GitHub build with a PR → done, one row naming the PR', async () => {
     const w = makeWorld();
     const mergeStepId = `step-merge-old-${w.buildId}`;
     w.s.db
@@ -1175,17 +1131,8 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
       })
       .run();
     completeStep(w.deps, mergeStepId);
-    expect(w.phase()).toBe('review');
-    expect(w.systemRows()).toHaveLength(1);
-    expect(w.systemRows()[0]).toContain('PR #201');
-    expect(w.systemRows()).not.toContain(DONE_ROW);
-    const pull = w.fake.pulls[201] as PullFake;
-    pull.state = 'closed';
-    pull.merged = true;
-    pull.mergedBy = 'octo';
-    await w.sweep();
     expect(w.phase()).toBe('done');
-    expect(w.systemRows().filter((c) => c === DONE_ROW)).toHaveLength(1);
+    expect(w.systemRows()).toEqual([]);
   });
 
   test('[2b-D34] a merge step completes while the card cannot reach done (planning) → illegal phase transition, no row', () => {
@@ -1208,7 +1155,7 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
     expect(w.phase()).toBe('planning');
   });
 
-  test('[2b-D35] a leftover merge step pushes a merge of the default branch after the PR merged on GitHub → that commit is not the build’s last pushed work; the sweep finishes the card', async () => {
+  test('[2b-D35] a leftover merge step pushes a merge of the default branch after the PR merged on GitHub → that commit is not the build’s last pushed work', async () => {
     const w = makeWorld({ pull: { state: 'closed', merged: true, mergedBy: 'octo' } });
     w.fake.compareStatus = 'behind';
     const mergeStepId = `step-merge-left-${w.buildId}`;
@@ -1225,10 +1172,7 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
       })
       .run();
     completeStep(w.deps, mergeStepId);
-    expect(w.phase()).toBe('review');
-    await w.sweep();
     expect(w.phase()).toBe('done');
-    expect(w.systemRows().filter((c) => c === DONE_ROW)).toHaveLength(1);
   });
 
   test('[2b-D36] a merge step pushed its merge of the default branch to the open PR → the API merge binds sha to that commit', async () => {
@@ -1299,7 +1243,7 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
         w.s.db.update(todoTable).set({ phase }).where(eq(todoTable.id, w.todoId)).run();
       };
       await expect(requestMerge(w.deps, w.buildId)).rejects.toThrow(
-        `illegal phase transition: ${phase} -> done`,
+        /读取 PR 期间任务相位已变为|illegal phase transition/,
       );
       expect(w.fake.puts()).toEqual([]);
       expect(w.systemRows()).toEqual([]);
@@ -1357,4 +1301,197 @@ describe('#1403 segment 2b: the server merges the PR through the GitHub API', ()
     expect(body.error).toContain('Pull Request is not mergeable');
     expectUntouched(no);
   });
+});
+
+test('#1405 an open poll cannot release the tenth slot after an unknown merge', async () => {
+  const w = makeWorld();
+  for (let n = 0; n < 9; n++)
+    w.s.db
+      .insert(messageTable)
+      .values({
+        id: `landed-${n}`,
+        conversationId: w.buildId,
+        role: 'system',
+        content: `PR #${n} 已由 cairn 经 GitHub 合并`,
+        createdAt: Date.now(),
+      })
+      .run();
+  w.fake.mergeAnswer = 'timeout';
+  await requestMerge(w.deps, w.buildId);
+  expect((await refusal(requestMerge(w.deps, w.buildId))).status).toBe(409);
+  await createCiPoller(w.deps, { githubFetch: w.fake.fetch }).sweep();
+  expect((await refusal(requestMerge(w.deps, w.buildId))).status).toBe(409);
+  expect(w.fake.puts()).toHaveLength(1);
+});
+
+test('#1405 reconcile keeps the reservation while a merge response is still in flight', async () => {
+  const w = makeWorld();
+  let reservedDuringPut = false;
+  w.fake.onPut = async () => {
+    await createCiPoller(w.deps, { githubFetch: w.fake.fetch }).sweep();
+    reservedDuringPut = w.s.db
+      .select()
+      .from(messageTable)
+      .all()
+      .some((row) => row.id === `autonomous-merge-${w.buildId}`);
+  };
+  await requestMerge(w.deps, w.buildId);
+  expect(reservedDuringPut).toBe(true);
+});
+
+test('an in-flight explicit merge does not block a different delivery behind the retired cap', async () => {
+  const w = makeWorld();
+  const original = w.s.db.select().from(todoTable).where(eq(todoTable.id, w.todoId)).get();
+  if (!original) throw new Error('missing todo');
+  w.s.db
+    .insert(todoTable)
+    .values({ ...original, id: 'racer-todo', seqNum: 2, latestBuildId: 'racer-build' })
+    .run();
+  w.s.db
+    .insert(buildTable)
+    .values({
+      id: 'racer-build',
+      todoId: 'racer-todo',
+      withPlan: false,
+      triggerSource: 'user',
+      createdAt: Date.now(),
+      prNumber: 202,
+    })
+    .run();
+  w.s.db
+    .insert(stepTable)
+    .values({
+      id: 'racer-step',
+      buildId: 'racer-build',
+      kind: 'build',
+      status: 'done',
+      checkpointCommit: CP,
+      createdAt: Date.now(),
+    })
+    .run();
+  w.fake.pulls[202] = { state: 'open', merged: false, headRef: conversationBranch('racer-build') };
+  for (let n = 0; n < 9; n++) {
+    w.s.db
+      .insert(buildTable)
+      .values({
+        id: `landed-build-${n}`,
+        todoId: w.todoId,
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: Date.now(),
+      })
+      .run();
+    w.s.db
+      .insert(messageTable)
+      .values({
+        id: `landed-${n}`,
+        conversationId: `landed-build-${n}`,
+        role: 'system',
+        content: `PR #${n} 已由 cairn 经 GitHub 合并`,
+        createdAt: Date.now(),
+      })
+      .run();
+  }
+  let releasePut = () => {};
+  const held = new Promise<void>((resolve) => {
+    releasePut = resolve;
+  });
+  let enteredPut = () => {};
+  const entered = new Promise<void>((resolve) => {
+    enteredPut = resolve;
+  });
+  let merging: Promise<unknown> | undefined;
+  w.fake.onPut = async () => {
+    if (w.fake.puts().length === 1) {
+      enteredPut();
+      await held;
+    }
+  };
+  w.fake.onGet = async () => {
+    w.fake.onGet = null;
+    merging = requestMerge(w.deps, w.buildId);
+    await entered;
+  };
+  try {
+    await w.sweep();
+    const outcome = await Promise.allSettled([requestMerge(w.deps, 'racer-build')]);
+    expect(outcome[0]).toMatchObject({ status: 'fulfilled' });
+    expect(w.fake.puts()).toHaveLength(2);
+  } finally {
+    releasePut();
+    await merging;
+  }
+  expect(w.phase()).toBe('done');
+  expect(w.fake.puts()).toHaveLength(2);
+});
+
+test.each(['open', 'network', 'malformed'] as const)(
+  'retired GitHub autonomy marker %s is not a prerequisite for an explicit merge',
+  async (mode) => {
+    const w = makeWorld();
+    w.fake.markerAnswer =
+      mode === 'open'
+        ? { status: 200, body: [{ number: 7 }] }
+        : mode === 'network'
+          ? 'network'
+          : { status: 200, body: {} };
+    await requestMerge(w.deps, w.buildId);
+    expect(w.fake.puts()).toHaveLength(1);
+    expect(w.phase()).toBe('done');
+  },
+);
+
+test('a retired GitHub marker is never read when merging explicitly', async () => {
+  const w = makeWorld();
+  w.fake.markerAnswer = { status: 200, body: [{ number: 7 }] };
+  let read = false;
+  w.fake.onMarker = () => {
+    read = true;
+  };
+  expect(await requestMerge(w.deps, w.buildId)).toMatchObject({ state: 'merged' });
+  expect(read).toBe(false);
+  expect(w.fake.puts()).toHaveLength(1);
+  expect(w.phase()).toBe('done');
+});
+
+test('a completed card archived during the PR read cannot merge', async () => {
+  const w = makeWorld({ phase: 'done' });
+  w.fake.onGet = () => {
+    w.s.db.update(todoTable).set({ archivedAt: 1 }).where(eq(todoTable.id, w.todoId)).run();
+  };
+  await expect(requestMerge(w.deps, w.buildId)).rejects.toThrow('Unarchive to continue');
+  expect(w.fake.puts()).toHaveLength(0);
+});
+
+test.each(['repository', 'base', 'checkpoint'] as const)(
+  'a completed delivery cannot merge when its %s changes during GitHub reads',
+  async (changed) => {
+    const w = makeWorld({ phase: 'done' });
+    w.fake.onGet = () => {
+      if (changed === 'repository')
+        w.s.db.update(projectTable).set({ githubRepo: 'octo/other' }).run();
+      if (changed === 'base') w.s.db.update(projectTable).set({ baseBranch: 'main' }).run();
+      if (changed === 'checkpoint')
+        w.s.db
+          .update(stepTable)
+          .set({ checkpointCommit: 'a'.repeat(40) })
+          .run();
+    };
+    await expect(requestMerge(w.deps, w.buildId)).rejects.toThrow();
+    expect(w.fake.puts()).toHaveLength(0);
+    expect(w.phase()).toBe('done');
+  },
+);
+
+test('human merge click keeps UserToken when App is available', async () => {
+  const w = makeWorld();
+  try {
+    const result = await req(w.s.app, 'POST', `/api/builds/${w.buildId}/merge`, {});
+    expect(result.status).toBe(202);
+    const merges = w.fake.requests.filter((call) => call.method === 'PUT');
+    expect(merges).toHaveLength(1);
+    expect(merges.every((call) => call.headers.authorization === `Bearer ${TOKEN}`)).toBe(true);
+  } finally {
+    vi.restoreAllMocks();
+  }
 });

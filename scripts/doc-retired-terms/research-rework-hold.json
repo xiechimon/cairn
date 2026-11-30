@@ -1,0 +1,6 @@
+{
+  "pattern": "\\b(?:research-stuck|research-trigger|research-wait)\\b",
+  "canary": "research-stuck.ts holds the rework with research-wait",
+  "reason": "the held second-rejection research was retired on 2026-11-30; the user rework reaches the task directly",
+  "baseline": {}
+}

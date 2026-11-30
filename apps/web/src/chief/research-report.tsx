@@ -28,7 +28,7 @@ export interface ResearchReport {
 
 export const ReportThreadContext = createContext<{ title: string; final: boolean } | null>(null);
 
-export const isFinalReportPhase = (phase: string) => phase === 'done' || phase === 'review';
+export const isFinalReportPhase = (phase: string) => phase === 'done';
 
 export function openResearchReportInPanel(
   openFile: ((target: { name: string; key: string }) => void) | undefined,

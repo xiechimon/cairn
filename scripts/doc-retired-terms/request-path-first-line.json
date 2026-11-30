@@ -1,5 +1,6 @@
 {
   "pattern": "\\bfirst-feedback\\b|\\bfirstFeedback\\b|\\bchief_ack\\b|我先核对「",
   "canary": "first-feedback.ts writes 我先核对「…」",
-  "reason": "the request-path line parroted the user's message and was retired on 2026-11-29; the first reply is the model's own text"
+  "reason": "the request-path line parroted the user's message and was retired on 2026-11-29; the first reply is the model's own text",
+  "baseline": {}
 }

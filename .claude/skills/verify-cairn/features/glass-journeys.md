@@ -42,26 +42,14 @@ Expected outcome: the header contains `个文件改动` and the seeded path `src
 
 Project commit-history browsing has been retired. Thread review diffs remain available here.
 
-## Request changes
-
-Enter: a quiescent review-phase task (no claimed step). Header `更多`.
-
-Drive: `node .claude/skills/verify-cairn/scripts/vp.mjs drive glass-journeys request-changes`.
-
-Key actions: menu row `请求修改` (`.more-menu-item[data-action="reject"]`). Fill the dialog textbox. Click `请求修改`.
-
-Expected outcome: the chip flips to `规划中` without a reload. `GET /api/todos/:id` phase is `planning`. `latestBuildId` is unchanged.
-
-Detail: [review-reject.md](./review-reject.md).
-
 ## Merge
 
-Enter: a review-phase task whose reported diff names a file. Header `完成` (`.detail-head-action`).
+Enter: a completed task whose reported diff names a file. Header `完成` (`.detail-head-action`).
 
 Drive: `node .claude/skills/verify-cairn/scripts/vp.mjs drive glass-journeys merge`.
 
 Key actions: in the `完成任务` dialog, leave `将改动合并到默认分支` checked. Click `完成`.
 
-Expected outcome: a toast reads `已发起合并`. Phase stays `review` until a machine finishes the merge step. This command does not start a daemon, so the phase not moving is the stack boundary.
+Expected outcome: a toast reads `已发起合并`. The task already shows Done; a machine finishes the merge step. This command does not start a daemon, so the merge step staying pending is the stack boundary.
 
 The checkbox is absent when the reported diff is an empty commit (`substantiveChanges === false`). This journey uses a diff that names a file, so the checkbox is present. A new agent does not hold `合并分支`. Without that tool, `完成` is disabled and the dialog names the missing tool. The seed grants `合并分支` and `推送分支` so the click can land.

@@ -1278,36 +1278,7 @@
         }
       }
     },
-    "review-reject": {
-      "recipe": "features/review-reject.md",
-      "cases": {
-        "blocking-revision": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-review-blocking.mjs",
-          "args": [],
-          "needsArgs": true,
-          "needs": [
-            "stack"
-          ],
-          "status": "stale",
-          "purpose": "AI review with a blocking verdict moves phase back to planning, writes a summary note, and enqueues a new plan step with review facts",
-          "usage": "<todoId> <agentId>; env REVIEW_MACHINE_TOKEN (after setup-review-seed.mjs)",
-          "note": "Needs a todo from setup-review-seed.mjs, which creates its agent with POST /api/teams/:id/agents and no machineId (400 since ADR 0019, createAgentBodySchema). Found by /code-review on #1411; fix the seed first."
-        },
-        "human-reject": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-review-reject.mjs",
-          "args": [],
-          "needsArgs": true,
-          "needs": [
-            "stack"
-          ],
-          "status": "stale",
-          "purpose": "Two human-reject paths from review (more-menu request changes and the composer) send the task back to planning with a feedback transcript row and a template prompt, while plan v1 and the build are kept.",
-          "usage": "<todoId> positional; env REVIEW_MACHINE_TOKEN, VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR; run setup-review-seed.mjs first",
-          "note": "Needs a todo from setup-review-seed.mjs, which creates its agent with POST /api/teams/:id/agents and no machineId (400 since ADR 0019, createAgentBodySchema). Found by /code-review on #1411; fix the seed first."
-        }
-      }
-    },
-    "schedules-dialog": {
+        "schedules-dialog": {
       "recipe": null,
       "cases": {
         "schedule-dialog-and-settings-cards": {

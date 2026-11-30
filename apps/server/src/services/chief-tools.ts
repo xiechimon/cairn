@@ -97,7 +97,6 @@ import { executeMemoryEditTool } from './memory-edit.js';
 import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
 import { notifyChiefMessage } from './notifications.js';
 import type { OAuthClientConfig } from './oauth.js';
-import { coordinatorAcceptsReview, ownershipOf } from './owner.js';
 import { listedProjects } from './personal-space.js';
 import { assertGithubRepoReachable, createProject, ensureResearchProject } from './projects.js';
 import { taskModelCandidates } from './providers.js';
@@ -1521,12 +1520,7 @@ export function transitionTodos(
       skipped.push(id);
       continue;
     }
-    if (
-      to === 'done' &&
-      actor.kind === 'agent' &&
-      isWaitingPhase(owned.phase) &&
-      !coordinatorAcceptsReview(ownershipOf(deps.db, owned))
-    ) {
+    if (to === 'done' && actor.kind === 'agent' && isWaitingPhase(owned.phase)) {
       skipped.push(id);
       reasons[id] = '计划批准和报告验收保留用户的决定；不要把等待用户的任务直接标为完成。';
       continue;

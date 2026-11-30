@@ -22,7 +22,6 @@ import {
   machineEnrollStartBodySchema,
   machineHeartbeatBodySchema,
   machineImEventBodySchema,
-  machineLocalMergeRecheckBodySchema,
   machineModelTurnBodySchema,
   machineOfflineBodySchema,
   machinePhoneConsentBodySchema,
@@ -74,7 +73,6 @@ import { ASK_PARK_MS } from './services/chief-questions.js';
 import { recordClaudeRateLimit } from './services/claude-rate-limit.js';
 import { hasActiveDevinSubscription } from './services/devin-subscriptions.js';
 import { activeTeamGithubRepos } from './services/git.js';
-import { localMergeRecheckAuthorization } from './services/local-merge.js';
 import { receiveAntigravityVerify } from './services/machine-antigravity-verify.js';
 import { scopeMachineClaim } from './services/machine-claim-scope.js';
 import {
@@ -992,20 +990,6 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
     const row = me(c);
     const stepId = c.req.param('stepId');
     return c.json(getStepSession(claimDeps(c, row, stepId), row.id, stepId));
-  });
-
-  app.post('/api/machine/local-merge-recheck/:stepId', async (c) => {
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      async (row, decoded) => {
-        const stepId = c.req.param('stepId');
-        const body = parseWith(machineLocalMergeRecheckBodySchema, decoded, 'body');
-        return c.json(
-          localMergeRecheckAuthorization(claimDeps(c, row, stepId), row.id, stepId, body),
-        );
-      },
-    );
   });
 
   app.post('/api/machine/done/:stepId', async (c) => {

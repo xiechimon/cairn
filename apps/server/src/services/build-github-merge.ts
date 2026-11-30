@@ -61,11 +61,8 @@ function apiMergeGate(deps: BuildDeps, row: BuildRow): { todoRow: TodoRow; faile
   const failed = todoRow.phase === 'failed';
   if (failed) {
     assertDeliveredBuild(deps, row);
-  } else {
-    if (todoRow.phase !== 'done') assertPhaseTransition(todoRow.phase, 'done');
-    if (todoRow.phase !== 'review' && todoRow.phase !== 'done') {
-      throw new HttpError(409, `Finish the task before requesting a merge (${todoRow.phase})`);
-    }
+  } else if (todoRow.phase !== 'done') {
+    assertPhaseTransition(todoRow.phase, 'done');
   }
   if (todoRow.latestBuildId !== row.id) {
     throw new HttpError(409, t('http.merge.stale_build', { pr: String(row.prNumber) }));
@@ -200,7 +197,7 @@ export async function mergeThroughGithub(
       if (!gate.failed) {
         throw new HttpError(409, t('http.merge.already_merged', { pr: prNumber, hint }));
       }
-      setTodoPhase(deps, row.todoId, 'review');
+      setTodoPhase(deps, row.todoId, 'done');
       insertMessageRow(deps, row.id, {
         id: newRecordId(),
         role: 'system',
@@ -291,7 +288,7 @@ export async function mergeThroughGithub(
       .where(eq(todo.id, row.todoId))
       .get();
     const atGate = now?.phase === gate.todoRow.phase;
-    if (atGate && gate.failed) setTodoPhase(deps, row.todoId, 'review');
+    if (atGate && gate.failed) setTodoPhase(deps, row.todoId, 'done');
     insertGateAnnouncement(deps, row.id, MERGE_ANNOUNCEMENT, actor);
     insertMessageRow(deps, row.id, {
       id: newRecordId(),

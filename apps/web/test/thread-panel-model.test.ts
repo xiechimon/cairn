@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { threadOrigin, threadUpdates } from '../src/board/thread-panel-model.js';
 
 describe('threadUpdates', () => {
-  test('returns null outside waiting/review phases', () => {
+  test('returns null outside the waiting phases', () => {
     expect(
       threadUpdates({ phase: 'building', phaseAt: 100 }, [
         { kind: 'verify', passed: true, conclusion: 'All checks passed', evidence: [], createdAt: 200 },
@@ -16,8 +16,8 @@ describe('threadUpdates', () => {
     ).toBeNull();
   });
 
-  test('collects pending questions, verify/review/report lines and latest timestamp in review phase', () => {
-    const result = threadUpdates({ phase: 'review', phaseAt: 100 }, [
+  test('collects pending questions, verify and review lines in a waiting phase', () => {
+    const result = threadUpdates({ phase: 'needs_input', phaseAt: 100 }, [
       {
         kind: 'question',
         id: 'question-1',
@@ -33,25 +33,6 @@ describe('threadUpdates', () => {
       lines: ['Keep cookie auth?', 'Tests passed', 'Looks clean'],
       at: 300,
     });
-  });
-
-  test('falls back to latest robot first line in review phase when no summary rows exist', () => {
-    const result = threadUpdates({ phase: 'review', phaseAt: 100 }, [
-      { kind: 'robot', markdown: '## Summary\nDetails here', createdAt: 420 },
-    ]);
-    expect(result).toEqual({ lines: ['Summary'], at: 420 });
-  });
-
-  test('returns null for a review info task owned by Coordinator', () => {
-    expect(
-      threadUpdates(
-        { phase: 'review', phaseAt: 100, output: 'info', owner: 'coordinator', section: 'working' },
-        [
-          { kind: 'report', id: 'r1', markdown: '# Exported\nOK', createdAt: 200 },
-          { kind: 'robot', markdown: 'Done.', createdAt: 300 },
-        ],
-      ),
-    ).toBeNull();
   });
 });
 

@@ -14,14 +14,14 @@ Four outer states with the reason or result in a field, the shape Letta and GitH
 |---|---|---|
 | queued | `queued` | `waitingOn`: machine, capacity, strained, quota |
 | running | `planning`, `building` | the step kind |
-| waiting | `confirm`, `needs_input`, `review` | who it waits for |
+| waiting | `confirm`, `needs_input` | who it waits for |
 | ended | `done`, `failed`, `stopped`, `closed` | the conclusion is the phase |
 
 `todo` is the task before its first run. The phase values stay; the outer state is derived from them, so the database and wire keep one column.
 
 ## Rules
 
-1. Every phase write goes through `setTodoPhase`, which checks `PHASE_TRANSITIONS` (`apps/server/src/services/phase.ts`). A stop passes `cause: 'stop'` and may additionally return the task to the last thing it delivered (`confirm` after a plan, `review` after a build, or the phase the run started from when that phase was `confirm`, `review`, `done` or `failed`), or end it as `stopped`. A stop never writes `todo` or an in-flight phase.
+1. Every phase write goes through `setTodoPhase`, which checks `PHASE_TRANSITIONS` (`apps/server/src/services/phase.ts`). A stop passes `cause: 'stop'` and may additionally return the task to `confirm` after a plan, or end it as `stopped`; a stop after a finished build step is `stopped`. A stop never writes `todo` or an in-flight phase.
 2. A stop is settled only when the runner reports the step stopped. The runner reports it only after the agent process has exited, background subagents are dropped and background commands are killed and reaped (daemon side, `apps/daemon/src/backend/claude-code.ts`).
 3. Ended tasks hold no session and no background work. `stopped` leaves to `queued`, `done` or `closed`. A new run records `prevPhase = 'stopped'` and does not reuse the old session. A composer message, or the MCP `reply_thread` tool in queue mode, continues the stopped run in its conversation (`sendBuildSteer` with `afterTurn`), and so does a person answering a question left on it; a scheduled wake or a steer that carries an agent actor, such as the Coordinator answering that question, never does.
 4. After a turn, a running task with live work (a foreground step, a background subagent, a background command) keeps its session open; a waiting task checkpoints and sends no model requests.
@@ -30,7 +30,7 @@ Four outer states with the reason or result in a field, the shape Letta and GitH
 
 ## Paths that write the phase
 
-`setTodoPhase` callers in build start, claim, step completion, step failure, confirm, steer, PR wakes, CI rounds and Coordinator tools; `updateTodo` for manual board moves (checked by `canBoardDrop`); task creation. The three direct writes in `build-stop.ts` (`landReservedPhase`, `applyStoppedStep`, `releaseZombieQueued`) are the ones this change removes.
+`setTodoPhase` callers in build start, claim, step completion, step failure, confirm, steer, PR merging and Coordinator tools; `updateTodo` for manual board moves (checked by `canBoardDrop`); task creation. The three direct writes in `build-stop.ts` (`landReservedPhase`, `applyStoppedStep`, `releaseZombieQueued`) are the ones this change removes. Migration `0283` moves stored `review` tasks to `done` and releases stored research holds.
 
 ## Failure behavior
 

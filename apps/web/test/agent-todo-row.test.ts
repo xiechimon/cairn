@@ -160,7 +160,7 @@ describe('mapTranscript agent todo list (#1524)', () => {
       content: '- [x] 读配置\n- [ ] 改接口',
     };
     const settled = [{ ...runningStep('s1'), status: 'done' as const }];
-    for (const phase of ['done', 'review'] as const)
+    for (const phase of ['done'] as const)
       expect(todoItems(render({ messages: [checklist], steps: settled, phase }))).toEqual([]);
     for (const phase of ['failed', 'needs_input'] as const)
       expect(todoItems(render({ messages: [checklist], steps: settled, phase }))).toHaveLength(1);

@@ -127,7 +127,7 @@ async function stubWorld(page: Page) {
     contentType: 'application/json',
     body: JSON.stringify(body),
   });
-  const card = { ...WIRE_CARD, phase: 'review' };
+  const card = { ...WIRE_CARD, phase: 'done' };
   await page.route((url) => url.pathname.startsWith('/api/'), (route, request) => {
     const path = new URL(request.url()).pathname;
     if (request.method() !== 'GET') return route.fulfill(json({ error: 'e2e stub' }, 500));

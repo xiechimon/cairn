@@ -129,7 +129,7 @@ export const chiefThread: FixtureSet = {
 };
 
 export const chiefThreadsOpen: FixtureSet = {
-  todos: [legacyReview, legacyDone, { ...contributingGuide, phase: 'review' }],
+  todos: [legacyReview, legacyDone, { ...contributingGuide, phase: 'done' }],
   now: r7(13, 14),
   chief: {
     bound: true,

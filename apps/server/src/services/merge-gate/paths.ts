@@ -6,7 +6,10 @@ import {
   MERGE_GATE_SOURCE_GLOBS,
   PROTECTED_PATH_GLOBS,
 } from '@cairn/shared/merge-gate';
-import { isEvidencePath } from './digest.js';
+
+export function isEvidencePath(path: string): boolean {
+  return path.startsWith(EVIDENCE_PREFIX);
+}
 
 export function globToRegExp(glob: string, { protect = false } = {}): RegExp {
   const tail = protect && glob.endsWith('/**');

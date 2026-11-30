@@ -1,5 +1,6 @@
 {
   "pattern": "Coordinator (?:turns? (?:runs|run)|runs|run) on Cairn'?s relay tools only",
   "canary": "a Coordinator turn runs on Cairn's relay tools only",
-  "reason": "a normal Coordinator turn uses the runtime's own file and shell tools; only mail, memory-edit and background turns stay relay-only"
+  "reason": "a normal Coordinator turn uses the runtime's own file and shell tools; only mail, memory-edit and background turns stay relay-only",
+  "baseline": {}
 }

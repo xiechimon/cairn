@@ -81,7 +81,7 @@ function demoFixtureOf(): FixtureSet {
       id: 'demo-rate-limit',
       seqNum: 22,
       title: '给登录接口加限流与防刷',
-      phase: 'review',
+      phase: 'done',
       phaseAt: at(DEMO_DAY, 14, 40),
       orderIndex: 1,
       agent: BUILDER,

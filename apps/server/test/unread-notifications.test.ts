@@ -85,13 +85,6 @@ describe('phase entry upserts an unread notification', () => {
     expect(rowOf(w)).toBeUndefined();
   });
 
-  test('entering review', async () => {
-    const w = await world();
-    setTodoPhase(w.svc, w.todoId, 'building');
-    setTodoPhase(w.svc, w.todoId, 'review');
-    expect(rowOf(w)).toMatchObject({ type: 'build_review', readAt: null });
-  });
-
   test('entering confirm', async () => {
     const w = await world();
     setTodoPhase(w.svc, w.todoId, 'planning');
@@ -101,12 +94,13 @@ describe('phase entry upserts an unread notification', () => {
 
   test('a later phase entry makes a read thread unread again and keeps a single row', async () => {
     const w = await world();
-    setTodoPhase(w.svc, w.todoId, 'building');
-    setTodoPhase(w.svc, w.todoId, 'review');
+    setTodoPhase(w.svc, w.todoId, 'planning');
+    setTodoPhase(w.svc, w.todoId, 'confirm');
     expect((await post(w, 'read')).status).toBe(200);
     expect(await listUnread(w)).toEqual([]);
-    setTodoPhase(w.svc, w.todoId, 'done');
-    expect(rowOf(w)).toMatchObject({ type: 'todo_done', readAt: null });
+    setTodoPhase(w.svc, w.todoId, 'planning');
+    setTodoPhase(w.svc, w.todoId, 'confirm');
+    expect(rowOf(w)).toMatchObject({ type: 'plan_ready', readAt: null });
     expect(await listUnread(w)).toEqual([w.todoId]);
     expect(
       w.db.select().from(notification).where(eq(notification.entityId, w.todoId)).all(),

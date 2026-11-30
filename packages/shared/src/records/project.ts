@@ -281,14 +281,11 @@ export const projectRecordSchema = z.object({
   color: projectColorSchema.nullable().optional(),
   archivedAt: epochMs.nullable().optional(),
   modelOverrides: projectModelOverridesSchema.optional(),
-  localChecks: z.array(z.string().min(1)).optional(),
   cloneUrl: z.string().optional(),
 });
 export type ProjectRecord = z.infer<typeof projectRecordSchema>;
 
-export const projectMergeConfigSchema = z.object({
-  localChecks: z.array(z.string().min(1)).default([]),
-});
+export const projectMergeConfigSchema = z.object({});
 export type ProjectMergeConfig = z.infer<typeof projectMergeConfigSchema>;
 export const githubRepoRefSchema = z.object({
   owner: z.string(),

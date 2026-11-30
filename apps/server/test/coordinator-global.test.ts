@@ -391,7 +391,7 @@ describe('Coordinator page cursor and project tags', () => {
   test('a worker report carries its task project', async () => {
     const created = (await relay('create_todo', ownerTodo('watched'))) as { id: string };
     await relay('watch_todos', { todoIds: [created.id] });
-    H.s.db.update(todoTable).set({ phase: 'review' }).where(eq(todoTable.id, created.id)).run();
+    H.s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, created.id)).run();
     const deps = { db: H.s.db, hub: H.s.hub, user: H.s.user };
     triggerChiefWakes(deps, getTodo(deps, created.id)!, 'done');
     const report = H.s.db

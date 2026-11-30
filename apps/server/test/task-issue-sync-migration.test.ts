@@ -4,7 +4,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { MIGRATIONS_FOLDER } from '../src/db/client.js';
+import { MIGRATIONS_FOLDER, registerStepWriterGeneration } from '../src/db/client.js';
 import { migrateUpTo } from './migrate-helpers.js';
 
 const dirs: string[] = [];
@@ -32,6 +32,7 @@ test('existing active self-issue tasks are recorded open, so the first sweep nev
   insert.run('done', 'done', 5, 'github-issue-self', 'github:octo/demo#5', null);
   insert.run('pending', 'todo', 6, 'github-issue-self', null, null);
   insert.run('imported', 'todo', 7, 'github-issue', 'github:octo/demo#7', null);
+  registerStepWriterGeneration(sqlite);
   migrate(drizzle(sqlite), { migrationsFolder: MIGRATIONS_FOLDER });
   const states = Object.fromEntries(
     (

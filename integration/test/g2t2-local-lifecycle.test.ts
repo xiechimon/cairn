@@ -295,12 +295,6 @@ for (const checkout of ['default', 'other', 'dirty', 'configured-base'] as const
     expect(
       (await api(server.url, 'PATCH', `/api/projects/${world.projectId}`, { baseBranch })).status,
     ).toBe(200);
-    const checks = ['test -f apps/web/src/local.ts'];
-    server.db
-      .update(projectTable)
-      .set({ autonomy: { localChecks: checks } })
-      .where(eq(projectTable.id, world.projectId))
-      .run();
     const buildId = randomUUID();
     await git(['checkout', '-b', conversationBranch(buildId)]);
     mkdirSync(join(repo, 'apps/web/src'), { recursive: true });

@@ -33,7 +33,7 @@ async function withReviewTodo(): Promise<TestServer & { todoId: string; buildId:
   const s = await withConfirmTodo();
   s.db
     .update(todoTable)
-    .set({ phase: 'review', hasChanges: true })
+    .set({ phase: 'done', hasChanges: true })
     .where(eq(todoTable.id, s.todoId))
     .run();
   return s;
@@ -151,45 +151,6 @@ describe('#902 gate-passing action records the actor (announcement row)', () => 
 });
 
 describe('#900 chief may not self-pass the review gate (complete_todos)', () => {
-  test('failure modes 6/7: chief complete_todos review->done refused -- phase unchanged, receipt carries the refusal reason', async () => {
-    const s = await withReviewTodo();
-    try {
-      const out = (await runChiefTool(s, 'complete_todos', {
-        todoIds: [s.todoId],
-      })) as { transitioned: string[]; skipped: string[]; reasons?: Record<string, string> };
-      expect(out.transitioned).not.toContain(s.todoId);
-      expect(out.skipped).toContain(s.todoId);
-      expect(
-        out.reasons?.[s.todoId],
-        'refusal reason must be readable (the chief uses it to wake a human)',
-      ).toBeTruthy();
-      const row = s.db.select().from(todoTable).where(eq(todoTable.id, s.todoId)).get()!;
-      expect(row.phase).toBe('review');
-      expect(rowsOf(s, s.buildId).find((m) => m.content === DONE_ANNOUNCEMENT)).toBeUndefined();
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('failure mode 8: user identity (same semantics as MCP key owner) complete_todos review->done allowed + actor row landed', async () => {
-    const s = await withReviewTodo();
-    try {
-      const out = transitionTodos(chiefDeps(s), s.team.id, [s.todoId], 'done', {
-        kind: 'user',
-        name: s.user.displayName,
-        stopActor: 'person',
-      });
-      expect(out.transitioned).toContain(s.todoId);
-      const row = s.db.select().from(todoTable).where(eq(todoTable.id, s.todoId)).get()!;
-      expect(row.phase).toBe('done');
-      const doneRow = rowsOf(s, s.buildId).find((m) => m.content === DONE_ANNOUNCEMENT);
-      expect(doneRow, 'done audit row must exist').toBeDefined();
-      expect(doneRow?.actor).toBe(s.user.displayName);
-    } finally {
-      s.dispose();
-    }
-  });
-
   test('failure mode 9: chief archive_todos allowed as usual (the gate only bites done; close takes the legal funnel edge todo->closed)', async () => {
     const s = await withConfirmTodo();
     try {
@@ -219,20 +180,7 @@ describe('#900 chief may not self-pass the review gate (complete_todos)', () => 
   });
 });
 
-describe('#901 manual phase change confirm/review->done audit rows (server surface)', () => {
-  test('failure mode 10: PATCH review->done -> 200 + done row carries the actor (raw PATCH also has a trace)', async () => {
-    const s = await withReviewTodo();
-    try {
-      const res = await req(s.app, 'PATCH', `/api/todos/${s.todoId}`, { phase: 'done' });
-      expect(res.status).toBe(200);
-      const row = rowsOf(s, s.buildId).find((m) => m.content === DONE_ANNOUNCEMENT);
-      expect(row, 'done audit row must exist').toBeDefined();
-      expect(row?.actor).toBe(s.user.displayName);
-    } finally {
-      s.dispose();
-    }
-  });
-
+describe('#901 manual phase change confirm->done audit rows (server surface)', () => {
   test('failure mode 10: PATCH confirm->done also lands a row (both gates bite)', async () => {
     const s = await withConfirmTodo();
     try {

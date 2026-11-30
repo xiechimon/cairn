@@ -150,7 +150,7 @@ function githubWorld(baseRef = 'dev', mergeableState = 'clean') {
       teamId: s.team.id,
       title: 'Build on dev',
       seqNum: 1,
-      phase: 'review',
+      phase: 'done',
       phaseAt: Date.now(),
       latestBuildId: 'branch-build',
       hasChanges: true,
@@ -215,30 +215,6 @@ test('a GitHub PR targeting main is refused when the configured base is dev', as
     requestMerge({ ...s.svc, box: s.secretBox, githubFetch: fetch }, 'branch-build'),
   ).rejects.toThrow('dev');
   expect(requests.filter((r) => r.method === 'PUT')).toHaveLength(0);
-});
-
-test('the CI conflict round merges origin/dev when the project base is dev', async () => {
-  const { s, fetch } = githubWorld('dev', 'dirty');
-  await req(s.app, 'PATCH', '/api/projects/branch-project', { baseBranch: 'dev' });
-  const poller = createCiPoller(
-    { ...s.svc, box: s.secretBox, githubFetch: fetch },
-    { githubFetch: fetch },
-  );
-  await poller.sweep();
-  const fix = s.db
-    .select()
-    .from(step)
-    .all()
-    .find((row) => row.status === 'pending' && row.kind === 'build');
-  expect(fix?.prompt).toContain("origin 'dev'");
-  expect(
-    s.db
-      .select()
-      .from(message)
-      .all()
-      .map((row) => row.content)
-      .join('\n'),
-  ).not.toContain('origin/main');
 });
 
 test('GitHub project branches come from the upstream branches endpoint', async () => {

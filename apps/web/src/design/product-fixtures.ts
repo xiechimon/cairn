@@ -42,8 +42,8 @@ export function todo(patch: Partial<TodoRecord> & Pick<TodoRecord, 'title' | 'ph
     agent: started ? BUILDER : null,
     latestBuildId: started ? `build-${seq}` : null,
     lastRunAt: started ? NOW - 20 * MIN : null,
-    hasChanges: patch.phase === 'review' || patch.phase === 'done',
-    hasPlan: patch.phase === 'confirm' || patch.phase === 'review',
+    hasChanges: patch.phase === 'done',
+    hasPlan: patch.phase === 'confirm' || patch.phase === 'done',
     buildHistory: [],
     sourceTodo: null,
     v: 1,
@@ -137,7 +137,7 @@ export const CARD_FACES: { label: string; todo: TodoRecord }[] = [
     label: 'Review',
     todo: todo({
       title: 'Paginate the GitHub issues dialog',
-      phase: 'review',
+      phase: 'done',
       phaseAt: NOW - 25 * MIN,
     }),
   },
@@ -161,7 +161,7 @@ export const CARD_FACES: { label: string; todo: TodoRecord }[] = [
     label: 'With tag and cost',
     todo: todo({
       title: 'Fix the composer losing the draft on reload',
-      phase: 'review',
+      phase: 'done',
       usageCost: { input: 0.42, output: 0.81, cacheRead: 0.12, cacheWrite: 0.06, total: 1.41 },
     }),
   },
@@ -195,7 +195,7 @@ export const BOARD_FIXTURE: FixtureSet = {
     }),
     todo({
       title: 'Paginate the GitHub issues dialog',
-      phase: 'review',
+      phase: 'done',
       phaseAt: NOW - 8 * MIN,
     }),
     todo({ title: 'Remove the legacy token page', phase: 'done', phaseAt: NOW - HOUR }),

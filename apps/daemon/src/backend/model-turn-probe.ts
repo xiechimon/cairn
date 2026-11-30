@@ -114,7 +114,7 @@ export async function runModelTurnProbe(
       const option = session.configOptions?.find(
         (o) => o.category === 'model' && o.type === 'select',
       );
-      if (!option || option.type !== 'select') return { status: 'failed', failure: 'upstream' };
+      if (option?.type !== 'select') return { status: 'failed', failure: 'upstream' };
       if (option.currentValue !== claim.model) {
         const selected = await connection.agent.request<SetSessionConfigOptionResponse>(
           methods.agent.session.setConfigOption,

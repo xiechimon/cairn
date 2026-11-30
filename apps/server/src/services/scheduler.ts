@@ -53,7 +53,6 @@ import { createPrWatch, PR_WATCH_INTERVAL_MS } from './pr-watch.js';
 import { digestSlotDueAt, digestSlotsDue, sweepPushDigest } from './push.js';
 import { sweepPendingPushAlerts } from './push-alerts.js';
 import { sweepQuotaWaitSteps } from './quota-wait.js';
-import { releaseResearchReworkHolds } from './research-stuck.js';
 import { sweepOfflineRunners } from './runner-offline.js';
 import {
   ARCHIVED_SCHEDULE_PAUSE_REASON,
@@ -114,7 +113,6 @@ export function createScheduler(
   registerNotificationDelivery(deps.db, deps.vapidKeys ?? null);
   const lastDigestRun = new Map<string, number>();
   let digestSweeping = false;
-  let lastResearchFailure: string | null = null;
   let alertsSweeping = false;
   let effectsSweeping = false;
   const ciPoller =
@@ -122,7 +120,6 @@ export function createScheduler(
       ? createCiPoller(deps, {
           githubFetch: ci.githubFetch,
           logger: ci.logger,
-          threadPrWakes: true,
         })
       : null;
   const prWatch = ci ? createPrWatch(deps, ci) : null;
@@ -442,15 +439,6 @@ export function createScheduler(
     for (const row of dueSchedules(deps, now)) pending.push(runSchedule(row, now));
     sweepIdleChiefUnread(deps, now);
     fireDueChiefWakes(deps, now);
-    try {
-      releaseResearchReworkHolds(deps, now);
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      if (reason !== lastResearchFailure) {
-        lastResearchFailure = reason;
-        process.stderr.write(`Research maintenance failed: ${reason}\n`);
-      }
-    }
     releaseBlockedSteps(deps);
     if (!hostSettling) sweepStaleMachines(deps);
     sweepAbandonedMemoryEditSteps(deps, now);

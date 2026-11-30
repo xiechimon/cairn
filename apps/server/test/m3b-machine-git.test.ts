@@ -145,6 +145,26 @@ async function setupGitWorld(opts: Parameters<typeof bootServer>[0] = {}): Promi
   };
 }
 
+async function fakeMergeCommit(repoDir: string, base: string, head: string): Promise<string> {
+  const { runGit } = await import('../src/lib/git.js');
+  const treeRes = await runGit(['rev-parse', `${head}^{tree}`], { cwd: repoDir });
+  const tree = treeRes.stdout.toString('utf8').trim();
+  const r = await runGit(
+    ['commit-tree', tree, '-p', base, '-p', head, '-m', `merge ${head.slice(0, 7)}`],
+    {
+      cwd: repoDir,
+      env: {
+        GIT_AUTHOR_NAME: 'it',
+        GIT_AUTHOR_EMAIL: 'it@local',
+        GIT_COMMITTER_NAME: 'it',
+        GIT_COMMITTER_EMAIL: 'it@local',
+      },
+    },
+  );
+  if (r.code !== 0) throw new Error(`commit-tree failed: ${r.stderr}`);
+  return r.stdout.toString('utf8').trim();
+}
+
 async function fakePushConvBranch(repoDir: string, branch: string): Promise<string> {
   const { runGit } = await import('../src/lib/git.js');
   const parent = await systemGitOps.resolveCommit(repoDir, 'refs/heads/main');
@@ -713,7 +733,7 @@ describe('merge 202 delegated -> merge step lands (02 section 4.2/A6; r3 section
     expect(msgs.some((m) => m.content === '🎉 任务已完成')).toBe(true);
   });
 
-  test('a non-fast-forward merge fails without undoing delivery or moving main', async () => {
+  test('a non-fast-forward merge lands on top of the moved main', async () => {
     const w = await setupGitWorld();
     const buildId = w.startBuild();
     const planStep = await w.claim();
@@ -727,19 +747,22 @@ describe('merge 202 delegated -> merge step lands (02 section 4.2/A6; r3 section
     await call(w.s.app, 'POST', `/api/builds/${buildId}/merge`, { body: {} });
     const mergeStep = await w.claim();
     const mainAdvanced = await fakePushConvBranch(w.repoDir, 'main');
-    await w.done(mergeStep.step.id, { status: 'success', sessionId: 'pi-1', commit: convSha });
+    const mergedSha = await fakeMergeCommit(w.repoDir, mainAdvanced, convSha);
+    await w.done(mergeStep.step.id, { status: 'success', sessionId: 'pi-1', commit: mergedSha });
 
     const stepRow = w.s.db
       .select()
       .from(stepTable)
       .where(eq(stepTable.id, mergeStep.step.id))
       .get()!;
-    expect(stepRow.status).toBe('failed');
+    expect(stepRow.status).toBe('done');
     const todoRow = w.s.db.select().from(todoTable).where(eq(todoTable.id, w.todoId)).get()!;
     expect(todoRow.phase).toBe('done');
-    expect(await systemGitOps.resolveCommit(w.repoDir, 'refs/heads/main')).toBe(mainAdvanced);
+    const landed = await systemGitOps.resolveCommit(w.repoDir, 'refs/heads/main');
+    expect(landed).not.toBe(mainAdvanced);
+    expect(await systemGitOps.isAncestor(w.repoDir, mainAdvanced, landed!)).toBe(true);
     const buildRow = w.s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get()!;
-    expect(buildRow.errorMessage).toContain('non-fast-forward');
+    expect(buildRow.errorMessage).toBeNull();
   });
 });
 
@@ -762,7 +785,7 @@ describe('#1487 legacy review cancellation and duplicate explicit merges', () =>
     dropQueuedVerify(w.s, buildId);
     const delivered = w.s.db.select().from(todoTable).where(eq(todoTable.id, w.todoId)).get()!;
     expect(delivered.phase).toBe('done');
-    w.s.db.update(todoTable).set({ phase: 'review' }).where(eq(todoTable.id, w.todoId)).run();
+    w.s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, w.todoId)).run();
     const mainBefore = await systemGitOps.resolveCommit(w.repoDir, 'refs/heads/main');
     expect((await call(w.s.app, 'POST', `/api/builds/${buildId}/merge`, { body: {} })).status).toBe(
       202,

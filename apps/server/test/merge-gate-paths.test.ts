@@ -70,7 +70,7 @@ describe('protected categories: any depth, case-insensitive, one true and one fa
     ['npmrc', 'apps/web/.npmrc', 'apps/web/src/npmrc.ts'],
     [
       '闸源码',
-      'apps/server/src/services/merge-gate/digest.ts',
+      'apps/server/src/services/merge-gate/readiness.ts',
       'apps/server/src/services/builds.ts',
     ],
     [

@@ -118,10 +118,6 @@ export const UI_SHARED = {
     zh: 'agent 问了问题，等按 requestId 回答',
     en: 'The agent asked a question; the answer is matched by requestId',
   },
-  'phase.review.semantics': {
-    zh: '改动就绪等你（`待验收`≡`审核` 同 phase，CONTEXT.md 裁决）',
-    en: 'Changes ready for you (`To accept` ≡ `Review`, same phase; CONTEXT.md decides)',
-  },
   'phase.done.semantics': {
     zh: '已接受，若选了则已合并',
     en: 'Accepted, and merged if merge was chosen',

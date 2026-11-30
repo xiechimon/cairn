@@ -250,7 +250,7 @@ test('completion reserved until a claimed step stops does not push to its operat
 });
 
 describe('human attention push', () => {
-  test.each(['confirm', 'review'] as const)('human %s gate pushes once', (phase) => {
+  test.each(['confirm'] as const)('human %s gate pushes once', (phase) => {
     const s = world();
     s.db
       .update(todo)
@@ -266,102 +266,6 @@ describe('human attention push', () => {
     expect(JSON.parse(String(send.mock.calls[0]?.[1])).notification.navigate).toContain(
       `/app/todo/${s.record.id}`,
     );
-  });
-
-  test('delivery pushes to the user', () => {
-    const s = world();
-    const send = vi
-      .spyOn(webpush, 'sendNotification')
-      .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-    setTodoPhase(s.svc, s.record.id, 'review');
-    expect(send).toHaveBeenCalledTimes(1);
-  });
-
-  test.each([['phase-not-review'], ['work-in-flight'], ['phase-not-review', 'work-in-flight']])(
-    'delivery ignores obsolete building-era blockers %j and pushes once',
-    (...codes) => {
-      const s = world();
-      const at = Date.now();
-      vi.spyOn(Date, 'now').mockReturnValue(at);
-      s.db
-        .update(project)
-        .set({ repoKind: 'github', githubRepo: 'owner/repository' })
-        .where(eq(project.id, 'project'))
-        .run();
-      s.db
-        .insert(gateState)
-        .values({
-          buildId: 'build',
-          ready: false,
-          headSha: null,
-          patchDigest: null,
-          blockers: [
-            { code: 'round-limit', class: 'human', label: 'Human review required', detail: [] },
-            ...codes.map((code) => ({
-              code,
-              class: 'transient' as const,
-              label: code,
-              detail: [],
-            })),
-          ],
-          evaluatedAt: at - 1_000,
-        })
-        .run();
-      const send = vi
-        .spyOn(webpush, 'sendNotification')
-        .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-      setTodoPhase(s.svc, s.record.id, 'review');
-      setTodoPhase(s.svc, s.record.id, 'review');
-      expect(send).toHaveBeenCalledTimes(1);
-      expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
-    },
-  );
-
-  test.each(['checks-pending', 'work-in-flight'])(
-    'an obsolete machine blocker %s cannot suppress the delivery push',
-    (code) => {
-      const s = world();
-      vi.spyOn(Date, 'now').mockReturnValue(Date.now());
-      s.db
-        .insert(gateState)
-        .values({
-          buildId: 'build',
-          ready: false,
-          headSha: null,
-          patchDigest: null,
-          blockers: [{ code, class: 'transient', label: 'Machine work pending', detail: [] }],
-          evaluatedAt: Date.now(),
-        })
-        .run();
-      const send = vi
-        .spyOn(webpush, 'sendNotification')
-        .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-      setTodoPhase(s.svc, s.record.id, 'review');
-      expect(send).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  test('an autonomous review with a human blocker handoff pushes once', () => {
-    const s = world();
-    s.db
-      .insert(gateState)
-      .values({
-        buildId: 'build',
-        ready: false,
-        headSha: null,
-        patchDigest: null,
-        blockers: [
-          { code: 'round-limit', class: 'human', label: 'Owner decision required', detail: [] },
-        ],
-        evaluatedAt: Date.now(),
-      })
-      .run();
-    const send = vi
-      .spyOn(webpush, 'sendNotification')
-      .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-    setTodoPhase(s.svc, s.record.id, 'review');
-    setTodoPhase(s.svc, s.record.id, 'review');
-    expect(send).toHaveBeenCalledTimes(1);
   });
 
   test('an open plan decision pushes', () => {
@@ -405,7 +309,7 @@ describe('human attention push', () => {
     upsertMessage(s.svc, row);
     upsertMessage(s.svc, row);
     expect(send).not.toHaveBeenCalled();
-    setTodoPhase(s.svc, s.record.id, 'review');
+    setTodoPhase(s.svc, s.record.id, 'done');
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -432,23 +336,23 @@ describe('human attention push', () => {
   });
 });
 
-test.each([
-  ['confirm', '方案已就绪'],
-  ['review', '构建待审核'],
-] as const)('preserves the Chinese title for %s', (phase, title) => {
-  const s = world();
-  if (phase === 'confirm')
-    s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, s.record.id)).run();
-  const send = vi
-    .spyOn(webpush, 'sendNotification')
-    .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-  setTodoPhase(s.svc, s.record.id, phase);
-  expect(send).toHaveBeenCalledTimes(1);
-  const payload = JSON.parse(String(send.mock.calls[0]?.[1])) as {
-    notification: { title: string };
-  };
-  expect(payload.notification.title).toBe(title);
-});
+test.each([['confirm', '方案已就绪']] as const)(
+  'preserves the Chinese title for %s',
+  (phase, title) => {
+    const s = world();
+    if (phase === 'confirm')
+      s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, s.record.id)).run();
+    const send = vi
+      .spyOn(webpush, 'sendNotification')
+      .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
+    setTodoPhase(s.svc, s.record.id, phase);
+    expect(send).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(String(send.mock.calls[0]?.[1])) as {
+      notification: { title: string };
+    };
+    expect(payload.notification.title).toBe(title);
+  },
+);
 
 const viewingPresence = (activeThreadId: string, clientId: string) => ({
   clientId,
@@ -479,7 +383,18 @@ describe('thread viewing presence', () => {
       const send = vi
         .spyOn(webpush, 'sendNotification')
         .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-      setTodoPhase(s.svc, s.record.id, 'review');
+      s.db
+        .insert(plan)
+        .values({
+          id: 'plan-presence',
+          buildId: 'build',
+          version: 1,
+          content: '## Decisions needed\n- Which target?',
+          createdAt: Date.now(),
+        })
+        .run();
+      s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, s.record.id)).run();
+      setTodoPhase(s.svc, s.record.id, 'confirm');
       expect(send).toHaveBeenCalledTimes(age < 75_000 ? 0 : 1);
       const other = createTodo(s.svc, {
         teamId: s.team.id,
@@ -504,8 +419,19 @@ describe('thread viewing presence', () => {
         .set({ phase: 'building', latestBuildId: 'other-build' })
         .where(eq(todo.id, other.id))
         .run();
+      s.db
+        .insert(plan)
+        .values({
+          id: 'plan-other',
+          buildId: 'other-build',
+          version: 1,
+          content: '## Decisions needed\n- Which target?',
+          createdAt: Date.now(),
+        })
+        .run();
+      s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, other.id)).run();
       send.mockClear();
-      setTodoPhase(s.svc, other.id, 'review');
+      setTodoPhase(s.svc, other.id, 'confirm');
       expect(send).toHaveBeenCalledTimes(age < 75_000 ? 0 : 1);
     },
   );
@@ -519,7 +445,18 @@ describe('thread viewing presence', () => {
     const send = vi
       .spyOn(webpush, 'sendNotification')
       .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-    setTodoPhase(s.svc, s.record.id, 'review');
+    s.db
+      .insert(plan)
+      .values({
+        id: 'plan-only-viewer',
+        buildId: 'build',
+        version: 1,
+        content: '## Decisions needed\n- Which target?',
+        createdAt: Date.now(),
+      })
+      .run();
+    s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, s.record.id)).run();
+    setTodoPhase(s.svc, s.record.id, 'confirm');
     expect(send).toHaveBeenCalledTimes(0);
     expect((await req(s.app, 'DELETE', path, { clientId: 'tab-a' })).status).toBe(200);
     const next = createTodo(s.svc, {
@@ -545,7 +482,18 @@ describe('thread viewing presence', () => {
       .set({ phase: 'building', latestBuildId: 'next-build' })
       .where(eq(todo.id, next.id))
       .run();
-    setTodoPhase(s.svc, next.id, 'review');
+    s.db
+      .insert(plan)
+      .values({
+        id: 'plan-next',
+        buildId: 'next-build',
+        version: 1,
+        content: '## Decisions needed\n- Which target?',
+        createdAt: Date.now(),
+      })
+      .run();
+    s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, next.id)).run();
+    setTodoPhase(s.svc, next.id, 'confirm');
     expect(send).toHaveBeenCalledTimes(1);
     expect(
       (await req(s.app, 'DELETE', '/api/teams/other/presence', { clientId: 'tab-a' })).status,
@@ -585,10 +533,49 @@ test('clearing one tab retains suppression for another tab viewing the same thre
   const send = vi
     .spyOn(webpush, 'sendNotification')
     .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-  setTodoPhase(s.svc, s.record.id, 'review');
+  s.db
+    .insert(plan)
+    .values({
+      id: 'plan-two-tabs',
+      buildId: 'build',
+      version: 1,
+      content: '## Decisions needed\n- Which target?',
+      createdAt: Date.now(),
+    })
+    .run();
+  s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, s.record.id)).run();
+  setTodoPhase(s.svc, s.record.id, 'confirm');
   expect(send).not.toHaveBeenCalled();
   expect((await req(s.app, 'DELETE', path, { clientId: 'second' })).status).toBe(200);
-  setTodoPhase(s.svc, s.record.id, 'planning');
-  setTodoPhase(s.svc, s.record.id, 'confirm');
+  const next = createTodo(s.svc, {
+    teamId: s.team.id,
+    projectId: 'project',
+    title: 'Next after both tabs',
+    spec: '',
+    createdBy: s.user.id,
+    ownerId: s.user.id,
+  });
+  s.db
+    .insert(build)
+    .values({
+      id: 'next-two-tabs',
+      todoId: next.id,
+      triggerSource: 'user',
+      withPlan: false,
+      createdAt: Date.now(),
+    })
+    .run();
+  s.db
+    .insert(plan)
+    .values({
+      id: 'plan-next-two-tabs',
+      buildId: 'next-two-tabs',
+      version: 1,
+      content: '## Decisions needed\n- Which target?',
+      createdAt: Date.now(),
+    })
+    .run();
+  s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, next.id)).run();
+  setTodoPhase(s.svc, next.id, 'confirm');
   expect(send).toHaveBeenCalledTimes(1);
 });

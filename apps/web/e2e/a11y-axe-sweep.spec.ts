@@ -40,9 +40,9 @@ for (const theme of ['light', 'dark'] as const) {
   test(`${theme}: the waiting-section count meets AA contrast`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
     await page.goto(`${HOME}&pane=tasks`);
-    const count = panel(page).locator('[data-section="ready_for_review"] h3 span').first();
-    await expect(count).toHaveText('1');
-    expect(await findLowContrast(page, '[data-section="ready_for_review"] h3 span')).toEqual([]);
+    const count = panel(page).locator('[data-section="needs_input"] h3 span').first();
+    await expect(count).toHaveText('3');
+    expect(await findLowContrast(page, '[data-section="needs_input"] h3 span')).toEqual([]);
   });
 
   for (const { utilization, percent } of [

@@ -97,7 +97,7 @@ const entry = (seq: number, projectId: string, section: TaskSection): TaskEntry 
 test('a project waits when one of its tasks or questions waits on the owner', () => {
   const view: TasksView = {
     entries: [
-      entry(1, 'review', 'ready_for_review'),
+      entry(1, 'done', 'resolved'),
       entry(2, 'input', 'needs_input'),
       entry(3, 'busy', 'working'),
       entry(4, 'later', 'up_next'),
@@ -108,7 +108,7 @@ test('a project waits when one of its tasks or questions waits on the owner', ()
       { requestId: 'q2', threadId: null, header: 'Team-wide?', createdAt: 0, projectId: null },
     ],
   };
-  expect([...waitingProjectIds(view)].sort()).toEqual(['asked', 'input', 'review']);
+  expect([...waitingProjectIds(view)].sort()).toEqual(['asked', 'input']);
 });
 
 const at = (seq: number, projectId: string, section: TaskSection, phaseAt: number): TaskEntry => ({
@@ -119,7 +119,7 @@ const at = (seq: number, projectId: string, section: TaskSection, phaseAt: numbe
 test('a drawer row status is the newest waiting reason, else how many are working, else none', () => {
   const view: TasksView = {
     entries: [
-      at(1, 'cairn', 'ready_for_review', 100),
+      at(1, 'cairn', 'resolved', 100),
       at(2, 'cairn', 'needs_input', 300),
       at(3, 'cairn', 'working', 900),
       at(4, 'sandbox', 'working', 10),

@@ -239,7 +239,7 @@ test('an escaped link destination navigates to the decoded path', async ({ page 
   await stubWorld(page, {
     messages: [msg('assistant', String.raw`see [docs](https://example.com/a\)b) now`, 10_000)],
     steps: SETUP_ONLY_STEPS,
-    phase: 'review',
+    phase: 'done',
   });
   const link = page.getByTestId('agent-text').getByRole('link', { name: 'docs', exact: true });
   await expect(link).toHaveAttribute('href', 'https://example.com/a)b');
@@ -276,7 +276,7 @@ test('the failure reason shows once, behind the raw-error control', async ({ pag
 });
 
 test('a finished turn whose only work is hook and credential rows stays folded', async ({ page }) => {
-  await stubWorld(page, { messages: SETUP_ONLY_MESSAGES, steps: SETUP_ONLY_STEPS, phase: 'review' });
+  await stubWorld(page, { messages: SETUP_ONLY_MESSAGES, steps: SETUP_ONLY_STEPS, phase: 'done' });
   const col = page.getByTestId('transcript-col');
   await expect(col.getByTestId('agent-text').filter({ hasText: '还没有 PR' })).toBeVisible();
   await expect(page.getByTestId('work-summary').first()).toHaveAttribute('aria-expanded', 'false');

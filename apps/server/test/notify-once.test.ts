@@ -161,8 +161,8 @@ async function postPresence(
 }
 
 function moveToReview(svc: Parameters<typeof setTodoPhase>[0], todoId: string) {
-  setTodoPhase(svc, todoId, 'building');
-  setTodoPhase(svc, todoId, 'review');
+  setTodoPhase(svc, todoId, 'planning');
+  setTodoPhase(svc, todoId, 'confirm');
 }
 
 describe('notify-once presence routing', () => {
@@ -1130,7 +1130,7 @@ describe('notify-once presence routing', () => {
 
     moveToReview(s.svc, s.todoId);
     await vi.waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.msg.text).toContain('等你审核');
+    expect(sent[0]?.msg.text).toContain('的方案等你确认');
   });
 
   test('an automation client beside a real focused person leaves the person in charge', async () => {
@@ -1188,7 +1188,7 @@ describe('one WeChat message per task state change', () => {
     const { sent } = await setupImConnection(s);
     moveToReview(s.svc, s.todoId);
     await vi.waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.msg.text.split('\n')[0]).toBe('任务「Daily digest check」等你审核');
+    expect(sent[0]?.msg.text.split('\n')[0]).toBe('任务「Daily digest check」的方案等你确认');
 
     const threadId = seedChiefThread(s);
     notifyChiefMessage(
@@ -1493,7 +1493,7 @@ describe('one WeChat message per task state change', () => {
     );
     await drainEffects(s.db, effectRegistry, { now: nowMs() + 120_000 });
     expect(delivered).toHaveLength(1);
-    expect(delivered[0]?.text.split('\n')[0]).toBe('任务「Daily digest check」等你审核');
+    expect(delivered[0]?.text.split('\n')[0]).toBe('任务「Daily digest check」的方案等你确认');
     await drainEffects(s.db, effectRegistry, { now: nowMs() + 240_000 });
     expect(delivered).toHaveLength(1);
     expect(sent).toHaveLength(0);

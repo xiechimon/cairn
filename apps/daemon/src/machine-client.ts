@@ -22,8 +22,6 @@ import {
   type MachineHeartbeatBody,
   type MachineImEventBody,
   type MachineLocaleResponse,
-  type MachineLocalMergeRecheckBody,
-  type MachineLocalMergeRecheckResponse,
   type MachineModelTurnClaim,
   type MachineModelTurnResult,
   type MachineOfflineBody,
@@ -53,7 +51,6 @@ import {
   machineEnrollResponseSchema,
   machineEnrollStartResponseSchema,
   machineLocaleResponseSchema,
-  machineLocalMergeRecheckResponseSchema,
   machineModelTurnClaimSchema,
   machineOfflineResponseSchema,
   machineOkResponseSchema,
@@ -145,10 +142,6 @@ export interface MachineApi {
   claim(signal?: AbortSignal, body?: MachineClaimBody): Promise<ClaimedStep | null>;
   reclaimableWorkspaces?(conversationIds: string[]): Promise<string[]>;
   heartbeat(stepId: string, body?: MachineHeartbeatBody): Promise<void>;
-  localMergeRecheck?(
-    stepId: string,
-    body: MachineLocalMergeRecheckBody,
-  ): Promise<MachineLocalMergeRecheckResponse>;
   tool(stepId: string, call: ToolCallRecord): Promise<void>;
   transcriptDelta(stepId: string, text: string): Promise<void>;
   thinkingDelta?(stepId: string, text: string): Promise<void>;
@@ -553,34 +546,6 @@ export class MachineClient implements MachineApi {
       signal: AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
       parse: (raw) => machineOkResponseSchema.parse(raw),
     });
-  }
-
-  async localMergeRecheck(
-    stepId: string,
-    body: MachineLocalMergeRecheckBody,
-  ): Promise<MachineLocalMergeRecheckResponse> {
-    const delays = [...REMOTE_TOOL_RETRY_DELAYS_MS];
-    let lastErr: unknown;
-    for (let attempt = 0; attempt <= delays.length; attempt++) {
-      try {
-        return await this.request<MachineLocalMergeRecheckResponse>(
-          'POST',
-          `/api/machine/local-merge-recheck/${stepId}`,
-          {
-            body,
-            signal: AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
-            parse: (raw) => machineLocalMergeRecheckResponseSchema.parse(raw),
-          },
-        );
-      } catch (err) {
-        lastErr = err;
-        if (err instanceof MachineApiError && err.status < 500) throw err;
-      }
-      const delay = delays[attempt];
-      if (delay === undefined) break;
-      await new Promise((r) => setTimeout(r, delay));
-    }
-    throw lastErr instanceof Error ? lastErr : new Error('local merge recheck failed');
   }
 
   async tool(stepId: string, call: ToolCallRecord): Promise<void> {

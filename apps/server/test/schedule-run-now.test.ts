@@ -199,7 +199,7 @@ test('run now re-arms a finished once schedule for now', async () => {
 
 test('run now on a worker schedule still obeys the worker gate at the tick', async () => {
   const s = await world('worker:seed');
-  s.db.update(todo).set({ phase: 'review' }).where(eq(todo.id, s.todoId)).run();
+  s.db.update(todo).set({ phase: 'confirm' }).where(eq(todo.id, s.todoId)).run();
   expect((await s.run()).status).toBe(200);
   await s.scheduler.tick(Date.now() + 1);
   expect(s.steps()).toHaveLength(1);

@@ -39,14 +39,14 @@
 | [Memory](#memory) | 1 | shipped | yes | yes (not on main) | yes |  |
 | [Completed delivery and explicit merge](#merge-gate) | 1 | shipped | yes | yes | yes |  |
 | [Task references and needs-you](#needs-you) | 1 | shipped | yes | yes | gap | B2 |
-| [Plans, approval and review](#plans-and-review) | 1 | shipped | yes | gap | yes | B3 |
+| [Plans and approval](#plans-and-review) | 1 | shipped | yes | gap | yes | B3 |
 | [Phone push](#push-notifications) | 1 | shipped | yes | gap | gap | B2 |
 | [Question cards](#questions) | 1 | shipped | gap | yes (not on main) | gap | B2 |
 | [Model and work routing](#routing) | 1 | shipped | yes | yes | yes |  |
 | [Reply quote](#selection-reply) | 1 | shipped | yes | yes | yes |  |
 | [Steer, queue and stop](#steer-queue-stop) | 1 | shipped | gap | gap | gap | B3 |
 | [Machine work protocol](#step-claim) | 1 | shipped | yes | n/a | yes |  |
-| [Thread PR panel and auto-fix](#thread-pr-panel) | 1 | shipped | yes | yes | yes |  |
+| [Thread PR panel](#thread-pr-panel) | 1 | shipped | yes | yes | yes |  |
 | [Thread transcript and work trace](#thread-transcript) | 1 | shipped | yes | yes | yes |  |
 | [Threads](#threads) | 1 | shipped | yes | yes | yes |  |
 | [In-app Cairn Cloud account & billing](#cloud-account) | 2 | shipped | n/a | yes | yes |  |
@@ -78,7 +78,7 @@
 | [MCP servers](#mcp-servers) | 3 | shipped | yes | yes | yes |  |
 | [Projects](#projects) | 3 | shipped | yes | yes | yes |  |
 | [Quota wait](#quota-wait) | 3 | shipped | yes | gap | gap | B9 |
-| [Research before retry and plan](#research-loop) | 3 | shipped | yes | n/a | yes |  |
+| [Research tasks and citation checks](#research-loop) | 3 | shipped | yes | n/a | yes |  |
 | [Scheduled tasks](#schedules) | 3 | shipped | gap | gap | gap | B7 |
 | [Search](#search) | 3 | shipped | gap | yes | gap | B7 |
 | [Secrets](#secrets) | 3 | shipped | yes | yes | yes |  |
@@ -110,7 +110,7 @@ What a user can do to a running thread and how the gate verdict shows: steer, qu
 
 | Feature | Centrality | Missing |
 |---|---|---|
-| [Plans, approval and review](#plans-and-review) | 1 | Frontend design: the plan pane and reject flow have no current design |
+| [Plans and approval](#plans-and-review) | 1 | Frontend design: the plan pane and reject flow have no current design |
 | [Steer, queue and stop](#steer-queue-stop) | 1 | Research: no note on how Amp, Claude Code and Codex steer, queue and interrupt<br>Frontend design: the queued-message list, steer affordance and stop confirmation have no design<br>Backend design: no design for queue ordering, steer delivery to each harness and stop semantics |
 
 ### B4 · Execution isolation: orbs, the agent's computer, own-key sandboxes
@@ -281,7 +281,7 @@ Work for after phase 2 graduates: the native iOS app . Research and design only 
 
 ### plans-and-review
 
-**Plans, approval and review** (shipped). A thread's plan document with approval, document diffs, and review that can reject work in the same session.
+**Plans and approval** (shipped). A thread's plan document with approval, timed auto-approve that can be paused, document diffs, and a rejection that replans.
 
 - Research: [docs/research/m7-w5-ai-review-slice.md](research/m7-w5-ai-review-slice.md), [docs/research/892-gate-usage-measurement.md](research/892-gate-usage-measurement.md)
 - Frontend design: **gap**: the plan pane and reject flow have no current design
@@ -337,7 +337,7 @@ Work for after phase 2 graduates: the native iOS app . Research and design only 
 
 ### thread-pr-panel
 
-**Thread PR panel and auto-fix** (shipped). The thread that opens a PR owns it until merge: the PR panel with changes and checks, and wakes on CI, conflicts and review comments.
+**Thread PR panel** (shipped). The PR panel shows the pull request this thread opened with its changes, checks and state; it never starts work on its own.
 
 - Research: [docs/research/thread-pr-placement-2026-11-06.md](research/thread-pr-placement-2026-11-06.md) (not on main), [docs/research/review-findings-before-ready-2026-11-07.md](research/review-findings-before-ready-2026-11-07.md)
 - Frontend design: [docs/design/references/thread-review](design/references/thread-review)
@@ -593,7 +593,7 @@ Work for after phase 2 graduates: the native iOS app . Research and design only 
 
 ### research-loop
 
-**Research before retry and plan** (shipped). Threads research outward when a fix keeps failing or a new mechanism is planned, and cite sources in their plan.
+**Research tasks and citation checks** (shipped). Research tasks open as ordinary tasks, and citation checks keep their sources attached.
 
 - Research: [docs/research/research-loop-plan.md](research/research-loop-plan.md)
 - Frontend design: n/a: research runs inside threads and shows as ordinary transcript rows

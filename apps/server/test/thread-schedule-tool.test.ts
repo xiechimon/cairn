@@ -368,9 +368,7 @@ function seedScheduledRuns(s: Awaited<ReturnType<typeof world>>, count = 10) {
 describe('worker schedule security', () => {
   test.each([
     ['confirm', 'in 15 minutes'],
-    ['review', 'in 15 minutes'],
     ['confirm', '*/15 * * * *'],
-    ['review', '*/15 * * * *'],
   ] as const)(
     '%s plan/report acceptance survives a due worker %s schedule',
     async (phase, cadence) => {
@@ -380,7 +378,7 @@ describe('worker schedule security', () => {
       s.db.update(step).set({ status: 'done' }).where(eq(step.id, s.claimed.step.id)).run();
       s.db
         .update(todo)
-        .set({ phase, phaseAt: due, output: phase === 'review' ? 'info' : 'code' })
+        .set({ phase, phaseAt: due, output: 'code' })
         .where(eq(todo.id, s.todoId))
         .run();
       const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
@@ -625,7 +623,7 @@ test.each(['review', 'verify', 'merge'] as const)(
       })
       .where(eq(step.id, s.claimed.step.id))
       .run();
-    s.db.update(todo).set({ phase: 'review' }).where(eq(todo.id, s.todoId)).run();
+    s.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, s.todoId)).run();
     const claimed = await s.claim();
     expect(claimed.step.kind).toBe(kind);
     expect(

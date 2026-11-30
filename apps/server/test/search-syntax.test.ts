@@ -88,7 +88,6 @@ function corpus() {
     'confirm',
     'building',
     'needs_input',
-    'review',
     'done',
     'failed',
     'closed',
@@ -104,18 +103,9 @@ describe('search filters: is:', () => {
     expect(titles(await run(s, 'is:failed'))).toEqual(['web failed', 'api failed']);
   });
 
-  test('is:waiting matches confirm, needs_input and review (the web needs-you phases)', async () => {
+  test('is:waiting matches confirm and needs_input (the web needs-you phases)', async () => {
     const { s } = corpus();
-    expect(titles(await run(s, 'is:waiting'))).toEqual([
-      'web confirm',
-      'web needs_input',
-      'web review',
-    ]);
-  });
-
-  test('is:review matches review only', async () => {
-    const { s } = corpus();
-    expect(titles(await run(s, 'is:review'))).toEqual(['web review']);
+    expect(titles(await run(s, 'is:waiting'))).toEqual(['web confirm', 'web needs_input']);
   });
 
   test('is:running matches queued, planning and building', async () => {
@@ -150,8 +140,9 @@ describe('search filters: is:', () => {
 
   test('multiple positive is: filters are ORed', async () => {
     const { s } = corpus();
-    expect(titles(await run(s, 'is:failed is:review'))).toEqual([
-      'web review',
+    expect(titles(await run(s, 'is:failed is:waiting'))).toEqual([
+      'web confirm',
+      'web needs_input',
       'web failed',
       'api failed',
     ]);
@@ -165,7 +156,6 @@ describe('search filters: is:', () => {
       'web todo',
       'web confirm',
       'web needs_input',
-      'web review',
     ]);
   });
 });

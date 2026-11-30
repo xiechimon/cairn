@@ -36,7 +36,7 @@ describe('info report design versioning', () => {
       .run();
     server.db
       .update(todoTable)
-      .set({ phase: 'review', latestBuildId: buildId })
+      .set({ phase: 'done', latestBuildId: buildId })
       .where(eq(todoTable.id, todoId))
       .run();
 

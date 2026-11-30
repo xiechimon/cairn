@@ -40,7 +40,7 @@ describe('gate: the cache still has work in flight', () => {
     const qc = clientWith((c) =>
       c.setQueryData(
         ['todos', TEAM],
-        [todo(1, 'todo'), todo(2, 'confirm'), todo(3, 'review'), todo(4, 'done'), todo(5, 'failed')],
+        [todo(1, 'todo'), todo(2, 'confirm'), todo(3, 'done'), todo(4, 'done'), todo(5, 'failed')],
       ),
     );
     expect(hasInFlightWork(qc)).toBe(false);

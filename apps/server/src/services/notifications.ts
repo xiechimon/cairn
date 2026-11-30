@@ -235,7 +235,6 @@ export function notifyTodo(
 const OWNERSHIP_NOTIFICATION_TYPE = {
   question: 'build_review',
   confirm: 'plan_ready',
-  review: 'build_review',
   handoff: 'coordinator_handoff',
 } as const satisfies Record<NeedsYouReason, NotificationRecord['type']>;
 

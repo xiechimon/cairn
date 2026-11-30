@@ -9,7 +9,6 @@ const command = {
   workBranch: 'cairn/work',
   judgedBase: 'a'.repeat(40),
   judgedHead: 'b'.repeat(40),
-  judgedPatchDigest: `pd2:${'c'.repeat(64)}`,
 } as LocalMergeCommand;
 
 function claim(over: { kind?: string; buildId?: string; tools?: string[] }): ClaimedStep {

@@ -179,7 +179,7 @@ describe('worker ask_user on a session step', () => {
     expect(asking(todoId)).toBe(false);
   });
 
-  test('a parked question survives a move to review and is cancelled when the thread is closed', async () => {
+  test('a parked question survives a move to needs_input and is cancelled when the thread is closed', async () => {
     const { todoId, stepRow } = startSession();
     H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
     const claimed = claim(stepRow.id);
@@ -189,7 +189,7 @@ describe('worker ask_user on a session step', () => {
       { requestId: REQUEST, questions: QUESTIONS },
       { holdMs: 0 },
     );
-    setTodoPhase(deps(), todoId, 'review');
+    setTodoPhase(deps(), todoId, 'needs_input');
     expect(asking(todoId)).toBe(true);
     setTodoPhase(deps(), todoId, 'closed');
     expect(asking(todoId)).toBe(false);
@@ -415,7 +415,7 @@ describe('session steps share the build-step paths', () => {
     expect(getTodo(deps(), todoId)!.phase).toBe('done');
   });
 
-  test('a reply that moves a review thread on marks the parked question answered', async () => {
+  test('a reply that moves a needs_input thread on marks the parked question answered', async () => {
     const { todoId, stepRow } = startSession();
     H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
     const claimed = claim(stepRow.id);
@@ -430,7 +430,7 @@ describe('session steps share the build-step paths', () => {
       .set({ status: 'done', sessionId: 'sess-1' })
       .where(eq(step.id, stepRow.id))
       .run();
-    setTodoPhase(deps(), todoId, 'review');
+    setTodoPhase(deps(), todoId, 'needs_input');
     const sent = await messageThreadAsUser(deps(), H.teamId, todoId, {
       content: 'JSON please',
       clientMessageId: 'c-q',
@@ -467,7 +467,7 @@ describe('a parked worker question holds the gates', () => {
     return { todoId, buildId };
   }
 
-  test.each(['building', 'review'] as const)(
+  test.each(['building'] as const)(
     'the CI poller does not touch a %s thread with a pending question and an open PR',
     async (phase) => {
       const { todoId } = await parked(true);

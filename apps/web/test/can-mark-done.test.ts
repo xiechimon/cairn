@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { canMarkDone } from '../src/board/use-mark-done.js';
 import { probeTodo } from '../src/fixtures/core.js';
 
-const OPEN = ['todo', 'queued', 'planning', 'confirm', 'building', 'needs_input', 'review'];
+const OPEN = ['todo', 'queued', 'planning', 'confirm', 'building', 'needs_input'];
 
 describe('canMarkDone', () => {
   for (const phase of PHASE_VALUES) {
@@ -14,6 +14,6 @@ describe('canMarkDone', () => {
   }
 
   it('refuses an archived task in a finishable phase', () => {
-    expect(canMarkDone({ ...probeTodo('review', 0), archivedAt: 1 })).toBe(false);
+    expect(canMarkDone({ ...probeTodo('done', 0), archivedAt: 1 })).toBe(false);
   });
 });

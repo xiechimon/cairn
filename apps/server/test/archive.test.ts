@@ -102,33 +102,27 @@ async function action(s: ReturnType<typeof bootServer>, name: 'archive' | 'unarc
 }
 
 describe('archive is independent of task phase', () => {
-  test.each([
-    'todo',
-    'queued',
-    'planning',
-    'confirm',
-    'building',
-    'review',
-    'failed',
-    'done',
-  ] as const)('%s archives and unarchives without changing phase or phase time', async (phase) => {
-    const { s, now } = world(phase, 'done');
-    const archived = await action(s, 'archive');
-    expect(archived).toMatchObject({
-      phase,
-      phaseAt: now,
-      archivedAt: expect.any(Number),
-      hasChanges: true,
-    });
-    expect(await action(s, 'archive')).toEqual(archived);
-    expect(await action(s, 'unarchive')).toMatchObject({
-      phase,
-      phaseAt: now,
-      archivedAt: null,
-      hasChanges: true,
-    });
-    expect((await req(s.app, 'GET', '/api/todos/todo-archive')).status).toBe(200);
-  });
+  test.each(['todo', 'queued', 'planning', 'confirm', 'building', 'failed', 'done'] as const)(
+    '%s archives and unarchives without changing phase or phase time',
+    async (phase) => {
+      const { s, now } = world(phase, 'done');
+      const archived = await action(s, 'archive');
+      expect(archived).toMatchObject({
+        phase,
+        phaseAt: now,
+        archivedAt: expect.any(Number),
+        hasChanges: true,
+      });
+      expect(await action(s, 'archive')).toEqual(archived);
+      expect(await action(s, 'unarchive')).toMatchObject({
+        phase,
+        phaseAt: now,
+        archivedAt: null,
+        hasChanges: true,
+      });
+      expect((await req(s.app, 'GET', '/api/todos/todo-archive')).status).toBe(200);
+    },
+  );
 
   test('a task closed before it finished keeps its phase when archived and goes back to todo when unarchived', async () => {
     const { s, now } = world('closed', 'done');
@@ -449,7 +443,7 @@ test('another step polling clears stale stop rows without consuming another live
   expect(s.db.select().from(stopPending).get()).toMatchObject({ stepId: 'live-step' });
 });
 
-test.each(['confirm', 'review', 'failed'] as const)(
+test.each(['confirm', 'failed'] as const)(
   'archived %s tasks are excluded from attention and team progress',
   async (phase) => {
     const { s } = world(phase, 'done');
@@ -485,33 +479,6 @@ test('archive removes running tasks from phase-filtered lists', async () => {
   await action(s, 'archive');
   expect(await (await req(s.app, 'GET', '/api/todos')).json()).toEqual([]);
 });
-
-test.each(['building', 'review'] as const)(
-  'archived %s tasks skip CI grind but keep review reconciliation',
-  async (phase) => {
-    const { s, deps } = world(phase, 'done');
-    s.db
-      .update(project)
-      .set({ repoKind: 'github', githubRepo: 'owner/repo' })
-      .where(eq(project.id, 'project-archive'))
-      .run();
-    s.db.update(build).set({ prNumber: 42 }).where(eq(build.id, 'build-archive')).run();
-    await action(s, 'archive');
-    const logs: object[] = [];
-    const poller = createCiPoller(deps, {
-      githubFetch: async () => new Response('{}', { status: 404 }),
-      logger: {
-        info: (entry, message) => {
-          if (message === 'ci pr-checks sweep') logs.push(entry);
-        },
-      },
-    });
-    await poller.sweep();
-    expect(logs).toEqual([
-      expect.objectContaining({ candidates: 0, reviewCandidates: phase === 'review' ? 1 : 0 }),
-    ]);
-  },
-);
 
 test.each(['stop', 'failure', 'complete', 'abandon', 'delete-task', 'delete-project'] as const)(
   'archive stop cleanup survives without triggers through %s',
@@ -582,65 +549,6 @@ test.each(['stopped', 'success', 'failed'] as const)(
   },
 );
 
-test.each(['merged', 'closed'] as const)('archived review reconciles a %s PR', async (state) => {
-  const { s, deps, now } = world('review', 'done');
-  s.db
-    .update(project)
-    .set({ repoKind: 'github', githubRepo: 'owner/repo' })
-    .where(eq(project.id, 'project-archive'))
-    .run();
-  s.db.update(build).set({ prNumber: 42 }).where(eq(build.id, 'build-archive')).run();
-  s.db
-    .insert(autonomousMergeAdmission)
-    .values({
-      buildId: 'build-archive',
-      teamId: s.team.id,
-      state: 'pending',
-      createdAt: now,
-      landedAt: null,
-    })
-    .run();
-  await action(s, 'archive');
-  const poller = createCiPoller(deps, {
-    githubFetch: async (input) =>
-      new Response(
-        JSON.stringify(
-          String(input).includes('/pulls/42')
-            ? {
-                number: 42,
-                state: 'closed',
-                merged: state === 'merged',
-                merged_at: new Date(now).toISOString(),
-                merge_commit_sha: 'a'.repeat(40),
-                head: {
-                  sha: 'a'.repeat(40),
-                  ref: conversationBranch('build-archive'),
-                  repo: { id: 1 },
-                },
-                base: { ref: 'main', repo: { id: 1, default_branch: 'main' } },
-              }
-            : [],
-        ),
-        { status: 200 },
-      ),
-  });
-  await poller.sweep(now);
-  if (state === 'closed') await poller.sweep(now + 300_000);
-  expect(s.db.select().from(todo).where(eq(todo.id, 'todo-archive')).get()).toMatchObject({
-    phase: state === 'merged' ? 'done' : 'failed',
-    archivedAt: expect.any(Number),
-  });
-  if (state === 'merged')
-    expect(s.db.select().from(autonomousMergeAdmission).get()).toMatchObject({
-      state: 'merged',
-      landedAt: now,
-    });
-  expect(await action(s, 'unarchive')).toMatchObject({
-    phase: state === 'merged' ? 'done' : 'failed',
-    archivedAt: null,
-  });
-});
-
 test('a failure handler captured before archive still honors the persisted stop after Undo', async () => {
   const { s, deps } = world();
   const captured = s.db.select().from(step).where(eq(step.id, 'step-archive')).get()!;
@@ -657,40 +565,17 @@ test('a failure handler captured before archive still honors the persisted stop 
   });
 });
 
-test('archived review PR conflicts do not enqueue another build', async () => {
-  const { s, deps } = world('review', 'done');
-  s.db.update(project).set({ repoKind: 'github', githubRepo: 'owner/repo' }).run();
-  s.db.update(build).set({ prNumber: 42 }).run();
-  await action(s, 'archive');
-  await createCiPoller(deps, {
-    githubFetch: async () =>
-      new Response(
-        JSON.stringify({
-          number: 42,
-          state: 'open',
-          merged: false,
-          mergeable_state: 'dirty',
-          head: { sha: 'a'.repeat(40), ref: conversationBranch('build-archive'), repo: { id: 1 } },
-          base: { ref: 'main', repo: { id: 1, default_branch: 'main' } },
-        }),
-        { status: 200 },
-      ),
-  }).sweep();
-  expect(s.db.select().from(todo).where(eq(todo.id, 'todo-archive')).get()?.phase).toBe('review');
-  expect(s.db.select().from(step).all()).toHaveLength(1);
-});
-
 test.each(['plan', 'build', 'review', 'verify'] as const)(
   'an ordinary archived %s completion does not advance task phase',
   async (kind) => {
-    const { s, deps } = world('review');
+    const { s, deps } = world('done');
     s.db.update(todo).set({ archivedAt: 123 }).where(eq(todo.id, 'todo-archive')).run();
     s.db.update(step).set({ kind }).where(eq(step.id, 'step-archive')).run();
     completeStep(deps, 'step-archive', { hasChanges: true });
     expect(s.db.select().from(todo).where(eq(todo.id, 'todo-archive')).get()).toMatchObject({
-      phase: 'review',
+      phase: 'done',
       archivedAt: 123,
     });
-    expect(await action(s, 'unarchive')).toMatchObject({ phase: 'review', archivedAt: null });
+    expect(await action(s, 'unarchive')).toMatchObject({ phase: 'done', archivedAt: null });
   },
 );

@@ -113,7 +113,7 @@ The production local landing is `applyMergeLanding`
 4. updates the ref (`:45`).
 
 It does not compare a patch digest or a judged base with the current ones, and
-`judgedBase` / `judgedPatchDigest` appear nowhere outside `merge-decision.ts` and its test.
+those two re-checks appear nowhere outside the retired decision code and its test.
 So P3 holds for the decision function, and the wiring that would make those two re-checks
 happen has not landed. The fast-forward check is present and is what `P3B_NoFfCheck` proves
 is load-bearing.

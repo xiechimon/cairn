@@ -176,7 +176,7 @@ export async function runGithubEmulatorCase() {
         teamId: world.team.id,
         projectId: 'project',
         title: 'D109',
-        phase: 'review',
+        phase: 'done',
         phaseAt: 1,
         seqNum: 1,
         latestBuildId: 'build',

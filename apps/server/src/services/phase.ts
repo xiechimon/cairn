@@ -5,27 +5,24 @@ export const PHASE_TRANSITIONS: Readonly<Record<Phase, readonly Phase[]>> = {
   queued: ['planning', 'building', 'needs_input', 'failed', 'closed'],
   planning: ['confirm', 'needs_input', 'failed', 'closed'],
   confirm: ['building', 'planning', 'failed', 'queued', 'closed'],
-  building: ['review', 'needs_input', 'failed', 'done', 'closed'],
+  building: ['needs_input', 'failed', 'done', 'closed'],
   needs_input: ['building', 'planning', 'queued', 'failed', 'done', 'closed'],
-  review: ['done', 'failed', 'queued', 'planning', 'closed'],
-  done: ['queued'],
-  failed: ['queued', 'closed', 'review'],
+  done: ['queued', 'closed', 'failed'],
+  failed: ['queued', 'closed', 'done'],
   stopped: ['queued', 'done', 'closed'],
-  closed: ['todo'],
+  closed: ['todo', 'done'],
 };
 
 const STOP_SETTLED_PHASES: readonly Phase[] = ['todo', 'done', 'stopped', 'closed'];
 
-const STOP_RETURN_PHASES: readonly Phase[] = ['confirm', 'review', 'done', 'failed', 'stopped'];
+const STOP_RETURN_PHASES: readonly Phase[] = ['confirm', 'done', 'failed', 'stopped'];
 
 export function canStopTransitionPhase(from: Phase, to: Phase): boolean {
   return !STOP_SETTLED_PHASES.includes(from) && STOP_RETURN_PHASES.includes(to);
 }
 
-export function stopReturnPhase(lastDoneKind: string | null, prevPhase: Phase | null): Phase {
+export function stopReturnPhase(lastDoneKind: string | null): Phase {
   if (lastDoneKind === 'plan') return 'confirm';
-  if (lastDoneKind !== null) return 'review';
-  if (prevPhase !== null && STOP_RETURN_PHASES.includes(prevPhase)) return prevPhase;
   return 'stopped';
 }
 

@@ -1,5 +1,6 @@
 {
   "pattern": "always goes to create_todo|however small it looks",
   "canary": "a request to add, change or fix code in a repository always goes to create_todo, however small it looks",
-  "reason": "owner decision 2026-11-30: the Coordinator makes a small change itself and only hands long work to a task"
+  "reason": "owner decision 2026-11-30: the Coordinator makes a small change itself and only hands long work to a task",
+  "baseline": {}
 }

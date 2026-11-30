@@ -74,8 +74,8 @@ function dynLeftover(
     agent: R3_BUILDER,
     latestBuildId: `r8-dynamic-conv-${seq}`,
     lastRunAt: r8(23 - hoursAgo, 44),
-    hasChanges: phase === 'review' || phase === 'done',
-    hasPlan: phase === 'review',
+    hasChanges: phase === 'done',
+    hasPlan: phase === 'done',
     buildHistory: [{ buildId: `r8-dynamic-conv-${seq}`, createdAt: r8(23 - hoursAgo, 40) }],
     sourceTodo: null,
     v: 3,
@@ -83,7 +83,7 @@ function dynLeftover(
 }
 
 const R8_LEFTOVERS = [
-  dynLeftover(13, '给 README.md 增加「项目结构」一节并链接贡献指南', 'review', 6),
+  dynLeftover(13, '给 README.md 增加「项目结构」一节并链接贡献指南', 'done', 6),
   dynLeftover(14, '给 index.html 的页面标题加上项目名后缀', 'done', 6),
   dynLeftover(11, '编写 CONTRIBUTING.md 贡献指南', 'done', 6),
 ];

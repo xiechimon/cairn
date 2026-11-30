@@ -44,7 +44,7 @@ function conversation(stream: FakeEventSource, id: string, event: object) {
   stream.push({ type: 'conversation', conversationId: id, event });
 }
 
-function todoFrame(phase: 'building' | 'review') {
+function todoFrame(phase: 'building' | 'done') {
   return {
     type: 'todo',
     doc: todoRecordSchema.parse({
@@ -265,7 +265,7 @@ test.each(['success', 'failure', 'unmount'] as const)(
     await vi.advanceTimersByTimeAsync(0);
     expect(queryFn).toHaveBeenCalledOnce();
 
-    next.push(todoFrame('review'));
+    next.push(todoFrame('done'));
     recovery.resolve({ todos: [] });
     await vi.advanceTimersByTimeAsync(STREAM_REFRESH_QUIET_MS - 1);
     expect(status.mock.calls).toEqual([[true]]);
@@ -399,7 +399,7 @@ test('a legacy todo frame refreshes saved transcript rows without a message fram
   await vi.waitFor(() => expect(queryFn).toHaveBeenCalledOnce());
   await vi.waitFor(() => expect(qc.getQueryState(queryKey)?.fetchStatus).toBe('idle'));
   queryFn.mockClear();
-  stream.push(todoFrame('review'));
+  stream.push(todoFrame('done'));
 
   await vi.waitFor(() => expect(qc.getQueryData(queryKey)).toEqual(['saved deliverable']));
   expect(queryFn).toHaveBeenCalledOnce();

@@ -27,7 +27,7 @@ const base = 'b'.repeat(40);
 const head = 'a'.repeat(40);
 const tools = ['合并分支', '推送分支'];
 
-function fixture(localChecks = ['true']) {
+function fixture() {
   const s = bootServer();
   disposals.push(() => s.dispose());
   s.db
@@ -38,7 +38,6 @@ function fixture(localChecks = ['true']) {
       name: 'Local',
       repoKind: 'local',
       localPath: '/repo',
-      autonomy: { localChecks },
     })
     .run();
   seedSessionRoute(s, { provider: 'stub-gw', modelId: 'stub', tools });
@@ -86,17 +85,6 @@ function fixture(localChecks = ['true']) {
       ...systemGitOps,
       listBranches: async () => ({ defaultBranch: 'main', branches: [] }),
       resolveCommit: async () => base,
-      localCompareFiles: async () => [
-        {
-          status: 'modified' as const,
-          filename: 'src/local.ts',
-          previousFilename: null,
-          sha: 'd'.repeat(40),
-          additions: 1,
-          deletions: 0,
-          patchSha: 'd'.repeat(64),
-        },
-      ],
     },
   };
   const merge = () =>
@@ -118,10 +106,8 @@ test('explicit local merge pins the delivery', async () => {
     defaultBranch: 'main',
     judgedBase: base,
     judgedHead: head,
-    localChecks: ['true'],
     identity: { name: f.s.user.displayName, email: 'cairn@localhost' },
   });
-  expect(command?.judgedPatchDigest).toMatch(/^pd2:[a-f0-9]{64}$/);
   expect(f.s.db.select().from(todo).get()?.phase).toBe('done');
   await expect(requestMerge(f.deps, 'build')).rejects.toThrow('合并步');
   expect(
@@ -133,12 +119,11 @@ test('explicit local merge pins the delivery', async () => {
   ).toHaveLength(1);
 });
 
-test('a fresh local project needs no mandatory check list or second model', async () => {
-  const f = fixture([]);
+test('a fresh local project needs no check list or second model', async () => {
+  const f = fixture();
   const bot = { name: 'cairn-bot', email: 'bot@example.invalid' };
   await requestMerge({ ...f.deps, githubAppIdentity: bot }, 'build');
   expect(parseLocalMergeInstruction(f.merge().prompt)).toMatchObject({
-    localChecks: [],
     identity: bot,
   });
 });
@@ -165,7 +150,7 @@ test.each([
   expect(f.merge()).toBeUndefined();
 });
 
-test.each(['delivery', 'archive', 'base', 'path', 'checks'] as const)(
+test.each(['delivery', 'archive', 'base', 'path'] as const)(
   'changed %s during repository reads cannot issue a merge',
   async (changed) => {
     const f = fixture();
@@ -173,17 +158,12 @@ test.each(['delivery', 'archive', 'base', 'path', 'checks'] as const)(
       ...f.deps,
       gitOps: {
         ...f.deps.gitOps,
-        localCompareFiles: async () => {
+        resolveCommit: async () => {
           if (changed === 'delivery') f.s.db.update(todo).set({ latestBuildId: 'newer' }).run();
           if (changed === 'archive') f.s.db.update(todo).set({ archivedAt: 1 }).run();
           if (changed === 'base') f.s.db.update(project).set({ baseBranch: 'other' }).run();
           if (changed === 'path') f.s.db.update(project).set({ localPath: '/other' }).run();
-          if (changed === 'checks')
-            f.s.db
-              .update(project)
-              .set({ autonomy: { localChecks: ['false'] } })
-              .run();
-          return f.deps.gitOps.localCompareFiles();
+          return base;
         },
       },
     };
@@ -213,41 +193,7 @@ test('completed delivery merge remains claimable despite old autonomy controls',
   expect(f.s.db.select().from(todo).get()?.phase).toBe('done');
 });
 
-test.each(['base', 'checks', 'project', 'delivery'] as const)(
-  'changed %s authorization is refused at claim and releases its reservation',
-  async (changed) => {
-    const f = fixture();
-    await requestMerge(f.deps, 'build');
-    f.s.db
-      .insert(machine)
-      .values(
-        readyMachine({
-          id: 'worker',
-          teamId: f.s.team.id,
-          name: 'Worker',
-          online: true,
-        }),
-      )
-      .run();
-    if (changed === 'base') f.s.db.update(project).set({ baseBranch: 'other' }).run();
-    if (changed === 'checks')
-      f.s.db
-        .update(project)
-        .set({
-          autonomy: {
-            localChecks: ['false'],
-          },
-        })
-        .run();
-    if (changed === 'project') f.s.db.update(project).set({ repoKind: 'hosted' }).run();
-    if (changed === 'delivery') f.s.db.update(todo).set({ latestBuildId: 'newer' }).run();
-    expect(await claimStep(f.deps, 'worker', f.s.team.id, 0, 'http://localhost')).toBeNull();
-    expect(f.merge().status).toBe('failed');
-    expect(f.s.db.select().from(autonomousMergeAdmission).all()).toEqual([]);
-  },
-);
-
-test.each(['merged', 'held', 'recheck', 'checks-failed'] as const)(
+test.each(['merged', 'held', 'failed'] as const)(
   'local %s report records the outcome and clears stop state without reopening the task',
   async (outcome) => {
     const f = fixture();

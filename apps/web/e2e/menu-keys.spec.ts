@@ -180,7 +180,7 @@ test('a highlighted dark menu row keeps its shortcut hint at 4.5:1', async ({ pa
   await page.addInitScript(() => localStorage.setItem('cairn-theme', 'dark'));
   await openMoreMenu(page);
   const row = moreMenu(page).getByRole('menuitem').first();
-  await row.hover();
+  await row.hover({ force: true });
   await row.focus();
   const hint = row.locator('[data-slot="dropdown-menu-shortcut"]');
   const colors = await row.evaluate((el) => {

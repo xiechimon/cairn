@@ -3,21 +3,18 @@ import { expect, type Page, test } from '@playwright/test';
 const HOME = '/app?scenario=home-c';
 const panel = (page: Page) => page.getByTestId('side-chat');
 
-test('a review thread keeps its updates out of the conversation and in the artifact panel, and the head shows the update count', async ({
+test('a delivered thread keeps its plan out of the conversation and in the artifact panel', async ({
   page,
 }) => {
   await page.goto(`${HOME}&thread=home-c-review`);
   await expect(panel(page)).toBeVisible();
   await expect(page.getByTestId('thread-updates')).toHaveCount(0);
-  await expect(page.getByTestId('side-chat-status')).toContainText('待你审阅·1 条更新');
+  await expect(page.getByTestId('side-chat-status')).toContainText('待你回答');
   await panel(page).getByRole('button', { name: '更多操作…' }).click();
   await page.getByRole('menuitem', { name: '计划' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const plan = page.getByTestId('artifact-panel');
   await expect(plan).toBeVisible();
-  await expect(plan.getByTestId('thread-updates')).toContainText('决定与更新');
-  await expect(plan.getByTestId('thread-updates')).toContainText('r7 rebaseline probe');
-  await expect(plan.getByTestId('thread-updates').locator('time')).toContainText('更新');
   await expect(plan.getByTestId('research-report-doc')).toBeVisible();
 });
 

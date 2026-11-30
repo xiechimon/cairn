@@ -1,6 +1,6 @@
 # AI review launch full chain (detail-page composer, #312)
 
-Users launch a round of AI review from a confirm- or review-gate todo's detail page: the composer shows an `AI 审核` button -> clicking opens the 560-wide modal (a search row + agent rows + an optional focus textarea + a `开始审核` primary button) -> pick an agent and launch -> the composer's placeholder is replaced with `AI 审核进行中…` and a launch row is inserted into the timeline. This is the second live surface of the detail page in the map. The launch + enqueue is provable through the API alone (drive-review.mjs, no daemon needed); **a real daemon executing the review step (claim -> done -> the verdict persisted) and the blocking auto-revision loop are covered by drive-review-blocking.mjs (see the Cross-reference at the end)**.
+Users launch a round of AI review from a confirm- or review-gate todo's detail page: the composer shows an `AI 审核` button -> clicking opens the 560-wide modal (a search row + agent rows + an optional focus textarea + a `开始审核` primary button) -> pick an agent and launch -> the composer's placeholder is replaced with `AI 审核进行中…` and a launch row is inserted into the timeline. This is the second live surface of the detail page in the map. The launch + enqueue is provable through the API alone (drive-review.mjs, no daemon needed).
 
 ## Sub-features
 
@@ -51,6 +51,5 @@ Preconditions (simpler than stop-button, no daemon + gated stub needed):
 
 ## Cross-reference
 
-- **The blocking auto-revision loop (#330/#332)** = this feature's downstream extension, with its own dedicated probe `scripts/drive-review-blocking.mjs` (needs the `REVIEW_MACHINE_TOKEN` env, output by the seed). It verifies: the review step claimed -> done by a real daemon -> the findings contain a blocking verdict -> the `REVIEW_VERDICT_KIND` message row lands (conclusion + numbered findings) -> the phase turns planning (the auto-revision loop) -> the edit_plan adjustment-summary row. Evidence `2026-09-27T02-46-23-223Z-review-blocking/result.json` (23 checks allOk=true).
-- **A real daemon executing the review step** (not an API simulation): measured in this session on 2026-09-28 — a confirm-phase todo -> the UI launches the review -> the `review` step goes `claimed` -> `done` in the daemon -> the conversation lands a `{"kind":"review_verdict",...}` message. When the stub has no real findings, verdict = `审核未返回结论` with findings=[], the phase stays confirm and does not trigger revision (triggering revision needs drive-review-blocking's special stub responses).
+- **A real daemon executing the review step** (not an API simulation): measured in this session on 2026-09-28 — a confirm-phase todo -> the UI launches the review -> the `review` step goes `claimed` -> `done` in the daemon -> the conversation lands a `{"kind":"review_verdict",...}` message. When the stub has no real findings, verdict = `审核未返回结论` with findings=[] and the phase stays confirm.
 - Selector note for the launch surface: the button's aria-label for `review-button-visible` = `AI 审核` (`button[aria-label="AI 审核"]`), not the `.composer-ai-review` class (drive-review.mjs locates it by aria-label).

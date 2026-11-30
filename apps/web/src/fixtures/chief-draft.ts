@@ -85,7 +85,8 @@ const acmeReview: TodoRecord = {
   title: '给 acme-api 的限流加一组回归测试',
   spec: '给 acme-api 的限流加一组回归测试',
   projectId: ACME_API,
-  section: 'ready_for_review',
+  phase: 'needs_input',
+  section: 'needs_input',
 };
 
 export const sidebarRef: FixtureSet = {

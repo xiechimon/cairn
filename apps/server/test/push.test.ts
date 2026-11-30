@@ -831,22 +831,6 @@ describe('phase pushes reach only needs-human events (#1784); 410 prunes', () =>
     }
   });
 
-  test('a delivered build notifies the person', async () => {
-    const fake = await fakePushServer();
-    const s = bootServer({ pushEndpointHosts: TEST_PUSH_HOSTS });
-    try {
-      await subscribe(s.app, s.team.id, fake.endpoint('/review'), 'https://cairn.example');
-      const todo = await makeTodo(s);
-      s.db.update(todoTable).set({ phase: 'building' }).where(eq(todoTable.id, todo.id)).run();
-      setTodoPhase(s.svc, todo.id, 'review');
-      await expect.poll(() => fake.requests.length, { timeout: 1500 }).toBe(1);
-      expect(digestRows(s)).toHaveLength(0);
-    } finally {
-      fake.close();
-      s.dispose();
-    }
-  });
-
   test('a user-started PR completion is fyi: no push and no digest', async () => {
     const fake = await fakePushServer();
     const s = bootServer({ pushEndpointHosts: TEST_PUSH_HOSTS });
@@ -868,7 +852,7 @@ describe('phase pushes reach only needs-human events (#1784); 410 prunes', () =>
           prUrl: 'https://github.com/x/y/pull/42',
         })
         .run();
-      setTodoPhase(s.svc, todo.id, 'review');
+      setTodoPhase(s.svc, todo.id, 'done');
       await subscribe(s.app, s.team.id, endpoint, 'https://cairn.example');
       finishTodoDone(s.svc, todo.id, buildId);
       await new Promise((resolve) => setTimeout(resolve, 300));

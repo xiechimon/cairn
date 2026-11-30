@@ -35,7 +35,7 @@ const WIRE_CARD = {
   projectId: PROJECT_ID,
   title: TITLE,
   spec: SPEC,
-  phase: 'review',
+  phase: 'done',
   phaseAt: 0,
   seqNum: 9,
   orderIndex: 0,

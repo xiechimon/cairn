@@ -33,7 +33,6 @@ const row = (s: TestServer, id: string) =>
 describe('the PATCH phase=todo gate for started cards (#1486)', () => {
   test.each<[Phase, History]>([
     ['done', { hasChanges: true }],
-    ['review', { latestBuildId: 'build-1' }],
     ['confirm', { hasPlan: true }],
     ['failed', { lastRunAt: 1 }],
     ['queued', {}],
@@ -49,7 +48,7 @@ describe('the PATCH phase=todo gate for started cards (#1486)', () => {
     expect(row(s, id)).toEqual(before);
   });
 
-  test.each<Phase>(['done', 'review', 'confirm', 'failed'])(
+  test.each<Phase>(['done', 'confirm', 'failed'])(
     '失败方式 2：没开始过的 %s 卡 → 200 挪回待开始',
     async (phase) => {
       const { s, id } = await setup(phase);

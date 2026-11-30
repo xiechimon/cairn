@@ -191,69 +191,6 @@ describe('ownerOf (#3512)', () => {
     { name: 'closed', phase: 'closed', owner: null },
     { name: 'confirm', phase: 'confirm', owner: 'owner' },
     { name: 'archived confirm', phase: 'confirm', archived: true, owner: null },
-    { name: 'code review, autonomous, no repository', phase: 'review', owner: 'owner' },
-    {
-      name: 'code review, autonomous, GitHub project without a PR',
-      phase: 'review',
-      repo: 'github',
-      hasChanges: true,
-      owner: 'owner',
-    },
-    {
-      name: 'code review, autonomous, local repository with changes: a person lands it',
-      phase: 'review',
-      repo: 'local',
-      hasChanges: true,
-      owner: 'owner',
-    },
-    {
-      name: 'code review, autonomous, hosted repository with changes: a person lands it',
-      phase: 'review',
-      repo: 'hosted',
-      hasChanges: true,
-      owner: 'owner',
-    },
-    {
-      name: 'code review, autonomous, local repository without changes',
-      phase: 'review',
-      repo: 'local',
-      owner: 'owner',
-    },
-    {
-      name: 'code review, autonomous, human blocker',
-      phase: 'review',
-      gate: 'human',
-      prNumber: 7,
-      owner: 'owner',
-    },
-    {
-      name: 'code review, PR not evaluated yet',
-      phase: 'review',
-      prNumber: 7,
-      owner: 'owner',
-    },
-    {
-      name: 'code review, checks still running',
-      phase: 'review',
-      prNumber: 7,
-      gate: 'transient',
-      owner: 'owner',
-    },
-    {
-      name: 'code review, evaluated',
-      phase: 'review',
-      prNumber: 7,
-      gate: 'ready',
-      owner: 'owner',
-    },
-    {
-      name: 'code review, evaluated before this review entry',
-      phase: 'review',
-      prNumber: 7,
-      gate: 'stale',
-      owner: 'owner',
-    },
-    { name: 'info review', phase: 'review', output: 'info', owner: 'coordinator' },
     { name: 'failure owed a retry', phase: 'failed', failure: 'owed-retry', owner: null },
     {
       name: 'transient failure awaiting automatic retry',
@@ -264,7 +201,6 @@ describe('ownerOf (#3512)', () => {
     { name: 'parked failure', phase: 'failed', failure: 'parked', owner: 'coordinator' },
     { name: 'question while building', phase: 'building', question: true, owner: 'coordinator' },
     { name: 'question while planning', phase: 'planning', question: true, owner: 'coordinator' },
-    { name: 'question in review', phase: 'review', question: true, owner: 'coordinator' },
   ];
 
   test.each(cases)('$name -> $owner', async (c) => {
@@ -323,7 +259,6 @@ describe('pending questions and the inbox read ownerOf (#3512)', () => {
 
   test('/api/needs-you takes each reason from ownerOf, not from the phase', async () => {
     const confirm = openWorld({ phase: 'confirm' });
-    const review = openWorld({ phase: 'review' });
     const asking = openWorld({ phase: 'building' });
     await ask(asking, 'ask-0000000f');
     asking.s.db
@@ -331,10 +266,10 @@ describe('pending questions and the inbox read ownerOf (#3512)', () => {
       .set({ phase: 'needs_input' })
       .where(eq(todoTable.id, asking.todoId))
       .run();
-    const reasons = [confirm, review, asking].map((w) =>
+    const reasons = [confirm, asking].map((w) =>
       listNeedsYou(w.deps, w.s.team.id).current.map((entry) => [entry.todo.owner, entry.reason]),
     );
-    expect(reasons).toEqual([[['owner', 'confirm']], [['owner', 'review']], []]);
+    expect(reasons).toEqual([[['owner', 'confirm']], []]);
   });
 });
 
@@ -765,17 +700,6 @@ describe('a Coordinator turn that changes nothing hands the task to the owner (t
     expect(wakes(w)).toHaveLength(2);
   });
 
-  test('the Coordinator can still accept a review it handed over', () => {
-    const w = openWorld({ phase: 'building', output: 'info' });
-    setTodoPhase(w.deps, w.todoId, 'review');
-    reconcileOwners(w.deps);
-    endTurn(w);
-    reconcileOwners(w.deps);
-    expect(ownerNow(w)).toBe('owner');
-    const out = transitionTodos(w.deps, w.s.team.id, [w.todoId], 'done', coordinatorActor);
-    expect(out.transitioned).toEqual([w.todoId]);
-  });
-
   test('the failed wake names the settling actions and no longer allows a silent end', () => {
     const w = failedWorld();
     const [prompt] = wakes(w);
@@ -784,192 +708,6 @@ describe('a Coordinator turn that changes nothing hands the task to the owner (t
     }
     expect(prompt).toMatch(/update_todo.*blockedBy.*message_thread/);
     expect(prompt).not.toContain('否则不发消息');
-  });
-
-  describe('wake persistence stays atomic (#3669)', () => {
-    const lastNotified = (w: World) =>
-      w.s.db.select().from(todoTable).where(eq(todoTable.id, w.todoId)).get()?.lastNotifiedOwner;
-
-    const turnOf = (w: World) =>
-      w.s.db.select().from(todoTable).where(eq(todoTable.id, w.todoId)).get()?.coordinatorTurn;
-
-    test('a wake enqueue that cannot complete writes no checkpoint at all', () => {
-      const w = openWorld({ phase: 'review', output: 'info' });
-      w.s.db
-        .update(buildTable)
-        .set({ reportAttachmentId: 'att-dead' })
-        .where(eq(buildTable.id, w.buildId))
-        .run();
-      const chiefId = `chief-${w.todoId}`;
-      w.s.db
-        .insert(chief)
-        .values({
-          id: chiefId,
-          userId: w.s.user.id,
-          teamId: w.s.team.id,
-          watches: [
-            {
-              todoId: w.todoId,
-              projectId: w.projectId,
-              seqNum: 1,
-              title: 'Task',
-              projectName: 'owner',
-              phase: 'review',
-              reason: 'test',
-              createdAt: nowMs(),
-              threadId: 'gone-thread',
-              threadTitle: 'gone',
-            },
-          ],
-          createdAt: nowMs(),
-        })
-        .run();
-      reconcileOwners(w.deps);
-      expect(lastNotified(w)).toBe('none');
-      expect(turnOf(w)).toBeNull();
-      w.s.db
-        .update(buildTable)
-        .set({ reportAttachmentId: null })
-        .where(eq(buildTable.id, w.buildId))
-        .run();
-      reconcileOwners(w.deps);
-      expect(lastNotified(w)).toBe('coordinator');
-      expect(wakeStep(w)).toHaveLength(1);
-    });
-
-    test('a torn write that lost only the turn pointer is adopted, not duplicated', () => {
-      const w = failedWorld();
-      const wake = wakeStep(w)[0]!;
-      w.s.db
-        .update(todoTable)
-        .set({ coordinatorTurn: null })
-        .where(eq(todoTable.id, w.todoId))
-        .run();
-      w.s.db
-        .delete(dueEvent)
-        .where(eq(dueEvent.id, ownershipHandoffEventId(wake.id)))
-        .run();
-      reconcileOwners(w.deps);
-      expect(turnOf(w)?.stepId).toBe(wake.id);
-      expect(handoffEvent(w, wake.id)).toBeDefined();
-      expect(wakeStep(w)).toHaveLength(1);
-      expect(ownerNow(w)).toBe('coordinator');
-    });
-
-    test('a torn write that lost the whole wake is re-enqueued on reconcile', () => {
-      const w = failedWorld();
-      for (const row of wakeStep(w)) {
-        w.s.db.delete(stepTable).where(eq(stepTable.id, row.id)).run();
-      }
-      w.s.db
-        .update(todoTable)
-        .set({ coordinatorTurn: null })
-        .where(eq(todoTable.id, w.todoId))
-        .run();
-      reconcileOwners(w.deps);
-      const wake = wakeStep(w)[0];
-      expect(wake).toBeDefined();
-      expect(turnOf(w)?.stepId).toBe(wake!.id);
-      expect(handoffEvent(w, wake!.id)).toBeDefined();
-    });
-
-    test('a gate retry that outlived its torn pointer is adopted, not handed off early', () => {
-      const w = openWorld({ phase: 'review', output: 'info' });
-      reconcileOwners(w.deps);
-      const wake = wakeStep(w)[0]!;
-      expect(wake.prompt).toMatch(/^\[wake:gate\]/);
-      w.s.db
-        .update(stepTable)
-        .set({ status: 'failed', finishedAt: nowMs() })
-        .where(eq(stepTable.id, wake.id))
-        .run();
-      const retryId = newRecordId();
-      w.s.db
-        .insert(stepTable)
-        .values({
-          id: retryId,
-          buildId: wake.buildId,
-          kind: 'chief',
-          status: 'pending',
-          prompt: (wake.prompt ?? '').replace(/attempt=0$/, 'attempt=1'),
-          createdAt: nowMs(),
-        })
-        .run();
-      const before = w.notified();
-      reconcileOwners(w.deps);
-      expect(ownerNow(w)).toBe('coordinator');
-      expect(turnOf(w)?.stepId).toBe(retryId);
-      expect(handoffEvent(w, retryId)).toBeDefined();
-      expect(w.notified()).toBe(before);
-      expect(w.s.db.select().from(stepTable).where(eq(stepTable.id, retryId)).get()?.status).toBe(
-        'pending',
-      );
-    });
-
-    test('recoverGateWake persists the retry, the new pointer and the deadline together', () => {
-      const w = openWorld({ phase: 'review', output: 'info' });
-      reconcileOwners(w.deps);
-      const wake = wakeStep(w)[0]!;
-      w.s.db
-        .update(stepTable)
-        .set({ status: 'failed', finishedAt: nowMs() })
-        .where(eq(stepTable.id, wake.id))
-        .run();
-      recoverGateWake(
-        w.deps,
-        w.s.db.select().from(stepTable).where(eq(stepTable.id, wake.id)).get()!,
-      );
-      const retry = wakeStep(w).find(
-        (row) => row.id !== wake.id && row.prompt?.includes('attempt=1'),
-      );
-      expect(retry).toBeDefined();
-      expect(turnOf(w)?.stepId).toBe(retry!.id);
-      expect(handoffEvent(w, retry!.id)).toBeDefined();
-      expect(handoffEvent(w, wake.id)).toBeUndefined();
-      expect(ownerNow(w)).toBe('coordinator');
-    });
-  });
-});
-
-describe('the Coordinator can act on what it owns (#3512)', () => {
-  const coordinator = {
-    kind: 'agent' as const,
-    name: 'Coordinator',
-    stopActor: 'coordinator' as const,
-  };
-
-  test.each([
-    { output: 'info' as const, owner: 'coordinator', done: true },
-    { output: 'code' as const, owner: 'owner', done: false },
-  ])('a default-policy $output review owned by $owner: complete_todos done=$done', (c) => {
-    const w = openWorld({ phase: 'review', output: c.output });
-    expect(ownerNow(w)).toBe(c.owner);
-    const out = transitionTodos(w.deps, w.s.team.id, [w.todoId], 'done', coordinator);
-    expect(out.transitioned.includes(w.todoId)).toBe(c.done);
-    expect(getTodo(w.deps, w.todoId)?.phase).toBe(c.done ? 'done' : 'review');
-  });
-
-  test('an autonomous research report wakes the Coordinator once, and complete_todos accepts it', () => {
-    const w = openWorld({ phase: 'building', output: 'info' });
-    setTodoPhase(w.deps, w.todoId, 'review');
-    reconcileOwners(w.deps);
-    reconcileOwners(w.deps, [w.todoId]);
-    expect(ownerNow(w)).toBe('coordinator');
-    expect(wakes(w)).toHaveLength(1);
-    expect(wakes(w)[0]).toMatch(/^\[wake:gate\]/);
-    expect(wakes(w)[0]).toContain('complete_todos');
-    const out = transitionTodos(w.deps, w.s.team.id, [w.todoId], 'done', coordinator);
-    expect(out.transitioned).toEqual([w.todoId]);
-  });
-
-  test('a code review that is Coordinator-owned only through a question still needs the person', async () => {
-    const w = openWorld({ phase: 'building' });
-    await ask(w, 'ask-0000000d');
-    w.s.db.update(todoTable).set({ phase: 'review' }).where(eq(todoTable.id, w.todoId)).run();
-    expect(ownerNow(w)).toBe('coordinator');
-    const out = transitionTodos(w.deps, w.s.team.id, [w.todoId], 'done', coordinator);
-    expect(out.transitioned).toEqual([]);
-    expect(getTodo(w.deps, w.todoId)?.phase).toBe('review');
   });
 });
 
@@ -981,7 +719,6 @@ describe('ownership is derived in one place (#3512)', () => {
       return statSync(path).isDirectory() ? files(path) : path.endsWith('.ts') ? [path] : [];
     });
   const OWNERSHIP_DERIVATIONS: { pattern: RegExp; home: string }[] = [
-    { pattern: /\[\s*'confirm',\s*'review',\s*'failed'\s*\]/, home: 'services/owner.ts' },
     { pattern: /\bfailureAwaitsAutomaticRetry\(/, home: 'services/owner.ts' },
     { pattern: /\benqueueOwnershipWake\(/, home: 'services/owner.ts' },
     { pattern: /\bnotifyOwnership\(/, home: 'services/owner.ts' },

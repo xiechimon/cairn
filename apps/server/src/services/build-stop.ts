@@ -153,7 +153,7 @@ function stopFallbackPhase(db: Db, buildRow: BuildRow): Phase {
     .orderBy(asc(step.createdAt))
     .all()
     .at(-1);
-  return stopReturnPhase(lastDone?.kind ?? null, buildRow.prevPhase);
+  return stopReturnPhase(lastDone?.kind ?? null);
 }
 
 function landStopPhase(deps: BuildDeps, todoRow: typeof todo.$inferSelect, buildRow: BuildRow) {

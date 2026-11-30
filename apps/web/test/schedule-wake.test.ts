@@ -20,7 +20,7 @@ const build: BuildRecord = {
 function render(status: 'done' | 'claimed' | 'failed') {
   return mapTranscript({
     build,
-    todo: todo(1, status === 'claimed' ? 'building' : status === 'failed' ? 'failed' : 'review'),
+    todo: todo(1, status === 'claimed' ? 'building' : status === 'failed' ? 'failed' : 'done'),
     steps: [
       {
         id: 'wake-step',

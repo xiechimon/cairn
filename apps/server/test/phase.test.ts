@@ -18,8 +18,7 @@ describe('the nine-value authority (02 §4.1)', () => {
       ['queued', 'planning'],
       ['planning', 'confirm'],
       ['confirm', 'building'],
-      ['building', 'review'],
-      ['review', 'done'],
+      ['building', 'done'],
     ];
     for (const [from, to] of spine) {
       expect(canTransitionPhase(from, to), `${from}->${to}`).toBe(true);
@@ -34,14 +33,12 @@ describe('the nine-value authority (02 §4.1)', () => {
     expect(canTransitionPhase('closed', 'todo')).toBe(true);
   });
 
-  test('conditional edge: failed->review recovery (#702 / #519 B-C17, legal only when the build leg has delivered)', () => {
-    expect(canTransitionPhase('failed', 'review')).toBe(true);
-    expect(canTransitionPhase('failed', 'done')).toBe(false);
+  test('conditional edge: a delivered failed build can be merged (moves to done)', () => {
+    expect(canTransitionPhase('failed', 'done')).toBe(true);
   });
 
   test('the scheduled rerun edge (02 §9.2 trigger -> a fresh rerun in a new build)', () => {
     expect(canTransitionPhase('done', 'queued')).toBe(true);
-    expect(canTransitionPhase('review', 'queued')).toBe(true);
     expect(canTransitionPhase('confirm', 'queued')).toBe(true);
   });
 
@@ -49,7 +46,6 @@ describe('the nine-value authority (02 §4.1)', () => {
     expect(canTransitionPhase('todo', 'done')).toBe(false);
     expect(canTransitionPhase('todo', 'building')).toBe(false);
     expect(canTransitionPhase('building', 'confirm')).toBe(false);
-    expect(canTransitionPhase('review', 'building')).toBe(false);
     expect(canTransitionPhase('done', 'todo')).toBe(false);
     expect(canTransitionPhase('done', 'building')).toBe(false);
     for (const from of PHASE_VALUES) {
@@ -69,7 +65,6 @@ describe('the 4-column folding map (#351, single key)', () => {
     expect(boardColumnFor('planning')).toBe('执行中');
     expect(boardColumnFor('building')).toBe('执行中');
     expect(boardColumnFor('confirm')).toBe('待处理');
-    expect(boardColumnFor('review')).toBe('待处理');
     expect(boardColumnFor('failed')).toBe('待处理');
     expect(boardColumnFor('done')).toBe('已完成');
     expect(boardColumnFor('closed')).toBe('已完成');

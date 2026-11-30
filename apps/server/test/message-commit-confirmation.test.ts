@@ -244,7 +244,7 @@ test('queue creation rolls back without a capsule event when completing its ledg
   expect(published.mock.calls.filter(([, row]) => row.role === 'user')).toHaveLength(1);
 });
 
-test.each(['confirm', 'review'] as const)(
+test.each(['confirm'] as const)(
   'a %s revision publishes feedback that is already persisted',
   async (phase) => {
     const { s } = await taskWorld();

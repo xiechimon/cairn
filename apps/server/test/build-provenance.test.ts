@@ -7,7 +7,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { MIGRATIONS_FOLDER } from '../src/db/client.js';
+import { MIGRATIONS_FOLDER, registerStepWriterGeneration } from '../src/db/client.js';
 import { build, step, todo } from '../src/db/schema.js';
 import { applyBuildStepAction } from '../src/services/builds.js';
 import { bootServer, issueApiKey, postProject, req, startLegacyBuild } from './helpers.js';
@@ -46,6 +46,7 @@ describe('#1513 build provenance and human feedback', () => {
           readFileSync(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`)),
         );
       writeFileSync(join(dir, 'meta/_journal.json'), JSON.stringify({ ...journal, entries }));
+      registerStepWriterGeneration(sqlite);
       migrate(drizzle(sqlite), { migrationsFolder: dir });
       sqlite.exec(
         "INSERT INTO team (id, name, createdAt) VALUES ('legacy-team', 'legacy', 1); INSERT INTO project (id, name, teamId) VALUES ('legacy-project', 'legacy', 'legacy-team'); INSERT INTO todo (id, teamId, projectId, title, phaseAt, seqNum) VALUES ('legacy-todo', 'legacy-team', 'legacy-project', 'legacy', 1, 1)",
@@ -77,7 +78,7 @@ describe('#1513 build provenance and human feedback', () => {
     }
   });
 
-  test.each(['confirm', 'review', 'failed'] as const)(
+  test.each(['confirm', 'failed'] as const)(
     '%s feedback is stored against the rejected step',
     async (phase) => {
       const w = await world();

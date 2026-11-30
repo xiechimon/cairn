@@ -70,8 +70,6 @@ const ALLOWED: Record<string, string> = {
     'HTTP/2 connection pool keyed on APNs origin; a process network resource',
   'apps/server/src/services/blockers.ts:DEAD_ENDS': 'constant lookup table',
   'apps/server/src/services/chief-tools.ts:PROJECT_WRITE_TOOLS': 'constant lookup table',
-  'apps/server/src/services/ci-check-verdict.ts:FIXABLE': 'constant lookup table',
-  'apps/server/src/services/ci-check-verdict.ts:BLOCKING_UNREQUIRED': 'constant lookup table',
   'apps/server/src/services/cloud-account.ts:accountFileLocks':
     'write serialization keyed on cloud-account.enc file path; coordinates a filesystem resource',
   'apps/server/src/services/computer-call-store.ts:pendingCalls':
@@ -99,7 +97,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/personal-space.ts:INSTRUCTION_FILES': 'constant lookup table',
   'apps/server/src/services/personal-space.ts:INSTRUCTION_DIRS': 'constant lookup table',
   'apps/server/src/services/personal-space.ts:REGULAR_FILE_MODES': 'constant lookup table',
-  'apps/server/src/services/pr-wakes.ts:GREEN_CONCLUSIONS': 'constant lookup table',
   'apps/server/src/services/push.ts:GONE_STATUSES': 'constant lookup table',
   'apps/server/src/services/report-turn.ts:REPORT_OPEN_TOOLS': 'constant lookup table',
   'apps/server/src/services/report-turn.ts:REPORT_REF_TOOLS': 'constant lookup table',

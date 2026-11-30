@@ -218,7 +218,7 @@ describe('pending todo mutations', () => {
 
   it('moves the sectioned task even when another projection has unusable data for the same key', async () => {
     const qc = client();
-    const task = row(1, 'review', { section: 'ready_for_review' });
+    const task = row(1, 'done', { section: 'resolved' });
     const key = tasksQuery(TEAM).queryKey;
     qc.setQueryData(key, { entries: [taskRow(task)] });
     qc.setQueryData(['todo', task.id], []);
@@ -239,7 +239,7 @@ describe('pending todo mutations', () => {
 
   it.each(['success', 'failure'] as const)('keeps the task moved through live refresh until the mutation reports %s', async (outcome) => {
     const qc = client();
-    const task = row(1, 'review', { section: 'ready_for_review' });
+    const task = row(1, 'done', { section: 'resolved' });
     const neighbor = row(2, 'todo', { section: 'up_next' });
     const updated = { ...neighbor, title: 'Updated elsewhere', v: 3 };
     const done = { ...task, phase: 'done', section: 'resolved', v: 3 } as const;

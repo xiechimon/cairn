@@ -17,7 +17,7 @@ const WIRE_CARD = {
   projectId: PROJECT_ID,
   title: 'Paged thread',
   spec: SPEC,
-  phase: 'review',
+  phase: 'done',
   phaseAt: 0,
   seqNum: 7,
   orderIndex: 0,

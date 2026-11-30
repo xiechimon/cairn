@@ -11,6 +11,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import {
+  buildFeedback as buildFeedbackTable,
   build as buildTable,
   gateState as gateStateTable,
   gateVerdict as gateVerdictTable,
@@ -27,7 +28,6 @@ import {
   type BuildDeps,
   startBuilds,
 } from '../src/services/builds.js';
-import { buildCiFixPrompt } from '../src/services/ci-loop.js';
 import { claimStep } from '../src/services/machines.js';
 import { CI_FIX_GREEN_EVENT } from '../src/services/retry-lessons.js';
 import { bootServer, insertMachine, seedSessionRoute, type TestServer } from './helpers.js';
@@ -70,7 +70,7 @@ function makeWorld(opts: { withPlan?: boolean; sourceRef?: string } = {}): World
       projectId,
       title: TITLE,
       spec: SPEC,
-      phase: 'review',
+      phase: 'done',
       phaseAt: nowMs(),
       seqNum: 7,
       latestBuildId: buildId,
@@ -98,7 +98,23 @@ function sessionPrompt(...parts: string[]): string {
   return parts.join('\n\n');
 }
 
-function insertCiFixStep(w: World, at: number, failures: Parameters<typeof buildCiFixPrompt>[0]) {
+function insertCiFixStep(
+  w: World,
+  at: number,
+  failures: {
+    prNumber: number;
+    prUrl: string | null;
+    round: number;
+    failures: { name: string; conclusion: string; summary: string | null }[];
+  },
+) {
+  const checks = failures.failures
+    .map(
+      (f) =>
+        `- ${f.name}（${f.conclusion}）${f.summary !== null ? `：${f.summary.slice(0, 800)}` : ''}`,
+    )
+    .join('\n');
+  const prompt = `[ci-fix] CI 修复轮（第 ${failures.round} 轮）：PR #${failures.prNumber}${failures.prUrl !== null ? `（${failures.prUrl}）` : ''} 的 CI 检查未通过。\n\n失败的检查：\n${checks}\n\n请修复以上检查，并在同一分支上推送（不要新开分支、不要合并 PR）；推送后 CI 会重跑，系统会继续轮询直到检查通过。`;
   w.s.db
     .insert(stepTable)
     .values({
@@ -106,7 +122,7 @@ function insertCiFixStep(w: World, at: number, failures: Parameters<typeof build
       buildId: w.buildId,
       kind: 'build',
       status: 'done',
-      prompt: buildCiFixPrompt(failures),
+      prompt,
       createdAt: at,
     })
     .run();
@@ -134,12 +150,19 @@ function insertReviewVerdict(w: World, at: number, summary: string) {
     .run();
 }
 
-async function rejectAtReview(w: World, feedback: string) {
-  await applyBuildStepAction(w.deps, w.buildId, {
-    action: 'revision',
-    feedback,
-    clientMessageId: `cm-${newRecordId()}`,
-  });
+function rejectAtReview(w: World, feedback: string) {
+  w.s.db
+    .insert(buildFeedbackTable)
+    .values({
+      id: newRecordId(),
+      buildId: w.buildId,
+      kind: 'revision',
+      side: 'build',
+      feedback,
+      actor: 'reviewer',
+      createdAt: nowMs(),
+    })
+    .run();
 }
 
 function failBuild(w: World, reason: string) {

@@ -50,13 +50,6 @@ import {
   toBuildRecord,
 } from './builds.js';
 import { releaseUnconsumedSteer } from './chief-turns.js';
-import {
-  buildCiFixPrompt,
-  CI_FIX_PROMPT_HEAD,
-  CI_FIX_ROUNDS_MAX,
-  countMarkedRounds,
-  deadLoopMessage,
-} from './ci-loop.js';
 import { recoverClaudeRateLimitFailure } from './claude-rate-limit.js';
 import { recordStepUsage } from './coordinator-steps.js';
 import { revokeStepGitCredential } from './credentials.js';
@@ -654,35 +647,10 @@ function applyStepReport(deps: MachineDeps, report: StepReport): void {
     worker.todoRow.phase === 'building' &&
     worker.todoRow.latestBuildId === stepRow.buildId
   ) {
-    const rounds = countMarkedRounds(db, stepRow.buildId, CI_FIX_PROMPT_HEAD);
-    if (rounds >= CI_FIX_ROUNDS_MAX) {
-      applyStepFailure(deps, stepRow, deadLoopMessage(rounds), undefined, {
-        code: 'gate_rejection',
-      });
-    } else {
-      db.update(step).set({ status: 'done', finishedAt: nowMs() }).where(eq(step.id, stepId)).run();
-      finishScheduledStep(deps, stepRow);
-      const buildRow = db.select().from(build).where(eq(build.id, stepRow.buildId)).get();
-      const prompt =
-        buildRow?.prNumber != null
-          ? buildCiFixPrompt({
-              prNumber: buildRow.prNumber,
-              prUrl: buildRow.prUrl,
-              round: rounds + 1,
-              failures: [{ name: 'local pre-push hook', conclusion: 'failure', summary: null }],
-            })
-          : `${CI_FIX_PROMPT_HEAD} Local pre-push hook rejected the closing push (round ${rounds + 1}/${CI_FIX_ROUNDS_MAX}).`;
-      enqueueStep(
-        deps,
-        stepRow.buildId,
-        stepRow.kind,
-        worker.todoRow.teamId,
-        `${prompt}\n\n${outcome.pushHookOutput}\n\nFix the hook failures and push the same branch ${conversationBranch(stepRow.buildId)}. Do not create another branch or PR, bypass hooks, or merge the PR.`,
-        undefined,
-        undefined,
-        { kind: 'ci-fix', trigger: 'pre-push', round: rounds + 1, roundsMax: CI_FIX_ROUNDS_MAX },
-      );
-    }
+    finishScheduledStep(deps, stepRow);
+    applyStepFailure(deps, stepRow, outcome.pushHookOutput, undefined, {
+      code: 'gate_rejection',
+    });
     publishStepStatus(deps, stepId);
     emitSettledStepSpan(deps, stepId);
     return;

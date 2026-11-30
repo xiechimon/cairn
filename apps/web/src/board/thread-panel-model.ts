@@ -1,11 +1,10 @@
 import type { TaskRequest } from '@cairn/shared';
 import type { ChiefStreamItem, TodoRecord, TranscriptItem } from '../fixtures/records.js';
 import { formatClockTime } from '../lib/date-format.js';
-import { reviewOwnedByCoordinator } from './thread-copy.js';
 
 export const MAX_UPDATE_LINES = 3;
 
-const UPDATE_PHASES = new Set<TodoRecord['phase']>(['review', 'needs_input', 'confirm']);
+const UPDATE_PHASES = new Set<TodoRecord['phase']>(['needs_input', 'confirm']);
 
 export interface ThreadUpdates {
   lines: string[];
@@ -31,21 +30,11 @@ function firstLine(markdown: string): string {
   return line ?? '';
 }
 
-function robotText(item: Extract<TranscriptItem, { kind: 'robot' }>): string {
-  if (item.markdown !== undefined) return firstLine(item.markdown);
-  const first = item.paragraphs?.[0];
-  const segments = first === undefined ? [] : Array.isArray(first) ? first : first.segments;
-  return segments
-    .map((segment) => ('text' in segment && typeof segment.text === 'string' ? segment.text : ''))
-    .join('')
-    .trim();
-}
-
 export function threadUpdates(
   todo: Pick<TodoRecord, 'phase' | 'phaseAt' | 'owner' | 'section' | 'output'>,
   transcript: readonly TranscriptItem[],
 ): ThreadUpdates | null {
-  if (!UPDATE_PHASES.has(todo.phase) || reviewOwnedByCoordinator(todo)) return null;
+  if (!UPDATE_PHASES.has(todo.phase)) return null;
   const lines: string[] = [];
   let latestAt: number | null = null;
   const note = (text: string, createdAt: number | undefined) => {
@@ -65,15 +54,6 @@ export function threadUpdates(
   if (review?.kind === 'review') note(review.conclusion.trim(), review.createdAt);
   const report = transcript.findLast((item) => item.kind === 'report');
   if (report?.kind === 'report') note(firstLine(report.markdown), report.createdAt);
-  if (lines.length === 0 && todo.phase === 'review') {
-    for (const item of transcript.toReversed()) {
-      if (item.kind !== 'robot') continue;
-      const text = robotText(item);
-      if (text === '') continue;
-      note(text, item.createdAt);
-      break;
-    }
-  }
   if (lines.length === 0) return null;
   return { lines, at: latestAt ?? todo.phaseAt };
 }

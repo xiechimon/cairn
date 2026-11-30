@@ -883,12 +883,6 @@ export function updateAutonomousTodo(
     sets.supersededBy = null;
     manualPhaseApplied = opts.manualPhase === true && canManualMovePhase(row.phase, patch.phase);
     if (!manualPhaseApplied) assertPhaseTransition(row.phase, patch.phase);
-    if (row.phase === 'failed' && patch.phase === 'review') {
-      throw new HttpError(409, t('http.todo.failed_to_review_manual'));
-    }
-    if (row.phase === 'done' && patch.phase === 'review' && !row.hasChanges) {
-      throw new HttpError(409, t('http.todo.done_to_todo_without_changes'));
-    }
     if (patch.phase === 'done') assertCorrectionDone(db, row);
     sets.phase = patch.phase;
     sets.phaseAt = nowMs();
@@ -923,11 +917,7 @@ export function updateAutonomousTodo(
         tx.insert(todoGithubLabel).values({ todoId: id, labelId }).run();
       }
     }
-    if (
-      sets.phase === 'done' &&
-      (row.phase === 'confirm' || row.phase === 'review') &&
-      row.latestBuildId !== null
-    ) {
+    if (sets.phase === 'done' && row.phase === 'confirm' && row.latestBuildId !== null) {
       insertGateAnnouncement(deps, row.latestBuildId, DONE_ANNOUNCEMENT, deps.user.displayName);
     }
   });
@@ -1052,7 +1042,7 @@ export function setTodoPhase(
           : {},
       );
     if (to === 'done') settleSplitOnDone(deps, id);
-    if (to === 'done' || to === 'review') releaseBlockedSteps(deps);
+    if (to === 'done') releaseBlockedSteps(deps);
     return record;
   });
 }

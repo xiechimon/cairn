@@ -59,10 +59,9 @@ Checked against the code on 2026-11-16. The full write-ups, including the reason
 
 - **F1 (P4, historical model)**: `mergeThroughGithub` merges with a checkpoint SHA pin and GitHub required checks, not a Cairn verdict or digest. The modeled `Evaluate`, `BaseMoveInteracting`, merge sequence illustrates why a patch-based system would need to re-derive its digest.
 - **F2 (P1H, model-only)**: dropping only the review-head equality still yields a counterexample, so the head check is load-bearing on its own. In the code both conditions are one conjunction in the same filter.
-- **F4 (local path, wired)**: `enqueueLocalMerge` (`local-merge.ts`) judges through `localGateFacts`; `landLocalMerge` (`apps/daemon/src/local-merge.ts`) calls `decideLocalMerge` before building the candidate and again before landing, then runs the `authorize` round-trip (`localMergeRecheck` in `step-local-merge.ts` -> `POST /api/machine/local-merge-recheck/:stepId` -> `localMergeRecheckAuthorization`) and lands through `landGitSquash`, which updates the ref with `git update-ref --stdin`. The earlier audit recorded that the update carries the expected old value, so the fast-forward check and the update are one step; this was not re-audited.
+- **F4 (local path, wired)**: `enqueueLocalMerge` (`local-merge.ts`) records the delivered commit and the default branch head; `landLocalMerge` (`apps/daemon/src/local-merge.ts`) holds only on an uncommitted checkout, builds a squash commit when the default branch has not moved and a merge commit when it has, and lands through `landGitSquash`, which updates the ref with `git update-ref --stdin`. A conflicting merge fails with the conflicting file names and leaves the default branch unchanged.
 - **F6 (hosted landing, not covered by P3)**: `applyMergeLanding` (`machine-merge-landing.ts`, hosted projects) awaits `isAncestor`, then several checks, then a separate `updateBranchRef`, so an intervening advance can be overwritten. The reproduction is `evidence/local-landing-race.json`. See F6 before using this model to accept a change to that path.
 - **F7 (model mistake, kept as evidence)**: an unrestricted review-head choice made `P1H` pass vacuously; P6 and the `carriers` set fix it. The failing log is `evidence/future-review-head-red.log`, the passing one `evidence/causal-models-green.log`, and the repeated-verdict failure `evidence/repeated-verdict-original-red.log`.
-- **F8 (local path, residual race, recorded by P3R5)**: the authorization answer can flip between `authorize` returning and `git update-ref` writing — the server cannot gate a ref write on the daemon's filesystem, so the re-check shrinks the window from the checks' minutes to one round-trip plus the ref update. Two adjacent gaps stay out of the property: an old daemon never calls the route and lands as before, and `rechecked` in the model is the last answer, not a lease.
 
 ## How to tell a real bug from a model mistake
 
@@ -88,20 +87,20 @@ The server is single-process with synchronous SQLite writes, so code between two
 
 `LocalLanding.tla`:
 
-- `JudgeLocalPatch`: the patch and base a judgement is made against, feeding `judgedBase` and `judgedPatchDigest` in the local merge facts.
+- `JudgeLocalPatch`: the delivered commit and the default branch head recorded when the merge was requested.
 - `LocalPatchChange` / `LocalBaseMove`: the patch or the default branch moves between judgement and landing.
 - `CreateCommit`: the merge commit is built on whatever the base is then (`commitBase`).
-- `DecideLocalMerge`: `decideLocalMerge` (`apps/daemon/src/merge-decision.ts`): a stale patch or a moved default head gives `recheck`; an unknown checkout or a dirty worktree gives `hold`; otherwise it returns the update-ref or fast-forward outcome. `RecheckPatch` and `RecheckBase` are the two guards.
-- `LandLocal`: `landGitSquash` (`apps/daemon/src/git.ts`). The landed fact is the commit's own base and patch, not the current ones. For hosted projects see F6. Under `AuthRecheck` it also requires `rechecked` — the held answer of the last `AuthorizeLanding`.
-- `AuthorizeLanding`: the `authorize` callback in `landLocalMerge`, wired to `client.localMergeRecheck` (`apps/daemon/src/machine-client.ts`) and answered by `localMergeRecheckAuthorization` (`apps/server/src/services/local-merge.ts`), which re-runs `localMergeAuthorizationRefusal` — the same predicate `tryClaim` (`apps/server/src/services/machine-claim.ts`) runs on the candidate scan and in the claim transaction. `rechecked` records the answer; a refusal or no answer returns a `recheck` report and nothing lands.
-- `RevokeAuthorization`: any single write that flips the predicate — the task leaves `done`/`review`/`failed`, is archived or superseded by a newer build, moves project, or the project's repo kind, base branch or `localChecks` change — while the merge is in flight. One revocation inside the bound.
-- `Rejudge`: a new judgement on the current patch and base after a `recheck`; the next `enqueueLocalMerge` reads fresh facts. A new attempt re-runs the authorization round-trip, so `rechecked` resets.
-- `Rebuild`: the commit is built again on the current base; `landLocalMerge` builds the candidate with `commit-tree` on the command's `judgedBase`, so a rebuilt commit comes with a new command. `rechecked` resets the same way.
-- `RebuildRefreshesChecks`: the broken variant used by `P3D`, where the re-checks compare against the rebuilt commit instead of the judgement.
+- `DecideLocalMerge`: `decideLocalMerge` (`apps/daemon/src/merge-decision.ts`): an uncommitted checkout holds; otherwise it returns update-ref or fast-forward. `RecheckPatch` and `RecheckBase` are model-only now: the code no longer compares a patch digest or a judged base before landing.
+- `LandLocal`: `landGitSquash` (`apps/daemon/src/git.ts`). The landed fact is the commit's own base and patch, not the current ones. For hosted projects see F6. Under `AuthRecheck` it also requires `rechecked` — model-only: the code no longer asks the server to re-authorize a local merge.
+- `AuthorizeLanding`: model-only. `landLocalMerge` no longer calls a server re-check; the merge the user requested is the authorization.
+- `RevokeAuthorization`: model-only. The task phase, archive state, project and base branch no longer revoke an in-flight local merge.
+- `Rejudge`: a new merge request on the current delivery and base; the next `enqueueLocalMerge` reads fresh facts.
+- `Rebuild`: the commit is built again on the current base; `landLocalMerge` builds a squash commit from `judgedBase` or a merge commit from the current default head, so a rebuilt commit comes with a new command.
+- `RebuildRefreshesChecks`: model-only, like `RecheckPatch` and `RecheckBase`.
 
 ## Bounds and assumptions
 
-- Three heads, two digests, two bases. GitHub path: at most one push (code or evidence), one base move, one `UpdateBranch`, `MaxVerdicts` verdict records. Local path: one patch change, one base move, `MaxRejudges` (2) `Rejudge` and `Rebuild`, one authorization revocation, one landing. Pass means all orderings within these bounds satisfy the properties, not that the whole system is correct.
+- Three heads, two digests, two bases. GitHub path: at most one push (code or evidence), one base move, one `UpdateBranch`, `MaxVerdicts` verdict records. Local path: one patch change, one base move, `MaxRejudges` (2) `Rejudge` and `Rebuild`, one landing. Pass means all orderings within these bounds satisfy the properties, not that the whole system is correct.
 - Assumed satisfied and outside the model: required checks, `pr-evidence`, mergeable state, size caps, evidence links, the recording requirement, round limits, availability. `base-not-default` is not modelled.
 - Digest assumption, not checked against the code: the model lets an interacting base move change the patch digest. The code reads `compare/${base}...${head}` (three dots, `lib/github.ts`), which diffs the head against the merge base, so a default-branch move that does not touch the PR's files leaves the digest unchanged even when it changes the merged result. If so, the only guards are the checks and verdict bindings. Left for the owner as a design question.
 - A review verdict names a head from `carriers` (heads whose patch equals the current digest). Identical verdict rows collapse in the set; a pass and a block on one kind and digest coexist, and any block keeps that kind blocked.
@@ -123,7 +122,6 @@ Not in scope: scheduler and chief wiring, the CI green-wash loop, `unstable` mer
 
 ```coverage
   apps/server/src/services/merge-gate/readiness.ts
-  apps/server/src/services/merge-gate/digest.ts
   apps/server/src/services/merge-gate/github-facts.ts
   apps/server/src/services/merge-gate/github-port.ts
   apps/server/src/services/merge-gate/paths.ts

@@ -20,7 +20,7 @@ const WIRE_CARD = {
   projectId: PROJECT_ID,
   title: TITLE,
   spec: SPEC,
-  phase: 'review',
+  phase: 'done',
   phaseAt: 0,
   seqNum: 9,
   orderIndex: 0,
@@ -89,7 +89,7 @@ const MESSAGES = [
 async function stubWorld(
   page: Page,
   stepStatus: 'claimed' | 'stopped' = 'claimed',
-  phase: string = 'review',
+  phase: string = 'done',
   messages: unknown[] = MESSAGES,
 ) {
   const json = (body: unknown, status = 200) => ({

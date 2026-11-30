@@ -371,7 +371,7 @@ describe('Coordinator project channels (docs/design/coordinator-project-channels
     )) as { id: string };
     const record = getTodo(deps(), created.id)!;
     postThreadReport(deps(), record, 'needs-you', 'Which format?');
-    postThreadReport(deps(), record, 'review');
+    postThreadReport(deps(), record, 'failed');
     postThreadReport(deps(), record, 'done');
     const reportOf = (threadId: string) =>
       rowsOf(threadId)
@@ -379,7 +379,7 @@ describe('Coordinator project channels (docs/design/coordinator-project-channels
         .map((r) => threadReportContentSchema.parse(JSON.parse(String(r.content))));
     expect(reportOf(channel.body.id).map((r) => [r.todoId, r.phase, r.fromThreadId])).toEqual([
       [created.id, 'needs-you', undefined],
-      [created.id, 'review', undefined],
+      [created.id, 'failed', undefined],
       [created.id, 'done', undefined],
     ]);
     expect(reportOf(H.threadId).map((r) => [r.todoId, r.phase, r.fromThreadId])).toEqual([
@@ -404,12 +404,12 @@ describe('Coordinator project channels (docs/design/coordinator-project-channels
       clientMessageId: 'retry-1',
     });
     const before = rowsOf(H.threadId).length;
-    postThreadReport(deps(), getTodo(deps(), created.id)!, 'review');
+    postThreadReport(deps(), getTodo(deps(), created.id)!, 'done');
     const reports = rowsOf(channel.body.id)
       .filter((r) => r.role === 'system' && String(r.content).includes('"thread-report"'))
       .map((r) => threadReportContentSchema.parse(JSON.parse(String(r.content))).phase);
-    expect(reports.at(-1)).toBe('review');
-    expect(rowsOf(H.threadId)).toHaveLength(before);
+    expect(reports.at(-1)).toBe('done');
+    expect(rowsOf(H.threadId)).toHaveLength(before + 1);
   });
 
   test('a report for a main-channel task is not mirrored', async () => {

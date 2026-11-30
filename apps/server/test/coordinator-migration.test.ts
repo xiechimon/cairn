@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { MIGRATIONS_FOLDER } from '../src/db/client.js';
+import { MIGRATIONS_FOLDER, registerStepWriterGeneration } from '../src/db/client.js';
 
 const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta/_journal.json'), 'utf8')) as {
   entries: { idx: number; tag: string; when: number }[];
@@ -20,6 +20,7 @@ function migrateUpTo(sqlite: Database.Database, directory: string, lastTag: stri
   writeFileSync(join(prior, 'meta/_journal.json'), JSON.stringify({ ...journal, entries }));
   for (const entry of entries)
     copyFileSync(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), join(prior, `${entry.tag}.sql`));
+  registerStepWriterGeneration(sqlite);
   migrate(drizzle(sqlite), { migrationsFolder: prior });
 }
 

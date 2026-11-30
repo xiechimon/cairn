@@ -73,7 +73,7 @@ async function world(phase: Phase = 'building') {
 
 afterEach(() => vi.restoreAllMocks());
 
-test.each(['done', 'failed', 'confirm', 'review'] as const)(
+test.each(['done', 'failed', 'confirm'] as const)(
   'archived %s phase events remain silent without preventing reconciliation',
   async (phase) => {
     const s = await world(phase === 'confirm' ? 'planning' : 'building');
@@ -148,7 +148,7 @@ test('archived PR review entries create neither a push claim nor a digest entry'
     .where(eq(project.id, s.record.projectId))
     .run();
   expect((await req(s.app, 'POST', `/api/todos/${s.record.id}/archive`)).status).toBe(200);
-  setTodoPhase(s.svc, s.record.id, 'review');
+  setTodoPhase(s.svc, s.record.id, 'done');
   expect(s.send).not.toHaveBeenCalled();
   expect(s.db.select().from(pushDelivery).all()).toHaveLength(0);
   expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);

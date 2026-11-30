@@ -201,7 +201,7 @@ export function reportRefCurrent(db: Db, ref: ReportRef): boolean {
     thread === undefined ||
     row.teamId !== thread.teamId ||
     row.latestBuildId !== ref.buildId ||
-    row.phase !== 'review'
+    row.phase !== 'done'
   )
     return false;
   const stored = db

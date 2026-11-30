@@ -63,7 +63,7 @@ interface World {
   stepId: string;
 }
 
-function openWorld(phase: 'building' | 'confirm' | 'review' = 'building'): World {
+function openWorld(phase: 'building' | 'confirm' = 'building'): World {
   const s = bootServer();
   disposables.push(() => s.dispose());
   seedSessionRoute(s);
@@ -765,13 +765,11 @@ describe('needs you (#1800)', () => {
     expect(getTodo(w.deps, w.todoId)?.owner).toBe(needsHuman ? 'coordinator' : null);
   });
 
-  test('plan confirmations and delivered work enter needs you', () => {
+  test('plan confirmations enter needs you', () => {
     const confirm = openWorld('confirm');
-    const review = openWorld('review');
 
     expect(groups(confirm).current.map((entry) => entry.reason)).toEqual(['confirm']);
-    expect(groups(review).current.map((entry) => entry.reason)).toEqual(['review']);
-    expect(groups(review).stale).toEqual([]);
+    expect(groups(confirm).stale).toEqual([]);
   });
 
   test('an item older than 7 days moves to the stale group', () => {

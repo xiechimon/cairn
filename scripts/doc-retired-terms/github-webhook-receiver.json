@@ -1,5 +1,6 @@
 {
   "pattern": "\\breceiveGithubWebhook\\b|/webhook/github/|github-webhook",
   "canary": "receiveGithubWebhook",
-  "reason": "Cairn answers no GitHub webhook; only the schedule webhook remains"
+  "reason": "Cairn answers no GitHub webhook; only the schedule webhook remains",
+  "baseline": {}
 }

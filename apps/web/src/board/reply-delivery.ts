@@ -4,7 +4,6 @@ import type { Phase } from '../fixtures/records.js';
 export function replyDeliveryOf(phase: Phase): ThreadReplyDelivery | null {
   switch (phase) {
     case 'confirm':
-    case 'review':
       return 'revision';
     case 'failed':
       return 'restart';

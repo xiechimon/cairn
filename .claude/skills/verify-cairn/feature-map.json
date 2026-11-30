@@ -793,8 +793,8 @@
     },
     {
       "id": "thread-pr-panel",
-      "name": "Thread PR panel and auto-fix",
-      "summary": "The thread that opens a PR owns it until merge: the PR panel with changes and checks, and wakes on CI, conflicts and review comments.",
+      "name": "Thread PR panel",
+      "summary": "The PR panel shows the pull request this thread opened with its changes, checks and state; it never starts work on its own.",
       "states": "No PR yet, open with checks running or failing, conflicts, merged, or a load error; changes open file by file.",
       "centrality": 1,
       "status": "shipped",
@@ -806,7 +806,6 @@
         "server": [
           "apps/server/src/services/thread-pr.ts",
           "apps/server/src/services/pr-watch.ts",
-          "apps/server/src/services/pr-wakes.ts",
           "apps/server/src/services/ci-loop.ts"
         ]
       },
@@ -887,9 +886,9 @@
     },
     {
       "id": "plans-and-review",
-      "name": "Plans, approval and review",
-      "summary": "A thread's plan document with approval, document diffs, and review that can reject work in the same session.",
-      "states": "A plan waiting for approval, approved, rejected with a request for changes, or compared against an earlier version.",
+      "name": "Plans and approval",
+      "summary": "A thread's plan document with approval, timed auto-approve that can be paused, document diffs, and a rejection that replans.",
+      "states": "A plan waiting for approval with an auto-approve countdown that can be paused, approved, rejected with a request for changes, or compared against an earlier version.",
       "centrality": 1,
       "status": "shipped",
       "code": {
@@ -914,8 +913,7 @@
         "click testid:doc-pane"
       ],
       "verify": [
-        ".claude/skills/verify-cairn/features/review-modal.md",
-        ".claude/skills/verify-cairn/features/review-reject.md"
+        ".claude/skills/verify-cairn/features/review-modal.md"
       ],
       "research": [
         "docs/research/m7-w5-ai-review-slice.md",
@@ -929,7 +927,7 @@
       ],
       "evidence": [
         "apps/web/e2e/spec-flow.spec.ts",
-        "apps/server/test/review-reject.test.ts"
+        "apps/server/test/plan-handoff.test.ts"
       ],
       "batch": "B3"
     },
@@ -1165,15 +1163,14 @@
     },
     {
       "id": "research-loop",
-      "name": "Research before retry and plan",
-      "summary": "Threads research outward when a fix keeps failing or a new mechanism is planned, and cite sources in their plan.",
-      "states": "Research runs show as transcript rows with cited sources before a retry or a plan.",
+      "name": "Research tasks and citation checks",
+      "summary": "Research tasks open as ordinary tasks, and citation checks keep their sources attached.",
+      "states": "Research runs show as transcript rows with cited sources.",
       "centrality": 3,
       "status": "shipped",
       "code": {
         "server": [
-          "apps/server/src/services/research-trigger.ts",
-          "apps/server/src/services/research-stuck.ts"
+          "apps/server/src/services/research-thread.ts"
         ],
         "daemon": [
           "apps/daemon/src/backend/web-search.ts"
@@ -1193,7 +1190,7 @@
         "docs/research/research-loop-plan.md"
       ],
       "evidence": [
-        "apps/server/test/research-trigger.test.ts",
+        "apps/server/test/research-project.test.ts",
         "apps/server/test/chief-router-tools.test.ts",
         "apps/daemon/test/web-search.test.ts"
       ]

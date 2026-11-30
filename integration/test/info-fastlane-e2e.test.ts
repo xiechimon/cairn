@@ -127,7 +127,7 @@ describe('#1626 info-class fast lane: info card report handed to the downstream 
       .run();
     server.db
       .update(todoTable)
-      .set({ phase: 'review', latestBuildId: infoBuildId })
+      .set({ phase: 'done', latestBuildId: infoBuildId })
       .where(eq(todoTable.id, infoTodo.id))
       .run();
     storeInfoReport(

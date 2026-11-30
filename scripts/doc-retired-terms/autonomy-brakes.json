@@ -1,5 +1,6 @@
 {
   "pattern": "\\b(?:maxAutonomousMergesPerDay|autonomyPaused|autonomy_pause|splitPolicy|SPLIT_POLICIES)\\b|autonomy-paused",
   "canary": "maxAutonomousMergesPerDay",
-  "reason": "the unused daily merge cap, autonomy-paused label and split policy were retired on 2026-11-30"
+  "reason": "the unused daily merge cap, autonomy-paused label and split policy were retired on 2026-11-30",
+  "baseline": {}
 }

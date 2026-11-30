@@ -28,14 +28,14 @@ describe('the side chat action card', () => {
   });
 
   it('leaves finishing a reviewed thread to the more menu', () => {
-    expect(threadActionOf(todo({ phase: 'review' }), false)).toBeNull();
+    expect(threadActionOf(todo({ phase: 'done' }), false)).toBeNull();
   });
 
   it('shows nothing while the thread works or is finished', () => {
     for (const phase of ['queued', 'planning', 'building', 'done', 'closed'] as const) {
       expect(threadActionOf(todo({ phase }), false), phase).toBeNull();
     }
-    expect(threadActionOf(todo({ phase: 'review' }), true)).toBeNull();
+    expect(threadActionOf(todo({ phase: 'done' }), true)).toBeNull();
   });
 
   it('leaves a question from the thread to the composer', () => {

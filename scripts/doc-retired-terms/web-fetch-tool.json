@@ -1,5 +1,6 @@
 {
   "pattern": "\\bweb_fetch\\b",
   "canary": "web_fetch",
-  "reason": "web_search covers task web access; Cairn no longer ships its own page-fetch tool"
+  "reason": "web_search covers task web access; Cairn no longer ships its own page-fetch tool",
+  "baseline": {}
 }

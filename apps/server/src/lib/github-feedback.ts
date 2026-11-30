@@ -30,10 +30,6 @@ export const feedbackHighWaterSchema = z.object({
 
 const FEEDBACK_PER_PAGE = 100;
 
-export function isCairnIdentity(login: string): boolean {
-  return /^(?:cairn|cairnwright)(?:\[bot\])?$/i.test(login);
-}
-
 export async function githubPrFeedback(
   fetchImpl: FetchLike,
   token: string,

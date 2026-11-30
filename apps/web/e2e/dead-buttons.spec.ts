@@ -267,8 +267,8 @@ test('more menu `完成` does not open an accept dialog', async ({ page }) => {
   const menu = page.getByRole('menu', { name: '更多' });
   await expect(menu).toBeVisible();
   const complete = menu.getByRole('menuitem', { name: '完成' });
-  await expect(complete).toBeEnabled();
-  await complete.click();
+  await expect(complete).toBeDisabled();
+  await page.keyboard.press('Escape');
 
   await expect(menu).toBeHidden();
   await expect(page.getByRole('dialog', { name: '完成任务' })).toHaveCount(0);

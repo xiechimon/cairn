@@ -8,7 +8,7 @@ const file = (path: string, additions: number, deletions: number) => ({
 });
 
 const TODO = {
-  ...TASK, phase: 'review', phaseAt: NOW,
+  ...TASK, phase: 'done', phaseAt: NOW,
   buildHistory: [{ buildId: 'build-1', createdAt: NOW - 100_000 }],
   usageCost: { input: 1, output: 2, cacheRead: 0.5, cacheWrite: 0.5, total: 4, priced: true },
 };

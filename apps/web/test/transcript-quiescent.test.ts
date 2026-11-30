@@ -113,7 +113,7 @@ describe('mapTranscript quiescent live tail (#471)', () => {
         messages: [],
         steps: [step(status)],
         build: BUILD,
-        todo: todo(9, 'review'),
+        todo: todo(9, 'done'),
         machineName: null,
         userName: 'Xmon Dai',
         liveText: '最终结论',
@@ -125,7 +125,7 @@ describe('mapTranscript quiescent live tail (#471)', () => {
   );
 
   test('F10: phases past building hang no live tail', () => {
-    for (const phase of ['todo', 'queued', 'planning', 'confirm', 'review', 'done', 'failed'] as const) {
+    for (const phase of ['todo', 'queued', 'planning', 'confirm', 'done', 'failed'] as const) {
       const items = render({ todo: todo(9, phase), steps: [step('done')] });
       expect(streamingRows(items), `phase ${phase}`).toHaveLength(0);
     }

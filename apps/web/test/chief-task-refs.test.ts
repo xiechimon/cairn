@@ -13,7 +13,7 @@ import type { ChiefStreamItem } from '../src/fixtures/records.js';
 
 const glances = new Map([
   ['a1', { phase: 'building' as const, seq: 7, title: 'Read the repo' }],
-  ['b2', { phase: 'review' as const, seq: 8, title: 'Write docs' }],
+  ['b2', { phase: 'done' as const, seq: 8, title: 'Write docs' }],
 ]);
 
 describe('foldTaskCards', () => {

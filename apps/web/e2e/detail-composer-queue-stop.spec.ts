@@ -80,7 +80,7 @@ async function runningTask(page: Page, readDelay = 0, targetRead: 'answer' | 're
   let turns = 0;
   const finish = (status = 'done') => {
     steps[0]!.status = status;
-    task.phase = status === 'stopped' ? 'todo' : 'review';
+    task.phase = status === 'stopped' ? 'todo' : 'done';
     build.errorMessage = status === 'stopped' ? '已取消' : null;
     const nextIndex = queuedMessages.findIndex((row) => status === 'done' || row.deliverAfterStop);
     if (nextIndex >= 0) {

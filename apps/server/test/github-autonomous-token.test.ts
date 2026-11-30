@@ -8,10 +8,6 @@ import type {
   githubReplyReviewThread,
   githubResolveReviewThread,
 } from '../src/lib/github.js';
-import type {
-  githubSetPullDraft,
-  githubSetReviewHoldLabel,
-} from '../src/lib/github-review-findings.js';
 import type { AppToken, AutonomousToken, UserToken } from '../src/lib/github-token.js';
 import * as app from '../src/services/github-app-token.js';
 import { autonomousToken, githubReadToken } from '../src/services/github-autonomous-token.js';
@@ -57,8 +53,6 @@ test('autonomous resolver prefers App and records only safe fallback context', a
 test('write signatures reject unbranded strings and merge rejects App identity', () => {
   expectTypeOf<AppToken>().not.toExtend<Parameters<typeof githubMergePull>[1]>();
   expectTypeOf<UserToken>().toExtend<Parameters<typeof githubMergePull>[1]>();
-  expectTypeOf<string>().not.toExtend<Parameters<typeof githubSetPullDraft>[1]>();
-  expectTypeOf<string>().not.toExtend<Parameters<typeof githubSetReviewHoldLabel>[1]>();
   expectTypeOf<string>().not.toExtend<Parameters<typeof githubCreateCommitStatus>[1]>();
   expectTypeOf<string>().not.toExtend<Parameters<typeof githubReplyReviewThread>[1]>();
   expectTypeOf<string>().not.toExtend<Parameters<typeof githubResolveReviewThread>[1]>();
@@ -66,8 +60,6 @@ test('write signatures reject unbranded strings and merge rejects App identity',
   expectTypeOf<AutonomousToken>().toExtend<Parameters<typeof githubReplyReviewThread>[1]>();
   expectTypeOf<AutonomousToken>().toExtend<Parameters<typeof githubResolveReviewThread>[1]>();
   expectTypeOf<AutonomousToken>().toExtend<Parameters<typeof githubComment>[1]>();
-  expectTypeOf<AutonomousToken>().toExtend<Parameters<typeof githubSetPullDraft>[1]>();
-  expectTypeOf<AutonomousToken>().toExtend<Parameters<typeof githubSetReviewHoldLabel>[1]>();
   expectTypeOf<AutonomousToken>().toExtend<Parameters<typeof githubCreateCommitStatus>[1]>();
 });
 

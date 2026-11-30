@@ -45,7 +45,6 @@ describe('direct thread messages in the Coordinator conversation', () => {
 describe('how a home card reply reaches its thread', () => {
   test.each([
     ['confirm', 'revision'],
-    ['review', 'revision'],
     ['failed', 'restart'],
     ['building', 'steer'],
     ['needs_input', 'steer'],

@@ -65,7 +65,7 @@ function deliver(task: { id: string; buildId: string }) {
     { buildId: task.buildId, teamId: H.teamId, createdBy: H.userId, report: '# WAL\n没有硬上限' },
   );
   setTodoPhase(deps(), task.id, 'building');
-  setTodoPhase(deps(), task.id, 'review');
+  setTodoPhase(deps(), task.id, 'done');
   reconcileOwners(deps());
   return attachmentId;
 }
@@ -174,106 +174,5 @@ describe('info work that belongs to no project lands in the research project', (
     const again = await ask(src);
     expect(again.projectId).toBe(researchId());
     expect(todos().map((row) => row.id)).toEqual([again.id]);
-  });
-});
-
-describe('a research report goes back to the conversation that asked', () => {
-  test('the report wake targets the asking conversation', async () => {
-    const src = openSource();
-    const task = await ask(src);
-    deliver(task);
-    expect(reportWakes(task.id).map((row) => row.buildId)).toEqual([src]);
-  });
-
-  test('the asking conversation stays the target after its watch is gone', async () => {
-    const src = openSource();
-    const task = await ask(src);
-    removeChiefWatches(deps(), H.teamId, [task.id]);
-    deliver(task);
-    expect(reportWakes(task.id).map((row) => row.buildId)).toEqual([src]);
-  });
-
-  test.each(['archived', 'deleted'] as const)(
-    'an asking conversation %s before delivery gets nothing, and nothing falls back to the main conversation',
-    async (state) => {
-      const src = openSource();
-      const task = await ask(src);
-      removeChiefWatches(deps(), H.teamId, [task.id]);
-      if (state === 'archived') {
-        H.s.db
-          .update(chiefThread)
-          .set({ archivedAt: nowMs() })
-          .where(eq(chiefThread.id, src))
-          .run();
-      } else {
-        H.s.db.delete(chiefThread).where(eq(chiefThread.id, src)).run();
-      }
-      deliver(task);
-      expect(reportWakes(task.id)).toEqual([]);
-      expect(
-        rowsOf('thread-report').filter((row) => String(row.content).includes(task.id)),
-      ).toEqual([]);
-      expect(getTodo(deps(), task.id)?.phase).toBe('review');
-    },
-  );
-
-  test('accepting the report in its own turn starts no second turn in that conversation', async () => {
-    const src = openSource();
-    const task = await ask(src);
-    deliver(task);
-    const [turn] = reportWakes(task.id);
-    await turnCall(turn!, 'notify_user', {
-      message: 'WAL 没有硬上限',
-      provenance: `report:${task.id}`,
-    });
-    await turnCall(turn!, 'complete_todos', { todoIds: [task.id] });
-    expect(getTodo(deps(), task.id)?.phase).toBe('done');
-    const after = H.s.db
-      .select()
-      .from(stepTable)
-      .where(and(eq(stepTable.kind, 'chief'), eq(stepTable.buildId, src)))
-      .all();
-    expect(after.map((row) => row.id)).toEqual([turn!.id]);
-  });
-
-  test('chat rows never keep the report file alive; only the read of it does, until that conversation goes', async () => {
-    const src = openSource();
-    const task = await ask(src);
-    const attachmentId = deliver(task);
-    const [turn] = reportWakes(task.id);
-    await turnCall(turn!, 'attachment', { attachmentId });
-    H.s.db
-      .insert(chiefMessage)
-      .values({
-        id: newRecordId(),
-        threadId: src,
-        role: 'assistant',
-        content: JSON.stringify({
-          kind: 'toolcall',
-          name: 'attachment',
-          arguments: { attachmentId },
-          result: '# WAL',
-        }),
-        createdAt: nowMs(),
-      })
-      .run();
-    await turnCall(turn!, 'notify_user', {
-      message: `结论见 ${attachmentId}`,
-      provenance: `report:${task.id}`,
-    });
-    await turnCall(turn!, 'complete_todos', { todoIds: [task.id] });
-    for (const row of [...rowsOf(CHIEF_NOTICE_KIND), ...rowsOf(REPORT_ACK_KIND)]) {
-      expect(row.content).not.toContain(attachmentId);
-    }
-    expect(deleteProject(deps(), researchId())).toBe(true);
-    const later = nowMs() + ATTACHMENT_ORPHAN_GRACE_MS + 1;
-    const gc = { db: H.s.db, attachmentsDir: H.s.attachmentsDir, logger: quiet };
-    const alive = () =>
-      H.s.db.select().from(attachmentTable).where(eq(attachmentTable.id, attachmentId)).get();
-    sweepAttachments(gc, later);
-    expect(alive()).toBeDefined();
-    H.s.db.delete(chiefThread).where(eq(chiefThread.id, src)).run();
-    sweepAttachments(gc, later);
-    expect(alive()).toBeUndefined();
   });
 });

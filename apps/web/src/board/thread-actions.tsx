@@ -155,12 +155,6 @@ export function useThreadActions({
         },
       );
     });
-  const complete = guard(() => {
-    mutations.patchTodo.mutate(
-      { id: todo.id, body: { phase: 'done' } },
-      { onError: (error) => toastError(t('完成请求未送出，请重试。'), error) },
-    );
-  });
   const deleteTask = guard(() => {
     setDialog(null);
     mutations.deleteTodo.mutate(todo.id, {
@@ -316,7 +310,6 @@ export function useThreadActions({
         onComplete={() => {
           setMenuOpen(false);
           if (phase === 'confirm') approve();
-          else if (phase === 'review') complete();
           else markDone();
         }}
         canComplete={canComplete}

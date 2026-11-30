@@ -41,15 +41,12 @@ test('waiting rows come before running ones, even when the running row is newer'
     ],
     entries: [
       entry(1, 'working', 100, { title: '在跑' }),
-      entry(2, 'ready_for_review', 10, { title: '待审' }),
+      entry(2, 'resolved', 10, { title: '待审' }),
       entry(3, 'up_next', 200, { title: '没开始' }),
       entry(4, 'resolved', 300, { title: '做完了' }),
     ],
   };
-  expect(titles(view)).toEqual([
-    ['等你', ['待审', '用哪个分支？']],
-    ['进行中', ['在跑']],
-  ]);
+  expect(titles(view)).toEqual([['等你', ['用哪个分支？']], ['进行中', ['在跑']]]);
 });
 
 test('running rows fill only what the waiting rows leave of the cap', () => {

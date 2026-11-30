@@ -1,5 +1,6 @@
 {
   "pattern": "\\b(?:browser-session|top-journeys|coordinator-task|computer-run|chat-result|chat-latency|diagnose) --target prod\\b|\\bapi --target prod (?:<METHOD>|POST|PUT|PATCH|DELETE)\\b",
   "canary": "node scripts/ops/agent-passage.mjs top-journeys --target prod --live",
-  "reason": "production is read-only (health and api GET); journeys run in the verify-journey workflow on an isolated stack at the landed SHA"
+  "reason": "production is read-only (health and api GET); journeys run in the verify-journey workflow on an isolated stack at the landed SHA",
+  "baseline": {}
 }

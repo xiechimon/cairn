@@ -2,11 +2,9 @@ import {
   ACTIVE_STEP_STATUSES,
   type CreateProjectBody,
   type PatchProjectBody,
-  type ProjectMergeConfig,
   type ProjectModelOverrides,
   projectConvertedNote,
   projectGithubRepoRetargetedNote,
-  projectMergeConfigSchema,
   projectRenamedNote,
   type SecretBox,
   uiText,
@@ -62,11 +60,6 @@ import { localeOfTeam } from './user-locale.js';
 
 type ProjectRow = typeof project.$inferSelect;
 export type ProjectTx = Parameters<Parameters<Db['transaction']>[0]>[0];
-
-export function projectMergeConfigOf(row: ProjectRow): ProjectMergeConfig {
-  const raw = row.autonomy as (typeof row.autonomy & Partial<ProjectMergeConfig>) | null;
-  return projectMergeConfigSchema.parse({ localChecks: raw?.localChecks });
-}
 
 export interface ProjectDeps {
   db: Db;

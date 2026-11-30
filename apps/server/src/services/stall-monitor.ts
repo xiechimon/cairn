@@ -54,7 +54,7 @@ export const QUOTA_LOOP_GRACE_MS = 60_000;
 
 const STALL_RECOVERY_HOLD_REASON = 'stall_recovery';
 const QUOTA_HOLD_REASON = 'quota';
-const WATCHED_PHASES: readonly Phase[] = ['queued', 'planning', 'building', 'review'];
+const WATCHED_PHASES: readonly Phase[] = ['queued', 'planning', 'building'];
 
 type RuntimeWindowKey = 'antigravity' | 'devin' | 'claude-code' | 'pi' | 'default';
 

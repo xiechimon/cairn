@@ -54,16 +54,8 @@
       "reason": "Retry and verify prompt lines sent to agents."
     },
     {
-      "path": "apps/server/src/services/ci-fix-prompts.ts",
-      "reason": "CI fix and conflict-resolution prompt lines sent to agents."
-    },
-    {
-      "path": "apps/server/src/services/research-stuck.ts",
-      "reason": "Research task prompt created for a stuck task."
-    },
-    {
-      "path": "apps/server/src/services/pr-wakes.ts",
-      "reason": "PR queue wait prompt lines sent to agents."
+      "path": "apps/daemon/src/local-merge.ts",
+      "reason": "Plain merge failure reasons shown to the user (conflicting files, moved default branch)."
     },
     {
       "path": "apps/server/src/services/project-instructions.ts",

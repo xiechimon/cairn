@@ -12,7 +12,6 @@ import { planVerificationItems } from '../src/records/plan.js';
 import { mailSharedTranscript, orchestratedTodoIdOf } from '../src/records/prompts.js';
 import { systemRowOf } from '../src/records/system-row.js';
 import { ticketDedupeKey } from '../src/records/ticket-dedupe.js';
-import { reviewFindingTitle } from '../src/review-findings.js';
 import { selectSkillsForTask } from '../src/skill-inject.js';
 import { suggestSkillsForMessage } from '../src/skill-route.js';
 import {
@@ -129,8 +128,7 @@ describe('the rewritten parsers keep reading what they read before', () => {
     expect(systemRowOf(`构建步兜底报告：\n- 已知改动：${changed}`)).toMatchObject({ files });
   });
 
-  test('a link target or label may hold square brackets', () => {
-    expect(reviewFindingTitle('![P1 Badge](https://example.test/a/[id]) Title')).toBe('Title');
+  test('an attachment token label may hold square brackets', () => {
     expect(renderAttachmentTokensToLabels('![shot![1.png](attachment:k1)')).toBe('shot![1.png');
   });
 });

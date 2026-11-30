@@ -4,7 +4,7 @@ import { mapChiefStream } from '../src/api/mappers.js';
 const REPORT = {
   kind: 'thread-report',
   todoId: 't1',
-  phase: 'review',
+  phase: 'done',
   seqNum: 3,
   title: 'Export',
 };

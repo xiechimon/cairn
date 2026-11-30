@@ -43,7 +43,7 @@ describe('todo record (02 §4.1 + r3 §3.0 + r5 §3.2)', () => {
     projectId: 'prj_r3',
     title: '编写 CONTRIBUTING.md 贡献指南',
     spec: '> 帮 r3-lifecycle 写一份 CONTRIBUTING.md …\n要求：\n- …',
-    phase: 'review',
+    phase: 'done',
     phaseAt: 1758531600000,
     seqNum: 11,
     orderIndex: 0,

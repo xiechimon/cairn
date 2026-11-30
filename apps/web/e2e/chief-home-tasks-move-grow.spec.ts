@@ -25,9 +25,10 @@ test('a task that moves group grows in at its new place and the receiving count 
   await expect(section(page, 'working').getByText('Fix the drag count')).toBeVisible();
   expect(await panel(page).locator('[data-grow], [data-flash]').count()).toBe(0);
 
-  state.tasks = [{ ...moving, phase: 'review', section: 'ready_for_review' }, staying];
+  state.tasks = [{ ...moving, phase: 'done', section: 'resolved' }, staying];
   await resync(page);
-  const landed = section(page, 'ready_for_review');
+  await page.getByRole('tab', { name: '已完成' }).click();
+  const landed = section(page, 'resolved');
   await expect(landed.getByText('Fix the drag count')).toBeVisible();
   await expect(section(page, 'working').getByText('Fix the drag count')).toHaveCount(0);
   await expect(landed.locator('[data-grow]')).toHaveCount(1);
@@ -39,12 +40,14 @@ test('a task that moves group grows in at its new place and the receiving count 
 test('a reload lays the groups out still', async ({ page }) => {
   const state = {
     threads: [THREAD], messages: [],
-    tasks: [taskEntry({ id: 'todo-1', title: 'Fix the drag count', phase: 'review', section: 'ready_for_review' })],
+    tasks: [taskEntry({ id: 'todo-1', title: 'Fix the drag count', phase: 'done', section: 'resolved' })],
   };
   await mockLive(page, state);
   await page.goto('/app?pane=tasks');
-  await expect(section(page, 'ready_for_review').getByText('Fix the drag count')).toBeVisible();
+  await page.getByRole('tab', { name: '已完成' }).click();
+  await expect(section(page, 'resolved').getByText('Fix the drag count')).toBeVisible();
   await page.reload();
-  await expect(section(page, 'ready_for_review').getByText('Fix the drag count')).toBeVisible();
+  await page.getByRole('tab', { name: '已完成' }).click();
+  await expect(section(page, 'resolved').getByText('Fix the drag count')).toBeVisible();
   expect(await panel(page).locator('[data-grow], [data-flash]').count()).toBe(0);
 });

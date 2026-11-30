@@ -225,9 +225,9 @@ Reach:
 
 ### plans-and-review
 
-**Plans, approval and review** (shipped, centrality 1). A thread's plan document with approval, document diffs, and review that can reject work in the same session.
+**Plans and approval** (shipped, centrality 1). A thread's plan document with approval, timed auto-approve that can be paused, document diffs, and a rejection that replans.
 
-States: A plan waiting for approval, approved, rejected with a request for changes, or compared against an earlier version.
+States: A plan waiting for approval with an auto-approve countdown that can be paused, approved, rejected with a request for changes, or compared against an earlier version.
 
 Reach:
 
@@ -238,11 +238,11 @@ Reach:
 - Web routes: none
 - Keyboard shortcuts in its code: none
 - Test ids in its code: `diff-fold`, `diff-full`, `doc-body`, `doc-pane`
-- Verify recipes: [.claude/skills/verify-cairn/features/review-modal.md](features/review-modal.md), [.claude/skills/verify-cairn/features/review-reject.md](features/review-reject.md)
+- Verify recipes: [.claude/skills/verify-cairn/features/review-modal.md](features/review-modal.md)
 - Research: [docs/research/m7-w5-ai-review-slice.md](../../../docs/research/m7-w5-ai-review-slice.md), [docs/research/892-gate-usage-measurement.md](../../../docs/research/892-gate-usage-measurement.md)
 - Frontend design: **gap**: the plan pane and reject flow have no current design
 - Backend design: [docs/spec/08-m7-feature-closed-loop.md](../../../docs/spec/08-m7-feature-closed-loop.md)
-- Evidence: `apps/web/e2e/spec-flow.spec.ts`, `apps/server/test/review-reject.test.ts`
+- Evidence: `apps/web/e2e/spec-flow.spec.ts`, `apps/server/test/plan-handoff.test.ts`
 
 ### push-notifications
 
@@ -364,7 +364,7 @@ Reach:
 
 ### thread-pr-panel
 
-**Thread PR panel and auto-fix** (shipped, centrality 1). The thread that opens a PR owns it until merge: the PR panel with changes and checks, and wakes on CI, conflicts and review comments.
+**Thread PR panel** (shipped, centrality 1). The PR panel shows the pull request this thread opened with its changes, checks and state; it never starts work on its own.
 
 States: No PR yet, open with checks running or failing, conflicts, merged, or a load error; changes open file by file.
 
@@ -997,9 +997,9 @@ Reach:
 
 ### research-loop
 
-**Research before retry and plan** (shipped, centrality 3). Threads research outward when a fix keeps failing or a new mechanism is planned, and cite sources in their plan.
+**Research tasks and citation checks** (shipped, centrality 3). Research tasks open as ordinary tasks, and citation checks keep their sources attached.
 
-States: Research runs show as transcript rows with cited sources before a retry or a plan.
+States: Research runs show as transcript rows with cited sources.
 
 Reach:
 
@@ -1012,7 +1012,7 @@ Reach:
 - Research: [docs/research/research-loop-plan.md](../../../docs/research/research-loop-plan.md)
 - Frontend design: n/a: research runs inside threads and shows as ordinary transcript rows
 - Backend design: [docs/research/research-loop-plan.md](../../../docs/research/research-loop-plan.md)
-- Evidence: `apps/server/test/research-trigger.test.ts`, `apps/server/test/chief-router-tools.test.ts`, `apps/daemon/test/web-search.test.ts`
+- Evidence: `apps/server/test/research-project.test.ts`, `apps/server/test/chief-router-tools.test.ts`, `apps/daemon/test/web-search.test.ts`
 
 ### schedules
 

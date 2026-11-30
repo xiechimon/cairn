@@ -75,8 +75,8 @@ describe('thread_report line hygiene', () => {
 });
 
 describe('D65 report line on every thread', () => {
-  test.each(['review', 'done', 'failed'] as const)(
-    'an unwatched thread reaching %s for good writes a coordinator report with the session own line',
+  test.each(['done', 'failed'] as const)(
+    'an unwatched thread reaching %s writes a coordinator report with the session own line',
     (phase) => {
       const { todoId, buildId, stepRow } = startSession();
       recordThreadReportLine(
@@ -84,7 +84,7 @@ describe('D65 report line on every thread', () => {
         stepRow,
         'Export added; 12 tests pass, CSV and JSON verified.',
       );
-      if (phase === 'done') setTodoPhase(deps(), todoId, 'review');
+      if (phase === 'done') setTodoPhase(deps(), todoId, 'done');
       if (phase === 'failed') {
         H.s.db
           .update(build)
@@ -105,9 +105,9 @@ describe('D65 report line on every thread', () => {
 
   test('a thread whose session wrote no line reports without a line key', () => {
     const { todoId } = startSession();
-    setTodoPhase(deps(), todoId, 'review');
+    setTodoPhase(deps(), todoId, 'done');
     const last = reports().at(-1)!;
-    expect(last.content.phase).toBe('review');
+    expect(last.content.phase).toBe('done');
     expect('line' in last.raw).toBe(false);
   });
 
@@ -135,7 +135,7 @@ describe('D65 report line on every thread', () => {
       .where(eq(chief.id, chiefRow.id))
       .run();
     recordThreadReportLine(deps(), stepRow, 'Done on my side.');
-    setTodoPhase(deps(), todoId, 'review');
+    setTodoPhase(deps(), todoId, 'done');
     const rows = reports();
     expect(rows).toHaveLength(1);
     expect(rows[0]!.threadId).toBe(H.threadId);
@@ -169,7 +169,7 @@ describe('recordThreadReportLine', () => {
   test('the stored line always satisfies the report schema', () => {
     const { todoId, stepRow } = startSession();
     recordThreadReportLine(deps(), stepRow, `${'word '.repeat(39)}end\u0000\u001b`);
-    setTodoPhase(deps(), todoId, 'review');
+    setTodoPhase(deps(), todoId, 'done');
     expect(reports().at(-1)!.content.line!.length).toBeLessThanOrEqual(THREAD_REPORT_LINE_MAX);
   });
 });
@@ -183,35 +183,17 @@ describe('the report line does not go stale across rounds', () => {
       .set({ status: 'done', sessionId: 'sess-1' })
       .where(eq(step.id, stepRow.id))
       .run();
-    setTodoPhase(deps(), todoId, 'review');
+    setTodoPhase(deps(), todoId, 'done');
     await messageThreadAsUser(deps(), H.teamId, todoId, {
       content: 'Also cover the empty board',
       clientMessageId: 'c-1',
     });
     expect(reportLineOf(buildId)).toBeNull();
     setTodoPhase(deps(), todoId, 'building');
-    setTodoPhase(deps(), todoId, 'review');
+    setTodoPhase(deps(), todoId, 'done');
     const last = reports().at(-1)!;
-    expect(last.content.phase).toBe('review');
+    expect(last.content.phase).toBe('done');
     expect('line' in last.raw).toBe(false);
-  });
-
-  test('a rework from review clears the previous line', async () => {
-    const { todoId, buildId, stepRow } = startSession();
-    recordThreadReportLine(deps(), stepRow, 'First round summary.');
-    H.s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
-    setTodoPhase(deps(), todoId, 'review');
-    await applyBuildStepAction(
-      deps(),
-      buildId,
-      {
-        action: 'revision',
-        feedback: 'Cover the empty board',
-        clientMessageId: 'c-rework',
-      },
-      'reviewer',
-    );
-    expect(reportLineOf(buildId)).toBeNull();
   });
 
   test('a restart that reuses the build clears the previous line', async () => {
@@ -251,7 +233,7 @@ describe('the report line does not go stale across rounds', () => {
     const { todoId, buildId, stepRow } = startSession();
     recordThreadReportLine(deps(), stepRow, 'First round summary.');
     H.s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
-    setTodoPhase(deps(), todoId, 'review');
+    setTodoPhase(deps(), todoId, 'done');
     await messageThreadAsUser(deps(), H.teamId, todoId, {
       content: 'Please rename the export',
       clientMessageId: 'c-2',
@@ -280,7 +262,7 @@ describe('the report line does not go stale across rounds', () => {
       })
       .run();
     setTodoPhase(deps(), todoId, 'building');
-    setTodoPhase(deps(), todoId, 'review');
+    setTodoPhase(deps(), todoId, 'done');
     const line = reports().at(-1)!.content.line!;
     expect(line.length).toBeLessThanOrEqual(THREAD_REPORT_LINE_MAX);
     expect(line.endsWith('…')).toBe(true);
@@ -288,7 +270,7 @@ describe('the report line does not go stale across rounds', () => {
       threadReportContentSchema.parse({
         kind: 'thread-report',
         todoId,
-        phase: 'review',
+        phase: 'done',
         seqNum: 3,
         title: 'Export the board',
         line,
@@ -329,7 +311,7 @@ describe('the report line does not go stale across rounds', () => {
       })
       .run();
     setTodoPhase(deps(), todoId, 'building');
-    setTodoPhase(deps(), todoId, 'review');
+    setTodoPhase(deps(), todoId, 'done');
     const last = reports().at(-1)!;
     expect(last.content.buildId).toBe(latest);
     expect(last.content.line).toBe('Retry succeeded. ATTEMPT 4');

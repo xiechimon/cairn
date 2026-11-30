@@ -93,7 +93,7 @@ export const boardTagFilter: FixtureSet = {
   todos: [
     tagFilterProbe('tagfilter-bug', 41, 'tagfilter 探针（bug）', 'todo'),
     tagFilterProbe('tagfilter-docs', 42, 'tagfilter 探针（docs）', 'building'),
-    tagFilterProbe('tagfilter-plain', 43, 'tagfilter 探针（无标签）', 'review'),
+    tagFilterProbe('tagfilter-plain', 43, 'tagfilter 探针（无标签）', 'done'),
   ],
   now: r7(13, 55),
 };
@@ -155,7 +155,7 @@ export const sidebarThreadStatuses: FixtureSet = {
   projectNames: { [PROJECT_ID]: 'P1' },
   todos: [
     repoFilterProbe('sidebar-status-running', 71, 'status running', 'building', PROJECT_ID),
-    repoFilterProbe('sidebar-status-review', 72, 'status review', 'review', PROJECT_ID),
+    repoFilterProbe('sidebar-status-review', 72, 'status review', 'done', PROJECT_ID),
     repoFilterProbe('sidebar-status-failed', 73, 'status failed', 'failed', PROJECT_ID),
     repoFilterProbe('sidebar-status-done', 74, 'status done', 'done', PROJECT_ID),
     repoFilterProbe('sidebar-status-todo', 75, 'status todo', 'todo', PROJECT_ID),
@@ -188,7 +188,7 @@ export const boardRepoFilter: FixtureSet = {
   todos: [
     repoFilterProbe('repofilter-a', 46, 'repofilter 探针 A（r3·bug）', 'todo', PROJECT_ID),
     repoFilterProbe('repofilter-b', 47, 'repofilter 探针 B（r2·docs）', 'building', 'r2-inventory'),
-    repoFilterProbe('repofilter-c', 48, 'repofilter 探针 C（r3·无标签）', 'review', PROJECT_ID),
+    repoFilterProbe('repofilter-c', 48, 'repofilter 探针 C（r3·无标签）', 'done', PROJECT_ID),
   ],
   now: r7(13, 55),
 };
@@ -261,7 +261,7 @@ function chiefProbe(
     agent: R3_BUILDER,
     latestBuildId: `chief-conv-${seqNum}`,
     lastRunAt: phaseAt,
-    hasChanges: phase === 'review' || phase === 'done',
+    hasChanges: phase === 'done',
     hasPlan: phase !== 'done',
     buildHistory: [{ buildId: `chief-conv-${seqNum}`, createdAt: phaseAt }],
     sourceTodo: null,
@@ -281,7 +281,7 @@ export const boardChiefProbes: FixtureSet = {
     chiefProbe(
       13,
       '给 README.md 增加「项目结构」一节并链接贡献指南',
-      'review',
+      'done',
       CHIEF_NOW - 5 * HOUR_MS - 2 * 60_000,
     ),
     chiefProbe(14, '给 index.html 的页面标题加上项目名后缀', 'done', CHIEF_NOW - 5 * HOUR_MS),
@@ -339,7 +339,7 @@ export const boardInbox: FixtureSet = {
       'inbox-review',
       103,
       '上下文顶格时压缩请求自身 400 且不可恢复：整步无恢复路径',
-      'review',
+      'done',
       5 * 60 * 60_000,
       {
         hasChanges: true,

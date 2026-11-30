@@ -328,51 +328,6 @@ test('a replaced schedule is not paused by a step from its previous run', async 
   });
 });
 
-test.each(['pause', 'review-gate'] as const)(
-  '%s while a PR read is pending prevents the wake',
-  async (action) => {
-    const s = await world();
-    s.db
-      .update(project)
-      .set({ repoKind: 'github', githubRepo: 'example/tasks' })
-      .where(eq(project.id, s.projectId))
-      .run();
-    s.db.update(build).set({ prNumber: 43 }).where(eq(build.id, s.buildId)).run();
-    let finishRead: (response: Response) => void = () => {
-      throw new Error('PR read has not started');
-    };
-    const response = new Promise<Response>((resolve) => {
-      finishRead = resolve;
-    });
-    const githubFetch = vi.fn(() => response);
-    const scheduler = createScheduler({ ...s.svc, githubFetch }, { tickMs: 60_000 });
-    const ticking = scheduler.tick(s.due);
-    await vi.waitFor(() => expect(githubFetch).toHaveBeenCalledOnce());
-    if (action === 'pause') {
-      s.db
-        .update(schedule)
-        .set({ enabled: false, nextRunAt: null, pausedReason: 'Paused by owner' })
-        .where(eq(schedule.id, s.saved.id))
-        .run();
-    } else {
-      s.db.update(todo).set({ phase: 'review' }).where(eq(todo.id, s.todoId)).run();
-    }
-    finishRead(Response.json({ state: 'open', merged: false }));
-    await ticking;
-    expect(s.db.select().from(step).all()).toHaveLength(1);
-    if (action === 'pause')
-      expect(s.stored()).toMatchObject({ enabled: false, pausedReason: 'Paused by owner' });
-    else {
-      expect(s.stored()).toMatchObject({
-        enabled: true,
-        nextRunAt: s.due + 900_000,
-        lastRunAt: null,
-      });
-      expect(s.db.select().from(todo).where(eq(todo.id, s.todoId)).get()?.phase).toBe('review');
-    }
-  },
-);
-
 test('a worker schedule stays paused while the task waits for an answer', async () => {
   const s = await world();
   const before = s.db.select().from(step).all().length;
@@ -519,7 +474,7 @@ test('a transient start failure keeps its slot but cannot retry for five minutes
 });
 
 test.each(['once', 'cron'] as const)(
-  'a scheduled %s push-hook completion settles its schedule before queuing a CI fix',
+  'a scheduled %s push-hook rejection fails the step and settles its schedule',
   async (kind) => {
     const s = await world(kind);
     await s.scheduler.tick(s.due);
@@ -537,18 +492,16 @@ test.each(['once', 'cron'] as const)(
       pushHookOutput: 'pre-push: lint failed',
     });
     expect(s.db.select().from(step).where(eq(step.id, claimed!.step.id)).get()?.status).toBe(
-      'done',
+      'failed',
     );
-    const steps = s.db.select().from(step).all();
-    expect(steps).toHaveLength(3);
-    expect(steps.at(-1)).toMatchObject({
-      buildId: s.buildId,
-      status: 'pending',
-      prompt: expect.stringContaining('pre-push: lint failed'),
-    });
+    expect(s.db.select().from(step).all()).toHaveLength(3);
+    const scheduled = s.db.select().from(step).all();
+    expect(scheduled.some((row) => row.prompt?.startsWith('[ci-fix]') ?? false)).toBe(false);
+    expect(s.db.select().from(build).where(eq(build.id, s.buildId)).get()?.errorMessage).toContain(
+      'pre-push: lint failed',
+    );
     expect(s.stored()).toMatchObject({
       lastRunStatus: 'completed',
-      lastRunError: null,
       lastRunStepId: claimed!.step.id,
       nextRunAt: kind === 'once' ? null : expect.any(Number),
     });

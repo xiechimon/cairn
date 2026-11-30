@@ -1,5 +1,6 @@
 {
   "pattern": "Name a machine before starting|needsMachineName|assertNamedMachineForNewTask|先选择执行机",
   "canary": "Name a machine before starting this task",
-  "reason": "with several online computers and no pin, a started task goes to the pool and any eligible computer claims it (2026-11-30)"
+  "reason": "with several online computers and no pin, a started task goes to the pool and any eligible computer claims it (2026-11-30)",
+  "baseline": {}
 }

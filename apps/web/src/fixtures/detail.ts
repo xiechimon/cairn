@@ -283,7 +283,7 @@ export function detailReview(opts: {
   toolsExpanded?: boolean;
 }): FixtureSet {
   return {
-    todos: [probeTodo('review', r7(13, 37))],
+    todos: [probeTodo('done', r7(13, 37))],
     now: r7(13, 40),
     detail: {
       transcript: [
@@ -398,7 +398,7 @@ function stressChanges(): ChangesContent {
 
 export function detailDiffWordStress(): FixtureSet {
   return {
-    todos: [probeTodo('review', r7(13, 37))],
+    todos: [probeTodo('done', r7(13, 37))],
     now: r7(13, 40),
     detail: {
       transcript: [...PROBE_BUILD_OPEN, PROBE_BUILD_RESULT],

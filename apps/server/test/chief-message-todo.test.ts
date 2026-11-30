@@ -8,7 +8,7 @@ import { insertMachine, seedSessionRoute } from './helpers.js';
 
 registerChiefHarness();
 
-function seedThread(phase: 'building' | 'review' | 'done', status: 'claimed' | 'done' = 'done') {
+function seedThread(phase: 'building' | 'done', status: 'claimed' | 'done' = 'done') {
   H.s.db
     .insert(todo)
     .values({
@@ -92,50 +92,47 @@ describe('mcp message_todo', () => {
     expect(H.s.db.select().from(step).all()).toHaveLength(1);
   });
 
-  test.each(['done', 'review'] as const)(
-    'continues an idle %s todo on its existing build',
-    async (phase) => {
-      seedThread(phase);
-      const wake = vi.spyOn(H.s.machineHub, 'wake');
-      const publish = vi.spyOn(H.s.convHub, 'publishMessage');
-      expect(await send()).toMatchObject({
-        posted: true,
-        conversationId: 'message-build',
-        delivered: 'new-turn',
-      });
-      expect(H.s.db.select().from(build).all()).toHaveLength(1);
-      const steps = H.s.db.select().from(step).all();
-      expect(steps).toHaveLength(2);
-      expect(steps.find((row) => row.id !== 'message-step')).toMatchObject({
-        buildId: 'message-build',
-        kind: 'build',
-        status: 'pending',
-        prompt: 'Include regression coverage',
-        freshSession: false,
-      });
-      expect(H.s.db.select().from(todo).get()).toMatchObject({
-        phase: 'queued',
-        latestBuildId: 'message-build',
-      });
-      expect(H.s.db.select().from(build).get()?.prevPhase).toBe(phase);
-      expect(H.s.db.select().from(steerPending).all()).toEqual([]);
-      expect(H.s.db.select().from(message).get()).toMatchObject({
-        conversationId: 'message-build',
-        role: 'user',
-        content: 'Include regression coverage',
-      });
-      expect(wake).toHaveBeenCalledExactlyOnceWith(H.teamId);
-      expect(publish).toHaveBeenCalledTimes(1);
-      await expect(send('message-todo', 'Duplicate turn')).rejects.toThrow();
-      expect(H.s.db.select().from(step).all()).toHaveLength(2);
-      expect(H.s.db.select().from(message).all()).toHaveLength(1);
-    },
-  );
+  test.each(['done'] as const)('continues an idle %s todo on its existing build', async (phase) => {
+    seedThread(phase);
+    const wake = vi.spyOn(H.s.machineHub, 'wake');
+    const publish = vi.spyOn(H.s.convHub, 'publishMessage');
+    expect(await send()).toMatchObject({
+      posted: true,
+      conversationId: 'message-build',
+      delivered: 'new-turn',
+    });
+    expect(H.s.db.select().from(build).all()).toHaveLength(1);
+    const steps = H.s.db.select().from(step).all();
+    expect(steps).toHaveLength(2);
+    expect(steps.find((row) => row.id !== 'message-step')).toMatchObject({
+      buildId: 'message-build',
+      kind: 'build',
+      status: 'pending',
+      prompt: 'Include regression coverage',
+      freshSession: false,
+    });
+    expect(H.s.db.select().from(todo).get()).toMatchObject({
+      phase: 'queued',
+      latestBuildId: 'message-build',
+    });
+    expect(H.s.db.select().from(build).get()?.prevPhase).toBe(phase);
+    expect(H.s.db.select().from(steerPending).all()).toEqual([]);
+    expect(H.s.db.select().from(message).get()).toMatchObject({
+      conversationId: 'message-build',
+      role: 'user',
+      content: 'Include regression coverage',
+    });
+    expect(wake).toHaveBeenCalledExactlyOnceWith(H.teamId);
+    expect(publish).toHaveBeenCalledTimes(1);
+    await expect(send('message-todo', 'Duplicate turn')).rejects.toThrow();
+    expect(H.s.db.select().from(step).all()).toHaveLength(2);
+    expect(H.s.db.select().from(message).all()).toHaveLength(1);
+  });
 
   test.each(['review', 'verify'] as const)(
     'continues the builder session after a later %s session',
     async (kind) => {
-      seedThread('review');
+      seedThread('done');
       const machineId = insertMachine(H.s);
       seedSessionRoute(H.s, { provider: 'stub-gw', modelId: 'stub-model', machineId });
       H.s.db

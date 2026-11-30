@@ -116,7 +116,7 @@ function seedWorkerStep(
   server: TestServer,
   opts: {
     suffix?: string;
-    phase?: 'queued' | 'planning' | 'building' | 'review' | 'done' | 'closed' | 'failed';
+    phase?: 'queued' | 'planning' | 'building' | 'done' | 'closed' | 'failed';
     kind?: 'plan' | 'build' | 'session' | 'merge' | 'review' | 'verify';
     status?: 'pending' | 'claimed' | 'done' | 'failed' | 'stopped' | 'waiting_quota';
     machineId?: string | null;

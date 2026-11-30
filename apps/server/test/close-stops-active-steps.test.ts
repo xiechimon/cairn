@@ -53,7 +53,7 @@ function machineDepsOf(s: TestServer) {
 }
 
 function makeWorld(opts: {
-  phase: 'queued' | 'planning' | 'building' | 'review' | 'closed';
+  phase: 'queued' | 'planning' | 'building' | 'done' | 'closed';
   stepStatus: 'pending' | 'claimed' | 'done';
   stepKind?: 'plan' | 'build' | 'merge' | 'review';
   claimedAgo?: number;
@@ -249,12 +249,12 @@ describe('#1445 after a card leaves in-progress, a stop report no longer changes
     expect(
       (await req(w.s.app, 'PATCH', `/api/todos/${w.todoId}`, { phase: 'closed' })).status,
     ).toBe(200);
-    expect(
-      (await req(w.s.app, 'PATCH', `/api/todos/${w.todoId}`, { phase: 'review' })).status,
-    ).toBe(200);
+    expect((await req(w.s.app, 'PATCH', `/api/todos/${w.todoId}`, { phase: 'done' })).status).toBe(
+      200,
+    );
     applyStoppedStep(w.s.svc, w.stepId);
     expect(stepStatus(w)).toBe('stopped');
-    expect(todoPhase(w)).toBe('review');
+    expect(todoPhase(w)).toBe('done');
   });
 
   test('raw PATCH planning -> todo: 409, no stop sent (#1486)', async () => {
@@ -324,7 +324,7 @@ describe('#1451 marking an in-progress card done also stops active steps', () =>
   });
 
   test('control group: review -> done (no active step) sends no stop', async () => {
-    const patched = makeWorld({ phase: 'review', stepStatus: 'done', stepKind: 'build' });
+    const patched = makeWorld({ phase: 'done', stepStatus: 'done', stepKind: 'build' });
     const patchEvents = stopEvents(patched);
     const res = await req(patched.s.app, 'PATCH', `/api/todos/${patched.todoId}`, {
       phase: 'done',
@@ -333,7 +333,7 @@ describe('#1451 marking an in-progress card done also stops active steps', () =>
     expect(todoPhase(patched)).toBe('done');
     expect(patchEvents.some((e) => e.type === 'stop')).toBe(false);
 
-    const completed = makeWorld({ phase: 'review', stepStatus: 'done', stepKind: 'build' });
+    const completed = makeWorld({ phase: 'done', stepStatus: 'done', stepKind: 'build' });
     const completeEvents = stopEvents(completed);
     const out = transitionTodos(
       chiefDepsOf(completed),
@@ -471,7 +471,7 @@ describe('#1453 other shapes of the same race', () => {
     w.s.db.select().from(buildTable).where(eq(buildTable.id, w.buildId)).get()!.errorMessage;
 
   test('merge step of a closed card reports success: report does not throw, card still closed', async () => {
-    const w = makeWorld({ phase: 'review', stepStatus: 'claimed', stepKind: 'merge' });
+    const w = makeWorld({ phase: 'done', stepStatus: 'claimed', stepKind: 'merge' });
     await move(w, 'closed');
     await expect(report(w, { status: 'success' })).resolves.toBeUndefined();
     expect(stepStatus(w)).toBe('done');

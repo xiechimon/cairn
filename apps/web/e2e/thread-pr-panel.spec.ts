@@ -4,7 +4,7 @@ import { mockLive, PROJECT, TASK } from './chief-home-mock.js';
 import { evidencePanelShot } from './evidence.js';
 
 const HEAD = '4f8e2c1d9b0a63e57c1f08a2d4b6e9137a5c80de';
-const REVIEW_TASK = { ...TASK, phase: 'review', phaseAt: Date.now() };
+const REVIEW_TASK = { ...TASK, phase: 'done', phaseAt: Date.now() };
 
 const REVIEW_ENTRY = {
   ...REVIEW_TASK,
@@ -16,7 +16,7 @@ const REVIEW_ENTRY = {
   output: 'code',
   owner: 'owner',
   kind: 'todo',
-  section: 'ready_for_review',
+  section: 'resolved',
 };
 
 function prRow(over: Record<string, unknown> = {}) {
@@ -198,6 +198,7 @@ test('a task row lists its own PRs under it: open PRs with their state, merged o
   ];
   await setup(page, { rows }, 'light', { tasks: [REVIEW_ENTRY] });
   await page.goto('/app?pane=tasks');
+  await page.getByRole('tab', { name: 'Done' }).click();
   const row = page.locator('[data-slot="task-row-frame"]').filter({ hasText: REVIEW_TASK.title });
   const line = row.locator('[data-slot="task-pr-line"]');
   const open = line.locator('[data-slot="task-pr"][data-state="open"]');
@@ -220,34 +221,26 @@ test('a task row lists its own PRs under it: open PRs with their state, merged o
   await expect(page.locator('[data-slot="popover-content"]').filter({ visible: true }).getByRole('link')).toHaveCount(3);
 });
 
-test('a task row shows its age as a compact stamp', async ({ page }) => {
+test('a finished task row shows its date instead of an age stamp and no PR line', async ({ page }) => {
   await setup(page, { rows: [] }, 'light', { tasks: [{ ...REVIEW_ENTRY, phaseAt: Date.now() - 7 * 60_000 }] });
   await page.goto('/app?pane=tasks');
+  await page.getByRole('tab', { name: 'Done' }).click();
   const row = page.locator('[data-slot="task-row-frame"]').filter({ hasText: REVIEW_TASK.title });
-  await expect(row.locator('[data-slot="task-row-stamp"]')).toHaveText('7m');
+  await expect(row).toBeVisible();
+  await expect(row.locator('[data-slot="task-row-stamp"]')).toHaveCount(0);
   await expect(row.locator('[data-slot="task-pr-line"]')).toHaveCount(0);
 });
 
-test('completing a delivered task keeps its PR visible without a finish dialog', async ({ page }) => {
+test('a delivered task keeps its PR visible, offers no completion and opens no finish dialog', async ({ page }) => {
   await setup(page, { rows: [prRow()] }, 'light', { tasks: [REVIEW_ENTRY] });
-  let task = { ...REVIEW_TASK };
-  await page.route('**/api/todos/todo-1', async (route) => {
-    if (route.request().method() === 'PATCH') {
-      expect(route.request().postDataJSON()).toEqual({ phase: 'done' });
-      task = { ...task, phase: 'done' };
-    }
-    await route.fulfill({ json: task });
-  });
   await page.goto('/app?pane=tasks');
+  await page.getByRole('tab', { name: 'Done' }).click();
   await expect(page.locator('[data-slot="task-pr-line"]')).toContainText('#42');
   await page.goto('/app?thread=todo-1');
   await page.getByTestId('side-chat').getByRole('button', { name: 'More actions…' }).click();
-  await page.getByRole('menuitem', { name: 'Complete' }).click();
-  await expect(status(page)).toContainText('Done');
+  await expect(page.getByRole('menuitem', { name: 'Complete', exact: true })).toBeDisabled();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(panel(page).getByRole('link', { name: /PR #42/ })).toHaveAttribute('href', /pull\/42$/);
-  await page.getByTestId('side-chat').getByRole('button', { name: 'More actions…' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Complete', exact: true })).toBeDisabled();
 });
 
 test('the changes view does not leak into the next thread after closing', async ({ page }) => {
@@ -256,6 +249,7 @@ test('the changes view does not leak into the next thread after closing', async 
   await page.getByRole('button', { name: 'Close' }).first().click();
   await expect(page).not.toHaveURL(/view=changes/);
   await page.getByTestId('tasks-toggle').click();
+  await page.getByRole('tab', { name: 'Done' }).click();
   await page.locator('[data-slot="task-row"]').filter({ hasText: REVIEW_TASK.title }).click();
   await expect(page).toHaveURL(/thread=todo-1/);
   await expect(page).not.toHaveURL(/view=/);

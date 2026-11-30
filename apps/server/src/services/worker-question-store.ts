@@ -119,10 +119,6 @@ export function pendingWorkerQuestions(db: Db, buildId: string): AskUserQuestion
   return pendingRows(db, buildId).map((row) => row.content);
 }
 
-export function blockingWorkerQuestions(db: Db, buildId: string): AskUserQuestionContent[] {
-  return pendingWorkerQuestions(db, buildId);
-}
-
 export function cancelPendingWorkerQuestions(
   deps: StoreDeps,
   buildId: string,

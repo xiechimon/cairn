@@ -16,7 +16,6 @@ import {
 } from './builds.js';
 import { claimClientMessage, findClientMessage } from './client-message.js';
 import { externalClientMessageId } from './queued-send.js';
-import { holdSecondRejectionRework } from './research-stuck.js';
 import { assertAutomaticRetryAllowed, assertPermanentRefusalCleared } from './retry-parking.js';
 import { assertSplitProposalExecutable } from './split-proposal.js';
 import { getTodo, setTodoPhase } from './todos.js';
@@ -71,7 +70,7 @@ export async function applyBuildStepAction(
     applyBuildConfirm(deps, buildId, actorName, origin === 'person');
     return;
   }
-  if (todoRecord.phase !== 'confirm' && todoRecord.phase !== 'review') {
+  if (todoRecord.phase !== 'confirm') {
     throw new HttpError(409, t('http.build.revision_phase', { phase: todoRecord.phase }));
   }
   const revising = todoRecord;
@@ -110,7 +109,6 @@ export async function applyBuildStepAction(
       origin === 'person',
       { kind: 'rework' },
     );
-    holdSecondRejectionRework(deps, buildId);
   });
   for (const publish of afterCommit) publish();
 }

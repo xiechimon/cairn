@@ -22,7 +22,7 @@ function seedGate() {
       title: 'Gate',
       spec: '',
       seqNum: 1,
-      phase: 'review',
+      phase: 'done',
       output: 'info',
       phaseAt: 1,
       latestBuildId: 'gate-build',
@@ -53,30 +53,6 @@ function seedGate() {
 function gateSteps() {
   return H.s.db.select().from(step).where(eq(step.buildId, H.threadId)).all();
 }
-
-test('review gate wake prompt stays bounded and carries no build transcript', () => {
-  const { deps, record } = seedGate();
-  H.s.db
-    .insert(message)
-    .values({
-      id: 'huge',
-      conversationId: 'gate-build',
-      role: 'assistant',
-      content: 'history'.repeat(160000),
-      createdAt: 1,
-    })
-    .run();
-  H.s.db
-    .insert(plan)
-    .values({ id: 'new', buildId: 'gate-build', version: 1, content: 'Plan body', createdAt: 1 })
-    .run();
-  reconcileOwners(deps, [record.id]);
-  const prompt = gateSteps().at(-1)!.prompt!;
-  expect(prompt).toContain('Gate todo=gate-todo build=gate-build phase=review');
-  expect(prompt).not.toContain('history');
-  expect(prompt).not.toContain('Plan body');
-  expect(prompt.length).toBeLessThan(2000);
-});
 
 test.each(['chief', 'build'] as const)(
   'conversation bounds %s output and pages backwards with tied timestamps',
@@ -192,41 +168,4 @@ test('conversation summarises tool payloads and makes progress past an oversized
     before: first.nextBefore,
   })) as { messages: { id: string }[] };
   expect(second.messages.length).toBeGreaterThan(0);
-});
-
-test('failed gate turn retries once with a fresh session then posts a visible system line', async () => {
-  const { deps, record } = seedGate();
-  reconcileOwners(deps, [record.id]);
-  const machineId = insertMachine(H.s);
-  const finishDeps = {
-    ...H.s.svc,
-    box: H.s.secretBox,
-    reposDir: H.s.reposDir,
-    attachmentsDir: H.s.attachmentsDir,
-    skillsDir: H.s.skillsDir,
-  };
-  async function fail(id: string) {
-    H.s.db.update(step).set({ status: 'claimed', machineId }).where(eq(step.id, id)).run();
-    await finishStepForClaim(finishDeps, machineId, id, {
-      status: 'failed',
-      errorMessage: 'context_length_exceeded',
-    });
-  }
-  await fail(gateSteps()[0]!.id);
-  expect(gateSteps()).toHaveLength(2);
-  const retry = gateSteps()[1]!;
-  expect(retry.status).toBe('pending');
-  expect(retry.prompt).toContain('attempt=1');
-  expect(retry.freshSession).toBe(true);
-  expect(
-    H.s.db.select().from(message).where(eq(message.conversationId, 'gate-build')).all(),
-  ).toHaveLength(0);
-  await fail(retry.id);
-  expect(gateSteps()).toHaveLength(2);
-  const lines = H.s.db.select().from(message).where(eq(message.conversationId, 'gate-build')).all();
-  expect(lines).toHaveLength(1);
-  expect(lines[0]).toMatchObject({
-    role: 'system',
-    content: expect.stringMatching(/gate.*needs.*person/i),
-  });
 });

@@ -303,37 +303,6 @@ describe('#1466 read path: legacy rows treated as "not a valid GitHub repo", zer
   );
 
   test.each(STORED_BAD_REFS)(
-    'R7b CI 轮询器防御位：已在 building 且带 PR 号的存量行 → 按跳过计数，零出站（%s）',
-    async (bad) => {
-      const rec = recorder();
-      const s = boot(rec);
-      const projectId = insertGithubProject(s, bad);
-      const { todoId, buildId } = insertPrBuild(s, projectId);
-      const info = vi.fn();
-      const poller = createCiPoller(
-        { ...s.svc, box: s.secretBox, reposDir: s.reposDir },
-        { githubFetch: rec.impl, logger: { info } },
-      );
-      await poller.sweep();
-      expect(rec.calls).toEqual([]);
-      expect(info).toHaveBeenCalledTimes(1);
-      expect(info.mock.calls[0]?.[0]).toMatchObject({
-        candidates: 1,
-        pending: 0,
-        appended: 0,
-        advanced: 0,
-        failed: 0,
-        skipped: 1,
-        unreadable: 0,
-        errors: 0,
-        reviewCandidates: 0,
-      });
-      expect(phaseOf(s, todoId)).toBe('building');
-      expect(stepsOf(s, buildId)).toEqual([]);
-    },
-  );
-
-  test.each(STORED_BAD_REFS)(
     'R8 PR 状态探测（第二张 PR 守卫）：不出站，fail-open 照常发起合并（%s）',
     async (bad) => {
       const rec = recorder();

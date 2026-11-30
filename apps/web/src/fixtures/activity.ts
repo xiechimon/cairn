@@ -79,7 +79,7 @@ const activityTodos: TodoRecord[] = [
     day('2026-09-22', 15, 0),
     4.1,
   ),
-  activityTodo('act-flip', 377, 'Flip detector', 'review', CAIRN, day('2026-09-22', 9, 0), 0.62),
+  activityTodo('act-flip', 377, 'Flip detector', 'done', CAIRN, day('2026-09-22', 9, 0), 0.62),
   activityTodo(
     'act-sweep',
     88,

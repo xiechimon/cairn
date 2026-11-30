@@ -1,5 +1,6 @@
 {
   "pattern": "\\bensurePullClosesTaskIssue\\b|pr-closing-line",
   "canary": "ensurePullClosesTaskIssue",
-  "reason": "no pull request body is edited and a merge commit carries no closing line for a task issue"
+  "reason": "no pull request body is edited and a merge commit carries no closing line for a task issue",
+  "baseline": {}
 }

@@ -14,7 +14,6 @@ const SECTION: Record<TodoRecord['phase'], Pick<TodoRecord, 'section' | 'owner'>
   building: { section: 'working', owner: null },
   confirm: { section: 'needs_input', owner: 'owner' },
   needs_input: { section: 'needs_input', owner: 'owner' },
-  review: { section: 'ready_for_review', owner: 'owner' },
   failed: { section: 'working', owner: 'coordinator' },
   done: { section: 'resolved', owner: null },
   stopped: { section: 'resolved', owner: null },
@@ -321,7 +320,7 @@ function readmeFixture(copy: Copy): FixtureSet {
     },
     projectNames: { [SHOP]: copy.shop, [AFFAIRS]: copy.affairs },
     todos: [
-      todo('readme-export', 214, copy.exportTitle, 'review', SHOP),
+      todo('readme-export', 214, copy.exportTitle, 'done', SHOP),
       todo('readme-mail', 31, copy.mailTitle, 'needs_input', AFFAIRS),
       todo('readme-dark', 215, copy.darkTitle, 'building', SHOP),
       todo('readme-search', 216, copy.searchTitle, 'todo', SHOP),

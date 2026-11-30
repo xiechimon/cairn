@@ -112,7 +112,7 @@ describe('a Coordinator turn records its project scope as data (D74 P3)', () => 
       threadId: H.threadId,
     });
     setTodoPhase(deps(), todoId, 'queued');
-    enqueueOwnershipWake(deps(), { id: todoId }, 'review');
+    enqueueOwnershipWake(deps(), { id: todoId }, 'blocked');
     triggerChiefWakes(deps(), getTodo(deps(), todoId)!, 'done');
     const wakes = chiefSteps(H.threadId).filter((s) => s.prompt?.startsWith('[wake:'));
     expect(wakes.length).toBeGreaterThanOrEqual(2);

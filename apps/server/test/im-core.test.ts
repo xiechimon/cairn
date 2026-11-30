@@ -1833,7 +1833,7 @@ describe('honest IM turn failures', () => {
     const cases: [string, string][] = [
       ['connect ECONNREFUSED 10.0.0.5:5432', 'connect ECONNREFUSED'],
       [
-        'Incorrect API key provided: ' + ['sk', 'abcd1234efgh'].join('-'),
+        `Incorrect API key provided: ${['sk', 'abcd1234efgh'].join('-')}`,
         'Incorrect API key provided',
       ],
       ['mail owner@example.com', 'mail'],

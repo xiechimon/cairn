@@ -47,7 +47,7 @@ const review13: TodoRecord = {
   projectId: PROJECT_ID,
   title: 'r8 session review probe',
   spec: 'r8 session review probe',
-  phase: 'review',
+  phase: 'done',
   phaseAt: r8(22, 50),
   seqNum: 13,
   orderIndex: 0,
@@ -79,11 +79,11 @@ function probe15(phase: TodoRecord['phase'], phaseAt: number): TodoRecord {
     agent: R3_BUILDER,
     latestBuildId: 'r8-conv-15',
     lastRunAt: r8(23, 40),
-    hasChanges: phase === 'failed' || phase === 'review' || phase === 'done',
+    hasChanges: phase === 'failed' || phase === 'done',
     hasPlan: phase !== 'todo',
     buildHistory: [
       { buildId: 'r8-conv-15', createdAt: r8(23, 40) },
-      ...(phase === 'review' || phase === 'building'
+      ...(phase === 'done' || phase === 'building'
         ? [{ buildId: 'r8-conv-15b', createdAt: r8n(0, 2) }]
         : []),
     ],
@@ -444,7 +444,7 @@ export const history12: FixtureSet = {
 };
 
 export const planOpenReview: FixtureSet = {
-  todos: [probeTodo('review', r7(13, 37))],
+  todos: [probeTodo('done', r7(13, 37))],
   now: r7(13, 40),
   detail: {
     transcript: [...PROBE_BUILD_OPEN, PROBE_BUILD_RESULT],
@@ -512,7 +512,7 @@ const MD_TOOLOUT_TRANSCRIPT: TranscriptItem[] = [
 ];
 
 export const mdToolout: FixtureSet = {
-  todos: [probeTodo('review', r7(13, 37))],
+  todos: [probeTodo('done', r7(13, 37))],
   now: r7(13, 40),
   detail: {
     transcript: MD_TOOLOUT_TRANSCRIPT,
@@ -561,7 +561,7 @@ const SKILLS_ROUTING_TRANSCRIPT: TranscriptItem[] = [
 ];
 
 export const skillsRouting: FixtureSet = {
-  todos: [probeTodo('review', r7(13, 37))],
+  todos: [probeTodo('done', r7(13, 37))],
   now: r7(13, 40),
   detail: {
     transcript: SKILLS_ROUTING_TRANSCRIPT,
@@ -593,7 +593,7 @@ const CODE_TRANSCRIPT: TranscriptItem[] = [
 ];
 
 export const codeHighlight: FixtureSet = {
-  todos: [probeTodo('review', r7(13, 37))],
+  todos: [probeTodo('done', r7(13, 37))],
   now: r7(13, 40),
   detail: {
     transcript: CODE_TRANSCRIPT,
@@ -657,7 +657,7 @@ export const reusedBuilding: FixtureSet = {
 };
 
 export const history15: FixtureSet = {
-  todos: [failed12, review13, probe15('review', r8n(0, 2))],
+  todos: [failed12, review13, probe15('done', r8n(0, 2))],
   now: r8n(0, 3),
   detail: { transcript: REUSED_REVIEW_TRANSCRIPT, changes: CHANGES_15 },
   ui: { paneView: 'history' },

@@ -238,33 +238,6 @@ export async function githubPull(
   };
 }
 
-export async function githubCompareStatus(
-  fetchImpl: FetchLike,
-  token: string | null,
-  owner: string,
-  repo: string,
-  base: string,
-  head: string,
-): Promise<string | 'missing' | 'invalid' | null> {
-  if (!isFullSha(base) || !isFullSha(head)) return 'invalid';
-  const url = `${githubApiBaseUrl()}/${repoPath(owner, repo)}/compare/${base}...${head}?per_page=1`;
-  try {
-    const res = await githubTokenFetch(fetchImpl, token)(url, {
-      headers: {
-        ...API_HEADERS,
-        ...(token !== null ? { authorization: `Bearer ${token}` } : {}),
-      },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    if (res.status === 404) return 'missing';
-    if (!res.ok) return null;
-    const data = (await res.json()) as { status?: unknown } | null;
-    return typeof data?.status === 'string' ? data.status : null;
-  } catch {
-    return null;
-  }
-}
-
 export interface GithubBranchPull {
   number: number;
   state: 'open' | 'closed';
@@ -888,39 +861,6 @@ async function intakeGet(
   }
 }
 
-export interface GithubRepoPermission {
-  permission: string;
-  roleName: string | null;
-  triage: boolean | null;
-}
-
-export async function githubCollaboratorPermission(
-  fetchImpl: FetchLike,
-  token: string,
-  owner: string,
-  repo: string,
-  login: string,
-): Promise<GithubRepoPermission | null> {
-  const url =
-    `${githubApiBaseUrl()}/${repoPath(owner, repo)}/collaborators/` +
-    `${encodeURIComponent(login)}/permission`;
-  const got = await intakeGet(fetchImpl, url, token, null);
-  if (got === null) return null;
-  if (got.status === 404) return { permission: 'none', roleName: null, triage: false };
-  if (got.status < 200 || got.status >= 300) return null;
-  const body = got.data as
-    | { permission?: unknown; role_name?: unknown; user?: { permissions?: { triage?: unknown } } }
-    | null
-    | undefined;
-  if (typeof body?.permission !== 'string') return null;
-  const triage = body.user?.permissions?.triage;
-  return {
-    permission: body.permission,
-    roleName: typeof body.role_name === 'string' ? body.role_name : null,
-    triage: typeof triage === 'boolean' ? triage : null,
-  };
-}
-
 async function writeJson(
   fetchImpl: FetchLike,
   method: 'POST' | 'PATCH',
@@ -1148,64 +1088,6 @@ export async function githubCommitCheckRuns(
     });
   }
   return { notModified: false, etag: got.etag, checkRuns };
-}
-
-export async function githubRequiredChecks(
-  fetchImpl: FetchLike,
-  token: string | null,
-  owner: string,
-  repo: string,
-  branch: string,
-): Promise<string[] | null> {
-  const base = `${githubApiBaseUrl()}/${repoPath(owner, repo)}`;
-  const seg = encodedPath(branch);
-  if (seg === null) return null;
-  const [branchRead, rulesRead] = await Promise.all([
-    conditionalGetJson(fetchImpl, `${base}/branches/${seg}`, token, null, FETCH_TIMEOUT_MS),
-    conditionalGetJson(
-      fetchImpl,
-      `${base}/rules/branches/${seg}?per_page=100`,
-      token,
-      null,
-      FETCH_TIMEOUT_MS,
-      (status, text) => status === 404 || (status === 403 && RULESETS_NOT_ON_PLAN.test(text)),
-    ),
-  ]);
-  if (branchRead === null || branchRead.notModified) return null;
-  if (rulesRead === null || rulesRead.notModified || !Array.isArray(rulesRead.data)) return null;
-  const names = new Set<string>();
-  const status = (
-    branchRead.data as {
-      protection?: {
-        required_status_checks?: {
-          enforcement_level?: unknown;
-          contexts?: unknown;
-          checks?: unknown;
-        } | null;
-      } | null;
-    }
-  ).protection?.required_status_checks;
-  const classic = status?.enforcement_level === 'off' ? null : status;
-  if (Array.isArray(classic?.contexts)) {
-    for (const c of classic.contexts) if (typeof c === 'string') names.add(c);
-  }
-  if (Array.isArray(classic?.checks)) {
-    for (const c of classic.checks as Array<{ context?: unknown } | null>) {
-      if (typeof c?.context === 'string') names.add(c.context);
-    }
-  }
-  for (const rule of rulesRead.data as Array<{
-    type?: unknown;
-    parameters?: { required_status_checks?: unknown } | null;
-  } | null>) {
-    const checks =
-      rule?.type === 'required_status_checks' ? rule.parameters?.required_status_checks : null;
-    if (!Array.isArray(checks)) continue;
-    for (const c of checks as Array<{ context?: unknown } | null>) {
-      if (typeof c?.context === 'string') names.add(c.context);
-    }
-  }
-  return [...names];
 }
 
 export type GithubRawFailure =
@@ -1673,16 +1555,6 @@ export async function exchangeOAuthCode(
     throw new HttpError(502, 'oauth token exchange returned non-json');
   }
   return projectTokenPayload(payload, 'oauth token exchange');
-}
-
-export async function githubGraphqlRead(
-  fetchImpl: FetchLike,
-  token: string,
-  query: string,
-  variables: Record<string, unknown>,
-): Promise<unknown> {
-  if (!/^\s*(?:query\b|\{)/.test(query)) throw new Error('GitHub reads require a query');
-  return graphqlRequest(fetchImpl, token, query, variables);
 }
 
 async function graphqlRequest(

@@ -20,14 +20,13 @@ test('the Tasks toggle carries the needs-you count and opens sections in Duet or
   await expect(panel(page)).toBeVisible();
   await expect(page).toHaveURL(/[?&]pane=tasks/);
   const sections = panel(page).getByTestId('tasks-section');
-  await expect(sections).toHaveCount(3);
-  await expect(sections.nth(0)).toHaveAttribute('data-section', 'ready_for_review');
-  await expect(sections.nth(1)).toHaveAttribute('data-section', 'needs_input');
-  await expect(sections.nth(2)).toHaveAttribute('data-section', 'working');
+  await expect(sections).toHaveCount(2);
+  await expect(sections.nth(0)).toHaveAttribute('data-section', 'needs_input');
+  await expect(sections.nth(1)).toHaveAttribute('data-section', 'working');
   await expect(sections.nth(0)).toContainText('Fold finished turns into purpose and duration');
-  await expect(sections.nth(1)).toContainText('Connect a Claude subscription token');
-  await expect(sections.nth(2)).toContainText('Orb canary round 7');
-  await expect(sections.nth(2)).toContainText('Rerun the relay probe');
+  await expect(sections.nth(0)).toContainText('Connect a Claude subscription token');
+  await expect(sections.nth(1)).toContainText('Orb canary round 7');
+  await expect(sections.nth(1)).toContainText('Rerun the relay probe');
   await expect(panel(page).getByRole('tab')).toHaveText(['进行中', '接下来', '定时', '已完成']);
   await expect(panel(page)).not.toContainText('Sidebar status groups');
 
@@ -59,7 +58,7 @@ test('rows are one quiet line; a row waiting on the owner adds what waits, and e
   ).toHaveAccessibleDescription(/到任务里批准计划/);
   await expect(
     panel(page).locator('[data-slot="task-row"]').filter({ hasText: 'Fold finished turns' }),
-  ).toHaveAccessibleDescription(/待审阅 · 已就绪，等你审阅。/);
+  ).toHaveAccessibleDescription(/待回答 · 在问你一个问题。/);
   const working = panel(page).locator('[data-section="working"] [data-slot="task-row"]');
   await expect(working.locator('[data-slot="task-row-what"]')).toHaveCount(0);
   await expect(working.first()).toHaveAccessibleDescription(/^进行中 · /);
@@ -103,7 +102,7 @@ test('every row leads with the same 28px box and no tile: a checkbox when it can
     }),
   );
   expect(leads.map((lead) => lead.kind)).toEqual([
-    'check', 'glyph', 'check', 'glyph', 'check', 'check', 'check',
+    'glyph', 'check', 'check', 'glyph', 'check', 'check', 'check',
   ]);
   const tertiary = await page.evaluate(() => {
     const probe = document.createElement('span');
@@ -827,7 +826,7 @@ test('one mark holds the left edge: the checkbox when the row has one, its ring 
   await expect(failed.locator('[data-glyph]')).toHaveCount(1);
   const title = review.locator('[data-slot="task-row-title"]');
   expect(await title.evaluate((el) => el.getBoundingClientRect().height)).toBe(20);
-  await expect(review.locator('[data-slot="task-row-what"]')).toHaveText('已就绪，等你审阅。');
+  await expect(review.locator('[data-slot="task-row-what"]')).toHaveText('在问你一个问题。');
 });
 
 test('a research report waiting on the owner is already in Made, marked as waiting', async ({
@@ -1026,7 +1025,7 @@ for (const outcome of ['lands', 'fails'] as const) {
   test(`Mark done moves the row before the server answers, and ${outcome === 'lands' ? 'keeps it there' : 'puts it back with an error when the request fails'}`, async ({
     page,
   }) => {
-    const review = taskEntry({ id: 'todo-1', title: 'Fold finished turns', phase: 'review', section: 'ready_for_review' });
+    const review = taskEntry({ id: 'todo-1', title: 'Fold finished turns', phase: 'confirm', section: 'needs_input' });
     const other = taskEntry({ id: 'todo-2', title: 'Sweep dependencies', seqNum: 12, section: 'working' });
     const state = { threads: [THREAD], messages: [], tasks: [review, other], todos: [review, other] };
     let release = () => {};
@@ -1046,14 +1045,14 @@ for (const outcome of ['lands', 'fails'] as const) {
     await row.hover();
     await row.getByTestId('task-row-menu-button').click();
     await page.getByRole('menuitem', { name: /标记完成/ }).click();
-    await expect(panel(page).locator('[data-section="ready_for_review"]')).toHaveCount(0);
+    await expect(panel(page).locator('[data-section="needs_input"]')).toHaveCount(0);
     release();
     if (outcome === 'lands') {
       await expect(page.getByText('任务已标记完成。')).toBeVisible();
-      await expect(panel(page).locator('[data-section="ready_for_review"]')).toHaveCount(0);
+      await expect(panel(page).locator('[data-section="needs_input"]')).toHaveCount(0);
     } else {
       await expect(page.getByText('标记完成没有成功，请重试。')).toBeVisible();
-      await expect(panel(page).locator('[data-section="ready_for_review"]').getByText('Fold finished turns')).toBeVisible();
+      await expect(panel(page).locator('[data-section="needs_input"]').getByText('Fold finished turns')).toBeVisible();
     }
   });
 }

@@ -336,8 +336,8 @@ describe('scheduled thread continuation', () => {
     const s = await withTodo();
     const oldBuildId = await runToDone(s, s.projectId, s.todoDoc.id);
     expect((await todoOf(s, s.todoDoc.id)).phase).toBe('done');
-    s.db.update(todoTable).set({ phase: 'review' }).where(eq(todoTable.id, s.todoDoc.id)).run();
-    expect((await todoOf(s, s.todoDoc.id)).phase).toBe('review');
+    s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, s.todoDoc.id)).run();
+    expect((await todoOf(s, s.todoDoc.id)).phase).toBe('done');
     await req(s.app, 'POST', '/api/schedules', {
       todoId: s.todoDoc.id,
       kind: 'once',
@@ -353,7 +353,7 @@ describe('scheduled thread continuation', () => {
     expect(t.phase).toBe('queued');
     const builds = await buildsOf(s, s.projectId);
     expect(builds).toHaveLength(1);
-    expect(builds[0]).toMatchObject({ id: oldBuildId, prevPhase: 'review' });
+    expect(builds[0]).toMatchObject({ id: oldBuildId, prevPhase: 'done' });
   });
 
   test('a periodic slot rolls nextRunAt after firing (the row kept, with a once-dequeued control group)', async () => {

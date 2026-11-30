@@ -33,7 +33,7 @@ const CARD_BASE = {
   teamId: TEAM_ID,
   projectId: PROJECT_ID,
   spec: '',
-  phase: 'review',
+  phase: 'done',
   phaseAt: 0,
   seqNum: 9,
   orderIndex: 0,
@@ -180,13 +180,6 @@ async function useTheme(page: Page, theme: 'light' | 'dark') {
   await page.emulateMedia({ reducedMotion: 'reduce' });
 }
 
-async function completeFromDetail(page: Page, cardId: string, theme: string) {
-  await page.goto(`/app/todo/${cardId}`);
-  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-  await page.getByTestId('side-chat').getByRole('button', { name: '更多操作…' }).click();
-  await page.getByRole('menuitem', { name: '完成' }).click();
-  await expect(page.getByRole('dialog', { name: '完成任务' })).toHaveCount(0);
-}
 
 for (const theme of ['light', 'dark'] as const) {
   test(`info card transcript shows a report card that opens the report document (${theme})`, async ({
@@ -240,26 +233,21 @@ for (const theme of ['light', 'dark'] as const) {
     }
   });
 
-  test(`info card completes directly without a merge (${theme})`, async ({
+  test(`a delivered info card offers no completion and never merges (${theme})`, async ({
     page,
   }) => {
     await useTheme(page, theme);
     await stubSurface(page, INFO_CARD);
     let merges = 0;
-    let donePhase: string | null = null;
     await page.route(`**/api/builds/${BUILD_ID}/merge`, (route) => {
       merges += 1;
       return route.fulfill({ status: 202, json: { delegated: true } });
     });
-    await page.route(`**/api/todos/${INFO_CARD_ID}`, async (route: Route) => {
-      if (route.request().method() !== 'PATCH') return route.fallback();
-      const body = route.request().postDataJSON() as { phase?: string };
-      donePhase = body.phase ?? null;
-      return route.fulfill({ json: { ...INFO_CARD, phase: body.phase ?? 'done' } });
-    });
-
-    await completeFromDetail(page, INFO_CARD_ID, theme);
-    await expect.poll(() => donePhase).toBe('done');
+    await page.goto(`/app/todo/${INFO_CARD_ID}`);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await page.getByTestId('side-chat').getByRole('button', { name: '更多操作…' }).click();
+    await expect(page.getByRole('menuitem', { name: '完成' })).toBeDisabled();
+    await expect(page.getByRole('dialog', { name: '完成任务' })).toHaveCount(0);
     expect(merges).toBe(0);
   });
 }

@@ -86,7 +86,7 @@ describe('a report mirrored from a project channel', () => {
 
 describe('research a stuck retry opened', () => {
   const stuck = todoGlanceOf({
-    phase: 'review',
+    phase: 'done',
     title: 'Research: export keeps failing',
     output: 'info',
     latestBuildId: 'b-stuck',

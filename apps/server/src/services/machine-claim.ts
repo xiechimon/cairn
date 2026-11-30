@@ -54,7 +54,6 @@ import {
 import { githubRepoOfProject, projectOfTodo } from './git.js';
 import { githubReadToken } from './github-autonomous-token.js';
 import { localFolderActionAuthorizationRefusal } from './local-folder-action.js';
-import { localMergeAuthorizationRefusal } from './local-merge.js';
 import {
   buildChiefClaimPayload,
   buildWorkerClaimPayload,
@@ -519,19 +518,6 @@ async function tryClaim(
       continue;
     if (!stillAuthorized()) return null;
     const localMerge = parseLocalMergeInstruction(cand.stepRow.prompt);
-    if (
-      localMerge !== null &&
-      localMergeAuthorizationRefusal(db, localMerge, cand.todoRow) !== null
-    ) {
-      withFencedTransaction(deps, (settleDeps) =>
-        failPendingClaim(
-          settleDeps,
-          cand.stepRow,
-          'Local merge authorization changed; request the merge again',
-        ),
-      );
-      continue;
-    }
     const localFolderAction = parseLocalFolderActionInstruction(cand.stepRow.prompt);
     if (
       localFolderAction !== null &&
@@ -707,12 +693,7 @@ async function tryClaim(
             latestTodo.archivedAt !== null ||
             latestTodo.projectId !== cand.todoRow.projectId ||
             (localFolderAction?.action !== 'undo' &&
-              !['done', 'review', 'failed'].includes(latestTodo.phase)))
-        )
-          return false;
-        if (
-          localMerge !== null &&
-          localMergeAuthorizationRefusal(db, localMerge, latestTodo) !== null
+              !['done', 'failed'].includes(latestTodo.phase)))
         )
           return false;
         if (

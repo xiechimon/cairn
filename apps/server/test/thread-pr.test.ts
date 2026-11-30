@@ -11,10 +11,13 @@ import {
   threadPr as threadPrTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { CI_CLOSED_CONFIRM_MS } from '../src/services/ci-loop.js';
 import * as provider from '../src/services/github-app-token.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
-import { createPrWatch, PR_WATCH_SLOW_INTERVAL_MS } from '../src/services/pr-watch.js';
+import {
+  CI_CLOSED_CONFIRM_MS,
+  createPrWatch,
+  PR_WATCH_SLOW_INTERVAL_MS,
+} from '../src/services/pr-watch.js';
 import { listThreadPrs } from '../src/services/thread-pr.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
@@ -150,7 +153,7 @@ function seedThread(
     prNumber?: number | null;
     repo?: string;
     archived?: boolean;
-    phase?: 'review' | 'done';
+    phase?: 'done';
   } = {},
 ) {
   counter += 1;
@@ -176,7 +179,7 @@ function seedThread(
       teamId,
       projectId,
       title: `thread ${counter}`,
-      phase: opts.phase ?? 'review',
+      phase: opts.phase ?? 'done',
       phaseAt: 1,
       seqNum: counter,
       latestBuildId: buildId,
@@ -840,7 +843,7 @@ describe('F7 the poll backs off when the rate limit runs low', () => {
     expect(mock.requests.length).toBeGreaterThan(before);
   });
 
-  test('below 5 percent only armed or awake PRs are read', async () => {
+  test('below 5 percent only awake PRs are read', async () => {
     const s = boot();
     const mock = new GithubMock();
     const idle = seedThread(s, { prNumber: 820 });
@@ -849,11 +852,6 @@ describe('F7 the poll backs off when the rate limit runs low', () => {
     for (const n of [820, 821, 822]) mock.pulls.set(`octo/demo#${n}`, {});
     const watch = watchFor(s, mock);
     await watch.sweep(1_000);
-    s.db
-      .update(threadPrTable)
-      .set({ mergeWhenReady: true })
-      .where(eq(threadPrTable.buildId, armed.buildId))
-      .run();
     s.db
       .insert(stepTable)
       .values({
@@ -869,10 +867,11 @@ describe('F7 the poll backs off when the rate limit runs low', () => {
     mock.requests.length = 0;
     const tally = await watch.sweep(70_000 + PR_WATCH_SLOW_INTERVAL_MS);
     expect(tally.pacing).toBe('armed-only');
-    expect(mock.count('/pulls/821')).toBeGreaterThan(0);
+    expect(mock.count('/pulls/821')).toBe(0);
     expect(mock.count('/pulls/822')).toBeGreaterThan(0);
     expect(mock.count('/pulls/820')).toBe(0);
     expect(idle.prNumber).toBe(820);
+    expect(armed.prNumber).toBe(821);
   });
 
   test('armed-only pacing ends once the rate window has reset', async () => {

@@ -281,8 +281,6 @@ describe('claude rate limit (#1852)', () => {
             workBranch: 'work',
             judgedBase: 'a'.repeat(40),
             judgedHead: 'b'.repeat(40),
-            judgedPatchDigest: `pd2:${'c'.repeat(64)}`,
-            localChecks: ['pnpm test'],
             message: 'Merge work',
             identity: { name: 'Test', email: 'test@example.com' },
           },
