@@ -9,6 +9,7 @@ export interface PickOption {
   label: string;
   icon?: ReactNode;
   detail?: string;
+  note?: string;
   group?: string;
   groupLabel?: string;
   disabled?: boolean;
@@ -299,12 +300,18 @@ export function FilterPicker({
                         <span className="min-w-0 flex-1 truncate">
                           <Marked text={option.label} query={typed} />
                         </span>
-                        {option.detail !== undefined &&
+                        {option.note !== undefined ? (
+                          <span className="max-w-48 flex-none truncate text-meta text-content-tertiary">
+                            {option.note}
+                          </span>
+                        ) : (
+                          option.detail !== undefined &&
                           (typed !== '' || option.group === undefined) && (
                             <span className="max-w-40 flex-none truncate text-meta text-content-tertiary">
                               <Marked text={option.detail} query={typed} />
                             </span>
-                          )}
+                          )
+                        )}
                         <Combobox.ItemIndicator
                           render={
                             <span className="pointer-events-none absolute right-2.5 flex size-4 items-center justify-center" />

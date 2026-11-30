@@ -30,11 +30,12 @@ export function coordinatorRouteVerdict(
   db: Db,
   teamId: string,
   projectId: string | null = null,
+  threadId: string | null = null,
 ): { rule: CoordinatorRule } | { refusal: CoordinatorRouteRefusal; rule?: CoordinatorRule } | null {
   if (!coordinatorRunsOnPi()) return null;
   const base = coordinatorRule(db, teamId) ?? defaultCoordinatorRule(db, teamId) ?? undefined;
   if (base === undefined) return { refusal: 'no-api-key-provider' };
-  const rule = withProjectCoordinatorModel(db, base, projectId);
+  const rule = withProjectCoordinatorModel(db, base, projectId, threadId);
   if (stepRuntimeFor(rule.provider) !== 'pi') return null;
   const refusal = providerRefusal(db, teamId, rule.provider);
   return refusal === null ? { rule } : { refusal, rule };
@@ -44,8 +45,9 @@ export function coordinatorRoute(
   db: Db,
   teamId: string,
   projectId: string | null = null,
+  threadId: string | null = null,
 ): CoordinatorRule | null {
-  const verdict = coordinatorRouteVerdict(db, teamId, projectId);
+  const verdict = coordinatorRouteVerdict(db, teamId, projectId, threadId);
   if (verdict === null || 'refusal' in verdict) return null;
   return verdict.rule;
 }

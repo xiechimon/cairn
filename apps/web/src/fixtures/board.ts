@@ -15,7 +15,7 @@ import {
   TEAM_ID,
 } from './core.js';
 import type { FixtureSet, TodoRecord } from './records.js';
-import { usageFixture } from './usage.js';
+import { conversationUsageFixture, usageFixture } from './usage.js';
 
 export const boardDefault: FixtureSet = {
   todos: [legacyReview, legacyDone],
@@ -23,6 +23,7 @@ export const boardDefault: FixtureSet = {
   schedules: [],
   project: projectContent,
   dailyUsage: usageFixture(localDay(r7(13, 14), 'UTC')),
+  conversationUsage: conversationUsageFixture(r7(13, 14)),
 };
 
 export const boardProjectPicker: FixtureSet = {

@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { engineTranscript, engineUsageSummary } from '../src/board/engine-run.js';
+import { engineTranscript } from '../src/board/engine-run.js';
 import { EngineRawView } from '../src/board/engine-run-view.js';
 import { earlierStepCount } from '../src/detail/work-trace.js';
 import {
@@ -17,29 +17,6 @@ const planOf = (shown: number, answers = {}) =>
   engineRunAt(script, shown, answers).plan.map((step) => step.state);
 
 describe('engine run view model', () => {
-  it('fills the usage rows a live thread fills, keeping what the run does not know', () => {
-    const summary = {
-      cost: '—',
-      tokens: '1.2k',
-      cached: '',
-      models: [],
-      machines: [],
-      duration: '',
-      engines: [],
-    };
-    const run = engineRunAt(script, 0);
-    const usage = (elapsedSeconds: number | null, costUsd: number | null) =>
-      engineUsageSummary(summary, { ...run, elapsedSeconds, costUsd });
-    expect(usage(252, 0.21)).toMatchObject({
-      engines: ['Claude Code'],
-      duration: '4m 12s',
-      cost: '$0.21',
-      tokens: '1.2k',
-    });
-    expect(usage(10, 0.004).cost).toBe('$0.0040');
-    expect(usage(null, null)).toMatchObject({ duration: '', cost: '—' });
-  });
-
   it('folds earlier steps only when more than one would hide', () => {
     expect([0, 5, 6, 7, 25].map(earlierStepCount)).toEqual([0, 0, 0, 2, 20]);
   });
@@ -67,21 +44,6 @@ describe('engine run view model', () => {
         { kind: 'call', action: 'edit' },
       ],
     });
-  });
-
-  it('ignores non-finite or negative costUsd in usage summary', () => {
-    const summary = {
-      cost: '—',
-      tokens: '—',
-      cached: '',
-      models: [],
-      machines: [],
-      duration: '',
-      engines: [],
-    };
-    const run = engineRunAt(script, 0);
-    expect(engineUsageSummary(summary, { ...run, costUsd: Number.NaN }).cost).toBe('—');
-    expect(engineUsageSummary(summary, { ...run, costUsd: -1 }).cost).toBe('—');
   });
 
   it('renders empty raw output without an inert copy button and uses keyboard focus ring on log', () => {

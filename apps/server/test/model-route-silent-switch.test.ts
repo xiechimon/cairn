@@ -191,6 +191,8 @@ describe('silent model switch and explicit model preservation', () => {
           difficulty: 'easy',
           titleSource: 'owner',
           titleSourceRef: null,
+        },
+        routeOverride: {
           model: { provider: 'claude-code', modelId: 'claude-opus-5-5', thinkingLevel: null },
         },
       })

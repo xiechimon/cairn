@@ -4,6 +4,7 @@ import { UI_SHARED } from '../i18n/ui/shared.js';
 import { replyQuoteText } from '../reply-quote.js';
 import { agentRecordSchema } from './agent.js';
 import { epochMs, phaseSchema, recordId } from './common.js';
+import { conversationModelSchema } from './conversation-model.js';
 import { designCommentIdsSchema } from './design.js';
 import { stepQueueBlockedSchema } from './machine-capabilities.js';
 import {
@@ -175,6 +176,7 @@ export const chiefGetResponseSchema = z.object({
     })
     .nullable(),
   usage: chiefChannelUsageSchema.nullable().optional(),
+  conversationModel: conversationModelSchema.nullable().optional(),
   watches: z.array(chiefWatchSchema),
   wakes: z.array(z.record(z.string(), z.unknown())),
   orchestration: z

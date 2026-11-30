@@ -872,7 +872,11 @@ export function updateAutonomousTodo(
     if (machineId !== undefined) {
       assertUsableTeamMachine(db, row.teamId, machineId);
     }
-    sets.routeOverride = patch.routeOverride;
+    const keptModel = row.routeOverride?.model;
+    sets.routeOverride =
+      keptModel === undefined
+        ? patch.routeOverride
+        : { ...(patch.routeOverride ?? {}), model: keptModel };
   }
   let manualPhaseApplied = false;
   if (patch.phase !== undefined && patch.phase !== row.phase) {

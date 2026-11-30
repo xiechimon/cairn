@@ -556,6 +556,8 @@ describe('retired writeback: local transitions never reach GitHub', () => {
           difficulty: null,
           titleSource: 'owner',
           titleSourceRef: null,
+        },
+        routeOverride: {
           model: { provider: 'stub-gw', modelId: 'stub-model', thinkingLevel: null },
         },
       })

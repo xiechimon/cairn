@@ -145,11 +145,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     const teamId = row === undefined ? null : threadTeam(row.buildId);
     if (teamId === null)
       return { ...body, errorMessage: String(redactSecrets(body.errorMessage).value) };
-    const providers = coordinatorProviders(
-      { db, box: machine.box },
-      teamId,
-      row === undefined ? null : threadProject(row.buildId),
-    );
+    const providers = row === undefined ? null : threadProviders(teamId, row.buildId);
     const ids = [providers?.router.provider, providers?.summary.provider].filter(
       (id): id is string => id !== undefined,
     );
@@ -198,6 +194,19 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       .where(eq(chiefThread.id, threadId))
       .get()?.projectId ?? null;
 
+  const threadProviders = (
+    teamId: string,
+    threadId: string,
+    stepModel: Parameters<typeof coordinatorProviders>[3] = null,
+  ) =>
+    coordinatorProviders(
+      { db, box: machine.box },
+      teamId,
+      threadProject(threadId),
+      stepModel,
+      threadId,
+    );
+
   const liveSteps = (threadId: string) =>
     db
       .select()
@@ -238,10 +247,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         liveSteps(threadId).some((r) => r.id === requestId),
       seed: async () => {
         const teamId = threadTeam(threadId);
-        const providers =
-          teamId === null
-            ? null
-            : coordinatorProviders({ db, box: machine.box }, teamId, threadProject(threadId));
+        const providers = teamId === null ? null : threadProviders(teamId, threadId);
         const watermark = parseWatermark(row?.lastMirroredEntryId ?? null);
         const pendingUsers = new Set(
           live.flatMap((r) => [r.id, transcriptPromptRowId(r.id), ...(r.ownerMessageIds ?? [])]),
@@ -350,10 +356,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         offeredPhoneNames({ db, machineHub: machine.machineHub }, threadId),
       providersFor: (threadId) => {
         const teamId = threadTeam(threadId);
-        const providers =
-          teamId === null
-            ? null
-            : coordinatorProviders({ db, box: machine.box }, teamId, threadProject(threadId));
+        const providers = teamId === null ? null : threadProviders(teamId, threadId);
         if (providers === null || teamId === null) return [];
         return [binding(teamId, providers.router), binding(teamId, providers.summary)];
       },
@@ -419,11 +422,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     scrub: (threadId, message) => {
       const teamId = threadTeam(threadId);
       if (teamId === null) return message;
-      const providers = coordinatorProviders(
-        { db, box: machine.box },
-        teamId,
-        threadProject(threadId),
-      );
+      const providers = threadProviders(teamId, threadId);
       const keyed = [providers?.router.provider, providers?.summary.provider].filter(
         (id): id is string => id !== undefined,
       );
@@ -598,10 +597,9 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     const teamId = threadTeam(row.buildId);
     if (teamId === null) return;
     const quota = readQuota(db, row.id);
-    const providers = coordinatorProviders(
-      { db, box: machine.box },
+    const providers = threadProviders(
       teamId,
-      threadProject(row.buildId),
+      row.buildId,
       quota.ranModel ?? quota.fallback?.model ?? null,
     );
     const keyed = [providers?.router.provider, providers?.summary.provider].filter(

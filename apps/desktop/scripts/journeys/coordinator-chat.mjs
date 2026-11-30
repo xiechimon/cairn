@@ -26,15 +26,20 @@ export default async function coordinatorChat({ window, mode, evidenceDir }) {
     await window.keyboard.press('Enter');
     await window.getByText(message, { exact: true }).first().waitFor({ timeout: 30_000 });
     await window.getByText(REPLY).first().waitFor({ timeout: 60_000 });
-    const settled = window
+    await window
       .getByTestId('home-c')
-      .locator('[data-testid="composer-context-meter"][aria-busy="false"]:not([data-mock])');
-    await settled.waitFor({ timeout: 30_000 });
-    await settled.click();
-    const usage = window.getByTestId('channel-usage');
-    await usage.waitFor({ timeout: 15_000 });
-    assert.match(await usage.innerText(), /Tokens\s+12k\b/i, 'usage did not show the turn tokens');
+      .getByTestId('composer-model-chip')
+      .waitFor({ timeout: 30_000 });
     await window.screenshot({ path: join(evidenceDir, `${mode}-coordinator-chat.png`) });
+    await window.goto(new URL('/app/usage', window.url()).toString());
+    const row = window.getByTestId('usage-conversation').first();
+    await row.waitFor({ timeout: 30_000 });
+    assert.match(
+      await row.innerText(),
+      /Coordinator[\s\S]*(12k token|\$\d)/,
+      'usage did not show the turn',
+    );
+    await window.screenshot({ path: join(evidenceDir, `${mode}-coordinator-usage.png`) });
   } finally {
     provider.close();
   }

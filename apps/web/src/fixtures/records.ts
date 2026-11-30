@@ -7,6 +7,7 @@ import {
   type ChiefReportContent,
   type ChiefTurnErrorContent,
   type ClaudeLogin,
+  type ConversationUsage,
   type DailyUsage,
   type GithubRepoSummary,
   type ImPlatform,
@@ -276,6 +277,7 @@ export interface FixtureSet {
   chiefBusy?: boolean;
   ui?: OverlayUi;
   dailyUsage?: DailyUsage;
+  conversationUsage?: ConversationUsage;
   schedules?: ScheduleRecord[];
   project?: ProjectContent;
   team?: TeamContent;

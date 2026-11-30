@@ -259,6 +259,10 @@ const scenarios = {
   'home-c-machines': homeCMachines,
   'home-c-engine': homeCEngine,
   'home-c-retry': homeCRetry,
+  'home-c-models': {
+    ...homeC,
+    resources: { ...homeC.resources, providerSources: RESOURCES.providerSources },
+  },
   'sessions-ref': sessionsRef,
   'make-ref': makeRef,
   'readme-en': readmeEn,

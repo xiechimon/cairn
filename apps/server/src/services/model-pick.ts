@@ -1,4 +1,5 @@
 import {
+  type ConversationModelOut,
   classifyRetryFailureWithCode,
   devinWireModelAtEffort,
   isModelStop,
@@ -13,17 +14,18 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, step } from '../db/schema.js';
+import { build, step, todo } from '../db/schema.js';
 import { HttpError, notFound, taskArchived } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
 import { applyBuildStepAction } from './build-step-action.js';
 import type { BuildDeps } from './builds.js';
 import { type ChiefDeps, getChiefThread, rewindChiefThread, turnErrorOf } from './chief.js';
+import { saveTaskModel, saveThreadModel } from './conversation-model-store.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import { taskRunnableSources } from './providers.js';
 import { releaseParkedSteps } from './quota-wait.js';
 import { coordinatorProfile } from './routing-rules.js';
-import { readQuota } from './step-groups/quota.js';
+import { readQuota, type StepQuota } from './step-groups/quota.js';
 import { getTodo } from './todos.js';
 import { readTopModels } from './top-models.js';
 
@@ -83,7 +85,25 @@ interface StoppedTurn {
   stepIds: string[];
   parked: boolean;
   out: UnavailableModel;
+  reason: ConversationModelOut['reason'];
+  resumesAt: number | null;
   ownerMessageId: string | null;
+}
+
+function stopReason(code: RetryReasonCode | null): ConversationModelOut['reason'] {
+  if (code === 'quota' || code === 'spend_limit') return 'quota';
+  if (code === 'rate_limit' || code === 'rate_limit_exhausted') return 'rate_limit';
+  return 'unavailable';
+}
+
+function parkedStop(row: StepRow, quota: StepQuota): Pick<StoppedTurn, 'reason' | 'resumesAt'> {
+  if (row.status === 'waiting_quota') {
+    return {
+      reason: quota.quotaBlock?.kind === 'capacity' ? 'rate_limit' : 'quota',
+      resumesAt: quota.quotaBlock?.probeAt ?? null,
+    };
+  }
+  return { reason: 'quota', resumesAt: row.holdUntil ?? null };
 }
 
 function modelStopCode(
@@ -135,7 +155,7 @@ function requireUsableFavorite(db: Db, stopped: StoppedTurn, body: PickModelBody
   return { provider: picked.provider, modelId: picked.wireModelId };
 }
 
-function stoppedBuild(deps: BuildDeps, buildId: string): StoppedTurn | null {
+function stoppedBuild(deps: { db: Db }, buildId: string): StoppedTurn | null {
   const row = deps.db.select().from(build).where(eq(build.id, buildId)).get();
   if (!row) throw notFound(`build ${buildId}`);
   const todoRecord = getTodo(deps, row.todoId);
@@ -156,6 +176,7 @@ function stoppedBuild(deps: BuildDeps, buildId: string): StoppedTurn | null {
       stepIds: parked.map((p) => p.id),
       parked: true,
       out: outOf(deps.db, newestParked, null, null),
+      ...parkedStop(newestParked, readQuota(deps.db, newestParked.id)),
       ownerMessageId: null,
     };
   }
@@ -168,11 +189,13 @@ function stoppedBuild(deps: BuildDeps, buildId: string): StoppedTurn | null {
     stepIds: [last.id],
     parked: false,
     out: outOf(deps.db, last, failureCode, null),
+    reason: stopReason(failureCode),
+    resumesAt: null,
     ownerMessageId: null,
   };
 }
 
-function stoppedChiefTurn(deps: ChiefDeps, teamId: string, threadId: string): StoppedTurn | null {
+function stoppedChiefTurn(deps: { db: Db }, teamId: string, threadId: string): StoppedTurn | null {
   const thread = getChiefThread(deps, threadId);
   if (thread === undefined || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
   const latest = deps.db
@@ -187,7 +210,7 @@ function stoppedChiefTurn(deps: ChiefDeps, teamId: string, threadId: string): St
     ? null
     : modelStopCode(turnErrorOf(deps.db, latest.id), latest.failureCode);
   if (!parked && (latest.status !== 'failed' || failureCode === null)) return null;
-  const configured = coordinatorProfile(deps.db, teamId, thread.projectId);
+  const configured = coordinatorProfile(deps.db, teamId, thread.projectId, threadId);
   return {
     teamId,
     stepIds: [latest.id],
@@ -200,8 +223,38 @@ function stoppedChiefTurn(deps: ChiefDeps, teamId: string, threadId: string): St
         ? { provider: configured.provider, modelId: configured.modelId }
         : null,
     ),
+    ...(parked
+      ? parkedStop(latest, readQuota(deps.db, latest.id))
+      : { reason: stopReason(failureCode), resumesAt: null }),
     ownerMessageId: latest.ownerMessageIds?.at(-1) ?? null,
   };
+}
+
+function outOfStop(stopped: StoppedTurn | null): ConversationModelOut | null {
+  if (stopped === null || stopped.out.provider === null) return null;
+  return {
+    provider: stopped.out.provider,
+    modelId: stopped.out.modelId,
+    wholeProvider: stopped.out.wholeProvider,
+    reason: stopped.reason,
+    resumesAt: stopped.resumesAt,
+  };
+}
+
+export function stoppedChiefModel(
+  db: Db,
+  teamId: string,
+  threadId: string,
+): ConversationModelOut | null {
+  return outOfStop(stoppedChiefTurn({ db }, teamId, threadId));
+}
+
+export function stoppedBuildModel(db: Db, buildId: string): ConversationModelOut | null {
+  return outOfStop(stoppedBuild({ db }, buildId));
+}
+
+function chosenModel(body: PickModelBody): TopModel {
+  return { provider: body.provider, modelId: body.modelId, thinkingLevel: body.thinkingLevel };
 }
 
 export function buildModelChoices(deps: BuildDeps, buildId: string): UsableFavorite[] {
@@ -228,6 +281,16 @@ export async function pickBuildModel(
     throw new HttpError(409, 'This task is not stopped on its model', 'conflict');
   }
   const picked = requireUsableFavorite(deps.db, stopped, body);
+  const buildRow = deps.db
+    .select({ todoId: build.todoId })
+    .from(build)
+    .where(eq(build.id, buildId))
+    .get();
+  const todoRow =
+    buildRow === undefined
+      ? undefined
+      : deps.db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
+  if (todoRow !== undefined) saveTaskModel(deps.db, todoRow, chosenModel(body));
   if (stopped.parked) {
     releaseParkedSteps(deps, stopped.teamId, stopped.stepIds, picked);
     return { mode: 'released' };
@@ -253,6 +316,7 @@ export function pickChiefTurnModel(
     throw new HttpError(409, 'The latest turn did not stop on its model', 'conflict');
   }
   const picked = requireUsableFavorite(deps.db, stopped, body);
+  saveThreadModel(deps.db, threadId, chosenModel(body));
   if (stopped.parked) {
     releaseParkedSteps(deps, teamId, stopped.stepIds, picked);
     wakeCoordinator(threadId);

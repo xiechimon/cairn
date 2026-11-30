@@ -4,7 +4,7 @@ import {
   KEY_NAME_PATTERN,
   type MemoryRecord,
   phaseSchema,
-  routeOverrideSchema,
+  routeOverrideInputSchema,
   SECRET_NAME_PATTERN,
   SECRET_NAME_RULE,
   secretDeliverySchema,
@@ -44,7 +44,7 @@ export const patchTodoBodySchema = z.object({
   projectId: z.string().min(1).optional(),
   blockedBy: z.array(z.string().min(1)).optional(),
   assignment: z.unknown().optional(),
-  routeOverride: routeOverrideSchema.nullable().optional(),
+  routeOverride: routeOverrideInputSchema.nullable().optional(),
 });
 
 export const patchSecretBodySchema = z.object({

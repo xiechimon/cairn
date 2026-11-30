@@ -1,0 +1,5 @@
+{
+  "pattern": "\\b(?:context-meter-ring|thread-usage-ring|composer-context-meter|ThreadUsageRing|ContextMeterRing|ChannelUsageSection)\\b|context ring",
+  "canary": "the context ring (`chief/context-meter-ring.tsx`) sits under the composer",
+  "reason": "the composer shows the model chip instead of a context ring (owner decision 2026-11-30); per-conversation tokens and cost live on the usage page"
+}

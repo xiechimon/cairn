@@ -17,14 +17,12 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { activityStore } from '../api/activity.js';
+import { useTaskModelControl } from '../api/conversation-model.js';
 import { usePrs } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { dismissNotificationForEntity } from '../api/sse.js';
-import { contextPercentOf } from '../chief/context-meter-ring.js';
 import { REPLY_SOURCE_ATTR } from '../chief/reply-source-highlight.js';
 import { isFinalReportPhase, ReportThreadContext } from '../chief/research-report.js';
 import { TraceCard } from '../components/chat/trace-parts.js';
@@ -50,7 +48,7 @@ import { MACHINES_HREF } from '../resources/hrefs.js';
 import { RunTraceDialog } from '../runs/run-trace.js';
 import { useTraceNav } from '../runs/trace-nav.js';
 import { inlineArtifactKey, registerInlineArtifact } from './artifact/inline-artifact.js';
-import { type EngineRunView, engineTranscript, engineUsageSummary } from './engine-run.js';
+import { type EngineRunView, engineTranscript } from './engine-run.js';
 import { EngineQuestion, EngineRawView } from './engine-run-view.js';
 import { OpenFileContext } from './file-pane.js';
 import { useOpenCoordinatorThread } from './open-composer.js';
@@ -83,15 +81,8 @@ import {
   threadUpdates,
 } from './thread-panel-model.js';
 import { ThreadPrPanel } from './thread-pr-panel.js';
-import {
-  ThreadUsageDetails,
-  ThreadUsageRing,
-  type ThreadUsageView,
-  threadUsageShown,
-} from './thread-usage-ring.js';
 import { type ThreadChat, useThreadChat } from './use-thread-chat.js';
 import { useThreadMentions } from './use-thread-mentions.js';
-import { useThreadUsage } from './use-thread-usage.js';
 import { PANE_PARAM, TASKS_TAB_PARAM } from './work-panel.js';
 
 const OVERLAY_QUERY = '(max-width: 1100px)';
@@ -561,7 +552,6 @@ function ThreadBody({
   origin,
   onJumpToOrigin,
   onClose,
-  usage,
   engine,
   pr,
 }: {
@@ -574,13 +564,13 @@ function ThreadBody({
   origin: ThreadOrigin | null;
   onJumpToOrigin: () => void;
   onClose: () => void;
-  usage: ThreadUsageView | null;
   engine: EngineRunView | undefined;
   pr: ReactNode;
 }) {
   const { t } = useI18n();
   const mentions = useThreadMentions(todo.projectId);
   const archived = todo.archivedAt != null;
+  const model = useTaskModelControl(todo.id, chat.running);
   const { live, teamId } = useLiveData();
   const [draft, setDraft] = useServerDraft({
     teamId,
@@ -720,14 +710,7 @@ function ThreadBody({
           onSendQueuedNow={chat.sendQueuedNow}
           onRemoveQueued={chat.removeQueued}
           onEditQueued={chat.editQueued}
-          {...(usage !== null
-            ? {
-                meter: <ThreadUsageRing key={todo.id} {...usage} running={chat.running} />,
-                menuMeter: (
-                  <ThreadUsageDetails {...usage} running={chat.running} className="px-2.5 py-2" />
-                ),
-              }
-            : {})}
+          model={model}
         />
       )}
     </>
@@ -917,10 +900,6 @@ function ReadyThread({
         }
       : undefined;
   const { live, teamId } = useLiveData();
-  const liveActivity = useSyncExternalStore(activityStore.subscribe, () =>
-    live && chat.running && chat.buildId != null ? activityStore.get(chat.buildId) : null,
-  );
-  const usage = useThreadUsage(todo, liveActivity);
   const openChanges =
     chat.changes.status === 'none'
       ? undefined
@@ -1003,21 +982,6 @@ function ReadyThread({
               onRetry={() => void prs.refetch()}
             />
           ) : null
-        }
-        usage={
-          engine !== undefined ||
-          (usage.hasRuns && threadUsageShown(usage.summary, usage.state)) ||
-          contextPercentOf(usage.context) !== null
-            ? {
-                summary:
-                  engine === undefined
-                    ? usage.summary
-                    : engineUsageSummary(usage.summary, engine.run),
-                state: usage.state,
-                onRetry: usage.retry,
-                context: usage.context,
-              }
-            : null
         }
       />
     </>

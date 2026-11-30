@@ -19,7 +19,6 @@ describe('web helper deduplication guards', () => {
       expect(source, rel).not.toMatch(/function\s+use(?:Clock|Now)\s*\(/);
       expect(source, rel).toContain("from '../hooks/use-interval-now.js'");
     }
-    expect(readWeb('chief/context-meter-ring.tsx')).not.toMatch(/function\s+use(?:Clock|Now)\s*\(/);
   });
 
   test('baseName and dirName live only in lib/path-name.ts', () => {

@@ -794,10 +794,10 @@ describe('Coordinator model choice and fallback lifecycle', () => {
       .from(todoTable)
       .where(eq(todoTable.id, pinnedClaim!.todo!.id))
       .get()!;
-    expect(profileForStep(w.s.db, { ...mergeStep, request: null }, 'review')?.modelId).toBe(
+    expect(profileForStep(w.s.db, { ...mergeStep, routeOverride: null }, 'review')?.modelId).toBe(
       'm-pro',
     );
-    expect(profileForStep(w.s.db, { ...mergeStep, request: null }, 'merge')?.modelId).toBe(
+    expect(profileForStep(w.s.db, { ...mergeStep, routeOverride: null }, 'merge')?.modelId).toBe(
       'm-fast',
     );
 

@@ -346,7 +346,7 @@ async function chiefStepToken(
   );
   const threadRow = deps.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
   const agentRow = threadRow
-    ? coordinatorProfile(deps.db, threadRow.teamId, threadRow.projectId)
+    ? coordinatorProfile(deps.db, threadRow.teamId, threadRow.projectId, threadRow.id)
     : null;
   return {
     provider: await dispatchProvider(

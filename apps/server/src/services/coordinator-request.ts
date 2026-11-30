@@ -377,7 +377,7 @@ export function createRequestTodo(
   provenance: { createdBy: string | null; ownerId: string; turnOrigin?: TurnOrigin },
 ): TodoRecord & { uncovered?: string[]; continued?: ContinuedRequest } {
   const { db } = deps;
-  let model: TaskRequest['model'];
+  let model: RouteOverride['model'];
   if (params.model !== undefined) {
     const candidates = taskModelCandidates({ db }, ctx.teamId);
     const qualified = candidates.filter((row) => `${row.provider}/${row.modelId}` === params.model);
@@ -421,11 +421,11 @@ export function createRequestTodo(
     titleSource: summaryTitle !== '' ? 'coordinator' : (segments[0]?.author ?? 'owner'),
     titleSourceRef: summaryTitle !== '' ? null : (segments[0]?.sourceRef ?? null),
     ...(params.briefing !== undefined ? { briefing: params.briefing } : {}),
-    ...(model !== undefined ? { model } : {}),
   };
   const routeOverride: RouteOverride | undefined =
-    params.machine !== undefined || params.platform !== undefined
+    params.machine !== undefined || params.platform !== undefined || model !== undefined
       ? {
+          ...(model !== undefined ? { model } : {}),
           ...(params.machine !== undefined ? { machineId: params.machine } : {}),
           ...(params.platform !== undefined
             ? { requiredCapabilities: { os: params.platform } }

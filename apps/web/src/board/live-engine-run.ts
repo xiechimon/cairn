@@ -23,7 +23,24 @@ import {
 } from '../api/mappers.js';
 import type { DiffFile } from '../fixtures/records.js';
 import type { EngineEvent, EngineRun, EngineRunState } from './engine-run.js';
-import { threadEngines } from './thread-usage-model.js';
+
+const HARNESS_NAMES = {
+  'claude-code': 'Claude Code',
+  pi: 'Cairn',
+  devin: 'Devin',
+  antigravity: 'Antigravity',
+  gemini: 'Gemini',
+} as const;
+
+function threadEngines(steps: readonly StepJournalRow[]): string[] {
+  return [
+    ...new Set(
+      steps.flatMap((step) =>
+        step.route?.harness == null ? [] : [HARNESS_NAMES[step.route.harness]],
+      ),
+    ),
+  ];
+}
 
 export interface LiveEngineRunInput {
   messages: readonly MessageRow[];

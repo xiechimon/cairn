@@ -1,4 +1,4 @@
-import type { DailyUsage } from '@cairn/shared';
+import type { ConversationUsageEntry, DailyUsage } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChartColumn, TriangleAlert } from 'lucide-react';
 import {
@@ -16,7 +16,7 @@ import { useConnectionOutage } from '../api/connection-state.js';
 import { useTeams } from '../api/hooks.js';
 import { formatTokens } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
-import { useDailyUsage } from '../api/usage-daily.js';
+import { useConversationUsage, useDailyUsage } from '../api/usage-daily.js';
 import { useNarrow } from '../board/use-narrow.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ModelMark, resolveModelClientEntry } from '../components/model-identity.js';
@@ -545,7 +545,48 @@ function Ranking({
   );
 }
 
-function UsageBody({ usage, today }: { usage: DailyUsage; today: string }) {
+function Conversations({ rows }: { rows: ConversationUsageEntry[] }) {
+  const { t } = useI18n();
+  const amount = (tokens: number, cost: number | null) =>
+    cost === null ? `${formatTokens(tokens)} token` : usd(cost);
+  return (
+    <section data-testid="usage-conversations" className="flex min-w-0 flex-col">
+      <h3 className="m-0 pb-1 text-ui font-medium text-foreground">{t('对话用量')}</h3>
+      {rows.map((row) => (
+        <div
+          key={row.id}
+          data-testid="usage-conversation"
+          className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1 border-t border-border py-2.5"
+        >
+          <span className="min-w-0 truncate text-ui text-foreground">
+            {row.title}
+            <span className="ml-1.5 text-meta text-content-tertiary">
+              {row.kind === 'coordinator' ? t('Coordinator') : t('任务对话')}
+            </span>
+          </span>
+          <span className="font-mono text-meta tabular-nums text-foreground">
+            {amount(row.tokens, row.cost)}
+          </span>
+          <span className="col-span-2 min-w-0 truncate text-meta text-content-secondary">
+            {row.models
+              .map((model) => `${model.name} ${amount(model.tokens, model.cost)}`)
+              .join(' · ')}
+          </span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function UsageBody({
+  usage,
+  today,
+  conversations,
+}: {
+  usage: DailyUsage;
+  today: string;
+  conversations: ConversationUsageEntry[];
+}) {
   const { t } = useI18n();
   const labels = useDateLabels();
   const narrow = useNarrow();
@@ -622,6 +663,7 @@ function UsageBody({ usage, today }: { usage: DailyUsage; today: string }) {
           />
         )}
       </div>
+      {conversations.length > 0 && <Conversations rows={conversations} />}
     </div>
   );
 }
@@ -637,6 +679,9 @@ export function UsagePage() {
   const teams = useTeams(live);
   const teamId = teams.isSuccess ? teams.data[0]?.id : undefined;
   const query = useDailyUsage(teamId, USAGE_FETCH_DAYS, tz, live);
+  const conversationQuery = useConversationUsage(teamId, live);
+  const conversations =
+    (live ? conversationQuery.data : fixture.conversationUsage)?.conversations ?? [];
   const usage = live ? query.data : (fixture.dailyUsage ?? { days: [], models: [], projects: [] });
   const failed = live && usage === undefined && (teams.isError || query.isError);
   const wasDisconnectedRef = useRef(false);
@@ -684,7 +729,7 @@ export function UsagePage() {
           className="h-full"
         />
       ) : (
-        <UsageBody usage={usage} today={today} />
+        <UsageBody usage={usage} today={today} conversations={conversations} />
       )}
     </RouteDialog>
   );

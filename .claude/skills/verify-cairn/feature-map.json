@@ -1905,7 +1905,8 @@
           "apps/web/src/api/usage-daily.ts"
         ],
         "server": [
-          "apps/server/src/services/usage-daily.ts"
+          "apps/server/src/services/usage-daily.ts",
+          "apps/server/src/services/conversation-usage.ts"
         ]
       },
       "routes": {
@@ -1913,7 +1914,8 @@
           "/app/usage"
         ],
         "server": [
-          "/api/teams/:id/usage/daily"
+          "/api/teams/:id/usage/daily",
+          "/api/teams/:id/usage/conversations"
         ]
       },
       "reach": [
@@ -1933,7 +1935,54 @@
       "evidence": [
         "apps/web/e2e/usage-page.spec.ts",
         "apps/web/test/usage-model.test.ts",
-        "apps/server/test/step-usage-daily.test.ts"
+        "apps/server/test/step-usage-daily.test.ts",
+        "apps/server/test/conversation-usage.test.ts"
+      ],
+      "batch": "B7"
+    },
+    {
+      "id": "conversation-model",
+      "name": "Model for one conversation",
+      "summary": "The model chip under the Coordinator and task composers: it names the model the next turn runs on and opens a picker (follow project default, frequent models, every model by provider) that changes the model for that one conversation from the next turn.",
+      "states": "Following the project default, a picked model, a pick waiting for the next turn while a turn runs (`下一轮起`), the conversation's model or provider out of quota or rate limited (dot on the chip, greyed rows with the time it comes back), a picked model later removed (falls back to the default), no model source connected (`接入模型来源` link), and the phone `+` menu row with its sheet; light and dark.",
+      "centrality": 2,
+      "status": "shipped",
+      "code": {
+        "web": [
+          "apps/web/src/chief/composer-model-chip.tsx",
+          "apps/web/src/api/conversation-model.ts"
+        ],
+        "server": [
+          "apps/server/src/services/conversation-model.ts",
+          "apps/server/src/services/model-pick.ts"
+        ]
+      },
+      "routes": {
+        "web": [
+          "/app"
+        ],
+        "server": [
+          "/api/teams/:id/chief/threads/:tid/model",
+          "/api/todos/:id/model"
+        ]
+      },
+      "reach": [
+        "open /app",
+        "click testid:composer-model-chip"
+      ],
+      "verify": [],
+      "research": {
+        "gap": "owner-approved prototype in ~/Pictures/cairn-review/composer-model-picker"
+      },
+      "frontendDesign": [
+        "docs/design/surfaces/conversation.md"
+      ],
+      "backendDesign": [
+        "docs/design/composer-model-picker.md"
+      ],
+      "evidence": [
+        "apps/web/test/composer-model-chip.test.ts",
+        "apps/server/test/conversation-model.test.ts"
       ],
       "batch": "B7"
     },

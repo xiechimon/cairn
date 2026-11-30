@@ -217,7 +217,9 @@ export function chiefStepAgent(deps: MachineDeps, stepRow: StepRow): RouteProfil
     .from(chiefThread)
     .where(eq(chiefThread.id, stepRow.buildId))
     .get();
-  return thread ? coordinatorProfile(deps.db, thread.teamId, thread.projectId) : null;
+  return thread
+    ? coordinatorProfile(deps.db, thread.teamId, thread.projectId, stepRow.buildId)
+    : null;
 }
 
 export function settleCoordinatorTurn(

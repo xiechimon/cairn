@@ -630,7 +630,26 @@ export function finishCoordinatorTurn(
   cancelPendingQuestions(deps, stepRow.buildId, CHIEF_TURN_END_REASON, {
     includeParked: outcome.status === 'stopped',
   });
-  finishChiefTurn(deps, stepRow.buildId, { ...outcome, sessionId: reportedSessionId }, runtime);
+  const threadRow = db
+    .select({ teamId: chiefThread.teamId, projectId: chiefThread.projectId })
+    .from(chiefThread)
+    .where(eq(chiefThread.id, stepRow.buildId))
+    .get();
+  const nextProvider =
+    threadRow === undefined
+      ? null
+      : (coordinatorProfile(db, threadRow.teamId, threadRow.projectId, stepRow.buildId)?.provider ??
+        null);
+  const switchedProvider =
+    claimedModel?.provider != null &&
+    nextProvider !== null &&
+    nextProvider !== claimedModel.provider;
+  finishChiefTurn(
+    deps,
+    stepRow.buildId,
+    { ...outcome, sessionId: switchedProvider ? '' : reportedSessionId },
+    runtime,
+  );
   if (scheduleId !== null) {
     finishScheduledStep(
       { db: deps.db, hub: deps.hub, user: deps.user, vapidKeys: deps.vapidKeys },
@@ -706,7 +725,7 @@ function turnErrorFacts(
       .from(chiefThread)
       .where(eq(chiefThread.id, stepRow.buildId))
       .get()?.projectId ?? null;
-  const profile = coordinatorProfile(deps.db, teamId, projectId);
+  const profile = coordinatorProfile(deps.db, teamId, projectId, stepRow.buildId);
   const ran = ranModel(profile, readQuota(deps.db, stepRow.id));
   if (ran.provider === null) return { ...elapsed, ...failureFacts };
   const row = deps.db

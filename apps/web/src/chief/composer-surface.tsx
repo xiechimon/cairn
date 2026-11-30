@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useThreadModelControl } from '../api/conversation-model.js';
 import { useChief } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { coordinatorCanAnswer } from '../board/first-run-checklist-model.js';
@@ -24,7 +25,7 @@ import {
 } from '../components/ui/dropdown-menu.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
-import type { ChiefContextUsage, ComposerFileSeed } from '../fixtures/records.js';
+import type { ComposerFileSeed } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { ComposerAttachments } from '../overlay/composer-attachments.js';
 import { useComposerWire } from '../overlay/composer-wire.js';
@@ -32,7 +33,7 @@ import { MENTION_TEXTAREA_CLS, MentionHighlight } from '../overlay/mention-highl
 import { MentionInline } from '../overlay/mention-inline.js';
 import type { MentionGroups } from '../overlay/mention-token.js';
 import type { ComposerBinding } from './composer-binding.js';
-import { ContextMeterLine, ContextMeterRing, contextPercentOf } from './context-meter-ring.js';
+import { useComposerModel } from './composer-model-chip.js';
 
 export const TOOL_BTN_CLS =
   "size-7 cursor-pointer rounded-(--radius-control) text-(--text-tertiary) hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover) dark:hover:text-foreground [&_svg:not([class*='size-'])]:size-auto";
@@ -57,11 +58,11 @@ export function composerPlusVisible(input: {
   editable: boolean;
   hasAttachment: boolean;
   narrow: boolean;
-  showMeter: boolean;
+  hasModelRow: boolean;
   noModel?: boolean;
 }): boolean {
   const canAttach = input.editable && input.hasAttachment && input.noModel !== true;
-  return canAttach || (input.narrow && input.showMeter);
+  return canAttach || (input.narrow && input.hasModelRow);
 }
 
 export interface ComposerSurfaceHandle {
@@ -96,8 +97,6 @@ export interface ComposerSurfaceProps {
   composerRef?: ((node: HTMLTextAreaElement | null) => void) | undefined;
   tab?: ReactNode;
   above: ReactNode;
-  context?: ChiefContextUsage | null | undefined;
-  running?: boolean | undefined;
   threadId?: string | null;
   handleRef?: Ref<ComposerSurfaceHandle>;
   dropActive?: boolean;
@@ -124,8 +123,6 @@ export function ComposerSurface({
   composerRef,
   tab,
   above,
-  context = null,
-  running = false,
   threadId = null,
   handleRef,
   dropActive = false,
@@ -136,11 +133,6 @@ export function ComposerSurface({
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const chiefQ = useChief(teamId, live, threadId);
-  const shownContext = live ? chiefQ.data?.context : context;
-  const shownUsage = live ? (chiefQ.data?.usage ?? null) : null;
-  const contextPercent = contextPercentOf(shownContext);
-  const meterContext = contextPercent == null ? null : (shownContext ?? null);
-  const contextLoading = live && (chiefQ.isLoading || (running && meterContext == null));
   const wire = useComposerWire({
     editable,
     draft: binding.draft,
@@ -203,14 +195,14 @@ export function ComposerSurface({
         wire.draft !== '' ||
         wire.tokens.length > 0 ||
         pendingAttachments.some((entry) => !entry.failed);
-  const showMeter =
-    !live || contextPercent != null || shownUsage != null || contextLoading || running;
   const noModel = live && coordinatorCanAnswer(chiefQ.data) === false;
+  const modelControl = useThreadModelControl(threadId, noModel);
+  const modelParts = useComposerModel(active ? modelControl : null, narrow);
   const showPlus = composerPlusVisible({
     editable,
     hasAttachment: onAttachment != null,
     narrow,
-    showMeter,
+    hasModelRow: modelParts.menuRow !== null,
     noModel,
   });
   const plusMenu = (
@@ -260,15 +252,10 @@ export function ComposerSurface({
           <Paperclip className="size-5" />
           {t('添加附件')}
         </KeyedMenuItem>
-        {narrow && showMeter && (
+        {narrow && modelParts.menuRow !== null && (
           <>
             <DropdownMenuSeparator />
-            <ContextMeterLine
-              context={meterContext}
-              usage={shownUsage}
-              running={running}
-              loading={contextLoading}
-            />
+            {modelParts.menuRow}
           </>
         )}
       </KeyedMenuContent>
@@ -294,6 +281,7 @@ export function ComposerSurface({
           narrow ? 'px-2 py-2' : 'px-3.5 py-2.25',
         )}
       >
+        {narrow && modelParts.chip}
         {above}
         <ComposerAttachments
           tokens={wire.tokens}
@@ -463,19 +451,10 @@ export function ComposerSurface({
           />
         )}
       </div>
-      {!narrow && (showPlus || showMeter) && (
+      {!narrow && (showPlus || modelParts.chip !== null) && (
         <div className="mt-1.5 flex items-center gap-0 px-1.5">
           {showPlus && plusMenu}
-          {showMeter && (
-            <span className="ml-auto flex">
-              <ContextMeterRing
-                context={meterContext}
-                usage={shownUsage}
-                running={running}
-                loading={contextLoading}
-              />
-            </span>
-          )}
+          {modelParts.chip !== null && <span className="ml-auto flex">{modelParts.chip}</span>}
         </div>
       )}
     </div>

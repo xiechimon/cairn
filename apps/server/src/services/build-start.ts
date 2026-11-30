@@ -125,12 +125,17 @@ export function startBuilds(
     if (!todoRecord) throw new NotFoundError(`todo ${todoId}`);
     assertPhaseTransition(todoRecord.phase, 'queued');
     const named = namedMachineForStart(deps, todoRecord, input.routeOverride);
+    const chosenModel = todoRecord.routeOverride?.model;
     const routeOverride =
       input.routeOverride === undefined
         ? named?.pin === true
-          ? { machineId: named.machineId }
+          ? {
+              ...(chosenModel !== undefined ? { model: chosenModel } : {}),
+              machineId: named.machineId,
+            }
           : undefined
         : {
+            ...(chosenModel !== undefined ? { model: chosenModel } : {}),
             ...input.routeOverride,
             ...(input.routeOverride.machineId === undefined && named !== null
               ? { machineId: named.machineId }

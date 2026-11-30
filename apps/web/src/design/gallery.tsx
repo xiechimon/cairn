@@ -28,7 +28,6 @@ import {
   SidebarSection,
 } from './components-shell.js';
 import { StoneSection, ThreadCardSection, ThreadRowSection } from './components-stone.js';
-import { ThreadUsageSection } from './components-thread-usage.js';
 import {
   PermissionSection,
   PlanSection,
@@ -154,7 +153,6 @@ function GallerySections({ theme }: { theme: GalleryTheme }) {
       <ThreadRowSection />
       <PermissionSection />
       <PlanSection />
-      <ThreadUsageSection />
       <PrBarSection />
       <PrCardSection />
       <PrListSection />

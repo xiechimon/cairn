@@ -87,7 +87,7 @@ describe('desktop disabled and no-model composer plus button', () => {
         editable: false,
         hasAttachment: false,
         narrow: false,
-        showMeter: false,
+        hasModelRow: false,
       }),
     ).toBe(false);
     expect(
@@ -95,7 +95,7 @@ describe('desktop disabled and no-model composer plus button', () => {
         editable: true,
         hasAttachment: false,
         narrow: false,
-        showMeter: false,
+        hasModelRow: false,
       }),
     ).toBe(false);
     expect(
@@ -103,7 +103,7 @@ describe('desktop disabled and no-model composer plus button', () => {
         editable: true,
         hasAttachment: true,
         narrow: false,
-        showMeter: false,
+        hasModelRow: false,
         noModel: true,
       }),
     ).toBe(false);
@@ -112,19 +112,19 @@ describe('desktop disabled and no-model composer plus button', () => {
         editable: true,
         hasAttachment: true,
         narrow: false,
-        showMeter: false,
+        hasModelRow: false,
         noModel: false,
       }),
     ).toBe(true);
   });
 
-  test('keeps the mobile plus button only when attachments or the context meter are available', () => {
+  test('keeps the mobile plus button only when attachments or the model row are available', () => {
     expect(
       composerPlusVisible({
         editable: false,
         hasAttachment: false,
         narrow: true,
-        showMeter: true,
+        hasModelRow: true,
       }),
     ).toBe(true);
     expect(
@@ -132,7 +132,7 @@ describe('desktop disabled and no-model composer plus button', () => {
         editable: true,
         hasAttachment: true,
         narrow: true,
-        showMeter: true,
+        hasModelRow: true,
         noModel: true,
       }),
     ).toBe(true);
@@ -141,7 +141,7 @@ describe('desktop disabled and no-model composer plus button', () => {
         editable: false,
         hasAttachment: false,
         narrow: true,
-        showMeter: false,
+        hasModelRow: false,
       }),
     ).toBe(false);
   });

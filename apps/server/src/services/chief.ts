@@ -374,7 +374,9 @@ function chiefOutage(db: Db, chiefId: string, threadId: string | null = null): C
   const parked = unstarted.find((row) => isParkedChiefStep(row.stepRow, now));
   if (parked !== undefined) {
     const latest = { ...parked.stepRow, ...readQuota(db, parked.stepRow.id) };
-    const agentRow = chiefRow ? coordinatorProfile(db, chiefRow.teamId, parked.projectId) : null;
+    const agentRow = chiefRow
+      ? coordinatorProfile(db, chiefRow.teamId, parked.projectId, parked.stepRow.buildId)
+      : null;
     const ran = latest.ranModel ??
       latest.fallback?.model ?? {
         provider: agentRow?.provider ?? null,
@@ -395,7 +397,7 @@ function chiefOutage(db: Db, chiefId: string, threadId: string | null = null): C
   for (const row of unstarted) {
     if (seenThreads.has(row.stepRow.buildId)) continue;
     seenThreads.add(row.stepRow.buildId);
-    const threadAgent = coordinatorProfile(db, chiefRow.teamId, row.projectId);
+    const threadAgent = coordinatorProfile(db, chiefRow.teamId, row.projectId, row.stepRow.buildId);
     const needsRunner =
       threadAgent == null ||
       !coordinatorInServerEnabled() ||
@@ -475,10 +477,15 @@ export function getChiefEnvelope(
   deps: ChiefDeps,
   teamId: string,
   threadId?: string,
-): ChiefGetResponse {
+): Omit<ChiefGetResponse, 'conversationModel'> {
   const row = ensureChief(deps, teamId);
   const threadRow = threadId === undefined ? null : getChiefThread(deps, threadId);
-  const agentRow = coordinatorProfile(deps.db, teamId, threadRow?.projectId ?? null);
+  const agentRow = coordinatorProfile(
+    deps.db,
+    teamId,
+    threadRow?.projectId ?? null,
+    threadRow?.id ?? null,
+  );
   return {
     chief: toChiefRecord(row, agentRow),
     agentActor: agentRow ? coordinatorRecordOf(agentRow) : null,

@@ -345,20 +345,7 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     await expect(stop).toBeVisible();
     const home = mode === 'mobile' ? page.getByRole('menu') : chiefHome;
 
-    await expectNoLayoutShift(page, mode === 'mobile' ? composer : plus, 'Coordinator context meter loading -> loaded', async () => {
-      if (mode === 'mobile') {
-        await plus.click();
-        await expect(home.getByTestId('composer-context-meter')).toHaveAttribute('aria-busy', 'true');
-      }
-      await delay(600);
-      releaseChief();
-      await expect(home.getByTestId('composer-context-meter')).toHaveAttribute('aria-busy', 'false');
-      if (mode === 'mobile') {
-        await page.keyboard.press('Escape');
-        await expect(home).toHaveCount(0);
-        await expect(page.locator('[data-base-ui-inert]')).toHaveCount(0);
-      }
-    });
+    releaseChief();
 
     await expectNoLayoutShift(page, plus, 'Coordinator composer stop state settling', async () => {
       await delay(600);

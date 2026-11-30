@@ -15,7 +15,6 @@ import {
   OpenAIMark,
   PiMark,
 } from './brand-marks.js';
-import { MachineIcon } from './machine-label.js';
 
 export type MarkComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -244,41 +243,6 @@ export function ModelLabel({
     <span className={cn('inline-flex min-w-0 items-center gap-1.5', className)}>
       <ModelMark modelId={modelId} provider={provider} runtime={runtime} />
       <span className="min-w-0 truncate">{label}</span>
-    </span>
-  );
-}
-
-export function RunnerLabel({
-  machine,
-  className,
-}: {
-  machine: {
-    id?: string | null;
-    name: string;
-    osPlatform?: string | null;
-    osDistribution?: string | null;
-  };
-  className?: string;
-}) {
-  const osPlatform =
-    machine.osPlatform === 'darwin'
-      ? ('darwin' as const)
-      : machine.osPlatform === 'windows'
-        ? ('windows' as const)
-        : machine.osPlatform === 'linux'
-          ? ('linux' as const)
-          : undefined;
-  const capabilities =
-    osPlatform !== undefined
-      ? { osPlatform, osDistribution: machine.osDistribution ?? undefined }
-      : undefined;
-  return (
-    <span className={cn('inline-flex min-w-0 items-center gap-1.5', className)}>
-      <MachineIcon
-        machine={{ id: machine.id ?? null, name: machine.name, capabilities }}
-        className="size-4 text-content-secondary"
-      />
-      <span className="min-w-0 truncate">{machine.name}</span>
     </span>
   );
 }

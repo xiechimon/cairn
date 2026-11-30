@@ -348,16 +348,9 @@ export const FILE_RULES = new Map([
   ],
   [
     'apps/web/src/components/model-identity.tsx',
-    ['usage-popover-icons', 'chief-home-thread-usage', 'settings-routing', 'usage-page'],
+    ['usage-popover-icons', 'settings-routing', 'usage-page'],
   ],
-  [
-    'apps/web/src/components/usage-breakdown.tsx',
-    ['usage-popover-icons', 'chief-home-thread-usage', 'chief-home-engine-run'],
-  ],
-  [
-    'apps/web/src/components/use-dismiss-on-overlay.ts',
-    ['usage-popover-icons', 'chief-home-thread-usage'],
-  ],
+  ['apps/web/src/components/use-dismiss-on-overlay.ts', ['usage-popover-icons']],
   [
     'apps/web/src/components/queued-capsules.tsx',
     ['detail-composer-queue-stop', 'chief-home-busy'],

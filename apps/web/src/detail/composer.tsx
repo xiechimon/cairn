@@ -1,8 +1,10 @@
 import { ATTACHMENT_ACCEPT } from '@cairn/shared';
 import { cn } from 'cn';
 import { ArrowUp, CornerDownLeft, Lock, Paperclip, Plus } from 'lucide-react';
-import { type ReactNode, type Ref, useImperativeHandle } from 'react';
+import { type Ref, useImperativeHandle } from 'react';
+import type { ModelControl } from '../api/conversation-model.js';
 import { useNarrow } from '../board/use-narrow.js';
+import { useComposerModel } from '../chief/composer-model-chip.js';
 import {
   COMPOSER_FIELD_CLS,
   HOME_COMPOSER_CLS,
@@ -62,8 +64,7 @@ interface ComposerProps {
   onSendQueuedNow?: ((id: string, content: string) => Promise<unknown>) | undefined;
   onRemoveQueued?: ((id: string, content: string) => Promise<unknown>) | undefined;
   onEditQueued?: ((id: string, content: string) => Promise<unknown>) | undefined;
-  meter?: ReactNode;
-  menuMeter?: ReactNode;
+  model?: ModelControl | null;
   handleRef?: Ref<{ focus: (options?: FocusOptions) => void }>;
 }
 
@@ -86,12 +87,13 @@ export function Composer({
   onSendQueuedNow,
   onRemoveQueued,
   onEditQueued,
-  meter,
-  menuMeter,
+  model = null,
   handleRef,
 }: ComposerProps) {
   const { t } = useI18n();
   const narrow = useNarrow();
+  const compact = narrow && !readOnly;
+  const modelParts = useComposerModel(model, compact);
   const {
     draft,
     setDraft,
@@ -196,10 +198,10 @@ export function Composer({
           <Paperclip className="size-5" />
           {t('添加附件')}
         </KeyedMenuItem>
-        {narrow && menuMeter != null && (
+        {narrow && modelParts.menuRow !== null && (
           <>
             <DropdownMenuSeparator />
-            {menuMeter}
+            {modelParts.menuRow}
           </>
         )}
       </KeyedMenuContent>
@@ -218,6 +220,7 @@ export function Composer({
         data-drop-target={drop.active ? '' : undefined}
         data-testid="composer-card"
       >
+        {compact && modelParts.chip}
         {editable && (
           <>
             <QueuedCapsules
@@ -368,10 +371,10 @@ export function Composer({
           accept={ATTACHMENT_ACCEPT}
         />
       </div>
-      {!narrow && (!readOnly || meter != null) && (
+      {!compact && (!readOnly || modelParts.chip !== null) && (
         <div data-slot="composer-tools" className="mt-1.5 flex items-center gap-0 px-1.5">
           {plusMenu}
-          {meter != null && <span className="ml-auto flex">{meter}</span>}
+          {modelParts.chip !== null && <span className="ml-auto flex">{modelParts.chip}</span>}
         </div>
       )}
     </div>

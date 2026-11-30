@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { epochMs, phaseSchema, recordId } from './common.js';
-import { routeOverrideSchema } from './routing-rule.js';
+import { routeOverrideInputSchema } from './routing-rule.js';
 
 export const triggerSourceSchema = z.enum(['user', 'chief', 'schedule', 'retry']);
 export type TriggerSource = z.infer<typeof triggerSourceSchema>;
@@ -70,7 +70,7 @@ export const startBuildsBodySchema = z.object({
   todoIds: z.array(recordId),
   assignment: z.unknown().optional(),
   withPlan: z.unknown().optional(),
-  routeOverride: routeOverrideSchema.optional(),
+  routeOverride: routeOverrideInputSchema.optional(),
 });
 export type StartBuildsBody = z.infer<typeof startBuildsBodySchema>;
 

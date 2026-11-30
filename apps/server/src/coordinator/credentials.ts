@@ -151,8 +151,9 @@ export function coordinatorProviders(
   teamId: string,
   projectId: string | null = null,
   stepModel: { provider: string; modelId: string; thinkingLevel?: string | null } | null = null,
+  threadId: string | null = null,
 ): CoordinatorProviders | null {
-  const rule = coordinatorRoute(deps.db, teamId, projectId);
+  const rule = coordinatorRoute(deps.db, teamId, projectId, threadId);
   const router =
     stepModel !== null
       ? routeOf(

@@ -44,14 +44,6 @@ const RUNNING_VERBS = {
   setup: '正在准备',
 };
 
-export function formatWorkDuration(seconds: number | null): string {
-  if (seconds === null) return '';
-  if (seconds < 10) return `${seconds.toFixed(1)}s`;
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  const rounded = Math.round(seconds);
-  return `${Math.floor(rounded / 60)}m ${rounded % 60}s`;
-}
-
 const THINK_HEADING = /^\*\*(.+?)\*\*$/gm;
 const TEST_COMMAND =
   /\b(?:vitest|jest|pytest|mocha|playwright test|cargo test|go test)\b|\b(?:pnpm|npm|yarn|bun)(?: run)? (?:test|e2e)/;

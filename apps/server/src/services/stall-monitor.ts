@@ -143,7 +143,7 @@ function resolveContext(db: Db, row: StepRow): StepContext | null {
       kind: 'chief',
       thread,
       teamId: thread.teamId,
-      agentRow: coordinatorProfile(db, thread.teamId, thread.projectId),
+      agentRow: coordinatorProfile(db, thread.teamId, thread.projectId, thread.id),
     };
   }
   if (!['plan', 'build', 'session', 'merge', 'review', 'verify'].includes(row.kind)) {

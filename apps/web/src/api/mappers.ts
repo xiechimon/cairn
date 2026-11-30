@@ -17,7 +17,6 @@ import type {
   SkillRecord,
   StepActivity,
   StepQueueBlocked,
-  TokenUsage,
   ToolCallRecord,
   UsageCost,
   ScheduleRecord as WireSchedule,
@@ -133,7 +132,6 @@ import type {
   ReviewFinding,
   RunHistoryRow,
   SkillRow,
-  TokenUsageContent,
   TranscriptItem,
   UsageCostContent,
   WorkStep,
@@ -1628,32 +1626,6 @@ function echoNoteOf(toolName: string): string | null {
   if (toolName.includes('memory')) return '记忆已更新';
   if (toolName.includes('skill')) return '技能已更新';
   return null;
-}
-
-export function mapTokenUsage(usage: TokenUsage[]): TokenUsageContent {
-  const totals = usage.reduce(
-    (acc, u) => ({
-      input: acc.input + u.input,
-      output: acc.output + u.output,
-      cacheRead: acc.cacheRead + u.cacheRead,
-      cacheWrite: acc.cacheWrite + u.cacheWrite,
-    }),
-    { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-  );
-  const total = totals.input + totals.output + totals.cacheRead + totals.cacheWrite;
-  const model = usage[0]?.model ?? 'n/a';
-  const hit = cacheHitShare(totals);
-  const cacheHitRate = hit === null ? '—' : `${(hit * 100).toFixed(1).replace(/\.0$/, '')}%`;
-  return {
-    total: formatTokens(total),
-    model,
-    modelTotal: formatTokens(total),
-    input: formatTokens(totals.input),
-    output: formatTokens(totals.output),
-    cacheRead: formatTokens(totals.cacheRead),
-    cacheWrite: formatTokens(totals.cacheWrite),
-    cacheHitRate,
-  };
 }
 
 export function mapRunHistory(

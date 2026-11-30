@@ -127,6 +127,43 @@ test.describe('live', () => {
   });
 });
 
+test('each conversation lists what it cost by model, unpriced models in tokens', async ({
+  page,
+}) => {
+  await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
+    if (path === '/api/teams/t1/usage/daily') {
+      return json({
+        days: [day('2026-11-16', 4000, 0, { 'cc/haiku': 4000 })],
+        models: [{ key: 'cc/haiku', name: 'claude-haiku-5-5', provider: 'Claude Code' }],
+        projects: [],
+      });
+    }
+    if (path !== '/api/teams/t1/usage/conversations') return undefined;
+    return json({
+      conversations: [
+        {
+          id: 'th1',
+          kind: 'coordinator',
+          title: 'Release checklist',
+          lastActivityAt: 2,
+          tokens: 165,
+          cost: 0.25,
+          models: [
+            { key: 'a/m', name: 'Model A', provider: 'Relay', tokens: 150, cost: 0.25 },
+            { key: 'b/m', name: 'Model B', provider: null, tokens: 15, cost: null },
+          ],
+        },
+      ],
+    });
+  });
+  await page.goto('/app/usage');
+  const row = page.getByTestId('usage-conversation');
+  await expect(page.getByTestId('usage-conversations')).toContainText('Thread usage');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Release checklistCoordinator$0.25');
+  await expect(row).toContainText('Model A $0.25 · Model B 15 token');
+});
+
 test('a new team sees an empty state instead of a blank chart', async ({ page }) => {
   await mockLive(page, { threads: [], messages: [] }, (path, _route, json) =>
     path === '/api/teams/t1/usage/daily' ? json({ days: [], models: [], projects: [] }) : undefined,

@@ -1,4 +1,4 @@
-import type { DailyUsage, DailyUsageDay } from '@cairn/shared';
+import type { ConversationUsage, DailyUsage, DailyUsageDay } from '@cairn/shared';
 import { shiftDay } from '../usage/usage-model.js';
 
 const MODELS = [
@@ -59,4 +59,37 @@ export function usageFixture(today: string, count = 240): DailyUsage {
     });
   }
   return { days, models: MODELS, projects: PROJECTS };
+}
+
+export function conversationUsageFixture(now: number): ConversationUsage {
+  const [opus, , glm] = MODELS;
+  const model = (entry: (typeof MODELS)[number] | undefined, tokens: number, cost: number) => ({
+    key: entry?.key ?? '',
+    name: entry?.name ?? '',
+    provider: entry?.provider ?? null,
+    tokens,
+    cost,
+  });
+  return {
+    conversations: [
+      {
+        id: 'thread-weekly',
+        kind: 'coordinator',
+        title: '本周发布前要收的尾',
+        lastActivityAt: now - 20 * 60_000,
+        tokens: 1_284_000,
+        cost: 3.42,
+        models: [model(opus, 1_020_000, 3.1), model(glm, 264_000, 0.32)],
+      },
+      {
+        id: 'todo-login',
+        kind: 'task',
+        title: '登录页在窄屏下按钮被挤出屏幕',
+        lastActivityAt: now - 3 * 3_600_000,
+        tokens: 486_000,
+        cost: 0.58,
+        models: [model(glm, 486_000, 0.58)],
+      },
+    ],
+  };
 }

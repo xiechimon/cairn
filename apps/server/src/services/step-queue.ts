@@ -165,7 +165,7 @@ export function stepQueueProjector(db: Db, teamId: string) {
     .all()
     .flatMap((row) => {
       const projectId = row.scopeProjectId ?? row.threadProjectId;
-      const profile = coordinatorProfile(db, teamId, projectId);
+      const profile = coordinatorProfile(db, teamId, projectId, row.threadId);
       return profile === null ? [] : [{ ...row, projectId, home: profile.machineId ?? null }];
     });
   const queue = [...workerQueue, ...chiefRows].sort(
@@ -184,7 +184,7 @@ export function stepQueueProjector(db: Db, teamId: string) {
   const defaultMachineId = teamDefaultMachineId(db, teamId);
   function agentForRow(row: (typeof queue)[number]): RouteProfile | null {
     if ('todoRow' in row) return profileForStep(db, row.todoRow, row.kind, row.id);
-    return coordinatorProfile(db, teamId, row.projectId);
+    return coordinatorProfile(db, teamId, row.projectId, row.threadId);
   }
 
   const catalog = mergedCatalogModels(teamId);
@@ -325,12 +325,12 @@ export function stepQueueProjector(db: Db, teamId: string) {
     };
   }
 
-  const serverRoutes = new Map<string | null, ReturnType<typeof coordinatorRouteVerdict>>();
-  const serverRouteOf = (projectId: string | null) => {
-    if (!serverRoutes.has(projectId)) {
-      serverRoutes.set(projectId, coordinatorRouteVerdict(db, teamId, projectId));
+  const serverRoutes = new Map<string, ReturnType<typeof coordinatorRouteVerdict>>();
+  const serverRouteOf = (projectId: string | null, threadId: string) => {
+    if (!serverRoutes.has(threadId)) {
+      serverRoutes.set(threadId, coordinatorRouteVerdict(db, teamId, projectId, threadId));
     }
-    return serverRoutes.get(projectId) ?? null;
+    return serverRoutes.get(threadId) ?? null;
   };
   function chiefQueueOutcome(
     target: QueueTargetStep,
@@ -342,7 +342,7 @@ export function stepQueueProjector(db: Db, teamId: string) {
     lockReason?: RouteLockReason;
   } {
     if (!('todoRow' in row) && coordinatorInServerEnabled() && !isChiefSideThreadId(row.threadId)) {
-      const serverRoute = serverRouteOf(row.projectId);
+      const serverRoute = serverRouteOf(row.projectId, row.threadId);
       if (serverRoute !== null) {
         if (!('refusal' in serverRoute)) {
           return { blocked: undefined, waitingOn: null, alternateMachines: [] };

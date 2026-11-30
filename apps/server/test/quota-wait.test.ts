@@ -619,9 +619,9 @@ describe('quota hold (#1261)', () => {
     w.s.db
       .update(todoTable)
       .set({
-        request: {
+        routeOverride: {
           model: { provider: 'relay-186', modelId: 'stub-model', thinkingLevel: null },
-        } as never,
+        },
       })
       .where(eq(todoTable.id, w.todoId))
       .run();

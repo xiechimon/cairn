@@ -41,7 +41,7 @@ for (const { state, data, phase } of STATES) {
   });
 }
 
-test('a running run shows its plan and steps, with its time so far in the usage popover', async ({ page }) => {
+test('a running run shows its plan and steps', async ({ page }) => {
   await open(page, 'running');
   await expect.poll(() => planStates(page)).toEqual(['done', 'done', 'doing', 'todo']);
   const tailOrder = await transcript(page).evaluate((root) => {
@@ -59,16 +59,10 @@ test('a running run shows its plan and steps, with its time so far in the usage 
     page.getByTestId('work-block').last().locator('[data-slot="work-say"]'),
   ).toHaveText('先看下载接口怎么设置文件名。');
   await expect(page.getByTestId('work-spinner')).toBeVisible();
-  await page.getByTestId('thread-usage-ring').click();
-  const usage = page.getByTestId('thread-usage');
-  await expect(usage).toContainText('时长');
-  await expect(usage).not.toContainText('模型档位');
-  await expect(usage).not.toContainText('要改一个文件并跑测试');
-  await page.keyboard.press('Escape');
   await expect(await menuItem(page, '原始输出')).toBeVisible();
 });
 
-test('a finished run keeps time and cost in the usage popover', async ({ page }) => {
+test('a finished run settles its plan and the answered question', async ({ page }) => {
   await open(page, 'finished');
   await expect.poll(() => planStates(page)).toEqual(['done', 'done', 'done', 'done']);
   const settledOrder = await transcript(page).evaluate((root) => {
@@ -81,9 +75,6 @@ test('a finished run keeps time and cost in the usage popover', async ({ page })
   expect(settledOrder.todoIndex).toBeGreaterThan(settledOrder.workIndex);
   await expect(page.getByTestId('engine-question')).toHaveCount(0);
   await expect(transcript(page)).toContainText('已允许这一次');
-  await page.getByTestId('thread-usage-ring').click();
-  await expect(page.getByTestId('thread-usage')).toContainText('4m 12s');
-  await expect(page.getByTestId('thread-usage')).toContainText('$0.21');
 });
 
 test('a failed run stays folded and opens the failed command with its output on click', async ({ page }) => {

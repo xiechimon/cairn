@@ -15,12 +15,12 @@
 
 | Item | Count |
 |---|---|
-| Features | 58 |
-| status shipped | 48 |
+| Features | 59 |
+| status shipped | 49 |
 | status partial | 8 |
 | status planned | 2 |
 | research, frontend design and backend design all present or not applicable | 32 |
-| Research gaps | 12 |
+| Research gaps | 13 |
 | Frontend design gaps | 13 |
 | Backend design gaps | 17 |
 | notes cited but not on main | 19 |
@@ -50,6 +50,7 @@
 | [Thread transcript and work trace](#thread-transcript) | 1 | shipped | yes | yes | yes |  |
 | [Threads](#threads) | 1 | shipped | yes | yes | yes |  |
 | [In-app Cairn Cloud account & billing](#cloud-account) | 2 | shipped | n/a | yes | yes |  |
+| [Model for one conversation](#conversation-model) | 2 | shipped | gap | yes | yes | B7 |
 | [Desktop app](#desktop-app) | 2 | planned | yes (not on main) | gap | gap | B6 |
 | [First run](#first-run) | 2 | shipped | yes (not on main) | yes | gap | B6 |
 | [Machine enrollment](#machine-enrollment) | 2 | shipped | yes | gap | gap | B5 |
@@ -146,6 +147,7 @@ Scheduled tasks, the search syntax, and the sidebar with unread marks. Research 
 
 | Feature | Centrality | Missing |
 |---|---|---|
+| [Model for one conversation](#conversation-model) | 2 | Research: owner-approved prototype in ~/Pictures/cairn-review/composer-model-picker |
 | [Token usage](#token-usage) | 2 | Research: no note beyond GitHub's contribution calendar, which the owner named |
 | [Scheduled tasks](#schedules) | 3 | Research: no note on Claude Code scheduled tasks, Amp and the Durable Objects alarm model<br>Frontend design: the Tasks panel Schedules tab and its popover editor have no design note beyond DESIGN.md<br>Backend design: no design for due events, missed runs and continue-thread schedules |
 | [Search](#search) | 3 | Research: no note on Amp's search syntax and filters<br>Backend design: no design for the search syntax, index and ranking |
@@ -364,6 +366,14 @@ Work for after phase 2 graduates: the native iOS app . Research and design only 
 - Research: n/a: the binding contract is docs/design/in-app-cloud-account.md and the owner-selected Direction 1 prototype
 - Frontend design: [docs/design/surfaces/sidebar.md](design/surfaces/sidebar.md)
 - Backend design: [docs/design/in-app-cloud-account.md](design/in-app-cloud-account.md)
+
+### conversation-model
+
+**Model for one conversation** (shipped). The model chip under the Coordinator and task composers: it names the model the next turn runs on and opens a picker (follow project default, frequent models, every model by provider) that changes the model for that one conversation from the next turn.
+
+- Research: **gap**: owner-approved prototype in ~/Pictures/cairn-review/composer-model-picker
+- Frontend design: [docs/design/surfaces/conversation.md](design/surfaces/conversation.md)
+- Backend design: [docs/design/composer-model-picker.md](design/composer-model-picker.md)
 
 ### desktop-app
 

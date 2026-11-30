@@ -72,6 +72,7 @@ import type {
   TaskRequest,
   TodoOutputKind,
   TodoSourceKind,
+  TopModel,
   TranscriptUserOrigin,
   TriggerSource,
   TurnOrigin,
@@ -1391,6 +1392,7 @@ export const chiefThread = sqliteTable(
     archivedAt: epochMs('archivedAt'),
     memoryFlushedAt: epochMs('memoryFlushedAt'),
     memoryFlushedMessageId: text('memoryFlushedMessageId'),
+    modelChoice: json<TopModel>('modelChoice'),
   },
   (t) => [
     uniqueIndex('chief_thread_coordinator_unique')

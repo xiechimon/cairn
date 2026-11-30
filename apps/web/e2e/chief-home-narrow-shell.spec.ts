@@ -233,7 +233,7 @@ for (const viewport of [
       expect(sendBox!.x).toBeGreaterThan(inputBox!.x + inputBox!.width - 1);
       expect(sendBox!.width).toBe(sendBox!.height);
       await plus.click();
-      await expect(page.getByTestId('composer-context-meter')).toBeVisible();
+      await expect(page.getByTestId('composer-model-row')).toBeVisible();
       await page.keyboard.press('Escape');
       await input.click();
       await input.fill('看一下 relay 的进度');

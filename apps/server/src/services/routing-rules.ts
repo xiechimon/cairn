@@ -38,6 +38,7 @@ import type { Db } from '../db/client.js';
 import {
   build,
   chief,
+  chiefThread,
   devinSubscription,
   machine,
   project,
@@ -368,7 +369,7 @@ function defaultSessionRule(db: Pick<Db, 'select'>, teamId: string): RoutingRule
 }
 
 function taskModelChoice(todoRow: RoutedTodo): ProjectModelChoice | null {
-  const model = todoRow.request?.model;
+  const model = todoRow.routeOverride?.model;
   if (model === undefined) return null;
   return { provider: model.provider, modelId: model.modelId, thinkingLevel: model.thinkingLevel };
 }
@@ -723,12 +724,11 @@ export function providerRefusal(
   return row.keyed === 1 || keylessEndpoint(providerId) ? null : 'rule-provider-has-no-key';
 }
 
-export function withProjectCoordinatorModel<T extends RoutingRuleRow>(
+function withCoordinatorChoice<T extends RoutingRuleRow>(
   db: Pick<Db, 'select'>,
   rule: T,
-  projectId: string | null,
+  choice: ProjectModelChoice | null,
 ): T {
-  const choice = projectModelChoice(db, rule.teamId, projectId, 'coordinator');
   if (choice === null) return rule;
   if (
     stepRuntimeFor(choice.provider) === 'pi' &&
@@ -738,6 +738,40 @@ export function withProjectCoordinatorModel<T extends RoutingRuleRow>(
     return rule;
   }
   return { ...rule, ...choice };
+}
+
+export function threadModelChoice(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  threadId: string | null,
+): ProjectModelChoice | null {
+  if (threadId === null) return null;
+  const choice =
+    db
+      .select({ modelChoice: chiefThread.modelChoice })
+      .from(chiefThread)
+      .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, teamId)))
+      .get()?.modelChoice ?? null;
+  if (choice === null || stepRuntimeFor(choice.provider) !== 'pi') return choice;
+  return servingProviders(db, teamId, choice.modelId).some(
+    (served) => served.providerId === choice.provider && served.runnable,
+  )
+    ? choice
+    : null;
+}
+
+export function withProjectCoordinatorModel<T extends RoutingRuleRow>(
+  db: Pick<Db, 'select'>,
+  rule: T,
+  projectId: string | null,
+  threadId: string | null = null,
+): T {
+  const projectRule = withCoordinatorChoice(
+    db,
+    rule,
+    projectModelChoice(db, rule.teamId, projectId, 'coordinator'),
+  );
+  return withCoordinatorChoice(db, projectRule, threadModelChoice(db, rule.teamId, threadId));
 }
 
 export function coordinatorRuleRow(db: Pick<Db, 'select'>, teamId: string): RoutingRuleRow | null {
@@ -751,23 +785,26 @@ export function coordinatorRuleFor(
   db: Pick<Db, 'select'>,
   teamId: string,
   projectId: string | null,
+  threadId: string | null = null,
 ): RoutingRuleRow | null {
   const route = coordinatorRuleRow(db, teamId);
-  return route === null ? null : withProjectCoordinatorModel(db, route, projectId);
+  return route === null ? null : withProjectCoordinatorModel(db, route, projectId, threadId);
 }
 
 export function coordinatorProfile(
   db: Pick<Db, 'select'>,
   teamId: string,
   projectId: string | null = null,
+  threadId: string | null = null,
 ): RouteProfile | null {
   const route = coordinatorRuleRow(db, teamId);
   if (route === null) return null;
-  const resolved = withProjectCoordinatorModel(db, route, projectId);
+  const resolved = withProjectCoordinatorModel(db, route, projectId, threadId);
   const profile = routeProfile(resolved);
   const override = projectModelChoice(db, teamId, projectId, 'coordinator');
   if (
     override !== null &&
+    threadModelChoice(db, teamId, threadId) === null &&
     resolved === route &&
     stepRuntimeFor(override.provider) === 'pi' &&
     override.provider !== route.provider

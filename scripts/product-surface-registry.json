@@ -454,22 +454,27 @@
     {
       "type": "setting",
       "key": "pickModelBodySchema.provider",
-      "userScenario": "When a task or Coordinator turn stops because its model is out of quota, rate-limited, refused or gone, the thread offers up to three of your favorite models that can run now; pressing one reruns only that task or turn on it."
+      "userScenario": "When a task or Coordinator turn stops because its model is out of quota, rate-limited, refused or gone, the thread offers up to three of your favorite models that can run now; pressing one reruns that task or turn on it and keeps it as that conversation's model, shown on the model chip under the composer."
     },
     {
       "type": "setting",
       "key": "pickModelBodySchema.modelId",
-      "userScenario": "When a task or Coordinator turn stops because its model is out of quota, rate-limited, refused or gone, the thread offers up to three of your favorite models that can run now; pressing one reruns only that task or turn on it."
+      "userScenario": "When a task or Coordinator turn stops because its model is out of quota, rate-limited, refused or gone, the thread offers up to three of your favorite models that can run now; pressing one reruns that task or turn on it and keeps it as that conversation's model, shown on the model chip under the composer."
     },
     {
       "type": "setting",
       "key": "pickModelBodySchema.thinkingLevel",
-      "userScenario": "When a task or Coordinator turn stops because its model is out of quota, rate-limited, refused or gone, the thread offers up to three of your favorite models that can run now; pressing one reruns only that task or turn on it at that favorite's thinking level."
+      "userScenario": "When a task or Coordinator turn stops because its model is out of quota, rate-limited, refused or gone, the thread offers up to three of your favorite models that can run now; pressing one reruns that task or turn on it at that favorite's thinking level and keeps it as that conversation's model."
     },
     {
       "type": "setting",
       "key": "resumedAtBodySchema.resume",
       "userScenario": "When a task runs out of model quota, the thread shows the reset time with one 到点继续 button; pressing it lets the task continue at that time, and pressing it again cancels."
+    },
+    {
+      "type": "setting",
+      "key": "conversationModelBodySchema.model",
+      "userScenario": "Under the message box of a Coordinator conversation or a task thread, the model chip names the model the next turn runs on; picking another model there (or 跟随项目默认 to clear it) changes only that conversation, from its next turn on. A reply already running finishes on its model."
     }
   ]
 }

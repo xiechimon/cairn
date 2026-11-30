@@ -3,6 +3,7 @@ import { thinkingLevelSchema } from '../thinking-levels.js';
 import { epochMs, recordId } from './common.js';
 import { type RunnerOs, requiredCapabilitiesSchema } from './machine-capabilities.js';
 import type { StepKind } from './step.js';
+import { topModelSchema } from './top-models.js';
 import { workPolicyRecordSchema } from './work-policy.js';
 
 export const ROUTE_USES = ['coordinator', 'session', 'review', 'compaction'] as const;
@@ -14,8 +15,11 @@ const SESSION_STEP_KINDS: ReadonlySet<StepKind> = new Set(['plan', 'build', 'ses
 export const routeOverrideSchema = z.object({
   machineId: recordId.optional(),
   requiredCapabilities: requiredCapabilitiesSchema.optional(),
+  model: topModelSchema.optional(),
 });
 export type RouteOverride = z.infer<typeof routeOverrideSchema>;
+
+export const routeOverrideInputSchema = routeOverrideSchema.omit({ model: true });
 
 export function withPlatform(
   override: RouteOverride | null | undefined,

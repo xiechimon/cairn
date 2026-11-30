@@ -1,4 +1,4 @@
-import type { DailyUsage } from '@cairn/shared';
+import type { ConversationUsage, DailyUsage } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
 import { api } from './client.js';
 
@@ -9,6 +9,15 @@ export function useDailyUsage(teamId: string | undefined, days: number, tz: stri
       api.get<DailyUsage>(
         `/api/teams/${teamId}/usage/daily?${new URLSearchParams({ days: String(days), tz })}`,
       ),
+    enabled: live && teamId !== undefined,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useConversationUsage(teamId: string | undefined, live: boolean) {
+  return useQuery({
+    queryKey: ['usage-conversations', teamId],
+    queryFn: () => api.get<ConversationUsage>(`/api/teams/${teamId}/usage/conversations`),
     enabled: live && teamId !== undefined,
     refetchOnWindowFocus: true,
   });

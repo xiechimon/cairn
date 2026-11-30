@@ -116,7 +116,6 @@ describe('fluid motion system: compositor bars, numbers, mobile tap highlight, a
   test('app.css sets transparent tap-highlight-color and jump-to-latest uses compositor jump-enter', () => {
     const appCss = read('styles/app.css');
     const motionCss = read('styles/motion.css');
-    const contextMeter = read('chief/context-meter-ring.tsx');
     const tasksPanel = read('board/tasks-panel.tsx');
     const providerEditors = read('resources/provider-editors.tsx');
     const queuedCapsules = read('components/queued-capsules.tsx');
@@ -124,9 +123,6 @@ describe('fluid motion system: compositor bars, numbers, mobile tap highlight, a
     expect(appCss).toContain('-webkit-tap-highlight-color: transparent');
     expect(motionCss).toContain('@keyframes jump-enter');
     expect(motionCss).toContain('[data-slot="message-scroller-jump"][data-active="true"]');
-
-    expect(contextMeter).toContain('scaleX(');
-    expect(contextMeter).not.toContain('style={{ width: `${fill}%` }}');
 
     expect(tasksPanel).toContain('dock-enter');
     expect(tasksPanel).toContain('RollNumber');

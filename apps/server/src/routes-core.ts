@@ -54,6 +54,7 @@ import {
   setAuthCookie,
 } from './services/browser-session.js';
 import { releaseParkedCoordinatorSteps } from './services/chief.js';
+import { conversationUsage } from './services/conversation-usage.js';
 import { coordinatorRunsOnPi } from './services/coordinator-context.js';
 import { readDeployStatus } from './services/deploy-status.js';
 import { createSerialConnection } from './services/events.js';
@@ -497,6 +498,12 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
     requireTeam(ctx, id);
     const { days, tz } = parseWith(dailyUsageQuerySchema, c.req.query(), 'query');
     return c.json(dailyUsage(ctx.db, id, { days, tz, now: Date.now() }));
+  });
+
+  app.get('/api/teams/:id/usage/conversations', (c) => {
+    const id = c.req.param('id');
+    requireTeam(ctx, id);
+    return c.json(conversationUsage(ctx.db, id));
   });
 
   app.get('/api/teams/:id/top-models', (c) => {

@@ -1,10 +1,12 @@
 import {
   buildSteerBodySchema,
+  type ChiefGetResponse,
   type ChiefSendMessageBody,
   chiefChannelOpenBodySchema,
   chiefRewindBodySchema,
   chiefSendMessageBodySchema,
   chiefStopBodySchema,
+  conversationModelBodySchema,
   decisionOfAnswer,
   isChiefSideThreadId,
   pickModelBodySchema,
@@ -51,6 +53,7 @@ import { parseAnswerBody } from './services/chief-questions.js';
 import { chiefRowOf, existingCoordinatorThread } from './services/chief-rows.js';
 import { steerChiefMessage, stopChiefTurn, withdrawChiefMessage } from './services/chief-turns.js';
 import { findClientMessage } from './services/client-message.js';
+import { setThreadModel, threadModel } from './services/conversation-model.js';
 import { buildCoordinatorDiagnostics } from './services/coordinator-diagnostics.js';
 import { latestChiefMemoryUsage } from './services/coordinator-steps.js';
 import { sendDesignComments } from './services/design-comments.js';
@@ -130,7 +133,12 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
     const threadId = c.req.query('threadId');
-    return c.json(getChiefEnvelope(svc, teamId, threadId));
+    const thread = threadId === undefined ? undefined : getChiefThread(svc, threadId);
+    const envelope: ChiefGetResponse = {
+      ...getChiefEnvelope(svc, teamId, threadId),
+      conversationModel: thread === undefined ? null : threadModel(svc.db, teamId, thread),
+    };
+    return c.json(envelope);
   });
 
   app.get('/api/teams/:id/chief/diagnostics', (c) => {
@@ -180,6 +188,13 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
     requireTeam(ctx, teamId);
     const body = parseWith(pickModelBodySchema, await jsonBody(c), 'body');
     return c.json(pickChiefTurnModel(svc, teamId, c.req.param('tid'), body), 202);
+  });
+
+  app.put('/api/teams/:id/chief/threads/:tid/model', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    const body = parseWith(conversationModelBodySchema, await jsonBody(c), 'body');
+    return c.json(setThreadModel(svc, teamId, c.req.param('tid'), body.model));
   });
 
   app.get('/api/teams/:id/chief/memory-usage', (c) => {
@@ -464,7 +479,12 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
     if (!target.online) {
       throw new HttpError(409, 'target machine is offline');
     }
-    const agentRow = coordinatorProfile(ctx.db, threadRow.teamId, threadRow.projectId);
+    const agentRow = coordinatorProfile(
+      ctx.db,
+      threadRow.teamId,
+      threadRow.projectId,
+      threadRow.id,
+    );
     if (agentRow !== null && agentRow.modelId != null) {
       const model = effectiveModel(agentRow, readQuota(ctx.db, stepRow.id));
       if (chiefIneligibility(ctx.db, target, agentRow, model.provider, nowMs()) !== null) {

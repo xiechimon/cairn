@@ -320,7 +320,7 @@ export function releaseQuotaWaitsForModelSwitch(
       id: step.id,
       buildId: step.buildId,
       kind: step.kind,
-      request: todo.request,
+      routeOverride: todo.routeOverride,
       sourceKind: todo.sourceKind,
       block: stepQuota.quotaBlock,
       ran: stepQuota.ranModel,
@@ -333,7 +333,7 @@ export function releaseQuotaWaitsForModelSwitch(
     .where(and(eq(todo.teamId, teamId), ne(step.kind, 'chief'), parkedStepCondition))
     .all();
   const tied = candidates.filter((row) => {
-    if (row.request?.model != null) return false;
+    if (row.routeOverride?.model != null) return false;
     if (row.sourceKind === 'research-intake' || row.sourceKind === 'research-citation-check')
       return false;
     const ran = row.ran ?? row.fallback?.model ?? null;

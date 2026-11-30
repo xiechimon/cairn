@@ -300,58 +300,6 @@ async function setupCoordinator(page: Page, theme: 'light' | 'dark') {
   );
 }
 
-for (const theme of ['light', 'dark'] as const) {
-  test(`coordinator usage popover separates current vs history with icons and dismisses on settings (${theme})`, async ({
-    page,
-  }) => {
-    await setupCoordinator(page, theme);
-    await page.goto('/app');
-    const meter = page.getByTestId('home-c').getByTestId('composer-context-meter');
-    await expect(meter).toBeVisible();
-    await meter.click();
-    const channelUsage = page.getByTestId('channel-usage');
-    await expect(channelUsage).toBeVisible();
-
-    const popover = channelUsage.locator('..');
-    await expect(page.getByTestId('usage-current-engine')).toContainText('Devin');
-    await expect(page.getByTestId('usage-current-engine').locator('svg')).toHaveCount(1);
-    await expect(page.getByTestId('usage-current-model')).toContainText('SWE-2.1');
-    await expect(page.getByTestId('usage-current-model').locator('svg')).toHaveCount(1);
-    await expect(page.getByTestId('usage-current-runner')).toContainText('Studio-Mac-mini');
-    await expect(page.getByTestId('usage-current-runner').locator('svg')).toHaveCount(1);
-
-    await expect(channelUsage).not.toContainText('swe-2-1-medium');
-    await expect(channelUsage).not.toContainText('Claude Code');
-    await expect(channelUsage).not.toContainText('studioMac-0001.local');
-    await expect(channelUsage).not.toContainText('Claude Haiku 5.5');
-    await expect(channelUsage).not.toContainText('Claude Opus 5.5');
-    await expect(channelUsage).not.toContainText('MiniMax-M3');
-    await expect(channelUsage).not.toContainText('DeepSeek V4.1 Flash');
-    await expect(channelUsage).not.toContainText('Earlier');
-    await expect(channelUsage).not.toContainText('—');
-    await expect(page.getByTestId('usage-history-toggle')).toHaveCount(0);
-    await expect(page.getByTestId('usage-history-list')).toHaveCount(0);
-
-    await evidencePanelShot(page, `after-coordinator-popover-${theme}.png`, popover);
-
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    const violations = (
-      await new AxeBuilder({ page })
-        .include('[data-testid="channel-usage"]')
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
-        .analyze()
-    ).violations;
-    expect(violations.map((v) => v.id)).toEqual([]);
-
-    await page.evaluate(() => {
-      (window as unknown as { __emitMenu?: (cmd: string) => void }).__emitMenu?.('settings');
-    });
-    await expect(page.getByTestId('settings-title')).toBeVisible();
-    await expect(page.getByTestId('channel-usage')).toHaveCount(0);
-    await evidenceShot(page, `after-settings-opened-${theme}.png`);
-  });
-}
-
 test('usage page and routing settings render brand icons for models', async ({ page }) => {
   await setupCoordinator(page, 'light');
   await page.goto('/app/usage');
@@ -366,20 +314,4 @@ test('usage page and routing settings render brand icons for models', async ({ p
   if (await defaultHint.isVisible()) {
     await expect(defaultHint.locator('svg')).toHaveCount(1);
   }
-});
-
-test('narrow phone composer menu renders clean usage rows without horizontal overflow', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await setupCoordinator(page, 'light');
-  await page.goto('/app');
-  await page.getByTestId('home-c').getByTestId('composer-plus').click();
-  const channelUsage = page.getByTestId('channel-usage');
-  await expect(channelUsage).toBeVisible();
-  await expect(channelUsage.getByTestId('usage-current-model')).toContainText('SWE-2.1');
-  await expect(channelUsage.getByTestId('usage-current-engine')).toContainText('Devin');
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
-  ).toBe(0);
 });

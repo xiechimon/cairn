@@ -1,9 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
-import { engineRuntimeOf } from '../components/model-identity.js';
 import { isNarrationPreamble } from '../detail/narration-preamble.js';
-import { formatWorkDuration } from '../detail/work-trace.js';
 import type { DiffFile, TodoRecord, TranscriptItem, WorkStep } from '../fixtures/records.js';
-import type { ThreadUsageSummary } from './thread-usage-model.js';
 
 export type EngineRunState = 'running' | 'waiting' | 'finished' | 'failed' | 'stopped';
 export type EngineAnswer = 'allowed' | 'refused';
@@ -54,29 +51,6 @@ export interface EngineRunView {
 export type EngineRunStage = ComponentType<{
   children: (view: EngineRunView) => ReactNode;
 }>;
-
-function engineCost(costUsd: number | null): string | null {
-  if (costUsd === null || !Number.isFinite(costUsd) || costUsd < 0) return null;
-  return `$${costUsd < 0.01 && costUsd > 0 ? costUsd.toFixed(4) : costUsd.toFixed(2)}`;
-}
-
-export function engineUsageSummary(
-  summary: ThreadUsageSummary,
-  run: EngineRun,
-): ThreadUsageSummary {
-  const engines = [...new Set([run.engine, ...summary.engines])];
-  return {
-    ...summary,
-    engines,
-    latestEngine: { label: run.engine, runtime: engineRuntimeOf(run.engine) },
-    historyEngines: engines
-      .filter((label) => label !== run.engine)
-      .map((label) => ({ label, runtime: engineRuntimeOf(label) })),
-    duration:
-      run.elapsedSeconds === null ? summary.duration : formatWorkDuration(run.elapsedSeconds),
-    cost: engineCost(run.costUsd) ?? summary.cost,
-  };
-}
 
 const settled = { error: false, running: false, unfinished: false } as const;
 

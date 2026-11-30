@@ -1,4 +1,5 @@
 import {
+  conversationModelBodySchema,
   createTodoBodySchema,
   IN_PROGRESS_PHASES,
   isStartedTodo,
@@ -27,6 +28,7 @@ import {
   stopActiveStepsAfterExit,
   stopActiveStepsForArchive,
 } from './services/builds.js';
+import { setTaskModel, taskModel } from './services/conversation-model.js';
 import { listNeedsYou } from './services/needs-you.js';
 import { orchestrateTodo } from './services/orchestrate.js';
 import { PhaseTransitionError } from './services/phase.js';
@@ -87,6 +89,18 @@ export function registerTodoRoutes(app: Hono, ctx: AppContext): void {
       record.latestBuildId == null ? null : setQuotaResume(svc, record.latestBuildId, body.resume);
     if (result === null) throw conflict('This task is not waiting for quota');
     return c.json(result);
+  });
+
+  app.get('/api/todos/:id/model', (c) => {
+    return c.json(taskModel(ctx.db, ctx.team.id, c.req.param('id')));
+  });
+
+  app.put('/api/todos/:id/model', async (c) => {
+    const id = c.req.param('id');
+    const body = parseWith(conversationModelBodySchema, await jsonBody(c), 'body');
+    const prior = requireTeamTodo(svc.db, id, ctx.team.id);
+    assertProjectWritable(svc.db, prior.teamId, prior.projectId);
+    return c.json(setTaskModel(svc, ctx.team.id, id, body.model));
   });
 
   app.post('/api/todos/:id/orchestrate', (c) => {

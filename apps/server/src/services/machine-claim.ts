@@ -183,6 +183,7 @@ function claimChiefCandidates(deps: MachineDeps, _machineId: string, teamId: str
         deps.db,
         teamId,
         row.stepRow.scopeProjectId ?? row.threadRow.projectId,
+        row.threadRow.id,
       );
       return agentRow === null
         ? []
@@ -203,7 +204,7 @@ export function serverTurnModel(
   stepRow: typeof step.$inferSelect,
 ): StepRanModel | null {
   if (!coordinatorInServerEnabled() || stepRow.kind !== 'chief') return null;
-  const route = coordinatorRoute(db, teamId, stepScopeProject(db, stepRow));
+  const route = coordinatorRoute(db, teamId, stepScopeProject(db, stepRow), stepRow.buildId);
   const pin = readQuota(db, stepRow.id).fallback?.model ?? null;
   const model = pin ?? route;
   if (

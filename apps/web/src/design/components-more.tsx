@@ -10,6 +10,7 @@ import { LivePulse, LiveRow } from '../components/chat/live-row.js';
 import { TraceGroup, type TraceStep, TraceSteps } from '../components/chat/trace-steps.js';
 import { FORM_CONTROL_CLS } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
+import { EngineLabel, ModelLabel } from '../components/model-identity.js';
 import { ProfileHeader } from '../components/profile-card.js';
 import { QrCode } from '../components/qr-code.js';
 import { RouteUseGlyph } from '../components/route-use-glyph.js';
@@ -136,6 +137,25 @@ export function IdentitySection() {
             <Mark width={16} height={16} className="text-content-secondary" />
           </Cell>
         ))}
+      </Specimen>
+      <Specimen
+        id="model-labels"
+        title="Model and engine labels"
+        note="A model or engine name with its brand mark, as the composer model chip, the usage page and run rows show it"
+      >
+        <Cell label="Model">
+          <ModelLabel
+            modelId="claude-sonnet-5-5"
+            modelName="Claude Sonnet 5.5"
+            runtime="claude-code"
+          />
+        </Cell>
+        <Cell label="Model through a relay">
+          <ModelLabel modelId="glm-5" modelName="GLM-5" provider="relay-a" runtime="pi" />
+        </Cell>
+        <Cell label="Engine">
+          <EngineLabel engine="Claude Code" runtime="claude-code" />
+        </Cell>
       </Specimen>
       <Specimen
         id="route-use-glyphs"

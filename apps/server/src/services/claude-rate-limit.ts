@@ -250,7 +250,7 @@ export function refreshClaudeRateParks(deps: MachineDeps, teamId: string): void 
     )
     .all();
   for (const row of chiefs) {
-    const coordinator = coordinatorProfile(deps.db, teamId, row.projectId);
+    const coordinator = coordinatorProfile(deps.db, teamId, row.projectId, row.step.buildId);
     if (coordinator !== null)
       consider(
         {
@@ -333,7 +333,9 @@ export function recoverClaudeRateLimitFailure(
       .from(chiefThread)
       .where(eq(chiefThread.id, stepRow.buildId))
       .get();
-    agentPick = thread ? coordinatorProfile(deps.db, thread.teamId, thread.projectId) : null;
+    agentPick = thread
+      ? coordinatorProfile(deps.db, thread.teamId, thread.projectId, stepRow.buildId)
+      : null;
   } else {
     const linked = deps.db.select().from(build).where(eq(build.id, stepRow.buildId)).get();
     const todoRow = linked

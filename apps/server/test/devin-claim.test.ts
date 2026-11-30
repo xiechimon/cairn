@@ -218,8 +218,8 @@ describe('claimStep and the Devin subscription', () => {
           difficulty: null,
           titleSource: 'owner',
           titleSourceRef: null,
-          model: { provider: 'devin', modelId: 'swe-2', thinkingLevel: 'high' },
         },
+        routeOverride: { model: { provider: 'devin', modelId: 'swe-2', thinkingLevel: 'high' } },
       })
       .where(eq(todoTable.projectId, projectId))
       .run();

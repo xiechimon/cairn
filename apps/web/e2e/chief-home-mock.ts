@@ -302,6 +302,9 @@ export async function mockLive(
       const archived = new URL(request.url()).searchParams.get('archived') === '1';
       return json(archived ? (state.archivedTodos ?? []) : (state.todos ?? [TASK]));
     }
+    if (/^\/api\/todos\/[^/]+\/model$/.test(p)) {
+      return json({ choice: null, next: null, projectDefault: null, fromNextTurn: false, out: null });
+    }
     if (p === '/api/tasks') return json({ entries: [...(state.tasks ?? []), ...pendingQuestionEntries(state.messages)] });
     if (p === '/api/projects') return json(state.projects ?? [PROJECT]);
     if (p === '/api/teams/t1/machines') return json(state.machines ?? [READY_MACHINE]);

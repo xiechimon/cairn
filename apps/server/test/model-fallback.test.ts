@@ -135,8 +135,8 @@ function pickTaskModel(
         difficulty: 'standard',
         titleSource: 'owner',
         titleSourceRef: null,
-        model,
       },
+      routeOverride: { model },
     })
     .where(eq(todoTable.id, w.todoId))
     .run();
