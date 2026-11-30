@@ -1982,6 +1982,13 @@
       "when": 1796040451995,
       "tag": "0287_step_turn_state",
       "breakpoints": true
+    },
+    {
+      "idx": 288,
+      "version": "6",
+      "when": 1796040459879,
+      "tag": "0288_tool_result",
+      "breakpoints": true
     }
   ]
 }

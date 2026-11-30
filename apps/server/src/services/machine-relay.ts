@@ -15,6 +15,7 @@ import {
   isOwnComputerTool,
   isPhoneTool,
   OWN_COMPUTER_TOOL_NAMES,
+  READ_RESULT_TOOL,
   REQUEST_SECRET_TOOL,
   updateSkillToolParamsSchema,
 } from '@cairn/shared';
@@ -65,6 +66,7 @@ import { createLocalSkill, updateLocalSkill } from './skills.js';
 import { stepNamesTask } from './task-naming.js';
 import { executeThreadScheduleTool, isThreadScheduleTool } from './thread-schedule-tools.js';
 import { updateAutonomousTodo } from './todos.js';
+import { previewToolResult, readToolResult } from './tool-result-preview.js';
 import { askWorkerQuestion, recordThreadReportLine } from './worker-questions.js';
 
 export async function machineAsk(
@@ -328,6 +330,14 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
     },
   },
   {
+    id: 'read-result',
+    matches: (name, stepKind) => stepKind === 'chief' && name === READ_RESULT_TOOL,
+    async execute(call) {
+      resolveChiefRelayTurn(call);
+      return readToolResult(call.context.deps.db, call.context.row.buildId, call.args);
+    },
+  },
+  {
     id: 'secret-request',
     matches: (name, stepKind) => stepKind === 'chief' && name === REQUEST_SECRET_TOOL,
     async execute(call) {
@@ -504,7 +514,7 @@ export async function executeRelayToolCall(
   runnerTokenHash?: string | null,
 ): Promise<string> {
   const row = ownedStepRow(deps, machineId, stepId);
-  return relayToolRegistry.dispatch({
+  const text = await relayToolRegistry.dispatch({
     name,
     args: params,
     stepKind: row.kind,
@@ -518,6 +528,9 @@ export async function executeRelayToolCall(
       runnerTokenHash,
     },
   });
+  return row.kind === 'chief'
+    ? previewToolResult(deps.db, { threadId: row.buildId, stepId, toolName: name }, text)
+    : text;
 }
 
 export function steeredFromAnotherScope(deps: MachineDeps, row: typeof step.$inferSelect): boolean {

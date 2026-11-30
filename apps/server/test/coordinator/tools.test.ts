@@ -7,6 +7,7 @@ import {
   CHIEF_REPLY_TOOLS,
   CHIEF_ROUTER_TOOLS,
   COMPUTER_REMOTE_TOOLS,
+  READ_RESULT_TOOL_DEF,
   REQUEST_SECRET_TOOL_DEF,
   SUGGEST_REPLIES_TOOL_NAME,
 } from '@cairn/shared';
@@ -212,6 +213,7 @@ describe('coordinator tools', () => {
       ...CHIEF_ROUTER_TOOLS,
       ...CHIEF_REPLY_TOOLS,
       REQUEST_SECRET_TOOL_DEF,
+      READ_RESULT_TOOL_DEF,
       ...COMPUTER_REMOTE_TOOLS,
     ];
     const actionNames = ['archive_project', 'unarchive_project', 'delete_project'];

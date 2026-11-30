@@ -21,6 +21,7 @@ const SCHEMA_TABLES = [
   'step_skill_injection',
   'step_subscription',
   'step_turn_state',
+  'tool_result',
   'runner_bootstrap_job',
 ];
 

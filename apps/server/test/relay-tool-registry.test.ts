@@ -75,6 +75,7 @@ describe('relayToolRegistry routes every tool namespace', () => {
       'computer',
       'thread-schedule',
       'connector',
+      'read-result',
       'secret-request',
       'chief',
       'worker-session',
