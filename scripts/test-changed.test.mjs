@@ -208,7 +208,7 @@ test('a removed or deleted export selects the tests that still use it', () => {
   assert.equal(selected.includes('apps/server/test/other.test.ts'), false);
 });
 
-test('a server or daemon source change selects the repo-wide source audits', () => {
+test('a source change selects the audits that walk its whole source tree', () => {
   const audits = [
     'apps/server/test/module-state-scope.test.ts',
     'apps/daemon/test/daemon-dedupe-guards.test.ts',
@@ -217,12 +217,13 @@ test('a server or daemon source change selects the repo-wide source audits', () 
   for (const changed of ['apps/server/src/services/x.ts', 'apps/daemon/src/y.ts'])
     for (const audit of audits)
       assert.equal(selectTests([changed], audits).includes(audit), true, `${changed} -> ${audit}`);
-  assert.equal(
-    selectTests(['apps/web/src/a.tsx'], ['apps/web/test/icon-stroke.test.ts']).includes(
-      'apps/web/test/icon-stroke.test.ts',
-    ),
-    true,
-  );
+  const webAudits = [
+    'apps/web/test/icon-stroke.test.ts',
+    'apps/web/test/message-single-path.test.ts',
+    'apps/daemon/test/step-attribution.test.ts',
+  ];
+  assert.deepEqual(selectTests(['apps/web/src/a.tsx'], webAudits), webAudits.slice(0, 2));
+  assert.deepEqual(selectTests(['apps/daemon/src/y.ts'], webAudits), [webAudits[2]]);
 });
 
 test('stem matching prioritizes exact filename match and caps broad fan-out', () => {
