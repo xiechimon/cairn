@@ -525,7 +525,7 @@ export function evaluateHealth({
       (m) => m.online === true && m.hubConnected === true,
     );
     const hubOk = connectedLocals.length > 0;
-    const offersOwnComputer = localMachines.some(
+    const offersOwnComputer = mergedMachines.some(
       (m) => m.capabilities?.ownComputer === true || m.capabilities?.ownComputerShell === true,
     );
     const ownReady = coord?.ownComputerReady === true;
@@ -539,7 +539,7 @@ export function evaluateHealth({
       id: 'own-computer-ready',
       ok: !offersOwnComputer || ownReady,
       detail: !offersOwnComputer
-        ? 'not offered on headless local runner'
+        ? 'no machine reports the own-computer capability'
         : ownReady
           ? 'ready'
           : (ownReason ?? 'ownComputerReady=false'),

@@ -454,6 +454,52 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
     deployAlignment: { ok: true, checks: [], errors: [] },
   });
   assert.equal(headlessOnline.ok, true);
+
+  const enrolledRemoteMac = evaluateHealth({
+    target: 'prod',
+    userMe: { status: 200, data: { id: 'u1', displayName: 'Owner' } },
+    teams: { status: 200, data: [{ id: 'team-1' }] },
+    diagnostics: {
+      status: 200,
+      data: {
+        coordinator: {
+          ...baseDiag.data.coordinator,
+          ownComputerReady: true,
+          ownComputerReason: null,
+        },
+        machines: [
+          {
+            id: 'mac-headless',
+            name: 'Ians-Mac-mini.local',
+            kind: 'local',
+            online: true,
+            hubConnected: true,
+            latestCliVersion: '0.2.3',
+            capabilities: { ownComputer: false, ownComputerShell: false },
+          },
+          {
+            id: 'mac-laptop',
+            name: 'xmonsMac.local',
+            kind: 'remote',
+            online: true,
+            hubConnected: true,
+            latestCliVersion: '0.2.3',
+            capabilities: { ownComputer: true, ownComputerShell: true },
+          },
+        ],
+      },
+    },
+    machines: [
+      { id: 'mac-headless', name: 'Ians-Mac-mini.local', kind: 'local', online: true },
+      { id: 'mac-laptop', name: 'xmonsMac.local', kind: 'remote', online: true },
+    ],
+    deployAlignment: { ok: true, checks: [], errors: [] },
+  });
+  assert.equal(enrolledRemoteMac.ok, true);
+  assert.equal(
+    enrolledRemoteMac.checks.find((c) => c.id === 'own-computer-ready')?.detail,
+    'ready',
+  );
   assert.equal(parseAccessTokenContent('# comment\nCAIRN_TOKEN="abc123def"\n'), 'abc123def');
   assert.equal(parseAccessTokenContent('baretokenvalue\n'), 'baretokenvalue');
 });
