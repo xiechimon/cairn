@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { acquireSlot } from '../heavy-slots.mjs';
 import { MAX_CONCURRENT_PREFLIGHT_RUNS } from './ci-capacity-gate.mjs';
+import { repairMigrations } from './migration-repair.mjs';
 import { applyMechanicalFixes, HOST_UNREACHABLE, refreshMain } from './preflight-fast-gate.mjs';
 import { localLane, parsePreflightArgs, stampUnownedCommits } from './push-queue.mjs';
 import { ENQUEUE_PREFIX, TRY_PREFIX } from './speculative-queue.mjs';
@@ -446,6 +447,13 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
         '[preflight] could not fetch origin/main, so the gate cannot compare this HEAD with the current main; nothing was judged or pushed. Run preflight again unchanged once GitHub answers.',
       );
       process.exit(HOST_UNREACHABLE);
+    }
+    const migrations = repairMigrations({ cwd: root });
+    if (migrations.conflicts) {
+      console.error(
+        `[preflight] origin/main already uses this branch's migration number, and rebasing to renumber it stopped at: ${migrations.conflicts.join(', ')}. Rebase onto origin/main, resolve those files, and run preflight again; the migration renumbers itself. Nothing was judged or pushed.`,
+      );
+      process.exit(1);
     }
     applyMechanicalFixes({ cwd: root });
   }

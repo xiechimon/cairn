@@ -16,10 +16,17 @@ A lane verifies on GitHub before it enters the landing queue:
   host name). `node scripts/ops/preflight.mjs` first fetches `origin/main`, so
   every base-relative check (migration numbering, revert guard, secret scan)
   compares the head with the main that exists now; when the fetch fails it
-  judges nothing and exits `255`. On a clean tree it then runs
-  `biome format --write` over the branch's changed files and restores the
-  migration journal's final newline, folding any change into `HEAD`, so a
-  formatting slip never costs a round. It then stamps any unowned commits in
+  judges nothing and exits `255`. When a migration the branch adds uses a
+  number or `when` that `origin/main` has since reached, it rebases onto
+  `origin/main` (taking main's side of any conflict under
+  `apps/server/drizzle/`), restores main's migration files, regenerates one
+  migration with `drizzle-kit generate` under the next number, writes the
+  branch's own SQL into it and commits that, so a migration collision never
+  costs a round; a conflict outside the migrations aborts the rebase and stops
+  before judging. On a clean tree it then runs `biome check --write` with the
+  linter off (formatting and import sorting) over the branch's changed files
+  and restores the migration journal's final newline, folding any change into
+  `HEAD`, so a formatting or import-order slip never costs a round. It then stamps any unowned commits in
   `origin/main..HEAD` with `Lane: <lane>` first, then pushes that `HEAD` SHA
   there with `--force-with-lease` and, with `--wait`, follows the `ci` run to a
   conclusion. It pushes the SHA it handed to the fast gate and no tags, and its
