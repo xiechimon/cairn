@@ -53,10 +53,11 @@ describe('computer protocol (D75)', () => {
     for (const tool of COMPUTER_REPLAY_SAFE_TOOLS) {
       expect(COMPUTER_TOOLS).toContain(tool);
       expect(tool).toMatch(
-        /^(list_files|read_file|stage_attachment|.*observe|browser_snapshot|desktop_snapshot)$/,
+        /^(list_files|read_file|read|stage_attachment|.*observe|browser_snapshot|desktop_snapshot)$/,
       );
     }
     expect(COMPUTER_REPLAY_SAFE_TOOLS.has('shell')).toBe(false);
+    expect(COMPUTER_REPLAY_SAFE_TOOLS.has('bash')).toBe(false);
     expect(COMPUTER_REPLAY_SAFE_TOOLS.has('user_computer_act')).toBe(false);
   });
 });

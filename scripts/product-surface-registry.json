@@ -19,6 +19,11 @@
     },
     {
       "type": "runner-device-field",
+      "key": "machine.capabilities.coordinatorWorkspace",
+      "userScenario": "Nothing to set: a Runner reports that it can run the Coordinator's commands and file edits, so asking the Coordinator on any model to run a command or change a file in a channel's project happens on that computer, in the project's folder."
+    },
+    {
+      "type": "runner-device-field",
       "key": "machine.capabilities.githubPush",
       "userScenario": "Nothing to set: each Runner reports whether its GitHub sign-in can push to the team's GitHub repositories, so a task waits with a clear login hint instead of failing after an hour of work."
     },

@@ -73,6 +73,7 @@ import {
 } from './claude-code-auth.js';
 import { type ClaudeBinInfo, probeClaudeBin } from './claude-code-bin.js';
 import { readClaudeCodeReport } from './claude-code-models.js';
+import { createCoordinatorWorkspaceRunner } from './computer/coordinator-workspace.js';
 import type { ComputerDesktops } from './computer/desktops.js';
 import { createComputerDispatcher } from './computer/dispatch.js';
 import { HostComputerProvider } from './computer/host.js';
@@ -829,6 +830,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         : {}),
       mcpConnectors: true,
       claimGeneration: true,
+      coordinatorWorkspace: true,
       ...(workspaceFiles.supported() && client.replyWorkspaceFile !== undefined
         ? { workspaceFileRead: true as const }
         : {}),
@@ -1757,6 +1759,15 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     phones,
     cairnOrigins,
     stepTreeMarkers,
+    coordinatorWorkspace: createCoordinatorWorkspaceRunner({
+      workspace,
+      workspacesRoot: config.workspacesDir,
+      machineName: config.name,
+      onRepoFallback: (reason) =>
+        logger.workspace(
+          `project checkout unavailable for a Coordinator command (${reason}); using the thread's own folder`,
+        ),
+    }),
   });
   cancelComputerStep = (stepId) => computerDispatcher.cancelStep(stepId);
   const imsgBridge = createImsgBridge({ api: client, logger, home: config.home });

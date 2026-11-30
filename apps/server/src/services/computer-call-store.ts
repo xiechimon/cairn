@@ -30,7 +30,11 @@ export const COMPUTER_NOT_CONNECTED = 'the computer is not connected';
 export const COMPUTER_INTERRUPTED = 'interrupted, may have partially run; it was not retried';
 export const COMPUTER_CANCELLED = 'cancelled because the Coordinator turn was stopped';
 
-export const SHELL_TOOLS: ReadonlySet<ComputerTool> = new Set(['shell', 'user_computer_shell']);
+export const SHELL_TOOLS: ReadonlySet<ComputerTool> = new Set([
+  'shell',
+  'user_computer_shell',
+  'bash',
+]);
 const SCREEN_TOOLS: ReadonlySet<ComputerTool> = new Set([
   'computer_observe',
   'computer_act',

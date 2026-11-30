@@ -40,6 +40,7 @@ import {
   recordReusedInstructions,
 } from '../services/coordinator-steps.js';
 import { captureCoordinatorClaim } from '../services/coordinator-turn-capture.js';
+import { coordinatorWorkspaceOffered } from '../services/coordinator-workspace.js';
 import { readDeployLease } from '../services/deploy-lease.js';
 import { serverTurnModel } from '../services/machine-claim.js';
 import {
@@ -338,6 +339,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       ownComputer: (threadId) => ownComputerOffered(db, threadId),
       ownComputerWorkspace: (threadId) =>
         ownComputerWorkspaceOffered({ db, machineHub: machine.machineHub }, threadId),
+      workspaceTools: (threadId) => coordinatorWorkspaceOffered(db, threadId),
       browserOffer: (threadId) => {
         const threadRow = db
           .select({ teamId: chiefThread.teamId, userId: chiefThread.userId })

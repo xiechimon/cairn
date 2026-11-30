@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   COMPUTER_DESKTOP_TOOLS,
+  COORDINATOR_WORKSPACE_TOOLS,
   coordinatorToolSourceId,
   type MachineAskBody,
   OWN_COMPUTER_TOOLS,
@@ -63,7 +64,9 @@ function imageReadMarker(fileName: string | undefined, read: AttachmentImageText
 }
 
 const RELAY_COMPUTER_TOOL_NAMES: ReadonlySet<string> = new Set(
-  [...COMPUTER_DESKTOP_TOOLS, ...OWN_COMPUTER_TOOLS].map((def) => def.name),
+  [...COMPUTER_DESKTOP_TOOLS, ...OWN_COMPUTER_TOOLS, ...COORDINATOR_WORKSPACE_TOOLS].map(
+    (def) => def.name,
+  ),
 );
 
 export const SCREENSHOT_UNAVAILABLE =
@@ -535,6 +538,7 @@ export function coordinatorToolsExtension(
     takeover?: boolean;
     stealth?: boolean;
     phoneComputer?: readonly string[];
+    workspaceTools?: boolean;
     connectorTools?: RemoteToolDef[];
     remoteTools?: readonly RemoteToolDef[];
     loaded?: ReadonlySet<string>;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { epochMs, recordId } from '../records/common.js';
+import { coordinatorWorkspaceSchema } from './coordinator-workspace.js';
 import { workspaceFileInstanceSchema } from './workspace-file.js';
 
 export const COMPUTER_TOOLS = [
@@ -26,6 +27,10 @@ export const COMPUTER_TOOLS = [
   'phone_observe',
   'phone_act',
   'phone_manage',
+  'bash',
+  'read',
+  'edit',
+  'write',
 ] as const;
 export const computerToolSchema = z.enum(COMPUTER_TOOLS);
 export type ComputerTool = z.infer<typeof computerToolSchema>;
@@ -39,6 +44,7 @@ export const COMPUTER_REPLAY_SAFE_TOOLS: ReadonlySet<ComputerTool> = new Set([
   'browser_snapshot',
   'user_computer_observe',
   'phone_observe',
+  'read',
 ]);
 
 export const STAGED_UPLOADS_DIR_NAME = 'cairn-uploads';
@@ -94,6 +100,7 @@ export const computerCallSchema = z.object({
   ownerChrome: z.literal('browsermcp').optional(),
   computerGrant: z.enum(['browser', 'desktop']).optional(),
   hostShellEscalation: z.literal('approved').optional(),
+  coordinatorWorkspace: coordinatorWorkspaceSchema.optional(),
   phone: z
     .strictObject({
       phoneId: recordId,

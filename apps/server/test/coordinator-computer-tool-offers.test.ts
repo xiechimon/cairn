@@ -15,6 +15,7 @@ const computerNames = (
     desktopTools,
     ownComputer,
     phoneComputer,
+    workspaceTools: desktopTools,
     browser: desktopTools,
     takeover: desktopTools,
   })

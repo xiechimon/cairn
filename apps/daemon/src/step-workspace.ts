@@ -20,9 +20,14 @@ import { localRepoUnreachableMessage, repoLabel } from './workspace.js';
 
 export type StepRepo = NonNullable<NonNullable<ClaimedStep['project']>['repo']>;
 
+export type StepWorkspaceClaim = Pick<ClaimedStep, 'conversationId'> & {
+  project?: Pick<NonNullable<ClaimedStep['project']>, 'id'>;
+  step?: unknown;
+};
+
 export interface StepWorkspaceInput {
   workspace: WorktreeOps;
-  claimed: ClaimedStep;
+  claimed: StepWorkspaceClaim;
   repo: StepRepo;
   workspacesRoot: string;
   credentials: BoundGitCredentials | null;
@@ -172,7 +177,7 @@ export async function prepareVerifyClone(input: VerifyCloneInput): Promise<Verif
 
 export interface StepWorkspaceSetupInput {
   workspace: WorktreeOps | undefined;
-  claimed: ClaimedStep;
+  claimed: StepWorkspaceClaim;
   repo: StepRepo | null;
   workspacesRoot: string;
   credentials: BoundGitCredentials | null;

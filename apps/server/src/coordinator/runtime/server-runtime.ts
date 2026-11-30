@@ -70,6 +70,7 @@ export interface ServerRuntimeConfig {
   connectorTools?(threadId: string): RemoteToolDef[];
   ownComputer?(threadId: string): boolean;
   ownComputerWorkspace?(threadId: string): boolean;
+  workspaceTools?(threadId: string): boolean;
   browserOffer?(threadId: string): BrowserOffer | undefined;
   phoneComputer?(threadId: string): readonly string[];
   providersFor?(threadId: string): readonly ProviderBinding[];
@@ -175,6 +176,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
           : { loaded: CORE_COORDINATOR_TOOLS }),
         ownComputer: config.ownComputer?.(threadId) === true,
         ownComputerWorkspace: config.ownComputerWorkspace?.(threadId) === true,
+        workspaceTools: config.workspaceTools?.(threadId) === true,
         ...config.browserOffer?.(threadId),
         phoneComputer: config.phoneComputer?.(threadId) ?? [],
         shuttingDown: () => shuttingDown,

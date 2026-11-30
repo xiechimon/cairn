@@ -11,6 +11,7 @@ import {
   createSkillBodySchema,
   derivePlaceholderTitle,
   isComputerBrowserTool,
+  isCoordinatorWorkspaceTool,
   isOwnComputerTool,
   isPhoneTool,
   OWN_COMPUTER_TOOL_NAMES,
@@ -129,6 +130,7 @@ export function isCoordinatorComputerTool(name: string): boolean {
     isComputerBrowserTool(name) ||
     isOwnComputerTool(name) ||
     isPhoneTool(name) ||
+    isCoordinatorWorkspaceTool(name) ||
     name === 'attach_file' ||
     name === 'request_takeover' ||
     name === 'computer_observe' ||

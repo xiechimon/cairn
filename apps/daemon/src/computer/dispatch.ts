@@ -4,6 +4,7 @@ import {
   COMPUTER_REPLAY_SAFE_TOOLS,
   type ComputerCall,
   type ComputerTool,
+  isCoordinatorWorkspaceTool,
   isPhoneTool,
   OWN_COMPUTER_TOOL_NAMES,
   OWNER_CHROME_UNAVAILABLE_PREFIX,
@@ -24,6 +25,7 @@ import {
   closeScopeTab,
   runBrowserTool,
 } from './browser.js';
+import type { CoordinatorWorkspaceRunner } from './coordinator-workspace.js';
 import { DesktopAccessibility } from './desktop-accessibility.js';
 import { DesktopScreen } from './desktop-screen.js';
 import { FramePoster } from './frame-poster.js';
@@ -149,6 +151,7 @@ export interface ComputerDispatcherOptions {
   cairnOrigins: readonly string[];
   phones?: Phones;
   stepTreeMarkers?: ReadonlyMap<string, string>;
+  coordinatorWorkspace?: CoordinatorWorkspaceRunner;
 }
 
 export interface ComputerDispatcher {
@@ -493,6 +496,14 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     );
   }
 
+  function boundWorkspaceText(text: string): string {
+    if (text.length <= COMPUTER_FRAME_TEXT_MAX_CHARS) return text;
+    return (
+      text.slice(0, COMPUTER_FRAME_TEXT_MAX_CHARS - FILE_TRUNCATED_MARKER.length) +
+      FILE_TRUNCATED_MARKER
+    );
+  }
+
   function boundBrowserError(message: string): string {
     if (message.length <= COMPUTER_FRAME_ERROR_MAX_CHARS) return message;
     return (
@@ -780,7 +791,40 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     }
   }
 
+  async function handleCoordinatorWorkspace(
+    call: ComputerCall,
+    controller: AbortController,
+  ): Promise<void> {
+    const runner = options.coordinatorWorkspace;
+    if (runner === undefined || !isCoordinatorWorkspaceTool(call.tool)) {
+      await refuse(call, NO_COMPUTER_PROVIDER_MESSAGE);
+      return;
+    }
+    if (call.deadlineAt - now() <= FINAL_FRAME_MARGIN_MS) {
+      await refuse(call, 'Too little time was left before the call deadline, so nothing ran');
+      return;
+    }
+    const tool = call.tool;
+    const poster = posterFor(call, controller);
+    let outcome: Awaited<ReturnType<CoordinatorWorkspaceRunner>>;
+    try {
+      outcome = await runner({ ...call, tool }, controller.signal);
+    } catch (error) {
+      await poster.finish({
+        kind: 'error',
+        message: boundBrowserError(error instanceof Error ? error.message : String(error)),
+        delivery: 'not_delivered',
+      });
+      return;
+    }
+    await poster.finish({ kind: 'done', text: boundWorkspaceText(outcome.text) });
+  }
+
   async function handle(call: ComputerCall, controller: AbortController): Promise<void> {
+    if (isCoordinatorWorkspaceTool(call.tool)) {
+      await handleCoordinatorWorkspace(call, controller);
+      return;
+    }
     if (call.tool === 'stage_attachment') {
       await handleStageAttachment(call, controller);
       return;

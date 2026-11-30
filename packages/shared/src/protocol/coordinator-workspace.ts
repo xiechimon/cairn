@@ -1,0 +1,93 @@
+import { z } from 'zod';
+import { PROJECT_REPO_KINDS } from '../records/project.js';
+import type { RemoteToolDef } from './chief-tools.js';
+import { toolObjectSchema as obj, toolStringSchema as str } from './tool-parameters.js';
+
+export const COORDINATOR_WORKSPACE_TOOL_NAMES = ['bash', 'read', 'edit', 'write'] as const;
+export type CoordinatorWorkspaceTool = (typeof COORDINATOR_WORKSPACE_TOOL_NAMES)[number];
+
+export function isCoordinatorWorkspaceTool(tool: string): tool is CoordinatorWorkspaceTool {
+  return (COORDINATOR_WORKSPACE_TOOL_NAMES as readonly string[]).includes(tool);
+}
+
+export const coordinatorWorkspaceSchema = z.strictObject({
+  conversationId: z.string().min(1).max(256),
+  project: z
+    .strictObject({
+      id: z.string().min(1).max(256),
+      repo: z
+        .strictObject({
+          kind: z.enum(PROJECT_REPO_KINDS),
+          cloneUrl: z.string().max(4096),
+          baseBranch: z.string().max(256).nullable().optional(),
+        })
+        .nullable(),
+    })
+    .optional(),
+});
+export type CoordinatorWorkspace = z.infer<typeof coordinatorWorkspaceSchema>;
+
+const WHERE =
+  "Runs in this conversation's working folder on the team's computer: the channel project's checkout when the channel has a project, otherwise the conversation's own folder. Relative paths start there.";
+
+export const COORDINATOR_WORKSPACE_TOOLS: readonly RemoteToolDef[] = [
+  {
+    name: 'bash',
+    description: `Run one bash command line and return its output and exit code. ${WHERE}`,
+    parameters: obj(
+      {
+        command: str('The command line to run with bash.'),
+        timeoutMs: {
+          type: 'integer',
+          description: 'Optional timeout in milliseconds; defaults to five minutes.',
+        },
+      },
+      ['command'],
+    ),
+  },
+  {
+    name: 'read',
+    description: `Read a text file, with line numbers. ${WHERE}`,
+    parameters: obj(
+      {
+        path: str('File path, relative to the working folder or absolute.'),
+        offset: { type: 'integer', description: 'Optional first line to read, starting at 1.' },
+        limit: { type: 'integer', description: 'Optional number of lines to read.' },
+      },
+      ['path'],
+    ),
+    replaySafe: true,
+  },
+  {
+    name: 'edit',
+    description: `Replace exact text in a file. Each oldText must occur exactly once in the file. ${WHERE}`,
+    parameters: obj(
+      {
+        path: str('File path, relative to the working folder or absolute.'),
+        edits: {
+          type: 'array',
+          description: 'Replacements applied in order.',
+          items: obj(
+            {
+              oldText: str('Exact text to replace, unique in the file.'),
+              newText: str('Replacement text.'),
+            },
+            ['oldText', 'newText'],
+          ),
+        },
+      },
+      ['path', 'edits'],
+    ),
+  },
+  {
+    name: 'write',
+    description: `Create or overwrite a file with the given content, creating parent folders. ${WHERE}`,
+    parameters: obj(
+      {
+        path: str('File path, relative to the working folder or absolute.'),
+        content: str('The full file content.'),
+      },
+      ['path', 'content'],
+    ),
+  },
+];

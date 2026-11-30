@@ -14,8 +14,10 @@ import {
   type ComputerFrame,
   type ComputerRelayResult,
   type ComputerTool,
+  type CoordinatorWorkspace,
   findBracketLinks,
   isComputerBrowserTool,
+  isCoordinatorWorkspaceTool,
   isOwnComputerTool,
   isPhoneTool,
   type MachineComputerFramesResponse,
@@ -122,6 +124,10 @@ import {
   teamMachines,
 } from './coordinator-browser.js';
 import { wakeCoordinator } from './coordinator-context.js';
+import {
+  type CoordinatorWorkspaceTarget,
+  coordinatorWorkspaceTarget,
+} from './coordinator-workspace.js';
 import type { TeamStreamHub } from './events.js';
 import {
   HOST_SHELL_ESCALATION_ACTION,
@@ -1462,7 +1468,16 @@ export async function forwardComputerCall(
   }
   let own: { machineId: string } | null = null;
   let phoneTarget: Extract<PhoneComputerTarget, { kind: 'ready' }> | null = null;
+  let workspaceTarget: Extract<CoordinatorWorkspaceTarget, { kind: 'ready' }> | null = null;
   let escalatedTurn = false;
+  if (isCoordinatorWorkspaceTool(tool)) {
+    if (machineId !== null || stepRow.kind !== 'chief') {
+      throw new HttpError(400, `${tool} runs only for the Coordinator inside the server`);
+    }
+    const target = coordinatorWorkspaceTarget(deps, stepRow, thread.teamId);
+    if (target.kind === 'refused') return { text: target.text };
+    workspaceTarget = target;
+  }
   if (isOwnComputerTool(tool) || tool === 'attach_file' || isPhoneTool(tool)) {
     const chiefRow =
       stepRow.kind === 'chief'
@@ -1711,6 +1726,13 @@ export async function forwardComputerCall(
     detachSignal: opts.detachSignal,
   };
   const onTarget = () => {
+    if (workspaceTarget !== null)
+      return dispatchComputerCall(deps, request, {
+        machineId: workspaceTarget.machineId,
+        computerId: null,
+        hostTool: true,
+        coordinatorWorkspace: workspaceTarget.workspace,
+      }).then((sent) => sent.result);
     if (phoneTarget !== null)
       return dispatchComputerCall(deps, request, {
         machineId: phoneTarget.machineId,
@@ -1829,6 +1851,7 @@ interface DispatchRoute {
   hostShellEscalation?: 'approved';
   ownerChrome?: true;
   browserRows?: BrowserSecretRow[];
+  coordinatorWorkspace?: CoordinatorWorkspace;
 }
 
 const ownerChromeChains = new Map<
@@ -2208,6 +2231,9 @@ async function dispatchComputerCall(
     ...(target.ownerChrome === true ? { ownerChrome: 'browsermcp' as const } : {}),
     ...(target.hostShellEscalation === 'approved'
       ? { hostShellEscalation: 'approved' as const }
+      : {}),
+    ...(target.coordinatorWorkspace !== undefined
+      ? { coordinatorWorkspace: target.coordinatorWorkspace }
       : {}),
     ...(target.hostTool !== true && target.phone === undefined
       ? { computerGrant: browserTool ? ('browser' as const) : ('desktop' as const) }

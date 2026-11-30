@@ -4,6 +4,7 @@ import {
   CHIEF_ROUTER_TOOLS,
   COMPUTER_DESKTOP_TOOLS,
   COORDINATOR_ATTACH_FILE_TOOL,
+  COORDINATOR_WORKSPACE_TOOLS,
   type ComputerTool,
   computerRemoteTools,
   isComputerBrowserTool,
@@ -40,6 +41,7 @@ export type CoordinatorComputerToolOffer =
   | { offered: 'when_machine_reports_computer' }
   | { offered: 'when_owner_thread_and_team_has_mac' }
   | { offered: 'when_owner_thread_and_consented_phone' }
+  | { offered: 'when_in_server_and_team_computer_runs_workspace' }
   | { withheld: string };
 
 export const COORDINATOR_COMPUTER_TOOL_OFFERS: Record<ComputerTool, CoordinatorComputerToolOffer> =
@@ -73,6 +75,10 @@ export const COORDINATOR_COMPUTER_TOOL_OFFERS: Record<ComputerTool, CoordinatorC
     phone_manage: {
       withheld: 'only the owner pairs or forgets a phone from the Computers panel',
     },
+    bash: { offered: 'when_in_server_and_team_computer_runs_workspace' },
+    read: { offered: 'when_in_server_and_team_computer_runs_workspace' },
+    edit: { offered: 'when_in_server_and_team_computer_runs_workspace' },
+    write: { offered: 'when_in_server_and_team_computer_runs_workspace' },
   };
 
 export function phoneToolDefs(names: readonly string[]): RemoteToolDef[] {
@@ -121,6 +127,7 @@ export function coordinatorToolDefs(
     takeover?: boolean;
     stealth?: boolean;
     phoneComputer?: readonly string[];
+    workspaceTools?: boolean;
     includeSubagent?: boolean;
   } = {},
 ): RemoteToolDef[] {
@@ -150,6 +157,7 @@ export function coordinatorToolDefs(
     ...(options.phoneComputer !== undefined && options.phoneComputer.length > 0
       ? phoneToolDefs(options.phoneComputer)
       : []),
+    ...(options.workspaceTools === true ? COORDINATOR_WORKSPACE_TOOLS : []),
     ...actionToolDefs(),
     ...(options.includeSubagent === false ? [] : [SUBAGENT_TOOL_DEF]),
   ];

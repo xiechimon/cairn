@@ -3586,6 +3586,75 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
               ],
               "type": "string",
             },
+            "coordinatorWorkspace": {
+              "additionalProperties": false,
+              "properties": {
+                "conversationId": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "project": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "repo": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "baseBranch": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 256,
+                                  "type": "string",
+                                },
+                                {
+                                  "type": "null",
+                                },
+                              ],
+                            },
+                            "cloneUrl": {
+                              "maxLength": 4096,
+                              "type": "string",
+                            },
+                            "kind": {
+                              "enum": [
+                                "hosted",
+                                "github",
+                                "local",
+                              ],
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "kind",
+                            "cloneUrl",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                  },
+                  "required": [
+                    "id",
+                    "repo",
+                  ],
+                  "type": "object",
+                },
+              },
+              "required": [
+                "conversationId",
+              ],
+              "type": "object",
+            },
             "deadlineAt": {
               "maximum": 9007199254740991,
               "minimum": -9007199254740991,
@@ -3660,6 +3729,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                 "phone_observe",
                 "phone_act",
                 "phone_manage",
+                "bash",
+                "read",
+                "edit",
+                "write",
               ],
               "type": "string",
             },
@@ -13884,6 +13957,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                 "revision",
               ],
               "type": "object",
+            },
+            "coordinatorWorkspace": {
+              "const": true,
+              "type": "boolean",
             },
             "devin": {
               "additionalProperties": false,
