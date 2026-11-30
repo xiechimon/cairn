@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { acquireSlot } from '../heavy-slots.mjs';
 import { MAX_CONCURRENT_PREFLIGHT_RUNS } from './ci-capacity-gate.mjs';
-import { HOST_UNREACHABLE } from './preflight-fast-gate.mjs';
+import { applyMechanicalFixes, HOST_UNREACHABLE } from './preflight-fast-gate.mjs';
 import { localLane, parsePreflightArgs, stampUnownedCommits } from './push-queue.mjs';
 import { ENQUEUE_PREFIX, TRY_PREFIX } from './speculative-queue.mjs';
 
@@ -450,6 +450,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const taskBranch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
   const lane = localLane(root);
   const ref = `preflight/${lane}`;
+  if (!stampOnly) applyMechanicalFixes({ cwd: root });
   const stamped = stampUnownedCommits({ lane, prefix: '[preflight]' });
   if (!stamped.ok) {
     console.error(

@@ -13,7 +13,10 @@ A lane verifies on GitHub before it enters the landing queue:
   (`<lane>` = `localLane(worktreeRoot)`, the same name stamped into `Lane:`
   trailers: a random per-machine id kept in
   `~/.config/cairn-dev/lane-machine-id`, then the worktree name; it carries no
-  host name). `node scripts/ops/preflight.mjs` stamps any unowned commits in
+  host name). On a clean tree, `node scripts/ops/preflight.mjs` first runs
+  `biome format --write` over the branch's changed files and restores the
+  migration journal's final newline, folding any change into `HEAD`, so a
+  formatting slip never costs a round. It then stamps any unowned commits in
   `origin/main..HEAD` with `Lane: <lane>` first, then pushes that `HEAD` SHA
   there with `--force-with-lease` and, with `--wait`, follows the `ci` run to a
   conclusion. It pushes the SHA it handed to the fast gate and no tags, and its

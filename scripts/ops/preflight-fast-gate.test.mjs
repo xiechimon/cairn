@@ -715,3 +715,47 @@ test('parseFastGateArgs and fastGatePlan partition failed vitest, node:test, and
     releaseTestTempDir(root);
   }
 });
+
+test('preflight folds formatter and journal-newline fixes into HEAD, and never touches a dirty tree', () => {
+  const root = makeTestTempDir('preflight-autofix-');
+  const gitIn = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  try {
+    gitIn('init', '--quiet');
+    gitIn('config', 'user.email', 'lane@example.invalid');
+    gitIn('config', 'user.name', 'lane');
+    const journal = 'apps/server/drizzle/meta/_journal.json';
+    mkdirSync(join(root, 'apps/server/drizzle/meta'), { recursive: true });
+    writeFileSync(join(root, 'a.ts'), 'const a  =  1\n');
+    writeFileSync(join(root, journal), '{"entries":[]}');
+    gitIn('add', '.');
+    gitIn('commit', '--quiet', '-m', 'feat(x): a change');
+    const format = (cwd, paths) => {
+      for (const path of paths.filter((p) => p.endsWith('.ts')))
+        writeFileSync(join(cwd, path), 'const a = 1;\n');
+    };
+    const fixed = fastGate.applyMechanicalFixes({
+      cwd: root,
+      paths: ['a.ts', journal, 'deleted.ts'],
+      format,
+      log: () => {},
+    });
+    assert.deepEqual(fixed.sort(), ['a.ts', journal].sort());
+    assert.equal(gitIn('status', '--porcelain'), '');
+    assert.equal(gitIn('rev-list', '--count', 'HEAD'), '1');
+    assert.equal(gitIn('log', '-1', '--format=%s'), 'feat(x): a change');
+    assert.equal(gitIn('show', 'HEAD:a.ts'), 'const a = 1;');
+    assert.equal(readFileSync(join(root, journal), 'utf8'), '{"entries":[]}\n');
+
+    writeFileSync(join(root, 'a.ts'), 'const a  =  2\n');
+    const untouched = fastGate.applyMechanicalFixes({
+      cwd: root,
+      paths: ['a.ts'],
+      format,
+      log: () => {},
+    });
+    assert.deepEqual(untouched, []);
+    assert.equal(readFileSync(join(root, 'a.ts'), 'utf8'), 'const a  =  2\n');
+  } finally {
+    releaseTestTempDir(root);
+  }
+});

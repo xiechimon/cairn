@@ -601,6 +601,46 @@ export function committedPaths(cwd) {
     .filter(Boolean);
 }
 
+const JOURNAL_PATH = 'apps/server/drizzle/meta/_journal.json';
+
+function biomeFormat(cwd, paths) {
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'biome',
+      'format',
+      '--write',
+      '--no-errors-on-unmatched',
+      '--files-ignore-unknown=true',
+      ...paths,
+    ],
+    { cwd, stdio: ['ignore', 'ignore', 'inherit'] },
+  );
+}
+
+export function applyMechanicalFixes({
+  cwd,
+  paths = committedPaths(cwd),
+  format = biomeFormat,
+  log = console.log,
+}) {
+  if (exactTreeError(cwd) !== null) return [];
+  const present = paths.filter((path) => existsSync(resolve(cwd, path)));
+  if (present.length > 0) format(cwd, present);
+  const journal = resolve(cwd, JOURNAL_PATH);
+  if (present.includes(JOURNAL_PATH) && !readFileSync(journal, 'utf8').endsWith('\n'))
+    writeFileSync(journal, `${readFileSync(journal, 'utf8')}\n`);
+  const fixed = git(['diff', '--name-only'], cwd).split('\n').filter(Boolean);
+  if (fixed.length === 0) return [];
+  execFileSync('git', ['add', '--', ...fixed], { cwd });
+  execFileSync('git', ['commit', '--quiet', '--amend', '--no-edit'], { cwd });
+  log(
+    `[preflight-fast-gate] formatted ${fixed.length} file(s) and folded them into HEAD: ${fixed.join(', ')}`,
+  );
+  return fixed;
+}
+
 export function exactTreeError(cwd) {
   const status = git(['status', '--porcelain'], cwd);
   if (status === '') return null;
