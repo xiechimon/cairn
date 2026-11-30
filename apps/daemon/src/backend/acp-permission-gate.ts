@@ -202,7 +202,7 @@ export function decideAcpPermission(input: {
     }
     const why =
       policy === 'relay-only'
-        ? 'this turn runs on Cairn relay tools only, built-in tools are off'
+        ? 'this turn runs on Cairn relay tools only, built-in tools are off; move shell or long-running work to a task with create_todo'
         : 'this is a read-only turn, only read-type built-ins and relay tools are allowed';
     return { allow: false, reason: `Cairn permission gate rejected ${label}: ${why}` };
   }

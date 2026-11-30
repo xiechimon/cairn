@@ -110,6 +110,22 @@ describe('ACP permission gate rejects provider schedulers', () => {
 });
 
 describe('ACP permission gate on locked turns', () => {
+  test('a relay-only shell rejection points the agent at create_todo', () => {
+    const decision = decideAcpPermission({
+      policy: 'relay-only',
+      toolCall: {
+        toolCallId: 'x-shell',
+        title: 'Bash',
+        kind: 'execute',
+        rawInput: { command: 'for i in $(seq 1 300); do echo "$i"; sleep 1; done' },
+      },
+      hostToolNames: [],
+      normal: { mode: 'deny' },
+    });
+    expect(decision.allow).toBe(false);
+    expect(decision.reason).toContain('create_todo');
+  });
+
   test.each(['antigravity', 'devin', 'claude-code', 'gemini'] as const)(
     '%s: a mail turn that injects a command gets no execution and keeps its relay tool',
     async (harness) => {
