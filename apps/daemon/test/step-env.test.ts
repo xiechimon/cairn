@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   lstatSync,
@@ -37,6 +38,71 @@ function input(patch: Partial<StepEnvInput> = {}): StepEnvInput {
 describe('assembleStepEnv', () => {
   test('is empty when the step has nothing to pass', () => {
     expect(assembleStepEnv(input()).env).toEqual({});
+  });
+
+  test('the bundled Node runtime joins the step PATH after the machine toolchain', () => {
+    const home = realpathSync(testTempDir('bundled-node-'));
+    mkdirSync(join(home, 'runtime', 'current', 'bin'), { recursive: true });
+    writeFileSync(join(home, 'runtime', 'current', 'bin', 'node'), '#!/bin/sh\n', { mode: 0o755 });
+    const { env } = assembleStepEnv(
+      input({
+        inherited: { PATH: '/usr/local/bin:/usr/bin:/bin' },
+        agentConfig: { cairnHome: home },
+      }),
+    );
+    expect(env.PATH?.split(':')).toEqual([
+      '/usr/local/bin',
+      '/usr/bin',
+      '/bin',
+      join(home, 'runtime', 'current', 'bin'),
+    ]);
+  });
+
+  test('no PATH is invented when the machine has no bundled runtime', () => {
+    const home = realpathSync(testTempDir('bundled-node-absent-'));
+    const { env } = assembleStepEnv(
+      input({ inherited: { PATH: '/usr/bin:/bin' }, agentConfig: { cairnHome: home } }),
+    );
+    expect(env.PATH).toBe('/usr/bin:/bin');
+  });
+
+  test('a login shell in the isolated home still finds the bundled runtime', () => {
+    const root = realpathSync(testTempDir('runtime-login-'));
+    const home = join(root, 'real');
+    mkdirSync(home, { recursive: true });
+    const cairn = join(root, 'cairn');
+    const bin = join(cairn, 'runtime', 'current', 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'node'), '#!/bin/sh\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'cairn-runtime-probe'), '#!/bin/sh\necho probe-ok\n', {
+      mode: 0o755,
+    });
+    const devinHome = join(root, 'devin-home');
+    mkdirSync(devinHome, { recursive: true });
+    const cleanups: (() => void | Promise<void>)[] = [];
+    const step = prepareStepEnv(
+      {
+        inherited: { PATH: process.env.PATH ?? '' },
+        git: null,
+        readonlyGit: false,
+        runtimeId: 'devin',
+        devinHome,
+        claudeSubscriptionToken: undefined,
+        agentConfig: { cairnHome: cairn, realHome: home, hostEnv: { ...process.env, HOME: home } },
+      },
+      cleanups,
+    );
+    try {
+      if ('error' in step) throw new Error(step.error);
+      const result = spawnSync('bash', ['-lc', 'cairn-runtime-probe'], {
+        env: { ...step.env, HOME: step.env.HOME ?? home },
+        encoding: 'utf8',
+      });
+      expect(result.stdout.trim()).toBe('probe-ok');
+      expect(step.env.PATH?.split(':').at(-1)).toBe(bin);
+    } finally {
+      for (const fn of [...cleanups].reverse()) void fn();
+    }
   });
 
   test('temporary values win over inherited ones', () => {

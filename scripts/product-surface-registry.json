@@ -13,6 +13,12 @@
       "userScenario": "Nothing to set: the Runner sets it on a task step whose agent runs under its own home folder, so git and gh there still use your sign-in."
     },
     {
+      "type": "env",
+      "key": "CAIRN_NODE_RUNTIME",
+      "scope": "product",
+      "userScenario": "Nothing to set: when Add Runner installed its own copy of Node.js on a computer that had none, a task on that computer can still run node commands; the computer's own Node.js keeps priority."
+    },
+    {
       "type": "runner-device-field",
       "key": "machine.capabilities.workspaceFileRead",
       "userScenario": "Click a filename in a reply to open it on the Runner that wrote it. Cairn shows a clear unavailable notice when that Runner cannot preview files."

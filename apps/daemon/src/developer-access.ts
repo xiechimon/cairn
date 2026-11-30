@@ -23,8 +23,9 @@ const RESTORED_FOR_HOST_TOOLS = [
   'XDG_CACHE_HOME',
   'ZDOTDIR',
 ] as const;
-const POSIX_PROFILE = `if [ -n "$${HOST_TOOLS_DIR_VAR}" ]; then PATH="$${HOST_TOOLS_DIR_VAR}:$PATH"; export PATH; fi\n`;
-const FISH_PROFILE = `if set -q ${HOST_TOOLS_DIR_VAR}\n    set -gx PATH $${HOST_TOOLS_DIR_VAR} $PATH\nend\n`;
+const POSIX_PROFILE = `if [ -n "$${HOST_TOOLS_DIR_VAR}" ]; then PATH="$${HOST_TOOLS_DIR_VAR}:$PATH"; export PATH; fi
+if [ -n "\${CAIRN_NODE_RUNTIME:-}" ]; then case ":$PATH:" in *":$CAIRN_NODE_RUNTIME:"*) ;; *) PATH="$PATH:$CAIRN_NODE_RUNTIME"; export PATH;; esac; fi\n`;
+const FISH_PROFILE = `if set -q ${HOST_TOOLS_DIR_VAR}\n    set -gx PATH $${HOST_TOOLS_DIR_VAR} $PATH\nend\nif set -q CAIRN_NODE_RUNTIME\n    if not contains -- $CAIRN_NODE_RUNTIME $PATH\n        set -gx PATH $PATH $CAIRN_NODE_RUNTIME\n    end\nend\n`;
 const LOGIN_PROFILES = [
   ['.profile', POSIX_PROFILE],
   ['.zprofile', POSIX_PROFILE],
@@ -104,6 +105,7 @@ export function developerAccessEnv(input: {
   hostEnv: NodeJS.ProcessEnv;
   stepEnv: NodeJS.ProcessEnv;
   readonlyGit: boolean;
+  nodeRuntimeBin?: string;
 }): Record<string, string> {
   const { realHome, hostEnv, toolsDir, searchPath } = input;
   if (process.platform === 'win32') return { COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' };
@@ -113,12 +115,25 @@ export function developerAccessEnv(input: {
       hostEnv.COREPACK_HOME ||
       join(hostEnv.XDG_CACHE_HOME || join(realHome, '.cache'), 'node', 'corepack'),
   };
+  const nodeRuntime: Record<string, string> =
+    input.nodeRuntimeBin === undefined ? {} : { CAIRN_NODE_RUNTIME: input.nodeRuntimeBin };
   const inherited = { ...hostEnv, ...input.stepEnv };
   const startupFiles = startupFilesUnder(input.isolatedHome, inherited);
   if (input.readonlyGit) {
-    return { ...corepack, ...startupFiles, ...ghConfigUnder(input.isolatedHome, inherited) };
+    if (input.nodeRuntimeBin !== undefined && existsSync(input.isolatedHome)) {
+      for (const [relative, content] of LOGIN_PROFILES) {
+        writeLoginProfile(input.isolatedHome, relative, content);
+      }
+    }
+    return {
+      ...corepack,
+      ...nodeRuntime,
+      ...startupFiles,
+      ...ghConfigUnder(input.isolatedHome, inherited),
+    };
   }
-  if (toolsDir === undefined || !existsSync(input.isolatedHome)) return corepack;
+  if (toolsDir === undefined || !existsSync(input.isolatedHome))
+    return { ...corepack, ...nodeRuntime };
   mkdirSync(toolsDir, { recursive: true, mode: 0o700 });
   const stepValues = { ...inherited, ...startupFiles, HOME: input.isolatedHome };
   const hostValues = { ...hostEnv, HOME: realHome };
@@ -136,6 +151,7 @@ export function developerAccessEnv(input: {
   }
   return {
     ...corepack,
+    ...nodeRuntime,
     ...startupFiles,
     [HOST_TOOLS_DIR_VAR]: toolsDir,
     PATH: `${toolsDir}${delimiter}${searchPath}`,

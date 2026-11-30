@@ -1,5 +1,6 @@
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { antigravityOAuthStepCredentialSchema, type BoundGitCredentials } from '@cairn/shared';
 import { acquireDeterministicCredentialProfile } from '@cairn/shared/credential-profile';
 import { createTempEnvironment } from '@cairn/shared/temp-environment';
@@ -62,6 +63,11 @@ export interface StepEnv {
   env: Record<string, string>;
   dropGitCredentials: () => void;
   cleanupProfile?: () => void;
+}
+
+function bundledNodeRuntime(cairnHome: string): string | undefined {
+  const bin = join(cairnHome, 'runtime', 'current', 'bin');
+  return existsSync(join(bin, 'node')) ? bin : undefined;
 }
 
 export function assembleStepEnv(input: StepEnvInput): StepEnv {
@@ -143,6 +149,16 @@ export function assembleStepEnv(input: StepEnvInput): StepEnv {
     isolatedHome = isolation.HOME;
     Object.assign(env, isolation);
   }
+  const nodeRuntimeBin = bundledNodeRuntime(input.agentConfig.cairnHome);
+  if (nodeRuntimeBin !== undefined) {
+    const base = env.PATH ?? input.agentConfig.hostEnv?.PATH ?? process.env.PATH;
+    if (base !== undefined && base !== '') {
+      const entries = base.split(delimiter).filter((entry) => entry !== '');
+      if (!entries.includes(nodeRuntimeBin)) {
+        env.PATH = [...entries, nodeRuntimeBin].join(delimiter);
+      }
+    }
+  }
   if (isolatedHome !== undefined) {
     const hostEnv = { ...(input.agentConfig.hostEnv ?? process.env), ...input.inherited };
     const temporaryRoot = input.temporary.CAIRN_TEST_TEMP_ROOT;
@@ -157,6 +173,7 @@ export function assembleStepEnv(input: StepEnvInput): StepEnv {
           hostEnv,
           stepEnv: env,
           readonlyGit: input.readonlyGit,
+          ...(nodeRuntimeBin === undefined ? {} : { nodeRuntimeBin }),
         }),
       );
     } catch (error) {
