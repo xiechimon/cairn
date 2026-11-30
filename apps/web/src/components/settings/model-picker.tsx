@@ -13,6 +13,13 @@ export const modelKey = (option: Pick<ModelOption, 'provider' | 'modelId'>) =>
 
 export const FOLLOW_DEFAULT = 'follow-default';
 
+export function unavailableModelNote(
+  provider: string | null | undefined,
+  unavailable: string,
+): string {
+  return provider == null || provider === '' ? unavailable : `${provider} · ${unavailable}`;
+}
+
 export function currentOption(rule: RuleModel | null, options: readonly ModelOption[]) {
   if (rule === null) return undefined;
   if (rule.provider === 'pi') {
@@ -136,7 +143,9 @@ export function ModelPicker({
                 shownId}
             </span>
             {picked === undefined ? (
-              <span className="text-content-tertiary">{t('不可用')}</span>
+              <span className="min-w-0 truncate text-content-tertiary">
+                {unavailableModelNote(rule?.provider, t('不可用'))}
+              </span>
             ) : (
               <span className="min-w-0 truncate text-meta text-content-tertiary">
                 {modelGroupName(picked)}
