@@ -5,6 +5,8 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { selectTests } from '../test-changed.mjs';
+import { confinedDrift, ejectedForConflict, retestStatusArgs } from './conflict-retest.mjs';
 import { ownerOf, RELEASE_MARKER } from './promote-queue.mjs';
 import { isCleanRebaseOf, rebaseOwnerLane } from './rebase-equivalence.mjs';
 import { scanBranch } from './secret-scan.mjs';
@@ -203,6 +205,59 @@ export function resolveRebaseOnlyEvidence({
   return { ok: false };
 }
 
+const VITEST_FILE = /^(apps|packages)\/[^/]+\/test\/.+\.test\.(ts|tsx|mts|mjs)$/;
+
+export function retestSteps(drift, { cwd, tests = trackedTests(cwd) }) {
+  const vitest = selectTests(drift, tests).filter((file) => VITEST_FILE.test(file));
+  const nodeTests = drift
+    .filter((file) => !/^(apps|packages)\//.test(file))
+    .map((file) => (file.endsWith('.test.mjs') ? file : file.replace(/\.mjs$/, '.test.mjs')))
+    .filter((file, index, all) => file.endsWith('.test.mjs') && all.indexOf(file) === index)
+    .filter((file) => existsSync(join(cwd, file)))
+    .sort();
+  return [
+    ...nodeTests.map((file) => ['node', '--test', file]),
+    ...vitest.map((file) => ['pnpm', 'exec', 'vitest', 'run', file]),
+  ];
+}
+
+function trackedTests(cwd) {
+  return execFileSync('git', ['ls-files', 'apps', 'packages'], { cwd, encoding: 'utf8' })
+    .split('\n')
+    .filter((file) => VITEST_FILE.test(file));
+}
+
+export function resolveConflictRetestEvidence({
+  pushedSha,
+  candidateShas,
+  checkRunsOf,
+  drift,
+  runSteps,
+  record,
+  log = console.log,
+}) {
+  for (const sha of candidateShas) {
+    if (!sha || sha === pushedSha) continue;
+    const runs = checkRunsOf(sha) ?? [];
+    if (missingGreenContexts(runs).length !== 0) continue;
+    const confined = drift(sha, pushedSha);
+    if (!confined.ok) {
+      log(`[push-queue] cannot reuse the verdict of ${sha.slice(0, 9)}: ${confined.reason}`);
+      continue;
+    }
+    log(
+      `[push-queue] ${pushedSha.slice(0, 9)} differs from the green ${sha.slice(0, 9)} only in files main also changed (${confined.drift.join(', ') || 'none'}); running the tests named after them`,
+    );
+    if (!runSteps(confined.drift)) {
+      log('[push-queue] those tests failed; falling back to a full preflight');
+      return { ok: false };
+    }
+    record(sha);
+    return { ok: true, sha, mode: 'conflict-retest', drift: confined.drift };
+  }
+  return { ok: false };
+}
+
 export const RED_CONCLUSIONS = ['failure', 'timed_out', 'cancelled'];
 
 export function failedGreenContexts(checkRuns) {
@@ -313,7 +368,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
         candidates.add(run.head_sha);
       }
     } catch {}
-    return resolveRebaseOnlyEvidence({
+    const rebaseOnly = resolveRebaseOnlyEvidence({
       pushedSha: headSha,
       candidateShas: [...candidates],
       isCleanRebase: (testedSha, targetSha) =>
@@ -329,6 +384,33 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
         } catch {
           return null;
         }
+      },
+    });
+    if (rebaseOnly.ok) return rebaseOnly;
+    return resolveConflictRetestEvidence({
+      pushedSha: headSha,
+      candidateShas: [...candidates],
+      checkRunsOf: (sha) => {
+        try {
+          return checkRunsOf(sha);
+        } catch {
+          return null;
+        }
+      },
+      drift: (testedSha, targetSha) =>
+        confinedDrift({
+          cwd: process.cwd(),
+          baseRef: 'origin/main',
+          testedSha,
+          headSha: targetSha,
+        }),
+      runSteps: (files) =>
+        retestSteps(files, { cwd: process.cwd() }).every(([command, ...args]) => {
+          console.log(`[push-queue] ${[command, ...args].join(' ')}`);
+          return spawnSync(command, args, { stdio: 'inherit' }).status === 0;
+        }),
+      record: (testedSha) => {
+        execFileSync('gh', retestStatusArgs(repo, headSha, testedSha), { stdio: 'ignore' });
       },
     });
   };
@@ -463,7 +545,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   spawnSync('git', ['fetch', '--quiet', 'origin', 'main'], { stdio: 'inherit' });
   if (rebaseEvidence.ok) {
     console.log(
-      `[push-queue] reusing green preflight verdict from ${rebaseEvidence.sha.slice(0, 9)} (rebase-only; queue/try will test merged tree)`,
+      `[push-queue] reusing green preflight verdict from ${rebaseEvidence.sha.slice(0, 9)} (${rebaseEvidence.mode}; queue/try will test merged tree)`,
     );
     const scanned = scanBranch(process.cwd());
     if (scanned.output) process.stdout.write(scanned.output);
@@ -551,6 +633,34 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     );
   };
 
+  const requeueAfterConflict = () => {
+    for (;;) {
+      if (Date.now() > deadline) return 2;
+      const ahead = listRemoteQueue().entries.filter((item) => item.ref < enqueueRef);
+      if (ahead.length === 0) break;
+      console.log(
+        `[push-queue] waiting for the ${ahead.length} change(s) queued ahead to land or leave before rebasing (${POLL_SECONDS}s)`,
+      );
+      sleep(POLL_SECONDS);
+    }
+    fetchMain();
+    const rebased = spawnSync('git', ['rebase', 'origin/main'], { stdio: 'inherit' });
+    if (rebased.status !== 0) {
+      spawnSync('git', ['rebase', '--abort'], { stdio: 'inherit' });
+      console.error(
+        '[push-queue] main now conflicts with this change. Run git rebase origin/main, resolve the files, git rebase --continue, then node scripts/ops/push-queue.mjs --wait: when you changed only files main also changed, it runs just the tests named after them instead of a full preflight.',
+      );
+      return 1;
+    }
+    console.log('[push-queue] rebased onto origin/main; queueing again');
+    return (
+      spawnSync(process.execPath, [import.meta.filename, ...process.argv.slice(2)], {
+        stdio: 'inherit',
+        env: { ...process.env, PUSH_QUEUE_REQUEUED: '1' },
+      }).status ?? 1
+    );
+  };
+
   for (;;) {
     if (Date.now() > deadline) {
       console.error(
@@ -588,6 +698,8 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       console.error(
         `[push-queue] ${pushedSha.slice(0, 9)} was ejected from the merge queue.\n${status.removalNote || 'Check the promote workflow run for details.'}`,
       );
+      if (ejectedForConflict(status.removalNote) && process.env.PUSH_QUEUE_REQUEUED !== '1')
+        process.exit(requeueAfterConflict());
       process.exit(1);
     }
     sleep(POLL_SECONDS);

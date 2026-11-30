@@ -117,6 +117,19 @@ test('safety invariant: rebase-only admission requires clean patch equivalence a
   assert.match(pushQueue, /resolveRebaseOnlyEvidence/);
 });
 
+test('safety invariant: conflict-retest admission needs a green tested sha and drift confined to files main changed', () => {
+  const spec = read('scripts/ops/speculative-queue.mjs');
+  assert.match(
+    spec,
+    /confinedDrift\(\{ cwd, baseRef: mainTip, testedSha, headSha: sha \}\)\.ok &&\s*hasVerifiedChecks\(repo, testedSha\)/,
+  );
+  const pushQueue = read('scripts/ops/push-queue.mjs');
+  assert.match(
+    pushQueue,
+    /missingGreenContexts\(runs\)\.length !== 0\) continue;\s*const confined = drift/,
+  );
+});
+
 test('efficiency invariant: queue depth, poll cadence, shard cap, and poll resilience stay bounded', () => {
   assert.ok(
     MAX_SPECULATIVE_DEPTH >= 2 && MAX_SPECULATIVE_DEPTH <= 6,

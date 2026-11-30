@@ -54,8 +54,10 @@ accepted and pushing an untested one is rejected.
   `queue/main release:` comment, are removed, as are `try` refs with no entry in
   the window. An entry is admitted if the three green checks pass on its exact
   SHA (`exactVerified`) OR on a tested `preflight/<lane>` SHA `S` where
-  `isCleanRebaseOf` holds cleanly against `main` (`rebase-only` admission). Any
-  unverified entry is ejected.
+  `isCleanRebaseOf` holds cleanly against `main` (`rebase-only` admission), OR
+  its `conflict-retest` status names such an `S` and `confinedDrift` holds
+  against `main` (`conflict-retest` admission, see
+  `docs/design/preflight-ci-verification.md`). Any unverified entry is ejected.
 - **Window.** The first four entries are active. The first one, when it is
   `exactVerified`, contains the `main` tip, and has no `try` ref, is already
   tested and counts as green (a `rebase-only` entry with `exactVerified = false`
@@ -128,7 +130,7 @@ Invariant: a tree reaches `main` only if a `ci` run on that exact tree ended gre
 | Situation | Behaviour |
 |---|---|
 | Red entry ejected mid-stack | Later entries get different trees; stale runs are cancelled and the new trees run the full matrix |
-| Rebase conflict | Ejected with the conflicting files; no verdict is reused for it |
+| Rebase conflict | Ejected with the conflicting files; `push-queue.mjs --wait` waits for the entries ahead, rebases and queues again, and a hand resolution confined to files `main` changed is admitted through `conflict-retest` |
 | Source run failed, cancelled or still running | Never a source |
 | Held run fails or is cancelled | The next pass pushes the rebuilt SHA, which finds no green source and runs in full |
 | Rebuild resolves to the entry's own SHA or its parent | No push; the position is covered by existing evidence |

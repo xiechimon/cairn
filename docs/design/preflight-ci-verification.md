@@ -131,7 +131,7 @@ A lane verifies on GitHub before it enters the landing queue:
 ## Gate predicate
 
 `push-queue.mjs` admits `HEAD` with `conclusion: success` or `skipped` for
-`check`, `pack-smoke` and `e2e-gate` in either of two admission states:
+`check`, `pack-smoke` and `e2e-gate` in one of three admission states:
 
 1. **`exact-green`**: exact `HEAD` SHA holds the three required green checks.
 2. **`rebase-only-green`**: a tested `preflight/<lane>` SHA `S` holds the three
@@ -144,7 +144,20 @@ A lane verifies on GitHub before it enters the landing queue:
    `enqueue/*` without re-running `preflight`, while `speculative-queue.mjs`
    withholds `exactVerified` so the candidate MUST build and pass `queue/try/*`
    CI on its rebased tree before promotion to `main`.
-3. **`unverified`**: neither holds (including any conflict edit, subject edit,
+3. **`conflict-retest`**: a tested `preflight/<lane>` SHA `S` holds the three
+   required green checks, and `confinedDrift({ cwd, baseRef, testedSha: S, headSha: HEAD })`
+   in `scripts/ops/conflict-retest.mjs` holds: the commit subjects match in order,
+   no merge commit, `testedBase` is an ancestor of `headBase`, and every file whose
+   per-file `git patch-id --verbatim` differs between the tested and the queued
+   range was also changed on `main` between `testedBase` and `headBase`.
+   `push-queue.mjs` then runs the tests named after those drifted files (the
+   sibling `*.test.mjs` of a script, the `test:changed` selection of a source
+   file; a registry or doc has none) and, when they pass, posts a
+   `conflict-retest` commit status `tested <S>` on `HEAD`. `speculative-queue.mjs`
+   admits the entry only when that status names an `S` that is still green and
+   `confinedDrift` still holds against the `main` tip; like `rebase-only-green`
+   it withholds `exactVerified`, so `queue/try/*` tests the merged tree first.
+4. **`unverified`**: none holds (including a conflict edit outside the files main changed, subject edit,
    added/dropped commit, backward rebase, merge commit, red `S`, or unreachable
    GitHub API -> fail closed); `push-queue` refuses (or runs `preflight` under `--wait`).
 

@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { confinedDrift, retestedFrom } from './conflict-retest.mjs';
 import {
   closeIssuesAfterLanding,
   ownerOf,
@@ -459,7 +460,35 @@ function readEntryMeta(repo, cwd, sha, mainTip) {
       }
     }
   }
-  return { subject, owner, released, verified: exactVerified || rebaseVerified, exactVerified };
+  const retestVerified =
+    !exactVerified && !rebaseVerified && mainTip && ownerLane
+      ? conflictRetestVerified(repo, cwd, sha, mainTip)
+      : false;
+  return {
+    subject,
+    owner,
+    released,
+    verified: exactVerified || rebaseVerified || retestVerified,
+    exactVerified,
+  };
+}
+
+function conflictRetestVerified(repo, cwd, sha, mainTip) {
+  let testedSha;
+  try {
+    testedSha = retestedFrom(gh([`repos/${repo}/commits/${sha}/statuses?per_page=100`]));
+  } catch {
+    return false;
+  }
+  if (!testedSha) return false;
+  if (!hasCommit(cwd, testedSha)) {
+    spawnSync('git', ['fetch', '--quiet', 'origin', testedSha], { cwd, stdio: 'ignore' });
+  }
+  return (
+    hasCommit(cwd, testedSha) &&
+    confinedDrift({ cwd, baseRef: mainTip, testedSha, headSha: sha }).ok &&
+    hasVerifiedChecks(repo, testedSha)
+  );
 }
 
 function readTryVerdict(repo, sha) {

@@ -46,7 +46,9 @@ import {
   missingGreenContexts,
   pollWaitStep,
   preflightEvidence,
+  resolveConflictRetestEvidence,
   resolveRebaseOnlyEvidence,
+  retestSteps,
   stampCommand,
   unownedCommits,
 } from './push-queue.mjs';
@@ -906,6 +908,72 @@ test('resolveRebaseOnlyEvidence reuses a green tested SHA only for a clean rebas
     checkRunsOf: () => [{ name: 'check', conclusion: 'failure' }],
   });
   assert.deepEqual(redSource, { ok: false });
+});
+
+test('a conflict resolved in files main also changed runs only their tests, then reuses the green verdict', () => {
+  const greenChecks = ['check', 'pack-smoke', 'e2e-gate'].map((name) => ({
+    name,
+    conclusion: 'success',
+  }));
+  const ran = [];
+  const recorded = [];
+  const base = {
+    pushedSha: 'resolved',
+    candidateShas: ['red', 'tested'],
+    checkRunsOf: (sha) =>
+      sha === 'tested' ? greenChecks : [{ name: 'check', conclusion: 'failure' }],
+    drift: () => ({ ok: true, drift: ['scripts/doc-retired-terms.json'] }),
+    runSteps: (files) => {
+      ran.push(files);
+      return true;
+    },
+    record: (sha) => recorded.push(sha),
+    log: () => {},
+  };
+  assert.deepEqual(resolveConflictRetestEvidence(base), {
+    ok: true,
+    sha: 'tested',
+    mode: 'conflict-retest',
+    drift: ['scripts/doc-retired-terms.json'],
+  });
+  assert.deepEqual(ran, [['scripts/doc-retired-terms.json']]);
+  assert.deepEqual(recorded, ['tested']);
+
+  recorded.length = 0;
+  assert.deepEqual(resolveConflictRetestEvidence({ ...base, runSteps: () => false }), {
+    ok: false,
+  });
+  assert.deepEqual(
+    resolveConflictRetestEvidence({
+      ...base,
+      drift: () => ({ ok: false, reason: 'tool.mjs changed but main never touched it' }),
+    }),
+    { ok: false },
+  );
+  assert.deepEqual(recorded, []);
+});
+
+test('the conflict retest runs the tests named after each drifted file', () => {
+  const root = makeTestTempDir('retest-steps-');
+  try {
+    mkdirSync(join(root, 'scripts/ops'), { recursive: true });
+    writeFileSync(join(root, 'scripts/ops/push-queue.test.mjs'), '');
+    assert.deepEqual(
+      retestSteps(
+        ['scripts/ops/push-queue.mjs', 'scripts/doc-retired-terms.json', 'apps/daemon/src/cli.ts'],
+        {
+          cwd: root,
+          tests: ['apps/daemon/test/cli.test.ts', 'apps/server/test/cli.test.ts'],
+        },
+      ),
+      [
+        ['node', '--test', 'scripts/ops/push-queue.test.mjs'],
+        ['pnpm', 'exec', 'vitest', 'run', 'apps/daemon/test/cli.test.ts'],
+      ],
+    );
+  } finally {
+    releaseTestTempDir(root);
+  }
 });
 
 test('preflight --stamp-only stamps Lane trailer and exits 0 without running fast gate or pushing', () => {

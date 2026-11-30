@@ -59,6 +59,7 @@ export const selfTests = [
   'scripts/ops/ci-reuse-verified.test.mjs',
   'scripts/ops/ci-failed-only.test.mjs',
   'scripts/ops/merge-queue-invariants.test.mjs',
+  'scripts/ops/conflict-retest.test.mjs',
   'scripts/ops/eval-daily.test.mjs',
   'scripts/ops/eval-public-results.test.mjs',
   'scripts/ops/preflight-fast-gate.test.mjs',
