@@ -169,6 +169,62 @@ test('buildReferencing scores matching tests in memory without spawning git per 
   assert.equal(readCounts.get('apps/server/test/plan.test.ts'), 1);
 });
 
+test('a removed or deleted export selects the tests that still use it', () => {
+  const tests = [
+    'apps/server/test/legacy.test.ts',
+    'apps/server/test/renamed.test.ts',
+    'apps/server/test/other.test.ts',
+  ];
+  const bodies = {
+    'apps/server/test/legacy.test.ts': 'import { legacyRoute } from "../src/routes.js";',
+    'apps/server/test/renamed.test.ts':
+      'expect(keptHelper()).toBe(1); expect(goneModule()).toBe(1)',
+    'apps/server/test/other.test.ts': 'unrelated',
+  };
+  const sources = { 'apps/server/src/routes.ts': 'export function keptHelper() {}\n' };
+  const diffs = {
+    'apps/server/src/routes.ts':
+      '--- a/apps/server/src/routes.ts\n+++ b/apps/server/src/routes.ts\n@@ -1,2 +1 @@\n-export function legacyRoute() {}\n-export function keptHelper(a) {}\n+export function keptHelper() {}\n',
+    'apps/server/src/gone.ts':
+      '--- a/apps/server/src/gone.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-export const goneModule = () => 1;\n',
+  };
+  const referencing = buildReferencing({
+    readSource: (file) => {
+      if (!(file in sources)) throw new Error(`ENOENT ${file}`);
+      return sources[file];
+    },
+    diffFor: (file) => diffs[file] ?? '',
+    tests,
+    readTest: (file) => bodies[file],
+  });
+  const selected = selectTests(
+    ['apps/server/src/routes.ts', 'apps/server/src/gone.ts'],
+    tests,
+    [],
+    referencing,
+  );
+  assert.equal(selected.includes('apps/server/test/legacy.test.ts'), true);
+  assert.equal(selected.includes('apps/server/test/renamed.test.ts'), true);
+  assert.equal(selected.includes('apps/server/test/other.test.ts'), false);
+});
+
+test('a server or daemon source change selects the repo-wide source audits', () => {
+  const audits = [
+    'apps/server/test/module-state-scope.test.ts',
+    'apps/daemon/test/daemon-dedupe-guards.test.ts',
+    'apps/server/test/server-dedupe-guards.test.ts',
+  ];
+  for (const changed of ['apps/server/src/services/x.ts', 'apps/daemon/src/y.ts'])
+    for (const audit of audits)
+      assert.equal(selectTests([changed], audits).includes(audit), true, `${changed} -> ${audit}`);
+  assert.equal(
+    selectTests(['apps/web/src/a.tsx'], ['apps/web/test/icon-stroke.test.ts']).includes(
+      'apps/web/test/icon-stroke.test.ts',
+    ),
+    true,
+  );
+});
+
 test('stem matching prioritizes exact filename match and caps broad fan-out', () => {
   const manyRunnerTests = [
     ...Array.from(

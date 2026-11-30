@@ -36,6 +36,25 @@ const AUDIT_TESTS = [
       'apps/web/test/unslop-signs.test.ts',
     ],
   ],
+  [
+    /^apps\/web\/src\//,
+    ['apps/web/test/icon-stroke.test.ts', 'apps/web/test/ui-reuse-inventory.test.ts'],
+  ],
+  [
+    /^apps\/(server|daemon)\/src\//,
+    [
+      'apps/server/test/module-state-scope.test.ts',
+      'apps/daemon/test/daemon-dedupe-guards.test.ts',
+      'apps/server/test/server-dedupe-guards.test.ts',
+    ],
+  ],
+  [
+    /^apps\/server\/(src|drizzle)\//,
+    [
+      'apps/server/test/deleted-tables-unreferenced.test.ts',
+      'apps/server/test/merge-gate-imports.test.ts',
+    ],
+  ],
   [/^scripts\/brand\//, ['apps/web/test/brand-assets.test.ts']],
   [/\.test\.[cm]?[jt]sx?$|^scripts\//, ['packages/shared/test/test-tmp-ratchet.test.ts']],
 ];
@@ -130,6 +149,19 @@ function changedLinesOf(diffText) {
   return lines;
 }
 
+export function removedIdentifiers(diffText, content) {
+  const removed = new Set();
+  for (const line of diffText.split('\n')) {
+    if (!line.startsWith('-') || line.startsWith('---')) continue;
+    const declared = EXPORT_DECLARATION.exec(line.slice(1).trim());
+    if (declared && declared[1].length >= MIN_IDENTIFIER_LENGTH) removed.add(declared[1]);
+    const tool = TOOL_NAME_LITERAL.exec(line);
+    if (tool && tool[1].length >= MIN_IDENTIFIER_LENGTH) removed.add(tool[1]);
+  }
+  const still = new Set(content.match(IDENTIFIER_TOKEN) ?? []);
+  return [...removed].filter((identifier) => !still.has(identifier));
+}
+
 export function buildReferencing({
   readSource,
   diffFor,
@@ -167,14 +199,23 @@ export function buildReferencing({
     try {
       content = readSource(file);
     } catch {
-      return [];
+      content = '';
     }
-    const hunks = PROTOCOL_FILE.test(file) ? changedLinesOf(diffFor(file)) : null;
-    const identifiers = declaredIdentifiers(content, hunks?.length ? hunks : null);
+    let diff;
+    try {
+      diff = diffFor(file);
+    } catch {
+      diff = '';
+    }
+    const hunks = PROTOCOL_FILE.test(file) ? changedLinesOf(diff) : null;
+    const identifiers = [
+      ...(content === '' ? [] : declaredIdentifiers(content, hunks?.length ? hunks : null)),
+      ...removedIdentifiers(diff, content),
+    ];
     if (identifiers.length === 0) return [];
     const index = indexOf();
     const scores = new Map();
-    for (const identifier of identifiers) {
+    for (const identifier of new Set(identifiers)) {
       for (const hit of index.get(identifier) ?? []) {
         scores.set(hit, (scores.get(hit) ?? 0) + 1);
       }
