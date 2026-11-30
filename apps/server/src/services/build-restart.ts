@@ -1,11 +1,9 @@
-import type { RetryFailureClass, StepActionOrigin, TodoRecord, TriggerSource } from '@cairn/shared';
+import type { StepActionOrigin, TodoRecord, TriggerSource } from '@cairn/shared';
 import {
-  automaticRetryRowContent,
   buildFailureRowContent,
   buildRestartPrompt,
   buildReworkNewBranchNote,
   buildReworkReuseNote,
-  classifyRetryFailureWithCode,
   conversationBranch,
   isInfoOutput,
   SESSION_BRIEF,
@@ -36,7 +34,6 @@ import {
   assertAutomaticRetryAllowed,
   assertPermanentRefusalCleared,
   retryIsParked,
-  UNKNOWN_RETRY_LIMIT,
 } from './retry-parking.js';
 import { getTodo, setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
@@ -65,25 +62,9 @@ export async function restartFailedBuild(
   }
   const resuming =
     row.retryParkReason != null || retryIsParked(row.errorMessage ?? '', row.failureCode);
-  const isRateLimit = row.retryClass === 'rate_limit';
-  const nextRetryAttempt =
-    origin === 'person' || resuming ? 0 : isRateLimit ? row.retryAttempt : row.retryAttempt + 1;
+  const nextRetryAttempt = origin === 'person' || resuming ? 0 : row.retryAttempt + 1;
   const nextWindowStartedAt =
     origin === 'person' || resuming ? null : (row.retryWindowStartedAt ?? todoRecord.phaseAt);
-  const priorClassified = classifyRetryFailureWithCode(
-    row.errorMessage ?? '',
-    row.failureCode,
-    nowMs(),
-  );
-  const priorClass: RetryFailureClass = row.retryClass ?? priorClassified.failureClass;
-  const autoRetryNote = automaticRetryRowContent({
-    attempt: nextRetryAttempt,
-    maxAttempts: priorClass === 'unknown' ? UNKNOWN_RETRY_LIMIT : null,
-    reasonCode: priorClassified.reasonCode,
-    failureClass: priorClass,
-    detail: row.failureDetail ?? null,
-    priorError: row.errorMessage,
-  });
   const feedbackText = body.feedback.trim() === '' ? null : body.feedback;
   const preservedStep = deps.db
     .select({ id: step.id })
@@ -191,14 +172,6 @@ export async function restartFailedBuild(
         content: buildReworkReuseNote({ prNumber: reworkTarget.prNumber }),
         createdAt: now,
       });
-      if (origin !== 'person' && !resuming) {
-        insertMessageRow(transcriptDeps, reworkTarget.id, {
-          id: newRecordId(),
-          role: 'system',
-          content: autoRetryNote,
-          createdAt: now,
-        });
-      }
       const restartPrompt = feedbackText !== null ? buildRestartPrompt(feedbackText) : undefined;
       const reuseKind = buildRunsSession(deps, reworkTarget.id)
         ? 'session'
@@ -297,14 +270,6 @@ export async function restartFailedBuild(
           branch: conversationBranch(newId),
           outcome: prClosed,
         }),
-        createdAt,
-      });
-    }
-    if (origin !== 'person' && !resuming) {
-      insertMessageRow(transcriptDeps, newId, {
-        id: newRecordId(),
-        role: 'system',
-        content: autoRetryNote,
         createdAt,
       });
     }

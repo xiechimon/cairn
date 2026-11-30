@@ -16,7 +16,7 @@ describe('QuotaNotice', () => {
             {
               lane: 'Claude Pro',
               kind: 'quota',
-              kindText: '额度空',
+              kindText: '额度用完',
               modelId: 'claude-sonnet-5-5',
               count: 1,
               probe: '10:00',
@@ -27,8 +27,8 @@ describe('QuotaNotice', () => {
       }),
     );
     const text = stripHtmlTags(html);
-    expect(html).toMatch(/aria-label="[^"]*claude-sonnet-5-5/);
-    expect(text).toContain(`${formatRetryWhen(1000)} 恢复`);
+    expect(html).toMatch(/aria-label="[^"]*Claude Pro 额度用完/);
+    expect(text).toContain(`1 个任务 · ${formatRetryWhen(1000)} 恢复`);
   });
 
   test('sums counts across multiple groups instead of reporting group count', () => {
@@ -40,7 +40,7 @@ describe('QuotaNotice', () => {
             {
               lane: 'anthropic',
               kind: 'quota',
-              kindText: '额度空',
+              kindText: '额度用完',
               modelId: 'claude-sonnet-5-5',
               count: 3,
               probe: '10:00',
@@ -49,7 +49,7 @@ describe('QuotaNotice', () => {
             {
               lane: 'openai',
               kind: 'capacity',
-              kindText: '限流',
+              kindText: '已限流',
               modelId: null,
               count: 2,
               probe: '10:05',
@@ -59,6 +59,6 @@ describe('QuotaNotice', () => {
         }),
       }),
     );
-    expect(stripHtmlTags(html)).toContain('5 个任务因额度/限流挂起');
+    expect(stripHtmlTags(html)).toContain('5 个任务额度用完');
   });
 });

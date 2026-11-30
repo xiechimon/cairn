@@ -42,6 +42,7 @@ export function toQuotaWait(row: QuotaWaitRow, modelId: string | null = null): Q
     modelId,
     retryAfterMs: row.retryAfterMs,
     probeAt: row.probeAt,
+    resumeAt: row.resumeAt ?? null,
   };
 }
 
@@ -54,19 +55,8 @@ function statedResumeMs(retryAfterMs: number | null | undefined, attempts: numbe
   return backoff;
 }
 
-function probeWindowMs(
-  kind: QuotaWaitRow['kind'],
-  retryAfterMs: number | null | undefined,
-  attempts: number,
-): number {
-  const backoff = Math.min(QUOTA_PROBE_BASE_MS * 2 ** (attempts - 1), QUOTA_PROBE_MAX_MS);
-  if (retryAfterMs == null || !Number.isFinite(retryAfterMs) || retryAfterMs <= 0) return backoff;
-  const stated = Math.min(retryAfterMs, QUOTA_RESUME_MAX_MS);
-  return kind === 'capacity' ? stated : Math.min(stated, backoff);
-}
-
-function probeDueAt(block: QuotaWaitRow): number {
-  return block.lastAt + probeWindowMs(block.kind, block.retryAfterMs, block.attempts);
+function probeDueAt(block: QuotaWaitRow): number | null {
+  return block.resumeAt ?? null;
 }
 
 export function publishStepRow(deps: Pick<QuotaWaitDeps, 'db' | 'convHub'>, row: StepRow): void {
@@ -112,6 +102,7 @@ export function applyQuotaWaitStep(
       lastAt: now,
       attempts,
       probeAt: now + statedResumeMs(block.retryAfterMs, attempts),
+      resumeAt: null,
     };
     const winner = tx
       .update(step)
@@ -148,6 +139,49 @@ function teamOfStep(db: Db, row: StepRow): string | null {
   return thread?.teamId ?? null;
 }
 
+export function setQuotaResume(
+  deps: QuotaWaitDeps,
+  buildId: string,
+  scheduled: boolean,
+  now: number = nowMs(),
+): { resumeAt: number | null } | null {
+  const result = deps.db.transaction((tx) => {
+    const waiting = tx
+      .select()
+      .from(step)
+      .where(and(eq(step.buildId, buildId), eq(step.status, 'waiting_quota')))
+      .all();
+    if (waiting.length === 0) return null;
+    let resumeAt: number | null = null;
+    for (const row of waiting) {
+      const block = readQuota(tx, row.id).quotaBlock;
+      if (block === null) continue;
+      const next: QuotaWaitRow = {
+        ...block,
+        resumeAt: scheduled ? Math.max(block.probeAt, now) : null,
+      };
+      if (scheduled) resumeAt = next.resumeAt ?? now;
+      writeQuota(tx, row.id, { quotaBlock: next });
+    }
+    return { winners: waiting, resumeAt };
+  });
+  if (result === null) return null;
+  let teamId: string | null = null;
+  for (const row of result.winners) {
+    const fresh = deps.db.select().from(step).where(eq(step.id, row.id)).get();
+    if (fresh === undefined) continue;
+    publishStepRow(deps, fresh);
+    if (teamId === null) teamId = teamOfStep(deps.db, fresh);
+  }
+  const buildRow = deps.db.select().from(build).where(eq(build.id, buildId)).get();
+  if (buildRow !== undefined) {
+    const record = getTodo(deps, buildRow.todoId);
+    if (record) deps.hub.publishTodoDoc(record.teamId, record);
+  }
+  if (scheduled && teamId !== null) deps.machineHub?.wake(teamId);
+  return { resumeAt: result.resumeAt };
+}
+
 export function sweepQuotaWaitSteps(deps: QuotaWaitDeps, now: number = nowMs()): number {
   const rows = deps.db.select().from(step).where(eq(step.status, 'waiting_quota')).all();
   let released = 0;
@@ -155,7 +189,8 @@ export function sweepQuotaWaitSteps(deps: QuotaWaitDeps, now: number = nowMs()):
     const quota = readQuota(deps.db, row.id);
     const block = quota.quotaBlock;
     if (block == null || block.source === 'subscription_policy') continue;
-    if (probeDueAt(block) > now) continue;
+    const dueAt = probeDueAt(block);
+    if (dueAt === null || dueAt > now) continue;
     const task = deps.db
       .select({ sourceKind: todo.sourceKind })
       .from(build)
@@ -180,7 +215,7 @@ export function sweepQuotaWaitSteps(deps: QuotaWaitDeps, now: number = nowMs()):
         .where(eq(step.id, row.id))
         .returning()
         .get();
-      if (winner) writeQuota(tx, winner.id, { fallback: resetFallback });
+      if (winner) writeQuota(tx, winner.id, { fallback: resetFallback, quotaBlock: null });
       return winner;
     });
     if (!fresh) continue;

@@ -22,7 +22,7 @@ import {
   setCoordinatorInServer,
 } from '../src/services/coordinator-context.js';
 import { claimPendingChiefStep } from '../src/services/coordinator-steps.js';
-import { sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
+import { setQuotaResume, sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { finishStepForClaim, insertMachine } from './helpers.js';
 import { insertStepFixture, type StepFixtureInsert } from './step-groups-fixture.js';
@@ -237,6 +237,8 @@ describe('chief turns record their own usage per step', () => {
       .set({ createdAt: staleAt })
       .where(eq(chiefTurnUsage.stepId, 'turn-quota'))
       .run();
+    const quotaStep = H.s.db.select().from(stepTable).where(eq(stepTable.id, 'turn-quota')).get()!;
+    setQuotaResume(H.s.svc, quotaStep.buildId, true);
     expect(sweepQuotaWaitSteps(H.s.svc, Date.now() + 10 * 60_000)).toBe(1);
     const pending = H.s.db.select().from(stepTable).where(eq(stepTable.id, 'turn-quota')).get();
     expect(pending?.status).toBe('pending');

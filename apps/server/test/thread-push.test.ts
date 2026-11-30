@@ -20,9 +20,8 @@ import {
   prepareStopForDone,
 } from '../src/services/builds.js';
 import { upsertMessage } from '../src/services/machine-deps.js';
-import { AUTOMATIC_RETRY_LIMIT } from '../src/services/retry-parking.js';
 import { createScheduler } from '../src/services/scheduler.js';
-import { createTodo, setTodoPhase } from '../src/services/todos.js';
+import { createTodo, getTodo, setTodoPhase } from '../src/services/todos.js';
 import { bootServer, req } from './helpers.js';
 import { insertStepFixture } from './step-groups-fixture.js';
 
@@ -105,7 +104,11 @@ const terminalCases = (['user', 'chief', 'schedule'] as const).flatMap((triggerS
 function exhaustRetries(s: ReturnType<typeof world>): void {
   s.db
     .update(build)
-    .set({ prevPhase: 'failed', retryAttempt: AUTOMATIC_RETRY_LIMIT })
+    .set({
+      prevPhase: 'failed',
+      retryParkReason: 'auth',
+      errorMessage: 'Task parked: authentication failed. Open the task to see the error.',
+    })
     .where(eq(build.id, 'build'))
     .run();
 }
@@ -138,6 +141,22 @@ describe('terminal thread push routing (#1784: push only when a human is needed)
       expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
     },
   );
+
+  test('a repeated transient failure stays in the automatic retry loop and does not push', () => {
+    const s = world();
+    s.db
+      .update(build)
+      .set({ retryAttempt: 20, errorMessage: 'connection reset by peer' })
+      .where(eq(build.id, 'build'))
+      .run();
+    const send = vi
+      .spyOn(webpush, 'sendNotification')
+      .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
+    setTodoPhase(s.svc, s.record.id, 'failed');
+    expect(getTodo(s.svc, s.record.id)?.retry?.state).toBe('scheduled');
+    expect(send).not.toHaveBeenCalled();
+    expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
+  });
 
   test('a failure another member scheduled does not push to this user', () => {
     const s = world();

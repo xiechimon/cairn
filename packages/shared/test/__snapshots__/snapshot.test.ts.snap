@@ -6756,6 +6756,18 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
                 "providerId": {
                   "type": "string",
                 },
+                "resumeAt": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
                 "retryAfterMs": {
                   "anyOf": [
                     {
@@ -8660,6 +8672,18 @@ exports[`body/envelope schema snapshots > stepJournalRow > stepJournalRow.json 1
         "providerId": {
           "type": "string",
         },
+        "resumeAt": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "retryAfterMs": {
           "anyOf": [
             {
@@ -9259,6 +9283,18 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                     "providerId": {
                       "type": "string",
                     },
+                    "resumeAt": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
                     "retryAfterMs": {
                       "anyOf": [
                         {
@@ -9618,18 +9654,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                           ],
                           "type": "string",
                         },
-                        "maxAttempts": {
-                          "anyOf": [
-                            {
-                              "maximum": 9007199254740991,
-                              "minimum": 1,
-                              "type": "integer",
-                            },
-                            {
-                              "type": "null",
-                            },
-                          ],
-                        },
                         "nextRetryAt": {
                           "maximum": 9007199254740991,
                           "minimum": -9007199254740991,
@@ -9670,20 +9694,13 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                           "const": "scheduled",
                           "type": "string",
                         },
-                        "windowEndsAt": {
-                          "maximum": 9007199254740991,
-                          "minimum": -9007199254740991,
-                          "type": "integer",
-                        },
                       },
                       "required": [
                         "state",
                         "failureClass",
                         "reasonCode",
                         "attempt",
-                        "maxAttempts",
                         "nextRetryAt",
-                        "windowEndsAt",
                       ],
                       "type": "object",
                     },
@@ -10277,10 +10294,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                               "model_fallback_network",
                               "route_switch_missing_key",
                               "route_switch_provider_unavailable",
-                              "watchdog_stuck",
-                              "watchdog_gate_block",
-                              "watchdog_gate_mismatch",
-                              "watchdog_repeated_failure",
                               "no_machine_capability_missing",
                               "no_machine_machine_retired",
                               "no_machine_machine_retired_named",
@@ -10301,13 +10314,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                               "stall_missing_tools_terminal_missing",
                               "stall_dead_turn_requeued",
                               "stall_dead_turn_requeued_missing",
-                              "stall_dead_turn_terminal",
-                              "stall_dead_turn_terminal_missing",
-                              "stall_silent_turn_requeued_chief",
-                              "stall_silent_turn_requeued_worker",
-                              "stall_silent_turn_requeued_worker_missing",
-                              "stall_silent_turn_terminal",
-                              "stall_silent_turn_terminal_missing",
                               "stall_quota_parked_chief",
                             ],
                             "type": "string",
@@ -11173,6 +11179,18 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                             },
                             "providerId": {
                               "type": "string",
+                            },
+                            "resumeAt": {
+                              "anyOf": [
+                                {
+                                  "maximum": 9007199254740991,
+                                  "minimum": -9007199254740991,
+                                  "type": "integer",
+                                },
+                                {
+                                  "type": "null",
+                                },
+                              ],
                             },
                             "retryAfterMs": {
                               "anyOf": [
@@ -14933,10 +14951,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > not
                       "model_fallback_network",
                       "route_switch_missing_key",
                       "route_switch_provider_unavailable",
-                      "watchdog_stuck",
-                      "watchdog_gate_block",
-                      "watchdog_gate_mismatch",
-                      "watchdog_repeated_failure",
                       "no_machine_capability_missing",
                       "no_machine_machine_retired",
                       "no_machine_machine_retired_named",
@@ -14957,13 +14971,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > not
                       "stall_missing_tools_terminal_missing",
                       "stall_dead_turn_requeued",
                       "stall_dead_turn_requeued_missing",
-                      "stall_dead_turn_terminal",
-                      "stall_dead_turn_terminal_missing",
-                      "stall_silent_turn_requeued_chief",
-                      "stall_silent_turn_requeued_worker",
-                      "stall_silent_turn_requeued_worker_missing",
-                      "stall_silent_turn_terminal",
-                      "stall_silent_turn_terminal_missing",
                       "stall_quota_parked_chief",
                     ],
                     "type": "string",
@@ -16403,6 +16410,18 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             "providerId": {
               "type": "string",
             },
+            "resumeAt": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
             "retryAfterMs": {
               "anyOf": [
                 {
@@ -16762,18 +16781,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
                   ],
                   "type": "string",
                 },
-                "maxAttempts": {
-                  "anyOf": [
-                    {
-                      "maximum": 9007199254740991,
-                      "minimum": 1,
-                      "type": "integer",
-                    },
-                    {
-                      "type": "null",
-                    },
-                  ],
-                },
                 "nextRetryAt": {
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
@@ -16814,20 +16821,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
                   "const": "scheduled",
                   "type": "string",
                 },
-                "windowEndsAt": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer",
-                },
               },
               "required": [
                 "state",
                 "failureClass",
                 "reasonCode",
                 "attempt",
-                "maxAttempts",
                 "nextRetryAt",
-                "windowEndsAt",
               ],
               "type": "object",
             },

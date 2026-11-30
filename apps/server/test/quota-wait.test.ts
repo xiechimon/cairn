@@ -206,9 +206,9 @@ describe('quota hold (#1261)', () => {
     expect(typeof row?.quotaWait?.probeAt).toBe('number');
   });
 
-  test('W4: probeAt due -> released back to pending + machineId cleared (auto-resumes when the quota returns)', async () => {
+  test('W4: a quota hold never resumes by itself; scheduling it releases at the reset time', async () => {
     const w = await setupWorld();
-    await startBuild(w);
+    const buildId = await startBuild(w);
     const { stepId } = await claim(w);
     const at = Date.now();
     await done(w, stepId, {
@@ -218,18 +218,55 @@ describe('quota hold (#1261)', () => {
     });
     let stepRow = readStepFixture(w.s.db, stepId)!;
     expect(stepRow.status).toBe('waiting_quota');
-    const probeAtBefore = (stepRow.quotaBlock as { probeAt: number }).probeAt;
+    const block = stepRow.quotaBlock as { probeAt: number; resumeAt?: number | null };
+    expect(block.resumeAt ?? null).toBeNull();
     sweepQuotaWaitSteps(w.s.svc, at + 1_000);
-    stepRow = readStepFixture(w.s.db, stepId)!;
-    expect(stepRow.status).toBe('waiting_quota');
-    sweepQuotaWaitSteps(w.s.svc, probeAtBefore + 1);
+    sweepQuotaWaitSteps(w.s.svc, block.probeAt + 1);
+    expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
+
+    const armed = await call(w.s.app, 'POST', `/api/builds/${buildId}/quota-resume`, {
+      body: { scheduled: true },
+    });
+    expect(armed.status).toBe(202);
+    const stored = readStepFixture(w.s.db, stepId)!.quotaBlock as { resumeAt: number | null };
+    expect(stored.resumeAt).toBe(block.probeAt);
+    sweepQuotaWaitSteps(w.s.svc, block.probeAt + 1);
     stepRow = readStepFixture(w.s.db, stepId)!;
     expect(stepRow.status).toBe('pending');
     expect(stepRow.machineId).toBeNull();
+    expect(stepRow.quotaBlock ?? null).toBeNull();
     const todosRes = await call(w.s.app, 'GET', '/api/todos');
     const todos = (await todosRes.json()) as { id: string; quotaWait?: unknown }[];
     const row = todos.find((t) => t.id === w.todoId);
     expect(row?.quotaWait == null).toBe(true);
+  });
+
+  test('W4b: pressing 到点继续 again before the time cancels the scheduled resume', async () => {
+    const w = await setupWorld();
+    const buildId = await startBuild(w);
+    const { stepId } = await claim(w);
+    await done(w, stepId, {
+      status: 'failed',
+      errorMessage: '402',
+      quotaBlock: QUOTA_BLOCK,
+    });
+    const first = readStepFixture(w.s.db, stepId)!.quotaBlock as { probeAt: number };
+    const on = await call(w.s.app, 'POST', `/api/builds/${buildId}/quota-resume`, {
+      body: { scheduled: true },
+    });
+    expect(on.status).toBe(202);
+    expect(
+      (readStepFixture(w.s.db, stepId)!.quotaBlock as { resumeAt: number | null }).resumeAt,
+    ).toBe(first.probeAt);
+    const off = await call(w.s.app, 'POST', `/api/builds/${buildId}/quota-resume`, {
+      body: { scheduled: false },
+    });
+    expect(off.status).toBe(202);
+    expect(
+      (readStepFixture(w.s.db, stepId)!.quotaBlock as { resumeAt: number | null }).resumeAt,
+    ).toBeNull();
+    sweepQuotaWaitSteps(w.s.svc, first.probeAt + 1);
+    expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
   });
 
   test('W7: a provider-stated resume time is kept as the row’s stated date', async () => {
@@ -249,9 +286,9 @@ describe('quota hold (#1261)', () => {
     expect(block.probeAt - block.lastAt).toBe(sevenDays);
   });
 
-  test('W10: a wait whose stated resume is weeks away still re-probes within a minute and resumes', async () => {
+  test('W10: a stated resume weeks away stays waiting until the user arms it', async () => {
     const w = await setupWorld();
-    await startBuild(w);
+    const buildId = await startBuild(w);
     const { stepId } = await claim(w);
     const sevenDays = 7 * 24 * 3_600_000;
     await done(w, stepId, {
@@ -262,16 +299,22 @@ describe('quota hold (#1261)', () => {
     const block = readStepFixture(w.s.db, stepId)!.quotaBlock as {
       lastAt: number;
       probeAt: number;
+      resumeAt?: number | null;
     };
     expect(block.probeAt - block.lastAt).toBe(sevenDays);
+    expect(block.resumeAt ?? null).toBeNull();
     expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + 30_000)).toBe(0);
-    expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + 60_001)).toBe(1);
-    const resumed = readStepFixture(w.s.db, stepId)!;
-    expect(resumed.status).toBe('pending');
-    expect(resumed.machineId).toBeNull();
-  });
+    expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + 60_001)).toBe(0);
+    expect(sweepQuotaWaitSteps(w.s.svc, block.probeAt + 1)).toBe(0);
+    expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
 
-  test('W11: a stated resume weeks away backs the probe off by doubling to a 30-minute cap', async () => {
+    await call(w.s.app, 'POST', `/api/builds/${buildId}/quota-resume`, {
+      body: { scheduled: true },
+    });
+    expect(sweepQuotaWaitSteps(w.s.svc, block.probeAt + 1)).toBe(1);
+    expect(readStepFixture(w.s.db, stepId)!.status).toBe('pending');
+  });
+  test('W11: a stated resume weeks away never silently probes early', async () => {
     const w = await setupWorld();
     await startBuild(w);
     const { stepId } = await claim(w);
@@ -282,28 +325,13 @@ describe('quota hold (#1261)', () => {
       errorMessage: notice,
       quotaBlock: { ...QUOTA_BLOCK, retryAfterMs: sevenDays },
     });
-    const expected = [60_000, 120_000, 240_000, 480_000, 960_000, 1_800_000, 1_800_000];
-    for (const [round, window] of expected.entries()) {
-      const block = readStepFixture(w.s.db, stepId)!.quotaBlock as {
-        lastAt: number;
-        probeAt: number;
-        attempts: number;
-      };
-      expect({ round, attempts: block.attempts }).toEqual({ round, attempts: round + 1 });
-      expect(block.probeAt - block.lastAt).toBe(sevenDays);
-      expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + window - 1)).toBe(0);
-      expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + window)).toBe(1);
-      const { stepId: again } = await claim(w);
-      expect(again).toBe(stepId);
-      await done(w, stepId, {
-        status: 'failed',
-        errorMessage: notice,
-        quotaBlock: { ...QUOTA_BLOCK, retryAfterMs: sevenDays },
-      });
+    for (const window of [60_000, 120_000, 240_000, 480_000, 960_000, 1_800_000]) {
+      const block = readStepFixture(w.s.db, stepId)!.quotaBlock as { lastAt: number };
+      expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + window)).toBe(0);
+      expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
     }
   });
-
-  test('W12: a capacity wait keeps the provider’s retry-after instead of probing early', async () => {
+  test('W12: a capacity wait keeps the provider retry-after as its reset time and stays waiting', async () => {
     const w = await setupWorld();
     await startBuild(w);
     const { stepId } = await claim(w);
@@ -316,13 +344,14 @@ describe('quota hold (#1261)', () => {
     const block = readStepFixture(w.s.db, stepId)!.quotaBlock as {
       lastAt: number;
       probeAt: number;
+      resumeAt?: number | null;
     };
     expect(block.probeAt - block.lastAt).toBe(ninetyMin);
+    expect(block.resumeAt ?? null).toBeNull();
     expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + 60_000)).toBe(0);
-    expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + ninetyMin - 1)).toBe(0);
-    expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + ninetyMin)).toBe(1);
+    expect(sweepQuotaWaitSteps(w.s.svc, block.lastAt + ninetyMin)).toBe(0);
+    expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
   });
-
   test('W8: a notice with no resume time keeps the exponential probe', async () => {
     const w = await setupWorld();
     await startBuild(w);
@@ -339,9 +368,9 @@ describe('quota hold (#1261)', () => {
     expect(block.probeAt - block.lastAt).toBe(60_000);
   });
 
-  test('W5: repeated holds increase the backoff (interval x2), the first-seen time kept', async () => {
+  test('W5: a second hold after a manual resume starts a fresh wait', async () => {
     const w = await setupWorld();
-    await startBuild(w);
+    const buildId = await startBuild(w);
     const { stepId } = await claim(w);
     await done(w, stepId, {
       status: 'failed',
@@ -357,10 +386,10 @@ describe('quota hold (#1261)', () => {
     };
     expect(b1.attempts).toBe(1);
     const window1 = b1.probeAt - b1.lastAt;
-    expect(window1).toBeGreaterThan(0);
+    await call(w.s.app, 'POST', `/api/builds/${buildId}/quota-resume`, {
+      body: { scheduled: true },
+    });
     sweepQuotaWaitSteps(w.s.svc, b1.probeAt + 1);
-    const pendingRow = w.s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get()!;
-    expect(pendingRow.status).toBe('pending');
     const { stepId: again } = await claim(w);
     expect(again).toBe(stepId);
     await done(w, stepId, {
@@ -375,11 +404,9 @@ describe('quota hold (#1261)', () => {
       lastAt: number;
       attempts: number;
     };
-    expect(b2.attempts).toBe(2);
-    expect(b2.firstSeenAt).toBe(b1.firstSeenAt);
-    expect(b2.probeAt - b2.lastAt).toBe(window1 * 2);
+    expect(b2.attempts).toBe(1);
+    expect(b2.probeAt - b2.lastAt).toBe(window1);
   });
-
   test('W6: a waiting_quota step can be stopped (the stop button = the server-side immediate cancel surface)', async () => {
     const w = await setupWorld();
     const buildId = await startBuild(w);
@@ -400,7 +427,7 @@ describe('quota hold (#1261)', () => {
     expect(buildRow.errorMessage).not.toBeNull();
   });
 
-  test('W13: a long quota wait with no other model says so once in the task thread', async () => {
+  test('W13: a long quota wait says so once and waits for the user to arm it', async () => {
     const w = await setupWorld();
     const buildId = await startBuild(w);
     const { stepId } = await claim(w);
@@ -425,7 +452,13 @@ describe('quota hold (#1261)', () => {
     });
     const held = readStepFixture(w.s.db, stepId)!;
     expect(held.status).toBe('waiting_quota');
-    sweepQuotaWaitSteps(w.s.svc, held.quotaBlock!.probeAt + 1);
+    const probeAt = (held.quotaBlock as { probeAt: number }).probeAt;
+    sweepQuotaWaitSteps(w.s.svc, probeAt + 1);
+    expect(readStepFixture(w.s.db, stepId)!.status).toBe('waiting_quota');
+    await call(w.s.app, 'POST', `/api/builds/${buildId}/quota-resume`, {
+      body: { scheduled: true },
+    });
+    sweepQuotaWaitSteps(w.s.svc, probeAt + 1);
     const again = await claim(w);
     await done(w, again.stepId, {
       status: 'failed',
@@ -434,7 +467,6 @@ describe('quota hold (#1261)', () => {
     });
     expect(notices()).toHaveLength(1);
   });
-
   test('W14: switching the task model releases a task parked on the old model', async () => {
     const w = await setupWorld();
     await startBuild(w);

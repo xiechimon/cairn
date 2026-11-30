@@ -55,6 +55,30 @@
       "reason": "desktop release builds overlap; allocation and finalization have separate job groups"
     },
     {
+      "id": "silent-turn-stall-kill",
+      "pattern": "silent_turn|\\bsilent turn\\b|no new tool calls or output for a while",
+      "canary": "silent_turn_requeued_worker",
+      "reason": "a quiet worker or Coordinator turn is no longer killed or restarted; only a gone runner requeues the same session (owner decision 2026-11-30)"
+    },
+    {
+      "id": "watchdog-stall-notice",
+      "pattern": "\\bwatchdog_stuck\\b|\\bwatchdog_gate_block\\b|\\bwatchdog_repeated_failure\\b",
+      "canary": "watchdog_stuck",
+      "reason": "the 30-minute stuck watchdog and its gate/repeated-failure notices were deleted on 2026-11-30"
+    },
+    {
+      "id": "automatic-retry-parking",
+      "pattern": "automatic retries exhausted|retry window exhausted|rate limit wait exhausted|failed builds in one hour",
+      "canary": "automatic retries exhausted",
+      "reason": "transient failures retry for as long as they keep failing; only permanent failures stop (2026-11-30)"
+    },
+    {
+      "id": "quota-wait-auto-resume",
+      "pattern": "恢复后自动继续|auto-resumes when the quota returns|resumes automatically when quota",
+      "canary": "恢复后自动继续",
+      "reason": "a quota hold waits for the user's 到点继续 press; it never resumes silently (2026-11-30)"
+    },
+    {
       "id": "adr-number",
       "pattern": "\\b[Aa][Dd][Rr][Ss]?[-_ /]?#?\\d{3,4}\\b",
       "canary": "ADR 0026",

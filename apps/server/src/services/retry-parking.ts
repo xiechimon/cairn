@@ -2,8 +2,6 @@ import {
   type BuildRecord,
   CHIEF_NOTICE_KIND,
   classifyRetryFailureWithCode,
-  RETRY_AFTER_MAX_MS,
-  RETRY_AFTER_MIN_MS,
   RETRY_PARKED_MARK,
   type RetryFailureClass,
   type RetryReasonCode,
@@ -12,7 +10,7 @@ import {
   UNSTARTED_STEP_STATUSES,
   WORKFLOW_PUSH_REFUSAL,
 } from '@cairn/shared';
-import { and, eq, gt, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, chiefMessage, message, step, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -22,34 +20,27 @@ import { coordinatorThreadRow, ensureChief } from './chief.js';
 import { reconcileOwners } from './owner.js';
 import {
   automaticRetryOwed,
-  budgetExhaustedReason,
   ERROR_SCAN_LIMIT,
-  FAILED_BUILD_WINDOW_MS,
-  FAILED_BUILDS_PER_HOUR_LIMIT,
   jitteredRetryDelayMs,
   nominalDelayForClass,
   resolvedClassFor,
   retryIsParked,
   runtimeUpdateReason,
   sanitizeDetail,
-  UNKNOWN_RETRY_LIMIT,
 } from './retry-policy.js';
 import { routeForStep } from './routing-rules.js';
 
 export {
   AUTOMATIC_RETRY_BASE_MS,
-  AUTOMATIC_RETRY_LIMIT,
+  AUTOMATIC_RETRY_CAP_MS,
   automaticRetryDelayMs,
   automaticRetryDueAt,
   automaticRetryOwed,
-  FAILED_BUILD_WINDOW_MS,
-  FAILED_BUILDS_PER_HOUR_LIMIT,
   failureNeedsHuman,
   jitteredRetryDelayMs,
   RETRY_PARKED_MARK,
   type RetryBuildSlice,
   retryIsParked,
-  UNKNOWN_RETRY_LIMIT,
 } from './retry-policy.js';
 
 function workflowPushRefused(error: string): boolean {
@@ -109,10 +100,8 @@ function formatChiefParkNotice(input: {
   reasonCode: RetryReasonCode;
   runtimeUpdate: ReturnType<typeof runtimeUpdateRequired>;
   rejectedModel: string | null;
-  retryAttempt: number;
-  failures: number;
 }): string {
-  const { reasonCode, runtimeUpdate, rejectedModel, retryAttempt, failures } = input;
+  const { reasonCode, runtimeUpdate, rejectedModel } = input;
   if (runtimeUpdate !== null) return runtimeUpdateReason(runtimeUpdate);
   if (reasonCode === 'model_unavailable') {
     return `${RETRY_PARKED_MARK}: model unavailable (${sanitizeDetail(rejectedModel) ?? 'unknown'}). Update Settings → Model before retrying.`;
@@ -141,18 +130,6 @@ function formatChiefParkNotice(input: {
   if (reasonCode === 'branch_divergence') {
     return `${RETRY_PARKED_MARK}: remote branch diverged. Reconcile the branch before retrying. Open the task to see the error.`;
   }
-  if (reasonCode === 'window_exhausted') {
-    return `${RETRY_PARKED_MARK}: transient retry window exhausted (6h, ${retryAttempt} retries). Open the task to see the error.`;
-  }
-  if (reasonCode === 'rate_limit_exhausted') {
-    return `${RETRY_PARKED_MARK}: rate limit wait exhausted (24h). Open the task to see the error.`;
-  }
-  if (reasonCode === 'retries_exhausted') {
-    return `${RETRY_PARKED_MARK}: automatic retries exhausted (${UNKNOWN_RETRY_LIMIT}). Open the task to see the error.`;
-  }
-  if (reasonCode === 'breaker') {
-    return `${RETRY_PARKED_MARK}: ${failures} failed builds in one hour (limit ${FAILED_BUILDS_PER_HOUR_LIMIT}). Open the task to see the error.`;
-  }
   return `${RETRY_PARKED_MARK}: automatic retries stopped. Open the task to see the error.`;
 }
 
@@ -161,10 +138,8 @@ function formatParkedMessage(input: {
   reasonCode: RetryReasonCode;
   runtimeUpdate: ReturnType<typeof runtimeUpdateRequired>;
   rejectedModel: string | null;
-  retryAttempt: number;
-  failures: number;
 }): string {
-  const { error, reasonCode, runtimeUpdate, rejectedModel, retryAttempt, failures } = input;
+  const { error, reasonCode, runtimeUpdate, rejectedModel } = input;
   if (error.startsWith(RETRY_PARKED_MARK)) return error;
   if (runtimeUpdate !== null) return `${runtimeUpdateReason(runtimeUpdate)}\n${error}`;
   if (reasonCode === 'model_unavailable') {
@@ -191,16 +166,7 @@ function formatParkedMessage(input: {
   if (reasonCode === 'gate_rejection') {
     return error;
   }
-  if (reasonCode === 'window_exhausted') {
-    return `${RETRY_PARKED_MARK}: transient retry window exhausted (6h, ${retryAttempt} retries). Last error: ${error}`;
-  }
-  if (reasonCode === 'rate_limit_exhausted') {
-    return `${RETRY_PARKED_MARK}: rate limit wait exhausted (24h). Last error: ${error}`;
-  }
-  if (reasonCode === 'retries_exhausted') {
-    return `${RETRY_PARKED_MARK}: automatic retries exhausted (${UNKNOWN_RETRY_LIMIT}). Last error: ${error}`;
-  }
-  return `${RETRY_PARKED_MARK}: ${failures} failed builds in one hour (limit ${FAILED_BUILDS_PER_HOUR_LIMIT}). Last error: ${error}`;
+  return `${RETRY_PARKED_MARK}: automatic retries stopped. Last error: ${error}`;
 }
 
 export function parkFailedBuild(deps: BuildDeps, buildId: string, now = nowMs()): boolean {
@@ -208,34 +174,12 @@ export function parkFailedBuild(deps: BuildDeps, buildId: string, now = nowMs())
   if (!row || workflowPushRefused(row.errorMessage ?? '')) return false;
   const owner = deps.db.select().from(todo).where(eq(todo.id, row.todoId)).get();
   if (!owner || owner.latestBuildId !== buildId || owner.archivedAt !== null) return false;
-  const failures = deps.db
-    .selectDistinct({ id: build.id })
-    .from(build)
-    .innerJoin(step, eq(step.buildId, build.id))
-    .where(
-      and(
-        eq(build.todoId, owner.id),
-        ne(build.triggerSource, 'retry'),
-        eq(step.status, 'failed'),
-        isNotNull(build.errorMessage),
-        gt(sql`coalesce(${step.finishedAt}, ${build.createdAt})`, now - FAILED_BUILD_WINDOW_MS),
-        lte(sql`coalesce(${step.finishedAt}, ${build.createdAt})`, now),
-      ),
-    )
-    .all().length;
   const error = row.errorMessage ?? '';
-  const { failureClass, classified } = resolvedClassFor(row, now);
-  const exhausted = budgetExhaustedReason(deps.db, row, now);
-  const permanentParked = retryIsParked(error, row.failureCode);
-  const breakerTripped = failures > FAILED_BUILDS_PER_HOUR_LIMIT;
-  if (!permanentParked && exhausted === null && !breakerTripped) return false;
+  if (!retryIsParked(error, row.failureCode)) return false;
+  const { classified } = resolvedClassFor(row, now);
 
-  const reasonCode: RetryReasonCode = permanentParked
-    ? classified.reasonCode
-    : exhausted !== null
-      ? exhausted
-      : 'breaker';
-  const parkedClass: RetryFailureClass = permanentParked ? 'permanent' : failureClass;
+  const reasonCode: RetryReasonCode = classified.reasonCode;
+  const parkedClass: RetryFailureClass = 'permanent';
   const modelUnavailable = reasonCode === 'model_unavailable';
   const rejectedModel = modelUnavailable ? rejectedModelOf(deps.db, owner, error) : null;
   const runtimeUpdate = runtimeUpdateRequired(error);
@@ -244,15 +188,11 @@ export function parkFailedBuild(deps: BuildDeps, buildId: string, now = nowMs())
     reasonCode,
     runtimeUpdate,
     rejectedModel,
-    retryAttempt: row.retryAttempt,
-    failures,
   });
   const noticeReason = formatChiefParkNotice({
     reasonCode,
     runtimeUpdate,
     rejectedModel,
-    retryAttempt: row.retryAttempt,
-    failures,
   });
   const baseId = `retry-parked-${buildId}`;
   const priorBase =
@@ -360,7 +300,7 @@ export function scheduleOrParkFailedBuild(
       .run();
     return { parked: true, nextRetryAt: null };
   }
-  if (!automaticRetryOwed(deps.db, row, now)) {
+  if (!automaticRetryOwed(deps.db, row)) {
     deps.db
       .update(build)
       .set({ retryClass: classified.failureClass, retryNextAt: null })
@@ -368,28 +308,17 @@ export function scheduleOrParkFailedBuild(
       .run();
     return { parked: false, nextRetryAt: null };
   }
-  const windowStartedAt = row.retryWindowStartedAt ?? now;
+  const failureClass = classified.failureClass;
+  const nominal = nominalDelayForClass(failureClass, row.retryAttempt, classified.retryAfterMs);
   const nextRetryAt =
-    classified.failureClass === 'rate_limit'
-      ? classified.resetAt !== null
-        ? Math.max(now + RETRY_AFTER_MIN_MS, Math.min(classified.resetAt, now + RETRY_AFTER_MAX_MS))
-        : classified.retryAfterMs !== null
-          ? now +
-            Math.max(RETRY_AFTER_MIN_MS, Math.min(classified.retryAfterMs, RETRY_AFTER_MAX_MS))
-          : now +
-            jitteredRetryDelayMs(nominalDelayForClass('rate_limit', row.retryAttempt), 0.1, random)
-      : now +
-        jitteredRetryDelayMs(
-          nominalDelayForClass(classified.failureClass, row.retryAttempt),
-          0.2,
-          random,
-        );
+    failureClass === 'rate_limit' && classified.retryAfterMs !== null
+      ? now + nominal
+      : now + jitteredRetryDelayMs(nominal, 0.2, random);
   deps.db
     .update(build)
     .set({
-      retryClass: classified.failureClass,
+      retryClass: failureClass,
       retryNextAt: nextRetryAt,
-      retryWindowStartedAt: windowStartedAt,
       retryParkReason: null,
     })
     .where(eq(build.id, buildId))

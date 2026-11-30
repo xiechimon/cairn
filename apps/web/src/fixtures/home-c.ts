@@ -545,9 +545,7 @@ const retryWaiting: TodoRecord = {
     failureClass: 'transient',
     reasonCode: 'network',
     attempt: 2,
-    maxAttempts: 20,
     nextRetryAt: RETRY_AT,
-    windowEndsAt: RETRY_NOW + 6 * 3_600_000,
   },
 };
 
@@ -584,10 +582,10 @@ export const homeCRetry: FixtureSet = {
         { kind: 'user', text: '检查网关连接并重试失败的请求', at: '20:12' },
         {
           kind: 'fail',
-          label: '网络中断',
+          label: '自动重试中',
           labelVars: {},
           schedule: {
-            key: '{time} 自动重试（第 {attempt} 次）',
+            key: '第 {attempt} 次 · 下次 {time}',
             vars: { time: formatRetryClock(RETRY_AT), attempt: 2 },
           },
           body: '',
@@ -614,7 +612,7 @@ export const homeCRetry: FixtureSet = {
           kind: 'streaming',
           startedAt: RETRY_NOW - 304_000,
           quotaHeld: true,
-          label: '{lane}：等待额度 · {probe} 恢复',
+          label: '{lane}：额度用完 · {probe} 恢复',
           labelVars: { lane: 'Claude Pro', probe: formatRetryWhen(QUOTA_AT) },
         },
       ],

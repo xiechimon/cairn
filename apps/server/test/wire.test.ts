@@ -220,6 +220,7 @@ const INFERRED_ROUTES = [
   'PUT /api/teams/{id}/drafts/{scope}',
   'POST /api/builds/{id}/stop',
   'POST /api/builds/{id}/retry-now',
+  'POST /api/builds/{id}/quota-resume',
   'POST /api/builds/{id}/tasks/{taskId}/stop',
   'GET /api/teams/{id}/model-sources',
   'PUT /api/teams/{id}/provider-order',
@@ -295,6 +296,7 @@ const M5_ROUTES = [
   'GET /api/builds/{id}/changes',
   'GET /api/builds/{id}/changes/file',
   'GET /api/builds/{id}/usage',
+  'POST /api/builds/{id}/quota-resume',
 ];
 
 function normalizePath(path: string): string {

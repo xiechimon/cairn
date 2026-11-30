@@ -1580,6 +1580,16 @@ export function useApiMutations(teamId: string | undefined) {
       onSuccess: invalidateAll,
       onError: invalidateAll,
     }),
+    quotaResume: useMutation({
+      meta: { action: '到点继续' },
+      mutationFn: (input: { buildId: string; scheduled: boolean }) =>
+        api.post<{ delegated: true; resumeAt: number | null }>(
+          `/api/builds/${encodeURIComponent(input.buildId)}/quota-resume`,
+          { scheduled: input.scheduled },
+        ),
+      onSuccess: invalidateAll,
+      onError: invalidateAll,
+    }),
     createSchedule: useMutation({
       meta: { action: '创建定时任务' },
       mutationFn: (body: CreateScheduleBody) =>

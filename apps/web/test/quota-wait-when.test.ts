@@ -31,7 +31,7 @@ const held = (over: Partial<TodoRecord> = {}): TodoRecord =>
 describe('quota wait wording', () => {
   it('the card phrase names the model and the resume time', () => {
     const phrase = todoRetryPhrase(held());
-    expect(phrase?.key).toBe('等待额度 · {model} · {time} 恢复');
+    expect(phrase?.key).toBe('额度用完 · {model} · {time} 恢复');
     expect(phrase?.params?.model).toBe('claude-sonnet-5-5');
   });
 
@@ -44,7 +44,7 @@ describe('quota wait wording', () => {
       t,
     });
     expect(meta).toBe(`claude-sonnet-5-5 · ${formatRetryWhen(NOW + 60_000)} 恢复`);
-    expect(meta).not.toContain('等待额度');
+    expect(meta).not.toContain('额度用完');
   });
 
   it('a wait without a reported model still says when it resumes', () => {

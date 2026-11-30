@@ -90,16 +90,15 @@ describe('server notice localization', () => {
       expect(HAN.test(fallback.snippet ?? '')).toBe(false);
       expect(HAN.test(notificationDisplayText(fallback, 'en').body)).toBe(false);
 
-      const watchdog = notifyWatchdogFlag(deps, todo, {
+      const machine = notifyWatchdogFlag(deps, todo, {
         kind: 'server_notice',
-        parts: [
-          { reason: 'watchdog_stuck', vars: { kind: 'build', time: '09:30' } },
-          { reason: 'watchdog_gate_block', vars: { count: '3' } },
-        ],
+        parts: [{ reason: 'no_machine_no_runner', vars: { minutes: '12' } }],
       });
-      expect(watchdog.snippet).toContain('Step build has made no progress');
-      expect(watchdog.snippet).toContain('3 rounds');
-      expect(HAN.test(watchdog.snippet ?? '')).toBe(false);
+      expect(machine.snippet).toContain('No online machine can run this step');
+      expect(machine.snippet).toContain('12 min');
+      expect(HAN.test(machine.snippet ?? '')).toBe(false);
+      expect(SERVER_NOTICE_REASONS).not.toContain('watchdog_stuck');
+      expect(SERVER_NOTICE_REASONS).not.toContain('watchdog_gate_block');
 
       const quota = notifyQuotaWait(deps, todo, {
         kind: 'quota',

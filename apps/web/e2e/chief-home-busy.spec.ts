@@ -992,7 +992,8 @@ test.describe('the floating status mark and the home banner', () => {
     await page.goto('/app');
     const home = page.getByTestId('home-c');
     const notice = home.locator('[data-quota-banner]');
-    await expect(notice).toContainText('1 个任务挂起等额度');
+    await expect(notice).toContainText('额度用完');
+    await expect(notice).toContainText('1 个任务 ·');
     await expect(home.getByTestId('chief-status-pill')).not.toHaveText('');
     const noticeBox = await notice.boundingBox();
     const composerBox = await home.getByTestId('chief-composer-input').boundingBox();

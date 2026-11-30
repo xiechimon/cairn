@@ -115,7 +115,7 @@ function markerLabels(html: string): string[] {
 const STATUS_ROWS: { name: string; html: () => string; reason: string }[] = [
   {
     name: 'waiting to retry',
-    reason: '网络中断',
+    reason: '自动重试中',
     html: () =>
       transcriptHtml(
         retried({
@@ -123,9 +123,7 @@ const STATUS_ROWS: { name: string; html: () => string; reason: string }[] = [
           failureClass: 'transient',
           reasonCode: 'network',
           attempt: 2,
-          maxAttempts: 20,
           nextRetryAt: NOW + 3 * 60_000,
-          windowEndsAt: NOW + 6 * 3_600_000,
         }),
       ),
   },
@@ -145,7 +143,7 @@ const STATUS_ROWS: { name: string; html: () => string; reason: string }[] = [
   },
   {
     name: 'quota wait',
-    reason: 'Claude Pro · claude-sonnet-5-5：等待额度',
+    reason: 'Claude Pro · claude-sonnet-5-5：额度用完',
     html: () => transcriptHtml(todo(1, 'building'), [quotaStep()]),
   },
 ];

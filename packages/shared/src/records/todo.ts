@@ -109,9 +109,7 @@ export const todoRetryStateSchema = z.discriminatedUnion('state', [
     failureClass: z.enum(['transient', 'rate_limit', 'unknown']),
     reasonCode: retryReasonCodeSchema,
     attempt: z.number().int().min(1),
-    maxAttempts: z.number().int().min(1).nullable(),
     nextRetryAt: epochMs,
-    windowEndsAt: epochMs,
   }),
   z.object({
     state: z.literal('parked'),

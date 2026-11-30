@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import {
-  AGENT_STALL_DEAD_TURN_TERMINAL,
   AGENT_STALL_MISSING_TOOLS_TERMINAL,
   isBackendRuntimeId,
   isChiefSideThreadId,
@@ -106,8 +105,7 @@ type Diagnosis =
       detail: string | undefined;
       progressAt: number;
     }
-  | { cause: 'dead_turn'; progressAt: number }
-  | { cause: 'silent_turn'; progressAt: number };
+  | { cause: 'dead_turn'; progressAt: number };
 
 function shortHash(value: string): string {
   return createHash('sha256').update(value).digest('hex').slice(0, 12);
@@ -219,9 +217,6 @@ function diagnoseStep(
     if (dead && now - stepActivityAt(row) >= DEAD_RUNNER_GRACE_MS) {
       return { cause: 'dead_turn', progressAt };
     }
-  }
-  if (now - progressAt >= quietMs) {
-    return { cause: 'silent_turn', progressAt };
   }
   return null;
 }
@@ -365,7 +360,7 @@ function requeueTurn(
     .set({
       status: 'pending',
       machineId: null,
-      sessionId: null,
+      sessionId: opts.freshSession ? null : current.sessionId,
       mcpGrant: null,
       lastProgressAt: null,
       freshSession: opts.freshSession || current.freshSession,
@@ -558,7 +553,7 @@ function handleTerminalStall(
   txDeps: BuildDeps,
   current: StepRow,
   context: StepContext,
-  cause: 'missing_tools' | 'dead_turn',
+  cause: 'missing_tools',
   now: number,
   reason: string,
   notice: StallNotice,
@@ -705,52 +700,16 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
       }
 
       if (diagnosis.cause === 'dead_turn') {
-        if (recoveryCount < 1) {
-          requeueTurn(
-            txDeps,
-            current,
-            freshContext,
-            'dead_turn',
-            now,
-            { kind: STALL_NOTICE_KIND, reason: 'dead_turn_requeued' },
-            { freshSession: false, incrementRecovery: true, holdSettle: false },
-          );
-        } else {
-          handleTerminalStall(
-            txDeps,
-            current,
-            freshContext,
-            'dead_turn',
-            now,
-            AGENT_STALL_DEAD_TURN_TERMINAL,
-            { kind: STALL_NOTICE_KIND, reason: 'dead_turn_terminal' },
-          );
-        }
-        return;
-      }
-
-      if (recoveryCount < 1) {
         requeueTurn(
           txDeps,
           current,
           freshContext,
-          'silent_turn',
+          'dead_turn',
           now,
-          freshContext.kind === 'chief'
-            ? { kind: STALL_NOTICE_KIND, reason: 'silent_turn_requeued_chief' }
-            : { kind: STALL_NOTICE_KIND, reason: 'silent_turn_requeued_worker' },
-          { freshSession: true, incrementRecovery: true, holdSettle },
+          { kind: STALL_NOTICE_KIND, reason: 'dead_turn_requeued' },
+          { freshSession: false, incrementRecovery: true, holdSettle: false },
         );
-      } else {
-        reportOnce(
-          txDeps,
-          current,
-          freshContext,
-          diagnosis,
-          now,
-          { kind: STALL_NOTICE_KIND, reason: 'silent_turn_terminal' },
-          false,
-        );
+        return;
       }
     });
   }

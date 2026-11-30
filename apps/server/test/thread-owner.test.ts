@@ -28,7 +28,7 @@ import {
   reconcileOwners,
   seedOwnerCheckpoints,
 } from '../src/services/owner.js';
-import { AUTOMATIC_RETRY_LIMIT, parkFailedBuild } from '../src/services/retry-parking.js';
+import { parkFailedBuild } from '../src/services/retry-parking.js';
 import { getTodo, setTodoArchived, setTodoPhase } from '../src/services/todos.js';
 import { askWorkerQuestion } from '../src/services/worker-questions.js';
 import { bootServer, seedSessionRoute, type TestServer } from './helpers.js';
@@ -101,22 +101,26 @@ function openWorld(
     })
     .run();
   const failure = opts.failure ?? 'owed-retry';
+  const parked =
+    failure === 'parked'
+      ? {
+          retryParkReason: 'auth' as const,
+          errorMessage: 'Task parked: authentication failed. Open the task to see the error.',
+        }
+      : failure === 'repeated'
+        ? { retryAttempt: 20, errorMessage: 'boom' }
+        : {};
   s.db
     .insert(buildTable)
     .values({
       id: buildId,
       todoId,
       withPlan: false,
-      prevPhase: failure === 'repeated' ? 'failed' : 'todo',
-      retryAttempt: failure === 'repeated' ? AUTOMATIC_RETRY_LIMIT : 0,
+      prevPhase: failure === 'repeated' || failure === 'parked' ? 'failed' : 'todo',
       triggerSource: 'user',
       createdAt: nowMs() - 60_000,
-      errorMessage:
-        opts.phase === 'failed'
-          ? failure === 'parked'
-            ? 'Task parked: 4 failed builds in one hour (limit 3). Last error: boom'
-            : 'boom'
-          : null,
+      errorMessage: opts.phase === 'failed' && failure !== 'parked' ? 'boom' : null,
+      ...parked,
       prNumber: opts.prNumber ?? null,
     })
     .run();
@@ -254,7 +258,12 @@ describe('ownerOf (#3512)', () => {
     },
     { name: 'info review', phase: 'review', output: 'info', owner: 'coordinator' },
     { name: 'failure owed a retry', phase: 'failed', failure: 'owed-retry', owner: null },
-    { name: 'repeated failure', phase: 'failed', failure: 'repeated', owner: 'coordinator' },
+    {
+      name: 'transient failure awaiting automatic retry',
+      phase: 'failed',
+      failure: 'repeated',
+      owner: null,
+    },
     { name: 'parked failure', phase: 'failed', failure: 'parked', owner: 'coordinator' },
     { name: 'question while building', phase: 'building', question: true, owner: 'coordinator' },
     { name: 'question while planning', phase: 'planning', question: true, owner: 'coordinator' },
@@ -334,7 +343,7 @@ describe('pending questions and the inbox read ownerOf (#3512)', () => {
 
 describe('reconcileOwners (#3512)', () => {
   test('a failure enqueues exactly one Coordinator wake and no owner notification', () => {
-    const w = openWorld({ phase: 'building', failure: 'repeated' });
+    const w = openWorld({ phase: 'building', failure: 'parked' });
     w.s.db
       .update(buildTable)
       .set({ errorMessage: 'boom' })
@@ -360,7 +369,7 @@ describe('reconcileOwners (#3512)', () => {
   });
 
   test('an unclaimed Coordinator wake hands the task back when its deadline event fires', () => {
-    const w = openWorld({ phase: 'building', failure: 'repeated' });
+    const w = openWorld({ phase: 'building', failure: 'parked' });
     w.s.db
       .update(buildTable)
       .set({ errorMessage: 'PR Auto-fix needs you: review round cap (3) reached' })
@@ -386,7 +395,7 @@ describe('reconcileOwners (#3512)', () => {
   });
 
   test('a claimed Coordinator wake is not handed back when its deadline event fires', () => {
-    const w = openWorld({ phase: 'building', failure: 'repeated' });
+    const w = openWorld({ phase: 'building', failure: 'parked' });
     w.s.db
       .update(buildTable)
       .set({ errorMessage: 'PR Auto-fix needs you: review round cap (3) reached' })
@@ -442,7 +451,7 @@ describe('reconcileOwners (#3512)', () => {
     }
     w.s.db
       .update(buildTable)
-      .set({ errorMessage: 'boom' })
+      .set({ errorMessage: 'invalid api key' })
       .where(eq(buildTable.id, w.buildId))
       .run();
     w.s.db
@@ -511,7 +520,7 @@ describe('reconcileOwners (#3512)', () => {
   });
 
   test('a write that skips the reconciler is caught by the sweep', () => {
-    const w = openWorld({ phase: 'building', failure: 'repeated' });
+    const w = openWorld({ phase: 'building', failure: 'parked' });
     w.s.db
       .update(buildTable)
       .set({ errorMessage: 'boom' })
@@ -528,7 +537,7 @@ describe('reconcileOwners (#3512)', () => {
   });
 
   test('a migrated task that fails right after boot still wakes the Coordinator once', () => {
-    const w = openWorld({ phase: 'building', failure: 'repeated' });
+    const w = openWorld({ phase: 'building', failure: 'parked' });
     w.s.db.update(todoTable).set({ lastNotifiedOwner: null, lastNotifiedWork: null }).run();
     seedOwnerCheckpoints(w.s.db);
     w.s.db
@@ -576,7 +585,7 @@ describe('a Coordinator turn that changes nothing hands the task to the owner (t
   };
 
   function failedWorld(): World {
-    const w = openWorld({ phase: 'building', failure: 'repeated' });
+    const w = openWorld({ phase: 'building', failure: 'parked' });
     w.s.db
       .update(buildTable)
       .set({ errorMessage: 'PR Auto-fix needs you: review round cap (3) reached' })

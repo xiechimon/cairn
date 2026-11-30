@@ -25,6 +25,7 @@ import { toastArchived } from './archive-toast.js';
 import { canRetryNow } from './retry-copy.js';
 import { MoveToProjectSub } from './task-move-menu.js';
 import { canMarkDone } from './use-mark-done.js';
+import { useQuotaResume } from './use-quota-resume.js';
 import { useRetryBuildNow } from './use-retry-now.js';
 
 const RENAME_FORM = 'task-rename-form';
@@ -104,6 +105,8 @@ export function TaskRowMenu({
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
   const retryBuild = useRetryBuildNow(teamId, todo);
+  const quotaResume = useQuotaResume(teamId, todo);
+  const quotaHeld = todo.quotaWait != null || todo.waitingOn?.on === 'quota';
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null);
   const archive = () => {
     if (!live) {
@@ -183,6 +186,25 @@ export function TaskRowMenu({
             >
               <RotateCw />
               {t('立即重试')}
+            </KeyedMenuItem>
+          )}
+          {quotaHeld && todo.latestBuildId != null && (
+            <KeyedMenuItem
+              shortcut="T"
+              data-action="quota-resume"
+              data-scheduled={quotaResume.armed ? '' : undefined}
+              aria-pressed={quotaResume.armed}
+              disabled={quotaResume.pending}
+              onClick={() => {
+                if (!live) {
+                  blockDemoWrite();
+                  return;
+                }
+                quotaResume.toggle();
+              }}
+            >
+              <RotateCw />
+              {t('到点继续')}
             </KeyedMenuItem>
           )}
           <MoveToProjectSub todo={todo} />

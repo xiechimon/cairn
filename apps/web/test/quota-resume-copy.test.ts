@@ -25,16 +25,16 @@ describe('quotaResumePhrase', () => {
   test('names what it waits for and when it resumes', () => {
     setActiveLocale('zh');
     expect(quotaResumePhrase('quota', SEVEN_DAYS_LATER)).toEqual({
-      key: '等待额度 · {time} 恢复',
+      key: '额度用完 · {time} 恢复',
       params: { time: formatRetryWhen(SEVEN_DAYS_LATER) },
     });
     expect(quotaResumePhrase('capacity', SAME_DAY)).toEqual({
-      key: '等待限流 · {time} 恢复',
+      key: '已限流 · {time} 恢复',
       params: { time: formatRetryWhen(SAME_DAY) },
     });
   });
 
   test('a hold with no stated resume time does not invent one', () => {
-    expect(quotaResumePhrase('quota', null)).toEqual({ key: '等待额度 · 恢复后自动继续' });
+    expect(quotaResumePhrase('quota', null)).toEqual({ key: '额度用完' });
   });
 });

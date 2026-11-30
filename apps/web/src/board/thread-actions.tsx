@@ -30,14 +30,15 @@ import { RouteOverrideDialog } from './route-override-dialog.js';
 import { MoveToProjectSub } from './task-move-menu.js';
 import { RenameDialog } from './task-row-menu.js';
 import { canMarkDone, useMarkDone } from './use-mark-done.js';
+import { useQuotaResume } from './use-quota-resume.js';
 import { useRetryBuildNow } from './use-retry-now.js';
 import type { ThreadChat } from './use-thread-chat.js';
 
-export type ThreadActionKind = 'start' | 'approve' | 'retry' | 'unarchive';
+export type ThreadActionKind = 'start' | 'approve' | 'retry' | 'quota-resume' | 'unarchive';
 
 export function threadActionOf(todo: TodoRecord, running: boolean): ThreadActionKind | null {
   if (todo.archivedAt != null) return 'unarchive';
-  if (todo.quotaWait != null || todo.waitingOn?.on === 'quota') return 'retry';
+  if (todo.quotaWait != null || todo.waitingOn?.on === 'quota') return 'quota-resume';
   if (todo.phase === 'needs_input' || running) return null;
   switch (todo.phase) {
     case 'todo':
@@ -55,6 +56,10 @@ const ACTION_COPY: Record<ThreadActionKind, { reason: string; primary: string }>
   start: { reason: '尚未开始。', primary: '开始' },
   approve: { reason: '计划已就绪。要改计划，直接在下面回复。', primary: '批准计划' },
   retry: { reason: '立即重新运行这个任务，或在下面回复说明怎么改。', primary: '立即重试' },
+  'quota-resume': {
+    reason: '额度用完。到点继续会按恢复时间继续运行；再按一次取消。',
+    primary: '到点继续',
+  },
   unarchive: { reason: '这个任务已归档。取消归档后才能发消息。', primary: '取消归档' },
 };
 
@@ -90,6 +95,7 @@ export function useThreadActions({
   const { markDone, dialogs: markDoneDialogs } = useMarkDone(todo);
   const orchestrateStart = useOrchestrateStart();
   const retryBuild = useRetryBuildNow(teamId, todo);
+  const quotaResume = useQuotaResume(teamId, todo);
   const chiefQ = useChief(teamId, live);
   const chiefThreadsQ = useChiefThreads(teamId, live);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -113,6 +119,7 @@ export function useThreadActions({
     }
     retryBuild.retryNow(buildId);
   });
+  const resumeAtReset = guard(() => quotaResume.toggle());
   const approve = guard(() => {
     if (buildId == null) return;
     mutations.stepAction.mutate(
@@ -177,11 +184,13 @@ export function useThreadActions({
     orchestrateStart.pendingId === todo.id ||
     mutations.stepAction.isPending ||
     retryBuild.pending ||
+    quotaResume.pending ||
     mutations.setTodoArchived.isPending;
   const runPrimary: Record<ThreadActionKind, () => void> = {
     start: orchestrate,
     approve,
     retry: retryNow,
+    'quota-resume': resumeAtReset,
     unarchive: setArchived(false),
   };
 
@@ -227,8 +236,15 @@ export function useThreadActions({
                     onClick={runPrimary[kind]}
                     disabled={pending || orchestrating}
                     data-orchestrating={orchestrating ? 'true' : undefined}
+                    data-testid={kind === 'quota-resume' ? 'quota-resume-button' : undefined}
+                    data-scheduled={kind === 'quota-resume' && quotaResume.armed ? '' : undefined}
+                    aria-pressed={kind === 'quota-resume' ? quotaResume.armed : undefined}
                     aria-description={t(ACTION_COPY[kind].reason)}
-                    className={cn(REPLY_CHIP_CLS, 'w-auto')}
+                    className={cn(
+                      REPLY_CHIP_CLS,
+                      'w-auto',
+                      kind === 'quota-resume' && quotaResume.armed && 'bg-(--card-button)/10',
+                    )}
                   />
                 }
               >

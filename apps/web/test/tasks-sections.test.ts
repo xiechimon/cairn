@@ -70,7 +70,7 @@ describe('a quota-held task row names its model beside the reset time', () => {
         },
       }),
     );
-    expect(copy.what.key).toBe('等待额度 · {model} · {time} 恢复');
+    expect(copy.what.key).toBe('额度用完 · {model} · {time} 恢复');
     expect(copy.what.params?.model).toBe('claude-sonnet-5-5');
   });
 });
@@ -224,14 +224,12 @@ describe('rows that do not wait on the owner', () => {
           failureClass: 'transient',
           reasonCode: 'server_error',
           attempt: 2,
-          maxAttempts: null,
           nextRetryAt: retryAt,
-          windowEndsAt: now + 6 * 3_600_000,
         },
       }),
     );
     expect(scheduled.what).toEqual({
-      key: '{time} 自动重试（第 {attempt} 次）',
+      key: '自动重试中 · 第 {attempt} 次 · 下次 {time}',
       params: { time: formatRetryWhen(retryAt), attempt: 2 },
     });
     expect(scheduled.where).toBeNull();

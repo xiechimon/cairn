@@ -18,7 +18,6 @@ import {
   chiefThread,
   machine as machineTable,
   message as messageTable,
-  notification as notificationTable,
   project as projectTable,
   provider as providerTable,
   routingRule,
@@ -40,7 +39,6 @@ import {
 } from '../src/services/stall-monitor.js';
 import { writeQuota } from '../src/services/step-groups/quota.js';
 import { writeWorkerQuestion } from '../src/services/worker-question-store.js';
-import { sweepWorkerWatchdog } from '../src/services/worker-watchdog.js';
 import { bootServer, seedRoute, seedSessionRoute, type TestServer } from './helpers.js';
 import { insertStepFixture, readStepFixture } from './step-groups-fixture.js';
 
@@ -401,7 +399,8 @@ describe('stall-monitor', () => {
     expect(
       stallNoticeSchema.parse(JSON.parse(String(chiefSystemMessages(s, c.threadId)[0]?.content))),
     ).toMatchObject({ kind: STALL_NOTICE_KIND, reason: 'permission_wait_chief' });
-    expect(getStep(s, cCard.stepId).status).toBe('pending');
+    expect(getStep(s, cCard.stepId).status).toBe('claimed');
+    expect(chiefSystemMessages(s, cCard.threadId)).toHaveLength(0);
     scheduler.stop();
 
     sweepStallMonitor(s.svc, now + MINUTE);
@@ -701,7 +700,7 @@ describe('stall-monitor', () => {
     ).toMatchObject({ kind: STALL_NOTICE_KIND, reason: 'model_fallback_quota' });
   });
 
-  test('dead_turn: respects 60s grace and admitPresence reconnect, requeues once, and terminates on repeat', () => {
+  test('dead_turn: respects 60s grace and admitPresence reconnect, keeps the same session across requeues', () => {
     s = bootServer();
     setupProjectAndProvider(s);
     const now = Date.now();
@@ -724,6 +723,11 @@ describe('stall-monitor', () => {
       lastHeartbeatAt: now - 30_000,
       lastProgressAt: now - 30_000,
     });
+    s.db
+      .update(stepTable)
+      .set({ sessionId: 'session-dead-1' })
+      .where(eq(stepTable.id, w.stepId))
+      .run();
 
     sweepStallMonitor(s.svc, now);
     expect(getStep(s, w.stepId).status).toBe('claimed');
@@ -737,6 +741,8 @@ describe('stall-monitor', () => {
     sweepStallMonitor(s.svc, now + DEAD_RUNNER_GRACE_MS);
     expect(getStep(s, w.stepId).status).toBe('pending');
     expect(getStep(s, w.stepId).holdReason).toBeNull();
+    expect(getStep(s, w.stepId).freshSession).toBe(false);
+    expect(getStep(s, w.stepId).sessionId).toBe('session-dead-1');
     expect(getStep(s, w.stepId).stallState?.recoveryCount).toBe(1);
     expect(taskSystemMessages(s, w.buildId)).toHaveLength(1);
     expect(
@@ -755,7 +761,9 @@ describe('stall-monitor', () => {
       .where(eq(stepTable.id, w.stepId))
       .run();
     sweepStallMonitor(s.svc, now + 2 * DEAD_RUNNER_GRACE_MS + 2_000);
-    expect(getStep(s, w.stepId).status).toBe('failed');
+    expect(getStep(s, w.stepId).status).toBe('pending');
+    expect(getStep(s, w.stepId).sessionId).toBe('session-dead-1');
+    expect(getStep(s, w.stepId).stallState?.recoveryCount).toBe(2);
   });
 
   test('a Coordinator turn requeued from an offline Runner leaves the offline card and banner as its only notices', () => {
@@ -781,111 +789,46 @@ describe('stall-monitor', () => {
     expect(chiefSystemMessages(s, c.threadId)).toEqual([]);
   });
 
-  test('silent_turn: runtime-specific windows, in-server Coordinator restart, cap at 1 restart, and progress clears dedupe', () => {
+  test('quiet turns stay claimed: worker and in-server Coordinator silence is never restarted or failed', () => {
     s = bootServer();
     setupProjectAndProvider(s);
-    const now = Date.now() - 8 * MINUTE;
-    const machine = seedMachine(s, { id: 'm-silent', name: 'mac', online: true });
+    const now = Date.now();
+    const machine = seedMachine(s, { id: 'm-quiet', name: 'mac', online: true });
 
-    const agyW = seedWorkerStep(s, {
-      suffix: 'sil-agy',
+    const antigravity = seedWorkerStep(s, {
+      suffix: 'quiet-agy',
       machineId: machine.id,
       provider: 'antigravity',
-      claimedAt: now - 7 * MINUTE,
+      claimedAt: now - 15 * MINUTE,
       lastHeartbeatAt: now,
-      lastProgressAt: now - 7 * MINUTE,
+      lastProgressAt: now - 15 * MINUTE,
     });
-    const claudeW = seedWorkerStep(s, {
-      suffix: 'sil-claude',
+    const longQuiet = seedWorkerStep(s, {
+      suffix: 'quiet-long',
       machineId: machine.id,
       provider: 'claude-code',
-      claimedAt: now - 7 * MINUTE,
+      claimedAt: now - 180 * MINUTE,
       lastHeartbeatAt: now,
-      lastProgressAt: now - 7 * MINUTE,
-    });
-    const unknownW = seedWorkerStep(s, {
-      suffix: 'sil-unknown',
-      machineId: machine.id,
-      provider: undefined,
-      ranModel: null,
-      claimedAt: now - 10 * MINUTE,
-      lastHeartbeatAt: now,
-      lastProgressAt: now - 10 * MINUTE,
-    });
-    const activeW = seedWorkerStep(s, {
-      suffix: 'sil-active',
-      machineId: machine.id,
-      provider: 'antigravity',
-      claimedAt: now - 10 * MINUTE,
-      lastHeartbeatAt: now,
-      lastProgressAt: now - 1 * MINUTE,
+      lastProgressAt: now - 180 * MINUTE,
     });
     const chiefInServer = seedChiefStep(s, {
-      suffix: 'sil-chief',
+      suffix: 'quiet-chief',
       machineId: null,
       provider: 'antigravity',
-      claimedAt: now - 4 * MINUTE,
+      claimedAt: now - 5 * MINUTE,
       lastHeartbeatAt: now,
-      lastProgressAt: now - 4 * MINUTE,
+      lastProgressAt: now - 5 * MINUTE,
     });
 
     sweepStallMonitor(s.svc, now);
-    expect(getStep(s, agyW.stepId).status).toBe('pending');
-    expect(getStep(s, agyW.stepId).freshSession).toBe(true);
-    expect(getStep(s, agyW.stepId).holdReason).toBe('stall_recovery');
-    expect(getStep(s, claudeW.stepId).status).toBe('claimed');
-    expect(getStep(s, unknownW.stepId).status).toBe('claimed');
-    expect(getStep(s, activeW.stepId).status).toBe('claimed');
-    expect(getStep(s, chiefInServer.stepId).status).toBe('pending');
-    expect(getStep(s, chiefInServer.stepId).holdReason).toBe('stall_recovery');
 
-    sweepStallMonitor(s.svc, now + 6 * MINUTE);
-    expect(getStep(s, unknownW.stepId).status).toBe('pending');
-
-    s.db
-      .update(stepTable)
-      .set({
-        status: 'claimed',
-        machineId: machine.id,
-        claimedAt: now + 10_000,
-        lastHeartbeatAt: now + 10_000,
-        lastProgressAt: now + 10_000,
-        holdReason: null,
-        holdUntil: null,
-      })
-      .where(eq(stepTable.id, agyW.stepId))
-      .run();
-    s.db.transaction((tx) =>
-      writeQuota(tx, agyW.stepId, { ranModel: { provider: 'antigravity', modelId: 'm1' } }),
-    );
-    const again = now + 7 * MINUTE;
-    s.db
-      .update(stepTable)
-      .set({ lastHeartbeatAt: again })
-      .where(eq(stepTable.id, agyW.stepId))
-      .run();
-    sweepStallMonitor(s.svc, again);
-    expect(getStep(s, agyW.stepId).status).toBe('claimed');
-    const countBefore = taskSystemMessages(s, agyW.buildId).length;
-    sweepStallMonitor(s.svc, again + MINUTE);
-    expect(taskSystemMessages(s, agyW.buildId)).toHaveLength(countBefore);
-
-    reportTool(machineDeps(s), machine.id, agyW.stepId, {
-      id: 'tc-resume',
-      name: 'bash',
-      arguments: {},
-      result: 'ok',
-      isError: false,
-    });
-    expect(getStep(s, agyW.stepId).stallState?.reportedFingerprint).toBeUndefined();
-    const laterStall = Date.now() + 7 * MINUTE;
-    s.db
-      .update(stepTable)
-      .set({ lastHeartbeatAt: laterStall })
-      .where(eq(stepTable.id, agyW.stepId))
-      .run();
-    sweepStallMonitor(s.svc, laterStall);
-    expect(taskSystemMessages(s, agyW.buildId).length).toBeGreaterThan(countBefore);
+    for (const stepId of [antigravity.stepId, longQuiet.stepId, chiefInServer.stepId]) {
+      expect(getStep(s, stepId).status).toBe('claimed');
+      expect(getStep(s, stepId).stallState?.recoveryCount).toBeUndefined();
+    }
+    expect(taskSystemMessages(s, antigravity.buildId)).toEqual([]);
+    expect(taskSystemMessages(s, longQuiet.buildId)).toEqual([]);
+    expect(chiefSystemMessages(s, chiefInServer.threadId)).toEqual([]);
   });
 
   test('concurrency & fencing: stopPending wins, rollback emits zero events, late runner done returns 409, and Coordinator forGeneration fences all writes', async () => {
@@ -924,12 +867,14 @@ describe('stall-monitor', () => {
       machineId: machine.id,
       provider: 'antigravity',
       claimedAt: now - 7 * MINUTE,
-      lastHeartbeatAt: now,
+      lastHeartbeatAt: now - 2 * MINUTE,
       lastProgressAt: now - 7 * MINUTE,
     });
+    s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, machine.id)).run();
     const oldGen = wLate.claimedAt;
     sweepStallMonitor(s.svc, now);
-    expect(getStep(s, wLate.stepId).holdReason).toBe('stall_recovery');
+    expect(getStep(s, wLate.stepId).status).toBe('pending');
+    expect(getStep(s, wLate.stepId).holdReason).toBeNull();
 
     await expect(
       finishStep(machineDeps(s), 'other-machine', wLate.stepId, {
@@ -937,12 +882,12 @@ describe('stall-monitor', () => {
         generation: oldGen,
       }),
     ).rejects.toMatchObject({ status: 409 });
-    expect(getStep(s, wLate.stepId).holdReason).toBe('stall_recovery');
+    expect(getStep(s, wLate.stepId).holdReason).toBeNull();
 
     await expect(
       finishStep(machineDeps(s), machine.id, wLate.stepId, { status: 'stopped' }),
     ).rejects.toMatchObject({ status: 409 });
-    expect(getStep(s, wLate.stepId).holdReason).toBe('stall_recovery');
+    expect(getStep(s, wLate.stepId).holdReason).toBeNull();
 
     await expect(
       finishStep(machineDeps(s), machine.id, wLate.stepId, {
@@ -1001,6 +946,15 @@ describe('stall-monitor', () => {
       claimedAt: now - 4 * MINUTE,
       lastHeartbeatAt: now,
       lastProgressAt: now - 4 * MINUTE,
+      stallState: {
+        activity: {
+          phase: 'retrying',
+          stallSignal: 'quota',
+          detail: 'quota exceeded',
+          firstSeenAt: now - QUOTA_LOOP_GRACE_MS - 1_000,
+          at: now,
+        },
+      },
     });
     const baseApi = createCoordinatorServerApi({
       db: s.db,
@@ -1015,28 +969,20 @@ describe('stall-monitor', () => {
     });
     const genApi = baseApi.forGeneration!(c.stepId, c.claimedAt);
     sweepStallMonitor(s.svc, now);
-    await expect(genApi.stop(c.stepId)).resolves.toBe(false);
-    await expect(
-      genApi.transcriptRow(c.stepId, {
-        id: 'late-row',
-        role: 'assistant',
-        content: 'stale output',
-        createdAt: now,
-      }),
-    ).rejects.toThrow();
-    await expect(
-      genApi.done(c.stepId, {
-        status: 'success',
-        generation: c.claimedAt,
-        usage: [{ model: 'antigravity/m1', input: 100, output: 50, cacheRead: 0, cacheWrite: 0 }],
-      }),
-    ).rejects.toThrow();
+    expect(getStep(s, c.stepId).status).toBe('claimed');
+    await expect(genApi.stop(c.stepId)).resolves.toBeNull();
+    await genApi.transcriptRow(c.stepId, {
+      id: 'late-row',
+      role: 'assistant',
+      content: 'stale output',
+      createdAt: now,
+    });
     expect(
       s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'late-row')).get(),
-    ).toBeUndefined();
+    ).toBeDefined();
   });
 
-  test('exclusions, watchdog dedupe, and web mapper rendering', () => {
+  test('exclusions and web mapper rendering', () => {
     s = bootServer();
     setupProjectAndProvider(s);
     const now = Date.now();
@@ -1049,7 +995,7 @@ describe('stall-monitor', () => {
       provider: 'antigravity',
       prompt: 'run "local-merge" now',
       claimedAt: now - 7 * MINUTE,
-      lastHeartbeatAt: now,
+      lastHeartbeatAt: now - 2 * MINUTE,
       lastProgressAt: now - 7 * MINUTE,
     });
     const archived = seedWorkerStep(s, {
@@ -1089,6 +1035,7 @@ describe('stall-monitor', () => {
       lastProgressAt: now - 7 * MINUTE,
     });
 
+    s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, machine.id)).run();
     sweepStallMonitor(s.svc, now);
     expect(getStep(s, localMerge.stepId).status).toBe('claimed');
     expect(taskSystemMessages(s, localMerge.buildId)).toHaveLength(1);
@@ -1096,24 +1043,6 @@ describe('stall-monitor', () => {
     expect(taskSystemMessages(s, closed.buildId)).toHaveLength(0);
     expect(taskSystemMessages(s, superseded.buildId)).toHaveLength(0);
     expect(chiefSystemMessages(s, digest.threadId)).toHaveLength(0);
-
-    const wReported = seedWorkerStep(s, {
-      suffix: 'wd-dedupe',
-      machineId: machine.id,
-      provider: 'antigravity',
-      claimedAt: now - 35 * MINUTE,
-      lastHeartbeatAt: now,
-      lastProgressAt: now - 35 * MINUTE,
-      stallState: { recoveryCount: 1, reportedAt: now - 10 * MINUTE, reportedFingerprint: 'fp' },
-    });
-    expect(sweepWorkerWatchdog(s.svc, now)).toBe(0);
-    expect(
-      s.db
-        .select()
-        .from(notificationTable)
-        .where(eq(notificationTable.entityId, wReported.todoId))
-        .all(),
-    ).toHaveLength(0);
 
     expect(
       chiefNoticeContentSchema.safeParse({

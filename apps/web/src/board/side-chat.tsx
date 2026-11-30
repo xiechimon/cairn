@@ -54,7 +54,12 @@ import { EngineQuestion, EngineRawView } from './engine-run-view.js';
 import { OpenFileContext } from './file-pane.js';
 import { useOpenCoordinatorThread } from './open-composer.js';
 import { joinMeta, relativeTime } from './rel-time.js';
-import { isWaitingToRetry, quotaWaitWhen, todoRetryPhrase } from './retry-copy.js';
+import {
+  isWaitingToRetry,
+  quotaWaitWhen,
+  scheduledRetryMeta,
+  todoRetryPhrase,
+} from './retry-copy.js';
 import { STATUS_WORDS } from './status-words.js';
 import { acknowledgeTaskFailed } from './task-outbox.js';
 import { isWaiting, SECTION_LABEL } from './tasks-sections.js';
@@ -112,7 +117,9 @@ export function statusLineMeta({
   const need = platformWait?.platform ?? todo.routeOverride?.requiredCapabilities?.os;
   const needText =
     need === undefined ? null : t('需要 {platform}', { platform: RUNNER_OS_LABELS[need] });
-  const retryPhrase = todoRetryPhrase(todo);
+  const scheduledRetry =
+    todo.phase === 'failed' && todo.retry?.state === 'scheduled' ? todo.retry : null;
+  const retryPhrase = scheduledRetry === null ? todoRetryPhrase(todo) : null;
   const retryText = retryPhrase === null ? null : t(retryPhrase.key, retryPhrase.params);
   const quotaHeld = todo.quotaWait != null || todo.waitingOn?.on === 'quota';
   if (platformWait !== null) {
@@ -127,6 +134,10 @@ export function statusLineMeta({
     return joinMeta([needText, t(when.key, when.params)]);
   }
   if (retryText !== null) return joinMeta([needText, retryText]);
+  if (scheduledRetry !== null) {
+    const meta = scheduledRetryMeta(scheduledRetry);
+    return joinMeta([needText, t(meta.key, meta.params)]);
+  }
   if (quotaHeld) return joinMeta([needText, relativeTime(todo.phaseAt, now, t)]);
   if (needsYou && updates !== null) return t('{n} 条更新', { n: updates.lines.length });
   return joinMeta([needText, relativeTime(todo.phaseAt, now, t)]);
@@ -170,9 +181,9 @@ function StatusLine({
             ? t('等 {machine} 上线', { machine: platformWait.machine })
             : t('暂无 {platform} 执行机', { platform: RUNNER_OS_LABELS[platformWait.platform] })
           : quotaHeld
-            ? t('等额度')
+            ? t(todo.quotaWait?.kind === 'capacity' ? '已限流' : '额度用完')
             : scheduledRetry
-              ? t('等待重试')
+              ? t('自动重试中')
               : waitingOnChecks
                 ? t(STATUS_WORDS.waitingChecks)
                 : needsYou && todo.section != null && isWaiting(todo.section)

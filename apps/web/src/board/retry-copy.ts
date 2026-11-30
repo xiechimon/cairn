@@ -40,27 +40,27 @@ export function quotaResumePhrase(
   if (kind === 'quota') {
     if (modelId != null) {
       return retryAt === null
-        ? { key: '等待额度 · {model} · 恢复后自动继续', params: { model: modelId } }
+        ? { key: '额度用完 · {model}', params: { model: modelId } }
         : {
-            key: '等待额度 · {model} · {time} 恢复',
+            key: '额度用完 · {model} · {time} 恢复',
             params: { model: modelId, time: formatRetryWhen(retryAt) },
           };
     }
     return retryAt === null
-      ? { key: '等待额度 · 恢复后自动继续' }
-      : { key: '等待额度 · {time} 恢复', params: { time: formatRetryWhen(retryAt) } };
+      ? { key: '额度用完' }
+      : { key: '额度用完 · {time} 恢复', params: { time: formatRetryWhen(retryAt) } };
   }
   if (modelId != null) {
     return retryAt === null
-      ? { key: '等待限流 · {model} · 恢复后自动继续', params: { model: modelId } }
+      ? { key: '已限流 · {model}', params: { model: modelId } }
       : {
-          key: '等待限流 · {model} · {time} 恢复',
+          key: '已限流 · {model} · {time} 恢复',
           params: { model: modelId, time: formatRetryWhen(retryAt) },
         };
   }
   return retryAt === null
-    ? { key: '等待限流 · 恢复后自动继续' }
-    : { key: '等待限流 · {time} 恢复', params: { time: formatRetryWhen(retryAt) } };
+    ? { key: '已限流' }
+    : { key: '已限流 · {time} 恢复', params: { time: formatRetryWhen(retryAt) } };
 }
 
 export function quotaWaitWhen(
@@ -69,11 +69,11 @@ export function quotaWaitWhen(
 ): RetryPhrase {
   if (modelId == null) {
     return retryAt === null
-      ? { key: '恢复后自动继续' }
+      ? { key: '恢复后继续' }
       : { key: '{time} 恢复', params: { time: formatRetryWhen(retryAt) } };
   }
   return retryAt === null
-    ? { key: '{model} · 恢复后自动继续', params: { model: modelId } }
+    ? { key: '{model} · 恢复后继续', params: { model: modelId } }
     : { key: '{model} · {time} 恢复', params: { model: modelId, time: formatRetryWhen(retryAt) } };
 }
 
@@ -84,14 +84,17 @@ export function isWaitingToRetry(todo: Pick<TodoRecord, 'phase' | 'retry'>): boo
 export function scheduledRetryPhrase(
   retry: Extract<TodoRetryState, { state: 'scheduled' }>,
 ): RetryPhrase {
-  if (retry.failureClass === 'rate_limit') {
-    return quotaResumePhrase(
-      retry.reasonCode === 'quota' ? 'quota' : 'capacity',
-      retry.nextRetryAt,
-    );
-  }
   return {
-    key: '{time} 自动重试（第 {attempt} 次）',
+    key: '自动重试中 · 第 {attempt} 次 · 下次 {time}',
+    params: { time: formatRetryWhen(retry.nextRetryAt), attempt: retry.attempt },
+  };
+}
+
+export function scheduledRetryMeta(
+  retry: Extract<TodoRetryState, { state: 'scheduled' }>,
+): RetryPhrase {
+  return {
+    key: '第 {attempt} 次 · 下次 {time}',
     params: { time: formatRetryWhen(retry.nextRetryAt), attempt: retry.attempt },
   };
 }
@@ -238,5 +241,5 @@ export function todoRetryPhrase(todo: TodoRecord): RetryPhrase | null {
 
 export function canRetryNow(todo: TodoRecord): boolean {
   if (todo.archivedAt != null) return false;
-  return todo.phase === 'failed' || todo.quotaWait != null || todo.waitingOn?.on === 'quota';
+  return todo.phase === 'failed';
 }

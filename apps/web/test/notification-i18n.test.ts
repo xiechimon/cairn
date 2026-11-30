@@ -1,4 +1,4 @@
-import type { NotificationRecord, ServerNotice } from '@cairn/shared';
+import { SERVER_NOTICE_REASONS, type NotificationRecord, type ServerNotice } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import { notificationDisplayFor } from '../src/api/notification-display.js';
 import { localeSyncAction } from '../src/i18n/locale.js';
@@ -29,7 +29,7 @@ describe('notification display in the viewer language', () => {
       kind: 'server_notice',
       parts: [
         { reason: 'quota_wait_quota', vars: { provider: 'Anthropic' } },
-        { reason: 'watchdog_gate_block', vars: { count: '3' } },
+        { reason: 'no_machine_no_runner', vars: { minutes: '12' } },
       ],
     };
     const structured = record({ notice, snippet: 'Anthropic 额度空：任务挂起等额度' });
@@ -37,7 +37,8 @@ describe('notification display in the viewer language', () => {
     expect(en.title).toBe('Checkout flow');
     expect(en.body).not.toMatch(HAN);
     expect(en.body).toContain('out of quota');
-    expect(en.body).toContain('3 rounds');
+    expect(en.body).toContain('12 min');
+    expect(SERVER_NOTICE_REASONS).not.toContain('watchdog_gate_block');
     expect(en.href).toBe('/app?thread=todo-1');
 
     const zh = notificationDisplayFor(structured, 'zh');

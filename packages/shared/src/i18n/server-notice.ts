@@ -9,12 +9,12 @@ export type ServerTextVars = Record<string, string | number>;
 
 export const SERVER_TEXT = {
   quota_wait_quota: {
-    zh: '{provider} 额度空：任务挂起等额度，额度恢复后自动继续运行',
-    en: '{provider} is out of quota; the task is parked until quota recovers, then continues automatically',
+    zh: '{provider} 额度用完：任务停在「到点继续」，点一下按恢复时间继续运行。',
+    en: '{provider} is out of quota. The task waits on Resume at reset; one press continues it at the reset time.',
   },
   quota_wait_capacity: {
-    zh: '{provider} 限流：任务挂起等额度，额度恢复后自动继续运行',
-    en: '{provider} is rate-limited; the task is parked until the limit clears, then continues automatically',
+    zh: '{provider} 限流：任务停在「到点继续」，点一下按恢复时间继续运行。',
+    en: '{provider} is rate-limited. The task waits on Resume at reset; one press continues it at the reset time.',
   },
   model_fallback_quota: {
     zh: '已换备用模型：{from} 额度用完，改用 {to} 继续运行。换了服务商不续旧会话，任务说明会重新带上。',
@@ -47,22 +47,6 @@ export const SERVER_TEXT = {
   route_switch_provider_unavailable: {
     zh: '已换备用模型：{from}（服务商不可用），改用 {to} 运行。',
     en: 'Fallback model: {from} (provider unavailable); running on {to}.',
-  },
-  watchdog_stuck: {
-    zh: '步骤 {kind} 自 {time} 起没有任何新进展，任务可能已停滞',
-    en: 'Step {kind} has made no progress since {time}; the task may be stalled',
-  },
-  watchdog_gate_block: {
-    zh: '验收已连续 {count} 轮拦下改动（BLOCK），任务在同一处打转',
-    en: 'Acceptance blocked the change {count} rounds in a row; the task is going in circles',
-  },
-  watchdog_gate_mismatch: {
-    zh: '验收 {count} 次判定交付版本与预期不一致，改动可能偏离了任务',
-    en: 'Acceptance found the delivered version different from the expected one {count} times; the change may be drifting from the task',
-  },
-  watchdog_repeated_failure: {
-    zh: '同一个失败已连续出现 {count} 次：{error}',
-    en: 'The same failure repeated {count} times: {error}',
   },
   no_machine_capability_missing: {
     zh: '没有在线执行机满足要求（缺 {missing}），已等待 {minutes} 分钟',
@@ -244,41 +228,13 @@ export const SERVER_TEXT = {
     zh: '原运行器已失联且心跳中断，已自动重新排队继续执行。（还缺：{missing}）',
     en: 'The original runner stopped responding and its heartbeat is gone; the task was requeued automatically. (Still missing: {missing})',
   },
-  stall_dead_turn_terminal: {
-    zh: '重派后的运行器再次失联中断，已结束本轮避免循环，请检查执行机状态。',
-    en: 'The reassigned runner also stopped responding; this turn ended to avoid a loop. Check the machine.',
-  },
-  stall_dead_turn_terminal_missing: {
-    zh: '重派后的运行器再次失联中断，已结束本轮避免循环，请检查执行机状态。（还缺：{missing}）',
-    en: 'The reassigned runner also stopped responding; this turn ended to avoid a loop. Check the machine. (Still missing: {missing})',
-  },
-  stall_silent_turn_requeued_chief: {
-    zh: '对话已有一段时间无新工具调用或输出，已自动停止旧回合并重启本轮。',
-    en: 'The conversation had no new tool calls or output for a while; the old turn was stopped and this turn restarted automatically.',
-  },
-  stall_silent_turn_requeued_worker: {
-    zh: '步骤已有一段时间无新工具调用或输出，已自动停止旧会话并新建会话重试一次。',
-    en: 'The step had no new tool calls or output for a while; the old session was stopped and a new session started to retry once.',
-  },
-  stall_silent_turn_requeued_worker_missing: {
-    zh: '步骤已有一段时间无新工具调用或输出，已自动停止旧会话并新建会话重试一次。（还缺：{missing}）',
-    en: 'The step had no new tool calls or output for a while; the old session was stopped and a new session started to retry once. (Still missing: {missing})',
-  },
-  stall_silent_turn_terminal: {
-    zh: '自动重启后本轮仍无新进展，未继续重启，请查看当前执行状态。',
-    en: 'This turn still made no progress after the automatic restart and was not restarted again. Check the current run state.',
-  },
-  stall_silent_turn_terminal_missing: {
-    zh: '自动重启后本轮仍无新进展，未继续重启，请查看当前执行状态。（还缺：{missing}）',
-    en: 'This turn still made no progress after the automatic restart and was not restarted again. Check the current run state. (Still missing: {missing})',
-  },
   stall_quota_parked_chief: {
     zh: '模型 {provider} 额度或限流持续重试超过 60 秒且无可用备用模型，已暂停等待恢复。',
     en: 'Model {provider} has been rate-limited or out of quota for over 60 seconds and no fallback model is available; the run is paused until it recovers.',
   },
   quota_wait_no_fallback: {
-    zh: '{provider} 额度空，且没有其它可用的模型：任务挂起，额度恢复后自动继续。想现在就继续，在「设置 > 模型」里换一个模型，任务会立即重新开始。',
-    en: '{provider} is out of quota and no other configured model can run this task. It stays parked and continues when quota returns; switching a model in Settings > Model restarts it at once.',
+    zh: '{provider} 额度用完，且没有其它可用的模型：任务停在「到点继续」，点一下按恢复时间继续；或在「设置 > 模型」里换一个模型立即重新开始。',
+    en: '{provider} is out of quota and no other configured model can run this task. It waits on Resume at reset; or switch a model in Settings > Model to restart it at once.',
   },
   workspace_wait_notice: {
     zh: '另一个对话正在使用这个工作区，这条消息在等它结束后再继续（最多 {seconds} 秒）。',
@@ -336,13 +292,6 @@ export const STALL_TEXT_KEYS = {
   missing_tools_terminal_missing: 'stall_missing_tools_terminal_missing',
   dead_turn_requeued: 'stall_dead_turn_requeued',
   dead_turn_requeued_missing: 'stall_dead_turn_requeued_missing',
-  dead_turn_terminal: 'stall_dead_turn_terminal',
-  dead_turn_terminal_missing: 'stall_dead_turn_terminal_missing',
-  silent_turn_requeued_chief: 'stall_silent_turn_requeued_chief',
-  silent_turn_requeued_worker: 'stall_silent_turn_requeued_worker',
-  silent_turn_requeued_worker_missing: 'stall_silent_turn_requeued_worker_missing',
-  silent_turn_terminal: 'stall_silent_turn_terminal',
-  silent_turn_terminal_missing: 'stall_silent_turn_terminal_missing',
   quota_parked_chief: 'stall_quota_parked_chief',
   quota_wait_no_fallback: 'quota_wait_no_fallback',
   model_fallback_quota: 'model_fallback_quota',
@@ -368,10 +317,6 @@ export const SERVER_NOTICE_REASONS = [
   'model_fallback_network',
   'route_switch_missing_key',
   'route_switch_provider_unavailable',
-  'watchdog_stuck',
-  'watchdog_gate_block',
-  'watchdog_gate_mismatch',
-  'watchdog_repeated_failure',
   'no_machine_capability_missing',
   'no_machine_machine_retired',
   'no_machine_machine_retired_named',
@@ -392,13 +337,6 @@ export const SERVER_NOTICE_REASONS = [
   'stall_missing_tools_terminal_missing',
   'stall_dead_turn_requeued',
   'stall_dead_turn_requeued_missing',
-  'stall_dead_turn_terminal',
-  'stall_dead_turn_terminal_missing',
-  'stall_silent_turn_requeued_chief',
-  'stall_silent_turn_requeued_worker',
-  'stall_silent_turn_requeued_worker_missing',
-  'stall_silent_turn_terminal',
-  'stall_silent_turn_terminal_missing',
   'stall_quota_parked_chief',
 ] as const;
 export type ServerNoticeReason = (typeof SERVER_NOTICE_REASONS)[number];

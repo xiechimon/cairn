@@ -112,8 +112,7 @@ import {
   automaticRetryRowHeadline,
   formatRetryWhen,
   parkedRetryCopy,
-  scheduledFailureHeadline,
-  scheduledRetryPhrase,
+  scheduledRetryMeta,
 } from '../board/retry-copy.js';
 import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
 import type {
@@ -257,8 +256,7 @@ function quotaWaitLabel(q: NonNullable<StepRow['quotaWait']>): {
   vars: Record<string, string | number>;
 } {
   return {
-    label:
-      q.kind === 'quota' ? '{lane}：等待额度 · {probe} 恢复' : '{lane}：等待限流 · {probe} 恢复',
+    label: q.kind === 'quota' ? '{lane}：额度用完 · {probe} 恢复' : '{lane}：已限流 · {probe} 恢复',
     vars: {
       lane:
         q.modelId == null || q.modelId === ''
@@ -1271,12 +1269,10 @@ export function mapTranscript(input: TranscriptInput): TranscriptItem[] {
       const candidate = items[i];
       if (candidate?.kind !== 'fail') continue;
       if (todo.retry.state === 'scheduled') {
-        const headline = scheduledFailureHeadline(todo.retry.reasonCode);
-        const schedule = scheduledRetryPhrase(todo.retry);
+        const schedule = scheduledRetryMeta(todo.retry);
         items[i] = {
           ...candidate,
-          label: headline.key,
-          labelVars: headline.params ?? {},
+          label: '自动重试中',
           schedule: { key: schedule.key, vars: schedule.params ?? {} },
         };
       } else {

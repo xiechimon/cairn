@@ -757,6 +757,7 @@
           "/api/todos/:id/stop-and-done",
           "/api/builds/:id/stop",
           "/api/builds/:id/retry-now",
+          "/api/builds/:id/quota-resume",
           "/api/builds/:id/tasks/:taskId/stop"
         ]
       },

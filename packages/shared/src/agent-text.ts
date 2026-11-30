@@ -17,9 +17,6 @@ export const AGENT_MAIL_APPROVAL_NOTE =
 export const AGENT_STALL_MISSING_TOOLS_TERMINAL =
   '重新发起会话后 Cairn 宿主工具仍未挂载，已停止当前运行，请检查运行器或 MCP 配置。';
 
-export const AGENT_STALL_DEAD_TURN_TERMINAL =
-  '重派后的运行器再次失联中断，已结束本轮避免循环，请检查执行机状态。';
-
 export const AGENT_FAVORITE_LIST_CORRUPT =
   '常用模型列表在本机已损坏，聊天不会覆盖它。先在 设置 · 模型 里重新保存一次列表，再让我添加。';
 

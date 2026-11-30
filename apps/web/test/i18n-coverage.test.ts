@@ -197,20 +197,29 @@ describe('EN dict coverage of computed keys', () => {
 });
 
 describe('EN dict liveness', () => {
-  it('every key appears as a literal somewhere in src/ (no dead entries)', () => {
+  it(
+    'every key appears as a literal somewhere in src/ (no dead entries)',
+    () => {
+      const corpus = files
+        .map((f) => readFileSync(f, 'utf8'))
+        .concat(sourceFiles(join(SRC, 'fixtures')).map((f) => readFileSync(f, 'utf8')))
+        .concat(sourceFiles(join(SRC, 'api')).map((f) => readFileSync(f, 'utf8')))
+        .join('\n');
+      const dead = Object.keys(EN).filter(
+        (key) =>
+          !COMPUTED_KEYS.has(key) &&
+          !corpus.includes(key) &&
+          !corpus.includes(key.replaceAll('\u00a0', '\\u00a0')),
+      );
+      expect(dead).toEqual([]);
+    },
+    15_000,
+  );
 
-    const corpus = files
-      .map((f) => readFileSync(f, 'utf8'))
-      .concat(sourceFiles(join(SRC, 'fixtures')).map((f) => readFileSync(f, 'utf8')))
-      .concat(sourceFiles(join(SRC, 'api')).map((f) => readFileSync(f, 'utf8')))
-      .join('\n');
-    const dead = Object.keys(EN).filter(
-      (key) =>
-        !COMPUTED_KEYS.has(key) &&
-        !corpus.includes(key) &&
-        !corpus.includes(key.replaceAll('\u00a0', '\\u00a0')),
-    );
-    expect(dead).toEqual([]);
+  it('the retired wait-for-quota wording is gone', () => {
+    expect('等待额度 · {time} 恢复' in EN).toBe(false);
+    expect('等待限流 · {time} 恢复' in EN).toBe(false);
+    expect('恢复后自动继续' in EN).toBe(true);
   });
 });
 

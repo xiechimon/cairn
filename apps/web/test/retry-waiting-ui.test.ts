@@ -6,7 +6,6 @@ import { mapTranscript } from '../src/api/mappers.js';
 import {
   formatRetryWhen,
   parkedRetryCopy,
-  scheduledFailureHeadline,
   scheduledRetryPhrase,
   todoRetryPhrase,
 } from '../src/board/retry-copy.js';
@@ -30,9 +29,7 @@ const WAITING_TODO: TodoRecord = {
     failureClass: 'transient',
     reasonCode: 'network',
     attempt: 2,
-    maxAttempts: 20,
     nextRetryAt: RETRY_AT,
-    windowEndsAt: NOW + 6 * 3_600_000,
   },
 };
 
@@ -98,7 +95,7 @@ describe('waiting-to-retry exact clock time and waiting visual treatment', () =>
     if (retry?.state !== 'scheduled') throw new Error('expected scheduled retry');
 
     const expected = {
-      key: '{time} 自动重试（第 {attempt} 次）',
+      key: '自动重试中 · 第 {attempt} 次 · 下次 {time}',
       params: { time: retryClock('zh'), attempt: 2 },
     };
 
@@ -107,11 +104,11 @@ describe('waiting-to-retry exact clock time and waiting visual treatment', () =>
     expect(taskRowCopy({ todo: WAITING_TODO, section: 'working' }).what).toEqual(expected);
 
     const zhHtml = renderTranscriptHtml(WAITING_TODO, 'zh');
-    expect(zhHtml).toContain(`${retryClock('zh')} 自动重试（第 2 次）`);
+    expect(zhHtml).toContain(`自动重试中 · 第 2 次 · 下次 ${retryClock('zh')}`);
     expect(zhHtml).not.toContain('分钟后');
 
     const enHtml = renderTranscriptHtml(WAITING_TODO, 'en');
-    expect(EN['{time} 自动重试（第 {attempt} 次）']).toContain('{time}');
+    expect(EN['自动重试中 · 第 {attempt} 次 · 下次 {time}']).toContain('{time}');
     expect(enHtml).toContain(retryClock('en'));
     expect(enHtml).not.toContain('in 3 minutes');
   });
@@ -133,7 +130,7 @@ describe('waiting-to-retry exact clock time and waiting visual treatment', () =>
     const waitingHtml = renderTranscriptHtml(WAITING_TODO, 'zh');
     expect(waitingHtml).toContain('data-waiting=""');
     expect(waitingHtml).toContain('role="status"');
-    expect(waitingHtml).toContain(`网络中断 · ${retryClock('zh')} 自动重试（第 2 次）`);
+    expect(waitingHtml).toContain(`自动重试中 · 第 2 次 · 下次 ${retryClock('zh')}`);
 
     const parkedHtml = renderTranscriptHtml(PARKED_TODO, 'zh');
     expect(parkedHtml).toContain('role="note"');
@@ -148,24 +145,14 @@ describe('waiting-to-retry exact clock time and waiting visual treatment', () =>
       failureClass: 'transient' as const,
       reasonCode: 'network' as const,
       attempt: 2,
-      maxAttempts: 20,
       nextRetryAt: RETRY_AT + 24 * 3_600_000,
-      windowEndsAt: NOW + 6 * 3_600_000,
     };
     expect(scheduledRetryPhrase(retry).params?.time).toMatch(/^\S*月\S*日 \d{2}:\d{2}$/);
   });
 
-  test('new retry reason codes render unified waiting headlines and missing_tool detail in zh and en', () => {
-    const newCodes: [RetryReasonCode, string, string][] = [
-      ['runtime_exited', '运行环境意外退出', 'Agent runtime exited unexpectedly'],
-      ['runtime_startup_timeout', '运行环境启动超时', 'Agent runtime startup timed out'],
-      ['stream_timeout', '模型响应超时', 'The model did not respond in time'],
-      ['silent_no_op', '本轮未返回结果', 'No output returned from this round'],
-    ];
-    for (const [code, zhText, enText] of newCodes) {
-      const headline = scheduledFailureHeadline(code);
-      expect(headline.key).toBe(zhText);
-      expect(EN[headline.key]).toBe(enText);
+  test('the same single hint is shown for every automatic retry reason', () => {
+    const codes: RetryReasonCode[] = ['runtime_exited', 'stream_timeout', 'server_error', 'network'];
+    for (const code of codes) {
       const record: TodoRecord = {
         ...WAITING_TODO,
         retry: {
@@ -173,43 +160,16 @@ describe('waiting-to-retry exact clock time and waiting visual treatment', () =>
           failureClass: 'transient',
           reasonCode: code,
           attempt: 1,
-          maxAttempts: null,
           nextRetryAt: RETRY_AT,
-          windowEndsAt: NOW + 6 * 3_600_000,
         },
       };
-      expect(renderTranscriptHtml(record, 'zh')).toContain(zhText);
-      expect(renderTranscriptHtml(record, 'en')).toContain(enText);
+      expect(todoRetryPhrase(record)?.key).toBe('自动重试中 · 第 {attempt} 次 · 下次 {time}');
+      const html = renderTranscriptHtml(record, 'zh');
+      expect(html).toContain(`自动重试中 · 第 1 次 · 下次 ${retryClock('zh')}`);
+      expect(html).not.toContain('网络中断');
+      expect(html).not.toContain('运行环境意外退出');
     }
-
-    const missingTool = parkedRetryCopy({
-      state: 'parked',
-      failureClass: 'permanent',
-      reasonCode: 'missing_tool',
-      attemptsMade: 0,
-      detail: 'antigravity',
-    });
-    expect(missingTool.title).toEqual({
-      key: '缺少所需工具（{tool}），已停止自动重试',
-      params: { tool: 'antigravity' },
-    });
-    expect(EN[missingTool.title.key]).toContain('{tool}');
-
-    const disk = parkedRetryCopy({
-      state: 'parked',
-      failureClass: 'permanent',
-      reasonCode: 'disk',
-      attemptsMade: 0,
-      detail: null,
-    });
-    expect(disk.title).toEqual({ key: '执行机磁盘已满' });
-    expect(disk.fix).toEqual({
-      key: 'Cairn 无法写入本轮记录。请在这台执行机上腾出磁盘空间后重试。',
-    });
-    expect(EN[disk.title.key]).toBe('The Runner disk is full');
-    expect(EN[disk.fix.key]).toContain('Free disk space');
   });
-
   test('structured and legacy automatic-retry system rows render through NoticeLine with optional detail', () => {
     const structured = automaticRetryRowContent({
       attempt: 2,

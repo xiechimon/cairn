@@ -311,6 +311,7 @@ export interface QuotaWaitRow {
   lastAt: number;
   attempts: number;
   probeAt: number;
+  resumeAt?: number | null;
   source?: 'claude_rate_limit' | 'subscription_policy';
 }
 
@@ -324,12 +325,7 @@ export interface StepRanModel extends ModelRef {
   thinkingLevel?: string | null;
 }
 
-export type StepStallCause =
-  | 'permission_wait'
-  | 'missing_tools'
-  | 'quota'
-  | 'dead_turn'
-  | 'silent_turn';
+export type StepStallCause = 'permission_wait' | 'missing_tools' | 'quota' | 'dead_turn';
 
 export interface StepStallActivity {
   phase: string;

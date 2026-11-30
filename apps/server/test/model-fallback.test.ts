@@ -12,7 +12,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { providerHealth } from '../src/services/provider-health.js';
-import { sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
+import { setQuotaResume, sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
 import { readQuota, writeQuota } from '../src/services/step-groups/quota.js';
 import {
   bootServer,
@@ -348,6 +348,7 @@ describe('model fallback chain (#1493)', () => {
     await done(w, b.stepId, quotaDone('relay-b'));
     const held = stepRow(w, a.stepId);
     expect(held.status).toBe('waiting_quota');
+    setQuotaResume(w.s.svc, held.buildId, true);
     sweepQuotaWaitSteps(w.s.svc, held.quotaBlock!.probeAt + 1);
     const c = await claim(w);
     expect(c.provider).toBe('relay-b');

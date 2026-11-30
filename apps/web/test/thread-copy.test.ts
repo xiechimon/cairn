@@ -22,15 +22,15 @@ const DONE = { state: '已完成', reason: '任务已完成，发送消息即可
 describe('threadCopy', () => {
   it('a building task blocked on quota says it waits for quota, not that it is working', () => {
     expect(threadCopy(todo({ quotaWait: WAIT }))).toEqual({
-      state: '等待额度',
-      reason: '额度已用完，恢复后自动继续运行。',
+      state: '额度用完',
+      reason: '额度用完，点「到点继续」按恢复时间继续。',
     });
   });
 
   it('a rate-limited task says it waits for the rate limit', () => {
     expect(threadCopy(todo({ quotaWait: { ...WAIT, kind: 'capacity' as const } }))).toEqual({
-      state: '等待限流',
-      reason: '被限流，恢复后自动继续运行。',
+      state: '已限流',
+      reason: '已限流，点「到点继续」按恢复时间继续。',
     });
   });
 
@@ -41,7 +41,7 @@ describe('threadCopy', () => {
       section: 'working',
     });
     expect(row.what).toEqual({
-      key: '等待额度 · {time} 恢复',
+      key: '额度用完 · {time} 恢复',
       params: { time: formatRetryWhen(probeAt) },
     });
     expect(row.running).toBe(false);

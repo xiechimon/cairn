@@ -22,7 +22,7 @@ function lane(over: Partial<QuotaNoticeInfo>): QuotaNoticeInfo {
   return {
     lane: 'Relay 186',
     kind: 'quota',
-    kindText: '额度空',
+    kindText: '额度用完',
     count: 1,
     probe: '',
     probeAt: LATER,
@@ -53,8 +53,10 @@ describe('quota banner wording', () => {
 
   test('one waiting lane says what it waits for and when it resumes', () => {
     const html = banner([lane({})]);
-    expect(html).toContain(`等待额度 · ${formatRetryWhen(LATER)} 恢复`);
+    expect(html).toContain(`Relay 186 额度用完`);
+    expect(html).toContain(`1 个任务 · ${formatRetryWhen(LATER)} 恢复`);
     expect(html).not.toContain('最早');
+    expect(html).not.toContain('自动继续');
   });
 
   test('several lanes name the earliest resume instead of claiming all resume together', () => {
@@ -62,12 +64,14 @@ describe('quota banner wording', () => {
       lane({ lane: 'Relay 186', probeAt: LATER }),
       lane({ lane: 'Stub Gateway', probeAt: SOONER }),
     ]);
-    expect(html).toContain(`最早 ${formatRetryWhen(SOONER)} 恢复后自动继续`);
+    expect(html).toContain(`2 个任务额度用完 · 最早 ${formatRetryWhen(SOONER)} 恢复`);
     expect(html).not.toContain('等待额度 ·');
+    expect(html).not.toContain('自动继续');
   });
 
-  test('a rate-limited lane says it waits on the rate limit', () => {
-    const html = banner([lane({ kind: 'capacity', kindText: '限流' })]);
-    expect(html).toContain(`等待限流 · ${formatRetryWhen(LATER)} 恢复`);
+  test('a rate-limited lane says it is rate limited', () => {
+    const html = banner([lane({ kind: 'capacity', kindText: '已限流' })]);
+    expect(html).toContain('已限流');
+    expect(html).toContain(`${formatRetryWhen(LATER)} 恢复`);
   });
 });

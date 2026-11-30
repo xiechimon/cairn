@@ -12,7 +12,11 @@ import { applyBuildStepAction, enqueueStep, listSteps } from '../src/services/bu
 import { refreshClaudeRateParks } from '../src/services/claude-rate-limit.js';
 import { claimStep, heartbeatStep } from '../src/services/machines.js';
 import { reconcileOwners } from '../src/services/owner.js';
-import { applyQuotaWaitStep, sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
+import {
+  applyQuotaWaitStep,
+  setQuotaResume,
+  sweepQuotaWaitSteps,
+} from '../src/services/quota-wait.js';
 import { RETRY_PARKED_MARK } from '../src/services/retry-parking.js';
 import { writeQuota } from '../src/services/step-groups/quota.js';
 import { getTodo, setTodoPhase } from '../src/services/todos.js';
@@ -343,6 +347,7 @@ describe('blockedBy holds a task until its blockers are satisfied', () => {
       });
       finish(blocker, 'failed');
       await relay('update_todo', { todoId: id, blockedBy: [blocker] });
+      setQuotaResume(toolDeps(), sessions(id)[0]!.buildId, true);
       sweepQuotaWaitSteps(toolDeps(), Date.now() + 1000);
       expect(sessions(id)[0]?.status).toBe('pending');
       const claim = () =>

@@ -24,7 +24,7 @@ describe('the side chat action card', () => {
         }),
         true,
       ),
-    ).toBe('retry');
+    ).toBe('quota-resume');
   });
 
   it('leaves finishing a reviewed thread to the more menu', () => {

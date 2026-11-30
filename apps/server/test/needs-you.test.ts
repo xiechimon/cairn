@@ -33,7 +33,6 @@ import {
 } from '../src/services/needs-you.js';
 import {
   AUTOMATIC_RETRY_BASE_MS,
-  AUTOMATIC_RETRY_LIMIT,
   automaticRetryDelayMs,
   parkFailedBuild,
   RETRY_PARKED_MARK,
@@ -471,7 +470,7 @@ describe('needs you (#1800)', () => {
     ).toHaveLength(1);
   });
 
-  test('four failed builds in a rolling hour park further automatic dispatch', async () => {
+  test('four failed builds in a rolling hour keep automatic dispatch retrying', async () => {
     const w = openWorld();
     const at = nowMs();
     for (let i = 0; i < 3; i++) {
@@ -505,32 +504,13 @@ describe('needs you (#1800)', () => {
       .from(buildTable)
       .where(eq(buildTable.id, w.buildId))
       .get()?.errorMessage;
-    expect(reason).toMatch(/parked.*4 failed builds/i);
-    parkFailedBuild(w.deps, w.buildId);
-    parkFailedBuild(w.deps, w.buildId);
-    expect(
-      w.s.db
-        .select()
-        .from(message)
-        .where(eq(message.id, `retry-parked-${w.buildId}`))
-        .all(),
-    ).toHaveLength(1);
-    const notices = w.s.db
-      .select()
-      .from(chiefMessage)
-      .all()
-      .filter((notice) => notice.id.startsWith(`retry-parked-${w.buildId}-`));
-    expect(notices).toHaveLength(1);
-    expect(notices[0]?.content).toContain('4 failed builds');
-    expect(
-      chiefNoticeContentSchema.parse(JSON.parse(String(notices[0]?.content))).message,
-    ).toContain('4 failed builds');
+    expect(reason).toBe('connection reset');
+    expect(parkFailedBuild(w.deps, w.buildId)).toBe(false);
+    expect(getTodo(w.deps, w.todoId)?.retry?.state).toBe('scheduled');
+    agePhase(w, at - 31 * 60_000);
     await sweepFailedRetries(w.deps);
-    expect(buildCount(w)).toBe(4);
-    expect(getTodo(w.deps, w.todoId)?.owner).toBe('coordinator');
-    expect(() =>
-      startBuilds(w.deps, { projectId: w.projectId, todoIds: [w.todoId], triggerSource: 'chief' }),
-    ).toThrow(/parked/i);
+    expect(buildCount(w)).toBe(5);
+    expect(getTodo(w.deps, w.todoId)?.owner).toBeNull();
   });
   test('a failed Coordinator notice write rolls back the parking receipt so it can be retried', () => {
     const w = openWorld();
@@ -557,7 +537,7 @@ describe('needs you (#1800)', () => {
     expect(w.s.db.select().from(chiefMessage).all()).toHaveLength(1);
   });
 
-  test('legacy failed steps without finishedAt still count toward the breaker', () => {
+  test('legacy failed steps without finishedAt do not park a transient failure', () => {
     const w = openWorld();
     const now = nowMs();
     w.s.db
@@ -589,11 +569,11 @@ describe('needs you (#1800)', () => {
         })
         .run();
     }
-    expect(parkFailedBuild(w.deps, w.buildId, now)).toBe(true);
+    expect(parkFailedBuild(w.deps, w.buildId, now)).toBe(false);
   });
 
   test.each([2, 3, 4])(
-    'rolling-hour breaker counts distinct failed builds, not steps: %s',
+    'the rolling-hour build count never parks a transient failure: %s',
     (count) => {
       const w = openWorld();
       const now = nowMs();
@@ -664,8 +644,8 @@ describe('needs you (#1800)', () => {
           createdAt: now - 3_600_000,
         })
         .run();
-      expect(parkFailedBuild(w.deps, w.buildId, now)).toBe(count > 3);
-      expect(parkFailedBuild(w.deps, w.buildId, now + 3_600_001)).toBe(count > 3);
+      expect(parkFailedBuild(w.deps, w.buildId, now)).toBe(false);
+      expect(parkFailedBuild(w.deps, w.buildId, now + 3_600_001)).toBe(false);
     },
   );
 
@@ -698,11 +678,11 @@ describe('needs you (#1800)', () => {
     expect(groups(w).stale).toEqual([]);
   });
 
-  test('a failure after the automatic retry budget stays failed and hands to the Coordinator', async () => {
+  test('a failure after five automatic retries keeps retrying instead of handing over', async () => {
     const w = openWorld();
     const unknownError = 'unexpected worker invariant mismatch';
     let stepId = w.stepId;
-    for (let attempt = 0; attempt < AUTOMATIC_RETRY_LIMIT; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
       const row = w.s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get();
       if (row === undefined) throw new Error('missing step');
       applyStepFailure(w.deps, row, unknownError);
@@ -716,11 +696,13 @@ describe('needs you (#1800)', () => {
     if (last === undefined) throw new Error('missing step');
     applyStepFailure(w.deps, last, unknownError);
     const buildsAfterRetry = buildCount(w);
+    expect(getTodo(w.deps, w.todoId)?.retry?.state).toBe('scheduled');
+    expect(getTodo(w.deps, w.todoId)?.owner).toBeNull();
+    agePhase(w, nowMs() - automaticRetryDelayMs(5, 'unknown') - 1);
     await sweepFailedRetries(w.deps);
 
-    expect(phaseOf(w)).toBe('failed');
-    expect(buildCount(w)).toBe(buildsAfterRetry);
-    expect(getTodo(w.deps, w.todoId)?.owner).toBe('coordinator');
+    expect(phaseOf(w)).toBe('queued');
+    expect(buildCount(w)).toBe(buildsAfterRetry + 1);
     expect(groups(w).stale).toEqual([]);
   });
 

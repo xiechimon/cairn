@@ -164,7 +164,7 @@ export function titlesNeedingProject(entries: readonly TaskEntry[]): ReadonlySet
 
 export function unfinishableLead(todo: TaskEntry['todo']): { glyph: GlyphKind; why: string } {
   if (isWaitingToRetry(todo)) {
-    return { glyph: 'queued', why: '等待自动重试，重新运行后才能完成' };
+    return { glyph: 'queued', why: '自动重试中，重新运行后才能完成' };
   }
   if (todo.phase === 'failed') return { glyph: 'failed', why: '运行失败，重新运行后才能完成' };
   if (todo.phase === 'stopped') return { glyph: 'failed', why: '已停止，重新运行后才能完成' };

@@ -282,6 +282,7 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
             modelId: waiting.ran?.modelId ?? null,
             retryAfterMs: block.retryAfterMs,
             probeAt: block.probeAt,
+            resumeAt: block.resumeAt ?? null,
           },
     );
   }

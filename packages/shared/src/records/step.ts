@@ -67,6 +67,7 @@ export const quotaWaitSchema = z.object({
   modelId: z.string().nullable().optional(),
   retryAfterMs: z.number().int().nullable(),
   probeAt: z.number().int(),
+  resumeAt: z.number().int().nullable().optional(),
 });
 export type QuotaWait = z.infer<typeof quotaWaitSchema>;
 

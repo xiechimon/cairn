@@ -317,9 +317,7 @@ describe('task thread hierarchy', () => {
           failureClass: 'transient',
           reasonCode: 'server_error',
           attempt: 2,
-          maxAttempts: 20,
           nextRetryAt: retryAt,
-          windowEndsAt: NOW + 6 * 3_600_000,
         },
       },
       machineName: null,
@@ -328,9 +326,9 @@ describe('task thread hierarchy', () => {
     });
     expect(occurrences(scheduledItems, '502 Bad Gateway from upstream')).toBe(1);
     expect(scheduledItems.find((item) => item.kind === 'fail')).toMatchObject({
-      label: '服务商暂时异常',
+      label: '自动重试中',
       schedule: {
-        key: '{time} 自动重试（第 {attempt} 次）',
+        key: '第 {attempt} 次 · 下次 {time}',
         vars: { time: formatRetryWhen(retryAt), attempt: 2 },
       },
     });

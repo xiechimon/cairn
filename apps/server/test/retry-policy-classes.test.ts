@@ -213,10 +213,10 @@ describe('classified retry policy (permanent / transient / rate_limit / unknown)
     await sweepFailedRetries(w2.deps);
     expect(phaseOf(w2)).toBe('queued');
     expect(buildCount(w2)).toBe(2);
-    expect(latestBuild(w2)?.retryAttempt).toBe(0);
+    expect(latestBuild(w2)?.retryAttempt).toBe(1);
   });
 
-  test('unknown: defaults to short window and parks once the 15m window elapses even before 3 tries', async () => {
+  test('unknown: a long unknown failure keeps retrying past the old 15m window', async () => {
     const w = openWorld();
     const error = 'TypeError: unexpected widget invariant mismatch';
     failStep(w, w.stepId, error);
@@ -240,13 +240,9 @@ describe('classified retry policy (permanent / transient / rate_limit / unknown)
       .run();
 
     failStep(w, retry1Step.id, error);
-    expect(latestBuild(w)?.errorMessage ?? '').toContain('Task parked');
-    expect(getTodo(w.deps, w.todoId)?.owner).toBe('coordinator');
-    expect(getTodo(w.deps, w.todoId)?.retry).toMatchObject({
-      state: 'parked',
-      failureClass: 'unknown',
-      reasonCode: 'retries_exhausted',
-    });
+    expect(latestBuild(w)?.errorMessage ?? '').not.toContain('Task parked');
+    expect(getTodo(w.deps, w.todoId)?.owner).toBeNull();
+    expect(getTodo(w.deps, w.todoId)?.retry?.state).toBe('scheduled');
   });
 
   test('POST /api/builds/:id/retry-now restarts scheduled, parked, and quota-waiting builds immediately', async () => {
@@ -528,16 +524,6 @@ describe('classified retry policy (permanent / transient / rate_limit / unknown)
       .all()
       .map((m) => systemRowOf(m.content))
       .filter((row) => row?.kind === AUTOMATIC_RETRY_ROW_KIND);
-    expect(retryRows).toEqual([
-      {
-        kind: AUTOMATIC_RETRY_ROW_KIND,
-        attempt: 1,
-        maxAttempts: null,
-        reasonCode: 'runtime_exited',
-        failureClass: 'transient',
-        detail: { runtime: 'antigravity', exitCode: 137 },
-        priorError: 'ACP exited (137) while holding [REDACTED]',
-      },
-    ]);
+    expect(retryRows).toEqual([]);
   });
 });

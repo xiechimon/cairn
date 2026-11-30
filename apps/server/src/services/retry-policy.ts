@@ -1,6 +1,5 @@
 import {
   classifyRetryFailureWithCode,
-  RETRY_AFTER_MAX_MS,
   RETRY_AFTER_MIN_MS,
   RETRY_PARKED_MARK,
   type RetryFailureClass,
@@ -11,29 +10,15 @@ import {
   type StepFailureDetail,
   type TodoRetryState,
 } from '@cairn/shared';
-import { and, eq, gte, inArray, lte } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, step, stepSchedule, type todo } from '../db/schema.js';
+import { step, stepSchedule, type todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { pendingWorkerQuestions } from './worker-question-store.js';
 
 export { RETRY_PARKED_MARK };
-export const FAILED_BUILDS_PER_HOUR_LIMIT = 3;
-export const FAILED_BUILD_WINDOW_MS = 3_600_000;
 export const AUTOMATIC_RETRY_BASE_MS = 60_000;
-export const UNKNOWN_RETRY_BASE_MS = 60_000;
-export const UNKNOWN_RETRY_CAP_MS = 4 * 60_000;
-export const UNKNOWN_RETRY_LIMIT = 3;
-export const UNKNOWN_RETRY_WINDOW_MS = 15 * 60_000;
-export const AUTOMATIC_RETRY_LIMIT = UNKNOWN_RETRY_LIMIT;
-export const TRANSIENT_RETRY_BASE_MS = 60_000;
-export const TRANSIENT_RETRY_CAP_MS = 30 * 60_000;
-export const TRANSIENT_RETRY_WINDOW_MS = 6 * 3_600_000;
-export const TRANSIENT_RETRY_MAX_ATTEMPTS = 20;
-export const RATE_LIMIT_RETRY_BASE_MS = 60_000;
-export const RATE_LIMIT_RETRY_CAP_MS = 30 * 60_000;
-export const RATE_LIMIT_RETRY_WINDOW_MS = 24 * 3_600_000;
-export const RATE_LIMIT_RETRY_MAX_ATTEMPTS = 48;
+export const AUTOMATIC_RETRY_CAP_MS = 30 * 60_000;
 
 const DETAIL_MAX_CHARS = 80;
 export const ERROR_SCAN_LIMIT = 8_192;
@@ -90,16 +75,10 @@ export function nominalDelayForClass(
   retryAttempt: number,
   retryAfterMs: number | null = null,
 ): number {
-  if (failureClass === 'rate_limit') {
-    if (retryAfterMs !== null) {
-      return Math.max(RETRY_AFTER_MIN_MS, Math.min(retryAfterMs, RETRY_AFTER_MAX_MS));
-    }
-    return Math.min(RATE_LIMIT_RETRY_BASE_MS * 2 ** retryAttempt, RATE_LIMIT_RETRY_CAP_MS);
+  if (failureClass === 'rate_limit' && retryAfterMs !== null) {
+    return Math.max(RETRY_AFTER_MIN_MS, Math.min(retryAfterMs, AUTOMATIC_RETRY_CAP_MS));
   }
-  if (failureClass === 'transient') {
-    return Math.min(TRANSIENT_RETRY_BASE_MS * 2 ** retryAttempt, TRANSIENT_RETRY_CAP_MS);
-  }
-  return Math.min(UNKNOWN_RETRY_BASE_MS * 2 ** retryAttempt, UNKNOWN_RETRY_CAP_MS);
+  return Math.min(AUTOMATIC_RETRY_BASE_MS * 2 ** retryAttempt, AUTOMATIC_RETRY_CAP_MS);
 }
 
 export function jitteredRetryDelayMs(
@@ -139,20 +118,12 @@ export function automaticRetryDueAt(
         ? 'unknown'
         : classified.failureClass;
   const fallbackDueAt =
-    failureClass === 'rate_limit' && classified.resetAt !== null
-      ? Math.min(classified.resetAt, phaseAt + RETRY_AFTER_MAX_MS)
-      : phaseAt +
-        nominalDelayForClass(failureClass, attemptOrBuild.retryAttempt, classified.retryAfterMs);
+    phaseAt +
+    nominalDelayForClass(failureClass, attemptOrBuild.retryAttempt, classified.retryAfterMs);
   if (attemptOrBuild.retryNextAt != null) {
     return Math.min(attemptOrBuild.retryNextAt, fallbackDueAt);
   }
   return fallbackDueAt;
-}
-
-export function windowLimitMsFor(failureClass: Exclude<RetryFailureClass, 'permanent'>): number {
-  if (failureClass === 'transient') return TRANSIENT_RETRY_WINDOW_MS;
-  if (failureClass === 'rate_limit') return RATE_LIMIT_RETRY_WINDOW_MS;
-  return UNKNOWN_RETRY_WINDOW_MS;
 }
 
 function lastStepScheduledBuildIds(db: Db, buildIds: string[]): Set<string> {
@@ -185,72 +156,9 @@ export function resolvedClassFor(
   return { failureClass, classified };
 }
 
-function rateLimitAttemptsInWindow(
-  db: Db,
-  buildRow: Pick<RetryBuildSlice, 'id' | 'todoId' | 'retryWindowStartedAt'>,
-  now: number,
-): number {
-  const todoId =
-    buildRow.todoId ??
-    db.select({ todoId: build.todoId }).from(build).where(eq(build.id, buildRow.id)).get()?.todoId;
-  if (todoId === undefined) return 0;
-  const since = buildRow.retryWindowStartedAt ?? now - RATE_LIMIT_RETRY_WINDOW_MS;
-  return db
-    .select({ id: build.id })
-    .from(build)
-    .where(
-      and(
-        eq(build.todoId, todoId),
-        eq(build.retryClass, 'rate_limit'),
-        gte(build.createdAt, since),
-        lte(build.createdAt, now),
-      ),
-    )
-    .all().length;
-}
-
-export function budgetExhaustedReason(
-  db: Db,
-  row: Pick<
-    RetryBuildSlice,
-    | 'id'
-    | 'todoId'
-    | 'errorMessage'
-    | 'failureCode'
-    | 'retryAttempt'
-    | 'retryClass'
-    | 'retryWindowStartedAt'
-  >,
-  now: number,
-): RetryReasonCode | null {
-  const { failureClass } = resolvedClassFor(row, now);
-  if (failureClass === 'permanent') return null;
-  const elapsed = row.retryWindowStartedAt != null ? now - row.retryWindowStartedAt : 0;
-  if (failureClass === 'transient') {
-    if (row.retryAttempt >= TRANSIENT_RETRY_MAX_ATTEMPTS || elapsed >= TRANSIENT_RETRY_WINDOW_MS) {
-      return 'window_exhausted';
-    }
-    return null;
-  }
-  if (failureClass === 'rate_limit') {
-    if (
-      elapsed >= RATE_LIMIT_RETRY_WINDOW_MS ||
-      rateLimitAttemptsInWindow(db, row, now) >= RATE_LIMIT_RETRY_MAX_ATTEMPTS
-    ) {
-      return 'rate_limit_exhausted';
-    }
-    return null;
-  }
-  if (row.retryAttempt >= UNKNOWN_RETRY_LIMIT || elapsed >= UNKNOWN_RETRY_WINDOW_MS) {
-    return 'retries_exhausted';
-  }
-  return null;
-}
-
-export function automaticRetryOwed(db: Db, buildRow: RetryBuildSlice, now = nowMs()): boolean {
+export function automaticRetryOwed(db: Db, buildRow: RetryBuildSlice): boolean {
   if (buildRow.retryParkReason != null) return false;
   if (failureNeedsHuman(buildRow.errorMessage ?? '', buildRow.failureCode)) return false;
-  if (budgetExhaustedReason(db, buildRow, now) !== null) return false;
   if (pendingWorkerQuestions(db, buildRow.id).length > 0) return false;
   return !lastStepScheduledBuildIds(db, [buildRow.id]).has(buildRow.id);
 }
@@ -264,19 +172,16 @@ export function todoRetryStateOf(
   if (todoRow.phase !== 'failed' || buildRow === undefined) return null;
   const error = buildRow.errorMessage ?? '';
   const { failureClass, classified } = resolvedClassFor(buildRow, now);
-  if (automaticRetryOwed(db, buildRow, now)) {
+  if (automaticRetryOwed(db, buildRow)) {
     const scheduledClass: Exclude<RetryFailureClass, 'permanent'> =
       failureClass === 'permanent' ? 'unknown' : failureClass;
     const nextRetryAt = buildRow.retryNextAt ?? automaticRetryDueAt(todoRow.phaseAt, buildRow);
-    const windowStartedAt = buildRow.retryWindowStartedAt ?? todoRow.phaseAt;
     return {
       state: 'scheduled',
       failureClass: scheduledClass,
       reasonCode: classified.reasonCode,
       attempt: buildRow.retryAttempt + 1,
-      maxAttempts: scheduledClass === 'unknown' ? UNKNOWN_RETRY_LIMIT : null,
       nextRetryAt,
-      windowEndsAt: windowStartedAt + windowLimitMsFor(scheduledClass),
     };
   }
   const reasonCode = buildRow.retryParkReason ?? classified.reasonCode;
