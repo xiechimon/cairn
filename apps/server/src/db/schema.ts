@@ -415,6 +415,21 @@ export const stepTurnState = sqliteTable('step_turn_state', {
   body: text('body').notNull(),
 });
 
+export const toolResult = sqliteTable(
+  'tool_result',
+  {
+    id: text('id').primaryKey().notNull(),
+    threadId: text('threadId').notNull(),
+    stepId: text('stepId')
+      .notNull()
+      .references(() => step.id, { onDelete: 'cascade' }),
+    toolName: text('toolName').notNull(),
+    body: text('body').notNull(),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [index('tool_result_thread_idx').on(t.threadId)],
+);
+
 export const stepSkillInjection = sqliteTable('step_skill_injection', {
   stepId: text('stepId')
     .primaryKey()

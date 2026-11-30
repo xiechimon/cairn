@@ -7,6 +7,7 @@ import {
   CHIEF_TOOL_COUNT,
   CHIEF_TOOLS_REMOVED_UNDER_D60,
   COMPUTER_REMOTE_TOOLS,
+  READ_RESULT_TOOL,
   REQUEST_SECRET_TOOL,
   SUBAGENT_TOOL_NAME,
 } from '@cairn/shared';
@@ -126,6 +127,7 @@ describe('router tool vocabulary', () => {
       ...CHIEF_ROUTER_TOOL_NAMES,
       ...CHIEF_REPLY_TOOLS.map((t) => t.name),
       REQUEST_SECRET_TOOL,
+      READ_RESULT_TOOL,
       ...COMPUTER_REMOTE_TOOLS.map((t) => t.name),
       'archive_project',
       'unarchive_project',
@@ -136,7 +138,7 @@ describe('router tool vocabulary', () => {
       CHIEF_TOOL_COUNT +
         CHIEF_ROUTER_TOOL_NAMES.length +
         CHIEF_REPLY_TOOLS.length +
-        1 +
+        2 +
         COMPUTER_REMOTE_TOOLS.length +
         3 +
         1,

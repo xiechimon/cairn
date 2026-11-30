@@ -48,6 +48,7 @@ export const CORE_COORDINATOR_TOOLS: ReadonlySet<string> = new Set([
   'notify_user',
   'ask_user',
   'request_secret',
+  'read_result',
   'memories',
   'skills',
   'schedule_todo',

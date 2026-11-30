@@ -116,14 +116,14 @@ First request of the plain chat turn "really?" right after the Devin rotation (m
 |---|---|---|---|
 | A Coordinator reply or task message would name #142, a tool, a helper or a checkpoint | The core and task prompts forbid it; turn state carries no `#N` | `apps/server/test/coordinator-plain-words.test.ts` | later: R0 (landed) |
 | Core prompt over 3,000 characters, or missing the short-reply, interjection or helper/task rule | CI fails before it ships | `apps/server/test/coordinator-core-prompt.test.ts` | later: R1 (landed) |
-| Second turn of a session with no task change | The turn carries no `<turn_state>` block at all | `apps/server/test/coordinator-turn-state-delta.test.ts` | this change |
-| A task fails between two turns | The next turn carries only the changed `Failed tasks` line | `apps/server/test/coordinator-turn-state-delta.test.ts` | this change |
-| New session after rotation | Its first turn carries the full short note again | `apps/server/test/coordinator-turn-state-delta.test.ts` | this change |
+| Second turn of a session with no task change | The turn carries no `<turn_state>` block at all | `apps/server/test/coordinator-turn-state-delta.test.ts` | later: R2 (landed) |
+| A task fails between two turns | The next turn carries only the changed `Failed tasks` line | `apps/server/test/coordinator-turn-state-delta.test.ts` | later: R2 (landed) |
+| New session after rotation | Its first turn carries the full short note again | `apps/server/test/coordinator-turn-state-delta.test.ts` | later: R2 (landed) |
 | A memory unrelated to the message | Not in the turn; a correction-marked memory is | `apps/server/test/coordinator-memory-on-demand.test.ts` | later: R3 |
 | Devin session lists Cairn tools | Core tools with schemas, the rest by name through `tool_search` | `apps/daemon/test/acp-deferred-tools.test.ts` | later: R4 (landed) |
 | Warm Devin session created before R4 lands | The tool digest differs, so the next claim opens a new session instead of reusing a stale tool list | `apps/daemon/test/acp-deferred-tools.test.ts` | later: R4 (landed) |
-| A Cairn tool returns 10,200 characters | The model sees 1,500 characters and `result:<id>`; `read_result` returns the rest in pages | `apps/server/test/coordinator/tool-result-preview.test.ts` | later: R5a |
-| `read_result` with an id from another thread | Refused as not found | `apps/server/test/coordinator/tool-result-preview.test.ts` | later: R5a |
+| A Cairn tool returns 10,200 characters | The model sees 1,500 characters and `result:<id>`; `read_result` returns the rest in pages | `apps/server/test/coordinator/tool-result-preview.test.ts` | this change |
+| `read_result` with an id from another thread | Refused as not found | `apps/server/test/coordinator/tool-result-preview.test.ts` | this change |
 | GitHub MCP `search_code` returns 10,000 characters on Devin | Previewed by the runner bridge | `apps/daemon/test/acp-mcp-bridge-preview.test.ts` | later: R5b |
 | An earlier turn's tool result on pi | One line with the pointer | `apps/server/test/coordinator/cold-slim.test.ts` | later: R6 |
 | A turn ends at 40K or more on pi | A checkpoint row exists, written by the thread's own model; no chat row | `apps/server/test/coordinator/checkpoint-writer.test.ts` | later: R7a |

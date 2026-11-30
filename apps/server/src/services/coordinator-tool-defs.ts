@@ -9,6 +9,7 @@ import {
   isComputerBrowserTool,
   ownComputerTools,
   PHONE_TOOLS,
+  READ_RESULT_TOOL_DEF,
   REQUEST_SECRET_TOOL_DEF,
   type RemoteToolDef,
   SLICE1_ACTIONS,
@@ -137,6 +138,7 @@ export function coordinatorToolDefs(
     ...(options.routerTools === false ? [] : CHIEF_ROUTER_TOOLS),
     ...CHIEF_REPLY_TOOLS,
     REQUEST_SECRET_TOOL_DEF,
+    READ_RESULT_TOOL_DEF,
     ...browserTools,
     ...(options.desktopTools === true ? COMPUTER_DESKTOP_TOOLS : []),
     ...(options.ownComputer === true
