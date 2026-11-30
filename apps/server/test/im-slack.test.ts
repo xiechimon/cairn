@@ -285,7 +285,7 @@ async function slackQuestionWorld() {
       expect.objectContaining({ status: 'answered', answers: ANSWERS }),
     ]);
   };
-  return { s, deps, storageDir, turn, provenance, posts, questions, state, origin, clickShortCard };
+  return { s, deps, storageDir, turn, posts, questions, state, origin, clickShortCard };
 }
 
 describe('Slack question size guard', () => {
@@ -298,7 +298,7 @@ describe('Slack question size guard', () => {
   ] as const)(
     'a fresh Slack question with a %i-character escaped fallback respects the limit',
     async (length, suffix) => {
-      const { s, deps, origin, provenance, posts, state } = await slackQuestionWorld();
+      const { s, deps, origin, posts, state } = await slackQuestionWorld();
       s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, origin.stepId)).run();
       const before = state();
       const requestId = 'ask-11111111-2222-3333-4444-555555555555';
@@ -309,7 +309,7 @@ describe('Slack question size guard', () => {
         deps,
         null,
         origin.stepId,
-        { requestId, provenance: provenance ?? undefined, questions: [question] },
+        { requestId, questions: [question] },
         { holdMs: 0 },
       );
       if (length > 40_000) {

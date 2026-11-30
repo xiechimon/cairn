@@ -160,8 +160,6 @@ export const CHIEF_TOOL_NAMES: readonly string[] = Object.values(CHIEF_TOOL_CATE
 
 const idArr = (description: string) => arr({ type: 'string' }, description);
 const num = (description: string) => ({ type: 'number', description });
-const PROVENANCE_PARAM =
-  'What caused this message. Required in event turns (prompt starts with [wake:…]): copy the value after provenance= on the first prompt line. Omit in turns the user started.';
 
 export const GITHUB_READ_PER_PAGE_MAX = {
   issues: 30,
@@ -575,7 +573,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: 'create_todo',
-    description: `Create a todo in a project, on the board right away and queued to run unless you park it (no open_thread needed). You write no task text: the server copies the owner's own words into the task, verbatim, from the cited messages or from a source todo. Always pass title (at most 50 characters); there is no summary, description or body parameter. Pass start: false when the owner wants the task only recorded ("放到待办", "先记下来", "later"): it sits in 待开始 as not started until open_thread or the owner starts it. A message already bound to a task returns 409: use that task or split it explicitly with quotes (the owner's exact sentences that todo covers), once per independently accepted outcome. When you already did part of the request yourself, pass quotes covering only the rest. For scheduled requests without a repo code task (e.g. daily summaries or web research), schedule directly in the Coordinator thread via schedule_todo omitting todoId rather than creating a todo. A vague request still gets a todo: its thread researches and proposes; ask_user only when the need itself is ambiguous. Order work with dependsOn or blockedBy; the thread wakes you when it needs someone, finishes or fails, so never wait or poll for it.\n\nBefore creating, search todos with query and check threads: when the same work is already running, pass the new words to it with message_thread instead. When the owner's message starts with ${PICKED_PROJECT_OPEN}…】 (the project they picked in the composer), every todo of this turn goes there without asking; otherwise use the project the owner names or the one the turn notes point to, and only when the evidence cannot decide, ask_user listing the remaining candidates plus a "none of these" option. One message about several projects becomes one todo per project.\n\nThe result carries link, a Markdown link to the task: write tasks that way in replies, never as #n. A queued task has not started running yet: a runner still has to pick it up and run workspace setup (which can fail), so tell the owner it is queued rather than started or running. Do not announce the new task; say where it went and what happens next.`,
+    description: `Create a todo in a project, on the board right away and queued to run unless you park it (no open_thread needed). You write no task text: the server copies the owner's own words into the task, verbatim, from the cited messages or from a source todo. Always pass title (at most 50 characters); there is no summary, description or body parameter. Pass start: false when the owner wants the task only recorded ("放到待办", "先记下来", "later"): it sits in 待开始 as not started until open_thread or the owner starts it. To split one message into several tasks, call create_todo once per independently accepted outcome and pass quotes (the owner's exact sentences that todo covers). When you already did part of the request yourself, pass quotes covering only the rest. For scheduled requests without a repo code task (e.g. daily summaries or web research), schedule directly in the Coordinator thread via schedule_todo omitting todoId rather than creating a todo. A vague request still gets a todo: its thread researches and proposes; ask_user only when the need itself is ambiguous. Order work with dependsOn or blockedBy; the thread wakes you when it needs someone, finishes or fails, so never wait or poll for it.\n\nBefore creating, search todos with query and check threads: when the same work is already running, pass the new words to it with message_thread instead. When the owner's message starts with ${PICKED_PROJECT_OPEN}…】 (the project they picked in the composer), every todo of this turn goes there without asking; otherwise use the project the owner names or the one the turn notes point to, and only when the evidence cannot decide, ask_user listing the remaining candidates plus a "none of these" option. One message about several projects becomes one todo per project.\n\nThe result carries link, a Markdown link to the task: write tasks that way in replies, never as #n. A queued task has not started running yet: a runner still has to pick it up and run workspace setup (which can fail), so tell the owner it is queued rather than started or running. Do not announce the new task; say where it went and what happens next.`,
     parameters: obj(
       {
         title: str(
@@ -653,13 +651,11 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'move_task',
     description:
-      'Move a task that has already started (or is queued) to another computer, only when the owner asks for that in words. The running step is stopped without discarding its changes, the task keeps its work branch, and the next step starts on the named computer with a fresh session. Refused when the computer is offline, cannot run the task, or the project code exists only on one computer. Report the result and never retry a refusal by choosing another computer yourself.',
+      'Move a task that has already started (or is queued) to another computer, when the owner asks for it or when you judge another computer serves the task better (the current one is offline, busy or lacks what the task needs). The running step is stopped without discarding its changes, the task keeps its work branch, and the next step starts on the named computer with a fresh session. Refused when the computer is offline, cannot run the task, or the project code exists only on one computer; on a refusal, pick another eligible computer from machines or report why none fits.',
     parameters: obj(
       {
         todoId: str('Todo id.'),
-        machine: str(
-          'Machine id from machines. Pass only the computer the owner named; never infer it.',
-        ),
+        machine: str('Machine id from machines.'),
       },
       ['todoId', 'machine'],
     ),
@@ -865,7 +861,6 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
           ),
           'Questions to ask in this call (1-4); each renders one block on the card.',
         ),
-        provenance: str(PROVENANCE_PARAM),
       },
       ['questions'],
     ),
@@ -873,10 +868,8 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'notify_user',
     description:
-      'Tell the user something right away without interrupting your turn: posts a notice into this conversation and relays it to connected chat channels. In interactive user turns, omit provenance and use this whenever sending a brief initial acknowledgement or progress update while keeping your loop going. In event turns ([wake:…]), this and ask_user are the only ways to reach the user; pass the provenance from the prompt, and send nothing when the user does not need to know. A failed task ([wake:failed]): check the environment first (machines and the like), then say why it failed, what kind of problem it is, where finished work is kept and what you suggest. A finished task ([wake:settle]): one or two short colloquial sentences, result first — what the user gets or what changed, an action only if one is really needed; say the delivery only when it is confirmed and relevant (done does not mean merged or deployed), and leave file names, branches, commits and test counts in the task record, unless this conversation already told the user that same result.',
-    parameters: obj({ message: str('Notification body.'), provenance: str(PROVENANCE_PARAM) }, [
-      'message',
-    ]),
+      'Tell the user something right away without interrupting your turn: posts a notice into this conversation and relays it to connected chat channels. In interactive user turns, use this whenever sending a brief initial acknowledgement or progress update while keeping your loop going. In event turns ([wake:…]), this and ask_user are the only ways to reach the user; send nothing when the user does not need to know. A failed task ([wake:failed]): check the environment first (machines and the like), then say why it failed, what kind of problem it is, where finished work is kept and what you suggest. A finished task ([wake:settle]): one or two short colloquial sentences, result first — what the user gets or what changed, an action only if one is really needed; say the delivery only when it is confirmed and relevant (done does not mean merged or deployed), and leave file names, branches, commits and test counts in the task record, unless this conversation already told the user that same result.',
+    parameters: obj({ message: str('Notification body.') }, ['message']),
   },
   ...COORDINATOR_MEMORY_REMOTE_TOOLS,
   {

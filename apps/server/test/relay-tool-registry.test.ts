@@ -89,6 +89,8 @@ describe('relayToolRegistry routes every tool namespace', () => {
     expect(relayToolRegistry.resolve('attach_file', 'chief')?.id).toBe('computer');
     expect(relayToolRegistry.resolve('attach_file', 'build')?.id).toBe('worker-attachment');
     expect(relayToolRegistry.resolve('get_schedule', 'plan')?.id).toBe('thread-schedule');
+    expect(relayToolRegistry.resolve('schedule_create', 'review')?.id).toBe('thread-schedule');
+    expect(relayToolRegistry.resolve('get_schedule', 'chief')?.id).toBe('chief');
     expect(relayToolRegistry.resolve(`${CONNECTOR_TOOL_PREFIX}gmail__SEND`, 'chief')?.id).toBe(
       'connector',
     );
@@ -134,7 +136,7 @@ describe('relayToolRegistry routes every tool namespace', () => {
       executeRelayToolCall(deps, 'machine-1', 'step-chief-pending', 'get_schedule', {}),
     ).rejects.toMatchObject({
       status: 400,
-      message: 'schedule tools require a plan or build step',
+      message: 'step step-chief-pending is not a chief step',
     });
 
     await expect(

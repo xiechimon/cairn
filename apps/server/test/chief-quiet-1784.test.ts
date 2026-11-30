@@ -219,35 +219,25 @@ describe('quiet by default for event-triggered Coordinator turns (#1784)', () =>
     expect(turnProvenance(prompts.at(-1) ?? null)).toBe(wakeProvenance(String(wake.id)));
   });
 
-  test('notify_user in an event turn without provenance is rejected and reaches no one', async () => {
+  test('notify_user in an event turn needs no provenance argument and records the event as its source', async () => {
     const w = await setup();
     w.wake(watchProvenance('todo-a'));
     const wake = await w.claim();
-    const res = await w.tool(wake.step.id, 'notify_user', { message: '失败了' });
-    expect(res.status).toBe(400);
-    expect(await res.text()).toContain('watch:todo-a');
-    expect(chiefNotif(w)).toBeUndefined();
-    expect(notices(w)).toEqual([]);
+    const res = await w.tool(wake.step.id, 'notify_user', {
+      message: '失败了',
+      provenance: 'user',
+    });
+    expect(res.status).toBe(200);
+    expect(chiefNotif(w)?.snippet).toBe('失败了');
+    expect(notices(w).map((n) => n.provenance)).toEqual([watchProvenance('todo-a')]);
   });
 
-  test('notify_user citing another source is rejected', async () => {
-    const w = await setup();
-    w.wake(watchProvenance('todo-a'));
-    const wake = await w.claim();
-    for (const provenance of ['user', watchProvenance('todo-b'), 'watch:todo-a extra']) {
-      const res = await w.tool(wake.step.id, 'notify_user', { message: '失败了', provenance });
-      expect(res.status).toBe(400);
-    }
-    expect(chiefNotif(w)).toBeUndefined();
-  });
-
-  test('notify_user with the turn provenance notifies and posts a notice into the conversation', async () => {
+  test('notify_user in an event turn notifies and posts a notice into the conversation', async () => {
     const w = await setup();
     w.wake(watchProvenance('todo-a'));
     const wake = await w.claim();
     const res = await w.tool(wake.step.id, 'notify_user', {
       message: '#1 失败两次，需要你给它换台执行机',
-      provenance: watchProvenance('todo-a'),
     });
     expect(res.status).toBe(200);
     expect(chiefNotif(w)?.snippet).toBe('#1 失败两次，需要你给它换台执行机');
@@ -269,21 +259,18 @@ describe('quiet by default for event-triggered Coordinator turns (#1784)', () =>
     expect(notices(w).map((n) => n.provenance)).toEqual(['user']);
   });
 
-  test('ask_user over the relay and the blocking channel both require the turn provenance', async () => {
+  test('ask_user over the relay and the blocking channel both work in an event turn', async () => {
     const w = await setup();
     w.wake(watchProvenance('todo-a'));
     const wake = await w.claim();
-    const relayRes = await w.tool(wake.step.id, 'ask_user', { questions: [QUESTION] });
-    expect(relayRes.status).toBe(400);
-    const askRes = await w.ask(wake.step.id, {
+    const relayRes = await w.tool(wake.step.id, 'ask_user', {
       requestId: 'ask-00000000-0001',
       questions: [QUESTION],
     });
-    expect(askRes.status).toBe(400);
+    expect(relayRes.status).toBe(200);
     const asked = await w.ask(wake.step.id, {
       requestId: 'ask-00000000-0002',
       questions: [QUESTION],
-      provenance: watchProvenance('todo-a'),
     });
     expect(asked.status).toBe(200);
     const cards = w.s.db
@@ -295,6 +282,10 @@ describe('quiet by default for event-triggered Coordinator turns (#1784)', () =>
       .filter((text) => text.includes(ASK_USER_QUESTION_KIND))
       .map((text) => JSON.parse(text) as { requestId: string; provenance?: string });
     expect(cards).toEqual([
+      expect.objectContaining({
+        requestId: 'ask-00000000-0001',
+        provenance: watchProvenance('todo-a'),
+      }),
       expect.objectContaining({
         requestId: 'ask-00000000-0002',
         provenance: watchProvenance('todo-a'),
@@ -317,7 +308,6 @@ describe('quiet by default for event-triggered Coordinator turns (#1784)', () =>
     const ask = {
       requestId: 'ask-00000000-0009',
       questions: [QUESTION],
-      provenance: watchProvenance('todo-a'),
     };
     expect((await w.ask(wake.step.id, ask)).status).toBe(200);
     const published = streamed.filter((payload) =>
@@ -345,7 +335,6 @@ describe('quiet by default for event-triggered Coordinator turns (#1784)', () =>
     const wake = await w.claim();
     const params = {
       message: '#1 失败两次，需要你给它换台执行机',
-      provenance: watchProvenance('todo-a'),
     };
     expect((await w.tool(wake.step.id, 'notify_user', params)).status).toBe(200);
     expect(notices(w)).toHaveLength(1);
@@ -375,7 +364,6 @@ describe('quiet by default for event-triggered Coordinator turns (#1784)', () =>
     const params = {
       requestId: 'ask-00000000-000a',
       questions: [QUESTION],
-      provenance: watchProvenance('todo-a'),
     };
     expect((await w.tool(wake.step.id, 'ask_user', params)).status).toBe(200);
     const published = streamed.filter((payload) =>
@@ -401,7 +389,6 @@ describe('quiet by default for event-triggered Coordinator turns (#1784)', () =>
           options: [{ label: '重试' }, { label: '换执行机', recommended: true }],
         },
       ],
-      provenance: watchProvenance('todo-a'),
     });
     expect(asked.status).toBe(200);
     const card = w.s.db

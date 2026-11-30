@@ -204,7 +204,7 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
 
     const notifyDef = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'notify_user');
     expect(notifyDef?.description).toMatch(/user turn/i);
-    expect(notifyDef?.description).toMatch(/omit.*provenance|without.*provenance/i);
+    expect(JSON.stringify(notifyDef?.parameters)).not.toContain('provenance');
     expect(notifyDef?.description).toMatch(/\[wake:/i);
 
     const properties = (
@@ -377,7 +377,7 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
         'notify_user',
         { message: '任务完成了' },
       ),
-    ).rejects.toThrow(/provenance/i);
+    ).resolves.toContain('notified');
 
     await executeChiefTool(
       deps,
@@ -391,7 +391,7 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
         turnPrompt: '[wake:settle] provenance=todo-1\nDone',
       },
       'notify_user',
-      { message: '任务完成了', provenance: 'todo-1' },
+      { message: '任务完成了' },
     );
     await executeChiefTool(
       deps,
@@ -405,7 +405,7 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
         turnPrompt: '[wake:settle] provenance=todo-1\nDone',
       },
       'notify_user',
-      { message: '任务完成了', provenance: 'todo-1' },
+      { message: '任务完成了' },
     );
     expect(noticeRows(w.s.db, w.threadId)).toHaveLength(3);
     expect(imCalls).toHaveLength(3);

@@ -14,14 +14,14 @@ const REMINDER_INTERJECTION = [
   'The user sent a new message while you are working. Read it and address it first at this step:',
   '1) If they cancel earlier work, stop pursuing it and confirm briefly.',
   '2) If they replace or redirect what you were doing, switch to the updated target immediately.',
-  '3) If it is a side question or quick note while earlier work should finish, answer it briefly first (plain text or notify_user omitting provenance) and then continue the remaining work.',
+  '3) If it is a side question or quick note while earlier work should finish, answer it briefly first (plain text or notify_user) and then continue the remaining work.',
   '</system_reminder>',
 ].join(' ');
 
 const REMINDER_SILENCE = [
   '<system_reminder>',
   'You have run multiple tool steps without sending a user-facing reply or update.',
-  'Briefly tell the user what you are checking now via notify_user (omit provenance in user turns), or answer directly if you already have enough to reply, before running further tools.',
+  'Briefly tell the user what you are checking now via notify_user, or answer directly if you already have enough to reply, before running further tools.',
   '</system_reminder>',
 ].join(' ');
 

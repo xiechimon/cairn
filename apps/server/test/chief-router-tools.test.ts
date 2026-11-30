@@ -25,6 +25,7 @@ import {
 import { BLOCKED_BY_HOLD, releaseBlockedSteps } from '../src/services/blockers.js';
 import {
   buildChiefSystemPrompt,
+  COORDINATOR_SYSTEM_PROMPT,
   chiefToolDefHashes,
   coordinatorTurnState,
 } from '../src/services/chief.js';
@@ -140,6 +141,21 @@ describe('router tool vocabulary', () => {
         3 +
         1,
     );
+  });
+});
+
+describe('the Coordinator prompt carries no ask-first or refuse-first rules', () => {
+  test('the tools ask for no provenance and describe no refusals', () => {
+    expect(COORDINATOR_SYSTEM_PROMPT).not.toContain('bring it to the user with its options');
+    expect(COORDINATOR_SYSTEM_PROMPT).not.toMatch(/(omit|pass|omitting) provenance/);
+    for (const name of ['ask_user', 'notify_user']) {
+      const tool = CHIEF_REMOTE_TOOLS.find((entry) => entry.name === name);
+      expect(JSON.stringify(tool?.parameters)).not.toContain('provenance');
+    }
+    const create = CHIEF_REMOTE_TOOLS.find((entry) => entry.name === 'create_todo');
+    expect(create?.description).not.toContain('returns 409');
+    const move = CHIEF_REMOTE_TOOLS.find((entry) => entry.name === 'move_task');
+    expect(move?.description).not.toContain('only when the owner asks for that in words');
   });
 });
 

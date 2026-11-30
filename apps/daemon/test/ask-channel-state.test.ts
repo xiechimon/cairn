@@ -47,14 +47,14 @@ describe('AskChannel', () => {
     await expect(channel.ask({})).rejects.toThrow('ask channel unavailable');
   });
 
-  test('sends the questions and provenance and returns the response as JSON', async () => {
+  test('sends only the questions and returns the response as JSON', async () => {
     const { channel, asked } = channelWith(async (_stepId, body) => answered(body.requestId));
     expect(channel.available).toBe(true);
     const questions = [{ id: 'q1' }];
     const raw = await channel.ask({ questions, provenance: 'plan', ignored: 1 });
     expect(asked).toHaveLength(1);
     expect(asked[0]?.requestId).toMatch(/^ask-/);
-    expect(asked[0]).toEqual({ requestId: asked[0]?.requestId, questions, provenance: 'plan' });
+    expect(asked[0]).toEqual({ requestId: asked[0]?.requestId, questions });
     expect(JSON.parse(raw)).toEqual({
       status: 'answered',
       requestId: asked[0]?.requestId,

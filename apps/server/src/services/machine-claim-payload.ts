@@ -17,7 +17,6 @@ import {
   CORE_COORDINATOR_TOOLS,
   devinWireModel,
   fencedTitle,
-  isBuildStepKind,
   LOCAL_TOOL_CREATE_TAG,
   MCP_MIN_CLI_VERSION,
   SUGGEST_REPLIES_TOOL_NAME,
@@ -68,7 +67,6 @@ import { writeMemoryTraceGuarded } from './step-groups/memory-trace.js';
 import { readQuota } from './step-groups/quota.js';
 import { readSubscription } from './step-groups/subscription.js';
 import { stepNamesTask } from './task-naming.js';
-import { isThreadScheduleTool } from './thread-schedule-tools.js';
 import { turnProvenance } from './turn-provenance.js';
 
 export const TASK_SEGMENTS_MIN_CLI_VERSION = '0.2.4';
@@ -144,9 +142,7 @@ export function workerRemoteTools(
   namesTask: boolean,
 ): RemoteToolDef[] {
   const base = (isGithubProject ? WORKER_REMOTE_TOOLS_GITHUB : WORKER_REMOTE_TOOLS).filter(
-    (tool) =>
-      (kind === 'plan' || isBuildStepKind(kind) || !isThreadScheduleTool(tool.name)) &&
-      (namesTask || tool.name !== 'set_task_meta'),
+    (tool) => namesTask || tool.name !== 'set_task_meta',
   );
   if (kind !== 'session') return [...base];
   return [...base, WORKER_ASK_USER_TOOL, WORKER_THREAD_REPORT_TOOL];

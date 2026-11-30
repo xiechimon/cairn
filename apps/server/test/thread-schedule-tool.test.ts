@@ -493,17 +493,14 @@ describe('worker schedule security', () => {
     },
   );
 
-  test.each(['review', 'verify', 'chief', 'merge'] as const)(
-    '%s steps cannot use any schedule tool',
+  test.each(['review', 'verify', 'merge'] as const)(
+    '%s steps can set and read their thread schedule',
     async (kind) => {
       const s = await world();
       s.db.update(step).set({ kind }).where(eq(step.id, s.claimed.step.id)).run();
-      for (const name of toolNames) {
-        const response = await s.relay(name, { cadence: 'in 15 minutes', prompt: 'No access' });
-        expect(response.status).toBe(400);
-        expect(await response.text()).toMatch(/plan.*build|build.*plan/i);
-      }
-      expect(s.db.select().from(schedule).all()).toEqual([]);
+      await s.run('schedule_create', { cadence: 'in 15 minutes', prompt: 'Check back' });
+      expect(s.stored()).toMatchObject({ kind: 'once', prompt: 'Check back' });
+      expect(await s.run('get_schedule')).toMatchObject({ prompt: 'Check back' });
     },
   );
 
@@ -611,7 +608,7 @@ describe('worker schedule security', () => {
 });
 
 test.each(['review', 'verify', 'merge'] as const)(
-  '%s claims do not advertise schedule tools',
+  '%s claims advertise the schedule tools',
   async (kind) => {
     const s = await world();
     seedRoute(s, 'review', { provider: 'p', modelId: 'm' });
@@ -633,7 +630,7 @@ test.each(['review', 'verify', 'merge'] as const)(
     expect(claimed.step.kind).toBe(kind);
     expect(
       claimed.remoteTools?.map((tool) => tool.name).filter((name) => toolNames.includes(name)),
-    ).toEqual([]);
+    ).toEqual(toolNames);
   },
 );
 

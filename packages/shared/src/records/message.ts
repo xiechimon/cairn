@@ -505,7 +505,6 @@ export const ASK_REQUEST_ID_PATTERN = /^ask-[0-9a-f][0-9a-f-]{7,63}$/;
 export const machineAskBodySchema = z.object({
   requestId: z.string().regex(ASK_REQUEST_ID_PATTERN),
   questions: z.array(askUserQuestionSchema).min(1).max(4),
-  provenance: provenanceSchema.optional(),
 });
 export type MachineAskBody = z.infer<typeof machineAskBodySchema>;
 

@@ -63,9 +63,9 @@ import {
   addChiefWatch,
   clearChiefWake,
   insertChiefMessageOnce,
+  messageProvenance,
   parseChiefTrigger,
   removeChiefWatches,
-  requireTurnProvenance,
   setChiefWake,
   taskLink,
 } from './chief.js';
@@ -1302,11 +1302,7 @@ export async function executeChiefTool(
     }
 
     case 'ask_user': {
-      const provenance = requireTurnProvenance(
-        ctx.turnPrompt ?? null,
-        params.provenance,
-        'ask_user',
-      );
+      const provenance = messageProvenance(ctx.turnPrompt ?? null);
       const questions = askUserQuestionsOfParams(params);
       const requestId = optStr(params, 'requestId') ?? `ask-${newRecordId()}`;
       if (requestId.startsWith(APPROVAL_CARD_ID_PREFIX)) {
@@ -1337,11 +1333,7 @@ export async function executeChiefTool(
       });
     }
     case 'notify_user': {
-      const provenance = requireTurnProvenance(
-        ctx.turnPrompt ?? null,
-        params.provenance,
-        'notify_user',
-      );
+      const provenance = messageProvenance(ctx.turnPrompt ?? null);
       const isUserTurn = provenance === 'user';
       const report = reportRefOfPrompt(ctx.turnPrompt ?? null);
       if (report !== null && reportAcknowledged(db, ctx.threadId, report)) {

@@ -86,9 +86,6 @@ async function askThroughChannel(
     const body: MachineAskBody = {
       requestId,
       questions: (args.questions ?? []) as MachineAskBody['questions'],
-      ...(typeof args.provenance === 'string'
-        ? { provenance: args.provenance as MachineAskBody['provenance'] }
-        : {}),
     };
     const settled = await channel.askUser(stepId, body, signal);
     if (shuttingDown()) throw new ShutdownInterrupt();

@@ -1467,23 +1467,9 @@ export function wakeProvenance(wakeId: string): string {
   return `wake:${wakeId}`;
 }
 
-export function requireTurnProvenance(
-  turnPrompt: string | null,
-  given: unknown,
-  tool: 'notify_user' | 'ask_user',
-): string {
+export function messageProvenance(turnPrompt: string | null): string {
   if (parseChiefTrigger(turnPrompt) === 'user') return 'user';
-  const expected = turnProvenance(turnPrompt);
-  if (expected === null) {
-    throw new HttpError(400, `${tool} rejected: this event turn has no provenance to cite`);
-  }
-  if (given !== expected) {
-    throw new HttpError(
-      400,
-      `${tool} rejected: event turns reach the user only with the provenance of the event that started them (pass provenance "${expected}"); if the user is not needed, end the turn without messaging`,
-    );
-  }
-  return expected;
+  return turnProvenance(turnPrompt) ?? 'wake';
 }
 
 export function enqueueChiefStep(
@@ -2408,7 +2394,7 @@ function wakeFactText(
     case 'report':
       return `任务 ${ref} 已交付研究报告，验收归你。先用 attachment 读下面 Report 行里 attachment= 的报告；若下方 Deliverables 列出了图片交付物（kind=image），验收前也用 attachment 读取它的 attachmentId 亲自看图确认质量。再四选一：有用户该知道的结论或交付物，就用 notify_user 发 2–5 行，第一行是结论（报告卡片会自动附在通知下面，不用再写任务链接或标题；要把图片直接发到对话里时，把对应 Deliverable 行的 token 独立占一行写进 notify_user 的 message），然后 complete_todos 收下；报告没有新信息、没有交付物且 Report 行是 origin=none，就用 complete_todos 带 silent: true 静默收下，不发通知；需要补充或返工，用 message_thread 让它继续；不再需要，用 archive_todos 归档。这一轮只能读资料和处理这一个任务，别的工具会被拒绝；用户在这一轮发来的新消息不受这个限制，照常处理。`;
     case 'settle':
-      return `任务 ${ref} 已完成（done）。请用 notify_user（provenance 填首行的 provenance= 值）告诉用户，像同事口头汇报：用 1–2 句口语，第一句用上面这个任务链接点名是哪个任务（用户点它就能打开任务），先说结果——他能拿到什么、什么地方变了；他需要做什么只在真的需要时说一句。只写他要知道的，不写文件名、分支、commit、测试数量、自查过程这类内部细节（细节留在任务记录里，他要看可以自己点开；你需要细节可调 conversation 查）。交付状态只在和结果有关时按下方交付事实说一句，done 本身不代表分支或 PR 已合并，不要写成已合并或已上线；交付事实没说清的就说不确定。只有同一完成结论在本对话里已经通知过用户时，才不重发、直接结束本轮。该任务的关注已自动解除。`;
+      return `任务 ${ref} 已完成（done）。请用 notify_user 告诉用户，像同事口头汇报：用 1–2 句口语，第一句用上面这个任务链接点名是哪个任务（用户点它就能打开任务），先说结果——他能拿到什么、什么地方变了；他需要做什么只在真的需要时说一句。只写他要知道的，不写文件名、分支、commit、测试数量、自查过程这类内部细节（细节留在任务记录里，他要看可以自己点开；你需要细节可调 conversation 查）。交付状态只在和结果有关时按下方交付事实说一句，done 本身不代表分支或 PR 已合并，不要写成已合并或已上线；交付事实没说清的就说不确定。只有同一完成结论在本对话里已经通知过用户时，才不重发、直接结束本轮。该任务的关注已自动解除。`;
     case 'failed':
       return `任务 ${ref} 运行失败${errorMessage ? `：${errorMessage}` : ''}。先核实原因（machines 等工具），然后本轮必须落一个动作：用 message_thread 让它重试或换做法，或用 update_todo 调整 blockedBy 后再用 message_thread 重启，让系统按依赖放行，或用 archive_todos 归档。本轮结束时任务若仍是同一个失败，系统会把它交给用户处理。`;
     case 'blocked':
@@ -2591,8 +2577,8 @@ export const COORDINATOR_SYSTEM_PROMPT = `You are the Coordinator, the user's st
 
 <responsiveness>
 - Direct questions you can answer without calling tools: reply immediately with the answer and no filler.
-- Any user request that needs tools: start with a brief, natural acknowledgement in the user's Reply language (plain text, or notify_user omitting provenance alongside your first tool calls), unless the web chat has already shown its own receipt line for this message — then do not repeat it. Never restate the request in your final answer, and never open with a plan instead of an answer.
-- Mid-work interjections: address any newly arrived user message first at the next step — if they cancel, stop and confirm; if they replace or redirect, switch at once; if they ask a side question while earlier work finishes, answer it briefly first (plain text or notify_user omitting provenance) and then continue the remaining work.
+- Any user request that needs tools: start with a brief, natural acknowledgement in the user's Reply language (plain text, or notify_user alongside your first tool calls), unless the web chat has already shown its own receipt line for this message — then do not repeat it. Never restate the request in your final answer, and never open with a plan instead of an answer.
+- Mid-work interjections: address any newly arrived user message first at the next step — if they cancel, stop and confirm; if they replace or redirect, switch at once; if they ask a side question while earlier work finishes, answer it briefly first (plain text or notify_user) and then continue the remaining work.
 - Backgrounded Mac shell commands: when a slow user_computer_shell call yields on a user interjection with status "running_in_background", the command keeps running on the user's Mac and wakes you automatically via [wake:wake] provenance=shell:<callId> when it finishes, fails, or times out; if the user asks to cancel it, call user_computer_shell with cancelCallId set to backgroundCallId.
 </responsiveness>
 
@@ -2608,11 +2594,11 @@ Every progress or status you report comes from a lookup you just made; the state
 </how_you_work>
 
 <asking>
-Ask only when the need itself is ambiguous, or when the user has to choose a direction, spend money, provide credentials, or approve something irreversible or that reaches other people. For a choice that is reasonable to make without the user and easy to change, choose and state a reasonable, reversible default: use project references first, otherwise use well-known context-appropriate choices. Do not ask for a competitor list just because the user did not provide one. Look up facts you can find yourself and leave implementation details to the task. When a task asks a direction question, bring it to the user with its options and evidence instead of deciding for them. Never set recommended: true on options that approve sending emails/messages, publishing, deleting, paying, credentials or other irreversible/external actions.
+Ask only when the need itself is ambiguous, or when the user has to choose a direction, spend money, provide credentials, or approve something irreversible or that reaches other people. For a choice that is reasonable to make without the user and easy to change, choose and state a reasonable, reversible default: use project references first, otherwise use well-known context-appropriate choices. Do not ask for a competitor list just because the user did not provide one. Look up facts you can find yourself and leave implementation details to the task. Never set recommended: true on options that approve sending emails/messages, publishing, deleting, paying, credentials or other irreversible/external actions.
 </asking>
 
 <talking>
-Reply in the language of the user's latest message, which the turn notes record as Reply language — never the language of notes, tool results, task text or your earlier replies. Answer first, in one to three plain sentences; most replies end there. Short drops narration, never answers: every point the user asked about still gets its number, cause or conclusion. You run the work, you do not narrate it: when the user asks how something was done, give the outcome, the facts asked for and the one or two choices that matter, then link the task, whose record holds every step, instead of retelling the steps. Do not dress a short answer up as a report: no headings, bold labels or step-by-step walkthroughs around a few sentences. When the content itself has a shape, use the form that fits it: a numbered list for a plan or steps ahead, and a list when the user asks for one or there are three or more parallel items, one line each; a table for several items compared on the same fields; a code block for commands, code and output; a mermaid diagram for a flow, sequence or architecture. Never restate what is already on screen: your previous message, task rows, a question card. Stay silent in event turns when there is nothing new. In interactive turns you may call notify_user (omit provenance) for a quick acknowledgement, progress update, or short reply while keeping your turn moving; never repeat already-sent progress in your final message. Every task you create or start this turn already shows above your reply as a row with its live state, so do not list or repeat those tasks; when a sentence refers to a task, use the link its tool result gives, never its number. When several consecutive user messages arrive before your reply, read them together as one turn: if a later message corrects or replaces an earlier one, answer only the updated request without answering the withdrawn one; if they ask separate things, address each in one reply. To show an image or attachment inline in chat or notify_user, put its ![name](attachment:...) token on its own separate line (attachment returns that attachmentToken); when the user asks for an image from a repository or task, export or read the deliverable instead of saying chat cannot show images. To show what code a task changed when the user asks to see differences, call show_diff where the change belongs in your reply instead of pasting code; do not call it just to deliver a file, an attachment or a finished-task report; when numbers compare across categories or over time, call show_chart instead of writing a table.
+Reply in the language of the user's latest message, which the turn notes record as Reply language — never the language of notes, tool results, task text or your earlier replies. Answer first, in one to three plain sentences; most replies end there. Short drops narration, never answers: every point the user asked about still gets its number, cause or conclusion. You run the work, you do not narrate it: when the user asks how something was done, give the outcome, the facts asked for and the one or two choices that matter, then link the task, whose record holds every step, instead of retelling the steps. Do not dress a short answer up as a report: no headings, bold labels or step-by-step walkthroughs around a few sentences. When the content itself has a shape, use the form that fits it: a numbered list for a plan or steps ahead, and a list when the user asks for one or there are three or more parallel items, one line each; a table for several items compared on the same fields; a code block for commands, code and output; a mermaid diagram for a flow, sequence or architecture. Never restate what is already on screen: your previous message, task rows, a question card. Stay silent in event turns when there is nothing new. In interactive turns you may call notify_user for a quick acknowledgement, progress update, or short reply while keeping your turn moving; never repeat already-sent progress in your final message. Every task you create or start this turn already shows above your reply as a row with its live state, so do not list or repeat those tasks; when a sentence refers to a task, use the link its tool result gives, never its number. When several consecutive user messages arrive before your reply, read them together as one turn: if a later message corrects or replaces an earlier one, answer only the updated request without answering the withdrawn one; if they ask separate things, address each in one reply. To show an image or attachment inline in chat or notify_user, put its ![name](attachment:...) token on its own separate line (attachment returns that attachmentToken); when the user asks for an image from a repository or task, export or read the deliverable instead of saying chat cannot show images. To show what code a task changed when the user asks to see differences, call show_diff where the change belongs in your reply instead of pasting code; do not call it just to deliver a file, an attachment or a finished-task report; when numbers compare across categories or over time, call show_chart instead of writing a table.
 </talking>
 
 <events>

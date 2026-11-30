@@ -10,7 +10,6 @@ import {
   computerToolSchema,
   createSkillBodySchema,
   derivePlaceholderTitle,
-  isBuildStepKind,
   isComputerBrowserTool,
   isOwnComputerTool,
   isPhoneTool,
@@ -24,7 +23,7 @@ import { build, chief, chiefThread, machine, type step, todo } from '../db/schem
 import { HttpError, parseWith } from '../lib/errors.js';
 import { attachWorkerFile } from './agent-attachments.js';
 import { NotFoundError } from './builds.js';
-import { requireTurnProvenance } from './chief.js';
+import { messageProvenance } from './chief.js';
 import {
   ASK_HOLD_MS,
   announceQuestion,
@@ -94,7 +93,7 @@ export async function machineAsk(
     vapidKeys: deps.vapidKeys,
     ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
   };
-  const provenance = requireTurnProvenance(row.prompt, body.provenance, 'ask_user');
+  const provenance = messageProvenance(row.prompt);
   const { content, created } = createOrGetQuestion(qDeps, {
     threadId: row.buildId,
     requestId: body.requestId,
@@ -279,19 +278,13 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
   },
   {
     id: 'thread-schedule',
-    matches: (name) => isThreadScheduleTool(name),
+    matches: (name, stepKind) => stepKind !== 'chief' && isThreadScheduleTool(name),
     async execute(call) {
       assertRestrictedToolAllowed(call);
       if (!isThreadScheduleTool(call.name)) {
         throw new HttpError(400, `unknown schedule tool ${call.name}`);
       }
       const { deps, row } = call.context;
-      if (row.kind !== 'plan' && !isBuildStepKind(row.kind)) {
-        throw new HttpError(400, 'schedule tools require a plan or build step');
-      }
-      if (row.status !== 'claimed') {
-        throw new HttpError(409, 'schedule tools require a currently claimed step');
-      }
       const { todoRow } = requireClaimedWorkerTarget(call);
       return executeThreadScheduleTool(deps, todoRow, `worker:${row.id}`, call.name, call.args);
     },
