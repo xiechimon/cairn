@@ -146,7 +146,7 @@ test('auth on: a new browser signs in with the server password, with no other de
   await expect(page.getByText(/access token|approve/i)).toHaveCount(0);
   await page.getByTestId('password-input').fill('not the password');
   await page.getByTestId('password-submit').click();
-  await expect(page.getByTestId('password-error')).toHaveText('密码不对，请重试。');
+  await expect(page.getByTestId('password-error')).toHaveText('密码有误，请重试。');
 
   await page.getByTestId('password-input').fill('e2e sign-in password');
   await page.getByTestId('password-submit').click();

@@ -74,11 +74,11 @@ for (const theme of ['light', 'dark'] as const) {
         await page.goto(`${origin}/app/settings/remote`);
         expect((await teams).status()).toBe(401);
         await expect(page.locator('.token-gate')).toBeVisible();
-        await expect(page.locator('.token-gate-title')).toHaveText('Pair this computer');
+        await expect(page.locator('.token-gate-title')).toHaveText('Sign in to Cairn');
         await expect(page.getByTestId('tailnet-owner-identity')).toHaveCount(0);
         expect(await page.evaluate(() => localStorage.getItem('cairn.token'))).toBeNull();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-        await page.screenshot({ path: testInfo.outputPath(`pair-${theme}-${width}.png`), fullPage: true });
+        await page.screenshot({ path: testInfo.outputPath(`sign-in-${theme}-${width}.png`), fullPage: true });
         const remoteRoutes = await page.evaluate(async () => {
           const response = await fetch('/api/remote/routes');
           return { status: response.status, body: await response.json() as Record<string, unknown> };
@@ -96,7 +96,7 @@ for (const theme of ['light', 'dark'] as const) {
           `HTTP ${remoteRoutes.status}`,
           JSON.stringify(remoteRoutes.body),
           '',
-          'Pair page shown. Tailscale identity did not sign the browser in.',
+          'Sign-in page shown. Tailscale identity did not sign the browser in.',
         ].join('\n'));
         const viewer = await context.newPage();
         await viewer.goto(pathToFileURL(transcript).href);

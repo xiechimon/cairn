@@ -153,7 +153,7 @@ describe('container mode: CAIRN_REQUIRE_TOKEN', () => {
     });
     expect(output).toContain(TOKEN);
     expect(output).not.toContain('#token=');
-    expect(output).toContain('pairing code');
+    expect(output).toContain('cairn password');
     expect(
       (
         await fetch(`http://127.0.0.1:${booted.port}/api/user/me`, {
@@ -164,7 +164,7 @@ describe('container mode: CAIRN_REQUIRE_TOKEN', () => {
     expect(booted.output().includes(TOKEN)).toBe(false);
     expect(booted.output().includes('#token=')).toBe(false);
     expect(booted.output()).toContain(
-      'token auth enabled — run `cairn token` on this machine to print the owner token; other devices use a pairing code',
+      'token auth enabled — run `cairn token` on this machine to print the owner token; browsers sign in with the server password (`cairn password`)',
     );
   });
 

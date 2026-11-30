@@ -8,6 +8,7 @@ import { MIGRATIONS_FOLDER, migrateDatabase, openDbWithHandle } from '../src/db/
 import * as schema from '../src/db/schema.js';
 
 const DROP_TAG = '0284_drop_fallback_chain';
+const TABLES_DROPPED_BY_LATER_MIGRATIONS = new Set(['pairing_request']);
 
 type Row = Record<string, unknown>;
 
@@ -100,7 +101,9 @@ test('the upgrade drops only the backup chain and keeps every routing rule and e
     expect(columns).toEqual(Object.keys(before[0]!).sort());
     expect(sqlite.prepare('SELECT * FROM routing_rule ORDER BY id').all()).toEqual(before);
     const countsAfter = tableCounts(sqlite);
+    expect(Object.keys(countsAfter)).not.toContain('pairing_request');
     for (const [table, count] of Object.entries(countsBefore)) {
+      if (TABLES_DROPPED_BY_LATER_MIGRATIONS.has(table)) continue;
       expect({ table, count: countsAfter[table] }).toEqual({ table, count });
     }
   } finally {

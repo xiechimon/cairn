@@ -259,7 +259,7 @@ function PasswordSignInCard({
           data-testid="password-not-set"
         >
           {t(
-            '这台服务器还没有登录密码。在已登录的 Cairn 里打开「设置 → 远程访问」设置，或在服务器上运行 {command}。',
+            '这台服务器尚未设置登录密码。在已登录的 Cairn 里打开「设置 → 远程访问」设置，或在服务器上运行 {command}。',
             { command: 'cairn password' },
           )}
         </p>
@@ -286,9 +286,9 @@ function PasswordSignInCard({
             data-testid="password-error"
           >
             {error === 'wrong-password'
-              ? t('密码不对，请重试。')
+              ? t('密码有误，请重试。')
               : error === 'rate-limited'
-                ? t('尝试次数太多，请稍后再试。')
+                ? t('尝试次数太多，请稍后重试。')
                 : error === 'unavailable'
                   ? t('连接失败，请重试。')
                   : null}

@@ -3676,11 +3676,11 @@ export const EN: Record<string, string> = {
   '暂无常用模型。在设置里加几个，之后在这里按服务商切换。':
     'No frequent models yet. Add a few in Settings, then switch between providers here.',
   用密码登录: 'Sign in with password',
-  '这台服务器还没有登录密码。在已登录的 Cairn 里打开「设置 → 远程访问」设置，或在服务器上运行 {command}。':
+  '这台服务器尚未设置登录密码。在已登录的 Cairn 里打开「设置 → 远程访问」设置，或在服务器上运行 {command}。':
     'This server has no sign-in password yet. Set one in a signed-in Cairn under Settings → Remote access, or run {command} on the server.',
   服务器登录密码: 'Server sign-in password',
-  '密码不对，请重试。': 'Wrong password. Try again.',
-  '尝试次数太多，请稍后再试。': 'Too many attempts. Try again later.',
+  '密码有误，请重试。': 'Incorrect password. Try again.',
+  '尝试次数太多，请稍后重试。': 'Too many attempts. Try again later.',
   登录密码已保存: 'Sign-in password saved',
   '保存登录密码失败，请重试。': 'Could not save the sign-in password. Try again.',
   设置登录密码: 'Set sign-in password',

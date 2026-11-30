@@ -109,7 +109,7 @@ describe('the unreachable-server screen', () => {
     page.byId('address-form').fire('submit');
     await settle();
     expect(asked).toEqual([NEW]);
-    expect(page.byId('address-error').textContent).toBe('这个地址连不上，请检查后重试。');
+    expect(page.byId('address-error').textContent).toBe('无法连接这个地址，请检查后重试。');
     expect(page.byId('address-save').disabled).toBe(false);
 
     page.byId('address-form').fire('submit');

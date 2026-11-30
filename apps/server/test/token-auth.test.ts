@@ -555,7 +555,7 @@ describe('token startup guidance without credentials', () => {
       );
       expect(calls.some((line) => line.includes(TOKEN) || line.includes('#token='))).toBe(false);
       expect(calls).toContain(
-        'token auth enabled — run `cairn token` on this machine to print the owner token; other devices use a pairing code',
+        'token auth enabled — run `cairn token` on this machine to print the owner token; browsers sign in with the server password (`cairn password`)',
       );
     },
   );

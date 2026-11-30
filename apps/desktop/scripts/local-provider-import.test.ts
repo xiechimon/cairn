@@ -179,7 +179,7 @@ test('a key with no preset and no existing provider is reported without touching
 
 test('a remote server import authenticates with the session cookie instead of a bearer token', async () => {
   const s = server();
-  const session = issueBrowserSession(s.db, 'owner', null, null);
+  const session = issueBrowserSession(s.db, 'owner', null);
   const sessionFetch = vi.fn(async (url: string, init: RequestInit) => {
     const headers = new Headers(init.headers);
     expect(headers.get('authorization')).toBeNull();

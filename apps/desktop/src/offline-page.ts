@@ -33,10 +33,10 @@ export function offlinePageHtml(input: OfflinePageInput): string {
   const savingLabel = zh ? '正在连接…' : 'Connecting…';
   const cancelLabel = zh ? '取消' : 'Cancel';
   const invalidText = zh
-    ? '地址格式不对，请填写 http:// 或 https:// 开头的地址。'
+    ? '地址格式有误，请填写 http:// 或 https:// 开头的地址。'
     : 'Enter an address that starts with http:// or https://.';
   const noAnswerText = zh
-    ? '这个地址连不上，请检查后重试。'
+    ? '无法连接这个地址，请检查后重试。'
     : 'That address does not respond. Check it and try again.';
 
   return `<!doctype html>
