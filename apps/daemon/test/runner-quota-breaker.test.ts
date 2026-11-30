@@ -23,8 +23,14 @@ const QUOTA_402 = '402: {"message":"当前分组额度已用尽，请充值后�
 const CAPACITY_429 =
   '429: Too Many Requests\nprovider response: POST http://relay/v1/messages -> 429 application/json (not an SSE stream); retry-after: 30; first bytes: "rate limited"';
 const RELAY_400 = '400: {"message":"Model does not support this protocol.","type":"server_error"}';
-const SPOKEN_QUOTA =
-  '近 7 天免费额度已用完，预计12月5日 04:20 恢复。开通订阅畅享更多额度。[开通豆包订阅](https://www.doubao.com/member/subscription)';
+function beijingDateLabel(daysAhead: number, now = Date.now()): string {
+  const target = new Date(now + daysAhead * 24 * 3_600_000 + 8 * 3_600_000);
+  const hour = String(target.getUTCHours()).padStart(2, '0');
+  const minute = String(target.getUTCMinutes()).padStart(2, '0');
+  return `${target.getUTCMonth() + 1}月${target.getUTCDate()}日 ${hour}:${minute}`;
+}
+
+const SPOKEN_QUOTA = `近 7 天免费额度已用完，预计${beijingDateLabel(5)} 恢复。开通订阅畅享更多额度。[开通豆包订阅](https://www.doubao.com/member/subscription)`;
 
 function assistantText(text: string): StepEvent[] {
   return [

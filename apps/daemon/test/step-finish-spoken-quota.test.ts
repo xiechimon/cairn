@@ -44,8 +44,14 @@ vi.mock('../src/step-pass-outcome.js', async (importOriginal) => ({
   rewindAfterStep: async () => {},
 }));
 
-const DOUBAO_NOTICE =
-  '近 7 天免费额度已用完，预计12月5日 04:20 恢复。开通订阅畅享更多额度。[开通豆包订阅](https://www.doubao.com/member/subscription)';
+function beijingDateLabel(daysAhead: number, now = Date.now()): string {
+  const target = new Date(now + daysAhead * 24 * 3_600_000 + 8 * 3_600_000);
+  const hour = String(target.getUTCHours()).padStart(2, '0');
+  const minute = String(target.getUTCMinutes()).padStart(2, '0');
+  return `${target.getUTCMonth() + 1}月${target.getUTCDate()}日 ${hour}:${minute}`;
+}
+
+const DOUBAO_NOTICE = `近 7 天免费额度已用完，预计${beijingDateLabel(5)} 恢复。开通订阅畅享更多额度。[开通豆包订阅](https://www.doubao.com/member/subscription)`;
 
 const PROVIDER: ProviderConfig = { kind: 'oauth', providerId: 'doubao', label: '豆包' };
 
