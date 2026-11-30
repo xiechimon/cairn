@@ -307,3 +307,9 @@ test('two lanes that each retire a name merge without a conflict', (t) => {
   );
   assert.equal(r.check(), '');
 });
+
+test('the old single registry file coming back from a rebase is red', (t) => {
+  const r = repo(t, base, registry);
+  r.write({ 'scripts/doc-retired-terms.json': { terms: [term] } });
+  assert.match(r.check(), /doc-retired-terms\.json came back/);
+});

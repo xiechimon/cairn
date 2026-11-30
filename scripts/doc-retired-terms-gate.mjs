@@ -223,6 +223,10 @@ export function checkRepo(root, baseRev) {
     renames: baseRev ? renamesSince(root, baseRev) : new Map(),
   });
   if (headDocs.size === 0) result.failures.push('no living document found');
+  if (existsSync(join(root, 'scripts/doc-retired-terms.json')))
+    result.failures.push(
+      `scripts/doc-retired-terms.json came back, likely from a rebase that kept the old registry; move each of its terms into ${REGISTRY_REL}/<id>.json and delete it`,
+    );
   return { ...result, docs: headDocs.size };
 }
 
