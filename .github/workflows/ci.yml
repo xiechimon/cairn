@@ -682,14 +682,13 @@ jobs:
           node scripts/ops/ci-failed-only.mjs node-test --key gates-migration-test -- node --test scripts/migration-main-gate.test.mjs
           node scripts/ops/ci-failed-only.mjs step --key gates-migration-check -- node scripts/migration-main-gate.mjs
 
-      - name: "Comment discipline gate (advisory, #1520)"
+      - name: Comment discipline gate (#1520)
         timeout-minutes: 2
-        continue-on-error: true
         if: ${{ !cancelled() }}
         env:
           COMMENT_DISCIPLINE_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          git fetch origin "${COMMENT_DISCIPLINE_BASE_SHA:-main}"
+          bash scripts/ci-retry.sh git fetch origin "${COMMENT_DISCIPLINE_BASE_SHA:-main}"
           node scripts/ops/ci-failed-only.mjs node-test --key gates-comment-test -- node --test scripts/comment-discipline-gate.test.mjs
           node scripts/ops/ci-failed-only.mjs step --key gates-comment-check -- node scripts/comment-discipline-gate.mjs
 
