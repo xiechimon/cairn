@@ -1,4 +1,10 @@
-import { ENV_VARS, parseAttachmentTokenLines, parseModelKey } from '@cairn/shared';
+import {
+  ENV_VARS,
+  parseAttachmentTokenLines,
+  parseModelKey,
+  previewedResultId,
+  TOOL_RESULT_LINE_CHARS,
+} from '@cairn/shared';
 import type { ImageContent, Message, TextContent, ToolResultMessage } from '@earendil-works/pi-ai';
 
 export const TOOL_RESULT_KEEP_FULL = 3;
@@ -114,9 +120,18 @@ export function truncateOldToolResults(
   const keep = new Set(toolIndexes.slice(-keepFull));
   const turnStart = turnStartOf(messages);
   return messages.map((message, index) => {
-    if (message.role !== 'toolResult' || keep.has(index) || index >= turnStart) return message;
+    if (message.role !== 'toolResult' || index >= turnStart) return message;
     if (TOOL_RESULT_EXEMPT.has(message.toolName)) return message;
     const text = toolResultText(message);
+    const storedId = previewedResultId(text);
+    if (storedId !== null) {
+      const firstLine = (text.split('\n', 1)[0] ?? '').slice(0, TOOL_RESULT_LINE_CHARS);
+      return withToolResultText(
+        message,
+        `[${message.toolName}: ${firstLine} — result:${storedId}]`,
+      );
+    }
+    if (keep.has(index)) return message;
     if (text.length <= maxChars) return message;
     return withToolResultText(
       message,

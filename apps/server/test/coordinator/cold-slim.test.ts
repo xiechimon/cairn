@@ -1,3 +1,4 @@
+import { toolResultPreviewNote } from '@cairn/shared';
 import type { Message, ToolResultMessage } from '@earendil-works/pi-ai';
 import { describe, expect, it } from 'vitest';
 import {
@@ -134,6 +135,23 @@ describe('truncateOldToolResults', () => {
     expect(toolResultChars(tools[0]!)).toContain('shortened');
     expect(toolResultChars(tools[2]!).length).toBe(2_000);
     expect(toolResultChars(tools[4]!).length).toBe(5);
+  });
+
+  it("turns an earlier turn's previewed result into one line with its pointer", () => {
+    const firstLine = `{"id":"long-guide","content":"${'g'.repeat(300)}`;
+    const previewed = `${`${firstLine}\n${'z'.repeat(2_000)}`.slice(0, 1_500)}\n${toolResultPreviewNote('ab12cd34ef56ab78', 10_200)}`;
+    const messages: Message[] = [
+      user('read the guide'),
+      tool('skills', previewed, 1),
+      user('and now?', 2),
+      tool('skills', previewed, 2),
+    ];
+    const out = truncateOldToolResults(messages);
+    const tools = out.filter((message) => message.role === 'toolResult');
+    expect(toolResultChars(tools[0]!)).toBe(
+      `[skills: ${firstLine.slice(0, 160)} — result:ab12cd34ef56ab78]`,
+    );
+    expect(toolResultChars(tools[1]!)).toBe(previewed);
   });
 
   it('does not shorten read_history results', () => {

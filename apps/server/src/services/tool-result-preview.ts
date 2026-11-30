@@ -7,6 +7,7 @@ import {
   TOOL_RESULT_PAGE_CHARS,
   TOOL_RESULT_PREVIEW_CHARS,
   TOOL_RESULT_PREVIEW_OVER_CHARS,
+  toolResultPreviewNote,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -38,7 +39,7 @@ export function previewToolResult(
   db.insert(toolResult)
     .values({ id, ...call, body: text, createdAt: now })
     .run();
-  return `${text.slice(0, TOOL_RESULT_PREVIEW_CHARS)}\n[result:${id}: ${text.length} characters, shown 0-${TOOL_RESULT_PREVIEW_CHARS}; read_result with offset ${TOOL_RESULT_PREVIEW_CHARS} reads on]`;
+  return `${text.slice(0, TOOL_RESULT_PREVIEW_CHARS)}\n${toolResultPreviewNote(id, text.length)}`;
 }
 
 export function readToolResult(db: Db, threadId: string, args: Record<string, unknown>): string {

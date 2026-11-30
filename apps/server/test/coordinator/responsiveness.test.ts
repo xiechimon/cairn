@@ -224,8 +224,7 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
   });
 
   it('lets the Coordinator decide small work itself and hand only long work to a task', () => {
-    const how =
-      COORDINATOR_SYSTEM_PROMPT.match(/<work>([\s\S]*?)<\/work>/)?.[1] ?? '';
+    const how = COORDINATOR_SYSTEM_PROMPT.match(/<work>([\s\S]*?)<\/work>/)?.[1] ?? '';
     expect(how).toMatch(/you do yourself in this turn/i);
     expect(how).toMatch(/in this channel's project when it has one/i);
     expect(how).toMatch(/never open a task for something you can finish in this turn/i);
