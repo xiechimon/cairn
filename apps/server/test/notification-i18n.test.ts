@@ -26,7 +26,6 @@ import { runWithLocale } from '../src/lib/request-locale.js';
 import { buildApnsPayload } from '../src/services/apns.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
 import { questionNoticeText } from '../src/services/chief-question-store.js';
-import { deliverableManifestFailure } from '../src/services/machine-deliverables.js';
 import { mailNotice } from '../src/services/mail.js';
 import { addMailRule } from '../src/services/mail-accounts.js';
 import { notificationDisplayText } from '../src/services/notification-router.js';
@@ -445,27 +444,6 @@ describe('server notice localization', () => {
       const record = notifyTodo(depsOf(s), todo, 'build_review');
       expect(record.notice).toBeNull();
       expect(record.snippet).toBeNull();
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('a build timeline note follows the reader’s language and keeps the Chinese wording', async () => {
-    const s = bootServer();
-    try {
-      const manifest = {
-        generation: 1,
-        files: [{ name: 'report.html', sha256: 'a' }],
-        skipped: [],
-      };
-      await setLocale(s, 'en');
-      const en = deliverableManifestFailure(s.db, 'step-i18n', manifest, s.user.locale ?? 'zh');
-      expect(en).toBe('Deliverable not received: report.html');
-      expect(HAN.test(en ?? '')).toBe(false);
-
-      await setLocale(s, 'zh');
-      const zh = deliverableManifestFailure(s.db, 'step-i18n', manifest, s.user.locale ?? 'zh');
-      expect(zh).toBe('成果文件未收到：report.html');
     } finally {
       s.dispose();
     }

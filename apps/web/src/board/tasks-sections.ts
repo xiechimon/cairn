@@ -96,10 +96,7 @@ export function taskRowCopy(
         return {
           ...base,
           word: '待回答',
-          what:
-            todo.missingEvidence != null && todo.missingEvidence !== ''
-              ? { key: '还缺：{missing}', params: { missing: todo.missingEvidence } }
-              : { key: threadCopy(todo).reason },
+          what: { key: threadCopy(todo).reason },
           where: '到任务里回答',
         };
       const what: Phrase =
@@ -123,15 +120,13 @@ export function taskRowCopy(
             ? quotaResumePhrase(todo.quotaWait.kind, todo.quotaWait.probeAt, todo.quotaWait.modelId)
             : todo.waitingOn?.on === 'quota'
               ? { key: threadCopy(todo).reason }
-              : todo.missingEvidence != null && todo.missingEvidence !== ''
-                ? { key: '还缺：{missing}', params: { missing: todo.missingEvidence } }
-                : todo.owner === 'coordinator'
-                  ? { key: 'Coordinator 在跟进' }
-                  : todo.phase === 'failed'
-                    ? todo.missingCommand != null && todo.missingCommand !== ''
-                      ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
-                      : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
-                    : { key: threadCopy(todo).reason };
+              : todo.owner === 'coordinator'
+                ? { key: 'Coordinator 在跟进' }
+                : todo.phase === 'failed'
+                  ? todo.missingCommand != null && todo.missingCommand !== ''
+                    ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
+                    : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
+                  : { key: threadCopy(todo).reason };
       return { ...base, running, word: '进行中', what, where: null };
     }
     case 'resolved': {

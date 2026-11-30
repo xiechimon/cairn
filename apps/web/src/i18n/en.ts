@@ -3540,7 +3540,6 @@ export const EN: Record<string, string> = {
   参数: 'Arguments',
   报错: 'Error',
   步骤: 'Step',
-  '还缺：{missing}': 'Missing: {missing}',
   '刷新 Antigravity 用量': 'Refresh Antigravity usage',
   '移除 Antigravity 订阅': 'Remove the Antigravity subscription',
   重命名订阅: 'Rename the subscription',

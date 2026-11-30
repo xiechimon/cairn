@@ -165,7 +165,7 @@ const PREVIOUS_SESSION_BRIEF_FIXTURE = [
 const PREVIOUS_REWORK_BRIEF_FIXTURE =
   'Rework request on this same session: keep the branch and tests you already have, address the feedback below, run real acceptance matching the task kind (UI screenshot via attach_file, real API request/response, real CLI run, or opening and checking the artifact) and quote the new evidence, then call thread_report.';
 
-const CURRENT_SESSION_BRIEF_FIXTURE = [
+const RETIRED_DONE_IN_PRODUCTION_BRIEF_FIXTURE = [
   'You own this task end to end in one session (no separate verifier agent). Work in this order:',
   '1. Plan by size: read the task and the code it touches. For a small or clear task — even across multiple files — skip planning questions and go straight to edge cases and implementation. Only when a task has genuine product/architectural trade-offs, unclear scope or acceptance criteria, or choices you cannot safely infer from the repo, call `ask_user` once BEFORE your first edit with 1 to 3 bundled guiding questions (mark a `recommended` option on each). When direction is best judged in code, push a draft PR on the work branch and call `ask_user` with the PR link to confirm before finishing.',
   '2. Edge cases first: before your first edit, post a short `Edge cases` list (3–5 concrete bullets: empty/null inputs, boundary values, failure paths, existing callers/state transitions). Keep it brief and proceed immediately on clear tasks.',
@@ -180,8 +180,22 @@ const CURRENT_SESSION_BRIEF_FIXTURE = [
   'Before you finish or ask a question, call thread_report with one line (at most 200 characters, your own words) saying where the thread stands.',
 ].join('\n');
 
-const CURRENT_REWORK_BRIEF_FIXTURE =
+const RETIRED_DONE_IN_PRODUCTION_REWORK_BRIEF_FIXTURE =
   'Rework request on this same session: keep the branch and tests you already have, address the feedback below, verify the running or deployed target in this same session after your last edit, attach non-empty proof via attach_file (UI screenshot, redacted API request/response, DB row, or CLI output) or check the doc/artifact, and call thread_report.';
+
+const CURRENT_SESSION_BRIEF_FIXTURE = [
+  'You own this task end to end in one session (no separate verifier agent). Work in this order:',
+  '1. Plan by size: read the task and the code it touches. For a small or clear task — even across multiple files — skip planning questions and go straight to edge cases and implementation. Only when a task has genuine product/architectural trade-offs, unclear scope or acceptance criteria, or choices you cannot safely infer from the repo, call `ask_user` once BEFORE your first edit with 1 to 3 bundled guiding questions (mark a `recommended` option on each). When direction is best judged in code, push a draft PR on the work branch and call `ask_user` with the PR link to confirm before finishing.',
+  '2. Edge cases first: before your first edit, post a short `Edge cases` list (3–5 concrete bullets: empty/null inputs, boundary values, failure paths, existing callers/state transitions). Keep it brief and proceed immediately on clear tasks.',
+  '3. Tests first & clean implementation: add or update tests that fail for the right reason before changing behavior, implement the change cleanly to pass them, commit on the work branch, and push/land as repository instructions specify.',
+  '4. Verify with the checks the task and the project instructions name: run the tests and the command that exercises the changed behavior, and quote the exact commands and observed results in your final message; do not claim a check you did not run. When the user should see what changed, attach it with `attach_file` (a screenshot, a request/response, a DB row, a run output, or a produced file) and follow the repository instructions for the proof it asks for.',
+  '   If a genuine environment blocker stops the work (sandbox, missing runtime, missing credentials), call `ask_user` stating what ran, what is missing, and how to unblock.',
+  'A subagent whose result you need must run in the foreground: wait for it in the same turn instead of launching it in the background and ending your turn.',
+  'Before you finish or ask a question, call thread_report with one line (at most 200 characters, your own words) saying where the thread stands.',
+].join('\n');
+
+const CURRENT_REWORK_BRIEF_FIXTURE =
+  'Rework request on this same session: keep the branch and tests you already have, address the feedback below, run the checks the repository names, attach anything the user should see via attach_file, and call thread_report.';
 
 const ACCEPTANCE_NUDGE_FIXTURE =
   '[cairn acceptance check] Real acceptance is missing before this task can finish.';
@@ -216,23 +230,33 @@ test('both historical and current session/rework brief rows and acceptance nudge
         createdAt: 4,
       }),
       legacyRow(conversationId, {
+        id: 'retired-brief-1',
+        content: `${RETIRED_DONE_IN_PRODUCTION_BRIEF_FIXTURE}\n\n${TASK_TEXT}`,
+        createdAt: 5,
+      }),
+      legacyRow(conversationId, {
+        id: 'retired-rework-1',
+        content: `${RETIRED_DONE_IN_PRODUCTION_REWORK_BRIEF_FIXTURE}\n\n请再验证一遍`,
+        createdAt: 6,
+      }),
+      legacyRow(conversationId, {
         id: 'current-brief-1',
         content: `${CURRENT_SESSION_BRIEF_FIXTURE}\n\n${TASK_TEXT}`,
-        createdAt: 5,
+        createdAt: 7,
       }),
       legacyRow(conversationId, {
         id: 'current-rework-1',
         content: `${CURRENT_REWORK_BRIEF_FIXTURE}\n\n请再验证一遍`,
-        createdAt: 6,
+        createdAt: 8,
       }),
       legacyRow(conversationId, {
         id: 'acceptance-nudge-1',
         content: `${ACCEPTANCE_NUDGE_FIXTURE}\n\nMissing live UI screenshot.`,
-        createdAt: 7,
+        createdAt: 9,
       }),
     ])
     .run();
 
   const counts = backfillTranscriptOrigins(s.db);
-  expect(counts).toEqual({ 'task-prompt': 0, synthetic: 7, user: 0 });
+  expect(counts).toEqual({ 'task-prompt': 0, synthetic: 9, user: 0 });
 });

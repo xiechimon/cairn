@@ -2,17 +2,14 @@ import { createHash } from 'node:crypto';
 import {
   AGENT_STALL_DEAD_TURN_TERMINAL,
   AGENT_STALL_MISSING_TOOLS_TERMINAL,
-  isAcceptanceNudgePrompt,
   isBackendRuntimeId,
   isChiefSideThreadId,
   type MachineDoneBody,
   type Phase,
-  parseMissingEvidenceLine,
   SERVER_NOTICE_KIND,
   STALL_NOTICE_KIND,
   STALL_TEXT_KEYS,
   type StallNotice,
-  type StallNoticeReason,
 } from '@cairn/shared';
 import { and, eq, isNull, lte, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -606,24 +603,6 @@ function handleTerminalStall(
   );
 }
 
-const MISSING_REASON: Partial<Record<StallNoticeReason, StallNoticeReason>> = {
-  missing_tools_requeued: 'missing_tools_requeued_missing',
-  missing_tools_terminal: 'missing_tools_terminal_missing',
-  dead_turn_requeued: 'dead_turn_requeued_missing',
-  dead_turn_terminal: 'dead_turn_terminal_missing',
-  silent_turn_requeued_worker: 'silent_turn_requeued_worker_missing',
-  silent_turn_terminal: 'silent_turn_terminal_missing',
-};
-
-function withAcceptanceMissingNotice(row: StepRow, notice: StallNotice): StallNotice {
-  if (!isAcceptanceNudgePrompt(row.prompt)) return notice;
-  const missing = parseMissingEvidenceLine(row.prompt ?? '');
-  if (missing === null) return notice;
-  const reason = MISSING_REASON[notice.reason];
-  if (reason === undefined) return notice;
-  return { ...notice, reason, vars: { ...notice.vars, missing } };
-}
-
 export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void {
   releaseExpiredRecoveryHolds(deps, now);
   const claimed = deps.db.select().from(step).where(eq(step.status, 'claimed')).all();
@@ -703,10 +682,7 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
             freshContext,
             'missing_tools',
             now,
-            withAcceptanceMissingNotice(current, {
-              kind: STALL_NOTICE_KIND,
-              reason: 'missing_tools_requeued',
-            }),
+            { kind: STALL_NOTICE_KIND, reason: 'missing_tools_requeued' },
             { freshSession: true, incrementRecovery: true, holdSettle },
           );
         } else {
@@ -717,10 +693,7 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
             'missing_tools',
             now,
             AGENT_STALL_MISSING_TOOLS_TERMINAL,
-            withAcceptanceMissingNotice(current, {
-              kind: STALL_NOTICE_KIND,
-              reason: 'missing_tools_terminal',
-            }),
+            { kind: STALL_NOTICE_KIND, reason: 'missing_tools_terminal' },
           );
         }
         return;
@@ -739,10 +712,7 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
             freshContext,
             'dead_turn',
             now,
-            withAcceptanceMissingNotice(current, {
-              kind: STALL_NOTICE_KIND,
-              reason: 'dead_turn_requeued',
-            }),
+            { kind: STALL_NOTICE_KIND, reason: 'dead_turn_requeued' },
             { freshSession: false, incrementRecovery: true, holdSettle: false },
           );
         } else {
@@ -753,10 +723,7 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
             'dead_turn',
             now,
             AGENT_STALL_DEAD_TURN_TERMINAL,
-            withAcceptanceMissingNotice(current, {
-              kind: STALL_NOTICE_KIND,
-              reason: 'dead_turn_terminal',
-            }),
+            { kind: STALL_NOTICE_KIND, reason: 'dead_turn_terminal' },
           );
         }
         return;
@@ -771,10 +738,7 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
           now,
           freshContext.kind === 'chief'
             ? { kind: STALL_NOTICE_KIND, reason: 'silent_turn_requeued_chief' }
-            : withAcceptanceMissingNotice(current, {
-                kind: STALL_NOTICE_KIND,
-                reason: 'silent_turn_requeued_worker',
-              }),
+            : { kind: STALL_NOTICE_KIND, reason: 'silent_turn_requeued_worker' },
           { freshSession: true, incrementRecovery: true, holdSettle },
         );
       } else {
@@ -784,10 +748,7 @@ export function sweepStallMonitor(deps: BuildDeps, now: number = nowMs()): void 
           freshContext,
           diagnosis,
           now,
-          withAcceptanceMissingNotice(current, {
-            kind: STALL_NOTICE_KIND,
-            reason: 'silent_turn_terminal',
-          }),
+          { kind: STALL_NOTICE_KIND, reason: 'silent_turn_terminal' },
           false,
         );
       }

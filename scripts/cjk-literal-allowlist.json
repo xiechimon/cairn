@@ -266,10 +266,6 @@
       "reason": "Truncation marker parser for stored handoff records, not rendered text."
     },
     {
-      "path": "packages/shared/src/records/acceptance.ts",
-      "reason": "Acceptance claim detector regex, not rendered text."
-    },
-    {
       "path": "apps/server/src/services/picked-project.ts",
       "reason": "Picked-project prompt prefix regex, not rendered text."
     }

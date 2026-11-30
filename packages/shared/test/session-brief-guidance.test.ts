@@ -17,21 +17,23 @@ describe('task execution guidance prompts (Slice 1)', () => {
     expect(SESSION_BRIEF).toMatch(/before your first edit/i);
   });
 
-  test('SESSION_BRIEF and SESSION_REWORK_BRIEF define mandatory real acceptance per task kind', () => {
+  test('SESSION_BRIEF and SESSION_REWORK_BRIEF leave verification to the repository, with no proof gate', () => {
+    expect(SESSION_BRIEF).toMatch(/checks the task and the project instructions name/i);
+    expect(SESSION_BRIEF).toMatch(/quote the exact commands/i);
     expect(SESSION_BRIEF).toContain('attach_file');
-    expect(SESSION_BRIEF).toMatch(/screenshot/i);
-    expect(SESSION_BRIEF).toMatch(/API|request/i);
-    expect(SESSION_BRIEF).toMatch(/CLI|command/i);
-    expect(SESSION_BRIEF).toMatch(/doc|data|artifact/i);
-    expect(SESSION_BRIEF).toMatch(/ask_user/);
-    expect(SESSION_REWORK_BRIEF).toMatch(/real acceptance|running/i);
+    expect(SESSION_BRIEF).toMatch(/when the user should see/i);
+    expect(SESSION_BRIEF).not.toMatch(
+      /without proof|task will not be marked done|mandatory before finishing/i,
+    );
+    expect(SESSION_REWORK_BRIEF).not.toMatch(/real acceptance|non-empty proof/i);
   });
 
-  test('WORKER_ASK_USER_TOOL only blocks on genuine user decisions, draft PR confirmation, or blocked acceptance', () => {
+  test('WORKER_ASK_USER_TOOL only blocks on genuine user decisions, a draft PR confirmation, or a real blocker', () => {
     expect(WORKER_ASK_USER_TOOL.description).toMatch(/genuine user decisions/i);
     expect(WORKER_ASK_USER_TOOL.description).toMatch(/clear.*even across multiple files.*proceed/i);
     expect(WORKER_ASK_USER_TOOL.description).toMatch(/recommended/i);
     expect(WORKER_ASK_USER_TOOL.description).toMatch(/draft PR.*PR link/i);
-    expect(WORKER_ASK_USER_TOOL.description).toMatch(/blocked|acceptance|push/i);
+    expect(WORKER_ASK_USER_TOOL.description).toMatch(/genuine blocker/i);
+    expect(WORKER_ASK_USER_TOOL.description).not.toMatch(/real acceptance/i);
   });
 });

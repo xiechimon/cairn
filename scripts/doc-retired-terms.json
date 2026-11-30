@@ -2,8 +2,8 @@
   "terms": [
     {
       "id": "request-path-first-line",
-      "pattern": "\\bfirst-feedback\\b|\\bfirstFeedback\\b|\\bchief_ack\\b|我先核对「",
-      "canary": "first-feedback.ts writes 我先核对「…」",
+      "pattern": "\\bfirst-feedback\\b|\\bfirstFeedback\\b|\\bchief_ack\\b|\u6211\u5148\u6838\u5bf9\u300c",
+      "canary": "first-feedback.ts writes \u6211\u5148\u6838\u5bf9\u300c\u2026\u300d",
       "reason": "the request-path line parroted the user's message and was retired on 2026-11-29; the first reply is the model's own text"
     },
     {
@@ -92,8 +92,8 @@
     },
     {
       "id": "spec22-retirement-table",
-      "pattern": "\\bspec[/ ]22 §\\s?5",
-      "canary": "spec/22 §5",
+      "pattern": "\\bspec[/ ]22 \u00a7\\s?5",
+      "canary": "spec/22 \u00a75",
       "reason": "section 5 of spec 22 was deleted; the component under apps/web/src/components/ui is the canon"
     },
     {
@@ -104,8 +104,8 @@
     },
     {
       "id": "restore-to-here",
-      "pattern": "恢复到此处",
-      "canary": "`恢复到此处` for owner messages",
+      "pattern": "\u6062\u590d\u5230\u6b64\u5904",
+      "canary": "`\u6062\u590d\u5230\u6b64\u5904` for owner messages",
       "reason": "the owner removed restoring a conversation to a message on 2026-11-26; failed turns retry from the failure card"
     },
     {
@@ -248,8 +248,8 @@
     },
     {
       "id": "machine-rotate-token-ui",
-      "pattern": "确认更换令牌|更换令牌|machine-menu-rotate-token|machine-token-reauth",
-      "canary": "确认更换令牌",
+      "pattern": "\u786e\u8ba4\u66f4\u6362\u4ee4\u724c|\u66f4\u6362\u4ee4\u724c|machine-menu-rotate-token|machine-token-reauth",
+      "canary": "\u786e\u8ba4\u66f4\u6362\u4ee4\u724c",
       "reason": "manual runner token rotation UI and reauth drawer were removed in favor of silent background auto-rotation"
     },
     {
@@ -332,15 +332,27 @@
     },
     {
       "id": "ci-fix-correction-ticket",
-      "pattern": "纠错待归因",
-      "canary": "纠错待归因",
+      "pattern": "\u7ea0\u9519\u5f85\u5f52\u56e0",
+      "canary": "\u7ea0\u9519\u5f85\u5f52\u56e0",
       "reason": "a green ci-fix opens no correction ticket; the event is still recorded and read by retry lessons"
     },
     {
       "id": "doubao-subscription",
-      "pattern": "\\b[Dd]oubao[- _]?(?:[Ss]ubscription|login|probe|managed|install)\\b|豆包订阅|豆包扫码",
+      "pattern": "\\b[Dd]oubao[- _]?(?:[Ss]ubscription|login|probe|managed|install)\\b|\u8c46\u5305\u8ba2\u9605|\u8c46\u5305\u626b\u7801",
       "canary": "Settings -> Add -> Doubao Subscription; doubao-login QR card",
       "reason": "the Doubao subscription runtime (managed doubao CLI, QR sign-in, subscription records) was removed on 2026-11-29; Doubao models reach Cairn only through an ordinary API-key provider"
+    },
+    {
+      "id": "task-acceptance-gate",
+      "pattern": "\\bevaluateStepAcceptance\\b|\\baskAcceptanceBlockedOnce\\b|\\bacceptance-blocked-\\b|\\[cairn acceptance check\\]|\\bmissingEvidence\\b|\\bmissing-evidence\\b|\\bundeliveredEnd\\b",
+      "canary": "evaluateStepAcceptance",
+      "reason": "the product no longer judges whether a task is done (owner decision 2026-11-30); a task finishes when its own model ends the final turn"
+    },
+    {
+      "id": "not-delivered-card",
+      "pattern": "\\bNot delivered\\b|\\bno-deliverable-",
+      "canary": "Not delivered",
+      "reason": "the task never waits on a deliverable or an unpushed commit; the agent report, branch, commits and attachments are shown as facts"
     }
   ],
   "baseline": {
@@ -422,6 +434,8 @@
     "favorites-task-model-gate": {},
     "orb-executor": {
       "docs/spec/18-positioning-and-differentiation.md": 1
-    }
+    },
+    "task-acceptance-gate": {},
+    "not-delivered-card": {}
   }
 }

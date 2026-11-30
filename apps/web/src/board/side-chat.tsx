@@ -115,12 +115,6 @@ export function statusLineMeta({
   const retryPhrase = todoRetryPhrase(todo);
   const retryText = retryPhrase === null ? null : t(retryPhrase.key, retryPhrase.params);
   const quotaHeld = todo.quotaWait != null || todo.waitingOn?.on === 'quota';
-  const missingText =
-    (todo.phase === 'needs_input' || todo.phase === 'building' || todo.phase === 'queued') &&
-    todo.missingEvidence != null &&
-    todo.missingEvidence !== ''
-      ? t('还缺：{missing}', { missing: todo.missingEvidence })
-      : null;
   if (platformWait !== null) {
     return platformWait.machine !== null ? (needText ?? '') : '';
   }
@@ -134,7 +128,6 @@ export function statusLineMeta({
   }
   if (retryText !== null) return joinMeta([needText, retryText]);
   if (quotaHeld) return joinMeta([needText, relativeTime(todo.phaseAt, now, t)]);
-  if (missingText !== null) return joinMeta([needText, missingText]);
   if (needsYou && updates !== null) return t('{n} 条更新', { n: updates.lines.length });
   return joinMeta([needText, relativeTime(todo.phaseAt, now, t)]);
 }

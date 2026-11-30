@@ -101,6 +101,17 @@ describe('a task waiting on another task reads as waiting on it, not on a Runner
 });
 
 describe('a needs-you row says what is waiting and where to act', () => {
+  test('a legacy missing-evidence field never replaces the row copy', () => {
+    const legacy = {
+      ...todo(1, 'needs_input'),
+      phase: 'needs_input' as const,
+      missingEvidence: 'Attach live screenshot via attach_file',
+    } as TodoRecord;
+    const copy = taskRowCopy({ todo: legacy, section: 'needs_input' });
+    expect(copy.what.key).not.toBe('还缺：{missing}');
+    expect(copy.what.key).toBe(threadCopy(legacy).reason);
+  });
+
   test('a report awaiting acceptance does not suggest merging its linked PR', () => {
     const copy = taskRowCopy(entry(1, 'review', 'ready_for_review'), pr({}));
     expect(copy).toMatchObject({

@@ -363,7 +363,7 @@ describe('brief wiring: post-push marker detection (#958 gate 4)', () => {
   });
 });
 
-test('generated worker brief requests light and dark screenshots through attach_file', async () => {
+test('generated worker brief explains attach_file for what the user should see', async () => {
   let brief = '';
   const { backend } = stubBackend({
     onSessionStart: (_cwd, session) => {
@@ -371,8 +371,8 @@ test('generated worker brief requests light and dark screenshots through attach_
     },
   });
   await run({ claimed: claimedStep({ repoBound: false }), backend });
-  expect(brief).toContain('UI tasks');
-  expect(brief).toContain('screenshots');
+  expect(brief).toContain('Attach files with');
+  expect(brief).toContain('screenshot');
   expect(brief).toContain('attach_file');
 });
 

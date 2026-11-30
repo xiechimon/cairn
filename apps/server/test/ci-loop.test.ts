@@ -1238,7 +1238,7 @@ describe('#1150 green delivery / delivery questions / scheduler wiring', () => {
     expect(checksReads()).toBe(before);
   });
 
-  test('completeStep: a build with changes completes with or without a PR; zero changes asks the delivery question', () => {
+  test('completeStep: a build step completes the task with or without changes or a PR', () => {
     const withPr = makePrWorld({ checks: [] });
     const stepId = `step-run-${Math.random().toString(36).slice(2, 8)}`;
     withPr.s.db
@@ -1296,7 +1296,7 @@ describe('#1150 green delivery / delivery questions / scheduler wiring', () => {
       })
       .run();
     completeStep(zeroChanges.s.svc, stepIdZero, { hasChanges: false });
-    expect(zeroChanges.todoRow().phase).toBe('needs_input');
+    expect(zeroChanges.todoRow().phase).toBe('done');
 
     const hosted = makePrWorld({ checks: [] });
     hosted.s.db

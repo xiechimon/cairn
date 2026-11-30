@@ -5,8 +5,6 @@ import {
   type DeliverablesMessage,
   formatAttachmentToken,
   INLINE_IMAGE_EXTS,
-  type Locale,
-  uiText,
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -49,35 +47,6 @@ function failRows(db: Db, rows: { id: string; status: string }[]): void {
   if (received.length > 0) {
     db.update(attachment).set({ status: 'failed' }).where(inArray(attachment.id, received)).run();
   }
-}
-
-export function deliverableManifestFailure(
-  db: Db,
-  stepId: string,
-  manifest: DeliverableManifest,
-  locale: Locale,
-): string | null {
-  const received = db
-    .select({ fileName: attachment.fileName, sha256: attachment.sha256 })
-    .from(attachment)
-    .where(
-      and(
-        eq(attachment.grantId, deliverableGrantId(stepId, manifest.generation)),
-        eq(attachment.status, 'received'),
-      ),
-    )
-    .all();
-  const names = new Set<string>();
-  for (const entry of manifest.files) {
-    if (names.has(entry.name)) {
-      return uiText(locale, 'timeline.deliverables.duplicate', { name: entry.name });
-    }
-    names.add(entry.name);
-    if (!received.some((r) => r.fileName === entry.name && r.sha256 === entry.sha256)) {
-      return uiText(locale, 'timeline.deliverables.missing', { name: entry.name });
-    }
-  }
-  return null;
 }
 
 export function publishDeliverables(

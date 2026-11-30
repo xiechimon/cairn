@@ -732,9 +732,6 @@ function applyStepReport(deps: MachineDeps, report: StepReport): void {
         ...(outcome.workBranchDrift !== undefined
           ? { workBranchDrift: outcome.workBranchDrift }
           : {}),
-        ...(outcome.unpushedCommits !== undefined
-          ? { unpushedCommits: outcome.unpushedCommits }
-          : {}),
       });
     complete(deps);
     publishStepStatus(deps, stepId);

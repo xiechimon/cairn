@@ -3,7 +3,6 @@ import {
   buildPlanRewritePrompt,
   buildTaskPromptText,
   CONTINUE_PROMPTS,
-  isAcceptanceNudgePrompt,
   LEGACY_PLAN_PROMPTS,
   LEGACY_SESSION_BRIEFS,
   LEGACY_SESSION_REWORK_BRIEFS,
@@ -34,6 +33,8 @@ const EXACT_SYNTHETIC_TEXTS: ReadonlySet<string> = new Set([
   ...LEGACY_PLAN_PROMPTS,
 ]);
 
+const LEGACY_ACCEPTANCE_NUDGE_HEAD = '[cairn acceptance check]';
+
 function isGeneratedInstruction(text: string): boolean {
   return (
     EXACT_SYNTHETIC_TEXTS.has(text) ||
@@ -48,7 +49,7 @@ function isGeneratedInstruction(text: string): boolean {
     wrappedBy(text, MERGED_PR_GUARD_PROMPT_SHAPE.head, MERGED_PR_GUARD_PROMPT_SHAPE.tail) ||
     PLAN_CONTRACT_REWRITE_PROMPT_SHAPES.some((shape) => wrappedBy(text, shape.head, shape.tail)) ||
     wrappedBy(text, RETRY_LESSONS_SHAPE.head, RETRY_LESSONS_SHAPE.tail) ||
-    isAcceptanceNudgePrompt(text) ||
+    text.startsWith(LEGACY_ACCEPTANCE_NUDGE_HEAD) ||
     parseReviewPromptMeta(text) !== null
   );
 }

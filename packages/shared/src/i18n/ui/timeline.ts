@@ -75,15 +75,6 @@ export const UI_TIMELINE = {
     en: 'The {kind} step ended unexpectedly without reporting a reason',
   },
 
-  'timeline.deliverables.duplicate': {
-    zh: '成果文件重复：{name}',
-    en: 'Deliverable listed twice: {name}',
-  },
-  'timeline.deliverables.missing': {
-    zh: '成果文件未收到：{name}',
-    en: 'Deliverable not received: {name}',
-  },
-
   'timeline.relay.duplicate_closed': {
     zh: '与 {label} 重复，已停',
     en: 'Closed as a duplicate of {label}',

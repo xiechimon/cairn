@@ -16,7 +16,7 @@ import { blockerHandoffForClaim } from '../src/services/blocker-handoff.js';
 import { blockedNow } from '../src/services/blockers.js';
 import { applyStepFailure, completeStep, startBuilds } from '../src/services/builds.js';
 import { transitionTodos } from '../src/services/chief-tools.js';
-import { ackSteer, claimStep, fetchSteer } from '../src/services/machines.js';
+import { claimStep, fetchSteer } from '../src/services/machines.js';
 import { listNeedsYou, sweepFailedRetries } from '../src/services/needs-you.js';
 import { messageThreadAsUser } from '../src/services/thread-message.js';
 import { getTodo } from '../src/services/todos.js';
@@ -160,7 +160,7 @@ describe('a parked question is its own phase and wakes the Coordinator', () => {
     expect(wakes[0]?.prompt).toContain('answer_question');
   });
 
-  test('a code step that ends with zero changes asks instead of failing, quoting the agent last text block', async () => {
+  test('a code step that ends with zero changes finishes done and asks nothing', async () => {
     const { todoId, buildId, stepRow } = startSession();
     H.s.db
       .insert(message)
@@ -176,10 +176,9 @@ describe('a parked question is its own phase and wakes the Coordinator', () => {
       })
       .run();
     endStep(stepRow.id, { hasChanges: false });
-    expect(phaseOf(todoId)).toBe('needs_input');
+    expect(phaseOf(todoId)).toBe('done');
     expect(H.s.db.select().from(build).where(eq(build.id, buildId)).get()?.errorMessage).toBeNull();
-    expect(questionStatus(buildId, zeroChangeId(buildId))).toBe('pending');
-    expect(coordinatorSteps().at(-1)?.prompt).toContain('should the banned string stay?');
+    expect(questionStatus(buildId, zeroChangeId(buildId))).toBeUndefined();
   });
 
   test('a zero-change step that ends with its own pending question asks nothing more, and its answer resumes the build', async () => {
@@ -195,27 +194,9 @@ describe('a parked question is its own phase and wakes the Coordinator', () => {
     expect(out.delivered).toBe('new-turn');
   });
 
-  test('a build asks the zero-change question once: a second zero-change step after the answer completes the task', async () => {
+  test('a zero-change step finishes the task with no delivery question', async () => {
     const { todoId, buildId, stepRow } = startSession();
     endStep(stepRow.id, { hasChanges: false });
-    await relay('answer_question', {
-      todoId,
-      requestId: zeroChangeId(buildId),
-      answer: 'The task needs no code change.',
-    });
-    const [resumed] = pendingWork(buildId);
-    if (resumed === undefined) throw new Error('no resumed step');
-    H.s.db
-      .update(step)
-      .set({ status: 'claimed', machineId: stepRow.machineId })
-      .where(eq(step.id, resumed.id))
-      .run();
-    H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
-    ackSteer(deps(), { id: stepRow.machineId, teamId: H.teamId }, resumed.id, {
-      answerIds: [zeroChangeId(buildId)],
-      via: 'session-start',
-    });
-    endStep(resumed.id, { hasChanges: false });
     expect(phaseOf(todoId)).toBe('done');
     const asked = H.s.db
       .select()
@@ -223,12 +204,12 @@ describe('a parked question is its own phase and wakes the Coordinator', () => {
       .where(eq(message.conversationId, buildId))
       .all()
       .filter((row) => row.id.startsWith('no-deliverable-'));
-    expect(asked).toHaveLength(1);
+    expect(asked).toHaveLength(0);
   });
 });
 
-describe('a step that delivered nothing asks once (task stall class 2)', () => {
-  test('a GitHub task whose step committed without opening a PR completes without asking', () => {
+describe('a successful step finishes the task whatever it delivered', () => {
+  test('a GitHub task whose step committed without opening a PR completes', () => {
     const { todoId, buildId, stepRow } = startSession(githubProject());
     H.s.db
       .update(build)
@@ -240,12 +221,12 @@ describe('a step that delivered nothing asks once (task stall class 2)', () => {
     expect(questionStatus(buildId, zeroChangeId(buildId))).toBeUndefined();
   });
 
-  test('a GitHub task whose step opened a PR asks nothing', () => {
+  test('a GitHub task whose step opened a PR completes', () => {
     const { todoId, buildId, stepRow } = startSession(githubProject());
     H.s.db.update(build).set({ prNumber: 42 }).where(eq(build.id, buildId)).run();
     endStep(stepRow.id, { hasChanges: true });
     expect(questionStatus(buildId, zeroChangeId(buildId))).toBeUndefined();
-    expect(phaseOf(todoId)).not.toBe('needs_input');
+    expect(phaseOf(todoId)).toBe('done');
   });
 
   test('a task in a project without GitHub that committed completes', () => {
@@ -255,7 +236,7 @@ describe('a step that delivered nothing asks once (task stall class 2)', () => {
     expect(phaseOf(todoId)).toBe('done');
   });
 
-  test('a GitHub task whose step produced zero commits asks once, quoting the report line', () => {
+  test('a GitHub task whose step produced zero commits completes without a delivery card', () => {
     const { todoId, buildId, stepRow } = startSession(githubProject());
     H.s.db
       .update(build)
@@ -263,14 +244,12 @@ describe('a step that delivered nothing asks once (task stall class 2)', () => {
       .where(eq(build.id, buildId))
       .run();
     endStep(stepRow.id, { hasChanges: false });
-    expect(phaseOf(todoId)).toBe('needs_input');
-    expect(questionStatus(buildId, zeroChangeId(buildId))).toBe('pending');
-    const wake = coordinatorSteps().find((row) => row.prompt?.includes(zeroChangeId(buildId)));
-    expect(wake?.prompt).toContain('nothing committed');
+    expect(phaseOf(todoId)).toBe('done');
+    expect(questionStatus(buildId, zeroChangeId(buildId))).toBeUndefined();
   });
 });
 
-describe('a build answered under the old zero-change id is not asked again', () => {
+describe('a legacy answered no-change question does not matter anymore', () => {
   test('a continuation that ends without commits after an answered no-change question completes', () => {
     const { todoId, buildId, stepRow } = startSession();
     H.s.db
@@ -624,7 +603,7 @@ describe('Coordinator tasks use the requested delivery kind', () => {
     });
   });
 
-  test('a code request that only reports still needs input', async () => {
+  test('a code request that only reports finishes done', async () => {
     const { todoId, buildId, stepRow } = await startCoordinatorTask(
       'Fix the typo in README.md. Do not edit any files outside the repo. Reply with the result.',
       'code',
@@ -632,8 +611,8 @@ describe('Coordinator tasks use the requested delivery kind', () => {
     uploadDeck(stepRow, todoId);
     reply(buildId, 'The typo is on line 11. I changed nothing.');
     endStep(stepRow.id, { hasChanges: false });
-    expect(phaseOf(todoId)).toBe('needs_input');
-    expect(questionStatus(buildId, zeroChangeId(buildId))).toBe('pending');
+    expect(phaseOf(todoId)).toBe('done');
+    expect(questionStatus(buildId, zeroChangeId(buildId))).toBeUndefined();
   });
 
   test('a worker question still takes precedence over a partial answer', async () => {
@@ -652,50 +631,44 @@ describe('Coordinator tasks use the requested delivery kind', () => {
     expect(phaseOf(todoId)).toBe('failed');
   });
 
-  test('a blank reply does not complete an info task', async () => {
+  test('a blank reply still finishes the info task when the turn ends', async () => {
     const { todoId, buildId, stepRow } = await startCoordinatorTask('Run hostname and report.');
     reply(buildId, ' \n ');
     endStep(stepRow.id, { hasChanges: false });
-    expect(phaseOf(todoId)).toBe('review');
+    expect(phaseOf(todoId)).toBe('done');
   });
 
-  test.each(['report', 'info'] as const)(
-    'a separate %s artifact still enters review',
-    async (kind) => {
-      const { todoId, buildId, stepRow } = await startCoordinatorTask(
-        'Write a separate report.',
-        kind,
-      );
-      reply(buildId, 'Here is the report.');
-      completeStep(deps(), stepRow.id, { hasChanges: false, report: '# Results' });
-      expect(phaseOf(todoId)).toBe('review');
-    },
-  );
+  test.each(['report', 'info'] as const)('a separate %s artifact finishes done', async (kind) => {
+    const { todoId, buildId, stepRow } = await startCoordinatorTask(
+      'Write a separate report.',
+      kind,
+    );
+    reply(buildId, 'Here is the report.');
+    completeStep(deps(), stepRow.id, { hasChanges: false, report: '# Results' });
+    expect(phaseOf(todoId)).toBe('done');
+  });
 
   test.each([
     ['narration then a tool-only end', undefined, toolCall('bash', { command: 'hostname' })],
     ['failed command then narration', toolCall('bash', { command: 'hostname' }, true), undefined],
     ['a file is attached', toolCall('attach_file', { path: 'results.txt' }), undefined],
     ['a file was edited', toolCall('edit_file', { path: 'notes.txt' }), undefined],
-  ])('info still enters review with %s', async (_label, before, after) => {
+  ])('info finishes done with %s', async (_label, before, after) => {
     const { todoId, buildId, stepRow } = await startCoordinatorTask('Run hostname and report.');
     const at = Date.now();
     if (before !== undefined) assistantMessage(buildId, 'before', before, at);
     assistantMessage(buildId, 'answer', 'Checking the hostname.', at + 1);
     if (after !== undefined) assistantMessage(buildId, 'after', after, at + 2);
     endStep(stepRow.id, { hasChanges: false });
-    expect(phaseOf(todoId)).toBe('review');
+    expect(phaseOf(todoId)).toBe('done');
   });
 
-  test.each([true, undefined])(
-    'info still enters review with hasChanges=%s',
-    async (hasChanges) => {
-      const { todoId, buildId, stepRow } = await startCoordinatorTask('Run hostname and report.');
-      reply(buildId, 'The hostname is test-runner.');
-      endStep(stepRow.id, { hasChanges });
-      expect(phaseOf(todoId)).toBe('review');
-    },
-  );
+  test.each([true, undefined])('info finishes done with hasChanges=%s', async (hasChanges) => {
+    const { todoId, buildId, stepRow } = await startCoordinatorTask('Run hostname and report.');
+    reply(buildId, 'The hostname is test-runner.');
+    endStep(stepRow.id, { hasChanges });
+    expect(phaseOf(todoId)).toBe('done');
+  });
 
   test('an uploaded non-code HTML deck completes despite legacy read-back checks', async () => {
     const { todoId, buildId, stepRow } = await startCoordinatorTask(
@@ -725,7 +698,7 @@ describe('Coordinator tasks use the requested delivery kind', () => {
     ).toBe(token);
   });
 
-  test('an older message attachment cannot deliver the current attempt', async () => {
+  test('an older message attachment does not stop the task', async () => {
     const { todoId, buildId, stepRow } = await startCoordinatorTask('Report the results.');
     assistantMessage(
       buildId,
@@ -752,10 +725,10 @@ describe('Coordinator tasks use the requested delivery kind', () => {
       })
       .run();
     endStep(stepRow.id, { hasChanges: false });
-    expect(phaseOf(todoId)).toBe('review');
+    expect(phaseOf(todoId)).toBe('done');
   });
 
-  test('the info artifact acceptance nudge still takes precedence over a text reply', async () => {
+  test('a report.md write with no read-back does not nudge or park', async () => {
     const { todoId, buildId, stepRow } = await startCoordinatorTask('Write and verify report.md.');
     assistantMessage(
       buildId,
@@ -765,11 +738,11 @@ describe('Coordinator tasks use the requested delivery kind', () => {
     );
     reply(buildId, 'The report is ready.');
     endStep(stepRow.id, { hasChanges: false });
-    expect(phaseOf(todoId)).toBe('building');
-    expect(pendingWork(buildId)[0]?.prompt).toContain('[cairn acceptance check]');
+    expect(phaseOf(todoId)).toBe('done');
+    expect(pendingWork(buildId)).toEqual([]);
   });
 
-  test('text from a prior step is not a new answer', async () => {
+  test('text from a prior step does not keep the task open', async () => {
     const { todoId, buildId, stepRow } = await startCoordinatorTask('Run hostname and report.');
     assistantMessage(
       buildId,
@@ -778,11 +751,11 @@ describe('Coordinator tasks use the requested delivery kind', () => {
       stepRow.createdAt - 1,
     );
     endStep(stepRow.id, { hasChanges: false });
-    expect(phaseOf(todoId)).toBe('review');
+    expect(phaseOf(todoId)).toBe('done');
   });
 });
 
-describe('read-only and command-only tasks complete without the no-deliverable gate', () => {
+describe('read-only and command-only tasks complete without a delivery gate', () => {
   test('explicit English no-edit / read-only request finishes done with its report and no gate question', () => {
     const { todoId, buildId, stepRow } = startSession(githubProject(), {
       title: 'Verify rotated runner token (read-only)',
@@ -858,10 +831,10 @@ describe('read-only and command-only tasks complete without the no-deliverable g
       title: 'Create dogfood-b7.md',
       spec: '在仓库根目录新建 dogfood-b7.md，写一行「plan approval check」。不要合并。',
     },
-  ])('negative control ($name) still triggers the no-deliverable gate', ({ title, spec }) => {
+  ])('negative control ($name) still finishes done with no delivery card', ({ title, spec }) => {
     const { todoId, buildId, stepRow } = startSession(H.projectId, { title, spec });
     endStep(stepRow.id, { hasChanges: false });
-    expect(phaseOf(todoId)).toBe('needs_input');
-    expect(questionStatus(buildId, zeroChangeId(buildId))).toBe('pending');
+    expect(phaseOf(todoId)).toBe('done');
+    expect(questionStatus(buildId, zeroChangeId(buildId))).toBeUndefined();
   });
 });

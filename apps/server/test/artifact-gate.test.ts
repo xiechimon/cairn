@@ -203,8 +203,8 @@ describe('gate 1 (B-C10): plan step with no plan document -> confirm unreachable
   });
 });
 
-describe('delivery checks (B-C11/B-C14): zero changes / fake completion -> completion unreachable', () => {
-  test('done success + hasChanges=false -> needs_input with a no-change question for the Coordinator (task stall S12)', async () => {
+describe('a successful step completes the task whatever it changed', () => {
+  test('done success + hasChanges=false completes the task with no delivery card', async () => {
     const w = await setupWorld();
     try {
       const buildId = await w.startBuild(false);
@@ -216,14 +216,14 @@ describe('delivery checks (B-C11/B-C14): zero changes / fake completion -> compl
         hasChanges: false,
         sessionId: 'pi-b1',
       });
-      expect(w.todoRow().phase).toBe('needs_input');
+      expect(w.todoRow().phase).toBe('done');
       expect(w.buildRow(buildId).errorMessage).toBeNull();
       expect(w.stepRow(buildStep.step.id).status).toBe('done');
       expect(
         w
           .messagesOf(buildId)
           .some((m) => String(JSON.stringify(m.content)).includes('Not delivered')),
-      ).toBe(true);
+      ).toBe(false);
     } finally {
       w.s.dispose();
     }
@@ -258,7 +258,7 @@ describe('delivery checks (B-C11/B-C14): zero changes / fake completion -> compl
     }
   });
 
-  test('failure mode 3 (B-C14 fake-completion shape): done success with zero artifact never completes the task', async () => {
+  test('failure mode 3 (B-C14 shape): done success with zero artifact completes the task', async () => {
     const w = await setupWorld();
     try {
       const buildId = await w.startBuild(false);
@@ -268,7 +268,7 @@ describe('delivery checks (B-C11/B-C14): zero changes / fake completion -> compl
         hasChanges: false,
         sessionId: 'pi-b4',
       });
-      expect(w.todoRow().phase).toBe('needs_input');
+      expect(w.todoRow().phase).toBe('done');
       expect(w.buildRow(buildId).errorMessage).toBeNull();
     } finally {
       w.s.dispose();
@@ -298,7 +298,7 @@ describe('branch choice no longer fails the step', () => {
     actual: 'dogfood/tracer-1153-verification-note',
   };
 
-  test('hasChanges=false with legacy workBranchDrift asks the zero-change question instead of failing', async () => {
+  test('hasChanges=false with legacy workBranchDrift completes the task', async () => {
     const w = await setupWorld();
     try {
       const buildId = await w.startBuild(false);
@@ -309,7 +309,7 @@ describe('branch choice no longer fails the step', () => {
         workBranchDrift: DRIFT,
         sessionId: 'pi-d1',
       });
-      expect(w.todoRow().phase).toBe('needs_input');
+      expect(w.todoRow().phase).toBe('done');
       expect(w.stepRow(buildStep.step.id).status).toBe('done');
       expect(w.buildRow(buildId).errorMessage).toBeNull();
     } finally {
@@ -340,7 +340,7 @@ describe('branch choice no longer fails the step', () => {
     }
   });
 
-  test('failure mode 9: legacy daemon payload (no drift field) -> the zero-change question, not review', async () => {
+  test('failure mode 9: legacy daemon payload (no drift field) completes the task', async () => {
     const w = await setupWorld();
     try {
       const buildId = await w.startBuild(false);
@@ -351,7 +351,7 @@ describe('branch choice no longer fails the step', () => {
         sessionId: 'pi-d3',
       });
       expect(w.buildRow(buildId).errorMessage).toBeNull();
-      expect(w.todoRow().phase).toBe('needs_input');
+      expect(w.todoRow().phase).toBe('done');
     } finally {
       w.s.dispose();
     }
@@ -382,7 +382,7 @@ describe('build step fallback report (#1492)', () => {
     }
   });
 
-  test('a zero-change end writes no failure report: it is a question, not a failure', async () => {
+  test('a zero-change end writes no failure report and completes the task', async () => {
     const w = await setupWorld();
     try {
       const buildId = await w.startBuild(false);
@@ -394,7 +394,7 @@ describe('build step fallback report (#1492)', () => {
           (m) => m.role === 'system' && systemRowOf(m.content)?.kind === BUILD_FAILURE_ROW_KIND,
         );
       expect(report).toBeUndefined();
-      expect(w.todoRow().phase).toBe('needs_input');
+      expect(w.todoRow().phase).toBe('done');
     } finally {
       w.s.dispose();
     }
