@@ -301,7 +301,6 @@ describe('owner channel gate', () => {
       ['DELETE', `/api/teams/${team}/secrets/sec-x`, undefined],
       ['POST', `/api/teams/${team}/secrets`, { name: 'x', value: 'y' }],
       ['PUT', `/api/teams/${team}/top-models`, { models: [] }],
-      ['PATCH', `/api/teams/${team}`, { maxAutonomousMergesPerDay: 99 }],
       ['PATCH', '/api/user/me', { displayName: 'forged' }],
       ['POST', `/api/teams/${team}/devin-subscriptions`, { label: 'x', token: 'y' }],
       [

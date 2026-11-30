@@ -81,7 +81,6 @@ import type {
   PatchProjectBody,
   PatchProviderBody,
   PatchScheduleBody,
-  PatchTeamBody,
   PatchUserBody,
   PhoneRow,
   PlanResponse as PlanRow,
@@ -1401,14 +1400,6 @@ export function useApiMutations(teamId: string | undefined) {
         void qc.invalidateQueries({ queryKey: ['session'] });
       },
     }),
-    patchTeam: useMutation({
-      meta: { action: '保存团队设置' },
-      mutationFn: (body: PatchTeamBody) =>
-        api.patch<TeamRecord>(`/api/teams/${encodeURIComponent(teamId ?? '')}`, body),
-      onSuccess: () => {
-        void qc.invalidateQueries({ queryKey: ['teams'] });
-      },
-    }),
     createTodo: useMutation({
       meta: { action: '创建任务' },
       mutationFn: (input: { projectId: string; spec: string; machineId?: string | null }) =>
@@ -1554,7 +1545,7 @@ export function useApiMutations(teamId: string | undefined) {
         buildId: string;
         body:
           | { action: 'confirm' }
-          | { action: 'revision'; side: 'plan'; feedback: string; clientMessageId: string }
+          | { action: 'revision'; feedback: string; clientMessageId: string }
           | { action: 'restart'; feedback: string; clientMessageId: string };
       }) => api.post<{ delegated: true }>(`/api/builds/${input.buildId}/steps`, input.body),
       onSuccess: invalidateAll,

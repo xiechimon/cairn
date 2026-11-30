@@ -36,7 +36,6 @@ import {
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { OAuthClientConfig } from './oauth.js';
-import { planAutoApproveAt, planAwaitsAutoConfirm } from './plan-auto-confirm.js';
 import type { VapidKeys } from './push.js';
 import type { Replacement } from './queued-send.js';
 import { toQuotaWait } from './quota-wait.js';
@@ -102,11 +101,7 @@ export interface BuildDeps extends CommitEffects {
 
 type BuildRow = typeof build.$inferSelect;
 
-export {
-  applyBuildConfirm,
-  confirmPlanAutomatically,
-  sweepPlanAutoConfirm,
-} from './build-confirm.js';
+export { applyBuildConfirm } from './build-confirm.js';
 export { assertDeliveredBuild, buildRunsSession, restoreFailedReview } from './build-delivery.js';
 export { assertMergeTools, buildMergePermission } from './build-merge-permission.js';
 export { requestMerge } from './build-merge-request.js';
@@ -119,7 +114,7 @@ export {
   lastPushedCheckpoint,
   mergingBuildsOf,
 } from './build-step-state.js';
-export { mergedPrElsewhere, planAutoApproveAt, planAwaitsAutoConfirm };
+export { mergedPrElsewhere };
 
 export function toBuildRecord(row: BuildRow): BuildRecord {
   return {

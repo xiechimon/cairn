@@ -156,7 +156,6 @@ describe('second review rejection', () => {
     const post = (feedback: string) =>
       req(w.s.app, 'POST', `/api/builds/${w.buildId}/steps`, {
         action: 'revision',
-        side: 'plan',
         feedback,
         clientMessageId: newRecordId(),
       });
@@ -175,7 +174,7 @@ describe('second review rejection', () => {
       .where(and(eq(step.buildId, w.buildId), eq(step.holdReason, RESEARCH_REWORK_HOLD)))
       .all();
     expect(held).toHaveLength(1);
-    expect(held[0]?.kind).toBe('plan');
+    expect(held[0]?.kind).toBe('session');
     expect(held[0]?.holdUntil ?? 0).toBeGreaterThan(Date.now() + 24 * 60 * 60_000);
     const requested = systemKinds(w.s, w.buildId, 'research-requested')[0];
     if (!requested) throw new Error('request missing');
@@ -207,7 +206,6 @@ describe('second review rejection', () => {
     const post = (feedback: string) =>
       req(w.s.app, 'POST', `/api/builds/${w.buildId}/steps`, {
         action: 'revision',
-        side: 'plan',
         feedback,
         clientMessageId: newRecordId(),
       });
@@ -231,7 +229,6 @@ describe('second review rejection', () => {
     const post = (feedback: string) =>
       req(w.s.app, 'POST', `/api/builds/${w.buildId}/steps`, {
         action: 'revision',
-        side: 'plan',
         feedback,
         clientMessageId: newRecordId(),
       });
@@ -268,7 +265,6 @@ describe('second review rejection', () => {
     const post = (feedback: string) =>
       req(w.s.app, 'POST', `/api/builds/${w.buildId}/steps`, {
         action: 'revision',
-        side: 'plan',
         feedback,
         clientMessageId: newRecordId(),
       });

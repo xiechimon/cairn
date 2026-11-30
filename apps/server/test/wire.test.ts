@@ -613,7 +613,7 @@ describe('the build surface + the nine-value phase transitions (the server-side 
     expect(projectBuilds).toHaveLength(1);
   });
 
-  test('the full main timeline: plan revision->building->done; explicit merge remains separate from delivery', async () => {
+  test('the full main timeline: revision continues the session to done; explicit merge remains separate from delivery', async () => {
     const s = await withTodo();
     const legacyBuildId = startLegacyBuild(s, s.todoDoc.id, { withPlan: true });
     const b = buildRecordSchema.parse(
@@ -644,31 +644,25 @@ describe('the build surface + the nine-value phase transitions (the server-side 
     await expectErrorShape(await req(s.app, 'POST', `/api/builds/${b.id}/merge`), 409);
     const revisionBody = {
       action: 'revision',
-      side: 'plan',
       feedback: '标题去掉项目名后缀',
       clientMessageId: '3f9a0c2e-0000-4000-8000-000000000000',
     };
     expect(buildStepActionBodySchema.safeParse(revisionBody).success).toBe(true);
     const revision = await req(s.app, 'POST', `/api/builds/${b.id}/steps`, revisionBody);
     expect(revision.status).toBe(202);
-    expect(await phaseOf()).toBe('planning');
+    expect(await phaseOf()).toBe('queued');
     const msgs = await (await req(s.app, 'GET', `/api/conversations/${b.id}/messages`)).json();
     expect(conversationMessagesResponseSchema.safeParse(msgs).success).toBe(true);
     const envelope = conversationMessagesResponseSchema.parse(msgs);
     expect(envelope.messages).toHaveLength(1);
     expect(envelope.messages[0]).toMatchObject({ role: 'user', content: revisionBody.feedback });
-    completeStep(s.svc, last(await stepsOf()).id);
-    expect(await phaseOf()).toBe('confirm');
-    const confirm = await req(s.app, 'POST', `/api/builds/${b.id}/steps`, { action: 'confirm' });
-    expect(confirm.status).toBe(202);
-    expect(await phaseOf()).toBe('building');
-    const execution = last(await stepsOf());
+    const rework = last(await stepsOf());
     s.db
       .update(stepTable)
       .set({ checkpointCommit: 'ab'.repeat(20) })
-      .where(eq(stepTable.id, execution.id))
+      .where(eq(stepTable.id, rework.id))
       .run();
-    completeStep(s.svc, execution.id);
+    completeStep(s.svc, rework.id);
     expect(await phaseOf()).toBe('done');
     expect(
       (await stepsOf()).some((step) => ['review', 'verify', 'merge'].includes(step.kind)),

@@ -174,7 +174,6 @@ import { writeSubscription } from './step-groups/subscription.js';
 import { releaseStepLease } from './step-lease.js';
 import { isStepWaitingPermission } from './step-permission-wait.js';
 import { stepQueueProjector } from './step-queue.js';
-import { rewriteGivenClaims } from './terminal-claims.js';
 import { getTodo } from './todos.js';
 import { insertMessageRow } from './transcript.js';
 import { reportProvenance, turnProvenance, WAKE_PROMPT_PREFIX } from './turn-provenance.js';
@@ -2617,11 +2616,11 @@ A turn whose prompt starts with [wake:…] was started by an event, not by the u
 </events>
 
 <delivery>
-A terminal state is true only where the record says so: a change is merged when its merge step reports done or GitHub answers merged, pushed when a step reports the commit, released when a release is recorded, and done when the task's phase says done. A merge you requested is under way, not merged. A task you just created or opened is queued, not started or running: a runner still has to pick it up and run workspace setup, which can fail before the agent starts — say it is queued, and never claim a queued or failed task has started or is running. The server refuses or rewrites prose that asserts a merged, landed, pushed, released or passing-tests outcome without that record, or without saying which task report it came from, so state the recorded fact instead ("the merge is under way; it will report when it finishes"); the merge itself announces its outcome when it lands. A file is where a tool result put it: a file you made exists in your turn's own folder, and it is in the user's repository only when a task report records its commit, push or merge. The server rewrites a sentence that places files in the repository without that record too, so say where the file really is, or that the task is queued.
+A terminal state is true only where the record says so: a change is merged when its merge step reports done or GitHub answers merged, pushed when a step reports the commit, released when a release is recorded, and done when the task's phase says done. A merge you requested is under way, not merged. A task you just created or opened is queued, not started or running: a runner still has to pick it up and run workspace setup, which can fail before the agent starts — say it is queued, and never claim a queued or failed task has started or is running. A file is where a tool result put it: a file you made exists in your turn's own folder, and it is in the user's repository only when a task report records its commit, push or merge.
 </delivery>
 
 <corrections>
-When the user corrects you and the lesson is worth keeping, save it in MEMORY.md (or link its file there) with correction: true; if already saved, call update_memory with correction: true and repeats set to that exact line or file name (editing only if needed). Mark only user-authored corrections. When the result returns next, call ask_user to propose a check task (recommended) or keep as advice—never install a check unasked; on accept, create_todo citing both the correction and answer in messageIds and append its link to the rule, or state plainly if uncheckable.
+When the user corrects you and the lesson is worth keeping, save it in MEMORY.md (or link its file there) with correction: true; if already saved, call update_memory with correction: true and repeats set to that exact line or file name (editing only if needed). Mark only user-authored corrections.
 </corrections>
 
 <untrusted>
@@ -2818,34 +2817,8 @@ function scrubMailFenceContent(content: unknown): unknown {
   return content;
 }
 
-function groundedAssistantContent(
-  db: Db,
-  row: { threadId: string; role: string },
-  content: unknown,
-): unknown {
-  if (row.role !== 'assistant') return content;
-  const rewrite = (text: string): string =>
-    rewriteGivenClaims(db, { threadId: row.threadId, turnPrompt: null, text }).text;
-  if (typeof content === 'string') return rewrite(content);
-  if (!Array.isArray(content)) return content;
-  return content.map((block) =>
-    block !== null &&
-    typeof block === 'object' &&
-    (block as { type?: unknown }).type === 'text' &&
-    typeof (block as { text?: unknown }).text === 'string'
-      ? { ...block, text: rewrite((block as { text: string }).text) }
-      : block,
-  );
-}
-
-function groundedChiefContent(
-  db: Db,
-  row: { threadId: string; role: 'system' | 'user' | 'assistant' },
-  content: unknown,
-): unknown {
-  return JSON.parse(
-    JSON.stringify(scrubMailFenceContent(groundedAssistantContent(db, row, content))),
-  ) as unknown;
+function scrubbedChiefContent(content: unknown): unknown {
+  return JSON.parse(JSON.stringify(scrubMailFenceContent(content))) as unknown;
 }
 
 export function chiefMessageStored(
@@ -2864,7 +2837,7 @@ export function chiefMessageStored(
     stored.threadId === row.threadId &&
     stored.role === row.role &&
     stored.createdAt === row.createdAt &&
-    isDeepStrictEqual(stored.content, groundedChiefContent(db, row, row.content))
+    isDeepStrictEqual(stored.content, scrubbedChiefContent(row.content))
   );
 }
 
@@ -2885,7 +2858,7 @@ function storedChiefMessage(db: Db, row: ChiefMessageWrite) {
   }
   return {
     ...row,
-    content: groundedChiefContent(db, row, row.content),
+    content: scrubbedChiefContent(row.content),
     projectId: row.projectId === undefined ? writingTurnProjectId(db, row) : row.projectId,
     origin: row.origin ?? null,
   };

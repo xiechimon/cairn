@@ -1,11 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  buildTaskPromptText,
-  composeTaskPromptWithInstruction,
-  SESSION_BRIEF,
-} from '@cairn/shared';
+import { buildTaskPromptText } from '@cairn/shared';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { loadDaemonConfig } from '../../apps/daemon/src/config.js';
@@ -30,10 +26,7 @@ import { type StubLlm, startStubLlm } from './stub-llm.js';
 
 const TASK_TITLE = '空白反馈探针';
 const TASK_SPEC = '重启轮不注入空指令。';
-const TASK_TEXT = composeTaskPromptWithInstruction(
-  buildTaskPromptText(TASK_TITLE, TASK_SPEC),
-  SESSION_BRIEF,
-);
+const TASK_TEXT = buildTaskPromptText(TASK_TITLE, TASK_SPEC);
 
 function userWireText(m: { role: string; content?: unknown }): string | null {
   if (typeof m.content === 'string') return m.content;
@@ -119,7 +112,7 @@ describe('blank-feedback restart round (#720 negative case): no empty instructio
       .orderBy(asc(stepTable.createdAt))
       .all()[0]!;
     expect(firstStep.kind).toBe('session');
-    expect(firstStep.prompt).toBe(SESSION_BRIEF);
+    expect(firstStep.prompt).toBeNull();
 
     const userRows = server.db
       .select()

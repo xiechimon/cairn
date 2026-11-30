@@ -6,7 +6,7 @@ import {
   uiText,
 } from '@cairn/shared';
 import { and, eq, ne } from 'drizzle-orm';
-import { runAfterCommit, withCommitEffects } from '../db/commit-effects.js';
+import { withCommitEffects } from '../db/commit-effects.js';
 import { build, plan as planTable, step, stopPending, todo } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { receivesAnswers, undeliveredAnswers } from './answer-delivery.js';
@@ -20,7 +20,6 @@ import {
   applyStepFailure,
   type BuildDeps,
   clearStop,
-  confirmPlanAutomatically,
   enqueueStep,
   finishTodoDone,
   githubPrOf,
@@ -32,7 +31,6 @@ import { storeInfoReport } from './info-handoff.js';
 import { type DeliverableManifest, publishDeliverables } from './machine-deliverables.js';
 import { announceMergeStepOutcome } from './merge-announcement.js';
 import { assertPhaseTransition, canTransitionPhase } from './phase.js';
-import { planAutoConfirmation } from './plan-auto-confirm.js';
 import { finishScheduledStep } from './schedules.js';
 import { setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
@@ -55,15 +53,6 @@ function planHandoffFailure(deps: BuildDeps, stepRow: typeof step.$inferSelect):
     .get();
   if (priorPlanStep === undefined) return null;
   return uiText(deps.user.locale ?? 'zh', 'timeline.build.plan_missing');
-}
-
-function confirmDeliveredPlan(deps: BuildDeps, buildId: string): void {
-  const { commitEffects, ...settled } = deps;
-  const committedDeps = { ...settled, ...commitEffects?.hubs };
-  runAfterCommit(deps, 'confirmDeliveredPlan', () => {
-    if (planAutoConfirmation(committedDeps, buildId).eligible)
-      confirmPlanAutomatically(committedDeps, buildId);
-  });
 }
 
 export interface CompleteStepOutcome {
@@ -193,7 +182,6 @@ function completeStepSettled(deps: BuildDeps, stepId: string, outcome: CompleteS
       return;
     }
     setTodoPhase(deps, todoRow.id, 'confirm', { hasPlan: true });
-    confirmDeliveredPlan(deps, stepRow.buildId);
     return;
   }
   const keepInfoReport = () => {

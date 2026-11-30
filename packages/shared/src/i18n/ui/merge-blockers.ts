@@ -2,11 +2,6 @@ import type { UiText } from './types.js';
 
 export const UI_MERGE_BLOCKERS = {
   'merge.blocker.separator': { zh: '；', en: '; ' },
-  'merge.blocker.autonomy-paused': { zh: '自治合并已暂停', en: 'Autonomous merging is paused' },
-  'merge.blocker.daily-cap': {
-    zh: '当日自治合并数已达上限',
-    en: "Today's autonomous merge limit is reached",
-  },
   'merge.blocker.not-applicable': {
     zh: '不是 GitHub PR 形态的构建',
     en: 'This build is not a GitHub PR',

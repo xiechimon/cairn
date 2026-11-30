@@ -6,7 +6,6 @@ import {
   dailyUsageQuerySchema,
   isBrowserAuthExempt,
   patchRoutingRuleBodySchema,
-  patchTeamBodySchema,
   patchUserBodySchema,
   patchWorkPolicyBodySchema,
   policyUseSchema,
@@ -35,7 +34,7 @@ import {
   sameOriginPageWrite,
 } from './lib/token-auth.js';
 import { t } from './lib/ui.js';
-import { githubAppOf, jsonBody, requireTeam, SESSION_COOKIE } from './routes-helpers.js';
+import { jsonBody, requireTeam, SESSION_COOKIE } from './routes-helpers.js';
 import {
   BackupImportInvalidError,
   BackupInProgressError,
@@ -58,11 +57,6 @@ import { releaseParkedCoordinatorSteps } from './services/chief.js';
 import { coordinatorRunsOnPi } from './services/coordinator-context.js';
 import { readDeployStatus } from './services/deploy-status.js';
 import { createSerialConnection } from './services/events.js';
-import {
-  openAutonomyPauses,
-  pauseTeamGithubRepos,
-  resumeAutonomyPauses,
-} from './services/github-autonomy-brake.js';
 import { isOwner } from './services/instance-owner.js';
 import { getModelRouting } from './services/model-routing.js';
 import { handleDeliveryFailed, setNotificationVapidKeys } from './services/notification-router.js';
@@ -480,7 +474,7 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
 
   app.get('/api/teams', (c) => {
     const row = ctx.db.select().from(team).where(eq(team.id, ctx.team.id)).get();
-    return c.json(row === undefined ? [] : [toTeamRecord(row, openAutonomyPauses(ctx.db, row.id))]);
+    return c.json(row === undefined ? [] : [toTeamRecord(row)]);
   });
 
   app.get('/api/teams/:id/model-routing', conditionalGet(), (c) => {
@@ -596,37 +590,6 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
       known.defaultSkill = filterKnownSkillIds(ctx.skillsDir, [body.defaultSkill])[0] ?? null;
     }
     return c.json(upsertWorkPolicy(ctx.db, id, use, known));
-  });
-
-  app.patch('/api/teams/:id', async (c) => {
-    const id = c.req.param('id');
-    requireTeam(ctx, id);
-    const body = parseWith(patchTeamBodySchema, await jsonBody(c), 'body');
-    if (body.autonomyPaused === false) resumeAutonomyPauses(ctx.db, id);
-    if (body.autonomyPaused === true) {
-      await pauseTeamGithubRepos(
-        {
-          ...githubAppOf(ctx),
-          db: ctx.db,
-          box: ctx.secretBox,
-          githubFetch: ctx.githubFetch,
-          oauthClient: ctx.oauthClient,
-        },
-        id,
-      );
-    }
-    if (body.maxAutonomousMergesPerDay !== undefined) {
-      ctx.db
-        .update(team)
-        .set({ maxAutonomousMergesPerDay: body.maxAutonomousMergesPerDay })
-        .where(eq(team.id, id))
-        .run();
-    }
-    const row = ctx.db.select().from(team).where(eq(team.id, id)).get();
-    return c.json({
-      ...ctx.team,
-      ...(row === undefined ? {} : toTeamRecord(row, openAutonomyPauses(ctx.db, id))),
-    });
   });
 
   app.get('/api/teams/:id/members', (c) => {

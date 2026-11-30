@@ -122,7 +122,7 @@ const stateRow = (buildId: string, over: Row = {}): Row => ({
   headSha: H1,
   patchDigest: D1,
   blockers: JSON.stringify([
-    { code: 'autonomy-paused', class: 'policy', label: '自治合并已暂停', detail: [] },
+    { code: 'not-applicable', class: 'policy', label: '不是 GitHub PR 形态的构建', detail: [] },
   ]),
   evaluatedAt: 10,
   ...over,

@@ -526,22 +526,21 @@ describe('delivered plan stays parked when a residual plan segment fails', () =>
     }
   });
 
-  test('a revision plan step that fails after the gate was reopened fails the card', async () => {
+  test('a revision session step that fails after the gate was reopened fails the card', async () => {
     const w = await setupWorld();
     try {
       const { buildId } = await deliverPlanToConfirm(w);
       const res = await call(w.s.app, 'POST', `/api/builds/${buildId}/steps`, {
         body: {
           action: 'revision',
-          side: 'plan',
           feedback: 'Replan the verification command.',
           clientMessageId: '3f9a0c2e-0000-4000-8000-000000001745',
         },
       });
       expect(res.status).toBe(202);
-      expect(w.todoRow().phase).toBe('planning');
+      expect(w.todoRow().phase).toBe('queued');
       const revision = await w.claim();
-      expect(revision.step.kind).toBe('plan');
+      expect(revision.step.kind).toBe('session');
       await w.done(revision.step.id, { status: 'failed', errorMessage: STREAM_TIMEOUT });
       expect(w.todoRow().phase).toBe('failed');
       expect(w.buildRow(buildId).errorMessage).toBe(STREAM_TIMEOUT);

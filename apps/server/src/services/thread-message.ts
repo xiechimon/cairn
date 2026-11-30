@@ -161,7 +161,6 @@ async function deliver(
       buildId,
       {
         action: 'revision',
-        side: 'plan',
         feedback: body.content,
         clientMessageId: nestedId,
       },

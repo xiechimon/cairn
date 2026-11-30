@@ -5,8 +5,6 @@ import {
   buildReworkNewBranchNote,
   buildReworkReuseNote,
   conversationBranch,
-  isInfoOutput,
-  SESSION_BRIEF,
   withRetryLessons,
 } from '@cairn/shared';
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
@@ -173,11 +171,7 @@ export async function restartFailedBuild(
         createdAt: now,
       });
       const restartPrompt = feedbackText !== null ? buildRestartPrompt(feedbackText) : undefined;
-      const reuseKind = buildRunsSession(deps, reworkTarget.id)
-        ? 'session'
-        : reworkTarget.withPlan
-          ? 'plan'
-          : 'build';
+      const reuseKind = buildRunsSession(deps, reworkTarget.id) ? 'session' : 'build';
       deps.db
         .update(build)
         .set({
@@ -276,9 +270,8 @@ export async function restartFailedBuild(
     const restartPrompt = feedbackText !== null ? buildRestartPrompt(feedbackText) : undefined;
     continueOn(newId);
     const stepPrompt =
-      [isInfoOutput(todoRecord.output) ? null : SESSION_BRIEF, restartPrompt, priorLessons]
-        .filter((part) => part != null && part !== '')
-        .join('\n\n') || undefined;
+      [restartPrompt, priorLessons].filter((part) => part != null && part !== '').join('\n\n') ||
+      undefined;
     enqueueStep(deps, newId, 'session', todoRecord.teamId, stepPrompt, false, origin === 'person', {
       kind: 'first-task',
     });

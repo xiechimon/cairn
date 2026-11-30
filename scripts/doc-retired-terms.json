@@ -2,8 +2,8 @@
   "terms": [
     {
       "id": "request-path-first-line",
-      "pattern": "\\bfirst-feedback\\b|\\bfirstFeedback\\b|\\bchief_ack\\b|\u6211\u5148\u6838\u5bf9\u300c",
-      "canary": "first-feedback.ts writes \u6211\u5148\u6838\u5bf9\u300c\u2026\u300d",
+      "pattern": "\\bfirst-feedback\\b|\\bfirstFeedback\\b|\\bchief_ack\\b|我先核对「",
+      "canary": "first-feedback.ts writes 我先核对「…」",
       "reason": "the request-path line parroted the user's message and was retired on 2026-11-29; the first reply is the model's own text"
     },
     {
@@ -116,8 +116,8 @@
     },
     {
       "id": "spec22-retirement-table",
-      "pattern": "\\bspec[/ ]22 \u00a7\\s?5",
-      "canary": "spec/22 \u00a75",
+      "pattern": "\\bspec[/ ]22 §\\s?5",
+      "canary": "spec/22 §5",
       "reason": "section 5 of spec 22 was deleted; the component under apps/web/src/components/ui is the canon"
     },
     {
@@ -128,8 +128,8 @@
     },
     {
       "id": "restore-to-here",
-      "pattern": "\u6062\u590d\u5230\u6b64\u5904",
-      "canary": "`\u6062\u590d\u5230\u6b64\u5904` for owner messages",
+      "pattern": "恢复到此处",
+      "canary": "`恢复到此处` for owner messages",
       "reason": "the owner removed restoring a conversation to a message on 2026-11-26; failed turns retry from the failure card"
     },
     {
@@ -272,8 +272,8 @@
     },
     {
       "id": "machine-rotate-token-ui",
-      "pattern": "\u786e\u8ba4\u66f4\u6362\u4ee4\u724c|\u66f4\u6362\u4ee4\u724c|machine-menu-rotate-token|machine-token-reauth",
-      "canary": "\u786e\u8ba4\u66f4\u6362\u4ee4\u724c",
+      "pattern": "确认更换令牌|更换令牌|machine-menu-rotate-token|machine-token-reauth",
+      "canary": "确认更换令牌",
       "reason": "manual runner token rotation UI and reauth drawer were removed in favor of silent background auto-rotation"
     },
     {
@@ -356,13 +356,13 @@
     },
     {
       "id": "ci-fix-correction-ticket",
-      "pattern": "\u7ea0\u9519\u5f85\u5f52\u56e0",
-      "canary": "\u7ea0\u9519\u5f85\u5f52\u56e0",
+      "pattern": "纠错待归因",
+      "canary": "纠错待归因",
       "reason": "a green ci-fix opens no correction ticket; the event is still recorded and read by retry lessons"
     },
     {
       "id": "doubao-subscription",
-      "pattern": "\\b[Dd]oubao[- _]?(?:[Ss]ubscription|login|probe|managed|install)\\b|\u8c46\u5305\u8ba2\u9605|\u8c46\u5305\u626b\u7801",
+      "pattern": "\\b[Dd]oubao[- _]?(?:[Ss]ubscription|login|probe|managed|install)\\b|豆包订阅|豆包扫码",
       "canary": "Settings -> Add -> Doubao Subscription; doubao-login QR card",
       "reason": "the Doubao subscription runtime (managed doubao CLI, QR sign-in, subscription records) was removed on 2026-11-29; Doubao models reach Cairn only through an ordinary API-key provider"
     },
@@ -383,6 +383,36 @@
       "pattern": "\\bcompactWhileIdle\\b|\\bidle-compact\\.ts\\b|\\bidleCompactAt\\b|\\bidleSummaryRoute\\b|\\bcache-expiry-compaction\\b|\\bidle compaction\\b",
       "canary": "runtime.compactWhileIdle(threadId, plan) from the idle compaction sweep",
       "reason": "the in-server Coordinator no longer compacts a conversation in the background while it is idle (owner decision 2026-11-30); compaction runs only on the turn path"
+    },
+    {
+      "id": "worker-session-brief",
+      "pattern": "\\b(?:SESSION_BRIEF|CODEBASE_MAINTAINER_GUIDANCE)\\b",
+      "canary": "SESSION_BRIEF",
+      "reason": "the worker process brief and maintainer refactor guidance were retired on 2026-11-30; a task gets the user request and its repository's own AGENTS.md"
+    },
+    {
+      "id": "terminal-claim-rewrite",
+      "pattern": "\\b(?:assertGroundedClaims|rewriteTerminalClaims|TerminalClaimError|terminal-claims)\\b",
+      "canary": "assertGroundedClaims",
+      "reason": "the server stopped rewriting or refusing the Coordinator's prose on 2026-11-30; the model's text is shown as written"
+    },
+    {
+      "id": "close-as-duplicate-tool",
+      "pattern": "\\b(?:close_as_duplicate|WORKER_CLOSE_AS_DUPLICATE_TOOL)\\b",
+      "canary": "close_as_duplicate",
+      "reason": "a worker can no longer close the user's task as a duplicate; the tool and its prompt rule were retired on 2026-11-30"
+    },
+    {
+      "id": "plan-auto-approve",
+      "pattern": "\\b(?:planAutoApproveEnabled|planAutoApproveAt|planAwaitsAutoConfirm|planAutoConfirmation|sweepPlanAutoConfirm|confirmPlanAutomatically|autoApprovePausedAt)\\b|pause-auto-approve",
+      "canary": "planAutoApproveEnabled",
+      "reason": "the dead plan re-entry path and its timed auto-approve setting were retired on 2026-11-30; rework continues in the same session"
+    },
+    {
+      "id": "autonomy-brakes",
+      "pattern": "\\b(?:maxAutonomousMergesPerDay|autonomyPaused|autonomy_pause|splitPolicy|SPLIT_POLICIES)\\b|autonomy-paused",
+      "canary": "maxAutonomousMergesPerDay",
+      "reason": "the unused daily merge cap, autonomy-paused label and split policy were retired on 2026-11-30"
     }
   ],
   "baseline": {

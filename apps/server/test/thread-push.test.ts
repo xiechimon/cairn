@@ -384,27 +384,6 @@ describe('human attention push', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  test('auto-confirmable plan does not push', () => {
-    const s = world();
-    s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, s.record.id)).run();
-    s.db
-      .insert(plan)
-      .values({
-        id: 'plan',
-        buildId: 'build',
-        version: 1,
-        content:
-          'Kind: fix\n## Context\nA task\n## Changes\nA change\n## Edge cases\nNone\n## Verification\n- `pnpm test` passes\n',
-        createdAt: Date.now(),
-      })
-      .run();
-    const send = vi
-      .spyOn(webpush, 'sendNotification')
-      .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-    setTodoPhase(s.svc, s.record.id, 'confirm', { hasPlan: true });
-    expect(send).not.toHaveBeenCalled();
-  });
-
   test('a worker question does not push to the person: the Coordinator owns it', () => {
     const s = world();
     const send = vi

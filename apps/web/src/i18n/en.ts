@@ -3551,7 +3551,6 @@ export const EN: Record<string, string> = {
   保存项目: 'Save the project',
   停止后台任务: 'Stop the background task',
   保存个人资料: 'Save your profile',
-  保存团队设置: 'Save team settings',
   创建任务: 'Create the task',
   保存任务: 'Save the task',
   切换运行电脑: "Change the task's computer",

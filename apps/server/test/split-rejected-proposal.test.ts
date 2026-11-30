@@ -11,9 +11,6 @@ async function world() {
   s.db.update(machine).set({ online: true }).run();
   seedSessionRoute(s, { provider: 'pi', machineId });
   const projectId = await postProject(s.app);
-  expect(
-    (await req(s.app, 'PATCH', `/api/projects/${projectId}`, { splitPolicy: 'auto' })).status,
-  ).toBe(200);
   const created = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
     title: 'Proposal',
     spec: 'ordinary implementation',
@@ -100,7 +97,6 @@ test('rejected proposal refuses queuing a planner revision', async () => {
     const buildId = seedRejected(w);
     const response = await req(w.s.app, 'POST', `/api/builds/${buildId}/steps`, {
       action: 'revision',
-      side: 'plan',
       feedback: 'correct the proposal',
       clientMessageId: 'revision-1',
     });

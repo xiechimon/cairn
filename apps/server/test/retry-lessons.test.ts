@@ -6,7 +6,6 @@ import {
   RETRY_LESSONS_HEAD,
   RETRY_LESSONS_MAX_CHARS,
   REVIEW_VERDICT_KIND,
-  SESSION_BRIEF,
   VERIFY_VERDICT_KIND,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -96,7 +95,7 @@ function makeWorld(opts: { withPlan?: boolean; sourceRef?: string } = {}): World
 }
 
 function sessionPrompt(...parts: string[]): string {
-  return [SESSION_BRIEF, ...parts].join('\n\n');
+  return parts.join('\n\n');
 }
 
 function insertCiFixStep(w: World, at: number, failures: Parameters<typeof buildCiFixPrompt>[0]) {
@@ -138,7 +137,6 @@ function insertReviewVerdict(w: World, at: number, summary: string) {
 async function rejectAtReview(w: World, feedback: string) {
   await applyBuildStepAction(w.deps, w.buildId, {
     action: 'revision',
-    side: 'plan',
     feedback,
     clientMessageId: `cm-${newRecordId()}`,
   });
@@ -465,7 +463,7 @@ describe('#1615 restarting injects the previous round lessons', () => {
     const w = makeWorld();
     await failedBuildA(w);
     await restart(w, '   ');
-    expect(firstStepPrompt(w, latestBuildId(w))).toBe(SESSION_BRIEF);
+    expect(firstStepPrompt(w, latestBuildId(w))).toBeNull();
   });
 
   test('failure cause only: a failure cause alone is not a lesson, and the restart prompt with feedback is just the user feedback itself', async () => {
@@ -501,8 +499,8 @@ describe('#1615 restarting injects the previous round lessons', () => {
       session: claimed.session.action,
     }).toEqual({
       kind: 'session',
-      stepPrompt: SESSION_BRIEF,
-      instruction: SESSION_BRIEF,
+      stepPrompt: null,
+      instruction: null,
       session: 'new',
     });
   });

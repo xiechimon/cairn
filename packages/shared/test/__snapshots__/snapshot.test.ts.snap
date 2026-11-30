@@ -5811,14 +5811,9 @@ exports[`body/envelope schema snapshots > buildStepActionBody > buildStepActionB
         "feedback": {
           "type": "string",
         },
-        "side": {
-          "const": "plan",
-          "type": "string",
-        },
       },
       "required": [
         "action",
-        "side",
         "feedback",
         "clientMessageId",
       ],
@@ -7653,30 +7648,6 @@ exports[`body/envelope schema snapshots > planResponse > planResponse.json 1`] =
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
-    "autoApproveAt": {
-      "anyOf": [
-        {
-          "maximum": 9007199254740991,
-          "minimum": -9007199254740991,
-          "type": "integer",
-        },
-        {
-          "type": "null",
-        },
-      ],
-    },
-    "autoApprovePausedAt": {
-      "anyOf": [
-        {
-          "maximum": 9007199254740991,
-          "minimum": -9007199254740991,
-          "type": "integer",
-        },
-        {
-          "type": "null",
-        },
-      ],
-    },
     "buildId": {
       "type": "string",
     },
@@ -12031,8 +12002,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > machine surface 1
 
 exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > merge-gate blocker vocabulary: codes, categories, and copy, in fixed order (#1404; S5-S9 routed by category, first blocker is the status description) 1`] = `
 [
-  "autonomy-paused: policy, 自治合并已暂停",
-  "daily-cap: policy, 当日自治合并数已达上限",
   "not-applicable: policy, 不是 GitHub PR 形态的构建",
   "not-current-build: transient, 不是任务的当前构建",
   "phase-not-review: transient, 任务不在审核关口",
@@ -12281,7 +12250,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > storage table lis
   "gate_round",
   "gate_verdict",
   "gate_state",
-  "autonomy_pause",
   "build_feedback",
   "build_outcome_backfill",
   "memory_edit",
@@ -15351,15 +15319,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
     "repoName": {
       "type": "string",
     },
-    "splitPolicy": {
-      "default": "human",
-      "enum": [
-        "human",
-        "shadow",
-        "auto",
-      ],
-      "type": "string",
-    },
     "teamId": {
       "type": "string",
     },
@@ -15368,7 +15327,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
     "id",
     "name",
     "teamId",
-    "splitPolicy",
     "evidenceStore",
   ],
   "type": "object",
@@ -15967,51 +15925,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tea
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
-    "autonomyPaused": {
-      "type": "boolean",
-    },
-    "autonomyPauses": {
-      "items": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "type": "string",
-          },
-          "openedAt": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer",
-          },
-          "publishError": {
-            "type": [
-              "string",
-              "null",
-            ],
-          },
-          "reason": {
-            "type": "string",
-          },
-          "source": {
-            "enum": [
-              "settings",
-              "main-red",
-              "unjudged-landing",
-              "legacy",
-            ],
-            "type": "string",
-          },
-        },
-        "required": [
-          "id",
-          "source",
-          "reason",
-          "publishError",
-          "openedAt",
-        ],
-        "type": "object",
-      },
-      "type": "array",
-    },
     "avatarStyle": {
       "type": [
         "string",
@@ -16031,11 +15944,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tea
     },
     "id": {
       "type": "string",
-    },
-    "maxAutonomousMergesPerDay": {
-      "maximum": 9007199254740991,
-      "minimum": 0,
-      "type": "integer",
     },
     "name": {
       "type": "string",

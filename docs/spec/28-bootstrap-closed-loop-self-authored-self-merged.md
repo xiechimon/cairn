@@ -160,7 +160,7 @@ For changes to Cairn itself, follow [the tested-SHA landing process](../design/t
 | The merge kills pacman itself on mea | P7 rollback does not depend on pacman; migrations stay with humans |
 | Public-repo issue injection | D5 only trusts collaborator-applied tags; body as data; D4 + merge-readiness gate |
 | The evidence is fabricated or pinned to the wrong SHA | The merge-readiness gate checks raw links point at this branch's `docs/verify/<ticket>/`; the verifier regenerates evidence itself, distrusting the PR description (pstack: distrust the PR description) |
-| Tokens running away | Repair-round caps (ci-fix 3 / review-fix 2); per-project in-flight cap; daily merge cap; each phase records per-merged-PR spend in §6 |
+| Tokens running away | Repair-round caps (ci-fix 3 / review-fix 2); per-project in-flight cap; each phase records per-merged-PR spend in §6 |
 | The environment silently dies with nobody knowing | The poller and executor both live in the server process (not depending on the model waking); autonomy pause, circuit breaker, deploy rollback all notify |
 | Delegating before `shadow` data suffices | P8 step 1's hard line: at least 10, zero mis-releases |
 

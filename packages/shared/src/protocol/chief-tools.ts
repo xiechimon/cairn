@@ -1259,19 +1259,6 @@ export const WORKER_THREAD_REPORT_TOOL: RemoteToolDef = {
   ]),
 };
 
-export const WORKER_CLOSE_AS_DUPLICATE_TOOL: RemoteToolDef = {
-  name: 'close_as_duplicate',
-  description:
-    'Call this when your duplicate check finds the same ask already being worked on. It writes the report line "与 #n 重复，已停" (GitHub items: "与 GitHub #n 重复，已停"), closes this task and stops you; end your turn right after. source is "task" for another Cairn task (number = its task number) or "github" for an open issue, an open PR or a PR merged in the last seven days (number = its GitHub number).',
-  parameters: obj(
-    {
-      source: str('"task" for a Cairn task, "github" for a GitHub issue or pull request.'),
-      number: num('The task number or the GitHub issue or pull request number, at least 1.'),
-    },
-    ['source', 'number'],
-  ),
-};
-
 export const WORKER_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   ...WORKER_MEMORY_REMOTE_TOOLS,
   WORKER_ATTACHMENT_TOOL,

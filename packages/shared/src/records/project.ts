@@ -6,9 +6,6 @@ import { workerBriefTextSchema } from './worker-brief-text.js';
 export const PROJECT_REPO_KINDS = ['hosted', 'github', 'local'] as const;
 export const evidenceStoreSchema = z.enum(['attachments', 'repository']);
 export type EvidenceStore = z.infer<typeof evidenceStoreSchema>;
-export const SPLIT_POLICIES = ['human', 'shadow', 'auto'] as const;
-export const splitPolicySchema = z.enum(SPLIT_POLICIES);
-export type SplitPolicy = z.infer<typeof splitPolicySchema>;
 export const projectRepoKindSchema = z.enum(PROJECT_REPO_KINDS);
 export type ProjectRepoKind = z.infer<typeof projectRepoKindSchema>;
 
@@ -271,7 +268,6 @@ export const projectRecordSchema = z.object({
   name: z.string(),
   group: z.string().nullable().optional(),
   teamId: recordId,
-  splitPolicy: splitPolicySchema.default('human'),
   evidenceStore: evidenceStoreSchema.default('attachments'),
   description: z.string().optional(),
   instructions: z.string().optional(),
@@ -291,7 +287,6 @@ export const projectRecordSchema = z.object({
 export type ProjectRecord = z.infer<typeof projectRecordSchema>;
 
 export const projectMergeConfigSchema = z.object({
-  planAutoApproveEnabled: z.boolean().default(true),
   localChecks: z.array(z.string().min(1)).default([]),
 });
 export type ProjectMergeConfig = z.infer<typeof projectMergeConfigSchema>;
@@ -346,7 +341,6 @@ export const patchProjectBodySchema = z
   .object({
     name: z.string().optional(),
     group: z.string().trim().min(1).nullable().optional(),
-    splitPolicy: splitPolicySchema.optional(),
     evidenceStore: evidenceStoreSchema.optional(),
     description: z.string().max(PROJECT_GOAL_MAX).nullish(),
     instructions: workerBriefTextSchema.nullish(),

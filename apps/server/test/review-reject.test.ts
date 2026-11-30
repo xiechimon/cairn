@@ -1,8 +1,7 @@
 import {
   buildRecordSchema,
-  buildReplanPrompt,
-  buildReviewRejectPrompt,
   conversationMessagesResponseSchema,
+  SESSION_REWORK_BRIEF,
   todoRecordSchema,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
@@ -76,13 +75,12 @@ async function worldInReview(): Promise<{
 
 const REJECT_BODY = {
   action: 'revision',
-  side: 'plan',
   feedback: '关闭按钮挪到左边，文案改成「返回」',
   clientMessageId: '3f9a0c2e-0000-4000-8000-000000000701',
 } as const;
 
 describe('#701 legacy review-state revision compatibility', () => {
-  test('FM1: rejecting from a resting review (steer surface 409, no session) still works -- 202 -> planning + a replan step queued (review template prompt) + a feedback row on the timeline', async () => {
+  test('FM1: rejecting from a resting review (steer surface 409, no session) still works -- 202 -> queued + a session rework step + a feedback row on the timeline', async () => {
     const w = await worldInReview();
     try {
       expect(await w.phaseOf()).toBe('review');
@@ -92,13 +90,13 @@ describe('#701 legacy review-state revision compatibility', () => {
       expect(steer.status).toBe(409);
       const res = await req(w.s.app, 'POST', `/api/builds/${w.buildId}/steps`, REJECT_BODY);
       expect(res.status).toBe(202);
-      expect(await w.phaseOf()).toBe('planning');
+      expect(await w.phaseOf()).toBe('queued');
       const steps = await w.stepsOf();
       const last = steps[steps.length - 1]!;
-      expect(last.kind).toBe('plan');
+      expect(last.kind).toBe('session');
       expect(last.status).toBe('pending');
       const row = w.s.db.select().from(stepTable).where(eq(stepTable.id, last.id)).get();
-      expect(row?.prompt).toBe(buildReviewRejectPrompt(REJECT_BODY.feedback));
+      expect(row?.prompt).toBe(`${SESSION_REWORK_BRIEF}\n\n${REJECT_BODY.feedback}`);
       const msgs = await w.messagesOf();
       expect(msgs).toContainEqual({ role: 'user', content: REJECT_BODY.feedback });
     } finally {
@@ -182,7 +180,7 @@ describe('#701 legacy review-state revision compatibility', () => {
     }
   });
 
-  test('regression: the confirm-gate rejection semantics unchanged -- same action, same body, the prompt is still buildReplanPrompt', async () => {
+  test('regression: the confirm-gate rejection uses the same session rework prompt', async () => {
     const s = bootServer();
     try {
       const projectId = await postProject(s.app);
@@ -210,9 +208,9 @@ describe('#701 legacy review-state revision compatibility', () => {
       expect(res.status).toBe(202);
       const steps = await stepsOf();
       const last = steps[steps.length - 1]!;
-      expect(last.kind).toBe('plan');
+      expect(last.kind).toBe('session');
       const row = s.db.select().from(stepTable).where(eq(stepTable.id, last.id)).get();
-      expect(row?.prompt).toBe(buildReplanPrompt(REJECT_BODY.feedback));
+      expect(row?.prompt).toBe(`${SESSION_REWORK_BRIEF}\n\n${REJECT_BODY.feedback}`);
     } finally {
       s.dispose();
     }

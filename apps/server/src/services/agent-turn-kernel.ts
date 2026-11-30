@@ -44,7 +44,6 @@ import { markModelDead } from './model-liveness.js';
 import { stepScopeProjectId } from './picked-project.js';
 import { coordinatorProfile, type RouteProfile } from './routing-rules.js';
 import { readQuota, writeQuota } from './step-groups/quota.js';
-import { flushShield, shieldFor, stepClaimFacts } from './terminal-claims.js';
 
 type StepRow = typeof step.$inferSelect;
 
@@ -63,16 +62,11 @@ export function emitTurnRow(
   },
   opts?: {
     origin?: TranscriptUserOrigin | null;
-    flushChiefShield?: boolean;
     /** Server-stamped provenance; omitted or null clears any stamp a rewritten row carried. */
     fileSource?: MessageFileSource | null;
   },
 ): void {
   if (isChiefConversation(stepRow.buildId)) {
-    if (opts?.flushChiefShield) {
-      const rest = flushShield(deps.db, stepRow.id);
-      if (rest !== '') deps.convHub?.publishTextDelta(stepRow.buildId, rest);
-    }
     upsertChiefRow(deps, {
       id: row.id,
       threadId: stepRow.buildId,
@@ -98,14 +92,7 @@ export function emitTurnRow(
 
 export function emitTurnTextDelta(deps: MachineDeps, stepRow: StepRow, text: string): void {
   if (text === '') return;
-  if (!isChiefConversation(stepRow.buildId)) {
-    deps.convHub?.publishTextDelta(stepRow.buildId, text);
-    return;
-  }
-  const shielded = shieldFor(deps.db, stepRow.id, () => stepClaimFacts(deps.db, stepRow)).push(
-    text,
-  );
-  if (shielded !== '') deps.convHub?.publishTextDelta(stepRow.buildId, shielded);
+  deps.convHub?.publishTextDelta(stepRow.buildId, text);
 }
 
 export function readTurnTranscriptContents(

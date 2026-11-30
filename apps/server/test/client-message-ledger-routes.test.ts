@@ -48,7 +48,6 @@ test('a retry of revision returns the stored response and does not apply twice',
   seedGate('confirm', 'gate-build', 'gate-todo');
   const body = {
     action: 'revision',
-    side: 'plan',
     feedback: 'Split the migration out',
     clientMessageId: 'rev-1',
   };

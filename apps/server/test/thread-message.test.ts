@@ -134,7 +134,7 @@ describe('POST /api/todos/:id/messages', () => {
     expect(await res.json()).toMatchObject({ delivered: 'revision' });
     const steps = H.s.db.select().from(step).all();
     expect(steps.some((row) => row.kind === 'build')).toBe(false);
-    expect(steps.find((row) => row.id !== 'direct-step')).toMatchObject({ kind: 'plan' });
+    expect(steps.find((row) => row.id !== 'direct-step')).toMatchObject({ kind: 'session' });
     expect(H.s.db.select().from(todo).get()?.phase).not.toBe('building');
     expect(markers()[0]?.content.delivered).toBe('revision');
   });

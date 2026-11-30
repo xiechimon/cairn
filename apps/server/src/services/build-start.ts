@@ -1,10 +1,5 @@
 import type { BuildRecord, TaskRequest, TriggerSource } from '@cairn/shared';
-import {
-  isInfoOutput,
-  isRegisteredMachine,
-  type RouteOverride,
-  SESSION_BRIEF,
-} from '@cairn/shared';
+import { isRegisteredMachine, type RouteOverride } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { build, machine, project, schedule } from '../db/schema.js';
 import { HttpError, taskArchived } from '../lib/errors.js';
@@ -201,9 +196,8 @@ export function startBuilds(
           ? retryLessonsOf(deps.db, todoRecord.latestBuildId)
           : null;
       const stepPrompt =
-        [isInfoOutput(todoRecord.output) ? null : SESSION_BRIEF, input.prompt, lessons]
-          .filter((part) => part != null && part !== '')
-          .join('\n\n') || undefined;
+        [input.prompt, lessons].filter((part) => part != null && part !== '').join('\n\n') ||
+        undefined;
       const scheduledStep = enqueueStep(
         deps,
         id,

@@ -19,7 +19,6 @@ import {
   type BuildDeps,
   sendBuildSteer,
   startBuilds,
-  sweepPlanAutoConfirm,
   sweepZombieQueuedTodos,
   toBuildRecord,
 } from './builds.js';
@@ -455,7 +454,6 @@ export function createScheduler(
     sweepAbandonedBuildSteps(deps, now);
     sweepZombieQueuedTodos(deps, now);
     sweepStalledRunningTodos(deps, now);
-    sweepPlanAutoConfirm(deps);
     sweepQuotaWaitSteps(deps, now);
     sweepOfflineRunners(deps, now);
     sweepUnplaceableSteps(deps, now);

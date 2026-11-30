@@ -83,8 +83,6 @@ export const BLOCKER_CLASSES = ['policy', 'transient', 'human'] as const;
 export type BlockerClass = (typeof BLOCKER_CLASSES)[number];
 
 export const MERGE_BLOCKERS = [
-  { code: 'autonomy-paused', class: 'policy', label: '自治合并已暂停' },
-  { code: 'daily-cap', class: 'policy', label: '当日自治合并数已达上限' },
   { code: 'not-applicable', class: 'policy', label: '不是 GitHub PR 形态的构建' },
   { code: 'not-current-build', class: 'transient', label: '不是任务的当前构建' },
   { code: 'phase-not-review', class: 'transient', label: '任务不在审核关口' },

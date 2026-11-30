@@ -176,33 +176,3 @@ test('the plan converges via the team-stream phase event when the conv stream is
     page.getByTestId('artifact-panel').getByTestId('research-report-doc'),
   ).toBeInViewport();
 });
-
-test('an autonomous project starts the work when the plan is delivered, with no approval step on screen', async () => {
-  const { todoId } = await seedWorld(
-    server.url,
-    server.teamId,
-    { title: '直接开工探针', spec: '在 plan.md 落一版方案。' },
-    { repoKind: 'hosted', projectName: 'direct-start' },
-  );
-  const buildId = startLegacyBuild(server, todoId, {
-    withPlan: true,
-    planAutoApproveEnabled: true,
-  });
-  const phases: string[] = [];
-  const watching = setInterval(() => phases.push(server.todoPhase(todoId)), 50);
-  await page.goto(`${server.url}/app/todo/${todoId}`);
-  await pexpect(page.getByTestId('side-chat')).toBeVisible({ timeout: 30_000 });
-  try {
-    await waitFor(() => ['building', 'review', 'done'].includes(server.todoPhase(todoId)), 150_000);
-  } finally {
-    clearInterval(watching);
-  }
-  expect(phases).not.toContain('confirm');
-  await pexpect(page.getByTestId('side-chat')).not.toHaveAttribute('data-phase', 'confirm');
-  await pexpect(page.getByRole('button', { name: '批准计划' })).toHaveCount(0);
-  await pexpect(page.locator('.chat-plan-title')).toHaveCount(0);
-  await pexpect(page.getByTestId('transcript-col')).not.toContainText('通过了确认');
-  await pexpect(page.getByTestId('user-bubble').filter({ hasText: '确认' })).toHaveCount(0);
-  const plans = await api(server.url, 'GET', `/api/builds/${buildId}/plans`);
-  expect(plans.body as unknown[]).toHaveLength(1);
-});

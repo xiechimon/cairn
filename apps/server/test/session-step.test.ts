@@ -1,4 +1,3 @@
-import { SESSION_BRIEF } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build, machine, step, todo } from '../src/db/schema.js';
@@ -57,12 +56,12 @@ function startSession() {
 }
 
 describe('session step kind', () => {
-  test('startBuilds enqueues one session step carrying the brief and no plan', () => {
+  test('startBuilds enqueues one session step carrying the task text and no process brief', () => {
     const { buildId, stepRow } = startSession();
     const steps = H.s.db.select().from(step).where(eq(step.buildId, buildId)).all();
     expect(steps).toHaveLength(1);
     expect(stepRow.kind).toBe('session');
-    expect(stepRow.prompt).toContain(SESSION_BRIEF);
+    expect(stepRow.prompt ?? '').not.toMatch(/Edge cases first|You own this task end to end/);
     expect(stepRow.promptOrigin).toEqual({ kind: 'first-task' });
     expect(H.s.db.select().from(build).where(eq(build.id, buildId)).get()!.withPlan).toBe(false);
   });

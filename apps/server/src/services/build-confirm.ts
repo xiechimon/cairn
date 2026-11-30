@@ -1,10 +1,9 @@
 import { CONFIRM_ANNOUNCEMENT } from '@cairn/shared';
-import { and, eq, isNull } from 'drizzle-orm';
-import { build, todo } from '../db/schema.js';
+import { eq } from 'drizzle-orm';
+import { build } from '../db/schema.js';
 import { HttpError, taskArchived } from '../lib/errors.js';
 import { t } from '../lib/ui.js';
 import { type BuildDeps, dispatchSplitChildren, enqueueStep, NotFoundError } from './builds.js';
-import { planAutoConfirmation } from './plan-auto-confirm.js';
 import { assertSplitProposalExecutable } from './split-proposal.js';
 import { childrenOfTodo, getTodo, setTodoPhase } from './todos.js';
 import { insertGateAnnouncement } from './transcript.js';
@@ -34,33 +33,4 @@ export function applyBuildConfirm(
     setTodoPhase(deps, todoRecord.id, 'building');
     enqueueStep(deps, buildId, 'build', todoRecord.teamId, undefined, false, byPerson);
   });
-}
-
-export function confirmPlanAutomatically(deps: BuildDeps, buildId: string): void {
-  try {
-    applyBuildConfirm(deps, buildId, 'server', false);
-  } catch (error) {
-    if (
-      !(
-        error instanceof HttpError &&
-        error.status === 409 &&
-        (error.message.startsWith('agent-label-privileged:') ||
-          error.message.startsWith('intake-label-assignment-failed:'))
-      )
-    )
-      throw error;
-  }
-}
-
-export function sweepPlanAutoConfirm(deps: BuildDeps): void {
-  const waiting = deps.db
-    .select()
-    .from(todo)
-    .where(and(eq(todo.phase, 'confirm'), isNull(todo.archivedAt)))
-    .all();
-  for (const todoRow of waiting) {
-    if (todoRow.latestBuildId === null) continue;
-    if (planAutoConfirmation(deps, todoRow.latestBuildId).eligible)
-      confirmPlanAutomatically(deps, todoRow.latestBuildId);
-  }
 }

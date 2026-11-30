@@ -24,7 +24,6 @@ import type { CommitEffects } from '../db/commit-effects.js';
 import { build, dueEvent, message, step, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { BLOCKED_BY_HOLD, deadEndBlocker } from './blockers.js';
-import { planAwaitsAutoConfirm } from './builds.js';
 import {
   type ChiefDeps,
   enqueueOwnershipWake,
@@ -194,7 +193,6 @@ function workOwnership(db: Db, row: TodoRow): Ownership | null {
   const blocked = blockedOwnership(db, row);
   if (blocked !== null) return blocked;
   if (row.phase === 'confirm') {
-    if (row.latestBuildId !== null && planAwaitsAutoConfirm({ db }, row.latestBuildId)) return null;
     return { owner: 'owner', reason: 'confirm', workKey: `confirm:${phaseWork(row)}` };
   }
   if (row.phase === 'review') return reviewOwnership(row);
@@ -303,9 +301,8 @@ function reconcileRow(deps: OwnerDeps, row: TodoRow): void {
   const checkpointMatch = row.lastNotifiedOwner === owner && row.lastNotifiedWork === workKey;
   if (checkpointMatch && (owner !== 'coordinator' || wakeTurnIntact(deps.db, row, workKey))) return;
   if (ownership?.owner === 'coordinator') {
-    let stepId: string;
     try {
-      stepId = deps.db.transaction((tx) => {
+      deps.db.transaction((tx) => {
         if (!claimCheckpoint(deps.db, row, owner, workKey)) return tx.rollback();
         const adopted = checkpointMatch ? adoptWakeStepId(deps.db, row, ownership.reason) : null;
         const stepId = adopted ?? enqueueOwnershipWake(deps, row, ownership.reason);

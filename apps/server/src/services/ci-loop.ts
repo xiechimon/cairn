@@ -35,7 +35,6 @@ import {
   CI_FOREIGN_RELIST_MS,
   createReviewReconciler,
 } from './ci-review-reconcile.js';
-import { syncAutonomyPauses } from './github-autonomy-brake.js';
 import { recoverRedAutonomousMain } from './github-recovery.js';
 import { CI_FIX_PROMPT_HEAD } from './retry-lessons.js';
 
@@ -110,7 +109,6 @@ export function createCiPoller(
     const sweepStartedAt = nowMs();
     await recoverAutonomousMerges(deps, run.githubFetch, now, CI_POLL_INTERVAL_MS);
     try {
-      await syncAutonomyPauses({ ...deps, githubFetch: run.githubFetch });
       await recoverRedAutonomousMain(deps, run.githubFetch);
     } catch (error) {
       run.logger?.info(

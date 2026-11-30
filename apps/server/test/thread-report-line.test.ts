@@ -199,7 +199,6 @@ describe('the report line does not go stale across rounds', () => {
       buildId,
       {
         action: 'revision',
-        side: 'plan',
         feedback: 'Cover the empty board',
         clientMessageId: 'c-rework',
       },

@@ -10,7 +10,6 @@ import {
   project,
   step,
   stopPending,
-  team,
   todo,
 } from '../src/db/schema.js';
 import { systemGitOps } from '../src/lib/git.js';
@@ -18,7 +17,7 @@ import { sweepAbandonedBuildSteps } from '../src/services/build-abandoned-sweep.
 import { requestMerge } from '../src/services/build-merge-request.js';
 import { applyLocalMergeReport } from '../src/services/local-merge.js';
 import { claimStep } from '../src/services/machine-claim.js';
-import { bootServer, pauseTeamForTest, seedSessionRoute } from './helpers.js';
+import { bootServer, seedSessionRoute } from './helpers.js';
 
 const disposals: (() => void)[] = [];
 afterEach(() => {
@@ -109,10 +108,8 @@ function fixture(localChecks = ['true']) {
   return { s, deps, merge };
 }
 
-test('explicit local merge ignores retired policy, verdicts, pause and cap; pins the delivery', async () => {
+test('explicit local merge pins the delivery', async () => {
   const f = fixture();
-  pauseTeamForTest(f.s.db, f.s.team.id);
-  f.s.db.update(team).set({ maxAutonomousMergesPerDay: 0 }).run();
   expect(await requestMerge(f.deps, 'build')).toMatchObject({ state: 'requested' });
   const command = parseLocalMergeInstruction(f.merge().prompt);
   expect(command).toMatchObject({
@@ -210,8 +207,6 @@ test('completed delivery merge remains claimable despite old autonomy controls',
     .run();
   seedSessionRoute(f.s, { provider: 'stub-gw', modelId: 'stub', machineId: 'worker', tools });
   await requestMerge(f.deps, 'build');
-  pauseTeamForTest(f.s.db, f.s.team.id);
-  f.s.db.update(team).set({ maxAutonomousMergesPerDay: 0 }).run();
   expect((await claimStep(f.deps, 'worker', f.s.team.id, 0, 'http://localhost'))?.step.id).toBe(
     f.merge().id,
   );

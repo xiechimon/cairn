@@ -23,12 +23,9 @@ export const planRowSchema = planRecordSchema.extend({
   content: z.string(),
 });
 export type PlanRow = z.infer<typeof planRowSchema>;
+export const planResponseSchema = planRowSchema;
 
-export const planResponseSchema = planRowSchema.extend({
-  autoApproveAt: epochMs.nullable().optional(),
-  autoApprovePausedAt: epochMs.nullable().optional(),
-});
-export type PlanResponse = z.infer<typeof planResponseSchema>;
+export type PlanResponse = z.infer<typeof planRowSchema>;
 
 const LIST_ITEM = /^(\s*)(?:[-*•]|\d+[.)])\s+(\S.*|)$/;
 

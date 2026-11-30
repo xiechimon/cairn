@@ -77,13 +77,12 @@ describe('rejection loop plan v2 + unified diff (r5 section 4 / 02 section 4.2)'
     );
     const res = await req(H.s.app, 'POST', `/api/builds/${buildId}/steps`, {
       action: 'revision',
-      side: 'plan',
       feedback: '后缀不要重复项目名',
       clientMessageId: newUuidv7(),
     });
     expect(res.status).toBe(202);
     const steps = H.s.db.select().from(stepTable).where(eq(stepTable.buildId, buildId)).all();
-    const replan = steps.filter((st) => st.kind === 'plan').at(-1)!;
-    expect(replan.prompt).toContain('后缀不要重复项目名');
+    const rework = steps.filter((st) => st.kind === 'session').at(-1)!;
+    expect(rework.prompt).toContain('后缀不要重复项目名');
   });
 });

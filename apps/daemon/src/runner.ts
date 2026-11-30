@@ -53,7 +53,6 @@ import { createStepPhases } from './step-phases.js';
 import { agentStepRefusal, prepareStepPromptDelivery } from './step-preflight.js';
 import {
   composeWorkerSystemPrompt,
-  isCodingTaskStep,
   planStepPrompt,
   prependFailedSetupHookContext,
   taskMetaOpts,
@@ -495,7 +494,6 @@ async function runClaimedStep(
       ? claimed.chief.systemPrompt
       : composeWorkerSystemPrompt(agent.description, agent.memories, {
           ...taskMetaOpts(claimed),
-          codingTask: isCodingTaskStep(claimed),
           attachments:
             claimed.remoteTools === undefined ||
             claimed.remoteTools.some((tool) => tool.name === 'attach_file'),

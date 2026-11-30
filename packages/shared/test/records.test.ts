@@ -205,11 +205,10 @@ describe('steps action body (02 §4.2 confirm loop, r5 §4 capture)', () => {
     expect(
       buildStepActionBodySchema.parse({
         action: 'revision',
-        side: 'plan',
         feedback: '后缀不要重复项目名',
         clientMessageId: '01a0c86f-c1fb-7171-9666-64a3db176b5b',
       }),
-    ).toMatchObject({ action: 'revision', side: 'plan' });
+    ).toMatchObject({ action: 'revision' });
   });
 
   it('parses the confirm body', () => {

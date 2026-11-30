@@ -45,7 +45,7 @@ Why the thesis changed on 2026-11-28: the owner ruled that the product's centre 
 
 In-volume terms (do not enter `CONTEXT.md` — that only manages product-domain entities):
 
-- **Hard gate**: a fixed stopping point in the phase machine, two in total — Confirm (before any code is touched, review the plan) and Review (before release, review the diff). The server-side edge table enforces the transition; gates are not status labels. Confirm can be passed by plan auto-confirm per project policy (`sweepPlanAutoConfirm`); for merging, since ADR 0026 the default is the autonomous gate, and ADR 0028's phase-1 routes send protected paths and ADRs to the owner.
+- **Hard gate**: a fixed stopping point in the phase machine, two in total — Confirm (before any code is touched, review the plan) and Review (before release, review the diff). The server-side edge table enforces the transition; gates are not status labels. Confirm is passed by the person approving the plan; for merging, since ADR 0026 the default is the autonomous gate, and ADR 0028's phase-1 routes send protected paths and ADRs to the owner.
 - **AI review with teeth**: the reviewer's blocking verdict directly drives the `review→planning` auto-reflow (#330 loop) — it can block a merge, not just leave a comment.
 - **Versioned plan documents**: Plan / Changes class documents, comparable version by version, the object "looked at" on the gate.
 - **Evidence-bound**: a verdict counts only for the patch digest it judged (ADR 0021 D3); the independent review is additionally bound to the current head (ADR 0026).

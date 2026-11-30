@@ -65,10 +65,7 @@ export type ProjectTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 export function projectMergeConfigOf(row: ProjectRow): ProjectMergeConfig {
   const raw = row.autonomy as (typeof row.autonomy & Partial<ProjectMergeConfig>) | null;
-  return projectMergeConfigSchema.parse({
-    planAutoApproveEnabled: raw?.planAutoApproveEnabled,
-    localChecks: raw?.localChecks,
-  });
+  return projectMergeConfigSchema.parse({ localChecks: raw?.localChecks });
 }
 
 export interface ProjectDeps {
@@ -391,7 +388,6 @@ export async function updateProject(
   const carriesKey =
     body.name !== undefined ||
     body.group !== undefined ||
-    body.splitPolicy !== undefined ||
     body.evidenceStore !== undefined ||
     body.description !== undefined ||
     body.instructions !== undefined ||
@@ -405,7 +401,7 @@ export async function updateProject(
   if (!carriesKey) {
     throw new HttpError(
       400,
-      'invalid body: nothing to update (at least one of group/name/splitPolicy/evidenceStore/description/instructions/maxConcurrent/repoKind/githubRepo/baseBranch/icon/color/modelOverrides)',
+      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/maxConcurrent/repoKind/githubRepo/baseBranch/icon/color/modelOverrides)',
     );
   }
 
@@ -483,7 +479,6 @@ export async function updateProject(
       : undefined;
 
   const nextName = name ?? row.name;
-  const nextSplitPolicy = body.splitPolicy ?? row.splitPolicy;
   const nextRepoKind = conversion !== undefined ? 'github' : row.repoKind;
   const nextGithubRepo = conversion?.githubRepo ?? retarget?.githubRepo ?? row.githubRepo;
   const nextLocalPath = conversion !== undefined ? null : row.localPath;
@@ -491,7 +486,6 @@ export async function updateProject(
   const values = {
     name: nextName,
     group: body.group !== undefined ? body.group : row.group,
-    splitPolicy: nextSplitPolicy,
     evidenceStore: body.evidenceStore ?? row.evidenceStore,
     repoKind: nextRepoKind,
     githubRepo: nextGithubRepo,

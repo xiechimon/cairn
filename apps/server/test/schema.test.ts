@@ -84,7 +84,6 @@ describe('the schema and migration journal (the 01 §6 list)', () => {
         migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
         const columns = db.all(sql`PRAGMA table_info(api_key)`) as { name: string }[];
         expect(columns.some((column) => column.name === 'machineAccess')).toBe(true);
-        expect(db.select().from(schema.team).get()?.maxAutonomousMergesPerDay).toBe(10);
         expect(db.select().from(schema.autonomousMergeAdmission).all()).toEqual([]);
       } finally {
         sqlite.close();
@@ -125,13 +124,6 @@ describe('the schema and migration journal (the 01 §6 list)', () => {
         enabledAt: 1,
         runnerId: null,
       });
-      expect(
-        db
-          .select()
-          .from(schema.team)
-          .all()
-          .find((row) => row.id === 'legacy')?.maxAutonomousMergesPerDay,
-      ).toBe(10);
       expect(db.select().from(schema.pushDelivery).all()).toEqual([]);
     } finally {
       sqlite.close();

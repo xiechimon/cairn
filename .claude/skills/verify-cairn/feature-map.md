@@ -225,9 +225,9 @@ Reach:
 
 ### plans-and-review
 
-**Plans, approval and review** (shipped, centrality 1). A thread's plan document with approval, timed auto-approve that can be paused, document diffs, and review that can reject work.
+**Plans, approval and review** (shipped, centrality 1). A thread's plan document with approval, document diffs, and review that can reject work in the same session.
 
-States: A plan waiting for approval with an auto-approve countdown that can be paused, approved, rejected with a request for changes, or compared against an earlier version.
+States: A plan waiting for approval, approved, rejected with a request for changes, or compared against an earlier version.
 
 Reach:
 
@@ -240,9 +240,9 @@ Reach:
 - Test ids in its code: `diff-fold`, `diff-full`, `doc-body`, `doc-pane`
 - Verify recipes: [.claude/skills/verify-cairn/features/review-modal.md](features/review-modal.md), [.claude/skills/verify-cairn/features/review-reject.md](features/review-reject.md)
 - Research: [docs/research/m7-w5-ai-review-slice.md](../../../docs/research/m7-w5-ai-review-slice.md), [docs/research/892-gate-usage-measurement.md](../../../docs/research/892-gate-usage-measurement.md)
-- Frontend design: **gap**: the plan pane, auto-approve countdown and reject flow have no current design
+- Frontend design: **gap**: the plan pane and reject flow have no current design
 - Backend design: [docs/spec/08-m7-feature-closed-loop.md](../../../docs/spec/08-m7-feature-closed-loop.md)
-- Evidence: `apps/web/e2e/spec-flow.spec.ts`, `apps/server/test/plan-server-auto-confirm.test.ts`, `apps/server/test/review-reject.test.ts`
+- Evidence: `apps/web/e2e/spec-flow.spec.ts`, `apps/server/test/review-reject.test.ts`
 
 ### push-notifications
 

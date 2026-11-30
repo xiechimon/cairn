@@ -1,7 +1,6 @@
 import {
   buildRestartPrompt,
   CONTINUE_PROMPTS,
-  SESSION_BRIEF,
   SESSION_REWORK_BRIEF,
   transcriptPromptRowId,
 } from '@cairn/shared';
@@ -201,7 +200,6 @@ const ACCEPTANCE_NUDGE_FIXTURE =
   '[cairn acceptance check] Real acceptance is missing before this task can finish.';
 
 test('both historical and current session/rework brief rows and acceptance nudges are stamped synthetic', async () => {
-  expect(SESSION_BRIEF).toBe(CURRENT_SESSION_BRIEF_FIXTURE);
   expect(SESSION_REWORK_BRIEF).toBe(CURRENT_REWORK_BRIEF_FIXTURE);
 
   const s = bootServer();

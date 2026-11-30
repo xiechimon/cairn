@@ -13,7 +13,6 @@ import {
   RESTART_PROMPT_SHAPE,
   RETRY_LESSONS_SHAPE,
   REVIEW_REJECT_PROMPT_SHAPE,
-  SESSION_BRIEF,
   SESSION_REWORK_BRIEF,
   type TaskSource,
   type TranscriptUserOrigin,
@@ -38,8 +37,6 @@ const LEGACY_ACCEPTANCE_NUDGE_HEAD = '[cairn acceptance check]';
 function isGeneratedInstruction(text: string): boolean {
   return (
     EXACT_SYNTHETIC_TEXTS.has(text) ||
-    text === SESSION_BRIEF ||
-    text.startsWith(`${SESSION_BRIEF}\n\n`) ||
     LEGACY_SESSION_BRIEFS.some((legacy) => text === legacy || text.startsWith(`${legacy}\n\n`)) ||
     text.startsWith(SESSION_REWORK_BRIEF) ||
     LEGACY_SESSION_REWORK_BRIEFS.some((legacy) => text.startsWith(legacy)) ||

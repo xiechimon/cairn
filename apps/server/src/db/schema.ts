@@ -2,8 +2,6 @@ import type {
   ActiveRun,
   AntigravitySubscriptionModel,
   ArtifactAnchor,
-  AutonomyPauseMarker,
-  AutonomyPauseSource,
   BlockerHandoffRecord,
   BuildStop,
   ChiefMemoryTrace,
@@ -65,7 +63,6 @@ import type {
   SecretDelivery,
   ServerNotice,
   SkillInjectionRecord,
-  SplitPolicy,
   StepFailureCode,
   StepFailureDetail,
   StepKind,
@@ -121,32 +118,9 @@ export const team = sqliteTable('team', {
   createdAt: epochMs('createdAt').notNull(),
   plan: text('plan').notNull().default('free'),
   avatarStyle: text('avatarStyle'),
-  maxAutonomousMergesPerDay: integer('maxAutonomousMergesPerDay').notNull().default(10),
   defaultMachineId: text('defaultMachineId'),
   providerOrder: json<string[]>('providerOrder'),
 });
-
-export const autonomyPause = sqliteTable(
-  'autonomy_pause',
-  {
-    id: text('id').primaryKey(),
-    teamId: text('teamId')
-      .notNull()
-      .references(() => team.id),
-    source: text('source').$type<AutonomyPauseSource>().notNull(),
-    reason: text('reason').notNull(),
-    markers: json<AutonomyPauseMarker[]>('markers').notNull(),
-    publishError: text('publishError'),
-    openedAt: epochMs('openedAt').notNull(),
-    resolvedAt: epochMs('resolvedAt'),
-    resolvedBy: text('resolvedBy').$type<'markers' | 'owner'>(),
-    requestKey: text('requestKey'),
-  },
-  (t) => [
-    index('autonomy_pause_team_resolved_idx').on(t.teamId, t.resolvedAt),
-    uniqueIndex('autonomy_pause_team_request_key_idx').on(t.teamId, t.requestKey),
-  ],
-);
 
 export const project = sqliteTable('project', {
   id: text('id').primaryKey(),
@@ -155,7 +129,6 @@ export const project = sqliteTable('project', {
   teamId: text('teamId')
     .notNull()
     .references(() => team.id),
-  splitPolicy: text('splitPolicy').$type<SplitPolicy>().notNull().default('human'),
   evidenceStore: text('evidenceStore').$type<EvidenceStore>().notNull().default('attachments'),
   description: text('description'),
   instructions: text('instructions'),
@@ -644,7 +617,6 @@ export const plan = sqliteTable('plan', {
   version: integer('version').notNull().default(1),
   content: text('content').notNull().default(''),
   stepId: text('stepId'),
-  autoApprovePausedAt: epochMs('autoApprovePausedAt'),
   createdAt: epochMs('createdAt').notNull(),
 });
 

@@ -1640,7 +1640,6 @@ test.each([
           })
         : await req(H.s.app, 'POST', `/api/builds/${task.buildId}/steps`, {
             action: 'revision',
-            side: 'plan',
             feedback: words,
             clientMessageId: 'typed-1',
           });
@@ -2109,15 +2108,6 @@ test('a clean worker turn after an earlier typed-answer turn still records corre
   const written = workerRepeat(secondStep) as Written;
   expect(written.correction).toBeUndefined();
   expect(rows()).toMatchObject([{ ownerWords: 'CLEAN WORKER AFTER ANSWER: conclusion first.' }]);
-});
-
-test('the Coordinator is told how to handle a recurrence ladder next instruction', () => {
-  const section =
-    /<corrections>([\s\S]*?)<\/corrections>/.exec(COORDINATOR_SYSTEM_PROMPT)?.[1] ?? '';
-  expect(section).toContain('next');
-  expect(section).toContain('ask_user');
-  expect(section).toContain('create_todo');
-  expect(section).toContain('messageIds');
 });
 
 test('a Coordinator recurrence without a check pointer returns pointedRule and next', async () => {

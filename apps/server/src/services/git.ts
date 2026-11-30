@@ -294,7 +294,6 @@ export function toProjectRecord(
     name: row.name,
     group: row.group,
     teamId: row.teamId,
-    splitPolicy: row.splitPolicy,
     evidenceStore: row.evidenceStore,
     baseBranch: row.baseBranch,
     ...(row.icon !== null ? { icon: row.icon } : {}),
@@ -309,8 +308,6 @@ export function toProjectRecord(
     ...(row.githubRepo !== null ? { githubRepo: row.githubRepo } : {}),
     ...(row.localPath !== null && opts.includeLocalPath ? { localPath: row.localPath } : {}),
     ...projectMergeConfigSchema.parse({
-      planAutoApproveEnabled: (row.autonomy as { planAutoApproveEnabled?: unknown } | null)
-        ?.planAutoApproveEnabled,
       localChecks: (row.autonomy as { localChecks?: unknown } | null)?.localChecks,
     }),
     ...(row.repoKind === 'hosted' && row.repoName !== null && origin !== undefined

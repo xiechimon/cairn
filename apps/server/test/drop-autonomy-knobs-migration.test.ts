@@ -40,13 +40,26 @@ test('upgrade drops team.actionTier and strips the removed autonomy keys, keepin
     expect(sqlite.prepare("SELECT name FROM pragma_table_info('team')").all()).not.toContainEqual({
       name: 'actionTier',
     });
+    expect(sqlite.prepare("SELECT name FROM pragma_table_info('team')").all()).not.toContainEqual({
+      name: 'maxAutonomousMergesPerDay',
+    });
+    expect(
+      sqlite.prepare("SELECT name FROM pragma_table_info('project')").all(),
+    ).not.toContainEqual({
+      name: 'splitPolicy',
+    });
+    expect(
+      sqlite
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'autonomy_pause'")
+        .get(),
+    ).toBeUndefined();
     const rows = sqlite.prepare('SELECT id, autonomy FROM project ORDER BY id').all() as {
       id: string;
       autonomy: string | null;
     }[];
     expect(rows.map((row) => [row.id, row.autonomy && JSON.parse(row.autonomy)])).toEqual([
       ['plain', null],
-      ['tuned', { enabled: false, planAutoApproveEnabled: false }],
+      ['tuned', { enabled: false }],
     ]);
   } finally {
     sqlite.close();

@@ -105,11 +105,11 @@ The attention surfaces of the phase 1 graduation criteria: the needs-you tray, q
 
 ### B3 · Thread control and the merge decision
 
-What a user can do to a running thread and how the gate verdict shows: steer, queue, stop, stop-and-done, plan approval with auto-approve, review rejection, and the merge controls with the gate verdict. Research Amp, Claude Code and t3code; design the state machine and the panels.
+What a user can do to a running thread and how the gate verdict shows: steer, queue, stop, stop-and-done, plan approval, review rejection, and the merge controls with the gate verdict. Research Amp, Claude Code and t3code; design the state machine and the panels.
 
 | Feature | Centrality | Missing |
 |---|---|---|
-| [Plans, approval and review](#plans-and-review) | 1 | Frontend design: the plan pane, auto-approve countdown and reject flow have no current design |
+| [Plans, approval and review](#plans-and-review) | 1 | Frontend design: the plan pane and reject flow have no current design |
 | [Steer, queue and stop](#steer-queue-stop) | 1 | Research: no note on how Amp, Claude Code and Codex steer, queue and interrupt<br>Frontend design: the queued-message list, steer affordance and stop confirmation have no design<br>Backend design: no design for queue ordering, steer delivery to each harness and stop semantics |
 
 ### B4 · Execution isolation: orbs, the agent's computer, own-key sandboxes
@@ -279,10 +279,10 @@ Work for after phase 2 graduates: the native iOS app . Research and design only 
 
 ### plans-and-review
 
-**Plans, approval and review** (shipped). A thread's plan document with approval, timed auto-approve that can be paused, document diffs, and review that can reject work.
+**Plans, approval and review** (shipped). A thread's plan document with approval, document diffs, and review that can reject work in the same session.
 
 - Research: [docs/research/m7-w5-ai-review-slice.md](research/m7-w5-ai-review-slice.md), [docs/research/892-gate-usage-measurement.md](research/892-gate-usage-measurement.md)
-- Frontend design: **gap**: the plan pane, auto-approve countdown and reject flow have no current design
+- Frontend design: **gap**: the plan pane and reject flow have no current design
 - Backend design: [docs/spec/08-m7-feature-closed-loop.md](spec/08-m7-feature-closed-loop.md)
 
 ### push-notifications

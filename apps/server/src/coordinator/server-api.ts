@@ -48,7 +48,6 @@ import {
   storeTranscriptRow,
 } from '../services/machines.js';
 import { publishStepRow } from '../services/quota-wait.js';
-import { discardShield } from '../services/terminal-claims.js';
 import { InputAuthorityError } from './runtime/input-channel.js';
 import type { MachineApi } from './runtime/machine-api.js';
 import { parseWatermark } from './watermark.js';
@@ -204,7 +203,6 @@ export function createCoordinatorServerApi(deps: MachineDeps): MachineApi {
   const applyResetLive = (stepId: string) => {
     const owned = deps.db.select().from(step).where(eq(step.id, stepId)).get();
     if (owned === undefined || owned.status !== 'claimed') return;
-    discardShield(deps.db, stepId);
     deps.convHub?.publishActivity(owned.buildId, {
       phase: 'thinking',
       stepId,

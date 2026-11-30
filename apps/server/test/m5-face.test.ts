@@ -304,7 +304,6 @@ describe('conversation stream (02 section 1.2 conversation stream, M5 live strea
       const revRes = await call(s.app, 'POST', `/api/builds/${buildId}/steps`, {
         body: {
           action: 'revision',
-          side: 'plan',
           feedback: '标题去掉项目名后缀',
           clientMessageId: '3f9a0c2e-0000-4000-8000-000000000001',
         },
@@ -316,7 +315,7 @@ describe('conversation stream (02 section 1.2 conversation stream, M5 live strea
       const parsed = conversationStreamEventSchema.parse(ev);
       expect(parsed.type === 'message' && parsed.message.content).toBe('标题去掉项目名后缀');
       const stepEv = await stream.next(
-        (e) => e.type === 'step' && (e.step as { kind: string }).kind === 'plan',
+        (e) => e.type === 'step' && (e.step as { kind: string }).kind === 'session',
       );
       expect(conversationStreamEventSchema.parse(stepEv)).toBeTruthy();
     } finally {

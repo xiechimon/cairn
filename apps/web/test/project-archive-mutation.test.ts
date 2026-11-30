@@ -28,7 +28,6 @@ function project(id: string, archivedAt: number | null): ProjectRecord {
     id,
     name: `Project ${id}`,
     teamId: 'team-1',
-    splitPolicy: 'human',
     evidenceStore: 'attachments',
     archivedAt,
   };

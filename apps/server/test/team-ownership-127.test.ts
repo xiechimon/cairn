@@ -263,16 +263,12 @@ describe('#127 build routes: a foreign build is 404 and untouched', () => {
       [`/api/builds/${BUILD_B}/retry-now`, {}],
       [`/api/builds/${BUILD_B}/steps`, {}],
       [`/api/builds/${BUILD_B}/tasks/task-1/stop`, {}],
-      [`/api/builds/${BUILD_B}/plans/${PLAN_B}/pause-auto-approve`, {}],
     ];
     for (const [path, body] of writes) {
       const res = await req(s.app, 'POST', path, body);
       expect(res.status, path).toBe(404);
       expect(await errorOf(res), path).toBe(`build ${BUILD_B}`);
     }
-    expect(
-      s.db.select().from(planTable).where(eq(planTable.id, PLAN_B)).get()?.autoApprovePausedAt,
-    ).toBeNull();
     expect(s.db.select().from(todoTable).where(eq(todoTable.id, TODO_B)).get()?.phase).toBe('todo');
   });
 });

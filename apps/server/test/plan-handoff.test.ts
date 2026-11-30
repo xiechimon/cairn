@@ -215,37 +215,6 @@ describe('the plan-gate deliverable check (#113 candidate 1: the plan is the fil
       w.s.dispose();
     }
   });
-
-  test('a reject-and-replan round that produced no new plan.md -> straight to confirm (the automatic backfill does not stack another instruction step)', async () => {
-    const w = await setupWorld();
-    try {
-      const buildId = w.startBuild(true);
-      const planStep = await w.claim();
-      await w.uploadPlan(planStep.step.id, withVerification('# v1'));
-      await w.done(planStep.step.id, { status: 'success', sessionId: 'pi-1' });
-      expect(w.todoRow().phase).toBe('confirm');
-      const rev = await call(w.s.app, 'POST', `/api/builds/${buildId}/steps`, {
-        body: {
-          action: 'revision',
-          side: 'plan',
-          feedback: '标题去掉项目名后缀',
-          clientMessageId: '3f9a0c2e-0000-4000-8000-000000000002',
-        },
-      });
-      expect(rev.status).toBe(202);
-      expect(w.todoRow().phase).toBe('planning');
-      const replan = await w.claim();
-      expect(replan.step.kind).toBe('plan');
-      expect(w.stepsOf(buildId).find((st) => st.id === replan.step.id)?.promptOrigin).toEqual({
-        kind: 'replan',
-      });
-      await w.done(replan.step.id, { status: 'success', sessionId: 'pi-1' });
-      expect(w.todoRow().phase).toBe('confirm');
-      expect(w.stepsOf(buildId).filter((st) => st.kind === 'plan')).toHaveLength(2);
-    } finally {
-      w.s.dispose();
-    }
-  });
 });
 
 describe('the build step spec fallback (#113 candidate 2: deliverable still missing -> forced new session)', () => {
@@ -450,34 +419,6 @@ describe('#1026/#1027 the plan upload receiving end: input validation + step-and
       await w.uploadPlan(planStep.step.id, withVerification('# 方案 v2（改稿）'));
       const plans = w.plansOf(buildId);
       expect(plans.map((p) => p.version)).toEqual([1, 2]);
-      expect(w.buildRowOf(buildId).planDocId).toBe(plans[1]!.id);
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('the same text re-planned in another step -> a new version still lands (idempotency key = step + content; the reject-round v2 semantics do not regress)', async () => {
-    const w = await setupWorld();
-    try {
-      const buildId = w.startBuild(true);
-      const planStep = await w.claim();
-      await w.uploadPlan(planStep.step.id, withVerification('# 方案 v1'));
-      await w.done(planStep.step.id, { status: 'success', sessionId: 'pi-1' });
-      const rev = await call(w.s.app, 'POST', `/api/builds/${buildId}/steps`, {
-        body: {
-          action: 'revision',
-          side: 'plan',
-          feedback: '再看看',
-          clientMessageId: '3f9a0c2e-0000-4000-8000-0000000000aa',
-        },
-      });
-      expect(rev.status).toBe(202);
-      const replan = await w.claim();
-      expect(replan.step.id).not.toBe(planStep.step.id);
-      await w.uploadPlan(replan.step.id, withVerification('# 方案 v1'));
-      const plans = w.plansOf(buildId);
-      expect(plans.map((p) => p.version)).toEqual([1, 2]);
-      expect(plans[1]!.content).toBe(withVerification('# 方案 v1'));
       expect(w.buildRowOf(buildId).planDocId).toBe(plans[1]!.id);
     } finally {
       w.s.dispose();

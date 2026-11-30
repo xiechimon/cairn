@@ -79,7 +79,7 @@ export async function enqueueLocalMerge(
       JSON.stringify(projectMergeConfigOf(currentProject).localChecks) !== JSON.stringify(required)
     )
       throw conflict('Local merge target changed while preparing the command');
-    claimAutonomousMerge(deps.db, buildId, true);
+    claimAutonomousMerge(deps.db, buildId);
     enqueueStep(
       deps,
       buildId,

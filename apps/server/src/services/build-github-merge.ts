@@ -236,7 +236,7 @@ export async function mergeThroughGithub(
       lastPushedCheckpoint(deps, row.id, { mergeSteps: true }) !== checkpoint
     )
       throw new HttpError(409, 'The delivery or merge target changed while preparing the merge');
-    claimAutonomousMerge(deps.db, row.id, true);
+    claimAutonomousMerge(deps.db, row.id);
     const result = await githubMergePull(fetchImpl, token, repoRef.owner, repoRef.repo, prNumber, {
       sha: checkpoint,
       commitTitle: titleClosesAnIssue(pull.title) ? `Merge pull request #${prNumber}` : titled,

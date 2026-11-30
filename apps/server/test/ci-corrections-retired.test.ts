@@ -54,7 +54,6 @@ function greenChecks(calls: Call[]): FetchLike {
       });
     }
     if (url.includes('/pulls?')) return response(200, '"list"', []);
-    if (url.includes('/issues?state=open&labels=autonomy-paused')) return response(200, '"m"', []);
     if (/\/rules\/branches\//.test(url)) return response(200, '"rules"', []);
     if (/\/branches\/[^/?]+$/.test(url)) return response(200, '"branch"', { name: 'main' });
     return response(200, '"checks"', {
@@ -187,7 +186,7 @@ describe('a ci-fix leg that turns green records the lesson event and opens no is
     const issueCalls = w.calls.filter((call) => {
       const url = new URL(call.url);
       if (!/\/issues/.test(url.pathname)) return false;
-      return !call.url.includes('labels=autonomy-paused');
+      return true;
     });
     expect(issueCalls).toEqual([]);
     w.s.dispose();

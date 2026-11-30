@@ -262,7 +262,6 @@ test.each(['confirm', 'review'] as const)(
     });
     await applyBuildStepAction(s.svc, 'build', {
       action: 'revision',
-      side: 'plan',
       feedback: 'Persist revision feedback',
       clientMessageId: 'revision-key',
     });

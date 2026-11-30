@@ -22,7 +22,6 @@ import type { AppContext } from '../src/context.js';
 import { type Db, openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';
 import {
   apiKey,
-  autonomyPause,
   build as buildTable,
   machine as machineTable,
   project as projectTable,
@@ -41,7 +40,6 @@ import { type BuildDeps, completeStep, enqueueStep } from '../src/services/build
 import { createClaudeSubscription } from '../src/services/claude-subscriptions.js';
 import { createDevinSubscription } from '../src/services/devin-subscriptions.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/services/events.js';
-import { teamAutonomyPaused } from '../src/services/github-autonomy-brake.js';
 import type { MachineDeps } from '../src/services/machine-deps.js';
 import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
 import { finishStep } from '../src/services/machines.js';
@@ -861,31 +859,10 @@ export function startLegacyBuild(
     withPlan: boolean;
     prompt?: string;
     triggerSource?: 'user' | 'schedule';
-    planAutoApproveEnabled?: boolean;
   },
 ): string {
   const todoRow = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
   if (todoRow === undefined) throw new Error(`startLegacyBuild: todo ${todoId} missing`);
-  if (opts.withPlan) {
-    const row = s.db
-      .select()
-      .from(projectTable)
-      .where(eq(projectTable.id, todoRow.projectId))
-      .get();
-    if (row === undefined)
-      throw new Error(`startLegacyBuild: project ${todoRow.projectId} missing`);
-    s.db
-      .update(projectTable)
-      .set({
-        autonomy: {
-          ...row.autonomy,
-          planAutoApproveEnabled:
-            opts.planAutoApproveEnabled ?? row.autonomy?.planAutoApproveEnabled ?? false,
-        },
-      })
-      .where(eq(projectTable.id, row.id))
-      .run();
-  }
   const id = newUuidv7();
   const createdAt = Date.now();
   s.db
@@ -925,24 +902,6 @@ export function machineIdByName(s: TestServer, name: string): string {
 
 export function withVerification(plan: string): string {
   return `Kind: fix\n${plan}\n\n## Verification\n- \`pnpm test\` 通过\n`;
-}
-
-export function pauseTeamForTest(db: Db, teamId: string): void {
-  db.insert(autonomyPause)
-    .values({
-      id: newRecordId(),
-      teamId,
-      source: 'settings',
-      reason: 'Paused in a test.',
-      markers: [],
-      publishError: 'test pause publishes no marker',
-      openedAt: Date.now(),
-    })
-    .run();
-}
-
-export function teamPausedForTest(db: Db, teamId: string): boolean {
-  return teamAutonomyPaused(db, teamId);
 }
 
 export async function enrollConnectorRunner(

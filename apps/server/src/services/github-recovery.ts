@@ -6,11 +6,11 @@ import { and, desc, eq } from 'drizzle-orm';
 import { autonomousMergeAdmission, build, project, todo } from '../db/schema.js';
 import { runGit } from '../lib/git.js';
 import { type FetchLike, githubPull, isFullSha } from '../lib/github.js';
+import { githubRepoRequest } from '../lib/github-rest.js';
 import type { AutonomousToken } from '../lib/github-token.js';
 import type { BuildDeps } from './builds.js';
 import { githubRepoOfProject } from './git.js';
 import { autonomousToken, softwareCommitIdentity } from './github-autonomous-token.js';
-import { brakeRequest, pauseTeamAutonomy } from './github-autonomy-brake.js';
 
 export async function prepareRecoveryBranch(input: {
   url: string;
@@ -71,7 +71,7 @@ export async function recentRecoveryTarget(
   let sha = main;
   let found = false;
   for (let i = 0; i < 1000; i++) {
-    const response = await brakeRequest(
+    const response = await githubRepoRequest(
       fetchImpl,
       token,
       repo,
@@ -92,7 +92,7 @@ export async function recentRecoveryTarget(
       .sort((a, b) => b.id - a.id)[0];
     if (latest?.status === 'completed' && latest.conclusion === 'success') return found;
     if (sha === target) found = true;
-    const commit = await brakeRequest(fetchImpl, token, repo, `git/commits/${sha}`);
+    const commit = await githubRepoRequest(fetchImpl, token, repo, `git/commits/${sha}`);
     if (!commit.ok) return false;
     const parents = ((await commit.json()) as { parents: { sha: string }[] }).parents;
     const parent = parents[0]?.sha;
@@ -128,12 +128,12 @@ export async function recoverRedAutonomousMain(
       target,
     );
     if (token === null) continue;
-    const mainResponse = await brakeRequest(fetchImpl, token, repo, 'branches/main');
+    const mainResponse = await githubRepoRequest(fetchImpl, token, repo, 'branches/main');
     if (!mainResponse.ok) continue;
     const mainBody = (await mainResponse.json()) as { commit: { sha: string } };
     const main = mainBody.commit.sha;
     if (!isFullSha(main)) continue;
-    const checksResponse = await brakeRequest(
+    const checksResponse = await githubRepoRequest(
       fetchImpl,
       token,
       repo,
@@ -153,21 +153,21 @@ export async function recoverRedAutonomousMain(
       .filter((check) => check.name === 'check' && check.app?.slug === 'github-actions')
       .sort((a, b) => b.id - a.id)[0];
     if (latest?.status !== 'completed' || latest.conclusion !== 'failure') continue;
-    await pauseTeamAutonomy({ ...deps, githubFetch: fetchImpl }, row.admission.teamId, {
-      source: 'main-red',
-      reason: `Main check failed at ${main} in ${repo}.`,
-      requestKey: `main-red:${repo}:${main}`,
-    }).catch(() => undefined);
     const pull = await githubPull(fetchImpl, token, target.owner, target.repo, row.build.prNumber);
     const reverted = pull?.pull?.mergeCommitSha;
     if (!reverted || !isFullSha(reverted)) continue;
-    const compare = await brakeRequest(fetchImpl, token, repo, `compare/${reverted}...${main}`);
+    const compare = await githubRepoRequest(
+      fetchImpl,
+      token,
+      repo,
+      `compare/${reverted}...${main}`,
+    );
     if (!compare.ok) continue;
     const comparison = (await compare.json()) as { status: string };
     if (comparison.status !== 'ahead' && comparison.status !== 'identical') continue;
     if (!(await recentRecoveryTarget(fetchImpl, token, repo, main, reverted))) continue;
     const branch = `cairn-recovery/${reverted.slice(0, 8)}`;
-    const existing = await brakeRequest(
+    const existing = await githubRepoRequest(
       fetchImpl,
       token,
       repo,
@@ -179,7 +179,7 @@ export async function recoverRedAutonomousMain(
     if (pulls.length > 0) {
       for (const pull of pulls as { number: number; state: string }[]) {
         if (pull.state !== 'open') continue;
-        const labelled = await brakeRequest(
+        const labelled = await githubRepoRequest(
           fetchImpl,
           token,
           repo,
@@ -190,15 +190,15 @@ export async function recoverRedAutonomousMain(
       }
       continue;
     }
-    const label = await brakeRequest(fetchImpl, token, repo, 'labels/cairn-recovery');
+    const label = await githubRepoRequest(fetchImpl, token, repo, 'labels/cairn-recovery');
     if (label.status === 404) {
-      const created = await brakeRequest(fetchImpl, token, repo, 'labels', {
+      const created = await githubRepoRequest(fetchImpl, token, repo, 'labels', {
         name: 'cairn-recovery',
         color: 'b60205',
       });
       if (!created.ok && created.status !== 422) throw new Error('Recovery label creation failed');
     } else if (!label.ok) continue;
-    const ref = await brakeRequest(fetchImpl, token, repo, `git/ref/heads/${branch}`);
+    const ref = await githubRepoRequest(fetchImpl, token, repo, `git/ref/heads/${branch}`);
     if (ref.status === 404)
       await prepareRecoveryBranch({
         url: `https://github.com/${repo}.git`,
@@ -208,7 +208,7 @@ export async function recoverRedAutonomousMain(
         identity: softwareCommitIdentity(deps) ?? localCommitIdentity('Cairn'),
       });
     else if (!ref.ok) continue;
-    const opened = await brakeRequest(fetchImpl, token, repo, 'pulls', {
+    const opened = await githubRepoRequest(fetchImpl, token, repo, 'pulls', {
       title: `Revert autonomous merge ${reverted.slice(0, 8)}`,
       head: branch,
       base: 'main',
@@ -216,7 +216,7 @@ export async function recoverRedAutonomousMain(
     });
     if (!opened.ok) throw new Error('Recovery PR creation failed');
     const recovery = (await opened.json()) as { number: number };
-    const labelled = await brakeRequest(
+    const labelled = await githubRepoRequest(
       fetchImpl,
       token,
       repo,

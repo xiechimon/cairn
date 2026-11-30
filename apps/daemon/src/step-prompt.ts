@@ -10,7 +10,6 @@ import {
   appendWorkBranchNote,
   buildPlanFirstRoundInstruction,
   buildTaskPromptText,
-  CODEBASE_MAINTAINER_GUIDANCE,
   CONTINUE_PROMPTS,
   composeTaskPromptWithInstruction,
   conversationBranch,
@@ -29,15 +28,6 @@ import {
   type LoadedPolicy,
   loadExperimentPolicy,
 } from '@cairn/shared/experiment-policy';
-
-export function isCodingTaskStep(claimed: Pick<ClaimedStep, 'step' | 'todo'>): boolean {
-  if (claimed.todo === undefined) return false;
-  const { kind } = claimed.step;
-  return (
-    (kind === 'plan' || isBuildStepKind(kind)) &&
-    (claimed.todo.output == null || claimed.todo.output === 'code')
-  );
-}
 
 export function buildTaskPrompt(claimed: ClaimedStep): string {
   const todo = claimed.todo;
@@ -175,14 +165,10 @@ export function composeWorkerSystemPrompt(
   opts?: {
     taskMeta?: { currentTitle: string; meta?: TaskMetaForm };
     attachments?: boolean;
-    codingTask?: boolean;
     project?: { name: string; instructions?: string | undefined };
   },
 ): string | undefined {
   const parts: string[] = [];
-  if (opts?.codingTask) {
-    parts.push(CODEBASE_MAINTAINER_GUIDANCE);
-  }
   if (opts?.attachments) {
     parts.push(
       'Attach files with `attach_file {path, caption?}` when the user should see them: a screenshot of the running app, a request/response, a DB row, a run output, or a produced file. Attachment tokens are appended to your assistant output automatically. For any produced deliverable file (HTML, PDF, image, report, data), open and check the artifact itself before reporting it, and attach deliverable files with `attach_file`. When you make a web page or UI mockup for the user to look at, attach it as one self-contained `.html` file (inline CSS and scripts; internet fonts and images are fine) and put `data-od-id="<stable-name>"` on its meaningful elements so the user can comment on them; for a slide deck write `<html data-slides>` with one `<section class="slide">` per slide designed at 1920×1080, and Cairn shows it one slide at a time with paging and full-screen present; Cairn serves and versions that file, so never hand out a dev-server URL instead. When you make a page that compares design proposals for the user to pick from, follow this unless the user asks otherwise: label every question with a visible id even when there is only one (Q1, Q2) and each proposal under it (Q1-A, Q1-B), show the proposals side by side (stacked on a narrow screen), and mark the one you recommend with ★ and a one-line reason. Controls inside a mockup may work as they would in the product; outside the mockups add no control for picking a proposal, because the page cannot save that choice: the user replies with the id or comments on an element.',

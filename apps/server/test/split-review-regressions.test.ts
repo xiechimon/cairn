@@ -1,8 +1,5 @@
-import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { team } from '../src/db/schema.js';
 import { homeMachineRejectReason } from '../src/services/dispatch-eligibility.js';
-import { bootServer, req, teamPausedForTest } from './helpers.js';
 
 const selectedModel = { provider: 'claude-code', modelId: 'selected' };
 
@@ -17,28 +14,6 @@ test.each([
     claudeCodeReport: report,
   };
   expect(homeMachineRejectReason(home, selectedModel)).not.toBeNull();
-});
-
-test('pause-only PATCH preserves every unrelated team field', async () => {
-  const s = bootServer();
-  try {
-    const fields = {
-      plan: 'enterprise',
-      avatarStyle: 'beam',
-      defaultMachineId: 'machine-spare',
-    };
-    s.db.update(team).set(fields).where(eq(team.id, s.team.id)).run();
-    const before = s.db.select().from(team).where(eq(team.id, s.team.id)).get()!;
-    expect(
-      (await req(s.app, 'PATCH', `/api/teams/${s.team.id}`, { autonomyPaused: true })).status,
-    ).toBe(200);
-    expect(s.db.select().from(team).where(eq(team.id, s.team.id)).get()).toEqual({
-      ...before,
-    });
-    expect(teamPausedForTest(s.db, s.team.id)).toBe(true);
-  } finally {
-    s.dispose();
-  }
 });
 
 test('home gate follows the model catalog liveness decision', () => {

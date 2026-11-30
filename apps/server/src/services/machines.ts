@@ -34,7 +34,6 @@ import {
   RUNNER_ALREADY_SERVING_REFUSAL,
   transcriptPromptRowId,
   WORKER_ASK_USER_TOOL,
-  WORKER_CLOSE_AS_DUPLICATE_TOOL,
   WORKER_REMOTE_TOOLS,
   WORKER_REMOTE_TOOLS_GITHUB,
   WORKER_THREAD_REPORT_TOOL,
@@ -1258,7 +1257,6 @@ const LEGACY_HOST_TOOL_NAMES: readonly string[] = [
   ...CORE_COORDINATOR_TOOLS,
   WORKER_ASK_USER_TOOL.name,
   WORKER_THREAD_REPORT_TOOL.name,
-  WORKER_CLOSE_AS_DUPLICATE_TOOL.name,
   ...WORKER_REMOTE_TOOLS.map((t) => t.name),
   ...WORKER_REMOTE_TOOLS_GITHUB.map((t) => t.name),
 ];
@@ -1336,7 +1334,7 @@ export function reportTool(
     content: { kind: 'toolcall', call },
     createdAt: call.endedAt ?? nowMs(),
   };
-  emitTurnRow(deps, row, messageRow, { flushChiefShield: true });
+  emitTurnRow(deps, row, messageRow);
 }
 
 export function reportBackgroundTask(
@@ -1359,7 +1357,7 @@ export function reportBackgroundTask(
     },
     createdAt: task.startedAt,
   };
-  emitTurnRow(deps, row, messageRow, { flushChiefShield: true });
+  emitTurnRow(deps, row, messageRow);
 }
 
 export function reportTranscriptDelta(
@@ -1407,7 +1405,6 @@ export function storeTranscriptRow(
     },
     {
       origin,
-      flushChiefShield: true,
       fileSource: turnFileSource(deps.db, owned, row.role, proof),
     },
   );

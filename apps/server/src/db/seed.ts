@@ -1,5 +1,5 @@
 import { userInfo } from 'node:os';
-import type { AutonomyPauseEntry, TeamRecord, UserRecord } from '@cairn/shared';
+import type { TeamRecord, UserRecord } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { Db } from './client.js';
@@ -78,7 +78,6 @@ const teamRecordColumns = {
   createdAt: team.createdAt,
   plan: team.plan,
   avatarStyle: team.avatarStyle,
-  maxAutonomousMergesPerDay: team.maxAutonomousMergesPerDay,
   defaultMachineId: team.defaultMachineId,
 };
 
@@ -99,7 +98,6 @@ export function toUserRecord(row: {
 
 export function toTeamRecord(
   row: Pick<typeof team.$inferSelect, keyof typeof teamRecordColumns>,
-  pauses?: AutonomyPauseEntry[],
 ): TeamRecord {
   return {
     id: row.id,
@@ -107,8 +105,6 @@ export function toTeamRecord(
     createdAt: row.createdAt,
     plan: row.plan,
     avatarStyle: row.avatarStyle,
-    ...(pauses === undefined ? {} : { autonomyPaused: pauses.length > 0, autonomyPauses: pauses }),
-    maxAutonomousMergesPerDay: row.maxAutonomousMergesPerDay,
     defaultMachineId: row.defaultMachineId,
   };
 }

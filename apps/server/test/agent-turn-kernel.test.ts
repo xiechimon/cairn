@@ -122,12 +122,12 @@ describe('agent-turn-kernel', () => {
 
     const deps = depsOf(s);
     emitTurnTextDelta(deps, coordStep, 'hello ');
-    emitTurnRow(
-      deps,
-      coordStep,
-      { id: 'cm-1', role: 'assistant', content: 'coord reply', createdAt: 10 },
-      { flushChiefShield: true },
-    );
+    emitTurnRow(deps, coordStep, {
+      id: 'cm-1',
+      role: 'assistant',
+      content: 'coord reply',
+      createdAt: 10,
+    });
 
     emitTurnTextDelta(deps, taskStep, 'working ');
     emitTurnRow(deps, taskStep, {

@@ -149,10 +149,6 @@ class CheckRunsMock {
       this.otherRequests.push(url);
       return Promise.resolve(res(200, '"list"', []));
     }
-    if (url.includes('/issues?state=open&labels=autonomy-paused')) {
-      this.otherRequests.push(url);
-      return Promise.resolve(res(200, '"marker"', []));
-    }
     if (/\/rules\/branches\//.test(url)) {
       this.otherRequests.push(url);
       return Promise.resolve(res(200, '"r"', []));

@@ -210,7 +210,6 @@ describe('archive is independent of task phase', () => {
       expect(restored).toMatchObject({ phase: 'confirm', archivedAt: null });
       const revision = await req(s.app, 'POST', '/api/builds/build-archive/steps', {
         action: 'revision',
-        side: 'plan',
         feedback: 'Continue with the retained work',
         clientMessageId: 'archive-revision',
       });
@@ -220,7 +219,7 @@ describe('archive is independent of task phase', () => {
           .select()
           .from(step)
           .all()
-          .some((row) => row.kind === 'plan' && row.status === 'pending'),
+          .some((row) => row.kind === 'session' && row.status === 'pending'),
       ).toBe(true);
     },
   );

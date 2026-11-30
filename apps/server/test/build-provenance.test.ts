@@ -99,7 +99,6 @@ describe('#1513 build provenance and human feedback', () => {
               }
             : {
                 action: 'revision',
-                side: 'plan',
                 feedback: 'keep the exact feedback',
                 clientMessageId: 'feedback-1513',
               },
@@ -112,7 +111,7 @@ describe('#1513 build provenance and human feedback', () => {
           {
             buildId: w.buildId,
             kind: phase === 'failed' ? 'restart' : 'revision',
-            side: phase === 'confirm' ? 'plan' : 'build',
+            side: 'build',
             feedback: 'keep the exact feedback',
             actor: 'reviewer',
             stepId: w.stepId,
@@ -131,7 +130,6 @@ describe('#1513 build provenance and human feedback', () => {
       await expect(
         applyBuildStepAction(w.s.svc, w.buildId, {
           action: 'revision',
-          side: 'plan',
           feedback: 'bad phase',
           clientMessageId: 'bad',
         }),

@@ -2,11 +2,9 @@ import type { ClaimedStep } from '@cairn/shared';
 import {
   BUILD_FAILURE_ROW_KIND,
   buildRestartPrompt,
-  buildReviewRejectPrompt,
   buildReworkNewBranchNote,
   buildReworkReuseNote,
   conversationBranch,
-  SESSION_BRIEF,
   systemRowOf,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
@@ -16,16 +14,14 @@ import {
   build as buildTable,
   machine as machineTable,
   message as messageTable,
-  plan as planTable,
   project as projectTable,
   step as stepTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
-import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
+import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { applyBuildStepAction, type BuildDeps, completeStep } from '../src/services/builds.js';
 import { claimStep } from '../src/services/machines.js';
-import { setTodoPhase } from '../src/services/todos.js';
 import { bootServer, seedSessionRoute, type TestServer } from './helpers.js';
 
 const PR_URL = 'https://github.com/demo-owner/demo-repo/pull/888';
@@ -211,7 +207,7 @@ describe('#931 a failed restart reworks on the original branch: the reuse decisi
     expect(buildRow.errorMessage).toBeNull();
     expect(buildRow.prevPhase).toBe('failed');
 
-    const fresh = stepsOf(w, w.buildId).filter((st) => st.kind === 'plan');
+    const fresh = stepsOf(w, w.buildId).filter((st) => st.promptOrigin?.kind === 'restart');
     expect(fresh).toHaveLength(1);
     expect(fresh[0]!.prompt).toBe(buildRestartPrompt('我要的是svg样式的'));
     expect(fresh[0]!.promptOrigin).toEqual({ kind: 'restart' });
@@ -300,7 +296,7 @@ describe('#931 a failed restart reworks on the original branch: the reuse decisi
       ),
     ).toBe(true);
     const steps = stepsOf(w, newId);
-    expect(steps[0]!.prompt).toBe(`${SESSION_BRIEF}\n\n${buildRestartPrompt('合并后再补一步')}`);
+    expect(steps[0]!.prompt).toBe(buildRestartPrompt('合并后再补一步'));
     expect(steps[0]!.freshSession).toBe(false);
   });
 
@@ -362,7 +358,7 @@ describe('#931 a failed restart reworks on the original branch: the reuse decisi
     expect(buildsOf(w)).toHaveLength(1);
     expect(todoRowOf(w).latestBuildId).toBe(w.buildId);
     expect(todoRowOf(w).phase).toBe('queued');
-    const fresh = stepsOf(w, w.buildId).filter((st) => st.kind === 'plan');
+    const fresh = stepsOf(w, w.buildId).filter((st) => st.promptOrigin?.kind === 'restart');
     expect(fresh).toHaveLength(1);
     expect(fresh[0]!.freshSession).toBe(true);
   });
@@ -378,7 +374,7 @@ describe('#931 a failed restart reworks on the original branch: the reuse decisi
       true,
     );
     const steps = stepsOf(w, newId);
-    expect(steps[0]!.prompt).toBe(`${SESSION_BRIEF}\n\n${buildRestartPrompt('普通重启')}`);
+    expect(steps[0]!.prompt).toBe(buildRestartPrompt('普通重启'));
     expect(steps[0]!.promptOrigin).toEqual({ kind: 'first-task' });
     expect(steps[0]!.freshSession).toBe(false);
   });
@@ -400,7 +396,7 @@ describe('#931 a failed restart reworks on the original branch: the reuse decisi
     expect(newId).not.toBe(w.buildId);
     const steps = stepsOf(w, newId);
     expect(steps[0]!.kind).toBe('session');
-    expect(steps[0]!.prompt?.startsWith(SESSION_BRIEF)).toBe(true);
+    expect(steps[0]!.prompt).toBe(buildRestartPrompt('会话重启'));
     expect(buildsOf(w).find((b) => b.id === newId)!.withPlan).toBe(false);
   });
 
@@ -427,7 +423,7 @@ describe('#931 a failed restart reworks on the original branch: the reuse decisi
     await restart(w, '回最新那版改');
     expect(buildsOf(w)).toHaveLength(2);
     expect(todoRowOf(w).latestBuildId).toBe(w.buildId);
-    expect(stepsOf(w, w.buildId).some((st) => st.kind === 'plan')).toBe(true);
+    expect(stepsOf(w, w.buildId).some((st) => st.kind === 'build')).toBe(true);
     expect(stepsOf(w, older)).toHaveLength(0);
   });
 
@@ -440,32 +436,14 @@ describe('#931 a failed restart reworks on the original branch: the reuse decisi
     expect(
       rows.some((m) => m.role === 'system' && String(m.content).includes(`PR #${PR_NUMBER}`)),
     ).toBe(true);
-    const fresh = stepsOf(w, w.buildId).filter((st) => st.kind === 'plan');
+    const fresh = stepsOf(w, w.buildId).filter((st) => st.promptOrigin?.kind === 'restart');
     expect(fresh[0]!.prompt).toBeNull();
     expect(fresh[0]!.freshSession).toBe(true);
   });
 
-  test('failure mode 9: a legacy review revision on a reuse round keeps the build and conversation', async () => {
+  test('failure mode 9: a legacy review revision continues the same build and conversation', async () => {
     const w = makeWorld();
     await restart(w, '先改方案');
-    const planId = newRecordId();
-    w.s.db
-      .insert(planTable)
-      .values({
-        id: planId,
-        buildId: w.buildId,
-        version: 1,
-        content: '# v1',
-        autoApprovePausedAt: nowMs(),
-        createdAt: nowMs(),
-      })
-      .run();
-    w.s.db.update(buildTable).set({ planDocId: planId }).where(eq(buildTable.id, w.buildId)).run();
-    const planStep = stepsOf(w, w.buildId).find((st) => st.kind === 'plan')!;
-    setTodoPhase(w.deps, w.todoId, 'planning');
-    completeStep(w.deps, planStep.id);
-    expect(todoRowOf(w).phase).toBe('confirm');
-    await applyBuildStepAction(w.deps, w.buildId, { action: 'confirm' });
     const buildStep = stepsOf(w, w.buildId).find((st) => st.kind === 'build')!;
     completeStep(w.deps, buildStep.id, { hasChanges: true });
     expect(todoRowOf(w).phase).toBe('done');
@@ -473,15 +451,14 @@ describe('#931 a failed restart reworks on the original branch: the reuse decisi
 
     await applyBuildStepAction(w.deps, w.buildId, {
       action: 'revision',
-      side: 'plan',
       feedback: '图标再小一点',
       clientMessageId: 'cm-931-rev',
     });
     expect(buildsOf(w)).toHaveLength(1);
-    const replan = stepsOf(w, w.buildId)
-      .filter((st) => st.kind === 'plan')
+    const rework = stepsOf(w, w.buildId)
+      .filter((st) => st.kind === 'session')
       .at(-1)!;
-    expect(replan.prompt).toBe(buildReviewRejectPrompt('图标再小一点'));
+    expect(rework.prompt).toContain('图标再小一点');
     expect(
       messagesOf(w, w.buildId).some((m) => m.role === 'user' && m.content === '图标再小一点'),
     ).toBe(true);

@@ -1,5 +1,5 @@
 import type { StepActionOrigin } from '@cairn/shared';
-import { buildReplanPrompt, buildReviewRejectPrompt, SESSION_REWORK_BRIEF } from '@cairn/shared';
+import { SESSION_REWORK_BRIEF } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build } from '../db/schema.js';
 import { HttpError, taskArchived } from '../lib/errors.js';
@@ -11,12 +11,10 @@ import {
   applyBuildConfirm,
   assertParkedBuildIdle,
   type BuildDeps,
-  buildRunsSession,
   enqueueStep,
   NotFoundError,
 } from './builds.js';
 import { claimClientMessage, findClientMessage } from './client-message.js';
-import { planAutoConfirmation } from './plan-auto-confirm.js';
 import { externalClientMessageId } from './queued-send.js';
 import { holdSecondRejectionRework } from './research-stuck.js';
 import { assertAutomaticRetryAllowed, assertPermanentRefusalCleared } from './retry-parking.js';
@@ -29,7 +27,7 @@ export async function applyBuildStepAction(
   buildId: string,
   body:
     | { action: 'confirm' }
-    | { action: 'revision'; side: 'plan'; feedback: string; clientMessageId: string }
+    | { action: 'revision'; feedback: string; clientMessageId: string }
     | { action: 'restart'; feedback: string; clientMessageId: string },
   actor?: string,
   origin: StepActionOrigin = 'person',
@@ -70,10 +68,6 @@ export async function applyBuildStepAction(
   }
 
   if (body.action === 'confirm') {
-    if (origin !== 'person' && todoRecord.phase === 'confirm') {
-      const eligibility = planAutoConfirmation(deps, buildId);
-      if (!eligibility.eligible) throw new HttpError(409, eligibility.reason);
-    }
     applyBuildConfirm(deps, buildId, actorName, origin === 'person');
     return;
   }
@@ -89,14 +83,7 @@ export async function applyBuildStepAction(
       delivered: 'revision',
       conversationId: buildId,
     });
-    recordBuildFeedback(
-      deps.db,
-      buildId,
-      'revision',
-      revising.phase === 'confirm' ? 'plan' : 'build',
-      body.feedback,
-      actorName,
-    );
+    recordBuildFeedback(deps.db, buildId, 'revision', 'build', body.feedback, actorName);
     insertMessageRow(
       transcriptDeps,
       buildId,
@@ -111,30 +98,18 @@ export async function applyBuildStepAction(
       externalClientMessageId(sseClientMessageId, body.clientMessageId),
     );
     beforeCommit?.();
-    if (revising.phase === 'review' && buildRunsSession(deps, buildId)) {
-      deps.db.update(build).set({ prevPhase: 'review' }).where(eq(build.id, buildId)).run();
-      setTodoPhase(deps, revising.id, 'queued');
-      enqueueStep(
-        deps,
-        buildId,
-        'session',
-        revising.teamId,
-        `${SESSION_REWORK_BRIEF}\n\n${body.feedback}`,
-        false,
-        origin === 'person',
-        { kind: 'rework' },
-      );
-      holdSecondRejectionRework(deps, buildId);
-      return;
-    }
-    setTodoPhase(deps, revising.id, 'planning');
-    const replanPrompt =
-      revising.phase === 'review'
-        ? buildReviewRejectPrompt(body.feedback)
-        : buildReplanPrompt(body.feedback);
-    enqueueStep(deps, buildId, 'plan', revising.teamId, replanPrompt, false, origin === 'person', {
-      kind: 'replan',
-    });
+    deps.db.update(build).set({ prevPhase: revising.phase }).where(eq(build.id, buildId)).run();
+    setTodoPhase(deps, revising.id, 'queued');
+    enqueueStep(
+      deps,
+      buildId,
+      'session',
+      revising.teamId,
+      `${SESSION_REWORK_BRIEF}\n\n${body.feedback}`,
+      false,
+      origin === 'person',
+      { kind: 'rework' },
+    );
     holdSecondRejectionRework(deps, buildId);
   });
   for (const publish of afterCommit) publish();

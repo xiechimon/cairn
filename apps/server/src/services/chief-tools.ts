@@ -130,7 +130,6 @@ import {
 } from './skills.js';
 import { listBuildStepRoutes } from './step-route.js';
 import { moveTaskToMachine } from './task-move.js';
-import { assertGroundedClaims, TerminalClaimError } from './terminal-claims.js';
 import { startThreadBuild } from './thread-message.js';
 import { getTodo, listTodos, setTodoArchived, setTodoPhase } from './todos.js';
 import {
@@ -1369,22 +1368,6 @@ export async function executeChiefTool(
         'ask_user',
       );
       const questions = askUserQuestionsOfParams(params);
-      try {
-        assertGroundedClaims(db, {
-          threadId: ctx.threadId,
-          turnPrompt,
-          text: questions
-            .flatMap((question) => [
-              question.header,
-              question.question,
-              ...question.options.flatMap((option) => [option.label, option.description ?? '']),
-            ])
-            .join('\n'),
-        });
-      } catch (error) {
-        if (error instanceof TerminalClaimError) throw new HttpError(409, error.message);
-        throw error;
-      }
       const requestId = optStr(params, 'requestId') ?? `ask-${newRecordId()}`;
       if (requestId.startsWith(APPROVAL_CARD_ID_PREFIX)) {
         throw new HttpError(
@@ -1428,12 +1411,6 @@ export async function executeChiefTool(
         report === null
           ? str(params, 'message')
           : str(params, 'message').replaceAll(report.attachmentId, '报告');
-      try {
-        assertGroundedClaims(db, { threadId: ctx.threadId, turnPrompt, text });
-      } catch (error) {
-        if (error instanceof TerminalClaimError) throw new HttpError(409, error.message);
-        throw error;
-      }
       const noticeId =
         report !== null
           ? reportNoticeId(ctx.threadId, report)

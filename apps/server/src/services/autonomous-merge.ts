@@ -1,51 +1,17 @@
-import { and, eq, gte, isNull, lt, or } from 'drizzle-orm';
+import { and, eq, isNull, lt } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { autonomousMergeAdmission, build, message, project, team, todo } from '../db/schema.js';
+import { autonomousMergeAdmission, build, message, project, todo } from '../db/schema.js';
 import { conflict } from '../lib/errors.js';
 import { type FetchLike, githubPull } from '../lib/github.js';
 import { nowMs } from '../lib/ids.js';
 import { includingArchived } from './active-records.js';
 import type { BuildDeps } from './builds.js';
 import { githubRepoOfProject } from './git.js';
-import { teamAutonomyPaused } from './github-autonomy-brake.js';
 import { userTokenOrNull } from './github-connection.js';
 
-type Store = Pick<Db, 'select' | 'insert' | 'update' | 'delete'>;
 const KIND = 'autonomous-merge-admission';
 
-export function autonomousMergePolicy(
-  db: Store,
-  teamId: string,
-  now = nowMs(),
-  excludeBuildId?: string,
-): { autonomyPaused: boolean; dailyCapReached: boolean } {
-  const start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`);
-  const end = start + 86_400_000;
-  const admissions = db
-    .select()
-    .from(autonomousMergeAdmission)
-    .where(
-      and(
-        eq(autonomousMergeAdmission.teamId, teamId),
-        or(
-          eq(autonomousMergeAdmission.state, 'pending'),
-          and(
-            gte(autonomousMergeAdmission.landedAt, start),
-            lt(autonomousMergeAdmission.landedAt, end),
-          ),
-        ),
-      ),
-    )
-    .all();
-  const count = admissions.filter((row) => row.buildId !== excludeBuildId).length;
-  const teamRow = db.select().from(team).where(eq(team.id, teamId)).get();
-  return {
-    autonomyPaused: teamRow === undefined || teamAutonomyPaused(db, teamId),
-    dailyCapReached: count >= (teamRow?.maxAutonomousMergesPerDay ?? 0),
-  };
-}
-
-export function claimAutonomousMerge(db: Db, buildId: string, explicit = false): void {
+export function claimAutonomousMerge(db: Db, buildId: string): void {
   db.transaction(
     (tx) => {
       const context = tx
@@ -56,10 +22,6 @@ export function claimAutonomousMerge(db: Db, buildId: string, explicit = false):
         .where(and(eq(build.id, buildId), includingArchived()))
         .get();
       if (!context) throw conflict('Merge context is missing');
-      const brake = explicit
-        ? { autonomyPaused: false, dailyCapReached: false }
-        : autonomousMergePolicy(tx, context.todo.teamId);
-      if (brake.autonomyPaused) throw conflict('autonomy-paused: autonomous merging is paused');
       const id = `autonomous-merge-${buildId}`;
       if (
         tx
@@ -69,7 +31,6 @@ export function claimAutonomousMerge(db: Db, buildId: string, explicit = false):
           .get()
       )
         throw conflict('Autonomous merge already admitted; reconcile the previous result');
-      if (brake.dailyCapReached) throw conflict('daily-cap: autonomous merge limit reached');
       tx.insert(autonomousMergeAdmission)
         .values({
           buildId,

@@ -408,7 +408,6 @@ export const GALLERY_PROJECT: ProjectRecord = {
   id: PROJECT,
   name: PROJECT_TITLE,
   teamId: TEAM,
-  splitPolicy: 'human',
   evidenceStore: 'repository',
   repoKind: 'github',
   githubRepo: 'xiechimon/cairn',

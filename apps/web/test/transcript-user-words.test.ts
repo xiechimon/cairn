@@ -12,7 +12,7 @@ import {
   buildReworkNewBranchNote,
   buildReworkReuseNote,
   buildTaskPromptText,
-  SESSION_BRIEF,
+  LEGACY_SESSION_BRIEFS,
   transcriptPromptRowId,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
@@ -96,7 +96,7 @@ describe('mapTranscript synthesized-prompt filtering (#612)', () => {
       checkpointCommit: null,
       skillInjection: null,
     };
-    const prompt = `${buildTaskPromptText('Original title', 'Original image request')}\n\n${SESSION_BRIEF}`;
+    const prompt = `${buildTaskPromptText('Original title', 'Original image request')}\n\n${LEGACY_SESSION_BRIEFS[0]}`;
     const items = render({
       steps: [step],
       messages: [

@@ -54,7 +54,7 @@ describe('prCardModel', () => {
         ready: false,
         blockers: [
           blocker('outside-auto-merge', 'human', 'outside the auto-merge set'),
-          blocker('daily-cap', 'policy'),
+          blocker('not-applicable', 'policy'),
         ],
       }),
     );

@@ -590,28 +590,10 @@ export function pinSessionRouteMachine(server: RealServer, machineId: string): v
 export function startLegacyBuild(
   server: RealServer,
   todoId: string,
-  opts: { withPlan: boolean; prompt?: string; planAutoApproveEnabled?: boolean },
+  opts: { withPlan: boolean; prompt?: string },
 ): string {
   const todoRow = server.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
   if (todoRow === undefined) throw new Error(`startLegacyBuild: todo ${todoId} missing`);
-  if (opts.withPlan) {
-    const row = server.db
-      .select()
-      .from(projectTable)
-      .where(eq(projectTable.id, todoRow.projectId))
-      .get()!;
-    server.db
-      .update(projectTable)
-      .set({
-        autonomy: {
-          ...row.autonomy,
-          planAutoApproveEnabled:
-            opts.planAutoApproveEnabled ?? row.autonomy?.planAutoApproveEnabled ?? false,
-        },
-      })
-      .where(eq(projectTable.id, row.id))
-      .run();
-  }
   const id = newUuidv7();
   const createdAt = Date.now();
   server.db
