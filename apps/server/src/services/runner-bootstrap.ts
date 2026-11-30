@@ -148,7 +148,11 @@ export function classifySshFailure(result: RunnerSshResult): {
       retryable: false,
     };
   }
-  if (/permission denied|authentication failed|auth refused/i.test(output)) {
+  if (
+    /permission denied|authentication failed|auth refused|tailnet policy does not permit/i.test(
+      output,
+    )
+  ) {
     return {
       kind: 'auth-refused',
       message: 'Tailscale did not allow this login user. Check the ACL or choose another user.',

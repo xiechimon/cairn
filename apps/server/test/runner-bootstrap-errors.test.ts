@@ -85,6 +85,7 @@ describe('SSH failure taxonomy', () => {
     ['No ED25519 host key is known for this host', 'host-key-unknown'],
     ['REMOTE HOST IDENTIFICATION HAS CHANGED', 'host-key-changed'],
     ['Permission denied (publickey)', 'auth-refused'],
+    ['tailscale: tailnet policy does not permit you to SSH as user "ian"', 'auth-refused'],
     ['connect: Network is unreachable', 'network-unreachable'],
     ['Node.js 22.19 or newer is required', 'no-node'],
     ['enrollment expired', 'enrollment-expired'],
