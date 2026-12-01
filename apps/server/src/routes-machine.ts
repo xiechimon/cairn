@@ -15,6 +15,8 @@ import {
   machineClaimBodySchema,
   machineComputerFramesBodySchema,
   machineComputerRelayBodySchema,
+  machineComputerSkillsReportBodySchema,
+  machineComputerSkillUploadBodySchema,
   machineCredentialBindBodySchema,
   machineCredentialChallengeBodySchema,
   machineCredentialTokenBodySchema,
@@ -72,6 +74,7 @@ import {
 import { recordBuildProvenance } from './services/build-provenance.js';
 import { ASK_PARK_MS } from './services/chief-questions.js';
 import { recordClaudeRateLimit } from './services/claude-rate-limit.js';
+import { receiveComputerSkillUpload, reportComputerSkills } from './services/computer-skills.js';
 import { hasActiveDevinSubscription } from './services/devin-subscriptions.js';
 import { activeTeamGithubRepos } from './services/git.js';
 import { receiveAntigravityVerify } from './services/machine-antigravity-verify.js';
@@ -337,6 +340,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
     attachmentsDir: ctx.attachmentsDir,
     mcpConfigPath: ctx.mcpConfigPath,
     skillsDir: ctx.skillsDir,
+    dataDir: ctx.dataDir,
     convHub: ctx.convHub,
     oauthClient: ctx.oauthClient,
     ...(ctx.mcpGithubApp !== undefined ? { githubApp: ctx.mcpGithubApp } : {}),
@@ -591,6 +595,29 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
             body.conversationIds,
           ),
         });
+      },
+    );
+  });
+
+  app.post('/api/machine/computer-skills', async (c) => {
+    return executeMachineCommand(
+      c,
+      () => jsonBody(c),
+      async (row, decoded) => {
+        const body = parseWith(machineComputerSkillsReportBodySchema, decoded ?? {}, 'body');
+        return c.json(reportComputerSkills(ctx, row.id, body));
+      },
+    );
+  });
+
+  app.post('/api/machine/computer-skills/files', async (c) => {
+    return executeMachineCommand(
+      c,
+      () => jsonBody(c),
+      async (row, decoded) => {
+        const body = parseWith(machineComputerSkillUploadBodySchema, decoded ?? {}, 'body');
+        receiveComputerSkillUpload(ctx, row.id, body);
+        return c.json({ ok: true });
       },
     );
   });

@@ -69,6 +69,7 @@ import { todoAuthorizesAttachment } from './attachment-authorization.js';
 import { readAttachmentMeta } from './attachments.js';
 import { NotFoundError } from './builds.js';
 import { ackChiefSteer, chiefSteerSentBatch, takeChiefSteer } from './chief-turns.js';
+import { scanTeamSkills } from './computer-skills.js';
 import { availableRuntimes } from './dispatch-eligibility.js';
 import type { ConversationStreamHub } from './events.js';
 import { turnFileSource } from './file-source.js';
@@ -83,7 +84,7 @@ import {
 } from './machine-deps.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { LocalSkill } from './skills.js';
-import { listSkillFiles, readSkillFileBytes, scanLocalSkills } from './skills.js';
+import { listSkillFiles, readSkillFileBytes } from './skills.js';
 
 export { claimStep, meetsMcpVersionGate } from './machine-claim.js';
 export {
@@ -1488,7 +1489,7 @@ function skillsSelection(
   deps: MachineDeps,
   row: ReturnType<typeof ownedStep>,
 ): { isChief: boolean; unrestricted: boolean; wanted: LocalSkill[] } {
-  const scanned = scanLocalSkills(deps.skillsDir, { strict: true });
+  const scanned = scanTeamSkills(deps, { strict: true });
   if (row.kind === 'chief') return { isChief: true, unrestricted: true, wanted: scanned };
   const buildRow = deps.db.select().from(build).where(eq(build.id, row.buildId)).get();
   if (!buildRow) throw new NotFoundError(`build ${row.buildId}`);

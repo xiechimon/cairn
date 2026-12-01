@@ -1,0 +1,6 @@
+{
+  "pattern": "skills/import-candidates|SkillImportCandidate|skill-candidates?\\b",
+  "canary": "GET /api/teams/{id}/skills/import-candidates",
+  "reason": "the import dialog's picker over the server host's ~/.agents/skills and ~/.claude/skills was removed on 2026-12-01; every computer reports those folders and their skills join the one Skills list automatically",
+  "baseline": {}
+}

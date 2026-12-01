@@ -4,7 +4,7 @@
 >
 > Local source of truth: the skills directory defaults to `~/.agents/skills`; the MCP config defaults to the `mcpServers` section of `~/.claude.json`.
 >
-> Amended 2026-11-15: the skills directory defaults to `$CAIRN_HOME/skills`, so skills come in only through Import or New. `~/.agents/skills` and `~/.claude/skills`, which other agent tools share, are read-only to Cairn; an install that used `~/.agents/skills` copies its skills once on upgrade. The user stories below keep their original wording.
+> Amended 2026-11-15: the skills directory defaults to `$CAIRN_HOME/skills`, so skills come in only through Import or New. `~/.agents/skills` and `~/.claude/skills`, which other agent tools share, are read-only to Cairn; an install that used `~/.agents/skills` copies its skills once on upgrade. Amended 2026-12-01: the skills of `~/.agents/skills` and `~/.claude/skills` on every connected computer join the one list on their own, so the import dialog keeps only its path/GitHub field. The user stories below keep their original wording.
 
 ## Problem Statement
 

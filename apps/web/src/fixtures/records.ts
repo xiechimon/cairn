@@ -307,6 +307,7 @@ export interface GithubFixture {
 export interface SkillRow {
   name: string;
   description: string;
+  computerName?: string;
 }
 
 export interface McpRow {

@@ -516,6 +516,7 @@ const coordinator = startCoordinator({
     },
     attachmentsDir,
     skillsDir: config.skillsDir,
+    dataDir: config.dataDir,
     mcpConfigPath: config.mcpConfigPath,
     mcpOAuthState,
     convHub,

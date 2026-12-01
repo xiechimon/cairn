@@ -181,6 +181,19 @@ export class FakeMachineApi implements MachineApi {
     return this.reclaimable.filter((id) => conversationIds.includes(id));
   }
 
+  computerSkillReports: { skills: { name: string; contentHash: string }[] }[] = [];
+  computerSkillUploads: { skill: { name: string }; files: { path: string }[] }[] = [];
+  computerSkillsWanted: string[] = [];
+
+  async reportComputerSkills(body: { skills: { name: string; contentHash: string }[] }) {
+    this.computerSkillReports.push(body);
+    return this.computerSkillsWanted;
+  }
+
+  async uploadComputerSkill(body: { skill: { name: string }; files: { path: string }[] }) {
+    this.computerSkillUploads.push(body);
+  }
+
   async claim(signal?: AbortSignal, body?: unknown): Promise<ClaimedStep | null> {
     this.claimCalls += 1;
     if (body !== undefined) this.claimBodies.push(body);
@@ -356,6 +369,8 @@ export interface BootOpts {
   workspaceDiskFreeMb?: () => number | null;
   workspaceDiskFloorMb?: number;
   workspaceReclaimIntervalMs?: number;
+  computerSkillRoots?: readonly string[];
+  computerSkillsIntervalMs?: number;
   workspaceDiskRetryMs?: number;
   reclaimable?: string[];
   preEnrolled?: { serverUrl: string };
@@ -473,6 +488,10 @@ export function startMachine(opts: BootOpts) {
         ? { workspaceReclaimIntervalMs: opts.workspaceReclaimIntervalMs }
         : {}),
       proxyEnv: {},
+      computerSkillRoots: opts.computerSkillRoots ?? [],
+      ...(opts.computerSkillsIntervalMs !== undefined
+        ? { computerSkillsIntervalMs: opts.computerSkillsIntervalMs }
+        : {}),
       ...(opts.capEnv !== undefined ? { capEnv: opts.capEnv } : {}),
       ...(opts.orbComputer !== undefined ? { orbComputer: opts.orbComputer } : {}),
       agentDesktopManaged: opts.agentDesktopManaged ?? neverInstalledAgentDesktop,

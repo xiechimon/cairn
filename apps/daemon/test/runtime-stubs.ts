@@ -46,6 +46,7 @@ export function offlineDaemonRuntimeOpts(): Pick<
   MachineLoopOpts,
   | 'devinManaged'
   | 'agentBrowserManaged'
+  | 'agentDesktopManaged'
   | 'chromeManaged'
   | 'geminiManaged'
   | 'antigravityManaged'
@@ -55,6 +56,7 @@ export function offlineDaemonRuntimeOpts(): Pick<
     devinManaged: stubManagedRuntime(),
     geminiManaged: stubManagedRuntime(),
     agentBrowserManaged: stubManagedRuntime(),
+    agentDesktopManaged: stubManagedRuntime(),
     chromeManaged: stubManagedRuntime(),
     antigravityManaged: stubAntigravityManaged(),
     updateChecksEnabled: () => false,

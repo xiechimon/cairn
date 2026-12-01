@@ -40,4 +40,4 @@ Security face (ticket-face hard requirement): the URL branch's user input is onl
 
 - live: `drive-1170-skill-import.mjs` 31/31 PASS, evidence `docs/verify/1170/` (2026-10-10). When source registration fails the import deletes the just-created directory (#1185), the same name can be imported again.
 - server unit: `apps/server/test/skill-import.test.ts` 35 cases (failure modes enumerated first - LP0-LP11 / U1-U11 / R1-R8 / M1 / W1, plus the empty source registration not polluted by a failed write).
-- web e2e: `apps/web/e2e/skill-import.spec.ts` 4 cases (the fixture field set + xor gate + accept law; live 201/400/409 stubbed).
+- web e2e: `apps/web/e2e/skill-import.spec.ts` 5 cases (the fixture field set + xor gate + accept law; live 201/400/409 stubbed; a skill from another computer shows a quiet source, no delete, a read-only view).

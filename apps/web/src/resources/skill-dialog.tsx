@@ -22,6 +22,7 @@ export interface SkillEditTarget {
   id: string;
   name: string;
   description: string;
+  computerName?: string;
 }
 
 interface Fields {
@@ -66,6 +67,7 @@ export function SkillDialog({
   const mutations = useApiMutations(teamId);
   const qc = useQueryClient();
   const editing = skill !== undefined;
+  const computerName = skill?.computerName;
   const [fields, setFields] = useState<Fields | null>(null);
   const [error, setError] = useState<{ headline: string; detail: string } | null>(null);
 
@@ -159,20 +161,24 @@ export function SkillDialog({
 
   return (
     <DialogShell
-      title={editing ? t('编辑技能') : t('新建技能')}
+      title={computerName !== undefined ? t('技能') : editing ? t('编辑技能') : t('新建技能')}
       open={open}
       onClose={onClose}
       size="m"
       footer={
-        <FormActions
-          className="pt-0"
-          primary={{
-            label: editing ? t('保存') : t('新建技能'),
-            onClick: submit,
-            disabled: !submittable,
-          }}
-          secondary={{ label: t('取消'), onClick: onClose }}
-        />
+        computerName === undefined ? (
+          <FormActions
+            className="pt-0"
+            primary={{
+              label: editing ? t('保存') : t('新建技能'),
+              onClick: submit,
+              disabled: !submittable,
+            }}
+            secondary={{ label: t('取消'), onClick: onClose }}
+          />
+        ) : (
+          <FormActions className="pt-0" secondary={{ label: t('关闭'), onClick: onClose }} />
+        )
       }
     >
       {error !== null && fields === null ? (
@@ -190,6 +196,7 @@ export function SkillDialog({
           <FormField label={t('名称')} htmlFor="dlg-skill-name">
             <Input
               id="dlg-skill-name"
+              readOnly={computerName !== undefined}
               className={FORM_CONTROL_CLS}
               value={fields?.name ?? ''}
               onChange={(event) => setFields((f) => f && { ...f, name: event.target.value })}
@@ -204,6 +211,7 @@ export function SkillDialog({
           <FormField label={t('描述')} htmlFor="dlg-skill-desc">
             <Input
               id="dlg-skill-desc"
+              readOnly={computerName !== undefined}
               className={FORM_CONTROL_CLS}
               value={fields?.description ?? ''}
               onChange={(event) => setFields((f) => f && { ...f, description: event.target.value })}
@@ -218,14 +226,19 @@ export function SkillDialog({
           <FormField label={t('SKILL.md 正文')} htmlFor="dlg-skill-body">
             <Textarea
               id="dlg-skill-body"
+              readOnly={computerName !== undefined}
               className={`min-h-40 font-mono ${FORM_TEXTAREA_CLS}`}
               value={fields?.body ?? ''}
               onChange={(event) => setFields((f) => f && { ...f, body: event.target.value })}
             />
             <FieldDescription className="text-meta text-content-tertiary">
-              {editing
-                ? t('名称和描述由上方表单自动写入；未在此编辑的文件保持原样。')
-                : t('名称和描述由上方表单自动写入，这里只写正文。')}
+              {computerName !== undefined
+                ? t('这个技能在 {name} 的技能文件夹里，要修改请到那台电脑上改。', {
+                    name: computerName,
+                  })
+                : editing
+                  ? t('名称和描述由上方表单自动写入；未在此编辑的文件保持原样。')
+                  : t('名称和描述由上方表单自动写入，这里只写正文。')}
             </FieldDescription>
             {tooLarge && (
               <FieldError>

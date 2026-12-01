@@ -99,6 +99,11 @@ import type { ComputerProvider, ScopedComputerProviders } from './computer/provi
 import { OutboundComputerScreens } from './computer/screen-channel.js';
 import { createComputerScreenProvider } from './computer/screen-provider.js';
 import { defaultStagingRoot, stepWorkspacesRoot, sweepStagedUploads } from './computer/staging.js';
+import {
+  computerSkillRoots as computerSkillRootsOfHome,
+  readSkillUploadFiles,
+  scanComputerSkills,
+} from './computer-skills.js';
 import type { DaemonConfig } from './config.js';
 import { GithubPushProbe } from './github-push-probe.js';
 import { createHostPermissionsProbe, type HostPermissionsProbe } from './host-permissions.js';
@@ -199,6 +204,8 @@ export interface MachineLoopOpts {
   sleepPrevention?: TaskSleepPrevention;
   orphanTtlMs?: number;
   workspaceReclaimIntervalMs?: number;
+  computerSkillRoots?: readonly string[];
+  computerSkillsIntervalMs?: number;
   workspaceDiskFloorMb?: number;
   workspaceDiskFreeMb?: () => number | null;
   workspaceDiskRetryMs?: number;
@@ -1465,6 +1472,51 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   );
   workspaceReclaimTimer.unref?.();
 
+  const computerSkillRoots = opts.computerSkillRoots ?? computerSkillRootsOfHome();
+  const publishComputerSkills = async (): Promise<void> => {
+    if (client.reportComputerSkills === undefined || client.uploadComputerSkill === undefined) {
+      return;
+    }
+    const scan = scanComputerSkills(computerSkillRoots);
+    if (!scan.complete) {
+      logger.machine('computer skills not reported: a skills folder could not be read');
+      return;
+    }
+    const wanted = new Set(
+      await client.reportComputerSkills({
+        skills: scan.skills.map(({ name, contentHash, modifiedAtMs, files }) => ({
+          name,
+          contentHash,
+          modifiedAtMs,
+          files,
+        })),
+      }),
+    );
+    for (const skill of scan.skills) {
+      if (!wanted.has(skill.name)) continue;
+      const files = readSkillUploadFiles(skill);
+      if (files === null) continue;
+      const { name, contentHash, modifiedAtMs, files: summary } = skill;
+      await client.uploadComputerSkill({
+        skill: { name, contentHash, modifiedAtMs, files: summary },
+        files,
+      });
+    }
+  };
+  const publishComputerSkillsLogged = (): void => {
+    void publishComputerSkills().catch((err: unknown) => {
+      logger.machine(
+        `computer skills report failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+  };
+  const computerSkillsTimer =
+    computerSkillRoots.length === 0
+      ? undefined
+      : setInterval(publishComputerSkillsLogged, opts.computerSkillsIntervalMs ?? 5 * 60 * 1000);
+  computerSkillsTimer?.unref?.();
+  if (computerSkillsTimer !== undefined) publishComputerSkillsLogged();
+
   await Promise.all(
     journal.treeMarkers().map(async (value) => {
       try {
@@ -2323,6 +2375,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     clearInterval(strandedTimer);
     clearInterval(orphanTimer);
     clearInterval(workspaceReclaimTimer);
+    if (computerSkillsTimer !== undefined) clearInterval(computerSkillsTimer);
     clearInterval(desktopSweepTimer);
     clearInterval(stepScratchTimer);
     streamCtrl.abort();

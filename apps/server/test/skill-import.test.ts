@@ -1,11 +1,8 @@
-import { createHash } from 'node:crypto';
 import {
   existsSync,
-  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
@@ -17,15 +14,13 @@ import {
   type ClaimedStep,
   MAX_SKILL_FILE_BYTES,
   machineSkillsManifestResponseSchema,
-  skillImportCandidatesResponseSchema,
   skillRecordSchema,
 } from '@cairn/shared';
 import type { Hono } from 'hono';
-import { afterAll, afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { pairedDevice, skillAudit } from '../src/db/schema.js';
-import { issueBrowserSession } from '../src/services/browser-session.js';
+import { skillAudit } from '../src/db/schema.js';
 import { readSkillSource, writeSkillSource } from '../src/services/skill-source-store.js';
 import {
   bootServer,
@@ -1116,6 +1111,12 @@ describe('wire: the import/refresh endpoints are registered', () => {
     expect(routes.has('POST /api/teams/:id/skills/import')).toBe(true);
     expect(routes.has('POST /api/teams/:id/skills/:sid/refresh')).toBe(true);
   });
+
+  test('W2: the server-host import picker route no longer exists', () => {
+    const { app } = bootServer();
+    const routes = new Set(app.routes.map((r) => `${r.method} ${r.path}`));
+    expect(routes.has('GET /api/teams/:id/skills/import-candidates')).toBe(false);
+  });
 });
 
 describe('source registration failure (#1185)', () => {
@@ -1172,178 +1173,6 @@ describe('source registration failure (#1185)', () => {
       }),
     ).rejects.toThrow();
     expect(readSkillSource(path, 'phantom-skill')).toBeNull();
-  });
-});
-
-describe('GET /api/teams/{id}/skills/import-candidates', () => {
-  let home: string;
-  let previousHome: string | undefined;
-  beforeEach(() => {
-    previousHome = process.env.HOME;
-    home = makeRoot();
-    process.env.HOME = home;
-  });
-  afterEach(() => {
-    process.env.HOME = previousHome;
-  });
-
-  const agentsRoot = () => join(home, '.agents', 'skills');
-  const claudeRoot = () => join(home, '.claude', 'skills');
-  const cairnRoot = () => join(home, '.cairn', 'skills');
-
-  function put(root: string, dir: string, md: string) {
-    mkdirSync(join(root, dir), { recursive: true });
-    writeFileSync(join(root, dir, 'SKILL.md'), md);
-  }
-
-  function tree(root: string): string[] {
-    return readdirSync(root, { recursive: true })
-      .map(String)
-      .sort()
-      .map((rel) => {
-        const full = join(root, rel);
-        const st = lstatSync(full);
-        if (st.isSymbolicLink()) return `${rel} -> ${readlinkSync(full)} ${st.mtimeMs}`;
-        if (st.isDirectory()) return `${rel}/ ${st.mtimeMs}`;
-        return `${rel} ${createHash('sha256').update(readFileSync(full)).digest('hex')} ${st.mtimeMs}`;
-      });
-  }
-
-  async function candidates(s: ReturnType<typeof bootServer>) {
-    const res = await req(s.app, 'GET', `/api/teams/${s.team.id}/skills/import-candidates`);
-    expect(res.status).toBe(200);
-    return skillImportCandidatesResponseSchema.parse(await res.json());
-  }
-
-  test('C1: lists both shared roots, dedupes by real path, marks taken ids, flags unimportable skills and changes nothing on disk', async () => {
-    const agents = agentsRoot();
-    const claude = claudeRoot();
-    const cairn = cairnRoot();
-    put(agents, 'deploy', skillMd('deploy', '部署'));
-    put(agents, 'review', skillMd('review', '评审'));
-    put(agents, 'nodesc', '---\nname: nodesc\n---\n# nodesc\n');
-    put(agents, 'noname', '# no frontmatter\n');
-    put(agents, 'bad-name', skillMd('has space', '名字不能当目录'));
-    put(claude, 'review', skillMd('review', '另一份评审'));
-    symlinkSync(join(agents, 'deploy'), join(claude, 'deploy-link'));
-    put(cairn, 'review', skillMd('review', '已导入'));
-    put(cairn, 'mine', skillMd('mine', 'Cairn 自己的'));
-    symlinkSync(join(cairn, 'mine'), join(claude, 'into-cairn'));
-    const before = [tree(agents), tree(claude), tree(cairn)];
-    const s = bootServer({ skillsDir: cairn, skillSourcesPath: join(home, 's.json') });
-    try {
-      const body = await candidates(s);
-      expect(body.skippedSources).toEqual([]);
-      expect(
-        body.candidates.map((c) => [c.id, c.sourcePath, c.alreadyImported, c.problem]),
-      ).toEqual([
-        ['has space', join(agents, 'bad-name'), false, 'invalid-name'],
-        ['deploy', join(agents, 'deploy'), false, null],
-        ['nodesc', join(agents, 'nodesc'), false, 'missing-description'],
-        ['noname', join(agents, 'noname'), false, 'missing-name'],
-        ['review', join(agents, 'review'), true, null],
-        ['review', join(claude, 'review'), true, null],
-      ]);
-      expect([tree(agents), tree(claude), tree(cairn)]).toEqual(before);
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('C2: a shared root that does not exist is reported as skipped, not as an error', async () => {
-    put(claudeRoot(), 'deploy', skillMd('deploy', '部署'));
-    const s = bootServer({ skillsDir: cairnRoot(), skillSourcesPath: join(home, 's.json') });
-    try {
-      const body = await candidates(s);
-      expect(body.skippedSources).toEqual([{ root: agentsRoot(), reason: 'missing' }]);
-      expect(body.candidates.map((c) => c.id)).toEqual(['deploy']);
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('C2b: a candidate whose SKILL.md symlinks out of the shared root is skipped', async () => {
-    const agents = agentsRoot();
-    const outside = join(home, 'outside-root');
-    mkdirSync(join(agents, 'linked'), { recursive: true });
-    mkdirSync(outside, { recursive: true });
-    writeFileSync(join(outside, 'secret.md'), skillMd('leaked', 'outside the root'));
-    symlinkSync(join(outside, 'secret.md'), join(agents, 'linked', 'SKILL.md'));
-    const s = bootServer({ skillsDir: cairnRoot(), skillSourcesPath: join(home, 's.json') });
-    try {
-      const body = await candidates(s);
-      expect(body.candidates.map((c) => c.id)).not.toContain('leaked');
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('C3: importing a candidate copies it into the Cairn directory; refresh after the source changed updates the copy and leaves the source alone', async () => {
-    const agents = agentsRoot();
-    put(agents, 'deploy', skillMd('deploy', '部署'));
-    const s = bootServer({ skillsDir: cairnRoot(), skillSourcesPath: join(home, 's.json') });
-    try {
-      const [picked] = (await candidates(s)).candidates;
-      const before = tree(agents);
-      const imported = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/import`, {
-        localPath: picked!.sourcePath,
-      });
-      expect(imported.status).toBe(201);
-      expect(readFileSync(join(cairnRoot(), 'deploy', 'SKILL.md'), 'utf8')).toBe(
-        skillMd('deploy', '部署'),
-      );
-      expect(tree(agents)).toEqual(before);
-      expect((await candidates(s)).candidates).toMatchObject([
-        { id: 'deploy', alreadyImported: true },
-      ]);
-
-      writeFileSync(join(agents, 'deploy', 'SKILL.md'), skillMd('deploy', '部署（改过）'));
-      const changed = tree(agents);
-      const refreshed = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/deploy/refresh`);
-      expect(refreshed.status).toBe(200);
-      expect(readFileSync(join(cairnRoot(), 'deploy', 'SKILL.md'), 'utf8')).toBe(
-        skillMd('deploy', '部署（改过）'),
-      );
-      expect(tree(agents)).toEqual(changed);
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('C4: a paired device can list machine skill sources like the owner', async () => {
-    put(agentsRoot(), 'deploy', skillMd('deploy', '部署'));
-    const authed = bootServer({
-      authToken: 'owner-secret-0123456789abcdef',
-      skillsDir: cairnRoot(),
-      skillSourcesPath: join(home, 's.json'),
-    });
-    try {
-      authed.db
-        .insert(pairedDevice)
-        .values({
-          id: 'phone',
-          teamId: authed.team.id,
-          name: 'phone',
-          tokenHash: 'synthetic',
-          masked: 'phone',
-          createdAt: 1,
-        })
-        .run();
-      const device = `cairn_auth=${issueBrowserSession(authed.db, 'device', 'phone').token}`;
-      const pairedRes = await authed.app.request(
-        `/api/teams/${authed.team.id}/skills/import-candidates`,
-        { headers: { cookie: device } },
-      );
-      expect(pairedRes.status).toBe(200);
-      const owner = `cairn_auth=${issueBrowserSession(authed.db, 'owner', null).token}`;
-      const allowed = await authed.app.request(
-        `/api/teams/${authed.team.id}/skills/import-candidates`,
-        { headers: { cookie: owner } },
-      );
-      expect(allowed.status).toBe(200);
-    } finally {
-      authed.dispose();
-    }
   });
 });
 

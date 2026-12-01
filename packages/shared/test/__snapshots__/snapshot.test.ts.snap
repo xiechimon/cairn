@@ -966,6 +966,8 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
   "POST /api/machine/recover",
   "POST /api/machine/tasks/claim",
   "POST /api/machine/workspaces/reclaimable",
+  "POST /api/machine/computer-skills",
+  "POST /api/machine/computer-skills/files",
   "GET /api/machine/stream",
   "POST /api/machine/heartbeat/{stepId}",
   "POST /api/machine/tool/{stepId}",
@@ -11902,6 +11904,14 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > machine surface 1
     "path": "/api/machine/workspaces/reclaimable",
   },
   {
+    "note": "full list of the skills in this computer shared skills folders; the answer names the ones whose files the server still needs",
+    "path": "/api/machine/computer-skills",
+  },
+  {
+    "note": "the files of one reported skill, verified against the reported hashes before they are kept",
+    "path": "/api/machine/computer-skills/files",
+  },
+  {
     "note": "wake SSE 低延迟派发（02 §1.2/§5.4）",
     "path": "/api/machine/stream",
   },
@@ -12380,11 +12390,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "GET",
     "note": "SSE，见 protocol/sse.ts",
     "path": "/api/teams/{id}/stream",
-  },
-  {
-    "method": "GET",
-    "note": "read-only scan of ~/.agents/skills and ~/.claude/skills for the import picker; skills already in the Cairn skills directory are left out",
-    "path": "/api/teams/{id}/skills/import-candidates",
   },
   {
     "method": "GET",

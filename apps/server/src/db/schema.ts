@@ -1022,6 +1022,24 @@ export const skillAudit = sqliteTable('skill_audit', {
   createdAt: epochMs('createdAt').notNull(),
 });
 
+export const computerSkill = sqliteTable(
+  'computer_skill',
+  {
+    machineId: text('machineId')
+      .notNull()
+      .references(() => machine.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').notNull(),
+    contentHash: text('contentHash').notNull(),
+    modifiedAtMs: epochMs('modifiedAtMs').notNull(),
+    reportedAt: epochMs('reportedAt').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.machineId, t.name] }),
+    index('computer_skill_name_idx').on(t.name),
+  ],
+);
+
 export const provider = sqliteTable('provider', {
   id: text('id').primaryKey(),
   teamId: text('teamId')

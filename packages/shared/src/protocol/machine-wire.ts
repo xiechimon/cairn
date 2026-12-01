@@ -20,6 +20,7 @@ import {
 import { claudeCodeReportSchema, managedUpdateRuntimeSchema } from '../records/model-source.js';
 import { providerFailureSchema } from '../records/provider.js';
 import { reviewVerdictSchema } from '../records/review.js';
+import { MAX_COMPUTER_SKILL_FILES, MAX_COMPUTER_SKILLS } from '../records/skill.js';
 import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
 import { verifyVerdictSchema } from '../records/verify.js';
 import { skillInjectionFactsSchema } from '../skill-injection-check.js';
@@ -760,6 +761,40 @@ export const machineSkillsManifestResponseSchema = z.object({
 });
 export type MachineSkillsManifestResponse = z.infer<typeof machineSkillsManifestResponseSchema>;
 
+const computerSkillSummarySchema = z.object({
+  name: z.string().min(1).max(64),
+  contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+  modifiedAtMs: z.number().int().min(0),
+  files: z
+    .array(
+      z.object({
+        path: z.string().min(1),
+        sizeBytes: z.number().int().min(0),
+        sha256: z.string().regex(/^[0-9a-f]{64}$/),
+      }),
+    )
+    .min(1)
+    .max(MAX_COMPUTER_SKILL_FILES),
+});
+
+export const machineComputerSkillsReportBodySchema = z.object({
+  skills: z.array(computerSkillSummarySchema).max(MAX_COMPUTER_SKILLS),
+});
+export type MachineComputerSkillsReportBody = z.infer<typeof machineComputerSkillsReportBodySchema>;
+
+export const machineComputerSkillsReportResponseSchema = z.object({
+  upload: z.array(z.string()),
+});
+export type MachineComputerSkillsReportResponse = z.infer<
+  typeof machineComputerSkillsReportResponseSchema
+>;
+
+export const machineComputerSkillUploadBodySchema = z.object({
+  skill: computerSkillSummarySchema,
+  files: z.array(z.object({ path: z.string().min(1), contentBase64: z.string() })).min(1),
+});
+export type MachineComputerSkillUploadBody = z.infer<typeof machineComputerSkillUploadBodySchema>;
+
 export const machineAttachmentResponseSchema = z.object({
   fileName: z.string(),
   mimeType: z.string(),
@@ -961,6 +996,18 @@ export const MACHINE_WIRE = [
     path: '/api/machine/workspaces/reclaimable',
     request: machineWorkspaceReclaimBodySchema,
     response: machineWorkspaceReclaimResponseSchema,
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/computer-skills',
+    request: machineComputerSkillsReportBodySchema,
+    response: machineComputerSkillsReportResponseSchema,
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/computer-skills/files',
+    request: machineComputerSkillUploadBodySchema,
+    response: machineOkResponseSchema,
   },
   { method: 'GET', path: '/api/machine/stream', response: machineStreamEventSchema },
   {

@@ -80,6 +80,7 @@ import {
 import { suggestQuickReplies } from './chief-quick-replies.js';
 import { assertToolNotRemoved, executeRouterTool, isRouterTool } from './chief-router-tools.js';
 import { showChart, showDiff } from './chief-show.js';
+import { readSkillDocument, scanTeamSkills } from './computer-skills.js';
 import { readConversationPage } from './conversation-page.js';
 import { createRequestTodo, updateRequestTodo } from './coordinator-request.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
@@ -114,12 +115,7 @@ import {
 import { assertPlatformChangeAllowed, setTodoPlatform } from './routing-rules.js';
 import { createSchedule, deleteSchedule, listSchedules, serverTimezone } from './schedules.js';
 import { createSecret, deleteSecret, listSecrets, updateSecret } from './secrets.js';
-import {
-  createLocalSkill,
-  readSkillDocument,
-  scanLocalSkills,
-  updateLocalSkill,
-} from './skills.js';
+import { createLocalSkill, updateLocalSkill } from './skills.js';
 import { listBuildStepRoutes } from './step-route.js';
 import { moveTaskToMachine } from './task-move.js';
 import { startThreadBuild } from './thread-message.js';
@@ -151,6 +147,7 @@ export interface ChiefToolDeps extends CommitEffects {
   workspacesDir?: string | undefined;
   attachmentsDir: string;
   skillsDir: string;
+  dataDir?: string | undefined;
   mcpConfigPath?: string;
   githubFetch?: FetchLike;
   githubBaseFetch?: FetchLike;
@@ -542,9 +539,9 @@ export async function executeChiefTool(
         if (skillId === 'agent-reach' && !reachEnabled) {
           throw new HttpError(404, `skill ${skillId} not found`);
         }
-        return json(readSkillDocument(deps.skillsDir, skillId, optStr(params, 'path')));
+        return json(readSkillDocument(deps, skillId, optStr(params, 'path')));
       }
-      const scanned = scanLocalSkills(deps.skillsDir).filter(
+      const scanned = scanTeamSkills(deps).filter(
         (skill) => skill.id !== 'agent-reach' || reachEnabled,
       );
       return json(scanned.map((s) => ({ id: s.id, name: s.name, description: s.description })));

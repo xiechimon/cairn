@@ -373,6 +373,7 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
             workspacesDir: deps.workspacesDir,
             attachmentsDir: deps.attachmentsDir,
             skillsDir: deps.skillsDir,
+            dataDir: deps.dataDir,
             ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
             ...(deps.mcpConfigPath !== undefined ? { mcpConfigPath: deps.mcpConfigPath } : {}),
             ...(deps.githubFetch !== undefined ? { githubFetch: deps.githubFetch } : {}),

@@ -82,7 +82,7 @@ export interface AppContext {
   skillsDir: string;
   skillSourcesPath: string;
   homeDir: string;
-  dataDir?: string | undefined;
+  dataDir: string;
   skillImportFetch?: SkillImportFetch;
   skillImportTimeoutMs?: number;
   skillTrash?: (path: string) => string;

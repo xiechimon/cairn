@@ -1,11 +1,4 @@
-import {
-  type Dirent,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  type Stats,
-  statSync,
-} from 'node:fs';
+import { type Dirent, readdirSync, readFileSync, type Stats, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import {
@@ -13,11 +6,8 @@ import {
   type ImportSkillBody,
   MAX_SKILL_FILE_BYTES,
   MAX_SKILL_TOTAL_BYTES,
-  SKILL_DIR_NAME_RE,
   SKILL_ENTRY_FILE,
   type SkillFileBody,
-  type SkillImportCandidate,
-  type SkillImportCandidatesResponse,
   type SkillRecord,
 } from '@cairn/shared';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
@@ -38,9 +28,6 @@ import {
   resolveLocalSkill,
   rollbackLocalSkillCreate,
   type SkillAuditActor,
-  scanLocalSkills,
-  scanSkillsRoot,
-  sharedAgentSkillRoots,
   updateLocalSkill,
 } from './skills.js';
 
@@ -603,56 +590,4 @@ export async function refreshSkill(opts: SkillImportOpts, sid: string): Promise<
     refreshedAt: nowMs(),
   });
   return record;
-}
-
-function candidateProblem(dir: string, bound: string): SkillImportCandidate['problem'] {
-  let fm: { name?: string; description?: string };
-  try {
-    const entryReal = realpathSync(join(dir, SKILL_ENTRY_FILE));
-    if (!samePathOrInside(entryReal, bound)) return 'missing-name';
-    fm = parseSkillFrontmatter(readFileSync(entryReal, 'utf8'));
-  } catch {
-    return 'missing-name';
-  }
-  if (!fm.name) return 'missing-name';
-  if (!SKILL_DIR_NAME_RE.test(fm.name)) return 'invalid-name';
-  if (!fm.description) return 'missing-description';
-  return null;
-}
-
-export function listImportCandidates(skillsDir: string): SkillImportCandidatesResponse {
-  const taken = new Set(scanLocalSkills(skillsDir).map((s) => s.id));
-  const rootReal = realpathOrResolve(skillsDir);
-  const seenReal = new Set<string>();
-  const out: SkillImportCandidatesResponse = { candidates: [], skippedSources: [] };
-  for (const root of sharedAgentSkillRoots()) {
-    let rootBound: string;
-    try {
-      readdirSync(root);
-      rootBound = realpathSync(root);
-    } catch (err) {
-      const missing = (err as NodeJS.ErrnoException).code === 'ENOENT';
-      out.skippedSources.push({ root, reason: missing ? 'missing' : 'unreadable' });
-      continue;
-    }
-    for (const skill of scanSkillsRoot(root, { within: root })) {
-      let real: string;
-      try {
-        real = realpathOrResolve(skill.dir);
-      } catch (error) {
-        if (error instanceof HttpError) continue;
-        throw error;
-      }
-      if (seenReal.has(real) || samePathOrInside(real, rootReal)) continue;
-      seenReal.add(real);
-      out.candidates.push({
-        id: skill.id,
-        description: skill.description,
-        sourcePath: skill.dir,
-        alreadyImported: taken.has(skill.id),
-        problem: candidateProblem(skill.dir, rootBound),
-      });
-    }
-  }
-  return out;
 }

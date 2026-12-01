@@ -1703,7 +1703,11 @@ export function mapMachines(
 }
 
 export function mapSkills(rows: SkillRecord[]): SkillRow[] {
-  return rows.map((s) => ({ name: s.name, description: s.description ?? '' }));
+  return rows.map((s) => ({
+    name: s.name,
+    description: s.description ?? '',
+    ...(s.computerName !== undefined ? { computerName: s.computerName } : {}),
+  }));
 }
 
 export function mapMcpServers(rows: McpServerRecord[], now: number): McpRow[] {

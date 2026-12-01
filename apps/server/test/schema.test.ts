@@ -23,6 +23,7 @@ const SCHEMA_TABLES = [
   'step_turn_state',
   'tool_result',
   'runner_bootstrap_job',
+  'computer_skill',
 ];
 
 describe('the schema and migration journal (the 01 §6 list)', () => {

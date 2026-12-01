@@ -184,7 +184,6 @@ describe('paired devices hold full owner rights', () => {
         ['POST', `/api/teams/${s.team.id}/im/telegram`, { botToken: 'x' }],
         ['GET', `/api/teams/${s.team.id}/im/wechat/login/wx_test`],
         ['POST', `/api/teams/${s.team.id}/skills/import`, { localPath: '/nonexistent-path' }],
-        ['GET', `/api/teams/${s.team.id}/skills/import-candidates`],
         ['POST', '/api/skills', { name: 's1', description: 'd', files: [] }],
         ['POST', '/api/schedules', { name: 'x' }],
         ['POST', '/api/design-shares', {}],

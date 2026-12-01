@@ -7,11 +7,16 @@ export const MAX_SKILL_FILE_BYTES = 512_000;
 
 export const MAX_SKILL_TOTAL_BYTES = 2_000_000;
 
+export const MAX_COMPUTER_SKILL_FILES = 256;
+
+export const MAX_COMPUTER_SKILLS = 300;
+
 export const skillRecordSchema = z.object({
   id: recordId,
   teamId: recordId,
   name: z.string(),
   description: z.string().nullable(),
+  computerName: z.string().optional(),
 });
 export type SkillRecord = z.infer<typeof skillRecordSchema>;
 
@@ -45,23 +50,6 @@ export const importSkillBodySchema = z
     message: 'invalid body: exactly one of localPath or url is required',
   });
 export type ImportSkillBody = z.infer<typeof importSkillBodySchema>;
-
-export const skillImportCandidateSchema = z.object({
-  id: z.string(),
-  description: z.string().nullable(),
-  sourcePath: z.string(),
-  alreadyImported: z.boolean(),
-  problem: z.enum(['missing-name', 'invalid-name', 'missing-description']).nullable(),
-});
-export type SkillImportCandidate = z.infer<typeof skillImportCandidateSchema>;
-
-export const skillImportCandidatesResponseSchema = z.object({
-  candidates: z.array(skillImportCandidateSchema),
-  skippedSources: z.array(
-    z.object({ root: z.string(), reason: z.enum(['missing', 'unreadable']) }),
-  ),
-});
-export type SkillImportCandidatesResponse = z.infer<typeof skillImportCandidatesResponseSchema>;
 
 export const SKILL_DIR_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 

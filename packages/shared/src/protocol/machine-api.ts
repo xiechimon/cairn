@@ -19,6 +19,14 @@ export const MACHINE_ENDPOINTS: readonly MachineEndpoint[] = [
     path: '/api/machine/workspaces/reclaimable',
     note: '哪些本机工作区属于已结束或已归档的任务（可回收）',
   },
+  {
+    path: '/api/machine/computer-skills',
+    note: 'full list of the skills in this computer shared skills folders; the answer names the ones whose files the server still needs',
+  },
+  {
+    path: '/api/machine/computer-skills/files',
+    note: 'the files of one reported skill, verified against the reported hashes before they are kept',
+  },
   { path: '/api/machine/stream', note: 'wake SSE 低延迟派发（02 §1.2/§5.4）' },
   { path: '/api/machine/heartbeat/{stepId}', note: '步骤 journal 续活（02 §5.4）' },
   { path: '/api/machine/tool/{stepId}', note: '工具调用回传；remoteTools relay 同径（r5 §3.1）' },

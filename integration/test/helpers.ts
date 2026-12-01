@@ -232,6 +232,7 @@ export async function bootRealServer(opts: {
   const reposDir = takeDir('it-repos-');
   const attachmentsDir = takeDir('it-att-');
   const skillsDir = takeDir('it-skills-');
+  const dataDir = takeDir('it-data-');
   const skillSourcesPath = join(takeDir('it-skill-sources-'), 'skill-sources.json');
   const homeDir = takeDir('it-home-');
   const ownMcpConfig = opts.mcpConfigPath === undefined;
@@ -266,6 +267,7 @@ export async function bootRealServer(opts: {
       reposDir,
       attachmentsDir,
       skillsDir,
+      dataDir,
       skillSourcesPath,
       homeDir,
       webDir: opts.webDir ?? null,

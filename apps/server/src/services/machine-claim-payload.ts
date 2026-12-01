@@ -41,6 +41,7 @@ import { receivesAnswers, undeliveredAnswers } from './answer-delivery.js';
 import { isBackgroundSummaryPrompt } from './background-turn.js';
 import { chiefHistoryFor } from './chief-claim-history.js';
 import { chiefLastRanOnOtherAccount, chiefLastRanOnOtherMachine } from './claude-account-hold.js';
+import { scanTeamSkills } from './computer-skills.js';
 import { rotatesPastCompaction } from './coordinator-context.js';
 import { resolveCoordinatorRemoteTools } from './coordinator-diagnostics.js';
 import { chiefTurnContext, writeTurnStateGuarded } from './coordinator-steps.js';
@@ -61,7 +62,6 @@ import {
   memoryOwnerOf,
   type RouteProfile,
 } from './routing-rules.js';
-import { scanLocalSkills } from './skills.js';
 import { writeMemoryTraceGuarded } from './step-groups/memory-trace.js';
 import { readQuota } from './step-groups/quota.js';
 import { readSubscription } from './step-groups/subscription.js';
@@ -112,7 +112,7 @@ export function workerSkillInjection(
   agentRow: { defaultSkill: string | null; skillsAllowlist: readonly string[] | null },
   todoRow: { title: string; spec: string },
 ): SkillInjectionRecord {
-  const scanned = new Map(scanLocalSkills(deps.skillsDir).map((s) => [s.id, s]));
+  const scanned = new Map(scanTeamSkills(deps).map((s) => [s.id, s]));
   const granted =
     agentRow.skillsAllowlist === null
       ? [...scanned.keys()]

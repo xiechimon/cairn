@@ -20,6 +20,7 @@ import { readAttachmentMeta } from './attachments.js';
 import { cancelBuild, messageTodo, requestMerge } from './builds.js';
 import type { ChiefToolDeps, TransitionActor } from './chief-tools.js';
 import { confirmBuild, transitionTodos } from './chief-tools.js';
+import { readSkillDocument, scanTeamSkills } from './computer-skills.js';
 import { readConversationPage } from './conversation-page.js';
 import { executeGithubReadTool } from './github-reads.js';
 import { isChiefConversation } from './machines.js';
@@ -31,7 +32,6 @@ import {
 import { listedProjects } from './personal-space.js';
 import { assertPlatformChangeAllowed, setTodoPlatform } from './routing-rules.js';
 import { createSchedule, deleteSchedule, listSchedules, serverTimezone } from './schedules.js';
-import { readSkillDocument, scanLocalSkills } from './skills.js';
 import { createAutonomousTodo, getTodo, listTodos, updateAutonomousTodo } from './todos.js';
 
 export interface McpCallerCtx {
@@ -231,9 +231,9 @@ export async function executeMcpTool(
       if (skillId !== undefined) {
         const path =
           typeof args.path === 'string' && args.path.trim() !== '' ? args.path.trim() : undefined;
-        return json(readSkillDocument(deps.skillsDir, skillId, path));
+        return json(readSkillDocument(deps, skillId, path));
       }
-      const scanned = scanLocalSkills(deps.skillsDir);
+      const scanned = scanTeamSkills(deps);
       return json(scanned.map((k) => ({ id: k.id, name: k.name, description: k.description })));
     }
     case 'machines': {

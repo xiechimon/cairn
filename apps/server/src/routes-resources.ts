@@ -107,6 +107,11 @@ import {
   removeComposioApp,
   revokeComposioApp,
 } from './services/composio-connectors.js';
+import {
+  refuseComputerSkill,
+  resolveTeamSkill,
+  scanTeamSkills,
+} from './services/computer-skills.js';
 import { stepIdOfGitKey } from './services/credentials.js';
 import {
   createDevinSubscription,
@@ -206,19 +211,12 @@ import {
   listSecretsWithEnvValues,
   updateSecret,
 } from './services/secrets.js';
-import {
-  importSkill,
-  listImportCandidates,
-  refreshSkill,
-  type SkillImportOpts,
-} from './services/skill-import.js';
+import { importSkill, refreshSkill, type SkillImportOpts } from './services/skill-import.js';
 import {
   createLocalSkill,
   deleteLocalSkill,
   listSkillFiles,
   readSkillFile,
-  resolveLocalSkill,
-  scanLocalSkills,
   updateLocalSkill,
 } from './services/skills.js';
 import { queuedThreadsByMachine } from './services/step-queue.js';
@@ -500,21 +498,16 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     const teamId = c.req.query('teamId') ?? ctx.team.id;
     requireTeam(ctx, teamId);
     return c.json(
-      scanLocalSkills(ctx.skillsDir).map((s) =>
+      scanTeamSkills(ctx).map((s) =>
         skillRecordSchema.parse({
           id: s.id,
           teamId,
           name: s.name,
           description: s.description,
+          ...(s.computerName !== undefined ? { computerName: s.computerName } : {}),
         }),
       ),
     );
-  });
-
-  app.get('/api/teams/:id/skills/import-candidates', (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    requireOwnerSession(c, 'list skill import candidates on this machine');
-    return c.json(listImportCandidates(ctx.skillsDir));
   });
 
   app.post('/api/skills', async (c) => {
@@ -531,6 +524,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
   app.put('/api/teams/:id/skills/:sid', async (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
+    refuseComputerSkill(ctx, c.req.param('sid'));
     const body = parseWith(createSkillBodySchema, await jsonBody(c), 'body');
     const record = updateLocalSkill(
       {
@@ -549,6 +543,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
     requireOwnerSession(c, 'delete skills on this machine');
+    refuseComputerSkill(ctx, c.req.param('sid'));
     const deleted = await deleteLocalSkill(
       {
         db: ctx.db,
@@ -568,7 +563,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
   app.get('/api/teams/:id/skills/:sid', (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
-    const resolved = resolveLocalSkill(ctx.skillsDir, c.req.param('sid'));
+    const resolved = resolveTeamSkill(ctx, c.req.param('sid'));
     if (!resolved) throw notFound(`skill ${c.req.param('sid')}`);
     return c.json({
       ...skillRecordSchema.parse({
@@ -584,7 +579,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
   app.get('/api/teams/:id/skills/:sid/file', (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
-    const resolved = resolveLocalSkill(ctx.skillsDir, c.req.param('sid'));
+    const resolved = resolveTeamSkill(ctx, c.req.param('sid'));
     if (!resolved) throw notFound(`skill ${c.req.param('sid')}`);
     const fileName = c.req.query('fileName') ?? SKILL_ENTRY_FILE;
     const content = readSkillFile(resolved.dir, fileName);
@@ -605,6 +600,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
     requireOwnerSession(c, 'refresh skills on this machine');
+    refuseComputerSkill(ctx, c.req.param('sid'));
     const record = await refreshSkill(importOpts(teamId), c.req.param('sid'));
     return c.json(record);
   });

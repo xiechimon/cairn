@@ -33,6 +33,7 @@ import {
   ResourceRow,
   RowChevron,
   RowDesc,
+  RowMeta,
   RowText,
   RowTitle,
 } from './parts.js';
@@ -178,51 +179,63 @@ export function SkillsPage() {
                 key={skill.name}
                 onOpen={() =>
                   setDialog({
-                    skill: { id: skill.name, name: skill.name, description: skill.description },
+                    skill: {
+                      id: skill.name,
+                      name: skill.name,
+                      description: skill.description,
+                      ...(skill.computerName !== undefined
+                        ? { computerName: skill.computerName }
+                        : {}),
+                    },
                   })
                 }
                 menu={
-                  <DropdownMenu>
-                    <IconTooltip
-                      label={t('{name} 的菜单', { name: skill.name })}
-                      trigger={
-                        <DropdownMenuTrigger
-                          render={
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              data-testid="skill-row-menu"
-                              className="text-content-tertiary hover:bg-transparent hover:text-foreground aria-expanded:bg-menu-hover aria-expanded:text-foreground pointer-coarse:size-11 dark:hover:bg-transparent dark:aria-expanded:bg-menu-hover"
-                            />
-                          }
-                        />
-                      }
-                    >
-                      <Ellipsis aria-hidden strokeWidth={1.75} />
-                    </IconTooltip>
-                    <KeyedMenuContent
-                      side="bottom"
-                      align="end"
-                      sideOffset={4}
-                      className="w-auto min-w-40"
-                    >
-                      <KeyedMenuItem
-                        shortcut="D"
-                        confirms
-                        variant="destructive"
-                        data-testid="skill-row-menu-delete"
-                        onClick={() => setDeleting({ id: skill.name, name: skill.name })}
+                  skill.computerName !== undefined ? undefined : (
+                    <DropdownMenu>
+                      <IconTooltip
+                        label={t('{name} 的菜单', { name: skill.name })}
+                        trigger={
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                data-testid="skill-row-menu"
+                                className="text-content-tertiary hover:bg-transparent hover:text-foreground aria-expanded:bg-menu-hover aria-expanded:text-foreground pointer-coarse:size-11 dark:hover:bg-transparent dark:aria-expanded:bg-menu-hover"
+                              />
+                            }
+                          />
+                        }
                       >
-                        {t('删除')}
-                      </KeyedMenuItem>
-                    </KeyedMenuContent>
-                  </DropdownMenu>
+                        <Ellipsis aria-hidden strokeWidth={1.75} />
+                      </IconTooltip>
+                      <KeyedMenuContent
+                        side="bottom"
+                        align="end"
+                        sideOffset={4}
+                        className="w-auto min-w-40"
+                      >
+                        <KeyedMenuItem
+                          shortcut="D"
+                          confirms
+                          variant="destructive"
+                          data-testid="skill-row-menu-delete"
+                          onClick={() => setDeleting({ id: skill.name, name: skill.name })}
+                        >
+                          {t('删除')}
+                        </KeyedMenuItem>
+                      </KeyedMenuContent>
+                    </DropdownMenu>
+                  )
                 }
               >
                 <RowText>
                   <RowTitle>{skill.name}</RowTitle>
                   <RowDesc>{skill.description}</RowDesc>
                 </RowText>
+                {skill.computerName !== undefined && (
+                  <RowMeta>{t('来自 {name}', { name: skill.computerName })}</RowMeta>
+                )}
                 <RowChevron />
               </ResourceRow>
             ))}

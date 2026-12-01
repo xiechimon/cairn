@@ -17,6 +17,9 @@ import {
   type MachineClaimBody,
   type MachineComputerFramesBody,
   type MachineComputerFramesResponse,
+  type MachineComputerSkillsReportBody,
+  type MachineComputerSkillsReportResponse,
+  type MachineComputerSkillUploadBody,
   type MachineDoneBody,
   type MachineEnrollResponse,
   type MachineHeartbeatBody,
@@ -47,6 +50,7 @@ import {
   machineAttachmentResponseSchema,
   machineClaimResponseSchema,
   machineComputerFramesResponseSchema,
+  machineComputerSkillsReportResponseSchema,
   machineEnrollPollResponseSchema,
   machineEnrollResponseSchema,
   machineEnrollStartResponseSchema,
@@ -145,6 +149,8 @@ export interface MachineApi {
   recover(): Promise<MachineRecoverResponse>;
   claim(signal?: AbortSignal, body?: MachineClaimBody): Promise<ClaimedStep | null>;
   reclaimableWorkspaces?(conversationIds: string[]): Promise<string[]>;
+  reportComputerSkills?(body: MachineComputerSkillsReportBody): Promise<string[]>;
+  uploadComputerSkill?(body: MachineComputerSkillUploadBody): Promise<void>;
   heartbeat(stepId: string, body?: MachineHeartbeatBody): Promise<void>;
   tool(stepId: string, call: ToolCallRecord): Promise<void>;
   transcriptDelta(stepId: string, text: string): Promise<void>;
@@ -435,6 +441,27 @@ export class MachineClient implements MachineApi {
       },
     );
     return res.conversationIds;
+  }
+
+  async reportComputerSkills(body: MachineComputerSkillsReportBody): Promise<string[]> {
+    const res = await this.request<MachineComputerSkillsReportResponse>(
+      'POST',
+      '/api/machine/computer-skills',
+      {
+        body,
+        signal: AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
+        parse: (raw) => machineComputerSkillsReportResponseSchema.parse(raw),
+      },
+    );
+    return res.upload;
+  }
+
+  async uploadComputerSkill(body: MachineComputerSkillUploadBody): Promise<void> {
+    await this.request('POST', '/api/machine/computer-skills/files', {
+      body,
+      signal: AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
+      parse: (raw) => machineOkResponseSchema.parse(raw),
+    });
   }
 
   async claimAntigravityModelProbe(

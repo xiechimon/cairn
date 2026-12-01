@@ -64,6 +64,7 @@ import {
   setAuthCookie,
 } from './services/browser-session.js';
 import { releaseParkedCoordinatorSteps } from './services/chief.js';
+import { filterKnownSkillIds } from './services/computer-skills.js';
 import { conversationUsage } from './services/conversation-usage.js';
 import { coordinatorRunsOnPi } from './services/coordinator-context.js';
 import { readDeployStatus } from './services/deploy-status.js';
@@ -88,7 +89,6 @@ import {
   upsertWorkPolicy,
 } from './services/routing-rules.js';
 import { buildServerVersionResponse, requestHostUpdate } from './services/server-version.js';
-import { filterKnownSkillIds } from './services/skills.js';
 import { startTeamStreamSession, streamSessionsOf } from './services/team-stream-session.js';
 import { conversationTeamId } from './services/tool-guards.js';
 import { readTopModels, writeTopModels } from './services/top-models.js';
@@ -614,10 +614,10 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
     const body = parseWith(patchWorkPolicyBodySchema, await jsonBody(c), 'body');
     const known: typeof body = { ...body };
     if (body.skillsAllowlist != null) {
-      known.skillsAllowlist = filterKnownSkillIds(ctx.skillsDir, body.skillsAllowlist);
+      known.skillsAllowlist = filterKnownSkillIds(ctx, body.skillsAllowlist);
     }
     if (body.defaultSkill != null) {
-      known.defaultSkill = filterKnownSkillIds(ctx.skillsDir, [body.defaultSkill])[0] ?? null;
+      known.defaultSkill = filterKnownSkillIds(ctx, [body.defaultSkill])[0] ?? null;
     }
     return c.json(upsertWorkPolicy(ctx.db, id, use, known));
   });

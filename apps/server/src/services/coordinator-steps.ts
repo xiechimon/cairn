@@ -67,6 +67,7 @@ import {
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
 import { chiefRowOf } from './chief-rows.js';
 import { recordChiefStop, steeredMessageScopes } from './chief-turns.js';
+import { scanTeamSkills } from './computer-skills.js';
 import { coordinatorRunsOnPi } from './coordinator-context.js';
 import { openTurnCapture, sealCoordinatorTurnSnapshot } from './coordinator-turn-capture.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
@@ -88,7 +89,6 @@ import { convertProviderSchedules } from './provider-schedule-conversion.js';
 import { reportAnsweredIn, reportRefCurrent, reportRefOfPrompt } from './report-turn.js';
 import { coordinatorProfile } from './routing-rules.js';
 import { finishScheduledStep, isValidTimezone, serverTimezone } from './schedules.js';
-import { scanLocalSkills } from './skills.js';
 import { readMemoryTrace, writeMemoryTrace } from './step-groups/memory-trace.js';
 import { readQuota } from './step-groups/quota.js';
 import { readSchedule } from './step-groups/schedule.js';
@@ -527,7 +527,7 @@ export function chiefTurnContext(
   if (ctx && trigger === 'user') {
     const hint = suggestSkillsForMessage(
       stepRow.prompt ?? '',
-      scanLocalSkills(deps.skillsDir).map((s) => ({
+      scanTeamSkills(deps).map((s) => ({
         id: s.id,
         name: s.name,
         description: s.description,
