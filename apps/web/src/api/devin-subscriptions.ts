@@ -6,11 +6,18 @@ import type {
   ProviderFailure,
 } from '@cairn/shared';
 import { devinKeyFromToml } from '@cairn/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
-import { runVerification, type Verification, type VerifyOutcome } from './account-verification.js';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { SubscriptionAccount, SubscriptionModel } from './claude-accounts.js';
-import { api } from './client.js';
+import {
+  createCliSubscriptionOptions,
+  deleteCliSubscriptionOptions,
+  fetchCliSubscriptionUpstreamModels,
+  useCliSubscriptions,
+  useCliSubscriptionVerification,
+  useRenameCliSubscription,
+  useUpdateCliSubscriptionModels,
+  useUpdateCliSubscriptionToken,
+} from './cli-subscriptions.js';
 
 export type { CreateDevinSubscription, DevinSubscription, DevinSubscriptionVerifyResult };
 
@@ -38,20 +45,18 @@ export function toDevinAccount(wire: DevinSubscriptionListEntry, now: number): S
 }
 
 export function useDevinSubscriptions(teamId: string | undefined, live: boolean) {
-  return useQuery({
-    queryKey: ['devin-subscriptions', teamId],
-    queryFn: () =>
-      api.get<DevinSubscriptionListEntry[]>(`/api/teams/${teamId}/devin-subscriptions`),
-    enabled: live && teamId !== undefined,
-  });
+  return useCliSubscriptions<DevinSubscriptionListEntry>('devin', teamId, live);
 }
 
 export function useCreateDevinSubscription(teamId: string | undefined) {
+  const client = useQueryClient();
   return useMutation({
     meta: { action: '添加 Devin 订阅' },
-    mutationFn: (body: CreateDevinSubscription) =>
-      api.post<DevinSubscription>(`/api/teams/${teamId}/devin-subscriptions`, body),
-    gcTime: 0,
+    ...createCliSubscriptionOptions<CreateDevinSubscription, DevinSubscription>(
+      client,
+      'devin',
+      teamId,
+    ),
   });
 }
 
@@ -59,38 +64,16 @@ export function useDeleteDevinSubscription(teamId: string | undefined) {
   const client = useQueryClient();
   return useMutation({
     meta: { action: '移除 Devin 订阅' },
-    mutationFn: (id: string) => api.del<void>(`/api/teams/${teamId}/devin-subscriptions/${id}`),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['devin-subscriptions', teamId] }),
+    ...deleteCliSubscriptionOptions(client, 'devin', teamId),
   });
 }
 
 export function useRenameDevinSubscription(teamId: string | undefined) {
-  const client = useQueryClient();
-  return useMutation({
-    meta: { action: '重命名订阅' },
-    mutationFn: (input: { id: string; label: string }) =>
-      api.patch<DevinSubscription>(`/api/teams/${teamId}/devin-subscriptions/${input.id}`, {
-        label: input.label,
-      }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['devin-subscriptions', teamId] }),
-  });
+  return useRenameCliSubscription<DevinSubscription>('devin', teamId);
 }
 
 export function useUpdateDevinSubscriptionToken(teamId: string | undefined) {
-  const client = useQueryClient();
-  return useMutation({
-    meta: { action: '更新订阅凭据' },
-    mutationFn: (input: { id: string; token: string; expiresAt?: number | null }) =>
-      api.patch<DevinSubscription>(`/api/teams/${teamId}/devin-subscriptions/${input.id}`, {
-        token: input.token,
-        ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
-      }),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ['devin-subscriptions', teamId] });
-      void client.invalidateQueries({ queryKey: ['model-sources', teamId] });
-    },
-    gcTime: 0,
-  });
+  return useUpdateCliSubscriptionToken<DevinSubscription>('devin', teamId);
 }
 
 export type DevinUpstreamModelsResult =
@@ -101,49 +84,13 @@ export function fetchDevinUpstreamModels(
   teamId: string,
   id: string,
 ): Promise<DevinUpstreamModelsResult> {
-  return api.post<DevinUpstreamModelsResult>(
-    `/api/teams/${teamId}/devin-subscriptions/${id}/upstream-models`,
-  );
+  return fetchCliSubscriptionUpstreamModels<DevinUpstreamModelsResult>('devin', teamId, id);
 }
 
 export function useUpdateDevinSubscriptionModels(teamId: string | undefined) {
-  const client = useQueryClient();
-  return useMutation({
-    meta: { action: '更新订阅模型' },
-    mutationFn: (input: { id: string; models: SubscriptionModel[] }) =>
-      api.patch<DevinSubscription>(`/api/teams/${teamId}/devin-subscriptions/${input.id}`, {
-        models: input.models,
-      }),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ['devin-subscriptions', teamId] });
-      void client.invalidateQueries({ queryKey: ['model-sources', teamId] });
-    },
-  });
+  return useUpdateCliSubscriptionModels<SubscriptionModel, DevinSubscription>('devin', teamId);
 }
 
 export function useDevinSubscriptionVerification(teamId: string | undefined) {
-  const client = useQueryClient();
-  const [states, setStates] = useState<Record<string, Verification>>({});
-  const inFlight = useRef(new Set<string>());
-  const verify = async (id: string): Promise<VerifyOutcome | null> => {
-    if (inFlight.current.has(id)) return null;
-    inFlight.current.add(id);
-    setStates((current) => ({ ...current, [id]: { phase: 'verifying' } }));
-    const outcome = await runVerification(() =>
-      api.post<DevinSubscriptionVerifyResult>(
-        `/api/teams/${teamId}/devin-subscriptions/${id}/verify`,
-      ),
-    );
-    inFlight.current.delete(id);
-    setStates((current) => {
-      const { [id]: _settled, ...rest } = current;
-      return {
-        ...rest,
-        [id]: outcome,
-      };
-    });
-    void client.invalidateQueries({ queryKey: ['devin-subscriptions', teamId] });
-    return outcome;
-  };
-  return { states, verify };
+  return useCliSubscriptionVerification('devin', teamId);
 }

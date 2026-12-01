@@ -8,16 +8,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { CreateDevinSubscription } from '../api/devin-subscriptions.js';
 import { extractDevinToken } from '../api/devin-subscriptions.js';
 import { UpdateCairnNotice } from '../board/desktop-update.js';
-import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { InfoTip } from '../components/info-tip.js';
 import { withCodeSpans } from '../components/notice-banner.js';
 import { SignInView } from '../components/sign-in-view.js';
 import { Button } from '../components/ui/button.js';
-import { DialogShell } from '../components/ui/dialog-shell.js';
-import { Input } from '../components/ui/input.js';
 import { devinBridge, devinCapabilityState } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { CliSubscriptionDialog } from './cli-subscription-dialog.js';
 
 function loginFailCopy(reason: string, t: TFunc): string {
   return reason === 'timeout'
@@ -194,82 +192,66 @@ export function AddDevinSubscriptionDialog({
       )
     ) : null;
 
+  const alertMessage =
+    phase === 'failed' || phase === 'import-failed'
+      ? failReason === 'save'
+        ? t('保存失败，请检查填写内容后重试。')
+        : phase === 'import-failed'
+          ? t('没有读到这台 Mac 上的 Devin 登录，请改用下方粘贴。')
+          : loginFailCopy(failReason, t)
+      : null;
+
+  const pasteCollapsed = bridge !== null && (local === null || localAction !== null) && !pasteOpen;
+
   return (
-    <DialogShell
+    <CliSubscriptionDialog
       title={reloginTarget !== undefined ? t('重新登录 Devin') : t('添加 Devin 订阅')}
-      open
       onClose={onClose}
-      size="s"
-      footer={
-        <FormActions
-          className="pt-0"
-          primary={{
-            label: t('保存'),
-            disabled: busy || !label.trim() || !token.trim(),
-            onClick: () => submit(extractDevinToken(token)),
-          }}
-          secondary={{ label: t('取消'), onClick: onClose }}
-        />
-      }
-    >
-      <FormStack className="max-w-none">
-        {localAction}
-        {(phase === 'failed' || phase === 'import-failed') && (
-          <p role="alert" className="m-0 text-meta text-content-tertiary">
-            {failReason === 'save'
-              ? t('保存失败，请检查填写内容后重试。')
-              : phase === 'import-failed'
-                ? t('没有读到这台 Mac 上的 Devin 登录，请改用下方粘贴。')
-                : loginFailCopy(failReason, t)}
+      primary={{
+        label: t('保存'),
+        disabled: busy || !label.trim() || !token.trim(),
+        onClick: () => submit(extractDevinToken(token)),
+      }}
+      topContent={localAction}
+      alertMessage={alertMessage}
+      {...(reloginTarget === undefined
+        ? {
+            labelField: {
+              id: 'devin-subscription-label',
+              testId: 'devin-subscription-label',
+              label: t('名称'),
+              value: label,
+              onChange: setLabel,
+            },
+          }
+        : {})}
+      tokenField={{
+        id: 'devin-subscription-token',
+        testId: 'devin-subscription-token',
+        fieldLabel: 'Token',
+        value: token,
+        onChange: setToken,
+        intro: (
+          <p className="m-0 text-meta text-content-tertiary">
+            {withCodeSpans(
+              t(
+                '在登录过的电脑上 `cat ~/.local/share/devin/credentials.toml`，输出整段粘贴。保存后无法再查看。',
+              ),
+            )}{' '}
+            <InfoTip info={t('仅提取所需的访问凭据并加密保存')} />
           </p>
-        )}
-        {reloginTarget === undefined && (
-          <FormField label={t('名称')} htmlFor="devin-subscription-label">
-            <Input
-              className={FORM_CONTROL_CLS}
-              id="devin-subscription-label"
-              data-testid="devin-subscription-label"
-              value={label}
-              onChange={(event) => setLabel(event.target.value)}
-            />
-          </FormField>
-        )}
-        {bridge !== null && (local === null || localAction !== null) && !pasteOpen ? (
-          <Button
-            variant="link"
-            size="sm"
-            className="self-start px-0"
-            data-testid="devin-paste-toggle"
-            onClick={() => setPasteOpen(true)}
-          >
-            {t('也可以粘贴 token')}
-          </Button>
-        ) : (
-          <>
-            <p className="m-0 text-meta text-content-tertiary">
-              {withCodeSpans(
-                t(
-                  '在登录过的电脑上 `cat ~/.local/share/devin/credentials.toml`，输出整段粘贴。保存后无法再查看。',
-                ),
-              )}{' '}
-              <InfoTip info={t('仅提取所需的访问凭据并加密保存')} />
-            </p>
-            <FormField label="Token" htmlFor="devin-subscription-token">
-              <Input
-                className={FORM_CONTROL_CLS}
-                id="devin-subscription-token"
-                data-testid="devin-subscription-token"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
-              />
-            </FormField>
-          </>
-        )}
-        {error && <p role="alert">{t('保存失败，请检查填写内容后重试。')}</p>}
-      </FormStack>
-    </DialogShell>
+        ),
+        ...(pasteCollapsed
+          ? {
+              collapsedToggle: {
+                testId: 'devin-paste-toggle',
+                label: t('也可以粘贴 token'),
+                onOpen: () => setPasteOpen(true),
+              },
+            }
+          : {}),
+      }}
+      error={error}
+    />
   );
 }

@@ -7,7 +7,7 @@ import type {
   ProviderFailure,
 } from '@cairn/shared';
 import { antigravityKeyFromText } from '@cairn/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import {
   runVerification,
@@ -16,6 +16,16 @@ import {
   type VerifyOutcome,
 } from './account-verification.js';
 import type { SubscriptionAccount, SubscriptionModel } from './claude-accounts.js';
+import {
+  createCliSubscriptionOptions,
+  deleteCliSubscriptionOptions,
+  fetchCliSubscriptionUpstreamModels,
+  refreshCliQuotaOptions,
+  useCliSubscriptions,
+  useRenameCliSubscription,
+  useUpdateCliSubscriptionModels,
+  useUpdateCliSubscriptionToken,
+} from './cli-subscriptions.js';
 import { ApiError, api } from './client.js';
 import { MODEL_ROUTING_KEY } from './model-routing.js';
 
@@ -59,23 +69,14 @@ export function toAntigravityAccount(
 }
 
 export function useAntigravitySubscriptions(teamId: string | undefined, live: boolean) {
-  return useQuery({
-    queryKey: ['antigravity-subscriptions', teamId],
-    queryFn: () =>
-      api.get<AntigravitySubscriptionListEntry[]>(`/api/teams/${teamId}/antigravity-subscriptions`),
-    enabled: live && teamId !== undefined,
-  });
+  return useCliSubscriptions<AntigravitySubscriptionListEntry>('antigravity', teamId, live);
 }
 
 export function useRefreshAntigravityQuota(teamId: string | undefined) {
   const client = useQueryClient();
   return useMutation({
     meta: { action: '刷新 Antigravity 用量' },
-    mutationFn: () =>
-      api.post<AntigravitySubscriptionListEntry[]>(
-        `/api/teams/${teamId}/antigravity-subscriptions/quota`,
-      ),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['antigravity-subscriptions', teamId] }),
+    ...refreshCliQuotaOptions<AntigravitySubscriptionListEntry>(client, 'antigravity', teamId),
   });
 }
 
@@ -85,11 +86,14 @@ const HOST_LOGIN_VERIFY_TIMEOUT_MS =
   VERIFY_TIMEOUT_MS + HOST_LOGIN_RETRY_ATTEMPTS * HOST_LOGIN_RETRY_MS + 15_000;
 
 export function useCreateAntigravitySubscription(teamId: string | undefined) {
+  const client = useQueryClient();
   return useMutation({
     meta: { action: '添加 Antigravity 订阅' },
-    mutationFn: (body: CreateAntigravitySubscription) =>
-      api.post<AntigravitySubscription>(`/api/teams/${teamId}/antigravity-subscriptions`, body),
-    gcTime: 0,
+    ...createCliSubscriptionOptions<CreateAntigravitySubscription, AntigravitySubscription>(
+      client,
+      'antigravity',
+      teamId,
+    ),
   });
 }
 
@@ -113,47 +117,16 @@ export function useDeleteAntigravitySubscription(teamId: string | undefined) {
   const client = useQueryClient();
   return useMutation({
     meta: { action: '移除 Antigravity 订阅' },
-    mutationFn: (id: string) =>
-      api.del<void>(`/api/teams/${teamId}/antigravity-subscriptions/${id}`),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ['antigravity-subscriptions', teamId] });
-      void client.invalidateQueries({ queryKey: ['model-sources', teamId] });
-      void client.invalidateQueries({ queryKey: [MODEL_ROUTING_KEY, teamId] });
-    },
+    ...deleteCliSubscriptionOptions(client, 'antigravity', teamId, true),
   });
 }
 
 export function useRenameAntigravitySubscription(teamId: string | undefined) {
-  const client = useQueryClient();
-  return useMutation({
-    meta: { action: '重命名订阅' },
-    mutationFn: (input: { id: string; label: string }) =>
-      api.patch<AntigravitySubscription>(
-        `/api/teams/${teamId}/antigravity-subscriptions/${input.id}`,
-        { label: input.label },
-      ),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['antigravity-subscriptions', teamId] }),
-  });
+  return useRenameCliSubscription<AntigravitySubscription>('antigravity', teamId);
 }
 
 export function useUpdateAntigravitySubscriptionToken(teamId: string | undefined) {
-  const client = useQueryClient();
-  return useMutation({
-    meta: { action: '更新订阅凭据' },
-    mutationFn: (input: { id: string; token: string; expiresAt?: number | null }) =>
-      api.patch<AntigravitySubscription>(
-        `/api/teams/${teamId}/antigravity-subscriptions/${input.id}`,
-        {
-          token: input.token,
-          ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
-        },
-      ),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ['antigravity-subscriptions', teamId] });
-      void client.invalidateQueries({ queryKey: ['model-sources', teamId] });
-    },
-    gcTime: 0,
-  });
+  return useUpdateCliSubscriptionToken<AntigravitySubscription>('antigravity', teamId);
 }
 
 export interface AntigravityVerifyOptions {
@@ -293,26 +266,19 @@ export function fetchAntigravityUpstreamModels(
   teamId: string,
   id: string,
 ): Promise<AntigravityUpstreamModelsResult> {
-  return api.post<AntigravityUpstreamModelsResult>(
-    `/api/teams/${teamId}/antigravity-subscriptions/${id}/upstream-models`,
+  return fetchCliSubscriptionUpstreamModels<AntigravityUpstreamModelsResult>(
+    'antigravity',
+    teamId,
+    id,
   );
 }
 
 export function useUpdateAntigravitySubscriptionModels(teamId: string | undefined) {
-  const client = useQueryClient();
-  return useMutation({
-    meta: { action: '更新订阅模型' },
-    mutationFn: (input: { id: string; models: SubscriptionModel[] }) =>
-      api.patch<AntigravitySubscription>(
-        `/api/teams/${teamId}/antigravity-subscriptions/${input.id}`,
-        { models: input.models },
-      ),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ['antigravity-subscriptions', teamId] });
-      void client.invalidateQueries({ queryKey: ['model-sources', teamId] });
-      void client.invalidateQueries({ queryKey: [MODEL_ROUTING_KEY, teamId] });
-    },
-  });
+  return useUpdateCliSubscriptionModels<SubscriptionModel, AntigravitySubscription>(
+    'antigravity',
+    teamId,
+    true,
+  );
 }
 
 export interface AntigravityRunnerTarget {

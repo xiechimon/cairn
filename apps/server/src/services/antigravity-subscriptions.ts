@@ -19,7 +19,7 @@ import {
   isInternalAntigravityModelId,
   isRegisteredMachine,
 } from '@cairn/shared';
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   antigravitySubscription,
@@ -37,6 +37,7 @@ import {
   verifyAntigravitySubscription,
 } from './antigravity-subscription-verification.js';
 import { dispatchAntigravityUsageProbe } from './antigravity-usage-probes.js';
+import { CliSubscriptionService, expiresPatch } from './cli-subscriptions.js';
 import { requestAntigravityVerify } from './machine-antigravity-verify.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { timedCheck } from './subscription-check.js';
@@ -44,10 +45,8 @@ import {
   assertLabelHidesToken,
   claimRateWindow,
   dedupeSubscriptionModels,
-  refuseWhileRunning,
 } from './subscription-helpers.js';
 import { modelTurnFailure, runSubscriptionModelTurn } from './subscription-model-turn.js';
-import { subscriptionUsageStats } from './subscription-usage.js';
 
 export type AntigravityAccountStepsPage = {
   steps: {
@@ -119,39 +118,12 @@ function toRecord(row: Row): AntigravitySubscription {
   };
 }
 
-function subscriptionRow(db: Pick<Db, 'select'>, teamId: string, id: string): Row | undefined {
-  return db
-    .select()
-    .from(antigravitySubscription)
-    .where(and(eq(antigravitySubscription.teamId, teamId), eq(antigravitySubscription.id, id)))
-    .get();
-}
-
-function enabledRow(db: Pick<Db, 'select'>, teamId: string): Row | undefined {
-  return db
-    .select()
-    .from(antigravitySubscription)
-    .where(
-      and(eq(antigravitySubscription.teamId, teamId), isNotNull(antigravitySubscription.enabledAt)),
-    )
-    .get();
-}
-
-function runningStepCount(db: Pick<Db, 'select'>, subscriptionId: string): number {
-  return (
-    db
-      .select({ n: count() })
-      .from(step)
-      .leftJoin(stepSubscription, eq(stepSubscription.stepId, step.id))
-      .where(
-        and(
-          eq(step.status, 'claimed'),
-          eq(stepSubscription.antigravitySubscriptionId, subscriptionId),
-        ),
-      )
-      .get()?.n ?? 0
-  );
-}
+const subscriptions = new CliSubscriptionService<Row, AntigravitySubscription>({
+  table: antigravitySubscription,
+  stepColumn: stepSubscription.antigravitySubscriptionId,
+  notFoundLabel: 'Antigravity subscription connection',
+  toRecord,
+});
 
 function registeredRunners(db: Pick<Db, 'select'>, teamId: string): Runner[] {
   return db
@@ -212,7 +184,7 @@ function bindRunner(db: RunnerDb, row: Row, runnerId: string): string | null {
     .run();
   return pinned.changes === 1
     ? runnerId
-    : (subscriptionRow(db, row.teamId, row.id)?.runnerId ?? null);
+    : (subscriptions.row(db, row.teamId, row.id)?.runnerId ?? null);
 }
 
 function resolveBoundRunner(db: Pick<Db, 'select'>, row: Row) {
@@ -315,8 +287,7 @@ export function patchAntigravitySubscription(
   id: string,
   patch: PatchAntigravitySubscription,
 ): AntigravitySubscription {
-  const row = subscriptionRow(deps.db, teamId, id);
-  if (!row) throw notFound('Antigravity subscription connection');
+  const row = subscriptions.requireRow(deps.db, teamId, id);
   const effectiveLabel = patch.label ?? row.label;
   const hostMode = isHostModeRow(row);
   if (patch.token !== undefined) {
@@ -342,11 +313,7 @@ export function patchAntigravitySubscription(
       ...(patch.token !== undefined
         ? { tokenCipher: deps.box.seal(patch.token), lastCheck: null }
         : {}),
-      ...(patch.expiresAt !== undefined
-        ? { expiresAt: patch.expiresAt }
-        : patch.token !== undefined
-          ? { expiresAt: null }
-          : {}),
+      ...expiresPatch(patch.expiresAt, patch.token !== undefined, null),
     };
     if (Object.keys(changes).length > 0) {
       tx.update(antigravitySubscription)
@@ -370,54 +337,12 @@ export async function enableAntigravitySubscription(
   id: string,
   opts: { signal?: AbortSignal } = {},
 ): Promise<AntigravitySubscription> {
-  const target = subscriptionRow(deps.db, teamId, id);
-  if (!target) throw notFound('Antigravity subscription connection');
-  if (target.expiresAt !== null && target.expiresAt <= nowMs()) {
-    throw new HttpError(409, 'This token has expired.', undefined, { code: 'expired' });
-  }
-  if (target.enabledAt !== null) return toRecord(target);
-  const enabledBefore = enabledRow(deps.db, teamId)?.id ?? null;
-  const verified = await verifyRowCredentials(deps, target, opts.signal);
-  if (opts.signal?.aborted || !verified.ok) {
-    throw new HttpError(
-      409,
-      'The new account did not pass verification; the current account stays enabled.',
-      verified.reason ?? 'failed',
-      { code: 'precheck-failed' },
-    );
-  }
-  const enabledAt = nowMs();
-  try {
-    return deps.db.transaction((tx) => {
-      const fresh = subscriptionRow(tx, teamId, id);
-      if (!fresh) throw notFound('Antigravity subscription connection');
-      if (fresh.expiresAt !== null && fresh.expiresAt <= enabledAt) {
-        throw new HttpError(409, 'This token has expired.', undefined, { code: 'expired' });
-      }
-      if (fresh.tokenCipher !== target.tokenCipher || fresh.runnerId !== target.runnerId) {
-        throw new HttpError(409, 'This subscription changed; try again.', undefined, {
-          code: 'conflict',
-        });
-      }
-      if (fresh.enabledAt !== null) return toRecord(fresh);
-      const current = enabledRow(tx, teamId);
-      if ((current?.id ?? null) !== enabledBefore) {
-        throw new HttpError(409, 'The enabled account changed; try again.', undefined, {
-          code: 'conflict',
-        });
-      }
-      if (current) {
-        refuseWhileRunning(() => runningStepCount(tx, current.id), 'switch away from');
-        tx.update(antigravitySubscription)
-          .set({ enabledAt: null })
-          .where(
-            and(
-              eq(antigravitySubscription.teamId, teamId),
-              eq(antigravitySubscription.id, current.id),
-            ),
-          )
-          .run();
-      }
+  return subscriptions.enable(deps.db, teamId, id, {
+    ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+    verify: (target) => verifyRowCredentials(deps, target, opts.signal),
+    conflictCheck: (target, fresh) =>
+      fresh.tokenCipher !== target.tokenCipher || fresh.runnerId !== target.runnerId,
+    onEnableInTx: (tx, innerTeamId, fresh, verified, enabledAt) => {
       const seeded =
         !isHostModeRow(fresh) &&
         fresh.models.length === 0 &&
@@ -427,18 +352,13 @@ export async function enableAntigravitySubscription(
           : undefined;
       tx.update(antigravitySubscription)
         .set({ enabledAt, ...(seeded !== undefined ? { models: seeded } : {}) })
-        .where(and(eq(antigravitySubscription.teamId, teamId), eq(antigravitySubscription.id, id)))
+        .where(
+          and(eq(antigravitySubscription.teamId, innerTeamId), eq(antigravitySubscription.id, id)),
+        )
         .run();
-      return toRecord({ ...fresh, enabledAt, ...(seeded !== undefined ? { models: seeded } : {}) });
-    });
-  } catch (error) {
-    if (error instanceof Error && /UNIQUE/i.test(error.message)) {
-      throw new HttpError(409, 'The enabled account changed; try again.', undefined, {
-        code: 'conflict',
-      });
-    }
-    throw error;
-  }
+      return seeded !== undefined ? { models: seeded } : {};
+    },
+  });
 }
 
 export function disableAntigravitySubscription(
@@ -446,17 +366,7 @@ export function disableAntigravitySubscription(
   teamId: string,
   id: string,
 ): AntigravitySubscription {
-  return deps.db.transaction((tx) => {
-    const row = subscriptionRow(tx, teamId, id);
-    if (!row) throw notFound('Antigravity subscription connection');
-    if (row.enabledAt === null) return toRecord(row);
-    refuseWhileRunning(() => runningStepCount(tx, row.id), 'disable');
-    tx.update(antigravitySubscription)
-      .set({ enabledAt: null })
-      .where(and(eq(antigravitySubscription.teamId, teamId), eq(antigravitySubscription.id, id)))
-      .run();
-    return toRecord({ ...row, enabledAt: null });
-  });
+  return subscriptions.disable(deps.db, teamId, id);
 }
 
 const STEP_KINDS_SHOWN = ['build', 'plan', 'chief', 'review', 'merge'] as const;
@@ -467,9 +377,7 @@ export function listAntigravitySubscriptionSteps(
   id: string,
   limit: number,
 ): AntigravityAccountStepsPage {
-  if (!subscriptionRow(deps.db, teamId, id)) {
-    throw notFound('Antigravity subscription connection');
-  }
+  subscriptions.requireRow(deps.db, teamId, id);
   const rows = deps.db
     .select({ stepRow: step, todoRow: todo, threadRow: chiefThread })
     .from(step)
@@ -504,8 +412,6 @@ export function listAntigravitySubscriptionSteps(
   };
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 function quotaWindowWire(
   window: ClaudeSubscriptionQuotaWindow,
   now: number,
@@ -518,22 +424,8 @@ export function listAntigravitySubscriptions(
   deps: Pick<Deps, 'db'>,
   teamId: string,
 ): AntigravitySubscriptionListEntry[] {
-  const rows = deps.db
-    .select()
-    .from(antigravitySubscription)
-    .where(eq(antigravitySubscription.teamId, teamId))
-    .orderBy(desc(antigravitySubscription.createdAt), desc(antigravitySubscription.id))
-    .all();
-  const now = nowMs();
-  const usage = subscriptionUsageStats(
-    deps.db,
-    stepSubscription.antigravitySubscriptionId,
-    rows.map((row) => row.id),
-    now - DAY_MS,
-  );
   const runnerLogins = teamRunnerLogins(deps.db, teamId);
-  return rows.map((row) => {
-    const stats = usage.get(row.id);
+  return subscriptions.list(deps.db, teamId, (row, stats, now) => {
     const login = isHostModeRow(row) ? runnerLogin(deps.db, row) : undefined;
     const runnerModels =
       login?.status === 'ok' ? login.models.map(({ id, name }) => ({ id, name })) : [];
@@ -565,47 +457,30 @@ export function createAntigravitySubscription(
 ): AntigravitySubscription {
   const token = body.token ?? null;
   assertLabelHidesToken(body.label, token);
-  const now = nowMs();
-  const row: Row = {
-    id: newRecordId(),
+  return subscriptions.create(
+    deps.db,
     teamId,
-    label: body.label,
-    tokenCipher: token === null ? null : deps.box.seal(token),
-    runnerId: null,
-    expiresAt: body.expiresAt ?? null,
-    enabledAt: null,
-    quotaWindows: null,
-    models: [],
-    lastCheck: null,
-    createdAt: now,
-  };
-  return deps.db.transaction((tx) => {
-    const current = enabledRow(tx, teamId);
-    const canEnable = row.expiresAt === null || row.expiresAt > now;
-    const replaceExpired =
-      canEnable &&
-      current?.expiresAt != null &&
-      current.expiresAt <= now &&
-      runningStepCount(tx, current.id) === 0;
-    if (replaceExpired) {
-      tx.update(antigravitySubscription)
-        .set({ enabledAt: null })
-        .where(
-          and(
-            eq(antigravitySubscription.teamId, teamId),
-            eq(antigravitySubscription.id, current.id),
-          ),
-        )
-        .run();
-    }
-    const shouldEnable = canEnable && (current === undefined || replaceExpired);
-    const runner = token === null ? subscriptionRunner(tx, teamId, body.runnerId) : undefined;
-    if (token === null && body.runnerId !== undefined && runner === undefined)
-      throw notFound('Runner');
-    const stored = { ...row, runnerId: runner?.id ?? null, enabledAt: shouldEnable ? now : null };
-    tx.insert(antigravitySubscription).values(stored).run();
-    return toRecord(stored);
-  });
+    (tx, now) => {
+      const runner = token === null ? subscriptionRunner(tx, teamId, body.runnerId) : undefined;
+      if (token === null && body.runnerId !== undefined && runner === undefined) {
+        throw notFound('Runner');
+      }
+      return {
+        id: newRecordId(),
+        teamId,
+        label: body.label,
+        tokenCipher: token === null ? null : deps.box.seal(token),
+        runnerId: runner?.id ?? null,
+        expiresAt: body.expiresAt ?? null,
+        enabledAt: null,
+        quotaWindows: null,
+        models: [],
+        lastCheck: null,
+        createdAt: now,
+      };
+    },
+    { guardExpiredSwitchWithRunning: true },
+  );
 }
 
 export async function verifyAntigravitySubscriptionConnection(
@@ -614,12 +489,7 @@ export async function verifyAntigravitySubscriptionConnection(
   id: string,
   options: { signal?: AbortSignal } = {},
 ): Promise<AntigravitySubscriptionVerifyResult> {
-  const row = deps.db
-    .select()
-    .from(antigravitySubscription)
-    .where(and(eq(antigravitySubscription.teamId, teamId), eq(antigravitySubscription.id, id)))
-    .get();
-  if (!row) throw notFound('Antigravity subscription connection');
+  const row = subscriptions.requireRow(deps.db, teamId, id);
   if (row.expiresAt !== null && row.expiresAt <= nowMs()) return { ok: false, reason: 'auth' };
   const inFlight = activeVerifications.get(deps.db) ?? new Set<string>();
   if (inFlight.has(row.id)) {
@@ -649,7 +519,7 @@ export async function verifyAntigravitySubscriptionConnection(
     const result: AntigravitySubscriptionVerifyResult = { ...rest, check };
     if (!options.signal?.aborted) {
       deps.db.transaction((tx) => {
-        const fresh = subscriptionRow(tx, teamId, row.id);
+        const fresh = subscriptions.row(tx, teamId, row.id);
         if (
           fresh === undefined ||
           fresh.tokenCipher !== row.tokenCipher ||
@@ -690,8 +560,7 @@ export async function antigravitySubscriptionUpstreamModels(
   id: string,
   signal?: AbortSignal,
 ): Promise<UpstreamModelsResult> {
-  const row = subscriptionRow(deps.db, teamId, id);
-  if (!row) throw notFound('Antigravity subscription connection');
+  const row = subscriptions.requireRow(deps.db, teamId, id);
   const fallback = (
     failure: ProviderFailure,
     httpStatus: number | null = null,
@@ -760,8 +629,7 @@ export async function testAntigravitySubscriptionModel(
   model: string,
   signal?: AbortSignal,
 ): Promise<ProviderTestResult> {
-  const row = subscriptionRow(deps.db, teamId, id);
-  if (!row) throw notFound('Antigravity subscription connection');
+  const row = subscriptions.requireRow(deps.db, teamId, id);
   if (row.expiresAt !== null && row.expiresAt <= nowMs()) return modelTurnFailure('auth');
   const isHost = isHostModeRow(row);
   const host = isHost ? runnerLogin(deps.db, row) : null;
@@ -790,7 +658,7 @@ export async function testAntigravitySubscriptionModel(
         ? { mode: 'antigravity-host', model }
         : { mode: 'antigravity-key', model, token: deps.box.open(cipher) },
     (machineId) => {
-      const fresh = subscriptionRow(deps.db, teamId, id);
+      const fresh = subscriptions.row(deps.db, teamId, id);
       if (
         !fresh ||
         fresh.tokenCipher !== cipher ||
@@ -841,7 +709,7 @@ async function probeAndStoreAntigravityQuota(
     return;
   }
   const isAuthorized = (machineId: string) => {
-    const fresh = subscriptionRow(deps.db, row.teamId, row.id);
+    const fresh = subscriptions.row(deps.db, row.teamId, row.id);
     if (
       fresh === undefined ||
       fresh.enabledAt === null ||
@@ -872,7 +740,7 @@ async function probeAndStoreAntigravityQuota(
   if (probed.status !== 'ok' || !isAuthorized(probed.machineId)) return;
 
   deps.db.transaction((tx) => {
-    const fresh = subscriptionRow(tx, row.teamId, row.id);
+    const fresh = subscriptions.row(tx, row.teamId, row.id);
     if (
       fresh === undefined ||
       fresh.enabledAt === null ||
@@ -895,7 +763,7 @@ export async function refreshAntigravityQuota(
   teamId: string,
   options: { force?: boolean; signal?: AbortSignal } = {},
 ): Promise<AntigravitySubscriptionListEntry[]> {
-  const row = activeSubscriptionRow(deps, teamId);
+  const row = subscriptions.activeRow(deps.db, teamId);
   const now = nowMs();
   if (
     row !== undefined &&
@@ -940,7 +808,7 @@ export function openAntigravitySubscription(
   if (provider !== 'antigravity') return undefined;
   if (!boundSubscriptionId)
     throw new HttpError(409, 'The step has no bound Antigravity connection.');
-  const row = subscriptionRow(deps.db, teamId, boundSubscriptionId);
+  const row = subscriptions.row(deps.db, teamId, boundSubscriptionId);
   if (row === undefined) throw new HttpError(409, 'The bound Antigravity connection is missing.');
   if (row.expiresAt !== null && row.expiresAt <= nowMs()) {
     throw new HttpError(409, 'The bound Antigravity connection has expired.');
@@ -954,11 +822,11 @@ export function enabledAntigravitySubscriptionId(
   teamId: string,
   at?: number,
 ): string | null {
-  return activeSubscriptionRow(deps, teamId, at)?.id ?? null;
+  return subscriptions.activeRow(deps.db, teamId, at)?.id ?? null;
 }
 
 export function activeAntigravitySource(db: Pick<Db, 'select'>, teamId: string) {
-  const row = activeSubscriptionRow({ db }, teamId);
+  const row = subscriptions.activeRow(db, teamId);
   if (row === undefined) return { kind: 'none' } as const;
   if (isHostModeRow(row)) {
     return { kind: 'host', login: runnerLogin(db, row), models: row.models } as const;
@@ -978,38 +846,10 @@ export function antigravitySubscriptionAllowsRunner(
   return source.login.status === 'ok' && source.login.runnerId === runnerId;
 }
 
-function activeSubscriptionRow(
-  deps: { db: Pick<Db, 'select'> },
-  teamId: string,
-  at = nowMs(),
-): Row | undefined {
-  return deps.db
-    .select()
-    .from(antigravitySubscription)
-    .where(
-      and(
-        eq(antigravitySubscription.teamId, teamId),
-        isNotNull(antigravitySubscription.enabledAt),
-        or(isNull(antigravitySubscription.expiresAt), gt(antigravitySubscription.expiresAt, at)),
-      ),
-    )
-    .get();
-}
-
 export function deleteAntigravitySubscription(
   deps: { db: Db },
   teamId: string,
   id: string,
 ): boolean {
-  return deps.db.transaction((tx) => {
-    const row = subscriptionRow(tx, teamId, id);
-    if (!row) return false;
-    refuseWhileRunning(() => runningStepCount(tx, row.id), 'delete');
-    return (
-      tx
-        .delete(antigravitySubscription)
-        .where(and(eq(antigravitySubscription.teamId, teamId), eq(antigravitySubscription.id, id)))
-        .run().changes > 0
-    );
-  });
+  return subscriptions.delete(deps.db, teamId, id, { checkRunningWhenDisabled: true });
 }

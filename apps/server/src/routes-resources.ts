@@ -612,216 +612,228 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     ...(ctx.providerTestTimeoutMs !== undefined ? { timeoutMs: ctx.providerTestTimeoutMs } : {}),
   });
 
-  app.get('/api/teams/:id/claude-subscriptions', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(listClaudeSubscriptions(keysvc, teamId));
-  });
+  interface SubscriptionHandlerConfig<TCreate, TPatch> {
+    notFoundLabel: string;
+    parseCreate: (raw: unknown) => TCreate;
+    parsePatch: (raw: unknown) => TPatch;
+    list: (teamId: string) => unknown;
+    create: (c: Context, teamId: string, body: TCreate) => unknown;
+    remove: (teamId: string, cid: string) => boolean;
+    patch: (teamId: string, cid: string, body: TPatch) => unknown;
+    enable: (c: Context, teamId: string, cid: string) => Promise<unknown>;
+    disable: (teamId: string, cid: string) => unknown;
+    verify: (c: Context, teamId: string, cid: string) => Promise<unknown>;
+    upstreamModels: (c: Context, teamId: string, cid: string) => Promise<unknown>;
+    testModel: (
+      teamId: string,
+      cid: string,
+      model: string,
+      signal: AbortSignal,
+    ) => Promise<unknown>;
+    requireOwnerOnTest?: boolean;
+    refreshQuota?: (c: Context, teamId: string) => Promise<unknown>;
+  }
 
-  app.post('/api/teams/:id/claude-subscriptions/quota', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(await refreshClaudeQuota(claudeUpstreamSvc(), teamId));
-  });
+  function subscriptionHandlers<TCreate, TPatch>(spec: SubscriptionHandlerConfig<TCreate, TPatch>) {
+    const param = (c: Context, key: string) => c.req.param(key) ?? '';
+    return {
+      list: (c: Context) => {
+        const teamId = param(c, 'id');
+        requireTeam(ctx, teamId);
+        return c.json(spec.list(teamId));
+      },
+      quota: async (c: Context) => {
+        const teamId = param(c, 'id');
+        requireTeam(ctx, teamId);
+        if (!spec.refreshQuota) throw notFound(spec.notFoundLabel);
+        return c.json(await spec.refreshQuota(c, teamId));
+      },
+      create: async (c: Context) => {
+        const teamId = param(c, 'id');
+        requireTeam(ctx, teamId);
+        requireOwnerSession(c);
+        const body = spec.parseCreate(await jsonBody(c));
+        return c.json(spec.create(c, teamId, body), 201);
+      },
+      remove: (c: Context) => {
+        const teamId = param(c, 'id');
+        requireTeam(ctx, teamId);
+        requireOwnerSession(c);
+        if (!spec.remove(teamId, param(c, 'cid'))) throw notFound(spec.notFoundLabel);
+        return c.body(null, 204);
+      },
+      patch: async (c: Context) => {
+        const teamId = param(c, 'id');
+        requireTeam(ctx, teamId);
+        requireOwnerSession(c);
+        const body = spec.parsePatch(await jsonBody(c));
+        return c.json(spec.patch(teamId, param(c, 'cid'), body));
+      },
+      upstreamModels: async (c: Context) => {
+        const teamId = param(c, 'id');
+        requireTeam(ctx, teamId);
+        return c.json(await spec.upstreamModels(c, teamId, param(c, 'cid')));
+      },
+      testModel: async (c: Context) => {
+        const teamId = param(c, 'id');
+        requireTeam(ctx, teamId);
+        if (spec.requireOwnerOnTest) requireOwnerSession(c);
+        const { model } = parseWith(claudeSubscriptionTestSchema, await jsonBody(c), 'body');
+        return c.json(await spec.testModel(teamId, param(c, 'cid'), model, c.req.raw.signal));
+      },
+      enable: async (c: Context) => {
+        const teamId = param(c, 'id');
+        requireTeam(ctx, teamId);
+        requireOwnerSession(c);
+        return c.json(await spec.enable(c, teamId, param(c, 'cid')));
+      },
+      disable: (c: Context) => {
+        const teamId = param(c, 'id');
+        requireTeam(ctx, teamId);
+        requireOwnerSession(c);
+        return c.json(spec.disable(teamId, param(c, 'cid')));
+      },
+      verify: async (c: Context) => {
+        const teamId = param(c, 'id');
+        requireTeam(ctx, teamId);
+        return c.json(await spec.verify(c, teamId, param(c, 'cid')));
+      },
+    };
+  }
 
-  app.post('/api/teams/:id/claude-subscriptions', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    const body = parseWith(createClaudeSubscriptionSchema, await jsonBody(c), 'body');
-    const created = createClaudeSubscription(keysvc, teamId, body);
-    if (created.enabled) seedClaudeCodeRules(ctx.db, teamId);
-    return c.json(created, 201);
-  });
-
-  app.delete('/api/teams/:id/claude-subscriptions/:cid', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    if (!deleteClaudeSubscription(keysvc, teamId, c.req.param('cid'))) {
-      throw notFound('Claude subscription connection');
-    }
-    return c.body(null, 204);
-  });
-
-  app.patch('/api/teams/:id/claude-subscriptions/:cid', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    const body = parseWith(renameClaudeSubscriptionSchema, await jsonBody(c), 'body');
-    return c.json(updateClaudeSubscription(keysvc, teamId, c.req.param('cid'), body));
-  });
-
-  app.post('/api/teams/:id/claude-subscriptions/:cid/upstream-models', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(
-      await claudeSubscriptionUpstreamModels(claudeUpstreamSvc(), teamId, c.req.param('cid')),
-    );
-  });
-
-  app.post('/api/teams/:id/claude-subscriptions/:cid/test', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(claudeSubscriptionTestSchema, await jsonBody(c), 'body');
-    return c.json(
-      await testClaudeSubscriptionModel(
+  const claudeSub = subscriptionHandlers({
+    notFoundLabel: 'Claude subscription connection',
+    parseCreate: (raw) => parseWith(createClaudeSubscriptionSchema, raw, 'body'),
+    parsePatch: (raw) => parseWith(renameClaudeSubscriptionSchema, raw, 'body'),
+    list: (teamId) => listClaudeSubscriptions(keysvc, teamId),
+    refreshQuota: (_c, teamId) => refreshClaudeQuota(claudeUpstreamSvc(), teamId),
+    create: (_c, teamId, body) => {
+      const created = createClaudeSubscription(keysvc, teamId, body);
+      if (created.enabled) seedClaudeCodeRules(ctx.db, teamId);
+      return created;
+    },
+    remove: (teamId, cid) => deleteClaudeSubscription(keysvc, teamId, cid),
+    patch: (teamId, cid, body) => updateClaudeSubscription(keysvc, teamId, cid, body),
+    upstreamModels: (_c, teamId, cid) =>
+      claudeSubscriptionUpstreamModels(claudeUpstreamSvc(), teamId, cid),
+    testModel: (teamId, cid, model) =>
+      testClaudeSubscriptionModel(claudeUpstreamSvc(), teamId, cid, model),
+    enable: (_c, teamId, cid) => enableClaudeSubscription(claudeUpstreamSvc(), teamId, cid),
+    disable: (teamId, cid) => disableClaudeSubscription(keysvc, teamId, cid),
+    verify: async (_c, teamId, subscriptionId) => {
+      const started = performance.now();
+      const result = await verifySubscriptionConnection(
         claudeUpstreamSvc(),
         teamId,
-        c.req.param('cid'),
-        body.model,
-      ),
-    );
-  });
-
-  app.post('/api/teams/:id/claude-subscriptions/:cid/enable', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    return c.json(await enableClaudeSubscription(claudeUpstreamSvc(), teamId, c.req.param('cid')));
-  });
-
-  app.post('/api/teams/:id/claude-subscriptions/:cid/disable', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    return c.json(disableClaudeSubscription(keysvc, teamId, c.req.param('cid')));
-  });
-
-  app.post('/api/teams/:id/claude-subscriptions/:cid/verify', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const subscriptionId = c.req.param('cid');
-    const started = performance.now();
-    const result = await verifySubscriptionConnection(claudeUpstreamSvc(), teamId, subscriptionId);
-    ctx.logger?.info(
-      {
-        teamId,
         subscriptionId,
-        ok: result.ok,
-        reason: result.reason ?? null,
-        durationMs: Math.round(performance.now() - started),
-      },
-      'Claude subscription verification completed',
-    );
-    return c.json(result);
+      );
+      ctx.logger?.info(
+        {
+          teamId,
+          subscriptionId,
+          ok: result.ok,
+          reason: result.reason ?? null,
+          durationMs: Math.round(performance.now() - started),
+        },
+        'Claude subscription verification completed',
+      );
+      return result;
+    },
   });
+  app.get('/api/teams/:id/claude-subscriptions', claudeSub.list);
+  app.post('/api/teams/:id/claude-subscriptions/quota', claudeSub.quota);
+  app.post('/api/teams/:id/claude-subscriptions', claudeSub.create);
+  app.delete('/api/teams/:id/claude-subscriptions/:cid', claudeSub.remove);
+  app.patch('/api/teams/:id/claude-subscriptions/:cid', claudeSub.patch);
+  app.post('/api/teams/:id/claude-subscriptions/:cid/upstream-models', claudeSub.upstreamModels);
+  app.post('/api/teams/:id/claude-subscriptions/:cid/test', claudeSub.testModel);
+  app.post('/api/teams/:id/claude-subscriptions/:cid/enable', claudeSub.enable);
+  app.post('/api/teams/:id/claude-subscriptions/:cid/disable', claudeSub.disable);
+  app.post('/api/teams/:id/claude-subscriptions/:cid/verify', claudeSub.verify);
 
-  app.get('/api/teams/:id/devin-subscriptions', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(listDevinSubscriptions(keysvc, teamId));
+  const devinSub = subscriptionHandlers({
+    notFoundLabel: 'Devin subscription connection',
+    parseCreate: (raw) => parseWith(createDevinSubscriptionSchema, raw, 'body'),
+    parsePatch: (raw) => parseWith(renameDevinSubscriptionSchema, raw, 'body'),
+    list: (teamId) => listDevinSubscriptions(keysvc, teamId),
+    create: (_c, teamId, body) => createDevinSubscription(keysvc, teamId, body),
+    remove: (teamId, cid) => deleteDevinSubscription(keysvc, teamId, cid),
+    patch: (teamId, cid, body) => updateDevinSubscription(keysvc, teamId, cid, body),
+    upstreamModels: (_c, teamId, cid) => devinSubscriptionUpstreamModels(keysvc, teamId, cid),
+    testModel: (teamId, cid, model, signal) =>
+      testDevinSubscriptionModel(
+        { ...keysvc, machineHub: ctx.machineHub },
+        teamId,
+        cid,
+        model,
+        signal,
+      ),
+    requireOwnerOnTest: true,
+    enable: (_c, teamId, cid) => enableDevinSubscription(keysvc, teamId, cid),
+    disable: (teamId, cid) => disableDevinSubscription(keysvc, teamId, cid),
+    verify: (_c, teamId, cid) => verifyDevinSubscriptionConnection(keysvc, teamId, cid),
   });
+  app.get('/api/teams/:id/devin-subscriptions', devinSub.list);
+  app.post('/api/teams/:id/devin-subscriptions', devinSub.create);
+  app.delete('/api/teams/:id/devin-subscriptions/:cid', devinSub.remove);
+  app.patch('/api/teams/:id/devin-subscriptions/:cid', devinSub.patch);
+  app.post('/api/teams/:id/devin-subscriptions/:cid/upstream-models', devinSub.upstreamModels);
+  app.post('/api/teams/:id/devin-subscriptions/:cid/test', devinSub.testModel);
+  app.post('/api/teams/:id/devin-subscriptions/:cid/enable', devinSub.enable);
+  app.post('/api/teams/:id/devin-subscriptions/:cid/disable', devinSub.disable);
+  app.post('/api/teams/:id/devin-subscriptions/:cid/verify', devinSub.verify);
 
-  app.post('/api/teams/:id/devin-subscriptions', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    const body = parseWith(createDevinSubscriptionSchema, await jsonBody(c), 'body');
-    return c.json(createDevinSubscription(keysvc, teamId, body), 201);
-  });
-
-  app.delete('/api/teams/:id/devin-subscriptions/:cid', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    if (!deleteDevinSubscription(keysvc, teamId, c.req.param('cid'))) {
-      throw notFound('Devin subscription connection');
-    }
-    return c.body(null, 204);
-  });
-
-  app.patch('/api/teams/:id/devin-subscriptions/:cid', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    const body = parseWith(renameDevinSubscriptionSchema, await jsonBody(c), 'body');
-    return c.json(updateDevinSubscription(keysvc, teamId, c.req.param('cid'), body));
-  });
-
-  app.post('/api/teams/:id/devin-subscriptions/:cid/enable', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    return c.json(await enableDevinSubscription(keysvc, teamId, c.req.param('cid')));
-  });
-
-  app.post('/api/teams/:id/devin-subscriptions/:cid/disable', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    return c.json(disableDevinSubscription(keysvc, teamId, c.req.param('cid')));
-  });
-
-  app.post('/api/teams/:id/devin-subscriptions/:cid/verify', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(await verifyDevinSubscriptionConnection(keysvc, teamId, c.req.param('cid')));
-  });
-
-  app.post('/api/teams/:id/devin-subscriptions/:cid/upstream-models', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(await devinSubscriptionUpstreamModels(keysvc, teamId, c.req.param('cid')));
-  });
-
-  app.get('/api/teams/:id/antigravity-subscriptions', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(listAntigravitySubscriptions(keysvc, teamId));
-  });
-
-  app.post('/api/teams/:id/antigravity-subscriptions/quota', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(
-      await refreshAntigravityQuota(antigravitySvc, teamId, { signal: c.req.raw.signal }),
-    );
-  });
-
-  app.post('/api/teams/:id/antigravity-subscriptions', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    const body = parseWith(createAntigravitySubscriptionSchema, await jsonBody(c), 'body');
-    return c.json(createAntigravitySubscription(keysvc, teamId, body), 201);
-  });
-
-  app.delete('/api/teams/:id/antigravity-subscriptions/:cid', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    if (!deleteAntigravitySubscription(keysvc, teamId, c.req.param('cid'))) {
-      throw notFound('Antigravity subscription connection');
-    }
-    return c.body(null, 204);
-  });
-
-  app.patch('/api/teams/:id/antigravity-subscriptions/:cid', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    const body = parseWith(renameAntigravitySubscriptionSchema, await jsonBody(c), 'body');
-    return c.json(patchAntigravitySubscription(keysvc, teamId, c.req.param('cid'), body));
-  });
-
-  app.post('/api/teams/:id/antigravity-subscriptions/:cid/enable', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    return c.json(
-      await enableAntigravitySubscription(antigravitySvc, teamId, c.req.param('cid'), {
+  const antigravitySub = subscriptionHandlers({
+    notFoundLabel: 'Antigravity subscription connection',
+    parseCreate: (raw) => parseWith(createAntigravitySubscriptionSchema, raw, 'body'),
+    parsePatch: (raw) => parseWith(renameAntigravitySubscriptionSchema, raw, 'body'),
+    list: (teamId) => listAntigravitySubscriptions(keysvc, teamId),
+    refreshQuota: (c, teamId) =>
+      refreshAntigravityQuota(antigravitySvc, teamId, { signal: c.req.raw.signal }),
+    create: (_c, teamId, body) => createAntigravitySubscription(keysvc, teamId, body),
+    remove: (teamId, cid) => deleteAntigravitySubscription(keysvc, teamId, cid),
+    patch: (teamId, cid, body) => patchAntigravitySubscription(keysvc, teamId, cid, body),
+    upstreamModels: (c, teamId, cid) =>
+      antigravitySubscriptionUpstreamModels(
+        { ...antigravitySvc, ownerInitiated: isOwnerSession(c) },
+        teamId,
+        cid,
+        c.req.raw.signal,
+      ),
+    testModel: (teamId, cid, model, signal) =>
+      testAntigravitySubscriptionModel(
+        {
+          ...antigravitySvc,
+          machineHub: ctx.machineHub,
+          apiKeyProbeRunnerGrant: (machineId) => apiKeyProbeRunnerGrant(ctx.db, teamId, machineId),
+        },
+        teamId,
+        cid,
+        model,
+        signal,
+      ),
+    requireOwnerOnTest: true,
+    enable: (c, teamId, cid) =>
+      enableAntigravitySubscription(antigravitySvc, teamId, cid, { signal: c.req.raw.signal }),
+    disable: (teamId, cid) => disableAntigravitySubscription(keysvc, teamId, cid),
+    verify: (c, teamId, cid) =>
+      verifyAntigravitySubscriptionConnection(antigravitySvc, teamId, cid, {
         signal: c.req.raw.signal,
       }),
-    );
   });
-
-  app.post('/api/teams/:id/antigravity-subscriptions/:cid/disable', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    return c.json(disableAntigravitySubscription(keysvc, teamId, c.req.param('cid')));
-  });
+  app.get('/api/teams/:id/antigravity-subscriptions', antigravitySub.list);
+  app.post('/api/teams/:id/antigravity-subscriptions/quota', antigravitySub.quota);
+  app.post('/api/teams/:id/antigravity-subscriptions', antigravitySub.create);
+  app.delete('/api/teams/:id/antigravity-subscriptions/:cid', antigravitySub.remove);
+  app.patch('/api/teams/:id/antigravity-subscriptions/:cid', antigravitySub.patch);
+  app.post(
+    '/api/teams/:id/antigravity-subscriptions/:cid/upstream-models',
+    antigravitySub.upstreamModels,
+  );
+  app.post('/api/teams/:id/antigravity-subscriptions/:cid/test', antigravitySub.testModel);
+  app.post('/api/teams/:id/antigravity-subscriptions/:cid/enable', antigravitySub.enable);
+  app.post('/api/teams/:id/antigravity-subscriptions/:cid/disable', antigravitySub.disable);
+  app.post('/api/teams/:id/antigravity-subscriptions/:cid/verify', antigravitySub.verify);
 
   app.get('/api/teams/:id/antigravity-subscriptions/:cid/steps', (c) => {
     const teamId = c.req.param('id');
@@ -829,72 +841,6 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     const limit = Math.min(Math.max(Math.trunc(Number(c.req.query('limit') ?? 20)) || 20, 1), 100);
     return c.json(listAntigravitySubscriptionSteps(keysvc, teamId, c.req.param('cid'), limit));
   });
-
-  app.post('/api/teams/:id/antigravity-subscriptions/:cid/verify', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(
-      await verifyAntigravitySubscriptionConnection(antigravitySvc, teamId, c.req.param('cid'), {
-        signal: c.req.raw.signal,
-      }),
-    );
-  });
-
-  app.post('/api/teams/:id/antigravity-subscriptions/:cid/upstream-models', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(
-      await antigravitySubscriptionUpstreamModels(
-        {
-          ...antigravitySvc,
-          ownerInitiated: isOwnerSession(c),
-        },
-        teamId,
-        c.req.param('cid'),
-        c.req.raw.signal,
-      ),
-    );
-  });
-
-  const testSubscriptionModel = async (
-    vendor: 'devin' | 'antigravity',
-    c: Context,
-    teamId: string,
-    id: string,
-  ) => {
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    const { model } = parseWith(claudeSubscriptionTestSchema, await jsonBody(c), 'body');
-    const signal = c.req.raw.signal;
-    return c.json(
-      vendor === 'devin'
-        ? await testDevinSubscriptionModel(
-            { ...keysvc, machineHub: ctx.machineHub },
-            teamId,
-            id,
-            model,
-            signal,
-          )
-        : await testAntigravitySubscriptionModel(
-            {
-              ...antigravitySvc,
-              machineHub: ctx.machineHub,
-              apiKeyProbeRunnerGrant: (machineId) =>
-                apiKeyProbeRunnerGrant(ctx.db, teamId, machineId),
-            },
-            teamId,
-            id,
-            model,
-            signal,
-          ),
-    );
-  };
-  app.post('/api/teams/:id/devin-subscriptions/:cid/test', (c) =>
-    testSubscriptionModel('devin', c, c.req.param('id'), c.req.param('cid')),
-  );
-  app.post('/api/teams/:id/antigravity-subscriptions/:cid/test', (c) =>
-    testSubscriptionModel('antigravity', c, c.req.param('id'), c.req.param('cid')),
-  );
 
   app.get('/api/teams/:id/subscription-quota/:kind/:accountId', async (c) => {
     const teamId = c.req.param('id');

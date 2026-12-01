@@ -1162,22 +1162,25 @@
           "apps/web/src/resources/claude-subscriptions.tsx",
           "apps/web/src/resources/devin-subscriptions.tsx",
           "apps/web/src/resources/antigravity-subscriptions.tsx",
+          "apps/web/src/resources/cli-subscription-dialog.tsx",
           "apps/web/src/board/antigravity-login-banner.tsx",
           "apps/web/src/antigravity-login-warning.ts",
-          "apps/web/src/api/antigravity-subscriptions.ts"
+          "apps/web/src/api/antigravity-subscriptions.ts",
+          "apps/web/src/api/cli-subscriptions.ts"
         ],
         "daemon": [
-          "apps/daemon/src/backend/antigravity-managed.ts"
+          "apps/daemon/src/backend/managed-runtime.ts",
+          "apps/daemon/src/backend/runtime-channels.ts"
         ],
         "other": [
           "apps/desktop/src/antigravity-auth.ts",
           "apps/desktop/src/preload.ts",
           "apps/desktop/src/main.ts",
-          "packages/shared/src/node/antigravity-install.ts",
           "packages/shared/src/antigravity-local.ts"
         ],
         "server": [
           "apps/server/src/services/providers.ts",
+          "apps/server/src/services/cli-subscriptions.ts",
           "apps/server/src/services/claude-subscriptions.ts",
           "apps/server/src/services/devin-subscriptions.ts",
           "apps/server/src/services/devin-subscription-verification.ts",
@@ -1240,7 +1243,6 @@
         "apps/server/test/antigravity-subscriptions.test.ts",
         "packages/shared/test/devin-local.test.ts",
         "packages/shared/test/antigravity-local.test.ts",
-        "packages/shared/test/antigravity-install.test.ts",
         "apps/web/test/antigravity-login-warning.test.ts",
         "apps/daemon/test/devin-acp.test.ts",
         "apps/daemon/test/devin-managed.test.ts",

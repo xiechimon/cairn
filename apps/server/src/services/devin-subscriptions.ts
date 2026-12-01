@@ -18,11 +18,12 @@ import {
   devinWireModelAtEffort,
   isRegisteredMachine,
 } from '@cairn/shared';
-import { and, count, desc, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
+import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { devinSubscription, machine, step, stepSubscription } from '../db/schema.js';
-import { HttpError, notFound } from '../lib/errors.js';
+import { devinSubscription, machine, stepSubscription } from '../db/schema.js';
+import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { CliSubscriptionService, expiresPatch } from './cli-subscriptions.js';
 import {
   type DevinSubscriptionModelsResult,
   fetchDevinSubscriptionModels,
@@ -30,15 +31,8 @@ import {
 import { verifyDevinSubscription } from './devin-subscription-verification.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { machineRuntimeAvailable } from './runtime-availability.js';
-import { timedCheck } from './subscription-check.js';
-import {
-  assertLabelHidesToken,
-  claimRateWindow,
-  dedupeSubscriptionModels,
-  refuseWhileRunning,
-} from './subscription-helpers.js';
+import { assertLabelHidesToken, dedupeSubscriptionModels } from './subscription-helpers.js';
 import { modelTurnFailure, runSubscriptionModelTurn } from './subscription-model-turn.js';
-import { subscriptionUsageStats } from './subscription-usage.js';
 
 type Deps = { db: Db; box: SecretBox };
 type Row = typeof devinSubscription.$inferSelect;
@@ -84,34 +78,12 @@ function toRecord(row: Row): DevinSubscription {
   };
 }
 
-function subscriptionRow(db: Pick<Db, 'select'>, teamId: string, id: string): Row | undefined {
-  return db
-    .select()
-    .from(devinSubscription)
-    .where(and(eq(devinSubscription.teamId, teamId), eq(devinSubscription.id, id)))
-    .get();
-}
-
-function enabledRow(db: Pick<Db, 'select'>, teamId: string): Row | undefined {
-  return db
-    .select()
-    .from(devinSubscription)
-    .where(and(eq(devinSubscription.teamId, teamId), isNotNull(devinSubscription.enabledAt)))
-    .get();
-}
-
-function runningStepCount(db: Pick<Db, 'select'>, subscriptionId: string): number {
-  return (
-    db
-      .select({ n: count() })
-      .from(step)
-      .leftJoin(stepSubscription, eq(stepSubscription.stepId, step.id))
-      .where(
-        and(eq(step.status, 'claimed'), eq(stepSubscription.devinSubscriptionId, subscriptionId)),
-      )
-      .get()?.n ?? 0
-  );
-}
+const subscriptions = new CliSubscriptionService<Row, DevinSubscription>({
+  table: devinSubscription,
+  stepColumn: stepSubscription.devinSubscriptionId,
+  notFoundLabel: 'Devin subscription connection',
+  toRecord,
+});
 
 export function updateDevinSubscription(
   deps: Deps,
@@ -119,8 +91,7 @@ export function updateDevinSubscription(
   id: string,
   patch: PatchDevinSubscription,
 ): DevinSubscription {
-  const row = subscriptionRow(deps.db, teamId, id);
-  if (!row) throw notFound('Devin subscription connection');
+  const row = subscriptions.requireRow(deps.db, teamId, id);
   const nextToken = patch.token ?? deps.box.open(row.tokenCipher);
   assertLabelHidesToken(patch.label ?? row.label, nextToken);
   const models =
@@ -136,19 +107,13 @@ export function updateDevinSubscription(
             return previous.some((entry) => entry.id === id) ? previous : [{ ...model, id }];
           }),
         );
-  const expiresPatch =
-    patch.expiresAt !== undefined
-      ? { expiresAt: patch.expiresAt }
-      : patch.token !== undefined
-        ? { expiresAt: nowMs() + DEVIN_TOKEN_LIFETIME_MS }
-        : {};
   const changes = {
     ...(patch.label !== undefined ? { label: patch.label } : {}),
     ...(models !== undefined ? { models } : {}),
     ...(patch.token !== undefined
       ? { tokenCipher: deps.box.seal(patch.token), lastCheck: null }
       : {}),
-    ...expiresPatch,
+    ...expiresPatch(patch.expiresAt, patch.token !== undefined, nowMs() + DEVIN_TOKEN_LIFETIME_MS),
   };
   deps.db.update(devinSubscription).set(changes).where(eq(devinSubscription.id, id)).run();
   if (patch.token !== undefined) invalidateUpstreamModels(deps.db, id);
@@ -160,69 +125,13 @@ export async function enableDevinSubscription(
   teamId: string,
   id: string,
 ): Promise<DevinSubscription> {
-  const target = subscriptionRow(deps.db, teamId, id);
-  if (!target) throw notFound('Devin subscription connection');
-  if (target.expiresAt !== null && target.expiresAt <= nowMs()) {
-    invalidateUpstreamModels(deps.db, target.id);
-    throw new HttpError(409, 'This token has expired.', undefined, { code: 'expired' });
-  }
-  if (target.enabledAt !== null) return toRecord(target);
-  const enabledBefore = enabledRow(deps.db, teamId)?.id ?? null;
-  const verified = await verifyDevinSubscription(deps.box.open(target.tokenCipher)).catch(
-    (): DevinSubscriptionVerifyResult => ({ ok: false, reason: 'failed' }),
-  );
-  if (!verified.ok) {
-    invalidateUpstreamModels(deps.db, target.id);
-    throw new HttpError(
-      409,
-      'The new account did not pass verification; the current account stays enabled.',
-      verified.reason ?? 'failed',
-      { code: 'precheck-failed' },
-    );
-  }
-  const now = nowMs();
-  try {
-    return deps.db.transaction((tx) => {
-      const fresh = subscriptionRow(tx, teamId, id);
-      if (!fresh) throw notFound('Devin subscription connection');
-      if (fresh.expiresAt !== null && fresh.expiresAt <= now) {
-        throw new HttpError(409, 'This token has expired.', undefined, { code: 'expired' });
-      }
-      if (fresh.enabledAt !== null) return toRecord(fresh);
-      const current = enabledRow(tx, teamId);
-      if ((current?.id ?? null) !== enabledBefore) {
-        throw new HttpError(
-          409,
-          'The enabled account changed while verifying; try again.',
-          undefined,
-          {
-            code: 'conflict',
-          },
-        );
-      }
-      if (current) {
-        if (current.enabledAt !== null) {
-          refuseWhileRunning(() => runningStepCount(tx, current.id), 'switch away from');
-        }
-        tx.update(devinSubscription)
-          .set({ enabledAt: null })
-          .where(eq(devinSubscription.id, current.id))
-          .run();
-      }
-      tx.update(devinSubscription)
-        .set({ enabledAt: now })
-        .where(eq(devinSubscription.id, id))
-        .run();
-      return toRecord({ ...fresh, enabledAt: now });
-    });
-  } catch (error) {
-    if (error instanceof Error && /UNIQUE/i.test(error.message)) {
-      throw new HttpError(409, 'The enabled account changed; try again.', undefined, {
-        code: 'conflict',
-      });
-    }
-    throw error;
-  }
+  return subscriptions.enable(deps.db, teamId, id, {
+    onInvalidated: (row) => invalidateUpstreamModels(deps.db, row.id),
+    verify: (target) =>
+      verifyDevinSubscription(deps.box.open(target.tokenCipher)).catch(
+        (): DevinSubscriptionVerifyResult => ({ ok: false, reason: 'failed' }),
+      ),
+  });
 }
 
 export function disableDevinSubscription(
@@ -230,40 +139,16 @@ export function disableDevinSubscription(
   teamId: string,
   id: string,
 ): DevinSubscription {
-  return deps.db.transaction((tx) => {
-    const row = subscriptionRow(tx, teamId, id);
-    if (!row) throw notFound('Devin subscription connection');
-    if (row.enabledAt === null) return toRecord(row);
-    refuseWhileRunning(() => runningStepCount(tx, row.id), 'disable');
-    tx.update(devinSubscription).set({ enabledAt: null }).where(eq(devinSubscription.id, id)).run();
-    return toRecord({ ...row, enabledAt: null });
-  });
+  return subscriptions.disable(deps.db, teamId, id);
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 export function listDevinSubscriptions(deps: Deps, teamId: string): DevinSubscriptionListEntry[] {
-  const rows = deps.db
-    .select()
-    .from(devinSubscription)
-    .where(eq(devinSubscription.teamId, teamId))
-    .orderBy(desc(devinSubscription.createdAt), desc(devinSubscription.id))
-    .all();
-  const usage = subscriptionUsageStats(
-    deps.db,
-    stepSubscription.devinSubscriptionId,
-    rows.map((row) => row.id),
-    nowMs() - DAY_MS,
-  );
-  return rows.map((row) => {
-    const stats = usage.get(row.id);
-    return {
-      ...toRecord(row),
-      lastUsedAt: stats?.lastUsedAt ?? null,
-      stepsLast24h: stats?.stepsLast24h ?? null,
-      lastCheck: row.lastCheck,
-    };
-  });
+  return subscriptions.list(deps.db, teamId, (row, stats) => ({
+    ...toRecord(row),
+    lastUsedAt: stats?.lastUsedAt ?? null,
+    stepsLast24h: stats?.stepsLast24h ?? null,
+    lastCheck: row.lastCheck,
+  }));
 }
 
 export function createDevinSubscription(
@@ -272,34 +157,22 @@ export function createDevinSubscription(
   body: CreateDevinSubscription,
 ): DevinSubscription {
   assertLabelHidesToken(body.label, body.token);
-  const now = nowMs();
-  const row = {
-    id: newRecordId(),
+  return subscriptions.create(
+    deps.db,
     teamId,
-    label: body.label,
-    tokenCipher: deps.box.seal(body.token),
-    expiresAt: body.expiresAt ?? null,
-    enabledAt: null as number | null,
-    models: [] as Row['models'],
-    lastCheck: null,
-    createdAt: now,
-  };
-  deps.db.transaction((tx) => {
-    tx.update(devinSubscription)
-      .set({ enabledAt: null })
-      .where(
-        and(
-          eq(devinSubscription.teamId, teamId),
-          isNotNull(devinSubscription.enabledAt),
-          isNotNull(devinSubscription.expiresAt),
-          lte(devinSubscription.expiresAt, now),
-        ),
-      )
-      .run();
-    row.enabledAt = activeSubscriptionRow({ db: tx }, teamId) === undefined ? now : null;
-    tx.insert(devinSubscription).values(row).run();
-  });
-  return toRecord(row);
+    (_tx, now) => ({
+      id: newRecordId(),
+      teamId,
+      label: body.label,
+      tokenCipher: deps.box.seal(body.token),
+      expiresAt: body.expiresAt ?? null,
+      enabledAt: null,
+      models: [],
+      lastCheck: null,
+      createdAt: now,
+    }),
+    { allowExpiredAutoEnable: true },
+  );
 }
 
 export async function verifyDevinSubscriptionConnection(
@@ -307,31 +180,16 @@ export async function verifyDevinSubscriptionConnection(
   teamId: string,
   id: string,
 ): Promise<DevinSubscriptionVerifyResult> {
-  const row = deps.db
-    .select()
-    .from(devinSubscription)
-    .where(and(eq(devinSubscription.teamId, teamId), eq(devinSubscription.id, id)))
-    .get();
-  if (!row) throw notFound('Devin subscription connection');
-  if (row.expiresAt !== null && row.expiresAt <= nowMs()) {
-    invalidateUpstreamModels(deps.db, row.id);
-    return { ok: false, reason: 'auth' };
-  }
-  claimRateWindow(verificationWindows, deps.db, row.id, 'verification attempts');
-  const result = await timedCheck(
-    () =>
+  return subscriptions.verify(deps.db, teamId, id, {
+    windows: verificationWindows,
+    command: 'devin acp · authenticate',
+    via: 'cli',
+    onInvalidated: (row) => invalidateUpstreamModels(deps.db, row.id),
+    run: (row) =>
       Promise.resolve()
         .then(() => verifyDevinSubscription(deps.box.open(row.tokenCipher)))
         .catch((): DevinSubscriptionVerifyResult => ({ ok: false, reason: 'failed' })),
-    { check: 'sign-in', command: 'devin acp · authenticate', via: 'cli', model: null },
-  );
-  if (!result.ok) invalidateUpstreamModels(deps.db, row.id);
-  deps.db
-    .update(devinSubscription)
-    .set({ lastCheck: result.check })
-    .where(eq(devinSubscription.id, row.id))
-    .run();
-  return result;
+  });
 }
 
 const UPSTREAM_MODELS_FAILURE: Record<
@@ -413,8 +271,7 @@ export async function devinSubscriptionUpstreamModels(
   teamId: string,
   id: string,
 ): Promise<UpstreamModelsResult> {
-  const row = subscriptionRow(deps.db, teamId, id);
-  if (!row) throw notFound('Devin subscription connection');
+  const row = subscriptions.requireRow(deps.db, teamId, id);
   if (row.expiresAt !== null && row.expiresAt <= nowMs()) {
     invalidateUpstreamModels(deps.db, row.id);
     return { status: 'failed', failure: 'auth', httpStatus: null };
@@ -437,8 +294,7 @@ export async function testDevinSubscriptionModel(
   model: string,
   signal?: AbortSignal,
 ): Promise<ProviderTestResult> {
-  const row = subscriptionRow(deps.db, teamId, id);
-  if (!row) throw notFound('Devin subscription connection');
+  const row = subscriptions.requireRow(deps.db, teamId, id);
   if (row.expiresAt !== null && row.expiresAt <= nowMs()) return modelTurnFailure('auth');
   const runners = () =>
     deps.db
@@ -473,7 +329,7 @@ export async function testDevinSubscriptionModel(
     current.filter(eligible).map((r) => r.id),
     () => ({ mode: 'devin', model: wire, token: deps.box.open(row.tokenCipher) }),
     (machineId) => {
-      const fresh = subscriptionRow(deps.db, teamId, id);
+      const fresh = subscriptions.row(deps.db, teamId, id);
       return (
         fresh !== undefined &&
         fresh.tokenCipher === row.tokenCipher &&
@@ -489,7 +345,7 @@ export function enabledDevinSubscriptionModels(
   deps: { db: Pick<Db, 'select'> },
   teamId: string,
 ): Pick<DevinSubscriptionModel, 'id' | 'name' | 'thinkingLevels' | 'thinkingDefault'>[] {
-  return (activeSubscriptionRow(deps, teamId)?.models ?? []).map((model) => ({
+  return (subscriptions.activeRow(deps.db, teamId)?.models ?? []).map((model) => ({
     id: model.id,
     name: model.name,
     ...(model.thinkingLevels !== undefined ? { thinkingLevels: model.thinkingLevels } : {}),
@@ -522,42 +378,18 @@ export function enabledDevinSubscriptionId(
   deps: { db: Pick<Db, 'select'> },
   teamId: string,
 ): string | null {
-  return activeSubscriptionRow(deps, teamId)?.id ?? null;
+  return subscriptions.enabledId(deps.db, teamId);
 }
 
 export function hasActiveDevinSubscription(
   deps: { db: Pick<Db, 'select'> },
   teamId: string,
 ): boolean {
-  return activeSubscriptionRow(deps, teamId) !== undefined;
-}
-
-function activeSubscriptionRow(deps: { db: Pick<Db, 'select'> }, teamId: string): Row | undefined {
-  return deps.db
-    .select()
-    .from(devinSubscription)
-    .where(
-      and(
-        eq(devinSubscription.teamId, teamId),
-        isNotNull(devinSubscription.enabledAt),
-        or(isNull(devinSubscription.expiresAt), gt(devinSubscription.expiresAt, nowMs())),
-      ),
-    )
-    .get();
+  return subscriptions.hasActive(deps.db, teamId);
 }
 
 export function deleteDevinSubscription(deps: { db: Db }, teamId: string, id: string): boolean {
-  const removed = deps.db.transaction((tx) => {
-    const row = subscriptionRow(tx, teamId, id);
-    if (!row) return false;
-    if (row.enabledAt !== null) refuseWhileRunning(() => runningStepCount(tx, row.id), 'delete');
-    return (
-      tx
-        .delete(devinSubscription)
-        .where(and(eq(devinSubscription.teamId, teamId), eq(devinSubscription.id, id)))
-        .run().changes > 0
-    );
-  });
+  const removed = subscriptions.delete(deps.db, teamId, id);
   if (removed) invalidateUpstreamModels(deps.db, id);
   return removed;
 }

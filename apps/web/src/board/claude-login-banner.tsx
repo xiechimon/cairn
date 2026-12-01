@@ -12,6 +12,7 @@ import { coordinatorProviderOf } from '../coordinator-provider.js';
 import { useI18n } from '../i18n/provider.js';
 import { AddClaudeSubscriptionDialog } from '../resources/claude-subscriptions.js';
 import {
+  expiryLoginBannerSummary,
   expiryWarningKind,
   SubscriptionLoginBanner,
   type SubscriptionLoginWarning,
@@ -60,22 +61,7 @@ export function ClaudeLoginBanner({ warnings }: { warnings: readonly ClaudeLogin
         warnings={warnings}
         singleTitle={t('Claude 登录需要处理')}
         onSignInAgain={primary === undefined ? undefined : () => setReloginOpen(true)}
-        summary={(items) => {
-          const expired = items.filter((warning) => warning.kind === 'expired').length;
-          const expiring = items.length - expired;
-          return {
-            title:
-              expiring === 0
-                ? t('{count} 处 Claude 登录已过期', { count: expired })
-                : expired === 0
-                  ? t('{count} 处 Claude 登录即将过期', { count: expiring })
-                  : t('{expired} 处已过期，{expiring} 处即将过期', { expired, expiring }),
-            body:
-              expired === 0
-                ? t('到期前换上新的 token，任务才不会中断。')
-                : t('换上新的 token 之前，这些订阅不会接新任务。'),
-          };
-        }}
+        summary={(items) => expiryLoginBannerSummary(items, 'Claude', t)}
       />
       {reloginOpen && primary !== undefined && (
         <AddClaudeSubscriptionDialog

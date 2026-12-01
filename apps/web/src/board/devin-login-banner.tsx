@@ -9,6 +9,7 @@ import { devinSubscriptionLoginWarning } from '../devin-login-warning.js';
 import { useI18n } from '../i18n/provider.js';
 import { AddDevinSubscriptionDialog } from '../resources/devin-subscriptions.js';
 import {
+  expiryLoginBannerSummary,
   expiryWarningKind,
   SubscriptionLoginBanner,
   type SubscriptionLoginWarning,
@@ -65,22 +66,7 @@ export function DevinLoginBanner({ warnings }: { warnings: readonly DevinLoginWa
         warnings={warnings}
         singleTitle={t('Devin 登录需要处理')}
         onSignInAgain={primary === undefined ? undefined : () => setReloginOpen(true)}
-        summary={(items) => {
-          const expired = items.filter((warning) => warning.kind === 'expired').length;
-          const expiring = items.length - expired;
-          return {
-            title:
-              expiring === 0
-                ? t('{count} 处 Devin 登录已过期', { count: expired })
-                : expired === 0
-                  ? t('{count} 处 Devin 登录即将过期', { count: expiring })
-                  : t('{expired} 处已过期，{expiring} 处即将过期', { expired, expiring }),
-            body:
-              expired === 0
-                ? t('到期前换上新的 token，任务才不会中断。')
-                : t('换上新的 token 之前，这些订阅不会接新任务。'),
-          };
-        }}
+        summary={(items) => expiryLoginBannerSummary(items, 'Devin', t)}
       />
       {reloginOpen && primary !== undefined && (
         <AddDevinSubscriptionDialog

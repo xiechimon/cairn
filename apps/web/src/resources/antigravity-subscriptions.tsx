@@ -17,13 +17,10 @@ import { ApiError } from '../api/client.js';
 import { useMachines, useTeams } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { UpdateCairnNotice } from '../board/desktop-update.js';
-import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { InfoTip } from '../components/info-tip.js';
 import { withCodeSpans } from '../components/notice-banner.js';
 import { SignInView } from '../components/sign-in-view.js';
 import { Button } from '../components/ui/button.js';
-import { DialogShell } from '../components/ui/dialog-shell.js';
-import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import {
@@ -33,6 +30,7 @@ import {
 } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { CliSubscriptionDialog } from './cli-subscription-dialog.js';
 
 export { antigravityBridge };
 
@@ -220,28 +218,19 @@ export function AntigravityReloginDialog({
   const checking = capability === 'allowed' && bridge !== null && local === null;
 
   return (
-    <DialogShell
+    <CliSubscriptionDialog
       title={t('重新登录 Antigravity')}
-      open
       onClose={onClose}
-      size="s"
-      footer={
-        <FormActions
-          className="pt-0"
-          {...(canSignIn && !loginActive
-            ? {
-                primary: {
-                  label: login.phase === 'failed' ? t('重试') : t('重新登录'),
-                  testId: 'antigravity-relogin-start',
-                  onClick: () => void startSignIn(),
-                },
-              }
-            : {})}
-          secondary={{ label: t('取消'), onClick: onClose }}
-        />
-      }
-    >
-      <FormStack className="max-w-none">
+      {...(canSignIn && !loginActive
+        ? {
+            primary: {
+              label: login.phase === 'failed' ? t('重试') : t('重新登录'),
+              testId: 'antigravity-relogin-start',
+              onClick: () => void startSignIn(),
+            },
+          }
+        : {})}
+      topContent={
         <div data-testid="antigravity-relogin-state" className="flex min-w-0 flex-col gap-2">
           {capability === 'needs-update' ? (
             <UpdateCairnNotice message={t('更新 Cairn 后即可重新登录 Antigravity。')} />
@@ -276,8 +265,8 @@ export function AntigravityReloginDialog({
             </p>
           )}
         </div>
-      </FormStack>
-    </DialogShell>
+      }
+    />
   );
 }
 
@@ -445,46 +434,35 @@ export function AddAntigravitySubscriptionDialog({
     </div>
   ) : null;
 
+  const alertMessage =
+    login.phase === 'failed'
+      ? loginFailCopy(login.failReason, t, true)
+      : importFailed
+        ? t('未能导入登录凭据，请在这台 Mac 上重新登录 Antigravity。')
+        : null;
+
   return (
-    <DialogShell
+    <CliSubscriptionDialog
       title={t('添加 Antigravity 订阅')}
-      open
       onClose={onClose}
-      size="s"
-      footer={
-        <FormActions
-          className="pt-0"
-          primary={{
-            label: t('保存'),
-            disabled: busy || !label.trim() || (pasteOpen && !token.trim()),
-            onClick: () => {
-              if (!pasteOpen && local?.loggedIn === true && !importFailed) {
-                void importLocal();
-                return;
-              }
-              submit({
-                label: label.trim(),
-                token: pasteOpen ? extractAntigravityToken(token) : null,
-              });
-            },
-          }}
-          secondary={{ label: t('取消'), onClick: onClose }}
-        />
-      }
-    >
-      <FormStack className="max-w-none">
-        {localAction}
-        {login.phase === 'failed' && (
-          <p role="alert" className="m-0 text-meta text-content-tertiary">
-            {loginFailCopy(login.failReason, t, true)}
-          </p>
-        )}
-        {importFailed && (
-          <p role="alert" className="m-0 text-meta text-content-tertiary">
-            {t('未能导入登录凭据，请在这台 Mac 上重新登录 Antigravity。')}
-          </p>
-        )}
-        {!pasteOpen && (
+      primary={{
+        label: t('保存'),
+        disabled: busy || !label.trim() || (pasteOpen && !token.trim()),
+        onClick: () => {
+          if (!pasteOpen && local?.loggedIn === true && !importFailed) {
+            void importLocal();
+            return;
+          }
+          submit({
+            label: label.trim(),
+            token: pasteOpen ? extractAntigravityToken(token) : null,
+          });
+        },
+      }}
+      topContent={localAction}
+      alertMessage={alertMessage}
+      introContent={
+        !pasteOpen ? (
           <p data-testid="antigravity-local-hint" className="m-0 text-meta text-content-tertiary">
             {t('默认使用执行机上已登录的 Antigravity。')}{' '}
             <InfoTip
@@ -493,49 +471,39 @@ export function AddAntigravitySubscriptionDialog({
               )}
             />
           </p>
-        )}
-        <FormField label={t('名称')} htmlFor="antigravity-subscription-label">
-          <Input
-            className={FORM_CONTROL_CLS}
-            id="antigravity-subscription-label"
-            data-testid="antigravity-subscription-label"
-            value={label}
-            onChange={(event) => setLabel(event.target.value)}
-          />
-        </FormField>
-        {!pasteOpen ? (
-          <Button
-            variant="link"
-            size="sm"
-            className="self-start px-0"
-            data-testid="antigravity-paste-toggle"
-            onClick={() => setPasteOpen(true)}
-          >
-            {t('改用 API key')}
-          </Button>
-        ) : (
-          <>
-            <p className="m-0 text-meta text-content-tertiary">
-              {withCodeSpans(t('粘贴 `GEMINI_API_KEY` 或 `.env` 片段。保存后无法再查看。'))}{' '}
-              <InfoTip info={t('Token 加密保存')} />
-            </p>
-            <FormField label="GEMINI_API_KEY" htmlFor="antigravity-subscription-token">
-              <Input
-                className={FORM_CONTROL_CLS}
-                id="antigravity-subscription-token"
-                data-testid="antigravity-subscription-token"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
-              />
-            </FormField>
-          </>
-        )}
-        {error && <p role="alert">{t('保存失败，请检查填写内容后重试。')}</p>}
-      </FormStack>
-    </DialogShell>
+        ) : undefined
+      }
+      labelField={{
+        id: 'antigravity-subscription-label',
+        testId: 'antigravity-subscription-label',
+        label: t('名称'),
+        value: label,
+        onChange: setLabel,
+      }}
+      tokenField={{
+        id: 'antigravity-subscription-token',
+        testId: 'antigravity-subscription-token',
+        fieldLabel: 'GEMINI_API_KEY',
+        value: token,
+        onChange: setToken,
+        intro: (
+          <p className="m-0 text-meta text-content-tertiary">
+            {withCodeSpans(t('粘贴 `GEMINI_API_KEY` 或 `.env` 片段。保存后无法再查看。'))}{' '}
+            <InfoTip info={t('Token 加密保存')} />
+          </p>
+        ),
+        ...(!pasteOpen
+          ? {
+              collapsedToggle: {
+                testId: 'antigravity-paste-toggle',
+                label: t('改用 API key'),
+                onOpen: () => setPasteOpen(true),
+              },
+            }
+          : {}),
+      }}
+      error={error}
+    />
   );
 }
 
