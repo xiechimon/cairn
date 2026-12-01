@@ -65,11 +65,6 @@
     "reason": "external quirk: esbuild single-file output throws SyntaxError on a duplicate createRequire binding"
   },
   {
-    "path": "apps/daemon/test/claude-transcript-path.test.ts",
-    "line": "// macOS spawn cwd is symlink-resolved; transcript slug must match or resume misses.",
-    "reason": "external quirk: macOS resolves the CLI spawn cwd through symlinks"
-  },
-  {
     "path": "apps/web/src/resources/skill-dialog.tsx",
     "line": "    // eslint-disable-next-line react-hooks/exhaustive-deps -- initialize fields only on the open/close edge",
     "reason": "tool directive: eslint-disable for react-hooks/exhaustive-deps kept, explanation in English"
