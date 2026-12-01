@@ -585,12 +585,43 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 @keyframes message-enter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px) scale(0.97);
   }
 }
 
 @utility message-enter {
+  transform-origin: bottom right;
   animation: message-enter 160ms var(--ease-out-strong) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes reply-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+}
+
+@utility reply-enter {
+  transform-origin: top left;
+  animation: reply-enter 200ms var(--ease-out-strong) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes chip-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@utility chip-enter {
+  animation: chip-enter 180ms var(--ease-out-strong) both;
+  animation-delay: calc(min(var(--chip-i, 0), 4) * 35ms);
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }

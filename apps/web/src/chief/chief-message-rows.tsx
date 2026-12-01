@@ -679,6 +679,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         started={started}
         reports={reports}
         glancesReady={glancesReady}
+        entering={entering}
       />
     );
   if (item.kind === 'question')
@@ -755,7 +756,11 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           bubbles
           run={replyRun}
           surface={(children, surfaceRun) => (
-            <MessageBubble side="coordinator" run={surfaceRun} className="max-w-full">
+            <MessageBubble
+              side="coordinator"
+              run={surfaceRun}
+              className={cn('max-w-full', entering && 'reply-enter')}
+            >
               {children}
             </MessageBubble>
           )}
@@ -775,7 +780,10 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         <div
           data-slot="reply-bubble"
           data-testid="chief-reply-bubble"
-          className="rounded-sm data-reply-highlight:bg-(--reply-bubble-highlight)"
+          className={cn(
+            'rounded-sm data-reply-highlight:bg-(--reply-bubble-highlight)',
+            entering && 'reply-enter',
+          )}
           {...(sourceHighlighted ? { [REPLY_HIGHLIGHT_ATTR]: '' } : {})}
         >
           {(item.paragraphs ?? []).map((p, j) => (

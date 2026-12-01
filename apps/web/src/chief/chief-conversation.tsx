@@ -30,6 +30,7 @@ import { FadeScrollerViewport } from '../components/chat/fade-scroller-viewport.
 import { FOLLOW_THRESHOLD, JumpToLatestButton } from '../components/chat/jump-to-latest.js';
 import { TimeDivider } from '../components/chat/message-time.js';
 import type { UnsentActions } from '../components/chat/unsent-send-retry.js';
+import { useArrivals } from '../components/growth.js';
 import { machineSecondary } from '../components/machine-label.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_PRIMARY_BUTTON } from '../components/ui/dialog-shell.js';
@@ -431,6 +432,15 @@ export function ChiefConversation({
       ),
     [allRows],
   );
+  const replyIds = useMemo(
+    () =>
+      rows.flatMap(({ item }) => (item.kind === 'robot' && item.id !== undefined ? [item.id] : [])),
+    [rows],
+  );
+  const arrivedReplies = useArrivals(replyIds, chief.stream !== undefined, {
+    scope: `${draftScope}:${chief.threadId ?? chief.threadTitle ?? ''}`,
+    tailOnly: true,
+  });
   const latestUser = rows.findLast(({ item }) => item.kind === 'user');
   const latestError = rows.findLast(({ item }) => item.kind === 'error');
   const latestUserKey =
@@ -716,7 +726,10 @@ export function ChiefConversation({
   ) => (
     <ChiefStreamRow
       item={item}
-      entering={enteringKey !== null && chiefStreamRowKey(item, i) === enteringKey}
+      entering={
+        (enteringKey !== null && chiefStreamRowKey(item, i) === enteringKey) ||
+        (item.kind === 'robot' && item.id !== undefined && arrivedReplies.has(item.id))
+      }
       onWithdraw={onWithdraw != null ? withdrawSteer : undefined}
       {...(unsent !== undefined ? { unsentActions } : {})}
       joinsPrev={run?.joinsPrev === true}

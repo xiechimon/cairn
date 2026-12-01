@@ -54,7 +54,8 @@ export function LivePulse({ className }: { className?: string }) {
 
 export const TYPING_JOINED_CLS = 'rounded-tl-(--radius-sm)';
 
-const TYPING_PILL = 'inline-flex h-9.5 w-fit items-center gap-1 rounded-full bg-secondary px-4';
+const TYPING_PILL =
+  'inline-flex h-9.5 w-fit items-center gap-1 rounded-full bg-secondary px-4 reply-enter';
 
 function TypingDotMarks() {
   return [0, 1, 2].map((n) => (

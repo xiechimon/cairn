@@ -11,16 +11,67 @@ export function noteCreatedHere(id: string): void {
 
 export const createdHere = (id: string): boolean => madeHere.has(id);
 
-export function useArrivals(ids: readonly string[], ready = true): ReadonlySet<string> {
+export interface ArrivalOptions {
+  scope?: string;
+  tailOnly?: boolean;
+}
+
+export function recordArrivals(
+  known: Set<string>,
+  arrived: Map<string, number>,
+  ids: readonly string[],
+  now: number,
+  tailOnly = false,
+): void {
+  if (!tailOnly) {
+    for (const id of ids) {
+      if (!known.has(id) && !arrived.has(id)) {
+        known.add(id);
+        arrived.set(id, now);
+      }
+    }
+    return;
+  }
+  let lastKnownIndex = -1;
+  for (let i = ids.length - 1; i >= 0; i -= 1) {
+    const id = ids[i];
+    if (id !== undefined && known.has(id)) {
+      lastKnownIndex = i;
+      break;
+    }
+  }
+  const allowAppend = lastKnownIndex >= 0 || known.size === 0;
+  for (let i = 0; i < ids.length; i += 1) {
+    const id = ids[i];
+    if (id === undefined || known.has(id)) continue;
+    known.add(id);
+    if (allowAppend && i > lastKnownIndex && !arrived.has(id)) {
+      arrived.set(id, now);
+    }
+  }
+}
+
+export function useArrivals(
+  ids: readonly string[],
+  ready = true,
+  options?: ArrivalOptions,
+): ReadonlySet<string> {
+  const scope = options?.scope;
+  const tailOnly = options?.tailOnly === true;
   const known = useRef<Set<string> | null>(null);
   const arrived = useRef(new Map<string, number>());
+  const lastScope = useRef(scope);
+  if (lastScope.current !== scope) {
+    lastScope.current = scope;
+    known.current = null;
+    arrived.current.clear();
+  }
   if (known.current === null) {
     if (!ready) return new Set();
     known.current = new Set(ids);
   }
   const now = Date.now();
-  for (const id of ids)
-    if (!known.current.has(id) && !arrived.current.has(id)) arrived.current.set(id, now);
+  recordArrivals(known.current, arrived.current, ids, now, tailOnly);
   return new Set(ids.filter((id) => now - (arrived.current.get(id) ?? -Infinity) < FRESH_MS));
 }
 

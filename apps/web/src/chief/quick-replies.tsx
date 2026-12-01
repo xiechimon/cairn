@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type CSSProperties, useState } from 'react';
 import { Button } from '../components/ui/button.js';
 import { MessageScrollerItem } from '../components/ui/message-scroller.js';
 import { useI18n } from '../i18n/provider.js';
@@ -38,13 +38,14 @@ export function QuickReplies({
         data-testid="chief-quick-replies"
         className="m-0 mt-4 flex min-w-0 flex-wrap gap-3 border-0 p-0"
       >
-        {replies.map((text) => (
+        {replies.map((text, index) => (
           <Button
             key={text}
             variant="ghost"
             data-testid="chief-quick-reply"
             title={text}
-            className={`${REPLY_CHIP_CLS} min-w-0`}
+            style={{ '--chip-i': index } as CSSProperties}
+            className={`${REPLY_CHIP_CLS} chip-enter min-w-0`}
             disabled={sending}
             onClick={() => send(text)}
             onPointerEnter={() => onPreview(text)}
