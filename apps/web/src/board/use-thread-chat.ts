@@ -43,6 +43,7 @@ import { resolveCoordinatorOutage } from '../chief/coordinator-outage.js';
 import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
 import type { TaskSendMode, UnsentSends } from '../chief/outbox.js';
 import { ON_MAC } from '../chief/turn-failure.js';
+import { useOrchestrateStart } from '../chief/use-orchestrate-start.js';
 import type { EarlierPages } from '../components/chat/earlier-loader.js';
 import type { NamedMachine } from '../components/machine-label.js';
 import type { QueuedCapsule } from '../components/queued-capsules.js';
@@ -142,6 +143,7 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
   const [searchParams] = useSearchParams();
   const mutations = useApiMutations(teamId);
   const userId = useSession(live).data?.id;
+  const orchestrateStart = useOrchestrateStart();
   const [stopping, setStopping] = useState(false);
   const stopRequested = useRef(false);
 
@@ -386,8 +388,9 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
           : 'missing';
 
   const started = buildId != null;
+  const canDraftTodo = !started && todo?.phase === 'todo' && todo?.archivedAt == null;
   const open = started && todo?.archivedAt == null && todo?.phase !== 'closed';
-  const writable = live && open;
+  const writable = live && (open || canDraftTodo);
   const fixtureSend = DEMO_MODE
     ? async () => {
         blockDemoWrite();
@@ -410,12 +413,22 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
           });
         }
       : undefined;
+  const draftSend =
+    writable && canDraftTodo && todo != null
+      ? async (text: string) => {
+          const nextSpec = todo.spec.trim() === '' ? text : `${todo.spec.trimEnd()}\n\n${text}`;
+          await mutations.patchTodo.mutateAsync({ id: todoId, body: { spec: nextSpec } });
+          orchestrateStart.orchestrate(todo);
+        }
+      : undefined;
   const send =
     enqueueReply !== undefined
       ? (text: string) => enqueueReply(text, queueReply ? 'queue' : 'reply')
-      : !live && open
-        ? fixtureSend
-        : undefined;
+      : draftSend !== undefined
+        ? draftSend
+        : !live && (open || canDraftTodo)
+          ? fixtureSend
+          : undefined;
   const unsent = useMemo<UnsentSends | undefined>(
     () =>
       live
@@ -536,7 +549,7 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
       messagesPending: messagesQ.isPending,
     }),
     started,
-    locked: !open,
+    locked: !(open || canDraftTodo),
     running,
     retryWaiting,
     stopping,
@@ -549,13 +562,16 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
     platformWait,
     stopped: buildQ.data?.errorMessage === STOP_MESSAGE,
     sendError:
-      mutations.sendSteer.isError &&
-      mutations.sendSteer.variables?.queuedMessageId !== undefined &&
-      mutations.sendSteer.variables.cancelQueued !== true &&
-      mutations.sendSteer.variables?.editQueued !== true
-        ? (describeError(mutations.sendSteer.error, t, { serverText: false }) ??
+      canDraftTodo && mutations.patchTodo.isError
+        ? (describeError(mutations.patchTodo.error, t, { serverText: false }) ??
           t('发送失败，请重试。'))
-        : null,
+        : mutations.sendSteer.isError &&
+            mutations.sendSteer.variables?.queuedMessageId !== undefined &&
+            mutations.sendSteer.variables.cancelQueued !== true &&
+            mutations.sendSteer.variables?.editQueued !== true
+          ? (describeError(mutations.sendSteer.error, t, { serverText: false }) ??
+            t('发送失败，请重试。'))
+          : null,
     ...(unsent !== undefined ? { unsent } : {}),
     queuedMessages: live ? newest?.queuedMessages : undefined,
     retry: () => {
