@@ -3612,4 +3612,8 @@ export const EN: Record<string, string> = {
   '屏幕录制让 Coordinator 看到屏幕，辅助功能让它读取并操作应用':
     'Screen Recording lets the Coordinator see the screen; Accessibility lets it read and operate apps',
   '授权后状态会自动更新，无需重启': 'The status updates by itself once allowed; no restart needed',
+  备份: 'Backup',
+  恢复: 'Restore',
+  默认模型: 'Default model',
+  添加电脑: 'Add computer',
 };

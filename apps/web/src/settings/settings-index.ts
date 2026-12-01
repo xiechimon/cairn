@@ -7,7 +7,7 @@ export interface SettingsRowEntry {
 }
 
 export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
-  { section: 'account', label: '语言', keywords: ['language', 'locale'] },
+  { section: 'account', label: '语言', keywords: ['language', 'locale', 'zh', 'en'] },
   {
     section: 'account',
     label: '推送通知',
@@ -17,5 +17,175 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
     section: 'account',
     label: '颜色主题',
     keywords: ['theme', 'color', 'colour', 'dark', 'light', 'system', '深色', '浅色', '跟随系统'],
+  },
+  {
+    section: 'account',
+    label: '自动备份',
+    keywords: ['backup', 'restore', 'export', 'data', '备份', '恢复'],
+  },
+  {
+    section: 'account',
+    label: '下载全部数据',
+    keywords: ['backup', 'export', 'download', 'data', '导出'],
+  },
+  {
+    section: 'account',
+    label: '导入数据',
+    keywords: ['backup', 'import', 'restore', '导入'],
+  },
+  {
+    section: 'routing',
+    label: '添加服务商',
+    keywords: [
+      'claude',
+      'anthropic',
+      'openai',
+      'chatgpt',
+      'codex',
+      'gemini',
+      'antigravity',
+      'deepseek',
+      'kimi',
+      'qwen',
+      'openrouter',
+      'provider',
+      'subscription',
+      '订阅',
+    ],
+  },
+  {
+    section: 'routing',
+    label: '服务商',
+    keywords: ['claude', 'anthropic', 'openai', 'model', 'routing', 'provider', 'quota', '模型'],
+  },
+  {
+    section: 'routing',
+    label: '模型',
+    keywords: ['coordinator', 'effort', 'thinking', 'claude', '思考强度', '默认模型'],
+  },
+  {
+    section: 'machines',
+    label: '已接入的执行机',
+    keywords: ['runner', 'machine', 'computer', 'mac', 'linux', 'ssh', 'tailscale'],
+  },
+  {
+    section: 'machines',
+    label: '添加执行机',
+    keywords: ['runner', 'tailscale', 'enroll', 'cli', 'pair', '添加电脑'],
+  },
+  {
+    section: 'machines',
+    label: '配对安卓手机',
+    keywords: ['phone', 'android', 'mobile', '手机'],
+  },
+  {
+    section: 'skills',
+    label: '技能',
+    keywords: ['skill', 'skills', 'workflow', '技能'],
+  },
+  {
+    section: 'skills',
+    label: '搜索技能',
+    keywords: ['skill', 'search', 'filter', 'github', 'import'],
+  },
+  {
+    section: 'skills',
+    label: '新建技能',
+    keywords: ['skill', 'create', 'import', 'local'],
+  },
+  {
+    section: 'mcp',
+    label: '已接入',
+    keywords: ['mcp', 'composio', 'connected', 'connector', 'gmail', 'outlook', 'imap', 'qq'],
+  },
+  {
+    section: 'mcp',
+    label: '可接入',
+    keywords: ['mcp', 'composio', 'catalog', 'mail', 'email', 'slack', 'github', 'notion'],
+  },
+  {
+    section: 'mcp',
+    label: '本机配置',
+    keywords: ['mcp', 'local', 'stdio', 'config'],
+  },
+  {
+    section: 'secrets',
+    label: '密钥与环境变量',
+    keywords: ['secret', 'env', 'environment', 'token', 'variable', '环境变量'],
+  },
+  {
+    section: 'secrets',
+    label: '批量添加',
+    keywords: ['secret', 'env', 'bulk', 'import', 'dotenv'],
+  },
+  {
+    section: 'secrets',
+    label: '转为机密',
+    keywords: ['secret', 'mask', 'encrypt', '机密'],
+  },
+  {
+    section: 'vault',
+    label: '网站登录',
+    keywords: ['vault', 'password', 'login', 'username', '密码', '网站'],
+  },
+  {
+    section: 'vault',
+    label: '添加登录',
+    keywords: ['vault', 'password', 'credential', 'login'],
+  },
+  {
+    section: 'vault',
+    label: '网站授权',
+    keywords: ['vault', 'grant', 'authorize', 'browser', 'revoke'],
+  },
+  {
+    section: 'api-keys',
+    label: 'API 密钥',
+    keywords: ['api key', 'token', 'cli', 'mcp', 'bearer'],
+  },
+  {
+    section: 'api-keys',
+    label: '新建 API 密钥',
+    keywords: ['api key', 'create', 'token', 'cli'],
+  },
+  {
+    section: 'api-keys',
+    label: '尚无 API 密钥',
+    keywords: ['api key', 'git', 'mcp', 'script'],
+  },
+  {
+    section: 'remote',
+    label: '登录密码',
+    keywords: ['password', 'remote', 'sign in', 'login', '登录密码'],
+  },
+  {
+    section: 'remote',
+    label: '账号登录',
+    keywords: ['clerk', 'account', 'oauth', 'sign in'],
+  },
+  {
+    section: 'remote',
+    label: '远程访问',
+    keywords: ['remote', 'tailscale', 'pair', 'qr', 'phone', '配对', '二维码'],
+  },
+  {
+    section: 'im',
+    label: '连接 Telegram 机器人',
+    keywords: ['telegram', 'bot', 'im', 'chat'],
+  },
+  {
+    section: 'im',
+    label: '连接 Slack',
+    keywords: ['slack', 'im', 'channel', 'bot'],
+  },
+  {
+    section: 'im',
+    label: '连接微信',
+    keywords: ['wechat', 'weixin', 'qr', 'im', '微信'],
+  },
+  {
+    section: 'im',
+    label: '连接 iMessage',
+    keywords: ['imessage', 'mac', 'sms', 'im'],
   },
 ];
