@@ -35,7 +35,7 @@ const FROZEN_HEX: Record<'dark' | 'light', Record<string, string>> = {
     canvas: '#e7e6e1',
     background: '#ecebe6',
     foreground: '#181818',
-    card: '#e5e4df',
+    card: '#f5f4f0',
     'card-foreground': '#181818',
     popover: '#f8f7f3',
     'popover-foreground': '#181818',
@@ -74,7 +74,7 @@ const FROZEN_RGB: Record<'dark' | 'light', Record<string, string>> = {
     'sidebar-hover': 'rgb(0 0 0 / 0.06)',
     'sidebar-active': 'rgb(0 0 0 / 0.12)',
     'dialog-backdrop': 'rgb(0 0 0 / 0.4)',
-    border: 'rgb(0 0 0 / 0.1)',
+    border: 'rgb(0 0 0 / 0.12)',
   },
 };
 

@@ -201,7 +201,7 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
   return (
     <div
       ref={scrollerRef}
-      className="w-fit max-w-full overflow-x-auto overscroll-x-contain rounded-(--radius-control) border border-border bg-background focus-visible:outline-2 focus-visible:outline-(--focus-ring) focus-visible:outline-offset-0"
+      className="w-fit max-w-full overflow-x-auto overscroll-x-contain rounded-(--radius-control) border border-border bg-card dark:bg-background focus-visible:outline-2 focus-visible:outline-(--focus-ring) focus-visible:outline-offset-0"
       data-testid="md-table"
     >
       <table ref={tableRef} className="w-max border-collapse text-ui text-(--foreground)">
@@ -465,7 +465,7 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
     name ?? (lang === undefined ? t('代码') : t('{lang} 代码', { lang: capitalize(lang) }));
   return (
     <div
-      className="w-fit min-w-48 max-w-full rounded-(--radius-code) border border-border bg-background"
+      className="w-fit min-w-48 max-w-full rounded-(--radius-code) border border-border bg-card dark:bg-background"
       data-testid="md-code-block"
     >
       <div className="flex h-10 items-center gap-0 border-b border-border pr-1.5 pl-5">

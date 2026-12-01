@@ -380,6 +380,15 @@
   border-radius: var(--radius-control);
 }
 
+html.light
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]).bg-transparent:not(
+    .border-0,
+    .border-none,
+    :disabled
+  ) {
+  background-color: var(--popover);
+}
+
 [data-slot="select-content"] {
   border-radius: var(--radius-popover);
   box-shadow: var(--shadow-popover);

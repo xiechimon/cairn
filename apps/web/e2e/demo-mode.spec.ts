@@ -128,7 +128,7 @@ test('banner follows the locale', async ({ page }) => {
 test('a waiting task with one request opens at its start and cannot scroll into blank space', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 1040 });
   await page.goto(`${demo.base}/app?thread=${DEMO.cartMerge}`);
   const column = page.getByTestId('transcript-col');
   await expect(column.getByTestId('user-bubble')).toHaveCount(1);

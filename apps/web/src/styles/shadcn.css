@@ -350,15 +350,15 @@
   --shadow-floating: 0 2px 6px rgb(0 0 0 / 0.08), 0 8px 20px rgb(0 0 0 / 0.1);
   --shadow-dialog: 0 1px 2px rgb(0 0 0 / 0.04), 0 2px 8px rgb(0 0 0 / 0.1);
   --shadow-jump: 0 2px 4px rgb(0 0 0 / 0.04), 0 6px 16px rgb(0 0 0 / 0.1);
-  --composer-fill: var(--background);
-  --composer-ring: rgb(0 0 0 / 0.13);
-  --composer-ring-focus: rgb(0 0 0 / 0.24);
+  --composer-fill: var(--popover);
+  --composer-ring: rgb(0 0 0 / 0.16);
+  --composer-ring-focus: rgb(0 0 0 / 0.3);
   --composer-drop: 0 0 8px rgb(0 0 0 / 0.05), 0 3px 12px rgb(0 0 0 / 0.05);
   --prose-code-fill: rgb(0 0 0 / 0.05);
   --canvas: #e7e6e1;
   --background: #ecebe6;
   --foreground: #181818;
-  --card: #e5e4df;
+  --card: #f5f4f0;
   --card-foreground: #181818;
   --popover: #f8f7f3;
   --popover-foreground: #181818;
@@ -371,7 +371,7 @@
   --accent: #e0dfda;
   --accent-foreground: #181818;
   --destructive: #9c3627;
-  --border: rgb(0 0 0 / 0.1);
+  --border: rgb(0 0 0 / 0.12);
   --input: #b8b7b3;
   --ring: var(--card-button);
   --sidebar-hover: rgb(0 0 0 / 0.06);

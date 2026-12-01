@@ -1,6 +1,6 @@
 ---
 colors:
-  canvas: '#e7e6e1'; sheet: '#ecebe6'; card: '#e5e4df'; popover: '#f8f7f3'; hover: 'rgb(0 0 0 / 0.06)'; line: 'rgb(0 0 0 / 0.1)'; rule: 'rgb(0 0 0 / 0.1)'; divider: 'rgb(0 0 0 / 0.1)'
+  canvas: '#e7e6e1'; sheet: '#ecebe6'; card: '#f5f4f0'; popover: '#f8f7f3'; hover: 'rgb(0 0 0 / 0.06)'; line: 'rgb(0 0 0 / 0.12)'; rule: 'rgb(0 0 0 / 0.12)'; divider: 'rgb(0 0 0 / 0.12)'
   ink: '#181818'; ink-2: '#545454'; ink-3: '#545454'; ink-4: '#545454'; icon: '#545454'; accent: '#9a6500'; primary: '#181818'; on-primary: '#ecebe6'
   on-accent: '#ffffff'; count-badge: '#376dd6'; count-badge-ink: '#ffffff'; accent-hover: '#f7ecd2'; menu-hover: 'rgb(0 0 0 / 0.05)'; backdrop: 'rgb(0 0 0 / 0.4)'
   running: '#5f8f4f'; running-text: '#3f6c35'; running-bar: '#55833f'; running-track: '#d9d9d4'; danger-line: '#d98c7d'; pebble-waiting: '#d49a1c'; pebble-review: '#5379a0'
