@@ -87,6 +87,23 @@ test.describe('mac-desktop titlebar inset', () => {
       );
     });
 
+    test('wide 1280x800: a full-width artifact head clears traffic lights when the sidebar is collapsed', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto('/app?scenario=01&artifact=att-2.html&artifactName=pricing.html');
+
+      const pane = page.getByTestId('artifact-panel');
+      await expect(pane).toBeVisible();
+      await page.locator('[data-testid="team-row"] button[aria-label="收起侧边栏"]').click();
+      await pane.getByTestId('artifact-full').click();
+      await expectClearsTrafficLights(
+        page,
+        pane.locator('[data-testid="artifact-tab"][data-active]'),
+        'Full-width artifact tab',
+      );
+    });
+
     test('resizing across narrow/wide breakpoint while Settings is open toggles inset cleanly', async ({
       page,
     }) => {

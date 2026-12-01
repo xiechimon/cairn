@@ -108,7 +108,7 @@ export function DesignCanvas({
 }) {
   const { t } = useI18n();
   const wheelBridgeRef = useRef<((wheel: PreviewWheelPayload) => void) | null>(null);
-  const scale = zoom === 'fit' ? fitScale : zoom;
+  const scale = zoom === 'fit' ? (size === undefined ? 1 : fitScale) : zoom;
   const onPreviewWheel = useCallback(
     (wheel: PreviewWheelPayload) => wheelBridgeRef.current?.(wheel),
     [],

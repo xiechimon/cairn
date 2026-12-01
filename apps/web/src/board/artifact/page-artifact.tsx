@@ -92,6 +92,11 @@ export function PageArtifact({
           : designSrcdoc(htmlQ.data),
     [htmlQ.data, deckLike],
   );
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const slides = useSlideDeck(frameRef, `${shown?.id ?? ''}:${reloads}`);
+  const { slide, step: stepSlide } = slides;
+  const deck = deckLike && slides.count !== 0;
+  const zoomStepScale = deck ? fitScale : 1;
   useZoomShortcuts({
     active:
       panelActive &&
@@ -102,13 +107,9 @@ export function PageArtifact({
       !htmlQ.isError &&
       !emptyHtml &&
       srcdoc !== null,
-    scale: zoom === 'fit' ? fitScale : zoom,
+    scale: zoom === 'fit' ? zoomStepScale : zoom,
     onChange: setZoom,
   });
-  const frameRef = useRef<HTMLIFrameElement | null>(null);
-  const slides = useSlideDeck(frameRef, `${shown?.id ?? ''}:${reloads}`);
-  const { slide, step: stepSlide } = slides;
-  const deck = deckLike && slides.count !== 0;
   const [deckShell, setDeckShell] = useState<HTMLDivElement | null>(null);
   const presenting = useFullscreen(deckShell);
   useEffect(() => {
@@ -375,7 +376,7 @@ export function PageArtifact({
         }
         controls={
           <>
-            {!source && <ZoomControl zoom={zoom} fitScale={fitScale} onChange={setZoom} />}
+            {!source && <ZoomControl zoom={zoom} fitScale={zoomStepScale} onChange={setZoom} />}
             {!deck && (
               <SegmentedTabs
                 value={viewport}

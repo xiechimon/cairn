@@ -193,7 +193,10 @@ function ArtifactPanel({
         hidden={hidden}
         className="relative flex min-h-0 min-w-0 flex-1 flex-col border-l border-border bg-background max-[1100px]:border-l-0"
       >
-        <div className="flex h-12 flex-none items-center gap-1 pr-2 pl-3">
+        <div
+          data-testid="artifact-panel-head"
+          className="flex h-12 flex-none items-center gap-1 pr-2 pl-3"
+        >
           {switcher}
           <nav
             aria-label={t('打开的文件')}

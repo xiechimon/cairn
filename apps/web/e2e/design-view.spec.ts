@@ -67,7 +67,13 @@ function lostComment(): Comment {
   };
 }
 
-async function openDesign(page: Page, seeded: Comment[] = [], shareOrigin: string | null = null) {
+async function openDesign(
+  page: Page,
+  seeded: Comment[] = [],
+  shareOrigin: string | null = null,
+  html?: string,
+) {
+  const htmlByVersion = { ...HTML, ...(html === undefined ? {} : { 'ver-2': html }) };
   const state = {
     versions: [version(1), version(2)],
     restored: [] as string[],
@@ -179,7 +185,7 @@ async function openDesign(page: Page, seeded: Comment[] = [], shareOrigin: strin
         restoredFromSeq: from?.seq ?? null,
         attachmentId: from?.attachmentId ?? '',
       });
-      HTML[next.id] = HTML[restore] ?? '';
+      htmlByVersion[next.id] = htmlByVersion[restore] ?? '';
       state.versions = [...state.versions, next];
       state.restored.push(restore);
       return json(next, 201);
@@ -197,7 +203,11 @@ async function openDesign(page: Page, seeded: Comment[] = [], shareOrigin: strin
     }
     const pageId = /^\/api\/design\/versions\/([^/]+)\/page$/.exec(path)?.[1];
     if (pageId !== undefined) {
-      return route.fulfill({ status: 200, contentType: 'text/html', body: HTML[pageId] ?? '' });
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: htmlByVersion[pageId] ?? '',
+      });
     }
     return undefined;
   });
@@ -221,16 +231,18 @@ test('the artifact panel runs a page in a sandboxed frame beside the Coordinator
 
   await pane.getByTestId('design-viewport-mobile').click();
   const stage = pane.getByTestId('design-stage');
+  const content = frame.contentFrame();
   await expect(pane.getByTestId('design-canvas')).toHaveAttribute('data-viewport', 'mobile');
+  await expect.poll(() => content.locator('html').evaluate(() => window.innerWidth)).toBe(390);
   const mobile = await stage.boundingBox();
-  expect(mobile?.width).toBeLessThanOrEqual(390);
-  expect(mobile?.height).toBeLessThanOrEqual(844);
-  expect(Math.abs((mobile?.width ?? 0) / (mobile?.height ?? 1) - 390 / 844)).toBeLessThan(0.01);
-  await pane.getByTestId('design-viewport-tablet').click();
-  const tablet = await stage.boundingBox();
   const canvas = await pane.getByTestId('design-canvas').boundingBox();
-  expect(tablet?.height).toBeLessThanOrEqual((canvas?.height ?? 0) - 48 + 1);
-  expect(Math.abs((tablet?.width ?? 0) / (tablet?.height ?? 1) - 820 / 1180)).toBeLessThan(0.01);
+  expect(Math.abs((mobile?.width ?? 0) - 390)).toBeLessThan(1);
+  expect(Math.abs((mobile?.height ?? 0) - ((canvas?.height ?? 0) - 48))).toBeLessThan(1);
+  await pane.getByTestId('design-viewport-tablet').click();
+  await expect.poll(() => content.locator('html').evaluate(() => window.innerWidth)).toBe(820);
+  const tablet = await stage.boundingBox();
+  expect(Math.abs((tablet?.width ?? 0) - ((canvas?.width ?? 0) - 48))).toBeLessThan(1);
+  expect(Math.abs((tablet?.height ?? 0) - ((canvas?.height ?? 0) - 48))).toBeLessThan(1);
   await pane.getByTestId('design-viewport-desktop').click();
 
   await pane.getByTestId('artifact-history-toggle').click();
@@ -270,6 +282,60 @@ test('the artifact panel runs a page in a sandboxed frame beside the Coordinator
   await pane.getByTestId('artifact-close').click();
   await expect(pane).toHaveCount(0);
   await expect(page).not.toHaveURL(/artifact=/);
+});
+
+test('page viewports use real CSS widths and zoom re-lays out like browser zoom', async ({
+  page,
+}) => {
+  const responsiveHtml = `<!doctype html><html><head><style>
+    html, body { margin: 0; width: 100%; }
+    #probe { width: 50%; height: 24px; }
+    #fixed { width: 1440px; height: 24px; }
+  </style></head><body><div id="probe"></div><div id="fixed"></div><h1>Responsive pricing</h1></body></html>`;
+  await openDesign(page, [], null, responsiveHtml);
+  const pane = page.getByTestId('artifact-panel');
+  const frame = pane.getByTestId('design-frame');
+  const stage = pane.getByTestId('design-stage');
+  const content = frame.contentFrame();
+  await expect(content.getByRole('heading', { name: 'Responsive pricing' })).toHaveText(
+    'Responsive pricing',
+  );
+  const readMetrics = () =>
+    content.locator('html').evaluate(() => {
+      const probe = document.getElementById('probe');
+      const fixed = document.getElementById('fixed');
+      return {
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        probeWidth: probe?.getBoundingClientRect().width ?? 0,
+        fixedWidth: fixed?.getBoundingClientRect().width ?? 0,
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+
+  await pane.getByTestId('design-viewport-mobile').click();
+  await expect.poll(async () => (await readMetrics()).innerWidth).toBe(390);
+  const fitted = await readMetrics();
+  expect(fitted.innerHeight).toBeLessThan(844);
+  expect(fitted.probeWidth).toBeCloseTo(195, 0);
+  expect(fitted.fixedWidth).toBe(1440);
+  expect(fitted.scrollWidth).toBeGreaterThanOrEqual(1440);
+
+  await pane.getByTestId('artifact-zoom-in').click();
+  await expect.poll(async () => (await readMetrics()).innerWidth).toBeLessThan(390);
+  const zoomed = await readMetrics();
+  expect(zoomed.probeWidth).toBeCloseTo(zoomed.innerWidth / 2, 0);
+  expect(zoomed.fixedWidth).toBe(1440);
+
+  await pane.getByTestId('design-viewport-tablet').click();
+  await expect.poll(async () => (await readMetrics()).innerWidth).toBe(820);
+  const fittedTabletWidth = (await stage.boundingBox())?.width ?? 0;
+  await pane.getByTestId('artifact-zoom-in').click();
+  await expect.poll(async () => (await readMetrics()).innerWidth).toBeLessThan(820);
+  const tabletZoomed = await readMetrics();
+  expect(tabletZoomed.innerWidth).toBeCloseTo(656, 0);
+  const zoomedTabletWidth = (await stage.boundingBox())?.width ?? 0;
+  expect(Math.abs(zoomedTabletWidth - fittedTabletWidth)).toBeLessThan(1);
 });
 
 test('below 1100px the artifact panel is one pane with a chat and file switch', async ({ page }) => {
@@ -655,8 +721,10 @@ test('at 390px the toolbar fits without horizontal overflow and viewport switchi
   await pane.getByTestId('artifact-name').click();
   await page.getByTestId('design-viewport-menu-mobile').click();
   await expect(pane.getByTestId('design-canvas')).toHaveAttribute('data-viewport', 'mobile');
+  const frame = pane.getByTestId('design-frame').contentFrame();
+  await expect.poll(() => frame.locator('html').evaluate(() => window.innerWidth)).toBe(390);
   const mobile = await pane.getByTestId('design-stage').boundingBox();
-  expect(Math.abs((mobile?.width ?? 0) / (mobile?.height ?? 1) - 390 / 844)).toBeLessThan(0.01);
+  expect((mobile?.width ?? 0) <= 390).toBe(true);
 });
 
 test('comment edit failure keeps typed text, top-edge pins are not clipped, and Esc closes overlays without leaking retarget', async ({
