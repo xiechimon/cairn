@@ -861,7 +861,6 @@ describe('transcript, schedule wake, stall notices, thinking, page boundaries, a
     expect(
       toDisplayTodo({
         ...todo(1, 'needs_input'),
-        assignment: null,
         sourceKind: null,
         sourceRef: null,
         createdBy: null,
