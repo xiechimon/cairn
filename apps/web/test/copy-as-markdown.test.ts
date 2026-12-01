@@ -73,15 +73,26 @@ describe('docBlocksToMarkdown', () => {
   });
 });
 
-describe('useThreadChat legacy plan retirement', () => {
-  test('never reads legacy /api/builds/:id/plans cache or attaches plan fields', () => {
+describe('useThreadChat planMarkdown', () => {
+  test('preserves raw Markdown from latestPlan in live mode', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const rawPlan = [
+      '# Migration Plan',
+      '',
+      '## Steps',
+      '- Run `pnpm test`',
+      '- Read [spec](https://example.com/spec)',
+      '',
+      '```ts',
+      'export const ok = true;',
+      '```',
+    ].join('\n');
 
     qc.setQueryData(['todo', 'todo-plan'], {
       id: 'todo-plan',
       teamId: 'team',
       projectId: 'proj',
-      title: 'Legacy confirm task',
+      title: 'Plan copy test',
       spec: '',
       phase: 'confirm',
       phaseAt: 1,
@@ -93,16 +104,19 @@ describe('useThreadChat legacy plan retirement', () => {
       latestBuildId: 'build-plan',
       lastRunAt: 1,
       hasChanges: false,
-      hasPlan: false,
+      hasPlan: true,
       buildHistory: [],
       sourceTodo: null,
       v: 1,
     });
+    qc.setQueryData(['plans', 'build-plan'], [
+      { id: 'p1', buildId: 'build-plan', version: 1, content: rawPlan, stepId: 's1', createdAt: 1 },
+    ]);
 
-    let capturedChat: Record<string, unknown> | null = null;
+    let capturedPlanMarkdown: string | null = null;
     function Probe() {
       const chat = useThreadChat('todo-plan', undefined);
-      capturedChat = chat as unknown as Record<string, unknown>;
+      capturedPlanMarkdown = chat.planMarkdown;
       return null;
     }
 
@@ -119,9 +133,7 @@ describe('useThreadChat legacy plan retirement', () => {
       }),
     );
 
-    expect(qc.getQueryCache().find({ queryKey: ['plans', 'build-plan'] })).toBeUndefined();
-    expect(capturedChat).not.toHaveProperty('planDoc');
-    expect(capturedChat).not.toHaveProperty('planMarkdown');
+    expect(capturedPlanMarkdown).toBe(rawPlan);
   });
 });
 
