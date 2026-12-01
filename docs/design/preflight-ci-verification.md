@@ -42,7 +42,14 @@ A lane verifies on GitHub before it lands on `main`:
   them by the merge base: base is `git merge-base origin/main HEAD` on every
   push, never `github.event.before` (which would make a second push to the
   same ref compare only the newest commits and could greenlight an untested
-  diff).
+  diff). On a `preflight/*` push the light vitest shards run only the test
+  files that change reaches (`scripts/vitest-select.mjs`, from Vitest's own
+  module graph, plus every test that reads the repository or spawns
+  processes); a change to a dependency, a config, `ci.yml`, the selector, a
+  deleted module or a non-module file inside `apps/`, `packages/`,
+  `integration/` or `eval/` runs the whole suite. A shard the selection
+  empties is green; `main`, pull requests and any run without a merge base run
+  the whole suite, so every landed tree is fully tested after landing.
 - `desktop-smoke` packages the Mac app and is the slowest job; on a
   `preflight/*` push it runs only when `HEAD` carries a `Desktop-Smoke: run`
   trailer. `main` runs it whenever desktop paths changed.

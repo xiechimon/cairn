@@ -414,6 +414,12 @@
       "userScenario": "Nothing to set: used only in automated tests and isolated verification to allow a standalone Runner script to self-update into its test slot."
     },
     {
+      "type": "env",
+      "key": "CAIRN_VITEST_SELECTION",
+      "scope": "dev-tooling",
+      "userScenario": "Nothing to set: the repository's own CI sets it on a preflight run so each light vitest shard runs only the test files that change can reach."
+    },
+    {
       "type": "runner-device-field",
       "key": "machine.tokenReauthRequired",
       "userScenario": "Nothing to set: set automatically when you rotate an offline Runner's token so its row in Settings -> Runners shows the one reconnect command until that computer reconnects."

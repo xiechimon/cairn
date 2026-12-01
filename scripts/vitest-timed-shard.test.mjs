@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
+import { readSelection, SELECTION_ENV } from './vitest-select.mjs';
 import { parseWeights, successfulVitestJobs } from './vitest-shard-weights.mjs';
-import { partitionByWeight, shardKey } from './vitest-timed-shard.mjs';
+import { keepSelected, partitionByWeight, shardKey } from './vitest-timed-shard.mjs';
 
 const keys = Array.from({ length: 23 }, (_, i) => `@cairn/integration:test/f${i}.test.ts`);
 const weights = Object.fromEntries(keys.map((key, i) => [key, (i + 1) * 1000]));
@@ -63,6 +66,28 @@ test('shard keys match the project name and path vitest prints', () => {
     shardKey('@xiechimon/cairn', '/repo/apps/server', '/repo/apps/server/test/a.test.ts'),
     '@xiechimon/cairn:test/a.test.ts',
   );
+});
+
+test('a selection keeps only the files it lists, and an empty selection keeps none', () => {
+  const specs = [{ moduleId: '/repo/a.test.ts' }, { moduleId: '/repo/b.test.ts' }];
+  assert.deepEqual(keepSelected(specs, null), specs);
+  assert.deepEqual(keepSelected(specs, new Set(['/repo/b.test.ts'])), [specs[1]]);
+  assert.deepEqual(keepSelected(specs, new Set()), []);
+});
+
+test('readSelection is absent without a file, whole-suite for an all verdict, and the listed set', () => {
+  const dir = makeTestTempDir('vitest-selection-');
+  try {
+    assert.equal(readSelection({}), null);
+    const all = join(dir, 'all.json');
+    writeFileSync(all, JSON.stringify({ all: true, files: [] }));
+    assert.equal(readSelection({ [SELECTION_ENV]: all }), null);
+    const some = join(dir, 'some.json');
+    writeFileSync(some, JSON.stringify({ all: false, files: ['/repo/a.test.ts'] }));
+    assert.deepEqual([...readSelection({ [SELECTION_ENV]: some })], ['/repo/a.test.ts']);
+  } finally {
+    releaseTestTempDir(dir);
+  }
 });
 
 test('weights parse from a CI vitest log, file lines only', () => {

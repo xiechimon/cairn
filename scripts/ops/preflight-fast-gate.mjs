@@ -40,6 +40,7 @@ const SKIPPED = {
   'scripts/css-mechanism-gate.mjs': 'reads a web build',
   'scripts/doc-reader-tests.mjs': 'runs vitest',
   'scripts/prepush.mjs': 'classifies the diff',
+  'scripts/vitest-select.mjs': 'loads the Vitest module graph',
   'scripts/ops/install-gitleaks.mjs': 'installs gitleaks',
   '.claude/skills/verify-cairn/scripts/vp-selftest.mjs': 'self-test, 48 s in CI',
   'eval/install-devin.mjs': 'model eval',

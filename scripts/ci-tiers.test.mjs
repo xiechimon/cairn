@@ -684,3 +684,25 @@ test('two downloads that stall until their last attempt still finish inside the 
     releaseTestTempDir(bin);
   }
 });
+
+test('only a preflight run scopes the light vitest shards, and only a selection passes empty shards', () => {
+  const light = parse(workflow).jobs['vitest-light'];
+  const select = light.steps.find((step) => step.name === 'Select the tests this change can reach');
+  assert.ok(select, 'vitest-light has no selection step');
+  assert.equal(select.env.BASE_SHA, '${{ needs.changes.outputs.base-sha }}');
+  assert.match(select.env.SCOPED, /startsWith\(github\.ref, 'refs\/heads\/preflight\/'\)/);
+  assert.match(select.run, /\[ "\$SCOPED" = "true" \] \|\| exit 0/);
+  assert.match(select.run, /node scripts\/vitest-select\.mjs --base="\$BASE_SHA"/);
+  assert.match(select.run, /CAIRN_VITEST_SELECTION=\$RUNNER_TEMP\/vitest-selection\.json/);
+  const run = light.steps.find((step) => step.name === 'Test (vitest, light project)').run;
+  const onlyWithSelection = /\$\{CAIRN_VITEST_SELECTION:\+--passWithNoTests\}/;
+  assert.match(run, onlyWithSelection);
+  assert.doesNotMatch(run.replace(onlyWithSelection, ''), /passWithNoTests/);
+});
+
+test('test-only paths do not raise the browser tier', () => {
+  const changes = jobs.get('changes');
+  assert.match(changes, /e2e_changed=\$\(printf '%s\\n' "\$changed" \| grep -vE '\(\\\.test\\\./);
+  assert.match(changes, /printf '%s\\n' "\$e2e_changed" \| grep -qE '\^\(apps\/web\/\(package/);
+  assert.match(changes, /printf '%s\\n' "\$e2e_changed" \| grep -qE '\^\(apps\/web\/src\//);
+});

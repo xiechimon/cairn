@@ -90,11 +90,12 @@ jobs:
             has_code=$(PREPUSH_BASE_SHA="$base_ref" node scripts/prepush.mjs --has-code) || has_code=true
             has_sidecar=$(PREPUSH_BASE_SHA="$base_ref" node scripts/prepush.mjs --has-sidecar) || has_sidecar=true
             gates_needed=$(PREPUSH_BASE_SHA="$base_ref" node scripts/prepush.mjs --needs-gates) || gates_needed=true
+            e2e_changed=$(printf '%s\n' "$changed" | grep -vE '(\.test\.[cm]?[jt]sx?$|/__snapshots__/|^(apps|packages)/[^/]+/test/)' || true)
             if [ "$has_code" = "false" ]; then
               e2e_tier=none
-            elif printf '%s\n' "$changed" | grep -qE '^(apps/web/(package\.json|index\.html|vite\.config|playwright\.config)|apps/web/src/(components/|styles/|main\.tsx$|App\.tsx$)|packages/shared/|package\.json$|pnpm-lock\.yaml$|\.github/actions/playwright-chromium/)'; then
+            elif printf '%s\n' "$e2e_changed" | grep -qE '^(apps/web/(package\.json|index\.html|vite\.config|playwright\.config)|apps/web/src/(components/|styles/|main\.tsx$|App\.tsx$)|packages/shared/|package\.json$|pnpm-lock\.yaml$|\.github/actions/playwright-chromium/)'; then
               e2e_tier=full
-            elif printf '%s\n' "$changed" | grep -vE '\.test\.tsx?$' | grep -qE '^(apps/web/src/|apps/web/e2e/|apps/server/(src/|drizzle/|package\.json$))'; then
+            elif printf '%s\n' "$e2e_changed" | grep -qE '^(apps/web/src/|apps/web/e2e/|apps/server/(src/|drizzle/|package\.json$))'; then
               e2e_tier=affected
             else
               e2e_tier=none
@@ -274,8 +275,18 @@ jobs:
       - name: Install fish and zsh for the login shell tests
         run: command -v fish zsh >/dev/null || { bash scripts/ci-retry.sh sudo apt-get update -q && bash scripts/ci-retry.sh sudo apt-get install -y -q --no-install-recommends fish zsh; }
 
+      - name: Select the tests this change can reach
+        env:
+          BASE_SHA: ${{ needs.changes.outputs.base-sha }}
+          SCOPED: ${{ startsWith(github.ref, 'refs/heads/preflight/') }}
+        run: |
+          [ "$SCOPED" = "true" ] || exit 0
+          [ -n "$BASE_SHA" ] || exit 0
+          node scripts/vitest-select.mjs --base="$BASE_SHA" --out="$RUNNER_TEMP/vitest-selection.json"
+          echo "CAIRN_VITEST_SELECTION=$RUNNER_TEMP/vitest-selection.json" >> "$GITHUB_ENV"
+
       - name: Test (vitest, light project)
-        run: VITEST_PROJECT_SET=light node scripts/test-temp-run.mjs -- pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: VITEST_PROJECT_SET=light node scripts/test-temp-run.mjs -- pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }} ${CAIRN_VITEST_SELECTION:+--passWithNoTests}
 
       - name: Save failed-only CI state
         if: failure()
@@ -705,7 +716,7 @@ jobs:
 
       - name: Vitest shards split by recorded file times
         if: ${{ !cancelled() && needs.changes.outputs.ops-selftests == 'true' }}
-        run: node scripts/ops/ci-failed-only.mjs node-test --key gates-vitest-shard -- node --test scripts/vitest-timed-shard.test.mjs
+        run: node scripts/ops/ci-failed-only.mjs node-test --key gates-vitest-shard -- node --test scripts/vitest-timed-shard.test.mjs scripts/vitest-select.test.mjs
 
       - name: E2E selection and timed shards
         if: ${{ !cancelled() && needs.changes.outputs.ops-selftests == 'true' }}

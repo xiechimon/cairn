@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   dependencyImpact,
   i18nImpact,
+  isTestOnly,
   LIVE_SERVER,
   listSpecs,
   parseYamlDocuments,
@@ -512,6 +513,36 @@ for (const path of ['apps/web/src/routes/account-page.tsx', 'apps/web/e2e/live-s
     assert.ok(result.selection.includes('account-release-removal.spec.ts'));
   });
 }
+
+test('a test-only change selects no browser spec', () => {
+  for (const path of [
+    'packages/shared/test/requests.test.ts',
+    'apps/web/src/board/board.test.tsx',
+    'apps/server/test/__snapshots__/routes.test.ts.snap',
+  ]) {
+    const result = selectSpecs({
+      paths: [path],
+      allSpecs: listSpecs(),
+      dependencies: () => assert.fail('a test file cannot change dependencies'),
+      workspace: () => assert.fail('a test file cannot change the workspace'),
+    });
+    assert.deepEqual(result.selection, [], path);
+    assert.equal(result.full, false, path);
+  }
+});
+
+test('an e2e spec or a product module still selects its specs', () => {
+  assert.equal(isTestOnly('apps/web/e2e/board.spec.ts'), false);
+  for (const path of ['apps/web/e2e/live-server.ts', 'apps/web/src/board/board.tsx']) {
+    const result = selectSpecs({
+      paths: [path],
+      allSpecs: listSpecs(),
+      dependencies: () => assert.fail('no dependency change'),
+      workspace: () => workspacePackages(LOCKFILE),
+    });
+    assert.ok(result.selection.length > 0, path);
+  }
+});
 
 test('Palette source edits keep their navigation regressions in the affected set', () => {
   for (const path of [

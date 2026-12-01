@@ -537,7 +537,16 @@ function expand(prefixes, allSpecs) {
   return [...matched].sort();
 }
 
+export function isTestOnly(path) {
+  return (
+    /\.test\.[cm]?[jt]sx?$/.test(path) ||
+    path.includes('/__snapshots__/') ||
+    /^(apps|packages)\/[^/]+\/test\//.test(path)
+  );
+}
+
 export function selectSpecs({ paths, allSpecs, dependencies, workspace, i18n }) {
+  const productPaths = paths.filter((path) => !isTestOnly(path));
   let impact = null;
   const dependencyImpact = () => {
     impact ??= dependencies();
@@ -561,7 +570,7 @@ export function selectSpecs({ paths, allSpecs, dependencies, workspace, i18n }) 
   let full = false;
   const picked = new Set();
   const reasons = [];
-  for (const path of paths) {
+  for (const path of productPaths) {
     const { specs, why } = classify(path, dependencyImpact, workspaceReach, i18nCheck);
     const axe = specs !== null && path.startsWith('apps/web/src/') && !path.endsWith('.md');
     reasons.push(
@@ -573,7 +582,7 @@ export function selectSpecs({ paths, allSpecs, dependencies, workspace, i18n }) 
   }
   if (full) return { full, selection: [...allSpecs].sort(), reasons };
   const selection = expand([...picked], allSpecs);
-  const rendersPixels = paths.some(
+  const rendersPixels = productPaths.some(
     (path) => path.startsWith('apps/web/src/') && !path.endsWith('.md'),
   );
   if (rendersPixels && !selection.includes('visual-baseline.spec.ts')) {
