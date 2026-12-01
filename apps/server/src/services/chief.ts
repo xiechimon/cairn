@@ -648,9 +648,14 @@ export function toChiefThreadRecord(
   };
 }
 
-function toLiveChiefThreadRecord(db: Db, teamId: string, row: ThreadRow): ChiefThread {
+function toLiveChiefThreadRecord(
+  db: Db,
+  teamId: string,
+  row: ThreadRow,
+  projector: ReturnType<typeof stepQueueProjector> = stepQueueProjector(db, teamId),
+): ChiefThread {
   return {
-    ...toChiefThreadRecord(row, stepQueueProjector(db, teamId).chiefTurnQueueOf(row.id)),
+    ...toChiefThreadRecord(row, projector.chiefTurnQueueOf(row.id)),
     turnRunning: hasRunningChiefTurn(db, row.id),
     waitingRerun: chiefWaitingRerun(db, row.id),
   };
@@ -980,9 +985,14 @@ function dropUnstartedGreeting(db: Db, threadId: string): void {
     .run();
 }
 
-export function chiefThreadView(deps: ChiefDeps, teamId: string, r: ThreadRow): ChiefThread {
+export function chiefThreadView(
+  deps: ChiefDeps,
+  teamId: string,
+  r: ThreadRow,
+  projector?: ReturnType<typeof stepQueueProjector>,
+): ChiefThread {
   const record = {
-    ...toLiveChiefThreadRecord(deps.db, teamId, r),
+    ...toLiveChiefThreadRecord(deps.db, teamId, r, projector),
     pending: chiefPendingMessages(deps.db, r.id),
   };
   const latest = deps.db
@@ -1054,6 +1064,7 @@ function orchestrationOf(
 
 export function listChiefThreads(deps: ChiefDeps, teamId: string): ChiefThread[] {
   const chiefRow = ensureChief(deps, teamId);
+  const projector = stepQueueProjector(deps.db, teamId);
   return deps.db
     .select()
     .from(chiefThread)
@@ -1067,7 +1078,7 @@ export function listChiefThreads(deps: ChiefDeps, teamId: string): ChiefThread[]
     )
     .orderBy(sql`${chiefThread.projectId} is not null`, asc(chiefThread.createdAt))
     .all()
-    .map((row) => chiefThreadView(deps, teamId, row));
+    .map((row) => chiefThreadView(deps, teamId, row, projector));
 }
 
 export function getChiefThread(deps: { db: Db }, threadId: string): ThreadRow | undefined {
