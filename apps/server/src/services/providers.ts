@@ -71,6 +71,7 @@ import {
   replaceProviderCredential,
   withProviderCredentialId,
 } from './provider-configuration.js';
+import { providerHealth } from './provider-health.js';
 
 export interface ProviderDeps {
   db: Db;
@@ -533,6 +534,7 @@ export function createProvider(
     .run();
   const row = getRow(deps, input.teamId, id);
   if (!row) throw new Error('provider missing after insert');
+  providerHealth.recordSuccess(`${input.teamId}/${row.providerId}`);
   return toProviderRecord(row);
 }
 
@@ -832,6 +834,15 @@ export function updateProvider(
   });
   const updated = getRow(deps, teamId, id);
   if (!updated) throw new Error('provider missing after update');
+  if (
+    renameTo !== null ||
+    patch.apiKey !== undefined ||
+    patch.baseUrl !== undefined ||
+    patch.authHeader !== undefined
+  ) {
+    providerHealth.recordSuccess(`${teamId}/${row.providerId}`);
+    if (renameTo !== null) providerHealth.recordSuccess(`${teamId}/${renameTo}`);
+  }
   return toProviderRecord(updated);
 }
 
@@ -861,6 +872,7 @@ export function deleteProvider(deps: ProviderDeps, teamId: string, id: string): 
   const row = getRow(deps, teamId, id);
   if (!row) return false;
   deps.db.delete(provider).where(eq(provider.id, id)).run();
+  providerHealth.recordSuccess(`${teamId}/${row.providerId}`);
   return true;
 }
 

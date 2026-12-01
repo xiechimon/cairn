@@ -346,6 +346,9 @@ describe('isProviderAuthFailure (#1493 degradation-chain trigger: auth failure)'
     'Failed to authenticate',
     'OAuth token revoked',
     'authentication_failed',
+    'auth_unavailable: runtime disconnected',
+    '401: invalid token',
+    'HTTP 401 bearer authentication rejected',
   ])('matches: %s', (msg) => {
     expect(isProviderAuthFailure(msg)).toBe(true);
   });

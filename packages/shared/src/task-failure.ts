@@ -301,6 +301,7 @@ export function isProviderAuthFailure(rawError: string): boolean {
       'oauth token revoked',
       'authentication_failed',
       'authentication_error',
+      'auth_unavailable',
       'invalid api key',
       'invalid_api_key',
       'invalid x-api-key',
@@ -310,7 +311,19 @@ export function isProviderAuthFailure(rawError: string): boolean {
   ) {
     return true;
   }
-  return httpAuthCodeRe.test(lower) && containsAny(lower, ['api key', 'api_key', 'x-api-key']);
+  return (
+    httpAuthCodeRe.test(lower) &&
+    containsAny(lower, [
+      'api key',
+      'api_key',
+      'x-api-key',
+      'bearer',
+      'invalid token',
+      'invalid_token',
+      'token expired',
+      'unauthorized token',
+    ])
+  );
 }
 
 export function noVisionSignalOf(message: string): boolean {

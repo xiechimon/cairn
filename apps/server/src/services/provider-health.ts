@@ -3,12 +3,14 @@ export type ProviderHealthState = 'healthy' | 'degraded' | 'open' | 'half_open';
 export const DEGRADED_AFTER_FAILURES = 3;
 export const OPEN_AFTER_FAILURES = 5;
 export const HALF_OPEN_AFTER_MS = 30_000;
+export const AUTH_COOLDOWN_MS = 10 * 60_000;
 export const PROBE_LEASE_MS = 10 * 60_000;
 
 interface Entry {
   failures: number;
   openedAt: number | null;
   probeAt: number | null;
+  cooldownMs: number;
 }
 
 export class ProviderHealthTracker {
@@ -20,7 +22,7 @@ export class ProviderHealthTracker {
     const e = this.entries.get(providerId);
     if (e === undefined) return 'healthy';
     if (e.openedAt !== null) {
-      return this.now() - e.openedAt >= HALF_OPEN_AFTER_MS ? 'half_open' : 'open';
+      return this.now() - e.openedAt >= e.cooldownMs ? 'half_open' : 'open';
     }
     return e.failures >= DEGRADED_AFTER_FAILURES ? 'degraded' : 'healthy';
   }
@@ -41,13 +43,28 @@ export class ProviderHealthTracker {
   }
 
   recordFailure(providerId: string): void {
-    const e = this.entries.get(providerId) ?? { failures: 0, openedAt: null, probeAt: null };
+    const e = this.entries.get(providerId) ?? {
+      failures: 0,
+      openedAt: null,
+      probeAt: null,
+      cooldownMs: HALF_OPEN_AFTER_MS,
+    };
     e.failures += 1;
     if (e.openedAt !== null || e.failures >= OPEN_AFTER_FAILURES) {
       e.openedAt = this.now();
       e.probeAt = null;
     }
     this.entries.set(providerId, e);
+  }
+
+  recordAuthFailure(providerId: string): void {
+    const prev = this.entries.get(providerId);
+    this.entries.set(providerId, {
+      failures: Math.max((prev?.failures ?? 0) + 1, OPEN_AFTER_FAILURES),
+      openedAt: this.now(),
+      probeAt: null,
+      cooldownMs: AUTH_COOLDOWN_MS,
+    });
   }
 
   releaseProbe(providerId: string): void {

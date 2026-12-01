@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'vitest';
+import { isProviderFailure, recordProviderOutcome } from '../src/services/model-fallback.js';
 import {
+  AUTH_COOLDOWN_MS,
   DEGRADED_AFTER_FAILURES,
   HALF_OPEN_AFTER_MS,
   OPEN_AFTER_FAILURES,
   PROBE_LEASE_MS,
   ProviderHealthTracker,
+  providerHealth,
 } from '../src/services/provider-health.js';
 
 function tracker(start = 1_000_000): { t: ProviderHealthTracker; clock: { now: number } } {
@@ -140,5 +143,39 @@ describe('the provider circuit breaker (#1493)', () => {
     fail(t, 'relay-a', 5);
     t.reset();
     expect(t.state('relay-a')).toBe('healthy');
+  });
+
+  test('auth failure (401/auth code) opens circuit immediately with longer auth cooldown', () => {
+    const { t, clock } = tracker();
+    t.recordAuthFailure('relay-auth');
+    expect(t.state('relay-auth')).toBe('open');
+    expect(t.tryAcquire('relay-auth')).toBe(false);
+    clock.now += HALF_OPEN_AFTER_MS;
+    expect(t.state('relay-auth')).toBe('open');
+    clock.now += AUTH_COOLDOWN_MS - HALF_OPEN_AFTER_MS - 1;
+    expect(t.state('relay-auth')).toBe('open');
+    clock.now += 1;
+    expect(t.state('relay-auth')).toBe('half_open');
+    expect(t.tryAcquire('relay-auth')).toBe(true);
+    expect(
+      isProviderFailure({
+        status: 'failed',
+        failureCode: 'auth',
+        errorMessage: '401 Unauthorized',
+      }),
+    ).toBe(true);
+    providerHealth.reset();
+    try {
+      recordProviderOutcome(
+        'team-1',
+        'relay-auth',
+        { status: 'failed', failureCode: 'auth', errorMessage: '401: invalid token' },
+        false,
+      );
+      expect(providerHealth.state('team-1/relay-auth')).toBe('open');
+      expect(providerHealth.canAcquire('team-1/relay-auth')).toBe(false);
+    } finally {
+      providerHealth.reset();
+    }
   });
 });

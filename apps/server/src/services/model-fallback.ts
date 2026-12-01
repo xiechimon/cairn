@@ -51,9 +51,16 @@ export function ranModel(
   );
 }
 
+export function isProviderAuthOutcome(outcome: MachineDoneBody): boolean {
+  if (outcome.status !== 'failed') return false;
+  if (outcome.failureCode === 'auth') return true;
+  const msg = outcome.errorMessage ?? '';
+  return !isGitFailure(msg) && isProviderAuthFailure(msg);
+}
+
 export function isProviderFailure(outcome: MachineDoneBody): boolean {
   if (outcome.status !== 'failed') return false;
-  if (outcome.quotaBlock !== undefined) return true;
+  if (outcome.quotaBlock !== undefined || outcome.failureCode === 'auth') return true;
   const msg = outcome.errorMessage ?? '';
   if (isGitFailure(msg)) return false;
   const kind = classifyStepFailure(msg);
@@ -74,6 +81,7 @@ export function recordProviderOutcome(
   if (teamId === null || provider === null) return;
   const key = `${teamId}/${provider}`;
   if (outcome.status === 'success' && !silent) providerHealth.recordSuccess(key);
+  else if (isProviderAuthOutcome(outcome)) providerHealth.recordAuthFailure(key);
   else if (isProviderFailure(outcome)) providerHealth.recordFailure(key);
   else providerHealth.releaseProbe(key);
 }
