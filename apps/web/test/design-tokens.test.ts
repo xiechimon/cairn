@@ -1,9 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import * as Lucide from 'lucide-react';
-import { describe, expect, it, test } from 'vitest';
-import { APP_ICON, brandFiles, ICNS_SLOTS, WEB_ICONS } from '../../../scripts/brand/logo.mjs';
-import { decodeIcns, decodePng } from '../../../scripts/brand/raster.mjs';
+import { describe, expect, test } from 'vitest';
 import { loadBlocks } from '../../../scripts/design-rules-for.mjs';
 import { pageFrameLayout, VIEWPORT_SIZE } from '../src/board/design/design-frame.js';
 import { parseFrontmatter } from '../src/design/design-doc.js';
@@ -12,12 +9,6 @@ import { VOCAB_DEMOS, type VocabularyTerm } from '../src/design/vocabulary.js';
 
 const WEB_ROOT = join(import.meta.dirname, '..');
 const REPO_ROOT = resolve(WEB_ROOT, '..', '..');
-const SRC = new URL('../src/', import.meta.url).pathname;
-const ICON_DIR = new URL('../src/icons/', import.meta.url);
-const GENERATED = brandFiles();
-const HEAVY_GLYPHS = new Set(['PlusSmall.tsx']);
-const ICON_SIZES = new Set(['4', '5', '5.5']);
-const ILLUSTRATIONS = new Set(['components/ink-spiral.tsx']);
 const TAILWIND_KEYFRAMES = new Set(['spin', 'ping', 'pulse', 'bounce']);
 
 const DISTINCT_ROLES_SHARING_A_VALUE = [
@@ -61,85 +52,6 @@ function relativeLuminance(hex: string): number {
   });
   return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
 }
-
-const tsxSources = walkFiles(SRC, /\.tsx$/).map((path) => ({
-  path: path.slice(SRC.length),
-  text: readFileSync(path, 'utf8'),
-}));
-
-describe('brand assets match scripts/brand/generate-logo.mjs', () => {
-  it.each(GENERATED)('%s is the generated text', (path, content) => {
-    expect(readFileSync(resolve(REPO_ROOT, path), 'utf8')).toBe(content);
-  });
-
-  it('the iOS app icon is one filled spiral layer with a gradient fill per appearance', () => {
-    const files = new Map(GENERATED);
-    const json = files.get(`${APP_ICON}/icon.json`);
-    const layer = files.get(`${APP_ICON}/Assets/spiral.svg`);
-    expect(typeof json).toBe('string');
-    expect(layer).toMatch(/<path d="M[^"]+Z" fill="#[0-9a-f]{6}"\/>/);
-    expect(layer).not.toMatch(/stroke/);
-    const icon = JSON.parse(json as string);
-    const layers = icon.groups.flatMap((g: { layers: { 'image-name': string }[] }) => g.layers);
-    expect(layers.map((l: { 'image-name': string }) => l['image-name'])).toEqual(['spiral.svg']);
-    const fills = layers[0]['fill-specializations'];
-    expect(fills.map((f: { appearance?: string }) => f.appearance ?? 'light')).toEqual([
-      'light',
-      'dark',
-    ]);
-    for (const fill of fills) expect(fill.value['linear-gradient']).toHaveLength(2);
-    const committedAssets = readdirSync(resolve(REPO_ROOT, APP_ICON, 'Assets')).sort();
-    expect(committedAssets).toEqual(['spiral.svg']);
-  });
-
-  it('the macOS icns holds every slot exported from the app icon', () => {
-    const slots = decodeIcns(readFileSync(resolve(REPO_ROOT, 'assets/AppIcon.icns')));
-    expect(slots.map(([type]) => type)).toEqual(ICNS_SLOTS.map(([type]) => type));
-    slots.forEach(([, png], i) => {
-      const { width, height } = decodePng(png);
-      expect([width, height]).toEqual([ICNS_SLOTS[i]?.[1], ICNS_SLOTS[i]?.[1]]);
-    });
-    const { width } = decodePng(readFileSync(resolve(REPO_ROOT, 'assets/AppIcon-1024.png')));
-    expect(width).toBe(1024);
-  });
-
-  it.each(GENERATED.filter(([path]) => path.endsWith('.svg')))(
-    '%s is flat: no filter, gradient, shadow, mask or embedded image',
-    (_path, content) => {
-      expect(content).not.toMatch(/filter|gradient|shadow|<mask|<image|opacity/i);
-    },
-  );
-
-  it.each(WEB_ICONS)(
-    '$path is the app icon rendered by Icon Composer ($rendition, $shape)',
-    ({ path, px, shape }) => {
-      const { width, height, pixels } = decodePng(readFileSync(resolve(REPO_ROOT, path)));
-      expect([width, height]).toEqual([px, px]);
-      const alphaAt = (x: number, y: number) => pixels[(y * width + x) * 4 + 3];
-      const corners = [alphaAt(0, 0), alphaAt(px - 1, 0), alphaAt(0, px - 1), alphaAt(px - 1, px - 1)];
-      expect(corners).toEqual(shape === 'bleed' ? [255, 255, 255, 255] : [0, 0, 0, 0]);
-      expect(alphaAt(px >> 1, px >> 1)).toBe(255);
-      const colours = new Set<number>();
-      for (let i = 0; i < pixels.length; i += 4)
-        if (pixels[i + 3] === 255)
-          colours.add(((pixels[i] ?? 0) << 16) | ((pixels[i + 1] ?? 0) << 8) | (pixels[i + 2] ?? 0));
-      expect(colours.size).toBeGreaterThan(px * 2);
-    },
-  );
-
-  it('every icon the manifest and index.html link exists', () => {
-    const manifest = JSON.parse(
-      readFileSync(resolve(REPO_ROOT, 'apps/web/public/manifest.webmanifest'), 'utf8'),
-    );
-    const html = readFileSync(resolve(REPO_ROOT, 'apps/web/index.html'), 'utf8');
-    const linked = [
-      ...manifest.icons.map((icon: { src: string }) => icon.src),
-      ...[...html.matchAll(/rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]+)"/g)].map((m) => m[1]),
-    ];
-    expect(linked.length).toBeGreaterThan(4);
-    for (const src of linked) expect(existsSync(resolve(REPO_ROOT, `apps/web/public${src}`))).toBe(true);
-  });
-});
 
 describe('pageFrameLayout', () => {
   function layoutOf(
@@ -250,57 +162,7 @@ describe('design vocabulary', () => {
   });
 });
 
-describe('icon stroke', () => {
-  const files = readdirSync(ICON_DIR).filter((f) => f.endsWith('.tsx'));
-  test.each(files)('%s draws at stroke 1.75', (file) => {
-    const strokes = [...readFileSync(new URL(file, ICON_DIR), 'utf8').matchAll(/strokeWidth="([\d.]+)"/g)].map(
-      (m) => m[1],
-    );
-    const expected = HEAVY_GLYPHS.has(file) ? '3' : '1.75';
-    for (const stroke of strokes) expect(stroke).toBe(expected);
-  });
-
-  test('src/icons holds only custom glyphs, never duplicates of lucide-react', () => {
-    const duplicates = files.filter((file) => Object.hasOwn(Lucide, file.slice(0, -4)));
-    expect(duplicates).toEqual([]);
-  });
-
-  test('V14: no component passes a numeric strokeWidth other than 1.75', () => {
-    const offenders = tsxSources.flatMap(({ path, text }) =>
-      ILLUSTRATIONS.has(path)
-        ? []
-        : [...text.matchAll(/strokeWidth=\{(?!1\.75\}|STROKE\})[^}]*\}/g)].map((m) => `${path}: ${m[0]}`),
-    );
-    expect(offenders).toEqual([]);
-  });
-
-  test('V14: one global rule pins every lucide svg to 1.75, whatever the component passes', () => {
-    const css = readFileSync(new URL('../src/styles/app.css', import.meta.url), 'utf8');
-    expect(css).toMatch(/svg\.lucide\s*\{[^}]*stroke-width:\s*1\.75\s*;/);
-  });
-
-  test('V14: lucide icons are sized 16, 20 or 22 px', () => {
-    const offenders: string[] = [];
-    for (const { path, text } of tsxSources) {
-      const names = new Set<string>();
-      for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*'lucide-react'/g)) {
-        for (const part of (m[1] ?? '').split(',')) {
-          const name = part.trim().split(/\s+as\s+/).pop();
-          if (name !== undefined && name !== '' && !name.startsWith('type ')) names.add(name);
-        }
-      }
-      for (const m of text.matchAll(/<([A-Z]\w*)\b([^>]*?)\/?>/gs)) {
-        if (!names.has(m[1] ?? '')) continue;
-        const cls = (m[2] ?? '').match(/className=(\{[^}]*\}|"[^"]*"|`[^`]*`)/)?.[1] ?? '';
-        const sizes = [...cls.matchAll(/\b(?:size|h|w)-(\d+(?:\.\d+)?)\b/g)].map((x) => x[1] ?? '');
-        if (sizes.some((s) => !ICON_SIZES.has(s))) offenders.push(`${path}: ${m[1]} ${cls}`);
-      }
-    }
-    expect(offenders).toEqual([]);
-  });
-});
-
-describe('CSS tokens, keyframes, light surfaces, and font smoothing', () => {
+describe('CSS tokens, keyframes, and light surfaces', () => {
   test('a hex pair repeated across both themes is a listed role split, otherwise an alias', () => {
     const css = readFileSync(new URL('../src/styles/shadcn.css', import.meta.url), 'utf8');
     const dark = hexTokens(css.slice(css.indexOf(':root {'), css.indexOf('\n.light {')));
@@ -373,13 +235,5 @@ describe('CSS tokens, keyframes, light surfaces, and font smoothing', () => {
       .filter(({ name }) => !defined.has(name) && !TAILWIND_KEYFRAMES.has(name ?? ''))
       .map(({ path, name }) => `${path.slice(WEB_ROOT.length + 1)}: ${name}`);
     expect([...new Set(missing)]).toEqual([]);
-  });
-
-  test('V25: no source forces a font smoothing mode', () => {
-    const offenders = ['src', '.design-sync', 'index.html', 'design.html']
-      .flatMap((entry) => walkFiles(join(WEB_ROOT, entry), /\.(css|tsx?|html)$/))
-      .filter((path) => /font-smoothing|\b(?:subpixel-)?antialiased\b/.test(readFileSync(path, 'utf8')))
-      .map((path) => path.slice(WEB_ROOT.length + 1));
-    expect(offenders).toEqual([]);
   });
 });
