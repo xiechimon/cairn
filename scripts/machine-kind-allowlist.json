@@ -8,7 +8,7 @@
     "reason": "The kind is the project repository kind (a folder on the runner versus a GitHub repo), not a machine kind."
   },
   "apps/desktop/src/main.ts": {
-    "count": 12,
+    "count": 11,
     "reason": "The kind is the desktop connection catalog entry (this computer's own server versus a remote server the app attaches to); it decides which server the app talks to, not which machine serves a tool."
   },
   "apps/server/src/services/coordinator-workspace.ts": {
@@ -48,8 +48,8 @@
     "reason": "The kind is the desktop connection catalog entry (this computer versus a remote server), not a machine kind."
   },
   "apps/web/src/resources/own-computer-panel.tsx": {
-    "count": 2,
-    "reason": "The permission buttons drive the viewer's own Mac through the desktop bridge, so they apply only to the server-host row the viewer sits at; every machine still shows its reported state."
+    "count": 1,
+    "reason": "The row is shown for the server host from its own data before a capability report exists; the permission buttons are routed by the viewer's runner machine id, not by kind, and every machine shows its reported state."
   },
   "apps/web/src/resources/remote-host.ts": {
     "count": 1,
