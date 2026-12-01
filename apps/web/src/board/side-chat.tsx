@@ -552,6 +552,7 @@ function ThreadBody({
   onChangesOpen,
   origin,
   onJumpToOrigin,
+  updates,
   onClose,
   engine,
   pr,
@@ -564,6 +565,7 @@ function ThreadBody({
   onChangesOpen: (open: boolean) => void;
   origin: ThreadOrigin | null;
   onJumpToOrigin: () => void;
+  updates: ThreadUpdates | null;
   onClose: () => void;
   engine: EngineRunView | undefined;
   pr: ReactNode;
@@ -637,6 +639,7 @@ function ThreadBody({
                   showSpec={!chat.hasEarlier}
                   origin={origin}
                   onJumpToOrigin={onJumpToOrigin}
+                  updates={updates}
                 />
               }
               result={
@@ -991,6 +994,7 @@ function ReadyThread({
         onChangesOpen={onChangesOpen}
         origin={origin}
         onJumpToOrigin={jumpToOrigin}
+        updates={updates}
         onClose={onClose}
         engine={engine}
         pr={

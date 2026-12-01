@@ -4,7 +4,8 @@ import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { SpecBlock } from '../detail/spec-block.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { ThreadOriginLine } from './thread-origin-line.js';
-import type { ThreadOrigin } from './thread-panel-model.js';
+import type { ThreadOrigin, ThreadUpdates } from './thread-panel-model.js';
+import { ThreadUpdatesBlock } from './thread-updates-block.js';
 
 function ownerWordsAsQuote(spec: string, request: TaskRequest | null | undefined): string | null {
   const segments = request?.segments ?? [];
@@ -27,11 +28,13 @@ export function ThreadLead({
   showSpec,
   origin,
   onJumpToOrigin,
+  updates = null,
 }: {
   todo: TodoRecord;
   showSpec: boolean;
   origin: ThreadOrigin | null;
   onJumpToOrigin: () => void;
+  updates?: ThreadUpdates | null;
 }) {
   const inherited = todo.request?.segments.some((segment) => segment.context !== undefined);
   const spec = todo.spec.trim();
@@ -54,6 +57,7 @@ export function ThreadLead({
       )}
       {showSpec && inherited === true && <SpecBlock spec={spec} request={todo.request} />}
       {jump && <ThreadOriginLine onJump={onJumpToOrigin} />}
+      {updates != null && <ThreadUpdatesBlock updates={updates} />}
     </div>
   );
 }

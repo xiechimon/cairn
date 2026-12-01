@@ -520,3 +520,64 @@ test('with a thread open, digits leave the Coordinator question alone', async ({
   await page.keyboard.press('1');
   await expect(option).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('a docked waiting thread shows unboxed decisions and updates while keeping both composers full', async ({
+  page,
+}) => {
+  const waiting = {
+    ...TASK,
+    phase: 'needs_input' as const,
+    latestBuildId: 'build-1',
+    buildHistory: [{ buildId: 'build-1', createdAt: Date.now() - 100_000 }],
+  };
+  await mockLive(
+    page,
+    {
+      threads: [],
+      messages: [],
+      machines: [{ id: 'machine-1', name: 'omarchy', online: true }],
+      todos: [waiting],
+      tasks: [{ todo: waiting, section: 'needs_input' }],
+    },
+    (path, _route, json) => {
+      if (path === '/api/todos/todo-1') return json(waiting);
+      if (path === '/api/builds/build-1')
+        return json({ id: 'build-1', todoId: 'todo-1', createdAt: Date.now() - 100_000, triggerSource: 'user' });
+      if (path === '/api/builds/build-1/steps') return json([]);
+      if (path === '/api/builds/build-1/usage') return json([]);
+      if (path === '/api/builds/build-1/changes') return json({ files: [] });
+      if (path === '/api/conversations/build-1/messages')
+        return json({
+          messages: [
+            { id: 'u1', role: 'user', content: '确认一下最终验证结论', createdAt: 1_000 },
+            {
+              id: 'v1',
+              role: 'system',
+              content: JSON.stringify({
+                kind: 'verify_verdict',
+                verdict: {
+                  passed: true,
+                  conclusion: '全部构建与单测通过',
+                  evidence: [],
+                },
+              }),
+              createdAt: 2_000,
+            },
+          ],
+          queuedMessages: [],
+        });
+      return undefined;
+    },
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app?pane=tasks&thread=todo-1');
+  const threadPanel = page.getByTestId('side-chat-panel');
+  const updates = threadPanel.getByTestId('thread-updates');
+  await expect(updates).toHaveCount(1);
+  await expect(updates).toContainText('决定与更新');
+  await expect(updates).toContainText('全部构建与单测通过');
+  const border = await updates.evaluate((node) => getComputedStyle(node).borderTopWidth);
+  expect(border).toBe('0px');
+  await expect(page.getByTestId('home-c').getByTestId('chief-composer-input')).toBeVisible();
+  await expect(threadPanel.locator('[data-compose-target]')).toBeVisible();
+});
