@@ -1,7 +1,13 @@
+import { randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { capabilitiesResponseSchema } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { chiefMessage, machine, user } from '../src/db/schema.js';
+import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
+import * as schema from '../src/db/schema.js';
+import { chiefMessage, machine, step as stepTable, user } from '../src/db/schema.js';
 import { runGit } from '../src/lib/git.js';
 import { githubBranches } from '../src/lib/github-branches.js';
 import {
@@ -13,8 +19,9 @@ import {
 import { newRecordId } from '../src/lib/ids.js';
 import { isOwner } from '../src/services/instance-owner.js';
 import { searchMemoryEntries } from '../src/services/memory.js';
+import { createScheduler } from '../src/services/scheduler.js';
 import { H, registerChiefHarness } from './chief-harness.js';
-import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, issueApiKey, req, type TestServer } from './helpers.js';
 import { seedOwnerMessage } from './owner-message.js';
 
 const BIG_STDIN = new Uint8Array(1024 * 1024).fill(0x61);
@@ -91,9 +98,84 @@ describe('IDs, capabilities, machines, memory search, and owner checks', () => {
     const oauthRes = await req(withOauth.app, 'GET', '/api/capabilities');
     expect(await oauthRes.json()).toMatchObject({ githubOAuth: true });
   });
+
+  test('a runner from before desktop-v0.1.712 gets its confinement report acknowledged', async () => {
+    const s = bootServer({ claimHoldMs: 100 });
+    server = s;
+    const key = await issueApiKey(s);
+    const call = (method: string, path: string, cred: string, body?: unknown) =>
+      s.app.request(path, {
+        method,
+        headers: {
+          'x-cairn-raw-send': '1',
+          authorization: `Bearer ${cred}`,
+          ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    const base = { mcpServers: [], skills: [], osPlatform: 'darwin' };
+    const enrolled = await call(
+      'POST',
+      '/api/machine/enroll',
+      key,
+      readyMachine({ teamId: s.team.id, name: 'pre-0.1.712', cliVersion: '0.2.3' }),
+    );
+    const { token } = (await enrolled.json()) as { token: string };
+    const handshake = async (report: Record<string, unknown>) => {
+      await call('POST', '/api/machine/presence', token, {
+        cliVersion: '0.2.3',
+        capabilities: { ...base, confinement: report },
+      });
+      const me = (await (await call('GET', '/api/machine/me', token)).json()) as {
+        capabilities?: { confinement?: unknown };
+      };
+      return me.capabilities?.confinement;
+    };
+
+    const checking = { state: 'checking', invocation: randomUUID(), generation: 1, revision: 1 };
+    expect(await handshake(checking)).toEqual(checking);
+    const ready = { ...checking, state: 'ready', revision: 2 };
+    expect(await handshake(ready)).toEqual(ready);
+  });
+
+  test('nothing references the tables and columns dropped with the agent layer', () => {
+    expect('agent' in schema).toBe(false);
+    expect('assignment' in schema.todo).toBe(false);
+    expect('agentId' in schema.chief).toBe(false);
+    expect('adoptedAgentIds' in schema.routingRule).toBe(false);
+
+    const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+    const sourceFiles = (dir: string): string[] =>
+      readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => {
+        const rel = join(dir, entry.name);
+        if (entry.isDirectory()) return sourceFiles(rel);
+        return /\.(ts|tsx)$/.test(entry.name) ? [rel] : [];
+      });
+    const rawAgentTable = /\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+[`"']?agent[`"']?\s/i;
+    const agentTableImport = /import\s*\{[^}]*\bagent\b[^}]*\}\s*from\s*'[^']*db\/schema(?:\.js)?'/;
+    const agentTableMember = /\bschema\.agent\b/;
+    const assignmentColumn = /\btodo\.assignment\b|\bchief\.agentId\b|\badoptedAgentIds\b/;
+    const migrationBridge = 'apps/server/src/db/agent-layer-upgrade.ts';
+    const offenders: string[] = [];
+    for (const file of ['apps/server/src', 'apps/daemon/src', 'packages/shared/src'].flatMap(
+      sourceFiles,
+    )) {
+      if (file === migrationBridge) continue;
+      const text = readFileSync(join(root, file), 'utf8');
+      for (const [name, pattern] of [
+        ['raw agent table', rawAgentTable],
+        ['agent table import', agentTableImport],
+        ['schema.agent', agentTableMember],
+        ['dropped column', assignmentColumn],
+      ] as const) {
+        if (pattern.test(text)) offenders.push(`${file}: ${name}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
 });
 
-describe('seedOwnerMessage timestamps', () => {
+describe('seedOwnerMessage timestamps and no rolling summary', () => {
   registerChiefHarness();
 
   afterEach(() => vi.useRealTimers());
@@ -113,6 +195,28 @@ describe('seedOwnerMessage timestamps', () => {
     ]);
     vi.setSystemTime(start + 10);
     expect(seededAt('after the clock moved')).toBe(start + 10);
+  });
+
+  test('a scheduler tick over a long idle thread queues no digest step', async () => {
+    const base = 1_700_000_000_000;
+    H.s.db
+      .insert(chiefMessage)
+      .values(
+        Array.from({ length: 600 }, (_, i) => ({
+          id: `m${String(i).padStart(4, '0')}`,
+          threadId: H.threadId,
+          role: i % 2 === 0 ? ('user' as const) : ('assistant' as const),
+          content: `message ${i}`,
+          createdAt: base + i,
+        })),
+      )
+      .run();
+    const scheduler = createScheduler(H.s.svc, { tickMs: 60_000 });
+    for (let tick = 0; tick < 20; tick++) await scheduler.tick(base + 10_000_000 + tick * 150_000);
+    scheduler.stop();
+    expect(
+      H.s.db.select().from(stepTable).where(like(stepTable.buildId, 'chief-digest-%')).all(),
+    ).toEqual([]);
   });
 });
 
