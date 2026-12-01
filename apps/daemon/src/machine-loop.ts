@@ -1638,7 +1638,15 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       journal.get(stepId)?.claimed?.step.generation,
     );
     if (stepSteeringSupport.get(stepId) === false) {
-      logger.step(`steer left queued (backend does not support steering) step=${stepId}`);
+      const interrupt = stops.get(stepId);
+      if (journal.get(stepId)?.claimed?.step.kind !== 'chief' || interrupt === undefined) {
+        logger.step(`steer left queued (backend does not support steering) step=${stepId}`);
+        return;
+      }
+      logger.step(
+        `turn ended so the new message is answered now (backend cannot steer) step=${stepId}`,
+      );
+      await interrupt.deliver({ discard: false });
       return;
     }
     try {

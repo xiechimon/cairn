@@ -235,6 +235,7 @@ export function settleCoordinatorTurn(
     alreadyRecordedOutcome?: boolean;
     chiefAgent?: RouteProfile | null;
     stopComputer?: boolean;
+    endedToReadMessage?: boolean;
   },
 ): { fellBack: boolean } {
   if (opts?.recordUsage) recordStepUsage(deps, stepRow, outcome.usage ?? []);
@@ -254,7 +255,9 @@ export function settleCoordinatorTurn(
       opts?.deferProviderOutcome ?? false,
     );
   }
-  finishCoordinatorTurn(deps, stepRow, outcome, opts?.observation);
+  finishCoordinatorTurn(deps, stepRow, outcome, opts?.observation, {
+    endedToReadMessage: opts?.endedToReadMessage ?? false,
+  });
   if (opts?.stopComputer) {
     stopStepComputer(deps, stepRow.id, { includeBackgrounded: outcome.status !== 'success' });
   }

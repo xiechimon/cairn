@@ -615,6 +615,7 @@ function applyStepReport(deps: MachineDeps, report: StepReport): void {
       alreadyReleasedSteer: chiefAgent !== null,
       alreadyRecordedOutcome: chiefAgent !== null,
       chiefAgent,
+      endedToReadMessage: outcome.status === 'stopped' && !stopAccepted,
     });
     return;
   }

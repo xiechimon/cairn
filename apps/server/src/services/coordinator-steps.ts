@@ -656,6 +656,7 @@ export function finishCoordinatorTurn(
   stepRow: StepRow,
   outcome: MachineDoneBody,
   observation?: OtelObservation,
+  { endedToReadMessage = false }: { endedToReadMessage?: boolean } = {},
 ): void {
   const { db } = deps;
   const { ranModel: claimedModel } = readQuota(db, stepRow.id);
@@ -684,7 +685,7 @@ export function finishCoordinatorTurn(
     })
     .where(eq(step.id, stepRow.id))
     .run();
-  if (outcome.status === 'stopped') recordChiefStop(deps, stepRow);
+  if (outcome.status === 'stopped' && !endedToReadMessage) recordChiefStop(deps, stepRow);
   publishStepStatus(deps, stepRow.id);
   const runtime = stepRuntimeFor(claimedModel?.provider ?? null);
   if (outcome.status === 'success') convertProviderSchedules(deps, stepRow, runtime, nowMs());

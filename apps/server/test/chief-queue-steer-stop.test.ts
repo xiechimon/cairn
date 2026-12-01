@@ -472,6 +472,21 @@ describe('steer (T5): `现在插话`', () => {
     expect(stripTurnContext(next?.instruction ?? '')).toBe('改成只看 cairn 项目');
   });
 
+  test('a turn the daemon ended to read a steer starts the waiting message as the next turn, with no stopped row', async () => {
+    const w = await setupWorld();
+    await w.send('第一句');
+    const running = await w.claim();
+    const queued = w.queue('咋不能回信息这时候');
+    expect((await w.steer(queued)).status).toBe(200);
+    await w.done(running!.step.id, { status: 'stopped' });
+    expect(w.s.db.select().from(steerPending).all()).toHaveLength(0);
+    expect((await w.thread()).pending).toEqual([]);
+    const next = await w.claim();
+    expect(next?.step.id).toBe(queued);
+    expect(stripTurnContext(next?.instruction ?? '')).toBe('咋不能回信息这时候');
+    expect(w.messages().filter((m) => m.role === 'system')).toEqual([]);
+  });
+
   test('a steer the daemon has not fetched can be withdrawn, and the daemon never gets its text', async () => {
     const w = await setupWorld();
     await w.send('第一句');

@@ -634,4 +634,73 @@ describe('steer batches: interruptions sent while the model works are read toget
       await handle.done;
     }
   });
+
+  describe('a backend that cannot read a steer mid-turn', () => {
+    function deafBackend(events: { steered: string[]; stops: number }) {
+      let release: () => void = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      const backend: AgentBackend = {
+        capabilities: { ...PI_CAPABILITIES, steering: false },
+        async createSession() {
+          return {
+            sessionId: 'deaf-sess',
+            events: (async function* () {
+              yield { type: 'text_delta', text: '跑着' } as StepEvent;
+              await gate;
+              yield { type: 'done', usage: [] } as StepEvent;
+            })(),
+            async steer(text: string) {
+              events.steered.push(text);
+            },
+            async stop() {
+              events.stops += 1;
+              release();
+            },
+            usage: () => [],
+          };
+        },
+        async continueSession() {
+          throw new Error('unused in steer tests');
+        },
+      };
+      return { backend, release };
+    }
+
+    test('a Coordinator turn is ended when a message arrives, so a new turn answers it at once', async () => {
+      const api = new FakeMachineApi();
+      api.steerResponse = '咋不能回信息这时候';
+      const events = { steered: [] as string[], stops: 0 };
+      const { backend, release } = deafBackend(events);
+      const { handle, lines } = await boot({ api, backend });
+      await waitFor(() => api.parked !== null);
+      api.parked?.({ ...CLAIMED, step: { ...CLAIMED.step, kind: 'chief' } });
+      await waitFor(() => lines.some((l) => l.includes('new session conv-1')));
+      api.onStreamEvent?.({ type: 'steer', stepId: 's1' });
+      await waitFor(() => events.stops === 1);
+      expect(events.steered).toEqual([]);
+      expect(api.calls).not.toContain('steer-ack:s1');
+      release();
+      await handle.stop();
+      await handle.done;
+    });
+
+    test('a worker step keeps running and leaves the message queued', async () => {
+      const api = new FakeMachineApi();
+      api.steerResponse = '顺便把测试也补上';
+      const events = { steered: [] as string[], stops: 0 };
+      const { backend, release } = deafBackend(events);
+      const { handle, lines } = await boot({ api, backend });
+      await waitFor(() => api.parked !== null);
+      api.parked?.(CLAIMED);
+      await waitFor(() => lines.some((l) => l.includes('new session conv-1')));
+      api.onStreamEvent?.({ type: 'steer', stepId: 's1' });
+      await waitFor(() => lines.some((l) => l.includes('steer left queued')));
+      expect(events.stops).toBe(0);
+      release();
+      await handle.stop();
+      await handle.done;
+    });
+  });
 });
