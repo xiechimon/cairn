@@ -1,11 +1,20 @@
 import { join } from 'node:path';
-import { appendPlanLocationNote, type ClaimedStep, PLAN_FILE_NAME } from '@cairn/shared';
-import { describe, expect, test } from 'vitest';
+import {
+  appendPlanLocationNote,
+  type ClaimedStep,
+  MEMORY_VERIFY_NOTE,
+  PLAN_FILE_NAME,
+  WORKER_ASK_USER_TOOL,
+} from '@cairn/shared';
+import { parseExperimentPolicy, policyDigest } from '@cairn/shared/experiment-policy';
+import { describe, expect, it, test } from 'vitest';
 import {
   buildTaskPrompt,
+  composeWorkerSystemPrompt,
   degradedFreshPrompt,
   freshSessionPrompt,
   planStepPrompt,
+  withRunnerPolicy,
 } from '../src/step-prompt.js';
 
 const paths = { plansDir: '/state/plans' };
@@ -96,5 +105,42 @@ describe('freshSessionPrompt', () => {
     expect(freshSessionPrompt(step, { plansDir: paths.plansDir, convId: 'conv-1' })).toBe(
       degradedFreshPrompt(step, paths.plansDir, 'conv-1'),
     );
+  });
+});
+
+describe('worker system prompt: policy, memory, and prototype decision gate', () => {
+  test('withRunnerPolicy appends bundle text only when configured', () => {
+    const base = composeWorkerSystemPrompt('backend agent', []);
+    expect(withRunnerPolicy(base, null)).toBe(base);
+    expect(withRunnerPolicy(undefined, null)).toBeUndefined();
+
+    const policy = parseExperimentPolicy({
+      version: 1,
+      runnerAppendix: 'Run the failing test before and after the edit.',
+    });
+    const loaded = { policy, digest: policyDigest(policy), path: '/tmp/p.json' };
+    expect(withRunnerPolicy(base, loaded)).toBe(
+      `${base}\n\nRun the failing test before and after the edit.`,
+    );
+    expect(withRunnerPolicy('', loaded)).toBe('Run the failing test before and after the edit.');
+  });
+
+  test('injected worker memory tells the agent to verify it against the repository', () => {
+    const prompt = composeWorkerSystemPrompt(null, [{ title: 'MEMORY.md', content: '- fact' }]);
+    expect(prompt).toContain(`## 记忆\n${MEMORY_VERIFY_NOTE}\n- MEMORY.md：- fact`);
+  });
+
+  it('prototype decision gate guides ask_user only when enabled', () => {
+    const gated = composeWorkerSystemPrompt(null, [], { attachments: true, decisionGate: true });
+    expect(gated).toContain('delivering the comparison is not completion');
+    expect(gated).toContain('call `ask_user` with the visible proposal ids');
+    expect(gated).toContain('do not implement or finish before the user answers');
+
+    const ungated = composeWorkerSystemPrompt(null, [], { attachments: true });
+    expect(ungated).not.toContain('call `ask_user` with the visible proposal ids');
+
+    expect(WORKER_ASK_USER_TOOL.description).toContain('after delivering prototypes or options');
+    expect(WORKER_ASK_USER_TOOL.description).toContain('delivering them is not completion');
+    expect(WORKER_ASK_USER_TOOL.description).toContain('Q1-A');
   });
 });
