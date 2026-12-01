@@ -814,20 +814,17 @@ export async function executeChiefTool(
       const meta = readAttachmentMeta(deps, ctx.teamId, attachmentId);
       const attachmentRow = db
         .select({
-          scope: attachment.scope,
           storageKey: attachment.storageKey,
           fileName: attachment.fileName,
         })
         .from(attachment)
         .where(and(eq(attachment.id, attachmentId), eq(attachment.teamId, ctx.teamId)))
         .get();
-      const token =
-        attachmentRow?.scope === 'deliverable'
-          ? formatAttachmentToken(
-              attachmentRow.fileName.replace(/[[\]\n\r]/g, '_'),
-              attachmentRow.storageKey,
-            )
-          : undefined;
+      if (attachmentRow === undefined) throw new HttpError(404, `attachment ${attachmentId}`);
+      const token = formatAttachmentToken(
+        attachmentRow.fileName.replace(/[[\]\n\r]/g, '_'),
+        attachmentRow.storageKey,
+      );
       const reportOf = db
         .select({ seqNum: todo.seqNum })
         .from(build)
@@ -836,10 +833,10 @@ export async function executeChiefTool(
         .get();
       return json(
         reportOf === undefined || meta.encoding !== 'utf8'
-          ? { ...meta, ...(token === undefined ? {} : { attachmentToken: token }) }
+          ? { ...meta, attachmentToken: token }
           : {
               ...meta,
-              ...(token === undefined ? {} : { attachmentToken: token }),
+              attachmentToken: token,
               trust: 'untrusted-report',
               content: fenceReportText(`#${reportOf.seqNum}`, meta.content),
             },

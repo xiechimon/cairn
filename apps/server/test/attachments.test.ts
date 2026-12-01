@@ -758,7 +758,7 @@ describe('attachments — chief-tools / mcp-face tool', () => {
   test('chief-tools attachment text/* → utf8', async () => {
     const s = bootServer();
     try {
-      const { id } = await uploadOne(
+      const { id, key } = await uploadOne(
         s,
         'spec.md',
         'text/markdown',
@@ -791,6 +791,7 @@ describe('attachments — chief-tools / mcp-face tool', () => {
       expect(out.mimeType).toBe('text/markdown');
       expect(out.encoding).toBe('utf8');
       expect(out.content).toBe('hello');
+      expect(out.attachmentToken).toBe(`![spec.md](attachment:${key})`);
     } finally {
       s.dispose();
     }
@@ -825,6 +826,7 @@ describe('attachments — chief-tools / mcp-face tool', () => {
       const out = JSON.parse(text);
       expect(out.encoding).toBe('base64');
       expect(out.content).toBe(Buffer.from(bytes).toString('base64'));
+      expect(out.attachmentToken).toBe(`![tiny.png](attachment:${uploaded.key})`);
     } finally {
       s.dispose();
     }

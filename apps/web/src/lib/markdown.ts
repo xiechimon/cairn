@@ -42,7 +42,10 @@ const md = new Marked({ gfm: true, breaks: true }, markedCjkFriendly());
 
 const MENTION_TARGET = /^(agent|skill|project|machine|todo):([A-Za-z0-9_-]+)$/;
 const WEB_TARGET = /^https?:\/\/\S+$/;
-const ATTACHMENT_TARGET = new RegExp(`^attachment:(${ATTACHMENT_KEY_SOURCE})$`);
+const BARE_ATTACHMENT_ID_SOURCE = '[A-Za-z0-9_-]+';
+const ATTACHMENT_TARGET = new RegExp(
+  `^attachment:((?:${ATTACHMENT_KEY_SOURCE})|(?:${BARE_ATTACHMENT_ID_SOURCE}))$`,
+);
 const FILE_SCHEME = /^file:/i;
 const HOME_PATH = /^~\//;
 const UNIX_PATH =

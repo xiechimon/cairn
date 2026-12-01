@@ -256,6 +256,36 @@ test('images, video and documents open as tabs in one artifact panel beside the 
   await expect(page.getByTestId('chief-composer-input')).toBeVisible();
 });
 
+test('a Coordinator reply with a bare artifact id renders an openable card, not markdown source', async ({
+  page,
+}) => {
+  const artifactId = 'fnbTMA5JOTJubLB8IUKF-';
+  const message = `做好了\n![model-picker-context.html](attachment:${artifactId})`;
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [...HISTORY, { id: 'm-artifact', role: 'assistant', content: message, createdAt: 40 }],
+    },
+    (path, route) =>
+      path === `/api/attachments/${artifactId}`
+        ? route.fulfill({ contentType: 'text/html', body: '<h1>Picker context</h1>' })
+        : undefined,
+  );
+  await page.goto('/app');
+  const stream = page.getByTestId('chief-stream');
+  await expect(stream).not.toContainText('attachment:');
+  const card = page.getByTestId('chat-artifact-card');
+  await expect(card).toContainText('model-picker-context');
+  await expect(card.getByTestId('chat-artifact-meta')).toHaveText('文件 · HTML');
+  await card.click();
+  const panel = page.getByTestId('artifact-panel');
+  await expect(panel.locator('[data-testid="artifact-tab"][data-active]')).toHaveText(
+    'model-picker-context.html',
+  );
+  await expect(panel.getByTestId('artifact-body')).toHaveAttribute('data-kind', 'text');
+  await expect(panel.getByTestId('file-preview-text')).toContainText('<h1>Picker context</h1>');
+});
 
 test('composer tiles: 122px, remove tooltip names the file, keyboard removal returns focus', async ({
   page,

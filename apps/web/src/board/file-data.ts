@@ -59,12 +59,14 @@ export function useAttachmentFiles(
     size = false,
     tile = false,
     fallbackText,
-  }: { size?: boolean; tile?: boolean; fallbackText?: string } = {},
+    name,
+  }: { size?: boolean; tile?: boolean; fallbackText?: string; name?: string } = {},
 ): AttachmentFiles & { size: number | undefined } {
   const { live } = useLiveData();
   const { search } = useLocation();
   const inline = isInlineArtifactKey(key);
-  const kind = kindFor(key);
+  const keyKind = kindFor(key);
+  const kind = keyKind === 'binary' && name !== undefined ? kindFor(name) : keyKind;
   const fixture = live
     ? undefined
     : resolveScenario(new URLSearchParams(search)).attachments?.[attachmentIdFromKey(key)];

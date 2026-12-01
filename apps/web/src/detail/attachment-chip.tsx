@@ -1,4 +1,4 @@
-import { INLINE_IMAGE_EXTS } from '@cairn/shared';
+import { attachmentExtOf, INLINE_IMAGE_EXTS } from '@cairn/shared';
 import type { MouseEvent } from 'react';
 import { Button } from '../components/ui/button.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
@@ -10,10 +10,12 @@ export function attachmentIdFromKey(key: string): string {
   return dot > 0 ? tail.slice(0, dot) : tail;
 }
 
-export function isImageAttachmentKey(key: string): boolean {
-  const dot = key.lastIndexOf('.');
-  if (dot < 0 || dot === key.length - 1) return false;
-  return (INLINE_IMAGE_EXTS as readonly string[]).includes(key.slice(dot + 1).toLowerCase());
+export function attachmentDisplayExt(key: string, name = ''): string {
+  return attachmentExtOf(key) || attachmentExtOf(name);
+}
+
+export function isImageAttachmentKey(key: string, name = ''): boolean {
+  return (INLINE_IMAGE_EXTS as readonly string[]).includes(attachmentDisplayExt(key, name));
 }
 
 export const SPEC_CHIP =
@@ -36,7 +38,7 @@ export function AttachmentChip({
   onOpen?: (() => void) | undefined;
 }) {
   const href = `/api/attachments/${encodeURIComponent(attachmentIdFromKey(attachmentKey))}`;
-  const isImage = isImageAttachmentKey(attachmentKey);
+  const isImage = isImageAttachmentKey(attachmentKey, name);
   if (isImage && onOpen !== undefined) {
     return (
       <Button

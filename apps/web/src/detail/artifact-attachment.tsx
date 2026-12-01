@@ -12,15 +12,19 @@ import { FileGlyph } from '../components/file-glyph.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
-import { attachmentIdFromKey, isImageAttachmentKey } from './attachment-chip.js';
+import {
+  attachmentDisplayExt,
+  attachmentIdFromKey,
+  isImageAttachmentKey,
+} from './attachment-chip.js';
 
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov']);
 
 const MEDIA_FRAME =
   'block max-h-[min(28rem,60dvh)] max-w-full rounded-(--radius-tile) shadow-(--e1) bg-(--surface-1)';
 
-export function isVideoAttachmentKey(key: string): boolean {
-  return VIDEO_EXTS.has(attachmentExtOf(key));
+export function isVideoAttachmentKey(key: string, name = ''): boolean {
+  return VIDEO_EXTS.has(attachmentDisplayExt(key, name));
 }
 
 function stripExt(name: string): string {
@@ -41,7 +45,7 @@ export function ArtifactAttachment({
   const active = artifactTargetOf(new URLSearchParams(search))?.key === attachmentKey;
   const open = openFile === undefined ? undefined : () => openFile({ name, key: attachmentKey });
   const src = attachmentUrl(attachmentKey);
-  if (isImageAttachmentKey(attachmentKey)) {
+  if (isImageAttachmentKey(attachmentKey, name)) {
     return (
       <Button
         variant="ghost"
@@ -55,7 +59,7 @@ export function ArtifactAttachment({
       </Button>
     );
   }
-  if (isVideoAttachmentKey(attachmentKey)) {
+  if (isVideoAttachmentKey(attachmentKey, name)) {
     return (
       <div data-testid="chat-artifact-video" className="relative w-fit max-w-full">
         <video
@@ -105,7 +109,9 @@ function ArtifactCard({
   const { t } = useI18n();
   const { live } = useLiveData();
   const artifact = useArtifactOf(attachmentIdFromKey(attachmentKey), live).data;
-  const ext = attachmentExtOf(attachmentKey).toUpperCase();
+  const displayFileName = artifact?.fileName ?? name;
+  const ext = attachmentDisplayExt(attachmentKey, displayFileName).toUpperCase();
+  const glyphName = attachmentExtOf(attachmentKey) === '' ? displayFileName : attachmentKey;
   const pdf = ext === 'PDF';
   const [pages, setPages] = useState<number | null>(null);
   const onPages = useCallback((n: number) => setPages(n), []);
@@ -124,7 +130,7 @@ function ArtifactCard({
         </span>
       ) : (
         <span className="flex size-8 flex-none items-center justify-center rounded-(--radius-control) bg-(--surface-1) shadow-(--e1)">
-          <FileGlyph name={attachmentKey} />
+          <FileGlyph name={glyphName} />
         </span>
       )}
       <span className="flex min-w-0 flex-1 flex-col text-left">

@@ -33,7 +33,7 @@ describe('Coordinator owner image attachments', () => {
         size: bytes.length,
       });
       expect(granted.status).toBe(200);
-      const grant = (await granted.json()) as { grant: string; key: string };
+      const grant = (await granted.json()) as { grant: string; key: string; attachmentId: string };
       const form = new FormData();
       form.set('grant', grant.grant);
       form.set('file', new Blob([bytes], { type: 'image/png' }), 'shot.png');
@@ -73,7 +73,19 @@ describe('Coordinator owner image attachments', () => {
           .all()
           .map((row) => row.kind),
       ).toEqual(['chief', 'chief']);
-      expect(results).toEqual([[{ type: 'image', data: imageData, mimeType: 'image/png' }]]);
+      expect(results).toEqual([
+        [
+          { type: 'image', data: imageData, mimeType: 'image/png' },
+          {
+            type: 'text',
+            text: JSON.stringify({
+              id: grant.attachmentId,
+              fileName: 'shot.png',
+              attachmentToken: `![shot.png](attachment:${grant.key})`,
+            }),
+          },
+        ],
+      ]);
       expect(modelContext).toBeDefined();
       const models = createCoordinatorModels();
       const providerId = api === 'openai-codex-responses' ? 'openai-codex' : 'wire-test';
@@ -120,13 +132,21 @@ describe('Coordinator owner image attachments', () => {
             {
               type: 'function_call_output',
               call_id: expect.any(String),
-              output: [
+              output: expect.arrayContaining([
+                {
+                  type: 'input_text',
+                  text: JSON.stringify({
+                    id: grant.attachmentId,
+                    fileName: 'shot.png',
+                    attachmentToken: `![shot.png](attachment:${grant.key})`,
+                  }),
+                },
                 {
                   type: 'input_image',
                   detail: 'auto',
                   image_url: `data:image/png;base64,${imageData}`,
                 },
-              ],
+              ]),
             },
           ]),
         });

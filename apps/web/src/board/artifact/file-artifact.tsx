@@ -270,6 +270,7 @@ function FileView({
   const { t } = useI18n();
   const files = useAttachmentFiles(fileKey, {
     size: true,
+    name,
     ...(inlineMeta !== null ? { fallbackText: inlineMeta.markdown } : {}),
   });
   const { kind, src, downloadHref, readsText, readsDocument, size } = files;
