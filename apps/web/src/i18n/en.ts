@@ -3694,10 +3694,6 @@ export const EN: Record<string, string> = {
   未授权: 'Not allowed',
   稍后再说: 'Not now',
   '授权这台 Mac': 'Allow on this Mac',
-  '让 Coordinator 看到这台 Mac 的屏幕，而不只是读应用里的文字':
-    'Lets the Coordinator see this Mac’s screen, not only read the text in apps',
-  '让 Coordinator 读取并操作应用：点击、输入、切换窗口':
-    'Lets the Coordinator read and operate apps: click, type, switch windows',
   '屏幕录制让 Coordinator 看到屏幕，辅助功能让它读取并操作应用':
     'Screen Recording lets the Coordinator see the screen; Accessibility lets it read and operate apps',
   '授权后状态会自动更新，无需重启': 'The status updates by itself once allowed; no restart needed',

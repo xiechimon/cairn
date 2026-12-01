@@ -30,15 +30,9 @@ export function MacPermissionRows({
   openDisabled?: boolean;
 }) {
   const { t } = useI18n();
-  const copy: Record<MacPermissionId, { label: string; what: string }> = {
-    screenRecording: {
-      label: t('屏幕录制'),
-      what: t('让 Coordinator 看到这台 Mac 的屏幕，而不只是读应用里的文字'),
-    },
-    accessibility: {
-      label: t('辅助功能'),
-      what: t('让 Coordinator 读取并操作应用：点击、输入、切换窗口'),
-    },
+  const labels: Record<MacPermissionId, string> = {
+    screenRecording: t('屏幕录制'),
+    accessibility: t('辅助功能'),
   };
   return (
     <SettingsCard>
@@ -49,8 +43,7 @@ export function MacPermissionRows({
             key={id}
             testId={`mac-permission-${id}`}
             dataStatus={granted ? 'granted' : 'missing'}
-            label={copy[id].label}
-            info={copy[id].what}
+            label={labels[id]}
           >
             <span role="status" className="text-meta text-content-secondary whitespace-nowrap">
               {granted ? t('已授权') : t('未授权')}
