@@ -11,7 +11,6 @@ import {
   step as stepTable,
   team as teamTable,
 } from '../src/db/schema.js';
-import { OFFLINE_FAILOVER_GRACE_MS } from '../src/services/machine-routing.js';
 import { stepQueueProjector } from '../src/services/step-queue.js';
 import {
   bootServer,
@@ -119,12 +118,12 @@ function setHardware(s: TestServer, machineId: string, hardware: MachineHardware
 }
 
 describe('multi-machine failover and overflow', () => {
-  test('worker step fails over to online backup after preferred machine is offline past grace window', async () => {
+  test('worker step fails over immediately to online backup when preferred machine is offline', async () => {
     const { s, mini, laptop, projectId } = await setupPair();
-    const pastGrace = Date.now() - OFFLINE_FAILOVER_GRACE_MS - 5_000;
+    const recentlyOffline = Date.now() - 2_000;
     s.db
       .update(machineTable)
-      .set({ online: false, lastSeenAt: pastGrace })
+      .set({ online: false, lastSeenAt: recentlyOffline })
       .where(eq(machineTable.id, mini.id))
       .run();
 
@@ -138,18 +137,19 @@ describe('multi-machine failover and overflow', () => {
     expect(row.routedReason).toBe('offline');
   });
 
-  test('worker step waits during offline grace window before failing over', async () => {
-    const { s, mini, laptop, projectId } = await setupPair();
+  test('worker step waits for preferred machine when it is offline and zero online backups exist', async () => {
+    const { s, mini, projectId } = await setupPair();
     const recent = Date.now() - 2_000;
     s.db
       .update(machineTable)
       .set({ online: false, lastSeenAt: recent })
-      .where(eq(machineTable.id, mini.id))
+      .where(eq(machineTable.teamId, s.team.id))
       .run();
 
     const { stepId } = await createAndStartTodo(s, projectId);
-    const claimed = await claim(s.app, laptop.token);
-    expect(claimed).toBeNull();
+    const stepRow = s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get();
+    expect(stepRow?.status).toBe('pending');
+    expect(stepRow?.machineId).toBeNull();
 
     const queue = stepQueueProjector(s.db, s.team.id).project({
       id: stepId,
@@ -157,7 +157,8 @@ describe('multi-machine failover and overflow', () => {
       homeMachineId: null,
     });
     expect(queue?.waitingFor?.machineId).toBe(mini.id);
-    expect(queue?.alternateMachines).toEqual([{ machineId: laptop.id, name: 'macbook' }]);
+    expect(queue?.blocked).toEqual({ kind: 'machine-offline', missing: [] });
+    expect(queue?.alternateMachines).toBeUndefined();
   });
 
   test('a preferred Runner under load overflows the next task to a calm one, and keeps it when every Runner is under load', async () => {
@@ -180,10 +181,10 @@ describe('multi-machine failover and overflow', () => {
 
   test('a Runner that was manual-only takes offline failover work', async () => {
     const { s, mini, laptop, projectId } = await setupPair();
-    const pastGrace = Date.now() - OFFLINE_FAILOVER_GRACE_MS - 5_000;
+    const pastOffline = Date.now() - 5_000;
     s.db
       .update(machineTable)
-      .set({ online: false, lastSeenAt: pastGrace })
+      .set({ online: false, lastSeenAt: pastOffline })
       .where(eq(machineTable.id, mini.id))
       .run();
 
@@ -198,10 +199,10 @@ describe('multi-machine failover and overflow', () => {
       .set({ repoKind: 'local', localPath: '/tmp/only-on-mini' })
       .where(eq(projectTable.id, projectId))
       .run();
-    const pastGrace = Date.now() - OFFLINE_FAILOVER_GRACE_MS - 5_000;
+    const pastOffline = Date.now() - 5_000;
     s.db
       .update(machineTable)
-      .set({ online: false, lastSeenAt: pastGrace })
+      .set({ online: false, lastSeenAt: pastOffline })
       .where(eq(machineTable.id, mini.id))
       .run();
 

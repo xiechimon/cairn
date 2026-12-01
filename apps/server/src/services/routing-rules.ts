@@ -32,7 +32,7 @@ import {
   type WorkPolicyRecord,
   withPlatform,
 } from '@cairn/shared';
-import { and, asc, eq, isNotNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { builtinModelIds } from '../coordinator/runtime/provider.js';
 import type { Db } from '../db/client.js';
 import {
@@ -51,6 +51,7 @@ import {
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
+import { activeThreadScope } from './active-records.js';
 import { activeAntigravitySource } from './antigravity-subscriptions.js';
 import { coordinatorRunsOnPi } from './coordinator-context.js';
 import { coordinatorToolDefs } from './coordinator-tool-defs.js';
@@ -84,6 +85,7 @@ export interface RouteProfile {
   skillsAllowlist: string[] | null;
   requiredCapabilities: RequiredCapabilities | null;
   routed: boolean;
+  updatedAt?: number;
   switchedFrom?: { provider: string; modelId: string; reason: string };
 }
 
@@ -535,6 +537,7 @@ export function routeProfile(
       ? withOverride(route.requiredCapabilities, override?.requiredCapabilities)
       : route.requiredCapabilities,
     routed: false,
+    updatedAt: route.updatedAt,
   };
 }
 
@@ -963,6 +966,25 @@ function taskRuleFollowsCoordinator(db: Db, coordinator: RoutingRuleRecord): voi
     .run();
 }
 
+function latestCoordinatorStepAt(db: Pick<Db, 'select'>, teamId: string): number {
+  const row = db
+    .select({ claimedAt: step.claimedAt, createdAt: step.createdAt })
+    .from(step)
+    .innerJoin(chiefThread, eq(step.buildId, chiefThread.id))
+    .where(
+      and(
+        eq(chiefThread.teamId, teamId),
+        activeThreadScope(db),
+        eq(step.kind, 'chief'),
+        isNotNull(step.machineId),
+      ),
+    )
+    .orderBy(desc(step.claimedAt), desc(step.createdAt))
+    .limit(1)
+    .get();
+  return row === undefined ? -1 : (row.claimedAt ?? row.createdAt);
+}
+
 function writeRoutingRule(
   db: Db,
   teamId: string,
@@ -978,7 +1000,11 @@ function writeRoutingRule(
     throw new HttpError(409, 'routing rule changed since it was read');
   }
   if (body.machineId != null) requireTeamMachine(db, teamId, body.machineId);
-  const now = nowMs();
+  const rawNow = nowMs();
+  const now =
+    use === 'coordinator' && body.machineId !== undefined && body.machineId !== existing?.machineId
+      ? Math.max(rawNow, latestCoordinatorStepAt(db, teamId) + 1)
+      : rawNow;
   if (existing === undefined) {
     const fallback =
       use === 'session' && body.provider === undefined && body.modelId === undefined

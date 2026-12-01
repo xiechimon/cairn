@@ -8,7 +8,7 @@ import {
   runnerOsOf,
   runnerOutOfWindow,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type build, machine, step, stepQuota, stepSubscription, team } from '../db/schema.js';
 import {
@@ -298,7 +298,20 @@ export function platformFallbackMachineId(
   return online[0]?.id ?? matching[0]?.id ?? null;
 }
 
-export const OFFLINE_FAILOVER_GRACE_MS = 15_000;
+export function lastChiefMachine(
+  db: Pick<Db, 'select'>,
+  threadId: string,
+): { machineId: string; at: number } | null {
+  const row = db
+    .select({ machineId: step.machineId, claimedAt: step.claimedAt, createdAt: step.createdAt })
+    .from(step)
+    .where(and(eq(step.buildId, threadId), eq(step.kind, 'chief'), isNotNull(step.machineId)))
+    .orderBy(desc(step.claimedAt), desc(step.createdAt), desc(sql`rowid`))
+    .limit(1)
+    .get();
+  if (row?.machineId == null) return null;
+  return { machineId: row.machineId, at: row.claimedAt ?? row.createdAt };
+}
 
 export type RouteLockReason =
   | 'active-session'
@@ -312,17 +325,6 @@ export interface CandidateResolution {
   alternateMachines: Array<{ machineId: string; name: string }>;
   failover?: { fromMachineId: string; reason: 'offline' | 'busy' };
   lockReason?: RouteLockReason;
-}
-
-function inOfflineGrace(
-  preferred: MachineRow | undefined,
-  stepCreatedAt: number,
-  now: number,
-): boolean {
-  if (preferred === undefined || preferred.online) return false;
-  if (now - stepCreatedAt >= OFFLINE_FAILOVER_GRACE_MS) return false;
-  if (preferred.lastSeenAt == null) return true;
-  return now - preferred.lastSeenAt < OFFLINE_FAILOVER_GRACE_MS;
 }
 
 function underLoad(row: Pick<MachineRow, 'capabilities'>): boolean {
@@ -375,11 +377,8 @@ function pinnedTo(
 function poolResolution(input: {
   db: Db;
   preferredId: string | null;
-  activeMachines: readonly MachineRow[];
   eligibleOnline: readonly MachineRow[];
   toAlternates: (excludeId: string | null) => CandidateResolution['alternateMachines'];
-  stepCreatedAt: number;
-  now: number;
 }): CandidateResolution {
   const { db, preferredId, eligibleOnline, toAlternates } = input;
   if (preferredId === null) {
@@ -392,13 +391,13 @@ function poolResolution(input: {
       alternateMachines: toAlternates(null),
     };
   }
-  const preferred = input.activeMachines.find((m) => m.id === preferredId);
+  const preferred = eligibleOnline.find((m) => m.id === preferredId);
   const backups = eligibleOnline
     .filter((m) => m.id !== preferredId)
     .map((m) => ({ id: m.id, running: machineRunningCount(db, m.id), load: loadOf(m) }))
     .sort(byLoadThenRunning);
 
-  if (preferred !== undefined && eligibleOnline.some((m) => m.id === preferred.id)) {
+  if (preferred !== undefined) {
     const calmBackups = backups.filter((b) => b.load.calm);
     if (underLoad(preferred) && calmBackups.length > 0) {
       return {
@@ -415,10 +414,7 @@ function poolResolution(input: {
     };
   }
 
-  if (
-    (preferred !== undefined && inOfflineGrace(preferred, input.stepCreatedAt, input.now)) ||
-    backups.length === 0
-  ) {
+  if (backups.length === 0) {
     return {
       claimableIds: [],
       waitingForId: preferredId,
@@ -439,6 +435,8 @@ export function resolveChiefCandidates(input: {
   teamId: string;
   teamMachines: readonly MachineRow[];
   pinnedMachineId: string | null;
+  pinnedUpdatedAt?: number | null;
+  lastMachine?: { machineId: string; at: number } | null;
   targetMachineId: string | null;
   agentRow: Pick<RouteProfile, 'requiredCapabilities'>;
   provider: string | null | undefined;
@@ -446,7 +444,7 @@ export function resolveChiefCandidates(input: {
   now: number;
   claimingMachineId?: string;
 }): CandidateResolution {
-  const { db, teamId, teamMachines, agentRow, provider, stepCreatedAt, now } = input;
+  const { db, teamId, teamMachines, agentRow, provider, now } = input;
   const isOnline = (m: MachineRow) => m.online || m.id === input.claimingMachineId;
   const activeMachines = teamMachines.filter((m) => m.retiredAt === null && isRegisteredMachine(m));
   const eligibleOnline = activeMachines.filter(
@@ -474,16 +472,19 @@ export function resolveChiefCandidates(input: {
     }
   }
 
+  const stickyId = liveMachineId(db, input.lastMachine?.machineId ?? null);
+  const ruleId = liveMachineId(db, input.pinnedMachineId);
+  const ruleNewer =
+    ruleId !== null &&
+    (stickyId === null || (input.pinnedUpdatedAt ?? -1) > (input.lastMachine?.at ?? -1));
+
   return poolResolution({
     db,
-    preferredId:
-      liveMachineId(db, input.pinnedMachineId) ??
-      fallbackMachineId(activeMachines, teamDefaultMachineId(db, teamId)),
-    activeMachines,
+    preferredId: ruleNewer
+      ? ruleId
+      : (stickyId ?? ruleId ?? fallbackMachineId(activeMachines, teamDefaultMachineId(db, teamId))),
     eligibleOnline,
     toAlternates,
-    stepCreatedAt,
-    now,
   });
 }
 
@@ -501,7 +502,7 @@ export function resolveWorkerCandidates(input: {
   now: number;
   claimingMachineId?: string;
 }): CandidateResolution {
-  const { db, teamId, teamMachines, facts, catalog, stepCreatedAt, now } = input;
+  const { db, teamId, teamMachines, facts, catalog, now } = input;
   const isOnline = (m: MachineRow) => m.online || m.id === input.claimingMachineId;
   const activeMachines = teamMachines.filter((m) => m.retiredAt === null && isRegisteredMachine(m));
   const eligibleOnline = activeMachines.filter(
@@ -530,15 +531,6 @@ export function resolveWorkerCandidates(input: {
     );
   }
 
-  if (input.sessionMachineId !== null) {
-    return pinnedTo(
-      input.sessionMachineId,
-      eligibleOnline,
-      toAlternates(input.sessionMachineId),
-      'active-session',
-    );
-  }
-
   if (stepRuntimeFor(facts.model.provider) === 'antigravity') {
     const source = activeAntigravitySource(db, teamId);
     if (source.kind === 'host') {
@@ -550,6 +542,7 @@ export function resolveWorkerCandidates(input: {
   return poolResolution({
     db,
     preferredId:
+      liveMachineId(db, input.sessionMachineId) ??
       liveMachineId(db, input.ruleMachineId) ??
       platformFallbackMachineId(
         db,
@@ -557,11 +550,8 @@ export function resolveWorkerCandidates(input: {
         input.defaultMachineId,
         facts.agentRow.requiredCapabilities?.os,
       ),
-    activeMachines,
     eligibleOnline,
     toAlternates,
-    stepCreatedAt,
-    now,
   });
 }
 

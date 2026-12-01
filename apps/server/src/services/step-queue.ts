@@ -39,6 +39,7 @@ import {
 import { projectOfTodo } from './git.js';
 import {
   chiefIneligibility,
+  lastChiefMachine,
   machineCanReturn,
   priorSessionOf,
   type RouteLockReason,
@@ -365,6 +366,8 @@ export function stepQueueProjector(db: Db, teamId: string) {
       teamId,
       teamMachines,
       pinnedMachineId: target.homeMachineId,
+      pinnedUpdatedAt: agentRow?.updatedAt ?? null,
+      lastMachine: 'todoRow' in row ? null : lastChiefMachine(db, row.threadId),
       targetMachineId: 'targetMachineId' in row ? (row.targetMachineId ?? null) : null,
       agentRow: agentRow ?? { requiredCapabilities: null },
       provider,

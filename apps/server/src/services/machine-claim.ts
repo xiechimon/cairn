@@ -77,6 +77,7 @@ import {
 } from './machine-deps.js';
 import {
   chiefIneligibility,
+  lastChiefMachine,
   priorSessionOf,
   resolveChiefCandidates,
   resolveWorkerCandidates,
@@ -380,6 +381,8 @@ async function claimChiefTurn(
       teamId,
       teamMachines: initialTeamMachines,
       pinnedMachineId: cand.agentRow.machineId,
+      pinnedUpdatedAt: cand.agentRow.updatedAt ?? null,
+      lastMachine: lastChiefMachine(db, cand.threadRow.id),
       targetMachineId: cand.stepRow.targetMachineId ?? null,
       agentRow: cand.agentRow,
       provider: model.provider,
@@ -425,6 +428,8 @@ async function claimChiefTurn(
       teamId,
       teamMachines: currentTeamMachines,
       pinnedMachineId: cand.agentRow.machineId,
+      pinnedUpdatedAt: cand.agentRow.updatedAt ?? null,
+      lastMachine: lastChiefMachine(db, cand.threadRow.id),
       targetMachineId: cand.stepRow.targetMachineId ?? null,
       agentRow: cand.agentRow,
       provider: effectiveModel(cand.agentRow, cand.stepRow).provider,

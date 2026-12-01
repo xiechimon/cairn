@@ -21,6 +21,10 @@ afterEach(() => {
   for (const d of disposables.splice(0)) d();
 });
 
+function setOnline(s: TestServer, machineId: string, online: boolean) {
+  s.db.update(machineTable).set({ online }).where(eq(machineTable.id, machineId)).run();
+}
+
 function claim(s: TestServer, machineId: string) {
   return claimStep(
     {
@@ -143,6 +147,7 @@ describe('cross-machine Coordinator session claim routing', () => {
       ])
       .run();
 
+    setOnline(s, machineA, false);
     const claimB = await claim(s, machineB);
     expect(claimB).not.toBeNull();
     expect(claimB?.session).toEqual({ action: 'new', sessionId: null });
@@ -167,6 +172,8 @@ describe('cross-machine Coordinator session claim routing', () => {
       })
       .run();
 
+    setOnline(s, machineA, true);
+    setOnline(s, machineB, false);
     const claimA = await claim(s, machineA);
     expect(claimA?.session).toEqual({ action: 'continue', sessionId: 'sess-a' });
     s.db
@@ -186,6 +193,8 @@ describe('cross-machine Coordinator session claim routing', () => {
         createdAt: 24,
       })
       .run();
+    setOnline(s, machineA, false);
+    setOnline(s, machineB, true);
     const claimBLocked = await claim(s, machineB);
     expect(claimBLocked?.session).toEqual({ action: 'new', sessionId: null });
     expect(claimBLocked?.chief?.history).toBeUndefined();
@@ -212,6 +221,8 @@ describe('cross-machine Coordinator session claim routing', () => {
         createdAt: 26,
       })
       .run();
+    setOnline(s, machineA, true);
+    setOnline(s, machineB, false);
     const claimAAfterB = await claim(s, machineA);
     expect(claimAAfterB?.session).toEqual({ action: 'new', sessionId: null });
     s.db
@@ -249,6 +260,8 @@ describe('cross-machine Coordinator session claim routing', () => {
         },
       ])
       .run();
+    setOnline(s, machineA, false);
+    setOnline(s, machineB, true);
     const claimNullOrigin = await claim(s, machineB);
     expect(claimNullOrigin?.session).toEqual({ action: 'continue', sessionId: 'sess-null' });
     s.db
@@ -291,6 +304,8 @@ describe('cross-machine Coordinator session claim routing', () => {
         },
       ])
       .run();
+    setOnline(s, machineA, false);
+    setOnline(s, machineB, true);
     const claimPiB = await claim(s, machineB);
     expect(claimPiB?.session).toEqual({ action: 'continue', sessionId: 'pi-sess-a' });
   });

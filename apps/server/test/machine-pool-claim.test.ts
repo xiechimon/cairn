@@ -324,7 +324,7 @@ describe('a worker step runs only on its named machine', () => {
     expect(statusOf(w, stepId)).toBe('pending');
   });
 
-  test('a session step stays on its offline session machine and does not hop', async () => {
+  test('a session step fails over when its prior session machine is offline and an online backup exists', async () => {
     const w = await world();
     const omarchy = await machineOf(w, 'omarchy', { online: false });
     const mac = await machineOf(w, 'mac');
@@ -333,8 +333,8 @@ describe('a worker step runs only on its named machine', () => {
       ageMs: 60 * 60_000,
       priorSession: { machineId: omarchy, sessionId: 'sess-late' },
     });
-    expect(await claimOn(w, mac)).toBeNull();
-    expect(statusOf(w, stepId)).toBe('pending');
+    expect((await claimOn(w, mac))?.step.id).toBe(stepId);
+    expect(statusOf(w, stepId)).toBe('claimed');
   });
 
   test('a session step goes back to its session machine before the preferred machine', async () => {

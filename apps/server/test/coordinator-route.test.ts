@@ -204,7 +204,7 @@ describe('the coordinator route (D70 C5, now read from the coordinator routing r
     expect(bundle.provider).toMatchObject({ providerId: 'company-gateway', modelId: 'sonnet' });
   });
 
-  test('a rule pinned to another machine is not claimed by this one', async () => {
+  test('a rule pinned to another machine is not claimed by this one while it is online', async () => {
     const w = await world();
     const key = await issueApiKey(w.s);
     const enrolled = await call(w.s.app, 'POST', '/api/machine/enroll', {
@@ -212,6 +212,11 @@ describe('the coordinator route (D70 C5, now read from the coordinator routing r
       body: readyMachine({ teamId: w.teamId, name: 'other-mbp', cliVersion: '9.9.9' }),
     });
     const other = (await enrolled.json()) as { token: string; machineId: string };
+    w.s.db
+      .update(machineTable)
+      .set({ online: true })
+      .where(eq(machineTable.id, other.machineId))
+      .run();
     seedRoute(w.s, 'coordinator', {
       provider: 'stub-gw',
       modelId: 'stub-model',

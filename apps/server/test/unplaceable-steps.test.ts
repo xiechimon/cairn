@@ -527,7 +527,7 @@ describe('an offline Runner with waiting tasks keeps one Coordinator status row 
     expect(notices(w)[0]?.alternative).toBeNull();
   });
 
-  test('a task whose session already started moves to another Runner when the owner asks', async () => {
+  test('a task whose session already started does not get held in offline notice when another Runner is online', async () => {
     const w = await world();
     const omarchy = await machineOf(w, 'omarchy', { online: false });
     const mac = await machineOf(w, 'mac');
@@ -537,7 +537,7 @@ describe('an offline Runner with waiting tasks keeps one Coordinator status row 
     const now = Date.now();
     lastSeen(w, omarchy, now - RUNNER_OFFLINE_NOTICE_MS - 1_000);
     sweepOfflineRunners(w.s.svc, now);
-    expect(notices(w)[0]?.alternative).toBeNull();
+    expect(notices(w)).toEqual([]);
     const res = await req(w.s.app, 'POST', `/api/todos/${todoId}/runner`, { machineId: mac });
     expect(res.status).toBe(200);
     const row = w.s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
