@@ -19,7 +19,7 @@ import {
   DEFAULT_CONTEXT_WINDOW,
   setCoordinatorInServer,
 } from '../src/services/coordinator-context.js';
-import { hasRepoBinding, projectRepoRef, toProjectRecord } from '../src/services/git.js';
+import { projectRepoRef, toProjectRecord } from '../src/services/git.js';
 import { AGENT_ID, H, registerChiefHarness, relay } from './chief-harness.js';
 
 registerChiefHarness();
@@ -244,7 +244,6 @@ describe('#1470 clone URL: legacy githubRepo goes through the same githubRepoOfP
   test.each(['../user', 'a/..', 'no-slash'])('U6 %s: no clone URL, no repo binding', (value) => {
     const row = githubRow(value) as Parameters<typeof projectRepoRef>[0] & object;
     expect(projectRepoRef(row, 'http://h')).toBeNull();
-    expect(hasRepoBinding(row)).toBe(false);
     const recordOpts = { includeLocalPath: true };
     expect(toProjectRecord(row, 'http://h', recordOpts).cloneUrl).toBeUndefined();
     expect(toProjectRecord(row, 'http://h', recordOpts).githubRepo).toBe(value);

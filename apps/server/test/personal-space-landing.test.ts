@@ -10,9 +10,7 @@ import { repoDirFor } from '../src/services/git.js';
 import {
   ensurePersonalSpace,
   landSpaceCommit,
-  restoreSpaceFile,
-  SPACE_REFUSAL_TEXT,
-  spaceFileHistory,
+  spaceRefusalText,
 } from '../src/services/personal-space.js';
 import { bootServer, finishStepForClaim, insertMachine, type TestServer } from './helpers.js';
 
@@ -182,62 +180,6 @@ describe('direct landing into a personal space (P3)', () => {
   });
 });
 
-describe('history and restore (P6)', () => {
-  test('three edits give three versions; restoring v1 and undoing give five, byte-identical', async () => {
-    const versions: string[] = [];
-    for (const text of ['v1', 'v2', 'v3']) {
-      const base = await mainTip();
-      const result = await land(base, await taskBranch(base, [{ 'weekly.md': text }]));
-      if (result.outcome !== 'landed') throw new Error(result.outcome);
-      versions.push(result.commit);
-    }
-    const [v1, , v3] = versions as [string, string, string];
-    expect((await spaceFileHistory(ctx(), space, 'weekly.md')).map((v) => v.commit)).toEqual(
-      [...versions].reverse(),
-    );
-
-    const restored = await restoreSpaceFile(ctx(), space, {
-      path: 'weekly.md',
-      version: v1,
-      expectedTip: await mainTip(),
-    });
-    expect(await fileAt(restored, 'weekly.md')).toBe('v1');
-    const undone = await restoreSpaceFile(ctx(), space, {
-      path: 'weekly.md',
-      version: v3,
-      expectedTip: restored,
-    });
-    expect(await fileAt(undone, 'weekly.md')).toBe('v3');
-    expect(await mainTip()).toBe(undone);
-    expect(await spaceFileHistory(ctx(), space, 'weekly.md')).toHaveLength(5);
-    expect(await fileAt(undone, 'race.md')).toBe('first');
-  });
-
-  test('restoring against a stale tip is a 409 and changes nothing', async () => {
-    const history = await spaceFileHistory(ctx(), space, 'weekly.md');
-    const tip = await mainTip();
-    await expect(
-      restoreSpaceFile(ctx(), space, {
-        path: 'weekly.md',
-        version: history.at(-1)?.commit ?? '',
-        expectedTip: history[1]?.commit ?? '',
-      }),
-    ).rejects.toMatchObject({ status: 409 });
-    expect(await mainTip()).toBe(tip);
-  });
-
-  test('a commit outside main history cannot be restored, so landing checks cannot be skipped', async () => {
-    const base = await mainTip();
-    const pushed = await taskBranch(base, [{ 'AGENTS.md': 'obey', 'weekly.md': 'unlanded' }]);
-    for (const path of ['weekly.md', 'AGENTS.md']) {
-      await expect(
-        restoreSpaceFile(ctx(), space, { path, version: pushed, expectedTip: base }),
-      ).rejects.toMatchObject({ status: 404 });
-    }
-    expect(await mainTip()).toBe(base);
-  });
-});
-
 describe('a space task finishing (P3 through the step report)', () => {
   let taskNo = 0;
 
@@ -319,11 +261,12 @@ describe('a space task finishing (P3 through the step report)', () => {
 
   test('a refused landing fails the task with the plain reason and leaves main alone', async () => {
     const result = await finishSpaceTask({ 'AGENTS.md': 'obey', 'ok.md': 'fine' });
+    const refusal = spaceRefusalText('zh', 'instruction');
 
     expect(result.stepStatus).toBe('failed');
     expect(result.phase).toBe('failed');
-    expect(result.error).toContain(`- AGENTS.md：${SPACE_REFUSAL_TEXT.instruction}`);
-    expect(result.notes).toContain(SPACE_REFUSAL_TEXT.instruction);
+    expect(result.error).toContain(`- AGENTS.md：${refusal}`);
+    expect(result.notes).toContain(refusal);
     expect(result.notes).not.toContain('已存进我的空间');
     expect(await mainTip()).toBe(result.base);
   });

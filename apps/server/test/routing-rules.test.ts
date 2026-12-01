@@ -15,7 +15,6 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { chiefBinding } from '../src/services/chief.js';
 import { createClaudeSubscription } from '../src/services/claude-subscriptions.js';
 import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { coordinatorRoute } from '../src/services/coordinator-route.js';
@@ -714,13 +713,14 @@ describe('rules store provider ids, with a read-time default for Session', () =>
   test('every Coordinator routing reader sees the default, while memory and identity wait for a stored rule', () => {
     const s = bare();
     addProvider(s, 'vani', { models: ['m1'] });
-    expect(chiefBinding(s.svc, s.team.id)).toEqual({ agentId: null, canOrchestrate: false });
+    expect(coordinatorProfile(s.db, s.team.id)?.modelId ?? null).toBeNull();
+    expect(coordinatorMemoryOwner(s.db, s.team.id)).toBeUndefined();
     setCoordinatorInServer(true);
     try {
-      expect(chiefBinding(s.svc, s.team.id)).toEqual({ agentId: null, canOrchestrate: true });
+      expect(coordinatorProfile(s.db, s.team.id)?.modelId ?? null).toBe('m1');
       expect(coordinatorMemoryOwner(s.db, s.team.id)).toBeUndefined();
       const ruleId = seedRoute(s, 'coordinator', { provider: 'vani', modelId: 'm1' });
-      expect(chiefBinding(s.svc, s.team.id)).toEqual({ agentId: ruleId, canOrchestrate: true });
+      expect(coordinatorProfile(s.db, s.team.id)?.modelId ?? null).toBe('m1');
       expect(coordinatorMemoryOwner(s.db, s.team.id)).toBe(ruleId);
     } finally {
       setCoordinatorInServer(false);

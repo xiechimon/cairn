@@ -169,10 +169,6 @@ export function hostedCloneUrl(origin: string, teamId: string, repoName: string)
   return `${origin}/git${gitHostedRepoPath(teamId, repoName)}`;
 }
 
-export function hasRepoBinding(row: ProjectRow | undefined): boolean {
-  return projectRepoRef(row, '') !== null;
-}
-
 export function projectRepoRef(
   row: ProjectRow | undefined,
   origin: string,

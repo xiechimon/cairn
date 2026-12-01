@@ -21,48 +21,6 @@ const LAST_SEEN_RESOLUTION_MS = 60_000;
 const CODE_BYTES = 24;
 const TOKEN_BYTES = 32;
 
-export interface IssuedPairingCode {
-  code: string;
-  expiresAt: number;
-}
-
-export interface PairingBook {
-  issue(now?: number): IssuedPairingCode;
-  redeem(code: string, now?: number): boolean;
-  size(): number;
-}
-
-export function createPairingBook(): PairingBook {
-  const pending = new Map<string, number>();
-  const sweep = (now: number): void => {
-    for (const [hash, expiresAt] of pending) {
-      if (expiresAt <= now) pending.delete(hash);
-    }
-  };
-  return {
-    issue(now = nowMs()) {
-      sweep(now);
-      while (pending.size >= PAIRING_CODE_CAP) {
-        const oldest = pending.keys().next().value;
-        if (oldest === undefined) break;
-        pending.delete(oldest);
-      }
-      const code = randomBytes(CODE_BYTES).toString('base64url');
-      const expiresAt = now + PAIRING_CODE_TTL_MS;
-      pending.set(hashCredential(code), expiresAt);
-      return { code, expiresAt };
-    },
-    redeem(code, now = nowMs()) {
-      const hash = hashCredential(code);
-      const expiresAt = pending.get(hash);
-      if (expiresAt === undefined) return false;
-      pending.delete(hash);
-      return expiresAt > now;
-    },
-    size: () => pending.size,
-  };
-}
-
 function toView(row: typeof pairedDevice.$inferSelect): PairedDevice {
   return {
     id: row.id,

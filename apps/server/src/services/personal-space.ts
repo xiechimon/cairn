@@ -2,19 +2,14 @@ import { ATTACHMENT_MAX_BYTES, type Locale, type UiKey, uiText } from '@cairn/sh
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { project } from '../db/schema.js';
-import { conflict, HttpError, notFound } from '../lib/errors.js';
+import { conflict, HttpError } from '../lib/errors.js';
 import {
-  blobEntryAt,
   commitTree,
   DEFAULT_HEAD_BRANCH,
   diffTreeChanges,
-  fileHistory,
-  type GitFileVersion,
   type GitTreeChange,
-  isSafeRepoPath,
   swapBranchRef,
   systemGitOps,
-  treeWithBlob,
 } from '../lib/git.js';
 import {
   provisionHostedRepo,
@@ -145,12 +140,6 @@ const SPACE_REFUSAL_KEYS: Record<SpaceRefusalReason, UiKey> = {
   'too-large': 'timeline.space.refusal_too_large',
 };
 
-export const SPACE_REFUSAL_TEXT: Record<SpaceRefusalReason, string> = {
-  instruction: uiText('zh', SPACE_REFUSAL_KEYS.instruction),
-  'not-regular': uiText('zh', SPACE_REFUSAL_KEYS['not-regular']),
-  'too-large': uiText('zh', SPACE_REFUSAL_KEYS['too-large']),
-};
-
 export function spaceRefusalText(locale: Locale, reason: SpaceRefusalReason): string {
   return uiText(locale, SPACE_REFUSAL_KEYS[reason]);
 }
@@ -208,40 +197,4 @@ export async function landSpaceCommit(
     return { outcome: 'base-moved' };
   }
   return { outcome: 'landed', commit: landed, files: changes.map((change) => change.path) };
-}
-
-export async function restoreSpaceFile(
-  ctx: RepoCtx,
-  space: ProjectRow,
-  restore: { path: string; version: string; expectedTip: string },
-): Promise<string> {
-  const dir = spaceRepoDir(ctx, space);
-  const { path, version, expectedTip } = restore;
-  if (!isSafeRepoPath(path) || !/^[0-9a-f]{40,64}$/.test(version)) {
-    throw notFound(`space file ${path}`);
-  }
-  const tip = await systemGitOps.resolveCommit(dir, `refs/heads/${DEFAULT_HEAD_BRANCH}`);
-  if (tip === null || tip !== expectedTip) throw conflict('space changed since it was read');
-  if (!(await systemGitOps.isAncestor(dir, version, tip))) {
-    throw notFound(`space file ${path} at ${version}`);
-  }
-  const entry = await blobEntryAt(dir, version, path);
-  if (entry === null || spaceRefusalOf({ path, status: 'M', ...entry }) !== null) {
-    throw notFound(`space file ${path} at ${version}`);
-  }
-  const tree = await treeWithBlob(dir, tip, path, entry);
-  const restored = await commitTree(dir, tree, tip, `restore ${path} from ${version}`);
-  if (!(await swapBranchRef(dir, DEFAULT_HEAD_BRANCH, restored, tip))) {
-    throw conflict('space changed since it was read');
-  }
-  return restored;
-}
-
-export function spaceFileHistory(
-  ctx: RepoCtx,
-  space: ProjectRow,
-  path: string,
-): Promise<GitFileVersion[]> {
-  if (!isSafeRepoPath(path)) throw notFound(`space file ${path}`);
-  return fileHistory(spaceRepoDir(ctx, space), DEFAULT_HEAD_BRANCH, path);
 }

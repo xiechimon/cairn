@@ -7,8 +7,6 @@ import {
   BROWSER_AUTH_HEADER,
   DEVICE_TOKEN_PREFIX,
   PAIRED_DEVICE_CAP,
-  PAIRING_CODE_CAP,
-  PAIRING_CODE_TTL_MS,
   type PairedDevice,
   type PairResponse,
   type RemoteRoutesResponse,
@@ -22,7 +20,7 @@ import { pairedDevice, pairingGrant, pushSubscription } from '../src/db/schema.j
 import { environmentIdPathOf, loadOrCreateEnvironmentId } from '../src/lib/environment-id.js';
 import { listenOnTailnetSocket } from '../src/lib/tailnet-listener.js';
 import { seedLocalMachine } from '../src/services/machines.js';
-import { createPairingBook, pairFromGrant } from '../src/services/paired-devices.js';
+import { pairFromGrant } from '../src/services/paired-devices.js';
 import { bootServer, ownBuildConversation, type TestServer } from './helpers.js';
 
 const OWNER = 'remote-access-owner-token-0123456789abcdef';
@@ -709,39 +707,6 @@ describe('F-A1 auth off: no tokens are ever issued', () => {
     expect((await call(s, 'GET', '/api/remote/devices')).status).toBe(409);
     expect((await call(s, 'DELETE', '/api/remote/devices/x')).status).toBe(409);
     expect(s.db.select().from(pairedDevice).all()).toEqual([]);
-  });
-});
-
-describe('pairing book', () => {
-  test('a code expires after the TTL', () => {
-    const book = createPairingBook();
-    const { code } = book.issue(1_000);
-    expect(book.redeem(code, 1_000 + PAIRING_CODE_TTL_MS)).toBe(false);
-  });
-
-  test('a code redeemed before the TTL works once', () => {
-    const book = createPairingBook();
-    const { code, expiresAt } = book.issue(1_000);
-    expect(expiresAt).toBe(1_000 + PAIRING_CODE_TTL_MS);
-    expect(book.redeem(code, 1_000 + PAIRING_CODE_TTL_MS - 1)).toBe(true);
-    expect(book.redeem(code, 1_001)).toBe(false);
-  });
-
-  test('outstanding codes are capped and the oldest is dropped first', () => {
-    const book = createPairingBook();
-    const first = book.issue(1_000);
-    for (let i = 0; i < PAIRING_CODE_CAP; i++) book.issue(1_001 + i);
-    expect(book.size()).toBe(PAIRING_CODE_CAP);
-    expect(book.redeem(first.code, 2_000)).toBe(false);
-  });
-
-  test('codes carry at least 128 bits and never repeat', () => {
-    const book = createPairingBook();
-    const codes = new Set<string>();
-    for (let i = 0; i < 10; i++) codes.add(book.issue().code);
-    expect(codes.size).toBe(10);
-    for (const code of codes)
-      expect(Buffer.from(code, 'base64url').length).toBeGreaterThanOrEqual(16);
   });
 });
 

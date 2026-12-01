@@ -1112,17 +1112,6 @@ function requireCoordinatorRule(deps: ChiefDeps, teamId: string): RouteProfile {
   return profile;
 }
 
-export function chiefBinding(
-  deps: ChiefDeps,
-  teamId: string,
-): { agentId: string | null; canOrchestrate: boolean } {
-  const profile = coordinatorProfile(deps.db, teamId);
-  return {
-    agentId: coordinatorMemoryOwner(deps.db, teamId) ?? null,
-    canOrchestrate: !!profile?.modelId,
-  };
-}
-
 function pickedProjectOf(
   db: ChiefDeps['db'],
   teamId: string,

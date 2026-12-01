@@ -9,8 +9,6 @@ import { setTodoPhase } from './todos.js';
 import { localeOfTeam } from './user-locale.js';
 import { pendingWorkerQuestions } from './worker-question-store.js';
 
-export const STALLED_RUN_MESSAGE = uiText('zh', 'http.build.stalled_run');
-
 const RUNNING_PHASES: readonly Phase[] = ['planning', 'building', 'needs_input'];
 
 export function sweepStalledRunningTodos(deps: BuildDeps, now: number = nowMs()): number {

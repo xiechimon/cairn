@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { COMPACTION_ROW_KIND } from '@cairn/shared';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { fauxAssistantMessage, fauxProvider } from '@earendil-works/pi-ai';
@@ -9,9 +8,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openCoordinatorHarness } from '../../src/coordinator/runtime/harness.js';
 import { createCoordinatorModels } from '../../src/coordinator/runtime/models.js';
 import {
-  readThreadRows,
-  SEED_MAX_ROWS,
   SEED_ROW_MAX_CHARS,
+  type SeedRow,
   seedCoordinator,
   seedMessages,
 } from '../../src/coordinator/runtime/seed.js';
@@ -29,76 +27,39 @@ function tempDir(): string {
   return dir;
 }
 
-function serverDb(dir: string): string {
-  const path = join(dir, 'server.db');
-  const db = new DatabaseSync(path);
-  db.exec(
-    'create table chief_message (id text primary key, threadId text, role text, content text, createdAt integer, projectId text)',
-  );
-  const insert = db.prepare('insert into chief_message values (?, ?, ?, ?, ?, null)');
-  insert.run('old', 't1', 'user', JSON.stringify('folded already'), 10);
-  insert.run('u1', 't1', 'user', JSON.stringify('[wake:failed] build 7 failed'), 20);
-  insert.run('a1', 't1', 'assistant', JSON.stringify([{ type: 'text', text: 'looking' }]), 21);
-  insert.run(
-    'c1',
-    't1',
-    'assistant',
-    JSON.stringify({
-      kind: 'toolcall',
-      call: { id: 'c1', name: 'todos', arguments: { q: 1 }, result: 'HUGE' },
-    }),
-    22,
-  );
-  insert.run(
-    'a2',
-    't1',
-    'assistant',
-    JSON.stringify([{ type: 'text', text: 'x'.repeat(SEED_ROW_MAX_CHARS + 50) }]),
-    23,
-  );
-  insert.run('s1', 't1', 'system', JSON.stringify({ kind: 'skill_injection_check' }), 24);
-  insert.run('other', 't2', 'user', JSON.stringify('another thread'), 25);
-  db.close();
-  return path;
-}
-
 describe('seeding the Coordinator store from thread rows', () => {
-  it('reads only the thread rows after the summary, oldest first', () => {
-    const rows = readThreadRows(serverDb(tempDir()), 't1', 10);
-    expect(rows.map((r) => r.id)).toEqual(['u1', 'a1', 'c1', 'a2']);
-  });
-
-  it('leaves out IM message rows: the inbound prompt already carries the message', () => {
-    const path = join(tempDir(), 'server.db');
-    const db = new DatabaseSync(path);
-    db.exec(
-      'create table chief_message (id text primary key, threadId text, role text, content text, createdAt integer, projectId text)',
-    );
-    const insert = db.prepare('insert into chief_message values (?, ?, ?, ?, ?, null)');
-    insert.run('im-wechat-t1', 't1', 'user', JSON.stringify('这从微信发来'), 11);
-    insert.run('u1', 't1', 'user', JSON.stringify('hi'), 20);
-    db.close();
-    expect(readThreadRows(path, 't1', 10).map((r) => r.id)).toEqual(['u1']);
-  });
-
-  it('stored thinking does not use up the row budget that carries the conversation', () => {
-    const path = serverDb(tempDir());
-    const db = new DatabaseSync(path);
-    const insert = db.prepare('insert into chief_message values (?, ?, ?, ?, ?, null)');
-    for (let i = 0; i < SEED_MAX_ROWS; i++)
-      insert.run(
-        `t${i}`,
-        't1',
-        'assistant',
-        JSON.stringify([{ type: 'thinking', thinking: 'hm' }]),
-        30 + i,
-      );
-    db.close();
-    expect(readThreadRows(path, 't1', 10).map((r) => r.id)).toEqual(['u1', 'a1', 'c1', 'a2']);
-  });
+  const sampleRows: SeedRow[] = [
+    {
+      id: 'u1',
+      role: 'user',
+      content: JSON.stringify('[wake:failed] build 7 failed'),
+      createdAt: 20,
+    },
+    {
+      id: 'a1',
+      role: 'assistant',
+      content: JSON.stringify([{ type: 'text', text: 'looking' }]),
+      createdAt: 21,
+    },
+    {
+      id: 'c1',
+      role: 'assistant',
+      content: JSON.stringify({
+        kind: 'toolcall',
+        call: { id: 'c1', name: 'todos', arguments: { q: 1 }, result: 'HUGE' },
+      }),
+      createdAt: 22,
+    },
+    {
+      id: 'a2',
+      role: 'assistant',
+      content: JSON.stringify([{ type: 'text', text: 'x'.repeat(SEED_ROW_MAX_CHARS + 50) }]),
+      createdAt: 23,
+    },
+  ];
 
   it('renders rows like C3: events tagged, tool calls without results, long rows cut with a read_history pointer', () => {
-    const messages = seedMessages(readThreadRows(serverDb(tempDir()), 't1', 10));
+    const messages = seedMessages(sampleRows);
     expect(messages.map((m) => m.role)).toEqual(['user', 'assistant']);
     expect(messages[0]?.text).toBe(
       '[event failed] build 7 failed [full text: read_history ids ["u1"]]',
@@ -144,12 +105,11 @@ describe('seeding the Coordinator store from thread rows', () => {
     faux.setResponses([fauxAssistantMessage('ok')]);
     const models = createCoordinatorModels([faux.provider]);
     const harness = await openCoordinatorHarness(join(dir, 'c.sqlite'), models.models, ctx);
-    const rows = readThreadRows(serverDb(dir), 't1', 10);
-    await seedCoordinator(harness, rows, { provider: 'stub', modelId: 'm' }, ctx);
+    await seedCoordinator(harness, sampleRows, { provider: 'stub', modelId: 'm' }, ctx);
     const view = await (await harness.root(ctx)).context(ctx);
     expect(view.messages.map((m) => m.role)).toEqual(['user', 'assistant']);
     await expect(
-      seedCoordinator(harness, rows, { provider: 'stub', modelId: 'm' }, ctx),
+      seedCoordinator(harness, sampleRows, { provider: 'stub', modelId: 'm' }, ctx),
     ).rejects.toThrow(/already holds a conversation/);
     await harness.close(ctx);
   });

@@ -1,4 +1,3 @@
-import { DatabaseSync } from 'node:sqlite';
 import { CHIEF_TURN_STOPPED_KIND, dropMailFence, shortEvent } from '@cairn/shared';
 import type { Context } from '@earendil-works/chord/context';
 import type { Message } from '@earendil-works/pi-ai';
@@ -78,25 +77,6 @@ export function seedMessages(
   }
   while (out[0]?.role === 'assistant') out.shift();
   return out;
-}
-
-export function readThreadRows(dbPath: string, threadId: string, after: number): SeedRow[] {
-  const db = new DatabaseSync(dbPath, { readOnly: true });
-  try {
-    const rows = db
-      .prepare(
-        `select id, role, content, createdAt from chief_message
-         where threadId = ? and role != 'system' and createdAt > ?
-           and id not like 'chief-digest-%' and id not like 'chief-report-%'
-           and id not like 'im-%'
-           and (case when json_valid(content) then json_extract(content, '$[0].type') end) is not 'thinking'
-         order by createdAt desc, rowid desc limit ?`,
-      )
-      .all(threadId, after, SEED_MAX_ROWS) as unknown as SeedRow[];
-    return rows.reverse();
-  } finally {
-    db.close();
-  }
 }
 
 const usage = {

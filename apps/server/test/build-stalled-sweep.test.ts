@@ -1,4 +1,4 @@
-import type { Phase } from '@cairn/shared';
+import { type Phase, uiText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, test } from 'vitest';
 import {
@@ -9,10 +9,7 @@ import {
   todo as todoTable,
   todoTransition as todoTransitionTable,
 } from '../src/db/schema.js';
-import {
-  STALLED_RUN_MESSAGE,
-  sweepStalledRunningTodos,
-} from '../src/services/build-stalled-sweep.js';
+import { sweepStalledRunningTodos } from '../src/services/build-stalled-sweep.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;
@@ -124,7 +121,7 @@ test('a running task whose run ended without a result is settled as failed with 
     expect(phaseOf(settled.todoId)).toBe('failed');
     expect(
       s.db.select().from(buildTable).where(eq(buildTable.id, settled.buildId)).get()?.errorMessage,
-    ).toBe(STALLED_RUN_MESSAGE);
+    ).toBe(uiText('zh', 'http.build.stalled_run'));
   }
   expect(
     s.db
