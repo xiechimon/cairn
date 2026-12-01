@@ -354,7 +354,9 @@ function Overview({
     <div className="flex flex-none flex-col gap-1 py-2" data-testid="run-trace-overview">
       {LANES.map(({ lane, label }) => (
         <div key={lane} className="flex items-center gap-2">
-          <span className="w-8 flex-none text-meta text-content-tertiary">{t(label)}</span>
+          <span className="w-11 flex-none whitespace-nowrap text-meta text-content-tertiary">
+            {t(label)}
+          </span>
           <div className="relative h-3 min-w-0 flex-1 rounded-sm bg-(--hover-1)">
             {placed
               .filter(({ span }) => span.lane === lane)
@@ -398,7 +400,7 @@ function Overview({
         </div>
       ))}
       {actual && total > 0 && (
-        <div className="flex justify-between pl-10 text-meta text-content-tertiary tabular-nums">
+        <div className="flex justify-between pl-13 text-meta text-content-tertiary tabular-nums">
           {[0, 0.25, 0.5, 0.75, 1].map((f) => (
             <span key={f}>{f === 0 ? '0' : durationText(total * f)}</span>
           ))}
@@ -716,15 +718,19 @@ function StatsBar({ trace, items }: { trace: RunTrace; items: readonly RunTraceI
   const stats = traceStats(trace, items);
   const pace = stats.tokensPerSecond === null ? '' : ` · ${stats.tokensPerSecond} tok/s`;
   const cache = stats.cacheHit === null ? '' : ` · ${t('缓存命中 {n}%', { n: stats.cacheHit })}`;
+  const modelsText = [...new Set(trace.models.map(modelLabel))].join(' · ');
   return (
-    <div className="flex flex-none flex-wrap items-center gap-1 pt-2" data-testid="run-trace-stats">
+    <div
+      className="flex min-w-0 flex-none flex-nowrap items-center gap-0.5 overflow-hidden pt-2 whitespace-nowrap"
+      data-testid="run-trace-stats"
+    >
       <Popover>
         <PopoverTrigger
           render={
             <Button
               variant="ghost"
               size="sm"
-              className="text-meta text-content-tertiary tabular-nums"
+              className="-ml-1.5 flex-none px-1.5 whitespace-nowrap text-meta text-content-tertiary tabular-nums"
             />
           }
         >
@@ -751,12 +757,14 @@ function StatsBar({ trace, items }: { trace: RunTrace; items: readonly RunTraceI
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-meta text-content-tertiary tabular-nums"
+                className="min-w-0 shrink justify-start overflow-hidden px-1.5 whitespace-nowrap text-meta text-content-tertiary tabular-nums"
               />
             }
           >
-            {t('{n} tokens', { n: stats.tokens })}
-            {cache}
+            <span className="truncate">
+              {t('{n} tokens', { n: stats.tokens })}
+              {cache}
+            </span>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-64">
             <Facts
@@ -771,8 +779,8 @@ function StatsBar({ trace, items }: { trace: RunTrace; items: readonly RunTraceI
         </Popover>
       )}
       {trace.models.length > 0 && (
-        <span className="px-2 text-meta text-content-tertiary">
-          {[...new Set(trace.models.map(modelLabel))].join(' · ')}
+        <span className="min-w-0 truncate px-2 text-meta text-content-tertiary" title={modelsText}>
+          {modelsText}
         </span>
       )}
     </div>
@@ -922,7 +930,7 @@ export function RunTraceView({
               onChange={(event) => setSearch(event.target.value)}
               placeholder={t('在这个对话里搜索')}
               aria-label={t('搜索轨迹')}
-              className="h-8 min-w-24 flex-1"
+              className="h-8 min-w-36 flex-1"
             />
             <ViewToggle
               label={t('按实际时长')}
@@ -1117,7 +1125,7 @@ export function RunTraceView({
       )}
       {(!narrow || inspecting) && !closed && (trace !== null || detail.isLoading) && (
         <aside
-          className="flex min-h-0 w-full flex-col gap-3 overflow-auto border-l border-border p-4 lg:w-80 lg:flex-none"
+          className="flex min-h-0 w-full flex-col gap-3 overflow-auto border-l border-border p-4 lg:w-84 lg:flex-none lg:pr-6"
           aria-label={t('步骤详情')}
           data-testid="run-trace-inspector"
         >
