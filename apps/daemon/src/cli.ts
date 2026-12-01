@@ -35,7 +35,7 @@ import {
 import { realDoctorEnv, runDoctorCommand } from './doctor.js';
 import { importAgentConfig } from './import-agent-config.js';
 import { createDaemonLogger } from './log.js';
-import { machineNameSuffix, pendingEnrollmentUrl } from './machine-enroll.js';
+import { machineNameSuffix, pendingEnrollment, readPendingApproval } from './machine-enroll.js';
 import { runMachine } from './machine-loop.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
@@ -48,7 +48,13 @@ import {
 } from './self-update.js';
 import { runSelfUpdateBootstrap } from './self-update-bootstrap.js';
 import { ensureDaemonShellEnv } from './shell-env.js';
-import { forgetMachine, loadDaemonJson, loadMachineJson, statePaths } from './state.js';
+import {
+  forgetMachine,
+  loadDaemonJson,
+  loadMachineJson,
+  type StatePaths,
+  statePaths,
+} from './state.js';
 import {
   DAEMON_LOG_REDIRECTED_ENV,
   isAlive,
@@ -218,13 +224,15 @@ export function buildProgram(): Command {
         }
         throw err;
       }
+      const paths = statePaths(config.home, config.workspacesDir);
+      const skipEnrollWait = opts.apiKey !== undefined || loadMachineJson(paths) !== null;
       reportStarted(
         spawnSupervisor({
           home: config.home,
           runnerArgv: passthroughArgv(opts),
         }),
       );
-      await printEnrollmentUrl(config.home, config.serverUrl, config.name);
+      if (!skipEnrollWait) await printEnrollmentUrl(paths, config.serverUrl, config.name);
     });
 
   program
@@ -257,14 +265,17 @@ export function buildProgram(): Command {
     .action(async (_opts: StartOptions, cmd: Command) => {
       await ensureDaemonShellEnv();
       const config = loadDaemonConfig(configInput(cmd.opts<StartOptions>()));
+      const startOpts = cmd.opts<StartOptions>();
+      const paths = statePaths(config.home, config.workspacesDir);
+      const skipEnrollWait = startOpts.apiKey !== undefined || loadMachineJson(paths) !== null;
       await stopSupervisor(config.home);
       reportStarted(
         spawnSupervisor({
           home: config.home,
-          runnerArgv: passthroughArgv(cmd.opts<StartOptions>()),
+          runnerArgv: passthroughArgv(startOpts),
         }),
       );
-      await printEnrollmentUrl(config.home, config.serverUrl, config.name);
+      if (!skipEnrollWait) await printEnrollmentUrl(paths, config.serverUrl, config.name);
     });
 
   program
@@ -323,6 +334,16 @@ export function buildProgram(): Command {
           ? `Enrolled: machine ${machine.machineId} (team ${machine.teamId}, server ${machine.serverUrl})\n`
           : 'Not enrolled\n',
       );
+      if (machine === null) {
+        const pending = readPendingApproval(paths);
+        if (pending !== null) {
+          const suffix = pending.name !== undefined ? machineNameSuffix(pending.name) : '';
+          process.stdout.write(`Approve this machine in a browser: ${pending.url}${suffix}\n`);
+          if (pending.code !== undefined) {
+            process.stdout.write(`Approval code: ${pending.code}\n`);
+          }
+        }
+      }
       process.stdout.write(
         daemon && isAlive(daemon.pid)
           ? `Running: pid ${daemon.pid} (since ${new Date(daemon.startedAt).toISOString()})\n`
@@ -515,15 +536,32 @@ function isMainModule(): boolean {
 
 if (isMainModule()) void main();
 
-async function printEnrollmentUrl(home: string, serverUrl: string, name: string): Promise<void> {
-  const url = await pendingEnrollmentUrl(
-    statePaths(home),
+const ENROLL_WAIT_MS = 15_000;
+
+async function printEnrollmentUrl(
+  paths: StatePaths,
+  serverUrl: string,
+  name: string,
+): Promise<void> {
+  const pending = await pendingEnrollment(
+    paths,
     serverUrl,
-    2_000,
+    ENROLL_WAIT_MS,
     sleep,
     () => Date.now(),
     name,
   );
-  if (url !== null)
-    process.stdout.write(`Approve this machine in a browser: ${url}${machineNameSuffix(name)}\n`);
+  if (pending !== null) {
+    process.stdout.write(
+      `Approve this machine in a browser: ${pending.url}${machineNameSuffix(name)}\n`,
+    );
+    if (pending.code !== undefined) {
+      process.stdout.write(`Or enter approval code ${pending.code} in Add Runner.\n`);
+    }
+    return;
+  }
+  if (loadMachineJson(paths) !== null) return;
+  process.stdout.write(
+    `Waiting for enrollment link; run \`${BRAND.cliCommandName} logs\` or \`${BRAND.cliCommandName} status\` in a few seconds to view the approval link and code.\n`,
+  );
 }

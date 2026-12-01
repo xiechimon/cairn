@@ -126,7 +126,7 @@ export async function enrollThroughBrowser(
     );
   }
   if (pending.code !== undefined) {
-    io.log(`Or type approval code ${pending.code} in Add Runner on the Cairn desktop.`);
+    io.log(`Or type approval code ${pending.code} in Add Runner.`);
   }
   for (;;) {
     if (io.stop?.aborted === true) throw new Error('enrollment stopped before approval');
@@ -185,6 +185,51 @@ export function machineNameSuffix(name: string): string {
   return shown === undefined ? '' : ` (machine name: ${shown})`;
 }
 
+export interface PendingApproval {
+  url: string;
+  code?: string;
+  name?: string;
+}
+
+export function readPendingApproval(paths: StatePaths, now = Date.now()): PendingApproval | null {
+  const pending = readPending(pendingPath(paths));
+  if (pending === null || pending.expiresAt <= now) return null;
+  return {
+    url: pending.url,
+    ...(pending.code !== undefined ? { code: pending.code } : {}),
+    ...(pending.name !== undefined ? { name: pending.name } : {}),
+  };
+}
+
+export async function pendingEnrollment(
+  paths: StatePaths,
+  serverUrl: string,
+  waitMs: number,
+  sleep: (ms: number) => Promise<void>,
+  now: () => number,
+  name?: string,
+): Promise<PendingApproval | null> {
+  const deadline = now() + waitMs;
+  for (;;) {
+    if (existsSync(paths.machineJson)) return null;
+    const pending = readPending(pendingPath(paths));
+    if (
+      pending !== null &&
+      pending.expiresAt > now() &&
+      (pending.serverUrl === undefined || pending.serverUrl === serverUrl) &&
+      (pending.name === undefined || name === undefined || pending.name === name)
+    ) {
+      return {
+        url: pending.url,
+        ...(pending.code !== undefined ? { code: pending.code } : {}),
+        ...(pending.name !== undefined ? { name: pending.name } : {}),
+      };
+    }
+    if (now() >= deadline) return null;
+    await sleep(200);
+  }
+}
+
 export async function pendingEnrollmentUrl(
   paths: StatePaths,
   serverUrl: string,
@@ -193,17 +238,6 @@ export async function pendingEnrollmentUrl(
   now: () => number,
   name?: string,
 ): Promise<string | null> {
-  const deadline = now() + waitMs;
-  for (;;) {
-    const pending = readPending(pendingPath(paths));
-    if (
-      pending !== null &&
-      pending.expiresAt > now() &&
-      (pending.serverUrl === undefined || pending.serverUrl === serverUrl) &&
-      (pending.name === undefined || name === undefined || pending.name === name)
-    )
-      return pending.url;
-    if (now() >= deadline) return null;
-    await sleep(200);
-  }
+  const pending = await pendingEnrollment(paths, serverUrl, waitMs, sleep, now, name);
+  return pending?.url ?? null;
 }

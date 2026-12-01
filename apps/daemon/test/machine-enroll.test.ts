@@ -89,6 +89,8 @@ test('the approval code from the server is printed, again when a later start res
     }),
   ).rejects.toThrow(/stopped before approval/);
   expect(first.join('\n')).toContain('approval code K7F3-Q9XM');
+  expect(first.join('\n')).toContain('Or type approval code K7F3-Q9XM in Add Runner.');
+  expect(first.join('\n')).not.toContain('Cairn desktop');
   const resumed: string[] = [];
   const again = new AbortController();
   again.abort();
@@ -101,6 +103,7 @@ test('the approval code from the server is printed, again when a later start res
     }),
   ).rejects.toThrow(/stopped before approval/);
   expect(resumed.join('\n')).toContain('approval code K7F3-Q9XM');
+  expect(resumed.join('\n')).not.toContain('Cairn desktop');
   releaseTestTempDir(home);
 });
 
