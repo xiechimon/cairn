@@ -1276,7 +1276,7 @@ html:not(.light)
 
 :root[data-theme="dark"] .tray-pop {
   --tray-ink: rgb(255 255 255 / 0.9);
-  --tray-ink-2: rgb(255 255 255 / 0.5);
+  --tray-ink-2: rgb(255 255 255 / 0.62);
   --tray-line: rgb(255 255 255 / 0.12);
   --tray-fill: rgb(255 255 255 / 0.09);
   --tray-fill-hover: rgb(255 255 255 / 0.15);
@@ -1296,7 +1296,7 @@ html:not(.light)
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .tray-pop {
     --tray-ink: rgb(255 255 255 / 0.9);
-    --tray-ink-2: rgb(255 255 255 / 0.5);
+    --tray-ink-2: rgb(255 255 255 / 0.62);
     --tray-line: rgb(255 255 255 / 0.12);
     --tray-fill: rgb(255 255 255 / 0.09);
     --tray-fill-hover: rgb(255 255 255 / 0.15);
@@ -1373,12 +1373,12 @@ html:not(.light)
   border-radius: 26px;
 }
 
-.tray-tile:enabled:hover,
+.tray-tile:is(:enabled, :has([role="switch"]:not([data-disabled]))):hover,
 .tray-disc:hover {
   background: var(--tray-fill-hover);
 }
 
-.tray-tile:enabled:active,
+.tray-tile:is(:enabled, :has([role="switch"]:not([data-disabled]))):active,
 .tray-disc:active {
   background: var(--tray-fill-down);
 }
@@ -1413,9 +1413,17 @@ html:not(.light)
 }
 
 .tray-disc[aria-checked="true"],
-.tray-tile[aria-checked="true"] .tray-badge {
+.tray-tile:is([aria-checked="true"], :has([role="switch"][aria-checked="true"])) .tray-badge {
   background: var(--tray-highlight);
   color: var(--tray-on-highlight);
+}
+
+.tray-tile [data-slot="switch"][data-checked] {
+  background: var(--tray-highlight);
+}
+
+.tray-tile [data-slot="switch-thumb"] {
+  background: var(--tray-on-highlight);
 }
 
 .tray-head {

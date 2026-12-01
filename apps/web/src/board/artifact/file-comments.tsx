@@ -1,3 +1,4 @@
+import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
 import {
   type ArtifactAnchor,
   type ArtifactKind,
@@ -15,10 +16,12 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { useDesignComments, useDesignMutations } from '../../api/hooks.js';
 import { Button } from '../../components/ui/button.js';
+import { Popover } from '../../components/ui/popover.js';
 import { Textarea } from '../../components/ui/textarea.js';
 import { toastError } from '../../components/ui/toaster.js';
 import { useI18n } from '../../i18n/provider.js';
@@ -32,8 +35,6 @@ import { useArtifactEscape, useArtifactPanelControl } from './artifact-panel.js'
 import { CommentStrip } from './comment-strip.js';
 import type { SendDesignComments } from './page-artifact.js';
 
-const COMPOSER_W = 300;
-const COMPOSER_H = 168;
 const GAP = 8;
 const POINT_PX = 4;
 
@@ -419,63 +420,87 @@ function AnchorComposer({
 }) {
   const { t } = useI18n();
   const [note, setNote] = useState('');
-  const box = container?.getBoundingClientRect();
-  const width = box?.width ?? COMPOSER_W;
-  const height = box?.height ?? COMPOSER_H;
-  const x = point.x - (box?.left ?? 0);
-  const y = point.y - (box?.top ?? 0);
-  const left = Math.max(GAP, Math.min(x + GAP, width - COMPOSER_W - GAP));
-  const top = y + GAP + COMPOSER_H <= height ? y + GAP : Math.max(GAP, y - COMPOSER_H - GAP);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  const virtualAnchor = useMemo(
+    () => ({
+      getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0),
+    }),
+    [point.x, point.y],
+  );
   const trimmed = note.trim();
   return (
-    <form
-      aria-label={t('写批注')}
-      data-testid="artifact-comment-composer"
-      className="absolute z-(--z-floating) flex flex-col gap-2 rounded-(--radius-popover) border border-border bg-popover p-3 text-popover-foreground shadow-(--shadow-popover)"
-      style={{ left, top, width: Math.min(COMPOSER_W, width - GAP * 2) }}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (trimmed !== '' && !busy) onSave(trimmed);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.stopPropagation();
-          onCancel();
-        }
-        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && trimmed !== '') {
-          event.preventDefault();
-          onSave(trimmed);
-        }
+    <Popover
+      open
+      onOpenChange={(next) => {
+        if (!next) onCancel();
       }}
     >
-      <p className="m-0 truncate text-meta text-content-secondary">{caption}</p>
-      <Textarea
-        data-testid="artifact-comment-note"
-        aria-label={t('评论内容')}
-        placeholder={t('这里要怎么改')}
-        maxLength={DESIGN_LIMITS.noteChars}
-        value={note}
-        autoFocus
-        onChange={(event) => setNote(event.target.value)}
-        className="min-h-16 resize-none text-ui"
-      />
-      <div className="flex items-center gap-1.5">
-        <span className="min-w-0 flex-1 truncate text-meta text-content-tertiary">
-          {t('攒几条再一起发')}
-        </span>
-        <Button variant="ghost" size="sm" onClick={onCancel}>
-          {t('取消')}
-        </Button>
-        <Button
-          type="submit"
-          size="sm"
-          data-testid="artifact-comment-save"
-          disabled={trimmed === '' || busy}
+      <PopoverPrimitive.Portal container={container ?? undefined}>
+        <PopoverPrimitive.Positioner
+          anchor={virtualAnchor}
+          side="bottom"
+          align="start"
+          sideOffset={GAP}
+          collisionPadding={GAP}
+          className="isolate z-(--z-floating)"
         >
-          {t('保存')}
-        </Button>
-      </div>
-    </form>
+          <PopoverPrimitive.Popup
+            initialFocus={noteRef}
+            finalFocus={false}
+            data-slot="popover-content"
+            className="w-75 max-w-(--available-width) rounded-(--radius-popover) border border-border bg-popover p-3 text-popover-foreground shadow-(--shadow-popover) outline-hidden"
+          >
+            <form
+              aria-label={t('写批注')}
+              data-testid="artifact-comment-composer"
+              className="flex flex-col gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (trimmed !== '' && !busy) onSave(trimmed);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.stopPropagation();
+                  onCancel();
+                }
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && trimmed !== '') {
+                  event.preventDefault();
+                  onSave(trimmed);
+                }
+              }}
+            >
+              <p className="m-0 truncate text-meta text-content-secondary">{caption}</p>
+              <Textarea
+                ref={noteRef}
+                data-testid="artifact-comment-note"
+                aria-label={t('评论内容')}
+                placeholder={t('这里要怎么改')}
+                maxLength={DESIGN_LIMITS.noteChars}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                className="min-h-16 resize-none text-ui"
+              />
+              <div className="flex items-center gap-1.5">
+                <span className="min-w-0 flex-1 truncate text-meta text-content-tertiary">
+                  {t('攒几条再一起发')}
+                </span>
+                <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+                  {t('取消')}
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  data-testid="artifact-comment-save"
+                  disabled={trimmed === '' || busy}
+                >
+                  {t('保存')}
+                </Button>
+              </div>
+            </form>
+          </PopoverPrimitive.Popup>
+        </PopoverPrimitive.Positioner>
+      </PopoverPrimitive.Portal>
+    </Popover>
   );
 }
 
