@@ -112,6 +112,7 @@ import {
   scheduledRetryMeta,
 } from '../board/retry-copy.js';
 import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
+import { splitRetryLessonsBlock } from '../detail/retry-lessons.js';
 import type {
   ChiefContent,
   ChiefContextUsage,
@@ -821,6 +822,32 @@ export function mapTranscript(input: TranscriptInput): TranscriptItem[] {
       if (m.origin === 'task-prompt' || m.origin === 'synthetic') continue;
       if (orchestratedTodoIdOf(text) !== null) continue;
       const outboxKey = m.clientMessageId ?? sentKey?.(m.id) ?? null;
+      const splitLessons = splitRetryLessonsBlock(text);
+      if (splitLessons.lessonsBlock !== null) {
+        if (splitLessons.remainingText !== '') {
+          entries.push({
+            at: m.createdAt,
+            item: {
+              kind: 'user',
+              text: splitLessons.remainingText,
+              markdown: splitLessons.remainingText,
+              id: m.id,
+              ...(outboxKey !== null ? { outboxKey } : {}),
+              createdAt: m.createdAt,
+            },
+          });
+        }
+        entries.push({
+          at: m.createdAt,
+          item: {
+            kind: 'step-prompt',
+            id: `${m.id}-retry-lessons`,
+            origin: { kind: 'restart' },
+            raw: splitLessons.lessonsBlock,
+          },
+        });
+        continue;
+      }
       entries.push({
         at: m.createdAt,
         item: {

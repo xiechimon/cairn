@@ -1,5 +1,6 @@
 import { cn } from 'cn';
 import { Ban, CircleCheck } from 'lucide-react';
+import { NoticeLine } from '../components/chat/notice-line.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
 import { ApprovalHistoryLine } from './approval-card.js';
@@ -10,35 +11,39 @@ import { answerLineOf } from './question-lifecycle.js';
 export function QuestionReceipt({ item }: { item: ChiefQuestionItem }) {
   const { t } = useI18n();
   return (
-    <div
-      data-testid="chief-question-receipt"
+    <NoticeLine
+      layout="separator"
+      icon={null}
+      testId="chief-question-receipt"
       data-request-id={item.requestId}
       data-status={item.status}
-      className="flex w-fit max-w-[min(var(--container-reply),100%)] flex-col gap-2 rounded-xl px-3 py-2 font-sans shadow-[0_0_0_1px_var(--border)] wrap-anywhere dark:bg-card"
-    >
-      {item.questions.map((question, n) => {
-        const answer = answerLineOf(item.answers?.[n]);
-        return (
-          <div key={n} className="flex min-w-0 flex-col">
-            <div
-              data-testid="chief-question-receipt-question"
-              className="line-clamp-2 text-meta text-content-tertiary [&_p]:m-0 [&_p]:inline"
-            >
-              <ChatMarkdown text={question.question} />
-            </div>
-            <p
-              data-testid="chief-question-receipt-answer"
-              className={cn(
-                'm-0 text-ui',
-                answer === '' ? 'text-content-tertiary' : 'text-foreground',
-              )}
-            >
-              {answer === '' ? t('已跳过') : answer}
-            </p>
-          </div>
-        );
-      })}
-    </div>
+      label={
+        <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-2 gap-y-1 text-ui">
+          {item.questions.map((question, n) => {
+            const answer = answerLineOf(item.answers?.[n]);
+            return (
+              <span key={n} className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5">
+                <span
+                  data-testid="chief-question-receipt-question"
+                  className="text-ui text-content-tertiary [&_p]:m-0 [&_p]:inline"
+                >
+                  <ChatMarkdown text={question.question} />
+                </span>
+                <span
+                  data-testid="chief-question-receipt-answer"
+                  className={cn(
+                    'text-ui',
+                    answer === '' ? 'text-content-tertiary' : 'text-foreground',
+                  )}
+                >
+                  {answer === '' ? t('已跳过') : answer}
+                </span>
+              </span>
+            );
+          })}
+        </span>
+      }
+    />
   );
 }
 

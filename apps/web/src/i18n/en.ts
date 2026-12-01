@@ -607,6 +607,7 @@ export const EN: Record<string, string> = {
   回复: 'Reply',
   移除引用: 'Remove quote',
   方案: 'Plan',
+  '{n} 条上一轮教训已折叠': '{n#1 retry lesson|# retry lessons} folded',
   分支: 'Branch',
   变更: 'Changes',
   浏览器通知未开启: 'Browser notifications are off',

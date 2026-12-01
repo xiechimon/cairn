@@ -132,6 +132,7 @@ export function NoticeLine({
   actions,
   className,
   contentClassName,
+  ...rest
 }: {
   label?: ReactNode;
   children?: ReactNode;
@@ -148,7 +149,7 @@ export function NoticeLine({
   actions?: ReactNode;
   className?: string;
   contentClassName?: string;
-}) {
+} & Omit<ComponentProps<'div'>, 'children' | 'className' | 'onKeyDown' | 'role'>) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
   const Icon = icon === undefined ? DEFAULT_ICON[tone] : icon;
@@ -171,6 +172,7 @@ export function NoticeLine({
         data-waiting={waiting ? '' : undefined}
         onKeyDown={onKeyDown}
         className={cn('gap-1.5 text-meta text-content-tertiary', className)}
+        {...rest}
       >
         {Icon !== null && (
           <MarkerIcon className={TONE_INK[tone]}>
@@ -196,6 +198,7 @@ export function NoticeLine({
         data-testid={testId}
         data-waiting={waiting ? '' : undefined}
         className={cn(NOTICE_LINE_PLAIN_CLS, className)}
+        {...rest}
       >
         {Icon !== null && (
           <Icon aria-hidden="true" className={cn('size-4 flex-none', TONE_INK[tone])} />

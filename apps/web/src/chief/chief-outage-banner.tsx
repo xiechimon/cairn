@@ -10,9 +10,6 @@ import { Button } from '../components/ui/button.js';
 import type { ChiefContent } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 
-export const BANNER_CLS =
-  'mx-auto mb-2 flex w-[calc(100%-2rem)] max-w-chat flex-none items-start gap-2 rounded-(--radius-card) bg-card px-3 py-2.5 text-meta leading-5 text-(--text-secondary) inset-ring-1 inset-ring-border';
-
 export const NOTICE_WRAP_CLS = 'mx-auto mb-2 w-[calc(100%-2rem)] max-w-chat flex-none';
 
 function outageWhy(
@@ -114,7 +111,6 @@ export function ChiefConnectionBanner({ onRetry }: { onRetry?: (() => void) | un
         live
         icon={WifiOff}
         testId="connection-lost"
-        className="rounded-(--radius-card) bg-card px-3 py-1.5 shadow-(--e1) inset-ring-1 inset-ring-border"
         contentClassName={NOTICE_ROW_TEXT_CLS}
         label={t('无法连接服务器')}
         info={t('正在自动重试，恢复连接后会发出未发送的消息。')}

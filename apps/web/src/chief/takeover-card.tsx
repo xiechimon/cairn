@@ -7,6 +7,7 @@ import { useComputerControl } from '../api/use-computer-control.js';
 import { ComputerScreenDialog } from '../board/computer-screen-dialog.js';
 import { useScreenControl } from '../board/screen-control.js';
 import { MessageBubble } from '../components/chat/message-bubble.js';
+import { NoticeLine } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
 import { MessageScrollerItem } from '../components/ui/message-scroller.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -90,44 +91,63 @@ function PhoneTakeoverButtons({ item, waiting }: { item: TakeoverItem; waiting: 
 
 export function TakeoverCard({ item }: { item: TakeoverItem }) {
   const { t } = useI18n();
+  if (item.outcome !== 'waiting') {
+    const title =
+      item.outcome === 'handed-back'
+        ? item.endedAt !== null
+          ? t('你已交还 · {time}', { time: clockTime(item.endedAt) })
+          : t('你已交还')
+        : t('没有完成');
+    const meta =
+      item.outcome === 'handed-back'
+        ? t('Coordinator 已继续')
+        : t('这一步已停止，不会自动重试');
+    return (
+      <MessageScrollerItem style={{ contentVisibility: 'visible' }} className="mt-5">
+        <NoticeLine
+          layout="separator"
+          icon={null}
+          testId="chief-takeover"
+          data-outcome={item.outcome}
+          data-held="false"
+          label={meta !== '' ? `${title} · ${meta}` : title}
+        />
+      </MessageScrollerItem>
+    );
+  }
+  return <ActiveTakeoverCard item={item} />;
+}
+
+function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
+  const { t } = useI18n();
   const { live, teamId } = useLiveData();
-  const waiting = item.outcome === 'waiting';
+  const waiting = true;
   const onPhone = item.phone !== undefined;
-  const computersQ = useComputers(teamId, live && waiting && !onPhone, COMPUTERS_REFRESH_MS);
+  const computersQ = useComputers(teamId, live && !onPhone, COMPUTERS_REFRESH_MS);
   const computer = computersQ.data?.[0] ?? null;
   const control = useComputerControl({ teamId, computer });
   const screen = useScreenControl(control);
   const [open, setOpen] = useState(false);
-  const now = useIntervalNow(waiting, TICK_MS, false);
-  const push = useDevicePushOff(teamId, waiting);
+  const now = useIntervalNow(true, TICK_MS, false);
+  const push = useDevicePushOff(teamId, true);
   const left = minutesLeft(item.startedAt, now);
   const online = computer?.machine.online === true && computer.state !== 'failed';
-  const held = waiting && control.controlHeld;
+  const held = control.controlHeld;
 
-  const title = !waiting
-    ? item.outcome === 'handed-back'
-      ? item.endedAt !== null
-        ? t('你已交还 · {time}', { time: clockTime(item.endedAt) })
-        : t('你已交还')
-      : t('没有完成')
-    : held
-      ? t('你正在操作电脑')
+  const title = held
+    ? t('你正在操作电脑')
+    : onPhone
+      ? t('需要你操作手机 {name}', { name: item.phone ?? '' })
+      : t('需要你登录');
+
+  const meta = held
+    ? t('Coordinator 已暂停，不读取屏幕')
+    : item.reason !== ''
+      ? item.reason
       : onPhone
-        ? t('需要你操作手机 {name}', { name: item.phone ?? '' })
-        : t('需要你登录');
-
-  const meta = !waiting
-    ? item.outcome === 'handed-back'
-      ? t('Coordinator 已继续')
-      : t('这一步已停止，不会自动重试')
-    : held
-      ? t('Coordinator 已暂停，不读取屏幕')
-      : item.reason !== ''
-        ? item.reason
-        : onPhone
-          ? t('在手机上完成后点“交还”，Coordinator 继续。')
-          : item.reason;
-  const timeLeft = waiting && left !== null ? t('还剩 {n} 分钟', { n: left }) : null;
+        ? t('在手机上完成后点“交还”，Coordinator 继续。')
+        : item.reason;
+  const timeLeft = left !== null ? t('还剩 {n} 分钟', { n: left }) : null;
 
   return (
     <MessageScrollerItem style={{ contentVisibility: 'visible' }} className="mt-5">

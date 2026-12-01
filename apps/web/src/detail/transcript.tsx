@@ -31,6 +31,7 @@ import { inlineSegments } from '../lib/markdown.js';
 import { BackgroundTasks } from './background-tasks.js';
 import { ChatMarkdown, TaskCard } from './chat-markdown.js';
 import { failFactsText } from './fail-facts.js';
+import { splitRetryLessonsBlock } from './retry-lessons.js';
 import { Segments } from './segments.js';
 import { WorkTrace } from './work-trace.js';
 
@@ -234,7 +235,7 @@ function Row({
       );
     case 'note':
       return (
-        <NoticeLine layout="plain" className="mt-5" testId="transcript-note">
+        <NoticeLine layout="separator" className="mt-5" testId="transcript-note">
           {item.key === undefined
             ? t(item.text, item.vars)
             : serverText(locale, item.key, item.vars)}
@@ -259,7 +260,7 @@ function Row({
         item.priorError != null && item.priorError.trim() !== '' ? item.priorError : null;
       return (
         <NoticeLine
-          layout="plain"
+          layout="separator"
           className="mt-5"
           testId="transcript-automatic-retry"
           detail={priorError !== null ? { lines: [], raw: priorError } : undefined}
@@ -651,23 +652,44 @@ function StepPromptRow({
 }) {
   const [rawOpen, setRawOpen] = useState(false);
   const log = item.origin.kind === 'ci-fix';
+  const parsed = splitRetryLessonsBlock(item.raw);
+  const lessonsOnly = parsed.lessonsBlock !== null && parsed.remainingText === '';
+  const headline = lessonsOnly
+    ? t('{n} 条上一轮教训已折叠', { n: parsed.lessons.length || 1 })
+    : stepPromptLine(item.origin, t);
   return (
-    <NoticeLine layout="plain" className="mt-5" testId="transcript-step-prompt">
-      {stepPromptLine(item.origin, t)}
-      <Button
-        variant="ghost"
-        className="ml-2 h-6 cursor-pointer rounded-none border-none bg-transparent p-0 align-baseline text-meta font-normal text-(--text-tertiary) hover:bg-transparent hover:text-(--foreground) dark:hover:bg-transparent dark:hover:text-(--foreground)"
-        onClick={() => setRawOpen(true)}
-      >
-        {log ? t('查看原始日志') : t('查看完整指令')}
-      </Button>
-      <RawTextDialog
-        title={log ? t('原始日志') : t('完整指令')}
-        text={item.raw}
-        open={rawOpen}
-        onClose={() => setRawOpen(false)}
-        testId="step-prompt-raw"
-      />
+    <NoticeLine
+      layout="separator"
+      className="mt-5"
+      testId="transcript-step-prompt"
+      detail={
+        parsed.lessons.length > 0
+          ? { lines: parsed.lessons, raw: parsed.lessonsBlock ?? item.raw }
+          : undefined
+      }
+      detailTestId="retry-lessons-raw"
+      actions={
+        !lessonsOnly ? (
+          <>
+            <Button
+              variant="ghost"
+              className="ml-2 h-6 cursor-pointer rounded-none border-none bg-transparent p-0 align-baseline text-meta font-normal text-(--text-tertiary) hover:bg-transparent hover:text-(--foreground) dark:hover:bg-transparent dark:hover:text-(--foreground)"
+              onClick={() => setRawOpen(true)}
+            >
+              {log ? t('查看原始日志') : t('查看完整指令')}
+            </Button>
+            <RawTextDialog
+              title={log ? t('原始日志') : t('完整指令')}
+              text={item.raw}
+              open={rawOpen}
+              onClose={() => setRawOpen(false)}
+              testId="step-prompt-raw"
+            />
+          </>
+        ) : undefined
+      }
+    >
+      {headline}
     </NoticeLine>
   );
 }

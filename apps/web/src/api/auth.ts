@@ -220,7 +220,7 @@ export function authSnapshot(): AuthSnapshot {
 }
 
 export function useAuth(): AuthSnapshot {
-  return useSyncExternalStore(subscribeAuth, authSnapshot);
+  return useSyncExternalStore(subscribeAuth, authSnapshot, authSnapshot);
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);

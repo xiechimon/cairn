@@ -2,6 +2,7 @@ import { cn } from 'cn';
 import { CircleAlert, KeyRound, Mail, Monitor, Send, Terminal } from 'lucide-react';
 import { type ComponentType, Fragment, type ReactNode, type SVGProps, useState } from 'react';
 import { Disclosure } from '../components/disclosure.js';
+import { NoticeLine } from '../components/chat/notice-line.js';
 import { NoticeBanner } from '../components/notice-banner.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
@@ -234,24 +235,33 @@ export function ApprovalHistoryLine({
       data-outcome={outcome}
       className="flex w-full min-w-0 flex-col"
     >
-      <p className="m-0 flex min-w-0 items-center gap-1.5 text-meta text-content-secondary">
-        <span aria-hidden className="flex size-4 flex-none items-center justify-center">
-          {icon}
-        </span>
-        <span data-testid="approval-history-text" title={text} className="min-w-0 truncate">
-          {text}
-        </span>
-        <Button
-          type="button"
-          variant="link"
-          data-testid="approval-history-toggle"
-          aria-expanded={open}
-          className={cn(INLINE_LINK_CLS, 'flex-none')}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? t('收起') : t('详情')}
-        </Button>
-      </p>
+      <NoticeLine
+        layout="separator"
+        icon={null}
+        contentClassName="inline-flex min-w-0 items-center gap-1.5"
+        label={
+          <>
+            <span aria-hidden className="flex size-4 flex-none items-center justify-center">
+              {icon}
+            </span>
+            <span data-testid="approval-history-text" title={text} className="min-w-0 truncate">
+              {text}
+            </span>
+          </>
+        }
+        actions={
+          <Button
+            type="button"
+            variant="link"
+            data-testid="approval-history-toggle"
+            aria-expanded={open}
+            className={cn(INLINE_LINK_CLS, 'flex-none')}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? t('收起') : t('详情')}
+          </Button>
+        }
+      />
       <Disclosure open={open} contentClassName="pt-2">
         <ApprovalCard card={card} />
       </Disclosure>

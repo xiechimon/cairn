@@ -21,8 +21,8 @@ A newcomer installs Cairn Desktop on macOS for the first time, launches the app,
 
 | Edge case | What the user sees | Proving test | Slice/Status |
 |---|---|---|---|
-| Settled approval, question receipt, takeover completion, or task lifecycle note renders inside stream | Renders via uniform `NoticeLine layout="separator"` hairline divider instead of ad-hoc boxes or gray bubbles | `apps/web/test/notice-line-convergence.test.ts` | later: slice-3 |
-| Task restart message includes raw `[Retry lessons]` block | Collapses into a calm `NoticeLine layout="separator"` summary with expandable details showing the lessons | `apps/web/test/notice-line-convergence.test.ts` | later: slice-3 |
+| Settled approval, question receipt, takeover completion, or task lifecycle note renders inside stream | Renders via uniform `NoticeLine layout="separator"` hairline divider instead of ad-hoc boxes or gray bubbles | `apps/web/test/notice-line-convergence.test.ts` | this change |
+| Task restart message includes raw `[Retry lessons]` block | Collapses into a calm `NoticeLine layout="separator"` summary with expandable details showing the lessons | `apps/web/test/notice-line-convergence.test.ts` | this change |
 | Coordinator writes a memory entry from a conversation turn | Shows single hairline `NoticeLine layout="separator"` receipt (`Remembered: ... · View · Undo`); Undo removes it without rendering tool calls | `apps/web/test/memory-learning-loop.test.ts` | later: slice-3 |
 | Memory Panel loads recurring `memory-corrections` and `Cmd+K` searches memories | Recurring corrections appear at the top with a real Create Check Task action, and `Cmd+K` jumps directly to Memory & Rules | `apps/web/test/memory-learning-loop.test.ts` | later: slice-3 |
 | Desktop cold boot exceeds startup wait or fails to bind server port | Splash window stays open in light or dark mode showing specific cause, Open Logs button, and Retry Startup action instead of quitting | `apps/desktop/scripts/boot-splash-page.test.ts` | later: slice-4 |

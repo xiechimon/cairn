@@ -6,7 +6,8 @@ import { useConnected } from '../api/connection-state.js';
 import { useChief, useMachines, useProviders } from '../api/hooks.js';
 import { useModelRouting } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
-import { BANNER_CLS } from '../chief/chief-outage-banner.js';
+import { NOTICE_WRAP_CLS } from '../chief/chief-outage-banner.js';
+import { NOTICE_ACTION_CLS, NoticeLine } from '../components/chat/notice-line.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { Button } from '../components/ui/button.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -138,24 +139,28 @@ function ModelsPrompt({ models, empty }: { models: ModelSides; empty: boolean })
     );
   }
   return (
-    <div
-      role="status"
-      data-testid="setup-prompt"
-      data-step="models"
-      data-variant="line"
-      className={`${BANNER_CLS} items-center`}
-    >
-      <Key aria-hidden="true" className="size-5 flex-none text-(--waiting-ink)" />
-      <span className="min-w-0 flex-1">{t('Coordinator 现在没有模型可用')}</span>
-      <Button
-        variant="outline"
-        size="sm"
-        data-testid="setup-prompt-action"
-        className="flex-none px-3"
-        render={<Link to={href} />}
-      >
-        {t('接入模型来源')}
-      </Button>
+    <div className={NOTICE_WRAP_CLS}>
+      <NoticeLine
+        layout="plain"
+        tone="waiting"
+        live
+        icon={Key}
+        testId="setup-prompt"
+        data-step="models"
+        data-variant="line"
+        label={t('Coordinator 现在没有模型可用')}
+        actions={
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="setup-prompt-action"
+            className={NOTICE_ACTION_CLS}
+            render={<Link to={href} />}
+          >
+            {t('接入模型来源')}
+          </Button>
+        }
+      />
     </div>
   );
 }
@@ -173,56 +178,62 @@ function MachinePrompt() {
     t,
   );
   return (
-    <div
-      role="status"
-      data-testid="setup-prompt"
-      data-step="machine"
-      data-variant="line"
-      className={`${BANNER_CLS} items-center`}
-    >
-      <Monitor aria-hidden="true" className="size-5 flex-none text-icon" />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span data-testid="setup-prompt-label" className="text-foreground">
-          {label}
-        </span>
-        {hint !== null && (
-          <span data-testid="setup-prompt-hint" className="min-w-0 break-words">
-            {hint}
+    <div className={NOTICE_WRAP_CLS}>
+      <NoticeLine
+        layout="plain"
+        tone="neutral"
+        live
+        icon={Monitor}
+        testId="setup-prompt"
+        data-step="machine"
+        data-variant="line"
+        label={
+          <span className="flex min-w-0 flex-col">
+            <span data-testid="setup-prompt-label" className="text-foreground">
+              {label}
+            </span>
+            {hint !== null && (
+              <span data-testid="setup-prompt-hint" className="min-w-0 break-words">
+                {hint}
+              </span>
+            )}
           </span>
-        )}
-      </span>
-      {reconnect ? (
-        runnerCapability === 'allowed' && bridge !== null ? (
-          <Button
-            variant="outline"
-            size="sm"
-            data-testid="setup-prompt-reconnect"
-            className="flex-none px-3"
-            disabled={reconnecting}
-            onClick={() => {
-              setReconnecting(true);
-              void bridge
-                .reconnect()
-                .catch((error) => toastError(t('未能重新连接，请重试。'), error))
-                .finally(() => setReconnecting(false));
-            }}
-          >
-            {t(reconnecting ? '正在重新连接…' : '重新连接')}
-          </Button>
-        ) : runnerCapability === 'needs-update' ? (
-          <UpdateCairnButton testId="setup-prompt-update-cairn" className="px-3" />
-        ) : null
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          data-testid="setup-prompt-action"
-          className="flex-none px-3"
-          render={<Link to={settingsHref('machines')} />}
-        >
-          {t('查看执行机')}
-        </Button>
-      )}
+        }
+        actions={
+          reconnect ? (
+            runnerCapability === 'allowed' && bridge !== null ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="setup-prompt-reconnect"
+                className={NOTICE_ACTION_CLS}
+                disabled={reconnecting}
+                onClick={() => {
+                  setReconnecting(true);
+                  void bridge
+                    .reconnect()
+                    .catch((error) => toastError(t('未能重新连接，请重试。'), error))
+                    .finally(() => setReconnecting(false));
+                }}
+              >
+                {t(reconnecting ? '正在重新连接…' : '重新连接')}
+              </Button>
+            ) : runnerCapability === 'needs-update' ? (
+              <UpdateCairnButton testId="setup-prompt-update-cairn" className={NOTICE_ACTION_CLS} />
+            ) : null
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="setup-prompt-action"
+              className={NOTICE_ACTION_CLS}
+              render={<Link to={settingsHref('machines')} />}
+            >
+              {t('查看执行机')}
+            </Button>
+          )
+        }
+      />
     </div>
   );
 }
