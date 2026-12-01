@@ -63,6 +63,7 @@ Options:
   --turns <n>             Turns for chat-latency (default: 3)
   --live                  Send real Coordinator/runner execution requests
   --own-stack             Spawn isolated local stack via launch.mjs and clean up on exit
+  --real-mac-runner       Also boot an isolated local Mac daemon connected to the local stack
   --json [body]           Print redacted JSON report; for api, the value is the JSON request body
   --help, -h              Show help`;
 
@@ -83,7 +84,14 @@ const VALUE_FLAGS = new Set([
   '--timeout-ms',
 ]);
 
-const BOOL_FLAGS = new Set(['--live', '--own-stack', '--json', '--help', '-h']);
+const BOOL_FLAGS = new Set([
+  '--live',
+  '--own-stack',
+  '--real-mac-runner',
+  '--json',
+  '--help',
+  '-h',
+]);
 
 export function parseArgs(argv) {
   const opts = {
@@ -107,6 +115,7 @@ export function parseArgs(argv) {
     body: undefined,
     live: false,
     ownStack: false,
+    realMacRunner: false,
     json: false,
     help: false,
   };
@@ -145,6 +154,7 @@ export function parseArgs(argv) {
       }
       if (flag === '--live') opts.live = true;
       else if (flag === '--own-stack') opts.ownStack = true;
+      else if (flag === '--real-mac-runner') opts.realMacRunner = true;
       else if (flag === '--json') opts.json = true;
       else opts.help = true;
       continue;
@@ -246,6 +256,9 @@ export function parseArgs(argv) {
       if (!opts.requestPath?.startsWith('/')) {
         throw new Error('api requires a path starting with /: api <METHOD> <path>');
       }
+    }
+    if (opts.realMacRunner && opts.target !== 'local') {
+      throw new Error('--real-mac-runner requires --target local');
     }
     if (opts.target === 'prod' && !prodReadOnly(opts)) {
       throw new Error(
@@ -443,6 +456,7 @@ export function evaluateHealth({
   diagnostics,
   machines = [],
   deployAlignment,
+  realMacRunner = false,
 }) {
   const checks = [];
   const errors = [];
@@ -564,6 +578,19 @@ export function evaluateHealth({
   }
 
   const onlineMachines = mergedMachines.filter((m) => m.online === true && m.hubConnected === true);
+  if (realMacRunner) {
+    const runnerOk = onlineMachines.length > 0;
+    checks.push({
+      id: 'real-mac-runner-online',
+      ok: runnerOk,
+      detail: runnerOk
+        ? onlineMachines.map((m) => `${m.name}(${m.id})`).join(', ')
+        : 'no online+hubConnected runner on isolated stack',
+    });
+    if (!runnerOk) {
+      errors.push('Real Mac runner failed to connect to isolated stack');
+    }
+  }
 
   return {
     ok: errors.length === 0,
@@ -1073,7 +1100,14 @@ function parseRemoteJson(raw, label) {
   }
 }
 
-async function launchOwnLocalStack(repoRoot, runDir) {
+export function launchEnvForOptions(opts, env = process.env) {
+  return {
+    ...env,
+    ...(opts?.realMacRunner ? { VERIFY_REAL_MAC_RUNNER: '1' } : {}),
+  };
+}
+
+async function launchOwnLocalStack(repoRoot, runDir, env = process.env) {
   const portsFile = join(runDir, 'ports.json');
   if (existsSync(portsFile)) {
     throw new Error(`A stack already exists in ${runDir}; run vp.mjs cleanup first`);
@@ -1081,7 +1115,7 @@ async function launchOwnLocalStack(repoRoot, runDir) {
   const launchScript = join(repoRoot, '.claude', 'skills', 'verify-cairn', 'scripts', 'launch.mjs');
   const child = spawn(process.execPath, [launchScript], {
     cwd: repoRoot,
-    env: { ...process.env, VERIFY_REPO_ROOT: repoRoot, VERIFY_RUN_DIR: runDir },
+    env: { ...env, VERIFY_REPO_ROOT: repoRoot, VERIFY_RUN_DIR: runDir },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
@@ -1091,10 +1125,10 @@ async function launchOwnLocalStack(repoRoot, runDir) {
   child.stderr?.on('data', (chunk) => {
     logs += chunk.toString();
   });
-  const deadline = Date.now() + 90_000;
+  const deadline = Date.now() + 120_000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
-      throw new Error(`launch.mjs exited early (${child.exitCode}): ${logs.slice(-500)}`);
+      throw new Error(`launch.mjs exited early (${child.exitCode}): ${logs.slice(-2000)}`);
     }
     if (existsSync(portsFile)) {
       return { child, runDir };
@@ -1102,7 +1136,7 @@ async function launchOwnLocalStack(repoRoot, runDir) {
     await sleep(300);
   }
   child.kill('SIGTERM');
-  throw new Error(`Timed out waiting for ${portsFile}: ${logs.slice(-500)}`);
+  throw new Error(`Timed out waiting for ${portsFile}: ${logs.slice(-2000)}`);
 }
 
 function queryLocalSqlite(dbPath, sql, params, repoRoot) {
@@ -1212,11 +1246,19 @@ export async function createTargetClient(
 
   let runDir = env.VERIFY_RUN_DIR ? resolve(env.VERIFY_RUN_DIR) : DEFAULT_LOCAL_RUN_DIR;
   let ownedStack = null;
-  if (opts.ownStack) {
-    if (!env.VERIFY_RUN_DIR) {
+  if (opts.ownStack || (opts.realMacRunner && !env.VERIFY_RUN_DIR)) {
+    const ownedTempDir = !env.VERIFY_RUN_DIR;
+    if (ownedTempDir) {
       runDir = join(tmpdir(), `cairn-passage-run-${randomUUID().slice(0, 8)}`);
     }
-    ownedStack = await launchOwnLocalStack(repoRoot, runDir);
+    try {
+      ownedStack = await launchOwnLocalStack(repoRoot, runDir, launchEnvForOptions(opts, env));
+    } catch (error) {
+      if (ownedTempDir) {
+        rmSync(runDir, { recursive: true, force: true });
+      }
+      throw error;
+    }
   }
 
   const portsFile = join(runDir, 'ports.json');
@@ -1292,7 +1334,11 @@ export async function createTargetClient(
       return {
         serverErr: tailLocalFile(join(runDir, 'server.log'), lines),
         serverOut: tailLocalFile(join(runDir, 'web.log'), lines),
-        daemonLog: tailLocalFile(join(stack.homeDir ?? join(runDir, 'home'), 'daemon.log'), lines),
+        daemonLog:
+          tailLocalFile(
+            join(stack.daemonHome ?? stack.homeDir ?? join(runDir, 'home'), 'daemon.log'),
+            lines,
+          ) ?? tailLocalFile(join(runDir, 'daemon.log'), lines),
       };
     },
     isAncestor(ancestorSha, descendantSha) {
@@ -1369,6 +1415,7 @@ export async function runHealth(client, opts) {
     diagnostics: diagRes,
     machines,
     deployAlignment,
+    realMacRunner: opts.realMacRunner === true,
   });
 
   return {

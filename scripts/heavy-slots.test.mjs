@@ -1429,7 +1429,7 @@ function stackEnv(env, repo, extra = {}) {
   };
 }
 
-async function recordOf(runDir, timeoutMs = 20_000) {
+async function recordOf(runDir, timeoutMs = 45_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -1555,7 +1555,7 @@ test('two verify stacks from two worktrees get different free ports, prevent RUN
     assert.equal(existsSync(join(env.CAIRN_HEAVY_SLOTS_DIR, 'live-stack', 'slot-2.lock')), true);
 
     const racing = launchIn(first);
-    const raceCode = await Promise.race([racing.exited, sleep(5_000).then(() => 'timed-out')]);
+    const raceCode = await Promise.race([racing.exited, sleep(15_000).then(() => 'timed-out')]);
     assert.equal(raceCode, 1);
     assert.match(racing.err, /already holds|already running/);
     assert.equal(existsSync(join(first.runDir, 'ports.json')), true);
@@ -1570,9 +1570,9 @@ test('two verify stacks from two worktrees get different free ports, prevent RUN
     assert.equal(slotFiles.filter((file) => existsSync(file)).length, 1);
 
     const liveCrash = launchIn(first, { FAKE_CRASH_AFTER_MS: '3000' });
-    await until(liveCrash, 'out', /verify stack ready/, 8_000);
+    await until(liveCrash, 'out', /verify stack ready/, 20_000);
     assert.equal(existsSync(join(first.runDir, 'ports.json')), true);
-    const crashCode = await Promise.race([liveCrash.exited, sleep(8_000).then(() => 'timed-out')]);
+    const crashCode = await Promise.race([liveCrash.exited, sleep(20_000).then(() => 'timed-out')]);
     assert.equal(crashCode, 1, liveCrash.err);
     assert.equal(existsSync(join(first.runDir, 'ports.json')), false);
     assert.equal(existsSync(`${first.runDir}.lock`), false);

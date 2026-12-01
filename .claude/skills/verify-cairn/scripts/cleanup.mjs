@@ -159,7 +159,7 @@ async function sweepDaemons(port) {
 
 async function main() {
   const portsFile = join(RUN_DIR, 'ports.json');
-  const pids = { supervisor: undefined, server: undefined, web: undefined };
+  const pids = { supervisor: undefined, server: undefined, web: undefined, daemon: undefined };
   let homeDir = null;
   let serverPort = null;
   if (existsSync(portsFile)) {
@@ -174,13 +174,14 @@ async function main() {
       pids.supervisor = stack.supervisorPid;
       pids.server = stack.serverPid;
       pids.web = stack.webPid;
+      pids.daemon = stack.daemonPid;
       homeDir = stack.homeDir;
       serverPort = typeof stack.serverPort === 'number' ? stack.serverPort : null;
     } catch {
 
     }
   }
-  for (const name of ['server', 'web']) {
+  for (const name of ['server', 'web', 'daemon']) {
     if (pids[name] == null && existsSync(join(RUN_DIR, `${name}.pid`))) {
       pids[name] = Number.parseInt(readFileSync(join(RUN_DIR, `${name}.pid`), 'utf8'), 10);
     }
@@ -203,6 +204,7 @@ async function main() {
     for (let i = 0; i < 100 && commandOf(pids.supervisor) !== ''; i += 1) await sleep(200);
     console.log(`supervisor: ${commandOf(pids.supervisor) === '' ? 'stopped' : 'still running'} (pid ${pids.supervisor})`);
   }
+  await killStackPid(pids.daemon, 'daemon');
   await killStackPid(pids.web, 'vite dev');
   await killStackPid(pids.server, 'server');
 

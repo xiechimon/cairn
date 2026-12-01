@@ -475,10 +475,26 @@ function selfTestSteps(paths, { allowMultiVitest = true, readTest } = {}) {
     : files.map((file) => ['node', '--test', file]);
 }
 
+const BIOME_LINTABLE = /\.(?:[cm]?[jt]sx?|jsonc?|css)$/;
+const BIOME_FULL_SCAN_TRIGGER = /^(?:biome\.jsonc?|package\.json|pnpm-lock\.yaml)$/;
+const MAX_SCOPED_BIOME_FILES = 50;
+
+export function lintStepForPaths(paths, { exists = existsSync, cwd = process.cwd() } = {}) {
+  if (paths.some((path) => BIOME_FULL_SCAN_TRIGGER.test(path))) {
+    return [['pnpm', 'lint']];
+  }
+  const lintable = paths.filter((path) => BIOME_LINTABLE.test(path) && exists(resolve(cwd, path)));
+  if (lintable.length === 0) return [];
+  if (lintable.length <= MAX_SCOPED_BIOME_FILES) {
+    return [['pnpm', 'exec', 'biome', 'ci', ...lintable]];
+  }
+  return [['pnpm', 'lint']];
+}
+
 export function fastGatePlan(paths, lastFailedTests = [], options = {}) {
   const plan = [
     ...rerunFailedTestSteps(lastFailedTests, options),
-    ['pnpm', 'lint'],
+    ...lintStepForPaths(paths, options),
     ...ciSchedulingGateSteps(paths),
     ...selfTestSteps(paths, options),
     ...typecheckPackagesForPaths(paths).map((name) => ['pnpm', '--filter', name, 'typecheck']),
@@ -663,6 +679,7 @@ export async function runFastGate({
   writeError = (text) => process.stderr.write(text),
   checkTree = exactTreeError,
   listPaths = committedPaths,
+  exists = existsSync,
   lastFailedTests,
   cachePath = lastFailedCachePath(cwd),
   stageTimeoutMs = STAGE_TIMEOUT_MS,
@@ -683,6 +700,8 @@ export async function runFastGate({
     !explicitFailed && !authorized && cachedFailed.length > 1 ? [] : cachedFailed;
   const plan = fastGatePlan(listPaths(cwd), resolvedFailed, {
     allowMultiVitest: authorized,
+    cwd,
+    exists,
     readTest: (file) => readFileSync(resolve(cwd, file), 'utf8'),
     log,
   });

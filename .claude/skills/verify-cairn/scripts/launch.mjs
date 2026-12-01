@@ -33,7 +33,10 @@ const ROOT = CALLER.root;
 const WORKTREE = CALLER.worktree;
 const RUN_DIR = runDirOf(ROOT, process.env);
 const HOME_DIR = join(RUN_DIR, 'home');
+const DAEMON_HOME = join(RUN_DIR, 'daemon-home');
 const SKILLS_DIR = join(HOME_DIR, 'skills');
+const REAL_MAC_RUNNER =
+  process.argv.includes('--real-mac-runner') || process.env.VERIFY_REAL_MAC_RUNNER === '1';
 const rawIdleMs = Number(process.env.VERIFY_IDLE_TIMEOUT_MS ?? '300000');
 const IDLE_TIMEOUT_MS = Number.isFinite(rawIdleMs) && rawIdleMs >= 0 ? rawIdleMs : 300_000;
 const rawMaxAgeMs = Number(process.env.VERIFY_MAX_AGE_MS ?? '900000');
@@ -193,7 +196,9 @@ async function main() {
   );
   writeFileSync(join(RUN_DIR, 'web.pid'), `${web.child.pid}\n`);
 
-  const stopStack = () => Promise.all([server.stop(), web.stop()]);
+  let daemon = null;
+  let daemonInfo = null;
+  const stopStack = () => Promise.all([daemon?.stop(), server.stop(), web.stop()]);
   let earlyExit = null;
   void server.exited.then(() => {
     if (earlyExit === null) earlyExit = 'server';
@@ -225,6 +230,10 @@ async function main() {
     console.error(msg);
     console.error(`--- server.log 尾 ---\n${tailOf('server.log')}`);
     console.error(`--- web.log 尾 ---\n${tailOf('web.log')}`);
+    if (REAL_MAC_RUNNER) {
+      console.error(`--- daemon.log 尾 ---\n${tailOf('daemon.log')}`);
+      console.error(`--- daemon-home/daemon.log 尾 ---\n${tailOf('daemon-home/daemon.log')}`);
+    }
     await shutdown(1);
   };
 
@@ -247,6 +256,115 @@ async function main() {
   await waitReady(`http://127.0.0.1:${SERVER_PORT}/api/user/me`, 'server', 90_000);
   await waitReady(`http://127.0.0.1:${WEB_PORT}/app`, 'vite dev', 60_000);
 
+  if (REAL_MAC_RUNNER) {
+    const apiBase = `http://127.0.0.1:${SERVER_PORT}`;
+    const teamsRes = await fetch(`${apiBase}/api/teams`, { signal: AbortSignal.timeout(5000) });
+    if (!teamsRes.ok) await bail(`real-mac-runner: GET /api/teams failed (${teamsRes.status})`);
+    const teams = await teamsRes.json();
+    const teamId = teams?.[0]?.id;
+    if (!teamId) await bail('real-mac-runner: no team returned by /api/teams');
+    const keyRes = await fetch(`${apiBase}/api/teams/${teamId}/api-keys`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'VERIFY_REAL_MAC_RUNNER',
+        gitAccess: false,
+        mcpAccess: false,
+        machineAccess: true,
+        toolGrants: { read: [], write: [] },
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!keyRes.ok) await bail(`real-mac-runner: POST api-keys failed (${keyRes.status})`);
+    const keyBody = await keyRes.json();
+    const plaintext = keyBody?.plaintext;
+    if (!plaintext) await bail('real-mac-runner: api-key response missing plaintext');
+
+    mkdirSync(DAEMON_HOME, { recursive: true });
+    const machineName = `verify-mac-${stackId.slice(0, 8)}`;
+    const daemonLog = openSync(join(RUN_DIR, 'daemon.log'), 'a');
+    const daemonEnv = {
+      ...process.env,
+      CAIRN_HOME: DAEMON_HOME,
+      CAIRN_AGENT_IMPORT_HOME: HOME_DIR,
+      NO_PROXY: '*',
+      [STACK_ID_ENV]: stackId,
+    };
+    for (const key of ['http_proxy', 'https_proxy', 'all_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY']) {
+      delete daemonEnv[key];
+    }
+    daemon = spawnOwned(
+      'pnpm',
+      [
+        'exec',
+        'tsx',
+        'src/cli.ts',
+        'start',
+        '--foreground',
+        '--server',
+        apiBase,
+        '--api-key',
+        plaintext,
+        '--team',
+        teamId,
+        '--name',
+        machineName,
+      ],
+      {
+        name: 'verify-daemon',
+        cwd: join(ROOT, 'apps', 'daemon'),
+        env: daemonEnv,
+        stdio: ['ignore', daemonLog, daemonLog],
+      },
+    );
+    writeFileSync(join(RUN_DIR, 'daemon.pid'), `${daemon.child.pid}\n`);
+    void daemon.exited.then(() => {
+      if (earlyExit === null) earlyExit = 'daemon';
+    });
+
+    const enrollDeadline = Date.now() + 75_000;
+    let connected = null;
+    while (Date.now() < enrollDeadline) {
+      if (earlyExit !== null) await bail(`${earlyExit} exited before real-mac-runner connected`);
+      let enrolledId = null;
+      const machineJsonPath = join(DAEMON_HOME, 'machine.json');
+      if (existsSync(machineJsonPath)) {
+        try {
+          enrolledId = JSON.parse(readFileSync(machineJsonPath, 'utf8'))?.machineId ?? null;
+        } catch {}
+      }
+      try {
+        const res = await fetch(`${apiBase}/api/teams/${teamId}/chief/diagnostics`, {
+          signal: AbortSignal.timeout(2000),
+        });
+        if (res.ok) {
+          const diag = await res.json();
+          const machines = diag?.machines;
+          const hit = Array.isArray(machines)
+            ? machines.find(
+                (m) =>
+                  m.online === true &&
+                  m.hubConnected === true &&
+                  (enrolledId == null || m.id === enrolledId),
+              )
+            : null;
+          if (hit) {
+            connected = hit;
+            break;
+          }
+        }
+      } catch {}
+      await sleep(300);
+    }
+    if (!connected) await bail(`real-mac-runner ${machineName} did not reach online+hubConnected within 75s`);
+    daemonInfo = {
+      daemonHome: DAEMON_HOME,
+      daemonPid: daemon.child.pid,
+      machineId: connected.id,
+      machineName: connected.name,
+    };
+  }
+
   writeFileSync(
     join(RUN_DIR, 'ports.json'),
     JSON.stringify(
@@ -262,6 +380,7 @@ async function main() {
         supervisorPid: process.pid,
         serverPid: server.child.pid,
         webPid: web.child.pid,
+        ...(daemonInfo ?? {}),
         startedAt: new Date().toISOString(),
       },
       null,
@@ -315,6 +434,7 @@ async function main() {
   const ended = await Promise.race([
     server.exited.then(() => 'server'),
     web.exited.then(() => 'vite dev'),
+    ...(daemon ? [daemon.exited.then(() => 'daemon')] : []),
   ]);
   if (stopping) return;
   console.error(`${ended} exited; stopping the whole stack`);

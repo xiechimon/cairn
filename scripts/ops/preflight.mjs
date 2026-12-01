@@ -340,6 +340,8 @@ export function collectActivePreflightRuns({ repo, gh }) {
       '--cache',
       ACTIVE_RUNS_CACHE,
       `repos/${repo}/actions/workflows/ci.yml/runs?per_page=100`,
+      '--jq',
+      '{workflow_runs: [.workflow_runs[]? | {id, status, head_branch, head_sha, created_at}]}',
     ]);
   } catch (error) {
     return { ok: false, error };
@@ -415,6 +417,17 @@ export function watchVerdict(status, conclusion, watchStatus) {
   return watchStatus === 0 ? { verdict: 'unreadable' } : { verdict: 'unreadable', watchStatus };
 }
 
+const GH_JSON_MAX_BUFFER = 32 * 1024 * 1024;
+
+export function readGhJson(args, { execFile = execFileSync } = {}) {
+  return JSON.parse(
+    execFile('gh', args, {
+      encoding: 'utf8',
+      maxBuffer: GH_JSON_MAX_BUFFER,
+    }),
+  );
+}
+
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const parsed = parsePreflightArgs(process.argv.slice(2));
   if (!parsed.ok) {
@@ -472,7 +485,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     console.log(`[preflight] stamped ${sha}`);
     process.exit(0);
   }
-  const ghJson = (args) => JSON.parse(execFileSync('gh', args, { encoding: 'utf8' }));
+  const ghJson = (args) => readGhJson(args);
   let previousConclusion = lastEntry?.conclusion ?? null;
   let lastFailedRunId = lastEntry?.runId ?? null;
   const cachedFailedFiles = Array.isArray(lastEntry?.failedFiles) ? lastEntry.failedFiles : null;

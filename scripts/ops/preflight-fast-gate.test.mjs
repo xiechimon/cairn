@@ -11,6 +11,7 @@ import {
   extractFailedTestFiles,
   fastGatePlan,
   fastGateShellScript,
+  lintStepForPaths,
   parseFastGateArgs,
   parseGateWrapper,
   readLastFailedTests,
@@ -47,18 +48,34 @@ test('typecheck package selection follows package blast radius', () => {
   ]);
 });
 
-test('fast gate plan is secret scan, revert guard, cheap checks, static regression, biome, touched package typechecks, then changed tests', () => {
+test('fast gate plan is secret scan, revert guard, cheap checks, static regression, scoped biome, touched package typechecks, then changed tests', () => {
   assert.deepEqual(fastGatePlan(['apps/web/src/App.tsx', 'apps/server/src/index.ts']), [
     SECRET_STEP,
     REVERT_GUARD_STEP,
     CHEAP_STEP,
     ['node', 'scripts/regression-inversion-gate.mjs', '--mode', 'static'],
-    ['pnpm', 'lint'],
+    ['pnpm', 'exec', 'biome', 'ci', 'apps/web/src/App.tsx', 'apps/server/src/index.ts'],
     ['pnpm', '--filter', '@xiechimon/cairn', 'typecheck'],
     ['pnpm', '--filter', '@cairn/web', 'typecheck'],
     ['pnpm', '--filter', '@cairn/integration', 'typecheck'],
     ['pnpm', 'test:changed'],
   ]);
+});
+
+test('lintStepForPaths scopes biome ci locally and falls back cleanly on root config or wide diffs', () => {
+  assert.deepEqual(
+    lintStepForPaths(['docs/spec/a.md', '.github/workflows/ci.yml'], { exists: () => true }),
+    [],
+  );
+  assert.deepEqual(lintStepForPaths(['scripts/ops/preflight.mjs'], { exists: () => true }), [
+    ['pnpm', 'exec', 'biome', 'ci', 'scripts/ops/preflight.mjs'],
+  ]);
+  assert.deepEqual(
+    lintStepForPaths(['biome.json', 'scripts/ops/preflight.mjs'], { exists: () => true }),
+    [['pnpm', 'lint']],
+  );
+  const many = Array.from({ length: 51 }, (_, i) => `apps/web/src/file-${i}.ts`);
+  assert.deepEqual(lintStepForPaths(many, { exists: () => true }), [['pnpm', 'lint']]);
 });
 
 test('fast gate runs capacity and landing checks for CI scheduling changes', () => {
@@ -124,17 +141,19 @@ test('runFastGate keeps running after a typecheck fails and reports every failin
 test('every failing fast-gate stage is reported in one run and later stages still run', async () => {
   const calls = [];
   const lines = [];
+  const lintCmd = 'pnpm exec biome ci apps/web/src/App.tsx';
   const result = await runFastGate({
     cwd: '/wt',
     wrapper: '',
     checkTree: () => null,
     listPaths: () => ['apps/web/src/App.tsx'],
+    exists: () => true,
     cachePath: null,
     spawn: (command, args) => {
       const display = [command, ...args].join(' ');
       calls.push(display);
       return {
-        status: display === 'pnpm lint' || display === 'pnpm --filter @cairn/web typecheck' ? 1 : 0,
+        status: display === lintCmd || display === 'pnpm --filter @cairn/web typecheck' ? 1 : 0,
       };
     },
     log: (line) => lines.push(line),
@@ -142,10 +161,10 @@ test('every failing fast-gate stage is reported in one run and later stages stil
   const output = lines.join('\n');
   assert.equal(result.ok, false);
   assert.equal(result.status, 1);
-  assert.ok(calls.includes('pnpm lint'));
+  assert.ok(calls.includes(lintCmd));
   assert.ok(calls.includes('pnpm --filter @cairn/web typecheck'));
   assert.ok(calls.includes('pnpm test:changed'), 'the stage after the second failure still ran');
-  assert.match(output, /pnpm lint/);
+  assert.match(output, /pnpm exec biome ci apps\/web\/src\/App\.tsx/);
   assert.match(output, /pnpm --filter @cairn\/web typecheck/);
   assert.equal((output.match(/^\[preflight-fast-gate\] {5}rerun: /gm) ?? []).length, 2);
 });
@@ -153,17 +172,18 @@ test('every failing fast-gate stage is reported in one run and later stages stil
 test('a stage that cannot run is reported separately from a failure and later stages still run', async () => {
   const calls = [];
   const lines = [];
+  const lintCmd = 'pnpm exec biome ci apps/web/src/App.tsx';
   const result = await runFastGate({
     cwd: '/wt',
     wrapper: '',
     checkTree: () => null,
     listPaths: () => ['apps/web/src/App.tsx'],
+    exists: () => true,
     cachePath: null,
     spawn: (command, args) => {
       const display = [command, ...args].join(' ');
       calls.push(display);
-      if (display === 'pnpm lint')
-        return { status: null, signal: 'SIGTERM', error: 'stage timed out' };
+      if (display === lintCmd) return { status: null, signal: 'SIGTERM', error: 'stage timed out' };
       return { status: 0 };
     },
     log: (line) => lines.push(line),
@@ -171,7 +191,10 @@ test('a stage that cannot run is reported separately from a failure and later st
   const output = lines.join('\n');
   assert.equal(result.ok, false);
   assert.equal(result.status, 2);
-  assert.match(output, /COULD NOT RUN \(stage timed out\) pnpm lint/);
+  assert.match(
+    output,
+    /COULD NOT RUN \(stage timed out\) pnpm exec biome ci apps\/web\/src\/App\.tsx/,
+  );
   assert.ok(calls.includes('pnpm test:changed'));
 });
 
@@ -305,7 +328,7 @@ test('fastGatePlan puts previously failed vitest files first and runFastGate cle
     CHEAP_STEP,
     ['node', 'scripts/regression-inversion-gate.mjs', '--mode', 'static'],
     ['pnpm', 'exec', 'vitest', 'run', 'apps/web/test/remote-host.test.ts'],
-    ['pnpm', 'lint'],
+    ['pnpm', 'exec', 'biome', 'ci', 'apps/web/src/App.tsx'],
     ['pnpm', '--filter', '@cairn/web', 'typecheck'],
     ['pnpm', 'test:changed'],
   ]);

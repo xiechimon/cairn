@@ -298,7 +298,7 @@ console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workfl
     const pnpmStub = join(bin, 'pnpm');
     writeFileSync(
       pnpmStub,
-      '#!/bin/sh\nif [ "$STUB_COMMIT_DURING $1" = "gate lint" ]; then git commit -q --allow-empty -m "during gate"; fi\n',
+      '#!/bin/sh\nif [ "$STUB_COMMIT_DURING $1" = "gate test:changed" ]; then git commit -q --allow-empty -m "during gate"; fi\n',
     );
     chmodSync(pnpmStub, 0o755);
     const gitleaksStub = join(bin, 'gitleaks');

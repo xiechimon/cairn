@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { collectActivePreflightRuns, readGhJson } from './preflight.mjs';
 import {
   classifyExtraPreflightRound,
   extractPreflightReason,
@@ -90,4 +91,40 @@ test('subjectsMatch and extractPreflightReason handle flattened Preflight-Reason
   assert.equal(subjectsMatch('fix(b): two', title), false);
   assert.equal(extractPreflightReason(title), 'batch review');
   assert.equal(extractPreflightReason('fix(a): plain title'), null);
+});
+
+test('readGhJson allocates at least 16MB maxBuffer and collectActivePreflightRuns projects runs with --jq', () => {
+  const execCalls = [];
+  const parsed = readGhJson(['api', 'repos/x/y/actions/runs'], {
+    execFile: (cmd, args, opts) => {
+      execCalls.push({ cmd, args, opts });
+      return '{"workflow_runs":[]}';
+    },
+  });
+  assert.deepEqual(parsed, { workflow_runs: [] });
+  assert.equal(execCalls[0].cmd, 'gh');
+  assert.ok((execCalls[0].opts.maxBuffer ?? 0) >= 16 * 1024 * 1024);
+
+  const ghCalls = [];
+  const active = collectActivePreflightRuns({
+    repo: 'x/y',
+    statuses: ['queued'],
+    gh: (args) => {
+      ghCalls.push(args);
+      return {
+        workflow_runs: [
+          {
+            id: 1,
+            status: 'queued',
+            head_branch: 'preflight/m-1/a',
+            head_sha: 'abc',
+            created_at: '2026-12-01T00:00:00Z',
+          },
+        ],
+      };
+    },
+  });
+  assert.equal(active.ok, true);
+  assert.equal(active.runs.length, 1);
+  assert.ok(ghCalls[0].includes('--jq'), 'collectActivePreflightRuns trims API payloads with --jq');
 });

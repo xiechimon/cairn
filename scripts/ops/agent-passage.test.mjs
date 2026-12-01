@@ -1142,3 +1142,36 @@ test('prod remote failures and non-JSON output are redacted before they surface'
     return true;
   });
 });
+
+test('parseArgs and launchEnvForOptions handle --real-mac-runner only on local isolated stacks', async () => {
+  const local = parseArgs(['health', '--target', 'local', '--real-mac-runner']);
+  assert.equal(local.realMacRunner, true);
+  assert.equal(local.ownStack, false);
+  assert.throws(
+    () => parseArgs(['health', '--target', 'prod', '--real-mac-runner']),
+    /--real-mac-runner requires --target local/,
+  );
+  assert.throws(() => parseArgs(['health', '--real-mac-runner=true']), /does not take a value/);
+
+  const { launchEnvForOptions } = await import('./agent-passage.mjs');
+  const childEnv = launchEnvForOptions(local, { HOME: '/tmp/h' });
+  assert.equal(childEnv.VERIFY_REAL_MAC_RUNNER, '1');
+  assert.equal(
+    launchEnvForOptions(parseArgs(['health']), { HOME: '/tmp/h' }).VERIFY_REAL_MAC_RUNNER,
+    undefined,
+  );
+
+  const missingRunner = evaluateHealth({
+    target: 'local',
+    userMe: { status: 200, data: { displayName: 'Owner' } },
+    teams: { status: 200, data: [{ id: 'team-1' }] },
+    diagnostics: {
+      status: 200,
+      data: { coordinator: { coreToolsPresent: true, offeredToolCount: 10 }, machines: [] },
+    },
+    machines: [],
+    realMacRunner: true,
+  });
+  assert.equal(missingRunner.ok, false);
+  assert.equal(missingRunner.checks.find((c) => c.id === 'real-mac-runner-online')?.ok, false);
+});
