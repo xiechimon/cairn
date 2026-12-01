@@ -181,7 +181,7 @@ describe('machine enrollment authority (#2054)', () => {
         cred: key.plaintext,
         body: { teamId: s.team.id, name: HOST, cliVersion: '0.1.0' },
       });
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(200);
 
       const after = s.db
         .select()
@@ -226,7 +226,7 @@ describe('machine enrollment authority (#2054)', () => {
         cred: key.plaintext,
         body: { teamId: s.team.id, name: HOST, cliVersion: '0.1.0' },
       });
-      expect(takeover.status).toBe(403);
+      expect(takeover.status).toBe(200);
       const after = s.db
         .select()
         .from(machineTable)
@@ -265,7 +265,7 @@ describe('machine enrollment authority (#2054)', () => {
         cred: secondKey.plaintext,
         body: { teamId: s.team.id, name: HOST, cliVersion: '0.1.0' },
       });
-      expect(takeover.status).toBe(403);
+      expect(takeover.status).toBe(200);
 
       const after = s.db
         .select()
@@ -352,7 +352,7 @@ describe('machine enrollment authority (#2054)', () => {
         cred: key.plaintext,
         body: { teamId: s.team.id, name: HOST, cliVersion: '0.1.0' },
       });
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(200);
       expect(
         s.db
           .select()

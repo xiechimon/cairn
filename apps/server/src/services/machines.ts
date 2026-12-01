@@ -490,9 +490,7 @@ export function enrollMachine(
   },
 ): { machineId: string; token: string; teamId: string; serverUrl: string } {
   const { db } = deps;
-  if (input.name === hostname()) {
-    throw new HttpError(403, LOCAL_MACHINE_NEEDS_OWNER_REFUSAL);
-  }
+  const name = input.name === hostname() ? `${input.name} runner` : input.name;
   const token = newMachineToken();
   const capabilities = parseCapabilitiesField(input.capabilities);
   const hostKey = input.hostKey ?? null;
@@ -534,7 +532,7 @@ export function enrollMachine(
         .set({
           tokenHash: token.hash,
           devicePublicKey: null,
-          name: input.name,
+          name,
           apiKeyId: input.keyId,
           retiredAt: null,
           ...(upgradedHostKey !== undefined ? { hostKey: upgradedHostKey } : {}),
@@ -588,7 +586,7 @@ export function enrollMachine(
       .values({
         id: machineId,
         teamId: input.teamId,
-        name: input.name,
+        name,
         online: false,
         tokenHash: token.hash,
         apiKeyId: input.keyId,

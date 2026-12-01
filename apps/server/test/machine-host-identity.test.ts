@@ -317,7 +317,7 @@ describe('adoption guards', () => {
     }
   });
 
-  test('the api-key path refuses the server hostname outright: the name is not a credential', async () => {
+  test('the api-key path enrolls a Runner named like the server host under a distinct name', async () => {
     const w = await world();
     try {
       const res = await call(w.s.app, 'POST', '/api/machine/enroll', {
@@ -328,9 +328,9 @@ describe('adoption guards', () => {
           hostKey: HOST_KEY_A,
         }),
       });
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(200);
       expect(machineRow(w.s, w.a.machineId)?.kind).toBe('remote');
-      expect(machineRow(w.s, w.a.machineId)?.name).toBe('host-a');
+      expect(machineRow(w.s, w.a.machineId)?.name).toBe(`${hostname()} runner`);
     } finally {
       w.s.dispose();
     }
