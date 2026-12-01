@@ -99,30 +99,26 @@ test('a task waiting for review has no chip above the composer; finishing lives 
   await expect(page.getByRole('dialog', { name: '完成任务' })).toHaveCount(0);
 });
 
-test('a plan waiting for approval shows no plan card or plan update in the conversation', async ({
+test('a legacy confirm thread shows no plan card, no plan button, and no action chip', async ({
   page,
 }) => {
   await page.goto(`${HOME}&thread=home-c-confirm`);
-  await expect(page.getByTestId('side-chat-action')).toHaveAttribute('data-action', 'approve');
+  await expect(page.getByTestId('side-chat-action')).toHaveCount(0);
   await expect(page.getByTestId('transcript-col')).not.toContainText('方案');
   await expect(page.getByRole('button', { name: '打开方案' })).toHaveCount(0);
-  await page.getByTestId('side-chat-action').getByRole('button', { name: '查看计划' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByTestId('artifact-panel')).toBeVisible();
+  await expect(page.getByRole('button', { name: '查看计划' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '批准计划' })).toHaveCount(0);
 });
 
-test('a plan waiting for approval shows its chips like the suggested replies, 24px above the composer', async ({
+test('a retry action chip sits like the suggested replies, 24px above the composer', async ({
   page,
 }) => {
-  await page.goto(`${HOME}&thread=home-c-confirm`);
+  await page.goto(`${HOME}&thread=home-c-failed`);
   const note = page.getByTestId('side-chat-action');
-  await expect(note).toHaveAttribute('data-action', 'approve');
-  await expect(note.getByRole('button')).toHaveText(['批准计划', '查看计划']);
-  await expect(note).not.toContainText('计划已就绪');
+  await expect(note).toHaveAttribute('data-action', 'retry');
+  await expect(note.getByRole('button').first()).toHaveText('立即重试');
   const face = await note.evaluate((el) => {
-    const [first, second] = [...el.querySelectorAll('button')].map((node) =>
-      node.getBoundingClientRect(),
-    );
+    const first = el.querySelector('button')?.getBoundingClientRect();
     const card = document
       .querySelector('.side-panel [data-testid="composer-card"]')!
       .getBoundingClientRect();
@@ -132,7 +128,6 @@ test('a plan waiting for approval shows its chips like the suggested replies, 24
       fill: getComputedStyle(el).backgroundColor,
       buttonFill: getComputedStyle(button).backgroundColor,
       height: first?.height,
-      between: Math.round((second?.left ?? 0) - (first?.right ?? 0)),
       leftOfComposer: Math.round((first?.left ?? 0) - card.left),
       aboveComposer: Math.round(card.top - (first?.bottom ?? 0)),
     };
@@ -142,7 +137,6 @@ test('a plan waiting for approval shows its chips like the suggested replies, 24
     fill: 'rgba(0, 0, 0, 0)',
     buttonFill: 'rgba(0, 0, 0, 0)',
     height: 28,
-    between: 12,
     leftOfComposer: 0,
     aboveComposer: 24,
   });

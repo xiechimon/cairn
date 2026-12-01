@@ -133,7 +133,11 @@ test('a drawer row status is the newest waiting reason, else how many are workin
     ],
   };
   const statuses = projectStatuses(view);
-  expect(statuses.get('cairn')).toEqual({ kind: 'waiting', word: '待回答', what: { key: '计划写好了' } });
+  expect(statuses.get('cairn')).toEqual({
+    kind: 'waiting',
+    word: '待回答',
+    what: { key: '在问你一个问题。' },
+  });
   expect(statuses.get('probe')).toEqual({
     kind: 'waiting',
     word: '待回答',

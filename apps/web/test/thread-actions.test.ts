@@ -7,7 +7,6 @@ const todo = (patch: Partial<TodoRecord>): TodoRecord => ({ phase: 'todo', ...pa
 describe('the side chat action card', () => {
   it('offers the next step for each phase that waits on a person', () => {
     expect(threadActionOf(todo({ phase: 'todo' }), false)).toBe('start');
-    expect(threadActionOf(todo({ phase: 'confirm' }), false)).toBe('approve');
     expect(threadActionOf(todo({ phase: 'failed' }), false)).toBe('retry');
     expect(
       threadActionOf(
@@ -38,8 +37,9 @@ describe('the side chat action card', () => {
     expect(threadActionOf(todo({ phase: 'done' }), true)).toBeNull();
   });
 
-  it('leaves a question from the thread to the composer', () => {
+  it('leaves a question or legacy confirm phase from the thread to the composer', () => {
     expect(threadActionOf(todo({ phase: 'needs_input' }), false)).toBeNull();
+    expect(threadActionOf(todo({ phase: 'confirm' }), false)).toBeNull();
   });
 
   it('asks to unarchive before anything else', () => {

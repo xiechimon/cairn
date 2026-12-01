@@ -907,19 +907,19 @@ function ReadyThread({
   const { t } = useI18n();
   const openFile = useContext(OpenFileContext);
   const updates = threadUpdates(todo, chat.transcript);
-  const openPlan =
-    openFile !== undefined && (chat.planDoc !== undefined || updates !== null)
+  const openUpdates =
+    openFile !== undefined && updates !== null
       ? () => {
-          const key = inlineArtifactKey(`plan-${todo.id}`);
+          const key = inlineArtifactKey(`updates-${todo.id}`);
           registerInlineArtifact(key, {
             title: todo.title,
-            label: t('计划'),
+            label: t('详情'),
             stage: null,
-            markdown: chat.planMarkdown ?? '',
+            markdown: '',
             updates,
             readOnly: true,
           });
-          openFile({ name: `${t('计划')} · ${todo.title}`, key });
+          openFile({ name: `${t('详情')} · ${todo.title}`, key });
         }
       : undefined;
   const { live, teamId } = useLiveData();
@@ -941,7 +941,7 @@ function ReadyThread({
     todo,
     chat,
     onGone: onClose,
-    onViewPlan: openPlan,
+    onViewUpdates: openUpdates,
     onViewChanges: openChanges,
     engine: engine === undefined ? undefined : { onViewRaw: () => onView('raw') },
   });

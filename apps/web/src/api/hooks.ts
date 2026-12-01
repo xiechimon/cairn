@@ -78,7 +78,6 @@ import type {
   PatchScheduleBody,
   PatchUserBody,
   PhoneRow,
-  PlanResponse as PlanRow,
   ProbeProviderModelsRequest,
   ProbeProviderModelsResult,
   ProjectFilesResponse,
@@ -394,13 +393,6 @@ export async function keepNewestMessagesPage(
       : { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) },
   );
 }
-
-export const usePlans = (buildId: string | null | undefined, enabled: boolean) =>
-  useQuery({
-    queryKey: ['plans', buildId],
-    queryFn: ({ signal }) => api.get<PlanRow[]>(`/api/builds/${buildId}/plans`, signal),
-    enabled: enabled && buildId != null,
-  });
 
 export const useBuildChanges = (buildId: string | null | undefined, enabled: boolean) =>
   useQuery({

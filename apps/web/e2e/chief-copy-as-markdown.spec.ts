@@ -112,40 +112,29 @@ test('markdown file artifact labels preview copy as Copy as Markdown and copies 
   await expect(copy).toHaveAccessibleName('复制');
 });
 
-test('task plan dialog copies exact raw Markdown from dialog head beside close', async ({
+test('legacy confirm task never requests /plans or shows legacy plan-approval controls', async ({
   page,
 }) => {
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  const planSource = [
-    '# Rollout Plan',
-    '',
-    '## Changes',
-    '- Update [guide](https://example.com/guide)',
-    '- Run `pnpm typecheck` before landing',
-    '',
-    '```bash',
-    'pnpm --filter @cairn/web test',
-    '```',
-  ].join('\n');
+  let plansRequested = false;
   const todo = {
     ...TASK,
-    id: 'todo-plan-copy',
+    id: 'todo-legacy-confirm',
     seqNum: 41,
-    title: 'Implement Markdown copy',
+    title: 'Legacy confirm task',
     phase: 'confirm',
-    hasPlan: true,
-    latestBuildId: 'build-plan-copy',
+    hasPlan: false,
+    latestBuildId: 'build-legacy-confirm',
   };
   await mockLive(page, { threads: [THREAD], messages: [], todos: [todo] }, (path, _route, json) => {
-    if (path === '/api/todos/todo-plan-copy') return json(todo);
-    if (path === '/api/builds/build-plan-copy') {
+    if (path === '/api/todos/todo-legacy-confirm') return json(todo);
+    if (path === '/api/builds/build-legacy-confirm') {
       return json({
-        id: 'build-plan-copy',
+        id: 'build-legacy-confirm',
         todoId: todo.id,
-        withPlan: true,
+        withPlan: false,
         prevPhase: 'todo',
         triggerSource: 'user',
-        planDocId: 'plan-copy-1',
+        planDocId: null,
         errorMessage: null,
         prUrl: null,
         prNumber: null,
@@ -154,46 +143,19 @@ test('task plan dialog copies exact raw Markdown from dialog head beside close',
         createdAt: 1,
       });
     }
-    if (path === '/api/builds/build-plan-copy/steps') return json([]);
-    if (path === '/api/builds/build-plan-copy/changes') return json({ files: [], reported: true });
-    if (path === '/api/builds/build-plan-copy/usage') return json([]);
-    if (path === '/api/builds/build-plan-copy/plans') {
-      return json([
-        {
-          id: 'plan-copy-1',
-          buildId: 'build-plan-copy',
-          version: 1,
-          content: planSource,
-          stepId: 'step-plan-1',
-          createdAt: 1,
-        },
-      ]);
+    if (path === '/api/builds/build-legacy-confirm/steps') return json([]);
+    if (path === '/api/builds/build-legacy-confirm/changes') return json({ files: [], reported: true });
+    if (path === '/api/builds/build-legacy-confirm/usage') return json([]);
+    if (path === '/api/builds/build-legacy-confirm/plans') {
+      plansRequested = true;
+      return json([]);
     }
     return undefined;
   });
 
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.goto('/app?pane=tasks&thread=todo-plan-copy');
-  await page.getByRole('button', { name: '查看计划' }).click();
-
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  const panel = page.getByTestId('artifact-panel');
-  await expect(panel.getByTestId('research-report-meta')).toHaveText('计划');
-  await expect(panel.getByTestId('research-report-doc')).toContainText('Rollout Plan');
-  const copy = panel.getByTestId('artifact-copy');
-  await expect(copy).toBeVisible();
-  await expect(copy).toHaveText('');
-  await expect(copy).toHaveAccessibleName('复制为 Markdown');
-
-  await copy.hover();
-  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText('复制为 Markdown');
-  await saveShot(page, 'plan-dialog-light.png');
-
-  await copy.click();
-  await expect(copy).toHaveAttribute('data-copied', '');
-  await expect(copy).toHaveAccessibleName('已复制');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(planSource);
-
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await saveShot(page, 'plan-dialog-dark.png');
+  await page.goto('/app?pane=tasks&thread=todo-legacy-confirm');
+  await expect(page.getByTestId('side-chat-panel')).toBeVisible();
+  await expect(page.getByRole('button', { name: '批准计划' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '查看计划' })).toHaveCount(0);
+  expect(plansRequested).toBe(false);
 });

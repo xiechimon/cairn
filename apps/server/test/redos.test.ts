@@ -6,7 +6,6 @@ import { slugifyRepoName } from '../src/services/git.js';
 import { hasCheckPointerText } from '../src/services/memory-corrections.js';
 import { canonicalModelId } from '../src/services/merge-gate/model-identity.js';
 import { pickedProjectIdOf } from '../src/services/picked-project.js';
-import { planHasOpenDecisions } from '../src/services/plan-decisions.js';
 
 const BOUND_MS = 1_500;
 const N = 160_000;
@@ -21,7 +20,6 @@ const hostile: [string, () => unknown][] = [
   ['repository slug dots', () => slugifyRepoName(`a${'.'.repeat(N)}x`)],
   ['model tag', () => canonicalModelId(`${'['.repeat(N)}x`)],
   ['picked project', () => pickedProjectIdOf(`${PICKED_PROJECT_OPEN}${'（id: '.repeat(N / 4)}`)],
-  ['plan heading', () => planHasOpenDecisions(`## a${' '.repeat(N)}x`)],
   ['check pointer', () => hasCheckPointerText('(todo:'.repeat(15_000))],
   ['empty check pointers', () => hasCheckPointerText('(todo:)'.repeat(15_000))],
 ];

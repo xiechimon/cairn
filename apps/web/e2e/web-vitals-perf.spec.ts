@@ -350,10 +350,10 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
       `[C35] budget=${inpBudget.toFixed(1)}ms (machine ${(opsPerMs / REFERENCE_OPS_PER_MS).toFixed(2)}x)`,
     );
 
-    const confirmTodo = {
+    const retryTodo = {
       ...TASK,
       id: 'todo-1',
-      phase: 'confirm',
+      phase: 'failed',
       latestBuildId: 'build-1',
       section: 'needs_input',
     };
@@ -396,9 +396,9 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
       {
         threads: [THREAD],
         messages: [{ id: 'm1', role: 'user', content: 'hi', createdAt: 10 }],
-        todos: [confirmTodo, runningTodo],
+        todos: [retryTodo, runningTodo],
         tasks: [
-          taskEntry({ id: 'todo-1', phase: 'confirm', latestBuildId: 'build-1', section: 'needs_input' }),
+          taskEntry({ id: 'todo-1', phase: 'failed', latestBuildId: 'build-1', section: 'needs_input' }),
           taskEntry({ id: 'todo-run', seqNum: 10, phase: 'building', latestBuildId: 'build-run', section: 'working' }),
         ],
       },
@@ -428,13 +428,15 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
             latencyMs: 120,
           });
         }
-        if (path === '/api/todos/todo-1') return json(confirmTodo);
+        if (path === '/api/todos/todo-1') return json(retryTodo);
         if (path === '/api/builds/build-1') {
-          return json({ id: 'build-1', todoId: 'todo-1', status: 'waiting_confirm', errorMessage: null });
+          return json({ id: 'build-1', todoId: 'todo-1', status: 'failed', errorMessage: 'boom' });
         }
         if (path === '/api/builds/build-1/steps') {
-          if (route.request().method() === 'POST') return json({ delegated: true });
-          return json([{ id: 'step-1', buildId: 'build-1', kind: 'plan', status: 'done', machineId: 'm-ready' }]);
+          return json([{ id: 'step-1', buildId: 'build-1', kind: 'build', status: 'failed', machineId: 'm-ready' }]);
+        }
+        if (path === '/api/builds/build-1/retry-now' && route.request().method() === 'POST') {
+          return json({ delegated: true, mode: 'restarted' });
         }
         if (path === '/api/todos/todo-run') return json(runningTodo);
         if (path === '/api/builds/build-run') {
@@ -524,9 +526,9 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
     const sidePanel = page.getByTestId('side-chat-panel');
     await expect(sidePanel.getByTestId('side-chat-action')).toBeVisible();
     await resetInpCounter(page);
-    await sidePanel.getByTestId('side-chat-action').getByRole('button', { name: '批准计划' }).click();
+    await sidePanel.getByTestId('side-chat-action').getByRole('button', { name: '立即重试' }).click();
     await expect(
-      sidePanel.getByTestId('side-chat-action').getByRole('button', { name: '批准计划' }),
+      sidePanel.getByTestId('side-chat-action').getByRole('button', { name: '立即重试' }),
       'C35: thread action pending state must paint within 200ms',
     ).toBeDisabled({ timeout: 200 });
     const threadInput = sidePanel.locator('[data-testid="composer-card"] [data-compose-target]');

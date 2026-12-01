@@ -56,7 +56,7 @@ test('rows are one quiet line; a row waiting on the owner adds what waits, and e
   await expect(question).toHaveAccessibleDescription(/在对话里回答/);
   await expect(
     panel(page).locator('[data-slot="task-row"]').filter({ hasText: 'Connect a Claude' }),
-  ).toHaveAccessibleDescription(/到任务里批准计划/);
+  ).toHaveAccessibleDescription(/到任务里回答/);
   await expect(
     panel(page).locator('[data-slot="task-row"]').filter({ hasText: 'Fold finished turns' }),
   ).toHaveAccessibleDescription(/待回答 · 在问你一个问题 →/);

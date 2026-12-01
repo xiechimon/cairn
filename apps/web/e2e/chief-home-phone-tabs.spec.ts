@@ -103,7 +103,7 @@ test.describe('at phone width', () => {
     const aside = page.locator('aside.board-sidebar');
     const row = (name: string) =>
       aside.locator('[data-slot="sidebar-project-row"]').filter({ hasText: name });
-    await expect(row('cairn')).toHaveAttribute('aria-description', '待回答 · 计划写好了');
+    await expect(row('cairn')).toHaveAttribute('aria-description', '待回答 · 在问你一个问题。');
     await expect(row('cairn')).toHaveText('cairn');
     await expect(row('Credential relay')).toHaveAttribute('aria-description', '2 件进行中');
     await expect(row('Credential relay')).toHaveText('Credential relay');

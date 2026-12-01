@@ -146,11 +146,11 @@ describe('a needs-you row says what is waiting and where to act', () => {
     expect(copy.what.key).toBe(threadCopy(legacy).reason);
   });
 
-  test('a plan waiting for approval says so and where to approve it', () => {
+  test('legacy confirm phase maps cleanly to question waiting copy without plan approval prompts', () => {
     expect(taskRowCopy(entry(1, 'confirm', 'needs_input'))).toMatchObject({
       word: '待回答',
-      what: { key: '计划写好了' },
-      where: '到任务里批准计划',
+      what: { key: '在问你一个问题。' },
+      where: '到任务里回答',
     });
   });
 

@@ -61,14 +61,9 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     };
   }
   switch (todo.phase) {
+    case 'confirm':
     case 'needs_input':
       return { state: STATUS_WORDS.needsYou, reason: '在问你一个问题', primary: '回答' };
-    case 'confirm':
-      return {
-        state: STATUS_WORDS.needsYou,
-        reason: '计划已就绪，批准后开工',
-        primary: '看计划',
-      };
     case 'failed':
       return { state: STATUS_WORDS.failed, reason: '失败了，打开它重试' };
     case 'queued':
@@ -76,7 +71,6 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
         ? { state: STATUS_WORDS.waiting, reason: '等前置任务完成' }
         : { state: STATUS_WORDS.running, reason: '准备开工' };
     case 'planning':
-      return { state: STATUS_WORDS.running, reason: '正在写计划' };
     case 'building':
       return { state: STATUS_WORDS.running, reason: '正在动手' };
     case 'done':

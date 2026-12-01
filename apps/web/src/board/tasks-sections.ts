@@ -96,9 +96,7 @@ export function taskRowCopy(
   const retryPhrase = todoRetryPhrase(todo);
   switch (section) {
     case 'needs_input': {
-      if (todo.phase === 'confirm')
-        return { ...base, word: '待回答', what: { key: '计划写好了' }, where: '到任务里批准计划' };
-      if (todo.phase === 'needs_input')
+      if (todo.phase === 'confirm' || todo.phase === 'needs_input')
         return {
           ...base,
           word: '待回答',

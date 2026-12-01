@@ -253,22 +253,19 @@ describe('existing faces unchanged (failure mode 4; #857 settle-handoff rewrote 
     qc.clear();
   });
 
-  it('message event (assistant text row): messages/plans invalidated and refetched', () => {
+  it('message event (assistant text row): messages invalidated without legacy plans invalidation', () => {
     const qc = freshClient();
     const messages = ['messages', CONV, 'pages'];
     const plans = ['plans', CONV];
-    const otherPlans = ['plans', 'build-other'];
-    for (const key of [messages, plans, otherPlans]) qc.setQueryData(key, []);
+    for (const key of [messages, plans]) qc.setQueryData(key, []);
     const es = startStream(qc);
     es.push({
       type: 'message',
       message: { id: 'm1', role: 'assistant', content: '终稿', createdAt: 1 },
     });
 
-
     expect(qc.getQueryState(messages)?.isInvalidated).toBe(true);
-    expect(qc.getQueryState(plans)?.isInvalidated).toBe(true);
-    expect(qc.getQueryState(otherPlans)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(plans)?.isInvalidated).toBe(false);
   });
 
   it('a Coordinator message refreshes the Tasks read, where its questions are listed', () => {

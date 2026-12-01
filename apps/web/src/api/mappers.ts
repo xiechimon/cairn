@@ -60,7 +60,6 @@ import {
   missingSetupCommand,
   orchestratedTodoIdOf,
   PLACEHOLDER_TITLE_FALLBACK,
-  PLAN_SECTIONS,
   parseAgentTodoText,
   quickRepliesContentSchema,
   REQUEST_SECRET_TOOL,
@@ -123,7 +122,6 @@ import type {
   DiffLine,
   ScheduleRecord as DisplaySchedule,
   TodoRecord as DisplayTodo,
-  DocBlock,
   MachineRow,
   McpRow,
   ModelOption,
@@ -571,52 +569,6 @@ export function pillOf(call: ToolCallRecord): string {
           ? args.command
           : '';
   return primary === '' ? call.name : `${call.name} ${primary}`;
-}
-
-function planSectionHead(line: string): { label: string; rest: string } | null {
-  const m = /^([A-Za-z][A-Za-z ]{0,24}?)\s*:\s*(\S.*|)$/.exec(line);
-  if (m == null) return null;
-  const label = m[1]?.trim() ?? '';
-  if (!PLAN_SECTIONS.some((s) => s.toLowerCase() === label.toLowerCase())) return null;
-  return { label, rest: m[2] ?? '' };
-}
-
-export function mapPlanDoc(content: string): DocBlock[] {
-  const blocks: DocBlock[] = [];
-  let para: string[] = [];
-  const flushPara = () => {
-    if (para.length > 0) {
-      blocks.push({ kind: 'para', segments: inlineSegments(para.join(' ')) });
-      para = [];
-    }
-  };
-  for (const raw of content.split('\n')) {
-    const line = raw.trimEnd();
-    if (line.trim() === '') {
-      flushPara();
-      continue;
-    }
-    if (line.startsWith('#')) {
-      flushPara();
-      blocks.push({ kind: 'head', segments: inlineSegments(line.replace(/^#+\s*/, '')) });
-      continue;
-    }
-    const section = planSectionHead(line.trim());
-    if (section != null) {
-      flushPara();
-      blocks.push({ kind: 'head', segments: inlineSegments(section.label) });
-      if (section.rest.trim() !== '') para.push(section.rest.trim());
-      continue;
-    }
-    if (/^[-*•]\s+/.test(line)) {
-      flushPara();
-      blocks.push({ kind: 'bullet', segments: inlineSegments(line.replace(/^[-*•]\s+/, '')) });
-      continue;
-    }
-    para.push(line.trim());
-  }
-  flushPara();
-  return blocks;
 }
 
 export function mapDiffFiles(files: DocumentDiffFile[]): DiffFile[] {

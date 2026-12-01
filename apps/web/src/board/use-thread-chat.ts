@@ -22,7 +22,6 @@ import {
   useChiefThreads,
   useConversationMessages,
   useMachines,
-  usePlans,
   useSession,
   useSteps,
   useTodo,
@@ -31,7 +30,6 @@ import { refreshQueries } from '../api/invalidate.js';
 import { liveThinkingStore } from '../api/live-thinking.js';
 import {
   mapOrchestrationFeedback,
-  mapPlanDoc,
   mapTranscript,
   toDisplayTodo,
 } from '../api/mappers.js';
@@ -49,9 +47,8 @@ import type { NamedMachine } from '../components/machine-label.js';
 import type { QueuedCapsule } from '../components/queued-capsules.js';
 import { toastError } from '../components/ui/toaster.js';
 import { blockDemoWrite, DEMO_MODE } from '../demo/demo-gate.js';
-import { docBlocksToMarkdown } from '../detail/docpane.js';
 import { isTranscriptSettled } from '../detail/scroll-anchor.js';
-import type { DocBlock, TodoRecord, TranscriptItem } from '../fixtures/records.js';
+import type { TodoRecord, TranscriptItem } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { describeError } from '../lib/error-copy.js';
@@ -86,8 +83,6 @@ export interface ThreadChat {
   buildLegDone: boolean;
   transcriptSettled: boolean;
   infoOutput: boolean;
-  planDoc: DocBlock[] | undefined;
-  planMarkdown: string | null;
   changes: ThreadChanges;
   undoSubmitting?: boolean;
   undoChanges?: () => void;
@@ -156,7 +151,6 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
   const changesQ = useBuildChanges(buildId, live);
   const stepsQ = useSteps(buildId, live);
   const { query: messagesQ, messages, newest } = useConversationMessages(buildId, live);
-  const plansQ = usePlans(buildId, live);
   const machinesQ = useMachines(teamId, live);
   const routingQ = useRoutingSettings(teamId, live);
 
@@ -270,8 +264,6 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
   const fixture = resolveScenario(searchParams);
   const fixtureDetail = fixture.details?.[todoId] ?? fixture.detail;
   const fixtureTranscript = fixtureDetail?.transcript;
-  const plans = plansQ.data ?? [];
-  const latestPlan = plans.length > 0 ? plans[plans.length - 1] : undefined;
 
   const optimisticUsers = useMemo(
     () => (live ? unlandedTaskBubbles(outbox, todoId, settledIds, knownClientIds) : []),
@@ -305,7 +297,6 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
     messages,
     messagesQ.hasNextPage,
     steps,
-    plansQ.data,
     buildQ.data,
     machineName,
     userName,
@@ -515,18 +506,6 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
       : {}),
     buildId,
     infoOutput: isInfoOutput(wire?.output),
-    planDoc: live
-      ? latestPlan !== undefined
-        ? mapPlanDoc(latestPlan.content)
-        : undefined
-      : fixtureDetail?.doc,
-    planMarkdown: live
-      ? latestPlan !== undefined && latestPlan.content.trim() !== ''
-        ? latestPlan.content
-        : null
-      : fixtureDetail?.doc !== undefined && fixtureDetail.doc.length > 0
-        ? docBlocksToMarkdown(fixtureDetail.doc)
-        : null,
     changes,
     undoSubmitting,
     ...(undoChanges !== undefined ? { undoChanges } : {}),

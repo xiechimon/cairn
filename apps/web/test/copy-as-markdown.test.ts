@@ -73,26 +73,15 @@ describe('docBlocksToMarkdown', () => {
   });
 });
 
-describe('useThreadChat planMarkdown', () => {
-  test('preserves raw Markdown from latestPlan in live mode', () => {
+describe('useThreadChat legacy plan retirement', () => {
+  test('never reads legacy /api/builds/:id/plans cache or attaches plan fields', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-    const rawPlan = [
-      '# Migration Plan',
-      '',
-      '## Steps',
-      '- Run `pnpm test`',
-      '- Read [spec](https://example.com/spec)',
-      '',
-      '```ts',
-      'export const ok = true;',
-      '```',
-    ].join('\n');
 
     qc.setQueryData(['todo', 'todo-plan'], {
       id: 'todo-plan',
       teamId: 'team',
       projectId: 'proj',
-      title: 'Plan copy test',
+      title: 'Legacy confirm task',
       spec: '',
       phase: 'confirm',
       phaseAt: 1,
@@ -104,19 +93,16 @@ describe('useThreadChat planMarkdown', () => {
       latestBuildId: 'build-plan',
       lastRunAt: 1,
       hasChanges: false,
-      hasPlan: true,
+      hasPlan: false,
       buildHistory: [],
       sourceTodo: null,
       v: 1,
     });
-    qc.setQueryData(['plans', 'build-plan'], [
-      { id: 'p1', buildId: 'build-plan', version: 1, content: rawPlan, stepId: 's1', createdAt: 1 },
-    ]);
 
-    let capturedPlanMarkdown: string | null = null;
+    let capturedChat: Record<string, unknown> | null = null;
     function Probe() {
       const chat = useThreadChat('todo-plan', undefined);
-      capturedPlanMarkdown = chat.planMarkdown;
+      capturedChat = chat as unknown as Record<string, unknown>;
       return null;
     }
 
@@ -133,7 +119,9 @@ describe('useThreadChat planMarkdown', () => {
       }),
     );
 
-    expect(capturedPlanMarkdown).toBe(rawPlan);
+    expect(qc.getQueryCache().find({ queryKey: ['plans', 'build-plan'] })).toBeUndefined();
+    expect(capturedChat).not.toHaveProperty('planDoc');
+    expect(capturedChat).not.toHaveProperty('planMarkdown');
   });
 });
 

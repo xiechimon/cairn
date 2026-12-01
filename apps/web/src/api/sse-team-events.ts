@@ -58,7 +58,6 @@ const reconciled = new Set([
   'chiefThread',
   'machines',
   'messages',
-  'plans',
   'changes',
   'usage',
   'design',
@@ -198,8 +197,7 @@ export function streamEventQueryEffect(
       }
       return ((kind === 'todos' || kind === 'tasks') && id === teamId) ||
         ((kind === 'todo' || kind === 'design') && id === doc.id) ||
-        kind === 'schedules' ||
-        kind === 'plans'
+        kind === 'schedules'
         ? 'cancel'
         : 'ignore';
     }
@@ -215,8 +213,7 @@ export function streamEventQueryEffect(
       }
       return ((kind === 'todos' || kind === 'tasks') && id === teamId) ||
         ((kind === 'todo' || kind === 'design') && id === doc.todoId) ||
-        ((kind === 'build' || kind === 'steps' || kind === 'plans' || kind === 'changes') &&
-          id === doc.id) ||
+        ((kind === 'build' || kind === 'steps' || kind === 'changes') && id === doc.id) ||
         (kind === 'messages' && id === doc.id && doc.reportAttachmentId != null)
         ? 'cancel'
         : 'ignore';
@@ -260,7 +257,6 @@ export function streamEventQueryEffect(
         (id === event.conversationId ||
           id === event.targetId ||
           (event.deliveredFromId !== undefined && id === event.deliveredFromId))) ||
-        kind === 'plans' ||
         (kind === 'todo' && event.todoId !== undefined && id === event.todoId) ||
         (kind === 'tasks' && isChiefConversationId(event.conversationId))
         ? 'cancel'
@@ -271,7 +267,6 @@ export function streamEventQueryEffect(
       return (id === event.conversationId &&
         ((typeof kind === 'string' && ['build', 'steps', 'changes', 'usage'].includes(kind)) ||
           (kind === 'messages' && (terminal || (chief && event.status === 'claimed'))))) ||
-        kind === 'plans' ||
         (kind === 'todo' && event.todoId !== undefined && id === event.todoId) ||
         (chief &&
           (kind === 'chiefThreads' ||

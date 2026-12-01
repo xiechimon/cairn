@@ -35,17 +35,15 @@ import { useQuotaResume } from './use-quota-resume.js';
 import { useRetryBuildNow } from './use-retry-now.js';
 import type { ThreadChat } from './use-thread-chat.js';
 
-export type ThreadActionKind = 'start' | 'approve' | 'retry' | 'quota-resume' | 'unarchive';
+export type ThreadActionKind = 'start' | 'retry' | 'quota-resume' | 'unarchive';
 
 export function threadActionOf(todo: TodoRecord, running: boolean): ThreadActionKind | null {
   if (todo.archivedAt != null) return 'unarchive';
   if (todo.quotaWait?.kind === 'quota') return 'quota-resume';
-  if (todo.phase === 'needs_input' || running) return null;
+  if (todo.phase === 'needs_input' || todo.phase === 'confirm' || running) return null;
   switch (todo.phase) {
     case 'todo':
       return 'start';
-    case 'confirm':
-      return 'approve';
     case 'failed':
       return 'retry';
     default:
@@ -65,7 +63,6 @@ export function modelChoiceStopKey(todo: TodoRecord, kind: ThreadActionKind | nu
 
 const ACTION_COPY: Record<ThreadActionKind, { reason: string; primary: string }> = {
   start: { reason: '尚未开始', primary: '开始' },
-  approve: { reason: '计划已就绪。要改计划，直接在下面回复。', primary: '批准计划' },
   retry: { reason: '立即重新运行这个任务，或在下面回复说明怎么改。', primary: '立即重试' },
   'quota-resume': {
     reason: '额度用完。到点继续会按恢复时间继续运行；再按一次取消。',
@@ -87,14 +84,14 @@ export function useThreadActions({
   todo,
   chat,
   onGone,
-  onViewPlan,
+  onViewUpdates,
   onViewChanges,
   engine,
 }: {
   todo: TodoRecord;
   chat: ThreadChat;
   onGone: () => void;
-  onViewPlan: (() => void) | undefined;
+  onViewUpdates: (() => void) | undefined;
   onViewChanges: (() => void) | undefined;
   engine?: EngineMenu | undefined;
 }): ThreadActions {
@@ -131,13 +128,6 @@ export function useThreadActions({
     retryBuild.retryNow(buildId);
   });
   const resumeAtReset = guard(() => quotaResume.toggle());
-  const approve = guard(() => {
-    if (buildId == null) return;
-    mutations.stepAction.mutate(
-      { buildId, body: { action: 'confirm' } },
-      { onError: (error) => toastError(t('批准失败，请重试。'), error) },
-    );
-  });
   const setArchived = (next: boolean) =>
     guard(() => {
       setMenuOpen(false);
@@ -194,7 +184,6 @@ export function useThreadActions({
     mutations.setTodoArchived.isPending;
   const runPrimary: Record<ThreadActionKind, () => void> = {
     start: orchestrate,
-    approve,
     retry: retryNow,
     'quota-resume': resumeAtReset,
     unarchive: setArchived(false),
@@ -268,11 +257,6 @@ export function useThreadActions({
                 className={MODEL_CHOICE_CHIP_CLS}
               />
             )}
-            {kind === 'approve' && onViewPlan !== undefined && (
-              <Button variant="ghost" onClick={onViewPlan} className={cn(REPLY_CHIP_CLS, 'w-auto')}>
-                {t('查看计划')}
-              </Button>
-            )}
           </div>
         )}
       </>
@@ -309,8 +293,7 @@ export function useThreadActions({
         }}
         onComplete={() => {
           setMenuOpen(false);
-          if (phase === 'confirm') approve();
-          else markDone();
+          markDone();
         }}
         canComplete={canComplete}
         {...(!archived ? { onArchive: setArchived(true) } : {})}
@@ -334,11 +317,11 @@ export function useThreadActions({
           setMenuOpen(false);
           setDialog('rename');
         }}
-        {...(onViewPlan !== undefined
+        {...(onViewUpdates !== undefined
           ? {
-              onViewPlan: () => {
+              onViewUpdates: () => {
                 setMenuOpen(false);
-                onViewPlan();
+                onViewUpdates();
               },
             }
           : {})}

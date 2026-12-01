@@ -257,12 +257,11 @@ test.describe('phone width', () => {
 
 const action = (page: Page) => page.getByTestId('side-chat-action');
 
-test('start, approve and retry put the next step in a chip above the composer; review does not', async ({
+test('start and retry put the next step in a chip above the composer; confirm and review do not', async ({
   page,
 }) => {
   const cases = [
     ['home-c-idle', 'start', '开始'],
-    ['home-c-confirm', 'approve', '批准计划'],
     ['home-c-failed', 'retry', '重试'],
   ] as const;
   for (const [id, kind, label] of cases) {
@@ -270,7 +269,7 @@ test('start, approve and retry put the next step in a chip above the composer; r
     await expect(action(page), id).toHaveAttribute('data-action', kind);
     await expect(action(page).getByRole('button', { name: label })).toBeVisible();
   }
-  for (const id of ['home-c-working-a', 'home-c-review']) {
+  for (const id of ['home-c-working-a', 'home-c-confirm', 'home-c-review']) {
     await page.goto(`${HOME}&thread=${id}`);
     await expect(sideChat(page)).toBeVisible();
     await expect(action(page), id).toHaveCount(0);
@@ -295,17 +294,18 @@ test('the more menu holds archive and delete, and Escape closes the menu first',
   await expect(page.getByRole('alertdialog')).toContainText('Rerun the relay probe');
 });
 
-test('a plan waiting for approval opens in the artifact panel and Esc returns to the thread', async ({
+test('thread updates open in the artifact panel from the more menu and Esc returns to the thread', async ({
   page,
 }) => {
   await page.goto(`${HOME}&thread=home-c-confirm`);
-  await action(page).getByRole('button', { name: '查看计划' }).click();
+  await sideChat(page).getByRole('button', { name: '更多操作…' }).click();
+  await page.getByRole('menuitem', { name: /详情/ }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  const plan = page.getByTestId('artifact-panel');
-  await expect(plan).toBeVisible();
-  await expect(plan.getByTestId('research-report-doc')).toBeVisible();
+  const artifact = page.getByTestId('artifact-panel');
+  await expect(artifact).toBeVisible();
+  await expect(artifact.getByTestId('research-report-doc')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(plan).toHaveCount(0);
+  await expect(artifact).toHaveCount(0);
   await expect(sideChat(page)).toBeVisible();
 });
 

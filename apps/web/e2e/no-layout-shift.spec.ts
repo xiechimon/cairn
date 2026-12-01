@@ -725,10 +725,10 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     const schedulesHeld = new Promise<void>((resolve) => {
       releaseSchedules = resolve;
     });
-    const confirmTodo = {
+    const retryTodo = {
       ...TASK,
       id: 'todo-1',
-      phase: 'confirm',
+      phase: 'failed',
       latestBuildId: 'build-1',
       section: 'needs_input',
     };
@@ -737,23 +737,22 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
       {
         threads: [THREAD],
         messages: [],
-        todos: [confirmTodo],
-        tasks: [taskEntry({ id: 'todo-1', phase: 'confirm', latestBuildId: 'build-1', section: 'needs_input' })],
+        todos: [retryTodo],
+        tasks: [taskEntry({ id: 'todo-1', phase: 'failed', latestBuildId: 'build-1', section: 'needs_input' })],
       },
       (path, route, json) => {
-        if (path === '/api/todos/todo-1') return json(confirmTodo);
+        if (path === '/api/todos/todo-1') return json(retryTodo);
         if (path === '/api/builds/build-1') {
-          return json({ id: 'build-1', todoId: 'todo-1', status: 'waiting_confirm', errorMessage: null });
+          return json({ id: 'build-1', todoId: 'todo-1', status: 'failed', errorMessage: 'boom' });
         }
         if (path === '/api/builds/build-1/steps') {
-          if (route.request().method() === 'POST') {
-            return delay(650).then(() => json({ error: 'action failed' }, 500));
-          }
           return json([
-            { id: 'step-1', buildId: 'build-1', kind: 'plan', status: 'done', machineId: 'm-ready' },
+            { id: 'step-1', buildId: 'build-1', kind: 'build', status: 'failed', machineId: 'm-ready' },
           ]);
         }
-        if (path === '/api/builds/build-1/plans') return json([]);
+        if (path === '/api/builds/build-1/retry-now' && route.request().method() === 'POST') {
+          return delay(650).then(() => json({ error: 'action failed' }, 500));
+        }
         if (path === '/api/builds/build-1/changes') return json({ files: [] });
         if (path === '/api/conversations/build-1/messages') {
           return json({
@@ -784,8 +783,8 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     });
 
     await expectNoLayoutShift(page, composerCard, 'thread panel action chip pending + error', async () => {
-      await sidePanel.getByTestId('side-chat-action').getByRole('button', { name: '批准计划' }).click();
-      await expect(page.locator('[data-sonner-toast]').filter({ hasText: '批准失败，请重试。' })).toBeVisible();
+      await sidePanel.getByTestId('side-chat-action').getByRole('button', { name: '立即重试' }).click();
+      await expect(page.locator('[data-sonner-toast]').filter({ hasText: '立即重试失败，请重试。' })).toBeVisible();
     });
 
     const actionCard = sidePanel.getByTestId('side-chat-action');
