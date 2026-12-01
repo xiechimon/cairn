@@ -113,4 +113,15 @@ describe('every relaunch in the desktop shell waits for the old process', () => 
     const source = readFileSync(join(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
     expect(source.match(/app\.relaunch\(/g)).toHaveLength(2);
   });
+
+  test('boot splash retry restarts through restartApp instead of direct app.relaunch', () => {
+    const source = readFileSync(join(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
+    const retryStart = source.indexOf('if (url === BOOT_SPLASH_ACTIONS.retry)');
+    expect(retryStart).toBeGreaterThan(-1);
+    const retryEnd = source.indexOf("splash.on('closed'", retryStart);
+    expect(retryEnd).toBeGreaterThan(retryStart);
+    const retryBlock = source.slice(retryStart, retryEnd);
+    expect(retryBlock).toContain('restartApp(');
+    expect(retryBlock).not.toContain('app.relaunch(');
+  });
 });

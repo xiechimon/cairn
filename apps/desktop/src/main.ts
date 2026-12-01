@@ -902,8 +902,11 @@ function ensureBootSplashWindow(userData: string): BrowserWindow {
     }
     if (url === BOOT_SPLASH_ACTIONS.retry) {
       bootFailed = false;
-      app.relaunch({ args: relaunchArgs(false) });
-      app.exit(0);
+      restartApp(
+        relaunchArgs(false),
+        () => {},
+        () => app.exit(0),
+      );
     }
   });
   splash.on('closed', () => {
