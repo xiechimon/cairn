@@ -235,6 +235,11 @@ for (const width of [1440, 390]) {
     await expect(wideLoc).toHaveAttribute('tabindex', '0');
     await expect(wideLoc).toHaveAttribute('role', 'region');
     await expect(wideLoc).toHaveAttribute('aria-label', '可横向滚动的表格');
+    await expect(wideLoc).toHaveClass(/scroll-fade-h/);
+    const fadeRight = await wideLoc.evaluate((node) =>
+      Number.parseFloat(node.style.getPropertyValue('--scroll-fade-right').trim() || '0'),
+    );
+    expect(fadeRight, 'overflowing table sets a right horizontal scroll fade').toBeGreaterThan(0);
     await wideLoc.focus();
     await expect(wideLoc).toBeFocused();
     await expect

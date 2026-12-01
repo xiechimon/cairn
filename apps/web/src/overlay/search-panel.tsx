@@ -1,14 +1,5 @@
 import { parseSearchQuery, type SearchMessageHit, type SearchResponse } from '@cairn/shared';
-import {
-  CircleHelp,
-  Clock,
-  Kanban,
-  MessageSquare,
-  Search,
-  Settings,
-  TriangleAlert,
-  X,
-} from 'lucide-react';
+import { CircleHelp, Clock, MessageSquare, Search, Settings, TriangleAlert, X } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useProjects } from '../api/hooks.js';
@@ -18,6 +9,7 @@ import { coordinatorSearch } from '../board/open-composer.js';
 import { ProjectAvatar } from '../board/project-avatar.js';
 import { useProjectMark } from '../board/project-mark.js';
 import { threadHrefFrom } from '../board/thread-copy.js';
+import { BrandGlyph } from '../components/brand-glyph.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import type { QueryLike } from '../components/query-state.js';
 import { ShortcutHint } from '../components/shortcut-hint.js';
@@ -46,8 +38,12 @@ import {
   settingsSectionOf,
 } from '../settings/settings-href.js';
 
+function CoordinatorNavIcon({ className }: { className?: string }) {
+  return <BrandGlyph className={className} />;
+}
+
 const NAV_ROWS = [
-  { label: 'Coordinator', Icon: Kanban, href: '/app' },
+  { label: 'Coordinator', Icon: CoordinatorNavIcon, href: '/app' },
   { label: '定时', Icon: Clock, href: '/app/schedules' },
   { label: '设置', Icon: Settings, href: SETTINGS_HREF },
 ];

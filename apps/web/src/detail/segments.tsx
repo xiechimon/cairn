@@ -29,6 +29,7 @@ const CODE_LINK_SKIN = 'bg-secondary text-content-secondary';
 interface SegmentsProps {
   segments: DocSegment[];
   codeClassName: string;
+  breakSlash?: boolean;
 }
 
 function mentionHref(seg: DocSegment, threadHref: (id: string) => string): string | null {
@@ -321,15 +322,35 @@ function decorate(seg: DocSegment, key: number, node: ReactNode): ReactNode {
   return seg.em === true ? <em key={key}>{struck}</em> : <Fragment key={key}>{struck}</Fragment>;
 }
 
-function withTaskLinks(text: string, glances: ReadonlyMap<string, TodoGlance> | null): ReactNode {
+function splitSlashWbr(text: string): ReactNode {
+  if (!text.includes('/')) return text;
+  const parts = text.split('/');
+  return parts.map((part, i) => (
+    <Fragment key={i}>
+      {part}
+      {i < parts.length - 1 && (
+        <>
+          /<wbr />
+        </>
+      )}
+    </Fragment>
+  ));
+}
+
+function withTaskLinks(
+  text: string,
+  glances: ReadonlyMap<string, TodoGlance> | null,
+  breakSlash: boolean,
+): ReactNode {
+  const leaf = (piece: string) => (breakSlash ? splitSlashWbr(piece) : piece);
   return (
     (glances === null ? null : linkTaskNumbers(text, glances))?.map((part, n) =>
-      part.style === 'mention' ? <MentionChip key={n} seg={part} /> : part.text,
-    ) ?? text
+      part.style === 'mention' ? <MentionChip key={n} seg={part} /> : leaf(part.text),
+    ) ?? leaf(text)
   );
 }
 
-export function Segments({ segments, codeClassName }: SegmentsProps) {
+export function Segments({ segments, codeClassName, breakSlash = false }: SegmentsProps) {
   const openFile = useContext(OpenFileContext);
   const glances = useContext(TodoGlanceContext);
   const fileSource = useContext(WorkspaceFileSourceContext);
@@ -413,7 +434,9 @@ export function Segments({ segments, codeClassName }: SegmentsProps) {
               </a>
             )
           ) : seg.style === 'strong' ? (
-            <strong key={j}>{textWithFiles(seg.text, (piece) => piece)}</strong>
+            <strong key={j}>
+              {textWithFiles(seg.text, (piece) => (breakSlash ? splitSlashWbr(piece) : piece))}
+            </strong>
           ) : seg.style != null ? (
             <code
               key={j}
@@ -428,7 +451,9 @@ export function Segments({ segments, codeClassName }: SegmentsProps) {
               {seg.text}
             </code>
           ) : (
-            <span key={j}>{textWithFiles(seg.text, (piece) => withTaskLinks(piece, glances))}</span>
+            <span key={j}>
+              {textWithFiles(seg.text, (piece) => withTaskLinks(piece, glances, breakSlash))}
+            </span>
           ),
         ),
       )}

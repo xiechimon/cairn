@@ -20,6 +20,7 @@ import { Checkbox } from '../components/ui/checkbox.js';
 import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Separator } from '../components/ui/separator.js';
 import type { DocSegment } from '../fixtures/records.js';
+import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { useI18n } from '../i18n/provider.js';
 import { ChiefExpand } from '../icons/index.js';
 import {
@@ -174,6 +175,7 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
   const scrollLabel = t('可横向滚动的表格');
   const scrollerRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
+  useScrollFade(scrollerRef, { orientation: 'horizontal' });
 
   useEffect(() => {
     const scroller = scrollerRef.current;
@@ -201,7 +203,10 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
   return (
     <div
       ref={scrollerRef}
-      className="w-fit max-w-full overflow-x-auto overscroll-x-contain rounded-(--radius-control) border border-border bg-card dark:bg-background focus-visible:outline-2 focus-visible:outline-(--focus-ring) focus-visible:outline-offset-0"
+      className={cn(
+        'w-fit max-w-full overflow-x-auto overscroll-x-contain rounded-(--radius-control) border border-border bg-card dark:bg-background focus-visible:outline-2 focus-visible:outline-(--focus-ring) focus-visible:outline-offset-0',
+        scrollFadeClassName('horizontal'),
+      )}
       data-testid="md-table"
     >
       <table ref={tableRef} className="w-max border-collapse text-ui text-(--foreground)">
@@ -216,7 +221,7 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
                 )}
               >
                 <div className={TABLE_CELL_INNER_CLS}>
-                  <Segments segments={cell} codeClassName="chat-code" />
+                  <Segments segments={cell} codeClassName="chat-code" breakSlash />
                 </div>
               </th>
             ))}
@@ -459,6 +464,10 @@ const CODE_BTN_CLS =
 function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: string }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
+  const codeScrollerRef = useRef<HTMLDivElement>(null);
+  const dialogCodeScrollerRef = useRef<HTMLDivElement>(null);
+  useScrollFade(codeScrollerRef, { orientation: 'horizontal' });
+  useScrollFade(dialogCodeScrollerRef, { orientation: 'horizontal', enabled: expanded });
   const lines = useCodeTokens(text, lang);
   const label = name ?? lang ?? t('代码');
   const title =
@@ -492,7 +501,10 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
         </IconTooltip>
         <CopyIconButton text={text} testId="md-code-copy" />
       </div>
-      <div className="overflow-x-auto overscroll-x-contain">
+      <div
+        ref={codeScrollerRef}
+        className={cn('overflow-x-auto overscroll-x-contain', scrollFadeClassName('horizontal'))}
+      >
         <pre
           translate="no"
           className="chat-md-code m-0 px-5 py-3 font-mono text-code whitespace-pre text-(--foreground)"
@@ -527,7 +539,13 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
             testId="md-code-dialog-copy"
             className="absolute top-2 right-2 z-10"
           />
-          <div className="overflow-x-auto overscroll-x-contain">
+          <div
+            ref={dialogCodeScrollerRef}
+            className={cn(
+              'overflow-x-auto overscroll-x-contain',
+              scrollFadeClassName('horizontal'),
+            )}
+          >
             <pre
               translate="no"
               className="m-0 px-5 py-3 font-mono text-code whitespace-pre text-(--foreground)"
