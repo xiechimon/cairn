@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { OWNER_CHANNEL_HEADER } from '@cairn/shared';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -7,7 +8,7 @@ import { provider } from '../../server/src/db/schema.js';
 import { AUTH_COOKIE, issueBrowserSession } from '../../server/src/services/browser-session.js';
 import { bootServer } from '../../server/test/helpers.js';
 import { desktopCredentialActions } from '../src/local-credential-actions.js';
-import { scanLocalProviders } from '../src/local-providers.js';
+import { readLocalProviders, scanLocalProviders } from '../src/local-providers.js';
 
 const origin = 'http://localhost:3210';
 const owner = 'synthetic-owner-token';
@@ -212,4 +213,27 @@ test('a remote server import authenticates with the session cookie instead of a 
     .all()
     .find((entry) => entry.providerId === 'deepseek');
   expect(s.secretBox.open(row?.apiKeyCipher ?? '')).toBe(deepseekKey);
+});
+
+test('an opencode credential stored in its database wins over a stale auth.json entry', () => {
+  const dbKey = 'sk-synthetic-opencode-go-current';
+  const dbPath = join(home, '.local', 'share', 'opencode', 'opencode.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec(
+    'CREATE TABLE credential (id text PRIMARY KEY, integration_id text, label text NOT NULL, value text NOT NULL, active integer, time_created integer NOT NULL, time_updated integer NOT NULL)',
+  );
+  db.prepare('INSERT INTO credential VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+    'cred_1',
+    'opencode-go',
+    'OpenCode Go',
+    JSON.stringify({ type: 'key', key: dbKey }),
+    1,
+    1,
+    1,
+  );
+  db.close();
+
+  const imported = readLocalProviders(['opencode-go', 'deepseek']);
+  expect(imported.find((p) => p.providerId === 'opencode-go')?.apiKey).toBe(dbKey);
+  expect(imported.find((p) => p.providerId === 'deepseek')?.apiKey).toBe(deepseekKey);
 });
