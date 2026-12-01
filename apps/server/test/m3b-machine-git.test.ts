@@ -1296,10 +1296,7 @@ describe('github app-configured step credential fails closed', () => {
 
   test.each([
     ['timeout', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))],
-    [
-      'rate limit',
-      () => new Response(null, { status: 429, headers: { 'retry-after': '12' } }),
-    ],
+    ['rate limit', () => new Response(null, { status: 429, headers: { 'retry-after': '12' } })],
     ['upstream outage', () => new Response(null, { status: 503 })],
   ] as const)(
     'a repository probe %s backs off with holdUntil instead of failing the step, and recovers on retry',
