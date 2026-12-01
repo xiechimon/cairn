@@ -50,8 +50,8 @@ export function registerPhoneRoutes(app: Hono, ctx: AppContext): void {
 
   const hostableMachine = (c: Context): typeof machine.$inferSelect => {
     const row = ownedMachine(c);
-    if (row.kind !== 'local' || row.capabilities?.osPlatform !== 'darwin')
-      throw new HttpError(409, 'phones pair through the local Mac only');
+    if (row.capabilities?.osPlatform !== 'darwin')
+      throw new HttpError(409, 'phones pair through a Mac runner only');
     return row;
   };
 

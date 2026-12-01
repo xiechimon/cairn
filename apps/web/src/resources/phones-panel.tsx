@@ -223,8 +223,7 @@ export function MachinePhoneRows({
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
   const machineId = machine.id ?? '';
-  const macHost =
-    machine.id != null && machine.kind === 'local' && machine.capabilities?.osPlatform === 'darwin';
+  const macHost = machine.id != null && machine.capabilities?.osPlatform === 'darwin';
   const hostable = macHost && machine.online !== false;
   const phonesQ = usePhones(machine.id, live && macHost);
   const rows = live ? (phonesQ.data ?? []) : (machine.phonesFixture?.phones ?? []);

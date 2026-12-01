@@ -1,0 +1,62 @@
+{
+  "apps/daemon/src/step-local-folder-action.ts": {
+    "count": 1,
+    "reason": "The kind is the project repository kind (a folder on the runner versus a GitHub repo), not a machine kind."
+  },
+  "apps/daemon/src/step-local-merge.ts": {
+    "count": 1,
+    "reason": "The kind is the project repository kind (a folder on the runner versus a GitHub repo), not a machine kind."
+  },
+  "apps/desktop/src/main.ts": {
+    "count": 12,
+    "reason": "The kind is the desktop connection catalog entry (this computer's own server versus a remote server the app attaches to); it decides which server the app talks to, not which machine serves a tool."
+  },
+  "apps/server/src/services/coordinator-workspace.ts": {
+    "count": 2,
+    "reason": "The kind is the project repository kind: a folder-backed project can only be read on the runner that holds the folder, so it is pinned to that machine."
+  },
+  "apps/server/src/services/machines.ts": {
+    "count": 19,
+    "reason": "Identity of the server host's own machine row: its hostname, promotion of the row that names this host, duplicate retirement that never touches it, and the loopback trust it carries. No tool or task routing branches here."
+  },
+  "apps/server/src/services/projects.ts": {
+    "count": 2,
+    "reason": "The kind is the project kind (a local folder versus a GitHub repo), not a machine kind."
+  },
+  "apps/web/src/api/antigravity-subscriptions.ts": {
+    "count": 2,
+    "reason": "Last-resort fallback that names which row is 'this computer' for the subscription sign-in copy; it never hides or disables a machine."
+  },
+  "apps/web/src/api/mappers.ts": {
+    "count": 2,
+    "reason": "List order only: the server host's own row is listed first; every row stays visible and actionable."
+  },
+  "apps/web/src/board/machines-panel.tsx": {
+    "count": 1,
+    "reason": "Fallback label for the machine that hosts the Coordinator process when none is flagged as chief host."
+  },
+  "apps/web/src/board/setup-prompt.tsx": {
+    "count": 1,
+    "reason": "Copy for the server host's own row, the only machine that reconnects when its computer wakes."
+  },
+  "apps/web/src/board/sidebar-account.tsx": {
+    "count": 4,
+    "reason": "The kind is the desktop connection catalog entry (this computer versus a remote server), not a machine kind."
+  },
+  "apps/web/src/resources/desktop-host-panel.tsx": {
+    "count": 4,
+    "reason": "The kind is the desktop connection catalog entry (this computer versus a remote server), not a machine kind."
+  },
+  "apps/web/src/resources/own-computer-panel.tsx": {
+    "count": 2,
+    "reason": "The permission buttons drive the viewer's own Mac through the desktop bridge, so they apply only to the server-host row the viewer sits at; every machine still shows its reported state."
+  },
+  "apps/web/src/resources/remote-host.ts": {
+    "count": 1,
+    "reason": "The kind is the desktop connection catalog entry (this computer versus a remote server), not a machine kind."
+  },
+  "packages/shared/src/records/machine.ts": {
+    "count": 1,
+    "reason": "The server host's own row exists before it ever connects; a row counts as registered only after it has been seen. Enrolled machines are always registered."
+  }
+}

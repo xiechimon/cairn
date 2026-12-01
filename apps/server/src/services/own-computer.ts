@@ -54,12 +54,7 @@ function selectedOwnComputerHost(
     .where(eq(machine.teamId, thread.teamId))
     .all()
     .filter((row) => machineServesOwnComputer(row, tool) && deps.machineHub.isConnected(row.id))
-    .sort(
-      (a, b) =>
-        Number(b.kind === 'local') - Number(a.kind === 'local') ||
-        (b.lastSeenAt ?? 0) - (a.lastSeenAt ?? 0) ||
-        a.id.localeCompare(b.id),
-    )[0];
+    .sort((a, b) => (b.lastSeenAt ?? 0) - (a.lastSeenAt ?? 0) || a.id.localeCompare(b.id))[0];
 }
 
 /**

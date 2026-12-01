@@ -51,10 +51,7 @@ export function MachinesPage() {
     node?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [targetMachineId, machines.length]);
   const isHostablePhoneHost = (machine: (typeof machines)[number]) =>
-    machine.id != null &&
-    machine.kind === 'local' &&
-    machine.online !== false &&
-    machine.capabilities?.osPlatform === 'darwin';
+    machine.id != null && machine.online !== false && machine.capabilities?.osPlatform === 'darwin';
   const hostablePhones = machines.filter(isHostablePhoneHost);
   const phoneHost = hostablePhones.length === 1 ? (hostablePhones[0] ?? null) : null;
 

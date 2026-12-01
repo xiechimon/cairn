@@ -96,7 +96,7 @@ export function ownerChromeCandidates(
     return ownerThread && drives;
   });
   const remembered = lastOwnerChromeMachine(db, thread);
-  const rank = (row: MachineRow) => (row.id === remembered ? 0 : row.kind === 'local' ? 1 : 2);
+  const rank = (row: MachineRow) => (row.id === remembered ? 0 : 1);
   return able.sort((a, b) => rank(a) - rank(b));
 }
 

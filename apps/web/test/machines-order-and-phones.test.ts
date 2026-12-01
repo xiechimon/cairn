@@ -237,7 +237,7 @@ describe('MachinePhoneRows self-explanatory rendering', () => {
     expect(html).toContain('未配对');
   });
 
-  it('suppresses discovered phones reported by remote runners', () => {
+  it('shows discovered phones reported by a remote Mac runner like a local one', () => {
     const html = renderPhoneRows(
       row('remote-mac', {
         kind: 'remote',
@@ -258,6 +258,6 @@ describe('MachinePhoneRows self-explanatory rendering', () => {
         phonesFixture: { phones: [] },
       }),
     );
-    expect(html).toBe('');
+    expect(html).toContain('sdk gphone64 arm64');
   });
 });

@@ -72,7 +72,7 @@ test('paired and discovered phones appear as device rows with kind, capability, 
   ).toHaveText('无法连接');
 });
 
-test('remote runners reporting phones do not surface phone rows under settings', async ({
+test('remote runners reporting phones surface phone rows and the pairing entry like any Mac runner', async ({
   page,
 }) => {
   await page.route('**/api/**', (route, request) => {
@@ -129,10 +129,10 @@ test('remote runners reporting phones do not surface phone rows under settings',
   try {
     await page.goto('/app/settings/machines');
     await expect(settings(page).locator(ITEM)).toHaveCount(1);
-    await expect(settings(page).locator(PHONE_ROW)).toHaveCount(0);
-    await expect(settings(page).getByText('sdk gphone64 arm64')).toHaveCount(0);
+    await expect(settings(page).locator(PHONE_ROW)).toHaveCount(1);
+    await expect(settings(page).getByText('sdk gphone64 arm64')).toHaveCount(1);
     await settings(page).locator(ITEM).first().getByTestId('machine-menu').click();
-    await expect(page.getByTestId('machine-menu-pair-phone')).toHaveCount(0);
+    await expect(page.getByTestId('machine-menu-pair-phone')).toHaveCount(1);
   } finally {
     await page.unrouteAll({ behavior: 'wait' });
   }

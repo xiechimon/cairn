@@ -118,12 +118,12 @@ describe('a Mac the owner enrolled is a candidate, not only the server host', ()
     expect(shellTarget(deps, thread)).toEqual({ kind: 'ready', machineId: 'owners-laptop' });
   });
 
-  test('the server host wins when both qualify', () => {
+  test('the server host has no standing over an enrolled Mac: the one seen most recently wins', () => {
     const { deps, thread } = boot([
       { id: 'mini-host', kind: 'local', ownComputerShell: true, lastSeenAt: 1 },
       { id: 'owners-laptop', kind: 'remote', ownComputerShell: true, lastSeenAt: 9_000 },
     ]);
-    expect(shellTarget(deps, thread)).toEqual({ kind: 'ready', machineId: 'mini-host' });
+    expect(shellTarget(deps, thread)).toEqual({ kind: 'ready', machineId: 'owners-laptop' });
   });
 
   test('with two enrolled Macs the one seen most recently is used', () => {
