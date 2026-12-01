@@ -29,7 +29,6 @@ What launch needs, split by who can do it. The left column a lane can ship; the 
 ## Deferred by owner decision (do not start)
 
 - Paid Apple Developer ($99/yr) and paid Windows code-signing certificates until launch monetization justifies the cost (2026-11-27 owner decision).
-- Native iOS client catch-up after web settles: focus mobile reach on IM connectors (`Telegram`, `WeChat`, `Slack`) (2026-11-27 owner decision).
 - Projectless save-for-later todos (`todo.projectId` nullable): dropped; every todo belongs to a project (2026-11-27 owner decision).
 - Paid external API/cert spend deferred; Cairn Cloud Phase 1 uses Fly.io Machines + Volumes, BYOK Personal Cloud, and Creem as Merchant of Record, never Stripe (2026-11-27 owner decision).
 - Telemetry collection endpoint (Backlog — self-operated Cloudflare Worker is the researched template).

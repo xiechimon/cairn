@@ -65,9 +65,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/lib/remote-routes.ts:WILDCARD_HOSTS': 'constant lookup table',
   'apps/server/src/lib/token-auth.ts:READ_METHODS': 'constant lookup table',
   'apps/server/src/lib/tsnet-sidecar.ts:INHERITED_ENV_NAMES': 'constant lookup table',
-  'apps/server/src/services/apns.ts:DEAD_TOKEN_REASONS': 'constant lookup table',
-  'apps/server/src/services/apns.ts:sessions':
-    'HTTP/2 connection pool keyed on APNs origin; a process network resource',
   'apps/server/src/services/blockers.ts:DEAD_ENDS': 'constant lookup table',
   'apps/server/src/services/chief-tools.ts:PROJECT_WRITE_TOOLS': 'constant lookup table',
   'apps/server/src/services/cloud-account.ts:accountFileLocks':

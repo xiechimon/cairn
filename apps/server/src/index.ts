@@ -41,7 +41,6 @@ import { sealRuntimeOtel, spansDroppedBySeal } from './runtime-otel.js';
 import { runServerCommand } from './server-command.js';
 import { clearLaunchdServerOwner, writeLaunchdServerOwner } from './server-owner.js';
 
-import { loadApnsConfig } from './services/apns.js';
 import { createS3BackupStore, loadBackupS3Config } from './services/backup-s3.js';
 import { applyPendingRestoreIfAny, createBackupService } from './services/backup-service.js';
 import {
@@ -181,10 +180,11 @@ if (skillsHome.kind === 'shared') {
   logger.info({ skillsDir: config.skillsDir, ...skillsHome }, 'skills directory ready');
 }
 const secretBox = createKeyfileSecretBox(config.keyfilePath);
-const vapidKeys = {
-  ...loadOrCreateVapidKeys(config.vapidKeysPath, config.vapidSubject, config.webOrigin),
-  apns: loadApnsConfig(config.apns),
-};
+const vapidKeys = loadOrCreateVapidKeys(
+  config.vapidKeysPath,
+  config.vapidSubject,
+  config.webOrigin,
+);
 const seeded = seed(db);
 await fillSystemAvatar(seeded.user);
 const demotedLocalMachines = demoteMigratedLocalMachines(db, {

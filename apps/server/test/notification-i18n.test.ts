@@ -23,7 +23,6 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { runWithLocale } from '../src/lib/request-locale.js';
-import { buildApnsPayload } from '../src/services/apns.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
 import { questionNoticeText } from '../src/services/chief-question-store.js';
 import { mailNotice } from '../src/services/mail.js';
@@ -38,6 +37,7 @@ import {
   notifyWatchdogFlag,
 } from '../src/services/notifications.js';
 import { convertProviderSchedules } from '../src/services/provider-schedule-conversion.js';
+import { buildPushPayload } from '../src/services/push.js';
 import { formatScheduleFailureNotice } from '../src/services/schedules.js';
 import { bootServer, postProject, req } from './helpers.js';
 
@@ -196,7 +196,7 @@ describe('server notice localization', () => {
     );
   });
 
-  test('apns alert text follows the recipient language', async () => {
+  test('push alert text follows the recipient language', async () => {
     const s = bootServer();
     try {
       const todo = await sandbox(s);
@@ -208,11 +208,13 @@ describe('server notice localization', () => {
         label: 'Anthropic',
       });
       const display = notificationDisplayText(quota, 'en');
-      const payload = JSON.parse(buildApnsPayload({ ...display, tag: quota.id })) as {
-        aps: { alert: { title: string; body: string } };
+      const payload = JSON.parse(
+        buildPushPayload('https://cairn.example', { ...display, tag: quota.id }),
+      ) as {
+        notification: { title: string; body: string };
       };
-      expect(payload.aps.alert.title).toBe('Checkout flow');
-      expect(HAN.test(payload.aps.alert.body)).toBe(false);
+      expect(payload.notification.title).toBe('Checkout flow');
+      expect(HAN.test(payload.notification.body)).toBe(false);
     } finally {
       s.dispose();
     }

@@ -15,14 +15,14 @@
 
 | Item | Count |
 |---|---|
-| Features | 59 |
+| Features | 58 |
 | status shipped | 49 |
 | status partial | 8 |
-| status planned | 2 |
+| status planned | 1 |
 | research, frontend design and backend design all present or not applicable | 32 |
 | Research gaps | 13 |
-| Frontend design gaps | 13 |
-| Backend design gaps | 17 |
+| Frontend design gaps | 12 |
+| Backend design gaps | 16 |
 | notes cited but not on main | 19 |
 
 ## Coverage
@@ -40,7 +40,7 @@
 | [Completed delivery and explicit merge](#merge-gate) | 1 | shipped | yes | yes | yes |  |
 | [Task references and needs-you](#needs-you) | 1 | shipped | yes | yes | gap | B2 |
 | [Plans and approval](#plans-and-review) | 1 | shipped | yes | gap | yes | B3 |
-| [Phone push](#push-notifications) | 1 | shipped | yes | gap | gap | B2 |
+| [Phone push](#push-notifications) | 1 | shipped | gap | gap | gap | B2 |
 | [Question cards](#questions) | 1 | shipped | gap | yes (not on main) | gap | B2 |
 | [Model and work routing](#routing) | 1 | shipped | yes | yes | yes |  |
 | [Reply quote](#selection-reply) | 1 | shipped | yes | yes | yes |  |
@@ -86,7 +86,6 @@
 | [Sidebar](#sidebar) | 3 | shipped | yes | yes | gap | B7 |
 | [Skills](#skills) | 3 | shipped | gap | yes | yes | B9 |
 | [Git release tags](#git-release-tags) | 4 | shipped | yes | n/a | yes |  |
-| [iOS app](#ios-app) | 4 | planned | gap | gap | gap | B12 |
 | [Thread tags](#thread-tags) | 4 | shipped | yes | yes | yes |  |
 
 ## Gaps by batch
@@ -101,7 +100,7 @@ The attention surfaces of the phase 1 graduation criteria: the needs-you tray, q
 |---|---|---|
 | [Read-only report history](#daily-report) | 1 | Backend design: Retired: only chief_message report rows remain for read-only rendering; report-linked steps are stopped and the bookkeeping tables are dropped. |
 | [Task references and needs-you](#needs-you) | 1 | Backend design: no design for which records enter the tray, their order and when they leave |
-| [Phone push](#push-notifications) | 1 | Frontend design: the notify banner, device switch and push copy have no design<br>Backend design: no design for subscriptions, presence suppression, receipts and the three push states |
+| [Phone push](#push-notifications) | 1 | Research: Web Push delivery and subscription lifecycle have no standalone research note<br>Frontend design: the notify banner, device switch and push copy have no design<br>Backend design: no design for subscriptions, presence suppression, receipts and the three push states |
 | [Question cards](#questions) | 1 | Research: the Codex CLI and t3code question patterns were never written up<br>Backend design: no design for the question lifecycle: parking, late answers, cancel and resume |
 
 ### B3 · Thread control and the merge decision
@@ -188,14 +187,6 @@ Small surfaces that work today without research or design: the Coordinator MCP f
 | [Coordinator over MCP](#coordinator-mcp) | 3 | Research: the t3code comparison of plan §21 is not in the repository |
 | [Built-in git hosting](#git-hosting) | 3 | Research: no note on serving git over HTTP versus other transports<br>Backend design: no design for auth, repository layout and failure modes |
 | [Server backup and deploy status](#server-status) | 3 | Frontend design: the banners have no design |
-
-### B12 · Phase 3: iOS app
-
-Work for after phase 2 graduates: the native iOS app . Research and design only when phase 2 is close.
-
-| Feature | Centrality | Missing |
-|---|---|---|
-| [iOS app](#ios-app) | 4 | Research: the Optio and t3code comparison has not been done<br>Frontend design: not designed<br>Backend design: not designed |
 
 ## Research and design links
 
@@ -289,9 +280,9 @@ Work for after phase 2 graduates: the native iOS app . Research and design only 
 
 ### push-notifications
 
-**Phone push** (shipped). Web Push and APNs to the user's devices when something needs them, suppressed while they are looking at the thread.
+**Phone push** (shipped). Web Push to the user's devices when something needs them, suppressed while they are looking at the thread.
 
-- Research: [docs/research/ios-apns-push-2026-11-14.md](research/ios-apns-push-2026-11-14.md)
+- Research: **gap**: Web Push delivery and subscription lifecycle have no standalone research note
 - Frontend design: **gap**: the notify banner, device switch and push copy have no design
 - Backend design: **gap**: no design for subscriptions, presence suppression, receipts and the three push states
 
@@ -654,14 +645,6 @@ Work for after phase 2 graduates: the native iOS app . Research and design only 
 - Research: [docs/research/thread-category-runtime-cutover-3481.md](research/thread-category-runtime-cutover-3481.md)
 - Frontend design: n/a: an existing daemon-local repository tool with no UI
 - Backend design: [docs/research/thread-category-runtime-cutover-3481.md](research/thread-category-runtime-cutover-3481.md)
-
-### ios-app
-
-**iOS app** (planned). A native phone app with Live Activities, forked from Optio or t3code when the time comes.
-
-- Research: **gap**: the Optio and t3code comparison has not been done
-- Frontend design: **gap**: not designed
-- Backend design: **gap**: not designed
 
 ### thread-tags
 

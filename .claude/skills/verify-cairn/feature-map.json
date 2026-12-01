@@ -71,11 +71,6 @@
       "id": "B11",
       "title": "Peripheral surfaces",
       "scope": "Small surfaces that work today without research or design: the Coordinator MCP face for external harnesses, built-in git hosting, server backup and deploy banners, and thread tags. Each needs a short note and a design, or a decision to retire it."
-    },
-    {
-      "id": "B12",
-      "title": "Phase 3: iOS app",
-      "scope": "Work for after phase 2 graduates: the native iOS app . Research and design only when phase 2 is close."
     }
   ],
   "features": [
@@ -523,7 +518,7 @@
     {
       "id": "push-notifications",
       "name": "Phone push",
-      "summary": "Web Push and APNs to the user's devices when something needs them, suppressed while they are looking at the thread.",
+      "summary": "Web Push to the user's devices when something needs them, suppressed while they are looking at the thread.",
       "states": "Off, asking for permission, or on for this device; a notification opens the thread it names.",
       "centrality": 1,
       "status": "shipped",
@@ -537,8 +532,7 @@
           "apps/server/src/routes-push.ts",
           "apps/server/src/services/push.ts",
           "apps/server/src/services/push-alerts.ts",
-          "apps/server/src/services/owner.ts",
-          "apps/server/src/services/apns.ts"
+          "apps/server/src/services/owner.ts"
         ]
       },
       "routes": {
@@ -551,9 +545,9 @@
         "open /app",
         "click testid:tasks-toggle"
       ],
-      "research": [
-        "docs/research/ios-apns-push-2026-11-14.md"
-      ],
+      "research": {
+        "gap": "Web Push delivery and subscription lifecycle have no standalone research note"
+      },
       "frontendDesign": {
         "gap": "the notify banner, device switch and push copy have no design"
       },
@@ -563,8 +557,7 @@
       "evidence": [
         "apps/web/e2e/push-device-switch.spec.ts",
         "apps/web/e2e/notify-click.spec.ts",
-        "apps/server/test/push.test.ts",
-        "apps/server/test/apns.test.ts"
+        "apps/server/test/push.test.ts"
       ],
       "batch": "B2"
     },
@@ -2885,24 +2878,6 @@
         "apps/daemon/test/tag-tool.test.ts",
         "apps/daemon/test/runner-create-tag.test.ts"
       ]
-    },
-    {
-      "id": "ios-app",
-      "name": "iOS app",
-      "summary": "A native phone app with Live Activities, forked from Optio or t3code when the time comes.",
-      "centrality": 4,
-      "status": "planned",
-      "research": {
-        "gap": "the Optio and t3code comparison has not been done"
-      },
-      "frontendDesign": {
-        "gap": "not designed"
-      },
-      "backendDesign": {
-        "gap": "not designed"
-      },
-      "evidence": [],
-      "batch": "B12"
     },
     {
       "id": "im-connections",

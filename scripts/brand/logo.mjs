@@ -82,7 +82,7 @@ function brandMarkModule() {
   return `export const BRAND_GLYPH = {\n${entry('small', GLYPHS.small)}${entry('large', GLYPHS.large)}} as const;\n\nexport type BrandGlyphSize = keyof typeof BRAND_GLYPH;\n`;
 }
 
-export const APP_ICON = 'apps/ios/Cairn/AppIcon.icon';
+export const APP_ICON = 'assets/AppIcon.icon';
 
 const APP_ICON_SPAN = 640;
 const APP_ICON_GRADIENT = {

@@ -3,7 +3,6 @@
     "apps/server/src/coordinator/runtime/compaction.ts → apps/server/src/coordinator/runtime/failure-report.ts → apps/server/src/runtime-otel.ts → apps/server/src/services/chief.ts → apps/server/src/services/chief-questions.ts → apps/server/src/services/routing-rules.ts → apps/server/src/services/coordinator-context.ts → apps/server/src/coordinator/runtime/compaction.ts",
     "apps/server/src/db/client.ts → apps/server/src/services/memory.ts → apps/server/src/db/client.ts",
     "apps/server/src/lib/github-token.ts → apps/server/src/lib/github.ts → apps/server/src/lib/github-token.ts",
-    "apps/server/src/services/apns.ts → apps/server/src/services/push.ts → apps/server/src/services/apns.ts",
     "apps/server/src/services/autonomous-merge.ts → apps/server/src/services/builds.ts → apps/server/src/services/build-merge-request.ts → apps/server/src/services/local-merge.ts → apps/server/src/services/autonomous-merge.ts",
     "apps/server/src/services/build-confirm.ts → apps/server/src/services/builds.ts → apps/server/src/services/build-confirm.ts",
     "apps/server/src/services/build-delivery.ts → apps/server/src/services/builds.ts → apps/server/src/services/build-delivery.ts",

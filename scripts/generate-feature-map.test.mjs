@@ -501,14 +501,20 @@ test('the product plan retires the optional Cloudflare service without retiring 
     registry.features.some(({ id }) => id === 'relay-service'),
     false,
   );
-  for (const id of ['ios-app', 'remote-access', 'step-claim']) {
+  for (const id of ['remote-access', 'step-claim']) {
     assert.ok(
       registry.features.some((feature) => feature.id === id),
       `${id} stays registered`,
     );
   }
-  const batch = registry.batches.find(({ id }) => id === 'B12');
-  assert.match(batch.title, /iOS app/);
+  assert.equal(
+    registry.features.some(({ id }) => id === 'ios-app'),
+    false,
+  );
+  assert.equal(
+    registry.batches.some(({ id }) => id === 'B12'),
+    false,
+  );
   for (const text of [
     JSON.stringify(registry),
     ...[MAP, SKILL_MAP].map((path) => readFileSync(join(root, path), 'utf8')),

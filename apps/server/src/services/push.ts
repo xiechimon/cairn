@@ -16,7 +16,6 @@ import webpush from 'web-push';
 import type { Db } from '../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../db/commit-effects.js';
 import {
-  apnsDevice,
   project,
   pushDelivery,
   pushDigestItem,
@@ -25,7 +24,6 @@ import {
   user,
 } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { type ApnsConfig, sendApns } from './apns.js';
 import {
   drainEffects,
   effectDedupeKey,
@@ -42,7 +40,6 @@ export interface VapidKeys {
   privateKey: string;
   subject: string;
   webOrigin: string;
-  apns?: ApnsConfig | null;
 }
 
 export type PushOutcome =
@@ -166,15 +163,6 @@ export async function sendPushToUser(
         message: msg,
       })
       .run();
-  const allDevices =
-    vapid.apns == null
-      ? []
-      : db
-          .select()
-          .from(apnsDevice)
-          .where(and(eq(apnsDevice.userId, userId), eq(apnsDevice.teamId, teamId)))
-          .orderBy(desc(apnsDevice.createdAt), asc(apnsDevice.id))
-          .all();
   const single = options?.singleDevice === true;
   const allRows = db
     .select()
@@ -182,8 +170,7 @@ export async function sendPushToUser(
     .where(and(eq(pushSubscription.userId, userId), eq(pushSubscription.teamId, teamId)))
     .orderBy(desc(pushSubscription.createdAt), asc(pushSubscription.id))
     .all();
-  if (allRows.length === 0 && allDevices.length === 0) return { status: 'no-subscription', id };
-  const apns = vapid.apns;
+  if (allRows.length === 0) return { status: 'no-subscription', id };
 
   const deliverWebPushRow = async (row: typeof pushSubscription.$inferSelect) => {
     let providerDeadline: ReturnType<typeof setTimeout> | undefined;
@@ -237,21 +224,6 @@ export async function sendPushToUser(
     let failedCount = 0;
     let unknownSeen = false;
     let allExpired = true;
-    if (apns != null) {
-      for (const device of allDevices) {
-        const outcome = await sendApns(apns, device, msg);
-        if (outcome === 'accepted') return { status: 'delivered', count: 1, failedCount, id };
-        if (outcome === 'expired') {
-          db.delete(apnsDevice)
-            .where(and(eq(apnsDevice.token, device.token), eq(apnsDevice.userId, userId)))
-            .run();
-          continue;
-        }
-        allExpired = false;
-        failedCount += 1;
-        process.stderr.write('apns delivery failed\n');
-      }
-    }
     for (const row of allRows) {
       const outcome = await deliverWebPushRow(row);
       if (outcome === 'accepted') return { status: 'delivered', count: 1, failedCount, id };
@@ -265,22 +237,7 @@ export async function sendPushToUser(
     return { status: 'failed', id };
   }
 
-  const apnsResults =
-    apns == null
-      ? []
-      : allDevices.map(async (device) => {
-          const outcome = await sendApns(apns, device, msg);
-          if (outcome === 'expired')
-            db.delete(apnsDevice)
-              .where(and(eq(apnsDevice.token, device.token), eq(apnsDevice.userId, userId)))
-              .run();
-          if (outcome === 'failed') process.stderr.write('apns delivery failed\n');
-          return outcome;
-        });
-  const results = await Promise.allSettled([
-    ...apnsResults,
-    ...allRows.map((row) => deliverWebPushRow(row)),
-  ]);
+  const results = await Promise.allSettled(allRows.map((row) => deliverWebPushRow(row)));
   const count = results.filter(
     (result) => result.status === 'fulfilled' && result.value === 'accepted',
   ).length;

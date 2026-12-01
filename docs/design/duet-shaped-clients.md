@@ -39,7 +39,7 @@ Duet is waitlisted, so nothing here comes from operating it. Every Duet row is S
 | WebKit blog, "Web Push for Web Apps on iOS and iPadOS" | iOS 16.4 adds Web Push to Home Screen web apps; permission only on a user gesture; "You do not need to be a member of the Apple Developer Program to use it" | https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/ |
 | Apple: Background Tasks, `earliestBeginDate` | "the system doesn't guarantee launching the task at the specified date, but only that it won't begin sooner" | https://developer.apple.com/documentation/backgroundtasks/bgtaskrequest/earliestbegindate |
 | Community guide on SideStore refresh automation | Shortcuts `Refresh All Apps` in a personal automation; reports of "took too long" errors and VPN steps | https://kitsah.bearblog.dev/how-to-setup-livecontainer-sidestore-with-automatic-refreshing/ |
-| cairn | `ownerOf` (`apps/server/src/services/owner.ts`), `docs/design/thread-owner-field.md`, `docs/design/coordinator-routes-verbatim.md`, `docs/design/mobile-information-architecture.md`, `docs/research/ios-app-pilot-2026-11-08.md`, `docs/research/desktop-app-stack-2026-11-08.md`, `docs/research/duet-proactive-coordinator.md`, `apps/web/DESIGN.md`, `apps/ios/` | this repository |
+| cairn | `ownerOf` (`apps/server/src/services/owner.ts`), `docs/design/thread-owner-field.md`, `docs/design/coordinator-routes-verbatim.md`, `docs/research/desktop-app-stack-2026-11-08.md`, `docs/research/duet-proactive-coordinator.md`, `apps/web/DESIGN.md`, retired native iOS client | this repository |
 
 ## 1. What Duet's layout is
 
@@ -192,7 +192,7 @@ Each step keeps rules L1 to L7 in `apps/web/DESIGN.md` for list rows (Read); the
 ### 4.1 Stack and base
 
 - **Native SwiftUI**, as `docs/research/ios-app-pilot-2026-11-08.md` recommends (Read). Every agent client with a first-party statement is native, and a WKWebView wrapper risks App Review guideline 4.2 for any public release (Read, same note). A wrapper would also not get APNs Live Activities later. Not reopened.
-- **Base: `apps/ios/` on `main`**, merged in #3424 (`afd3aaf8d`) and touched by #3520 (`5efa88c06`, `needs_input` phase in `Models.swift`) (Read, git log). The `claude/ios-pilot-3e7f36` branch is superseded: its only difference from `main` under `apps/ios` is an older `Models.swift` (Read, `git diff`). Do not revive the branch.
+- **Base: retired native iOS client on `main`**, merged in #3424 (`afd3aaf8d`) and touched by #3520 (`5efa88c06`, `needs_input` phase in `Models.swift`) (Read, git log). The `claude/ios-pilot-3e7f36` branch is superseded (Read, `git diff`). Do not revive the branch.
 - Reused as is: sign-in and Keychain token, `CairnClient`, SSE follow, the question card, the task thread, the composer, the brand mark and the icon. Changed: the tab layout (4.2).
 
 ### 4.2 Layout change
@@ -211,7 +211,7 @@ The owner chose free signing (4.4). The free Apple Developer tier has no Push no
 |---|---|---|---|---|
 | A. PWA Web Push alongside the app | Yes: the server already sends VAPID Web Push, and iOS Safari 16.4+ delivers it to a home-screen web app | Seconds, the same path the PWA uses today | None on the server; the owner installs the PWA once and allows notifications | Read (`services/push.ts`, WebKit blog); delivery latency Inferred |
 | B. Background refresh plus local notifications | Sometimes | Unbounded: "the system doesn't guarantee launching the task at the specified date, but only that it won't begin sooner"; the system weighs usage, power and a force-quit | A `BGAppRefreshTask` that fetches needs-you and posts `UNNotificationRequest`s, plus de-duplication against what the owner already saw | Read (Apple `earliestBeginDate`); usage and force-quit effects Inferred |
-| C. Poll or stream while the app is open | No | Instant, but only in the foreground | Exists: the app already follows the SSE stream | Read (`apps/ios/README.md`) |
+| C. Poll or stream while the app is open | No | Instant, but only in the foreground | Exists: the app already follows the SSE stream | Read (retired iOS README) |
 
 **Decision D7: A, and only A, is the alert path.** It is the one option that reaches a locked phone, and it costs no new code because the server, the service worker and presence suppression already exist. B would add a second, unreliable alert path that can fire hours late and duplicate A, so it is not built. C stays what it is: live data while the app is open, not an alert.
 
@@ -283,7 +283,7 @@ Free-tier budget on the phone: SideStore and cairn use two of the three app slot
 
 What this means for the cairn app and build:
 
-- **One unsigned IPA** built on a macOS runner (`xcodebuild archive` with signing disabled, `Payload/` zipped to `.ipa`) on every `apps/ios/**` change on `main`, attached to a rolling `ios-latest` prerelease. The owner opens it on the phone and shares it to the signer. Today `apps/ios` has no CI job (Read, `apps/ios/README.md`). Updates install over the same bundle ID without uninstalling, which Seal's README also requires (Read).
+- **One unsigned IPA** built on a macOS runner (`xcodebuild archive` with signing disabled, `Payload/` zipped to `.ipa`) on every iOS client change on `main`, attached to a rolling `ios-latest` prerelease. The owner opens it on the phone and shares it to the signer. At writing the iOS client had no CI job (Read, retired iOS README). Updates install over the same bundle ID without uninstalling, which Seal's README also requires (Read).
 - **Install cairn as its own sideloaded app, not inside LiveContainer.** Inferred: an app run inside LiveContainer runs under the host app, so its own notification permission, background modes and keychain do not apply as a normal install.
 - **No hard-coded bundle ID**: signers rewrite it (Seal appends `.seal`, Seen; SideStore appends a team suffix, Inferred). The keychain uses the default access group, and no code compares `Bundle.main.bundleIdentifier`.
 - **No extensions in this version**: each extension needs its own App ID against the 10-per-7-days limit (Read), and Live Activities need APNs anyway.
@@ -326,7 +326,7 @@ Owner decision on 2026-11-12: the web app is settled first, and iOS follows it. 
 | 6 | `web`: project lens on the Coordinator conversation, composer preset, task cards | web | 3 |
 | 7 | `web`: phone width with Chat and Tasks tabs and drawer; deep-link query routes | web | 4, 5, 6 |
 | 8 | `ios`: Chat home tab and Tasks tab, drawer, `section` rows in Duet's order, task cards; no hard-coded bundle ID, no push entitlement, no extensions | ios | 2, 3 |
-| 9 | `ci`: macOS workflow that builds the unsigned IPA on `apps/ios/**` changes and attaches it to the rolling `ios-latest` prerelease | ci | 8 |
+| 9 | `ci`: macOS workflow that builds the unsigned IPA on iOS client changes and attaches it to the rolling `ios-latest` prerelease | ci | 8 |
 | 10 | `server`+`web`: per-device Web Push class toggles (`needs you`, `done`); `Open in app` link on the PWA thread page | server, web | 7 |
 | 11 | `ios`: `cairn://` deep-link handling and the presence heartbeat, so a thread on screen in the app suppresses its Web Push | ios | 8, 10 |
 | 12 | `desktop`: `apps/desktop` Electron window on the server origin, tray badge, notifications from the team stream, `cairn://`, AppImage and DMG | desktop | 4, 6, 7 |

@@ -62,7 +62,7 @@
     {
       "type": "setting",
       "key": "patchUserBodySchema.locale",
-      "userScenario": "Pick English or 简体中文 in Settings, Account, Language; notifications, Web Push, iOS alerts and chat-app messages composed while the app is closed arrive in that language, and another device adopts the same setting the next time it opens."
+      "userScenario": "Pick English or 简体中文 in Settings, Account, Language; notifications, Web Push and chat-app messages composed while the app is closed arrive in that language, and another device adopts the same setting the next time it opens."
     },
     {
       "type": "setting",

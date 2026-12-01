@@ -34,7 +34,7 @@ Data is sent to external services only when you connect an integration, enable a
   - If you configure IMAP/SMTP mail accounts, Cairn communicates directly with the mail servers you specify.
 - **Chat apps (`Settings → Chat apps`)**: If you connect Telegram, Slack, WeChat, or iMessage, messages and replies exchanged through those bots or bridges travel through the corresponding messaging platform.
 - **Push notifications and remote access (`Settings → Remote access`)**:
-  - Enabling Web Push or Apple Push Notification service (APNs) sends notification payloads through your browser vendor's push service or Apple's APNs.
+  - Enabling Web Push sends notification payloads through your browser vendor's push service.
   - Enabling Tailscale Serve or embedded `tsnet` (`CAIRN_TSNET=1`) communicates with Tailscale (or your configured `CAIRN_TSNET_CONTROL_URL`) for tailnet coordination. Tailscale log uploading is off by default unless `CAIRN_TSNET_UPLOAD_LOGS` is enabled.
 - **Optional observability / Langfuse (`CAIRN_OTEL_ENDPOINT` / `CAIRN_OTEL_ENV_FILE`)**: Off by default. When configured, the server and Runner export OpenTelemetry (OTLP) spans covering Coordinator turns, task steps, tool execution, and token usage to the endpoint you specify (such as a self-hosted or cloud Langfuse instance), with secret redaction applied before export.
 - **Optional Clerk authentication (`CAIRN_CLERK_*`)**: Off by default on self-hosted installations. When configured for a remote or hosted deployment, browser sign-in uses Clerk and the server verifies session JWTs against the configured Clerk JWKS URL.

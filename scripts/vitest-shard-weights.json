@@ -607,7 +607,6 @@
   "@xiechimon/cairn:test/antigravity-subscriptions.test.ts": 1867,
   "@xiechimon/cairn:test/api-compression.test.ts": 532,
   "@xiechimon/cairn:test/api-key-revoke.test.ts": 590,
-  "@xiechimon/cairn:test/apns.test.ts": 1417,
   "@xiechimon/cairn:test/app.test.ts": 978,
   "@xiechimon/cairn:test/archive-migration.test.ts": 1090,
   "@xiechimon/cairn:test/archive.test.ts": 5784,

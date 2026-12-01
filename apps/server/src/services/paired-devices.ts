@@ -10,13 +10,7 @@ import {
 import { and, asc, count, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import type { Context } from 'hono';
 import type { Db } from '../db/client.js';
-import {
-  apnsDevice,
-  browserSession,
-  pairedDevice,
-  pairingGrant,
-  pushSubscription,
-} from '../db/schema.js';
+import { browserSession, pairedDevice, pairingGrant, pushSubscription } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { hashCredential } from '../lib/hash.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -298,7 +292,6 @@ export function revokePairedDevice(db: Db, teamId: string, id: string): boolean 
   db.transaction((tx) => {
     tx.delete(browserSession).where(eq(browserSession.deviceId, id)).run();
     tx.delete(pushSubscription).where(eq(pushSubscription.pairedDeviceId, id)).run();
-    tx.delete(apnsDevice).where(eq(apnsDevice.pairedDeviceId, id)).run();
     tx.delete(pairedDevice).where(eq(pairedDevice.id, id)).run();
   });
   deviceStreamsOf(db).closeAll(id);

@@ -246,7 +246,7 @@ Reach:
 
 ### push-notifications
 
-**Phone push** (shipped, centrality 1). Web Push and APNs to the user's devices when something needs them, suppressed while they are looking at the thread.
+**Phone push** (shipped, centrality 1). Web Push to the user's devices when something needs them, suppressed while they are looking at the thread.
 
 States: Off, asking for permission, or on for this device; a notification opens the thread it names.
 
@@ -258,10 +258,10 @@ Reach:
 - Web routes: none
 - Keyboard shortcuts in its code: none
 - Test ids in its code: none
-- Research: [docs/research/ios-apns-push-2026-11-14.md](../../../docs/research/ios-apns-push-2026-11-14.md)
+- Research: **gap**: Web Push delivery and subscription lifecycle have no standalone research note
 - Frontend design: **gap**: the notify banner, device switch and push copy have no design
 - Backend design: **gap**: no design for subscriptions, presence suppression, receipts and the three push states
-- Evidence: `apps/web/e2e/push-device-switch.spec.ts`, `apps/web/e2e/notify-click.spec.ts`, `apps/server/test/push.test.ts`, `apps/server/test/apns.test.ts`
+- Evidence: `apps/web/e2e/push-device-switch.spec.ts`, `apps/web/e2e/notify-click.spec.ts`, `apps/server/test/push.test.ts`
 
 ### questions
 
@@ -1157,19 +1157,6 @@ Reach:
 - Frontend design: n/a: an existing daemon-local repository tool with no UI
 - Backend design: [docs/research/thread-category-runtime-cutover-3481.md](../../../docs/research/thread-category-runtime-cutover-3481.md)
 - Evidence: `apps/daemon/test/tag-tool.test.ts`, `apps/daemon/test/runner-create-tag.test.ts`
-
-### ios-app
-
-**iOS app** (planned, centrality 4). A native phone app with Live Activities, forked from Optio or t3code when the time comes.
-
-
-- Web routes: none
-- Keyboard shortcuts in its code: none
-- Test ids in its code: none
-- Research: **gap**: the Optio and t3code comparison has not been done
-- Frontend design: **gap**: not designed
-- Backend design: **gap**: not designed
-- Evidence: none
 
 ### thread-tags
 
