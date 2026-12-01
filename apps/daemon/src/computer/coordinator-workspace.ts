@@ -4,6 +4,7 @@ import {
   type WorkspaceToolOutcome,
 } from '../backend/coordinator-workspace-tools.js';
 import { setUpStepWorkspace } from '../step-workspace.js';
+import { pushWorkspaceSnapshot, type WorkspaceSyncClient } from '../workspace-sync.js';
 
 export type CoordinatorWorkspaceRunner = (
   call: ComputerCall & { tool: CoordinatorWorkspaceTool },
@@ -14,6 +15,7 @@ export function createCoordinatorWorkspaceRunner(deps: {
   workspace: WorktreeOps | undefined;
   workspacesRoot: string;
   machineName: string;
+  syncClient?: WorkspaceSyncClient;
   onRepoFallback?: (reason: string) => void;
 }): CoordinatorWorkspaceRunner {
   return async (call, signal) => {
@@ -46,16 +48,27 @@ export function createCoordinatorWorkspaceRunner(deps: {
         signal,
         cleanups,
         allowRepoFallback: true,
+        ...(deps.syncClient !== undefined ? { syncClient: deps.syncClient } : {}),
         ...(deps.onRepoFallback !== undefined ? { onRepoFallback: deps.onRepoFallback } : {}),
       });
       if ('error' in setup) return { text: setup.error, isError: true };
-      return await runCoordinatorWorkspaceTool(
+      const outcome = await runCoordinatorWorkspaceTool(
         call.tool,
         call.params,
         setup.cwd,
         call.callId,
         signal,
       );
+      if (setup.ws === null && deps.syncClient !== undefined) {
+        try {
+          await pushWorkspaceSnapshot(deps.syncClient, target.conversationId, setup.cwd, signal);
+        } catch (err) {
+          deps.onRepoFallback?.(
+            `workspace sync failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+      return outcome;
     } finally {
       for (const cleanup of cleanups.reverse()) await cleanup();
     }

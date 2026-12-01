@@ -152,6 +152,7 @@ import { agentReachEnabled, readScrapling, ScraplingProbe } from './web-tools.js
 import { WorkspaceManager } from './workspace.js';
 import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from './workspace-file-read.js';
+import { isWorkspaceSyncClient } from './workspace-sync.js';
 
 export interface MachineLoopOpts {
   config: DaemonConfig;
@@ -1730,6 +1731,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       workspace,
       workspacesRoot: config.workspacesDir,
       machineName: config.name,
+      ...(isWorkspaceSyncClient(client) ? { syncClient: client } : {}),
       onRepoFallback: (reason) =>
         logger.workspace(
           `project checkout unavailable for a Coordinator command (${reason}); using the thread's own folder`,

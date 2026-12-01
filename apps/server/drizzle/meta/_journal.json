@@ -2059,6 +2059,13 @@
       "when": 1796122672900,
       "tag": "0301_drop_apns_device",
       "breakpoints": true
+    },
+    {
+      "idx": 302,
+      "version": "6",
+      "when": 1796144301569,
+      "tag": "0302_past_silver_fox",
+      "breakpoints": true
     }
   ]
 }

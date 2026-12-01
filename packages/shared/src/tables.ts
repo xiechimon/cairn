@@ -89,6 +89,7 @@ export const DB_TABLES = [
   'design_version',
   'design_comment',
   'design_share',
+  'conversation_workspace_snapshot',
 ] as const;
 
 export type DbTable = (typeof DB_TABLES)[number];
@@ -165,4 +166,5 @@ export const INTERNAL_ONLY_TABLES = [
   'design_version',
   'design_comment',
   'design_share',
+  'conversation_workspace_snapshot',
 ] as const;

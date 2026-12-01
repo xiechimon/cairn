@@ -75,6 +75,7 @@ import { seedStepTranscript } from './step-transcript-seed.js';
 import { resetReusedWorkspaceForFreshSession, setUpStepWorkspace } from './step-workspace.js';
 import { STREAM_FIRST_EVENT_ENV, STREAM_IDLE_ENV } from './stream-watchdog.js';
 import type { WorkspaceFileService } from './workspace-file-read.js';
+import { isWorkspaceSyncClient, pushWorkspaceSnapshot } from './workspace-sync.js';
 
 export interface RunStepDeps {
   client: MachineApi;
@@ -453,6 +454,8 @@ async function runClaimedStep(
     signal: stop.signal,
     env: attachmentVerify ? { ...treeEnv, ...READONLY_GIT_ENV } : treeEnv,
     cleanups: stepCleanups,
+    ...(isWorkspaceSyncClient(client) ? { syncClient: client } : {}),
+    onSyncWarning: (line: string) => logger.workspace(line),
     ...(isChief
       ? {
           allowRepoFallback: true,
@@ -826,6 +829,15 @@ async function runClaimedStep(
         : undefined,
     );
     return;
+  }
+  if (ws === null && !attachmentVerify && isWorkspaceSyncClient(client)) {
+    try {
+      await pushWorkspaceSnapshot(client, convId, cwd, stop.signal);
+    } catch (err) {
+      logger.workspace(
+        `workspace push skipped: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
   await finishStepRun({
     client,

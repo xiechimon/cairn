@@ -46,6 +46,9 @@ import {
   runnerOutOfWindow,
   SESSION_FILE_NAME,
   transcriptUploadSchema,
+  workspaceSyncCommitBodySchema,
+  workspaceSyncMissingBlobsBodySchema,
+  workspaceSyncSha256Schema,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
@@ -141,8 +144,16 @@ import { phoneRowsForPresence } from './services/phone-computer.js';
 import { resumeRuntimeHeldBuilds } from './services/runtime-holds.js';
 import { readServerVersionInfo } from './services/server-version.js';
 import { modelTurnQueue } from './services/subscription-model-turn.js';
+import { requireTeamConversation } from './services/tool-guards.js';
 import { localeOfTeam } from './services/user-locale.js';
 import { acceptWorkspaceFile } from './services/workspace-file-read.js';
+import {
+  commitWorkspaceManifest,
+  findMissingWorkspaceBlobs,
+  getWorkspaceManifest,
+  putWorkspaceBlob,
+  readWorkspaceBlobForConversation,
+} from './services/workspace-sync.js';
 
 function resolvePresenceTargetVersion(
   latestRelease: string | null,
@@ -1163,5 +1174,72 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
     }
     c.header('cache-control', 'no-store');
     return c.json(mintMachineAccessToken(ctx.secretBox, row));
+  });
+
+  app.get('/api/machine/workspaces/:conversationId/manifest', (c) => {
+    const row = me(c);
+    const conversationId = c.req.param('conversationId');
+    requireTeamConversation(ctx.db, conversationId, row.teamId);
+    return c.json(getWorkspaceManifest(ctx.db, row.teamId, conversationId));
+  });
+
+  app.post('/api/machine/workspaces/:conversationId/missing-blobs', async (c) => {
+    const row = me(c);
+    const conversationId = c.req.param('conversationId');
+    requireTeamConversation(ctx.db, conversationId, row.teamId);
+    const body = parseWith(workspaceSyncMissingBlobsBodySchema, await jsonBody(c), 'body');
+    return c.json({
+      missing: findMissingWorkspaceBlobs(ctx.attachmentsDir, row.teamId, body.digests),
+    });
+  });
+
+  app.put('/api/machine/workspaces/:conversationId/blobs/:digest', async (c) => {
+    const row = me(c);
+    const conversationId = c.req.param('conversationId');
+    const sha256 = parseWith(workspaceSyncSha256Schema, c.req.param('digest'), 'path');
+    requireTeamConversation(ctx.db, conversationId, row.teamId);
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    putWorkspaceBlob(ctx.attachmentsDir, row.teamId, sha256, bytes);
+    return c.json({ ok: true as const });
+  });
+
+  app.get('/api/machine/workspaces/:conversationId/blobs/:digest', (c) => {
+    const row = me(c);
+    const conversationId = c.req.param('conversationId');
+    const sha256 = parseWith(workspaceSyncSha256Schema, c.req.param('digest'), 'path');
+    requireTeamConversation(ctx.db, conversationId, row.teamId);
+    const bytes = readWorkspaceBlobForConversation(
+      ctx.db,
+      ctx.attachmentsDir,
+      row.teamId,
+      conversationId,
+      sha256,
+    );
+    if (bytes === null) throw new HttpError(404, 'Workspace blob not found');
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return c.body(copy.buffer, 200, { 'Content-Type': 'application/octet-stream' });
+  });
+
+  app.post('/api/machine/workspaces/:conversationId/commit', async (c) => {
+    const row = me(c);
+    const conversationId = c.req.param('conversationId');
+    requireTeamConversation(ctx.db, conversationId, row.teamId);
+    const body = parseWith(workspaceSyncCommitBodySchema, await jsonBody(c), 'body');
+    const result = commitWorkspaceManifest(
+      ctx.db,
+      ctx.attachmentsDir,
+      row.teamId,
+      conversationId,
+      row.id,
+      body,
+    );
+    if (result.conflict) {
+      return c.json(
+        { error: 'Workspace version conflict', currentVersion: result.currentVersion },
+        409,
+      );
+    }
+    return c.json({ ok: true as const, version: result.version });
   });
 }

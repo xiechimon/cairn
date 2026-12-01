@@ -2235,3 +2235,25 @@ export const externalEffect = sqliteTable(
     ),
   ],
 );
+
+export const conversationWorkspaceSnapshot = sqliteTable(
+  'conversation_workspace_snapshot',
+  {
+    conversationId: text('conversationId').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull().default(0),
+    manifestJson: text('manifestJson').notNull(),
+    totalBytes: integer('totalBytes').notNull().default(0),
+    fileCount: integer('fileCount').notNull().default(0),
+    updatedByMachineId: text('updatedByMachineId'),
+    updatedAt: epochMs('updatedAt').notNull(),
+  },
+  (t) => [
+    index('conversation_workspace_snapshot_team_idx').on(t.teamId),
+    check('conversation_workspace_snapshot_version', sql`${t.version} >= 0`),
+    check('conversation_workspace_snapshot_bytes', sql`${t.totalBytes} >= 0`),
+    check('conversation_workspace_snapshot_count', sql`${t.fileCount} >= 0`),
+  ],
+);

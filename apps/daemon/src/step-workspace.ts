@@ -20,6 +20,7 @@ import type { TranscriptBuffer } from './journal.js';
 import { daemonText } from './machine-locale.js';
 import { localRepoUnreachableMessage, repoLabel } from './workspace.js';
 import { WorkspaceHookError } from './workspace-hooks.js';
+import { pullWorkspaceSnapshot, type WorkspaceSyncClient } from './workspace-sync.js';
 
 export type StepRepo = NonNullable<NonNullable<ClaimedStep['project']>['repo']>;
 
@@ -223,6 +224,8 @@ export interface StepWorkspaceSetupInput {
   cleanups: (() => void | Promise<void>)[];
   allowRepoFallback?: boolean;
   onRepoFallback?: (error: string) => void;
+  syncClient?: WorkspaceSyncClient;
+  onSyncWarning?: (error: string) => void;
 }
 
 export type StepWorkspaceSetup =
@@ -265,7 +268,23 @@ export async function setUpStepWorkspace(
     }
   }
   let cwd = ws?.cwd ?? join(input.workspacesRoot, input.claimed.conversationId);
-  if (!ws) mkdirSync(cwd, { recursive: true });
+  if (!ws) {
+    mkdirSync(cwd, { recursive: true });
+    if (!input.attachmentVerify && input.syncClient !== undefined) {
+      try {
+        await pullWorkspaceSnapshot(
+          input.syncClient,
+          input.claimed.conversationId,
+          cwd,
+          input.signal,
+        );
+      } catch (err) {
+        input.onSyncWarning?.(
+          `workspace pull skipped: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+  }
 
   const stepStartMs = Date.now();
   let headAtStart: string | null = null;

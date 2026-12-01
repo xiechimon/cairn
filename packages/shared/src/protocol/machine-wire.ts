@@ -910,6 +910,35 @@ export const MACHINE_WIRE_EXTENSIONS = [
     reason:
       '[design] Exchange a signed challenge for a short-lived Runner access token (docs/design/runner-short-lived-credentials.md)',
   },
+  {
+    method: 'GET',
+    path: '/api/machine/workspaces/{conversationId}/manifest',
+    reason:
+      '[design] Fetch latest incremental sync manifest for a non-repo conversation folder (docs/design/seamless-runner-switch-2026-12.md)',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/workspaces/{conversationId}/missing-blobs',
+    reason:
+      '[design] Query which SHA-256 content blobs are not yet present in the server conversation sync store',
+  },
+  {
+    method: 'PUT',
+    path: '/api/machine/workspaces/{conversationId}/blobs/{digest}',
+    reason:
+      '[design] Upload one SHA-256 verified content blob (<=5 MiB) before committing a workspace manifest',
+  },
+  {
+    method: 'GET',
+    path: '/api/machine/workspaces/{conversationId}/blobs/{digest}',
+    reason: '[design] Download one SHA-256 content blob referenced by a workspace manifest',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/workspaces/{conversationId}/commit',
+    reason:
+      '[design] Atomically commit an updated conversation workspace manifest guarded by monotonic expectedVersion (409 on stale conflict)',
+  },
 ] as const;
 
 export const MACHINE_WIRE = [

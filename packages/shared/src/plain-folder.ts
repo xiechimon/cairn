@@ -188,3 +188,45 @@ export function isPlainFolderExcluded(relPath: string, isDir: boolean): boolean 
   if (dot <= 0) return false;
   return EXCLUDED_EXTENSIONS.has(lower.slice(dot + 1));
 }
+
+const SYNC_EXCLUDED_DIR_NAMES = new Set(['.ssh', '.aws']);
+
+const SYNC_EXCLUDED_FILE_NAMES = new Set([
+  '.cairn-readonly-export',
+  '.cairn-plain-folder.json',
+  '.cairn-sync-state.json',
+  '.cairn-workspace-sync.json',
+  '.ds_store',
+  'thumbs.db',
+  '.env',
+  '.npmrc',
+  '.netrc',
+]);
+
+const SYNC_EXCLUDED_PRIVATE_RE =
+  /^(?:id_(?:rsa|ecdsa|ed25519|dsa)(?:\.|$)|(?:credentials?|secrets?)(?:[._-]|$))/i;
+
+const SYNC_EXCLUDED_EXTENSIONS = new Set(['tmp', 'swp', 'pem', 'key', 'p12', 'pfx']);
+
+export function isWorkspaceSyncExcluded(relPath: string, isDir: boolean): boolean {
+  const parts = relPath.split('/').filter(Boolean);
+  if (parts.length === 0) return false;
+  const checkDirs = isDir ? parts : parts.slice(0, -1);
+  for (const dir of checkDirs) {
+    if (EXCLUDED_DIR_NAMES.has(dir) || SYNC_EXCLUDED_DIR_NAMES.has(dir.toLowerCase())) {
+      return true;
+    }
+  }
+  if (isDir) return false;
+  const base = parts.at(-1) ?? '';
+  const lower = base.toLowerCase();
+  if (
+    SYNC_EXCLUDED_FILE_NAMES.has(lower) ||
+    lower.includes('.env') ||
+    SYNC_EXCLUDED_PRIVATE_RE.test(lower)
+  ) {
+    return true;
+  }
+  const dot = lower.lastIndexOf('.');
+  return dot > 0 && SYNC_EXCLUDED_EXTENSIONS.has(lower.slice(dot + 1));
+}

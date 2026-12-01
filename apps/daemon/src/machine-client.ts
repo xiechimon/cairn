@@ -43,7 +43,6 @@ import {
   type MachineTokenResponse,
   type MachineUploadUrlsResponse,
   type MachineWorkspaceFileReply,
-  type MachineWorkspaceReclaimResponse,
   machineAntigravityModelProbeCredentialSchema,
   machineAntigravityUsageProbeClaimSchema,
   machineAskResponseSchema,
@@ -77,6 +76,12 @@ import {
   type TranscriptRow,
   type TranscriptUpload,
   type WorkspaceFileResult,
+  type WorkspaceSyncCommitBody,
+  type WorkspaceSyncManifest,
+  workspaceSyncCommitResponseSchema,
+  workspaceSyncConflictResponseSchema,
+  workspaceSyncManifestSchema,
+  workspaceSyncMissingBlobsResponseSchema,
 } from '@cairn/shared';
 import { type DeviceKey, type DeviceProof, proveDeviceKey } from '@cairn/shared/runner-credential';
 
@@ -329,6 +334,31 @@ export interface MachineApi {
     input: { fileName: string; caption?: string; bytes: Buffer },
     signal?: AbortSignal,
   ): Promise<{ id: string; key: string; token: string; sha256: string }>;
+  getWorkspaceManifest?(
+    conversationId: string,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceSyncManifest>;
+  missingWorkspaceBlobs?(
+    conversationId: string,
+    digests: string[],
+    signal?: AbortSignal,
+  ): Promise<{ missing: string[] }>;
+  putWorkspaceBlob?(
+    conversationId: string,
+    sha256: string,
+    bytes: Uint8Array,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  getWorkspaceBlob?(
+    conversationId: string,
+    sha256: string,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array>;
+  commitWorkspaceManifest?(
+    conversationId: string,
+    body: WorkspaceSyncCommitBody,
+    signal?: AbortSignal,
+  ): Promise<{ conflict: true; currentVersion: number } | { conflict: false; version: number }>;
   stream(
     signal: AbortSignal,
     onEvent: (ev: MachineStreamEvent) => void,
@@ -643,6 +673,113 @@ export class MachineClient implements MachineApi {
       signal,
       parse: (raw) => machineOkResponseSchema.parse(raw),
     });
+  }
+
+  async getWorkspaceManifest(
+    conversationId: string,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceSyncManifest> {
+    return this.request(
+      'GET',
+      `/api/machine/workspaces/${encodeURIComponent(conversationId)}/manifest`,
+      {
+        signal: signal ?? AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
+        parse: (raw) => workspaceSyncManifestSchema.parse(raw),
+      },
+    );
+  }
+
+  async missingWorkspaceBlobs(
+    conversationId: string,
+    digests: string[],
+    signal?: AbortSignal,
+  ): Promise<{ missing: string[] }> {
+    return this.request(
+      'POST',
+      `/api/machine/workspaces/${encodeURIComponent(conversationId)}/missing-blobs`,
+      {
+        body: { digests },
+        signal: signal ?? AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
+        parse: (raw) => workspaceSyncMissingBlobsResponseSchema.parse(raw),
+      },
+    );
+  }
+
+  async putWorkspaceBlob(
+    conversationId: string,
+    sha256: string,
+    bytes: Uint8Array,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const token = this.opts.getToken?.();
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const res = await this.fetchImpl(
+      this.url(
+        `/api/machine/workspaces/${encodeURIComponent(conversationId)}/blobs/${encodeURIComponent(sha256)}`,
+      ),
+      {
+        method: 'PUT',
+        headers: {
+          'content-type': 'application/octet-stream',
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        body: copy.buffer,
+        signal: signal ?? AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
+      },
+    );
+    if (!res.ok) throw new MachineApiError(res.status, await res.text());
+    machineOkResponseSchema.parse(await res.json());
+  }
+
+  async getWorkspaceBlob(
+    conversationId: string,
+    sha256: string,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array> {
+    const token = this.opts.getToken?.();
+    const res = await this.fetchImpl(
+      this.url(
+        `/api/machine/workspaces/${encodeURIComponent(conversationId)}/blobs/${encodeURIComponent(sha256)}`,
+      ),
+      {
+        method: 'GET',
+        headers: {
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        signal: signal ?? AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
+      },
+    );
+    if (!res.ok) throw new MachineApiError(res.status, await res.text());
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  async commitWorkspaceManifest(
+    conversationId: string,
+    body: WorkspaceSyncCommitBody,
+    signal?: AbortSignal,
+  ): Promise<{ conflict: true; currentVersion: number } | { conflict: false; version: number }> {
+    const token = this.opts.getToken?.();
+    const res = await this.fetchImpl(
+      this.url(`/api/machine/workspaces/${encodeURIComponent(conversationId)}/commit`),
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(body),
+        signal: signal ?? AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
+      },
+    );
+    const text = await res.text();
+    if (res.status === 409) {
+      const conflict = workspaceSyncConflictResponseSchema.parse(JSON.parse(text));
+      return { conflict: true, currentVersion: conflict.currentVersion };
+    }
+    if (!res.ok) throw new MachineApiError(res.status, text);
+    const ok = workspaceSyncCommitResponseSchema.parse(JSON.parse(text));
+    return { conflict: false, version: ok.version };
   }
 
   async heartbeat(stepId: string, body: MachineHeartbeatBody = {}): Promise<void> {
