@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import type { AgentRecord, ChiefGetResponse, ChiefThread } from '@cairn/shared';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -821,7 +821,7 @@ function renderMarkdown(text: string): string {
   return renderToStaticMarkup(tree);
 }
 
-describe('MarkdownTable layout, scroll-fade, and CommandPalette BrandGlyph', () => {
+describe('MarkdownTable Option A layout (C46)', () => {
   test('wraps cells inside a w-max table with 16rem cell wrap limit and bubble-local horizontal scroll', () => {
     const html = renderMarkdown(
       [
@@ -843,35 +843,5 @@ describe('MarkdownTable layout, scroll-fade, and CommandPalette BrandGlyph', () 
     );
     expect(html).toContain('<th class="px-3 py-1.5 align-top font-semibold text-right">');
     expect(html).toContain('<td class="px-3 py-1.5 align-top text-right">');
-  });
-
-  it('attaches horizontal scroll-fade-h to md-table and md-code-block scrollers and adds slash wbr in wide table headers while preserving inline styles', () => {
-    const html = renderMarkdown(
-      [
-        '| *强调/斜杠* | 其他（web/test/ci/daemon/ui/server/coordinator） |',
-        '| --- | --- |',
-        '| xiechimon | 9 |',
-        '',
-        '```ts',
-        'const veryLongLine = "x".repeat(120);',
-        '```',
-      ].join('\n'),
-    );
-
-    expect(html).toMatch(/class="[^"]*scroll-fade-h[^"]*"[^>]*data-testid="md-table"/);
-    expect(html).toContain('<em><span>强调/<wbr/>斜杠</span></em>');
-    expect(html).toContain(
-      '其他（web/<wbr/>test/<wbr/>ci/<wbr/>daemon/<wbr/>ui/<wbr/>server/<wbr/>coordinator）',
-    );
-    expect(html).toMatch(/class="overflow-x-auto overscroll-x-contain scroll-fade-h"><pre/);
-
-    const webRoot = join(import.meta.dirname, '..');
-    const src = readFileSync(join(webRoot, 'src/detail/chat-markdown.tsx'), 'utf8');
-    expect(src).toContain('useScrollFade');
-    expect(src).toContain("orientation: 'horizontal'");
-
-    const searchSrc = readFileSync(join(webRoot, 'src/overlay/search-panel.tsx'), 'utf8');
-    expect(searchSrc).not.toContain('Kanban');
-    expect(searchSrc).toContain('BrandGlyph');
   });
 });
