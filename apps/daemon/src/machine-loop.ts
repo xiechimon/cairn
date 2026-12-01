@@ -98,6 +98,7 @@ import { RealScreen, realScreenHelper } from './computer/real-screen.js';
 import { OutboundComputerScreens } from './computer/screen-channel.js';
 import { createComputerScreenProvider } from './computer/screen-provider.js';
 import { defaultStagingRoot, stepWorkspacesRoot, sweepStagedUploads } from './computer/staging.js';
+import { createUserIdleProbe } from './computer/user-idle.js';
 import {
   computerSkillRoots as computerSkillRootsOfHome,
   readSkillUploadFiles,
@@ -1789,6 +1790,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     stagingRoot,
     workspaceFiles,
     ...(hostScreen ? { screen: hostScreen } : {}),
+    userIdle: { probe: createUserIdleProbe() },
     ...(orbComputer ? { orb: orbComputer } : {}),
     phones,
     cairnOrigins,

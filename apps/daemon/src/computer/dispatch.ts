@@ -9,6 +9,7 @@ import {
   isPhoneTool,
   OWN_COMPUTER_TOOL_NAMES,
   ownComputerHardlineRefusal,
+  sleep,
   WORKSPACE_FILE_CWD,
 } from '@cairn/shared';
 import { z } from 'zod';
@@ -45,6 +46,7 @@ import {
   readHostFileForAttach,
   writeStagedUpload,
 } from './staging.js';
+import { actionNeedsRealInput, type UserIdleGate, waitForUserIdle } from './user-idle.js';
 
 const OWN_MAC_TOOLS: ReadonlySet<string> = new Set(OWN_COMPUTER_TOOL_NAMES);
 
@@ -135,6 +137,7 @@ export interface ComputerDispatcherOptions {
   retryMaxMs?: number;
   cairnOrigins: readonly string[];
   agentBrowser?: () => AgentBrowserInstall | null;
+  userIdle?: UserIdleGate;
   phones?: Phones;
   stepTreeMarkers?: ReadonlyMap<string, string>;
   coordinatorWorkspace?: CoordinatorWorkspaceRunner;
@@ -199,6 +202,26 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     if (call.deadlineAt - now() <= FINAL_FRAME_MARGIN_MS) {
       await refuse(call, 'Too little time was left before the call deadline, so nothing ran');
       return;
+    }
+    if (options.userIdle !== undefined && actionNeedsRealInput(call.tool, call.params)) {
+      const gate = options.userIdle;
+      const patience =
+        gate.maxWaitMs === undefined
+          ? call.deadlineAt - FINAL_FRAME_MARGIN_MS
+          : now() + gate.maxWaitMs;
+      const verdict = await waitForUserIdle({
+        probe: gate.probe,
+        deadlineAt: patience,
+        now,
+        sleep: gate.sleep ?? sleep,
+      });
+      if (verdict === 'busy') {
+        await refuse(
+          call,
+          'Not run: you were using this computer, so nothing was typed or clicked',
+        );
+        return;
+      }
     }
     const poster = posterFor(call, controller);
     const request = {
