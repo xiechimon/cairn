@@ -46,7 +46,8 @@ export function lightTestRun(argv = process.argv) {
 }
 
 export function admitTestRun({ light = null } = {}) {
-  process[admission] ??= acquireSlot({ light }).then((lease) => {
+  const label = isPlaywrightRunner() ? 'playwright' : 'vitest';
+  process[admission] ??= acquireSlot({ light, label }).then((lease) => {
     Object.assign(process.env, leaseEnv(lease));
     return lease;
   });
