@@ -95,8 +95,9 @@ export function gradeScript(family: RepoFamily, variant: 'parent' | 'oracle'): s
     `tar -xf ${CASE_DIR}/parent.tar -C ${APP_DIR}`,
     ...(variant === 'oracle' ? oracle : []),
     `cp -r ${CASE_DIR}/tests/. ${APP_DIR}/`,
-    `cd ${APP_DIR}`,
-    `timeout ${GRADE_TIMEOUT_SECONDS} ${family.testCommand} ${tests}`,
+    'useradd -m grader 2>/dev/null || true',
+    `chown -R grader ${APP_DIR}`,
+    `exec su grader -s /bin/sh -c 'cd ${APP_DIR} && timeout ${GRADE_TIMEOUT_SECONDS} ${family.testCommand} ${tests}'`,
   ].join('\n');
 }
 
