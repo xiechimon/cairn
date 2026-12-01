@@ -2,7 +2,7 @@ import { COMPUTER_DESKTOP_TOOLS, COMPUTER_TOOLS, CORE_COORDINATOR_TOOLS } from '
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { machine as machineTable } from '../src/db/schema.js';
-import { browserOfferFor } from '../src/services/coordinator-browser.js';
+import { agentBrowserCandidates, browserOfferFor } from '../src/services/coordinator-browser.js';
 import {
   COORDINATOR_COMPUTER_TOOL_OFFERS,
   coordinatorToolDefs,
@@ -162,15 +162,22 @@ describe('Coordinator computer tool offers', () => {
 
     const s: TestServer = bootServer();
     try {
-      const macId = insertMachine(s, {
-        name: 'mac-browser',
+      const offlineId = insertMachine(s, {
+        name: 'mac-offline',
         capabilities: { mcpServers: [], skills: [], agentBrowser: true },
       });
-      s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, macId)).run();
+      const onlineId = insertMachine(s, {
+        name: 'mac-online',
+        capabilities: { mcpServers: [], skills: [], agentBrowser: true },
+      });
+      s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, offlineId)).run();
+      s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, onlineId)).run();
       const audience = { teamId: s.team.id, userId: s.user.id };
-      expect(browserOfferFor(s.db, audience, [])).toEqual({ agentBrowser: false, takeover: false });
-      s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, macId)).run();
       expect(browserOfferFor(s.db, audience, [])).toEqual({ agentBrowser: true, takeover: false });
+      expect(agentBrowserCandidates(s.db, audience).map((row) => row.id)).toEqual([
+        onlineId,
+        offlineId,
+      ]);
     } finally {
       s.dispose();
     }

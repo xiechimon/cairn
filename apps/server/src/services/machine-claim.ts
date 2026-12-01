@@ -901,9 +901,13 @@ function claimRepoCacheFor(db: object): Map<string, { id: number; expiresAt: num
 
 function isTransientClaimRepoLookupError(error: unknown): boolean {
   if (error instanceof GithubRateLimitedError) return true;
+  if (!(error instanceof HttpError)) return false;
+  if (error.status === 429 || error.status === 503 || error.status === 504) return true;
   return (
-    error instanceof HttpError &&
-    (error.status === 429 || error.status === 502 || error.status === 503 || error.status === 504)
+    error.status === 502 &&
+    /\bgithub api 5\d\d\b|^github (?:fetch (?:timeout|network error)|response not json)/i.test(
+      error.message,
+    )
   );
 }
 

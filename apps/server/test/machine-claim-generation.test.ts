@@ -191,7 +191,7 @@ describe('claim generation is fenced and strictly increasing', () => {
       const w = await githubWorld(async () => {
         entered.resolve();
         await release.promise;
-        return Response.json({}, { status: 500 });
+        return Response.json({}, { status: 410 });
       });
       const buildId = w.startBuild();
       const candidate = w.writer
