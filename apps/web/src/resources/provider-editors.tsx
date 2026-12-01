@@ -815,7 +815,10 @@ export function TeamProviderEditor({
             />
           </Field>
           <Field label={t('协议')}>
-            <span className="flex h-8 items-center truncate text-ui text-foreground">
+            <span
+              data-testid="provider-protocol"
+              className="flex h-8 min-w-0 items-center truncate rounded-(--radius-control) border border-border bg-secondary px-2.5 text-ui text-content-secondary"
+            >
               {PROTOCOL_LABELS[record.api]}
             </span>
           </Field>

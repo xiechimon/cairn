@@ -706,6 +706,29 @@ test('remote access: the empty state does not point at a switch that is not on t
   await expect(empty).not.toContainText('开关');
 });
 
+test('S6: narrow 390px Model routing wraps cleanly without clipping and empty FrequentModels renders unboxed', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/app/settings/routing?scenario=01');
+  const settings = page.getByRole('dialog', { name: '设置' });
+  const empty = settings.getByTestId('frequent-models-empty');
+  await expect(empty).toBeVisible();
+  expect(
+    await empty.evaluate((el) => el.closest('[data-slot="card"]') !== null),
+  ).toBe(false);
+
+  await page.goto('/app/settings/routing?scenario=model-routing');
+  const coordinator = page.getByRole('dialog', { name: '设置' }).getByTestId('routing-rule-coordinator');
+  await expect(coordinator).toBeVisible();
+  const box = await coordinator.boundingBox();
+  expect(box).not.toBeNull();
+  const overflow = await coordinator.evaluate(
+    (el) => el.scrollWidth > el.clientWidth + 1 || document.documentElement.scrollWidth > window.innerWidth + 1,
+  );
+  expect(overflow).toBe(false);
+});
+
 const SOURCE_R3 = {
   runtime: 'pi',
   provider: 'r3-gateway',

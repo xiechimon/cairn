@@ -127,7 +127,7 @@ export function ModelPicker({
           trigger.label
         ) : followDefault !== undefined && rule === null ? (
           <>
-            <span className="flex-none truncate">{followDefault.label}</span>
+            <span className="min-w-0 truncate">{followDefault.label}</span>
             {followDefault.detail !== null && (
               <span className="min-w-0 truncate text-meta text-content-tertiary">
                 {followDefault.detail}
@@ -139,7 +139,7 @@ export function ModelPicker({
         ) : (
           <>
             <Vendor aria-hidden className="size-4 flex-none" />
-            <span className="max-w-full flex-none truncate">
+            <span className="max-w-full min-w-0 truncate">
               {picked?.modelName ??
                 options.find((o) => o.modelId === shownId)?.modelName ??
                 shownId}

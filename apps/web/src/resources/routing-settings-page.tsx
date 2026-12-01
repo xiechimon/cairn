@@ -142,7 +142,7 @@ export function RuleRow({
         className="flex-wrap gap-y-2 py-2.5 max-sm:[&>span:first-child]:max-w-none"
         statusClassName="text-pretty break-keep"
       >
-        <div className="flex items-center justify-end gap-1.5 max-sm:w-full max-sm:justify-start">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1 max-sm:w-full max-sm:justify-start">
           {rule !== null && picked !== undefined && (
             <ThinkingLevelSelect
               levels={picked.coordinatorThinkingLevels}

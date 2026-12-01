@@ -13,7 +13,6 @@ import {
 } from '../components/providers/provider-panel.js';
 import { SETTINGS_ROW_CLS, SettingsCard, SettingsSection } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
-import { Empty } from '../components/ui/empty.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { FREQUENT_MODELS_ANCHOR } from './hrefs.js';
@@ -207,63 +206,62 @@ export function FrequentModelsCard({
         />
       }
     >
-      <SettingsCard>
-        {models.length === 0 ? (
-          <Empty
-            data-testid="frequent-models-empty"
-            className={cn(
-              SETTINGS_ROW_CLS,
-              'flex-none flex-row items-center justify-start text-left text-meta text-pretty text-content-tertiary',
-            )}
-          >
-            {addable.length === 0
-              ? t('暂无可添加的模型。')
-              : t('暂无常用模型，任务默认使用 Coordinator 的模型。')}
-          </Empty>
-        ) : models.length === 1 ? (
-          models.map((model, index) => (
-            <FrequentModelRow
-              key={frequentKey(model)}
-              model={model}
-              option={optionOf(model, options)}
-              onLevel={(thinkingLevel) =>
-                onChange(models.map((m, i) => (i === index ? { ...m, thinkingLevel } : m)))
-              }
-              onRemove={() => onChange(models.filter((_, i) => i !== index))}
+      {models.length === 0 ? (
+        <p
+          data-testid="frequent-models-empty"
+          className="px-1 text-meta text-pretty text-content-tertiary"
+        >
+          {addable.length === 0
+            ? t('暂无可添加的模型。')
+            : t('暂无常用模型，任务默认使用 Coordinator 的模型。')}
+        </p>
+      ) : (
+        <SettingsCard>
+          {models.length === 1 ? (
+            models.map((model, index) => (
+              <FrequentModelRow
+                key={frequentKey(model)}
+                model={model}
+                option={optionOf(model, options)}
+                onLevel={(thinkingLevel) =>
+                  onChange(models.map((m, i) => (i === index ? { ...m, thinkingLevel } : m)))
+                }
+                onRemove={() => onChange(models.filter((_, i) => i !== index))}
+              />
+            ))
+          ) : (
+            <SortableList
+              items={models}
+              getId={frequentKey}
+              getName={(model) => optionOf(model, options)?.modelName ?? model.modelId}
+              onReorder={(keys) => {
+                const reordered = keys.flatMap((key) => {
+                  const hit = byKey.get(key);
+                  return hit === undefined ? [] : [hit];
+                });
+                onChange(reordered, 'reorder');
+              }}
+              className="flex flex-col divide-y divide-border"
+              renderItem={(model, bind) => {
+                const key = frequentKey(model);
+                return (
+                  <FrequentModelRow
+                    model={model}
+                    option={optionOf(model, options)}
+                    bind={bind}
+                    onLevel={(thinkingLevel) =>
+                      onChange(
+                        models.map((m) => (frequentKey(m) === key ? { ...m, thinkingLevel } : m)),
+                      )
+                    }
+                    onRemove={() => onChange(models.filter((m) => frequentKey(m) !== key))}
+                  />
+                );
+              }}
             />
-          ))
-        ) : (
-          <SortableList
-            items={models}
-            getId={frequentKey}
-            getName={(model) => optionOf(model, options)?.modelName ?? model.modelId}
-            onReorder={(keys) => {
-              const reordered = keys.flatMap((key) => {
-                const hit = byKey.get(key);
-                return hit === undefined ? [] : [hit];
-              });
-              onChange(reordered, 'reorder');
-            }}
-            className="flex flex-col divide-y divide-border"
-            renderItem={(model, bind) => {
-              const key = frequentKey(model);
-              return (
-                <FrequentModelRow
-                  model={model}
-                  option={optionOf(model, options)}
-                  bind={bind}
-                  onLevel={(thinkingLevel) =>
-                    onChange(
-                      models.map((m) => (frequentKey(m) === key ? { ...m, thinkingLevel } : m)),
-                    )
-                  }
-                  onRemove={() => onChange(models.filter((m) => frequentKey(m) !== key))}
-                />
-              );
-            }}
-          />
-        )}
-      </SettingsCard>
+          )}
+        </SettingsCard>
+      )}
     </SettingsSection>
   );
 }
