@@ -1,4 +1,4 @@
-import type { RemoteRoutesResponse, TailnetAccess } from '@cairn/shared';
+import type { RemoteRoutesResponse } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -442,12 +442,8 @@ describe('conditional requests on hot list endpoints', () => {
 });
 
 describe('sensitive list endpoints stay uncacheable', () => {
-  test('remote routes redact the login URL for a paired device and never send a validator', async () => {
-    let tailnet: TailnetAccess | null = null;
-    const s = bootServer({
-      authToken: 'owner-token',
-      remote: { tailnetStatus: () => tailnet },
-    });
+  test('remote routes stay uncacheable for owner and paired devices and never send a validator', async () => {
+    const s = bootServer({ authToken: 'owner-token' });
     const owner = { authorization: 'Bearer owner-token' };
     const grant = issuePairingGrant(s.db);
     const paired = pairFromGrant(s.db, {
@@ -462,38 +458,24 @@ describe('sensitive list endpoints stay uncacheable', () => {
     expect(first.status).toBe(200);
     expect(first.headers.get('cache-control')).toBe('no-store');
     expect(first.headers.get('etag')).toBeNull();
-    expect(((await first.json()) as RemoteRoutesResponse).tailnet.state).toBe('off');
+    expect(((await first.json()) as RemoteRoutesResponse).routes).toEqual([]);
 
-    tailnet = {
-      enabled: true,
-      state: 'needs-login',
-      dnsName: null,
-      ips: [],
-      authUrl: 'https://login.tailscale.com/a/abc',
-      error: null,
-    };
     const ownerRes = await s.app.request('/api/remote/routes', {
       headers: { ...owner, 'if-none-match': BOGUS_TAG },
     });
     expect(ownerRes.status).toBe(200);
     expect(ownerRes.headers.get('cache-control')).toBe('no-store');
     expect(ownerRes.headers.get('etag')).toBeNull();
-    const ownerBody = (await ownerRes.json()) as RemoteRoutesResponse;
-    expect(ownerBody.tailnet.authUrl).toBe('https://login.tailscale.com/a/abc');
 
     const deviceRes = await s.app.request('/api/remote/routes', { headers: device });
     expect(deviceRes.status).toBe(200);
     expect(deviceRes.headers.get('cache-control')).toBe('no-store');
     expect(deviceRes.headers.get('etag')).toBeNull();
-    const deviceBody = (await deviceRes.json()) as RemoteRoutesResponse;
-    expect(deviceBody.tailnet.authUrl).toBe('https://login.tailscale.com/a/abc');
 
     const conditional = await s.app.request('/api/remote/routes', {
       headers: { ...device, 'if-none-match': BOGUS_TAG },
     });
     expect(conditional.status).toBe(200);
-    const conditionalBody = (await conditional.json()) as RemoteRoutesResponse;
-    expect(conditionalBody.tailnet.authUrl).toBe('https://login.tailscale.com/a/abc');
   });
 
   test('pairing grants stay uncacheable for owner and paired devices', async () => {

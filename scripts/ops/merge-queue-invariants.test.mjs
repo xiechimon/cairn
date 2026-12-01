@@ -134,7 +134,6 @@ test('efficiency & safety invariant: failed-only rerun binds to exact sha/run/at
     'vitest-integration',
     'e2e',
     'e2e-affected',
-    'tsnet-sidecar',
     'gates',
   ]) {
     const block = ci.split(`\n  ${jobName}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';

@@ -40,7 +40,7 @@
     {
       "id": "B5",
       "title": "Remote access and device and machine auth",
-      "scope": "Reaching cairn from the owner's other devices and adding machines: the tsnet route list and pairing page, seamless login from tailnet devices, and the browser machine-authorize flow. Design the pages and the enroll and pairing failure modes."
+      "scope": "Reaching cairn from the owner's other devices and adding machines: the LAN and Tailscale route list and pairing page, seamless login from tailnet devices, and the browser machine-authorize flow. Design the pages and the enroll and pairing failure modes."
     },
     {
       "id": "B6",
@@ -1433,8 +1433,8 @@
     {
       "id": "remote-access",
       "name": "Remote access over the tailnet",
-      "summary": "The built-in tsnet node with a route list (LAN, tailnet, Funnel), device pairing by QR code and the remote access settings page.",
-      "states": "No routes, routes listed by kind, pairing blocked with a reason, or a QR code for a new device.",
+      "summary": "LAN route list, external Tailscale Serve identity auth, device pairing by QR code and the remote access settings page.",
+      "states": "No routes, LAN routes listed, pairing blocked with a reason, or a QR code for a new device.",
       "centrality": 2,
       "status": "partial",
       "code": {
@@ -1444,11 +1444,8 @@
         "server": [
           "apps/server/src/routes-remote.ts",
           "apps/server/src/lib/clerk-auth.ts",
-          "apps/server/src/services/tsnet-remote.ts",
+          "apps/server/src/services/tailscale-serve.ts",
           "apps/server/src/services/paired-devices.ts"
-        ],
-        "other": [
-          "apps/tsnet-sidecar"
         ]
       },
       "routes": {
@@ -1471,17 +1468,15 @@
         "click testid:pairing-route-select"
       ],
       "research": [
-        "docs/research/remote-access-tsnet.md",
         "docs/research/seamless-device-auth-2026-11-08.md"
       ],
       "frontendDesign": {
         "gap": "the remote access page, route list and pairing flow have no design"
       },
       "backendDesign": [
-        "docs/research/remote-access-tsnet.md"
+        "docs/deploy/tailscale-mobile.md"
       ],
       "evidence": [
-        "apps/server/test/tsnet-remote.test.ts",
         "apps/server/test/remote-access.test.ts",
         "apps/web/test/pairing-origin.test.ts"
       ],
@@ -1528,14 +1523,14 @@
         "apps/web/test/auth-gate-close.test.ts",
         "apps/server/test/browser-session-status.test.ts",
         "apps/server/test/token-auth.test.ts",
-        "apps/server/test/tailnet-listener.test.ts"
+        "apps/server/test/ambient-owner.test.ts"
       ],
       "batch": "B5"
     },
     {
       "id": "desktop-app",
       "name": "Desktop app",
-      "summary": "A web shell that bundles the server, daemon, Coordinator and tsnet, so installing it makes the machine an executor.",
+      "summary": "A web shell that bundles the server, daemon and Coordinator, so installing it makes the machine an executor.",
       "centrality": 2,
       "status": "planned",
       "code": {

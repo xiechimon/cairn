@@ -6,7 +6,7 @@ import {
   isLoopbackPeer,
   normalizePeerAddress,
 } from './request-origin.js';
-import { serveIdentityLoginOf, tailnetIdentityOf, tailnetListenerOf } from './tailnet-listener.js';
+import { serveIdentityLoginOf } from './tailnet-listener.js';
 
 export type AmbientOwnerKind = 'tailnet' | 'loopback';
 
@@ -38,7 +38,6 @@ export async function ambientOwnerOf(
   c: Context,
   options: AmbientOwnerOptions,
 ): Promise<AmbientOwnerKind | null> {
-  if (tailnetListenerOf(c) !== null) return tailnetIdentityOf(c) === null ? null : 'tailnet';
   if (await tailnetServeOwner(c, options)) return 'tailnet';
   if (options.loopbackOwner === true && isDirectLoopbackPeer(c)) {
     return isLoopbackHostHeader(c.req.header('host')) ? 'loopback' : null;

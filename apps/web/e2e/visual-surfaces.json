@@ -131,7 +131,7 @@
     {
       "id": "remote-access",
       "url": "/app/settings/remote?scenario=01",
-      "ready": "[data-testid=\"remote-routes-empty\"], [data-testid=\"pairing-blocked\"], [data-testid=\"remote-access-switch\"]",
+      "ready": "[data-testid=\"remote-routes-empty\"], [data-testid=\"pairing-blocked\"]",
       "sources": [
         "apps/web/src/routes/remote-access-page.tsx"
       ]

@@ -57,7 +57,7 @@
 | [Mobile web and PWA](#mobile-web) | 2 | shipped | gap | yes | n/a | B6 |
 | [Phone computers](#phones) | 2 | partial | yes | yes | yes |  |
 | [Model providers and subscriptions](#providers) | 2 | shipped | yes | yes | yes |  |
-| [Remote access over the tailnet](#remote-access) | 2 | partial | yes | gap | yes | B5 |
+| [Remote access over the tailnet](#remote-access) | 2 | partial | yes (not on main) | gap | yes | B5 |
 | [Run trajectory](#run-log) | 2 | shipped | yes | yes | yes |  |
 | [Login and tailnet device auth](#tailnet-login) | 2 | partial | yes (not on main) | gap | yes | B5 |
 | [Token usage](#token-usage) | 2 | shipped | gap | yes | yes | B7 |
@@ -115,7 +115,7 @@ The per-task orb differentiator and the execution targets : how a user sees and 
 
 ### B5 · Remote access and device and machine auth
 
-Reaching cairn from the owner's other devices and adding machines: the tsnet route list and pairing page, seamless login from tailnet devices, and the browser machine-authorize flow. Design the pages and the enroll and pairing failure modes.
+Reaching cairn from the owner's other devices and adding machines: the LAN and Tailscale route list and pairing page, seamless login from tailnet devices, and the browser machine-authorize flow. Design the pages and the enroll and pairing failure modes.
 
 | Feature | Centrality | Missing |
 |---|---|---|
@@ -343,7 +343,7 @@ Small surfaces that work today without research or design: the Coordinator MCP f
 
 ### desktop-app
 
-**Desktop app** (planned). A web shell that bundles the server, daemon, Coordinator and tsnet, so installing it makes the machine an executor.
+**Desktop app** (planned). A web shell that bundles the server, daemon and Coordinator, so installing it makes the machine an executor.
 
 - Research: [docs/research/desktop-app-stack-2026-11-08.md](research/desktop-app-stack-2026-11-08.md) (not on main)
 - Frontend design: **gap**: no design for the window and install flow
@@ -407,11 +407,11 @@ Small surfaces that work today without research or design: the Coordinator MCP f
 
 ### remote-access
 
-**Remote access over the tailnet** (partial). The built-in tsnet node with a route list (LAN, tailnet, Funnel), device pairing by QR code and the remote access settings page.
+**Remote access over the tailnet** (partial). LAN route list, external Tailscale Serve identity auth, device pairing by QR code and the remote access settings page.
 
-- Research: [docs/research/remote-access-tsnet.md](research/remote-access-tsnet.md), [docs/research/seamless-device-auth-2026-11-08.md](research/seamless-device-auth-2026-11-08.md) (not on main)
+- Research: [docs/research/seamless-device-auth-2026-11-08.md](research/seamless-device-auth-2026-11-08.md) (not on main)
 - Frontend design: **gap**: the remote access page, route list and pairing flow have no design
-- Backend design: [docs/research/remote-access-tsnet.md](research/remote-access-tsnet.md)
+- Backend design: [docs/deploy/tailscale-mobile.md](deploy/tailscale-mobile.md)
 
 ### run-log
 

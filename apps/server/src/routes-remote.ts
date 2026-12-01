@@ -10,7 +10,6 @@ import {
   type RemoteDescriptor,
   tailnetBootstrapRetryBodySchema,
   tailnetBootstrapStartBodySchema,
-  tailnetSetBodySchema,
 } from '@cairn/shared';
 import type { Context, Hono } from 'hono';
 import type { AppContext } from './context.js';
@@ -18,7 +17,6 @@ import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError, parseWith } from './lib/errors.js';
 import { buildRemoteRoutes } from './lib/remote-routes.js';
 import { hasProxyForwardingHeaders } from './lib/request-origin.js';
-import { tailnetListenerOf } from './lib/tailnet-listener.js';
 import { matchesAuthToken, pairedDeviceIdOf } from './lib/token-auth.js';
 import { jsonBody } from './routes-helpers.js';
 import { requestIsSecure, setAuthCookie } from './services/browser-session.js';
@@ -70,7 +68,7 @@ export function registerRemoteRoutes(app: Hono, ctx: AppContext): void {
     if (ctx.authToken === null) {
       throw new HttpError(409, 'token auth is turned off');
     }
-    if (hasProxyForwardingHeaders(c) || tailnetListenerOf(c) !== null) {
+    if (hasProxyForwardingHeaders(c)) {
       return c.body(null, 403);
     }
     const body = parseWith(localProofBodySchema, await jsonBody(c), 'body');
@@ -87,11 +85,7 @@ export function registerRemoteRoutes(app: Hono, ctx: AppContext): void {
       listenHost: remote.listenHost,
       listenPort: remote.listenPort,
       interfaces: (remote.networkInterfaces ?? networkInterfaces)(),
-      tailnet: remote.tailnetStatus(),
     });
-    if (ctx.authToken !== null && c.get('ownerIdentity') === undefined) {
-      routes.tailnet.authUrl = null;
-    }
     return c.json(routes);
   });
 
@@ -161,14 +155,6 @@ export function registerRemoteRoutes(app: Hono, ctx: AppContext): void {
       throw new HttpError(404, 'pairing code not found');
     }
     return c.body(null, 204);
-  });
-
-  app.post('/api/remote/tailnet', async (c) => {
-    requireOwner(c);
-    c.header('cache-control', 'no-store');
-    if (remote.tailnet === undefined) throw new HttpError(404, 'tailnet access unavailable');
-    const body = parseWith(tailnetSetBodySchema, await jsonBody(c), 'body');
-    return c.json(await remote.tailnet.setEnabled(body.enabled));
   });
 
   const FEEDBACK_WINDOW_MS = 60_000;

@@ -34,7 +34,7 @@ Data is sent to external services only when you connect an integration, enable a
 - **Chat apps (`Settings → Chat apps`)**: If you connect Slack or WeChat, messages and replies exchanged through those bots travel through the corresponding messaging platform.
 - **Push notifications and remote access (`Settings → Remote access`)**:
   - Enabling Web Push sends notification payloads through your browser vendor's push service.
-  - Enabling Tailscale Serve or embedded `tsnet` (`CAIRN_TSNET=1`) communicates with Tailscale (or your configured `CAIRN_TSNET_CONTROL_URL`) for tailnet coordination. Tailscale log uploading is off by default unless `CAIRN_TSNET_UPLOAD_LOGS` is enabled.
+  - Enabling Tailscale Serve communicates with the local Tailscale daemon for tailnet identity verification and private HTTPS routing.
 - **Optional observability / Langfuse (`CAIRN_OTEL_ENDPOINT` / `CAIRN_OTEL_ENV_FILE`)**: Off by default. When configured, the server and Runner export OpenTelemetry (OTLP) spans covering Coordinator turns, task steps, tool execution, and token usage to the endpoint you specify (such as a self-hosted or cloud Langfuse instance), with secret redaction applied before export.
 - **Optional Clerk authentication (`CAIRN_CLERK_*`)**: Off by default on self-hosted installations. When configured for a remote or hosted deployment, browser sign-in uses Clerk and the server verifies session JWTs against the configured Clerk JWKS URL.
 - **Explicit user-initiated actions**:

@@ -1,14 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -280,12 +272,6 @@ async function seedTopModels(ctx) {
       models: existing,
     }).catch(() => {});
   });
-}
-
-async function seedTsnet(userData) {
-  const dir = join(userData, 'home', 'server');
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'tsnet-remote.json'), JSON.stringify({ enabled: true }));
 }
 
 async function uploadAttachment(ctx, fileName, mimeType, bytes) {
@@ -903,27 +889,13 @@ async function checkAttachment(page, ctx) {
 
 async function checkRemote(page, ctx) {
   const routes = await api(ctx, 'GET', '/api/remote/routes');
-  const expected = routes.tailnet.enabled === true;
+  assert.ok(Array.isArray(routes.routes), 'remote routes response missing routes array');
   await openSettings(page, ctx, 'remote');
-  const toggle = page.getByTestId('remote-access-switch');
-  await toggle.waitFor({ timeout: UI_WAIT_MS });
-  const rendered = async () =>
-    (await toggle.getAttribute('aria-checked')) === 'true' ||
-    (await toggle.getAttribute('data-checked')) !== null;
-  const deadline = Date.now() + UI_WAIT_MS;
-  let on = await rendered();
-  while (on !== expected && Date.now() < deadline) {
-    await delay(400);
-    on = await rendered();
-  }
-  assert.equal(
-    on,
-    expected,
-    `remote access switch renders ${on ? 'on' : 'off'} but saved state is ${
-      expected ? 'on' : 'off'
-    }`,
-  );
-  return `switch ${on ? 'on' : 'off'}, matches saved state`;
+  await page
+    .locator('[data-testid="remote-routes-empty"], [data-testid="pairing-blocked"]')
+    .first()
+    .waitFor({ timeout: UI_WAIT_MS });
+  return `${routes.routes.length} remote route(s)`;
 }
 
 async function checkServeApp(_page, ctx) {
@@ -1406,7 +1378,6 @@ async function connectApp(appPath, prevAppPath) {
   if (!existsSync(executable)) {
     throw new Error(`no executable at ${executable}; pass the path to Cairn.app`);
   }
-  await seedTsnet(scratch);
   let seededTables;
   let stepSamples;
   if (prevAppPath !== null) {

@@ -574,33 +574,6 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     });
   });
 
-  test('settings remote: tailnet toggle failure keeps empty block below steady', async ({ page }) => {
-    await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
-      if (path === '/api/remote/routes') {
-        return json({
-          environmentId: 'env-1',
-          routes: [],
-          tailnet: { enabled: false, state: 'off', dnsName: null, authUrl: null, error: null },
-        });
-      }
-      if (path === '/api/remote/tailnet' && route.request().method() === 'POST') {
-        return delay(650).then(() => json({ error: 'failed' }, 500));
-      }
-      return undefined;
-    });
-
-    await page.goto('/app/settings/remote');
-    const below = page.getByTestId('remote-routes-empty');
-    await expect(below).toBeVisible();
-
-    await expectNoLayoutShift(page, below, 'remote tailnet toggle failure', async () => {
-      await page.getByTestId('remote-access-switch').click();
-      await expect(
-        page.locator('[data-sonner-toast]').filter({ hasText: '远程访问未能打开，请重试' }),
-      ).toBeVisible();
-    });
-  });
-
   test(`project settings (${mode}): repo validation and branch load error wrap below controls without shifting layout`, async ({
     page,
   }) => {

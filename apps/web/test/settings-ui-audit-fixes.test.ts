@@ -79,7 +79,6 @@ describe('settings UI audit fixes', () => {
     expect(skillImport).not.toContain('>{error.detail}<');
 
     const remoteAccess = readFileSync(resolve(WEB_SRC, 'routes/remote-access-page.tsx'), 'utf8');
-    expect(remoteAccess).toContain('<SignInView');
     expect(remoteAccess).toContain('<Empty');
   });
 });

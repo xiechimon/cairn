@@ -1,6 +1,5 @@
 import { createECDH, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -11,14 +10,12 @@ import {
   type PairResponse,
   type RemoteRoutesResponse,
   remoteDescriptorSchema,
-  type TailnetAccess,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { pairedDevice, pairingGrant, pushSubscription } from '../src/db/schema.js';
 import { environmentIdPathOf, loadOrCreateEnvironmentId } from '../src/lib/environment-id.js';
-import { listenOnTailnetSocket } from '../src/lib/tailnet-listener.js';
 import { seedLocalMachine } from '../src/services/machines.js';
 import { pairFromGrant } from '../src/services/paired-devices.js';
 import { bootServer, ownBuildConversation, type TestServer } from './helpers.js';
@@ -57,18 +54,6 @@ function call(
         : { incoming: { socket: { remoteAddress: options.peer } } },
     ),
   );
-}
-
-function readyStatus(overrides: Partial<TailnetAccess> = {}): TailnetAccess {
-  return {
-    enabled: true,
-    state: 'ready',
-    authUrl: null,
-    ips: ['100.64.0.7'],
-    dnsName: 'cairn-box.tail1234.ts.net',
-    error: null,
-    ...overrides,
-  };
 }
 
 test('a mismatched pairing environment does not consume the grant or set a cookie', async () => {
@@ -285,22 +270,12 @@ describe('F-R1 routes: listeners, interfaces and tailnet', () => {
     expect(body.routes).toEqual([{ kind: 'lan', url: 'http://192.168.1.20:8787' }]);
   });
 
-  test('a tailnet route appears only when the sidecar is ready, built from the ready event', async () => {
-    const body = await routesOf({ tailnetStatus: () => readyStatus() });
-    expect(body.routes).toEqual([{ kind: 'tailnet', url: 'https://cairn-box.tail1234.ts.net' }]);
-    expect(body.tailnet).toEqual({
-      enabled: true,
-      state: 'ready',
-      dnsName: 'cairn-box.tail1234.ts.net',
-      ips: ['100.64.0.7'],
-      authUrl: null,
-      error: null,
-    });
-  });
-
   test('request headers never reach the advertised origin', async () => {
     const body = await routesOf(
-      { tailnetStatus: () => readyStatus() },
+      {
+        listenHost: '192.168.1.20',
+        networkInterfaces: () => interfaces,
+      },
       {
         ...ownerHeaders,
         host: 'evil.example',
@@ -310,93 +285,7 @@ describe('F-R1 routes: listeners, interfaces and tailnet', () => {
       },
     );
     expect(JSON.stringify(body)).not.toContain('evil.example');
-    expect(body.routes).toEqual([{ kind: 'tailnet', url: 'https://cairn-box.tail1234.ts.net' }]);
-  });
-
-  test.each(['restarting', 'failed', 'stopped', 'starting'] as const)(
-    'F10: a %s sidecar removes the tailnet route and leaks no error text',
-    async (state) => {
-      const body = await routesOf({
-        tailnetStatus: () => readyStatus({ state, error: 'crashed' }),
-      });
-      expect(body.routes).toEqual([]);
-      expect(body.tailnet.dnsName).toBeNull();
-      expect(body.tailnet.ips).toEqual([]);
-      expect(JSON.stringify(body)).not.toContain('secret path');
-    },
-  );
-
-  test('a login-needed sidecar surfaces the auth URL and no route', async () => {
-    const body = await routesOf({
-      tailnetStatus: () =>
-        readyStatus({
-          state: 'needs-login',
-          authUrl: 'https://login.tailscale.com/a/abc',
-          dnsName: null,
-          ips: [],
-        }),
-    });
-    expect(body.routes).toEqual([]);
-    expect(body.tailnet.authUrl).toBe('https://login.tailscale.com/a/abc');
-  });
-
-  test('a paired device receives the tailnet login URL just like the owner', async () => {
-    const s = bootServer({
-      authToken: OWNER,
-      remote: {
-        tailnetStatus: () =>
-          readyStatus({
-            state: 'needs-login',
-            authUrl: 'https://login.tailscale.com/a/abc',
-            dnsName: null,
-            ips: [],
-          }),
-      },
-    });
-    const paired = await pairDevice(s);
-    const deviceRes = await call(s, 'GET', '/api/remote/routes', {
-      headers: { authorization: `Bearer ${paired.token}` },
-    });
-    expect(deviceRes.status).toBe(200);
-    const deviceBody = (await deviceRes.json()) as RemoteRoutesResponse;
-    expect(deviceBody.tailnet.state).toBe('needs-login');
-    expect(deviceBody.tailnet.authUrl).toBe('https://login.tailscale.com/a/abc');
-    const ownerBody = (await (
-      await call(s, 'GET', '/api/remote/routes', { headers: ownerHeaders })
-    ).json()) as RemoteRoutesResponse;
-    expect(ownerBody.tailnet.authUrl).toBe('https://login.tailscale.com/a/abc');
-  });
-
-  test('the login URL is not hidden when token auth is off (every caller is the owner)', async () => {
-    const s = bootServer({
-      authToken: null,
-      remote: {
-        tailnetStatus: () =>
-          readyStatus({
-            state: 'needs-login',
-            authUrl: 'https://login.tailscale.com/a/abc',
-            dnsName: null,
-            ips: [],
-          }),
-      },
-    });
-    const res = await call(s, 'GET', '/api/remote/routes');
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as RemoteRoutesResponse;
-    expect(body.tailnet.state).toBe('needs-login');
-    expect(body.tailnet.authUrl).toBe('https://login.tailscale.com/a/abc');
-  });
-
-  test('an unsafe DNS name from the sidecar is dropped, not echoed', async () => {
-    const body = await routesOf({
-      tailnetStatus: () => readyStatus({ dnsName: 'evil.example/path@attacker.test' }),
-    });
-    expect(body.routes).toEqual([]);
-  });
-
-  test('tsnet off: state off and no tailnet route', async () => {
-    const body = await routesOf({ tailnetStatus: () => null });
-    expect(body.tailnet.state).toBe('off');
+    expect(body.routes).toEqual([{ kind: 'lan', url: 'http://192.168.1.20:8787' }]);
   });
 
   test('no token: 401, and a forged tailnet identity header does not authenticate', async () => {
@@ -747,65 +636,6 @@ describe('environment id', () => {
     );
     expect(new Set(ids).size).toBe(1);
     expect(existsSync(path)).toBe(true);
-  });
-});
-
-describe('F-T1 tailnet listener carries the same guarantees', () => {
-  function overSocket(
-    socketPath: string,
-    method: string,
-    path: string,
-    headers: Record<string, string>,
-    body?: string,
-  ): Promise<{ status: number; body: string }> {
-    return new Promise((resolve, reject) => {
-      const req = request({ socketPath, method, path, headers }, (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => chunks.push(chunk));
-        res.on('end', () =>
-          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }),
-        );
-      });
-      req.on('error', reject);
-      req.end(body);
-    });
-  }
-
-  test('forged host, forwarding and identity headers neither authenticate nor change the origin', async () => {
-    const s = bootServer({ authToken: OWNER, remote: { tailnetStatus: () => readyStatus() } });
-    const dir = makeTestTempDir('tl-');
-    tmpDirs.push(dir);
-    const socketPath = `${dir}/t.sock`;
-    const listener = await listenOnTailnetSocket(
-      s.app,
-      socketPath,
-      () => 'cairn-box.tail1234.ts.net',
-    );
-    try {
-      const forged = {
-        host: 'evil.example',
-        'x-forwarded-host': 'evil.example',
-      };
-      expect((await overSocket(socketPath, 'GET', '/api/remote/routes', forged)).status).toBe(401);
-      expect((await overSocket(socketPath, 'POST', '/api/remote/pairing', forged)).status).toBe(
-        401,
-      );
-      const signedIn = { ...forged, 'tailscale-user-login': 'owner@example.com' };
-      expect((await overSocket(socketPath, 'POST', '/api/remote/pairing', signedIn)).status).toBe(
-        403,
-      );
-      const routes = await overSocket(socketPath, 'GET', '/api/remote/routes', {
-        ...forged,
-        ...ownerHeaders,
-      });
-      expect(routes.status).toBe(200);
-      expect(routes.body).not.toContain('evil.example');
-      expect(routes.body).toContain('https://cairn-box.tail1234.ts.net');
-      const descriptor = await overSocket(socketPath, 'GET', '/api/remote/descriptor', forged);
-      expect(JSON.parse(descriptor.body)).toEqual({ environmentId: ENVIRONMENT_ID, version: 1 });
-    } finally {
-      await listener.close();
-    }
   });
 });
 

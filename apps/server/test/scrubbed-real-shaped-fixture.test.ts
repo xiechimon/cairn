@@ -5,19 +5,8 @@ import { bootServer } from './helpers.js';
 import { seedScrubbedRealShapedWorld } from './scrubbed-real-shaped-fixture.js';
 
 describe('the scrubbed real-shaped server fixture', () => {
-  test('carries two active runners, one retired row, an expired subscription, and remote mode', () => {
-    const s = bootServer({
-      remote: {
-        tailnetStatus: () => ({
-          enabled: true,
-          state: 'ready',
-          dnsName: 'cairn.example.ts.net',
-          ips: ['100.64.0.1'],
-          authUrl: null,
-          error: null,
-        }),
-      },
-    });
+  test('carries two active runners, one retired row, and an expired subscription', () => {
+    const s = bootServer();
     try {
       const seeded = seedScrubbedRealShapedWorld(s);
       const active = s.db

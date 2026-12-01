@@ -926,8 +926,6 @@
   "@xiechimon/cairn:test/top-models.test.ts": 898,
   "@xiechimon/cairn:test/transcript-origin-backfill.test.ts": 707,
   "@xiechimon/cairn:test/transcript-origin.test.ts": 829,
-  "@xiechimon/cairn:test/tsnet-remote.test.ts": 3020,
-  "@xiechimon/cairn:test/tsnet-sidecar.test.ts": 209,
   "@xiechimon/cairn:test/unassigned-build.test.ts": 625,
   "@xiechimon/cairn:test/unified-diff.test.ts": 40,
   "@xiechimon/cairn:test/unplaceable-steps.test.ts": 1418,

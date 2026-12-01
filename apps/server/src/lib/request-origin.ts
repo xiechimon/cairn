@@ -4,12 +4,7 @@ import type { Http2Bindings, HttpBindings } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import type { Context } from 'hono';
 import { forwardedOrigin } from './forwarded-origin.js';
-import {
-  hasTailscaleIdentityHeaders,
-  tailnetIdentityOf,
-  tailnetListenerOf,
-  tailnetOriginOf,
-} from './tailnet-listener.js';
+import { hasTailscaleIdentityHeaders } from './tailnet-listener.js';
 
 type NodeBindings = HttpBindings | Http2Bindings;
 
@@ -92,12 +87,7 @@ export function isTrustedProxyPeer(c: Context, trustedProxies?: ReadonlySet<stri
 }
 
 export function isDirectLoopbackPeer(c: Context): boolean {
-  return (
-    isLoopbackPeer(c) &&
-    tailnetListenerOf(c) === null &&
-    !hasTailscaleIdentityHeaders(c) &&
-    !hasProxyForwardingHeaders(c)
-  );
+  return isLoopbackPeer(c) && !hasTailscaleIdentityHeaders(c) && !hasProxyForwardingHeaders(c);
 }
 
 function parseIpCandidate(raw: string): string | null {
@@ -179,8 +169,8 @@ function extractProxiedClientIp(c: Context, trustedProxies?: ReadonlySet<string>
 
 export function requestPeerOf(c: Context, trustedProxies?: ReadonlySet<string>): string {
   const address = peerAddressOf(c);
-  const peer = tailnetIdentityOf(c)?.login ?? address ?? 'unknown';
-  if (tailnetOriginOf(c) !== null || address === undefined) return peer;
+  const peer = address ?? 'unknown';
+  if (address === undefined) return peer;
   if (isTrustedProxyPeer(c, trustedProxies) && hasProxyForwardingHeaders(c)) {
     return extractProxiedClientIp(c, trustedProxies) ?? `proxied:${address}`;
   }
@@ -200,9 +190,6 @@ export function requestOrigin(
   trustedWebOrigin?: string,
   trustedProxies?: ReadonlySet<string>,
 ): string {
-  const tailnet = tailnetOriginOf(c);
-  if (tailnet !== null) return new URL(tailnet).origin;
-
   const requestUrl = new URL(c.req.url);
   const env = c.env as (Partial<NodeBindings> & { server?: NodeBindings }) | undefined;
   const socket = (env?.server ?? env)?.incoming?.socket;

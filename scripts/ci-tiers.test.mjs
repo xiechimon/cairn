@@ -394,7 +394,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
 
     assert.deepEqual(runClassify({ 'docs/research/note.md': 'note\n' }), {
       'has-code': 'false',
-      'has-sidecar': 'false',
       'gates-needed': 'false',
       'ops-selftests': 'false',
       'needs-integration': 'false',
@@ -409,7 +408,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
 
     assert.deepEqual(runClassify({ 'apps/web/src/foo.test.ts': 'export {};\n' }), {
       'has-code': 'true',
-      'has-sidecar': 'false',
       'gates-needed': 'true',
       'ops-selftests': 'false',
       'needs-integration': 'false',
@@ -423,7 +421,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
 
     assert.deepEqual(runClassify({ 'apps/daemon/src/worker.ts': 'export const a = 1;\n' }), {
       'has-code': 'true',
-      'has-sidecar': 'false',
       'gates-needed': 'true',
       'ops-selftests': 'false',
       'needs-integration': 'true',
@@ -437,7 +434,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
 
     assert.deepEqual(runClassify({ 'apps/web/e2e/board-shell.spec.ts': '// spec\n' }), {
       'has-code': 'true',
-      'has-sidecar': 'false',
       'gates-needed': 'true',
       'ops-selftests': 'false',
       'needs-integration': 'false',
@@ -451,7 +447,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
 
     assert.deepEqual(runClassify({ 'apps/web/e2e/unused-helper.ts': 'export const u = 1;\n' }), {
       'has-code': 'true',
-      'has-sidecar': 'false',
       'gates-needed': 'true',
       'ops-selftests': 'false',
       'needs-integration': 'false',
@@ -465,7 +460,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
 
     assert.deepEqual(runClassify({ 'apps/server/src/routes.ts': 'export const r = 1;\n' }), {
       'has-code': 'true',
-      'has-sidecar': 'false',
       'gates-needed': 'true',
       'ops-selftests': 'false',
       'needs-integration': 'true',
@@ -479,7 +473,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
 
     assert.deepEqual(runClassify({ 'apps/web/src/pages/Home.tsx': 'export const h = 1;\n' }), {
       'has-code': 'true',
-      'has-sidecar': 'false',
       'gates-needed': 'true',
       'ops-selftests': 'false',
       'needs-integration': 'false',
@@ -495,7 +488,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
       runClassify({ 'apps/web/src/components/Button.tsx': 'export const b = 1;\n' }),
       {
         'has-code': 'true',
-        'has-sidecar': 'false',
         'gates-needed': 'true',
         'ops-selftests': 'false',
         'needs-integration': 'false',
@@ -510,7 +502,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
 
     assert.deepEqual(runClassify({ 'packages/shared/src/index.ts': 'export const s = 1;\n' }), {
       'has-code': 'true',
-      'has-sidecar': 'false',
       'gates-needed': 'true',
       'ops-selftests': 'true',
       'needs-integration': 'true',
@@ -522,23 +513,8 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'desktop-smoke': 'false',
     });
 
-    assert.deepEqual(runClassify({ 'apps/tsnet-sidecar/main.go': 'package main\n' }), {
-      'has-code': 'true',
-      'has-sidecar': 'true',
-      'gates-needed': 'true',
-      'ops-selftests': 'false',
-      'needs-integration': 'false',
-      'e2e-tier': 'none',
-      'e2e-affected-shards': '[1]',
-      'e2e-fallback-core': 'false',
-      'verification-tier': 'full',
-      'eval-needed': 'false',
-      'desktop-smoke': 'false',
-    });
-
     assert.deepEqual(runClassify({ 'apps/desktop/src/native-tray.ts': 'export const t = 1;\n' }), {
       'has-code': 'true',
-      'has-sidecar': 'false',
       'gates-needed': 'true',
       'ops-selftests': 'false',
       'needs-integration': 'false',
@@ -578,7 +554,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
         ),
         {
           'has-code': 'true',
-          'has-sidecar': 'false',
           'gates-needed': 'true',
           'ops-selftests': 'true',
           'needs-integration': 'true',
@@ -597,7 +572,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
         ),
         {
           'has-code': 'true',
-          'has-sidecar': 'false',
           'gates-needed': 'true',
           'ops-selftests': 'true',
           'needs-integration': 'true',
@@ -613,7 +587,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
         runClassify({ 'docs/research/preflight-doc.md': 'note\n' }, { env: preflight }),
         {
           'has-code': 'false',
-          'has-sidecar': 'false',
           'gates-needed': 'false',
           'ops-selftests': 'false',
           'needs-integration': 'false',
@@ -630,7 +603,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
 
     assert.deepEqual(runClassify({ '.github/workflows/ci.yml': 'name: ci\n' }), {
       'has-code': 'true',
-      'has-sidecar': 'false',
       'gates-needed': 'true',
       'ops-selftests': 'true',
       'needs-integration': 'true',
@@ -649,7 +621,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
       ),
       {
         'has-code': 'true',
-        'has-sidecar': 'true',
         'gates-needed': 'true',
         'ops-selftests': 'true',
         'needs-integration': 'true',
@@ -693,7 +664,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
       delete stacked['base-sha'];
       assert.deepEqual(stacked, {
         'has-code': 'true',
-        'has-sidecar': 'false',
         'gates-needed': 'true',
         'ops-selftests': 'false',
         'needs-integration': 'true',
@@ -721,7 +691,6 @@ test('check fails when the gates job is red, cancelled or skipped while it was n
       .replaceAll('${{ needs.gates.result }}', gates)
       .replaceAll('${{ needs.changes.outputs.gates-needed }}', needed)
       .replaceAll('${{ needs.changes.outputs.has-code }}', 'true')
-      .replaceAll('${{ needs.changes.outputs.has-sidecar }}', 'true')
       .replaceAll('${{ needs.changes.outputs.needs-integration }}', 'true')
       .replace(/\$\{\{ needs\.[\w-]+\.result \}\}/g, 'success')
       .replace(/\$\{\{[^}]*\}\}/g, 'false');

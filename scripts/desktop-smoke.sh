@@ -10,11 +10,8 @@ pnpm --filter @cairn/web build
 pnpm --filter @xiechimon/cairn build
 pnpm --filter @xiechimon/cairn-cli build
 node apps/server/scripts/stage-web.mjs
-mkdir -p apps/tsnet-sidecar/dist
-(cd apps/tsnet-sidecar && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags '-s -w' -o dist/tsnet-sidecar-darwin-arm64 .)
 pnpm --filter @cairn/desktop stage-server
 pnpm --filter @cairn/desktop stage-runner
-test -f apps/desktop/server/tsnet-sidecar-darwin-arm64
 
 apps/desktop/scripts/new-signing-certificate.sh "$work/throwaway" 'Cairn CI Throwaway' 2
 GITHUB_ENV="$work/signing.env" apps/desktop/scripts/import-signing-identity.sh \

@@ -153,5 +153,5 @@ loginctl enable-linger "$USER"
 ## Next steps
 
 - Every server and daemon environment variable: [configuration.md](./configuration.md).
-- Private access from your phone over Tailscale: [deploy/tailscale-mobile.md](./deploy/tailscale-mobile.md). Embedded tsnet with automatic route choice is planned.
+- Private access from your phone over Tailscale: [deploy/tailscale-mobile.md](./deploy/tailscale-mobile.md).
 - Engineering canon: [spec/](./spec/), starting with [spec/19-test-layering-and-blast-radius.md](./spec/19-test-layering-and-blast-radius.md).

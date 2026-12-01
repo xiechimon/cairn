@@ -63,7 +63,6 @@ const ALLOWED: Record<string, string> = {
     'whether a volume folds case is a filesystem fact shared by every instance',
   'apps/server/src/lib/remote-routes.ts:WILDCARD_HOSTS': 'constant lookup table',
   'apps/server/src/lib/token-auth.ts:READ_METHODS': 'constant lookup table',
-  'apps/server/src/lib/tsnet-sidecar.ts:INHERITED_ENV_NAMES': 'constant lookup table',
   'apps/server/src/services/blockers.ts:DEAD_ENDS': 'constant lookup table',
   'apps/server/src/services/chief-tools.ts:PROJECT_WRITE_TOOLS': 'constant lookup table',
   'apps/server/src/services/computer-call-store.ts:pendingCalls':

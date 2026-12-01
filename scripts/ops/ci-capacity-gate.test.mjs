@@ -13,14 +13,14 @@ const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
 test('ci capacity gate keeps the clean current shard shape inside the runner slots', () => {
   const demand = heavyParallelDemand(workflow);
   assert.deepEqual(demand, {
-    fixed: 6,
+    fixed: 5,
     preflightFixed: 4,
     vitestLight: 3,
     vitestIntegration: 2,
     e2e: 4,
     e2eAffected: 3,
     e2ePeak: 4,
-    total: 15,
+    total: 14,
     preflightPeak: 12,
   });
   assert.deepEqual(evaluateCapacityPolicy({ workflowText: workflow }), {
@@ -40,10 +40,10 @@ test('ci capacity gate goes red on overcapacity shard shapes', () => {
   assert.notEqual(bad, workflow);
   const demand = heavyParallelDemand(bad);
   assert.equal(demand.e2e, 6);
-  assert.equal(demand.total, 17);
+  assert.equal(demand.total, 16);
   const result = evaluateCapacityPolicy({ workflowText: bad });
   assert.equal(result.ok, false);
-  assert.match(result.error, /17 > 15/);
+  assert.match(result.error, /16 > 15/);
   assert.match(result.error, /45584537243|ci-exp-shards-20261125/);
 });
 
@@ -55,7 +55,7 @@ test('ci capacity gate refuses a preflight-light demand above 12 runners', () =>
   assert.notEqual(bad, workflow);
   const result = evaluateCapacityPolicy({ workflowText: bad });
   assert.equal(result.ok, false);
-  assert.match(result.error, /18 > 15|preflight-light.*15 > 12/);
+  assert.match(result.error, /17 > 15|preflight-light.*15 > 12/);
 });
 
 test('ci capacity gate refuses a preflight cap above three concurrent runs', () => {

@@ -19,17 +19,6 @@ import { isLoopbackHost } from '@cairn/shared/loopback';
 import { z } from 'zod';
 import { normalizePeerAddress } from './lib/request-origin.js';
 
-const TSNET_HOSTNAME_PATTERN = /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
-
-export const tsnetSettingsSchema = z.object({
-  enabled: z.boolean(),
-  binaryPath: z.string().min(1),
-  hostname: z.string().regex(TSNET_HOSTNAME_PATTERN),
-  uploadLogs: z.boolean(),
-  controlUrl: z.string().url().nullable(),
-});
-export type TsnetSettings = z.infer<typeof tsnetSettingsSchema>;
-
 export const serverConfigSchema = z.object({
   port: z.number().int().min(0).max(65535),
   homeDir: z.string(),
@@ -102,7 +91,6 @@ export const serverConfigSchema = z.object({
   authOff: z.boolean(),
   host: z.string().min(1),
   trustedProxies: z.array(z.string().min(1)).default([]),
-  tsnet: tsnetSettingsSchema,
   mcpConfigPath: z.string(),
   pushDigestTimes: z
     .array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/))
@@ -229,33 +217,6 @@ function envFlag(name: string): boolean {
 }
 
 const DEFAULT_HOST = '127.0.0.1';
-const DEFAULT_TSNET_HOSTNAME = 'cairn';
-
-const GOOS = process.platform === 'win32' ? 'windows' : process.platform;
-const GOARCH = process.arch === 'x64' ? 'amd64' : process.arch;
-
-function bundledTsnetBinaries(): string[] {
-  const sidecar = process.platform === 'win32' ? 'tsnet-sidecar.exe' : 'tsnet-sidecar';
-  const serverDir = resolve(fileURLToPath(import.meta.url), '..');
-  const staged = `tsnet-sidecar-${GOOS}-${GOARCH}`;
-  return [
-    join(serverDir, '..', staged),
-    join(serverDir, staged),
-    join(serverDir, '..', sidecar),
-    join(serverDir, sidecar),
-  ];
-}
-
-function defaultTsnetBinaryPath(home: string): string {
-  const fallback = join(
-    home,
-    'bin',
-    process.platform === 'win32' ? 'tsnet-sidecar.exe' : 'tsnet-sidecar',
-  );
-  return (
-    [...bundledTsnetBinaries(), fallback].find((candidate) => existsSync(candidate)) ?? fallback
-  );
-}
 
 export { isLoopbackHost };
 
@@ -360,13 +321,6 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     authOff,
     host: envStr('HOST') ?? DEFAULT_HOST,
     trustedProxies: envTrustedProxies(),
-    tsnet: {
-      enabled: envFlag(ENV_VARS.tsnet),
-      binaryPath: envStr(ENV_VARS.tsnetBinary) ?? defaultTsnetBinaryPath(home),
-      hostname: envStr(ENV_VARS.tsnetHostname) ?? DEFAULT_TSNET_HOSTNAME,
-      uploadLogs: envFlag(ENV_VARS.tsnetUploadLogs),
-      controlUrl: envStr(ENV_VARS.tsnetControlUrl),
-    },
     mcpConfigPath: resolve(
       process.env[ENV_VARS.mcpConfig] || join(homedir(), CLAUDE_CONFIG_FILE_NAME),
     ),

@@ -425,7 +425,7 @@ Reach:
 
 ### desktop-app
 
-**Desktop app** (planned, centrality 2). A web shell that bundles the server, daemon, Coordinator and tsnet, so installing it makes the machine an executor.
+**Desktop app** (planned, centrality 2). A web shell that bundles the server, daemon and Coordinator, so installing it makes the machine an executor.
 
 
 - Web routes: `/tray`
@@ -578,9 +578,9 @@ Reach:
 
 ### remote-access
 
-**Remote access over the tailnet** (partial, centrality 2). The built-in tsnet node with a route list (LAN, tailnet, Funnel), device pairing by QR code and the remote access settings page.
+**Remote access over the tailnet** (partial, centrality 2). LAN route list, external Tailscale Serve identity auth, device pairing by QR code and the remote access settings page.
 
-States: No routes, routes listed by kind, pairing blocked with a reason, or a QR code for a new device.
+States: No routes, LAN routes listed, pairing blocked with a reason, or a QR code for a new device.
 
 Reach:
 
@@ -591,11 +591,11 @@ Reach:
 - Web routes: none
 - Settings: `设置` (Settings) › `安全` (Security) › `远程访问` (Remote access)
 - Keyboard shortcuts in its code: none
-- Test ids in its code: `clerk-account-card`, `clerk-signout-btn`, `pair-new-device`, `pairing-blocked`, `pairing-route-select`, `remote-access-switch`, `remote-routes-empty`, `remote-routes-error`, `remote-routes-retry`, `sign-in-password-input`, `sign-in-password-open`, `sign-in-password-row`, `sign-in-password-save`, `tailnet-login`
-- Research: [docs/research/remote-access-tsnet.md](../../../docs/research/remote-access-tsnet.md), [docs/research/seamless-device-auth-2026-11-08.md](../../../docs/research/seamless-device-auth-2026-11-08.md) (not on main)
+- Test ids in its code: `clerk-account-card`, `clerk-signout-btn`, `pair-new-device`, `pairing-blocked`, `pairing-route-select`, `remote-routes-empty`, `remote-routes-error`, `remote-routes-retry`, `sign-in-password-input`, `sign-in-password-open`, `sign-in-password-row`, `sign-in-password-save`
+- Research: [docs/research/seamless-device-auth-2026-11-08.md](../../../docs/research/seamless-device-auth-2026-11-08.md) (not on main)
 - Frontend design: **gap**: the remote access page, route list and pairing flow have no design
-- Backend design: [docs/research/remote-access-tsnet.md](../../../docs/research/remote-access-tsnet.md)
-- Evidence: `apps/server/test/tsnet-remote.test.ts`, `apps/server/test/remote-access.test.ts`, `apps/web/test/pairing-origin.test.ts`
+- Backend design: [docs/deploy/tailscale-mobile.md](../../../docs/deploy/tailscale-mobile.md)
+- Evidence: `apps/server/test/remote-access.test.ts`, `apps/web/test/pairing-origin.test.ts`
 
 ### run-log
 
@@ -632,7 +632,7 @@ Reach:
 - Research: [docs/research/seamless-device-auth-2026-11-08.md](../../../docs/research/seamless-device-auth-2026-11-08.md) (not on main)
 - Frontend design: **gap**: the sign-in gate and the signed-in-by-tailnet state have no design
 - Backend design: [docs/research/seamless-device-auth-2026-11-08.md](../../../docs/research/seamless-device-auth-2026-11-08.md) (not on main), [docs/design/pairing-gate-close.md](../../../docs/design/pairing-gate-close.md)
-- Evidence: `apps/web/e2e/token-gate.spec.ts`, `apps/web/test/auth-gate-close.test.ts`, `apps/server/test/browser-session-status.test.ts`, `apps/server/test/token-auth.test.ts`, `apps/server/test/tailnet-listener.test.ts`
+- Evidence: `apps/web/e2e/token-gate.spec.ts`, `apps/web/test/auth-gate-close.test.ts`, `apps/server/test/browser-session-status.test.ts`, `apps/server/test/token-auth.test.ts`, `apps/server/test/ambient-owner.test.ts`
 
 ### token-usage
 

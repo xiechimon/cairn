@@ -97,7 +97,6 @@ import type {
   SkillRecord,
   StartMcpConnectorOAuthBody,
   StepJournalRow,
-  TailnetAccess,
   TailnetBootstrapRetryBody,
   TailnetBootstrapStartBody,
   TailnetDiscovery,
@@ -788,7 +787,6 @@ export const useBrowserPasswordGrants = (teamId: string | undefined, enabled: bo
   });
 
 const REMOTE_POLL_MS = 10_000;
-const REMOTE_STARTING_POLL_MS = 3_000;
 const DEVICES_POLL_MS = 3_000;
 
 export const useRemoteRoutes = (enabled: boolean) =>
@@ -797,11 +795,7 @@ export const useRemoteRoutes = (enabled: boolean) =>
     queryFn: () => api.get<RemoteRoutesResponse>('/api/remote/routes'),
     enabled,
     retry: false,
-    refetchInterval: (query) => {
-      const state = query.state.data?.tailnet?.state;
-      const transient = state === 'starting' || state === 'restarting' || state === 'needs-login';
-      return transient ? REMOTE_STARTING_POLL_MS : REMOTE_POLL_MS;
-    },
+    refetchInterval: REMOTE_POLL_MS,
   });
 
 export const useClerkAuthConfig = (enabled: boolean) =>
@@ -811,42 +805,6 @@ export const useClerkAuthConfig = (enabled: boolean) =>
     enabled,
     staleTime: 60_000,
   });
-
-export function useSetTailnetAccess() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    meta: { action: '切换局域网访问' },
-    mutationFn: (enabled: boolean) => api.post<TailnetAccess>('/api/remote/tailnet', { enabled }),
-    onMutate: (enabled) => {
-      const previous = queryClient.getQueryData<RemoteRoutesResponse>(['remoteRoutes']);
-      queryClient.setQueryData<RemoteRoutesResponse>(['remoteRoutes'], (old) =>
-        old === undefined
-          ? old
-          : {
-              ...old,
-              tailnet: {
-                enabled,
-                state: enabled ? 'starting' : 'off',
-                dnsName: null,
-                ips: [],
-                authUrl: null,
-                error: null,
-              },
-            },
-      );
-      return { previous };
-    },
-    onError: (_error, _enabled, context) => {
-      if (context?.previous !== undefined)
-        queryClient.setQueryData(['remoteRoutes'], context.previous);
-    },
-    onSuccess: (tailnet) => {
-      queryClient.setQueryData<RemoteRoutesResponse>(['remoteRoutes'], (old) =>
-        old === undefined ? old : { ...old, tailnet },
-      );
-    },
-  });
-}
 
 export function useSubmitFeedback() {
   return useMutation({

@@ -63,7 +63,6 @@ import {
   requestPeerOf,
 } from './lib/request-origin.js';
 import { openSseStream } from './lib/sse-headers.js';
-import { tailnetOriginOf } from './lib/tailnet-listener.js';
 import { githubAppOf, jsonBody } from './routes-helpers.js';
 import {
   claimAntigravityModelProbe,
@@ -287,15 +286,12 @@ function enrollOrigin(c: Context, trustedProxies?: ReadonlySet<string>): string 
 }
 
 function originOf(c: Context, trustedProxies?: ReadonlySet<string>): string {
-  return (
-    tailnetOriginOf(c) ??
-    forwardedOrigin({
-      url: c.req.url,
-      trustedProxy: isTrustedProxyPeer(c, trustedProxies),
-      proto: c.req.header('x-forwarded-proto'),
-      host: forwardedHostFor(c.req.header('host'), c.req.header('x-forwarded-host')),
-    })
-  );
+  return forwardedOrigin({
+    url: c.req.url,
+    trustedProxy: isTrustedProxyPeer(c, trustedProxies),
+    proto: c.req.header('x-forwarded-proto'),
+    host: forwardedHostFor(c.req.header('host'), c.req.header('x-forwarded-host')),
+  });
 }
 
 function machineStillAuthorized(

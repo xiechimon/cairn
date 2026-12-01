@@ -28,7 +28,6 @@ jobs:
       actions: read
     outputs:
       has-code: ${{ steps.classify.outputs.has-code }}
-      has-sidecar: ${{ steps.classify.outputs.has-sidecar }}
       gates-needed: ${{ steps.classify.outputs.gates-needed }}
       ops-selftests: ${{ steps.classify.outputs.ops-selftests }}
       needs-integration: ${{ steps.classify.outputs.needs-integration }}
@@ -53,7 +52,6 @@ jobs:
           PREPUSH_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           has_code=true
-          has_sidecar=true
           gates_needed=true
           ops_selftests=true
           needs_integration=true
@@ -94,7 +92,6 @@ jobs:
                 ;;
             esac
             has_code=$(PREPUSH_BASE_SHA="$base_ref" node scripts/prepush.mjs --has-code) || has_code=true
-            has_sidecar=$(PREPUSH_BASE_SHA="$base_ref" node scripts/prepush.mjs --has-sidecar) || has_sidecar=true
             gates_needed=$(PREPUSH_BASE_SHA="$base_ref" node scripts/prepush.mjs --needs-gates) || gates_needed=true
             e2e_changed=$(printf '%s\n' "$changed" | grep -vE '(\.test\.[cm]?[jt]sx?$|/__snapshots__/|^(apps|packages)/[^/]+/test/)' || true)
             if [ "$has_code" = "false" ]; then
@@ -140,7 +137,6 @@ jobs:
             fi
           fi
           echo "has-code=$has_code" >> "$GITHUB_OUTPUT"
-          echo "has-sidecar=$has_sidecar" >> "$GITHUB_OUTPUT"
           echo "gates-needed=$gates_needed" >> "$GITHUB_OUTPUT"
           echo "ops-selftests=$ops_selftests" >> "$GITHUB_OUTPUT"
           echo "needs-integration=$needs_integration" >> "$GITHUB_OUTPUT"
@@ -155,7 +151,7 @@ jobs:
 
   # #762: branch protection treats skipped jobs as success; always() ensures aggregates report failures.
   check:
-    needs: [changes, check-core, vitest-light, vitest-integration, tsnet-sidecar, gates, eval]
+    needs: [changes, check-core, vitest-light, vitest-integration, gates, eval]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -194,12 +190,6 @@ jobs:
                 [ "${{ needs.changes.outputs.needs-integration }}" = "false" ]; } ||
               exit 1
           fi
-          for result in "${{ needs.tsnet-sidecar.result }}"; do
-            if [ "$result" = "success" ]; then
-              continue
-            fi
-            [ "${{ needs.changes.outputs.has-sidecar }}" = "false" ] && [ "$result" = "skipped" ] || exit 1
-          done
 
   check-core:
     needs: changes
@@ -551,11 +541,6 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: apps/tsnet-sidecar/go.mod
-          cache-dependency-path: apps/tsnet-sidecar/go.sum
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -603,69 +588,6 @@ jobs:
           esac
           [ "$idle" = "skipped" ]
           [ "$ran" = "success" ] || { [ "${{ needs.changes.outputs.has-code }}" = "false" ] && [ "$ran" = "skipped" ]; }
-
-  tsnet-sidecar:
-    needs: changes
-    if: needs.changes.outputs.has-sidecar != 'false'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/tsnet-sidecar
-    env:
-      CGO_ENABLED: '0'
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: apps/tsnet-sidecar/go.mod
-          cache-dependency-path: apps/tsnet-sidecar/go.sum
-
-      - name: Restore failed-only CI state
-        uses: ./.github/actions/failed-only-restore
-        with:
-          key: tsnet-sidecar
-
-      - name: Verify module files are tidy
-        run: |
-          go mod tidy
-          git diff --exit-code -- go.mod go.sum
-
-      - name: Format
-        run: node ../../scripts/ops/ci-failed-only.mjs step --key gofmt -- test -z "$(gofmt -l .)"
-
-      - name: Test
-        run: node ../../scripts/ops/ci-failed-only.mjs go-test --key go-test -- go test ./...
-
-      - name: Vet
-        run: node ../../scripts/ops/ci-failed-only.mjs step --key govet -- go vet ./...
-
-      - name: Save failed-only CI state
-        if: failure()
-        uses: ./.github/actions/failed-only-save
-        with:
-          key: tsnet-sidecar
-
-      - name: Build all targets
-        run: |
-          mkdir -p "$RUNNER_TEMP/tsnet-sidecar-bins"
-          for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; do
-            goos="${target%/*}"
-            goarch="${target#*/}"
-            out="$RUNNER_TEMP/tsnet-sidecar-bins/tsnet-sidecar-${goos}-${goarch}"
-            [ "$goos" = windows ] && out="$out.exe"
-            GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags '-s -w' -o "$out" .
-            size=$(stat -c %s "$out")
-            echo "tsnet-sidecar ${goos}/${goarch}: ${size} bytes"
-            [ "$size" -le 41943040 ] || { echo "::error::binary exceeds 40 MiB"; exit 1; }
-          done
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: tsnet-sidecar-binaries
-          path: ${{ runner.temp }}/tsnet-sidecar-bins
-          retention-days: 7
-          if-no-files-found: error
 
   pack-smoke:
     needs: changes

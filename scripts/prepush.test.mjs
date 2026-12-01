@@ -18,7 +18,6 @@ import {
   ciOnlyScripts,
   ciOnlyTestSteps,
   hasCode,
-  hasSidecar,
   localOnly,
   needsGates,
   prepushModules,
@@ -98,50 +97,6 @@ for (const [name, paths, expected] of [
   });
 }
 
-for (const [name, paths, expected] of [
-  ['sidecar sources', ['apps/tsnet-sidecar/main.go', 'apps/tsnet-sidecar/go.sum'], true],
-  ['the workflow that builds it', ['.github/workflows/ci.yml'], false],
-  ['server code that starts it', ['apps/server/src/services/tsnet-remote.ts'], false],
-  ['other workflows and documents', ['.github/workflows/site-deploy.yml', 'README.md'], false],
-  ['empty changes', [], false],
-]) {
-  test(`hasSidecar classifies ${name}`, () => {
-    assert.equal(hasSidecar(paths), expected);
-    for (const path of paths) assert.equal(hasSidecar([path]), expected, path);
-  });
-}
-
-test('--has-sidecar prints only a boolean and fails closed', () => {
-  const directory = makeTestTempDir('cairn-has-sidecar-');
-  const run = (base) => {
-    const result = spawnSync(process.execPath, ['scripts/prepush.mjs', '--has-sidecar'], {
-      cwd: directory,
-      encoding: 'utf8',
-      env: prepushEnv({ PREPUSH_BASE_SHA: base }),
-    });
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /^(true|false)\n$/);
-    return result.stdout.trim();
-  };
-  try {
-    mkdirSync(join(directory, 'scripts'));
-    for (const file of prepushFixtureFiles)
-      cpSync(file, join(directory, file), { recursive: true });
-    gitIn(directory, ['init']);
-    gitIn(directory, ['add', ...prepushFixtureFiles]);
-    gitIn(directory, ['commit', '-m', 'initial']);
-    const base = gitIn(directory, ['rev-parse', 'HEAD']).trim();
-    writeFileSync(join(directory, 'unknown-config'), 'code\n');
-    assert.equal(run(base), 'false');
-    mkdirSync(join(directory, 'apps/tsnet-sidecar'), { recursive: true });
-    writeFileSync(join(directory, 'apps/tsnet-sidecar/main.go'), 'package main\n');
-    assert.equal(run(base), 'true');
-    assert.equal(run('missing-ref'), 'true');
-  } finally {
-    releaseTestTempDir(directory);
-  }
-});
-
 test('--has-code prints only a boolean, uses the supplied base and fails closed', () => {
   const directory = mkdtempSync(join(tmpdir(), 'cairn-has-code-'));
   const slots = join(directory, 'unused-slots');
@@ -205,8 +160,6 @@ const workflowJobs = () => {
   );
 };
 
-const sidecarJobs = ['tsnet-sidecar'];
-
 test('CI classifies before heavy work and skips it only for a classified reason', () => {
   const jobs = workflowJobs();
   const changes = jobs.get('changes');
@@ -225,10 +178,6 @@ test('CI classifies before heavy work and skips it only for a classified reason'
   assert.match(changes, /node scripts\/prepush.mjs --has-code/);
   assert.match(changes, /has_code=true/);
   assert.match(changes, /\|\| has_code=true/);
-  assert.match(changes, /has-sidecar: \$\{\{ steps.classify.outputs.has-sidecar \}\}/);
-  assert.match(changes, /node scripts\/prepush.mjs --has-sidecar/);
-  assert.match(changes, /has_sidecar=true/);
-  assert.match(changes, /\|\| has_sidecar=true/);
   assert.doesNotMatch(changes, /tested-in-queue|merge-route-audit/);
   assert.equal(jobs.get('warm-caches'), undefined);
   assert.equal(jobs.get('dead-class-gate'), undefined);
@@ -243,11 +192,6 @@ test('CI classifies before heavy work and skips it only for a classified reason'
     jobs.get('vitest-integration') ?? '',
     /^ {4}if: needs\.changes\.outputs\.has-code != 'false' && needs\.changes\.outputs\.needs-integration != 'false'$/m,
   );
-  for (const name of sidecarJobs) {
-    const job = jobs.get(name);
-    assert.match(job ?? '', /^ {4}needs: changes$/m, name);
-    assert.match(job, /^ {4}if: needs.changes.outputs.has-sidecar != 'false'$/m, name);
-  }
   for (const [name, suite] of [
     ['vitest-light', 'light'],
     ['vitest-integration', 'integration'],
@@ -306,18 +250,7 @@ test('the chromium action installs cached system packages and falls back to apt'
 test('required aggregates only accept skipped work its classification excused', () => {
   const jobs = workflowJobs();
   for (const [name, dependencies] of [
-    [
-      'check',
-      [
-        'changes',
-        'check-core',
-        'vitest-light',
-        'vitest-integration',
-        'tsnet-sidecar',
-        'gates',
-        'eval',
-      ],
-    ],
+    ['check', ['changes', 'check-core', 'vitest-light', 'vitest-integration', 'gates', 'eval']],
   ]) {
     const job = jobs.get(name);
     assert.ok(job.includes(`    needs: [${dependencies.join(', ')}]\n`));
@@ -341,27 +274,24 @@ test('required aggregates only accept skipped work its classification excused', 
       ),
     );
     const classifications = ['true', 'false', '', 'unknown'].flatMap((hasCode) =>
-      ['true', 'false', '', 'unknown'].flatMap((sidecar) =>
-        ['true', 'false'].flatMap((needsIntegration) =>
-          ['true', 'false', ''].map((gatesNeeded) => ({
-            hasCode,
-            sidecar,
-            needsIntegration,
-            gatesNeeded,
-          })),
-        ),
+      ['true', 'false'].flatMap((needsIntegration) =>
+        ['true', 'false', ''].map((gatesNeeded) => ({
+          hasCode,
+          needsIntegration,
+          gatesNeeded,
+        })),
       ),
     );
-    const skipAllowed = (dependency, { hasCode, sidecar, needsIntegration, gatesNeeded }, vars) => {
+    const skipAllowed = (dependency, { hasCode, needsIntegration, gatesNeeded }, vars) => {
       if (dependency === 'gates') return gatesNeeded === 'false';
       if (dependency === 'eval')
         return !(vars.evalNeeded === 'true' && vars.evalEnabled === 'true');
       if (dependency === 'vitest-integration')
         return hasCode === 'false' || needsIntegration === 'false';
-      return (sidecarJobs.includes(dependency) ? sidecar : hasCode) === 'false';
+      return hasCode === 'false';
     };
     for (const classification of classifications) {
-      const { hasCode, sidecar, needsIntegration, gatesNeeded } = classification;
+      const { hasCode, needsIntegration, gatesNeeded } = classification;
       for (const results of scenarios) {
         const varSets =
           results.eval === 'skipped'
@@ -374,7 +304,6 @@ test('required aggregates only accept skipped work its classification excused', 
         for (const vars of varSets) {
           const shell = command.replace(/\$\{\{ (.*?) \}\}/g, (_, expression) => {
             if (expression === 'needs.changes.outputs.has-code') return hasCode;
-            if (expression === 'needs.changes.outputs.has-sidecar') return sidecar;
             if (expression === 'needs.changes.outputs.needs-integration') return needsIntegration;
             if (expression === 'needs.changes.outputs.eval-needed') return vars.evalNeeded;
             if (expression === 'needs.changes.outputs.gates-needed') return gatesNeeded;

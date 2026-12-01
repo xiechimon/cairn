@@ -167,21 +167,6 @@ jobs:
       - name: Check that the host shell Seatbelt profile still reaches the network over TLS
         run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/seatbelt-tls.test.ts
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: apps/tsnet-sidecar/go.mod
-          cache-dependency-path: apps/tsnet-sidecar/go.sum
-
-      - name: Build the tsnet sidecar for this arch
-        working-directory: apps/tsnet-sidecar
-        env:
-          CGO_ENABLED: '0'
-          GOOS: darwin
-          GOARCH: arm64
-        run: |
-          mkdir -p dist
-          go build -trimpath -ldflags '-s -w' -o "dist/tsnet-sidecar-${GOOS}-${GOARCH}" .
-
       - name: Build the web UI, the server and the Runner
         env:
           CAIRN_DESKTOP_ARCH: arm64
@@ -193,7 +178,6 @@ jobs:
           pnpm --filter @cairn/desktop stage-server
           pnpm --filter @cairn/desktop stage-runner
           pnpm --filter @cairn/desktop stage-capture-helper
-          test -f "apps/desktop/server/tsnet-sidecar-darwin-arm64"
 
       - name: Import the release signing certificate
         env:
@@ -299,21 +283,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: apps/tsnet-sidecar/go.mod
-          cache-dependency-path: apps/tsnet-sidecar/go.sum
-
-      - name: Build the tsnet sidecar for this arch
-        working-directory: apps/tsnet-sidecar
-        env:
-          CGO_ENABLED: '0'
-          GOOS: darwin
-          GOARCH: amd64
-        run: |
-          mkdir -p dist
-          go build -trimpath -ldflags '-s -w' -o "dist/tsnet-sidecar-${GOOS}-${GOARCH}" .
-
       - name: Build the web UI, the server and the Runner
         env:
           CAIRN_DESKTOP_ARCH: x64
@@ -325,7 +294,6 @@ jobs:
           pnpm --filter @cairn/desktop stage-server
           pnpm --filter @cairn/desktop stage-runner
           pnpm --filter @cairn/desktop stage-capture-helper
-          test -f "apps/desktop/server/tsnet-sidecar-darwin-amd64"
 
       - name: Import the release signing certificate
         env:
@@ -413,22 +381,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: apps/tsnet-sidecar/go.mod
-          cache-dependency-path: apps/tsnet-sidecar/go.sum
-
-      - name: Build the tsnet sidecar for windows-amd64
-        working-directory: apps/tsnet-sidecar
-        shell: pwsh
-        env:
-          CGO_ENABLED: '0'
-          GOOS: windows
-          GOARCH: amd64
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          go build -trimpath -ldflags '-s -w' -o "dist/tsnet-sidecar-windows-amd64.exe" .
-
       - name: Build the web UI, the server and the Runner
         shell: pwsh
         env:
@@ -493,21 +445,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: apps/tsnet-sidecar/go.mod
-          cache-dependency-path: apps/tsnet-sidecar/go.sum
-
-      - name: Build the tsnet sidecar for linux-amd64
-        working-directory: apps/tsnet-sidecar
-        env:
-          CGO_ENABLED: '0'
-          GOOS: linux
-          GOARCH: amd64
-        run: |
-          mkdir -p dist
-          go build -trimpath -ldflags '-s -w' -o dist/tsnet-sidecar-linux-amd64 .
-
       - name: Build the web UI, the server and the Runner
         env:
           CAIRN_DESKTOP_ARCH: x64
@@ -519,7 +456,6 @@ jobs:
           node apps/server/scripts/stage-web.mjs
           pnpm --filter @cairn/desktop stage-server
           pnpm --filter @cairn/desktop stage-runner
-          test -f apps/desktop/server/tsnet-sidecar-linux-amd64
 
       - name: Build the screen capture helper
         run: |
@@ -556,13 +492,12 @@ jobs:
           fi
           tar --numeric-owner --owner=0 --group=0 -C runner -cf - . | $compress > "release/cairn-runner-$VERSION-linux-x64.tar.gz"
 
-      - name: Check that the Linux archive holds the Runner and sidecar
+      - name: Check that the Linux archive holds the Runner
         working-directory: apps/desktop
         run: |
           mkdir -p "$RUNNER_TEMP/extracted"
           tar -xzf "release/Cairn-$VERSION-linux-x64.tar.gz" -C "$RUNNER_TEMP/extracted" --strip-components=1
           test -x "$RUNNER_TEMP/extracted/cairn"
-          test -f "$RUNNER_TEMP/extracted/resources/server/tsnet-sidecar-linux-amd64"
           node scripts/check-runner-claude.mjs "$RUNNER_TEMP/extracted/resources/runner" linux x64
           node scripts/check-virtual-store.mjs \
             "$RUNNER_TEMP/extracted/resources/runner" \

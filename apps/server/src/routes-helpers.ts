@@ -15,7 +15,6 @@ import type { AppContext } from './context.js';
 import { type agentMemory, project } from './db/schema.js';
 import { sha256Hex } from './lib/crypto.js';
 import { notFound } from './lib/errors.js';
-import { tailnetOriginOf } from './lib/tailnet-listener.js';
 import { type ResolvedGitAuth, resolveGitAuth } from './services/credentials.js';
 import { assertDeviceActive } from './services/paired-devices.js';
 import { isPersonalSpace } from './services/personal-space.js';
@@ -84,7 +83,7 @@ export async function jsonBody(c: Context): Promise<unknown> {
 }
 
 export function requestOrigin(c: Context): string {
-  return tailnetOriginOf(c) ?? new URL(c.req.url).origin;
+  return new URL(c.req.url).origin;
 }
 
 export function verifyGitBasicAuth(ctx: AppContext, header: string): ResolvedGitAuth | null {

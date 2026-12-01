@@ -98,7 +98,6 @@ import { createTailscaleServe } from './services/tailscale-serve.js';
 import { attachTeamStreamSockets } from './services/team-stream-socket.js';
 import { backfillTokenUsageCost } from './services/token-usage-cost.js';
 import { backfillTranscriptOrigins } from './services/transcript-origin-backfill.js';
-import { createTsnetRemote } from './services/tsnet-remote.js';
 import { createHttpDrain } from './shutdown-http.js';
 import { startupMessage } from './startup-log.js';
 
@@ -280,23 +279,6 @@ const mail = createMailConnector({
   mailDeps: { db, hub, machineHub, user: seeded.user, vapidKeys },
   log: logger,
 });
-const tailnet = createTsnetRemote({
-  settings: config.tsnet,
-  enabledAtBoot: envStr(ENV_VARS.tsnet) === null ? null : config.tsnet.enabled,
-  recordPath: join(config.dataDir, 'tsnet-remote.json'),
-  homeDir: config.homeDir,
-  app: () => app,
-  authToken: config.authToken,
-  logger,
-  attachSockets: (listener) => {
-    const stopSockets = attachTeamStreamSockets(listener, ctx);
-    const stopUnclaimed = closeUnclaimedUpgrades(listener);
-    return () => {
-      stopSockets();
-      stopUnclaimed();
-    };
-  },
-});
 const ownerChannel = ownerChannelFromEnv(process.env);
 listenOwnerChannel(ownerChannel);
 const desktopPort = parentPortOf(process);
@@ -339,8 +321,6 @@ const ctx: AppContext = {
     environmentId,
     listenHost: config.host,
     listenPort: config.port,
-    tailnetStatus: () => tailnet.status(),
-    tailnet,
     tailscale,
   },
   db,
@@ -588,10 +568,6 @@ if (config.authToken !== null) {
   });
 }
 
-const tailnetReady = tailnet.resume().catch((error: unknown) => {
-  logger.warn({ err: error }, 'tsnet remote access could not be resumed');
-});
-
 const hostUpdateIdleWatch = setInterval(() => {
   void maybeRetriggerIdleHostUpdate({ db, homeDir: config.homeDir }).catch((error: unknown) => {
     logger.warn({ err: error }, 'idle host update trigger failed');
@@ -631,12 +607,7 @@ async function shutdown(): Promise<void> {
       { run: () => tailscale.withdraw(), deadlineMs: TAILSCALE_WITHDRAW_MS },
       { run: () => coordinator.close(), deadlineMs: COORDINATOR_CLOSE_MS },
       {
-        run: () =>
-          Promise.allSettled([
-            tailnetReady.then(() => tailnet.stop()),
-            im.shutdown(),
-            mail.shutdown(),
-          ]),
+        run: () => Promise.allSettled([im.shutdown(), mail.shutdown()]),
         deadlineMs: SHUTDOWN_STEP_MS,
       },
     ],

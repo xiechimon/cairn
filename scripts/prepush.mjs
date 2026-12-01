@@ -141,12 +141,6 @@ export function hasCode(paths) {
   return paths.some((path) => !path.startsWith('.claude/epics/') && !isDocument(path));
 }
 
-const SIDECAR_INPUTS = ['apps/tsnet-sidecar/'];
-
-export function hasSidecar(paths) {
-  return paths.some((path) => SIDECAR_INPUTS.some((input) => path.startsWith(input)));
-}
-
 export function needsGates(paths, testsRead) {
   return hasCode(paths) || paths.some((path) => !path.startsWith('docs/') || testsRead(path));
 }
@@ -435,7 +429,6 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const args = process.argv.slice(2);
   const classifiers = {
     '--has-code': hasCode,
-    '--has-sidecar': hasSidecar,
     '--needs-gates': (paths) => needsGates(paths, testsRead),
     '--e2e-affected-shards': (paths) => {
       const res = computeAffectedShards({ repoRoot: root, paths });
@@ -449,7 +442,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     (!modes.includes(args[0]) || args.length !== (args[0] === '--e2e-shard' ? 2 : 1))
   ) {
     console.error(
-      'Usage: pnpm prepush [--ci | --advisory | --e2e-shard i/n | --self-test | --has-code | --has-sidecar | --needs-gates | --e2e-affected-shards]',
+      'Usage: pnpm prepush [--ci | --advisory | --e2e-shard i/n | --self-test | --has-code | --needs-gates | --e2e-affected-shards]',
     );
     process.exit(2);
   }

@@ -36,24 +36,8 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
-        with:
-          go-version-file: apps/tsnet-sidecar/go.mod
-          cache-dependency-path: apps/tsnet-sidecar/go.sum
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Build the tsnet sidecar for windows-amd64
-        working-directory: apps/tsnet-sidecar
-        shell: pwsh
-        env:
-          CGO_ENABLED: '0'
-          GOOS: windows
-          GOARCH: amd64
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          go build -trimpath -ldflags '-s -w' -o "dist/tsnet-sidecar-windows-amd64.exe" .
 
       - name: Build the web UI, the server and the Runner
         shell: pwsh

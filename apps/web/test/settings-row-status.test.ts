@@ -22,16 +22,6 @@ const STATUS_LINES: Record<string, string[]> = {
     '先给 Coordinator 选模型',
   ],
   'routes/account-page.tsx': ['1 status lines', '浏览器已拒绝通知权限，需到站点设置重新允许'],
-  'routes/remote-access-page.tsx': [
-    '1 status lines',
-    '正在启动远程访问…',
-    '这个安装没有附带远程访问组件',
-    '远程访问启动失败，请关闭后重新打开',
-    '远程访问已开启',
-    '远程访问状态加载失败，请重试',
-    '远程访问需要开启访问认证',
-    '需要登录 Tailscale：用下面的链接或二维码登录，成功后自动开启',
-  ],
 };
 
 function sourceFiles(dir: string): string[] {

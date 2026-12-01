@@ -1,0 +1,6 @@
+{
+  "pattern": "\\btsnet-sidecar\\b|\\bCAIRN_TSNET(?:_[A-Z_]+)?\\b|apps/tsnet-sidecar|/api/remote/tailnet\\b",
+  "canary": "CAIRN_TSNET=1 starts apps/tsnet-sidecar",
+  "reason": "the built-in tsnet sidecar and /api/remote/tailnet toggle were retired on 2026-12-01; remote access uses external tailscale serve or LAN pairing",
+  "baseline": {}
+}

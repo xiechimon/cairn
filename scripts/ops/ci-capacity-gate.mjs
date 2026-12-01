@@ -10,7 +10,7 @@ export const MAX_CI_PARALLEL_RUNNER_DEMAND = 15;
 export const MAX_PREFLIGHT_LIGHT_RUNNER_DEMAND = 12;
 export const MAX_CONCURRENT_PREFLIGHT_RUNS = 3;
 
-const FIXED_HEAVY_JOBS = ['check-core', 'tsnet-sidecar', 'pack-smoke', 'gates', 'eval', 'journeys'];
+const FIXED_HEAVY_JOBS = ['check-core', 'pack-smoke', 'gates', 'eval', 'journeys'];
 const PREFLIGHT_FIXED_JOBS = ['check-core', 'pack-smoke', 'gates', 'journeys'];
 const MATRIX_JOBS = {
   vitestLight: 'vitest-light',

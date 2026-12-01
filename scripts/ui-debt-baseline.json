@@ -1,6 +1,6 @@
 {
   "frozenFrom": {
-    "sha": "3345e9336e44d72025ce94fd5568b65bf40b459f",
+    "sha": "e95df7c7f7cdc0494d040a1ea08c7778af5f7984",
     "date": "2026-12-01"
   },
   "scope": "apps/web/src; per-face css = *.css minus the ui-debt-gate.mjs WHITELIST (carrier layer); bare controls = <button|<input|<select|<textarea occurrences in *.tsx minus components/ui/; arbitrary values = text-[<len>] and SPACING_UTILITIES-[<len>] (px|rem|em, or interpolated) in *.ts/*.tsx minus components/ui/ and test files; helperText = helper-producing settings/form/dialog props, description/info-tip nodes and SETTINGS_HINT_CLS uses in the same scope; permanentlyDisabledControls = static disabled or disabled={true} JSX attributes plus disabled: true action config in the same scope",
@@ -38,7 +38,7 @@
     }
   },
   "helperText": {
-    "total": 71,
+    "total": 70,
     "files": {
       "board/route-override-dialog.tsx": 2,
       "board/sidebar.tsx": 1,
@@ -78,7 +78,7 @@
       "resources/vault-pair-dialog.tsx": 2,
       "routes/account-page.tsx": 1,
       "routes/im-page.tsx": 4,
-      "routes/remote-access-page.tsx": 2,
+      "routes/remote-access-page.tsx": 1,
       "schedules/schedule-fields.tsx": 1,
       "schedules/schedule-popover.tsx": 1
     }
