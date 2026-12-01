@@ -1,0 +1,1 @@
+CREATE INDEX `step_build_kind_created_idx` ON `step` (`buildId`,`kind`,`createdAt`);
