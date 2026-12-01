@@ -29,7 +29,8 @@ describe('bubbleRuns', () => {
     ]);
   });
 
-  it('a time divider, a status row, or a reply with leading subagent/task chrome breaks the run', () => {
+  it('a time divider, a status row, or a reply with leading task chrome breaks the run while hidden subagent tools do not', () => {
+    const taskRobot: GroupedRow['item'] = { kind: 'robot', paragraphs: [], seconds: '' };
     const subagentRobot: GroupedRow['item'] = {
       kind: 'robot',
       paragraphs: [],
@@ -48,12 +49,24 @@ describe('bubbleRuns', () => {
         { kind: 'note', text: 'n' },
         { kind: 'user', text: 'c' },
         { kind: 'robot', paragraphs: [], seconds: '' },
+        taskRobot,
         subagentRobot,
       ]),
       null,
+      { startedBy: new Map([[taskRobot, ['todo-1']]]) },
     );
-    expect(runs.map((run) => run.joinsPrev)).toEqual([false, false, false, false, false, false]);
+    expect(runs.map((run) => run.joinsPrev)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
     expect(runs[4]).toEqual({ joinsPrev: false, joinsNext: false });
+    expect(runs[5]).toEqual({ joinsPrev: false, joinsNext: true });
+    expect(runs[6]).toEqual({ joinsPrev: true, joinsNext: false });
   });
 
   it('joins consecutive robot replies when only non-subagent tools or hidden rows sit between them', () => {

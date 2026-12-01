@@ -29,8 +29,7 @@ function opensWithLeadingChrome(
   startedBy: ReadonlyMap<GroupedRow['item'], readonly string[]> | undefined,
 ): boolean {
   if (item.kind !== 'robot' && item.kind !== 'streaming') return false;
-  if ((startedBy?.get(item)?.length ?? 0) > 0) return true;
-  return (item.tools ?? []).some((tool) => tool.subagent !== undefined);
+  return (startedBy?.get(item)?.length ?? 0) > 0;
 }
 
 export function bubbleRuns(
