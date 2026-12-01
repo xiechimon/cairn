@@ -202,6 +202,7 @@ export async function runStepPasses(input: StepPassLoopInput): Promise<StepPassL
       );
       await sleep(retry.delayMs);
       opener.continueId = handle.sessionId;
+      sessionOpts.slimBeforeRetry = true;
       input.sessionHandles?.delete(stepId);
       continue;
     }
@@ -211,6 +212,7 @@ export async function runStepPasses(input: StepPassLoopInput): Promise<StepPassL
       if (amended !== null) {
         input.provider = amended;
         sessionOpts.provider = amended;
+        sessionOpts.slimBeforeRetry = true;
         logger.step(
           `protocol fallback: provider ${amended.providerId} compat adapted (${JSON.stringify(
             amended.compat,
@@ -220,7 +222,10 @@ export async function runStepPasses(input: StepPassLoopInput): Promise<StepPassL
         continue;
       }
     }
-    if (await retryWithoutImages(retry.failureText)) continue;
+    if (await retryWithoutImages(retry.failureText)) {
+      sessionOpts.slimBeforeRetry = true;
+      continue;
+    }
     break;
   }
   input.phases.flush();

@@ -8,7 +8,7 @@ import {
   runnerOsOf,
   runnerOutOfWindow,
 } from '@cairn/shared';
-import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type build, machine, step, stepQuota, stepSubscription, team } from '../db/schema.js';
 import {
@@ -172,10 +172,7 @@ export function priorSessionOf(
       and(
         eq(step.buildId, stepRow.buildId),
         sql`${step.sessionId} is not null`,
-        ...(isBuildStepKind(stepRow.kind) &&
-        (buildRow.prevPhase === 'done' || buildRow.prevPhase === 'building')
-          ? [inArray(step.kind, ['build', 'session'])]
-          : []),
+        ...(isBuildStepKind(stepRow.kind) ? [notInArray(step.kind, ['review', 'verify'])] : []),
       ),
     )
     .orderBy(asc(step.createdAt))

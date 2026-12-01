@@ -7,6 +7,7 @@ import {
   type DocumentDiffFile,
   isBuildStepKind,
   type MachineDoneBody,
+  PUSH_HOOK_OUTPUT_MAX_CHARS,
   parseLocalFolderActionInstruction,
   parseLocalMergeInstruction,
   parseRetryDelayMs,
@@ -18,6 +19,7 @@ import {
   type SkillInjectionFacts,
   secondPrWarningNoteRowId,
   skillFactsFromContents,
+  trimHeadTail,
   uiText,
   WORKFLOW_PUSH_REFUSAL,
 } from '@cairn/shared';
@@ -651,9 +653,15 @@ function applyStepReport(deps: MachineDeps, report: StepReport): void {
     worker.todoRow.latestBuildId === stepRow.buildId
   ) {
     finishScheduledStep(deps, stepRow);
-    applyStepFailure(deps, stepRow, outcome.pushHookOutput, undefined, {
-      code: 'gate_rejection',
-    });
+    applyStepFailure(
+      deps,
+      stepRow,
+      trimHeadTail(outcome.pushHookOutput, PUSH_HOOK_OUTPUT_MAX_CHARS),
+      undefined,
+      {
+        code: 'gate_rejection',
+      },
+    );
     publishStepStatus(deps, stepId);
     emitSettledStepSpan(deps, stepId);
     return;

@@ -5,6 +5,7 @@ import { parseModelKey } from './records/model-display.js';
 
 export const TOOL_RESULT_KEEP_FULL = 3;
 export const TOOL_RESULT_MAX_CHARS = 1024;
+export const PUSH_HOOK_OUTPUT_MAX_CHARS = 4_000;
 export const ANTHROPIC_SHORT_TTL_MS = 5 * 60_000;
 export const ANTHROPIC_LONG_TTL_MS = 60 * 60_000;
 export const OPENAI_DEFAULT_TTL_MS = 30 * 60_000;

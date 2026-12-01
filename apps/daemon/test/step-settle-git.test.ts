@@ -5,6 +5,7 @@ import type {
   WorktreeOps,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { GitPushHookError } from '../src/git.js';
 import { settleStepGit } from '../src/step-settle-git.js';
 
 const WORKFLOW_REJECTION = [
@@ -145,5 +146,20 @@ describe('settleStepGit failed-build preservation', () => {
     const settled = await settleStepGit(input(git));
     expect(settled.preservedCommits).toEqual(['abc123']);
     expect(calls).toEqual(['push', 'push']);
+  });
+
+  test('bounds pushHookOutput to 4,000 chars preserving head and tail on pre-push hook rejection', async () => {
+    const head = 'HEAD_ERROR_LINE\n';
+    const tail = '\nTAIL_SUMMARY_LINE';
+    const longOutput = `${head}${'x'.repeat(10_000)}${tail}`;
+    const { git } = gitOps(async () => {
+      throw new GitPushHookError(longOutput);
+    });
+    const settled = await settleStepGit(input(git));
+    expect(settled.pushHookOutput).not.toBeNull();
+    expect(settled.pushHookOutput!.length).toBeLessThanOrEqual(4_000);
+    expect(settled.pushHookOutput).toContain('HEAD_ERROR_LINE');
+    expect(settled.pushHookOutput).toContain('TAIL_SUMMARY_LINE');
+    expect(settled.pushHookOutput).toContain('[truncated ');
   });
 });

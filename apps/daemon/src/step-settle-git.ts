@@ -5,7 +5,13 @@ import type {
   PreparedWorkspace,
   WorktreeOps,
 } from '@cairn/shared';
-import { isBuildStepKind, stripAnsiEscapes, WORKFLOW_PUSH_REFUSAL } from '@cairn/shared';
+import {
+  isBuildStepKind,
+  PUSH_HOOK_OUTPUT_MAX_CHARS,
+  stripAnsiEscapes,
+  trimHeadTail,
+  WORKFLOW_PUSH_REFUSAL,
+} from '@cairn/shared';
 import {
   GitPushHookError,
   isGitAuthFailure,
@@ -115,7 +121,10 @@ export async function settleStepGit(input: SettleStepGitInput): Promise<SettledS
   }
 
   if (isBuildStepKind(claimed.step.kind) && closingPushHookError !== null) {
-    settled.pushHookOutput = stripAnsiEscapes(closingPushHookError.message);
+    settled.pushHookOutput = trimHeadTail(
+      stripAnsiEscapes(closingPushHookError.message),
+      PUSH_HOOK_OUTPUT_MAX_CHARS,
+    );
     settled.lastError = null;
     if (ws !== null && git) {
       settled.headCommit = await git.headCommit(ws.cwd);

@@ -508,6 +508,30 @@ test.each(['once', 'cron'] as const)(
   },
 );
 
+test('finishStepForClaim bounds oversized pushHookOutput to 4,000 chars', async () => {
+  const s = await world('once');
+  await s.scheduler.tick(s.due);
+  const deps = {
+    ...s.svc,
+    box: s.secretBox,
+    reposDir: s.reposDir,
+    attachmentsDir: s.attachmentsDir,
+  };
+  const claimed = await claimStep(deps, s.machineId, s.team.id, 1, 'http://localhost');
+  expect(claimed).not.toBeNull();
+  const oversized = `HOOK_HEAD\n${'z'.repeat(8_000)}\nHOOK_TAIL`;
+  await finishStepForClaim(deps, s.machineId, claimed!.step.id, {
+    status: 'success',
+    hasChanges: true,
+    pushHookOutput: oversized,
+  });
+  const storedError = s.db.select().from(build).where(eq(build.id, s.buildId)).get()?.errorMessage;
+  expect(storedError).toBeDefined();
+  expect(storedError!.length).toBeLessThanOrEqual(4_000);
+  expect(storedError).toContain('HOOK_HEAD');
+  expect(storedError).toContain('HOOK_TAIL');
+});
+
 test('completed once metadata stays visible and is excluded from later due selections', async () => {
   const s = await world('once');
   await s.scheduler.tick(s.due);

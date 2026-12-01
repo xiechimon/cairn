@@ -185,4 +185,48 @@ describe('session step kind', () => {
       priorSessionOf(H.s.db, next, buildRow, { claude: null, devin: null }).priorSessionId,
     ).toBe('impl-session');
   });
+
+  test('continue after reviewing/failed phase still keeps prior build machineId and sessionId instead of reviewer machine', async () => {
+    const { buildId, stepRow } = startSession();
+    const machineBId = insertMachine(H.s, { name: 'runner-b' });
+    H.s.db
+      .update(step)
+      .set({
+        status: 'done',
+        sessionId: 'impl-session',
+        machineId: stepRow.machineId ?? 'm1',
+        createdAt: 1,
+      })
+      .where(eq(step.id, stepRow.id))
+      .run();
+    H.s.db
+      .insert(step)
+      .values({
+        id: 'later-review-on-b',
+        buildId,
+        kind: 'review',
+        status: 'done',
+        sessionId: 'review-session-b',
+        machineId: machineBId,
+        createdAt: 2,
+      })
+      .run();
+    H.s.db
+      .insert(step)
+      .values({
+        id: 'continue-after-review',
+        buildId,
+        kind: 'build',
+        status: 'pending',
+        createdAt: 3,
+      })
+      .run();
+    H.s.db.update(build).set({ prevPhase: 'failed' }).where(eq(build.id, buildId)).run();
+    const buildRow = H.s.db.select().from(build).where(eq(build.id, buildId)).get()!;
+    const next = readStepFixture(H.s.db, 'continue-after-review')!;
+    const resolved = priorSessionOf(H.s.db, next, buildRow, { claude: null, devin: null });
+    expect(resolved.priorSessionId).toBe('impl-session');
+    expect(resolved.priorMachineId).toBe(stepRow.machineId ?? 'm1');
+    expect(resolved.priorMachineId).not.toBe(machineBId);
+  });
 });

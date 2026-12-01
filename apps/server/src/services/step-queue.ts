@@ -250,7 +250,8 @@ export function stepQueueProjector(db: Db, teamId: string) {
       sessionMachineId:
         !prior.freshSession && prior.priorSessionId !== null ? prior.priorMachineLiveId : null,
       explicitOverrideMachineId,
-      ruleMachineId: explicitOverrideMachineId === null ? homePin : null,
+      ruleMachineId:
+        explicitOverrideMachineId === null ? (homePin ?? prior.priorMachineLiveId) : null,
       defaultMachineId,
       stepCreatedAt: row.createdAt,
       now,

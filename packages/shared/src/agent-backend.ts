@@ -159,6 +159,7 @@ export const WORKER_COMPACT_AT = 135_000;
 export interface SessionOpts {
   provider: ProviderConfig;
   compactAt?: number;
+  slimBeforeRetry?: boolean;
   lockedDown?: boolean;
   modelId: string;
   thinkingLevel?: string;

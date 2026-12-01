@@ -251,4 +251,31 @@ describe('runStepPasses', () => {
     await runStepPasses(h.input);
     expect(phases).toEqual(['starting', 'awaiting_model']);
   });
+
+  test('marks sessionOpts.slimBeforeRetry before network and compat retries', async () => {
+    const observedSlimFlags: Array<boolean | undefined> = [];
+    const h = harness(
+      [sessionHandle('sess-1', [failure(NETWORK)]), sessionHandle('sess-2', [done])],
+      {
+        opener: {
+          continueId: null as string | null,
+          imageSupport: true,
+          promptImages: undefined,
+          open: async () => {
+            observedSlimFlags.push(
+              (h.input.sessionOpts as SessionOpts & { slimBeforeRetry?: boolean }).slimBeforeRetry,
+            );
+            return observedSlimFlags.length === 1
+              ? sessionHandle('sess-1', [failure(NETWORK)])
+              : sessionHandle('sess-2', [done]);
+          },
+          setImageSupport: () => {},
+          retryWithoutImages: async () => false,
+          retryFreshSessionAfter: () => false,
+        } as unknown as StepSessionOpener,
+      },
+    );
+    await runStepPasses(h.input);
+    expect(observedSlimFlags).toEqual([undefined, true]);
+  });
 });

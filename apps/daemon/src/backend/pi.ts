@@ -464,7 +464,11 @@ function sharedPrefixLength(a: readonly string[], b: readonly string[]): number 
   return len;
 }
 
-function createPiColdSlimExtension(now: () => number = Date.now): InlineExtension {
+function createPiColdSlimExtension(
+  options: { now?: () => number; slimBeforeRetry?: boolean } = {},
+): InlineExtension {
+  const now = options.now ?? Date.now;
+  const retrySlim = options.slimBeforeRetry === true;
   let sentSources: string[] = [];
   let sentMessages: unknown[] = [];
   let lastSentAt = 0;
@@ -499,8 +503,9 @@ function createPiColdSlimExtension(now: () => number = Date.now): InlineExtensio
         const sources = messages.map((message) => JSON.stringify(message));
         const warm = lastSentAt > 0 && at - lastSentAt < ttlMs;
         const frozen = warm ? sharedPrefixLength(sentSources, sources) : 0;
-        const keepRecent = 2;
-        const toolEndCutoff = Math.max(0, messages.length - TOOL_RESULT_KEEP_FULL);
+        const keepFull = retrySlim && lastSentAt === 0 ? 1 : TOOL_RESULT_KEEP_FULL;
+        const keepRecent = retrySlim && lastSentAt === 0 ? 1 : 2;
+        const toolEndCutoff = Math.max(0, messages.length - keepFull);
         let pendingSlimTools = 0;
         for (let i = slimmedBefore; i < toolEndCutoff; i += 1) {
           const msg = messages[i] as
@@ -527,7 +532,7 @@ function createPiColdSlimExtension(now: () => number = Date.now): InlineExtensio
         if (frozen === 0 || pendingSlimTools >= PI_SLIM_BATCH_SIZE || hasPendingImages) {
           const next = projectWarmMessages(messages, {
             includeCurrentTurn: true,
-            keepFull: TOOL_RESULT_KEEP_FULL,
+            keepFull,
             maxChars: TOOL_RESULT_MAX_CHARS,
             keepRecentMessages: keepRecent,
           });
@@ -1319,7 +1324,11 @@ export class PiBackend implements AgentBackend {
         settingsManager,
         noSkills: true,
         extensionFactories: [
-          createPiColdSlimExtension(),
+          createPiColdSlimExtension({
+            ...(opts.slimBeforeRetry !== undefined
+              ? { slimBeforeRetry: opts.slimBeforeRetry }
+              : {}),
+          }),
           mcpRegisterExtension,
           createMcpExtension({
             loadConfig: () => ({ servers: [], errors: [] }),

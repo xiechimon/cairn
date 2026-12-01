@@ -623,7 +623,8 @@ async function tryClaim(
       catalog,
       sessionMachineId: !freshSession && priorSessionId !== null ? priorMachineLiveId : null,
       explicitOverrideMachineId,
-      ruleMachineId: explicitOverrideMachineId === null ? agentRow.machineId : null,
+      ruleMachineId:
+        explicitOverrideMachineId === null ? (agentRow.machineId ?? priorMachineLiveId) : null,
       defaultMachineId: teamDefaultMachineId(db, teamId),
       stepCreatedAt: cand.stepRow.createdAt,
       now,
