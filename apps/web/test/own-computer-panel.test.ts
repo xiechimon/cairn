@@ -69,6 +69,21 @@ describe('own-computer panel host boundary', () => {
     expect(html).not.toContain('data-testid="mac-permission-open-screenRecording"');
   });
 
+  it('keeps what each permission lets the Coordinator do behind its icon tooltip, not as a second line', () => {
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(MacPermissionRows, {
+          permissions: { accessibility: 'denied', automation: 'granted', screenRecording: 'granted' },
+          onOpen: () => {},
+        }),
+      }),
+    );
+    expect(html).toContain('data-testid="mac-permission-info-accessibility"');
+    expect(html).toContain('aria-label="让 Coordinator 读取并操作应用：点击、输入、切换窗口"');
+    expect(html).not.toContain('data-slot="settings-row-hint"');
+  });
+
   it('shows the missing-permission state of the machine without actions when the viewer is elsewhere', () => {
     const html = renderToStaticMarkup(
       createElement(I18nProvider, {
