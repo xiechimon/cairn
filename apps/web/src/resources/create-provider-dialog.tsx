@@ -40,6 +40,7 @@ import { PlusSmall } from '../icons/index.js';
 import { LOBEHUB_MONO } from '../icons/lobehub-mono.js';
 import type { SignInParts } from './device-sign-in.js';
 import { ProviderConnectionDisclosure } from './provider-connection-disclosure.js';
+import { partitionQuickStartRows, showClaudeSubscriptionPrereq } from './provider-picker-tiers.js';
 import { ProviderModelChips, pickedModels } from './provider-model-list.js';
 import { ProviderPresetIcon, presetMarkOf } from './provider-preset-icon.js';
 import { autoSelectedModelIds, mergeProbeModels } from './provider-probe.js';
@@ -194,7 +195,7 @@ function FoundMark({ providerId, label }: { providerId: string; label: string })
 function GroupLegend({ group, inline }: { group: PresetGroup | '其他'; inline: boolean }) {
   const { t } = useI18n();
   return (
-    <legend className={inline ? 'sr-only' : PICKER_GROUP_HEAD_CLS}>
+    <legend className={PICKER_GROUP_HEAD_CLS}>
       {inline ? (
         t(GROUP_LABEL[group])
       ) : (
@@ -213,6 +214,7 @@ interface CreateProviderDialogProps {
   testId?: string;
   lead?: ReactNode;
   found?: FoundProviderImport;
+  claudeCodeFound?: boolean;
   onClose: () => void;
   pending?: boolean;
   onCreate?: (body: {
@@ -243,6 +245,7 @@ export function CreateProviderDialog({
   testId,
   lead,
   found,
+  claudeCodeFound,
   onClose,
   pending,
   onCreate,
@@ -322,6 +325,36 @@ export function CreateProviderDialog({
         shownLabel(row).toLowerCase().includes(q) ||
         row.label.toLowerCase().includes(q) ||
         row.id.includes(q)),
+  );
+  const { quickStart: quickStartRows, rest: regularRows } = partitionQuickStartRows(
+    rows,
+    inline,
+    query,
+  );
+  const renderPresetRow = (row: (typeof PRESET_ROWS)[number], recommended = false) => (
+    <Button
+      key={row.id}
+      variant="ghost"
+      data-preset-id={row.id}
+      className={PICKER_ROW_CLS}
+      disabled={row.oauth && connectPending === true}
+      onClick={() => {
+        if (!row.oauth) enterForm({ id: row.id, label: row.label });
+        else if (row.id === PROVIDER_CODEX_PRESET.id)
+          onCodexSignIn != null ? onCodexSignIn() : onClose();
+        else onConnect != null ? onConnect(row.id) : onClose();
+      }}
+    >
+      <span aria-hidden className={PICKER_TILE_CLS}>
+        <ProviderPresetIcon id={row.id} />
+      </span>
+      <span className="min-w-0 truncate">{shownLabel(row)}</span>
+      {recommended && (
+        <span className="ml-auto flex-none text-caption text-content-tertiary">
+          {t('Coordinator 可直接用')}
+        </span>
+      )}
+    </Button>
   );
 
   const enterForm = (entry: { id: string; label: string } | null) => {
@@ -526,8 +559,14 @@ export function CreateProviderDialog({
               ))}
             </fieldset>
           )}
+          {quickStartRows.length > 0 && (
+            <fieldset data-testid="first-run-quick-start" className={PICKER_GROUP_CLS}>
+              <legend className={PICKER_GROUP_HEAD_CLS}>{t('推荐快速开始')}</legend>
+              {quickStartRows.map((row) => renderPresetRow(row, true))}
+            </fieldset>
+          )}
           {PRESET_GROUPS.map((group) => {
-            const groupRows = rows.filter((row) => row.group === group);
+            const groupRows = regularRows.filter((row) => row.group === group);
             const claudeRow =
               group === 'subscription' &&
               onPickClaudeSubscription !== undefined &&
@@ -555,6 +594,14 @@ export function CreateProviderDialog({
                       <MonoMark mark={LOBEHUB_MONO.claude} />
                     </span>
                     <span className="min-w-0 truncate">{t('Claude 订阅')}</span>
+                    {showClaudeSubscriptionPrereq(claudeCodeFound) && (
+                      <span
+                        data-testid="claude-subscription-prereq"
+                        className="ml-auto flex-none text-caption text-content-tertiary"
+                      >
+                        {t('需先装 Claude Code CLI')}
+                      </span>
+                    )}
                   </Button>
                 )}
                 {devinRow && (
@@ -583,26 +630,7 @@ export function CreateProviderDialog({
                     <span className="min-w-0 truncate">{t('Antigravity 订阅')}</span>
                   </Button>
                 )}
-                {groupRows.map((row) => (
-                  <Button
-                    key={row.id}
-                    variant="ghost"
-                    data-preset-id={row.id}
-                    className={PICKER_ROW_CLS}
-                    disabled={row.oauth && connectPending === true}
-                    onClick={() => {
-                      if (!row.oauth) enterForm({ id: row.id, label: row.label });
-                      else if (row.id === PROVIDER_CODEX_PRESET.id)
-                        onCodexSignIn != null ? onCodexSignIn() : onClose();
-                      else onConnect != null ? onConnect(row.id) : onClose();
-                    }}
-                  >
-                    <span aria-hidden className={PICKER_TILE_CLS}>
-                      <ProviderPresetIcon id={row.id} />
-                    </span>
-                    <span className="min-w-0 truncate">{shownLabel(row)}</span>
-                  </Button>
-                ))}
+                {groupRows.map((row) => renderPresetRow(row))}
               </fieldset>
             );
           })}

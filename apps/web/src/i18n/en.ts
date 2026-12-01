@@ -3622,4 +3622,7 @@ export const EN: Record<string, string> = {
   恢复: 'Restore',
   默认模型: 'Default model',
   添加电脑: 'Add computer',
+  推荐快速开始: 'Recommended quick start',
+  'Coordinator 可直接用': 'Coordinator-ready',
+  '需先装 Claude Code CLI': 'Requires Claude Code CLI',
 };

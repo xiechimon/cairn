@@ -51,6 +51,7 @@ export function AddProviderFlow({
   testId,
   lead,
   found,
+  claudeCodeFound,
 }: {
   teamId: string | undefined;
   live: boolean;
@@ -64,6 +65,7 @@ export function AddProviderFlow({
   testId?: string;
   lead?: ReactNode;
   found?: FoundProviderImport;
+  claudeCodeFound?: boolean;
 }) {
   const { t } = useI18n();
   const added = () => toastSuccess(t('已添加服务商'));
@@ -137,6 +139,7 @@ export function AddProviderFlow({
           testId={testId}
           lead={lead}
           found={found}
+          {...(claudeCodeFound !== undefined ? { claudeCodeFound } : {})}
           onClose={() => {
             onViewChange('closed');
             onConnectError(null);
