@@ -135,6 +135,9 @@ test('a first run greets in a bubble and offers starter replies, with nothing pi
 }) => {
   await page.goto(home('home-c-empty'));
   await expect(page.getByTestId('chief-stream')).toContainText('What would you like me to do?');
+  await expect(page.getByTestId('home-spiral')).toHaveCount(0);
+  await expect(page.getByTestId('chief-status-mark')).toBeVisible();
+  await expect(page.getByTestId('chief-status-mark')).toHaveAttribute('data-state', 'idle');
   await expect(page.getByTestId('home-c').getByRole('heading', { level: 2 })).toHaveCount(0);
   await expect(page.getByTestId('needs-you')).toHaveCount(0);
   await expect(page.getByTestId('chief-quick-reply')).toHaveText([
@@ -261,5 +264,21 @@ test('nothing sits above the first loaded message, also when the conversation ha
   await expect(page.getByTestId('chief-stream')).toContainText('Run the orb canary until it passes');
   await expect(page.getByTestId('home-c-lead')).toHaveCount(0);
   await expect(page.getByTestId('home-c')).not.toContainText('Scroll up for earlier messages');
+});
+
+test('unbound Coordinator configure-in-settings notice sits below the top status mark', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(home('01'));
+  const gate = page.getByTestId('chief-gate');
+  const mark = page.getByTestId('chief-status-mark');
+  await expect(gate).toBeVisible();
+  await expect(mark).toBeVisible();
+  const gateBox = await gate.boundingBox();
+  const markBox = await mark.boundingBox();
+  expect(gateBox).not.toBeNull();
+  expect(markBox).not.toBeNull();
+  expect(gateBox!.y).toBeGreaterThanOrEqual(markBox!.y + markBox!.height + 8);
 });
 

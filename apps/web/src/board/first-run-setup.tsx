@@ -15,7 +15,7 @@ import { useModelRouting } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings, useRoutingSettingsMutations } from '../api/routing-settings.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
-import { InkSpiral, type SpiralHang } from '../components/ink-spiral.js';
+import { InkSpiral } from '../components/ink-spiral.js';
 import { MacPermissionRows, macPermissionsComplete } from '../components/mac-permission-rows.js';
 import { ModelLabel } from '../components/model-identity.js';
 import { SegmentedRadio } from '../components/segmented.js';
@@ -132,8 +132,6 @@ export function useFirstRunSetup() {
 }
 
 type Setup = ReturnType<typeof useFirstRunSetup>;
-
-const NO_HANGS: readonly SpiralHang[] = [];
 
 function StepMark({ n, state, className }: { n: number; state: StepState; className?: string }) {
   const { t } = useI18n();
@@ -739,11 +737,7 @@ export function FirstRunSetup({ setup }: { setup: Setup }) {
             className="mt-6 self-end first-run-enter max-lg:hidden [@media(max-height:700px)]:hidden"
             style={{ '--enter-delay': '200ms' } as CSSProperties}
           >
-            <InkSpiral
-              hangs={NO_HANGS}
-              drawn={(steps.indexOf(open) + 1) / (steps.length + 1)}
-              size={150}
-            />
+            <InkSpiral drawn={(steps.indexOf(open) + 1) / (steps.length + 1)} size={150} />
           </div>
         </div>
         {canConnectRemoteHost && !macOnly && (

@@ -221,7 +221,6 @@
   "@cairn/web:test/github-label-mapper.test.ts": 18,
   "@cairn/web:test/home-banners.test.ts": 6,
   "@cairn/web:test/home-c-channel-stream.test.ts": 10,
-  "@cairn/web:test/home-spiral.test.ts": 10,
   "@cairn/web:test/i18n-coverage.test.ts": 1524,
   "@cairn/web:test/i18n-scan.test.ts": 16,
   "@cairn/web:test/i18n.test.ts": 8,

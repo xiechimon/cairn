@@ -1,0 +1,6 @@
+{
+  "pattern": "HomeSpiral|home-spiral",
+  "canary": "HomeSpiral overlay at home-spiral.tsx",
+  "reason": "owner decision 2026-12-01 (P1): 把大logo删掉即可，多余",
+  "baseline": {}
+}

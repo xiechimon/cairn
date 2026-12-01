@@ -5,6 +5,7 @@ import {
   encodeReplyQuotes,
   replySummary,
 } from '@cairn/shared';
+import { cn } from 'cn';
 import { ArrowDown } from 'lucide-react';
 import {
   type CSSProperties,
@@ -788,17 +789,22 @@ export function ChiefConversation({
   };
   const renderRows = (layout: StreamLayout) =>
     layout.keys.map((key, n) => <Fragment key={key}>{streamEntry(layout, n)}</Fragment>);
-  const intro = !chief.bound && showBindGate && (
-    <div
-      data-testid="chief-gate"
-      className="mx-auto mt-4 flex h-14 w-[calc(100%-2rem)] max-w-chat flex-none items-center gap-3 rounded-(--radius-card) bg-(--card) pr-3 pl-4 text-ui text-(--text-secondary) ring-1 ring-(--border)"
-    >
-      <span>{t('请先在「设置 → 模型」中配置 Coordinator。')}</span>
-      <Button className={`ml-auto cursor-pointer ${DIALOG_PRIMARY_BUTTON}`} onClick={onSettings}>
-        {t('设置')}
-      </Button>
-    </div>
-  );
+  const gate = (extraClass?: string) =>
+    !chief.bound &&
+    showBindGate && (
+      <div
+        data-testid="chief-gate"
+        className={cn(
+          'mx-auto mt-4 flex h-14 w-[calc(100%-2rem)] max-w-chat flex-none items-center gap-3 rounded-(--radius-card) bg-(--card) pr-3 pl-4 text-ui text-(--text-secondary) ring-1 ring-(--border)',
+          extraClass,
+        )}
+      >
+        <span>{t('请先在「设置 → 模型」中配置 Coordinator。')}</span>
+        <Button className={`ml-auto cursor-pointer ${DIALOG_PRIMARY_BUTTON}`} onClick={onSettings}>
+          {t('设置')}
+        </Button>
+      </div>
+    );
   return (
     <CompactionDialogHost threadId={chief.threadId ?? null}>
       <QuestionArrivals>
@@ -809,12 +815,12 @@ export function ChiefConversation({
             className="min-h-0 min-w-0 flex-1 in-data-[chat-top=under-header]:pt-12 overflow-x-hidden overflow-y-auto pointer-fine:overscroll-none pb-6"
           >
             {hero}
-            {intro}
+            {gate()}
             {below}
           </div>
         ) : (
           <>
-            {intro}
+            {gate('in-data-[chat-top=under-header]:mt-16')}
             <MessageScroller className={SCROLLER_ROOT_CLS} {...drop.bind}>
               <FadeScrollerViewport
                 reserveEnd={false}

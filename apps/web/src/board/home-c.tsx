@@ -36,7 +36,6 @@ import {
 import { useActiveArtifact, useArtifactSplit } from './artifact/artifact-panel.js';
 import { useDesignComposer } from './design/design-composer.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
-import { HomeSpiral, type SpiralProject } from './home-spiral.js';
 import { LoadingComposer } from './loading-composer.js';
 import { MachineChip, MachinesPanel } from './machines-panel.js';
 import {
@@ -50,7 +49,6 @@ import { composeRequest } from './open-composer.js';
 import { PhoneTabs } from './phone-tabs.js';
 import { splitProjectsByArchive } from './project-archive.js';
 import { SetupPrompt, useSetupStep } from './setup-prompt.js';
-import { waitingProjectIds } from './sidebar-projects.js';
 import { TasksPanel } from './tasks-panel.js';
 import {
   needsYouBadge,
@@ -61,7 +59,7 @@ import {
 import { THREAD_PARAM, VIEW_PARAM } from './thread-copy.js';
 import { useCloseThread, useOpenThread } from './thread-link.js';
 import { useMarkThreadRead } from './use-mark-thread-read.js';
-import { useMediaQuery, useNarrow } from './use-narrow.js';
+import { useNarrow } from './use-narrow.js';
 import { PANE_PARAM, paneOf, TASKS_TAB_PARAM, type WorkPane, WorkPanel } from './work-panel.js';
 
 const GREETINGS: [number, string][] = [
@@ -114,7 +112,7 @@ interface HomeCProps {
   tasksQuery?: QueryLike;
   archived?: ArchivedProjectState | null;
   channelMissing?: boolean;
-  fixtureProjects?: readonly SpiralProject[];
+  fixtureProjects?: readonly { id: string; name: string }[];
   thread?: ReactNode;
 }
 
@@ -228,7 +226,6 @@ export function HomeC({
   const paneShown = threadId === null || docked;
   const narrow = useNarrow();
   const trace = useTraceNav();
-  const shortViewport = useMediaQuery('(max-height: 700px)');
   const { createTodo } = useApiMutations(teamId);
   const projectsQuery = useProjects(teamId, live);
   const mentionGroups = useMentionGroups();
@@ -346,8 +343,6 @@ export function HomeC({
     if (at < 0 || full.slice(at).some((item) => item.kind === 'user')) return undefined;
     return full[at];
   }, [chiefData.stream]);
-  const homeSpiral =
-    !narrow && fallbackOnly && !setupEmpty && projectId === null && archived === null;
   const quickReplies = setupEmpty
     ? []
     : fallbackOnly
@@ -365,7 +360,6 @@ export function HomeC({
     [todos],
   );
   const scopedTasks = useMemo(() => scopeTasks(tasks, projectId), [tasks, projectId]);
-  const waitingIds = useMemo(() => waitingProjectIds(tasks), [tasks]);
   const badge = needsYouBadge(scopedTasks.entries, scopedTasks.questions);
   const openQuestion = (question: QuestionTarget) => {
     navigate(questionHitHref(question, location.search, { keepPane: !narrow }));
@@ -660,11 +654,10 @@ export function HomeC({
           {!narrow && banner == null && (
             <ChiefStatusMark
               chief={{ ...chiefData, stream }}
-              hiddenWhenIdle={(homeSpiral && !shortViewport) || setupEmpty}
+              hiddenWhenIdle={setupEmpty}
               onTrace={openTrace}
             />
           )}
-          {homeSpiral && <HomeSpiral projects={shownProjects} waiting={waitingIds} />}
           {banner != null && (
             <div
               data-home-banner=""
@@ -677,7 +670,7 @@ export function HomeC({
             <ChiefStatusMark
               chief={{ ...chiefData, stream }}
               className="relative z-10 mt-1 flex-none"
-              hiddenWhenIdle={(homeSpiral && !shortViewport) || setupEmpty}
+              hiddenWhenIdle={setupEmpty}
               onTrace={openTrace}
             />
           )}
