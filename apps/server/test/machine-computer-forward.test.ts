@@ -52,7 +52,12 @@ afterEach(() => {
 function addMachine(
   s: TestServer,
   id: string,
-  capabilities: { computer?: true; ownComputer?: true; agentBrowser?: true },
+  capabilities: {
+    computer?: true;
+    computerKind?: 'host';
+    ownComputer?: true;
+    agentBrowser?: true;
+  },
   lastSeenAt = 1,
 ) {
   s.db
@@ -67,9 +72,6 @@ function addMachine(
     })
     .run();
 }
-
-const inCairnBrowser = (machine: string, text: string) =>
-  `[Browser: Cairn's own browser on ${machine}, separate from the owner's Chrome and its sign-ins; nobody can watch or take it over.]\n${text}`;
 
 const inOwnerChrome = (machine: string, text: string) =>
   `[Browser: the agent browser on ${machine}, in its own session; it never takes over the owner's Chrome.]\n${text}`;
@@ -203,6 +205,23 @@ describe('Coordinator desktop tools', () => {
     expect(teamOffersDesktop(deps.db, s.team.id)).toBe(false);
     addMachine(s, 'omarchy', { computer: true });
     expect(teamOffersDesktop(deps.db, s.team.id)).toBe(true);
+  });
+
+  test('a computer that only shows its screen never takes the Coordinator desktop from a full desktop host', async () => {
+    const { s, deps } = boot();
+    addMachine(s, 'omarchy', { computer: true, computerKind: 'host' }, 1);
+    addMachine(s, 'laptop', { computer: true }, 9);
+    const hostCalls = connect(s, 'omarchy');
+    const laptopCalls = connect(s, 'laptop');
+    s.db.update(stepTable).set({ machineId: null }).where(eq(stepTable.id, 'step-a')).run();
+    void createCoordinatorServerApi(deps).relayComputer(
+      'step-a',
+      'computer_observe',
+      {},
+      'tc-pick',
+    );
+    await vi.waitFor(() => expect(hostCalls).toHaveLength(1));
+    expect(laptopCalls).toHaveLength(0);
   });
 
   test('computer_observe reaches the scope computer and its screenshot comes back as an image', async () => {

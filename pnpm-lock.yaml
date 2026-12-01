@@ -312,6 +312,9 @@ importers:
       pino:
         specifier: 10.3.1
         version: 10.3.1
+      rfb2:
+        specifier: 1.1.0
+        version: 1.1.0
       smol-toml:
         specifier: 1.9.1
         version: 1.9.1
@@ -6163,6 +6166,10 @@ packages:
   retry@0.13.1:
     resolution: {integrity: sha512-XQBQ3I8W1Cge0Seh+6gjj03LbmRFWuoszgK9ooCpwYIrhhoO80pfq4cUkU5DkknwfOfFteRwlZ56PYOGYyFWdg==}
     engines: {node: '>= 4'}
+
+  rfb2@1.1.0:
+    resolution: {integrity: sha512-Cwhy/yIWli6akZ28racdIBoYKhLW8YQ2+C/m7eNZ61oNtZhPQN4EZLmwDyvX14oDmksQENXUfmQWE6kqj0NB8A==}
+    engines: {node: '>=22.12.0'}
 
   rimraf@2.6.3:
     resolution: {integrity: sha512-mwqeW5XsA2qAejG46gYdENaxXjx9onRNCfn7L0duuP4hCuTIi/QO7PDK07KJfp1d+izWPrzEJDcSqBa0OZQriA==}
@@ -12692,6 +12699,8 @@ snapshots:
   retry@0.12.0: {}
 
   retry@0.13.1: {}
+
+  rfb2@1.1.0: {}
 
   rimraf@2.6.3:
     dependencies:

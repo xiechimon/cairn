@@ -17,6 +17,7 @@
   "scripts": {
     "stage-server": "node scripts/stage-server.mjs",
     "stage-runner": "node scripts/stage-runner.mjs",
+    "stage-capture-helper": "node scripts/stage-capture-helper.mjs",
     "build": "node build.mjs",
     "start": "node scripts/pack.mjs --start",
     "dist:mac": "node scripts/pack.mjs --mac",

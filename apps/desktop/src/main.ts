@@ -479,6 +479,14 @@ function bundledRoot(name: string): string {
   return app.isPackaged ? join(process.resourcesPath, name) : join(app.getAppPath(), name);
 }
 
+function bundledCaptureHelper(): string | null {
+  if (process.platform !== 'darwin') return null;
+  const folder = app.isPackaged
+    ? bundledRoot('capture')
+    : join(bundledRoot('capture-helper'), process.arch);
+  return join(folder, 'cairn-capture');
+}
+
 function serveOwnComputer(origin: string, runnerHome: string | null): void {
   const installed = () =>
     runnerHome === null
@@ -2498,6 +2506,7 @@ async function boot(): Promise<void> {
             }
           : {}),
         otelFile,
+        captureHelper: bundledCaptureHelper(),
         shellEnv: () => desktopShellEnv,
         isQuitting: () => quitting,
       })

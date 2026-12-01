@@ -598,6 +598,10 @@ function machineAcceptsTool(row: typeof machine.$inferSelect): boolean {
   return row.capabilities?.computer === true;
 }
 
+function hostsFullDesktop(row: typeof machine.$inferSelect): number {
+  return row.capabilities?.computerKind === 'host' ? 0 : 1;
+}
+
 export function teamOffersDesktop(db: Db, teamId: string): boolean {
   return teamMachines(db, teamId).some((row) => machineAcceptsTool(row));
 }
@@ -640,7 +644,9 @@ function selectTarget(
   forceMachineId?: string,
 ): { machineId: string; computerId: string; scopeKey: string } {
   const { db, machineHub } = deps;
-  const accepting = teamMachines(db, teamId).filter((row) => machineAcceptsTool(row));
+  const accepting = teamMachines(db, teamId)
+    .filter((row) => machineAcceptsTool(row))
+    .sort((a, b) => hostsFullDesktop(a) - hostsFullDesktop(b));
   const forced =
     forceMachineId === undefined ? undefined : accepting.find((row) => row.id === forceMachineId);
   const live = forced ?? accepting.find((row) => machineHub.isConnected(row.id));

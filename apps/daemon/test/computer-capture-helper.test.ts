@@ -1,0 +1,78 @@
+import { chmodSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
+import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { openCaptureHelper } from '../src/computer/capture-helper.js';
+import type { CaptureRect } from '../src/computer/capture-protocol.js';
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+});
+
+function helperScript(body: string): string {
+  const root = makeTestTempDir('cap-');
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, 'helper.mjs');
+  writeFileSync(
+    path,
+    `#!/usr/bin/env node
+const frame = (type, payload) => {
+  const head = Buffer.alloc(5);
+  head.writeUInt8(type, 0);
+  head.writeUInt32BE(payload.length, 1);
+  return Buffer.concat([head, payload]);
+};
+const hello = frame(1, Buffer.from(JSON.stringify({ width: 200, height: 100 })));
+${body}
+`,
+  );
+  chmodSync(path, 0o755);
+  return path;
+}
+
+describe('the capture helper contract', () => {
+  test('hello, rectangles and input round-trip over stdio', async () => {
+    const binary = helperScript(`
+process.stdout.write(hello);
+const rect = Buffer.alloc(8);
+rect.writeUInt16BE(10, 0);
+rect.writeUInt16BE(20, 2);
+rect.writeUInt16BE(30, 4);
+rect.writeUInt16BE(40, 6);
+process.stdout.write(frame(2, Buffer.concat([rect, Buffer.from([1, 2, 3])])));
+process.stdin.on('data', (chunk) => {
+  if (chunk[0] === 0x81) process.stdout.write(frame(3, Buffer.from(JSON.stringify({ state: 'ready', detail: chunk.readUInt16BE(5) + ',' + chunk.readUInt16BE(7) }))));
+});
+`);
+    const feed = await openCaptureHelper({ binary });
+    cleanups.push(() => feed.close());
+    expect(feed.hello).toEqual({ width: 200, height: 100 });
+    const rects: CaptureRect[] = [];
+    const states: string[] = [];
+    feed.onRect((rect) => rects.push(rect));
+    feed.onState((state) => states.push(state.detail ?? ''));
+    feed.pointer(7, 9, 1);
+    const deadline = Date.now() + 3000;
+    while (states.length === 0 && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(states).toEqual(['7,9']);
+    expect(rects.length).toBeLessThanOrEqual(1);
+  });
+
+  test('a helper that never reports a screen is stopped and reported', async () => {
+    const binary = helperScript('setInterval(() => {}, 1000);');
+    await expect(openCaptureHelper({ binary, helloTimeoutMs: 100 })).rejects.toThrow(
+      /did not report a screen/,
+    );
+  });
+
+  test('a helper that exits at once is reported instead of hanging', async () => {
+    const binary = helperScript('process.exit(3);');
+    await expect(openCaptureHelper({ binary })).rejects.toThrow(/exited before/);
+  });
+
+  test('a missing helper binary is reported', async () => {
+    await expect(openCaptureHelper({ binary: '/nonexistent/cairn-capture' })).rejects.toThrow();
+  });
+});

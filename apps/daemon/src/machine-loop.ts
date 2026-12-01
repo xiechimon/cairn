@@ -96,6 +96,7 @@ import { createPhoneAdbBootstrap } from './computer/phone-bootstrap.js';
 import { createPhones } from './computer/phones.js';
 import { ComputerPresenceReporter, type ComputerPresenceSource } from './computer/presence.js';
 import type { ComputerProvider, ScopedComputerProviders } from './computer/provider.js';
+import { RealScreen, realScreenAvailable } from './computer/real-screen.js';
 import { OutboundComputerScreens } from './computer/screen-channel.js';
 import { createComputerScreenProvider } from './computer/screen-provider.js';
 import { defaultStagingRoot, stepWorkspacesRoot, sweepStagedUploads } from './computer/staging.js';
@@ -612,7 +613,18 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         : undefined;
   const hostDesktops = desktops?.missingPrograms().length === 0 ? desktops : undefined;
   if (hostDesktops) ensurePrivateDir(computerInputLocks);
-  const orbComputer = opts.orbComputer ?? hostDesktops;
+  const realScreen =
+    hostDesktops === undefined &&
+    opts.orbComputer === undefined &&
+    platform === 'darwin' &&
+    realScreenAvailable(capEnv.CAIRN_CAPTURE_HELPER)
+      ? new RealScreen({
+          helperBinary: capEnv.CAIRN_CAPTURE_HELPER,
+          ...(hostComputer ? { shell: hostComputer } : {}),
+        })
+      : undefined;
+  const screenDesktops = hostDesktops ?? realScreen;
+  const orbComputer = opts.orbComputer ?? screenDesktops;
   const browserSupported =
     opts.orbComputer === undefined && agentBrowserSupported(platform, process.arch);
   const agentBrowserRuntime = browserSupported
@@ -1220,10 +1232,10 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     serverUrl: config.serverUrl,
     getToken: () => runnerAccess?.token() ?? inMemoryToken,
     provider: createComputerScreenProvider(
-      hostDesktops
+      screenDesktops
         ? {
-            holdComputer: (scopeKey) => hostDesktops.hold(scopeKey),
-            socketPath: (scopeKey, kind) => hostDesktops.socketPath(scopeKey, kind),
+            holdComputer: (scopeKey) => screenDesktops.hold(scopeKey),
+            socketPath: (scopeKey, kind) => screenDesktops.socketPath(scopeKey, kind),
           }
         : {},
     ),
@@ -1233,7 +1245,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   let networkFailures = 0;
   let connectionId: string | null = null;
   const presenceReporter = new ComputerPresenceReporter({
-    source: opts.computerPresence ?? hostDesktops,
+    source: opts.computerPresence ?? screenDesktops,
     body: () => ({
       connectionId,
       cliVersion: DAEMON_VERSION,
@@ -2397,7 +2409,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     }
     await computerDispatcher.close();
     await finishAgentBrowserSessions();
-    hostDesktops?.close();
+    screenDesktops?.close();
     antigravityBackend?.backend.close?.();
   }
 

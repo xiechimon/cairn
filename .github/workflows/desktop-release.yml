@@ -183,6 +183,7 @@ jobs:
           node apps/server/scripts/stage-web.mjs
           pnpm --filter @cairn/desktop stage-server
           pnpm --filter @cairn/desktop stage-runner
+          pnpm --filter @cairn/desktop stage-capture-helper
           test -f "apps/desktop/server/tsnet-sidecar-darwin-arm64"
 
       - name: Import the release signing certificate
@@ -314,6 +315,7 @@ jobs:
           node apps/server/scripts/stage-web.mjs
           pnpm --filter @cairn/desktop stage-server
           pnpm --filter @cairn/desktop stage-runner
+          pnpm --filter @cairn/desktop stage-capture-helper
           test -f "apps/desktop/server/tsnet-sidecar-darwin-amd64"
 
       - name: Import the release signing certificate

@@ -40,6 +40,8 @@ mac:
       to: liquid-glass/LICENSE
     - from: tray-helper/${arch}
       to: tray
+    - from: capture-helper/${arch}
+      to: capture
     - from: dist/background-updater.mjs
       to: background-updater.mjs
   identity: '-'

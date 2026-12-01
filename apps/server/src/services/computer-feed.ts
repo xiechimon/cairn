@@ -17,7 +17,12 @@ export function ensureCoordinatorComputer(db: Db, teamId: string, userId: string
     .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
     .orderBy(desc(machine.lastSeenAt))
     .all()
-    .find((row) => row.capabilities?.computer === true);
+    .filter((row) => row.capabilities?.computer === true)
+    .sort(
+      (a, b) =>
+        Number(b.capabilities?.computerKind === 'host') -
+        Number(a.capabilities?.computerKind === 'host'),
+    )[0];
   if (host === undefined) return;
   const now = nowMs();
   db.insert(computer)

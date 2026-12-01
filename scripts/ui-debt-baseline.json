@@ -1,7 +1,7 @@
 {
   "frozenFrom": {
-    "sha": "19099af5dc279abdb71009787c7845472b9a08be",
-    "date": "2026-11-28"
+    "sha": "2d108557517d898927c6b7898581c3e9f0dffbc9",
+    "date": "2026-12-01"
   },
   "scope": "apps/web/src; per-face css = *.css minus the ui-debt-gate.mjs WHITELIST (carrier layer); bare controls = <button|<input|<select|<textarea occurrences in *.tsx minus components/ui/; arbitrary values = text-[<len>] and SPACING_UTILITIES-[<len>] (px|rem|em, or interpolated) in *.ts/*.tsx minus components/ui/ and test files; helperText = helper-producing settings/form/dialog props, description/info-tip nodes and SETTINGS_HINT_CLS uses in the same scope; permanentlyDisabledControls = static disabled or disabled={true} JSX attributes plus disabled: true action config in the same scope",
   "perFaceCss": {},
@@ -38,15 +38,16 @@
     }
   },
   "helperText": {
-    "total": 79,
+    "total": 78,
     "files": {
       "board/route-override-dialog.tsx": 2,
       "board/sidebar.tsx": 1,
       "chief/compaction-dialog.tsx": 1,
       "chief/memory-dialog.tsx": 1,
       "chief/memory-panel.tsx": 1,
+      "components/chat/notice-line.tsx": 1,
       "components/feedback-dialog.tsx": 1,
-      "components/form-layout.tsx": 1,
+      "components/form-layout.tsx": 2,
       "components/settings-list.tsx": 2,
       "design/components-controls.tsx": 2,
       "design/components-overlays.tsx": 3,
@@ -60,11 +61,11 @@
       "resources/composio-section.tsx": 3,
       "resources/connect-remote-host-dialog.tsx": 1,
       "resources/create-machine-dialog.tsx": 2,
-      "resources/create-provider-dialog.tsx": 3,
+      "resources/create-provider-dialog.tsx": 1,
       "resources/devin-subscriptions.tsx": 1,
       "resources/frequent-models-card.tsx": 1,
       "resources/mail-connectors.tsx": 4,
-      "resources/mcp-connector-dialog.tsx": 7,
+      "resources/mcp-connector-dialog.tsx": 6,
       "resources/mcp-github-device-dialog.tsx": 1,
       "resources/parts.tsx": 1,
       "resources/phones-panel.tsx": 1,
