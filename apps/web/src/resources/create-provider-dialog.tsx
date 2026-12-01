@@ -40,8 +40,8 @@ import { PlusSmall } from '../icons/index.js';
 import { LOBEHUB_MONO } from '../icons/lobehub-mono.js';
 import type { SignInParts } from './device-sign-in.js';
 import { ProviderConnectionDisclosure } from './provider-connection-disclosure.js';
-import { partitionQuickStartRows, showClaudeSubscriptionPrereq } from './provider-picker-tiers.js';
 import { ProviderModelChips, pickedModels } from './provider-model-list.js';
+import { partitionQuickStartRows, showClaudeSubscriptionPrereq } from './provider-picker-tiers.js';
 import { ProviderPresetIcon, presetMarkOf } from './provider-preset-icon.js';
 import { autoSelectedModelIds, mergeProbeModels } from './provider-probe.js';
 

@@ -23,7 +23,14 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Link, type NavigateFunction, type To, useLocation, useNavigate, useSearchParams } from 'react-router';
+import {
+  Link,
+  type NavigateFunction,
+  type To,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from 'react-router';
 import { CoordinatorGlyph } from '../chief/chief-status-mark.js';
 import { ChiefMemoryDialog } from '../chief/memory-dialog.js';
 import { Disclosure } from '../components/disclosure.js';

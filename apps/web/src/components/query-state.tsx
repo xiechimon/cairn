@@ -93,7 +93,13 @@ export function QueryBoundary({
   }, [connected, effective]);
   if (phase === 'loading') {
     if (!showSkeleton) {
-      return <div data-testid="query-loading-delay" aria-busy="true" className={cn('min-h-16', className)} />;
+      return (
+        <div
+          data-testid="query-loading-delay"
+          aria-busy="true"
+          className={cn('min-h-16', className)}
+        />
+      );
     }
     return (
       <div

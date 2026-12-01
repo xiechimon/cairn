@@ -76,7 +76,9 @@ describe('offlinePageHtml', () => {
     expect(html).toContain('--secondary-bg:');
     expect(html).toContain('--secondary-line:');
     expect(html).toContain('border-color: var(--secondary-line);');
-    expect(html).not.toContain('.btn-secondary {\n    background: transparent;\n    color: var(--ink);\n    border-color: var(--line);');
+    expect(html).not.toContain(
+      '.btn-secondary {\n    background: transparent;\n    color: var(--ink);\n    border-color: var(--line);',
+    );
   });
 });
 

@@ -1,8 +1,8 @@
 import { cn } from 'cn';
 import { CircleAlert, KeyRound, Mail, Monitor, Send, Terminal } from 'lucide-react';
 import { type ComponentType, Fragment, type ReactNode, type SVGProps, useState } from 'react';
-import { Disclosure } from '../components/disclosure.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
+import { Disclosure } from '../components/disclosure.js';
 import { NoticeBanner } from '../components/notice-banner.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';

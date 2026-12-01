@@ -161,11 +161,7 @@ export function TasksAddInput({
                 </span>
               </SelectItem>
               {(projects ?? []).map((project) => (
-                <SelectItem
-                  key={project.id}
-                  value={project.id}
-                  className="pointer-coarse:min-h-11"
-                >
+                <SelectItem key={project.id} value={project.id} className="pointer-coarse:min-h-11">
                   <span className="flex min-w-0 flex-1 items-center gap-1.5">
                     <Folder aria-hidden className="size-4 flex-none" strokeWidth={1.75} />
                     <span className="min-w-0 flex-1 truncate">{project.name}</span>

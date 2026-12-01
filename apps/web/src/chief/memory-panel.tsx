@@ -578,7 +578,9 @@ export function MemoryPanel({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={!connected || mutations.createTodo.isPending || mutations.chiefSend.isPending}
+                  disabled={
+                    !connected || mutations.createTodo.isPending || mutations.chiefSend.isPending
+                  }
                   data-testid="create-correction-check-btn"
                   onClick={() => createCorrectionCheck(correction)}
                 >

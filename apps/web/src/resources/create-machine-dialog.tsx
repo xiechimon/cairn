@@ -308,11 +308,7 @@ export function CreateMachineDialog({
     access?.state === 'not-connected' ||
     access?.state === 'unreachable';
   const serverUrl =
-    access?.state === 'ready'
-      ? access.url
-      : allowManualWithoutTailscale
-        ? fallbackOrigin
-        : null;
+    access?.state === 'ready' ? access.url : allowManualWithoutTailscale ? fallbackOrigin : null;
   const startCmd = serverUrl === null ? null : startCommand(serverUrl);
   const discoveryState = discovery.data?.state;
   const discoveryAvailable =

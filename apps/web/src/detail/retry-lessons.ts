@@ -12,7 +12,13 @@ function extractBulletLines(body: string): string[] {
   return body
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line !== '' && line !== RETRY_LESSONS_HEAD && line !== RETRY_LESSONS_SHAPE.tail && line !== RETRY_LESSONS_TAG)
+    .filter(
+      (line) =>
+        line !== '' &&
+        line !== RETRY_LESSONS_HEAD &&
+        line !== RETRY_LESSONS_SHAPE.tail &&
+        line !== RETRY_LESSONS_TAG,
+    )
     .map((line) => (line.startsWith('- ') ? line.slice(2).trim() : line));
 }
 

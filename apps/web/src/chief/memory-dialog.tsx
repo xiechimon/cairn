@@ -31,12 +31,7 @@ export function ChiefMemoryDialog({
         tabIndex={-1}
         className="mx-auto flex min-h-full w-192 max-w-full flex-col outline-none"
       >
-        <MemoryPanel
-          live={live}
-          teamId={teamId}
-          project={null}
-          initialMemoryId={initialMemoryId}
-        />
+        <MemoryPanel live={live} teamId={teamId} project={null} initialMemoryId={initialMemoryId} />
       </div>
     </DialogShell>
   );

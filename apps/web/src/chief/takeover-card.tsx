@@ -99,9 +99,7 @@ export function TakeoverCard({ item }: { item: TakeoverItem }) {
           : t('你已交还')
         : t('没有完成');
     const meta =
-      item.outcome === 'handed-back'
-        ? t('Coordinator 已继续')
-        : t('这一步已停止，不会自动重试');
+      item.outcome === 'handed-back' ? t('Coordinator 已继续') : t('这一步已停止，不会自动重试');
     return (
       <MessageScrollerItem style={{ contentVisibility: 'visible' }} className="mt-5">
         <NoticeLine

@@ -445,7 +445,9 @@ export function HomeC({
           data-testid="channel-identity"
           className="pointer-events-none! mr-auto flex min-w-0 select-none items-center gap-1.5 pl-8 text-ui font-medium text-content-secondary"
         >
-          {projectName === null && <CoordinatorGlyph className="size-4 flex-none text-content-tertiary" />}
+          {projectName === null && (
+            <CoordinatorGlyph className="size-4 flex-none text-content-tertiary" />
+          )}
           <span className="truncate">{desktopChannelIdentity}</span>
         </span>
       )}
@@ -556,7 +558,9 @@ export function HomeC({
         return 'sent';
       }}
       machines={live && (saveProjectId !== null || activeProjects.length > 1) ? computers : []}
-      projects={live ? activeProjects.map((project) => ({ id: project.id, name: project.name })) : []}
+      projects={
+        live ? activeProjects.map((project) => ({ id: project.id, name: project.name })) : []
+      }
       defaultProjectId={saveProjectId}
       query={tasksQuery}
     />

@@ -29,13 +29,11 @@ function escapeHtml(text: string): string {
 export function bootSplashHtml(input: BootSplashInput): string {
   const zh = input.locale === 'zh';
   const title =
-    input.stage === 'starting'
-      ? 'Cairn'
-      : zh
-        ? 'Cairn 启动未完成'
-        : 'Cairn did not start';
+    input.stage === 'starting' ? 'Cairn' : zh ? 'Cairn 启动未完成' : 'Cairn did not start';
   const statusCopy = zh ? '正在启动本机服务…' : 'Starting local service…';
-  const subCopy = zh ? '准备就绪后会自动打开主窗口。' : 'Main window opens automatically once ready.';
+  const subCopy = zh
+    ? '准备就绪后会自动打开主窗口。'
+    : 'Main window opens automatically once ready.';
   const errorHint = zh
     ? '本机服务未能正常启动，可先查看日志或重新启动。'
     : 'The local service failed to start. Check the log file or retry startup.';

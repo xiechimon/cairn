@@ -4,7 +4,8 @@ import type { TFunc } from '../i18n/translate.js';
 const BASE_TITLE = 'Cairn';
 
 export function attentionTitle(count: number, pageLabel?: string | null): string {
-  const suffix = pageLabel != null && pageLabel !== '' ? `${pageLabel} · ${BASE_TITLE}` : BASE_TITLE;
+  const suffix =
+    pageLabel != null && pageLabel !== '' ? `${pageLabel} · ${BASE_TITLE}` : BASE_TITLE;
   return Number.isFinite(count) && count > 0 ? `(${Math.floor(count)}) ${suffix}` : suffix;
 }
 

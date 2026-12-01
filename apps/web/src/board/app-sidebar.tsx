@@ -22,7 +22,6 @@ import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { toastArchived } from './archive-toast.js';
 import { routeTitleLabel, useAttentionTitle } from './attention-title.js';
 import { setDrawerOpen, useDrawerOpen } from './narrow-drawer.js';
-import { setSidebarRailed } from './sidebar-state.js';
 import {
   BoardSidebar,
   type SidebarProject,
@@ -31,6 +30,7 @@ import {
 } from './sidebar.js';
 import { SidebarPeek } from './sidebar-peek.js';
 import { projectStatuses, waitingProjectIds } from './sidebar-projects.js';
+import { setSidebarRailed } from './sidebar-state.js';
 import { needsYouBadge } from './tasks-sections.js';
 import { THREAD_PARAM } from './thread-copy.js';
 import { useNarrow, usePanelDocked } from './use-narrow.js';
