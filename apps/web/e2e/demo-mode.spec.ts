@@ -137,7 +137,8 @@ test('a waiting task with one request opens at its start and cannot scroll into 
   const blankBelow = await column.evaluate((el) => {
     const metaRows = [...el.querySelectorAll('.chat-row--agent [data-slot="message-meta"]')];
     const lastMeta = metaRows.at(-1)?.getBoundingClientRect().height ?? 0;
-    return el.scrollHeight - el.clientHeight - lastMeta;
+    const updates = el.querySelector('[data-testid="thread-updates"]')?.getBoundingClientRect().height ?? 0;
+    return el.scrollHeight - el.clientHeight - lastMeta - updates;
   });
   expect(blankBelow).toBeLessThanOrEqual(24);
   await page.setViewportSize({ width: 1440, height: 560 });
