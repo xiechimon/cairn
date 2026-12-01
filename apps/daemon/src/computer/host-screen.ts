@@ -69,6 +69,8 @@ function needsPhysicalInput(envelope: AgentDesktopEnvelope): boolean {
   );
 }
 
+const SET_VALUE_NOTE =
+  'the app refused typing in the background, so the field value was set directly and replaced what was there';
 const TOOK_FOCUS_NOTE = 'needed the real pointer and keyboard, so it brought the app to the front';
 
 type RunResult =
@@ -83,6 +85,10 @@ interface ScreenWindow {
   accessible?: boolean;
   minimized?: boolean;
   visible?: boolean;
+}
+
+interface Batch {
+  typedRef?: string;
 }
 
 interface Target {
@@ -116,6 +122,7 @@ const actionSchema = z.discriminatedUnion('kind', [
       .array(z.enum(['cmd', 'ctrl', 'alt', 'option', 'shift']))
       .max(4)
       .optional(),
+    element: elementNumber.optional(),
   }),
   z.object({
     kind: z.literal('scroll'),
@@ -252,11 +259,12 @@ export class AgentDesktopHostScreen implements HostScreen {
         if ('element' in action && action.element !== undefined) this.ref(target, action.element);
       }
       const done: string[] = [];
+      const batch: Batch = {};
       for (const [index, action] of actions.entries()) {
         let note: string | undefined;
         try {
           await this.assertNotCairn(target, call, budget);
-          note = await this.perform(target, action, index, done.length, call, budget);
+          note = await this.perform(target, action, index, done.length, call, budget, batch);
         } catch (error) {
           if (error instanceof ScreenStop && done.length > 0) {
             throw new ScreenStop({ ...error.outcome, delivery: 'unknown' });
@@ -636,6 +644,7 @@ export class AgentDesktopHostScreen implements HostScreen {
     ran: number,
     call: ScreenCall,
     budget: { endsAt: number },
+    batch: Batch,
   ): Promise<string | undefined> {
     let extra = 0;
     const go = (...args: string[]) => this.step(args, index, ran + extra, action, call, budget);
@@ -653,9 +662,28 @@ export class AgentDesktopHostScreen implements HostScreen {
         else await go('click', '--', ref);
         return;
       }
-      case 'type':
-        await go('type', '--', this.ref(target, action.element), action.text);
+      case 'type': {
+        const ref = this.ref(target, action.element);
+        const first = await this.run(['type', '--', ref, action.text], call, budget);
+        if (first.kind === 'envelope' && first.envelope.error?.code === 'ACTION_FAILED') {
+          const direct = await this.run(['set-value', '--', ref, action.text], call, budget);
+          if (direct.kind === 'envelope' && direct.envelope.ok) {
+            batch.typedRef = ref;
+            return SET_VALUE_NOTE;
+          }
+          await this.step(
+            ['type', '--headed', '--', ref, action.text],
+            index,
+            ran,
+            action,
+            call,
+            budget,
+          );
+          return TOOK_FOCUS_NOTE;
+        }
+        this.settled(first, ran, action, index);
         return;
+      }
       case 'set':
         await go('set-value', '--', this.ref(target, action.element), action.value);
         return;
@@ -664,6 +692,12 @@ export class AgentDesktopHostScreen implements HostScreen {
           ...new Set((action.modifiers ?? []).map((name) => MODIFIER_NAMES[name])),
         ];
         const key = action.key.length === 1 ? action.key.toLowerCase() : action.key;
+        const field =
+          action.element !== undefined ? this.ref(target, action.element) : batch.typedRef;
+        if (field !== undefined) {
+          await go('focus', '--', field);
+          extra += 1;
+        }
         return goPhysical('press', ...scope, '--', [...modifiers, key].join('+'));
       }
       case 'scroll': {

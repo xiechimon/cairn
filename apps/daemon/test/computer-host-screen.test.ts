@@ -854,3 +854,89 @@ describe('the driver is installed on demand', () => {
     expect(result.message).toContain('not installed on this computer yet');
   });
 });
+
+describe('text entry tries the background routes before taking the keyboard', () => {
+  const observed = async (fake: FakeScreen) => {
+    done(await fake.screen.observe(call({ app: 'nautilus' })));
+  };
+  const typing = (text = 'hello') =>
+    call({ app: 'nautilus', actions: [{ kind: 'type', element: 8, text }] });
+  const refusedType: FakeRule = { command: 'type', fixture: 'error-type-background-mismatch' };
+  const ok = (command: string): FakeRule => ({ command, fixture: 'click-semantic-ok' });
+  const argvOf = (fake: FakeScreen, command: string) =>
+    fake.calls().filter((entry) => entry.argv[0] === command);
+
+  test('a field that refuses background typing is filled with set-value, never headed', async () => {
+    const fake = setup([...observing(), refusedType, ok('set-value')]);
+    await observed(fake);
+    const result = done(await fake.screen.act(typing()));
+    expect(argvOf(fake, 'set-value')).toHaveLength(1);
+    expect(argvOf(fake, 'set-value')[0]?.argv.at(-1)).toBe('hello');
+    expect(fake.calls().some((entry) => entry.argv.includes('--headed'))).toBe(false);
+    expect(result.text).toContain('the field value was set directly');
+  });
+
+  test('Return after that fallback focuses the field first', async () => {
+    const fake = setup([...observing(), refusedType, ok('set-value'), ok('focus'), ok('press')]);
+    await observed(fake);
+    done(
+      await fake.screen.act(
+        call({
+          app: 'nautilus',
+          actions: [
+            { kind: 'type', element: 8, text: 'hello' },
+            { kind: 'key', key: 'return' },
+          ],
+        }),
+      ),
+    );
+    const order = fake
+      .commands()
+      .filter((command) => ['type', 'set-value', 'focus', 'press'].includes(command));
+    expect(order).toEqual(['type', 'set-value', 'focus', 'press']);
+  });
+
+  test('a key with an element focuses that field before pressing', async () => {
+    const fake = setup([...observing(), ok('focus'), ok('press')]);
+    await observed(fake);
+    done(
+      await fake.screen.act(
+        call({ app: 'nautilus', actions: [{ kind: 'key', key: 'return', element: 8 }] }),
+      ),
+    );
+    expect(fake.commands().filter((c) => c === 'focus' || c === 'press')).toEqual([
+      'focus',
+      'press',
+    ]);
+  });
+
+  test('when set-value is refused too, typing retries once with --headed and says so', async () => {
+    const fake = setup([
+      ...observing(),
+      { command: 'type', has: ['--headed'], fixture: 'click-semantic-ok' },
+      refusedType,
+      { command: 'set-value', fixture: 'error-type-background-mismatch' },
+    ]);
+    await observed(fake);
+    const result = done(await fake.screen.act(typing()));
+    const types = argvOf(fake, 'type');
+    expect(types.map((entry) => entry.argv.includes('--headed'))).toEqual([false, true]);
+    expect(result.text).toContain('brought the app to the front');
+  });
+
+  test('typing that works in the background uses neither set-value nor focus', async () => {
+    const fake = setup([...observing(), ok('type')]);
+    await observed(fake);
+    done(await fake.screen.act(typing()));
+    expect(fake.commands()).not.toContain('set-value');
+    expect(fake.commands()).not.toContain('focus');
+  });
+
+  test('a type failure that is not a background refusal still stops the call', async () => {
+    const fake = setup([...observing(), { command: 'type', fixture: 'error-stale-ref' }]);
+    await observed(fake);
+    const result = error(await fake.screen.act(typing()));
+    expect(result.message).toContain('STALE_REF');
+    expect(fake.commands()).not.toContain('set-value');
+  });
+});

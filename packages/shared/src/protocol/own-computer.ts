@@ -402,10 +402,13 @@ export const HOST_SHELL_ESCALATION_DENIED = 'denied by owner';
 const OWN_MAC_SCOPE =
   "The user's own Mac, not the Coordinator computer desktop. Use it when the work lives on their Mac (their apps, files, projects or signed-in sessions). Every call is logged and shown to the user in the conversation.";
 
+const OWN_BROWSER_NOTE =
+  " To work in the user's own Chrome with their signed-in sessions, use app Google Chrome, and only when the user explicitly asks for their own browser; agent-browser stays the default for everything else. Tell the user first that keyboard shortcuts may bring Chrome to the front.";
+
 export const OWN_COMPUTER_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'user_computer_observe',
-    description: `${OWN_MAC_SCOPE} Read one app's front window as numbered accessibility elements, with a screenshot when the user granted Screen Recording.`,
+    description: `${OWN_MAC_SCOPE} Read one app's front window as numbered accessibility elements, with a screenshot when the user granted Screen Recording.${OWN_BROWSER_NOTE}`,
     parameters: obj(
       {
         app: str('The app name exactly as macOS shows it, for example Finder or Notes.'),
@@ -417,14 +420,14 @@ export const OWN_COMPUTER_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: 'user_computer_act',
-    description: `${OWN_MAC_SCOPE} Act on one app with element numbers from the latest user_computer_observe of that app, then return a fresh observation. Ask the user before an action that cannot be undone or that reaches other people.`,
+    description: `${OWN_MAC_SCOPE} Act on one app with element numbers from the latest user_computer_observe of that app, then return a fresh observation. Ask the user before an action that cannot be undone or that reaches other people.${OWN_BROWSER_NOTE}`,
     parameters: obj(
       {
         app: str('The app name exactly as macOS shows it.'),
         actions: {
           type: 'array',
           description:
-            'Ordered actions, at most 24: click {element}, type {element,text}, set {element,value}, key {key,modifiers}, scroll {direction,amount,element}, menu {path}, wait {ms}.',
+            'Ordered actions, at most 24: click {element}, type {element,text}, set {element,value}, key {key,modifiers,element}, scroll {direction,amount,element}, menu {path}, wait {ms}.',
           items: obj({ kind: str('One of click, type, set, key, scroll, menu, wait.') }, ['kind']),
         },
       },
