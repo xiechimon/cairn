@@ -75,6 +75,7 @@ export const machineToolRelayBodySchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9_-]{1,200}$/)
     .optional(),
+  subagent: z.boolean().optional(),
 });
 export type MachineToolRelayBody = z.infer<typeof machineToolRelayBodySchema>;
 
@@ -877,7 +878,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'notify_user',
     description:
-      'Tell the user something right away without interrupting your turn: posts a notice into this conversation and relays it to connected chat channels. In interactive user turns, use this whenever sending a brief initial acknowledgement or progress update while keeping your loop going. In event turns ([wake:…]), this and ask_user are the only ways to reach the user; send nothing when the user does not need to know. A failed task ([wake:failed]): check the environment first (machines and the like), then say why it failed, what kind of problem it is, where finished work is kept and what you suggest. A finished task ([wake:settle]): one or two short colloquial sentences, result first — what the user gets or what changed, an action only if one is really needed; say the delivery only when it is confirmed and relevant (done does not mean merged or deployed), and leave file names, branches, commits and test counts in the task record, unless this conversation already told the user that same result.',
+      'Send a brief user-visible reply, acknowledgement, or progress update right away without interrupting your turn (call before or alongside your first tools in interactive user turns). Posts a notice into this conversation and relays it to connected chat channels. In event turns ([wake:…]), this and ask_user are the only ways to reach the user; send nothing when the user does not need to know. A failed task ([wake:failed]): check the environment first (machines and the like), then say why it failed, what kind of problem it is, where finished work is kept and what you suggest. A finished task ([wake:settle]): one or two short colloquial sentences, result first — what the user gets or what changed, an action only if one is really needed; say the delivery only when it is confirmed and relevant (done does not mean merged or deployed), and leave file names, branches, commits and test counts in the task record, unless this conversation already told the user that same result.',
     parameters: obj({ message: str('Notification body.') }, ['message']),
   },
   ...COORDINATOR_MEMORY_REMOTE_TOOLS,

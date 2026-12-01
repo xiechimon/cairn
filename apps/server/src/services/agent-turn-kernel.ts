@@ -20,6 +20,7 @@ import {
 import { nowMs } from '../lib/ids.js';
 import { releaseUnconsumedSteer } from './chief-turns.js';
 import { wakeCoordinator } from './coordinator-context.js';
+import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
 import { finishCoordinatorTurn, recordStepUsage } from './coordinator-steps.js';
 import { stopStepComputer } from './machine-computer.js';
 import {
@@ -199,7 +200,10 @@ export function requeueTurnStep(
       })
       .where(eq(step.id, stepRow.id))
       .run();
-    if (updated.changes > 0) writeQuota(tx, stepRow.id, { fallback });
+    if (updated.changes > 0) {
+      writeQuota(tx, stepRow.id, { fallback });
+      clearRelayResponsiveness(deps.db, stepRow.id);
+    }
   });
   emitTurnRow(deps, stepRow, {
     id: note.id,

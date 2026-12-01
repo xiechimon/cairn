@@ -164,7 +164,11 @@ export interface SessionOpts {
   systemPromptOnNewSession?: boolean;
   tools?: ToolSpec[];
   remoteTools?: import('./protocol/chief-tools.js').RemoteToolDef[];
-  executeRemoteTool?: (name: string, params: Record<string, unknown>) => Promise<string>;
+  executeRemoteTool?: (
+    name: string,
+    params: Record<string, unknown>,
+    meta?: { subagent?: boolean },
+  ) => Promise<string>;
   localTools?: LocalToolDef[];
   mcpServers?: McpEndpoint[];
   skillsAllowlist?: string[];

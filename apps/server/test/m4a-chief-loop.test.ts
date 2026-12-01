@@ -8,6 +8,7 @@ import {
   READ_RESULT_TOOL_DEF,
   REQUEST_SECRET_TOOL_DEF,
   SUBAGENT_TOOL_DEF,
+  stripSystemReminder,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
@@ -129,7 +130,7 @@ async function setupChiefWorld(opts?: {
       });
       const body = (await res.json()) as { text?: string; error?: string };
       if (res.status !== 200) throw new Error(`relay ${name} failed: ${body.error ?? res.status}`);
-      return JSON.parse(body.text ?? 'null') as unknown;
+      return JSON.parse(stripSystemReminder(body.text ?? 'null')) as unknown;
     },
     async done(stepId, body) {
       return call(s.app, 'POST', `/api/machine/done/${stepId}`, {

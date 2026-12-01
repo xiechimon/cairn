@@ -37,6 +37,10 @@ import { executeChiefTool, executeWorkerMemoryTool } from './chief-tools.js';
 import { steeredMessageScopes } from './chief-turns.js';
 import { executeConnectorToolCall } from './connector-broker.js';
 import {
+  evaluateRelayToolSilence,
+  noteRelayVisibleSpeech,
+} from './coordinator-relay-responsiveness.js';
+import {
   capturePreCallWorld,
   captureToolResult,
   existingTurnCapture,
@@ -105,6 +109,7 @@ export async function machineAsk(
     askedFor: row.ownerMessageIds ?? [],
   });
   if (!created) announceQuestion(qDeps, row.buildId, body.requestId);
+  noteRelayVisibleSpeech(deps.db, row, machineId);
   const final =
     content.status === 'pending'
       ? await holdForQuestion(qDeps, {
@@ -508,6 +513,7 @@ export async function executeRelayToolCall(
   toolCallId?: string,
   signal?: AbortSignal,
   runnerTokenHash?: string | null,
+  subagent = false,
 ): Promise<string> {
   const row = ownedStepRow(deps, machineId, stepId);
   const text = await relayToolRegistry.dispatch({
@@ -524,9 +530,18 @@ export async function executeRelayToolCall(
       runnerTokenHash,
     },
   });
-  return row.kind === 'chief'
-    ? previewToolResult(deps.db, { threadId: row.buildId, stepId, toolName: name }, text)
-    : text;
+  if (row.kind !== 'chief') return text;
+  const previewed = previewToolResult(
+    deps.db,
+    { threadId: row.buildId, stepId, toolName: name },
+    text,
+  );
+  return evaluateRelayToolSilence(deps.db, row, {
+    machineId,
+    toolName: name,
+    resultText: previewed,
+    subagent,
+  });
 }
 
 export function steeredFromAnotherScope(deps: MachineDeps, row: typeof step.$inferSelect): boolean {

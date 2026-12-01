@@ -70,6 +70,7 @@ import { readAttachmentMeta } from './attachments.js';
 import { NotFoundError } from './builds.js';
 import { ackChiefSteer, chiefSteerSentBatch, takeChiefSteer } from './chief-turns.js';
 import { scanTeamSkills } from './computer-skills.js';
+import { noteRelayVisibleSpeech } from './coordinator-relay-responsiveness.js';
 import { availableRuntimes } from './dispatch-eligibility.js';
 import type { ConversationStreamHub } from './events.js';
 import { turnFileSource } from './file-source.js';
@@ -1357,6 +1358,25 @@ export function reportBackgroundTask(
   emitTurnRow(deps, row, messageRow);
 }
 
+function hasVisibleAssistantTranscriptContent(content: unknown): boolean {
+  if (typeof content === 'string') return content.trim() !== '';
+  if (Array.isArray(content)) return content.some(hasVisibleAssistantTranscriptContent);
+  if (content === null || typeof content !== 'object') return false;
+  const record = content as { kind?: unknown; type?: unknown; text?: unknown; content?: unknown };
+  if (
+    record.type === 'thinking' ||
+    record.kind === 'toolcall' ||
+    record.kind === 'thinking' ||
+    record.kind === 'bg_task' ||
+    record.kind === 'agent_todo'
+  ) {
+    return false;
+  }
+  if (typeof record.text === 'string') return record.text.trim() !== '';
+  if (typeof record.content === 'string') return record.content.trim() !== '';
+  return false;
+}
+
 export function reportTranscriptDelta(
   deps: MachineDeps,
   machineId: string | null,
@@ -1366,6 +1386,7 @@ export function reportTranscriptDelta(
   const row = ownedStep(deps, machineId, stepId);
   if (text === '') return;
   markProgress(deps, row);
+  if (text.trim() !== '') noteRelayVisibleSpeech(deps.db, row, machineId);
   emitTurnTextDelta(deps, row, text);
 }
 
@@ -1389,6 +1410,9 @@ export function storeTranscriptRow(
   proof?: { workspace?: string | undefined; generation?: number | undefined },
 ): void {
   markProgress(deps, owned);
+  if (row.role === 'assistant' && hasVisibleAssistantTranscriptContent(row.content)) {
+    noteRelayVisibleSpeech(deps.db, owned, owned.machineId);
+  }
   const origin =
     row.role === 'user' && row.id === transcriptPromptRowId(stepId) ? 'task-prompt' : null;
   emitTurnRow(

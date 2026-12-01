@@ -1,5 +1,5 @@
 import type { GitIdentity, StepRecord, TranscriptUserOrigin, UserRecord } from '@cairn/shared';
-import { isChiefConversationId } from '@cairn/shared';
+import { isChiefConversationId, stripSystemReminder } from '@cairn/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
@@ -164,6 +164,53 @@ type MessageRowInput = {
   createdAt: number;
 };
 
+function stripToolResultValue(value: unknown): unknown {
+  if (typeof value === 'string') return stripSystemReminder(value);
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (const item of value) {
+      const cleaned = stripToolResultValue(item);
+      if (
+        typeof cleaned === 'object' &&
+        cleaned !== null &&
+        'type' in cleaned &&
+        (cleaned as { type?: unknown }).type === 'text' &&
+        (cleaned as { text?: unknown }).text === ''
+      ) {
+        continue;
+      }
+      out.push(cleaned);
+    }
+    return out;
+  }
+  if (typeof value !== 'object' || value === null) return value;
+  const obj = value as Record<string, unknown>;
+  let next: Record<string, unknown> | null = null;
+  for (const key of ['text', 'content', 'output', 'stdout', 'result'] as const) {
+    if (obj[key] !== undefined) {
+      const cleaned = stripToolResultValue(obj[key]);
+      if (cleaned !== obj[key]) {
+        next ??= { ...obj };
+        next[key] = cleaned;
+      }
+    }
+  }
+  return next ?? value;
+}
+
+function stripToolCallContentReminder(content: unknown): unknown {
+  if (typeof content !== 'object' || content === null) return content;
+  const block = content as Record<string, unknown>;
+  if (block.kind !== 'toolcall' || typeof block.call !== 'object' || block.call === null) {
+    return content;
+  }
+  const call = block.call as Record<string, unknown>;
+  if (call.result === undefined) return content;
+  const cleanedResult = stripToolResultValue(call.result);
+  if (cleanedResult === call.result) return content;
+  return { ...block, call: { ...call, result: cleanedResult } };
+}
+
 export function upsertMessage(
   deps: { db: Db; convHub?: ConversationStreamHub },
   row: MessageRowInput & {
@@ -172,21 +219,22 @@ export function upsertMessage(
     fileSource?: MessageFileSource | null;
   },
 ): void {
+  const sanitizedRow = { ...row, content: stripToolCallContentReminder(row.content) };
   const existing = deps.db
     .select({ fileSource: message.fileSource })
     .from(message)
-    .where(eq(message.id, row.id))
+    .where(eq(message.id, sanitizedRow.id))
     .get();
-  const fileSource = resolveFileSource(existing?.fileSource, row.fileSource);
+  const fileSource = resolveFileSource(existing?.fileSource, sanitizedRow.fileSource);
   deps.db
     .insert(message)
-    .values({ ...row, fileSource })
+    .values({ ...sanitizedRow, fileSource })
     .onConflictDoUpdate({
       target: message.id,
       set: {
-        role: row.role,
-        content: row.content,
-        createdAt: row.createdAt,
+        role: sanitizedRow.role,
+        content: sanitizedRow.content,
+        createdAt: sanitizedRow.createdAt,
         actor: null,
         origin: sql`coalesce(excluded.origin, ${message.origin})`,
         fileSource,
@@ -196,11 +244,11 @@ export function upsertMessage(
   const persisted = deps.db
     .select({ fileSource: message.fileSource })
     .from(message)
-    .where(eq(message.id, row.id))
+    .where(eq(message.id, sanitizedRow.id))
     .get();
   deps.convHub?.publishMessage(
-    row.conversationId,
-    publicFileSourceRow({ ...row, fileSource: persisted?.fileSource ?? null }),
+    sanitizedRow.conversationId,
+    publicFileSourceRow({ ...sanitizedRow, fileSource: persisted?.fileSource ?? null }),
   );
 }
 
@@ -213,8 +261,9 @@ export function upsertChiefRow(
     fileSource?: MessageFileSource | null;
   },
 ): void {
-  const stored = upsertChiefMessage(deps.db, row);
-  deps.convHub?.publishMessage(row.threadId, publicFileSourceRow(stored));
+  const sanitizedRow = { ...row, content: stripToolCallContentReminder(row.content) };
+  const stored = upsertChiefMessage(deps.db, sanitizedRow);
+  deps.convHub?.publishMessage(sanitizedRow.threadId, publicFileSourceRow(stored));
 }
 
 const PROGRESS_WRITE_INTERVAL_MS = 30_000;

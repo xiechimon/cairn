@@ -851,6 +851,7 @@ export class MachineClient implements MachineApi {
       replaySafe?: boolean;
       signal?: AbortSignal;
       toolCallId?: string;
+      subagent?: boolean;
       timeoutMs?: number;
     } = {},
   ): Promise<string> {
@@ -873,6 +874,7 @@ export class MachineClient implements MachineApi {
             name,
             params,
             ...(opts.toolCallId !== undefined ? { toolCallId: opts.toolCallId } : {}),
+            ...(opts.subagent === true ? { subagent: true } : {}),
           }),
           signal,
         });

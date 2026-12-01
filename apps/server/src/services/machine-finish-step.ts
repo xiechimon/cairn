@@ -51,6 +51,7 @@ import {
 } from './builds.js';
 import { releaseUnconsumedSteer } from './chief-turns.js';
 import { recoverClaudeRateLimitFailure } from './claude-rate-limit.js';
+import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
 import { recordStepUsage } from './coordinator-steps.js';
 import { revokeStepGitCredential } from './credentials.js';
 import { quotaHoldBackoffMs, quotaHoldNote } from './dispatch-timeouts.js';
@@ -126,6 +127,7 @@ function holdStepForQuota(
     })
     .where(eq(step.id, stepRow.id))
     .run();
+  clearRelayResponsiveness(db, stepRow.id);
   const note = quotaHoldNote(outcome.errorMessage ?? '', holdUntil);
   emitTurnRow(deps, stepRow, {
     id: `quota-hold-${stepRow.id}`,

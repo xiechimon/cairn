@@ -133,7 +133,7 @@ export function createDaemonSubagentExecutor(
                 if (!allowedNames.has(name)) {
                   throw new Error(`Sub-agent is not allowed to call tool '${name}'`);
                 }
-                return parentExec(name, toolParams);
+                return parentExec(name, toolParams, { subagent: true });
               },
             }
           : {}),

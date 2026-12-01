@@ -31,6 +31,7 @@ import { githubRepoReachable } from '../lib/github.js';
 import { githubAppGrantHint, isGithubAppScopedToken } from '../lib/github-access-hint.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { CairnSourceRoots } from '../lib/local-source.js';
+import { clearRelayResponsivenessMany } from './coordinator-relay-responsiveness.js';
 import type { ConversationStreamHub } from './events.js';
 import {
   isGithubRepoRef,
@@ -342,6 +343,14 @@ export function deleteProject(
       }
     }
     moveProjectMemoriesToTeam(tx, id);
+    const projectChiefStepIds = tx
+      .select({ id: step.id })
+      .from(step)
+      .innerJoin(chiefThread, eq(step.buildId, chiefThread.id))
+      .where(eq(chiefThread.projectId, id))
+      .all()
+      .map((r) => r.id);
+    if (projectChiefStepIds.length > 0) clearRelayResponsivenessMany(deps.db, projectChiefStepIds);
     tx.update(chiefThread)
       .set({ projectId: null, archivedAt: sql`coalesce(${chiefThread.archivedAt}, ${nowMs()})` })
       .where(eq(chiefThread.projectId, id))

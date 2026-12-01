@@ -1,6 +1,11 @@
+import { stripSystemReminder } from './coordinator-responsiveness.js';
+
 export function toolResultText(result: unknown): string | null {
   if (result == null) return null;
-  if (typeof result === 'string') return result === '' ? null : result;
+  if (typeof result === 'string') {
+    const cleaned = stripSystemReminder(result);
+    return cleaned === '' ? null : cleaned;
+  }
   if (Array.isArray(result)) {
     const joined = result
       .map(toolResultText)
@@ -10,7 +15,10 @@ export function toolResultText(result: unknown): string | null {
   }
   if (typeof result === 'object') {
     const o = result as Record<string, unknown>;
-    if (typeof o.text === 'string') return o.text === '' ? null : o.text;
+    if (typeof o.text === 'string') {
+      const cleaned = stripSystemReminder(o.text);
+      return cleaned === '' ? null : cleaned;
+    }
     for (const key of ['content', 'output', 'stdout', 'result'] as const) {
       if (o[key] !== undefined) {
         const nested = toolResultText(o[key]);
@@ -24,8 +32,10 @@ export function toolResultText(result: unknown): string | null {
 export function toolResultValue(result: unknown): unknown {
   const value = Array.isArray(result) ? toolResultText(result) : result;
   if (typeof value !== 'string') return value;
+  const cleaned = stripSystemReminder(value);
+  if (cleaned === '') return null;
   try {
-    return JSON.parse(value);
+    return JSON.parse(cleaned);
   } catch {
     return null;
   }

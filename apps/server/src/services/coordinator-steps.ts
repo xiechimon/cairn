@@ -69,6 +69,10 @@ import { chiefRowOf } from './chief-rows.js';
 import { recordChiefStop, steeredMessageScopes } from './chief-turns.js';
 import { scanTeamSkills } from './computer-skills.js';
 import { coordinatorRunsOnPi } from './coordinator-context.js';
+import {
+  clearRelayResponsiveness,
+  trackRelayResponsivenessClaim,
+} from './coordinator-relay-responsiveness.js';
 import { openTurnCapture, sealCoordinatorTurnSnapshot } from './coordinator-turn-capture.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 import { imTurnFinished } from './im/runtime.js';
@@ -160,7 +164,10 @@ export function claimPendingChiefStep(
     if (claimedRow !== null) placeOwnersAfterEarlierTurns(db, claimedRow, claimedAt);
     return claimedRow;
   });
-  if (claimed !== null) openTurnCapture(stepRow.id);
+  if (claimed !== null) {
+    openTurnCapture(stepRow.id);
+    trackRelayResponsivenessClaim(db, claimed, options.machineId);
+  }
   return claimed;
 }
 
@@ -693,6 +700,7 @@ export function finishCoordinatorTurn(
     })
     .where(eq(step.id, stepRow.id))
     .run();
+  clearRelayResponsiveness(db, stepRow.id);
   if (outcome.status === 'stopped' && !endedToReadMessage) recordChiefStop(deps, stepRow);
   publishStepStatus(deps, stepRow.id);
   const runtime = stepRuntimeFor(claimedModel?.provider ?? null);

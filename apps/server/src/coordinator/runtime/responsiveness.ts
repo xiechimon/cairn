@@ -1,3 +1,8 @@
+import {
+  COORDINATOR_REMINDER_SILENCE,
+  COORDINATOR_SILENCE_ELAPSED_MS,
+  COORDINATOR_SILENCE_TOOL_THRESHOLD,
+} from '@cairn/shared';
 import type { AssistantMessage, Message, ToolResultMessage } from '@earendil-works/pi-ai';
 import { defineExtension, type Extension, GenerationTask, hook } from '@earendil-works/pi-durable';
 import { REMINDER_INTERJECTION } from '../interjection-reminder.js';
@@ -6,16 +11,6 @@ import {
   ANTHROPIC_SHORT_TTL_MS,
   resolveCacheRetentionTier,
 } from './cold-slim.js';
-
-const SILENCE_TOOL_THRESHOLD = 4;
-const SILENCE_ELAPSED_MS = 12_000;
-
-const REMINDER_SILENCE = [
-  '<system_reminder>',
-  'You have run multiple tool steps without sending a user-facing reply or update.',
-  'Briefly tell the user what you are checking now via notify_user, or answer directly if you already have enough to reply, before running further tools.',
-  '</system_reminder>',
-].join(' ');
 
 interface InjectedEntry {
   source: string;
@@ -274,10 +269,10 @@ export function applyResponsivenessBeforeRequest(
     } else if (
       rawLast?.role === 'toolResult' &&
       state.interactive &&
-      (silentToolCalls >= SILENCE_TOOL_THRESHOLD ||
-        (silentToolCalls >= 1 && t - state.lastVisibleAt >= SILENCE_ELAPSED_MS))
+      (silentToolCalls >= COORDINATOR_SILENCE_TOOL_THRESHOLD ||
+        (silentToolCalls >= 1 && t - state.lastVisibleAt >= COORDINATOR_SILENCE_ELAPSED_MS))
     ) {
-      reminder = REMINDER_SILENCE;
+      reminder = COORDINATOR_REMINDER_SILENCE;
     }
     if (reminder !== null && rawLast !== undefined) {
       state.injected.set(lastIdx, { source: JSON.stringify(rawLast), reminder });

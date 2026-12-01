@@ -884,4 +884,46 @@ describe('ACP stdio host tools lifecycle', () => {
     expect(electronHttp.declaration.env).toEqual([{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }]);
     electronHttp.close();
   });
+
+  test('keeps user-turn speak-first guidance intact for notify_user inside 950B Antigravity compaction', async () => {
+    const bridge = await openAcpTools(
+      {
+        ...opts,
+        remoteToolsOnly: true,
+        remoteTools: [...CHIEF_REMOTE_TOOLS],
+        executeRemoteTool: async () => '{}',
+      },
+      { maxToolBytes: 950, deferTools: true },
+    );
+    expect(bridge).not.toBeNull();
+    if (!bridge) throw new Error('Missing bridge');
+    const rpc = spawnStdioRpc(bridge.declaration);
+    try {
+      await rpc.call('initialize', {
+        protocolVersion: '2025-11-25',
+        capabilities: {},
+        clientInfo: { name: 'test', version: '1' },
+      });
+      const listed = (await rpc.call('tools/list')) as {
+        result: {
+          tools: Array<{
+            name: string;
+            description?: string;
+            inputSchema?: unknown;
+            annotations?: unknown;
+          }>;
+        };
+      };
+      const notifyTool = listed.result.tools.find((t) => t.name === 'notify_user');
+      expect(notifyTool).toBeDefined();
+      expect(Buffer.byteLength(JSON.stringify(notifyTool), 'utf8')).toBeLessThanOrEqual(950);
+      expect(notifyTool?.description).toMatch(/interactive user turns/i);
+      expect(notifyTool?.description).toMatch(
+        /before or alongside|acknowledgement|progress update/i,
+      );
+    } finally {
+      rpc.close();
+      bridge.close();
+    }
+  });
 });

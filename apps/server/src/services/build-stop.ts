@@ -25,6 +25,7 @@ import { nowMs } from '../lib/ids.js';
 import { emitRuntimeBuildSpan } from '../runtime-otel.js';
 import { settleAutonomousMerge } from './autonomous-merge.js';
 import { type BuildDeps, NotFoundError, publishBuild, settleParkedStep } from './builds.js';
+import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
 import { isClaimedStepDead } from './dispatch-timeouts.js';
 import { announceMergeStepOutcome } from './merge-announcement.js';
 import { canStopTransitionPhase, stopReturnPhase } from './phase.js';
@@ -182,6 +183,7 @@ export function applyStoppedStep(deps: BuildDeps, stepId: string): void {
     .set({ status: 'stopped', finishedAt: nowMs(), archiveStop: null })
     .where(eq(step.id, stepId))
     .run();
+  clearRelayResponsiveness(db, stepId);
   finishScheduledStep(deps, stepRow, { status: 'stopped' });
   db.delete(stopPending).where(eq(stopPending.stepId, stepId)).run();
   const stoppedRow = db.select().from(step).where(eq(step.id, stepId)).get();
@@ -302,6 +304,7 @@ export function stopStepKeepPhase(deps: BuildDeps, stepId: string): void {
     .set({ status: 'stopped', finishedAt: nowMs(), archiveStop: null })
     .where(eq(step.id, stepId))
     .run();
+  clearRelayResponsiveness(db, stepId);
   finishScheduledStep(deps, stepRow, { status: 'stopped' });
   db.delete(stopPending).where(eq(stopPending.stepId, stepId)).run();
   const stoppedRow = db.select().from(step).where(eq(step.id, stepId)).get();

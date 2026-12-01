@@ -18,6 +18,7 @@ import { enabledAntigravitySubscriptionId } from './antigravity-subscriptions.js
 import { holdBlockedBuild } from './blockers.js';
 import { accountHeld } from './claude-account-hold.js';
 import { enabledSubscriptionId, recordClaudeQuotaNotices } from './claude-subscriptions.js';
+import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
 import { enabledDevinSubscriptionId } from './devin-subscriptions.js';
 import { capabilityGatePasses, runtimeGatePasses, stepRuntimeFor } from './dispatch-eligibility.js';
 import { isChiefConversation, type MachineDeps, stepTeamId } from './machine-deps.js';
@@ -300,7 +301,7 @@ function attributeQuotaWindows(
 }
 
 function handBackClaimed(deps: MachineDeps, stepId: string): boolean {
-  return (
+  const handed =
     deps.db
       .update(step)
       .set({
@@ -311,8 +312,9 @@ function handBackClaimed(deps: MachineDeps, stepId: string): boolean {
         mcpGrant: null,
       })
       .where(and(eq(step.id, stepId), eq(step.status, 'claimed')))
-      .run().changes > 0
-  );
+      .run().changes > 0;
+  if (handed) clearRelayResponsiveness(deps.db, stepId);
+  return handed;
 }
 
 export function recoverClaudeRateLimitFailure(

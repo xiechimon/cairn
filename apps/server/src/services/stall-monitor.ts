@@ -27,6 +27,7 @@ import { failStepWithEvents } from './build-step-failure.js';
 import type { BuildDeps } from './builds.js';
 import { endChiefStepAsStopped } from './chief-turns.js';
 import { wakeCoordinator } from './coordinator-context.js';
+import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
 import { signalCoordinator } from './coordinator-signal.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 import { stepActivityAt } from './dispatch-timeouts.js';
@@ -368,6 +369,7 @@ function requeueTurn(
     .where(claimedMatchPredicate(current))
     .run();
   if (updated.changes === 0) return;
+  clearRelayResponsiveness(deps.db, current.id);
   deps.db.transaction((tx) =>
     writeQuota(tx, current.id, {
       ranModel: null,
@@ -488,6 +490,7 @@ function handleQuotaDiagnosis(
     .where(claimedMatchPredicate(current))
     .run();
   if (parked.changes === 0) return;
+  clearRelayResponsiveness(txDeps.db, current.id);
   txDeps.db.transaction((tx) => writeQuota(tx, current.id, { ranModel: null }));
   const fresh = txDeps.db.select().from(step).where(eq(step.id, current.id)).get();
   if (fresh !== undefined) publishStepRow(txDeps, fresh);

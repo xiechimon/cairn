@@ -11,6 +11,7 @@ import { build, chiefThread, type QuotaWaitRow, step, stepQuota, todo } from '..
 import { nowMs } from '../lib/ids.js';
 import { holdBlockedBuild } from './blockers.js';
 import { claimClientMessage } from './client-message.js';
+import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { notifyQuotaWait } from './notifications.js';
@@ -123,6 +124,7 @@ export function applyQuotaWaitStep(
     return { winner, row, attempts };
   });
   if (!result) return null;
+  clearRelayResponsiveness(deps.db, stepRow.id);
   const { winner, row, attempts } = result;
   publishStepRow(deps, winner);
   const buildRow = deps.db.select().from(build).where(eq(build.id, stepRow.buildId)).get();

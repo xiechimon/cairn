@@ -11,6 +11,7 @@ import {
 } from '../db/schema.js';
 import { HttpError, NotFoundError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
 import { writeBlockerHandoff } from './step-groups/blocker-handoff.js';
 import { writeQuota } from './step-groups/quota.js';
 import { writeSkillInjection } from './step-groups/skill-injection.js';
@@ -225,5 +226,6 @@ export function releaseStepLease(
     })
     .where(and(...guards))
     .run();
+  if (res.changes > 0) clearRelayResponsiveness(db, stepId);
   return res.changes > 0;
 }

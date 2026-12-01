@@ -9,6 +9,7 @@ import {
   isChannelGreetingPrompt,
   isChiefSideThreadId,
   NOTHING_TO_STOP,
+  stripSystemReminder,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
 } from '@cairn/shared';
 import { and, asc, eq, gt, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
@@ -34,6 +35,7 @@ import {
   STEER_WITHDRAW_HOLD,
   traceDeliveredSteer,
 } from './coordinator-inputs.js';
+import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
 import { signalCoordinator } from './coordinator-signal.js';
 import { claimIsDead, isClaimedStepDead } from './dispatch-timeouts.js';
 import type { ConversationStreamHub } from './events.js';
@@ -841,6 +843,7 @@ export function endChiefStepAsStopped(
     .set({ status: 'stopped', finishedAt: now, archiveStop: null })
     .where(eq(step.id, head.id))
     .run();
+  clearRelayResponsiveness(deps.db, head.id);
   deps.db.delete(stopPending).where(eq(stopPending.stepId, head.id)).run();
   stopThreadBackgroundComputerCalls(deps, threadId);
   releaseUnconsumedSteer(deps.db, head);
@@ -858,15 +861,17 @@ export function endChiefStepAsStopped(
   cancelPendingQuestions(deps, threadId, CHIEF_TURN_END_REASON, { includeParked: true });
 }
 
-function createdTodoIdOf(content: unknown): string | null {
+export function createdTodoIdOf(content: unknown): string | null {
   if (content === null || typeof content !== 'object') return null;
   const call = (content as { kind?: unknown; call?: Record<string, unknown> }).call;
   if ((content as { kind?: unknown }).kind !== 'toolcall' || call == null) return null;
   if (call.name !== 'create_todo' || call.isError === true) return null;
   let result = call.result;
   if (typeof result === 'string') {
+    const cleaned = stripSystemReminder(result);
+    if (cleaned === '') return null;
     try {
-      result = JSON.parse(result) as unknown;
+      result = JSON.parse(cleaned) as unknown;
     } catch {
       return null;
     }

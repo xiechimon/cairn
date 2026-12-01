@@ -32,7 +32,11 @@ export function stepRemoteToolExecutor(input: {
   attachFiles: boolean;
   verifyEvidence: VerifyEvidenceUploads | null;
   executeSubagent?: (params: Record<string, unknown>) => Promise<string>;
-}): (name: string, params: Record<string, unknown>) => Promise<string> {
+}): (
+  name: string,
+  params: Record<string, unknown>,
+  meta?: { subagent?: boolean },
+) => Promise<string> {
   const {
     client,
     redact = credentialRedactor(),
@@ -46,7 +50,7 @@ export function stepRemoteToolExecutor(input: {
   } = input;
   const textRelay = guardCredentialOutputs(client, redact);
   const memoryTools = new Set(['save_memory', 'update_memory', 'delete_memory', 'memories']);
-  return (name, params) => {
+  return (name, params, meta) => {
     if (name === SUBAGENT_TOOL_NAME && executeSubagent !== undefined)
       return executeSubagent(params);
     if (name === 'ask_user' && askChannel.available) return askChannel.ask(params);
@@ -75,6 +79,7 @@ export function stepRemoteToolExecutor(input: {
     return textRelay.relayTool(stepId, name, params, {
       ...(def?.replaySafe ? { replaySafe: true } : {}),
       ...(computerCall || memoryTools.has(name) ? { toolCallId: randomUUID() } : {}),
+      ...(meta?.subagent ? { subagent: true } : {}),
       ...(computerCall
         ? { timeoutMs: ownerWait ? TAKEOVER_RELAY_TIMEOUT_MS : COMPUTER_TOOL_RELAY_TIMEOUT_MS }
         : {}),

@@ -902,6 +902,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
             relay.toolCallId,
             relay.toolCallId === undefined ? undefined : c.req.raw.signal,
             row.tokenHash,
+            relay.subagent === true,
           );
           return c.json({ text });
         }

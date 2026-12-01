@@ -221,8 +221,10 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/cancel means stop and confirm/i);
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/side question/i);
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/Report what you looked up, not that you looked/);
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/before the first tool call/i);
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/delivery tick is not a reply/i);
+    const talking = COORDINATOR_SYSTEM_PROMPT.match(/<talking>([\s\S]*?)<\/talking>/)?.[1] ?? '';
+    expect(talking).toMatch(/before the first tool call/i);
+    expect(talking).toMatch(/notify_user/);
+    expect(talking).toMatch(/delivery tick is not a reply/i);
   });
 
   it('lets the Coordinator decide small work itself and hand only long work to a task', () => {
