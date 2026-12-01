@@ -46,7 +46,7 @@ Shared visual, copy and accessibility rows; they load for every path under `apps
 | V13 | Type budget: sizes from the token steps, at most 6 per screen; at most 3 font weights; at most 9 size and weight pairs. | M; `e2e/design-rules-guidelines.spec.ts` |
 | V14 | Icon uniformity: lucide stroke 1.75, sizes 16, 20 or 22px by role. | M; G `test/icon-stroke.test.ts` |
 | V15 | Badge budget: at most 3 tinted short-text elements per screen (keycaps excluded); the task glyph tile and chip are not counted. | M; `e2e/design-rules-guidelines.spec.ts` |
-| V16 | No texture or gradient on surfaces; ink grain only on the brand spiral and the filled-button specks. | M; G `test/anti-slop-foundations.test.ts` |
+| V16 | No texture or gradient on surfaces; ink grain only on the brand spiral. | M; G `test/anti-slop-foundations.test.ts` |
 | V17 | A speaker is not repeated: consecutive messages from one speaker show at most one avatar per speaker change. | M; `e2e/design-rules-guidelines.spec.ts` |
 | V18 | Like rows fold: three or more sibling rows with the same status sit under one section heading. | M; `e2e/design-rules-guidelines.spec.ts` |
 | V19 | A placeholder is not content: no text node consists only of `—`, `·` or `-`. | M; G `e2e/design-rules-measure.spec.ts` |

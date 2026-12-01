@@ -73,16 +73,17 @@ describe('V16 no texture or gradient surfaces', () => {
     ).toEqual(['boot-skeleton.js']);
   });
 
-  test('ink specks fill only the filled buttons, under a crisp label', () => {
+  test('filled primary and secondary buttons carry crisp solid fills with no ink specks filter', () => {
     const index = readFileSync(join(ROOT, 'index.html'), 'utf8');
     const design = readFileSync(join(ROOT, 'design.html'), 'utf8');
-    expect(index).toContain('id="cairn-ink-specks"');
-    expect(design).toContain('id="cairn-ink-specks"');
-    const uses = [...appCss.matchAll(/([^{}]+)\{[^{}]*url\(#cairn-ink-specks\)/g)].map((m) => m[1]?.trim());
-    expect(uses).toEqual([
-      '[data-slot="button"]:is([data-variant="default"], [data-variant="secondary"])::before',
-    ]);
-    expect(offenders(/cairn-ink-specks/)).toEqual(['styles/app.css']);
+    expect(index).not.toContain('id="cairn-ink-specks"');
+    expect(design).not.toContain('id="cairn-ink-specks"');
+    const uses = [...appCss.matchAll(/([^{}]+)\{[^{}]*url\(#cairn-ink-specks\)/g)].map((m) =>
+      m[1]?.trim(),
+    );
+    expect(uses).toEqual([]);
+    expect(offenders(/cairn-ink-specks/)).toEqual([]);
+    expect(offenders(/feTurbulence/)).toEqual(['components/ink-spiral.tsx']);
   });
 
   test('the user bubble is one flat token fill', () => {

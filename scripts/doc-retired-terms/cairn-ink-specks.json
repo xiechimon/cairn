@@ -1,0 +1,6 @@
+{
+  "pattern": "cairn-ink-specks|url\\(#cairn-ink-specks\\)",
+  "canary": "cairn-ink-specks filter on filled buttons",
+  "reason": "owner decision 2026-12-01 (S9): remove speckled noise overlay from filled primary/secondary buttons; keep ink grain only on InkSpiral",
+  "baseline": {}
+}
