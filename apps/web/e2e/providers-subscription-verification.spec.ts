@@ -183,7 +183,7 @@ test('a check never reflows the page: the result pops up from Verify, closes on 
 });
 
 const FAILURES: { mode: Verify; reason: string; shot: string }[] = [
-  { mode: 'auth', reason: '这个订阅的登录已失效。先移除它，再在终端运行 claude setup-token，把新的 token 添加回来。', shot: 'failed-auth' },
+  { mode: 'auth', reason: '这个订阅的登录已失效。在「凭据」里换上新的 token（在终端运行 claude setup-token 获取），无需移除订阅。', shot: 'failed-auth' },
   { mode: 'timeout', reason: '验证超时，请重试', shot: 'failed-timeout' },
   { mode: 'unavailable', reason: '暂时无法连接 Claude 服务，请检查网络后重试。', shot: 'failed-unavailable' },
   { mode: 'quota', reason: '模型额度已用尽，请等待额度恢复后重试。', shot: 'failed-quota' },

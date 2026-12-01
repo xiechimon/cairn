@@ -59,7 +59,7 @@ import { COST_TIER_LABEL } from './upstream-model-picker.js';
 
 const AUTH_RENEWAL: Record<AccountVendor, string> = {
   claude:
-    '这个订阅的登录已失效。先移除它，再在终端运行 `claude setup-token`，把新的 token 添加回来。',
+    '这个订阅的登录已失效。在「凭据」里换上新的 token（在终端运行 `claude setup-token` 获取），无需移除订阅。',
   codex: '这个订阅的登录已失效。点击「重新登录」更新凭据。',
   grok: '这个订阅的登录已失效。点击「重新登录」更新凭据。',
   devin: '这个订阅的登录已失效。点击「重新登录」更新凭据。',

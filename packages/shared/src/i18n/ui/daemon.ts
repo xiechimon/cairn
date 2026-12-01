@@ -86,8 +86,8 @@ export const UI_DAEMON = {
     en: 'The claude-code step did not start: the team has no available Claude subscription. A Claude sign-in on the Runner itself is not used. To fix: run `claude setup-token` in a terminal and add the token under cairn Settings → Model routing.',
   },
   'daemon.claude.team_auth_failed': {
-    zh: '你的 Claude 订阅登录已失效（token 被拒绝或已撤销），Coordinator 和任务暂时无法使用。补法：在 cairn 的「设置 → 模型路由」里移除这个失效的订阅，再在终端运行 `claude setup-token` 拿一个新 token 添加回来。CLI 原因：{cliMessage}',
-    en: 'Your Claude subscription sign-in is no longer valid (the token was rejected or revoked), so the Coordinator and tasks cannot use it for now. To fix: remove this subscription in cairn Settings → Model routing, run `claude setup-token` in a terminal, and add the new token back. CLI reason: {cliMessage}',
+    zh: '你的 Claude 订阅登录已失效（token 被拒绝或已撤销），Coordinator 和任务暂时无法使用。补法：在终端运行 `claude setup-token` 拿一个新 token，到 cairn 的「设置 → 模型路由」里打开这个订阅，在「凭据」里换上，无需移除。CLI 原因：{cliMessage}',
+    en: 'Your Claude subscription sign-in is no longer valid (the token was rejected or revoked), so the Coordinator and tasks cannot use it for now. To fix: run `claude setup-token` in a terminal, then open this subscription in cairn Settings → Model routing and paste the new token under Credential; no need to remove it. CLI reason: {cliMessage}',
   },
 
   'daemon.workspace.local_repo_unreachable': {
