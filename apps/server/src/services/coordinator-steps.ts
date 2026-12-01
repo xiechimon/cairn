@@ -537,16 +537,24 @@ export function chiefTurnContext(
   }
   const injected =
     agentId === null
-      ? { memories: [], omitted: 0, fileCount: 0 }
-      : injectMemoryDocuments(deps.db, {
-          agentId,
-          teamId: threadRow.teamId,
-          threadId: threadRow.id,
-          projectId: null,
-          recordUse: true,
-        });
+      ? { memories: [] as { title: string; content: string }[], fileCount: 0 }
+      : ctx && ctx.memoryOwner === agentId
+        ? { memories: ctx.memories, fileCount: ctx.memoryFileCount }
+        : (() => {
+            const fresh = injectMemoryDocuments(deps.db, {
+              agentId,
+              teamId: threadRow.teamId,
+              threadId: threadRow.id,
+              projectId: null,
+              recordUse: true,
+            });
+            return {
+              memories: fresh.memories.map(({ title, content }) => ({ title, content })),
+              fileCount: fresh.fileCount,
+            };
+          })();
   const memories = [
-    ...injected.memories.map(({ title, content }) => ({ title, content })),
+    ...injected.memories,
     { title: '记忆文件', content: `${injected.fileCount} 个；用 memories 按需读取。` },
   ];
   const project = projectTurnContextTraced(deps.db, {

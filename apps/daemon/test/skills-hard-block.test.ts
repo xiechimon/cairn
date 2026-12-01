@@ -390,9 +390,9 @@ describe('buildClaudeSdkOptions (spec 14 §post-ruling scope 1/2: settingSources
     expect(opts.sessionId).toBeUndefined();
   });
 
-  test('systemPrompt append surface (after the brief channel, non-empty only for backends without a brief) and the effort surface unchanged', () => {
-    const opts = buildClaudeSdkOptions({ ...baseParts(), append: 'EXTRA', effort: 'high' });
-    expect(opts.systemPrompt).toEqual({ type: 'preset', preset: 'claude_code', append: 'EXTRA' });
+  test('buildClaudeSdkOptions sets effort without a legacy systemPrompt.append surface', () => {
+    const opts = buildClaudeSdkOptions({ ...baseParts(), effort: 'high' });
+    expect('systemPrompt' in opts).toBe(false);
     expect(opts.effort).toBe('high');
     const bare = buildClaudeSdkOptions(baseParts());
     expect('systemPrompt' in bare).toBe(false);

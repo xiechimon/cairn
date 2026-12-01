@@ -210,8 +210,8 @@ test('machine HTTP claim delivers bounded Coordinator system and step prompts', 
     ownerMessageId,
   ]);
   const claimed = await machineClaim(token);
+  expect(claimed.agent?.memories).toBeUndefined();
   check(claimed.chief!.systemPrompt);
-  check(claimed.agent!.memories!.map((m) => `${m.title}\n${m.content}`).join('\n'));
 });
 test('machine HTTP worker claim delivers separate bounded indexes and matching todo scratchpad', async () => {
   seed();

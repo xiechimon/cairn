@@ -2572,8 +2572,11 @@ Only the most used tools are loaded; tool_search finds the rest. Schedules use o
 export interface ChiefSystemPrompt {
   sections: { name: string; text: string; hash: string }[];
   text: string;
+  memoryOwner: string | null;
   memoryIds: string[];
   memoriesOmitted: number;
+  memories: { title: string; content: string }[];
+  memoryFileCount: number;
 }
 
 export function buildChiefSystemPrompt(
@@ -2628,8 +2631,11 @@ Memory files: ${injected.fileCount}; read them with memories when needed.
       .map((section) => section.text)
       .filter((text) => text !== '')
       .join('\n\n'),
+    memoryOwner: memoryOwner ?? null,
     memoryIds: memories.map((m) => m.id),
     memoriesOmitted: injected.omitted,
+    memories: memories.map(({ title, content }) => ({ title, content })),
+    memoryFileCount: injected.fileCount,
   };
 }
 
@@ -2653,8 +2659,11 @@ export function chiefClaimContext(
   threadId: string,
 ): {
   systemPrompt: string;
+  memoryOwner: string | null;
   memoryIds: string[];
   memoriesOmitted: number;
+  memories: { title: string; content: string }[];
+  memoryFileCount: number;
   trigger: 'user' | ChiefWakeKind | 'wake';
   sessionId: string | null;
 } | null {
@@ -2663,8 +2672,11 @@ export function chiefClaimContext(
   const prompt = buildChiefSystemPrompt(deps, threadRow.teamId, threadId);
   return {
     systemPrompt: withWebResearchGuidance(withCoordinatorPolicy(prompt.text)),
+    memoryOwner: prompt.memoryOwner,
     memoryIds: prompt.memoryIds,
     memoriesOmitted: prompt.memoriesOmitted,
+    memories: prompt.memories,
+    memoryFileCount: prompt.memoryFileCount,
     sessionId: threadRow.sessionId !== '' ? threadRow.sessionId : null,
     trigger: 'user',
   };

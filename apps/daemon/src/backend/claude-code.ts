@@ -1487,7 +1487,6 @@ export interface ClaudeSdkOptionParts {
   mcpServers: Record<string, McpServerConfig>;
   strictMcpConfig?: boolean;
   effort?: EffortLevel;
-  append?: string;
   skillDenyRules?: string[];
   executablePath?: string;
   env?: Record<string, string>;
@@ -1584,15 +1583,6 @@ export function buildClaudeSdkOptions(parts: ClaudeSdkOptionParts): Options {
       : [...CLAUDE_SETTING_SOURCES],
     ...mcpSection,
     ...(parts.effort !== undefined ? { effort: parts.effort } : {}),
-    ...(parts.append !== undefined
-      ? {
-          systemPrompt: {
-            type: 'preset' as const,
-            preset: 'claude_code' as const,
-            append: parts.append,
-          },
-        }
-      : {}),
     ...(parts.resumeId !== null ? { resume: parts.resumeId } : { sessionId: parts.sessionId }),
     settings: {
       env: {

@@ -330,7 +330,6 @@ export function buildChiefClaimPayload(
         fallback?.model ? null : agentRow.thinkingLevel,
       ),
       thinkingLevel: fallback?.model ? null : agentRow.thinkingLevel,
-      memories,
     },
     chief: {
       threadId: threadRow.id,

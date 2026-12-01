@@ -578,7 +578,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           provider: providers.router.provider,
           modelId: providers.router.modelId,
           thinkingLevel: thinkingLevelOf(providers.router.thinkingLevel),
-          memories: context.memories,
         },
         chief: {
           threadId: row.buildId,
