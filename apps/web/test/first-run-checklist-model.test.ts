@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import {
+  canSelectSetupStep,
   coordinatorCanAnswer,
   firstRunComplete,
   firstRunSteps,
@@ -7,6 +8,7 @@ import {
   modelSourceCount,
   modelsConfirmed,
   nextOpenStep,
+  resolvedSetupStep,
   projectCreationBlocked,
   resolveLiveSetupStep,
   setupOpenStep,
@@ -123,4 +125,21 @@ test('never reports a missing-model setup step while disconnected or when setup 
       machinesReady: 1,
     }),
   ).toEqual({ next: 'models', models: none });
+});
+
+test('a Mac that still lacks a permission gets a third step after the model steps, and never blocks the first project', () => {
+  const done = { models: both, confirmed: true, macPending: true };
+  expect(resolvedSetupStep(done)).toBe('mac');
+  expect(resolvedSetupStep({ ...done, macPending: false })).toBeNull();
+  expect(resolvedSetupStep({ ...done, confirmed: false })).toBe('confirm');
+  expect(setupShown({ projects: 0, progress: done })).toBe(true);
+  expect(projectCreationBlocked({ projects: 0, progress: done })).toBe(false);
+  expect(canSelectSetupStep('mac', 'confirm', { ...done, confirmed: false }, false)).toBe(false);
+  expect(canSelectSetupStep('models', 'mac', done, false)).toBe(false);
+});
+
+test('a second Mac joining a set-up team sees the permission step alone, an updated install does not', () => {
+  expect(setupShown({ projects: 3, progress: undefined, macPending: true })).toBe(true);
+  expect(setupShown({ projects: 3, progress: undefined, macPending: false })).toBe(false);
+  expect(setupShown({ projects: 3, progress: undefined })).toBe(false);
 });

@@ -2,11 +2,13 @@ import type { HostPermissions } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronDown } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { HOST_PERMISSIONS_POLL_MS, useHostPermissions } from '../api/host-permissions.js';
 import { useLiveData } from '../api/provider.js';
 import { UpdateCairnNotice } from '../board/desktop-update.js';
+import { MacPermissionRows } from '../components/mac-permission-rows.js';
 import { Button } from '../components/ui/button.js';
 import { Separator } from '../components/ui/separator.js';
-import { desktopHost, ownComputerBridge, ownComputerCapabilityState } from '../desktop-shell.js';
+import { ownComputerBridge, ownComputerCapabilityState } from '../desktop-shell.js';
 import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
@@ -28,6 +30,13 @@ export function ownComputerPanelState(input: {
   if (input.permissions?.accessibility !== 'granted') return 'no-accessibility';
   if (!SETTLED.has(input.permissions.screenRecording)) return 'no-screen-recording';
   return 'ready';
+}
+
+export function viewersOwnMac(
+  machine: Pick<MachineRow, 'id'>,
+  ownMachineId: string | null | undefined,
+): boolean {
+  return ownMachineId != null && machine.id === ownMachineId;
 }
 
 export function shouldShowOwnComputer(machine: MachineRow): boolean {
@@ -73,37 +82,39 @@ export function useOwnComputerRow(machine: MachineRow): {
   const { live } = useLiveData();
   const shown = shouldShowOwnComputer(machine);
   const capability = live ? ownComputerCapabilityState() : 'allowed';
-  const hostBridge = live ? desktopHost() : null;
-  const [hostLocal, setHostLocal] = useState<boolean | null>(() =>
-    hostBridge === null ? true : null,
-  );
-
+  const stepBridge = live ? ownComputerBridge() : undefined;
+  const [ownMachineId, setOwnMachineId] = useState<string | null | undefined>(undefined);
   useEffect(() => {
-    if (hostBridge === null) {
-      setHostLocal(true);
+    if (stepBridge?.machineId === undefined) {
+      setOwnMachineId(null);
       return;
     }
     let mounted = true;
-    void hostBridge.status().then(
-      (status) => {
-        if (mounted) setHostLocal(status === null || status.activeId === 'local');
+    void stepBridge.machineId().then(
+      (id) => {
+        if (mounted) setOwnMachineId(id);
       },
       () => {
-        if (mounted) setHostLocal(false);
+        if (mounted) setOwnMachineId(null);
       },
     );
     return () => {
       mounted = false;
     };
-  }, [hostBridge]);
-
-  const bridge =
-    live && hostLocal === true && machine.kind === 'local' ? ownComputerBridge() : undefined;
-  const [localPermissions, setLocalPermissions] = useState<HostPermissions | null>(null);
-  const [checking, setChecking] = useState(false);
+  }, [stepBridge]);
+  const bridge = viewersOwnMac(machine, ownMachineId) ? stepBridge : undefined;
   const screen = machine.capabilities?.ownComputer === true;
+  const [watching, setWatching] = useState(false);
+  const localPermissions = useHostPermissions(
+    screen ? bridge : undefined,
+    watching ? HOST_PERMISSIONS_POLL_MS : null,
+  );
   const permissions = localPermissions ?? machine.capabilities?.hostPermissions;
   const state = ownComputerPanelState({ screen, permissions });
+  const needsAction = NEEDS_ACTION.has(state);
+  useEffect(() => {
+    setWatching(needsAction);
+  }, [needsAction]);
   const [open, setOpen] = useState<boolean | null>(null);
   const prevState = useRef(state);
   if (prevState.current !== state) {
@@ -111,21 +122,6 @@ export function useOwnComputerRow(machine: MachineRow): {
     setOpen(null);
   }
   const expanded = open ?? NEEDS_ACTION.has(state);
-
-  const recheck = async () => {
-    if (bridge === undefined) return;
-    setChecking(true);
-    try {
-      setLocalPermissions(await bridge.permissions());
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!screen || bridge === undefined) return;
-    void bridge.permissions().then(setLocalPermissions, () => undefined);
-  }, [screen, bridge]);
 
   if (!shown) return { state: null, meta: null, drawer: null };
   if (state === 'ready') return { state, meta: null, drawer: null };
@@ -177,28 +173,13 @@ export function useOwnComputerRow(machine: MachineRow): {
               buttonTestId="own-computer-update-cairn"
             />
           ) : live &&
-            (capability === 'hidden' || (hostBridge !== null && hostLocal !== true)) ? null : (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="own-computer-guide"
-                disabled={bridge === undefined}
-                onClick={() => void bridge?.guide()}
-              >
-                {t('打开系统设置')}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                data-testid="own-computer-recheck"
-                disabled={bridge === undefined || checking}
-                aria-busy={checking}
-                onClick={() => void recheck()}
-              >
-                {t('再检查一次')}
-              </Button>
-            </div>
+            (capability === 'hidden' ||
+              (ownMachineId !== undefined && !viewersOwnMac(machine, ownMachineId))) ? null : (
+            <MacPermissionRows
+              permissions={permissions}
+              onOpen={bridge === undefined ? undefined : () => void bridge.guide()}
+              openDisabled={!live}
+            />
           ))}
       </div>
     </>

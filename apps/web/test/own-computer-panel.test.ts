@@ -3,7 +3,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../src/i18n/provider.js';
-import { useOwnComputerRow } from '../src/resources/own-computer-panel.js';
+import { MacPermissionRows } from '../src/components/mac-permission-rows.js';
+import { useOwnComputerRow, viewersOwnMac } from '../src/resources/own-computer-panel.js';
 
 vi.mock('../src/api/provider.js', () => ({
   useLiveData: () => ({
@@ -45,42 +46,40 @@ const MAC_NEEDING_ACCESS: MachineRow = {
 };
 
 describe('own-computer panel host boundary', () => {
-  it('hides Mac permission IPC buttons and shows local-Mac guidance when connected in remote mode', () => {
-    (globalThis as { window?: unknown }).window = {
-      cairnDesktop: {
-        ownComputer: {
-          guide: async () => true,
-          permissions: async () => ({
-            accessibility: 'denied',
-            automation: 'granted',
-            screenRecording: 'granted',
-          }),
-        },
-        host: {
-          status: async () => ({
-            activeId: 'remote-mini',
-            activeKind: 'remote',
-            activeName: 'Mac mini',
-            resident: false,
-            residentSupported: false,
-            items: [],
-          }),
-          subscribe: () => () => {},
-        },
-      },
-    };
+  it('lets the permission buttons act on the Mac the viewer sits at, whatever the server it is connected to', () => {
+    expect(viewersOwnMac({ id: 'm-laptop' }, 'm-laptop')).toBe(true);
+    expect(viewersOwnMac({ id: 'm-mini' }, 'm-laptop')).toBe(false);
+    expect(viewersOwnMac({ id: 'm-laptop' }, null)).toBe(false);
+    expect(viewersOwnMac({ id: 'm-laptop' }, undefined)).toBe(false);
+  });
 
+  it('renders one row per permission with its own state and an action only for the missing one', () => {
     const html = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'zh',
-        children: createElement(OwnComputerHarness, { machine: MAC_NEEDING_ACCESS }),
+        children: createElement(MacPermissionRows, {
+          permissions: { accessibility: 'denied', automation: 'granted', screenRecording: 'granted' },
+          onOpen: () => {},
+        }),
       }),
     );
-    expect(html).toContain('data-testid="own-computer-status"');
-    expect(html).not.toContain('data-testid="own-computer-browser-hint"');
-    expect(html).not.toContain('请在这台 Mac 的 Cairn 桌面应用里完成权限授权与检查。');
-    expect(html).not.toContain('data-testid="own-computer-guide"');
-    expect(html).not.toContain('data-testid="own-computer-recheck"');
+    expect(html).toContain('data-testid="mac-permission-screenRecording"');
+    expect(html).toContain('data-status="granted"');
+    expect(html).toContain('data-testid="mac-permission-open-accessibility"');
+    expect(html).not.toContain('data-testid="mac-permission-open-screenRecording"');
+  });
+
+  it('shows the missing-permission state of the machine without actions when the viewer is elsewhere', () => {
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(MacPermissionRows, {
+          permissions: { accessibility: 'denied', automation: 'granted', screenRecording: 'denied' },
+        }),
+      }),
+    );
+    expect(html).toContain('未授权');
+    expect(html).not.toContain('打开系统设置');
   });
 
   it('shows the permission state of an enrolled remote Mac that advertises own-computer control', () => {

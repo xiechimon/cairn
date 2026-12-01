@@ -42,7 +42,7 @@ export function createDesktopShellDescriptor({
       localProviders: true,
       devinSignIn: localMode,
       localRunner: true,
-      ownComputer: localMode && isMac,
+      ownComputer: isMac,
     },
   };
 }

@@ -376,7 +376,12 @@ export function localRunnerBridge(): LocalRunnerBridge | null {
 export interface OwnComputerBridge {
   guide: () => Promise<boolean | null>;
   permissions: () => Promise<HostPermissions | null>;
+  machineId?: () => Promise<string | null>;
+  stepDone?: () => Promise<boolean | null>;
+  markStepDone?: () => Promise<boolean | null>;
 }
+
+export type OwnComputerStepBridge = Required<OwnComputerBridge>;
 
 export function ownComputerCapabilityState(minBridgeVersion?: number): DesktopCapabilityState {
   const bridge =
@@ -392,6 +397,15 @@ export function ownComputerCapabilityState(minBridgeVersion?: number): DesktopCa
 export function ownComputerBridge(): OwnComputerBridge | undefined {
   if (ownComputerCapabilityState() !== 'allowed') return undefined;
   return (window as CairnDesktopWindow).cairnDesktop?.ownComputer;
+}
+
+export function ownComputerStepBridge(): OwnComputerStepBridge | undefined {
+  const bridge = ownComputerBridge();
+  return bridge?.machineId !== undefined &&
+    bridge.stepDone !== undefined &&
+    bridge.markStepDone !== undefined
+    ? (bridge as OwnComputerStepBridge)
+    : undefined;
 }
 
 export async function showPendingRollbackNotice(): Promise<void> {

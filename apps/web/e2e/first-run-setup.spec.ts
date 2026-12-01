@@ -26,6 +26,7 @@ interface World {
   deleted?: string[];
   verdicts?: Record<string, { status: 'ok' | 'failed'; failure: string | null }>;
   tests?: string[];
+  mac?: { screenRecording: string; accessibility: string; stepDone?: boolean };
 }
 
 const liveCreated = (world: World) =>
@@ -34,6 +35,30 @@ const liveCreated = (world: World) =>
 const MACHINE = { id: 'm1', name: 'mac', online: true, enabledRuntimes: ['pi', 'claude-code'] };
 
 async function open(page: Page, world: World, path = '/app') {
+  if (world.mac !== undefined) {
+    await page.addInitScript((mac) => {
+      const w = window as Window & { cairnDesktop?: Record<string, unknown>; macPerms?: Record<string, string>; macStepDone?: boolean; macGuided?: number };
+      w.macPerms = { automation: 'granted', screenRecording: mac.screenRecording, accessibility: mac.accessibility };
+      w.macStepDone = mac.stepDone === true;
+      w.macGuided = 0;
+      w.cairnDesktop = {
+        ...(w.cairnDesktop ?? {}),
+        ownComputer: {
+          permissions: async () => ({ ...w.macPerms }),
+          guide: async () => {
+            w.macGuided = (w.macGuided ?? 0) + 1;
+            return true;
+          },
+          machineId: async () => 'm1',
+          stepDone: async () => w.macStepDone === true,
+          markStepDone: async () => {
+            w.macStepDone = true;
+            return true;
+          },
+        },
+      };
+    }, world.mac);
+  }
   if (world.local !== undefined) {
     const found = world.local;
     await page.exposeFunction('importProvidersOnDesktop', ({ teamId, providerIds }: DesktopProviderImportInput): DesktopProviderImportResult[] => {
@@ -545,4 +570,56 @@ test('desktop first run lets a new machine connect directly to an existing Cairn
       },
       { method: 'switch', arg: 'remote-studio' },
     ]);
+});
+
+const MAC_DENIED = { screenRecording: 'denied', accessibility: 'denied' };
+
+test('a Mac missing both permissions gets a third setup step that flips to allowed by itself and closes on Continue', async ({ page }) => {
+  const world: World = { ...fresh(), mac: MAC_DENIED };
+  await open(page, world);
+  await expect(page.getByTestId('first-run-step-3')).toHaveAttribute('data-state', 'open');
+  await page.getByTestId('first-run-confirm').click();
+  await expect(page.getByTestId('first-run-step-3')).toHaveAttribute('data-state', 'now');
+  await expect(page.getByTestId('first-run-setup')).toContainText('再打开两项系统权限');
+  await expect(page.getByTestId('mac-permission-screenRecording')).toHaveAttribute('data-status', 'missing');
+  await expect(page.getByTestId('mac-permission-accessibility')).toHaveAttribute('data-status', 'missing');
+  await expect(page.getByTestId('first-run-mac-continue')).toHaveCount(0);
+  await page.getByTestId('mac-permission-open-accessibility').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { macGuided: number }).macGuided)).toBe(1);
+  await page.evaluate(() => {
+    (window as unknown as { macPerms: Record<string, string> }).macPerms.accessibility = 'granted';
+  });
+  await expect(page.getByTestId('mac-permission-accessibility')).toHaveAttribute('data-status', 'granted');
+  await expect(page.getByTestId('mac-permission-screenRecording')).toHaveAttribute('data-status', 'missing');
+  await page.evaluate(() => {
+    (window as unknown as { macPerms: Record<string, string> }).macPerms.screenRecording = 'granted';
+  });
+  await expect(page.getByTestId('first-run-mac-continue')).toBeVisible();
+  await page.getByTestId('first-run-mac-continue').click();
+  await expect(page.getByTestId('first-run-setup')).toHaveCount(0);
+  await expect(page.getByTestId('home-c')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { macStepDone: boolean }).macStepDone)).toBe(true);
+});
+
+test('the permission step can be left for later, and never blocks the first project', async ({ page }) => {
+  const world: World = { ...fresh(), rules: [{ use: 'coordinator', provider: 'p1', modelId: 'claude-opus-5-5' }], mac: MAC_DENIED };
+  await open(page, world);
+  await expect(page.getByTestId('first-run-step-3')).toHaveAttribute('data-state', 'now');
+  await page.getByTestId('first-run-mac-skip').click();
+  await expect(page.getByTestId('first-run-setup')).toHaveCount(0);
+  await expect(page.getByTestId('home-c')).toBeVisible();
+});
+
+test('a second Mac joining a set-up team sees the permission step alone; a Mac already recorded does not', async ({ page }) => {
+  await open(page, { ...fresh(), projects: [PROJECT], mac: MAC_DENIED });
+  await expect(page.getByTestId('first-run-setup')).toBeVisible();
+  await expect(page.getByTestId('first-run-step-1')).toContainText('授权这台 Mac');
+  await expect(page.getByTestId('first-run-step-2')).toHaveCount(0);
+  await page.getByTestId('first-run-mac-skip').click();
+  await expect(page.getByTestId('home-c')).toBeVisible();
+
+  const other = await page.context().newPage();
+  await open(other, { ...fresh(), projects: [PROJECT], mac: { ...MAC_DENIED, stepDone: true } });
+  await expect(other.getByTestId('home-c')).toBeVisible();
+  await expect(other.getByTestId('first-run-setup')).toHaveCount(0);
 });

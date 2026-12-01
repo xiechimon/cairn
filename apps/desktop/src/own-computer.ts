@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { HostPermissions } from '@cairn/shared';
 
 const COMMAND_TIMEOUT_MS = 30_000;
@@ -52,9 +54,41 @@ export async function openPermissionGuide(binary: string | null): Promise<void> 
   await run(binary, ['permissions', '--guide'], GUIDE_TIMEOUT_MS);
 }
 
+const STEP_FILE = 'mac-permissions-step.json';
+const EXISTING_INSTALL_MARKERS = ['Local Storage', 'runner', 'runner-home', 'connections.json'];
+
+export function permissionsStepDone(userData: string): boolean {
+  try {
+    const parsed = JSON.parse(readFileSync(join(userData, STEP_FILE), 'utf8')) as {
+      done?: unknown;
+    };
+    return parsed.done === true;
+  } catch {
+    return false;
+  }
+}
+
+export function markPermissionsStepDone(userData: string): void {
+  mkdirSync(userData, { recursive: true });
+  writeFileSync(join(userData, STEP_FILE), `${JSON.stringify({ done: true })}\n`);
+}
+
+export function seedPermissionsStep(
+  userData: string,
+  exists: (path: string) => boolean = existsSync,
+): void {
+  if (exists(join(userData, STEP_FILE))) return;
+  if (EXISTING_INSTALL_MARKERS.some((name) => exists(join(userData, name)))) {
+    markPermissionsStepDone(userData);
+  }
+}
+
 export interface OwnComputerActions {
   guide: () => Promise<void>;
   permissions: () => Promise<HostPermissions | null>;
+  machineId: () => string | null;
+  stepDone: () => boolean;
+  markStepDone: () => void;
 }
 
 export interface IpcHandle<E> {
@@ -74,4 +108,15 @@ export function registerOwnComputerIpc<E>(
   ipc.handle('own-computer:permissions', (event) =>
     actions !== null && fromOwnPage(event) ? actions.permissions() : null,
   );
+  ipc.handle('own-computer:machine-id', (event) =>
+    actions !== null && fromOwnPage(event) ? actions.machineId() : null,
+  );
+  ipc.handle('own-computer:step-done', (event) =>
+    actions !== null && fromOwnPage(event) ? actions.stepDone() : null,
+  );
+  ipc.handle('own-computer:mark-step-done', (event) => {
+    if (actions === null || !fromOwnPage(event)) return null;
+    actions.markStepDone();
+    return true;
+  });
 }

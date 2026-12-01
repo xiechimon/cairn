@@ -234,6 +234,7 @@ export function BoardPage() {
   const setupDecision = setupShown({
     projects: setup.projects,
     progress: setup.progress,
+    macPending: setup.mac.pending,
   });
   const showSetup = setupHome && setupDecision === true;
   useEffect(() => {

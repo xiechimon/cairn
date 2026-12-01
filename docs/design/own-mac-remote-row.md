@@ -21,7 +21,7 @@ Someone who installed Cairn on a home server and signed their laptop in as a run
 |---|---|---|---|
 | Remote Mac advertises `ownComputer` and lacks Accessibility | The row shows the missing-permission segment and status text | `apps/web/test/own-computer-panel.test.ts` | this change |
 | Remote runner advertises neither capability | No own-computer segment, as before | `apps/web/test/own-computer-panel.test.ts` | this change |
-| Desktop app in local mode views a remote Mac row | The viewer's own permission bridge is not used for that row; the machine's reported permissions are shown | `apps/web/test/own-computer-panel.test.ts` | later: bridge is an effect; covered by reading `machine.kind === 'local'` guard, no SSR hook |
+| Desktop app views a Mac row that is not its own | The viewer's bridge is used only when the row id equals the app's runner machine id (`own-computer:machine-id`); other rows show the reported permissions with no buttons | `apps/web/test/own-computer-panel.test.ts` | this change |
 | Machine offline, retired or capability withdrawn | Row shows the stored report or, once the machine reports no capability, no segment; server refuses with "no Mac connected" | `apps/server/test/own-computer-enrolled.test.ts` | later: landed in 94391be28 |
 | Two capable machines | Server picks its own host first, then most recently seen | `apps/server/test/own-computer-enrolled.test.ts` | later: landed in 94391be28 |
 | Two Macs report the capability, one is the server host | The one seen most recently is used, never the host by default | `apps/server/test/own-computer-enrolled.test.ts` | this change |
@@ -36,7 +36,7 @@ Someone who installed Cairn on a home server and signed their laptop in as a run
 | `own-computer.ts` tie-break | Server host first | Most recently seen |
 | `coordinator-browser.ts` owner-Chrome rank | Server host before other machines | Last-used machine, then most recently seen |
 | `routes-phones.ts` and phones UI | Phones paired through the server host only | Any Mac runner |
-| `own-computer-panel.tsx` | Row shown only for the server host | Row shown for any machine reporting the capability; permission buttons stay on the viewer's own host row |
+| `own-computer-panel.tsx` | Row shown only for the server host | Row shown for any machine reporting the capability; permission buttons act on the row whose id is the viewer's own runner machine id, in local and remote mode alike |
 | `machines.ts` (19), `machine.ts` (1) | Server host row identity: hostname, promotion, duplicate retirement, registered-before-connect | Kept: nothing routes a tool or task here |
 | `step-local-merge.ts`, `step-local-folder-action.ts`, `coordinator-workspace.ts` (2), `projects.ts` (2) | Repository or project kind, not machine kind | Kept: a folder-backed project is pinned to the runner holding the folder, which is capability, not kind |
 | `apps/desktop/src/main.ts`, `sidebar-account.tsx`, `desktop-host-panel.tsx`, `remote-host.ts` | Desktop connection catalog kind | Kept: which server the app talks to |

@@ -80,11 +80,13 @@ export function firstRunComplete(steps: readonly FirstRunStep[] | null): boolean
   return steps === null || steps.every((step) => step.done);
 }
 
-export type SetupStepId = 'models' | 'confirm';
+export type ModelStepId = 'models' | 'confirm';
+export type SetupStepId = ModelStepId | 'mac';
 
 export interface SetupProgress {
   models: ModelSides;
   confirmed: boolean;
+  macPending?: boolean;
 }
 
 export function modelsConfirmed(settings: TeamRoutingSettings): boolean {
@@ -92,7 +94,7 @@ export function modelsConfirmed(settings: TeamRoutingSettings): boolean {
   return saved.has('coordinator');
 }
 
-export function setupOpenStep(progress: SetupProgress): SetupStepId | null {
+export function setupOpenStep(progress: SetupProgress): ModelStepId | null {
   if (!bothSidesHaveModels(progress.models)) return 'models';
   return progress.confirmed ? null : 'confirm';
 }
@@ -102,7 +104,7 @@ export function resolvedSetupStep(
   options?: { reviewing?: boolean; returnToModels?: boolean },
 ): SetupStepId | null {
   const natural = setupOpenStep(progress);
-  if (natural === null) return null;
+  if (natural === null) return progress.macPending === true ? 'mac' : null;
   if (options?.reviewing === true) return 'models';
   if (options?.returnToModels === true && natural === 'confirm') return 'models';
   return natural;
@@ -114,7 +116,7 @@ export function canSelectSetupStep(
   progress: SetupProgress,
   reviewing: boolean,
 ): boolean {
-  if (target === open) return false;
+  if (target === open || target === 'mac' || open === 'mac') return false;
   if (target === 'models') return open === 'confirm';
   return !reviewing && setupOpenStep(progress) === 'confirm';
 }
@@ -153,11 +155,12 @@ export function holdFirstRunFrame(input: {
 export function setupShown(input: {
   projects: number | undefined;
   progress: SetupProgress | undefined;
+  macPending?: boolean | undefined;
 }): boolean | undefined {
   if (input.projects === undefined) return undefined;
-  if (input.projects > 0) return false;
+  if (input.projects > 0) return input.macPending === true;
   if (input.progress === undefined) return undefined;
-  return setupOpenStep(input.progress) !== null;
+  return resolvedSetupStep(input.progress) !== null;
 }
 
 export function projectCreationBlocked(input: {

@@ -132,7 +132,14 @@ import {
 import { offlinePageHtml } from './offline-page.js';
 import { createOfflineRecovery, type OfflineRecoveryController } from './offline-recovery.js';
 import { desktopOtelEnv, withOtelFileEnv } from './otel-config.js';
-import { openPermissionGuide, readPermissions, registerOwnComputerIpc } from './own-computer.js';
+import {
+  markPermissionsStepDone,
+  openPermissionGuide,
+  permissionsStepDone,
+  readPermissions,
+  registerOwnComputerIpc,
+  seedPermissionsStep,
+} from './own-computer.js';
 import { type CapturePage, createPageCapture } from './page-capture.js';
 import { offscreenCaptureSurfaces, pageCaptureRequestOf } from './page-capture-window.js';
 import { finishQuit } from './quit-steps.js';
@@ -484,6 +491,10 @@ function serveOwnComputer(origin: string, runnerHome: string | null): void {
       ? {
           guide: () => openPermissionGuide(installed()),
           permissions: () => readPermissions(installed()),
+          machineId: () =>
+            runnerHome === null ? null : (readRunnerRegistration(runnerHome)?.machineId ?? null),
+          stepDone: () => permissionsStepDone(app.getPath('userData')),
+          markStepDone: () => markPermissionsStepDone(app.getPath('userData')),
         }
       : null,
   );
@@ -2264,6 +2275,7 @@ function captureMainConsole(): void {
 
 async function boot(): Promise<void> {
   const userData = app.getPath('userData');
+  seedPermissionsStep(userData);
   let guard: VersionGuard | null = null;
   try {
     captureMainConsole();
@@ -2746,7 +2758,7 @@ async function boot(): Promise<void> {
     }
     serveNotifications(origin);
     servePageActivity(origin);
-    serveOwnComputer(origin, activeConn.kind === 'local' ? activeRunnerHome : null);
+    serveOwnComputer(origin, activeRunnerHome);
     watchIdleUpdate(activeRunnerHome);
     const restore = takeRelaunchWindow();
     if (restore !== null || !BACKGROUND_LAUNCH) openWindow(origin, restore);

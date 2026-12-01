@@ -464,7 +464,6 @@ export const EN: Record<string, string> = {
   '未能接管，电脑没有响应': 'Could not take control; the computer did not respond',
   尚未连接电脑: 'No computer connected',
   你的电脑: 'Your computers',
-  再检查一次: 'Check again',
   等你处理: 'Needs you',
   接下来: 'Up next',
   已暂停: 'Paused',
@@ -3691,4 +3690,17 @@ export const EN: Record<string, string> = {
   '补充需求，发送后直接开始': 'Add details and send to start',
   '再按一次 Esc 停止并发送当前草稿': 'Press Esc again to stop and send your draft',
   '再按一次 Esc 停止当前回复': 'Press Esc again to stop the reply',
+  屏幕录制: 'Screen Recording',
+  辅助功能: 'Accessibility',
+  已授权: 'Allowed',
+  未授权: 'Not allowed',
+  稍后再说: 'Not now',
+  '授权这台 Mac': 'Allow on this Mac',
+  '让 Coordinator 看到这台 Mac 的屏幕，而不只是读应用里的文字':
+    'Lets the Coordinator see this Mac’s screen, not only read the text in apps',
+  '让 Coordinator 读取并操作应用：点击、输入、切换窗口':
+    'Lets the Coordinator read and operate apps: click, type, switch windows',
+  '再打开两项系统权限，Coordinator 才能看见并操作你的应用':
+    'Allow two system permissions so the Coordinator can see and operate your apps',
+  '授权后状态会自动更新，无需重启': 'The status updates by itself once allowed; no restart needed',
 };

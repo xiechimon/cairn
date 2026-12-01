@@ -17,9 +17,9 @@ test('each own-Mac state folds into the meta line with no switch and only its ow
       'no-accessibility',
       /辅助功能/,
       true,
-      ['own-computer-guide', 'own-computer-recheck'],
+      ['mac-permission-open-accessibility'],
     ],
-    ['no-screen-mac', 'no-screen-recording', /屏幕录制/, true, ['own-computer-guide']],
+    ['no-screen-mac', 'no-screen-recording', /屏幕录制/, true, ['mac-permission-open-screenRecording']],
   ];
   for (const [machine, state, segment, drawerOpen, actions] of cases) {
     const item = itemOf(page, machine);

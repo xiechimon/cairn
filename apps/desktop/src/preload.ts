@@ -316,6 +316,9 @@ contextBridge.exposeInMainWorld('cairnDesktop', {
     guide: (): Promise<boolean | null> => ipcRenderer.invoke('own-computer:guide'),
     permissions: (): Promise<HostPermissions | null> =>
       ipcRenderer.invoke('own-computer:permissions'),
+    machineId: (): Promise<string | null> => ipcRenderer.invoke('own-computer:machine-id'),
+    stepDone: (): Promise<boolean | null> => ipcRenderer.invoke('own-computer:step-done'),
+    markStepDone: (): Promise<boolean | null> => ipcRenderer.invoke('own-computer:mark-step-done'),
   },
   localRunner: {
     reconnect: (): Promise<void> => ipcRenderer.invoke('local-runner:reconnect'),

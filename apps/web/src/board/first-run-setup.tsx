@@ -16,6 +16,7 @@ import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings, useRoutingSettingsMutations } from '../api/routing-settings.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { InkSpiral, type SpiralHang } from '../components/ink-spiral.js';
+import { MacPermissionRows, macPermissionsComplete } from '../components/mac-permission-rows.js';
 import { ModelLabel } from '../components/model-identity.js';
 import { SegmentedRadio } from '../components/segmented.js';
 import { ModelPicker } from '../components/settings/model-picker.js';
@@ -27,6 +28,7 @@ import { type DesktopHostStatus, desktopHost } from '../desktop-shell.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { LOCALE_NAMES, LOCALES } from '../i18n/locale.js';
 import { useI18n } from '../i18n/provider.js';
+import type { TFunc } from '../i18n/translate.js';
 import { AddProviderFlow, type AddProviderView } from '../resources/add-provider-flow.js';
 import { ConnectRemoteHostDialog } from '../resources/connect-remote-host-dialog.js';
 import { safeLocalStorage } from '../safe-storage.js';
@@ -44,6 +46,7 @@ import {
 } from './first-run-checklist-model.js';
 import { failureCopy, ProviderCheckList } from './first-run-provider-check.js';
 import { LocalProviderImportCard } from './local-provider-import.js';
+import { type MacPermissionsStep, useMacPermissionsStep } from './mac-permissions-step.js';
 import {
   checkKey,
   hiddenFromPicker,
@@ -90,6 +93,7 @@ export function useFirstRunSetup() {
   const chiefQ = useChief(teamId, live);
   const settingsQ = useRoutingSettings(teamId, live);
   const sourcesQ = useModelSources(teamId, live);
+  const mac = useMacPermissionsStep(live);
   const connections = routingQ.data === undefined ? undefined : (routingQ.data.connections ?? []);
   const models = modelSides(
     coordinatorCanAnswer(chiefQ.data),
@@ -104,8 +108,13 @@ export function useFirstRunSetup() {
   const progress: SetupProgress | undefined =
     failed || models === undefined || settings === undefined
       ? undefined
-      : { models, confirmed: modelsConfirmed({ ...settings, rules: settings.rules ?? [] }) };
+      : {
+          models,
+          confirmed: modelsConfirmed({ ...settings, rules: settings.rules ?? [] }),
+          macPending: mac.pending === true,
+        };
   return {
+    mac,
     live,
     teamId,
     projects: live ? projectsQ.data?.length : undefined,
@@ -457,28 +466,76 @@ function LanguageSwitch() {
   );
 }
 
-function stateOf(step: SetupStepId, open: SetupStepId): StepState {
-  return open === step ? 'now' : step === 'models' ? 'done' : 'open';
+function stateOf(step: SetupStepId, open: SetupStepId, steps: readonly SetupStepId[]): StepState {
+  if (open === step) return 'now';
+  return steps.indexOf(step) < steps.indexOf(open) ? 'done' : 'open';
+}
+
+function stepTitle(step: SetupStepId, t: TFunc): string {
+  switch (step) {
+    case 'models':
+      return t('接入模型');
+    case 'confirm':
+      return t('确认设置');
+    case 'mac':
+      return t('授权这台 Mac');
+  }
+}
+
+function MacBody({ mac }: { mac: MacPermissionsStep }) {
+  const { t } = useI18n();
+  const complete = macPermissionsComplete(mac.permissions);
+  return (
+    <div className="mt-5 flex flex-col gap-4 lg:mt-0">
+      <p className="m-0 text-ui text-content-secondary">
+        {t('再打开两项系统权限，Coordinator 才能看见并操作你的应用')}
+      </p>
+      <MacPermissionRows permissions={mac.permissions} onOpen={() => void mac.bridge?.guide()} />
+      <div className="flex min-h-10 flex-wrap items-center gap-3">
+        {complete ? (
+          <Button
+            data-testid="first-run-mac-continue"
+            size="lg"
+            className="px-4 pointer-coarse:h-11 max-lg:h-11 max-lg:w-full"
+            onClick={mac.finish}
+          >
+            {t('继续')}
+          </Button>
+        ) : (
+          <Button
+            data-testid="first-run-mac-skip"
+            variant="ghost"
+            className="-ml-2 pointer-coarse:h-11"
+            onClick={mac.finish}
+          >
+            {t('稍后再说')}
+          </Button>
+        )}
+        <span className="text-meta text-content-tertiary">
+          {t('授权后状态会自动更新，无需重启')}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 function Rail({
   open,
+  steps: stepIds,
   canOpenStep,
   onSelectStep,
 }: {
   open: SetupStepId;
+  steps: readonly SetupStepId[];
   canOpenStep: (step: SetupStepId) => boolean;
   onSelectStep: (step: SetupStepId) => void;
 }) {
   const { t } = useI18n();
-  const steps = [
-    { n: 1, id: 'models' as const, title: t('接入模型') },
-    { n: 2, id: 'confirm' as const, title: t('确认设置') },
-  ];
+  const steps = stepIds.map((id, index) => ({ n: index + 1, id, title: stepTitle(id, t) }));
   return (
     <ol className="m-0 mt-10 list-none p-0 max-lg:hidden">
       {steps.map(({ n, id, title }) => {
-        const state = stateOf(id, open);
+        const state = stateOf(id, open, stepIds);
         const clickable = canOpenStep(id);
         const content = (
           <>
@@ -521,19 +578,24 @@ function Rail({
 
 function Segments({
   open,
+  steps,
   canOpenStep,
   onSelectStep,
 }: {
   open: SetupStepId;
+  steps: readonly SetupStepId[];
   canOpenStep: (step: SetupStepId) => boolean;
   onSelectStep: (step: SetupStepId) => void;
 }) {
   const { t } = useI18n();
   return (
-    <ol className="m-0 mt-6 grid list-none grid-cols-2 gap-2 p-0 lg:hidden">
-      {(['models', 'confirm'] as const).map((id) => {
-        const state = stateOf(id, open);
-        const label = id === 'models' ? t('接入模型') : t('确认设置');
+    <ol
+      className="m-0 mt-6 grid list-none gap-2 p-0 lg:hidden"
+      style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
+    >
+      {steps.map((id) => {
+        const state = stateOf(id, open, steps);
+        const label = stepTitle(id, t);
         const clickable = canOpenStep(id);
         const bar = cn(
           'block h-1 w-full rounded-full',
@@ -614,12 +676,24 @@ export function FirstRunSetup({ setup }: { setup: Setup }) {
     return true;
   };
   const progress = setup.progress;
-  if (progress === undefined) return null;
+  const macOnly = (setup.projects ?? 0) > 0;
+  if (progress === undefined && !macOnly) return null;
   const reviewing = reviewed.length > 0;
   const returnToModels = returnBaseline !== null && !addedAfterReturn;
-  const open = resolvedSetupStep(progress, { reviewing, returnToModels });
+  const open: SetupStepId | null =
+    progress === undefined || macOnly
+      ? setup.mac.pending === true
+        ? 'mac'
+        : null
+      : resolvedSetupStep(progress, { reviewing, returnToModels });
   if (open === null) return null;
-  const canOpenStep = (step: SetupStepId) => canSelectSetupStep(step, open, progress, reviewing);
+  const steps: readonly SetupStepId[] = macOnly
+    ? ['mac']
+    : progress?.macPending === true
+      ? ['models', 'confirm', 'mac']
+      : ['models', 'confirm'];
+  const canOpenStep = (step: SetupStepId) =>
+    progress !== undefined && canSelectSetupStep(step, open, progress, reviewing);
   const selectStep = (step: SetupStepId) => {
     if (step === 'models') setReturnBaseline(sourceKeys);
     else setReturnBaseline(null);
@@ -651,19 +725,28 @@ export function FirstRunSetup({ setup }: { setup: Setup }) {
             {t('欢迎使用 Cairn')}
           </h1>
           <div className="first-run-enter" style={{ '--enter-delay': '100ms' } as CSSProperties}>
-            <Rail open={open} canOpenStep={canOpenStep} onSelectStep={selectStep} />
+            <Rail open={open} steps={steps} canOpenStep={canOpenStep} onSelectStep={selectStep} />
           </div>
           <div className="first-run-enter" style={{ '--enter-delay': '200ms' } as CSSProperties}>
-            <Segments open={open} canOpenStep={canOpenStep} onSelectStep={selectStep} />
+            <Segments
+              open={open}
+              steps={steps}
+              canOpenStep={canOpenStep}
+              onSelectStep={selectStep}
+            />
           </div>
           <div
             className="mt-6 self-end first-run-enter max-lg:hidden [@media(max-height:700px)]:hidden"
             style={{ '--enter-delay': '200ms' } as CSSProperties}
           >
-            <InkSpiral hangs={NO_HANGS} drawn={open === 'models' ? 1 / 3 : 2 / 3} size={150} />
+            <InkSpiral
+              hangs={NO_HANGS}
+              drawn={(steps.indexOf(open) + 1) / (steps.length + 1)}
+              size={150}
+            />
           </div>
         </div>
-        {canConnectRemoteHost && (
+        {canConnectRemoteHost && !macOnly && (
           <div className="mt-5 flex flex-wrap items-center gap-2 lg:mt-auto lg:pt-6">
             <Button
               type="button"
@@ -681,14 +764,14 @@ export function FirstRunSetup({ setup }: { setup: Setup }) {
       <div className="flex flex-1 flex-col px-5 pt-8 pb-[calc(env(safe-area-inset-bottom)+2rem)] lg:items-center lg:overflow-y-auto lg:px-16 lg:pt-28 lg:pb-15">
         <section
           key={open}
-          aria-label={open === 'models' ? t('接入模型') : t('确认设置')}
+          aria-label={stepTitle(open, t)}
           className="w-full first-run-enter lg:my-auto lg:max-w-130"
           style={{ '--enter-delay': '200ms' } as CSSProperties}
         >
-          <h2 className="m-0 voice-response text-page lg:sr-only">
-            {open === 'models' ? t('接入模型') : t('确认设置')}
-          </h2>
-          {reviewing ? (
+          <h2 className="m-0 voice-response text-page lg:sr-only">{stepTitle(open, t)}</h2>
+          {open === 'mac' ? (
+            <MacBody mac={setup.mac} />
+          ) : progress === undefined ? null : reviewing ? (
             <div className="mt-5 lg:mt-0">
               <ProviderCheckList
                 records={reviewed}

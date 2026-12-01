@@ -57,8 +57,12 @@ describe('desktop shell descriptor & capability negotiation', () => {
       localRunner: true,
       localProviders: true,
       devinSignIn: false,
-      ownComputer: false,
+      ownComputer: true,
     });
+    expect(
+      createDesktopShellDescriptor({ shellVersion: '0.1.730', localMode: false, isMac: false })
+        .capabilities.ownComputer,
+    ).toBe(false);
   });
 
   it('hides desktop-only capabilities and Update Cairn in plain browsers (E9)', () => {
@@ -122,7 +126,7 @@ describe('desktop shell descriptor & capability negotiation', () => {
     expect(antigravityBridge()).toBeNull();
   });
 
-  it('hides local-only capabilities in remote mode on a current shell without false Update Cairn', () => {
+  it('keeps own-computer permissions available in remote mode while Devin stays local-only, without false Update Cairn', () => {
     const descriptor = createDesktopShellDescriptor({
       shellVersion: '0.1.730',
       localMode: false,
@@ -138,7 +142,7 @@ describe('desktop shell descriptor & capability negotiation', () => {
     });
     expect(antigravityCapabilityState()).toBe('allowed');
     expect(devinCapabilityState()).toBe('hidden');
-    expect(ownComputerCapabilityState()).toBe('hidden');
+    expect(ownComputerCapabilityState()).toBe('allowed');
     expect(desktopCapabilityState('hostSwitch', true)).toBe('allowed');
   });
 
