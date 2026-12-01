@@ -1,3 +1,6 @@
+import { agentMemoryLine } from './agent-text.js';
+import { MEMORY_VERIFY_NOTE } from './records/memory.js';
+
 export const TURN_STATE_OPEN = '<turn_state>';
 export const TURN_STATE_CHANGED = 'Changed since your last note:';
 
@@ -34,6 +37,20 @@ export const PROJECT_INSTRUCTIONS_HEADING = '## 项目说明（';
 export const PROJECT_MEMORY_HEADING = '## 项目记忆（';
 
 export const MEMORY_RECALL_HEADING = '## 相关记忆（';
+
+export function formatProjectInstructionsSection(
+  projectName: string,
+  instructions: string,
+): string {
+  return `${PROJECT_INSTRUCTIONS_HEADING}${projectName}）\n${instructions}`;
+}
+
+export function formatMemorySection(
+  heading: string,
+  memories: ReadonlyArray<{ title: string; content: string }>,
+): string {
+  return `${heading}\n${MEMORY_VERIFY_NOTE}\n${memories.map((m) => agentMemoryLine(m.title, m.content)).join('\n')}`;
+}
 
 const PICKED_PROJECT_LINE_RE = /^【输入框选定项目：[^\n]*）】\n/;
 

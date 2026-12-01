@@ -1,6 +1,6 @@
 import {
-  MEMORY_VERIFY_NOTE,
-  PROJECT_INSTRUCTIONS_HEADING,
+  formatMemorySection,
+  formatProjectInstructionsSection,
   PROJECT_MEMORY_HEADING,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -50,13 +50,9 @@ export function projectTurnContextTraced(
         });
   const memories = injected.memories;
   const sections = [
-    ...(row.instructions != null
-      ? [`${PROJECT_INSTRUCTIONS_HEADING}${name}）\n${row.instructions}`]
-      : []),
+    ...(row.instructions != null ? [formatProjectInstructionsSection(name, row.instructions)] : []),
     ...(memories.length > 0 || injected.omitted > 0
-      ? [
-          `${PROJECT_MEMORY_HEADING}${name}）\n${MEMORY_VERIFY_NOTE}\n${memories.map((m) => `- ${m.title}：${m.content}`).join('\n')}`,
-        ]
+      ? [formatMemorySection(`${PROJECT_MEMORY_HEADING}${name}）`, memories)]
       : []),
   ];
   return sections.length > 0

@@ -62,11 +62,10 @@ import { hostToolContent } from './host-tool-content.js';
 import { isLearnedNoVision, rememberNoVision } from './image-support.js';
 import { CLAUDE_TELEMETRY_PINS, claudeCliEnv, claudeTelemetryEnv, PiStepSpanSink } from './otel.js';
 import {
-  appendSkillsCatalog,
   collectDeniedSkillDirs,
   collectOverlaySkillEntries,
   collectTeamSkillEntries,
-  composeSkillsSection,
+  createSkillsBrief,
   type DeniedSkillEntry,
 } from './skills.js';
 
@@ -1648,14 +1647,11 @@ export interface ClaudeCodeBackendOpts {
 export class ClaudeCodeBackend implements AgentBackend {
   readonly capabilities = CLAUDE_CODE_CAPABILITIES;
 
-  readonly brief: BriefChannel = {
+  readonly brief: BriefChannel = createSkillsBrief({
     backendId: 'claude-code',
-    composeBody: (opts, base) =>
-      appendSkillsCatalog(
-        base,
-        composeSkillsSection(this.opts.skills, opts, this.opts.onSkillsLog),
-      ) ?? '',
-  };
+    skills: () => this.opts.skills,
+    onSkillsLog: () => this.opts.onSkillsLog,
+  });
 
   constructor(private readonly opts: ClaudeCodeBackendOpts) {}
 

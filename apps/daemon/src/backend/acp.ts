@@ -95,7 +95,7 @@ import {
 import { isLearnedNoVision, rememberNoVision } from './image-support.js';
 import { connectFailedLine, stdioMcpUnreachableReason } from './mcp-config.js';
 import { runtimeChildEnv } from './otel.js';
-import { appendSkillsCatalog, collectOverlaySkillEntries, composeSkillsSection } from './skills.js';
+import { collectOverlaySkillEntries, createSkillsBrief } from './skills.js';
 
 const spawnedProcessGroups = new Set<number>();
 
@@ -937,31 +937,11 @@ class AcpBackend implements AgentBackend {
       steering: adapter.steering === 'mid-turn',
       sessionResume: adapter.sessionResume === true,
     };
-    this.brief = {
+    this.brief = createSkillsBrief({
       backendId: adapter.harness,
-      composeBody: (sessionOpts, base) =>
-        appendSkillsCatalog(
-          base,
-          composeSkillsSection(
-            adapter.skills,
-            {
-              ...(sessionOpts.skillsAllowlist !== undefined
-                ? { skillsAllowlist: sessionOpts.skillsAllowlist }
-                : {}),
-              ...(sessionOpts.injectedSkills !== undefined
-                ? { injectedSkills: sessionOpts.injectedSkills }
-                : {}),
-              ...(sessionOpts.teamSkillsDir !== undefined
-                ? { teamSkillsDir: sessionOpts.teamSkillsDir }
-                : {}),
-              ...(sessionOpts.onSkillsResolved !== undefined
-                ? { onSkillsResolved: sessionOpts.onSkillsResolved }
-                : {}),
-            },
-            adapter.onSkillsLog,
-          ),
-        ) ?? '',
-    };
+      skills: () => adapter.skills,
+      onSkillsLog: () => adapter.onSkillsLog,
+    });
   }
 
   close(): void {

@@ -64,6 +64,13 @@ describe('composeStepSessionOpts', () => {
     }
   });
 
+  test('does not duplicate WEB_RESEARCH_GUIDANCE when systemPrompt already includes it', () => {
+    const preGuided = `Coordinator instructions\n\n${WEB_RESEARCH_GUIDANCE}`;
+    const result = opts({ systemPrompt: preGuided });
+    expect(result.systemPrompt).toBe(preGuided);
+    expect(result.systemPrompt?.split(WEB_RESEARCH_GUIDANCE)).toHaveLength(2);
+  });
+
   test('a review step is read-only and locked down', () => {
     expect(opts({ isReview: true })).toMatchObject({ readOnly: true, lockedDown: true });
   });

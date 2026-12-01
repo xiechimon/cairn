@@ -10,6 +10,7 @@ import {
   SUBAGENT_TOOL_NAME,
   startTurnHeartbeat,
   subagentToolResultSchema,
+  withWebResearchGuidance,
 } from '@cairn/shared';
 import type { Context } from '@earendil-works/chord/context';
 import type { AssistantMessage, ModelThinkingLevel } from '@earendil-works/pi-ai';
@@ -225,9 +226,10 @@ export async function runCoordinatorTurn(
       }
     }
     deps.setupPhase?.('conversation');
-    const reused = deps.volatile?.instructions(rootKey, claimed.chief.systemPrompt, stepId);
-    const instructions = reused?.text ?? claimed.chief.systemPrompt;
-    if (reused !== undefined && instructions !== claimed.chief.systemPrompt)
+    const systemPrompt = withWebResearchGuidance(claimed.chief.systemPrompt);
+    const reused = deps.volatile?.instructions(rootKey, systemPrompt, stepId);
+    const instructions = reused?.text ?? systemPrompt;
+    if (reused !== undefined && instructions !== systemPrompt)
       await api.reusedInstructions?.(stepId, reused.sentBy);
     await root.configure(
       {

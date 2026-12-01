@@ -81,11 +81,10 @@ import {
   wrapProviderFetch,
 } from './provider-response.js';
 import {
-  appendSkillsCatalog,
   collectDeniedSkillDirs,
   collectOverlaySkillEntries,
-  composeSkillsSection,
   createSkillReadGate,
+  createSkillsBrief,
   piWorktreeSkillDirs,
 } from './skills.js';
 
@@ -1008,36 +1007,13 @@ export class PiBackend implements AgentBackend {
 
   private readonly mcpCredentials = inMemoryMcpCredentials();
 
-  readonly brief: BriefChannel = {
+  readonly brief: BriefChannel = createSkillsBrief({
     backendId: 'pi',
-    composeBody: (opts, base) => {
-      const redact = stepCredentialRedactor(opts.secrets, opts.provider.apiKey);
-      const skillsLog =
-        this.opts.onSkillsLog === undefined
-          ? undefined
-          : (line: string) => this.opts.onSkillsLog?.(redact(line));
-      return (
-        appendSkillsCatalog(
-          base,
-          composeSkillsSection(
-            this.opts.skills,
-            {
-              ...(opts.skillsAllowlist !== undefined
-                ? { skillsAllowlist: opts.skillsAllowlist }
-                : {}),
-              ...(opts.injectedSkills !== undefined ? { injectedSkills: opts.injectedSkills } : {}),
-              ...(opts.teamSkillsDir !== undefined ? { teamSkillsDir: opts.teamSkillsDir } : {}),
-              ...(opts.onSkillsResolved !== undefined
-                ? { onSkillsResolved: opts.onSkillsResolved }
-                : {}),
-              worktreeSkillsDirs: piWorktreeSkillDirs(opts.cwd),
-            },
-            skillsLog,
-          ),
-        ) ?? ''
-      );
-    },
-  };
+    skills: () => this.opts.skills,
+    onSkillsLog: () => this.opts.onSkillsLog,
+    redactLog: true,
+    worktreeSkillsDirs: piWorktreeSkillDirs,
+  });
 
   constructor(private readonly opts: PiBackendOpts) {
     mkdirSync(opts.agentDir, { recursive: true });

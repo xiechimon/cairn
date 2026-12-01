@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import {
   appendSkillsCatalog,
   buildSkillsCatalog,
+  createSkillsBrief,
   SKILLS_CATALOG_BUDGET_BYTES,
 } from '../src/backend/skills.js';
 import { createDaemonLogger, isLogPrefix } from '../src/log.js';
@@ -610,5 +611,40 @@ describe('actually injected name set (#1186: onResolved, not the log line)', () 
     expect(names[0]?.omitted).toEqual(['drop-me']);
     expect(names[0]?.unrendered).toEqual(['quiet']);
     expect(catalog).not.toContain('<name>quiet</name>');
+  });
+});
+
+describe('createSkillsBrief', () => {
+  test('composes skills catalog onto base and redacts secrets when redactLog is enabled', () => {
+    const root = fixtureRoot('brief-helper');
+    const worktreeDir = fixtureRoot('brief-worktree');
+    writeSkill(root, 'alpha', { name: 'alpha', description: 'Alpha 技能。' });
+    writeSkill(root, 'tok-secret-9999', { name: 'tok-secret-9999', description: 'Secret 技能。' });
+    writeSkill(worktreeDir, 'beta', { name: 'beta', description: 'Beta 技能。' });
+    const logs: string[] = [];
+    const brief = createSkillsBrief({
+      backendId: 'pi',
+      skills: () => ({ skillsDir: root, cwd: process.cwd() }),
+      onSkillsLog: () => (msg) => logs.push(msg),
+      redactLog: true,
+      worktreeSkillsDirs: () => [worktreeDir],
+    });
+    const body = brief.composeBody(
+      {
+        cwd: process.cwd(),
+        provider: { kind: 'api_key', providerId: 'openai', apiKey: 'sk-secret-value-1234' },
+        modelId: 'm',
+        skillsAllowlist: ['alpha', 'beta'],
+        secrets: () => ['tok-secret-9999'],
+      },
+      'BASE PROMPT',
+    );
+    expect(brief.backendId).toBe('pi');
+    expect(body).toContain('BASE PROMPT');
+    expect(body).toContain('<name>alpha</name>');
+    expect(body).toContain('<name>beta</name>');
+    expect(logs.some((line) => line.includes('filtered:'))).toBe(true);
+    expect(logs.join('\n')).not.toContain('tok-secret-9999');
+    expect(logs.join('\n')).not.toContain('sk-secret-value-1234');
   });
 });

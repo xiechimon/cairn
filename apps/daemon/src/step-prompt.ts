@@ -13,9 +13,10 @@ import {
   CONTINUE_PROMPTS,
   composeTaskPromptWithInstruction,
   conversationBranch,
+  formatMemorySection,
+  formatProjectInstructionsSection,
   isBuildStepKind,
   isIssueSourcedTask,
-  MEMORY_VERIFY_NOTE,
   missingSetupCommand,
   PLAN_FILE_NAME,
   parseReviewPromptMeta,
@@ -184,12 +185,10 @@ export function composeWorkerSystemPrompt(
   }
   if (description) parts.push(description);
   if (opts?.project?.instructions) {
-    parts.push(`## 项目说明（${opts.project.name}）\n${opts.project.instructions}`);
+    parts.push(formatProjectInstructionsSection(opts.project.name, opts.project.instructions));
   }
   if (memories && memories.length > 0) {
-    parts.push(
-      `## 记忆\n${MEMORY_VERIFY_NOTE}\n${memories.map((m) => `- ${m.title}：${m.content}`).join('\n')}`,
-    );
+    parts.push(formatMemorySection('## 记忆', memories));
   }
   if (opts?.taskMeta) {
     parts.push(composeTaskMetaInstruction(opts.taskMeta.currentTitle, opts.taskMeta.meta));

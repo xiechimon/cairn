@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { WEB_RESEARCH_GUIDANCE } from '@cairn/shared';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai';
 import { UserEntry } from '@earendil-works/pi-durable';
@@ -124,6 +125,7 @@ describe('runCoordinatorTurn', () => {
 
     expect(api.keys).toHaveLength(1);
     expect(seen[0]?.system).toContain('SYSTEM-PROMPT-MARK');
+    expect(seen[0]?.system).toContain(JSON.stringify(WEB_RESEARCH_GUIDANCE).slice(1, -1));
     expect(api.rows).toEqual([
       {
         stepId: 'step-1',

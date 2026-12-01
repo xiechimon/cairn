@@ -2,7 +2,7 @@ import { constants, readFileSync, realpathSync } from 'node:fs';
 import { access as fsAccess, readFile as fsReadFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, sep } from 'node:path';
-import type { SkillsInjectionNames } from '@cairn/shared';
+import type { BriefBackendId, BriefChannel, SkillsInjectionNames } from '@cairn/shared';
 import {
   DefaultResourceLoader,
   detectSupportedImageMimeTypeFromFile,
@@ -13,6 +13,7 @@ import {
   SettingsManager,
   type Skill,
 } from '@earendil-works/pi-coding-agent';
+import { stepCredentialRedactor } from '../credential-output.js';
 import { agentReachEnabled } from '../web-tools.js';
 
 export const SKILLS_CATALOG_BUDGET_BYTES = 1 << 20;
@@ -222,6 +223,48 @@ export function composeSkillsSection(
     ...(opts.onSkillsResolved !== undefined ? { onResolved: opts.onSkillsResolved } : {}),
     ...(log ? { log } : {}),
   });
+}
+
+export function createSkillsBrief(config: {
+  backendId: BriefBackendId;
+  skills: () => { skillsDir: string; cwd: string } | undefined;
+  onSkillsLog?: () => ((msg: string) => void) | undefined;
+  redactLog?: boolean;
+  worktreeSkillsDirs?: (cwd: string) => string[];
+}): BriefChannel {
+  return {
+    backendId: config.backendId,
+    composeBody: (opts, base) => {
+      const log = config.onSkillsLog?.();
+      const redact =
+        log !== undefined && config.redactLog
+          ? stepCredentialRedactor(opts.secrets, opts.provider.apiKey)
+          : undefined;
+      const skillsLog =
+        log === undefined ? undefined : redact ? (line: string) => log(redact(line)) : log;
+      const worktreeSkillsDirs = config.worktreeSkillsDirs?.(opts.cwd);
+      return (
+        appendSkillsCatalog(
+          base,
+          composeSkillsSection(
+            config.skills(),
+            {
+              ...(opts.skillsAllowlist !== undefined
+                ? { skillsAllowlist: opts.skillsAllowlist }
+                : {}),
+              ...(opts.injectedSkills !== undefined ? { injectedSkills: opts.injectedSkills } : {}),
+              ...(opts.teamSkillsDir !== undefined ? { teamSkillsDir: opts.teamSkillsDir } : {}),
+              ...(opts.onSkillsResolved !== undefined
+                ? { onSkillsResolved: opts.onSkillsResolved }
+                : {}),
+              ...(worktreeSkillsDirs !== undefined ? { worktreeSkillsDirs } : {}),
+            },
+            skillsLog,
+          ),
+        ) ?? ''
+      );
+    },
+  };
 }
 
 export interface DeniedSkillEntry {

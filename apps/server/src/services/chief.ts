@@ -52,6 +52,7 @@ import {
   threadMessageContentSchema,
   titleAuthor,
   UNSTARTED_STEP_STATUSES,
+  withWebResearchGuidance,
 } from '@cairn/shared';
 import {
   applyPolicyAppendix,
@@ -2661,7 +2662,7 @@ export function chiefClaimContext(
   if (!threadRow) return null;
   const prompt = buildChiefSystemPrompt(deps, threadRow.teamId, threadId);
   return {
-    systemPrompt: withCoordinatorPolicy(prompt.text),
+    systemPrompt: withWebResearchGuidance(withCoordinatorPolicy(prompt.text)),
     memoryIds: prompt.memoryIds,
     memoriesOmitted: prompt.memoriesOmitted,
     sessionId: threadRow.sessionId !== '' ? threadRow.sessionId : null,

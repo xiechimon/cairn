@@ -4,7 +4,7 @@ import {
   type SessionOpts,
   type SkillInjectionFacts,
   type StepKind,
-  WEB_RESEARCH_GUIDANCE,
+  withWebResearchGuidance,
 } from '@cairn/shared';
 import { stepRemoteToolExecutor } from './step-remote-tools.js';
 
@@ -51,7 +51,7 @@ export function composeStepSessionOpts(input: StepSessionOptsInput): SessionOpts
     ...(policy.compactAt !== undefined ? { compactAt: policy.compactAt } : {}),
     modelId: input.modelId,
     ...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
-    systemPrompt: [input.systemPrompt, WEB_RESEARCH_GUIDANCE].filter(Boolean).join('\n\n'),
+    systemPrompt: withWebResearchGuidance(input.systemPrompt),
     ...(isChief ? { systemPromptOnNewSession: true } : {}),
     cwd,
     ...(input.prompt !== null ? { prompt: input.prompt } : {}),
