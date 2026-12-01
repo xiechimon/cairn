@@ -39,7 +39,6 @@ async function machineOf(
   name: string,
   opts: {
     online?: boolean;
-    executor?: 'orb' | 'host';
     runtimes?: string[];
     osPlatform?: 'linux' | 'darwin' | 'windows';
   } = {},
@@ -53,7 +52,7 @@ async function machineOf(
         teamId: w.s.team.id,
         name,
         cliVersion: '0.1.0',
-        capabilities: { mcpServers: [], skills: [], executor: opts.executor ?? 'host' },
+        capabilities: { mcpServers: [], skills: [], executor: 'host' },
       }),
     ),
   });
@@ -114,7 +113,7 @@ function queuedTodo(w: World): string {
 function routeOf(
   w: World,
   preferred: string | null,
-  requiredCapabilities: { executor?: 'orb' } | null = null,
+  requiredCapabilities: { os?: 'linux' | 'macos' | 'windows' } | null = null,
 ): void {
   w.s.db.delete(routingRule).where(eq(routingRule.teamId, w.s.team.id)).run();
   w.s.db
@@ -289,23 +288,23 @@ describe('a worker step runs only on its named machine', () => {
     expect((await claimOn(w, mac))?.step.id).toBe(stepId);
   });
 
-  test('an Orb-required route waits for an Orb executor and never falls back to a host', async () => {
+  test('an OS-required route waits for an eligible OS machine and never falls back to another OS', async () => {
     const w = await world();
-    const orb = await machineOf(w, 'omarchy-orb', { online: false, executor: 'orb' });
-    const mac = await machineOf(w, 'mac');
-    routeOf(w, orb, { executor: 'orb' });
+    const linux = await machineOf(w, 'omarchy-linux', { online: false, osPlatform: 'linux' });
+    const mac = await machineOf(w, 'mac', { osPlatform: 'darwin' });
+    routeOf(w, linux, { os: 'linux' });
     const stepId = pendingStep(w, { ageMs: 60 * 60_000 });
     expect(await claimOn(w, mac)).toBeNull();
     expect(statusOf(w, stepId)).toBe('pending');
   });
 
-  test('an Orb-required route moves to another eligible Orb executor when its preferred one is offline past grace', async () => {
+  test('an OS-required route moves to another eligible OS machine when its preferred one is offline past grace', async () => {
     const w = await world();
-    const orb = await machineOf(w, 'omarchy-orb', { online: false, executor: 'orb' });
-    const macOrb = await machineOf(w, 'mac-orb', { executor: 'orb' });
-    routeOf(w, orb, { executor: 'orb' });
+    const linux1 = await machineOf(w, 'omarchy-linux', { online: false, osPlatform: 'linux' });
+    const linux2 = await machineOf(w, 'debian-linux', { osPlatform: 'linux' });
+    routeOf(w, linux1, { os: 'linux' });
     const stepId = pendingStep(w, { ageMs: 20_000 });
-    const claimed = await claimOn(w, macOrb);
+    const claimed = await claimOn(w, linux2);
     expect(claimed?.step.id).toBe(stepId);
     expect(statusOf(w, stepId)).toBe('claimed');
   });
@@ -424,11 +423,11 @@ describe('a worker step runs only on its named machine', () => {
     expect(queue?.blocked).toEqual({ kind: 'machine-offline', missing: [] });
   });
 
-  test('a thread override cannot drop the rule Orb requirement, even by sending empty constraints', async () => {
+  test('a thread override cannot drop the rule OS requirement, even by sending empty constraints', async () => {
     const w = await world();
-    const orb = await machineOf(w, 'omarchy-orb', { online: false, executor: 'orb' });
-    const mac = await machineOf(w, 'mac');
-    routeOf(w, orb, { executor: 'orb' });
+    const linux = await machineOf(w, 'omarchy-linux', { online: false, osPlatform: 'linux' });
+    const mac = await machineOf(w, 'mac', { osPlatform: 'darwin' });
+    routeOf(w, linux, { os: 'linux' });
     const stepId = pendingStep(w);
     setOverride(w, stepId, { machineId: mac, requiredCapabilities: {} });
     expect(await claimOn(w, mac)).toBeNull();
@@ -448,11 +447,11 @@ describe('a worker step runs only on its named machine', () => {
 
   test('a thread override adds a constraint the rule did not have', async () => {
     const w = await world();
-    const mac = await machineOf(w, 'mac');
-    await machineOf(w, 'mac-orb', { executor: 'orb', online: false });
+    const mac = await machineOf(w, 'mac', { osPlatform: 'darwin' });
+    await machineOf(w, 'omarchy-linux', { osPlatform: 'linux', online: false });
     routeOf(w, mac);
     const stepId = pendingStep(w);
-    setOverride(w, stepId, { requiredCapabilities: { executor: 'orb' } });
+    setOverride(w, stepId, { requiredCapabilities: { os: 'linux' } });
     expect(await claimOn(w, mac)).toBeNull();
     expect(statusOf(w, stepId)).toBe('pending');
   });
@@ -511,7 +510,7 @@ function setOverride(
   stepId: string,
   routeOverride: {
     machineId?: string;
-    requiredCapabilities?: { executor?: 'orb'; os?: 'linux' | 'macos' | 'windows' };
+    requiredCapabilities?: { os?: 'linux' | 'macos' | 'windows' };
   },
 ): void {
   const buildId = w.s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get()!.buildId;

@@ -79,12 +79,7 @@ export function machineSatisfies(
 ): boolean {
   if (constraints.machineId !== null && constraints.machineId !== row.id) return false;
   const missing = missingCapabilityItems(row, constraints.required);
-  return (
-    missing.executor === undefined &&
-    missing.os === undefined &&
-    missing.mcpServers.length === 0 &&
-    missing.models.length === 0
-  );
+  return missing.os === undefined && missing.mcpServers.length === 0 && missing.models.length === 0;
 }
 
 function weeklyUsedPercent(row: typeof machine.$inferSelect): number | null {

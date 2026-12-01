@@ -25,7 +25,6 @@ import { testTempDir } from './test-temp-dir.js';
 
 const PROVIDER_API_KEY = 'prov_api_key_opaque_9f8e7d6c5b4a';
 const TEAM_SECRET = 'team_secret_opaque_1a2b3c4d5e6f';
-const HTTP_SECRET = 'http_secret_opaque_7g8h9i0j1k2l';
 const ESCAPED_SECRET = 'multi\\line\n"quoted\\secret_end\\';
 
 function captureLogger(): { logger: DaemonLogger; lines: string[] } {
@@ -205,8 +204,8 @@ async function runWithSecrets(input: {
   return { client, lines, capturedSecrets, fetchedTeamSecret };
 }
 
-describe('runner CredentialRegistry redaction for provider apiKey, team secrets, and httpSecrets', () => {
-  test('redacts provider apiKey, team secrets, and httpSecrets across events, transcripts, logs, and session uploads', async () => {
+describe('runner CredentialRegistry redaction for provider apiKey and team secrets', () => {
+  test('redacts provider apiKey and team secrets across events, transcripts, logs, and session uploads', async () => {
     const tokenResponse: MachineTokenResponse = {
       provider: {
         kind: 'api_key',
@@ -217,17 +216,6 @@ describe('runner CredentialRegistry redaction for provider apiKey, team secrets,
       secrets: {
         TEAM_KEY: TEAM_SECRET,
       },
-      httpSecrets: [
-        {
-          id: 'hs1',
-          name: 'API_BEARER',
-          revision: 1,
-          origin: 'https://api.example.test',
-          header: 'Authorization',
-          template: 'Bearer {{value}}',
-          value: HTTP_SECRET,
-        },
-      ],
       git: null,
     };
 
@@ -237,7 +225,7 @@ describe('runner CredentialRegistry redaction for provider apiKey, team secrets,
         { type: 'text_delta', text: `api=${PROVIDER_API_KEY.slice(0, 10)}` },
         {
           type: 'text_delta',
-          text: `${PROVIDER_API_KEY.slice(10)} team=${TEAM_SECRET} http=${HTTP_SECRET}`,
+          text: `${PROVIDER_API_KEY.slice(10)} team=${TEAM_SECRET}`,
         },
         {
           type: 'toolcall_end',
@@ -245,21 +233,20 @@ describe('runner CredentialRegistry redaction for provider apiKey, team secrets,
             id: 'tc1',
             name: GET_SECRET_TOOL_NAME,
             arguments: { name: 'TEAM_KEY' },
-            result: `got ${TEAM_SECRET} and ${HTTP_SECRET} and ${PROVIDER_API_KEY}`,
+            result: `got ${TEAM_SECRET} and ${PROVIDER_API_KEY}`,
           },
         },
         { type: 'done', usage: [] },
       ],
       sessionFileLines: [
         { type: 'assistant', text: `provider ${PROVIDER_API_KEY}` },
-        { type: 'tool_result', content: `team ${TEAM_SECRET} http ${HTTP_SECRET}` },
+        { type: 'tool_result', content: `team ${TEAM_SECRET}` },
       ],
     });
 
     expect(fetchedTeamSecret).toBe(TEAM_SECRET);
     expect(capturedSecrets).toContain(PROVIDER_API_KEY);
     expect(capturedSecrets).toContain(TEAM_SECRET);
-    expect(capturedSecrets).toContain(HTTP_SECRET);
 
     const transcriptUpload = client.uploads.find((u) => u.name === 'transcript.json');
     const sessionUpload = client.uploads.find((u) => u.name === SESSION_FILE_NAME);
@@ -275,7 +262,7 @@ describe('runner CredentialRegistry redaction for provider apiKey, team secrets,
       JSON.stringify(client.doneBodies),
     ];
 
-    for (const secret of [PROVIDER_API_KEY, TEAM_SECRET, HTTP_SECRET]) {
+    for (const secret of [PROVIDER_API_KEY, TEAM_SECRET]) {
       for (const surface of surfaces) {
         expect(surface).not.toContain(secret);
       }

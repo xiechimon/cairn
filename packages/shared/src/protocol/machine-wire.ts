@@ -601,20 +601,6 @@ export const machineToolResponseSchema = z.union([
   machineToolRelayResponseSchema,
 ]);
 
-export const secretSurfaceSchema = z.enum(['orb', 'host']);
-export type SecretSurface = z.infer<typeof secretSurfaceSchema>;
-
-export const httpSecretGrantSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  revision: z.number().int().positive(),
-  origin: z.string(),
-  header: z.string(),
-  template: z.string(),
-  value: z.string(),
-});
-export type HttpSecretGrant = z.infer<typeof httpSecretGrantSchema>;
-
 export const mcpConnectorEndpointSchema = z.object({
   slug: z.string(),
   transport: z.literal('http'),
@@ -630,8 +616,6 @@ export const machineTokenResponseSchema = z.object({
   antigravityToken: z.string().optional(),
   provider: providerConfigSchema.nullable(),
   secrets: z.record(z.string(), z.string()),
-  httpSecrets: z.array(httpSecretGrantSchema).optional(),
-  withheldSecrets: z.array(z.string()).optional(),
   mcpConnectors: z.array(mcpConnectorEndpointSchema).optional(),
   withheldMcp: z.array(z.string()).optional(),
   git: z

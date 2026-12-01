@@ -464,12 +464,10 @@ export function withOverride(
   };
   const mcpServers = union(rule?.mcpServers, override.mcpServers);
   const models = union(rule?.models, override.models);
-  const executor = rule?.executor ?? override.executor;
   const os = override.os ?? rule?.os;
   const merged: RequiredCapabilities = {
     ...(mcpServers !== undefined ? { mcpServers } : {}),
     ...(models !== undefined ? { models } : {}),
-    ...(executor !== undefined ? { executor } : {}),
     ...(os !== undefined ? { os } : {}),
   };
   return Object.keys(merged).length > 0 ? merged : rule;

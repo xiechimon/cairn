@@ -4,7 +4,7 @@ export interface MachineRuntimeFacts {
   claudeCodeReport: Pick<ClaudeCodeReport, 'installed'> | null;
   capabilities: Pick<
     MachineCapabilities,
-    'executor' | 'devin' | 'antigravity' | 'osPlatform' | 'confinement'
+    'devin' | 'antigravity' | 'osPlatform' | 'confinement'
   > | null;
 }
 
@@ -15,7 +15,5 @@ export function machineRuntimeAvailable(
   if (runtime === 'pi') return true;
   if (runtime === 'devin') return machineRow.capabilities?.devin?.installed === true;
   if (runtime === 'antigravity') return machineRow.capabilities?.antigravity?.installed === true;
-  return (
-    machineRow.claudeCodeReport?.installed === true || machineRow.capabilities?.executor === 'orb'
-  );
+  return machineRow.claudeCodeReport?.installed === true;
 }

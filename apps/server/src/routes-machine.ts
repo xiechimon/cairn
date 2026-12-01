@@ -934,9 +934,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
     c.header('cache-control', 'no-store');
     const generation = generationOf(c);
     const refresh = c.req.query('refresh') === '1';
-    return c.json(
-      await stepToken(deps, row.id, c.req.param('stepId'), generation, 'host', refresh),
-    );
+    return c.json(await stepToken(deps, row.id, c.req.param('stepId'), generation, refresh));
   });
 
   app.get('/api/machine/skills/:stepId', (c) => {

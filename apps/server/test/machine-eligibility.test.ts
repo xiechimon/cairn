@@ -54,18 +54,18 @@ describe('D71 machineEligibility: hard constraints for a worker step on a machin
     );
   });
 
-  test('an Orb executor runs claude-code steps without a host report', () => {
+  test('a machine with legacy executor "orb" and no Claude Code report does not qualify for claude-code', () => {
     expect(
       machineEligibility(
         input({
           machine: {
             claudeCodeReport: null,
-            capabilities: { mcpServers: [], skills: [], executor: 'orb' },
+            capabilities: { mcpServers: [], skills: [], executor: 'orb' } as never,
           },
           model: { modelId: 'claude-opus-5-5' },
         }),
-      ),
-    ).toBeNull();
+      )?.kind,
+    ).toBe('runtime');
   });
 
   test('claude-code model not configured on the machine and not live in the catalog', () => {
@@ -131,17 +131,17 @@ describe('D71 machineEligibility: hard constraints for a worker step on a machin
     expect(gap).toEqual({ kind: 'capability', missing: ['MCP server "context7"'] });
   });
 
-  test('an Orb-required agent on a host executor never qualifies', () => {
-    const gap = machineEligibility(input({ agent: { requiredCapabilities: { executor: 'orb' } } }));
-    expect(gap).toEqual({ kind: 'capability', missing: ['Container executor'] });
+  test('a required OS the machine lacks fails the capability gate', () => {
+    const gap = machineEligibility(input({ agent: { requiredCapabilities: { os: 'linux' } } }));
+    expect(gap).toEqual({ kind: 'capability', missing: ['Linux'] });
   });
 
-  test('an Orb-required agent on an Orb executor qualifies', () => {
+  test('a machine matching the required OS qualifies', () => {
     expect(
       machineEligibility(
         input({
-          machine: { capabilities: { mcpServers: [], skills: [], executor: 'orb' } },
-          agent: { requiredCapabilities: { executor: 'orb' } },
+          machine: { capabilities: { mcpServers: [], skills: [], osPlatform: 'linux' } },
+          agent: { requiredCapabilities: { os: 'linux' } },
         }),
       ),
     ).toBeNull();

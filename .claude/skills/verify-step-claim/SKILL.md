@@ -27,11 +27,10 @@ Requires Java 11+ and `~/.cache/cairn/tla2tools-1.7.4.jar` (SHA-256 `936a262061c
 - **P5 `ArchivedNeverClaimed`**: archived tasks are never claimed (`isNull(todo.archivedAt)`).
 - **P6 `ArchivedStopSettles`**: claimed steps of archived tasks only settle as `stopped`.
 - **P7 `ArchiveFlagMatchesStep`**: archive flag holds exactly while an archived task's step is claimed.
-- **P8 `OrbOnlyOnOrb`**: `RequiresOrb` steps only claim/run on Orb machines (task `routeOverride` cannot drop rule constraints).
 
 ## Negative controls & triage
 
-Expected-FAIL configs drop one guard each: `P5_ArchivedNeverClaimed__ClaimIgnoresArchive`, `P6_ArchivedStopSettles__ApplyIgnoresArchive`, `P8_OrbOnlyOnOrb__ClaimIgnoresExecutor`, `P8_OrbOnlyOnOrb__OverrideDropsOrb`. If an expected-FAIL passes, the model went vacuous.
+Expected-FAIL configs drop one guard each: `P5_ArchivedNeverClaimed__ClaimIgnoresArchive`, `P6_ArchivedStopSettles__ApplyIgnoresArchive`. If an expected-FAIL passes, the model went vacuous.
 
 On unexpected FAIL: walk the counterexample against [correspondence.md](correspondence.md). Real bug -> write up in code terms; model mistake -> fix model and re-run. Never weaken properties or bounds (`2` machines, `1` task/build/step, `MaxClaims = 2`, `MaxPartitions = 1`). Update `expected.txt` and `sync-commit` once verified against `main`.
 

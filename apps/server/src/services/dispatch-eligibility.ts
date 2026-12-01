@@ -151,16 +151,13 @@ export interface MachineCapabilityFacts {
 export function missingCapabilityItems(
   machineRow: MachineCapabilityFacts,
   required: RequiredCapabilities | null | undefined,
-): { mcpServers: string[]; models: string[]; executor?: 'orb'; os?: RunnerOs } {
+): { mcpServers: string[]; models: string[]; os?: RunnerOs } {
   if (required == null) return { mcpServers: [], models: [] };
   const reportedMcp = machineRow.capabilities?.mcpServers;
   const reportedModels = machineRow.claudeCodeReport?.models;
-  const executorMissing =
-    required.executor === 'orb' && machineRow.capabilities?.executor !== 'orb';
   const osMissing =
     required.os !== undefined && runnerOsOf(machineRow.capabilities) !== required.os;
   return {
-    ...(executorMissing ? { executor: 'orb' as const } : {}),
     ...(osMissing ? { os: required.os } : {}),
     mcpServers: (required.mcpServers ?? [])
       .map((slug) => slug.toLowerCase())
@@ -230,12 +227,7 @@ export function homeMachineRejectReason(
   if (!machineRuntimeClaimable(machineRow, runtime)) {
     return runtimeMissingReason(machineRow.name, runtime);
   }
-  if (
-    runtime === 'claude-code' &&
-    machineRow.capabilities?.executor !== 'orb' &&
-    agentRow.modelId != null &&
-    agentRow.modelId !== ''
-  ) {
+  if (runtime === 'claude-code' && agentRow.modelId != null && agentRow.modelId !== '') {
     const report = machineRow.claudeCodeReport;
     const catalogEntry = catalog?.find((m) => m.id === agentRow.modelId);
     if (catalogEntry !== undefined && catalogEntry.liveness === 'dead') {

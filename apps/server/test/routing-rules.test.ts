@@ -243,10 +243,10 @@ describe('project task model: the session override is gone', () => {
 describe('D71 the session rule carries the hard constraints', () => {
   test('the rule constraints are the step constraints', async () => {
     const w = await setupWorld();
-    sessionRule(w.s, { requiredCapabilities: { executor: 'orb' } });
+    sessionRule(w.s, { requiredCapabilities: { os: 'linux' } });
     const todoRow = await buildTodo(w);
     expect(profileForStep(w.s.db, todoRow, 'build')?.requiredCapabilities).toEqual({
-      executor: 'orb',
+      os: 'linux',
     });
   });
 
@@ -263,23 +263,23 @@ describe('D71 the session rule carries the hard constraints', () => {
     seedRoute(w.s, 'coordinator', {
       provider: 'p',
       modelId: 'm',
-      requiredCapabilities: { executor: 'orb' },
+      requiredCapabilities: { os: 'linux' },
     });
     const todoRow = await buildTodo(w);
     expect(coordinatorProfile(w.s.db, w.s.team.id)?.requiredCapabilities).toEqual({
-      executor: 'orb',
+      os: 'linux',
     });
     expect(profileForStep(w.s.db, todoRow, 'build')?.requiredCapabilities ?? null).toBeNull();
   });
 });
 
 describe('D71 thread override merge: add, never remove', () => {
-  test('union of rule and override; the rule Orb requirement survives an override without it', () => {
+  test('union of rule and override; the rule OS requirement survives an override without it', () => {
     expect(
-      withOverride({ executor: 'orb', mcpServers: ['figma'] }, { mcpServers: ['context7'] }),
-    ).toEqual({ executor: 'orb', mcpServers: ['figma', 'context7'] });
-    expect(withOverride({ executor: 'orb' }, {})).toEqual({ executor: 'orb' });
-    expect(withOverride(null, { executor: 'orb' })).toEqual({ executor: 'orb' });
+      withOverride({ os: 'linux', mcpServers: ['figma'] }, { mcpServers: ['context7'] }),
+    ).toEqual({ os: 'linux', mcpServers: ['figma', 'context7'] });
+    expect(withOverride({ os: 'linux' }, {})).toEqual({ os: 'linux' });
+    expect(withOverride(null, { os: 'linux' })).toEqual({ os: 'linux' });
     expect(withOverride(null, undefined)).toBeNull();
   });
 });
@@ -300,7 +300,7 @@ describe('D71 thread override set at dispatch', () => {
 
   test('the override is stored on the task with the dispatch and read by the route', async () => {
     const w = await setupWorld();
-    sessionRule(w.s, { requiredCapabilities: { executor: 'orb' } });
+    sessionRule(w.s, { requiredCapabilities: { mcpServers: ['context7'] } });
     const { res, todoId } = await start(w, {
       machineId: w.machineId,
       requiredCapabilities: { mcpServers: ['figma'] },
@@ -313,8 +313,7 @@ describe('D71 thread override set at dispatch', () => {
     });
     const profile = profileForStep(w.s.db, todoRow, 'build');
     expect(profile?.requiredCapabilities).toEqual({
-      mcpServers: ['figma'],
-      executor: 'orb',
+      mcpServers: ['context7', 'figma'],
     });
     expect(profile?.machineId).toBe(w.machineId);
   });
@@ -360,14 +359,14 @@ describe('D71 thread override set at dispatch', () => {
     const patched = await req(w.s.app, 'PATCH', `/api/todos/${todoId}`, {
       routeOverride: {
         machineId: w.machineId,
-        requiredCapabilities: { executor: 'orb', mcpServers: ['figma'] },
+        requiredCapabilities: { os: 'linux', mcpServers: ['figma'] },
       },
     });
     expect(patched.status).toBe(200);
     const body = (await patched.json()) as { routeOverride: unknown };
     expect(body.routeOverride).toEqual({
       machineId: w.machineId,
-      requiredCapabilities: { executor: 'orb', mcpServers: ['figma'] },
+      requiredCapabilities: { os: 'linux', mcpServers: ['figma'] },
     });
     const started = await req(w.s.app, 'POST', `/api/projects/${w.projectId}/builds`, {
       todoIds: [todoId],
@@ -376,7 +375,7 @@ describe('D71 thread override set at dispatch', () => {
     const todoRow = w.s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()!;
     expect(todoRow.routeOverride).toEqual({
       machineId: w.machineId,
-      requiredCapabilities: { executor: 'orb', mcpServers: ['figma'] },
+      requiredCapabilities: { os: 'linux', mcpServers: ['figma'] },
     });
   });
 

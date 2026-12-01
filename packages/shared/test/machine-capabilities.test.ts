@@ -218,20 +218,20 @@ describe('queue projection blocked bit (#1251 visible pending reason)', () => {
   });
 });
 
-describe('D71 executor kind (Orb sandbox vs plain host)', () => {
-  it('a machine report carries executor orb or host', () => {
+describe('executor kind (host)', () => {
+  it('a machine report carries executor host and drops legacy orb', () => {
     expect(
       machineCapabilitiesSchema.parse({ mcpServers: [], skills: [], executor: 'orb' }).executor,
-    ).toBe('orb');
+    ).toBeUndefined();
     expect(
       machineCapabilitiesSchema.parse({ mcpServers: [], skills: [], executor: 'host' }).executor,
     ).toBe('host');
   });
 
-  it('an unknown executor kind is rejected on the wire', () => {
+  it('an unknown executor kind is dropped on the wire', () => {
     expect(
-      machineCapabilitiesSchema.safeParse({ mcpServers: [], skills: [], executor: 'vm' }).success,
-    ).toBe(false);
+      machineCapabilitiesSchema.parse({ mcpServers: [], skills: [], executor: 'vm' }).executor,
+    ).toBeUndefined();
   });
 
   it('the server keeps the reported disk-floor state and drops a malformed one without losing the list', () => {
@@ -251,11 +251,11 @@ describe('D71 executor kind (Orb sandbox vs plain host)', () => {
     ).toEqual({ mcpServers: ['a'], skills: [] });
   });
 
-  it('the server keeps a reported executor and drops a malformed one without losing the list', () => {
-    expect(parseReportedCapabilities({ mcpServers: [], skills: [], executor: 'orb' })).toEqual({
+  it('the server keeps a reported host executor and drops a malformed or legacy one without losing the list', () => {
+    expect(parseReportedCapabilities({ mcpServers: [], skills: [], executor: 'host' })).toEqual({
       mcpServers: [],
       skills: [],
-      executor: 'orb',
+      executor: 'host',
     });
     expect(parseReportedCapabilities({ mcpServers: ['a'], skills: [], executor: 7 })).toEqual({
       mcpServers: ['a'],
@@ -303,13 +303,29 @@ describe('D71 executor kind (Orb sandbox vs plain host)', () => {
     expect(parseReportedCapabilities({ mcpServers: [], skills: [] })?.executor).toBeUndefined();
   });
 
-  it('an agent can require the Orb executor and nothing weaker', () => {
-    expect(requiredCapabilitiesSchema.parse({ executor: 'orb' })).toEqual({ executor: 'orb' });
-    expect(requiredCapabilitiesSchema.safeParse({ executor: 'host' }).success).toBe(false);
-  });
-
-  it('a missing Orb executor is labelled for the queue and fit views', () => {
-    expect(capabilityMissingLabels({ executor: 'orb' })).toEqual(['Container executor']);
+  it('legacy executor "orb" and secretGateway are dropped while "host" survives', () => {
+    expect(
+      parseReportedCapabilities({
+        mcpServers: [],
+        skills: [],
+        executor: 'orb',
+        secretGateway: true,
+      }),
+    ).toEqual({ mcpServers: [], skills: [] });
+    expect(
+      parseStoredCapabilities({
+        mcpServers: [],
+        skills: [],
+        executor: 'orb',
+        secretGateway: true,
+      }),
+    ).toEqual({ mcpServers: [], skills: [] });
+    expect(
+      parseReportedCapabilities({ mcpServers: [], skills: [], executor: 'host' })?.executor,
+    ).toBe('host');
+    expect(requiredCapabilitiesSchema.parse({ executor: 'orb', mcpServers: ['figma'] })).toEqual({
+      mcpServers: ['figma'],
+    });
   });
 });
 

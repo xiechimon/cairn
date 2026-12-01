@@ -19,7 +19,7 @@ import { openClaudeSubscription } from './claude-subscriptions.js';
 import { openDevinSubscription } from './devin-subscriptions.js';
 import { openProviderKey, type ProviderDeps } from './providers.js';
 import { coordinatorProfile, profileForStep } from './routing-rules.js';
-import { type HttpSecretRow, openSecretGrants, type SecretDeps } from './secrets.js';
+import { openSecretValues, type SecretDeps } from './secrets.js';
 import { readQuota } from './step-groups/quota.js';
 import { readSubscription } from './step-groups/subscription.js';
 
@@ -141,7 +141,6 @@ export interface StepCredentialBundle {
     modelId: string | null;
   } | null;
   secrets: Record<string, string>;
-  httpSecrets: HttpSecretRow[];
   git: null;
 }
 
@@ -182,15 +181,14 @@ export function resolveStepCredentials(
     }
   }
 
-  const grants =
+  const secrets =
     agentRow && stepTakesSecrets(stepRow.kind)
-      ? openSecretGrants(boxDeps, todoRow.teamId, agentRow.secrets, todoRow.projectId)
-      : { values: {}, http: [] };
+      ? openSecretValues(boxDeps, todoRow.teamId, agentRow.secrets, todoRow.projectId)
+      : {};
 
   return {
     provider,
-    secrets: grants.values,
-    httpSecrets: grants.http,
+    secrets,
     git: null,
     claudeSubscriptionToken: openClaudeSubscription(
       deps,
@@ -267,7 +265,6 @@ export function resolveChiefStepCredentials(
   return {
     provider,
     secrets: {},
-    httpSecrets: [],
     git: null,
     claudeSubscriptionToken: openClaudeSubscription(
       deps,

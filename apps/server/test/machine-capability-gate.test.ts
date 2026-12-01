@@ -489,43 +489,43 @@ describe('#1251 routing rule requiredCapabilities write/read surface', () => {
   });
 });
 
-describe('D71 a rule that requires the Orb never runs on a plain host', () => {
-  test('a host executor does not claim an Orb-required step', async () => {
+describe('os constraint prevents claiming on the wrong OS', () => {
+  test('a macOS host does not claim a Linux-required step', async () => {
     const w = await setupWorld();
     const m = await enrollMachineRest(w, {
-      name: 'orb-req-host',
-      capabilities: { mcpServers: [], skills: [], executor: 'host' },
+      name: 'os-req-mac',
+      capabilities: { mcpServers: [], skills: [], osPlatform: 'darwin', executor: 'host' },
     });
     const { stepId } = insertPendingStep(w, {
-      requiredCapabilities: { executor: 'orb' },
+      requiredCapabilities: { os: 'linux' },
       homeMachineId: m.machineId,
     });
     expect(await claimAs(w, m.machineId)).toBeNull();
     expect(stepRow(w, stepId).status).toBe('pending');
   });
 
-  test('a machine that never reported its executor is treated as not an Orb', async () => {
+  test('a machine with no reported osPlatform does not claim an OS-required step', async () => {
     const w = await setupWorld();
     const m = await enrollMachineRest(w, {
-      name: 'orb-req-legacy',
+      name: 'os-req-legacy',
       capabilities: { mcpServers: [], skills: [] },
     });
     const { stepId } = insertPendingStep(w, {
-      requiredCapabilities: { executor: 'orb' },
+      requiredCapabilities: { os: 'linux' },
       homeMachineId: m.machineId,
     });
     expect(await claimAs(w, m.machineId)).toBeNull();
     expect(stepRow(w, stepId).status).toBe('pending');
   });
 
-  test('an Orb executor claims the Orb-required step', async () => {
+  test('a Linux host claims the Linux-required step', async () => {
     const w = await setupWorld();
     const m = await enrollMachineRest(w, {
-      name: 'orb-req-orb',
-      capabilities: { mcpServers: [], skills: [], executor: 'orb' },
+      name: 'os-req-linux',
+      capabilities: { mcpServers: [], skills: [], osPlatform: 'linux', executor: 'host' },
     });
     const { stepId } = insertPendingStep(w, {
-      requiredCapabilities: { executor: 'orb' },
+      requiredCapabilities: { os: 'linux' },
       homeMachineId: m.machineId,
     });
     const claimed = await claimAs(w, m.machineId);

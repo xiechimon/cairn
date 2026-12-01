@@ -339,7 +339,7 @@ export const providersFleet: FixtureSet = {
         name: 'build-box-orb',
         online: true,
         enabledRuntimes: ['claude-code'],
-        capabilities: { mcpServers: [], skills: [], executor: 'orb', osPlatform: 'linux' },
+        capabilities: { mcpServers: [], skills: [], executor: 'host', osPlatform: 'linux' },
       },
       {
         id: 'fleet-old',

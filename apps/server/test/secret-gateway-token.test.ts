@@ -24,8 +24,7 @@ const policy = {
 const GATEWAY: MachineCapabilities = {
   mcpServers: [],
   skills: [],
-  executor: 'orb',
-  secretGateway: true,
+  executor: 'host',
 };
 
 let s: TestServer;
@@ -58,8 +57,8 @@ function setStatus(status: 'claimed' | 'done'): void {
     .run();
 }
 
-const token = (surface?: 'orb' | 'host'): Promise<MachineTokenResponse> =>
-  stepToken(machineDeps(), machineId, stepId, GENERATION, surface);
+const token = (): Promise<MachineTokenResponse> =>
+  stepToken(machineDeps(), machineId, stepId, GENERATION);
 
 beforeEach(async () => {
   s = bootServer();
@@ -91,63 +90,36 @@ beforeEach(async () => {
 
 afterEach(() => s.dispose());
 
-describe('secret gateway token rule', () => {
-  test('a claimed step on a gateway orb machine asking with orb receives the http grant', async () => {
-    const body = await token('orb');
+describe('step token never delivers http secrets', () => {
+  test('a claimed step never receives http secrets in plaintext or on the token wire', async () => {
+    const body = await token();
     expect(body.secrets).toEqual({ PLAIN: 'p' });
-    expect(body.httpSecrets).toEqual([
-      {
-        id: httpId,
-        name: 'API_TOKEN',
-        revision: 1,
-        ...policy,
-        value: 'gateway-only-value',
-      },
-    ]);
+    expect(body).not.toHaveProperty('httpSecrets');
     expect(body).not.toHaveProperty('withheldSecrets');
+    expect(JSON.stringify(body)).not.toContain('gateway-only-value');
   });
-
-  test.each([
-    ['no surface', undefined, GATEWAY, 'claimed'],
-    ['the host surface', 'host', GATEWAY, 'claimed'],
-    ['no gateway capability', 'orb', { ...GATEWAY, secretGateway: undefined }, 'claimed'],
-    ['a host executor', 'orb', { ...GATEWAY, executor: 'host' }, 'claimed'],
-    ['no reported capabilities', 'orb', null, 'claimed'],
-  ] as const)(
-    'withholds the http secret by name with %s',
-    async (_label, surface, caps, status) => {
-      setCapabilities(caps as MachineCapabilities | null);
-      setStatus(status);
-      const body = await token(surface);
-      expect(body.secrets).toEqual({ PLAIN: 'p' });
-      expect(body).not.toHaveProperty('httpSecrets');
-      expect(body.withheldSecrets).toEqual(['API_TOKEN']);
-      expect(JSON.stringify(body)).not.toContain('gateway-only-value');
-    },
-  );
 
   test('a step that is no longer claimed is refused outright', async () => {
     setStatus('done');
-    await expect(token('orb')).rejects.toMatchObject({ status: 409 });
+    await expect(token()).rejects.toMatchObject({ status: 409 });
   });
 
-  test('a step kind that takes no team secrets gets neither field', async () => {
+  test('a step kind that takes no team secrets receives empty secrets', async () => {
     s.db.update(stepTable).set({ kind: 'review' }).where(eq(stepTable.id, stepId)).run();
-    const body = await token('orb');
+    const body = await token();
     expect(body.secrets).toEqual({});
     expect(body).not.toHaveProperty('httpSecrets');
     expect(body).not.toHaveProperty('withheldSecrets');
   });
 
-  test('a reported secretGateway capability survives parsing only as literal true', () => {
+  test('a legacy secretGateway capability is dropped when parsing capabilities', () => {
     const base = { mcpServers: [], skills: [] };
-    expect(parseReportedCapabilities({ ...base, secretGateway: true })?.secretGateway).toBe(true);
-    expect(parseReportedCapabilities({ ...base, secretGateway: 'yes' })).not.toHaveProperty(
+    expect(parseReportedCapabilities({ ...base, secretGateway: true })).not.toHaveProperty(
       'secretGateway',
     );
   });
 
-  test('an http project row is the effective grant, with its own id and revision', () => {
+  test('an http project row is never opened as plaintext', () => {
     const projectRow = createSecret(keys(), {
       teamId: s.team.id,
       name: 'PLAIN',
@@ -164,10 +136,10 @@ describe('secret gateway token rule', () => {
     ]);
   });
 
-  test('the credential bundle keeps http rows sealed', () => {
+  test('the credential bundle keeps http rows out of plaintext secrets', () => {
     const bundle = resolveStepCredentials(keys(), stepId);
     expect(bundle.secrets).toEqual({ PLAIN: 'p' });
     expect(JSON.stringify(bundle)).not.toContain('gateway-only-value');
-    expect(bundle.httpSecrets.map((row) => row.name)).toEqual(['API_TOKEN']);
+    expect(bundle).not.toHaveProperty('httpSecrets');
   });
 });

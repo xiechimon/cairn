@@ -343,7 +343,6 @@ async function runClaimedStep(
     ...[
       creds.provider?.apiKey,
       ...Object.values(tokenRes.secrets ?? {}).flatMap(extractPairSecretValues),
-      ...(tokenRes.httpSecrets ?? []).map((grant) => grant.value),
     ].flatMap((value) =>
       redactionVariants(value, MIN_SECRET_REDACT_LENGTH).map((variant) => ({
         value: variant,

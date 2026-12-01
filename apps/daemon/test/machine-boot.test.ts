@@ -498,7 +498,7 @@ describe('online sequence canon (02 §5.4/r3 §1.5)', () => {
 
   test('D71 a probe that names an executor cannot override the provider the daemon actually runs', async () => {
     const { handle, api } = await boot({
-      capabilitiesProbe: () => ({ mcpServers: [], skills: [], executor: 'orb' }),
+      capabilitiesProbe: () => ({ mcpServers: [], skills: [], executor: 'orb' as never }),
     });
     await waitFor(() => api.presenceBodies.length > 0);
     expect(

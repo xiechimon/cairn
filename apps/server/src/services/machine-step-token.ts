@@ -1,10 +1,4 @@
-import type {
-  GitCredentials,
-  HttpSecretGrant,
-  MachineTokenResponse,
-  ProviderConfig,
-  SecretSurface,
-} from '@cairn/shared';
+import type { GitCredentials, MachineTokenResponse, ProviderConfig } from '@cairn/shared';
 import {
   GITHUB_ACCESS_TOKEN_USERNAME,
   GITHUB_REPOSITORY_RENAMED,
@@ -45,14 +39,13 @@ export async function stepToken(
   machineId: string,
   stepId: string,
   generation?: number,
-  surface: SecretSurface = 'host',
   refresh = false,
 ): Promise<MachineTokenResponse> {
   const owned = ownedStepRow(deps, machineId, stepId);
   fenceClaimSnapshot(deps, machineId, owned, generation);
   const response = isChiefConversation(owned.buildId)
     ? await chiefStepToken(deps, stepId, owned.buildId, true)
-    : await workerStepToken(deps, machineId, stepId, surface, owned, refresh);
+    : await workerStepToken(deps, stepId, owned, refresh);
   fenceLiveClaim(deps, machineId, stepId, generation);
   return response;
 }
@@ -92,9 +85,7 @@ function fenceLiveClaim(
 
 async function workerStepToken(
   deps: MachineDeps,
-  machineId: string,
   stepId: string,
-  surface: SecretSurface,
   owned: ReturnType<typeof ownedStepRow>,
   refresh: boolean,
 ): Promise<MachineTokenResponse> {
@@ -194,11 +185,6 @@ async function workerStepToken(
     commitIdentity: softwareCommitIdentity(deps),
     provider,
     secrets: bundle.secrets,
-    ...httpSecretFields(
-      deps,
-      bundle.httpSecrets,
-      gatewayMayReceive(deps, machineId, surface, owned.status === 'claimed'),
-    ),
     ...(owned.status === 'claimed' && bundle.claudeSubscriptionToken !== undefined
       ? { claudeSubscriptionToken: bundle.claudeSubscriptionToken }
       : {}),
@@ -229,50 +215,6 @@ async function connectorFields(
   const grant = (claimed.mcpGrant ?? []).filter((slug) => current.has(slug));
   const fields = await stepConnectorEndpoints(mcpConnectorDepsOf(deps), teamId, grant);
   return fields;
-}
-
-function gatewayMayReceive(
-  deps: MachineDeps,
-  machineId: string,
-  surface: SecretSurface,
-  claimed: boolean,
-): boolean {
-  if (surface !== 'orb' || !claimed) return false;
-  const capabilities = deps.db
-    .select({ capabilities: machine.capabilities })
-    .from(machine)
-    .where(eq(machine.id, machineId))
-    .get()?.capabilities;
-  return capabilities?.secretGateway === true && capabilities.executor === 'orb';
-}
-
-function httpSecretFields(
-  deps: MachineDeps,
-  rows: StepCredentialBundle['httpSecrets'],
-  deliver: boolean,
-): Pick<MachineTokenResponse, 'httpSecrets' | 'withheldSecrets'> {
-  if (rows.length === 0) return {};
-  const httpSecrets: HttpSecretGrant[] = [];
-  const withheldSecrets: string[] = [];
-  for (const row of rows) {
-    if (!deliver || row.valueCipher === null) {
-      withheldSecrets.push(row.name);
-      continue;
-    }
-    httpSecrets.push({
-      id: row.id,
-      name: row.name,
-      revision: row.revision,
-      origin: row.policy.origin,
-      header: row.policy.header,
-      template: row.policy.template,
-      value: deps.box.open(row.valueCipher),
-    });
-  }
-  return {
-    ...(httpSecrets.length > 0 ? { httpSecrets } : {}),
-    ...(withheldSecrets.length > 0 ? { withheldSecrets } : {}),
-  };
 }
 
 export function toProviderConfig(

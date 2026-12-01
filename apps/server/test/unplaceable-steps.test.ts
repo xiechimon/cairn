@@ -47,7 +47,7 @@ async function machineOf(
   name: string,
   opts: {
     online?: boolean;
-    executor?: 'orb' | 'host';
+    mcpServers?: string[];
     runtimes?: string[];
   } = {},
 ): Promise<string> {
@@ -59,7 +59,7 @@ async function machineOf(
       teamId: w.s.team.id,
       name,
       cliVersion: '0.1.0',
-      capabilities: { mcpServers: [], skills: [], executor: opts.executor ?? 'host' },
+      capabilities: { mcpServers: opts.mcpServers ?? [], skills: [], executor: 'host' },
     }),
   });
   expect(res.status).toBe(200);
@@ -77,7 +77,7 @@ async function machineOf(
 function routeOf(
   w: World,
   preferred: string | null,
-  requiredCapabilities: { executor?: 'orb'; mcpServers?: string[] } | null = null,
+  requiredCapabilities: { mcpServers?: string[] } | null = null,
 ): void {
   w.s.db.delete(routingRule).where(eq(routingRule.teamId, w.s.team.id)).run();
   w.s.db
@@ -172,9 +172,12 @@ function alerts(w: World) {
 describe('D71 a pending step that no online machine can run raises one inbox item', () => {
   test('no alert before the wait has passed', async () => {
     const w = await world();
-    const orb = await machineOf(w, 'omarchy-orb', { online: false, executor: 'orb' });
+    const figmaBox = await machineOf(w, 'omarchy-figma', {
+      online: false,
+      mcpServers: ['figma'],
+    });
     await machineOf(w, 'mac');
-    routeOf(w, orb, { executor: 'orb' });
+    routeOf(w, figmaBox, { mcpServers: ['figma'] });
     pendingStep(w, { ageMs: NO_MACHINE_ALERT_MS - 60_000 });
     sweepUnplaceableSteps(w.s.svc, Date.now());
     expect(alerts(w)).toHaveLength(0);

@@ -84,21 +84,6 @@ function mostAssigned(counts: Map<string, number>, candidates: AgentRow[]): Agen
     .at(0);
 }
 
-function requirementOf(sqlite: Database.Database, source: AgentRow): string | null {
-  const own = parseJson<Record<string, unknown> | null>(source.requiredCapabilities, null);
-  if (source.machineId === null) return own === null ? null : JSON.stringify(own);
-  const machine = sqlite
-    .prepare('SELECT name, capabilities FROM machine WHERE id = ?')
-    .get(source.machineId) as { name: string; capabilities: string | null } | undefined;
-  const capabilities = parseJson<{ executor?: string } | null>(machine?.capabilities ?? null, null);
-  const orb =
-    machine !== undefined &&
-    (capabilities?.executor === 'orb' ||
-      (capabilities?.executor === undefined && machine.name.endsWith('-orb')));
-  if (!orb) return own === null ? null : JSON.stringify(own);
-  return JSON.stringify({ ...(own ?? {}), executor: 'orb' });
-}
-
 function ruleExists(sqlite: Database.Database, teamId: string, use: string): boolean {
   return (
     sqlite.prepare('SELECT 1 FROM routing_rule WHERE teamId = ? AND use = ?').get(teamId, use) !==
@@ -121,7 +106,7 @@ function insertRule(sqlite: Database.Database, use: string, source: AgentRow, id
       source.modelId,
       source.thinkingLevel,
       source.machineId,
-      use === 'coordinator' ? requirementOf(sqlite, source) : null,
+      use === 'coordinator' ? source.requiredCapabilities : null,
       use === 'coordinator' ? source.mcpServers : null,
       source.id,
       now,

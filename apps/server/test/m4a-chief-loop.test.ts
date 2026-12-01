@@ -368,13 +368,13 @@ describe('M4a Chief machine protocol full loop (02 section 4.3/5.4 + r5 sections
     expect(body.secrets).toEqual({});
   });
 
-  test('a chief step token never carries http secrets, even for a gateway machine', async () => {
+  test('a chief step token never carries http secrets', async () => {
     const w = await setupChiefWorld();
     const claimed = await w.claim();
     w.s.db
       .update(machineTable)
       .set({
-        capabilities: { mcpServers: [], skills: [], executor: 'orb', secretGateway: true },
+        capabilities: { mcpServers: [], skills: [], executor: 'host' },
       })
       .where(eq(machineTable.id, machineIdByName(w.s, 'm4a-mbp')))
       .run();

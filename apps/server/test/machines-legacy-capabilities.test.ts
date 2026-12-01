@@ -362,4 +362,57 @@ describe('retired machines are excluded from user-facing lists and re-enroll ded
       s.db.select().from(routingRuleTable).where(eq(routingRuleTable.id, ruleId)).get()?.machineId,
     ).toBe(thirdBody.machineId);
   });
+
+  test('stored legacy executor "orb" and secretGateway are dropped on GET /api/teams/:id/machines while executor "host" stays', async () => {
+    const s = boot();
+    const now = Date.now();
+    s.db
+      .insert(machineTable)
+      .values([
+        {
+          id: 'legacy-orb',
+          teamId: s.team.id,
+          name: 'old-orb',
+          online: false,
+          lastSeenAt: now - 60_000,
+          kind: 'remote',
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            executor: 'orb',
+            secretGateway: true,
+          } as never,
+        },
+        {
+          id: 'modern-host',
+          teamId: s.team.id,
+          name: 'modern-host',
+          online: true,
+          lastSeenAt: now,
+          kind: 'remote',
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            executor: 'host',
+          },
+        },
+      ])
+      .run();
+
+    const res = await req(s.app, 'GET', `/api/teams/${s.team.id}/machines`);
+    expect(res.status).toBe(200);
+    const list = (await res.json()) as {
+      id: string;
+      capabilities?: Record<string, unknown> | null;
+    }[];
+    expect(list.find((m) => m.id === 'legacy-orb')?.capabilities).toEqual({
+      mcpServers: [],
+      skills: [],
+    });
+    expect(list.find((m) => m.id === 'modern-host')?.capabilities).toEqual({
+      mcpServers: [],
+      skills: [],
+      executor: 'host',
+    });
+  });
 });

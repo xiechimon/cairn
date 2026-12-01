@@ -43,7 +43,7 @@ export function machineStrain(hardware: MachineHardware | null | undefined): Mac
   return reasons;
 }
 
-export const machineExecutorSchema = z.enum(['orb', 'host']);
+export const machineExecutorSchema = z.literal('host');
 export type MachineExecutor = z.infer<typeof machineExecutorSchema>;
 
 const codexLoginSchema = z.object({
@@ -265,7 +265,10 @@ export const machineCapabilitiesSchema = z.object({
   mcpServers: z.array(z.string()),
   skills: z.array(z.string()),
   hardware: machineHardwareSchema.optional(),
-  executor: machineExecutorSchema.optional(),
+  executor: z.preprocess(
+    (value) => (value === 'host' ? 'host' : undefined),
+    machineExecutorSchema.optional(),
+  ),
   computer: z.literal(true).optional(),
   ownComputer: z.literal(true).optional(),
   ownComputerShell: z.literal(true).optional(),
@@ -275,7 +278,6 @@ export const machineCapabilitiesSchema = z.object({
     (value) => (value === 'host' ? 'host' : undefined),
     z.literal('host').optional(),
   ),
-  secretGateway: z.literal(true).optional(),
   mcpConnectors: z.literal(true).optional(),
   claimGeneration: z.literal(true).optional(),
   workspaceFileRead: z.literal(true).optional(),
@@ -368,7 +370,6 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(rec.screenHandoff === true ? { screenHandoff: true as const } : {}),
     ...(rec.agentBrowser === true ? { agentBrowser: true as const } : {}),
     ...(rec.computerKind === 'host' ? { computerKind: 'host' as const } : {}),
-    ...(rec.secretGateway === true ? { secretGateway: true as const } : {}),
     ...(rec.mcpConnectors === true ? { mcpConnectors: true as const } : {}),
     ...(rec.claimGeneration === true ? { claimGeneration: true as const } : {}),
     ...(rec.workspaceFileRead === true ? { workspaceFileRead: true as const } : {}),
@@ -470,7 +471,6 @@ export function mergeReportedCapabilities(
 export const requiredCapabilitiesSchema = z.object({
   mcpServers: z.array(z.string()).optional(),
   models: z.array(z.string()).optional(),
-  executor: z.literal('orb').optional(),
   os: runnerOsSchema.optional(),
 });
 export type RequiredCapabilities = z.infer<typeof requiredCapabilitiesSchema>;
@@ -478,14 +478,12 @@ export type RequiredCapabilities = z.infer<typeof requiredCapabilitiesSchema>;
 export function capabilityMissingLabels(missing: {
   mcpServers?: string[];
   models?: string[];
-  executor?: 'orb';
   os?: RunnerOs;
 }): string[] {
   return [
     ...(missing.os !== undefined ? [RUNNER_OS_LABELS[missing.os]] : []),
     ...(missing.mcpServers ?? []).map((slug) => `MCP server "${slug}"`),
     ...(missing.models ?? []).map((id) => `model "${id}"`),
-    ...(missing.executor === 'orb' ? ['Container executor'] : []),
   ];
 }
 
