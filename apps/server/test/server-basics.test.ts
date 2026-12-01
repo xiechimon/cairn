@@ -1,0 +1,191 @@
+import { capabilitiesResponseSchema } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { chiefMessage, machine, user } from '../src/db/schema.js';
+import { runGit } from '../src/lib/git.js';
+import { githubBranches } from '../src/lib/github-branches.js';
+import {
+  type AppToken,
+  githubAppTokenExpiry,
+  isAppToken,
+  registerAppToken,
+} from '../src/lib/github-token.js';
+import { newRecordId } from '../src/lib/ids.js';
+import { isOwner } from '../src/services/instance-owner.js';
+import { searchMemoryEntries } from '../src/services/memory.js';
+import { H, registerChiefHarness } from './chief-harness.js';
+import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
+import { seedOwnerMessage } from './owner-message.js';
+
+const BIG_STDIN = new Uint8Array(1024 * 1024).fill(0x61);
+
+describe('IDs, capabilities, machines, memory search, and owner checks', () => {
+  let server: TestServer | undefined;
+  afterEach(() => {
+    server?.dispose();
+    server = undefined;
+  });
+
+  test('record ids never start with a dash so they stay usable as CLI option values', () => {
+    for (let i = 0; i < 5000; i++) {
+      expect(newRecordId()).toMatch(/^[A-Za-z0-9][A-Za-z0-9_-]{20}$/);
+    }
+    expect(newRecordId(1)).toMatch(/^[A-Za-z0-9]$/);
+    expect(newRecordId(0)).toBe('');
+  });
+
+  test('sending to a Coordinator with no agent is a 409 carrying the coordinator-not-ready reason', async () => {
+    const s = bootServer();
+    const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/chief/threads`, {
+      content: 'hello',
+    });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string; reason?: string };
+    expect(body.reason).toBe('coordinator-not-ready');
+  });
+
+  test('shared machine factory seeds a capability report', () => {
+    const s = bootServer();
+    const id = insertMachine(s);
+    const row = s.db.select().from(machine).where(eq(machine.id, id)).get();
+    expect(row?.capabilities).toMatchObject({
+      mcpServers: [],
+      skills: [],
+    });
+  });
+
+  test('searchMemoryEntries needs every term, case and width folded', () => {
+    const entries = [
+      { title: 'Deploy', content: 'Use the Queue' },
+      { title: 'Other', content: 'queue only' },
+    ];
+    expect(searchMemoryEntries(entries, 'deploy QUEUE')).toEqual([entries[0]]);
+    expect(searchMemoryEntries(entries, '   ')).toHaveLength(2);
+    expect(searchMemoryEntries(entries, 'absent')).toEqual([]);
+  });
+
+  test('instance ownership remains the first inserted user, not lexical order', () => {
+    server = bootServer();
+    server.db.insert(user).values({ id: 'a-member', displayName: 'Member' }).run();
+    expect(isOwner(server.db, server.user.id)).toBe(true);
+    expect(isOwner(server.db, 'a-member')).toBe(false);
+    expect(isOwner(server.db, 'missing')).toBe(false);
+    server.db.delete(user).run();
+    expect(isOwner(server.db, server.user.id)).toBe(false);
+  });
+
+  test('GET /api/capabilities returns 200 envelope and reflects githubOAuth config', async () => {
+    const s = bootServer();
+    const res = await req(s.app, 'GET', '/api/capabilities');
+    expect(res.status).toBe(200);
+    const body: unknown = await res.json();
+    expect(capabilitiesResponseSchema.safeParse(body).success).toBe(true);
+    expect(body).toEqual({
+      thinkingLevels: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+      githubOAuth: false,
+      githubDeviceInstallUrl: 'https://github.com/apps/cairnwright/installations/new',
+      nativeFolderPicker: expect.any(Boolean),
+    });
+
+    const withOauth = bootServer({ oauthClient: { clientId: 'id', clientSecret: 'secret' } });
+    const oauthRes = await req(withOauth.app, 'GET', '/api/capabilities');
+    expect(await oauthRes.json()).toMatchObject({ githubOAuth: true });
+  });
+});
+
+describe('seedOwnerMessage timestamps', () => {
+  registerChiefHarness();
+
+  afterEach(() => vi.useRealTimers());
+
+  function seededAt(content: string): number | undefined {
+    const id = seedOwnerMessage(H.s.db, H.threadId, content);
+    return H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, id)).get()?.createdAt;
+  }
+
+  test('seeds inside one millisecond stay ordered and later seeds return to the clock', () => {
+    const start = Date.now() + 60_000;
+    vi.useFakeTimers({ toFake: ['Date'], now: start });
+    expect([seededAt('first'), seededAt('second'), seededAt('third')]).toEqual([
+      start,
+      start + 1,
+      start + 2,
+    ]);
+    vi.setSystemTime(start + 10);
+    expect(seededAt('after the clock moved')).toBe(start + 10);
+  });
+});
+
+describe('git stdin fallback and GitHub token/branch helpers', () => {
+  const leaked: Error[] = [];
+  const onUncaught = (e: Error) => {
+    if ((e as NodeJS.ErrnoException).code === 'EPIPE') leaked.push(e);
+  };
+
+  afterEach(() => {
+    process.removeListener('uncaughtException', onUncaught);
+  });
+
+  test('subprocess exits without reading stdin -> in-flight write EPIPE does not leak', async () => {
+    process.on('uncaughtException', onUncaught);
+    try {
+      const r = await runGit(['--version'], { stdin: BIG_STDIN });
+      expect(r.code).toBe(0);
+      expect(r.stdout.toString('utf8')).toContain('git version');
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(leaked).toEqual([]);
+    } finally {
+      process.removeListener('uncaughtException', onUncaught);
+    }
+  });
+
+  test('App token registrations retain recent entries and sweep expired entries without new registrations', () => {
+    vi.useFakeTimers();
+    try {
+      const token = (index: number) => `fixture-app-token-${index}` as AppToken;
+      const expiry = Date.now() + 61_000;
+      for (let index = 0; index < 256; index++) {
+        registerAppToken(token(index), expiry, (inner) => inner);
+      }
+      expect(isAppToken(token(0))).toBe(true);
+      registerAppToken(token(256), expiry, (inner) => inner);
+      expect(isAppToken(token(0))).toBe(true);
+      expect(isAppToken(token(1))).toBe(false);
+      expect(githubAppTokenExpiry(token(256))).toBe(expiry);
+      expect(vi.getTimerCount()).toBe(1);
+      vi.advanceTimersByTime(120_000);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(githubAppTokenExpiry(token(256))).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('branch listing reads every page up to the last one', async () => {
+    let pages = 0;
+    const result = await githubBranches(
+      async (url) => {
+        const listing = String(url).includes('/branches?');
+        if (listing) pages += 1;
+        const body =
+          listing && pages <= 11
+            ? Array.from({ length: 100 }, (_, index) => ({ name: `branch-${pages}-${index}` }))
+            : listing
+              ? []
+              : { default_branch: 'main' };
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => body,
+          text: async () => JSON.stringify(body),
+        };
+      },
+      null,
+      { owner: 'o', repo: 'r' },
+    );
+    expect(pages).toBe(12);
+    expect(result.branches).toHaveLength(1100);
+    expect(result.branches.at(-1)).toEqual({ name: 'branch-11-99', isDefault: false });
+  });
+});
