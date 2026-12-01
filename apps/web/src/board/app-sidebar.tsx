@@ -20,8 +20,9 @@ import { useTypeToCompose } from '../overlay/hotkeys.js';
 import { SearchPanel, useSearchState } from '../overlay/search-panel.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { toastArchived } from './archive-toast.js';
-import { useAttentionTitle } from './attention-title.js';
+import { routeTitleLabel, useAttentionTitle } from './attention-title.js';
 import { setDrawerOpen, useDrawerOpen } from './narrow-drawer.js';
+import { setSidebarRailed } from './sidebar-state.js';
 import {
   BoardSidebar,
   type SidebarProject,
@@ -167,7 +168,25 @@ export function AppSidebar({
   const tasks = useTasksView(fixture);
   const waiting = useMemo(() => waitingProjectIds(tasks), [tasks]);
   const statuses = useMemo(() => projectStatuses(tasks), [tasks]);
-  useAttentionTitle(needsYouBadge(tasks.entries, tasks.questions));
+  useEffect(() => {
+    setSidebarRailed(!narrow && railed);
+    return () => setSidebarRailed(false);
+  }, [narrow, railed]);
+  const paramsProjectId = new URLSearchParams(location.search).get('project');
+  const projectSettingsMatch = /^\/app\/project\/([^/]+)\/settings$/.exec(location.pathname);
+  const titledProjectId =
+    paramsProjectId ??
+    (projectSettingsMatch?.[1] !== undefined && projectSettingsMatch[1] !== 'new'
+      ? projectSettingsMatch[1]
+      : null);
+  const titledProjectName =
+    titledProjectId === null
+      ? null
+      : (projects?.find((project) => project.id === titledProjectId)?.name ?? null);
+  useAttentionTitle(
+    needsYouBadge(tasks.entries, tasks.questions),
+    routeTitleLabel(location.pathname, location.search, titledProjectName, t),
+  );
   const { search: locationSearch } = location;
   useTypeToCompose();
   const editFixture = (id: string, patch: Partial<SidebarProject>) =>

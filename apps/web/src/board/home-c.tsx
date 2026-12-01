@@ -9,7 +9,7 @@ import {
   useMentionGroups,
 } from '../chief/chief-conversation.js';
 import { QuestionScopeContext } from '../chief/chief-question.js';
-import { ChiefStatusMark } from '../chief/chief-status-mark.js';
+import { ChiefStatusMark, CoordinatorGlyph } from '../chief/chief-status-mark.js';
 import { todoGlanceOf } from '../chief/chief-task-refs.js';
 import { offlineCardCovers } from '../chief/coordinator-outage.js';
 import { chiefDraftKeys } from '../chief/draft-keys.js';
@@ -49,6 +49,8 @@ import { composeRequest } from './open-composer.js';
 import { PhoneTabs } from './phone-tabs.js';
 import { splitProjectsByArchive } from './project-archive.js';
 import { SetupPrompt, useSetupStep } from './setup-prompt.js';
+import { channelIdentityLabel, useSidebarRailed } from './sidebar-state.js';
+import { resolveTargetProjectId } from './tasks-add-model.js';
 import { TasksPanel } from './tasks-panel.js';
 import {
   needsYouBadge,
@@ -422,6 +424,13 @@ export function HomeC({
     navigate({ pathname: '/app', search: `?${next.toString()}` });
   };
   const heading = <h1 className="sr-only">{projectName ?? t('Coordinator')}</h1>;
+  const sidebarRailed = useSidebarRailed();
+  const desktopChannelIdentity = channelIdentityLabel({
+    narrow: false,
+    sidebarRailed,
+    projectName,
+    coordinatorLabel: t('Coordinator'),
+  });
   const paneButtons = narrow ? (
     heading
   ) : (
@@ -430,6 +439,15 @@ export function HomeC({
       className="relative z-10 flex h-12 flex-none items-center justify-end gap-1 pr-3.5 pl-5 in-data-[chat-top=under-header]:pointer-events-none in-data-[chat-top=under-header]:-mb-12 in-data-[chat-top=under-header]:*:pointer-events-auto"
     >
       {heading}
+      {desktopChannelIdentity !== null && (
+        <span
+          data-testid="channel-identity"
+          className="pointer-events-none! mr-auto flex min-w-0 select-none items-center gap-1.5 pl-8 text-ui font-medium text-content-secondary"
+        >
+          {projectName === null && <CoordinatorGlyph className="size-4 flex-none text-content-tertiary" />}
+          <span className="truncate">{desktopChannelIdentity}</span>
+        </span>
+      )}
       <IconTooltip
         label={badge > 0 ? t('任务，{n} 件等你', { n: badge }) : t('任务')}
         side="bottom"
@@ -493,6 +511,12 @@ export function HomeC({
           />
         ) : null
       }
+      channelLabel={channelIdentityLabel({
+        narrow: true,
+        sidebarRailed,
+        projectName,
+        coordinatorLabel: t('Coordinator'),
+      })}
       pane={pane}
       badge={badge}
       onTasks={() => togglePane('tasks')}
@@ -520,17 +544,20 @@ export function HomeC({
       onOpenThread={(id) => (docked && id === threadId ? closeThread() : openThread(id))}
       onOpenQuestion={openQuestion}
       addBlocked={archived === null ? null : t(ARCHIVED_PROJECT_WRITE_REASON)}
-      onAddTask={async (text, machineId) => {
-        if (live && saveProjectId !== null) {
-          await createTodo.mutateAsync({ projectId: saveProjectId, spec: text, machineId });
+      onAddTask={async (text, machineId, targetProjectId) => {
+        const chosenProjectId = resolveTargetProjectId(targetProjectId, saveProjectId);
+        if (live && chosenProjectId !== null) {
+          await createTodo.mutateAsync({ projectId: chosenProjectId, spec: text, machineId });
           return 'saved';
         }
         if (surface.onSend == null) setPrefill({ text, key: Date.now() });
-        else await surface.onSend(text, projectId);
+        else await surface.onSend(text, targetProjectId ?? projectId);
         if (narrow) showPane(null);
         return 'sent';
       }}
-      machines={live && saveProjectId !== null ? computers : []}
+      machines={live && (saveProjectId !== null || activeProjects.length > 1) ? computers : []}
+      projects={live ? activeProjects.map((project) => ({ id: project.id, name: project.name })) : []}
+      defaultProjectId={saveProjectId}
       query={tasksQuery}
     />
   ) : (
@@ -739,12 +766,14 @@ export function HomeC({
 
 function NarrowChrome({
   mark,
+  channelLabel,
   pane,
   badge,
   onTasks,
   computers,
 }: {
   mark: ReactNode;
+  channelLabel?: string | null;
   pane: WorkPane | null;
   badge: number;
   onTasks: () => void;
@@ -753,7 +782,13 @@ function NarrowChrome({
   const keyboardOpen = useNarrowChrome();
   return (
     <>
-      <NarrowTopControls mark={mark} tasksOpen={pane === 'tasks'} badge={badge} onTasks={onTasks} />
+      <NarrowTopControls
+        mark={mark}
+        channelLabel={channelLabel}
+        tasksOpen={pane === 'tasks'}
+        badge={badge}
+        onTasks={onTasks}
+      />
       {!keyboardOpen && <PhoneTabs pane={pane} badge={badge} computers={computers} />}
     </>
   );

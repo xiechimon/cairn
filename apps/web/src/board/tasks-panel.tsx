@@ -26,6 +26,7 @@ import { compactAge, relativeTime, shortDate } from './rel-time.js';
 import { StopAndDoneConfirm } from './stop-and-done-confirm.js';
 import { TaskRowMenu } from './task-row-menu.js';
 import { TasksAddInput } from './tasks-add-input.js';
+import type { TaskAddProjectChoice } from './tasks-add-model.js';
 import { TasksEmpty } from './tasks-empty.js';
 import { TasksScheduleList } from './tasks-schedule-list.js';
 import {
@@ -338,8 +339,14 @@ interface TasksPanelProps {
   openThreadId?: string | null;
   onOpenThread: (id: string) => void;
   onOpenQuestion: (question: QuestionTarget) => void;
-  onAddTask: (text: string, machineId: string | null) => Promise<TaskAddOutcome>;
+  onAddTask: (
+    text: string,
+    machineId: string | null,
+    targetProjectId: string | null,
+  ) => Promise<TaskAddOutcome>;
   machines: readonly MachineRow[];
+  projects?: readonly TaskAddProjectChoice[];
+  defaultProjectId?: string | null;
   addBlocked?: string | null;
   query?: QueryLike;
 }
@@ -355,6 +362,8 @@ export function TasksPanel({
   onOpenQuestion,
   onAddTask,
   machines,
+  projects: projectChoices,
+  defaultProjectId = null,
   addBlocked = null,
   query,
 }: TasksPanelProps) {
@@ -603,10 +612,12 @@ export function TasksPanel({
       {adding && addBlocked === null && (
         <TasksAddInput
           machines={machines}
+          projects={projectChoices}
+          defaultProjectId={defaultProjectId}
           onClose={() => setAdding(false)}
-          onSubmit={async (text, machineId) => {
+          onSubmit={async (text, machineId, targetProjectId) => {
             const choicesAtSubmit = tabChoices.current;
-            if ((await onAddTask(text, machineId)) !== 'saved') setAdding(false);
+            if ((await onAddTask(text, machineId, targetProjectId)) !== 'saved') setAdding(false);
             else if (tabChoices.current === choicesAtSubmit) {
               setChosenTab('next');
               if (linkedToScheduled)

@@ -61,11 +61,13 @@ export function NarrowTopControls({
   tasksOpen,
   badge,
   onTasks,
+  channelLabel = null,
 }: {
   mark: ReactNode;
   tasksOpen: boolean;
   badge: number;
   onTasks: () => void;
+  channelLabel?: string | null;
 }) {
   const { t } = useI18n();
   const drawerOpen = useDrawerOpen();
@@ -92,6 +94,14 @@ export function NarrowTopControls({
         >
           <TextAlignStart aria-hidden className={NARROW_ICON_CLS} strokeWidth={1.75} />
         </IconTooltip>
+        {channelLabel !== null && channelLabel !== '' && (
+          <span
+            data-testid="channel-identity"
+            className="pointer-events-none absolute top-4.5 left-18 max-w-28 truncate rounded-full bg-popover/90 px-2.5 py-0.5 text-caption font-medium text-content-secondary shadow-(--e1)"
+          >
+            {channelLabel}
+          </span>
+        )}
         <div className="absolute inset-x-0 top-1">{mark}</div>
         <IconTooltip
           label={tasksLabel}

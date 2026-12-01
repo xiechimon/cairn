@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { ArrowUp, ListChecks, Monitor } from 'lucide-react';
+import { ArrowUp, Folder, ListChecks, Monitor } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { MachineIcon, machineDisplayName, machineSecondary } from '../components/machine-label.js';
@@ -15,6 +15,7 @@ import {
 import { toastError } from '../components/ui/toaster.js';
 import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { type TaskAddProjectChoice, tasksAddProjectPickerVisible } from './tasks-add-model.js';
 
 type MachineChoice = MachineRow & { id: string };
 
@@ -38,23 +39,35 @@ function MachineStateDot({ online }: { online: boolean }) {
 
 export function TasksAddInput({
   machines,
+  projects,
+  defaultProjectId,
   onSubmit,
   onClose,
 }: {
   machines: readonly MachineRow[];
-  onSubmit: (text: string, machineId: string | null) => Promise<void>;
+  projects?: readonly TaskAddProjectChoice[];
+  defaultProjectId?: string | null;
+  onSubmit: (
+    text: string,
+    machineId: string | null,
+    targetProjectId: string | null,
+  ) => Promise<void>;
   onClose: () => void;
 }) {
   const { t } = useI18n();
   const [text, setText] = useState('');
   const [machineId, setMachineId] = useState<string | null>(null);
+  const [projectId, setProjectId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const ref = useRef<HTMLInputElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const choices = useMemo(() => machineChoices(machines), [machines]);
   const pickerShown = choices.length > 1;
+  const projectPickerShown = tasksAddProjectPickerVisible(projects, defaultProjectId);
   const picked =
     machineId === null ? null : (choices.find((machine) => machine.id === machineId) ?? null);
+  const pickedProject =
+    projectId === null ? null : (projects?.find((project) => project.id === projectId) ?? null);
   useEffect(() => {
     ref.current?.focus();
   }, []);
@@ -62,16 +75,21 @@ export function TasksAddInput({
     if (machineId !== null && !choices.some((machine) => machine.id === machineId))
       setMachineId(null);
   }, [choices, machineId]);
+  useEffect(() => {
+    if (projectId !== null && !projects?.some((project) => project.id === projectId))
+      setProjectId(null);
+  }, [projects, projectId]);
   const trimmed = text.trim();
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (trimmed === '' || sending) return;
     setSending(true);
-    onSubmit(trimmed, pickerShown ? machineId : null)
+    onSubmit(trimmed, pickerShown ? machineId : null, projectPickerShown ? projectId : null)
       .then(
         () => {
           setText('');
           setMachineId(null);
+          setProjectId(null);
         },
         (error: unknown) => toastError(t('任务没有添加上，请重试。'), error),
       )
@@ -92,7 +110,7 @@ export function TasksAddInput({
     <form ref={formRef} onSubmit={submit} className="flex flex-none px-2">
       <div
         data-testid="tasks-add-field"
-        className="flex h-10.5 min-w-0 flex-1 items-center gap-4 rounded-(--radius-tile) border border-transparent bg-(--hover-1) pr-1.5 pl-2.5 focus-within:[outline:var(--focus-width)_solid_var(--focus-ring)] pointer-coarse:h-11 pointer-coarse:gap-2 pointer-coarse:pr-0"
+        className="flex h-10.5 min-w-0 flex-1 items-center gap-2 rounded-(--radius-tile) border border-transparent bg-(--hover-1) pr-1.5 pl-2.5 focus-within:[outline:var(--focus-width)_solid_var(--focus-ring)] pointer-coarse:h-11 pointer-coarse:gap-2 pointer-coarse:pr-0"
       >
         <span className="flex size-7 flex-none items-center justify-center">
           <span
@@ -113,6 +131,50 @@ export function TasksAddInput({
           onKeyDown={onKeyDown}
           className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 outline-hidden text-ui text-foreground placeholder:text-content-tertiary focus-visible:ring-0 md:text-ui dark:bg-transparent"
         />
+        {projectPickerShown && (
+          <Select value={projectId} disabled={sending} onValueChange={(next) => setProjectId(next)}>
+            <SelectTrigger
+              aria-label={t('项目')}
+              data-testid="tasks-add-project"
+              size="sm"
+              className="h-7 max-w-24 flex-none gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 text-meta text-content-secondary shadow-none hover:bg-(--hover-1) pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:bg-transparent dark:hover:bg-(--hover-1)"
+            >
+              <SelectValue>
+                <span className="flex min-w-0 items-center gap-1">
+                  <Folder aria-hidden className="size-3.5 flex-none" strokeWidth={1.75} />
+                  <span className="max-w-14 truncate">
+                    {pickedProject === null ? t('自动') : pickedProject.name}
+                  </span>
+                </span>
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent
+              align="end"
+              alignItemWithTrigger={false}
+              className="w-max min-w-44 max-w-72"
+            >
+              <SelectItem value={null} className="pointer-coarse:min-h-11">
+                <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <Folder aria-hidden className="size-4 flex-none" strokeWidth={1.75} />
+                  <span className="min-w-0 flex-1 truncate">{t('自动')}</span>
+                  <span className="ms-auto flex-none text-content-tertiary">{t('默认')}</span>
+                </span>
+              </SelectItem>
+              {(projects ?? []).map((project) => (
+                <SelectItem
+                  key={project.id}
+                  value={project.id}
+                  className="pointer-coarse:min-h-11"
+                >
+                  <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <Folder aria-hidden className="size-4 flex-none" strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         {pickerShown && (
           <Select value={machineId} disabled={sending} onValueChange={(next) => setMachineId(next)}>
             <SelectTrigger
