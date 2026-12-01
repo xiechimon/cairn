@@ -294,15 +294,6 @@ checkPatternGuard({
 });
 
 checkPatternGuard({
-  code: 'G10',
-  files: allTsFiles,
-  pattern: /\.writeText\(/,
-  skip: (relPath) => relPath === 'lib/clipboard.ts',
-  allowlist: new Map(),
-  message: 'direct .writeText( — route clipboard writes through lib/clipboard.ts or CopyIconButton',
-});
-
-checkPatternGuard({
   code: 'G11',
   files: allTsFiles,
   pattern: /from\s+['"][^'"]*\/components\/ui\/card(?:\.js)?['"]/,

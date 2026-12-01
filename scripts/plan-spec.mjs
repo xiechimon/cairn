@@ -3,6 +3,7 @@ const EXEMPT =
   /^(?:fix|test|docs|chore|ci|ops|refactor|style|perf|security)(?:\(|:|\s|$)|^Revert\s/;
 const STATE_PROTO =
   /^(?:apps\/server\/(?:drizzle\/|src\/db\/schema\.ts$)|packages\/shared\/src\/protocol\/)/;
+const LOW_RISK_PATH = /(?:^|\/)(?:i18n|styles)\/|\.(?:css|scss)$/;
 const PLAN_PATH = /^docs\/design\/[a-z0-9][a-z0-9._-]*\.md$/i;
 const RESERVED = /^docs\/design\/(?:README|tested-sha-landing|preflight-ci-verification)\.md$/i;
 const PLACEHOLDER =
@@ -34,14 +35,23 @@ export const isValidPlanPath = (p) =>
 export const extractPlanTrailer = (msg) => /^Plan:\s*(\S+)\s*$/im.exec(msg)?.[1] ?? null;
 
 export function isTier1Commit(subject, productRuntimePaths) {
-  if (FEAT.test(subject.trim()) && productRuntimePaths.length > 0)
+  if (productRuntimePaths.length === 0)
+    return { required: false, reason: 'no product runtime change' };
+  if (productRuntimePaths.every((p) => LOW_RISK_PATH.test(p)))
+    return { required: false, reason: 'tier-0 copy or style change' };
+  if (FEAT.test(subject.trim()))
     return { required: true, reason: 'feat commit touches product runtime files' };
   if (!EXEMPT.test(subject.trim()) && productRuntimePaths.some((p) => STATE_PROTO.test(p)))
     return { required: true, reason: 'persisted-state or protocol change' };
-  return {
-    required: false,
-    reason: productRuntimePaths.length ? 'tier-0 change' : 'no product runtime change',
-  };
+  return { required: false, reason: 'tier-0 change' };
+}
+
+export function classifyTier1Files(subject, files, isRuntimePath) {
+  const runtime = files.filter((file) => isRuntimePath(file.path));
+  if (runtime.length > 0 && runtime.every((file) => file.status === 'D'))
+    return { required: false, reason: 'tier-0 pure deletion' };
+  const active = runtime.filter((file) => file.status !== 'D').map((file) => file.path);
+  return isTier1Commit(subject, active);
 }
 
 export function extractProvingTestPaths(cell) {

@@ -6,9 +6,9 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mergeBase } from './diff-base.mjs';
 import {
+  classifyTier1Files,
   extractPlanTrailer,
   extractProvingTestPaths,
-  isTier1Commit,
   isValidPlanPath,
   parseSliceStatus,
   validatePlanContent,
@@ -34,10 +34,11 @@ const git = (cwd, args) =>
   }).trim();
 
 export function classifyCommit(subject, files) {
-  const product = files
-    .map((f) => f.path)
-    .filter((p) => isProductRuntimeFile(p) && !isTestHarnessFile(p));
-  return isTier1Commit(subject, product);
+  return classifyTier1Files(
+    subject,
+    files,
+    (path) => isProductRuntimeFile(path) && !isTestHarnessFile(path),
+  );
 }
 
 export function evaluatePlanCommit(

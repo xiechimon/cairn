@@ -246,12 +246,32 @@ test('hollow satisfiers, invalid paths, classifier tiers, and missing merge-base
   const proto = 'packages/shared/src/protocol';
   for (const [s, p, ok] of [
     ['fix(proto): x', `${proto}/rest.ts`, false],
+    ['fix(web): single file fix', 'apps/web/src/a.tsx', false],
     ['docs(feat): x', 'docs/a.md', false],
     ['feat(web): x', 'apps/web/src/a.tsx', true],
+    ['feat(copy): update copy', 'apps/web/src/i18n/en.ts', false],
+    ['feat(i18n): update shared copy', 'packages/shared/src/i18n/zh.ts', false],
+    ['feat(style): adjust tokens', 'apps/web/src/styles/app.css', false],
     ['shared(retry): x', `${proto}/machine-wire.ts`, true],
     ['server(mem): x', 'apps/server/src/db/schema.ts', true],
   ])
     assert.equal(classifyCommit(s, [{ path: p }]).required, ok, s);
+  assert.equal(
+    classifyCommit('feat(providers): remove doubao', [
+      { status: 'D', path: 'apps/server/src/services/doubao.ts' },
+      { status: 'D', path: `${proto}/doubao.ts` },
+    ]).required,
+    false,
+    'pure deletion',
+  );
+  assert.equal(
+    classifyCommit('feat(providers): drop old and modify new', [
+      { status: 'D', path: 'apps/server/src/services/doubao.ts' },
+      { status: 'M', path: 'apps/server/src/app.ts' },
+    ]).required,
+    true,
+    'mixed delete and modify',
+  );
   const dir = makeTestTempDir('plan-gate-nobase-');
   t.after(() => releaseTestTempDir(dir));
   execFileSync('git', ['init', '-q'], { cwd: dir });
@@ -599,4 +619,34 @@ A new user exercises slice 1 first and slice 2 next without broken defaults.
       .join('; '),
     /Boundaries/,
   );
+});
+
+test('low-risk copy, style, pure deletion, and single-file fix skip plan-gate without a Plan trailer', (t) => {
+  const { dir, git, write } = initTempRepo(t);
+  write('apps/server/src/services/doubao.ts', 'export const d = 1;\n');
+  write('packages/shared/src/protocol/doubao.ts', 'export type D = number;\n');
+  write('apps/web/src/i18n/en.ts', 'export const en = {};\n');
+  write('apps/web/src/styles/app.css', '.a { color: red; }\n');
+  write('apps/web/src/chat.tsx', 'export const C = () => null;\n');
+  git(['add', '.']);
+  git(['commit', '-m', 'chore: seed files']);
+
+  write('apps/web/src/i18n/en.ts', 'export const en = { hi: "hi" };\n');
+  git(['add', 'apps/web/src/i18n/en.ts']);
+  git(['commit', '-m', 'feat(copy): add greeting copy']);
+  assert.equal(evaluatePlanCommit(dir, git(['rev-parse', 'HEAD'])).ok, true);
+
+  write('apps/web/src/styles/app.css', '.a { color: blue; }\n');
+  git(['add', 'apps/web/src/styles/app.css']);
+  git(['commit', '-m', 'feat(style): adjust surface rule']);
+  assert.equal(evaluatePlanCommit(dir, git(['rev-parse', 'HEAD'])).ok, true);
+
+  git(['rm', 'apps/server/src/services/doubao.ts', 'packages/shared/src/protocol/doubao.ts']);
+  git(['commit', '-m', 'feat(providers): remove doubao runtime']);
+  assert.equal(evaluatePlanCommit(dir, git(['rev-parse', 'HEAD'])).ok, true);
+
+  write('apps/web/src/chat.tsx', 'export const C = () => "ok";\n');
+  git(['add', 'apps/web/src/chat.tsx']);
+  git(['commit', '-m', 'fix(web): fix empty chat render']);
+  assert.equal(evaluatePlanCommit(dir, git(['rev-parse', 'HEAD'])).ok, true);
 });

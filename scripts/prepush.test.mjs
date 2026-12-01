@@ -493,7 +493,6 @@ test('documentation skips code checks, unknown paths fail closed', () => {
   assert.deepEqual(prepushPlan(['docs/lessons.md', 'AGENTS.md']), [
     ['node', 'scripts/english-only-gate.mjs'],
     ['node', 'scripts/public-content-gate.mjs'],
-    ['node', 'scripts/conflict-marker-gate.mjs'],
     ['node', 'scripts/doc-refs-gate.mjs'],
     ['node', 'scripts/doc-retired-terms-gate.mjs'],
     ['node', 'scripts/claim-proof-gate.mjs'],
@@ -503,7 +502,6 @@ test('documentation skips code checks, unknown paths fail closed', () => {
   assert.deepEqual(prepushPlan(['docs/lessons.md'], 'ci'), [
     ['node', 'scripts/english-only-gate.mjs'],
     ['node', 'scripts/public-content-gate.mjs'],
-    ['node', 'scripts/conflict-marker-gate.mjs'],
     ['node', 'scripts/doc-refs-gate.mjs'],
     ['node', 'scripts/doc-retired-terms-gate.mjs'],
     ['node', 'scripts/claim-proof-gate.mjs'],
@@ -580,12 +578,13 @@ test('drizzle inputs run the chain guard and the drift check locally', () => {
   for (const step of steps) assert.ok(!commands.includes(step), step);
 });
 
-test('the conflict-marker gate runs on document and code plans like the CI grep', () => {
+test('conflict markers stay checked by CI grep without a duplicate prepush gate', () => {
   const step = 'node scripts/conflict-marker-gate.mjs';
+  assert.match(workflowJobs().get('check-core') ?? '', /- name: Conflict markers\n/);
   for (const mode of ['local', 'ci'])
     for (const paths of [['docs/lessons.md'], ['apps/web/src/main.tsx']])
       assert.ok(
-        prepushPlan(paths, mode).some((args) => args.join(' ') === step),
+        !prepushPlan(paths, mode).some((args) => args.join(' ') === step),
         `${mode} ${paths.join(',')}`,
       );
 });
@@ -677,7 +676,6 @@ test('lesson entries use the same document checks as other Markdown', () => {
       assert.deepEqual(prepushPlan([path], mode), [
         ['node', 'scripts/english-only-gate.mjs'],
         ['node', 'scripts/public-content-gate.mjs'],
-        ['node', 'scripts/conflict-marker-gate.mjs'],
         ['node', 'scripts/doc-refs-gate.mjs'],
         ['node', 'scripts/doc-retired-terms-gate.mjs'],
         ['node', 'scripts/claim-proof-gate.mjs'],
@@ -735,7 +733,6 @@ test('code changes keep suites in CI and out of local plans', () => {
       assert.deepEqual(prepushPlan(paths, 'ci', forceFull), [
         ['node', 'scripts/english-only-gate.mjs'],
         ['node', 'scripts/public-content-gate.mjs'],
-        ['node', 'scripts/conflict-marker-gate.mjs'],
         ['node', 'scripts/cjk-literal-gate.mjs'],
         ['node', 'scripts/doc-refs-gate.mjs'],
         ['node', 'scripts/doc-retired-terms-gate.mjs'],
@@ -814,7 +811,6 @@ test('a docs-only data change still runs every test that reads the changed file'
   assert.deepEqual(prepushPlan(['docs/lessons/README.md', data], 'ci'), [
     ['node', 'scripts/english-only-gate.mjs'],
     ['node', 'scripts/public-content-gate.mjs'],
-    ['node', 'scripts/conflict-marker-gate.mjs'],
     ['node', 'scripts/doc-refs-gate.mjs'],
     ['node', 'scripts/doc-retired-terms-gate.mjs'],
     ['node', 'scripts/claim-proof-gate.mjs'],
@@ -985,7 +981,7 @@ test('CLI skips real document changes and rejects a missing base', () => {
       env: prepushEnv({ PREPUSH_BASE_SHA: 'origin/main' }),
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /PASS \(8 checks\)/);
+    assert.match(result.stdout, /PASS \(7 checks\)/);
     const forced = spawnSync(process.execPath, ['scripts/prepush.mjs', '--ci'], {
       cwd: directory,
       encoding: 'utf8',
@@ -1063,7 +1059,7 @@ test('a stale local origin/main is refreshed by fetch before computing changes',
     gitIn(work, ['commit', '-m', 'docs']);
     const result = runPrepushCi(work);
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-    assert.match(result.stdout, /PASS \(8 checks\)/);
+    assert.match(result.stdout, /PASS \(7 checks\)/);
     assert.doesNotMatch(result.stderr, /may be stale/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -1086,7 +1082,7 @@ test('fetch failure falls back to the local origin/main and prints a stale notic
     gitIn(work, ['commit', '-m', 'docs']);
     const result = runPrepushCi(work);
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-    assert.match(result.stdout, /PASS \(8 checks\)/);
+    assert.match(result.stdout, /PASS \(7 checks\)/);
     assert.match(result.stderr, /git fetch origin main failed.*may be stale/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -1114,7 +1110,7 @@ test('a dead configured base falls back to origin/main only under a force-pushed
       env: prepushEnv({ PREPUSH_BASE_SHA: dead, GITHUB_REF: 'refs/heads/preflight/host/lane' }),
     });
     assert.equal(queued.status, 0, `${queued.stdout}\n${queued.stderr}`);
-    assert.match(queued.stdout, /PASS \(8 checks\)/);
+    assert.match(queued.stdout, /PASS \(7 checks\)/);
     const ordinary = spawnSync(process.execPath, ['scripts/prepush.mjs', '--ci'], {
       cwd: work,
       encoding: 'utf8',

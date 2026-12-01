@@ -417,3 +417,28 @@ test('linkDependencyDirs isolates workspace packages inside the materialized tre
     thirdPartyResolved,
   );
 });
+
+test('pure-deletion feat commit without a Plan trailer skips both evaluateRange and evaluatePlanInversionCommit', (t) => {
+  const { root, git, write, addCommit } = fixture();
+  t.after(() => releaseTestTempDir(root));
+  write('apps/server/src/legacy.ts', 'export const legacy = 1;\n');
+  write('packages/shared/src/protocol/legacy.ts', 'export type Legacy = number;\n');
+  addCommit(
+    ['apps/server/src/legacy.ts', 'packages/shared/src/protocol/legacy.ts'],
+    'chore: seed legacy',
+  );
+  const base = git(['rev-parse', 'HEAD']);
+  git(['update-ref', 'refs/remotes/origin/main', base]);
+
+  git(['rm', 'apps/server/src/legacy.ts', 'packages/shared/src/protocol/legacy.ts']);
+  const delSha = git(['rev-parse', 'HEAD']);
+  assert.equal(delSha, base);
+  git(['commit', '-m', 'feat(server): remove legacy protocol and runtime']);
+  const head = git(['rev-parse', 'HEAD']);
+
+  assert.equal(
+    evaluatePlanInversionCommit(root, head, 'static').skipped,
+    'not a Tier 1 plan commit',
+  );
+  assert.deepEqual(evaluateRange({ cwd: root, base, head, mode: 'static' }), []);
+});

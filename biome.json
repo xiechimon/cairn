@@ -364,6 +364,10 @@
     {
       "path": "scripts/biome-plugins/no-direct-clipboard.grit",
       "includes": ["**/apps/web/src/**", "!**/apps/web/src/lib/clipboard.ts"]
+    },
+    {
+      "path": "scripts/biome-plugins/no-direct-sonner.grit",
+      "includes": ["**/apps/web/src/**", "!**/apps/web/src/components/ui/toaster.tsx"]
     }
   ],
   "javascript": {

@@ -32,7 +32,6 @@ export const prepushModules = [
   'scripts/diff-base.mjs',
   'scripts/scrub-git-env.mjs',
   'scripts/import-cycle-gate.mjs',
-  'scripts/conflict-marker-gate.mjs',
   'scripts/drizzle-drift-gate.mjs',
   'scripts/doc-refs-gate.mjs',
   'scripts/doc-retired-terms-gate.mjs',
@@ -105,6 +104,7 @@ export const selfTests = [
   'scripts/product-surface-gate.test.mjs',
   'scripts/ui-debt-gate.test.mjs',
   'scripts/ui-guidelines-gate.test.mjs',
+  'scripts/biome-plugins.test.mjs',
   'scripts/geo/quality-gate.test.mjs',
   'scripts/geo/geo-loop.test.mjs',
 ];
@@ -154,7 +154,6 @@ const OPS_SELFTEST_PATHS =
   /^(?:scripts\/|\.github\/|\.claude\/skills\/verify-cairn\/scripts\/|ops\/langfuse\/|packages\/shared\/|package\.json$|pnpm-lock\.yaml$)/;
 const DRIZZLE_CHANGE = /^apps\/server\/(?:drizzle\/|src\/db\/schema\.ts$)/;
 const CANON_INPUTS = /^docs\/(?:spec\/|canon\/|CANON\.md$)/;
-const conflictMarker = ['node', 'scripts/conflict-marker-gate.mjs'];
 
 export function testsRead(path) {
   const result = spawnSync(
@@ -206,7 +205,6 @@ export function prepushPlan(paths, mode = 'local', forceFull = false) {
     const checks = [
       language,
       publicContent,
-      conflictMarker,
       ['node', 'scripts/doc-refs-gate.mjs'],
       ['node', 'scripts/doc-retired-terms-gate.mjs'],
       ['node', 'scripts/claim-proof-gate.mjs'],
@@ -220,7 +218,6 @@ export function prepushPlan(paths, mode = 'local', forceFull = false) {
   const required = [
     language,
     publicContent,
-    conflictMarker,
     ['node', 'scripts/cjk-literal-gate.mjs'],
     ['node', 'scripts/doc-refs-gate.mjs'],
     ['node', 'scripts/doc-retired-terms-gate.mjs'],

@@ -17,8 +17,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mergeBase } from './diff-base.mjs';
 import {
+  classifyTier1Files,
   extractPlanTrailer,
-  isTier1Commit,
   isValidPlanPath,
   validatePlanContent,
 } from './plan-spec.mjs';
@@ -50,6 +50,8 @@ export function isProductRuntimeFile(path) {
 export function isTestHarnessFile(path) {
   return isVitestTestFile(path) || isNodeTestFile(path) || TEST_HARNESS_FILE.test(path);
 }
+
+const isPlanRuntimeFile = (path) => isProductRuntimeFile(path) && !isTestHarnessFile(path);
 
 function git(cwd, args, options = {}) {
   return execFileSync('git', args, {
@@ -330,10 +332,7 @@ export function evaluatePlanInversionCommit(
   const msg = git(cwd, ['show', '-s', '--format=%B', commit]);
   const subject = msg.split('\n', 1)[0];
   const changed = changedFilesForCommit(cwd, commit);
-  const productFiles = changed
-    .map((file) => file.path)
-    .filter((path) => isProductRuntimeFile(path) && !isTestHarnessFile(path));
-  const tier = isTier1Commit(subject, productFiles);
+  const tier = classifyTier1Files(subject, changed, isPlanRuntimeFile);
   if (!tier.required) return { ok: true, commit, subject, skipped: 'not a Tier 1 plan commit' };
   const planPath = extractPlanTrailer(msg);
   if (!planPath) {
@@ -470,10 +469,8 @@ export function evaluateRange({
       results.push(evaluateFixCommit(cwd, commit, mode, execute));
       continue;
     }
-    const productFiles = changedFilesForCommit(cwd, commit)
-      .map((file) => file.path)
-      .filter((path) => isProductRuntimeFile(path) && !isTestHarnessFile(path));
-    if (isTier1Commit(subject, productFiles).required) {
+    const changed = changedFilesForCommit(cwd, commit);
+    if (classifyTier1Files(subject, changed, isPlanRuntimeFile).required) {
       results.push(evaluatePlanInversionCommit(cwd, commit, mode, execute, commit));
     }
   }
@@ -523,12 +520,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     let results;
     if (opts.commit) {
       const subject = git(cwd, ['show', '-s', '--format=%s', opts.commit]);
-      const productFiles = changedFilesForCommit(cwd, opts.commit)
-        .map((file) => file.path)
-        .filter((path) => isProductRuntimeFile(path) && !isTestHarnessFile(path));
+      const changed = changedFilesForCommit(cwd, opts.commit);
       if (isFixSubject(subject)) {
         results = [evaluateFixCommit(cwd, opts.commit, opts.mode)];
-      } else if (isTier1Commit(subject, productFiles).required) {
+      } else if (classifyTier1Files(subject, changed, isPlanRuntimeFile).required) {
         results = [
           evaluatePlanInversionCommit(cwd, opts.commit, opts.mode, executePlanInTree, opts.commit),
         ];

@@ -508,16 +508,6 @@ const SERVER_TEXT_READ =
 
 function checkSignInAndToasts(rel, sub, text, keys, push) {
   const code = blankComments(text);
-  if (sub !== 'components/ui/toaster.tsx') {
-    for (const match of code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)['"]sonner['"]/g)) {
-      push(
-        'C5',
-        rel,
-        lineNumberAt(text, match.index),
-        "import toast from components/ui/toaster.js, not 'sonner'",
-      );
-    }
-  }
   if (sub !== 'lib/error-copy.ts') {
     for (const match of code.matchAll(
       /\bdescribeError\s*\((?![^()]*\bserverText\s*:\s*false\s*[,}])/g,

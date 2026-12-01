@@ -192,7 +192,6 @@ const NEGATIVE_CASES = [
     },
   ],
   ['V31', { 'apps/web/src/page.tsx': '<span className="font-light">Text</span>' }],
-  ['C5', { 'apps/web/src/page.ts': "import { toast } from 'sonner';" }],
   [
     'C5',
     {
@@ -232,7 +231,6 @@ const NEGATIVE_CASES = [
     { 'apps/web/src/api.ts': 'const save = useMutation(/* options */ { mutationFn: post });' },
   ],
   ['C5', { 'apps/web/src/api.ts': 'const save = useMutation(options);' }],
-  ['C5', { 'apps/web/src/page.ts': "import 'sonner';" }],
   [
     'C5',
     {

@@ -1,6 +1,8 @@
 or {
   `navigator.clipboard`,
-  `navigator?.clipboard`
+  `navigator?.clipboard`,
+  `$target.writeText($args)`,
+  `$target?.writeText($args)`
 } as $access where {
-  register_diagnostic(span=$access, message="navigator.clipboard is missing on plain-http origins, which a remote Cairn client uses: copy through lib/clipboard", severity="error")
+  register_diagnostic(span=$access, message="route clipboard writes through lib/clipboard or CopyIconButton", severity="error")
 }
