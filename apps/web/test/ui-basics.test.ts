@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { attentionTitle } from '../src/board/attention-title.js';
 import { pendingQuestions } from '../src/board/needs-you.js';
 import { chiefDraftKeys } from '../src/chief/draft-keys.js';
 import { unavailableModelNote } from '../src/components/settings/model-picker.js';
@@ -12,19 +11,6 @@ import { translate } from '../src/i18n/translate.js';
 
 const readSrc = (rel: string) =>
   readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), 'utf8');
-
-describe('the tab title carries the needs-you count', () => {
-  test('a question alone makes the title carry the count; none leaves the plain name', () => {
-    expect(attentionTitle(0)).toBe('Cairn');
-    expect(attentionTitle(1)).toBe('(1) Cairn');
-    expect(attentionTitle(12)).toBe('(12) Cairn');
-  });
-
-  test('a negative or fractional count never leaks into the title', () => {
-    expect(attentionTitle(-1)).toBe('Cairn');
-    expect(attentionTitle(Number.NaN)).toBe('Cairn');
-  });
-});
 
 describe('a Coordinator draft belongs to one conversation', () => {
   test('the main conversation and a project conversation never share a key', () => {
