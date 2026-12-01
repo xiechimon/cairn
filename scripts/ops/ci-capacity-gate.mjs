@@ -3,12 +3,15 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { MAX_E2E_AFFECTED_SHARDS } from '../e2e-affected-shards.mjs';
 
 export const GITHUB_HOSTED_RUNNER_SLOTS = 20;
-export const MAX_CI_PARALLEL_RUNNER_DEMAND = GITHUB_HOSTED_RUNNER_SLOTS;
-export const MAX_CONCURRENT_PREFLIGHT_RUNS = 2;
+export const MAX_CI_PARALLEL_RUNNER_DEMAND = 15;
+export const MAX_PREFLIGHT_LIGHT_RUNNER_DEMAND = 12;
+export const MAX_CONCURRENT_PREFLIGHT_RUNS = 3;
 
 const FIXED_HEAVY_JOBS = ['check-core', 'tsnet-sidecar', 'pack-smoke', 'gates', 'eval', 'journeys'];
+const PREFLIGHT_FIXED_JOBS = ['check-core', 'pack-smoke', 'gates', 'journeys'];
 const MATRIX_JOBS = {
   vitestLight: 'vitest-light',
   vitestIntegration: 'vitest-integration',
@@ -27,12 +30,20 @@ function jobBlocks(workflowText) {
 }
 
 function shardCount(block, jobName) {
-  const match = /shard:\s*\[([^\]]+)\]/.exec(block);
-  if (!match) throw new Error(`ci.yml job ${jobName} has no shard matrix`);
-  return match[1]
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean).length;
+  const staticMatch = /shard:\s*\[([^\]]+)\]/.exec(block);
+  if (staticMatch) {
+    return staticMatch[1]
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean).length;
+  }
+  if (
+    jobName === 'e2e-affected' &&
+    /shard:\s*\$\{\{\s*fromJSON\(needs\.changes\.outputs\.e2e-affected-shards\)\s*\}\}/.test(block)
+  ) {
+    return MAX_E2E_AFFECTED_SHARDS;
+  }
+  throw new Error(`ci.yml job ${jobName} has no shard matrix`);
 }
 
 export function heavyParallelDemand(workflowText) {
@@ -45,11 +56,15 @@ export function heavyParallelDemand(workflowText) {
   );
   const e2ePeak = Math.max(counts.e2e, counts.e2eAffected);
   const fixed = FIXED_HEAVY_JOBS.length;
+  const preflightFixed = PREFLIGHT_FIXED_JOBS.filter((name) => jobs.has(name)).length;
   return {
     fixed,
+    preflightFixed,
     ...counts,
     e2ePeak,
     total: fixed + counts.vitestLight + counts.vitestIntegration + e2ePeak,
+    preflightPeak:
+      preflightFixed + counts.vitestLight + counts.vitestIntegration + counts.e2eAffected,
   };
 }
 
@@ -57,6 +72,7 @@ export function evaluateCapacityPolicy({
   workflowText,
   preflightCap = MAX_CONCURRENT_PREFLIGHT_RUNS,
   maxParallelRunnerDemand = MAX_CI_PARALLEL_RUNNER_DEMAND,
+  maxPreflightRunnerDemand = MAX_PREFLIGHT_LIGHT_RUNNER_DEMAND,
 }) {
   const demand = heavyParallelDemand(workflowText);
   if (preflightCap > MAX_CONCURRENT_PREFLIGHT_RUNS) {
@@ -65,6 +81,7 @@ export function evaluateCapacityPolicy({
       demand,
       maxConcurrentPreflightRuns: preflightCap,
       maxParallelRunnerDemand,
+      maxPreflightRunnerDemand,
       error: `preflight cap ${preflightCap} exceeds ${MAX_CONCURRENT_PREFLIGHT_RUNS} concurrent runs`,
     };
   }
@@ -74,9 +91,20 @@ export function evaluateCapacityPolicy({
       demand,
       maxConcurrentPreflightRuns: preflightCap,
       maxParallelRunnerDemand,
+      maxPreflightRunnerDemand,
       error:
         `ci parallel runner demand ${demand.total} > ${maxParallelRunnerDemand}; ` +
         'the real 6/8 shard experiment ci-exp-shards-20261125 / run 45584537243 queued jobs for runners',
+    };
+  }
+  if (demand.preflightPeak > maxPreflightRunnerDemand) {
+    return {
+      ok: false,
+      demand,
+      maxConcurrentPreflightRuns: preflightCap,
+      maxParallelRunnerDemand,
+      maxPreflightRunnerDemand,
+      error: `preflight-light parallel runner demand ${demand.preflightPeak} > ${maxPreflightRunnerDemand}`,
     };
   }
   return {
@@ -84,6 +112,7 @@ export function evaluateCapacityPolicy({
     demand,
     maxConcurrentPreflightRuns: preflightCap,
     maxParallelRunnerDemand,
+    maxPreflightRunnerDemand,
   };
 }
 
@@ -97,7 +126,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       process.exit(1);
     }
     console.log(
-      `[ci-capacity-gate] PASS: peak heavy demand ${result.demand.total}/${result.maxParallelRunnerDemand}, preflight cap ${result.maxConcurrentPreflightRuns}`,
+      `[ci-capacity-gate] PASS: peak heavy demand ${result.demand.total}/${result.maxParallelRunnerDemand}, preflight-light peak ${result.demand.preflightPeak}/${result.maxPreflightRunnerDemand}, preflight cap ${result.maxConcurrentPreflightRuns}`,
     );
   } catch (error) {
     console.error(`[ci-capacity-gate] ${error.message}`);

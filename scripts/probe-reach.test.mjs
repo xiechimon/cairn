@@ -10,6 +10,7 @@ const selectorDeps = [
   'scripts/heavy-slots.mjs',
   'scripts/owned-process.mjs',
   'scripts/diff-base.mjs',
+  'scripts/e2e-affected-rules.mjs',
   'scripts/e2e-affected-select.mjs',
   'scripts/e2e-shard-run.mjs',
   'scripts/ci-failed-only-state.mjs',

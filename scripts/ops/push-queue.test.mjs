@@ -234,6 +234,8 @@ test('preflight and push-queue stamp unowned commits with the same machine lane'
       'heavy-slots.mjs',
       'owned-process.mjs',
       'diff-base.mjs',
+      'e2e-affected-rules.mjs',
+      'e2e-affected-shards.mjs',
       'plan-spec.mjs',
       'regression-inversion-gate.mjs',
       'prepush.mjs',
@@ -470,8 +472,8 @@ test('isTransientGitNetworkError recognises transient TLS, network and shared-re
   }
 });
 
-test('preflight capacity counts only active preflight runs and admits below two', () => {
-  assert.equal(MAX_CONCURRENT_PREFLIGHT_RUNS, 2);
+test('preflight capacity counts only active preflight runs and admits below three', () => {
+  assert.equal(MAX_CONCURRENT_PREFLIGHT_RUNS, 3);
   for (const status of ['queued', 'in_progress', 'waiting', 'requested']) {
     assert.equal(isActivePreflightRun({ status, head_branch: 'preflight/a' }), true);
   }
@@ -481,12 +483,13 @@ test('preflight capacity counts only active preflight runs and admits below two'
 
   assert.deepEqual(preflightCapacityDecision({ activeCount: 0 }), { action: 'push' });
   assert.deepEqual(preflightCapacityDecision({ activeCount: 1 }), { action: 'push' });
-  assert.deepEqual(preflightCapacityDecision({ activeCount: 2 }), {
+  assert.deepEqual(preflightCapacityDecision({ activeCount: 2 }), { action: 'push' });
+  assert.deepEqual(preflightCapacityDecision({ activeCount: 3 }), {
     action: 'wait',
-    activeCount: 2,
-    maxRuns: 2,
+    activeCount: 3,
+    maxRuns: 3,
   });
-  assert.deepEqual(preflightCapacityDecision({ activeCount: 3, bypass: true }), { action: 'push' });
+  assert.deepEqual(preflightCapacityDecision({ activeCount: 4, bypass: true }), { action: 'push' });
 });
 
 test('waitForPreflightCapacity waits for a free slot and degrades open when the count API fails', () => {
@@ -494,8 +497,12 @@ test('waitForPreflightCapacity waits for a free slot and degrades open when the 
     [
       { status: 'queued', head_branch: 'preflight/a' },
       { status: 'in_progress', head_branch: 'preflight/b' },
+      { status: 'in_progress', head_branch: 'preflight/c' },
     ],
-    [{ status: 'in_progress', head_branch: 'preflight/a' }],
+    [
+      { status: 'in_progress', head_branch: 'preflight/a' },
+      { status: 'in_progress', head_branch: 'preflight/b' },
+    ],
   ];
   const sleeps = [];
   let calls = 0;
@@ -510,7 +517,7 @@ test('waitForPreflightCapacity waits for a free slot and degrades open when the 
     pollSeconds: 1,
   });
   assert.equal(waited.ok, true);
-  assert.equal(waited.activeCount, 1);
+  assert.equal(waited.activeCount, 2);
   assert.deepEqual(sleeps, [1]);
 
   const degraded = waitForPreflightCapacity({

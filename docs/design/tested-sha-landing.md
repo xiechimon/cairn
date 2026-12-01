@@ -57,8 +57,11 @@ close issues on landing.
 
 ## After landing: `ci` on `main` and `main-guard`
 
-`ci` on `main` runs every tier, including `desktop-smoke` when desktop paths
-changed; in preflight `desktop-smoke` runs only when `HEAD` carries
+`ci` on `main` runs `verification-tier=full` (3-shard `vitest-light`, 4-shard
+full `e2e`, `pack-smoke`, `journeys`, and `desktop-smoke` when desktop paths
+changed); in preflight, `verification-tier=preflight-light` downgrades
+`e2e-tier=full` to dynamic 1–3 shard `e2e-affected` (keeping `pack-smoke` and
+`journeys` active) and `desktop-smoke` runs only when `HEAD` carries
 `Desktop-Smoke: run`. `desktop-release` publishes only from a green `main` SHA
 whose packaged checks pass.
 

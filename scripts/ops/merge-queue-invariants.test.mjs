@@ -92,14 +92,32 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   );
 
   const ci = read('.github/workflows/ci.yml');
-  const integrationBlock = ci.split('\n  vitest-integration:')[1]?.split('\n  e2e:')[0] ?? '';
-  const shardMatch = /shard:\s*\[([^\]]+)\]/.exec(integrationBlock);
-  assert.ok(shardMatch, 'vitest-integration defines a shard matrix');
-  const shards = shardMatch[1]
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  assert.ok(shards.length >= 1 && shards.length <= 2, `vitest-integration shards=${shards.length}`);
+  for (const [jobName, maxShards] of [
+    ['vitest-integration', 2],
+    ['vitest-light', 3],
+    ['e2e', 4],
+  ]) {
+    const jobBlock = ci.split(`\n  ${jobName}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+    const shardMatch = /shard:\s*\[([^\]]+)\]/.exec(jobBlock);
+    assert.ok(shardMatch, `${jobName} defines a shard matrix`);
+    const shards = shardMatch[1]
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    assert.ok(
+      shards.length >= 1 && shards.length <= maxShards,
+      `${jobName} shards=${shards.length} > ${maxShards}`,
+    );
+  }
+  const e2eAffectedBlock = ci.split('\n  e2e-affected:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(
+    e2eAffectedBlock,
+    /shard:\s*\$\{\{\s*fromJSON\(needs\.changes\.outputs\.e2e-affected-shards\)\s*\}\}/,
+  );
+  assert.match(e2eAffectedBlock, /E2E_AFFECTED_FALLBACK_CORE:/);
+  assert.match(ci, /verification-tier:/);
+  assert.match(ci, /pack-smoke:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
+  assert.match(ci, /journeys:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
 });
 
 test('governance invariant: AGENTS.md locks landing edits to invariant and efficiency checks', () => {

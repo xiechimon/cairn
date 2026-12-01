@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { contextFromEnv, readPrevState, recordStepState } from './ci-failed-only-state.mjs';
 import { mergeBase } from './diff-base.mjs';
+import { computeAffectedShards } from './e2e-affected-shards.mjs';
 import { acquireSlot, leaseEnv } from './heavy-slots.mjs';
 import { OWNED_PROCESS_CLI } from './owned-process.mjs';
 import { scrubGitEnv } from './scrub-git-env.mjs';
@@ -30,6 +31,8 @@ export const prepushModules = [
   'scripts/regression-test-ledger.mjs',
   'scripts/regression-test-ledger.json',
   'scripts/diff-base.mjs',
+  'scripts/e2e-affected-rules.mjs',
+  'scripts/e2e-affected-shards.mjs',
   'scripts/scrub-git-env.mjs',
   'scripts/import-cycle-gate.mjs',
   'scripts/drizzle-drift-gate.mjs',
@@ -434,6 +437,11 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     '--has-code': hasCode,
     '--has-sidecar': hasSidecar,
     '--needs-gates': (paths) => needsGates(paths, testsRead),
+    '--e2e-affected-shards': (paths) => {
+      const res = computeAffectedShards({ repoRoot: root, paths });
+      const shards = res.shards.length > 0 ? res.shards : [1];
+      return `available=${res.available}\ncount=${res.count}\nshards=${JSON.stringify(shards).replaceAll(',', ', ')}`;
+    },
   };
   const modes = ['--ci', '--advisory', '--e2e-shard', '--self-test', ...Object.keys(classifiers)];
   if (
@@ -441,7 +449,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     (!modes.includes(args[0]) || args.length !== (args[0] === '--e2e-shard' ? 2 : 1))
   ) {
     console.error(
-      'Usage: pnpm prepush [--ci | --advisory | --e2e-shard i/n | --self-test | --has-code | --has-sidecar | --needs-gates]',
+      'Usage: pnpm prepush [--ci | --advisory | --e2e-shard i/n | --self-test | --has-code | --has-sidecar | --needs-gates | --e2e-affected-shards]',
     );
     process.exit(2);
   }
@@ -450,7 +458,9 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     try {
       console.log(classifiers[args[0]](changedPaths()));
     } catch {
-      console.log(true);
+      console.log(
+        args[0] === '--e2e-affected-shards' ? 'available=false\ncount=1\nshards=[1, 2, 3]' : true,
+      );
     }
     process.exit(0);
   }

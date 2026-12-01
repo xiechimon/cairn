@@ -42,14 +42,20 @@ A lane verifies on GitHub before it lands on `main`:
   them by the merge base: base is `git merge-base origin/main HEAD` on every
   push, never `github.event.before` (which would make a second push to the
   same ref compare only the newest commits and could greenlight an untested
-  diff). On a `preflight/*` push the light vitest shards run only the test
-  files that change reaches (`scripts/vitest-select.mjs`, from Vitest's own
-  module graph, plus every test that reads the repository or spawns
+  diff). On a `preflight/*` push with code changes, `changes` sets
+  `verification-tier=preflight-light`: the `3` light vitest shards run only
+  the test files that change reaches (`scripts/vitest-select.mjs`, from Vitest's
+  own module graph, plus every test that reads the repository or spawns
   processes); a change to a dependency, a config, `ci.yml`, the selector, a
   deleted module or a non-module file inside `apps/`, `packages/`,
   `integration/` or `eval/` runs the whole suite. A shard the selection
-  empties is green; `main`, pull requests and any run without a merge base run
-  the whole suite, so every landed tree is fully tested after landing.
+  empties is green. Under `preflight-light`, `e2e-tier=full` also downgrades to
+  `affected` (sharded dynamically across `1`–`3` runners by affected spec count,
+  with `E2E_AFFECTED_FALLBACK_CORE=1` running `board-shell.spec.ts` when `N == 0`),
+  while `pack-smoke` and `journeys` still run on `preflight/*`. `main`, pull
+  requests and any run without a merge base run `verification-tier=full`
+  (including the 4-shard full `e2e` suite), so every landed tree is fully tested
+  after landing.
 - `desktop-smoke` packages the Mac app and is the slowest job; on a
   `preflight/*` push it runs only when `HEAD` carries a `Desktop-Smoke: run`
   trailer. `main` runs it whenever desktop paths changed.
@@ -132,8 +138,9 @@ A lane verifies on GitHub before it lands on `main`:
   lane; it runs only with `--reason "<why>"`, which is stamped into the head as
   a `Preflight-Reason:` trailer.
 - `scripts/ops/preflight.mjs` waits for the run by reading its status once every 30s (`pollRunToCompletion`); `gh run watch` is not used because every refresh also fetches annotations for each check run, about 11 REST calls per tick on this workflow, which with a few watchers exhausted the owner's 5000/h quota. Agents that wait on a run by hand poll `gh run view <id> --json status,conclusion` instead.
-- `scripts/ops/preflight.mjs` admits at most two active (`queued` or
-  `in_progress`) preflight `ci` runs and serializes local pushes on each machine
+- `scripts/ops/preflight.mjs` admits at most three active (`queued` or
+  `in_progress`) preflight `ci` runs (`preflight-light` peak `<= 12` runners)
+  and serializes local pushes on each machine
   in strict FIFO order through `withPreflightAdmission` (`PREFLIGHT_PUSH_POOL`,
   `preflight-queue` in `scripts/heavy-slots.mjs`). Only the head-of-line
   waiter polls GitHub every 20s with one cached list call (`gh api --cache 20s`), and it holds the local admission lock across
@@ -141,7 +148,7 @@ A lane verifies on GitHub before it lands on `main`:
   every 5s for up to 5 minutes for a new `.github/workflows/ci.yml` run ID
   beyond pre-push runs on the same SHA even if local `HEAD` moves after the
   push, then printing the elapsed wait) so queued waiters cannot stampede past
-  the two-run cap; local CPU saturation and `CAIRN_HEAVY_GATE_BYPASS` never block
+  the three-run cap; local CPU saturation and `CAIRN_HEAVY_GATE_BYPASS` never block
   or skip this admission lock.
   `CAIRN_PREFLIGHT_CONCURRENCY_BYPASS=1` skips both the FIFO lock and the
   remote capacity wait (never the fast gate). If the GitHub run-count API is

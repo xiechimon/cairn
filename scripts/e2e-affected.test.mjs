@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   dependencyImpact,
@@ -11,8 +13,10 @@ import {
   selectSpecs,
   workspacePackages,
 } from './e2e-affected-select.mjs';
+import { computeAffectedShards, shardsForSpecCount } from './e2e-affected-shards.mjs';
 import { shardOf } from './e2e-shard-run.mjs';
 import { mergeWeights, parseWeights, successfulE2eJobs } from './e2e-shard-weights.mjs';
+import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
 import { partitionByWeight } from './timed-partition.mjs';
 
 const LOCKFILE = `---
@@ -484,11 +488,14 @@ test('the committed e2e weights name existing specs with positive times', () => 
   }
 });
 
-test('ci shards e2e-affected by the matrix size and runs the CSS gate once', () => {
+test('ci shards e2e-affected dynamically by affected spec count and runs the CSS gate once', () => {
   const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const job = workflow.split('\n  e2e-affected:\n')[1].split(/\n {2}[a-z][\w-]*:\n/)[0];
   assert.match(job, /^ {6}fail-fast: false$/m);
-  assert.match(job, /^ {8}shard: \[1(, \d+)+\]$/m);
+  assert.match(
+    job,
+    /^ {8}shard: \$\{\{ fromJSON\(needs\.changes\.outputs\.e2e-affected-shards\) \}\}$/m,
+  );
   assert.ok(
     job.includes(
       `run: pnpm --filter @cairn/web e2e:affected --shard=\${{ matrix.shard }}/\${{ strategy.job-total }}\n`,
@@ -656,4 +663,79 @@ test('additive-only i18n/en.ts edits skip full e2e fallback while edits/deletion
     true,
     'runtime i18n logic still runs full e2e',
   );
+});
+
+test('dynamic e2e-affected shard count scales cleanly and runs without node_modules', () => {
+  assert.deepEqual(shardsForSpecCount(0), []);
+  assert.deepEqual(shardsForSpecCount(1), [1]);
+  assert.deepEqual(shardsForSpecCount(6), [1]);
+  assert.deepEqual(shardsForSpecCount(7), [1, 2]);
+  assert.deepEqual(shardsForSpecCount(16), [1, 2]);
+  assert.deepEqual(shardsForSpecCount(17), [1, 2, 3]);
+
+  const root = makeTestTempDir('e2e-affected-shards-');
+  try {
+    mkdirSync(join(root, 'scripts'), { recursive: true });
+    mkdirSync(join(root, 'apps/web/e2e'), { recursive: true });
+    for (const rel of [
+      'scripts/e2e-affected-shards.mjs',
+      'scripts/e2e-affected-rules.mjs',
+      'scripts/diff-base.mjs',
+    ]) {
+      cpSync(rel, join(root, rel));
+    }
+    for (const spec of [
+      'board-shell.spec.ts',
+      'a11y-axe.spec.ts',
+      'visual-baseline.spec.ts',
+      'token-gate.spec.ts',
+      ...Array.from({ length: 6 }, (_, i) => `live-server-${i + 1}.spec.ts`),
+      ...Array.from({ length: 18 }, (_, i) => `project-case-${i + 1}.spec.ts`),
+    ]) {
+      writeFileSync(join(root, 'apps/web/e2e', spec), '');
+    }
+    const git = (...args) =>
+      execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    git('init', '-q');
+    git('config', 'user.name', 'Test');
+    git('config', 'user.email', 'test@example.com');
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    const baseSha = git('rev-parse', 'HEAD').trim();
+
+    mkdirSync(join(root, 'packages/shared/src'), { recursive: true });
+    writeFileSync(join(root, 'packages/shared/src/index.ts'), 'export const s = 1;\n');
+    git('add', '.');
+    git('commit', '-qm', 'shared');
+
+    const raw = execFileSync(
+      process.execPath,
+      ['scripts/e2e-affected-shards.mjs', '--base', baseSha],
+      { cwd: root, encoding: 'utf8' },
+    );
+    assert.match(raw, /available=true/);
+    assert.match(raw, /count=28/);
+    assert.match(raw, /shards=\[1, 2, 3\]/);
+
+    const emptyResult = computeAffectedShards({
+      repoRoot: root,
+      paths: ['apps/daemon/src/worker.ts'],
+    });
+    assert.equal(emptyResult.count, 0);
+    assert.deepEqual(emptyResult.shards, []);
+  } finally {
+    releaseTestTempDir(root);
+  }
+});
+
+test('E2E_AFFECTED_FALLBACK_CORE selects a core smoke spec when affected selection is empty', () => {
+  const out = execFileSync(
+    process.execPath,
+    ['scripts/e2e-affected.mjs', '--dry-run', '.github/actions/playwright-chromium/action.yml'],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, E2E_AFFECTED_FALLBACK_CORE: '1' },
+    },
+  );
+  assert.match(out, /board-shell\.spec\.ts/);
 });

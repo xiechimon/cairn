@@ -36,6 +36,9 @@ jobs:
       base-sha: ${{ steps.classify.outputs.base-sha }}
       desktop-smoke: ${{ steps.classify.outputs.desktop-smoke }}
       e2e-tier: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft) && 'none' || steps.classify.outputs.e2e-tier }}
+      verification-tier: ${{ steps.classify.outputs.verification-tier }}
+      e2e-affected-shards: ${{ steps.classify.outputs.e2e-affected-shards }}
+      e2e-fallback-core: ${{ steps.classify.outputs.e2e-fallback-core }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -57,6 +60,9 @@ jobs:
           eval_needed=true
           desktop_smoke=true
           e2e_tier=full
+          verification_tier=full
+          e2e_affected_shards='[1]'
+          e2e_fallback_core=false
           base_ref=""
           case "$GITHUB_REF" in
             refs/heads/preflight/*)
@@ -100,6 +106,38 @@ jobs:
             else
               e2e_tier=none
             fi
+            case "$GITHUB_REF" in
+              refs/heads/preflight/*)
+                if [ "$has_code" != "false" ]; then
+                  verification_tier=preflight-light
+                  if [ "$e2e_tier" = "full" ]; then
+                    e2e_tier=affected
+                    e2e_fallback_core=true
+                  fi
+                fi
+                ;;
+            esac
+            if [ "$e2e_tier" = "affected" ] && [ "$has_code" != "false" ]; then
+              shard_available=false
+              shard_count=1
+              shard_list='[1, 2, 3]'
+              if shard_info=$(PREPUSH_BASE_SHA="$base_ref" node scripts/prepush.mjs --e2e-affected-shards 2>/dev/null); then
+                shard_available=$(printf '%s\n' "$shard_info" | sed -n 's/^available=//p' | head -n1)
+                shard_count=$(printf '%s\n' "$shard_info" | sed -n 's/^count=//p' | head -n1)
+                shard_list=$(printf '%s\n' "$shard_info" | sed -n 's/^shards=//p' | head -n1)
+              fi
+              if [ "$shard_available" = "true" ] && [ "$shard_count" = "0" ]; then
+                if [ "$e2e_fallback_core" = "true" ]; then
+                  e2e_tier=affected
+                  e2e_affected_shards='[1]'
+                else
+                  e2e_tier=none
+                  e2e_affected_shards='[1]'
+                fi
+              else
+                e2e_affected_shards="${shard_list:-[1, 2, 3]}"
+              fi
+            fi
           fi
           echo "has-code=$has_code" >> "$GITHUB_OUTPUT"
           echo "has-sidecar=$has_sidecar" >> "$GITHUB_OUTPUT"
@@ -110,6 +148,9 @@ jobs:
           echo "base-sha=$base_ref" >> "$GITHUB_OUTPUT"
           echo "desktop-smoke=$desktop_smoke" >> "$GITHUB_OUTPUT"
           echo "e2e-tier=$e2e_tier" >> "$GITHUB_OUTPUT"
+          echo "verification-tier=$verification_tier" >> "$GITHUB_OUTPUT"
+          echo "e2e-affected-shards=$e2e_affected_shards" >> "$GITHUB_OUTPUT"
+          echo "e2e-fallback-core=$e2e_fallback_core" >> "$GITHUB_OUTPUT"
 
 
   # #762: branch protection treats skipped jobs as success; always() ensures aggregates report failures.
@@ -251,7 +292,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -351,7 +392,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
@@ -375,8 +416,8 @@ jobs:
 
       # #765: pnpm forwards `--` to the script, so `e2e -- --shard=...` makes Playwright ignore sharding.
       # Flags after the script name are forwarded without the extra positional `--`.
-      - name: "E2E (shard ${{ matrix.shard }}/6, #693)"
-        run: pnpm prepush --e2e-shard ${{ matrix.shard }}/6
+      - name: "E2E (shard ${{ matrix.shard }}/4, #693)"
+        run: pnpm prepush --e2e-shard ${{ matrix.shard }}/4
 
       - name: CSS mechanism gate (#747)
         run: node scripts/css-mechanism-gate.mjs
@@ -404,7 +445,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(needs.changes.outputs.e2e-affected-shards) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -431,6 +472,7 @@ jobs:
       - name: E2E (specs affected by this PR, split by recorded spec times)
         env:
           PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha || github.event.pull_request.base.sha || github.event.before }}
+          E2E_AFFECTED_FALLBACK_CORE: ${{ needs.changes.outputs.e2e-fallback-core == 'true' && '1' || '' }}
         run: pnpm --filter @cairn/web e2e:affected --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Fixture build for the CSS mechanism gate

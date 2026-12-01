@@ -116,6 +116,17 @@ const { full, selection, reasons } = selectSpecs({
 });
 console.log(`[e2e:affected] changed paths (${source}):`);
 console.log(reasons.join('\n'));
+if (
+  selection.length === 0 &&
+  process.env.E2E_AFFECTED_FALLBACK_CORE === '1' &&
+  allSpecs.length > 0
+) {
+  const coreSpec = allSpecs.includes('board-shell.spec.ts') ? 'board-shell.spec.ts' : allSpecs[0];
+  selection.push(coreSpec);
+  console.log(
+    `[e2e:affected] fallback core spec ${coreSpec} selected because preflight-light downgraded full e2e`,
+  );
+}
 if (selection.length === 0) {
   console.log(
     '[e2e:affected] no web e2e surface touched — vitest (`pnpm exec vitest run --changed origin/main`) and CI cover this change.',

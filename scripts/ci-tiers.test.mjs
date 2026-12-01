@@ -131,11 +131,15 @@ function gatePasses(scenarios) {
   return statuses.map((status) => status === '0');
 }
 
-test('the full 6-shard e2e and 6-shard e2e-affected match classifier tiers unless draft overrides', () => {
+test('the 4-shard e2e and dynamic e2e-affected match classifier tiers unless draft overrides', () => {
   assert.ok(tierExpression);
-  assert.match(job('e2e'), /shard: \[1, 2, 3, 4, 5, 6\]/);
-  assert.match(job('e2e'), /run: pnpm prepush --e2e-shard \$\{\{ matrix.shard \}\}\/6/);
-  assert.match(job('e2e-affected'), /shard: \[1, 2, 3, 4, 5, 6\]/);
+  assert.match(job('vitest-light'), /shard: \[1, 2, 3\]/);
+  assert.match(job('e2e'), /shard: \[1, 2, 3, 4\]/);
+  assert.match(job('e2e'), /run: pnpm prepush --e2e-shard \$\{\{ matrix.shard \}\}\/4/);
+  assert.match(
+    job('e2e-affected'),
+    /shard: \$\{\{ fromJSON\(needs\.changes\.outputs\.e2e-affected-shards\) \}\}/,
+  );
   assert.match(job('e2e-affected'), /run: pnpm --filter @cairn\/web e2e:affected --shard=/);
   assert.match(job('e2e-affected'), /fetch-depth: 0/);
   assert.match(
@@ -336,6 +340,16 @@ test('changes classify script sets outputs across push and pull_request diffs in
     writeFileSync(join(repo, '.claude/skills/verify-cairn/feature-map.json'), '{}\n');
     writeFileSync(join(repo, 'scripts/fixture.test.mjs'), 'export {};\n');
     writeFileSync(join(repo, 'package.json'), '{"name":"cairn-test"}\n');
+    mkdirSync(join(repo, 'apps/web/e2e'), { recursive: true });
+    const fixtureSpecs = [
+      'board-shell.spec.ts',
+      'a11y-axe.spec.ts',
+      'visual-baseline.spec.ts',
+      'token-gate.spec.ts',
+      ...Array.from({ length: 6 }, (_, i) => `live-server-${i + 1}.spec.ts`),
+      ...Array.from({ length: 18 }, (_, i) => `project-case-${i + 1}.spec.ts`),
+    ];
+    for (const spec of fixtureSpecs) writeFileSync(join(repo, 'apps/web/e2e', spec), '');
     const git = (...args) =>
       execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     git('init', '-q');
@@ -385,6 +399,9 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'ops-selftests': 'false',
       'needs-integration': 'false',
       'e2e-tier': 'none',
+      'e2e-affected-shards': '[1]',
+      'e2e-fallback-core': 'false',
+      'verification-tier': 'full',
       'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
@@ -397,6 +414,9 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'ops-selftests': 'false',
       'needs-integration': 'false',
       'e2e-tier': 'none',
+      'e2e-affected-shards': '[1]',
+      'e2e-fallback-core': 'false',
+      'verification-tier': 'full',
       'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
@@ -408,6 +428,37 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'ops-selftests': 'false',
       'needs-integration': 'true',
       'e2e-tier': 'none',
+      'e2e-affected-shards': '[1]',
+      'e2e-fallback-core': 'false',
+      'verification-tier': 'full',
+      'eval-needed': 'false',
+      'desktop-smoke': 'false',
+    });
+
+    assert.deepEqual(runClassify({ 'apps/web/e2e/board-shell.spec.ts': '// spec\n' }), {
+      'has-code': 'true',
+      'has-sidecar': 'false',
+      'gates-needed': 'true',
+      'ops-selftests': 'false',
+      'needs-integration': 'false',
+      'e2e-tier': 'affected',
+      'e2e-affected-shards': '[1]',
+      'e2e-fallback-core': 'false',
+      'verification-tier': 'full',
+      'eval-needed': 'false',
+      'desktop-smoke': 'false',
+    });
+
+    assert.deepEqual(runClassify({ 'apps/web/e2e/unused-helper.ts': 'export const u = 1;\n' }), {
+      'has-code': 'true',
+      'has-sidecar': 'false',
+      'gates-needed': 'true',
+      'ops-selftests': 'false',
+      'needs-integration': 'false',
+      'e2e-tier': 'affected',
+      'e2e-affected-shards': '[1, 2, 3]',
+      'e2e-fallback-core': 'false',
+      'verification-tier': 'full',
       'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
@@ -419,6 +470,9 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'ops-selftests': 'false',
       'needs-integration': 'true',
       'e2e-tier': 'affected',
+      'e2e-affected-shards': '[1, 2]',
+      'e2e-fallback-core': 'false',
+      'verification-tier': 'full',
       'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
@@ -430,6 +484,9 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'ops-selftests': 'false',
       'needs-integration': 'false',
       'e2e-tier': 'affected',
+      'e2e-affected-shards': '[1, 2, 3]',
+      'e2e-fallback-core': 'false',
+      'verification-tier': 'full',
       'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
@@ -443,6 +500,9 @@ test('changes classify script sets outputs across push and pull_request diffs in
         'ops-selftests': 'false',
         'needs-integration': 'false',
         'e2e-tier': 'full',
+        'e2e-affected-shards': '[1]',
+        'e2e-fallback-core': 'false',
+        'verification-tier': 'full',
         'eval-needed': 'false',
         'desktop-smoke': 'false',
       },
@@ -455,6 +515,9 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'ops-selftests': 'true',
       'needs-integration': 'true',
       'e2e-tier': 'full',
+      'e2e-affected-shards': '[1]',
+      'e2e-fallback-core': 'false',
+      'verification-tier': 'full',
       'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
@@ -466,6 +529,9 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'ops-selftests': 'false',
       'needs-integration': 'false',
       'e2e-tier': 'none',
+      'e2e-affected-shards': '[1]',
+      'e2e-fallback-core': 'false',
+      'verification-tier': 'full',
       'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
@@ -477,6 +543,9 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'ops-selftests': 'false',
       'needs-integration': 'false',
       'e2e-tier': 'none',
+      'e2e-affected-shards': '[1]',
+      'e2e-fallback-core': 'false',
+      'verification-tier': 'full',
       'eval-needed': 'false',
       'desktop-smoke': 'true',
     });
@@ -502,6 +571,60 @@ test('changes classify script sets outputs across push and pull_request diffs in
         )['desktop-smoke'],
         'true',
       );
+      assert.deepEqual(
+        runClassify(
+          { 'packages/shared/src/index.ts': 'export const s = 2;\n' },
+          { env: preflight },
+        ),
+        {
+          'has-code': 'true',
+          'has-sidecar': 'false',
+          'gates-needed': 'true',
+          'ops-selftests': 'true',
+          'needs-integration': 'true',
+          'e2e-tier': 'affected',
+          'e2e-affected-shards': '[1, 2, 3]',
+          'e2e-fallback-core': 'true',
+          'verification-tier': 'preflight-light',
+          'eval-needed': 'false',
+          'desktop-smoke': 'false',
+        },
+      );
+      assert.deepEqual(
+        runClassify(
+          { '.github/actions/playwright-chromium/action.yml': 'name: pw\n' },
+          { env: preflight },
+        ),
+        {
+          'has-code': 'true',
+          'has-sidecar': 'false',
+          'gates-needed': 'true',
+          'ops-selftests': 'true',
+          'needs-integration': 'true',
+          'e2e-tier': 'affected',
+          'e2e-affected-shards': '[1]',
+          'e2e-fallback-core': 'true',
+          'verification-tier': 'preflight-light',
+          'eval-needed': 'false',
+          'desktop-smoke': 'false',
+        },
+      );
+      assert.deepEqual(
+        runClassify({ 'docs/research/preflight-doc.md': 'note\n' }, { env: preflight }),
+        {
+          'has-code': 'false',
+          'has-sidecar': 'false',
+          'gates-needed': 'false',
+          'ops-selftests': 'false',
+          'needs-integration': 'false',
+          'e2e-tier': 'none',
+          'e2e-affected-shards': '[1]',
+          'e2e-fallback-core': 'false',
+          'verification-tier': 'full',
+          'eval-needed': 'false',
+          'desktop-smoke': 'false',
+        },
+      );
       git('update-ref', '-d', 'refs/remotes/origin/main');
     }
 
@@ -512,6 +635,9 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'ops-selftests': 'true',
       'needs-integration': 'true',
       'e2e-tier': 'none',
+      'e2e-affected-shards': '[1]',
+      'e2e-fallback-core': 'false',
+      'verification-tier': 'full',
       'eval-needed': 'true',
       'desktop-smoke': 'true',
     });
@@ -528,6 +654,9 @@ test('changes classify script sets outputs across push and pull_request diffs in
         'ops-selftests': 'true',
         'needs-integration': 'true',
         'e2e-tier': 'full',
+        'e2e-affected-shards': '[1]',
+        'e2e-fallback-core': 'false',
+        'verification-tier': 'full',
         'eval-needed': 'true',
         'desktop-smoke': 'true',
       },
@@ -569,6 +698,9 @@ test('changes classify script sets outputs across push and pull_request diffs in
         'ops-selftests': 'false',
         'needs-integration': 'true',
         'e2e-tier': 'affected',
+        'e2e-affected-shards': '[1, 2]',
+        'e2e-fallback-core': 'false',
+        'verification-tier': 'preflight-light',
         'eval-needed': 'false',
         'desktop-smoke': 'false',
       });
