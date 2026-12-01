@@ -8,7 +8,6 @@ import { expect, test } from 'vitest';
 import { testTempDir } from './test-temp-dir.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
-const stepEnv = new URL('../src/step-env.ts', import.meta.url).href;
 const parentWatch = new URL('../../../packages/shared/src/node/parent-watch.ts', import.meta.url)
   .href;
 const profiles = new URL('../../../packages/shared/src/node/credential-profile.ts', import.meta.url)
@@ -33,23 +32,18 @@ test.each(['current', 'legacy'] as const)(
     import { execFileSync } from 'node:child_process';
     import { writeFileSync } from 'node:fs';
     import { dirname, join } from 'node:path';
-    import { prepareStepEnv } from ${JSON.stringify(stepEnv)};
+    import { createCredentialProfile } from ${JSON.stringify(profiles)};
     import { processStartTime } from ${JSON.stringify(parentWatch)};
-    const prepared = prepareStepEnv({
-      git: null, readonlyGit: false, runtimeId: 'antigravity',
-      agentConfig: { cairnHome: process.argv[1] },
-      antigravityToken: JSON.stringify({ kind: 'oauth-personal', token: 'ya29.fixture-oauth-credential', expiresAt: Date.now() + 60000 }),
-    }, []);
-    if ('error' in prepared) throw new Error(prepared.error);
+    const profile = createCredentialProfile(process.argv[1]);
     if (${JSON.stringify(format)} === 'legacy') {
       const startTime = process.platform === 'darwin'
         ? execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(process.pid)], {
             encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' },
           }).trim()
         : processStartTime(process.pid);
-      writeFileSync(join(dirname(prepared.env.HOME), 'owner.json'), JSON.stringify({ pid: process.pid, startTime }));
+      writeFileSync(join(dirname(profile.home), 'owner.json'), JSON.stringify({ pid: process.pid, startTime }));
     }
-    console.log(prepared.env.HOME);
+    console.log(profile.home);
     setInterval(() => {}, 1000);
   `,
       data,
@@ -83,9 +77,7 @@ test.each(['current', 'legacy'] as const)(
       ]);
       if (line === null) throw new Error(Buffer.concat(stderr).toString());
       profile = line;
-      expect(existsSync(join(profile, '.gemini/antigravity-acp/antigravity-oauth-token'))).toBe(
-        true,
-      );
+      expect(existsSync(profile)).toBe(true);
       await sweep();
       expect(existsSync(profile)).toBe(true);
     } finally {

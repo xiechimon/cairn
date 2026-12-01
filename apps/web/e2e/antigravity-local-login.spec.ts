@@ -55,11 +55,8 @@ async function installBridge(
                   (outcome as { ok?: boolean }).ok === true
                     ? {
                         ok: true,
-                        credential: {
-                          kind: 'oauth-personal',
-                          token: `ya29.${'s'.repeat(64)}`,
-                          expiresAt: Date.now() + 3_600_000,
-                        },
+                        ...(status.runnerId !== undefined ? { runnerId: status.runnerId } : {}),
+                        ...(outcome as Record<string, unknown>),
                       }
                     : outcome,
                 );
@@ -132,13 +129,20 @@ async function openDialog(
     if (path === '/api/teams/t1/antigravity-subscriptions') {
       if (route.request().method() === 'POST') {
         const body = route.request().postDataJSON();
-        if (typeof body.token === 'string' && body.token.startsWith('ya29.')) {
+        if (!('token' in body)) {
           expect(body.label).toEqual(expect.any(String));
           calls.desktopLabels.push(body.label);
           const id = `ag-sub-${subscriptions.length + 1}`;
           const signedIn: AntigravitySubscriptionListEntry = {
-            id, kind: 'antigravity-subscription', label: body.label, hasToken: true,
-            expiresAt: OAUTH_EXPIRES_AT, enabled: subscriptions.length === 0, createdAt: Date.now(),
+            id,
+            kind: 'antigravity-subscription',
+            label: body.label,
+            hasToken: false,
+            runnerId: body.runnerId ?? null,
+            runnerLogin: 'ok',
+            expiresAt: null,
+            enabled: subscriptions.length === 0,
+            createdAt: Date.now(),
           };
           subscriptions.push(signedIn);
           return json(signedIn, 201);
@@ -391,13 +395,11 @@ test('a host-keyring subscription detail offers re-login and verifies green afte
   });
   let verifyCalls = 0;
   await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
-    if (path === '/api/teams/t1/antigravity-subscriptions/ag-sub-1/attach-oauth') {
-      expect(route.request().method()).toBe('POST');
-      expect(route.request().postDataJSON()).toMatchObject({ kind: 'oauth-personal' });
+    if (path === '/api/teams/t1/antigravity-subscriptions/ag-sub-1' && route.request().method() === 'PATCH') {
       attached = true;
       return json({
         id: 'ag-sub-1', kind: 'antigravity-subscription', label: 'Antigravity 订阅',
-        hasToken: true, expiresAt: OAUTH_EXPIRES_AT, enabled: true, createdAt: 1,
+        hasToken: false, runnerLogin: 'ok', expiresAt: null, enabled: true, createdAt: 1,
       });
     }
     if (path === '/api/teams/t1/antigravity-subscriptions') {
@@ -406,8 +408,9 @@ test('a host-keyring subscription detail offers re-login and verifies green afte
           id: 'ag-sub-1',
           kind: 'antigravity-subscription',
           label: 'Antigravity 订阅',
-          hasToken: attached,
-          expiresAt: attached ? OAUTH_EXPIRES_AT : null,
+          hasToken: false,
+          runnerLogin: attached ? 'ok' : 'missing_local_login',
+          expiresAt: null,
           enabled: true,
           createdAt: 1,
         },
@@ -801,12 +804,13 @@ test('local Mac sign-in while a manual Verify is running supersedes the stale ch
   let verifyAttempt = 0;
   const { promise: holdFirst, resolve: releaseFirst } = Promise.withResolvers<void>();
 
-  await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
-    if (path === '/api/teams/t1/antigravity-subscriptions/ag-sub-1/attach-oauth') {
+  await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
+    if (path === '/api/teams/t1/antigravity-subscriptions/ag-sub-1' && route.request().method() === 'PATCH') {
       attached = true;
       return json({
         id: 'ag-sub-1', kind: 'antigravity-subscription', label: 'Antigravity 订阅',
-        hasToken: true, oauthPersonal: true, expiresAt: OAUTH_EXPIRES_AT, enabled: true, createdAt: 1,
+        hasToken: false, runnerId: 'm-mac', runnerName: 'studioMac', runnerLogin: 'ok',
+        expiresAt: null, enabled: true, createdAt: 1,
       });
     }
     if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [] });
@@ -817,30 +821,49 @@ test('local Mac sign-in while a manual Verify is running supersedes the stale ch
           id: 'ag-sub-1',
           kind: 'antigravity-subscription',
           label: 'Antigravity 订阅',
-          hasToken: attached,
+          hasToken: false,
           ...(attached
-            ? { oauthPersonal: true }
-            : {
-                runnerId: null,
-                runnerName: null,
-                runnerLogin: 'unavailable',
+            ? {
+                runnerId: 'm-mac',
+                runnerName: 'studioMac',
+                runnerLogin: 'ok' as const,
                 runnerModels: [],
                 runnerLogins: [
                   {
                     runnerId: 'm-mini',
                     name: 'Studio-Mac-mini',
                     online: true,
-                    status: 'missing_local_login',
+                    status: 'missing_local_login' as const,
                   },
                   {
                     runnerId: 'm-mac',
                     name: 'studioMac',
                     online: true,
-                    status: 'missing_local_login',
+                    status: 'ok' as const,
+                  },
+                ],
+              }
+            : {
+                runnerId: null,
+                runnerName: null,
+                runnerLogin: 'unavailable' as const,
+                runnerModels: [],
+                runnerLogins: [
+                  {
+                    runnerId: 'm-mini',
+                    name: 'Studio-Mac-mini',
+                    online: true,
+                    status: 'missing_local_login' as const,
+                  },
+                  {
+                    runnerId: 'm-mac',
+                    name: 'studioMac',
+                    online: true,
+                    status: 'missing_local_login' as const,
                   },
                 ],
               }),
-          expiresAt: attached ? OAUTH_EXPIRES_AT : null,
+          expiresAt: null,
           enabled: true,
           createdAt: 1,
         },
@@ -913,8 +936,8 @@ test('local Mac sign-in while a manual Verify is running supersedes the stale ch
     'passed',
   );
   await expect(detail).toHaveAttribute('data-tone', 'ok');
-  await expect(detail.getByTestId('subscription-status')).toHaveCount(0);
-  await expect(detail).not.toContainText('未登录');
+  await expect(detail.getByTestId('subscription-status')).toContainText('已在 studioMac 登录');
+  await expect(detail).not.toContainText('无法验证');
 });
 
 test('window focus updates local Mac sign-in button and creation shows checking popover immediately', async ({

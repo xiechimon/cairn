@@ -31,14 +31,7 @@ async function installAntigravityBridge(page: Page) {
             w.__agRelogin!.resolve = (outcome) =>
               resolve(
                 (outcome as { ok?: boolean }).ok === true
-                  ? {
-                      ok: true,
-                      credential: {
-                        kind: 'oauth-personal',
-                        token: `ya29.${'r'.repeat(64)}`,
-                        expiresAt: Date.now() + 3_600_000,
-                      },
-                    }
+                  ? { ok: true, runnerId: 'runner-1' }
                   : outcome,
               );
           });
@@ -57,8 +50,9 @@ function expiredAntigravity(renewed: boolean): AntigravitySubscriptionListEntry 
     id: 'ag-exp-1',
     kind: 'antigravity-subscription',
     label: 'Antigravity 订阅',
-    hasToken: true,
-    oauthPersonal: true,
+    hasToken: false,
+    runnerId: 'runner-1',
+    runnerLogin: renewed ? 'ok' : 'missing_local_login',
     expiresAt: renewed ? RENEWED_EXPIRY : PAST_EXPIRY,
     enabled: true,
     models: [{ id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' }],
@@ -76,7 +70,10 @@ test('expired Antigravity card shows primary Sign in again, starts Google sign-i
   await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
     if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [] });
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-    if (path === '/api/teams/t1/antigravity-subscriptions/ag-exp-1/attach-oauth') {
+    if (
+      path === '/api/teams/t1/antigravity-subscriptions/ag-exp-1' &&
+      route.request().method() === 'PATCH'
+    ) {
       attachBodies.push(route.request().postDataJSON());
       renewed = true;
       return json(expiredAntigravity(true));
@@ -122,7 +119,7 @@ test('expired Antigravity card shows primary Sign in again, starts Google sign-i
   });
 
   await expect(dialog).not.toBeVisible();
-  expect(attachBodies).toEqual([expect.objectContaining({ kind: 'oauth-personal' })]);
+  expect(attachBodies).toEqual([{ runnerId: 'runner-1' }]);
   await expect(detail).toHaveAttribute('data-tone', 'ok');
   await expect(detail.getByTestId('subscription-status')).toHaveCount(0);
   await expect(detail.getByTestId('subscription-sign-in-again')).toHaveCount(0);
@@ -130,10 +127,13 @@ test('expired Antigravity card shows primary Sign in again, starts Google sign-i
 
 test('a failed Antigravity re-sign-in says why and retries from the same dialog', async ({ page }) => {
   await installAntigravityBridge(page);
-  await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
+  await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
     if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [] });
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-    if (path === '/api/teams/t1/antigravity-subscriptions/ag-exp-1/attach-oauth') {
+    if (
+      path === '/api/teams/t1/antigravity-subscriptions/ag-exp-1' &&
+      route.request().method() === 'PATCH'
+    ) {
       return json(
         { error: 'Sign in with the Google account originally used for this connection.' },
         409,
@@ -222,8 +222,11 @@ test('Coordinator Antigravity banner opens the same re-sign-in directly and clea
   await mockLive(
     page,
     { threads: [THREAD], messages: [], todos: [TASK], projects: [PROJECT] },
-    (path, _route, json) => {
-      if (path === '/api/teams/t1/antigravity-subscriptions/ag-exp-1/attach-oauth') {
+    (path, route, json) => {
+      if (
+        path === '/api/teams/t1/antigravity-subscriptions/ag-exp-1' &&
+        route.request().method() === 'PATCH'
+      ) {
         renewed = true;
         return json(expiredAntigravity(true));
       }
