@@ -693,6 +693,7 @@ test('only a preflight run scopes the light vitest shards, and only a selection 
   assert.match(select.env.SCOPED, /startsWith\(github\.ref, 'refs\/heads\/preflight\/'\)/);
   assert.match(select.run, /\[ "\$SCOPED" = "true" \] \|\| exit 0/);
   assert.match(select.run, /node scripts\/vitest-select\.mjs --base="\$BASE_SHA"/);
+  assert.match(select.run, /grep -q '"all":false' "\$RUNNER_TEMP\/vitest-selection\.json"/);
   assert.match(select.run, /CAIRN_VITEST_SELECTION=\$RUNNER_TEMP\/vitest-selection\.json/);
   const run = light.steps.find((step) => step.name === 'Test (vitest, light project)').run;
   const onlyWithSelection = /\$\{CAIRN_VITEST_SELECTION:\+--passWithNoTests\}/;

@@ -283,7 +283,9 @@ jobs:
           [ "$SCOPED" = "true" ] || exit 0
           [ -n "$BASE_SHA" ] || exit 0
           node scripts/vitest-select.mjs --base="$BASE_SHA" --out="$RUNNER_TEMP/vitest-selection.json"
-          echo "CAIRN_VITEST_SELECTION=$RUNNER_TEMP/vitest-selection.json" >> "$GITHUB_ENV"
+          if grep -q '"all":false' "$RUNNER_TEMP/vitest-selection.json"; then
+            echo "CAIRN_VITEST_SELECTION=$RUNNER_TEMP/vitest-selection.json" >> "$GITHUB_ENV"
+          fi
 
       - name: Test (vitest, light project)
         run: VITEST_PROJECT_SET=light node scripts/test-temp-run.mjs -- pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }} ${CAIRN_VITEST_SELECTION:+--passWithNoTests}
