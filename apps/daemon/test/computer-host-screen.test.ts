@@ -759,7 +759,21 @@ describe('headless first, the real pointer and keyboard only after a typed refus
     fixture: 'click-semantic-ok',
   });
 
-  test('a key chord the app refuses in the background is retried once with --headed and says so', async () => {
+  test('a key chord the app refuses in the background sends nothing and asks for consent', async () => {
+    const fake = setup([
+      ...observing(),
+      okAfterHeaded('press'),
+      { command: 'press', fixture: 'refusal-chord-background' },
+    ]);
+    const outcome = await fake.screen.act(
+      call({ app: 'nautilus', actions: [{ kind: 'key', key: 'a', modifiers: ['cmd'] }] }),
+    );
+    expect(outcome).toMatchObject({ kind: 'error', delivery: 'not_delivered' });
+    expect(JSON.stringify(outcome)).toContain('allowForeground true');
+    expect(fake.calls().some((entry) => entry.argv.includes('--headed'))).toBe(false);
+  });
+
+  test('with allowForeground the refused key chord is retried once with --headed and says so', async () => {
     const fake = setup([
       ...observing(),
       okAfterHeaded('press'),
@@ -767,7 +781,11 @@ describe('headless first, the real pointer and keyboard only after a typed refus
     ]);
     const result = done(
       await fake.screen.act(
-        call({ app: 'nautilus', actions: [{ kind: 'key', key: 'a', modifiers: ['cmd'] }] }),
+        call({
+          app: 'nautilus',
+          allowForeground: true,
+          actions: [{ kind: 'key', key: 'a', modifiers: ['cmd'] }],
+        }),
       ),
     );
     const presses = fake.calls().filter((entry) => entry.argv[0] === 'press');
@@ -775,21 +793,18 @@ describe('headless first, the real pointer and keyboard only after a typed refus
     expect(result.text).toContain('1. key: delivered (needed the real pointer and keyboard');
   });
 
-  test('a double click refused by headless policy is retried once with --headed and says so', async () => {
+  test('a double click refused by headless policy sends nothing without allowForeground', async () => {
     const fake = setup([
       ...observing(),
       okAfterHeaded('double-click'),
       { command: 'double-click', fixture: 'refusal-pointer-headless' },
     ]);
     await observed(fake);
-    const result = done(
-      await fake.screen.act(
-        call({ app: 'nautilus', actions: [{ kind: 'click', element: 8, double: true }] }),
-      ),
+    const outcome = await fake.screen.act(
+      call({ app: 'nautilus', actions: [{ kind: 'click', element: 8, double: true }] }),
     );
-    const clicks = fake.calls().filter((entry) => entry.argv[0] === 'double-click');
-    expect(clicks.map((entry) => entry.argv.includes('--headed'))).toEqual([false, true]);
-    expect(result.text).toContain('brought the app to the front');
+    expect(outcome).toMatchObject({ kind: 'error', delivery: 'not_delivered' });
+    expect(fake.calls().some((entry) => entry.argv.includes('--headed'))).toBe(false);
   });
 
   test('a key that works in the background never takes the focus', async () => {
@@ -910,7 +925,7 @@ describe('text entry tries the background routes before taking the keyboard', ()
     ]);
   });
 
-  test('when set-value is refused too, typing retries once with --headed and says so', async () => {
+  test('when set-value is refused too, typing sends nothing without allowForeground', async () => {
     const fake = setup([
       ...observing(),
       { command: 'type', has: ['--headed'], fixture: 'click-semantic-ok' },
@@ -918,7 +933,25 @@ describe('text entry tries the background routes before taking the keyboard', ()
       { command: 'set-value', fixture: 'error-type-background-mismatch' },
     ]);
     await observed(fake);
-    const result = done(await fake.screen.act(typing()));
+    const outcome = await fake.screen.act(typing());
+    expect(outcome).toMatchObject({ kind: 'error', delivery: 'not_delivered' });
+    expect(argvOf(fake, 'type').some((entry) => entry.argv.includes('--headed'))).toBe(false);
+  });
+
+  test('with allowForeground, typing refused everywhere else retries once with --headed and says so', async () => {
+    const fake = setup([
+      ...observing(),
+      { command: 'type', has: ['--headed'], fixture: 'click-semantic-ok' },
+      refusedType,
+      { command: 'set-value', fixture: 'error-type-background-mismatch' },
+    ]);
+    await observed(fake);
+    const foreground = call({
+      app: 'nautilus',
+      allowForeground: true,
+      actions: [{ kind: 'type', element: 8, text: 'hello' }],
+    });
+    const result = done(await fake.screen.act(foreground));
     const types = argvOf(fake, 'type');
     expect(types.map((entry) => entry.argv.includes('--headed'))).toEqual([false, true]);
     expect(result.text).toContain('brought the app to the front');

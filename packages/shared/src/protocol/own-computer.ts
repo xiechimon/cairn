@@ -214,7 +214,45 @@ const FORK_BOMB: CommandCheck = {
   test: (text) => text.split('}').some(definesAndForksItself),
 };
 
-const HARDLINE: readonly { pattern: CommandCheck; reason: string }[] = [
+const FOREGROUND_ADVICE =
+  "To open something in the user's apps use open -g, which keeps it in the background, and to click or type in an app use user_computer_observe and user_computer_act. If the user wants the app in front, they say so and run it themselves in Terminal.";
+
+function opensInFront(): CommandCheck {
+  const command = /open(?=\s)/iy;
+  const background = /(?:^|\s)(?:-[a-zA-Z]*g[a-zA-Z]*|--background)(?=\s|$)/;
+  return {
+    test: (text) =>
+      commandStarts(text).some((at) => {
+        const operands = endOfMatchAt(command, text, at);
+        if (operands === null) return false;
+        const rest = text.slice(operands).split(SHELL_SEGMENT_BREAK)[0] ?? '';
+        return !background.test(rest);
+      }),
+  };
+}
+
+const HARDLINE: readonly { pattern: CommandCheck; reason: string; advice?: string }[] = [
+  {
+    pattern: opensInFront(),
+    reason: "open without -g brings the app to the front and takes the user's keyboard",
+    advice: FOREGROUND_ADVICE,
+  },
+  {
+    pattern: matchesInOrderWithinSegment(SHELL_SEGMENT_BREAK, [
+      /\bosascript\b/i,
+      /\b(?:activate|keystroke|key code|reopen|set frontmost|set visible)\b/i,
+    ]),
+    reason: "it activates an app or sends keystrokes, which takes over the user's keyboard",
+    advice: FOREGROUND_ADVICE,
+  },
+  {
+    pattern: eitherOf([
+      commandNamed(String.raw`(?:cliclick|peekaboo)\b`),
+      inShellSegment([/\bagent-desktop\b/i, /--headed\b/i]),
+    ]),
+    reason: 'it drives the real pointer and keyboard, which takes them from the user',
+    advice: FOREGROUND_ADVICE,
+  },
   {
     pattern: removesProtectedFolder(),
     reason: 'it deletes the home folder, a system folder or the root of the disk',
@@ -371,7 +409,7 @@ export function ownComputerHardlineRefusal(command: string): string | null {
   );
   return hit === undefined
     ? null
-    : `This command was not run because ${hit.reason}. The agent never runs it on the user's Mac; if the user really wants it, they run it themselves in Terminal.`;
+    : `This command was not run because ${hit.reason}. ${hit.advice ?? "The agent never runs it on the user's Mac; if the user really wants it, they run it themselves in Terminal."}`;
 }
 
 export function ownComputerCallSummary(tool: string, params: Record<string, unknown>): string {
@@ -403,7 +441,7 @@ const OWN_MAC_SCOPE =
   "The user's own Mac, not the Coordinator computer desktop. Use it when the work lives on their Mac (their apps, files, projects or signed-in sessions). Every call is logged and shown to the user in the conversation.";
 
 const OWN_BROWSER_NOTE =
-  " To work in the user's own Chrome with their signed-in sessions, use app Google Chrome, and only when the user explicitly asks for their own browser; agent-browser stays the default for everything else. Tell the user first that keyboard shortcuts may bring Chrome to the front.";
+  " To work in the user's own Chrome with their signed-in sessions, use app Google Chrome, and only when the user explicitly asks for their own browser; agent-browser stays the default for everything else. Actions run in the background and never take the user's keyboard or pointer; when one cannot, the call fails with nothing sent, so ask the user before repeating it with allowForeground true.";
 
 export const OWN_COMPUTER_TOOLS: readonly RemoteToolDef[] = [
   {
@@ -424,6 +462,11 @@ export const OWN_COMPUTER_TOOLS: readonly RemoteToolDef[] = [
     parameters: obj(
       {
         app: str('The app name exactly as macOS shows it.'),
+        allowForeground: {
+          type: 'boolean',
+          description:
+            'Set true only after the user agreed to bring the app to the front; it then may take their keyboard and pointer for actions the app refuses in the background.',
+        },
         actions: {
           type: 'array',
           description:
@@ -436,7 +479,7 @@ export const OWN_COMPUTER_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: 'user_computer_shell',
-    description: `${OWN_MAC_SCOPE} Run one bash command line as the user on their Mac, or pass cancelCallId to stop a command previously detached to the background. A slow command the user interrupts returns status "running_in_background" and keeps running; it wakes you when it finishes, fails or times out, and if the user asks to stop it, pass its backgroundCallId as cancelCallId. A short list of destructive commands (erasing disks, deleting the home folder or the disk root, shutting down, turning off System Integrity Protection) is always refused. Ask the user before anything else that cannot be undone. Commands run in a sandbox that blocks credential paths and nested sandboxes; if a command returns "blocked by sandbox", try another approach first and set escalate: true only when no sandboxed alternative can do the job. An escalated command runs at once when the user typed the message that started this turn, and otherwise waits on one approval card with the exact command, because that turn was woken by mail, an issue, a schedule or another outside event rather than by the user's own words.`,
+    description: `${OWN_MAC_SCOPE} Run one bash command line as the user on their Mac, or pass cancelCallId to stop a command previously detached to the background. A slow command the user interrupts returns status "running_in_background" and keeps running; it wakes you when it finishes, fails or times out, and if the user asks to stop it, pass its backgroundCallId as cancelCallId. Never bring an app to the front or take the keyboard or pointer from the shell: open files and URLs with open -g, and operate app windows with user_computer_act, not osascript keystrokes. A short list of destructive commands (erasing disks, deleting the home folder or the disk root, shutting down, turning off System Integrity Protection) is always refused. Ask the user before anything else that cannot be undone. Commands run in a sandbox that blocks credential paths and nested sandboxes; if a command returns "blocked by sandbox", try another approach first and set escalate: true only when no sandboxed alternative can do the job. An escalated command runs at once when the user typed the message that started this turn, and otherwise waits on one approval card with the exact command, because that turn was woken by mail, an issue, a schedule or another outside event rather than by the user's own words.`,
     parameters: obj({
       command: str('The command line to run with bash -lc (omit when passing cancelCallId).'),
       cwd: str('Optional working folder inside the home folder; defaults to the home folder.'),

@@ -89,6 +89,7 @@ interface ScreenWindow {
 
 interface Batch {
   typedRef?: string;
+  allowForeground: boolean;
 }
 
 interface Target {
@@ -141,7 +142,11 @@ const observeSchema = z.object({
   app: appSchema,
   query: z.string().trim().min(1).max(200).optional(),
 });
-const actSchema = z.object({ app: appSchema, actions: z.array(z.unknown()) });
+const actSchema = z.object({
+  app: appSchema,
+  actions: z.array(z.unknown()),
+  allowForeground: z.boolean().optional(),
+});
 
 const MODIFIER_NAMES = { cmd: 'ctrl', ctrl: 'ctrl', alt: 'alt', option: 'alt', shift: 'shift' };
 
@@ -230,7 +235,7 @@ export class AgentDesktopHostScreen implements HostScreen {
       const parsed = actSchema.safeParse(call.params);
       if (!parsed.success)
         throw refuseScreen('user_computer_act needs an app name and an actions list');
-      const { app, actions: rawActions } = parsed.data;
+      const { app, actions: rawActions, allowForeground = false } = parsed.data;
       if (rawActions.length === 0)
         throw refuseScreen('user_computer_act needs at least one action');
       if (rawActions.length > SCREEN_MAX_ACTIONS) {
@@ -259,7 +264,7 @@ export class AgentDesktopHostScreen implements HostScreen {
         if ('element' in action && action.element !== undefined) this.ref(target, action.element);
       }
       const done: string[] = [];
-      const batch: Batch = {};
+      const batch: Batch = { allowForeground };
       for (const [index, action] of actions.entries()) {
         let note: string | undefined;
         try {
@@ -589,15 +594,33 @@ export class AgentDesktopHostScreen implements HostScreen {
     action: ScreenAction,
     call: ScreenCall,
     budget: { endsAt: number },
+    batch: Batch,
+    app: string,
   ): Promise<string | undefined> {
     const first = await this.run(args, call, budget);
     if (first.kind === 'envelope' && needsPhysicalInput(first.envelope)) {
+      this.requireForeground(batch, app, index, ran, action);
       const [command = '', ...rest] = args;
       await this.step([command, '--headed', ...rest], index, ran, action, call, budget);
       return TOOK_FOCUS_NOTE;
     }
     this.settled(first, ran, action, index);
     return undefined;
+  }
+
+  private requireForeground(
+    batch: Batch,
+    app: string,
+    index: number,
+    ran: number,
+    action: ScreenAction,
+  ): void {
+    if (batch.allowForeground) return;
+    throw new ScreenStop({
+      kind: 'error',
+      message: `Action ${index + 1} (${action.kind}) needs ${app} in the front: ${app} refuses it in the background, and doing it would take over the user's keyboard and pointer. Nothing was sent. Ask the user whether you may bring ${app} to the front; if they agree, repeat the call with allowForeground true.`,
+      delivery: ran > 0 ? 'unknown' : 'not_delivered',
+    });
   }
 
   private settled(result: RunResult, ran: number, action: ScreenAction, index: number): unknown {
@@ -649,7 +672,7 @@ export class AgentDesktopHostScreen implements HostScreen {
     let extra = 0;
     const go = (...args: string[]) => this.step(args, index, ran + extra, action, call, budget);
     const goPhysical = (...args: string[]) =>
-      this.physicalStep(args, index, ran + extra, action, call, budget);
+      this.physicalStep(args, index, ran + extra, action, call, budget, batch, target.app);
     const find = (...args: string[]) =>
       this.firstMatch(args, index, ran + extra, action, call, budget);
     const scope = ['--window-id', target.windowId];
@@ -671,6 +694,7 @@ export class AgentDesktopHostScreen implements HostScreen {
             batch.typedRef = ref;
             return SET_VALUE_NOTE;
           }
+          this.requireForeground(batch, target.app, index, ran, action);
           await this.step(
             ['type', '--headed', '--', ref, action.text],
             index,

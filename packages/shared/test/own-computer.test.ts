@@ -139,7 +139,9 @@ describe("the owner's Mac hardline list", () => {
     'echo "$(date)" `whoami` && (cd /tmp && ls)',
     'xcodebuild -scheme Cairn build',
     "xcodebuild test -destination 'platform=iOS Simulator,name=iPhone 15 Pro'",
-    'open -a "System Settings"',
+    'open -g -a "System Settings"',
+    'open -ga "Google Chrome" https://example.com',
+    'echo open the door',
     'adb devices',
     'adb devices -l',
     'adb version',
@@ -156,6 +158,25 @@ describe("the owner's Mac hardline list", () => {
     'X=$HOME/bin; $X/tool --version',
   ])('runs %j', (command) => {
     expect(ownComputerHardlineRefusal(command)).toBeNull();
+  });
+});
+
+describe('shell commands that would take the front window or the keyboard', () => {
+  test.each([
+    'open -a "Google Chrome" https://example.com',
+    'open https://example.com',
+    'open -R ~/Desktop/report.pdf',
+    'cd /tmp && open -a Notes',
+    'osascript -e \'tell application "Google Chrome" to activate\'',
+    'osascript -e \'tell application "System Events" to keystroke "hello"\'',
+    'osascript -e \'tell application "System Events" to key code 36\'',
+    'agent-desktop type --headed -- @s1:e3 hello',
+    'cliclick c:100,100',
+  ])('refuses %j and points to open -g and the act tool', (command) => {
+    const refusal = ownComputerHardlineRefusal(command);
+    expect(refusal).toMatch(/^This command was not run because /);
+    expect(refusal).toContain('open -g');
+    expect(refusal).toContain('user_computer_act');
   });
 });
 
