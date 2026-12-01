@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const MODULE = /\.[cm]?[jt]sx?$/;
@@ -18,7 +19,7 @@ const RUN_ALL_TRIGGERS = [
   /(^|\/)tsconfig[^/]*\.json$/,
   /(^|\/)(vitest|vite)\.config\.[cm]?[jt]s$/,
   /^\.github\/(workflows\/ci\.yml|actions\/)/,
-  /^scripts\/(vitest-select|vitest-timed-shard|timed-partition|test-admission|heavy-slots|test-temp-run|ci-failed-only-state)\.mjs$/,
+  /^scripts\/(vitest-select|vitest-select\.config|vitest-timed-shard|timed-partition|test-admission|heavy-slots|test-temp-run|ci-failed-only-state)\.[cm]?[jt]s$/,
 ];
 const REPO_READER =
   /readFile|readdir|existsSync|statSync|stat\(|openSync|createReadStream|\bglob(Sync)?\(|tinyglobby|fast-glob|import\.meta\.glob/;
@@ -113,9 +114,12 @@ async function selectSide(vitest, root, allSpecs, changes, alwaysRun) {
   return { all: false, files, reasons: classified.reasons };
 }
 
+export const SELECTOR_CONFIG = fileURLToPath(new URL('./vitest-select.config.ts', import.meta.url));
+
 export async function selectTests({ root = REPO_ROOT, changes, alwaysRun, vitestOptions = {} }) {
   const { createVitest } = await import('vitest/node');
   const vitest = await createVitest('test', {
+    config: SELECTOR_CONFIG,
     watch: false,
     run: true,
     root,

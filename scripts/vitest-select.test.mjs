@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -6,19 +7,21 @@ import {
   gitChanges,
   mayReadRepo,
   readsOutsideImports,
+  SELECTOR_CONFIG,
   selectTests,
 } from './vitest-select.mjs';
 
 const FIXTURE = resolve(import.meta.dirname, 'fixtures/vitest-select');
+const ALIAS_FIXTURE = resolve(import.meta.dirname, 'fixtures/vitest-select-alias');
 const modified = (...paths) => paths.map((path) => ({ status: 'M', path }));
 const fixtureFile = (name) => join(FIXTURE, name);
 
-async function select(changes, alwaysRun = ['repo-tree.ts']) {
+async function select(changes, alwaysRun = ['repo-tree.ts'], options = {}) {
   return selectTests({
     root: FIXTURE,
     changes,
     alwaysRun,
-    vitestOptions: { config: false, include: ['**/*.check.ts'] },
+    vitestOptions: { include: ['**/*.check.ts'], ...options },
   });
 }
 
@@ -27,6 +30,24 @@ test('a changed module selects only the tests whose imports reach it, plus repo 
   assert.equal(verdict.all, false);
   assert.equal(verdict.total, 3);
   assert.deepEqual(verdict.files, [fixtureFile('a.check.ts'), fixtureFile('tree.check.ts')]);
+});
+
+test('a config-defined alias is followed like a relative import', async () => {
+  const verdict = await selectTests({
+    root: ALIAS_FIXTURE,
+    changes: modified('src/aliased.ts'),
+    alwaysRun: [],
+    vitestOptions: { config: join(ALIAS_FIXTURE, 'vitest.config.ts') },
+  });
+  assert.deepEqual(verdict.files, [join(ALIAS_FIXTURE, 'src/alias.check.ts')]);
+});
+
+test('the selector loads its own config, which carries the web alias', () => {
+  const config = readFileSync(SELECTOR_CONFIG, 'utf8');
+  assert.match(config, /find: '@'/);
+  assert.match(config, /find: \/\^cn\$\//);
+  assert.match(config, /new URL\('\.\.\/apps\/web\/src'/);
+  assert.equal(SELECTOR_CONFIG, resolve(import.meta.dirname, 'vitest-select.config.ts'));
 });
 
 test('a config file among the repo readers does not widen the selection to every test', async () => {
