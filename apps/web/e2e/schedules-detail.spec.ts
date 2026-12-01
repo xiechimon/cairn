@@ -230,7 +230,10 @@ test('a rejected save keeps the editor and its input for retry', async ({ page }
   await editor(page).getByRole('textbox', { name: 'Saved prompt' }).fill('Keep this draft');
   probe.rejectNext();
   await editor(page).getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(editor(page).getByRole('alert')).toContainText('Schedule update failed');
+  await expect(editor(page).getByRole('alert')).toContainText(
+    'The state changed elsewhere. Refresh and try again.',
+  );
+  await expect(editor(page).getByRole('alert')).toHaveAttribute('title', /Schedule update failed/);
   await scheduleShot(page, 'schedule-editor-error.png');
   await expect(editor(page).getByRole('textbox', { name: 'Saved prompt' })).toHaveValue('Keep this draft');
   await editor(page).getByRole('button', { name: 'Save', exact: true }).click();

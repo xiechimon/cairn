@@ -13,6 +13,7 @@ import { SegmentedTabs } from '../components/segmented.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
+import { Separator } from '../components/ui/separator.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
@@ -510,7 +511,8 @@ export function CreateMachineDialog({
             </div>
           )}
           {phoneHost !== null && (
-            <div className="border-t border-border pt-4">
+            <div className="flex flex-col gap-4">
+              <Separator />
               <Button
                 variant="outline"
                 size="sm"

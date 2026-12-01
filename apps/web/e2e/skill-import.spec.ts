@@ -141,7 +141,8 @@ test('live import 400: dialog stays open, error row headline + server verbatim d
   await expect(dialog).toBeVisible();
   const error = dialog.getByRole('alert');
   await expect(error).toContainText('来源未通过校验');
-  await expect(error.locator('span')).toContainText('no SKILL.md found');
+  await expect(error).toHaveAttribute('title', /no SKILL\.md found/);
+  await expect(error).not.toContainText('no SKILL.md found');
   await expect(page.getByTestId('resource-row')).toHaveCount(0);
 });
 
@@ -159,7 +160,8 @@ test('live import 409 same name: headline translated readably', async ({ page })
   await expect(dialog).toBeVisible();
   const error = dialog.getByRole('alert');
   await expect(error).toContainText('同名技能已存在');
-  await expect(error.locator('span')).toContainText('already exists');
+  await expect(error).toHaveAttribute('title', /already exists/);
+  await expect(error).not.toContainText('already exists');
 });
 
 test('pick from this machine: imported and unimportable rows are disabled, two picks with one id are not allowed', async ({ page }) => {
@@ -219,7 +221,11 @@ test('pick from this machine: three picks with one failure keep the two that wor
   await dialog.getByRole('button', { name: '导入 3 个' }).click();
 
   await expect(rows.filter({ hasText: 'beta' }).getByRole('alert')).toContainText('来源未通过校验');
-  await expect(rows.filter({ hasText: 'beta' }).getByRole('alert')).toContainText('logo.png');
+  await expect(rows.filter({ hasText: 'beta' }).getByRole('alert')).toHaveAttribute(
+    'title',
+    /logo\.png/,
+  );
+  await expect(rows.filter({ hasText: 'beta' }).getByRole('alert')).not.toContainText('logo.png');
   await expect(dialog.getByRole('button', { name: '导入 1 个' })).toBeVisible();
   expect(importCalls.map((c) => c.body)).toEqual([
     { localPath: `${SHARED}alpha` },

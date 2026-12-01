@@ -47,6 +47,7 @@ import { DIALOG_PRIMARY_BUTTON } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { Popover, PopoverContent } from '../components/ui/popover.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
+import { Separator } from '../components/ui/separator.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import type { ModelOption, ProjectContent } from '../fixtures/records.js';
@@ -76,7 +77,8 @@ const EMPTY_ROUTING: TeamRoutingSettings = { rules: [], policies: [] };
 
 function Section({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-2 border-t border-border pt-5 first:border-t-0 first:pt-1">
+    <section className="group/section flex flex-col gap-2 first:pt-1">
+      <Separator className="mb-3 group-first/section:hidden" />
       {title !== undefined && <h3 className={HEAD_CLS}>{title}</h3>}
       {children}
     </section>

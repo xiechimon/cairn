@@ -134,25 +134,32 @@ export function DeviceCode({
 
 export function SignInView({
   instruction,
+  media,
   code,
+  actions,
   waiting,
   failure,
   onCancel,
   cancelTestId,
   testId = 'sign-in-view',
+  className,
 }: {
   instruction?: ReactNode;
+  media?: ReactNode;
   code?: { value: string; expired?: boolean; clipboard?: CodeCopy } | 'loading';
+  actions?: ReactNode;
   waiting?: string | null;
   failure?: string | null;
   onCancel?: () => void;
   cancelTestId?: string;
   testId?: string;
+  className?: string;
 }) {
   const { t } = useI18n();
   return (
-    <div data-testid={testId} className="flex min-w-0 flex-col gap-3">
+    <div data-testid={testId} className={cn('flex min-w-0 flex-col gap-3', className)}>
       {instruction != null && <p className="m-0 text-ui text-foreground">{instruction}</p>}
+      {media != null && <div className="flex justify-center">{media}</div>}
       {code === 'loading' ? (
         <Skeleton
           aria-hidden="true"
@@ -161,6 +168,9 @@ export function SignInView({
       ) : code !== undefined ? (
         <DeviceCode code={code.value} expired={code.expired === true} clipboard={code.clipboard} />
       ) : null}
+      {actions != null && (
+        <div className="flex flex-wrap items-center justify-center gap-2">{actions}</div>
+      )}
       {waiting != null && waiting !== '' && (
         <div className="flex min-h-8 items-center gap-2 pointer-coarse:min-h-11">
           <RingSpinner role="presentation" aria-hidden="true" className="size-4 flex-none" />

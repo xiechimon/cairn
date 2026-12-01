@@ -7,6 +7,7 @@ import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../componen
 import { SegmentedTabs } from '../components/segmented.js';
 import { Checkbox } from '../components/ui/checkbox.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
+import { Empty } from '../components/ui/empty.js';
 import { FieldError } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
@@ -43,12 +44,7 @@ function serverErrorCopy(err: unknown, t: (s: string) => string): ErrorCopy {
 
 function ErrorLine({ error }: { error: ErrorCopy }) {
   return (
-    <FieldError>
-      {error.headline}
-      {error.detail !== '' && (
-        <span className="mt-0.5 block text-content-tertiary">{error.detail}</span>
-      )}
-    </FieldError>
+    <FieldError title={error.detail !== '' ? error.detail : undefined}>{error.headline}</FieldError>
   );
 }
 
@@ -298,11 +294,14 @@ export function SkillImportDialog({ open, onClose }: { open: boolean; onClose: (
               {candidatesQ.isError ? (
                 <ErrorLine error={serverErrorCopy(candidatesQ.error, t)} />
               ) : candidatesQ.isPending && live ? null : shown.length === 0 ? (
-                <p data-testid="skill-candidates-empty" className="text-meta text-content-tertiary">
+                <Empty
+                  data-testid="skill-candidates-empty"
+                  className="flex-none items-start justify-start p-0 text-left text-meta text-content-tertiary"
+                >
                   {candidates.length === 0
                     ? t('本机 ~/.agents/skills 和 ~/.claude/skills 里没有技能。')
                     : t('没有匹配的技能。')}
-                </p>
+                </Empty>
               ) : (
                 <CandidateList
                   candidates={shown}

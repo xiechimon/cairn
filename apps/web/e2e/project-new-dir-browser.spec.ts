@@ -260,7 +260,8 @@ test('list 500 → error row inside the overlay, overlay stays open, breadcrumb 
   await row(page, 'boom').getByRole('button', { name: 'boom', exact: true }).click();
   const error = page.getByRole('alert');
   await expect(error).toBeVisible();
-  await expect(error).toContainText('boom');
+  await expect(error).toContainText('服务暂时异常，请稍后重试。');
+  await expect(error).toHaveAttribute('title', /boom/);
 
   await expect(page.getByRole('dialog', DIALOG)).toBeVisible();
   await expect(crumb(page, 'e2e')).toBeVisible();
@@ -296,7 +297,7 @@ test('409 busy → overlay does not open, only the hint row (#440 behavior untou
   await expect(page.getByRole('dialog', DIALOG)).toHaveCount(0);
 });
 
-test('pick misclassified error (500 with no reason) → overlay does not open, raw text passes through to the hint row', async ({ page }) => {
+test('pick misclassified error (500 with no reason) → overlay does not open, controlled copy + raw text in title', async ({ page }) => {
   await stubBoot(page);
 
   await page.route('**/api/fs/pick', (route, request) => {
@@ -306,7 +307,9 @@ test('pick misclassified error (500 with no reason) → overlay does not open, r
   await stubFsList(page);
   await openLocalFace(page);
   await page.getByRole('button', { name: '浏览' }).click();
-  await expect(page.getByRole('status')).toContainText('pick exploded');
+  await expect(page.getByRole('status')).toContainText('无法打开系统文件夹对话框');
+  await expect(page.getByRole('status')).toHaveAttribute('title', /pick exploded/);
+  await expect(page.getByRole('status')).not.toContainText('pick exploded');
   await expect(page.getByRole('dialog', DIALOG)).toHaveCount(0);
 });
 

@@ -105,7 +105,7 @@ export function ProjectNewPage() {
   const [githubRepo, setGithubRepo] = useState('');
   const [localPath, setLocalPath] = useState('');
   const [pickBusy, setPickBusy] = useState(false);
-  const [pickHint, setPickHint] = useState<string | null>(null);
+  const [pickHint, setPickHint] = useState<{ text: string; detail?: string } | null>(null);
   const [browseOpen, setBrowseOpen] = useState(false);
   const [repoOpen, setRepoOpen] = useState(false);
   const [manualRepo, setManualRepo] = useState(false);
@@ -201,13 +201,13 @@ export function ProjectNewPage() {
       onError: (err) => {
         markErrorSurfaced(err);
         const reason = err instanceof ApiError ? err.reason : undefined;
-        setPickHint(
-          reason !== undefined && reason in FS_PICK_ERROR_COPY
-            ? t(FS_PICK_ERROR_COPY[reason as FsPickErrorReason])
-            : err instanceof ApiError
-              ? err.message
+        setPickHint({
+          text:
+            reason !== undefined && reason in FS_PICK_ERROR_COPY
+              ? t(FS_PICK_ERROR_COPY[reason as FsPickErrorReason])
               : t('无法打开系统文件夹对话框'),
-        );
+          ...(err instanceof Error && err.message !== '' ? { detail: err.message } : {}),
+        });
         if (reason === 'unavailable') setBrowseOpen(true);
       },
       onSettled: () => setPickBusy(false),
@@ -267,18 +267,19 @@ export function ProjectNewPage() {
       : null;
   const [submittedPath, setSubmittedPath] = useState<string | null>(null);
   const createError = mutations.createProject.error;
-  const localErrorCopy = (reason: string | undefined, message: string): string =>
+  const localErrorCopy = (reason: string | undefined): string =>
     reason !== undefined && reason in LOCAL_ERROR_REASON_COPY
       ? t(LOCAL_ERROR_REASON_COPY[reason as LocalErrorReason])
-      : message;
-  const localErrorText =
+      : t('请求未通过，请检查填写内容后重试。');
+  const localErrorActive =
     repoSel === 'local' &&
     submittedPath !== null &&
     submittedPath === localPath.trim() &&
     createError instanceof ApiError &&
-    createError.status === 400
-      ? localErrorCopy(createError.reason, createError.message)
-      : null;
+    createError.status === 400;
+  const localErrorText = localErrorActive ? localErrorCopy(createError.reason) : null;
+  const localErrorDetail =
+    localErrorActive && createError.message !== '' ? createError.message : undefined;
 
   const submit = () => {
     if (blockDemoWrite()) return;
@@ -307,7 +308,8 @@ export function ProjectNewPage() {
       onError: (error) => {
         const inlineHandled =
           repoSel === 'local' && error instanceof ApiError && error.status === 400;
-        if (!inlineHandled) toastError(t('创建项目失败，请重试。'), error);
+        if (inlineHandled) markErrorSurfaced(error);
+        else toastError(t('创建项目失败，请重试。'), error);
       },
     });
   };
@@ -598,18 +600,30 @@ export function ProjectNewPage() {
               </div>
             )}
             {showGithubField && disconnectReason !== null && (
-              <div className={`${FIELD_NOTE_CLS} text-destructive`} role="alert">
-                {t('GitHub 连接已断开')}：{disconnectReason}
+              <div
+                className={`${FIELD_NOTE_CLS} text-destructive`}
+                role="alert"
+                title={disconnectReason}
+              >
+                {t('GitHub 连接已断开')}
               </div>
             )}
             {localErrorText !== null && (
-              <div className={`${FIELD_NOTE_CLS} text-destructive`} role="alert">
+              <div
+                className={`${FIELD_NOTE_CLS} text-destructive`}
+                role="alert"
+                title={localErrorDetail}
+              >
                 {localErrorText}
               </div>
             )}
             {repoSel === 'local' && pickHint !== null && (
-              <div className={`${FIELD_NOTE_CLS} text-content-tertiary`} role="status">
-                {pickHint}
+              <div
+                className={`${FIELD_NOTE_CLS} text-content-tertiary`}
+                role="status"
+                title={pickHint.detail}
+              >
+                {pickHint.text}
               </div>
             )}
             {repoSel === 'local' && (

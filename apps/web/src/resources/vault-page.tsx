@@ -15,6 +15,7 @@ import { QueryBoundary } from '../components/query-state.js';
 import { SETTINGS_ROW_CLS } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
+import { Empty } from '../components/ui/empty.js';
 import { toastError } from '../components/ui/toaster.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -259,14 +260,14 @@ export function VaultPage() {
             errorTitle={t('网站授权未能加载')}
             className="mt-3"
             empty={
-              <div
+              <Empty
                 className={cn(
                   SETTINGS_ROW_CLS,
-                  'mt-3 rounded-(--radius-card) bg-card ring-1 ring-border text-ui text-content-tertiary',
+                  'mt-3 flex-none flex-row items-center justify-start rounded-(--radius-card) bg-card text-left text-ui text-content-tertiary ring-1 ring-border',
                 )}
               >
                 <span className="min-w-0 truncate">{t('暂无已批准的网站')}</span>
-              </div>
+              </Empty>
             }
           >
             <ResourceList className="mt-3">

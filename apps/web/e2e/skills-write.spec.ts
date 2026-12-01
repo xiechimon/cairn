@@ -153,7 +153,8 @@ test('live create name-collision 409: dialog stays open, error row headline + se
   await expect(dialog).toBeVisible();
   const error = dialog.getByRole('alert');
   await expect(error).toContainText('同名技能已存在');
-  await expect(error.locator('span')).toContainText('skill directory deploy already exists');
+  await expect(error).toHaveAttribute('title', /skill directory deploy already exists/);
+  await expect(error).not.toContainText('skill directory deploy already exists');
 });
 
 test('live edit: row click prefills the frontmatter split, list reads back consistent after PUT', async ({ page }) => {

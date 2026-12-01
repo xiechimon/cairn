@@ -177,11 +177,8 @@ export function SkillDialog({
     >
       {error !== null && fields === null ? (
         <FormStack className="max-w-none">
-          <FieldError>
+          <FieldError title={error.detail !== '' ? error.detail : undefined}>
             {error.headline}
-            {error.detail !== '' && (
-              <span className="mt-0.5 block text-content-tertiary">{error.detail}</span>
-            )}
           </FieldError>
         </FormStack>
       ) : fields === null ? (
@@ -239,11 +236,8 @@ export function SkillDialog({
             )}
           </FormField>
           {error !== null && (
-            <FieldError>
+            <FieldError title={error.detail !== '' ? error.detail : undefined}>
               {error.headline}
-              {error.detail !== '' && (
-                <span className="mt-0.5 block text-content-tertiary">{error.detail}</span>
-              )}
             </FieldError>
           )}
         </FormStack>

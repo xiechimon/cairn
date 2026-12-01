@@ -3,6 +3,7 @@ import { cn } from 'cn';
 import { ChartColumn, TriangleAlert } from 'lucide-react';
 import {
   type CSSProperties,
+  Fragment,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
@@ -21,6 +22,7 @@ import { useNarrow } from '../board/use-narrow.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ModelMark, resolveModelClientEntry } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
+import { Separator } from '../components/ui/separator.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -516,30 +518,30 @@ function Ranking({
     <section data-testid={testId} className="flex min-w-0 flex-col">
       <h3 className="m-0 pb-1 text-ui font-medium text-foreground">{title}</h3>
       {rows.map((row) => (
-        <div
-          key={row.id}
-          className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-t border-border py-2.5"
-        >
-          <span className="inline-flex min-w-0 items-center gap-2 text-ui text-foreground">
-            {row.lead}
-            <span className="min-w-0 truncate">
-              {row.name}
-              {row.note !== undefined && (
-                <span className="ml-1.5 text-meta text-content-tertiary">{row.note}</span>
-              )}
+        <Fragment key={row.id}>
+          <Separator />
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2.5">
+            <span className="inline-flex min-w-0 items-center gap-2 text-ui text-foreground">
+              {row.lead}
+              <span className="min-w-0 truncate">
+                {row.name}
+                {row.note !== undefined && (
+                  <span className="ml-1.5 text-meta text-content-tertiary">{row.note}</span>
+                )}
+              </span>
             </span>
-          </span>
-          <span className="font-mono text-meta tabular-nums text-foreground">
-            {formatTokens(row.tokens)}
-            <span className="ml-2 text-content-tertiary">{percent(row.tokens / total)}</span>
-          </span>
-          <span className="col-span-2 block h-0.5 rounded-full bg-(--heat-0)">
-            <i
-              className="block h-full rounded-full bg-(--heat-2)"
-              style={{ width: `${(row.tokens / top) * 100}%` }}
-            />
-          </span>
-        </div>
+            <span className="font-mono text-meta tabular-nums text-foreground">
+              {formatTokens(row.tokens)}
+              <span className="ml-2 text-content-tertiary">{percent(row.tokens / total)}</span>
+            </span>
+            <span className="col-span-2 block h-0.5 rounded-full bg-(--heat-0)">
+              <i
+                className="block h-full rounded-full bg-(--heat-2)"
+                style={{ width: `${(row.tokens / top) * 100}%` }}
+              />
+            </span>
+          </div>
+        </Fragment>
       ))}
     </section>
   );
