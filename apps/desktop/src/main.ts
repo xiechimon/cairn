@@ -783,23 +783,23 @@ function showRestored(window: BrowserWindow, restore: RelaunchWindow | null): vo
 
 const restartHosts = createHostRestarter();
 
-function restartForSwitch(): void {
+function restartApp(
+  args: string[],
+  rememberWindow: () => void,
+  quit: () => void = () => app.quit(),
+): void {
   setTimeout(() => app.exit(0), STOP_TIMEOUT_MS + 3_000).unref();
-  const args = relaunchArgs(false);
   if (process.platform !== 'darwin') {
     app.relaunch({ args });
-    app.quit();
+    quit();
     return;
   }
   const target: ReplacementTarget = { pid: process.pid, executablePath: process.execPath, args };
-  restartHosts(
-    {
-      rememberWindow: () => rememberWindowForRelaunch(true),
-      quit: () => app.quit(),
-      fallback: () => app.relaunch({ args }),
-    },
-    target,
-  );
+  restartHosts({ rememberWindow, quit, fallback: () => app.relaunch({ args }) }, target);
+}
+
+function restartForSwitch(): void {
+  restartApp(relaunchArgs(false), () => rememberWindowForRelaunch(true));
 }
 
 function switchDesktopHost(userData: string, id: string): void {
@@ -1717,7 +1717,10 @@ function serveUpdates(
     }
     writeHostStatus(state);
   };
-  const created = createUpdater(publishLocalState, { beforeRelaunch: rememberWindowForRelaunch });
+  const created = createUpdater(publishLocalState, {
+    beforeRelaunch: rememberWindowForRelaunch,
+    relaunch: (args) => restartApp(args, () => {}),
+  });
   updater = created;
   writeHostStatus(created.state());
   publishRemoteState = (state) => {
@@ -1971,8 +1974,6 @@ function serveUpdates(
   });
 }
 
-const QUIT_FALLBACK_MS = 30_000;
-
 interface VersionGuard {
   step(event: GuardEvent, reason: string): Promise<GuardAction>;
   rollingBack(): boolean;
@@ -2101,10 +2102,7 @@ function armVersionGuard(userData: string): VersionGuard | null {
           at,
         },
       });
-      rememberWindowForRelaunch();
-      app.relaunch({ args: relaunchArgs(true) });
-      setTimeout(() => app.exit(1), QUIT_FALLBACK_MS).unref();
-      app.quit();
+      restartApp(relaunchArgs(true), rememberWindowForRelaunch);
     } catch (error) {
       appendUpdateLog(userData, `rollback of ${installed.version} failed: ${messageOf(error)}`);
       const copy = couldNotStartCopy(await windowLocale(), `${reason}\n\n${messageOf(error)}`);
@@ -2230,8 +2228,11 @@ async function settleLaunch(userData: string): Promise<LaunchVerdict> {
   }
   if (verdict === 'relaunch') {
     quitting = true;
-    app.relaunch({ args: [...relaunchArgs(BACKGROUND_LAUNCH), LAUNCH_SETTLED_FLAG] });
-    app.exit(0);
+    restartApp(
+      [...relaunchArgs(BACKGROUND_LAUNCH), LAUNCH_SETTLED_FLAG],
+      () => {},
+      () => app.exit(0),
+    );
   }
   return verdict;
 }

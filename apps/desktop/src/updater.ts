@@ -73,14 +73,9 @@ export function relaunchArgs(background: boolean): string[] {
   return background ? [...args, BACKGROUND_LAUNCH_FLAG] : args;
 }
 
-function relaunch(when: Exclude<ApplyWhen, 'none'>): void {
-  app.relaunch({ args: relaunchArgs(when === 'background') });
-  setTimeout(() => app.exit(0), QUIT_FALLBACK_MS).unref();
-  app.quit();
-}
-
 export interface UpdaterHooks {
   beforeRelaunch(): void;
+  relaunch(args: string[]): void;
 }
 
 export function createUpdater(
@@ -294,7 +289,7 @@ export function createUpdater(
       if (when === 'none') return;
       set({ status: 'restarting', version: staged.version });
       hooks.beforeRelaunch();
-      relaunch(when);
+      hooks.relaunch(relaunchArgs(when === 'background'));
     } catch (error) {
       set({ status: 'error', message: messageOf(error) });
       throw error;
