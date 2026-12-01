@@ -127,6 +127,43 @@ test.describe('live', () => {
   });
 });
 
+test.describe('heatmap outline under a transformed ancestor', () => {
+  test('the current month outline keeps its gaps while the page is still scaling in', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.clock.setFixedTime(new Date('2026-11-21T12:00:00Z'));
+    await page.addInitScript(() => {
+      const style = document.createElement('style');
+      style.textContent =
+        '[data-testid="usage-heatmap-frame"] { transform: scale(0.9); transform-origin: 0 0; }';
+      document.addEventListener('DOMContentLoaded', () => document.head.append(style));
+    });
+    await mockLive(page, { threads: [], messages: [] }, (path, _route, json) =>
+      path === '/api/teams/t1/usage/daily'
+        ? json({
+            days: [day('2026-11-02', 4000, 0, { 'cc/haiku': 4000 })],
+            models: [{ key: 'cc/haiku', name: 'claude-haiku-5-5', provider: 'Claude Code' }],
+            projects: [],
+          })
+        : undefined,
+    );
+    await page.goto('/app/usage');
+    const days = page.locator('[data-testid="usage-heatmap"] [data-day^="2026-11-"]');
+    await expect(days).toHaveCount(21);
+    const outline = page.getByTestId('usage-current-month').locator('path');
+    await expect(outline).toBeVisible();
+    const left = await days.evaluateAll((els) =>
+      Math.min(...els.map((el) => el.getBoundingClientRect().left)),
+    );
+    const first = (await cell(page, '2026-11-02').boundingBox())!;
+    const next = (await cell(page, '2026-11-09').boundingBox())!;
+    const half = (next.x - first.x - first.width) / 2;
+    const line = await outline.evaluate((el) => el.getBoundingClientRect().left);
+    expect(Math.abs(line - (left - half))).toBeLessThan(1);
+  });
+});
+
 test('each conversation lists what it cost by model, unpriced models in tokens', async ({
   page,
 }) => {

@@ -291,13 +291,14 @@ function useCellMetrics(ref: RefObject<HTMLDivElement | null>) {
   useLayoutEffect(() => {
     const grid = ref.current;
     if (!grid) return;
-    const measure = () => {
+    const measure = (entries: ResizeObserverEntry[]) => {
+      const height = entries.at(-1)?.borderBoxSize[0]?.blockSize;
+      if (height === undefined) return;
       const cell = grid.querySelector('[data-day]');
       const radius = cell ? Number.parseFloat(getComputedStyle(cell).borderTopLeftRadius) : 0;
       const gap = Number.parseFloat(getComputedStyle(grid).rowGap) || 0;
-      setMetrics({ pitch: (grid.getBoundingClientRect().height + gap) / 7, gap, radius });
+      setMetrics({ pitch: (height + gap) / 7, gap, radius });
     };
-    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(grid);
     return () => observer.disconnect();
