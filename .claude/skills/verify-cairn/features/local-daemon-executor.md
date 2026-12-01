@@ -13,9 +13,7 @@ The task execution chain for local-repo projects (spec 12 G2-T2, #362): the daem
 ## How to get to it (user POV)
 
 - Execution surface: create a local project (see [local-repo-api.md](./local-repo-api.md)) -> create a task -> start the build (withPlan) -> confirm -> execute -> request merge; watch the user repo's branches/HEAD/worktree.
-- Driving: this feature has no current case; all registered ones are judged stale / host-bound and refuse to run without `--force` (the refusal prints the reason), `vp.mjs list local-daemon-executor` lists the usage:
-  - `vp.mjs drive local-daemon-executor local-unreachable`: agent creation without machineId, 400 since ADR 0019.
-  - `vp.mjs drive local-daemon-executor mea-live-claude-code`: runs only on the designated remote host.
+- Driving: `vp.mjs drive local-daemon-executor mea-live-claude-code` (host-bound; requires `--force` and the designated remote host).
 
 ## Driving it with integration E2E + fixture e2e
 
@@ -26,7 +24,6 @@ Preconditions: all proxy env unset (loopback through a proxy = false positive); 
 - The argv credential discipline + the workspace landing surface: `cd apps/daemon && npx vitest run test/local-executor.test.ts` (PATH-shim capture of the fork+exec command line).
 - The server claim/token wiring: `cd apps/server && npx vitest run test/g2t2-executor-wire.test.ts`.
 - The unreachable fail-loud unit-test surface: `cd apps/daemon && npx vitest run test/workspace-local-unreachable.test.ts test/runner-local.test.ts` (L1-L5 + failure modes 10/11).
-- The unreachable fail-loud live surface (real daemon + stub LLM): `node .claude/skills/verify-cairn/archive/1210/drive-1210-local-unreachable.mjs` (launch.mjs first; two legs = mv the repo directory away and the step fails explicitly + mv it back and materialization is normal; recipe and reading guide = .claude/skills/verify-cairn/archive/1210/README.md).
 - The live re-probe (an isolated stack's real daemon walking the full chain of creating a local project through the UI) is pending.
 
 ## Gotchas

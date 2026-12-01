@@ -16,8 +16,9 @@ const SERVER = stack.api;
 const WEB = stack.web;
 const HOME_DIR = stack.homeDir;
 const DB_PATH = join(HOME_DIR, 'server', 'server.db');
-const POLLUTED_ROW_FILE =
-  process.env.POLLUTED_ROW_FILE ?? join(SCRIPT_REPO, '.claude/skills/verify-cairn/fixtures/1262-row-from-user-db.txt');
+const DEFAULT_POLLUTED_ROW =
+  'git commit failed (1): \x1b[0mapps/web/src/fixtures/fixtures.ts\x1b[0m:\x1b[0m1667\x1b[0m:\x1b[0m53\x1b[0m \x1b]8;;https://biomejs.dev/linter/rules/use-template\x1b\\lint/style/useTemplate\x1b]8;;\x1b\\\x1b[0m \x1b[30m\x1b[47m FIXABLE \x1b[0m\n\n\x1b[1m\x1b[34mℹ\x1b[0m \x1b[34mTemplate literals are preferred over string concatenation.\x1b[0m\n';
+const POLLUTED_ROW_FILE = process.env.POLLUTED_ROW_FILE;
 const require2 = createRequire(join(REPO, 'apps/server/package.json'));
 const ts = new Date().toISOString().replace(/[:.]/g, '-');
 const EVIDENCE =
@@ -40,7 +41,7 @@ async function shot(page, name) {
   process.stdout.write(`shot  ${name}\n`);
 }
 
-const POLLUTED = readFileSync(POLLUTED_ROW_FILE, 'utf8');
+const POLLUTED = POLLUTED_ROW_FILE ? readFileSync(POLLUTED_ROW_FILE, 'utf8') : DEFAULT_POLLUTED_ROW;
 
 async function api(method, path, body) {
   const res = await fetch(`${SERVER}${path}`, {

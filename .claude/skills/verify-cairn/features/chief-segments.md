@@ -16,11 +16,9 @@ The client does **no splitting at all**: after each segment persists in real tim
 - Open the chief drawer (Cmd+J) and send a line, watch it appear segment by segment: a thinking row, a body row, a tool row (in-progress with the seconds).
 - The detail page (worker step) is the same shape.
 - Driving: this feature has no current case; all registered are judged stale, refused without `--force` (prints the reason on refusal), `vp.mjs list chief-segments` lists usage:
-  - `vp.mjs drive chief-segments avatar-geometry`: creating an agent without machineId 400s since ADR 0019.
   - `vp.mjs drive chief-segments compress-model-select`: the compression-model selector already deleted with #1259/#1260.
   - `vp.mjs drive chief-segments segment-sealing`: creating an agent without machineId 400s since ADR 0019.
   - `vp.mjs drive chief-segments stream-catchup`: creating an agent without machineId 400s since ADR 0019.
-  - `vp.mjs drive chief-segments threads-scroll`: creating an agent without machineId 400s since ADR 0019.
 
 ## Driving it with drive-chief-segments.mjs
 

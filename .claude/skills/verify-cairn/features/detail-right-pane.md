@@ -22,7 +22,7 @@ The detail route `/app/todo/:id` is a three-pane abutting layout: 240 sidebar | 
 - Right-pane view switching: the pane-head type-picker button (showing `方案▾`/`变更▾` on the document surface, the section name ▾ on section surfaces) -> a listbox row click.
 - Driving (`vp.mjs list detail-right-pane` lists all cases and usage):
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive detail-right-pane detail-css-live`: the detail page's three columns and right-pane live CSS surface; also needs a real daemon (see the preconditions below); also needs a stub LLM.
-  - Cases judged stale and refusing to run without `--force` (the refusal prints the reason): `vp.mjs drive detail-right-pane detail-live-migration` (the selectors it reads are no longer in apps/web/src); `vp.mjs drive detail-right-pane machine-pin` (agent creation without machineId, 400 since ADR 0019); `vp.mjs drive detail-right-pane three-pane` (the selectors it reads are no longer in apps/web/src).
+  - Cases judged stale and refusing to run without `--force` (the refusal prints the reason): `vp.mjs drive detail-right-pane three-pane` (the selectors it reads are no longer in apps/web/src).
 
 ## Driving it with verify-cairn
 

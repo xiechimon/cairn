@@ -1,6 +1,7 @@
 # Lessons
 
-This directory is a frozen archive; do not add entries.
-A mistake that recurs becomes a safeguard in the code it concerns: a type, a lint rule, a test or a CI check, using the real mistake as the negative control.
-The PR that adds the safeguard says which mistake it stops; that PR is the record.
-Existing entries stay as plain documents, and their safeguard tests stay with the code they protect.
+Frozen archive; do not add entries. Gate-guarded lessons live in the codebase, lint rules, and tests they added (historical per-ticket notes remain in git history). Remaining non-gate-covered operational rules are consolidated by domain:
+
+- [Shell and Git](./shell-and-git.md)
+- [Testing and E2E](./testing-and-e2e.md)
+- [Ops and GitHub](./ops-and-github.md)

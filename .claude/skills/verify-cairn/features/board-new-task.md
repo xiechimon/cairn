@@ -16,7 +16,7 @@ Users turn a thing into a persisted task from the home surface: open the `任务
 - The `任务` pane button in the home header (`tasks-toggle`), then `+`; or the desktop menu's new-task item (`useDesktopMenu('new-task')` -> `/app?pane=tasks` with the field open). The Coordinator composer (`chief-composer-input` inside `home-c`) is the other text entry, but it delegates task creation to a Coordinator turn and needs an agent.
 - Driving (`vp.mjs list board-new-task` lists all cases and usage):
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive board-new-task new-task`: seeds one project, opens the `任务` panel, saves through the add field: row in `up_next` + API + SQLite.
-  - Cases judged stale and refusing to run without `--force` (the refusal prints the reason): `vp.mjs drive board-new-task board` (the board-title element it waits for was deleted with #1375); `vp.mjs drive board-new-task overlay-css-migration` (the selectors it reads are no longer in apps/web/src).
+  - Cases judged stale and refusing to run without `--force` (the refusal prints the reason): `vp.mjs drive board-new-task board` (the board-title element it waits for was deleted with #1375).
 
 ## Driving it with verify-cairn
 

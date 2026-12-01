@@ -1227,23 +1227,6 @@ const cases = [
     },
   ],
   [
-    'stale ticket-named probes are archived under the skill archive, not in scripts/',
-    () => {
-      const stale = [];
-      for (const [feature, entry] of Object.entries(REGISTRY.features)) {
-        for (const [name, c] of Object.entries(entry.cases)) {
-          const base = c.script.split('/').pop();
-          if (c.status !== 'stale' || !/^drive-\d/.test(base)) continue;
-          const id = base.match(/^drive-(\d+(?:-\d+)?)/)[1];
-          const archived = `.claude/skills/verify-cairn/archive/${id}/${base}`;
-          if (c.script !== archived || !existsSync(resolve(ROOT, archived))) stale.push(`${feature}/${name} ${c.script}`);
-        }
-      }
-      if (stale.length > 0) console.log(`      still active: ${stale.length} (${stale.slice(0, 3).join('; ')})`);
-      return stale.length === 0;
-    },
-  ],
-  [
     'the registry gate passes on this checkout',
     () => {
       const r = spawnSync(process.execPath, [GATE], { encoding: 'utf8' });
@@ -1371,37 +1354,17 @@ const cases = [
     },
   ],
   [
-    'the registry gate allows an archived ticket script only at archive/<ticket>/<script>',
+    'the registry gate rejects ticket-named scripts outside scripts/ while allowing feature-named ones',
     () => {
-      const outside = '.claude/skills/verify-cairn/archive/1500/drive-1500-new.mjs';
-      const featureNamed = '.claude/skills/verify-cairn/archive/1500/drive-hotkeys-copy.mjs';
+      const outside = '.claude/skills/verify-cairn/extra/drive-1500-new.mjs';
+      const featureNamed = '.claude/skills/verify-cairn/extra/drive-hotkeys-copy.mjs';
       const registry = gateRegistry({
         ticket: { ...STUB, script: outside },
         feature: { ...STUB, script: featureNamed },
       });
       const r = runGate(registry, GATE_SCRIPTS, GATE_MAPS, [outside, featureNamed]);
-      const archived = runGate(
-        gateRegistry({ moved: { ...STUB, script: '.claude/skills/verify-cairn/archive/902/drive-902-gate-actor.mjs' } }),
-        GATE_SCRIPTS,
-        GATE_MAPS,
-        ['.claude/skills/verify-cairn/archive/902/drive-902-gate-actor.mjs'],
-      );
-      const wrongDir = runGate(
-        gateRegistry({ moved: { ...STUB, script: '.claude/skills/verify-cairn/archive/900/drive-902-gate-actor.mjs' } }),
-        GATE_SCRIPTS,
-        GATE_MAPS,
-        ['.claude/skills/verify-cairn/archive/900/drive-902-gate-actor.mjs'],
-      );
-      const backInScripts = runGate(
-        gateRegistry({ legacy: { ...STUB, script: `${GATE_DIR}drive-902-gate-actor.mjs` } }),
-        [...GATE_SCRIPTS, 'drive-902-gate-actor.mjs'],
-        GATE_MAPS,
-      );
       const bad = [
         [r.code === 1 && r.out.includes(`t/ticket: ${outside} is named after a ticket`) && !r.out.includes('t/feature:'), 'new ticket script'],
-        [archived.code === 0, `archived exit ${archived.code}: ${archived.out.trim().split('\n')[0]}`],
-        [wrongDir.code === 1 && wrongDir.out.includes('.claude/skills/verify-cairn/archive/900/drive-902-gate-actor.mjs is named after a ticket'), 'wrong dir'],
-        [backInScripts.code === 1 && backInScripts.out.includes('scripts/drive-902-gate-actor.mjs: named after a ticket'), 'back in scripts'],
       ].filter(([ok]) => !ok);
       for (const [, why] of bad) console.log(`      ${why}`);
       return bad.length === 0;

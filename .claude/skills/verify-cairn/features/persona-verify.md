@@ -25,8 +25,7 @@ The server-side failure modes pinned in `apps/server/test/persona-split-verify.t
 - Build done entering review -> the head chip `验证中`, the verdict row in the timeline (with the evidence-path list), the human reads the verdict to decide merge.
 - AI-review popover -> check `三视角并行审` -> start -> three conclusions land in parallel in the session.
 - Chief conversation "split this big ticket" -> chief calls split_todo -> the parent card stops at confirm showing the split plan -> after confirm the child cards advance per dependency waves, all done the parent card auto-closes.
-- Driving: this feature has no current case; all registered judged stale, refused without `--force` (prints the reason on refusal), `vp.mjs list persona-verify` lists usage:
-  - `vp.mjs drive persona-verify persona-verify`: creating an agent without machineId 400s since ADR 0019.
+- Driving: no current `vp.mjs` probe; verified via `apps/daemon/test/verify-verdict.test.ts`, `packages/shared/test/verify-prompt.test.ts`, and `apps/web/e2e/persona-verify.spec.ts`.
 
 ## Gotchas
 

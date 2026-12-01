@@ -16,24 +16,11 @@ The criterion = the static charter prose of the system-prompt dispatch-judgment 
 - Board `开始` -> the orchestration round -> chief judges the dispatch mode per dispatch, the receipt writes the judgment and reason.
 - The user disagrees with the judgment -> overturn it with one sentence in the session (chief cancel_builds then re-dispatches the opposite mode).
 - The chief-settings Agent tab no longer has a `派发方式` row (judgment is not a config item).
-- Driving: this feature has no current case; all registered are judged stale, refused without `--force` (prints the reason on refusal), `vp.mjs list chief-dispatch-judgment` lists usage:
-  - `vp.mjs drive chief-dispatch-judgment dispatch-judgment`: creating an agent without machineId 400s since ADR 0019.
+- Driving: no current `vp.mjs` probe; the server-side `chief-*.test.ts` and `orchestration-source.test.ts` suites cover the contract.
 
-## Driving it with drive-903-dispatch-judgment.mjs
+## Driving it with server unit tests
 
-Preconditions: `launch.mjs` already started the isolated stack (fresh DB); proxy env all unset.
-
-- One-command full chain (12 assertions): `env -u http_proxy -u https_proxy -u all_proxy
-  VERIFY_REPO_ROOT=<worktree> node .claude/skills/verify-cairn/archive/903/drive-903-dispatch-judgment.mjs`
-  -> console PASS/FAIL + `evidence:<dir>` (result.json + 1 screenshot + 5 API/SQLite JSON).
-- Chain: the browser pins the settings-slot dead state (U1) -> REST pins PATCH 400 + the envelope no-key (A1/A2) ->
-  three legs each open a chief thread: the fake machine claims the chief step (E1 takes the systemPrompt judgment section +
-  the tool-definition artifacts) -> relay run_builds (E1 default / E2 false+reason / E3 true+reason) ->
-  response echo cross-check + SQLite build.withPlan/first-step kind cross-check -> relay cancel_builds
-  closes the lane -> done chief step.
-- Seeding all public REST (provider + agent + PATCH chief bind + project + three todos +
-  api-key + machine enroll); zero daemon zero LLM, the chief-round data face same shape as a real machine
-  (the drive-agent-identity seeding law).
+- Run `cd apps/server && pnpm exec vitest run test/chief.test.ts test/orchestration-source.test.ts` (or matching `chief-*.test.ts` files).
 
 ## Gotchas
 

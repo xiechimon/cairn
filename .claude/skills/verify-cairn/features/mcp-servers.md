@@ -15,7 +15,6 @@ Since spec 13/#368 the MCP page = a read-only projection of the server machine's
 - Direct URL `/app/resources/mcp-servers` (live mode, no `?scenario=`).
 - Driving (`vp.mjs list mcp-servers` lists all cases and usage):
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive mcp-servers readonly-config`: the MCP page's read-only config projection; carry `CAIRN_MCP_CONFIG=<fixture claude.json>` at launch.
-  - Cases judged stale and refusing to run without `--force` (the refusal prints the reason): `vp.mjs drive mcp-servers command-gate-mcp-bridge` (agent creation without machineId, 400 since ADR 0019).
 
 ## Driving it with verify-cairn
 

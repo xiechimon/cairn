@@ -20,10 +20,9 @@ The team page's Agent card is the entry into the agent detail edit surface. The 
 - The detail-page tab row -> overview / memory / permissions.
 - The team-page dashed `创建 Agent` -> the dialog (carrying the model dropdown when providers exist).
 - No DP entry: Agents are not in the sidebar resource rows (the original command palette's "go to" list has no Agents row either), the only way in is through the team-page cards.
-- Driving: this feature has no current case; all registered ones are judged stale and refuse to run without `--force` (the refusal prints the reason), `vp.mjs list agent-detail` lists the usage:
+- Driving: registered active/stale cases (`vp.mjs list agent-detail`):
   - `vp.mjs drive agent-detail edit-and-create`: agent creation without machineId, 400 since ADR 0019.
   - `vp.mjs drive agent-detail identity-chip-link`: agent creation without machineId, 400 since ADR 0019.
-  - `vp.mjs drive agent-detail ui-cleanup-finale`: the selectors and geometry it asserts have since changed with subsequent redesigns.
 
 ## Driving it with drive-agent-detail.mjs
 
