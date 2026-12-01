@@ -1,14 +1,8 @@
 import { afterEach, expect, expectTypeOf, test, vi } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { openMemoryDb } from '../src/db/client.js';
-import type {
-  githubComment,
-  githubCreateCommitStatus,
-  githubMergePull,
-  githubReplyReviewThread,
-  githubResolveReviewThread,
-} from '../src/lib/github.js';
-import type { AppToken, AutonomousToken, UserToken } from '../src/lib/github-token.js';
+import type { githubMergePull } from '../src/lib/github.js';
+import type { AppToken, UserToken } from '../src/lib/github-token.js';
 import * as app from '../src/services/github-app-token.js';
 import { autonomousToken, githubReadToken } from '../src/services/github-autonomous-token.js';
 import * as connection from '../src/services/github-connection.js';
@@ -50,17 +44,9 @@ test('autonomous resolver prefers App and records only safe fallback context', a
   expect(await autonomousToken(deps, 'team', repo)).toBeNull();
 });
 
-test('write signatures reject unbranded strings and merge rejects App identity', () => {
+test('merge signature rejects App identity and requires UserToken', () => {
   expectTypeOf<AppToken>().not.toExtend<Parameters<typeof githubMergePull>[1]>();
   expectTypeOf<UserToken>().toExtend<Parameters<typeof githubMergePull>[1]>();
-  expectTypeOf<string>().not.toExtend<Parameters<typeof githubCreateCommitStatus>[1]>();
-  expectTypeOf<string>().not.toExtend<Parameters<typeof githubReplyReviewThread>[1]>();
-  expectTypeOf<string>().not.toExtend<Parameters<typeof githubResolveReviewThread>[1]>();
-  expectTypeOf<string>().not.toExtend<Parameters<typeof githubComment>[1]>();
-  expectTypeOf<AutonomousToken>().toExtend<Parameters<typeof githubReplyReviewThread>[1]>();
-  expectTypeOf<AutonomousToken>().toExtend<Parameters<typeof githubResolveReviewThread>[1]>();
-  expectTypeOf<AutonomousToken>().toExtend<Parameters<typeof githubComment>[1]>();
-  expectTypeOf<AutonomousToken>().toExtend<Parameters<typeof githubCreateCommitStatus>[1]>();
 });
 
 test.each([autonomousToken, githubReadToken])(

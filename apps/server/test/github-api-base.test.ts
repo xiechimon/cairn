@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { githubPullPanel, githubUserLogin } from '../src/lib/github.js';
+import { githubPullPanel, githubUserIdentity } from '../src/lib/github.js';
 import { githubApiBaseUrl, isGithubApiUrl } from '../src/lib/github-api-base.js';
 
 afterEach(() => vi.unstubAllEnvs());
@@ -11,7 +11,7 @@ test('unset or empty API base preserves production URLs', async () => {
     const fetcher = vi.fn(
       async (_input: string | URL) => new Response(JSON.stringify({ login: 'octo', id: 1 })),
     );
-    expect(await githubUserLogin(fetcher, 'local-token')).toBe('octo');
+    expect((await githubUserIdentity(fetcher, 'local-token')).login).toBe('octo');
     expect(fetcher.mock.calls[0]?.[0]).toBe('https://api.github.com/user');
   }
 });

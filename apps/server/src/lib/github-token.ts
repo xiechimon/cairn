@@ -116,11 +116,6 @@ export function githubUnattributedCounts(): ReadonlyMap<AppTokenReason, number> 
   return new Map(fallbackCounts);
 }
 
-export function githubAppBotLogin(token: string): string | null {
-  const slug = appFetchFor(token)?.appSlug;
-  return slug ? `${slug}[bot]`.toLowerCase() : null;
-}
-
 export function githubAppTokenExpiry(token: AppToken): number | undefined {
   return appFetchFor(token)?.expiresAt;
 }

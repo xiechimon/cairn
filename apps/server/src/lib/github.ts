@@ -1,9 +1,7 @@
-import { parseGithubCreateRateLimit } from '@cairn/shared/github-create-gate';
-import { RULESETS_NOT_ON_PLAN } from '../services/merge-gate/github-rules.js';
 // Node fetch ignores http_proxy/https_proxy unless the server starts with NODE_USE_ENV_PROXY=1 (Node >= 24.5).
 import { HttpError } from './errors.js';
 import { githubApiBaseUrl } from './github-api-base.js';
-import { type AutonomousToken, githubTokenFetch, type UserToken } from './github-token.js';
+import { githubTokenFetch, type UserToken } from './github-token.js';
 
 export type FetchLike = (
   input: string | URL,
@@ -569,10 +567,6 @@ export async function githubUserHasInstallation(
   return typeof data.total_count === 'number' && data.total_count > 0;
 }
 
-export async function githubUserLogin(fetchImpl: FetchLike, token: string): Promise<string> {
-  return (await githubUserIdentity(fetchImpl, token)).login;
-}
-
 export interface GithubLabel {
   name: string;
   color: string | null;
@@ -829,73 +823,6 @@ export async function githubListWorkflowRuns(
   );
 }
 
-async function intakeGet(
-  fetchImpl: FetchLike,
-  url: string,
-  token: string,
-  etag: string | null | undefined,
-  init?: { method?: 'POST'; body?: string },
-): Promise<{ status: number; etag: string | null; link: string | null; data: unknown } | null> {
-  let res: Awaited<ReturnType<FetchLike>>;
-  try {
-    res = await githubTokenFetch(fetchImpl, token)(url, {
-      ...(init?.method !== undefined ? { method: init.method } : {}),
-      headers: {
-        ...authHeaders(token),
-        ...(etag != null ? { 'if-none-match': etag } : {}),
-        ...(init?.body !== undefined ? { 'content-type': 'application/json' } : {}),
-      },
-      ...(init?.body !== undefined ? { body: init.body } : {}),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-  } catch {
-    return null;
-  }
-  const head = { status: res.status, etag: res.headers.get('etag'), link: res.headers.get('link') };
-  if (!res.ok) {
-    if (await isRateLimitedResponse(res)) {
-      throw rateLimitOf(url, res);
-    }
-    return { ...head, data: undefined };
-  }
-  try {
-    return { ...head, data: await res.json() };
-  } catch {
-    return null;
-  }
-}
-
-async function writeJson(
-  fetchImpl: FetchLike,
-  method: 'POST' | 'PATCH',
-  url: string,
-  token: string,
-  payload: Record<string, unknown>,
-): Promise<unknown> {
-  let res: Awaited<ReturnType<FetchLike>>;
-  try {
-    res = await githubTokenFetch(fetchImpl, token)(url, {
-      method,
-      headers: { ...authHeaders(token), 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-  } catch (err) {
-    throw mapFetchThrow(url, err);
-  }
-  if (!res.ok) {
-    const delay =
-      method === 'POST' ? parseGithubCreateRateLimit(res, await res.text().catch(() => '')) : null;
-    if (delay !== null) throw new GithubRateLimitedError(url, res.status, Date.now() + delay, null);
-    throw mapUpstreamStatus(url, res);
-  }
-  try {
-    return await res.json();
-  } catch {
-    throw new HttpError(502, `github response not json: ${url}`);
-  }
-}
-
 export type GithubMergeResult =
   | { kind: 'merged'; sha: string }
   | { kind: 'refused'; status: number; message: string }
@@ -1125,9 +1052,6 @@ export interface GithubPageOpts {
   perPage: number;
 }
 
-export const GITHUB_COMMIT_STATUS_STATES = ['error', 'failure', 'pending', 'success'] as const;
-export type GithubCommitStatusState = (typeof GITHUB_COMMIT_STATUS_STATES)[number];
-
 const HEADER_TOKEN = /^[\x21-\x7e]+$/;
 const GITHUB_NAME = /^[A-Za-z0-9_.-]+$/;
 const UNSAFE_SEGMENT = /[\p{Cc}?#]/u;
@@ -1199,33 +1123,27 @@ function githubMessage(text: string): string | null {
   return clean === '' ? null : clean;
 }
 
-async function gateRequest(
+async function gateGet(
   fetchImpl: FetchLike,
   token: string,
   url: string,
-  req: {
-    method: 'GET' | 'POST';
-    etag: string | null;
-    payload: Record<string, unknown> | null;
-    timeoutMs: number;
-  },
+  etag: string | null,
+  timeoutMs: number,
 ): Promise<GithubRawResult> {
   let res: Awaited<ReturnType<FetchLike>>;
   try {
     res = await githubTokenFetch(fetchImpl, token)(url, {
-      method: req.method,
+      method: 'GET',
       headers: {
         ...authHeaders(token),
-        ...(req.etag !== null ? { 'if-none-match': req.etag } : {}),
-        ...(req.payload !== null ? { 'content-type': 'application/json' } : {}),
+        ...(etag !== null ? { 'if-none-match': etag } : {}),
       },
-      ...(req.payload !== null ? { body: JSON.stringify(req.payload) } : {}),
-      signal: AbortSignal.timeout(req.timeoutMs),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
     return failedResult({ kind: isAbort(err) ? 'timeout' : 'network' });
   }
-  if (res.status === 304 && req.etag !== null) return { kind: 'not-modified' };
+  if (res.status === 304 && etag !== null) return { kind: 'not-modified' };
   if (!res.ok) {
     let text = '';
     try {
@@ -1259,14 +1177,6 @@ async function gateRequest(
   };
 }
 
-const gateGet = (
-  fetchImpl: FetchLike,
-  token: string,
-  url: string,
-  etag: string | null,
-  timeoutMs: number,
-) => gateRequest(fetchImpl, token, url, { method: 'GET', etag, payload: null, timeoutMs });
-
 const gateUrl = (
   owner: string,
   repo: string,
@@ -1277,26 +1187,6 @@ const gateUrl = (
   (query === undefined
     ? ''
     : `?${new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]))}`);
-
-export async function githubPullRaw(
-  fetchImpl: FetchLike,
-  token: string,
-  owner: string,
-  repo: string,
-  prNumber: number,
-  opts: GithubConditionalOpts,
-): Promise<GithubRawResult> {
-  const bad =
-    commonInvalid(token, owner, repo, opts) ?? (isPositiveInt(prNumber) ? null : 'prNumber');
-  if (bad !== null) return invalidResult(bad);
-  return gateGet(
-    fetchImpl,
-    token,
-    gateUrl(owner, repo, `pulls/${prNumber}`),
-    opts.etag,
-    opts.timeoutMs,
-  );
-}
 
 export async function githubBranchRaw(
   fetchImpl: FetchLike,
@@ -1338,28 +1228,6 @@ export async function githubBranchRulesRaw(
   return gateGet(fetchImpl, token, url, opts.etag, opts.timeoutMs);
 }
 
-export async function githubCompareRaw(
-  fetchImpl: FetchLike,
-  token: string,
-  owner: string,
-  repo: string,
-  baseSha: string,
-  headSha: string,
-  opts: GithubRawOpts & GithubPageOpts,
-): Promise<GithubRawResult> {
-  const bad =
-    commonInvalid(token, owner, repo, opts) ??
-    (isFullSha(baseSha) ? null : 'base') ??
-    (isFullSha(headSha) ? null : 'head') ??
-    pageInvalid(opts);
-  if (bad !== null) return invalidResult(bad);
-  const url = gateUrl(owner, repo, `compare/${baseSha}...${headSha}`, {
-    per_page: opts.perPage,
-    page: opts.page,
-  });
-  return gateGet(fetchImpl, token, url, null, opts.timeoutMs);
-}
-
 export async function githubCheckRunsRaw(
   fetchImpl: FetchLike,
   token: string,
@@ -1398,53 +1266,6 @@ export async function githubCombinedStatusRaw(
     page: opts.page,
   });
   return gateGet(fetchImpl, token, url, opts.etag, opts.timeoutMs);
-}
-
-export async function githubContentsRaw(
-  fetchImpl: FetchLike,
-  token: string,
-  owner: string,
-  repo: string,
-  path: string,
-  ref: string,
-  opts: GithubRawOpts,
-): Promise<GithubRawResult> {
-  const bad = commonInvalid(token, owner, repo, opts) ?? (isFullSha(ref) ? null : 'ref');
-  if (bad !== null) return invalidResult(bad);
-  const encoded = encodedPath(path);
-  if (encoded === null) return invalidResult('path');
-  return gateGet(
-    fetchImpl,
-    token,
-    gateUrl(owner, repo, `contents/${encoded}`, { ref }),
-    null,
-    opts.timeoutMs,
-  );
-}
-
-export async function githubCreateCommitStatus(
-  fetchImpl: FetchLike,
-  token: AutonomousToken,
-  owner: string,
-  repo: string,
-  sha: string,
-  status: { state: GithubCommitStatusState; context: string; description: string },
-  opts: GithubRawOpts,
-): Promise<GithubRawResult> {
-  const states: readonly string[] = GITHUB_COMMIT_STATUS_STATES;
-  const bad =
-    commonInvalid(token, owner, repo, opts) ??
-    (isFullSha(sha) ? null : 'sha') ??
-    (states.includes(status.state) ? null : 'state') ??
-    (typeof status.context === 'string' && status.context !== '' ? null : 'context') ??
-    (typeof status.description === 'string' ? null : 'description');
-  if (bad !== null) return invalidResult(bad);
-  return gateRequest(fetchImpl, token, gateUrl(owner, repo, `statuses/${sha}`), {
-    method: 'POST',
-    etag: null,
-    payload: { state: status.state, context: status.context, description: status.description },
-    timeoutMs: opts.timeoutMs,
-  });
 }
 
 export interface OAuthExchangeInput {
@@ -1559,115 +1380,4 @@ export async function exchangeOAuthCode(
     throw new HttpError(502, 'oauth token exchange returned non-json');
   }
   return projectTokenPayload(payload, 'oauth token exchange');
-}
-
-async function graphqlRequest(
-  fetchImpl: FetchLike,
-  token: string,
-  query: string,
-  variables: Record<string, unknown>,
-): Promise<unknown> {
-  const url = `${githubApiBaseUrl()}/graphql`;
-  const got = await intakeGet(fetchImpl, url, token, null, {
-    method: 'POST',
-    body: JSON.stringify({ query, variables }),
-  });
-  if (got === null || got.status < 200 || got.status >= 300)
-    throw new HttpError(502, 'GitHub GraphQL unavailable');
-  const root = got.data as { data?: unknown; errors?: unknown } | null;
-  if (!root || typeof root !== 'object')
-    throw new HttpError(502, 'GitHub GraphQL invalid response');
-  if (
-    Array.isArray(root.errors) &&
-    root.errors.some(
-      (entry) =>
-        typeof entry === 'object' &&
-        entry !== null &&
-        (entry as { type?: unknown }).type === 'RATE_LIMITED',
-    )
-  )
-    throw new GithubRateLimitedError(url, got.status, null, null);
-  if (root.errors !== undefined || root.data == null)
-    throw new HttpError(502, 'GitHub GraphQL incomplete response');
-  return root.data;
-}
-
-export function githubGraphql(
-  fetchImpl: FetchLike,
-  token: AutonomousToken,
-  query: string,
-  variables: Record<string, unknown>,
-): Promise<unknown> {
-  return graphqlRequest(fetchImpl, token, query, variables);
-}
-
-export async function githubComment(
-  fetchImpl: FetchLike,
-  token: AutonomousToken,
-  owner: string,
-  repo: string,
-  issueNumber: number,
-  body: string,
-): Promise<void> {
-  await writeJson(
-    fetchImpl,
-    'POST',
-    `${githubApiBaseUrl()}/${repoPath(owner, repo)}/issues/${issueNumber}/comments`,
-    token,
-    { body },
-  );
-}
-
-const ISSUE_COMMENTS_PER_PAGE = 100;
-
-export async function githubIssueComments(
-  fetchImpl: FetchLike,
-  token: AutonomousToken,
-  owner: string,
-  repo: string,
-  issueNumber: number,
-): Promise<{ author: string; body: string }[] | null> {
-  const comments: { author: string; body: string }[] = [];
-  for (let page = 1; ; page += 1) {
-    const got = await conditionalGetJson(
-      fetchImpl,
-      `${githubApiBaseUrl()}/${repoPath(owner, repo)}/issues/${issueNumber}/comments?per_page=${ISSUE_COMMENTS_PER_PAGE}&page=${page}`,
-      token,
-      null,
-      FETCH_TIMEOUT_MS,
-    );
-    if (got === null || got.notModified || !Array.isArray(got.data)) return null;
-    const rows = got.data as Array<{ body?: unknown; user?: { login?: unknown } | null }>;
-    for (const row of rows)
-      if (typeof row?.body === 'string' && typeof row.user?.login === 'string')
-        comments.push({ author: row.user.login, body: row.body });
-    if (rows.length < ISSUE_COMMENTS_PER_PAGE) return comments;
-  }
-}
-
-export function githubReplyReviewThread(
-  fetchImpl: FetchLike,
-  token: AutonomousToken,
-  threadId: string,
-  body: string,
-): Promise<unknown> {
-  return githubGraphql(
-    fetchImpl,
-    token,
-    'mutation($threadId:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$threadId,body:$body}){comment{id}}}',
-    { threadId, body },
-  );
-}
-
-export function githubResolveReviewThread(
-  fetchImpl: FetchLike,
-  token: AutonomousToken,
-  threadId: string,
-): Promise<unknown> {
-  return githubGraphql(
-    fetchImpl,
-    token,
-    'mutation($threadId:ID!){resolveReviewThread(input:{threadId:$threadId}){thread{isResolved}}}',
-    { threadId },
-  );
 }

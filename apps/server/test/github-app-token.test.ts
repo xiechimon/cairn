@@ -5,13 +5,8 @@ import { type CommitIdentityPolicy, localCommitViolation } from '@cairn/shared';
 import { afterEach, expect, expectTypeOf, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { loadConfig } from '../src/config.js';
-import { type FetchLike, githubCreateCommitStatus } from '../src/lib/github.js';
-import {
-  type AppToken,
-  githubAppBotLogin,
-  tokenValue,
-  type UserToken,
-} from '../src/lib/github-token.js';
+import { type FetchLike, githubBranchRaw } from '../src/lib/github.js';
+import { type AppToken, tokenValue, type UserToken } from '../src/lib/github-token.js';
 import { appGithubFetch, appTokenOrNull } from '../src/services/github-app-token.js';
 import * as connection from '../src/services/github-connection.js';
 
@@ -146,11 +141,10 @@ test('unconfigured and missing sockets return structured reasons without throwin
   expect(onReason).toHaveBeenLastCalledWith({ reason: 'app-token-unavailable', ...repo });
 });
 
-test('a minted repository token exposes the app bot login and caches case-insensitively', async () => {
+test('a minted repository token caches case-insensitively', async () => {
   const { deps, refreshes } = await mint();
   const token = await appTokenOrNull(deps, repo, false, 300_000, 'server-read');
   expect(token && tokenValue(token)).toBe('app-1');
-  expect(token && githubAppBotLogin(token)).toBe('cairnwright[bot]');
   expect(
     await appTokenOrNull(deps, { owner: 'OCTO', repo: 'ALPHA' }, false, 300_000, 'server-read'),
   ).toBe(token);
@@ -564,15 +558,10 @@ test('typed status transport re-mints once on App 401 and never uses a user cred
   );
   expect(token !== null).toBe(true);
   if (token === null) throw new Error('fixture App unavailable');
-  const result = await githubCreateCommitStatus(
-    upstream,
-    token,
-    repo.owner,
-    repo.repo,
-    'a'.repeat(40),
-    { state: 'success', context: 'test', description: '' },
-    { timeoutMs: 1000 },
-  );
+  const result = await githubBranchRaw(upstream, token, repo.owner, repo.repo, 'main', {
+    etag: null,
+    timeoutMs: 1000,
+  });
   expect(result).toMatchObject({ kind: 'failed', failure: { kind: 'status', status: 401 } });
   expect(identities).toEqual(['Bearer app-1', 'Bearer app-2']);
   expect(refreshes).toEqual([false, true]);
@@ -589,15 +578,10 @@ test('a re-mint after another repository resolves still pins the first repositor
   const token = await appTokenOrNull(injected, repo, false, 300_000, 'server-read');
   await appTokenOrNull(injected, { owner: 'octo', repo: 'beta' }, false, 300_000, 'server-read');
   if (token === null) throw new Error('fixture App unavailable');
-  await githubCreateCommitStatus(
-    upstream,
-    token,
-    repo.owner,
-    repo.repo,
-    'a'.repeat(40),
-    { state: 'success', context: 'test', description: '' },
-    { timeoutMs: 1000 },
-  );
+  await githubBranchRaw(upstream, token, repo.owner, repo.repo, 'main', {
+    etag: null,
+    timeoutMs: 1000,
+  });
   expect(urls).toEqual([
     `/token?repository=alpha&owner=octo&${READ_QUERY}`,
     `/token?repository=beta&owner=octo&${READ_QUERY}`,
