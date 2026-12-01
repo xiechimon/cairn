@@ -2,6 +2,7 @@ import type { ProviderFailure, ProviderRecord } from '@cairn/shared';
 import { Check } from 'lucide-react';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
+import { Separator } from '../components/ui/separator.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { checkKey, type ModelCheck, type ModelChecks, providerWide } from './model-checks.js';
@@ -156,7 +157,8 @@ export function ProviderCheckList({
       <h3 className="m-0 font-title text-card-title text-foreground">
         {t('导入了 {n} 个服务商', { n: records.length })}
       </h3>
-      <ul className="m-0 mt-3 list-none border-t border-border p-0">
+      <Separator className="mt-3" />
+      <ul className="m-0 list-none p-0">
         {records.map((record) => (
           <ProviderRow
             key={record.id}

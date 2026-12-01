@@ -6,6 +6,7 @@ import { IconTooltip } from '../../components/icon-tooltip.js';
 import { KeyedMenuContent } from '../../components/menu-keys.js';
 import { Button } from '../../components/ui/button.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../../components/ui/dropdown-menu.js';
+import { Separator } from '../../components/ui/separator.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { relativeTime } from '../rel-time.js';
@@ -14,7 +15,7 @@ export const TOOL_BUTTON =
   'h-7 gap-1.5 px-2 text-content-secondary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground aria-expanded:bg-(--hover-1) aria-expanded:text-foreground';
 
 export function ToolbarRule() {
-  return <span aria-hidden className="mx-0.5 h-4 w-px flex-none bg-border" />;
+  return <Separator orientation="vertical" className="mx-0.5 h-4 self-auto" />;
 }
 
 function baseName(name: string): string {

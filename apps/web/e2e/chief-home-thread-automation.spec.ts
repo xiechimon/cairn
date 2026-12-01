@@ -125,7 +125,13 @@ test('a rejected enable leaves the schedule paused with a retryable error', asyn
   await badge(page).click();
   const enabled = popover(page).getByRole('switch', { name: 'Enable schedule' });
   await enabled.click();
-  await expect(popover(page).getByRole('alert')).toContainText('Cannot enable this schedule');
+  await expect(popover(page).getByRole('alert')).toContainText(
+    'The state changed elsewhere. Refresh and try again.',
+  );
+  await expect(popover(page).getByRole('alert')).toHaveAttribute(
+    'title',
+    /Cannot enable this schedule/,
+  );
   await expect(enabled).not.toBeChecked();
   options.rejectPatch = false;
   await enabled.click();
@@ -151,7 +157,10 @@ test('a failed delete retains the chip and lets the user retry', async ({ page }
   await badge(page).click();
   await popover(page).getByRole('button', { name: 'Delete schedule' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
-  await expect(popover(page).getByRole('alert')).toContainText('Delete failed');
+  await expect(popover(page).getByRole('alert')).toContainText(
+    'The service hit a temporary error. Try again later.',
+  );
+  await expect(popover(page).getByRole('alert')).toHaveAttribute('title', /Delete failed/);
   await expect(badge(page)).toHaveText('1');
   options.rejectDelete = false;
   await popover(page).getByRole('button', { name: 'Delete schedule' }).click();
@@ -277,7 +286,13 @@ for (const theme of ['light', 'dark'] as const) {
       await automationEvidenceShot(page, `automation-paused-${suffix}.png`);
       options.rejectPatch = true;
       await enabled.click();
-      await expect(popover(page).getByRole('alert')).toContainText('Cannot enable this schedule');
+      await expect(popover(page).getByRole('alert')).toContainText(
+    'The state changed elsewhere. Refresh and try again.',
+  );
+  await expect(popover(page).getByRole('alert')).toHaveAttribute(
+    'title',
+    /Cannot enable this schedule/,
+  );
       await automationEvidenceShot(page, `automation-error-${suffix}.png`);
       options.rejectPatch = false;
       await enabled.click();

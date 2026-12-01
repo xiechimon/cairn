@@ -24,6 +24,7 @@ import {
   DIALOG_TEXT_BUTTON,
   DialogShell,
 } from '../components/ui/dialog-shell.js';
+import { Empty } from '../components/ui/empty.js';
 import {
   Select,
   SelectContent,
@@ -224,9 +225,14 @@ export function RouteOverrideDialog({
           <h3 className="m-0 text-heading font-title text-foreground">{t('要求的 MCP')}</h3>
           {mcpOptions.length === 0 ? (
             <SettingsCard>
-              <div className={cn(SETTINGS_ROW_CLS, 'gap-2')}>
-                <p className="m-0 text-ui text-content-secondary">{t('暂无 MCP 服务器。')}</p>
-              </div>
+              <Empty
+                className={cn(
+                  SETTINGS_ROW_CLS,
+                  'flex-none flex-row items-center justify-start gap-2 text-left text-ui text-content-secondary',
+                )}
+              >
+                {t('暂无 MCP 服务器。')}
+              </Empty>
             </SettingsCard>
           ) : (
             <SettingsCard>

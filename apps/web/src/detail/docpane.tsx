@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { useBuildChangeFile } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { Button } from '../components/ui/button.js';
+import { Empty } from '../components/ui/empty.js';
 import type { DiffFile, DocBlock, DocSegment } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { Segments } from './segments.js';
@@ -279,9 +280,9 @@ export function DocPane({ doc }: { doc: DocBlock[] | undefined }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="px-3.5 pt-2 pb-4" data-testid="doc-body">
           {doc == null ? (
-            <div className="flex h-24 items-center justify-center text-meta text-(--text-tertiary)">
+            <Empty className="h-24 flex-none p-0 text-meta text-(--text-tertiary)">
               {t('暂无方案')}
-            </div>
+            </Empty>
           ) : (
             doc.map((block, i) => (
               <p

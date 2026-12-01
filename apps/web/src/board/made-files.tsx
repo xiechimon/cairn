@@ -1,9 +1,10 @@
 import type { TodoDeliverables } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Globe, Image, Presentation } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { fetchWithSession } from '../api/auth.js';
 import { Button } from '../components/ui/button.js';
+import { Separator } from '../components/ui/separator.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { useI18n } from '../i18n/provider.js';
 
@@ -176,10 +177,8 @@ export function MadeFiles({
       {items.length > 0 && (
         <div className="overflow-hidden rounded-(--radius-card) shadow-(--e1)">
           {items.map((item, index) => (
-            <div
-              key={item.attachmentId}
-              className={index > 0 ? 'border-t border-border' : undefined}
-            >
+            <Fragment key={item.attachmentId}>
+              {index > 0 && <Separator />}
               <FileRow
                 item={item}
                 {...(item.kind === 'slides' ? { note: t('下载后打开') } : {})}
@@ -187,7 +186,7 @@ export function MadeFiles({
                   ? { onOpen: () => onOpen(item) }
                   : {})}
               />
-            </div>
+            </Fragment>
           ))}
         </div>
       )}

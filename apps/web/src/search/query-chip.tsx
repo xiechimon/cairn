@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { MENU_SURFACE_CLS } from '../components/ui/menu.js';
+import { Separator } from '../components/ui/separator.js';
 import { useI18n } from '../i18n/provider.js';
 import { CHIP_PROBLEM_COPY, type ChipProblem, SYNTAX_ROWS } from './search-query.js';
 
@@ -108,7 +109,8 @@ export function SyntaxHelp({ className, onClose }: { className?: string; onClose
           </div>
         ))}
       </dl>
-      <p className="m-0 border-t border-border pt-2 text-meta text-content-tertiary">
+      <Separator />
+      <p className="m-0 text-meta text-content-tertiary">
         {t('没有筛选的词匹配标题。在筛选前加 - 表示排除。')}
       </p>
     </section>

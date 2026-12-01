@@ -40,7 +40,9 @@ import {
   type TreePlace,
 } from '../components/shell/sidebar-project.js';
 import { Button } from '../components/ui/button.js';
+import { Empty } from '../components/ui/empty.js';
 import { Kbd } from '../components/ui/kbd.js';
+import { Separator } from '../components/ui/separator.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
@@ -515,7 +517,8 @@ export function BoardSidebar({
         />
         {archivedPage && projectsState === undefined && (
           <div data-testid="sidebar-archived-page" className="flex flex-none flex-col">
-            <div className="mx-2 mt-3 border-t border-border pt-2.5">
+            <Separator className="mx-2 mt-3 w-auto" />
+            <div className="mx-2 pt-2.5">
               <div className="flex h-7 items-center justify-between">
                 <div className="flex min-w-0 items-center gap-1">
                   <h2 className="m-0 text-[calc(1.25rem*var(--type-scale))] leading-7 font-normal text-foreground">
@@ -531,12 +534,12 @@ export function BoardSidebar({
               </div>
             </div>
             {archivedCount === 0 && (
-              <p
+              <Empty
                 data-testid="sidebar-archived-empty"
-                className="m-0 flex-none px-2 py-1 text-meta text-content-secondary"
+                className="flex-none items-start justify-start px-2 py-1 text-left text-meta text-content-secondary"
               >
                 {t('没有已归档的项目')}
-              </p>
+              </Empty>
             )}
             <div className="flex flex-col gap-0.5">{projectRows(archivedRows, true)}</div>
           </div>

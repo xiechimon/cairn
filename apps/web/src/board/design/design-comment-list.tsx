@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { IconTooltip } from '../../components/icon-tooltip.js';
 import { SegmentedTabs } from '../../components/segmented.js';
 import { Button } from '../../components/ui/button.js';
+import { Empty } from '../../components/ui/empty.js';
 import { StatusChip, type StatusTone } from '../../components/ui/status-chip.js';
 import { Textarea } from '../../components/ui/textarea.js';
 import { useI18n } from '../../i18n/provider.js';
@@ -331,12 +332,12 @@ export function CommentList({
         </div>
       )}
       {comments.length === 0 ? (
-        <p
+        <Empty
           data-testid="design-comments-empty"
-          className="m-0 px-3 py-4 text-ui text-content-secondary"
+          className="flex-none items-start justify-start px-3 py-4 text-left text-ui text-content-secondary"
         >
           {t('暂无评论。点击「评论」后在页面上点击一个元素。')}
-        </p>
+        </Empty>
       ) : (
         <ul className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0">
           {shown.map(({ comment, state }) => (
