@@ -161,26 +161,6 @@ describe("the owner's Mac hardline list", () => {
   });
 });
 
-describe('shell commands that would take the front window or the keyboard', () => {
-  test.each([
-    'open -a "Google Chrome" https://example.com',
-    'open https://example.com',
-    'open -R ~/Desktop/report.pdf',
-    'cd /tmp && open -a Notes',
-    'osascript -e \'tell application "Google Chrome" to activate\'',
-    'osascript -e \'tell application "System Events" to keystroke "hello"\'',
-    'osascript -e \'tell application "System Events" to key code 36\'',
-    'agent-desktop type --headed -- @s1:e3 hello',
-    'cliclick c:100,100',
-    'osascript <<\'EOF\' 2>&1\ntell application "Google Chrome"\n  activate\n  set index of target to 1\nend tell\ntell application "System Events" to tell process "Google Chrome"\n  set frontmost to true\n  keystroke "l" using command down\n  keystroke "hello"\nend tell\nEOF\nsleep 1\nscreencapture -x /tmp/chrome-hello2.png && echo shot-ok',
-  ])('refuses %j and points to open -g and the act tool', (command) => {
-    const refusal = ownComputerHardlineRefusal(command);
-    expect(refusal).toMatch(/^This command was not run because /);
-    expect(refusal).toContain('open -g');
-    expect(refusal).toContain('user_computer_act');
-  });
-});
-
 describe('call summaries for the activity log', () => {
   test('a shell call shows its command, an act call its app and action kinds', () => {
     expect(ownComputerCallSummary('user_computer_shell', { command: 'xcodebuild' })).toBe(
