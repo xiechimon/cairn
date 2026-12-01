@@ -70,6 +70,7 @@ export const step = sqliteTable(
   (t) => [
     index('step_status_kind_idx').on(t.status, t.kind),
     index('step_buildId_status_idx').on(t.buildId, t.status),
+    index('step_build_kind_created_idx').on(t.buildId, t.kind, t.createdAt),
     index('step_kind_idx').on(t.kind),
     index('step_merge_finished_idx').on(t.kind, t.status, t.finishedAt),
   ],

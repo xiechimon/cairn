@@ -996,7 +996,7 @@ export function chiefThreadView(
     pending: chiefPendingMessages(deps.db, r.id),
   };
   const latest = deps.db
-    .select()
+    .select({ id: step.id, status: step.status })
     .from(step)
     .where(and(eq(step.buildId, r.id), eq(step.kind, 'chief')))
     .orderBy(desc(step.createdAt), sql`rowid desc`)
@@ -1012,9 +1012,13 @@ export function chiefThreadView(
   };
 }
 
-function latestOrchestrationStep(db: Db, threadId: string): typeof step.$inferSelect | undefined {
-  return db
-    .select()
+type OrchestrationStepRow = Pick<typeof step.$inferSelect, 'id' | 'status' | 'prompt'>;
+
+const ORCHESTRATION_SCAN_BATCH = 8;
+
+function latestOrchestrationStep(db: Db, threadId: string): OrchestrationStepRow | undefined {
+  const candidates = db
+    .select({ id: step.id, status: step.status, prompt: step.prompt })
     .from(step)
     .where(
       and(
@@ -1023,9 +1027,13 @@ function latestOrchestrationStep(db: Db, threadId: string): typeof step.$inferSe
         like(step.prompt, `%${ORCHESTRATE_REQUEST_MARK}%`),
       ),
     )
-    .orderBy(desc(step.createdAt), sql`rowid desc`)
-    .all()
-    .find((row) => orchestratedTodoIdOf(row.prompt) !== null);
+    .orderBy(desc(step.createdAt), sql`rowid desc`);
+  for (let offset = 0; ; offset += ORCHESTRATION_SCAN_BATCH) {
+    const batch = candidates.limit(ORCHESTRATION_SCAN_BATCH).offset(offset).all();
+    const found = batch.find((row) => orchestratedTodoIdOf(row.prompt) !== null);
+    if (found !== undefined) return found;
+    if (batch.length < ORCHESTRATION_SCAN_BATCH) return undefined;
+  }
 }
 
 export function turnErrorOf(db: Db, stepId: string): string | null {
@@ -1053,7 +1061,7 @@ const ORCHESTRATE_REQUEST_MARK = '\n\n编排请求：[';
 
 function orchestrationOf(
   db: Db,
-  latest: typeof step.$inferSelect | undefined,
+  latest: OrchestrationStepRow | undefined,
 ): ChiefOrchestration | null {
   if (latest === undefined) return null;
   const todoId = orchestratedTodoIdOf(latest.prompt);

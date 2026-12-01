@@ -161,6 +161,7 @@ test('startup moves all six groups on a populated online backup without changing
       expect(
         nextSchema.filter(({ name }) => !retainedNames.has(name)).map(({ name }) => name),
       ).toEqual([
+        'step_build_kind_created_idx',
         'step_require_writer_generation_delete',
         'step_require_writer_generation_insert',
         'step_require_writer_generation_update',
