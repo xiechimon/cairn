@@ -223,10 +223,10 @@ describe('Coordinator turns scoped to a project receive its instructions (D74 P1
       machineId: machineIdByName(s, 'rules-chief'),
     });
     const claimed = await claim(token);
-    expect(claimed.agent?.memories).toEqual([
-      { title: 'MEMORY.md', content: '- team rule：commits are English' },
-      { title: '记忆文件', content: '0 个；用 memories 按需读取。' },
-    ]);
+    expect(claimed.agent?.memories).toBeUndefined();
+    expect(claimed.chief?.systemPrompt).toContain('- MEMORY.md: - team rule：commits are English');
+    expect(claimed.chief?.systemPrompt).not.toContain('cairn rule');
+    expect(claimed.chief?.systemPrompt).not.toContain('deploys go to the Mac');
   });
 
   test('an unscoped turn carries no project instructions', async () => {

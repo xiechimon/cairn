@@ -249,11 +249,11 @@ describe('the Coordinator picks a task model from the configured models', () => 
   });
 
   test('reserved runtimes are not offered as custom gateways, while Codex remains routable through pi', async () => {
-    for (const id of ['claude-code', 'gemini', 'devin', 'antigravity', 'openai-codex']) {
+    for (const id of ['claude-code', 'devin', 'antigravity', 'openai-codex']) {
       provider(id, `${id}-custom-model`);
     }
     const rows = (await relay('models', {})) as { provider: string; modelId: string }[];
-    for (const id of ['claude-code', 'gemini', 'devin', 'antigravity']) {
+    for (const id of ['claude-code', 'devin', 'antigravity']) {
       expect(rows.some((row) => row.modelId === `${id}-custom-model`)).toBe(false);
       await expect(
         relay('create_todo', { ...ownerTodo('写文档'), model: `${id}/${id}-custom-model` }),

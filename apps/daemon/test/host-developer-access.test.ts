@@ -320,7 +320,6 @@ describe.skipIf(process.platform === 'win32')('developer access under an isolate
 
   test.each([
     ['antigravity', '.gemini/antigravity-cli/antigravity-oauth-token'],
-    ['gemini', '.gemini/oauth_creds.json'],
     ['devin', '.credentials'],
   ])(
     'a %s home linked to the user home is refused and nothing is overwritten',
