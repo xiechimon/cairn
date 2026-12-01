@@ -4,7 +4,7 @@ import { delimiter, join } from 'node:path';
 import type { BoundGitCredentials } from '@cairn/shared';
 import { StdioTransport } from '@earendil-works/pi-mcp';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createGeminiBackend } from '../src/backend/acp.js';
+import { createAcpBackend } from '../src/backend/acp.js';
 import { buildClaudeSdkOptions } from '../src/backend/claude-code.js';
 import { redactingMcpTransports } from '../src/backend/mcp-log-redaction.js';
 import { runtimeChildEnv } from '../src/backend/otel.js';
@@ -280,8 +280,9 @@ describe('spawn sites', () => {
     vi.stubEnv('GH_TOKEN', 'host-gh-token');
     vi.stubEnv('CAIRN_TOKEN', 'daemon-secret');
     let captured: NodeJS.ProcessEnv | undefined;
-    const agent = createGeminiBackend({
-      executablePath: 'gemini',
+    const agent = createAcpBackend({
+      harness: 'antigravity',
+      command: 'agy',
       spawnProcess: (_command, _args, options) => {
         captured = options.env;
         throw new Error('captured environment');
@@ -290,8 +291,8 @@ describe('spawn sites', () => {
     await expect(
       agent.createSession({
         cwd: '/tmp/ws',
-        provider: { kind: 'api_key', providerId: 'gemini' },
-        modelId: 'flash',
+        provider: { kind: 'oauth', providerId: 'antigravity' },
+        modelId: 'gemini-4-carbon',
         prompt: 'turn',
         env: { GEMINI_API_KEY: 'step-key' },
       }),

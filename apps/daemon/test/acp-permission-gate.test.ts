@@ -1,8 +1,7 @@
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { AgentBackend, SessionOpts, StepEvent } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { createAcpBackend, createGeminiBackend } from '../src/backend/acp.js';
+import { createAcpBackend } from '../src/backend/acp.js';
 import { decideAcpPermission } from '../src/backend/acp-permission-gate.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/acp-agent.mjs', import.meta.url));
@@ -41,17 +40,7 @@ const relayCall: Call = {
   hostTool: 'mail_reply',
 };
 
-function backendFor(
-  harness: 'antigravity' | 'devin' | 'claude-code' | 'gemini',
-  scenario = 'gate',
-) {
-  if (harness === 'gemini') {
-    return createGeminiBackend({
-      executablePath: process.execPath,
-      spawnProcess: (_command, _args, options) =>
-        spawn(process.execPath, [fixture, scenario], options),
-    });
-  }
+function backendFor(harness: 'antigravity' | 'devin' | 'claude-code', scenario = 'gate') {
   return createAcpBackend({
     harness,
     command: process.execPath,
@@ -126,7 +115,7 @@ describe('ACP permission gate on locked turns', () => {
     expect(decision.reason).toContain('create_todo');
   });
 
-  test.each(['antigravity', 'devin', 'claude-code', 'gemini'] as const)(
+  test.each(['antigravity', 'devin', 'claude-code'] as const)(
     '%s: a mail turn that injects a command gets no execution and keeps its relay tool',
     async (harness) => {
       const { events, outcomes } = await run(backendFor(harness), mailTurn, [
@@ -155,7 +144,7 @@ describe('ACP permission gate on locked turns', () => {
     expect(devin.outcomes.__mode).toBe('bypass');
   });
 
-  test.each(['antigravity', 'devin', 'gemini'] as const)(
+  test.each(['antigravity', 'devin'] as const)(
     '%s: a review turn reads but cannot edit, execute, fetch or use an unknown tool kind',
     async (harness) => {
       const calls: Call[] = [
@@ -195,22 +184,6 @@ describe('ACP permission gate on locked turns', () => {
       expect(outcomes.__executed).toEqual([]);
     },
   );
-
-  test('a normal Gemini turn allows commands without a command gate', async () => {
-    const { events, outcomes } = await run(backendFor('gemini', 'ask-gate'), {}, [
-      { toolCallId: 'ok', title: 'Bash', kind: 'execute', rawInput: { command: 'ls' }, exec: true },
-      {
-        toolCallId: 'extra',
-        title: 'Bash',
-        kind: 'execute',
-        rawInput: { command: 'git status' },
-        exec: true,
-      },
-    ]);
-    expect(events.at(-1)).toMatchObject({ type: 'done' });
-    expect(outcomes).toMatchObject({ ok: 'allow', extra: 'allow' });
-    expect(outcomes.__executed).toEqual(['ok', 'extra']);
-  });
 
   test.each(['read-only', 'relay-only'] as const)(
     '%s: Devin "Calling <tool> from cairn" format allows host tools and rejects non-cairn or unknown tools',

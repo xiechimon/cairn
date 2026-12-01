@@ -18,7 +18,6 @@ type StepRow = typeof step.$inferSelect;
 const RUNTIME_LABEL: Record<string, string> = {
   'claude-code': 'Claude Code',
   pi: 'Pi',
-  gemini: 'Gemini',
   devin: 'Devin',
   antigravity: 'Antigravity',
 };

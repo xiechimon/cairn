@@ -153,7 +153,6 @@ describe('a Mac runner from before desktop-v0.1.712, whose sandbox blocks TLS ve
     ['darwin', 'checking', 'devin', 'runner-outdated'],
     ['darwin', 'ready', 'antigravity', 'runner-outdated'],
     ['darwin', 'ready', 'claude-code', undefined],
-    ['darwin', 'ready', 'gemini', undefined],
     ['darwin', 'ready', 'relay', undefined],
     ['darwin', 'not-applicable', 'devin', undefined],
     ['linux', 'ready', 'devin', undefined],

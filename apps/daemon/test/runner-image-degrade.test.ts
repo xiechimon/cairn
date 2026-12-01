@@ -570,7 +570,7 @@ describe('runner 400-signal one-time degrade retry (#1671 slice 2)', () => {
     expect(client.doneBodies[0]?.body.status).toBe('success');
   });
 
-  test('gemini backend declares no vision: image step degrades instead of failing', async () => {
+  test('backend declares no vision: image step degrades instead of failing', async () => {
     const claimed = imageStep(`${TASK.spec}\n\n${SPEC_TOKEN}`);
     const { backend, created } = scriptingBackend({
       eventsByCall: [[DONE_EVENT]],

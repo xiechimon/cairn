@@ -949,7 +949,6 @@ export function markPresence(
       claude?.update ?? null,
       caps?.devin?.version ?? null,
       caps?.devin?.update ?? null,
-      caps?.gemini ?? null,
     ]);
   const runtimeUpdateChanged =
     runtimeFingerprint(row.claudeCodeReport, row.capabilities) !==

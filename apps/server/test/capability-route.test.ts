@@ -445,15 +445,15 @@ describe('claim validation and recording follow the router rules', () => {
     },
   );
 
-  test('a provider the router does not handle is recorded without a harness', async () => {
+  test('a missing provider is recorded without a harness', async () => {
     const w = await setupWorld();
     equipMachine(w, { claude: true, codex: true });
     const todoRow = await buildTodo(w, 'rename one label');
     const stepRow = w.s.db.select().from(step).all().at(0)!;
     w.s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, stepRow.id)).run();
     const row = recordStepRoute(w.s.db, stepRow, todoRow, w.machineId, {
-      provider: 'gemini',
-      modelId: 'gemini-pro',
+      provider: null,
+      modelId: null,
       machineId: null,
       requiredCapabilities: null,
     });

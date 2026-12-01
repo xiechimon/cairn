@@ -3,17 +3,11 @@ import { z } from 'zod';
 import { thinkingLevelSchema } from '../thinking-levels.js';
 import { claudeLoginSchema } from './claude-login.js';
 
-export const MODEL_SOURCE_RUNTIMES = [
-  'pi',
-  'claude-code',
-  'gemini',
-  'devin',
-  'antigravity',
-] as const;
+export const MODEL_SOURCE_RUNTIMES = ['pi', 'claude-code', 'devin', 'antigravity'] as const;
 export const modelSourceRuntimeSchema = z.enum(MODEL_SOURCE_RUNTIMES);
 export type ModelSourceRuntime = z.infer<typeof modelSourceRuntimeSchema>;
 
-export const MANAGED_UPDATE_RUNTIMES = ['claude-code', 'devin', 'gemini'] as const;
+export const MANAGED_UPDATE_RUNTIMES = ['claude-code', 'devin'] as const;
 export const managedUpdateRuntimeSchema = z.enum(MANAGED_UPDATE_RUNTIMES);
 export type ManagedUpdateRuntime = z.infer<typeof managedUpdateRuntimeSchema>;
 
@@ -47,7 +41,6 @@ export function isNewerManagedVersion(
 export const MODEL_SOURCE_RUNTIME_LABELS: Record<ModelSourceRuntime, string> = {
   pi: 'pi',
   'claude-code': 'Claude Code',
-  gemini: 'Gemini',
   devin: 'Devin',
   antigravity: 'Antigravity',
 };

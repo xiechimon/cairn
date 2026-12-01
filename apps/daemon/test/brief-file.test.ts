@@ -6,7 +6,7 @@ import { composeBrief, composeSessionBrief } from '../src/brief-file.js';
 import { testTempDir } from './test-temp-dir.js';
 
 describe('in-memory runtime guidance', () => {
-  test.each(['pi', 'claude-code', 'gemini'] as const)(
+  test.each(['pi', 'claude-code', 'devin', 'antigravity'] as const)(
     '%s never creates a context file',
     (backendId) => {
       const cwd = testTempDir('cairn-brief-');

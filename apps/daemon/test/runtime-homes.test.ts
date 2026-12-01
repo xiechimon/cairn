@@ -145,5 +145,13 @@ describe('removeRetiredRuntimeDirs', () => {
     expect(readFileSync(join(keychains, 'login.keychain-db'), 'utf8')).toBe('keychain');
     expect(readFileSync(join(signIn, 'session.json'), 'utf8')).toBe('signed-in');
     expect(removeRetiredRuntimeDirs(cairn)).toEqual([]);
+
+    const geminiTools = toolInstallRoot(cairn, 'gemini');
+    const geminiHome = runtimeHome(cairn, 'gemini');
+    mkdirSync(geminiTools, { recursive: true });
+    mkdirSync(geminiHome, { recursive: true });
+    expect(removeRetiredRuntimeDirs(cairn).sort()).toEqual(['homes/gemini', 'tools/gemini']);
+    expect(existsSync(geminiTools)).toBe(false);
+    expect(existsSync(geminiHome)).toBe(false);
   });
 });

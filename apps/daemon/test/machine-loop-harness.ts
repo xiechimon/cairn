@@ -384,7 +384,6 @@ export interface BootOpts {
   claudeManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
   agentDesktopManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
   devinManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
-  geminiManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
   antigravityManaged?: import('../src/backend/antigravity-managed.js').AntigravityManaged;
   updateChecksEnabled?: () => boolean;
   updateCheckIntervalMs?: number;
@@ -498,7 +497,6 @@ export function startMachine(opts: BootOpts) {
       ...(opts.claudeManaged !== undefined ? { claudeManaged: opts.claudeManaged } : {}),
       ...offlineDaemonRuntimeOpts(),
       ...(opts.devinManaged !== undefined ? { devinManaged: opts.devinManaged } : {}),
-      ...(opts.geminiManaged !== undefined ? { geminiManaged: opts.geminiManaged } : {}),
       ...(opts.updateChecksEnabled !== undefined
         ? { updateChecksEnabled: opts.updateChecksEnabled }
         : {}),

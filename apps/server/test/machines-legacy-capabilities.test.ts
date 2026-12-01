@@ -11,7 +11,6 @@ import {
   listAntigravitySources,
   listClaudeCodeSources,
   listDevinSources,
-  listGeminiSources,
 } from '../src/services/providers.js';
 import { bootServer, issueApiKey, req, seedSessionRoute, type TestServer } from './helpers.js';
 
@@ -219,7 +218,6 @@ describe('retired machines are excluded from user-facing lists and re-enroll ded
             mcpServers: [],
             skills: [],
             devin: { installed: true },
-            gemini: { installed: true },
             antigravity: { installed: true },
           },
         },
@@ -235,7 +233,6 @@ describe('retired machines are excluded from user-facing lists and re-enroll ded
             mcpServers: [],
             skills: [],
             devin: { installed: true },
-            gemini: { installed: true },
             antigravity: { installed: true },
           },
         },
@@ -277,7 +274,6 @@ describe('retired machines are excluded from user-facing lists and re-enroll ded
 
     expect(listClaudeCodeSources(s.db, s.team.id).map((m) => m.machineId)).toEqual(['active-row']);
     expect(listDevinSources(s.db, s.team.id).map((m) => m.machineId)).toEqual(['active-row']);
-    expect(listGeminiSources(s.db, s.team.id).map((m) => m.machineId)).toEqual(['active-row']);
     expect(listAntigravitySources(s.db, s.team.id).map((m) => m.machineId)).toEqual(['active-row']);
   });
 

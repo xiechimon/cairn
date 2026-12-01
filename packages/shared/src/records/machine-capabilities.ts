@@ -94,15 +94,6 @@ export const devinReportSchema = z
   .strict();
 export type DevinReport = z.infer<typeof devinReportSchema>;
 
-export const geminiReportSchema = z
-  .object({
-    installed: z.boolean(),
-    version: z.string().min(1).max(64).optional(),
-    update: runtimeUpdateStatusSchema.optional(),
-  })
-  .strict();
-export type GeminiReport = z.infer<typeof geminiReportSchema>;
-
 export const antigravityModelSchema = z.object({
   id: z.string().min(1).max(256),
   name: z.string().min(1).max(256),
@@ -294,7 +285,6 @@ export const machineCapabilitiesSchema = z.object({
   runnerAutoUpdate: runnerAutoUpdateReportSchema.optional(),
   codexLogin: codexLoginSchema.optional(),
   devin: devinReportSchema.optional(),
-  gemini: geminiReportSchema.optional(),
   antigravity: antigravityReportSchema.optional(),
   antigravityOAuthProfile: z.literal(true).optional(),
   antigravitySubscriptionModels: z.literal(true).optional(),
@@ -330,7 +320,6 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const executor = machineExecutorSchema.safeParse(rec.executor);
   const codexLogin = codexLoginSchema.safeParse(rec.codexLogin);
   const devin = devinReportSchema.safeParse(rec.devin);
-  const gemini = geminiReportSchema.safeParse(rec.gemini);
   const antigravity = antigravityReportSchema.safeParse(rec.antigravity);
   const agentReach = agentReachReportSchema.safeParse(rec.agentReach);
   const scrapling = machineCapabilitiesSchema.shape.scrapling.safeParse(rec.scrapling);
@@ -363,7 +352,6 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
       : {}),
     ...(codexLogin.success ? { codexLogin: codexLogin.data } : {}),
     ...(devin.success ? { devin: devin.data } : {}),
-    ...(gemini.success ? { gemini: gemini.data } : {}),
     ...(antigravity.success ? { antigravity: antigravity.data } : {}),
     ...(rec.antigravityOAuthProfile === true ? { antigravityOAuthProfile: true } : {}),
     ...(rec.antigravitySubscriptionModels === true ? { antigravitySubscriptionModels: true } : {}),

@@ -19,9 +19,9 @@ describe('runtime parity table', () => {
   });
 
   test('a new runtime without a row is a defect naming the runtime', () => {
-    const rows = RUNTIME_PARITY.filter((row) => row.runtime !== 'gemini');
+    const rows = RUNTIME_PARITY.filter((row) => row.runtime !== 'devin');
     expect(parityDefects(rows)).toContainEqual({
-      id: 'gemini',
+      id: 'devin',
       problem: 'missing parity row',
     });
   });

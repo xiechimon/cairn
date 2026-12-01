@@ -5,14 +5,10 @@ import { join } from 'node:path';
 import type { SessionOpts, StepEvent } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { createAcpBackend, createGeminiBackend } from '../src/backend/acp.js';
+import { createAcpBackend } from '../src/backend/acp.js';
 import { createClaudeCodeBackend } from '../src/backend/claude-code.js';
 import { createDevinUpdateNormalizer } from '../src/backend/devin-acp.js';
-import {
-  createClaudeManaged,
-  createDevinManaged,
-  createGeminiManaged,
-} from '../src/backend/runtime-channels.js';
+import { createClaudeManaged, createDevinManaged } from '../src/backend/runtime-channels.js';
 import {
   boot,
   CLAIMED,
@@ -80,15 +76,6 @@ function makeDevinTarball(dir: string, name: string, scriptBody: string): Buffer
   );
   const out = join(dir, `${name}.tar.gz`);
   execFileSync('tar', ['-czf', out, '-C', pkg, '.']);
-  return readFileSync(out);
-}
-
-function makeGeminiTarball(dir: string, name: string, script: string): Buffer {
-  const src = join(dir, `gem-${name}`);
-  mkdirSync(join(src, 'package', 'bundle'), { recursive: true });
-  writeFileSync(join(src, 'package', 'bundle', 'gemini.js'), script);
-  const out = join(dir, `${name}.tgz`);
-  execFileSync('tar', ['-czf', out, '-C', src, 'package']);
   return readFileSync(out);
 }
 
@@ -209,91 +196,6 @@ describe('shared managed runtime update path', () => {
     expect((await managed.checkForUpdate({ force: true })).availableVersion).toBeNull();
     expect((await managed.update())?.binPath).toBe('/custom/claude');
     expect(fetchCalls).toBe(0);
-  });
-
-  test('gemini channel updates side-by-side, keeps old version on validation failure, and next session uses new version', async () => {
-    const dir = tempDir('rt-gemini-');
-    const root = join(dir, 'tools', 'gemini');
-    const v1 = makeGeminiTarball(dir, 'v1', makeAcpRuntimeBody('0.70.0'));
-    const v2 = makeGeminiTarball(dir, 'v2', makeAcpRuntimeBody('0.71.0'));
-    const bad = makeGeminiTarball(dir, 'bad', 'process.exit(1);\n');
-    let activeVersion = '0.70.0';
-    const tarballs: Record<string, Buffer> = { '0.70.0': v1, '0.71.0': v2, '0.72.0': bad };
-
-    const fetchImpl: typeof fetch = async (input) => {
-      const url = String(input);
-      if (url.endsWith('registry.json')) {
-        return new Response(
-          JSON.stringify({
-            agents: [
-              {
-                id: 'gemini',
-                distribution: {
-                  npx: { package: `@google/gemini-cli@${activeVersion}`, args: ['--acp'] },
-                },
-              },
-            ],
-          }),
-        );
-      }
-      if (url.includes('gemini-cli')) {
-        const bytes = tarballs[activeVersion]!;
-        return new Response(
-          JSON.stringify({
-            dist: {
-              tarball: `https://example.invalid/gemini-${activeVersion}.tgz`,
-              shasum: createHash('sha1').update(bytes).digest('hex'),
-            },
-          }),
-        );
-      }
-      return new Response(new Uint8Array(tarballs[activeVersion]!));
-    };
-
-    const managed = createGeminiManaged({
-      root,
-      nodePath: process.execPath,
-      tarballHost: 'example.invalid',
-      fetchImpl,
-      updateChecksEnabled: () => true,
-    });
-
-    expect((await managed.ensure())?.version).toBe('0.70.0');
-
-    const backend = createGeminiBackend({
-      resolveLaunch: () => {
-        const lease = managed.acquire();
-        return lease === null
-          ? null
-          : { command: lease.command, args: lease.args, release: lease.release };
-      },
-    });
-    const sessionOpts: SessionOpts = {
-      cwd: dir,
-      provider: { kind: 'api_key', providerId: 'gemini' },
-      modelId: 'stub-model',
-      prompt: 'Hello',
-    };
-    const runText = async () => {
-      const session = await backend.createSession(sessionOpts);
-      let text = '';
-      for await (const ev of session.events) {
-        if (ev.type === 'text_delta') text += ev.text;
-      }
-      return text;
-    };
-
-    expect(await runText()).toBe('started:0.70.0:finished:0.70.0');
-
-    activeVersion = '0.72.0';
-    expect(await managed.update()).toBeNull();
-    expect(managed.current()?.version).toBe('0.70.0');
-    expect(await runText()).toBe('started:0.70.0:finished:0.70.0');
-
-    activeVersion = '0.71.0';
-    expect((await managed.checkForUpdate({ force: true })).availableVersion).toBe('0.71.0');
-    expect((await managed.update())?.version).toBe('0.71.0');
-    expect(await runText()).toBe('started:0.71.0:finished:0.71.0');
   });
 
   test('running session finishes uninterrupted on old version while concurrent new session uses updated version', async () => {

@@ -13,7 +13,6 @@ export function machineRuntimeAvailable(
   runtime: MachineRuntime,
 ): boolean {
   if (runtime === 'pi') return true;
-  if (runtime === 'gemini') return false;
   if (runtime === 'devin') return machineRow.capabilities?.devin?.installed === true;
   if (runtime === 'antigravity') return machineRow.capabilities?.antigravity?.installed === true;
   return (

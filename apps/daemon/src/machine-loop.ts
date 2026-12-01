@@ -43,7 +43,7 @@ import {
 } from '@cairn/shared/host-identity';
 import { ensureDeviceKey } from '@cairn/shared/runner-credential';
 import { AgentReachProbe } from './agent-reach.js';
-import { createAcpBackend, createGeminiBackend } from './backend/acp.js';
+import { createAcpBackend } from './backend/acp.js';
 import {
   agentBrowserSupported,
   createAgentBrowserManaged,
@@ -72,11 +72,7 @@ import { runModelTurnProbe } from './backend/model-turn-probe.js';
 import { type DaemonOtel, daemonOtelFromEnv } from './backend/otel.js';
 import { createPiBackend, piSessionPolicyLine } from './backend/pi.js';
 import { backfillRepositoryCaches } from './backend/repo-cache-backfill.js';
-import {
-  createClaudeManaged,
-  createDevinManaged,
-  createGeminiManaged,
-} from './backend/runtime-channels.js';
+import { createClaudeManaged, createDevinManaged } from './backend/runtime-channels.js';
 import {
   type ClaudeCodeAuthProbe,
   probeClaudeCodeAuth,
@@ -163,11 +159,9 @@ export interface MachineLoopOpts {
   logger: DaemonLogger;
   backend?: AgentBackend;
   claudeCodeBackend?: AgentBackend;
-  geminiBackend?: AgentBackend;
   claudeManaged?: ManagedRuntime;
   devinManaged?: ManagedRuntime;
   antigravityManaged?: AntigravityManaged;
-  geminiManaged?: ManagedRuntime;
   agentBrowserManaged?: ManagedRuntime;
   chromeManaged?: ManagedRuntime;
   updateChecksEnabled?: () => boolean;
@@ -667,24 +661,9 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       log: (line) => logger.machine(line),
       fetchImpl: installFetch,
     });
-  const geminiManaged =
-    opts.geminiManaged ??
-    createGeminiManaged({
-      root: toolInstallRoot(paths.home, 'gemini'),
-      log: (line) => logger.machine(line),
-      fetchImpl: installFetch,
-      ...(opts.updateChecksEnabled !== undefined
-        ? { updateChecksEnabled: opts.updateChecksEnabled }
-        : {}),
-      ...(opts.updateCheckIntervalMs !== undefined
-        ? { checkIntervalMs: opts.updateCheckIntervalMs }
-        : {}),
-      onChange: () => announcePresence(),
-    });
   const managedRuntimes: Record<ManagedUpdateRuntime, ManagedRuntime> = {
     'claude-code': claudeManaged,
     devin: devinManaged,
-    gemini: geminiManaged,
   };
   const checkRuntimeUpdates = () => {
     for (const runtime of Object.values(managedRuntimes)) {
@@ -811,21 +790,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
               ...(update !== undefined ? { update } : {}),
             };
       })(),
-      ...(() => {
-        const install = geminiManaged.current();
-        const update = reportableUpdate(geminiManaged.status());
-        if (install === null && update === undefined) return {};
-        return {
-          gemini:
-            install === null
-              ? { installed: false, ...(update !== undefined ? { update } : {}) }
-              : {
-                  installed: true,
-                  version: install.version,
-                  ...(update !== undefined ? { update } : {}),
-                },
-        };
-      })(),
       antigravity: (() => {
         const install = antigravityManaged.current();
         if (install === null) return { installed: false };
@@ -889,11 +853,9 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   const ANTIGRAVITY_WARM_IDLE_MS = 5 * 60_000;
   const COORDINATOR_WARM_IDLE_MS = 2 * 60_000;
   let claudeBackend: AgentBackend | null = opts.claudeCodeBackend ?? null;
-  let geminiBackend: AgentBackend | null = opts.geminiBackend ?? null;
   let devinBackend: AgentBackend | null = null;
   let antigravityBackend: { key: string; backend: AgentBackend } | null = null;
   let claudeAnnounced = false;
-  let geminiAnnounced = false;
   const acpModelFallback =
     (harness: string) =>
     ({ ran, requested }: { ran: string; requested: string }): void =>
@@ -1003,39 +965,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         gate: { log: (msg) => logger.gate(msg) },
       });
       return devinBackend;
-    }
-    if (agentProviderId === 'gemini') {
-      if (!geminiAnnounced) {
-        logger.raw('Loading gemini runtime…');
-        geminiAnnounced = true;
-      }
-      const install = geminiManaged.current();
-      if (install === null) {
-        void trackInstall(geminiManaged.ensure()).catch((error: unknown) => {
-          logger.machine(
-            `gemini managed install failed: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        });
-        throw new Error(
-          'Gemini managed install is not ready yet: the npm download is still in progress or failed; retry the step shortly',
-        );
-      }
-      if (geminiBackend === null)
-        geminiBackend = createGeminiBackend({
-          executablePath: install.command,
-          executableArgs: install.args,
-          resolveLaunch: () => {
-            const lease = geminiManaged.acquire();
-            return lease === null
-              ? null
-              : { command: lease.command, args: lease.args, release: lease.release };
-          },
-          gate: { log: (msg) => logger.gate(msg) },
-          skills: { skillsDir: config.skillsDir, cwd: config.home },
-          onSkillsLog: (msg) => logger.skills(msg),
-          onMcpLog: (msg) => logger.mcp(msg),
-        });
-      return geminiBackend;
     }
     if (!isBackendRuntimeId(agentProviderId)) {
       if (backend === undefined) {

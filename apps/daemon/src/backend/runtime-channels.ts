@@ -9,7 +9,6 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -49,10 +48,6 @@ const SAFE_BINARY_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const CLAUDE_RELEASES_BASE_URL = 'https://downloads.claude.ai/claude-code-releases';
 const DEVIN_MANIFEST_URL = 'https://static.devin.ai/cli/current/manifest.json';
 const DEVIN_ARCHIVE_HOST = 'static.devin.ai';
-const ACP_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
-const NPM_REGISTRY_URL = 'https://registry.npmjs.org';
-const GEMINI_NPM_PACKAGE = '@google/gemini-cli';
-const GEMINI_ACP_ARGS = ['--acp'] as const;
 
 function parseReportedVersion(stdout: string): string | null {
   const match = VERSION_PATTERN.exec(stdout);
@@ -540,167 +535,4 @@ export function createDevinManaged(options: DevinManagedOptions = {}): ManagedRu
   };
 
   return createManagedRuntime(channel, { ...options, root, home });
-}
-
-const acpRegistrySchema = z.object({
-  agents: z.array(
-    z.object({
-      id: z.string(),
-      distribution: z
-        .object({
-          npx: z.object({ package: z.string(), args: z.array(z.string()).default([]) }).optional(),
-        })
-        .optional(),
-    }),
-  ),
-});
-
-const npmDistSchema = z.object({
-  dist: z.object({
-    tarball: z
-      .string()
-      .url()
-      .refine((url) => url.startsWith('https://')),
-    shasum: z.string().optional(),
-    integrity: z.string().optional(),
-  }),
-});
-
-function parseNpmPackage(spec: string): { name: string; version: string } | null {
-  const at = spec.lastIndexOf('@');
-  if (at <= 0) return null;
-  const name = spec.slice(0, at);
-  const version = spec.slice(at + 1);
-  if (name !== GEMINI_NPM_PACKAGE || !isValidReleaseVersion(version)) return null;
-  return { name, version };
-}
-
-function verifyNpmTarball(bytes: Buffer, dist: { shasum?: string; integrity?: string }): boolean {
-  if (typeof dist.integrity === 'string' && dist.integrity.startsWith('sha512-')) {
-    const expected = Buffer.from(dist.integrity.slice('sha512-'.length), 'base64').toString('hex');
-    return createHash('sha512').update(bytes).digest('hex') === expected;
-  }
-  if (typeof dist.shasum === 'string') {
-    return createHash('sha1').update(bytes).digest('hex') === dist.shasum;
-  }
-  return false;
-}
-
-interface GeminiRelease extends ManagedRuntimeRelease {
-  args: string[];
-  shasum?: string;
-  integrity?: string;
-}
-
-export interface GeminiManagedOptions extends Omit<ManagedRuntimeOptions, 'root'> {
-  root?: string;
-  nodePath?: string;
-  registryUrl?: string;
-  npmRegistryUrl?: string;
-  tarballHost?: string;
-}
-
-export function geminiInstallRoot(cairnHome: string): string {
-  return toolInstallRoot(cairnHome, 'gemini');
-}
-
-export function createGeminiManaged(options: GeminiManagedOptions = {}): ManagedRuntime {
-  const root = options.root ?? geminiInstallRoot(join(homedir(), BRAND.homeDirName));
-  const nodePath = options.nodePath ?? process.execPath;
-  const registryUrl = options.registryUrl ?? ACP_REGISTRY_URL;
-  const npmRegistryUrl = (options.npmRegistryUrl ?? NPM_REGISTRY_URL).replace(/(?<!\/)\/+$/, '');
-  const registryHost = hostOf(registryUrl);
-  const npmRegistryHost = hostOf(npmRegistryUrl);
-  const tarballHost = options.tarballHost ?? npmRegistryHost;
-
-  const channel: ManagedRuntimeChannel<GeminiRelease> = {
-    id: 'gemini',
-    defaultArgs: GEMINI_ACP_ARGS,
-    async resolveRelease(ctx) {
-      if (registryHost === null || npmRegistryHost === null || tarballHost === null) return null;
-      const registry = acpRegistrySchema.safeParse(
-        await fetchJson(ctx.fetchImpl, registryUrl, registryHost),
-      );
-      if (!registry.success) {
-        ctx.log('gemini ACP registry did not match the expected shape');
-        return null;
-      }
-      const agent = registry.data.agents.find((entry) => entry.id === 'gemini');
-      const pkg = agent?.distribution?.npx?.package;
-      if (pkg === undefined) {
-        ctx.log('gemini ACP registry has no npx distribution');
-        return null;
-      }
-      const parsed = parseNpmPackage(pkg);
-      if (parsed === null) {
-        ctx.log(`gemini registry package spec is untrusted or unparseable: ${pkg}`);
-        return null;
-      }
-      const meta = npmDistSchema.safeParse(
-        await fetchJson(
-          ctx.fetchImpl,
-          `${npmRegistryUrl}/${encodeURIComponent(parsed.name)}/${encodeURIComponent(parsed.version)}`,
-          npmRegistryHost,
-        ),
-      );
-      if (!meta.success) {
-        ctx.log(`gemini npm metadata for ${pkg} did not match the expected shape`);
-        return null;
-      }
-      if (!trustedHttpsUrl(meta.data.dist.tarball, tarballHost)) {
-        ctx.log(`gemini tarball url is untrusted: ${meta.data.dist.tarball}`);
-        return null;
-      }
-      return {
-        version: parsed.version,
-        url: meta.data.dist.tarball,
-        args: [...GEMINI_ACP_ARGS],
-        ...(meta.data.dist.shasum !== undefined ? { shasum: meta.data.dist.shasum } : {}),
-        ...(meta.data.dist.integrity !== undefined ? { integrity: meta.data.dist.integrity } : {}),
-      };
-    },
-    async stage(release, stagingDir, ctx) {
-      if (tarballHost === null) throw new Error('gemini tarball host is untrusted');
-      const response = await safeFetch(ctx.fetchImpl, release.url, {
-        timeoutMs: DOWNLOAD_TIMEOUT_MS,
-        allowedHost: tarballHost,
-        maxBytes: MAX_DOWNLOAD_BYTES,
-      });
-      if (!response.ok) throw new Error(`gemini tarball download failed: HTTP ${response.status}`);
-      const bytes = response.bytes;
-      if (!verifyNpmTarball(bytes, release)) {
-        throw new Error('gemini tarball checksum mismatch');
-      }
-      const tarballPath = join(stagingDir, 'pkg.tgz');
-      writeFileSync(tarballPath, bytes);
-      await exec('tar', ['-xzf', tarballPath, '-C', stagingDir, 'package/bundle/gemini.js'], {
-        timeout: 60_000,
-      });
-      rmSync(tarballPath, { force: true });
-      const extracted = join(stagingDir, 'package', 'bundle', 'gemini.js');
-      if (!existsSync(extracted) || !lstatSync(extracted).isFile()) {
-        throw new Error('gemini tarball has no bundle/gemini.js');
-      }
-      if (!contains(realpathSync(stagingDir), realpathSync(extracted))) {
-        throw new Error('gemini tarball bundle escapes the archive');
-      }
-      mkdirSync(join(stagingDir, 'bundle'), { recursive: true });
-      const target = join(stagingDir, 'bundle', 'gemini.js');
-      renameSync(extracted, target);
-      rmSync(join(stagingDir, 'package'), { recursive: true, force: true });
-      return {
-        binRelPath: 'bundle/gemini.js',
-        args: [...GEMINI_ACP_ARGS],
-        ...(release.shasum !== undefined ? { tarballSha1: release.shasum } : {}),
-      };
-    },
-    launchFor(binPath, args) {
-      return { command: nodePath, args: [binPath, ...args] };
-    },
-    validate(staged) {
-      return runVersionValidation(nodePath, [staged.binPath, '--version'], staged.version);
-    },
-  };
-
-  return createManagedRuntime(channel, { ...options, root });
 }

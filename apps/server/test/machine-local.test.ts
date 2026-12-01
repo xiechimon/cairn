@@ -229,7 +229,7 @@ describe('PATCH /api/machines/{id} (runtimes follow detection)', () => {
       ).json()) as unknown[];
       const record = machineRecordSchema.parse(list.find((m) => (m as { id: string }).id === id));
       expect(record.enabledRuntimes).toEqual(['pi', 'claude-code']);
-      for (const enabledRuntimes of [[], ['pi', 'claude-code'], ['pi', 'gemini']]) {
+      for (const enabledRuntimes of [[], ['pi', 'claude-code'], ['pi', 'devin']]) {
         const res = await req(s.app, 'PATCH', `/api/machines/${id}`, { enabledRuntimes });
         expect(res.status).toBe(409);
         expect(((await res.json()) as { error: string }).error).toMatch(/no runtime switch/);

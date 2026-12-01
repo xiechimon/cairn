@@ -35,8 +35,7 @@ export { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-ava
 
 export function stepRuntimeFor(
   agentProvider: string | null | undefined,
-): 'pi' | 'claude-code' | 'gemini' | 'devin' | 'antigravity' {
-  if (agentProvider === 'gemini') return 'gemini';
+): 'pi' | 'claude-code' | 'devin' | 'antigravity' {
   if (agentProvider === 'devin') return 'devin';
   if (agentProvider === 'antigravity') return 'antigravity';
   return isBackendRuntimeId(agentProvider) ? 'claude-code' : 'pi';
@@ -46,7 +45,7 @@ export function machineRuntimeClaimable(
   machineRow: MachineRuntimeFacts,
   runtime: MachineRuntime,
 ): boolean {
-  return runtime === 'gemini' || machineRuntimeAvailable(machineRow, runtime);
+  return machineRuntimeAvailable(machineRow, runtime);
 }
 
 export function availableRuntimes(machineRow: MachineRuntimeFacts): MachineRuntime[] {

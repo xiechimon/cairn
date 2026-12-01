@@ -40,7 +40,6 @@ export const MISSING_CREDENTIAL_MARKS = [
   'no team secret is available',
   'api key is missing',
   'api key is not configured',
-  'gemini login',
   'reconnect github',
   '重新连接 github',
   '未配置模型',

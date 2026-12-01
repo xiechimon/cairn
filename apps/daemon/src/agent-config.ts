@@ -25,10 +25,6 @@ export const ANTIGRAVITY_CREDENTIAL_FILES = [
   '.gemini/antigravity-acp/acp_business_token.json',
   '.gemini/jetski-standalone-oauth-token',
 ] as const;
-export const GEMINI_CREDENTIAL_FILES = [
-  '.gemini/oauth_creds.json',
-  '.gemini/google_accounts.json',
-] as const;
 
 export function claudeConfigDir(cairnHome: string): string {
   return claudeConfigHome(cairnHome);
@@ -289,22 +285,4 @@ export function writeAntigravityAuthSettings(
     auth: { type: auth },
     ...(acpUserGcp === undefined ? {} : { gcp: acpUserGcp }),
   });
-}
-
-export function prepareGeminiHome(input: { cairnHome: string; realHome: string }): string {
-  const home = unlinkedAgentHome(agentHomeDir(input.cairnHome, 'gemini'));
-  mkdirSync(home, { recursive: true, mode: 0o700 });
-  linkCredentials(home, input.realHome, GEMINI_CREDENTIAL_FILES);
-  const settingsFile = '.gemini/settings.json';
-  const userSecurity = readJsonObject(join(input.realHome, settingsFile)).security;
-  const userAuth =
-    typeof userSecurity === 'object' && userSecurity !== null
-      ? (userSecurity as Record<string, unknown>).auth
-      : undefined;
-  writeJsonObject(
-    home,
-    settingsFile,
-    userAuth === undefined ? {} : { security: { auth: userAuth } },
-  );
-  return home;
 }

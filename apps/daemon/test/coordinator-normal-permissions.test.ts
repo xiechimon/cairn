@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ import type {
 import { COORDINATOR_COMPACT_AT, SUBAGENT_TOOL_NAME } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { createAcpBackend, createGeminiBackend } from '../src/backend/acp.js';
+import { createAcpBackend } from '../src/backend/acp.js';
 import { acpTurnPolicy, claudeAcpSessionMeta } from '../src/backend/acp-permission-gate.js';
 import { installAntigravityTurnHooks } from '../src/backend/antigravity-hooks.js';
 import { buildClaudeSdkOptions } from '../src/backend/claude-code.js';
@@ -333,23 +333,6 @@ describe('Coordinator tool surface across runtimes', () => {
     ).toMatchObject({
       __mode: 'bypass',
       'cmd-1': 'no-prompt',
-      __executed: ['cmd-1'],
-    });
-
-    const geminiBackend = createGeminiBackend({
-      executablePath: process.execPath,
-      spawnProcess: (_cmd, _args, spawnOpts) =>
-        spawn(process.execPath, [acpFixture, 'ask-gate'], spawnOpts),
-    });
-    const geminiSession = await geminiBackend.createSession(
-      chiefOpts('gemini', { prompt: `Hello ${bashCall}` }),
-    );
-    const geminiEvents = await collect(geminiSession.events);
-    const geminiEnd = geminiEvents.filter((event) => event.type === 'message_end').at(-1);
-    expect(
-      JSON.parse(geminiEnd?.type === 'message_end' ? String(geminiEnd.message.content) : '{}'),
-    ).toMatchObject({
-      'cmd-1': 'allow',
       __executed: ['cmd-1'],
     });
 

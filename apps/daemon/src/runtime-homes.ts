@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { BRAND } from '@cairn/shared';
 
-export type RuntimeId = 'claude' | 'pi' | 'devin' | 'gemini' | 'antigravity';
+export type RuntimeId = 'claude' | 'pi' | 'devin' | 'antigravity';
 
 export function runtimeHome(cairnHome: string, name: string): string {
   return join(cairnHome, 'homes', name);
@@ -67,6 +67,8 @@ export function removeRetiredRuntimeDirs(cairnHome: string): string[] {
   for (const [label, path] of [
     ['tools/doubao', toolInstallRoot(cairnHome, 'doubao')],
     ['homes/doubao', runtimeHome(cairnHome, 'doubao')],
+    ['tools/gemini', toolInstallRoot(cairnHome, 'gemini')],
+    ['homes/gemini', runtimeHome(cairnHome, 'gemini')],
   ] as const) {
     try {
       lstatSync(path);

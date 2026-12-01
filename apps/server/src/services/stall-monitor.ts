@@ -119,8 +119,7 @@ function runtimeWindowKey(row: StepRow & StepQuota): RuntimeWindowKey {
   if (provider === 'antigravity') return 'antigravity';
   if (provider === 'devin') return 'devin';
   if (isBackendRuntimeId(provider)) return 'claude-code';
-  const runtime = stepRuntimeFor(provider);
-  return runtime === 'gemini' ? 'default' : runtime;
+  return stepRuntimeFor(provider);
 }
 
 function quietWindowFor(row: StepRow & StepQuota, kind: 'worker' | 'chief'): number {

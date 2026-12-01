@@ -3824,7 +3824,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "enum": [
             "claude-code",
             "devin",
-            "gemini",
           ],
           "type": "string",
         },
@@ -14064,61 +14063,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                 "host",
               ],
               "type": "string",
-            },
-            "gemini": {
-              "additionalProperties": false,
-              "properties": {
-                "installed": {
-                  "type": "boolean",
-                },
-                "update": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "availableVersion": {
-                      "anyOf": [
-                        {
-                          "maxLength": 64,
-                          "minLength": 1,
-                          "type": "string",
-                        },
-                        {
-                          "type": "null",
-                        },
-                      ],
-                    },
-                    "installedVersion": {
-                      "anyOf": [
-                        {
-                          "maxLength": 64,
-                          "minLength": 1,
-                          "type": "string",
-                        },
-                        {
-                          "type": "null",
-                        },
-                      ],
-                    },
-                    "phase": {
-                      "enum": [
-                        "idle",
-                        "updating",
-                        "failed",
-                      ],
-                      "type": "string",
-                    },
-                  },
-                  "type": "object",
-                },
-                "version": {
-                  "maxLength": 64,
-                  "minLength": 1,
-                  "type": "string",
-                },
-              },
-              "required": [
-                "installed",
-              ],
-              "type": "object",
             },
             "githubPush": {
               "additionalProperties": false,

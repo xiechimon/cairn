@@ -108,11 +108,6 @@ describe('machines tool output slimming for Coordinator', () => {
               models: manyDevinModels,
               update: { installedVersion: '1.2.0', availableVersion: null, phase: 'idle' },
             },
-            gemini: {
-              installed: true,
-              version: '0.9.0',
-              update: { installedVersion: '0.9.0', availableVersion: null, phase: 'idle' },
-            },
             antigravity: {
               installed: true,
               authenticated: true,
@@ -188,7 +183,6 @@ describe('machines tool output slimming for Coordinator', () => {
       },
       scrapling: { version: '0.5.1' },
       devin: { installed: true, version: '1.2.0' },
-      gemini: { installed: true, version: '0.9.0' },
       antigravity: { installed: true, authenticated: true, version: '1.5.18' },
     });
 

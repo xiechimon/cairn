@@ -629,8 +629,8 @@ describe('record projection (01 §6 / 03 M1; M4a +chief; M7 #308 +stop_pending; 
 });
 
 describe('AgentBackend seam (01 §5, 00/D1 seam)', () => {
-  it('BACKEND_RUNTIME_IDS accepts claude-code, gemini, devin and antigravity; pi is still not a backend identity', () => {
-    expect(BACKEND_RUNTIME_IDS).toEqual(['claude-code', 'gemini', 'devin', 'antigravity']);
+  it('BACKEND_RUNTIME_IDS accepts claude-code, devin and antigravity; pi is still not a backend identity', () => {
+    expect(BACKEND_RUNTIME_IDS).toEqual(['claude-code', 'devin', 'antigravity']);
     expect(BACKEND_RUNTIME_IDS).not.toContain('pi');
     for (const id of BACKEND_RUNTIME_IDS) {
       expect(MODEL_SOURCE_RUNTIMES).toContain(id);
@@ -639,7 +639,7 @@ describe('AgentBackend seam (01 §5, 00/D1 seam)', () => {
 
   it('isBackendRuntimeId: outside the vocabulary (custom provider id / pi / null / undefined) always false', () => {
     expect(isBackendRuntimeId('claude-code')).toBe(true);
-    expect(isBackendRuntimeId('gemini')).toBe(true);
+    expect(isBackendRuntimeId('gemini')).toBe(false);
     expect(isBackendRuntimeId('devin')).toBe(true);
     expect(isBackendRuntimeId('antigravity')).toBe(true);
     expect(isBackendRuntimeId('doubao')).toBe(false);

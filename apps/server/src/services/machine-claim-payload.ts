@@ -211,10 +211,7 @@ export function buildChiefClaimPayload(
           ? subscription!.antigravitySubscriptionId
           : null;
   const localDiskSessionRuntime =
-    runtime === 'antigravity' ||
-    runtime === 'claude-code' ||
-    runtime === 'devin' ||
-    runtime === 'gemini';
+    runtime === 'antigravity' || runtime === 'claude-code' || runtime === 'devin';
   const continuesSession =
     !stepRow.freshSession &&
     threadRow.sessionId !== '' &&

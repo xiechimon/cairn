@@ -384,7 +384,7 @@ function harnessOf(provider: string | null): 'claude-code' | 'pi' | 'devin' | 'a
   if (provider === 'claude-code') return 'claude-code';
   if (provider === 'devin') return 'devin';
   if (provider === 'antigravity') return 'antigravity';
-  if (provider === null || provider === 'gemini') return null;
+  if (provider === null) return null;
   return 'pi';
 }
 

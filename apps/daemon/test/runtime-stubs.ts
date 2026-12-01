@@ -48,13 +48,11 @@ export function offlineDaemonRuntimeOpts(): Pick<
   | 'agentBrowserManaged'
   | 'agentDesktopManaged'
   | 'chromeManaged'
-  | 'geminiManaged'
   | 'antigravityManaged'
   | 'updateChecksEnabled'
 > {
   return {
     devinManaged: stubManagedRuntime(),
-    geminiManaged: stubManagedRuntime(),
     agentBrowserManaged: stubManagedRuntime(),
     agentDesktopManaged: stubManagedRuntime(),
     chromeManaged: stubManagedRuntime(),

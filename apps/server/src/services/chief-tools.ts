@@ -306,7 +306,6 @@ function trimCapabilitiesForCoordinator(
   antigravityAllowed = false,
 ) {
   const devin = trimProviderSummary(capabilities.devin);
-  const gemini = trimProviderSummary(capabilities.gemini);
   const rawAntigravity = trimProviderSummary(capabilities.antigravity, true);
   const antigravity =
     rawAntigravity?.installed && antigravityAllowed
@@ -327,7 +326,6 @@ function trimCapabilitiesForCoordinator(
     ...(capabilities.agentReach !== undefined ? { agentReach: capabilities.agentReach } : {}),
     ...(capabilities.scrapling !== undefined ? { scrapling: capabilities.scrapling } : {}),
     ...(devin !== undefined ? { devin } : {}),
-    ...(gemini !== undefined ? { gemini } : {}),
     ...(antigravity !== undefined ? { antigravity } : {}),
   };
 }

@@ -116,15 +116,6 @@ describe('managed runtime updates (server)', () => {
                 phase: 'idle',
               },
             },
-            gemini: {
-              installed: true,
-              version: '0.70.0',
-              update: {
-                installedVersion: '0.70.0',
-                availableVersion: '0.71.0',
-                phase: 'updating',
-              },
-            },
           },
         },
         true,
@@ -153,14 +144,6 @@ describe('managed runtime updates (server)', () => {
           installedVersion: '3000.0.1',
           availableVersion: '3000.0.2',
           phase: 'idle',
-        },
-      });
-      expect(body.sources.find((src) => src.runtime === 'gemini')).toMatchObject({
-        version: '0.70.0',
-        runtimeUpdate: {
-          installedVersion: '0.70.0',
-          availableVersion: '0.71.0',
-          phase: 'updating',
         },
       });
     } finally {

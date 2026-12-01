@@ -286,30 +286,6 @@ export function listDevinSources(db: Db, teamId: string): ModelSourcesEnvelope['
   }));
 }
 
-export function listGeminiSources(db: Db, teamId: string): ModelSourcesEnvelope['sources'] {
-  return db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .orderBy(asc(machine.name))
-    .all()
-    .flatMap((row) => {
-      const gemini = row.capabilities?.gemini;
-      if (gemini === undefined || (!gemini.installed && gemini.update === undefined)) return [];
-      return [
-        {
-          runtime: 'gemini' as const,
-          installed: gemini.installed,
-          hostname: row.name,
-          machineId: row.id,
-          models: [],
-          ...(gemini.version !== undefined ? { version: gemini.version } : {}),
-          ...(gemini.update !== undefined ? { runtimeUpdate: gemini.update } : {}),
-        },
-      ];
-    });
-}
-
 export function listAntigravitySources(db: Db, teamId: string): ModelSourcesEnvelope['sources'] {
   const source = activeAntigravitySource(db, teamId);
   if (source.kind === 'host') {
@@ -448,7 +424,6 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
           : [{ runtime: 'pi' as const, installed: true, hostname: hostname(), models: [] }]),
         ...listClaudeCodeSources(deps.db, teamId),
         ...listDevinSources(deps.db, teamId),
-        ...listGeminiSources(deps.db, teamId),
         ...listAntigravitySources(deps.db, teamId),
       ],
       keysOf,

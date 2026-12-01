@@ -406,57 +406,31 @@ describe('agent config isolation', () => {
     expect(() => assembleStepEnv(opts)).toThrow('Antigravity OAuth access token expired');
   });
 
-  test('Gemini CLI gets a Cairn GEMINI_CLI_HOME with the sign-in and auth type only', () => {
-    const root = realpathSync(testTempDir('agent-home-'));
-    const realHome = join(root, 'real');
-    mkdirSync(join(realHome, '.gemini'), { recursive: true });
-    writeFileSync(join(realHome, '.gemini', 'oauth_creds.json'), '{"refresh_token":"r"}');
-    writeFileSync(
-      join(realHome, '.gemini', 'settings.json'),
-      JSON.stringify({
-        security: { auth: { selectedType: 'oauth-personal' } },
-        mcpServers: { mine: { command: 'x' } },
-        hooks: { BeforeTool: [] },
-      }),
-    );
-    const { env } = assembleStepEnv(
-      input({
-        runtimeId: 'gemini',
-        agentConfig: { cairnHome: join(root, 'cairn'), realHome },
-      }),
-    );
-    const home = env.GEMINI_CLI_HOME ?? '';
-    expect(readFileSync(join(home, '.gemini', 'oauth_creds.json'), 'utf8')).toContain('"r"');
-    expect(JSON.parse(readFileSync(join(home, '.gemini', 'settings.json'), 'utf8'))).toEqual({
-      security: { auth: { selectedType: 'oauth-personal' } },
-    });
-  });
-
   test('links an agent planted in its Cairn home never redirect the next setup outside it', () => {
     const root = realpathSync(testTempDir('agent-home-'));
     const realHome = join(root, 'real');
     const secret = join(root, 'secret.json');
-    const realSettings = join(realHome, '.gemini', 'settings.json');
-    const realCreds = join(realHome, '.gemini', 'oauth_creds.json');
-    mkdirSync(join(realHome, '.gemini'), { recursive: true });
-    writeFileSync(realCreds, '{"refresh_token":"r"}');
-    writeFileSync(realSettings, '{"security":{"auth":{"selectedType":"oauth-personal"}}}');
+    const realSettings = join(realHome, '.gemini', 'antigravity-acp', 'settings.json');
+    const realCreds = join(realHome, '.gemini', 'antigravity-acp', 'antigravity-oauth-token');
+    mkdirSync(join(realHome, '.gemini', 'antigravity-acp'), { recursive: true });
+    writeFileSync(realCreds, '{"token":{"access_token":"r"}}');
+    writeFileSync(realSettings, '{"gcp":{"project":"p1"}}');
     writeFileSync(secret, '{"auths":{"registry":"docker-secret"}}');
     const step = () =>
       assembleStepEnv(
         input({
-          runtimeId: 'gemini',
+          runtimeId: 'antigravity',
           agentConfig: { cairnHome: join(root, 'cairn'), realHome },
         }),
-      ).env.GEMINI_CLI_HOME ?? '';
+      ).env.HOME ?? '';
     const home = step();
 
-    rmSync(join(home, '.gemini', 'settings.json'));
-    symlinkSync(secret, join(home, '.gemini', 'settings.json'));
+    rmSync(join(home, '.gemini', 'antigravity-acp', 'settings.json'));
+    symlinkSync(secret, join(home, '.gemini', 'antigravity-acp', 'settings.json'));
     step();
-    expect(readFileSync(join(home, '.gemini', 'settings.json'), 'utf8')).not.toContain(
-      'docker-secret',
-    );
+    expect(
+      readFileSync(join(home, '.gemini', 'antigravity-acp', 'settings.json'), 'utf8'),
+    ).not.toContain('docker-secret');
     expect(readFileSync(secret, 'utf8')).toContain('docker-secret');
 
     rmSync(join(home, '.gemini'), { recursive: true });
@@ -465,12 +439,14 @@ describe('agent config isolation', () => {
     expect(lstatSync(join(home, '.gemini')).isSymbolicLink()).toBe(false);
     expect(lstatSync(realCreds).isSymbolicLink()).toBe(false);
     expect(readFileSync(realCreds, 'utf8')).toContain('"r"');
-    expect(readFileSync(realSettings, 'utf8')).toContain('oauth-personal');
+    expect(readFileSync(realSettings, 'utf8')).toContain('p1');
 
-    rmSync(join(home, '.gemini', 'oauth_creds.json'));
-    mkdirSync(join(home, '.gemini', 'oauth_creds.json'));
+    rmSync(join(home, '.gemini', 'antigravity-acp', 'antigravity-oauth-token'));
+    mkdirSync(join(home, '.gemini', 'antigravity-acp', 'antigravity-oauth-token'));
     expect(step()).toBe(home);
-    expect(readFileSync(join(home, '.gemini', 'oauth_creds.json'), 'utf8')).toContain('"r"');
+    expect(
+      readFileSync(join(home, '.gemini', 'antigravity-acp', 'antigravity-oauth-token'), 'utf8'),
+    ).toContain('"r"');
   });
 });
 

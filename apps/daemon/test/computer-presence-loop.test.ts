@@ -1,7 +1,4 @@
-import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { join } from 'node:path';
 import type { ComputerPresence, MachinePresenceBody } from '@cairn/shared';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -135,7 +132,7 @@ describe('computer presence machine wiring', () => {
       { home, serverUrl: 'http://server', apiKey: 'test', teamId: 'team-1' },
       {},
     );
-    const { geminiManaged: _defaultGemini, ...offline } = offlineDaemonRuntimeOpts();
+    const { devinManaged: _defaultDevin, ...offline } = offlineDaemonRuntimeOpts();
     const handle = await runMachine({
       config,
       paths: statePaths(home, config.workspacesDir),
@@ -156,7 +153,7 @@ describe('computer presence machine wiring', () => {
       api.presence = async () => {
         throw new TypeError('fetch failed');
       };
-      api.onStreamEvent?.({ type: 'runtime.update', runtime: 'gemini' });
+      api.onStreamEvent?.({ type: 'runtime.update', runtime: 'devin' });
       await waitFor(() => lines.includes('presence failed: fetch failed'));
       expect(unhandled).toEqual([]);
     } finally {

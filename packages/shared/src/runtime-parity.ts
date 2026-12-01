@@ -132,21 +132,6 @@ export const RUNTIME_PARITY: readonly RuntimeParityRow[] = [
     }),
   },
   {
-    id: 'gemini',
-    label: 'Gemini',
-    group: 'runtime',
-    runtime: 'gemini',
-    quotaSource: 'cairn-count',
-    cells: runtimeCells({
-      quota: SHARED_QUOTA_COUNT,
-      modelList: 'the Gemini CLI model list',
-      coordinator: CLI_NOT_COORDINATOR,
-      usagePopover: same(
-        'Gemini engine, tokens from ACP prompt usage, cache hit from cachedReadTokens',
-      ),
-    }),
-  },
-  {
     id: 'devin',
     label: 'Devin subscription',
     group: 'runtime',

@@ -28,7 +28,6 @@ import type {
   AgentBackendCapabilities,
   AgentSessionHandle,
   AgentTokenUsage,
-  BriefBackendId,
   BriefChannel,
   DeliveredImage,
   ModelSourceModel,
@@ -117,33 +116,6 @@ process.once('exit', () => {
   }
 });
 
-export const GEMINI_CAPABILITIES: AgentBackendCapabilities = {
-  name: 'gemini',
-  thinkingLevels: [],
-  oauthProviders: [],
-  compaction: false,
-  sessionResume: false,
-};
-
-export interface GeminiSessionValidation {
-  cwd: string;
-  modelId: string;
-  resumeId?: string;
-  prompt?: string;
-  promptImages?: readonly unknown[];
-  imageCapability?: boolean;
-}
-
-export function validateGeminiSession(opts: GeminiSessionValidation): {
-  prompt: string | undefined;
-  resumeId: string | undefined;
-} {
-  if ((opts.promptImages?.length ?? 0) > 0 && !opts.imageCapability) {
-    throw new Error('gemini ACP backend: image capability is not advertised');
-  }
-  return { prompt: opts.prompt, resumeId: opts.resumeId };
-}
-
 function reportedSessionModelId(response: unknown): string | undefined {
   const models = (response as { models?: unknown }).models;
   if (models === null || typeof models !== 'object') return undefined;
@@ -221,15 +193,6 @@ interface AcpTerminalFailure {
   detail?: StepFailureDetail;
 }
 
-function isGeminiAuthMessage(message: string): boolean {
-  return (
-    /^Gemini login failed:/.test(message) ||
-    /authenticate|required|not logged in|login|api key is missing|auth method|GEMINI_API_KEY/i.test(
-      message,
-    )
-  );
-}
-
 function acpErrorCode(error: unknown): number | undefined {
   if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
   const code = (error as { code?: unknown }).code;
@@ -245,36 +208,12 @@ function isAntigravityAuthError(error: unknown, message: string): boolean {
   );
 }
 
-function antigravityAcpErrorMessage(error: unknown, message: string): string {
+export function antigravityAcpErrorMessage(error: unknown, message: string): string {
   if (FAILED_SPAWN.test(message) || /\bagy\b(?:(?!\bagy\b).)*not found/i.test(message)) {
     return 'Antigravity executable not found: install Google Antigravity (agy) on the Runner or enable managed install.';
   }
   if (isAntigravityAuthError(error, message)) {
     return `Antigravity login failed: sign in to Antigravity on the Runner or enable a subscription with a token. ${message}`;
-  }
-  return message;
-}
-
-export function acpErrorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  if (/spawn agy (?:(?!spawn agy ).)*ENOENT|\bagy\b(?:(?!\bagy\b).)*not found/i.test(message)) {
-    return 'Antigravity executable not found: install Google Antigravity (agy) on the Runner or enable managed install.';
-  }
-  if (
-    /(antigravity|\bagy\b)/i.test(message) &&
-    /authenticate|not logged in|login|unauthorized|api key|auth method/i.test(message)
-  ) {
-    return `Antigravity login failed: sign in to Antigravity on the Runner or enable a subscription with a token. ${message}`;
-  }
-  if (/spawn gemini (?:(?!spawn gemini ).)*ENOENT|gemini(?:(?!gemini).)*not found/i.test(message)) {
-    return 'Gemini executable not found: the managed Gemini install is missing or still downloading';
-  }
-  if (
-    /authenticate|required|not logged in|login|api key is missing|auth method|GEMINI_API_KEY/i.test(
-      message,
-    )
-  ) {
-    return `Gemini login failed: run gemini and complete its login flow. ${message}`;
   }
   return message;
 }
@@ -297,17 +236,6 @@ export function mapAcpUpdate(update: SessionUpdate | { kind: 'cancelled' }): Ste
     };
   }
   return null;
-}
-
-const GEMINI_TOKEN_LIMIT = 1_048_576;
-const GEMMA_4_TOKEN_LIMIT = 256_000;
-const GEMMA_4_MODELS = new Set(['gemma-4-31b-it', 'gemma-4-26b-a4b-it']);
-
-function geminiCompressionSettingsPath(home: string, modelId: string, compactAt: number): string {
-  const limit = GEMMA_4_MODELS.has(modelId) ? GEMMA_4_TOKEN_LIMIT : GEMINI_TOKEN_LIMIT;
-  return writeJsonObject(home, `.gemini/cairn-system/compress-${compactAt}-of-${limit}.json`, {
-    model: { compressionThreshold: compactAt / limit },
-  });
 }
 
 const ANTIGRAVITY_ACP_SETTINGS_FILE = '.gemini/antigravity-acp/settings.json';
@@ -426,7 +354,7 @@ class AcpSession implements AgentSessionHandle {
     private readonly images: readonly ContentBlock[],
     private readonly imageCapability: boolean,
     private readonly onFinish: (keepWarm: boolean) => void,
-    private readonly adapter?: AcpBackendOptions,
+    private readonly adapter: AcpBackendOptions,
     private readonly modelId = 'unknown',
     private readonly compactAt?: number,
     private readonly settleUnexpectedClose?: () => Promise<AcpTerminalFailure | null>,
@@ -434,7 +362,7 @@ class AcpSession implements AgentSessionHandle {
     private readonly deferredTools?: DeferredToolLedger,
   ) {
     this.sessionId = sessionId;
-    this.normalizer = adapter?.createUpdateNormalizer?.();
+    this.normalizer = adapter.createUpdateNormalizer?.();
     this.events = { [Symbol.asyncIterator]: () => this };
   }
 
@@ -494,7 +422,7 @@ class AcpSession implements AgentSessionHandle {
       ...(existing?.contextWindow !== undefined ? { contextWindow: existing.contextWindow } : {}),
       ...(this.compactAt !== undefined ? { compactAt: this.compactAt } : {}),
     });
-    if (this.adapter?.usageEvents === true) {
+    if (this.adapter.usageEvents === true) {
       this.push({ type: 'usage', usage: [...this.usageRows] });
     }
   }
@@ -530,7 +458,7 @@ class AcpSession implements AgentSessionHandle {
           continue;
         }
         if (
-          this.adapter?.harness === 'antigravity' &&
+          this.adapter.harness === 'antigravity' &&
           result.stopReason === 'end_turn' &&
           this.text.trim() === '' &&
           this.rejectedCount > 0 &&
@@ -552,13 +480,13 @@ class AcpSession implements AgentSessionHandle {
           this.push({ type: 'message_end', message: { role: 'assistant', content: this.text } });
           this.text = '';
         }
-        if (this.adapter && result.stopReason === 'cancelled' && !this.cancelled) {
+        if (result.stopReason === 'cancelled' && !this.cancelled) {
           throw new Error('ACP agent cancelled the prompt without a stop request');
         }
         if (this.cancelled || result.stopReason === 'cancelled') {
           this.push({ type: 'message_stop', message: { role: 'assistant', content: this.text } });
         } else if (result.stopReason === 'end_turn') {
-          if (this.adapter && [...this.calls.values()].some((call) => call.result === undefined)) {
+          if ([...this.calls.values()].some((call) => call.result === undefined)) {
             throw new Error('ACP prompt completed with unfinished tool calls');
           }
           const followUp = await this.takeDeferredFollowUp();
@@ -587,7 +515,7 @@ class AcpSession implements AgentSessionHandle {
           this.push({
             type: 'error',
             error: {
-              message: `${this.adapter?.harness ?? 'Gemini'} ACP stopped: ${result.stopReason}`,
+              message: `${this.adapter.harness} ACP stopped: ${result.stopReason}`,
               retryable: false,
             },
           });
@@ -598,28 +526,19 @@ class AcpSession implements AgentSessionHandle {
         this.push({ type: 'message_stop', message: { role: 'assistant', content: this.text } });
       } else {
         const rawMessage = error instanceof Error ? error.message : String(error);
-        const runtime = this.adapter?.harness ?? 'gemini';
+        const runtime = this.adapter.harness;
         const direct = stepFailureOf(error);
         const recorded =
           acpErrorCode(error) !== undefined
             ? null
             : ((await this.settleUnexpectedClose?.()) ?? null);
-        const baseMessage =
+        const message =
           recorded !== null && !(error instanceof StepFailureError) && direct === null
             ? recorded.message
             : rawMessage;
-        const message = this.adapter
-          ? baseMessage
-          : acpErrorMessage(
-              recorded !== null && !(error instanceof StepFailureError) && direct === null
-                ? baseMessage
-                : error,
-            );
         const isAuth =
-          this.adapter?.harness === 'antigravity'
-            ? isAntigravityAuthError(error, rawMessage) ||
-              isAntigravityAuthError(error, baseMessage)
-            : !this.adapter && (isGeminiAuthMessage(rawMessage) || isGeminiAuthMessage(message));
+          this.adapter.harness === 'antigravity' &&
+          (isAntigravityAuthError(error, rawMessage) || isAntigravityAuthError(error, message));
         const structured =
           direct !== null && direct.failureCode !== 'runtime_exited'
             ? direct
@@ -678,7 +597,7 @@ class AcpSession implements AgentSessionHandle {
     const canKeepWarm =
       this.cleanEndTurn &&
       !this.cancelled &&
-      (!this.adapter || [...this.calls.values()].every((call) => call.result !== undefined));
+      [...this.calls.values()].every((call) => call.result !== undefined);
     this.onFinish(canKeepWarm);
     for (const waiter of this.waiters.splice(0)) waiter({ done: true, value: undefined });
   }
@@ -755,7 +674,7 @@ class AcpSession implements AgentSessionHandle {
       }
       this.rawCalls.set(raw.toolCallId, kept as AcpToolCall);
     }
-    if (this.stopped || (this.adapter && !this.promptStarted)) return;
+    if (this.stopped || !this.promptStarted) return;
     let update = raw;
     let parent: string | undefined;
     if (this.normalizer !== undefined) {
@@ -766,7 +685,7 @@ class AcpSession implements AgentSessionHandle {
     }
     if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text')
       this.text += update.content.text;
-    if (update.sessionUpdate === 'usage_update' && this.adapter?.usageEvents === true) {
+    if (update.sessionUpdate === 'usage_update' && this.adapter.usageEvents === true) {
       this.usageRows.splice(
         0,
         this.usageRows.length,
@@ -800,32 +719,26 @@ class AcpSession implements AgentSessionHandle {
         this.toolOutputs.set(call.id, update.content);
       }
       const cachedOutput = update.rawOutput ?? this.toolOutputs.get(call.id);
-      if (this.adapter) {
-        const terminal =
-          update.status === 'completed' ||
+      const terminal =
+        update.status === 'completed' ||
+        update.status === 'failed' ||
+        previous?.isError !== undefined;
+      if (terminal) {
+        call.result = cachedOutput ?? previous?.result ?? '';
+        call.isError =
           update.status === 'failed' ||
-          previous?.isError !== undefined;
-        if (terminal) {
-          call.result = cachedOutput ?? previous?.result ?? '';
-          call.isError =
-            update.status === 'failed' ||
-            (update.status !== 'completed' && previous?.isError === true);
-        } else delete call.result;
-        this.calls.set(call.id, call);
-        this.checkMissingHostTools(call, cachedOutput, previous?.isError);
-        if (
-          JSON.stringify(call) !== JSON.stringify(previous) &&
-          (!previous ||
-            terminal ||
-            update.rawInput != null ||
-            update.name != null ||
-            update.title != null)
-        ) {
-          this.push({ type: 'toolcall_end', call });
-        }
-      } else {
-        this.calls.set(call.id, call);
-        this.checkMissingHostTools(call, cachedOutput, previous?.isError);
+          (update.status !== 'completed' && previous?.isError === true);
+      } else delete call.result;
+      this.calls.set(call.id, call);
+      this.checkMissingHostTools(call, cachedOutput, previous?.isError);
+      if (
+        JSON.stringify(call) !== JSON.stringify(previous) &&
+        (!previous ||
+          terminal ||
+          update.rawInput != null ||
+          update.name != null ||
+          update.title != null)
+      ) {
         this.push({ type: 'toolcall_end', call });
       }
     } else if (update.sessionUpdate === 'plan') {
@@ -861,13 +774,11 @@ class AcpSession implements AgentSessionHandle {
   }
 
   async steer(text: string, images: readonly DeliveredImage[] = []): Promise<void> {
-    if (this.adapter && this.adapter.steering !== 'mid-turn')
+    if (this.adapter.steering !== 'mid-turn')
       throw new Error('ACP steer is unsupported during a step');
     if (this.stopped || this.cancelled) throw new Error('ACP turn ended before the steer arrived');
     if (images.length > 0 && !this.imageCapability) {
-      throw new Error(
-        `${this.adapter?.harness ?? 'gemini'} ACP backend: image capability is not advertised`,
-      );
+      throw new Error(`${this.adapter.harness} ACP backend: image capability is not advertised`);
     }
     const prompt = {
       sessionId: this.sessionId,
@@ -876,36 +787,31 @@ class AcpSession implements AgentSessionHandle {
         ...images.map((image) => ({ type: 'image' as const, ...image })),
       ],
     };
-    if (this.adapter?.steering === 'mid-turn') {
-      const request = this.connection.agent.request<{ stopReason?: string }>(
-        methods.agent.session.prompt,
-        prompt,
-      );
-      request.catch(() => {});
-      this.midTurnPrompt = request;
-      return new Promise<void>((resolve, reject) => {
-        this.midTurnAdoptions.push({ resolve, reject });
-      });
-    }
-    await this.connection.agent.request(methods.agent.session.prompt, prompt);
+    const request = this.connection.agent.request<{ stopReason?: string }>(
+      methods.agent.session.prompt,
+      prompt,
+    );
+    request.catch(() => {});
+    this.midTurnPrompt = request;
+    return new Promise<void>((resolve, reject) => {
+      this.midTurnAdoptions.push({ resolve, reject });
+    });
   }
 
   async stop(): Promise<void> {
     if (this.stopped) return;
     this.cancelled = true;
     this.deferredTools?.cancel();
-    if (this.adapter) {
-      if (!this.promptStarted) {
-        this.push({ type: 'message_stop', message: { role: 'assistant', content: this.text } });
-        this.finish();
-        return;
-      }
-      this.cancelTimer ??= setTimeout(
-        () => this.connection.close(new Error('ACP cancellation timed out')),
-        this.adapter.cancelTimeoutMs ?? 2_000,
-      );
-      this.cancelTimer.unref();
+    if (!this.promptStarted) {
+      this.push({ type: 'message_stop', message: { role: 'assistant', content: this.text } });
+      this.finish();
+      return;
     }
+    this.cancelTimer ??= setTimeout(
+      () => this.connection.close(new Error('ACP cancellation timed out')),
+      this.adapter.cancelTimeoutMs ?? 2_000,
+    );
+    this.cancelTimer.unref();
     await this.connection.agent.notify(methods.agent.session.cancel, { sessionId: this.sessionId });
   }
 
@@ -924,22 +830,12 @@ export interface AcpResolvedLaunch {
   release?: () => void;
 }
 
-export interface GeminiBackendOptions {
-  gate?: AcpGateOptions;
-  executablePath?: string;
-  executableArgs?: readonly string[];
-  resolveLaunch?: () => AcpResolvedLaunch | null;
-  permissions?: 'deny' | 'allow-once';
-  skills?: { skillsDir: string; cwd: string };
-  onSkillsLog?: (msg: string) => void;
-  onMcpLog?: (msg: string) => void;
-  spawnProcess?: (
-    command: string,
-    args: string[],
-    options: SpawnOptionsWithoutStdio,
-  ) => Pick<ChildProcessWithoutNullStreams, 'stdin' | 'stdout' | 'stderr'> &
-    Pick<ChildProcess, 'once' | 'kill' | 'pid'>;
-}
+export type AcpSpawnProcess = (
+  command: string,
+  args: string[],
+  options: SpawnOptionsWithoutStdio,
+) => Pick<ChildProcessWithoutNullStreams, 'stdin' | 'stdout' | 'stderr'> &
+  Pick<ChildProcess, 'once' | 'kill' | 'pid'>;
 
 const HTTP_MCP_TOOLS_CACHE_TTL_MS = 5 * 60_000;
 const DEFERRED_TOOL_KEEP_ALIVE_MS = 60_000;
@@ -1029,57 +925,43 @@ class AcpBackend implements AgentBackend {
     },
   };
   readonly capabilities: AgentBackendCapabilities;
-  readonly brief?: BriefChannel;
+  readonly brief: BriefChannel;
 
-  constructor(
-    private readonly options: GeminiBackendOptions & { adapter?: AcpBackendOptions } = {},
-  ) {
-    this.cwdActiveWaitMs = options.adapter?.workspaceWaitMs ?? CWD_ACTIVE_WAIT_MS;
-    const adapter = options.adapter;
-    this.capabilities = adapter
-      ? {
-          ...GEMINI_CAPABILITIES,
-          name: `${adapter.harness}-acp`,
-          steering: adapter.steering === 'mid-turn',
-          sessionResume: adapter.sessionResume === true,
-        }
-      : GEMINI_CAPABILITIES;
-    const skills = options.skills ?? adapter?.skills;
-    const onSkillsLog = options.onSkillsLog ?? adapter?.onSkillsLog;
-    const briefId: BriefBackendId | null = !adapter
-      ? 'gemini'
-      : adapter.harness === 'devin' ||
-          adapter.harness === 'claude-code' ||
-          adapter.harness === 'antigravity'
-        ? adapter.harness
-        : null;
-    if (briefId !== null) {
-      this.brief = {
-        backendId: briefId,
-        composeBody: (sessionOpts, base) =>
-          appendSkillsCatalog(
-            base,
-            composeSkillsSection(
-              skills,
-              {
-                ...(sessionOpts.skillsAllowlist !== undefined
-                  ? { skillsAllowlist: sessionOpts.skillsAllowlist }
-                  : {}),
-                ...(sessionOpts.injectedSkills !== undefined
-                  ? { injectedSkills: sessionOpts.injectedSkills }
-                  : {}),
-                ...(sessionOpts.teamSkillsDir !== undefined
-                  ? { teamSkillsDir: sessionOpts.teamSkillsDir }
-                  : {}),
-                ...(sessionOpts.onSkillsResolved !== undefined
-                  ? { onSkillsResolved: sessionOpts.onSkillsResolved }
-                  : {}),
-              },
-              onSkillsLog,
-            ),
-          ) ?? '',
-      };
-    }
+  constructor(private readonly adapter: AcpBackendOptions) {
+    this.cwdActiveWaitMs = adapter.workspaceWaitMs ?? CWD_ACTIVE_WAIT_MS;
+    this.capabilities = {
+      name: `${adapter.harness}-acp`,
+      thinkingLevels: [],
+      oauthProviders: [],
+      compaction: false,
+      steering: adapter.steering === 'mid-turn',
+      sessionResume: adapter.sessionResume === true,
+    };
+    this.brief = {
+      backendId: adapter.harness,
+      composeBody: (sessionOpts, base) =>
+        appendSkillsCatalog(
+          base,
+          composeSkillsSection(
+            adapter.skills,
+            {
+              ...(sessionOpts.skillsAllowlist !== undefined
+                ? { skillsAllowlist: sessionOpts.skillsAllowlist }
+                : {}),
+              ...(sessionOpts.injectedSkills !== undefined
+                ? { injectedSkills: sessionOpts.injectedSkills }
+                : {}),
+              ...(sessionOpts.teamSkillsDir !== undefined
+                ? { teamSkillsDir: sessionOpts.teamSkillsDir }
+                : {}),
+              ...(sessionOpts.onSkillsResolved !== undefined
+                ? { onSkillsResolved: sessionOpts.onSkillsResolved }
+                : {}),
+            },
+            adapter.onSkillsLog,
+          ),
+        ) ?? '',
+    };
   }
 
   close(): void {
@@ -1180,9 +1062,8 @@ class AcpBackend implements AgentBackend {
     resumeId: string | undefined,
     allowExternalMcpRetry = true,
   ): Promise<AgentSessionHandle> {
-    const adapter = this.options.adapter;
+    const adapter = this.adapter;
     if (
-      adapter &&
       opts.mcpServers !== undefined &&
       adapter.allowHostMcp !== true &&
       opts.remoteToolsOnly !== true
@@ -1192,10 +1073,9 @@ class AcpBackend implements AgentBackend {
       );
     const policy = acpTurnPolicy(opts);
     const isRestricted = policy !== 'normal' || opts.lockedDown === true;
-    const runtime = adapter?.harness ?? 'gemini';
-    const warmIdleMs = adapter?.warmSessionIdleMs ?? 0;
+    const runtime = adapter.harness;
+    const warmIdleMs = adapter.warmSessionIdleMs ?? 0;
     const warmEligible =
-      adapter !== undefined &&
       adapter.sessionResume === true &&
       warmIdleMs > 0 &&
       opts.compactAt !== undefined &&
@@ -1208,18 +1088,17 @@ class AcpBackend implements AgentBackend {
       opts.env?.WINDSURF_API_KEY ?? '',
     ]);
     const acpToolsOptions =
-      adapter?.harness === 'antigravity'
+      adapter.harness === 'antigravity'
         ? { maxToolBytes: 950, deferTools: true }
         : { deferTools: true };
-    const toolCallBudgetMs =
-      adapter?.toolCallBudgetMs ?? acpToolCallBudgetMs(adapter?.harness ?? 'gemini');
+    const toolCallBudgetMs = adapter.toolCallBudgetMs ?? acpToolCallBudgetMs(adapter.harness);
     const acpToolOptions = {
       ...(acpToolsOptions ?? {}),
       ...(toolCallBudgetMs !== null ? { toolCallBudgetMs } : {}),
     };
     const toolDigest = computeAcpToolsDigest(opts, acpToolsOptions);
     const externalMcpAllowed =
-      (!adapter || adapter.allowHostMcp === true) && (!isRestricted || opts.hostMcp === true);
+      adapter.allowHostMcp === true && (!isRestricted || opts.hostMcp === true);
     const externalMcpDigest =
       externalMcpAllowed && (opts.mcpServers?.length ?? 0) > 0 ? digestValue(opts.mcpServers) : '';
     const guidanceDigest = digestValue([
@@ -1229,14 +1108,8 @@ class AcpBackend implements AgentBackend {
       opts.teamSkillsDir ?? null,
     ]);
 
-    const validated = validateGeminiSession({
-      cwd: opts.cwd,
-      modelId: opts.modelId,
-      ...(resumeId !== undefined ? { resumeId } : {}),
-      ...(opts.prompt !== undefined ? { prompt: opts.prompt } : {}),
-    });
     const redact = stepCredentialRedactor(opts.secrets, opts.provider.apiKey);
-    const onMcpLogSink = this.options.onMcpLog ?? adapter?.onMcpLog;
+    const onMcpLogSink = adapter.onMcpLog;
     const logMcp = (line: string): void => {
       const clean = redact(line);
       opts.log?.mcp?.(clean);
@@ -1267,7 +1140,7 @@ class AcpBackend implements AgentBackend {
           const session = new AcpSession(
             warm.sessionId,
             warm.connection,
-            validated.prompt,
+            opts.prompt,
             (opts.promptImages ?? []).map((image) => ({ type: 'image', ...image })),
             warm.imageCapability,
             (keepWarm) => {
@@ -1359,11 +1232,11 @@ class AcpBackend implements AgentBackend {
         }
       }
       const mcpBridges: AcpStdioBridge[] = [];
-      const spawnProcess = this.options.spawnProcess ?? spawn;
-      const resolver = adapter?.resolveLaunch ?? this.options.resolveLaunch;
+      const spawnProcess = adapter.spawnProcess ?? spawn;
+      const resolver = adapter.resolveLaunch;
       const resolvedLaunch = resolver !== undefined ? resolver() : null;
       const releaseLaunch = resolvedLaunch?.release;
-      const command = resolvedLaunch?.command ?? adapter?.command ?? this.options.executablePath;
+      const command = resolvedLaunch?.command ?? adapter.command;
       if (resolver !== undefined && resolvedLaunch === null) {
         releaseProfile?.();
         hostTools?.close();
@@ -1373,64 +1246,37 @@ class AcpBackend implements AgentBackend {
           { runtime, tool: runtime },
         );
       }
-      if (command === undefined) {
-        releaseProfile?.();
-        releaseLaunch?.();
-        hostTools?.close();
-        throw new StepFailureError(
-          'Gemini managed install is missing: the managed runtime setup did not complete',
-          'missing_tool',
-          { runtime, tool: runtime },
-        );
-      }
-      const releaseRuntime = adapter?.acquireRuntime?.();
+      const releaseRuntime = adapter.acquireRuntime?.();
       let cleanupHooks: (() => void) | undefined;
       let warmTemp: ReturnType<typeof createTempEnvironment> | undefined;
       let overlay: RuntimeOverlay | undefined;
-      let child: ReturnType<NonNullable<GeminiBackendOptions['spawnProcess']>>;
+      let child: ReturnType<AcpSpawnProcess>;
       try {
-        const args =
-          resolvedLaunch !== null
-            ? [...resolvedLaunch.args]
-            : adapter
-              ? [...(adapter.args ?? [])]
-              : [...(this.options.executableArgs ?? ['--acp'])];
+        const args = resolvedLaunch !== null ? [...resolvedLaunch.args] : [...(adapter.args ?? [])];
         const sessionEnv: NodeJS.ProcessEnv = { ...opts.env };
         if (registerWarm) {
           delete sessionEnv[STEP_TREE_ENV];
           warmTemp = createTempEnvironment(sessionEnv);
           Object.assign(sessionEnv, warmTemp.env);
         }
-        const geminiHome = sessionEnv.GEMINI_CLI_HOME;
-        if (!adapter && opts.compactAt !== undefined && geminiHome !== undefined) {
-          sessionEnv.GEMINI_CLI_SYSTEM_SETTINGS_PATH = geminiCompressionSettingsPath(
-            geminiHome,
-            opts.modelId,
-            opts.compactAt,
-          );
-        }
-        if (adapter?.harness === 'devin') {
+        if (adapter.harness === 'devin') {
           for (const key of Object.keys(sessionEnv)) {
             if (key.startsWith('CHISEL_') || key.startsWith('DEVIN_')) delete sessionEnv[key];
           }
         }
-        if (adapter?.harness === 'antigravity') {
+        if (adapter.harness === 'antigravity') {
           sessionEnv.AGY_CLI_DISABLE_AUTO_UPDATE = '1';
           syncAntigravityToolPermission(sessionEnv.HOME, policy);
           cleanupHooks = installAntigravityTurnHooks(opts.cwd, policy);
         }
-        const overlayRuntime: OverlayRuntimeId = !adapter ? 'gemini' : adapter.harness;
-        const skillsCfg = this.options.skills ?? adapter?.skills;
-        const overlaySkills = collectOverlaySkillEntries(skillsCfg, {
+        const overlayRuntime: OverlayRuntimeId = adapter.harness;
+        const overlaySkills = collectOverlaySkillEntries(adapter.skills, {
           ...(opts.skillsAllowlist !== undefined ? { skillsAllowlist: opts.skillsAllowlist } : {}),
           ...(opts.injectedSkills !== undefined ? { injectedSkills: opts.injectedSkills } : {}),
           ...(opts.teamSkillsDir !== undefined ? { teamSkillsDir: opts.teamSkillsDir } : {}),
         });
-        const rawBaseHome = !adapter
-          ? sessionEnv.GEMINI_CLI_HOME
-          : adapter.harness === 'claude-code'
-            ? sessionEnv.CLAUDE_CONFIG_DIR
-            : sessionEnv.HOME;
+        const rawBaseHome =
+          adapter.harness === 'claude-code' ? sessionEnv.CLAUDE_CONFIG_DIR : sessionEnv.HOME;
         const persistToBaseHome =
           rawBaseHome !== undefined &&
           resolve(rawBaseHome) !== resolve(homedir()) &&
@@ -1441,14 +1287,12 @@ class AcpBackend implements AgentBackend {
           persistToBaseHome,
           guidance: combinedSystemPrompt,
           skills: overlaySkills,
-          ...(adapter?.harness === 'claude-code' && isRestricted
+          ...(adapter.harness === 'claude-code' && isRestricted
             ? { excludeBaseEntries: ['settings.json', 'settings.local.json', '.mcp.json'] }
             : {}),
           env: sessionEnv,
         });
-        if (!adapter) {
-          sessionEnv.GEMINI_CLI_HOME = overlay.home;
-        } else if (adapter.harness === 'claude-code') {
+        if (adapter.harness === 'claude-code') {
           sessionEnv.CLAUDE_CONFIG_DIR = overlay.home;
         } else if (adapter.harness === 'antigravity') {
           sessionEnv.HOME = overlay.home;
@@ -1489,7 +1333,7 @@ class AcpBackend implements AgentBackend {
       if (groupPid !== undefined) spawnedProcessGroups.add(groupPid);
       let stderr = '';
       const app = client({ name: 'cairn' });
-      const gateOptions = this.options.gate;
+      const gateOptions = adapter.gate;
       let session: AcpSession | null = null;
       let warmEntry: WarmAcpEntry | null = null;
       const activeExternalSlugs: string[] = [];
@@ -1509,9 +1353,7 @@ class AcpBackend implements AgentBackend {
               toolCall,
               hostToolNames,
               normal: {
-                mode: adapter
-                  ? (adapter.permissions ?? 'deny')
-                  : (this.options.permissions ?? 'allow-once'),
+                mode: adapter.permissions ?? 'deny',
               },
               ...(opts.hostMcp === true && activeExternalSlugs.length > 0
                 ? { mcpServers: activeExternalSlugs }
@@ -1541,8 +1383,7 @@ class AcpBackend implements AgentBackend {
           return;
         }
         const active = currentSession();
-        if (active && (!adapter || params.sessionId === active.sessionId))
-          active.onAcpUpdate(params.update);
+        if (active && params.sessionId === active.sessionId) active.onAcpUpdate(params.update);
       });
       const stream = ndJsonStream(
         Writable.toWeb(child.stdin),
@@ -1625,7 +1466,7 @@ class AcpBackend implements AgentBackend {
         if (interactiveAuthDetected) return;
         const text = chunk.toString();
         if (
-          adapter?.harness === 'antigravity' &&
+          adapter.harness === 'antigravity' &&
           /Open the following link to authenticate/i.test(stderr + text)
         ) {
           interactiveAuthDetected = true;
@@ -1742,7 +1583,7 @@ class AcpBackend implements AgentBackend {
           releaseTimer = setTimeout(releaseOnce, 2_000);
           releaseTimer.unref();
         }
-        if (adapter && (groupPid !== undefined || !exited)) {
+        if (groupPid !== undefined || !exited) {
           killTimer = setTimeout(() => terminate('SIGKILL'), 1_000);
         }
       };
@@ -1794,7 +1635,7 @@ class AcpBackend implements AgentBackend {
             terminate('SIGTERM');
             if (exited) {
               finishWarmRelease();
-            } else if (adapter && (groupPid !== undefined || !exited)) {
+            } else if (groupPid !== undefined || !exited) {
               killTimer = setTimeout(() => terminate('SIGKILL'), 1_000);
               killTimer.unref?.();
             }
@@ -1807,20 +1648,16 @@ class AcpBackend implements AgentBackend {
           entry.terminate();
         });
       }
-      const initializeTimeoutMs = adapter?.initializeTimeoutMs ?? 30_000;
-      const initializeTimer = adapter
-        ? setTimeout(() => {
-            const recorded = recordTerminalFailure(
-              'runtime_startup_timeout',
-              'ACP initialization timed out',
-              { runtime, timeoutMs: initializeTimeoutMs },
-            );
-            connection.close(
-              new StepFailureError(recorded.message, recorded.code, recorded.detail),
-            );
-          }, initializeTimeoutMs)
-        : undefined;
-      initializeTimer?.unref();
+      const initializeTimeoutMs = adapter.initializeTimeoutMs ?? 30_000;
+      const initializeTimer = setTimeout(() => {
+        const recorded = recordTerminalFailure(
+          'runtime_startup_timeout',
+          'ACP initialization timed out',
+          { runtime, timeoutMs: initializeTimeoutMs },
+        );
+        connection.close(new StepFailureError(recorded.message, recorded.code, recorded.detail));
+      }, initializeTimeoutMs);
+      initializeTimer.unref();
       let agentVersion: number | string = 'unavailable';
       try {
         const initialized = await connection.agent.request(methods.agent.initialize, {
@@ -1835,16 +1672,10 @@ class AcpBackend implements AgentBackend {
           `${opts.provider.providerId}/${opts.modelId}`,
           caps?.promptCapabilities?.image === true,
         );
-        if (adapter) {
-          if ((opts.promptImages?.length ?? 0) > 0 && !caps?.promptCapabilities?.image) {
-            throw new Error(`${adapter.harness} ACP backend: image capability is not advertised`);
-          }
-        } else
-          validateGeminiSession({
-            ...opts,
-            imageCapability: caps?.promptCapabilities?.image === true,
-          });
-        if (adapter && resumeId && !caps?.sessionCapabilities?.resume && !caps?.loadSession) {
+        if ((opts.promptImages?.length ?? 0) > 0 && !caps?.promptCapabilities?.image) {
+          throw new Error(`${adapter.harness} ACP backend: image capability is not advertised`);
+        }
+        if (resumeId && !caps?.sessionCapabilities?.resume && !caps?.loadSession) {
           throw new Error('ACP resume is unsupported by this adapter');
         }
         const externalMcpServers: McpServer[] = [];
@@ -1904,7 +1735,7 @@ class AcpBackend implements AgentBackend {
         }
         attemptedExternalSlugs.splice(0, attemptedExternalSlugs.length, ...activeExternalSlugs);
         const sessionMeta =
-          adapter?.harness === 'claude-code' ? claudeAcpSessionMeta(policy) : undefined;
+          adapter.harness === 'claude-code' ? claudeAcpSessionMeta(policy) : undefined;
         const openSessionRequest = async (
           mcpServers: McpServer[],
         ): Promise<NewSessionResponse | ResumeSessionResponse | LoadSessionResponse> => {
@@ -1930,7 +1761,7 @@ class AcpBackend implements AgentBackend {
               const detail = error instanceof Error ? error.message : String(error);
               if (
                 (externalMcpServers.length > 0 && isMcpStartupFailure(error)) ||
-                (adapter?.harness === 'antigravity' && isAntigravityAuthError(error, detail))
+                (adapter.harness === 'antigravity' && isAntigravityAuthError(error, detail))
               ) {
                 throw error;
               }
@@ -1953,7 +1784,7 @@ class AcpBackend implements AgentBackend {
               const detail = error instanceof Error ? error.message : String(error);
               if (
                 (externalMcpServers.length > 0 && isMcpStartupFailure(error)) ||
-                (adapter?.harness === 'antigravity' && isAntigravityAuthError(error, detail))
+                (adapter.harness === 'antigravity' && isAntigravityAuthError(error, detail))
               ) {
                 throw error;
               }
@@ -2011,8 +1842,7 @@ class AcpBackend implements AgentBackend {
           'sessionId' in response && typeof response.sessionId === 'string'
             ? response.sessionId
             : resumeId;
-        if (!sessionId)
-          throw new Error(`${adapter?.harness ?? 'Gemini'} ACP returned no sessionId`);
+        if (!sessionId) throw new Error(`${adapter.harness} ACP returned no sessionId`);
         const modelOption = response.configOptions?.find((option) => option.category === 'model');
         let configOptions = response.configOptions ?? [];
         let ranModelId = opts.modelId;
@@ -2024,13 +1854,13 @@ class AcpBackend implements AgentBackend {
             );
             configOptions = selected.configOptions ?? [];
           }
-          if (adapter?.harness === 'devin') {
+          if (adapter.harness === 'devin') {
             const models = advertisedAcpModels(modelOption, {
               [currentValueOf(modelOption)]: response.configOptions ?? [],
               [opts.modelId]: configOptions,
             });
             if (models.length > 0) adapter.onDevinModels?.(devinCatalogFamilies(models));
-          } else if (adapter?.harness === 'antigravity') {
+          } else if (adapter.harness === 'antigravity') {
             const models = advertisedAcpModels(
               modelOption,
               {
@@ -2041,13 +1871,9 @@ class AcpBackend implements AgentBackend {
             );
             if (models.length > 0) adapter.onAntigravityModels?.(models);
           }
-        } else if (adapter) {
+        } else {
           ranModelId = reportedSessionModelId(response) ?? opts.modelId;
           adapter.onModelFallback?.({ requested: opts.modelId, ran: ranModelId });
-        } else {
-          process.stderr.write(
-            `Gemini ACP: no model configuration advertised; using the CLI default instead of ${opts.modelId}\n`,
-          );
         }
         const thinkingOption = configOptions.find(isThoughtOption);
         const thinkingValues =
@@ -2057,7 +1883,7 @@ class AcpBackend implements AgentBackend {
             ? undefined
             : opts.thinkingLevel !== undefined
               ? acpThoughtValue(opts.thinkingLevel, thinkingValues)
-              : adapter?.harness === 'antigravity' &&
+              : adapter.harness === 'antigravity' &&
                   opts.compactAt !== undefined &&
                   (currentValueOf(thinkingOption) === 'high' ||
                     currentValueOf(thinkingOption) === 'xhigh') &&
@@ -2079,7 +1905,7 @@ class AcpBackend implements AgentBackend {
         if (policy !== 'normal' || isRestricted) {
           if (modes && modes.availableModes.length > 0) {
             const mcpToolMode =
-              policy === 'relay-only' && opts.hostMcp === true && adapter?.harness === 'devin'
+              policy === 'relay-only' && opts.hostMcp === true && adapter.harness === 'devin'
                 ? mcpToolAcpMode(modes)
                 : null;
             const target = mcpToolMode ?? restrictiveAcpMode(modes);
@@ -2089,13 +1915,13 @@ class AcpBackend implements AgentBackend {
                 modeId: target,
               });
             }
-          } else if (adapter?.harness === 'devin') {
+          } else if (adapter.harness === 'devin') {
             throw new Error(
               `${adapter.harness} ACP did not report its modes: refusing a locked turn (fail-closed)`,
             );
           }
         }
-        if (adapter?.harness === 'devin' && policy === 'normal' && !isRestricted) {
+        if (adapter.harness === 'devin' && policy === 'normal' && !isRestricted) {
           if (!modes?.availableModes.some((mode) => mode.id === 'bypass'))
             throw new Error('Devin ACP did not offer bypass mode for unattended steps');
           await connection.agent.request(methods.agent.session.setMode, {
@@ -2103,7 +1929,7 @@ class AcpBackend implements AgentBackend {
             modeId: 'bypass',
           });
         }
-        if (adapter?.harness === 'antigravity') {
+        if (adapter.harness === 'antigravity') {
           const modes = 'modes' in response ? response.modes : null;
           if (modes !== null && modes !== undefined) {
             const preferred = !isRestricted
@@ -2119,7 +1945,7 @@ class AcpBackend implements AgentBackend {
             }
           }
         }
-        const sessionPrompt = validated.prompt;
+        const sessionPrompt = opts.prompt;
         const onSessionFinish = warmEntry
           ? (keepWarm: boolean) => {
               if (keepWarm && !this.closed && warmEntry.state === 'active') {
@@ -2164,22 +1990,17 @@ class AcpBackend implements AgentBackend {
         if (error instanceof SessionNotResumableError) throw error;
         const rawMessage = error instanceof Error ? error.message : String(error);
         const message = recorded !== null ? recorded.message : rawMessage;
-        const mapped = adapter
-          ? adapter.harness === 'antigravity'
-            ? antigravityAcpErrorMessage(error, message)
-            : message
-          : acpErrorMessage(recorded !== null ? message : error);
+        const mapped =
+          adapter.harness === 'antigravity' ? antigravityAcpErrorMessage(error, message) : message;
         const finalMessage =
           recorded !== null || mapped !== message
             ? mapped
             : `ACP initialize failed (protocolVersion client=${PROTOCOL_VERSION}, agent=${agentVersion}): ${message}`;
         const isMissingBinary =
-          /^Antigravity executable not found:|^Gemini executable not found:/.test(finalMessage) ||
-          FAILED_SPAWN.test(message);
+          /^Antigravity executable not found:/.test(finalMessage) || FAILED_SPAWN.test(message);
         const isAuth =
-          adapter?.harness === 'antigravity'
-            ? isAntigravityAuthError(error, message) || isAntigravityAuthError(error, finalMessage)
-            : !adapter && isGeminiAuthMessage(finalMessage);
+          adapter.harness === 'antigravity' &&
+          (isAntigravityAuthError(error, message) || isAntigravityAuthError(error, finalMessage));
         const direct = stepFailureOf(error);
         if (recorded !== null && recorded.code !== 'runtime_exited') {
           throw new StepFailureError(finalMessage, recorded.code, recorded.detail);
@@ -2221,12 +2042,6 @@ class AcpBackend implements AgentBackend {
   }
 }
 
-export class GeminiBackend extends AcpBackend {}
-
-export function createGeminiBackend(options?: GeminiBackendOptions): AgentBackend {
-  return new GeminiBackend(options);
-}
-
 export interface AcpUpdateNormalization {
   update: SessionUpdate | null;
   parent?: string;
@@ -2256,14 +2071,9 @@ export interface AcpBackendOptions {
   warmSessionIdleMs?: number;
   workspaceWaitMs?: number;
   acquireRuntime?: () => () => void;
-  spawnProcess?: GeminiBackendOptions['spawnProcess'];
+  spawnProcess?: AcpSpawnProcess;
 }
 
 export function createAcpBackend(options: AcpBackendOptions): AgentBackend {
-  return new AcpBackend({
-    adapter: options,
-    ...(options.gate ? { gate: options.gate } : {}),
-    ...(options.onMcpLog ? { onMcpLog: options.onMcpLog } : {}),
-    ...(options.spawnProcess ? { spawnProcess: options.spawnProcess } : {}),
-  });
+  return new AcpBackend(options);
 }

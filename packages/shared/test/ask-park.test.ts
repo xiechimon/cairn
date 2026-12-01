@@ -24,10 +24,8 @@ describe('ask park budget against runtime tool timeouts', () => {
   });
 
   test('every runtime with a longer tool timeout keeps the 70s park', () => {
-    for (const runtime of ['gemini', 'antigravity'] as const) {
-      expect(ACP_TOOL_CALL_TIMEOUT_MS[runtime] ?? 0).toBeGreaterThan(ASK_PARK_MS);
-      expect(askParkMsForRuntime(runtime)).toBe(ASK_PARK_MS);
-    }
+    expect(ACP_TOOL_CALL_TIMEOUT_MS.antigravity ?? 0).toBeGreaterThan(ASK_PARK_MS);
+    expect(askParkMsForRuntime('antigravity')).toBe(ASK_PARK_MS);
   });
 });
 
@@ -42,7 +40,6 @@ describe('ACP tool-call budget used for deferred handoff', () => {
 
   test('longer ACP runtimes derive their budget from the same margin', () => {
     expect(acpToolCallBudgetMs('antigravity')).toBe(170_000);
-    expect(acpToolCallBudgetMs('gemini')).toBe(590_000);
   });
 
   test('runtimes without a per-call ACP timeout never defer a tool call', () => {

@@ -7,7 +7,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { describe, expect, test, vi } from 'vitest';
-import { createAcpBackend, createGeminiBackend } from '../src/backend/acp.js';
+import { createAcpBackend } from '../src/backend/acp.js';
 import { boot, CLAIMED, FakeMachineApi, fakeBackend, waitFor } from './machine-loop-harness.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/acp-agent.mjs', import.meta.url));
@@ -574,26 +574,6 @@ describe('ACP spike with a real scripted stdio child', () => {
     }
   });
 
-  test('Gemini backend relays local and remote tools over stdio MCP', async () => {
-    const remote = vi.fn(async () => 'remote output');
-    const local = vi.fn(async () => 'local output');
-    const session = await createGeminiBackend({
-      executablePath: process.execPath,
-      spawnProcess: (_cmd, _args, spawnOpts) =>
-        spawn(process.execPath, [fixture, 'host-tools'], spawnOpts),
-    }).createSession({
-      ...opts,
-      remoteTools: [
-        { name: 'remote', description: 'Remote', parameters: { type: 'object', properties: {} } },
-      ],
-      executeRemoteTool: remote,
-      localTools: [{ name: 'local', description: 'Local', execute: local }],
-    });
-    expect(await collect(session.events)).toContainEqual({ type: 'done', usage: [] });
-    expect(remote).toHaveBeenCalledWith('remote', { text: 'input' });
-    expect(local).toHaveBeenCalledWith({ text: 'input' });
-  });
-
   test('relays declared local and remote tools through authenticated MCP and closes the listener', async () => {
     const remote = vi.fn(async () => 'remote output');
     const local = vi.fn(async () => 'local output');
@@ -619,7 +599,7 @@ describe('ACP spike with a real scripted stdio child', () => {
     ).rejects.toThrow('relay');
   });
 
-  test.each(['antigravity', 'devin', 'claude-code', 'gemini'] as const)(
+  test.each(['antigravity', 'devin', 'claude-code'] as const)(
     '%s: continues a session with host tools callable via coalesced stdio MCP after restart',
     async (harness) => {
       const remote = vi.fn(async () => 'todo-from-resumed');
@@ -664,20 +644,13 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
 }
 `;
-      const backend =
-        harness === 'gemini'
-          ? createGeminiBackend({
-              executablePath: process.execPath,
-              spawnProcess: (_cmd, _args, spawnOpts) =>
-                spawn(process.execPath, ['--input-type=module', '-e', fakeScript], spawnOpts),
-            })
-          : createAcpBackend({
-              harness,
-              command: process.execPath,
-              args: ['--input-type=module', '-e', fakeScript],
-              allowHostMcp: true,
-              sessionResume: true,
-            });
+      const backend = createAcpBackend({
+        harness,
+        command: process.execPath,
+        args: ['--input-type=module', '-e', fakeScript],
+        allowHostMcp: true,
+        sessionResume: true,
+      });
       const session = await backend.continueSession('s-1', {
         ...opts,
         remoteTools: [{ name: 'todos', description: 'List todos' }],
@@ -693,7 +666,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     },
   );
 
-  test.each(['antigravity', 'devin', 'claude-code', 'gemini'] as const)(
+  test.each(['antigravity', 'devin', 'claude-code'] as const)(
     '%s: flags an unattached Cairn MCP session when a declared host tool fails with unknown tool, but stays silent once tools/list ran',
     async (harness) => {
       const makeAgent = async (attachMcp: boolean) => {
@@ -736,20 +709,13 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
 }
 `;
-        const backend =
-          harness === 'gemini'
-            ? createGeminiBackend({
-                executablePath: process.execPath,
-                spawnProcess: (_cmd, _args, spawnOpts) =>
-                  spawn(process.execPath, ['--input-type=module', '-e', fakeScript], spawnOpts),
-              })
-            : createAcpBackend({
-                harness,
-                command: process.execPath,
-                args: ['--input-type=module', '-e', fakeScript],
-                allowHostMcp: true,
-                sessionResume: true,
-              });
+        const backend = createAcpBackend({
+          harness,
+          command: process.execPath,
+          args: ['--input-type=module', '-e', fakeScript],
+          allowHostMcp: true,
+          sessionResume: true,
+        });
         const sessionOpts = {
           ...opts,
           remoteTools: [{ name: 'todos', description: 'List todos' }],
@@ -841,7 +807,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     });
   });
 
-  test('gemini: detects missing host tools even when progress content precedes failed rawOutput', async () => {
+  test('detects missing host tools even when progress content precedes failed rawOutput', async () => {
     const fakeScript = `
 import { createInterface } from 'node:readline';
 const send = (v) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...v }) + '\\n');
@@ -892,10 +858,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
 }
 `;
-    const backend = createGeminiBackend({
-      executablePath: process.execPath,
-      spawnProcess: (_cmd, _args, spawnOpts) =>
-        spawn(process.execPath, ['--input-type=module', '-e', fakeScript], spawnOpts),
+    const backend = createAcpBackend({
+      harness: 'antigravity',
+      command: process.execPath,
+      args: ['--input-type=module', '-e', fakeScript],
+      allowHostMcp: true,
     });
     const session = await backend.continueSession('s-gem-split', {
       ...opts,

@@ -1,21 +1,15 @@
 import { ChildProcess } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import {
-  COORDINATOR_COMPACT_AT,
-  type SessionOpts,
-  type StepEvent,
-  stepEventSchema,
-} from '@cairn/shared';
+import { type SessionOpts, type StepEvent, stepEventSchema } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { createGeminiBackend } from '../src/backend/acp.js';
+import { createAcpBackend } from '../src/backend/acp.js';
 
 const opts: SessionOpts = {
-  provider: { kind: 'api_key', providerId: 'gemini' },
+  provider: { kind: 'oauth', providerId: 'antigravity' },
   cwd: process.cwd(),
-  modelId: 'gemini',
+  modelId: 'gemini-4-carbon',
   prompt: 'new turn',
 };
 
@@ -26,8 +20,12 @@ async function collect(events: AsyncIterable<StepEvent>): Promise<StepEvent[]> {
 }
 
 function backend(env: Record<string, string> = {}, onSpawn?: (env: NodeJS.ProcessEnv) => void) {
-  return createGeminiBackend({
-    executablePath: 'gemini',
+  return createAcpBackend({
+    harness: env.ACP_STEER === 'yes' ? 'devin' : 'antigravity',
+    command: 'agy',
+    ...(env.ACP_STEER === 'yes' ? { steering: 'mid-turn' as const } : {}),
+    allowHostMcp: true,
+    sessionResume: true,
     spawnProcess: (_command, _args, options) => {
       onSpawn?.(options.env ?? {});
       const child = new ChildProcess();
@@ -81,6 +79,14 @@ function backend(env: Record<string, string> = {}, onSpawn?: (env: NodeJS.Proces
             id,
             result: {
               sessionId: 'session-1',
+              ...(env.ACP_STEER === 'yes'
+                ? {
+                    modes: {
+                      currentModeId: 'bypass',
+                      availableModes: [{ id: 'bypass', name: 'Bypass' }],
+                    },
+                  }
+                : {}),
               ...(env.ACP_CONFIG
                 ? {
                     configOptions: [
@@ -90,23 +96,34 @@ function backend(env: Record<string, string> = {}, onSpawn?: (env: NodeJS.Proces
                         category: 'model',
                         type: 'select',
                         currentValue: 'other',
-                        options: [{ value: 'gemini', name: 'Gemini' }],
+                        options: [{ value: 'gemini-4-carbon', name: 'Gemini 4 Carbon' }],
                       },
                     ],
                   }
                 : {}),
             },
           });
+        } else if (method === 'session/set_mode') {
+          send({ id, result: {} });
         } else if (method === 'session/set_config_option') {
-          configured = params.configId === 'model' && params.value === 'gemini';
+          configured = params.configId === 'model' && params.value === 'gemini-4-carbon';
           send({ id, result: { configOptions: [] } });
         } else if (method === 'session/prompt') {
           if (
             env.ACP_IMAGE === 'yes' &&
             !params.prompt.some((block: { type: string }) => block.type === 'image')
           ) {
+            if (env.ACP_STEER === 'yes') {
+              pending = id;
+              return;
+            }
             send({ id, error: { code: -32602, message: 'Image prompt was dropped' } });
             return;
+          }
+          if (env.ACP_STEER === 'yes' && pending !== undefined) {
+            const interrupted = pending;
+            pending = undefined;
+            send({ id: interrupted, result: { stopReason: 'interrupted' } });
           }
           if (env.ACP_CONFIG && !configured) {
             send({ id, error: { code: -32603, message: 'Model was not configured' } });
@@ -157,12 +174,12 @@ function backend(env: Record<string, string> = {}, onSpawn?: (env: NodeJS.Proces
   });
 }
 
-describe('Gemini stdio execution', () => {
+describe('ACP stdio execution', () => {
   test.each([
     { mcpServers: [] },
     { mcpServers: [{ slug: 'host', transport: 'http' as const, url: 'http://host' }] },
   ])(
-    'preserves Gemini session behavior with external MCP configuration %j',
+    'preserves ACP session behavior with external MCP configuration %j',
     async ({ mcpServers }) => {
       const handle = await backend().createSession({ ...opts, mcpServers });
       expect(await collect(handle.events)).toContainEqual({ type: 'done', usage: [] });
@@ -218,7 +235,7 @@ describe('Gemini stdio execution', () => {
     const handle = await backend({ ACP_STOP: reason }).createSession(opts);
     expect(await collect(handle.events)).toContainEqual({
       type: 'error',
-      error: { message: `Gemini ACP stopped: ${reason}`, retryable: false },
+      error: { message: `antigravity ACP stopped: ${reason}`, retryable: false },
     });
   });
 
@@ -249,16 +266,25 @@ describe('Gemini stdio execution', () => {
 
   test('image steering sends pixels to a session that advertised image support', async () => {
     const images = [{ data: 'aA==', mimeType: 'image/png' }];
-    const handle = await backend({ ACP_IMAGE: 'yes' }).createSession({
-      ...opts,
-      promptImages: images,
-    });
-    await expect(handle.steer('follow-up image', images)).resolves.toBeUndefined();
-    expect(await collect(handle.events)).toContainEqual({ type: 'done', usage: [] });
+    const steerHandle = await backend({ ACP_IMAGE: 'yes', ACP_STEER: 'yes' }).createSession(opts);
+    const iterator = steerHandle.events[Symbol.asyncIterator]();
+    const first = iterator.next();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await expect(steerHandle.steer('follow-up image', images)).resolves.toBeUndefined();
+    const events = [
+      await first,
+      ...(await collect({ [Symbol.asyncIterator]: () => iterator })).map((value) => ({
+        done: false as const,
+        value,
+      })),
+    ]
+      .filter((r) => !r.done)
+      .map((r) => r.value);
+    expect(events).toContainEqual({ type: 'done', usage: [] });
   });
 
   test('image steering to a text-only session is rejected explicitly', async () => {
-    const handle = await backend().createSession(opts);
+    const handle = await backend({ ACP_STEER: 'yes' }).createSession(opts);
     await expect(
       handle.steer('follow-up image', [{ data: 'aA==', mimeType: 'image/png' }]),
     ).rejects.toThrow('image capability');
@@ -289,8 +315,9 @@ describe('Gemini stdio execution', () => {
 
 test('ACP children keep host git and GitHub token variables', async () => {
   let inherited: NodeJS.ProcessEnv | undefined;
-  const agent = createGeminiBackend({
-    executablePath: 'gemini',
+  const agent = createAcpBackend({
+    harness: 'antigravity',
+    command: 'agy',
     spawnProcess: (_command, _args, options) => {
       inherited = options.env;
       throw new Error('captured environment');
@@ -310,11 +337,11 @@ test('ACP children keep host git and GitHub token variables', async () => {
 });
 
 test.each(['new', 'load', 'resume'])(
-  'Gemini %s delivers runtime guidance through the overlay and keeps the ACP prompt clean',
+  'Antigravity %s delivers runtime guidance through the overlay and keeps the ACP prompt clean',
   async (mode) => {
     let overlayRules = '';
     const agent = backend({ ACP_RESUME: mode }, (env) => {
-      const home = env.GEMINI_CLI_HOME;
+      const home = env.HOME;
       if (home !== undefined) {
         overlayRules = readFileSync(join(home, '.gemini', 'GEMINI.md'), 'utf8').trim();
       }
@@ -337,7 +364,7 @@ test.each(['new', 'load', 'resume'])(
 );
 
 test.each(['load', 'resume'])(
-  'Gemini %s without a new user prompt does not send runtime guidance as a turn',
+  'Antigravity %s without a new user prompt does not send runtime guidance as a turn',
   async (mode) => {
     const session = await backend({ ACP_RESUME: mode }).continueSession('session-1', {
       ...opts,
@@ -347,59 +374,3 @@ test.each(['load', 'resume'])(
     expect(await collect(session.events)).toEqual([]);
   },
 );
-
-test.each([
-  ['gemini-3-pro-preview', 150_000 / 1_048_576],
-  ['gemma-4-31b-it', 150_000 / 256_000],
-])(
-  'a Coordinator session on Gemini %s compresses at the product threshold',
-  async (modelId, fraction) => {
-    const home = makeTestTempDir('cairn-gemini-compact-');
-    let inherited: NodeJS.ProcessEnv | undefined;
-    const agent = createGeminiBackend({
-      executablePath: 'gemini',
-      spawnProcess: (_command, _args, options) => {
-        inherited = options.env;
-        throw new Error('captured environment');
-      },
-    });
-    await expect(
-      agent.createSession({
-        ...opts,
-        modelId,
-        compactAt: COORDINATOR_COMPACT_AT,
-        env: { GEMINI_CLI_HOME: home },
-      }),
-    ).rejects.toThrow('captured environment');
-    const settingsPath = inherited?.GEMINI_CLI_SYSTEM_SETTINGS_PATH;
-    expect(settingsPath?.startsWith(realpathSync(home))).toBe(true);
-    const settings = JSON.parse(readFileSync(settingsPath as string, 'utf8'));
-    expect(settings).toEqual({ model: { compressionThreshold: fraction } });
-    releaseTestTempDir(home);
-  },
-);
-
-test('a Coordinator Gemini session replaces a planted link instead of writing through it', async () => {
-  const home = makeTestTempDir('cairn-gemini-link-');
-  const outside = join(home, 'outside.txt');
-  writeFileSync(outside, 'keep me');
-  const dir = join(home, '.gemini', 'cairn-system');
-  mkdirSync(dir, { recursive: true });
-  symlinkSync(outside, join(dir, `compress-${COORDINATOR_COMPACT_AT}-of-1048576.json`));
-  const agent = createGeminiBackend({
-    executablePath: 'gemini',
-    spawnProcess: () => {
-      throw new Error('captured environment');
-    },
-  });
-  await expect(
-    agent.createSession({
-      ...opts,
-      modelId: 'gemini-3-pro-preview',
-      compactAt: COORDINATOR_COMPACT_AT,
-      env: { GEMINI_CLI_HOME: home },
-    }),
-  ).rejects.toThrow('captured environment');
-  expect(readFileSync(outside, 'utf8')).toBe('keep me');
-  releaseTestTempDir(home);
-});

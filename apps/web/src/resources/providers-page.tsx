@@ -161,7 +161,6 @@ function teamEntries(
   dead: ReadonlyMap<string, ReadonlySet<string>>,
   connections: readonly RoutingConnection[],
   checks: ProviderRowChecks,
-  geminiUpdate: RuntimeUpdateSummary | null,
   actionsFor: (record: ProviderRecord) => ProviderEditActions,
   t: TFunc,
 ): Entry[] {
@@ -189,7 +188,6 @@ function teamEntries(
           key={record.id}
           record={record}
           deadModels={deadModels}
-          runtimeUpdate={record.providerId === 'gemini' ? geminiUpdate : null}
           actions={actionsFor(record)}
         />
       ),
@@ -591,12 +589,6 @@ export function ProvidersSection() {
               mutations.startProviderOAuth.isPending,
           }
         : {}),
-      ...(record.providerId === 'gemini' && providersQ.data?.canTestConnection === true
-        ? {
-            onUpdateRuntime: () => triggerRuntimeUpdate('gemini'),
-            updatingRuntime: updatingRuntimes.has('gemini'),
-          }
-        : {}),
       remove: () =>
         mutations.deleteProvider.mutate(record.id, {
           onSuccess: () => toastSuccess(t('已移除服务商')),
@@ -873,7 +865,6 @@ export function ProvidersSection() {
   };
   const claudeUpdate = runtimeUpdateSummary(sources, 'claude-code');
   const devinUpdate = runtimeUpdateSummary(sources, 'devin');
-  const geminiUpdate = runtimeUpdateSummary(sources, 'gemini');
   const defaultEntries = [
     ...subscriptionEntries(subscriptions, {
       ...subscriptionDeps,
@@ -890,15 +881,7 @@ export function ProvidersSection() {
       models: subscriptionModels(sources, 'antigravity'),
       reloginFor: antigravityReloginFor,
     }),
-    ...teamEntries(
-      providers,
-      deadModelIds(sources),
-      connections,
-      providerChecks,
-      geminiUpdate,
-      actionsFor,
-      t,
-    ),
+    ...teamEntries(providers, deadModelIds(sources), connections, providerChecks, actionsFor, t),
   ];
   const entries = orderByKeys(defaultEntries, (entry) => [entry.item.id], order);
   const partialFailure =

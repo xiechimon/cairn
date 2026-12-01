@@ -333,7 +333,6 @@ const HARNESS_LABELS: Record<string, string> = {
   pi: 'Cairn',
   devin: 'Devin',
   antigravity: 'Antigravity',
-  gemini: 'Gemini',
 };
 
 function engineRuntimeForProvider(providerId: string | null | undefined): string | null {

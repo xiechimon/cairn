@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 
-export type OverlayRuntimeId = 'pi' | 'claude-code' | 'antigravity' | 'gemini' | 'devin';
+export type OverlayRuntimeId = 'pi' | 'claude-code' | 'antigravity' | 'devin';
 
 export interface OverlaySkillEntry {
   dirName: string;
@@ -42,10 +42,6 @@ export const RUNTIME_OVERLAY_LAYOUT: Record<OverlayRuntimeId, RuntimeOverlayLayo
     rulesFiles: ['.gemini/GEMINI.md'],
     skillsDirs: ['.gemini/skills'],
     persistentDirs: ['.gemini/antigravity', '.gemini/antigravity-acp'],
-  },
-  gemini: {
-    rulesFiles: ['.gemini/GEMINI.md'],
-    skillsDirs: ['.gemini/skills'],
   },
   devin: {
     rulesFiles: ['.agents/AGENTS.md'],

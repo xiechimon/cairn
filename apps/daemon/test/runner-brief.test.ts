@@ -527,7 +527,7 @@ test('an intentional no-op worker completes successfully through the real worksp
 
 test.each(
   BRIEF_RECONCILE_FILENAMES.flatMap((file) =>
-    (['pi', 'claude-code', 'gemini', null] as const).flatMap((briefBackendId) =>
+    (['pi', 'claude-code', 'devin', 'antigravity', null] as const).flatMap((briefBackendId) =>
       [undefined, 'previous-session'].map((continueSession) => ({
         file,
         briefBackendId,

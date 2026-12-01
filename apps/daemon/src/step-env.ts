@@ -8,7 +8,6 @@ import {
   antigravityFileStorageEnv,
   claudeConfigDir,
   prepareAntigravityHome,
-  prepareGeminiHome,
   unlinkedAgentHome,
   writeAntigravityOAuthCredential,
 } from './agent-config.js';
@@ -209,8 +208,6 @@ function isolatedConfigEnv(input: StepEnvInput): Record<string, string> {
           apiKey: input.antigravityToken !== undefined,
         }),
       };
-    case 'gemini':
-      return { GEMINI_CLI_HOME: prepareGeminiHome({ cairnHome, realHome }) };
     case 'doubao':
       return { DOUBAO_CLI_NO_UPDATE_CHECK: '1' };
     default:

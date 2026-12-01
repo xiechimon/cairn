@@ -9,8 +9,8 @@ import {
 import { testTempDir } from './test-temp-dir.js';
 
 describe('prepareRuntimeOverlay', () => {
-  test('materializes rules and allowed skills across all five harnesses without mutating baseHome', () => {
-    const runtimes: OverlayRuntimeId[] = ['pi', 'claude-code', 'antigravity', 'gemini', 'devin'];
+  test('materializes rules and allowed skills across all four harnesses without mutating baseHome', () => {
+    const runtimes: OverlayRuntimeId[] = ['pi', 'claude-code', 'antigravity', 'devin'];
     const skillAlpha = testTempDir('skill-alpha-');
     writeFileSync(join(skillAlpha, 'SKILL.md'), '---\nname: alpha\ndescription: a\n---\nbody\n');
 

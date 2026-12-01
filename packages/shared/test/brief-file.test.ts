@@ -120,15 +120,23 @@ describe('resolveBriefTarget: target decision table (gate 2)', () => {
 describe('briefBackendForProvider: same source as runner backendFor (failure mode 4)', () => {
   test('runtime identity vocabulary -> matching backend; everything else pi', () => {
     expect(briefBackendForProvider('claude-code')).toBe('claude-code');
-    expect(briefBackendForProvider('gemini')).toBe('gemini');
+    expect(briefBackendForProvider('antigravity')).toBe('antigravity');
+    expect(briefBackendForProvider('devin')).toBe('devin');
     expect(briefBackendForProvider('pi')).toBe('pi');
     expect(briefBackendForProvider('stub-gw')).toBe('pi');
     expect(briefBackendForProvider(null)).toBe('pi');
     expect(briefBackendForProvider(undefined)).toBe('pi');
   });
 
-  test('gemini briefs use GEMINI.md', () => {
-    expect(resolveBriefTarget([], 'gemini', CI)).toEqual({ file: 'GEMINI.md', mode: 'create' });
+  test('antigravity briefs check AGENTS.md and GEMINI.md and create AGENTS.md', () => {
+    expect(resolveBriefTarget([], 'antigravity', CI)).toEqual({
+      file: 'AGENTS.md',
+      mode: 'create',
+    });
+    expect(resolveBriefTarget(['GEMINI.md'], 'antigravity', CI)).toEqual({
+      file: 'GEMINI.md',
+      mode: 'append',
+    });
   });
 });
 
