@@ -48,6 +48,7 @@ describe('composeStepSessionOpts', () => {
     expect(typeof onSkillsResolved).toBe('function');
     expect(rest).toEqual({
       provider,
+      compactAt: 135_000,
       modelId: 'm',
       cwd: '/w',
       systemPrompt: WEB_RESEARCH_GUIDANCE,
@@ -83,7 +84,7 @@ describe('composeStepSessionOpts', () => {
     expect(result.skillsAllowlist).toBeUndefined();
     expect(result.injectedSkills).toBeUndefined();
     expect(result.compactAt).toBe(COORDINATOR_COMPACT_AT);
-    expect(opts({}).compactAt).toBeUndefined();
+    expect(opts({}).compactAt).toBe(135_000);
     expect(opts({}).remoteToolsOnly).toBeUndefined();
   });
 

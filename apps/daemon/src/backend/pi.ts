@@ -20,6 +20,9 @@ import type {
   ToolCallRecord,
 } from '@cairn/shared';
 import {
+  ANTHROPIC_SHORT_TTL_MS,
+  boundUtf8HeadTail,
+  cacheTtlMsFor,
   createThinkingBindingGuard,
   ENV_VARS,
   failureEndsStepNow,
@@ -28,8 +31,14 @@ import {
   piCatalogFallbackOrder,
   piCatalogProviderId,
   pipeStreamRetriedBeforeContent,
+  previewedResultId,
+  projectWarmMessages,
+  resolveCacheRetentionTier,
+  slimMessageText,
   strippedCatalogModelId,
   THINKING_LEVELS,
+  TOOL_RESULT_KEEP_FULL,
+  TOOL_RESULT_MAX_CHARS,
   contextTokensOf as usageContextTokens,
 } from '@cairn/shared';
 import {
@@ -445,6 +454,101 @@ function headerOf(title: string): string {
 }
 
 const MODELS_JSON_KEY_PLACEHOLDER = 'per-step';
+
+export const PI_TOOL_OUTPUT_MAX_BYTES = 32_768;
+const PI_SLIM_BATCH_SIZE = 8;
+
+function sharedPrefixLength(a: readonly string[], b: readonly string[]): number {
+  let len = 0;
+  while (len < a.length && len < b.length && a[len] === b[len]) len += 1;
+  return len;
+}
+
+function createPiColdSlimExtension(now: () => number = Date.now): InlineExtension {
+  let sentSources: string[] = [];
+  let sentMessages: unknown[] = [];
+  let lastSentAt = 0;
+  let slimmedBefore = 0;
+  return {
+    name: 'cairn-pi-cold-slim',
+    factory: (pi) => {
+      pi.on('session_compact', () => {
+        sentSources = [];
+        sentMessages = [];
+        lastSentAt = 0;
+        slimmedBefore = 0;
+      });
+      pi.on('tool_result', (event) => {
+        const textBlocks = event.content.filter(
+          (block): block is { type: 'text'; text: string } => block.type === 'text',
+        );
+        if (textBlocks.length === 0) return;
+        const joined = textBlocks.map((block) => block.text).join('\n');
+        if (Buffer.byteLength(joined, 'utf8') <= PI_TOOL_OUTPUT_MAX_BYTES) return;
+        const bounded = boundUtf8HeadTail(joined, PI_TOOL_OUTPUT_MAX_BYTES);
+        const nonText = event.content.filter((block) => block.type !== 'text');
+        return { content: [{ type: 'text', text: bounded }, ...nonText] };
+      });
+      pi.on('context', (event, ctx) => {
+        const messages = event.messages;
+        if (messages.length === 0) return;
+        const modelKey = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined;
+        const ttlMs =
+          cacheTtlMsFor(resolveCacheRetentionTier(process.env), modelKey) ?? ANTHROPIC_SHORT_TTL_MS;
+        const at = now();
+        const sources = messages.map((message) => JSON.stringify(message));
+        const warm = lastSentAt > 0 && at - lastSentAt < ttlMs;
+        const frozen = warm ? sharedPrefixLength(sentSources, sources) : 0;
+        const keepRecent = 2;
+        const toolEndCutoff = Math.max(0, messages.length - TOOL_RESULT_KEEP_FULL);
+        let pendingSlimTools = 0;
+        for (let i = slimmedBefore; i < toolEndCutoff; i += 1) {
+          const msg = messages[i] as
+            | { role: string; content?: unknown; toolName?: string }
+            | undefined;
+          if (msg?.role !== 'toolResult') continue;
+          if (msg.toolName === 'read_history' || msg.toolName === 'search_history') continue;
+          const text = slimMessageText(msg.content);
+          if (text.length > TOOL_RESULT_MAX_CHARS || previewedResultId(text) !== null) {
+            pendingSlimTools += 1;
+          }
+        }
+        const imageCutoff = Math.max(0, messages.length - keepRecent);
+        let hasPendingImages = false;
+        for (let i = slimmedBefore; i < imageCutoff; i += 1) {
+          const msg = messages[i] as { role: string; content?: unknown } | undefined;
+          if ((msg?.role === 'user' || msg?.role === 'toolResult') && Array.isArray(msg.content)) {
+            if (msg.content.some((block) => (block as { type?: unknown }).type === 'image')) {
+              hasPendingImages = true;
+              break;
+            }
+          }
+        }
+        if (frozen === 0 || pendingSlimTools >= PI_SLIM_BATCH_SIZE || hasPendingImages) {
+          const next = projectWarmMessages(messages, {
+            includeCurrentTurn: true,
+            keepFull: TOOL_RESULT_KEEP_FULL,
+            maxChars: TOOL_RESULT_MAX_CHARS,
+            keepRecentMessages: keepRecent,
+          });
+          sentSources = sources;
+          sentMessages = next;
+          lastSentAt = at;
+          slimmedBefore = Math.min(toolEndCutoff, imageCutoff);
+          return { messages: next };
+        }
+        const next = [
+          ...(sentMessages.slice(0, frozen) as typeof messages),
+          ...messages.slice(frozen),
+        ];
+        sentSources = sources;
+        sentMessages = next;
+        lastSentAt = at;
+        return { messages: next };
+      });
+    },
+  };
+}
 
 const learnedCompat = new Map<string, ProviderCompat>();
 
@@ -1215,6 +1319,7 @@ export class PiBackend implements AgentBackend {
         settingsManager,
         noSkills: true,
         extensionFactories: [
+          createPiColdSlimExtension(),
           mcpRegisterExtension,
           createMcpExtension({
             loadConfig: () => ({ servers: [], errors: [] }),

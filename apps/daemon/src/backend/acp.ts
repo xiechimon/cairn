@@ -46,6 +46,7 @@ import {
   acpThoughtValue,
   acpToolCallBudgetMs,
   CLAUDE_TODO_STATUS_STATES,
+  COORDINATOR_COMPACT_AT,
   devinCatalogFamilies,
   isInternalAntigravityModelId,
 } from '@cairn/shared';
@@ -1100,11 +1101,12 @@ class AcpBackend implements AgentBackend {
     const isRestricted = policy !== 'normal' || opts.lockedDown === true;
     const runtime = adapter.harness;
     const warmIdleMs = adapter.warmSessionIdleMs ?? 0;
+    const isCoordinatorTurn =
+      opts.compactAt === COORDINATOR_COMPACT_AT ||
+      (opts.compactAt !== undefined &&
+        (opts.hostMcp === true || opts.systemPromptOnNewSession === true));
     const warmEligible =
-      adapter.sessionResume === true &&
-      warmIdleMs > 0 &&
-      opts.compactAt !== undefined &&
-      !this.closed;
+      adapter.sessionResume === true && warmIdleMs > 0 && isCoordinatorTurn && !this.closed;
     const authKey = digestValue([
       opts.env?.HOME ?? '',
       opts.env?.CAIRN_ANTIGRAVITY_AUTH_MODE ?? '',
@@ -1913,7 +1915,7 @@ class AcpBackend implements AgentBackend {
             : opts.thinkingLevel !== undefined
               ? acpThoughtValue(opts.thinkingLevel, thinkingValues)
               : adapter.harness === 'antigravity' &&
-                  opts.compactAt !== undefined &&
+                  isCoordinatorTurn &&
                   (currentValueOf(thinkingOption) === 'high' ||
                     currentValueOf(thinkingOption) === 'xhigh') &&
                   thinkingValues.has('medium')

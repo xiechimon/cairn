@@ -154,6 +154,8 @@ export interface AgentBackendCapabilities {
 /** Context size, in tokens, at which every Coordinator runtime compacts its conversation. */
 export const COORDINATOR_COMPACT_AT = 150_000;
 
+export const WORKER_COMPACT_AT = 135_000;
+
 export interface SessionOpts {
   provider: ProviderConfig;
   compactAt?: number;

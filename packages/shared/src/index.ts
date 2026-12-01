@@ -20,6 +20,7 @@ export * from './chief-event.js';
 export * from './chief-message-text.js';
 export * from './chinese-detection-patterns.js';
 export * from './claude-subscription.js';
+export * from './cold-slim.js';
 export * from './commit-identity.js';
 export * from './coordinator-identity.js';
 export * from './coordinator-responsiveness.js';

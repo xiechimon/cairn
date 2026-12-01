@@ -44,6 +44,7 @@ describe('agentTurnPolicyFor', () => {
 
     expect(agentTurnPolicyFor({ stepKind: 'build', conversationId: 'build-1' })).toEqual({
       kind: 'task',
+      compactAt: 135_000,
       readOnly: false,
       lockedDown: false,
       remoteToolsOnly: false,
@@ -59,6 +60,7 @@ describe('agentTurnPolicyFor', () => {
       }),
     ).toEqual({
       kind: 'task',
+      compactAt: 135_000,
       readOnly: true,
       lockedDown: true,
       remoteToolsOnly: true,
