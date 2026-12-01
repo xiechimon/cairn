@@ -468,15 +468,6 @@ function Row({
       );
     case 'work':
       return <WorkTrace item={item} defaultExpanded={defaultExpanded} entering={entering} t={t} />;
-    case 'skills':
-      return (
-        <NoticeLine layout="plain" className="mt-5" testId="skills-summary">
-          {[
-            ...(item.read.length > 0 ? [t('技能：{n}', { n: item.read.join(', ') })] : []),
-            ...(item.denied.length > 0 ? [t('挡下：{n}', { n: item.denied.join(', ') })] : []),
-          ].join(' · ')}
-        </NoticeLine>
-      );
     case 'review':
       return (
         <div className={`${AGENT_ROW} ${margin}`} data-row="agent">

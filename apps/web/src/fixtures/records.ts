@@ -480,7 +480,6 @@ export type TranscriptItem =
       blockedKind?: StepQueueBlocked['kind'];
       quotaHeld?: true;
     }
-  | { kind: 'skills'; read: string[]; denied: string[] }
   | {
       kind: 'work';
       id: string;

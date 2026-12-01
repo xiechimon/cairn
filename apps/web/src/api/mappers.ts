@@ -41,7 +41,6 @@ import {
   chiefReportContentSchema,
   chiefTurnErrorContentSchema,
   chiefTurnStoppedContentSchema,
-  classifySkillFact,
   classifyStepFailure,
   DONE_ROW,
   derivePlaceholderTitle,
@@ -1100,21 +1099,6 @@ export function mapTranscript(input: TranscriptInput): TranscriptItem[] {
         ...(previous.facts !== undefined ? { facts: previous.facts } : {}),
       };
     } else items.push(entry.item);
-  }
-
-  const skillReadNames: string[] = [];
-  const skillDeniedNames: string[] = [];
-  for (const m of messages) {
-    const skillCall = toolCallOfContent(m.content);
-    if (skillCall === null) continue;
-    const fact = classifySkillFact(skillCall);
-    if (fact === null) continue;
-    const names = fact.denied ? skillDeniedNames : skillReadNames;
-    if (!names.includes(fact.name)) names.push(fact.name);
-  }
-  const readSkills = skillReadNames.filter((n) => !skillDeniedNames.includes(n));
-  if (readSkills.length > 0 || skillDeniedNames.length > 0) {
-    items.splice(head.length, 0, { kind: 'skills', read: readSkills, denied: skillDeniedNames });
   }
 
   const persistedTodo =

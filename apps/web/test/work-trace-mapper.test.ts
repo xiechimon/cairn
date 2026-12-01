@@ -82,7 +82,7 @@ test('a skill summary does not split historical calls from live thinking', () =>
   expect(blocks[0]?.steps.map((step) => step.kind)).toEqual(['call', 'think']);
   expect(blocks[0]?.running).toBe(true);
   expect(blocks[0]?.startedAt).toBe(500);
-  expect(items.some((item) => item.kind === 'skills')).toBe(true);
+  expect(items.map((item) => (item as { kind: string }).kind)).not.toContain('skills');
   expect(items.at(-1)?.kind).toBe('work');
   expect(items.some((item) => item.kind === 'streaming')).toBe(false);
 });

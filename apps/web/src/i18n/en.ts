@@ -1143,8 +1143,6 @@ export const EN: Record<string, string> = {
   '正在压缩上下文…': 'Compacting context…',
   '等待模型响应…': 'Waiting for the model…',
   '最近信号：{n}s 前': 'Last signal {n}s ago',
-  '技能：{n}': 'Skills: {n}',
-  '挡下：{n}': 'Blocked: {n}',
   已下架: 'Delisted',
   [PROBE_TOOL_CALL_LABEL]: `Calling tool: ${PROBE_TOOL_PILLS[1]}`,
   '{name} 发起了合并': '{name} started a merge',

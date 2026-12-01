@@ -544,32 +544,6 @@ export const agentTodoLive: FixtureSet = {
   },
 };
 
-const SKILLS_ROUTING_TRANSCRIPT: TranscriptItem[] = [
-  { kind: 'run', at: '13:35', machine: 'studioMac-0001' },
-  {
-    kind: 'user',
-    text: '写一首深夜写代码主题的三行俳句，保存到 haiku.txt',
-    seq: 9,
-    title: '写一首俳句并保存',
-  },
-  { kind: 'skills', read: ['haiku-helper'], denied: ['secret-local'] },
-  {
-    kind: 'robot',
-    paragraphs: [[{ text: '已把俳句写进 haiku.txt。' }]],
-    footer: { seconds: 12 },
-  },
-];
-
-export const skillsRouting: FixtureSet = {
-  todos: [probeTodo('done', r7(13, 37))],
-  now: r7(13, 40),
-  detail: {
-    transcript: SKILLS_ROUTING_TRANSCRIPT,
-    doc: DOC_V2,
-    changes: probeChanges(true),
-  },
-};
-
 const CODE_SAMPLE = [
   '统计词频的函数如下：',
   '',

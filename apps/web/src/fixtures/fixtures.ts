@@ -109,7 +109,6 @@ export {
   reusePanel15,
   revisionChain,
   revisionStreaming,
-  skillsRouting,
 } from './r8-dynamic.js';
 export {
   boardR8Overlay,

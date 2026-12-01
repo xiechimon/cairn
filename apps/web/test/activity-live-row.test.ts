@@ -173,7 +173,7 @@ describe('mapTranscript activity phase (#905)', () => {
   });
 });
 
-describe('mapTranscript skill facts (#918)', () => {
+describe('mapTranscript keeps skill reads out of the conversation', () => {
   function toolMsg(
     id: string,
     call: Partial<ToolCallRecord> & { name: string },
@@ -201,45 +201,20 @@ describe('mapTranscript skill facts (#918)', () => {
       at,
     );
 
-  function summary(items: TranscriptItem[]) {
-    return items.find((i) => i.kind === 'skills');
-  }
+  const kinds = (items: TranscriptItem[]) => items.map((item) => (item as { kind: string }).kind);
 
-  test('W9: summary derives from stored rows — first-seen order, dedup, denied sticky across the two mutually exclusive columns', () => {
+  test('a step that read a skill adds no row of its own', () => {
     const items = render({
-      messages: [
-        readSkill('c1', 'to-spec', NOW - 5_000),
-        deniedSkill('c2', 'extra-skill', NOW - 4_000),
-        readSkill('c3', 'to-spec', NOW - 3_000),
-        readSkill('c4', 'implement', NOW - 2_000),
-        deniedSkill('c5', 'implement', NOW - 1_000),
-      ],
+      messages: [readSkill('c1', 'to-spec', NOW - 5_000), readSkill('c2', 'implement', NOW - 1_000)],
     });
-    expect(summary(items)).toEqual({
-      kind: 'skills',
-      read: ['to-spec'],
-      denied: ['extra-skill', 'implement'],
-    });
+    expect(kinds(items)).toEqual(['run', 'work', 'streaming']);
+    expect(items[1]).toMatchObject({ kind: 'work', steps: [{ action: 'read' }, { action: 'read' }] });
   });
 
-  test('W10: control group — no skill hits produce no summary entries; non-skill tool rows do not count', () => {
-    const plain = render({
-      messages: [
-        toolMsg('c1', { name: 'bash', arguments: { command: 'ls' }, result: 'x', isError: false }),
-        toolMsg('c2', { name: 'read', arguments: { path: '/src/main.ts' }, result: 'y', isError: false }),
-      ],
-    });
-    expect(summary(plain)).toBeUndefined();
-
-  });
-
-  test('W11: half-run rows (no result) do not count into the summary; after the final state covers them they do', () => {
-    const pending = render({
-      messages: [toolMsg('c1', { name: 'read', arguments: { path: '/skills/x/SKILL.md' } })],
-    });
-    expect(summary(pending)).toBeUndefined();
-    const settled = render({ messages: [readSkill('c1', 'x')] });
-    expect(summary(settled)).toEqual({ kind: 'skills', read: ['x'], denied: [] });
+  test('a denied skill read adds no row either', () => {
+    const items = render({ messages: [deniedSkill('c1', 'secret-local')] });
+    expect(kinds(items)).toEqual(['run', 'work', 'streaming']);
+    expect(items[1]).toMatchObject({ kind: 'work', steps: [{ error: true }] });
   });
 });
 
