@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { HOST_NAME_NEEDS_LOOPBACK_REFUSAL } from '@cairn/shared';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { HOST_DESKTOP_PROGRAMS } from '../src/computer/host-desktop.js';
 import type { ScopedComputerProviders } from '../src/computer/provider.js';
 import { MachineApiError } from '../src/machine-client.js';
 import * as workspaceFileRead from '../src/workspace-file-read.js';
@@ -635,15 +634,6 @@ describe('D75 computer capability', () => {
     return caps;
   };
 
-  const desktopPrograms = () => {
-    const bin = join(testTempDir('machine-boot-desktop-'), 'bin');
-    mkdirSync(bin, { recursive: true });
-    for (const name of HOST_DESKTOP_PROGRAMS) {
-      writeFileSync(join(bin, name), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-    }
-    return bin;
-  };
-
   test('an injected computer provider reports computer', async () => {
     const orbComputer: ScopedComputerProviders = {
       forScope: () => {
@@ -654,24 +644,41 @@ describe('D75 computer capability', () => {
     expect((await report({ orbComputer }))?.computer).toBe(true);
   });
 
-  test('a Linux daemon with the desktop programs offers the host desktop', async () => {
-    const caps = await report({ platform: 'linux', capEnv: { PATH: desktopPrograms() } });
+  test('a Linux daemon with no display offers no computer even when the old desktop programs exist', async () => {
+    const bin = join(testTempDir('machine-boot-nodisplay-'), 'bin');
+    mkdirSync(bin, { recursive: true });
+    for (const name of ['systemd-run', 'Xvfb', 'x11vnc']) {
+      writeFileSync(join(bin, name), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    }
+    const helper = join(bin, 'cairn-capture');
+    writeFileSync(helper, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const caps = await report({
+      platform: 'linux',
+      capEnv: { PATH: bin, CAIRN_CAPTURE_HELPER: helper },
+    });
+    expect(caps?.computer).toBeUndefined();
+  });
+
+  test('a Linux daemon on a real display offers the screen', async () => {
+    const root = testTempDir('machine-boot-wayland-');
+    const helper = join(root, 'cairn-capture');
+    writeFileSync(helper, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    writeFileSync(join(root, 'wayland-test'), '');
+    const caps = await report({
+      platform: 'linux',
+      capEnv: {
+        CAIRN_CAPTURE_HELPER: helper,
+        WAYLAND_DISPLAY: 'wayland-test',
+        XDG_RUNTIME_DIR: root,
+      },
+    });
     expect(caps?.computer).toBe(true);
-    expect(caps?.computerKind).toBe('host');
     expect(caps?.browser).toBeUndefined();
   });
 
   test('a Mac offers no built-in VM computer', async () => {
-    const caps = await report({ platform: 'darwin', capEnv: { PATH: desktopPrograms() } });
+    const caps = await report({ platform: 'darwin' });
     expect(caps?.computer).toBeUndefined();
     expect(caps?.computerKind).toBeUndefined();
-  });
-
-  test('a Linux daemon missing them offers no computer', async () => {
-    const empty = join(testTempDir('machine-boot-empty-'), 'bin');
-    mkdirSync(empty, { recursive: true });
-    expect(
-      (await report({ platform: 'linux', capEnv: { PATH: empty } }))?.computer,
-    ).toBeUndefined();
   });
 });

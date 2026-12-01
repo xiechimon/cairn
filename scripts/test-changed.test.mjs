@@ -13,7 +13,7 @@ import {
 import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
 
 const tests = [
-  'apps/daemon/test/computer-host-desktop.test.ts',
+  'apps/daemon/test/computer-rfb-server.test.ts',
   'apps/server/test/machine-computer.test.ts',
   'apps/server/test/coordinator-computer-tool-offers.test.ts',
   'apps/web/test/fleet-status.test.ts',
@@ -30,8 +30,8 @@ test('a changed test file is selected', () => {
 });
 
 test('a changed source file selects same-package tests whose name contains its basename', () => {
-  assert.deepEqual(selectTests(['apps/daemon/src/computer/host-desktop.ts'], tests), [
-    'apps/daemon/test/computer-host-desktop.test.ts',
+  assert.deepEqual(selectTests(['apps/daemon/src/computer/rfb-server.ts'], tests), [
+    'apps/daemon/test/computer-rfb-server.test.ts',
   ]);
   assert.deepEqual(selectTests(['apps/server/src/services/machine-computer.ts'], tests), [
     'apps/server/test/machine-computer.test.ts',

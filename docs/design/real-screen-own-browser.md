@@ -222,11 +222,11 @@ Not yet measured, owed before row 5 lands: noVNC in a real browser (on the Mac m
 
 | Row | State | Landed SHA |
 |---|---|---|
-| 1 | landed (prod deploy pending) | 67bbcf764 |
-| 2 | landed (cloakbrowser dependency removed in the follow-up commit) | 2d1085575 |
-| 3 | in preflight (daemon RFB server, Mac `cairn-capture` helper, staging, Mac wiring; a screen-only computer never wins the Coordinator desktop over a full desktop host; own-window exclusion and Screen Recording prompt verified live in row 9) | pending |
-| 4 | not started | |
-| 5 | not started | |
+| 1 | landed, deployed | 67bbcf764 |
+| 2 | landed, deployed (cloakbrowser dependency removed in dcbd66b50) | 2d1085575 |
+| 3 | landed, deployed (prod 30383db85 contains it); own-window exclusion, idle 0 B/s and the Screen Recording prompt are verified live in row 9 | 44d95b225 |
+| 4 | in preflight (one `cairn-capture` helper on Linux X11 via XShm and Wayland via portal and PipeWire, input through XTest or wlroots else a named view-only state; Xvfb, x11vnc and the per-scope desktops are deleted; no display means no computer) | pending |
+| 5 | in preflight (same helper on Windows: DXGI Desktop Duplication and SendInput in the user's session, no interactive session means no computer; noVNC against the helper in a real browser is measured in CI before this row is called done) | pending |
 | 6 | not started | |
 | 7 | not started | |
 | 8 | not started | |

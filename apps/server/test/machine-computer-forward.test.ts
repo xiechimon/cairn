@@ -4,7 +4,7 @@ import type { ComputerCall, ComputerFrame, ComputerTool, MachineStreamEvent } fr
 import { OWN_COMPUTER_NO_MAC } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { computerMachineName as daemonComputerMachineName } from '../../daemon/src/computer/host-desktop.js';
+import { computerMachineName as daemonComputerMachineName } from '../../daemon/src/computer/real-screen.js';
 import { createCoordinatorServerApi } from '../src/coordinator/server-api.js';
 import {
   chief as chiefTable,

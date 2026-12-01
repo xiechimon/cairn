@@ -1,15 +1,16 @@
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import type { ComputerPresence } from '@cairn/shared';
 import { openCaptureHelper } from './capture-helper.js';
-import type { ComputerDesktops, ComputerKind } from './desktops.js';
 import {
   type ComputerExecuteRequest,
   type ComputerProvider,
   ComputerRefusal,
   type ScopedComputerProviders,
 } from './provider.js';
+import { realDisplayPresent } from './real-display.js';
 import { createRfbScreenServer, type RfbScreenServer } from './rfb-server.js';
 
 const NO_SHELL = 'This computer shows its screen only; run commands on another computer';
@@ -29,12 +30,24 @@ export interface RealScreenOptions {
   server?: RfbScreenServer;
 }
 
-export function realScreenAvailable(helperBinary: string | undefined): helperBinary is string {
-  return helperBinary !== undefined && helperBinary !== '' && existsSync(helperBinary);
+export function computerMachineName(scopeKey: string): string {
+  if (scopeKey === '') throw new Error('Computer scope key is empty');
+  return `cairn-orb-computer-${createHash('sha256').update(scopeKey).digest('hex').slice(0, 40)}`;
 }
 
-export class RealScreen implements ComputerDesktops, ScopedComputerProviders {
-  readonly kind: ComputerKind = 'host';
+export function realScreenHelper(
+  platform: NodeJS.Platform,
+  env: Readonly<Record<string, string | undefined>>,
+): string | null {
+  const binary = env.CAIRN_CAPTURE_HELPER;
+  if (binary === undefined || binary === '' || !existsSync(binary)) return null;
+  if (platform === 'darwin') return binary;
+  if (platform === 'linux') return realDisplayPresent(env) ? binary : null;
+  if (platform === 'win32') return env.SESSIONNAME === undefined ? null : binary;
+  return null;
+}
+
+export class RealScreen implements ScopedComputerProviders {
   private readonly server: RfbScreenServer;
   private readonly root: string;
   private started: Promise<void> | undefined;
@@ -59,10 +72,6 @@ export class RealScreen implements ComputerDesktops, ScopedComputerProviders {
     return this.started;
   }
 
-  missingPrograms(): string[] {
-    return [];
-  }
-
   forScope(): ComputerProvider {
     return this.options.shell ?? screenOnlyProvider;
   }
@@ -78,10 +87,6 @@ export class RealScreen implements ComputerDesktops, ScopedComputerProviders {
 
   socketPath(_scopeKey: string, kind: 'view' | 'control'): string {
     return join(this.root, kind === 'view' ? 'view.sock' : 'control.sock');
-  }
-
-  sweep(): Promise<void> {
-    return Promise.resolve();
   }
 
   presence(): Promise<ComputerPresence[]> {

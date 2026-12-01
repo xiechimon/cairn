@@ -61,7 +61,7 @@ function request(
   };
 }
 
-test('view connects to the x11vnc view.sock and carries raw RFB bytes', async () => {
+test('view connects to the screen view.sock and carries raw RFB bytes', async () => {
   dir = makeTestTempDir('s');
   runtimeRoot = shortRuntimeRoot(dir);
   const scopeKey = 'chief:view';

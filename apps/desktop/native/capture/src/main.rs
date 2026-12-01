@@ -73,7 +73,8 @@ fn encode(
     compressor.compress_to_vec(image).ok()
 }
 
-fn apply(enigo: &mut Enigo, origin: (i32, i32), held: &mut u8, command: Command) {
+fn apply(enigo: &mut Option<Enigo>, origin: (i32, i32), held: &mut u8, command: Command) {
+    let Some(enigo) = enigo.as_mut() else { return };
     match command {
         Command::Pointer { x, y, buttons } => {
             let _ = enigo.move_mouse(origin.0 + x as i32, origin.1 + y as i32, Coordinate::Abs);
@@ -135,9 +136,16 @@ fn main() {
         std::process::exit(0);
     });
 
-    let Ok(mut enigo) = Enigo::new(&Settings::default()) else {
-        let _ = write_state(&mut out, "no-permission", "input control is not allowed");
-        std::process::exit(EXIT_NO_PERMISSION);
+    let mut enigo = match Enigo::new(&Settings::default()) {
+        Ok(enigo) => Some(enigo),
+        Err(_) if cfg!(target_os = "macos") => {
+            let _ = write_state(&mut out, "no-permission", "input control is not allowed");
+            std::process::exit(EXIT_NO_PERMISSION);
+        }
+        Err(_) => {
+            let _ = write_state(&mut out, "view-only", "this desktop does not accept remote input");
+            None
+        }
     };
     let mut compressor = Compressor::new().expect("jpeg encoder");
     let _ = compressor.set_subsamp(Subsamp::Sub2x2);

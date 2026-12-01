@@ -432,6 +432,13 @@ jobs:
           pnpm --filter @cairn/desktop stage-server
           pnpm --filter @cairn/desktop stage-runner
 
+      - name: Build the screen capture helper
+        shell: pwsh
+        run: |
+          choco install nasm -y --no-progress
+          $env:PATH += ";C:\Program Files\NASM"
+          pnpm --filter @cairn/desktop stage-capture-helper
+
       - name: Package the Windows x64 installer and zip
         working-directory: apps/desktop
         shell: pwsh
@@ -504,6 +511,12 @@ jobs:
           pnpm --filter @cairn/desktop stage-server
           pnpm --filter @cairn/desktop stage-runner
           test -f apps/desktop/server/tsnet-sidecar-linux-amd64
+
+      - name: Build the screen capture helper
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake nasm clang libclang-dev libxcb1-dev libxcb-randr0-dev libxdo-dev libpipewire-0.3-dev libspa-0.2-dev libwayland-dev libdbus-1-dev libgbm-dev libegl-dev
+          pnpm --filter @cairn/desktop stage-capture-helper
 
       - name: Package the Linux x64 archive
         working-directory: apps/desktop

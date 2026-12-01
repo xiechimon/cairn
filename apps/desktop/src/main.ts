@@ -480,11 +480,10 @@ function bundledRoot(name: string): string {
 }
 
 function bundledCaptureHelper(): string | null {
-  if (process.platform !== 'darwin') return null;
   const folder = app.isPackaged
     ? bundledRoot('capture')
     : join(bundledRoot('capture-helper'), process.arch);
-  return join(folder, 'cairn-capture');
+  return join(folder, process.platform === 'win32' ? 'cairn-capture.exe' : 'cairn-capture');
 }
 
 function serveOwnComputer(origin: string, runnerHome: string | null): void {

@@ -86,17 +86,14 @@ import { type ClaudeBinInfo, probeClaudeBin } from './claude-code-bin.js';
 import { readClaudeCodeReport } from './claude-code-models.js';
 import { type AgentBrowserInstall, finishAgentBrowserSessions } from './computer/agent-browser.js';
 import { createCoordinatorWorkspaceRunner } from './computer/coordinator-workspace.js';
-import type { ComputerDesktops } from './computer/desktops.js';
 import { createComputerDispatcher } from './computer/dispatch.js';
 import { HostComputerProvider } from './computer/host.js';
-import { HostDesktops } from './computer/host-desktop.js';
 import { createHostScreen, type HostScreen } from './computer/host-screen.js';
-import { ComputerInputFence } from './computer/input-fence.js';
 import { createPhoneAdbBootstrap } from './computer/phone-bootstrap.js';
 import { createPhones } from './computer/phones.js';
 import { ComputerPresenceReporter, type ComputerPresenceSource } from './computer/presence.js';
 import type { ComputerProvider, ScopedComputerProviders } from './computer/provider.js';
-import { RealScreen, realScreenAvailable } from './computer/real-screen.js';
+import { RealScreen, realScreenHelper } from './computer/real-screen.js';
 import { OutboundComputerScreens } from './computer/screen-channel.js';
 import { createComputerScreenProvider } from './computer/screen-provider.js';
 import { defaultStagingRoot, stepWorkspacesRoot, sweepStagedUploads } from './computer/staging.js';
@@ -122,7 +119,6 @@ import {
 import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
 import { daemonText, machineLocale, setMachineLocale } from './machine-locale.js';
-import { ensurePrivateDir } from './private-fs.js';
 import { STEP_TREE_ENV, StepReaper } from './process-tree.js';
 import { setupProxy } from './proxy.js';
 import { type RunStepOptions, runStep } from './runner.js';
@@ -428,7 +424,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   }
 
   let backend: AgentBackend | undefined = opts.backend;
-  const platform = opts.platform ?? process.platform;
+  const platform = (opts.platform ?? process.platform) as NodeJS.Platform;
   const claudeSeed: ClaudeBinInfo | null = await probeClaudeBin();
   let claudeAuth: ClaudeCodeAuthProbe | null = null;
   let claudeLogin: ClaudeLogin | null = null;
@@ -597,34 +593,15 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   if (opts.hostScreen === undefined && hostScreen !== undefined) {
     void trackInstall(agentDesktop.resolve()).catch(() => undefined);
   }
-  const enrolledIdentity = { machineId: '' };
-  const computerInputLocks = join(paths.home, 'computer-input');
-  const inputFence = new ComputerInputFence(computerInputLocks, () => enrolledIdentity.machineId);
-  const desktops: ComputerDesktops | undefined =
-    opts.orbComputer !== undefined
-      ? undefined
-      : platform === 'linux'
-        ? new HostDesktops({
-            root: join(paths.home, 'desktops'),
-            toolsRoot: join(paths.home, 'tools'),
-            env: capEnv,
-            inputFence,
-          })
-        : undefined;
-  const hostDesktops = desktops?.missingPrograms().length === 0 ? desktops : undefined;
-  if (hostDesktops) ensurePrivateDir(computerInputLocks);
+  const captureHelper = opts.orbComputer === undefined ? realScreenHelper(platform, capEnv) : null;
   const realScreen =
-    hostDesktops === undefined &&
-    opts.orbComputer === undefined &&
-    platform === 'darwin' &&
-    realScreenAvailable(capEnv.CAIRN_CAPTURE_HELPER)
-      ? new RealScreen({
-          helperBinary: capEnv.CAIRN_CAPTURE_HELPER,
+    captureHelper === null
+      ? undefined
+      : new RealScreen({
+          helperBinary: captureHelper,
           ...(hostComputer ? { shell: hostComputer } : {}),
-        })
-      : undefined;
-  const screenDesktops = hostDesktops ?? realScreen;
-  const orbComputer = opts.orbComputer ?? screenDesktops;
+        });
+  const orbComputer = opts.orbComputer ?? realScreen;
   const browserSupported =
     opts.orbComputer === undefined && agentBrowserSupported(platform, process.arch);
   const agentBrowserRuntime = browserSupported
@@ -890,7 +867,8 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       runnerAutoUpdate: selfUpdater.report(),
       ...(orbComputer ? { computer: true as const } : {}),
       ...(agentBrowserInstall() !== null ? { agentBrowser: true as const } : {}),
-      ...(hostDesktops ? { computerKind: hostDesktops.kind, screenHandoff: true as const } : {}),
+      ...(realScreen ? { screenHandoff: true as const } : {}),
+      ...(realScreen && hostComputer ? { computerKind: 'host' as const } : {}),
       ...(hostComputer ? { ownComputerShell: true as const } : {}),
       ...(hostScreen ? { ownComputer: true as const } : {}),
       ...(phones.usable() ? { phoneHost: true as const } : {}),
@@ -1227,15 +1205,14 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     inMemoryToken = machineJson.token ?? '';
   }
   const enrolledServer = machineJson.serverUrl;
-  enrolledIdentity.machineId = machineId;
   const screens = new OutboundComputerScreens({
     serverUrl: config.serverUrl,
     getToken: () => runnerAccess?.token() ?? inMemoryToken,
     provider: createComputerScreenProvider(
-      screenDesktops
+      realScreen
         ? {
-            holdComputer: (scopeKey) => screenDesktops.hold(scopeKey),
-            socketPath: (scopeKey, kind) => screenDesktops.socketPath(scopeKey, kind),
+            holdComputer: () => realScreen.hold(),
+            socketPath: (scopeKey, kind) => realScreen.socketPath(scopeKey, kind),
           }
         : {},
     ),
@@ -1245,7 +1222,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   let networkFailures = 0;
   let connectionId: string | null = null;
   const presenceReporter = new ComputerPresenceReporter({
-    source: opts.computerPresence ?? screenDesktops,
+    source: opts.computerPresence ?? realScreen,
     body: () => ({
       connectionId,
       cliVersion: DAEMON_VERSION,
@@ -1567,15 +1544,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   sweepStepScratch();
   const stepScratchTimer = setInterval(sweepStepScratch, 24 * 60 * 60 * 1000);
   stepScratchTimer.unref?.();
-
-  const desktopSweepTimer = hostDesktops
-    ? setInterval(() => {
-        void hostDesktops
-          .sweep()
-          .catch((error: unknown) => logger.machine(`desktop idle stop failed: ${String(error)}`));
-      }, 60_000)
-    : undefined;
-  desktopSweepTimer?.unref?.();
 
   const inFlight = new Map<string, Promise<void>>();
   const launchStepRun = (claimed: ClaimedStep, options: RunStepOptions) => {
@@ -2388,7 +2356,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     clearInterval(orphanTimer);
     clearInterval(workspaceReclaimTimer);
     if (computerSkillsTimer !== undefined) clearInterval(computerSkillsTimer);
-    clearInterval(desktopSweepTimer);
     clearInterval(stepScratchTimer);
     streamCtrl.abort();
     probeCtrl.abort();
@@ -2409,7 +2376,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     }
     await computerDispatcher.close();
     await finishAgentBrowserSessions();
-    screenDesktops?.close();
+    realScreen?.close();
     antigravityBackend?.backend.close?.();
   }
 

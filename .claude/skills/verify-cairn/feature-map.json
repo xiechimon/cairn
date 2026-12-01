@@ -1096,7 +1096,7 @@
         "apps/server/test/computer-screen-routes.test.ts",
         "apps/server/test/computer-routes.test.ts",
         "apps/daemon/test/machine-boot.test.ts",
-        "apps/daemon/test/computer-host-desktop.test.ts"
+        "apps/daemon/test/computer-real-display.test.ts"
       ],
       "batch": "B4"
     },
