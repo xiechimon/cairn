@@ -90,6 +90,7 @@ export function gradeScript(family: RepoFamily, variant: 'parent' | 'oracle'): s
   ];
   return [
     'set -e',
+    'export CAIRN_LOCAL_HEAVY=1',
     `while IFS= read -r p; do [ -n "$p" ] && rm -f "${APP_DIR}/$p"; done < ${CASE_DIR}/base-only.txt`,
     `tar -xf ${CASE_DIR}/parent.tar -C ${APP_DIR}`,
     ...(variant === 'oracle' ? oracle : []),
