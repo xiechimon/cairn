@@ -6,10 +6,12 @@ import { type FileTarget, OpenFileContext } from './file-pane.js';
 export function FileTile({
   file,
   testId,
+  previewSrc,
   onRemove,
 }: {
   file: FileTarget;
   testId?: string;
+  previewSrc?: string;
   onRemove?: () => void;
 }) {
   const openFile = useContext(OpenFileContext);
@@ -21,7 +23,7 @@ export function FileTile({
       name={file.name}
       state="ready"
       interactive
-      {...(kind === 'image' || kind === 'svg' ? { imageSrc: src } : {})}
+      {...(kind === 'image' || kind === 'svg' ? { imageSrc: previewSrc ?? src } : {})}
       {...(kind === 'video' ? { videoSrc: src } : {})}
       previewLines={previewLines}
       previewProse={kind === 'document' && !file.key.endsWith('.xlsx')}

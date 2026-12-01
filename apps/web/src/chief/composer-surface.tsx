@@ -155,6 +155,8 @@ export function ComposerSurface({
     openFilePicker,
     attaching,
     pendingAttachments,
+    attachmentSlots,
+    localPreviews,
     onPickFiles,
     inlineOpen,
     inlineCaret,
@@ -282,8 +284,8 @@ export function ComposerSurface({
         {narrow && modelParts.chip}
         {above}
         <ComposerAttachments
-          tokens={wire.tokens}
-          pending={pendingAttachments}
+          slots={attachmentSlots}
+          previews={localPreviews}
           onRemove={wire.removeToken}
           onDismissPending={wire.dismissPending}
           seeded={seeded}

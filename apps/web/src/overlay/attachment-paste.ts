@@ -82,6 +82,7 @@ export function joinDraft(tokens: string[], text: string): string {
 
 export interface PendingAttachment {
   uid: string;
+  seq: number;
   name: string;
   mime: string;
   size: number;

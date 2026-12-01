@@ -12,6 +12,13 @@ import { toast } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import { reportFailedSend } from '../lib/report-failed-send.js';
 import {
+  type AttachmentOrder,
+  createAttachmentOrder,
+  mergeStrip,
+  type StripSlot,
+  settledSlots,
+} from './attachment-order.js';
+import {
   createPastedNameCounter,
   filesFromClipboardData,
   joinDraft,
@@ -48,7 +55,7 @@ import {
   findListMarkers,
   lineStartAt,
 } from './ordered-list.js';
-import { usePendingAttachments } from './pending-attachments.js';
+import { type TrackedAttachment, usePendingAttachments } from './pending-attachments.js';
 import { plainSelection, setPlainSelection } from './plain-editor.js';
 import { readPlainValue } from './plain-text.js';
 
@@ -92,6 +99,8 @@ export interface ComposerWire {
   dismissPending: (uid: string) => void;
   attaching: boolean;
   pendingAttachments: PendingAttachment[];
+  attachmentSlots: StripSlot<PendingAttachment>[];
+  localPreviews: Record<string, string>;
   onPickFiles: (event: ChangeEvent<HTMLInputElement>) => void;
   handlePaste: (event: ClipboardEvent<HTMLDivElement>) => void;
   inlineOpen: boolean;
@@ -134,12 +143,56 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
   const registryRef = useRef<MentionRegistry | null>(null);
   if (registryRef.current === null) registryRef.current = createMentionRegistry();
   const registry = registryRef.current;
+  const orderRef = useRef<AttachmentOrder | null>(null);
+  if (orderRef.current === null) orderRef.current = createAttachmentOrder();
+  const order = orderRef.current;
+  const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({});
+  const localPreviewsRef = useRef<Record<string, string>>({});
+  localPreviewsRef.current = localPreviews;
+  const previewUrlsRef = useRef<Set<string>>(new Set());
+  const releasePreview = (token: string) => {
+    const url = localPreviewsRef.current[token];
+    if (url === undefined) return;
+    const stillUsed = Object.entries(localPreviewsRef.current).some(
+      ([line, other]) => line !== token && other === url,
+    );
+    if (!stillUsed) {
+      URL.revokeObjectURL(url);
+      previewUrlsRef.current.delete(url);
+    }
+    setLocalPreviews((current) => {
+      const next = { ...current };
+      delete next[token];
+      return next;
+    });
+  };
+  const adoptPreview = (lines: string[], url: string | null) => {
+    if (url === null) return;
+    previewUrlsRef.current.add(url);
+    setLocalPreviews((current) => {
+      const next = { ...current };
+      for (const line of lines) next[line] = url;
+      return next;
+    });
+  };
+  useEffect(
+    () => () => {
+      for (const url of previewUrlsRef.current) URL.revokeObjectURL(url);
+    },
+    [],
+  );
   const fullDraft = useMemo(() => toDisplay(wireDraft, registry), [wireDraft, registry]);
   const { tokens, text: draft } = useMemo(() => splitDraft(fullDraft), [fullDraft]);
   const writeFull = (display: string) => {
     if (staticFace) return;
     fullDraftRef.current = display;
     const parts = splitDraft(display);
+    for (const token of parts.tokens) order.seqOfToken(token);
+    for (const token of tokensRef.current) {
+      if (parts.tokens.includes(token)) continue;
+      order.forget(token);
+      releasePreview(token);
+    }
     draftRef.current = parts.text;
     tokensRef.current = parts.tokens;
     const wire = toWire(display, registry);
@@ -176,10 +229,15 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
   const {
     pending: pendingAttachments,
     track: trackPending,
-    untrack: untrackPending,
+    settle: settlePending,
+    discard: discardPending,
     fail: failPending,
     clearFailed: clearFailedPending,
   } = usePendingAttachments();
+  const attachmentSlots = useMemo(
+    () => mergeStrip(settledSlots(tokens, order.seqOfToken), pendingAttachments),
+    [tokens, pendingAttachments, order],
+  );
 
   const [inlineRange, setInlineRange] = useState<CompletionRange | null>(null);
   const inlineRangeRef = useRef<CompletionRange | null>(null);
@@ -293,42 +351,41 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
   const openFilePicker = () => fileInputRef.current?.click();
 
   const runAttachment = (files: File[], also?: () => void) => {
-    if (!onAttachment) {
+    const delegate = onAttachment;
+    if (!delegate) {
       also?.();
       return;
     }
     if (attachInFlightRef.current === 0) uploadFailedRef.current = false;
     attachInFlightRef.current += 1;
     setAttaching(true);
-    const pendingUids = trackPending(files);
-    const uploadOne = async (file: File, uid: string) => {
-      const tokens = await Promise.resolve(onAttachment([file])).catch((err: unknown) => {
+    const tracked = trackPending(files, order.nextSeqAfter(tokensRef.current, files.length));
+    const uploadOne = async (file: File, slot: TrackedAttachment) => {
+      const tokens = await Promise.resolve(delegate([file])).catch((err: unknown) => {
         console.error('attachment delegate failed', err);
         return [] as string[];
       });
       if (tokens.length === 0) {
         uploadFailedRef.current = true;
-        failPending(uid, takeAttachmentErrorReason(file));
+        failPending(slot.uid, takeAttachmentErrorReason(file));
         return;
       }
-      writeFull(joinDraft([...tokensRef.current, ...tokens], draftRef.current));
-      untrackPending([uid]);
+      writeFull(joinDraft(order.insertAt(tokensRef.current, slot.seq, tokens), draftRef.current));
+      adoptPreview(tokens, slot.previewUrl);
+      settlePending([slot.uid]);
     };
-    void files
-      .reduce(
-        (chain, file, index) => chain.then(() => uploadOne(file, pendingUids[index] ?? '')),
-        Promise.resolve(),
-      )
-      .finally(() => {
-        attachInFlightRef.current = Math.max(0, attachInFlightRef.current - 1);
-        if (attachInFlightRef.current === 0) setAttaching(false);
-        also?.();
-        const deferred = sendAfterUploadRef.current;
-        if (attachInFlightRef.current === 0 && deferred !== undefined) {
-          sendAfterUploadRef.current = undefined;
-          if (!uploadFailedRef.current) submit(deferred);
-        }
-      });
+    void Promise.all(
+      files.map((file, index) => uploadOne(file, tracked[index] as TrackedAttachment)),
+    ).finally(() => {
+      attachInFlightRef.current = Math.max(0, attachInFlightRef.current - 1);
+      if (attachInFlightRef.current === 0) setAttaching(false);
+      also?.();
+      const deferred = sendAfterUploadRef.current;
+      if (attachInFlightRef.current === 0 && deferred !== undefined) {
+        sendAfterUploadRef.current = undefined;
+        if (!uploadFailedRef.current) submit(deferred);
+      }
+    });
   };
 
   const onPickFiles = (event: ChangeEvent<HTMLInputElement>) => {
@@ -628,9 +685,11 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     attachFiles: (files: File[]) => {
       if (files.length > 0) runAttachment(files);
     },
-    dismissPending: (uid: string) => untrackPending([uid]),
+    dismissPending: (uid: string) => discardPending([uid]),
     attaching,
     pendingAttachments,
+    attachmentSlots,
+    localPreviews,
     onPickFiles,
     handlePaste,
     inlineOpen,

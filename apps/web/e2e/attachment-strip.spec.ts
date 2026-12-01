@@ -143,19 +143,21 @@ async function deferUploads(page: Page, ext = 'png') {
 
 /** Synthetic clipboard paste carrying the painted test-card bytes, so
  *  blob-URL thumbnails actually paint (composer-paste.spec FM10 discipline). */
-async function pastePng(page: Page, selector: string, b64: string, name = 'image.png') {
+async function pastePng(page: Page, selector: string, b64: string, count = 1) {
   await page.evaluate(
-    ({ selector, name, b64 }) => {
+    ({ selector, count, b64 }) => {
       const ta = document.querySelector(selector);
       if (!(ta instanceof HTMLElement)) throw new Error(`no composer: ${selector}`);
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       const dt = new DataTransfer();
-      dt.items.add(new File([bytes], name, { type: 'image/png' }));
+      for (let i = 0; i < count; i += 1) {
+        dt.items.add(new File([bytes], 'image.png', { type: 'image/png' }));
+      }
       ta.dispatchEvent(
         new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }),
       );
     },
-    { selector, name, b64 },
+    { selector, count, b64 },
   );
 }
 
@@ -491,4 +493,123 @@ test('chief face: placeholder → settled chip → artifact panel preview', asyn
   await evidenceShot(page, 'strip-chief-preview.png');
   await panel.getByTestId('artifact-close').click();
   await expect(panel).toHaveCount(0);
+});
+
+async function holdGrantsByName(page: Page) {
+  const grants: { fileName: string; route: Route }[] = [];
+  await page.route('**/api/uploads/grant', (route, request) => {
+    if (request.method() !== 'POST') return route.fallback();
+    const body = JSON.parse(request.postData() ?? '{}') as { fileName?: string };
+    grants.push({ fileName: body.fileName ?? '', route });
+  });
+  await page.route('**/api/uploads/upload', (route, request) => {
+    if (request.method() !== 'POST') return route.fallback();
+    return route.fulfill({ json: { id: 'x', key: 'x', sizeBytes: 3 } });
+  });
+  return {
+    grants,
+    async release(fileName: string) {
+      const grant = grants.find((entry) => entry.fileName === fileName);
+      if (grant === undefined) throw new Error(`no held grant for ${fileName}`);
+      grants.splice(grants.indexOf(grant), 1);
+      await grant.route.fulfill({
+        json: {
+          uploadUrl: '/api/uploads',
+          grant: `grant-${fileName}`,
+          key: `${TEAM_ID}/${fileName}`,
+          attachmentId: fileName,
+        },
+      });
+    },
+  };
+}
+
+test('detail face: two pasted images keep their slots, upload together and paint from the local file', async ({
+  page,
+}) => {
+  const art: TestArt = { b64: PNG_1PX };
+  const input = await bootDetail(page, art);
+  art.b64 = await renderTestCard(page);
+
+  const reads: string[] = [];
+  await page.route('**/api/attachments/*', (route, request) => {
+    reads.push(request.url());
+    return route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: Buffer.from(art.b64, 'base64'),
+    });
+  });
+  const uploads = await holdGrantsByName(page);
+
+  const strip = page.getByTestId('composer-attachments');
+  const uploading = strip.getByTestId('attachment-pending');
+
+  await pastePng(page, COMPOSER, art.b64, 2);
+  await expect(uploading).toHaveCount(2);
+
+  await expect(uploading.nth(0)).toHaveAttribute('title', 'pasted-image-1.png');
+  await expect(uploading.nth(1)).toHaveAttribute('title', 'pasted-image-2.png');
+  for (const index of [0, 1]) {
+    const thumb = uploading.nth(index).getByRole('img');
+    await expect
+      .poll(() => thumb.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+      .toBe(CARD_W);
+  }
+
+  const firstSlot = await settledBox(uploading.nth(0));
+  const secondSlot = await settledBox(uploading.nth(1));
+  expect(firstSlot).not.toBeNull();
+  expect(secondSlot).not.toBeNull();
+  expect(secondSlot?.x ?? 0).toBeGreaterThan(firstSlot?.x ?? 0);
+
+  await expect.poll(() => uploads.grants.map((entry) => entry.fileName)).toEqual([
+    'pasted-image-1.png',
+    'pasted-image-2.png',
+  ]);
+  await evidenceShot(page, 'strip-two-placeholders.png');
+
+  await uploads.release('pasted-image-1.png');
+  const firstChip = strip.getByRole('button', { name: 'pasted-image-1.png', exact: true });
+  await expect(firstChip).toBeVisible();
+  await expect(uploading).toHaveCount(1);
+  await expect
+    .poll(async () => (await firstChip.boundingBox())?.x)
+    .toBeCloseTo(firstSlot?.x ?? 0, 0);
+  const secondWhileFirstLanded = await settledBox(uploading.nth(0));
+  expect(secondWhileFirstLanded?.x ?? 0).toBeCloseTo(secondSlot?.x ?? 0, 0);
+
+  await uploads.release('pasted-image-2.png');
+  const secondChip = strip.getByRole('button', { name: 'pasted-image-2.png', exact: true });
+  await expect(secondChip).toBeVisible();
+  await expect(uploading).toHaveCount(0);
+  await expect.poll(async () => (await secondChip.boundingBox())?.x).toBeCloseTo(secondSlot?.x ?? 0, 0);
+  expect((await firstChip.boundingBox())?.x ?? 0).toBeLessThan(
+    (await secondChip.boundingBox())?.x ?? 0,
+  );
+  for (const name of ['pasted-image-1.png', 'pasted-image-2.png']) {
+    const thumb = strip.getByRole('img', { name });
+    await expect
+      .poll(() => thumb.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+      .toBe(CARD_W);
+  }
+  expect(reads).toEqual([]);
+  await expectDraft(input).toBe('');
+  await evidenceShot(page, 'strip-two-settled.png');
+
+  const sentBodies: string[] = [];
+  await page.route(
+    new RegExp(`/api/(conversations/${BUILD_ID}|todos/[^/?]+)/messages(\\?|$)`),
+    (route, request) => {
+      if (request.method() !== 'POST') return route.fallback();
+      sentBodies.push(
+        (JSON.parse(request.postData() ?? '{}') as { content?: string }).content ?? '',
+      );
+      return route.fulfill({ status: 201, json: { message: { id: 'msg-1' } } });
+    },
+  );
+  await input.press('Enter');
+  await expect.poll(() => sentBodies).toEqual([
+    '![pasted-image-1.png](attachment:team-1/pasted-image-1.png)\n![pasted-image-2.png](attachment:team-1/pasted-image-2.png)',
+  ]);
 });

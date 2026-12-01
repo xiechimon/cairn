@@ -114,6 +114,8 @@ export function Composer({
     dismissPending,
     attaching,
     pendingAttachments,
+    attachmentSlots,
+    localPreviews,
     onPickFiles,
     handlePaste,
     inlineOpen,
@@ -232,8 +234,8 @@ export function Composer({
               }
             />
             <ComposerAttachments
-              tokens={tokens}
-              pending={pendingAttachments}
+              slots={attachmentSlots}
+              previews={localPreviews}
               onRemove={removeToken}
               onDismissPending={dismissPending}
             />

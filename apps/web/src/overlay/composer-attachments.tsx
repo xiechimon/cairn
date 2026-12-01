@@ -1,34 +1,34 @@
-import { useMemo, useRef } from 'react';
+import { useRef } from 'react';
 import { FileTile } from '../board/file-tile.js';
 import { ComposerAttachmentTile } from '../components/composer-attachment-tile.js';
 import type { ComposerFileSeed } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
-import { type PendingAttachment, parseAttachmentTokens } from './attachment-paste.js';
+import type { StripSlot } from './attachment-order.js';
+import type { PendingAttachment } from './attachment-paste.js';
 
 export function ComposerAttachments({
-  tokens,
-  pending,
+  slots,
+  previews,
   onRemove,
   onDismissPending,
   seeded = [],
   onDismissSeeded,
 }: {
-  tokens: string[];
-  pending: PendingAttachment[];
+  slots: StripSlot<PendingAttachment>[];
+  previews: Record<string, string>;
   onRemove: (index: number) => void;
   onDismissPending?: (uid: string) => void;
   seeded?: ComposerFileSeed[];
   onDismissSeeded?: (index: number) => void;
 }) {
   const { t } = useI18n();
-  const settled = useMemo(() => parseAttachmentTokens(tokens.join('\n')), [tokens]);
   const stripRef = useRef<HTMLDivElement | null>(null);
   const thenFocusInput = (remove: () => void) => () => {
     const host = stripRef.current?.parentElement ?? null;
     remove();
     requestAnimationFrame(() => host?.querySelector<HTMLElement>('[data-compose-target]')?.focus());
   };
-  if (pending.length === 0 && settled.length === 0 && seeded.length === 0) return null;
+  if (slots.length === 0 && seeded.length === 0) return null;
   return (
     <div
       ref={stripRef}
@@ -49,26 +49,30 @@ export function ComposerAttachments({
             : {})}
         />
       ))}
-      {pending.map((entry) => (
-        <ComposerAttachmentTile
-          key={entry.uid}
-          testId="attachment-pending"
-          name={entry.name}
-          state={entry.failed ? 'error' : 'uploading'}
-          {...(entry.errorReason !== undefined ? { errorReason: entry.errorReason } : {})}
-          {...(entry.url !== null ? { imageSrc: entry.url } : {})}
-          {...(entry.failed && onDismissPending !== undefined
-            ? { onRemove: thenFocusInput(() => onDismissPending(entry.uid)) }
-            : {})}
-        />
-      ))}
-      {settled.map((token, index) => (
-        <FileTile
-          key={`${token.key}#${index}`}
-          file={token}
-          onRemove={thenFocusInput(() => onRemove(index))}
-        />
-      ))}
+      {slots.map((slot) =>
+        slot.kind === 'pending' ? (
+          <ComposerAttachmentTile
+            key={slot.entry.uid}
+            testId="attachment-pending"
+            name={slot.entry.name}
+            state={slot.entry.failed ? 'error' : 'uploading'}
+            {...(slot.entry.errorReason !== undefined
+              ? { errorReason: slot.entry.errorReason }
+              : {})}
+            {...(slot.entry.url !== null ? { imageSrc: slot.entry.url } : {})}
+            {...(slot.entry.failed && onDismissPending !== undefined
+              ? { onRemove: thenFocusInput(() => onDismissPending(slot.entry.uid)) }
+              : {})}
+          />
+        ) : (
+          <FileTile
+            key={`${slot.line}#${slot.index}`}
+            file={slot.token}
+            {...(previews[slot.line] !== undefined ? { previewSrc: previews[slot.line] } : {})}
+            onRemove={thenFocusInput(() => onRemove(slot.index))}
+          />
+        ),
+      )}
     </div>
   );
 }
