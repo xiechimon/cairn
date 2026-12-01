@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { renderReplyText } from '../src/index.js';
 import {
   encodeReplyQuotes,
   parseReplyQuotes,
@@ -169,5 +170,11 @@ describe('several quotes, each with its own reply', () => {
 
   test('no quotes sends the main text alone', () => {
     expect(encodeReplyQuotes([], ' hi ')).toBe('hi');
+  });
+
+  test('renderReplyText shows each quote with its reply, then the main text', () => {
+    expect(renderReplyText(wire)).toBe(
+      '> First line\n\nChange this to X\n\nand this\n\n> Second\n> line\n\nEverything else is fine',
+    );
   });
 });

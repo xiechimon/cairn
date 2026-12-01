@@ -2,8 +2,10 @@ import { expect, test } from 'vitest';
 import {
   CHIEF_REMOTE_TOOLS,
   COORDINATOR_MEMORY_FLUSH_PROMPT_HEAD,
+  MEMORY_TOOLS,
   MEMORY_VERIFY_NOTE,
   MEMORY_WRITE_CRITERION,
+  WORKER_MEMORY_REMOTE_TOOLS,
   WORKER_REMOTE_TOOLS,
   WORKER_REMOTE_TOOLS_GITHUB,
 } from '../src/index.js';
@@ -66,4 +68,23 @@ test('save_memory warns on every runtime path that searchable files are not auto
     expect(description).toContain('not auto-loaded on future turns');
     expect(description).toContain('Only MEMORY.md is always loaded');
   }
+});
+
+test('Coordinator and worker memory tools share one document contract and team memory cap', () => {
+  for (const name of MEMORY_TOOLS) {
+    const worker = WORKER_MEMORY_REMOTE_TOOLS.find((t) => t.name === name);
+    const coordinator = CHIEF_REMOTE_TOOLS.find((t) => t.name === name);
+    expect({ ...coordinator, description: '' }).toEqual({ ...worker, description: '' });
+    expect(worker?.parameters).toMatchObject({
+      properties: { scope: { type: 'string' }, file: { type: 'string' } },
+    });
+  }
+  expect(
+    WORKER_MEMORY_REMOTE_TOOLS.find((t) => t.name === 'update_memory')?.parameters,
+  ).toMatchObject({ required: ['scope', 'file', 'baseVersion'] });
+
+  const description = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'update_memory')?.description;
+  expect(description).toContain('只在用户说"记住"或纠正你时调用');
+  expect(description).toContain('2,000 字');
+  expect(description).toContain('先合并或删掉旧条目');
 });

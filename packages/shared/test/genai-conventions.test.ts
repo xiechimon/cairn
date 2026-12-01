@@ -8,6 +8,8 @@ import {
   GENAI_ATTR,
   GENAI_OPERATION,
   langfuseTraceAttributes,
+  observationAttributes,
+  otelErrorMessage,
 } from '../src/genai-conventions.js';
 
 test('names the operations and the convention keys the issue relies on', () => {
@@ -85,3 +87,83 @@ test('no other source file spells a gen_ai.* key', () => {
     .filter((file) => /['"`]gen_ai\./.test(readFileSync(join(src, file), 'utf8')));
   expect(offenders).toEqual([]);
 });
+
+test('observationAttributes serializes, redacts credentials, and caps unicode payloads at 32 KiB', () => {
+  const input = [{ role: 'user', content: 'hello' }];
+  const output = { role: 'assistant', content: [{ type: 'text', text: 'hi' }] };
+  expect(observationAttributes({ input, output })).toEqual({
+    'langfuse.observation.input': JSON.stringify(input),
+    'langfuse.observation.output': JSON.stringify(output),
+  });
+  expect(observationAttributes({})).toEqual({});
+
+  const secret = `sk-${'a'.repeat(30)}`;
+  const redacted = JSON.stringify(
+    observationAttributes({
+      input: [{ role: 'user', content: `use ${secret}`, token: 'private-value' }],
+      output: { role: 'assistant', content: { authorization: 'private-value' } },
+    }),
+  );
+  expect(redacted).not.toContain(secret);
+  expect(redacted).not.toContain('private-value');
+  expect(redacted).toContain('[REDACTED]');
+
+  const largeInput = Array.from({ length: 40 }, (_, index) => ({
+    role: 'user',
+    content: `${index} ${'😀'.repeat(10_000)}`,
+  }));
+  const attrs = observationAttributes({ input: largeInput, output: '\u0000'.repeat(100_000) });
+  for (const value of Object.values(attrs)) {
+    expect(typeof value).toBe('string');
+    expect(Buffer.byteLength(String(value))).toBeLessThanOrEqual(32_768);
+    expect(() => JSON.parse(String(value))).not.toThrow();
+  }
+  const messages = JSON.parse(String(attrs['langfuse.observation.input']));
+  expect(messages).toHaveLength(16);
+  expect(messages.at(-1).role).toBe('user');
+  expect(messages.at(-1).content).toContain('39 ');
+  expect(messages.at(-1).content).toContain('[truncated]');
+});
+
+test.each([
+  'sk-short',
+  'sk-ant-api03-secret',
+  'oat01-secret',
+  'ghp_secret',
+  'gho_secret',
+  'github_pat_secret',
+  'Bearer abc.def+/=',
+  'bearer secret',
+  'token=secret',
+  'key="secret value"',
+  'TOKEN=secret',
+  'key=secret',
+])('otelErrorMessage redacts credential %s', (credential) => {
+  expect(otelErrorMessage(`before ${credential} after`)).toBe('before <redacted> after');
+});
+
+test('otelErrorMessage redacts encrypted secrets, IPv4 URLs, and normalizes/caps at 500 chars', () => {
+  expect(
+    otelErrorMessage(
+      `v1:${'a'.repeat(44)} at https://192.0.2.1:8080/x http://user:pass@198.51.100.2/path`,
+    ),
+  ).toBe('<redacted> at https://<ip>:8080/x http://user:pass@<ip>/path');
+  expect(otelErrorMessage('version 1.2.3.4 at https://example.com')).toBe(
+    'version 1.2.3.4 at https://example.com',
+  );
+  expect(otelErrorMessage('request (https://192.0.2.1), "http://198.51.100.2"')).toBe(
+    'request (https://<ip>), "http://<ip>"',
+  );
+  expect(otelErrorMessage('  first\r\n second\tthird  ')).toBe('first second third');
+  expect(otelErrorMessage(`${'x'.repeat(490)} token=${'s'.repeat(600)}`)).toBe(
+    `${'x'.repeat(490)} <redacted`.slice(0, 500),
+  );
+  expect(otelErrorMessage('x'.repeat(600))).toHaveLength(500);
+});
+
+test.each([null, undefined, '', ' \n '])(
+  'otelErrorMessage omits absent or blank reasons',
+  (reason) => {
+    expect(otelErrorMessage(reason)).toBeUndefined();
+  },
+);

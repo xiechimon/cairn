@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   COMPUTER_REPLAY_SAFE_TOOLS,
   COMPUTER_TOOLS,
+  computerScreenRequestSchema,
   machineStreamEventSchema,
   machineToolRelayResponseSchema,
+  openComputerScreenSchema,
 } from '../src/index.js';
 
 const image = { data: 'iVBORw0KGgo=', mimeType: 'image/png' };
@@ -59,5 +61,43 @@ describe('computer protocol (D75)', () => {
     expect(COMPUTER_REPLAY_SAFE_TOOLS.has('shell')).toBe(false);
     expect(COMPUTER_REPLAY_SAFE_TOOLS.has('bash')).toBe(false);
     expect(COMPUTER_REPLAY_SAFE_TOOLS.has('user_computer_act')).toBe(false);
+  });
+
+  it('screen dispatch carries scope/fence without credentials and requires lease for control/terminal', () => {
+    const channel = {
+      id: 'a'.repeat(64),
+      computerId: 'computer',
+      scopeKey: 'chief:owner',
+      generation: 1,
+      kind: 'view',
+      expiresAt: 1000,
+      controlLeaseId: null,
+      controlFence: 0,
+    };
+    expect(machineStreamEventSchema.safeParse({ type: 'computer.screen', channel }).success).toBe(
+      true,
+    );
+    for (const patch of [
+      { path: '/tmp/arbitrary.sock' },
+      { token: 'machine-token' },
+      { generation: -1 },
+      { scopeKey: '' },
+      { id: 'short' },
+    ]) {
+      expect(computerScreenRequestSchema.safeParse({ ...channel, ...patch }).success).toBe(false);
+    }
+    for (const kind of ['control', 'terminal']) {
+      expect(computerScreenRequestSchema.safeParse({ ...channel, kind }).success).toBe(false);
+      expect(
+        computerScreenRequestSchema.safeParse({ ...channel, kind, controlLeaseId: 'lease' })
+          .success,
+      ).toBe(true);
+    }
+    expect(openComputerScreenSchema.safeParse({ kind: 'terminal', leaseId: 'lease' }).success).toBe(
+      true,
+    );
+    expect(
+      openComputerScreenSchema.safeParse({ kind: 'admin', path: '/tmp/input.sock' }).success,
+    ).toBe(false);
   });
 });
