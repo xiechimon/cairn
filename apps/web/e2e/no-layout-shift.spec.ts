@@ -292,7 +292,7 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     });
   });
 
-  test('Coordinator composer: unsent mark, running stop button, context meter and tooltip never shift toolbar', async ({
+  test('Coordinator composer: unsent mark, running turn, context meter and tooltip never shift toolbar', async ({
     page,
   }) => {
     let releaseSend!: () => void;
@@ -340,14 +340,14 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     const chiefHome = page.getByTestId('home-c');
     const plus = chiefHome.getByTestId('composer-plus');
     const composer = chiefHome.getByTestId('chief-composer-input');
-    const stop = chiefHome.getByTestId('chief-composer-stop');
     await expect(composer).toBeVisible();
-    await expect(stop).toBeVisible();
+    await expect(chiefHome.getByTestId('chief-composer-block')).toHaveAttribute('data-turn', 'active');
+    await expect(chiefHome.getByTestId('chief-composer-stop')).toHaveCount(0);
     const home = mode === 'mobile' ? page.getByRole('menu') : chiefHome;
 
     releaseChief();
 
-    await expectNoLayoutShift(page, plus, 'Coordinator composer stop state settling', async () => {
+    await expectNoLayoutShift(page, plus, 'Coordinator composer running turn state settling', async () => {
       await delay(600);
       await page.evaluate((id) => {
         const w = window as unknown as { __es: { url: string; emit: (ev: unknown) => void }[] };

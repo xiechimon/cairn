@@ -366,42 +366,13 @@ export function ComposerSurface({
             />
           </div>
           {trailing}
-          {stop?.available && (
-            <IconTooltip
-              label={t('停止')}
-              trigger={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  data-testid="chief-composer-stop"
-                  className={
-                    narrow
-                      ? ROUND_HIT_CLS
-                      : cn(
-                          'composer-stop size-7 flex-none cursor-pointer rounded-(--radius-control) border-0 bg-transparent pointer-coarse:h-11 pointer-coarse:w-11',
-                          STOP_CLS,
-                        )
-                  }
-                  onClick={stop.onStop}
-                />
-              }
-            >
-              {narrow ? (
-                <span className={`${ROUND_FACE_CLS} bg-(--hover-1)`}>
-                  <span className={STOP_GLYPH_CLS} />
-                </span>
-              ) : (
-                <span className={STOP_GLYPH_CLS} />
-              )}
-            </IconTooltip>
-          )}
           <IconTooltip
             label={send?.label ?? t('发送')}
             trigger={
               <Button
                 variant="ghost"
                 size={send?.text !== undefined ? 'sm' : 'icon'}
-                data-testid={send?.testId}
+                data-testid={send?.testId ?? 'chief-composer-send'}
                 disabled={send !== undefined && !send.enabled}
                 className={
                   send?.text !== undefined

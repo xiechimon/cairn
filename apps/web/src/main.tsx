@@ -128,7 +128,7 @@ if (currentEntry !== null) {
         composing ||
         document.querySelector('[role="dialog"], [role="alertdialog"]') !== null ||
         liveThinkingStore.hasActive() ||
-        document.querySelector('[data-testid="chief-composer-stop"]') !== null
+        document.querySelector('[data-testid="chief-composer-block"][data-turn="active"]') !== null
       ) {
         return true;
       }

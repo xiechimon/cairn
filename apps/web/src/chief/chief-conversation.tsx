@@ -914,6 +914,7 @@ export function ChiefConversation({
         <div
           {...drop.bind}
           data-testid="chief-composer-block"
+          data-turn={canStop ? 'active' : 'idle'}
           className="group/composer relative flex max-h-[65%] min-h-0 flex-none flex-col"
         >
           {(outage.phase === 'reconnecting' || outage.phase === 'long-outage') && (

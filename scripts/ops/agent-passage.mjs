@@ -880,12 +880,12 @@ try {
   const waitIdle = async () => {
     const deadline = Date.now() + cfg.timeoutMs;
     while (Date.now() < deadline) {
-      const stop = await page.locator('[data-testid=chief-composer-stop]').count();
+      const active = await page.locator('[data-testid=chief-composer-block][data-turn=active]').count();
       const sending = await page.locator('[data-testid=chief-msg-sending]').count();
-      if (stop === 0 && sending === 0) {
+      if (active === 0 && sending === 0) {
         await page.waitForTimeout(350);
         if (
-          (await page.locator('[data-testid=chief-composer-stop]').count()) === 0 &&
+          (await page.locator('[data-testid=chief-composer-block][data-turn=active]').count()) === 0 &&
           (await page.locator('[data-testid=chief-msg-sending]').count()) === 0
         )
           return true;

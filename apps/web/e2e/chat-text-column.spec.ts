@@ -59,7 +59,7 @@ async function openConversation(page: Page, scheme: 'light' | 'dark', width: num
   const home = page.getByTestId('home-c');
   await expect(home.getByTestId('chief-stream')).toContainText('我接着去查这一轮的运行记录');
   await expect(home.getByTestId('typing-dots')).toBeVisible();
-  await expect(home.getByTestId('chief-composer-stop')).toBeVisible();
+  await expect(home.getByTestId('chief-composer-stop')).toHaveCount(0);
   const composer = home.getByTestId('chief-composer-input');
   await composer.fill(DRAFT);
   await expect(home.getByTestId('mention-highlight').locator('[data-list-marker]')).toHaveCount(4);
@@ -130,16 +130,14 @@ for (const scheme of ['light', 'dark'] as const) {
         const mirror = root.querySelector('[data-testid="mention-highlight"]');
         const marker = mirror?.querySelector<HTMLElement>('[data-list-marker="ordered"]');
         const itemText = marker?.nextElementSibling?.firstChild;
-        const stop = root.querySelector('[data-testid="chief-composer-stop"]');
-        const send = stop?.nextElementSibling;
-        const stopGlyph = stop?.querySelector('span');
+        const send = root.querySelector('[data-testid="chief-composer-send"]');
         const nestedMarker = mirror?.querySelector<HTMLElement>('[data-list-marker="bullet"]');
         const nestedText = nestedMarker?.nextElementSibling?.firstChild;
         const sendGlyph = send?.querySelector('svg');
         const draftEnd = mirror?.lastElementChild?.firstChild;
         if (
           !nestedMarker || !nestedText ||
-          !stop || !send || !stopGlyph || !sendGlyph || !draftEnd ||
+          !send || !sendGlyph || !draftEnd ||
           !oneLine || !listReply || !tailed || !typing || !dot || !intro || !list || !longItem ||
           !textarea || !field || !mirror || !marker || !itemText
         )
@@ -157,13 +155,10 @@ for (const scheme of ['light', 'dark'] as const) {
         return {
           nestedRects: rangeRects(nestedText, nestedSpaces, nestedLine.length),
           nestedMarkerRight: rect(nestedMarker).right,
-          stopInk: getComputedStyle(stop).color,
           sendInk: getComputedStyle(send).color,
-          stopBox: [rect(stop).width, rect(stop).height],
+          draftInk: getComputedStyle(mirror).color,
           sendBox: [rect(send).width, rect(send).height],
-          stopGlyph: rect(stopGlyph).width,
           sendGlyph: rect(sendGlyph).width,
-          stopCenter: center(stop),
           sendCenter: center(send),
           lastLineCenter: lastLine === undefined ? 0 : lastLine.top + lastLine.height / 2,
           replyText: (rangeRects(intro)[0]?.left ?? 0) - rect(listReply).left,
@@ -217,11 +212,9 @@ for (const scheme of ['light', 'dark'] as const) {
         expect(Math.abs(left - hangColumn), 'C56: wrapped composer items hang on one column past every marker').toBeLessThanOrEqual(1);
       }
       expect(await mirrorGlyphMismatches(home.getByTestId('chief-composer-input')), 'C56: every mirror glyph sits on its caret').toEqual([]);
-      expect(geo.stopInk, 'C56: stop and send share one ink while there is a draft').toBe(geo.sendInk);
-      expect(geo.stopBox, 'C56: stop and send sit in the same box').toEqual(geo.sendBox);
-      expect(geo.stopGlyph, 'C56: the stop square is 10px').toBe(10);
+      expect(geo.sendInk, 'C56: send carries the draft ink while there is a draft').toBe(geo.draftInk);
+      expect(geo.sendBox, 'C56: send sits in one 28px box with no reserved stop slot').toEqual([28, 28]);
       expect(geo.sendGlyph, 'C56: the send glyph is 18px').toBe(18);
-      expect(Math.abs(geo.stopCenter - geo.lastLineCenter), 'C56: stop centres on the last line of text').toBeLessThanOrEqual(1.5);
       expect(Math.abs(geo.sendCenter - geo.lastLineCenter), 'C56: send centres on the last line of text').toBeLessThanOrEqual(1.5);
       expect(Math.abs(geo.tailTip - geo.composerRight), 'C56: the tail tip ends on the column edge').toBeLessThanOrEqual(1);
 
