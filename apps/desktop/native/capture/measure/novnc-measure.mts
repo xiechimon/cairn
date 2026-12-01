@@ -86,21 +86,22 @@ try {
   result.connectMs = measure.connectMs;
   result.error = measure.error;
   const frames = new Set<number>();
-  let first: { width: number; height: number; lit: number } | null = null;
+  let last: { width: number; height: number; lit: number } | null = null;
   const began = Date.now();
   let firstFrameMs: number | null = null;
   while (Date.now() - began < windowSeconds * 1000) {
     const shot = await tab.evaluate(() => window.snapshot());
     if (shot !== null) {
       if (firstFrameMs === null && shot.lit > 0) firstFrameMs = Date.now() - began;
-      first ??= shot;
+      last = shot;
       frames.add(shot.hash);
     }
     await tab.waitForTimeout(100);
   }
   result.firstFrameMs = firstFrameMs;
   result.distinctFramesInWindow = frames.size;
-  result.canvas = first;
+  result.canvas = last;
+  await tab.screenshot({ path: join(process.env.RUNNER_TEMP ?? '/tmp', 'novnc-measure.png') });
 } finally {
   await browser.close();
   await rfbServer.close();

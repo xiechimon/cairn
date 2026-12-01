@@ -50,3 +50,10 @@ jobs:
           sleep 1
           pnpm exec tsx apps/desktop/native/capture/measure/novnc-measure.mts | tee "$RUNNER_TEMP/novnc-measure.json"
           { echo '### noVNC against cairn-capture'; echo '```json'; cat "$RUNNER_TEMP/novnc-measure.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: novnc-measure
+          path: ${{ runner.temp }}/novnc-measure.png
+          if-no-files-found: warn
