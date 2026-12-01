@@ -9,7 +9,9 @@ const subset = publicSubset.parse(
 describe('public calibration subset', () => {
   test('eight pinned non-security SWE-bench Verified instances across the pinned repositories', () => {
     expect(subset.sweBench.instances).toHaveLength(8);
-    expect(new Set(subset.sweBench.instances.map((instance) => instance.repo)).size).toBeGreaterThanOrEqual(6);
+    expect(
+      new Set(subset.sweBench.instances.map((instance) => instance.repo)).size,
+    ).toBeGreaterThanOrEqual(6);
     expect(subset.sweBench.datasetRevision).toMatch(/^[0-9a-f]{40}$/);
     for (const instance of subset.sweBench.instances) {
       expect(instance.imageDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
