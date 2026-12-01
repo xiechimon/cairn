@@ -11,10 +11,10 @@ The general method — three structural directions, `1/2/3` key switching, grays
 
 - Current screen: launch the live stack (`verify-cairn`) and capture each state with `node .claude/skills/verify-cairn/scripts/vp.mjs capture <route>`; seed states the stack cannot reach. Open the surface's shots in `docs/design/references/<surface>/`.
 - Template: build the single HTML file from [`template.html`](template.html), a worked example for the Providers settings page. Copy real strings from `apps/web/src/i18n/`; grayscale only.
-- Location: save prototypes under `.claude/prototypes/` (gitignored), never committed.
+- Location: build the prototype as one self-contained `.html` in the task's scratch space, never committed.
 - Frame check: `node .claude/skills/options-prototype-cairn/scripts/shoot.mjs <file> <outdir>` runs the repo's Playwright and exits 1 on page errors.
 - Notes go in the owner's conversation language, each a _why_ with an arrow on its element.
-- Handover: open the HTML in the owner's browser (`open <file>` on macOS) and send the file plus one tiled overview with a one-line recommendation; the pick happens on the prototype, not on prose.
+- Handover: in a Cairn task, deliver the prototype as a Cairn artifact: `attach_file` the single `.html`, `data-od-id` on every meaningful element, proposals labelled Q1-A/Q1-B with the recommendation marked ★ and a one-line reason (the task prompt rules). Cairn serves, versions and shows it in the task panel where the owner comments; the report names the artifact, not a file path. A screenshot is optional evidence, never the deliverable. Outside Cairn (no `attach_file`), hand over the single `.html` path in the reply.
 
 ## Reference methods
 
@@ -26,7 +26,7 @@ Jakub Krehel's two prototype skills are vendored verbatim under `upstream/` at `
 | `upstream/variant/README.md` with `picker.md` | Two or three positions on one axis (label composition, density, action placement) behind a `?__variant=` picker, one promoted on the pick |
 | `references/prototype/README.md` with `PICKER.md` | The picker markup and keys, and divergence rounds that keep the direction and vary around it |
 
-A harness page is a decision aid: it lives under `.claude/prototypes/` (gitignored) and is deleted once the direction is picked and written into the brief's `Draft:` field. The state pages a screen keeps permanently are Cairn's own — the design surface and its fixtures, not these.
+A harness page is a decision aid: it is delivered the same way as a prototype and is deleted once the direction is picked and written into the brief's `Draft:` field. The state pages a screen keeps permanently are Cairn's own — the design surface and its fixtures, not these.
 
 ## Called by design-cairn
 
