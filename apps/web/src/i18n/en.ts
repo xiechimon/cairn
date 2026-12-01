@@ -873,6 +873,7 @@ export const EN: Record<string, string> = {
   '来源未通过校验。': 'The source failed validation.',
   '拉取来源失败——稍后重试。': 'Fetching the source failed — try again later.',
   '导入失败，请重试。': 'Import failed. Try again.',
+  全选: 'Select all',
   搜索技能: 'Search skills',
   '来自 {name}': 'From {name}',
   '这个技能在 {name} 的技能文件夹里，要修改请到那台电脑上改。':
@@ -3667,4 +3668,23 @@ export const EN: Record<string, string> = {
   '至少 {count} 个字符': 'At least {count#1 character|# characters}',
   更改密码: 'Change password',
   设置密码: 'Set password',
+  '这台主机仅接受其他设备使用配对码登录，请返回使用配对码。':
+    'This host accepts only pairing-code sign-in from other devices. Return and use the pairing code.',
+  仅限主机设备查看: 'Visible on host device only',
+  '从 GitHub 选择': 'Pick from GitHub',
+  路径或链接: 'Path or link',
+  '正在检查 GitHub 连接…': 'Checking GitHub connection…',
+  '当前实例未配置 GitHub 授权，可切到「路径或链接」粘贴公开仓库地址。':
+    'GitHub OAuth is not configured on this server; switch to Path or link to paste a public URL.',
+  '正在扫描仓库里的技能…': 'Scanning repository for skills…',
+  '这个仓库里没有找到 SKILL.md。': 'No SKILL.md found in this repository.',
+  '仅显示前 50 个技能，其余可切到「路径或链接」指定子目录导入。':
+    'Showing the first 50 skills; import others by subdirectory URL under Path or link.',
+  凭据: 'Credentials',
+  '新的 Token': 'New token',
+  已更新凭据: 'Credentials updated',
+  '更新凭据失败，请重试。': 'Could not update credentials. Try again.',
+  '补充需求，发送后直接开始': 'Add details and send to start',
+  '再按一次 Esc 停止并发送当前草稿': 'Press Esc again to stop and send your draft',
+  '再按一次 Esc 停止当前回复': 'Press Esc again to stop the reply',
 };

@@ -132,6 +132,7 @@ import {
   readGithubConnectionStatus,
   refreshingGithubFetch,
   teamGithubToken,
+  userTokenOrNull,
 } from './services/github-connection.js';
 import {
   cancelGithubConnectionDevice,
@@ -211,7 +212,12 @@ import {
   listSecretsWithEnvValues,
   updateSecret,
 } from './services/secrets.js';
-import { importSkill, refreshSkill, type SkillImportOpts } from './services/skill-import.js';
+import {
+  importSkill,
+  listGithubSkillCandidates,
+  refreshSkill,
+  type SkillImportOpts,
+} from './services/skill-import.js';
 import {
   createLocalSkill,
   deleteLocalSkill,
@@ -251,6 +257,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     teamId,
     actor: { type: 'member', id: ctx.user.id },
     fetch: ctx.skillImportFetch ?? globalThis.fetch,
+    githubToken: () => userTokenOrNull({ db: ctx.db, box: ctx.secretBox }, teamId),
     ...(ctx.skillImportTimeoutMs !== undefined ? { timeoutMs: ctx.skillImportTimeoutMs } : {}),
   });
 
@@ -508,6 +515,14 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
         }),
       ),
     );
+  });
+
+  app.get('/api/teams/:id/skills/github-candidates', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    requireOwnerSession(c, 'discover skills in a GitHub repository');
+    const repo = c.req.query('repo') ?? '';
+    return c.json(await listGithubSkillCandidates(importOpts(teamId), repo));
   });
 
   app.post('/api/skills', async (c) => {

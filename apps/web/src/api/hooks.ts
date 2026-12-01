@@ -102,6 +102,7 @@ import type {
   SecretRequestAnswered,
   ServerVersionResponse,
   SetSecretBody,
+  SkillGithubCandidatesResponse,
   SkillRecord,
   StartMcpConnectorOAuthBody,
   StepJournalRow,
@@ -1184,6 +1185,21 @@ export const useSkills = (teamId: string | undefined, enabled: boolean) =>
     queryKey: ['skills', teamId],
     queryFn: () => api.get<SkillRecord[]>(`/api/skills?teamId=${teamId}`),
     enabled: enabled && teamId !== undefined,
+  });
+
+export const useSkillGithubCandidates = (
+  teamId: string | undefined,
+  repo: string,
+  enabled: boolean,
+) =>
+  useQuery({
+    queryKey: ['skillGithubCandidates', teamId, repo],
+    queryFn: () =>
+      api.get<SkillGithubCandidatesResponse>(
+        `/api/teams/${teamId}/skills/github-candidates?repo=${encodeURIComponent(repo)}`,
+      ),
+    enabled: enabled && teamId !== undefined && repo.trim() !== '',
+    retry: false,
   });
 
 export const useSkillFile = (
