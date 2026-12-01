@@ -174,13 +174,13 @@ describe('stored computer call audience', () => {
     'foreign computer',
     'wrong machine',
     'deleted computer',
-    'host-null orb',
-    'host tool with orb',
+    'host-null desktop',
+    'host tool with desktop',
   ])('fails closed for %s', (failure) => {
     const row = call(
-      failure === 'host-null orb'
+      failure === 'host-null desktop'
         ? { computerId: null }
-        : failure === 'host tool with orb'
+        : failure === 'host tool with desktop'
           ? { tool: 'user_computer_shell' }
           : {},
     );

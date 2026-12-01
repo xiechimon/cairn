@@ -190,7 +190,7 @@ export interface MachineLoopOpts {
   capEnv?: NodeJS.ProcessEnv;
   hostComputer?: ComputerProvider;
   hostScreen?: HostScreen;
-  orbComputer?: ScopedComputerProviders;
+  computerProvider?: ScopedComputerProviders;
   heartbeatIntervalMs?: number;
   idleSleepPrevention?: boolean;
   keepAwakeFile?: string;
@@ -589,7 +589,8 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   if (opts.hostScreen === undefined && hostScreen !== undefined) {
     void trackInstall(agentDesktop.resolve()).catch(() => undefined);
   }
-  const captureHelper = opts.orbComputer === undefined ? realScreenHelper(platform, capEnv) : null;
+  const captureHelper =
+    opts.computerProvider === undefined ? realScreenHelper(platform, capEnv) : null;
   const realScreen =
     captureHelper === null
       ? undefined
@@ -600,9 +601,9 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
             : {}),
           ...(hostComputer ? { shell: hostComputer } : {}),
         });
-  const orbComputer = opts.orbComputer ?? realScreen;
+  const computerProvider = opts.computerProvider ?? realScreen;
   const browserSupported =
-    opts.orbComputer === undefined && agentBrowserSupported(platform, process.arch);
+    opts.computerProvider === undefined && agentBrowserSupported(platform, process.arch);
   const agentBrowserRuntime = browserSupported
     ? (opts.agentBrowserManaged ??
       createAgentBrowserManaged({
@@ -834,7 +835,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
       ...(runnerReleaseVersion !== null ? { runnerReleaseVersion } : {}),
       runnerAutoUpdate: selfUpdater.report(),
-      ...(orbComputer ? { computer: true as const } : {}),
+      ...(computerProvider ? { computer: true as const } : {}),
       ...(agentBrowserInstall() !== null ? { agentBrowser: true as const } : {}),
       ...(realScreen ? { screenHandoff: true as const } : {}),
       ...(realScreen && hostComputer ? { computerKind: 'host' as const } : {}),
@@ -1720,7 +1721,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     workspaceFiles,
     ...(hostScreen ? { screen: hostScreen } : {}),
     userIdle: { probe: createUserIdleProbe() },
-    ...(orbComputer ? { orb: orbComputer } : {}),
+    ...(computerProvider ? { computer: computerProvider } : {}),
     phones,
     cairnOrigins,
     ...(browserSupported ? { agentBrowser: agentBrowserInstall } : {}),

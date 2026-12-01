@@ -29,8 +29,6 @@ function fakeClient() {
   };
 }
 
-const timeouts: number[] = [];
-
 function fakeProvider(log: string[], label: string, hold?: Promise<void>): ComputerProvider {
   return {
     async execute(request) {
@@ -40,28 +38,22 @@ function fakeProvider(log: string[], label: string, hold?: Promise<void>): Compu
         yield { kind: 'exit' as const, code: 0 };
       })();
     },
-    async listFiles(path) {
-      log.push(`${label}:list:${path}`);
-      return [{ path: 'a', kind: 'file' as const, size: 1 }];
+    async listFiles() {
+      return [];
     },
-    async readFile(path, options) {
-      log.push(`${label}:read:${path}`);
-      if (options?.timeoutMs !== undefined) timeouts.push(options.timeoutMs);
-      await hold;
-      return 'content';
+    async readFile() {
+      return '';
     },
-    async writeFile(path) {
-      log.push(`${label}:write:${path}`);
-    },
+    async writeFile() {},
     async killAll() {},
   };
 }
 
-function fakeOrb(log: string[], hold?: Promise<void>): ScopedComputerProviders {
+function fakeComputer(log: string[], hold?: Promise<void>): ScopedComputerProviders {
   return {
-    forScope: (scopeKey) => fakeProvider(log, `orb[${scopeKey}]`, hold),
+    forScope: (scopeKey) => fakeProvider(log, `computer[${scopeKey}]`, hold),
     async killAll() {
-      log.push('orb:killAll');
+      log.push('computer:killAll');
     },
   };
 }
@@ -92,14 +84,14 @@ function errorOf(frames: ComputerFrame[]) {
   return frames.find((frame) => frame.kind === 'error');
 }
 
-describe('orb routing', () => {
+describe('desktop routing', () => {
   test.each([
-    ['shell', { command: 'ls' }],
-    ['list_files', {}],
-    ['read_file', { path: 'a' }],
-    ['write_file', { path: 'a', content: 'b' }],
+    ['computer_observe', {}],
+    ['computer_act', { actions: [{ kind: 'key', key: 'Return' }] }],
+    ['desktop_snapshot', {}],
+    ['desktop_act', { actions: [{ kind: 'click', ref: '@e1' }] }],
   ] as const)(
-    '%s with a scope on a daemon without an Orb provider says there is no computer provider',
+    '%s with a scope on a daemon without a computer provider says there is no computer provider',
     async (tool, params) => {
       const fake = fakeClient();
       const dispatcher = createComputerDispatcher({ client: fake.client, ...FAST });
@@ -112,9 +104,34 @@ describe('orb routing', () => {
   );
 
   test.each([
-    ['shell', { command: 'ls' }, 'desktop'],
-    ['read_file', { path: 'a' }, 'desktop'],
+    ['shell', { command: 'ls' }],
+    ['list_files', {}],
+    ['read_file', { path: 'a' }],
+    ['write_file', { path: 'a', content: 'b' }],
+  ] as const)(
+    'legacy VM tool %s is refused even when a scoped computer provider is configured',
+    async (tool, params) => {
+      const log: string[] = [];
+      const fake = fakeClient();
+      const dispatcher = createComputerDispatcher({
+        client: fake.client,
+        computer: fakeComputer(log),
+        ...FAST,
+      });
+      await dispatcher.dispatch(call(tool, params, { scopeKey: 'chief:c1' }));
+      expect(errorOf(fake.frames)).toMatchObject({
+        message: NO_COMPUTER_PROVIDER_MESSAGE,
+        delivery: 'not_delivered',
+      });
+      expect(log).toEqual([]);
+    },
+  );
+
+  test.each([
+    ['computer_observe', {}, 'desktop'],
+    ['computer_act', { actions: [{ kind: 'key', key: 'Return' }] }, 'desktop'],
     ['desktop_snapshot', {}, 'desktop'],
+    ['desktop_act', { actions: [{ kind: 'click', ref: '@e1' }] }, 'desktop'],
     ['browser_navigate', { url: 'https://example.com' }, 'browser'],
     ['browser_snapshot', {}, 'browser'],
   ] as const)(
@@ -124,7 +141,7 @@ describe('orb routing', () => {
       const fake = fakeClient();
       const dispatcher = createComputerDispatcher({
         client: fake.client,
-        orb: fakeOrb(log),
+        computer: fakeComputer(log),
         ...FAST,
       });
       await dispatcher.dispatch(
@@ -146,16 +163,16 @@ describe('orb routing', () => {
     },
   );
 
-  test('an Orb tool without a scope is refused and never reaches a provider', async () => {
+  test('a desktop tool without a scope is refused and never reaches a provider', async () => {
     const log: string[] = [];
     const fake = fakeClient();
     const dispatcher = createComputerDispatcher({
       client: fake.client,
-      orb: fakeOrb(log),
+      computer: fakeComputer(log),
       host: fakeProvider(log, 'host'),
       ...FAST,
     });
-    await dispatcher.dispatch(call('shell', { command: 'ls' }));
+    await dispatcher.dispatch(call('computer_observe', {}));
     expect(errorOf(fake.frames)).toMatchObject({
       message: NO_COMPUTER_SCOPE_MESSAGE,
       delivery: 'not_delivered',
@@ -163,21 +180,28 @@ describe('orb routing', () => {
     expect(log).toEqual([]);
   });
 
-  test('scoped tools go to their scope and user_computer_shell stays on the host', async () => {
+  test('scoped desktop tools go to their scope and user_computer_shell stays on the host', async () => {
     const log: string[] = [];
     const fake = fakeClient();
     const dispatcher = createComputerDispatcher({
       client: fake.client,
-      orb: fakeOrb(log),
+      computer: fakeComputer(log),
       host: fakeProvider(log, 'host'),
       ...FAST,
     });
-    await dispatcher.dispatch(call('shell', { command: 'ls' }, { scopeKey: 'chief:c1' }));
-    await dispatcher.dispatch(call('read_file', { path: 'a' }, { scopeKey: 'chief:c2' }));
+    await dispatcher.dispatch(
+      call('computer_act', { actions: [{ kind: 'key', key: 'Return' }] }, { scopeKey: 'chief:c1' }),
+    );
+    await dispatcher.dispatch(call('computer_observe', {}, { scopeKey: 'chief:c2' }));
     await dispatcher.dispatch(
       call('user_computer_shell', { command: 'pwd' }, { scopeKey: 'chief:c1' }),
     );
-    expect(log).toEqual(['orb[chief:c1]:execute:ls', 'orb[chief:c2]:read:a', 'host:execute:pwd']);
+    expect(log).toEqual([
+      'computer[chief:c1]:execute:Return',
+      expect.stringContaining('computer[chief:c1]:execute:'),
+      expect.stringContaining('computer[chief:c2]:execute:'),
+      'host:execute:pwd',
+    ]);
   });
 
   test('desktop screen tools go to the scope provider', async () => {
@@ -185,28 +209,14 @@ describe('orb routing', () => {
     const fake = fakeClient();
     const dispatcher = createComputerDispatcher({
       client: fake.client,
-      orb: fakeOrb(log),
+      computer: fakeComputer(log),
       ...FAST,
     });
     await dispatcher.dispatch(
       call('computer_act', { actions: [{ kind: 'key', key: 'Return' }] }, { scopeKey: 'chief:c1' }),
     );
     expect(errorOf(fake.frames)?.message).not.toBe(NO_COMPUTER_PROVIDER_MESSAGE);
-    expect(log[0]).toBe('orb[chief:c1]:execute:Return');
-  });
-});
-
-describe('file call deadline', () => {
-  test('file tools are bounded by the time left before the call deadline', async () => {
-    timeouts.length = 0;
-    const fake = fakeClient();
-    const dispatcher = createComputerDispatcher({ client: fake.client, orb: fakeOrb([]), ...FAST });
-    await dispatcher.dispatch(
-      call('read_file', { path: 'a' }, { scopeKey: 'chief:c1', deadlineAt: Date.now() + 20_000 }),
-    );
-    expect(timeouts).toHaveLength(1);
-    expect(timeouts[0]).toBeGreaterThan(13_000);
-    expect(timeouts[0]).toBeLessThanOrEqual(15_000);
+    expect(log[0]).toBe('computer[chief:c1]:execute:Return');
   });
 });
 
@@ -216,24 +226,21 @@ describe('call id replay', () => {
     const fake = fakeClient();
     const dispatcher = createComputerDispatcher({
       client: fake.client,
-      orb: fakeOrb(log),
+      computer: fakeComputer(log),
       ...FAST,
     });
-    const read = call('read_file', { path: 'a' }, { scopeKey: 'chief:c1' });
-    await dispatcher.dispatch(read);
-    await dispatcher.dispatch(read);
-    const write = call('write_file', { path: 'a', content: 'b' }, { scopeKey: 'chief:c1' });
-    await dispatcher.dispatch(write);
-    await dispatcher.dispatch(write);
-    const shell = call('shell', { command: 'ls' }, { scopeKey: 'chief:c1' });
-    await dispatcher.dispatch(shell);
-    await dispatcher.dispatch(shell);
-    expect(log).toEqual([
-      'orb[chief:c1]:read:a',
-      'orb[chief:c1]:read:a',
-      'orb[chief:c1]:write:a',
-      'orb[chief:c1]:execute:ls',
-    ]);
+    const observe = call('computer_observe', {}, { scopeKey: 'chief:c1' });
+    await dispatcher.dispatch(observe);
+    await dispatcher.dispatch(observe);
+    const act = call(
+      'computer_act',
+      { actions: [{ kind: 'key', key: 'Return' }] },
+      { scopeKey: 'chief:c1' },
+    );
+    await dispatcher.dispatch(act);
+    await dispatcher.dispatch(act);
+    expect(log).toHaveLength(4);
+    expect(log[2]).toBe('computer[chief:c1]:execute:Return');
   });
 
   test('a duplicate of a call that is still running is ignored whatever the tool', async () => {
@@ -245,27 +252,29 @@ describe('call id replay', () => {
     const fake = fakeClient();
     const dispatcher = createComputerDispatcher({
       client: fake.client,
-      orb: fakeOrb(log, hold),
+      computer: fakeComputer(log, hold),
       ...FAST,
     });
-    const read = call('read_file', { path: 'a' }, { scopeKey: 'chief:c1' });
-    const first = dispatcher.dispatch(read);
-    await dispatcher.dispatch(read);
+    const observe = call('computer_observe', {}, { scopeKey: 'chief:c1' });
+    const first = dispatcher.dispatch(observe);
+    await dispatcher.dispatch(observe);
     release();
     await first;
-    expect(log).toEqual(['orb[chief:c1]:read:a']);
-    expect(fake.frames.filter((frame) => frame.kind === 'done')).toHaveLength(1);
+    expect(log).toHaveLength(1);
+    expect(
+      fake.frames.filter((frame) => frame.kind === 'done' || frame.kind === 'error'),
+    ).toHaveLength(1);
   });
 
-  test('closing the dispatcher kills commands on the Orb provider too', async () => {
+  test('closing the dispatcher kills commands on the scoped computer provider too', async () => {
     const log: string[] = [];
     const fake = fakeClient();
     const dispatcher = createComputerDispatcher({
       client: fake.client,
-      orb: fakeOrb(log),
+      computer: fakeComputer(log),
       ...FAST,
     });
     await dispatcher.close();
-    expect(log).toContain('orb:killAll');
+    expect(log).toContain('computer:killAll');
   });
 });

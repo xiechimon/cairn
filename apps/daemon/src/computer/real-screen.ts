@@ -34,7 +34,7 @@ export interface RealScreenOptions {
 
 export function computerMachineName(scopeKey: string): string {
   if (scopeKey === '') throw new Error('Computer scope key is empty');
-  return `cairn-orb-computer-${createHash('sha256').update(scopeKey).digest('hex').slice(0, 40)}`;
+  return `cairn-computer-${createHash('sha256').update(scopeKey).digest('hex').slice(0, 40)}`;
 }
 
 export function realScreenHelper(

@@ -376,7 +376,7 @@ export interface BootOpts {
   preEnrolled?: { serverUrl: string };
   seedJournal?: (paths: StatePaths) => void;
   capEnv?: NodeJS.ProcessEnv;
-  orbComputer?: ScopedComputerProviders;
+  computerProvider?: ScopedComputerProviders;
   platform?: string;
   strandedUploadReplayMs?: number;
   strandedUploadMinAgeMs?: number;
@@ -492,7 +492,7 @@ export function startMachine(opts: BootOpts) {
         ? { computerSkillsIntervalMs: opts.computerSkillsIntervalMs }
         : {}),
       ...(opts.capEnv !== undefined ? { capEnv: opts.capEnv } : {}),
-      ...(opts.orbComputer !== undefined ? { orbComputer: opts.orbComputer } : {}),
+      ...(opts.computerProvider !== undefined ? { computerProvider: opts.computerProvider } : {}),
       agentDesktopManaged: opts.agentDesktopManaged ?? neverInstalledAgentDesktop,
       ...(opts.claudeManaged !== undefined ? { claudeManaged: opts.claudeManaged } : {}),
       ...offlineDaemonRuntimeOpts(),

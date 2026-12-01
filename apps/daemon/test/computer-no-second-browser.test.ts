@@ -51,7 +51,7 @@ describe('browser calls never start a second browser', () => {
     async (tool, params) => {
       const started: string[] = [];
       const frames: ComputerFrame[] = [];
-      const orb: ScopedComputerProviders = {
+      const computer: ScopedComputerProviders = {
         forScope: () => recordingProvider(started),
         async killAll() {},
       };
@@ -62,7 +62,7 @@ describe('browser calls never start a second browser', () => {
             return { ok: true as const, cancelled: false };
           },
         },
-        orb,
+        computer,
         ...FAST,
       });
       await dispatcher.dispatch(browserCall(tool, params));

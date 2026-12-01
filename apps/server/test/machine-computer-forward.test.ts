@@ -180,23 +180,14 @@ function done(seq: number, text: string, exitCode: number | null = 0): ComputerF
   return { kind: 'done', seq, text, exitCode };
 }
 
-test('every dispatched Orb tool has a server grant regression case', () => {
+test('every dispatched desktop tool has a server grant regression case', () => {
   const dispatcher = readFileSync(
     new URL('../../daemon/src/computer/dispatch.ts', import.meta.url),
     'utf8',
   );
-  const inventory = dispatcher.match(/const ORB_TOOLS[^[]*\[([\s\S]*?)\]/)![1]!;
+  const inventory = dispatcher.match(/const DESKTOP_TOOLS[^[]*\[([\s\S]*?)\]/)![1]!;
   const tools = [...inventory.matchAll(/'([^']+)'/g)].map((match) => match[1]);
-  expect(tools).toEqual([
-    'shell',
-    'list_files',
-    'read_file',
-    'write_file',
-    'computer_observe',
-    'computer_act',
-    'desktop_snapshot',
-    'desktop_act',
-  ]);
+  expect(tools).toEqual(['computer_observe', 'computer_act', 'desktop_snapshot', 'desktop_act']);
 });
 
 describe('Coordinator desktop tools', () => {
@@ -461,7 +452,7 @@ describe('forwardComputerCall target and presence', () => {
     expect(calls).toEqual([]);
   });
 
-  test('the Coordinator computer is created on first use, bound to the connected machine, with the Orb name', async () => {
+  test('the Coordinator computer is created on first use, bound to the connected machine, with the scoped computer name', async () => {
     const { s, deps, chiefId } = boot();
     addMachine(s, 'omarchy', { computer: true });
     const calls = connect(s, 'omarchy');
@@ -474,7 +465,7 @@ describe('forwardComputerCall target and presence', () => {
     expect(calls[0]?.callId).toBe(computerCallId('step-a', 'tc-1'));
   });
 
-  test('the Orb machine name matches the daemon', () => {
+  test('the scoped computer machine name matches the daemon', () => {
     expect(computerMachineName('chief:abc')).toBe(daemonComputerMachineName('chief:abc'));
   });
 });

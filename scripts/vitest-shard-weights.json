@@ -399,7 +399,7 @@
   "@xiechimon/cairn-cli:test/computer-host-screen.test.ts": 9049,
   "@xiechimon/cairn-cli:test/computer-host.test.ts": 6792,
   "@xiechimon/cairn-cli:test/computer-input-fence.test.ts": 183,
-  "@xiechimon/cairn-cli:test/computer-orb-dispatch.test.ts": 403,
+  "@xiechimon/cairn-cli:test/computer-desktop-dispatch.test.ts": 403,
   "@xiechimon/cairn-cli:test/computer-phone.test.ts": 356,
   "@xiechimon/cairn-cli:test/computer-presence-loop.test.ts": 665,
   "@xiechimon/cairn-cli:test/computer-presence-reporter.test.ts": 77,

@@ -33,8 +33,6 @@ import { FramePoster } from './frame-poster.js';
 import type { HostScreen, ScreenCall, ScreenOutcome } from './host-screen.js';
 import type { Phones } from './phones.js';
 import {
-  type ComputerFileEntry,
-  type ComputerFileOptions,
   type ComputerProcessEvent,
   type ComputerProvider,
   ComputerRefusal,
@@ -75,7 +73,6 @@ const shellParams = z.object({
   cwd: z.string().max(4096).optional(),
 });
 
-const pathParams = z.object({ path: z.string().max(4096) });
 const attachFileParams = z.object({
   path: z.string().min(1).max(4096),
   caption: z.string().max(500).optional(),
@@ -85,14 +82,8 @@ const stageAttachmentParams = z.object({
   attachmentId: z.string().min(1).max(256),
   fileName: z.string().min(1).max(512),
 });
-const listParams = z.object({ path: z.string().max(4096).optional() });
-const writeParams = z.object({ path: z.string().max(4096), content: z.string() });
 
-const ORB_TOOLS: ReadonlySet<ComputerTool> = new Set([
-  'shell',
-  'list_files',
-  'read_file',
-  'write_file',
+const DESKTOP_TOOLS: ReadonlySet<ComputerTool> = new Set([
   'computer_observe',
   'computer_act',
   'desktop_snapshot',
@@ -127,7 +118,7 @@ export interface ComputerDispatcherOptions {
   stagingRoot?: string;
   workspaceFiles?: Pick<WorkspaceFileService, 'bind'>;
   screen?: HostScreen;
-  orb?: ScopedComputerProviders;
+  computer?: ScopedComputerProviders;
   logger?: Pick<DaemonLogger, 'machine'>;
   now?: () => number;
   flushMs?: number;
@@ -150,25 +141,10 @@ export interface ComputerDispatcher {
   close(): Promise<void>;
 }
 
-function orbGrantNeeded(call: ComputerCall): 'browser' | 'desktop' | null {
+function computerGrantNeeded(call: ComputerCall): 'browser' | 'desktop' | null {
   if (BROWSER_TOOLS.has(call.tool)) return 'browser';
-  if (ORB_TOOLS.has(call.tool)) return 'desktop';
+  if (DESKTOP_TOOLS.has(call.tool)) return 'desktop';
   return null;
-}
-
-function listingText(entries: ComputerFileEntry[]): string {
-  const lines: string[] = [];
-  let length = 0;
-  for (const entry of entries) {
-    const line = `${entry.kind}\t${entry.size}\t${entry.path}${entry.executable ? '\t*' : ''}\n`;
-    if (length + line.length > COMPUTER_FRAME_TEXT_MAX_CHARS - 64) {
-      lines.push(`[${entries.length - lines.length} more entries not shown]\n`);
-      break;
-    }
-    lines.push(line);
-    length += line.length;
-  }
-  return lines.join('');
 }
 
 export function createComputerDispatcher(options: ComputerDispatcherOptions): ComputerDispatcher {
@@ -262,10 +238,10 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
           }
         : NO_COMPUTER_PROVIDER_MESSAGE;
     }
-    if (!ORB_TOOLS.has(call.tool) || !options.orb) return NO_COMPUTER_PROVIDER_MESSAGE;
+    if (!DESKTOP_TOOLS.has(call.tool) || !options.computer) return NO_COMPUTER_PROVIDER_MESSAGE;
     if (!call.scopeKey) return NO_COMPUTER_SCOPE_MESSAGE;
     return {
-      provider: options.orb.forScope(call.scopeKey),
+      provider: options.computer.forScope(call.scopeKey),
     };
   }
 
@@ -433,68 +409,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       }
     }
     await runShell(call, route.provider, params.data, controller, managedDir);
-  }
-
-  async function fileText(
-    call: ComputerCall,
-    provider: ComputerProvider,
-    file: ComputerFileOptions,
-  ): Promise<string> {
-    if (call.tool === 'list_files') {
-      const params = listParams.parse(call.params);
-      return listingText(await provider.listFiles(params.path ?? '', file));
-    }
-    if (call.tool === 'read_file') {
-      const content = await provider.readFile(pathParams.parse(call.params).path, file);
-      if (content.length <= COMPUTER_FRAME_TEXT_MAX_CHARS) return content;
-      return (
-        content.slice(0, COMPUTER_FRAME_TEXT_MAX_CHARS - FILE_TRUNCATED_MARKER.length) +
-        FILE_TRUNCATED_MARKER
-      );
-    }
-    const params = writeParams.parse(call.params);
-    await provider.writeFile(params.path, params.content, file);
-    return `wrote ${Buffer.byteLength(params.content)} bytes`;
-  }
-
-  async function handleFile(
-    call: ComputerCall,
-    route: Route,
-    controller: AbortController,
-  ): Promise<void> {
-    const parsed = {
-      list_files: listParams,
-      read_file: pathParams,
-      write_file: writeParams,
-    }[call.tool as 'list_files' | 'read_file' | 'write_file'].safeParse(call.params);
-    if (!parsed.success) {
-      await refuse(call, `The ${call.tool} call has invalid arguments, so nothing ran`);
-      return;
-    }
-    if (call.deadlineAt - now() <= FINAL_FRAME_MARGIN_MS) {
-      await refuse(call, 'Too little time was left before the call deadline, so nothing ran');
-      return;
-    }
-    const poster = posterFor(call, controller);
-    let text: string;
-    try {
-      text = await fileText(call, route.provider, {
-        timeoutMs: call.deadlineAt - now() - FINAL_FRAME_MARGIN_MS,
-        signal: controller.signal,
-      });
-    } catch (error) {
-      await poster.finish(
-        error instanceof ComputerRefusal
-          ? { kind: 'error', message: error.message, delivery: 'not_delivered' }
-          : {
-              kind: 'error',
-              message: 'The file operation failed',
-              delivery: 'unknown',
-            },
-      );
-      return;
-    }
-    await poster.finish({ kind: 'done', text });
   }
 
   function boundBrowserText(text: string): string {
@@ -753,7 +667,7 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       await handleAttachFile(call, controller);
       return;
     }
-    const grant = orbGrantNeeded(call);
+    const grant = computerGrantNeeded(call);
     if (grant !== null && call.computerGrant !== grant) {
       await refuse(call, NO_COMPUTER_GRANT_MESSAGE);
       return;
@@ -833,10 +747,10 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       );
       return;
     }
-    if (call.tool === 'shell' || call.tool === 'user_computer_shell') {
+    if (call.tool === 'user_computer_shell') {
       await handleShell(call, route, controller);
     } else {
-      await handleFile(call, route, controller);
+      await refuse(call, NO_COMPUTER_PROVIDER_MESSAGE);
     }
   }
 
@@ -872,7 +786,7 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
         await Promise.all([
           options.host?.killAll(),
           options.screen?.killAll(),
-          options.orb?.killAll(),
+          options.computer?.killAll(),
           options.phones?.killAll(),
         ]);
         await Promise.race([

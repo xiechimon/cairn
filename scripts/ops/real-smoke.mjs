@@ -4,12 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { smokeCommand } from '../../apps/daemon/src/backend/smoke-command.mjs';
 
-export function runSmoke({
-  env = process.env,
-  run = smokeCommand,
-  orb = env.CAIRN_EXECUTOR === 'orb',
-  now = () => new Date(),
-} = {}) {
+export function runSmoke({ env = process.env, run = smokeCommand, now = () => new Date() } = {}) {
   if (env.CI && !['false', '0'].includes(env.CI)) throw new Error('Real smoke must not run in CI');
   const stateDir = env.CAIRN_HOME ?? join(homedir(), '.cairn');
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
@@ -23,8 +18,6 @@ export function runSmoke({
   };
   save();
   const sandbox = mkdtempSync(join(tmpdir(), 'cairn-real-smoke-'));
-  const name = `cairn-orb-smoke-${randomUUID().slice(0, 8)}`;
-  let created = false;
   let failure;
   try {
     chmodSync(sandbox, 0o755);
@@ -54,39 +47,7 @@ export function runSmoke({
       '--mcp-config',
       '{"mcpServers":{}}',
     ];
-    let output;
-    if (orb) {
-      run(['machinectl', 'clone', 'cairn-orb-base', name], { env });
-      created = true;
-      run(['machinectl', 'start', name], { env });
-      run(['machinectl', 'bind', name, sandbox, '/smoke', '--read-only', '--mkdir'], { env });
-      output = run(
-        [
-          'systemd-run',
-          '-M',
-          name,
-          '--uid=agent',
-          '--wait',
-          '--pipe',
-          '--collect',
-          '--quiet',
-          ...[
-            'CLAUDE_CODE_OAUTH_TOKEN',
-            'ANTHROPIC_API_KEY',
-            'ANTHROPIC_AUTH_TOKEN',
-            'ANTHROPIC_BASE_URL',
-          ]
-            .filter((key) => env[key])
-            .map((key) => `--setenv=${key}`),
-          '--working-directory=/smoke',
-          '--setenv=CAIRN_ORB=1',
-          ...argv,
-        ],
-        { env },
-      );
-    } else {
-      output = run(argv, { cwd: sandbox, env });
-    }
+    const output = run(argv, { cwd: sandbox, env });
     const response = JSON.parse(output);
     if (
       response.type !== 'result' ||
@@ -101,18 +62,6 @@ export function runSmoke({
     record.ok = true;
   } catch (error) {
     failure = error;
-  }
-  try {
-    if (created) {
-      try {
-        run(['systemctl', 'stop', `systemd-nspawn@${name}.service`], { env });
-      } finally {
-        run(['machinectl', 'remove', name], { env });
-      }
-    }
-  } catch (error) {
-    record.ok = false;
-    failure ??= error;
   }
   try {
     rmSync(sandbox, { recursive: true, force: true });

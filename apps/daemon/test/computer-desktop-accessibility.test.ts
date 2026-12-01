@@ -98,7 +98,7 @@ function setup(script: Script = () => undefined) {
   const fake = fakeClient();
   const dispatcher = createComputerDispatcher({
     client: fake.client,
-    orb: { forScope: () => provider, async killAll() {} },
+    computer: { forScope: () => provider, async killAll() {} },
     ...FAST,
   });
   let counter = 0;

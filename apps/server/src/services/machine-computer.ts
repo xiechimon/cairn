@@ -513,7 +513,7 @@ function latestComputerAttempt(
 }
 
 export function computerMachineName(scopeKey: string): string {
-  return `cairn-orb-computer-${createHash('sha256').update(scopeKey).digest('hex').slice(0, 40)}`;
+  return `cairn-computer-${createHash('sha256').update(scopeKey).digest('hex').slice(0, 40)}`;
 }
 
 const isFinalState = isFinalComputerCallState;

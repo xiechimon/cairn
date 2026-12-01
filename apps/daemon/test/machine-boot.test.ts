@@ -612,7 +612,7 @@ describe('D75 own computer', () => {
 describe('D75 computer capability', () => {
   const report = async (
     options: {
-      orbComputer?: ScopedComputerProviders;
+      computerProvider?: ScopedComputerProviders;
       capEnv?: NodeJS.ProcessEnv;
       platform?: string;
     } = {},
@@ -620,7 +620,7 @@ describe('D75 computer capability', () => {
     const { handle, api } = await boot({
       capabilitiesProbe: () => ({ mcpServers: [], skills: [] }),
       capEnv: options.capEnv ?? {},
-      ...(options.orbComputer ? { orbComputer: options.orbComputer } : {}),
+      ...(options.computerProvider ? { computerProvider: options.computerProvider } : {}),
       ...(options.platform ? { platform: options.platform } : {}),
     });
     await waitFor(() => api.presenceBodies.length > 0 || api.enrollBodies.length > 0);
@@ -635,13 +635,13 @@ describe('D75 computer capability', () => {
   };
 
   test('an injected computer provider reports computer', async () => {
-    const orbComputer: ScopedComputerProviders = {
+    const computerProvider: ScopedComputerProviders = {
       forScope: () => {
         throw new Error('unused');
       },
       killAll: async () => {},
     };
-    expect((await report({ orbComputer }))?.computer).toBe(true);
+    expect((await report({ computerProvider }))?.computer).toBe(true);
   });
 
   test('a Linux daemon with no display offers no computer even when the old desktop programs exist', async () => {
@@ -676,7 +676,7 @@ describe('D75 computer capability', () => {
     expect(caps?.browser).toBeUndefined();
   });
 
-  test('a Mac offers no built-in VM computer', async () => {
+  test('a Mac with no real-screen capture helper offers no computer capability', async () => {
     const caps = await report({ platform: 'darwin' });
     expect(caps?.computer).toBeUndefined();
     expect(caps?.computerKind).toBeUndefined();

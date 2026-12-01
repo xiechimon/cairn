@@ -83,7 +83,7 @@ function setup(reply?: (argv: readonly string[]) => Reply) {
   const desktop = desktopProvider(reply);
   const dispatcher = createComputerDispatcher({
     client: fake.client,
-    orb: { forScope: () => desktop.provider, async killAll() {} },
+    computer: { forScope: () => desktop.provider, async killAll() {} },
     ...FAST,
   });
   const run = async (tool: ComputerTool, params: Record<string, unknown>, scopeKey?: string) => {
@@ -123,7 +123,7 @@ describe('computer_observe on a scope desktop', () => {
     };
     const dispatcher = createComputerDispatcher({
       client: fake.client,
-      orb: { forScope: () => provider, async killAll() {} },
+      computer: { forScope: () => provider, async killAll() {} },
       ...FAST,
     });
     await dispatcher.dispatch(call('computer_observe', {}));

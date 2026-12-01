@@ -397,7 +397,7 @@ describe('computer tables and machine removal', () => {
         teamId: s.team.id,
         scopeKey: 'chief:chief-1',
         machineId: owner.id,
-        providerRef: 'cairn-orb-computer-chief-1',
+        providerRef: 'cairn-computer-chief-1',
         createdAt: Date.now(),
         updatedAt: Date.now(),
       })
@@ -443,7 +443,7 @@ describe('computer tables and machine removal', () => {
       teamId: s.team.id,
       scopeKey: 'chief:chief-1',
       machineId: owner.id,
-      providerRef: 'cairn-orb-computer-chief-1',
+      providerRef: 'cairn-computer-chief-1',
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
