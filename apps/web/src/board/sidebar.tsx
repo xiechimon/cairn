@@ -23,7 +23,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Link, type NavigateFunction, type To, useLocation, useNavigate } from 'react-router';
+import { Link, type NavigateFunction, type To, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { CoordinatorGlyph } from '../chief/chief-status-mark.js';
 import { ChiefMemoryDialog } from '../chief/memory-dialog.js';
 import { Disclosure } from '../components/disclosure.js';
@@ -350,6 +350,9 @@ export function BoardSidebar({
   const { t } = useI18n();
   const navigate = useNavigate();
   const { search, pathname } = useLocation();
+  const [searchParams] = useSearchParams();
+  const memoriesParamOpen = searchParams.get('memories') === '1';
+  const memoryIdParam = searchParams.get('memoryId');
   const baseParams = new URLSearchParams(search);
   const projectParam = pathname === '/app' ? baseParams.get('project') : null;
   const schedulesActive =
@@ -678,7 +681,20 @@ export function BoardSidebar({
           </FooterIcon>
         </div>
       </div>
-      <ChiefMemoryDialog open={memoryOpen} onClose={() => setMemoryOpen(false)} />
+      <ChiefMemoryDialog
+        open={memoryOpen || memoriesParamOpen}
+        initialMemoryId={memoryIdParam}
+        onClose={() => {
+          setMemoryOpen(false);
+          if (memoriesParamOpen || memoryIdParam !== null) {
+            const next = new URLSearchParams(search);
+            next.delete('memories');
+            next.delete('memoryId');
+            const qs = next.toString();
+            navigate({ pathname, search: qs === '' ? '' : `?${qs}` }, { replace: true });
+          }
+        }}
+      />
       <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} route={pathname} />
     </aside>
   );

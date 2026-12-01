@@ -6,7 +6,7 @@ import type {
   ProjectRecord,
 } from '@cairn/shared';
 import { cn } from 'cn';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useConnected } from '../api/connection-state.js';
 import {
   useApiMutations,
@@ -14,6 +14,7 @@ import {
   useCurrentMemoryEdit,
   useMemories,
   useMemoryConsolidations,
+  useMemoryCorrections,
   useMemoryImportCandidates,
   useProjects,
 } from '../api/hooks.js';
@@ -25,7 +26,7 @@ import { Input } from '../components/ui/input.js';
 import { Separator } from '../components/ui/separator.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { Textarea } from '../components/ui/textarea.js';
-import { toastError } from '../components/ui/toaster.js';
+import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { safeLocalStorage } from '../safe-storage.js';
@@ -255,20 +256,26 @@ export function MemoryPanel({
   live,
   teamId,
   project,
+  initialMemoryId,
 }: {
   live: boolean;
   teamId: string | undefined;
   project: Pick<ProjectRecord, 'id' | 'name' | 'instructions'> | null;
+  initialMemoryId?: string | null | undefined;
 }) {
   const { t } = useI18n();
   const connected = useConnected();
   const memoriesQ = useMemories(teamId, live);
+  const correctionsQ = useMemoryCorrections(teamId, live);
   const projectsQ = useProjects(teamId, live);
   const usageQ = useChiefMemoryUsage(teamId, live && project === null);
   const editQ = useCurrentMemoryEdit(teamId, live && teamId !== undefined);
   const importQ = useMemoryImportCandidates(teamId, live && connected);
   const mutations = useApiMutations(teamId);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(() => initialMemoryId ?? null);
+  useEffect(() => {
+    if (initialMemoryId != null) setOpenId(initialMemoryId);
+  }, [initialMemoryId]);
   const [confirming, setConfirming] = useState(false);
   const [discardConfirm, setDiscardConfirm] = useState(false);
   const [editing, setEditing] = useState<{ title: string; content: string } | null>(null);
@@ -513,8 +520,75 @@ export function MemoryPanel({
       </div>
     );
   })();
+  const corrections = (correctionsQ.data?.corrections ?? []).filter(
+    (entry) => project === null || entry.projectId === null || entry.projectId === project.id,
+  );
+  const createCorrectionCheck = (correction: (typeof corrections)[number]) => {
+    const targetProjectId = project?.id ?? correction.projectId ?? projectsQ.data?.[0]?.id ?? null;
+    const rule = correction.pointedRule ?? correction.ownerWords;
+    if (targetProjectId !== null) {
+      mutations.createTodo.mutate(
+        {
+          projectId: targetProjectId,
+          spec: t('检查并固化以下反复出现的纠正：{words}', { words: rule }),
+        },
+        {
+          onSuccess: () => toastSuccess(t('已创建检查任务')),
+          onError: (error) => toastError(t('创建检查任务失败，请重试。'), error),
+        },
+      );
+      return;
+    }
+    mutations.chiefSend.mutate(
+      {
+        threadId: null,
+        content: t('请创建一个检查任务，确保「{words}」这条规则被遵守。', { words: rule }),
+      },
+      {
+        onSuccess: () => toastSuccess(t('已让 Coordinator 创建检查任务')),
+        onError: (error) => toastError(t('创建检查任务失败，请重试。'), error),
+      },
+    );
+  };
   return (
     <div ref={listRef} data-testid="memory-list" className="flex flex-auto flex-col">
+      {corrections.length > 0 && (
+        <div className="mt-6" data-testid="memory-corrections">
+          <h3 className={HEAD_CLS}>{t('纠正与规则固化')}</h3>
+          <p className={HINT_CLS}>
+            {t('Coordinator 记录到的重复纠正，可以直接转成检查任务长期守住。')}
+          </p>
+          <Separator className="-mx-3 mt-2 w-auto" />
+          <ul className="-mx-3">
+            {corrections.map((correction) => (
+              <li
+                key={correction.id}
+                className="flex items-center gap-3 border-b border-border px-3 py-3 text-ui"
+                data-slot="correction-row"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 truncate text-foreground">{correction.ownerWords}</p>
+                  <p className="m-0 mt-0.5 truncate text-meta text-content-secondary">
+                    {(correction.pointedRule ?? correction.pointedFile) !== null
+                      ? `${correction.pointedRule ?? correction.pointedFile} · ${updatedOn(correction.createdAt, t)}`
+                      : updatedOn(correction.createdAt, t)}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!connected || mutations.createTodo.isPending || mutations.chiefSend.isPending}
+                  data-testid="create-correction-check-btn"
+                  onClick={() => createCorrectionCheck(correction)}
+                >
+                  {t('创建检查任务')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {usageRows}
       {project !== null && live && (
         <div className="mt-6">

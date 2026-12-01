@@ -4,7 +4,15 @@ import { DialogShell } from '../components/ui/dialog-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import { MemoryPanel } from './memory-panel.js';
 
-export function ChiefMemoryDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ChiefMemoryDialog({
+  open,
+  onClose,
+  initialMemoryId,
+}: {
+  open: boolean;
+  onClose: () => void;
+  initialMemoryId?: string | null | undefined;
+}) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const contentRef = useRef<HTMLDivElement>(null);
@@ -23,7 +31,12 @@ export function ChiefMemoryDialog({ open, onClose }: { open: boolean; onClose: (
         tabIndex={-1}
         className="mx-auto flex min-h-full w-192 max-w-full flex-col outline-none"
       >
-        <MemoryPanel live={live} teamId={teamId} project={null} />
+        <MemoryPanel
+          live={live}
+          teamId={teamId}
+          project={null}
+          initialMemoryId={initialMemoryId}
+        />
       </div>
     </DialogShell>
   );

@@ -20,6 +20,7 @@ export const CHIEF_ROW_CLASS: Readonly<Record<ChiefRowKind, ChiefRowClass | 'hid
   error: 'exception-alert',
   'runner-offline': 'exception-alert',
   note: 'status',
+  'memory-receipt': 'status',
   thinking: 'status',
   'thinking-group': 'status',
   streaming: 'status',

@@ -1,8 +1,17 @@
 import { parseSearchQuery, type SearchMessageHit, type SearchResponse } from '@cairn/shared';
-import { CircleHelp, Clock, MessageSquare, Search, Settings, TriangleAlert, X } from 'lucide-react';
+import {
+  BookOpen,
+  CircleHelp,
+  Clock,
+  MessageSquare,
+  Search,
+  Settings,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { useProjects } from '../api/hooks.js';
+import { useMemories, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { messageHitHref } from '../board/message-jump.js';
 import { coordinatorSearch } from '../board/open-composer.js';
@@ -44,6 +53,7 @@ function CoordinatorNavIcon({ className }: { className?: string }) {
 
 const NAV_ROWS = [
   { label: 'Coordinator', Icon: CoordinatorNavIcon, href: '/app' },
+  { label: '记忆与规则', Icon: BookOpen, href: '/app?memories=1' },
   { label: '定时', Icon: Clock, href: '/app/schedules' },
   { label: '设置', Icon: Settings, href: SETTINGS_HREF },
 ];
@@ -264,6 +274,7 @@ export function SearchPanel({
   );
   const { live, teamId } = useLiveData();
   const projectsQ = useProjects(teamId, live);
+  const memoriesQ = useMemories(teamId, live && open);
   const liveProjects = live ? (projectsQ.data ?? []) : undefined;
   const projectName = fixture.projectNames
     ? (Object.values(fixture.projectNames)[0] ?? PROJECT_NAME)
@@ -310,19 +321,41 @@ export function SearchPanel({
       : NAV_ROWS.filter(
           (row) => row.label.toLowerCase().includes(q) || t(row.label).toLowerCase().includes(q),
         );
+  const memoryMatches =
+    hasFilters || q === ''
+      ? []
+      : (memoriesQ.data ?? [])
+          .filter(
+            (memory) =>
+              memory.title.toLowerCase().includes(q) || memory.content.toLowerCase().includes(q),
+          )
+          .slice(0, 6);
   const hitCount =
-    commands.length + navMatches.length + todos.length + projects.length + messages.length;
+    commands.length +
+    navMatches.length +
+    todos.length +
+    projects.length +
+    messages.length +
+    memoryMatches.length;
 
-  const go = (pathname: string) => {
+  const go = (target: string) => {
+    const [pathname = '/app', rawQuery] = target.split('?');
     const nextSearch =
       pathname === '/app' || pathname === '/app/schedules' || pathname.startsWith('/app/project/')
         ? coordinatorSearch(search)
         : search;
+    const merged = new URLSearchParams(nextSearch);
+    if (rawQuery !== undefined) {
+      for (const [k, v] of new URLSearchParams(rawQuery)) merged.set(k, v);
+    }
+    const qs = merged.toString();
+    const resolvedSearch = qs === '' ? '' : `?${qs}`;
     if (
       pathname !== SETTINGS_HREF ||
+      rawQuery !== undefined ||
       !isSettingsSectionId(settingsSectionOf(window.location.pathname))
     )
-      navigate({ pathname, search: nextSearch });
+      navigate({ pathname, search: resolvedSearch });
     onClose();
   };
   const [helpOpen, setHelpOpen] = useState(false);
@@ -349,6 +382,9 @@ export function SearchPanel({
           ...todos.map((todo) => () => goThread(todo.id)),
           ...projects.map((project) => () => go(`/app/project/${project.id}`)),
           ...messages.map((message) => () => goMessage(message)),
+          ...memoryMatches.map(
+            (memory) => () => go(`/app?memories=1&memoryId=${encodeURIComponent(memory.id)}`),
+          ),
           ...navMatches.map((row) => () => go(row.href)),
         ]),
   ];
@@ -627,12 +663,45 @@ export function SearchPanel({
                     })}
                   </>
                 )}
+                {memoryMatches.length > 0 && (
+                  <>
+                    <div className={GROUP_LABEL}>{t('记忆')}</div>
+                    {memoryMatches.map((memory, index) => {
+                      const rowIndex =
+                        base + todos.length + projects.length + messages.length + index;
+                      return (
+                        <Button
+                          variant="ghost"
+                          key={memory.id}
+                          data-row-kind="memory"
+                          data-row-index={rowIndex}
+                          data-selected={cursor === rowIndex ? '' : undefined}
+                          className={`${ROW_BASE} ${rowLitClasses(cursor === rowIndex, kbd)}`}
+                          onClick={() =>
+                            go(`/app?memories=1&memoryId=${encodeURIComponent(memory.id)}`)
+                          }
+                        >
+                          <BookOpen className="size-4" />
+                          <span className="min-w-0 truncate">{memory.title}</span>
+                          <span className={ROW_END}>
+                            <span className="max-w-44 truncate">{memory.content}</span>
+                          </span>
+                        </Button>
+                      );
+                    })}
+                  </>
+                )}
                 {navMatches.length > 0 && (
                   <>
                     <div className={GROUP_LABEL}>{t('前往')}</div>
                     {navMatches.map(({ label, Icon, href }, index) => {
                       const rowIndex =
-                        base + todos.length + projects.length + messages.length + index;
+                        base +
+                        todos.length +
+                        projects.length +
+                        messages.length +
+                        memoryMatches.length +
+                        index;
                       return (
                         <Button
                           variant="ghost"

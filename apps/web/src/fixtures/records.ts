@@ -745,6 +745,15 @@ export type ChiefStreamItem =
       path?: string;
     }
   | {
+      kind: 'memory-receipt';
+      id: string;
+      memoryId: string | null;
+      file: string;
+      summary: string;
+      action: 'save' | 'update';
+      previousContent?: string;
+    }
+  | {
       kind: 'runner-offline';
       id: string;
       notice: RunnerOfflineContent;

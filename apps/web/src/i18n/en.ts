@@ -1577,6 +1577,20 @@ export const EN: Record<string, string> = {
     'The Coordinator could not make the change this time. Memory is unchanged.',
   '未能发送，内容仍在输入框里，请重试。': 'Not sent. Your words are still in the box; try again.',
   刚刚更新: 'Updated just now',
+  '已记住：{summary}': 'Remembered: {summary}',
+  '已撤销记忆：{summary}': 'Reverted memory: {summary}',
+  已撤销记忆修改: 'Memory change reverted',
+  纠正与规则固化: 'Corrections & check rules',
+  'Coordinator 记录到的重复纠正，可以直接转成检查任务长期守住。':
+    'Recurring corrections noted by the Coordinator can become check tasks so they stay enforced.',
+  创建检查任务: 'Create check task',
+  '检查并固化以下反复出现的纠正：{words}': 'Verify and enforce this recurring rule: {words}',
+  已创建检查任务: 'Check task created',
+  '请创建一个检查任务，确保「{words}」这条规则被遵守。':
+    'Please create a check task to ensure this rule is enforced: "{words}".',
+  '已让 Coordinator 创建检查任务': 'Asked Coordinator to create check task',
+  '创建检查任务失败，请重试。': 'Could not create check task. Try again.',
+  记忆与规则: 'Memory & Rules',
   未验证导入: 'Imported, unverified',
   从仓库导入记忆: 'Import memory from repositories',
   '这些仓库里有给 Coordinator 看的说明文件，可以导入成可检索记忆；导入后不会自动注入。':

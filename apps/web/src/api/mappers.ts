@@ -1983,6 +1983,63 @@ function takeoverItemOf(call: ToolCallRecord, id: string): ChiefStreamItem {
   };
 }
 
+function memoryReceiptItemOf(call: ToolCallRecord, id: string): ChiefStreamItem | null {
+  if (
+    (call.name !== 'save_memory' && call.name !== 'update_memory') ||
+    call.endedAt === undefined ||
+    call.isError === true
+  )
+    return null;
+  const args = (call.arguments ?? {}) as Record<string, unknown>;
+  const rawResult = toolResultText(call.result);
+  let parsed: { id?: unknown; file?: unknown; content?: unknown } | null = null;
+  if (rawResult !== null) {
+    try {
+      parsed = JSON.parse(rawResult) as { id?: unknown; file?: unknown; content?: unknown };
+    } catch {
+      parsed = null;
+    }
+  }
+  const file =
+    typeof parsed?.file === 'string'
+      ? parsed.file
+      : typeof args.file === 'string'
+        ? args.file
+        : 'MEMORY.md';
+  const memoryId = typeof parsed?.id === 'string' ? parsed.id : null;
+  const rawSnippet =
+    typeof args.new_str === 'string'
+      ? args.new_str
+      : typeof args.content === 'string'
+        ? args.content
+        : typeof parsed?.content === 'string'
+          ? parsed.content
+          : file;
+  const firstLine =
+    rawSnippet
+      .split('\n')
+      .map((line) => line.trim().replace(/^[-*#>\s]+/, ''))
+      .find((line) => line !== '') ?? file;
+  const summary = firstLine.length > 56 ? `${firstLine.slice(0, 56).trimEnd()}…` : firstLine;
+  const previousContent =
+    call.name === 'update_memory' &&
+    typeof args.old_str === 'string' &&
+    typeof args.new_str === 'string' &&
+    typeof parsed?.content === 'string' &&
+    parsed.content.includes(args.new_str)
+      ? parsed.content.replace(args.new_str, args.old_str)
+      : undefined;
+  return {
+    kind: 'memory-receipt',
+    id,
+    memoryId,
+    file,
+    summary,
+    action: call.name === 'save_memory' ? 'save' : 'update',
+    ...(previousContent !== undefined ? { previousContent } : {}),
+  };
+}
+
 function secretRequestItemOf(call: ToolCallRecord, id: string): ChiefStreamItem {
   const args = call.arguments as {
     name?: unknown;
@@ -2489,6 +2546,11 @@ function collectChiefStream(
     }
     if (call?.name === REQUEST_SECRET_TOOL) {
       items.push(secretRequestItemOf(call, m.id));
+      continue;
+    }
+    const memoryReceipt = call !== null ? memoryReceiptItemOf(call, m.id) : null;
+    if (memoryReceipt !== null) {
+      if (!eventTurn) items.push(memoryReceipt);
       continue;
     }
     if (call !== null && isOwnComputerTool(call.name)) continue;

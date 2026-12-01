@@ -24,7 +24,7 @@ import {
 } from '../components/chat/message-bubble.js';
 import { MessageMeta } from '../components/chat/message-meta.js';
 import type { MessageActions } from '../components/chat/message-press-menu.js';
-import { NoticeLine } from '../components/chat/notice-line.js';
+import { NOTICE_ACTION_CLS, NoticeLine } from '../components/chat/notice-line.js';
 import { type UnsentActions, UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { useArrivals } from '../components/growth.js';
@@ -37,7 +37,7 @@ import { MessageScrollerItem } from '../components/ui/message-scroller.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { Segments as DocSegments, TodoGlanceContext } from '../detail/segments.js';
-import type { ChiefSegment, ChiefSubagentInfo } from '../fixtures/records.js';
+import type { ChiefSegment, ChiefStreamItem, ChiefSubagentInfo } from '../fixtures/records.js';
 import { useMinuteClock } from '../hooks/use-minute-clock.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
@@ -52,6 +52,7 @@ import { chiefRowShows } from './chief-row-kinds.js';
 import { TaskTrunk } from './chief-task-trunk.js';
 import { useCompactionOpen } from './compaction-dialog.js';
 import { imPlatformLabel } from './im-channel.js';
+import { MemoryReceiptRow } from './memory-receipt-row.js';
 import { ApprovalAnswered, QuestionReceipt } from './question-answered-line.js';
 import { plainQuestionText } from './question-item.js';
 import { QuotedReplies } from './reply-quote-block.js';
@@ -645,6 +646,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   if (item.kind === 'secret-request') return <SecretRequestCard item={item} />;
   if (item.kind === 'task-card') return <TaskStartedRow todoId={item.todoId} title={item.title} />;
   if (item.kind === 'runner-offline') return <RunnerOfflineRow notice={item.notice} />;
+  if (item.kind === 'memory-receipt') return <MemoryReceiptRow item={item} />;
   if (item.kind === 'note')
     return (
       <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className={EVENT_ROW_CLS}>

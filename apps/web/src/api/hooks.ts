@@ -58,6 +58,7 @@ import type {
   McpServerRecord,
   MemoryConsolidationRecord,
   MemoryConsolidationsResponse,
+  MemoryCorrectionsResponse,
   MemoryEditBody,
   MemoryEditRecord,
   MemoryImportBody,
@@ -647,6 +648,14 @@ export const useMemories = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
     queryKey: ['memories', teamId],
     queryFn: () => api.get<MemoryRecord[]>(`/api/teams/${teamId}/memories`),
+    enabled: enabled && teamId !== undefined,
+  });
+
+export const useMemoryCorrections = (teamId: string | undefined, enabled: boolean) =>
+  useQuery({
+    queryKey: ['memory-corrections', teamId],
+    queryFn: () =>
+      api.get<MemoryCorrectionsResponse>(`/api/teams/${teamId}/chief/memory-corrections`),
     enabled: enabled && teamId !== undefined,
   });
 
