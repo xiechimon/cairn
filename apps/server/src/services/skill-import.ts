@@ -6,6 +6,7 @@ import {
   type ImportSkillBody,
   MAX_SKILL_FILE_BYTES,
   MAX_SKILL_TOTAL_BYTES,
+  SKILL_DIR_NAME_RE,
   SKILL_ENTRY_FILE,
   type SkillFileBody,
   type SkillGithubCandidate,
@@ -30,6 +31,7 @@ import {
   resolveLocalSkill,
   rollbackLocalSkillCreate,
   type SkillAuditActor,
+  scanLocalSkills,
   updateLocalSkill,
 } from './skills.js';
 
