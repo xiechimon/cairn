@@ -74,41 +74,6 @@ describe('dedicated GitHub-label state', () => {
     expect(isCorrectionTask(s.db, taskId)).toBe(true);
   });
 
-  test('MCP generic updates preserve dedicated labels and their completion guard', async () => {
-    const { s, taskId } = await labelWorld();
-    const keyResponse = await req(s.app, 'POST', `/api/teams/${s.team.id}/api-keys`, {
-      name: 'LABEL_ISOLATION',
-      gitAccess: false,
-      mcpAccess: true,
-      toolGrants: { read: ['Todos'], write: ['Update Todo'] },
-    });
-    expect(keyResponse.status).toBe(201);
-    const key = ((await keyResponse.json()) as { plaintext: string }).plaintext;
-    const response = await s.app.request('/api/mcp', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${key}`,
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: {
-          name: 'update_todo',
-          arguments: { todoId: taskId, title: 'MCP edit' },
-        },
-      }),
-    });
-    expect(response.status).toBe(200);
-    expect(getTodo(s.svc, taskId)).toMatchObject({
-      title: 'MCP edit',
-      githubLabelIds: ['correction-label'],
-    });
-    expect(isCorrectionTask(s.db, taskId)).toBe(true);
-  });
-
   test.each(['missing-first', 'missing-last', 'foreign'])(
     'invalid %s label replacement preserves all state',
     async (kind) => {

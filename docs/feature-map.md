@@ -15,12 +15,12 @@
 
 | Item | Count |
 |---|---|
-| Features | 54 |
-| status shipped | 45 |
+| Features | 53 |
+| status shipped | 44 |
 | status partial | 8 |
 | status planned | 1 |
 | research, frontend design and backend design all present or not applicable | 29 |
-| Research gaps | 13 |
+| Research gaps | 12 |
 | Frontend design gaps | 12 |
 | Backend design gaps | 15 |
 | notes cited but not on main | 19 |
@@ -67,7 +67,6 @@
 | [Appearance and visual system](#appearance) | 3 | shipped | yes (not on main) | yes | n/a |  |
 | [Attachments](#attachments) | 3 | shipped | yes | yes | yes |  |
 | [Composer](#composer) | 3 | shipped | gap | yes | gap | B8 |
-| [Coordinator over MCP](#coordinator-mcp) | 3 | shipped | gap | n/a | yes | B11 |
 | [Design surface](#design-surface) | 3 | partial | yes | yes | yes |  |
 | [Built-in git hosting](#git-hosting) | 3 | shipped | gap | n/a | gap | B11 |
 | [GitHub connection](#github) | 3 | shipped | yes | yes | yes |  |
@@ -179,7 +178,6 @@ Small surfaces that work today without research or design: the Coordinator MCP f
 
 | Feature | Centrality | Missing |
 |---|---|---|
-| [Coordinator over MCP](#coordinator-mcp) | 3 | Research: the t3code comparison of plan §21 is not in the repository |
 | [Built-in git hosting](#git-hosting) | 3 | Research: no note on serving git over HTTP versus other transports<br>Backend design: no design for auth, repository layout and failure modes |
 | [Server backup and deploy status](#server-status) | 3 | Frontend design: the banners have no design |
 
@@ -488,14 +486,6 @@ Small surfaces that work today without research or design: the Coordinator MCP f
 - Research: **gap**: no note comparing composers in claude.ai, Amp and t3code
 - Frontend design: [docs/design/claude-ai-spec.md](design/claude-ai-spec.md), [docs/design/references/coordinator-chat](design/references/coordinator-chat)
 - Backend design: **gap**: no design for server drafts  and named prompts
-
-### coordinator-mcp
-
-**Coordinator over MCP** (shipped). External harnesses (Claude Code, Codex, pi) talk to the Coordinator and threads through cairn's MCP endpoint.
-
-- Research: **gap**: the t3code comparison of plan §21 is not in the repository
-- Frontend design: n/a: an API for other harnesses with no page
-- Backend design: [docs/research/desktop-mobile-mcp-forms-2026-11-08.md](research/desktop-mobile-mcp-forms-2026-11-08.md)
 
 ### design-surface
 

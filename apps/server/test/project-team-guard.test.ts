@@ -10,8 +10,7 @@ import {
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
-import { executeMcpTool } from '../src/services/mcp-face.js';
-import { H, ownerTodo, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
+import { H, ownerTodo, registerChiefHarness, relay } from './chief-harness.js';
 
 registerChiefHarness();
 
@@ -45,26 +44,6 @@ beforeEach(() => {
 
 async function chiefError(name: string, params: Record<string, unknown>): Promise<HttpError> {
   const err = await relay(name, params).then(
-    () => null,
-    (e: unknown) => e,
-  );
-  expect(err, name).toBeInstanceOf(HttpError);
-  return err as HttpError;
-}
-
-async function mcp(name: string, args: Record<string, unknown>): Promise<unknown> {
-  return JSON.parse(
-    await executeMcpTool(
-      toolDeps(),
-      { teamId: H.teamId, user: H.s.user, grants: new Set(['Todos', 'Create Todo']) },
-      name,
-      args,
-    ),
-  );
-}
-
-async function mcpError(name: string, args: Record<string, unknown>): Promise<HttpError> {
-  const err = await mcp(name, args).then(
     () => null,
     (e: unknown) => e,
   );
@@ -201,31 +180,5 @@ describe('#1466 the chief tool surface: a cross-team project id = 404 (same shap
     expect(
       await relay('connect_repo', { projectId: H.projectId, githubRepo: 'octo/alpha' }),
     ).toEqual({ id: H.projectId, repoKind: 'github', githubRepo: 'octo/alpha' });
-  });
-});
-
-describe('#1466 the MCP tool surface: a cross-team project id = 404 (same shape as nonexistent)', () => {
-  test('T2/T7 create_todo: another team project 404, no todo created', async () => {
-    const cross = await mcpError('create_todo', { projectId: PROJ_B, title: 't', spec: 's' });
-    const missing = await mcpError('create_todo', { projectId: MISSING, title: 't', spec: 's' });
-    expect(cross.status).toBe(404);
-    expect(cross.message).toBe(missing.message.replace(MISSING, PROJ_B));
-    expect(todosInProject(PROJ_B).map((t) => t.id)).toEqual([TASK_B]);
-  });
-
-  test('T5 todos: a cross-team projectId and a nonexistent id both return []', async () => {
-    expect(await mcp('todos', { projectId: PROJ_B })).toEqual([]);
-    expect(await mcp('todos', { projectId: MISSING })).toEqual([]);
-  });
-
-  test('T8 same-team paths unchanged: create_todo + todos', async () => {
-    const created = (await mcp('create_todo', {
-      projectId: H.projectId,
-      title: 'MCP 本队任务',
-      spec: 's',
-    })) as { id: string; projectId: string };
-    expect(created.projectId).toBe(H.projectId);
-    const listed = (await mcp('todos', { projectId: H.projectId })) as { id: string }[];
-    expect(listed.map((t) => t.id)).toContain(created.id);
   });
 });

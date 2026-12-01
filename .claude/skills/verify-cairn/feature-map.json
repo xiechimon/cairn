@@ -2633,42 +2633,6 @@
       ]
     },
     {
-      "id": "coordinator-mcp",
-      "name": "Coordinator over MCP",
-      "summary": "External harnesses (Claude Code, Codex, pi) talk to the Coordinator and threads through cairn's MCP endpoint.",
-      "states": "No page; an external harness connects with an API key that grants MCP access.",
-      "centrality": 3,
-      "status": "shipped",
-      "code": {
-        "server": [
-          "apps/server/src/services/mcp-face.ts",
-          "apps/server/src/services/mcp-threads.ts"
-        ]
-      },
-      "routes": {
-        "server": [
-          "/api/mcp"
-        ]
-      },
-      "reach": [
-        "settings api-keys"
-      ],
-      "research": {
-        "gap": "the t3code comparison of plan §21 is not in the repository"
-      },
-      "frontendDesign": {
-        "na": "an API for other harnesses with no page"
-      },
-      "backendDesign": [
-        "docs/research/desktop-mobile-mcp-forms-2026-11-08.md"
-      ],
-      "evidence": [
-        "apps/server/test/mcp-face.test.ts",
-        "integration/test/m4b-mcp-e2e.test.ts"
-      ],
-      "batch": "B11"
-    },
-    {
       "id": "git-hosting",
       "name": "Built-in git hosting",
       "summary": "The server serves git for local projects so machines can fetch and push without GitHub.",

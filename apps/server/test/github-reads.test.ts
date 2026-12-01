@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CHIEF_REMOTE_TOOLS, REMOTE_TOOL_TIMEOUT_MS, type SecretBox } from '@cairn/shared';
+import { REMOTE_TOOL_TIMEOUT_MS, type SecretBox } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
@@ -127,11 +127,6 @@ function ghMock(routes: Record<string, GhRoute>) {
 const ISSUES_PATH = `/repos/${REPO}/issues`;
 const PULLS_PATH = `/repos/${REPO}/pulls`;
 const RUNS_PATH = `/repos/${REPO}/actions/runs`;
-const PATHS: Record<Tool, string> = {
-  issues: ISSUES_PATH,
-  pull_requests: PULLS_PATH,
-  workflow_runs: RUNS_PATH,
-};
 
 function defaultRoutes(over: Record<string, GhRoute> = {}): Record<string, GhRoute> {
   return {
@@ -236,61 +231,6 @@ async function chiefError(
     if (err instanceof HttpError) return err;
     throw err;
   }
-}
-
-async function mcpKey(s: TestServer): Promise<string> {
-  const res = await s.app.request(`/api/teams/${s.team.id}/api-keys`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      name: 'P5A2',
-      gitAccess: false,
-      mcpAccess: true,
-      toolGrants: { read: ['Issues', 'Pull Requests', 'Workflow Runs'], write: [] },
-    }),
-  });
-  expect(res.status).toBe(201);
-  return ((await res.json()) as { plaintext: string }).plaintext;
-}
-
-interface McpResult {
-  result?: {
-    content?: { type: string; text: string }[];
-    isError?: boolean;
-    tools?: {
-      name: string;
-      inputSchema: { properties?: Record<string, unknown>; required?: string[] };
-    }[];
-  };
-  error?: { message: string };
-}
-
-async function mcpRpc(s: TestServer, key: string, method: string, params: unknown) {
-  const res = await s.app.request('/api/mcp', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      accept: 'application/json, text/event-stream',
-      authorization: `Bearer ${key}`,
-    },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-  });
-  expect(res.status).toBe(200);
-  return (await res.json()) as McpResult;
-}
-
-async function mcpCall(
-  s: TestServer,
-  key: string,
-  name: string,
-  args: Record<string, unknown>,
-): Promise<{ text: string; isError: boolean }> {
-  const body = await mcpRpc(s, key, 'tools/call', { name, arguments: args });
-  expect(body.error).toBeUndefined();
-  return {
-    text: body.result?.content?.[0]?.text ?? '',
-    isError: body.result?.isError === true,
-  };
 }
 
 function issueRef(n: number): string {
@@ -1048,88 +988,5 @@ describe('timeout mechanism (12)', () => {
     ]);
     for (const r of results) expect(r).toEqual({ ok: false, failure: { kind: 'timeout' } });
     expect(Date.now() - started).toBeLessThan(2_000);
-  });
-});
-
-describe('chief surface and MCP surface (13)', () => {
-  test('the same call, both surfaces return the same text (three tools)', async () => {
-    const w = world();
-    insertTodo(w.s, {
-      teamId: w.s.team.id,
-      projectId: w.projectId,
-      sourceRef: issueRef(1458),
-      seqNum: 1,
-    });
-    const key = await mcpKey(w.s);
-    const calls: [Tool, Record<string, unknown>][] = [
-      ['issues', { projectId: w.projectId, state: 'open', perPage: 10 }],
-      ['pull_requests', { projectId: w.projectId, state: 'all' }],
-      ['workflow_runs', { projectId: w.projectId, branch: 'main', status: 'success', page: 2 }],
-    ];
-    for (const [name, params] of calls) {
-      const viaChief = await chiefText(w, name, params);
-      const viaMcp = await mcpCall(w.s, key, name, params);
-      expect(viaMcp.isError, name).toBe(false);
-      expect(viaMcp.text, name).toBe(viaChief);
-      const parsed = JSON.parse(viaChief) as Record<string, unknown>;
-      expect(parsed.repo, name).toBe(REPO);
-    }
-    for (const name of TOOLS) {
-      const searches = w.mock.calls
-        .filter((c) => c.url.pathname === PATHS[name])
-        .map((c) => c.url.search);
-      expect(searches, name).toHaveLength(2);
-      expect(searches[0], name).toBe(searches[1]);
-    }
-  });
-
-  test('error result: MCP surface isError, text carries the same short reason', async () => {
-    const w = world({ routes: { [ISSUES_PATH]: { status: 429, body: {} } } });
-    const key = await mcpKey(w.s);
-    const err = await chiefError(w, 'issues', { projectId: w.projectId });
-    const viaMcp = await mcpCall(w.s, key, 'issues', { projectId: w.projectId });
-    expect(viaMcp.isError).toBe(true);
-    expect(viaMcp.text).toBe(`error: ${err.message}`);
-    const { projectB } = seedTeamB(w.s);
-    const before = w.mock.calls.length;
-    const cross = await mcpCall(w.s, key, 'pull_requests', { projectId: projectB });
-    expect(cross.isError).toBe(true);
-    expect(cross.text).toContain(`project ${projectB} not found`);
-    expect(w.mock.calls.length).toBe(before);
-  });
-
-  test('both surfaces share the same params: MCP tools/list inputSchema and the chief vocabulary parameters have the same keys and required-ness', async () => {
-    const w = world();
-    const key = await mcpKey(w.s);
-    const listed = await mcpRpc(w.s, key, 'tools/list', {});
-    for (const name of TOOLS) {
-      const mcpTool = listed.result?.tools?.find((t) => t.name === name);
-      const chiefDef = CHIEF_REMOTE_TOOLS.find((t) => t.name === name);
-      const chiefParams = chiefDef?.parameters as {
-        properties: Record<string, { type?: string; description?: string }>;
-        required?: string[];
-      };
-      const mcpProps = mcpTool?.inputSchema.properties as Record<
-        string,
-        { type?: string; enum?: string[]; minimum?: number }
-      >;
-      expect(Object.keys(mcpProps ?? {}).sort(), name).toEqual(
-        Object.keys(chiefParams.properties).sort(),
-      );
-      expect([...(mcpTool?.inputSchema.required ?? [])].sort(), name).toEqual(
-        [...(chiefParams.required ?? [])].sort(),
-      );
-      expect(chiefParams.required, name).toEqual(['projectId']);
-      for (const [prop, schema] of Object.entries(chiefParams.properties)) {
-        const where = `${name}.${prop}`;
-        expect(Object.keys(schema).sort(), where).toEqual(['description', 'type']);
-        expect(schema.type, where).toBe(
-          mcpProps[prop]?.type === 'integer' ? 'number' : mcpProps[prop]?.type,
-        );
-        for (const value of mcpProps[prop]?.enum ?? []) {
-          expect(schema.description, where).toContain(value);
-        }
-      }
-    }
   });
 });

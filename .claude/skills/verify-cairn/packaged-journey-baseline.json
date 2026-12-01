@@ -9,7 +9,6 @@
     "composer",
     "coordinator-context",
     "coordinator-dispatch",
-    "coordinator-mcp",
     "design-surface",
     "engine-view",
     "first-run",

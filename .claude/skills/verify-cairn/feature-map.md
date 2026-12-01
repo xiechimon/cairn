@@ -775,24 +775,6 @@ Reach:
 - Backend design: **gap**: no design for server drafts  and named prompts
 - Evidence: `apps/web/e2e/chief-draft-persist.spec.ts`, `apps/server/test/composer-drafts.test.ts`
 
-### coordinator-mcp
-
-**Coordinator over MCP** (shipped, centrality 3). External harnesses (Claude Code, Codex, pi) talk to the Coordinator and threads through cairn's MCP endpoint.
-
-States: No page; an external harness connects with an API key that grants MCP access.
-
-Reach:
-
-1. `settings api-keys`
-
-- Web routes: none
-- Keyboard shortcuts in its code: none
-- Test ids in its code: none
-- Research: **gap**: the t3code comparison of plan §21 is not in the repository
-- Frontend design: n/a: an API for other harnesses with no page
-- Backend design: [docs/research/desktop-mobile-mcp-forms-2026-11-08.md](../../../docs/research/desktop-mobile-mcp-forms-2026-11-08.md)
-- Evidence: `apps/server/test/mcp-face.test.ts`, `integration/test/m4b-mcp-e2e.test.ts`
-
 ### design-surface
 
 **Design surface** (partial, centrality 3). Pages a task makes (deliverable pages and attached .html files) become versions served by Cairn under Open Design's sandbox; the design view previews them beside the Coordinator chat with viewports, versions and restore, element comments forwarded to the task, mark-up, export and share through the user's relay.

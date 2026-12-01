@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import { build, project, todo } from '../src/db/schema.js';
-import type { ChiefToolDeps } from '../src/services/chief-tools.js';
-import { executeThreadMcpTool } from '../src/services/mcp-threads.js';
 import { bootServer, req } from './helpers.js';
 
 const PROJECT = 'project-readonly';
@@ -114,35 +112,6 @@ describe('an archived project refuses every todo write path', () => {
     expect((await req(s.app, 'POST', '/api/projects/project-archived/archive')).status).toBe(200);
     const move = await req(s.app, 'PATCH', `/api/todos/${CARD}`, { projectId: 'project-archived' });
     expect(move.status).toBe(409);
-    s.dispose();
-  });
-
-  test('the MCP reply_thread tool refuses a work thread in an archived project', async () => {
-    const s = world();
-    await archive(s);
-    const deps = { ...s.svc, box: s.secretBox } as unknown as ChiefToolDeps;
-    for (const mode of [undefined, 'steer'] as const) {
-      await expect(
-        executeThreadMcpTool(deps, s.team.id, 'reply_thread', {
-          threadId: CARD,
-          content: 'keep going',
-          ...(mode === undefined ? {} : { mode }),
-        }),
-      ).rejects.toThrow(ARCHIVED);
-    }
-    s.dispose();
-  });
-
-  test('the MCP start_thread tool refuses an archived project', async () => {
-    const s = world();
-    await archive(s);
-    const deps = { ...s.svc, box: s.secretBox } as unknown as ChiefToolDeps;
-    await expect(
-      executeThreadMcpTool(deps, s.team.id, 'start_thread', {
-        projectId: PROJECT,
-        content: 'do the thing',
-      }),
-    ).rejects.toThrow(ARCHIVED);
     s.dispose();
   });
 });

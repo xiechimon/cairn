@@ -14,27 +14,6 @@ async function issueKey(s: TestServer, name: string): Promise<{ id: string; plai
   return (await res.json()) as { id: string; plaintext: string };
 }
 
-function mcpInitialize(s: TestServer, key: string) {
-  return s.app.request('/api/mcp', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      accept: 'application/json, text/event-stream',
-      authorization: `Bearer ${key}`,
-    },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'initialize',
-      params: {
-        protocolVersion: '2025-03-26',
-        capabilities: {},
-        clientInfo: { name: 'revoke-probe', version: '0' },
-      },
-    }),
-  });
-}
-
 function gitInfoRefs(s: TestServer, repoName: string, key: string) {
   return s.app.request(`/git/${s.team.id}/${repoName}/info/refs?service=git-upload-pack`, {
     headers: { authorization: `Basic ${Buffer.from(`git:${key}`).toString('base64')}` },
@@ -50,7 +29,7 @@ function enroll(s: TestServer, key: string) {
 }
 
 describe('deleting an API key revokes it on every path that accepts API keys', () => {
-  test('MCP, git hosting and machine enrollment refuse the key right after the delete call', async () => {
+  test('git hosting and machine enrollment refuse the key right after the delete call', async () => {
     const s = bootServer();
     try {
       const project = await req(s.app, 'POST', '/api/projects', {
@@ -62,18 +41,15 @@ describe('deleting an API key revokes it on every path that accepts API keys', (
       const revoked = await issueKey(s, 'LEAKED_KEY');
       const kept = await issueKey(s, 'KEPT_KEY');
 
-      expect((await mcpInitialize(s, revoked.plaintext)).status).toBe(200);
       expect((await gitInfoRefs(s, repoName, revoked.plaintext)).status).toBe(200);
       expect((await enroll(s, revoked.plaintext)).status).toBe(200);
 
       const deleted = await req(s.app, 'DELETE', `/api/teams/${s.team.id}/api-keys/${revoked.id}`);
       expect(deleted.status).toBe(204);
 
-      expect((await mcpInitialize(s, revoked.plaintext)).status).toBe(401);
       expect((await gitInfoRefs(s, repoName, revoked.plaintext)).status).toBe(401);
       expect((await enroll(s, revoked.plaintext)).status).toBe(401);
 
-      expect((await mcpInitialize(s, kept.plaintext)).status).toBe(200);
       expect((await gitInfoRefs(s, repoName, kept.plaintext)).status).toBe(200);
 
       const listed = (await (

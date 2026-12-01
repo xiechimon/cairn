@@ -24,7 +24,6 @@ import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { composeChiefSystemPrompt, rewatchCreatingThread } from '../src/services/chief.js';
 import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
-import { executeThreadMcpTool } from '../src/services/mcp-threads.js';
 import { createTodo, getTodo, updateAutonomousTodo } from '../src/services/todos.js';
 import {
   bootServer,
@@ -249,44 +248,6 @@ describe('A storage surface: create_todo orchestration source (#640 / r14 §5.3)
     );
     const watches = s.db.select().from(chiefTable).where(eq(chiefTable.id, chiefId)).get()?.watches;
     expect(watches?.map((w) => [w.todoId, w.threadId])).toEqual([[created.id, threadId]]);
-
-    s.db.update(chiefTable).set({ watches: [] }).where(eq(chiefTable.id, chiefId)).run();
-    s.db
-      .insert(buildTable)
-      .values({
-        id: 'build-self-issue',
-        todoId: created.id,
-        withPlan: false,
-        triggerSource: 'user',
-        createdAt: nowMs(),
-        prNumber: 77,
-        prUrl: `https://github.com/${REPO}/pull/77`,
-      })
-      .run();
-    const prs = await executeThreadMcpTool(
-      {
-        db: s.db,
-        hub: s.hub,
-        convHub: s.convHub,
-        machineHub: s.machineHub,
-        box: s.secretBox,
-        user: s.user,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-        skillsDir: s.skillsDir,
-      },
-      teamId,
-      'thread_pull_requests',
-      { threadId },
-    );
-    expect(prs).toEqual([
-      {
-        threadId: created.id,
-        buildId: 'build-self-issue',
-        prUrl: `https://github.com/${REPO}/pull/77`,
-        prNumber: 77,
-      },
-    ]);
   });
 
   test('A2b a mail turn on a GitHub-connected project creates no GitHub issue', async () => {
@@ -324,39 +285,6 @@ describe('A storage surface: create_todo orchestration source (#640 / r14 §5.3)
     const created = JSON.parse(text) as TodoWire;
     expect(created.sourceKind).toBe('orchestration');
     expect(posts).toEqual([]);
-  });
-
-  test('A3 MCP create_todo -> no orchestration source stored', async () => {
-    const keyRes = await s.app.request(`/api/teams/${teamId}/api-keys`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        name: 'MCP_ORCH',
-        gitAccess: false,
-        mcpAccess: true,
-        toolGrants: { read: ['Todos'], write: ['Create Todo'] },
-      }),
-    });
-    expect(keyRes.status).toBe(201);
-    const key = ((await keyRes.json()) as { plaintext: string }).plaintext;
-    const rpcRes = await s.app.request('/api/mcp', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${key}`,
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: { name: 'create_todo', arguments: { projectId, title: 'mcp 建卡', spec: 's' } },
-      }),
-    });
-    expect(rpcRes.status).toBe(200);
-    const row = s.db.select().from(todoTable).where(eq(todoTable.title, 'mcp 建卡')).get();
-    expect(row?.sourceKind).toBeNull();
-    expect(row?.sourceRef).toBeNull();
   });
 
   test('A4 user REST POST todos -> no orchestration source stored', async () => {

@@ -1,11 +1,6 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  ACCESS_TOKEN_FILE_NAME,
-  ENV_VARS,
-  formatAccessTokenFile,
-  MCP_TOOL_REGISTRY,
-} from '@cairn/shared';
+import { ACCESS_TOKEN_FILE_NAME, ENV_VARS, formatAccessTokenFile } from '@cairn/shared';
 import { Hono } from 'hono';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -249,80 +244,6 @@ describe('token auth: the four exempt surfaces (failure modes 3/4/5/8)', () => {
   });
 });
 
-describe('token auth: the /api/mcp exempt surface (failure modes 11/12, the XMON-49 five exemptions)', () => {
-  const ALL_READ = MCP_TOOL_REGISTRY.filter((t) => t.kind === 'read').map((t) => t.grant);
-  const ALL_WRITE = MCP_TOOL_REGISTRY.filter((t) => t.kind === 'write').map((t) => t.grant);
-
-  async function issueMcpKey(s: TestServer): Promise<string> {
-    const issued = await reqWith(s, 'POST', `/api/teams/${s.team.id}/api-keys`, authHeaders, {
-      name: 'MCP_GATE_PROBE',
-      gitAccess: false,
-      mcpAccess: true,
-      toolGrants: { read: ALL_READ, write: ALL_WRITE },
-    });
-    expect(issued.status).toBe(201);
-    const { plaintext } = (await issued.json()) as { plaintext: string };
-    return plaintext;
-  }
-
-  function mcpInitialize(s: TestServer, bearer: string): Promise<Response> {
-    return Promise.resolve(
-      s.app.request('/api/mcp', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-          authorization: `Bearer ${bearer}`,
-        },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'initialize',
-          params: {
-            protocolVersion: '2025-03-26',
-            capabilities: {},
-            clientInfo: { name: 'token-auth-test', version: '0' },
-          },
-        }),
-      }),
-    );
-  }
-
-  test('on + /api/mcp with a valid apiKey (no CAIRN_TOKEN) -> through the gate to the mcp-own surface (initialize 200)', async () => {
-    const s = bootServer({ authToken: TOKEN });
-    const key = await issueMcpKey(s);
-    const res = await mcpInitialize(s, key);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { result?: { serverInfo?: { name?: string } } };
-    expect(body.result?.serverInfo?.name).toBeTruthy();
-  });
-
-  test('on + /api/mcp without a credential -> the mcp-own 401 (the error copy differs from the gate shape, pinning the source surface)', async () => {
-    const s = bootServer({ authToken: TOKEN });
-    const res = await Promise.resolve(
-      s.app.request('/api/mcp', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-        },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
-      }),
-    );
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error?: string };
-    expect(body.error).toBe('mcp authentication required');
-  });
-
-  test('on + /api/mcp with CAIRN_TOKEN posing as an apiKey -> the mcp surface 401 (the token is not promoted to an MCP credential)', async () => {
-    const s = bootServer({ authToken: TOKEN });
-    const res = await mcpInitialize(s, TOKEN);
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error?: string };
-    expect(body.error).toBe('invalid api key');
-  });
-});
-
 async function streamTicket(s: TestServer): Promise<string> {
   const issued = await reqWith(s, 'POST', '/api/auth/stream-ticket', authHeaders);
   expect(issued.status).toBe(200);
@@ -418,17 +339,10 @@ describe('protected-surface guard: path variants do not bypass (review hardening
       '/%61PI/teams',
       '/api/%74eams',
       '/api/%6Fauth/callback?code=x&state=bogus',
-      '/%61pi/mcp',
     ]) {
       const res = await req(s.app, 'GET', path);
       expect(res.status, path).toBe(401);
     }
-  });
-
-  test('on + an /api/mcp segment-boundary variant (/api/mcpfoo) without a token -> 401 (exemption = exact match, not prefix)', async () => {
-    const s = bootServer({ authToken: TOKEN });
-    const res = await req(s.app, 'POST', '/api/mcpfoo');
-    expect(res.status).toBe(401);
   });
 
   test('on + an encoded-prefix path with the correct Bearer -> the gate admits it, the Hono decoded route is reachable as usual (200)', async () => {

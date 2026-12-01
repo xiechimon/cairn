@@ -41,12 +41,10 @@ describe('server service deduplication guards', () => {
     ]);
   });
 
-  test('tool guard helpers live in tool-guards.ts (except security-surface mcp-face.ts)', () => {
-    const securitySurface = new Set(['apps/server/src/services/mcp-face.ts']);
+  test('tool guard helpers live in tool-guards.ts', () => {
     expect(
       matching(
         /\bfunction\s+(?:requireTeamTodo|teamTodo|requireTodo|requireProjectRow|requireTeamBuild)\b/,
-        securitySurface,
       ),
     ).toEqual(['apps/server/src/services/tool-guards.ts']);
   });

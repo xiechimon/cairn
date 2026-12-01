@@ -17,7 +17,6 @@ import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { chiefTurnContext, finishCoordinatorTurn } from '../src/services/coordinator-steps.js';
 import type { DueClock } from '../src/services/due-events.js';
 import { claimStep } from '../src/services/machine-claim.js';
-import { executeMcpTool } from '../src/services/mcp-face.js';
 import { runScheduleNow } from '../src/services/schedule-run.js';
 import { fireScheduleWebhook } from '../src/services/schedule-webhook.js';
 import { createScheduler } from '../src/services/scheduler.js';
@@ -191,59 +190,6 @@ describe('Coordinator-thread scheduling', () => {
     const listRes = await req(s.app, 'GET', '/api/schedules');
     const listed = ((await listRes.json()) as Array<{ id: string }>).map((r) => r.id);
     expect(listed).toEqual([explicit.id]);
-  });
-
-  test('mcp-face enforces exact XOR targets and cross-team isolation', async () => {
-    const { s, deps, threadRow } = setupWorld();
-    addOtherTeam(s);
-    const mcpCtx = { teamId: s.team.id, user: s.user, grants: new Set(['*']) };
-
-    await expect(
-      executeMcpTool(deps, mcpCtx, 'schedule_todo', {
-        kind: 'daily',
-        at: Date.UTC(2026, 10, 1, 1, 0, 0),
-        prompt: 'No target',
-      }),
-    ).rejects.toMatchObject({ status: 400 });
-
-    await expect(
-      executeMcpTool(deps, mcpCtx, 'schedule_todo', {
-        todoId: 'todo-1',
-        chiefThreadId: threadRow.id,
-        kind: 'daily',
-        at: Date.UTC(2026, 10, 1, 1, 0, 0),
-        prompt: 'Both targets',
-      }),
-    ).rejects.toMatchObject({ status: 400 });
-
-    await expect(
-      executeMcpTool(deps, mcpCtx, 'schedule_todo', {
-        chiefThreadId: 'chief-thread-other',
-        kind: 'daily',
-        at: Date.UTC(2026, 10, 1, 1, 0, 0),
-        prompt: 'Cross-team thread',
-      }),
-    ).rejects.toMatchObject({ status: 404 });
-
-    const created = scheduleRecordSchema.parse(
-      JSON.parse(
-        await executeMcpTool(deps, mcpCtx, 'schedule_todo', {
-          chiefThreadId: threadRow.id,
-          kind: 'daily',
-          at: Date.UTC(2026, 10, 1, 1, 0, 0),
-          prompt: 'MCP thread schedule',
-        }),
-      ),
-    );
-    expect(created.chiefThreadId).toBe(threadRow.id);
-
-    await expect(executeMcpTool(deps, mcpCtx, 'unschedule_todo', {})).rejects.toMatchObject({
-      status: 400,
-    });
-    const unsched = JSON.parse(
-      await executeMcpTool(deps, mcpCtx, 'unschedule_todo', { scheduleId: created.id }),
-    ) as { removed: number };
-    expect(unsched.removed).toBe(1);
   });
 
   test('end-to-end Coordinator create -> controlled-clock Run-now & due firing -> finishCoordinatorTurn -> superseded guard', async () => {

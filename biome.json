@@ -81,7 +81,7 @@
                   "@modelcontextprotocol/sdk/*",
                   "@modelcontextprotocol/sdk/*/*"
                 ],
-                "message": "Seam discipline: the MCP SDK is consumed only by services/mcp-face.ts and services/mcp-servers.ts on the server and src/backend/ on the daemon."
+                "message": "Seam discipline: the MCP SDK is consumed only by services/mcp-servers.ts on the server and src/backend/ on the daemon."
               },
               {
                 "group": [
@@ -190,16 +190,6 @@
       }
     },
     {
-      "includes": ["apps/server/src/services/mcp-face.ts"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedImports": "off"
-          }
-        }
-      }
-    },
-    {
       "includes": [
         "apps/daemon/test/**/*.test.ts",
         "apps/server/test/**/*.test.ts",
@@ -240,7 +230,6 @@
         "apps/server/src/**",
         "!apps/server/src/coordinator/runtime/**",
         "!apps/server/src/db/client.ts",
-        "!apps/server/src/services/mcp-face.ts",
         "!apps/server/src/services/mcp-servers.ts",
         "!apps/server/src/services/schedules.ts"
       ],
@@ -261,7 +250,7 @@
                       "@modelcontextprotocol/sdk/*",
                       "@modelcontextprotocol/sdk/*/*"
                     ],
-                    "message": "Seam discipline: the MCP SDK is consumed only by services/mcp-face.ts and services/mcp-servers.ts on the server and src/backend/ on the daemon."
+                    "message": "Seam discipline: the MCP SDK is consumed only by services/mcp-servers.ts on the server and src/backend/ on the daemon."
                   },
                   {
                     "group": [
@@ -315,7 +304,6 @@
       "includes": [
         "apps/server/src/coordinator/runtime/**",
         "apps/server/src/db/client.ts",
-        "apps/server/src/services/mcp-face.ts",
         "apps/server/src/services/mcp-servers.ts",
         "apps/server/src/services/schedules.ts"
       ],

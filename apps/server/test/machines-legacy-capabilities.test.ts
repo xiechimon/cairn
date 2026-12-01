@@ -6,7 +6,6 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { executeChiefTool } from '../src/services/chief-tools.js';
-import { executeMcpTool } from '../src/services/mcp-face.js';
 import {
   listAntigravitySources,
   listClaudeCodeSources,
@@ -261,16 +260,6 @@ describe('retired machines are excluded from user-facing lists and re-enroll ded
       ),
     ) as { id: string }[];
     expect(chiefOut.map((m) => m.id)).toEqual(['active-row']);
-
-    const mcpOut = JSON.parse(
-      await executeMcpTool(
-        deps,
-        { teamId: s.team.id, user: s.user, grants: new Set(['machines']) },
-        'machines',
-        {},
-      ),
-    ) as { id: string }[];
-    expect(mcpOut.map((m) => m.id)).toEqual(['active-row']);
 
     expect(listClaudeCodeSources(s.db, s.team.id).map((m) => m.machineId)).toEqual(['active-row']);
     expect(listDevinSources(s.db, s.team.id).map((m) => m.machineId)).toEqual(['active-row']);

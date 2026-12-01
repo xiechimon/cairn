@@ -31,7 +31,6 @@ import {
   reconcileEffects,
 } from '../src/services/external-effects.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
-import { executeThreadMcpTool } from '../src/services/mcp-threads.js';
 import { retireGithubIssueEffects } from '../src/services/retired-effects.js';
 import { deleteTodo, getTodo, setTodoArchived, updateTodo } from '../src/services/todos.js';
 import {
@@ -575,31 +574,6 @@ describe('retired writeback: local transitions never reach GitHub', () => {
         prUrl: `https://github.com/${REPO}/pull/77`,
       })
       .run();
-
-    const prs = await executeThreadMcpTool(
-      {
-        db: s.db,
-        hub: s.hub,
-        convHub: s.convHub,
-        machineHub: s.machineHub,
-        box: s.secretBox,
-        user: s.user,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-        skillsDir: s.skillsDir,
-      },
-      s.team.id,
-      'thread_pull_requests',
-      { threadId },
-    );
-    expect(prs).toEqual([
-      {
-        threadId: todoId,
-        buildId: 'build-legacy-thread',
-        prUrl: `https://github.com/${REPO}/pull/77`,
-        prNumber: 77,
-      },
-    ]);
 
     const record = getTodo(s.svc, todoId);
     rewatchCreatingThread(

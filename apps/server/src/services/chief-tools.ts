@@ -53,12 +53,7 @@ import { antigravitySubscriptionAllowsRunner } from './antigravity-subscriptions
 import { todoAuthorizesAttachment } from './attachment-authorization.js';
 import { readAttachmentMeta, resolveToolAttachmentId } from './attachments.js';
 import { browserPasswordIds } from './browser-passwords.js';
-import {
-  applyBuildStepAction,
-  cancelBuild,
-  requestMerge,
-  stopActiveStepsAfterExit,
-} from './builds.js';
+import { cancelBuild, requestMerge, stopActiveStepsAfterExit } from './builds.js';
 import {
   addChiefWatch,
   clearChiefWake,
@@ -1569,33 +1564,6 @@ function buildDeps(deps: ChiefToolDeps) {
     githubBaseFetch: deps.githubBaseFetch,
     oauthClient: deps.oauthClient,
   };
-}
-export async function confirmBuild(
-  deps: ChiefToolDeps,
-  buildId: string,
-  actor?: string,
-): Promise<void> {
-  if (!deps.db.select().from(build).where(eq(build.id, buildId)).get()) {
-    throw new HttpError(404, `build ${buildId}`);
-  }
-  try {
-    await applyBuildStepAction(
-      buildDeps(deps),
-      buildId,
-      { action: 'confirm' },
-      actor,
-      'coordinator',
-    );
-  } catch (err) {
-    if (
-      err instanceof HttpError &&
-      err.status === 409 &&
-      err.message.endsWith('当前相位 building')
-    ) {
-      return;
-    }
-    throw err;
-  }
 }
 
 export interface WorkerMemoryCtx {

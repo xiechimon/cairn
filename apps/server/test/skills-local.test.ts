@@ -6,7 +6,6 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { composeChiefSystemPrompt } from '../src/services/chief.js';
 import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
-import { executeMcpTool } from '../src/services/mcp-face.js';
 import { scanLocalSkills } from '../src/services/skills.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
@@ -501,34 +500,6 @@ describe('the chief tool surface (rescanned source + delete_skills struck from t
       expect(prompt).not.toContain('deploy');
       addSkill(skillsDir, 'release', { name: 'release', description: 'release flow' });
       expect(composeChiefSystemPrompt(deps, s.team.id)).toBe(prompt);
-    } finally {
-      s.dispose();
-    }
-  });
-});
-
-describe('the mcp-face skills tool (rescanned source)', () => {
-  test('M1: executeMcpTool skills = the rescan projection', async () => {
-    const skillsDir = makeRoot();
-    addSkill(skillsDir, 'deploy', { name: 'deploy', description: '部署流程' });
-    const s = bootServer({ skillsDir });
-    try {
-      const text = await executeMcpTool(
-        {
-          db: s.db,
-          hub: s.hub,
-          machineHub: s.machineHub,
-          box: s.secretBox,
-          user: s.user,
-          reposDir: s.reposDir,
-          attachmentsDir: s.attachmentsDir,
-          skillsDir,
-        },
-        { teamId: s.team.id, user: s.user, grants: new Set(['Skills']) },
-        'skills',
-        {},
-      );
-      expect(JSON.parse(text)).toEqual([{ id: 'deploy', name: 'deploy', description: '部署流程' }]);
     } finally {
       s.dispose();
     }

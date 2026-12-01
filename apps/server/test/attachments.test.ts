@@ -739,7 +739,7 @@ describe('attachments -- read side', () => {
   });
 });
 
-describe('attachments — chief-tools / mcp-face tool', () => {
+describe('attachments — chief-tools', () => {
   test.each([
     ['config.yaml', 'application/yaml'],
     ['table.csv', 'application/vnd.ms-excel'],

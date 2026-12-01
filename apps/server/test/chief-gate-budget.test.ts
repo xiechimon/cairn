@@ -3,11 +3,9 @@ import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { build, chiefMessage, message, plan, project, step, todo } from '../src/db/schema.js';
 import { addChiefWatch } from '../src/services/chief.js';
-
-import { executeMcpTool } from '../src/services/mcp-face.js';
 import { reconcileOwners } from '../src/services/owner.js';
 import { getTodo } from '../src/services/todos.js';
-import { H, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
+import { H, registerChiefHarness, relay } from './chief-harness.js';
 import { finishStepForClaim, insertMachine } from './helpers.js';
 
 registerChiefHarness();
@@ -82,18 +80,7 @@ test.each(['chief', 'build'] as const)(
       truncated: boolean;
       nextBefore: string | null;
     };
-    for (const call of [
-      (args: Record<string, unknown>) => relay('conversation', args),
-      async (args: Record<string, unknown>) =>
-        JSON.parse(
-          await executeMcpTool(
-            toolDeps(),
-            { teamId: H.teamId, user: H.s.user, grants: new Set(['Conversation']) },
-            'conversation',
-            args,
-          ),
-        ),
-    ]) {
+    for (const call of [(args: Record<string, unknown>) => relay('conversation', args)]) {
       const first = (await call({ conversationId })) as Page;
       expect(JSON.stringify(first).length).toBeLessThanOrEqual(60000);
       expect(first.truncated).toBe(true);

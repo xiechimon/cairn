@@ -8,10 +8,5 @@
     "path": "apps/server/src/lib/keys.ts",
     "name": "newDeviceId",
     "reason": "Security surface deferred for dedicated security-review pass."
-  },
-  {
-    "path": "apps/server/src/services/mcp-face.ts",
-    "name": "grantedToolNames",
-    "reason": "Security surface deferred for dedicated security-review pass."
   }
 ]

@@ -14,7 +14,6 @@ import {
   agentMemory,
   autonomousMergeAdmission,
   build,
-  chiefMessage,
   chiefThread,
   coordinatorConversation,
   machine,
@@ -53,7 +52,7 @@ import { executeMemoryToolForStep } from '../src/services/memory-corrections.js'
 import { executeMemoryDocumentTool } from '../src/services/memory-documents.js';
 import { readMemoryTrace, writeMemoryTrace } from '../src/services/step-groups/memory-trace.js';
 import { writeSubscription } from '../src/services/step-groups/subscription.js';
-import { deliverQueuedMessage, drainTaskMessageQueue } from '../src/services/task-message-queue.js';
+import { deliverQueuedMessage } from '../src/services/task-message-queue.js';
 import { answerTaskQuestion } from '../src/services/thread-message.js';
 import { writeWorkerQuestion } from '../src/services/worker-question-store.js';
 import { AGENT_ID, H, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
@@ -975,37 +974,6 @@ function claimOnRunner(buildId: string) {
   return id;
 }
 
-async function mcpKey() {
-  const res = await req(H.s.app, 'POST', `/api/teams/${H.teamId}/api-keys`, {
-    name: 'MCP',
-    gitAccess: false,
-    mcpAccess: true,
-    toolGrants: { read: [], write: ['Message Todo', 'Reply Thread', 'Interrupt Thread'] },
-  });
-  return ((await res.json()) as { plaintext: string }).plaintext;
-}
-
-async function viaMcp(key: string, name: string, args: Record<string, unknown>) {
-  const res = await H.s.app.request('/api/mcp', {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${key}`,
-      'content-type': 'application/json',
-      accept: 'application/json, text/event-stream',
-    },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'tools/call',
-      params: { name, arguments: args },
-    }),
-  });
-  const text = await res.text();
-  expect(res.status, text).toBe(200);
-  expect(text).not.toContain('"isError":true');
-  return text;
-}
-
 test('a queued task message is judged against the time the user typed it', async () => {
   const task = await startedTask();
   const send = (body: Record<string, unknown>) =>
@@ -1024,55 +992,6 @@ test('a queued task message is judged against the time the user typed it', async
   workStep('s-queued', Date.now(), task.buildId);
   workerRepeat('s-queued');
   expect(rows()).toMatchObject([{ pointedRule: null, ownerWords: 'Conclusion first!' }]);
-});
-
-test.each([
-  ['message_todo', undefined],
-  ['reply_thread', 'steer'],
-  ['reply_thread', 'queue'],
-])('task text an MCP client sent with %s %s is not the user words', async (name, mode) => {
-  seedIndex(RULE);
-  const key = await mcpKey();
-  const task = await startedTask();
-  if (mode !== 'queue') task.finishSteps();
-  await tick();
-  await viaMcp(
-    key,
-    name,
-    name === 'message_todo'
-      ? { todoId: task.todoId, content: 'AGENT AUTHORED' }
-      : { threadId: task.todoId, content: 'AGENT AUTHORED', mode },
-  );
-  if (mode === 'queue') {
-    await tick();
-    task.finishSteps();
-    await drainTaskMessageQueue({ ...H.s.svc, steerOptions: undefined }, task.buildId);
-  }
-  await tick();
-  expect(
-    H.s.db.select().from(message).where(eq(message.content, 'AGENT AUTHORED')).all(),
-  ).toHaveLength(1);
-  workStep('s-mcp', Date.now(), task.buildId);
-  expect(workerRepeat('s-mcp')).toMatchObject({
-    correction: expect.stringContaining('not recorded'),
-  });
-  expect(rows()).toEqual([]);
-});
-
-test('Coordinator chat text an MCP client sent is not the user words', async () => {
-  seedIndex(RULE);
-  const key = await mcpKey();
-  await viaMcp(key, 'reply_thread', { threadId: H.threadId, content: 'AGENT AUTHORED' });
-  const sent = H.s.db
-    .select()
-    .from(chiefMessage)
-    .where(eq(chiefMessage.threadId, H.threadId))
-    .all()
-    .find((row) => row.content === 'AGENT AUTHORED')!;
-  const relayed = await turn('unused', null, [sent.id]);
-  const written = await reportRepeat(relayed);
-  expect(written.correction).toContain('not recorded');
-  expect(rows()).toEqual([]);
 });
 
 test('a steer a runner fetched but never acknowledged records no correction words', async () => {
@@ -1177,61 +1096,6 @@ test('a steer still undelivered when the turn reruns records no correction words
   expect(written.correction).toContain('not recorded');
   expect(rows()).toEqual([]);
 });
-
-test('a queued message the user typed stays theirs when an MCP interrupt sends it', async () => {
-  seedIndex(RULE);
-  const key = await mcpKey();
-  const task = await startedTask();
-  H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, task.todoId)).run();
-  await tick();
-  const queued = await req(H.s.app, 'POST', `/api/conversations/${task.buildId}/messages`, {
-    content: 'USER TYPED: conclusion first!',
-    mode: 'queue',
-    deliverAfterStop: true,
-  });
-  expect(queued.status, await queued.clone().text()).toBe(201);
-  await viaMcp(key, 'interrupt_thread', { threadId: task.todoId });
-  await tick();
-  expect(
-    H.s.db.select().from(message).where(eq(message.conversationId, task.buildId)).all(),
-  ).toMatchObject([{ content: 'USER TYPED: conclusion first!', sentByAgent: false }]);
-  workStep('s-after-interrupt', Date.now(), task.buildId);
-  workerRepeat('s-after-interrupt');
-  expect(rows()).toMatchObject([{ ownerWords: 'USER TYPED: conclusion first!' }]);
-});
-
-test.each([true, false])(
-  'an answer an MCP client gave to a Coordinator question is not the user words, parked %s',
-  async (parked) => {
-    seedIndex(RULE);
-    const key = await mcpKey();
-    const asking = await turn(null);
-    writeQuestion(
-      H.s.db,
-      H.threadId,
-      'ask-0000000009',
-      {
-        kind: ASK_USER_QUESTION_KIND,
-        requestId: 'ask-0000000009',
-        status: 'pending',
-        questions: [{ header: 'Next', question: 'Shall I go on?', options: [] }],
-        answers: null,
-        ...(parked ? { parkedAt: Date.now() } : {}),
-      },
-      Date.now(),
-    );
-    if (parked) asking.done();
-    await viaMcp(key, 'reply_thread', {
-      threadId: H.threadId,
-      requestId: 'ask-0000000009',
-      answers: [{ header: 'Next', text: 'AGENT AUTHORED' }],
-    });
-    const current = parked ? await turn(null, null, ['ask-0000000009']) : asking;
-    const written = await reportRepeat(current);
-    expect(written.correction).toContain('not recorded');
-    expect(rows()).toEqual([]);
-  },
-);
 
 test.each(['runner', 'server'])(
   'a Coordinator steer delivered by the %s records no correction words',

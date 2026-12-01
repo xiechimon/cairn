@@ -1,16 +1,12 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MCP_TOOL_REGISTRY } from '@cairn/shared';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { loadDaemonConfig } from '../../apps/daemon/src/config.js';
 import { createDaemonLogger } from '../../apps/daemon/src/log.js';
 import type { MachineHandle } from '../../apps/daemon/src/machine-loop.js';
 import { type StatePaths, statePaths } from '../../apps/daemon/src/state.js';
-import { message as messageTable, todo as todoTable } from '../../apps/server/src/db/schema.js';
-import { createApiKey } from '../../apps/server/src/services/api-keys.js';
+import { message as messageTable } from '../../apps/server/src/db/schema.js';
 import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import {
   api,
@@ -171,58 +167,4 @@ describe('MCP client face E2E: local config registration + every local server on
     const loadedLine = lines.find((l) => l.startsWith(`[mcp] loaded from ${mcpConfig}`));
     expect(loadedLine).toBe(`[mcp] loaded from ${mcpConfig}: dead, demo, unselected`);
   }, 150_000);
-});
-
-describe('M4b MCP server face E2E: real sdk Client against /api/mcp (02 §7.2)', () => {
-  test('Bearer key + allowlist full round trip: initialize/list/call; unauthorized tool denied; owner identity persisted', async () => {
-    const key = createApiKey(
-      { db: server.db },
-      {
-        teamId: server.teamId,
-        name: 'mcp-client-e2e',
-        gitAccess: false,
-        mcpAccess: true,
-        toolGrants: { read: ['Todos', 'Projects'], write: ['Create Todo'] },
-      },
-    );
-    const transport = new StreamableHTTPClientTransport(new URL(`${server.url}/api/mcp`), {
-      requestInit: { headers: { Authorization: `Bearer ${key.plaintext}` } },
-    });
-    const client = new Client({ name: 'e2e-mcp-client', version: '1.0' });
-    await client.connect(transport);
-
-    const list = await client.listTools();
-    expect(list.tools.map((t) => t.name).sort()).toEqual(['create_todo', 'projects', 'todos']);
-
-    const created = await client.callTool({
-      name: 'create_todo',
-      arguments: { projectId: world.projectId, title: 'MCP 客户端建的任务', spec: '外部客户端建' },
-    });
-    const text = JSON.stringify(created.content);
-    expect(text).toContain('MCP 客户端建的任务');
-    const row = server.db
-      .select()
-      .from(todoTable)
-      .all()
-      .find((t) => t.title === 'MCP 客户端建的任务');
-    expect(row).toBeDefined();
-    expect(row!.ownerId).not.toBeNull();
-
-    let denied = false;
-    try {
-      const res = await client.callTool({ name: 'machines', arguments: {} });
-      denied = res.isError === true;
-    } catch {
-      denied = true;
-    }
-    expect(denied).toBe(true);
-
-    await client.close();
-  }, 120_000);
-
-  test('registry allowlist shape: 29 = 15 read + 14 write, including Thread entry', () => {
-    expect(MCP_TOOL_REGISTRY).toHaveLength(29);
-    expect(MCP_TOOL_REGISTRY.filter((t) => t.kind === 'read')).toHaveLength(15);
-    expect(MCP_TOOL_REGISTRY.filter((t) => t.kind === 'write')).toHaveLength(14);
-  });
 });

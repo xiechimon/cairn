@@ -79,8 +79,6 @@ const ALLOWED: Record<string, string> = {
     'in-flight computer-call buffers keyed on unique callIds; dropComputerWaiters is the process-wide test cleanup seam',
   'apps/server/src/services/machine-deps.ts:DEFERRED_SIGNALS': 'constant lookup table',
   'apps/server/src/services/mail.ts:ACTIVE_ACCOUNT': 'constant lookup table',
-  'apps/server/src/services/mcp-face.ts:CHIEF_DESCRIPTIONS':
-    'constant map built from the constant CHIEF_REMOTE_TOOLS list',
   'apps/server/src/services/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
   'apps/server/src/services/memory-import.ts:IMPORT_BASENAMES': 'constant lookup table',
   'apps/server/src/services/merge-gate/readiness.ts:PASSING_CONCLUSIONS': 'constant lookup table',

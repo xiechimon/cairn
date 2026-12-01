@@ -33,7 +33,6 @@ export function isBrowserAuthExempt(pathname: string): boolean {
     (!pathname.startsWith('/api/machine/enroll/confirm') && pathname.startsWith('/api/machine/')) ||
     pathname === '/api/machine' ||
     pathname.startsWith('/api/webhook/') ||
-    pathname === '/api/mcp' ||
     pathname === '/api/oauth/callback' ||
     pathname === '/api/auth/access' ||
     pathname === '/api/auth/clerk/config' ||

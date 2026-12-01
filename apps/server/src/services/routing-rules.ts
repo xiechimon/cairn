@@ -473,8 +473,6 @@ export function withOverride(
   return Object.keys(merged).length > 0 ? merged : rule;
 }
 
-export const PLATFORM_LOCKED_MESSAGE = uiText('zh', 'http.routing.platform_locked');
-
 export function isMissingKeySwitchReason(reason: string): boolean {
   return (
     reason === uiText('zh', 'http.routing.switch_reason_missing_key') ||

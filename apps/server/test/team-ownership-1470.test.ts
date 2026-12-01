@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, test } from 'vitest';
 import {
   agentMemory,
@@ -8,7 +7,6 @@ import {
   chiefTurnUsage,
   message as messageTable,
   project as projectTable,
-  schedule as scheduleTable,
   team as teamTable,
   todo as todoTable,
   tokenUsage,
@@ -22,8 +20,7 @@ import {
   setCoordinatorInServer,
 } from '../src/services/coordinator-context.js';
 import { hasRepoBinding, projectRepoRef, toProjectRecord } from '../src/services/git.js';
-import { executeMcpTool } from '../src/services/mcp-face.js';
-import { AGENT_ID, H, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
+import { AGENT_ID, H, registerChiefHarness, relay } from './chief-harness.js';
 
 registerChiefHarness();
 
@@ -127,19 +124,6 @@ beforeEach(() => {
   insertUsage(THREAD_B, 200);
 });
 
-const ALL_GRANTS = new Set(['Run Builds', 'Schedule Todo', 'Conversation']);
-
-async function mcp(name: string, args: Record<string, unknown>): Promise<unknown> {
-  return JSON.parse(
-    await executeMcpTool(
-      toolDeps(),
-      { teamId: H.teamId, user: H.s.user, grants: ALL_GRANTS },
-      name,
-      args,
-    ),
-  );
-}
-
 async function rejection(p: Promise<unknown>): Promise<HttpError> {
   const err = await p.then(
     () => null,
@@ -149,58 +133,9 @@ async function rejection(p: Promise<unknown>): Promise<HttpError> {
   return err as HttpError;
 }
 
-function nextQuarter(): number {
-  return Math.ceil((nowMs() + 3_600_000) / 900_000) * 900_000;
-}
-
-function schedulesOf(todoId: string): number {
-  return H.s.db.select().from(scheduleTable).where(eq(scheduleTable.todoId, todoId)).all().length;
-}
-
 function memoryCount(): number {
   return H.s.db.select().from(agentMemory).all().length;
 }
-
-describe('#1470 MCP schedule_todo: the project a todo points at is team-checked too', () => {
-  test('U2 schedule_todo: an own-team todo pointing at another team project -> 404 project, no schedule created', async () => {
-    const err = await rejection(
-      mcp('schedule_todo', { todoId: CROSS, kind: 'once', at: nextQuarter() }),
-    );
-    expect(err.status).toBe(404);
-    expect(err.message).toBe(`project ${PROJ_B}`);
-    expect(schedulesOf(CROSS)).toBe(0);
-  });
-
-  test('U7 same-team paths unchanged: schedule_todo works as usual', async () => {
-    await mcp('schedule_todo', { todoId: OWN_TASK, kind: 'once', at: nextQuarter() });
-    expect(schedulesOf(OWN_TASK)).toBe(1);
-  });
-});
-
-describe('#1470 MCP conversation: cross-team and nonexistent are both 404', () => {
-  test.each([
-    ['build 对话', BUILD_B],
-    ['chief 对话', THREAD_B],
-  ])('U3 %s：他队 id 404，文案与不存在 id 同形', async (_label, id) => {
-    const cross = await rejection(mcp('conversation', { conversationId: id }));
-    const missingId = id.startsWith('chief-') ? `chief-${MISSING}` : MISSING;
-    const missing = await rejection(mcp('conversation', { conversationId: missingId }));
-    expect(cross.status).toBe(404);
-    expect(missing.status).toBe(404);
-    expect(cross.message).toBe(missing.message.replace(missingId, id));
-  });
-
-  test('U7 own-team build / chief conversations read as usual', async () => {
-    const own = (await mcp('conversation', { conversationId: OWN_BUILD })) as {
-      messages: { content: string }[];
-    };
-    expect(own.messages.map((m) => m.content)).toEqual(['本队对话']);
-    const chief = (await mcp('conversation', { conversationId: H.threadId })) as {
-      messages: { content: string }[];
-    };
-    expect(chief.messages.map((m) => m.content)).toEqual(['本队 chief 对话']);
-  });
-});
 
 describe('#1470 chief usage: only own-team builds and own-team chief turns are returned', () => {
   test('U4 full listing: no other-team builds / other-team chief turns', async () => {
