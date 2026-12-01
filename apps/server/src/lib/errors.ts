@@ -6,7 +6,12 @@ export class HttpError extends Error {
     readonly status: number,
     message: string,
     readonly reason?: string,
-    readonly fields?: { code?: string; running?: number; conflictJournalId?: string },
+    readonly fields?: {
+      code?: string;
+      running?: number;
+      conflictJournalId?: string;
+      retryAfterMs?: number;
+    },
   ) {
     super(message);
     this.name = 'HttpError';

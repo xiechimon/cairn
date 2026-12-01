@@ -22,7 +22,7 @@ import {
   todo,
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import { githubRepoReachable } from '../lib/github.js';
+import { GithubRateLimitedError, githubRepoReachable } from '../lib/github.js';
 import { type AppTokenReason, tokenValue } from '../lib/github-token.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import {
@@ -634,10 +634,10 @@ async function tryClaim(
     const blockerHandoff = await blockerHandoffForClaim(deps, cand.stepRow, cand.todoRow);
     if (!stillAuthorized()) return null;
     const claimRepoRef = githubRepoOfProject(projectOfTodo(db, cand.todoRow));
-    const repoResolution =
+    const repoResolution: { id: number | null; error: Error | null; transientHoldMs?: number } =
       claimRepoRef === null
         ? { id: null, error: null }
-        : await resolveClaimRepoId(deps, teamId, claimRepoRef);
+        : await resolveClaimRepoId(deps, teamId, claimRepoRef, cand.stepRow.holdCount);
     let won: boolean | Error;
     let claimedAt = 0;
     let claimProject: ReturnType<typeof projectOfTodo>;
@@ -728,6 +728,17 @@ async function tryClaim(
         )
           return false;
         claimedAt = nextClaimGeneration(cand.stepRow, nowMs());
+        if (repoResolution.transientHoldMs !== undefined) {
+          tx.update(step)
+            .set({
+              holdReason: CLAIM_REPO_LOOKUP_HOLD_REASON,
+              holdUntil: nowMs() + repoResolution.transientHoldMs,
+              holdCount: cand.stepRow.holdCount + 1,
+            })
+            .where(pendingClaimPredicate(cand.stepRow, nowMs()))
+            .run();
+          return false;
+        }
         if (repoResolution.error !== null) {
           return failPendingClaim(settleDeps, cand.stepRow, repoResolution.error.message)
             ? repoResolution.error
@@ -872,11 +883,61 @@ async function tryClaim(
   );
 }
 
+const CLAIM_REPO_ID_CACHE_TTL_MS = 10 * 60_000;
+const CLAIM_REPO_LOOKUP_HOLD_BASE_MS = 5_000;
+const CLAIM_REPO_LOOKUP_HOLD_MAX_MS = 120_000;
+const CLAIM_REPO_LOOKUP_HOLD_REASON = 'github-lookup';
+
+const claimRepoIdCache = new WeakMap<object, Map<string, { id: number; expiresAt: number }>>();
+
+function claimRepoCacheFor(db: object): Map<string, { id: number; expiresAt: number }> {
+  let cache = claimRepoIdCache.get(db);
+  if (cache === undefined) {
+    cache = new Map();
+    claimRepoIdCache.set(db, cache);
+  }
+  return cache;
+}
+
+function isTransientClaimRepoLookupError(error: unknown): boolean {
+  if (error instanceof GithubRateLimitedError) return true;
+  return (
+    error instanceof HttpError &&
+    (error.status === 429 || error.status === 502 || error.status === 503 || error.status === 504)
+  );
+}
+
+function claimRepoHoldMs(error: unknown, holdCount: number, now: number): number {
+  const rawRetryMs =
+    error instanceof GithubRateLimitedError
+      ? (() => {
+          const at = error.retryAt(now);
+          return at === null ? null : Math.max(0, at - now);
+        })()
+      : error instanceof HttpError && typeof error.fields?.retryAfterMs === 'number'
+        ? error.fields.retryAfterMs
+        : null;
+  const exponential = Math.min(
+    CLAIM_REPO_LOOKUP_HOLD_BASE_MS * 2 ** Math.min(holdCount, 4),
+    CLAIM_REPO_LOOKUP_HOLD_MAX_MS,
+  );
+  if (rawRetryMs === null) return exponential;
+  return Math.max(
+    CLAIM_REPO_LOOKUP_HOLD_BASE_MS,
+    Math.min(rawRetryMs, CLAIM_REPO_LOOKUP_HOLD_MAX_MS),
+  );
+}
+
 async function resolveClaimRepoId(
   deps: MachineDeps,
   teamId: string,
   ref: { owner: string; repo: string },
-): Promise<{ id: number | null; error: Error | null }> {
+  holdCount: number,
+): Promise<{ id: number | null; error: Error | null; transientHoldMs?: number }> {
+  const cache = claimRepoCacheFor(deps.db);
+  const cacheKey = `${teamId}:${ref.owner.toLowerCase()}/${ref.repo.toLowerCase()}`;
+  const cached = cache.get(cacheKey);
+  const now = nowMs();
   let appReason: AppTokenReason = 'app-token-unavailable';
   try {
     const token = await githubReadToken(deps, teamId, ref, (reason) => {
@@ -891,14 +952,30 @@ async function resolveClaimRepoId(
           appReason,
         ),
       };
+    if (cached !== undefined && now < cached.expiresAt) {
+      return { id: cached.id, error: null };
+    }
     const probe = await githubRepoReachable(
       deps.githubFetch ?? fetch,
       tokenValue(token),
       ref.owner,
       ref.repo,
     );
+    if (probe.id !== null) {
+      cache.set(cacheKey, { id: probe.id, expiresAt: now + CLAIM_REPO_ID_CACHE_TTL_MS });
+    }
     return { id: probe.id, error: null };
   } catch (error) {
+    if (isTransientClaimRepoLookupError(error)) {
+      if (cached !== undefined) {
+        return { id: cached.id, error: null };
+      }
+      return {
+        id: null,
+        error: null,
+        transientHoldMs: claimRepoHoldMs(error, holdCount, nowMs()),
+      };
+    }
     return {
       id: null,
       error: new Error(

@@ -355,9 +355,13 @@ function mapUpstreamStatus(
     return new HttpError(410, `github resource gone: ${url}`);
   }
   if (isRateLimited(res)) {
+    const retryAt = rateLimitOf(url, res).retryAt(Date.now());
+    const retryAfterMs = retryAt !== null ? Math.max(0, retryAt - Date.now()) : undefined;
     return new HttpError(
       429,
       'github api rate limit exceeded (unauthenticated 60 req/h per IP); retry later',
+      undefined,
+      retryAfterMs !== undefined ? { retryAfterMs } : undefined,
     );
   }
   if (res.status === 409) {

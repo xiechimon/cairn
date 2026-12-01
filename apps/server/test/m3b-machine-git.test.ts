@@ -1295,17 +1295,19 @@ describe('github app-configured step credential fails closed', () => {
   });
 
   test.each([
+    ['timeout', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))],
     [
-      'timeout',
-      () => Promise.reject(new DOMException('timed out', 'TimeoutError')),
-      'lookup failed',
+      'rate limit',
+      () => new Response(null, { status: 429, headers: { 'retry-after': '12' } }),
     ],
-    ['rate limit', () => new Response(null, { status: 429 }), 'rate limited'],
-    ['upstream outage', () => new Response(null, { status: 503 }), 'lookup failed'],
+    ['upstream outage', () => new Response(null, { status: 503 })],
   ] as const)(
-    'a repository probe %s fails the step visibly on the first poll',
-    async (_, reply, reason) => {
-      const githubFetch = vi.fn(async () => reply());
+    'a repository probe %s backs off with holdUntil instead of failing the step, and recovers on retry',
+    async (_, reply) => {
+      let recovered = false;
+      const githubFetch = vi.fn(async () =>
+        recovered ? Response.json({ id: 4242, full_name: 'owner/repo' }) : reply(),
+      );
       const w = await setupGitWorld({ githubFetch });
       w.s.db
         .update(projectTable)
@@ -1324,19 +1326,95 @@ describe('github app-configured step credential fails closed', () => {
         },
       );
       const buildId = w.startBuild();
-      const claim = await call(w.s.app, 'POST', '/api/machine/tasks/claim', {
+      const firstPoll = await call(w.s.app, 'POST', '/api/machine/tasks/claim', {
         cred: w.token,
         body: {},
       });
-      expect(claim.status).toBe(200);
-      expect(await claim.json()).toMatchObject({ step: null });
-      const failed = w.s.db.select().from(stepTable).where(eq(stepTable.buildId, buildId)).get();
-      expect(failed).toMatchObject({ status: 'failed', claimedRepoId: null });
-      const build = w.s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get();
-      expect(build?.errorMessage).toContain(reason);
+      expect(firstPoll.status).toBe(200);
+      expect(await firstPoll.json()).toMatchObject({ step: null });
+      const held = w.s.db.select().from(stepTable).where(eq(stepTable.buildId, buildId)).get();
+      expect(held).toMatchObject({
+        status: 'pending',
+        claimedRepoId: null,
+        holdReason: 'github-lookup',
+        holdCount: 1,
+      });
+      expect(held?.holdUntil).toBeGreaterThan(Date.now());
+      const heldBuild = w.s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get();
+      expect(heldBuild?.errorMessage).toBeNull();
+      expect(heldBuild?.retryAttempt).toBe(0);
       expect(githubFetch).toHaveBeenCalledTimes(1);
+
+      const immediatePoll = await call(w.s.app, 'POST', '/api/machine/tasks/claim', {
+        cred: w.token,
+        body: {},
+      });
+      expect(immediatePoll.status).toBe(200);
+      expect(await immediatePoll.json()).toMatchObject({ step: null });
+      expect(githubFetch).toHaveBeenCalledTimes(1);
+
+      recovered = true;
+      w.s.db
+        .update(stepTable)
+        .set({ holdUntil: Date.now() - 1 })
+        .where(eq(stepTable.id, held!.id))
+        .run();
+      const recoveredClaim = await w.claim();
+      expect(recoveredClaim.step.id).toBe(held!.id);
+      const claimedRow = w.s.db.select().from(stepTable).where(eq(stepTable.id, held!.id)).get();
+      expect(claimedRow).toMatchObject({
+        status: 'claimed',
+        claimedRepoId: 4242,
+        holdReason: null,
+        holdUntil: null,
+      });
+      expect(githubFetch).toHaveBeenCalledTimes(2);
     },
   );
+
+  test('cached githubRepoId avoids extra GitHub API lookups and falls back to stale cache on 429', async () => {
+    let failUpstream = false;
+    const githubFetch = vi.fn(async () =>
+      failUpstream
+        ? new Response(null, { status: 429 })
+        : Response.json({ id: 4242, full_name: 'owner/repo' }),
+    );
+    const w = await setupGitWorld({ githubFetch });
+    w.s.db
+      .update(projectTable)
+      .set({ repoKind: 'github', githubRepo: 'owner/repo' })
+      .where(eq(projectTable.id, w.projectId))
+      .run();
+    upsertGithubConnection(
+      { db: w.s.db, box: w.s.secretBox },
+      {
+        teamId: w.s.team.id,
+        login: 'human',
+        githubUserId: 12,
+        githubName: 'Human',
+        accessToken: 'identity-test-user',
+        scope: 'repo',
+      },
+    );
+
+    const build1 = w.startBuild();
+    const claim1 = await w.claim();
+    expect(githubFetch).toHaveBeenCalledTimes(1);
+    expect(
+      w.s.db.select().from(stepTable).where(eq(stepTable.id, claim1.step.id)).get()?.claimedRepoId,
+    ).toBe(4242);
+    w.s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.buildId, build1)).run();
+    w.s.db.update(todoTable).set({ phase: 'todo' }).where(eq(todoTable.id, w.todoId)).run();
+
+    failUpstream = true;
+    const build2 = w.startBuild();
+    const claim2 = await w.claim();
+    expect(githubFetch).toHaveBeenCalledTimes(1);
+    expect(
+      w.s.db.select().from(stepTable).where(eq(stepTable.id, claim2.step.id)).get()?.claimedRepoId,
+    ).toBe(4242);
+    w.s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.buildId, build2)).run();
+  });
 
   test('a missing read credential returns 503 and exposes the App failure on the step', async () => {
     const githubFetch = vi.fn(async () => Response.json({ id: 4242, full_name: 'owner/repo' }));
