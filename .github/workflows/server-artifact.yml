@@ -1,0 +1,123 @@
+name: server-artifact
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full 40-hex commit SHA on main (defaults to current main head)
+        required: false
+        type: string
+
+concurrency:
+  group: server-artifact-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CAIRN_HEAVY_GATE_BYPASS: '1'
+
+jobs:
+  publish-server-artifact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Resolve and validate target SHA on main
+        id: target
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_SHA: ${{ inputs.sha }}
+          GITHUB_SHA_VAL: ${{ github.sha }}
+        run: |
+          sha="${INPUT_SHA:-$GITHUB_SHA_VAL}"
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "refused: invalid sha '$sha'" >&2
+            exit 2
+          fi
+          tip_out="$(node scripts/ops/release-tip.mjs "$sha")"
+          if [ "$tip_out" != "on_main=true" ]; then
+            echo "refused: $sha is not on main ($tip_out)" >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build server and web
+        env:
+          CAIRN_BUILD_COMMIT: ${{ steps.target.outputs.sha }}
+        run: |
+          (cd apps/server && node build.mjs)
+          pnpm --filter @cairn/web build
+
+      - name: Stage and pack server release tarball
+        id: pack
+        env:
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          node scripts/ops/stage-server-artifact.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/staged" "$TARGET_SHA"
+          node_major="$(node -p "process.versions.node.split('.')[0]")"
+          asset="cairn-server-${TARGET_SHA:0:12}-linux-x64-node${node_major}.tar.gz"
+          tar --numeric-owner --owner=0 --group=0 -C "$RUNNER_TEMP/staged" -czf "$RUNNER_TEMP/$asset" .
+          (cd "$RUNNER_TEMP" && sha256sum "$asset" > "$asset.sha256")
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+
+      - name: Publish prebuilt bundle to rolling server-artifacts release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ASSET: ${{ steps.pack.outputs.asset }}
+        run: |
+          if ! gh release view server-artifacts >/dev/null 2>&1; then
+            gh release create server-artifacts \
+              --prerelease \
+              --title "Server prebuilt artifacts" \
+              --notes "Rolling CI-built server+web release bundles for self-deploy." \
+              --target main
+          fi
+          gh release upload server-artifacts \
+            "$RUNNER_TEMP/$ASSET" \
+            "$RUNNER_TEMP/$ASSET.sha256" \
+            --clobber
+
+      - name: Prune oldest prebuilt server tarballs beyond newest 10
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view server-artifacts --json assets | node -e '
+            const fs = require("node:fs");
+            const { execFileSync } = require("node:child_process");
+            const data = JSON.parse(fs.readFileSync(0, "utf8"));
+            const assets = data.assets || [];
+            const tarballs = assets
+              .filter((a) => /^cairn-server-.*\.tar\.gz$/.test(a.name))
+              .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+            const keep = new Set();
+            for (const t of tarballs.slice(0, 10)) {
+              keep.add(t.name);
+              keep.add(t.name + ".sha256");
+            }
+            for (const a of assets) {
+              if (!a.name.startsWith("cairn-server-") || keep.has(a.name)) continue;
+              try {
+                execFileSync("gh", ["release", "delete-asset", "server-artifacts", a.name, "-y"], { stdio: "inherit" });
+              } catch {}
+            }
+          '

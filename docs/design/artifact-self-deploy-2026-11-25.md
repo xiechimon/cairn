@@ -37,8 +37,8 @@ The running application path is a symlink to an immutable release containing `di
 
 ## Service-manager adapters
 
-- launchd: installer writes one LaunchAgent for the watcher with `StartInterval=120` and `RunAtLoad=true`. The deployer stops the server with `launchctl bootout` and starts it with `launchctl bootstrap` using the plist path supplied by host env; an absent service is treated as already stopped, while a present service is booted out. Forced proof can use `kickstart -k` for restart, but stop/start remains the deploy path because database restore requires a stopped process.
-- systemd: installer writes one oneshot service and timer. The timer uses a two-minute interval with explicit accuracy; the deployer uses `systemctl --user stop` and `start` for the configured server unit.
+- launchd: installer writes one LaunchAgent for the watcher with `StartInterval=15` and `RunAtLoad=true`. The deployer stops the server with `launchctl bootout` and starts it with `launchctl bootstrap` using the plist path supplied by host env; an absent service is treated as already stopped, while a present service is booted out. Forced proof can use `kickstart -k` for restart, but stop/start remains the deploy path because database restore requires a stopped process.
+- systemd: installer writes one oneshot service and timer. The timer uses a 15-second interval with explicit accuracy; the deployer uses `systemctl --user stop` and `start` for the configured server unit.
 
 Both adapters run the same shell functions and the same deployer. There is no separate cloud or Mac algorithm.
 
@@ -60,4 +60,4 @@ Both adapters run the same shell functions and the same deployer. There is no se
 
 ## Validation
 
-Red-first operational tests cover exact-SHA CI binding, pagination, malformed and non-main refusal, artifact staging and external dependency copying, atomic symlink replacement, launchd and systemd adapter commands, busy waiting, health-check rollback, post-snapshot write preservation, interruption recovery, hold, failure markers and the two-minute scheduler configuration. A server test covers the Coordinator claim pause while the deployment lease drains. Live proof on the first host records `DEPLOYED_SHA` advancing without hand deployment and a forced unhealthy target rolling back.
+Red-first operational tests cover exact-SHA CI binding, pagination, malformed and non-main refusal, artifact staging, prebuilt artifact download with checksum and fallback, atomic symlink replacement, launchd and systemd adapter commands, busy waiting, health-check rollback, post-snapshot write preservation, interruption recovery, hold, failure markers and the 15-second scheduler configuration. A server test covers the Coordinator claim pause while the deployment lease drains. Live proof on the first host records `DEPLOYED_SHA` advancing without hand deployment and a forced unhealthy target rolling back.

@@ -143,4 +143,50 @@ describe('createReleaseWatcher', () => {
     expect(triggers).toHaveLength(0);
     watcher.stop();
   });
+
+  test('polls every 2 minutes by default and preserves latest release on ETag 304', async () => {
+    vi.useFakeTimers();
+    const homeDir = makeTestTempDir('cairn-watcher-etag-');
+    cleanupDirs.push(homeDir);
+    vi.stubEnv('CAIRN_SERVER_VERSION', '0.1.720');
+
+    const db = openMemoryDb();
+    const seenIfNoneMatch: Array<string | null> = [];
+    const watcher = createReleaseWatcher({
+      db,
+      homeDir,
+      autoStart: true,
+      initialDelayMs: 1_000,
+      fetchImpl: async (_url, init) => {
+        const headers = new Headers(init?.headers);
+        const tag = headers.get('if-none-match');
+        seenIfNoneMatch.push(tag);
+        if (tag === '"etag-725"') {
+          return new Response(null, { status: 304 });
+        }
+        return new Response(
+          JSON.stringify({
+            version: '0.1.725',
+            files: {
+              arm64: { name: 'Cairn-0.1.725-mac-arm64.zip', size: 100, sha256: 'a'.repeat(64) },
+            },
+          }),
+          { status: 200, headers: { etag: '"etag-725"' } },
+        );
+      },
+    });
+
+    try {
+      await vi.advanceTimersByTimeAsync(1_100);
+      expect(seenIfNoneMatch).toEqual([null]);
+      expect(watcher.latestRelease()).toBe('0.1.725');
+
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(seenIfNoneMatch).toEqual([null, '"etag-725"']);
+      expect(watcher.latestRelease()).toBe('0.1.725');
+    } finally {
+      watcher.stop();
+      vi.useRealTimers();
+    }
+  });
 });

@@ -66,6 +66,7 @@ try {
   writeFileSync(join(temp, 'DEPLOYED_SHA'), `${sha}\n`, { mode: 0o600 });
   for (const required of [
     'dist/index.mjs',
+    'dist/rehearse-migrations.mjs',
     'dist/photon_rs_bg.wasm',
     'web/index.html',
     'drizzle/meta/_journal.json',

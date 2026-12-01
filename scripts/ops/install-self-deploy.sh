@@ -63,7 +63,7 @@ case "$MODE" in
     <string>$escaped_env</string>
   </array>
   <key>StartInterval</key>
-  <integer>120</integer>
+  <integer>15</integer>
   <key>RunAtLoad</key>
   <true/>
   <key>StandardOutPath</key>
@@ -106,9 +106,9 @@ EOF2
 Description=Check for deployable Cairn main commits
 
 [Timer]
-OnBootSec=2min
-OnUnitActiveSec=2min
-AccuracySec=30s
+OnBootSec=15s
+OnUnitActiveSec=15s
+AccuracySec=5s
 Persistent=true
 
 [Install]

@@ -73,7 +73,23 @@ await build({
   logLevel: 'info',
 });
 
+await build({
+  entryPoints: ['src/rehearse-migrations.ts'],
+  outfile: 'dist/rehearse-migrations.mjs',
+  bundle: true,
+  platform: 'node',
+  target: 'node22',
+  format: 'esm',
+  external: ['better-sqlite3'],
+  banner: { js: banner },
+  sourcemap: false,
+  logLevel: 'info',
+});
+
 execFileSync(process.execPath, ['--check', resolve(root, 'dist/index.mjs')], { stdio: 'inherit' });
+execFileSync(process.execPath, ['--check', resolve(root, 'dist/rehearse-migrations.mjs')], {
+  stdio: 'inherit',
+});
 
 mkdirSync(resolve(root, 'dist'), { recursive: true });
 const photonRequire = createRequire(

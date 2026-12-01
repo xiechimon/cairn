@@ -19,7 +19,7 @@ fi
 mkdir -p "$STATE"
 runner="$(mktemp -d "$STATE/deploy-bootstrap.XXXXXX")"
 trap 'rm -rf "$runner"' EXIT
-for script in deploy-self.sh github-ci-evidence.mjs secret-redaction.mjs stage-server-artifact.mjs; do
+for script in deploy-self.sh github-ci-evidence.mjs secret-redaction.mjs stage-server-artifact.mjs fetch-server-artifact.mjs; do
   git -C "$CHECKOUT" show "$TARGET:scripts/ops/$script" >"$runner/$script"
 done
 CAIRN_DEPLOY_RUNNING_COPY=1 CAIRN_DEPLOY_OPS_DIR="$runner" exec bash "$runner/deploy-self.sh" "$TARGET"

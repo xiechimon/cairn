@@ -122,6 +122,12 @@
     },
     {
       "type": "env",
+      "key": "CAIRN_DEPLOY_ARTIFACT_BASE",
+      "scope": "dev-tooling",
+      "userScenario": "Nothing to set: optional prebuilt server bundle URL (or off to force local builds) read only by self-hosted deploy scripts under scripts/ops."
+    },
+    {
+      "type": "env",
       "key": "CAIRN_DEPLOY_BACKUPS",
       "scope": "dev-tooling",
       "userScenario": "Nothing to set: read only by the self-hosted deploy scripts under scripts/ops on a server you run yourself; the Mac app and its users never see it."

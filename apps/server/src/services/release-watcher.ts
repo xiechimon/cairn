@@ -13,7 +13,7 @@ import {
   requestHostUpdate,
 } from './server-version.js';
 
-const DEFAULT_POLL_INTERVAL_MS = 15 * 60_000;
+const DEFAULT_POLL_INTERVAL_MS = 2 * 60_000;
 const DEFAULT_INITIAL_DELAY_MS = 30_000;
 const MANIFEST_TIMEOUT_MS = 15_000;
 
@@ -41,6 +41,7 @@ export function createReleaseWatcher(opts: {
   const initialDelayMs = opts.initialDelayMs ?? DEFAULT_INITIAL_DELAY_MS;
 
   let latest: string | null = null;
+  let etag: string | null = null;
   let inFlight: Promise<string | null> | null = null;
   let stopped = false;
   let bootTimer: ReturnType<typeof setTimeout> | null = null;
@@ -51,14 +52,21 @@ export function createReleaseWatcher(opts: {
     const { desktopManifestUrl } = resolveUpdateFeedBase(env);
     try {
       const response = await fetchFn(desktopManifestUrl, {
-        headers: { accept: 'application/json' },
+        headers: {
+          accept: 'application/json',
+          ...(etag === null ? {} : { 'if-none-match': etag }),
+        },
         signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS),
       });
-      if (!response.ok) return latest;
-      const raw = (await response.json()) as unknown;
-      const parsed = desktopReleaseManifestSchema.safeParse(raw);
-      if (!parsed.success) return latest;
-      latest = parsed.data.version;
+      if (response.status !== 304) {
+        if (!response.ok) return latest;
+        const nextEtag = response.headers.get('etag');
+        if (nextEtag !== null && nextEtag !== '') etag = nextEtag;
+        const raw = (await response.json()) as unknown;
+        const parsed = desktopReleaseManifestSchema.safeParse(raw);
+        if (!parsed.success) return latest;
+        latest = parsed.data.version;
+      }
     } catch (error) {
       opts.logger?.debug({ err: error }, 'release watcher manifest check failed');
       return latest;

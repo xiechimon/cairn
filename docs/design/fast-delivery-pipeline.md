@@ -1,0 +1,34 @@
+# Fast delivery pipeline — plan, 2026-12-01
+
+Owner decisions (ian, 2026-12-01):
+
+1. `1. A`: Routine desktop releases build and publish macOS `arm64` first (~6-8 min); Intel `x64`, Windows, and Linux desktop archives run on a daily/manual schedule rather than blocking routine iterations.
+2. `2. A`: CI prebuilds server + web release bundles; `tw-dev` polls every 15s, verifies checksums, rehearses migrations, swaps atomically, and keeps automatic rollback.
+3. Multi-machine fleet sync: server leads updates; `runner-latest.json` decouples from the full Electron bundle so standalone Runners follow within minutes via heartbeat without interrupting active work; connected laptops catch up at idle.
+4. Any web UI change requires ian's visual inspection and explicit approval before landing.
+
+## Boundaries
+
+| # | In scope | Out of scope | Files | Red test |
+|---|---|---|---|---|
+| 1 | CI prebuilt `server+web` artifact download + SHA-256 verification + self-contained migration rehearsal + local-build fallback + 15s `install-self-deploy.sh` polling cadence | Changes to `ci.yml`, `desktop-release.yml`, or any web UI file | `apps/server/src/rehearse-migrations.ts`, `apps/server/build.mjs`, `scripts/ops/stage-server-artifact.mjs`, `scripts/ops/fetch-server-artifact.mjs`, `scripts/ops/deploy-self.sh`, `scripts/ops/deploy-watch.sh`, `scripts/ops/install-self-deploy.sh`, `.github/workflows/server-artifact.yml` | `scripts/ops/deploy-self.test.mjs` |
+| 2 | Faster 2-minute `release-watcher` polling with HTTP `If-None-Match` ETag conditional requests | Changing `desktop-latest.json` / `runner-latest.json` schemas or desktop updater behavior | `apps/server/src/services/release-watcher.ts` | `apps/server/test/release-watcher.test.ts` |
+| 3 | Shared JS build reused across desktop packagers, `arm64`-first fast desktop release, and decoupled fast Linux Runner release | Server self-deploy scripts and web UI | `.github/workflows/desktop-release.yml`, `.github/workflows/desktop-release-finalize.yml`, `apps/desktop/scripts/release-manifest.mjs` | `scripts/desktop-release.test.mjs` |
+| 4 | CI preflight concurrency/deduplication and isolated `--real-mac-runner` local verification hook | Merge-queue safety invariants (`green-main`) | `scripts/ops/agent-passage.mjs`, `.github/workflows/ci.yml` | `scripts/ops/agent-passage.test.mjs` |
+| 5 | Zero-mock real-stack Golden Journeys regression gate covering core user flows | Deleting existing unit/integration tests | `apps/web/e2e/golden-journeys.spec.ts` | `apps/web/e2e/golden-journeys.spec.ts` |
+
+## User scenario
+
+Someone running Cairn on a self-hosted Linux/macOS server (`tw-dev`), a MacBook desktop app, and standalone Runners lands a fix on `main`. Previously, `tw-dev` waited up to 2 minutes for the deploy timer and then spent minutes running `pnpm install`, building the server, and compiling Vite assets on a constrained VPS, while the server's `release-watcher` polled only every 15 minutes without ETag caching. After this change, CI publishes a verified `cairn-server-<sha12>-<platform>-node<major>.tar.gz` + `.sha256` tarball once on green `main`, `install-self-deploy.sh` polls every 15 seconds, and `deploy-self.sh` downloads the verified archive, rehearses SQLite migrations via the bundled `rehearse-migrations.mjs`, and swaps atomically without compiling on the host — falling back cleanly to the local build if the prebuilt archive is unavailable or fails verification. No new accounts, keys, or secrets are required; fallback and rollback behavior remain unchanged.
+
+## Edge cases
+
+| Edge case | What the user sees | Proving test | Slice/Status |
+|---|---|---|---|
+| Installer writes 15s launchd (`StartInterval=15`) and systemd (`OnBootSec=15s`, `OnUnitActiveSec=15s`, `AccuracySec=5s`) timers | Faster discovery on `tw-dev` and launchd hosts with zero host-specific values in repo | `scripts/ops/deploy-self.test.mjs` | this change |
+| Prebuilt tarball is valid and matches target SHA + checksum | `deploy-self.sh` stages release from archive, runs migration rehearsal, swaps atomically, and skips `pnpm install` and `vite`/`esbuild` builds | `scripts/ops/deploy-self.test.mjs` | this change |
+| Prebuilt tarball is missing (404), has wrong `.sha256`, or mismatches `DEPLOYED_SHA` | Prebuilt fetch refuses tampered/missing archive cleanly and falls back to local `build_candidate` so deployment still succeeds | `scripts/ops/deploy-self.test.mjs` | this change |
+| `release-watcher` default poll is 2 minutes and handles HTTP `304 Not Modified` via `ETag` / `If-None-Match` | Connected Runners and desktop apps discover new releases within 2 minutes without redundant GitHub payload downloads | `apps/server/test/release-watcher.test.ts` | this change |
+| Desktop `arm64`-first release without waiting for Intel/Windows and decoupled fast `runner-latest.json` | MacBook desktop and Linux Runners sync within minutes | `scripts/desktop-release.test.mjs` | later: slice-a2 |
+| Local `--real-mac-runner` isolated stack verification | Mac desktop/Chrome journeys run against isolated server without touching production DB | `scripts/ops/agent-passage.test.mjs` | later: slice-a3 |
+| Real-stack Golden Journeys regression gate without API mocks | Cross-layer contract breaks block merge before landing | `apps/web/e2e/golden-journeys.spec.ts` | later: slice-a4 |

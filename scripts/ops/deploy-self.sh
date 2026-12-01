@@ -71,6 +71,7 @@ RUNNER_LAUNCHD_LABEL="${CAIRN_DEPLOY_RUNNER_LAUNCHD_LABEL:-com.cairn.daemon}"
 RUNNER_LAUNCHD_PLIST="${CAIRN_DEPLOY_RUNNER_LAUNCHD_PLIST:-$HOME/Library/LaunchAgents/$RUNNER_LAUNCHD_LABEL.plist}"
 RUNNER_PROCESS_PATTERN="${CAIRN_DEPLOY_RUNNER_PROCESS_PATTERN:-}"
 COORDINATOR_WAIT_SECONDS="${CAIRN_DEPLOY_COORDINATOR_WAIT_SECONDS:-600}"
+ARTIFACT_BASE="${CAIRN_DEPLOY_ARTIFACT_BASE:-}"
 DB="$DATA_DIR/server.db"
 IN_PROGRESS="$STATE/in-progress"
 BLOCKERS="$STATE/busy-blockers"
@@ -83,7 +84,7 @@ if [ "${CAIRN_DEPLOY_RUNNING_COPY:-}" != 1 ]; then
   ops_dir="$(cd "$(dirname "$0")" && pwd)"
   running_dir="$(mktemp -d "$STATE/deploy-self.running.XXXXXX")"
   cp "$0" "$running_dir/deploy-self.sh"
-  cp "$ops_dir/github-ci-evidence.mjs" "$ops_dir/secret-redaction.mjs" "$ops_dir/stage-server-artifact.mjs" "$running_dir/"
+  cp "$ops_dir/github-ci-evidence.mjs" "$ops_dir/secret-redaction.mjs" "$ops_dir/stage-server-artifact.mjs" "$ops_dir/fetch-server-artifact.mjs" "$running_dir/"
   CAIRN_DEPLOY_RUNNING_COPY=1 CAIRN_DEPLOY_COPY_DIR="$running_dir" exec bash "$running_dir/deploy-self.sh" "$@"
 fi
 OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -458,14 +459,52 @@ rehearse_migrations() {
   rm -rf "$SCRATCH"
 }
 
+copy_sidecar_to_release() {
+  local release="$1" sidecar
+  for sidecar in "$PREVIOUS_RELEASE"/tsnet-sidecar*; do
+    [ ! -f "$sidecar" ] || cp -p "$sidecar" "$release/" || return 1
+  done
+}
+
+rehearse_migrations_from_release() {
+  local release="$1" copy="$SCRATCH/server.db" count
+  rm -rf "$SCRATCH" || return 1
+  mkdir -p "$SCRATCH" || return 1
+  sqlite3 "$DB" ".backup '$copy'" || return 1
+  count="$(sqlite3 "$copy" 'select count(*) from __drizzle_migrations')" || return 1
+  [ "$count" -gt 0 ] || return 1
+  (cd "$release" && node "$release/dist/rehearse-migrations.mjs" "$copy") || return 1
+  [ "$(sqlite3 "$copy" 'pragma integrity_check')" = ok ] || return 1
+  [ -z "$(sqlite3 "$copy" 'pragma foreign_key_check')" ] || return 1
+  rm -rf "$SCRATCH"
+}
+
 stage_release() {
   RELEASE_DIR="$RELEASES/$(date -u +%Y%m%dT%H%M%SZ)-${TARGET:0:12}"
   [ ! -e "$RELEASE_DIR" ] || RELEASE_DIR="$RELEASE_DIR-$$"
   node "$OPS_DIR/stage-server-artifact.mjs" "$BUILD_CHECKOUT" "$RELEASE_DIR" "$TARGET" || return 1
-  local sidecar
-  for sidecar in "$PREVIOUS_RELEASE"/tsnet-sidecar*; do
-    [ ! -f "$sidecar" ] || cp -p "$sidecar" "$RELEASE_DIR/" || return 1
-  done
+  copy_sidecar_to_release "$RELEASE_DIR"
+}
+
+fetch_prebuilt_release() {
+  case "$ARTIFACT_BASE" in
+    off | none) return 1 ;;
+  esac
+  RELEASE_DIR="$RELEASES/$(date -u +%Y%m%dT%H%M%SZ)-${TARGET:0:12}"
+  [ ! -e "$RELEASE_DIR" ] || RELEASE_DIR="$RELEASE_DIR-$$"
+  local fetch_args=(--repo "$REPO" --sha "$TARGET" --dest "$RELEASE_DIR")
+  [ -z "$ARTIFACT_BASE" ] || fetch_args+=(--base-url "$ARTIFACT_BASE")
+  if ! node "$OPS_DIR/fetch-server-artifact.mjs" "${fetch_args[@]}"; then
+    rm -rf "$RELEASE_DIR"
+    RELEASE_DIR=""
+    return 1
+  fi
+  if ! copy_sidecar_to_release "$RELEASE_DIR" || ! rehearse_migrations_from_release "$RELEASE_DIR"; then
+    rm -rf "$RELEASE_DIR"
+    RELEASE_DIR=""
+    return 1
+  fi
+  return 0
 }
 
 prepare_runner() {
@@ -739,6 +778,15 @@ recover_interrupted() {
 }
 
 build_candidate() {
+  if fetch_prebuilt_release; then
+    log "staged prebuilt artifact for ${TARGET:0:12}"
+    prepare_runner
+    return $?
+  fi
+  case "$ARTIFACT_BASE" in
+    off | none) ;;
+    *) log "prebuilt artifact unavailable for ${TARGET:0:12}; falling back to local build" ;;
+  esac
   check_out_target && install_dependencies_in "$BUILD_CHECKOUT" && rehearse_migrations && build_target && stage_release && prepare_runner
 }
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   cpSync,
@@ -79,6 +80,10 @@ if (!existsSync('src/index.ts')) throw new Error('Could not resolve "src/index.t
 mkdirSync('dist', { recursive: true });
 writeFileSync('dist/index.mjs', 'artifact:' + readFileSync('../../marker.txt', 'utf8'));
 writeFileSync('dist/index.mjs.map', '{}');
+writeFileSync(
+  'dist/rehearse-migrations.mjs',
+  "import { openDbWithHandle } from '../src/db/client.ts';\\nopenDbWithHandle(process.argv[2]).close();\\n",
+);
 writeFileSync('dist/photon_rs_bg.wasm', 'wasm');
 const config = { external: ['better-sqlite3'] };
 void config;
@@ -419,6 +424,18 @@ exit 0`,
       response.end(JSON.stringify({ check_runs: checks, total_count: checks.length }));
       return;
     }
+    if (url.pathname.startsWith('/prebuilt/')) {
+      const asset = url.pathname.slice('/prebuilt/'.length);
+      const body = evidenceState.get(`prebuilt:${asset}`);
+      if (body === undefined) {
+        response.statusCode = 404;
+        response.end('not found');
+        return;
+      }
+      response.statusCode = 200;
+      response.end(body);
+      return;
+    }
     response.statusCode = 404;
     response.end('{}');
   });
@@ -438,6 +455,7 @@ exit 0`,
     CAIRN_DEPLOY_SCRATCH: join(dir, 'scratch'),
     CAIRN_REPO: 'fixture/cairn',
     CAIRN_GITHUB_API_BASE: apiBase,
+    CAIRN_DEPLOY_ARTIFACT_BASE: 'off',
     CAIRN_HEALTH_URL: 'http://127.0.0.1:8787',
     CAIRN_HEALTH_TRIES: '3',
     CAIRN_HEALTH_INTERVAL: '0',
@@ -497,6 +515,7 @@ exit 0`,
     previousRelease,
     evidenceState,
     evidenceRequests,
+    apiBase,
     env,
     run,
     log,
@@ -1328,7 +1347,7 @@ test('recovery finishes an interrupted healthy target before any newer deploymen
   }
 });
 
-test('the installer writes a two-minute launchd watcher and a systemd timer without host values in repo files', async () => {
+test('the installer writes a 15-second launchd watcher and a systemd timer without host values in repo files', async () => {
   const f = await fixture();
   try {
     const envFile = join(f.dir, 'deploy.env');
@@ -1344,7 +1363,7 @@ test('the installer writes a two-minute launchd watcher and a systemd timer with
       name.endsWith('.plist'),
     );
     const plistText = readFileSync(join(launchdHome, 'Library', 'LaunchAgents', plist), 'utf8');
-    assert.match(plistText, /<integer>120<\/integer>/);
+    assert.match(plistText, /<integer>15<\/integer>/);
     assert.match(plistText, /deploy-watch\.sh/);
     mkdirSync(systemdHome, { recursive: true });
     const second = await f.run(INSTALL, ['--env-file', envFile, '--systemd', '--no-load'], {
@@ -1356,8 +1375,9 @@ test('the installer writes a two-minute launchd watcher and a systemd timer with
       join(systemdHome, '.config', 'systemd', 'user', 'cairn-self-deploy.timer'),
       'utf8',
     );
-    assert.match(timer, /OnUnitActiveSec=2min/);
-    assert.match(timer, /AccuracySec=30s/);
+    assert.match(timer, /OnBootSec=15s/);
+    assert.match(timer, /OnUnitActiveSec=15s/);
+    assert.match(timer, /AccuracySec=5s/);
   } finally {
     f.close();
   }
@@ -1725,6 +1745,10 @@ if (!desc.startsWith('desktop-v0.1.999')) throw new Error('missing desktop tag: 
 mkdirSync('dist', { recursive: true });
 writeFileSync('dist/index.mjs', desc + ':' + readFileSync('../../marker.txt', 'utf8'));
 writeFileSync('dist/index.mjs.map', '{}');
+writeFileSync(
+  'dist/rehearse-migrations.mjs',
+  "import { openDbWithHandle } from '../src/db/client.ts';\\nopenDbWithHandle(process.argv[2]).close();\\n",
+);
 writeFileSync('dist/photon_rs_bg.wasm', 'wasm');
 const config = { external: ['better-sqlite3'] };
 void config;
@@ -1735,6 +1759,98 @@ void config;
     const result = await f.run(DEPLOY, [tagged]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.match(readFileSync(join(f.root, 'dist', 'index.mjs'), 'utf8'), /^desktop-v0\.1\.999/);
+  } finally {
+    f.close();
+  }
+});
+
+function buildPrebuiltArchive(dir, sha, { deployedSha = sha, digestOverride = null } = {}) {
+  const stage = join(dir, `prebuilt-stage-${sha.slice(0, 8)}-${Date.now()}`);
+  mkdirSync(join(stage, 'dist'), { recursive: true });
+  mkdirSync(join(stage, 'web'), { recursive: true });
+  mkdirSync(join(stage, 'drizzle', 'meta'), { recursive: true });
+  mkdirSync(join(stage, 'node_modules', 'better-sqlite3'), { recursive: true });
+  writeFileSync(join(stage, 'dist', 'index.mjs'), `prebuilt:${sha}\n`);
+  writeFileSync(
+    join(stage, 'dist', 'rehearse-migrations.mjs'),
+    `import { execFileSync } from 'node:child_process';
+const db = process.argv[2];
+if (!db) process.exit(2);
+execFileSync('sqlite3', [db, "insert into __drizzle_migrations(hash) values ('rehearsed-prebuilt')"]);
+`,
+  );
+  writeFileSync(join(stage, 'dist', 'photon_rs_bg.wasm'), 'wasm');
+  writeFileSync(join(stage, 'web', 'index.html'), `<html>prebuilt:${sha}</html>`);
+  writeFileSync(join(stage, 'drizzle', 'meta', '_journal.json'), '{"entries":[]}');
+  writeFileSync(join(stage, 'node_modules', 'better-sqlite3', 'package.json'), '{}');
+  writeFileSync(join(stage, 'DEPLOYED_SHA'), `${deployedSha}\n`);
+  const nodeMajor = process.versions.node.split('.')[0];
+  const assetName = `cairn-server-${sha.slice(0, 12)}-${process.platform}-${process.arch}-node${nodeMajor}.tar.gz`;
+  const archivePath = join(dir, assetName);
+  execFileSync('tar', ['-czf', archivePath, '-C', stage, '.'], { env: { PATH: SYSTEM_PATH } });
+  const archiveBytes = readFileSync(archivePath);
+  const digest = digestOverride ?? createHash('sha256').update(archiveBytes).digest('hex');
+  return {
+    assetName,
+    archiveBytes,
+    sha256Text: `${digest}  ${assetName}\n`,
+  };
+}
+
+test('prebuilt server artifact skips local install and build after checksum verification and migration rehearsal', async () => {
+  const f = await fixture();
+  try {
+    const target = pushTarget(f, 'prebuilt-ok');
+    const pkg = buildPrebuiltArchive(f.dir, target);
+    f.evidenceState.set(`prebuilt:${pkg.assetName}`, pkg.archiveBytes);
+    f.evidenceState.set(`prebuilt:${pkg.assetName}.sha256`, pkg.sha256Text);
+    const result = await f.run(DEPLOY, [target], {
+      CAIRN_DEPLOY_ARTIFACT_BASE: `${f.apiBase}/prebuilt`,
+    });
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+    assert.equal(
+      readFileSync(join(f.root, 'dist', 'index.mjs'), 'utf8').trim(),
+      `prebuilt:${target}`,
+    );
+    assert.equal(f.log('npx.log'), '');
+  } finally {
+    f.close();
+  }
+});
+
+test('corrupted prebuilt sha256 or mismatched DEPLOYED_SHA falls back cleanly to local build', async () => {
+  const f = await fixture();
+  try {
+    const target = pushTarget(f, 'prebuilt-bad-sha256');
+    const badDigest = buildPrebuiltArchive(f.dir, target, { digestOverride: '0'.repeat(64) });
+    f.evidenceState.set(`prebuilt:${badDigest.assetName}`, badDigest.archiveBytes);
+    f.evidenceState.set(`prebuilt:${badDigest.assetName}.sha256`, badDigest.sha256Text);
+    const first = await f.run(DEPLOY, [target], {
+      CAIRN_DEPLOY_ARTIFACT_BASE: `${f.apiBase}/prebuilt`,
+    });
+    assert.equal(first.status, 0, first.stderr + first.stdout);
+    assert.match(first.stdout + first.stderr, /falling back to local build/);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+    assert.match(
+      readFileSync(join(f.root, 'dist', 'index.mjs'), 'utf8'),
+      /^artifact:prebuilt-bad-sha256/,
+    );
+    assert.match(f.log('npx.log'), /--filter @cairn\/web build/);
+
+    const secondTarget = pushTarget(f, 'prebuilt-wrong-deployed-sha');
+    const wrongSha = buildPrebuiltArchive(f.dir, secondTarget, { deployedSha: f.previous });
+    f.evidenceState.set(`prebuilt:${wrongSha.assetName}`, wrongSha.archiveBytes);
+    f.evidenceState.set(`prebuilt:${wrongSha.assetName}.sha256`, wrongSha.sha256Text);
+    const second = await f.run(DEPLOY, [secondTarget], {
+      CAIRN_DEPLOY_ARTIFACT_BASE: `${f.apiBase}/prebuilt`,
+    });
+    assert.equal(second.status, 0, second.stderr + second.stdout);
+    assert.match(second.stdout + second.stderr, /falling back to local build/);
+    assert.match(
+      readFileSync(join(f.root, 'dist', 'index.mjs'), 'utf8'),
+      /^artifact:prebuilt-wrong-deployed-sha/,
+    );
   } finally {
     f.close();
   }
