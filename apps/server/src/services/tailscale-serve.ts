@@ -19,6 +19,7 @@ const REAPPLY_TIMEOUT_MS = 30_000;
 const VERIFY_TIMEOUT_MS = 5_000;
 const VERIFY_GRACE_MS = 90_000;
 const READY_CACHE_MS = 30_000;
+const WHOIS_CACHE_MS = 60_000;
 const MAGIC_DNS_SETTINGS_URL = 'https://login.tailscale.com/admin/dns';
 const ACCESS_DENIED_PATTERN = /access denied|--operator/i;
 const CONSENT_URL_PATTERN = /https:\/\/login\.tailscale\.com\/[^\s"'<>]+/;
@@ -55,6 +56,7 @@ export interface TailscaleServe {
   status(): Promise<TailscaleAccess>;
   peerStatus(): Promise<TailscalePeerStatus>;
   runningClient(): Promise<{ bin: string; prefixArgs: string[] } | null>;
+  whois(address: string): Promise<string | null>;
   enable(): Promise<TailscaleAccess>;
   reapply(): Promise<void>;
   withdraw(): Promise<void>;
@@ -88,6 +90,20 @@ const serveConfigSchema = z
   .nullable();
 
 type ServeConfig = z.infer<typeof serveConfigSchema>;
+
+const whoisSchema = z
+  .object({
+    Node: z
+      .object({
+        Tags: z.array(z.string()).nullable().optional(),
+        Hostinfo: z.object({ ShareeNode: z.boolean().optional() }).passthrough().optional(),
+      })
+      .passthrough()
+      .nullable()
+      .optional(),
+    UserProfile: z.object({ LoginName: z.string() }).passthrough().nullable().optional(),
+  })
+  .passthrough();
 
 const recordSchema = z.object({
   httpsPort: z.number().int(),
@@ -420,6 +436,30 @@ export function createTailscaleServe(deps: TailscaleServeDeps): TailscaleServe {
     return client === null ? null : { bin: client.bin, prefixArgs: client.prefixArgs };
   };
 
+  const whoisCache = new Map<string, { login: string | null; at: number }>();
+
+  const whois = async (address: string): Promise<string | null> => {
+    const cached = whoisCache.get(address);
+    if (cached !== undefined && now() - cached.at < WHOIS_CACHE_MS) return cached.login;
+    const client = await findRunningClient(listClis());
+    if (client === null) return null;
+    const result = await run(client.bin, [...client.prefixArgs, 'whois', '--json', address], {
+      timeoutMs: QUICK_TIMEOUT_MS,
+    });
+    const parsed = whoisSchema.safeParse(parseJson(result.stdout));
+    const node = parsed.success ? parsed.data.Node : null;
+    const login =
+      result.code === 0 &&
+      parsed.success &&
+      node != null &&
+      (node.Tags ?? []).length === 0 &&
+      node.Hostinfo?.ShareeNode !== true
+        ? (parsed.data.UserProfile?.LoginName ?? null)
+        : null;
+    whoisCache.set(address, { login, at: now() });
+    return login;
+  };
+
   const peerStatus = async (): Promise<TailscalePeerStatus> => {
     const bins = listClis();
     if (bins.length === 0) return { state: 'not-installed', status: null };
@@ -440,5 +480,5 @@ export function createTailscaleServe(deps: TailscaleServeDeps): TailscaleServe {
     return { state: unavailable ? 'unavailable' : 'not-connected', status: null };
   };
 
-  return { status, peerStatus, runningClient, enable, reapply, withdraw };
+  return { status, peerStatus, runningClient, whois, enable, reapply, withdraw };
 }

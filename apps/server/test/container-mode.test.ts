@@ -164,7 +164,7 @@ describe('container mode: CAIRN_REQUIRE_TOKEN', () => {
     expect(booted.output().includes(TOKEN)).toBe(false);
     expect(booted.output().includes('#token=')).toBe(false);
     expect(booted.output()).toContain(
-      'token auth enabled — run `cairn token` on this machine to print the owner token; browsers sign in with the server password (`cairn password`)',
+      'token auth enabled — run `cairn token` on this machine to print the owner token; browsers on this machine or your Tailscale network open as the owner, any other browser signs in with the server password (`cairn password`)',
     );
   });
 
@@ -193,12 +193,12 @@ function lanAddress(): string | null {
 }
 
 describe('#2057 safe bare-server defaults on a real process', () => {
-  test('fresh home, HOST/CAIRN_TOKEN/CAIRN_REQUIRE_TOKEN/CAIRN_AUTH all absent: loopback socket, 0600 token, guarded API', async () => {
+  test('fresh home, HOST/CAIRN_TOKEN/CAIRN_REQUIRE_TOKEN/CAIRN_AUTH all absent: loopback socket, 0600 token, relayed requests guarded, direct loopback is the owner', async () => {
     const booted = await boot({ HOST: undefined });
     await untilOnline(booted);
     const base = `http://127.0.0.1:${booted.port}`;
     expect((await fetch(`${base}/api/user/me`, RELAYED)).status).toBe(401);
-    expect((await fetch(`${base}/api/user/me`)).status).toBe(401);
+    expect((await fetch(`${base}/api/user/me`)).status).toBe(200);
     const bootstrapped = await fetch(`${base}/api/auth/bootstrap`, { method: 'POST' });
     expect(bootstrapped.status).not.toBe(200);
     expect(bootstrapped.headers.get('set-cookie') ?? '').not.toContain('cairn_auth');

@@ -74,6 +74,11 @@ export function tailnetIdentityOf(c: Context): TailnetIdentity | null {
   return { login, name: identityValue(c.req.header(IDENTITY_NAME_HEADER)) };
 }
 
+export function serveIdentityLoginOf(c: Context): string | null {
+  if (c.req.header('tailscale-funnel-request') !== undefined) return null;
+  return identityValue(c.req.header(IDENTITY_LOGIN_HEADER));
+}
+
 async function removeStaleSocket(socketPath: string): Promise<void> {
   let isSocket: boolean;
   try {

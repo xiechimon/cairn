@@ -79,47 +79,37 @@ test('A1: forged identity over TCP loopback cannot authenticate', async () => {
   expect(response.status).toBe(401);
 });
 
-test('A2: owner identity no longer gets teams but can read the descriptor', async () => {
+test('A2: a tailnet identity on the private socket is the owner with no cookie', async () => {
   const s = await setup();
-  expect((await call(s.socketPath, '/api/teams')).status).toBe(401);
-  expect(
-    (
-      await call(s.socketPath, '/api/remote/descriptor', 'GET', {
-        authorization: `Bearer ${TOKEN}`,
-      })
-    ).body,
-  ).toMatchObject({ environmentId: expect.any(String), version: expect.any(Number) });
+  expect((await call(s.socketPath, '/api/teams')).status).toBe(200);
+  const gate = await call(s.socketPath, '/api/auth/clerk/config?gate=1');
+  expect(gate.body).toMatchObject({ authenticated: true });
 });
 
-test.each(['other@example.com', 'sharee@example.com', ''])(
-  'A3/A4: non-owner or missing source identity %s is denied',
+test('an owner write from the tailnet needs same-origin proof', async () => {
+  const s = await setup();
+  expect((await call(s.socketPath, '/api/remote/pairing', 'POST', { ...identity })).status).toBe(
+    403,
+  );
+  expect(
+    (await call(s.socketPath, '/api/remote/pairing', 'POST', { ...identity, origin: ORIGIN }))
+      .status,
+  ).toBe(201);
+});
+
+test.each(['other@example.com', 'sharee@example.com'])(
+  'any tailnet user %s is the owner',
   async (login) => {
     const s = await setup();
     expect(
       (await call(s.socketPath, '/api/teams', 'GET', { 'Tailscale-User-Login': login })).status,
-    ).toBe(401);
+    ).toBe(200);
   },
 );
 
-test.each<Record<string, string>>([
-  {},
-  { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' },
-])('A5: identity is not an owner session, so pairing is refused with %j', async (headers) => {
+test('A4: a source with no tailnet identity still needs sign-in', async () => {
   const s = await setup();
-  expect(
-    (await call(s.socketPath, '/api/remote/pairing', 'POST', { ...identity, ...headers })).status,
-  ).toBe(401);
-  expect(
-    (
-      await call(
-        s.socketPath,
-        '/api/machine/enroll/confirm',
-        'POST',
-        { ...identity, ...headers },
-        { enrollId: 'missing' },
-      )
-    ).status,
-  ).toBe(401);
+  expect((await call(s.socketPath, '/api/teams', 'GET', {})).status).toBe(401);
 });
 
 test.each(['cross-site', 'same-site'])(
@@ -134,12 +124,12 @@ test.each(['cross-site', 'same-site'])(
 );
 
 test.each<Record<string, string>>([{ 'sec-fetch-site': 'same-origin' }, { origin: ORIGIN }])(
-  'identity cannot create pairing codes even with %j',
+  'the tailnet owner creates pairing codes with %j',
   async (headers) => {
     const s = await setup();
     expect(
       (await call(s.socketPath, '/api/remote/pairing', 'POST', { ...identity, ...headers })).status,
-    ).toBe(401);
+    ).toBe(201);
   },
 );
 
@@ -165,7 +155,7 @@ test('A7: an existing socket with widened mode is refused, never repaired or rep
 test('an active private socket is never unlinked by a second listener', async () => {
   const s = await setup();
   await expect(listenOnTailnetSocket(s.app, s.socketPath)).rejects.toThrow(/in use/);
-  expect((await call(s.socketPath, '/api/teams')).status).toBe(401);
+  expect((await call(s.socketPath, '/api/teams')).status).toBe(200);
 });
 
 test('A7: another uid cannot adopt the socket', async () => {

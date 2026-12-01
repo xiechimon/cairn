@@ -490,7 +490,7 @@ export function tokenAuthStartupLines(config: ServerConfig): string[] {
   }
   return [
     `token auth enabled — token source: ${source}; manage it with \`${BRAND.cliCommandName} token\` (\`${BRAND.cliCommandName} token --rotate\` writes a new one; restart the server to apply)`,
-    `token auth enabled — run \`${BRAND.cliCommandName} token\` on this machine to print the owner token; browsers sign in with the server password (\`${BRAND.cliCommandName} password\`)`,
+    `token auth enabled — run \`${BRAND.cliCommandName} token\` on this machine to print the owner token; browsers on this machine or your Tailscale network open as the owner, any other browser signs in with the server password (\`${BRAND.cliCommandName} password\`)`,
   ];
 }
 

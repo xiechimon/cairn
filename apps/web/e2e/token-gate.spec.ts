@@ -52,10 +52,12 @@ async function seedExistingInstall(
 
 let authed: LiveServer;
 let openServer: LiveServer;
+let hostServer: LiveServer;
 
 test.beforeAll(async ({ request }) => {
-  authed = await bootLiveServer(GATE_TOKEN);
+  authed = await bootLiveServer(GATE_TOKEN, { CAIRN_REQUIRE_TOKEN: '1' });
   openServer = await bootLiveServer(null);
+  hostServer = await bootLiveServer(`${GATE_TOKEN}-host`);
   await Promise.all([
     seedExistingInstall(request, authed.base, GATE_TOKEN),
     seedExistingInstall(request, openServer.base, null),
@@ -63,7 +65,7 @@ test.beforeAll(async ({ request }) => {
 });
 
 test.afterAll(async () => {
-  await Promise.all([authed, openServer].map((server) => server?.dispose()));
+  await Promise.all([authed, openServer, hostServer].map((server) => server?.dispose()));
 });
 
 test('auth on, loopback: the gate blocks the board until a pairing code opens it as a device', async ({
@@ -118,6 +120,14 @@ test('auth off: zero gate page, zero token attached, behavior unchanged', async 
   for (const url of urls) {
     expect(url).not.toContain('token=');
   }
+});
+
+test('auth on, a browser on the server computer opens the app with no password', async ({ page }) => {
+  await page.goto(`${hostServer.base}/app`);
+  await expect(page.locator('.token-gate')).toHaveCount(0);
+  await expect(page.getByText('Sign in to Cairn')).toHaveCount(0);
+  const status = await page.evaluate(async () => (await fetch('/api/teams')).status);
+  expect(status).toBe(200);
 });
 
 test('a forged Tailscale-User-Login header does not open the board', async ({ page }) => {

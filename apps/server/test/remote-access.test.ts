@@ -820,11 +820,14 @@ describe('F-T1 tailnet listener carries the same guarantees', () => {
       const forged = {
         host: 'evil.example',
         'x-forwarded-host': 'evil.example',
-        'tailscale-user-login': 'owner@example.com',
       };
       expect((await overSocket(socketPath, 'GET', '/api/remote/routes', forged)).status).toBe(401);
       expect((await overSocket(socketPath, 'POST', '/api/remote/pairing', forged)).status).toBe(
         401,
+      );
+      const signedIn = { ...forged, 'tailscale-user-login': 'owner@example.com' };
+      expect((await overSocket(socketPath, 'POST', '/api/remote/pairing', signedIn)).status).toBe(
+        403,
       );
       const routes = await overSocket(socketPath, 'GET', '/api/remote/routes', {
         ...forged,

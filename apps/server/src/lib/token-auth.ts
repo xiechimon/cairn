@@ -7,6 +7,11 @@ import {
 } from '@cairn/shared';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { AUTH_COOKIE, type ResolvedBrowserSession } from '../services/browser-session.js';
+import {
+  type AmbientOwnerOptions,
+  ambientFetchSiteAllowed,
+  ambientOwnerOf,
+} from './ambient-owner.js';
 import { sha256Hex } from './crypto.js';
 import { HttpError } from './errors.js';
 import { type OwnerChannel, ownerChannelAdmits } from './owner-channel.js';
@@ -18,6 +23,8 @@ const STREAM_PATH_PATTERNS = [
   /^\/api\/teams\/[^/]+\/stream$/,
   /^\/api\/conversations\/[^/]+\/stream$/,
 ];
+
+const SIGN_IN_CONFIG_PATH = '/api/auth/clerk/config';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -33,7 +40,7 @@ export function matchesAuthToken(expected: string, provided: string): boolean {
   return makeVerifier(expected)(provided);
 }
 
-export interface TokenAuthOptions {
+export interface TokenAuthOptions extends AmbientOwnerOptions {
   resolveDeviceId?: (provided: string) => string | null;
   resolveSession?: (cookie: string) => ResolvedBrowserSession | null;
   redeemTicket?: (ticket: string) => ResolvedBrowserSession | null;
@@ -43,7 +50,7 @@ export interface TokenAuthOptions {
   trustedProxies?: ReadonlySet<string>;
 }
 
-export type OwnerIdentity = { via: 'session' | 'access' | 'device' };
+export type OwnerIdentity = { via: 'session' | 'access' | 'device' | 'tailnet' | 'loopback' };
 
 declare module 'hono' {
   interface ContextVariableMap {
@@ -129,7 +136,15 @@ function bearerToken(c: Context): string | null {
 export function isOwnerCaller(c: Context, authToken: string | null): boolean {
   const owner = c.get('ownerIdentity');
   if (pairedDeviceIdOf(c) !== null || owner?.via === 'device') return false;
-  if (authToken === null || owner?.via === 'session' || owner?.via === 'access') return true;
+  if (
+    authToken === null ||
+    owner?.via === 'session' ||
+    owner?.via === 'access' ||
+    owner?.via === 'tailnet' ||
+    owner?.via === 'loopback'
+  ) {
+    return true;
+  }
   const provided = bearerToken(c);
   return provided !== null && matchesAuthToken(authToken, provided);
 }
@@ -166,7 +181,13 @@ export function registerTokenAuth(
     };
     const url = new URL(c.req.url);
     const pathname = url.pathname;
-    if (isBrowserAuthExempt(pathname)) return next();
+    if (isBrowserAuthExempt(pathname)) {
+      if (pathname === SIGN_IN_CONFIG_PATH && ambientFetchSiteAllowed(c)) {
+        const ambient = await ambientOwnerOf(c, options);
+        if (ambient !== null) c.set('ownerIdentity', { via: ambient });
+      }
+      return next();
+    }
     const admit = () => {
       if (!READ_METHODS.has(c.req.method.toUpperCase())) {
         return (
@@ -188,6 +209,17 @@ export function registerTokenAuth(
         if (denied !== null) return denied;
         return admit();
       }
+    }
+    const ambient = ambientFetchSiteAllowed(c) ? await ambientOwnerOf(c, options) : null;
+    if (ambient !== null) {
+      if (
+        !READ_METHODS.has(c.req.method.toUpperCase()) &&
+        !sameOriginPageWrite(c, options.webOrigin, options.trustedProxies)
+      ) {
+        return c.json({ error: 'same-origin proof required' }, 403);
+      }
+      c.set('ownerIdentity', { via: ambient });
+      return admit();
     }
     const cookie = cookieValue(c, AUTH_COOKIE);
     if (cookie !== undefined) {

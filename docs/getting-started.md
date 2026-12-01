@@ -29,15 +29,15 @@ pnpm start
 
 This builds the web UI and serves Cairn on **http://127.0.0.1:8787/app**. The first boot creates the database under `~/.cairn`, runs migrations, and seeds a default team. Use a different port with `PORT=9000 pnpm start`.
 
-The server listens on loopback only and always requires an access token for non-browser clients. The first start generates one in `~/.cairn/token` (mode 0600); `cairn token` (from the installed Runner) prints it for this machine only. Browsers sign in with the server's sign-in password instead. Set it once on the server host:
+The server listens on loopback only and always requires an access token for non-browser clients. The first start generates one in `~/.cairn/token` (mode 0600); `cairn token` (from the installed Runner) prints it for this machine only. A browser on the server computer, and any device that reaches it through your Tailscale network (Tailscale Serve), is signed in as the owner with no password. A browser that arrives any other way signs in with the server's sign-in password. Set it once on the server host:
 
 ```sh
 cairn password
 ```
 
-It prints a new random password; open the app and sign in with it on any computer or phone. A signed-in browser can change it under **Settings → Remote access → Sign-in password**. A phone can also scan the one-time pairing QR code from Remote access. To reach the server from another machine, put Tailscale Serve or another route in front of loopback; the route does not sign the browser in. `CAIRN_AUTH=off` disables auth and works only on a loopback bind.
+It prints a new random password; open the app and sign in with it on any computer or phone that is not on your tailnet. A signed-in browser can change it under **Settings → Remote access → Sign-in password**. A phone can also scan the one-time pairing QR code from Remote access. To reach the server from another machine, put Tailscale Serve in front of loopback (tailnet devices then need no password); any other route keeps the password sign-in. `CAIRN_AUTH=off` disables auth and works only on a loopback bind.
 
-A browser signed in with a pairing code is a paired device, not the owner, so on macOS and Windows, and in any browser on another machine, it cannot yet add providers, secrets or API keys, manage pairing, or approve the server's own machine as a Runner ([#5201](https://github.com/xiechimon/cairn/issues/5201)). Do those with the owner token for now. For example, to approve the Runner that `cairn start --server` printed a link for, take the `enroll=` value from that link:
+A browser signed in with a pairing code is a paired device, not the owner, so it cannot add providers, secrets or API keys, manage pairing, or approve the server's own machine as a Runner. Do those in a browser on the server computer or on your tailnet, or with the owner token. For example, to approve the Runner that `cairn start --server` printed a link for, take the `enroll=` value from that link:
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $(cairn token | head -1)" -H "Content-Type: application/json" \

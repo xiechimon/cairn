@@ -213,21 +213,16 @@ describe('the tailnet listener restores the external https origin (P2)', () => {
   });
 });
 
-describe('identity grants no access: the token is still required on both listeners', () => {
-  test.each([
-    ['tailnet socket', 'socket'],
-    ['normal listener', 'tcp'],
-  ])(
-    'spoofed or genuine identity headers without a token get 401 on the %s',
-    async (_name, via) => {
-      const { socketPath, port } = await bothListeners();
-      const reply =
-        via === 'socket'
-          ? await viaSocket(socketPath, '/api/teams', SIDECAR_IDENTITY)
-          : await viaTcp(port, '/api/teams', SIDECAR_IDENTITY);
-      expect(reply.status).toBe(401);
-    },
-  );
+describe('identity only signs in on the private tailnet socket', () => {
+  test('an identity header over the normal TCP listener gets 401', async () => {
+    const { port } = await bothListeners();
+    expect((await viaTcp(port, '/api/teams', SIDECAR_IDENTITY)).status).toBe(401);
+  });
+
+  test('the sidecar identity on the tailnet socket is the owner', async () => {
+    const { socketPath } = await bothListeners();
+    expect((await viaSocket(socketPath, '/api/teams', SIDECAR_IDENTITY)).status).toBe(200);
+  });
 
   test('the bearer token still works over the tailnet socket', async () => {
     const { socketPath } = await bothListeners();

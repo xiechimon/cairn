@@ -99,6 +99,8 @@ export function createApp(ctx: AppContext, logger?: Logger): Hono {
       ctx.accessVerifier != null || ctx.clerkAuth != null || hasOwnerPassword(ctx.homeDir),
     webOrigin: ctx.webOrigin,
     trustedProxies: ctx.trustedProxies,
+    loopbackOwner: ctx.loopbackOwner === true,
+    tailnetWhois: async (address) => (await ctx.remote?.tailscale?.whois(address)) ?? null,
     resolveDeviceId: (provided) => pairedDeviceIdOfToken(ctx.db, provided),
     resolveSession: (cookie) => {
       const resolved = resolveBrowserSession(ctx.db, cookie);

@@ -158,7 +158,7 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
           };
     if (c.req.query('gate') !== '1') return c.json(base);
 
-    let authenticated = ctx.authToken === null;
+    let authenticated = ctx.authToken === null || c.get('ownerIdentity') !== undefined;
     if (!authenticated) {
       const cookie = getCookie(c, AUTH_COOKIE);
       if (cookie !== undefined && cookie !== '') {

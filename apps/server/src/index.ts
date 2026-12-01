@@ -391,6 +391,7 @@ const ctx: AppContext = {
   webDir: config.webDir,
   webOrigin: config.webOrigin,
   trustedProxies: new Set(config.trustedProxies),
+  loopbackOwner: !config.requireToken,
   authToken: config.authToken,
   ownerChannel,
   accessVerifier:

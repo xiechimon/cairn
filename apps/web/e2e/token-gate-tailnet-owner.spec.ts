@@ -26,7 +26,7 @@ printf '%s\n' '{"type":"ready","dnsName":"cairn.tail.example","ownerLogin":"owne
 cat >/dev/null
 `, { mode: 0o700 });
   browser = await chromium.launch({ args: ['--no-proxy-server'] });
-  live = await bootLiveServer('tailnet-browser-test-secret', { CAIRN_TSNET: '1', CAIRN_TSNET_BINARY: binary });
+  live = await bootLiveServer('tailnet-browser-test-secret', { CAIRN_REQUIRE_TOKEN: '1', CAIRN_TSNET: '1', CAIRN_TSNET_BINARY: binary });
   proxy = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (incoming, outgoing) => {
     const headers = { ...incoming.headers };
     for (const name of Object.keys(headers)) if (name.startsWith('tailscale-')) delete headers[name];
@@ -60,7 +60,7 @@ test.setTimeout(60_000);
 
 for (const theme of ['light', 'dark'] as const) {
   for (const width of [1440, 390]) {
-    test(`owner opens Remote access without a token, ${theme} ${width}`, async ({}, testInfo) => {
+    test(`tailnet device opens Remote access with no password, ${theme} ${width}`, async ({}, testInfo) => {
       const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width, height: 900 }, colorScheme: theme });
       try {
         const page = await context.newPage();
@@ -72,10 +72,9 @@ for (const theme of ['light', 'dark'] as const) {
         const teams = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/teams');
         void teams.catch(() => {});
         await page.goto(`${origin}/app/settings/remote`);
-        expect((await teams).status()).toBe(401);
-        await expect(page.locator('.token-gate')).toBeVisible();
-        await expect(page.locator('.token-gate-title')).toHaveText('Sign in to Cairn');
-        await expect(page.getByTestId('tailnet-owner-identity')).toHaveCount(0);
+        expect((await teams).status()).toBe(200);
+        await expect(page.locator('.token-gate')).toHaveCount(0);
+        await expect(page.getByText('Sign in to Cairn')).toHaveCount(0);
         expect(await page.evaluate(() => localStorage.getItem('cairn.token'))).toBeNull();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
         await page.screenshot({ path: testInfo.outputPath(`sign-in-${theme}-${width}.png`), fullPage: true });
@@ -83,11 +82,11 @@ for (const theme of ['light', 'dark'] as const) {
           const response = await fetch('/api/remote/routes');
           return { status: response.status, body: await response.json() as Record<string, unknown> };
         });
-        expect(remoteRoutes.status).toBe(401);
+        expect(remoteRoutes.status).toBe(200);
         const transcript = testInfo.outputPath('calls.txt');
         writeFileSync(transcript, [
           'Isolated live server; synthetic sidecar metadata and HTTPS identity proxy.',
-          'No bearer token or session cookie used as an authentication credential.',
+          'No bearer token, password or session cookie used as an authentication credential.',
           '',
           'GET /api/teams',
           `HTTP ${(await teams).status()}`,
@@ -96,7 +95,7 @@ for (const theme of ['light', 'dark'] as const) {
           `HTTP ${remoteRoutes.status}`,
           JSON.stringify(remoteRoutes.body),
           '',
-          'Sign-in page shown. Tailscale identity did not sign the browser in.',
+          'App opened with no sign-in page: the Tailscale identity signed the browser in as the owner.',
         ].join('\n'));
         const viewer = await context.newPage();
         await viewer.goto(pathToFileURL(transcript).href);

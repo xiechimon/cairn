@@ -55,7 +55,7 @@ export function runTokenCommand(opts: { rotate: boolean }, io: TokenCommandIo): 
     envToken !== null ? `(from environment variable ${ENV_VARS.token})\n` : `(from ${filePath})\n`,
   );
   io.writeOut(
-    'This token is for this machine only. Browsers and other devices sign in with the server password (`cairn password`), not with this token.\n',
+    'This token is for this machine only. Browsers on this computer or your Tailscale network open as the owner; other browsers sign in with the server password (`cairn password`), never with this token.\n',
   );
   return 0;
 }

@@ -221,7 +221,7 @@ describe('default off: no process, no listener, no files', () => {
 });
 
 describe('enabled', () => {
-  test('ready owner metadata does not authenticate and stays refused after sidecar exit', async () => {
+  test('a tailnet identity on the socket signs in whatever state the sidecar reports', async () => {
     const home = freshHome();
     installBinary(home);
     const { paths, spawner } = await start(home);
@@ -241,13 +241,13 @@ describe('enabled', () => {
         req.on('error', reject);
         req.end();
       });
-    expect(await statusOf()).toBe(401);
+    expect(await statusOf()).toBe(200);
     spawner.spawned[0]?.child.stdout.write(
       `${JSON.stringify({ type: 'ready', dnsName: 'cairn.tail.example', ownerLogin: 'owner@example.com', selfTagged: false })}\n`,
     );
-    expect(await statusOf()).toBe(401);
+    expect(await statusOf()).toBe(200);
     spawner.spawned[0]?.child.emit('exit', 1, null);
-    expect(await statusOf()).toBe(401);
+    expect(await statusOf()).toBe(200);
   });
   test('creates a 0700 state area, an owner-only socket and starts the sidecar', async () => {
     const home = freshHome();
@@ -269,7 +269,7 @@ describe('enabled', () => {
     ]);
   });
 
-  test('auth on: the tailnet socket needs the token, and sidecar identity headers never replace it', async () => {
+  test('auth on: a tailnet identity signs in, a request with no identity needs the token', async () => {
     const home = freshHome();
     installBinary(home);
     const { paths } = await start(home);
@@ -289,7 +289,7 @@ describe('enabled', () => {
       });
     const identity = { 'Tailscale-User-Login': 'owner@example.com' };
     expect(await statusOf({})).toBe(401);
-    expect(await statusOf(identity)).toBe(401);
+    expect(await statusOf(identity)).toBe(200);
     expect(await statusOf({ authorization: 'Bearer wrong' })).toBe(401);
     expect(await statusOf({ authorization: `Bearer ${TOKEN}`, ...identity })).toBe(200);
   });

@@ -101,6 +101,7 @@ export function bootServer(
     antigravityVerifyTimeoutMs?: number;
     tokenRotationTimeoutMs?: number;
     authToken?: string | null;
+    loopbackOwner?: boolean;
     ownerChannel?: AppContext['ownerChannel'];
     accessVerifier?: AppContext['accessVerifier'];
     clerkAuth?: AppContext['clerkAuth'];
@@ -260,6 +261,7 @@ export function bootServer(
       ...(opts.webOrigin !== undefined ? { webOrigin: opts.webOrigin } : {}),
       ...(opts.trustedProxies !== undefined ? { trustedProxies: opts.trustedProxies } : {}),
       authToken: opts.authToken ?? null,
+      ...(opts.loopbackOwner !== undefined ? { loopbackOwner: opts.loopbackOwner } : {}),
       ownerChannel: opts.ownerChannel,
       accessVerifier: opts.accessVerifier ?? null,
       clerkAuth: opts.clerkAuth ?? null,

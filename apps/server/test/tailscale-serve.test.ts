@@ -492,3 +492,51 @@ describe('who may turn Tailscale access on', () => {
     expect(node.serveCalls).toEqual([]);
   });
 });
+
+describe('whois', () => {
+  function whoisServe(reply: unknown, code = 0) {
+    const calls: string[][] = [];
+    const run: RunTailscale = async (_bin, args) => {
+      if (args[0] === 'status') {
+        return {
+          code: 0,
+          stdout: JSON.stringify({ BackendState: 'Running', Self: { DNSName: `${DNS}.` } }),
+          stderr: '',
+        };
+      }
+      calls.push([...args]);
+      return { code, stdout: JSON.stringify(reply), stderr: '' };
+    };
+    const serve = createTailscaleServe({
+      environmentId: ENVIRONMENT_ID,
+      listenPort: PORT,
+      recordPath: recordPath(),
+      findCli: () => '/usr/bin/tailscale',
+      run,
+    });
+    return { serve, calls };
+  }
+
+  test('an untagged user node reports its login, and the answer is cached', async () => {
+    const { serve, calls } = whoisServe({
+      Node: { Tags: null },
+      UserProfile: { LoginName: 'phone@example.com' },
+    });
+    expect(await serve.whois('100.64.0.7')).toBe('phone@example.com');
+    expect(await serve.whois('100.64.0.7')).toBe('phone@example.com');
+    expect(calls).toEqual([['whois', '--json', '100.64.0.7']]);
+  });
+
+  test.each([
+    ['a tagged node', { Node: { Tags: ['tag:ci'] }, UserProfile: { LoginName: 'a@b.c' } }, 0],
+    [
+      'a shared-in node',
+      { Node: { Hostinfo: { ShareeNode: true } }, UserProfile: { LoginName: 'a@b.c' } },
+      0,
+    ],
+    ['an unknown address', {}, 1],
+  ])('%s has no login', async (_name, reply, code) => {
+    const { serve } = whoisServe(reply, code);
+    expect(await serve.whois('100.64.0.8')).toBeNull();
+  });
+});

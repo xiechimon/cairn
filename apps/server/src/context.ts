@@ -89,6 +89,7 @@ export interface AppContext {
   webDir?: string | null;
   webOrigin?: string;
   trustedProxies?: ReadonlySet<string>;
+  loopbackOwner?: boolean;
   githubFetch?: FetchLike;
   githubBaseFetch?: FetchLike;
   oauthStates: Map<string, OAuthStateEntry>;

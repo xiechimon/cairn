@@ -32,26 +32,25 @@ Cairn runs AI agents that execute code on machines you register. By design an ag
 
 ## Private tailnet owner authentication
 
-Tailscale identity grants owner access only on the private `0600` Unix socket, never on TCP loopback or Funnel. The socket and its private parent directory must belong to the server uid; same-uid processes and root are trusted. Widening socket permissions invalidates this boundary.
+Every device on your tailnet is the owner: a browser that reaches the server through Tailscale signs in with no password and no pairing step, because Tailscale has already authenticated it. Two routes carry that identity, and both must show a tailnet user login:
 
-Requests whose `X-Forwarded-For` is one of the serving node's own Tailscale addresses come from the server machine itself, where any local user can reach Serve, so they get no identity. Until LocalAPI has reported those addresses once, every request carrying `X-Forwarded-For` gets no identity on the socket listener; the last reported set survives a failed refresh. Browsers on that machine use the loopback rule below.
+- the private `0600` Unix socket the embedded sidecar proxies to. The sidecar strips client-supplied `Tailscale-*` headers and withholds identity for tagged nodes and sharees. The socket and its private parent directory must belong to the server uid; same-uid processes and root are trusted;
+- `tailscale serve` relaying to the loopback port. The relay sets `Tailscale-User-Login` and `X-Forwarded-For`; the server accepts them only from a loopback peer with no other relay header and no Funnel marker, and only when `tailscale whois` on the forwarded address reports the same login on an untagged, non-shared node. If Tailscale cannot be reached, nothing is accepted and the password gate stays.
 
-An untagged node's own user login takes priority. If unavailable, or if the server is tagged, only the explicit socket-scoped allowlist applies. Missing identity, other users and tagged sources still need a token. The sidecar strips client-supplied identity headers and withholds identity for sharees. System Serve must rewrite identity headers and connect directly to the private socket.
+Funnel traffic, a missing identity, a tagged or shared device, and any request that did not come through the tailnet or loopback keep the sign-in password. Identity headers over a plain TCP connection from another address never count.
 
-Ambient identity on unsafe methods requires same-origin fetch metadata or an Origin matching the tailnet origin. Valid Bearer credentials are exempt from this ambient CSRF check and retain their original authority: paired-device tokens cannot perform owner-only operations. WebSocket origin and subprotocol checks remain unchanged. The server sign-in password and revocable QR pairing remain fallback authentication; a fresh home opens no tailnet listener.
+Ambient owners are checked like cookie sessions: `Sec-Fetch-Site` other than `same-origin` or `none` is refused, and unsafe methods need `Sec-Fetch-Site: same-origin` or an `Origin` equal to the request origin. Valid Bearer credentials are exempt from this ambient CSRF check and keep their original authority: paired-device tokens cannot perform owner-only operations. Access control inside the tailnet is Tailscale's ACLs; tighten it there or with a tailnet policy.
 
-See [deployment instructions](docs/deploy/tailscale-mobile.md). Repointing a live Serve target is an operator action after merge, not an implementation step.
+See [deployment instructions](docs/deploy/tailscale-mobile.md).
 
 An agent doing something harmful with permissions you granted it is a configuration matter, not a vulnerability. Run the server on a trusted network, keep the default loopback `HOST` unless you set `CAIRN_TOKEN` for a wider bind, and terminate TLS in front of it.
 
 ## Loopback owner authentication
 
-On Linux, a browser on the server machine reaches `/api/*` as the owner without a token when all of these hold:
+A browser on the server machine reaches `/api/*` as the owner without a password when all of these hold:
 
-- the TCP peer is `127.0.0.1` or `::1`, and `/proc/net/tcp` or `/proc/net/tcp6` shows the client socket as a live, established socket (nonzero inode) owned by the server uid; orphaned or closing rows never count;
-- `Host` is `127.0.0.1`, `localhost` or `[::1]` with the server's own port, which refuses DNS-rebinding names;
-- the request carries no relay header (`Forwarded`, `Via`, `X-Forwarded-*`, `X-Real-IP`, `X-Client-IP`, `CF-Connecting-IP`, `True-Client-IP`, `Tailscale-*`).
+- the TCP peer is `127.0.0.1` or `::1`;
+- `Host` is `127.0.0.1`, `localhost` or `[::1]`, which refuses DNS-rebinding names;
+- the request carries no relay header (`Forwarded`, `Via`, `X-Forwarded-*`, `X-Real-IP`, `CF-Connecting-IP`, `Tailscale-*`).
 
-The same fetch-metadata rule as the tailnet listener applies: `Sec-Fetch-Site` other than `same-origin` or `none` is refused on every method, and unsafe methods need `Sec-Fetch-Site: same-origin` or an `Origin` equal to the loopback origin. Container mode (`CAIRN_REQUIRE_TOKEN=1`) and platforms without `/proc` never trust loopback.
-
-Same-uid processes are trusted, as they can already read the token file. A relay you run as the server uid that forwards other parties' traffic to the loopback port with a loopback `Host` and no relay header (a raw `ssh -R` or `socat` forward, a proxy that rewrites `Host`) passes that trust on; expose cairn through `tailscale serve` or the token instead.
+The same fetch-metadata rule as the tailnet applies. Container mode (`CAIRN_REQUIRE_TOKEN=1`) never trusts loopback. Every local user of the machine counts as the owner, and a relay you run that forwards other parties' traffic to the loopback port with a loopback `Host` and no relay header (a raw `ssh -R` or `socat` forward, a proxy that rewrites `Host`) passes that trust on; expose Cairn through `tailscale serve` or a proxy that sets `X-Forwarded-For` instead.
