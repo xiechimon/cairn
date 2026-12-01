@@ -131,11 +131,12 @@ A lane verifies on GitHub before it lands on `main`:
   stops before the gate with a message to report to whoever dispatched the
   lane; it runs only with `--reason "<why>"`, which is stamped into the head as
   a `Preflight-Reason:` trailer.
+- `scripts/ops/preflight.mjs` waits for the run by reading its status once every 30s (`pollRunToCompletion`); `gh run watch` is not used because every refresh also fetches annotations for each check run, about 11 REST calls per tick on this workflow, which with a few watchers exhausted the owner's 5000/h quota. Agents that wait on a run by hand poll `gh run view <id> --json status,conclusion` instead.
 - `scripts/ops/preflight.mjs` admits at most two active (`queued` or
   `in_progress`) preflight `ci` runs and serializes local pushes on each machine
   in strict FIFO order through `withPreflightAdmission` (`PREFLIGHT_PUSH_POOL`,
   `preflight-queue` in `scripts/heavy-slots.mjs`). Only the head-of-line
-  waiter polls GitHub every 10s, and it holds the local admission lock across
+  waiter polls GitHub every 20s with one cached list call (`gh api --cache 20s`), and it holds the local admission lock across
   the `git push` and initial workflow-run appearance check (`readRun`, polling
   every 5s for up to 5 minutes for a new `.github/workflows/ci.yml` run ID
   beyond pre-push runs on the same SHA even if local `HEAD` moves after the

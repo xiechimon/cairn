@@ -9,6 +9,7 @@ import { formatOverlap, laneOverlaps } from './lane-overlap.mjs';
 import { repairMigrations } from './migration-repair.mjs';
 import { applyMechanicalFixes, HOST_UNREACHABLE, refreshMain } from './preflight-fast-gate.mjs';
 import { localLane, parsePreflightArgs, stampUnownedCommits } from './push-queue.mjs';
+import { pollRunToCompletion } from './run-poll.mjs';
 
 export { parsePreflightArgs };
 
@@ -329,25 +330,22 @@ export function preflightCapacityDecision({
   return { action: 'wait', activeCount, maxRuns };
 }
 
-export function collectActivePreflightRuns({
-  repo,
-  gh,
-  statuses = ['queued', 'in_progress', 'waiting', 'requested'],
-}) {
-  const runs = [];
+export const ACTIVE_RUNS_CACHE = '20s';
+
+export function collectActivePreflightRuns({ repo, gh }) {
+  let page;
   try {
-    for (const status of statuses) {
-      const page = gh([
-        'api',
-        `repos/${repo}/actions/workflows/ci.yml/runs?status=${status}&per_page=100`,
-      ]);
-      runs.push(...(page?.workflow_runs ?? []));
-    }
+    page = gh([
+      'api',
+      '--cache',
+      ACTIVE_RUNS_CACHE,
+      `repos/${repo}/actions/workflows/ci.yml/runs?per_page=100`,
+    ]);
   } catch (error) {
     return { ok: false, error };
   }
   const unique = new Map();
-  for (const run of runs.filter(isActivePreflightRun))
+  for (const run of (page?.workflow_runs ?? []).filter(isActivePreflightRun))
     unique.set(run.id ?? `${run.head_branch}:${run.head_sha}`, run);
   return { ok: true, runs: [...unique.values()] };
 }
@@ -382,7 +380,7 @@ export function waitForPreflightCapacity({
   log = console.log,
   bypass = false,
   replaced = () => false,
-  pollSeconds = 10,
+  pollSeconds = 20,
   waitMinutes = 60,
   now = () => Date.now(),
 }) {
@@ -735,51 +733,21 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       return null;
     }
   };
-  const watched = spawnSync(
-    'gh',
-    ['run', 'watch', String(run.id), '--exit-status', '--interval', '30'],
-    {
-      stdio: 'inherit',
-    },
-  );
-  let state = currentStatus();
-  const WATCH_RETRIES = 5;
-  for (let attempt = 0; attempt < WATCH_RETRIES; attempt++) {
-    const outcome = watchVerdict(state?.status ?? null, state?.conclusion ?? null, watched.status);
-    if (outcome.verdict !== 'unreadable') {
-      if (outcome.verdict === 'green') {
-        saveOutcome('success', run.id, []);
-        succeed('[preflight] green — push-queue will accept this head');
-      }
-      saveOutcome(outcome.conclusion ?? 'failure', run.id, readRunFailedFiles(run.id));
-      console.error(
-        `[preflight] the run went ${outcome.conclusion}: ${run.html_url}; fix the failing jobs and push again`,
-      );
-      process.exit(1);
-    }
+  const state = pollRunToCompletion({ readStatus: currentStatus, sleep, log: console.log });
+  if (state === null) {
     console.error(
-      `[preflight] could not read the run (watch exited ${watched.status ?? 'signal'}, state query failed); retrying ${WATCH_RETRIES - attempt} more time(s)`,
+      `[preflight] could not read the run at ${run.html_url}; rerun node scripts/ops/preflight.mjs --wait`,
     );
-    sleep(5);
-    state = currentStatus();
-    if (state && state.status !== 'completed') {
-      const again = spawnSync(
-        'gh',
-        ['run', 'watch', String(run.id), '--exit-status', '--interval', '30'],
-        {
-          stdio: 'inherit',
-        },
-      );
-      if (again.status === 0) {
-        saveOutcome('success', run.id, []);
-        succeed('[preflight] green — push-queue will accept this head');
-      }
-      state = currentStatus();
-      if (state && state.status === 'completed') continue;
-    }
+    process.exit(1);
   }
+  const outcome = watchVerdict(state.status, state.conclusion, 0);
+  if (outcome.verdict === 'green') {
+    saveOutcome('success', run.id, []);
+    succeed('[preflight] green — push-queue will accept this head');
+  }
+  saveOutcome(outcome.conclusion ?? 'failure', run.id, readRunFailedFiles(run.id));
   console.error(
-    `[preflight] could not read the run at ${run.html_url}; rerun node scripts/ops/preflight.mjs --wait`,
+    `[preflight] the run went ${outcome.conclusion}: ${run.html_url}; fix the failing jobs and push again`,
   );
   process.exit(1);
 }

@@ -85,6 +85,12 @@ interface AuthProbe {
   fingerprint: string | null;
 }
 
+async function readTokenHash(execGh: ExecGh, signal?: AbortSignal): Promise<string | null> {
+  const res = await execGh(['auth', 'token', '--hostname', 'github.com'], signal);
+  const token = res.ok ? res.stdout.trim() : '';
+  return token === '' ? null : sha256Hex(token);
+}
+
 async function checkAuth(execGh: ExecGh, signal?: AbortSignal): Promise<AuthProbe> {
   const res = await execGh(['auth', 'status', '--hostname', 'github.com'], signal);
   if (res.ok) {
@@ -196,6 +202,7 @@ export class GithubPushProbe {
   private repos: string[] = [];
   private hasRepoList = false;
   private lastFingerprint: string | null = null;
+  private verifiedAuth: { tokenHash: string; probe: AuthProbe; checkedAt: number } | null = null;
   private cache = new Map<string, CachedRepo>();
   private report: GithubPushReport | undefined;
   private lastEmittedAt = 0;
@@ -299,9 +306,28 @@ export class GithubPushProbe {
     return now - entry.checkedAt < ttl;
   }
 
+  private async resolveAuth(): Promise<AuthProbe> {
+    const tokenHash = await readTokenHash(this.execGh, this.signal);
+    const verified = this.verifiedAuth;
+    if (
+      tokenHash !== null &&
+      verified !== null &&
+      verified.tokenHash === tokenHash &&
+      this.now() - verified.checkedAt < this.ttlMs
+    ) {
+      return verified.probe;
+    }
+    const probe = await checkAuth(this.execGh, this.signal);
+    this.verifiedAuth =
+      tokenHash !== null && probe.login === 'ok'
+        ? { tokenHash, probe, checkedAt: this.now() }
+        : null;
+    return probe;
+  }
+
   private async refreshOnce(): Promise<boolean> {
     if (this.isAborted()) return false;
-    const auth = await checkAuth(this.execGh, this.signal);
+    const auth = await this.resolveAuth();
     if (this.isAborted()) return false;
 
     const now = this.now();

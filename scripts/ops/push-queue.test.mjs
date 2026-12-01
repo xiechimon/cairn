@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -48,6 +49,7 @@ import {
   stampCommand,
   unownedCommits,
 } from './push-queue.mjs';
+import { pollRunToCompletion } from './run-poll.mjs';
 
 const X = 'a'.repeat(40);
 
@@ -276,11 +278,13 @@ const branch = 'preflight/' + id + '/wt';
 const checkRunsSha = args.join(' ').match(/commits\\/([0-9a-f]+)\\/check-runs/)?.[1];
 const git = (...a) => require('node:child_process').execFileSync('git', a, { encoding: 'utf8' }).trim();
 const during = process.env.STUB_COMMIT_DURING;
-const queries = { wait: 'status=queued', lookup: 'head_sha=', watch: 'watch' };
-if (queries[during] && args.some((a) => a.includes(queries[during]))) {
+const queries = { wait: 'workflows/ci.yml/runs?per_page=100', lookup: 'head_sha=' };
+const seen = process.env.HOME + '/.status-read';
+const secondStatusRead = during === 'watch' && apiArg && (require('node:fs').existsSync(seen) || (require('node:fs').writeFileSync(seen, ''), false));
+if (secondStatusRead || (queries[during] && args.some((a) => a.includes(queries[during])))) {
   if (git('log', '-1', '--format=%s') !== 'during ' + during) git('commit', '-q', '--allow-empty', '-m', 'during ' + during);
 }
-if (during === 'gate' && args.some((a) => a.includes('status=queued'))) {
+if (during === 'gate' && args.some((a) => a.includes('workflows/ci.yml/runs?per_page=100'))) {
   console.error('asked for a CI slot for a HEAD that had already moved');
 }
 let checkRuns = [];
@@ -375,6 +379,7 @@ console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workfl
       ['lookup', ['--reason', 'test moved head at lookup']],
       ['watch', ['--wait', '--reason', 'test moved head at watch']],
     ]) {
+      rmSync(join(home, '.status-read'), { force: true });
       const moved = preflight({ STUB_COMMIT_DURING: moment }, args);
       assert.equal(moved.status, 1, `${moment}: ${moved.stdout}${moved.stderr}`);
       assert.match(moved.stderr, /HEAD moved/);
@@ -498,7 +503,7 @@ test('waitForPreflightCapacity waits for a free slot and degrades open when the 
     repo: 'o/r',
     gh: () => {
       calls += 1;
-      return { workflow_runs: pages[Math.floor((calls - 1) / 4) === 0 ? 0 : 1] ?? [] };
+      return { workflow_runs: pages[calls - 1] ?? [] };
     },
     sleep: (seconds) => sleeps.push(seconds),
     log: () => {},
@@ -2136,4 +2141,34 @@ test('main already containing the candidate during the backoff counts as landed'
     recheck: () => ({ mainTip: 'd'.repeat(40), landed: true }),
   });
   assert.equal(pushes, 1);
+});
+
+test('pollRunToCompletion reads one status per tick, tolerates blips, and gives up after repeated read failures', () => {
+  const states = [
+    { status: 'queued', conclusion: null },
+    null,
+    { status: 'in_progress', conclusion: null },
+    { status: 'completed', conclusion: 'success' },
+  ];
+  const sleeps = [];
+  let reads = 0;
+  const done = pollRunToCompletion({
+    readStatus: () => states[reads++],
+    sleep: (seconds) => sleeps.push(seconds),
+  });
+  assert.deepEqual(done, { status: 'completed', conclusion: 'success' });
+  assert.equal(reads, 4);
+  assert.deepEqual(sleeps, [30, 30, 30]);
+
+  const dead = pollRunToCompletion({ readStatus: () => null, sleep: () => {} });
+  assert.equal(dead, null);
+});
+
+test('no ops script waits on a run with gh run watch, which refetches annotations on every tick', () => {
+  const offenders = readdirSync(import.meta.dirname)
+    .filter((name) => name.endsWith('.mjs') && !name.endsWith('.test.mjs'))
+    .filter((name) =>
+      /['"]run['"],\s*['"]watch['"]/.test(readFileSync(join(import.meta.dirname, name), 'utf8')),
+    );
+  assert.deepEqual(offenders, []);
 });

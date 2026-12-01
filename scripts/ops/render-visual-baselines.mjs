@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { baselineSurfaceId } from '../visual-baseline-gate.mjs';
 import { localLane } from './push-queue.mjs';
+import { pollRunToCompletion } from './run-poll.mjs';
 
 const WORKFLOW_FILE = 'visual-baselines.yml';
 const REGISTRY_REL = 'apps/web/e2e/visual-surfaces.json';
@@ -219,12 +220,21 @@ function dispatchAndWatch(repoRoot, inputs, { keepRef = false } = {}) {
     console.log(
       `[visual-baselines] watching ${WORKFLOW_FILE} run ${run.id} (${run.html_url ?? ''})`,
     );
-    const watched = spawnSync(
-      'gh',
-      ['run', 'watch', String(run.id), '--exit-status', '--interval', '10'],
-      { cwd: repoRoot, stdio: 'inherit' },
-    );
-    return { run, headSha, passed: watched.status === 0 };
+    const finished = pollRunToCompletion({
+      readStatus: () => {
+        try {
+          const latest = JSON.parse(
+            runCommand('gh', ['api', `repos/${repo}/actions/runs/${run.id}`], { cwd: repoRoot }),
+          );
+          return { status: latest.status ?? null, conclusion: latest.conclusion ?? null };
+        } catch {
+          return null;
+        }
+      },
+      sleep,
+      log: console.log,
+    });
+    return { run, headSha, passed: finished?.conclusion === 'success' };
   } finally {
     if (!keepRef)
       spawnSync('git', ['push', 'origin', `:${ref}`], {

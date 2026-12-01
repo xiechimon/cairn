@@ -43,7 +43,10 @@ describe('GithubPushProbe', () => {
     probe.setRepos(['octo/app', 'octo/docs']);
     await probe.settled();
 
-    expect(calls).toEqual([['auth', 'status', '--hostname', 'github.com']]);
+    expect(calls).toEqual([
+      ['auth', 'token', '--hostname', 'github.com'],
+      ['auth', 'status', '--hostname', 'github.com'],
+    ]);
     expect(probe.current()).toEqual({
       login: 'unauthenticated',
       checkedAt: now,
@@ -68,6 +71,38 @@ describe('GithubPushProbe', () => {
       checkedAt: now,
       repos: [{ repo: 'octo/app', state: 'unauthenticated', checkedAt: now }],
     });
+  });
+
+  test('a verified login costs one auth status per TTL, not one per refresh, and a changed token is re-verified at once', async () => {
+    const calls: string[][] = [];
+    let now = 1_000_000;
+    let token = 'token-one';
+    const probe = new GithubPushProbe({
+      now: () => now,
+      execGh: async (args) => {
+        calls.push([...args]);
+        if (args[1] === 'token') return okResult(`${token}\n`);
+        if (args[0] === 'auth') return okResult('Logged in to github.com account octo (keyring)');
+        return okResult(JSON.stringify({ data: { repository: { viewerPermission: 'WRITE' } } }));
+      },
+    });
+    const statusCalls = () => calls.filter((call) => call[1] === 'status').length;
+    probe.setRepos(['octo/app']);
+    await probe.settled();
+    for (let i = 0; i < 5; i += 1) {
+      now += 30_000;
+      await probe.refresh();
+    }
+    expect(statusCalls()).toBe(1);
+
+    token = 'token-two';
+    now += 30_000;
+    await probe.refresh();
+    expect(statusCalls()).toBe(2);
+
+    now += GITHUB_PUSH_CACHE_TTL_MS;
+    await probe.refresh();
+    expect(statusCalls()).toBe(3);
   });
 
   const RATE_LIMIT_TEXT = ['API rate', 'limit exceeded'].join(' ');
@@ -103,7 +138,10 @@ describe('GithubPushProbe', () => {
       checkedAt: now,
       repos: [{ repo: 'octo/app', state: 'unknown', checkedAt: now }],
     });
-    expect(calls).toEqual([['auth', 'status', '--hostname', 'github.com']]);
+    expect(calls).toEqual([
+      ['auth', 'token', '--hostname', 'github.com'],
+      ['auth', 'status', '--hostname', 'github.com'],
+    ]);
 
     limited = false;
     now += GITHUB_PUSH_UNKNOWN_TTL_MS;
