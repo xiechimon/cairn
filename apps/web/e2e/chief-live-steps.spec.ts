@@ -4,10 +4,15 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
 });
 
-test('the working row is typing dots with no text label and no steps control', async ({ page }) => {
+test('the working row names the activity beside the typing dots and offers no steps control', async ({
+  page,
+}) => {
   await page.goto('/app?scenario=chief-draft');
   const stream = page.getByTestId('chief-stream');
-  await expect(stream.getByTestId('typing-dots')).toBeVisible();
+  const dots = stream.getByTestId('typing-dots');
+  await expect(dots).toBeVisible();
+  await expect(dots.locator('[data-slot="live-activity"]')).toBeVisible();
+  await expect(dots).toHaveAttribute('role', 'status');
   await expect(stream.getByRole('button', { name: 'View steps' })).toHaveCount(0);
   await expect(stream.getByTestId('chief-live-notice')).toHaveCount(0);
   await expect(stream.getByTestId('chief-turn-tools')).toHaveCount(0);

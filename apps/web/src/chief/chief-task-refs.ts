@@ -50,32 +50,50 @@ export function isLiveRow(item: GroupedRow['item']): boolean {
   return item.kind === 'streaming';
 }
 
-function ownerAfter(rows: readonly GroupedRow[], from: number): GroupedRow['item'] | undefined {
-  for (const { item } of rows.slice(from + 1)) {
-    if (item.kind === 'user') return undefined;
-    if (item.kind === 'robot' || isLiveRow(item)) return item;
+type RowItem = GroupedRow['item'];
+
+function isMessageRow(item: RowItem): boolean {
+  return item.kind === 'robot' || isLiveRow(item);
+}
+
+function searchTurn(
+  rows: readonly GroupedRow[],
+  from: number,
+  match: (item: RowItem) => boolean,
+): RowItem | undefined {
+  for (let j = from + 1; j < rows.length; j++) {
+    const item = rows[j]?.item;
+    if (item === undefined || item.kind === 'user') break;
+    if (match(item)) return item;
+  }
+  for (let j = from - 1; j >= 0; j--) {
+    const item = rows[j]?.item;
+    if (item === undefined || item.kind === 'user') break;
+    if (match(item)) return item;
   }
   return undefined;
 }
 
-export function foldTaskCards(
-  rows: readonly GroupedRow[],
-  glances: ReadonlyMap<string, TodoGlance>,
-): FoldedTaskCards {
+function ownerOf(rows: readonly GroupedRow[], from: number): RowItem | undefined {
+  return (
+    searchTurn(rows, from, isMessageRow) ??
+    searchTurn(rows, from, (item) => item.kind === 'question')
+  );
+}
+
+export function foldTaskCards(rows: readonly GroupedRow[]): FoldedTaskCards {
   const kept: GroupedRow[] = [];
   const started = new Map<GroupedRow['item'], string[]>();
-  let reply: GroupedRow['item'] | undefined;
   rows.forEach((row, n) => {
     if (row.item.kind === 'task-card') {
-      const owner = (glances.has(row.item.todoId) && ownerAfter(rows, n)) || reply;
-      if (owner !== undefined && glances.has(row.item.todoId)) {
+      const owner = ownerOf(rows, n);
+      if (owner !== undefined) {
         started.set(owner, [...(started.get(owner) ?? []), row.item.todoId]);
       } else {
         kept.push(row);
       }
       return;
     }
-    reply = row.item.kind === 'robot' ? row.item : undefined;
     kept.push(row);
   });
   return {

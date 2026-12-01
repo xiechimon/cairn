@@ -53,7 +53,6 @@ import { chiefRowShows } from './chief-row-kinds.js';
 import { TaskTrunk } from './chief-task-trunk.js';
 import { useCompactionOpen } from './compaction-dialog.js';
 import { imPlatformLabel } from './im-channel.js';
-import { isLiveNotice } from './live-notice.js';
 import { ApprovalAnswered, QuestionReceipt } from './question-answered-line.js';
 import { plainQuestionText } from './question-item.js';
 import { QuotedReplies } from './reply-quote-block.js';
@@ -742,6 +741,9 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         }}
         joinsPrev={joinsPrev}
         joinsNext={joinsNext}
+        started={started}
+        reports={reports}
+        glancesReady={glancesReady}
       />
     );
   if (item.kind === 'question')
@@ -749,6 +751,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
       <MessageScrollerItem messageId={item.id} style={SCROLLER_ITEM_STYLE}>
         <Message className={`chief-msg ${REPLY_ROW_CLS}`}>
           <MessageContent className={MSG_COL_MID_CLS} data-testid="chief-msg-col">
+            <TaskTrunk todoIds={started} live={item.status === 'pending'} ready={glancesReady} />
             {item.status === 'pending' ? (
               <PendingQuestion item={item} />
             ) : isApprovalRequest(item.requestId) ? (
@@ -774,7 +777,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
               variant="chief"
               label={item.label}
               labelVars={item.labelVars}
-              notice={isLiveNotice(item.label)}
+              startedAt={item.startedAt ?? null}
               blocked={item.blocked === true}
               blockedActions={<CoordinatorFixLinks kind={item.blockedKind} />}
               typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, joinsPrev && TYPING_JOINED_CLS)}

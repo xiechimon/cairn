@@ -159,7 +159,6 @@ describe('a research report the Coordinator delivered shows once, inside its not
   ]);
   const { rows, startedBy } = foldTaskCards(
     groupThreadEvents(stream.map((item, i) => ({ item, i }))),
-    reportGlances,
   );
   const reports = placeReportCards(rows, startedBy, reportGlances, new Set());
   const bubble = (id: string) => rows.find(({ item }) => 'id' in item && item.id === id)?.item;
@@ -225,7 +224,6 @@ describe('consecutive thinking collapse in a Coordinator turn', () => {
     ]);
     const folded = foldTaskCards(
       groupThreadEvents(stream.map((item, i) => ({ item, i }))),
-      glances,
     ).rows;
     const collapsed = collapseThinkingRuns(folded);
 

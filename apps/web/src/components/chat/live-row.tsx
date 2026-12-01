@@ -5,7 +5,6 @@ import { formatTokens } from '../../api/mappers.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc, TVars } from '../../i18n/translate.js';
 import { Button } from '../ui/button.js';
-import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
 import { TraceChevron } from './trace-parts.js';
 
 export function useLiveSeconds(startedAt: number | null | undefined): number | null {
@@ -174,8 +173,8 @@ export interface LiveRowProps {
   variant: 'detail' | 'chief';
   label: string;
   labelVars?: TVars;
+  startedAt?: number | null;
   quiet?: boolean;
-  notice?: boolean;
   blocked?: boolean;
   blockedActions?: ReactNode;
   disclosure?: { expand: string; collapse: string } | null;
@@ -187,8 +186,8 @@ export function LiveRow({
   variant,
   label,
   labelVars,
+  startedAt = null,
   quiet = false,
-  notice = true,
   blocked = false,
   blockedActions,
   disclosure = null,
@@ -197,6 +196,7 @@ export function LiveRow({
 }: LiveRowProps) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
+  const elapsed = formatLiveElapsed(useLiveSeconds(startedAt));
   const labelCls = 'chat-streaming-label truncate shimmer motion-reduce:shimmer-none';
   const body = (
     <>
@@ -215,16 +215,27 @@ export function LiveRow({
           typingClassName={typingClassName}
         />
       );
-    if (!notice) return <TypingDots className={typingClassName} label={labelText} />;
     return (
-      <Tooltip>
-        <TooltipTrigger render={<span className="w-fit" />}>
-          <TypingDots className={typingClassName} label={labelText} />
-        </TooltipTrigger>
-        <TooltipContent side="top" align="start" sideOffset={6} data-testid="chief-live-notice">
+      <span
+        role="status"
+        aria-label={labelText}
+        data-testid="typing-dots"
+        className={cn(TYPING_PILL, typingClassName, 'max-w-full')}
+      >
+        <TypingDotMarks />
+        <span data-slot="live-activity" aria-hidden="true" className={`${labelCls} min-w-0`}>
           {labelText}
-        </TooltipContent>
-      </Tooltip>
+        </span>
+        {elapsed !== '' && (
+          <span
+            data-slot="live-elapsed"
+            aria-hidden="true"
+            className="flex-none text-meta tabular-nums text-(--text-tertiary)"
+          >
+            {elapsed}
+          </span>
+        )}
+      </span>
     );
   }
   return (

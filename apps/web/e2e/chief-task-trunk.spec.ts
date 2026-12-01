@@ -65,3 +65,49 @@ test('a task the reply names in prose still hangs on the trunk; no 已建任务 
   await expect(stream.getByTestId('chief-task-trunk').getByTestId('chief-task-ref')).toHaveCount(1);
   await expect(stream.getByTestId('chief-task-started-said')).toHaveCount(0);
 });
+
+test('a task created in a turn that then asks a question hangs inside the question card, not as a bare row', async ({
+  page,
+}) => {
+  await mockLive(page, {
+    threads: [THREAD],
+    messages: [
+      { id: 'u1', role: 'user', content: '修计数，再问我在哪复现', createdAt: 10 },
+      createTodoRow('c1', RUNNING, 11),
+      {
+        id: 'row-ask',
+        role: 'assistant',
+        createdAt: 12,
+        content: JSON.stringify({
+          kind: 'ask_user_question',
+          requestId: 'ask-0000001a',
+          status: 'pending',
+          questions: [
+            {
+              header: '复现',
+              question: '按 Cmd+, 时你是在桌面 Cairn.app 里吗？',
+              options: [{ label: '桌面 Cairn.app' }, { label: '浏览器里' }],
+            },
+          ],
+          answers: null,
+          provenance: 'watch:todo-1',
+        }),
+      },
+    ],
+    todos: [RUNNING],
+    tasks: [],
+  });
+  await page.goto('/app');
+  const stream = page.getByTestId('chief-stream');
+  await expect(stream.getByTestId('chief-question')).toBeVisible();
+  await expect(stream.getByTestId('chief-task-started')).toHaveCount(0);
+  const trunk = stream.getByTestId('chief-task-trunk');
+  await expect(trunk).toHaveCount(1);
+  await expect(trunk.getByTestId('chief-task-ref')).toContainText(RUNNING.title);
+  const questionCard = stream.getByTestId('chief-question');
+  const taskRow = (await trunk.boundingBox())!;
+  const card = (await questionCard.boundingBox())!;
+  expect(taskRow.y + taskRow.height, 'the task line sits above the question card').toBeLessThanOrEqual(
+    card.y,
+  );
+});

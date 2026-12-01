@@ -658,6 +658,7 @@ export function unlandedItems(
           {
             kind: 'user' as const,
             text: entry.text,
+            markdown: entry.text,
             outboxKey: entry.key,
             createdAt: entry.createdAt,
             ...(entry.projectId !== null ? { projectId: entry.projectId } : {}),

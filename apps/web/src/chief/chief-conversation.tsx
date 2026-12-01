@@ -120,7 +120,7 @@ function layoutStream(
   cardFailure: string | null,
   focusMessageId: string | null = null,
 ): StreamLayout {
-  const { rows: folded, startedBy } = foldTaskCards(groupThreadEvents(list), glances);
+  const { rows: folded, startedBy } = foldTaskCards(groupThreadEvents(list));
   const grouped = collapseThinkingRuns(folded);
   const { dividers, lastAt } = streamDividers(grouped, previousAt, cardFailure);
   return {

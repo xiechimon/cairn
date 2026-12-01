@@ -68,6 +68,16 @@ describe('chief outbox', () => {
     expect(box.entries()).toEqual([]);
   });
 
+  test('a message being sent already carries its markdown, so a numbered list never flips from plain text', async () => {
+    const box = outbox();
+    box.enqueue(
+      { scope: 'u/team', threadId: 't1', projectId: null, text: '1. 测试\n2. 测试' },
+      () => new Promise(() => {}),
+    );
+    const [sending] = unlandedItems(box.entries(), 't1', new Set());
+    expect(sending).toMatchObject({ kind: 'user', markdown: '1. 测试\n2. 测试' });
+  });
+
   test('a delivered message keeps the row key it had while sending, so its bubble is not remounted', async () => {
     const box = outbox();
     const { calls, deliver } = gate();
@@ -463,7 +473,14 @@ describe('persisted chief outbox', () => {
     void box.resume('u/team', deliver);
     await flush();
     expect(unlandedItems(box.entries(), 't1', new Set())).toEqual([
-      { kind: 'user', text: 'kept', outboxKey: 'old-1', createdAt: 500, delivery: 'sending' },
+      {
+        kind: 'user',
+        text: 'kept',
+        markdown: 'kept',
+        outboxKey: 'old-1',
+        createdAt: 500,
+        delivery: 'sending',
+      },
     ]);
     await flush();
     expect(calls.map((call) => call.entry.key)).toEqual(['old-1']);
@@ -650,7 +667,14 @@ describe('unlanded rows', () => {
 
   test('a sending message of the open conversation becomes a dimmed user row', () => {
     expect(unlandedItems([entry({})], 't1', new Set())).toEqual([
-      { kind: 'user', text: 'hello', outboxKey: 'k1', createdAt: 5, delivery: 'sending' },
+      {
+        kind: 'user',
+        text: 'hello',
+        markdown: 'hello',
+        outboxKey: 'k1',
+        createdAt: 5,
+        delivery: 'sending',
+      },
     ]);
   });
 
@@ -659,6 +683,7 @@ describe('unlanded rows', () => {
       {
         kind: 'user',
         text: 'hello',
+        markdown: 'hello',
         outboxKey: 'k1',
         createdAt: 5,
         projectId: 'p1',
@@ -683,6 +708,7 @@ describe('unlanded rows', () => {
       {
         kind: 'user',
         text: 'hello',
+        markdown: 'hello',
         outboxKey: 'k1',
         createdAt: 5,
         projectId: 'p1',
@@ -694,7 +720,7 @@ describe('unlanded rows', () => {
   test('a sent message shows as a plain row until the transcript holds it', () => {
     const sent = entry({ state: 'sent', messageId: 'm1' });
     expect(unlandedItems([sent], 't1', new Set())).toEqual([
-      { kind: 'user', text: 'hello', outboxKey: 'k1', createdAt: 5 },
+      { kind: 'user', text: 'hello', markdown: 'hello', outboxKey: 'k1', createdAt: 5 },
     ]);
     expect(unlandedItems([sent], 't1', new Set(['m1']))).toEqual([]);
   });
