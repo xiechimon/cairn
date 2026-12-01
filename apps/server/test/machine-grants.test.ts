@@ -1,9 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, test } from 'vitest';
 import { machine, pairedDevice, team } from '../src/db/schema.js';
-import { createApiKey } from '../src/services/api-keys.js';
 import { issueBrowserSession } from '../src/services/browser-session.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, createTestApiKey, type TestServer } from './helpers.js';
 
 let s: TestServer;
 afterEach(() => s?.dispose());
@@ -43,7 +42,7 @@ function call(
     'sec-fetch-site': 'same-origin',
   };
   if (kind === 'agent')
-    headers.authorization = `Bearer ${createApiKey(s, { teamId: s.team.id, gitAccess: false, mcpAccess: true, machineAccess: true, toolGrants: { read: [], write: [] } }).plaintext}`;
+    headers.authorization = `Bearer ${createTestApiKey(s, { teamId: s.team.id, gitAccess: false, mcpAccess: true, machineAccess: true, toolGrants: { read: [], write: [] } }).plaintext}`;
   else
     headers.cookie = `cairn_auth=${issueBrowserSession(s.db, kind, kind === 'device' ? 'paired' : null).token}`;
   return s.app.request(path, { method, headers, body: JSON.stringify(body) });

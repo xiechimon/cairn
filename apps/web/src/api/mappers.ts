@@ -120,7 +120,6 @@ import type {
   ChiefToolRow,
   DiffFile,
   DiffLine,
-  ApiKeyRecord as DisplayApiKey,
   ScheduleRecord as DisplaySchedule,
   TodoRecord as DisplayTodo,
   DocBlock,
@@ -138,7 +137,7 @@ import { formatClockTime } from '../lib/date-format.js';
 import { inlineSegments } from '../lib/markdown.js';
 import { activityLabel } from './activity.js';
 import type { MachineProvider } from './claude-accounts.js';
-import type { ApiKeyRow, StepRow } from './hooks.js';
+import type { StepRow } from './hooks.js';
 
 const FALLBACK_NOTE_TEXT: Record<ChiefModelFallbackReason, string> = {
   quota: '主模型 {from} 额度用完，这轮改用 {to}',
@@ -1647,17 +1646,6 @@ export function mapSchedules(rows: WireSchedule[]): DisplaySchedule[] {
     pausedReason: r.pausedReason,
     todo: r.todo,
     thread: r.thread ?? null,
-  }));
-}
-
-export function mapApiKeys(rows: ApiKeyRow[]): DisplayApiKey[] {
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    masked: r.masked,
-    gitAccess: r.gitAccess,
-    mcpAccess: r.mcpAccess,
-    machineAccess: r.machineAccess,
   }));
 }
 

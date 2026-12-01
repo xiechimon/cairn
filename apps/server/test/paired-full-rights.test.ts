@@ -167,7 +167,6 @@ describe('paired devices hold full owner rights', () => {
         ['DELETE', `/api/remote/devices/${other.deviceId}`],
         ['POST', '/api/machine/enroll/confirm', { enrollId }],
         ['PATCH', `/api/teams/${s.team.id}`, { maxAutonomousMergesPerDay: 5 }],
-        ['POST', `/api/teams/${s.team.id}/api-keys`, { name: 'K', machineAccess: true }],
         ['POST', `/api/teams/${s.team.id}/secrets`, { name: 'MY_SEC', value: 'secret-val' }],
         ['POST', `/api/teams/${s.team.id}/providers`, { label: 'p' }],
         ['PUT', `/api/teams/${s.team.id}/provider-order`, { order: [] }],

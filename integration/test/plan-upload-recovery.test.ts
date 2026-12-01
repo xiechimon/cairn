@@ -10,7 +10,7 @@ import {
   plan as planTable,
   step as stepTable,
 } from '../../apps/server/src/db/schema.js';
-import { createApiKey } from '../../apps/server/src/services/api-keys.js';
+import { createTestApiKey } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import {
   bootRealServer,
@@ -238,7 +238,7 @@ describe('#1026/#1028 final-report failure recovery (real process restarts)', ()
     const port = Number(new URL(server.url).port);
     home = makeDaemonHome('cairn-plan-restart-home-');
 
-    const probeKey = createApiKey(
+    const probeKey = createTestApiKey(
       { db: server.db },
       {
         teamId: server.teamId,

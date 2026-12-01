@@ -2,8 +2,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { machine as machineTable } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { createApiKey } from '../src/services/api-keys.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, createTestApiKey, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'cairn-owner-enroll-confirm-2053';
 
@@ -56,7 +55,7 @@ describe('enroll confirm owner auth (#2053)', () => {
       { name: 'wrong-bearer' },
     );
     const { enrollId, code } = (await start.json()) as { enrollId: string; code: string };
-    const apiKey = createApiKey(s, {
+    const apiKey = createTestApiKey(s, {
       teamId: s.team.id,
       gitAccess: false,
       mcpAccess: false,

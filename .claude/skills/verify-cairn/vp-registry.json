@@ -151,24 +151,6 @@
         }
       }
     },
-    "api-keys": {
-      "recipe": "features/api-keys.md",
-      "cases": {
-        "create": {
-          "script": ".claude/skills/verify-cairn/scripts/drive.mjs",
-          "args": [
-            "api-key"
-          ],
-          "needs": [
-            "stack",
-            "fresh-stack"
-          ],
-          "status": "current",
-          "purpose": "Create an API key from the empty state: one-time plaintext, masked row, SQLite stores the hash only.",
-          "usage": "needs a fresh database (re-run vp.mjs launch)"
-        }
-      }
-    },
     "attachments": {
       "recipe": "features/attachments.md",
       "cases": {

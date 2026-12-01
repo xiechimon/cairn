@@ -1066,8 +1066,6 @@ describe('F-R3 a request that outlives its device cannot create state', () => {
 
 describe('F-C1 paired devices have the same credential and grant access as the owner session', () => {
   const CREDENTIAL_ROUTES: readonly (readonly [string, string, unknown])[] = [
-    ['POST', '/api/teams/{team}/api-keys', { name: 'K', machineAccess: true }],
-    ['DELETE', '/api/teams/{team}/api-keys/any', undefined],
     ['POST', '/api/teams/{team}/secrets', { name: 'S', value: 'v' }],
     ['PATCH', '/api/teams/{team}/secrets/any', { value: 'v' }],
     ['DELETE', '/api/teams/{team}/secrets/any', undefined],
@@ -1101,29 +1099,10 @@ describe('F-C1 paired devices have the same credential and grant access as the o
     },
   );
 
-  test('a device can mint a machine-enrolling API key', async () => {
-    const s = bootServer({ authToken: OWNER });
-    const paired = await pairDevice(s);
-    const res = await call(s, 'POST', `/api/teams/${s.team.id}/api-keys`, {
-      headers: { authorization: `Bearer ${paired.token}` },
-      body: {
-        name: 'ENROLLER',
-        gitAccess: false,
-        mcpAccess: false,
-        machineAccess: true,
-        toolGrants: { read: [], write: [] },
-      },
-    });
-    expect(res.status).toBe(201);
-  });
-
   test('a device still reads and writes ordinary app state', async () => {
     const s = bootServer({ authToken: OWNER });
     const paired = await pairDevice(s);
     const headers = { authorization: `Bearer ${paired.token}` };
-    expect((await call(s, 'GET', `/api/teams/${s.team.id}/api-keys`, { headers })).status).toBe(
-      200,
-    );
     expect((await call(s, 'GET', `/api/teams/${s.team.id}/secrets`, { headers })).status).toBe(200);
   });
 });

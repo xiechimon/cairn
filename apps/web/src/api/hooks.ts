@@ -1,5 +1,4 @@
 import type {
-  ApiKeyRow,
   ArtifactOfAttachment,
   AskUserAnswer,
   AskUserQuestionContent,
@@ -170,7 +169,7 @@ const STREAM_KEPT_FRESH_MS = 60_000;
 const PREFETCH_FRESH_MS = 10_000;
 const COMPUTER_STEPS_REFRESH_MS = 2_000;
 
-export type { ApiKeyRow, PlanRow };
+export type { PlanRow };
 export type StepRow = StepJournalRow;
 
 export interface ProvidersEnvelope {
@@ -781,13 +780,6 @@ export const useBrowserPasswordGrants = (teamId: string | undefined, enabled: bo
     queryKey: ['browserPasswordGrants', teamId],
     queryFn: () =>
       api.get<BrowserPasswordGrantsResponse>(`/api/teams/${teamId}/browser-password-grants`),
-    enabled: enabled && teamId !== undefined,
-  });
-
-export const useApiKeys = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
-    queryKey: ['apiKeys', teamId],
-    queryFn: () => api.get<ApiKeyRow[]>(`/api/teams/${teamId}/api-keys`),
     enabled: enabled && teamId !== undefined,
   });
 
@@ -2145,23 +2137,6 @@ export function useApiMutations(teamId: string | undefined) {
       mutationFn: (body: SecretRequestAnswer) =>
         api.post<SecretRequestAnswered>(`/api/teams/${teamId}/secret-requests`, body),
       onSuccess: invalidateAll,
-    }),
-    createApiKey: useMutation({
-      meta: { action: '创建 API 密钥' },
-      mutationFn: (body: {
-        name: string | null;
-        gitAccess: boolean;
-        mcpAccess: boolean;
-        machineAccess: boolean;
-        toolGrants: { read: string[]; write: string[] };
-      }) => api.post<ApiKeyRow & { plaintext?: string }>(`/api/teams/${teamId}/api-keys`, body),
-      onSuccess: invalidateAll,
-    }),
-    deleteApiKey: useMutation({
-      meta: { action: '删除 API 密钥' },
-      mutationFn: (id: string) =>
-        api.del<void>(`/api/teams/${teamId}/api-keys/${encodeURIComponent(id)}`),
-      onSettled: invalidateAll,
     }),
     createSkill: useMutation({
       meta: { action: '创建技能' },

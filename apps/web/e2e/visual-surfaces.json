@@ -121,14 +121,6 @@
       ]
     },
     {
-      "id": "api-keys",
-      "url": "/app/settings/api-keys?scenario=api-keys-created",
-      "ready": "[data-testid=\"api-key-row\"]",
-      "sources": [
-        "apps/web/src/routes/api-keys-page.tsx"
-      ]
-    },
-    {
       "id": "im",
       "url": "/app/settings/im?scenario=providers-fleet",
       "ready": "[data-testid^=\"im-\"]",

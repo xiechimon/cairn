@@ -81,7 +81,6 @@ const PAGE_ROUTES = withBoundary([
   { path: '/app/team', element: <SettingsRedirect section="routing" /> },
   { path: `${SETTINGS_HREF}/team`, element: <SettingsRedirect section="routing" /> },
   { path: '/app/account', element: <SettingsRedirect section="account" /> },
-  { path: '/app/api-keys', element: <SettingsRedirect section="api-keys" /> },
   { path: SKILLS_HREF, element: <SettingsRedirect section="skills" /> },
   { path: MCP_HREF, element: <SettingsRedirect section="mcp" /> },
   { path: SECRETS_HREF, element: <SettingsRedirect section="secrets" /> },

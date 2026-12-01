@@ -3,7 +3,6 @@ import { MACHINE_CREDENTIAL_SIGNATURE_PURPOSE } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { machine as machineTable } from '../src/db/schema.js';
-import { createApiKey } from '../src/services/api-keys.js';
 import {
   findMachineByBearer,
   MACHINE_ACCESS_TOKEN_TTL_MS,
@@ -11,7 +10,7 @@ import {
   newMachineChallenge,
 } from '../src/services/machine-credential.js';
 import { revokeMachineToken } from '../src/services/machine-revoke.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, createTestApiKey, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'cairn-owner-credential-tests';
 
@@ -46,7 +45,7 @@ function get(s: TestServer, path: string, cred: string): Promise<Response> {
 }
 
 function newApiKey(s: TestServer, name: string): string {
-  return createApiKey(s, {
+  return createTestApiKey(s, {
     teamId: s.team.id,
     name: `key-${name}`,
     gitAccess: false,

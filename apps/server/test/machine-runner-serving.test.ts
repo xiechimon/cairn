@@ -4,8 +4,7 @@ import { machineEnrollResponseSchema } from '@cairn/shared';
 import type { Hono } from 'hono';
 import { afterEach, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { createApiKey } from '../src/services/api-keys.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, createTestApiKey, type TestServer } from './helpers.js';
 
 const RUNNER_SERVING = 'runner-already-serving';
 
@@ -45,7 +44,7 @@ function call(
 }
 
 function issueKey(server: TestServer): string {
-  return createApiKey(server, {
+  return createTestApiKey(server, {
     teamId: server.team.id,
     name: 'runner-serving',
     gitAccess: false,

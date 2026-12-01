@@ -30,7 +30,7 @@ test('direct settings URLs open the modal on top of the home', async ({ page }) 
 });
 
 test('a legacy settings URL opens the modal over the home and closes to it', async ({ page }) => {
-  for (const legacy of ['/app/resources/machines', '/app/account', '/app/api-keys']) {
+  for (const legacy of ['/app/resources/machines', '/app/account']) {
     await page.goto(`${legacy}?${FLEET}`);
     await expect(settings(page)).toBeVisible();
     await expect(page.locator('[inert] [data-testid="chief-composer-input"]')).toHaveCount(1);

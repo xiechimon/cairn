@@ -12,10 +12,11 @@ import { startupMessage } from '../src/startup-log.js';
 const CJK = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
 
 describe('startup log (#1998)', () => {
-  test('the online line names the api-keys route and the daemon start command', () => {
+  test('the online line names the daemon start command and approval prompt', () => {
     const message = startupMessage();
-    expect(message).toContain('POST /api/teams/{id}/api-keys');
-    expect(message).toContain('start --api-key <key> --team <teamId>');
+    expect(message).toContain('start --server <server-url>');
+    expect(message).toContain('8-character code');
+    expect(message).not.toContain('api-keys');
   });
 
   test('every startup log line is English-only', () => {

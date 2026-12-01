@@ -130,9 +130,6 @@ const INFERRED_ROUTES = [
   'POST /api/teams/{id}/secret-requests',
   'GET /api/teams/{id}/browser-password-grants',
   'DELETE /api/teams/{id}/browser-password-grants/{grantId}',
-  'GET /api/teams/{id}/api-keys',
-  'POST /api/teams/{id}/api-keys',
-  'DELETE /api/teams/{id}/api-keys/{keyId}',
   'GET /api/remote/descriptor',
   'POST /api/remote/local-proof',
   'GET /api/remote/tailscale',
@@ -276,9 +273,6 @@ const M2C_ROUTES = [
   'POST /api/teams/{id}/secret-requests',
   'GET /api/teams/{id}/browser-password-grants',
   'DELETE /api/teams/{id}/browser-password-grants/{grantId}',
-  'GET /api/teams/{id}/api-keys',
-  'POST /api/teams/{id}/api-keys',
-  'DELETE /api/teams/{id}/api-keys/{keyId}',
 ];
 
 const M5_ROUTES = [

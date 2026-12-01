@@ -56,7 +56,6 @@ for (const path of [
   '/app/resources/skills',
   '/app/resources/mcp-servers',
   '/app/resources/secrets',
-  '/app/api-keys',
 ]) {
   test(`settings ${path}: skeleton and no conclusion while loading`, async ({ page }) => {
     await delayEveryApi(page);

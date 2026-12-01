@@ -1,5 +1,4 @@
 import {
-  KeyRound,
   type LucideIcon,
   MessageCircle,
   Plug,
@@ -43,7 +42,6 @@ import { SecretsPage } from '../resources/secrets-page.js';
 import { SkillsPage } from '../resources/skills-page.js';
 import { VaultPage } from '../resources/vault-page.js';
 import { AccountPage } from '../routes/account-page.js';
-import { ApiKeysPage } from '../routes/api-keys-page.js';
 import { ImConnectionsPage } from '../routes/im-page.js';
 import { RemoteAccessPage } from '../routes/remote-access-page.js';
 import { safeSetItem } from '../safe-storage.js';
@@ -168,13 +166,6 @@ const GROUPS: Group[] = [
         Icon: Vault,
         keywords: ['vault', 'password', 'login', '密码', '登录', '网站', '网站授权', '代填'],
         element: () => <VaultPage />,
-      },
-      {
-        id: 'api-keys',
-        label: 'API 密钥',
-        Icon: KeyRound,
-        keywords: ['api key', 'token', 'cli', 'mcp', '密钥'],
-        element: () => <ApiKeysPage />,
       },
       {
         id: 'remote',

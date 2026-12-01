@@ -37,7 +37,7 @@ cairn password
 
 It prints a new random password; open the app and sign in with it on any computer or phone that is not on your tailnet. A signed-in browser can change it under **Settings → Remote access → Sign-in password**. A phone can also scan the one-time pairing QR code from Remote access. To reach the server from another machine, put Tailscale Serve in front of loopback (tailnet devices then need no password); any other route keeps the password sign-in. `CAIRN_AUTH=off` disables auth and works only on a loopback bind.
 
-A browser signed in with a pairing code is a paired device, not the owner, so it cannot add providers, secrets or API keys, manage pairing, or approve the server's own machine as a Runner. Do those in a browser on the server computer or on your tailnet, or with the owner token. For example, to approve the Runner that `cairn start --server` printed a link for, take the `enroll=` value from that link:
+A browser signed in with a pairing code is a paired device, not the owner, so it cannot add providers or secrets, manage pairing, or approve the server's own machine as a Runner. Do those in a browser on the server computer or on your tailnet, or with the owner token. For example, to approve the Runner that `cairn start --server` printed a link for, take the `enroll=` value from that link:
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $(cairn token | head -1)" -H "Content-Type: application/json" \
@@ -57,9 +57,7 @@ cairn start --server http://127.0.0.1:8787
 
 The script downloads the Runner archive (`cairn-runner-<version>-<os>-<arch>.tar.gz`, built for macOS arm64/x64 and Linux x64) from the latest GitHub release into `~/.cairn-runner` and puts a `cairn` command in `~/.local/bin`. The Runner then updates itself from the same releases; do not reinstall it to update. The `@xiechimon/cairn-cli` npm package is no longer recommended: it is stuck at 0.2.3 and cannot follow current builds.
 
-The first start prints a link. Open it in the browser where you use Cairn and approve the machine; the daemon then connects by itself and keeps its credentials in `~/.cairn/machine.json`. When the Runner is on another machine, use the address that reaches your server instead. Later, `cairn start` alone is enough; there are also `cairn stop`, `restart`, `logs -f` and `status`.
-
-On a machine without a browser, create an API key in the web UI (**Settings → API keys**; the key is shown once) and enroll with `cairn start --api-key <cairn_...> --team <teamId>` instead.
+The first start prints an authorization link and an 8-character approval code (`XXXX-XXXX`). Open the link in the browser where you use Cairn — or enter the 8-character code in **Settings → Machines → Add machine** — and approve the machine; the daemon then connects by itself and keeps its credentials in `~/.cairn/machine.json`. On a headless machine without a local browser, open that printed link or enter the 8-character code on another machine where you are signed in (or confirm its `enroll=` ID via `POST /api/machine/enroll/confirm` with your owner token as shown above). When the Runner is on another machine, use the address that reaches your server instead. Later, `cairn start` alone is enough; there are also `cairn stop`, `restart`, `logs -f` and `status`.
 
 
 ## Public webpages and optional platform channels

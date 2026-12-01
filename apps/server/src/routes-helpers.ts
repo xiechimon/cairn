@@ -1,7 +1,5 @@
 import {
-  apiKeyRecordSchema,
   BRAND,
-  KEY_NAME_PATTERN,
   type MemoryRecord,
   phaseSchema,
   routeOverrideInputSchema,
@@ -55,15 +53,6 @@ export const patchSecretBodySchema = z.object({
   username: z.string().optional(),
   delivery: secretDeliverySchema.optional(),
   http: secretHttpPolicySchema.optional(),
-});
-
-export const createApiKeyBodySchema = apiKeyRecordSchema.extend({
-  name: z
-    .string()
-    .regex(
-      KEY_NAME_PATTERN,
-      'name must look like MY_KEY: capital letters, digits and underscores, not starting with a digit',
-    ),
 });
 
 export function toMemoryRecord(row: typeof agentMemory.$inferSelect): MemoryRecord {

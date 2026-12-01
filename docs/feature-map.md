@@ -15,14 +15,14 @@
 
 | Item | Count |
 |---|---|
-| Features | 53 |
-| status shipped | 44 |
+| Features | 52 |
+| status shipped | 43 |
 | status partial | 8 |
 | status planned | 1 |
 | research, frontend design and backend design all present or not applicable | 29 |
-| Research gaps | 12 |
-| Frontend design gaps | 12 |
-| Backend design gaps | 15 |
+| Research gaps | 11 |
+| Frontend design gaps | 11 |
+| Backend design gaps | 14 |
 | notes cited but not on main | 19 |
 
 ## Coverage
@@ -62,7 +62,6 @@
 | [Login and tailnet device auth](#tailnet-login) | 2 | partial | yes (not on main) | gap | yes | B5 |
 | [Token usage](#token-usage) | 2 | shipped | gap | yes | yes | B7 |
 | [Account and team](#account-and-team) | 3 | shipped | yes | yes | gap | B10 |
-| [API keys](#api-keys) | 3 | shipped | gap | gap | gap | B10 |
 | [App shell and settings window](#app-shell) | 3 | shipped | yes (not on main) | yes | n/a |  |
 | [Appearance and visual system](#appearance) | 3 | shipped | yes (not on main) | yes | n/a |  |
 | [Attachments](#attachments) | 3 | shipped | yes | yes | yes |  |
@@ -170,7 +169,6 @@ Who can do what and with which credentials: the secrets page, API keys with gran
 | Feature | Centrality | Missing |
 |---|---|---|
 | [Account and team](#account-and-team) | 3 | Backend design: no design for the single-user account and team record |
-| [API keys](#api-keys) | 3 | Research: no note on API key and grant models in reference products<br>Frontend design: the API keys page and grant picker have no design<br>Backend design: no design for key scopes, grants and revocation |
 
 ### B11 · Peripheral surfaces
 
@@ -446,14 +444,6 @@ Small surfaces that work today without research or design: the Coordinator MCP f
 - Research: [docs/research/bot-identity-and-coauthorship-2026-11-07.md](research/bot-identity-and-coauthorship-2026-11-07.md)
 - Frontend design: [docs/design/references/settings](design/references/settings)
 - Backend design: **gap**: no design for the single-user account and team record
-
-### api-keys
-
-**API keys** (shipped). API keys with grants for scripts and external harnesses.
-
-- Research: **gap**: no note on API key and grant models in reference products
-- Frontend design: **gap**: the API keys page and grant picker have no design
-- Backend design: **gap**: no design for key scopes, grants and revocation
 
 ### app-shell
 

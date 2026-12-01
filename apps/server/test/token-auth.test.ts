@@ -18,6 +18,7 @@ import { assertDeviceActive } from '../src/services/paired-devices.js';
 import {
   bootServer,
   insertGitApiKey,
+  issueApiKey,
   ownBuildConversation,
   redeemTestPairing,
   req,
@@ -177,15 +178,7 @@ describe('token auth: the protected surface (failure modes 1/2/6)', () => {
 describe('token auth: the four exempt surfaces (failure modes 3/4/5/8)', () => {
   test('on + /api/machine/* with a machine credential (enroll Bearer apiKey) -> works as usual, no CAIRN_TOKEN needed', async () => {
     const s = bootServer({ authToken: TOKEN });
-    const issued = await reqWith(s, 'POST', `/api/teams/${s.team.id}/api-keys`, authHeaders, {
-      name: 'MACHINE_BOOTSTRAP',
-      gitAccess: false,
-      mcpAccess: false,
-      machineAccess: true,
-      toolGrants: { read: [], write: [] },
-    });
-    expect(issued.status).toBe(201);
-    const { plaintext } = (await issued.json()) as { plaintext: string };
+    const plaintext = await issueApiKey(s);
     const res = await reqWith(
       s,
       'POST',

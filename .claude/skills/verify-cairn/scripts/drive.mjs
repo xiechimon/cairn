@@ -204,56 +204,6 @@ try {
     extra.dbTodo = dbTruth.row ?? dbTruth.reason ?? null;
   }
 
-  if (probe === 'api-key') {
-
-    await page.goto(`${WEB}/app/api-keys`);
-
-    const keysEmpty = page.getByTestId('keys-empty');
-    await keysEmpty.waitFor({ timeout: 15_000 });
-    check(true, 'API 密钥页空态就绪');
-    await shot(page, '01-keys-empty.png');
-
-    await keysEmpty.getByRole('button', { name: '新建 API 密钥' }).click();
-
-    const createDialog = page.getByRole('dialog', { name: '新建 API 密钥' });
-    await createDialog.waitFor({ timeout: 15_000 });
-    check(true, '新建 API 密钥弹窗打开(#287 两步流)');
-    await shot(page, '02-keys-create-dialog.png');
-    await createDialog.getByRole('button', { name: '创建' }).click();
-    const onceCode = page.locator('code', { hasText: 'cairn_' });
-    await onceCode.waitFor({ timeout: 15_000 });
-    const plaintext = (await onceCode.textContent())?.trim();
-    check(
-      plaintext?.startsWith('cairn_') === true,
-      `一次性明文形态 cairn_…(${plaintext?.slice(0, 14)}…,仅显示一次)`,
-    );
-
-    const maskedRow = page
-      .locator('[data-slot="card"]')
-      .filter({ hasText: 'cairn_' })
-      .filter({ hasNot: page.locator('code') });
-    await maskedRow.first().waitFor({ timeout: 15_000 }).catch(() => {});
-    const maskedRows = await maskedRow.count();
-    check(maskedRows === 1, `密钥列表出现掩码行(${maskedRows} 行)`);
-    await shot(page, '03-keys-once.png', { secrets: [onceCode] });
-
-    const teams = await getJson(`${API}/api/teams`);
-    const teamId = teams[0]?.id;
-    const keys = await getJson(`${API}/api/teams/${teamId}/api-keys`);
-    const masked = Array.isArray(keys) ? keys[0]?.masked : undefined;
-    check(masked?.startsWith('cairn_') === true, `API 掩码行(${masked ?? '缺失'})`);
-    extra.apiKeyMasked = masked ?? null;
-
-    const dbTruth = dbQuery((db) => ({
-      row: db.prepare('SELECT id, name, masked, keyHash FROM api_key').get(),
-    }));
-    check(
-      dbTruth.ok && dbTruth.row?.keyHash != null,
-      `SQLite api_key 表存 keyHash 非明文(02 §8 护栏)`,
-    );
-    extra.dbApiKey = dbTruth.row ?? dbTruth.reason ?? null;
-  }
-
   if (probe === 'search') {
 
     const title = `搜索目标 ${Date.now() % 100000}`;

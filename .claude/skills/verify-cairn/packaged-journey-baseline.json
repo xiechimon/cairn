@@ -2,7 +2,6 @@
   "features": [
     "account-and-team",
     "agent-computer",
-    "api-keys",
     "app-shell",
     "appearance",
     "attachments",

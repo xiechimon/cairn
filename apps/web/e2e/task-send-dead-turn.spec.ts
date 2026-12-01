@@ -67,19 +67,14 @@ test('a task message sent while the running turn lost its runner shows at once a
     { provider: 'e2e-relay', modelId: 'e2e-model' },
     'PATCH',
   );
-  const key = await api<{ plaintext: string }>(`/api/teams/${teamId}/api-keys`, {
-    name: 'E2E_RUNNER_KEY',
-    gitAccess: false,
-    mcpAccess: false,
-    machineAccess: true,
-    toolGrants: { read: [], write: [] },
+  const started = await api<{ enrollId: string }>('/api/machine/enroll/start', {
+    name: 'crashed-runner',
   });
-  const runner = await api<{ machineId: string; token: string }>(
-    '/api/machine/enroll',
-    { teamId, name: 'crashed-runner', cliVersion: '0.1.0', capabilities: { mcpServers: [], skills: [] } },
-    'POST',
-    key.plaintext,
+  const confirmed = await api<{ machine: { machineId: string; token: string } }>(
+    '/api/machine/enroll/confirm',
+    { enrollId: started.enrollId },
   );
+  const runner = confirmed.machine;
   const project = await api<{ id: string }>('/api/projects', { name: 'Cairn', teamId });
   const todo = await api<{ id: string }>(`/api/projects/${project.id}/todos`, {
     title: 'Dead turn task',

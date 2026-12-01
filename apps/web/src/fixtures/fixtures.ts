@@ -6,7 +6,6 @@ export {
   vaultEmpty,
   vaultList,
 } from './agents.js';
-export { apiKeysCreated } from './api-keys.js';
 export {
   boardChiefProbes,
   boardDarkFresh,

@@ -1085,31 +1085,8 @@ describe('one computer keeps one identity across runner homes and X.local / X na
       });
       expect(spoofStart.status).toBe(409);
 
-      const apiKeyRes = await call(s.app, 'POST', `/api/teams/${s.team.id}/api-keys`, {
-        cred: ownerToken,
-        body: {
-          name: 'MACHINE_BOOTSTRAP',
-          gitAccess: false,
-          mcpAccess: false,
-          machineAccess: true,
-          toolGrants: { read: [], write: [] },
-        },
-      });
-      expect(apiKeyRes.status).toBe(201);
-      const apiKey = ((await apiKeyRes.json()) as { plaintext: string }).plaintext;
-
-      const victimKeyRes = await call(s.app, 'POST', `/api/teams/${s.team.id}/api-keys`, {
-        cred: ownerToken,
-        body: {
-          name: 'VICTIM_BOOTSTRAP',
-          gitAccess: false,
-          mcpAccess: false,
-          machineAccess: true,
-          toolGrants: { read: [], write: [] },
-        },
-      });
-      expect(victimKeyRes.status).toBe(201);
-      const victimKey = ((await victimKeyRes.json()) as { plaintext: string }).plaintext;
+      const apiKey = await issueApiKey(s);
+      const victimKey = await issueApiKey(s);
 
       const apiKeyPrimary = await enroll(s, apiKey, 'apikey-box', 'd'.repeat(64));
       const victim = await enroll(s, victimKey, 'victim-box', HOST_KEY_B);

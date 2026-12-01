@@ -4,10 +4,9 @@ import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { machine as machineTable, pairedDevice } from '../src/db/schema.js';
-import { createApiKey } from '../src/services/api-keys.js';
 import { issueBrowserSession } from '../src/services/browser-session.js';
 import { demoteMigratedLocalMachines, seedLocalMachine } from '../src/services/machines.js';
-import { bootServer, issueApiKey, type TestServer } from './helpers.js';
+import { bootServer, createTestApiKey, issueApiKey, type TestServer } from './helpers.js';
 
 const HOST = hostname();
 const OWNER_TOKEN = 'cairn-owner-enroll-2054';
@@ -18,7 +17,7 @@ function machineRow(s: TestServer, id: string) {
 }
 
 function enrollKey(s: TestServer, name: string) {
-  return createApiKey(s, {
+  return createTestApiKey(s, {
     teamId: s.team.id,
     name,
     gitAccess: false,
@@ -130,7 +129,7 @@ describe('machine enrollment authority (#2054)', () => {
     const s = bootServer({ authToken: 'synthetic-owner-token' });
     try {
       seedLocalMachine(s.db, s.team.id);
-      const key = createApiKey(s, {
+      const key = createTestApiKey(s, {
         teamId: s.team.id,
         gitAccess: false,
         mcpAccess: true,
@@ -169,7 +168,7 @@ describe('machine enrollment authority (#2054)', () => {
       expect(before?.apiKeyId).toBeNull();
       const seededId = before?.id;
 
-      const key = createApiKey(s, {
+      const key = createTestApiKey(s, {
         teamId: s.team.id,
         name: 'remote-enroll',
         gitAccess: false,
@@ -214,7 +213,7 @@ describe('machine enrollment authority (#2054)', () => {
       expect(locals[0]?.id).toBe(claimed.machineId);
       expect(locals[0]?.tokenHash).not.toBeNull();
 
-      const key = createApiKey(s, {
+      const key = createTestApiKey(s, {
         teamId: s.team.id,
         name: 'post-claim-enroll',
         gitAccess: false,
@@ -253,7 +252,7 @@ describe('machine enrollment authority (#2054)', () => {
         .get();
       expect(before?.tokenHash).toBeTruthy();
 
-      const secondKey = createApiKey(s, {
+      const secondKey = createTestApiKey(s, {
         teamId: s.team.id,
         name: 'other-bootstrap',
         gitAccess: false,
@@ -293,7 +292,7 @@ describe('machine enrollment authority (#2054)', () => {
         .where(eq(machineTable.teamId, s.team.id))
         .all()
         .find((row) => row.kind === 'local');
-      const key = createApiKey(s, {
+      const key = createTestApiKey(s, {
         teamId: s.team.id,
         name: 'legacy-local-key',
         gitAccess: false,
@@ -340,7 +339,7 @@ describe('machine enrollment authority (#2054)', () => {
         .where(eq(machineTable.id, seeded?.id ?? ''))
         .run();
 
-      const key = createApiKey(s, {
+      const key = createTestApiKey(s, {
         teamId: s.team.id,
         name: 'post-delete-enroll',
         gitAccess: false,

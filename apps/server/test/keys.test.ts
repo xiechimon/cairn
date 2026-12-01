@@ -1,6 +1,4 @@
 import {
-  API_KEY_PATTERN,
-  maskApiKey,
   PROVIDER_OAUTH_PRESET_IDS,
   PROVIDER_PRESET_IDS,
   PROVIDER_XAI_PRESET,
@@ -9,13 +7,7 @@ import {
   setSecretBodySchema,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import {
-  apiKey as apiKeyTable,
-  provider as providerTable,
-  secret as secretTable,
-} from '../src/db/schema.js';
-import { hashCredential } from '../src/lib/hash.js';
-import { verifyApiKey } from '../src/services/api-keys.js';
+import { provider as providerTable, secret as secretTable } from '../src/db/schema.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const RELAY_KEY = 'sk-relay-super-secret-value';
@@ -282,80 +274,5 @@ describe('secret surface (team secrets, r2 section 6.3 + 02 section 8 write-only
     expect((await req(s.app, 'DELETE', teamPath(s, `/${created.id}`))).status).toBe(204);
     await expectErrorShape(await req(s.app, 'DELETE', teamPath(s, `/${created.id}`)), 404);
     await expectErrorShape(await req(s.app, 'GET', '/api/teams/nope/secrets'), 404);
-  });
-});
-
-describe('apiKey surface (r3 section 6 observed display rules + 02 section 8 hash storage)', () => {
-  function teamPath(s: TestServer): string {
-    return `/api/teams/${s.team.id}/api-keys`;
-  }
-  const body = {
-    name: 'LAPTOP',
-    gitAccess: true,
-    mcpAccess: true,
-    machineAccess: true,
-    toolGrants: { read: ['Todos', 'Projects'], write: ['Create Todo'] },
-  };
-
-  test('POST create: plaintext once cairn_<48hex> + row masked cairn_afe07565...; stored hashed', async () => {
-    const s = bootServer();
-    const res = await req(s.app, 'POST', teamPath(s), body);
-    expect(res.status).toBe(201);
-    const created = (await res.json()) as {
-      id: string;
-      name: string;
-      gitAccess: boolean;
-      mcpAccess: boolean;
-      toolGrants: { read: string[]; write: string[] };
-      masked: string;
-      createdAt: number;
-      plaintext: string;
-    };
-    expect(API_KEY_PATTERN.test(created.plaintext)).toBe(true);
-    expect(created.masked).toBe(maskApiKey(created.plaintext));
-    expect(created.masked).toMatch(/^cairn_[0-9a-f]{8}…$/);
-    expect(created.name).toBe('LAPTOP');
-    expect(created.gitAccess).toBe(true);
-    expect(created.mcpAccess).toBe(true);
-    expect(created.toolGrants).toEqual({ read: ['Todos', 'Projects'], write: ['Create Todo'] });
-    expect(Number.isInteger(created.createdAt)).toBe(true);
-
-    const row = s.db.select().from(apiKeyTable).all()[0];
-    expect(row?.keyHash).toBe(hashCredential(created.plaintext));
-    expect(row?.masked).toBe(created.masked);
-    expect(JSON.stringify(row)).not.toContain(created.plaintext);
-
-    expect(verifyApiKey({ db: s.db }, created.plaintext)?.id).toBe(created.id);
-    expect(verifyApiKey({ db: s.db }, 'cairn_wrong')).toBeNull();
-  });
-
-  test('GET list: masked rows, no plaintext no hash (no later view shows plaintext again)', async () => {
-    const s = bootServer();
-    const created = (await (await req(s.app, 'POST', teamPath(s), body)).json()) as {
-      plaintext: string;
-      id: string;
-    };
-    const res = await req(s.app, 'GET', teamPath(s));
-    expect(res.status).toBe(200);
-    const list = (await expectNoLeak(res, created.plaintext)) as Record<string, unknown>[];
-    expect(list).toHaveLength(1);
-    expect(list[0]?.id).toBe(created.id);
-    expect(list[0]?.masked).toBe(maskApiKey(created.plaintext));
-    expect('plaintext' in (list[0] as object)).toBe(false);
-    await expectErrorShape(await req(s.app, 'GET', '/api/teams/nope/api-keys'), 404);
-  });
-
-  test('POST needs a name shaped like MY_KEY; anything else is 400 and creates nothing', async () => {
-    const s = bootServer();
-    const access = { gitAccess: false, mcpAccess: false, toolGrants: { read: [], write: [] } };
-    for (const name of [undefined, null, '', 'laptop', 'My_Key', '1KEY', 'MY-KEY', 'MY KEY'])
-      await expectErrorShape(await req(s.app, 'POST', teamPath(s), { ...access, name }), 400);
-    expect(s.db.select().from(apiKeyTable).all()).toHaveLength(0);
-    for (const name of ['MY_KEY2', '_X'])
-      expect((await req(s.app, 'POST', teamPath(s), { ...access, name })).status).toBe(201);
-    await expectErrorShape(
-      await req(s.app, 'POST', teamPath(s), { name: 'K', gitAccess: 'yes', toolGrants: {} }),
-      400,
-    );
   });
 });

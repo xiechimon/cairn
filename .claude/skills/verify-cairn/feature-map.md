@@ -17,7 +17,6 @@ Routes, settings paths, keyboard shortcuts and test ids below are extracted from
 | `mcp` | `设置` (Settings) › `执行环境` (Execution) › `应用` (Apps) | [MCP servers](#mcp-servers) |
 | `secrets` | `设置` (Settings) › `安全` (Security) › `密钥与环境变量` (Secrets & env vars) | [Secrets](#secrets) |
 | `vault` | `设置` (Settings) › `安全` (Security) › `保险库` (Vault) | [Secrets](#secrets) |
-| `api-keys` | `设置` (Settings) › `安全` (Security) › `API 密钥` (API keys) | [API keys](#api-keys) |
 | `remote` | `设置` (Settings) › `安全` (Security) › `远程访问` (Remote access) | [Remote access over the tailnet](#remote-access) |
 | `im` | `设置` (Settings) › `消息` (Messages) › `聊天应用` (Chat apps) | [IM connections](#im-connections) |
 
@@ -672,27 +671,6 @@ Reach:
 - Frontend design: [docs/design/references/settings](../../../docs/design/references/settings)
 - Backend design: **gap**: no design for the single-user account and team record
 - Evidence: `apps/web/e2e/account-controls.spec.ts`, `apps/web/e2e/account-release-removal.spec.ts`, `apps/web/e2e/push-device-switch.spec.ts`, `apps/server/test/user-patch.test.ts`
-
-### api-keys
-
-**API keys** (shipped, centrality 3). API keys with grants for scripts and external harnesses.
-
-States: An empty state, a list of keys, and a create dialog with grants; the key is shown once; each row deletes its key after a confirmation.
-
-Reach:
-
-1. `settings api-keys`
-2. `click testid:keys-empty`
-
-- Web routes: `/app/api-keys`
-- Settings: `设置` (Settings) › `安全` (Security) › `API 密钥` (API keys)
-- Keyboard shortcuts in its code: none
-- Test ids in its code: `api-key-delete`, `api-key-row`, `keys-empty`
-- Verify recipes: [.claude/skills/verify-cairn/features/api-keys.md](features/api-keys.md)
-- Research: **gap**: no note on API key and grant models in reference products
-- Frontend design: **gap**: the API keys page and grant picker have no design
-- Backend design: **gap**: no design for key scopes, grants and revocation
-- Evidence: `apps/web/e2e/api-key-grants.spec.ts`, `apps/web/test/api-key-mcp-grants.test.ts`
 
 ### app-shell
 

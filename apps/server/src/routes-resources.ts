@@ -54,7 +54,6 @@ import {
 import { nowMs } from './lib/ids.js';
 import { newWebhookToken } from './lib/webhook-token.js';
 import {
-  createApiKeyBodySchema,
   githubAppOf,
   jsonBody,
   patchSecretBodySchema,
@@ -78,7 +77,6 @@ import {
   testAntigravitySubscriptionModel,
   verifyAntigravitySubscriptionConnection,
 } from './services/antigravity-subscriptions.js';
-import { createApiKey, deleteApiKey, listApiKeys } from './services/api-keys.js';
 import {
   listBrowserPasswordGrants,
   revokeBrowserPasswordGrant,
@@ -112,7 +110,6 @@ import {
   resolveTeamSkill,
   scanTeamSkills,
 } from './services/computer-skills.js';
-import { stepIdOfGitKey } from './services/credentials.js';
 import {
   createDevinSubscription,
   deleteDevinSubscription,
@@ -1632,40 +1629,6 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     const body = parseWith(secretRequestAnswerSchema, await jsonBody(c), 'body');
     c.header('Cache-Control', 'no-store');
     return c.json(answerSecretRequest(keysvc, teamId, body));
-  });
-
-  app.get('/api/teams/:id/api-keys', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(listApiKeys(svc, teamId).filter((key) => stepIdOfGitKey(key.name) === null));
-  });
-
-  app.post('/api/teams/:id/api-keys', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(createApiKeyBodySchema, await jsonBody(c), 'body');
-    const created = createApiKey(svc, {
-      teamId,
-      name: body.name,
-      gitAccess: body.gitAccess,
-      mcpAccess: body.mcpAccess,
-      machineAccess: body.machineAccess,
-      toolGrants: body.toolGrants,
-    });
-    return c.json(created, 201);
-  });
-
-  app.delete('/api/teams/:id/api-keys/:keyId', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const keyId = c.req.param('keyId');
-    const listed = listApiKeys(svc, teamId).find(
-      (key) => key.id === keyId && stepIdOfGitKey(key.name) === null,
-    );
-    if (listed === undefined || !deleteApiKey(svc, teamId, keyId)) {
-      throw notFound(`api key ${keyId}`);
-    }
-    return c.body(null, 204);
   });
 }
 

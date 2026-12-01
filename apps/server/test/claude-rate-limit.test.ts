@@ -14,6 +14,7 @@ import {
   bootServer,
   claimedGeneration,
   insertClaudeSubscription,
+  issueApiKey,
   postProject,
   seedSessionRoute,
 } from './helpers.js';
@@ -44,21 +45,8 @@ async function call(
   );
 }
 
-async function issueKey(s: ReturnType<typeof bootServer>, name: string): Promise<string> {
-  const res = await call(s.app, 'POST', `/api/teams/${s.team.id}/api-keys`, {
-    body: {
-      name: name.toUpperCase().replaceAll('-', '_'),
-      gitAccess: false,
-      mcpAccess: false,
-      machineAccess: true,
-      toolGrants: { read: [], write: [] },
-    },
-  });
-  expect(res.status === 200 || res.status === 201).toBe(true);
-  const body = (await res.json()) as { plaintext?: string; apiKey?: string; key?: string };
-  const plain = body.plaintext ?? body.apiKey ?? body.key;
-  if (!plain) throw new Error(`missing api key plaintext for ${name}`);
-  return plain;
+async function issueKey(s: ReturnType<typeof bootServer>, _name: string): Promise<string> {
+  return issueApiKey(s);
 }
 
 async function enroll(s: ReturnType<typeof bootServer>, key: string, name: string) {

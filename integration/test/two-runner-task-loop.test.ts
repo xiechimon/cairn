@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { MachineJson } from '@cairn/shared';
 import { readDeviceKey, storedMachineBearer } from '@cairn/shared/runner-credential';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
@@ -12,6 +13,7 @@ import {
   loadMachineJson,
   recordSession,
   resolveSessionFile,
+  saveMachineJson,
   statePaths,
 } from '../../apps/daemon/src/state.js';
 import { machine, step } from '../../apps/server/src/db/schema.js';
@@ -50,24 +52,20 @@ test('two real runners keep named tasks, workspaces and results isolated across 
     const paths = statePaths(home);
     const mcpConfigPath = join(home, 'mcp.json');
     writeFileSync(mcpConfigPath, '{}');
-    let apiKey: string | undefined;
     if (loadMachineJson(paths) === null) {
-      const key = await api(server.url, 'POST', `/api/teams/${server.teamId}/api-keys`, {
-        name: `RUNNER_${name.toUpperCase()}`,
-        machineAccess: true,
-        gitAccess: false,
-        mcpAccess: false,
-        toolGrants: { read: [], write: [] },
+      const started = await api(server.url, 'POST', '/api/machine/enroll/start', { name });
+      expect(started.status).toBe(200);
+      const confirmed = await api(server.url, 'POST', '/api/machine/enroll/confirm', {
+        enrollId: (started.body as { enrollId: string }).enrollId,
       });
-      expect(key.status).toBe(201);
-      apiKey = (key.body as { plaintext: string }).plaintext;
+      expect(confirmed.status).toBe(200);
+      saveMachineJson(paths, (confirmed.body as { machine: MachineJson }).machine);
     }
     const config = loadDaemonConfig(
       {
         home,
         serverUrl: server.url,
         teamId: server.teamId,
-        ...(apiKey !== undefined ? { apiKey } : {}),
         name,
         mcpConfigPath,
         skillsDir: server.skillsDir,

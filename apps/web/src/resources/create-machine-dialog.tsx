@@ -1,5 +1,5 @@
 import { PUBLISHED_PACKAGES, type TailscaleAccess } from '@cairn/shared';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
   useApproveMachineEnrollment,
@@ -286,10 +286,8 @@ export function CreateMachineDialog({
   const { t } = useI18n();
   const { search } = useLocation();
   const [mode, setMode] = useState<'desktop' | 'cli'>('desktop');
-  const [apiKeyOpen, setApiKeyOpen] = useState(false);
   const [pairOpen, setPairOpen] = useState(false);
   const [manualMode, setManualMode] = useState(false);
-  const apiKeyRef = useRef<HTMLDivElement>(null);
   const { access, failed, recheck } = useRunnerServerAccess(open !== false);
   const { live } = useLiveData();
   const discovery = useTailnetDiscovery(
@@ -300,9 +298,6 @@ export function CreateMachineDialog({
       access.state !== 'not-installed',
   );
   const enable = useEnableTailscaleAccess();
-  useEffect(() => {
-    if (apiKeyOpen) apiKeyRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [apiKeyOpen]);
   const serverUrl = access?.state === 'ready' ? access.url : null;
   const startCmd = serverUrl === null ? null : startCommand(serverUrl);
   const discoveryState = discovery.data?.state;
@@ -485,27 +480,6 @@ export function CreateMachineDialog({
                       </div>
                     </li>
                   </ol>
-                  <Button
-                    variant="ghost"
-                    className={`${INLINE_ACTION_CLS} px-0 text-content-secondary hover:bg-transparent hover:text-content-secondary aria-expanded:bg-transparent aria-expanded:text-content-secondary dark:hover:bg-transparent font-normal`}
-                    aria-expanded={apiKeyOpen}
-                    onClick={() => setApiKeyOpen((value) => !value)}
-                  >
-                    {t('在云服务器上运行？改用 API key 注册')}
-                  </Button>
-                  {apiKeyOpen && (
-                    <div ref={apiKeyRef} className="flex flex-col gap-2">
-                      <CopyCommand
-                        command={`${startCmd} --api-key <key> --team ${teamId ?? '<teamId>'}`}
-                      />
-                      <Link
-                        className={INLINE_ACTION_CLS}
-                        to={{ pathname: '/app/api-keys', search }}
-                      >
-                        {t('获取 API key →')}
-                      </Link>
-                    </div>
-                  )}
                 </div>
               )}
             </div>

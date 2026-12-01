@@ -1,10 +1,12 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { MachineJson } from '@cairn/shared';
+import { type HostIdentitySources, probeHostIdentity } from '@cairn/shared/host-identity';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { loadDaemonConfig } from '../../apps/daemon/src/config.js';
 import { createDaemonLogger } from '../../apps/daemon/src/log.js';
 import type { MachineHandle } from '../../apps/daemon/src/machine-loop.js';
-import { statePaths } from '../../apps/daemon/src/state.js';
+import { saveMachineJson, statePaths } from '../../apps/daemon/src/state.js';
 import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import {
   api,
@@ -28,14 +30,23 @@ async function boot(name: string, computerSkillRoots: string[]) {
   const home = makeTestTempDir(`computer-skills-${name}-`);
   dirs.push(home);
   const paths = statePaths(home);
-  const key = await api(server.url, 'POST', `/api/teams/${server.teamId}/api-keys`, {
-    name: `RUNNER_${name.toUpperCase()}`,
-    machineAccess: true,
-    gitAccess: false,
-    mcpAccess: false,
-    toolGrants: { read: [], write: [] },
+  const hostIdentitySources: HostIdentitySources = {
+    platform: 'linux',
+    readFile: (path) => (path === '/etc/machine-id' ? `computer-skills-test-${name}` : null),
+    run: () => null,
+  };
+  const hostKey = probeHostIdentity(home, hostIdentitySources)?.hostKey;
+  const started = await api(server.url, 'POST', '/api/machine/enroll/start', {
+    name,
+    ...(hostKey !== undefined ? { hostKey } : {}),
   });
-  expect(key.status).toBe(201);
+  expect(started.status).toBe(200);
+  const confirmed = await api(server.url, 'POST', '/api/machine/enroll/confirm', {
+    enrollId: (started.body as { enrollId: string }).enrollId,
+  });
+  expect(confirmed.status).toBe(200);
+  const machine = (confirmed.body as { machine: MachineJson }).machine;
+  saveMachineJson(paths, hostKey !== undefined ? { ...machine, hostKey } : machine);
   const emptySkillsDir = join(home, 'managed-skills');
   mkdirSync(emptySkillsDir, { recursive: true });
   const config = loadDaemonConfig(
@@ -43,7 +54,6 @@ async function boot(name: string, computerSkillRoots: string[]) {
       home,
       serverUrl: server.url,
       teamId: server.teamId,
-      apiKey: (key.body as { plaintext: string }).plaintext,
       name,
       skillsDir: emptySkillsDir,
     },
@@ -57,11 +67,7 @@ async function boot(name: string, computerSkillRoots: string[]) {
     proxyEnv: {},
     claimBackoffBaseMs: 50,
     heartbeatIntervalMs: 200,
-    hostIdentitySources: {
-      platform: 'linux',
-      readFile: (path) => (path === '/etc/machine-id' ? `computer-skills-test-${name}` : null),
-      run: () => null,
-    },
+    hostIdentitySources,
     claudeCodeAuthProbe: async () => ({ state: 'not-logged-in', provider: 'firstParty' }),
     presenceIntervalMs: 500,
     computerSkillRoots,

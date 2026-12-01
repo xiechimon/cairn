@@ -19,7 +19,6 @@ Each feature file uses an H1 title, a user-perspective summary, and four H2 sect
 - [GitHub auth emulator](./github-auth-emulator.md): device sign-in, profile adoption, refresh and revocation over loopback HTTP.
 - [Control Glass five journeys](./glass-journeys.md): new task, dispatch, diff view, request changes, merge (`node .cursor/skills/verify-cairn/scripts/glass.mjs`).
 - [New task (workbench)](./board-new-task.md): home task sections, new-task dialog, automatic default project creation, persistence truth.
-- [API keys](./api-keys.md): key creation, one-time plaintext, masked row, hashed SQLite storage.
 - [API evidence card](./api-evidence-card.md): live-stack driver for backend proof cards.
 - [Search](./search.md): sidebar search panel and matching task rows.
 - [Theme](./theme.md): `cairn-theme` light/dark persistence.

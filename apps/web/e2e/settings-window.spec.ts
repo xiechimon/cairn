@@ -107,7 +107,6 @@ test('old resource URLs land on their settings section with the query intact', a
     ['/app/resources/mcp-servers', 'mcp'],
     ['/app/resources/secrets', 'secrets'],
     ['/app/account', 'account'],
-    ['/app/api-keys', 'api-keys'],
     ['/app/team', 'routing'],
     ['/app/settings/team', 'routing'],
   ] as const;

@@ -2441,54 +2441,6 @@
       ]
     },
     {
-      "id": "api-keys",
-      "name": "API keys",
-      "summary": "API keys with grants for scripts and external harnesses.",
-      "states": "An empty state, a list of keys, and a create dialog with grants; the key is shown once; each row deletes its key after a confirmation.",
-      "centrality": 3,
-      "status": "shipped",
-      "code": {
-        "web": [
-          "apps/web/src/routes/api-keys-page.tsx",
-          "apps/web/src/routes/api-key-create-dialog.tsx"
-        ],
-        "server": [
-          "apps/server/src/services/api-keys.ts"
-        ]
-      },
-      "routes": {
-        "web": [
-          "/app/api-keys",
-          "settings:api-keys"
-        ],
-        "server": [
-          "/api/teams/:id/api-keys",
-          "/api/teams/:id/api-keys/:keyId"
-        ]
-      },
-      "reach": [
-        "settings api-keys",
-        "click testid:keys-empty"
-      ],
-      "verify": [
-        ".claude/skills/verify-cairn/features/api-keys.md"
-      ],
-      "research": {
-        "gap": "no note on API key and grant models in reference products"
-      },
-      "frontendDesign": {
-        "gap": "the API keys page and grant picker have no design"
-      },
-      "backendDesign": {
-        "gap": "no design for key scopes, grants and revocation"
-      },
-      "evidence": [
-        "apps/web/e2e/api-key-grants.spec.ts",
-        "apps/web/test/api-key-mcp-grants.test.ts"
-      ],
-      "batch": "B10"
-    },
-    {
       "id": "account-and-team",
       "name": "Account and team",
       "summary": "The user's account, language, global external-actions tier and device notification preferences.",

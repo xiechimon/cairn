@@ -1,9 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  BRAND,
   BROWSER_AUTH_HEADER,
   type MachineDoneBody,
+  maskApiKey,
   type PolicyUse,
   type ProjectRepoKind,
   type RequiredCapabilities,
@@ -338,21 +340,63 @@ export function bootServer(
   }
 }
 
+export function createTestApiKey(
+  deps: { db: Db },
+  input: {
+    teamId: string;
+    name?: string | null;
+    gitAccess: boolean;
+    mcpAccess: boolean;
+    machineAccess?: boolean;
+    toolGrants: { read: string[]; write: string[] };
+    plaintext?: string;
+    claimGeneration?: number | null;
+  },
+) {
+  const plaintext =
+    input.plaintext ?? `${BRAND.apiKeyPrefix}${randomBytes(24).toString('base64url')}`;
+  const id = newRecordId();
+  const createdAt = nowMs();
+  const masked = maskApiKey(plaintext);
+  deps.db
+    .insert(apiKey)
+    .values({
+      id,
+      teamId: input.teamId,
+      name: input.name ?? null,
+      keyHash: sha256Hex(plaintext),
+      masked,
+      gitAccess: input.gitAccess,
+      mcpAccess: input.mcpAccess,
+      machineAccess: input.machineAccess ?? false,
+      toolGrants: input.toolGrants,
+      claimGeneration: input.claimGeneration ?? null,
+      createdAt,
+    })
+    .run();
+  return {
+    id,
+    teamId: input.teamId,
+    name: input.name ?? null,
+    masked,
+    gitAccess: input.gitAccess,
+    mcpAccess: input.mcpAccess,
+    machineAccess: input.machineAccess ?? false,
+    toolGrants: input.toolGrants,
+    createdAt,
+    plaintext,
+  };
+}
+
 export async function issueApiKey(s: ReturnType<typeof bootServer>): Promise<string> {
-  const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/api-keys`, {
+  return createTestApiKey(s, {
+    teamId: s.team.id,
     name: 'MACHINE_BOOTSTRAP',
     gitAccess: false,
     mcpAccess: false,
     machineAccess: true,
     toolGrants: { read: [], write: [] },
-  });
-  if (res.status !== 200 && res.status !== 201) {
-    throw new Error(`issueApiKey: ${res.status}`);
-  }
-  const body = (await res.json()) as { plaintext?: string; apiKey?: string; key?: string };
-  const plain = body.plaintext ?? body.apiKey ?? body.key;
-  if (!plain) throw new Error(`issueApiKey: no plaintext in ${JSON.stringify(body)}`);
-  return plain;
+  }).plaintext;
 }
 
 export type TestServer = ReturnType<typeof bootServer>;

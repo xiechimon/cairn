@@ -23,7 +23,6 @@ const PANES = [
   },
   { section: 'mcp', endpoint: 'mcp-*', empty: '[data-testid="mcp-catalog"]', ok: [] },
   { section: 'secrets', endpoint: 'secrets', empty: '[data-testid="resource-empty"]', ok: [] },
-  { section: 'api-keys', endpoint: 'api-keys', empty: '[data-testid="keys-empty"]', ok: [] },
 ] as const;
 
 const ROUTING_PAGE_OK: Record<string, unknown> = {

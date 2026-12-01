@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import {
   BRAND,
+  maskApiKey,
   type ProviderApi,
   type ProviderCompat,
   type ProviderModel,
@@ -12,9 +13,9 @@ import type { Db } from '../db/client.js';
 import { apiKey, build, chief, chiefThread, step, todo } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 import { hashCredential } from '../lib/hash.js';
+import { newRecordId, nowMs } from '../lib/ids.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
 import { openAntigravitySubscription } from './antigravity-subscriptions.js';
-import { createApiKey } from './api-keys.js';
 import { openClaudeSubscription } from './claude-subscriptions.js';
 import { openDevinSubscription } from './devin-subscriptions.js';
 import { openProviderKey, type ProviderDeps } from './providers.js';
@@ -50,16 +51,22 @@ export function issueStepGitCredential(
     existing[0]?.claimGeneration !== input.claimedAt
   ) {
     deps.db.delete(apiKey).where(eq(apiKey.name, name)).run();
-    createApiKey(deps, {
-      teamId: input.teamId,
-      name,
-      gitAccess: true,
-      mcpAccess: false,
-      machineAccess: false,
-      toolGrants: { read: [], write: [] },
-      plaintext,
-      claimGeneration: input.claimedAt,
-    });
+    deps.db
+      .insert(apiKey)
+      .values({
+        id: newRecordId(),
+        teamId: input.teamId,
+        name,
+        gitAccess: true,
+        mcpAccess: false,
+        machineAccess: false,
+        toolGrants: { read: [], write: [] },
+        keyHash: hash,
+        masked: maskApiKey(plaintext),
+        createdAt: nowMs(),
+        claimGeneration: input.claimedAt,
+      })
+      .run();
   }
   return { username: 'git', password: plaintext };
 }

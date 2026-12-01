@@ -13,14 +13,19 @@ import {
   step as stepTable,
   team as teamTable,
 } from '../src/db/schema.js';
-import { createApiKey } from '../src/services/api-keys.js';
 import { routeVerdict } from '../src/services/machine-routing.js';
 import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
 import { seedLocalMachine } from '../src/services/machines.js';
-import { bootServer, postProject, seedSessionRoute, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  createTestApiKey,
+  postProject,
+  seedSessionRoute,
+  type TestServer,
+} from './helpers.js';
 
 function issueKey(s: TestServer, name: string): string {
-  return createApiKey(s, {
+  return createTestApiKey(s, {
     teamId: s.team.id,
     name,
     gitAccess: false,

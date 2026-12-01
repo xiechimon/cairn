@@ -11,7 +11,6 @@ export const SETTINGS_SECTION_IDS = [
   'mcp',
   'secrets',
   'vault',
-  'api-keys',
   'remote',
   'im',
 ] as const;

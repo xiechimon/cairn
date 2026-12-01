@@ -158,7 +158,7 @@ test('the empty palette lists only places that land somewhere distinct', async (
   await expect(rows).toHaveText(['Coordinator', 'Schedules', 'Settings']);
   await rows.filter({ hasText: 'Settings' }).click();
   await expect(page).toHaveURL(/\/app\/settings/);
-  await expect(page).not.toHaveURL(/\/app\/(team|account|api-keys)/);
+  await expect(page).not.toHaveURL(/\/app\/(team|account)/);
 });
 
 test('at 390px the palette stays inside the viewport with chips and help open', async ({

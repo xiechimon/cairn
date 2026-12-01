@@ -20,7 +20,6 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { systemGitOps } from '../src/lib/git.js';
-import { createApiKey } from '../src/services/api-keys.js';
 import { sweepAbandonedBuildSteps } from '../src/services/build-abandoned-sweep.js';
 import { resolveGitAuth } from '../src/services/credentials.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
@@ -29,6 +28,7 @@ import { stubGithubApp } from './github-identity-fixture.js';
 import {
   bootServer,
   claimedGeneration,
+  createTestApiKey,
   dropQueuedVerify,
   issueApiKey,
   seedSessionRoute,
@@ -267,11 +267,6 @@ describe('per-step one-time git credential (02 section 5.4/8; relay tool name ma
         )
       ).json(),
     );
-    const listed = (await (
-      await call(w.s.app, 'GET', `/api/teams/${w.s.team.id}/api-keys`)
-    ).json()) as { name: string | null }[];
-    expect(listed.length).toBeGreaterThan(0);
-    expect(listed.map((key) => key.name)).not.toContain(`git-step-${claimed.step.id}`);
     const infoRefs = () =>
       w.s.app.request(`/git/${w.s.team.id}/m3b-lifecycle/info/refs?service=git-upload-pack`, {
         headers: {
@@ -302,7 +297,7 @@ describe('per-step one-time git credential (02 section 5.4/8; relay tool name ma
         )
       ).json(),
     );
-    const decoy = createApiKey(w.s, {
+    const decoy = createTestApiKey(w.s, {
       teamId: w.s.team.id,
       name,
       gitAccess: true,

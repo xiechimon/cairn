@@ -805,8 +805,6 @@ export const EN: Record<string, string> = {
   设置: 'Settings',
   ' · 默认': ' · Default',
 
-  '尚无 API 密钥': 'No API keys yet',
-  '新建 API 密钥': 'New API key',
   复制: 'Copy',
   选择文字: 'Select text',
   消息操作: 'Message actions',
@@ -829,13 +827,9 @@ export const EN: Record<string, string> = {
   思考: 'Thinking',
   展开思考: 'Expand thinking',
   收起思考: 'Collapse thinking',
-  '保存你的 API 密钥': 'Save your API key',
   '关闭后无法再次查看，请现在复制并妥善保存。':
     'You cannot view it again after closing. Copy it now and keep it somewhere safe.',
   我已保存: 'I have saved it',
-  '新的 API 密钥': 'New API key',
-  '删除后，用这个 API 密钥的 MCP 客户端、脚本和 Git 访问会立即失效，无法恢复':
-    'Deleting this API key cuts off every MCP client, script and Git remote using it at once, and cannot be undone',
 
   新建: 'New',
   'MCP 服务器': 'MCP Servers',
@@ -1213,8 +1207,6 @@ export const EN: Record<string, string> = {
   失败: 'Failed',
   默认: 'Default',
   创建: 'Create',
-  '只能用大写字母、数字和下划线，不能以数字开头。':
-    'Capital letters, digits and _ only; no leading digit.',
   值: 'Value',
   全部: 'All',
   进行中: 'In progress',
@@ -1381,9 +1373,6 @@ export const EN: Record<string, string> = {
   '正在开启…': 'Turning on…',
   '先在执行机页的「添加执行机」里用 Tailscale 连通这台电脑，命令会出现在这里。':
     'First connect this computer with Tailscale under Add Runner on the Runners page; the commands then appear here.',
-  '在云服务器上运行？改用 API key 注册':
-    'Running on a cloud server? Register with an API key instead',
-  '获取 API key →': 'Get an API key →',
   '正在配对…': 'Pairing…',
   重新发送: 'Send again',
   '配对链接无效或已过期。': 'The pairing link is invalid or expired.',
@@ -1846,7 +1835,6 @@ export const EN: Record<string, string> = {
   '删除定时失败，请重试。': 'Could not delete the schedule. Try again.',
   '断开连接失败，请重试。': 'Could not disconnect. Try again.',
   '添加服务商失败，请重试。': 'Could not add the provider. Try again.',
-  '新建 API 密钥失败，请重试。': 'Could not create the API key. Try again.',
   待回答的提问: 'Pending questions',
   '提交回答失败，草稿已保留，请重试。':
     'Could not send your answer. Your draft is still here. Try Submit again.',
@@ -2216,8 +2204,6 @@ export const EN: Record<string, string> = {
   技能未能加载: 'Skills did not load',
   正在加载密钥: 'Loading secrets',
   密钥未能加载: 'Secrets did not load',
-  '正在加载 API 密钥': 'Loading API keys',
-  'API 密钥未能加载': 'API keys did not load',
   正在加载执行机: 'Loading Runners',
   执行机未能加载: 'Runners did not load',
   正在加载服务商: 'Loading providers',
@@ -3484,8 +3470,6 @@ export const EN: Record<string, string> = {
   删除密钥: 'Delete the secret',
   撤销浏览器密码授权: 'Revoke the browser password grant',
   提交密钥: 'Submit the secret',
-  '创建 API 密钥': 'Create the API key',
-  '删除 API 密钥': 'Delete the API key',
   保存技能: 'Save the skill',
   保存记忆: 'Save the memory',
   提交记忆修改: 'Submit the memory edit',

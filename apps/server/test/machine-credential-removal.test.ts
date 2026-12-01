@@ -4,15 +4,14 @@ import { machineStreamEventSchema } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { createApiKey } from '../src/services/api-keys.js';
-import { bootServer } from './helpers.js';
+import { bootServer, createTestApiKey } from './helpers.js';
 import { migrateAll, migrateUpTo } from './migrate-helpers.js';
 
 const OWNER_TOKEN = 'cairn-owner-credential-removal';
 
 test('the manual token rotation route and stream event no longer exist', async () => {
   const s = bootServer({ authToken: OWNER_TOKEN });
-  const key = createApiKey(s, {
+  const key = createTestApiKey(s, {
     teamId: s.team.id,
     name: 'removal',
     gitAccess: false,

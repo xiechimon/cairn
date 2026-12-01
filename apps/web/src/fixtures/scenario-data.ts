@@ -9,7 +9,6 @@ import { chiefQuickReplies } from './chief-quick-replies.js';
 import { demoFixture } from './demo.js';
 import {
   agentTodoLive,
-  apiKeysCreated,
   boardChiefProbes,
   boardDarkFresh,
   boardDefault,
@@ -392,8 +391,6 @@ const scenarios = {
   '13': boardDefault,
   '13-lang': { ...boardDefault, ui: { langDropdownOpen: true } },
   '13-notify-denied': { ...boardDefault, ui: { notificationPermission: 'denied' } },
-  'api-keys': boardDefault,
-  'api-keys-created': apiKeysCreated,
   '06': resourcesDefault,
   '07': resourcesDefault,
   '08': resourcesDefault,

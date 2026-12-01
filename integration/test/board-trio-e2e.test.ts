@@ -195,25 +195,14 @@ beforeAll(async () => {
   expect(project.status).toBe(201);
   projectId = (project.body as { id: string }).id;
   const enroll = async (name: string) => {
-    const key = await api(server.url, 'POST', `/api/teams/${server.teamId}/api-keys`, {
-      name: `${name.toUpperCase().replaceAll('-', '_')}_KEY`,
-      gitAccess: false,
-      mcpAccess: false,
-      machineAccess: true,
-      toolGrants: { read: [], write: [] },
-    });
-    const keyBody = key.body as { plaintext?: string; record?: { plaintext?: string } };
-    const keyPlain = keyBody.plaintext ?? keyBody.record?.plaintext;
-    if (keyPlain == null) throw new Error(`api-key has no plaintext: ${JSON.stringify(key.body)}`);
-    const res = await fetch(`${server.url}/api/machine/enroll`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${keyPlain}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ teamId: server.teamId, name, cliVersion: '0.1.0' }),
-    });
-    const body = (await res.json()) as { machineId?: string; token?: string };
-    if (res.status !== 200 || body.token == null || body.machineId == null)
-      throw new Error(`enroll ${name} → ${res.status} ${JSON.stringify(body)}`);
-    return { id: body.machineId, token: body.token };
+    const started = await api(server.url, 'POST', '/api/machine/enroll/start', { name });
+    expect(started.status).toBe(200);
+    const { enrollId } = started.body as { enrollId: string };
+    const confirmed = await api(server.url, 'POST', '/api/machine/enroll/confirm', { enrollId });
+    const body = confirmed.body as { machine?: { machineId?: string; token?: string } };
+    if (confirmed.status !== 200 || body.machine?.token == null || body.machine?.machineId == null)
+      throw new Error(`enroll ${name} → ${confirmed.status} ${JSON.stringify(body)}`);
+    return { id: body.machine.machineId, token: body.machine.token };
   };
   const [e1, e2, e3] = [await enroll('trio-m1'), await enroll('trio-m2'), await enroll('trio-m3')];
   tokens = { m1: e1.token, m2: e2.token, m3: e3.token };

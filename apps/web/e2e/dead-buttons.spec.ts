@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { stubLiveApiKeys } from './helpers.js';
 
 test('feedback route is gone — old URL redirects to the home', async ({ page }) => {
   await page.goto('/app/feedback');
@@ -62,54 +61,6 @@ test('composer toolbar drops the `语音输入` button, keeps attachment', async
   await expect(page.locator('.side-panel button[aria-label="语音输入"]')).toHaveCount(0);
   await page.locator('.side-panel [data-testid="composer-plus"]').click();
   await expect(page.getByRole('menuitem', { name: '添加附件' })).toBeVisible();
-});
-
-test('api-keys empty state drops the `查看文档` button, keeps `新建 API 密钥` (#307)', async ({ page }) => {
-  await stubLiveApiKeys(page);
-  await page.goto('/app/api-keys');
-
-  const keysEmpty = page.getByTestId('keys-empty');
-  await expect(keysEmpty).toBeVisible();
-  await expect(page.getByRole('link', { name: '查看文档' })).toHaveCount(0);
-  await expect(keysEmpty.getByRole('button', { name: '新建 API 密钥' })).toBeVisible();
-});
-
-test('api-keys non-empty state keeps `新建 API 密钥` visible and opens the create dialog', async ({ page }) => {
-  await page.route('**/api/**', (route, request) => {
-    const path = new URL(request.url()).pathname;
-    if (path.endsWith('/stream')) return route.abort();
-    if (request.method() !== 'GET') return route.fallback();
-    if (path === '/api/teams') {
-      return route.fulfill({
-        json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
-      });
-    }
-    if (path === '/api/user/me') {
-      return route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } });
-    }
-    if (path === '/api/teams/team-1/api-keys') {
-      return route.fulfill({
-        json: [
-          {
-            id: 'key-1',
-            name: 'Existing key',
-            masked: 'cairn_afe07565…',
-            gitAccess: false,
-            mcpAccess: false,
-            machineAccess: false,
-          },
-        ],
-      });
-    }
-    return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
-  });
-  await page.goto('/app/api-keys');
-  await expect(page.getByText('Existing key', { exact: true })).toBeVisible();
-  await expect(page.getByTestId('keys-empty')).toHaveCount(0);
-  const create = page.getByRole('button', { name: '新建 API 密钥', exact: true });
-  await expect(create).toBeVisible();
-  await create.click();
-  await expect(page.getByRole('dialog', { name: '新建 API 密钥', exact: true })).toBeVisible();
 });
 
 test('resources empty state drops the `查看文档` link (#307); skills empty-state main button = `新建技能` dialog (XMON-114)', async ({

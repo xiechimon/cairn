@@ -25,7 +25,6 @@ test('every settings section keeps one heading for the page and clears page info
     ['mcp', '应用'],
     ['secrets', '密钥与环境变量'],
     ['vault', '保险库'],
-    ['api-keys', 'API 密钥'],
     ['remote', '远程访问'],
     ['im', '聊天应用'],
   ] as const;

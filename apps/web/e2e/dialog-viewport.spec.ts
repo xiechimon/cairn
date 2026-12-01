@@ -483,17 +483,16 @@ test('secret: static-form face submit stays in the viewport', async ({ page }) =
   await expect(dialog.getByRole('button', { name: '添加', exact: true })).toBeInViewport();
 });
 
-test('machine: disclosure expanded (tallest content state) bottom link stays in the viewport', async ({ page }) => {
+test('machine: CLI tab approve link stays in the viewport', async ({ page }) => {
   await page.goto('/app/resources/machines?scenario=06');
   await page.getByRole('button', { name: '添加执行机' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await dialog.getByRole('tab', { name: '仅装命令行' }).click();
-  await dialog.getByRole('button', { name: '在云服务器上运行？改用 API key 注册' }).click();
-  const keylink = dialog.getByRole('link', { name: '获取 API key →' });
-  await expect(keylink).toBeVisible();
+  const browserLink = dialog.getByRole('link', { name: '浏览器授权注册 →' });
+  await expect(browserLink).toBeVisible();
   await expectShellCapped(dialog);
-  await expect(keylink).toBeInViewport();
+  await expect(browserLink).toBeInViewport();
 });
 
 test('schedules `新建定时` editor (900×420): capped to the viewport, its body scrolls inside to reach `取消`/save (#1037)', async ({

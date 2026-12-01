@@ -58,8 +58,11 @@ test('the start command carries the checked Tailscale address, not the page orig
   await expect(dialog.getByText('有条件时优先使用云主机', { exact: false })).toHaveCount(0);
   await expect(
     dialog.getByRole('button', { name: '在云服务器上运行？改用 API key 注册' }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(dialog.getByRole('link', { name: '获取 API key →' })).toHaveCount(0);
+  const browserLink = dialog.getByRole('link', { name: '浏览器授权注册 →' });
+  await expect(browserLink).toHaveText('浏览器授权注册 →');
+  await expect(browserLink).toHaveAttribute('href', '/app/machines/authorize?scenario=06');
 });
 
 test('the approval code from the terminal approves the computer inside the dialog', async ({
@@ -96,26 +99,6 @@ test('family law: X, Escape and backdrop dismiss; panel clicks do not', async ({
   await expect(page.getByRole('dialog', { name: '添加执行机' })).toBeVisible();
   await page.mouse.click(20, 20);
   await expect(page.getByRole('dialog', { name: '添加执行机' })).toBeHidden();
-});
-
-test('API key disclosure expands the key command and the api-keys link', async ({ page }) => {
-  const dialog = await openDialog(page);
-  await dialog.getByRole('tab', { name: '仅装命令行' }).click();
-  const toggle = dialog.getByRole('button', { name: '在云服务器上运行？改用 API key 注册' });
-  await toggle.click();
-
-  await expect(dialog.locator('code').filter({ hasText: '--api-key' })).toHaveText(
-    `cairn start --server ${TAILSCALE_URL} --api-key <key> --team <teamId>`,
-  );
-  const link = dialog.getByRole('link', { name: '获取 API key →' });
-  await expect(link).toHaveText('获取 API key →');
-  await expect(link).toHaveAttribute('href', '/app/api-keys?scenario=06');
-
-  const browserLink = dialog.getByRole('link', { name: '浏览器授权注册 →' });
-  await expect(browserLink).toHaveText('浏览器授权注册 →');
-  await expect(browserLink).toHaveAttribute('href', '/app/machines/authorize?scenario=06');
-  await toggle.click();
-  await expect(dialog.getByRole('link', { name: '获取 API key →' })).toHaveCount(0);
 });
 
 test('copy buttons write their command to the clipboard', async ({ page, context }) => {

@@ -33,7 +33,6 @@ import {
 import { seed } from '../../apps/server/src/db/seed.js';
 import { newUuidv7 } from '../../apps/server/src/lib/ids.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
-import { createApiKey } from '../../apps/server/src/services/api-keys.js';
 import { createStreamTicketBook } from '../../apps/server/src/services/browser-session.js';
 import { type BuildDeps, enqueueStep } from '../../apps/server/src/services/builds.js';
 import { ConversationStreamHub, TeamStreamHub } from '../../apps/server/src/services/events.js';
@@ -42,7 +41,7 @@ import { newMcpOAuthState } from '../../apps/server/src/services/mcp-servers.js'
 import { createScheduler } from '../../apps/server/src/services/scheduler.js';
 import { attachTeamStreamSockets } from '../../apps/server/src/services/team-stream-socket.js';
 import { setTodoPhase } from '../../apps/server/src/services/todos.js';
-import { stampPersonSendBody } from '../../apps/server/test/helpers.js';
+import { createTestApiKey, stampPersonSendBody } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/test-tmpdir.mjs';
 
 export const AGENT_ID = 'agent-it-1';
@@ -279,7 +278,7 @@ export async function bootRealServer(opts: {
     const scheduler = opts.scheduler
       ? createScheduler({ db, hub, user, convHub }, { tickMs: 60_000 })
       : null;
-    const issuedKey = createApiKey(
+    const issuedKey = createTestApiKey(
       { db },
       {
         teamId: team.id,

@@ -5,14 +5,13 @@ import type { Hono } from 'hono';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { machine as machineTable, team as teamTable } from '../src/db/schema.js';
-import { createApiKey } from '../src/services/api-keys.js';
 import {
   MACHINE_OFFLINE_GRACE_MS,
   MACHINE_STARTING_MS,
   MachineWakeHub,
 } from '../src/services/machine-wake-hub.js';
 import { sweepStaleMachines } from '../src/services/machines.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, createTestApiKey, type TestServer } from './helpers.js';
 
 const GRACE_MS = 600;
 
@@ -49,7 +48,7 @@ function call(
 }
 
 function issueKey(s: TestServer): string {
-  return createApiKey(s, {
+  return createTestApiKey(s, {
     teamId: s.team.id,
     name: 'grace',
     gitAccess: false,

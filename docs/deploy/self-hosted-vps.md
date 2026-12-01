@@ -69,17 +69,13 @@ curl -s -X POST \
   "https://$(grep '^CAIRN_DOMAIN=' .env | cut -d= -f2-)/api/remote/pairing"
 ```
 
-On each Mac or Linux machine where tasks execute, install the Runner once (`curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh`) and enroll the Runner against the VPS origin using interactive browser approval:
+On each Mac or Linux machine where tasks execute, install the Runner once (`curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh`) and enroll the Runner against the VPS origin:
 
 ```sh
 cairn start --server "https://<your-domain>"
 ```
 
-On a headless machine without a browser, create an API key in **Settings -> API keys** and enroll directly:
-
-```sh
-cairn start --server "https://<your-domain>" --api-key <cairn_...> --team <teamId>
-```
+The command prints an authorization link and an 8-character approval code (`XXXX-XXXX`). Open the link in your signed-in browser or enter the 8-character code in **Settings -> Machines -> Add machine** to approve it; on a headless server without a browser, open that link or enter the code from your signed-in browser elsewhere, or confirm the printed `enroll=` ID with `POST /api/machine/enroll/confirm` using `CAIRN_TOKEN`.
 
 ## 4. Backups and optional Litestream WAL replication
 

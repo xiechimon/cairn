@@ -246,19 +246,6 @@ export interface TeamContent {
   agents: TeamAgentCard[];
 }
 
-export interface ApiKeyRecord {
-  id: string;
-  name: string | null;
-  masked: string;
-  gitAccess: boolean;
-  mcpAccess: boolean;
-  machineAccess: boolean;
-}
-
-export interface ApiKeysContent {
-  keys: ApiKeyRecord[];
-}
-
 export interface FixtureSet {
   todos: TodoRecord[];
   now: number;
@@ -281,7 +268,6 @@ export interface FixtureSet {
   schedules?: ScheduleRecord[];
   project?: ProjectContent;
   team?: TeamContent;
-  apiKeys?: ApiKeysContent;
   resources?: ResourcesContent;
   projectNames?: Record<string, string>;
   projectGroups?: Record<string, string>;

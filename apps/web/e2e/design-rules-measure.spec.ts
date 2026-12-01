@@ -13,7 +13,6 @@ const SURFACES = [
   { name: 'settings skills', url: '/app/settings/skills?scenario=01' },
   { name: 'settings apps', url: '/app/settings/mcp?scenario=01' },
   { name: 'settings secrets', url: '/app/settings/secrets?scenario=secrets-list' },
-  { name: 'settings api keys', url: '/app/settings/api-keys?scenario=01' },
   { name: 'settings im', url: '/app/settings/im?scenario=01' },
 ];
 
