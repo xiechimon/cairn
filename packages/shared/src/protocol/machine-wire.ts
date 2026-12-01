@@ -170,15 +170,8 @@ export const machinePresenceBodySchema = z.object({
 export type MachinePresenceBody = z.infer<typeof machinePresenceBodySchema>;
 export const machineOkResponseSchema = z.object({ ok: z.literal(true) });
 
-export const machinePresencePhoneSchema = z.object({
-  deviceId: z.string().min(1).max(256),
-  phoneId: z.string().min(1).max(64),
-});
-export type MachinePresencePhone = z.infer<typeof machinePresencePhoneSchema>;
-
 export const machinePresenceResponseSchema = machineOkResponseSchema.extend({
   installDevin: z.boolean().optional(),
-  phones: z.array(machinePresencePhoneSchema).max(32).optional(),
   githubRepos: z.array(z.string().min(3).max(200)).max(GITHUB_PUSH_MAX_REPOS).optional(),
   update: z.object({ targetVersion: z.string().min(1).max(64) }).optional(),
 });
@@ -831,12 +824,6 @@ export const MACHINE_WIRE_EXTENSIONS = [
     method: 'GET',
     path: '/api/machine/session/{stepId}',
     reason: '[设计] #1512 按 stepId 取回步收尾上传的原始会话 JSONL（session.jsonl）',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/phone-consent',
-    reason:
-      '[design] Live phone consent re-check during screen observe/act steps (docs/design/phone-computer.md)',
   },
   {
     method: 'GET',

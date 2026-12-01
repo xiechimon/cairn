@@ -13,7 +13,6 @@ import {
   isComputerBrowserTool,
   isCoordinatorWorkspaceTool,
   isOwnComputerTool,
-  isPhoneTool,
   OWN_COMPUTER_TOOL_NAMES,
   READ_RESULT_TOOL,
   REQUEST_SECRET_TOOL,
@@ -134,7 +133,6 @@ export function isCoordinatorComputerTool(name: string): boolean {
   return (
     isComputerBrowserTool(name) ||
     isOwnComputerTool(name) ||
-    isPhoneTool(name) ||
     isCoordinatorWorkspaceTool(name) ||
     name === 'attach_file' ||
     name === 'request_takeover' ||

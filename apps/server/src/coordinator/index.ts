@@ -58,7 +58,6 @@ import {
   mcpConnectorDepsOf,
 } from '../services/mcp-servers.js';
 import { ownComputerOffered, ownComputerWorkspaceOffered } from '../services/own-computer.js';
-import { offeredPhoneNames } from '../services/phone-computer.js';
 import { stepScopeProjectId } from '../services/picked-project.js';
 import { markProviderModelTextOnly } from '../services/providers.js';
 import { writeMemoryTraceGuarded } from '../services/step-groups/memory-trace.js';
@@ -379,16 +378,8 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           .from(chiefThread)
           .where(eq(chiefThread.id, threadId))
           .get();
-        return threadRow === undefined
-          ? undefined
-          : browserOfferFor(
-              db,
-              threadRow,
-              offeredPhoneNames({ db, machineHub: machine.machineHub }, threadId),
-            );
+        return threadRow === undefined ? undefined : browserOfferFor(db, threadRow);
       },
-      phoneComputer: (threadId) =>
-        offeredPhoneNames({ db, machineHub: machine.machineHub }, threadId),
       providersFor: (threadId) => {
         const teamId = threadTeam(threadId);
         const providers = teamId === null ? null : threadProviders(teamId, threadId);

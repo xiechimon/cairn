@@ -42,8 +42,6 @@ const SCREEN_TOOLS: ReadonlySet<ComputerTool> = new Set([
   'desktop_act',
   'user_computer_observe',
   'user_computer_act',
-  'phone_observe',
-  'phone_act',
   'open_path',
   'launch_app',
 ]);

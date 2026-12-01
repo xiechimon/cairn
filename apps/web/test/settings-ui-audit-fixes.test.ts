@@ -64,10 +64,6 @@ describe('settings UI audit fixes', () => {
   });
 
   it('keeps raw server error strings out of visible settings surfaces and uses shared primitives', () => {
-    const phones = readFileSync(resolve(WEB_SRC, 'resources/phones-panel.tsx'), 'utf8');
-    expect(phones).not.toContain('· {view.row.lastError}');
-    expect(phones).toContain('view.row.lastError');
-
     const skillDialog = readFileSync(resolve(WEB_SRC, 'resources/skill-dialog.tsx'), 'utf8');
     expect(skillDialog).not.toContain('>{error.detail}<');
     expect(skillDialog).toContain("title={error.detail !== '' ? error.detail : undefined}");

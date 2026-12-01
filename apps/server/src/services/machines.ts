@@ -48,7 +48,6 @@ import {
   computer,
   computerCall,
   machine,
-  phone,
   routingRule,
   type StepStallActivity,
   type StepStallMeta,
@@ -1014,26 +1013,6 @@ function reassignMachineReferencesInTx(
     .set({ machineId: target.id })
     .where(and(eq(step.machineId, dup.id), ne(step.status, 'claimed')))
     .run();
-  for (const entry of db
-    .select({ id: phone.id, deviceId: phone.deviceId })
-    .from(phone)
-    .where(eq(phone.machineId, dup.id))
-    .all()) {
-    const clash = db
-      .select({ id: phone.id })
-      .from(phone)
-      .where(and(eq(phone.machineId, target.id), eq(phone.deviceId, entry.deviceId)))
-      .get();
-    if (clash === undefined) {
-      db.update(phone).set({ machineId: target.id }).where(eq(phone.id, entry.id)).run();
-    } else {
-      db.update(computerCall)
-        .set({ phoneId: clash.id })
-        .where(eq(computerCall.phoneId, entry.id))
-        .run();
-      db.delete(phone).where(eq(phone.id, entry.id)).run();
-    }
-  }
   db.update(computer).set({ machineId: target.id }).where(eq(computer.machineId, dup.id)).run();
   db.update(computerCall)
     .set({ machineId: target.id })

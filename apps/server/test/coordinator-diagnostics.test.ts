@@ -27,10 +27,8 @@ import {
   chiefMessage as chiefMessageTable,
   chief as chiefTable,
   chiefThread as chiefThreadTable,
-  computerCall as computerCallTable,
   machine as machineTable,
   mcpConnector as mcpConnectorTable,
-  phone as phoneTable,
   project as projectTable,
   step as stepTable,
   team as teamTable,
@@ -196,7 +194,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         desktop: true,
         ownComputer: true,
         agentBrowser: false,
-        phones: [],
         connectorToolCount: 1,
       });
       expect(body.coordinator.offeredToolCount).toBe(body.coordinator.offeredTools.length);
@@ -369,7 +366,7 @@ describe('coordinator diagnostics and shared tool resolution', () => {
     }
   });
 
-  test('evaluates phone pairing/consent/link states and browser takeover, stealth, and agentBrowser flags', () => {
+  test('evaluates browser takeover and agentBrowser flags', () => {
     const s = bootServer();
     server = s;
     const threadId = insertMainChief(s);
@@ -385,12 +382,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         mcpServers: [],
         skills: [],
         screenHandoff: true,
-        phones: [
-          { deviceId: 'dev-ready', platform: 'ios', name: 'iPhone Ready', link: 'ready' },
-          { deviceId: 'dev-pairing', platform: 'android', name: 'Pixel Pairing', link: 'seen' },
-          { deviceId: 'dev-unconsented', platform: 'ios', name: 'Unconsented', link: 'ready' },
-          { deviceId: 'dev-offline', platform: 'ios', name: 'Offline Phone', link: 'offline' },
-        ],
       },
     });
     s.db
@@ -400,88 +391,13 @@ describe('coordinator diagnostics and shared tool resolution', () => {
       .run();
     const release = connectMachine(s, macId);
 
-    s.db
-      .insert(phoneTable)
-      .values([
-        {
-          id: 'phone-ready',
-          teamId: s.team.id,
-          machineId: macId,
-          platform: 'ios',
-          deviceId: 'dev-ready',
-          name: 'iPhone Ready',
-          consentAt: 100,
-          consentedBy: s.user.id,
-          createdAt: 100,
-          updatedAt: 100,
-        },
-        {
-          id: 'phone-pairing',
-          teamId: s.team.id,
-          machineId: macId,
-          platform: 'android',
-          deviceId: 'dev-pairing',
-          name: 'Pixel Pairing',
-          consentAt: 100,
-          consentedBy: s.user.id,
-          createdAt: 100,
-          updatedAt: 100,
-        },
-        {
-          id: 'phone-unconsented',
-          teamId: s.team.id,
-          machineId: macId,
-          platform: 'ios',
-          deviceId: 'dev-unconsented',
-          name: 'Unconsented',
-          consentAt: null,
-          consentedBy: null,
-          createdAt: 100,
-          updatedAt: 100,
-        },
-        {
-          id: 'phone-offline',
-          teamId: s.team.id,
-          machineId: macId,
-          platform: 'ios',
-          deviceId: 'dev-offline',
-          name: 'Offline Phone',
-          consentAt: 100,
-          consentedBy: s.user.id,
-          createdAt: 100,
-          updatedAt: 100,
-        },
-      ])
-      .run();
-
-    s.db
-      .insert(computerCallTable)
-      .values({
-        id: 'call-pair-1',
-        teamId: s.team.id,
-        stepId: 'step-pair-1',
-        toolCallId: 'tc-1',
-        machineId: macId,
-        phoneId: 'phone-pairing',
-        tool: 'phone_manage',
-        replaySafe: false,
-        params: { action: 'pair' },
-        state: 'running',
-        deadlineAt: 999_999_999,
-        createdAt: 100,
-      })
-      .run();
-
     try {
       const resolved = resolveCoordinatorRemoteTools(
         { db: s.db, machineHub: s.machineHub },
         { teamId: s.team.id, threadRow },
       );
-      expect(resolved.groups.phones).toEqual(['iPhone Ready', 'Pixel Pairing']);
       expect(resolved.groups.agentBrowser).toBe(false);
       const names = resolved.tools.map((t) => t.name);
-      expect(names).toContain('phone_observe');
-      expect(names).toContain('phone_act');
       expect(names).toContain('request_takeover');
       expect(names.filter((name) => name.startsWith('browser_'))).toEqual([]);
 
@@ -495,7 +411,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         })
         .where(eq(machineTable.id, macId))
         .run();
-      s.db.delete(phoneTable).where(eq(phoneTable.teamId, s.team.id)).run();
 
       const browserOnlyResolved = resolveCoordinatorRemoteTools(
         { db: s.db, machineHub: s.machineHub },
@@ -520,7 +435,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         { teamId: s.team.id, threadRow },
       );
       expect(agentBrowserResolved.groups.agentBrowser).toBe(true);
-      expect(agentBrowserResolved.groups.phones).toEqual([]);
       const ownerNav = agentBrowserResolved.tools.find((t) => t.name === 'browser_navigate');
       const ownerNavProps = (ownerNav?.parameters as { properties?: Record<string, unknown> })
         ?.properties;

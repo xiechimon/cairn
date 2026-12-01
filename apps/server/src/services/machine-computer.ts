@@ -17,16 +17,8 @@ import {
   isComputerBrowserTool,
   isCoordinatorWorkspaceTool,
   isOwnComputerTool,
-  isPhoneTool,
   type MachineComputerFramesResponse,
   type MachineComputerRelayBody,
-  PHONE_HANDED_BACK,
-  PHONE_MANAGE_PANEL_ONLY,
-  PHONE_MANAGE_TIMEOUT_MS,
-  PHONE_NOT_OWNER,
-  PHONE_TAKEOVER_NO_PHONE,
-  type PhoneManageAction,
-  phoneManageResultSchema,
   redactSecrets,
   STAGE_ATTACHMENT_TIMEOUT_MS,
   serverText,
@@ -34,7 +26,7 @@ import {
   uiText,
   WORKSPACE_FILE_CWD,
 } from '@cairn/shared';
-import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { runAfterCommit } from '../db/commit-effects.js';
 import {
@@ -43,7 +35,6 @@ import {
   computer,
   computerCall,
   machine,
-  phone,
   step,
   user,
 } from '../db/schema.js';
@@ -123,15 +114,6 @@ import { type MachineDeps, ownedStepRow, upsertChiefRow } from './machine-deps.j
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
 import { ownComputerTarget, workspaceCwdRefusal } from './own-computer.js';
-import {
-  acquirePhoneLease,
-  cancelPhoneCalls,
-  markPhoneHandoffIfNone,
-  type PhoneComputerTarget,
-  phoneComputerTarget,
-  resolveConsentedPhone,
-  sanitizePhoneName,
-} from './phone-computer.js';
 import { sendMustReachAlert } from './push-alerts.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
 import { turnOriginOf } from './turn-provenance.js';
@@ -446,32 +428,7 @@ export function receiveComputerFrames(
       throw new HttpError(409, `computer call already ${row.state}`);
     }
     const now = nowMs();
-    if (row.tool === 'phone_manage' && !cancelled && row.deadlineAt <= now) {
-      const expiredMessage = 'the pairing deadline expired';
-      tx.update(computerCall)
-        .set({
-          state: 'error',
-          errorMessage: expiredMessage,
-          errorDelivery: 'unknown',
-          finishedAt: now,
-        })
-        .where(eq(computerCall.id, callId))
-        .run();
-      if (row.phoneId !== null) {
-        tx.update(phone)
-          .set({ lastError: expiredMessage, updatedAt: now })
-          .where(eq(phone.id, row.phoneId))
-          .run();
-      }
-      return {
-        response: { ok: true as const, cancelled: false },
-        pending: null,
-        finished: true,
-        publishOutput: false,
-        expiredError: expiredMessage,
-      };
-    }
-    const { patch, pending } = applyFrames(row, fresh, nowMs());
+    const { patch, pending } = applyFrames(row, fresh, now);
     tx.update(computerCall).set(patch).where(eq(computerCall.id, callId)).run();
     return {
       response: { ok: true as const, cancelled },
@@ -488,9 +445,6 @@ export function receiveComputerFrames(
   else if (result.publishOutput) {
     const row = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
     if (row) publishComputerCallChanged(db, publishHub, row);
-  }
-  if ('expiredError' in result && result.expiredError !== undefined) {
-    throw new HttpError(409, result.expiredError);
   }
   return result.response;
 }
@@ -557,14 +511,6 @@ function releaseExecutionLease(db: Db, stepId: string): void {
   db.update(computer)
     .set({ ...HANDOFF_CLEARED, updatedAt: nowMs() })
     .where(eq(computer.handoffStepId, stepId))
-    .run();
-  db.update(phone)
-    .set({ executionStepId: null, executionLeaseExpiresAt: null, updatedAt: nowMs() })
-    .where(eq(phone.executionStepId, stepId))
-    .run();
-  db.update(phone)
-    .set({ ...HANDOFF_CLEARED, updatedAt: nowMs() })
-    .where(eq(phone.handoffStepId, stepId))
     .run();
 }
 
@@ -959,329 +905,6 @@ async function holdTakeover(
   };
 }
 
-function clearPhoneHandoff(db: Db, phoneId: string): void {
-  db.update(phone).set(HANDOFF_CLEARED).where(eq(phone.id, phoneId)).run();
-}
-
-async function holdPhoneTakeover(
-  deps: MachineDeps,
-  thread: ComputerThread,
-  stepId: string,
-  body: MachineComputerRelayBody,
-  opts: { signal?: AbortSignal; takeover?: { timeoutMs?: number; pollMs?: number } },
-): Promise<ComputerRelayResult> {
-  const { db } = deps;
-  if (!isOwner(db, thread.userId)) return { text: PHONE_NOT_OWNER };
-  const asked = typeof body.params.phone === 'string' ? body.params.phone.trim() : '';
-  const resolved = resolveConsentedPhone(deps, thread.teamId, asked === '' ? null : asked);
-  if (resolved.kind === 'refused') return { text: PHONE_TAKEOVER_NO_PHONE };
-  const target = resolved.joined.row;
-  const timeoutMs = opts.takeover?.timeoutMs ?? COMPUTER_HANDOFF_TIMEOUT_MS;
-  const pollMs = opts.takeover?.pollMs ?? COMPUTER_HANDOFF_POLL_MS;
-  const now = nowMs();
-  const callId = computerCallId(stepId, body.toolCallId);
-  const waiting = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
-  const resumed = waiting?.state === 'running';
-  const deadlineAt = resumed ? waiting.deadlineAt : now + timeoutMs;
-  if (!resumed) {
-    acquirePhoneLease(db, target.id, stepId, deadlineAt);
-    db.insert(computerCall)
-      .values({
-        id: callId,
-        teamId: thread.teamId,
-        stepId,
-        toolCallId: body.toolCallId,
-        machineId: target.machineId,
-        computerId: null,
-        phoneId: target.id,
-        tool: 'request_takeover',
-        replaySafe: false,
-        params: storedParams(body.params),
-        state: 'running',
-        deadlineAt,
-        createdAt: now,
-        startedAt: now,
-      })
-      .run();
-  }
-  markPhoneHandoffIfNone(db, target.id, 'model', stepId, now);
-  const askedReason = body.params.reason;
-  const reason =
-    typeof askedReason === 'string' && askedReason.trim() !== ''
-      ? redact(askedReason).slice(0, 200)
-      : '';
-  if (!resumed) {
-    const takeoverLocale = localeOfUser(db, thread.userId);
-    void sendMustReachAlert(db, deps.vapidKeys ?? null, thread.userId, thread.teamId, {
-      title: serverText(takeoverLocale, 'push_computer_takeover_title'),
-      body:
-        reason ||
-        serverText(takeoverLocale, 'push_computer_takeover_body', { target: target.name }),
-      href: thread.id === NO_CARD_THREAD ? '/app' : `/app?chief=${encodeURIComponent(thread.id)}`,
-      tag: `${thread.userId}:${callId}`,
-    }).catch(() => {
-      process.stderr.write('takeover push failed\n');
-    });
-  }
-  let outcome: HandoffWait = 'not_done';
-  try {
-    for (;;) {
-      const call = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
-      const owner = db.select().from(step).where(eq(step.id, stepId)).get();
-      const row = db.select().from(phone).where(eq(phone.id, target.id)).get();
-      if (call?.state !== 'running' || owner?.status !== 'claimed' || !row) break;
-      if (row.handoffReason === null) {
-        outcome = 'handed_back';
-        break;
-      }
-      if (opts.signal?.aborted || nowMs() >= deadlineAt) break;
-      await pause(pollMs, opts.signal);
-    }
-  } finally {
-    const current = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
-    if (current?.state === 'running') {
-      const handedBack = outcome === 'handed_back';
-      db.update(computerCall)
-        .set(
-          handedBack
-            ? { state: 'done', resultText: PHONE_HANDED_BACK, finishedAt: nowMs() }
-            : {
-                state: 'error',
-                errorMessage: 'the owner did not finish',
-                errorDelivery: 'not_delivered',
-                finishedAt: nowMs(),
-              },
-        )
-        .where(eq(computerCall.id, callId))
-        .run();
-      clearPhoneHandoff(db, target.id);
-      releaseExecutionLease(db, stepId);
-    }
-  }
-  const settled = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
-  return {
-    text: settled?.state === 'done' ? PHONE_HANDED_BACK : TAKEOVER_NOT_DONE,
-  };
-}
-
-export type ManagePhoneResult = {
-  outcome: 'paired' | 'forgotten' | 'failed';
-  error?: string;
-  phoneId?: string;
-};
-
-export function machinePhoneConsented(
-  db: Db,
-  teamId: string,
-  machineId: string,
-  phoneId: string,
-  deviceId: string,
-  callId?: string,
-): boolean {
-  const row = db
-    .select({ id: phone.id })
-    .from(phone)
-    .where(
-      and(
-        eq(phone.id, phoneId),
-        eq(phone.machineId, machineId),
-        eq(phone.teamId, teamId),
-        eq(phone.deviceId, deviceId),
-        isNotNull(phone.consentAt),
-      ),
-    )
-    .get();
-  if (row === undefined) return false;
-  if (callId === undefined) return true;
-  return (
-    db
-      .select({ id: computerCall.id })
-      .from(computerCall)
-      .where(
-        and(
-          eq(computerCall.id, callId),
-          eq(computerCall.phoneId, phoneId),
-          eq(computerCall.machineId, machineId),
-          eq(computerCall.teamId, teamId),
-          inArray(computerCall.state, ['dispatched', 'running']),
-        ),
-      )
-      .get() !== undefined
-  );
-}
-
-export async function managePhone(
-  deps: PendingDeps,
-  teamId: string,
-  machineId: string,
-  phoneId: string,
-  params: { action: PhoneManageAction; code?: string; endpoint?: string },
-): Promise<ManagePhoneResult> {
-  const { db } = deps;
-  const row = db
-    .select()
-    .from(phone)
-    .where(and(eq(phone.id, phoneId), eq(phone.machineId, machineId), eq(phone.teamId, teamId)))
-    .get();
-  if (row === undefined) throw new NotFoundError(`phone ${phoneId}`);
-  if (params.action === 'forget') {
-    const cancelledCallIds = db.transaction((tx) => {
-      const ids = cancelPhoneCalls(tx, row.id);
-      tx.update(phone)
-        .set({ executionStepId: null, executionLeaseExpiresAt: null, updatedAt: nowMs() })
-        .where(eq(phone.id, row.id))
-        .run();
-      tx.delete(phone).where(eq(phone.id, row.id)).run();
-      return ids;
-    });
-    for (const callId of cancelledCallIds) settleComputerCall(db, callId);
-    if (deps.machineHub.isConnected(machineId)) {
-      const forgetStepId = newRecordId();
-      const forgetCallId = computerCallId(forgetStepId, 'owner-phone-forget');
-      const now = nowMs();
-      db.insert(computerCall)
-        .values({
-          id: forgetCallId,
-          teamId,
-          stepId: forgetStepId,
-          toolCallId: 'owner-phone-forget',
-          machineId,
-          computerId: null,
-          phoneId: null,
-          tool: 'phone_manage',
-          replaySafe: false,
-          params: { action: 'forget' },
-          state: 'dispatched',
-          deadlineAt: now + PHONE_MANAGE_TIMEOUT_MS,
-          createdAt: now,
-        })
-        .run();
-      const pushed = deps.machineHub.pushComputer(machineId, {
-        callId: forgetCallId,
-        stepId: forgetStepId,
-        tool: 'phone_manage',
-        params: { action: 'forget' },
-        deadlineAt: now + PHONE_MANAGE_TIMEOUT_MS,
-        phone: { phoneId: row.id, deviceId: row.deviceId },
-      });
-      if (!pushed) db.delete(computerCall).where(eq(computerCall.id, forgetCallId)).run();
-    }
-    return { outcome: 'forgotten' };
-  }
-  if (!deps.machineHub.isConnected(machineId)) {
-    throw new HttpError(409, COMPUTER_NOT_CONNECTED);
-  }
-  const stepId = newRecordId();
-  const toolCallId = `owner-phone-${params.action}`;
-  const callId = computerCallId(stepId, toolCallId);
-  const now = nowMs();
-  const deadlineAt = now + PHONE_MANAGE_TIMEOUT_MS;
-  const stored = {
-    action: params.action,
-    ...(params.endpoint ? { endpoint: params.endpoint } : {}),
-  };
-  db.insert(computerCall)
-    .values({
-      id: callId,
-      teamId,
-      stepId,
-      toolCallId,
-      machineId,
-      computerId: null,
-      phoneId: row.id,
-      tool: 'phone_manage',
-      replaySafe: false,
-      params: stored,
-      state: 'dispatched',
-      deadlineAt,
-      createdAt: now,
-    })
-    .run();
-  const call: ComputerCall = {
-    callId,
-    stepId,
-    tool: 'phone_manage',
-    params: { ...stored, ...(params.code !== undefined ? { code: params.code } : {}) },
-    deadlineAt,
-    phone: { phoneId: row.id, deviceId: row.deviceId },
-  };
-  if (!deps.machineHub.pushComputer(machineId, call)) {
-    db.delete(computerCall).where(eq(computerCall.id, callId)).run();
-    throw new HttpError(409, COMPUTER_NOT_CONNECTED);
-  }
-  await openPending(deps, call).result;
-  const finished = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
-  let parsed: ReturnType<typeof phoneManageResultSchema.safeParse> | null = null;
-  if (finished?.resultText !== null && finished?.resultText !== undefined) {
-    try {
-      parsed = phoneManageResultSchema.safeParse(JSON.parse(finished.resultText));
-    } catch {
-      parsed = null;
-    }
-  }
-  if (finished?.state === 'done' && parsed?.success === true && parsed.data.outcome === 'paired') {
-    const nextDeviceId = parsed.data.deviceId ?? row.deviceId;
-    if (row.deviceId.startsWith('android:') && nextDeviceId !== row.deviceId) {
-      const error = 'the phone identity changed; remove it and pair it again';
-      db.update(phone)
-        .set({ lastError: error, updatedAt: nowMs() })
-        .where(eq(phone.id, row.id))
-        .run();
-      return { outcome: 'failed', error };
-    }
-    const nextName =
-      parsed.data.name === undefined ? row.name : sanitizePhoneName(parsed.data.name) || row.name;
-    const now = nowMs();
-    const targetPhoneId = db.transaction((tx) => {
-      if (nextDeviceId !== row.deviceId) {
-        const existing = tx
-          .select()
-          .from(phone)
-          .where(
-            and(
-              eq(phone.machineId, row.machineId),
-              eq(phone.deviceId, nextDeviceId),
-              ne(phone.id, row.id),
-            ),
-          )
-          .get();
-        if (existing !== undefined) {
-          tx.update(phone)
-            .set({
-              name: nextName,
-              consentAt: row.consentAt ?? now,
-              consentedBy: row.consentedBy ?? existing.consentedBy,
-              lastError: null,
-              updatedAt: now,
-            })
-            .where(eq(phone.id, existing.id))
-            .run();
-          tx.update(computerCall)
-            .set({ phoneId: existing.id })
-            .where(eq(computerCall.phoneId, row.id))
-            .run();
-          tx.delete(phone).where(eq(phone.id, row.id)).run();
-          return existing.id;
-        }
-      }
-      tx.update(phone)
-        .set({
-          deviceId: nextDeviceId,
-          name: nextName,
-          lastError: null,
-          updatedAt: now,
-        })
-        .where(eq(phone.id, row.id))
-        .run();
-      return row.id;
-    });
-    return { outcome: 'paired', phoneId: targetPhoneId };
-  }
-  const error = finished?.errorMessage ?? 'the pairing did not finish';
-  db.update(phone).set({ lastError: error, updatedAt: nowMs() }).where(eq(phone.id, row.id)).run();
-  return { outcome: 'failed', error };
-}
-
 export async function forwardComputerCall(
   deps: MachineDeps,
   machineId: string | null,
@@ -1304,7 +927,6 @@ export async function forwardComputerCall(
   }
 
   const tool = body.name;
-  if (tool === 'phone_manage') throw new HttpError(400, PHONE_MANAGE_PANEL_ONLY);
   if (tool === 'stage_attachment')
     throw new HttpError(400, 'stage_attachment is sent by the server before a turn starts');
   if (stepRow.kind === 'chief') {
@@ -1322,7 +944,6 @@ export async function forwardComputerCall(
     }
   }
   let own: { machineId: string } | null = null;
-  let phoneTarget: Extract<PhoneComputerTarget, { kind: 'ready' }> | null = null;
   let workspaceTarget: Extract<CoordinatorWorkspaceTarget, { kind: 'ready' }> | null = null;
   let escalatedTurn = false;
   if (isCoordinatorWorkspaceTool(tool)) {
@@ -1333,142 +954,133 @@ export async function forwardComputerCall(
     if (target.kind === 'refused') return { text: target.text };
     workspaceTarget = target;
   }
-  if (isOwnComputerTool(tool) || tool === 'attach_file' || isPhoneTool(tool)) {
+  if (isOwnComputerTool(tool) || tool === 'attach_file') {
     const chiefRow =
       stepRow.kind === 'chief'
         ? db.select().from(chiefThread).where(eq(chiefThread.id, stepRow.buildId)).get()
         : undefined;
     if (chiefRow === undefined) throw new NotFoundError(`chief thread ${stepRow.buildId}`);
-    if (isOwnComputerTool(tool) || tool === 'attach_file') {
-      const target = ownComputerTarget(
-        deps,
-        chiefRow,
-        tool === 'attach_file' ? 'user_computer_shell' : tool,
-      );
-      if (target.kind === 'refused') return { text: target.text };
-      if (tool === 'attach_file') {
-        const filePath = body.params.path;
-        if (
-          typeof filePath !== 'string' ||
-          filePath.trim() === '' ||
-          filePath.includes('\0') ||
-          filePath.length > 4096
-        ) {
-          throw new HttpError(400, 'attach_file requires a non-empty path string');
-        }
-        if (
-          body.params.caption !== undefined &&
-          (typeof body.params.caption !== 'string' || body.params.caption.length > 500)
-        ) {
-          throw new HttpError(
-            400,
-            'attach_file caption must be a string of at most 500 characters',
-          );
-        }
+    const target = ownComputerTarget(
+      deps,
+      chiefRow,
+      tool === 'attach_file' ? 'user_computer_shell' : tool,
+    );
+    if (target.kind === 'refused') return { text: target.text };
+    if (tool === 'attach_file') {
+      const filePath = body.params.path;
+      if (
+        typeof filePath !== 'string' ||
+        filePath.trim() === '' ||
+        filePath.includes('\0') ||
+        filePath.length > 4096
+      ) {
+        throw new HttpError(400, 'attach_file requires a non-empty path string');
       }
-      own = { machineId: target.machineId };
-      if (tool === 'user_computer_shell') {
-        const hasCommand =
-          typeof body.params.command === 'string' && body.params.command.trim() !== '';
-        const hasCancel =
-          typeof body.params.cancelCallId === 'string' && body.params.cancelCallId.trim() !== '';
-        if (hasCommand === hasCancel) {
+      if (
+        body.params.caption !== undefined &&
+        (typeof body.params.caption !== 'string' || body.params.caption.length > 500)
+      ) {
+        throw new HttpError(400, 'attach_file caption must be a string of at most 500 characters');
+      }
+    }
+    own = { machineId: target.machineId };
+    if (tool === 'user_computer_shell') {
+      const hasCommand =
+        typeof body.params.command === 'string' && body.params.command.trim() !== '';
+      const hasCancel =
+        typeof body.params.cancelCallId === 'string' && body.params.cancelCallId.trim() !== '';
+      if (hasCommand === hasCancel) {
+        throw new HttpError(
+          400,
+          'user_computer_shell requires either a non-empty command or cancelCallId, not both',
+        );
+      }
+      if (hasCancel) {
+        const targetCallId = (body.params.cancelCallId as string).trim();
+        const targetRow = db
+          .select()
+          .from(computerCall)
+          .where(eq(computerCall.id, targetCallId))
+          .get();
+        if (!targetRow || targetRow.teamId !== thread.teamId) {
+          throw new HttpError(404, `background shell call ${targetCallId} not found`);
+        }
+        const bgThreadId = backgroundThreadIdOfParams(targetRow.params);
+        const ownerStep = db.select().from(step).where(eq(step.id, targetRow.stepId)).get();
+        const targetThreadId =
+          bgThreadId ?? (ownerStep ? (computerThreadOf(db, ownerStep)?.id ?? null) : null);
+        if (targetThreadId !== thread.id) {
           throw new HttpError(
-            400,
-            'user_computer_shell requires either a non-empty command or cancelCallId, not both',
+            403,
+            'cannot cancel a computer call belonging to another conversation',
           );
         }
-        if (hasCancel) {
-          const targetCallId = (body.params.cancelCallId as string).trim();
-          const targetRow = db
-            .select()
-            .from(computerCall)
-            .where(eq(computerCall.id, targetCallId))
-            .get();
-          if (!targetRow || targetRow.teamId !== thread.teamId) {
-            throw new HttpError(404, `background shell call ${targetCallId} not found`);
-          }
-          const bgThreadId = backgroundThreadIdOfParams(targetRow.params);
-          const ownerStep = db.select().from(step).where(eq(step.id, targetRow.stepId)).get();
-          const targetThreadId =
-            bgThreadId ?? (ownerStep ? (computerThreadOf(db, ownerStep)?.id ?? null) : null);
-          if (targetThreadId !== thread.id) {
-            throw new HttpError(
-              403,
-              'cannot cancel a computer call belonging to another conversation',
-            );
-          }
-          if (targetRow.tool !== 'user_computer_shell') {
-            throw new HttpError(400, 'cancelCallId can only cancel user_computer_shell calls');
-          }
-          if (isFinalState(targetRow.state)) {
-            return {
-              text: JSON.stringify({
-                status: 'already_finished',
-                cancelledCallId: targetCallId,
-                finalState: targetRow.state,
-              }),
-            };
-          }
-          cancelSingleComputerCall(db, targetCallId, deps.hub);
+        if (targetRow.tool !== 'user_computer_shell') {
+          throw new HttpError(400, 'cancelCallId can only cancel user_computer_shell calls');
+        }
+        if (isFinalState(targetRow.state)) {
           return {
             text: JSON.stringify({
-              status: 'cancelled',
+              status: 'already_finished',
               cancelledCallId: targetCallId,
+              finalState: targetRow.state,
             }),
           };
         }
-        const unsupported = workspaceCwdRefusal(db, target.machineId, body.params);
-        if (unsupported !== null) return { text: unsupported };
+        cancelSingleComputerCall(db, targetCallId, deps.hub);
+        return {
+          text: JSON.stringify({
+            status: 'cancelled',
+            cancelledCallId: targetCallId,
+          }),
+        };
       }
-      if (tool === 'user_computer_shell' && body.params.escalate === true) {
-        const validated = validateHostShellEscalationParams(body.params);
-        if (validated.kind === 'refused') return { text: validated.text };
-        if (turnOriginOf(stepRow) === 'typed') {
-          escalatedTurn = true;
-        } else {
-          if (thread.id === NO_CARD_THREAD) {
-            throw new HttpError(
-              409,
-              'No Coordinator conversation can ask the owner to approve this command.',
-            );
-          }
-          const hostRow = db
-            .select({ name: machine.name })
-            .from(machine)
-            .where(eq(machine.id, target.machineId))
-            .get();
-          const binding = {
-            machineId: target.machineId,
-            command: validated.command,
-            ...(validated.cwd !== undefined ? { cwd: validated.cwd } : {}),
-            ...(validated.timeoutMs !== undefined ? { timeoutMs: validated.timeoutMs } : {}),
-          };
-          const proposal = proposeAction(db, {
-            teamId: thread.teamId,
-            actionId: HOST_SHELL_ESCALATION_ACTION,
-            targetId: hostShellEscalationTargetId(thread.id, binding),
-            input: binding,
-            threadId: thread.id,
-            scopeProjectId: stepRow.scopeProjectId,
-            card: hostShellEscalationCard(
-              hostRow?.name ?? 'Mac',
-              binding.command,
-              binding.cwd,
-              localeOfUser(db, thread.userId),
-            ),
-          });
-          if (proposal.created)
-            announceQuestion(deps, thread.id, proposalCardId(proposal.proposalId));
-          return {
-            text: `Waiting for owner approval (proposal ${proposal.proposalId}) to run this command without the sandbox. Nothing has run yet. Tell the owner this step needs their approval on the card and end your turn.`,
-          };
+      const unsupported = workspaceCwdRefusal(db, target.machineId, body.params);
+      if (unsupported !== null) return { text: unsupported };
+    }
+    if (tool === 'user_computer_shell' && body.params.escalate === true) {
+      const validated = validateHostShellEscalationParams(body.params);
+      if (validated.kind === 'refused') return { text: validated.text };
+      if (turnOriginOf(stepRow) === 'typed') {
+        escalatedTurn = true;
+      } else {
+        if (thread.id === NO_CARD_THREAD) {
+          throw new HttpError(
+            409,
+            'No Coordinator conversation can ask the owner to approve this command.',
+          );
         }
+        const hostRow = db
+          .select({ name: machine.name })
+          .from(machine)
+          .where(eq(machine.id, target.machineId))
+          .get();
+        const binding = {
+          machineId: target.machineId,
+          command: validated.command,
+          ...(validated.cwd !== undefined ? { cwd: validated.cwd } : {}),
+          ...(validated.timeoutMs !== undefined ? { timeoutMs: validated.timeoutMs } : {}),
+        };
+        const proposal = proposeAction(db, {
+          teamId: thread.teamId,
+          actionId: HOST_SHELL_ESCALATION_ACTION,
+          targetId: hostShellEscalationTargetId(thread.id, binding),
+          input: binding,
+          threadId: thread.id,
+          scopeProjectId: stepRow.scopeProjectId,
+          card: hostShellEscalationCard(
+            hostRow?.name ?? 'Mac',
+            binding.command,
+            binding.cwd,
+            localeOfUser(db, thread.userId),
+          ),
+        });
+        if (proposal.created)
+          announceQuestion(deps, thread.id, proposalCardId(proposal.proposalId));
+        return {
+          text: `Waiting for owner approval (proposal ${proposal.proposalId}) to run this command without the sandbox. Nothing has run yet. Tell the owner this step needs their approval on the card and end your turn.`,
+        };
       }
-    } else {
-      const target = phoneComputerTarget(deps, thread, stepId, tool, body.params);
-      if (target.kind === 'refused') return { text: target.text };
-      phoneTarget = target;
     }
   }
   const safe = COMPUTER_REPLAY_SAFE_TOOLS.has(tool);
@@ -1506,8 +1118,6 @@ export async function forwardComputerCall(
   }
 
   if (existing && existing.tool === 'request_takeover' && existing.state === 'running') {
-    if (typeof body.params.phone === 'string' && body.params.phone.trim() !== '')
-      return holdPhoneTakeover(deps, thread, stepId, body, opts);
     return holdTakeover(deps, thread, stepId, body, opts);
   }
 
@@ -1530,8 +1140,6 @@ export async function forwardComputerCall(
   }
 
   if (tool === 'request_takeover') {
-    if (typeof body.params.phone === 'string' && body.params.phone.trim() !== '')
-      return holdPhoneTakeover(deps, thread, stepId, body, opts);
     return holdTakeover(deps, thread, stepId, body, opts);
   }
   const request: DispatchRequest = {
@@ -1556,12 +1164,6 @@ export async function forwardComputerCall(
       computerId: null,
       hostTool: true,
       coordinatorWorkspace: workspaceTarget.workspace,
-    }).then((sent) => sent.result);
-  if (phoneTarget !== null)
-    return dispatchComputerCall(deps, request, {
-      machineId: phoneTarget.machineId,
-      computerId: null,
-      phone: phoneTarget,
     }).then((sent) => sent.result);
   if (own !== null)
     return dispatchComputerCall(deps, request, {
@@ -1658,7 +1260,6 @@ interface DispatchRoute {
   machineId: string;
   computerId: string | null;
   scopeKey?: string;
-  phone?: Extract<PhoneComputerTarget, { kind: 'ready' }>;
   hostTool?: true;
   hostShellEscalation?: 'approved';
   agentBrowser?: true;
@@ -1693,10 +1294,7 @@ function neutralizePageBrowserFacts(text: string): string {
 
 function namingBrowserResult(
   db: Db,
-  row: Pick<
-    CallRow,
-    'machineId' | 'params' | 'tool' | 'state' | 'errorDelivery' | 'computerId' | 'phoneId'
-  >,
+  row: Pick<CallRow, 'machineId' | 'params' | 'tool' | 'state' | 'errorDelivery' | 'computerId'>,
   result: ComputerRelayResult,
 ): ComputerRelayResult {
   if (!isComputerBrowserTool(row.tool)) return result;
@@ -1776,8 +1374,6 @@ async function dispatchComputerCall(
   const browserTool = isComputerBrowserTool(tool);
   if (target.computerId !== null) {
     acquireExecutionLease(db, target.computerId, stepId, replaySafe, deadlineAt);
-  } else if (target.phone !== undefined) {
-    acquirePhoneLease(db, target.phone.phoneId, stepId, deadlineAt);
   }
 
   const sanitizedParams =
@@ -1787,7 +1383,6 @@ async function dispatchComputerCall(
   const fresh = {
     machineId: target.machineId,
     computerId: target.computerId,
-    phoneId: target.phone?.phoneId ?? null,
     tool,
     replaySafe,
     params: {
@@ -1850,11 +1445,8 @@ async function dispatchComputerCall(
     ...(target.coordinatorWorkspace !== undefined
       ? { coordinatorWorkspace: target.coordinatorWorkspace }
       : {}),
-    ...(target.hostTool !== true && target.phone === undefined
+    ...(target.hostTool !== true
       ? { computerGrant: browserTool ? ('browser' as const) : ('desktop' as const) }
-      : {}),
-    ...(target.phone !== undefined
-      ? { phone: { phoneId: target.phone.phoneId, deviceId: target.phone.deviceId } }
       : {}),
   };
   try {

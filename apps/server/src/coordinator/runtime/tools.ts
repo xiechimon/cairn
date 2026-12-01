@@ -674,7 +674,6 @@ export function coordinatorToolsExtension(
     ownComputerWorkspace?: boolean;
     agentBrowser?: boolean;
     takeover?: boolean;
-    phoneComputer?: readonly string[];
     workspaceTools?: boolean;
     connectorTools?: RemoteToolDef[];
     onDemandTools?: readonly RemoteToolDef[];

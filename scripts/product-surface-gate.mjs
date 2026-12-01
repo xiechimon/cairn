@@ -396,7 +396,6 @@ const DEVICE_SOURCES = [
     schemas: ['computerRecordSchema'],
     tables: ['computer'],
   },
-  { surface: 'phone', files: [], schemas: [], tables: ['phone'] },
 ];
 
 function tableKeys(source, table) {

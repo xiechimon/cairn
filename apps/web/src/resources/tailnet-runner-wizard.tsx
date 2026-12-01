@@ -527,7 +527,6 @@ export function TailnetRunnerWizard({
   teamName,
   onClose,
   onManual,
-  onPairPhone,
 }: {
   open: boolean | undefined;
   discovery: TailnetDiscovery | undefined;
@@ -535,7 +534,6 @@ export function TailnetRunnerWizard({
   teamName: string;
   onClose: () => void;
   onManual: () => void;
-  onPairPhone?: () => void;
 }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
@@ -668,11 +666,6 @@ export function TailnetRunnerWizard({
         <Button variant="ghost" onClick={onManual}>
           {t('手动设置')}
         </Button>
-        {onPairPhone !== undefined && (
-          <Button variant="ghost" onClick={onPairPhone}>
-            {t('配对安卓手机')}
-          </Button>
-        )}
         <Button
           className={DIALOG_PRIMARY_BUTTON}
           data-testid="tailnet-start"

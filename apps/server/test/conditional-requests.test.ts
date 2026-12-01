@@ -7,13 +7,10 @@ import {
   chief,
   chiefThread,
   computer,
-  computerCall,
   imConnection,
   imPairingRequest,
   notification,
-  phone,
   project,
-  step,
   team,
   threadPr,
   todo,
@@ -48,31 +45,6 @@ async function postTodo(s: TestServer, projectId: string): Promise<string> {
   });
   expect(res.status).toBe(201);
   return ((await res.json()) as { id: string }).id;
-}
-
-function addPhoneRow(
-  s: TestServer,
-  machineId: string,
-  fields: Partial<typeof phone.$inferSelect> = {},
-): string {
-  const id = fields.id ?? newRecordId();
-  const now = nowMs();
-  s.db
-    .insert(phone)
-    .values({
-      id,
-      teamId: s.team.id,
-      machineId,
-      platform: 'android',
-      deviceId: `dev-${id}`,
-      name: 'Pixel',
-      consentAt: now,
-      createdAt: now,
-      updatedAt: now,
-      ...fields,
-    })
-    .run();
-  return id;
 }
 
 async function expectConditionalGet(
@@ -336,77 +308,6 @@ describe('conditional requests on hot list endpoints', () => {
       {},
       (body) => {
         expect((body as { title: string }[]).map((row) => row.title)).toContain('side thread');
-      },
-    );
-  });
-
-  test('phone handoffs', async () => {
-    const s = bootServer();
-    const machineId = insertMachine(s, { name: 'mac' });
-    addPhoneRow(s, machineId, { handoffReason: 'login', handoffRequestedAt: nowMs() });
-    await expectConditionalGet(
-      s,
-      '/api/phones/handoffs',
-      () => {
-        s.db.update(phone).set({ name: 'Pixel 2' }).run();
-      },
-      {},
-      (body) => {
-        expect(JSON.stringify(body)).toContain('Pixel 2');
-      },
-    );
-  });
-
-  test('machine phones and phone activity', async () => {
-    const s = bootServer();
-    const machineId = insertMachine(s, { name: 'mac' });
-    const phoneId = addPhoneRow(s, machineId);
-    const stepId = newRecordId();
-    s.db
-      .insert(step)
-      .values({ id: stepId, buildId: 'conv-1', kind: 'chief', status: 'done', createdAt: nowMs() })
-      .run();
-    s.db
-      .insert(computerCall)
-      .values({
-        id: newRecordId(),
-        teamId: s.team.id,
-        stepId,
-        toolCallId: 'tc-1',
-        machineId,
-        phoneId,
-        tool: 'phone_manage',
-        replaySafe: false,
-        params: { action: 'pair' },
-        state: 'done',
-        deadlineAt: nowMs(),
-        createdAt: nowMs(),
-      })
-      .run();
-    await expectConditionalGet(
-      s,
-      `/api/machines/${machineId}/phones`,
-      () => {
-        s.db.update(phone).set({ name: 'Pixel 3' }).run();
-      },
-      {},
-      (body) => {
-        expect(JSON.stringify(body)).toContain('Pixel 3');
-      },
-    );
-    await expectConditionalGet(
-      s,
-      `/api/machines/${machineId}/phones/activity`,
-      () => {
-        s.db.update(computerCall).set({ exitCode: 1 }).run();
-      },
-      {},
-      (body) => {
-        expect(
-          (body as { activity: { exitCode: number | null }[] }).activity.some(
-            (row) => row.exitCode === 1,
-          ),
-        ).toBe(true);
       },
     );
   });

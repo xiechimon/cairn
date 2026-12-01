@@ -3,8 +3,6 @@ import { antigravityAcpErrorMessage } from '../src/backend/acp.js';
 import { FAILED_SPAWN, MISSING_CLAUDE, MISSING_HOST_TOOL } from '../src/backend/errors.js';
 import { protocolCompatFlip } from '../src/backend/pi.js';
 import { parseClaudeVersion } from '../src/claude-code-bin.js';
-import { parseUiAutomator } from '../src/computer/phone-android.js';
-import { mergePhoneReports, parseMdnsServices } from '../src/computer/phone-probe.js';
 import { githubRepoRefOf } from '../src/github-probe.js';
 import { extractCodeFence } from '../src/review-findings.js';
 import { repoLabel } from '../src/workspace.js';
@@ -27,17 +25,6 @@ const hostile: [string, () => unknown][] = [
   ['missing host tool', () => MISSING_HOST_TOOL.test('tool '.repeat(12_000))],
   ['unsupported parameter', () => protocolCompatFlip('unsupported parameter'.repeat(N / 8))],
   ['version digits', () => parseClaudeVersion('1'.repeat(N))],
-  ['screen dump', () => parseUiAutomator('<node '.repeat(N / 2))],
-  ['phone service name', () => parseMdnsServices(`a ${'adb-tls-'.repeat(N / 4)} x`)],
-  [
-    'phone service tail',
-    () =>
-      mergePhoneReports(
-        [],
-        [{ name: `${'._adb'.repeat(N / 4)}\rz`, serviceType: '', address: 'h:1' }],
-        new Map(),
-      ),
-  ],
   ['clone address', () => githubRepoRefOf(`https://github.com/a${'/'.repeat(N)}x`)],
   ['repository label', () => repoLabel(`https://example.test/a${'/'.repeat(N)}x`)],
   ['unclosed code fence', () => extractCodeFence(`\`\`\`${'\n'.repeat(N * 2)}x`)],
@@ -75,17 +62,5 @@ describe('daemon parsers stay linear on hostile text', () => {
     ['tool foo\n not found', false],
   ])('a missing host tool error is still recognised: %j', (output, missing) => {
     expect(MISSING_HOST_TOOL.test(output)).toBe(missing);
-  });
-
-  test('a phone service line still reads as name, type and address', () => {
-    expect(
-      parseMdnsServices('adb-AB12CD34-xY12._adb-tls-connect _adb-tls-connect._tcp 10.0.0.2:5555'),
-    ).toEqual([
-      {
-        name: 'adb-AB12CD34-xY12._adb-tls-connect',
-        serviceType: '_adb-tls-connect._tcp',
-        address: '10.0.0.2:5555',
-      },
-    ]);
   });
 });

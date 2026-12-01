@@ -312,7 +312,6 @@ export function pollOrStartApprovedHostShellEscalation(
       toolCallId: HOST_SHELL_ESCALATION_TOOL_CALL_ID,
       machineId: binding.machineId,
       computerId: null,
-      phoneId: null,
       tool: 'user_computer_shell',
       replaySafe: false,
       params: { ...storedComputerParams(callParams), escalatedProposalId: proposal.id },

@@ -314,7 +314,6 @@ function trimCapabilitiesForCoordinator(
     ...(capabilities.ownComputerShell === true ? { ownComputerShell: true as const } : {}),
     ...(capabilities.screenHandoff === true ? { screenHandoff: true as const } : {}),
     ...(capabilities.mcpConnectors === true ? { mcpConnectors: true as const } : {}),
-    ...(capabilities.phoneHost === true ? { phoneHost: true as const } : {}),
     mcpServers: capabilities.mcpServers,
     ...(capabilities.agentReach !== undefined ? { agentReach: capabilities.agentReach } : {}),
     ...(capabilities.scrapling !== undefined ? { scrapling: capabilities.scrapling } : {}),

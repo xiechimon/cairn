@@ -114,13 +114,11 @@ export function MachineRowView({
   machines,
   isDefault,
   highlighted = false,
-  onPairPhone,
 }: {
   machine: MachineRow;
   machines: MachineRow[];
   isDefault: boolean;
   highlighted?: boolean;
-  onPairPhone?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
@@ -297,15 +295,6 @@ export function MachineRowView({
             >
               {isDefault ? t('已是默认执行机') : t('设为默认执行机')}
             </KeyedMenuItem>
-            {onPairPhone !== undefined && (
-              <KeyedMenuItem
-                shortcut="P"
-                data-testid="machine-menu-pair-phone"
-                onClick={onPairPhone}
-              >
-                {t('配对安卓手机…')}
-              </KeyedMenuItem>
-            )}
             <KeyedMenuItem
               shortcut="D"
               confirms

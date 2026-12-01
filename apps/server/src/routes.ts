@@ -14,7 +14,6 @@ import { registerImRoutes } from './routes-im.js';
 import { registerMailRoutes } from './routes-mail.js';
 import { registerMemoryRoutes } from './routes-memories.js';
 import { registerMessageFileRoutes } from './routes-message-files.js';
-import { registerPhoneRoutes } from './routes-phones.js';
 import { registerProjectRoutes } from './routes-projects.js';
 import { registerPushRoutes } from './routes-push.js';
 import { registerResourceRoutes } from './routes-resources.js';
@@ -27,7 +26,6 @@ export function registerRoutes(app: Hono, ctx: AppContext): void {
   registerCoreRoutes(app, ctx);
   registerDeployRoutes(app, ctx);
   registerComputerRoutes(app, ctx);
-  registerPhoneRoutes(app, ctx);
   registerComputerScreenRoutes(app, ctx);
   registerProjectRoutes(app, ctx);
   registerTodoRoutes(app, ctx);

@@ -157,7 +157,7 @@ const GROUPS: Group[] = [
         id: 'machines',
         label: '执行机',
         Icon: Server,
-        keywords: ['runner', 'machine', 'computer', 'phone', '本机常驻', '权限'],
+        keywords: ['runner', 'machine', 'computer', '本机常驻', '权限'],
         element: () => <MachinesPage />,
       },
       {

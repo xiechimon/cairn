@@ -10,15 +10,10 @@ import {
 import { isCoordinatorComputerTool } from '../src/services/machine-relay.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
-const computerNames = (
-  desktopTools: boolean,
-  ownComputer = desktopTools,
-  phoneComputer: readonly string[] = [],
-) =>
+const computerNames = (desktopTools: boolean, ownComputer = desktopTools) =>
   coordinatorToolDefs({
     desktopTools,
     ownComputer,
-    phoneComputer,
     workspaceTools: desktopTools,
     agentBrowser: desktopTools,
     takeover: desktopTools,
@@ -41,7 +36,7 @@ describe('Coordinator computer tool offers', () => {
     const offered = COMPUTER_TOOLS.filter(
       (name) => 'offered' in COORDINATOR_COMPUTER_TOOL_OFFERS[name],
     ).sort();
-    expect(computerNames(true, true, ['Pixel 8a'])).toEqual(offered);
+    expect(computerNames(true, true)).toEqual(offered);
   });
 
   test("the user's Mac tools are offered only when the user's Mac is, and keep the Mac prefix", () => {
@@ -173,7 +168,7 @@ describe('Coordinator computer tool offers', () => {
       s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, offlineId)).run();
       s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, onlineId)).run();
       const audience = { teamId: s.team.id, userId: s.user.id };
-      expect(browserOfferFor(s.db, audience, [])).toEqual({ agentBrowser: true, takeover: false });
+      expect(browserOfferFor(s.db, audience)).toEqual({ agentBrowser: true, takeover: false });
       expect(agentBrowserCandidates(s.db, audience).map((row) => row.id)).toEqual([
         onlineId,
         offlineId,

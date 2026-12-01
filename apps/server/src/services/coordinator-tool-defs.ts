@@ -9,7 +9,6 @@ import {
   computerRemoteTools,
   isComputerBrowserTool,
   ownComputerTools,
-  PHONE_TOOLS,
   READ_RESULT_TOOL_DEF,
   REQUEST_SECRET_TOOL_DEF,
   type RemoteToolDef,
@@ -38,7 +37,6 @@ export type CoordinatorComputerToolOffer =
   | { offered: 'when_somebody_can_take_over' }
   | { offered: 'when_machine_reports_computer' }
   | { offered: 'when_owner_thread_and_team_has_mac' }
-  | { offered: 'when_owner_thread_and_consented_phone' }
   | { offered: 'when_in_server_and_team_computer_runs_workspace' }
   | { withheld: string };
 
@@ -68,28 +66,11 @@ export const COORDINATOR_COMPUTER_TOOL_OFFERS: Record<ComputerTool, CoordinatorC
     user_computer_shell: { offered: 'when_owner_thread_and_team_has_mac' },
     user_computer_observe: { offered: 'when_owner_thread_and_team_has_mac' },
     user_computer_act: { offered: 'when_owner_thread_and_team_has_mac' },
-    phone_observe: { offered: 'when_owner_thread_and_consented_phone' },
-    phone_act: { offered: 'when_owner_thread_and_consented_phone' },
-    phone_manage: {
-      withheld: 'only the owner pairs or forgets a phone from the Computers panel',
-    },
     bash: { offered: 'when_in_server_and_team_computer_runs_workspace' },
     read: { offered: 'when_in_server_and_team_computer_runs_workspace' },
     edit: { offered: 'when_in_server_and_team_computer_runs_workspace' },
     write: { offered: 'when_in_server_and_team_computer_runs_workspace' },
   };
-
-export function phoneToolDefs(names: readonly string[]): RemoteToolDef[] {
-  const label =
-    names.length === 0 ? '' : names.length === 1 ? ` ${names[0]}` : ` (${names.join(', ')})`;
-  return PHONE_TOOLS.map((def) => ({
-    ...def,
-    description: def.description.replace(
-      "The owner's real phone",
-      `The owner's real phone${label}`,
-    ),
-  }));
-}
 
 function actionToolDefs(): RemoteToolDef[] {
   return SLICE1_ACTIONS.flatMap((entry) => {
@@ -152,9 +133,6 @@ export function coordinatorToolDefs(
           ...ownComputerTools({ workspaceCwd: options.ownComputerWorkspace === true }),
           COORDINATOR_ATTACH_FILE_TOOL,
         ]
-      : []),
-    ...(options.phoneComputer !== undefined && options.phoneComputer.length > 0
-      ? phoneToolDefs(options.phoneComputer)
       : []),
     ...(options.workspaceTools === true ? COORDINATOR_WORKSPACE_TOOLS : []),
     ...actionToolDefs(),

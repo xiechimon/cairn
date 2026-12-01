@@ -12,6 +12,7 @@ const TABLES_DROPPED_BY_LATER_MIGRATIONS = new Set([
   'pairing_request',
   'computer_browser_lease',
   'apns_device',
+  'phone',
 ]);
 
 type Row = Record<string, unknown>;

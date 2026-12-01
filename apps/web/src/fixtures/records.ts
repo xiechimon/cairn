@@ -332,17 +332,10 @@ export interface MachineRow {
       automation: PermissionState;
       screenRecording: PermissionState;
     };
-    phoneHost?: true;
-    phones?: import('@cairn/shared').MachinePhoneReport[];
     workspaceDisk?: import('@cairn/shared').MachineWorkspaceDisk;
   } | null;
   claudeLogin?: ClaudeLogin;
   providers?: MachineProvider[];
-  phonesFixture?: PhonesFixture;
-}
-
-export interface PhonesFixture {
-  phones?: import('@cairn/shared').PhoneRow[];
 }
 
 export interface ResourcesContent {
@@ -645,7 +638,6 @@ export type ChiefStreamItem =
       kind: 'takeover';
       id: string;
       reason: string;
-      phone?: string;
       startedAt: number | null;
       endedAt: number | null;
       outcome: 'waiting' | 'handed-back' | 'not-done';

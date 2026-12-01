@@ -27,7 +27,6 @@ import {
   machineHeartbeatBodySchema,
   machineModelTurnBodySchema,
   machineOfflineBodySchema,
-  machinePhoneConsentBodySchema,
   machinePresenceBodySchema,
   machineSteerAckBodySchema,
   machineThinkingDeltaBodySchema,
@@ -79,7 +78,6 @@ import {
   computerCallDownloadAttachment,
   computerCallUploadAttachment,
   forwardComputerCall,
-  machinePhoneConsented,
   receiveComputerFrames,
 } from './services/machine-computer.js';
 import {
@@ -134,7 +132,6 @@ import {
   stepToken,
   toMachineRecord,
 } from './services/machines.js';
-import { phoneRowsForPresence } from './services/phone-computer.js';
 import { resumeRuntimeHeldBuilds } from './services/runtime-holds.js';
 import { readServerVersionInfo } from './services/server-version.js';
 import { modelTurnQueue } from './services/subscription-model-turn.js';
@@ -506,13 +503,11 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
           markPresence(deps, row.id, body, admission === 'online');
           if (body.claudeCode !== undefined) await resumeRuntimeHeldBuilds(deps, row.teamId);
         }
-        const phones = phoneRowsForPresence(ctx.db, row.id);
         const githubRepos = activeTeamGithubRepos(ctx.db, row.teamId);
         const update = presenceUpdateFor(ctx, row, body.capabilities);
         return c.json({
           ok: true as const,
           ...(hasActiveDevinSubscription(deps, row.teamId) ? { installDevin: true } : {}),
-          ...(phones.length > 0 ? { phones } : {}),
           ...(githubRepos.length > 0 ? { githubRepos } : {}),
           ...(update !== undefined ? { update } : {}),
         });
@@ -1029,27 +1024,6 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
             user: ctx.user,
           }),
         );
-      },
-    );
-  });
-
-  app.post('/api/machine/phone-consent', async (c) => {
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      async (row, decoded) => {
-        const body = parseWith(machinePhoneConsentBodySchema, decoded, 'body');
-        return c.json({
-          ok: true as const,
-          consented: machinePhoneConsented(
-            ctx.db,
-            row.teamId,
-            row.id,
-            body.phoneId,
-            body.deviceId,
-            body.callId,
-          ),
-        });
       },
     );
   });

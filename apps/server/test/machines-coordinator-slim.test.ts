@@ -69,7 +69,6 @@ describe('machines tool output slimming for Coordinator', () => {
             ownComputerShell: true,
             screenHandoff: true,
             mcpConnectors: true,
-            phoneHost: true,
             computerKind: 'host',
             secretGateway: true,
             claimGeneration: true,
@@ -95,7 +94,6 @@ describe('machines tool output slimming for Coordinator', () => {
               screenRecording: 'granted',
             },
             vmDownload: { status: 'ready', bytes: 1024 },
-            phones: [{ deviceId: 'dev-1', platform: 'ios', name: 'iPhone', link: 'ready' }],
             codexLogin: { state: 'ok', expiresAt: 1_900_000_000_000 },
             agentReach: {
               version: '1.6.1',
@@ -175,7 +173,6 @@ describe('machines tool output slimming for Coordinator', () => {
       ownComputerShell: true,
       screenHandoff: true,
       mcpConnectors: true,
-      phoneHost: true,
       mcpServers: ['figma'],
       agentReach: {
         version: '1.6.1',
@@ -193,7 +190,6 @@ describe('machines tool output slimming for Coordinator', () => {
       'hostPermissions',
       'computerKind',
       'skills',
-      'phones',
       'codexLogin',
       'claude',
       'codex',

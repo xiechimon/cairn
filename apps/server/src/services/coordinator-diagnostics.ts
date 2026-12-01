@@ -22,7 +22,6 @@ import {
   ownComputerTarget,
   ownComputerWorkspaceOffered,
 } from './own-computer.js';
-import { offeredPhoneNames } from './phone-computer.js';
 import { readServerVersionInfo } from './server-version.js';
 
 const DIAGNOSTIC_CORE_TOOLS = [
@@ -43,7 +42,6 @@ export interface CoordinatorToolGroups {
   desktop: boolean;
   ownComputer: boolean;
   agentBrowser: boolean;
-  phones: string[];
   connectorToolCount: number;
 }
 
@@ -109,11 +107,9 @@ export function resolveCoordinatorRemoteTools(
   },
 ): CoordinatorRemoteToolsResult {
   const threadRow = options.threadRow ?? null;
-  const phones = threadRow === null ? [] : offeredPhoneNames(deps, threadRow.id);
   const browserOffer = browserOfferFor(
     deps.db,
     threadRow ?? { teamId: options.teamId, userId: '' },
-    phones,
   );
   const desktop = teamOffersDesktop(deps.db, options.teamId);
   const ownComputer = threadRow !== null && ownComputerOffered(deps.db, threadRow.id);
@@ -125,7 +121,6 @@ export function resolveCoordinatorRemoteTools(
       ownComputer,
       ownComputerWorkspace: threadRow !== null && ownComputerWorkspaceOffered(deps, threadRow.id),
       ...browserOffer,
-      phoneComputer: phones,
       ...(options.includeSubagent === undefined
         ? {}
         : { includeSubagent: options.includeSubagent }),
@@ -152,7 +147,6 @@ export function resolveCoordinatorRemoteTools(
       desktop,
       ownComputer,
       agentBrowser: browserOffer.agentBrowser,
-      phones: [...phones],
       connectorToolCount: connectorTools.length,
     },
     ownComputerReady,

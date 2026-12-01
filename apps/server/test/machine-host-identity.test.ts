@@ -16,7 +16,6 @@ import {
   computer as computerTable,
   machine as machineTable,
   pairedDevice as pairedDeviceTable,
-  phone as phoneTable,
   project as projectTable,
   routingRule as routingRuleTable,
   step as stepTable,
@@ -753,19 +752,6 @@ describe('one computer keeps one identity across runner homes and X.local / X na
         .where(eq(todoTable.id, todoId))
         .run();
       s.db
-        .insert(phoneTable)
-        .values({
-          id: 'ph-1',
-          teamId: s.team.id,
-          machineId: dup.machineId,
-          platform: 'android',
-          deviceId: 'dev-1',
-          name: 'Pixel 8a',
-          createdAt: 1,
-          updatedAt: 1,
-        })
-        .run();
-      s.db
         .insert(computerTable)
         .values({
           id: 'comp-1',
@@ -800,7 +786,6 @@ describe('one computer keeps one identity across runner homes and X.local / X na
         s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.routeOverride
           ?.machineId,
       ).toBe(upgraded.machineId);
-      expect(s.db.select().from(phoneTable).get()?.machineId).toBe(upgraded.machineId);
       expect(s.db.select().from(computerTable).get()?.machineId).toBe(upgraded.machineId);
 
       const claimed = await claim(s.app, upgraded.token);

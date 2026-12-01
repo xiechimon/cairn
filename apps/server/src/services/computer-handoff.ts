@@ -1,8 +1,7 @@
 import { COMPUTER_HANDOFF_TIMEOUT_MS, type ComputerTool } from '@cairn/shared';
 import { and, eq, inArray, isNotNull, lte } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { computer, computerCall, phone } from '../db/schema.js';
-import { settleComputerCall } from './computer-call-store.js';
+import { computer, computerCall } from '../db/schema.js';
 
 export const COMPUTER_HANDOFF_POLL_MS = 500;
 
@@ -80,7 +79,6 @@ export function sweepComputerHandoffs(db: Db, now: number): void {
     .select({
       id: computerCall.id,
       computerId: computerCall.computerId,
-      phoneId: computerCall.phoneId,
       stepId: computerCall.stepId,
     })
     .from(computerCall)
@@ -103,46 +101,10 @@ export function sweepComputerHandoffs(db: Db, now: number): void {
       .where(eq(computerCall.id, call.id))
       .run();
     if (call.computerId !== null) clearHandoff(db, call.computerId);
-    if (call.phoneId !== null) {
-      db.update(phone).set(HANDOFF_CLEARED).where(eq(phone.id, call.phoneId)).run();
-    }
     db.update(computer)
       .set({ executionStepId: null, executionLeaseExpiresAt: null })
       .where(eq(computer.executionStepId, call.stepId))
       .run();
-    db.update(phone)
-      .set({ executionStepId: null, executionLeaseExpiresAt: null })
-      .where(eq(phone.executionStepId, call.stepId))
-      .run();
-  }
-  const expiredPhoneManage = db
-    .select({ id: computerCall.id, phoneId: computerCall.phoneId })
-    .from(computerCall)
-    .where(
-      and(
-        eq(computerCall.tool, 'phone_manage'),
-        inArray(computerCall.state, ['dispatched', 'running']),
-        lte(computerCall.deadlineAt, now),
-      ),
-    )
-    .all();
-  for (const call of expiredPhoneManage) {
-    db.update(computerCall)
-      .set({
-        state: 'error',
-        errorMessage: 'the server restarted before it finished',
-        errorDelivery: 'unknown',
-        finishedAt: now,
-      })
-      .where(eq(computerCall.id, call.id))
-      .run();
-    if (call.phoneId !== null) {
-      db.update(phone)
-        .set({ lastError: 'the server restarted before it finished', updatedAt: now })
-        .where(eq(phone.id, call.phoneId))
-        .run();
-    }
-    settleComputerCall(db, call.id);
   }
   db.update(computer)
     .set(HANDOFF_CLEARED)
@@ -150,15 +112,6 @@ export function sweepComputerHandoffs(db: Db, now: number): void {
       and(
         isNotNull(computer.handoffReason),
         lte(computer.handoffRequestedAt, now - COMPUTER_HANDOFF_TIMEOUT_MS),
-      ),
-    )
-    .run();
-  db.update(phone)
-    .set(HANDOFF_CLEARED)
-    .where(
-      and(
-        isNotNull(phone.handoffReason),
-        lte(phone.handoffRequestedAt, now - COMPUTER_HANDOFF_TIMEOUT_MS),
       ),
     )
     .run();

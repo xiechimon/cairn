@@ -15,11 +15,11 @@
 
 | Item | Count |
 |---|---|
-| Features | 52 |
+| Features | 51 |
 | status shipped | 43 |
-| status partial | 8 |
+| status partial | 7 |
 | status planned | 1 |
-| research, frontend design and backend design all present or not applicable | 29 |
+| research, frontend design and backend design all present or not applicable | 28 |
 | Research gaps | 11 |
 | Frontend design gaps | 11 |
 | Backend design gaps | 14 |
@@ -55,7 +55,6 @@
 | [Machines](#machines) | 2 | shipped | yes | yes | yes |  |
 | [File names in replies](#message-workspace-files) | 2 | shipped | yes | yes | yes |  |
 | [Mobile web and PWA](#mobile-web) | 2 | shipped | gap | yes | n/a | B6 |
-| [Phone computers](#phones) | 2 | partial | yes | yes | yes |  |
 | [Model providers and subscriptions](#providers) | 2 | shipped | yes | yes | yes |  |
 | [Remote access over the tailnet](#remote-access) | 2 | partial | yes (not on main) | gap | yes | B5 |
 | [Run trajectory](#run-log) | 2 | shipped | yes | yes | yes |  |
@@ -388,14 +387,6 @@ Small surfaces that work today without research or design: the Coordinator MCP f
 - Research: **gap**: no note on how Amp, t3code and Claude handle mobile web and PWA install
 - Frontend design: [docs/design/duet-shaped-clients.md](design/duet-shaped-clients.md), [docs/design/references/coordinator-chat](design/references/coordinator-chat), [docs/design/claude-ai-spec.md](design/claude-ai-spec.md)
 - Backend design: n/a: served by the same server; push is its own feature
-
-### phones
-
-**Phone computers** (partial). The owner pairs a real phone over adb in Settings, Machines; the Coordinator then sees and drives it with phone_observe and phone_act, with consent, takeover and lock handback.
-
-- Research: [docs/research/phone-agents-2026-11-20.md](research/phone-agents-2026-11-20.md)
-- Frontend design: [docs/design/phone-computer.md](design/phone-computer.md)
-- Backend design: [docs/design/phone-computer.md](design/phone-computer.md)
 
 ### providers
 

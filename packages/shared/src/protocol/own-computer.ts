@@ -254,8 +254,7 @@ const HARDLINE: readonly { pattern: CommandCheck; reason: string }[] = [
   },
   {
     pattern: drivesAdb(),
-    reason:
-      'it controls a paired phone outside the phone tools; phone control goes through phone_observe and phone_act',
+    reason: 'it controls a phone from user_computer_shell',
   },
   {
     pattern: matchesInOrderWithinSegment(SHELL_SEGMENT_BREAK, [
@@ -263,59 +262,50 @@ const HARDLINE: readonly { pattern: CommandCheck; reason: string }[] = [
       /\bdevicectl\b/i,
       /\b(?:install|uninstall|launch|terminate|pair|unpair|erase|reset|manage|copy)\b/i,
     ]),
-    reason:
-      'it controls a paired phone outside the phone tools; phone control goes through phone_observe and phone_act',
+    reason: 'it controls a phone from user_computer_shell',
   },
   {
     pattern: matchesInOrderWithinSegment(SHELL_SEGMENT_BREAK, [
       /\bxcodebuild\b/i,
       /\b(?:WebDriverAgent|platform=(?:iOS|watchOS|tvOS|visionOS)(?! Simulator)\b)/i,
     ]),
-    reason:
-      'it drives a phone through WebDriverAgent outside the phone tools; phone control goes through phone_observe and phone_act',
+    reason: 'it drives a phone through WebDriverAgent from user_computer_shell',
   },
   {
     pattern: eitherOf([
       commandNamed(String.raw`simctl\b`),
       inShellSegment([/\bxcrun\b/i, /\bsimctl\b/i]),
     ]),
-    reason:
-      'it controls a phone simulator outside the phone tools; phone control goes through phone_observe and phone_act',
+    reason: 'it controls a phone simulator from user_computer_shell',
   },
   {
     pattern: commandNamed(
       String.raw`(?:afcclient|cfgutil|devicectl|fb-idb|gidevice|idb|idevice\w*|ifuse|instruments|ios-deploy|iproxy|irecovery|mobiledevice|pymobiledevice3|tidevice|xctrace)\b`,
     ),
-    reason:
-      'it talks to a phone outside the phone tools; phone control goes through phone_observe and phone_act',
+    reason: 'it talks to a phone from user_computer_shell',
   },
   {
     pattern: osascriptReachesOutside(PHONE_COMMANDS),
-    reason:
-      'it controls a paired phone outside the phone tools; phone control goes through phone_observe and phone_act',
+    reason: 'it controls a phone from user_computer_shell',
   },
   {
     pattern: matchesInOrderWithinSegment(/\s/, [
       /\b(?:BASH_ENV|BROWSER|CVSEDITOR|CVS_RSH|DIFFPROG|EDITOR|ENV|GIT_ASKPASS|GIT_CONFIG_\w*|GIT_EDITOR|GIT_EXTERNAL_DIFF|GIT_PAGER|GIT_PROXY_COMMAND|GIT_SEQUENCE_EDITOR|GIT_SSH|GIT_SSH_COMMAND|HGEDITOR|LESSCLOSE|LESSOPEN|MANPAGER|MAILER|P4DIFF|P4EDITOR|P4MERGE|PAGER|PROMPT_COMMAND|PS4|RSYNC_RSH|SSH_ASKPASS|SUDO_ASKPASS|SVN_EDITOR|SVN_SSH|SYSTEMD_PAGER|TERMINAL|VISUAL)\+?=/i,
       phoneWord(),
     ]),
-    reason:
-      'it hides phone control inside an environment variable a program runs as a command; phone control goes through phone_observe and phone_act',
+    reason: 'it hides phone control inside an environment variable a program runs as a command',
   },
   {
     pattern: inShellSegment([/\bGIT_CONFIG_\w*\+?=/i, phoneWord()]),
-    reason:
-      'it hides phone control inside git config injected through the environment; phone control goes through phone_observe and phone_act',
+    reason: 'it hides phone control inside git config injected through the environment',
   },
   {
     pattern: substitutionAfterAssignment(phoneWord()),
-    reason:
-      'it hides phone control inside a command substitution the checker cannot resolve; phone control goes through phone_observe and phone_act',
+    reason: 'it hides phone control inside a command substitution the checker cannot resolve',
   },
   {
     pattern: inShellSegment([/\btrap\s/i, phoneWord()]),
-    reason:
-      'it defers phone control to a shell trap outside the phone tools; phone control goes through phone_observe and phone_act',
+    reason: 'it defers phone control to a shell trap',
   },
   {
     pattern: inShellSegment([
@@ -323,21 +313,18 @@ const HARDLINE: readonly { pattern: CommandCheck; reason: string }[] = [
       /\$\(|\x60/,
       phoneWord(),
     ]),
-    reason:
-      'it hides phone control inside a shell builtin the checker cannot resolve; phone control goes through phone_observe and phone_act',
+    reason: 'it hides phone control inside a shell builtin the checker cannot resolve',
   },
   {
     pattern: inShellSegment([/\bhash\b/i, phoneWord('osascript')]),
-    reason:
-      'it aliases a phone-control binary outside the phone tools; phone control goes through phone_observe and phone_act',
+    reason: 'it aliases a phone-control binary',
   },
   {
     pattern: matchesInOrderWithinSegment(SHELL_SEGMENT_BREAK, [
       /\b(?:pythonw?[\d.]*|uvx?|pipx)\b/i,
       /pymobiledevice3\b/i,
     ]),
-    reason:
-      'it controls a paired phone outside the phone tools; phone control goes through phone_observe and phone_act',
+    reason: 'it controls a phone from user_computer_shell',
   },
   {
     pattern: assignedThenExpanded(
@@ -347,8 +334,7 @@ const HARDLINE: readonly { pattern: CommandCheck; reason: string }[] = [
   },
   {
     pattern: inShellSegment([/\balias\s+\w+=/i, phoneWord()]),
-    reason:
-      'it aliases a phone-control binary outside the phone tools; phone control goes through phone_observe and phone_act',
+    reason: 'it aliases a phone-control binary',
   },
 ];
 

@@ -86,8 +86,6 @@ export const SUBAGENT_FORBIDDEN_TOOLS: ReadonlySet<string> = new Set([
   'computer_observe',
   'desktop_act',
   'desktop_snapshot',
-  'phone_act',
-  'phone_observe',
   'browser_navigate',
   'browser_snapshot',
   'browser_act',
@@ -95,13 +93,7 @@ export const SUBAGENT_FORBIDDEN_TOOLS: ReadonlySet<string> = new Set([
   'call_tool',
 ]);
 
-const UNTRUSTED_HOST_PREFIXES = [
-  'user_computer_',
-  'computer_',
-  'desktop_',
-  'phone_',
-  'browser_',
-] as const;
+const UNTRUSTED_HOST_PREFIXES = ['user_computer_', 'computer_', 'desktop_', 'browser_'] as const;
 
 export const subagentToolInputSchema = z.object({
   task: z.string().trim().min(1),

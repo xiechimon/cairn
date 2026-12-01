@@ -75,8 +75,8 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
   },
   {
     section: 'machines',
-    label: '配对安卓手机',
-    keywords: ['phone', 'android', 'mobile', '手机'],
+    label: '主机连接与常驻',
+    keywords: ['host', 'desktop', 'resident', 'tray'],
   },
   {
     section: 'skills',

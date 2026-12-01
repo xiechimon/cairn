@@ -85,8 +85,6 @@ import { createCoordinatorWorkspaceRunner } from './computer/coordinator-workspa
 import { createComputerDispatcher } from './computer/dispatch.js';
 import { HostComputerProvider } from './computer/host.js';
 import { createHostScreen, type HostScreen } from './computer/host-screen.js';
-import { createPhoneAdbBootstrap } from './computer/phone-bootstrap.js';
-import { createPhones } from './computer/phones.js';
 import { ComputerPresenceReporter, type ComputerPresenceSource } from './computer/presence.js';
 import type { ComputerProvider, ScopedComputerProviders } from './computer/provider.js';
 import { realDisplayUnreachableReason } from './computer/real-display.js';
@@ -675,50 +673,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       });
     }
   };
-  let machineApi: MachineApi | null = null;
-  const phoneAdb =
-    platform === 'darwin'
-      ? createPhoneAdbBootstrap({
-          home: paths.home,
-          env: capEnv,
-          log: (msg) => logger.machine(msg),
-        })
-      : null;
-  const phones = createPhones({
-    home: paths.home,
-    log: (msg) => logger.machine(msg),
-    onStale: () => announcePresence(),
-    adbPath: null,
-    expectAdb: platform === 'darwin',
-    checkConsent: async (phoneId, deviceId, callId) => {
-      if (machineApi?.phoneConsent === undefined) return false;
-      try {
-        return (
-          await machineApi.phoneConsent({
-            phoneId,
-            deviceId,
-            ...(callId !== undefined ? { callId } : {}),
-          })
-        ).consented;
-      } catch {
-        return false;
-      }
-    },
-    ...(phoneAdb !== null
-      ? {
-          prepareAdb: (signal?: AbortSignal) => trackInstall(phoneAdb.ensure(signal)),
-          onAdbReady: () => announcePresence(),
-        }
-      : {}),
-  });
-  if (phoneAdb !== null) {
-    void phoneAdb
-      .detectExisting()
-      .then((detected) => {
-        if (detected !== null) phones.setAdbPath(detected);
-      })
-      .catch(() => {});
-  }
   void trackInstall(antigravityManaged.ensure())
     .then((install) => {
       if (install !== null) announcePresence();
@@ -836,8 +790,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       ...(realScreen && hostComputer ? { computerKind: 'host' as const } : {}),
       ...(hostComputer ? { ownComputerShell: true as const } : {}),
       ...(hostScreen ? { ownComputer: true as const } : {}),
-      ...(phones.usable() ? { phoneHost: true as const } : {}),
-      ...(phones.reports().length > 0 ? { phones: phones.reports() } : {}),
       ...(reach !== undefined ? { agentReach: reach } : {}),
       ...(scraper !== undefined ? { scrapling: scraper } : {}),
       ...(hostPermissions !== undefined ? { hostPermissions } : {}),
@@ -1016,7 +968,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       getToken: () => runnerAccess?.token() ?? inMemoryToken,
       fetchImpl: (input, init) => activeFetch(input, init),
     });
-  machineApi = client;
 
   let machineJson = loadMachineJson(paths);
   const loadedFromDisk = machineJson !== null;
@@ -1170,7 +1121,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         machineJson = { ...machineJson, hostKey };
         saveMachineJson(paths, machineJson);
       }
-      phones.setConsented(response.phones ?? []);
       if (
         response.installDevin === true &&
         !devinInstalling &&
@@ -1715,7 +1665,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     ...(hostScreen ? { screen: hostScreen } : {}),
     userIdle: { probe: createUserIdleProbe() },
     ...(computerProvider ? { computer: computerProvider } : {}),
-    phones,
     cairnOrigins,
     ...(browserSupported ? { agentBrowser: agentBrowserInstall } : {}),
     stepTreeMarkers,

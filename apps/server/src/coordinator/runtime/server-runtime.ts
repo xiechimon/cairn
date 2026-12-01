@@ -77,7 +77,6 @@ export interface ServerRuntimeConfig {
   ownComputerWorkspace?(threadId: string): boolean;
   workspaceTools?(threadId: string): boolean;
   browserOffer?(threadId: string): BrowserOffer | undefined;
-  phoneComputer?(threadId: string): readonly string[];
   providersFor?(threadId: string): readonly ProviderBinding[];
   onImagesRejected?(threadId: string, providerId: string, modelId: string): void;
   recordConversation?(threadId: string, conversationId: string, entryId: number): void;
@@ -231,7 +230,6 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         ownComputerWorkspace: config.ownComputerWorkspace?.(threadId) === true,
         workspaceTools: config.workspaceTools?.(threadId) === true,
         ...config.browserOffer?.(threadId),
-        phoneComputer: config.phoneComputer?.(threadId) ?? [],
         shuttingDown: () => shuttingDown,
         onToolRound: (conversationId, active) => {
           const key = `${threadId}:${conversationId}`;
@@ -262,7 +260,6 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         ownComputer: config.ownComputer?.(threadId) === true,
         ownComputerWorkspace: config.ownComputerWorkspace?.(threadId) === true,
         workspace: config.workspaceTools?.(threadId) === true,
-        phone: config.phoneComputer?.(threadId) ?? [],
       });
     const canonicalDefs = (defs: readonly RemoteToolDef[]) =>
       new Map(defs.map((def) => [def.name, canonicalJson(def)]));

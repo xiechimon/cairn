@@ -1,6 +1,6 @@
 import { COMPUTER_HANDOFF_TIMEOUT_MS } from '@cairn/shared';
 import { useEffect, useState } from 'react';
-import { useApiMutations, useComputers, usePhoneHandoffs } from '../api/hooks.js';
+import { useComputers } from '../api/hooks.js';
 import { clockTime } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { useComputerControl } from '../api/use-computer-control.js';
@@ -56,39 +56,6 @@ function useDevicePushOff(teamId: string | undefined, active: boolean) {
   return { off, turnOn };
 }
 
-function PhoneTakeoverButtons({ item, waiting }: { item: TakeoverItem; waiting: boolean }) {
-  const { t } = useI18n();
-  const { teamId } = useLiveData();
-  const mutations = useApiMutations(teamId);
-  const handoffsQ = usePhoneHandoffs(waiting);
-  const target = handoffsQ.data?.find((row) => row.name === item.phone) ?? null;
-  const handback = () => {
-    if (target === null) return;
-    mutations.handbackPhone.mutate(
-      { machineId: target.machineId, phoneId: target.phoneId },
-      { onError: (error) => toastError(t('交还失败，请重试。'), error) },
-    );
-  };
-  if (!waiting) return null;
-  return (
-    <div className="mt-2 flex flex-wrap items-center gap-3">
-      <Button
-        type="button"
-        size="sm"
-        className="pointer-coarse:h-11 pointer-coarse:px-4"
-        disabled={target === null || mutations.handbackPhone.isPending}
-        data-testid="chief-takeover-handback"
-        onClick={handback}
-      >
-        {t('我已操作完，交还')}
-      </Button>
-      {target === null && (
-        <span className="text-meta text-content-tertiary">{t('正在连接手机状态…')}</span>
-      )}
-    </div>
-  );
-}
-
 export function TakeoverCard({ item }: { item: TakeoverItem }) {
   const { t } = useI18n();
   if (item.outcome !== 'waiting') {
@@ -120,8 +87,7 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const waiting = true;
-  const onPhone = item.phone !== undefined;
-  const computersQ = useComputers(teamId, live && !onPhone, COMPUTERS_REFRESH_MS);
+  const computersQ = useComputers(teamId, live, COMPUTERS_REFRESH_MS);
   const computer = computersQ.data?.[0] ?? null;
   const control = useComputerControl({ teamId, computer });
   const screen = useScreenControl(control);
@@ -132,19 +98,9 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
   const online = computer?.machine.online === true && computer.state !== 'failed';
   const held = control.controlHeld;
 
-  const title = held
-    ? t('你正在操作电脑')
-    : onPhone
-      ? t('需要你操作手机 {name}', { name: item.phone ?? '' })
-      : t('需要你登录');
+  const title = held ? t('你正在操作电脑') : t('需要你登录');
 
-  const meta = held
-    ? t('Coordinator 已暂停，不读取屏幕')
-    : item.reason !== ''
-      ? item.reason
-      : onPhone
-        ? t('在手机上完成后点“交还”，Coordinator 继续。')
-        : item.reason;
+  const meta = held ? t('Coordinator 已暂停，不读取屏幕') : item.reason;
   const timeLeft = left !== null ? t('还剩 {n} 分钟', { n: left }) : null;
 
   return (
@@ -189,8 +145,7 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
             </Button>
           </p>
         )}
-        {waiting && onPhone && <PhoneTakeoverButtons item={item} waiting={waiting} />}
-        {waiting && !onPhone && (
+        {waiting && (
           <div className="mt-2 flex flex-wrap items-center gap-3">
             <Button
               type="button"

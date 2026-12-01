@@ -6,7 +6,6 @@ import {
   type ComputerCall,
   type ComputerTool,
   isCoordinatorWorkspaceTool,
-  isPhoneTool,
   OWN_COMPUTER_TOOL_NAMES,
   ownComputerHardlineRefusal,
   sleep,
@@ -31,7 +30,6 @@ import { DesktopAccessibility } from './desktop-accessibility.js';
 import { DesktopScreen } from './desktop-screen.js';
 import { FramePoster } from './frame-poster.js';
 import type { HostScreen, ScreenCall, ScreenOutcome } from './host-screen.js';
-import type { Phones } from './phones.js';
 import {
   type ComputerProcessEvent,
   type ComputerProvider,
@@ -52,8 +50,6 @@ export const NO_COMPUTER_PROVIDER_MESSAGE = 'This machine has no computer provid
 export const NO_COMPUTER_SCOPE_MESSAGE = 'The call names no computer';
 export const NO_COMPUTER_GRANT_MESSAGE =
   'The server did not stamp a computer grant on this call, so it was not run; update the Cairn server';
-export const NO_PHONE_STAMP_MESSAGE =
-  'The server did not stamp a consented phone on this call, so it was not run';
 export const FILE_TRUNCATED_MARKER = '\n[file truncated]';
 export const BROWSER_TRUNCATED_MARKER = '\n[browser output truncated]';
 export const COMPUTER_FRAME_ERROR_MAX_CHARS = 4096;
@@ -129,7 +125,6 @@ export interface ComputerDispatcherOptions {
   cairnOrigins: readonly string[];
   agentBrowser?: () => AgentBrowserInstall | null;
   userIdle?: UserIdleGate;
-  phones?: Phones;
   stepTreeMarkers?: ReadonlyMap<string, string>;
   coordinatorWorkspace?: CoordinatorWorkspaceRunner;
 }
@@ -492,35 +487,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     });
   }
 
-  async function handlePhoneManage(call: ComputerCall, controller: AbortController): Promise<void> {
-    const phones = options.phones;
-    if (phones === undefined) {
-      await refuse(call, NO_COMPUTER_PROVIDER_MESSAGE);
-      return;
-    }
-    if (call.phone === undefined) {
-      await refuse(call, NO_PHONE_STAMP_MESSAGE);
-      return;
-    }
-    const remainingMs = call.deadlineAt - now();
-    if (remainingMs <= 0) {
-      await refuse(call, 'The call deadline had already passed, so nothing ran');
-      return;
-    }
-    const poster = posterFor(call, controller);
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(remainingMs)]);
-    try {
-      const { text } = await phones.manage(call, signal);
-      await poster.finish({ kind: 'done', text });
-    } catch (error) {
-      await poster.finish({
-        kind: 'error',
-        message: error instanceof Error ? error.message : 'The phone action failed',
-        delivery: 'unknown',
-      });
-    }
-  }
-
   function apiErrorMessage(error: unknown, fallback: string): string {
     if (error instanceof MachineApiError) {
       try {
@@ -672,36 +638,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       await refuse(call, NO_COMPUTER_GRANT_MESSAGE);
       return;
     }
-    if (call.tool === 'phone_manage') {
-      await handlePhoneManage(call, controller);
-      return;
-    }
-    if (call.tool === 'phone_observe' || call.tool === 'phone_act') {
-      const phones = options.phones;
-      if (phones === undefined) {
-        await refuse(call, NO_COMPUTER_PROVIDER_MESSAGE);
-        return;
-      }
-      if (call.phone === undefined) {
-        await refuse(call, NO_PHONE_STAMP_MESSAGE);
-        return;
-      }
-      const screen = phones.screen(call);
-      if (screen === null) {
-        await refuse(call, NO_PHONE_STAMP_MESSAGE);
-        return;
-      }
-      await handleScreen(
-        call,
-        (request) => (call.tool === 'phone_act' ? screen.act(request) : screen.observe(request)),
-        controller,
-      );
-      return;
-    }
-    if (isPhoneTool(call.tool)) {
-      await refuse(call, 'The phone tool is not a known phone tool');
-      return;
-    }
     if (call.tool === 'user_computer_observe' || call.tool === 'user_computer_act') {
       const screen = options.screen;
       if (screen)
@@ -787,7 +723,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
           options.host?.killAll(),
           options.screen?.killAll(),
           options.computer?.killAll(),
-          options.phones?.killAll(),
         ]);
         await Promise.race([
           Promise.allSettled(running.map(({ settled }) => settled)),

@@ -24,9 +24,6 @@ export const COMPUTER_TOOLS = [
   'user_computer_shell',
   'user_computer_observe',
   'user_computer_act',
-  'phone_observe',
-  'phone_act',
-  'phone_manage',
   'bash',
   'read',
   'edit',
@@ -43,7 +40,6 @@ export const COMPUTER_REPLAY_SAFE_TOOLS: ReadonlySet<ComputerTool> = new Set([
   'desktop_snapshot',
   'browser_snapshot',
   'user_computer_observe',
-  'phone_observe',
   'read',
 ]);
 
@@ -83,12 +79,6 @@ export const computerCallSchema = z.object({
   computerGrant: z.enum(['browser', 'desktop']).optional(),
   hostShellEscalation: z.literal('approved').optional(),
   coordinatorWorkspace: coordinatorWorkspaceSchema.optional(),
-  phone: z
-    .strictObject({
-      phoneId: recordId,
-      deviceId: z.string().min(1).max(256),
-    })
-    .optional(),
 });
 export type ComputerCall = z.infer<typeof computerCallSchema>;
 
@@ -150,19 +140,6 @@ export const machineComputerFramesResponseSchema = z.object({
   cancelled: z.boolean(),
 });
 export type MachineComputerFramesResponse = z.infer<typeof machineComputerFramesResponseSchema>;
-
-export const machinePhoneConsentBodySchema = z.object({
-  phoneId: z.string().min(1).max(128),
-  deviceId: z.string().min(1).max(256),
-  callId: z.string().min(1).max(128).optional(),
-});
-export type MachinePhoneConsentBody = z.infer<typeof machinePhoneConsentBodySchema>;
-
-export const machinePhoneConsentResponseSchema = z.object({
-  ok: z.literal(true),
-  consented: z.boolean(),
-});
-export type MachinePhoneConsentResponse = z.infer<typeof machinePhoneConsentResponseSchema>;
 
 export const COMPUTER_CALL_STATES = [
   'dispatched',

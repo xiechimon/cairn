@@ -132,27 +132,6 @@ export const hostPermissionsSchema = z
   .strict();
 export type HostPermissions = z.infer<typeof hostPermissionsSchema>;
 
-export const MACHINE_PHONE_PLATFORMS = ['android', 'ios'] as const;
-export type MachinePhonePlatform = (typeof MACHINE_PHONE_PLATFORMS)[number];
-
-export const MACHINE_PHONE_LINK_STATES = [
-  'seen',
-  'unauthorized',
-  'ready',
-  'locked',
-  'offline',
-  'signing_expired',
-] as const;
-export type MachinePhoneLinkState = (typeof MACHINE_PHONE_LINK_STATES)[number];
-
-export const machinePhoneReportSchema = z.object({
-  deviceId: z.string().min(1).max(256),
-  platform: z.enum(MACHINE_PHONE_PLATFORMS),
-  name: z.string().min(1).max(200),
-  link: z.enum(MACHINE_PHONE_LINK_STATES),
-});
-export type MachinePhoneReport = z.infer<typeof machinePhoneReportSchema>;
-
 export const legacyConfinementReportSchema = z
   .object({
     state: z.enum(['checking', 'ready', 'not-applicable', 'unavailable']),
@@ -293,8 +272,6 @@ export const machineCapabilitiesSchema = z.object({
   agentReach: agentReachReportSchema.optional(),
   scrapling: z.object({ version: z.string().min(1).max(32) }).optional(),
   hostPermissions: hostPermissionsSchema.optional(),
-  phoneHost: z.literal(true).optional(),
-  phones: z.array(machinePhoneReportSchema).optional(),
   confinement: legacyConfinementReportSchema.optional(),
   githubPush: githubPushReportSchema.optional(),
   workspaceDisk: machineWorkspaceDiskSchema.optional(),
@@ -324,7 +301,6 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const agentReach = agentReachReportSchema.safeParse(rec.agentReach);
   const scrapling = machineCapabilitiesSchema.shape.scrapling.safeParse(rec.scrapling);
   const hostPermissions = hostPermissionsSchema.safeParse(rec.hostPermissions);
-  const phones = z.array(machinePhoneReportSchema).max(32).safeParse(rec.phones);
   const computerName = machineCapabilitiesSchema.shape.computerName.safeParse(rec.computerName);
   const reportedHostname = machineCapabilitiesSchema.shape.hostname.safeParse(rec.hostname);
   const runnerProtocolVersion = machineCapabilitiesSchema.shape.runnerProtocolVersion.safeParse(
@@ -377,8 +353,6 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
       ? { runnerReleaseVersion: runnerReleaseVersion.data }
       : {}),
     ...(runnerAutoUpdate.success ? { runnerAutoUpdate: runnerAutoUpdate.data } : {}),
-    ...(rec.phoneHost === true ? { phoneHost: true as const } : {}),
-    ...(phones.success && phones.data !== undefined ? { phones: phones.data } : {}),
     ...(confinement.success ? { confinement: confinement.data } : {}),
     ...(githubPush.success ? { githubPush: githubPush.data } : {}),
     ...(workspaceDisk.success ? { workspaceDisk: workspaceDisk.data } : {}),

@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bphone_observe\\b|\\bphone_act\\b|\\bphone_manage\\b|\\broutes-phones\\.ts\\b|\\bphone-computer\\.ts\\b|\\bphones-panel\\.tsx\\b|\\bprobe-phones-panel\\.mjs\\b|/api/machines/[^/\\s]+/phones|/api/phones/handoffs|/api/machine/phone-consent|配对安卓手机|添加安卓手机",
+  "canary": "phone_observe and phone_act over adb via routes-phones.ts",
+  "reason": "the Android phone adb control path (routes-phones, phone-computer, phone_observe/phone_act/phone_manage, phones-panel) was removed on 2026-12-01; mobile access remains mobile-web (responsive web app, PWA, Web Push and IM connectors)",
+  "baseline": {}
+}

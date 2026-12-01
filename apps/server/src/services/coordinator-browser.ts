@@ -46,7 +46,6 @@ export function lastBrowserProducer(
       machineId: computerCall.machineId,
       errorDelivery: computerCall.errorDelivery,
       computerId: computerCall.computerId,
-      phoneId: computerCall.phoneId,
       params: computerCall.params,
       kind: step.kind,
       buildId: step.buildId,
@@ -100,15 +99,11 @@ export function agentBrowserCandidates(
   return able.sort((a, b) => rank(a) - rank(b));
 }
 
-export function browserOfferFor(
-  db: Db,
-  audience: BrowserAudience,
-  phones: readonly string[],
-): BrowserOffer {
+export function browserOfferFor(db: Db, audience: BrowserAudience): BrowserOffer {
   const fleet = teamMachines(db, audience.teamId);
   const agentBrowser = agentBrowserCandidates(db, audience).length > 0;
   return {
     agentBrowser,
-    takeover: phones.length > 0 || fleet.some((row) => row.capabilities?.screenHandoff === true),
+    takeover: fleet.some((row) => row.capabilities?.screenHandoff === true),
   };
 }

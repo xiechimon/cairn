@@ -1,5 +1,5 @@
 import { Monitor, Plus } from 'lucide-react';
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useMachines, useTeams } from '../api/hooks.js';
 import { mapMachines } from '../api/mappers.js';
@@ -17,7 +17,6 @@ import { DesktopHostPanel } from './desktop-host-panel.js';
 import { MACHINES_HREF } from './hrefs.js';
 import { orderMachines } from './machine-order.js';
 import { MachineRowView } from './machine-row.js';
-import { MachinePhoneRows, PhonePairDialog } from './phones-panel.js';
 
 export function MachinesPage() {
   const { t } = useI18n();
@@ -35,13 +34,6 @@ export function MachinesPage() {
     : (rawMachines.find((machine) => machine.isDefault === true)?.id ?? null);
   const machines = orderMachines(rawMachines, defaultMachineId);
   const [addOpen, setAddOpen] = useState(false);
-  const [pairTarget, setPairTarget] = useState<{
-    machineId: string;
-    machineName: string;
-    phoneId: string | null;
-    endpoint: string;
-    name: string;
-  } | null>(null);
   const targetMachineId = searchParams.get('machine');
   useEffect(() => {
     if (targetMachineId === null || targetMachineId === '') return;
@@ -50,10 +42,6 @@ export function MachinesPage() {
     );
     node?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [targetMachineId, machines.length]);
-  const isHostablePhoneHost = (machine: (typeof machines)[number]) =>
-    machine.id != null && machine.online !== false && machine.capabilities?.osPlatform === 'darwin';
-  const hostablePhones = machines.filter(isHostablePhoneHost);
-  const phoneHost = hostablePhones.length === 1 ? (hostablePhones[0] ?? null) : null;
 
   const noMachines = (
     <EmptyState
@@ -103,43 +91,15 @@ export function MachinesPage() {
             }
           >
             <div data-testid="machine-list" className="flex min-w-0 flex-col">
-              {machines.map((machine) => {
-                const machineId = machine.id ?? '';
-                const machineName = machine.name ?? machineId;
-                const hostable = isHostablePhoneHost(machine);
-                return (
-                  <Fragment key={machine.id ?? machine.name}>
-                    <MachineRowView
-                      machine={machine}
-                      machines={machines}
-                      isDefault={machine.id != null && machine.id === defaultMachineId}
-                      highlighted={machine.id != null && machine.id === targetMachineId}
-                      onPairPhone={
-                        hostable
-                          ? () =>
-                              setPairTarget({
-                                machineId,
-                                machineName,
-                                phoneId: null,
-                                endpoint: '',
-                                name: '',
-                              })
-                          : undefined
-                      }
-                    />
-                    <MachinePhoneRows
-                      machine={machine}
-                      onOpenPair={(target) =>
-                        setPairTarget({
-                          machineId,
-                          machineName,
-                          ...target,
-                        })
-                      }
-                    />
-                  </Fragment>
-                );
-              })}
+              {machines.map((machine) => (
+                <MachineRowView
+                  key={machine.id ?? machine.name}
+                  machine={machine}
+                  machines={machines}
+                  isDefault={machine.id != null && machine.id === defaultMachineId}
+                  highlighted={machine.id != null && machine.id === targetMachineId}
+                />
+              ))}
             </div>
           </SettingsPanel>
         </QueryBoundary>
@@ -150,24 +110,7 @@ export function MachinesPage() {
         onClose={() => setAddOpen(false)}
         teamName={teamName}
         teamId={teamId}
-        phoneHost={
-          phoneHost === null
-            ? null
-            : { id: phoneHost.id ?? '', name: phoneHost.name ?? phoneHost.id ?? '' }
-        }
       />
-      {pairTarget !== null && (
-        <PhonePairDialog
-          open
-          key={`${pairTarget.machineId}:${pairTarget.phoneId ?? ''}:${pairTarget.endpoint}`}
-          machineId={pairTarget.machineId}
-          machineName={pairTarget.machineName}
-          phoneId={pairTarget.phoneId}
-          prefillEndpoint={pairTarget.endpoint}
-          prefillName={pairTarget.name}
-          onClose={() => setPairTarget(null)}
-        />
-      )}
     </PageShell>
   );
 }

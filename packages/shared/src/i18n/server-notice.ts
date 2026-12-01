@@ -130,11 +130,6 @@ export const SERVER_TEXT = {
     zh: 'Coordinator 需要你接管它的电脑。',
     en: 'The Coordinator needs you to take over its computer.',
   },
-  push_computer_takeover_title: { zh: '需要你接管手机', en: 'Take over the phone' },
-  push_computer_takeover_body: {
-    zh: 'Coordinator 需要你在 {target} 上操作。',
-    en: 'The Coordinator needs you to act on {target}.',
-  },
   mail_push_title: { zh: '有邮件', en: 'New mail' },
   mail_push_body: {
     zh: '规则「{rule}」命中。打开协调者线程。',
