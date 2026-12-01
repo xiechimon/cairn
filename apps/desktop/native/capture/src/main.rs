@@ -7,7 +7,9 @@ use std::io::{self, BufWriter, Write};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use turbojpeg::{Compressor, Image, PixelFormat, Subsamp};
-use xcap::{Monitor, OutputSize, VideoRecorderOptions};
+use xcap::Monitor;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use xcap::{OutputSize, VideoRecorderOptions};
 
 const TILE: usize = 64;
 const MENU_BAND: usize = 48;
@@ -104,6 +106,26 @@ fn apply(enigo: &mut Option<Enigo>, origin: (i32, i32), held: &mut u8, command: 
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn open_recorder(
+    monitor: &Monitor,
+) -> xcap::XCapResult<(xcap::VideoRecorder, mpsc::Receiver<xcap::Frame>)> {
+    monitor.video_recorder_with_options(VideoRecorderOptions {
+        fps: 30,
+        region: None,
+        captures_cursor: true,
+        excludes_own_windows: true,
+        output_size: OutputSize::Logical,
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn open_recorder(
+    monitor: &Monitor,
+) -> xcap::XCapResult<(xcap::VideoRecorder, mpsc::Receiver<xcap::Frame>)> {
+    monitor.video_recorder()
+}
+
 fn main() {
     let stdout = io::stdout();
     let mut out = BufWriter::new(stdout.lock());
@@ -153,14 +175,6 @@ fn main() {
     let mut min_interval = Duration::from_millis(1000 / 15);
     let mut held: u8 = 0;
 
-    let options = VideoRecorderOptions {
-        fps: 30,
-        region: None,
-        captures_cursor: true,
-        excludes_own_windows: true,
-        output_size: OutputSize::Logical,
-    };
-
     let mut prev: Vec<u8> = Vec::new();
     let (mut width, mut height) = (0usize, 0usize);
     let mut announced = false;
@@ -170,7 +184,7 @@ fn main() {
     let started = Instant::now();
 
     'recorders: loop {
-        let Ok((recorder, frames)) = monitor.video_recorder_with_options(options.clone()) else {
+        let Ok((recorder, frames)) = open_recorder(monitor) else {
             let _ = write_state(&mut out, "no-permission", "screen recording is not allowed");
             std::process::exit(EXIT_NO_PERMISSION);
         };
