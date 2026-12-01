@@ -1,7 +1,12 @@
 import { spawn } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { type BoundGitCredentials, missingSetupCommand } from '@cairn/shared';
+import {
+  type BoundGitCredentials,
+  isMissingCommandHookNote,
+  missingSetupCommand,
+  type StepFailureCode,
+} from '@cairn/shared';
 import { childEnv } from './child-env.js';
 import { gitCredentialEnv } from './git.js';
 
@@ -18,10 +23,18 @@ export interface WorkspaceHookNote {
 
 export class WorkspaceHookError extends Error {
   readonly note: WorkspaceHookNote;
+  readonly failureCode: StepFailureCode | undefined;
+  readonly missingCommand: string | undefined;
+
   constructor(note: WorkspaceHookNote, message: string) {
     super(message);
     this.name = 'WorkspaceHookError';
     this.note = note;
+    if (note.status === 'failed') {
+      const missing = missingSetupCommand(note.output);
+      if (missing !== null) this.missingCommand = missing;
+      this.failureCode = isMissingCommandHookNote(note) ? 'missing_tool' : 'setup_hook';
+    }
   }
 }
 

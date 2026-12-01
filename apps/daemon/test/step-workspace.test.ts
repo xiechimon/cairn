@@ -13,6 +13,7 @@ import {
   type StepRepo,
   setUpStepWorkspace,
 } from '../src/step-workspace.js';
+import { WorkspaceHookError } from '../src/workspace-hooks.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const claimed = {
@@ -170,5 +171,31 @@ describe('setUpStepWorkspace', () => {
   it('passes a verify clone failure through', async () => {
     const result = await setup({ attachmentVerify: true, evidenceDirectory: 'bad' });
     expect(result).toEqual({ error: 'Verify evidence directory unavailable or invalid' });
+  });
+
+  it('propagates failureCode and failureDetail when setup hook fails during prepare', async () => {
+    const hookErr = new WorkspaceHookError(
+      {
+        name: 'setup',
+        status: 'failed',
+        exitCode: 127,
+        output: '.agents/setup: line 6: pnpm: command not found',
+        totalChars: 48,
+        ms: 15,
+      },
+      'workspace hook .agents/setup exited 127 (missing command: pnpm)',
+    );
+    const wrapped = new Error(hookErr.message, { cause: hookErr });
+    const result = await setup({
+      repo,
+      workspace: ops(async () => {
+        throw wrapped;
+      }),
+    });
+    expect(result).toEqual({
+      error: hookErr.message,
+      failureCode: 'missing_tool',
+      failureDetail: { exitCode: 127, tool: 'pnpm' },
+    });
   });
 });

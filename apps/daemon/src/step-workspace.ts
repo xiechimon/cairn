@@ -4,6 +4,8 @@ import type {
   BoundGitCredentials,
   ClaimedStep,
   PreparedWorkspace,
+  StepFailureCode,
+  StepFailureDetail,
   WorktreeOps,
   WorktreePrepareInput,
 } from '@cairn/shared';
@@ -17,6 +19,7 @@ import {
 import type { TranscriptBuffer } from './journal.js';
 import { daemonText } from './machine-locale.js';
 import { localRepoUnreachableMessage, repoLabel } from './workspace.js';
+import { WorkspaceHookError } from './workspace-hooks.js';
 
 export type StepRepo = NonNullable<NonNullable<ClaimedStep['project']>['repo']>;
 
@@ -38,7 +41,34 @@ export interface StepWorkspaceInput {
   env?: NodeJS.ProcessEnv;
 }
 
-export type StepWorkspaceResult = { ws: PreparedWorkspace | null } | { error: string };
+export type StepWorkspaceResult =
+  | { ws: PreparedWorkspace | null }
+  | { error: string; failureCode?: StepFailureCode; failureDetail?: StepFailureDetail };
+
+function findWorkspaceHookError(err: unknown): WorkspaceHookError | null {
+  let current: unknown = err;
+  for (let depth = 0; depth < 8 && current instanceof Error; depth += 1) {
+    if (current instanceof WorkspaceHookError) return current;
+    current = current.cause;
+  }
+  return null;
+}
+
+function workspaceHookFailure(err: unknown): {
+  failureCode?: StepFailureCode;
+  failureDetail?: StepFailureDetail;
+} {
+  const hookErr = findWorkspaceHookError(err);
+  if (hookErr?.failureCode === undefined) return {};
+  const detail: StepFailureDetail = {
+    ...(hookErr.note.exitCode !== null ? { exitCode: hookErr.note.exitCode } : {}),
+    ...(hookErr.missingCommand !== undefined ? { tool: hookErr.missingCommand.slice(0, 64) } : {}),
+  };
+  return {
+    failureCode: hookErr.failureCode,
+    ...(Object.keys(detail).length > 0 ? { failureDetail: detail } : {}),
+  };
+}
 
 function formatGithubPrepareError(
   repo: StepRepo,
@@ -113,6 +143,7 @@ export async function prepareStepWorkspace(
         err instanceof LocalRepoUnreachableError
           ? localRepoUnreachableMessage(input.machineName, err)
           : formatGithubPrepareError(repo, input.credentials, raw),
+      ...workspaceHookFailure(err),
     };
   }
 }
@@ -201,7 +232,7 @@ export type StepWorkspaceSetup =
       headAtStart: string | null;
       stepStartMs: number;
     }
-  | { error: string };
+  | { error: string; failureCode?: StepFailureCode; failureDetail?: StepFailureDetail };
 
 export async function setUpStepWorkspace(
   input: StepWorkspaceSetupInput,

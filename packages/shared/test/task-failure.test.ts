@@ -8,6 +8,7 @@ import {
   classifyStepFailure,
   failureClassForCode,
   failureEndsStepNow,
+  isDeterministicEnvironmentFailure,
   isMissingCommandHookNote,
   isProviderAuthFailure,
   isProviderOutage,
@@ -675,4 +676,29 @@ describe('parseQuotaResumeMs (#quota-wait: the provider states when the free quo
   test('a notice with no time fabricates nothing', () => {
     expect(parseQuotaResumeMs('额度已用完')).toBeNull();
   });
+});
+
+describe('isDeterministicEnvironmentFailure and failureEndsStepNow', () => {
+  test.each([
+    'workspace hook .agents/setup exited 127 (missing command: pnpm)',
+    'workspace hook .agents/setup exited 1 — Internal Error: EEXIST symlink /usr/local/bin/pnpm',
+    'bash: pnpm: command not found',
+    'spawn pnpm ENOENT',
+    'corepack: command not found',
+  ])('stops step retries immediately on deterministic environment/hook failure: %s', (msg) => {
+    expect(isDeterministicEnvironmentFailure(msg)).toBe(true);
+    expect(failureEndsStepNow(msg)).toBe(true);
+  });
+
+  test.each([
+    'ETIMEDOUT while fetching registry',
+    'workspace hook .agents/setup timed out after 300s and its process group was killed',
+    'workspace hook .agents/setup exited 1 — ECONNRESET reading registry',
+  ])(
+    'does not treat network or timeout failures as deterministic environment failures: %s',
+    (msg) => {
+      expect(isDeterministicEnvironmentFailure(msg)).toBe(false);
+      expect(failureEndsStepNow(msg)).toBe(false);
+    },
+  );
 });

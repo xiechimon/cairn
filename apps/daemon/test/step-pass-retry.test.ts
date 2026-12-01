@@ -67,6 +67,16 @@ describe('planStepPassRetry', () => {
     expect(plan({ lastError: MODEL_GONE })).toEqual({ kind: 'finish' });
   });
 
+  test('a deterministic setup hook or missing-tool failure finishes without retrying', () => {
+    expect(
+      plan({ lastError: 'workspace hook .agents/setup exited 127 (missing command: pnpm)' }),
+    ).toEqual({
+      kind: 'finish',
+    });
+    expect(plan({ lastError: 'spawn pnpm ENOENT' })).toEqual({ kind: 'finish' });
+    expect(plan({ lastError: 'ETIMEDOUT reaching upstream' }).kind).toBe('network');
+  });
+
   test('a first pass error without progress tries the compat fallback', () => {
     expect(plan({ lastError: BAD_SCHEMA })).toEqual({ kind: 'compat', failureText: BAD_SCHEMA });
   });

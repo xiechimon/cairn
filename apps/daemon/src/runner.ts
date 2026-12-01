@@ -475,7 +475,19 @@ async function runClaimedStep(
       }
       return;
     }
-    await failStep(deps, heartbeat, stepId, setup.error, reapTree);
+    await failStep(
+      deps,
+      heartbeat,
+      stepId,
+      setup.error,
+      reapTree,
+      setup.failureCode !== undefined
+        ? {
+            failureCode: setup.failureCode,
+            ...(setup.failureDetail !== undefined ? { failureDetail: setup.failureDetail } : {}),
+          }
+        : undefined,
+    );
     return;
   }
   const { ws, cwd, headAtStart, stepStartMs } = setup;

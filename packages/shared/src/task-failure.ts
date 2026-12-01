@@ -97,7 +97,12 @@ export function runtimeReportSatisfies(
 
 export function failureEndsStepNow(rawError: string): boolean {
   const kind = classifyStepFailure(rawError);
-  return kind === 'disk' || kind === 'model_unavailable' || kind === 'runtime_outdated';
+  return (
+    kind === 'disk' ||
+    kind === 'model_unavailable' ||
+    kind === 'runtime_outdated' ||
+    isDeterministicEnvironmentFailure(rawError)
+  );
 }
 
 export const CONNECTION_FAILURE_RE =
@@ -482,6 +487,14 @@ const CONFIG_ERROR_RE =
 
 const TRANSIENT_NETWORK_RE =
   /\b(?:etimedout|econnreset|econnrefused|epipe|ehostunreach|enetunreach|eai_again|enotfound|tls handshake timeout|gateway timeout|timed out|socket closed|premature close|unexpected eof|body timeout|headers timeout|connection aborted)\b/i;
+
+export function isDeterministicEnvironmentFailure(rawError: string): boolean {
+  const trimmed = scanSlice(rawError).trim();
+  if (trimmed === '') return false;
+  if (TRANSIENT_NETWORK_RE.test(trimmed) || isConnectionFailure(trimmed)) return false;
+  if (/\btimed out\b/i.test(trimmed)) return false;
+  return SETUP_HOOK_RE.test(trimmed) || MISSING_TOOL_RE.test(trimmed);
+}
 
 const TRANSIENT_5XX_RE =
   /(?:^|[^\d])(?:500|502|503|504|520|521|522|524)(?:[^\d]|$)|\b(?:internal server error|bad gateway|service unavailable|gateway timeout|temporarily unavailable)\b/i;

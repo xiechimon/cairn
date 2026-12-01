@@ -346,4 +346,47 @@ exit 2
     expect(wrapped).not.toContain('secret-val');
     expect(wrapped.endsWith('Fix the failing test.')).toBe(true);
   });
+
+  test('WorkspaceHookError attaches deterministic failureCode and missing tool metadata', async () => {
+    const setupFailRoot = tmpRoot();
+    writeHook(setupFailRoot, 'setup', '#!/bin/sh\necho "corepack EEXIST" >&2\nexit 1\n');
+    const setupErr = (await runWorkspaceHook({
+      cwd: setupFailRoot,
+      name: 'setup',
+      credentials: null,
+      timeoutMs: 10_000,
+      log: () => {},
+    }).catch((e: unknown) => e)) as WorkspaceHookError;
+    expect(setupErr).toBeInstanceOf(WorkspaceHookError);
+    expect(setupErr.failureCode).toBe('setup_hook');
+
+    const missingRoot = tmpRoot();
+    writeHook(
+      missingRoot,
+      'setup',
+      '#!/bin/sh\necho "line 6: pnpm: command not found" >&2\nexit 127\n',
+    );
+    const missingErr = (await runWorkspaceHook({
+      cwd: missingRoot,
+      name: 'setup',
+      credentials: null,
+      timeoutMs: 10_000,
+      log: () => {},
+    }).catch((e: unknown) => e)) as WorkspaceHookError;
+    expect(missingErr).toBeInstanceOf(WorkspaceHookError);
+    expect(missingErr.failureCode).toBe('missing_tool');
+    expect(missingErr.missingCommand).toBe('pnpm');
+
+    const timeoutRoot = tmpRoot();
+    writeHook(timeoutRoot, 'setup', '#!/bin/sh\nsleep 5\n');
+    const timeoutErr = (await runWorkspaceHook({
+      cwd: timeoutRoot,
+      name: 'setup',
+      credentials: null,
+      timeoutMs: 300,
+      log: () => {},
+    }).catch((e: unknown) => e)) as WorkspaceHookError;
+    expect(timeoutErr).toBeInstanceOf(WorkspaceHookError);
+    expect(timeoutErr.failureCode).toBeUndefined();
+  }, 15_000);
 });

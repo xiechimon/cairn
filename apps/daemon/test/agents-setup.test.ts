@@ -152,7 +152,7 @@ process.exit(1);
   }
   const runEnv: NodeJS.ProcessEnv = {
     ...env,
-    PATH: stubs.includes('corepack') ? `${bin}:${process.env.PATH}` : `${bin}:/usr/bin:/bin`,
+    PATH: stubs.includes('pnpm') ? `${bin}:${process.env.PATH}` : `${bin}:/usr/bin:/bin`,
   };
   return {
     clone,
@@ -204,7 +204,6 @@ test('setup is executable, installs dependencies twice without Git hooks and lea
   const commands = f.commands();
   expect(commands.map(({ command, args }) => [command, ...args])).toEqual(
     Array.from({ length: 2 }, () => [
-      ['corepack', 'enable'],
       ['pnpm', 'install', '--frozen-lockfile'],
       ['pnpm', 'exec', 'playwright', 'install', 'chromium'],
     ]).flat(),
@@ -213,6 +212,25 @@ test('setup is executable, installs dependencies twice without Git hooks and lea
   expect(
     commands.filter(({ args }) => args.includes('playwright')).map(({ browsers }) => browsers),
   ).toEqual(Array(2).fill(join(f.home, '.cache/ms-playwright')));
+});
+
+test('setup skips corepack conflict when pnpm is already in PATH', () => {
+  const f = fixture({ PLAYWRIGHT_BROWSERS_PATH: '/unused-cache', CAIRN_TEST_COREPACK_EXIT: '2' });
+  const result = f.run('setup');
+  expect(result.status, result.stderr).toBe(0);
+  expect(f.commands().map(({ command, args }) => [command, ...args])).toEqual([
+    ['pnpm', 'install', '--frozen-lockfile'],
+    ['pnpm', 'exec', 'playwright', 'install', 'chromium'],
+  ]);
+});
+
+test('setup runs corepack enable when pnpm is missing from PATH and fails if corepack fails', () => {
+  const f = fixture({ CAIRN_TEST_COREPACK_EXIT: '2' }, ['corepack', 'git']);
+  const result = f.run('setup');
+  expect(result.status).toBe(2);
+  expect(f.commands().map(({ command, args }) => [command, ...args])).toEqual([
+    ['corepack', 'enable'],
+  ]);
 });
 
 test('setup skips corepack when the Node runtime no longer ships it', () => {
@@ -236,14 +254,13 @@ test('setup contains no backgrounding or server launch commands', () => {
   expect(result.status, result.stdout + result.stderr).toBe(1);
 });
 
-test.each([
-  { CAIRN_TEST_COREPACK_EXIT: '2' },
-  { CAIRN_TEST_INSTALL_EXIT: '3' },
-  { CAIRN_TEST_BROWSER_EXIT: '4' },
-])('setup fails rather than reporting incomplete setup as ready: %j', (env) => {
-  const f = fixture(env);
-  expect(f.run('setup').status).toBeGreaterThan(0);
-});
+test.each([{ CAIRN_TEST_INSTALL_EXIT: '3' }, { CAIRN_TEST_BROWSER_EXIT: '4' }])(
+  'setup fails rather than reporting incomplete setup as ready: %j',
+  (env) => {
+    const f = fixture(env);
+    expect(f.run('setup').status).toBeGreaterThan(0);
+  },
+);
 
 test.each([
   {},
