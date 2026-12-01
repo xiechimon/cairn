@@ -106,9 +106,9 @@ The gate added by this change, `scripts/ui-guidelines-gate.mjs` C5, keeps classe
 | routes/im-page.tsx:292 | "No registered machines yet" written by hand | Empty | follow-up 6: fixed, `Empty` |
 | routes/remote-access-page.tsx:408 | "No paired devices yet" written by hand | Empty | follow-up 6: fixed, `Empty` |
 | runs/run-turns-popover.tsx:136 | "No turns yet" written by hand | Empty | retired on `main` |
-| board/artifact/file-comments.tsx:431 | comment composer placed by hand from `getBoundingClientRect` | Popover (anchored floating surface) | follow-up 7 |
+| board/artifact/file-comments.tsx:431 | comment composer placed by hand from `getBoundingClientRect` | Popover (anchored floating surface) | follow-up 7: fixed, `Popover` |
 | chief/selection-reply.tsx:298 | quote toolbar placed by hand from a Range rect | Popover (anchored floating surface) | follow-up 7 |
 | components/settings/settings-search.tsx:179 | homemade absolute `listbox` results panel | Popover (anchored floating surface) | follow-up 7 |
 | overlay/mention-inline.tsx:38 | homemade absolute mention listbox | Popover (anchored floating surface) | follow-up 7 |
 | runs/run-turns-popover.tsx:265 | homemade absolute hint bubble | Tooltip / Popover | retired on `main` |
-| tray/tray-page.tsx:349 | `Button role="switch"` tile instead of `Switch` | Switch | follow-up 7 |
+| tray/tray-page.tsx:349 | `Button role="switch"` tile instead of `Switch` | Switch | follow-up 7: fixed, `Switch` |
