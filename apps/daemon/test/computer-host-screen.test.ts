@@ -214,8 +214,9 @@ describe('act', () => {
     expect(result.delivery).toBe('not_delivered');
     expect(result.message).toContain(raw);
     expect(result.message).toContain('org.gnome.Mutter.RemoteDesktop');
-    const press = fake.calls().find((entry) => entry.argv[0] === 'press');
-    expect(press?.argv).toContain('--headed');
+    const presses = fake.calls().filter((entry) => entry.argv[0] === 'press');
+    expect(presses).toHaveLength(1);
+    expect(presses[0]?.argv).not.toContain('--headed');
   });
 
   test('modifier keys become a linux chord', async () => {
@@ -469,6 +470,36 @@ describe('act', () => {
     expect(fake.commands()).not.toContain('wait');
   });
 
+  test('a menu bar item the window search cannot see is found on the menu bar surface', async () => {
+    const hit = (ref: string) =>
+      JSON.stringify({
+        version: '2.6',
+        ok: true,
+        command: 'find',
+        data: { match: { ref_id: ref } },
+      });
+    const miss = JSON.stringify({
+      version: '2.6',
+      ok: true,
+      command: 'find',
+      data: { match: null },
+    });
+    const fake = setup([
+      ...observing(),
+      { command: 'find', has: ['--surface', 'menubar'], stdout: hit('@s:e1') },
+      { command: 'find', has: ['--surface', 'menu'], stdout: hit('@s:e2') },
+      { command: 'find', stdout: miss },
+      { command: 'click', fixture: 'click-semantic-ok' },
+    ]);
+    done(
+      await fake.screen.act(
+        call({ app: 'nautilus', actions: [{ kind: 'menu', path: ['File', 'Quit'] }] }),
+      ),
+    );
+    const clicks = fake.calls().filter((entry) => entry.argv[0] === 'click');
+    expect(clicks.map((entry) => entry.argv.at(-1))).toEqual(['@s:e1', '@s:e2']);
+  });
+
   test('a menu path clicks each item and reports a missing item', async () => {
     const fake = setup([
       ...observing(),
@@ -594,14 +625,13 @@ describe('failures', () => {
   test('a missing binary is not_delivered with a clear message', async () => {
     const fake = setup([]);
     const missing = new AgentDesktopHostScreen({
-      binary: path.join(fake.dir, 'nope', 'agent-desktop'),
+      binary: async () => undefined,
       stateDir: path.join(fake.dir, 'state'),
       env: { PATH: process.env.PATH },
     });
     const result = error(await missing.observe(call({ app: 'nautilus' })));
     expect(result.delivery).toBe('not_delivered');
-    expect(result.message).toContain('could not be started');
-    expect(result.message).toContain('reinstall the Cairn app');
+    expect(result.message).toContain('not installed on this computer yet');
   });
 
   test('a command that outlives its timeout is killed and reports unknown', async () => {
@@ -716,5 +746,111 @@ describe('png fitting', () => {
 
   test('returns undefined for data that is not a supported png', () => {
     expect(fitPng(Buffer.from('not a png'), 10)).toBeUndefined();
+  });
+});
+
+describe('headless first, the real pointer and keyboard only after a typed refusal', () => {
+  const observed = async (fake: FakeScreen) => {
+    done(await fake.screen.observe(call({ app: 'nautilus' })));
+  };
+  const okAfterHeaded = (command: string): FakeRule => ({
+    command,
+    has: ['--headed'],
+    fixture: 'click-semantic-ok',
+  });
+
+  test('a key chord the app refuses in the background is retried once with --headed and says so', async () => {
+    const fake = setup([
+      ...observing(),
+      okAfterHeaded('press'),
+      { command: 'press', fixture: 'refusal-chord-background' },
+    ]);
+    const result = done(
+      await fake.screen.act(
+        call({ app: 'nautilus', actions: [{ kind: 'key', key: 'a', modifiers: ['cmd'] }] }),
+      ),
+    );
+    const presses = fake.calls().filter((entry) => entry.argv[0] === 'press');
+    expect(presses.map((entry) => entry.argv.includes('--headed'))).toEqual([false, true]);
+    expect(result.text).toContain('1. key: delivered (needed the real pointer and keyboard');
+  });
+
+  test('a double click refused by headless policy is retried once with --headed and says so', async () => {
+    const fake = setup([
+      ...observing(),
+      okAfterHeaded('double-click'),
+      { command: 'double-click', fixture: 'refusal-pointer-headless' },
+    ]);
+    await observed(fake);
+    const result = done(
+      await fake.screen.act(
+        call({ app: 'nautilus', actions: [{ kind: 'click', element: 8, double: true }] }),
+      ),
+    );
+    const clicks = fake.calls().filter((entry) => entry.argv[0] === 'double-click');
+    expect(clicks.map((entry) => entry.argv.includes('--headed'))).toEqual([false, true]);
+    expect(result.text).toContain('brought the app to the front');
+  });
+
+  test('a key that works in the background never takes the focus', async () => {
+    const fake = setup([...observing(), { command: 'press', fixture: 'click-semantic-ok' }]);
+    const result = done(
+      await fake.screen.act(call({ app: 'nautilus', actions: [{ kind: 'key', key: 'Escape' }] })),
+    );
+    expect(fake.calls().some((entry) => entry.argv.includes('--headed'))).toBe(false);
+    expect(result.text).not.toContain('brought the app to the front');
+  });
+
+  test('typing, setting a value, clicking and scrolling never pass --headed', async () => {
+    const fake = setup([
+      ...observing(),
+      ...['type', 'set-value', 'click'].map(
+        (command): FakeRule => ({ command, fixture: 'click-semantic-ok' }),
+      ),
+    ]);
+    await observed(fake);
+    done(
+      await fake.screen.act(
+        call({
+          app: 'nautilus',
+          actions: [
+            { kind: 'type', element: 8, text: 'hi' },
+            { kind: 'set', element: 8, value: 'hi' },
+            { kind: 'click', element: 8 },
+          ],
+        }),
+      ),
+    );
+    expect(fake.calls().some((entry) => entry.argv.includes('--headed'))).toBe(false);
+  });
+});
+
+describe('the driver is installed on demand', () => {
+  test('a call made while the install is still running waits for it and then runs', async () => {
+    const fake = setup(observing());
+    let finish: (binary: string) => void = () => {};
+    const installing = new Promise<string>((resolve) => {
+      finish = resolve;
+    });
+    const screen = new AgentDesktopHostScreen({
+      binary: () => installing,
+      stateDir: path.join(fake.dir, 'state'),
+      env: { PATH: process.env.PATH },
+    });
+    const pending = screen.observe(call({ app: 'Nautilus' }));
+    setTimeout(() => finish(fake.binary), 50);
+    expect((await pending).kind).toBe('done');
+  });
+
+  test('an install that outlasts the call deadline reports not installed and delivers nothing', async () => {
+    const screen = new AgentDesktopHostScreen({
+      binary: () => new Promise<string>(() => {}),
+      stateDir: path.join(setup([]).dir, 'state'),
+      env: { PATH: process.env.PATH },
+      commandTimeoutMs: 200,
+    });
+    const result = error(await screen.observe(call({ app: 'Nautilus' })));
+    expect(result.delivery).toBe('not_delivered');
+    expect(result.message).toContain('not installed on this computer yet');
   });
 });

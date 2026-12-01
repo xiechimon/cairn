@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bCAIRN_AGENT_DESKTOP\\b|\\bstage-agent-desktop\\b",
+  "canary": "CAIRN_AGENT_DESKTOP",
+  "reason": "desktop control is built in on every runner since 2026-12-01: the runner installs a pinned agent-desktop itself, with no environment switch, bundled copy or stage script",
+  "baseline": {}
+}

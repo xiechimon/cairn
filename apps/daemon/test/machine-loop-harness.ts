@@ -367,6 +367,7 @@ export interface BootOpts {
   strandedUploadMinAgeMs?: number;
   servingRunner?: { home: string; machineId: string };
   claudeManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
+  agentDesktopManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
   devinManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
   geminiManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
   antigravityManaged?: import('../src/backend/antigravity-managed.js').AntigravityManaged;
@@ -376,6 +377,17 @@ export interface BootOpts {
   heartbeatIntervalMs?: number;
   sleepPrevention?: TaskSleepPrevention;
 }
+
+export const neverInstalledAgentDesktop: import('../src/backend/managed-runtime.js').ManagedRuntime =
+  {
+    current: () => null,
+    acquire: () => null,
+    status: () =>
+      ({}) as ReturnType<import('../src/backend/managed-runtime.js').ManagedRuntime['status']>,
+    ensure: async () => null,
+    checkForUpdate: async () => ({}) as never,
+    update: async () => null,
+  };
 
 export function startMachine(opts: BootOpts) {
   const ownsHome = opts.home === undefined;
@@ -463,6 +475,7 @@ export function startMachine(opts: BootOpts) {
       proxyEnv: {},
       ...(opts.capEnv !== undefined ? { capEnv: opts.capEnv } : {}),
       ...(opts.orbComputer !== undefined ? { orbComputer: opts.orbComputer } : {}),
+      agentDesktopManaged: opts.agentDesktopManaged ?? neverInstalledAgentDesktop,
       ...(opts.claudeManaged !== undefined ? { claudeManaged: opts.claudeManaged } : {}),
       ...offlineDaemonRuntimeOpts(),
       ...(opts.devinManaged !== undefined ? { devinManaged: opts.devinManaged } : {}),

@@ -54,7 +54,6 @@ export interface RunnerOptions {
   fetchImpl?: typeof fetch;
   serveHomes?: readonly string[];
   otelFile: string | null;
-  agentDesktop: string | null;
   shellEnv?: () => ShellEnvironmentPatch;
   isQuitting: () => boolean;
 }
@@ -210,7 +209,7 @@ function writeMachineJson(home: string, machine: MachineJson): void {
   chmodSync(path, PRIVATE_FILE_MODE);
 }
 
-function runnerEnv(options: RunnerOptions): NodeJS.ProcessEnv {
+export function runnerEnv(options: RunnerOptions): NodeJS.ProcessEnv {
   const env = withOtelFileEnv(
     {
       ...process.env,
@@ -228,9 +227,7 @@ function runnerEnv(options: RunnerOptions): NodeJS.ProcessEnv {
       [ENV_VARS.server]: options.origin,
       [ENV_VARS.skillsDir]: join(options.home, 'skills'),
       [ENV_VARS.mcpConfig]: join(options.home, 'mcp.json'),
-      ...(options.agentDesktop === null
-        ? {}
-        : { CAIRN_AGENT_DESKTOP: options.agentDesktop, CAIRN_OWN_COMPUTER: '1' }),
+      ...(process.platform === 'darwin' ? { CAIRN_OWN_COMPUTER: '1' } : {}),
     },
     options.otelFile,
   );

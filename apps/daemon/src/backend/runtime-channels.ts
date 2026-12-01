@@ -38,10 +38,10 @@ import {
 const exec = promisify(execFile);
 
 const FETCH_TIMEOUT_MS = 15_000;
-const DOWNLOAD_TIMEOUT_MS = 120_000;
+export const DOWNLOAD_TIMEOUT_MS = 120_000;
 const MAX_REDIRECTS = 5;
 const MAX_METADATA_BYTES = 2 * 1024 * 1024;
-const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
+export const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
 const MAX_VERSION_LENGTH = 64;
 const VERSION_PATTERN = /(?<!\d)\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?/;
 const SAFE_BINARY_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -67,7 +67,7 @@ function isValidReleaseVersion(version: string): boolean {
   );
 }
 
-function trustedHttpsUrl(url: string, host?: string): boolean {
+export function trustedHttpsUrl(url: string, host?: string): boolean {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:') return false;
@@ -127,7 +127,7 @@ async function readBoundedBytes(response: Response, maxBytes: number): Promise<B
   return Buffer.concat(chunks, total);
 }
 
-async function safeFetch(
+export async function safeFetch(
   fetchImpl: typeof fetch,
   url: string,
   opts: { timeoutMs: number; allowedHost?: string; maxBytes: number },
@@ -211,7 +211,7 @@ async function fetchCachedText(
   }
 }
 
-async function runVersionValidation(
+export async function runVersionValidation(
   command: string,
   args: readonly string[],
   expectedVersion: string,
@@ -255,7 +255,7 @@ async function runVersionValidation(
   }
 }
 
-function isMuslLinux(): boolean {
+export function isMuslLinux(): boolean {
   if (process.platform !== 'linux') return false;
   try {
     const report = process.report?.getReport?.() as

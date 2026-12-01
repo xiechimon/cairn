@@ -8,6 +8,10 @@ import {
   OWN_COMPUTER_NO_ACCESSIBILITY,
 } from '@cairn/shared';
 import { z } from 'zod';
+import {
+  agentDesktopDisplayAvailable,
+  agentDesktopTarget,
+} from '../backend/agent-desktop-managed.js';
 import { hostCommandEnvironment } from './host.js';
 import { fitPngUnderCap } from './host-screen-png.js';
 import { type AccessibilityNode, accessibilityRows } from './host-screen-rows.js';
@@ -48,8 +52,24 @@ export interface HostScreen {
 interface AgentDesktopEnvelope {
   ok: boolean;
   data?: unknown;
-  error?: { code?: string; message?: string; disposition?: { retry?: string } };
+  error?: {
+    code?: string;
+    message?: string;
+    details?: { cause?: string };
+    disposition?: { delivery?: string; retry?: string };
+  };
 }
+
+function needsPhysicalInput(envelope: AgentDesktopEnvelope): boolean {
+  const error = envelope.error;
+  return (
+    !envelope.ok &&
+    error?.disposition?.delivery === 'not_delivered' &&
+    (error.code === 'POLICY_DENIED' || error.details?.cause === 'background_chord')
+  );
+}
+
+const TOOK_FOCUS_NOTE = 'needed the real pointer and keyboard, so it brought the app to the front';
 
 type RunResult =
   | { kind: 'envelope'; envelope: AgentDesktopEnvelope; raw: string }
@@ -118,8 +138,10 @@ const actSchema = z.object({ app: appSchema, actions: z.array(z.unknown()) });
 
 const MODIFIER_NAMES = { cmd: 'ctrl', ctrl: 'ctrl', alt: 'alt', option: 'alt', shift: 'shift' };
 
+export type AgentDesktopBinaryResolver = () => Promise<string | undefined>;
+
 export interface AgentDesktopHostScreenOptions {
-  binary: string;
+  binary: AgentDesktopBinaryResolver;
   stateDir: string;
   env?: NodeJS.ProcessEnv;
   onPermissionDenied?: () => void;
@@ -130,12 +152,16 @@ export interface AgentDesktopHostScreenOptions {
   cairnOrigins?: readonly string[];
 }
 
-export function createHostScreenFromEnv(
-  env: NodeJS.ProcessEnv,
-  options: Pick<AgentDesktopHostScreenOptions, 'stateDir' | 'onPermissionDenied' | 'cairnOrigins'>,
+export function createHostScreen(
+  options: Pick<
+    AgentDesktopHostScreenOptions,
+    'binary' | 'stateDir' | 'onPermissionDenied' | 'cairnOrigins'
+  > & { env: NodeJS.ProcessEnv; platform: string; arch: string },
 ): HostScreen | undefined {
-  if (!env.CAIRN_AGENT_DESKTOP) return undefined;
-  return new AgentDesktopHostScreen({ env, binary: env.CAIRN_AGENT_DESKTOP, ...options });
+  const { platform, arch, ...screen } = options;
+  if (agentDesktopTarget(platform, arch) === null) return undefined;
+  if (!agentDesktopDisplayAvailable(platform, options.env)) return undefined;
+  return new AgentDesktopHostScreen(screen);
 }
 
 function clip(text: string, max: number): string {
@@ -146,7 +172,7 @@ function clip(text: string, max: number): string {
 }
 
 export class AgentDesktopHostScreen implements HostScreen {
-  private readonly binary: string;
+  private readonly binary: AgentDesktopBinaryResolver;
   private readonly stateDir: string;
   private readonly env: NodeJS.ProcessEnv;
   private readonly onPermissionDenied: (() => void) | undefined;
@@ -227,16 +253,17 @@ export class AgentDesktopHostScreen implements HostScreen {
       }
       const done: string[] = [];
       for (const [index, action] of actions.entries()) {
+        let note: string | undefined;
         try {
           await this.assertNotCairn(target, call, budget);
-          await this.perform(target, action, index, done.length, call, budget);
+          note = await this.perform(target, action, index, done.length, call, budget);
         } catch (error) {
           if (error instanceof ScreenStop && done.length > 0) {
             throw new ScreenStop({ ...error.outcome, delivery: 'unknown' });
           }
           throw error;
         }
-        done.push(`${index + 1}. ${action.kind}: delivered`);
+        done.push(`${index + 1}. ${action.kind}: delivered${note ? ` (${note})` : ''}`);
       }
       let tail: string;
       let images: ComputerImage[] = [];
@@ -267,20 +294,33 @@ export class AgentDesktopHostScreen implements HostScreen {
     return { endsAt };
   }
 
-  private run(
+  private async installedBinary(signal: AbortSignal, timeout: number): Promise<string | undefined> {
+    const waiting = AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
+    const expired = new Promise<undefined>((resolve) =>
+      waiting.addEventListener('abort', () => resolve(undefined), { once: true }),
+    );
+    return Promise.race([this.binary().catch(() => undefined), expired]);
+  }
+
+  private async run(
     args: readonly string[],
     call: ScreenCall,
     budget: { endsAt: number },
   ): Promise<RunResult> {
-    const timeout = Math.min(this.commandTimeoutMs, budget.endsAt - this.now());
-    if (timeout < 1) return Promise.resolve({ kind: 'failed', reason: 'timeout' });
+    const wait = Math.min(this.commandTimeoutMs, budget.endsAt - this.now());
+    if (wait < 1) return { kind: 'failed', reason: 'timeout' };
     const signal = AbortSignal.any([call.signal, this.closing.signal]);
-    if (signal.aborted) return Promise.resolve({ kind: 'failed', reason: 'aborted' });
+    if (signal.aborted) return { kind: 'failed', reason: 'aborted' };
+    const binary = await this.installedBinary(signal, wait);
+    if (signal.aborted) return { kind: 'failed', reason: 'aborted' };
+    if (binary === undefined) return { kind: 'failed', reason: 'missing' };
+    const timeout = Math.min(this.commandTimeoutMs, budget.endsAt - this.now());
+    if (timeout < 1) return { kind: 'failed', reason: 'timeout' };
     mkdirSync(this.stateDir, { recursive: true, mode: 0o700 });
     chmodSync(this.stateDir, 0o700);
     return new Promise((resolve) => {
       execFile(
-        this.binary,
+        binary,
         [...args],
         {
           env: { ...hostCommandEnvironment(this.env), AGENT_DESKTOP_HOME: this.stateDir },
@@ -321,7 +361,7 @@ export class AgentDesktopHostScreen implements HostScreen {
     label: string,
   ): ScreenStop {
     const messages = {
-      missing: `agent-desktop could not be started at ${this.binary}; reinstall the Cairn app`,
+      missing: `agent-desktop is not installed on this computer yet; Cairn installs it in the background, so try again in a minute`,
       timeout: `${label} timed out and agent-desktop was killed`,
       aborted: `${label} was cancelled and agent-desktop was killed`,
       oversize: `${label} produced more output than the ${this.outputCapBytes} byte cap and was killed`,
@@ -531,7 +571,28 @@ export class AgentDesktopHostScreen implements HostScreen {
     call: ScreenCall,
     budget: { endsAt: number },
   ): Promise<unknown> {
-    const result = await this.run(args, call, budget);
+    return this.settled(await this.run(args, call, budget), ran, action, index);
+  }
+
+  private async physicalStep(
+    args: readonly string[],
+    index: number,
+    ran: number,
+    action: ScreenAction,
+    call: ScreenCall,
+    budget: { endsAt: number },
+  ): Promise<string | undefined> {
+    const first = await this.run(args, call, budget);
+    if (first.kind === 'envelope' && needsPhysicalInput(first.envelope)) {
+      const [command = '', ...rest] = args;
+      await this.step([command, '--headed', ...rest], index, ran, action, call, budget);
+      return TOOK_FOCUS_NOTE;
+    }
+    this.settled(first, ran, action, index);
+    return undefined;
+  }
+
+  private settled(result: RunResult, ran: number, action: ScreenAction, index: number): unknown {
     const label = `Action ${index + 1} (${action.kind})`;
     if (result.kind === 'failed') throw this.failure(result, ran, label);
     if (result.envelope.ok) return result.envelope.data;
@@ -575,9 +636,11 @@ export class AgentDesktopHostScreen implements HostScreen {
     ran: number,
     call: ScreenCall,
     budget: { endsAt: number },
-  ): Promise<void> {
+  ): Promise<string | undefined> {
     let extra = 0;
     const go = (...args: string[]) => this.step(args, index, ran + extra, action, call, budget);
+    const goPhysical = (...args: string[]) =>
+      this.physicalStep(args, index, ran + extra, action, call, budget);
     const find = (...args: string[]) =>
       this.firstMatch(args, index, ran + extra, action, call, budget);
     const scope = ['--window-id', target.windowId];
@@ -585,8 +648,8 @@ export class AgentDesktopHostScreen implements HostScreen {
       case 'click': {
         if (action.element === undefined) throw refuseScreen(UNPROVEN_RECEIVER);
         const ref = this.ref(target, action.element);
-        if (action.double) await go('double-click', '--headed', '--', ref);
-        else if (action.button === 'right') await go('right-click', '--', ref);
+        if (action.double) return goPhysical('double-click', '--', ref);
+        if (action.button === 'right') await go('right-click', '--', ref);
         else await go('click', '--', ref);
         return;
       }
@@ -601,8 +664,7 @@ export class AgentDesktopHostScreen implements HostScreen {
           ...new Set((action.modifiers ?? []).map((name) => MODIFIER_NAMES[name])),
         ];
         const key = action.key.length === 1 ? action.key.toLowerCase() : action.key;
-        await go('press', '--headed', ...scope, '--', [...modifiers, key].join('+'));
-        return;
+        return goPhysical('press', ...scope, '--', [...modifiers, key].join('+'));
       }
       case 'scroll': {
         const area =
@@ -623,12 +685,26 @@ export class AgentDesktopHostScreen implements HostScreen {
       }
       case 'menu': {
         const [top, ...items] = action.path;
-        let item = await find('find', ...scope, '--role', 'menuitem', `--name=${top}`, '--exact');
+        const appScope = ['--app', target.app];
+        let item =
+          (await find('find', ...scope, '--role', 'menuitem', `--name=${top}`, '--exact')) ??
+          (await find(
+            'find',
+            ...appScope,
+            '--surface',
+            'menubar',
+            '--role',
+            'menuitem',
+            `--name=${top}`,
+            '--exact',
+          ));
         for (const name of items) {
           if (!item) break;
           await go('click', '--', item);
           extra += 1;
-          item = await find('find', ...scope, '--surface', 'menu', `--name=${name}`, '--exact');
+          item =
+            (await find('find', ...scope, '--surface', 'menu', `--name=${name}`, '--exact')) ??
+            (await find('find', ...appScope, '--surface', 'menu', `--name=${name}`, '--exact'));
         }
         if (!item) {
           throw new ScreenStop({

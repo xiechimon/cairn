@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { startLocalRunner } from '../src/runner.js';
+import { runnerEnv, startLocalRunner } from '../src/runner.js';
 
 const ORIGIN = 'http://127.0.0.1:8787';
 const roots: string[] = [];
@@ -73,11 +73,18 @@ function options(homeDir: string, fetchImpl: typeof fetch): Parameters<typeof st
     ownerChannelKey: 'owner-channel',
     fetchImpl,
     otelFile: null,
-    agentDesktop: null,
     serveHomes: [homeDir],
     isQuitting: () => true,
   };
 }
+
+describe('the runner environment', () => {
+  test('carries no desktop driver path and turns the host shell on only on a Mac', () => {
+    const env = runnerEnv(options(home(), fakeFetch({}).fetchImpl));
+    expect(Object.keys(env).filter((key) => key.endsWith('AGENT_DESKTOP'))).toEqual([]);
+    expect(env.CAIRN_OWN_COMPUTER).toBe(process.platform === 'darwin' ? '1' : undefined);
+  });
+});
 
 describe('the bundled runner next to a runner this computer already runs', () => {
   test('does not enroll or start when a stored token reports this computer online', async () => {

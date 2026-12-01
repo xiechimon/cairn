@@ -569,11 +569,12 @@ describe('server migration diagnosis (#519 control-plane move: machine.json serv
   });
 });
 
-describe('D75 own computer opt-in', () => {
-  const report = async (capEnv: NodeJS.ProcessEnv) => {
+describe('D75 own computer', () => {
+  const report = async (capEnv: NodeJS.ProcessEnv, platform: string) => {
     const { handle, api } = await boot({
       capabilitiesProbe: () => ({ mcpServers: [], skills: [] }),
       capEnv,
+      platform,
     });
     await waitFor(() => api.presenceBodies.length > 0 || api.enrollBodies.length > 0);
     const caps = (
@@ -586,20 +587,26 @@ describe('D75 own computer opt-in', () => {
     return caps;
   };
 
-  test('CAIRN_OWN_COMPUTER=1 reports the host shell, not the verified screen', async () => {
-    const caps = await report({ CAIRN_OWN_COMPUTER: '1' });
+  test('CAIRN_OWN_COMPUTER=1 reports the host shell, not the verified screen, on a display-less Linux box', async () => {
+    const caps = await report({ CAIRN_OWN_COMPUTER: '1' }, 'linux');
     expect(caps?.ownComputerShell).toBe(true);
     expect(caps?.ownComputer).toBeUndefined();
   });
 
-  test('without the switch the machine does not report ownComputer', async () => {
-    expect((await report({}))?.ownComputer).toBeUndefined();
-    expect((await report({ CAIRN_OWN_COMPUTER: 'true' }))?.ownComputerShell).toBeUndefined();
+  test('a Linux machine without a display does not report ownComputer', async () => {
+    expect((await report({}, 'linux'))?.ownComputer).toBeUndefined();
+    expect(
+      (await report({ CAIRN_OWN_COMPUTER: 'true' }, 'linux'))?.ownComputerShell,
+    ).toBeUndefined();
   });
 
-  test('the bundled agent-desktop path reports ownComputer', async () => {
-    const caps = await report({ CAIRN_AGENT_DESKTOP: '/Applications/Cairn.app/agent-desktop' });
-    expect(caps?.ownComputer).toBe(true);
+  test('a Linux machine with a display reports ownComputer with no switch', async () => {
+    expect((await report({ DISPLAY: ':0' }, 'linux'))?.ownComputer).toBe(true);
+    expect((await report({ WAYLAND_DISPLAY: 'wayland-0' }, 'linux'))?.ownComputer).toBe(true);
+  });
+
+  test('a Mac reports ownComputer with no switch', async () => {
+    expect((await report({}, 'darwin'))?.ownComputer).toBe(true);
   });
 });
 

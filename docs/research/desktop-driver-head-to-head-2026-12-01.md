@@ -2,31 +2,31 @@
 
 Status: head-to-head measured on macOS only, 2026-12-01. Windows and Linux behavior is not measured (no reachable desktop). No product code changed.
 
-Labels: 实测 = read or run in this session; 推断 = follows from 实测; 猜测 = unverified.
+Labels: measured = read or run in this session; inferred = follows from measured; guessed = unverified.
 
 ## 1. Corrections that change the question
 
 | Claim | Fact |
 |---|---|
-| agent-desktop needs `--headed` and steals focus on macOS | 实测 (agent-desktop 1.4.0 README, `docs/json-output.md`): ref actions are headless by default (accessibility API, no pointer move, no focus take); `--headed` is opt-in physical input; a headless press without `--app`/`--window-id` is refused with `POLICY_DENIED` (`details.effect: focus_steal`); 1.4.0 adds a front guard that returns focus when a command opens a window. |
-| Where the focus steal comes from | 实测 (source): Cairn's wrapper forces it. `host-screen.ts` passes `--headed` for double-click and `press`; `desktop-accessibility.ts` calls `focus-window --headed` before `type` and fallback `set-value`. Fix if agent-desktop wins: stop forcing `--headed` where headless works. |
-| cua-driver is macOS-only | 实测 (release assets 0.70.2): darwin arm64/x64/universal, linux x64/arm64, windows x64/arm64. Not macOS-only. |
+| agent-desktop needs `--headed` and steals focus on macOS | measured (agent-desktop 1.4.0 README, `docs/json-output.md`): ref actions are headless by default (accessibility API, no pointer move, no focus take); `--headed` is opt-in physical input; a headless press without `--app`/`--window-id` is refused with `POLICY_DENIED` (`details.effect: focus_steal`); 1.4.0 adds a front guard that returns focus when a command opens a window. |
+| Where the focus steal comes from | measured (source): Cairn's wrapper forces it. `host-screen.ts` passes `--headed` for double-click and `press`; `desktop-accessibility.ts` calls `focus-window --headed` before `type` and fallback `set-value`. Fix if agent-desktop wins: stop forcing `--headed` where headless works. |
+| cua-driver is macOS-only | measured (release assets 0.70.2): darwin arm64/x64/universal, linux x64/arm64, windows x64/arm64. Not macOS-only. |
 
 ## 2. Static comparison (measured on release assets, 2026-12-01)
 
 | Dimension | agent-desktop 1.4.0 | cua-driver 0.70.2 |
 |---|---|---|
-| Platforms | macOS, Windows, Linux (x64 and arm64 each), 实测 | macOS, Windows, Linux (x64 and arm64 each), 实测 |
-| Archive (darwin arm64) | 2.4 MB tar.gz; two files (`agent-desktop`, `agent-desktop-macos-helper`); runs as an unquarantined download on the Mac mini (macOS 27.2.1), 实测 | 71 MB tar.gz (about 100 MB unpacked: 54 MB `cua-driver`, 43 MB `libcua_driver_sdk.dylib`, `CuaDriver.app`, cursor theme, Node runtime); `permissions status` on the mini answers "isn't installed in Applications (/Applications/CuaDriver.app is missing)", so it expects an app-bundle install in `/Applications`, 实测 |
-| Checksums | per-asset sha256 digests plus `checksums.txt`, matched the downloaded files, 实测 | `checksums.txt` and sigstore bundle per asset; sha256 of the arm64 archive matched, 实测 |
-| macOS permission identity | TCC is granted to the app that launches it (for Cairn: Cairn.app, already the app the owner sees) | grants attach to `CuaDriver.app`, a second app the user must find in System Settings (its own `permissions grant` guide and `permissions vnc` flow exist), 实测 from `--help` |
-| Telemetry | none documented | on by default ("sends content-free product telemetry by default; `cua-driver telemetry disable`"), 实测 from `--help`; a product that ships it must disable it at install |
+| Platforms | macOS, Windows, Linux (x64 and arm64 each), measured | macOS, Windows, Linux (x64 and arm64 each), measured |
+| Archive (darwin arm64) | 2.4 MB tar.gz; two files (`agent-desktop`, `agent-desktop-macos-helper`); runs as an unquarantined download on the Mac mini (macOS 27.2.1), measured | 71 MB tar.gz (about 100 MB unpacked: 54 MB `cua-driver`, 43 MB `libcua_driver_sdk.dylib`, `CuaDriver.app`, cursor theme, Node runtime); `permissions status` on the mini answers "isn't installed in Applications (/Applications/CuaDriver.app is missing)", so it expects an app-bundle install in `/Applications`, measured |
+| Checksums | per-asset sha256 digests plus `checksums.txt`, matched the downloaded files, measured | `checksums.txt` and sigstore bundle per asset; sha256 of the arm64 archive matched, measured |
+| macOS permission identity | TCC is granted to the app that launches it (for Cairn: Cairn.app, already the app the owner sees) | grants attach to `CuaDriver.app`, a second app the user must find in System Settings (its own `permissions grant` guide and `permissions vnc` flow exist), measured from `--help` |
+| Telemetry | none documented | on by default ("sends content-free product telemetry by default; `cua-driver telemetry disable`"), measured from `--help`; a product that ships it must disable it at install |
 | Process model | one-shot CLI JSON envelope per command; Cairn already parses it | long-lived `serve` daemon plus MCP server, update and channel commands; a different integration (new adapter) | 
 | Existing Cairn integration | `host-screen.ts`, `desktop-accessibility.ts`, `host-permissions.ts`, fixtures and tests | none; adapter, probe, permission guide and fixtures would all be new |
 
 ## 3. Behavioral matrix (Mac mini, macOS 27.2.1, 2026-12-01)
 
-Setup (实测): TextEdit is the target, Calculator is the "user's app" brought to the front with `open -a Calculator` before each task. A JXA sampler records the frontmost app and the cursor position every 30 ms during each action. The oracle for results is cua-driver reading TextEdit's accessibility tree, for both drivers. Harness: `~/Pictures/cairn-review/agent-desktop-builtin/h2h.mjs`.
+Setup (measured): TextEdit is the target, Calculator is the "user's app" brought to the front with `open -a Calculator` before each task. A JXA sampler records the frontmost app and the cursor position every 30 ms during each action. The oracle for results is cua-driver reading TextEdit's accessibility tree, for both drivers. Harness: `~/Pictures/cairn-review/agent-desktop-builtin/h2h.mjs`.
 
 ### cua-driver 0.70.2, background mode (measured)
 
@@ -40,7 +40,7 @@ Setup (实测): TextEdit is the target, Calculator is the "user's app" brought t
 | Double-click by pixel `x,y` | refused: `screenshot_context_missing`; capture is skipped with `direct_capture_consent_required` (macOS has not asked whether CuaDriver.app may capture the screen directly) | n/a | n/a | n/a |
 | Type into a WebKit text field (Safari page with an `<input>`) | not reachable: the page input is absent from the AX tree in background mode | n/a | n/a | n/a |
 
-Reading: background type, menu and read are clean and fast. Chords do not trigger menu key equivalents in a background window (推断). Pixel actions need a second macOS consent beyond Accessibility and Screen Recording. Electron was not run (it would need the owner's Cairn.app window).
+Reading: background type, menu and read are clean and fast. Chords do not trigger menu key equivalents in a background window (inferred). Pixel actions need a second macOS consent beyond Accessibility and Screen Recording. Electron was not run (it would need the owner's Cairn.app window).
 
 ### agent-desktop 1.4.0, run through Cairn.app (measured, same harness, sampler and oracle)
 
@@ -48,7 +48,7 @@ Route: `open -g -a /Applications/Cairn.app --env ELECTRON_RUN_AS_NODE=1 --args r
 
 | Task | headless (default) | headed (`--headed`) |
 |---|---|---|
-| Type "hello 12345" into the TextEdit body (`type` by ref) | text arrived, nothing leaked into Calculator; 97 ms, no focus steal, 0 px. The very first run of the day showed TextEdit frontmost once (372 ms); not reproduced on the rerun (猜测: first-run activation of a fresh document) | focus stolen (TextEdit frontmost), text did not arrive in this run |
+| Type "hello 12345" into the TextEdit body (`type` by ref) | text arrived, nothing leaked into Calculator; 97 ms, no focus steal, 0 px. The very first run of the day showed TextEdit frontmost once (372 ms); not reproduced on the rerun (guessed: first-run activation of a fresh document) | focus stolen (TextEdit frontmost), text did not arrive in this run |
 | Menu `Format > Make Plain Text` (`find --surface menubar` then `click`) | applied (menu then offers Make Rich Text); 51 ms, no focus steal, 0 px. Resolving the menu ref is a separate `find` that took up to 5 s when the menu had just changed | not rerun |
 | Read the window (`snapshot`) | typed text present, 4.7 KB; 184 ms, no steal | n/a |
 | Key chord `cmd+a` then `delete` | `cmd+a` refused with `ACTION_FAILED` / `background_chord` ("the target application is not frontmost... no key was sent", `delivery: not_delivered`); `delete` then removed only the last character | applied, success; 721 ms, focus stolen |
@@ -70,6 +70,6 @@ Not measured: Electron targets, "act while the user is typing in another app" (t
 | Archive / install | 71 MB, second app to grant, daemon, telemetry on | 2.4 MB, grant attaches to Cairn.app, one-shot CLI, no telemetry | same |
 | Cairn integration | none (new adapter, probe, guide) | exists | exists |
 
-Reading (推断 from the table): neither driver does real physical input in the background. cua reports "sent" for chords and double-clicks that did not apply, so a caller cannot tell a no-op from success; agent-desktop headless refuses with a typed error and the instruction to escalate, and headed works at the price of taking the focus. On the tasks both can do in the background (type, menu, read) the two are equal on focus and cursor and agent-desktop is faster for type.
+Reading (inferred from the table): neither driver does real physical input in the background. cua reports "sent" for chords and double-clicks that did not apply, so a caller cannot tell a no-op from success; agent-desktop headless refuses with a typed error and the instruction to escalate, and headed works at the price of taking the focus. On the tasks both can do in the background (type, menu, read) the two are equal on focus and cursor and agent-desktop is faster for type.
 
 Recommendation: ship agent-desktop 1.4.0 as the single built-in driver, pinned and checksum-verified from its six release archives, and delete cua-driver from consideration. In our wrapper, stop forcing `--headed` for `type` and fallback `set-value` (headless works); keep `--headed` only as an explicit escalation for double-click, hover, drag and key chords, applied after the headless refusal and surfaced to the user as a focus-taking step. Recorded gap: no driver delivers physical input without taking focus; that is not solvable by adding a second driver.

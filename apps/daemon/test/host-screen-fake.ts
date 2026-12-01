@@ -79,7 +79,7 @@ export function fakeScreen(
     JSON.stringify({ fixtures: FIXTURES, rules: resolved }),
   );
   const screen = new AgentDesktopHostScreen({
-    binary,
+    binary: async () => binary,
     stateDir: path.join(dir, 'state'),
     env: { PATH: process.env.PATH, HOME: dir },
     ...options,

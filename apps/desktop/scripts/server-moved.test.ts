@@ -199,7 +199,6 @@ function runnerOptions(home: string, fetchImpl: typeof fetch) {
     authMode: 'session' as const,
     fetchImpl,
     otelFile: null,
-    agentDesktop: null,
     serveHomes: [] as string[],
     isQuitting: () => true,
   };

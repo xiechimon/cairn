@@ -167,7 +167,7 @@ describe('createHostShellConfinement', () => {
     const conf = createHostShellConfinement({
       home,
       deniedRoots: [serverHome],
-      agentDesktop: join(root, 'agent-desktop', 'agent-desktop'),
+      agentDesktopDir: join(root, 'agent-desktop'),
       platform: 'darwin',
     });
     expect(conf.denied(join(serverHome, 'access-token'))).toBe(true);
@@ -224,7 +224,7 @@ describe('createHostShellConfinement', () => {
       home,
       deniedRoots: [serverHome],
       serverPort: 8123,
-      agentDesktop: join(root, 'agent-desktop', 'agent-desktop'),
+      agentDesktopDir: join(root, 'agent-desktop'),
       platform: 'darwin',
     });
     if (!existsSync('/usr/bin/sandbox-exec')) {
@@ -530,7 +530,7 @@ describe.runIf(process.platform === 'darwin')('host shell seatbelt probe', () =>
         home,
         deniedRoots: [serverHome, socketDir],
         serverPort: port,
-        agentDesktop,
+        agentDesktopDir: join(root, 'agent-desktop'),
       });
       const failures = [
         `/bin/cat '${join(serverHome, 'access-token')}'`,

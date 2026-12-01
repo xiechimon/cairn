@@ -157,7 +157,7 @@ function productionConfinement(): HostShellConfinement {
     cairnHome: `${root}/cairn-home`,
     serverUrl: 'http://127.0.0.1:8787',
     stagingRoot: defaultStagingRoot(),
-    capabilityEnv: { CAIRN_AGENT_DESKTOP: `${root}/agent-desktop/agent-desktop` },
+    capabilityEnv: { CAIRN_OWN_COMPUTER: '1' },
   });
 }
 

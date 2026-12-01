@@ -44,6 +44,11 @@ import {
 import { AgentReachProbe } from './agent-reach.js';
 import { createAcpBackend, createGeminiBackend } from './backend/acp.js';
 import {
+  agentDesktopBinary,
+  agentDesktopInstallRoot,
+  createAgentDesktopManaged,
+} from './backend/agent-desktop-managed.js';
+import {
   type AntigravityInstall,
   type AntigravityManaged,
   type AntigravityProbeOutcome,
@@ -78,7 +83,7 @@ import type { ComputerDesktops } from './computer/desktops.js';
 import { createComputerDispatcher } from './computer/dispatch.js';
 import { HostComputerProvider } from './computer/host.js';
 import { HostDesktops } from './computer/host-desktop.js';
-import { createHostScreenFromEnv, type HostScreen } from './computer/host-screen.js';
+import { createHostScreen, type HostScreen } from './computer/host-screen.js';
 import { ComputerInputFence } from './computer/input-fence.js';
 import { closeOwnerChrome, ownerChromeAvailable } from './computer/owner-chrome.js';
 import { createPhoneAdbBootstrap } from './computer/phone-bootstrap.js';
@@ -164,6 +169,7 @@ export interface MachineLoopOpts {
   hostIdentitySources?: HostIdentitySources;
   legacyRunnerHomes?: readonly string[];
   hostPermissionsProbe?: HostPermissionsProbe;
+  agentDesktopManaged?: ManagedRuntime;
   githubPushProbe?: GithubPushProbe;
   fetchImpl?: typeof fetch;
   client?: MachineApi;
@@ -548,18 +554,35 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
           managedCwdRoot: stepWorkspacesRoot(stagingRoot),
         })
       : undefined);
-  const hostPermissionsProbe = opts.hostPermissionsProbe ?? createHostPermissionsProbe(capEnv);
+  const agentDesktop = agentDesktopBinary(
+    opts.agentDesktopManaged ??
+      createAgentDesktopManaged({
+        root: agentDesktopInstallRoot(paths.home),
+        log: (line) => logger.machine(line),
+        fetchImpl: installFetch,
+        platform,
+      }),
+  );
+  const hostPermissionsProbe =
+    opts.hostPermissionsProbe ?? createHostPermissionsProbe(agentDesktop.current);
   const cairnOrigins = [
     config.serverUrl,
     ...(capEnv.CAIRN_WEB_ORIGINS ?? '').split(',').filter((origin) => origin.trim() !== ''),
   ];
   const hostScreen =
     opts.hostScreen ??
-    createHostScreenFromEnv(capEnv, {
+    createHostScreen({
+      env: capEnv,
+      platform,
+      arch: process.arch,
+      binary: agentDesktop.resolve,
       stateDir: join(paths.home, 'agent-desktop'),
       onPermissionDenied: () => hostPermissionsProbe.refreshNow(),
       cairnOrigins,
     });
+  if (opts.hostScreen === undefined && hostScreen !== undefined) {
+    void trackInstall(agentDesktop.resolve()).catch(() => undefined);
+  }
   const enrolledIdentity = { machineId: '' };
   const computerInputLocks = join(paths.home, 'computer-input');
   const inputFence = new ComputerInputFence(computerInputLocks, () => enrolledIdentity.machineId);

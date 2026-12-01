@@ -33,7 +33,8 @@ function envelopeData(stdout: string | null): Record<string, unknown> | null {
 
 const PERMISSION_STATES = new Set(['granted', 'not_required', 'denied', 'unknown']);
 
-export async function readPermissions(binary: string): Promise<HostPermissions | null> {
+export async function readPermissions(binary: string | null): Promise<HostPermissions | null> {
+  if (binary === null) return null;
   const data = envelopeData(await run(binary, ['permissions']));
   const state = (key: string): string | null => {
     const value = (data?.[key] as { state?: unknown } | undefined)?.state;
@@ -46,7 +47,8 @@ export async function readPermissions(binary: string): Promise<HostPermissions |
   return { accessibility, automation, screenRecording } as HostPermissions;
 }
 
-export async function openPermissionGuide(binary: string): Promise<void> {
+export async function openPermissionGuide(binary: string | null): Promise<void> {
+  if (binary === null) return;
   await run(binary, ['permissions', '--guide'], GUIDE_TIMEOUT_MS);
 }
 

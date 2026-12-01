@@ -37,11 +37,13 @@ export function parseAgentDesktopStatus(stdout: string): HostPermissions | undef
 export type RunStatus = () => Promise<string | null>;
 
 const runStatus =
-  (binary: string): RunStatus =>
+  (binary: () => string | undefined): RunStatus =>
   () =>
     new Promise((resolve) => {
+      const file = binary();
+      if (file === undefined) return resolve(null);
       execFile(
-        binary,
+        file,
         ['status'],
         { timeout: STATUS_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
         (error, stdout) => resolve(error ? null : stdout),
@@ -58,9 +60,8 @@ function refreshAfter(report: HostPermissions | undefined): number {
     : HOST_PERMISSIONS_DENIED_REFRESH_MS;
 }
 
-export function createHostPermissionsProbe(env: NodeJS.ProcessEnv): HostPermissionsProbe {
-  const binary = env.CAIRN_AGENT_DESKTOP;
-  return new HostPermissionsProbe(binary ? runStatus(binary) : async () => null);
+export function createHostPermissionsProbe(binary: () => string | undefined): HostPermissionsProbe {
+  return new HostPermissionsProbe(runStatus(binary));
 }
 
 export class HostPermissionsProbe {

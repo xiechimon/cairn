@@ -36,6 +36,7 @@ import {
   serverVersionResponseSchema,
 } from '@cairn/shared';
 import { reapCredentialProfiles } from '@cairn/shared/credential-profile';
+import { activeManagedBin } from '@cairn/shared/managed-bin';
 import {
   applyShellEnvironment,
   discoverShellEnvironment,
@@ -471,22 +472,20 @@ function bundledRoot(name: string): string {
   return app.isPackaged ? join(process.resourcesPath, name) : join(app.getAppPath(), name);
 }
 
-function bundledMacBinary(name: 'agent-desktop'): string | null {
-  if (process.platform !== 'darwin') return null;
-  const folder = app.isPackaged ? bundledRoot(name) : join(bundledRoot(name), process.arch);
-  return join(folder, name);
-}
-
-function serveOwnComputer(origin: string, binary: string | null): void {
+function serveOwnComputer(origin: string, runnerHome: string | null): void {
+  const installed = () =>
+    runnerHome === null
+      ? null
+      : (activeManagedBin(join(runnerHome, 'tools', 'agent-desktop'))?.command ?? null);
   registerOwnComputerIpc(
     ipcMain,
     (event: IpcMainInvokeEvent) => event.senderFrame?.origin === origin,
-    binary === null
-      ? null
-      : {
-          guide: () => openPermissionGuide(binary),
-          permissions: () => readPermissions(binary),
-        },
+    process.platform === 'darwin' && runnerHome !== null
+      ? {
+          guide: () => openPermissionGuide(installed()),
+          permissions: () => readPermissions(installed()),
+        }
+      : null,
   );
 }
 
@@ -2487,7 +2486,6 @@ async function boot(): Promise<void> {
             }
           : {}),
         otelFile,
-        agentDesktop: bundledMacBinary('agent-desktop'),
         shellEnv: () => desktopShellEnv,
         isQuitting: () => quitting,
       })
@@ -2748,10 +2746,7 @@ async function boot(): Promise<void> {
     }
     serveNotifications(origin);
     servePageActivity(origin);
-    serveOwnComputer(
-      origin,
-      activeConn.kind === 'local' ? bundledMacBinary('agent-desktop') : null,
-    );
+    serveOwnComputer(origin, activeConn.kind === 'local' ? activeRunnerHome : null);
     watchIdleUpdate(activeRunnerHome);
     const restore = takeRelaunchWindow();
     if (restore !== null || !BACKGROUND_LAUNCH) openWindow(origin, restore);

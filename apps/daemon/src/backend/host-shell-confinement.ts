@@ -17,6 +17,7 @@ import { realpathOfNearest } from '@cairn/shared/realpath-nearest';
 import { executableOnPath } from '../computer/contained-spawn.js';
 import { ComputerRefusal } from '../computer/provider.js';
 import { isSafeStagingRoot } from '../computer/staging.js';
+import { agentDesktopInstallRoot } from './agent-desktop-managed.js';
 import {
   CONTAINER_SOCKETS,
   canonicalDeny,
@@ -37,7 +38,7 @@ export interface HostShellConfinementOptions {
   home?: string;
   deniedRoots?: string[];
   serverPort?: number;
-  agentDesktop?: string | null;
+  agentDesktopDir?: string | null;
   platform?: string;
   path?: string;
   xdgRuntimeDir?: string;
@@ -83,21 +84,12 @@ function denyVariants(paths: readonly string[]): string[] {
   return [...new Set(paths.flatMap((path) => [path, canonicalize(path)]))];
 }
 
-function agentDesktopDir(binary: string): string | undefined {
-  const trimmed = binary.trim();
-  if (!isAbsolute(trimmed)) return undefined;
-  const parent = dirname(trimmed);
-  const grandparent = dirname(parent);
-  return /^(arm64|x64)$/.test(basename(parent)) ? grandparent : parent;
-}
-
 export function createHostShellConfinement(
   options: HostShellConfinementOptions = {},
 ): HostShellConfinement {
   const platform = options.platform ?? process.platform;
   const home = options.home ?? homedir();
-  const desktopDir =
-    options.agentDesktop == null ? undefined : agentDesktopDir(options.agentDesktop);
+  const desktopDir = options.agentDesktopDir ?? undefined;
   const xdgRuntimeDir = options.xdgRuntimeDir ?? process.env.XDG_RUNTIME_DIR;
   const runtimeDir =
     platform === 'linux'
@@ -389,7 +381,7 @@ export function runnerHostShellConfinement(runner: {
   return createHostShellConfinement({
     deniedRoots: [runner.cairnHome, join(homedir(), '.cairn'), ...extraDeniedRoots],
     ...(serverPort !== null ? { serverPort } : {}),
-    agentDesktop: runner.capabilityEnv.CAIRN_AGENT_DESKTOP ?? null,
+    agentDesktopDir: agentDesktopInstallRoot(runner.cairnHome),
     stagingRoot: runner.stagingRoot,
   });
 }
