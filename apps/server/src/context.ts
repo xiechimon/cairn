@@ -105,7 +105,6 @@ export interface AppContext {
   clerkAuth?: ClerkAuthContext | null;
   mcpConfigPath: string;
   mcpFetch?: typeof fetch;
-  composioFetch?: typeof fetch;
   mcpOAuthState: McpOAuthState;
   mcpGithubApp?: GithubAppRegistration;
   logger?: Logger;

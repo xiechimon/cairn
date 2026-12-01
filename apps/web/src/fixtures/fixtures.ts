@@ -128,8 +128,6 @@ export {
   resourcesCcLoggedOut,
   resourcesCcMissing,
   resourcesCcNoConfig,
-  resourcesComposioApps,
-  resourcesComposioNoKey,
   resourcesDefault,
   resourcesMailConnected,
   resourcesMailEmpty,

@@ -106,7 +106,7 @@ export function insertConnector(
       label: 'Gmail',
       url: 'https://mcp.test/s/sess-1',
       headerNames: [],
-      authKind: 'composio',
+      authKind: 'none',
       status: opts.status ?? 'connected',
       toolCount: opts.toolCount === undefined ? null : opts.toolCount,
       toolsJson: opts.toolsJson === undefined ? FAKE_MCP_TOOLS : opts.toolsJson,

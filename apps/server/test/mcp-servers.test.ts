@@ -225,40 +225,6 @@ describe('REST surface: GET re-sourced, management write surface deleted (spec 1
     s.dispose();
   });
 
-  test('GET trims a composio connector url to origin — the session id in the path is the credential', async () => {
-    const s = bootServer({ mcpConfigPath: configPath(MIXED) });
-    s.db
-      .insert(mcpConnector)
-      .values({
-        id: 'conn-composio',
-        teamId: s.team.id,
-        slug: 'composio-x',
-        label: 'Composio X',
-        catalogId: null,
-        url: 'https://backend.composio.dev/v3/mcp/session-s3cret-id',
-        headerNames: [],
-        valuesCipher: null,
-        authKind: 'composio',
-        oauthMeta: null,
-        oauthCipher: null,
-        status: 'connected',
-        statusReason: null,
-        toolCount: null,
-        checkedAt: null,
-        authRevision: 1,
-        tokenGeneration: 0,
-        createdAt: 5,
-        updatedAt: 6,
-      })
-      .run();
-    const res = await call(s.app, 'GET', `/api/teams/${s.team.id}/mcp-servers`);
-    const rows = mcpServerRecordSchema.array().parse(await res.json());
-    const composio = rows.find((r) => r.slug === 'composio-x');
-    expect(composio?.url).toBe('https://backend.composio.dev');
-    expect(JSON.stringify(rows)).not.toContain('session-s3cret-id');
-    s.dispose();
-  });
-
   test('GET trims a credential-bearing local entry url to origin + pathname (issue 5173 negative control)', async () => {
     const s = bootServer({
       mcpConfigPath: configPath({

@@ -11,7 +11,6 @@ import { useSearchParams } from 'react-router';
 import { ApiError } from '../api/client.js';
 import {
   useApiMutations,
-  useComposioApps,
   useGithubConnector,
   useMcpConnectors,
   useMcpServers,
@@ -30,7 +29,6 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { PageShell } from '../pages/shell.js';
-import { useComposioRows } from './composio-section.js';
 import { MCP_HREF } from './hrefs.js';
 import { useMailConnectors } from './mail-connectors.js';
 import {
@@ -162,11 +160,7 @@ export function McpServersPage() {
         Date.now(),
       )
     : (fixture.resources?.mcpServers ?? []);
-  const composioQ = useComposioApps(teamId, live);
-  const composioApps = live ? composioQ.data : fixture.resources?.composioApps;
-  const connectors = (
-    live ? (connectorsQ.data ?? []) : (fixture.resources?.mcpConnectors ?? [])
-  ).filter((record) => record.authKind !== 'composio');
+  const connectors = live ? (connectorsQ.data ?? []) : (fixture.resources?.mcpConnectors ?? []);
   const githubQ = useGithubConnector(teamId, live);
   const githubApp = live ? githubQ.data : fixture.resources?.githubConnector;
   const fixtureDialog = fixture.ui?.mcpDialog;
@@ -211,16 +205,6 @@ export function McpServersPage() {
   const mailAvailable = mail.cards.filter((card) => !card.connected);
   const connectedCatalog = new Set(connectors.map((c) => c.catalogId));
   const available = MCP_CATALOG.filter((entry) => !connectedCatalog.has(entry.id));
-  const composio = useComposioRows({
-    live,
-    teamId,
-    data: composioApps,
-    queryError: live && composioQ.isError ? (composioQ.error ?? new Error('composio')) : null,
-    isFetching: live && composioQ.isFetching,
-    onRetry: () => {
-      void composioQ.refetch();
-    },
-  });
   const connectButton = (label: string, onClick: () => void, busy = false) => (
     <Button
       variant="outline"
@@ -280,7 +264,6 @@ export function McpServersPage() {
         action: manageButton(t(card.name), card.open),
       }),
     ),
-    ...composio.items('connected'),
   ];
   const availableItems: IntegrationItem[] = [
     ...available.map(
@@ -303,7 +286,6 @@ export function McpServersPage() {
         action: connectButton(t(card.name), card.open),
       }),
     ),
-    ...composio.items('available'),
   ];
 
   useEffect(() => {
@@ -461,7 +443,6 @@ export function McpServersPage() {
               }
             />
           )}
-          {composio.errorBanner}
           {connectedItems.length > 0 && (
             <SettingsSection title={t('已接入')} testId="mcp-connected">
               <SettingsCard>
@@ -501,7 +482,6 @@ export function McpServersPage() {
         </div>
       </QueryBoundary>
       {mail.dialogs}
-      {composio.dialog}
       <McpConnectorDialog
         target={dialog}
         live={live}

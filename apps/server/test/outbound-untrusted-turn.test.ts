@@ -119,7 +119,7 @@ function world() {
       label: 'Gmail',
       url: 'https://mcp.test/s/sess-1',
       headerNames: [],
-      authKind: 'composio',
+      authKind: 'none',
       status: 'connected',
       toolsJson: TOOLS,
       createdAt: 1,

@@ -65,7 +65,6 @@ async function open(
     if (path === '/api/teams/t1/mcp-connectors') return json([initial]);
     if (path === '/api/teams/t1/mcp-connectors/github')
       return json({ available: false, installUrl: null, connectionReady: false });
-    if (path === '/api/teams/t1/mcp-connectors/composio') return json({ configured: false, apps: [] });
     if (path === '/api/teams/t1/mail/accounts') return json({ accounts: [] });
     if (path === `${base}/check` && method === 'POST') return answer(replies.check, json);
     if (path === base && method === 'PATCH') {

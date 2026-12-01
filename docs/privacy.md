@@ -28,9 +28,8 @@ Data is sent to external services only when you connect an integration, enable a
 
 - **Model providers & subscriptions (`Settings → Model`)**: Prompts, conversation context, tool results, and relevant code snippets are sent to the model providers, subscription backends, or custom endpoints you connect (such as Anthropic, OpenAI / ChatGPT subscription, Google, xAI, GitHub Copilot, Devin, Antigravity, or a custom OpenAI/Anthropic-compatible endpoint). Each provider processes requests under its own terms and privacy policy. To extract durable memories after a conversation has been idle, Cairn sends a bounded excerpt of the new messages, existing memory, and project names to a usable configured HTTP model: first the explicit compaction model, then the current chat model, then the team's default HTTP model. This destination can differ from the chat subscription or provider. Cairn sends nothing for this purpose without a usable HTTP model.
 - **GitHub**: When you connect GitHub or work on a GitHub repository, Cairn communicates with GitHub's API and Git endpoints for repository metadata, branches, pull requests, issues, checks, reviews, and OAuth or GitHub App authentication.
-- **MCP servers, Composio, and mail (`Settings → Apps`)**:
+- **MCP servers and mail (`Settings → Apps`)**:
   - External MCP servers you add receive the tool calls and arguments sent to those servers.
-  - If you add a Composio API key, Cairn connects to Composio (`backend.composio.dev`) to list and run actions on your connected third-party apps.
   - If you configure IMAP/SMTP mail accounts, Cairn communicates directly with the mail servers you specify.
 - **Chat apps (`Settings → Chat apps`)**: If you connect Slack or WeChat, messages and replies exchanged through those bots travel through the corresponding messaging platform.
 - **Push notifications and remote access (`Settings → Remote access`)**:

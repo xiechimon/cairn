@@ -3,17 +3,6 @@ import { isMailSecretName } from '../mail.js';
 import { WEB_BRAVE_KEY_SECRET, WEB_EXA_KEY_SECRET } from '../web-search.js';
 import { recordId } from './common.js';
 
-export const COMPOSIO_SECRET_PREFIX = 'composio.';
-
-export function isComposioSecretName(name: string): boolean {
-  const folded = name
-    .normalize('NFKC')
-    .replace(/\p{Cf}/gu, '')
-    .trim()
-    .toLowerCase();
-  return folded.startsWith(COMPOSIO_SECRET_PREFIX);
-}
-
 export const SECRET_DELIVERIES = ['plaintext', 'http'] as const;
 export const secretDeliverySchema = z.enum(SECRET_DELIVERIES);
 export type SecretDelivery = z.infer<typeof secretDeliverySchema>;
@@ -77,12 +66,7 @@ export function isCredentialSecretName(name: string): boolean {
 }
 
 export function isDaemonReadSecretName(name: string): boolean {
-  return (
-    name === WEB_EXA_KEY_SECRET ||
-    name === WEB_BRAVE_KEY_SECRET ||
-    isMailSecretName(name) ||
-    isComposioSecretName(name)
-  );
+  return name === WEB_EXA_KEY_SECRET || name === WEB_BRAVE_KEY_SECRET || isMailSecretName(name);
 }
 
 export const secretHttpPolicySchema = z.strictObject({

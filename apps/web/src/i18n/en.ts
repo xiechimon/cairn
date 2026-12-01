@@ -2520,16 +2520,7 @@ export const EN: Record<string, string> = {
   '未能连接 {name}': 'Could not connect {name}',
   '未能开始登录，请稍后重试。': 'Could not start the sign-in. Try again later.',
   应用: 'Apps',
-  'Composio API key': 'Composio API key',
-  '这个 API key 未通过检查，请确认完整复制后再保存。':
-    'This API key failed validation. Copy it in full and save again.',
-  '未能移除，请稍后重试。': 'Could not remove it. Try again later.',
-  需要授权: 'Needs authorization',
-  继续授权: 'Continue authorization',
   授权: 'Authorize',
-  '未能接入 {name}，请稍后重试。': 'Could not connect {name}. Try again later.',
-  '未能开始 {name} 的授权，请稍后重试。':
-    'Could not start authorization for {name}. Try again later.',
   '这个标识已被占用，请先删除旧的连接或更换名称。':
     'This identifier is taken. Delete the old connection or pick another name.',
   '{name} 不支持浏览器登录，改用令牌或请求头连接。':
@@ -2847,28 +2838,7 @@ export const EN: Record<string, string> = {
   '连接失败，请检查填写的内容。': 'Could not connect. Check what you entered.',
   '添加规则失败，请重试。': 'Could not add the rule. Try again.',
   邮件: 'Mail',
-  等待授权: 'Waiting for authorization',
-  授权已撤销: 'Authorization revoked',
-  '未能断开 {name}，请稍后重试。': 'Could not disconnect {name}. Try again later.',
   断开: 'Disconnect',
-  'API key 已保存': 'API key saved',
-  更多应用: 'More apps',
-  '用你自己的 Composio 账号接入，需另注册': 'Through your own Composio account, separate sign-up',
-  '用 Composio 接入更多应用': 'Connect more apps with Composio',
-  'API key 已保存，不会再显示。': 'API key saved. It will not be shown again.',
-  '移除 API key': 'Remove API key',
-  '更换 API key': 'Replace API key',
-  保存并列出应用: 'Save and list apps',
-  '列表里其他应用不需要它，点击「接入」即可。':
-    'The other apps in the list do not need it; click Connect.',
-  '要另注册一个 Composio 账号。免费版每月可调用托管应用 2 万次，个人用一般够。':
-    'You need a separate Composio account. The free plan includes 20,000 managed-app calls a month, usually enough for one person.',
-  '授权页上显示的是 Composio：各应用的登录令牌存在 Composio，不在这台电脑上。':
-    "The sign-in page shows Composio: each app's tokens are stored at Composio, not on this computer.",
-  '新的 Composio API key': 'New Composio API key',
-  '在 Composio 控制台的 Settings → API Keys 新建一个，以 ak_ 开头。':
-    'Create one under Settings → API Keys in the Composio dashboard; it starts with ak_.',
-  '打开 Composio 控制台': 'Open the Composio dashboard',
   '自定义 MCP 服务器': 'Custom MCP server',
   登录失效: 'Sign-in expired',
   验证超时: 'Check timed out',
@@ -2928,11 +2898,6 @@ export const EN: Record<string, string> = {
   仅提取所需的访问凭据并加密保存: 'Only the needed credential is extracted and stored encrypted',
   本任务的执行机与执行要求: 'Per-task Runner and capability requirements',
   'Coordinator 的长期记忆': "The Coordinator's long-term memory",
-  '经 Composio 接入的应用都用它授权': 'Apps connected through Composio authorize with it',
-  'Slack、Google 日历、Todoist 等上千个应用，经你自己的 Composio 账号交给 Coordinator。':
-    'Slack, Google Calendar, Todoist and thousands more, handed to the Coordinator through your own Composio account.',
-  'API key 加密存储，经 Composio 接入的应用都用它授权':
-    'The API key is stored encrypted, and apps connected through Composio authorize with it',
   '新邮件会唤醒 Coordinator，回信前先问你。':
     'New mail wakes the Coordinator, and it asks you before replying.',
   '填好服务器即可连接，新邮件会唤醒 Coordinator，回信前先问你。':
@@ -3294,18 +3259,6 @@ export const EN: Record<string, string> = {
   '已转换为 GitHub 仓库': 'Converted to GitHub repository',
   '转换后将改为从 GitHub 仓库（{repo}）克隆执行，不再使用本机文件夹，且不能转回本地形态。':
     'Tasks will clone from {repo} on GitHub instead of the local folder, and this cannot be switched back.',
-  断开后需要重新授权才能使用: 'Reconnect required after disconnecting',
-  '断开 {name}': 'Disconnect {name}',
-  '移除后，经 Composio 接入的所有应用都会断开连接':
-    'Removing this disconnects every app connected through Composio',
-  'Composio API key 无效': 'Composio API key is invalid',
-  'Composio 应用未能加载': 'Composio apps did not load',
-  '已保存的 API key 未被 Composio 接受，其他应用不受影响。请更换或移除 API key。':
-    'Composio rejected the saved API key. Other apps are unaffected. Replace or remove the API key.',
-  '当前无法连接 Composio，其他应用不受影响。请稍后重试，或更换 API key。':
-    'Cannot connect to Composio right now. Other apps are unaffected. Try again later or replace the API key.',
-  '更换或移除 API key': 'Replace or remove API key',
-  打开授权链接: 'Open authorization link',
   取消授权: 'Cancel authorization',
   切换主机: 'Switch host',
   切换并重启: 'Switch and restart',
@@ -3471,13 +3424,6 @@ export const EN: Record<string, string> = {
   '检查 GitHub 仓库授权': 'Check the GitHub repository access',
   检查连接器: 'Check the connector',
   移除连接器: 'Remove the connector',
-  '保存 Composio 密钥': 'Save the Composio key',
-  '移除 Composio 密钥': 'Remove the Composio key',
-  连接应用: 'Connect the app',
-  授权应用: 'Authorize the app',
-  重新连接应用: 'Reconnect the app',
-  检查应用连接: 'Check the app connection',
-  断开应用: 'Disconnect the app',
   保存密钥: 'Save the secret',
   删除密钥: 'Delete the secret',
   撤销浏览器密码授权: 'Revoke the browser password grant',

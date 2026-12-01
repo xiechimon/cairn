@@ -1,6 +1,6 @@
 {
   "frozenFrom": {
-    "sha": "742acc0a8bf374d984b0e956e72d3ccc23a3ef30",
+    "sha": "3345e9336e44d72025ce94fd5568b65bf40b459f",
     "date": "2026-12-01"
   },
   "scope": "apps/web/src; per-face css = *.css minus the ui-debt-gate.mjs WHITELIST (carrier layer); bare controls = <button|<input|<select|<textarea occurrences in *.tsx minus components/ui/; arbitrary values = text-[<len>] and SPACING_UTILITIES-[<len>] (px|rem|em, or interpolated) in *.ts/*.tsx minus components/ui/ and test files; helperText = helper-producing settings/form/dialog props, description/info-tip nodes and SETTINGS_HINT_CLS uses in the same scope; permanentlyDisabledControls = static disabled or disabled={true} JSX attributes plus disabled: true action config in the same scope",
@@ -38,7 +38,7 @@
     }
   },
   "helperText": {
-    "total": 74,
+    "total": 71,
     "files": {
       "board/route-override-dialog.tsx": 2,
       "board/sidebar.tsx": 1,
@@ -58,7 +58,6 @@
       "pages/shell.tsx": 1,
       "resources/antigravity-subscriptions.tsx": 2,
       "resources/claude-subscriptions.tsx": 1,
-      "resources/composio-section.tsx": 3,
       "resources/connect-remote-host-dialog.tsx": 1,
       "resources/create-machine-dialog.tsx": 2,
       "resources/create-provider-dialog.tsx": 1,

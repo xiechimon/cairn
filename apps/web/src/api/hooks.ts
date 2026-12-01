@@ -12,11 +12,6 @@ import type {
   ClerkAuthConfigResponse,
   CodexDevicePollResponse,
   CodexDeviceStartResponse,
-  ComposioApps,
-  ComposioAuthorizeResponse,
-  ComposioConfigured,
-  ComposioConnectBody,
-  ComposioKeyBody,
   ComputerRecord,
   ComputerStep,
   ConversationMessagesResponse,
@@ -1154,13 +1149,6 @@ export const useGithubConnector = (teamId: string | undefined, enabled: boolean)
     enabled: enabled && teamId !== undefined,
   });
 
-export const useComposioApps = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
-    queryKey: ['composioApps', teamId],
-    queryFn: () => api.get<ComposioApps>(`/api/teams/${teamId}/mcp-connectors/composio`),
-    enabled: enabled && teamId !== undefined,
-  });
-
 export const useSkills = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
     queryKey: ['skills', teamId],
@@ -2055,59 +2043,6 @@ export function useApiMutations(teamId: string | undefined) {
     deleteMcpConnector: useMutation({
       meta: { action: '移除连接器' },
       mutationFn: (id: string) => api.del<void>(`/api/teams/${teamId}/mcp-connectors/${id}`),
-      onSuccess: invalidateAll,
-    }),
-    saveComposioKey: useMutation({
-      meta: { action: '保存 Composio 密钥' },
-      mutationFn: (body: ComposioKeyBody) =>
-        api.put<ComposioConfigured>(`/api/teams/${teamId}/mcp-connectors/composio/key`, body),
-      onSuccess: invalidateAll,
-    }),
-    deleteComposioKey: useMutation({
-      meta: { action: '移除 Composio 密钥' },
-      mutationFn: () => api.del<void>(`/api/teams/${teamId}/mcp-connectors/composio/key`),
-      onSuccess: invalidateAll,
-    }),
-    connectComposioApp: useMutation({
-      meta: { action: '连接应用' },
-      mutationFn: (body: ComposioConnectBody) =>
-        api.post<McpConnectorRecord>(`/api/teams/${teamId}/mcp-connectors/composio/toolkits`, body),
-      onSuccess: invalidateAll,
-    }),
-    authorizeComposioApp: useMutation({
-      meta: { action: '授权应用' },
-      mutationFn: (connectorId: string) =>
-        api.post<ComposioAuthorizeResponse>(
-          `/api/teams/${teamId}/mcp-connectors/composio/${connectorId}/authorize`,
-          {},
-        ),
-      onSuccess: invalidateAll,
-    }),
-    reconnectComposioApp: useMutation({
-      meta: { action: '重新连接应用' },
-      mutationFn: (connectorId: string) =>
-        api.post<ComposioAuthorizeResponse>(
-          `/api/teams/${teamId}/mcp-connectors/composio/${connectorId}/reconnect`,
-          {},
-        ),
-      onSuccess: invalidateAll,
-    }),
-    pollComposioApp: useMutation({
-      meta: { action: '检查应用连接' },
-      mutationFn: (connectorId: string) =>
-        api.post<McpConnectorRecord>(
-          `/api/teams/${teamId}/mcp-connectors/composio/${connectorId}/poll`,
-          {},
-        ),
-      onSuccess: invalidateAll,
-    }),
-    revokeComposioApp: useMutation({
-      meta: { action: '断开应用' },
-      mutationFn: (connectorId: string) =>
-        api.post<McpConnectorRecord>(
-          `/api/teams/${teamId}/mcp-connectors/composio/${connectorId}/revoke`,
-          {},
-        ),
       onSuccess: invalidateAll,
     }),
     createSecret: useMutation({

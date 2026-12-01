@@ -112,7 +112,6 @@ export function bootServer(
     pushEndpointHosts?: ReadonlySet<string>;
     mcpConfigPath?: string;
     mcpFetch?: AppContext['mcpFetch'];
-    composioFetch?: AppContext['composioFetch'];
     mcpGithubApp?: AppContext['mcpGithubApp'];
     backupStatusPath?: string;
     backupService?: AppContext['backupService'];
@@ -260,7 +259,6 @@ export function bootServer(
       clerkAuth: opts.clerkAuth ?? null,
       mcpConfigPath: opts.mcpConfigPath ?? join(tmpdir(), `cairn-mcp-absent-${randomUUID()}.json`),
       ...(opts.mcpFetch !== undefined ? { mcpFetch: opts.mcpFetch } : {}),
-      ...(opts.composioFetch !== undefined ? { composioFetch: opts.composioFetch } : {}),
       ...(opts.mcpGithubApp !== undefined ? { mcpGithubApp: opts.mcpGithubApp } : {}),
     };
     const app = createApp(appContext, opts.logger);

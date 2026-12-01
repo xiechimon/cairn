@@ -177,7 +177,6 @@ const GROUPS: Group[] = [
         Icon: Plug,
         keywords: [
           'mcp',
-          'composio',
           'mail',
           'email',
           'imap',

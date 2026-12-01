@@ -55,8 +55,6 @@ const LATIN_ALLOWLIST: Record<string, string> = {
   'pages/project-settings-page.tsx::owner/repo': 'input placeholder example',
   "resources/bulk-secret-dialog.tsx::API_KEY='secret-value'\nNODE_ENV=development":
     '.env format example',
-  'resources/composio-section.tsx::Composio': 'product name',
-  'resources/composio-section.tsx::ak_…': 'token shape example',
   'resources/create-machine-dialog.tsx::XXXX-XXXX': 'pairing code shape',
   'resources/create-provider-dialog.tsx::https://api.example.com/v1': 'URL placeholder',
   'resources/mail-connectors.tsx::imap.example.com': 'hostname placeholder',

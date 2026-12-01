@@ -209,13 +209,7 @@ export const MCP_CONNECTOR_STATUSES = [
 export const mcpConnectorStatusSchema = z.enum(MCP_CONNECTOR_STATUSES);
 export type McpConnectorStatus = z.infer<typeof mcpConnectorStatusSchema>;
 
-export const MCP_CONNECTOR_AUTH_KINDS = [
-  'none',
-  'static',
-  'oauth',
-  'github-app',
-  'composio',
-] as const;
+export const MCP_CONNECTOR_AUTH_KINDS = ['none', 'static', 'oauth', 'github-app'] as const;
 export const mcpConnectorAuthKindSchema = z.enum(MCP_CONNECTOR_AUTH_KINDS);
 export type McpConnectorAuthKind = z.infer<typeof mcpConnectorAuthKindSchema>;
 
