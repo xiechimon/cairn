@@ -32,15 +32,26 @@ test('arriving with no params → the start command for the checked Tailscale ad
   await page.waitForURL((u) => u.pathname === '/app/settings/machines');
 });
 
-test('without a checked Tailscale address the page sends you to Add Runner instead of a command', async ({ page }) => {
+test('without Tailscale ready, the page shows origin commands and 8-character approval code input', async ({
+  page,
+}) => {
   await page.route(TAILSCALE, (route) =>
     route.fulfill({ status: 200, json: { state: 'not-connected', url: null, consentUrl: null } }),
   );
   await page.goto(AUTHORIZE);
-  await expect(
-    card(page).getByText('先在执行机页的「添加执行机」里用 Tailscale 连通这台电脑，命令会出现在这里。'),
-  ).toBeVisible();
-  await expect(card(page).locator('code')).toHaveCount(0);
+  const origin = new URL(page.url()).origin;
+  await expect(card(page).locator('code')).toHaveText([
+    'curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh',
+    `cairn start --server ${origin}`,
+  ]);
+  const code = card(page).getByRole('textbox', { name: '批准码' });
+  const approve = card(page).getByRole('button', { name: '批准', exact: true });
+  await expect(code).toHaveAttribute('placeholder', 'XXXX-XXXX');
+  await code.fill('k7f3');
+  await expect(approve).toBeDisabled();
+  await code.fill('k7f3-q9xm');
+  await expect(approve).toBeEnabled();
+  await expect(card(page)).toContainText('正使用当前页面地址注册');
 });
 
 test('before the first poll answers, confirm is disabled and says it is connecting', async ({ page }) => {

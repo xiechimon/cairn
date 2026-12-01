@@ -1,18 +1,31 @@
-import { statSync } from 'node:fs';
+import { type ChildProcess, spawn } from 'node:child_process';
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { BROWSER_AUTH_HEADER } from '@cairn/shared';
-import { afterEach, describe, expect, test } from 'vitest';
+import { writeOwnerPassword } from '@cairn/shared/owner-password';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { runServerCommand } from '../src/server-command.js';
+import { ensureInitialOwnerPassword, ownerPasswordStartupRefusal } from '../src/server-owner.js';
 import { createPairedDevice } from '../src/services/paired-devices.js';
 import { bootServer, type TestServer } from './helpers.js';
 
+vi.setConfig({ testTimeout: 60_000 });
+
+const serverDir = resolve(import.meta.dirname, '..');
+const repoRoot = resolve(serverDir, '../..');
 const OWNER = 'owner-password-token-0123456789abcdef';
 const PASSWORD = 'correct horse battery';
 
 let server: TestServer | null = null;
+const children: ChildProcess[] = [];
+const dirs: string[] = [];
 
 afterEach(() => {
   server?.dispose();
   server = null;
+  for (const child of children.splice(0)) child.kill('SIGKILL');
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function boot(options: Parameters<typeof bootServer>[0] = {}): TestServer {
@@ -168,5 +181,137 @@ describe('sign-in never waits on another device', () => {
       expect([401, 404], `${method} ${path}`).toContain(res.status);
       expect(res.headers.get('set-cookie') ?? '', `${method} ${path}`).not.toContain('cairn_auth=');
     }
+  });
+});
+
+function tempDir(): string {
+  const dir = makeTestTempDir('cairn-password-env-');
+  dirs.push(dir);
+  return dir;
+}
+
+function bootProcess(env: Record<string, string | undefined>, existingHome?: string) {
+  const home = existingHome ?? tempDir();
+  const webDir = tempDir();
+  writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>cairn</title>');
+  const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+    cwd: serverDir,
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      CAIRN_HOME: home,
+      CAIRN_WEB_DIR: webDir,
+      CAIRN_TOKEN: undefined,
+      CAIRN_REQUIRE_TOKEN: undefined,
+      CAIRN_PASSWORD: undefined,
+      CAIRN_AUTH: undefined,
+      HOST: '127.0.0.1',
+      PORT: '0',
+      ...env,
+    },
+  });
+  children.push(child);
+  let collected = '';
+  child.stdout?.on('data', (chunk) => {
+    collected += chunk;
+  });
+  child.stderr?.on('data', (chunk) => {
+    collected += chunk;
+  });
+  const exited = new Promise<number | null>((done) => child.on('close', (code) => done(code)));
+  return {
+    child,
+    home,
+    output: () => collected,
+    exited,
+    port: () => {
+      const online = collected.split('\n').find((line) => line.includes('cairn-server online'));
+      const port = online === undefined ? undefined : /"port":(\d+)/.exec(online)?.[1];
+      if (port === undefined) throw new Error(`server reported no listening port:\n${collected}`);
+      return Number(port);
+    },
+    untilOnline: async () => {
+      const deadline = Date.now() + 45_000;
+      while (Date.now() < deadline) {
+        if (collected.includes('cairn-server online')) return;
+        await new Promise((tick) => setTimeout(tick, 100));
+      }
+      throw new Error(`server never came online:\n${collected}`);
+    },
+  };
+}
+
+describe('CAIRN_PASSWORD first-boot initialization', () => {
+  test('initializes owner-password.json on first boot under CAIRN_REQUIRE_TOKEN=1 without logging the secret', async () => {
+    const initialPassword = 'initial-container-password-123';
+    const booted = bootProcess({
+      CAIRN_REQUIRE_TOKEN: '1',
+      CAIRN_TOKEN: OWNER,
+      CAIRN_PASSWORD: initialPassword,
+    });
+    await booted.untilOnline();
+    expect(statSync(join(booted.home, 'owner-password.json')).mode & 0o777).toBe(0o600);
+    expect(booted.output()).not.toContain(initialPassword);
+
+    const base = `http://127.0.0.1:${booted.port()}`;
+    const res = await fetch(`${base}/api/auth/password`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        [BROWSER_AUTH_HEADER]: '1',
+      },
+      body: JSON.stringify({ password: initialPassword }),
+    });
+    expect(res.status).toBe(204);
+  });
+
+  test('preserves an existing password when CAIRN_PASSWORD is also set', async () => {
+    const home = tempDir();
+    const changedPassword = 'changed-in-settings-password';
+    writeOwnerPassword(home, changedPassword);
+
+    expect(ownerPasswordStartupRefusal(home, { CAIRN_PASSWORD: 'short' })).toBeNull();
+    expect(
+      ensureInitialOwnerPassword(home, { CAIRN_PASSWORD: 'initial-container-password-123' }),
+    ).toBe('preserved');
+
+    const s = boot({ homeDir: home });
+    expect((await signIn(s, changedPassword)).status).toBe(204);
+    expect((await signIn(s, 'initial-container-password-123')).status).toBe(401);
+  });
+
+  test('refuses a short CAIRN_PASSWORD on fresh boot without writing data or leaking the password', async () => {
+    const shortBoot = bootProcess({
+      CAIRN_REQUIRE_TOKEN: '1',
+      CAIRN_TOKEN: OWNER,
+      CAIRN_PASSWORD: 'shortpw',
+    });
+    const shortCode = await Promise.race([
+      shortBoot.exited,
+      shortBoot.untilOnline().then(() => 'online' as const),
+    ]);
+    expect(shortCode).toBe(1);
+    expect(shortBoot.output()).toContain('CAIRN_PASSWORD');
+    expect(shortBoot.output()).not.toContain('shortpw');
+    expect(shortBoot.output()).not.toContain('cairn-server online');
+    expect(existsSync(join(shortBoot.home, 'owner-password.json'))).toBe(false);
+    expect(existsSync(join(shortBoot.home, 'server'))).toBe(false);
+
+    const longPassword = 'x'.repeat(257);
+    const longRefusal = ownerPasswordStartupRefusal(tempDir(), { CAIRN_PASSWORD: longPassword });
+    expect(longRefusal).toContain('CAIRN_PASSWORD');
+    expect(longRefusal).not.toContain(longPassword);
+  });
+
+  test('treats empty CAIRN_PASSWORD as unset on fresh boot', () => {
+    const home = tempDir();
+    expect(ownerPasswordStartupRefusal(home, { CAIRN_PASSWORD: '' })).toBeNull();
+    expect(ensureInitialOwnerPassword(home, { CAIRN_PASSWORD: '' })).toBe('unset');
+    expect(existsSync(join(home, 'owner-password.json'))).toBe(false);
+  });
+
+  test('Dockerfile installs cairn CLI onto container PATH for password/token commands', () => {
+    const dockerfile = readFileSync(join(repoRoot, 'Dockerfile'), 'utf8');
+    expect(dockerfile).toMatch(/\/usr\/local\/bin\/cairn(?:\s|"|')/);
   });
 });

@@ -10,6 +10,7 @@ services:
     environment:
       CAIRN_REQUIRE_TOKEN: "1"
       CAIRN_TOKEN: ${CAIRN_TOKEN:?Set CAIRN_TOKEN in .env}
+      CAIRN_PASSWORD: ${CAIRN_PASSWORD:-}
       CAIRN_WEB_ORIGIN: https://${CAIRN_DOMAIN:?Set CAIRN_DOMAIN in .env}
       CAIRN_VAPID_SUBJECT: ${CAIRN_VAPID_SUBJECT:-mailto:push@cairn.dev}
       CAIRN_LITESTREAM_BUCKET: ${CAIRN_LITESTREAM_BUCKET:-}

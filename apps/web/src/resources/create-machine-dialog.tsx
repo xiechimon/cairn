@@ -13,6 +13,7 @@ import { SegmentedTabs } from '../components/segmented.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
+import { Separator } from '../components/ui/separator.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
@@ -40,6 +41,23 @@ const ENABLE_STATES = new Set<string>(['off', 'needs-operator', 'needs-https', '
 
 export function startCommand(serverOrigin: string): string {
   return `${PUBLISHED_PACKAGES.cli.command} start --server ${serverOrigin}`;
+}
+
+export function resolveRunnerServerUrl(
+  access: TailscaleAccess | undefined,
+  failed: boolean,
+): { serverUrl: string | null; usingFallbackOrigin: boolean } {
+  if (access?.state === 'ready') {
+    return { serverUrl: access.url, usingFallbackOrigin: false };
+  }
+  if (failed || access !== undefined) {
+    const origin =
+      typeof window !== 'undefined' && /^https?:\/\//.test(window.location?.origin ?? '')
+        ? window.location.origin
+        : null;
+    return { serverUrl: origin, usingFallbackOrigin: true };
+  }
+  return { serverUrl: null, usingFallbackOrigin: false };
 }
 
 export function CopyCommand({ command }: { command: string }) {
@@ -229,7 +247,7 @@ function TailscaleStatus({
   }
 }
 
-function ApproveByCode({ teamId }: { teamId: string | undefined }) {
+export function ApproveByCode({ teamId }: { teamId: string | undefined }) {
   const { t } = useI18n();
   const [code, setCode] = useState('');
   const approve = useApproveMachineEnrollment(teamId);
@@ -288,17 +306,7 @@ export function CreateMachineDialog({ open, onClose, teamName, teamId }: CreateM
       access.state !== 'not-installed',
   );
   const enable = useEnableTailscaleAccess();
-  const fallbackOrigin =
-    typeof window !== 'undefined' && /^https?:\/\//.test(window.location?.origin ?? '')
-      ? window.location.origin
-      : null;
-  const allowManualWithoutTailscale =
-    failed ||
-    access?.state === 'not-installed' ||
-    access?.state === 'not-connected' ||
-    access?.state === 'unreachable';
-  const serverUrl =
-    access?.state === 'ready' ? access.url : allowManualWithoutTailscale ? fallbackOrigin : null;
+  const { serverUrl, usingFallbackOrigin } = resolveRunnerServerUrl(access, failed);
   const startCmd = serverUrl === null ? null : startCommand(serverUrl);
   const discoveryState = discovery.data?.state;
   const discoveryAvailable =
@@ -317,11 +325,13 @@ export function CreateMachineDialog({ open, onClose, teamName, teamId }: CreateM
     );
   }
   const state = failed ? 'failed' : access?.state;
-  const footer = (() => {
+  const tailscaleAction = (() => {
     if (state !== undefined && ENABLE_STATES.has(state)) {
       return (
         <Button
-          className={DIALOG_PRIMARY_BUTTON}
+          variant="outline"
+          size="sm"
+          className="self-start"
           disabled={enable.isPending}
           onClick={() =>
             enable.mutate(undefined, {
@@ -340,17 +350,18 @@ export function CreateMachineDialog({ open, onClose, teamName, teamId }: CreateM
       state === 'failed'
     ) {
       return (
-        <Button className={DIALOG_PRIMARY_BUTTON} onClick={recheck}>
+        <Button variant="outline" size="sm" className="self-start" onClick={recheck}>
           {t('重新检查')}
         </Button>
       );
     }
-    return (
-      <Button className={DIALOG_PRIMARY_BUTTON} onClick={onClose}>
-        {t('完成')}
-      </Button>
-    );
+    return null;
   })();
+  const footer = (
+    <Button className={DIALOG_PRIMARY_BUTTON} onClick={onClose}>
+      {t('完成')}
+    </Button>
+  );
   return (
     <DialogShell
       title={t('添加执行机')}
@@ -366,12 +377,12 @@ export function CreateMachineDialog({ open, onClose, teamName, teamId }: CreateM
       footer={footer}
     >
       <div className="flex flex-col gap-4">
-        {!allowManualWithoutTailscale && (
+        {!usingFallbackOrigin && (
           <p className="m-0 text-ui text-content-secondary">
             {t('两台电脑通过 Tailscale 连接，这台电脑要保持开机联网。')}
           </p>
         )}
-        {!allowManualWithoutTailscale && (
+        {!usingFallbackOrigin && (
           <ol className="m-0 flex list-none flex-col gap-3 p-0">
             <li className={STEP_CLS}>
               <span className={STEP_NUM_CLS}>1</span>
@@ -398,7 +409,7 @@ export function CreateMachineDialog({ open, onClose, teamName, teamId }: CreateM
             {mode === 'desktop' ? (
               <ol className="m-0 flex list-none flex-col gap-3 p-0">
                 <li className={STEP_CLS}>
-                  <span className={STEP_NUM_CLS}>{allowManualWithoutTailscale ? 1 : 2}</span>
+                  <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 1 : 2}</span>
                   <div className={STEP_BODY_CLS}>
                     <span className={STEP_TITLE_CLS}>
                       {t('在另一台电脑安装并打开 Cairn 桌面端')}
@@ -415,14 +426,14 @@ export function CreateMachineDialog({ open, onClose, teamName, teamId }: CreateM
                   </div>
                 </li>
                 <li className={STEP_CLS}>
-                  <span className={STEP_NUM_CLS}>{allowManualWithoutTailscale ? 2 : 3}</span>
+                  <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 2 : 3}</span>
                   <div className={STEP_BODY_CLS}>
                     <span className={STEP_TITLE_CLS}>{t('复制这台主机的地址')}</span>
                     <CopyCommand command={serverUrl} />
                   </div>
                 </li>
                 <li className={STEP_CLS}>
-                  <span className={STEP_NUM_CLS}>{allowManualWithoutTailscale ? 3 : 4}</span>
+                  <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 3 : 4}</span>
                   <div className={STEP_BODY_CLS}>
                     <span className={STEP_TITLE_CLS}>{t('在另一台电脑连接并登录')}</span>
                     <p className={STEP_NOTE_CLS} data-testid="desktop-connect-hint">
@@ -438,14 +449,14 @@ export function CreateMachineDialog({ open, onClose, teamName, teamId }: CreateM
               <div className="flex flex-col gap-3">
                 <ol className="m-0 flex list-none flex-col gap-3 p-0">
                   <li className={STEP_CLS}>
-                    <span className={STEP_NUM_CLS}>{allowManualWithoutTailscale ? 1 : 2}</span>
+                    <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 1 : 2}</span>
                     <div className={STEP_BODY_CLS}>
                       <span className={STEP_TITLE_CLS}>{t('在另一台电脑上安装 CLI')}</span>
                       <CopyCommand command={INSTALL_COMMAND} />
                     </div>
                   </li>
                   <li className={STEP_CLS}>
-                    <span className={STEP_NUM_CLS}>{allowManualWithoutTailscale ? 2 : 3}</span>
+                    <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 2 : 3}</span>
                     <div className={STEP_BODY_CLS}>
                       <span className={STEP_TITLE_CLS}>{t('在另一台电脑上启动执行机')}</span>
                       <CopyCommand command={startCmd} />
@@ -455,7 +466,7 @@ export function CreateMachineDialog({ open, onClose, teamName, teamId }: CreateM
                     </div>
                   </li>
                   <li className={STEP_CLS}>
-                    <span className={STEP_NUM_CLS}>{allowManualWithoutTailscale ? 3 : 4}</span>
+                    <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 3 : 4}</span>
                     <div className={STEP_BODY_CLS}>
                       <span className={STEP_TITLE_CLS}>{t('在这里批准')}</span>
                       <p className={STEP_NOTE_CLS} data-testid="enrollment-code-hint">
@@ -471,10 +482,14 @@ export function CreateMachineDialog({ open, onClose, teamName, teamId }: CreateM
             )}
           </div>
         )}
-        {allowManualWithoutTailscale && (
-          <div className="flex flex-col gap-2 border-t border-border pt-3">
-            <span className={STEP_TITLE_CLS}>{t('用 Tailscale 连通两台电脑')}</span>
-            <TailscaleStatus access={access} failed={failed} />
+        {usingFallbackOrigin && (
+          <div className="flex flex-col gap-3">
+            <Separator />
+            <div className="flex flex-col gap-2">
+              <span className={STEP_TITLE_CLS}>{t('可选：用 Tailscale 跨网络访问')}</span>
+              <TailscaleStatus access={access} failed={failed} />
+              {tailscaleAction}
+            </div>
           </div>
         )}
       </div>

@@ -39,7 +39,12 @@ import { closeUnclaimedUpgrades } from './lib/upgrade-claims.js';
 import { localWorkspaceRoot } from './lib/workspace-root.js';
 import { sealRuntimeOtel, spansDroppedBySeal } from './runtime-otel.js';
 import { runServerCommand } from './server-command.js';
-import { clearLaunchdServerOwner, writeLaunchdServerOwner } from './server-owner.js';
+import {
+  clearLaunchdServerOwner,
+  ensureInitialOwnerPassword,
+  ownerPasswordStartupRefusal,
+  writeLaunchdServerOwner,
+} from './server-owner.js';
 
 import { createS3BackupStore, loadBackupS3Config } from './services/backup-s3.js';
 import { applyPendingRestoreIfAny, createBackupService } from './services/backup-service.js';
@@ -111,7 +116,7 @@ if (commandExit !== null) process.exit(commandExit);
 await applyLoginShellEnv({ onlyWhenNonTty: true });
 
 const loadedConfig = loadConfig();
-const logSecrets = [loadedConfig.authToken ?? ''];
+const logSecrets = [loadedConfig.authToken ?? '', process.env[ENV_VARS.password] ?? ''];
 const logger = createServerLogger(logSecrets, {
   level: process.env.LOG_LEVEL ?? 'info',
   ...(process.env.NODE_ENV === 'production' || BUNDLED_FORM
@@ -128,13 +133,18 @@ if (envProxy.proxy !== null)
     'outbound requests go through the proxy from the environment',
   );
 
-const refusal = authStartupRefusal(loadedConfig);
+const refusal =
+  authStartupRefusal(loadedConfig) ??
+  (loadedConfig.authOff ? null : ownerPasswordStartupRefusal(loadedConfig.homeDir));
 if (refusal !== null) {
   logger.fatal(refusal);
   process.exit(1);
 }
 const config = ensureAccessToken(loadedConfig);
 logSecrets.push(config.authToken ?? '');
+if (!config.authOff && ensureInitialOwnerPassword(config.homeDir) === 'created') {
+  logger.info(`initialized sign-in password from ${ENV_VARS.password}`);
+}
 
 const managedBackupSkillsDir = sharedAgentSkillRoots().some((root) =>
   pathsOverlap(config.skillsDir, root),
@@ -536,7 +546,7 @@ const server = serve(
     writeLaunchdServerOwner(config.homeDir, info.port);
     logger.info(
       { host: info.address, port: info.port, dataDir: config.dataDir, teamId: seeded.team.id },
-      startupMessage(),
+      startupMessage({ host: info.address, port: info.port }),
     );
   },
 );

@@ -120,6 +120,7 @@ test('manual setup commands remain available without Tailscale while Tailscale s
   page,
 }) => {
   const missing = await openDialog(page, `${MACHINES}&tailscale=not-installed`);
+  const pageOrigin = new URL(page.url()).origin;
   await expect(missing.getByTestId('add-machine-mode-tabs').getByRole('tab')).toHaveText([
     '安装桌面端',
     '仅装命令行',
@@ -131,14 +132,25 @@ test('manual setup commands remain available without Tailscale while Tailscale s
     'https://tailscale.com/download',
   );
   await expect(missing.getByRole('button', { name: '重新检查' })).toBeVisible();
+  await expect(missing.getByRole('button', { name: '完成' })).toBeEnabled();
+
+  await missing.getByRole('tab', { name: '仅装命令行' }).click();
+  await expect(missing.locator('code').nth(1)).toHaveText(`cairn start --server ${pageOrigin}`);
+  const missingCode = missing.getByRole('textbox', { name: '批准码' });
+  await expect(missingCode).toHaveAttribute('placeholder', 'XXXX-XXXX');
+  await missingCode.fill('k7f3-q9xm');
+  await expect(missing.getByRole('button', { name: '批准', exact: true })).toBeEnabled();
 
   const off = await openDialog(page, `${MACHINES}&tailscale=off`);
   await expect(off.getByText('点「开启」后', { exact: false })).toBeVisible();
-  await expect(off.locator('code')).toHaveCount(0);
+  await expect(off.locator('code').first()).toHaveText(pageOrigin);
   await expect(off.getByRole('button', { name: '开启' })).toBeVisible();
-  await expect(off.getByRole('button', { name: '完成' })).toHaveCount(0);
+  await expect(off.getByRole('button', { name: '完成' })).toBeEnabled();
 
   const operator = await openDialog(page, `${MACHINES}&tailscale=needs-operator`);
-  await expect(operator.locator('code')).toHaveText(['sudo tailscale set --operator=$USER']);
+  await expect(operator.locator('code')).toHaveText([
+    pageOrigin,
+    'sudo tailscale set --operator=$USER',
+  ]);
   await expect(operator.getByRole('button', { name: '重试' })).toBeVisible();
 });

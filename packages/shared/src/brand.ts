@@ -54,6 +54,7 @@ export const ENV_VARS = {
   githubOauthClientId: 'CAIRN_GITHUB_OAUTH_CLIENT_ID',
   githubOauthClientSecret: 'CAIRN_GITHUB_OAUTH_CLIENT_SECRET',
   token: 'CAIRN_TOKEN',
+  password: 'CAIRN_PASSWORD',
   requireToken: 'CAIRN_REQUIRE_TOKEN',
   auth: 'CAIRN_AUTH',
   skillsDir: 'CAIRN_SKILLS_DIR',

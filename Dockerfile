@@ -42,7 +42,9 @@ COPY --from=build /src/apps/web/dist ./web
 COPY --from=litestream /usr/local/bin/litestream /usr/local/bin/litestream
 COPY scripts/litestream-config.mjs ./litestream-config.mjs
 COPY scripts/docker-entrypoint.sh /usr/local/bin/cairn-entrypoint
-RUN chmod 0755 /usr/local/bin/cairn-entrypoint && mkdir /data && chown node:node /data
+RUN printf '#!/bin/sh\nexec node /app/dist/index.mjs "$@"\n' > /usr/local/bin/cairn \
+  && chmod 0755 /usr/local/bin/cairn /usr/local/bin/cairn-entrypoint \
+  && mkdir /data && chown node:node /data
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=8787

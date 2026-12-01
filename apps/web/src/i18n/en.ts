@@ -1253,6 +1253,7 @@ export const EN: Record<string, string> = {
   '两台电脑通过 Tailscale 连接，这台电脑要保持开机联网。':
     'The two computers connect through Tailscale; this computer has to stay on and online.',
   '用 Tailscale 连通两台电脑': 'Connect the two computers with Tailscale',
+  '可选：用 Tailscale 跨网络访问': 'Optional: connect over Tailscale for remote access',
   '在另一台电脑上安装 CLI': 'Install the CLI on the other computer',
   在另一台电脑上启动执行机: 'Start the Runner on the other computer',
   '之后它在后台运行，可以关掉终端。': 'It then runs in the background; you can close the terminal.',
@@ -1352,8 +1353,6 @@ export const EN: Record<string, string> = {
   加入凭证已过期: 'The enrollment credential expired',
   安装被中断: 'Setup was interrupted',
   '正在开启…': 'Turning on…',
-  '先在执行机页的「添加执行机」里用 Tailscale 连通这台电脑，命令会出现在这里。':
-    'First connect this computer with Tailscale under Add Runner on the Runners page; the commands then appear here.',
   '正在配对…': 'Pairing…',
   重新发送: 'Send again',
   '配对链接无效或已过期。': 'The pairing link is invalid or expired.',
@@ -1362,8 +1361,11 @@ export const EN: Record<string, string> = {
   作废配对码: 'Revoke code',
   进入: 'Continue',
   授权执行机: 'Authorize Runner',
-  '在要接入的电脑上依次运行这两条命令。终端会给出授权链接，打开它就能确认。':
-    'Run these two commands, in order, on the computer you are adding. The terminal prints an authorization link; open it to confirm.',
+  '正在检查服务器地址…': 'Checking server address…',
+  '在要接入的电脑上依次运行这两条命令。终端会给出授权链接，打开它就能确认，或直接把终端显示的批准码填在下方。':
+    'Run these two commands, in order, on the computer you are adding. Open the authorization link printed in the terminal, or enter the approval code below.',
+  '正使用当前页面地址注册；如需跨网络访问，可在设置中配置 Tailscale。':
+    'Registering with the current page address; configure Tailscale in Settings if you need cross-network access.',
   '无法连接服务器，正在重试。请检查网络。':
     'Cannot connect to the server; retrying. Check the network.',
   '有一台执行机请求加入你的团队。': 'A Runner is asking to join your team.',

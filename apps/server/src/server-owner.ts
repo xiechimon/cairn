@@ -7,6 +7,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { ENV_VARS, OWNER_PASSWORD_MAX_CHARS, OWNER_PASSWORD_MIN_CHARS } from '@cairn/shared';
+import { hasOwnerPassword, writeOwnerPassword } from '@cairn/shared/owner-password';
 
 export const SERVER_OWNER_FILE = 'server-owner.json';
 export const CAIRN_MANAGED_BY_ENV = 'CAIRN_MANAGED_BY';
@@ -63,4 +65,32 @@ export function clearLaunchdServerOwner(
   } catch {
     return false;
   }
+}
+
+function configuredInitialPassword(env: NodeJS.ProcessEnv): string | null {
+  const raw = env[ENV_VARS.password];
+  return raw !== undefined && raw !== '' ? raw : null;
+}
+
+export function ownerPasswordStartupRefusal(
+  homeDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  const password = configuredInitialPassword(env);
+  if (password === null || hasOwnerPassword(homeDir)) return null;
+  if (password.length < OWNER_PASSWORD_MIN_CHARS || password.length > OWNER_PASSWORD_MAX_CHARS) {
+    return `${ENV_VARS.password} must be between ${OWNER_PASSWORD_MIN_CHARS} and ${OWNER_PASSWORD_MAX_CHARS} characters — refusing to start`;
+  }
+  return null;
+}
+
+export function ensureInitialOwnerPassword(
+  homeDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+): 'created' | 'preserved' | 'unset' {
+  const password = configuredInitialPassword(env);
+  if (password === null) return 'unset';
+  if (hasOwnerPassword(homeDir)) return 'preserved';
+  writeOwnerPassword(homeDir, password);
+  return 'created';
 }

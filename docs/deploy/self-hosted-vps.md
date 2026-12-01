@@ -31,14 +31,15 @@ Restrict `.env` permissions so other users on the host cannot read the token:
 chmod 600 .env
 ```
 
-Minimal required values in `deploy/vps/.env`:
+Minimal required values in `deploy/vps/.env` (also set `CAIRN_PASSWORD` to an initial browser sign-in password of at least 8 characters):
 
 ```sh
 CAIRN_DOMAIN=cairn.example.com
 CAIRN_TOKEN=<output from openssl rand -hex 32>
+CAIRN_PASSWORD=<at least 8 characters>
 ```
 
-Keep `CAIRN_TOKEN` in a password manager as well; Docker Compose passes it into the container, where `CAIRN_REQUIRE_TOKEN=1` refuses startup if the token is empty.
+Keep `CAIRN_TOKEN` in a password manager as well; Docker Compose passes it into the container, where `CAIRN_REQUIRE_TOKEN=1` refuses startup if the token is empty. On first boot, when no password exists in `/data/owner-password.json`, Cairn hashes `CAIRN_PASSWORD` into `/data/owner-password.json` (`0600`); later restarts preserve any password you change in **Settings → Remote access → Sign-in password** or via `cairn password`.
 
 ## 2. Build and start Cairn + Caddy
 
@@ -59,7 +60,13 @@ Wait until Caddy acquires the certificate and `https://$CAIRN_DOMAIN/app` loads 
 
 ## 3. Sign in from your browser and enroll a Runner
 
-Open `https://<your-domain>/app` in your browser, click **Sign in with access token**, and paste the `CAIRN_TOKEN` value from `deploy/vps/.env` to establish your owner session.
+Open `https://<your-domain>/app` in your browser and sign in with the `CAIRN_PASSWORD` you set in `deploy/vps/.env`. If you left `CAIRN_PASSWORD` unset or want to generate a new random sign-in password inside the running container, run:
+
+```sh
+docker compose exec cairn cairn password
+```
+
+You can change the sign-in password later under **Settings → Remote access → Sign-in password**.
 
 To sign in another browser or mobile device without sharing the owner token, mint a one-time pairing link with `CAIRN_TOKEN` and open `https://<your-domain>/app#pair=<code>&env=<environmentId>` using the returned fields:
 

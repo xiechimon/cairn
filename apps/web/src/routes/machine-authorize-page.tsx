@@ -2,6 +2,7 @@ import type { MachineEnrollPollResponse } from '@cairn/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { ApiError, api } from '../api/client.js';
+import { useLiveData } from '../api/provider.js';
 import { withCodeSpans } from '../components/notice-banner.js';
 import { Button } from '../components/ui/button.js';
 import { Card } from '../components/ui/card.js';
@@ -9,8 +10,10 @@ import { DIALOG_TITLE_CLS } from '../components/ui/dialog-shell.js';
 import { DEMO_MODE } from '../demo/demo-gate.js';
 import { useI18n } from '../i18n/provider.js';
 import {
+  ApproveByCode,
   CopyCommand,
   INSTALL_COMMAND,
+  resolveRunnerServerUrl,
   startCommand,
   useRunnerServerAccess,
 } from '../resources/create-machine-dialog.js';
@@ -24,6 +27,7 @@ const DESC_CLASS = 'm-0 text-ui text-content-secondary';
 
 export function MachineAuthorizePage() {
   const { t } = useI18n();
+  const { teamId } = useLiveData();
   const { search } = useLocation();
   const [searchParams] = useSearchParams();
   const enrollId = searchParams.get('enroll');
@@ -33,7 +37,7 @@ export function MachineAuthorizePage() {
   const [code, setCode] = useState<string | null>(null);
   const [polled, setPolled] = useState(false);
   const [pollFailed, setPollFailed] = useState(false);
-  const { access } = useRunnerServerAccess(phase === 'idle');
+  const { access, failed: accessFailed } = useRunnerServerAccess(phase === 'idle');
   const stopped = useRef(false);
   useEffect(() => {
     stopped.current = false;
@@ -87,7 +91,7 @@ export function MachineAuthorizePage() {
     }
   };
 
-  const serverUrl = access?.state === 'ready' ? access.url : null;
+  const { serverUrl, usingFallbackOrigin } = resolveRunnerServerUrl(access, accessFailed);
   const backSearch = new URLSearchParams(search);
   backSearch.delete('enroll');
   const waiting = phase === 'pending' || phase === 'authorizing';
@@ -99,16 +103,22 @@ export function MachineAuthorizePage() {
           <h1 className={DIALOG_TITLE_CLS}>{t('授权执行机')}</h1>
           {phase === 'idle' &&
             (serverUrl === null ? (
-              <p className={DESC_CLASS}>
-                {t('先在执行机页的「添加执行机」里用 Tailscale 连通这台电脑，命令会出现在这里。')}
-              </p>
+              <p className={DESC_CLASS}>{t('正在检查服务器地址…')}</p>
             ) : (
               <>
                 <p className={DESC_CLASS}>
-                  {t('在要接入的电脑上依次运行这两条命令。终端会给出授权链接，打开它就能确认。')}
+                  {t(
+                    '在要接入的电脑上依次运行这两条命令。终端会给出授权链接，打开它就能确认，或直接把终端显示的批准码填在下方。',
+                  )}
                 </p>
                 <CopyCommand command={INSTALL_COMMAND} />
                 <CopyCommand command={startCommand(serverUrl)} />
+                <ApproveByCode teamId={teamId} />
+                {usingFallbackOrigin && (
+                  <p className="m-0 text-meta text-content-secondary">
+                    {t('正使用当前页面地址注册；如需跨网络访问，可在设置中配置 Tailscale。')}
+                  </p>
+                )}
               </>
             ))}
           {waiting && (
