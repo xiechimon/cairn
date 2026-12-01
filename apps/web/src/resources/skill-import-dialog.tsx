@@ -73,10 +73,7 @@ function importable(c: CandidateItem): boolean {
   return !c.alreadyImported && c.problem === null;
 }
 
-function addableCandidates(
-  candidates: CandidateItem[],
-  selected: Set<string>,
-): CandidateItem[] {
+function addableCandidates(candidates: CandidateItem[], selected: Set<string>): CandidateItem[] {
   const taken = new Set(candidates.filter((c) => selected.has(c.sourcePath)).map((c) => c.id));
   const out: CandidateItem[] = [];
   for (const c of candidates) {
@@ -269,8 +266,7 @@ export function SkillImportDialog({ open, onClose }: { open: boolean; onClose: (
   const trimmedSource = source?.trim() ?? '';
   const sourceFilled = trimmedSource !== '';
   const busy = importing || mutations.importSkill.isPending;
-  const submittable =
-    !busy && (tab === 'github' ? selected.size > 0 : sourceFilled);
+  const submittable = !busy && (tab === 'github' ? selected.size > 0 : sourceFilled);
 
   const toggle = (c: CandidateItem) =>
     setSelected((prev) => {

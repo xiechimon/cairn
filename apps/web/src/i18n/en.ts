@@ -874,6 +874,12 @@ export const EN: Record<string, string> = {
   '拉取来源失败——稍后重试。': 'Fetching the source failed — try again later.',
   '导入失败，请重试。': 'Import failed. Try again.',
   全选: 'Select all',
+  '导入 {count} 个': 'Import {count}',
+  已导入: 'Imported',
+  已勾选另一个同名技能: 'Another skill with this name is selected',
+  'SKILL.md 缺少名称': 'SKILL.md has no name',
+  名称不能用作目录名: 'The name cannot be used as a directory name',
+  'SKILL.md 缺少描述': 'SKILL.md has no description',
   搜索技能: 'Search skills',
   '来自 {name}': 'From {name}',
   '这个技能在 {name} 的技能文件夹里，要修改请到那台电脑上改。':
