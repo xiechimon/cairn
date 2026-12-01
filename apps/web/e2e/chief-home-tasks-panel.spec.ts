@@ -583,7 +583,8 @@ test('Made groups the last seven days by kind and everything older under Earlier
   await expect(first.locator('img')).toHaveCount(1);
   const other = groups.nth(2).getByTestId('made-card').first();
   await expect(other.locator('img')).toHaveCount(0);
-  await expect(other.getByTestId('made-card-preview')).toBeEmpty();
+  await expect(other.getByTestId('made-card-preview')).toHaveText('');
+  await expect(other.getByTestId('made-card-empty-icon')).toHaveAttribute('data-kind', 'other');
   const box = await first.boundingBox();
   const second = await groups.nth(0).getByTestId('made-card').nth(1).boundingBox();
   expect(Math.abs((box?.y ?? 0) - (second?.y ?? 1))).toBeLessThan(1);

@@ -1,5 +1,17 @@
 import { isInfoOutput } from '@cairn/shared';
-import { ChevronLeft, ChevronRight, Lock, Presentation } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  File,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  Globe,
+  Link2,
+  Lock,
+  Palette,
+  Presentation,
+} from 'lucide-react';
 import {
   type FocusEvent,
   type ReactNode,
@@ -23,7 +35,18 @@ import {
   THUMB_MAX_BYTES,
   usePageHtml,
 } from './made-files.js';
-import { MADE_GROUP_LABEL, type MadeGroupKey } from './made-groups.js';
+import { MADE_GROUP_LABEL, type MadeGroupKey, madeGroupOf } from './made-groups.js';
+
+const EMPTY_ICON = {
+  document: FileText,
+  design: Palette,
+  page: Globe,
+  slides: Presentation,
+  image: FileImage,
+  dataset: FileSpreadsheet,
+  link: Link2,
+  other: File,
+} as const;
 
 const CARD_CLS =
   'relative flex h-38 w-full flex-col overflow-hidden rounded-(--radius-card) bg-background px-4 pt-3.5 pb-3 shadow-(--e1-lift) dark:bg-card';
@@ -96,6 +119,8 @@ export function MadeCard({
     todo.madeKind === 'slides'
       ? todo.deliverables?.items.find((item) => item.kind === 'slides')
       : undefined;
+  const emptyKind = madeGroupOf(todo) ?? 'other';
+  const EmptyIcon = EMPTY_ICON[emptyKind];
   return (
     <li ref={ref} className="flex snap-start">
       <article data-testid="made-card" className={`${CARD_CLS} hover:bg-(--menu-hover)`}>
@@ -130,13 +155,20 @@ export function MadeCard({
             >
               {excerpt}
             </p>
+          ) : loading ? (
+            <div data-testid="made-card-excerpt-loading" className="flex flex-col gap-2 pt-1">
+              <Skeleton className={`h-2.5 w-full ${BAR}`} />
+              <Skeleton className={`h-2.5 w-3/4 ${BAR}`} />
+            </div>
           ) : (
-            loading && (
-              <div data-testid="made-card-excerpt-loading" className="flex flex-col gap-2 pt-1">
-                <Skeleton className={`h-2.5 w-full ${BAR}`} />
-                <Skeleton className={`h-2.5 w-3/4 ${BAR}`} />
-              </div>
-            )
+            <div
+              data-testid="made-card-empty-icon"
+              data-kind={emptyKind}
+              aria-hidden="true"
+              className="flex size-full items-center justify-center text-content-tertiary"
+            >
+              <EmptyIcon className="size-5.5" />
+            </div>
           )}
         </div>
         <div className="pointer-events-none relative mt-2 flex h-5 flex-none items-center gap-2">
