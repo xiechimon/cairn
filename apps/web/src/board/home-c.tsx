@@ -1,4 +1,4 @@
-import { ListChecks, MessageSquareWarning, PackageCheck } from 'lucide-react';
+import { ListChecks, MessageSquareWarning, PackageCheck, Plus } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useApiMutations, useProjects, usePrs } from '../api/hooks.js';
@@ -44,6 +44,7 @@ import {
   messageJumpStep,
   questionHitHref,
 } from './message-jump.js';
+import { mobileNewProjectHref, shouldShowMobileEmptyNewProject } from './mobile-shell-model.js';
 import { NarrowTopControls, useNarrowChrome } from './narrow-chrome.js';
 import { composeRequest } from './open-composer.js';
 import { PhoneTabs } from './phone-tabs.js';
@@ -519,7 +520,6 @@ export function HomeC({
       })}
       pane={pane}
       badge={badge}
-      onTasks={() => togglePane('tasks')}
       computers={
         <MachineChip
           round
@@ -685,6 +685,29 @@ export function HomeC({
               onTrace={openTrace}
             />
           )}
+          {shouldShowMobileEmptyNewProject({
+            narrow,
+            fallbackOnly,
+            setupEmpty,
+            projectId,
+            archived: archived !== null,
+            shownProjectsCount: shownProjects.length,
+          }) && (
+            <div
+              data-testid="mobile-empty-new-project"
+              className="pointer-events-none absolute inset-x-0 top-22 z-10 flex justify-center px-5"
+            >
+              <Button
+                type="button"
+                variant="outline"
+                className="pointer-events-auto min-h-11 gap-2 rounded-full bg-popover px-4 text-ui text-foreground shadow-(--e1)"
+                onClick={() => navigate(mobileNewProjectHref(location.search))}
+              >
+                <Plus aria-hidden className="size-4" strokeWidth={1.75} />
+                {t('新建项目')}
+              </Button>
+            </div>
+          )}
           {banner != null && (
             <div
               data-home-banner=""
@@ -769,26 +792,18 @@ function NarrowChrome({
   channelLabel,
   pane,
   badge,
-  onTasks,
   computers,
 }: {
   mark: ReactNode;
   channelLabel?: string | null;
   pane: WorkPane | null;
   badge: number;
-  onTasks: () => void;
   computers: ReactNode;
 }) {
   const keyboardOpen = useNarrowChrome();
   return (
     <>
-      <NarrowTopControls
-        mark={mark}
-        channelLabel={channelLabel}
-        tasksOpen={pane === 'tasks'}
-        badge={badge}
-        onTasks={onTasks}
-      />
+      <NarrowTopControls mark={mark} channelLabel={channelLabel} />
       {!keyboardOpen && <PhoneTabs pane={pane} badge={badge} computers={computers} />}
     </>
   );

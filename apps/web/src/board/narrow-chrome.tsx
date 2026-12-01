@@ -1,11 +1,11 @@
 import { cn } from 'cn';
-import { ListChecks, TextAlignStart } from 'lucide-react';
+import { TextAlignStart } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
 import { setDrawerOpen, useDrawerOpen } from './narrow-drawer.js';
-import { NARROW_FLOAT_CLS, NARROW_ICON_CLS, NeedsYouCount } from './phone-tabs.js';
+import { NARROW_FLOAT_CLS, NARROW_ICON_CLS } from './phone-tabs.js';
 
 const KEYBOARD_MIN_PX = 150;
 
@@ -58,20 +58,13 @@ export function useNarrowChrome(): boolean {
 
 export function NarrowTopControls({
   mark,
-  tasksOpen,
-  badge,
-  onTasks,
   channelLabel = null,
 }: {
   mark: ReactNode;
-  tasksOpen: boolean;
-  badge: number;
-  onTasks: () => void;
   channelLabel?: string | null;
 }) {
   const { t } = useI18n();
   const drawerOpen = useDrawerOpen();
-  const tasksLabel = badge > 0 ? t('任务，{n} 件等你', { n: badge }) : t('任务');
   return (
     <div
       data-slot="narrow-top"
@@ -103,26 +96,6 @@ export function NarrowTopControls({
           </span>
         )}
         <div className="absolute inset-x-0 top-1">{mark}</div>
-        <IconTooltip
-          label={tasksLabel}
-          side="bottom"
-          trigger={
-            <Button
-              variant="ghost"
-              size="icon"
-              data-testid="tasks-toggle"
-              aria-pressed={tasksOpen}
-              onClick={onTasks}
-              className={cn(
-                FLOAT_BUTTON_CLS,
-                'right-4 aria-pressed:bg-(--card-button) aria-pressed:text-(--text-on-accent) dark:aria-pressed:bg-(--card-button)',
-              )}
-            />
-          }
-        >
-          <ListChecks aria-hidden className={NARROW_ICON_CLS} strokeWidth={1.75} />
-          <NeedsYouCount count={badge} className="-top-1 -right-1" />
-        </IconTooltip>
       </div>
     </div>
   );

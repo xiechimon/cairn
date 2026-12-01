@@ -33,50 +33,35 @@ for (const viewport of [
       expect(markBox!.width).toBe(62);
       expect(Math.abs(markBox!.x + markBox!.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(1);
       expect(menu.y).toBe(12);
-      const right = await box(page, 'tasks-toggle');
-      expect(right.width).toBe(46);
-      expect(right.height).toBe(46);
-      expect(right.y).toBe(menu.y);
-      expect(Math.round(viewport.width - right.x - right.width)).toBe(16);
-      const radius = (testId: string) =>
-        page.getByTestId(testId).first().evaluate((node) => getComputedStyle(node).borderRadius);
-      expect(await radius('tasks-toggle')).toBe(await radius('narrow-menu'));
-      const shadow = (testId: string) =>
-        page.getByTestId(testId).first().evaluate((node) => getComputedStyle(node).boxShadow);
-      expect(await shadow('tasks-toggle')).toBe(await shadow('narrow-menu'));
+      await expect(page.getByTestId('tasks-toggle')).toHaveCount(0);
       expect(await shadow('machines-button')).toBe(await shadow('narrow-menu'));
       expect(
         await tabs(page).evaluate((node) => getComputedStyle(node).boxShadow),
       ).toBe(await shadow('narrow-menu'));
-      await expect(page.getByTestId('tasks-toggle').getByTestId('tasks-badge')).toHaveText('3');
+      await expect(tabs(page).getByTestId('tasks-badge')).toHaveText('3');
       expect(await overflow(page)).toBe(0);
     });
 
-    test('count badges are the reference blue with a white digit, top and bottom', async ({
+    test('count badges are the reference blue with a white digit in the bottom tab bar', async ({
       page,
     }) => {
       await page.goto(HOME);
-      for (const badge of [
-        page.getByTestId('tasks-toggle').getByTestId('tasks-badge'),
-        tabs(page).getByTestId('tasks-badge'),
-      ]) {
-        await expect(badge).toHaveCSS('background-color', BADGE_BLUE);
-        await expect(badge).toHaveCSS('color', 'rgb(255, 255, 255)');
-        const size = await badge.boundingBox();
-        expect(size!.height).toBe(18);
-      }
+      const badge = tabs(page).getByTestId('tasks-badge');
+      await expect(badge).toHaveCSS('background-color', BADGE_BLUE);
+      await expect(badge).toHaveCSS('color', 'rgb(255, 255, 255)');
+      const size = await badge.boundingBox();
+      expect(size!.height).toBe(18);
     });
 
-    test('the top right holds only the tasks button: no avatar or account button', async ({
+    test('the top bar omits duplicate tasks button, avatar, and account button', async ({
       page,
     }) => {
       await page.goto(HOME);
-      await expect(page.getByTestId('tasks-toggle')).toHaveCount(1);
-      await expect(top(page).getByRole('button')).toHaveCount(3);
+      await expect(page.getByTestId('tasks-toggle')).toHaveCount(0);
+      await expect(top(page).getByRole('button')).toHaveCount(2);
       await expect(top(page).getByRole('button', { name: 'Coordinator 运行记录' })).toHaveCount(1);
       await expect(top(page).getByRole('button', { name: '账号' })).toHaveCount(0);
       await expect(top(page).locator('img')).toHaveCount(0);
-      await expect(page.getByTestId('tasks-toggle')).toHaveAccessibleName('任务，3 件等你');
     });
 
     test('the status mark is bare ink with no disc, carrying its state in its name, with no label chip', async ({
@@ -106,12 +91,12 @@ for (const viewport of [
       await tab(page, /任务/).click();
       await expect(page).toHaveURL(/[?&]pane=tasks/);
       await expect(page.getByRole('complementary', { name: '任务' })).toBeVisible();
-      await expect(page.getByTestId('tasks-toggle')).toHaveAttribute('aria-pressed', 'true');
+      await expect(tab(page, /任务/)).toHaveAttribute('aria-current', 'page');
       await tab(page, /成果/).click();
       await expect(page).toHaveURL(/[?&]pane=made/);
       await expect(page.getByRole('complementary', { name: '成果' })).toBeVisible();
       await expect(tab(page, /成果/)).toHaveAttribute('aria-current', 'page');
-      await expect(page.getByTestId('tasks-toggle')).toHaveAttribute('aria-pressed', 'false');
+      await expect(tab(page, /任务/)).not.toHaveAttribute('aria-current', 'page');
       await page.getByTestId('machines-button').click();
       await expect(page).toHaveURL(/[?&]pane=machines/);
       await expect(page.getByRole('complementary', { name: '执行机' })).toBeVisible();

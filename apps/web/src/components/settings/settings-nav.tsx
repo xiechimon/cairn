@@ -125,7 +125,7 @@ export function SettingsTabStrip({
   return (
     <nav
       aria-label={t('设置分区')}
-      className="relative flex h-10 flex-none items-center gap-1 px-4"
+      className="relative flex min-h-11 flex-none items-center gap-1 px-4"
     >
       {edges.start && (
         <IconTooltip
@@ -134,7 +134,7 @@ export function SettingsTabStrip({
             <Button
               variant="ghost"
               size="icon-sm"
-              className="-ml-2 flex-none"
+              className="-ml-2 flex-none pointer-coarse:size-11"
               onClick={() => scrollBy(-1)}
             />
           }
@@ -162,7 +162,7 @@ export function SettingsTabStrip({
             aria-description={item.note}
             aria-current={current === item.id ? 'page' : undefined}
             className={cn(
-              'flex h-7.75 flex-none items-center gap-1.5 rounded-(--radius-control) px-2.5 text-ui whitespace-nowrap text-foreground no-underline outline-none transition-colors duration-(--dur-fast) ease-(--ease-standard) motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring',
+              'flex min-h-11 flex-none items-center gap-1.5 rounded-(--radius-control) px-3 text-ui whitespace-nowrap text-foreground no-underline outline-none transition-colors duration-(--dur-fast) ease-(--ease-standard) motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring',
               current === item.id ? 'bg-(--sidebar-active)' : 'hover:bg-sidebar-hover',
             )}
           >
@@ -177,7 +177,7 @@ export function SettingsTabStrip({
             <Button
               variant="ghost"
               size="icon-sm"
-              className="-mr-2 flex-none"
+              className="-mr-2 flex-none pointer-coarse:size-11"
               onClick={() => scrollBy(1)}
             />
           }

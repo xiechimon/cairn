@@ -854,7 +854,6 @@
           "apps/web/src/detail/spec-block.tsx"
         ],
         "server": [
-          "apps/server/src/services/plan-decisions.ts",
           "apps/server/src/services/documents.ts"
         ]
       },
@@ -866,7 +865,7 @@
       },
       "reach": [
         "open /app/todo/<id of a thread listed by the todos API>",
-        "click label:查看计划",
+        "click label:详情",
         "click testid:doc-pane"
       ],
       "verify": [
