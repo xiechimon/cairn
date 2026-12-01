@@ -1043,21 +1043,6 @@
         }
       }
     },
-    "tags": {
-      "recipe": "features/tags.md",
-      "cases": {
-        "fixed-vocab-untitled": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-tags.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "stale",
-          "purpose": "Historical fixed-vocabulary, untitled-task and category-chip browser recipe.",
-          "note": "Targets retired filters/chips, vocabulary, seeding and assignment inputs. Ordinary metadata is title-only; current boundary, vocabulary, claim, relay and prompt regressions are listed in features/tags.md."
-        }
-      }
-    },
     "theme": {
       "recipe": "features/theme.md",
       "cases": {

@@ -2798,57 +2798,6 @@
       "batch": "B11"
     },
     {
-      "id": "thread-tags",
-      "name": "Thread tags",
-      "summary": "Category UI, vocabulary, seeding, assignment writers and legacy storage are fully removed; the tag/todo_tag tables and tagIds wire fields are gone.",
-      "states": "Vocabulary GET/POST return 404; no category seeding remains. Retired tagIds are ignored or rejected before writes across REST/Coordinator/MCP and canonical services, including SDK transports. github_label/todo_github_label are the only label state.",
-      "centrality": 4,
-      "status": "shipped",
-      "code": {
-        "server": [
-          "apps/server/src/routes-projects.ts",
-          "apps/server/src/routes-todos.ts",
-          "apps/server/src/services/todos.ts",
-          "apps/server/src/services/coordinator-request.ts",
-          "apps/server/src/services/mcp-face.ts"
-        ],
-        "daemon": [
-          "apps/daemon/src/backend/claude-code.ts"
-        ]
-      },
-      "routes": {
-        "server": [
-          "/api/todos",
-          "/api/todos/:id"
-        ]
-      },
-      "reach": [
-        "open /app/project/<id of a project listed by the projects API>"
-      ],
-      "verify": [
-        ".claude/skills/verify-cairn/features/tags.md"
-      ],
-      "research": [
-        "docs/research/thread-category-runtime-cutover-3481.md"
-      ],
-      "frontendDesign": [
-        "docs/spec/15-untitled-new-task-view-and-fixed-tag-vocabulary.md"
-      ],
-      "backendDesign": [
-        "docs/spec/15-untitled-new-task-view-and-fixed-tag-vocabulary.md"
-      ],
-      "evidence": [
-        "apps/server/test/task-meta.test.ts",
-        "apps/server/test/category-vocabulary-retirement.test.ts",
-        "apps/server/test/category-assignment-retirement.test.ts",
-        "packages/shared/test/task-request.test.ts",
-        "apps/server/test/retire-tag-tables-migration.test.ts",
-        "apps/server/test/correction-classification.test.ts",
-        "apps/daemon/test/task-meta-prompt.test.ts",
-        "apps/daemon/test/worker-meta-sdk.test.ts"
-      ]
-    },
-    {
       "id": "git-release-tags",
       "name": "Git release tags",
       "summary": "The existing daemon-local create_tag tool creates and pushes annotated Git tags, independently of task categories.",

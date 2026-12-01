@@ -12,7 +12,6 @@
     ".claude/skills/verify-cairn/features/persona-verify.md|path|`docs/verify/1250/`",
     ".claude/skills/verify-cairn/features/skill-import.md|path|`docs/verify/1170/README.md`",
     ".claude/skills/verify-cairn/features/skill-import.md|path|`docs/verify/1170/`",
-    ".claude/skills/verify-cairn/features/tags.md|path|`docs/verify/309/`",
     ".claude/skills/verify-merge-gate/evidence/findings.md|path|`docs/verify/1488/verify-step-claim.txt`",
     ".claude/skills/verify-merge-gate/evidence/findings.md|path|`docs/adr/0021`",
     ".claude/skills/verify-merge-gate/evidence/findings.md|path|`docs/spec/28`",

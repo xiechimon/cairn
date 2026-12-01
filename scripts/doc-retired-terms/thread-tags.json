@@ -1,0 +1,6 @@
+{
+  "pattern": "\\b(?:useTags|useProjectTags|drive-tags\\.mjs|features/tags\\.md|fixed-vocab-untitled)\\b|/api/projects/:id/tags",
+  "canary": "useProjectTags",
+  "reason": "generic thread categories, vocabulary routes, client hooks and stale tag verification recipes were retired; github_label/todo_github_label and title-only set_task_meta remain",
+  "baseline": {}
+}

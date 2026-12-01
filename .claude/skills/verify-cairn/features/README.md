@@ -28,7 +28,6 @@ Each feature file uses an H1 title, a user-perspective summary, and four H2 sect
 - [AI review launch (detail page)](./review-modal.md): review-phase launch modal and review step enqueue.
 - [Review verdict extraction](./review-700.md): real daemon verdict JSON and `set_task_meta` ordering.
 - [@mentions (composer)](./mentions.md): inline `@` completion and serialized mention tokens.
-- [Legacy categories and worker naming](./tags.md): retired category vocabulary and title-only metadata.
 - [Attachments (composer + new task)](./attachments.md): three-step upload flow and `attachment:` token injection.
 - [Detail page 3-pane structure and right-pane views](./detail-right-pane.md): layout geometry and document/branches/token/history views.
 - [Failure-surface send (detail page composer)](./failed-send.md): restarting a failed task with feedback.

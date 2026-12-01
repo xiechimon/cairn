@@ -49,4 +49,4 @@ The settings Tags tab is already removed. Historical category-chip and filter re
 - Use a later implementation/review/verification step: naming is refused.
 - Use GitHub metadata: dedicated label selection, empty replacement, invalid-name atomicity and imported-title finality remain intact.
 
-The verification recipe is [.claude/skills/verify-cairn/features/tags.md](../../.claude/skills/verify-cairn/features/tags.md); the stale browser driver remains historical, not proof of the current worker contract.
+Current automated regressions cover this contract in `apps/server/test/task-meta.test.ts`, `apps/server/test/correction-classification.test.ts`, `apps/daemon/test/task-meta-prompt.test.ts` and `apps/daemon/test/worker-meta-sdk.test.ts`.
