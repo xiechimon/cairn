@@ -1728,3 +1728,83 @@ test('weighted budget allows playwright plus desktop:build concurrently while bl
     cleanup();
   }
 });
+
+test('a queued weight-3 waiter is not starved by lighter arrivals and does not head-block when memory-gated', async () => {
+  const { env, cleanup } = sandbox(4);
+  let holder;
+  let smallWaiter;
+  let heavyWaiter;
+  let midWaiter;
+  try {
+    holder = await admit({ env, wait: false, label: 'vitest' });
+    assert.ok(holder);
+
+    const startLabeledWaiter = (label) =>
+      watch(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `
+import { acquireSlot } from ${JSON.stringify(moduleUrl)};
+const lease = await acquireSlot({ env: process.env, wait: true, pool: { defaultCount: 4 }, label: ${JSON.stringify(label)} });
+console.log('ACQUIRED ' + lease.slot + ' ' + lease.weight);
+setTimeout(() => process.exit(0), 10_000);
+`,
+        ],
+        { env },
+      );
+
+    heavyWaiter = startLabeledWaiter('playwright');
+    await until(heavyWaiter, 'err', /queued, position 1/);
+
+    smallWaiter = startLabeledWaiter('desktop:build');
+    await until(smallWaiter, 'err', /queued, position 2/);
+    assert.doesNotMatch(smallWaiter.out, /ACQUIRED/);
+
+    holder.release();
+    holder = null;
+    await until(heavyWaiter, 'out', /ACQUIRED \d 3/, 5_000);
+    await until(smallWaiter, 'out', /ACQUIRED \d 1/, 5_000);
+    heavyWaiter.child.kill('SIGKILL');
+    smallWaiter.child.kill('SIGKILL');
+    await Promise.all([heavyWaiter.exited, smallWaiter.exited]);
+
+    const memEnv = { ...env, CAIRN_CPU_SATURATION_PERCENT: '90' };
+    const startMemWaiter = (label, freeBytes) =>
+      watch(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `
+import { acquireSlot } from ${JSON.stringify(moduleUrl)};
+const lease = await acquireSlot({
+  env: process.env,
+  wait: true,
+  pool: { defaultCount: 4 },
+  label: ${JSON.stringify(label)},
+  totalMemoryBytes: ${16 * GIB},
+  cpuProbe: async () => 10,
+  memProbe: async () => ${freeBytes},
+});
+console.log('ACQUIRED ' + lease.slot + ' ' + lease.weight);
+setTimeout(() => process.exit(0), 10_000);
+`,
+        ],
+        { env: memEnv },
+      );
+
+    heavyWaiter = startMemWaiter('playwright', Math.round(3.1 * GIB));
+    await until(heavyWaiter, 'err', /available memory/);
+    midWaiter = startMemWaiter('vitest', Math.round(3.1 * GIB));
+    await until(midWaiter, 'out', /ACQUIRED \d 2/, 5_000);
+    assert.doesNotMatch(heavyWaiter.out, /ACQUIRED/);
+  } finally {
+    holder?.release();
+    heavyWaiter?.child.kill('SIGKILL');
+    smallWaiter?.child.kill('SIGKILL');
+    midWaiter?.child.kill('SIGKILL');
+    cleanup();
+  }
+});

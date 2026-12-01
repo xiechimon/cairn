@@ -9,7 +9,6 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
-  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -40,8 +39,8 @@ const MIN_FREE_MEMORY_FRACTION = 0.15;
 const MAX_BASE_FREE_MEMORY_BYTES = 2 * GIB;
 const PER_WEIGHT_FREE_MEMORY_BYTES = 512 * MIB;
 const MAX_FREE_MEMORY_FLOOR_FRACTION = 0.5;
-const BUDGET_LOCK_ATTEMPTS = 50;
-const BUDGET_LOCK_RETRY_MS = 5;
+const BUDGET_LOCK_ATTEMPTS = 200;
+const BUDGET_LOCK_RETRY_MS = 25;
 const CPU_SAMPLE_MS = 250;
 const DEFAULT_CPU_SATURATION_PERCENT = 90;
 const DEFAULT_CPU_MAX_WAIT_MS = 10 * 60_000;
@@ -499,9 +498,9 @@ export async function acquireSlot({
   };
   let memoryLowBytes = null;
   let memoryLowSince = null;
-  const memAdmits = async () => {
+  const memAdmits = async (measuredBytes = null) => {
     if (!checkMemory) return true;
-    const freeBytes = await readFreeMemory();
+    const freeBytes = measuredBytes ?? (await readFreeMemory());
     if (freeBytes >= minFreeMemory) {
       if (memoryLowBytes !== null)
         log(
@@ -527,7 +526,10 @@ export async function acquireSlot({
     }
     return false;
   };
-  const resourcesAdmit = async () => (await cpuAdmits()) && (await memAdmits());
+  const resourcesAdmit = async (measuredBytes = null) => {
+    const [cpuOk, memOk] = await Promise.all([cpuAdmits(), memAdmits(measuredBytes)]);
+    return cpuOk && memOk;
+  };
   const slotPath = (slot) => join(dir, `slot-${slot}.lock`);
   mkdirSync(dir, { recursive: true });
   chmodSync(dir, 0o700);
@@ -585,6 +587,7 @@ export async function acquireSlot({
     token,
     count,
     weight: effectiveWeight,
+    requiredMemory: checkMemory ? minFreeMemory : 0,
     startedAt: Date.now(),
   };
   const tryFlock = (descriptor) => {
@@ -611,38 +614,24 @@ export async function acquireSlot({
     }
     return used;
   };
-  const acquireBudgetLock = async () => {
-    const lockDir = join(dir, 'budget.lock');
+  const acquireBudgetGuard = async () => {
+    const guardPath = join(dir, 'budget.lock.guard');
     for (let attempt = 0; attempt < BUDGET_LOCK_ATTEMPTS; attempt++) {
+      const budgetFd = openSync(guardPath, 'a');
+      let locked = false;
       try {
-        mkdirSync(lockDir);
-        try {
-          writeFileSync(join(lockDir, 'pid'), String(process.pid));
-        } catch {}
-        return () => {
-          try {
-            rmSync(lockDir, { recursive: true, force: true });
-          } catch {}
-        };
+        locked = tryFlock(budgetFd);
       } catch (error) {
-        if (error.code !== 'EEXIST') throw error;
-        let stale = false;
-        try {
-          const stat = statSync(lockDir);
-          if (Date.now() - stat.mtimeMs >= PARTIAL_WRITE_GRACE_MS) stale = true;
-          else {
-            const ownerPid = Number(readFileSync(join(lockDir, 'pid'), 'utf8').trim());
-            if (Number.isInteger(ownerPid) && ownerPid > 0 && !isAlive(ownerPid)) stale = true;
-          }
-        } catch {}
-        if (stale) {
-          try {
-            rmSync(lockDir, { recursive: true, force: true });
-          } catch {}
-          continue;
-        }
-        await sleep(BUDGET_LOCK_RETRY_MS);
+        closeSync(budgetFd);
+        throw error;
       }
+      if (locked) {
+        return () => {
+          closeSync(budgetFd);
+        };
+      }
+      closeSync(budgetFd);
+      await sleep(BUDGET_LOCK_RETRY_MS);
     }
     return null;
   };
@@ -657,14 +646,14 @@ export async function acquireSlot({
       let retained = false;
       try {
         if (!tryFlock(descriptor)) continue;
-        const releaseBudgetLock = await acquireBudgetLock();
-        if (releaseBudgetLock === null) return null;
+        const releaseBudgetGuard = await acquireBudgetGuard();
+        if (releaseBudgetGuard === null) return null;
         try {
           if ((await holderState(path)).state === 'held') continue;
           if ((await currentUsedWeight()) + effectiveWeight > count) return null;
           writeFileSync(path, JSON.stringify(record));
         } finally {
-          releaseBudgetLock();
+          releaseBudgetGuard();
         }
         let released = false;
         const release = () => {
@@ -729,6 +718,10 @@ export async function acquireSlot({
             name,
             count: Number.isInteger(holder.count) ? holder.count : undefined,
             weight: Number.isInteger(holder.weight) && holder.weight >= 1 ? holder.weight : 1,
+            requiredMemory:
+              typeof holder.requiredMemory === 'number' && Number.isFinite(holder.requiredMemory)
+                ? holder.requiredMemory
+                : 0,
           });
         else
           try {
@@ -750,22 +743,31 @@ export async function acquireSlot({
           free.add(slot);
         }
       }
+      const polledFreeMemory = checkMemory ? await readFreeMemory() : null;
       let remainingBudget = Math.max(0, count - usedWeight);
       for (const entry of waiting) {
         if (entry.name === ticket) break;
-        if (remainingBudget < entry.weight) continue;
+        if (polledFreeMemory !== null && entry.requiredMemory > polledFreeMemory) continue;
         const reach = entry.count ?? horizon;
+        let reservedSlot = null;
         for (let slot = 1; slot <= reach; slot++) {
-          if (free.delete(slot)) {
-            remainingBudget -= entry.weight;
+          if (free.has(slot)) {
+            reservedSlot = slot;
             break;
           }
         }
+        if (reservedSlot === null) continue;
+        if (remainingBudget < entry.weight) {
+          remainingBudget = 0;
+          break;
+        }
+        free.delete(reservedSlot);
+        remainingBudget -= entry.weight;
       }
       if (
         [...free].some((slot) => slot <= count) &&
         remainingBudget >= effectiveWeight &&
-        (await resourcesAdmit())
+        (await resourcesAdmit(polledFreeMemory))
       ) {
         const lease = await claim(((position - 1) % count) + 1);
         if (lease) return lease;

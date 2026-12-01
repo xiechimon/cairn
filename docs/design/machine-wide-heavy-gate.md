@@ -10,22 +10,17 @@ One directory (`CAIRN_HEAVY_SLOTS_DIR`, else the Darwin user temp directory or `
 
 | File | Meaning |
 |---|---|
-| `slot-<n>.lock` | the lease: JSON `{pid, cwd, namespace, probe, token, count}`. Written only while holding `slot-<n>.lock.guard`'s kernel flock. |
+| `slot-<n>.lock` | the lease: JSON `{pid, cwd, namespace, probe, token, count, weight, requiredMemory}`. Written only while holding `slot-<n>.lock.guard` and `budget.lock.guard` kernel flocks. |
 | `slot-<n>.lock.guard` | a permanent inode; every claimant flocks it through Python 3 before touching the lock. Never unlinked. |
+| `budget.lock.guard` | a permanent inode; flocked during the final budget-sum check and slot lock write so concurrent slot claims never exceed total weight. Never unlinked. |
 | `queue-<ts>-<pid>-<token>` | a waiting ticket, oldest name first. |
-| `live-stack/slot-<n>.lock` | the same protocol for verify-cairn live stacks (`CAIRN_LIVE_STACK_SLOTS`, default `max(1, floor(cores/4))`). The slot caps concurrency; ports are allocated free per worktree and recorded in its `ports.json`. |
+| `live-stack/slot-<n>.lock` | the same protocol for verify-cairn live stacks (`CAIRN_LIVE_STACK_SLOTS`, default `max(1, floor(budget/2))`, weight 1). The slot caps concurrency; ports are allocated free per worktree and recorded in its `ports.json`. |
 
-Capacity is `max(1, floor(cores/4))`, derived from the machine's core count at admission time; no
-setting overrides it. The probe socket is a unix listener bound at `probePath(token)`, which keeps
-the path under 100 bytes: connecting to it proves the holder is alive even when its pid was
-recycled.
+Capacity budget is `max(1, min(floor(cores/2), floor(totalMemory/4GiB)))`, derived from hardware at admission time with workload weights (`1` for `desktop:build`/`test:changed`/`typecheck`/`live-stack-slots`/`heavy-slots`, `2` for `vitest`/`prepush`, `3` for `playwright`/`desktop:pack`); no setting overrides it. The probe socket is a unix listener bound at `probePath(token)`, which keeps the path under 100 bytes: connecting to it proves the holder is alive even when its pid was recycled.
 
 ## Transitions
 
-`free → queued`: `acquireSlot` writes its ticket. `queued → leased`: the process is first in
-ticket order, a slot at or below its capacity is free, and CPU is under the saturation limit.
-`leased → free`: the holder exits, releases, or is killed — the kernel drops the guard flock and
-the probe listener; the next claimant reads `probe` unreachable plus a dead pid and reclaims.
+`free → queued`: `acquireSlot` writes its ticket. `queued → leased`: the process's remaining FIFO budget fits its workload weight, a slot at or below its capacity is free, CPU is under the saturation limit, and real available memory meets its weight-scaled floor. `leased → free`: the holder exits, releases, or is killed — the kernel drops the guard flock and the probe listener; the next claimant reads `probe` unreachable plus a dead pid and reclaims.
 `free → light`: a Vitest run over at most four named test files skips the gate, so iteration on
 one file never waits behind a full queue. `free → bypassed`: `CAIRN_HEAVY_GATE_BYPASS` is set;
 nothing is written. Nothing changes in the directory for either of the last two, so neither can
@@ -57,13 +52,7 @@ leave stale state behind.
   capacity, e.g. before a core-count change): it is skipped by the free-slot walk instead of
   head-blocking everyone behind it. Test: `a queued waiter that can never use a free higher slot
   does not head-block the queue`.
-- **CPU is saturated** (≥ `CAIRN_CPU_SATURATION_PERCENT`, default 90, sampled from `os.cpus()`
-  deltas — macOS load average counts IO waits, so it is never used): a free slot stays unclaimed and
-  the waiter logs the measured percentage. A non-waiting probe returns null. After
-  `CAIRN_CPU_SATURATION_MAX_WAIT_MS` (default 10 min) it starts anyway and says so, so a runaway
-  neighbour cannot block the lane forever. Tests: `a saturated cpu keeps a waiter queued until the
-  machine drains`, `a cpu saturation probe refuses a non-waiting admission...`, `a cpu that stays
-  saturated past the max wait starts anyway and says so`.
+- **CPU saturated or free memory below the watermark** (CPU ≥ `CAIRN_CPU_SATURATION_PERCENT`, default 90, sampled from `os.cpus()` deltas — macOS load average counts IO waits, so it is never used — or available memory from `vm_stat` reclaimable pages on macOS / `os.freemem()` elsewhere is below the weight-scaled headroom floor): a free slot stays unclaimed and the waiter logs the measured value. A non-waiting probe returns null. After `CAIRN_CPU_SATURATION_MAX_WAIT_MS` (default 10 minutes) it starts anyway and says so, so a runaway neighbour cannot block the lane forever; `CAIRN_CPU_SATURATION_PERCENT=0` disables both CPU and memory watermarks. Tests: `a saturated cpu keeps a waiter queued until the machine drains`, `a cpu saturation probe refuses a non-waiting admission...`, `a cpu that stays saturated past the max wait starts anyway and says so`, `memory watermark reads macOS vm_stat reclaimable pages and blocks when free memory is low`.
 - **Python 3 or its flock is missing**: admission throws instead of granting a slot it cannot
   verify; descriptors opened for the attempt are closed. Test: `kernel helper failures propagate
   and release candidate descriptors`.
@@ -86,9 +75,7 @@ leave stale state behind.
 `pnpm prepush`, `pnpm test:changed`, every Vitest project config (`maxWorkers`, except a run over
 at most four named files), Playwright
 (`workers` and the leased port), the verify-cairn live stack, and the desktop
-`build`/`start`/`dist:mac`/`dist:linux` scripts. A lease gives its holder
-`max(1, floor(cores/capacity))` workers, so two holders on an 8-core Mac run four workers each
-instead of seven and seven. Tests: `an admitted run ... caps its holder to the cores its slot owns`,
+`build`/`start`/`dist:mac`/`dist:linux` scripts. A lease scales its holder proportionally to its weight inside the machine budget (`max(1, floor(cores * weight / budget))` workers), so weighted heavy commands share CPU and memory cleanly. Tests: `a lease caps its holder proportionally to its weight inside the machine budget`,
 `three runs at capacity 1 never overlap`, `three prepush runs in three checkouts at capacity 1
 serialize`, `a desktop pack waits for a slot before it builds anything`, `a run over a few named
 test files is light and never waits behind heavy work`.

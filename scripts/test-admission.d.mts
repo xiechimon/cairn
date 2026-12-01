@@ -17,6 +17,7 @@ export function lightTestRun(argv?: string[]): string | null;
 export function admitTestRun(options?: { light?: string | null }): Promise<{
   slot: number;
   owner: number;
+  weight: number;
   release(): void;
 } | null>;
 
