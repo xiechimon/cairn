@@ -7,9 +7,9 @@ import {
 } from '@cairn/shared';
 import { cn } from 'cn';
 import { CircleAlert, CircleStop } from 'lucide-react';
-import { type CSSProperties, memo, type ReactNode, useContext, useState } from 'react';
+import { type CSSProperties, memo, type ReactNode, useContext } from 'react';
 import { Link } from 'react-router';
-import { useApiMutations, useMachines } from '../api/hooks.js';
+import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { relativeTime } from '../board/rel-time.js';
 import { reportStatusWord } from '../board/status-words.js';
@@ -34,7 +34,6 @@ import { Button } from '../components/ui/button.js';
 import { Marker, MarkerContent, MarkerIcon } from '../components/ui/marker.js';
 import { Message, MessageContent } from '../components/ui/message.js';
 import { MessageScrollerItem } from '../components/ui/message-scroller.js';
-import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { Segments as DocSegments, TodoGlanceContext } from '../detail/segments.js';
 import type { ChiefSegment } from '../fixtures/records.js';
@@ -426,9 +425,6 @@ const RUNNER_CHECKS_MD = [
 function RunnerOfflineRow({ notice }: { notice: RunnerOfflineContent }) {
   const { t } = useI18n();
   const now = useMinuteClock();
-  const { live, teamId } = useLiveData();
-  const mutations = useApiMutations(teamId);
-  const [moving, setMoving] = useState(false);
   const count = (state: RunnerOfflineContent['todos'][number]['state']) =>
     notice.todos.filter((todo) => todo.state === state).length;
   const name = notice.machineName;
@@ -447,24 +443,6 @@ function RunnerOfflineRow({ notice }: { notice: RunnerOfflineContent }) {
   }
   const shown = notice.todos.filter((todo) => todo.state === 'waiting' || todo.state === 'moved');
   const waiting = count('waiting');
-  const alternative = notice.alternative;
-  const move = async () => {
-    if (alternative === null) return;
-    if (!live) return;
-    setMoving(true);
-    let moved = 0;
-    try {
-      for (const todoId of alternative.todoIds) {
-        await mutations.runTodoOn.mutateAsync({ todoId, machineId: alternative.machineId });
-        moved += 1;
-      }
-      toastSuccess(t('已改在 {name} 上运行 {n} 个任务', { name: alternative.name, n: moved }));
-    } catch (error) {
-      toastError(t('改到 {name} 失败', { name: alternative.name }), error);
-    } finally {
-      setMoving(false);
-    }
-  };
   return (
     <CoordinatorSaid testId="chief-runner-offline">
       <p className="m-0">
@@ -493,17 +471,6 @@ function RunnerOfflineRow({ notice }: { notice: RunnerOfflineContent }) {
       )}
       <p className="m-0">{t('请在 {name} 上按顺序检查：', { name })}</p>
       <ChatMarkdown text={RUNNER_CHECKS_MD.map((line) => t(line)).join('\n')} />
-      {alternative !== null && waiting > 0 && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-3 font-sans"
-          disabled={moving}
-          onClick={() => void move()}
-        >
-          {t('本次改在 {name} 上运行', { name: alternative.name })}
-        </Button>
-      )}
     </CoordinatorSaid>
   );
 }

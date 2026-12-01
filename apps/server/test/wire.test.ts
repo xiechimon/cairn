@@ -137,7 +137,6 @@ const INFERRED_ROUTES = [
   'GET /api/auth/clerk/config',
   'POST /api/auth/clerk',
   'POST /api/auth/signout',
-  'POST /api/chief/steps/{stepId}/switch-machine',
   'POST /api/auth/stream-ticket',
   'GET /api/remote/pairing',
   'POST /api/remote/pairing',

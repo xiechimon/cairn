@@ -197,20 +197,13 @@ export function QueueWaitCard({
   wait,
   className,
   onDismiss,
-  onSwitchMachine,
-  switching,
 }: {
   wait: QueueWait;
   className: string;
   onDismiss: () => void;
-  onSwitchMachine?: (stepId: string, machineId: string) => void;
-  switching?: boolean;
 }) {
   const { t } = useI18n();
   const computer = wait.kind === 'no-computer';
-  const alternates = computer ? [] : (wait.alternateMachines ?? []);
-  const primaryAlt = wait.stepId !== undefined ? alternates[0] : undefined;
-  const canSwitch = primaryAlt !== undefined && onSwitchMachine !== undefined;
   const title = computer
     ? t('Coordinator 的电脑尚未就绪')
     : wait.machine !== undefined
@@ -220,11 +213,9 @@ export function QueueWaitCard({
     ? t('这一步需要电脑，但暂无可用的电脑。打开执行机面板启动它，就绪后本轮会自动继续。')
     : wait.lockReason === 'local-project'
       ? t('此项目文件夹仅在该执行机本地。确认电脑已开机、Cairn 正在运行，上线后本轮会自动继续。')
-      : canSwitch
-        ? t('这一步正在等该执行机恢复，也可以直接切换到另一台在线执行机继续。')
-        : t(
-            '这一步要在执行机上运行，但它当前离线。确认电脑已开机、Cairn 正在运行，执行机上线后本轮会自动继续。',
-          );
+      : t(
+          '这一步要在执行机上运行，但它当前离线。确认电脑已开机、Cairn 正在运行，执行机上线后本轮会自动继续。',
+        );
   return (
     <div
       role="status"
@@ -247,20 +238,6 @@ export function QueueWaitCard({
         info={why}
         actions={
           <>
-            {canSwitch && wait.stepId !== undefined && (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={switching}
-                className={NOTICE_ACTION_CLS}
-                data-testid="chief-queue-switch-machine"
-                onClick={() => {
-                  if (wait.stepId !== undefined) onSwitchMachine(wait.stepId, primaryAlt.machineId);
-                }}
-              >
-                {t('改在 {machine} 继续', { machine: primaryAlt.name })}
-              </Button>
-            )}
             <Button
               variant="ghost"
               size="sm"

@@ -1541,15 +1541,6 @@ export function useApiMutations(teamId: string | undefined) {
         void qc.invalidateQueries({ queryKey: ['teams'] });
       },
     }),
-    switchChiefStepMachine: useMutation({
-      meta: { action: '切换运行电脑' },
-      mutationFn: (input: { stepId: string; machineId: string }) =>
-        api.post<{ ok: true; machineId: string; name: string }>(
-          `/api/chief/steps/${encodeURIComponent(input.stepId)}/switch-machine`,
-          { machineId: input.machineId },
-        ),
-      onSuccess: invalidateAll,
-    }),
     createProject: useMutation({
       meta: { action: '创建项目' },
       mutationFn: (body: CreateProjectBody) =>

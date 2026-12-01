@@ -218,7 +218,7 @@ describe('multi-machine failover and overflow', () => {
     expect(queue?.alternateMachines).toBeUndefined();
   });
 
-  test('chief step fails over after grace window and supports manual switch-machine during grace', async () => {
+  test('chief step retires manual switch-machine endpoint and claims automatically on online backup', async () => {
     const { s, mini, laptop } = await setupPair();
     const chiefRow = s.db
       .insert(chiefTable)
@@ -266,7 +266,7 @@ describe('multi-machine failover and overflow', () => {
       .returning()
       .get();
 
-    const swOffline = await req(
+    const swRemovedOffline = await req(
       s.app,
       'POST',
       `/api/chief/steps/${pendingStep.id}/switch-machine`,
@@ -274,12 +274,17 @@ describe('multi-machine failover and overflow', () => {
         machineId: mini.id,
       },
     );
-    expect(swOffline.status).toBe(409);
+    expect(swRemovedOffline.status).toBe(404);
 
-    const swOk = await req(s.app, 'POST', `/api/chief/steps/${pendingStep.id}/switch-machine`, {
-      machineId: laptop.id,
-    });
-    expect(swOk.status).toBe(200);
+    const swRemovedOnline = await req(
+      s.app,
+      'POST',
+      `/api/chief/steps/${pendingStep.id}/switch-machine`,
+      {
+        machineId: laptop.id,
+      },
+    );
+    expect(swRemovedOnline.status).toBe(404);
 
     const claimed = await claim(s.app, laptop.token);
     expect(claimed?.step.id).toBe(pendingStep.id);

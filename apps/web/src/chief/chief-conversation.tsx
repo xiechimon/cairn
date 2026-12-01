@@ -21,14 +21,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useConnected, useConnectionOutage } from '../api/connection-state.js';
-import {
-  useApiMutations,
-  useArchivedTodos,
-  useMachines,
-  useProjects,
-  useSkills,
-  useTodos,
-} from '../api/hooks.js';
+import { useArchivedTodos, useMachines, useProjects, useSkills, useTodos } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import type { PendingComments } from '../board/design/design-composer.js';
 import { useUnreadThreadIds } from '../board/use-thread-unread.js';
@@ -48,7 +41,6 @@ import {
   useMessageScroller,
   useMessageScrollerScrollable,
 } from '../components/ui/message-scroller.js';
-import { toastError } from '../components/ui/toaster.js';
 import { ThreadUnreadContext, type TodoGlance, TodoGlanceContext } from '../detail/segments.js';
 import { WorkspaceFileConversationContext } from '../detail/workspace-file-link.js';
 import type { ChiefContent, ChiefStreamItem } from '../fixtures/records.js';
@@ -592,16 +584,6 @@ export function ChiefConversation({
     [rows, retryingRow],
   );
   const [dismissedWait, setDismissedWait] = useState<string | null>(null);
-  const { switchChiefStepMachine } = useApiMutations(teamId);
-  const handleSwitchMachine = useCallback(
-    (stepId: string, machineId: string) => {
-      switchChiefStepMachine.mutate(
-        { stepId, machineId },
-        { onError: (error) => toastError(t('切换执行机失败，请重试。'), error) },
-      );
-    },
-    [switchChiefStepMachine, t],
-  );
   const liveWait = rows.findLast(({ item }) => item.kind === 'streaming')?.item;
   const waitNow = liveWait?.kind === 'streaming' ? (liveWait.queueWait ?? null) : null;
   useEffect(() => {
@@ -900,8 +882,6 @@ export function ChiefConversation({
             wait={shownQueueWait}
             className={NOTICE_WRAP_CLS}
             onDismiss={() => setDismissedWait(shownQueueWait.kind)}
-            onSwitchMachine={handleSwitchMachine}
-            switching={switchChiefStepMachine.isPending}
           />
         ) : failure !== null ? (
           <TurnFailureCard

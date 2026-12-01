@@ -1692,8 +1692,6 @@ export const EN: Record<string, string> = {
   '{name} 已恢复，{n} 个任务已开工。': '{name} is back. {n#1 task|# tasks} started.',
   '还有 {n} 个在排队。': ' {n#1 task is|# tasks are} still queued.',
   '{n} 个已改到其他执行机。': ' {n#1 task|# tasks} moved to another Runner.',
-  '已改在 {name} 上运行 {n} 个任务': 'Moved {n#1 task|# tasks} to {name}',
-  '改到 {name} 失败': 'Could not move to {name}',
   '{name} 离线了。': '{name} is offline.',
   '{name} 从未连接。': '{name} has never connected.',
   '{n} 个任务在等它。': ' {n#1 task is|# tasks are} waiting for it.',
@@ -1709,7 +1707,6 @@ export const EN: Record<string, string> = {
     '3. Run `cairn status`; if it is not running, run `cairn start`',
   '4. 仍然失败时运行 `cairn logs -f`，把最后几行发给 Coordinator 分析':
     '4. If it still fails, run `cairn logs -f` and send the last lines to the Coordinator',
-  '本次改在 {name} 上运行': 'Run it on {name} instead',
   现在插话: 'Steer now',
   移除: 'Remove',
   排队中的消息: 'Queued messages',
@@ -3072,12 +3069,8 @@ export const EN: Record<string, string> = {
   '点击一处，或按住拖出一块区域': 'Click once, or drag out an area',
   在这一刻加批注: 'Comment at this moment',
   白板未能保存: 'The whiteboard could not be saved',
-  '改在 {machine} 继续': 'Continue on {machine}',
-  '这一步正在等该执行机恢复，也可以直接切换到另一台在线执行机继续。':
-    'This step is waiting for that Runner, or you can switch to another online Runner now.',
   '此项目文件夹仅在该执行机本地。确认电脑已开机、Cairn 正在运行，上线后本轮会自动继续。':
     'This project folder exists only on that Runner. Check that it is awake and running Cairn.',
-  '切换执行机失败，请重试。': 'Could not switch Runner. Try again.',
   '正在登录…': 'Signing in…',
   主机连接与常驻: 'Host connection and resident service',
   连接远程主机: 'Connect remote host',

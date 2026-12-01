@@ -28,4 +28,4 @@ Newcomer first: a first-time user who installs Cairn on a laptop and a Mac mini 
 | `hosted` repo turn ends with uncommitted edits and resumes on Runner B | Runner B restores uncommitted edits cleanly from `refs/cairn/wip/<id>` without polluting branches | `apps/daemon/test/workspace-wip-handoff.test.ts` | later: R3 |
 | `github` repo turn ends with unpushed commits/dirty edits and resumes on Runner B | Runner B restores commits and dirty edits via server WIP bundle with zero push to GitHub | `apps/daemon/test/workspace-wip-handoff.test.ts` | later: R3 |
 | `local` project turn ends | Excluded from server sync / WIP ref upload | `apps/daemon/test/workspace-wip-handoff.test.ts` | later: R3 |
-| Offline queue wait notice renders on web | Shows machine offline status with zero manual `"改在 ... 继续"` switch buttons | `apps/web/test/queue-wait-no-switch-button.test.ts` | later: R4 |
+| Offline queue wait notice renders on web | Shows machine offline status with zero manual `"改在 ... 继续"` switch buttons | `apps/web/test/queue-wait-no-switch-button.test.ts` | this change |

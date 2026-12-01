@@ -1288,7 +1288,6 @@
           "/api/machines/:id",
           "/api/machines/:id/revoke",
           "/api/todos/:id/runner",
-          "/api/chief/steps/:stepId/switch-machine",
           "/api/remote/tailnet/peers",
           "/api/remote/tailnet/jobs",
           "/api/remote/tailnet/jobs/:id/retry",
