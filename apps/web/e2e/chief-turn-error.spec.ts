@@ -112,7 +112,10 @@ test('pressing Retry shows its pending state and the new working row before the 
   await retry.click();
   await expect(retry).toHaveAttribute('data-pending', 'true');
   await expect(retry).toBeDisabled();
-  await expect(page.getByTestId('typing-dots')).toContainText('已重新发送，正在等 Coordinator 开始');
+  await expect(page.getByTestId('typing-dots')).toHaveAttribute(
+    'aria-label',
+    '已重新发送，正在等 Coordinator 开始…',
+  );
   await expect.poll(() => answer !== undefined).toBe(true);
   answer?.();
   await expect(card).toHaveCount(0);
