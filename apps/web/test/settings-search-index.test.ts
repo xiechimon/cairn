@@ -21,7 +21,8 @@ describe('UI-04 settings search row index coverage', () => {
     expect(matches('anthropic')).toContain('routing');
     expect(matches('tailscale')).toEqual(expect.arrayContaining(['machines', 'remote']));
     expect(matches('composio')).toContain('mcp');
-    expect(matches('telegram')).toContain('im');
+    expect(matches('slack')).toContain('im');
+    expect(matches('wechat')).toContain('im');
     expect(matches('password')).toEqual(expect.arrayContaining(['vault', 'remote']));
     expect(matches('backup')).toContain('account');
   });

@@ -46,7 +46,6 @@ describe('Slice 5.3 web performance optimizations', () => {
       'secrets-page',
       'skills-page',
       'vault-page',
-      'api-keys-page',
       'im-page',
       'remote-access-page',
     ]) {

@@ -139,21 +139,6 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
     keywords: ['vault', 'grant', 'authorize', 'browser', 'revoke'],
   },
   {
-    section: 'api-keys',
-    label: 'API 密钥',
-    keywords: ['api key', 'token', 'cli', 'mcp', 'bearer'],
-  },
-  {
-    section: 'api-keys',
-    label: '新建 API 密钥',
-    keywords: ['api key', 'create', 'token', 'cli'],
-  },
-  {
-    section: 'api-keys',
-    label: '尚无 API 密钥',
-    keywords: ['api key', 'git', 'mcp', 'script'],
-  },
-  {
     section: 'remote',
     label: '登录密码',
     keywords: ['password', 'remote', 'sign in', 'login', '登录密码'],
@@ -170,8 +155,8 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
   },
   {
     section: 'im',
-    label: '连接 Telegram 机器人',
-    keywords: ['telegram', 'bot', 'im', 'chat'],
+    label: '聊天应用',
+    keywords: ['im', 'chat', 'messaging', 'bot', 'channel', 'pairing', '聊天', '配对'],
   },
   {
     section: 'im',
@@ -182,10 +167,5 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
     section: 'im',
     label: '连接微信',
     keywords: ['wechat', 'weixin', 'qr', 'im', '微信'],
-  },
-  {
-    section: 'im',
-    label: '连接 iMessage',
-    keywords: ['imessage', 'mac', 'sms', 'im'],
   },
 ];
