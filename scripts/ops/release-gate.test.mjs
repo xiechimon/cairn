@@ -666,11 +666,18 @@ test('builds overlap; only reservation and finalization queue', () => {
     );
   }
   assert.ok(parsed.jobs.finalize, 'the publish lock spans the reusable workflow call');
-  for (const name of ['live-verify', 'package-arm64', 'package-x64']) {
+  for (const name of ['live-verify', 'package-arm64', 'package-linux']) {
     assert.equal(
       parsed.jobs[name].if,
       "needs.decide.outputs.release == 'true'",
       `${name} runs only when decide released`,
+    );
+  }
+  for (const name of ['package-x64', 'package-win']) {
+    assert.equal(
+      parsed.jobs[name].if,
+      "needs.decide.outputs.release == 'true' && needs.decide.outputs.full_platforms == 'true'",
+      `${name} runs only on full-platform releases`,
     );
   }
 });

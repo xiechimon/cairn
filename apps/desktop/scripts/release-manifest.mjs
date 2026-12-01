@@ -15,14 +15,19 @@ if (version === undefined || releaseDir === undefined) {
   process.exit(2);
 }
 
-const files = Object.fromEntries(
-  ARCHS.map((arch) => {
-    const name = `Cairn-${version}-mac-${arch}.zip`;
-    const path = join(releaseDir, name);
-    const sha256 = createHash('sha256').update(readFileSync(path)).digest('hex');
-    return [arch, { name, size: statSync(path).size, sha256 }];
-  }),
-);
+const files = {};
+for (const arch of ARCHS) {
+  const name = `Cairn-${version}-mac-${arch}.zip`;
+  const path = join(releaseDir, name);
+  if (!existsSync(path)) {
+    if (arch === 'arm64') {
+      throw new Error(`missing required desktop archive ${name}`);
+    }
+    continue;
+  }
+  const sha256 = createHash('sha256').update(readFileSync(path)).digest('hex');
+  files[arch] = { name, size: statSync(path).size, sha256 };
+}
 const winName = `Cairn-${version}-win-x64.exe`;
 const winPath = join(releaseDir, winName);
 if (existsSync(winPath)) {

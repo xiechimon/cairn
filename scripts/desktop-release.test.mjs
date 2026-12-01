@@ -1401,7 +1401,8 @@ test('publish refuses archives that disagree with the decided version', () => {
   const manifest = steps.findIndex((step) => step.name === 'Write the update manifest');
   assert.ok(check >= 0, 'publish checks the packaged archives against the decided version');
   assert.ok(manifest > check, 'the manifest is written only for a matching build');
-  assert.match(steps[check].run, /\$arm64" != "\$VERSION" \] \|\| \[ "\$x64" != "\$VERSION"/);
+  assert.match(steps[check].run, /"\$arm64" != "\$VERSION" \] \|\| \[ "\$linux" != "\$VERSION"/);
+  assert.match(steps[check].run, /FULL_PLATFORMS/);
   const publish = steps.find((step) => step.name === 'Publish the release').run;
   assert.doesNotMatch(publish, /next-desktop-version/);
 });
@@ -1486,10 +1487,12 @@ test('both architectures are packaged in parallel and arm64 verify starts withou
   );
   assert.equal(publishDownload?.with?.pattern, 'desktop-*');
   assert.equal(publishDownload?.with?.['merge-multiple'], true);
-  assert.deepEqual(workflow.jobs['verify-arm64-journeys'].strategy.matrix.mode, [
-    'local-server',
-    'remote-server',
-  ]);
+  assert.equal(workflow.jobs['verify-arm64-journeys'].strategy, undefined);
+  const journeyRun = workflow.jobs['verify-arm64-journeys'].steps.find((step) =>
+    String(step.run ?? '').includes('packaged-journey.mjs'),
+  );
+  assert.ok(journeyRun, 'verify-arm64-journeys runs packaged-journey.mjs once for both modes');
+  assert.doesNotMatch(journeyRun.run, /--mode/);
   assert.equal(publishJob.permissions.contents, 'write');
   assert.equal(workflow.jobs['package-linux']['runs-on'], 'ubuntu-latest');
   assert.equal(workflow.jobs['package-linux'].permissions, undefined);
@@ -1902,4 +1905,136 @@ test('release-manifest writes sibling runner-latest.json when runner archives ex
   assert.equal(runner.files['darwin-arm64'].name, 'cairn-runner-0.1.2-darwin-arm64.tar.gz');
   assert.equal(runner.files['linux-x64'].name, 'cairn-runner-0.1.2-linux-x64.tar.gz');
   assert.equal(runner.files['win-x64'].name, 'cairn-runner-0.1.2-win-x64.zip');
+});
+
+test('decideFullPlatforms skips x64 and Windows on routine runs within 20h of the last full release', async () => {
+  const { decideFullPlatforms } = await import('./ops/release-decide.mjs');
+  const nowMs = Date.parse('2026-12-01T14:00:00Z');
+  const fullAssets = [
+    { name: 'Cairn-0.1.10-mac-arm64.zip' },
+    { name: 'Cairn-0.1.10-mac-x64.zip' },
+    { name: 'Cairn-0.1.10-win-x64.exe' },
+  ];
+  const arm64OnlyAssets = [{ name: 'Cairn-0.1.11-mac-arm64.zip' }];
+  const recentFull = [
+    {
+      tag_name: 'desktop-v0.1.11',
+      draft: false,
+      prerelease: false,
+      published_at: '2026-12-01T13:00:00Z',
+      assets: arm64OnlyAssets,
+    },
+    {
+      tag_name: 'desktop-v0.1.10',
+      draft: false,
+      prerelease: false,
+      published_at: '2026-12-01T11:00:00Z',
+      assets: fullAssets,
+    },
+  ];
+  assert.equal(
+    decideFullPlatforms({ eventName: 'workflow_run', releases: recentFull, nowMs }),
+    false,
+  );
+  assert.equal(decideFullPlatforms({ eventName: 'schedule', releases: recentFull, nowMs }), false);
+  assert.equal(
+    decideFullPlatforms({
+      eventName: 'workflow_dispatch',
+      fullPlatformsInput: 'true',
+      releases: recentFull,
+      nowMs,
+    }),
+    true,
+  );
+  assert.equal(
+    decideFullPlatforms({
+      eventName: 'workflow_dispatch',
+      fullPlatformsInput: 'false',
+      releases: recentFull,
+      nowMs,
+    }),
+    false,
+  );
+  const staleFull = [
+    {
+      tag_name: 'desktop-v0.1.11',
+      draft: false,
+      prerelease: false,
+      published_at: '2026-12-01T13:00:00Z',
+      assets: arm64OnlyAssets,
+    },
+    {
+      tag_name: 'desktop-v0.1.10',
+      draft: false,
+      prerelease: false,
+      published_at: '2026-11-30T15:00:00Z',
+      assets: fullAssets,
+    },
+  ];
+  assert.equal(
+    decideFullPlatforms({ eventName: 'workflow_run', releases: staleFull, nowMs }),
+    true,
+  );
+  assert.equal(decideFullPlatforms({ eventName: 'workflow_run', releases: [], nowMs }), true);
+});
+
+test('release-manifest supports arm64-only fast desktop + linux runner releases', (t) => {
+  const dir = makeTestTempDir('release-manifest-fast-');
+  t.after(() => releaseTestTempDir(dir));
+  for (const name of [
+    'Cairn-0.1.2-mac-arm64.zip',
+    'cairn-runner-0.1.2-darwin-arm64.tar.gz',
+    'cairn-runner-0.1.2-linux-x64.tar.gz',
+  ]) {
+    writeFileSync(join(dir, name), `payload-${name}`);
+  }
+  execFileSync(
+    process.execPath,
+    [resolve(repoRoot, 'apps/desktop/scripts/release-manifest.mjs'), '0.1.2', dir],
+    { encoding: 'utf8' },
+  );
+  const desktop = JSON.parse(readFileSync(join(dir, 'desktop-latest.json'), 'utf8'));
+  assert.equal(desktop.version, '0.1.2');
+  assert.deepEqual(Object.keys(desktop.files), ['arm64']);
+  const runner = JSON.parse(readFileSync(join(dir, 'runner-latest.json'), 'utf8'));
+  assert.deepEqual(Object.keys(runner.files), ['darwin-arm64', 'linux-x64']);
+});
+
+test('finalize accepts skipped x64/win on fast releases while still blocking on any failure', () => {
+  assert.equal(
+    workflow.jobs.decide.outputs.full_platforms,
+    '${{ steps.decision.outputs.full_platforms }}',
+  );
+  assert.equal(
+    workflow.jobs.finalize.with.full_platforms,
+    '${{ needs.decide.outputs.full_platforms }}',
+  );
+  assert.match(workflow.jobs.finalize.if, /always\(\)/);
+  assert.match(workflow.jobs.finalize.if, /needs\.package-x64\.result == 'skipped'/);
+  assert.match(workflow.jobs.finalize.if, /needs\.package-win\.result == 'skipped'/);
+  const publishRun = publishJob.steps.find((step) => step.name === 'Publish the release').run;
+  assert.match(publishRun, /FULL_PLATFORMS/);
+});
+
+test('publish uploads only arm64/linux/manifest assets when FULL_PLATFORMS is false and x64/win files are absent', (t) => {
+  const { publish } = publishFixture(t);
+  const run = publish({ FULL_PLATFORMS: 'false' });
+  assert.equal(run.result.status, 0, run.result.stderr);
+  const uploaded = run.calls
+    .trim()
+    .split('\n')
+    .filter((line) =>
+      /^api -X POST https:\/\/uploads\.github\.com\/repos\/o\/r\/releases\/123\/assets/.test(line),
+    )
+    .map((line) => /name=(\S+)/.exec(line)[1])
+    .sort();
+  assert.deepEqual(uploaded, [
+    'Cairn-0.1.2-linux-x64.tar.gz',
+    'Cairn-0.1.2-mac-arm64.dmg',
+    'Cairn-0.1.2-mac-arm64.zip',
+    'cairn-runner-0.1.2-darwin-arm64.tar.gz',
+    'cairn-runner-0.1.2-linux-x64.tar.gz',
+    'desktop-latest.json',
+    'runner-latest.json',
+  ]);
 });

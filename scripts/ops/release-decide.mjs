@@ -68,6 +68,30 @@ export function decideRelease({ plan, verdict, changed }) {
   };
 }
 
+const FULL_PLATFORM_INTERVAL_MS = 20 * 60 * 60 * 1000;
+
+export function decideFullPlatforms({
+  eventName,
+  fullPlatformsInput,
+  releases,
+  nowMs = Date.now(),
+}) {
+  if (eventName === 'workflow_dispatch') return fullPlatformsInput !== 'false';
+  let latestFullAt = -1;
+  for (const release of releases ?? []) {
+    if (!release?.tag_name?.startsWith('desktop-v') || release.draft || release.prerelease) {
+      continue;
+    }
+    const assets = release.assets ?? [];
+    const hasX64 = assets.some((a) => /^Cairn-.*-mac-x64\.zip$/.test(a?.name ?? ''));
+    const hasWin = assets.some((a) => /^Cairn-.*-win-x64\.exe$/.test(a?.name ?? ''));
+    if (!hasX64 || !hasWin) continue;
+    const ts = Date.parse(release.published_at ?? release.created_at ?? '');
+    if (Number.isFinite(ts) && ts > latestFullAt) latestFullAt = ts;
+  }
+  return latestFullAt < 0 || nowMs - latestFullAt >= FULL_PLATFORM_INTERVAL_MS;
+}
+
 if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
   const repo = process.env.GATE_REPO ?? process.env.GITHUB_REPOSITORY ?? 'xiechimon/cairn';
   const git = (args) =>
@@ -108,9 +132,15 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
         break;
       }
     }
+    const fullPlatforms = decideFullPlatforms({
+      eventName: process.env.EVENT_NAME,
+      fullPlatformsInput: process.env.FULL_PLATFORMS_INPUT,
+      releases,
+    });
     console.log(`release=${selected !== null}`);
     console.log(`sha=${selected ?? ''}`);
     console.log(`version=${version ?? ''}`);
+    console.log(`full_platforms=${fullPlatforms}`);
     process.exit(0);
   } catch (error) {
     console.error(

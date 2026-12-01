@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
+    inputs:
+      full_platforms:
+        description: Build all 4 platforms (macOS arm64/x64, Windows, Linux); false for fast arm64 + Linux Runner
+        required: false
+        type: boolean
+        default: true
   workflow_run:
     workflows: [ci]
     types: [completed]
@@ -32,6 +38,7 @@ jobs:
       release_id: ${{ steps.reserve.outputs.release_id }}
       sha: ${{ steps.decision.outputs.sha }}
       version: ${{ steps.decision.outputs.version }}
+      full_platforms: ${{ steps.decision.outputs.full_platforms }}
     steps:
       - name: Resolve main history for candidate selection
         id: sha
@@ -63,6 +70,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_SHA: ${{ steps.sha.outputs.sha }}
           GATE_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          FULL_PLATFORMS_INPUT: ${{ inputs.full_platforms }}
         run: node scripts/ops/release-decide.mjs "$RELEASE_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Reserve a fresh draft for this build
@@ -268,7 +277,7 @@ jobs:
 
   package-x64:
     needs: [decide]
-    if: needs.decide.outputs.release == 'true'
+    if: needs.decide.outputs.release == 'true' && needs.decide.outputs.full_platforms == 'true'
     runs-on: macos-latest
     environment: desktop-release
     timeout-minutes: 60
@@ -383,7 +392,7 @@ jobs:
 
   package-win:
     needs: [decide]
-    if: needs.decide.outputs.release == 'true'
+    if: needs.decide.outputs.release == 'true' && needs.decide.outputs.full_platforms == 'true'
     runs-on: windows-latest
     environment: desktop-release
     timeout-minutes: 60
@@ -613,11 +622,7 @@ jobs:
     needs: [decide, package-arm64]
     if: needs.decide.outputs.release == 'true'
     runs-on: macos-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [local-server, remote-server]
+    timeout-minutes: 25
     env:
       VERSION: ${{ needs.decide.outputs.version }}
     steps:
@@ -652,13 +657,13 @@ jobs:
         working-directory: apps/desktop
         env:
           CAIRN_SMOKE_ISOLATED_SESSION: '1'
-        run: node scripts/packaged-journey.mjs "$RUNNER_TEMP/unzipped/Cairn.app" "$RUNNER_TEMP/packaged-journeys" --mode "${{ matrix.mode }}"
+        run: node scripts/packaged-journey.mjs "$RUNNER_TEMP/unzipped/Cairn.app" "$RUNNER_TEMP/packaged-journeys"
 
       - name: Upload packaged journey evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: packaged-journeys-${{ matrix.mode }}-${{ github.run_attempt }}
+          name: packaged-journeys-${{ github.run_attempt }}
           path: ${{ runner.temp }}/packaged-journeys
           if-no-files-found: ignore
           retention-days: 14
@@ -682,7 +687,20 @@ jobs:
       - verify-arm64-smoke
       - verify-arm64-journeys
       - verify-arm64-post-install
-    if: github.run_attempt == 1 && needs.decide.outputs.release == 'true'
+    if: >-
+      always() &&
+      !cancelled() &&
+      github.run_attempt == 1 &&
+      needs.decide.outputs.release == 'true' &&
+      needs.decide.result == 'success' &&
+      needs.package-arm64.result == 'success' &&
+      needs.package-linux.result == 'success' &&
+      needs.live-verify.result == 'success' &&
+      needs.verify-arm64-smoke.result == 'success' &&
+      needs.verify-arm64-journeys.result == 'success' &&
+      needs.verify-arm64-post-install.result == 'success' &&
+      (needs.package-x64.result == 'success' || (needs.decide.outputs.full_platforms != 'true' && needs.package-x64.result == 'skipped')) &&
+      (needs.package-win.result == 'success' || (needs.decide.outputs.full_platforms != 'true' && needs.package-win.result == 'skipped'))
     concurrency:
       group: desktop-release
       queue: max
@@ -697,3 +715,4 @@ jobs:
       version: ${{ needs.decide.outputs.version }}
       release_id: ${{ needs.decide.outputs.release_id }}
       migration_baseline: ${{ needs.verify-arm64-post-install.outputs.baseline }}
+      full_platforms: ${{ needs.decide.outputs.full_platforms }}

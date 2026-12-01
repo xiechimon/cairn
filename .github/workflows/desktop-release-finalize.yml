@@ -15,6 +15,10 @@ on:
       migration_baseline:
         required: true
         type: string
+      full_platforms:
+        required: false
+        default: 'true'
+        type: string
 
 jobs:
   admit:
@@ -105,14 +109,27 @@ jobs:
 
       - name: Check the packaged builds carry the decided version
         working-directory: apps/desktop/release
+        env:
+          FULL_PLATFORMS: ${{ inputs.full_platforms }}
         run: |
           arm64=$(ls Cairn-*-mac-arm64.zip | sed -n 's/^Cairn-\(.*\)-mac-arm64\.zip$/\1/p')
-          x64=$(ls Cairn-*-mac-x64.zip | sed -n 's/^Cairn-\(.*\)-mac-x64\.zip$/\1/p')
-          win=$(ls Cairn-*-win-x64.zip | sed -n 's/^Cairn-\(.*\)-win-x64\.zip$/\1/p')
           linux=$(ls Cairn-*-linux-x64.tar.gz | sed -n 's/^Cairn-\(.*\)-linux-x64\.tar\.gz$/\1/p')
-          if [ "$arm64" != "$VERSION" ] || [ "$x64" != "$VERSION" ] || [ "$win" != "$VERSION" ] || [ "$linux" != "$VERSION" ]; then
-            echo "the packaged archives carry arm64=${arm64:-none} x64=${x64:-none} win-x64=${win:-none} linux-x64=${linux:-none}, not the decided $VERSION" >&2
+          if [ "$arm64" != "$VERSION" ] || [ "$linux" != "$VERSION" ]; then
+            echo "the packaged archives carry arm64=${arm64:-none} linux-x64=${linux:-none}, not the decided $VERSION" >&2
             exit 1
+          fi
+          x64=$(ls Cairn-*-mac-x64.zip 2>/dev/null | sed -n 's/^Cairn-\(.*\)-mac-x64\.zip$/\1/p' || true)
+          win=$(ls Cairn-*-win-x64.zip 2>/dev/null | sed -n 's/^Cairn-\(.*\)-win-x64\.zip$/\1/p' || true)
+          if [ "$FULL_PLATFORMS" != "false" ]; then
+            if [ "$x64" != "$VERSION" ] || [ "$win" != "$VERSION" ]; then
+              echo "the packaged archives carry x64=${x64:-none} win-x64=${win:-none}, not the decided $VERSION" >&2
+              exit 1
+            fi
+          else
+            if { [ -n "$x64" ] && [ "$x64" != "$VERSION" ]; } || { [ -n "$win" ] && [ "$win" != "$VERSION" ]; }; then
+              echo "stray packaged archives carry x64=${x64:-none} win-x64=${win:-none}, not the decided $VERSION" >&2
+              exit 1
+            fi
           fi
 
       - name: Write the update manifest
@@ -142,6 +159,7 @@ jobs:
           RELEASE_SHA: ${{ inputs.sha }}
           RELEASE_ID: ${{ inputs.release_id }}
           BASELINE: ${{ needs.admit.outputs.baseline }}
+          FULL_PLATFORMS: ${{ inputs.full_platforms }}
         run: |
           tag="desktop-v$VERSION"
           bail() {
@@ -163,17 +181,32 @@ jobs:
           upload_pids=()
           upload_assets=()
           for asset in \
-            Cairn-"$VERSION"-mac-arm64.dmg Cairn-"$VERSION"-mac-x64.dmg \
-            Cairn-"$VERSION"-mac-arm64.zip Cairn-"$VERSION"-mac-x64.zip \
-            Cairn-"$VERSION"-win-x64.exe Cairn-"$VERSION"-win-x64.zip \
+            Cairn-"$VERSION"-mac-arm64.dmg \
+            Cairn-"$VERSION"-mac-arm64.zip \
             Cairn-"$VERSION"-linux-x64.tar.gz \
             cairn-runner-"$VERSION"-darwin-arm64.tar.gz \
-            cairn-runner-"$VERSION"-darwin-x64.tar.gz \
-            cairn-runner-"$VERSION"-win-x64.zip \
             cairn-runner-"$VERSION"-linux-x64.tar.gz \
             desktop-latest.json \
             runner-latest.json
           do
+            gh api -X POST \
+              "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id/assets?name=$asset" \
+              -H "Content-Type: application/octet-stream" \
+              --input "$asset" --silent &
+            upload_pids+=("$!")
+            upload_assets+=("$asset")
+          done
+          for asset in \
+            Cairn-"$VERSION"-mac-x64.dmg \
+            Cairn-"$VERSION"-mac-x64.zip \
+            Cairn-"$VERSION"-win-x64.exe \
+            Cairn-"$VERSION"-win-x64.zip \
+            cairn-runner-"$VERSION"-darwin-x64.tar.gz \
+            cairn-runner-"$VERSION"-win-x64.zip
+          do
+            if [ "$FULL_PLATFORMS" = "false" ] && [ ! -f "$asset" ]; then
+              continue
+            fi
             gh api -X POST \
               "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id/assets?name=$asset" \
               -H "Content-Type: application/octet-stream" \
