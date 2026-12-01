@@ -93,40 +93,21 @@ export function TypingDots({
 
 export function TaskLiveRow({
   label,
-  seconds,
-  startedAt,
-  tokens,
   testId = 'live-row',
 }: {
   label: string;
-  seconds?: number | undefined;
-  startedAt?: number | undefined;
-  tokens?: string | undefined;
   testId?: string | undefined;
 }) {
-  const liveSeconds = useLiveSeconds(seconds === undefined ? (startedAt ?? null) : null);
-  const elapsed = formatLiveElapsed(seconds ?? liveSeconds);
   return (
     <div
       role="status"
       data-testid={testId}
-      className="flex min-w-0 max-w-full items-start gap-2 py-1 text-ui leading-5 text-(--text-secondary)"
+      className="flex min-w-0 max-w-full items-start gap-2 py-1"
     >
       <span className="inline-flex h-5 flex-none items-center gap-1">
         <TypingDotMarks />
       </span>
-      <span className="min-w-0 [overflow-wrap:anywhere] shimmer motion-reduce:shimmer-none">
-        {label}
-      </span>
-      {elapsed !== '' && (
-        <span
-          className="flex-none text-meta tabular-nums text-(--text-tertiary)"
-          data-slot="live-elapsed"
-        >
-          {elapsed}
-          {tokens !== undefined && <span data-slot="live-tokens"> · {tokens}</span>}
-        </span>
-      )}
+      <span className="sr-only">{label}</span>
     </div>
   );
 }
@@ -173,7 +154,6 @@ export interface LiveRowProps {
   variant: 'detail' | 'chief';
   label: string;
   labelVars?: TVars;
-  startedAt?: number | null;
   quiet?: boolean;
   blocked?: boolean;
   blockedActions?: ReactNode;
@@ -186,7 +166,6 @@ export function LiveRow({
   variant,
   label,
   labelVars,
-  startedAt = null,
   quiet = false,
   blocked = false,
   blockedActions,
@@ -196,7 +175,6 @@ export function LiveRow({
 }: LiveRowProps) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
-  const elapsed = formatLiveElapsed(useLiveSeconds(startedAt));
   const labelCls = 'chat-streaming-label truncate shimmer motion-reduce:shimmer-none';
   const body = (
     <>
@@ -223,18 +201,6 @@ export function LiveRow({
         className={cn(TYPING_PILL, typingClassName, 'max-w-full')}
       >
         <TypingDotMarks />
-        <span data-slot="live-activity" aria-hidden="true" className={`${labelCls} min-w-0`}>
-          {labelText}
-        </span>
-        {elapsed !== '' && (
-          <span
-            data-slot="live-elapsed"
-            aria-hidden="true"
-            className="flex-none text-meta tabular-nums text-(--text-tertiary)"
-          >
-            {elapsed}
-          </span>
-        )}
       </span>
     );
   }

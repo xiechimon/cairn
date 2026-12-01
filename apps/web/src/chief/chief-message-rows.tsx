@@ -770,7 +770,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
               variant="chief"
               label={item.label}
               labelVars={item.labelVars}
-              startedAt={item.startedAt ?? null}
               blocked={item.blocked === true}
               blockedActions={<CoordinatorFixLinks kind={item.blockedKind} />}
               typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, joinsPrev && TYPING_JOINED_CLS)}

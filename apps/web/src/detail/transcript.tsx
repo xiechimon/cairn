@@ -4,7 +4,7 @@ import { joinMeta } from '../board/rel-time.js';
 import { CoordinatorFixLinks } from '../chief/chief-message-rows.js';
 import { TranscriptReportCard } from '../chief/research-report.js';
 import { ThinkingRow } from '../components/chat/agent-rows.js';
-import { liveTokensLabel, TaskBlockedRow, TaskLiveRow } from '../components/chat/live-row.js';
+import { TaskBlockedRow, TaskLiveRow } from '../components/chat/live-row.js';
 import {
   type BubbleRun,
   MESSAGE_COL_MAX_CLS,
@@ -454,15 +454,7 @@ function Row({
               actions={<CoordinatorFixLinks kind={item.blockedKind} />}
             />
           ) : (
-            <TaskLiveRow
-              testId="live-row"
-              label={t(item.label, item.labelVars)}
-              seconds={item.seconds}
-              startedAt={item.startedAt}
-              {...(item.outputTokens !== undefined
-                ? { tokens: liveTokensLabel(item.outputTokens, t) }
-                : {})}
-            />
+            <TaskLiveRow testId="live-row" label={t(item.label, item.labelVars)} />
           )}
         </div>
       );

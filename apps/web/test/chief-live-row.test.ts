@@ -30,10 +30,13 @@ const startedAgo = (ms: number) => Date.now() - ms;
 const textOf = (html: string) => stripHtmlTags(html).replace(/\s+/g, ' ').trim();
 
 describe('the Coordinator working row', () => {
-  test('shows the activity and the elapsed time beside the dots, not only to a screen reader', () => {
+  test('shows only the typing dots, with the activity and no clock left to a screen reader', () => {
     const html = render({ kind: 'streaming', label: '执行中…', startedAt: startedAgo(65_000) });
-    expect(html).toContain('data-slot="live-activity"');
-    expect(textOf(html)).toContain('1m 5s');
+    expect(html).toContain('aria-label="执行中…"');
+    expect(html).not.toContain('data-slot="live-activity"');
+    expect(html).not.toContain('data-slot="live-elapsed"');
+    expect(textOf(html)).not.toContain('执行中…');
+    expect(textOf(html)).not.toContain('1m 5s');
   });
 
   test('a turn that is blocked keeps its plain sentence and no elapsed line', () => {
@@ -44,13 +47,6 @@ describe('the Coordinator working row', () => {
       startedAt: startedAgo(65_000),
     });
     expect(textOf(html)).toContain('等待可用的电脑');
-    expect(html).not.toContain('data-slot="live-activity"');
     expect(textOf(html)).not.toContain('1m 5s');
-  });
-
-  test('a quiet turn under five seconds shows the activity without a clock', () => {
-    const html = render({ kind: 'streaming', label: '模型思考中…', startedAt: startedAgo(2_000) });
-    expect(html).toContain('data-slot="live-activity"');
-    expect(textOf(html)).not.toMatch(/\d+(?:s|m \d+s)/);
   });
 });
