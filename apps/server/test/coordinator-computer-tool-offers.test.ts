@@ -16,7 +16,7 @@ const computerNames = (
     ownComputer,
     phoneComputer,
     workspaceTools: desktopTools,
-    ownerChrome: desktopTools,
+    agentBrowser: desktopTools,
     takeover: desktopTools,
   })
     .map((def) => def.name)
@@ -72,19 +72,23 @@ describe('Coordinator computer tool offers', () => {
   });
 
   test('browser tools are offered only when an enrolled computer has the owner Chrome path', () => {
-    const names = coordinatorToolDefs({ ownerChrome: false, takeover: false }).map(
+    const names = coordinatorToolDefs({ agentBrowser: false, takeover: false }).map(
       (def) => def.name,
     );
     expect(names.filter((name) => name.startsWith('browser_'))).toEqual([]);
     expect(names).not.toContain('request_takeover');
   });
 
-  test('when nobody can take over, the browser tools say so and never name request_takeover', () => {
-    const defs = coordinatorToolDefs({ takeover: false });
-    expect(defs.map((def) => def.name)).not.toContain('request_takeover');
-    for (const def of defs.filter((def) => def.name.startsWith('browser_'))) {
-      expect(def.description).not.toContain('request_takeover');
-      expect(def.description).toContain('Nobody can watch or take over this browser');
+  test('the browser tools hand a sign-in to the owner through the visible window, never request_takeover', () => {
+    for (const takeover of [true, false]) {
+      const defs = coordinatorToolDefs({ takeover });
+      for (const def of defs.filter((def) => def.name.startsWith('browser_'))) {
+        expect(def.description).not.toContain('request_takeover');
+        expect(def.description).not.toContain('Nobody can watch or take over this browser');
+      }
+      const navigate = defs.find((def) => def.name === 'browser_navigate');
+      expect(JSON.stringify(navigate?.parameters)).toContain('handoff');
+      expect(navigate?.description).toContain('headless');
     }
   });
 
@@ -92,22 +96,28 @@ describe('Coordinator computer tool offers', () => {
     for (const def of coordinatorToolDefs().filter((def) => def.name.startsWith('browser_'))) {
       expect(def.description).toContain('[Browser:');
       expect(def.description).toContain(
-        'machine, browser and whether the owner can watch or take over',
+        'machine, browser and whether a visible window is open for the owner',
       );
     }
   });
 
-  test('Browser MCP is described as the only browser path', () => {
-    for (const def of coordinatorToolDefs({ ownerChrome: true }).filter((def) =>
+  test('the agent browser is described as the only browser path', () => {
+    for (const def of coordinatorToolDefs({ agentBrowser: true }).filter((def) =>
       def.name.startsWith('browser_'),
     )) {
-      expect(def.description).toContain("run in the owner's own Chrome");
-      expect(def.description).toContain('Browser MCP');
+      expect(def.description).toContain('run in the agent browser');
     }
   });
 
+  test('the Coordinator is told to open web pages itself instead of asking the owner', () => {
+    const navigate = coordinatorToolDefs({ agentBrowser: true }).find(
+      (def) => def.name === 'browser_navigate',
+    );
+    expect(navigate?.description).toContain('without asking the owner to open or paste anything');
+  });
+
   test('no browser tool offers or mentions a stealth or second browser', () => {
-    const defs = coordinatorToolDefs({ ownerChrome: true }).filter((def) =>
+    const defs = coordinatorToolDefs({ agentBrowser: true }).filter((def) =>
       def.name.startsWith('browser_'),
     );
     expect(defs.map((def) => def.name).sort()).toEqual([

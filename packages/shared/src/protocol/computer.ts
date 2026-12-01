@@ -79,7 +79,7 @@ export const computerCallSchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9_:-]{1,96}$/)
     .optional(),
-  ownerChrome: z.literal('browsermcp').optional(),
+  agentBrowser: z.literal('agent-browser').optional(),
   computerGrant: z.enum(['browser', 'desktop']).optional(),
   hostShellEscalation: z.literal('approved').optional(),
   coordinatorWorkspace: coordinatorWorkspaceSchema.optional(),
@@ -232,7 +232,7 @@ export const computerStepSchema = z.object({
 });
 export type ComputerStep = z.infer<typeof computerStepSchema>;
 
-export const OWNER_CHROME_UNAVAILABLE_PREFIX = "Owner's Chrome unavailable: ";
+export const AGENT_BROWSER_UNAVAILABLE_PREFIX = 'The agent browser is not ready: ';
 
 export const COMPUTER_BROWSER_TOOLS = [
   'browser_navigate',

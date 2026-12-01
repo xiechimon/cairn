@@ -42,7 +42,7 @@ export interface CoordinatorToolGroups {
   router: boolean;
   desktop: boolean;
   ownComputer: boolean;
-  ownerChrome: boolean;
+  agentBrowser: boolean;
   phones: string[];
   connectorToolCount: number;
 }
@@ -151,7 +151,7 @@ export function resolveCoordinatorRemoteTools(
       router: options.routerTools !== false,
       desktop,
       ownComputer,
-      ownerChrome: browserOffer.ownerChrome,
+      agentBrowser: browserOffer.agentBrowser,
       phones: [...phones],
       connectorToolCount: connectorTools.length,
     },

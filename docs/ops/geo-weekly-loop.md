@@ -6,7 +6,7 @@
 
 1. **One real question per page:** Never publish bulk keyword variants or machine-translated mirror pages. Every guide must pass `node scripts/geo/quality-gate.mjs` before build or push.
 2. **Mac desktop app first:** Every page leads with the Mac desktop app (`Cairn-<version>-mac-arm64.dmg` / `x64.dmg`) and positions a source-built server + Docker as the advanced self-hosted path.
-3. **Free consumer browser citation panel only:** Never use paid citation APIs and never query Anthropic/Claude. Check citations in the owner's logged-in Chrome via approved channels (`browsermcp` or Cairn's user-computer tools) across the 8 free engines in `site/geo/panel-questions.json`: ChatGPT, Perplexity, Google AI Overviews, DeepSeek, Kimi, Doubao (`` `豆包` ``), Qwen (`` `通义千问` ``), and Tencent Yuanbao (`` `腾讯元宝` ``).
+3. **Free consumer browser citation panel only:** Never use paid citation APIs and never query Anthropic/Claude. Check citations in the owner's logged-in Chrome via approved channels (Cairn's user-computer tools) across the 8 free engines in `site/geo/panel-questions.json`: ChatGPT, Perplexity, Google AI Overviews, DeepSeek, Kimi, Doubao (`` `豆包` ``), Qwen (`` `通义千问` ``), and Tencent Yuanbao (`` `腾讯元宝` ``).
 4. **Never auto-delete unindexed pages:** A page in `crawled_not_indexed` after 6+ weeks gets rewritten or merged into its strongest same-locale cluster peer, keeping a permanent 301 redirect in `site/vercel.json`, updating internal guide links (enforced by `quality-gate.mjs`), and marking `status: "merged_301"` in `site/geo/questions.jsonl` so subsequent runs emit `ALREADY_MERGED_301` without creating redirect loops.
 
 ## Weekly Steps (Cairn Schedule)
@@ -19,7 +19,7 @@ Run once per week (for example Monday 09:00 local time) as a Cairn recurring sch
    ```
    Pass `--gsc-json <path>` and `--bing-json <path>` when exported from Google Search Console and Bing Webmaster Tools, and optionally `CF_ANALYTICS_TOKEN` + `CF_SITE_TAG` for Cloudflare Web Analytics GraphQL reads.
 2. **Run free browser citation panel (approved channel only):**
-   Test the prompts in `site/geo/panel-questions.json` in the owner's logged-in browser via `browsermcp` or Cairn's own browser tools (only on engines with an active session; stop and list `needs_login` for any engine showing a login wall or CAPTCHA), then summarize with:
+   Test the prompts in `site/geo/panel-questions.json` in the owner's logged-in browser via Cairn's own browser tools (only on engines with an active session; stop and list `needs_login` for any engine showing a login wall or CAPTCHA), then summarize with:
    ```sh
    node scripts/geo/citation-panel.mjs
    ```

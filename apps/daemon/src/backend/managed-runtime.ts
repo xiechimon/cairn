@@ -92,7 +92,12 @@ export interface ManagedRuntimeChannelContext {
 export interface ManagedRuntimeChannel<
   TRelease extends ManagedRuntimeRelease = ManagedRuntimeRelease,
 > {
-  readonly id: ManagedUpdateRuntime | 'chrome-headless-shell' | 'agent-desktop';
+  readonly id:
+    | ManagedUpdateRuntime
+    | 'chrome-headless-shell'
+    | 'agent-desktop'
+    | 'agent-browser'
+    | 'chrome-for-testing';
   readonly defaultArgs: readonly string[];
   resolveRelease(
     ctx: ManagedRuntimeChannelContext,

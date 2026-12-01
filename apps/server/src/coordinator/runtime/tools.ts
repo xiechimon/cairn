@@ -533,7 +533,7 @@ export function coordinatorToolsExtension(
     desktopTools?: boolean;
     ownComputer?: boolean;
     ownComputerWorkspace?: boolean;
-    ownerChrome?: boolean;
+    agentBrowser?: boolean;
     takeover?: boolean;
     phoneComputer?: readonly string[];
     workspaceTools?: boolean;

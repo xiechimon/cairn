@@ -1,4 +1,5 @@
 import {
+  AGENT_BROWSER_UNAVAILABLE_PREFIX,
   COMPUTER_BROWSER_TOOLS,
   COMPUTER_FRAME_TEXT_MAX_CHARS,
   COMPUTER_REPLAY_SAFE_TOOLS,
@@ -7,7 +8,6 @@ import {
   isCoordinatorWorkspaceTool,
   isPhoneTool,
   OWN_COMPUTER_TOOL_NAMES,
-  OWNER_CHROME_UNAVAILABLE_PREFIX,
   ownComputerHardlineRefusal,
   WORKSPACE_FILE_CWD,
 } from '@cairn/shared';
@@ -18,18 +18,18 @@ import type { DaemonLogger } from '../log.js';
 import { type MachineApi, MachineApiError } from '../machine-client.js';
 import { STEP_TREE_ENV } from '../process-tree.js';
 import type { WorkspaceFileService } from '../workspace-file-read.js';
+import {
+  type AgentBrowserInstall,
+  AgentBrowserUnavailable,
+  type BrowserToolName,
+  type BrowserToolResult,
+  runAgentBrowserTool,
+} from './agent-browser.js';
 import type { CoordinatorWorkspaceRunner } from './coordinator-workspace.js';
 import { DesktopAccessibility } from './desktop-accessibility.js';
 import { DesktopScreen } from './desktop-screen.js';
 import { FramePoster } from './frame-poster.js';
 import type { HostScreen, ScreenCall, ScreenOutcome } from './host-screen.js';
-import {
-  type BrowserToolName,
-  type BrowserToolResult,
-  OWNER_CHROME_NO_EXTENSION,
-  OwnerChromeUnavailable,
-  runOwnerChromeTool,
-} from './owner-chrome.js';
 import type { Phones } from './phones.js';
 import {
   type ComputerFileEntry,
@@ -63,6 +63,8 @@ const SANDBOX_DENIAL_SCAN_CHARS = 8 * 1024;
 export const COMPUTER_FLUSH_MS = 250;
 export const COMPUTER_HEARTBEAT_MS = 10_000;
 const FINAL_FRAME_MARGIN_MS = 5_000;
+const AGENT_BROWSER_NOT_INSTALLED =
+  'the agent browser is not installed on this computer yet. It is installed automatically; try again shortly';
 const REMEMBERED_CALLS = 4096;
 const CLOSE_WAIT_MS = 3_000;
 
@@ -132,6 +134,7 @@ export interface ComputerDispatcherOptions {
   retryBaseMs?: number;
   retryMaxMs?: number;
   cairnOrigins: readonly string[];
+  agentBrowser?: () => AgentBrowserInstall | null;
   phones?: Phones;
   stepTreeMarkers?: ReadonlyMap<string, string>;
   coordinatorWorkspace?: CoordinatorWorkspaceRunner;
@@ -501,17 +504,19 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       return;
     }
     const poster = posterFor(call, controller);
-    if (call.ownerChrome === undefined) {
+    const install = options.agentBrowser?.() ?? null;
+    if (call.agentBrowser === undefined || install === null) {
       await poster.finish({
         kind: 'error',
-        message: `${OWNER_CHROME_UNAVAILABLE_PREFIX}${OWNER_CHROME_NO_EXTENSION}`,
+        message: `${AGENT_BROWSER_UNAVAILABLE_PREFIX}${AGENT_BROWSER_NOT_INSTALLED}`,
         delivery: 'not_delivered',
       });
       return;
     }
     let result: BrowserToolResult;
     try {
-      result = await runOwnerChromeTool(call.tool as BrowserToolName, call.params, {
+      result = await runAgentBrowserTool(call.tool as BrowserToolName, call.params, {
+        install,
         deadlineAt: call.deadlineAt - FINAL_FRAME_MARGIN_MS,
         now,
         signal: controller.signal,
@@ -519,11 +524,10 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
         cairnOrigins: options.cairnOrigins,
       });
     } catch (error) {
-      if (error instanceof OwnerChromeUnavailable) {
-        const reason = error.reason === 'no-extension' ? OWNER_CHROME_NO_EXTENSION : error.message;
+      if (error instanceof AgentBrowserUnavailable) {
         await poster.finish({
           kind: 'error',
-          message: boundBrowserError(`${OWNER_CHROME_UNAVAILABLE_PREFIX}${reason}`),
+          message: boundBrowserError(`${AGENT_BROWSER_UNAVAILABLE_PREFIX}${error.message}`),
           delivery: 'not_delivered',
         });
         return;

@@ -44,7 +44,7 @@ function world(provider = 'claude-code') {
   const machineId = insertMachine(s, {
     name: 'omarchy',
     claudeCodeReport: report,
-    capabilities: { mcpServers: [], skills: [], ownerChrome: true, screenHandoff: true },
+    capabilities: { mcpServers: [], skills: [], agentBrowser: true, screenHandoff: true },
   });
   seedRoute(s, 'coordinator', {
     provider,
@@ -138,7 +138,7 @@ describe('Coordinator rule that selects Devin', () => {
         mcpServers: [],
         skills: [],
         devin: { installed: true },
-        ownerChrome: true,
+        agentBrowser: true,
         screenHandoff: true,
       },
     });

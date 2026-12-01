@@ -9,7 +9,7 @@ type MachineRow = typeof machine.$inferSelect;
 
 export interface BrowserOffer {
   takeover: boolean;
-  ownerChrome: boolean;
+  agentBrowser: boolean;
 }
 
 export interface BrowserAudience {
@@ -26,15 +26,15 @@ export function teamMachines(db: Pick<Db, 'select'>, teamId: string): MachineRow
     .all();
 }
 
-export type StoredBrowserDriver = 'ownerChrome' | 'unknown';
+export type StoredBrowserDriver = 'agentBrowser' | 'unknown';
 
 export function storedBrowserDriver(params: Record<string, unknown>): StoredBrowserDriver {
-  return params.browserDriver === 'ownerChrome' ? 'ownerChrome' : 'unknown';
+  return params.browserDriver === 'agentBrowser' ? 'agentBrowser' : 'unknown';
 }
 
 export interface BrowserProducer {
   machineId: string;
-  ownerChrome: boolean;
+  agentBrowser: boolean;
 }
 
 export function lastBrowserProducer(
@@ -70,32 +70,32 @@ export function lastBrowserProducer(
     const driver = storedBrowserDriver(row.params);
     return {
       machineId: row.machineId,
-      ownerChrome: driver === 'ownerChrome',
+      agentBrowser: driver === 'agentBrowser',
     };
   }
   return undefined;
 }
 
-function lastOwnerChromeMachine(
+function lastAgentBrowserMachine(
   db: Pick<Db, 'select'>,
   thread: ComputerThread | undefined,
 ): string | undefined {
   if (thread === undefined) return undefined;
   const producer = lastBrowserProducer(db, thread);
-  return producer?.ownerChrome === true ? producer.machineId : undefined;
+  return producer?.agentBrowser === true ? producer.machineId : undefined;
 }
 
-export function ownerChromeCandidates(
+export function agentBrowserCandidates(
   db: Db,
   audience: BrowserAudience,
   thread?: ComputerThread,
 ): MachineRow[] {
   const ownerThread = isOwner(db, audience.userId);
   const able = teamMachines(db, audience.teamId).filter((row) => {
-    const drives = row.capabilities?.ownerChrome === true;
+    const drives = row.capabilities?.agentBrowser === true;
     return ownerThread && drives;
   });
-  const remembered = lastOwnerChromeMachine(db, thread);
+  const remembered = lastAgentBrowserMachine(db, thread);
   const rank = (row: MachineRow) => (row.id === remembered ? 0 : 1);
   return able.sort((a, b) => rank(a) - rank(b));
 }
@@ -106,9 +106,9 @@ export function browserOfferFor(
   phones: readonly string[],
 ): BrowserOffer {
   const fleet = teamMachines(db, audience.teamId);
-  const ownerChrome = ownerChromeCandidates(db, audience).length > 0;
+  const agentBrowser = agentBrowserCandidates(db, audience).length > 0;
   return {
-    ownerChrome,
+    agentBrowser,
     takeover: phones.length > 0 || fleet.some((row) => row.capabilities?.screenHandoff === true),
   };
 }

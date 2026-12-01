@@ -44,11 +44,18 @@ export function stubAntigravityManaged(
 
 export function offlineDaemonRuntimeOpts(): Pick<
   MachineLoopOpts,
-  'devinManaged' | 'geminiManaged' | 'antigravityManaged' | 'updateChecksEnabled'
+  | 'devinManaged'
+  | 'agentBrowserManaged'
+  | 'chromeManaged'
+  | 'geminiManaged'
+  | 'antigravityManaged'
+  | 'updateChecksEnabled'
 > {
   return {
     devinManaged: stubManagedRuntime(),
     geminiManaged: stubManagedRuntime(),
+    agentBrowserManaged: stubManagedRuntime(),
+    chromeManaged: stubManagedRuntime(),
     antigravityManaged: stubAntigravityManaged(),
     updateChecksEnabled: () => false,
   };

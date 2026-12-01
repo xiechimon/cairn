@@ -24,14 +24,14 @@ const ACTION_COPY: Record<string, string> = {
     'Ask the owner to approve deleting a project. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there, and the delete cannot be undone. Tell the owner you are waiting for that approval and end the turn.',
 };
 
-const OWNER_CHROME_TOOLS: ReadonlySet<string> = new Set([
+const AGENT_BROWSER_TOOLS: ReadonlySet<string> = new Set([
   'browser_navigate',
   'browser_snapshot',
   'browser_act',
 ]);
 
-const OWNER_CHROME_NOTE = ` These calls run in the owner's own Chrome on an enrolled computer (through the Browser MCP extension), in background tabs of a tab group Cairn opens, with their own sessions already signed in. Follow-up actions on a page stay on that Chrome or refuse, and every result says whether a browser ran, which machine ran it, or that nothing opened or acted. The first call may answer that the extension needs Allow, with a six-digit code: tell the owner to click Allow in its popup and end the turn.`;
-const OWNER_CHROME_TAKEOVER_NOTE = ` Passwords and one-time codes are never typed by you: use request_takeover.`;
+const AGENT_BROWSER_NOTE = ` These calls run in the agent browser on an enrolled computer, in a session of its own that never touches the owner's Chrome or interrupts them. Follow-up actions on a page stay on that computer or refuse, and every result says whether a browser ran, which machine ran it, or that nothing opened or acted. If a call answers that the agent browser is not ready, tell the owner it is still being set up on that computer and end the turn.`;
+const AGENT_BROWSER_TAKEOVER_NOTE = ` Passwords and one-time codes are never typed by you: hand the sign-in to the owner with browser_navigate handoff "signin".`;
 
 export type CoordinatorComputerToolOffer =
   | { offered: 'when_a_machine_can_run_a_browser' }
@@ -120,8 +120,7 @@ export function coordinatorToolDefs(
     desktopTools?: boolean;
     ownComputer?: boolean;
     ownComputerWorkspace?: boolean;
-    ownerChrome?: boolean;
-    browser?: boolean;
+    agentBrowser?: boolean;
     takeover?: boolean;
     phoneComputer?: readonly string[];
     workspaceTools?: boolean;
@@ -129,17 +128,14 @@ export function coordinatorToolDefs(
   } = {},
 ): RemoteToolDef[] {
   const takeover = options.takeover !== false;
+  const agentBrowser = options.agentBrowser;
   const browserTools = computerRemoteTools({ takeover })
-    .filter((def) =>
-      isComputerBrowserTool(def.name)
-        ? (options.browser ?? options.ownerChrome) !== false
-        : takeover,
-    )
+    .filter((def) => (isComputerBrowserTool(def.name) ? agentBrowser !== false : takeover))
     .map((def) =>
-      options.ownerChrome === true && OWNER_CHROME_TOOLS.has(def.name)
+      agentBrowser === true && AGENT_BROWSER_TOOLS.has(def.name)
         ? {
             ...def,
-            description: `${def.description}${OWNER_CHROME_NOTE}${takeover ? OWNER_CHROME_TAKEOVER_NOTE : ''}`,
+            description: `${def.description}${AGENT_BROWSER_NOTE}${takeover ? AGENT_BROWSER_TAKEOVER_NOTE : ''}`,
           }
         : def,
     );

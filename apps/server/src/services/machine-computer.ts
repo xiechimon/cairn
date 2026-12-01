@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  AGENT_BROWSER_UNAVAILABLE_PREFIX,
   COMPUTER_HANDOFF_TIMEOUT_MS,
   COMPUTER_REPLAY_SAFE_TOOLS,
   type ComputerCall,
@@ -17,7 +18,6 @@ import {
   isPhoneTool,
   type MachineComputerFramesResponse,
   type MachineComputerRelayBody,
-  OWNER_CHROME_UNAVAILABLE_PREFIX,
   PHONE_HANDED_BACK,
   PHONE_MANAGE_PANEL_ONLY,
   PHONE_MANAGE_TIMEOUT_MS,
@@ -90,8 +90,8 @@ import {
 } from './computer-handoff.js';
 import { type ComputerThread, computerThreadOf, NO_CARD_THREAD } from './computer-thread.js';
 import {
+  agentBrowserCandidates,
   lastBrowserProducer,
-  ownerChromeCandidates,
   storedBrowserDriver,
   teamMachines,
 } from './coordinator-browser.js';
@@ -1456,7 +1456,7 @@ export async function forwardComputerCall(
   }
   const safe = COMPUTER_REPLAY_SAFE_TOOLS.has(tool);
   const baseId = computerCallId(stepId, body.toolCallId);
-  const chained = ownerChromeChains.get(baseId);
+  const chained = agentBrowserChains.get(baseId);
   if (chained !== undefined) {
     if (chained.tool !== tool) {
       throw new HttpError(409, `tool call ${body.toolCallId} was already used for ${chained.tool}`);
@@ -1528,7 +1528,7 @@ export async function forwardComputerCall(
     detachSignal: opts.detachSignal,
   };
   if (isComputerBrowserTool(tool)) {
-    return throughOwnerChromeOnly(deps, request, baseId);
+    return throughAgentBrowserOnly(deps, request, baseId);
   }
   if (workspaceTarget !== null)
     return dispatchComputerCall(deps, request, {
@@ -1567,7 +1567,7 @@ export async function forwardComputerCall(
   return dispatchComputerCall(deps, request, target).then((sent) => sent.result);
 }
 
-async function throughOwnerChromeOnly(
+async function throughAgentBrowserOnly(
   deps: MachineDeps,
   request: DispatchRequest,
   baseId: string,
@@ -1576,7 +1576,7 @@ async function throughOwnerChromeOnly(
   const { thread, tool } = request;
   const followsCurrentPage = tool === 'browser_act' || tool === 'browser_snapshot';
   const pageProducer = followsCurrentPage ? lastBrowserProducer(db, thread) : undefined;
-  if (followsCurrentPage && pageProducer?.ownerChrome === false) {
+  if (followsCurrentPage && pageProducer?.agentBrowser === false) {
     throw new HttpError(
       409,
       noBrowserRun(
@@ -1585,7 +1585,7 @@ async function throughOwnerChromeOnly(
     );
   }
   const mustStayOnMachine = pageProducer?.machineId;
-  const enrolled = ownerChromeCandidates(db, thread, thread);
+  const enrolled = agentBrowserCandidates(db, thread, thread);
   const candidates = enrolled
     .filter((row) => mustStayOnMachine === undefined || row.id === mustStayOnMachine)
     .slice(0, followsCurrentPage ? 1 : undefined)
@@ -1599,15 +1599,15 @@ async function throughOwnerChromeOnly(
     throw new HttpError(409, noBrowserRun(COMPUTER_NOT_CONNECTED));
   }
   const chain = withNoBrowserLine(() =>
-    throughOwnerChrome(deps, request, candidates, {
+    throughAgentBrowser(deps, request, candidates, {
       mayTryNextCandidate: mustStayOnMachine === undefined,
     }),
   );
-  ownerChromeChains.set(baseId, { tool, chain });
+  agentBrowserChains.set(baseId, { tool, chain });
   try {
     return await chain;
   } finally {
-    ownerChromeChains.delete(baseId);
+    agentBrowserChains.delete(baseId);
   }
 }
 
@@ -1641,16 +1641,16 @@ interface DispatchRoute {
   phone?: Extract<PhoneComputerTarget, { kind: 'ready' }>;
   hostTool?: true;
   hostShellEscalation?: 'approved';
-  ownerChrome?: true;
+  agentBrowser?: true;
   coordinatorWorkspace?: CoordinatorWorkspace;
 }
 
-const ownerChromeChains = new Map<
+const agentBrowserChains = new Map<
   string,
   { tool: ComputerTool; chain: Promise<ComputerRelayResult> }
 >();
 
-function ownerChromeUnusedNote(reasons: string): string {
+function agentBrowserUnusedNote(reasons: string): string {
   return `[Your own Chrome was not used. ${reasons}]`;
 }
 
@@ -1686,11 +1686,11 @@ function namingBrowserResult(
   }
   const host = db.select().from(machine).where(eq(machine.id, row.machineId)).get();
   const name = host?.capabilities?.computerName ?? host?.name ?? row.machineId;
-  if (storedBrowserDriver(row.params) !== 'ownerChrome') {
+  if (storedBrowserDriver(row.params) !== 'agentBrowser') {
     const prefix = `[Browser: the browser that ran this action on ${name} is unknown because this result was recorded before Cairn stored the browser identity; watch and takeover state is unknown.]`;
     return { ...result, text: `${prefix}\n${text}` };
   }
-  const prefix = `[Browser: the owner's own Chrome on ${name}, through Browser MCP; the owner can watch it in Chrome, but there is no coordinated takeover handoff.]`;
+  const prefix = `[Browser: the agent browser on ${name}, in its own session; it never takes over the owner's Chrome.]`;
   return { ...result, text: `${prefix}\n${text}` };
 }
 
@@ -1700,7 +1700,7 @@ export function noBrowserRun(text: string): string {
   return `${NO_BROWSER_RUN_PREFIX}\n${text}`;
 }
 
-async function throughOwnerChrome(
+async function throughAgentBrowser(
   deps: MachineDeps,
   request: DispatchRequest,
   candidates: readonly (typeof machine.$inferSelect)[],
@@ -1715,7 +1715,7 @@ async function throughOwnerChrome(
         machineId: candidate.id,
         computerId: null,
         scopeKey: `chief:${request.thread.chiefId}`,
-        ownerChrome: true,
+        agentBrowser: true,
       });
     } catch (error) {
       if (!(error instanceof HttpError) || error.message !== COMPUTER_NOT_CONNECTED) throw error;
@@ -1727,8 +1727,8 @@ async function throughOwnerChrome(
     const reason =
       row?.state === 'error' &&
       row.errorDelivery === 'not_delivered' &&
-      row.errorMessage?.startsWith(OWNER_CHROME_UNAVAILABLE_PREFIX)
-        ? row.errorMessage.slice(OWNER_CHROME_UNAVAILABLE_PREFIX.length)
+      row.errorMessage?.startsWith(AGENT_BROWSER_UNAVAILABLE_PREFIX)
+        ? row.errorMessage.slice(AGENT_BROWSER_UNAVAILABLE_PREFIX.length)
         : null;
     if (reason === null) return sent.result;
     if (!route.mayTryNextCandidate) return sent.result;
@@ -1737,7 +1737,7 @@ async function throughOwnerChrome(
   }
   if (unavailable !== null) return unavailable;
   const reasons = unused.join(' ').replace(/\s+/g, ' ').trim();
-  throw new HttpError(409, `${ownerChromeUnusedNote(reasons)} ${COMPUTER_NOT_CONNECTED}`);
+  throw new HttpError(409, `${agentBrowserUnusedNote(reasons)} ${COMPUTER_NOT_CONNECTED}`);
 }
 
 async function dispatchComputerCall(
@@ -1772,7 +1772,7 @@ async function dispatchComputerCall(
     replaySafe,
     params: {
       ...storedParams(sanitizedParams),
-      ...(browserTool ? { browserDriver: 'ownerChrome' } : {}),
+      ...(browserTool ? { browserDriver: 'agentBrowser' } : {}),
     },
     state: 'dispatched' as const,
     lastSeq: 0,
@@ -1823,7 +1823,7 @@ async function dispatchComputerCall(
     params: sanitizedParams,
     deadlineAt,
     ...(target.scopeKey !== undefined ? { scopeKey: target.scopeKey } : {}),
-    ...(target.ownerChrome === true ? { ownerChrome: 'browsermcp' as const } : {}),
+    ...(target.agentBrowser === true ? { agentBrowser: 'agent-browser' as const } : {}),
     ...(target.hostShellEscalation === 'approved'
       ? { hostShellEscalation: 'approved' as const }
       : {}),

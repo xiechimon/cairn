@@ -26,12 +26,14 @@ const ALLOWED: Record<string, string> = {
   'apps/daemon/src/backend/acp.ts:spawnedProcessGroups':
     'process-wide registry of live ACP child process groups for cleanup on exit',
   'apps/daemon/src/computer/host.ts:HOST_STRIPPED_ENV': 'constant lookup table',
-  'apps/daemon/src/computer/owner-chrome.ts:SECRET_AUTOCOMPLETE': 'constant lookup table',
-  'apps/daemon/src/computer/owner-chrome.ts:ACT_KINDS': 'constant lookup table',
-  'apps/daemon/src/computer/owner-chrome.ts:sessions':
-    'MCP tool-client pool for the daemon-owned Chrome session; a process resource',
-  'apps/daemon/src/computer/owner-chrome.ts:turns':
-    'call order for each tab of that process-wide Chrome session pool; entries leave when idle',
+  'apps/daemon/src/computer/agent-browser.ts:ACT_KINDS': 'constant lookup table',
+  'apps/daemon/src/computer/agent-browser.ts:SECRET_AUTOCOMPLETE': 'constant lookup table',
+  'apps/daemon/src/computer/agent-browser.ts:turns':
+    'call order for each thread session of this runner process; entries leave when idle',
+  'apps/daemon/src/computer/agent-browser.ts:headedSessions':
+    'thread sessions currently handed to the owner in a visible window on this computer',
+  'apps/daemon/src/computer/agent-browser.ts:openedSessions':
+    'thread sessions this process opened, closed at shutdown',
   'apps/daemon/src/host-permissions.ts:SETTLED': 'constant lookup table',
   'apps/daemon/src/step-env.ts:AMBIENT_GOOGLE_AUTH':
     'constant environment-variable name lookup; never mutated or populated from an instance',
@@ -76,7 +78,7 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/im/slack.ts:AUTH_ERRORS': 'constant lookup table',
   'apps/server/src/services/im/slack.ts:LINK_NODE_TYPES': 'constant lookup table',
   'apps/server/src/services/im/slack.ts:PERMANENT_ERRORS': 'constant lookup table',
-  'apps/server/src/services/machine-computer.ts:ownerChromeChains':
+  'apps/server/src/services/machine-computer.ts:agentBrowserChains':
     'in-flight owner-Chrome failover chains keyed on unique callIds; each entry is removed when its chain settles',
   'apps/server/src/services/machine-computer.ts:pendingOutput':
     'in-flight computer-call buffers keyed on unique callIds; dropComputerWaiters is the process-wide test cleanup seam',

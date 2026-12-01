@@ -195,7 +195,7 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         router: true,
         desktop: true,
         ownComputer: true,
-        ownerChrome: false,
+        agentBrowser: false,
         phones: [],
         connectorToolCount: 1,
       });
@@ -369,7 +369,7 @@ describe('coordinator diagnostics and shared tool resolution', () => {
     }
   });
 
-  test('evaluates phone pairing/consent/link states and browser takeover, stealth, and ownerChrome flags', () => {
+  test('evaluates phone pairing/consent/link states and browser takeover, stealth, and agentBrowser flags', () => {
     const s = bootServer();
     server = s;
     const threadId = insertMainChief(s);
@@ -478,7 +478,7 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         { teamId: s.team.id, threadRow },
       );
       expect(resolved.groups.phones).toEqual(['iPhone Ready', 'Pixel Pairing']);
-      expect(resolved.groups.ownerChrome).toBe(false);
+      expect(resolved.groups.agentBrowser).toBe(false);
       const names = resolved.tools.map((t) => t.name);
       expect(names).toContain('phone_observe');
       expect(names).toContain('phone_act');
@@ -501,7 +501,7 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         { db: s.db, machineHub: s.machineHub },
         { teamId: s.team.id, threadRow },
       );
-      expect(browserOnlyResolved.groups.ownerChrome).toBe(false);
+      expect(browserOnlyResolved.groups.agentBrowser).toBe(false);
 
       s.db
         .update(machineTable)
@@ -509,23 +509,23 @@ describe('coordinator diagnostics and shared tool resolution', () => {
           capabilities: {
             mcpServers: ['browsermcp'],
             skills: [],
-            ownerChrome: true,
+            agentBrowser: true,
           },
         })
         .where(eq(machineTable.id, macId))
         .run();
 
-      const ownerChromeResolved = resolveCoordinatorRemoteTools(
+      const agentBrowserResolved = resolveCoordinatorRemoteTools(
         { db: s.db, machineHub: s.machineHub },
         { teamId: s.team.id, threadRow },
       );
-      expect(ownerChromeResolved.groups.ownerChrome).toBe(true);
-      expect(ownerChromeResolved.groups.phones).toEqual([]);
-      const ownerNav = ownerChromeResolved.tools.find((t) => t.name === 'browser_navigate');
+      expect(agentBrowserResolved.groups.agentBrowser).toBe(true);
+      expect(agentBrowserResolved.groups.phones).toEqual([]);
+      const ownerNav = agentBrowserResolved.tools.find((t) => t.name === 'browser_navigate');
       const ownerNavProps = (ownerNav?.parameters as { properties?: Record<string, unknown> })
         ?.properties;
       expect(ownerNavProps).not.toHaveProperty('stealth');
-      expect(ownerChromeResolved.tools.map((t) => t.name)).not.toContain('request_takeover');
+      expect(agentBrowserResolved.tools.map((t) => t.name)).not.toContain('request_takeover');
     } finally {
       release();
     }

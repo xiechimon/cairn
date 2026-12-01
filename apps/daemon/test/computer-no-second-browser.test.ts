@@ -1,12 +1,11 @@
 import {
+  AGENT_BROWSER_UNAVAILABLE_PREFIX,
   type ComputerCall,
   type ComputerFrame,
   type ComputerTool,
-  OWNER_CHROME_UNAVAILABLE_PREFIX,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { createComputerDispatcher } from '../src/computer/dispatch.js';
-import { OWNER_CHROME_NO_EXTENSION } from '../src/computer/owner-chrome.js';
 import type { ComputerProvider, ScopedComputerProviders } from '../src/computer/provider.js';
 
 const FAST = { flushMs: 20, heartbeatMs: 5_000, retryBaseMs: 5, retryMaxMs: 20, cairnOrigins: [] };
@@ -69,7 +68,7 @@ describe('browser calls never start a second browser', () => {
       await dispatcher.dispatch(browserCall(tool, params));
       expect(started).toEqual([]);
       expect(frames.find((frame) => frame.kind === 'error')).toMatchObject({
-        message: `${OWNER_CHROME_UNAVAILABLE_PREFIX}${OWNER_CHROME_NO_EXTENSION}`,
+        message: `${AGENT_BROWSER_UNAVAILABLE_PREFIX}the agent browser is not installed on this computer yet. It is installed automatically; try again shortly`,
         delivery: 'not_delivered',
       });
     },

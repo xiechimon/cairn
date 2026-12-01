@@ -338,7 +338,7 @@ export interface MachineRow {
     computer?: true;
     ownComputer?: true;
     ownComputerShell?: true;
-    ownerChrome?: true;
+    agentBrowser?: true;
     computerName?: string;
     hostname?: string;
     hostPermissions?: {

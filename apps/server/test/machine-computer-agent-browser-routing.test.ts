@@ -90,7 +90,7 @@ function boot(): { s: TestServer; deps: MachineDeps } {
   return { s, deps };
 }
 
-function enroll(s: TestServer, id: string, kind: 'local' | 'remote', ownerChrome: boolean) {
+function enroll(s: TestServer, id: string, kind: 'local' | 'remote', agentBrowser: boolean) {
   s.db
     .insert(machineTable)
     .values({
@@ -103,7 +103,7 @@ function enroll(s: TestServer, id: string, kind: 'local' | 'remote', ownerChrome
       capabilities: {
         mcpServers: [],
         skills: [],
-        ...(ownerChrome ? { ownerChrome: true as const } : {}),
+        ...(agentBrowser ? { agentBrowser: true as const } : {}),
       },
     })
     .run();
@@ -133,13 +133,13 @@ describe('browser calls on any enrolled computer that reports its own Chrome', (
   test('the owner’s Chrome is used with no Settings switch on', async () => {
     const { s, deps } = boot();
     enroll(s, 'mini', 'local', true);
-    expect((await navigateOn(s, deps, 'mini')).ownerChrome).toBe('browsermcp');
+    expect((await navigateOn(s, deps, 'mini')).agentBrowser).toBe('agent-browser');
   });
 
   test('a computer the server does not run on is used the same way', async () => {
     const { s, deps } = boot();
     enroll(s, 'air', 'remote', true);
-    expect((await navigateOn(s, deps, 'air')).ownerChrome).toBe('browsermcp');
+    expect((await navigateOn(s, deps, 'air')).agentBrowser).toBe('agent-browser');
   });
 
   test('a runner that does not report its own Chrome is sent no browser call and no second browser runs', async () => {

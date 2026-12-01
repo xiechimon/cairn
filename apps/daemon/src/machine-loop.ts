@@ -45,6 +45,11 @@ import { ensureDeviceKey } from '@cairn/shared/runner-credential';
 import { AgentReachProbe } from './agent-reach.js';
 import { createAcpBackend, createGeminiBackend } from './backend/acp.js';
 import {
+  agentBrowserSupported,
+  createAgentBrowserManaged,
+  createChromeManaged,
+} from './backend/agent-browser-managed.js';
+import {
   agentDesktopBinary,
   agentDesktopInstallRoot,
   createAgentDesktopManaged,
@@ -79,6 +84,7 @@ import {
 } from './claude-code-auth.js';
 import { type ClaudeBinInfo, probeClaudeBin } from './claude-code-bin.js';
 import { readClaudeCodeReport } from './claude-code-models.js';
+import { type AgentBrowserInstall, finishAgentBrowserSessions } from './computer/agent-browser.js';
 import { createCoordinatorWorkspaceRunner } from './computer/coordinator-workspace.js';
 import type { ComputerDesktops } from './computer/desktops.js';
 import { createComputerDispatcher } from './computer/dispatch.js';
@@ -86,7 +92,6 @@ import { HostComputerProvider } from './computer/host.js';
 import { HostDesktops } from './computer/host-desktop.js';
 import { createHostScreen, type HostScreen } from './computer/host-screen.js';
 import { ComputerInputFence } from './computer/input-fence.js';
-import { closeOwnerChrome, ownerChromeAvailable } from './computer/owner-chrome.js';
 import { createPhoneAdbBootstrap } from './computer/phone-bootstrap.js';
 import { createPhones } from './computer/phones.js';
 import { ComputerPresenceReporter, type ComputerPresenceSource } from './computer/presence.js';
@@ -159,6 +164,8 @@ export interface MachineLoopOpts {
   devinManaged?: ManagedRuntime;
   antigravityManaged?: AntigravityManaged;
   geminiManaged?: ManagedRuntime;
+  agentBrowserManaged?: ManagedRuntime;
+  chromeManaged?: ManagedRuntime;
   updateChecksEnabled?: () => boolean;
   updateCheckIntervalMs?: number;
   claudeCodeAuthProbe?: () => Promise<ClaudeCodeAuthProbe>;
@@ -599,6 +606,35 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   const hostDesktops = desktops?.missingPrograms().length === 0 ? desktops : undefined;
   if (hostDesktops) ensurePrivateDir(computerInputLocks);
   const orbComputer = opts.orbComputer ?? hostDesktops;
+  const browserSupported =
+    opts.orbComputer === undefined && agentBrowserSupported(platform, process.arch);
+  const agentBrowserRuntime = browserSupported
+    ? (opts.agentBrowserManaged ??
+      createAgentBrowserManaged({
+        root: toolInstallRoot(paths.home, 'agent-browser'),
+        log: (message) => logger.machine(message),
+        onChange: () => announcePresence(),
+      }))
+    : null;
+  const chromeRuntime = browserSupported
+    ? (opts.chromeManaged ??
+      createChromeManaged({
+        root: toolInstallRoot(paths.home, 'chrome-for-testing'),
+        log: (message) => logger.machine(message),
+        onChange: () => announcePresence(),
+      }))
+    : null;
+  const agentBrowserInstall = (): AgentBrowserInstall | null => {
+    const binary = agentBrowserRuntime?.current() ?? null;
+    const chrome = chromeRuntime?.current() ?? null;
+    return binary === null || chrome === null
+      ? null
+      : {
+          binary: binary.binPath,
+          chrome: chrome.binPath,
+          profilesRoot: join(paths.home, 'browser-profiles'),
+        };
+  };
   const agentReach = new AgentReachProbe(undefined, undefined, () => agentReachEnabled(paths.home));
   const scrapling = new ScraplingProbe(() => readScrapling(paths.home));
   const devinManaged =
@@ -834,7 +870,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       ...(runnerReleaseVersion !== null ? { runnerReleaseVersion } : {}),
       runnerAutoUpdate: selfUpdater.report(),
       ...(orbComputer ? { computer: true as const } : {}),
-      ...(ownerChromeAvailable(platform, capEnv) ? { ownerChrome: true as const } : {}),
+      ...(agentBrowserInstall() !== null ? { agentBrowser: true as const } : {}),
       ...(hostDesktops ? { computerKind: hostDesktops.kind, screenHandoff: true as const } : {}),
       ...(hostComputer ? { ownComputerShell: true as const } : {}),
       ...(hostScreen ? { ownComputer: true as const } : {}),
@@ -1401,6 +1437,14 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   if (removedOutboxFiles.length > 0)
     logger.workspace(`orphan outbox files removed: ${removedOutboxFiles.length}`);
   sweepOrphans();
+  void Promise.all([agentBrowserRuntime?.ensure(), chromeRuntime?.ensure()]).then(
+    () => announcePresence(),
+    (err: unknown) => {
+      logger.machine(
+        `agent browser install failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    },
+  );
   const orphanTimer = setInterval(sweepOrphans, 24 * 60 * 60 * 1000);
   orphanTimer.unref?.();
 
@@ -1712,6 +1756,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     ...(orbComputer ? { orb: orbComputer } : {}),
     phones,
     cairnOrigins,
+    ...(browserSupported ? { agentBrowser: agentBrowserInstall } : {}),
     stepTreeMarkers,
     coordinatorWorkspace: createCoordinatorWorkspaceRunner({
       workspace,
@@ -2298,7 +2343,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         });
     }
     await computerDispatcher.close();
-    await closeOwnerChrome();
+    await finishAgentBrowserSessions();
     hostDesktops?.close();
     antigravityBackend?.backend.close?.();
   }

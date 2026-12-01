@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bownerChrome\\b|\\bBrowser MCP\\b|\\bbrowsermcp\\b",
+  "canary": "the ownerChrome capability drives Chrome through the Browser MCP extension",
+  "reason": "the agent browser is the Runner's own headless agent-browser install; Cairn no longer drives the owner's Chrome through a browser extension",
+  "baseline": {}
+}
