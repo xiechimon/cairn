@@ -10,9 +10,8 @@ import { createRfbScreenServer } from '../../../../daemon/src/computer/rfb-serve
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const requireFromServer = createRequire(join(root, 'apps/server/package.json'));
-const requireFromWeb = createRequire(join(root, 'apps/web/package.json'));
 const { WebSocketServer } = requireFromServer('ws') as typeof import('ws');
-const novncDir = dirname(requireFromWeb.resolve('@novnc/novnc/package.json'));
+const novncDir = join(root, 'apps/web/node_modules/@novnc/novnc');
 
 const binary = process.env.CAIRN_CAPTURE_BINARY;
 if (binary === undefined) throw new Error('CAIRN_CAPTURE_BINARY is required');

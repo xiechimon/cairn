@@ -40,6 +40,7 @@ jobs:
       - name: Measure noVNC against cairn-capture on a real X display
         env:
           CAIRN_CAPTURE_BINARY: ${{ github.workspace }}/apps/desktop/native/capture/target/release/cairn-capture
+        shell: bash
         run: |
           Xvfb :99 -screen 0 1280x800x24 &
           export DISPLAY=:99
