@@ -106,6 +106,7 @@ async function startRemoteServer(evidenceDir, webDir) {
       ...process.env,
       CAIRN_HOME: home,
       CAIRN_TOKEN: token,
+      CAIRN_REQUIRE_TOKEN: '1',
       CAIRN_DISABLE_EXTERNAL_CONNECTORS: '1',
       CAIRN_WEB_DIR: webDir,
       HOST: '127.0.0.1',
@@ -167,6 +168,7 @@ async function withDeadline(promise, ms) {
 }
 
 export function copyServerLogs(userData, evidenceDir) {
+  if (userData === null) return [];
   const logsDir = join(userData, 'logs');
   if (!existsSync(logsDir)) return [];
   const copied = [];
@@ -295,10 +297,11 @@ async function main(argv) {
                 : join(appRoot, 'Contents', 'Resources', 'server', 'web'),
             );
       let running;
+      let userData = null;
       if (mode === 'browser') {
         running = await openBrowser(remote.url);
       } else {
-        const userData = mkdtempSync(join(tmpdir(), `cairn-packaged-${mode}-`));
+        userData = mkdtempSync(join(tmpdir(), `cairn-packaged-${mode}-`));
         if (remote !== null) seedRemoteConnection(userData, remote.url);
         running = await launch(userData, appRoot);
       }
