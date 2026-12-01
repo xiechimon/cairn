@@ -43,8 +43,14 @@ test('safety invariant: main-guard reruns once, then reverts through the same pr
     guard,
     /node scripts\/ops\/preflight\.mjs --wait[^\n]*\n\s*node scripts\/ops\/push-queue\.mjs --wait/,
   );
+  assert.ok(
+    guard.indexOf('git config user.email') > 0 &&
+      guard.indexOf('git config user.email') < guard.indexOf('node scripts/ops/main-guard.mjs'),
+    'main-guard must give the runner a git commit identity before it runs, or the revert dies with an empty ident name',
+  );
   const script = read('scripts/ops/main-guard.mjs');
   assert.match(script, /rerun-failed-jobs/);
+  assert.match(script, /repoIdentity/);
   assert.doesNotMatch(script, /refs\/heads\/main/);
 });
 

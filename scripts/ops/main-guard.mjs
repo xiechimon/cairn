@@ -67,6 +67,14 @@ export function revertMessage({ redSha, runUrl, jobs, baselineSha, suspects }) {
   ].join('\n');
 }
 
+export function repoIdentity(cwd) {
+  const read = (key) =>
+    (spawnSync('git', ['config', '--get', key], { cwd, encoding: 'utf8' }).stdout ?? '').trim();
+  const name = read('user.name');
+  const email = read('user.email');
+  return name === '' || email === '' ? null : { name, email };
+}
+
 export function buildRevert({ cwd, suspects, message }) {
   const env = { ...process.env, ...IDENTITY };
   const run = (args) => spawnSync('git', args, { cwd, encoding: 'utf8', env });
@@ -174,6 +182,13 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
     process.exit(1);
   }
   if (decision.action !== 'revert') process.exit(0);
+
+  if (repoIdentity(process.cwd()) === null) {
+    console.error(
+      '[main-guard] no git commit identity in this checkout: set user.name and user.email (git config user.name / user.email) before main-guard runs, or the revert cannot be committed and the landing step dies with an empty ident name',
+    );
+    process.exit(1);
+  }
 
   const built = buildRevert({
     cwd: process.cwd(),

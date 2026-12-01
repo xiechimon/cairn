@@ -10,6 +10,7 @@ import {
   fixedSince,
   guardDecision,
   pickBaseline,
+  repoIdentity,
   revertMessage,
 } from './main-guard.mjs';
 
@@ -163,6 +164,28 @@ test('a revert that conflicts with current main leaves the checkout clean and na
     assert.equal(git(['rev-parse', 'HEAD']), head);
     assert.equal(git(['status', '--porcelain']), '');
   } finally {
+    releaseTestTempDir(root);
+  }
+});
+
+test('a revert is refused on a runner with no git identity instead of failing later with an empty ident', () => {
+  const { root, git } = repo();
+  const globalConfig = process.env.GIT_CONFIG_GLOBAL;
+  const systemConfig = process.env.GIT_CONFIG_SYSTEM;
+  process.env.GIT_CONFIG_GLOBAL = '/dev/null';
+  process.env.GIT_CONFIG_SYSTEM = '/dev/null';
+  try {
+    assert.equal(repoIdentity(root), null);
+    git(['config', 'user.name', 'xiechimon']);
+    assert.equal(repoIdentity(root), null);
+    git(['config', 'user.email', '157263579+xiechimon@users.noreply.github.com']);
+    assert.deepEqual(repoIdentity(root), {
+      name: 'xiechimon',
+      email: '157263579+xiechimon@users.noreply.github.com',
+    });
+  } finally {
+    process.env.GIT_CONFIG_GLOBAL = globalConfig;
+    process.env.GIT_CONFIG_SYSTEM = systemConfig;
     releaseTestTempDir(root);
   }
 });

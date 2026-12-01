@@ -47,6 +47,15 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      - name: Give the run the bot commit identity
+        run: |
+          git config user.name "xiechimon"
+          git config user.email "157263579+xiechimon@users.noreply.github.com"
+          git var GIT_COMMITTER_IDENT >/dev/null || {
+            echo "::error::this runner has no git commit identity; the revert could not be committed"
+            exit 1
+          }
+
       - name: Rerun a first failure, or revert the commits that turned main red
         id: guard
         env:
