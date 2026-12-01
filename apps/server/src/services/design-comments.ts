@@ -85,6 +85,7 @@ function handledSeqOf(db: Db, row: CommentRow): number | null {
         and(
           eq(designVersion.todoId, row.todoId),
           eq(designVersion.fileName, row.fileName),
+          eq(designVersion.source, 'agent'),
           gte(designVersion.createdAt, row.sentAt),
         ),
       )
@@ -300,6 +301,7 @@ function retargetFields(db: Db, row: CommentRow, body: DesignCommentRetarget) {
     viewport: body.viewport,
     style: body.style,
     anchor,
+    markAttachmentId: null,
     status: 'open' as const,
     messageId: null,
     sentAt: null,

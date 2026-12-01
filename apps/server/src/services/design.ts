@@ -341,9 +341,73 @@ export function readDesignVersionHtml(
 export const DESIGN_PAGE_SANDBOX = 'sandbox allow-scripts allow-forms allow-downloads';
 const PRINT_SCRIPT =
   '<script>addEventListener("load",function(){setTimeout(function(){print()},300)})</script>';
+const HTML_START_TAG = /^\s*(?:<!doctype[^>]*>\s*)?<html(?=[\s>/])((?:[^>"']|"[^"]*"|'[^']*')*)>/i;
+const HTML_ATTRIBUTE = /([^\s"'=<>/`]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g;
+const BODY_CLOSE = /<\/body\s*>/gi;
+
+function isSlideDeckHtml(html: string): boolean {
+  const attributes = HTML_START_TAG.exec(
+    html.replace(/^\uFEFF/, '').replace(/<!--[\s\S]*?-->/g, ''),
+  )?.[1];
+  if (attributes === undefined) return false;
+  return Array.from(attributes.matchAll(HTML_ATTRIBUTE), (match) =>
+    match[1]?.toLowerCase(),
+  ).includes('data-slides');
+}
+
+function injectBeforeBodyEnd(html: string, payload: string): string {
+  let at = -1;
+  for (const match of html.matchAll(BODY_CLOSE)) at = match.index;
+  return at < 0 ? html + payload : html.slice(0, at) + payload + html.slice(at);
+}
+
+const SLIDE_DECK_PRINT_STYLE =
+  '<style data-cairn-deck-print>@page{size:1920px 1080px;margin:0}html,body{margin:0!important;padding:0!important}section.slide{width:1920px!important;height:1080px!important;box-sizing:border-box;overflow:hidden!important;page-break-after:always;break-after:page;position:relative}section.slide:last-of-type{page-break-after:auto;break-after:auto}</style>';
+
+const SLIDE_DECK_STANDALONE_PAYLOAD = `<style data-cairn-standalone-deck>html[data-cairn-standalone],html[data-cairn-standalone] body{margin:0!important;width:100vw!important;height:100vh!important;overflow:hidden!important;background:#111!important;position:relative!important}[data-cairn-slide]{position:fixed!important;left:50%!important;top:50%!important;width:1920px!important;height:1080px!important;margin:0!important;box-sizing:border-box;overflow:hidden!important;transform-origin:center center!important}[data-cairn-slide]:not([data-cairn-on]),[data-cairn-slide]:not([data-cairn-on]) *{visibility:hidden!important}#cairn-deck-pager{position:fixed;right:16px;bottom:16px;z-index:2147483647;display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border-radius:9999px;background:rgba(24,24,24,.78);color:#fff;font:500 13px/1 system-ui,sans-serif;backdrop-filter:blur(8px)}#cairn-deck-pager button{border:0;background:transparent;color:inherit;cursor:pointer;padding:2px 6px;border-radius:6px;font:inherit}#cairn-deck-pager button:disabled{opacity:.35;cursor:default}</style><script data-cairn-standalone-deck>(function(){
+  var slides=Array.prototype.filter.call(document.querySelectorAll('section.slide'),function(s){return !(s.parentElement&&s.parentElement.closest('section.slide'));});
+  if(slides.length===0)return;
+  document.documentElement.setAttribute('data-cairn-standalone','');
+  slides.forEach(function(s,i){s.setAttribute('data-cairn-slide',String(i+1));});
+  var index=0;
+  function fit(){var scale=Math.min(window.innerWidth/1920,window.innerHeight/1080);slides.forEach(function(s){s.style.transform='translate(-50%,-50%) scale('+scale+')';});}
+  var bar=document.createElement('div');bar.id='cairn-deck-pager';
+  var prev=document.createElement('button');prev.type='button';prev.textContent='<';
+  var label=document.createElement('span');
+  var next=document.createElement('button');next.type='button';next.textContent='>';
+  bar.appendChild(prev);bar.appendChild(label);bar.appendChild(next);document.body.appendChild(bar);
+  function show(n){
+    index=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach(function(s,i){if(i===index)s.setAttribute('data-cairn-on','');else s.removeAttribute('data-cairn-on');});
+    label.textContent=(index+1)+' / '+slides.length;
+    prev.disabled=index===0;next.disabled=index===slides.length-1;
+  }
+  prev.addEventListener('click',function(){show(index-1);});
+  next.addEventListener('click',function(){show(index+1);});
+  document.addEventListener('keydown',function(ev){
+    if(ev.isComposing||ev.defaultPrevented||ev.metaKey||ev.ctrlKey||ev.altKey)return;
+    var k=ev.key;
+    if(k==='ArrowLeft'||k==='ArrowUp'||k==='PageUp'){ev.preventDefault();show(index-1);}
+    else if(k==='ArrowRight'||k==='ArrowDown'||k==='PageDown'||k===' '){ev.preventDefault();show(index+1);}
+    else if(k==='Home'){ev.preventDefault();show(0);}
+    else if(k==='End'){ev.preventDefault();show(slides.length-1);}
+  });
+  window.addEventListener('resize',fit);
+  fit();
+  show(0);
+})();</script>`;
 
 export function designPageResponse(html: Buffer, opts: { print: boolean }): Response {
-  const body = opts.print ? Buffer.concat([html, Buffer.from(PRINT_SCRIPT)]) : html;
+  const source = html.toString('utf8');
+  let body: Buffer;
+  if (isSlideDeckHtml(source)) {
+    const rendered = opts.print
+      ? injectBeforeBodyEnd(source, SLIDE_DECK_PRINT_STYLE + PRINT_SCRIPT)
+      : injectBeforeBodyEnd(source, SLIDE_DECK_STANDALONE_PAYLOAD);
+    body = Buffer.from(rendered, 'utf8');
+  } else {
+    body = opts.print ? Buffer.concat([html, Buffer.from(PRINT_SCRIPT)]) : html;
+  }
   return new Response(body, {
     status: 200,
     headers: {

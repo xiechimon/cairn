@@ -29,6 +29,7 @@ const BINARY_MIME_BY_EXT: Readonly<Record<string, string>> = {
   jpeg: 'image/jpeg',
   gif: 'image/gif',
   webp: 'image/webp',
+  avif: 'image/avif',
   pdf: 'application/pdf',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -44,6 +45,7 @@ const BINARY_KIND_BY_EXT: Readonly<Record<string, string>> = {
   jpeg: 'image/jpeg',
   gif: 'image/gif',
   webp: 'image/webp',
+  avif: 'avif',
   pdf: 'pdf',
   docx: 'zip',
   xlsx: 'zip',
@@ -58,14 +60,20 @@ function binaryKindOfBytes(bytes: Buffer): string | null {
   if (image !== null) return image;
   if (bytes.subarray(0, 5).toString('latin1') === '%PDF-') return 'pdf';
   if (bytes.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) return 'zip';
-  if (bytes.subarray(4, 8).toString('latin1') === 'ftyp') return 'isobmff';
+  if (bytes.length >= 12 && bytes.subarray(4, 8).toString('latin1') === 'ftyp') {
+    const brands = bytes.subarray(8, Math.min(bytes.length, 32)).toString('latin1');
+    return brands.includes('avif') || brands.includes('avis') ? 'avif' : 'isobmff';
+  }
   if (bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return 'ebml';
   return null;
 }
 
 export function attachmentMime(fileName: string, bytes: Buffer): string {
   const ext = extOf(fileName);
-  if (isImageAttachmentExt(ext) && !['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) {
+  if (
+    isImageAttachmentExt(ext) &&
+    !['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'].includes(ext)
+  ) {
     throw new HttpError(400, 'attach_file image type is not allowed; use PNG, JPEG, GIF, or WebP');
   }
   const detected = binaryKindOfBytes(bytes);
@@ -75,7 +83,7 @@ export function attachmentMime(fileName: string, bytes: Buffer): string {
       throw new HttpError(400, 'attach_file content does not match its file extension');
     return mime;
   }
-  if (isImageAttachmentExt(ext) || ext in BINARY_MIME_BY_EXT) {
+  if ((isImageAttachmentExt(ext) && ext !== 'svg') || ext in BINARY_MIME_BY_EXT) {
     throw new HttpError(400, 'attach_file content does not match its file extension');
   }
   let text: string;
@@ -92,6 +100,17 @@ export function attachmentMime(fileName: string, bytes: Buffer): string {
     if (code < 32 && code !== 9 && code !== 10 && code !== 13) {
       throw new HttpError(400, 'attach_file text contains binary control characters');
     }
+  }
+  if (ext === 'svg') {
+    if (
+      !/<svg[\s>]/i.test(text) ||
+      /<(?:script|foreignObject|iframe|object|embed)\b/i.test(text) ||
+      /\bon[a-z]+\s*=/i.test(text) ||
+      /javascript\s*:/i.test(text)
+    ) {
+      throw new HttpError(400, 'attach_file SVG must be static without scripts or event handlers');
+    }
+    return 'image/svg+xml';
   }
   if (ext === 'json') {
     try {

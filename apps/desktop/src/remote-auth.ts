@@ -40,6 +40,23 @@ export function isSameOriginUrl(rawUrl: string, origin: string): boolean {
   }
 }
 
+export function isAllowedSameOriginArtifactUrl(rawUrl: string, appOrigin: string): boolean {
+  const app = parseAppOrigin(appOrigin);
+  if (app === null) return false;
+  let target: URL;
+  try {
+    target = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (target.origin !== app) return false;
+  if (target.searchParams.get('download') === '1') return false;
+  return (
+    target.pathname.startsWith('/api/design/versions/') ||
+    target.pathname.startsWith('/api/attachments/')
+  );
+}
+
 export function isAllowedRemoteAuthUrl(
   rawUrl: string,
   appOrigin: string,

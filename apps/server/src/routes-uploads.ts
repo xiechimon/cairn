@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { isInlineAttachment, isInlineImageAttachment, servedAttachmentMime } from '@cairn/shared';
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { attachmentDownloadDisposition } from './lib/attachment-disposition.js';
@@ -13,6 +14,26 @@ import {
   uploadFile as uploadAttachmentFile,
 } from './services/attachments.js';
 import { assertDeviceActive } from './services/paired-devices.js';
+
+function parseByteRange(header: string, size: number): { start: number; end: number } | null {
+  if (size <= 0) return null;
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+  if (!match) return null;
+  const rawStart = match[1] ?? '';
+  const rawEnd = match[2] ?? '';
+  if (rawStart === '' && rawEnd === '') return null;
+  if (rawStart === '') {
+    const suffix = Number.parseInt(rawEnd, 10);
+    if (!Number.isFinite(suffix) || suffix <= 0) return null;
+    return { start: Math.max(0, size - suffix), end: size - 1 };
+  }
+  const start = Number.parseInt(rawStart, 10);
+  if (!Number.isFinite(start) || start < 0 || start >= size) return null;
+  if (rawEnd === '') return { start, end: size - 1 };
+  const end = Number.parseInt(rawEnd, 10);
+  if (!Number.isFinite(end) || end < start) return null;
+  return { start, end: Math.min(end, size - 1) };
+}
 
 export function registerUploadRoutes(app: Hono, ctx: AppContext): void {
   const grantBodySchema = z.object({
@@ -73,8 +94,8 @@ export function registerUploadRoutes(app: Hono, ctx: AppContext): void {
     return c.json(out, 201);
   });
 
-  app.get('/api/attachments/:id', async (c) => {
-    const id = c.req.param('id');
+  const serveAttachment = async (c: Context) => {
+    const id = c.req.param('id') ?? '';
     const download = c.req.query('download') === '1';
     const { row, absPath } = readAttachment(
       {
@@ -86,26 +107,73 @@ export function registerUploadRoutes(app: Hono, ctx: AppContext): void {
       },
       id,
     );
-    const bytes = readFileSync(absPath);
+    let size: number;
+    try {
+      size = statSync(absPath).size;
+    } catch {
+      throw new HttpError(410, 'attachment file is gone');
+    }
     const inlineAllowed =
       row.scope === 'deliverable'
-        ? isInlineImageAttachment(row.storageKey, row.mimeType)
+        ? isInlineImageAttachment(row.storageKey, row.mimeType) ||
+          row.mimeType === 'application/pdf'
         : isInlineAttachment(row.storageKey, row.mimeType);
-    const inlineDisposition = inlineAllowed ? 'inline' : 'attachment';
-    return new Response(bytes, {
+    const baseHeaders = {
+      'content-type': servedAttachmentMime(row.storageKey),
+      'accept-ranges': 'bytes',
+      'cache-control': 'private, max-age=300',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "sandbox; default-src 'none'",
+      'content-disposition': download
+        ? attachmentDownloadDisposition(row.fileName)
+        : inlineAllowed
+          ? 'inline'
+          : 'attachment',
+    };
+    if (c.req.method === 'HEAD') {
+      return new Response(null, {
+        status: 200,
+        headers: {
+          ...baseHeaders,
+          'content-length': String(size),
+        },
+      });
+    }
+    const rangeHeader = c.req.header('range');
+    if (rangeHeader) {
+      const parsed = parseByteRange(rangeHeader, size);
+      if (parsed === null) {
+        return new Response(null, {
+          status: 416,
+          headers: {
+            'content-range': `bytes */${size}`,
+            'accept-ranges': 'bytes',
+          },
+        });
+      }
+      const stream = Readable.toWeb(
+        createReadStream(absPath, { start: parsed.start, end: parsed.end }),
+      ) as ReadableStream;
+      return new Response(stream, {
+        status: 206,
+        headers: {
+          ...baseHeaders,
+          'content-range': `bytes ${parsed.start}-${parsed.end}/${size}`,
+          'content-length': String(parsed.end - parsed.start + 1),
+        },
+      });
+    }
+    const stream = Readable.toWeb(createReadStream(absPath)) as ReadableStream;
+    return new Response(stream, {
       status: 200,
       headers: {
-        'content-type': servedAttachmentMime(row.storageKey),
-        'content-length': String(row.sizeBytes),
-        'cache-control': 'private, max-age=300',
-        'x-content-type-options': 'nosniff',
-        'content-security-policy': "sandbox; default-src 'none'",
-        'content-disposition': download
-          ? attachmentDownloadDisposition(row.fileName)
-          : inlineDisposition,
+        ...baseHeaders,
+        'content-length': String(size),
       },
     });
-  });
+  };
+
+  app.get('/api/attachments/:id', serveAttachment);
 
   app.get('/api/attachments/:id/thumbnail', async (c) => {
     const row = requireAttachmentRow(ctx.db, ctx.team.id, c.req.param('id'));

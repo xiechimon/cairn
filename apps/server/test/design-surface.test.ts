@@ -390,3 +390,36 @@ test('a missing version file returns 410 instead of throwing 500', async () => {
   const res = await req(s.app, 'GET', `/api/design/versions/${version?.id}/page`);
   expect(res.status).toBe(410);
 });
+
+test('HTML slide decks include standalone deck pager in /page and /s/:token, and slide pagination CSS in ?print=1', async () => {
+  const { s, task, attachHtml, pages } = await world();
+  await attachHtml(
+    '<!doctype html><html data-slides><body><section class="slide"><h1>One</h1></section><section class="slide"><h1>Two</h1></section></body></html>',
+  );
+  const versionId = (await pages()).pages.find((p) => p.fileName === 'index.html')?.current.id;
+  expect(versionId).toBeDefined();
+
+  const standalone = await (
+    await req(s.app, 'GET', `/api/design/versions/${versionId}/page`)
+  ).text();
+  expect(standalone).toContain('data-cairn-standalone-deck');
+  expect(standalone).not.toContain('print()');
+
+  const printed = await (
+    await req(s.app, 'GET', `/api/design/versions/${versionId}/page?print=1`)
+  ).text();
+  expect(printed).toContain('@page');
+  expect(printed).toContain('break-after:always');
+  expect(printed).toContain('print()');
+
+  process.env.CAIRN_RELAY_ORIGIN = 'https://relay.example.test';
+  try {
+    const created = (await (
+      await req(s.app, 'POST', `/api/todos/${task.id}/design/index.html/share`)
+    ).json()) as DesignShareRecord;
+    const shared = await (await s.app.request(`/s/${created.token}`)).text();
+    expect(shared).toContain('data-cairn-standalone-deck');
+  } finally {
+    delete process.env.CAIRN_RELAY_ORIGIN;
+  }
+});

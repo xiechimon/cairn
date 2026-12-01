@@ -264,3 +264,98 @@ test('only an html page is served or shared as a page; other artifacts stay down
     delete process.env.CAIRN_RELAY_ORIGIN;
   }
 });
+
+test('handledSeq ignores user whiteboard saves and restores, and retarget clears markAttachmentId', async () => {
+  const { s, task, attach, pages } = await world();
+  const scene = { type: 'excalidraw', version: 2, elements: [], appState: {} };
+  await attach('diagram.excalidraw', JSON.stringify(scene));
+  s.db
+    .update(todo)
+    .set({ latestBuildId: 'b1', phase: 'building' })
+    .where(eq(todo.id, task.id))
+    .run();
+  seedRoute(s, 'coordinator', {
+    id: 'agent-coordinator',
+    provider: 'stub-gw',
+    modelId: 'stub-model',
+  });
+  const v1 = (await pages()).find((p) => p.fileName === 'diagram.excalidraw')?.current;
+  expect(v1).toBeDefined();
+
+  const pngBase64 = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGP48OHDfxBmgDEAiNQPPZGgNrYAAAAASUVORK5CYII=',
+    'base64',
+  ).toString('base64');
+  const markRes = await req(s.app, 'POST', `/api/todos/${task.id}/design/marks`, { pngBase64 });
+  expect(markRes.status).toBe(201);
+  const { attachmentId: markAttachmentId } = (await markRes.json()) as { attachmentId: string };
+
+  const saved = await req(s.app, 'POST', `/api/todos/${task.id}/design/comments`, {
+    ...region,
+    anchor: { type: 'region', rect: { x: 0.1, y: 0.1, width: 0.3, height: 0.2 } },
+    versionId: v1?.id,
+    markAttachmentId,
+    note: '对齐左侧方框',
+  });
+  expect(saved.status).toBe(201);
+  const created = (await saved.json()) as DesignCommentRecord;
+  expect(created.markAttachmentId).toBe(markAttachmentId);
+
+  const sent = await req(s.app, 'POST', `/api/teams/${s.team.id}/chief/threads`, {
+    content: '',
+    clientMessageId: 'wb-send-1',
+    designCommentIds: [created.id],
+  });
+  expect(sent.status).toBe(201);
+
+  const userSave = await req(
+    s.app,
+    'POST',
+    `/api/todos/${task.id}/design/diagram.excalidraw/versions`,
+    {
+      content: JSON.stringify({ ...scene, elements: [{ id: 'u1', type: 'box' }] }),
+    },
+  );
+  expect(userSave.status).toBe(201);
+
+  const restored = await req(
+    s.app,
+    'POST',
+    `/api/todos/${task.id}/design/versions/${v1?.id}/restore`,
+  );
+  expect(restored.status).toBe(201);
+
+  const listedBeforeAgent = (await (
+    await req(s.app, 'GET', `/api/todos/${task.id}/design/diagram.excalidraw/comments`)
+  ).json()) as DesignCommentRecord[];
+  expect(listedBeforeAgent[0]?.handledSeq).toBeNull();
+
+  await attach(
+    'diagram.excalidraw',
+    JSON.stringify({ ...scene, elements: [{ id: 'a1', type: 'box' }] }),
+  );
+  const listedAfterAgent = (await (
+    await req(s.app, 'GET', `/api/todos/${task.id}/design/diagram.excalidraw/comments`)
+  ).json()) as DesignCommentRecord[];
+  expect(listedAfterAgent[0]?.handledSeq).toBe(4);
+
+  const latestVersion = (await pages()).find((p) => p.fileName === 'diagram.excalidraw')?.current;
+  const retargeted = await req(
+    s.app,
+    'PATCH',
+    `/api/todos/${task.id}/design/comments/${created.id}`,
+    {
+      retarget: {
+        ...region,
+        anchor: { type: 'region', rect: { x: 0.2, y: 0.2, width: 0.4, height: 0.3 } },
+        versionId: latestVersion?.id,
+      },
+    },
+  );
+  expect(retargeted.status).toBe(200);
+  expect(await retargeted.json()).toMatchObject({
+    status: 'open',
+    sentAt: null,
+    markAttachmentId: null,
+  });
+});

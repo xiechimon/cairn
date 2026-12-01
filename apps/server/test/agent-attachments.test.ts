@@ -9,7 +9,15 @@ import {
 import { eq } from 'drizzle-orm';
 import { expect, test, vi } from 'vitest';
 import { prepareFileAttachment } from '../../daemon/src/attach-file.js';
-import { attachment, build, machine, message, step, todo } from '../src/db/schema.js';
+import {
+  attachment,
+  build,
+  designVersion,
+  machine,
+  message,
+  step,
+  todo,
+} from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { bootServer, postProject, req } from './helpers.js';
 
@@ -247,6 +255,54 @@ test('removes the stored file when the attachment database transaction fails', a
     expect(readdirSync(join(s.attachmentsDir, s.team.id))).toEqual([]);
   } finally {
     transaction.mockRestore();
+    s.dispose();
+  }
+});
+
+test('attach_file accepts static SVG and valid AVIF while rejecting interactive SVGs', async () => {
+  const { s, task, cwd, call } = await world();
+  try {
+    const svgBody =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>';
+    writeFileSync(join(cwd, 'icon.svg'), svgBody);
+    const svgRes = await call(prepareFileAttachment(cwd, { path: 'icon.svg' }));
+    expect(svgRes.status, await svgRes.clone().text()).toBe(200);
+    const svgOut = JSON.parse(((await svgRes.json()) as { text: string }).text) as { id: string };
+    expect(s.db.select().from(attachment).where(eq(attachment.id, svgOut.id)).get()).toMatchObject({
+      mimeType: 'image/svg+xml',
+      fileName: 'icon.svg',
+    });
+    expect(
+      s.db.select().from(designVersion).where(eq(designVersion.attachmentId, svgOut.id)).get(),
+    ).toMatchObject({ todoId: task.id, fileName: 'icon.svg', source: 'agent' });
+
+    for (const [name, badSvg] of [
+      ['event.svg', '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>'],
+      [
+        'js-href.svg',
+        '<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)"/></svg>',
+      ],
+      ['foreign.svg', '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/></svg>'],
+    ] as const) {
+      writeFileSync(join(cwd, name), badSvg);
+      expect((await call(prepareFileAttachment(cwd, { path: name }))).status).toBe(400);
+    }
+
+    const avifBytes = Buffer.from([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66, 0x00, 0x00, 0x00,
+      0x00,
+    ]);
+    writeFileSync(join(cwd, 'photo.avif'), avifBytes);
+    const avifRes = await call(prepareFileAttachment(cwd, { path: 'photo.avif' }));
+    expect(avifRes.status, await avifRes.clone().text()).toBe(200);
+    const avifOut = JSON.parse(((await avifRes.json()) as { text: string }).text) as { id: string };
+    expect(s.db.select().from(attachment).where(eq(attachment.id, avifOut.id)).get()).toMatchObject(
+      {
+        mimeType: 'image/avif',
+        fileName: 'photo.avif',
+      },
+    );
+  } finally {
     s.dispose();
   }
 });

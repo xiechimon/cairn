@@ -152,6 +152,7 @@ import {
 } from './relaunch-window.js';
 import {
   isAllowedRemoteAuthUrl,
+  isAllowedSameOriginArtifactUrl,
   isOfflineHttpStatus,
   isSameOriginUrl,
   parseHttpsOrigin,
@@ -1021,6 +1022,21 @@ function openWindow(
     window.hide();
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
+    if (isAllowedSameOriginArtifactUrl(url, origin)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          parent: window,
+          width: 1120,
+          height: 820,
+          webPreferences: {
+            contextIsolation: true,
+            sandbox: true,
+            nodeIntegration: false,
+          },
+        },
+      };
+    }
     if (activeRemoteHostName !== null && isAllowedRemoteAuthUrl(url, origin, remoteClerkIssuer)) {
       return {
         action: 'allow',
@@ -1042,7 +1058,12 @@ function openWindow(
   window.webContents.on('did-create-window', (child) => {
     child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     child.webContents.on('will-navigate', (event, url) => {
-      if (isAllowedRemoteAuthUrl(url, origin, remoteClerkIssuer)) return;
+      if (
+        isAllowedSameOriginArtifactUrl(url, origin) ||
+        (activeRemoteHostName !== null && isAllowedRemoteAuthUrl(url, origin, remoteClerkIssuer))
+      ) {
+        return;
+      }
       event.preventDefault();
       if (isWebUrl(url)) void shell.openExternal(url);
     });

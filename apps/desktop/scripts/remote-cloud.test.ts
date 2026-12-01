@@ -6,6 +6,7 @@ import { readPersistedDesktopLocale, writePersistedDesktopLocale } from '../src/
 import { offlinePageHtml } from '../src/offline-page.js';
 import {
   isAllowedRemoteAuthUrl,
+  isAllowedSameOriginArtifactUrl,
   isOfflineHttpStatus,
   isSameOriginUrl,
 } from '../src/remote-auth.js';
@@ -197,5 +198,34 @@ describe('Switch Host native menus', () => {
       label: "Served by this computer's Cairn runner",
       enabled: false,
     });
+  });
+});
+
+describe('isAllowedSameOriginArtifactUrl', () => {
+  const origin = 'https://cloud.example.com';
+
+  test('allows same-origin non-download design pages, print pages, and attachments', () => {
+    expect(isAllowedSameOriginArtifactUrl(`${origin}/api/design/versions/v1/page`, origin)).toBe(
+      true,
+    );
+    expect(
+      isAllowedSameOriginArtifactUrl(`${origin}/api/design/versions/v1/page?print=1`, origin),
+    ).toBe(true);
+    expect(isAllowedSameOriginArtifactUrl(`${origin}/api/attachments/a1`, origin)).toBe(true);
+  });
+
+  test('rejects download=1, non-artifact routes, cross-origin URLs, and non-web protocols', () => {
+    expect(isAllowedSameOriginArtifactUrl(`${origin}/api/attachments/a1?download=1`, origin)).toBe(
+      false,
+    );
+    expect(isAllowedSameOriginArtifactUrl(`${origin}/app/settings`, origin)).toBe(false);
+    expect(
+      isAllowedSameOriginArtifactUrl(
+        'https://other.example.com/api/design/versions/v1/page',
+        origin,
+      ),
+    ).toBe(false);
+    expect(isAllowedSameOriginArtifactUrl('javascript:alert(1)', origin)).toBe(false);
+    expect(isAllowedSameOriginArtifactUrl('file:///etc/passwd', origin)).toBe(false);
   });
 });
