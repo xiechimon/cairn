@@ -88,8 +88,14 @@ export function gitHostedRepoPath(teamId: string, repoName: string): string {
   return `/${teamId}/${repoName}`;
 }
 
+export const WIP_REF_PREFIX = 'refs/cairn/wip/';
+
 export function conversationBranch(conversationId: string): string {
   return `${BRAND.branchPrefix}${conversationId}`;
+}
+
+export function conversationWipRef(conversationId: string): string {
+  return `${WIP_REF_PREFIX}${conversationId}`;
 }
 
 export const PUBLISHED_PACKAGES = {

@@ -1,3 +1,5 @@
+import { WIP_REF_PREFIX } from '@cairn/shared';
+
 const ZERO_OID = /^0+$/;
 
 export interface ReceivePackCommand {
@@ -25,8 +27,15 @@ export function parseReceivePackCommands(body: Uint8Array): ReceivePackCommand[]
   return null;
 }
 
-export function stepPushRefAllowed(command: ReceivePackCommand, workBranch: string): boolean {
+export function stepPushRefAllowed(
+  command: ReceivePackCommand,
+  workBranch: string,
+  wipRef?: string,
+): boolean {
   if (command.ref === `refs/heads/${workBranch}`) return !ZERO_OID.test(command.newOid);
+  if (wipRef?.startsWith(WIP_REF_PREFIX) && command.ref === wipRef) {
+    return true;
+  }
   return (
     command.ref.startsWith('refs/tags/') &&
     ZERO_OID.test(command.oldOid) &&

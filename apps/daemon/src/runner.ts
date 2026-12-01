@@ -74,6 +74,7 @@ import { prepareStepTooling } from './step-tooling.js';
 import { seedStepTranscript } from './step-transcript-seed.js';
 import { resetReusedWorkspaceForFreshSession, setUpStepWorkspace } from './step-workspace.js';
 import { STREAM_FIRST_EVENT_ENV, STREAM_IDLE_ENV } from './stream-watchdog.js';
+import { isWipBundleClient } from './wip-handoff.js';
 import type { WorkspaceFileService } from './workspace-file-read.js';
 import { isWorkspaceSyncClient, pushWorkspaceSnapshot } from './workspace-sync.js';
 
@@ -455,6 +456,7 @@ async function runClaimedStep(
     env: attachmentVerify ? { ...treeEnv, ...READONLY_GIT_ENV } : treeEnv,
     cleanups: stepCleanups,
     ...(isWorkspaceSyncClient(client) ? { syncClient: client } : {}),
+    ...(isWipBundleClient(client) ? { wipBundleClient: client } : {}),
     onSyncWarning: (line: string) => logger.workspace(line),
     ...(isChief
       ? {
@@ -883,6 +885,7 @@ async function runClaimedStep(
     now,
     reap: reapTree,
     noRepoFilesBefore,
+    ...(isWipBundleClient(client) ? { wipBundleClient: client } : {}),
   });
 }
 

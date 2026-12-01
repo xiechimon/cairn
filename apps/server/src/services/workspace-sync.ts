@@ -1,9 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { resolve, sep } from 'node:path';
 import {
   isSafeWorkspaceSyncPath,
   isWorkspaceSyncExcluded,
+  WIP_BUNDLE_MAX_BYTES,
+  type WipBundleMeta,
+  type WipBundlePutMeta,
   WORKSPACE_FILE_LIMIT,
   WORKSPACE_SYNC_MAX_FILE_BYTES,
   WORKSPACE_SYNC_MAX_FILES,
@@ -12,6 +23,8 @@ import {
   type WorkspaceSyncCommitBody,
   type WorkspaceSyncFileEntry,
   type WorkspaceSyncManifest,
+  wipBundleMetaSchema,
+  wipGitShaSchema,
   workspaceFileResultSchema,
   workspaceSyncSha256Schema,
 } from '@cairn/shared';
@@ -237,4 +250,144 @@ export function readSyncedWorkspaceFile(
   }
   const checked = workspaceFileResultSchema.safeParse({ status: 'ok', text });
   return checked.success ? checked.data : { status: 'unsupported' };
+}
+
+const SAFE_WIP_CONVERSATION_RE = /^[A-Za-z0-9._-]+$/;
+const WIP_BUNDLE_V2_HEADER = '# v2 git bundle\n';
+const WIP_BUNDLE_V3_HEADER = '# v3 git bundle\n';
+
+function wipBundleDir(attachmentsDir: string, teamId: string, conversationId: string): string {
+  assertSafeTeamSegment(teamId);
+  if (
+    !SAFE_WIP_CONVERSATION_RE.test(conversationId) ||
+    conversationId === '.' ||
+    conversationId === '..'
+  ) {
+    throw new HttpError(400, 'Invalid conversation scope');
+  }
+  const teamRoot = resolve(attachmentsDir, 'workspace-wip', teamId);
+  const dir = resolve(teamRoot, conversationId);
+  if (!dir.startsWith(`${teamRoot}${sep}`)) {
+    throw new HttpError(400, 'Invalid conversation scope');
+  }
+  return dir;
+}
+
+function emptyWipBundleMeta(): WipBundleMeta {
+  return {
+    version: 0,
+    updatedAt: 0,
+    updatedByMachineId: null,
+    headSha: null,
+    baseSha: null,
+    hasWipCommit: false,
+    bundleSizeBytes: 0,
+  };
+}
+
+function hasValidGitBundleHeader(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < WIP_BUNDLE_V2_HEADER.length) return false;
+  const prefix = new TextDecoder('utf-8', { fatal: false }).decode(
+    bytes.subarray(0, WIP_BUNDLE_V3_HEADER.length),
+  );
+  return prefix.startsWith(WIP_BUNDLE_V2_HEADER) || prefix.startsWith(WIP_BUNDLE_V3_HEADER);
+}
+
+export function getWipBundleMeta(
+  attachmentsDir: string,
+  teamId: string,
+  conversationId: string,
+): WipBundleMeta {
+  const dir = wipBundleDir(attachmentsDir, teamId, conversationId);
+  const metaPath = resolve(dir, 'meta.json');
+  if (!existsSync(metaPath)) return emptyWipBundleMeta();
+  try {
+    const parsed = wipBundleMetaSchema.safeParse(JSON.parse(readFileSync(metaPath, 'utf8')));
+    return parsed.success ? parsed.data : emptyWipBundleMeta();
+  } catch {
+    return emptyWipBundleMeta();
+  }
+}
+
+export function putWipBundle(
+  attachmentsDir: string,
+  teamId: string,
+  conversationId: string,
+  machineId: string,
+  meta: WipBundlePutMeta,
+  bytes: Uint8Array,
+): { conflict: true; currentVersion: number } | { conflict: false; version: number } {
+  if (bytes.byteLength > WIP_BUNDLE_MAX_BYTES) {
+    throw new HttpError(413, 'WIP bundle exceeds 25 MiB limit');
+  }
+  if (bytes.byteLength === 0 || !hasValidGitBundleHeader(bytes)) {
+    throw new HttpError(400, 'Invalid git bundle payload');
+  }
+  if (!Number.isInteger(meta.expectedVersion) || meta.expectedVersion < 0) {
+    throw new HttpError(400, 'Invalid expectedVersion');
+  }
+  const headCheck = wipGitShaSchema.safeParse(meta.headSha);
+  if (!headCheck.success) {
+    throw new HttpError(400, 'Invalid headSha');
+  }
+  if (meta.baseSha !== null && !wipGitShaSchema.safeParse(meta.baseSha).success) {
+    throw new HttpError(400, 'Invalid baseSha');
+  }
+
+  const current = getWipBundleMeta(attachmentsDir, teamId, conversationId);
+  if (current.version !== meta.expectedVersion) {
+    return { conflict: true, currentVersion: current.version };
+  }
+
+  const dir = wipBundleDir(attachmentsDir, teamId, conversationId);
+  mkdirSync(dir, { recursive: true });
+  const version = current.version + 1;
+  const nextMeta: WipBundleMeta = {
+    version,
+    updatedAt: nowMs(),
+    updatedByMachineId: machineId,
+    headSha: headCheck.data,
+    baseSha: meta.baseSha,
+    hasWipCommit: meta.hasWipCommit,
+    bundleSizeBytes: bytes.byteLength,
+  };
+
+  const bundleTmp = resolve(dir, `checkpoint.bundle.tmp-${randomUUID()}`);
+  writeFileSync(bundleTmp, bytes);
+  renameSync(bundleTmp, resolve(dir, `checkpoint-v${version}.bundle`));
+
+  const metaTmp = resolve(dir, `meta.json.tmp-${randomUUID()}`);
+  writeFileSync(metaTmp, JSON.stringify(nextMeta), 'utf8');
+  renameSync(metaTmp, resolve(dir, 'meta.json'));
+
+  if (version > 1) {
+    rmSync(resolve(dir, `checkpoint-v${version - 1}.bundle`), { force: true });
+  }
+
+  return { conflict: false, version };
+}
+
+export function readWipBundle(
+  attachmentsDir: string,
+  teamId: string,
+  conversationId: string,
+  expectedVersion?: number,
+):
+  | { status: 'missing' }
+  | { status: 'conflict'; currentVersion: number }
+  | { status: 'ok'; meta: WipBundleMeta; bytes: Uint8Array } {
+  const dir = wipBundleDir(attachmentsDir, teamId, conversationId);
+  const meta = getWipBundleMeta(attachmentsDir, teamId, conversationId);
+  if (meta.version === 0 || meta.headSha === null) {
+    if (expectedVersion !== undefined && expectedVersion !== 0) {
+      return { status: 'conflict', currentVersion: 0 };
+    }
+    return { status: 'missing' };
+  }
+  if (expectedVersion !== undefined && meta.version !== expectedVersion) {
+    return { status: 'conflict', currentVersion: meta.version };
+  }
+  const bundlePath = resolve(dir, `checkpoint-v${meta.version}.bundle`);
+  if (!existsSync(bundlePath)) return { status: 'missing' };
+  return { status: 'ok', meta, bytes: new Uint8Array(readFileSync(bundlePath)) };
 }

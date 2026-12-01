@@ -147,6 +147,7 @@ import { deliverStopRequest, StepStops } from './step-stops.js';
 import { createTaskSleepPrevention, type TaskSleepPrevention } from './task-sleep-prevention.js';
 import { DAEMON_VERSION } from './version.js';
 import { agentReachEnabled, readScrapling, ScraplingProbe } from './web-tools.js';
+import { isWipBundleClient } from './wip-handoff.js';
 import { WorkspaceManager } from './workspace.js';
 import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from './workspace-file-read.js';
@@ -1673,6 +1674,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       workspacesRoot: config.workspacesDir,
       machineName: config.name,
       ...(isWorkspaceSyncClient(client) ? { syncClient: client } : {}),
+      ...(isWipBundleClient(client) ? { wipBundleClient: client } : {}),
       onRepoFallback: (reason) =>
         logger.workspace(
           `project checkout unavailable for a Coordinator command (${reason}); using the thread's own folder`,

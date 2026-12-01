@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { conversationBranch } from '@cairn/shared';
+import { conversationBranch, conversationWipRef } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import type { AppContext } from './context.js';
@@ -62,7 +62,11 @@ export function registerGitHostingRoutes(app: Hono, ctx: AppContext): void {
       const commands =
         c.req.header('content-encoding') === undefined ? parseReceivePackCommands(body) : null;
       const workBranch = conversationBranch(stepScope.buildId);
-      if (commands === null || !commands.every((cmd) => stepPushRefAllowed(cmd, workBranch))) {
+      const wipRef = conversationWipRef(stepScope.buildId);
+      if (
+        commands === null ||
+        !commands.every((cmd) => stepPushRefAllowed(cmd, workBranch, wipRef))
+      ) {
         throw forbidden(`a step may only push ${workBranch}`);
       }
     }

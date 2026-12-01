@@ -18,6 +18,7 @@ import {
 } from './git.js';
 import type { TranscriptBuffer } from './journal.js';
 import { daemonText } from './machine-locale.js';
+import { restoreRepoWipCheckpoint, type WipBundleClient } from './wip-handoff.js';
 import { localRepoUnreachableMessage, repoLabel } from './workspace.js';
 import { WorkspaceHookError } from './workspace-hooks.js';
 import { pullWorkspaceSnapshot, type WorkspaceSyncClient } from './workspace-sync.js';
@@ -225,6 +226,7 @@ export interface StepWorkspaceSetupInput {
   allowRepoFallback?: boolean;
   onRepoFallback?: (error: string) => void;
   syncClient?: WorkspaceSyncClient;
+  wipBundleClient?: WipBundleClient;
   onSyncWarning?: (error: string) => void;
 }
 
@@ -264,6 +266,22 @@ export async function setUpStepWorkspace(
       if (ws?.release !== undefined) {
         const release = ws.release;
         input.cleanups.push(() => release());
+      }
+      if (ws !== null && ws.readonly !== true && !input.attachmentVerify) {
+        try {
+          await restoreRepoWipCheckpoint({
+            cwd: ws.cwd,
+            conversationId: input.claimed.conversationId,
+            repo,
+            credentials: input.credentials,
+            ...(input.wipBundleClient !== undefined ? { bundleClient: input.wipBundleClient } : {}),
+            ...(input.signal !== undefined ? { signal: input.signal } : {}),
+          });
+        } catch (err) {
+          input.onSyncWarning?.(
+            `repo WIP restore skipped: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
       }
     }
   }

@@ -17,6 +17,7 @@ import { spokenQuotaBlock } from './step-spoken-quota.js';
 import type { RunStop } from './step-stops.js';
 import type { StepTranscriptStream } from './step-transcript-stream.js';
 import type { StreamWatchdog } from './stream-watchdog.js';
+import { saveRepoWipCheckpoint, type WipBundleClient } from './wip-handoff.js';
 
 export interface StepFinishInput
   extends Omit<
@@ -50,6 +51,7 @@ export interface StepFinishInput
   now: () => number;
   reap?: () => Promise<void>;
   noRepoFilesBefore?: ReadonlyMap<string, string> | null;
+  wipBundleClient?: WipBundleClient;
 }
 
 const SNAPSHOT_MAX_ENTRIES = 10_000;
@@ -208,6 +210,29 @@ export async function finishStepRun(input: StepFinishInput): Promise<void> {
   const gitOverwroteError = lastError !== outcome.lastError;
   const failureCode = gitOverwroteError ? null : outcome.failureCode;
   const failureDetail = gitOverwroteError ? null : outcome.failureDetail;
+
+  if (
+    ws !== null &&
+    ws.readonly !== true &&
+    input.repo !== null &&
+    !attachmentVerify &&
+    !isReview
+  ) {
+    try {
+      await saveRepoWipCheckpoint({
+        cwd: ws.cwd,
+        conversationId: input.convId,
+        repo: input.repo,
+        credentials: input.repo.kind === 'hosted' ? input.creds.git : null,
+        ...(input.wipBundleClient !== undefined ? { bundleClient: input.wipBundleClient } : {}),
+        signal: input.stop.signal,
+      });
+    } catch (err) {
+      logger.workspace(
+        `repo WIP save skipped: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
 
   await deliverStepOutcome({
     client: input.client,

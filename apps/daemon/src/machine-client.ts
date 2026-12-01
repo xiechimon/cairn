@@ -70,9 +70,13 @@ import {
   type ToolCallRecord,
   type TranscriptRow,
   type TranscriptUpload,
+  type WipBundleMeta,
+  type WipBundlePutMeta,
   type WorkspaceFileResult,
   type WorkspaceSyncCommitBody,
   type WorkspaceSyncManifest,
+  wipBundleCommitResponseSchema,
+  wipBundleMetaSchema,
   workspaceSyncCommitResponseSchema,
   workspaceSyncConflictResponseSchema,
   workspaceSyncManifestSchema,
@@ -339,6 +343,18 @@ export interface MachineApi {
     body: WorkspaceSyncCommitBody,
     signal?: AbortSignal,
   ): Promise<{ conflict: true; currentVersion: number } | { conflict: false; version: number }>;
+  getWipBundleMeta?(conversationId: string, signal?: AbortSignal): Promise<WipBundleMeta>;
+  putWipBundle?(
+    conversationId: string,
+    meta: WipBundlePutMeta,
+    bytes: Uint8Array,
+    signal?: AbortSignal,
+  ): Promise<{ conflict: true; currentVersion: number } | { conflict: false; version: number }>;
+  getWipBundle?(
+    conversationId: string,
+    signal?: AbortSignal,
+    expectedVersion?: number,
+  ): Promise<Uint8Array>;
   stream(
     signal: AbortSignal,
     onEvent: (ev: MachineStreamEvent) => void,
@@ -726,6 +742,73 @@ export class MachineClient implements MachineApi {
     if (!res.ok) throw new MachineApiError(res.status, text);
     const ok = workspaceSyncCommitResponseSchema.parse(JSON.parse(text));
     return { conflict: false, version: ok.version };
+  }
+
+  async getWipBundleMeta(conversationId: string, signal?: AbortSignal): Promise<WipBundleMeta> {
+    return this.request(
+      'GET',
+      `/api/machine/workspaces/${encodeURIComponent(conversationId)}/wip-bundle/meta`,
+      {
+        signal: signal ?? AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
+        parse: (raw) => wipBundleMetaSchema.parse(raw),
+      },
+    );
+  }
+
+  async putWipBundle(
+    conversationId: string,
+    meta: WipBundlePutMeta,
+    bytes: Uint8Array,
+    signal?: AbortSignal,
+  ): Promise<{ conflict: true; currentVersion: number } | { conflict: false; version: number }> {
+    const token = this.opts.getToken?.();
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const res = await this.fetchImpl(
+      this.url(`/api/machine/workspaces/${encodeURIComponent(conversationId)}/wip-bundle`),
+      {
+        method: 'PUT',
+        headers: {
+          'content-type': 'application/octet-stream',
+          'x-cairn-wip-expected-version': String(meta.expectedVersion),
+          'x-cairn-wip-head-sha': meta.headSha,
+          ...(meta.baseSha !== null ? { 'x-cairn-wip-base-sha': meta.baseSha } : {}),
+          'x-cairn-wip-dirty': meta.hasWipCommit ? '1' : '0',
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        body: copy.buffer,
+        signal: signal ?? AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
+      },
+    );
+    const text = await res.text();
+    if (res.status === 409) {
+      const conflict = workspaceSyncConflictResponseSchema.parse(JSON.parse(text));
+      return { conflict: true, currentVersion: conflict.currentVersion };
+    }
+    if (!res.ok) throw new MachineApiError(res.status, text);
+    const ok = wipBundleCommitResponseSchema.parse(JSON.parse(text));
+    return { conflict: false, version: ok.version };
+  }
+
+  async getWipBundle(
+    conversationId: string,
+    signal?: AbortSignal,
+    expectedVersion?: number,
+  ): Promise<Uint8Array> {
+    const token = this.opts.getToken?.();
+    const query = expectedVersion !== undefined ? `?version=${expectedVersion}` : '';
+    const res = await this.fetchImpl(
+      this.url(`/api/machine/workspaces/${encodeURIComponent(conversationId)}/wip-bundle${query}`),
+      {
+        method: 'GET',
+        headers: {
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        signal: signal ?? AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
+      },
+    );
+    if (!res.ok) throw new MachineApiError(res.status, await res.text());
+    return new Uint8Array(await res.arrayBuffer());
   }
 
   async heartbeat(stepId: string, body: MachineHeartbeatBody = {}): Promise<void> {

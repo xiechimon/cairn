@@ -4,6 +4,7 @@ import {
   type WorkspaceToolOutcome,
 } from '../backend/coordinator-workspace-tools.js';
 import { setUpStepWorkspace } from '../step-workspace.js';
+import { saveRepoWipCheckpoint, type WipBundleClient } from '../wip-handoff.js';
 import { pushWorkspaceSnapshot, type WorkspaceSyncClient } from '../workspace-sync.js';
 
 export type CoordinatorWorkspaceRunner = (
@@ -16,6 +17,7 @@ export function createCoordinatorWorkspaceRunner(deps: {
   workspacesRoot: string;
   machineName: string;
   syncClient?: WorkspaceSyncClient;
+  wipBundleClient?: WipBundleClient;
   onRepoFallback?: (reason: string) => void;
 }): CoordinatorWorkspaceRunner {
   return async (call, signal) => {
@@ -49,6 +51,7 @@ export function createCoordinatorWorkspaceRunner(deps: {
         cleanups,
         allowRepoFallback: true,
         ...(deps.syncClient !== undefined ? { syncClient: deps.syncClient } : {}),
+        ...(deps.wipBundleClient !== undefined ? { wipBundleClient: deps.wipBundleClient } : {}),
         ...(deps.onRepoFallback !== undefined ? { onRepoFallback: deps.onRepoFallback } : {}),
       });
       if ('error' in setup) return { text: setup.error, isError: true };
@@ -65,6 +68,21 @@ export function createCoordinatorWorkspaceRunner(deps: {
         } catch (err) {
           deps.onRepoFallback?.(
             `workspace sync failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      } else if (setup.ws !== null && setup.ws.readonly !== true && target.project?.repo != null) {
+        try {
+          await saveRepoWipCheckpoint({
+            cwd: setup.ws.cwd,
+            conversationId: target.conversationId,
+            repo: target.project.repo,
+            credentials: null,
+            ...(deps.wipBundleClient !== undefined ? { bundleClient: deps.wipBundleClient } : {}),
+            signal,
+          });
+        } catch (err) {
+          deps.onRepoFallback?.(
+            `repo WIP save failed: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
       }

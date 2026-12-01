@@ -61,3 +61,30 @@ export const workspaceSyncConflictResponseSchema = z.strictObject({
   currentVersion: z.number().int().min(0),
 });
 export type WorkspaceSyncConflictResponse = z.infer<typeof workspaceSyncConflictResponseSchema>;
+
+export const WIP_BUNDLE_MAX_BYTES = 25 * 1024 * 1024;
+export const wipGitShaSchema = z.string().regex(/^[0-9a-f]{40,64}$/);
+
+export const wipBundleMetaSchema = z.strictObject({
+  version: z.number().int().min(0),
+  updatedAt: z.number().int().min(0),
+  updatedByMachineId: z.string().nullable(),
+  headSha: wipGitShaSchema.nullable(),
+  baseSha: wipGitShaSchema.nullable(),
+  hasWipCommit: z.boolean(),
+  bundleSizeBytes: z.number().int().min(0).max(WIP_BUNDLE_MAX_BYTES),
+});
+export type WipBundleMeta = z.infer<typeof wipBundleMetaSchema>;
+
+export interface WipBundlePutMeta {
+  expectedVersion: number;
+  headSha: string;
+  baseSha: string | null;
+  hasWipCommit: boolean;
+}
+
+export const wipBundleCommitResponseSchema = z.strictObject({
+  ok: z.literal(true),
+  version: z.number().int().min(1),
+});
+export type WipBundleCommitResponse = z.infer<typeof wipBundleCommitResponseSchema>;

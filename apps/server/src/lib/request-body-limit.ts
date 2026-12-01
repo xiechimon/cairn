@@ -31,6 +31,8 @@ function budgetOf(c: Context): number {
       return 4 * MIB;
     case '/api/machine/workspaces/:conversationId/blobs/:digest':
       return 6 * MIB;
+    case '/api/machine/workspaces/:conversationId/wip-bundle':
+      return 26 * MIB;
     case '/api/machine/antigravity/verify':
       return 128 * KIB;
     case '/api/machine/done/:stepId':

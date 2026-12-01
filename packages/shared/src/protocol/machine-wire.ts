@@ -884,6 +884,22 @@ export const MACHINE_WIRE_EXTENSIONS = [
     reason:
       '[design] Atomically commit an updated conversation workspace manifest guarded by monotonic expectedVersion (409 on stale conflict)',
   },
+  {
+    method: 'GET',
+    path: '/api/machine/workspaces/{conversationId}/wip-bundle/meta',
+    reason: '[design] Read the monotonic WIP checkpoint metadata for a GitHub repo conversation',
+  },
+  {
+    method: 'PUT',
+    path: '/api/machine/workspaces/{conversationId}/wip-bundle',
+    reason:
+      '[design] Upload an incremental WIP git bundle for a GitHub repo conversation guarded by monotonic expectedVersion (409 on stale conflict)',
+  },
+  {
+    method: 'GET',
+    path: '/api/machine/workspaces/{conversationId}/wip-bundle',
+    reason: '[design] Download the latest WIP git bundle for a GitHub repo conversation',
+  },
 ] as const;
 
 export const MACHINE_WIRE = [

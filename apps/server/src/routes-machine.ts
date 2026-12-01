@@ -44,6 +44,8 @@ import {
   runnerOutOfWindow,
   SESSION_FILE_NAME,
   transcriptUploadSchema,
+  WIP_BUNDLE_MAX_BYTES,
+  wipGitShaSchema,
   workspaceSyncCommitBodySchema,
   workspaceSyncMissingBlobsBodySchema,
   workspaceSyncSha256Schema,
@@ -141,8 +143,11 @@ import { acceptWorkspaceFile } from './services/workspace-file-read.js';
 import {
   commitWorkspaceManifest,
   findMissingWorkspaceBlobs,
+  getWipBundleMeta,
   getWorkspaceManifest,
+  putWipBundle,
   putWorkspaceBlob,
+  readWipBundle,
   readWorkspaceBlobForConversation,
 } from './services/workspace-sync.js';
 
@@ -1172,5 +1177,91 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
       );
     }
     return c.json({ ok: true as const, version: result.version });
+  });
+
+  app.get('/api/machine/workspaces/:conversationId/wip-bundle/meta', (c) => {
+    const row = me(c);
+    const conversationId = c.req.param('conversationId');
+    requireTeamConversation(ctx.db, conversationId, row.teamId);
+    return c.json(getWipBundleMeta(ctx.attachmentsDir, row.teamId, conversationId));
+  });
+
+  app.put('/api/machine/workspaces/:conversationId/wip-bundle', async (c) => {
+    const row = me(c);
+    const conversationId = c.req.param('conversationId');
+    requireTeamConversation(ctx.db, conversationId, row.teamId);
+
+    const expectedRaw = c.req.header('x-cairn-wip-expected-version');
+    if (expectedRaw === undefined || !/^\d+$/.test(expectedRaw)) {
+      throw new HttpError(400, 'Invalid x-cairn-wip-expected-version header');
+    }
+    const expectedVersion = Number(expectedRaw);
+    const headSha = parseWith(
+      wipGitShaSchema,
+      c.req.header('x-cairn-wip-head-sha') ?? '',
+      'header',
+    );
+    const rawBase = c.req.header('x-cairn-wip-base-sha');
+    const baseSha =
+      rawBase === undefined || rawBase === '' || rawBase === 'null'
+        ? null
+        : parseWith(wipGitShaSchema, rawBase, 'header');
+    const rawDirty = c.req.header('x-cairn-wip-dirty') ?? '0';
+    if (rawDirty !== '0' && rawDirty !== '1' && rawDirty !== 'true' && rawDirty !== 'false') {
+      throw new HttpError(400, 'Invalid x-cairn-wip-dirty header');
+    }
+    const hasWipCommit = rawDirty === '1' || rawDirty === 'true';
+
+    const contentLength = Number(c.req.header('content-length') ?? '0');
+    if (Number.isFinite(contentLength) && contentLength > WIP_BUNDLE_MAX_BYTES) {
+      throw new HttpError(413, 'WIP bundle exceeds 25 MiB limit');
+    }
+
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    const result = putWipBundle(
+      ctx.attachmentsDir,
+      row.teamId,
+      conversationId,
+      row.id,
+      { expectedVersion, headSha, baseSha, hasWipCommit },
+      bytes,
+    );
+    if (result.conflict) {
+      return c.json(
+        { error: 'WIP bundle version conflict', currentVersion: result.currentVersion },
+        409,
+      );
+    }
+    return c.json({ ok: true as const, version: result.version });
+  });
+
+  app.get('/api/machine/workspaces/:conversationId/wip-bundle', (c) => {
+    const row = me(c);
+    const conversationId = c.req.param('conversationId');
+    requireTeamConversation(ctx.db, conversationId, row.teamId);
+    const rawVersion = c.req.query('version');
+    let expectedVersion: number | undefined;
+    if (rawVersion !== undefined) {
+      if (!/^\d+$/.test(rawVersion)) {
+        throw new HttpError(400, 'Invalid version query parameter');
+      }
+      expectedVersion = Number(rawVersion);
+    }
+    const res = readWipBundle(ctx.attachmentsDir, row.teamId, conversationId, expectedVersion);
+    if (res.status === 'conflict') {
+      return c.json(
+        { error: 'WIP bundle version conflict', currentVersion: res.currentVersion },
+        409,
+      );
+    }
+    if (res.status === 'missing') throw new HttpError(404, 'WIP bundle not found');
+    const copy = new Uint8Array(res.bytes.byteLength);
+    copy.set(res.bytes);
+    return c.body(copy.buffer, 200, {
+      'Content-Type': 'application/octet-stream',
+      'X-Cairn-Wip-Version': String(res.meta.version),
+      'X-Cairn-Wip-Head-Sha': res.meta.headSha ?? '',
+      'X-Cairn-Wip-Dirty': res.meta.hasWipCommit ? '1' : '0',
+    });
   });
 }
