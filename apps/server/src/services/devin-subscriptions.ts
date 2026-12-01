@@ -12,6 +12,7 @@ import type {
 } from '@cairn/shared';
 import {
   DEFAULT_DEVIN_MODELS,
+  DEVIN_TOKEN_LIFETIME_MS,
   devinCatalogFamilies,
   devinSweVariant,
   devinWireModelAtEffort,
@@ -120,7 +121,8 @@ export function updateDevinSubscription(
 ): DevinSubscription {
   const row = subscriptionRow(deps.db, teamId, id);
   if (!row) throw notFound('Devin subscription connection');
-  assertLabelHidesToken(patch.label, deps.box.open(row.tokenCipher));
+  const nextToken = patch.token ?? deps.box.open(row.tokenCipher);
+  assertLabelHidesToken(patch.label ?? row.label, nextToken);
   const models =
     patch.models === undefined
       ? undefined
@@ -134,19 +136,23 @@ export function updateDevinSubscription(
             return previous.some((entry) => entry.id === id) ? previous : [{ ...model, id }];
           }),
         );
-  deps.db
-    .update(devinSubscription)
-    .set({
-      ...(patch.label !== undefined ? { label: patch.label } : {}),
-      ...(models !== undefined ? { models } : {}),
-    })
-    .where(eq(devinSubscription.id, id))
-    .run();
-  return toRecord({
-    ...row,
+  const expiresPatch =
+    patch.expiresAt !== undefined
+      ? { expiresAt: patch.expiresAt }
+      : patch.token !== undefined
+        ? { expiresAt: nowMs() + DEVIN_TOKEN_LIFETIME_MS }
+        : {};
+  const changes = {
     ...(patch.label !== undefined ? { label: patch.label } : {}),
     ...(models !== undefined ? { models } : {}),
-  });
+    ...(patch.token !== undefined
+      ? { tokenCipher: deps.box.seal(patch.token), lastCheck: null }
+      : {}),
+    ...expiresPatch,
+  };
+  deps.db.update(devinSubscription).set(changes).where(eq(devinSubscription.id, id)).run();
+  if (patch.token !== undefined) invalidateUpstreamModels(deps.db, id);
+  return toRecord({ ...row, ...changes });
 }
 
 export async function enableDevinSubscription(

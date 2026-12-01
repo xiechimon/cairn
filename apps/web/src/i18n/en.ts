@@ -3450,6 +3450,7 @@ export const EN: Record<string, string> = {
   '刷新 Antigravity 用量': 'Refresh Antigravity usage',
   '移除 Antigravity 订阅': 'Remove the Antigravity subscription',
   重命名订阅: 'Rename the subscription',
+  更新订阅凭据: 'Update the subscription credentials',
   更新订阅模型: 'Update the subscription models',
   '刷新 Claude 用量': 'Refresh Claude usage',
   '移除 Claude 订阅': 'Remove the Claude subscription',
