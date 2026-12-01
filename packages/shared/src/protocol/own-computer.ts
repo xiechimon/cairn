@@ -231,6 +231,18 @@ function opensInFront(): CommandCheck {
   };
 }
 
+function scriptsTheFrontWindow(): CommandCheck {
+  const command = /osascript(?=\s)/iy;
+  const frontWindow = /\b(?:activate|keystroke|key code|reopen|set frontmost|set visible)\b/i;
+  return {
+    test: (text) =>
+      commandStarts(text).some((at) => {
+        const operands = endOfMatchAt(command, text, at);
+        return operands !== null && frontWindow.test(text.slice(operands));
+      }),
+  };
+}
+
 const HARDLINE: readonly { pattern: CommandCheck; reason: string; advice?: string }[] = [
   {
     pattern: opensInFront(),
@@ -238,10 +250,7 @@ const HARDLINE: readonly { pattern: CommandCheck; reason: string; advice?: strin
     advice: FOREGROUND_ADVICE,
   },
   {
-    pattern: matchesInOrderWithinSegment(SHELL_SEGMENT_BREAK, [
-      /\bosascript\b/i,
-      /\b(?:activate|keystroke|key code|reopen|set frontmost|set visible)\b/i,
-    ]),
+    pattern: scriptsTheFrontWindow(),
     reason: "it activates an app or sends keystrokes, which takes over the user's keyboard",
     advice: FOREGROUND_ADVICE,
   },
@@ -441,7 +450,7 @@ const OWN_MAC_SCOPE =
   "The user's own Mac, not the Coordinator computer desktop. Use it when the work lives on their Mac (their apps, files, projects or signed-in sessions). Every call is logged and shown to the user in the conversation.";
 
 const OWN_BROWSER_NOTE =
-  " To work in the user's own Chrome with their signed-in sessions, use app Google Chrome, and only when the user explicitly asks for their own browser; agent-browser stays the default for everything else. Actions run in the background and never take the user's keyboard or pointer; when one cannot, the call fails with nothing sent, so ask the user before repeating it with allowForeground true.";
+  " To work in the user's own Chrome with their signed-in sessions, use app Google Chrome, and only when the user explicitly asks for their own browser; agent-browser stays the default for everything else: reading, clicking or filling a web page goes through browser_navigate, browser_snapshot and browser_act, which run in the background without touching the user's windows or keyboard. Chrome's own address bar, tabs and menus are reached here, never through the shell. If Chrome's front window is the Cairn app and cannot be driven, say so and ask the user to bring another Chrome window forward.Actions run in the background and never take the user's keyboard or pointer; when one cannot, the call fails with nothing sent, so ask the user before repeating it with allowForeground true.";
 
 export const OWN_COMPUTER_TOOLS: readonly RemoteToolDef[] = [
   {
@@ -479,7 +488,7 @@ export const OWN_COMPUTER_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: 'user_computer_shell',
-    description: `${OWN_MAC_SCOPE} Run one bash command line as the user on their Mac, or pass cancelCallId to stop a command previously detached to the background. A slow command the user interrupts returns status "running_in_background" and keeps running; it wakes you when it finishes, fails or times out, and if the user asks to stop it, pass its backgroundCallId as cancelCallId. Never bring an app to the front or take the keyboard or pointer from the shell: open files and URLs with open -g, and operate app windows with user_computer_act, not osascript keystrokes. A short list of destructive commands (erasing disks, deleting the home folder or the disk root, shutting down, turning off System Integrity Protection) is always refused. Ask the user before anything else that cannot be undone. Commands run in a sandbox that blocks credential paths and nested sandboxes; if a command returns "blocked by sandbox", try another approach first and set escalate: true only when no sandboxed alternative can do the job. An escalated command runs at once when the user typed the message that started this turn, and otherwise waits on one approval card with the exact command, because that turn was woken by mail, an issue, a schedule or another outside event rather than by the user's own words.`,
+    description: `${OWN_MAC_SCOPE} Run one bash command line as the user on their Mac, or pass cancelCallId to stop a command previously detached to the background. A slow command the user interrupts returns status "running_in_background" and keeps running; it wakes you when it finishes, fails or times out, and if the user asks to stop it, pass its backgroundCallId as cancelCallId. Never bring an app to the front or take the keyboard or pointer from the shell, with or without escalate: web pages go through browser_navigate and browser_act, files and URLs open with open -g, and app windows are operated with user_computer_act, not osascript activate or keystrokes.A short list of destructive commands (erasing disks, deleting the home folder or the disk root, shutting down, turning off System Integrity Protection) is always refused. Ask the user before anything else that cannot be undone. Commands run in a sandbox that blocks credential paths and nested sandboxes; if a command returns "blocked by sandbox", try another approach first and set escalate: true only when no sandboxed alternative can do the job. An escalated command runs at once when the user typed the message that started this turn, and otherwise waits on one approval card with the exact command, because that turn was woken by mail, an issue, a schedule or another outside event rather than by the user's own words.`,
     parameters: obj({
       command: str('The command line to run with bash -lc (omit when passing cancelCallId).'),
       cwd: str('Optional working folder inside the home folder; defaults to the home folder.'),

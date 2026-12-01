@@ -172,6 +172,7 @@ describe('shell commands that would take the front window or the keyboard', () =
     'osascript -e \'tell application "System Events" to key code 36\'',
     'agent-desktop type --headed -- @s1:e3 hello',
     'cliclick c:100,100',
+    'osascript <<\'EOF\' 2>&1\ntell application "Google Chrome"\n  activate\n  set index of target to 1\nend tell\ntell application "System Events" to tell process "Google Chrome"\n  set frontmost to true\n  keystroke "l" using command down\n  keystroke "hello"\nend tell\nEOF\nsleep 1\nscreencapture -x /tmp/chrome-hello2.png && echo shot-ok',
   ])('refuses %j and points to open -g and the act tool', (command) => {
     const refusal = ownComputerHardlineRefusal(command);
     expect(refusal).toMatch(/^This command was not run because /);
