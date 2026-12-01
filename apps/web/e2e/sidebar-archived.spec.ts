@@ -173,17 +173,20 @@ test('the phone drawer carries the archived entry and page', async ({ page }) =>
   await expect(drawer.locator('[data-slot="sidebar-filter-back"]')).toBeVisible();
 });
 
-test('the archived page shows the note and a pill per row, with no way to delete', async ({
+test('the archived page shows the note and a 22px circle badge per row, with no way to delete', async ({
   page,
 }) => {
   await open(page);
   await chooseFilter(page, '已归档');
   await expect(page.getByTestId('sidebar-archived-page').getByRole('button', { name: /删除/ })).toHaveCount(0);
-  const pill = rows(page).first().locator('[data-slot="archived-tag"]');
-  await expect(pill).toHaveText('已归档');
-  expect((await pill.boundingBox())!.height).toBeCloseTo(20, 0);
+  await expect(rows(page).first()).toHaveAttribute('aria-description', '已归档');
+  const badge = rows(page).first().locator('[data-slot="archived-tag"]');
+  await expect(badge).toHaveText('');
+  const badgeBox = await badge.boundingBox();
+  expect(badgeBox!.width).toBeCloseTo(22, 0);
+  expect(badgeBox!.height).toBeCloseTo(22, 0);
   await rows(page).first().hover();
-  await expect(pill).toBeHidden();
+  await expect(badge).toBeHidden();
   await expect(page.getByRole('button', { name: /的菜单/ }).first()).toBeVisible();
 });
 

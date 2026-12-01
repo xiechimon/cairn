@@ -232,15 +232,12 @@ export function SidebarProjectRow({
           aria-hidden
           data-slot="archived-tag"
           className={cn(
-            flat
-              ? 'inline-flex h-5 flex-none items-center gap-1.5 rounded-full border border-border px-2 text-caption text-content-secondary'
-              : 'grid size-5.5 flex-none place-items-center rounded-full border border-border text-content-secondary',
+            'grid size-5.5 flex-none place-items-center rounded-full border border-border text-content-secondary',
             menu != null && TAG_HIDE_ON_REVEAL,
-            flat && menu != null && '[@media(hover:none)]:hidden',
+            menu != null && '[@media(hover:none)]:hidden',
           )}
         >
           <Archive className="size-4" strokeWidth={1.75} />
-          {flat && archived}
         </span>
       )}
       {waiting != null && (
