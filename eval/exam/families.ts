@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { type ExamFamily, examFromFamilies, type RepoFamily } from '../harness/exam.js';
 import { publicSubset } from '../harness/public-subset.js';
@@ -38,6 +39,15 @@ const subset = publicSubset.parse(readJson<unknown>('./public-subset.json'));
 const BLOCKED_FAMILY_RE =
   /merge|security|authz|auth-off|redact|review-findings|token|webhook|cve|vulnerab/i;
 
+function changedPaths(family: MinedFamily): string[] {
+  const raw = execFileSync(
+    'git',
+    ['diff', '--no-renames', '--name-only', family.parentCommit, family.fixCommit],
+    { encoding: 'utf8' },
+  );
+  return raw.split('\n').filter(Boolean);
+}
+
 function repoFamilies(): RepoFamily[] {
   return mined.families
     .filter(
@@ -61,6 +71,12 @@ function repoFamilies(): RepoFamily[] {
         testFiles: family.testFiles,
         preserveFiles: family.preserveFiles,
         sourcePaths: family.sourcePaths,
+        supportFiles: changedPaths(family).filter(
+          (path) =>
+            !family.sourcePaths.includes(path) &&
+            !family.testFiles.includes(path) &&
+            !family.preserveFiles.includes(path),
+        ),
         testCommand: './node_modules/.bin/vitest run --maxWorkers=1 --reporter=dot',
         proof: {
           verifiedAt: mined.generatedAt,

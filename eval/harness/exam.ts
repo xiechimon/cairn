@@ -46,6 +46,7 @@ export const repoFamily = z
     testFiles: z.array(relPath).min(1).max(3),
     preserveFiles: z.array(relPath).min(1).max(2),
     sourcePaths: z.array(relPath).min(1).max(8),
+    supportFiles: z.array(relPath).default([]),
     testCommand: z.string().min(10).default(DEFAULT_TEST_COMMAND),
     proof: z
       .object({
@@ -127,6 +128,7 @@ export function familyDigest(family: ExamFamily): string {
           family.testFiles,
           family.preserveFiles,
           family.sourcePaths,
+          family.supportFiles,
           family.testCommand,
         ]
       : [
@@ -190,7 +192,8 @@ export function familyTestSources(
   family: RepoFamily,
   which: 'test' | 'preserve',
 ): { path: string; source: string }[] {
-  const paths = which === 'test' ? family.testFiles : family.preserveFiles;
+  const paths =
+    which === 'test' ? [...family.testFiles, ...family.supportFiles] : family.preserveFiles;
   const commit = which === 'test' ? family.fixCommit : family.parentCommit;
   return paths.map((path) => {
     const source = gitBlob(commit, path);
@@ -471,7 +474,7 @@ export function materializeCase(family: ExamFamily): MaterializedCase {
     source: {
       parentCommit: family.parentCommit,
       fixCommit: family.fixCommit,
-      testFiles: family.testFiles,
+      testFiles: [...family.testFiles, ...family.supportFiles],
       existingTestFiles: family.preserveFiles,
     },
     checks: {
