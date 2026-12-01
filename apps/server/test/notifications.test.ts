@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { chiefThread, notification, plan as planTable } from '../src/db/schema.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { completeStep } from '../src/services/builds.js';
+import { notificationDisplayText } from '../src/services/notification-router.js';
 import { notifyChiefMessage } from '../src/services/notifications.js';
 import { setTodoPhase } from '../src/services/todos.js';
 import {
@@ -215,6 +216,43 @@ describe('three-event matrix (r5 section 7.2 field by field)', () => {
     } finally {
       stream.close();
     }
+  });
+
+  test('a chief message carrying an attachment token reads as text in its shown body', async () => {
+    const s = await withRunningTodo();
+    const threadId = `chief-${newUuidv7()}`;
+    const now = nowMs();
+    s.db
+      .insert(chiefThread)
+      .values({
+        id: threadId,
+        chiefId: `chief-${s.user.id}-${s.team.id}`,
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: '模型选择器',
+        createdAt: now,
+        updatedAt: now,
+        sessionId: newUuidv7(),
+        sessionOpenedAt: now,
+      })
+      .run();
+
+    const record = notifyChiefMessage(
+      { db: s.db, hub: s.hub, user: s.user },
+      {
+        threadId,
+        message:
+          '原型在下面，按 `1/2/3` 切换方案。\n\n![model-picker-context.html](attachment:fnbTMA5JOTJubLB8IUKF-)',
+        agent: { name: '总管', avatarUrl: null },
+      },
+    );
+
+    expect(record.snippet).toContain(`attachment:fnbTMA5JOTJubLB8IUKF-`);
+    const body = notificationDisplayText(record, 'zh').body;
+    expect(body).not.toContain('attachment:');
+    expect(body).not.toContain('![');
+    expect(body).toContain('model-picker-context.html');
+    expect(body).toContain('按 1/2/3 切换方案');
   });
 
   test('the notification agent is the owner acting on its behalf [inferred]; unread linkage GET notifications -> unreadThreadIds', async () => {

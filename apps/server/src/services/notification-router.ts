@@ -4,6 +4,7 @@ import {
   type Locale,
   type NotificationDelivery,
   type NotificationRecord,
+  notificationPlainText,
   notificationTitleText,
   renderServerNotice,
   type ServerNotice,
@@ -92,7 +93,7 @@ export function notificationBodyText(
 ): string {
   if (record.notice !== null) return renderServerNotice(locale, record.notice);
   const snippet = record.snippet ?? '';
-  return snippet === '' ? record.entityRef.title : snippet;
+  return snippet === '' ? record.entityRef.title : notificationPlainText(snippet);
 }
 
 export function notificationDisplayText(
@@ -233,7 +234,14 @@ function awayPushMessage(p: AwayPushPayload, locale: Locale): PushMessage {
   if (p.msg !== undefined) return p.msg;
   return {
     title: notificationTitleText(locale, p.type, p.entityTitle),
-    body: p.notice !== null ? renderServerNotice(locale, p.notice) : (p.snippet ?? p.entityTitle),
+    body: notificationBodyText(
+      {
+        snippet: p.snippet,
+        notice: p.notice,
+        entityRef: { title: p.entityTitle, projectId: null, seqNum: null },
+      },
+      locale,
+    ),
     href: p.href,
     tag: p.tag,
   };

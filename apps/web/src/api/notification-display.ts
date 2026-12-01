@@ -2,6 +2,7 @@ import {
   isChiefConversationId,
   type Locale,
   type NotificationRecord,
+  notificationPlainText,
   notificationTitleText,
   renderServerNotice,
 } from '@cairn/shared';
@@ -21,7 +22,8 @@ export function notificationDisplayFor(
       ? record.entityRef.title || record.agent.name || 'Coordinator'
       : notificationTitleText(locale, record.type, record.entityRef.title);
   const rendered = record.notice === null ? '' : renderServerNotice(locale, record.notice);
-  const body = rendered !== '' ? rendered : (record.snippet ?? record.entityRef.title);
+  const body =
+    rendered !== '' ? rendered : notificationPlainText(record.snippet ?? record.entityRef.title);
   return {
     title,
     body:
