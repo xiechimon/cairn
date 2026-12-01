@@ -109,8 +109,8 @@ export function taskRowCopy(
       const what: Phrase =
         (todo.blockedBy?.length ?? 0) > 0
           ? dead.length > 0
-            ? (waitsForPhrase(todo, lookup) ?? { key: '已阻塞，等待你处理。' })
-            : { key: '已阻塞，等待你处理。' }
+            ? (waitsForPhrase(todo, lookup) ?? { key: '已阻塞，等待你处理' })
+            : { key: '已阻塞，等待你处理' }
           : (retryPhrase ??
             (todo.phase === 'failed' && todo.missingCommand != null && todo.missingCommand !== ''
               ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }

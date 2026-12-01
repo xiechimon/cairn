@@ -492,7 +492,7 @@ export function TasksPanel({
     groups.up_next.length > 0 ? (
       <TasksEmpty
         title={t('现在没有进行中的任务')}
-        hint={t('接下来有 {n} 个任务在排队。', { n: groups.up_next.length })}
+        hint={t('接下来有 {n} 个任务在排队', { n: groups.up_next.length })}
         action={
           <Button variant="secondary" size="sm" onClick={() => chooseTab('next')}>
             {t('查看接下来')}

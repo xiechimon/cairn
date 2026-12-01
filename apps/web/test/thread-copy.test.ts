@@ -17,20 +17,20 @@ const WAIT = {
   probeAt: 0,
 };
 
-const DONE = { state: '已完成', reason: '任务已完成，发送消息即可继续。' };
+const DONE = { state: '已完成', reason: '任务已完成，发送消息即可继续' };
 
 describe('threadCopy', () => {
   it('a building task blocked on quota says it waits for quota, not that it is working', () => {
     expect(threadCopy(todo({ quotaWait: WAIT }))).toEqual({
       state: '额度用完',
-      reason: '额度用完，点「到点继续」按恢复时间继续。',
+      reason: '额度用完，点「到点继续」按恢复时间继续',
     });
   });
 
   it('a rate-limited task says it waits for the rate limit', () => {
     expect(threadCopy(todo({ quotaWait: { ...WAIT, kind: 'capacity' as const } }))).toEqual({
       state: '已限流',
-      reason: '被限流，恢复后自动继续运行。',
+      reason: '被限流，恢复后自动继续运行',
     });
   });
 
@@ -48,7 +48,7 @@ describe('threadCopy', () => {
   });
 
   it('an ordinary building task still says it is working', () => {
-    expect(threadCopy(todo({})).reason).toBe('正在动手。');
+    expect(threadCopy(todo({})).reason).toBe('正在动手');
   });
 
   it('a task waiting for a Runner reads as running with no queue sentence', () => {
@@ -66,7 +66,7 @@ describe('threadCopy', () => {
   it('a task archived before it finished does not read as finished', () => {
     expect(threadCopy(todo({ phase: 'closed' }))).toEqual({
       state: '已归档',
-      reason: '任务已归档。',
+      reason: '任务已归档',
     });
   });
 });

@@ -306,7 +306,7 @@ test('the head is one calm row: a one-line title, the status in the task tone, c
       statusInk: word === null ? '' : getComputedStyle(word).color,
       waitInk: (() => {
         const probe = document.createElement('span');
-        probe.style.color = 'var(--task-wait-ink)';
+        probe.style.color = 'var(--tint-wait-ink)';
         document.body.appendChild(probe);
         const ink = getComputedStyle(probe).color;
         probe.remove();

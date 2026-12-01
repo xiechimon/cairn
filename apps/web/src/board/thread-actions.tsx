@@ -64,7 +64,7 @@ export function modelChoiceStopKey(todo: TodoRecord, kind: ThreadActionKind | nu
 }
 
 const ACTION_COPY: Record<ThreadActionKind, { reason: string; primary: string }> = {
-  start: { reason: '尚未开始。', primary: '开始' },
+  start: { reason: '尚未开始', primary: '开始' },
   approve: { reason: '计划已就绪。要改计划，直接在下面回复。', primary: '批准计划' },
   retry: { reason: '立即重新运行这个任务，或在下面回复说明怎么改。', primary: '立即重试' },
   'quota-resume': {

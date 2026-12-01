@@ -59,7 +59,7 @@ test('rows are one quiet line; a row waiting on the owner adds what waits, and e
   ).toHaveAccessibleDescription(/到任务里批准计划/);
   await expect(
     panel(page).locator('[data-slot="task-row"]').filter({ hasText: 'Fold finished turns' }),
-  ).toHaveAccessibleDescription(/待回答 · 在问你一个问题。/);
+  ).toHaveAccessibleDescription(/待回答 · 在问你一个问题 →/);
   const working = panel(page).locator('[data-section="working"] [data-slot="task-row"]');
   await expect(working.locator('[data-slot="task-row-what"]')).toHaveCount(0);
   await expect(working.first()).toHaveAccessibleDescription(/^进行中 · /);
@@ -533,7 +533,7 @@ test('with nothing in progress the panel opens on Up next once the tasks load, a
   await panel(page).getByRole('tab', { name: '进行中' }).click();
   const empty = panel(page).getByTestId('tasks-empty');
   await expect(empty).toContainText('现在没有进行中的任务');
-  await expect(empty).toContainText('接下来有 1 个任务在排队。');
+  await expect(empty).toContainText('接下来有 1 个任务在排队');
   await page.waitForTimeout(1000);
   await expect(panel(page).getByRole('tab', { name: '进行中' })).toHaveAttribute('aria-selected', 'true');
   await empty.getByRole('button', { name: '查看接下来' }).click();
@@ -827,7 +827,7 @@ test('one mark holds the left edge: the checkbox when the row has one, its ring 
   await expect(failed.locator('[data-glyph]')).toHaveCount(1);
   const title = review.locator('[data-slot="task-row-title"]');
   expect(await title.evaluate((el) => el.getBoundingClientRect().height)).toBe(20);
-  await expect(review.locator('[data-slot="task-row-what"]')).toHaveText('在问你一个问题。');
+  await expect(review.locator('[data-slot="task-row-what"]')).toHaveText('在问你一个问题');
 });
 
 test('a research report waiting on the owner is already in Made, marked as waiting', async ({

@@ -96,7 +96,7 @@ describe('a task waiting on another task reads as waiting on it, not on a Runner
 
   test('its status line no longer says it waits for a Runner', () => {
     expect(taskRowCopy(waiting, undefined, lookup).what.key).not.toMatch(/排队/);
-    expect(threadCopy(waiting.todo).reason).toBe('等前置任务完成。');
+    expect(threadCopy(waiting.todo).reason).toBe('等前置任务完成');
   });
 
   test('a failed or closed blocker names the failure and offers the edges to drop', () => {
@@ -161,7 +161,7 @@ describe('a needs-you row says what is waiting and where to act', () => {
   test('a failed task handed to the owner says it failed and where to handle it', () => {
     expect(taskRowCopy(entry(1, 'failed', 'needs_input'))).toMatchObject({
       word: '待处理',
-      what: { key: '失败了，打开它重试。' },
+      what: { key: '失败了，打开它重试' },
       where: '到任务里处理',
       waiting: true,
     });
@@ -186,7 +186,7 @@ describe('a needs-you row says what is waiting and where to act', () => {
       taskRowCopy(entry(1, 'building', 'needs_input', { blockedBy: ['todo-blocker'] })),
     ).toMatchObject({
       word: '待处理',
-      what: { key: '已阻塞，等待你处理。' },
+      what: { key: '已阻塞，等待你处理' },
       where: '到任务里处理',
     });
   });
@@ -214,7 +214,7 @@ describe('rows that do not wait on the owner', () => {
       waiting: false,
       running: true,
       where: null,
-      what: { key: '正在动手。' },
+      what: { key: '正在动手' },
     });
     expect(taskRowCopy(entry(2, 'queued', 'working')).running).toBe(false);
   });

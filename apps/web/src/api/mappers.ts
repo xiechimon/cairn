@@ -215,7 +215,7 @@ function queueLabel(queue: NonNullable<StepRow['queue']>): {
     const titles = blocked.missing;
     if (titles.length === 1) return { label: '等「{title}」', vars: { title: titles[0] ?? '' } };
     if (titles.length > 1) return { label: '等 {n} 个任务', vars: { n: titles.length } };
-    return { label: '等前置任务完成。', vars: {} };
+    return { label: '等前置任务完成', vars: {} };
   }
   if (blocked.kind === 'capability-missing') {
     return blocked.platform !== undefined && queue.waitingFor == null

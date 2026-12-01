@@ -431,7 +431,7 @@ describe('mapTranscript queue projection (#1108 Q1–Q5)', () => {
     });
     expect(tail(items)).toMatchObject({
       kind: 'streaming',
-      label: '等前置任务完成。',
+      label: '等前置任务完成',
     });
   });
 

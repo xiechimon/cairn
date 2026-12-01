@@ -57,35 +57,35 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     const quota = todo.quotaWait.kind === 'quota';
     return {
       state: quota ? STATUS_WORDS.waitingQuota : STATUS_WORDS.waitingRateLimit,
-      reason: quota ? '额度用完，点「到点继续」按恢复时间继续。' : '被限流，恢复后自动继续运行。',
+      reason: quota ? '额度用完，点「到点继续」按恢复时间继续' : '被限流，恢复后自动继续运行',
     };
   }
   switch (todo.phase) {
     case 'needs_input':
-      return { state: STATUS_WORDS.needsYou, reason: '在问你一个问题。', primary: '回答' };
+      return { state: STATUS_WORDS.needsYou, reason: '在问你一个问题', primary: '回答' };
     case 'confirm':
       return {
         state: STATUS_WORDS.needsYou,
-        reason: '计划已就绪，批准后开工。',
+        reason: '计划已就绪，批准后开工',
         primary: '看计划',
       };
     case 'failed':
-      return { state: STATUS_WORDS.failed, reason: '失败了，打开它重试。' };
+      return { state: STATUS_WORDS.failed, reason: '失败了，打开它重试' };
     case 'queued':
       return todo.section === 'up_next'
-        ? { state: STATUS_WORDS.waiting, reason: '等前置任务完成。' }
-        : { state: STATUS_WORDS.running, reason: '准备开工。' };
+        ? { state: STATUS_WORDS.waiting, reason: '等前置任务完成' }
+        : { state: STATUS_WORDS.running, reason: '准备开工' };
     case 'planning':
-      return { state: STATUS_WORDS.running, reason: '正在写计划。' };
+      return { state: STATUS_WORDS.running, reason: '正在写计划' };
     case 'building':
-      return { state: STATUS_WORDS.running, reason: '正在动手。' };
+      return { state: STATUS_WORDS.running, reason: '正在动手' };
     case 'done':
-      return { state: STATUS_WORDS.done, reason: '任务已完成，发送消息即可继续。' };
+      return { state: STATUS_WORDS.done, reason: '任务已完成，发送消息即可继续' };
     case 'stopped':
-      return { state: STATUS_WORDS.stopped, reason: '你停下了它，发送消息即可重新开始。' };
+      return { state: STATUS_WORDS.stopped, reason: '你停下了它，发送消息即可重新开始' };
     case 'closed':
-      return { state: STATUS_WORDS.archived, reason: '任务已归档。' };
+      return { state: STATUS_WORDS.archived, reason: '任务已归档' };
     case 'todo':
-      return { state: STATUS_WORDS.idle, reason: '尚未开始。' };
+      return { state: STATUS_WORDS.idle, reason: '尚未开始' };
   }
 }
