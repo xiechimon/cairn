@@ -114,6 +114,16 @@ describe('every relaunch in the desktop shell waits for the old process', () => 
     expect(source.match(/app\.relaunch\(/g)).toHaveLength(2);
   });
 
+  test('the mac relaunch opens the new copy through LaunchServices, not by running its binary', () => {
+    const source = readFileSync(join(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
+    const start = source.indexOf('function restartApp(');
+    const end = source.indexOf('\nfunction ', start + 1);
+    expect(start).toBeGreaterThan(-1);
+    const body = source.slice(start, end);
+    expect(body).toContain('launchServicesCommand(process.execPath, args');
+    expect(body).toContain('logPath: updateLogPath(');
+  });
+
   test('boot splash retry restarts through restartApp instead of direct app.relaunch', () => {
     const source = readFileSync(join(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
     const retryStart = source.indexOf('if (url === BOOT_SPLASH_ACTIONS.retry)');

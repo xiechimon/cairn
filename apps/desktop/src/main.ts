@@ -91,7 +91,11 @@ import { installContextMenu } from './context-menu.js';
 import { createDesktopNotificationController } from './desktop-notifications.js';
 import { devinCancelLogin, devinLocalStatus, stopDevinLogin } from './devin-auth.js';
 import { canInvokeHostIpc, canSwitchHost, probeRemoteReachable } from './host-lifecycle.js';
-import { createHostRestarter, type ReplacementTarget } from './host-restart.js';
+import {
+  createHostRestarter,
+  launchServicesCommand,
+  type ReplacementTarget,
+} from './host-restart.js';
 import {
   desktopStateToHostStatus,
   initialHandledHostRequestId,
@@ -798,8 +802,29 @@ function restartApp(
     quit();
     return;
   }
-  const target: ReplacementTarget = { pid: process.pid, executablePath: process.execPath, args };
-  restartHosts({ rememberWindow, quit, fallback: () => app.relaunch({ args }) }, target);
+  const target: ReplacementTarget = {
+    pid: process.pid,
+    command: launchServicesCommand(process.execPath, args, args.includes(BACKGROUND_LAUNCH_FLAG)),
+    logPath: updateLogPath(app.getPath('userData')),
+  };
+  appendUpdateLog(
+    app.getPath('userData'),
+    `relaunch queued: waiting for pid ${process.pid} to exit`,
+  );
+  restartHosts(
+    {
+      rememberWindow,
+      quit,
+      fallback: () => {
+        appendUpdateLog(
+          app.getPath('userData'),
+          'relaunch waiter could not start; Electron relaunches',
+        );
+        app.relaunch({ args });
+      },
+    },
+    target,
+  );
 }
 
 function restartForSwitch(): void {
