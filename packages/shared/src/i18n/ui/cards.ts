@@ -79,7 +79,7 @@ export const UI_CARDS = {
     en: 'Allow filling secret {name} on {origin}? Limited to computer {machine}; after that it is filled automatically on the same site on this computer, and the password is never given to the model. It asks again if the site, computer or password changes.',
   },
   'card.browser.unavailable': {
-    zh: '没有可用的浏览器：请在一台 Mac 上把 Cairn 更新到最新版并保持打开，或在“设置 → 应用”里开启 Browser MCP。',
-    en: 'No browser is available: update Cairn to the latest version on a Mac and keep it open, or turn on Browser MCP in Settings → Apps.',
+    zh: '没有可用的浏览器：请在一台装有 Chrome 的电脑上打开最新版 Cairn，并在那个 Chrome 里安装 Browser MCP 扩展。',
+    en: 'No browser is available: open the latest Cairn on a computer that has Chrome and install the Browser MCP extension in that Chrome.',
   },
 } as const satisfies Record<string, UiText>;

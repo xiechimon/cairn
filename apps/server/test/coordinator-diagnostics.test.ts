@@ -495,22 +495,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
       expect(navProps).toHaveProperty('stealth');
 
       s.db
-        .insert(mcpConnectorTable)
-        .values({
-          id: 'conn-browsermcp',
-          teamId: s.team.id,
-          slug: 'browsermcp',
-          label: 'Browser MCP',
-          catalogId: 'browsermcp',
-          transport: 'stdio',
-          headerNames: [],
-          authKind: 'none',
-          status: 'local',
-          createdAt: 100,
-          updatedAt: 100,
-        })
-        .run();
-      s.db
         .update(machineTable)
         .set({
           capabilities: {

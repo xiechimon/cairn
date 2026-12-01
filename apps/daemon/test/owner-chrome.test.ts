@@ -6,6 +6,7 @@ import {
   type OwnerChromeCaller,
   OwnerChromeUnavailable,
   ownerChromeActionCommands,
+  ownerChromeAvailable,
   ownerChromeRefs,
   runOwnerChromeTool,
 } from '../src/computer/owner-chrome.js';
@@ -635,5 +636,17 @@ describe('the owner’s Chrome when a call goes wrong or overlaps', () => {
       ),
     );
     expect(seen.indexOf('goto "https://b.example.com/"')).toBe(3);
+  });
+});
+
+describe('which computers report their own Chrome', () => {
+  test.each([
+    ['darwin', {}, true],
+    ['win32', {}, true],
+    ['linux', { DISPLAY: ':0' }, true],
+    ['linux', { WAYLAND_DISPLAY: 'wayland-0' }, true],
+    ['linux', {}, false],
+  ])('%s with %j reports it: %s', (platform, env, expected) => {
+    expect(ownerChromeAvailable(platform, env)).toBe(expected);
   });
 });

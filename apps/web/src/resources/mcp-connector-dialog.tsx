@@ -1,6 +1,5 @@
 import {
   type CreateMcpConnectorBody,
-  isLocalCatalogEntry,
   type McpCatalogEntry,
   type McpConnectorRecord,
   mcpCatalogEntry,
@@ -53,8 +52,7 @@ export type McpOAuthRequest =
 type Translate = (text: string, vars?: Record<string, string | number>) => string;
 
 export function connectorProblem(t: Translate, record: McpConnectorRecord): string | null {
-  if (record.status === 'connected' || record.status === 'unchecked' || record.status === 'local')
-    return null;
+  if (record.status === 'connected' || record.status === 'unchecked') return null;
   const name = record.label;
   switch (record.statusReason) {
     case 'unauthorized':
@@ -269,33 +267,6 @@ function TokenField({
   );
 }
 
-function SetupSteps({ entry }: { entry: McpCatalogEntry }) {
-  const { t } = useI18n();
-  if (entry.setup === undefined) return null;
-  return (
-    <>
-      <Field>
-        <a
-          href={entry.setup.installUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="self-start text-ui text-foreground underline underline-offset-2"
-        >
-          {t(entry.setup.installLabel)}
-        </a>
-      </Field>
-      <Field>
-        <span className="text-ui font-medium text-foreground">{t('两步用起来')}</span>
-        <ol className="m-0 flex list-decimal flex-col gap-2 pl-5 text-meta text-content-secondary">
-          {entry.setup.steps.map((step) => (
-            <li key={step}>{t(step)}</li>
-          ))}
-        </ol>
-      </Field>
-    </>
-  );
-}
-
 function CatalogConnectDialog({
   entry,
   live,
@@ -311,7 +282,6 @@ function CatalogConnectDialog({
   const mutations = useApiMutations(teamId);
   const [token, setToken] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  const local = isLocalCatalogEntry(entry);
   const tokenRequired = !entry.auth.includes('none');
   const pending = mutations.createMcpConnector.isPending;
   const submit = () => {
@@ -332,32 +302,6 @@ function CatalogConnectDialog({
       onError: (error) => setProblem(submitError(t, error)),
     });
   };
-  if (local)
-    return (
-      <DialogShell
-        title={t('连接 {name}', { name: entry.name })}
-        info={t(
-          'Chrome 未打开、扩展未连接或被暂停时，Coordinator 会改用其他可用浏览器，并在结果里说明原因。',
-        )}
-        size="s"
-        onClose={onClose}
-        footer={
-          <DialogFoot
-            primary={{
-              label: pending ? t('正在启用…') : t('启用'),
-              onClick: submit,
-              disabled: pending,
-            }}
-            onCancel={onClose}
-          />
-        }
-      >
-        <FormStack className={DIALOG_FORM_CLS}>
-          <SetupSteps entry={entry} />
-          <DialogError message={problem} />
-        </FormStack>
-      </DialogShell>
-    );
   return (
     <DialogShell
       title={t('连接 {name}', { name: entry.name })}
@@ -577,11 +521,10 @@ function ManageConnectorDialog({
   const primaryRef = useRef<HTMLButtonElement>(null);
   const github = current.authKind === 'github-app';
   const oauth = current.authKind === 'oauth' || github;
-  const local = current.transport === 'stdio';
   const needsAuth = oauth && current.status === 'needs_auth';
   const signInAgain = needsAuth || (oauth && SIGN_IN_REASONS.has(current.statusReason ?? ''));
   const healthy = current.status === 'connected' && connectorProblem(t, current) === null;
-  const urlEditable = !local && !oauth && current.catalogId === null;
+  const urlEditable = !oauth && current.catalogId === null;
   const edit = {
     ...(token !== '' ? { token } : {}),
     ...(urlEditable && url.trim() !== (current.url ?? '') ? { url: url.trim() } : {}),
@@ -638,16 +581,14 @@ function ManageConnectorDialog({
     disabled: pending,
   };
   const done = { label: t('完成'), onClick: onClose };
-  const primary: FootAction = local
-    ? { label: t('关闭'), onClick: onClose }
-    : dirty
-      ? { label: t('保存'), onClick: save, disabled: pending }
-      : signInAgain
-        ? signIn
-        : !healthy
-          ? { label: t('重新连接'), onClick: reconnectNow, disabled: pending }
-          : done;
-  const nothingToSave = local || (!dirty && healthy);
+  const primary: FootAction = dirty
+    ? { label: t('保存'), onClick: save, disabled: pending }
+    : signInAgain
+      ? signIn
+      : !healthy
+        ? { label: t('重新连接'), onClick: reconnectNow, disabled: pending }
+        : done;
+  const nothingToSave = !dirty && healthy;
   if (confirmDelete)
     return (
       <DeleteConfirm
@@ -663,7 +604,7 @@ function ManageConnectorDialog({
     <DialogShell
       title={current.label}
       subtitle={
-        current.status === 'error' && !local ? (
+        current.status === 'error' ? (
           <Button
             variant="ghost"
             aria-haspopup="dialog"
@@ -700,14 +641,7 @@ function ManageConnectorDialog({
       }
     >
       <FormStack className={DIALOG_FORM_CLS}>
-        {local && entry !== undefined ? (
-          <>
-            <SetupSteps entry={entry} />
-            <p className="m-0 text-meta text-content-tertiary">
-              {t('这个连接在你的电脑上启动，不用填地址，也不用令牌。')}
-            </p>
-          </>
-        ) : urlEditable ? (
+        {urlEditable ? (
           <FormField label={t('地址')} htmlFor="mcp-manage-url">
             <Input
               id="mcp-manage-url"
@@ -813,13 +747,6 @@ function RecheckResult({
 
 export function ConnectorStatus({ record }: { record: McpConnectorRecord }) {
   const { t } = useI18n();
-  if (record.status === 'local')
-    return (
-      <span className="inline-flex items-center gap-1.5 text-meta text-content-secondary">
-        <span aria-hidden className="size-1.5 flex-none rounded-full bg-running" />
-        {t('在你的 Chrome 里')}
-      </span>
-    );
   if (record.status === 'connected')
     return (
       <span className="inline-flex items-center gap-1.5 text-meta text-content-secondary">

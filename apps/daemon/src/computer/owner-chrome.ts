@@ -1,10 +1,4 @@
-import {
-  isLocalCatalogEntry,
-  LOGIN_SIGNALS,
-  type LoginForm,
-  type LoginSignal,
-  mcpCatalogEntry,
-} from '@cairn/shared';
+import { LOGIN_SIGNALS, type LoginForm, type LoginSignal } from '@cairn/shared';
 import { openStdioToolClient, type StdioToolClient } from '../backend/mcp-stdio-client.js';
 import {
   type BrowserToolName,
@@ -18,7 +12,12 @@ import {
 import { isCairnPage } from './host-screen-self.js';
 import { ComputerRefusal } from './provider.js';
 
-export const OWNER_CHROME_CATALOG_ID = 'browsermcp';
+const BROWSER_MCP_LAUNCH = { command: 'npx', args: ['-y', '@browsermcp/mcp@2.5.0'] } as const;
+export function ownerChromeAvailable(platform: string, env: NodeJS.ProcessEnv): boolean {
+  if (platform === 'darwin' || platform === 'win32') return true;
+  return platform === 'linux' && (Boolean(env.DISPLAY) || Boolean(env.WAYLAND_DISPLAY));
+}
+
 const OWNER_CHROME_TOOL = 'browser';
 const OWNER_CHROME_OPEN_TIMEOUT_MS = 300_000;
 
@@ -42,14 +41,14 @@ const PAGE_TEXT_TRUNCATED =
 const ELEMENT_TEXT_TRUNCATED = '\n[element text truncated]';
 
 export const OWNER_CHROME_PAIRING_NOTE =
-  'Cairn is set to work in your own Chrome. The Browser MCP extension in Chrome is asking you to allow it: click Allow in its popup after checking that the code matches the one above. Nothing was opened in another browser.';
+  'Cairn works in your own Chrome. The Browser MCP extension in Chrome is asking you to allow it: click Allow in its popup after checking that the code matches the one above. Nothing was opened in another browser.';
 
 export const OWNER_CHROME_NO_EXTENSION =
-  'Browser MCP is on in Settings, but no Chrome is connected to it: the extension is not installed, Chrome is closed, or the extension was paused. Install it from the Chrome Web Store link in Settings, then ask again.';
+  'No Chrome is connected to Cairn on this computer. Two steps: (1) install the Browser MCP extension from https://chromewebstore.google.com/detail/bjfgambnhccakkhmkepdoekmckoijdlc in the Chrome you want the agent to use and pin it to the toolbar; (2) ask again, check that the six-digit code matches the one in the extension popup, and click Allow. If Chrome is closed or the extension is paused, open Chrome or click Resume in the extension.';
 
 export class OwnerChromeUnavailable extends Error {
   constructor(
-    readonly reason: 'not-launchable' | 'start-failed' | 'no-extension',
+    readonly reason: 'start-failed' | 'no-extension',
     message: string,
   ) {
     super(message);
@@ -149,16 +148,6 @@ export interface OwnerChromeRunOptions {
   call?: OwnerChromeCaller | undefined;
 }
 
-function launcher(): { command: string; args: readonly string[] } {
-  const entry = mcpCatalogEntry(OWNER_CHROME_CATALOG_ID);
-  if (entry === undefined || !isLocalCatalogEntry(entry))
-    throw new OwnerChromeUnavailable(
-      'not-launchable',
-      `${OWNER_CHROME_CATALOG_ID} has no launch spec in this Cairn build`,
-    );
-  return { command: entry.command, args: entry.args };
-}
-
 const sessions = new Map<string, Promise<StdioToolClient>>();
 const MAX_SESSIONS = 4;
 
@@ -178,7 +167,7 @@ function sessionClient(
     sessions.set(session, existing);
     return existing;
   }
-  const { command, args } = launcher();
+  const { command, args } = BROWSER_MCP_LAUNCH;
   const opened = openStdioToolClient({
     command,
     args,

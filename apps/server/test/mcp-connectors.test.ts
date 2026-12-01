@@ -19,7 +19,6 @@ import {
   createPublicOAuthFetch,
   type GithubAppRegistration,
   hydrateMissingConnectorTools,
-  localBrowserConnector,
   type McpConnectorDeps,
   refreshMcpConnectorToken,
   stepConnectorEndpoints,
@@ -1387,79 +1386,8 @@ describe('GitHub connector device sign-in', () => {
   });
 });
 
-describe('a connector that runs on the owner’s machine', () => {
-  test('the Browser MCP preset is stored as local and never probed from the server', async () => {
-    const mcp = fakeMcp();
-    const { s, base, deps } = boot(mcp.fetch);
-    const res = await req(s.app, 'POST', base, {
-      kind: 'catalog',
-      catalogId: 'browsermcp',
-      slug: 'browsermcp',
-    });
-    expect(res.status).toBe(201);
-    const record = mcpConnectorRecordSchema.parse(await res.json());
-    expect(record).toMatchObject({
-      slug: 'browsermcp',
-      catalogId: 'browsermcp',
-      transport: 'stdio',
-      url: null,
-      authKind: 'none',
-      status: 'local',
-      statusReason: null,
-      toolCount: null,
-    });
-    expect(mcp.seen).toEqual([]);
-    const row = s.db.select().from(mcpConnector).get();
-    expect(row?.valuesCipher).toBeNull();
-    expect(await stepConnectorEndpoints(deps, s.team.id, ['browsermcp'])).toEqual({});
-    expect(connectorSlugs(s.db, s.team.id)).toEqual([]);
-    expect(localBrowserConnector(s.db, s.team.id)).toBe('browsermcp');
-  });
-
-  test('rechecking a local connector keeps its state and probes nothing', async () => {
-    const mcp = fakeMcp();
-    const { s, base } = boot(mcp.fetch);
-    const created = (await (
-      await req(s.app, 'POST', base, {
-        kind: 'catalog',
-        catalogId: 'browsermcp',
-        slug: 'browsermcp',
-      })
-    ).json()) as { id: string };
-    const checked = await req(s.app, 'POST', `${base}/${created.id}/check`);
-    expect(checked.status).toBe(200);
-    expect(await checked.json()).toMatchObject({ status: 'local', url: null });
-    expect(mcp.seen).toEqual([]);
-  });
-
-  test('a local connector takes no token, url, headers or options', async () => {
-    const mcp = fakeMcp();
-    const { s, base } = boot(mcp.fetch);
-    for (const body of [
-      { kind: 'catalog', catalogId: 'browsermcp', slug: 'browsermcp', token: 'tok' },
-      { kind: 'catalog', catalogId: 'browsermcp', slug: 'browsermcp', options: { x: 'y' } },
-    ])
-      expect((await req(s.app, 'POST', base, body)).status).toBe(400);
-    const created = (await (
-      await req(s.app, 'POST', base, {
-        kind: 'catalog',
-        catalogId: 'browsermcp',
-        slug: 'browsermcp',
-      })
-    ).json()) as { id: string };
-    for (const patch of [
-      { token: 'tok-1234567890' },
-      { url: 'https://mcp.example.test/mcp' },
-      { options: { readonly: 'true' } },
-    ])
-      expect((await req(s.app, 'PATCH', `${base}/${created.id}`, patch)).status).toBe(400);
-    expect((await req(s.app, 'DELETE', `${base}/${created.id}`)).status).toBe(204);
-    expect(localBrowserConnector(s.db, s.team.id)).toBeNull();
-  });
-});
-
 describe('connector tool cache hydration and null-column invariants', () => {
-  test('hydrates a connected github-app row with null toolsJson and leaves local and non-connected rows alone', async () => {
+  test('hydrates a connected github-app row with null toolsJson and leaves non-connected rows alone', async () => {
     const t = bootGithub();
     await t.connect();
     const ghId = t.githubRow()?.id ?? '';
@@ -1468,11 +1396,6 @@ describe('connector tool cache hydration and null-column invariants', () => {
       .set({ toolCount: 49, toolsJson: null, checkedAt: 1_700_000_000_000 })
       .where(eq(mcpConnector.id, ghId))
       .run();
-    await req(t.s.app, 'POST', t.base, {
-      kind: 'catalog',
-      catalogId: 'browsermcp',
-      slug: 'browsermcp',
-    });
     t.s.db
       .insert(mcpConnector)
       .values({
@@ -1505,7 +1428,6 @@ describe('connector tool cache hydration and null-column invariants', () => {
       t.s.db.select().from(mcpConnector).where(eq(mcpConnector.id, 'conn-needs-auth')).get()
         ?.status,
     ).toBe('needs_auth');
-    expect(localBrowserConnector(t.s.db, t.s.team.id)).toBe('browsermcp');
   });
 
   test('dedupes concurrent hydrations and returns on boundMs while background check finishes caching', async () => {

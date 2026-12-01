@@ -4,7 +4,6 @@ import type { Db } from '../db/client.js';
 import { computerCall, machine, step } from '../db/schema.js';
 import { browserScopeFor, type ComputerThread, computerThreadOf } from './computer-thread.js';
 import { isOwner } from './instance-owner.js';
-import { localBrowserConnector } from './mcp-servers.js';
 
 type MachineRow = typeof machine.$inferSelect;
 
@@ -107,7 +106,6 @@ export function ownerChromeCandidates(
   audience: BrowserAudience,
   thread?: ComputerThread,
 ): MachineRow[] {
-  if (localBrowserConnector(db, audience.teamId) === null) return [];
   const ownerThread = isOwner(db, audience.userId);
   const able = teamMachines(db, audience.teamId).filter((row) => {
     const drives = row.capabilities?.ownerChrome === true;

@@ -13,7 +13,6 @@ import {
   computerCall as computerCallTable,
   computer as computerTable,
   machine as machineTable,
-  mcpConnector as mcpConnectorTable,
   step as stepTable,
   user as userTable,
 } from '../src/db/schema.js';
@@ -1218,36 +1217,13 @@ describe('the owner’s own Chrome behind browser tools', () => {
       .run();
   }
 
-  function enableBrowserMcp(s: TestServer) {
-    s.db
-      .insert(mcpConnectorTable)
-      .values({
-        id: 'conn-browsermcp',
-        teamId: s.team.id,
-        slug: 'browsermcp',
-        label: 'Browser MCP',
-        catalogId: 'browsermcp',
-        transport: 'stdio',
-        url: null,
-        headerNames: [],
-        valuesCipher: null,
-        authKind: 'none',
-        status: 'local',
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
-  }
-
   async function stampFor(
-    setup: (s: TestServer) => void,
     params: Record<string, unknown> = { url: 'https://mail.example.com' },
     kind: 'local' | 'remote' = 'local',
     capabilities: Record<string, unknown> = { computerKind: 'host', ownerChrome: true },
   ): Promise<ComputerCall> {
     const { s, deps } = boot();
     ownerMachine(s, capabilities, kind);
-    setup(s);
     const calls = connect(s, 'owner-mac');
     const pending = forwardComputerCall(deps, 'sidecar', 'step-a', {
       computer: true,
@@ -1261,37 +1237,34 @@ describe('the owner’s own Chrome behind browser tools', () => {
     return calls[0]!;
   }
 
-  test('a browser call opens the owner’s Chrome when the connector is on', async () => {
-    const call = await stampFor(enableBrowserMcp);
+  test('a browser call opens the owner’s Chrome', async () => {
+    const call = await stampFor();
     expect(call.ownerChrome).toBe('browsermcp');
   });
 
-  test('the stealth browser and a remote machine never take the owner’s Chrome', async () => {
+  test('the stealth browser never takes the owner’s Chrome, and a remote machine does', async () => {
     expect(
       (
-        await stampFor(enableBrowserMcp, { url: 'https://a.test', stealth: true }, 'local', {
+        await stampFor({ url: 'https://a.test', stealth: true }, 'local', {
           computerKind: 'host',
         })
       ).ownerChrome,
     ).toBeUndefined();
     expect(
       (
-        await stampFor(enableBrowserMcp, { url: 'https://a.test' }, 'remote', {
+        await stampFor({ url: 'https://a.test' }, 'remote', {
           computerKind: 'host',
+          ownerChrome: true,
         })
       ).ownerChrome,
-    ).toBeUndefined();
+    ).toBe('browsermcp');
   });
 
   test('a browser-only machine without the owner-Chrome capability cannot be misreported as owner Chrome', async () => {
-    const call = await stampFor(enableBrowserMcp, undefined, 'local', {
+    const call = await stampFor(undefined, 'local', {
       computerKind: 'host',
     });
     expect(call.ownerChrome).toBeUndefined();
-  });
-
-  test('turning the connector off returns browser calls to Cairn’s own browser', async () => {
-    expect((await stampFor(() => {})).ownerChrome).toBeUndefined();
   });
 });
 
@@ -1312,27 +1285,6 @@ describe('browser calls on Macs', () => {
         lastSeenAt,
         kind,
         capabilities: { mcpServers: [], skills: [], ...capabilities },
-      })
-      .run();
-  }
-
-  function browserMcp(s: TestServer) {
-    s.db
-      .insert(mcpConnectorTable)
-      .values({
-        id: 'conn-browsermcp',
-        teamId: s.team.id,
-        slug: 'browsermcp',
-        label: 'Browser MCP',
-        catalogId: 'browsermcp',
-        transport: 'stdio',
-        url: null,
-        headerNames: [],
-        valuesCipher: null,
-        authKind: 'none',
-        status: 'local',
-        createdAt: 1,
-        updatedAt: 1,
       })
       .run();
   }
@@ -1439,7 +1391,6 @@ describe('browser calls on Macs', () => {
   test('with Browser MCP on, a local Mac with no Cairn browser drives the owner’s Chrome', async () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
-    browserMcp(s);
     const calls = connect(s, 'mini');
     const pending = navigate(deps, 'mcp-local');
     pending.catch(() => {});
@@ -1454,7 +1405,6 @@ describe('browser calls on Macs', () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
     addMac(s, 'air', { ownerChrome: true });
-    browserMcp(s);
     const mini = connect(s, 'mini');
     const air = connect(s, 'air');
     const first = navigate(deps, 'failover');
@@ -1478,7 +1428,6 @@ describe('browser calls on Macs', () => {
     const { s, deps, chiefId } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
     addMac(s, 'air', { ownerChrome: true });
-    browserMcp(s);
     addSecondThread(s, chiefId);
     const mini = connect(s, 'mini');
     const air = connect(s, 'air');
@@ -1505,7 +1454,6 @@ describe('browser calls on Macs', () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
     addMac(s, 'air', { ownerChrome: true });
-    browserMcp(s);
     const mini = connect(s, 'mini');
     const air = connect(s, 'air');
     const pending = navigate(deps, 'pairing');
@@ -1519,7 +1467,6 @@ describe('browser calls on Macs', () => {
   test('with no extension anywhere the page comes from Cairn’s browser and says why', async () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    browserMcp(s);
     const calls = connect(s, 'mini');
     const pending = navigate(deps, 'fallback');
     pending.catch(() => {});
@@ -1536,7 +1483,6 @@ describe('browser calls on Macs', () => {
   test('a replayed fallback navigation keeps the owner-Chrome reason byte-identically', async () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    browserMcp(s);
     const calls = connect(s, 'mini');
     const body = {
       computer: true as const,
@@ -1585,7 +1531,6 @@ describe('browser calls on Macs', () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
     addMac(s, 'air', { ownerChrome: true });
-    browserMcp(s);
     const mini = connect(s, 'mini');
     const air = connect(s, 'air');
     const opened = navigate(deps, 'uncertain-owner-navigation');
@@ -1670,7 +1615,6 @@ describe('browser calls on Macs', () => {
   test('a cancelled Cairn-browser navigation still keeps follow-ups out of the owner’s Chrome', async () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    browserMcp(s);
     const mini = connect(s, 'mini');
     const opened = forwardComputerCall(deps, 'sidecar', 'step-a', {
       computer: true,
@@ -1700,7 +1644,6 @@ describe('browser calls on Macs', () => {
   test('after a navigate fell back to Cairn’s browser, browser_act stays in that browser', async () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    browserMcp(s);
     const calls = connect(s, 'mini');
     const opened = navigate(deps, 'fallback-then-act');
     opened.catch(() => {});
@@ -1724,7 +1667,6 @@ describe('browser calls on Macs', () => {
   test('after a stealth navigate, a plain browser_act stays in Cairn’s browser', async () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    browserMcp(s);
     const calls = connect(s, 'mini');
     const opened = forwardComputerCall(deps, 'sidecar', 'step-a', {
       computer: true,
@@ -1752,7 +1694,6 @@ describe('browser calls on Macs', () => {
   test('a finished fill_secret action keeps later clicks in Cairn’s browser', async () => {
     const { s, deps, chiefId } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    browserMcp(s);
     s.db
       .insert(computerTable)
       .values({
@@ -1805,7 +1746,6 @@ describe('browser calls on Macs', () => {
   test('with no extension and no Cairn browser the answer says why and what to turn on', async () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
-    browserMcp(s);
     const calls = connect(s, 'mini');
     const pending = navigate(deps, 'nothing');
     const outcome = pending.then(
@@ -1829,7 +1769,6 @@ describe('browser calls on Macs', () => {
     async (_label, ownerChrome) => {
       const { s, deps } = boot();
       addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-      if (ownerChrome) browserMcp(s);
       const calls = connect(s, 'mini');
       const pending = navigate(deps, `invalid-${ownerChrome}`);
       pending.catch(() => {});
@@ -1866,7 +1805,6 @@ describe('browser calls on Macs', () => {
   test('a failed fallback that never delivered does not claim Cairn’s browser ran', async () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    browserMcp(s);
     const calls = connect(s, 'mini');
     const pending = navigate(deps, 'failed-fallback');
     pending.catch(() => {});
@@ -1913,7 +1851,6 @@ describe('browser calls on Macs', () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     addMac(s, 'air', { browser: true });
-    browserMcp(s);
     const mini = connect(s, 'mini');
     s.machineHub.subscribeMachine(s.team.id, 'air', () => {
       throw new Error('dropped');
@@ -1939,7 +1876,6 @@ describe('browser calls on Macs', () => {
       const { s, deps } = boot();
       addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
       addMac(s, 'air', { browser: true });
-      browserMcp(s);
       const mini = connect(s, 'mini');
       s.machineHub.subscribeMachine(s.team.id, 'air', () => {
         throw new Error('dropped');
@@ -1967,7 +1903,6 @@ describe('browser calls on Macs', () => {
   test('a fallback refused while the owner holds the computer keeps the no-browser line exactly once', async () => {
     const { s, deps, chiefId } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    browserMcp(s);
     pin(s, chiefId, 'mini');
     const mini = connect(s, 'mini');
     const pending = navigate(deps, 'fallback-owner-control');
@@ -2148,7 +2083,6 @@ describe('browser calls on Macs', () => {
   test('a follow-up action after a legacy unknown-browser row refuses before any browser runs', async () => {
     const { s, deps, chiefId } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    browserMcp(s);
     pin(s, chiefId, 'mini');
     s.db
       .insert(computerCallTable)
@@ -2213,7 +2147,6 @@ describe('browser calls on Macs', () => {
       { browser: true, ownerChrome: true, browserSecretFill: true },
       { kind: 'local' },
     );
-    browserMcp(s);
     const calls = connect(s, 'mini');
     const outcome = forwardComputerCall(deps, 'sidecar', 'step-a', {
       computer: true,
@@ -2239,7 +2172,6 @@ describe('browser calls on Macs', () => {
       { browser: true, ownerChrome: true, browserSecretFill: true },
       { kind: 'local' },
     );
-    browserMcp(s);
     const calls = connect(s, 'mini');
     const opened = navigate(deps, 'owner-page-for-secret');
     opened.catch(() => {});
@@ -2268,7 +2200,6 @@ describe('browser calls on Macs', () => {
   test('stealth on an owner-Chrome page refuses before any browser runs', async () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    browserMcp(s);
     const calls = connect(s, 'mini');
     const opened = navigate(deps, 'owner-page-for-stealth');
     opened.catch(() => {});
@@ -2293,7 +2224,6 @@ describe('browser calls on Macs', () => {
   test('reusing an in-flight owner-Chrome toolCallId with a different tool is refused', async () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    browserMcp(s);
     const calls = connect(s, 'mini');
     const first = navigate(deps, 'shared-call-id');
     first.catch(() => {});
@@ -2317,7 +2247,6 @@ describe('browser calls on Macs', () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
     addMac(s, 'air', { ownerChrome: true });
-    browserMcp(s);
     const mini = connect(s, 'mini');
     const air = connect(s, 'air');
     const opened = navigate(deps, 'open');
@@ -2343,7 +2272,6 @@ describe('browser calls on Macs', () => {
   ])('another person’s thread never reaches a %s Mac’s Chrome', async (_label, options) => {
     const { s, deps } = boot();
     addMac(s, 'air', { ownerChrome: true }, options);
-    browserMcp(s);
     s.db.insert(userTable).values({ id: 'guest', displayName: 'Guest' }).run();
     s.db
       .update(chiefThreadTable)
@@ -2365,10 +2293,9 @@ describe('browser calls on Macs', () => {
       addMac(
         s,
         'mini',
-        { browser: true, ownerChrome: true, computerName: 'Ian’s Mac mini' },
+        { browser: true, ownerChrome: connector, computerName: 'Ian’s Mac mini' },
         { kind: 'local' },
       );
-      if (connector) browserMcp(s);
       const calls = connect(s, 'mini');
       const pending = navigate(deps, 'where');
       pending.catch(() => {});
@@ -2423,7 +2350,6 @@ describe('browser calls on Macs', () => {
       { browser: true, ownerChrome: true, computerName: 'Ian’s Mac mini' },
       { kind: 'local' },
     );
-    browserMcp(s);
     const calls = connect(s, 'mini');
     const pending = navigate(deps, 'owner-visible-browser');
     pending.catch(() => {});
@@ -2443,10 +2369,9 @@ describe('browser calls on Macs', () => {
       addMac(
         s,
         'mini',
-        { browser: true, ownerChrome: true, computerName: 'Ian’s Mac mini' },
+        { browser: true, ownerChrome: connector, computerName: 'Ian’s Mac mini' },
         { kind: 'local' },
       );
-      if (connector) browserMcp(s);
       const calls = connect(s, 'mini');
       const body = {
         computer: true as const,

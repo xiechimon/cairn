@@ -8,7 +8,6 @@ import {
   CLAUDE_CONFIG_FILE_NAME,
   type CreateMcpConnectorBody,
   cachedConnectorToolsSchema,
-  isLocalCatalogEntry,
   type MachineTokenResponse,
   type McpCatalogEntry,
   type McpConnectorAuthKind,
@@ -284,8 +283,6 @@ function catalogTarget(
   options: Record<string, string>,
   oauth = false,
 ): ConnectorTarget {
-  if (isLocalCatalogEntry(entry))
-    throw new HttpError(400, `${entry.name} runs on the machine; enable it instead`);
   if (oauth && !entry.auth.includes('oauth'))
     throw new HttpError(400, `${entry.name} does not offer browser sign-in`);
   if (token !== undefined && !entry.auth.includes('token'))
@@ -379,17 +376,11 @@ export function createMcpConnector(
 ): McpConnectorRecord {
   let label: string;
   let target: ConnectorTarget;
-  let local = false;
   if (body.kind === 'catalog') {
     const entry = mcpCatalogEntry(body.catalogId);
     if (!entry) throw notFound(`catalog entry ${body.catalogId}`);
     label = entry.name;
-    if (isLocalCatalogEntry(entry)) {
-      if (body.token !== undefined || Object.keys(body.options ?? {}).length > 0)
-        throw new HttpError(400, `${entry.name} runs on the machine and takes no token or options`);
-      local = true;
-      target = { url: '', headers: {} };
-    } else target = catalogTarget(entry, body.token, body.options ?? {});
+    target = catalogTarget(entry, body.token, body.options ?? {});
   } else {
     label = body.label;
     target = { url: body.url, headers: body.headers ?? {} };
@@ -405,11 +396,11 @@ export function createMcpConnector(
       slug: body.slug,
       label,
       catalogId: body.kind === 'catalog' ? body.catalogId : null,
-      transport: local ? 'stdio' : 'http',
-      url: local ? null : target.url,
+      transport: 'http',
+      url: target.url,
       ...sealHeaders(deps, target.headers),
       authKind: staticAuthKind(target.headers),
-      status: local ? 'local' : UNCHECKED.status,
+      status: UNCHECKED.status,
       statusReason: null,
       toolCount: null,
       checkedAt: null,
@@ -428,17 +419,6 @@ export function updateMcpConnector(
 ): { record: McpConnectorRecord; targetChanged: boolean } {
   const row = connectorRow(deps, teamId, id);
   const oauth = row.authKind === 'oauth';
-  if (
-    row.transport === 'stdio' &&
-    (patch.token !== undefined ||
-      patch.headers !== undefined ||
-      patch.options !== undefined ||
-      patch.url !== undefined)
-  )
-    throw new HttpError(
-      400,
-      'this connector runs on the machine; it takes no token, url or headers',
-    );
   if (
     row.authKind === 'github-app' &&
     (patch.token !== undefined ||
@@ -668,8 +648,7 @@ export async function checkMcpConnector(
   id: string,
 ): Promise<McpConnectorRecord> {
   let row = connectorRow(deps, teamId, id);
-  if (row.status === 'revoked' || row.transport === 'stdio' || row.url === null)
-    return toConnectorRecord(deps, row);
+  if (row.status === 'revoked' || row.url === null) return toConnectorRecord(deps, row);
   let result: ProbeResult;
   if (signsIn(row)) {
     if (row.authKind !== 'github-app') {
@@ -1140,22 +1119,6 @@ export function connectorSlugs(db: Db, teamId: string): string[] {
     .map((row) => row.slug);
 }
 
-export function localBrowserConnector(db: Db, teamId: string): 'browsermcp' | null {
-  const row = db
-    .select({ catalogId: mcpConnector.catalogId })
-    .from(mcpConnector)
-    .where(
-      and(
-        eq(mcpConnector.teamId, teamId),
-        eq(mcpConnector.transport, 'stdio'),
-        eq(mcpConnector.status, 'local'),
-        eq(mcpConnector.catalogId, 'browsermcp'),
-      ),
-    )
-    .get();
-  return row === undefined ? null : 'browsermcp';
-}
-
 const TOKEN_PATH_REFRESH_LEAD_MS = 10 * 60_000;
 const TOKEN_PATH_REFRESH_BOUND_MS = 5_000;
 
@@ -1176,8 +1139,7 @@ async function deliverableConnector(
   teamId: string,
   row: ConnectorRow,
 ): Promise<McpConnectorEndpoint | null> {
-  if (row.status === 'needs_auth' || row.status === 'revoked' || row.transport === 'stdio')
-    return null;
+  if (row.status === 'needs_auth' || row.status === 'revoked') return null;
   if (row.url === null) return null;
   const headers = openHeaders(deps, row);
   if (!signsIn(row)) return { slug: row.slug, transport: 'http', url: row.url, headers };

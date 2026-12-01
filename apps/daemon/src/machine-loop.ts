@@ -85,7 +85,7 @@ import {
   createMacBrowser,
   HEADLESS_SHELL_RELEASES,
 } from './computer/mac-browser.js';
-import { closeOwnerChrome } from './computer/owner-chrome.js';
+import { closeOwnerChrome, ownerChromeAvailable } from './computer/owner-chrome.js';
 import { createPhoneAdbBootstrap } from './computer/phone-bootstrap.js';
 import { createPhones } from './computer/phones.js';
 import { ComputerPresenceReporter, type ComputerPresenceSource } from './computer/presence.js';
@@ -841,7 +841,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       ...(hostDesktops?.offersBrowser() || macBrowser
         ? { browser: true as const, browserSecretFill: true as const }
         : {}),
-      ...(platform === 'darwin' ? { ownerChrome: true as const } : {}),
+      ...(ownerChromeAvailable(platform, capEnv) ? { ownerChrome: true as const } : {}),
       ...(hostDesktops?.offersStealthBrowser() ? { stealthBrowser: true as const } : {}),
       ...(hostDesktops ? { computerKind: hostDesktops.kind, screenHandoff: true as const } : {}),
       ...(hostComputer ? { ownComputerShell: true as const } : {}),

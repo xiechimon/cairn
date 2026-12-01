@@ -147,7 +147,7 @@ All proving tests are named now and written red-first in their rows; none exists
 
 | Edge case | What the user sees | Proving test | Slice/Status |
 |---|---|---|---|
-| Browser call on an enrolled computer that is not the server's host | Runs in that computer's own Chrome | `apps/server/test/machine-computer-owner-chrome-routing.test.ts` | later: row 1 |
+| Browser call on an enrolled computer that is not the server's host | Runs in that computer's own Chrome | `apps/server/test/machine-computer-owner-chrome-routing.test.ts` | this change |
 | Browser call, extension missing | The setup steps; no other browser starts | `apps/daemon/test/computer-no-second-browser.test.ts` | later: row 2 |
 | Viewer connects with the view kind | Pointer and key bytes dropped by the gate | `apps/daemon/test/computer-view-input.test.ts` | later: row 3 |
 | RFB client sends an oversized or malformed message | Connection closed, helper untouched | `apps/daemon/test/computer-rfb-server.test.ts` | later: row 3 |
@@ -160,7 +160,7 @@ All proving tests are named now and written red-first in their rows; none exists
 | Windows in session 0, UAC desktop or lock screen | Named state, no blind clicks | `apps/daemon/test/computer-capture-windows.test.ts` | later: row 5 |
 | Pixel step while the user typed 2 s ago | Waits; runs after 5 s idle; ends "not run" at the deadline | `apps/daemon/test/computer-user-idle-gate.test.ts` | later: row 6 |
 | Hover over the screen view | No control lease; only an explicit Take over press takes it | `apps/web/e2e/computer-screen-no-display.spec.ts` | later: row 6 |
-| Old daemon against new server | No `computer` capability; card says "update this computer" | `apps/server/test/machine-computer-owner-chrome-routing.test.ts` | later: row 1 |
+| Old runner against new server | Reports no `ownerChrome`; the server never sends it an owner-Chrome call | `apps/server/test/machine-computer-owner-chrome-routing.test.ts` | this change |
 | Retired term reappears in a doc or the registry | Gate red | `scripts/doc-retired-terms-gate.test.mjs` | later: row 8 |
 
 ## Retirement list
@@ -192,8 +192,15 @@ What stays: noVNC, `screen-channel.ts`, `screen-provider.ts`, `view-input.ts`, `
 - Windows is in scope, interactive console session only; Windows Server and session-0 headless are out.
 - The main display only until open question 3 is answered; idle threshold 5 seconds, not configurable (one constant).
 
-## Open questions (owner level)
+## Owner decisions (ian, 2026-12-01)
 
-1. A newcomer's first interactive browser step now needs the Chrome extension; today it works with no setup on a Mac. Page reading without a browser stays zero-setup. Recommended: yes, accept it, as the direct reading of "use your own browser". Consequence: BOSS Zhipin and similar flows lose the stealth engine and run in his real Chrome or are handed back.
-2. The extension is third-party (`@browsermcp/mcp` 2.5.0 through `npx`, already the accepted residual risk). Ship Cairn's own extension later (the 2026-11-20 research design)? Recommended: not in this plan; reopen after row 9 if Browser MCP proves flaky.
-3. Several displays on one machine: main display only, or a display switcher? Recommended: main only until someone asks.
+1. Accepted: a newcomer's first interactive browser step needs the Browser MCP Chrome extension. Anti-bot sites (BOSS Zhipin and similar) are the user's own business: the product ships no CloakBrowser or stealth path, and a user who wants one sets it up themselves. Cloak is retired fully (code, license key handling, settings, docs).
+2. Use the off-the-shelf Browser MCP extension for now.
+3. Main display only.
+4. Go: build all nine rows to the end state.
+
+## Row state
+
+| Row | State | Landed SHA |
+|---|---|---|
+| 1 | landing | |

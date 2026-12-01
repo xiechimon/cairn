@@ -1842,9 +1842,9 @@ export const mcpConnector = sqliteTable(
     uniqueIndex('mcp_connector_team_slug_idx').on(t.teamId, t.slug),
     check(
       'mcp_connector_status',
-      sql`${t.status} in ('unchecked', 'connected', 'needs_auth', 'error', 'revoked', 'local')`,
+      sql`${t.status} in ('unchecked', 'connected', 'needs_auth', 'error', 'revoked')`,
     ),
-    check('mcp_connector_transport', sql`${t.transport} in ('http', 'stdio')`),
+    check('mcp_connector_transport', sql`${t.transport} in ('http')`),
     check(
       'mcp_connector_auth_kind',
       sql`${t.authKind} in ('none', 'static', 'oauth', 'github-app', 'composio')`,

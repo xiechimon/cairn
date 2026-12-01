@@ -13,12 +13,6 @@ export interface McpCatalogOption {
   input: 'flag' | 'text';
 }
 
-export interface McpCatalogSetup {
-  installUrl: string;
-  installLabel: string;
-  steps: readonly string[];
-}
-
 interface McpCatalogEntryBase {
   id: string;
   name: string;
@@ -30,21 +24,10 @@ interface McpCatalogEntryBase {
   tokenHelp?: string;
   oauthScope?: string;
   oauthOptions?: Readonly<Record<string, string>>;
-  setup?: McpCatalogSetup;
   options: readonly McpCatalogOption[];
 }
 
-export type McpCatalogEntry = McpCatalogEntryBase &
-  (
-    | { transport?: 'http'; url: string }
-    | { transport: 'stdio'; command: string; args: readonly string[] }
-  );
-
-export type McpCatalogLocalEntry = Extract<McpCatalogEntry, { transport: 'stdio' }>;
-
-export function isLocalCatalogEntry(entry: McpCatalogEntry): entry is McpCatalogLocalEntry {
-  return entry.transport === 'stdio';
-}
+export type McpCatalogEntry = McpCatalogEntryBase & { url: string };
 
 export const MCP_CATALOG: readonly McpCatalogEntry[] = [
   {
@@ -165,25 +148,6 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
     oauthScope: 'openid profile read-mcp',
     options: [],
   },
-  {
-    id: 'browsermcp',
-    name: 'Browser MCP',
-    description: UI_SHARED['mcp.browsermcp.description'].zh,
-    docsUrl: 'https://browsermcp.io/docs',
-    auth: ['none'],
-    transport: 'stdio',
-    command: 'npx',
-    args: ['-y', '@browsermcp/mcp@2.5.0'],
-    setup: {
-      installUrl: 'https://chromewebstore.google.com/detail/bjfgambnhccakkhmkepdoekmckoijdlc',
-      installLabel: UI_SHARED['mcp.browsermcp.install_label'].zh,
-      steps: [
-        UI_SHARED['mcp.browsermcp.step_install'].zh,
-        UI_SHARED['mcp.browsermcp.step_allow'].zh,
-      ],
-    },
-    options: [],
-  },
 ];
 
 export function mcpCatalogEntry(id: string): McpCatalogEntry | undefined {
@@ -241,7 +205,6 @@ export const MCP_CONNECTOR_STATUSES = [
   'needs_auth',
   'error',
   'revoked',
-  'local',
 ] as const;
 export const mcpConnectorStatusSchema = z.enum(MCP_CONNECTOR_STATUSES);
 export type McpConnectorStatus = z.infer<typeof mcpConnectorStatusSchema>;
@@ -304,7 +267,7 @@ export interface McpConnectorOAuthMeta {
   scope: string | null;
 }
 
-export const MCP_CONNECTOR_TRANSPORTS = ['http', 'stdio'] as const;
+export const MCP_CONNECTOR_TRANSPORTS = ['http'] as const;
 export type McpConnectorTransport = (typeof MCP_CONNECTOR_TRANSPORTS)[number];
 
 export const mcpConnectorRecordSchema = z.object({

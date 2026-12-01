@@ -182,22 +182,6 @@ export const UI_SHARED = {
     en: 'Models, datasets and demo apps',
   },
   'mcp.huggingface.token_label': { zh: '访问令牌', en: 'Access token' },
-  'mcp.browsermcp.description': {
-    zh: '让 Agent 在你自己的 Chrome 里执行任务：已登录的站点可直接使用，标签页在后台打开，窗口不会切到前台',
-    en: 'Let the Agent work in your own Chrome: signed-in sites work as-is, tabs open in the background, and the window never comes to the front',
-  },
-  'mcp.browsermcp.install_label': {
-    zh: '在 Chrome 应用商店安装扩展',
-    en: 'Install the extension from the Chrome Web Store',
-  },
-  'mcp.browsermcp.step_install': {
-    zh: '把 Browser MCP 扩展装进你要用的那个 Chrome，并固定到工具栏。',
-    en: 'Install the Browser MCP extension in the Chrome you want to use and pin it to the toolbar.',
-  },
-  'mcp.browsermcp.step_allow': {
-    zh: '回到对话里让 Agent 打开一个网页。第一次它会告诉你扩展弹窗里那行六位数字，你在扩展里核对同一个数字，再点 Allow。',
-    en: 'Go back to the conversation and ask the Agent to open a page. The first time, it tells you the six-digit code in the extension popup; check the same code in the extension and click Allow.',
-  },
 
   'design.element.page_annotation': {
     zh: '页面标注（画在下面的标注图上）',
