@@ -5,6 +5,7 @@ import {
   coordinatorToolSourceId,
   type MachineAskBody,
   OWN_COMPUTER_TOOLS,
+  parseConnectorToolName,
   type RemoteToolDef,
   SUBAGENT_TOOL_NAME,
 } from '@cairn/shared';
@@ -386,19 +387,141 @@ function firstSentence(text: string): string {
   return end < 0 ? line : line.slice(0, end + 1);
 }
 
-export function toolSearchDescription(deferred: readonly RemoteToolDef[]): string {
+const COMPACT_CONNECTOR_NAME_LIMIT = 8;
+
+function builtinCategory(name: string): string {
+  if (/project|build|gate|merge_builds/.test(name)) return 'Projects & Builds';
+  if (/todo|task|step|schedule/.test(name)) return 'Todos & Tasks';
+  if (/doc|memory|history|result|secret/.test(name)) return 'Docs & Memory';
+  if (/thread|message|ask|answer|mail|reply/.test(name)) return 'Threads & Comms';
+  if (/browser|computer|desktop|phone|bash|read|edit|write|attach/.test(name))
+    return 'Workspace & Computer';
+  return 'Other';
+}
+
+function summarizeConnectors(tools: readonly RemoteToolDef[], onDemand: boolean): string[] {
+  const bySlug = new Map<string, RemoteToolDef[]>();
+  for (const def of tools) {
+    const parsed = parseConnectorToolName(def.name);
+    if (parsed === null) continue;
+    const list = bySlug.get(parsed.slug) ?? [];
+    list.push(def);
+    bySlug.set(parsed.slug, list);
+  }
+  const lines: string[] = [];
+  for (const [slug, group] of bySlug) {
+    const tag = onDemand ? ', on-demand' : '';
+    if (!onDemand && group.length <= COMPACT_CONNECTOR_NAME_LIMIT) {
+      lines.push(
+        `- connector_${slug} (${group.length} tools): ${group.map((d) => d.name).join(', ')}`,
+      );
+    } else {
+      const sample = group
+        .slice(0, 4)
+        .map((d) => d.name)
+        .join(', ');
+      const action = onDemand ? ' to mount and load' : '';
+      lines.push(
+        `- connector_${slug} (${group.length} tools${tag}): search "${slug}" or keywords (e.g. ${sample})${action}`,
+      );
+    }
+  }
+  return lines;
+}
+
+export function toolSearchDescription(
+  deferred: readonly RemoteToolDef[],
+  onDemand: readonly RemoteToolDef[] = [],
+): string {
+  const builtins = deferred.filter((def) => parseConnectorToolName(def.name) === null);
+  const connectors = deferred.filter((def) => parseConnectorToolName(def.name) !== null);
+  const byCategory = new Map<string, string[]>();
+  for (const def of builtins) {
+    const category = builtinCategory(def.name);
+    const list = byCategory.get(category) ?? [];
+    list.push(def.name);
+    byCategory.set(category, list);
+  }
+  const categoryLines = [...byCategory.entries()].map(
+    ([category, names]) => `- ${category}: ${names.join(', ')}`,
+  );
+  const connectorLines = [
+    ...summarizeConnectors(connectors, false),
+    ...summarizeConnectors(onDemand, true),
+  ];
   return [
-    'Load tools that are not in your tool list yet. Search by what you want to do or by tool names; pass several names at once to load them together. The tools you can load:',
-    ...deferred.map((def) => `- ${def.name}: ${firstSentence(def.description)}`),
+    'Load tools that are not in your tool list yet. Search by what you want to do or by tool names; pass several names at once to load them together. Available domains:',
+    ...categoryLines,
+    ...connectorLines,
     `A loaded tool is either added to your tool list from your next call, or, when the result says so, called through ${CALL_TOOL_TOOL}.`,
   ].join('\n');
 }
 
-function toolSearchTool(deferred: readonly RemoteToolDef[]): ToolRegistration {
+function matchingOnDemandSlugs(query: string, onDemand: readonly RemoteToolDef[]): string[] {
+  if (onDemand.length === 0) return [];
+  const lowerQuery = query.toLowerCase();
+  const terms = lowerQuery.split(/[^a-z0-9_]+/).filter((term) => term.length >= 2);
+  if (terms.length === 0) return [];
+  const matched = new Set<string>();
+  for (const def of onDemand) {
+    const parsed = parseConnectorToolName(def.name);
+    if (parsed === null || matched.has(parsed.slug)) continue;
+    const slugLower = parsed.slug.toLowerCase();
+    if (lowerQuery.includes(slugLower)) {
+      matched.add(parsed.slug);
+      continue;
+    }
+    const haystack = `${def.name} ${def.description}`.toLowerCase();
+    if (terms.some((term) => haystack.includes(term))) {
+      matched.add(parsed.slug);
+    }
+  }
+  return [...matched];
+}
+
+function scoreOnDemandTool(
+  def: RemoteToolDef,
+  lowerQuery: string,
+  terms: readonly string[],
+): number {
+  const nameLower = def.name.toLowerCase();
+  const parsed = parseConnectorToolName(def.name);
+  const actionLower = parsed?.tool.toLowerCase() ?? nameLower;
+  const descLower = def.description.toLowerCase();
+  let score = 0;
+  if (lowerQuery.includes(actionLower)) score += 10;
+  for (const term of terms) {
+    if (actionLower.includes(term)) score += 4;
+    else if (nameLower.includes(term)) score += 2;
+    if (descLower.includes(term)) score += 1;
+  }
+  return score;
+}
+
+function rankMountedDefs(
+  query: string,
+  mountedDefs: readonly RemoteToolDef[],
+  max: number,
+): string[] {
+  const lowerQuery = query.toLowerCase();
+  const terms = lowerQuery.split(/[^a-z0-9_]+/).filter((term) => term.length >= 2);
+  return mountedDefs
+    .map((def) => ({ name: def.name, score: scoreOnDemandTool(def, lowerQuery, terms) }))
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, max)
+    .map((entry) => entry.name);
+}
+
+function toolSearchTool(
+  deferred: readonly RemoteToolDef[],
+  onDemand: readonly RemoteToolDef[] = [],
+  onMountOnDemand?: (slugs: readonly string[]) => void,
+): ToolRegistration {
   const native = createToolSearchTool();
   return defineTool({
     name: TOOL_SEARCH_TOOL,
-    description: toolSearchDescription(deferred),
+    description: toolSearchDescription(deferred, onDemand),
     parameters: {
       type: 'object',
       properties: {
@@ -410,28 +533,44 @@ function toolSearchTool(deferred: readonly RemoteToolDef[]): ToolRegistration {
     replay: 'safe',
     execute: async (args, api, context) => {
       const { query, limit } = args as { query: string; limit?: number };
+      const matchedSlugs = matchingOnDemandSlugs(query, onDemand);
+      let mountedDefs: RemoteToolDef[] = [];
+      if (matchedSlugs.length > 0 && onMountOnDemand !== undefined) {
+        onMountOnDemand(matchedSlugs);
+        const slugSet = new Set(matchedSlugs);
+        mountedDefs = onDemand.filter((def) => {
+          const parsed = parseConnectorToolName(def.name);
+          return parsed !== null && slugSet.has(parsed.slug);
+        });
+      }
+      const catalog = mountedDefs.length > 0 ? [...deferred, ...mountedDefs] : deferred;
       const agent = await api.agent(context);
       const model =
         agent.model === undefined
           ? undefined
           : api.models.getModel(agent.model.provider, agent.model.modelId);
-      const named = deferred
+      const max = limit ?? 8;
+      const named = catalog
         .filter((def) => new RegExp(`\\b${def.name}\\b`).test(query))
         .map((def) => def.name);
-      const names =
-        named.length > 0
-          ? named
-          : (
-              (
-                (
-                  await native.execute(
-                    { query, ...(limit === undefined ? {} : { limit }) },
-                    api,
-                    context,
-                  )
-                ).details as { loaded?: string[] } | undefined
-              )?.loaded ?? []
-            ).slice(0, limit ?? 8);
+      let names: string[];
+      if (named.length > 0) {
+        names = named;
+      } else {
+        const nativeLoaded =
+          (
+            (
+              await native.execute(
+                { query, ...(limit === undefined ? {} : { limit }) },
+                api,
+                context,
+              )
+            ).details as { loaded?: string[] } | undefined
+          )?.loaded ?? [];
+        const onDemandHits = mountedDefs.length > 0 ? rankMountedDefs(query, mountedDefs, max) : [];
+        const combined = [...new Set([...onDemandHits, ...nativeLoaded])];
+        names = combined.slice(0, max);
+      }
       if (model !== undefined && deferToolsOf(model) === 'native') {
         const offered = new Set(agent.tools.map((tool) => tool.name));
         const load = names.filter((name) => !offered.has(name));
@@ -441,7 +580,7 @@ function toolSearchTool(deferred: readonly RemoteToolDef[]): ToolRegistration {
             : `Available from your next call:\n${names
                 .map(
                   (name) =>
-                    `- ${name}: ${firstSentence(deferred.find((def) => def.name === name)?.description ?? '')}`,
+                    `- ${name}: ${firstSentence(catalog.find((def) => def.name === name)?.description ?? '')}`,
                 )
                 .join('\n')}`;
         return {
@@ -450,7 +589,7 @@ function toolSearchTool(deferred: readonly RemoteToolDef[]): ToolRegistration {
           ...(load.length === 0 ? {} : { control: { addTools: load } }),
         };
       }
-      const defs = names.flatMap((name) => deferred.filter((def) => def.name === name));
+      const defs = names.flatMap((name) => catalog.filter((def) => def.name === name));
       const text =
         defs.length === 0
           ? 'No matching tools found.'
@@ -538,6 +677,8 @@ export function coordinatorToolsExtension(
     phoneComputer?: readonly string[];
     workspaceTools?: boolean;
     connectorTools?: RemoteToolDef[];
+    onDemandTools?: readonly RemoteToolDef[];
+    onMountOnDemand?: (slugs: readonly string[]) => void;
     remoteTools?: readonly RemoteToolDef[];
     loaded?: ReadonlySet<string>;
     shuttingDown?: () => boolean;
@@ -558,6 +699,7 @@ export function coordinatorToolsExtension(
         ];
   const loaded = options.loaded;
   const deferred = loaded === undefined ? [] : defs.filter((def) => !loaded.has(def.name));
+  const onDemand = options.onDemandTools ?? [];
   return defineExtension({
     name: 'cairn-coordinator-tools',
     hooks: [
@@ -603,7 +745,9 @@ export function coordinatorToolsExtension(
         );
         return deferred.includes(def) ? { ...tool, deferred: true } : tool;
       }),
-      ...(deferred.length > 0 ? [toolSearchTool(deferred), callToolTool(deferred)] : []),
+      ...(deferred.length > 0 || onDemand.length > 0
+        ? [toolSearchTool(deferred, onDemand, options.onMountOnDemand), callToolTool(deferred)]
+        : []),
     ],
   });
 }

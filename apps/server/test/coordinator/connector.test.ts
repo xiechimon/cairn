@@ -314,4 +314,88 @@ describe('in-server Coordinator connector path', () => {
     expect(record?.isError ?? false).toBe(false);
     expect(JSON.stringify(record?.result)).toContain('inbox-ok');
   }, 30_000);
+
+  it('defers mounting 50 GitHub tools on unbound-GitHub threads until tool_search asks for them and stays stable across transient errors', async () => {
+    const mcp = fakeMcp();
+    const w = await world('check github issues', KEY, { mcpFetch: mcp.fetch });
+    const githubTools = Array.from({ length: 50 }, (_, i) => ({
+      name: i === 0 ? 'get_issue' : `gh_op_${i}`,
+      description: `GitHub operation ${i} for repository issues and pull requests.`,
+      inputSchema: { type: 'object', properties: { owner: { type: 'string' } } },
+    }));
+    const gmailId = insertConnector(w.s, {
+      slug: 'gmail',
+      status: 'connected',
+    });
+    const connectorId = insertConnector(w.s, {
+      slug: 'github',
+      status: 'connected',
+      toolsJson: githubTools,
+    });
+    const declaredPerCall: string[][] = [];
+    const seenToolSearch: string[] = [];
+    const faux = fauxProvider({
+      provider: 'stub',
+      models: [{ id: 'm', contextWindow: 200_000 }],
+      tokensPerSecond: 1e9,
+    });
+    let generation = 0;
+    faux.setResponses(
+      Array(8).fill(
+        (c: {
+          messages: {
+            role: string;
+            toolsAdded?: { name: string; description?: string }[];
+            toolsRemoved?: { name: string }[];
+          }[];
+        }) => {
+          generation += 1;
+          const declared = new Set<string>();
+          let latestSearch = '';
+          for (const m of c.messages) {
+            if (m.role !== 'system') continue;
+            for (const t of m.toolsAdded ?? []) declared.add(t.name);
+            for (const t of m.toolsRemoved ?? []) declared.delete(t.name);
+            const searchTool = m.toolsAdded?.find((tool) => tool.name === 'tool_search');
+            if (searchTool?.description !== undefined) latestSearch = searchTool.description;
+          }
+          declaredPerCall.push([...declared]);
+          seenToolSearch.push(latestSearch);
+          if (generation === 2) {
+            return fauxAssistantMessage([fauxToolCall('tool_search', { query: 'github issue' })], {
+              stopReason: 'toolUse',
+            });
+          }
+          return sayDone();
+        },
+      ),
+    );
+    const coordinator = boot(w, faux);
+
+    await runTurn(w, coordinator);
+
+    expect(declaredPerCall[0]?.filter((name) => name.startsWith('connector_github__'))).toEqual([]);
+    expect(seenToolSearch[0]).toContain('connector_github');
+    expect(seenToolSearch[0]).toContain('on-demand');
+
+    w.s.db
+      .update(mcpConnector)
+      .set({ status: 'error', statusReason: 'timeout' })
+      .where(eq(mcpConnector.id, gmailId))
+      .run();
+    w.s.db
+      .update(mcpConnector)
+      .set({ status: 'error', statusReason: 'timeout' })
+      .where(eq(mcpConnector.id, connectorId))
+      .run();
+    const msg2 = await req(w.s.app, 'POST', `/api/conversations/${w.threadId}/messages`, {
+      content: 'search github issue now',
+    });
+    expect(msg2.status).toBe(201);
+    await runTurn(w, coordinator);
+
+    expect(seenToolSearch[1]).toBe(seenToolSearch[0]);
+    const searchRecord = toolCallRecords(w.s).find((call) => call.name === 'tool_search');
+    expect(JSON.stringify(searchRecord?.result ?? '')).toContain('connector_github__get_issue');
+  }, 30_000);
 });

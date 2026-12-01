@@ -4,6 +4,7 @@ import {
   isMailWakeText,
   type MachineDoneBody,
   type ProviderConfig,
+  parseConnectorToolName,
   type RemoteToolDef,
   WORKER_MEMORY_REMOTE_TOOLS,
 } from '@cairn/shared';
@@ -71,6 +72,7 @@ export interface ServerRuntimeConfig {
   factsFor(threadId: string): ReconcileFacts;
   desktopTools?(threadId: string): boolean;
   connectorTools?(threadId: string): RemoteToolDef[];
+  onDemandConnectorSlugs?(threadId: string): ReadonlySet<string>;
   ownComputer?(threadId: string): boolean;
   ownComputerWorkspace?(threadId: string): boolean;
   workspaceTools?(threadId: string): boolean;
@@ -118,6 +120,23 @@ interface ThreadState {
   toolSteer: ToolSteerYieldController;
   summary: { ref: ModelRef | null };
   syncConnectorTools: () => void;
+}
+
+function canonicalValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalValue);
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, entry]) => entry !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([k, entry]) => [k, canonicalValue(entry)]),
+    );
+  }
+  return value;
+}
+
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(canonicalValue(value));
 }
 
 export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi) {
@@ -169,11 +188,42 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
     const summary: ThreadState['summary'] = { ref: null };
     const registry = createRegistry();
     const memoryThread = isChiefMemoryThreadId(threadId);
-    const buildToolsExtension = (connectorTools: RemoteToolDef[]) =>
+    const mountedOnDemand = new Set<string>();
+    const partitionConnectors = () => {
+      if (memoryThread) return { mounted: [] as RemoteToolDef[], onDemand: [] as RemoteToolDef[] };
+      const all = config.connectorTools?.(threadId) ?? [];
+      const lazySlugs = config.onDemandConnectorSlugs?.(threadId);
+      if (lazySlugs === undefined || lazySlugs.size === 0) {
+        return { mounted: all, onDemand: [] as RemoteToolDef[] };
+      }
+      const mounted: RemoteToolDef[] = [];
+      const onDemand: RemoteToolDef[] = [];
+      for (const def of all) {
+        const parsed = parseConnectorToolName(def.name);
+        if (parsed !== null && lazySlugs.has(parsed.slug) && !mountedOnDemand.has(parsed.slug)) {
+          onDemand.push(def);
+        } else {
+          mounted.push(def);
+        }
+      }
+      return { mounted, onDemand };
+    };
+    const buildToolsExtension = (connectorTools: RemoteToolDef[], onDemandTools: RemoteToolDef[]) =>
       coordinatorToolsExtension(api, gate, {
         routerTools: config.routerTools,
         desktopTools: config.desktopTools?.(threadId) === true,
         connectorTools,
+        onDemandTools,
+        onMountOnDemand: (slugs) => {
+          let added = false;
+          for (const slug of slugs) {
+            if (!mountedOnDemand.has(slug)) {
+              mountedOnDemand.add(slug);
+              added = true;
+            }
+          }
+          if (added) syncConnectorTools();
+        },
         ...(memoryThread
           ? { remoteTools: WORKER_MEMORY_REMOTE_TOOLS }
           : { loaded: CORE_COORDINATOR_TOOLS }),
@@ -205,28 +255,42 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
               },
             }),
       });
-    const initialConnectorTools = memoryThread ? [] : (config.connectorTools?.(threadId) ?? []);
-    let connectorDefs = new Map(
-      initialConnectorTools.map((def) => [def.name, JSON.stringify(def)]),
-    );
-    let offeredBrowser = JSON.stringify(config.browserOffer?.(threadId) ?? null);
+    const offerSignature = () =>
+      canonicalJson({
+        browser: config.browserOffer?.(threadId) ?? null,
+        desktop: config.desktopTools?.(threadId) === true,
+        ownComputer: config.ownComputer?.(threadId) === true,
+        ownComputerWorkspace: config.ownComputerWorkspace?.(threadId) === true,
+        workspace: config.workspaceTools?.(threadId) === true,
+        phone: config.phoneComputer?.(threadId) ?? [],
+      });
+    const canonicalDefs = (defs: readonly RemoteToolDef[]) =>
+      new Map(defs.map((def) => [def.name, canonicalJson(def)]));
+    const sameDefs = (a: Map<string, string>, b: Map<string, string>) =>
+      a.size === b.size && [...a].every(([name, raw]) => b.get(name) === raw);
+    const initial = partitionConnectors();
+    let connectorDefs = canonicalDefs(initial.mounted);
+    let onDemandDefs = canonicalDefs(initial.onDemand);
+    let offeredSignature = offerSignature();
     const syncConnectorTools = () => {
       if (memoryThread) return;
-      const next = config.connectorTools?.(threadId) ?? [];
-      const nextDefs = new Map(next.map((def) => [def.name, JSON.stringify(def)]));
-      const nextBrowser = JSON.stringify(config.browserOffer?.(threadId) ?? null);
+      const next = partitionConnectors();
+      const nextDefs = canonicalDefs(next.mounted);
+      const nextOnDemand = canonicalDefs(next.onDemand);
+      const nextSignature = offerSignature();
       if (
-        nextBrowser === offeredBrowser &&
-        nextDefs.size === connectorDefs.size &&
-        [...nextDefs].every(([name, raw]) => connectorDefs.get(name) === raw)
+        nextSignature === offeredSignature &&
+        sameDefs(nextDefs, connectorDefs) &&
+        sameDefs(nextOnDemand, onDemandDefs)
       )
         return;
-      registry.install(buildToolsExtension(next));
+      registry.install(buildToolsExtension(next.mounted, next.onDemand));
       connectorDefs = nextDefs;
-      offeredBrowser = nextBrowser;
+      onDemandDefs = nextOnDemand;
+      offeredSignature = nextSignature;
     };
     const extensions = [
-      buildToolsExtension(initialConnectorTools),
+      buildToolsExtension(initial.mounted, initial.onDemand),
       ...(!memoryThread
         ? [
             coordinatorSubagentExtension({

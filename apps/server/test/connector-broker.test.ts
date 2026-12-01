@@ -100,6 +100,20 @@ describe('connectorToolDefsForTeam', () => {
     s.dispose();
   });
 
+  test('preserves cached tools during transient error status while omitting needs_auth and revoked', () => {
+    const { s } = world();
+    insertConnector(s, { slug: 'github', status: 'error' });
+    insertConnector(s, { slug: 'notion', status: 'needs_auth' });
+    insertConnector(s, { slug: 'slack', status: 'revoked' });
+    const defs = connectorToolDefsForTeam(s.db, s.team.id);
+    expect(defs.map((def) => def.name)).toEqual([
+      'connector_github__GMAIL_FETCH',
+      'connector_github__GMAIL_SEND',
+      'connector_github__GMAIL_DELETE',
+    ]);
+    s.dispose();
+  });
+
   test('sanitizes third-party inputSchema into the daemon tool vocabulary', () => {
     const { s } = world();
     insertConnector(s, {

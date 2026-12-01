@@ -133,7 +133,7 @@ export function connectorToolDefsForTeam(db: Db, teamId: string): RemoteToolDef[
       and(
         eq(mcpConnector.teamId, teamId),
         eq(mcpConnector.transport, 'http'),
-        eq(mcpConnector.status, 'connected'),
+        inArray(mcpConnector.status, ['connected', 'error']),
       ),
     )
     .orderBy(asc(mcpConnector.slug))
@@ -144,7 +144,9 @@ export function connectorToolDefsForTeam(db: Db, teamId: string): RemoteToolDef[
   if (mailActive) seen.add(MAIL_SEND_DEF.name);
   for (const row of rows) {
     if (row.slug === MAIL_CONNECTOR_SLUG) continue;
-    for (const tool of cachedTools(row)) {
+    const tools = cachedTools(row);
+    if (row.status === 'error' && tools.length === 0) continue;
+    for (const tool of tools) {
       const name = connectorToolName(row.slug, tool.name);
       if (name.length > CONNECTOR_TOOL_NAME_MAX || seen.has(name)) continue;
       seen.add(name);

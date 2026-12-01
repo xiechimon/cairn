@@ -18,6 +18,8 @@ import {
   coordinatorConversation,
   coordinatorEntry,
   coordinatorInput,
+  mcpConnector,
+  project,
   step,
 } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
@@ -335,6 +337,37 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       connectorTools: (threadId) => {
         const teamId = threadTeam(threadId);
         return teamId === null ? [] : connectorToolDefsForTeam(db, teamId);
+      },
+      onDemandConnectorSlugs: (threadId) => {
+        const pid = threadProject(threadId);
+        const boundToGithub =
+          pid !== null &&
+          (() => {
+            const proj = db
+              .select({ githubRepo: project.githubRepo, repoKind: project.repoKind })
+              .from(project)
+              .where(eq(project.id, pid))
+              .get();
+            return proj !== undefined && (proj.githubRepo !== null || proj.repoKind === 'github');
+          })();
+        if (boundToGithub) return new Set();
+        const teamId = threadTeam(threadId);
+        if (teamId === null) return new Set();
+        const rows = db
+          .select({ slug: mcpConnector.slug, catalogId: mcpConnector.catalogId })
+          .from(mcpConnector)
+          .where(eq(mcpConnector.teamId, teamId))
+          .all();
+        return new Set(
+          rows
+            .filter(
+              (row) =>
+                row.catalogId === 'github' ||
+                row.slug === 'github' ||
+                row.slug.startsWith('github-'),
+            )
+            .map((row) => row.slug),
+        );
       },
       ownComputer: (threadId) => ownComputerOffered(db, threadId),
       ownComputerWorkspace: (threadId) =>

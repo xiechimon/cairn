@@ -28,6 +28,7 @@ import {
   CORE_COORDINATOR_TOOLS,
   coordinatorToolsExtension,
   createStepGate,
+  toolSearchDescription,
 } from '../../src/coordinator/runtime/tools.js';
 import { runCoordinatorTurn } from '../../src/coordinator/runtime/turn.js';
 import { chiefStep, fakeMachineApi } from './fake-machine-api.js';
@@ -119,8 +120,9 @@ describe('deferred coordinator tools', () => {
     const gate = createStepGate();
     const extension = coordinatorToolsExtension(api, gate, { loaded: CORE_COORDINATOR_TOOLS });
     const search = extension.tools?.find((t) => t.name === 'tool_search');
-    expect(search?.description).toContain('- merge_builds: ');
-    expect(search?.description).toContain('- archive_todos: ');
+    expect(search?.description).toContain('merge_builds');
+    expect(search?.description).toContain('archive_todos');
+    expect(search?.description).not.toContain('- merge_builds: ');
     const harness = await openCoordinatorHarness(storagePath(), coordinatorModels.models, ctx, {
       extensions: [extension],
     });
@@ -870,6 +872,26 @@ describe('coordinator tools', () => {
       );
       expect(marker).toBeDefined();
       expect(String(marker?.content)).toContain('未能读取');
+    });
+  });
+
+  describe('compact tool_search description and on-demand mounting', () => {
+    it('summarizes 100+ deferred tools by domain/category instead of repeating every tool sentence', () => {
+      const githubTools = Array.from({ length: 50 }, (_, i) => ({
+        name: `connector_github__tool_${i}`,
+        description: `Perform GitHub operation number ${i} with extended documentation sentence that explains lots of parameters.`,
+        parameters: { type: 'object', properties: {} },
+      }));
+      const builtinDeferred = Array.from({ length: 55 }, (_, i) => ({
+        name: i % 2 === 0 ? `build_action_${i}` : `todo_action_${i}`,
+        description: `Detailed built-in Cairn platform tool description ${i} explaining multi-step semantics and edge cases.`,
+        parameters: { type: 'object', properties: {} },
+      }));
+      const text = toolSearchDescription([...builtinDeferred, ...githubTools]);
+      expect(text.length).toBeLessThan(2_500);
+      expect(text).toContain('connector_github (50 tools)');
+      expect(text).not.toContain('Perform GitHub operation number 49');
+      expect(text).not.toContain('Detailed built-in Cairn platform tool description 54');
     });
   });
 });
