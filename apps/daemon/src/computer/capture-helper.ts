@@ -9,6 +9,7 @@ import {
   encodeQuality,
   encodeRefresh,
 } from './capture-protocol.js';
+import { explainHelperExit, ScreenUnavailable } from './screen-unavailable.js';
 
 export const CAPTURE_HELLO_TIMEOUT_MS = 10_000;
 
@@ -45,9 +46,12 @@ export function openCaptureHelper(options: CaptureHelperOptions): Promise<Captur
     const closeListeners: (() => void)[] = [];
     let settled = false;
     let closed = false;
+    let stderrTail = '';
+    let earlyState: CaptureState | undefined;
+    let spawnError: Error | undefined;
 
     const timer = setTimeout(
-      () => fail(new Error('the screen helper did not report a screen in time')),
+      () => fail(new ScreenUnavailable('The screen helper did not report a screen in time')),
       options.helloTimeoutMs ?? CAPTURE_HELLO_TIMEOUT_MS,
     );
 
@@ -98,16 +102,28 @@ export function openCaptureHelper(options: CaptureHelperOptions): Promise<Captur
         } else if (message.type === 'rect') {
           for (const listener of rectListeners) listener(message.rect);
         } else if (message.type === 'state') {
+          earlyState = message.state;
           for (const listener of stateListeners) listener(message.state);
         }
       }
     });
     child.stdin.on('error', () => {});
-    child.stderr.resume();
-    child.on('error', (error) => fail(error));
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2_000);
+    });
+    child.on('error', (error) => {
+      spawnError = error;
+      fail(new ScreenUnavailable(explainHelperExit({ stderr: stderrTail, spawnError: error })));
+    });
     child.on('close', () => {
       closed = true;
-      if (!settled) fail(new Error('the screen helper exited before reporting a screen'));
+      if (!settled) {
+        fail(
+          new ScreenUnavailable(
+            explainHelperExit({ stderr: stderrTail, state: earlyState, spawnError }),
+          ),
+        );
+      }
       for (const listener of closeListeners) listener();
     });
   });

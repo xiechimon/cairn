@@ -12,6 +12,7 @@ import {
 } from './provider.js';
 import { realDisplayPresent } from './real-display.js';
 import { createRfbScreenServer, type RfbScreenServer } from './rfb-server.js';
+import { ScreenUnavailable } from './screen-unavailable.js';
 
 const NO_SHELL = 'This computer shows its screen only; run commands on another computer';
 
@@ -25,6 +26,7 @@ const screenOnlyProvider: ComputerProvider = {
 
 export interface RealScreenOptions {
   helperBinary: string;
+  unreachableReason?: () => Promise<string | null>;
   shell?: ComputerProvider;
   socketRoot?: string;
   server?: RfbScreenServer;
@@ -56,7 +58,11 @@ export class RealScreen implements ScopedComputerProviders {
     this.server =
       options.server ??
       createRfbScreenServer({
-        openFeed: () => openCaptureHelper({ binary: options.helperBinary }),
+        openFeed: async () => {
+          const reason = (await options.unreachableReason?.()) ?? null;
+          if (reason !== null) throw new ScreenUnavailable(reason);
+          return openCaptureHelper({ binary: options.helperBinary });
+        },
         name: 'Cairn',
       });
     this.root = options.socketRoot ?? join(tmpdir(), `cairn-screen-${userInfo().uid}`);

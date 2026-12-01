@@ -40,6 +40,7 @@ export function MachineScreenSurface({
   const host = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<NovncRfb | null>(null);
   const [status, setStatus] = useState<ScreenStatus>('connecting');
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [lastFrame, setLastFrame] = useState(() => lastFrames.get(computer.id) ?? null);
   const online = computer.machine.online && computer.state !== 'failed';
   const controlLease = interactive ? leaseId : null;
@@ -53,6 +54,7 @@ export function MachineScreenSurface({
     let cancelled = false;
     let rfb: NovncRfb | null = null;
     setStatus('connecting');
+    setRefusal(null);
     const connect = async () => {
       try {
         const opened = await openComputerScreen(
@@ -89,8 +91,11 @@ export function MachineScreenSurface({
           setLastFrame(lastFrames.get(computer.id) ?? null);
           setStatus('placeholder');
         });
-        rfb.addEventListener('securityfailure', () => {
-          if (!cancelled) setStatus('failed');
+        rfb.addEventListener('securityfailure', (event) => {
+          if (cancelled) return;
+          const reason = (event as CustomEvent<{ reason?: string }>).detail.reason;
+          setRefusal(reason !== undefined && reason !== '' ? reason : null);
+          setStatus('failed');
         });
       } catch (error) {
         if (cancelled) return;
@@ -156,7 +161,7 @@ export function MachineScreenSurface({
             {status === 'connecting'
               ? t('正在连接屏幕')
               : status === 'failed'
-                ? t('暂时无法连接屏幕')
+                ? (refusal ?? t('暂时无法连接屏幕'))
                 : t('这台电脑现在没有画面')}
           </span>
         </div>

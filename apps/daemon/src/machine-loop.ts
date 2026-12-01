@@ -93,6 +93,7 @@ import { createPhoneAdbBootstrap } from './computer/phone-bootstrap.js';
 import { createPhones } from './computer/phones.js';
 import { ComputerPresenceReporter, type ComputerPresenceSource } from './computer/presence.js';
 import type { ComputerProvider, ScopedComputerProviders } from './computer/provider.js';
+import { realDisplayUnreachableReason } from './computer/real-display.js';
 import { RealScreen, realScreenHelper } from './computer/real-screen.js';
 import { OutboundComputerScreens } from './computer/screen-channel.js';
 import { createComputerScreenProvider } from './computer/screen-provider.js';
@@ -599,6 +600,9 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       ? undefined
       : new RealScreen({
           helperBinary: captureHelper,
+          ...(platform === 'linux'
+            ? { unreachableReason: () => realDisplayUnreachableReason(capEnv) }
+            : {}),
           ...(hostComputer ? { shell: hostComputer } : {}),
         });
   const orbComputer = opts.orbComputer ?? realScreen;

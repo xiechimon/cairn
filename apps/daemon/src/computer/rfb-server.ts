@@ -4,6 +4,8 @@ import { dirname } from 'node:path';
 import { RfbServerConnection, type ServerRect } from 'rfb2';
 import type { CaptureFeed, CaptureFeedOpener } from './capture-helper.js';
 import { type CaptureRect, type CaptureState, tightJpegBody } from './capture-protocol.js';
+import { refuseWithReason } from './rfb-refusal.js';
+import { ScreenUnavailable } from './screen-unavailable.js';
 
 export const RFB_TIGHT_ENCODING = 7;
 export const RFB_IDLE_CLOSE_MS = 3_000;
@@ -167,8 +169,9 @@ export function createRfbScreenServer(options: RfbScreenServerOptions): RfbScree
     let feed: CaptureFeed;
     try {
       feed = await shared.acquire(viewer);
-    } catch {
-      socket.destroy();
+    } catch (error) {
+      if (error instanceof ScreenUnavailable) refuseWithReason(socket, error.reason);
+      else socket.destroy();
       return;
     }
     if (socket.destroyed) {

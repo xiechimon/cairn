@@ -14,7 +14,7 @@ export const DAEMON_TO_HELPER = {
 export const CAPTURE_MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
 const HEADER_BYTES = 5;
 
-export type CaptureStateName = 'ready' | 'no-permission' | 'locked' | 'stopped';
+export type CaptureStateName = 'ready' | 'no-permission' | 'locked' | 'view-only' | 'stopped';
 
 export interface CaptureHello {
   width: number;

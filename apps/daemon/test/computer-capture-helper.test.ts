@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openCaptureHelper } from '../src/computer/capture-helper.js';
 import type { CaptureRect } from '../src/computer/capture-protocol.js';
+import { ScreenUnavailable } from '../src/computer/screen-unavailable.js';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -69,10 +70,37 @@ process.stdin.on('data', (chunk) => {
 
   test('a helper that exits at once is reported instead of hanging', async () => {
     const binary = helperScript('process.exit(3);');
-    await expect(openCaptureHelper({ binary })).rejects.toThrow(/exited before/);
+    await expect(openCaptureHelper({ binary })).rejects.toThrow(/stopped before it could show/);
   });
 
   test('a missing helper binary is reported', async () => {
     await expect(openCaptureHelper({ binary: '/nonexistent/cairn-capture' })).rejects.toThrow();
+  });
+
+  test('a helper that cannot load a system library fails with a reason naming the library', async () => {
+    const binary = helperScript(`
+process.stderr.write('cairn-capture: error while loading shared libraries: libpipewire-0.3.so.0: cannot open shared object file: No such file or directory\\n');
+process.exit(127);
+`);
+    const failure = await openCaptureHelper({ binary }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ScreenUnavailable);
+    expect((failure as ScreenUnavailable).reason).toContain('libpipewire-0.3.so.0');
+  });
+
+  test('a helper that reports no permission before any screen fails with that state as the reason', async () => {
+    const binary = helperScript(`
+process.stdout.write(frame(3, Buffer.from(JSON.stringify({ state: 'no-permission', detail: 'screen recording is not allowed' }))));
+process.exit(3);
+`);
+    const failure = await openCaptureHelper({ binary }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ScreenUnavailable);
+    expect((failure as ScreenUnavailable).reason).toContain('screen recording is not allowed');
+  });
+
+  test('a helper binary that does not exist fails with a reason', async () => {
+    const failure = await openCaptureHelper({ binary: '/nonexistent/cairn-capture' }).catch(
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(ScreenUnavailable);
   });
 });

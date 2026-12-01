@@ -7,6 +7,7 @@ import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import type { CaptureFeed } from '../src/computer/capture-helper.js';
 import type { CaptureRect, CaptureState } from '../src/computer/capture-protocol.js';
 import { createRfbScreenServer, type RfbScreenServer } from '../src/computer/rfb-server.js';
+import { ScreenUnavailable } from '../src/computer/screen-unavailable.js';
 
 function jpegOf(width: number, height: number, tag: number): Buffer {
   const sof = Buffer.alloc(19);
@@ -245,5 +246,34 @@ describe('the runner serves its real screen over RFB', () => {
     await server.close();
     await until(() => closed, 'the viewer to be dropped');
     expect(feeds[0]?.closed).toBe(true);
+  });
+
+  test('a screen that cannot open tells the viewer why through the RFB failure reason', async () => {
+    const root = makeTestTempDir('rfb-');
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const server = createRfbScreenServer({
+      openFeed: async () => {
+        throw new ScreenUnavailable('This computer has no display answering');
+      },
+    });
+    cleanups.push(() => server.close());
+    const path = join(root, 'view.sock');
+    await server.listen(path, 'view');
+    const socket = dial(path);
+    const received: Buffer[] = [];
+    socket.on('data', (chunk: Buffer) => received.push(chunk));
+    await new Promise<void>((resolve) => socket.once('connect', resolve));
+    await until(
+      () => Buffer.concat(received).toString('latin1').startsWith('RFB 003.008\n'),
+      'the version',
+    );
+    socket.write('RFB 003.008\n');
+    await new Promise<void>((resolve) => socket.once('close', () => resolve()));
+    const all = Buffer.concat(received).subarray(12);
+    expect(all[0]).toBe(0);
+    const length = all.readUInt32BE(1);
+    expect(all.subarray(5, 5 + length).toString('utf8')).toBe(
+      'This computer has no display answering',
+    );
   });
 });
