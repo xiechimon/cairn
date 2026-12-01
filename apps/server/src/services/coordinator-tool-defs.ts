@@ -30,7 +30,7 @@ const AGENT_BROWSER_TOOLS: ReadonlySet<string> = new Set([
   'browser_act',
 ]);
 
-const AGENT_BROWSER_NOTE = ` These calls run in the agent browser on an enrolled computer, in a session of its own that never touches the owner's Chrome or interrupts them. Follow-up actions on a page stay on that computer or refuse, and every result says whether a browser ran, which machine ran it, or that nothing opened or acted. If a call answers that the agent browser is not ready, tell the owner it is still being set up on that computer and end the turn.`;
+const AGENT_BROWSER_NOTE = ` These calls run in the agent browser on any online enrolled computer (prefer this over search tools when browsing across machines), in a session of its own that never touches the owner's Chrome or interrupts them. Follow-up actions on a page stay on that computer or refuse, and every result says whether a browser ran, which machine ran it, or that nothing opened or acted. If a call answers that the agent browser is not ready or no online browser is available, tell the owner it is still being set up on that computer or explain why before falling back, and end the turn when waiting on setup.`;
 const AGENT_BROWSER_TAKEOVER_NOTE = ` Passwords and one-time codes are never typed by you: hand the sign-in to the owner with browser_navigate handoff "signin".`;
 
 export type CoordinatorComputerToolOffer =

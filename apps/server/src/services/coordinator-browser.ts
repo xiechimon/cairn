@@ -92,7 +92,7 @@ export function agentBrowserCandidates(
 ): MachineRow[] {
   const ownerThread = isOwner(db, audience.userId);
   const able = teamMachines(db, audience.teamId).filter((row) => {
-    const drives = row.capabilities?.agentBrowser === true;
+    const drives = row.online && row.capabilities?.agentBrowser === true;
     return ownerThread && drives;
   });
   const remembered = lastAgentBrowserMachine(db, thread);

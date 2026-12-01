@@ -9,6 +9,8 @@ const describeTool = (name: string) =>
 describe('Coordinator core prompt', () => {
   test('stays within 3,000 characters', () => {
     expect(COORDINATOR_SYSTEM_PROMPT.length).toBeLessThanOrEqual(3_000);
+    expect(COORDINATOR_SYSTEM_PROMPT).toContain('browser_navigate');
+    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/explain why/i);
   });
 
   test('keeps only identity and the always-on rules; tool rules load with their tool', () => {

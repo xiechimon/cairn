@@ -1,10 +1,14 @@
-import { COMPUTER_DESKTOP_TOOLS, COMPUTER_TOOLS } from '@cairn/shared';
+import { COMPUTER_DESKTOP_TOOLS, COMPUTER_TOOLS, CORE_COORDINATOR_TOOLS } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
+import { machine as machineTable } from '../src/db/schema.js';
+import { browserOfferFor } from '../src/services/coordinator-browser.js';
 import {
   COORDINATOR_COMPUTER_TOOL_OFFERS,
   coordinatorToolDefs,
 } from '../src/services/coordinator-tool-defs.js';
 import { isCoordinatorComputerTool } from '../src/services/machine-relay.js';
+import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const computerNames = (
   desktopTools: boolean,
@@ -144,5 +148,31 @@ describe('Coordinator computer tool offers', () => {
       'desktop_act',
       'desktop_snapshot',
     ]);
+  });
+
+  test('browser tools are core (non-deferred), prefer cross-machine online browser, and offline machines do not advertise agentBrowser', () => {
+    expect(CORE_COORDINATOR_TOOLS.has('browser_navigate')).toBe(true);
+    expect(CORE_COORDINATOR_TOOLS.has('browser_snapshot')).toBe(true);
+    expect(CORE_COORDINATOR_TOOLS.has('browser_act')).toBe(true);
+    const navigate = coordinatorToolDefs({ agentBrowser: true }).find(
+      (def) => def.name === 'browser_navigate',
+    );
+    expect(navigate?.description).toMatch(/online enrolled computer/i);
+    expect(navigate?.description).toMatch(/explain why/i);
+
+    const s: TestServer = bootServer();
+    try {
+      const macId = insertMachine(s, {
+        name: 'mac-browser',
+        capabilities: { mcpServers: [], skills: [], agentBrowser: true },
+      });
+      s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, macId)).run();
+      const audience = { teamId: s.team.id, userId: s.user.id };
+      expect(browserOfferFor(s.db, audience, [])).toEqual({ agentBrowser: false, takeover: false });
+      s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, macId)).run();
+      expect(browserOfferFor(s.db, audience, [])).toEqual({ agentBrowser: true, takeover: false });
+    } finally {
+      s.dispose();
+    }
   });
 });
