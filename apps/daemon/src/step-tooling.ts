@@ -91,14 +91,6 @@ export async function prepareStepTooling(
     secrets: stepTakesSecrets(claimed.step.kind)
       ? { stepId, agentId: agent.id ?? null, onAudit: (line) => logger.step(line) }
       : null,
-    createTag: {
-      localTools: claimed.localTools,
-      repoDir: input.ws?.cwd ?? null,
-      credential: input.gitCredential,
-      identity: stepIdentity,
-      runGit: withStepGit,
-      redact: input.redact,
-    },
     skillLoad:
       isPi && input.skillsDir !== undefined
         ? {

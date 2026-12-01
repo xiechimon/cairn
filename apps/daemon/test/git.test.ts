@@ -350,7 +350,7 @@ describe('gitCredentialEnv — the helper answers only for the host the credenti
     expect(log).not.toContain(CRED.password);
   });
 
-  test('failure mode 5: origin repointed to another host via set-url → push / tagPush / fetch send no credential; the bound host still authenticates', async () => {
+  test('failure mode 5: origin repointed to another host via set-url → push / fetch send no credential; the bound host still authenticates', async () => {
     const bound = await basicAuthRemote();
     const other = await basicAuthRemote();
     stubOutInheritedGitConfig();
@@ -363,7 +363,6 @@ describe('gitCredentialEnv — the helper answers only for the host the credenti
         cwd: dir,
       });
       await expect(gitPrim.push(dir, 'main', cred)).rejects.toThrow();
-      await expect(gitPrim.tagPush(dir, 'v1', cred)).rejects.toThrow();
       await expect(gitPrim.fetch(dir, cred)).rejects.toThrow();
       expect(other.seen).toEqual([]);
     } finally {
@@ -382,7 +381,6 @@ describe('gitCredentialEnv — the helper answers only for the host the credenti
       const dir = seededWorktree(cred.url);
       spawnSync('git', ['config', `url.${other.base}/.insteadOf`, `${bound.base}/`], { cwd: dir });
       await expect(gitPrim.push(dir, 'main', cred)).rejects.toThrow();
-      await expect(gitPrim.tagPush(dir, 'v1', cred)).rejects.toThrow();
       expect(other.seen).toEqual([]);
       expect(bound.seen).toEqual([]);
     } finally {

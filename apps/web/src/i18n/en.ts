@@ -1497,14 +1497,11 @@ export const EN: Record<string, string> = {
     'Which team skills this Agent may read. Unrestricted reads everything; once restricted, only the checked skills are readable and every unchecked one is denied. Unrestricted and nothing-checked are two different states, switchable either way.',
   合并分支: 'Merge branches',
   '、': ', ',
-  创建标签: 'Create tags',
   推送分支: 'Push branches',
   创建技能: 'Create skills',
   更新技能: 'Update skills',
   '允许该 Agent 通过合并分支进行发布（例如将 develop 合并进 main）。':
     'Let this Agent publish by merging branches (for example develop into main).',
-  '允许该 Agent 创建 git tag，这可能触发发布流程。':
-    'Let this Agent create git tags, which may trigger a release pipeline.',
   '允许该 Agent 随时提交并推送其工作分支（自行合并发布改动时需要）。':
     'Let this Agent commit and push its working branch at any time (needed when it merges release changes itself).',
   '允许该 Agent 向团队技能库添加新技能。':

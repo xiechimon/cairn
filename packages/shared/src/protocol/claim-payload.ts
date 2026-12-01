@@ -37,8 +37,6 @@ export const localFolderActionCommandSchema = z.object({
 });
 export type LocalFolderActionCommand = z.infer<typeof localFolderActionCommandSchema>;
 
-export const LOCAL_TOOL_CREATE_TAG = 'create_tag';
-
 export const claimedStepV1Schema = z.object({
   payloadVersion: claimPayloadVersionSchema.optional(),
   locale: z.enum(['zh', 'en']).optional(),

@@ -1,10 +1,10 @@
-import { type ClaimedStep, LOCAL_TOOL_CREATE_TAG } from '@cairn/shared';
+import type { ClaimedStep } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { EMPTY_SECRET_VAULT } from '../src/credentials.js';
 import { prepareStepTooling, type StepToolingInput } from '../src/step-tooling.js';
 import { testTempDir } from './test-temp-dir.js';
 
-function claimedStep(localTools?: string[]): ClaimedStep {
+function claimedStep(): ClaimedStep {
   return {
     step: { id: 's1', buildId: 'conv-1', kind: 'build', machineId: 'm1', createdAt: 1 },
     conversationId: 'conv-1',
@@ -19,7 +19,6 @@ function claimedStep(localTools?: string[]): ClaimedStep {
       modelId: 'stub-model',
       thinkingLevel: null,
     },
-    ...(localTools !== undefined ? { localTools } : {}),
   };
 }
 
@@ -83,16 +82,5 @@ describe('prepareStepTooling', () => {
     const tooling = await prepareStepTooling(input({ commitIdentity: identity }).value);
     if ('error' in tooling) throw new Error(tooling.error);
     expect(tooling.stepIdentity).toEqual(identity);
-  });
-
-  test('the create tag tool is offered only when the step lists it', async () => {
-    const without = await prepareStepTooling(input().value);
-    const withTag = await prepareStepTooling(
-      input({ claimed: claimedStep([LOCAL_TOOL_CREATE_TAG]) }).value,
-    );
-    if ('error' in without || 'error' in withTag) throw new Error('tooling failed');
-    const names = (t: typeof without) => t.localTools.tools.map((tool) => tool.name);
-    expect(names(without)).not.toContain(LOCAL_TOOL_CREATE_TAG);
-    expect(names(withTag)).toContain(LOCAL_TOOL_CREATE_TAG);
   });
 });

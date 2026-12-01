@@ -54,17 +54,12 @@ export const UI_SHARED = {
   },
 
   'agent.tool.merge': { zh: '合并分支', en: 'Merge branches' },
-  'agent.tool.tag': { zh: '创建标签', en: 'Create tags' },
   'agent.tool.push': { zh: '推送分支', en: 'Push branches' },
   'agent.tool.skill_create': { zh: '创建技能', en: 'Create skills' },
   'agent.tool.skill_update': { zh: '更新技能', en: 'Update skills' },
   'agent.tool.merge.copy': {
     zh: '允许该 Agent 通过合并分支进行发布（例如将 develop 合并进 main）。',
     en: 'Allow this Agent to publish by merging branches (for example, merging develop into main).',
-  },
-  'agent.tool.tag.copy': {
-    zh: '允许该 Agent 创建 git tag，这可能触发发布流程。',
-    en: 'Allow this Agent to create git tags, which may trigger a release.',
   },
   'agent.tool.push.copy': {
     zh: '允许该 Agent 随时提交并推送其工作分支（自行合并发布改动时需要）。',

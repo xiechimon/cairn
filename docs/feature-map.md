@@ -15,11 +15,11 @@
 
 | Item | Count |
 |---|---|
-| Features | 56 |
-| status shipped | 47 |
+| Features | 54 |
+| status shipped | 45 |
 | status partial | 8 |
 | status planned | 1 |
-| research, frontend design and backend design all present or not applicable | 31 |
+| research, frontend design and backend design all present or not applicable | 29 |
 | Research gaps | 13 |
 | Frontend design gaps | 12 |
 | Backend design gaps | 15 |
@@ -83,7 +83,6 @@
 | [Server backup and deploy status](#server-status) | 3 | shipped | yes | gap | yes | B11 |
 | [Sidebar](#sidebar) | 3 | shipped | yes | yes | gap | B7 |
 | [Skills](#skills) | 3 | shipped | gap | yes | yes | B9 |
-| [Git release tags](#git-release-tags) | 4 | shipped | yes | n/a | yes |  |
 
 ## Gaps by batch
 
@@ -617,14 +616,6 @@ Small surfaces that work today without research or design: the Coordinator MCP f
 - Research: **gap**: no current note on how Amp, t3code and Claude Code manage skills across machines
 - Frontend design: [docs/spec/13-resources-view-localization.md](spec/13-resources-view-localization.md)
 - Backend design: [docs/spec/14-skills-execution-surface-injection.md](spec/14-skills-execution-surface-injection.md)
-
-### git-release-tags
-
-**Git release tags** (shipped). The existing daemon-local create_tag tool creates and pushes annotated Git tags, independently of task categories.
-
-- Research: [docs/research/thread-category-runtime-cutover-3481.md](research/thread-category-runtime-cutover-3481.md)
-- Frontend design: n/a: an existing daemon-local repository tool with no UI
-- Backend design: [docs/research/thread-category-runtime-cutover-3481.md](research/thread-category-runtime-cutover-3481.md)
 
 ## Notes cited but not on main
 

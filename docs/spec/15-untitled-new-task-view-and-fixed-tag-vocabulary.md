@@ -34,7 +34,7 @@ Both MCP face registration and the Claude SDK Coordinator host bridge preserve u
 
 Ordinary worker categories and generic vocabulary GET/POST routes are retired. REST and Coordinator project creation and server startup no longer seed or backfill categories. Generic assignment inputs and all category association insertion/replacement writers are removed. Legacy tables and read-only record `tagIds` remain until their atomic final retirement. The fixed-vocabulary constant is retained only for existing web/gallery fixtures until final model/fixture removal. Retained representation is not a current UI or worker category capability. Existing generic membership continues to participate in correction classification until its final provenance snapshot.
 
-The settings Tags tab is already removed. Historical category-chip and filter recipes are not current UI acceptance checks. Git release `create_tag` is unrelated and remains available through its existing daemon-local boundary.
+The settings Tags tab is already removed. Historical category-chip and filter recipes are not current UI acceptance checks. Git release tags use standard `git tag` commands in the terminal directly.
 
 ## Regression contract
 

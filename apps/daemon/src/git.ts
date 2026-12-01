@@ -1025,27 +1025,6 @@ export const gitPrim = {
     }
   },
 
-  async tagCreate(
-    dir: string,
-    tag: string,
-    message: string,
-    commit: string | null,
-    identity: CommitIdentity,
-  ): Promise<void> {
-    await runGitOk(
-      ['tag', '-a', '-m', message, '--end-of-options', tag, ...(commit ? [commit] : [])],
-      { cwd: dir, env: commitEnv(identity), timeoutMs: META_TIMEOUT_MS },
-    );
-  },
-
-  async tagPush(dir: string, tag: string, cred: BoundGitCredentials | null): Promise<void> {
-    await runGitOk(['push', '--end-of-options', 'origin', `refs/tags/${tag}`], {
-      cwd: dir,
-      env: cred ? gitCredentialEnv(cred) : machineGitEnv(),
-      timeoutMs: NET_TIMEOUT_MS,
-    });
-  },
-
   async mergeNoEdit(dir: string, ref: string): Promise<string> {
     const r = await runGit(['merge', '--no-edit', '--end-of-options', ref], {
       cwd: dir,

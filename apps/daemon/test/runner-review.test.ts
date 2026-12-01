@@ -522,7 +522,7 @@ describe('chief remote-tools-only execution surface', () => {
         remoteToolsOnly: true,
         remoteTools: ['todos'],
         mcpTools: ['mcp__x__y'],
-        localTools: ['create_tag'],
+        localTools: ['get_secret'],
       }),
     ).toEqual(['todos']);
   });

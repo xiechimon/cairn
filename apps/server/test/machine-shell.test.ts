@@ -1,4 +1,4 @@
-import { type ClaimedStep, claimedStepSchema, LOCAL_TOOL_CREATE_TAG } from '@cairn/shared';
+import { type ClaimedStep, claimedStepSchema } from '@cairn/shared';
 import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
@@ -61,15 +61,11 @@ async function claimWith(tools: string[]): Promise<ClaimedStep> {
   return step;
 }
 
-describe('claim payload local tools after remote shell retirement (#1796)', () => {
-  test('create_tag is offered when the session policy holds the create-tag switch', async () => {
-    const step = await claimWith(['创建标签']);
-    expect(step.localTools).toEqual([LOCAL_TOOL_CREATE_TAG]);
-  });
-
-  test('a stored remote-shell switch is not a local tool', async () => {
+describe('claim payload local tools after remote shell and create_tag retirement', () => {
+  test('stored retired local-tool switches (remote shell and create_tag) are not offered on claim', async () => {
     const step = await claimWith(['远程 shell', '创建标签', '推送分支']);
-    expect(step.localTools).toEqual([LOCAL_TOOL_CREATE_TAG]);
+    expect(step.localTools).toEqual([]);
+    expect(step.localTools).not.toContain('create_tag');
     expect(step.localTools).not.toContain('remote_shell');
   });
 

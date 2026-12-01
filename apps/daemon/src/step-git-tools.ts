@@ -1,12 +1,5 @@
-import {
-  type BoundGitCredentials,
-  type CommitIdentity,
-  type GitCredentialSource,
-  LOCAL_TOOL_CREATE_TAG,
-  type LocalToolDef,
-} from '@cairn/shared';
+import type { BoundGitCredentials, GitCredentialSource } from '@cairn/shared';
 import { withGitCredentialFallback } from './git.js';
-import { buildCreateTagTool } from './tag-tool.js';
 
 type GitOperation = (credential: BoundGitCredentials | null) => Promise<void>;
 
@@ -27,27 +20,4 @@ export function stepGitRunner(input: {
         ),
     });
   };
-}
-
-export function prepareCreateTagTool(input: {
-  localTools: readonly string[] | undefined;
-  repoDir: string | null;
-  credential: BoundGitCredentials | null;
-  identity: CommitIdentity;
-  runGit: StepGitRunner;
-  redact: (message: string) => string;
-}): LocalToolDef | null {
-  if (!(input.localTools ?? []).includes(LOCAL_TOOL_CREATE_TAG)) return null;
-  return buildCreateTagTool({
-    repoDir: input.repoDir,
-    cred: input.credential,
-    identity: input.identity,
-    withCredentials: async (operation) => {
-      try {
-        await input.runGit(operation);
-      } catch (error) {
-        throw new Error(input.redact(error instanceof Error ? error.message : String(error)));
-      }
-    },
-  });
 }

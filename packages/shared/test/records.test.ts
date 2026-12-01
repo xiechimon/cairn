@@ -442,21 +442,15 @@ describe('agent record (r3 §4 measured verbatim)', () => {
 });
 
 describe('agent permission-toggle vocabulary', () => {
-  it('toggle vocabulary keeps the five remaining switches', () => {
-    expect([...AGENT_TOOL_SWITCHES]).toEqual([
-      '合并分支',
-      '创建标签',
-      '推送分支',
-      '创建技能',
-      '更新技能',
-    ]);
+  it('toggle vocabulary keeps the four remaining switches', () => {
+    expect([...AGENT_TOOL_SWITCHES]).toEqual(['合并分支', '推送分支', '创建技能', '更新技能']);
     expect(Object.keys(AGENT_TOOL_COPY)).toEqual([...AGENT_TOOL_SWITCHES]);
   });
 
-  it('filterAgentTools: in-vocabulary kept all + order preserved; out-of-vocabulary (custom tiers) silently dropped', () => {
+  it('filterAgentTools: in-vocabulary kept all + order preserved; out-of-vocabulary (custom tiers and retired switches) silently dropped', () => {
     expect(
       filterAgentTools(['推送分支', '远程 shell', '合并分支', '创建标签', '自造档', '更新技能']),
-    ).toEqual(['推送分支', '合并分支', '创建标签', '更新技能']);
+    ).toEqual(['推送分支', '合并分支', '更新技能']);
     expect(filterAgentTools([])).toEqual([]);
   });
 

@@ -8,7 +8,6 @@ import type {
   StepKind,
 } from '@cairn/shared';
 import {
-  AGENT_TOOL_TAG,
   agentMemoryLine,
   appendMergedPrGuard,
   buildMergedPrGuardInstruction,
@@ -17,7 +16,6 @@ import {
   CORE_COORDINATOR_TOOLS,
   devinWireModel,
   fencedTitle,
-  LOCAL_TOOL_CREATE_TAG,
   MCP_MIN_CLI_VERSION,
   selectSkillsForTask,
   WORKER_ASK_USER_TOOL,
@@ -125,14 +123,6 @@ export function workerSkillInjection(
   });
   const hits = selectSkillsForTask(buildTaskPromptText(todoRow.title, todoRow.spec), candidates);
   return { hits };
-}
-
-function claimLocalTools(agentTools: readonly string[]): string[] {
-  const tools: string[] = [];
-  if (agentTools.includes(AGENT_TOOL_TAG)) {
-    tools.push(LOCAL_TOOL_CREATE_TAG);
-  }
-  return tools;
 }
 
 export function workerRemoteTools(
@@ -528,7 +518,7 @@ export function buildWorkerClaimPayload(
       tools: [...agentRow.tools],
     },
     remoteTools: workerRemoteTools(stepRow.kind, isGithubProject, namesTask),
-    localTools: claimLocalTools(agentRow.tools),
+    localTools: [],
     ...(mcpServers !== undefined ? { mcpServers } : {}),
   };
 }

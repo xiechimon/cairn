@@ -16,13 +16,13 @@ function patchPolicy(s: ReturnType<typeof bootServer>, body: Record<string, unkn
 }
 
 describe('Work policy tools write-side filtering (XMON-77)', () => {
-  test('create: out-of-vocabulary values (self-made entry and retired remote shell) silently dropped, remaining switches kept in order', async () => {
+  test('create: out-of-vocabulary values (self-made entry, retired remote shell and create-tag) silently dropped, remaining switches kept in order', async () => {
     const s = bootServer();
     const res = await patchPolicy(s, {
       tools: ['推送分支', '远程 shell', '创建标签', '自造档', '更新技能'],
     });
     expect(res.status).toBe(200);
-    expect(sessionTools(s)).toEqual(['推送分支', '创建标签', '更新技能']);
+    expect(sessionTools(s)).toEqual(['推送分支', '更新技能']);
     s.dispose();
   });
 

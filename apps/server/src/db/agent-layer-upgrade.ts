@@ -3,7 +3,7 @@ import {
   AGENT_TOOL_PUSH,
   AGENT_TOOL_SKILL_CREATE,
   AGENT_TOOL_SKILL_UPDATE,
-  AGENT_TOOL_TAG,
+  filterAgentTools,
 } from '@cairn/shared';
 import type Database from 'better-sqlite3';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -15,7 +15,6 @@ const REVIEWER_PERSONAS = new Set(['code_reviewer', 'security_auditor', 'test_en
 const REVIEWER_DENIED_TOOLS: readonly string[] = [
   AGENT_TOOL_MERGE,
   AGENT_TOOL_PUSH,
-  AGENT_TOOL_TAG,
   AGENT_TOOL_SKILL_CREATE,
   AGENT_TOOL_SKILL_UPDATE,
 ];
@@ -139,7 +138,7 @@ function policyExists(sqlite: Database.Database, teamId: string, use: string): b
 
 function insertPolicy(sqlite: Database.Database, use: string, source: AgentRow): void {
   const reviewer = use === 'review';
-  const tools = parseJson<string[]>(source.tools, []).filter(
+  const tools = filterAgentTools(parseJson<string[]>(source.tools, [])).filter(
     (tool) => !reviewer || !REVIEWER_DENIED_TOOLS.includes(tool),
   );
   const now = nowMs();
