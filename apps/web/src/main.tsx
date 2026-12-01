@@ -11,6 +11,7 @@ import {
   showPendingRollbackNotice,
   syncDesktopFullScreen,
 } from './desktop-shell.js';
+import { loadEnDict } from './i18n/dict.js';
 import { applyLocaleLang, readStoredLocale } from './i18n/locale.js';
 import { trackPointerFocus } from './pointer-focus.js';
 import { safeLocalStorage, safeSessionStorage } from './safe-storage.js';
@@ -167,24 +168,35 @@ const container = document.getElementById('root');
 if (container == null) {
   throw new Error('#root missing in index.html');
 }
+const rootContainer = container;
 
-flushSync(() => {
-  createRoot(container).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  );
-});
-requestAnimationFrame(() => {
-  requestAnimationFrame(() => {
-    const boot = document.getElementById('boot');
-    if (boot === null) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      boot.remove();
-      return;
-    }
-    boot.style.pointerEvents = 'none';
-    boot.style.opacity = '0';
-    window.setTimeout(() => boot.remove(), 240);
+function mount(): void {
+  flushSync(() => {
+    createRoot(rootContainer).render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
   });
-});
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const boot = document.getElementById('boot');
+      if (boot === null) return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        boot.remove();
+        return;
+      }
+      boot.style.pointerEvents = 'none';
+      boot.style.opacity = '0';
+      window.setTimeout(() => boot.remove(), 240);
+    });
+  });
+}
+
+if (readStoredLocale(bootStorage) === 'en') {
+  void loadEnDict()
+    .catch((error) => console.debug('cairn: recoverable operation failed', error))
+    .finally(mount);
+} else {
+  mount();
+}

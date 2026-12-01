@@ -29,7 +29,7 @@ import {
   type RemoteVersionState,
 } from '@cairn/shared';
 import { useEffect } from 'react';
-import { EN } from './i18n/en.js';
+import { currentEnDict } from './i18n/dict.js';
 import { readStoredLocale } from './i18n/locale.js';
 import { type TVars, translate } from './i18n/translate.js';
 import { safeLocalStorage } from './safe-storage.js';
@@ -415,7 +415,7 @@ export async function showPendingRollbackNotice(): Promise<void> {
   const notice = await updates.rollbackNotice();
   if (notice === null) return;
   const t = (source: string, vars?: TVars) =>
-    translate(readStoredLocale(safeLocalStorage()), EN, source, vars);
+    translate(readStoredLocale(safeLocalStorage()), currentEnDict(), source, vars);
   const title = t('Cairn 回滚了更新');
   const line = t('{failed} 未能启动，Cairn 已恢复到 {restored}。', {
     failed: notice.failedVersion,

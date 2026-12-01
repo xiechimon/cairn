@@ -9,7 +9,7 @@ import {
   TASK_COMPUTER_OFFLINE,
 } from '@cairn/shared';
 import { ApiError } from '../api/client.js';
-import { EN } from '../i18n/en.js';
+import { currentEnDict } from '../i18n/dict.js';
 import { activeLocale } from '../i18n/locale.js';
 import { type TFunc, translate } from '../i18n/translate.js';
 import { safeLocalStorage } from '../safe-storage.js';
@@ -128,7 +128,7 @@ export function describeError(
 
 export function describeErrorForToast(error: unknown): string | null {
   const locale = activeLocale(safeLocalStorage());
-  return describeError(error, (source, vars) => translate(locale, EN, source, vars), {
+  return describeError(error, (source, vars) => translate(locale, currentEnDict(), source, vars), {
     serverText: false,
   });
 }

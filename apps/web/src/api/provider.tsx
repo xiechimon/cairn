@@ -14,7 +14,7 @@ import {
   SCENARIO_PARAM,
   SCENARIOS_ENABLED,
 } from '../fixtures/scenario.js';
-import { EN } from '../i18n/en.js';
+import { currentEnDict } from '../i18n/dict.js';
 import { activeLocale } from '../i18n/locale.js';
 import { useI18n } from '../i18n/provider.js';
 import { translate } from '../i18n/translate.js';
@@ -70,10 +70,13 @@ export function createProductQueryClient(): QueryClient {
             if (errorWasSurfaced(error)) return;
             const locale = activeLocale();
             const action = context?.meta?.action;
+            const dict = currentEnDict();
             toastError(
               action === undefined
-                ? translate(locale, EN, '操作失败，请重试。')
-                : translate(locale, EN, '{action}失败', { action: translate(locale, EN, action) }),
+                ? translate(locale, dict, '操作失败，请重试。')
+                : translate(locale, dict, '{action}失败', {
+                    action: translate(locale, dict, action),
+                  }),
               error,
             );
           }, 0);

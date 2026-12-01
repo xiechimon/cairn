@@ -1,3 +1,4 @@
+import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
 import { Skeleton } from './ui/skeleton.js';
 
@@ -5,6 +6,10 @@ const REPLY_LINES = ['w-full', 'w-11/12', 'w-4/5', 'w-2/3'];
 
 export function ConversationSkeleton({ className }: { className?: string }) {
   const { t } = useI18n();
+  const shown = useDelayedLoading(true);
+  if (!shown) {
+    return <div aria-busy="true" className={`min-h-32 ${className ?? ''}`} />;
+  }
   return (
     <div
       data-testid="conversation-skeleton"

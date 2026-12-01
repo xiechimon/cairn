@@ -11,7 +11,7 @@ import {
   Vault,
   X,
 } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { type To, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -24,9 +24,12 @@ import {
 } from '../components/settings/settings-nav.js';
 import { SettingsSearch } from '../components/settings/settings-search.js';
 import { SettingsMatchProvider, SettingsRows } from '../components/settings-list.js';
+import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
+import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { resolveScenario } from '../fixtures/scenario.js';
+import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
 import {
   cancelDialogEscape,
@@ -35,15 +38,6 @@ import {
   useTypeToFocus,
 } from '../overlay/hotkeys.js';
 import { EmbeddedShell } from '../pages/shell.js';
-import { MachinesPage } from '../resources/machines-page.js';
-import { McpServersPage } from '../resources/mcp-servers-page.js';
-import { ModelRoutingPage } from '../resources/model-routing-page.js';
-import { SecretsPage } from '../resources/secrets-page.js';
-import { SkillsPage } from '../resources/skills-page.js';
-import { VaultPage } from '../resources/vault-page.js';
-import { AccountPage } from '../routes/account-page.js';
-import { ImConnectionsPage } from '../routes/im-page.js';
-import { RemoteAccessPage } from '../routes/remote-access-page.js';
 import { safeSetItem } from '../safe-storage.js';
 import {
   isSettingsSectionId,
@@ -52,6 +46,43 @@ import {
   type SettingsSectionId,
   storedSettingsSection,
 } from './settings-href.js';
+
+const MachinesPage = retryableLazy(() =>
+  import('../resources/machines-page.js').then((m) => ({ default: m.MachinesPage })),
+);
+const McpServersPage = retryableLazy(() =>
+  import('../resources/mcp-servers-page.js').then((m) => ({ default: m.McpServersPage })),
+);
+const ModelRoutingPage = retryableLazy(() =>
+  import('../resources/model-routing-page.js').then((m) => ({ default: m.ModelRoutingPage })),
+);
+const SecretsPage = retryableLazy(() =>
+  import('../resources/secrets-page.js').then((m) => ({ default: m.SecretsPage })),
+);
+const SkillsPage = retryableLazy(() =>
+  import('../resources/skills-page.js').then((m) => ({ default: m.SkillsPage })),
+);
+const VaultPage = retryableLazy(() =>
+  import('../resources/vault-page.js').then((m) => ({ default: m.VaultPage })),
+);
+const AccountPage = retryableLazy(() =>
+  import('../routes/account-page.js').then((m) => ({ default: m.AccountPage })),
+);
+const ImConnectionsPage = retryableLazy(() =>
+  import('../routes/im-page.js').then((m) => ({ default: m.ImConnectionsPage })),
+);
+const RemoteAccessPage = retryableLazy(() =>
+  import('../routes/remote-access-page.js').then((m) => ({ default: m.RemoteAccessPage })),
+);
+
+function SettingsPanelFallback() {
+  const shown = useDelayedLoading(true);
+  return (
+    <div className="flex flex-1 items-center justify-center py-12" aria-busy="true">
+      {shown ? <RingSpinner className="size-5 text-content-tertiary" /> : null}
+    </div>
+  );
+}
 
 function storePickedSection(target: EventTarget): void {
   if (!(target instanceof Element)) return;
@@ -467,7 +498,7 @@ export function SettingsDialog({
             <div data-testid="settings-body" className="flex min-h-0 flex-auto">
               <SettingsMatchProvider value={matchLabel}>
                 <EmbeddedShell.Provider value={{ toolbarSlot, titleMetaSlot }}>
-                  {body}
+                  <Suspense fallback={<SettingsPanelFallback />}>{body}</Suspense>
                 </EmbeddedShell.Provider>
               </SettingsMatchProvider>
             </div>

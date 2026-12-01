@@ -5,7 +5,7 @@ import { Button } from '../components/ui/button.js';
 import { toastError } from '../components/ui/toaster.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { desktopUpdates } from '../desktop-shell.js';
-import { EN } from '../i18n/en.js';
+import { currentEnDict } from '../i18n/dict.js';
 import { activeLocale } from '../i18n/locale.js';
 import { useI18n } from '../i18n/provider.js';
 import { type TFunc, translate } from '../i18n/translate.js';
@@ -38,7 +38,8 @@ export function updateInstallRefusalCopy(reason: string, t: TFunc): string {
 export async function updateDesktopNow(): Promise<void> {
   const bridge = desktopUpdates();
   if (bridge === null) return;
-  const t: TFunc = (source, vars) => translate(activeLocale(safeLocalStorage()), EN, source, vars);
+  const t: TFunc = (source, vars) =>
+    translate(activeLocale(safeLocalStorage()), currentEnDict(), source, vars);
   try {
     if (!installable(await bridge.state())) await bridge.check();
     const current = await bridge.state();

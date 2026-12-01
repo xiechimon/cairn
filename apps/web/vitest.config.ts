@@ -15,6 +15,7 @@ export default defineConfig({
   test: {
     fsModuleCache: true,
     maxWorkers: workers,
+    setupFiles: ['./test/vitest-i18n-setup.ts'],
     include: ['test/**/*.test.ts'],
   },
 });

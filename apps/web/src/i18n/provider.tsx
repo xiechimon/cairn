@@ -5,7 +5,7 @@ import { api } from '../api/client.js';
 import { DEMO_MODE } from '../demo/demo-gate.js';
 import { useDesktopLocaleSync } from '../desktop-shell.js';
 import { safeLocalStorage } from '../safe-storage.js';
-import { EN } from './en.js';
+import { currentEnDict, hasEnDictLoaded, loadEnDict } from './dict.js';
 import {
   applyLocaleLang,
   type Locale,
@@ -35,8 +35,21 @@ export function I18nProvider({
   const [locale, setLocaleState] = useState<Locale>(
     () => initialLocale ?? readStoredLocale(safeLocalStorage()),
   );
+  const [enDict, setEnDict] = useState<Record<string, string>>(() => currentEnDict());
   setActiveLocale(locale);
   useDesktopLocaleSync(locale);
+  useEffect(() => {
+    if (locale !== 'en' || hasEnDictLoaded()) return;
+    let cancelled = false;
+    void loadEnDict()
+      .then((loaded) => {
+        if (!cancelled) setEnDict(loaded);
+      })
+      .catch((error) => console.debug('cairn: recoverable operation failed', error));
+    return () => {
+      cancelled = true;
+    };
+  }, [locale]);
   const applyLocale = useCallback((next: Locale) => {
     persistLocale(next, safeLocalStorage());
     applyLocaleLang(next);
@@ -45,6 +58,11 @@ export function I18nProvider({
   }, []);
   const setLocale = useCallback(
     (next: Locale) => {
+      if (next === 'en' && !hasEnDictLoaded()) {
+        void loadEnDict()
+          .then(setEnDict)
+          .catch((error) => console.debug('cairn: recoverable operation failed', error));
+      }
       applyLocale(next);
       void api
         .patch('/api/user/me', { locale: next })
@@ -83,8 +101,9 @@ export function I18nProvider({
     );
   }, [initialLocale]);
   const t = useMemo<TFunc>(
-    () => (source: string, vars?: TVars) => translate(locale, EN, source, vars),
-    [locale],
+    () => (source: string, vars?: TVars) =>
+      translate(locale, hasEnDictLoaded() ? currentEnDict() : enDict, source, vars),
+    [locale, enDict],
   );
   const value = useMemo(() => ({ locale, setLocale, t }), [locale, setLocale, t]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;

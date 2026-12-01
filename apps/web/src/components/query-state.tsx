@@ -3,6 +3,7 @@ import { TriangleAlert } from 'lucide-react';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useConnectionOutage } from '../api/connection-state.js';
 import { useLiveData } from '../api/provider.js';
+import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
 import { EmptyState } from './empty-state.js';
 import { Skeleton } from './ui/skeleton.js';
@@ -79,6 +80,7 @@ export function QueryBoundary({
   const { connected, retryNow } = useConnectionOutage();
   const effective = withTeamsFailure(query, teamsQuery);
   const phase = queryPhase(effective, isEmpty, errorWins);
+  const showSkeleton = useDelayedLoading(phase === 'loading');
   const wasDisconnectedRef = useRef(false);
   useEffect(() => {
     if (!connected) {
@@ -90,6 +92,9 @@ export function QueryBoundary({
     if (effective?.isError) void effective.refetch();
   }, [connected, effective]);
   if (phase === 'loading') {
+    if (!showSkeleton) {
+      return <div data-testid="query-loading-delay" aria-busy="true" className={cn('min-h-16', className)} />;
+    }
     return (
       <div
         data-testid="query-loading"
