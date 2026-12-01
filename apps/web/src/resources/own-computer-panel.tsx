@@ -32,10 +32,9 @@ export function ownComputerPanelState(input: {
 
 export function shouldShowOwnComputer(machine: MachineRow): boolean {
   return (
-    machine.kind === 'local' &&
-    (machine.capabilities?.ownComputer === true ||
-      machine.capabilities?.ownComputerShell === true ||
-      machine.capabilities?.osPlatform === 'darwin')
+    machine.capabilities?.ownComputer === true ||
+    machine.capabilities?.ownComputerShell === true ||
+    (machine.kind === 'local' && machine.capabilities?.osPlatform === 'darwin')
   );
 }
 
@@ -98,7 +97,8 @@ export function useOwnComputerRow(machine: MachineRow): {
     };
   }, [hostBridge]);
 
-  const bridge = live && hostLocal === true ? ownComputerBridge() : undefined;
+  const bridge =
+    live && hostLocal === true && machine.kind === 'local' ? ownComputerBridge() : undefined;
   const [localPermissions, setLocalPermissions] = useState<HostPermissions | null>(null);
   const [checking, setChecking] = useState(false);
   const screen = machine.capabilities?.ownComputer === true;

@@ -82,4 +82,34 @@ describe('own-computer panel host boundary', () => {
     expect(html).not.toContain('data-testid="own-computer-guide"');
     expect(html).not.toContain('data-testid="own-computer-recheck"');
   });
+
+  it('shows the permission state of an enrolled remote Mac that advertises own-computer control', () => {
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(OwnComputerHarness, {
+          machine: { ...MAC_NEEDING_ACCESS, id: 'm-laptop', kind: 'remote' },
+        }),
+      }),
+    );
+    expect(html).toContain('data-testid="own-computer-status"');
+    expect(html).toContain('data-testid="own-computer-meta"');
+  });
+
+  it('keeps a remote runner without own-computer capabilities free of Mac guidance', () => {
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(OwnComputerHarness, {
+          machine: {
+            ...MAC_NEEDING_ACCESS,
+            id: 'm-box',
+            kind: 'remote',
+            capabilities: { mcpServers: [], skills: [], osPlatform: 'darwin' },
+          },
+        }),
+      }),
+    );
+    expect(html).not.toContain('data-testid="own-computer-meta"');
+  });
 });
