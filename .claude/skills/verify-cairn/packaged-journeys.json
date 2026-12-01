@@ -32,10 +32,6 @@
       "features": ["message-workspace-files"],
       "modes": ["local-server", "remote-server", "browser"]
     },
-    "cloud-account": {
-      "features": ["cloud-account"],
-      "modes": ["local-server", "remote-server", "browser"]
-    },
     "conversation-model": {
       "features": ["conversation-model"],
       "modes": ["local-server", "remote-server", "browser"]

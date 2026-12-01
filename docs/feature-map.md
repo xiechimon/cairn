@@ -15,11 +15,11 @@
 
 | Item | Count |
 |---|---|
-| Features | 58 |
-| status shipped | 49 |
+| Features | 57 |
+| status shipped | 48 |
 | status partial | 8 |
 | status planned | 1 |
-| research, frontend design and backend design all present or not applicable | 32 |
+| research, frontend design and backend design all present or not applicable | 31 |
 | Research gaps | 13 |
 | Frontend design gaps | 12 |
 | Backend design gaps | 16 |
@@ -49,7 +49,6 @@
 | [Thread PR panel](#thread-pr-panel) | 1 | shipped | yes | yes | yes |  |
 | [Thread transcript and work trace](#thread-transcript) | 1 | shipped | yes | yes | yes |  |
 | [Threads](#threads) | 1 | shipped | yes | yes | yes |  |
-| [In-app Cairn Cloud account & billing](#cloud-account) | 2 | shipped | n/a | yes | yes |  |
 | [Model for one conversation](#conversation-model) | 2 | shipped | gap | yes | yes | B7 |
 | [Desktop app](#desktop-app) | 2 | planned | yes (not on main) | gap | gap | B6 |
 | [First run](#first-run) | 2 | shipped | yes (not on main) | yes | gap | B6 |
@@ -349,14 +348,6 @@ Small surfaces that work today without research or design: the Coordinator MCP f
 - Research: [docs/research/r12-save-and-start-behavior.md](research/r12-save-and-start-behavior.md), [docs/research/r14-orchestration-parent-card.md](research/r14-orchestration-parent-card.md), [docs/research/branch-model-2026-11-08.md](research/branch-model-2026-11-08.md) (not on main), [docs/research/duet-proactive-coordinator.md](research/duet-proactive-coordinator.md)
 - Frontend design: [docs/design/references/thread-review](design/references/thread-review), [docs/design/claude-ai-spec.md](design/claude-ai-spec.md)
 - Backend design: [docs/spec/23-rework-to-original-branch-and-pr-convergence.md](spec/23-rework-to-original-branch-and-pr-convergence.md), [docs/design/runtime-memory-out-of-tree.md](design/runtime-memory-out-of-tree.md), [docs/research/branch-model-2026-11-08.md](research/branch-model-2026-11-08.md) (not on main), [docs/design/duet-shaped-clients.md](design/duet-shaped-clients.md)
-
-### cloud-account
-
-**In-app Cairn Cloud account & billing** (shipped). Bottom-left sidebar account identity and upward popover (`SidebarAccount`): shows local user display name by default, connects via Clerk PKCE on Cairn Cloud to display Clerk avatar and name, launches hosted Creem subscription checkout and Customer Billing Portal, opens or switches to the ready Cloud workspace, links to local backup migration, and disconnects cleanly.
-
-- Research: n/a: the binding contract is docs/design/in-app-cloud-account.md and the owner-selected Direction 1 prototype
-- Frontend design: [docs/design/surfaces/sidebar.md](design/surfaces/sidebar.md)
-- Backend design: [docs/design/in-app-cloud-account.md](design/in-app-cloud-account.md)
 
 ### conversation-model
 

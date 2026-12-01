@@ -11,7 +11,6 @@ import { limitApiRequestBody } from './lib/request-body-limit.js';
 import { runWithLocale } from './lib/request-locale.js';
 import { registerTokenAuth } from './lib/token-auth.js';
 import { registerRoutes } from './routes.js';
-import { registerCloudRoutes } from './routes-cloud.js';
 import { registerMachineAuth, registerMachineRoutes } from './routes-machine.js';
 import { registerRemoteRoutes } from './routes-remote.js';
 import { resolveBrowserSession } from './services/browser-session.js';
@@ -138,7 +137,6 @@ export function createApp(ctx: AppContext, logger?: Logger): Hono {
   registerRoutes(app, ctx);
   registerMachineRoutes(app, ctx);
   registerRemoteRoutes(app, ctx);
-  registerCloudRoutes(app, ctx);
   if (ctx.webDir) registerStaticSpa(app, ctx.webDir);
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));

@@ -91,9 +91,7 @@ For optional Claude Code tasks, install `claude` on each Runner and connect a su
 
 ## "Wait, what are you selling?"
 
-Today, nothing. All code is Apache-2.0 with no feature gating; only a private, rotating holdout subset of the eval task set stays unpublished. There is no hosted service and no resold compute: Cairn runs on your machines with your subscriptions.
-
-Direction: an official paid hosted service, Cairn Cloud, is planned and not available yet. Self-hosting stays free with full functionality.
+Today, nothing. All code is Apache-2.0 with no feature gating; only a private, rotating holdout subset of the eval task set stays unpublished. There is no hosted service and no resold compute: Cairn runs on your machines with your subscriptions. Self-hosting stays free with full functionality.
 
 ## Who it's for
 

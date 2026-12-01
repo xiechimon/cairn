@@ -419,12 +419,6 @@
       "userScenario": "Nothing to set: the repository's own CI sets it on a preflight run so each light vitest shard runs only the test files that change can reach."
     },
     {
-      "type": "env",
-      "key": "CAIRN_CLOUD_URL",
-      "scope": "product",
-      "userScenario": "A Mac desktop user never sets it: the desktop app supplies the hosted Cairn Cloud URL automatically so signing in and subscribing work from the sidebar account popover, and self-hosted users can set off to hide cloud features."
-    },
-    {
       "type": "setting",
       "key": "chiefSendMessageBodySchema.tz",
       "userScenario": "Nothing to set: the page sends the browser's timezone with each message, so the Coordinator's Now line and a new one-off reminder use the user's local time instead of the server's."
