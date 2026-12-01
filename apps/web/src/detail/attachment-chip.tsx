@@ -50,7 +50,7 @@ export function AttachmentChip({
           onOpen();
         }}
       >
-        <img src={href} alt={name} className={`spec-chip-img ${SPEC_CHIP_IMG}`} />
+        <img src={href} alt={name} className={SPEC_CHIP_IMG} />
       </Button>
     );
   }
@@ -63,7 +63,7 @@ export function AttachmentChip({
         rel="noopener noreferrer"
         title={name}
       >
-        <img src={href} alt={name} className={`spec-chip-img ${SPEC_CHIP_IMG}`} />
+        <img src={href} alt={name} className={SPEC_CHIP_IMG} />
       </a>
     );
   }

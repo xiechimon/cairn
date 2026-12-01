@@ -378,7 +378,7 @@ export function TrayPage() {
       </div>
 
       {awake !== undefined && (
-        <div className="tray-awake">
+        <div>
           <Button
             ref={awakeRef}
             variant="ghost"

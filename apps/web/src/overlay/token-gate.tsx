@@ -129,9 +129,7 @@ function ClerkSignInCard({
       className="token-gate flex w-104 max-w-[calc(100vw-48px)] flex-col gap-3 rounded-(--radius-sheet) bg-card p-6 shadow-(--e2) ring-1 ring-border"
       data-testid="clerk-sign-in-gate"
     >
-      <h1 className="token-gate-title m-0 text-heading font-semibold text-foreground">
-        {t('登录 Cairn')}
-      </h1>
+      <h1 className="m-0 text-heading font-semibold text-foreground">{t('登录 Cairn')}</h1>
       <p className="m-0 text-meta leading-normal text-content-secondary">
         {t('使用已授权的账号登录，即可同步访问此实例。')}
       </p>
@@ -250,9 +248,7 @@ function PasswordSignInCard({
       className="token-gate flex w-90 max-w-[calc(100vw-48px)] flex-col gap-3 rounded-(--radius-sheet) bg-card p-6 shadow-(--e2) ring-1 ring-border"
       data-testid="password-sign-in-gate"
     >
-      <h1 className="token-gate-title m-0 text-heading font-semibold text-foreground">
-        {t('登录 Cairn')}
-      </h1>
+      <h1 className="m-0 text-heading font-semibold text-foreground">{t('登录 Cairn')}</h1>
       {missing ? (
         <p
           className="m-0 text-meta leading-normal text-content-secondary"
