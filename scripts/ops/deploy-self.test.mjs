@@ -1460,6 +1460,55 @@ test('watcher queries a superseded commit without its own CI run only once and l
   }
 });
 
+test('watcher deploys a head whose first CI run failed and was later rerun green', async () => {
+  const f = await fixture();
+  try {
+    const target = pushTarget(f, 'rerun-green');
+    f.evidenceState.set(`ci:${target}`, [
+      {
+        head_sha: target,
+        head_branch: 'main',
+        event: 'push',
+        status: 'completed',
+        conclusion: 'failure',
+      },
+    ]);
+    const red = await f.run(WATCH);
+    assert.match(red.stdout, /no deploy target: 1 commit\(s\).* not green/);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), f.previous);
+    f.evidenceState.delete(`ci:${target}`);
+    const green = await f.run(WATCH);
+    assert.equal(green.status, 0, green.stderr + green.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+  } finally {
+    f.close();
+  }
+});
+
+test('watcher rechecks a stale cached red verdict left by an earlier failed run', async () => {
+  const f = await fixture();
+  try {
+    const target = pushTarget(f, 'stale-red');
+    const cacheDir = join(f.state, 'github-evidence');
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileSync(
+      join(cacheDir, `${target}.json`),
+      JSON.stringify({
+        green: false,
+        final: true,
+        reason: 'run completed/failure',
+        at: '2026-12-01T21:38:46Z',
+        sha: target,
+      }),
+    );
+    const result = await f.run(WATCH);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+  } finally {
+    f.close();
+  }
+});
+
 test('build_target runs from apps/server and aborts before snapshot or restart when server build fails', async () => {
   const f = await fixture();
   try {

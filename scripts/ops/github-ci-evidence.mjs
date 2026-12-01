@@ -12,6 +12,8 @@ function usage() {
 
 const NOT_GREEN_EXIT = 1;
 const API_ERROR_EXIT = 3;
+const NO_RUN_REASON = 'no push run of its own';
+const RED_RECHECK_MS = 5 * 60_000;
 const rawArgs = process.argv.slice(2);
 const superseded = rawArgs.includes('--superseded');
 const args = new Map();
@@ -30,7 +32,8 @@ const cachePath = join(cacheDir, `${sha}.json`);
 try {
   const cached = JSON.parse(readFileSync(cachePath, 'utf8'));
   if (cached.green === true) process.exit(0);
-  if (cached.final === true) {
+  const fresh = Date.now() - Date.parse(cached.at) < RED_RECHECK_MS;
+  if (cached.reason === NO_RUN_REASON || (superseded && fresh)) {
     console.error(`main push CI is not successful on ${sha}: ${cached.reason} (cached)`);
     process.exit(NOT_GREEN_EXIT);
   }
@@ -100,11 +103,8 @@ try {
   const run = runs.workflow_runs?.[0];
   const bound = [run?.head_sha, run?.head_branch, run?.event, run?.status, run?.conclusion];
   if (bound.join('\t') !== [sha, 'main', 'push', 'completed', 'success'].join('\t')) {
-    const reason = !run
-      ? 'no push run of its own'
-      : `run ${run.status}/${run.conclusion ?? 'none'}`;
-    const definitive = run ? run.status === 'completed' : superseded;
-    if (definitive) writeVerdict({ green: false, final: true, reason });
+    const reason = !run ? NO_RUN_REASON : `run ${run.status}/${run.conclusion ?? 'none'}`;
+    if (run ? run.status === 'completed' : superseded) writeVerdict({ green: false, reason });
     fail(`main push CI is not successful on ${sha}: ${reason}`);
   }
 
