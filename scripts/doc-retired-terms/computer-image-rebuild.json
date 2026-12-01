@@ -1,6 +1,6 @@
 {
   "pattern": "\\brebuild the computer image\\b",
   "canary": "rebuild the computer image",
-  "reason": "the built-in Linux VM and its image are gone; a Mac browser comes from the app itself (docs/design/mac-host-browser.md)",
+  "reason": "the built-in Linux VM and its image are gone; a Mac browser comes from the app itself (docs/design/agent-browser-builtin.md)",
   "baseline": {}
 }

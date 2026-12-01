@@ -34,6 +34,6 @@ All Cairn project data, SQLite databases, git worktrees, and encrypted credentia
 - **At-rest encryption:** Model API keys, subscription tokens, team secrets, Vault items, and integration credentials inside `server.db` are encrypted with `secretbox.key`. Always back up `secretbox.key` alongside `server.db` ([Backup guide](/guides/backup-and-migrate-cairn-data/)).
 - **No plaintext shell leaks:** Team secrets are retrieved explicitly through Cairn's audited retrieval channel instead of being exported into every child shell environment.
 - **Runner log redaction:** Before step transcripts are saved on your own server, the Runner scrubs token patterns (`sk-`, `token=`, bearer headers) with `[REDACTED]`, and skips upload if redaction cannot run.
-- **Browser profile separation:** On macOS, the Coordinator's browser keeps its own isolated profile directories under `mac-browser/profiles/` rather than reading your personal Chrome profile.
+- **Browser profile separation:** On every computer, the Coordinator's browser keeps its own isolated profile directories under `browser-profiles/` rather than reading your personal Chrome profile.
 
 Written with AI assistance from the Cairn source, verified on 2026-11-27 against desktop-v0.1.790.
