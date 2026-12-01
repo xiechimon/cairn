@@ -223,7 +223,7 @@ Not yet measured, owed before row 5 lands: noVNC in a real browser (on the Mac m
 | Row | State | Landed SHA |
 |---|---|---|
 | 1 | landed (prod deploy pending) | 67bbcf764 |
-| 2 | in preflight (Cairn fallback browser, stealth, fill_secret, CloakBrowser handling removed; the cloakbrowser dependency and lockfile entry wait for the owner) | pending |
+| 2 | landed (cloakbrowser dependency removed in the follow-up commit) | 2d1085575 |
 | 3 | not started | |
 | 4 | not started | |
 | 5 | not started | |
