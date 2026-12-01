@@ -227,7 +227,12 @@ export async function runCoordinatorTurn(
     }
     deps.setupPhase?.('conversation');
     const systemPrompt = withWebResearchGuidance(claimed.chief.systemPrompt);
-    const reused = deps.volatile?.instructions(rootKey, systemPrompt, stepId);
+    const reused = deps.volatile?.instructions(
+      rootKey,
+      systemPrompt,
+      stepId,
+      `${provider}/${modelId}`,
+    );
     const instructions = reused?.text ?? systemPrompt;
     if (reused !== undefined && instructions !== systemPrompt)
       await api.reusedInstructions?.(stepId, reused.sentBy);

@@ -14,6 +14,7 @@ import {
 import { openCoordinatorHarness } from '../../src/coordinator/runtime/harness.js';
 import { createCoordinatorModels } from '../../src/coordinator/runtime/models.js';
 import { stepProvider } from '../../src/coordinator/runtime/provider.js';
+import { createServerRuntime } from '../../src/coordinator/runtime/server-runtime.js';
 import {
   coordinatorToolsExtension,
   createConversationGate,
@@ -686,6 +687,340 @@ describe('replayed thinking keeps the prefix it was signed with', () => {
       await after.harness.close(ctx);
     } finally {
       await anthropic.close();
+    }
+  });
+});
+
+describe('model-aware TTL and persisted volatile prefix state', () => {
+  it('expires warm prefix after 5 minutes for non-Anthropic-1h models', async () => {
+    const dir = makeTestTempDir('coord-model-ttl-');
+    dirs.push(dir);
+    let clock = 10_000;
+    const faux = fauxProvider({
+      provider: 'opencode-go',
+      models: [{ id: 'deepseek-v4.1-flash', contextWindow: 200_000 }],
+      tokensPerSecond: 1e9,
+    });
+    const requests: Array<{ serialized: string; messages: { role: string; content: unknown }[] }> =
+      [];
+    faux.setResponses([
+      (c) => {
+        requests.push({ serialized: JSON.stringify(c), messages: c.messages });
+        return fauxAssistantMessage(
+          [
+            fauxToolCall('todos', {}),
+            fauxToolCall('todos', {}),
+            fauxToolCall('todos', {}),
+            fauxToolCall('todos', {}),
+          ],
+          { stopReason: 'toolUse' },
+        );
+      },
+      (c) => {
+        requests.push({ serialized: JSON.stringify(c), messages: c.messages });
+        return fauxAssistantMessage('turn 1 done');
+      },
+      (c) => {
+        requests.push({ serialized: JSON.stringify(c), messages: c.messages });
+        return fauxAssistantMessage('turn 2 done');
+      },
+    ]);
+    const models = createCoordinatorModels([faux.provider]);
+    const volatile = createVolatileContext({ now: () => clock });
+    const api = fakeMachineApi();
+    let test1CallCount = 0;
+    api.relayTool = async () => `RESULT-${++test1CallCount}-${'x'.repeat(2_000)}`;
+    const gate = createConversationGate();
+    const harness = await openCoordinatorHarness(join(dir, 's.sqlite'), models.models, ctx, {
+      extensions: [
+        coordinatorToolsExtension(api, gate),
+        volatileContextExtension(volatile, { now: () => clock }),
+      ],
+    });
+    try {
+      await runCoordinatorTurn(
+        {
+          harness,
+          models,
+          api,
+          context: ctx,
+          heartbeatMs: 1000,
+          now: () => clock,
+          conversationGate: gate,
+          volatile,
+        },
+        chiefStep('s1', 'step 1', 'System V1', 'deepseek-v4.1-flash', 'opencode-go'),
+      );
+      clock += 6 * 60_000;
+      await runCoordinatorTurn(
+        {
+          harness,
+          models,
+          api,
+          context: ctx,
+          heartbeatMs: 1000,
+          now: () => clock,
+          conversationGate: gate,
+          volatile,
+        },
+        chiefStep('s2', 'step 2', 'System V2', 'deepseek-v4.1-flash', 'opencode-go'),
+      );
+      const turn2Req = requests[2];
+      expect(turn2Req?.serialized).toContain('System V2');
+      expect(JSON.stringify(turn2Req?.messages ?? [])).toContain('shortened from');
+    } finally {
+      await harness.close(ctx);
+    }
+  });
+
+  it('persists instructions hash and cold-slim watermark across server-runtime restart', async () => {
+    const dir = makeTestTempDir('coord-persist-prefix-');
+    dirs.push(dir);
+    let clock = 10_000;
+    const captured: Array<{
+      system?: string;
+      messages: Array<{ role: string; content: unknown }>;
+    }> = [];
+    let turnNumber = 0;
+    const server = createServer(async (req, res) => {
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      const parsed = JSON.parse(raw) as {
+        system?: unknown;
+        messages: Array<{ role: string; content: unknown }>;
+      };
+      captured.push({
+        system: typeof parsed.system === 'string' ? parsed.system : JSON.stringify(parsed.system),
+        messages: parsed.messages,
+      });
+      const reqIndex = captured.length;
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const sse = (events: Array<[string, unknown]>) =>
+        events
+          .map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+          .join('');
+      if (turnNumber === 1 && reqIndex === 1) {
+        res.end(
+          sse([
+            [
+              'message_start',
+              {
+                type: 'message_start',
+                message: {
+                  id: 'm1',
+                  type: 'message',
+                  role: 'assistant',
+                  model: 'claude-opus-5-5',
+                  content: [],
+                  stop_reason: null,
+                  stop_sequence: null,
+                  usage: { input_tokens: 10, output_tokens: 5 },
+                },
+              },
+            ],
+            [
+              'content_block_start',
+              {
+                type: 'content_block_start',
+                index: 0,
+                content_block: { type: 'tool_use', id: 'tu1', name: 'todos', input: {} },
+              },
+            ],
+            [
+              'content_block_delta',
+              {
+                type: 'content_block_delta',
+                index: 0,
+                delta: { type: 'input_json_delta', partial_json: '{}' },
+              },
+            ],
+            ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+            [
+              'content_block_start',
+              {
+                type: 'content_block_start',
+                index: 1,
+                content_block: { type: 'tool_use', id: 'tu2', name: 'todos', input: {} },
+              },
+            ],
+            [
+              'content_block_delta',
+              {
+                type: 'content_block_delta',
+                index: 1,
+                delta: { type: 'input_json_delta', partial_json: '{}' },
+              },
+            ],
+            ['content_block_stop', { type: 'content_block_stop', index: 1 }],
+            [
+              'content_block_start',
+              {
+                type: 'content_block_start',
+                index: 2,
+                content_block: { type: 'tool_use', id: 'tu3', name: 'todos', input: {} },
+              },
+            ],
+            [
+              'content_block_delta',
+              {
+                type: 'content_block_delta',
+                index: 2,
+                delta: { type: 'input_json_delta', partial_json: '{}' },
+              },
+            ],
+            ['content_block_stop', { type: 'content_block_stop', index: 2 }],
+            [
+              'content_block_start',
+              {
+                type: 'content_block_start',
+                index: 3,
+                content_block: { type: 'tool_use', id: 'tu4', name: 'todos', input: {} },
+              },
+            ],
+            [
+              'content_block_delta',
+              {
+                type: 'content_block_delta',
+                index: 3,
+                delta: { type: 'input_json_delta', partial_json: '{}' },
+              },
+            ],
+            ['content_block_stop', { type: 'content_block_stop', index: 3 }],
+            [
+              'message_delta',
+              {
+                type: 'message_delta',
+                delta: { stop_reason: 'tool_use', stop_sequence: null },
+                usage: { output_tokens: 10 },
+              },
+            ],
+            ['message_stop', { type: 'message_stop' }],
+          ]),
+        );
+        return;
+      }
+      res.end(
+        sse([
+          [
+            'message_start',
+            {
+              type: 'message_start',
+              message: {
+                id: `m-${reqIndex}`,
+                type: 'message',
+                role: 'assistant',
+                model: 'claude-opus-5-5',
+                content: [],
+                stop_reason: null,
+                stop_sequence: null,
+                usage: { input_tokens: 10, output_tokens: 5 },
+              },
+            },
+          ],
+          [
+            'content_block_start',
+            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+          ],
+          [
+            'content_block_delta',
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } },
+          ],
+          ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+          [
+            'message_delta',
+            {
+              type: 'message_delta',
+              delta: { stop_reason: 'end_turn', stop_sequence: null },
+              usage: { output_tokens: 5 },
+            },
+          ],
+          ['message_stop', { type: 'message_stop' }],
+        ]),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const providerConfig = {
+      kind: 'http' as const,
+      providerId: 'stub',
+      api: 'anthropic-messages' as const,
+      baseUrl: `http://127.0.0.1:${port}`,
+      models: [{ id: 'claude-opus-5-5', name: 'claude-opus-5-5' }],
+      compat: { supportsDeveloperRole: false },
+    };
+    let persistedStoreId: string | null = null;
+    let persistedConversationId: string | null = null;
+    let persistedPiVersion: string | null = null;
+    const makeRuntime = (api: ReturnType<typeof fakeMachineApi>) =>
+      createServerRuntime(
+        {
+          storageDir: dir,
+          heartbeatMs: 1000,
+          routerTools: false,
+          now: () => clock,
+          factsFor: () => ({
+            storeId: persistedStoreId,
+            conversationId: persistedConversationId,
+            lastMirroredEntryId: null,
+            piVersion: persistedPiVersion,
+            hasClaimedStep: true,
+            isLive: () => false,
+            seed: async () => ({
+              rows: [],
+              model: { provider: 'stub', modelId: 'claude-opus-5-5' },
+            }),
+            record: (state) => {
+              persistedStoreId = state.storeId ?? persistedStoreId;
+              persistedConversationId = state.conversationId;
+              persistedPiVersion = state.piVersion;
+            },
+          }),
+        },
+        api,
+      );
+    const binding = () => ({
+      config: providerConfig,
+      modelId: 'claude-opus-5-5',
+      resolveKey: () => 'sk-test',
+    });
+    try {
+      const api1 = fakeMachineApi();
+      let toolCallCount = 0;
+      api1.relayTool = async () => `TOOL-${++toolCallCount}-${'y'.repeat(2_000)}`;
+      const rt1 = makeRuntime(api1);
+      turnNumber = 1;
+      await rt1.runTurn({
+        claimed: chiefStep('s1', 'run tools', 'Sys V1', 'claude-opus-5-5', 'stub'),
+        volatileText: null,
+        router: binding(),
+        summary: binding(),
+      });
+      await rt1.close();
+
+      clock += 60_000;
+      const api2 = fakeMachineApi();
+      const reusedCalls: string[] = [];
+      api2.reusedInstructions = async (_stepId, sentBy) => {
+        reusedCalls.push(sentBy);
+      };
+      const rt2 = makeRuntime(api2);
+      turnNumber = 2;
+      await rt2.runTurn({
+        claimed: chiefStep('s2', 'follow up', 'Sys V2 dynamic', 'claude-opus-5-5', 'stub'),
+        volatileText: null,
+        router: binding(),
+        summary: binding(),
+      });
+      await rt2.close();
+
+      expect(reusedCalls).toEqual(['s1']);
+      const postRestartReq = captured[2];
+      expect(postRestartReq?.system).toContain('Sys V1');
+      expect(postRestartReq?.system).not.toContain('Sys V2 dynamic');
+      const serialized = JSON.stringify(postRestartReq?.messages ?? []);
+      expect(serialized).toContain(`TOOL-2-${'y'.repeat(2_000)}`);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 });

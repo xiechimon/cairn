@@ -1,21 +1,61 @@
+import { createHash } from 'node:crypto';
 import {
   shortEvent,
   transcriptPromptRowId,
   turnStateDelta,
   withHistoryMarker,
 } from '@cairn/shared';
+import type { Context } from '@earendil-works/chord/context';
 import type { Message } from '@earendil-works/pi-ai';
-import { defineExtension, GenerationTask, hook } from '@earendil-works/pi-durable';
 import {
-  ANTHROPIC_LONG_TTL_MS,
-  ANTHROPIC_SHORT_TTL_MS,
-  projectWarmMessages,
-  resolveCacheRetentionTier,
-} from './cold-slim.js';
+  AgentDoc,
+  type ConversationId,
+  defineDoc,
+  defineExtension,
+  GenerationTask,
+  type Harness,
+  hook,
+} from '@earendil-works/pi-durable';
+import { ANTHROPIC_SHORT_TTL_MS, projectWarmMessages, volatileReuseMsFor } from './cold-slim.js';
 
 export interface SentInstructions {
   text: string;
   sentBy: string;
+}
+
+export type VolatilePrefixSnapshot = {
+  sentAt: number;
+  instructionsHash: string;
+  instructionsSentBy: string;
+  slimWatermark: number;
+  sentCount: number;
+};
+
+export interface VolatileHydrateState {
+  sentAt: number;
+  instructions?: SentInstructions;
+  slimWatermark: number;
+  sentCount: number;
+}
+
+export const VolatilePrefixDoc = defineDoc<VolatilePrefixSnapshot>({
+  kind: 'cairn.volatile-prefix',
+  scope: 'conversation',
+  history: 'latest',
+  fork: 'initial',
+  version: 1,
+  initial: () => ({
+    sentAt: 0,
+    instructionsHash: '',
+    instructionsSentBy: '',
+    slimWatermark: 0,
+    sentCount: 0,
+  }),
+  checkpointWhen: () => true,
+});
+
+function hashInstructions(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
 export interface VolatileContext {
@@ -24,34 +64,75 @@ export interface VolatileContext {
   setStep(conversationId: string, stepId: string | null): void;
   step(conversationId: string): string | undefined;
   sent(conversationId: string, at: number): void;
-  instructions(conversationId: string, next: string, stepId: string): SentInstructions;
-}
-
-function defaultReuseMs(): number {
-  return resolveCacheRetentionTier() === 'long' ? ANTHROPIC_LONG_TTL_MS : ANTHROPIC_SHORT_TTL_MS;
+  instructions(
+    conversationId: string,
+    next: string,
+    stepId: string,
+    modelKey?: string,
+  ): SentInstructions;
+  hydrate(conversationId: string, state: VolatileHydrateState): void;
+  recordPrefixState(conversationId: string, sentCount: number, slimWatermark: number): void;
+  prefixSnapshot(conversationId: string): VolatilePrefixSnapshot | undefined;
 }
 
 export function createVolatileContext(
   options: { now?: () => number; reuseMs?: number } = {},
 ): VolatileContext {
   const now = options.now ?? Date.now;
-  const reuseMs = options.reuseMs ?? defaultReuseMs();
+  const fixedReuseMs = options.reuseMs;
   const sections = new Map<string, string>();
   const steps = new Map<string, string>();
   const sentAt = new Map<string, number>();
-  const epochs = new Map<string, SentInstructions>();
+  const epochs = new Map<string, SentInstructions & { hash: string }>();
+  const slimState = new Map<string, { sentCount: number; slimWatermark: number }>();
   return {
     sent: (conversationId, at) => {
       sentAt.set(conversationId, at);
     },
-    instructions: (conversationId, next, stepId) => {
+    instructions: (conversationId, next, stepId, modelKey) => {
       const last = sentAt.get(conversationId);
       const frozen = epochs.get(conversationId);
+      const reuseMs = fixedReuseMs ?? volatileReuseMsFor(modelKey);
       const warm = last !== undefined && now() - last < reuseMs;
-      if (frozen !== undefined && frozen.sentBy !== stepId && warm) return frozen;
+      if (frozen !== undefined && frozen.sentBy !== stepId && warm) {
+        return { text: frozen.text, sentBy: frozen.sentBy };
+      }
       const sent = { text: next, sentBy: stepId };
-      epochs.set(conversationId, sent);
+      epochs.set(conversationId, { ...sent, hash: hashInstructions(next) });
       return sent;
+    },
+    hydrate: (conversationId, state) => {
+      if (state.sentAt > 0 && !sentAt.has(conversationId)) {
+        sentAt.set(conversationId, state.sentAt);
+      }
+      if (state.instructions !== undefined && !epochs.has(conversationId)) {
+        epochs.set(conversationId, {
+          ...state.instructions,
+          hash: hashInstructions(state.instructions.text),
+        });
+      }
+      if (state.sentCount > 0 && !slimState.has(conversationId)) {
+        slimState.set(conversationId, {
+          sentCount: state.sentCount,
+          slimWatermark: state.slimWatermark,
+        });
+      }
+    },
+    recordPrefixState: (conversationId, sentCount, slimWatermark) => {
+      slimState.set(conversationId, { sentCount, slimWatermark });
+    },
+    prefixSnapshot: (conversationId) => {
+      const at = sentAt.get(conversationId);
+      const epoch = epochs.get(conversationId);
+      const slim = slimState.get(conversationId);
+      if (at === undefined && epoch === undefined && slim === undefined) return undefined;
+      return {
+        sentAt: at ?? 0,
+        instructionsHash: epoch?.hash ?? '',
+        instructionsSentBy: epoch?.sentBy ?? '',
+        slimWatermark: slim?.slimWatermark ?? 0,
+        sentCount: slim?.sentCount ?? 0,
+      };
     },
     setStep: (conversationId, stepId) => {
       if (stepId === null) steps.delete(conversationId);
@@ -64,6 +145,60 @@ export function createVolatileContext(
     },
     get: (conversationId) => sections.get(conversationId),
   };
+}
+
+export async function hydrateVolatilePrefix(
+  volatile: VolatileContext,
+  harness: Harness,
+  conversationId: string | ConversationId,
+  context: Context,
+): Promise<void> {
+  const convId = conversationId as ConversationId;
+  const [prefix, agent] = await Promise.all([
+    harness.snapshot(VolatilePrefixDoc, convId, context),
+    harness.snapshot(AgentDoc, convId, context),
+  ]);
+  if (prefix === undefined || prefix.sentAt <= 0) return;
+  const instructions =
+    typeof agent?.instructions === 'string' &&
+    prefix.instructionsHash !== '' &&
+    prefix.instructionsSentBy !== '' &&
+    hashInstructions(agent.instructions) === prefix.instructionsHash
+      ? { text: agent.instructions, sentBy: prefix.instructionsSentBy }
+      : undefined;
+  volatile.hydrate(String(conversationId), {
+    sentAt: prefix.sentAt,
+    ...(instructions === undefined ? {} : { instructions }),
+    slimWatermark: prefix.slimWatermark,
+    sentCount: prefix.sentCount,
+  });
+}
+
+export async function persistVolatilePrefix(
+  volatile: VolatileContext,
+  harness: Harness,
+  conversationId: string | ConversationId,
+  context: Context,
+): Promise<void> {
+  const snap = volatile.prefixSnapshot(String(conversationId));
+  if (snap === undefined || snap.sentAt <= 0) return;
+  await harness.commit(async (tx) => {
+    const doc = await tx.doc(VolatilePrefixDoc, conversationId as ConversationId);
+    if (
+      doc.sentAt === snap.sentAt &&
+      doc.instructionsHash === snap.instructionsHash &&
+      doc.instructionsSentBy === snap.instructionsSentBy &&
+      doc.slimWatermark === snap.slimWatermark &&
+      doc.sentCount === snap.sentCount
+    ) {
+      return;
+    }
+    doc.sentAt = snap.sentAt;
+    doc.instructionsHash = snap.instructionsHash;
+    doc.instructionsSentBy = snap.instructionsSentBy;
+    doc.slimWatermark = snap.slimWatermark;
+    doc.sentCount = snap.sentCount;
+  }, context);
 }
 
 export function withVolatileSection(messages: readonly Message[], section: string): Message[] {
@@ -116,6 +251,7 @@ interface SentRequest {
   sources: string[];
   messages: Message[];
   at: number;
+  slimWatermark: number;
   section?: { text: string; index: number; state?: string };
 }
 
@@ -141,26 +277,53 @@ function sharedLength(a: readonly string[], b: readonly string[]): number {
   return length;
 }
 
+function slimWatermarkOf(original: readonly Message[], projected: readonly Message[]): number {
+  let watermark = 0;
+  for (let i = 0; i < projected.length && i < original.length; i++) {
+    if (projected[i] !== original[i]) watermark = i + 1;
+  }
+  return watermark;
+}
+
 export function volatileContextExtension(
   volatile: VolatileContext,
   options: { now?: () => number; reuseMs?: number } = {},
 ) {
   const now = options.now ?? Date.now;
-  const reuseMs = options.reuseMs ?? defaultReuseMs();
+  const fixedReuseMs = options.reuseMs;
   const sent = new Map<string, SentRequest>();
   return defineExtension({
     name: 'cairn-coordinator-volatile',
     hooks: [
       hook(GenerationTask, {
-        beforeRequest: (request, api) => {
+        beforeRequest: async (request, api, context) => {
           const conversationId = String(api.conversationId);
           const at = now();
+          const agent = await api.snapshot(AgentDoc, api.conversationId, context);
+          const modelKey = agent?.model
+            ? `${agent.model.provider}/${agent.model.modelId}`
+            : undefined;
+          const reuseMs = fixedReuseMs ?? volatileReuseMsFor(modelKey) ?? ANTHROPIC_SHORT_TTL_MS;
           const sources = request.messages.map((message) => JSON.stringify(message));
           const prior = sent.get(conversationId);
           const reused = prior !== undefined && at - prior.at < reuseMs ? prior : undefined;
-          const frozen = reused === undefined ? 0 : sharedLength(reused.sources, sources);
+          const stepId = volatile.step(conversationId);
           const section = volatile.get(conversationId);
-          const shortened = shortenEarlierEvents(request.messages, volatile.step(conversationId));
+          const hydrated =
+            reused === undefined ? volatile.prefixSnapshot(conversationId) : undefined;
+          const hydratedWarm =
+            hydrated !== undefined &&
+            hydrated.sentCount > 0 &&
+            hydrated.sentCount <= request.messages.length &&
+            hydrated.slimWatermark <= hydrated.sentCount &&
+            at - hydrated.sentAt < reuseMs
+              ? hydrated
+              : undefined;
+          const frozen =
+            reused !== undefined
+              ? sharedLength(reused.sources, sources)
+              : (hydratedWarm?.sentCount ?? 0);
+          const shortened = shortenEarlierEvents(request.messages, stepId);
           const projected = projectWarmMessages(shortened);
           const latestUser = projected.findLastIndex((message) => message.role === 'user');
           const sentSection =
@@ -177,7 +340,33 @@ export function volatileContextExtension(
               : section;
           const fresh =
             attach && shown !== undefined ? withVolatileSection(projected, shown) : projected;
-          const messages = [...(reused?.messages.slice(0, frozen) ?? []), ...fresh.slice(frozen)];
+          let prefixMessages: Message[];
+          let slimWatermark: number;
+          if (reused !== undefined) {
+            prefixMessages = reused.messages.slice(0, frozen);
+            slimWatermark =
+              frozen > 0 ? reused.slimWatermark : slimWatermarkOf(request.messages, projected);
+          } else if (hydratedWarm !== undefined) {
+            const slimmedHead =
+              hydratedWarm.slimWatermark > 0
+                ? projectWarmMessages(
+                    shortenEarlierEvents(
+                      request.messages.slice(0, hydratedWarm.slimWatermark),
+                      stepId,
+                    ),
+                    { keepFull: 0, keepRecentMessages: 0, includeCurrentTurn: true },
+                  )
+                : [];
+            prefixMessages = [
+              ...slimmedHead,
+              ...request.messages.slice(hydratedWarm.slimWatermark, hydratedWarm.sentCount),
+            ];
+            slimWatermark = hydratedWarm.slimWatermark;
+          } else {
+            prefixMessages = [];
+            slimWatermark = slimWatermarkOf(request.messages, projected);
+          }
+          const messages = [...prefixMessages, ...fresh.slice(frozen)];
           const recorded =
             attach && section !== undefined
               ? {
@@ -187,10 +376,12 @@ export function volatileContextExtension(
                 }
               : sentSection;
           volatile.sent(conversationId, at);
+          volatile.recordPrefixState(conversationId, messages.length, slimWatermark);
           sent.set(conversationId, {
             sources,
             messages,
             at,
+            slimWatermark,
             ...(recorded === undefined ? {} : { section: recorded }),
           });
           return { messages };

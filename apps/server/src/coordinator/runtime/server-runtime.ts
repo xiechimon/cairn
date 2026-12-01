@@ -24,7 +24,7 @@ import {
   type MemoryFlush,
   type ModelRef,
 } from './compaction.js';
-import { withRegisteredMailConversation } from './conversations.js';
+import { activeConversation, withRegisteredMailConversation } from './conversations.js';
 import { generationTelemetryExtension } from './generation-telemetry.js';
 import { createInputReceipts, type InputReceipts } from './input-receipts.js';
 import { replayCoordinatorInputs } from './input-replay.js';
@@ -54,6 +54,8 @@ import { runCoordinatorTurn } from './turn.js';
 import { createSetupTiming } from './turn-spans.js';
 import {
   createVolatileContext,
+  hydrateVolatilePrefix,
+  persistVolatilePrefix,
   type VolatileContext,
   volatileContextExtension,
 } from './volatile.js';
@@ -62,6 +64,7 @@ export interface ServerRuntimeConfig {
   storageDir: string;
   heartbeatMs: number;
   routerTools: boolean;
+  now?: () => number;
   fixedProviders?: readonly Provider[];
   stopPollMs?: number;
   steerYieldGraceMs?: number;
@@ -158,7 +161,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         : createInputReceipts(threadId, api.inputs, context, (error) =>
             config.onInputError?.(threadId, error),
           );
-    const volatile = createVolatileContext();
+    const volatile = createVolatileContext(config.now === undefined ? {} : { now: config.now });
     const responsiveness = createResponsivenessTracker();
     const toolSteer = createToolSteerYieldController({
       ...(config.steerYieldGraceMs === undefined ? {} : { graceMs: config.steerYieldGraceMs }),
@@ -247,7 +250,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
             }),
           ]
         : []),
-      volatileContextExtension(volatile),
+      volatileContextExtension(volatile, config.now === undefined ? {} : { now: config.now }),
       coordinatorResponsivenessExtension(responsiveness),
       coordinatorCompactionExtension(
         () => summary.ref,
@@ -448,7 +451,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
               context,
               heartbeatMs: config.heartbeatMs,
               ...(config.stopPollMs === undefined ? {} : { stopPollMs: config.stopPollMs }),
-              now: Date.now,
+              now: config.now ?? Date.now,
               conversationGate: current.gate,
               volatile: current.volatile,
               responsiveness: current.responsiveness,
@@ -466,7 +469,28 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
             },
             turn.claimed,
           );
-        if (!mailTurn) return await run(prior.conversationId);
+        if (!mailTurn) {
+          const loadedHarness = await current.harness;
+          const targetConv = await activeConversation(loadedHarness, prior.conversationId, context);
+          if (targetConv !== undefined) {
+            await hydrateVolatilePrefix(current.volatile, loadedHarness, targetConv.id, context);
+          }
+          try {
+            return await run(prior.conversationId);
+          } finally {
+            const settledConv =
+              targetConv ??
+              (await activeConversation(loadedHarness, prior.conversationId, context));
+            if (settledConv !== undefined) {
+              await persistVolatilePrefix(
+                current.volatile,
+                loadedHarness,
+                settledConv.id,
+                context,
+              ).catch(() => {});
+            }
+          }
+        }
         return await withRegisteredMailConversation(
           await current.harness,
           context,

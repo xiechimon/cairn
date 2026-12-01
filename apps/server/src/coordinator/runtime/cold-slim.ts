@@ -16,4 +16,5 @@ export {
   TOOL_RESULT_MAX_CHARS,
   type TurnUsageSnapshot,
   truncateOldToolResults,
+  volatileReuseMsFor,
 } from '@cairn/shared';

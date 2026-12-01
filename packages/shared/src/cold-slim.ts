@@ -71,6 +71,16 @@ export function cacheTtlMsFor(
   return null;
 }
 
+export function volatileReuseMsFor(
+  model: string | null | undefined,
+  env: Record<string, string | undefined> = typeof process !== 'undefined' ? process.env : {},
+): number {
+  const ttl = cacheTtlMsFor(resolveCacheRetentionTier(env), model);
+  return model?.startsWith('anthropic/') === true && ttl === ANTHROPIC_LONG_TTL_MS
+    ? ANTHROPIC_LONG_TTL_MS
+    : ANTHROPIC_SHORT_TTL_MS;
+}
+
 export type ContextResume = 'warm' | 'cold' | 'idle';
 
 export function contextResumeOf(args: {
