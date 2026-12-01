@@ -37,7 +37,7 @@ test('research cards that serve another task never reach the tray', () => {
 test('waiting rows come before running ones, even when the running row is newer', () => {
   const view = {
     questions: [
-      { requestId: 'q', threadId: null, header: '用哪个分支？', createdAt: 5, projectId: null },
+      { requestId: 'q', threadId: null, header: '用哪个分支？', text: '', createdAt: 5, projectId: null },
     ],
     entries: [
       entry(1, 'working', 100, { title: '在跑' }),

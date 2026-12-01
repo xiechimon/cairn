@@ -1,5 +1,5 @@
 import type { ChiefStreamItem } from '../fixtures/records.js';
-import { THREAD_PARAM } from './thread-copy.js';
+import { PANE_PARAM } from './work-panel.js';
 
 export const MESSAGE_PARAM = 'msg';
 export const MAX_MESSAGE_JUMP_PAGES = 20;
@@ -24,17 +24,40 @@ export function messageHitHref(
   hit: { id: string; threadId: string; projectId: string | null },
   currentSearch: string,
 ): string {
+  return landHref(
+    { requestId: hit.id, threadId: hit.threadId, projectId: hit.projectId },
+    currentSearch,
+  );
+}
+
+export function questionHitHref(
+  question: { requestId: string; threadId: string | null; projectId: string | null },
+  currentSearch: string,
+  { keepPane = false }: { keepPane?: boolean } = {},
+): string {
+  return landHref(question, currentSearch, keepPane ? [PANE_PARAM] : []);
+}
+
+function landHref(
+  target: { requestId: string; threadId: string | null; projectId: string | null },
+  currentSearch: string,
+  keep: readonly string[] = [],
+): string {
   const params = new URLSearchParams();
-  const scenario = new URLSearchParams(currentSearch).get('scenario');
+  const current = new URLSearchParams(currentSearch);
+  const scenario = current.get('scenario');
   if (scenario !== null) params.set('scenario', scenario);
-  if (hit.projectId !== null) {
-    params.set('project', hit.projectId);
-    params.set('chat', '1');
-  } else {
-    params.set('chief', hit.threadId);
+  for (const key of keep) {
+    const value = current.get(key);
+    if (value !== null) params.set(key, value);
   }
-  params.set(MESSAGE_PARAM, hit.id);
-  params.delete(THREAD_PARAM);
+  if (target.projectId !== null) {
+    params.set('project', target.projectId);
+    params.set('chat', '1');
+  } else if (target.threadId !== null) {
+    params.set('chief', target.threadId);
+  }
+  params.set(MESSAGE_PARAM, target.requestId);
   return `/app?${params.toString()}`;
 }
 

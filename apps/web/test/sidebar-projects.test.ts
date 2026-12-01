@@ -104,8 +104,8 @@ test('a project waits when one of its tasks or questions waits on the owner', ()
       entry(5, 'finished', 'resolved'),
     ],
     questions: [
-      { requestId: 'q1', threadId: null, header: 'Which?', createdAt: 0, projectId: 'asked' },
-      { requestId: 'q2', threadId: null, header: 'Team-wide?', createdAt: 0, projectId: null },
+      { requestId: 'q1', threadId: null, header: 'Which?', text: 'Which one?', createdAt: 0, projectId: 'asked' },
+      { requestId: 'q2', threadId: null, header: 'Team-wide?', text: '', createdAt: 0, projectId: null },
     ],
   };
   expect([...waitingProjectIds(view)].sort()).toEqual(['asked', 'input']);
@@ -128,8 +128,8 @@ test('a drawer row status is the newest waiting reason, else how many are workin
       at(7, 'quiet', 'resolved', 40),
     ],
     questions: [
-      { requestId: 'q1', threadId: null, header: 'Which?', createdAt: 200, projectId: 'cairn' },
-      { requestId: 'q2', threadId: null, header: 'Keep it?', createdAt: 50, projectId: 'probe' },
+      { requestId: 'q1', threadId: null, header: 'Which?', text: '', createdAt: 200, projectId: 'cairn' },
+      { requestId: 'q2', threadId: null, header: 'Keep it?', text: '', createdAt: 50, projectId: 'probe' },
     ],
   };
   const statuses = projectStatuses(view);
@@ -137,7 +137,7 @@ test('a drawer row status is the newest waiting reason, else how many are workin
   expect(statuses.get('probe')).toEqual({
     kind: 'waiting',
     word: '待回答',
-    what: { key: 'Coordinator 建任务前先问你' },
+    what: { key: '问你一个问题' },
   });
   expect(statuses.get('sandbox')).toEqual({ kind: 'working', count: 2 });
   expect(statuses.has('quiet')).toBe(false);

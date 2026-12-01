@@ -35,7 +35,6 @@ import {
   deadEndBlockers,
   glyphOf,
   isWaiting,
-  type Phrase,
   type QuestionTarget,
   questionRowCopy,
   SECTION_LABEL,
@@ -441,7 +440,6 @@ export function TasksPanel({
   const moved = useMoved(entries, query === undefined || !query.isPending);
   const received = (section: TaskSection) =>
     groups[section].some((entry) => moved.has(entry.todo.id));
-  const say = (phrase: Phrase) => t(phrase.key, phrase.params);
   const row = (entry: TaskEntry) => (
     <PanelTaskRow
       key={entry.todo.id}
@@ -465,9 +463,10 @@ export function TasksPanel({
       title={question.header}
       glyph="question"
       word={t(questionCopy.word)}
-      what={say(questionCopy.what)}
+      what={question.text === '' ? t('Coordinator 在等你回答') : question.text}
       where={questionCopy.where === null ? null : t(questionCopy.where)}
       age={relativeTime(question.createdAt, now, t)}
+      stamp={compactAge(question.createdAt, now)}
       waiting
       why={t('Coordinator 在问你，到对话里回答')}
       check="none"

@@ -1,13 +1,5 @@
 import { ListChecks, MessageSquareWarning, PackageCheck } from 'lucide-react';
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useApiMutations, useProjects, usePrs } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -21,7 +13,6 @@ import { ChiefStatusMark } from '../chief/chief-status-mark.js';
 import { todoGlanceOf } from '../chief/chief-task-refs.js';
 import { offlineCardCovers } from '../chief/coordinator-outage.js';
 import { chiefDraftKeys } from '../chief/draft-keys.js';
-import { questionState } from '../chief/question-state.js';
 import type { ChiefSurface } from '../chief/use-chief-surface.js';
 import { ConversationSkeleton } from '../components/conversation-skeleton.js';
 import { EmptyState } from '../components/empty-state.js';
@@ -48,7 +39,12 @@ import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
 import { HomeSpiral, type SpiralProject } from './home-spiral.js';
 import { LoadingComposer } from './loading-composer.js';
 import { MachineChip, MachinesPanel } from './machines-panel.js';
-import { MAX_MESSAGE_JUMP_PAGES, MESSAGE_PARAM, messageJumpStep } from './message-jump.js';
+import {
+  MAX_MESSAGE_JUMP_PAGES,
+  MESSAGE_PARAM,
+  messageJumpStep,
+  questionHitHref,
+} from './message-jump.js';
 import { NarrowTopControls, useNarrowChrome } from './narrow-chrome.js';
 import { composeRequest } from './open-composer.js';
 import { PhoneTabs } from './phone-tabs.js';
@@ -59,8 +55,6 @@ import { TasksPanel } from './tasks-panel.js';
 import {
   needsYouBadge,
   type QuestionTarget,
-  type QuestionThreadView,
-  questionOpenStep,
   scopeTasks,
   type TasksView,
 } from './tasks-sections.js';
@@ -69,8 +63,6 @@ import { useCloseThread, useOpenThread } from './thread-link.js';
 import { useMarkThreadRead } from './use-mark-thread-read.js';
 import { useMediaQuery, useNarrow } from './use-narrow.js';
 import { PANE_PARAM, paneOf, TASKS_TAB_PARAM, type WorkPane, WorkPanel } from './work-panel.js';
-
-const CHIEF_PARAM = 'chief';
 
 const GREETINGS: [number, string][] = [
   [5, '夜深了'],
@@ -375,47 +367,10 @@ export function HomeC({
   const scopedTasks = useMemo(() => scopeTasks(tasks, projectId), [tasks, projectId]);
   const waitingIds = useMemo(() => waitingProjectIds(tasks), [tasks]);
   const badge = needsYouBadge(scopedTasks.entries, scopedTasks.questions);
-  const [questionTarget, setQuestionTarget] = useState<QuestionTarget | null>(null);
-  useSyncExternalStore(questionState.subscribe, questionState.snapshot, () => 0);
-  const questionView: QuestionThreadView = {
-    threadId: chiefData.threadId ?? null,
-    stream: chiefData.stream ?? [],
-    hasEarlier: chiefData.hasEarlier === true,
-    loadingEarlier: surface.earlier?.loading === true,
-    failedEarlier: surface.earlier?.failed === true,
-    dismissing: questionState.isDismissing,
-    shown: questionScope,
+  const openQuestion = (question: QuestionTarget) => {
+    navigate(questionHitHref(question, location.search, { keepPane: !narrow }));
   };
-  const openQuestion = (target: QuestionTarget) => {
-    const step = questionOpenStep(target, questionView);
-    if (step.kind === 'open-thread') {
-      const params = new URLSearchParams(searchParams);
-      params.set(CHIEF_PARAM, step.threadId);
-      setSearchParams(params, { replace: true, state: location.state });
-    }
-    setQuestionTarget(target);
-  };
-  const questionStep =
-    questionTarget === null || !loaded ? null : questionOpenStep(questionTarget, questionView);
-  const stepKind = questionStep?.kind ?? null;
-  const focusId = questionStep?.kind === 'focus' ? questionStep.requestId : '';
   const loadEarlier = surface.earlier?.onLoad;
-  useEffect(() => {
-    if (questionTarget === null) return;
-    if (stepKind === 'focus') {
-      const id = CSS.escape(focusId);
-      document
-        .querySelector(
-          `[data-testid="chief-stream"] :is([data-request-id="${id}"], [data-reply-source="${id}"])`,
-        )
-        ?.scrollIntoView({ block: 'center' });
-      setQuestionTarget(null);
-    } else if (stepKind === 'load-earlier') {
-      loadEarlier?.();
-    } else if (stepKind === 'missing') {
-      setQuestionTarget(null);
-    }
-  }, [questionTarget, stepKind, focusId, loadEarlier]);
 
   const jumpMessageId = searchParams.get(MESSAGE_PARAM);
   const jumpRef = useRef<{ target: string | null; threadId: string | null; pagesLoaded: number }>({

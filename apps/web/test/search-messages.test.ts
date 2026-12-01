@@ -4,7 +4,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { useSearchResults } from '../src/api/hooks.js';
-import { MAX_MESSAGE_JUMP_PAGES, messageHitHref, messageJumpStep } from '../src/board/message-jump.js';
+import {
+  MAX_MESSAGE_JUMP_PAGES,
+  messageHitHref,
+  messageJumpStep,
+  questionHitHref,
+} from '../src/board/message-jump.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { SearchPanel } from '../src/overlay/search-panel.js';
 
@@ -182,6 +187,29 @@ describe('messageHitHref & messageJumpStep', () => {
     expect(
       messageHitHref({ id: 'm2', threadId: 'ct-coord', projectId: null }, '?thread=t1&pane=made'),
     ).toBe('/app?chief=ct-coord&msg=m2');
+  });
+
+  test('a question row lands on its card through the same message jump the search uses', () => {
+    expect(
+      questionHitHref(
+        { requestId: 'q1', threadId: 'chief-p', projectId: 'p1' },
+        '?scenario=01&project=p1&pane=tasks',
+      ),
+    ).toBe('/app?scenario=01&project=p1&chat=1&msg=q1');
+    expect(
+      questionHitHref({ requestId: 'q2', threadId: 'chief-c', projectId: null }, '?pane=tasks'),
+    ).toBe('/app?chief=chief-c&msg=q2');
+    expect(questionHitHref({ requestId: 'q3', threadId: null, projectId: null }, '')).toBe(
+      '/app?msg=q3',
+    );
+    expect(
+      questionHitHref({ requestId: 'q4', threadId: 'chief-c', projectId: null }, '?pane=tasks', {
+        keepPane: true,
+      }),
+    ).toBe('/app?pane=tasks&chief=chief-c&msg=q4');
+    expect(
+      questionHitHref({ requestId: 'q5', threadId: 'chief-c', projectId: null }, '?pane=tasks'),
+    ).toBe('/app?chief=chief-c&msg=q5');
   });
 
   test('resolves jump steps: idle, focus, load-earlier, wait, and missing on cap/failure/end', () => {

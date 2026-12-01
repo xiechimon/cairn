@@ -30,6 +30,7 @@ export interface StandaloneQuestion {
   requestId: string;
   threadId: string | null;
   header: string;
+  text: string;
   createdAt: number;
   projectId: string | null;
 }
@@ -213,14 +214,15 @@ export function glyphOf(entry: TaskEntry): GlyphKind {
   }
 }
 
-export function questionRowCopy(): TaskRowCopy {
-  return {
-    word: '待回答',
-    what: { key: 'Coordinator 建任务前先问你' },
-    where: '在对话里回答',
-    waiting: true,
-    running: false,
-  };
+export interface QuestionRowCopy {
+  word: string;
+  what: Phrase;
+  where: string;
+  waiting: boolean;
+}
+
+export function questionRowCopy(): QuestionRowCopy {
+  return { word: '待回答', what: { key: '问你一个问题' }, where: '在对话里回答', waiting: true };
 }
 
 export function bySection(entries: readonly TaskEntry[]): Record<TaskSection, TaskEntry[]> {
@@ -255,6 +257,7 @@ export function tasksFromQuery(query: TasksQuery | undefined): TasksView {
         requestId: entry.requestId,
         threadId: entry.threadId,
         header: entry.title,
+        text: entry.content.questions[0]?.question ?? '',
         createdAt: entry.createdAt,
         projectId: entry.projectId,
       });
@@ -277,6 +280,7 @@ export function tasksFromFixture(
       requestId: question.requestId,
       threadId: null,
       header: question.questions[0]?.header ?? '',
+      text: question.questions[0]?.question ?? '',
       createdAt: 0,
       projectId: null,
     })),
@@ -291,37 +295,4 @@ export function scopeTasks(view: TasksView, projectId: string | null): TasksView
   };
 }
 
-export type QuestionTarget = Pick<StandaloneQuestion, 'requestId' | 'threadId'>;
-
-export interface QuestionThreadView {
-  threadId: string | null;
-  stream: readonly ChiefStreamItem[];
-  hasEarlier: boolean;
-  loadingEarlier: boolean;
-  failedEarlier: boolean;
-  dismissing: (requestId: string) => boolean;
-  shown?: ReadonlySet<string> | null;
-}
-
-export type QuestionOpenStep =
-  | { kind: 'open-thread'; threadId: string }
-  | { kind: 'focus'; requestId: string }
-  | { kind: 'load-earlier' }
-  | { kind: 'wait' }
-  | { kind: 'missing' };
-
-export function questionOpenStep(
-  target: QuestionTarget,
-  view: QuestionThreadView,
-): QuestionOpenStep {
-  if (target.threadId !== null && target.threadId !== view.threadId)
-    return { kind: 'open-thread', threadId: target.threadId };
-  const pending = pendingQuestions(view.stream);
-  if (pending.some((question) => question.requestId === target.requestId)) {
-    if (view.dismissing(target.requestId)) return { kind: 'missing' };
-    if (view.shown != null && !view.shown.has(target.requestId)) return { kind: 'missing' };
-    return { kind: 'focus', requestId: target.requestId };
-  }
-  if (!view.hasEarlier || view.failedEarlier) return { kind: 'missing' };
-  return view.loadingEarlier ? { kind: 'wait' } : { kind: 'load-earlier' };
-}
+export type QuestionTarget = Pick<StandaloneQuestion, 'requestId' | 'threadId' | 'projectId'>;
