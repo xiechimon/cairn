@@ -261,7 +261,7 @@ test('list 500 → error row inside the overlay, overlay stays open, breadcrumb 
   const error = page.getByRole('alert');
   await expect(error).toBeVisible();
   await expect(error).toContainText('服务暂时异常，请稍后重试。');
-  await expect(error).toHaveAttribute('title', /boom/);
+  await expect(error.locator('[title]')).toHaveAttribute('title', /boom/);
 
   await expect(page.getByRole('dialog', DIALOG)).toBeVisible();
   await expect(crumb(page, 'e2e')).toBeVisible();
