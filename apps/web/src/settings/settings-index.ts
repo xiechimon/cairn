@@ -96,12 +96,12 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
   {
     section: 'mcp',
     label: '已接入',
-    keywords: ['mcp', 'composio', 'connected', 'connector', 'gmail', 'outlook', 'imap', 'qq'],
+    keywords: ['mcp', 'connected', 'connector', 'gmail', 'outlook', 'imap', 'qq'],
   },
   {
     section: 'mcp',
     label: '可接入',
-    keywords: ['mcp', 'composio', 'catalog', 'mail', 'email', 'slack', 'github', 'notion'],
+    keywords: ['mcp', 'catalog', 'mail', 'email', 'slack', 'github', 'notion'],
   },
   {
     section: 'mcp',
@@ -122,21 +122,6 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
     section: 'secrets',
     label: '转为机密',
     keywords: ['secret', 'mask', 'encrypt', '机密'],
-  },
-  {
-    section: 'vault',
-    label: '网站登录',
-    keywords: ['vault', 'password', 'login', 'username', '密码', '网站'],
-  },
-  {
-    section: 'vault',
-    label: '添加登录',
-    keywords: ['vault', 'password', 'credential', 'login'],
-  },
-  {
-    section: 'vault',
-    label: '网站授权',
-    keywords: ['vault', 'grant', 'authorize', 'browser', 'revoke'],
   },
   {
     section: 'remote',

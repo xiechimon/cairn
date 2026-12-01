@@ -45,7 +45,6 @@ describe('Slice 5.3 web performance optimizations', () => {
       'mcp-servers-page',
       'secrets-page',
       'skills-page',
-      'vault-page',
       'im-page',
       'remote-access-page',
     ]) {

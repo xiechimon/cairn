@@ -137,14 +137,6 @@
       ]
     },
     {
-      "id": "vault",
-      "url": "/app/settings/vault?scenario=vault-list",
-      "ready": "[data-testid=\"vault-new\"]",
-      "sources": [
-        "apps/web/src/resources/vault-page.tsx"
-      ]
-    },
-    {
       "id": "model-routing",
       "url": "/app/settings/routing?scenario=model-routing",
       "ready": "[data-testid=\"routing-section\"]",

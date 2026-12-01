@@ -8,7 +8,6 @@ import {
   SlidersHorizontal,
   Smartphone,
   User,
-  Vault,
   X,
 } from 'lucide-react';
 import { type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
@@ -61,9 +60,6 @@ const SecretsPage = retryableLazy(() =>
 );
 const SkillsPage = retryableLazy(() =>
   import('../resources/skills-page.js').then((m) => ({ default: m.SkillsPage })),
-);
-const VaultPage = retryableLazy(() =>
-  import('../resources/vault-page.js').then((m) => ({ default: m.VaultPage })),
 );
 const AccountPage = retryableLazy(() =>
   import('../routes/account-page.js').then((m) => ({ default: m.AccountPage })),
@@ -200,13 +196,6 @@ const GROUPS: Group[] = [
         Icon: ShieldEllipsis,
         keywords: ['secret', 'env', 'environment', 'token', '密钥', '环境变量', '机密'],
         element: () => <SecretsPage />,
-      },
-      {
-        id: 'vault',
-        label: '保险库',
-        Icon: Vault,
-        keywords: ['vault', 'password', 'login', '密码', '登录', '网站', '网站授权', '代填'],
-        element: () => <VaultPage />,
       },
       {
         id: 'remote',

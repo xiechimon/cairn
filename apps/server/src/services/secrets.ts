@@ -18,7 +18,6 @@ import { project, secret } from '../db/schema.js';
 import { sha256Hex } from '../lib/crypto.js';
 import { conflict, HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { browserPasswordIds } from './browser-passwords.js';
 import { linkedMailSecretIds } from './mail.js';
 import { listedProjects } from './personal-space.js';
 
@@ -48,7 +47,7 @@ function toSecretRecord(row: SecretRow, linked: ReadonlySet<string>): SecretReco
     delivery: row.delivery,
     http: httpPolicyOf(row),
     policyRevision: row.policyRevision,
-    kind: row.usernameCipher !== null ? 'pair' : isEnvRow(row, linked) ? 'env' : 'secret',
+    kind: isEnvRow(row, linked) ? 'env' : 'secret',
     updatedAt: row.updatedAt,
   };
 }
@@ -61,10 +60,7 @@ function sealValue(deps: SecretDeps, value: string, kind: SecretKind) {
 function assertStorable(kind: SecretKind, delivery: SecretDelivery, value: string): void {
   if (kind === 'env' && delivery === 'http')
     throw new HttpError(400, 'an environment variable cannot use http delivery');
-  if (kind === 'pair' && delivery === 'http')
-    throw new HttpError(400, 'a username+password pair cannot use http delivery');
-  if ((kind === 'secret' || kind === 'pair') && value === '')
-    throw new HttpError(400, 'a secret value cannot be empty');
+  if (kind === 'secret' && value === '') throw new HttpError(400, 'a secret value cannot be empty');
 }
 
 function httpPolicyOf(row: SecretRow): SecretHttpPolicy | null {
@@ -148,17 +144,6 @@ export function listSecretsWithEnvValues(deps: SecretDeps, teamId: string): Secr
   });
 }
 
-function pairUsername(deps: SecretDeps, kind: SecretKind, username: string | undefined) {
-  if (kind !== 'pair') {
-    if (username !== undefined)
-      throw new HttpError(400, 'only a username+password pair takes a username');
-    return { usernameCipher: null };
-  }
-  if (username === undefined || username === '')
-    throw new HttpError(400, 'a username+password pair needs a username');
-  return { usernameCipher: deps.box.seal(username) };
-}
-
 export function createSecret(
   deps: SecretDeps,
   input: {
@@ -166,7 +151,6 @@ export function createSecret(
     name: string;
     description?: string | null;
     value: string;
-    username?: string;
     projectId?: string | null;
     delivery?: SecretDelivery;
     http?: SecretHttpPolicy;
@@ -176,7 +160,6 @@ export function createSecret(
   const kind = input.kind ?? 'secret';
   const policy = policyColumns(input.delivery ?? 'plaintext', input.http);
   assertStorable(kind, policy.delivery, input.value);
-  const pair = pairUsername(deps, kind, input.username);
   if (policy.delivery === 'http') assertHttpDeliverable(input.name, input.value);
   const projectId = input.projectId ?? null;
   if (projectId !== null) {
@@ -198,7 +181,7 @@ export function createSecret(
       name: input.name,
       description: input.description ?? null,
       ...sealValue(deps, input.value, kind),
-      ...pair,
+      usernameCipher: null,
       ...policy,
       updatedAt: nowMs(),
     })
@@ -216,43 +199,20 @@ export function updateSecret(
     name?: string;
     description?: string | null;
     value?: string;
-    username?: string;
     delivery?: SecretDelivery;
     http?: SecretHttpPolicy;
-    kind?: 'secret' | 'pair';
+    kind?: 'secret';
   },
 ): SecretRecord {
   const row = getRow(deps, teamId, id);
   if (!row) throw notFound(`secret ${id}`);
   const linked = linkedMailSecretIds(deps.db, teamId);
   const wasEnv = isEnvRow(row, linked);
-  const kind: SecretKind =
-    patch.kind ?? (wasEnv ? 'env' : row.usernameCipher !== null ? 'pair' : 'secret');
-  if (patch.username !== undefined && kind !== 'pair')
-    throw new HttpError(400, 'only a username+password pair takes a username');
-  if (
-    kind === 'pair' &&
-    (patch.username === '' || (row.usernameCipher === null && patch.username === undefined))
-  )
-    throw new HttpError(400, 'a username+password pair needs a username');
-  const usernameCipher =
-    kind === 'pair'
-      ? patch.username !== undefined
-        ? deps.box.seal(patch.username)
-        : row.usernameCipher
-      : null;
+  const kind: SecretKind = patch.kind ?? (wasEnv ? 'env' : 'secret');
   if (patch.name !== undefined && patch.name !== row.name) {
     assertNameFree(deps, teamId, row.projectId, patch.name, id);
   }
   const delivery = patch.delivery ?? row.delivery;
-  if (
-    browserPasswordIds(deps.db, teamId).has(id) &&
-    (delivery !== 'plaintext' || isDaemonReadSecretName(patch.name ?? row.name))
-  )
-    throw new HttpError(
-      400,
-      'a saved browser password must stay a secret, not a service credential',
-    );
   const policy = policyColumns(
     delivery,
     delivery === 'http' ? (patch.http ?? httpPolicyOf(row)) : patch.http,
@@ -285,10 +245,10 @@ export function updateSecret(
         : kind === 'env'
           ? {}
           : { envSeal: null }),
-      usernameCipher,
+      usernameCipher: null,
       ...policy,
       updatedAt: nowMs(),
-      ...(policyChanged || patch.value !== undefined || usernameCipher !== row.usernameCipher
+      ...(policyChanged || patch.value !== undefined
         ? { policyRevision: row.policyRevision + 1 }
         : {}),
     })
@@ -346,7 +306,6 @@ export function openSecretGrants(
 ): SecretGrants {
   if (ids.length === 0) return { values: {}, http: [] };
   const linked = linkedMailSecretIds(deps.db, teamId);
-  const browser = browserPasswordIds(deps.db, teamId);
   const granted = deps.db
     .select()
     .from(secret)
@@ -357,7 +316,7 @@ export function openSecretGrants(
         (row.projectId === null || row.projectId === projectId) &&
         !isMailSecretName(row.name) &&
         !linked.has(row.id) &&
-        !browser.has(row.id),
+        row.usernameCipher === null,
     );
   const names = [...new Set(granted.map((row) => row.name))];
   const projectRows =
@@ -374,7 +333,7 @@ export function openSecretGrants(
             ),
           )
           .all()
-          .filter((row) => !linked.has(row.id) && !browser.has(row.id));
+          .filter((row) => !linked.has(row.id) && row.usernameCipher === null);
   const values: Record<string, string> = {};
   const http = new Map<string, HttpSecretRow>();
   for (const row of [
@@ -401,17 +360,11 @@ export function openSecretGrants(
       row.valueCipher === null ||
       isMailSecretName(row.name) ||
       linked.has(row.id) ||
-      browser.has(row.id)
+      row.usernameCipher !== null
     )
       continue;
     http.delete(row.name);
-    values[row.name] =
-      row.usernameCipher === null
-        ? deps.box.open(row.valueCipher)
-        : JSON.stringify({
-            username: deps.box.open(row.usernameCipher),
-            password: deps.box.open(row.valueCipher),
-          });
+    values[row.name] = deps.box.open(row.valueCipher);
   }
   return { values, http: [...http.values()] };
 }

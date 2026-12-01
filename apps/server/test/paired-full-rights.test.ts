@@ -200,7 +200,6 @@ describe('paired devices hold full owner rights', () => {
         ['GET', '/api/actions/journal'],
         ['GET', '/api/actions/proposals'],
         ['GET', '/api/fs/list'],
-        ['GET', `/api/teams/${s.team.id}/browser-password-grants`],
         ['GET', '/api/phones/handoffs'],
         ['POST', `/api/teams/${s.team.id}/mail/accounts`, {}],
         ['POST', '/api/chief/steps/chief-step-1/switch-machine', { machineId: 'runner-online' }],

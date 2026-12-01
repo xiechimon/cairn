@@ -131,10 +131,6 @@ export function agentBrowserActionPlan(raw: unknown): PlannedAction[] {
     const action =
       item !== null && typeof item === 'object' ? (item as Record<string, unknown>) : {};
     const kind = typeof action.kind === 'string' ? action.kind : '';
-    if (kind === 'fill_secret')
-      throw new ComputerRefusal(
-        'browser_act fill_secret is not available in the agent browser: a saved password must not pass through the agent. Hand the sign-in to the owner with browser_navigate handoff "signin".',
-      );
     if (!ACT_KINDS.has(kind))
       throw new ComputerRefusal(
         `browser_act does not support ${kind === '' ? 'this action' : kind}`,

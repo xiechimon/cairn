@@ -2366,8 +2366,8 @@
     {
       "id": "secrets",
       "name": "Secrets",
-      "summary": "Encrypted secrets and readable environment variables; first-use browser passwords ask for website approval in chat; the vault settings section lists saved site logins and per-site fill authorizations.",
-      "states": "Original add/edit form with name, value and secret checkbox; browser website approval pending, refused or approved; subsequent same-site fills; reapproval after password, website or machine changes; vault section lists login pairs masked, empty state, and grants active/stale/revoked with revoke. In-chat secret card from the Coordinator (request_secret): pending with the value field, saved, not provided, request ended, replaces-existing note, project scope, ended-request and owner-only refusals.",
+      "summary": "Encrypted secrets and readable environment variables, with in-chat secret requests from the Coordinator.",
+      "states": "Original add/edit form with name, value and secret checkbox; in-chat secret card from the Coordinator (request_secret): pending with the value field, saved, not provided, request ended, replaces-existing note, project scope, ended-request and owner-only refusals.",
       "centrality": 3,
       "status": "shipped",
       "code": {
@@ -2375,8 +2375,6 @@
           "apps/web/src/resources/secrets-page.tsx",
           "apps/web/src/resources/secret-dialog.tsx",
           "apps/web/src/resources/bulk-secret-dialog.tsx",
-          "apps/web/src/resources/vault-page.tsx",
-          "apps/web/src/resources/vault-pair-dialog.tsx",
           "apps/web/src/chief/secret-request-card.tsx"
         ],
         "server": [
@@ -2387,33 +2385,26 @@
       "routes": {
         "web": [
           "/app/resources/secrets",
-          "settings:secrets",
-          "settings:vault"
+          "settings:secrets"
         ],
         "server": [
           "/api/teams/:id/secrets**",
-          "/api/teams/:id/browser-password-grants",
-          "/api/teams/:id/browser-password-grants/:grantId",
           "/api/teams/:id/secret-requests"
         ]
       },
       "reach": [
         "settings secrets",
         "click testid:resource-new",
-        "click label:机密",
-        "settings vault",
-        "click label:添加登录"
+        "click label:机密"
       ],
       "research": [
-        "docs/research/1775-gateway-prior-art.md",
-        "docs/research/browser-secret-fill-2026-11-16.md"
+        "docs/research/1775-gateway-prior-art.md"
       ],
       "frontendDesign": [
-        "docs/design/browser-secret-fill.md"
+        "docs/design/secret-request-card.md"
       ],
       "backendDesign": [
         "docs/research/1775-secret-gateway-design.md",
-        "docs/design/browser-secret-fill.md",
         "docs/design/secret-request-card.md"
       ],
       "evidence": [
@@ -2422,7 +2413,6 @@
         "apps/server/test/project-secrets.test.ts",
         "apps/server/test/secret-delivery-policy.test.ts",
         "apps/server/test/computer-login-handoff.test.ts",
-        "apps/web/e2e/vault.spec.ts",
         "apps/web/e2e/chief-secret-request-card.spec.ts",
         "apps/web/test/chief-secret-request-card.test.ts",
         "apps/server/test/secret-request.test.ts",

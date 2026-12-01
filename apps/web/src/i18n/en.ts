@@ -932,37 +932,12 @@ export const EN: Record<string, string> = {
   个文件: 'file(s)',
   描述: 'Description',
 
-  保险库: 'Vault',
-  网站登录: 'Site logins',
-  添加登录: 'Add login',
-  添加网站登录: 'Add site login',
-  正在加载网站登录: 'Loading site logins',
-  网站登录未能加载: 'Site logins could not be loaded',
-  暂无保存的网站登录: 'No saved site logins',
   网站: 'Site',
   登录: 'Login',
   用户名: 'Username',
   密码: 'Password',
-  用户名和密码: 'Username and password',
-  '原用户名已隐藏。留空保持不变，填写则替换。':
-    'The saved username is hidden. Leave empty to keep it, or type to replace it.',
-  '原密码已隐藏。留空保持不变，填写则替换。':
-    'The saved password is hidden. Leave empty to keep it, or type to replace it.',
-  '加密保存，保存后不再显示，也不会进入对话。':
-    'Stored encrypted. It is never shown again and never enters a conversation.',
-  网站授权: 'Site authorizations',
-  正在加载网站授权: 'Loading site authorizations',
-  网站授权未能加载: 'Site authorizations could not be loaded',
-  暂无已批准的网站: 'No approved sites',
-  授权时间: 'Approved',
-  撤销授权: 'Revoke',
   已撤销: 'Revoked',
   已失效: 'Inactive',
-  已删除的登录: 'Deleted login',
-  已删除的执行机: 'Deleted Runner',
-  '未能撤销授权，请重试。': 'Could not revoke the authorization. Try again.',
-  '删除后，使用它的任务和网站代填将无法获取这条登录':
-    'Once deleted, tasks and site fills that use it no longer get this login',
 
   文件: 'Files',
   历史: 'History',
@@ -2899,10 +2874,6 @@ export const EN: Record<string, string> = {
   'Coordinator 要有模型才能回答你的消息': 'The Coordinator needs a model to answer your messages',
   '任务在执行机上运行时按需取用被授予的条目——取用走 get_secret 工具，每次都有记录，值不预置进 shell 环境。遥测导出这类进程级设置不走这里，放在执行机或服务器的环境变量。':
     'When a task runs on a Runner it takes granted entries on demand through the get_secret tool — every take is recorded and values are never preloaded into the shell environment. Process-level settings such as telemetry export do not come from here; they belong in the Runner or server environment variables.',
-  '浏览器代填用的网站登录保存在这里。Coordinator 只在你批准的网站上填入用户名和密码，这两个值不会出现在页面或对话里。':
-    'Site logins for browser fill live here. The Coordinator fills the username and password only on sites you approved, and neither value ever appears on a page or in a conversation.',
-  '批准过的网站在这台执行机上直接代填。Coordinator 第一次在某个网站代填时会请求批准；撤销后重新请求。':
-    'Approved sites fill directly on this Runner. The Coordinator asks for approval the first time it fills on a site; revoking makes it ask again.',
   '在平时的聊天里和 Coordinator 对话，回复数字或文字就能点卡片上的按钮。':
     'Talk to the Coordinator in your usual chat. Reply with a number or text to choose a card option.',
   '在私聊里和 Coordinator 对话。': 'Talk to the Coordinator in DMs.',
@@ -3411,7 +3382,6 @@ export const EN: Record<string, string> = {
   移除连接器: 'Remove the connector',
   保存密钥: 'Save the secret',
   删除密钥: 'Delete the secret',
-  撤销浏览器密码授权: 'Revoke the browser password grant',
   提交密钥: 'Submit the secret',
   保存技能: 'Save the skill',
   保存记忆: 'Save the memory',

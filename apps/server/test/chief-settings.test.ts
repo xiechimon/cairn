@@ -244,13 +244,7 @@ describe('chief envelope; PATCH /chief is gone', () => {
     expect(tool('browser_act')).toContain('at most 3 retries in a turn');
     expect(tool('update_memory')).toContain(MEMORY_WRITE_CRITERION);
     const prompt = composeChiefSystemPrompt(promptDeps(), H.teamId);
-    for (const moved of [
-      'fill_secret',
-      'merge_builds',
-      'archive_todos',
-      'stealth',
-      'supersededBy',
-    ]) {
+    for (const moved of ['merge_builds', 'archive_todos', 'stealth', 'supersededBy']) {
       expect(prompt, moved).not.toContain(moved);
     }
   });

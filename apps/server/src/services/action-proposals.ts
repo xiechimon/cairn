@@ -34,7 +34,6 @@ import {
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { BROWSER_PASSWORD_ACTION, validateBrowserPasswordApproval } from './browser-passwords.js';
 import { type ChiefDeps, enqueueChiefStep } from './chief.js';
 import {
   ACTION_PROPOSAL_CARD_MARKER,
@@ -115,11 +114,7 @@ function sendsOutside(deps: AnswerDeps, actionId: string): boolean {
 }
 
 function approvedOnlyInteractively(deps: AnswerDeps, actionId: string): boolean {
-  return (
-    sendsOutside(deps, actionId) ||
-    actionId === BROWSER_PASSWORD_ACTION ||
-    actionId === HOST_SHELL_ESCALATION_ACTION
-  );
+  return sendsOutside(deps, actionId) || actionId === HOST_SHELL_ESCALATION_ACTION;
 }
 
 export const proposalCardId = (proposalId: string) => `${APPROVAL_CARD_ID_PREFIX}${proposalId}`;
@@ -514,11 +509,6 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
 }
 
 function runHandler(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: number) {
-  if (row.actionId === BROWSER_PASSWORD_ACTION) {
-    validateBrowserPasswordApproval(tx, row.teamId, JSON.parse(row.inputJson));
-    journal(tx, row, 'run', now);
-    return;
-  }
   if (row.actionId === HOST_SHELL_ESCALATION_ACTION) {
     validateHostShellEscalationApproval(tx, row.teamId, JSON.parse(row.inputJson));
     journal(tx, row, 'run', now);
@@ -560,12 +550,6 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
         .get();
       if (row?.status !== 'pending') {
         throw new HttpError(409, `proposal ${input.proposalId} is not pending`);
-      }
-      if (
-        row.actionId === BROWSER_PASSWORD_ACTION &&
-        !isOwnerDecider(tx, input.decidedBy, input.teamId)
-      ) {
-        throw new HttpError(403, 'only the owner can authorize a browser password website');
       }
       if (
         row.actionId === HOST_SHELL_ESCALATION_ACTION &&

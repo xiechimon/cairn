@@ -3,8 +3,6 @@ export {
   chiefFabAvatar,
   chiefFabAvatarOverride,
   secretsList,
-  vaultEmpty,
-  vaultList,
 } from './agents.js';
 export {
   boardChiefProbes,

@@ -129,7 +129,7 @@ describe('Coordinator computer tool offers', () => {
       'browser_navigate',
       'browser_snapshot',
     ]);
-    expect(JSON.stringify(defs)).not.toMatch(/stealth|Cairn's own browser|fill_secret/i);
+    expect(JSON.stringify(defs)).not.toMatch(/stealth|Cairn's own browser/i);
   });
 
   test('every offered computer tool is routed to a machine computer', () => {

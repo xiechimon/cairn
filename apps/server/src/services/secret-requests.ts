@@ -102,7 +102,7 @@ export async function holdSecretRequest(
 
 function existingSecret(db: Db, teamId: string, projectId: string | null, name: string) {
   return db
-    .select({ id: secret.id, usernameCipher: secret.usernameCipher })
+    .select({ id: secret.id })
     .from(secret)
     .where(
       and(
@@ -134,7 +134,7 @@ export function answerSecretRequest(
     else
       updateSecret(deps, teamId, existing.id, {
         value: answer.value,
-        ...(existing.usernameCipher === null ? { kind: 'secret' as const } : {}),
+        kind: 'secret',
       });
   }
   const outcome: Outcome = answer.decision === 'save' ? 'saved' : 'cancelled';

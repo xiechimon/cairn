@@ -174,7 +174,6 @@
   "secret-bulk-kind.spec.ts": 2700,
   "settings-im.spec.ts": 1600,
   "settings-master-detail.spec.ts": 10691,
-  "settings-mcp-composio.spec.ts": 2044,
   "settings-mcp-mailbox.spec.ts": 2637,
   "settings-mcp-recheck.spec.ts": 20394,
   "settings-modal.spec.ts": 15087,
@@ -209,11 +208,9 @@
   "thread-route-override.spec.ts": 1400,
   "title-band-clicks.spec.ts": 8556,
   "token-gate-enroll-poll.spec.ts": 7200,
-  "token-gate-tailnet-owner.spec.ts": 5000,
   "token-gate.spec.ts": 2527,
   "transcript-history-paging.spec.ts": 2460,
   "transcript-user-words.spec.ts": 6107,
   "usage-page.spec.ts": 3131,
-  "vault.spec.ts": 5281,
   "visual-baseline.spec.ts": 47000
 }

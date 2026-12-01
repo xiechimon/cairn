@@ -133,7 +133,9 @@ describe('agent browser driver', () => {
     ).rejects.toThrow(/password or one-time code/);
     expect(calls.some((call) => call.args.includes('fill'))).toBe(false);
     expect(secretField('text', 'one-time-code')).toBe(true);
-    expect(() => agentBrowserActionPlan([{ kind: 'fill_secret', ref: '@e1' }])).toThrow(/signin/);
+    expect(() => agentBrowserActionPlan([{ kind: 'unknown_action', ref: '@e1' }])).toThrow(
+      /does not support/,
+    );
   });
 
   test('a snapshot reports the login form and never echoes typed values', async () => {

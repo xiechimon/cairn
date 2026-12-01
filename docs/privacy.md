@@ -6,7 +6,7 @@ Cairn is self-hosted and has no built-in product analytics, advertising trackers
 
 - **Server data directory** (`~/.cairn/server` for npm, `~/Library/Application Support/@cairn/desktop` on macOS, `$XDG_CONFIG_HOME/@cairn/desktop` on Linux, or `/data` in Docker):
   - `server.db`: SQLite database holding conversations, tasks, projects, schedules, memory documents, routing rules, and encrypted credentials.
-  - `secretbox.key`: encryption key used to seal model API keys, subscription tokens, secrets & environment variables, Vault entries, and integration credentials stored in `server.db`.
+  - `secretbox.key`: encryption key used to seal model API keys, subscription tokens, secrets & environment variables, and integration credentials stored in `server.db`.
   - `vapid.json`: Web Push key pair generated on first start.
   - Hosted bare Git repositories, task attachments, step session records, and `feedback.jsonl` (if you submit an in-app feedback report).
 - **Runner data directory** (`~/.cairn` for CLI Runners, or the desktop app's bundled runner folder):

@@ -7795,7 +7795,6 @@ exports[`body/envelope schema snapshots > setSecretBody > setSecretBody.json 1`]
       "enum": [
         "secret",
         "env",
-        "pair",
       ],
       "type": "string",
     },
@@ -7808,9 +7807,6 @@ exports[`body/envelope schema snapshots > setSecretBody > setSecretBody.json 1`]
         "string",
         "null",
       ],
-    },
-    "username": {
-      "type": "string",
     },
     "value": {
       "type": "string",
@@ -15496,7 +15492,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sec
       "enum": [
         "secret",
         "env",
-        "pair",
       ],
       "type": "string",
     },

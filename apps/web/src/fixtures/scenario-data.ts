@@ -117,8 +117,6 @@ import {
   sidebarThreads,
   sidebarUnread,
   teamGrid,
-  vaultEmpty,
-  vaultList,
 } from './fixtures.js';
 import {
   homeC,
@@ -500,8 +498,6 @@ const scenarios = {
   'sidebar-archived': sidebarArchived,
   'archived-project-view': sidebarArchived,
   'secrets-list': secretsList,
-  'vault-list': vaultList,
-  'vault-empty': vaultEmpty,
   'chief-agent-chip': chiefAgentChip,
   'fab-avatar': chiefFabAvatar,
   'fab-avatar-override': chiefFabAvatarOverride,

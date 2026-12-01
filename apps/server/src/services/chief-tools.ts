@@ -51,7 +51,6 @@ import { activeTodoScope } from './active-records.js';
 import { antigravitySubscriptionAllowsRunner } from './antigravity-subscriptions.js';
 import { todoAuthorizesAttachment } from './attachment-authorization.js';
 import { readAttachmentMeta, resolveToolAttachmentId } from './attachments.js';
-import { browserPasswordIds } from './browser-passwords.js';
 import { cancelBuild, requestMerge, stopActiveStepsAfterExit } from './builds.js';
 import {
   addChiefWatch,
@@ -1120,12 +1119,11 @@ export async function executeChiefTool(
       const existing = listSecrets(keysvc, ctx.teamId).find(
         (s) => s.name === name && s.projectId === projectId,
       );
-      const browser = browserPasswordIds(db, ctx.teamId);
       if (
         listSecrets(keysvc, ctx.teamId).some(
           (s) =>
             s.name === name &&
-            (s.delivery === 'http' || s.kind === 'pair' || browser.has(s.id)) &&
+            s.delivery === 'http' &&
             (s.projectId === null || projectId === null || s.projectId === projectId),
         )
       )
@@ -1160,11 +1158,6 @@ export async function executeChiefTool(
       const names = strArr(params, 'names');
       const projectId = optStr(params, 'projectId') ?? null;
       const all = listSecrets(keysvc, ctx.teamId);
-      const browser = browserPasswordIds(db, ctx.teamId);
-      if (all.some((s) => browser.has(s.id) && (names.includes(s.name) || names.includes(s.id))))
-        throw new HttpError(400, 'browser passwords can only be deleted in settings');
-      if (all.some((s) => s.kind === 'pair' && (names.includes(s.name) || names.includes(s.id))))
-        throw new HttpError(400, 'username+password pairs can only be deleted in settings');
       const deleted: string[] = [];
       for (const n of names) {
         const hit =

@@ -2,7 +2,6 @@ import type {
   ArtifactOfAttachment,
   AskUserAnswer,
   AskUserQuestionContent,
-  BrowserPasswordGrantsResponse,
   BuildChangesPlainFolderState,
   BuildRecord,
   CapabilitiesResponse,
@@ -775,14 +774,6 @@ export const useSecrets = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
     queryKey: ['secrets', teamId],
     queryFn: () => api.get<SecretListEntry[]>(`/api/teams/${teamId}/secrets`),
-    enabled: enabled && teamId !== undefined,
-  });
-
-export const useBrowserPasswordGrants = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
-    queryKey: ['browserPasswordGrants', teamId],
-    queryFn: () =>
-      api.get<BrowserPasswordGrantsResponse>(`/api/teams/${teamId}/browser-password-grants`),
     enabled: enabled && teamId !== undefined,
   });
 
@@ -2017,8 +2008,7 @@ export function useApiMutations(teamId: string | undefined) {
           name?: string;
           description?: string | null;
           value?: string;
-          username?: string;
-          kind?: 'secret' | 'pair';
+          kind?: 'secret';
         };
       }) => api.patch<SecretRecord>(`/api/teams/${teamId}/secrets/${input.id}`, input.body),
       onSuccess: invalidateAll,
@@ -2026,12 +2016,6 @@ export function useApiMutations(teamId: string | undefined) {
     deleteSecret: useMutation({
       meta: { action: '删除密钥' },
       mutationFn: (id: string) => api.del<void>(`/api/teams/${teamId}/secrets/${id}`),
-      onSuccess: invalidateAll,
-    }),
-    revokeBrowserPasswordGrant: useMutation({
-      meta: { action: '撤销浏览器密码授权' },
-      mutationFn: (grantId: string) =>
-        api.del<void>(`/api/teams/${teamId}/browser-password-grants/${grantId}`),
       onSuccess: invalidateAll,
     }),
     answerSecretRequest: useMutation({

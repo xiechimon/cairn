@@ -46,10 +46,9 @@ export const patchTodoBodySchema = z.object({
 
 export const patchSecretBodySchema = z.object({
   name: z.string().regex(SECRET_NAME_PATTERN, SECRET_NAME_RULE).optional(),
-  kind: z.enum(['secret', 'pair']).optional(),
+  kind: z.enum(['secret']).optional(),
   description: z.string().nullish(),
   value: z.string().optional(),
-  username: z.string().optional(),
   delivery: secretDeliverySchema.optional(),
   http: secretHttpPolicySchema.optional(),
 });
