@@ -125,20 +125,6 @@ describe('each Coordinator tool call renders once', () => {
     ]);
   });
 
-  test('a reply that starts streaming takes the turn tools under its header', () => {
-    const stream =
-      mapChief(ENV, {
-        threads: [thread({ phase: 'chief' })],
-        activeThreadId: 'chief-ttt',
-        messages: [row('u-next', 'user', '再看看', NOW), toolMsg('t-4', 'mcp__cairn__todos', NOW + 1)],
-        liveText: '我看了一下',
-      }).stream ?? [];
-    const typing = stream.at(-1);
-    expect(typing).toMatchObject({ kind: 'robot', typing: true });
-    expect(typing?.kind === 'robot' ? typing.tools?.length : 0).toBe(1);
-    expect(toolMentions(stream)).toBe(1);
-  });
-
   test('tools called before a question fold into the reply after it', () => {
     const stream = streamOf(null, [
       row('u-q', 'user', '派一下', NOW),

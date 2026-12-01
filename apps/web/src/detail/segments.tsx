@@ -1,15 +1,10 @@
 import { workspaceFileReferences } from '@cairn/shared';
 import { cn } from 'cn';
-import { createContext, Fragment, type ReactNode, useContext, useEffect, useRef } from 'react';
+import { createContext, Fragment, type ReactNode, useContext, useRef } from 'react';
 import { Link } from 'react-router';
 import { OpenFileContext } from '../board/file-pane.js';
 import { useThreadHref } from '../board/thread-link.js';
-import {
-  echoTaskRef,
-  hoverTaskRef,
-  leaveTaskRef,
-  useTaskRefSignal,
-} from '../chief/task-ref-signal.js';
+import { hoverTaskRef, leaveTaskRef, useTaskRefSignal } from '../chief/task-ref-signal.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { MachineName } from '../components/machine-label.js';
 import { type GlyphKind, StatusGlyph } from '../components/status-glyph.js';
@@ -228,9 +223,6 @@ function TaskWord({ todoId, label, href }: { todoId: string; label: string; href
   const startsAfter = useStartsAfter(todoId, phase);
   const unread = useContext(ThreadUnreadContext)?.has(todoId) === true;
   const signal = useTaskRefSignal(todoId);
-  useEffect(() => {
-    echoTaskRef(todoId);
-  }, [todoId]);
   const lines = [
     label,
     phase === undefined ? null : t(PHASE_UI[phase].chip),

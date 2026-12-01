@@ -41,7 +41,6 @@ function render(overrides: {
   agentTodo?: AgentTodo | null;
   pageTodo?: AgentTodoItem[] | null;
   build?: BuildRecord | null;
-  liveText?: string;
   phase?: TodoRecord['phase'];
 }): TranscriptItem[] {
   return mapTranscript({
@@ -51,7 +50,6 @@ function render(overrides: {
     todo: todo(9, overrides.phase ?? 'building') as TodoRecord,
     machineName: null,
     userName: 'Xmon Dai',
-    liveText: overrides.liveText ?? '',
     ...(overrides.agentTodo !== undefined ? { agentTodo: overrides.agentTodo } : {}),
     ...(overrides.pageTodo !== undefined ? { pageTodo: overrides.pageTodo } : {}),
   });
@@ -306,26 +304,19 @@ describe('mapTranscript running turn (Claude Code parity, mon X 2026-11-19)', ()
     expect(items.some((i) => i.kind === 'streaming')).toBe(false);
   });
 
-  test('prose after a call stays inside the running block, persisted or streaming', () => {
+  test('prose after a call stays inside the running block, persisted', () => {
     const persisted = render({
       messages: [
         read('a', NOW - 20_000),
         { id: 'mid', role: 'assistant', createdAt: NOW - 15_000, content: '读完 a，再看看 b。' },
       ],
       steps: [runningStep('s1')],
-      liveText: '先看 b 的导出',
     });
     expect(persisted.some((i) => i.kind === 'robot')).toBe(false);
     const work = persisted.find((i) => i.kind === 'work');
     expect(work?.kind === 'work' && work.running).toBe(true);
-    expect(work?.kind === 'work' && work.steps.map((s) => s.kind)).toEqual(['call', 'say', 'say']);
+    expect(work?.kind === 'work' && work.steps.map((s) => s.kind)).toEqual(['call', 'say']);
     expect(persisted.some((i) => i.kind === 'streaming')).toBe(false);
-  });
-
-  test('streaming text before the first call of the step stays prose', () => {
-    const items = render({ steps: [runningStep('s1')], liveText: '我按这三步来。' });
-    expect(items.some((i) => i.kind === 'robot')).toBe(true);
-    expect(items.some((i) => i.kind === 'work')).toBe(false);
   });
 
   test('the narration before the first call stays prose above the work block', () => {
@@ -471,22 +462,5 @@ describe('mapTranscript checklist deduplication', () => {
     expect(robots[0]?.markdown).toBe('先查一下现有实现。\n\n接下来开始改动。');
     expect(robots[0]?.markdown).not.toContain('- [x]');
     expect(todoItems(items)).toHaveLength(1);
-  });
-
-  test('streaming liveText checklist emits no duplicate checklist in robot or work say', () => {
-    const items = render({
-      steps: [runningStep('s1')],
-      liveText: '计划：\n- [ ] 第一步\n- [~] 第二步',
-    });
-    expect(items.some((i) => i.kind === 'robot')).toBe(false);
-    expect(todoItems(items)).toEqual([
-      {
-        kind: 'agent-todo',
-        items: [
-          { text: '第一步', state: 'todo' },
-          { text: '第二步', state: 'doing' },
-        ],
-      },
-    ]);
   });
 });

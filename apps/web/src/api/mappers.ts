@@ -671,7 +671,6 @@ export interface TranscriptInput {
   todo: DisplayTodo;
   machineName: string | null;
   userName: string;
-  liveText: string;
   liveThinking?: string;
   stopping?: boolean;
   activity?: StepActivity | null;
@@ -734,7 +733,6 @@ export function mapTranscript(input: TranscriptInput): TranscriptItem[] {
     todo,
     machineName,
     userName,
-    liveText,
     liveThinking = '',
     stopping = false,
     activity = null,
@@ -1122,13 +1120,6 @@ export function mapTranscript(input: TranscriptInput): TranscriptItem[] {
   const persistedTodo =
     todoSnapshots.sort((a, b) => a.at - b.at || a.order - b.order).at(-1)?.items ??
     (pageTodo !== null && pageTodo.length > 0 ? pageTodo : null);
-  const liveTodoText = parseAgentTodoText(liveText);
-  const shownLiveText = liveTodoText !== null ? stripAgentTodoText(liveText) : liveText;
-  const liveReply: TranscriptItem | null =
-    shownLiveText.trim() === ''
-      ? null
-      : { kind: 'robot', paragraphs: [{ segments: [{ text: shownLiveText }] }] };
-  if (!running && liveReply !== null) items.push(liveReply);
   if (running && build) {
     const act = activity != null && activity.stepId === running.id ? activity : null;
     const runOutput = act?.tokens !== undefined && act.tokens.output > 0 ? act.tokens.output : null;
@@ -1150,12 +1141,8 @@ export function mapTranscript(input: TranscriptInput): TranscriptItem[] {
       (sayTail.createdAt ?? Number.NEGATIVE_INFINITY) >= running.createdAt
         ? sayTail
         : null;
-    const shownReply = turnWork !== null ? null : liveReply;
-    if (liveReply !== null && turnWork !== null)
-      turnWork.steps.push({ kind: 'say', id: 'live-say', text: shownLiveText });
     const tailWork = items.at(-1);
     const hasActiveTailWork =
-      shownReply === null &&
       tailWork?.kind === 'work' &&
       (tailWork.steps.some(
         (step) =>
@@ -1168,9 +1155,8 @@ export function mapTranscript(input: TranscriptInput): TranscriptItem[] {
       tailWork.startedAt = running.createdAt;
       if (runOutput !== null) tailWork.outputTokens = runOutput;
     }
-    if (shownReply !== null) items.push(shownReply);
     const liveTodo = agentTodo != null && agentTodo.stepId === running.id ? agentTodo : null;
-    const shownTodo = liveTodo?.items ?? liveTodoText ?? persistedTodo;
+    const shownTodo = liveTodo?.items ?? persistedTodo;
     const backgroundRunning = backgroundTasks.filter((task) => task.status === 'running').length;
     const anchor = turnWork ?? (hasActiveTailWork ? tailWork : null);
     const placeAboveWork = (row: TranscriptItem) => {
@@ -1229,20 +1215,18 @@ export function mapTranscript(input: TranscriptInput): TranscriptItem[] {
             ? queued.label
             : quota != null
               ? quota.label
-              : shownReply !== null && !stopping
-                ? ''
-                : actLabel != null
-                  ? actLabel.label
-                  : stopping
-                    ? '正在停止…'
-                    : running.kind === 'plan' && steps.length === 1 && running.status === 'pending'
-                      ? '准备工作区…'
-                      : '处理中…',
+              : actLabel != null
+                ? actLabel.label
+                : stopping
+                  ? '正在停止…'
+                  : running.kind === 'plan' && steps.length === 1 && running.status === 'pending'
+                    ? '准备工作区…'
+                    : '处理中…',
         ...(queued != null
           ? { labelVars: queued.vars }
           : quota != null
             ? { labelVars: quota.vars }
-            : actLabel?.vars !== undefined && shownReply === null
+            : actLabel?.vars !== undefined
               ? { labelVars: actLabel.vars }
               : {}),
       });
@@ -2673,17 +2657,6 @@ function collectChiefStream(
   return { items, itemsAt, trailingTools: pendingTools, pending, eventTurn, sawUser };
 }
 
-function autoCloseStrong(text: string): string {
-  const fences = text.match(/^ {0,3}(?:`{3,}|~{3,})/gm);
-  if (fences != null && fences.length % 2 === 1) return text;
-  const parts = text.split(/`([^`]+)`/g);
-  let delimiters = 0;
-  for (let i = 0; i < parts.length; i += 2) {
-    delimiters += (parts[i] ?? '').split('**').length - 1;
-  }
-  return delimiters % 2 === 1 ? `${text}**` : text;
-}
-
 export function mapChief(
   env: ChiefGetResponse,
   opts: {
@@ -2691,7 +2664,6 @@ export function mapChief(
     activeThreadId: string | null;
     messages: MessageRow[];
     draft?: string;
-    liveText?: string;
     liveThinking?: string;
     activity?: StepActivity | null;
     hasEarlier?: boolean;
@@ -2713,26 +2685,11 @@ export function mapChief(
   const chiefStream: ChiefStreamItem[] = collected?.items ?? [];
   const trailingTools = collected?.trailingTools ?? [];
   let waitingTurn: ChiefContent['waitingTurn'];
-  const liveReply: ChiefStreamItem | null =
-    collected?.eventTurn === true ||
-    (opening && collected?.sawUser !== true) ||
-    (opts.liveText ?? '').trim() === ''
-      ? null
-      : {
-          kind: 'robot',
-          markdown: autoCloseStrong(opts.liveText ?? ''),
-          typing: true,
-          seconds: '',
-          ...(trailingTools.length > 0 ? { tools: trailingTools } : {}),
-        };
-  if (!running && liveReply !== null) chiefStream.push(liveReply);
   if (running && collected?.eventTurn !== true) {
     if ((opts.liveThinking ?? '').trim() !== '') {
       chiefStream.push({ kind: 'thinking', text: opts.liveThinking ?? '' });
     }
-    if (liveReply !== null) {
-      chiefStream.push(liveReply);
-    } else if (
+    if (
       chiefStream.findLast((item) => item.kind !== 'task-card')?.kind !== 'robot' ||
       trailingTools.length > 0 ||
       (collected?.pending.length ?? 0) > 0

@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { liveTextStore } from '../src/api/live-text.js';
+import { liveThinkingStore } from '../src/api/live-thinking.js';
 import { startConversationStream, startTeamStream } from '../src/api/sse.js';
 
 class FakeEventSource {
@@ -42,6 +42,7 @@ const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
 const open = () => FakeEventSource.instances.filter((es) => es.readyState !== FakeEventSource.CLOSED);
 
 beforeEach(() => {
+  liveThinkingStore.clear('conv-a');
   vi.useFakeTimers();
   FakeEventSource.instances = [];
   subscriptionBodies.length = 0;
@@ -53,7 +54,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
-  liveTextStore.clear('conv-a');
 });
 
 describe('one stream per browser tab', () => {
@@ -84,15 +84,15 @@ describe('one stream per browser tab', () => {
     es.push({
       type: 'conversation',
       conversationId: 'conv-a',
-      event: { type: 'text_delta', text: 'hi' },
+      event: { type: 'thinking_delta', text: 'hi' },
     });
     es.push({
       type: 'conversation',
       conversationId: 'conv-z',
-      event: { type: 'text_delta', text: 'other' },
+      event: { type: 'thinking_delta', text: 'other' },
     });
     await vi.advanceTimersByTimeAsync(50);
-    expect(liveTextStore.get('conv-a')).toBe('hi');
+    expect(liveThinkingStore.get('conv-a')).toBe('hi');
     stopA();
     stopTeam();
   });

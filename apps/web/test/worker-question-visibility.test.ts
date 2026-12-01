@@ -24,7 +24,6 @@ test('worker question rows reach the task transcript', () => {
     todo: todo(1, 'needs_input'),
     machineName: null,
     userName: 'u',
-    liveText: '',
   });
   expect(items).toContainEqual(
     expect.objectContaining({

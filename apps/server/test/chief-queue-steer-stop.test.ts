@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { afterAll, beforeEach, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
+import { REMINDER_INTERJECTION } from '../src/coordinator/interjection-reminder.js';
 import {
   chiefMessage,
   machine as machineTable,
@@ -28,6 +29,10 @@ import {
   type TestServer,
 } from './helpers.js';
 import { readStepFixture } from './step-groups-fixture.js';
+
+function stripInterjectionReminder(content: string): string {
+  return content.replace(`\n\n${REMINDER_INTERJECTION}`, '');
+}
 
 const QUOTA_ERROR = '402: {"message":"insufficient quota: usage limit reached","type":..}';
 
@@ -218,6 +223,11 @@ async function setupWorld(providerIds: readonly string[] = ['relay-a', 'relay-b'
     },
     async fetchSteer(stepId: string) {
       const res = await call(s.app, 'GET', `/api/machine/steer?stepId=${stepId}`, { cred: token });
+      const content = ((await res.json()) as { content: string | null }).content;
+      return content === null ? null : stripInterjectionReminder(content);
+    },
+    async fetchRawSteer(stepId: string) {
+      const res = await call(s.app, 'GET', `/api/machine/steer?stepId=${stepId}`, { cred: token });
       return ((await res.json()) as { content: string | null }).content;
     },
     async fetchBatch(stepId: string) {
@@ -225,11 +235,14 @@ async function setupWorld(providerIds: readonly string[] = ['relay-a', 'relay-b'
         cred: token,
       });
       expect(res.status).toBe(200);
-      return (await res.json()) as {
+      const body = (await res.json()) as {
         content: string | null;
         messageIds?: string[];
         steerSentAt?: number;
       };
+      return body.content === null
+        ? body
+        : { ...body, content: stripInterjectionReminder(body.content) };
     },
     async ackBatch(stepId: string, messageIds: string[]) {
       const res = await call(s.app, 'POST', `/api/machine/steer/ack?stepId=${stepId}`, {
@@ -585,6 +598,17 @@ describe('steer (T5): `现在插话`', () => {
     });
     await w.ackBatch(running!.step.id, replay.messageIds!);
     expect(w.stepRow(a)).toBeUndefined();
+  });
+
+  test('a daemon-hosted Coordinator is told to answer the interjection first, whatever model it runs', async () => {
+    const w = await setupWorld();
+    await w.send('第一句');
+    const running = await w.claim();
+    const queued = w.queue('咋不能回信息这时候');
+    expect((await w.steer(queued)).status).toBe(200);
+    expect(await w.fetchRawSteer(running!.step.id)).toBe(
+      `咋不能回信息这时候\n\n${REMINDER_INTERJECTION}`,
+    );
   });
 
   test('steering the same message twice sends its text once', async () => {

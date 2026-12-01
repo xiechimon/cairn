@@ -63,7 +63,7 @@ const messageOf = (page: Page, text: string) =>
     .filter({ has: page.getByText(text, { exact: true }) });
 
 test('a sent message scrolls into view even when the reader was scrolled up', async ({ page }) => {
-  await mockSlowSend(page);
+  const history = await mockSlowSend(page);
   await page.goto('/app');
   await expect(row(page, 'answer 249')).toBeInViewport();
   await viewport(page).hover();
@@ -80,10 +80,8 @@ test('a sent message scrolls into view even when the reader was scrolled up', as
   await expect
     .poll(() => page.evaluate((u) => window.__es.some((es) => es.url.includes(u)), streamUrl))
     .toBe(true);
-  await page.evaluate((u) => {
-    window.__es.find((es) => es.url.includes(u))?.emit({ type: 'text_delta', text: 'typing back' });
-  }, streamUrl);
-  await expect(home(page).getByText('typing back')).toBeInViewport();
+  await landReply(page, history, 'reply landed');
+  await expect(home(page).getByText('reply landed')).toBeInViewport();
   await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
   await expect(row(page, 'follow me down')).toBeInViewport();
   await messageOf(page, 'follow me down')
@@ -131,7 +129,13 @@ const emit = (page: Page, ev: unknown) =>
     ([u, e]) => window.__es.find((es) => es.url.includes(u as string))?.emit(e),
     [streamUrl, ev] as const,
   );
-const paragraph = (n: number) => `line ${n} ${'streamed words '.repeat(14)}`;
+const paragraph = (n: number) => `line ${n} ${'reply words '.repeat(14)}`;
+
+async function landReply(page: Page, history: Row[], text: string) {
+  const message: Row = { id: `reply-${history.length}`, role: 'assistant', content: text, createdAt: 10_000 + history.length };
+  history.push(message);
+  await emit(page, { type: 'message', message });
+}
 
 async function sendAtBottom(page: Page) {
   const history = await mockSlowSend(page);
@@ -156,40 +160,40 @@ test('the typing dots after a send are visible without scrolling', async ({ page
   await evidenceShot(page, 'chief-stick-status.png');
 });
 
-test('streaming growth and a tool row stay pinned while the reader is at the bottom', async ({
+test('landed replies and a tool row stay pinned while the reader is at the bottom', async ({
   page,
 }) => {
   const history = await sendAtBottom(page);
   for (let n = 0; n < 6; n++) {
-    await emit(page, { type: 'text_delta', text: `${paragraph(n)}\n\n` });
+    await landReply(page, history, paragraph(n));
     await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
   }
   const tool = toolRow('tool-1', 'todo_write', {}, 5_000);
   history.push(tool);
   await emit(page, { type: 'message', message: tool });
-  await emit(page, { type: 'text_delta', text: `${paragraph(99)}\n\n` });
+  await landReply(page, history, paragraph(99));
   await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
   await expect(home(page).getByTestId('jump-to-latest')).toHaveAttribute('data-active', 'false');
-  await evidenceShot(page, 'chief-stick-streaming.png');
+  await evidenceShot(page, 'chief-stick-replies.png');
 });
 
 test('scrolling up stops following, and the jump button resumes it', async ({ page }) => {
-  await sendAtBottom(page);
-  await emit(page, { type: 'text_delta', text: `${paragraph(0)}\n\n` });
+  const history = await sendAtBottom(page);
+  await landReply(page, history, paragraph(0));
   await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
 
   await viewport(page).hover();
   await page.mouse.wheel(0, -700);
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(300);
   const parked = await gapToBottom(page);
-  for (let n = 1; n < 4; n++) await emit(page, { type: 'text_delta', text: `${paragraph(n)}\n\n` });
+  for (let n = 1; n < 4; n++) await landReply(page, history, paragraph(n));
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parked);
   const jump = home(page).getByTestId('jump-to-latest');
   await expect(jump).toHaveAttribute('data-active', 'true');
 
   await jump.click();
   await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
-  await emit(page, { type: 'text_delta', text: `${paragraph(4)}\n\n` });
+  await landReply(page, history, paragraph(4));
   await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
   await expect(jump).toHaveAttribute('data-active', 'false');
 
@@ -197,7 +201,7 @@ test('scrolling up stops following, and the jump button resumes it', async ({ pa
   await page.mouse.wheel(0, -700);
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(300);
   const parkedAfterJump = await gapToBottom(page);
-  await emit(page, { type: 'text_delta', text: `${paragraph(5)}\n\n` });
+  await landReply(page, history, paragraph(5));
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parkedAfterJump);
   await expect(jump).toHaveAttribute('data-active', 'true');
 });
@@ -206,8 +210,8 @@ test.describe('touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   test('a drag back into history that starts on a reply stops following', async ({ page }) => {
-    await sendAtBottom(page);
-    await emit(page, { type: 'text_delta', text: `${paragraph(0)}\n\n` });
+    const history = await sendAtBottom(page);
+    await landReply(page, history, paragraph(0));
     await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
     const cdp = await page.context().newCDPSession(page);
     const touch = (type: string, x = 0, y = 0) =>
@@ -229,34 +233,34 @@ test.describe('touch', () => {
     await touch('touchEnd');
     await expect.poll(() => gapToBottom(page)).toBeGreaterThan(100);
     const parked = await gapToBottom(page);
-    for (let n = 1; n < 4; n++) await emit(page, { type: 'text_delta', text: `${paragraph(n)}\n\n` });
+    for (let n = 1; n < 4; n++) await landReply(page, history, paragraph(n));
     await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parked);
     await expect(home(page).getByTestId('jump-to-latest')).toHaveAttribute('data-active', 'true');
   });
 });
 
-test('a scroll up that lands after the stream re-renders stays where the reader put it', async ({
+test('a scroll up that lands after a reply row re-renders stays where the reader put it', async ({
   page,
 }) => {
-  await sendAtBottom(page);
-  await emit(page, { type: 'text_delta', text: `${paragraph(0)}\n\n` });
+  const history = await sendAtBottom(page);
+  await landReply(page, history, paragraph(0));
   await expect.poll(() => gapToBottom(page)).toBeLessThanOrEqual(2);
 
   await viewport(page).evaluate(
-    async (node, [u, text]) => {
+    async (node, [u, message]) => {
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
       node.dispatchEvent(new WheelEvent('wheel', { deltaY: -700, bubbles: true }));
-      window.__es.find((es) => es.url.includes(u))?.emit({ type: 'text_delta', text });
+      window.__es.find((es) => es.url.includes(u))?.emit({ type: 'message', message });
       await frame();
       await frame();
       node.scrollTop -= 700;
       node.dispatchEvent(new Event('scroll'));
     },
-    [streamUrl, `${paragraph(1)}\n\n`] as const,
+    [streamUrl, { id: 'reply-race', role: 'assistant', content: paragraph(1), createdAt: 20_000 }] as const,
   );
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(300);
   const parked = await gapToBottom(page);
-  for (let n = 2; n < 5; n++) await emit(page, { type: 'text_delta', text: `${paragraph(n)}\n\n` });
+  for (let n = 2; n < 5; n++) await landReply(page, history, paragraph(n));
   await expect.poll(() => gapToBottom(page)).toBeGreaterThan(parked);
   await expect(home(page).getByTestId('jump-to-latest')).toHaveAttribute('data-active', 'true');
 });
@@ -513,7 +517,7 @@ for (const width of [1440, 390]) {
     await expect(row(page, 'Test the reply')).toBeVisible();
     await expect.poll(() => page.evaluate((u) => window.__es.some((es) => es.url.includes(u)), streamUrl)).toBe(true);
     await emit(page, { type: 'text_delta', text: answer.content });
-    await expect(row(page, answer.content)).toBeVisible();
+    await expect(row(page, answer.content)).toHaveCount(0);
     await expect(home(page).getByTestId('typing-dots')).toBeVisible();
     running = false;
     for (let i = 0; i < 4; i++) {

@@ -272,12 +272,7 @@ export const chiefMarkdown: FixtureSet = {
         markdown: CHIEF_MD_REPLY,
         seconds: '44s',
       },
-      {
-        kind: 'robot',
-        markdown: '正在复核 **relay 通道** 的重试预算',
-        typing: true,
-        seconds: '',
-      },
+      { kind: 'streaming', label: '处理中…' },
     ],
   },
 };

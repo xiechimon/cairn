@@ -16,7 +16,7 @@ describe('streamDividers (owner 2026-11-29: a divider at a day change or a gap o
         { kind: 'user', text: 'a', createdAt: at(26, 14, 0) },
         { kind: 'robot', paragraphs: [], seconds: '', createdAt: at(26, 14, 1) },
         { kind: 'robot', paragraphs: [], seconds: '', createdAt: at(26, 14, 5) },
-        { kind: 'robot', paragraphs: [], seconds: '', typing: true },
+        { kind: 'streaming', label: '处理中…' },
       ]),
       null,
       null,

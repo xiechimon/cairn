@@ -1,5 +1,6 @@
 import type { AssistantMessage, Message, ToolResultMessage } from '@earendil-works/pi-ai';
 import { defineExtension, type Extension, GenerationTask, hook } from '@earendil-works/pi-durable';
+import { REMINDER_INTERJECTION } from '../interjection-reminder.js';
 import {
   ANTHROPIC_LONG_TTL_MS,
   ANTHROPIC_SHORT_TTL_MS,
@@ -8,15 +9,6 @@ import {
 
 const SILENCE_TOOL_THRESHOLD = 4;
 const SILENCE_ELAPSED_MS = 12_000;
-
-const REMINDER_INTERJECTION = [
-  '<system_reminder>',
-  'The user sent a new message while you are working. Read it and address it first at this step:',
-  '1) If they cancel earlier work, stop pursuing it and confirm briefly.',
-  '2) If they replace or redirect what you were doing, switch to the updated target immediately.',
-  '3) If it is a side question or quick note while earlier work should finish, answer it briefly first (plain text or notify_user) and then continue the remaining work.',
-  '</system_reminder>',
-].join(' ');
 
 const REMINDER_SILENCE = [
   '<system_reminder>',

@@ -238,99 +238,46 @@ describe('mapChiefStream markdown slot (#650 F-A5/A6)', () => {
   });
 });
 
-describe('mapChief typing tail row (#651 F-B1..B4)', () => {
-  const opts = (activeRun: ChiefThread['activeRun'], liveText?: string) => ({
+describe('mapChief shows a reply only when its message row lands', () => {
+  const opts = (activeRun: ChiefThread['activeRun']) => ({
     threads: [thread(activeRun)],
     activeThreadId: 'chief-aaa',
     messages: [msg('user', '派一下')],
-    ...(liveText !== undefined ? { liveText } : {}),
   });
 
   test.each([false, true])('a live resumed response follows its projected boundary: %s', (boundary) => {
     const messages = [row('user-wake', 'user', '[wake:failed] provenance=watch:other')];
     if (boundary) messages.push(row('user-resumed', 'system', ''));
     const content = mapChief(ENV, {
-      ...opts({ phase: 'chief' }, 'Reading your answer.'),
+      ...opts({ phase: 'chief' }),
       messages,
       liveThinking: 'Checking the request.',
     });
-    expect(robotItems(content.stream ?? []).some((item) => item.typing === true)).toBe(boundary);
+    expect(robotItems(content.stream ?? [])).toHaveLength(0);
     expect((content.stream ?? []).some((item) => item.kind === 'thinking')).toBe(boundary);
   });
 
-  test('F-B1 turn in flight + non-empty buffer → typing robot row hangs at the stream tail', () => {
-    const content = mapChief(ENV, opts({ phase: 'chief' }, '正在读取 **仓库结构**'));
-    const stream = content.stream ?? [];
-    const last = stream[stream.length - 1];
-    expect(last).toMatchObject({
-      kind: 'robot',
-      markdown: '正在读取 **仓库结构**',
-      typing: true,
-    });
-  });
-
-  test('F-B2 activeRun null before the stored reply loads → the streamed reply stays at the tail', () => {
-    const content = mapChief(ENV, opts(null, '最终结论'));
-    const stream = content.stream ?? [];
-    expect(stream[stream.length - 1]).toMatchObject({ kind: 'robot', markdown: '最终结论', typing: true });
-    expect(stream.some((item) => item.kind === 'streaming')).toBe(false);
-  });
-
-  test('F-B3 empty/whitespace-only buffer → no air bubble hung', () => {
-    expect(
-      robotItems(mapChief(ENV, opts({ phase: 'chief' }, '')).stream ?? []).some((r) => r.typing),
-    ).toBe(false);
-    expect(
-      robotItems(mapChief(ENV, opts({ phase: 'chief' }, '   \n ')).stream ?? []).some(
-        (r) => r.typing,
-      ),
-    ).toBe(false);
-  });
-
-  test('F-B5 unclosed ** mid-stream auto-closes with a virtual closer (incremental face leaks no literal stars)', () => {
-    const content = mapChief(ENV, opts({ phase: 'chief' }, '正在验证 **凭证'));
-    const stream = content.stream ?? [];
-    expect(stream[stream.length - 1]).toMatchObject({
-      kind: 'robot',
-      typing: true,
-      markdown: '正在验证 **凭证**',
-    });
-  });
-
-  test('F-B6 no closing inside an unclosed code fence (** inside a fence is literal content)', () => {
-    const content = mapChief(ENV, opts({ phase: 'chief' }, '```sh\necho **'));
-    const stream = content.stream ?? [];
-    expect(stream[stream.length - 1]).toMatchObject({ markdown: '```sh\necho **' });
-  });
-
-  test('F-B4 typing rows carry no foot data (seconds empty string, no tools)', () => {
-    const content = mapChief(ENV, opts({ phase: 'chief' }, '打字中'));
-    const typing = robotItems(content.stream ?? []).find((r) => r.typing === true);
-    expect(typing?.seconds).toBe('');
-    expect(typing?.tools).toBeUndefined();
-  });
-
-  test('liveText absent but the turn in flight → presence tail row replaces the typing row (#739)', () => {
-    const content = mapChief(ENV, opts({ phase: 'chief' }));
-
-    expect(robotItems(content.stream ?? [])).toHaveLength(0);
-    expect(content.running).toBe(true);
-
-    const stream = content.stream ?? [];
+  test('a turn in flight shows the working row and no partial reply bubble', () => {
+    const stream = mapChief(ENV, opts({ phase: 'chief' })).stream ?? [];
+    expect(robotItems(stream)).toHaveLength(0);
     expect(stream[stream.length - 1]).toMatchObject({ kind: 'streaming', label: '处理中…' });
+  });
+
+  test('the full reply bubble appears once its message row is stored', () => {
+    const stream =
+      mapChief(ENV, {
+        ...opts({ phase: 'chief' }),
+        messages: [msg('user', '派一下'), msg('assistant', '验证完成，全部通过')],
+      }).stream ?? [];
+    expect(stream[stream.length - 1]).toMatchObject({ kind: 'robot', markdown: '验证完成，全部通过' });
   });
 });
 
 describe('mapChief in-flight presence tail row (#739 F1/F2/F4/F6)', () => {
-  const opts = (
-    activeRun: ChiefThread['activeRun'],
-    liveText?: string,
-    activeThreadId: string | null = 'chief-aaa',
-  ) => ({
+  const opts = (activeRun: ChiefThread['activeRun'], activeThreadId: string | null = 'chief-aaa') => ({
     threads: [thread(activeRun)],
     activeThreadId,
     messages: [msg('user', '派一下')],
-    ...(liveText !== undefined ? { liveText } : {}),
   });
 
   function streamingItems(items: ChiefStreamItem[]) {
@@ -339,8 +286,8 @@ describe('mapChief in-flight presence tail row (#739 F1/F2/F4/F6)', () => {
     );
   }
 
-  test('presence row: running + empty buffer → streaming presence row hung at the tail (label `处理中…`)', () => {
-    const stream = mapChief(ENV, opts({ phase: 'chief' }, '')).stream ?? [];
+  test('presence row: running → streaming presence row hung at the tail (label `处理中…`)', () => {
+    const stream = mapChief(ENV, opts({ phase: 'chief' })).stream ?? [];
     expect(stream[stream.length - 1]).toMatchObject({ kind: 'streaming', label: '处理中…' });
   });
 
@@ -349,23 +296,6 @@ describe('mapChief in-flight presence tail row (#739 F1/F2/F4/F6)', () => {
     const last = stream[stream.length - 1];
     expect(last).toMatchObject({ kind: 'streaming' });
     expect((last as { seconds?: number }).seconds).toBeUndefined();
-  });
-
-  test('F1 non-empty buffer → typing row only, presence row retires (the two are mutually exclusive)', () => {
-    const stream = mapChief(ENV, opts({ phase: 'chief' }, '正在读取仓库')).stream ?? [];
-    expect(streamingItems(stream)).toHaveLength(0);
-    expect(stream[stream.length - 1]).toMatchObject({ kind: 'robot', typing: true });
-  });
-
-  test('F1 buffer empty↔non-empty flips, the live tail row is at most one row at any time (no doppelganger)', () => {
-    for (const liveText of ['', '   ', 'x']) {
-      const stream = mapChief(ENV, opts({ phase: 'chief' }, liveText)).stream ?? [];
-      const liveTails = [
-        ...streamingItems(stream),
-        ...robotItems(stream).filter((r) => r.typing),
-      ];
-      expect(liveTails).toHaveLength(1);
-    }
   });
 
   test('F2 activeRun null (turn settled) → no presence row even with empty buffer (zombie rows do not linger)', () => {
@@ -386,7 +316,7 @@ describe('mapChief in-flight presence tail row (#739 F1/F2/F4/F6)', () => {
   });
 
   test('F6 new-topic view (activeThreadId null) → no stream, presence row leaves no residue', () => {
-    const content = mapChief(ENV, opts({ phase: 'chief' }, '', null));
+    const content = mapChief(ENV, opts({ phase: 'chief' }, null));
     expect(content.stream).toBeUndefined();
   });
 });

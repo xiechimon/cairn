@@ -79,7 +79,6 @@ function render(messages: MessageRow[], phase: 'failed' | 'building' = 'failed')
     todo: todo(1, phase),
     machineName: null,
     userName: 'ian',
-    liveText: '',
   });
 }
 
@@ -223,7 +222,6 @@ describe('task thread hierarchy', () => {
       todo: todo(1, 'failed'),
       machineName: null,
       userName: 'ian',
-      liveText: '',
     });
     const fails = items.filter((item) => item.kind === 'fail');
     expect(fails).toHaveLength(1);
@@ -246,7 +244,6 @@ describe('task thread hierarchy', () => {
       todo: todo(1, 'failed'),
       machineName: null,
       userName: 'ian',
-      liveText: '',
     });
     const fails = items.filter((item) => item.kind === 'fail');
     expect(fails).toHaveLength(1);
@@ -292,7 +289,6 @@ describe('task thread hierarchy', () => {
       todo: todo(1, 'failed'),
       machineName: null,
       userName: 'ian',
-      liveText: '',
     });
     expect(items.filter((item) => item.kind === 'note')).toEqual([]);
     expect(items.filter((item) => item.kind === 'fail')).toEqual([
@@ -322,7 +318,6 @@ describe('task thread hierarchy', () => {
       },
       machineName: null,
       userName: 'ian',
-      liveText: '',
     });
     expect(occurrences(scheduledItems, '502 Bad Gateway from upstream')).toBe(1);
     expect(scheduledItems.find((item) => item.kind === 'fail')).toMatchObject({
@@ -349,7 +344,6 @@ describe('task thread hierarchy', () => {
       },
       machineName: null,
       userName: 'ian',
-      liveText: '',
     });
     expect(occurrences(parkedItems, 'corepack not found')).toBe(1);
     const parkedFail = parkedItems.find((item) => item.kind === 'fail');

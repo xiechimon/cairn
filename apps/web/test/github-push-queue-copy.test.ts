@@ -49,7 +49,6 @@ describe('github-push-missing queue copy', () => {
       todo: todo(1, 'queued'),
       machineName: 'mac-mini',
       userName: 'ian',
-      liveText: '',
     });
     const streaming = items.find((item) => item.kind === 'streaming');
     expect(streaming).toBeDefined();
@@ -78,7 +77,6 @@ describe('github-push-missing queue copy', () => {
       todo: todo(1, 'queued'),
       machineName: null,
       userName: 'ian',
-      liveText: '',
     });
     const streaming = items.find((item) => item.kind === 'streaming');
     expect(streaming).toBeDefined();

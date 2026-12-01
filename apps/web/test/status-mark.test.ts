@@ -102,9 +102,7 @@ describe('statusMarkView', () => {
     expect(view.id).toBe('run');
   });
 
-  it('is replying while reply text streams in', () => {
-    const typing: ChiefStreamItem = { kind: 'robot', markdown: '我先看', typing: true, seconds: '' };
-    expect(statusMarkView(input({ stream: [USER, typing] })).id).toBe('write');
+  it('is replying while the model reports output', () => {
     expect(
       statusMarkView(input({ stream: [USER, { kind: 'streaming', label: '模型输出中…' }] })).id,
     ).toBe('write');
@@ -149,7 +147,6 @@ describe('done after a finished turn', () => {
     expect(lastTurnOf([USER, REPLY])).toBe('reply');
     expect(lastTurnOf([USER])).toBe(null);
     expect(lastTurnOf([USER, { kind: 'error', text: 'x' }])).toBe('error');
-    expect(lastTurnOf([USER, { ...REPLY, typing: true }])).toBe(null);
   });
 
   it('shows done only when an active turn ends in a reply', () => {

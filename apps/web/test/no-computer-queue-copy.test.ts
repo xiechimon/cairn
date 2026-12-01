@@ -40,7 +40,6 @@ test('a task no computer can run yet reads as waiting for an available computer'
     todo: todo(1, 'queued'),
     machineName: null,
     userName: 'ian',
-    liveText: '',
   });
   const streaming = items.find((item) => item.kind === 'streaming');
   if (streaming?.kind !== 'streaming') throw new Error('no live row');

@@ -96,7 +96,6 @@ function TaskBranch({
       data-slot="task-ref-line"
       data-grow={grow ? '' : undefined}
       data-hl={signal.hovered ? '' : undefined}
-      data-echo={live && signal.echo ? '' : undefined}
       style={grow ? ({ '--grow-delay': `${delay}ms` } as CSSProperties) : undefined}
       onPointerEnter={() => hoverTaskRef(todoId)}
       onPointerLeave={() => leaveTaskRef(todoId)}

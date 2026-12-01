@@ -3,8 +3,8 @@ import { type InfiniteData, QueryClient, QueryObserver } from '@tanstack/react-q
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { keepNewestMessagesPage } from '../src/api/hooks.js';
 import { STREAM_REFRESH_QUIET_MS } from '../src/api/invalidate.js';
-import { liveTextStore } from '../src/api/live-text.js';
 import { SSE_BIZ_SILENCE_BASE_MS } from '../src/api/sse-connection.js';
+import { liveThinkingStore } from '../src/api/live-thinking.js';
 import { startConversationStream, startTeamStream } from '../src/api/sse.js';
 import { todo } from './helpers.js';
 import { FakeEventSource } from './tab-stream-harness.js';
@@ -62,6 +62,7 @@ function todoFrame(phase: 'building' | 'done') {
 }
 
 beforeEach(() => {
+  liveThinkingStore.clear('conv-a');
   FakeEventSource.instances = [];
   writes.length = 0;
   fetchFollow.mockReset().mockImplementation(async (_path, body) => acknowledge(body));
@@ -75,6 +76,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  liveThinkingStore.clear('conv-a');
   for (const stop of stops.splice(0).reverse()) stop();
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -136,17 +138,17 @@ test('rejoins with the whole set and drops previews and callbacks from the retir
   stops.push(startConversationStream('conv-a', qc, {}));
   const first = hello('first');
   await vi.waitFor(() => expect(writes).toHaveLength(1));
-  conversation(first, 'conv-a', { type: 'text_delta', text: 'old prefix' });
-  expect(liveTextStore.get('conv-a')).toBe('old prefix');
+  conversation(first, 'conv-a', { type: 'thinking_delta', text: 'old prefix' });
+  expect(liveThinkingStore.get('conv-a')).toBe('old prefix');
   first.onerror?.();
   expect(status).toHaveBeenLastCalledWith(true);
   const next = hello('next');
-  expect(liveTextStore.get('conv-a')).toBe('');
-  conversation(first, 'conv-a', { type: 'text_delta', text: 'retired' });
-  conversation(next, 'conv-a', { type: 'text_delta', text: 'snapshot' });
-  conversation(next, 'conv-a', { type: 'text_delta', text: ' and delta' });
+  expect(liveThinkingStore.get('conv-a')).toBe('');
+  conversation(first, 'conv-a', { type: 'thinking_delta', text: 'retired' });
+  conversation(next, 'conv-a', { type: 'thinking_delta', text: 'snapshot' });
+  conversation(next, 'conv-a', { type: 'thinking_delta', text: ' and delta' });
   await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith(false));
-  expect(liveTextStore.get('conv-a')).toBe('snapshot and delta');
+  expect(liveThinkingStore.get('conv-a')).toBe('snapshot and delta');
   expect(writes).toEqual([
     { path: '/api/streams/first/conversations', body: { conversationIds: ['conv-a'], revision: expect.any(Number) } },
     { path: '/api/streams/next/conversations', body: { conversationIds: ['conv-a'], revision: expect.any(Number) } },
@@ -422,8 +424,8 @@ test('explicit rejection resends plain follows and a timed-out legacy write reti
     { conversationIds: ['conv-a'], revision: expect.any(Number) },
     { conversationIds: ['conv-a'] },
   ]);
-  conversation(first, 'conv-a', { type: 'text_delta', text: 'not a saved row' });
-  expect(liveTextStore.get('conv-a')).toBe('');
+  conversation(first, 'conv-a', { type: 'thinking_delta', text: 'not a saved row' });
+  expect(liveThinkingStore.get('conv-a')).toBe('');
   stops.push(startConversationStream('conv-b', qc, {}));
   await vi.advanceTimersByTimeAsync(0);
   first.push({ type: 'ping' });
@@ -463,8 +465,8 @@ test('a superseded follow acknowledgment does not settle recovery or block live 
   expect(current.conversationIds).toEqual(['conv-a', 'conv-b']);
   expect(current.revision).toBeGreaterThan(original.revision!);
   expect(status.mock.calls).toEqual([[true]]);
-  conversation(replacement, 'conv-a', { type: 'text_delta', text: 'while recovering' });
-  expect(liveTextStore.get('conv-a')).toBe('while recovering');
+  conversation(replacement, 'conv-a', { type: 'thinking_delta', text: 'while recovering' });
+  expect(liveThinkingStore.get('conv-a')).toBe('while recovering');
   latest.resolve(acknowledge(current));
   await vi.advanceTimersByTimeAsync(0);
   expect(status.mock.calls).toEqual([[true], [false]]);
@@ -480,7 +482,7 @@ test('business silence is measured from the current follow acknowledgment, not s
   stops.push(startConversationStream('conv-a', qc, {}));
   const stream = hello('first');
   invalidate.mockClear();
-  conversation(stream, 'conv-a', { type: 'text_delta', text: 'running' });
+  conversation(stream, 'conv-a', { type: 'thinking_delta', text: 'running' });
   await vi.advanceTimersByTimeAsync(5_000);
   ack.resolve(acknowledge(writes[0]!.body));
   await vi.advanceTimersByTimeAsync(0);

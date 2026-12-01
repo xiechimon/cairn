@@ -49,7 +49,6 @@ describe('mapTranscript failure row (#1262 fallback)', () => {
       todo: FAILED_CARD,
       machineName: null,
       userName: 'Xmon Dai',
-      liveText: '',
     });
     const fail = items.find((i): i is Extract<typeof i, { kind: 'fail' }> => i.kind === 'fail');
     expect(fail?.raw).toBe(CLEAN);
@@ -63,7 +62,6 @@ describe('mapTranscript failure row (#1262 fallback)', () => {
       todo: FAILED_CARD,
       machineName: null,
       userName: 'Xmon Dai',
-      liveText: '',
     });
     const fail = items.find((i): i is Extract<typeof i, { kind: 'fail' }> => i.kind === 'fail');
     expect(fail?.raw).toBe(CLEAN);
@@ -82,7 +80,6 @@ describe('mapTranscript disk-full failure copy', () => {
         todo: FAILED_CARD,
         machineName: null,
         userName: 'Xmon Dai',
-        liveText: '',
       });
       const fail = items.find((i): i is Extract<typeof i, { kind: 'fail' }> => i.kind === 'fail');
       expect(fail).toMatchObject({
@@ -102,7 +99,6 @@ describe('mapTranscript disk-full failure copy', () => {
       todo: FAILED_CARD,
       machineName: null,
       userName: 'Xmon Dai',
-      liveText: '',
     });
     const fail = items.find((i): i is Extract<typeof i, { kind: 'fail' }> => i.kind === 'fail');
     expect(fail).toMatchObject({
@@ -149,7 +145,6 @@ describe('mapTranscript disk-full failure copy', () => {
         todo: todoRecord,
         machineName: null,
         userName: 'Xmon Dai',
-        liveText: '',
       });
       const fails = items.filter((i): i is Extract<typeof i, { kind: 'fail' }> => i.kind === 'fail');
       expect(fails).toHaveLength(1);
@@ -178,7 +173,6 @@ describe('mapTranscript disk-full failure copy', () => {
       todo: FAILED_CARD,
       machineName: null,
       userName: 'Xmon Dai',
-      liveText: '',
     });
     expect(items.filter((i) => i.kind === 'fail')).toHaveLength(2);
   });
@@ -205,7 +199,6 @@ describe('mapTranscript failure dedup', () => {
         todo: FAILED_CARD,
         machineName: null,
         userName: 'Xmon Dai',
-        liveText: '',
       });
       expect(items.filter((i) => i.kind === 'fail')).toHaveLength(1);
     },

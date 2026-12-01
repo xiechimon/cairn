@@ -54,7 +54,6 @@ function render(messages: MessageRow[]): TranscriptItem[] {
     todo: todo(12, 'done'),
     machineName: null,
     userName: 'Xmon Dai',
-    liveText: '',
   });
 }
 

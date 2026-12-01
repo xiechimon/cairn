@@ -51,7 +51,6 @@ function render(status: 'done' | 'claimed' | 'failed') {
     ],
     machineName: null,
     userName: 'Owner',
-    liveText: '',
   });
 }
 

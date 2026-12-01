@@ -67,12 +67,12 @@ async function draw(element: HTMLElement, text: string, drawing: Drawing): Promi
   }
 }
 
-function useDiagram(text: string, final: boolean) {
+function useDiagram(text: string) {
   const host = useRef<HTMLDivElement>(null);
   const [outcome, setOutcome] = useState<{ text: string; result: Outcome } | null>(null);
   useEffect(() => {
     const element = host.current;
-    if (element === null || !final) return;
+    if (element === null) return;
     const drawing: Drawing = {
       live: true,
       mounted: null,
@@ -86,28 +86,20 @@ function useDiagram(text: string, final: boolean) {
       drawing.mounted?.destroy();
       element.replaceChildren();
     };
-  }, [text, final]);
+  }, [text]);
   return { host, outcome: outcome !== null && outcome.text === text ? outcome.result : null };
 }
 
-export function MermaidBlock({
-  text,
-  source,
-  final,
-}: {
-  text: string;
-  source: ReactNode;
-  final: boolean;
-}) {
+export function MermaidBlock({ text, source }: { text: string; source: ReactNode }) {
   const { t } = useI18n();
-  const { host, outcome } = useDiagram(text, final);
+  const { host, outcome } = useDiagram(text);
   const failure: Failure | null = outcome !== null && outcome !== 'drawn' ? outcome : null;
   const drawn = outcome === 'drawn';
   return (
     <div
       className="relative flex min-w-0 flex-col gap-1.5"
       data-testid="md-mermaid"
-      data-state={final ? (failure ?? (drawn ? 'drawn' : 'pending')) : 'streaming'}
+      data-state={failure ?? (drawn ? 'drawn' : 'pending')}
     >
       <div
         ref={host}
@@ -142,7 +134,7 @@ export function DiagramView({
   onZoomChange?: (next: Zoom) => void;
 }) {
   const { t } = useI18n();
-  const { host, outcome } = useDiagram(text, true);
+  const { host, outcome } = useDiagram(text);
   const failure: Failure | null = outcome !== null && outcome !== 'drawn' ? outcome : null;
   const drawn = outcome === 'drawn';
   const [stage, setStage] = useState<HTMLDivElement | null>(null);

@@ -81,7 +81,6 @@ function render(
     todo,
     machineName: null,
     userName: 'Xmon Dai',
-    liveText: '',
   });
 }
 

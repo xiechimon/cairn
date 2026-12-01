@@ -49,7 +49,6 @@ describe.each([false, true])('terminal timestamps with a preceding tool: %s', (w
         todo: { ...todo(12, 'done'), phaseAt: FINISH },
         machineName: null,
         userName: 'User',
-        liveText: '',
       };
       if (kind === 'fail') {
         input.build = { ...BUILD, errorMessage: 'Timed out' };
@@ -78,7 +77,7 @@ test('a synthetic confirmation supplies the real build-step start time', () => {
       createdAt: START, status: 'done', checkpointCommit: null, skillInjection: null,
     }],
     build: { ...BUILD, withPlan: true }, todo: todo(12, 'done'),
-    machineName: null, userName: 'User', liveText: '',
+    machineName: null, userName: 'User',
   });
   const confirmation = items.find((item) => item.kind === 'user' && item.text.includes('确认'));
   expect(confirmation).toMatchObject({ createdAt: START });

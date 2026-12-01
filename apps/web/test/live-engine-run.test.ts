@@ -211,17 +211,6 @@ describe('liveEngineRun', () => {
     expect(run?.costUsd).toBeNull();
   });
 
-  test('appends live streaming text to events and rawOutput', () => {
-    const run = liveEngineRun({
-      messages: [call({ name: 'Read', arguments: { file_path: 'a.ts' }, result: 'ok' })],
-      steps: [step('claimed')],
-      agentTodo: null,
-      liveText: '正在检查剩余文件…',
-    });
-    expect(run?.events.at(-1)).toMatchObject({ kind: 'text', text: '正在检查剩余文件…' });
-    expect(run?.rawOutput).toContain('● 正在检查剩余文件…');
-  });
-
   test('maps computer and ACP tools cleanly, skips plan/TodoWrite/subagent child calls, and handles failed ACP calls without result', () => {
     const dir = '/home/agent/tasks/01a20cbc-b485-7ab6-922c-f66596bf2c99';
     const run = liveEngineRun({
@@ -329,7 +318,7 @@ describe('liveEngineRun', () => {
     expect(stoppedRun?.rawOutput).toContain(STOP_MESSAGE);
   });
 
-  test('strips checklist blocks from assistant events and liveText while keeping plan populated', () => {
+  test('strips checklist blocks from assistant events while keeping plan populated', () => {
     const run = liveEngineRun({
       messages: [
         text('计划：\n- [x] 读配置\n- [~] 改接口'),
@@ -337,7 +326,6 @@ describe('liveEngineRun', () => {
       ],
       steps: [step('claimed')],
       agentTodo: null,
-      liveText: '- [x] 读配置\n- [~] 改接口',
     });
     expect(run?.events).toHaveLength(1);
     expect(run?.events[0]).toMatchObject({

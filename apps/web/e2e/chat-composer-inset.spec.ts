@@ -135,15 +135,15 @@ for (const viewport of VIEWPORTS) {
         await expectClear(page, scope);
       });
 
-      test('a long reply keeps following and ends clear of the composer fade', async ({ page }) => {
-        const { scope } = await open(page, surface, true);
+      test('a long landed reply keeps following and ends clear of the composer fade', async ({ page }) => {
+        const { state, scope } = await open(page, surface, true);
         await send(page, scope);
+        const row: Row = { id: 'reply-long', role: 'assistant', content: LONG_REPLY, createdAt: 9_000 };
+        state.messages = [...state.messages, row];
         await page.evaluate(
-          ([u, text]) =>
-            window.__es
-              .find((es) => es.url.includes(u as string))
-              ?.emit({ type: 'text_delta', text }),
-          [STREAM, LONG_REPLY] as const,
+          ([u, message]) =>
+            window.__es.find((es) => es.url.includes(u as string))?.emit({ type: 'message', message }),
+          [STREAM, row] as const,
         );
         await expect(scope.getByText('第 23 段', { exact: false })).toBeVisible();
         await expect

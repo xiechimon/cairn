@@ -32,7 +32,6 @@ import {
   useSession,
   useWarmConversationMessages,
 } from '../api/hooks.js';
-import { liveTextStore } from '../api/live-text.js';
 import { liveThinkingStore } from '../api/live-thinking.js';
 import { mapChief } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
@@ -387,15 +386,11 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     }
     return map;
   }, [chiefMessages]);
-  const liveText = useSyncExternalStore(liveTextStore.subscribe, () =>
-    activeThreadId !== null ? liveTextStore.getVisible(activeThreadId, knownChiefIds) : '',
-  );
   const liveThinking = useSyncExternalStore(liveThinkingStore.subscribe, () =>
     activeThreadId !== null ? liveThinkingStore.getVisible(activeThreadId, knownChiefIds) : '',
   );
   useEffect(() => {
     if (activeThreadId !== null) {
-      liveTextStore.prune(activeThreadId, knownChiefIds);
       liveThinkingStore.prune(activeThreadId, knownChiefIds);
     }
   }, [activeThreadId, knownChiefIds]);
@@ -417,7 +412,6 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
         threads: mappedThreads,
         activeThreadId: activeThread?.id ?? null,
         messages: chiefMessages,
-        liveText,
         liveThinking,
         activity,
         hasEarlier,
@@ -431,7 +425,6 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     activeThread,
     chiefMessages,
     hasEarlier,
-    liveText,
     liveThinking,
     activity,
   ]);

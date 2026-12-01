@@ -227,7 +227,7 @@ test.describe('Coordinator markdown face (fixture, #650)', () => {
     await expect(page).toHaveURL(/[?&]thread=r3-legacy-1/);
   });
 
-  test('F-R4/R5: typing rows have no foot; final rows keep the copy foot without an elapsed label', async ({ page }) => {
+  test('F-R4/R5: final rows keep the copy foot without an elapsed label; the working row shows no reply text', async ({ page }) => {
 
     const msgs = page.getByTestId('chief-stream').getByTestId('chief-msg');
 
@@ -240,9 +240,10 @@ test.describe('Coordinator markdown face (fixture, #650)', () => {
     await expect(finalFoot.getByTestId('chief-msg-reply')).toHaveCount(0);
     await expect(finalFoot).not.toContainText('完成');
 
-    const typing = msgs.nth(2);
-    await expect(typing.locator('[data-slot="message-meta"]')).toHaveCount(0);
-    await expect(typing.locator('strong')).toHaveText('relay 通道');
+    const working = msgs.nth(2);
+    await expect(working.getByTestId('typing-dots')).toBeVisible();
+    await expect(working.getByTestId('chief-reply')).toHaveCount(0);
+    await expect(working.locator('[data-slot="message-meta"]')).toHaveCount(0);
   });
 
   test('F-R6/R8: user row is the flat sand bubble with no avatar, chat body scrollable', async ({ page }) => {

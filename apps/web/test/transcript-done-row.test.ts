@@ -17,7 +17,6 @@ function notesFor(verified: boolean | undefined): string[] {
     todo: verified === undefined ? base : { ...base, verified },
     machineName: null,
     userName: 'Xmon Dai',
-    liveText: '',
   });
   return items
     .filter((item): item is Extract<TranscriptItem, { kind: 'note' }> => item.kind === 'note')

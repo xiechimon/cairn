@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activityStore } from '../src/api/activity.js';
 import { SSE_SILENCE_WATCHDOG_MS } from '../src/api/sse-connection.js';
 import { agentTodoStore } from '../src/api/agent-todo.js';
-import { liveTextStore } from '../src/api/live-text.js';
 import { liveThinkingStore } from '../src/api/live-thinking.js';
 import { type ConvHandle, FakeEventSource, startConv, stopAllTabStreams, stubTabFollow } from './tab-stream-harness.js';
 
@@ -27,7 +26,6 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', FakeEventSource);
   stubTabFollow();
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(cb, 16));
-  liveTextStore.clear(CONV);
   liveThinkingStore.clear(CONV);
   activityStore.clear(CONV);
   agentTodoStore.clear(CONV);
@@ -37,7 +35,6 @@ afterEach(() => {
   stopAllTabStreams();
   vi.unstubAllGlobals();
   vi.useRealTimers();
-  liveTextStore.clear(CONV);
   liveThinkingStore.clear(CONV);
   activityStore.clear(CONV);
   agentTodoStore.clear(CONV);
@@ -177,55 +174,6 @@ describe('confirmed user message visibility', () => {
   });
 });
 
-describe('clear on entry before a live snapshot', () => {
-  it('stale buffer from before the subscription is cleared before the first event can arrive', () => {
-
-    liveTextStore.append(CONV, '旧缓冲');
-    const qc = freshClient();
-    FakeEventSource.instances = [];
-    const started = startConv(CONV, qc, {});
-
-    expect(liveTextStore.get(CONV)).toBe('');
-    const es = started;
-    es.fireOpen();
-    es.push({ type: 'text_delta', text: '补发前缀' });
-    expect(liveTextStore.get(CONV)).toBe('补发前缀');
-  });
-});
-
-describe('reconnect: rebuild clears (failure mode 2)', () => {
-  it('after a watchdog rebuild the fresh snapshot does not stack on top of stale text', async () => {
-    const qc = freshClient();
-    const invalidate = vi.spyOn(qc, 'invalidateQueries');
-    const es = startStream(qc);
-    invalidate.mockClear();
-    es.push({ type: 'text_delta', text: '断线前' });
-    expect(liveTextStore.get(CONV)).toBe('断线前');
-
-    vi.advanceTimersByTime(SSE_SILENCE_WATCHDOG_MS);
-    const rebuilt = es;
-    expect(rebuilt).toBeDefined();
-    rebuilt.fireOpen();
-
-    expect(liveTextStore.get(CONV)).toBe('');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(invalidate).toHaveBeenCalled();
-
-    rebuilt.push({ type: 'text_delta', text: '断线前后缀' });
-    expect(liveTextStore.get(CONV)).toBe('断线前后缀');
-  });
-});
-
-describe('live snapshot and increments', () => {
-  it('the snapshot and the following increments splice exactly', () => {
-    const qc = freshClient();
-    const es = startStream(qc);
-    es.push({ type: 'text_delta', text: '前缀' });
-    es.push({ type: 'text_delta', text: '增量' });
-    expect(liveTextStore.get(CONV)).toBe('前缀增量');
-  });
-});
-
 describe('existing faces unchanged (failure mode 4; #857 settle-handoff rewrote the clear semantics)', () => {
   it.each(['done', 'failed', 'stopped'])(
     'reads a missing Coordinator response after the step is %s',
@@ -286,7 +234,6 @@ describe('existing faces unchanged (failure mode 4; #857 settle-handoff rewrote 
     const es = startConv(CONV, qc, {});
     const stop = es.stop;
     es.fireOpen();
-    es.push({ type: 'text_delta', text: answer.content });
     es.push({ type: 'thinking_delta', text: 'Finished thinking' });
     settled = true;
     for (let i = 0; i < 4; i++) {
@@ -299,7 +246,6 @@ describe('existing faces unchanged (failure mode 4; #857 settle-handoff rewrote 
       pages: [{ messages: [question, answer], activeRun: null }],
       pageParams: [null],
     });
-    expect(liveTextStore.get(CONV)).toBe('');
     expect(liveThinkingStore.get(CONV)).toBe('');
     expect(FakeEventSource.instances).toHaveLength(1);
     stop();
@@ -307,63 +253,19 @@ describe('existing faces unchanged (failure mode 4; #857 settle-handoff rewrote 
     qc.clear();
   });
 
-  it.each(['running', 'new-event', 'unsubscribed', 'failed-read'] as const)(
-    'preserves streamed text when reconciliation is %s',
-    async (scenario) => {
-      const qc = freshClient();
-      const key = ['messages', CONV, 'pages'];
-      const initial = { pages: [{ messages: [], activeRun: { phase: 'chief' } as { phase: string } | null }], pageParams: [null] };
-      let finish: ((value: typeof initial) => void) | undefined;
-      let fail: ((reason: Error) => void) | undefined;
-      let reads = 0;
-      const options = {
-        queryKey: key,
-        staleTime: Infinity,
-        queryFn: () => ++reads <= 2 ? Promise.resolve(initial) : new Promise<typeof initial>((resolve, reject) => { finish = resolve; fail = reject; }),
-      };
-      await qc.fetchQuery(options);
-      const observer = new QueryObserver(qc, options);
-      const unsubscribe = observer.subscribe(() => {});
-      const es = startConv(CONV, qc, {});
-      const stop = es.stop;
-      es.fireOpen();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(reads).toBe(2);
-      es.push({ type: 'text_delta', text: 'Do not erase this' });
-      for (let i = 0; i < 4; i++) {
-        es.push({ type: 'ping' });
-        await vi.advanceTimersByTimeAsync(5_000);
-      }
-      expect(reads).toBe(3);
-      if (scenario === 'new-event') es.push({ type: 'text_delta', text: ' next turn' });
-      if (scenario === 'unsubscribed') stop();
-      if (scenario === 'failed-read') fail?.(new Error('Read unavailable'));
-      else finish?.({ pages: [{ messages: [], activeRun: scenario === 'running' ? { phase: 'chief' } : null }], pageParams: [null] });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(liveTextStore.get(CONV)).toBe(`Do not erase this${scenario === 'new-event' ? ' next turn' : ''}`);
-      stop();
-      unsubscribe();
-      qc.clear();
-    },
-  );
-
-  it('message event (assistant text row): records handoff, does not clear the buffer + messages/plans invalidated and refetched', () => {
+  it('message event (assistant text row): messages/plans invalidated and refetched', () => {
     const qc = freshClient();
     const messages = ['messages', CONV, 'pages'];
     const plans = ['plans', CONV];
     const otherPlans = ['plans', 'build-other'];
     for (const key of [messages, plans, otherPlans]) qc.setQueryData(key, []);
     const es = startStream(qc);
-    es.push({ type: 'text_delta', text: '段' });
     es.push({
       type: 'message',
       message: { id: 'm1', role: 'assistant', content: '终稿', createdAt: 1 },
     });
 
-    expect(liveTextStore.get(CONV)).toBe('段');
 
-    expect(liveTextStore.getVisible(CONV, new Set())).toBe('段');
-    expect(liveTextStore.getVisible(CONV, new Set(['m1']))).toBe('');
     expect(qc.getQueryState(messages)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(plans)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(otherPlans)?.isInvalidated).toBe(true);
@@ -384,25 +286,7 @@ describe('existing faces unchanged (failure mode 4; #857 settle-handoff rewrote 
     expect(qc.getQueryState(otherTasks)?.isInvalidated).toBe(true);
   });
 
-  it('message event (tool row): does not record handoff, buffer kept', () => {
-    const qc = freshClient();
-    const es = startStream(qc);
-    es.push({ type: 'text_delta', text: '段' });
-    es.push({
-      type: 'message',
-      message: {
-        id: 'm-tool',
-        role: 'assistant',
-        content: { kind: 'toolcall', call: { id: 'c1', name: 'todo_write', arguments: {} } },
-        createdAt: 1,
-      },
-    });
-
-    expect(liveTextStore.get(CONV)).toBe('段');
-    expect(liveTextStore.getVisible(CONV, new Set(['m-tool']))).toBe('段');
-  });
-
-  it('a claim refreshes a cached pending page before streamed resumed text arrives', async () => {
+  it('a claim refreshes a cached pending page', async () => {
     const qc = freshClient();
     const key = ['messages', CONV, 'pages'];
     const wake = { id: 'user-wake', role: 'user', content: '[wake:failed]', createdAt: 1 };
@@ -421,25 +305,21 @@ describe('existing faces unchanged (failure mode 4; #857 settle-handoff rewrote 
     expect(qc.getQueryData(key)).toEqual({ messages: [wake] });
     claimed = true;
     es.push({ type: 'step', step: { id: 'resumed', buildId: CONV, kind: 'chief', machineId: null, createdAt: 2, status: 'claimed' } });
-    es.push({ type: 'text_delta', text: 'Reading your answer.' });
     await vi.advanceTimersByTimeAsync(0);
     expect(qc.getQueryData(key)).toEqual({ messages: [wake, boundary] });
-    expect(liveTextStore.get(CONV)).toBe('Reading your answer.');
     unsubscribe();
     qc.clear();
   });
 
-  it('step event: invalidates and refetches, buffer untouched', () => {
+  it('step event: invalidates and refetches', () => {
     const qc = freshClient();
     const invalidate = vi.spyOn(qc, 'invalidateQueries');
     const es = startStream(qc);
     invalidate.mockClear();
-    es.push({ type: 'text_delta', text: '段' });
     es.push({
       type: 'step',
       step: { id: 's1', buildId: CONV, kind: 'chief', machineId: null, createdAt: 1, status: 'claimed' },
     });
-    expect(liveTextStore.get(CONV)).toBe('段');
     expect(invalidate).toHaveBeenCalled();
   });
 
@@ -533,14 +413,6 @@ describe('thinking increments (#1308)', () => {
     const es = startStream(freshClient());
     es.push({ type: 'thinking_delta', text: 'REASONING-MARKER-1308' });
     expect(liveThinkingStore.get(CONV)).toBe('REASONING-MARKER-1308');
-    expect(liveTextStore.get(CONV)).toBe('');
-  });
-
-  it('text_delta does not enter the thinking buffer', () => {
-    const es = startStream(freshClient());
-    es.push({ type: 'text_delta', text: 'answer' });
-    expect(liveTextStore.get(CONV)).toBe('answer');
-    expect(liveThinkingStore.get(CONV)).toBe('');
   });
 
   it('stale thinking is cleared before the live snapshot', () => {
@@ -589,7 +461,6 @@ describe('thinking increments (#1308)', () => {
     expect(liveThinkingStore.get(CONV)).toBe('REASONING-MARKER-1308');
     expect(liveThinkingStore.getVisible(CONV, new Set())).toBe('REASONING-MARKER-1308');
     expect(liveThinkingStore.getVisible(CONV, new Set(['m-think']))).toBe('');
-    expect(liveTextStore.get(CONV)).toBe('');
   });
 
   it('body rows do not record the thinking handoff', () => {

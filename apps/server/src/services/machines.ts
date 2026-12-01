@@ -39,6 +39,7 @@ import {
   WORKER_THREAD_REPORT_TOOL,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
+import { withInterjectionReminder } from '../coordinator/interjection-reminder.js';
 import type { Db } from '../db/client.js';
 import {
   antigravitySubscription,
@@ -158,12 +159,20 @@ export function fetchSteer(
         return { content: null };
       }
       markSent();
-      return { content: sent.content, messageIds: sent.ids, steerSentAt: now };
+      return {
+        content: withInterjectionReminder(sent.content),
+        messageIds: sent.ids,
+        steerSentAt: now,
+      };
     }
     const batch = takeChiefSteer(db, stepRow.buildId, options);
     if (batch === null) return { content: null };
     markSent();
-    return { content: pending.content, messageIds: batch, steerSentAt: now };
+    return {
+      content: withInterjectionReminder(pending.content),
+      messageIds: batch,
+      steerSentAt: now,
+    };
   }
   if (pending.sentAt !== null && now - pending.sentAt < STEER_SENT_STALE_MS) {
     return withAnswers(null);

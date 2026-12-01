@@ -136,7 +136,6 @@ describe('outbox clientMessageId retirement on server load', () => {
       },
       machineName: null,
       userName: 'Owner',
-      liveText: '',
       liveThinking: '',
       activity: null,
       agentTodo: null,

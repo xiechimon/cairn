@@ -834,7 +834,7 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
                 data: JSON.stringify({
                   type: 'conversation',
                   conversationId: 'chief-home',
-                  event: { type: 'text_delta', text: ticks === 1 ? '正在排查' : '·' },
+                  event: { type: 'thinking_delta', text: ticks === 1 ? '正在排查' : '·' },
                 }),
               });
             }, 30);
@@ -847,7 +847,7 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
 
     await page.goto('/app');
     const root = page.getByTestId('home-c');
-    await expect(root).toContainText('正在排查');
+    await expect(root.getByTestId('typing-dots')).toBeVisible();
     const input = root.getByTestId('chief-composer-input');
     await input.click();
     await input.pressSequentially('第一条插话', { delay: 5 });

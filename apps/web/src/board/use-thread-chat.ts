@@ -28,7 +28,6 @@ import {
   useTodo,
 } from '../api/hooks.js';
 import { refreshQueries } from '../api/invalidate.js';
-import { liveTextStore } from '../api/live-text.js';
 import { liveThinkingStore } from '../api/live-thinking.js';
 import {
   mapOrchestrationFeedback,
@@ -175,15 +174,11 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
     for (const q of newest?.queuedMessages ?? []) ids.add(q.id);
     return ids;
   }, [known, newest?.queuedMessages]);
-  const liveText = useSyncExternalStore(liveTextStore.subscribe, () =>
-    buildId != null ? liveTextStore.getVisible(buildId, known) : '',
-  );
   const liveThinking = useSyncExternalStore(liveThinkingStore.subscribe, () =>
     buildId != null ? liveThinkingStore.getVisible(buildId, known) : '',
   );
   useEffect(() => {
     if (buildId == null) return;
-    liveTextStore.prune(buildId, known);
     liveThinkingStore.prune(buildId, known);
   }, [buildId, known]);
   const activity = useSyncExternalStore(activityStore.subscribe, () =>
@@ -292,7 +287,6 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
       todo: toDisplayTodo(wire),
       machineName,
       userName,
-      liveText,
       liveThinking,
       stopping,
       activity,
@@ -313,7 +307,6 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
     buildQ.data,
     machineName,
     userName,
-    liveText,
     liveThinking,
     stopping,
     activity,
@@ -371,10 +364,9 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
             agentTodo,
             pageTodo: newest?.agentTodo ?? null,
             build: buildQ.data ?? null,
-            liveText,
           })
         : null,
-    [live, messages, steps, agentTodo, newest?.agentTodo, buildQ.data, liveText],
+    [live, messages, steps, agentTodo, newest?.agentTodo, buildQ.data],
   );
 
   const load: ThreadChatLoad = !live

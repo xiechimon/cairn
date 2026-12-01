@@ -735,7 +735,6 @@ export type ChiefStreamItem =
       bullets?: ChiefSegment[][];
       markdown?: string;
       plain?: { key: string; vars: Record<string, string> };
-      typing?: boolean;
       seconds: string;
       tools?: ChiefToolRow[];
       id?: string;

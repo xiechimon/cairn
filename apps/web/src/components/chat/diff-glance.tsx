@@ -79,11 +79,6 @@ export function fenceGlances(text: string): DiffGlance[] {
   });
 }
 
-export function fencePath(text: string): string | null {
-  const path = /^\+\+\+ (?:b\/)?(\S+)/m.exec(text)?.[1];
-  return path === undefined || path === '/dev/null' ? null : path;
-}
-
 const FRAME_CLS =
   'w-full min-w-0 overflow-hidden rounded-(--radius-code) bg-card font-sans ring-1 ring-border';
 const HEAD_CLS = 'flex h-9 items-center gap-2 border-b border-border pr-1.5 pl-3';
@@ -239,18 +234,8 @@ export function DiffGlanceSkeleton({ path, rows = 6 }: { path: string | null; ro
   );
 }
 
-export function DiffFence({
-  text,
-  open,
-  fallback,
-}: {
-  text: string;
-  open: boolean;
-  fallback: ReactNode;
-}) {
-  const glances = useMemo(() => (open ? [] : fenceGlances(text)), [open, text]);
-  const path = useMemo(() => (open ? fencePath(text) : null), [open, text]);
-  if (open) return path === null ? fallback : <DiffGlanceSkeleton path={path} />;
+export function DiffFence({ text, fallback }: { text: string; fallback: ReactNode }) {
+  const glances = useMemo(() => fenceGlances(text), [text]);
   if (glances.length === 0) return fallback;
   return (
     <div className="flex flex-col gap-3">

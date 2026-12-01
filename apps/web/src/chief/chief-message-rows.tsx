@@ -15,7 +15,7 @@ import { relativeTime } from '../board/rel-time.js';
 import { reportStatusWord } from '../board/status-words.js';
 import { ThreadLink } from '../board/thread-link.js';
 import { CHAT_BODY_CLS } from '../components/chat/chat-body.js';
-import { LiveRow, TYPING_JOINED_CLS, TypingDots } from '../components/chat/live-row.js';
+import { LiveRow, TYPING_JOINED_CLS } from '../components/chat/live-row.js';
 import {
   type BubbleRun,
   MESSAGE_COL_MAX_CLS,
@@ -270,7 +270,7 @@ export function chiefStreamRowKey(item: GroupedRow['item'], index: number): stri
     case 'streaming':
       return LIVE_TURN_KEY;
     case 'robot':
-      return item.id ?? (item.typing === true ? LIVE_TURN_KEY : index);
+      return item.id ?? index;
     case 'thinking':
     case 'thinking-group':
     case 'chat-block':
@@ -784,7 +784,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
       </MessageScrollerItem>
     );
   }
-  const settled = item.typing !== true;
   const subagents = (item.tools ?? []).flatMap((tool) =>
     tool.subagent !== undefined ? [tool.subagent] : [],
   );
@@ -810,21 +809,19 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   const quoted = highlightedSource?.quote ?? '';
   const actions: MessageActions = { at: item.createdAt, text: whole };
   const hasBody = whole.trim() !== '' || reports.length > 0;
-  const typingBelow = item.typing === true && hasBody;
-  const replyRun = runAttr(joinsPrev && started.length === 0, joinsNext || typingBelow);
+  const replyRun = runAttr(joinsPrev && started.length === 0, joinsNext);
   const bubble =
     markdown != null ? (
       <div
         data-testid="chief-reply"
         data-run={replyRun}
         className={`relative w-fit max-w-full font-sans ${CHAT_BODY_CLS} text-(--foreground)`}
-        {...(item.id != null && settled ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
+        {...(item.id != null ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
       >
         <ChatMarkdown
           text={markdown}
-          fileMessageId={settled && item.workspaceFileLinks === true ? item.id : undefined}
+          fileMessageId={item.workspaceFileLinks === true ? item.id : undefined}
           filePaths={item.workspaceFilePaths}
-          streaming={!settled}
           bubbles
           run={replyRun}
           surface={(children, surfaceRun) => (
@@ -843,7 +840,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         side="coordinator"
         run={replyRun}
         data-testid="chief-reply"
-        {...(item.id != null && settled ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
+        {...(item.id != null ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
       >
         <div
           data-slot="reply-bubble"
@@ -878,21 +875,11 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
       >
         <MessageContent className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
           {subagents.length > 0 && <SubagentProgressList items={subagents} />}
-          <TaskTrunk todoIds={started} live={!settled} ready={glancesReady} />
+          <TaskTrunk todoIds={started} live={false} ready={glancesReady} />
           {hasBody && (
-            <MessageMeta
-              side="coordinator"
-              actions={actions}
-              note={settled ? fallbackNote : undefined}
-              streaming={!settled}
-            >
+            <MessageMeta side="coordinator" actions={actions} note={fallbackNote}>
               {bubble}
             </MessageMeta>
-          )}
-          {item.typing === true && (
-            <TypingDots
-              className={cn(REPLY_BUBBLE_SKIN_CLS, typingBelow && cn('mt-0.5', TYPING_JOINED_CLS))}
-            />
           )}
         </MessageContent>
       </Message>

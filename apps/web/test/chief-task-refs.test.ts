@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { foldTaskCards } from '../src/chief/chief-task-refs.js';
 import {
-  echoTaskRef,
   growDelays,
   hoverTaskRef,
   leaveTaskRef,
@@ -60,11 +59,18 @@ describe('foldTaskCards', () => {
     expect(folded.startedBy.has(earlier)).toBe(false);
   });
 
-  test('cards before a typing reply hang on that reply', () => {
-    const typing: ChiefStreamItem = { kind: 'robot', seconds: '', markdown: 'Started', typing: true };
-    const folded = foldTaskCards(rows(user, card('a1'), typing), glances);
+  test('cards before a landed reply stay on that reply while the status row lingers', () => {
+    const live: ChiefStreamItem = { kind: 'streaming', label: '处理中…' };
+    const folded = foldTaskCards(rows(user, card('a1'), card('b2'), reply, live), glances);
+    expect(folded.rows.map((row) => row.item.kind)).toEqual(['user', 'robot', 'streaming']);
+    expect(folded.startedBy.get(reply)).toEqual(['a1', 'b2']);
+    expect(folded.startedBy.has(live)).toBe(false);
+  });
+
+  test('cards before a reply fold into it once the status row is gone', () => {
+    const folded = foldTaskCards(rows(user, card('a1'), card('b2'), reply), glances);
     expect(folded.rows.map((row) => row.item.kind)).toEqual(['user', 'robot']);
-    expect(folded.startedBy.get(typing)).toEqual(['a1']);
+    expect(folded.startedBy.get(reply)).toEqual(['a1', 'b2']);
   });
 
   test('a live row after a later user message does not take an earlier turn\'s cards', () => {
@@ -97,7 +103,7 @@ describe('task-ref-signal', () => {
     ]);
   });
 
-  test('hoverTaskRef and leaveTaskRef only clear matching hovered task, and echoTaskRef requires markGrown', () => {
+  test('hoverTaskRef and leaveTaskRef only clear matching hovered task', () => {
     hoverTaskRef('h1');
     expect(readTaskRefSignal('h1').hovered).toBe(true);
     expect(readTaskRefSignal('h2').hovered).toBe(false);
@@ -107,11 +113,5 @@ describe('task-ref-signal', () => {
 
     leaveTaskRef('h1');
     expect(readTaskRefSignal('h1').hovered).toBe(false);
-
-    echoTaskRef('u1');
-    expect(readTaskRefSignal('u1').echo).toBe(false);
-    markGrown('u1');
-    echoTaskRef('u1');
-    expect(readTaskRefSignal('u1').echo).toBe(true);
   });
 });

@@ -341,7 +341,7 @@ export function HomeC({
   );
   const quickOwner = useMemo(() => {
     const full = chiefData.stream ?? [];
-    const at = full.findLastIndex((item) => item.kind === 'robot' && item.typing !== true);
+    const at = full.findLastIndex((item) => item.kind === 'robot');
     if (at < 0 || full.slice(at).some((item) => item.kind === 'user')) return undefined;
     return full[at];
   }, [chiefData.stream]);

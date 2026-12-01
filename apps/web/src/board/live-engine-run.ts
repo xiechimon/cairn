@@ -48,7 +48,6 @@ export interface LiveEngineRunInput {
   agentTodo: AgentTodo | null;
   pageTodo?: AgentTodoItem[] | null;
   build?: Pick<BuildRecord, 'errorMessage'> | null;
-  liveText?: string;
 }
 
 const WORKSPACE_PREFIX =
@@ -138,7 +137,7 @@ function callEvent(call: {
   };
 }
 
-function liveEvents(messages: readonly MessageRow[], liveText: string): EngineEvent[] {
+function liveEvents(messages: readonly MessageRow[]): EngineEvent[] {
   const events: EngineEvent[] = [];
   for (const m of messages) {
     const call = toolCallOfContent(m.content);
@@ -156,11 +155,6 @@ function liveEvents(messages: readonly MessageRow[], liveText: string): EngineEv
     const stripped = parseAgentTodoText(text) !== null ? stripAgentTodoText(text) : text;
     if (stripped.trim() === '') continue;
     events.push({ kind: 'text', id: m.id, text: stripped });
-  }
-  if (liveText.trim() !== '' && !isJsonPlumbing(liveText)) {
-    const stripped =
-      parseAgentTodoText(liveText) !== null ? stripAgentTodoText(liveText) : liveText;
-    if (stripped.trim() !== '') events.push({ kind: 'text', id: 'live-text', text: stripped });
   }
   return events;
 }
@@ -259,7 +253,6 @@ export function liveEngineRun({
   agentTodo,
   pageTodo = null,
   build,
-  liveText = '',
 }: LiveEngineRunInput): EngineRun | null {
   const engineSteps = steps.filter((step) => step.route?.harness != null);
   const engine = threadEngines(engineSteps).at(-1);
@@ -267,7 +260,7 @@ export function liveEngineRun({
   const rawError = build?.errorMessage?.trim();
   const buildError = rawError ? stripAnsiEscapes(rawError) : null;
   const state = liveState(engineSteps, buildError);
-  const events = liveEvents(messages, liveText);
+  const events = liveEvents(messages);
   const claimed = engineSteps.find((step) => step.status === 'claimed');
   return {
     engine,
@@ -277,7 +270,7 @@ export function liveEngineRun({
     plan:
       agentTodo !== null && steps.some((step) => step.id === agentTodo.stepId)
         ? agentTodo.items
-        : (rowsTodo(messages) ?? parseAgentTodoText(liveText) ?? pageTodo ?? []),
+        : (rowsTodo(messages) ?? pageTodo ?? []),
     events,
     rawOutput: synthesizeRawOutput(events, messages, state, buildError),
     stepId: claimed?.id ?? engineSteps.at(-1)?.id,

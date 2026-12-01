@@ -65,7 +65,7 @@ test('a task dispatched in a running turn grows with 350ms sibling stagger, and 
     .toBe('task-ref-draw');
 });
 
-test('live dispatch keeps zero CLS, echoes on inline task word, never remounts trunk, and opens on click @motion', async ({
+test('live dispatch keeps zero CLS, never remounts trunk, and opens on click @motion', async ({
   page,
 }) => {
   const messages: Row[] = [{ id: 'ask', role: 'user', content: '评估派发方式，再改模型设置', createdAt: 10 }];
@@ -101,17 +101,17 @@ test('live dispatch keeps zero CLS, echoes on inline task word, never remounts t
   expect((await lines.nth(1).boundingBox())?.height).toBe(28);
 
   await emit(page, { type: 'text_delta', text: replyText });
-  await expect(home.locator('a[data-slot="task-mention"]')).toHaveCount(2);
-  await expect(lines.nth(0)).toHaveAttribute('data-echo', '');
-  await expect(lines.nth(1)).toHaveAttribute('data-echo', '');
+  await expect(home.getByTestId('chief-reply')).toHaveCount(0);
   expect(await offsetFrom(userBubble, trunk)).toBe(trunkOffset);
 
   const answer: Row = { id: 'answer', role: 'assistant', content: replyText, createdAt: 40 };
   messages.push(answer);
-  running = false;
   await emit(page, { type: 'message', message: answer });
+  await expect(home.getByTestId('chief-reply')).toHaveCount(1);
+  running = false;
   await emit(page, { type: 'step', step: { id: 'ask', status: 'done' } });
   await expect(home.getByTestId('typing-dots')).toHaveCount(0);
+  await expect(home.locator('a[data-slot="task-mention"]')).toHaveCount(2);
   await expect(trunk.getByTestId('chief-task-ref')).toHaveCount(2);
   expect(await offsetFrom(userBubble, trunk)).toBe(trunkOffset);
   expect(await remounts(page)).toEqual([]);

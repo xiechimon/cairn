@@ -51,7 +51,6 @@ function render(overrides: {
     todo: todo(9, 'building'),
     machineName: null,
     userName: 'Xmon Dai',
-    liveText: '',
     ...(overrides.stopping !== undefined ? { stopping: overrides.stopping } : {}),
     ...(overrides.activity !== undefined ? { activity: overrides.activity } : {}),
   });
@@ -111,7 +110,7 @@ describe('mapTranscript activity phase (#905)', () => {
     expect(items.find((i) => i.kind === 'work')).toMatchObject({ running: true, outputTokens: 2_400 });
   });
 
-  test('while the reply streams, the status row stays under it with the running count', () => {
+  test('while the reply is written, only the status row shows, with the running count', () => {
     const running = step('claimed');
     const items = mapTranscript({
       messages: [],
@@ -120,10 +119,10 @@ describe('mapTranscript activity phase (#905)', () => {
       todo: todo(9, 'building'),
       machineName: null,
       userName: 'Xmon Dai',
-      liveText: 'Writing the summary now',
       activity: act(running.id, 'responding', { tokens: { input: 900, output: 1_500 } }),
     });
-    expect(items.slice(-2).map((i) => i.kind)).toEqual(['robot', 'streaming']);
+    expect(items.map((i) => i.kind)).not.toContain('robot');
+    expect(items.at(-1)?.kind).toBe('streaming');
     expect(tail(items)).toMatchObject({ outputTokens: 1_500 });
   });
 

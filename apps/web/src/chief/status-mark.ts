@@ -97,7 +97,7 @@ export function lastTurnOf(stream: readonly ChiefStreamItem[]): LastTurn {
       item.kind === 'error' ||
       item.kind === 'stopped',
   );
-  if (last?.kind === 'robot') return last.typing === true ? null : 'reply';
+  if (last?.kind === 'robot') return 'reply';
   if (last?.kind === 'error') return 'error';
   if (last?.kind === 'stopped') return 'stopped';
   return null;
@@ -130,7 +130,6 @@ export function statusMarkView({ chief, questionPending }: StatusMarkInput): Sta
     return view('offline', QUOTA_WAIT_PREFIX);
   if (live?.kind === 'streaming' && live.label.startsWith(QUEUED_PREFIX))
     return view('offline', QUEUED_PREFIX);
-  if (live?.kind === 'robot' && live.typing === true) return view('write');
   if (live?.kind === 'streaming' && live.label === RESPONDING_KEY) return view('write');
   return view('think');
 }

@@ -13,7 +13,7 @@
   "avatar-initial.spec.ts": 6839,
   "board-shell.spec.ts": 7200,
   "cds-composer.spec.ts": 3319,
-  "chat-code-highlight-stream.spec.ts": 1900,
+  "chat-code-highlight.spec.ts": 1900,
   "chat-composer-inset.spec.ts": 15821,
   "chat-instant-feel.spec.ts": 8098,
   "chat-md-toolout.spec.ts": 9488,

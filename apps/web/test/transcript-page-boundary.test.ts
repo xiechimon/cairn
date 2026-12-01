@@ -49,7 +49,6 @@ const input = (hasEarlier: boolean): TranscriptInput => ({
   todo: todo(12, 'done'),
   machineName: null,
   userName: 'User',
-  liveText: '',
   hasEarlier,
 });
 

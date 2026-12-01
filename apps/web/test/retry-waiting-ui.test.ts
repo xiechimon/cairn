@@ -73,7 +73,6 @@ function renderTranscriptHtml(record: TodoRecord, locale: 'zh' | 'en' = 'zh'): s
     todo: record,
     machineName: null,
     userName: 'ian',
-    liveText: '',
   });
   return renderToStaticMarkup(
     createElement(I18nProvider, {
@@ -112,7 +111,6 @@ function retriedFailures(record: TodoRecord) {
     todo: record,
     machineName: null,
     userName: 'ian',
-    liveText: '',
   }).filter((item) => item.kind === 'fail');
 }
 
@@ -231,7 +229,6 @@ describe('waiting-to-retry exact clock time and waiting visual treatment', () =>
       todo: { ...todo(3, 'building') },
       machineName: null,
       userName: 'ian',
-      liveText: '',
     });
     const html = renderToStaticMarkup(
       createElement(I18nProvider, {

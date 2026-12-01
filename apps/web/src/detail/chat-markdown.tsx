@@ -359,11 +359,9 @@ const FLOW_GAP: Record<Flow, string> = {
 
 const BUBBLE_SPACED_GAP = 'mt-3';
 
-const StreamingContext = createContext(false);
 const ReplyContext = createContext(false);
 
 function MarkdownBlock({ block, depth }: { block: ChatBlock; depth: number }) {
-  const streaming = useContext(StreamingContext);
   const reply = useContext(ReplyContext);
   switch (block.kind) {
     case 'head':
@@ -379,14 +377,8 @@ function MarkdownBlock({ block, depth }: { block: ChatBlock; depth: number }) {
         />
       );
       if (reply && (block.lang === 'diff' || block.lang === 'patch'))
-        return (
-          <DiffFence text={block.text} open={streaming && block.open === true} fallback={code} />
-        );
-      return block.lang === 'mermaid' ? (
-        <MermaidBlock text={block.text} source={code} final={!streaming || block.open !== true} />
-      ) : (
-        code
-      );
+        return <DiffFence text={block.text} fallback={code} />;
+      return block.lang === 'mermaid' ? <MermaidBlock text={block.text} source={code} /> : code;
     }
     case 'attachment':
       return <AttachmentBlock name={block.name} attachmentKey={block.key} />;
@@ -620,7 +612,6 @@ export function ChatMarkdown({
   bubbles = false,
   bubbleFooter,
   highlight,
-  streaming = false,
   fileMessageId,
   filePaths,
   surface,
@@ -629,7 +620,6 @@ export function ChatMarkdown({
   text: string;
   fileMessageId?: string | undefined;
   filePaths?: string[] | undefined;
-  streaming?: boolean;
   bubbles?: boolean;
   surface?: ReplySurface;
   run?: BubbleRun | undefined;
@@ -681,12 +671,10 @@ export function ChatMarkdown({
       <MarkdownBlocks blocks={blocks ?? []} depth={0} flow="prose" />
     );
   return (
-    <StreamingContext.Provider value={streaming}>
-      <ReplyContext.Provider value={bubbles}>
-        <WorkspaceFileSourceContext.Provider value={fileSource}>
-          {body}
-        </WorkspaceFileSourceContext.Provider>
-      </ReplyContext.Provider>
-    </StreamingContext.Provider>
+    <ReplyContext.Provider value={bubbles}>
+      <WorkspaceFileSourceContext.Provider value={fileSource}>
+        {body}
+      </WorkspaceFileSourceContext.Provider>
+    </ReplyContext.Provider>
   );
 }

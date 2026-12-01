@@ -47,13 +47,13 @@ function stableList(owner: object, next: readonly string[]): readonly string[] {
 }
 
 export function isLiveRow(item: GroupedRow['item']): boolean {
-  return item.kind === 'streaming' || (item.kind === 'robot' && item.typing === true);
+  return item.kind === 'streaming';
 }
 
-function liveRowAfter(rows: readonly GroupedRow[], from: number): GroupedRow['item'] | undefined {
+function ownerAfter(rows: readonly GroupedRow[], from: number): GroupedRow['item'] | undefined {
   for (const { item } of rows.slice(from + 1)) {
     if (item.kind === 'user') return undefined;
-    if (isLiveRow(item)) return item;
+    if (item.kind === 'robot' || isLiveRow(item)) return item;
   }
   return undefined;
 }
@@ -67,7 +67,7 @@ export function foldTaskCards(
   let reply: GroupedRow['item'] | undefined;
   rows.forEach((row, n) => {
     if (row.item.kind === 'task-card') {
-      const owner = (glances.has(row.item.todoId) && liveRowAfter(rows, n)) || reply;
+      const owner = (glances.has(row.item.todoId) && ownerAfter(rows, n)) || reply;
       if (owner !== undefined && glances.has(row.item.todoId)) {
         started.set(owner, [...(started.get(owner) ?? []), row.item.todoId]);
       } else {
@@ -101,7 +101,7 @@ export function placeReportCards(
   const noticed = new Set(rows.flatMap(({ item }) => deliveredIn(item)));
   const placed = new Map<GroupedRow['item'], readonly string[]>();
   for (const { item } of rows) {
-    if (item.kind !== 'robot' || item.typing === true) continue;
+    if (item.kind !== 'robot') continue;
     const started = (startedBy.get(item) ?? []).filter((id) => !noticed.has(id));
     const ids = [...new Set([...deliveredIn(item), ...started])].filter(
       (id) =>

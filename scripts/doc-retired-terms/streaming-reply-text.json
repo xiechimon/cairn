@@ -1,0 +1,6 @@
+{
+  "pattern": "liveTextStore|live-text store|live text store",
+  "canary": "liveTextStore",
+  "reason": "The page no longer renders streamed reply text; replies appear whole when their row lands (docs/design/chat-no-streaming.md)",
+  "baseline": {}
+}

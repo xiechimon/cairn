@@ -4,7 +4,6 @@ const GROW_STAGGER_MS = 350;
 
 const listeners = new Set<() => void>();
 const grown = new Set<string>();
-const echoed = new Set<string>();
 let hovered: string | null = null;
 
 function notify() {
@@ -25,12 +24,6 @@ export function markGrown(todoId: string) {
   grown.add(todoId);
 }
 
-export function echoTaskRef(todoId: string) {
-  if (echoed.has(todoId) || !grown.has(todoId)) return;
-  echoed.add(todoId);
-  notify();
-}
-
 export function hoverTaskRef(todoId: string | null) {
   if (hovered === todoId) return;
   hovered = todoId;
@@ -45,22 +38,15 @@ export function leaveTaskRef(todoId: string) {
 
 export function readTaskRefSignal(todoId: string | undefined): {
   hovered: boolean;
-  echo: boolean;
 } {
-  return {
-    hovered: todoId !== undefined && hovered === todoId,
-    echo: todoId !== undefined && echoed.has(todoId),
-  };
+  return { hovered: todoId !== undefined && hovered === todoId };
 }
 
 export function useTaskRefSignal(todoId: string | undefined): {
   hovered: boolean;
-  echo: boolean;
 } {
-  const read = () =>
-    todoId === undefined ? '' : `${hovered === todoId ? 'h' : ''}${echoed.has(todoId) ? 'e' : ''}`;
-  const snapshot = useSyncExternalStore(subscribe, read, read);
-  return { hovered: snapshot.includes('h'), echo: snapshot.includes('e') };
+  const read = () => todoId !== undefined && hovered === todoId;
+  return { hovered: useSyncExternalStore(subscribe, read, read) };
 }
 
 export function useHoveredTaskRef(): string | null {

@@ -70,7 +70,6 @@ function render(overrides: {
     todo: overrides.todo ?? { ...base, title: TITLE, spec: SPEC },
     machineName: null,
     userName: 'Xmon Dai',
-    liveText: '',
   });
 }
 

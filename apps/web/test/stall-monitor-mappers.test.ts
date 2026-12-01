@@ -19,7 +19,6 @@ function workerTranscript(content: unknown) {
     todo: { id: 't-1', phase: 'building' } as never,
     machineName: null,
     userName: 'Owner',
-    liveText: '',
   });
 }
 

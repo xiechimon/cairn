@@ -92,7 +92,6 @@ function transcriptHtml(record: TodoRecord, steps: StepJournalRow[] = []): strin
     todo: record,
     machineName: null,
     userName: 'ian',
-    liveText: '',
   });
   return renderToStaticMarkup(
     createElement(I18nProvider, {

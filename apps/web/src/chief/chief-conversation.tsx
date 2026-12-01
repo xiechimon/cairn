@@ -723,9 +723,7 @@ export function ChiefConversation({
     setReaderLeft,
     scrollToMessage,
   ]);
-  const lastRobotIndex = rows.findLastIndex(
-    ({ item }) => item.kind === 'robot' && item.typing !== true,
-  );
+  const lastRobotIndex = rows.findLastIndex(({ item }) => item.kind === 'robot');
   const row = (
     item: GroupedRow['item'],
     i: number,

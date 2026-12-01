@@ -85,7 +85,6 @@ function transcriptLabel(wait: QuotaWait): string {
     todo: { ...todo(1, 'building'), quotaWait: wait },
     machineName: null,
     userName: 'ian',
-    liveText: '',
   });
   const html = render(
     createElement(MessageScrollerProvider, {

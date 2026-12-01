@@ -33,16 +33,18 @@ test('C23: a whole Coordinator turn never rebuilds or moves what it already show
   await expect(home.getByTestId('chief-task-started-said')).toHaveCount(0);
 
   await emit(page, { type: 'text_delta', text: REPLY });
+  await expect(home.getByTestId('chief-reply')).toHaveCount(0);
+
+  const answer: Row = { id: 'answer', role: 'assistant', content: REPLY, createdAt: 40 };
+  messages.push(answer);
+  await emit(page, { type: 'message', message: answer });
   await expect(home.getByTestId('chief-reply')).toContainText('我开了两个任务');
   const words = home.locator('a[data-slot="task-mention"]');
   await expect(words).toHaveCount(2);
   const reply = home.getByTestId('chief-reply').first();
   const settledAt = await offsetFrom(user, reply);
 
-  const answer: Row = { id: 'answer', role: 'assistant', content: REPLY, createdAt: 40 };
-  messages.push(answer);
   running = false;
-  await emit(page, { type: 'message', message: answer });
   await emit(page, { type: 'step', step: { id: 'ask', status: 'done' } });
   await expect(home.getByTestId('typing-dots')).toHaveCount(0);
   await expect(words).toHaveCount(2);

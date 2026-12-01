@@ -21,7 +21,7 @@ export type ChatBlock =
   | { kind: 'list'; ordered: boolean; start: number; items: ListItem[] }
   | { kind: 'tasks'; items: TaskItem[] }
   | { kind: 'quote'; blocks: ChatBlock[] }
-  | { kind: 'code'; lang?: string; name?: string; text: string; open?: true }
+  | { kind: 'code'; lang?: string; name?: string; text: string }
   | { kind: 'attachment'; name: string; key: string }
   | { kind: 'rule' }
   | {
@@ -111,15 +111,6 @@ function normalizeSource(text: string): string {
     out.push(...(expandCollapsedTableLine(line) ?? [line]));
   }
   return out.join('\n');
-}
-
-function fenceOpen(code: Tokens.Code): boolean {
-  if (code.codeBlockStyle === 'indented') return false;
-  const opener = FENCE.exec(code.raw)?.[1];
-  if (opener === undefined) return false;
-  const lines = code.raw.trimEnd().split('\n');
-  const closer = lines.length > 1 ? CLOSING_FENCE.exec(lines.at(-1) ?? '')?.[1] : undefined;
-  return closer === undefined || closer[0] !== opener[0] || closer.length < opener.length;
 }
 
 function plainText(tokens: Token[] | undefined): string {
@@ -417,7 +408,6 @@ function blockOf(token: Token): ChatBlock[] {
           ...(lang !== '' ? { lang } : {}),
           ...(name !== undefined && name.trim() !== '' ? { name: name.trim() } : {}),
           text: code.text,
-          ...(fenceOpen(code) ? { open: true as const } : {}),
         },
       ];
     }

@@ -56,11 +56,10 @@ const USER = row('AbCdEfGhIjKlMnOpQrStU', 'user', '派一下凭证链路验证',
 function streamingOf(opts: {
   activeRun: ChiefThread['activeRun'];
   messages: MessageRow[];
-  liveText?: string;
 }) {
   const chief = mapChief(
     ENV,
-    { threads: [thread(opts.activeRun)], activeThreadId: 'chief-bbb', messages: opts.messages, liveText: opts.liveText },
+    { threads: [thread(opts.activeRun)], activeThreadId: 'chief-bbb', messages: opts.messages },
   );
   expect(chief.running ?? false).toBe(opts.activeRun != null);
   return {
@@ -140,16 +139,13 @@ describe('mapChief in-flight expand-face projection (#822 F-E1..E6)', () => {
     expect(chief.runningTool).toBeUndefined();
   });
 
-  test('F-E6 typing window (liveText non-empty) → typing row, no streaming row', () => {
+  test('F-E6 a running tool shows the streaming row, never a partial reply', () => {
     const { chief, streaming } = streamingOf({
       activeRun: { phase: 'chief', tool: { toolName: 'machines' } },
       messages: [USER],
-      liveText: '正在验证',
     });
-    expect(streaming).toHaveLength(0);
-    const last = chief.stream?.[chief.stream.length - 1];
-    expect(last).toMatchObject({ kind: 'robot', typing: true });
-
+    expect(streaming).toHaveLength(1);
+    expect(chief.stream?.some((item) => item.kind === 'robot')).toBe(false);
     expect(chief.runningTool).toBe('machines');
   });
 });

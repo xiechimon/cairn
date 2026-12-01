@@ -38,7 +38,6 @@ function transcript(liveThinking: string, steps: StepJournalRow[]) {
     todo: todo(9, 'building'),
     machineName: null,
     userName: 'Xmon Dai',
-    liveText: '',
     liveThinking,
   });
 }
