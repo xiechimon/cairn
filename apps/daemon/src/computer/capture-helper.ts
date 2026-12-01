@@ -9,7 +9,7 @@ import {
   encodeQuality,
   encodeRefresh,
 } from './capture-protocol.js';
-import { explainHelperExit, ScreenUnavailable } from './screen-unavailable.js';
+import { explainHelperExit, helperExitKind, ScreenUnavailable } from './screen-unavailable.js';
 
 export const CAPTURE_HELLO_TIMEOUT_MS = 10_000;
 
@@ -121,6 +121,7 @@ export function openCaptureHelper(options: CaptureHelperOptions): Promise<Captur
         fail(
           new ScreenUnavailable(
             explainHelperExit({ stderr: stderrTail, state: earlyState, spawnError }),
+            helperExitKind(earlyState),
           ),
         );
       }

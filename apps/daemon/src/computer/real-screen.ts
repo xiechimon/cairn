@@ -60,7 +60,7 @@ export class RealScreen implements ScopedComputerProviders {
       createRfbScreenServer({
         openFeed: async () => {
           const reason = (await options.unreachableReason?.()) ?? null;
-          if (reason !== null) throw new ScreenUnavailable(reason);
+          if (reason !== null) throw new ScreenUnavailable(reason, 'no-display');
           return openCaptureHelper({ binary: options.helperBinary });
         },
         name: 'Cairn',

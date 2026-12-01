@@ -366,6 +366,11 @@ export const EN: Record<string, string> = {
   已安装: 'Installed',
   正在连接屏幕: 'Connecting to the screen',
   暂时无法连接屏幕: 'Cannot connect to the screen right now',
+  'Cairn 未获准录制这台电脑的屏幕': 'Cairn is not allowed to record this computer’s screen',
+  'Cairn 未获准录制这台电脑的屏幕，请在它的系统设置里允许':
+    'Cairn is not allowed to record this computer’s screen; allow it in that computer’s system settings',
+  这台电脑已锁屏或在休眠: 'This computer is locked or asleep',
+  这台电脑没有显示器: 'This computer has no display',
   出错: 'Error',
   这一块出错了: 'This part failed',
   '页面其余部分还在，重试会重新打开这一块。':

@@ -95,6 +95,16 @@ process.exit(3);
     const failure = await openCaptureHelper({ binary }).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(ScreenUnavailable);
     expect((failure as ScreenUnavailable).reason).toContain('screen recording is not allowed');
+    expect((failure as ScreenUnavailable).kind).toBe('no-permission');
+  });
+
+  test('a helper that reports a locked screen before any screen fails as locked', async () => {
+    const binary = helperScript(`
+process.stdout.write(frame(3, Buffer.from(JSON.stringify({ state: 'locked' }))));
+process.exit(3);
+`);
+    const failure = await openCaptureHelper({ binary }).catch((error: unknown) => error);
+    expect((failure as ScreenUnavailable).kind).toBe('locked');
   });
 
   test('a helper binary that does not exist fails with a reason', async () => {

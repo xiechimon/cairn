@@ -1,9 +1,12 @@
-import type { ComputerRecord } from '@cairn/shared';
+import { type ComputerRecord, parseScreenRefusal, type ScreenRefusalKind } from '@cairn/shared';
 import { MonitorSmartphone } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client.js';
 import { computerScreenWsUrl, openComputerScreen } from '../api/computer-screen.js';
+import { Button } from '../components/ui/button.js';
+import { ownComputerBridge } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
+import type { TFunc } from '../i18n/translate.js';
 
 type ScreenStatus = 'connecting' | 'connected' | 'placeholder' | 'failed';
 type NovncRfb = import('@novnc/novnc').default;
@@ -20,9 +23,47 @@ function rememberFrame(computerId: string, host: HTMLElement) {
   }
 }
 
+function utf8FromLatin1(text: string): string {
+  return new TextDecoder().decode(Uint8Array.from(text, (char) => char.charCodeAt(0) & 0xff));
+}
+
 function resyncScale(rfb: NovncRfb) {
   rfb.scaleViewport = false;
   rfb.scaleViewport = true;
+}
+
+function useOpenLocalSystemSettings(machineId: string, wanted: boolean): (() => void) | null {
+  const [open, setOpen] = useState<(() => void) | null>(null);
+  useEffect(() => {
+    const bridge = wanted ? ownComputerBridge() : undefined;
+    if (bridge?.machineId === undefined) return;
+    let live = true;
+    void bridge.machineId().then(
+      (id) => {
+        if (live && id === machineId) setOpen(() => () => void bridge.guide());
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [machineId, wanted]);
+  return open;
+}
+
+function refusalLine(kind: ScreenRefusalKind, reason: string, local: boolean, t: TFunc): string {
+  switch (kind) {
+    case 'no-permission':
+      return local
+        ? t('Cairn 未获准录制这台电脑的屏幕')
+        : t('Cairn 未获准录制这台电脑的屏幕，请在它的系统设置里允许');
+    case 'locked':
+      return t('这台电脑已锁屏或在休眠');
+    case 'no-display':
+      return t('这台电脑没有显示器');
+    case 'other':
+      return reason;
+  }
 }
 
 export function MachineScreenSurface({
@@ -40,10 +81,14 @@ export function MachineScreenSurface({
   const host = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<NovncRfb | null>(null);
   const [status, setStatus] = useState<ScreenStatus>('connecting');
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<{ kind: ScreenRefusalKind; reason: string } | null>(null);
   const [lastFrame, setLastFrame] = useState(() => lastFrames.get(computer.id) ?? null);
   const online = computer.machine.online && computer.state !== 'failed';
   const controlLease = interactive ? leaseId : null;
+  const openSystemSettings = useOpenLocalSystemSettings(
+    computer.machine.id,
+    status === 'failed' && refusal?.kind === 'no-permission',
+  );
 
   useEffect(() => {
     if (!online || host.current === null) {
@@ -89,12 +134,16 @@ export function MachineScreenSurface({
           if (cancelled) return;
           rememberFrame(computer.id, target);
           setLastFrame(lastFrames.get(computer.id) ?? null);
-          setStatus('placeholder');
+          setStatus((current) => (current === 'failed' ? current : 'placeholder'));
         });
         rfb.addEventListener('securityfailure', (event) => {
           if (cancelled) return;
           const reason = (event as CustomEvent<{ reason?: string }>).detail.reason;
-          setRefusal(reason !== undefined && reason !== '' ? reason : null);
+          setRefusal(
+            reason !== undefined && reason !== ''
+              ? parseScreenRefusal(utf8FromLatin1(reason))
+              : null,
+          );
           setStatus('failed');
         });
       } catch (error) {
@@ -150,19 +199,39 @@ export function MachineScreenSurface({
           aria-hidden="true"
           data-testid="machine-screen-last-frame"
           src={lastFrame}
-          className="absolute inset-0 h-full w-full object-contain"
+          className={`absolute inset-0 h-full w-full object-contain ${status === 'connecting' ? '' : 'opacity-35'}`}
         />
       )}
       <div ref={host} className="h-full w-full overflow-hidden [&_canvas]:outline-none" />
-      {status !== 'connected' && (lastFrame === null || status === 'failed') && (
-        <div className="absolute inset-0 grid place-items-center px-6 text-center text-meta text-content-tertiary">
-          <span className="flex flex-col items-center gap-2">
+      {status !== 'connected' && (status !== 'connecting' || lastFrame === null) && (
+        <div
+          data-testid="machine-screen-notice"
+          data-kind={status === 'failed' ? (refusal?.kind ?? 'other') : status}
+          className="absolute inset-0 grid place-items-center px-6 text-center text-meta text-(--lightbox-ink)"
+        >
+          <span className="flex max-w-96 flex-col items-center gap-3">
             <MonitorSmartphone aria-hidden="true" className="size-5.5 opacity-60" />
-            {status === 'connecting'
-              ? t('正在连接屏幕')
-              : status === 'failed'
-                ? (refusal ?? t('暂时无法连接屏幕'))
-                : t('这台电脑现在没有画面')}
+            <span>
+              {status === 'connecting'
+                ? t('正在连接屏幕')
+                : status === 'failed'
+                  ? refusal === null
+                    ? t('暂时无法连接屏幕')
+                    : refusalLine(refusal.kind, refusal.reason, openSystemSettings !== null, t)
+                  : t('这台电脑现在没有画面')}
+            </span>
+            {status === 'failed' && openSystemSettings !== null && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="machine-screen-open-settings"
+                className="pointer-coarse:h-11"
+                onClick={openSystemSettings}
+              >
+                {t('打开系统设置')}
+              </Button>
+            )}
           </span>
         </div>
       )}

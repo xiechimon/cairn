@@ -18,9 +18,9 @@ Each row lands on its own through preflight and production verification. Order 1
 | 4 | Linux backends behind the same contract, and Cairn stops creating displays (the Xvfb desktop is deleted). X11: XShm capture plus XTest input on the session's real display. Wayland: `xdg-desktop-portal` ScreenCast plus PipeWire capture (approved once on the machine, token kept); input through the RemoteDesktop portal when offered, else the wlroots virtual pointer and keyboard protocols, else view-only as a named state. No display: named state (row 7). | Windows. Remote-desktop products for servers. | `apps/daemon/src/computer/host-desktop.ts`, `apps/daemon/src/computer/desktops.ts`, `apps/daemon/src/computer/x11-display.ts`, `apps/daemon/src/computer/real-display.ts`, `apps/desktop/native/capture/` | `apps/daemon/test/computer-real-display.test.ts` |
 | 5 | Windows backend behind the same contract: DXGI Desktop Duplication of the interactive console session, `SendInput`. The runner runs in the user's session (the Cairn app), never as a service. UAC secure desktop, lock screen and elevated windows are named states. | Windows Server and session-0 headless; elevated-window input (`uiAccess`). | `apps/desktop/native/capture/`, `apps/daemon/src/computer/capture-helper.ts`, `apps/daemon/src/machine-loop.ts` | `apps/daemon/test/computer-capture-windows.test.ts` |
 | 6 | Never interrupt the person at the machine, same rule on all three OSes: the screen opens on demand (not an always-on tile), take over is an explicit press, agent steps that need the real pointer or keyboard wait until the user is idle, background paths first (the agent-browser headless session, accessibility actions). | New settings (there are none). | `apps/daemon/src/computer/host-screen.ts`, `apps/daemon/src/computer/desktop-screen.ts`, `apps/daemon/src/computer/user-idle.ts`, `apps/web/src/board/computer-screen.tsx` | `apps/daemon/test/computer-user-idle-gate.test.ts` |
-| 7 | Headless machines (Linux with no display, Windows session 0): the screen view says so in one line and offers the machine's terminal; browser calls route to another enrolled computer that reports `agentBrowser`, or say why not. Nothing is started to fake a screen. | Any virtual display product. | `apps/web/src/board/computer-screen.tsx`, `apps/web/src/board/machine-capabilities.ts`, `apps/server/src/services/machine-computer.ts` | `apps/web/e2e/computer-screen-no-display.spec.ts` |
+| 7 | Headless machines (Linux with no display, Windows session 0): the screen view says so in one centered line; browser calls route to another enrolled computer that reports `agentBrowser`, or say why not. Nothing is started to fake a screen. | Any virtual display product. | `apps/web/src/board/computer-screen.tsx`, `apps/web/src/board/machine-capabilities.ts`, `apps/server/src/services/machine-computer.ts` | `apps/web/e2e/machines-computer-screen-notice.spec.ts` |
 | 8 | Sweep: every setting, env var, capability field, team secret, migration, doc, workflow step and test in the retirement list, plus retired-term gates so none returns. | Nothing new. | `scripts/product-surface-registry.json`, `scripts/doc-retired-terms/real-screen-own-browser.json`, `apps/server/drizzle/`, `docs/design/` | `scripts/doc-retired-terms-gate.test.mjs` |
-| 9 | Live acceptance on the real runners (Mac mini, MacBook Air, Debian devbox, one Windows PC, one Linux desktop each for X11 and Wayland if available) through the real UI, evidence on the 8977 review page. | Any product code change (this row only walks and records). | `docs/design/real-screen-own-browser.md` | `apps/web/e2e/computer-screen-no-display.spec.ts` |
+| 9 | Live acceptance on the real runners (Mac mini, MacBook Air, Debian devbox, one Windows PC, one Linux desktop each for X11 and Wayland if available) through the real UI, evidence on the 8977 review page. | Any product code change (this row only walks and records). | `docs/design/real-screen-own-browser.md` | `apps/web/e2e/machines-computer-screen-notice.spec.ts` |
 
 ## User scenario
 
@@ -33,7 +33,7 @@ Where they meet it: the Computers panel (laptop icon), one card per machine, and
 3. One RFB server in the daemon (TypeScript, tested once), one small `cairn-capture` helper with an OS backend each: ScreenCaptureKit plus `CGEvent` (Mac), XShm plus XTest (X11), portal ScreenCast plus PipeWire (Wayland), DXGI plus `SendInput` (Windows).
 4. Not macOS Screen Sharing, `x11vnc`, `wayvnc` or TightVNC as the product path: each needs the user to install or enable something and handle a password, and each is a different program per OS with different failures.
 5. Not WebRTC now: it adds signaling and a TURN relay for no gain on the existing authenticated relay. The endpoint contract is a byte pipe, so a WebRTC encoder can replace RFB later without touching the rest.
-6. Headless machines (the gcloud devbox) show "No screen on this machine" and a terminal button; Cairn never creates a display, and attaches to one the user runs.
+6. Headless machines (the gcloud devbox) show "This computer has no display"; Cairn never creates a display, and attaches to one the user runs.
 7. Browser: the built-in agent-browser on every enrolled computer, headless, one profile per thread; native apps through agent-desktop. Owned by `agent-browser-builtin.md`.
 8. Retired: all VMs (already out of the code, docs follow), the Xvfb desktop, CloakBrowser and its license, `chrome-headless-shell`, the separate-profile Chrome launcher, the Browser MCP owner-Chrome path, `stealth`, `fill_secret`.
 9. The person at the machine is never interrupted: on-demand view, explicit take over, idle-gated pointer and keyboard, background tabs and accessibility actions first.
@@ -113,7 +113,7 @@ One path on every OS: the built-in agent-browser, headless, one session and prof
 
 ## (c) A headless machine (gcloud devbox)
 
-Its screen view shows no screen: one centered line, "No screen on this machine", a `终端` button (the existing terminal channel with a control lease), and nothing else; no black rectangle, no spinner, no fake desktop. Cairn creates no display. If the user runs a display themselves (`Xvfb` as their own service, xrdp, a VNC desktop), Cairn finds it through the session's `DISPLAY` or the `loginctl` session and attaches like any real screen, with no Cairn setting. Browser calls that need a screen route to another enrolled computer that reports `agentBrowser`; with none, the Coordinator says "no computer with a screen and a browser is connected". Text tools (`web_fetch`, agent-reach, shell, files) keep working. `实测`: `tw-dev` today has no display, Chrome or `x11vnc`, so nothing a user relies on there is removed.
+Its screen view shows no screen: one centered line, "This computer has no display", and nothing else (no web terminal exists in the app today, measured by searching `apps/web/src`, so no terminal button is shown until one is built); no black rectangle, no spinner, no fake desktop. Cairn creates no display. If the user runs a display themselves (`Xvfb` as their own service, xrdp, a VNC desktop), Cairn finds it through the session's `DISPLAY` or the `loginctl` session and attaches like any real screen, with no Cairn setting. Browser calls that need a screen route to another enrolled computer that reports `agentBrowser`; with none, the Coordinator says "no computer with a screen and a browser is connected". Text tools (`web_fetch`, agent-reach, shell, files) keep working. Measured: `tw-dev` today has no display, Chrome or `x11vnc`, so nothing a user relies on there is removed.
 
 ## Scenario table
 
@@ -132,7 +132,7 @@ Its screen view shows no screen: one centered line, "No screen on this machine",
 | 11 | Wayland compositor with no RemoteDesktop input | Real desktop, view-only, card says why | Wlroots protocols if present, else view-only | None |
 | 12 | Windows PC, signed in | Real desktop, no setup | DXGI and `SendInput` in the app's session | None |
 | 13 | Windows UAC prompt open | "A Windows admin prompt is open: handle it at the PC" | Capture and input refused | None |
-| 14 | Debian devbox, no display | "No screen on this machine" and `终端` | No display created | None |
+| 14 | Debian devbox, no display | "This computer has no display" | No display created | None |
 | 15 | A job site that blocks automation | The agent says the site stopped it and hands the step back | No stealth engine | None |
 | 16 | Owner takes over mid-step | Agent paused, screenshots blinded, owner drives, Give back resumes | Existing lease and fence | None |
 
@@ -142,20 +142,25 @@ All proving tests are named now and written red-first in their rows; none exists
 
 | Edge case | What the user sees | Proving test | Slice/Status |
 |---|---|---|---|
-| Browser call on an enrolled computer that is not the server's host | Runs in that computer's own built-in browser | `apps/server/test/machine-computer-forward.test.ts` | landed |
-| Browser call before the install finished | "Not ready"; no other browser starts | `apps/daemon/test/agent-browser-driver.test.ts` | landed |
+| Browser call on an enrolled computer that is not the server's host | Runs in that computer's own built-in browser | `apps/server/test/machine-computer-forward.test.ts` | later: landed |
+| Browser call before the install finished | "Not ready"; no other browser starts | `apps/daemon/test/agent-browser-driver.test.ts` | later: landed |
 | Viewer connects with the view kind | Pointer and key bytes dropped by the gate | `apps/daemon/test/computer-view-input.test.ts` | later: row 3 |
-| RFB client sends an oversized or malformed message | Connection closed, helper untouched | `apps/daemon/test/computer-rfb-server.test.ts` | row 3 |
-| Mac screen opened without Screen Recording | "Screen Recording needed", Open System Settings; Cairn fires no OS dialog | `apps/daemon/test/computer-rfb-server.test.ts` | row 3 (the Screen Recording prompt and Open System Settings link land with the screen view in row 6) |
+| RFB client sends an oversized or malformed message | Connection closed, helper untouched | `apps/daemon/test/computer-rfb-server.test.ts` | later: row 3 |
+| Mac screen opened without Screen Recording | "Screen Recording needed", Open System Settings; Cairn fires no OS dialog | `apps/daemon/test/computer-rfb-server.test.ts` | later: row 3 (the Screen Recording prompt and Open System Settings link land with the screen view in row 6) |
 | Cairn's own window on the captured display | Absent from the stream | `apps/daemon/test/computer-rfb-server.test.ts` | later: row 3 |
-| Daemon restarts while the owner holds control | Lease expires on its TTL, helper stopped, held keys released | `apps/daemon/test/computer-rfb-server.test.ts` | row 3 |
+| Daemon restarts while the owner holds control | Lease expires on its TTL, helper stopped, held keys released | `apps/daemon/test/computer-rfb-server.test.ts` | later: row 3 |
 | Linux with no display | `computer` not reported, no-screen state, no Xvfb or `cairn-desktop-*` unit | `apps/daemon/test/computer-real-display.test.ts` | later: row 4 |
 | User-run `Xvfb` on `:99` | Attached as a real display | `apps/daemon/test/computer-real-display.test.ts` | later: row 4 |
 | Wayland portal approval pending or refused | "Approve screen sharing on this computer", then "Sharing was declined" | `apps/daemon/test/computer-real-display.test.ts` | later: row 4 |
 | Windows in session 0, UAC desktop or lock screen | Named state, no blind clicks | `apps/daemon/test/computer-capture-windows.test.ts` | later: row 5 |
-| Pixel step while the user typed 2 s ago | Waits; runs after 5 s idle; ends "not run" at the deadline | `apps/daemon/test/computer-user-idle-gate.test.ts` | later: row 6 |
-| Hover over the screen view | No control lease; only an explicit Take over press takes it | `apps/web/e2e/computer-screen-no-display.spec.ts` | later: row 6 |
-| Old runner against new server | Reports no `agentBrowser`; the server never sends it a browser call | `apps/server/test/machine-computer-forward.test.ts` | landed |
+| Pixel step while the user typed 2 s ago | Waits; runs after 5 s idle; ends "not run" at the deadline | `apps/daemon/test/computer-user-idle-gate.test.ts` | later: landed |
+| Hover over the screen view | No control lease; only an explicit Take over press takes it | `apps/web/e2e/machines-computer-card.spec.ts` | later: landed |
+| Helper reports no permission or a locked screen before any picture | The refusal names its kind, so the viewer shows a translated line | `apps/daemon/test/computer-capture-helper.test.ts` | this change |
+| A screen that cannot open | The RFB refusal carries the kind and the reason | `apps/daemon/test/computer-rfb-server.test.ts` | this change |
+| Mac without Screen Recording, viewed on that Mac | One centered line and one Open System Settings button | `apps/web/e2e/machines-computer-screen-notice.spec.ts` | later: runs in CI web e2e |
+| Locked or asleep computer, or a machine with no screen | One centered line naming it, no button, no spinner | `apps/web/e2e/machines-computer-screen-notice.spec.ts` | later: runs in CI web e2e |
+| Reopening a screen that stopped | Last picture dimmed with the reason over it | `apps/web/e2e/machines-computer-screen-notice.spec.ts` | later: runs in CI web e2e |
+| Old runner against new server | Reports no `agentBrowser`; the server never sends it a browser call | `apps/server/test/machine-computer-forward.test.ts` | later: landed |
 | Retired term reappears in a doc or the registry | Gate red | `scripts/doc-retired-terms-gate.test.mjs` | later: row 8 |
 
 ## Retirement list
@@ -176,7 +181,7 @@ Nothing below remains after row 8; each item names the row that removes it.
 | Docs | `docs/design/cloakbrowser-computer.md`, `docs/design/mac-host-browser.md` deleted; `computer-login-handoff.md` rewritten to the end state (old text replaced, not annotated); `own-mac-computer.md` and `computer-operation-layers.md` references updated; research files stay as dated records | 8 |
 | Gates | `scripts/doc-retired-terms/real-screen-own-browser.json` with `Xvfb desktop`, `CloakBrowser`, `chrome-headless-shell`, `mac-browser`, `CAIRN_AGENT_BROWSER`, `CAIRN_BROWSER_EXECUTABLE`, `stealth: true`; baseline empty | 8 |
 
-What stays: noVNC, `screen-channel.ts`, `screen-provider.ts`, `view-input.ts`, `input-fence.ts`, `desktop-screen.ts` and `desktop-accessibility.ts` (retargeted to the real display, behind the idle gate), `agent-desktop` and `host-screen.ts`, the terminal channel, the built-in agent-browser, `web_fetch` and agent-reach.
+What stays: noVNC, `screen-channel.ts`, `screen-provider.ts`, `view-input.ts`, `input-fence.ts`, `desktop-screen.ts` and `desktop-accessibility.ts` (retargeted to the real display, behind the idle gate), `agent-desktop` and `host-screen.ts`, the built-in agent-browser, `web_fetch` and agent-reach.
 
 ## Autonomous decisions (undo in parentheses)
 
@@ -222,7 +227,7 @@ Not yet measured, owed before row 5 lands: noVNC in a real browser (on the Mac m
 | 3 | landed, deployed (prod 30383db85 contains it); own-window exclusion, idle 0 B/s and the Screen Recording prompt are verified live in row 9 | 44d95b225 |
 | 4 | landed 89e881b86, fixes 950a0e747 and 5e689cb03 (one `cairn-capture` helper on Linux X11 via XShm and Wayland via portal and PipeWire, input through XTest or wlroots else a named view-only state; Xvfb, x11vnc and the per-scope desktops are deleted; no display means no computer) | real-machine capture and input on Linux not yet exercised; display handshake and missing-library reasons in a follow-up |
 | 5 | landed 89e881b86, fixes 950a0e747 and 5e689cb03 (same helper on Windows: DXGI Desktop Duplication and SendInput in the user's session, no interactive session means no computer; noVNC against the helper in a real browser is measured in CI before this row is called done) | real-machine capture and input on Windows not yet exercised |
-| 6 | not started | |
-| 7 | not started | |
+| 6 | landed: daemon idle gate (f07175618, 129eb0951); screen view shows the refusal reason centered over a dimmed last frame with at most one button (Open System Settings, only on the Mac that is being viewed) for no permission, locked and no display; view-only and agent-waiting-for-idle have no signal to the web yet and show nothing | this row |
+| 7 | landed with row 6: "This computer has no display" centered, no button (no web terminal exists) | this row |
 | 8 | landed: the VM, CloakBrowser and Mac browser design docs are deleted, privacy and site text name the real profile folder, the dead `chrome-headless-shell` channel id is gone, and a retired-term gate keeps the deleted docs out | landed with this row |
 | 9 | not started | |

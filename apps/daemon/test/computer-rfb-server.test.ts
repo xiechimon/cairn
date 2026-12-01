@@ -1,6 +1,7 @@
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { createConnection as dial } from 'node:net';
 import { join } from 'node:path';
+import { parseScreenRefusal } from '@cairn/shared';
 import { createConnection, defaultEncodings, encodings, jpegQuality, type RfbClient } from 'rfb2';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -253,7 +254,7 @@ describe('the runner serves its real screen over RFB', () => {
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const server = createRfbScreenServer({
       openFeed: async () => {
-        throw new ScreenUnavailable('This computer has no display answering');
+        throw new ScreenUnavailable('This computer has no display answering', 'no-display');
       },
     });
     cleanups.push(() => server.close());
@@ -272,8 +273,9 @@ describe('the runner serves its real screen over RFB', () => {
     const all = Buffer.concat(received).subarray(12);
     expect(all[0]).toBe(0);
     const length = all.readUInt32BE(1);
-    expect(all.subarray(5, 5 + length).toString('utf8')).toBe(
-      'This computer has no display answering',
-    );
+    expect(parseScreenRefusal(all.subarray(5, 5 + length).toString('utf8'))).toEqual({
+      kind: 'no-display',
+      reason: 'This computer has no display answering',
+    });
   });
 });

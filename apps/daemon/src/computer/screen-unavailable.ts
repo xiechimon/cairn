@@ -1,5 +1,10 @@
+import type { ScreenRefusalKind } from '@cairn/shared';
+
 export class ScreenUnavailable extends Error {
-  constructor(readonly reason: string) {
+  constructor(
+    readonly reason: string,
+    readonly kind: ScreenRefusalKind = 'other',
+  ) {
     super(reason);
     this.name = 'ScreenUnavailable';
   }
@@ -30,4 +35,10 @@ export function explainHelperExit(options: {
     return `This computer has no screen to share: ${state.detail}`;
   }
   return 'The screen helper stopped before it could show this computer’s screen';
+}
+
+export function helperExitKind(state: { state: string } | undefined): ScreenRefusalKind {
+  if (state?.state === 'no-permission') return 'no-permission';
+  if (state?.state === 'locked') return 'locked';
+  return 'other';
 }

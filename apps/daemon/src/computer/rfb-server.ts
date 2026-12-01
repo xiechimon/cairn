@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { dirname } from 'node:path';
+import { encodeScreenRefusal } from '@cairn/shared';
 import { RfbServerConnection, type ServerRect } from 'rfb2';
 import type { CaptureFeed, CaptureFeedOpener } from './capture-helper.js';
 import { type CaptureRect, type CaptureState, tightJpegBody } from './capture-protocol.js';
@@ -170,7 +171,8 @@ export function createRfbScreenServer(options: RfbScreenServerOptions): RfbScree
     try {
       feed = await shared.acquire(viewer);
     } catch (error) {
-      if (error instanceof ScreenUnavailable) refuseWithReason(socket, error.reason);
+      if (error instanceof ScreenUnavailable)
+        refuseWithReason(socket, encodeScreenRefusal(error.kind, error.reason));
       else socket.destroy();
       return;
     }

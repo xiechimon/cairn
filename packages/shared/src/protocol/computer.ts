@@ -174,6 +174,21 @@ export const COMPUTER_CALL_STATES = [
 ] as const;
 export type ComputerCallState = (typeof COMPUTER_CALL_STATES)[number];
 
+export const SCREEN_REFUSAL_KINDS = ['no-permission', 'locked', 'no-display', 'other'] as const;
+export type ScreenRefusalKind = (typeof SCREEN_REFUSAL_KINDS)[number];
+
+export function encodeScreenRefusal(kind: ScreenRefusalKind, reason: string): string {
+  return `[${kind}] ${reason}`;
+}
+
+export function parseScreenRefusal(text: string): { kind: ScreenRefusalKind; reason: string } {
+  const match = /^\[([a-z-]+)\] ([\s\S]*)$/.exec(text);
+  const kind = SCREEN_REFUSAL_KINDS.find((candidate) => candidate === match?.[1]);
+  return kind === undefined || match === null
+    ? { kind: 'other', reason: text }
+    : { kind, reason: match[2] ?? '' };
+}
+
 export const COMPUTER_STATES = ['stopped', 'starting', 'running', 'failed'] as const;
 export type ComputerState = (typeof COMPUTER_STATES)[number];
 
