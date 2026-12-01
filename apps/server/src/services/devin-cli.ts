@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { DevinSubscriptionVerifyResult } from '@cairn/shared';
+import { type DevinSubscriptionVerifyResult, devinAuthEnv } from '@cairn/shared';
 import {
   unsafeManagedVersion,
   verifiedManagedBin,
@@ -17,7 +17,7 @@ const MANAGED_INSTALL_ROOT = join(homedir(), '.cairn', 'tools', 'devin');
 const AUTH_FAILURE = /authentication|401|invalid|expired|login|unauthorized|forbidden|auth method/i;
 
 export function childEnv(home: string, token: string): NodeJS.ProcessEnv {
-  return acpProbeEnv({ HOME: home, WINDSURF_API_KEY: token });
+  return acpProbeEnv({ HOME: home, ...devinAuthEnv(token) });
 }
 
 function managedVersions(): string[] {

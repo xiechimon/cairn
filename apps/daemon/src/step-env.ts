@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import type { BoundGitCredentials } from '@cairn/shared';
+import { type BoundGitCredentials, devinAuthEnv } from '@cairn/shared';
 import { createTempEnvironment } from '@cairn/shared/temp-environment';
 import { claudeConfigDir, prepareAntigravityHome, unlinkedAgentHome } from './agent-config.js';
 import { developerAccessEnv, HOST_TOOLS_DIR_VAR } from './developer-access.js';
@@ -83,12 +83,13 @@ export function assembleStepEnv(input: StepEnvInput): StepEnv {
     env.CLAUDE_CODE_OAUTH_TOKEN = input.claudeSubscriptionToken;
   }
   delete env.WINDSURF_API_KEY;
-  if (input.devinToken !== undefined) env.WINDSURF_API_KEY = input.devinToken;
+  delete env.DEVIN_API_TOKEN;
   if (input.runtimeId === 'devin') {
     for (const key of Object.keys(env)) {
       if (key.startsWith('CHISEL_') || key.startsWith('DEVIN_')) delete env[key];
     }
   }
+  if (input.devinToken !== undefined) Object.assign(env, devinAuthEnv(input.devinToken));
   delete env.GEMINI_API_KEY;
   delete env.CAIRN_ANTIGRAVITY_AUTH_MODE;
   delete env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE;

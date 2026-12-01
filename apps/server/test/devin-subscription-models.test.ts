@@ -22,39 +22,6 @@ afterAll(() => {
   for (const dir of fixtureDirs.splice(0)) releaseTestTempDir(dir);
 });
 
-const CATALOG = {
-  families: [
-    {
-      family_label: 'SWE-2',
-      family_uid: 'swe-2',
-      slug: 'swe-2',
-      aliases: ['swe'],
-      variants: [
-        {
-          model_uid: 'swe-2-high',
-          label: 'SWE-2 High',
-          description: 'Flagship model',
-          max_context_tokens: 262000,
-          max_output_tokens: 128000,
-          cost_tier: 'Free',
-          is_new: false,
-          is_beta: false,
-        },
-        {
-          model_uid: 'swe-2-flash-medium',
-          label: 'SWE-2 Flash',
-          max_context_tokens: 262144,
-          max_output_tokens: 128000,
-          cost_tier: 'High cost',
-          cost_summary: '$1 / 1M Input · $0.1 / 1M Cached input · $5 / 1M Output',
-          is_new: true,
-          is_beta: true,
-        },
-      ],
-    },
-  ],
-};
-
 const CONFIG_OPTIONS = [
   {
     id: 'mode',
@@ -117,7 +84,6 @@ const UPDATE_OPTIONS = [
 ];
 
 type FakeOpts = {
-  catalog?: 'ok' | 'fail' | 'garbage' | 'hang' | 'hang-before-record';
   acp?:
     | 'ok'
     | 'auth-reject'
@@ -130,8 +96,8 @@ type FakeOpts = {
   extraModels?: number;
   partialUpdateDelaySeconds?: number;
   authErrorAt?: 'initialize' | 'authenticate' | 'session/new';
-  catalogData?: unknown;
   configOptions?: unknown;
+  expectedToken?: string;
 };
 
 function fakeDevinModels(opts: FakeOpts = {}): { dir: string; runs: string } {
@@ -139,17 +105,9 @@ function fakeDevinModels(opts: FakeOpts = {}): { dir: string; runs: string } {
   fixtureDirs.push(dir);
   const runs = join(dir, 'runs');
   const binary = join(dir, 'devin');
-  const catalog = opts.catalog ?? 'ok';
+  const expectedToken = opts.expectedToken ?? TOKEN;
   const acp = opts.acp ?? 'ok';
   const authenticate = opts.authenticate ?? 'ok';
-  const catalogBody =
-    catalog === 'ok'
-      ? `printf '%s' '${JSON.stringify(opts.catalogData ?? CATALOG)}'`
-      : catalog === 'garbage'
-        ? "printf 'not json'"
-        : catalog === 'hang'
-          ? `exec node -e 'require("node:fs").writeFileSync("${join(dir, 'metadata.pid')}", String(process.pid)); setInterval(() => {}, 1000)'`
-          : 'exit 2';
   const authMethods =
     authenticate === 'absent' ? '[]' : '[{"id":"devin-browser","name":"Devin browser"}]';
   const structuredAuthError = (id: number) =>
@@ -204,32 +162,18 @@ function fakeDevinModels(opts: FakeOpts = {}): { dir: string; runs: string } {
   if (acp === 'early-update') {
     sessionWrite = `printf '%s\\n' '${modelUpdate(UPDATE_OPTIONS)}' '${sessionReply}'`;
   }
+  const envCheck = expectedToken.startsWith('cog_')
+    ? `[ "$DEVIN_API_TOKEN" = "${expectedToken}" ] && [ -z "$WINDSURF_API_KEY" ] || { echo missing >&2; exit 3; }`
+    : `[ "$WINDSURF_API_KEY" = "${expectedToken}" ] && [ -z "$DEVIN_API_TOKEN" ] || { echo missing >&2; exit 3; }`;
   writeFileSync(
     binary,
     [
       '#!/bin/sh',
-      ...(catalog === 'hang-before-record'
-        ? [
-            `if [ "$1" = "models" ]; then exec '${process.execPath}' -e 'setInterval(() => {}, 1000)'; fi`,
-          ]
-        : []),
-      'if [ -f "$HOME/.local/share/devin/credentials.toml" ]; then',
-      '  find "$HOME/.local/share/devin" -name credentials.toml -perm 600 | grep -q . || { echo mode >&2; exit 4; }',
-      `  grep -q 'windsurf_api_key = "${TOKEN}"' "$HOME/.local/share/devin/credentials.toml" || { echo token >&2; exit 5; }`,
-      'else',
-      `  [ "$WINDSURF_API_KEY" = "${TOKEN}" ] || { echo missing >&2; exit 3; }`,
-      'fi',
+      envCheck,
       `echo "$@" >> "${runs}"`,
-      'if [ "$1" = "models" ]; then',
-      `  ${catalogBody}`,
-      '  exit 0',
-      'fi',
       'while IFS= read -r line; do',
       '  case "$line" in',
       '    *initialize*)',
-      ...(catalog === 'hang'
-        ? [`      while [ ! -f "${join(dir, 'metadata.pid')}" ]; do sleep 0.01; done`]
-        : []),
       `      printf '%s\\n' '${initializeReply}' ;;`,
       '    *authenticate*)',
       `      printf '%s\\n' '${authReply}' ;;`,
@@ -277,101 +221,40 @@ describe('fetchDevinSubscriptionModels', () => {
     },
   );
 
-  test('stops waiting for the optional models list shortly after ACP succeeds', async () => {
-    const { dir } = fakeDevinModels({ catalog: 'hang' });
-    const start = performance.now();
-    const result = await fetchDevinSubscriptionModels(TOKEN, {
-      timeoutMs: 5_000,
-      catalogGraceMs: 200,
-    });
-    const elapsed = performance.now() - start;
-    expect(result.ok && result.models.map((model) => model.id)).toEqual([
-      'swe-2',
-      'swe-2-flash',
-      'claude-x',
-      'gpt-5.5',
-    ]);
-    if (result.ok)
-      expect(result.models[0]).toEqual({
-        id: 'swe-2',
-        name: 'SWE-2',
-        thinkingDefault: 'high',
-        thinkingLevels: ['high'],
-        supportsImages: true,
-      });
-    expect(elapsed, `waited ${elapsed.toFixed(0)} ms`).toBeLessThan(1_500);
-    const pid = Number(readFileSync(join(dir, 'metadata.pid'), 'utf8'));
-    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
-  });
-
-  test('joins the ACP select set with the catalog metadata, merging session/update options', async () => {
-    const { runs } = fakeDevinModels();
-    const result = await fetchDevinSubscriptionModels(TOKEN, { updateWaitMs: 150 });
+  test('passes DEVIN_API_TOKEN for cog_ tokens and enriches ACP choices with static metadata in a single ACP process', async () => {
+    const cogToken = `cog_test_token_${'z'.repeat(32)}`;
+    const { runs } = fakeDevinModels({ expectedToken: cogToken });
+    const result = await fetchDevinSubscriptionModels(cogToken, { updateWaitMs: 150 });
     expect(result).toEqual({
       ok: true,
       models: [
         {
           id: 'swe-2',
           thinkingDefault: 'high',
-          thinkingLevels: ['high'],
+          thinkingLevels: ['medium', 'high', 'max'],
           name: 'SWE-2',
-          family: 'SWE-2',
-          costTier: 'Free',
-          contextTokens: 262000,
-          isNew: false,
-          isBeta: false,
           supportsImages: true,
         },
         {
           id: 'swe-2-flash',
           thinkingDefault: 'medium',
-          thinkingLevels: ['medium'],
+          thinkingLevels: ['medium', 'high', 'max'],
           name: 'SWE-2 Flash',
-          family: 'SWE-2',
-          costTier: 'High cost',
-          costSummary: '$1 / 1M Input · $0.1 / 1M Cached input · $5 / 1M Output',
-          contextTokens: 262144,
-          isNew: true,
-          isBeta: true,
           supportsImages: false,
         },
         { id: 'claude-x', name: 'Claude X' },
         { id: 'gpt-5.5', name: 'GPT-5.5', supportsImages: true },
       ],
     });
-    const invocations = readFileSync(runs, 'utf8').trim().split('\n').sort();
-    expect(invocations).toEqual([
-      'acp --process-model in-process',
-      'models list --format json --process-model in-process',
-    ]);
+    const invocations = readFileSync(runs, 'utf8').trim().split('\n');
+    expect(invocations).toEqual(['acp --process-model in-process']);
     expect(readdirSync(tmpdir()).filter((name) => name.startsWith('cairn-devin-models-'))).toEqual(
       [],
     );
   });
 
-  test('a failed models list degrades to bare ACP options and a missing binary reports unavailable', async () => {
-    const { dir } = fakeDevinModels({ catalog: 'fail', acp: 'no-update' });
-    const degraded = await fetchDevinSubscriptionModels(TOKEN, { updateWaitMs: 150 });
-    expect(degraded).toEqual({
-      ok: true,
-      models: [
-        {
-          id: 'swe-2',
-          name: 'SWE-2',
-          thinkingDefault: 'high',
-          thinkingLevels: ['high'],
-          supportsImages: true,
-        },
-        {
-          id: 'swe-2-flash',
-          name: 'SWE-2 Flash',
-          thinkingDefault: 'medium',
-          thinkingLevels: ['medium'],
-          supportsImages: false,
-        },
-        { id: 'claude-x', name: 'Claude X' },
-      ],
-    });
+  test('missing binary reports unavailable', async () => {
+    const { dir } = fakeDevinModels({ acp: 'no-update' });
     vi.stubEnv('DEVIN_BIN', join(dir, 'missing'));
     expect(await fetchDevinSubscriptionModels(TOKEN, { updateWaitMs: 50 })).toEqual({
       ok: false,
@@ -379,7 +262,7 @@ describe('fetchDevinSubscriptionModels', () => {
     });
   });
 
-  test('ACP auth and session failures classify instead of falling back to the bare catalog', async () => {
+  test('ACP auth and session failures classify cleanly', async () => {
     fakeDevinModels({ acp: 'auth-reject' });
     expect(await fetchDevinSubscriptionModels(TOKEN, { updateWaitMs: 50 })).toEqual({
       ok: false,
@@ -403,17 +286,6 @@ describe('fetchDevinSubscriptionModels', () => {
     },
   );
 
-  test.each(['initialize', 'authenticate', 'session/new'] as const)(
-    'returns an auth failure at %s immediately and cancels hanging metadata',
-    async (authErrorAt) => {
-      const { dir } = fakeDevinModels({ catalog: 'hang', authErrorAt });
-      const result = await fetchDevinSubscriptionModels(TOKEN, { timeoutMs: 30_000 });
-      expect(result).toEqual({ ok: false, reason: 'auth' });
-      const pid = Number(readFileSync(join(dir, 'metadata.pid'), 'utf8'));
-      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
-    },
-  );
-
   test('session/new without authenticate works when no auth methods are advertised', async () => {
     fakeDevinModels({ authenticate: 'absent', acp: 'no-update' });
     const result = await fetchDevinSubscriptionModels(TOKEN, { updateWaitMs: 150 });
@@ -430,7 +302,6 @@ describe('fetchDevinSubscriptionModels credential echo defense', () => {
   test('drops ACP models whose id or name echo the token or exceed the schema length', async () => {
     fakeDevinModels({
       acp: 'no-update',
-      catalog: 'fail',
       configOptions: modelSelect([
         { value: 'safe-a', name: 'Safe A' },
         { value: `leak-${TOKEN}`, name: 'Leaky id' },
@@ -449,60 +320,6 @@ describe('fetchDevinSubscriptionModels credential echo defense', () => {
         { id: 'safe-a', name: 'Safe A' },
         { id: 'safe-b', name: 'safe-b' },
         { id: 'edge-256', name: 'e'.repeat(256) },
-      ],
-    });
-    expect(JSON.stringify(result)).not.toContain(TOKEN);
-  });
-
-  test('drops only the catalog metadata fields that echo the token and keeps safe metadata', async () => {
-    fakeDevinModels({
-      acp: 'no-update',
-      configOptions: modelSelect([
-        { value: 'tainted', name: 'Tainted' },
-        { value: 'clean', name: 'Clean' },
-      ]),
-      catalogData: {
-        families: [
-          {
-            family_label: `Family ${TOKEN}`,
-            variants: [
-              {
-                model_uid: 'tainted',
-                cost_tier: `Tier ${TOKEN}`,
-                cost_summary: `$1 ${TOKEN}`,
-                max_context_tokens: 1000,
-                is_new: true,
-              },
-              { model_uid: `uid-${TOKEN}`, cost_tier: 'Free' },
-            ],
-          },
-          {
-            family_label: 'Clean family',
-            variants: [
-              {
-                model_uid: 'clean',
-                cost_tier: 'Free',
-                cost_summary: '$1 / 1M Input',
-                is_beta: true,
-              },
-            ],
-          },
-        ],
-      },
-    });
-    const result = await fetchDevinSubscriptionModels(TOKEN, { updateWaitMs: 150 });
-    expect(result).toEqual({
-      ok: true,
-      models: [
-        { id: 'tainted', name: 'Tainted', contextTokens: 1000, isNew: true },
-        {
-          id: 'clean',
-          name: 'Clean',
-          family: 'Clean family',
-          costTier: 'Free',
-          costSummary: '$1 / 1M Input',
-          isBeta: true,
-        },
       ],
     });
     expect(JSON.stringify(result)).not.toContain(TOKEN);
@@ -549,15 +366,13 @@ describe('devin subscription upstream-models endpoint', () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
       status: string;
-      models: { id: string; name: string; family?: string; supportsImages?: boolean }[];
+      models: { id: string; name: string; supportsImages?: boolean }[];
     };
     expect(body.status).toBe('ok');
     expect(body.models).toHaveLength(4);
     expect(body.models[0]).toMatchObject({
       id: 'swe-2',
       name: 'SWE-2',
-      family: 'SWE-2',
-      costTier: 'Free',
       supportsImages: true,
     });
     const list = await req(s.app, 'GET', path);
@@ -577,7 +392,7 @@ describe('devin subscription upstream-models endpoint', () => {
     const elapsed = performance.now() - start;
     expect(second.status).toBe(200);
     expect(await second.json()).toEqual(body);
-    expect(readFileSync(runs, 'utf8').trim().split('\n')).toHaveLength(2);
+    expect(readFileSync(runs, 'utf8').trim().split('\n')).toHaveLength(1);
     console.info(`Fake ACP warm fetch: ${elapsed.toFixed(1)} ms`);
   });
 
@@ -601,12 +416,12 @@ describe('devin subscription upstream-models endpoint', () => {
         models: expect.arrayContaining([{ id: 'fake-model-0', name: 'Fake model 0' }]),
       });
     });
-    expect(readFileSync(runs, 'utf8').trim().split('\n')).toHaveLength(2);
+    expect(readFileSync(runs, 'utf8').trim().split('\n')).toHaveLength(1);
 
     const other = await subscription(s);
     const otherResponse = await req(s.app, 'POST', `${other.path}/${other.id}/upstream-models`);
     expect(otherResponse.status).toBe(200);
-    expect(readFileSync(runs, 'utf8').trim().split('\n')).toHaveLength(4);
+    expect(readFileSync(runs, 'utf8').trim().split('\n')).toHaveLength(2);
   });
 
   test.each([
@@ -630,9 +445,7 @@ describe('devin subscription upstream-models endpoint', () => {
       }
       const { runs } = fakeDevinModels({
         acp,
-        ...(acp === 'session-error'
-          ? { authenticate: 'absent', catalog: 'hang-before-record' }
-          : {}),
+        ...(acp === 'session-error' ? { authenticate: 'absent' } : {}),
       });
       const checked = await req(s.app, 'POST', `${path}/${id}/${action}`);
       expect(checked.status).toBe(action === 'verify' ? 200 : 409);
@@ -664,7 +477,7 @@ describe('devin subscription upstream-models endpoint', () => {
     expect(await (await req(s.app, 'POST', url)).json()).toMatchObject({ status: 'ok' });
     const staleTime = Date.now() + 60_001;
     const clock = vi.spyOn(Date, 'now').mockReturnValue(staleTime);
-    fakeDevinModels({ authErrorAt: 'session/new', catalog: 'hang' });
+    fakeDevinModels({ authErrorAt: 'session/new' });
     expect(await (await req(s.app, 'POST', url)).json()).toMatchObject({ status: 'ok' });
     await vi.waitFor(async () => expect((await req(s.app, 'POST', url)).status).toBe(429), {
       timeout: 10_000,
@@ -884,7 +697,7 @@ describe('patching devin subscription models', () => {
     );
   });
 
-  test('infers thinkingLevels and thinkingDefault when a Devin catalog family carries effort siblings', async () => {
+  test('infers thinkingLevels from static metadata for known SWE models', async () => {
     fakeDevinModels({
       acp: 'no-update',
       configOptions: [
@@ -897,20 +710,6 @@ describe('patching devin subscription models', () => {
           options: [{ value: 'swe-2-1-medium', name: 'SWE-2.1' }],
         },
       ],
-      catalogData: {
-        families: [
-          {
-            family_label: 'SWE-2.1',
-            variants: [
-              { model_uid: 'swe-2-1-low', cost_tier: 'Med cost' },
-              { model_uid: 'swe-2-1-medium', cost_tier: 'Med cost' },
-              { model_uid: 'swe-2-1-high', cost_tier: 'Med cost' },
-              { model_uid: 'swe-2-1-xhigh', cost_tier: 'High cost' },
-              { model_uid: 'swe-2-1-max', cost_tier: 'High cost' },
-            ],
-          },
-        ],
-      },
     });
     const result = await fetchDevinSubscriptionModels(TOKEN, { updateWaitMs: 150 });
     expect(result).toEqual({
@@ -919,8 +718,6 @@ describe('patching devin subscription models', () => {
         {
           id: 'swe-2-1',
           name: 'SWE-2.1',
-          family: 'SWE-2.1',
-          costTier: 'Med cost',
           thinkingLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
           thinkingDefault: 'medium',
         },

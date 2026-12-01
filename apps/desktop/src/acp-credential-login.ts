@@ -17,7 +17,7 @@ interface LoginOptions extends AcpAuthOptions {
   bin: string;
   args: (home: string) => string[];
   env: (home: string) => NodeJS.ProcessEnv;
-  credentialPath: (home: string) => string;
+  credentialPath: (home: string) => string | readonly string[];
   workerPath?: string;
 }
 
@@ -67,7 +67,12 @@ export async function authenticateCredential(
     const auth = await runAcpAuth(child, options, closed);
     if (options.signal.aborted) return { ok: false, reason: 'cancelled' };
     if (auth !== 'authenticated') return { ok: false, reason: auth };
-    return { ok: true, text: profile.readCredential(options.credentialPath(profile.home), true) };
+    const candidates = options.credentialPath(profile.home);
+    for (const path of Array.isArray(candidates) ? candidates : [candidates]) {
+      const text = profile.readCredential(path, true);
+      if (text !== null) return { ok: true, text };
+    }
+    return { ok: true, text: null };
   } finally {
     try {
       profile.cleanup();

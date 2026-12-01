@@ -288,9 +288,29 @@ describe('devin credential delivery', () => {
     expect('error' in stepEnv).toBe(false);
     if ('error' in stepEnv) return;
     expect(stepEnv.env.WINDSURF_API_KEY).toBe('wsk-test');
+    expect(stepEnv.env.DEVIN_API_TOKEN).toBeUndefined();
     expect(stepEnv.env.HOME).toBe('/managed/devin/home');
     clearCredentials(creds);
     expect(creds.devinToken).toBeUndefined();
+
+    const cogEnv = prepareStepEnv(
+      {
+        inherited: { DEVIN_API_TOKEN: 'stale-cog', WINDSURF_API_KEY: 'stale-wsk' },
+        git: null,
+        readonlyGit: false,
+        runtimeId: 'devin',
+        agentConfig: { cairnHome: '/cairn-home' },
+        claudeSubscriptionToken: undefined,
+        devinToken: 'cog_new_devin_token',
+        devinHome: '/managed/devin/home',
+      },
+      [],
+    );
+    expect('error' in cogEnv).toBe(false);
+    if (!('error' in cogEnv)) {
+      expect(cogEnv.env.DEVIN_API_TOKEN).toBe('cog_new_devin_token');
+      expect(cogEnv.env.WINDSURF_API_KEY).toBeUndefined();
+    }
   });
 });
 

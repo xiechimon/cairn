@@ -8,7 +8,11 @@ import {
   PROTOCOL_VERSION,
   type SetSessionConfigOptionResponse,
 } from '@agentclientprotocol/sdk';
-import type { MachineModelTurnClaim, MachineModelTurnResult } from '@cairn/shared';
+import {
+  devinAuthEnv,
+  type MachineModelTurnClaim,
+  type MachineModelTurnResult,
+} from '@cairn/shared';
 import { createCredentialProfile } from '@cairn/shared/credential-profile';
 import {
   antigravityFileStorageEnv,
@@ -41,9 +45,7 @@ export async function runModelTurnProbe(
         ...antigravityProbeEnv(process.env),
         ...profile.env,
         HOME: home,
-        ...(claim.mode === 'devin'
-          ? { WINDSURF_API_KEY: claim.token }
-          : antigravityFileStorageEnv(home)),
+        ...(claim.mode === 'devin' ? devinAuthEnv(claim.token) : antigravityFileStorageEnv(home)),
         ...(claim.mode === 'antigravity-key' ? { GEMINI_API_KEY: claim.token } : {}),
         TMPDIR: cwd,
         TEMP: cwd,

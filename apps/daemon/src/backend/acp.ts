@@ -1115,6 +1115,7 @@ class AcpBackend implements AgentBackend {
       opts.env?.GEMINI_API_KEY ?? '',
       opts.env?.CLAUDE_CODE_OAUTH_TOKEN ?? '',
       opts.env?.WINDSURF_API_KEY ?? '',
+      opts.env?.DEVIN_API_TOKEN ?? '',
     ]);
     const acpToolsOptions =
       adapter.harness === 'antigravity'
@@ -1294,7 +1295,12 @@ class AcpBackend implements AgentBackend {
         }
         if (adapter.harness === 'devin') {
           for (const key of Object.keys(sessionEnv)) {
-            if (key.startsWith('CHISEL_') || key.startsWith('DEVIN_')) delete sessionEnv[key];
+            if (
+              (key.startsWith('CHISEL_') || key.startsWith('DEVIN_')) &&
+              key !== 'DEVIN_API_TOKEN'
+            ) {
+              delete sessionEnv[key];
+            }
           }
         }
         if (adapter.harness === 'antigravity') {

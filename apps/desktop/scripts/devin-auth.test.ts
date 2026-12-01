@@ -106,3 +106,16 @@ test.each([
     expect(existsSync(devinCredentialsPath(home))).toBe(false);
   },
 );
+
+test('supports new Devin Auth JSON credentials with cog_ token', async () => {
+  const { child, result, save, options } = startLogin();
+  const profile = options?.env?.HOME;
+  if (profile === undefined) throw new Error('Expected a private profile');
+  const jsonPath = join(profile, '.config', 'devin', 'credentials.json');
+  mkdirSync(dirname(jsonPath), { recursive: true });
+  writeFileSync(jsonPath, JSON.stringify({ DEVIN_API_TOKEN: 'cog_new_auth_12345' }));
+  child.stdout.write('{"id":2,"result":{}}\n');
+  expect(await result).toEqual({ ok: true, subscription: metadata });
+  expect(save).toHaveBeenCalledExactlyOnceWith('cog_new_auth_12345');
+  expect(existsSync(profile)).toBe(false);
+});

@@ -1,22 +1,27 @@
-import { accessSync, constants, readFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   type DesktopSubscriptionMetadata,
   type DevinLocalStatus,
   type DevinLoginOutcome,
-  devinCredentialsPath,
+  devinAuthCredentialsPaths,
   devinKeyFromToml,
 } from '@cairn/shared';
 import { activeManagedBin } from '@cairn/shared/managed-bin';
 import { authenticateCredential } from './acp-credential-login.js';
 
-function hostCredential(): string | null {
-  try {
-    return devinKeyFromToml(readFileSync(devinCredentialsPath(homedir()), 'utf8'));
-  } catch {
-    return null;
+function credentialInHome(home: string): string | null {
+  for (const candidate of devinAuthCredentialsPaths(home)) {
+    if (!existsSync(candidate)) continue;
+    const key = devinKeyFromToml(readFileSync(candidate, 'utf8'));
+    if (key !== null) return key;
   }
+  return null;
+}
+
+function hostCredential(): string | null {
+  return credentialInHome(homedir());
 }
 
 function resolveDevinBinary(): string | null {
@@ -83,9 +88,12 @@ export function devinLogin(
       ),
       WINDSURF_API_KEY: undefined,
     }),
-    credentialPath: devinCredentialsPath,
+    credentialPath: devinAuthCredentialsPaths,
     pickMethod: (methods) => {
-      const method = methods?.[0]?.id;
+      const method =
+        methods?.find(
+          (entry) => typeof entry?.id === 'string' && /browser|oauth|devin/i.test(entry.id),
+        )?.id ?? methods?.[0]?.id;
       return typeof method === 'string' ? method : 'devin-browser';
     },
     signal: controller.signal,

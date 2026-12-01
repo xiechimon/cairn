@@ -3,7 +3,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { compareVersions } from '../src/antigravity-local.js';
-import { devinKeyFromToml } from '../src/devin-local.js';
+import {
+  devinAuthCredentialsPaths,
+  devinAuthEnv,
+  devinKeyFromToml,
+  isDevinApiToken,
+} from '../src/devin-local.js';
 
 describe('devinKeyFromToml', () => {
   test('pulls the double-quoted key', () => {
@@ -24,10 +29,27 @@ describe('devinKeyFromToml', () => {
     expect(devinKeyFromToml("windsurf_api_key = 'wsk-single'")).toBe('wsk-single');
   });
 
+  test('supports new Devin Auth formats (devin_api_token, JSON, env lines, devin configure)', () => {
+    expect(devinKeyFromToml('devin_api_token = "cog_abc123"')).toBe('cog_abc123');
+    expect(devinKeyFromToml('{"DEVIN_API_TOKEN": "cog_json_123"}')).toBe('cog_json_123');
+    expect(devinKeyFromToml('export DEVIN_API_TOKEN="cog_env_123"')).toBe('cog_env_123');
+    expect(devinKeyFromToml('devin configure --token cog_cli_123')).toBe('cog_cli_123');
+  });
+
   test('returns null when the key is absent or empty', () => {
     expect(devinKeyFromToml('api_server_url = "https://x"')).toBeNull();
     expect(devinKeyFromToml('windsurf_api_key = ""')).toBeNull();
     expect(devinKeyFromToml('')).toBeNull();
+  });
+});
+
+describe('devinAuthEnv', () => {
+  test('maps cog_ tokens to DEVIN_API_TOKEN and legacy tokens to WINDSURF_API_KEY', () => {
+    expect(isDevinApiToken('cog_test_token')).toBe(true);
+    expect(isDevinApiToken('wsk-legacy-token')).toBe(false);
+    expect(devinAuthEnv('cog_test_token')).toEqual({ DEVIN_API_TOKEN: 'cog_test_token' });
+    expect(devinAuthEnv('wsk-legacy-token')).toEqual({ WINDSURF_API_KEY: 'wsk-legacy-token' });
+    expect(devinAuthCredentialsPaths('/tmp/h')).toContain('/tmp/h/.config/devin/credentials.toml');
   });
 });
 
