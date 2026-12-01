@@ -195,7 +195,7 @@ Small surfaces that work today without research or design: the Coordinator MCP f
 
 - Research: [docs/research/coordinator-computer.md](research/coordinator-computer.md) (not on main), [docs/research/agent-small-computer-2026-11-08.md](research/agent-small-computer-2026-11-08.md) (not on main), [docs/research/user-computer-model-2026-11-08.md](research/user-computer-model-2026-11-08.md) (not on main), [docs/research/resident-cloakbrowser-2026-11-16.md](research/resident-cloakbrowser-2026-11-16.md), [docs/research/mac-agent-browser-prior-art-2026-11-26.md](research/mac-agent-browser-prior-art-2026-11-26.md)
 - Frontend design: **gap**: the screen view and control handover have no design
-- Backend design: [docs/design/computer-login-handoff.md](design/computer-login-handoff.md), [docs/design/own-mac-computer.md](design/own-mac-computer.md), [docs/design/mac-host-browser.md](design/mac-host-browser.md)
+- Backend design: [docs/design/computer-login-handoff.md](design/computer-login-handoff.md), [docs/design/own-mac-computer.md](design/own-mac-computer.md), [docs/design/agent-browser-builtin.md](design/agent-browser-builtin.md)
 
 ### coordinator-chat
 

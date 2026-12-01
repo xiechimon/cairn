@@ -1073,7 +1073,7 @@
       "backendDesign": [
         "docs/design/computer-login-handoff.md",
         "docs/design/own-mac-computer.md",
-        "docs/design/mac-host-browser.md"
+        "docs/design/agent-browser-builtin.md"
       ],
       "evidence": [
         "apps/web/e2e/machines-computer-card.spec.ts",
