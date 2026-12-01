@@ -4,7 +4,7 @@ import { type ReactNode, useCallback } from 'react';
 import { artifactOfQuery } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import { attachmentIdFromKey } from '../../detail/attachment-chip.js';
-import { type FileTarget, type OpenFile, OpenFileContext } from '../file-pane.js';
+import { type OpenFile, OpenFileContext } from '../file-pane.js';
 import { useArtifactPanel } from './artifact-route.js';
 import { isInlineArtifactKey } from './inline-artifact.js';
 
@@ -17,9 +17,9 @@ export function ArtifactHost({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const { open, tabs } = useArtifactPanel();
   const openFile = useCallback<OpenFile>(
-    (target: FileTarget) => {
+    (target, fromThreadId = null) => {
       if (!live || isInlineArtifactKey(target.key)) {
-        open(target);
+        open(target, null, fromThreadId);
         return;
       }
       void qc.fetchQuery(artifactOfQuery(attachmentIdFromKey(target.key))).then(
@@ -32,9 +32,9 @@ export function ArtifactHost({ children }: { children: ReactNode }) {
                 artifact,
               ),
           );
-          open(target, twin?.key ?? null);
+          open(target, twin?.key ?? null, fromThreadId);
         },
-        () => open(target),
+        () => open(target, null, fromThreadId),
       );
     },
     [live, qc, open, tabs],

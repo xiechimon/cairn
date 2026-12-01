@@ -261,6 +261,7 @@ export function SidePanel({
   scrimTestId,
   phoneTab = false,
   docked = false,
+  column = false,
   testId,
   children,
 }: {
@@ -270,6 +271,7 @@ export function SidePanel({
   scrimTestId?: string;
   phoneTab?: boolean;
   docked?: boolean;
+  column?: boolean;
   testId?: string;
   children: ReactNode;
 }) {
@@ -278,7 +280,7 @@ export function SidePanel({
   const width = clampPanelWidth(committedWidth, viewport);
   const [node, setNode] = useState<HTMLElement | null>(null);
   const asideRef = useRef<HTMLElement | null>(null);
-  const dockRow = useDockRow(docked ? node : null);
+  const dockRow = useDockRow(docked && !column ? node : null);
   const besideWidth = dockRow?.panel ?? width;
   const layout = dockRow === null ? null : dockedThreadLayout(dockRow.row, besideWidth);
   const setRef = (element: HTMLElement | null) => {

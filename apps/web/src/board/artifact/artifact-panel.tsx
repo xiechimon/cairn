@@ -75,6 +75,22 @@ export function useArtifactPanelControl() {
 type Focus = 'chat' | 'artifact';
 
 const CHAT_BESIDE_ARTIFACT = 'flex-none w-[clamp(440px,46%,760px)]';
+
+function besideClass(wide: boolean, full: boolean): string {
+  return wide ? (full ? 'hidden' : CHAT_BESIDE_ARTIFACT) : '';
+}
+
+export function artifactColumns(input: {
+  wide: boolean;
+  full: boolean;
+  focus: Focus;
+  threadBeside: boolean;
+}): { chat: string; thread: string | null } {
+  const thread = input.threadBeside && input.wide;
+  if (thread) return { chat: 'hidden', thread: input.full ? 'hidden' : '' };
+  if (input.wide) return { chat: besideClass(true, input.full), thread: null };
+  return { chat: input.focus === 'artifact' ? 'hidden' : '', thread: null };
+}
 const HEAD_ICON = 'text-content-secondary hover:text-foreground';
 
 export interface ArtifactRef {
@@ -92,6 +108,7 @@ export function useActiveArtifact(): ArtifactRef | null {
 
 export interface ArtifactSplit {
   sectionClass: string;
+  threadClass: string | null;
   chatBar: ReactNode;
   pane: ReactNode;
 }
@@ -113,6 +130,7 @@ function FocusSwitch({ value, onChange }: { value: Focus; onChange: (next: Focus
 
 export function useArtifactSplit(
   sendComments: SendDesignComments | undefined,
+  threadBeside = false,
 ): ArtifactSplit | null {
   const wide = usePanelDocked();
   const panel = useArtifactPanel();
@@ -125,14 +143,10 @@ export function useArtifactSplit(
   }
   if (panel.target === null) return null;
   const switcher = wide ? null : <FocusSwitch value={focus} onChange={setFocus} />;
+  const columns = artifactColumns({ wide, full, focus, threadBeside });
   return {
-    sectionClass: wide
-      ? full
-        ? 'hidden'
-        : CHAT_BESIDE_ARTIFACT
-      : focus === 'artifact'
-        ? 'hidden'
-        : '',
+    sectionClass: columns.chat,
+    threadClass: columns.thread,
     chatBar: !wide && focus === 'chat' && (
       <div
         data-testid="artifact-chat-bar"

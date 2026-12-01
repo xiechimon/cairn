@@ -19,7 +19,7 @@ import {
 } from '../board/antigravity-login-banner.js';
 import { AppSidebar } from '../board/app-sidebar.js';
 import type { ArchivedProjectState } from '../board/archived-project-bar.js';
-import { artifactTargetOf } from '../board/artifact/artifact-route.js';
+import { artifactFromOf, artifactTargetOf } from '../board/artifact/artifact-route.js';
 import { BackupBanner } from '../board/backup-banner.js';
 import { ClaudeLoginBanner, useClaudeLoginWarnings } from '../board/claude-login-banner.js';
 import { DevinLoginBanner, useDevinLoginWarnings } from '../board/devin-login-banner.js';
@@ -261,13 +261,16 @@ export function BoardPage() {
     projectLookup !== 'failed' &&
     !(projectLookup === 'unknown' && homeProjectId !== null);
   const artifactOpen = homeShown && artifactTargetOf(searchParams) !== null;
+  const threadBesideArtifact =
+    artifactOpen && threadId !== null && artifactFromOf(searchParams) === threadId;
   const dockThread =
     homeShown &&
     !artifactOpen &&
     threadId !== null &&
     panelDocked &&
     paneOf(searchParams.get(PANE_PARAM)) === 'tasks';
-  const sideChat = (docked: boolean) =>
+  const threadDocked = dockThread || (threadBesideArtifact && panelDocked);
+  const sideChat = (docked: boolean, column = false) =>
     threadId !== null && (
       <TodoGlanceContext.Provider value={todoGlances}>
         <SideChat
@@ -280,6 +283,7 @@ export function BoardPage() {
           now={live ? Date.now() : fixture.now}
           chatStream={{ items: chief.chiefData.stream ?? [], at: chief.chiefData.streamAt ?? [] }}
           docked={docked}
+          column={column}
           onClose={closeThread}
         />
       </TodoGlanceContext.Provider>
@@ -375,11 +379,11 @@ export function BoardPage() {
                 archived={archivedState}
                 channelMissing={chiefChannel?.missing === true}
                 fixtureProjects={live ? undefined : fixtureActive}
-                {...(dockThread ? { thread: sideChat(true) } : {})}
+                {...(threadDocked ? { thread: sideChat(true, threadBesideArtifact) } : {})}
               />
             )}
           </div>
-          {threadId !== null && !artifactOpen && !dockThread && sideChat(false)}
+          {threadId !== null && !threadDocked && !artifactOpen && sideChat(false)}
         </div>
         <RemoteUpdateBar />
       </div>

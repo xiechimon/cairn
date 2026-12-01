@@ -222,8 +222,17 @@ export function HomeC({
       ? (ids: readonly string[]) =>
           Promise.resolve(surface.onSend?.(t('按下面的批注改。'), projectId, ids))
       : undefined;
-  const designSplit = useArtifactSplit(sendDesignComments);
+  const designSplit = useArtifactSplit(sendDesignComments, thread != null);
   const designComposer = useDesignComposer(useActiveArtifact());
+  const threadBesidePane =
+    thread != null && designSplit?.threadClass != null ? (
+      <div
+        data-testid="artifact-thread-column"
+        className={`flex min-h-0 min-w-0 flex-none ${designSplit.threadClass}`}
+      >
+        {thread}
+      </div>
+    ) : null;
   const paneShown = threadId === null || docked;
   const narrow = useNarrow();
   const trace = useTraceNav();
@@ -673,6 +682,7 @@ export function HomeC({
               />
             )}
           </section>
+          {threadBesidePane}
           {designSplit?.pane ?? thread}
           {workPanel}
         </div>
@@ -770,6 +780,7 @@ export function HomeC({
             />
           </ConversationBoundary>
         </section>
+        {threadBesidePane}
         {designSplit?.pane ?? thread}
         {workPanel}
       </div>

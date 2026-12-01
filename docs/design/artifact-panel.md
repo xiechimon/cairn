@@ -99,6 +99,7 @@ Nothing else reads or writes these columns. Agents never change comment status.
 
 - Route: `?artifact=<attachmentId>` opens the panel on that file (the tab list is client state, restored per Coordinator thread from session storage). Replaces `view=design&page=` and the lightbox's `file=`; old links redirect.
 - At 1100px and wider: chat column `clamp(440px, 46%, 760px)`, panel the rest; the sidebar collapses while the panel is open. Narrower: the panel covers the chat with a back control.
+- The chat column is the conversation the file was opened from: a file clicked in a task conversation carries `artifactFrom=<todoId>`, that conversation keeps its panel width as the left column and the Coordinator conversation steps aside; a file clicked in the Coordinator conversation leaves the Coordinator conversation in place. Closing the panel drops `artifactFrom`, so the two conversations return to where they were.
 - Panel head: tabs (kind icon + name, close on hover and on the active tab, overflow menu), then `新开` is not offered (Cairn has no blank artifacts), full screen, close.
 - Toolbar: name with `· EXT` and a menu (rename is not offered; copy link, download, open in browser where it applies), kind controls, `评论 N` toggle, history, export.
 - Comment mode: a tinted strip `点一个元素加批注，或按住拖出一块区域` with `Esc 退出`; the list column on the right (`全部 / 未改 / 已改`), and `发给 Coordinator (N)` at its foot when N open comments exist.

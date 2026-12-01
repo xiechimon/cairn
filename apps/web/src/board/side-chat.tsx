@@ -52,7 +52,7 @@ import { useTraceNav } from '../runs/trace-nav.js';
 import { inlineArtifactKey, registerInlineArtifact } from './artifact/inline-artifact.js';
 import { type EngineRunView, engineTranscript } from './engine-run.js';
 import { EngineQuestion, EngineRawView } from './engine-run-view.js';
-import { OpenFileContext } from './file-pane.js';
+import { type FileTarget, OpenFileContext } from './file-pane.js';
 import { useOpenCoordinatorThread } from './open-composer.js';
 import { joinMeta, relativeTime } from './rel-time.js';
 import {
@@ -730,6 +730,7 @@ export function SideChat({
   now,
   chatStream,
   docked = false,
+  column = false,
   onClose,
 }: {
   todoId: string;
@@ -737,11 +738,20 @@ export function SideChat({
   now: number;
   chatStream?: ThreadChatStream;
   docked?: boolean;
+  column?: boolean;
   onClose: () => void;
 }) {
   const { t } = useI18n();
   const chat = useThreadChat(todoId, listed);
   const todo = chat.todo;
+  const outerOpenFile = useContext(OpenFileContext);
+  const openInThread = useMemo(
+    () =>
+      outerOpenFile === undefined
+        ? undefined
+        : (target: FileTarget) => outerOpenFile(target, todoId),
+    [outerOpenFile, todoId],
+  );
   const [searchParams, setSearchParams] = useSearchParams();
   const closeAll = () =>
     setSearchParams(
@@ -825,39 +835,42 @@ export function SideChat({
   }, [onClose, showsSubView, trace]);
 
   return (
-    <SidePanel
-      ref={panelRef}
-      label={todo?.title ?? t('任务')}
-      onDismiss={onClose}
-      docked={docked}
-      testId="side-chat-panel"
-    >
-      {todo != null && chat.load === 'ready' ? (
-        Stage !== undefined ? (
-          <Stage>{thread}</Stage>
-        ) : (
-          thread(
-            chat.engineRun === undefined
-              ? undefined
-              : {
-                  run: chat.engineRun,
-                  ...(live ? { eventsInTranscript: true } : {}),
-                },
+    <OpenFileContext.Provider value={openInThread}>
+      <SidePanel
+        ref={panelRef}
+        label={todo?.title ?? t('任务')}
+        onDismiss={onClose}
+        docked={docked}
+        column={column}
+        testId="side-chat-panel"
+      >
+        {todo != null && chat.load === 'ready' ? (
+          Stage !== undefined ? (
+            <Stage>{thread}</Stage>
+          ) : (
+            thread(
+              chat.engineRun === undefined
+                ? undefined
+                : {
+                    run: chat.engineRun,
+                    ...(live ? { eventsInTranscript: true } : {}),
+                  },
+            )
           )
-        )
-      ) : (
-        <>
-          <Head
-            todoId={todoId}
-            todo={null}
-            onBack={onClose}
-            onClose={closeAll}
-            {...(docked ? { onCollapse: onClose } : {})}
-          />
-          <Unavailable todoId={todoId} chat={chat} />
-        </>
-      )}
-    </SidePanel>
+        ) : (
+          <>
+            <Head
+              todoId={todoId}
+              todo={null}
+              onBack={onClose}
+              onClose={closeAll}
+              {...(docked ? { onCollapse: onClose } : {})}
+            />
+            <Unavailable todoId={todoId} chat={chat} />
+          </>
+        )}
+      </SidePanel>
+    </OpenFileContext.Provider>
   );
 }
 

@@ -5,6 +5,8 @@ import { safeSessionStorage } from '../../safe-storage.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from '../file-pane.js';
 import { PANE_PARAM, TASKS_TAB_PARAM } from '../work-panel.js';
 
+export const ARTIFACT_FROM_PARAM = 'artifactFrom';
+
 const TABS_KEY = 'cairn.artifact-tabs';
 const MAX_TABS = 12;
 let openCount = 0;
@@ -25,17 +27,29 @@ export function artifactTargetOf(params: URLSearchParams): FileTarget | null {
   return { key, name: params.get(ARTIFACT_NAME_PARAM) ?? key.slice(key.lastIndexOf('/') + 1) };
 }
 
-export function withArtifact(prev: URLSearchParams, target: FileTarget | null): URLSearchParams {
+export function artifactFromOf(params: URLSearchParams): string | null {
+  const from = params.get(ARTIFACT_FROM_PARAM);
+  return from === null || from === '' ? null : from;
+}
+
+export function withArtifact(
+  prev: URLSearchParams,
+  target: FileTarget | null,
+  fromThreadId?: string | null,
+): URLSearchParams {
   const params = new URLSearchParams(prev);
   if (target === null) {
     params.delete(ARTIFACT_PARAM);
     params.delete(ARTIFACT_NAME_PARAM);
+    params.delete(ARTIFACT_FROM_PARAM);
     return params;
   }
   params.delete(PANE_PARAM);
   params.delete(TASKS_TAB_PARAM);
   params.set(ARTIFACT_PARAM, target.key);
   params.set(ARTIFACT_NAME_PARAM, target.name);
+  if (fromThreadId === null) params.delete(ARTIFACT_FROM_PARAM);
+  else if (fromThreadId !== undefined) params.set(ARTIFACT_FROM_PARAM, fromThreadId);
   return params;
 }
 
@@ -97,9 +111,10 @@ export function tabsWith(
 
 export interface ArtifactPanelState {
   target: FileTarget | null;
+  fromThread: string | null;
   opened: number;
   tabs: readonly FileTarget[];
-  open: (target: FileTarget, replaces?: string | null) => void;
+  open: (target: FileTarget, replaces?: string | null, fromThreadId?: string | null) => void;
   select: (target: FileTarget) => void;
   closeTab: (key: string) => void;
   closePanel: () => void;
@@ -111,13 +126,23 @@ export function useArtifactPanel(): ArtifactPanelState {
   const stored = useSyncExternalStore(subscribe, readTabs);
   const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const target = artifactTargetOf(params);
+  const fromThread = artifactFromOf(params);
   const tabs = useMemo(
     () => (target === null ? stored : tabsWith(stored, target, null)),
     [stored, target?.key, target?.name],
   );
   const go = useCallback(
-    (next: FileTarget | null, replace: boolean, state?: { artifactOpened: number }) => {
-      const search = withArtifact(new URLSearchParams(location.search), next).toString();
+    (
+      next: FileTarget | null,
+      replace: boolean,
+      state?: { artifactOpened: number },
+      fromThreadId?: string | null,
+    ) => {
+      const search = withArtifact(
+        new URLSearchParams(location.search),
+        next,
+        fromThreadId,
+      ).toString();
       navigate(
         { pathname: location.pathname, search: search === '' ? '' : `?${search}` },
         { replace, state },
@@ -126,10 +151,10 @@ export function useArtifactPanel(): ArtifactPanelState {
     [navigate, location.pathname, location.search],
   );
   const open = useCallback(
-    (next: FileTarget, replaces: string | null = null) => {
+    (next: FileTarget, replaces: string | null = null, fromThreadId: string | null = null) => {
       writeTabs(tabsWith(readTabs(), next, replaces));
       openCount += 1;
-      go(next, target !== null, { artifactOpened: openCount });
+      go(next, target !== null, { artifactOpened: openCount }, fromThreadId);
     },
     [go, target],
   );
@@ -147,5 +172,14 @@ export function useArtifactPanel(): ArtifactPanelState {
     },
     [go, target],
   );
-  return { target, opened: openedOf(location.state), tabs, open, select, closeTab, closePanel };
+  return {
+    target,
+    fromThread,
+    opened: openedOf(location.state),
+    tabs,
+    open,
+    select,
+    closeTab,
+    closePanel,
+  };
 }

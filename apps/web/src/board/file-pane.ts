@@ -9,7 +9,7 @@ export interface FileTarget {
   key: string;
 }
 
-export type OpenFile = (target: FileTarget) => void;
+export type OpenFile = (target: FileTarget, fromThreadId?: string | null) => void;
 
 export const OpenFileContext = createContext<OpenFile | undefined>(undefined);
 
