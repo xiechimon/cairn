@@ -293,6 +293,26 @@ describe('brief delivery through the session prompt', () => {
     },
   );
 
+  test('the prototype decision gate reaches the system prompt only when ask_user is offered', async () => {
+    for (const remoteTools of [
+      [
+        { name: 'ask_user', description: 'Ask' },
+        { name: 'attach_file', description: 'Attach' },
+      ],
+      [{ name: 'attach_file', description: 'Attach' }],
+    ]) {
+      const { backend, seen } = stubBackend({});
+      const base = claimedStep({ repoBound: false });
+      await run({ claimed: { ...base, remoteTools }, backend });
+      const gate = 'call `ask_user` with the visible proposal ids';
+      if (remoteTools.some((tool) => tool.name === 'ask_user')) {
+        expect(seen[0]?.systemPrompt).toContain(gate);
+      } else {
+        expect(seen[0]?.systemPrompt).not.toContain(gate);
+      }
+    }
+  });
+
   test('Claude receives AGENTS.md guidance through the prompt while native CLAUDE.md stays untouched', async () => {
     for (const file of ['AGENTS.md', 'CLAUDE.md']) {
       const { backend, seen } = stubBackend({});

@@ -494,6 +494,7 @@ async function runClaimedStep(
           attachments:
             claimed.remoteTools === undefined ||
             claimed.remoteTools.some((tool) => tool.name === 'attach_file'),
+          decisionGate: claimed.remoteTools?.some((tool) => tool.name === 'ask_user') === true,
           ...(claimed.project !== undefined ? { project: claimed.project } : {}),
         });
   const systemPrompt = withRunnerPolicy(runnerPrompt);
