@@ -75,6 +75,7 @@ import {
   stopAntigravityLogin,
 } from './antigravity-auth.js';
 import { appMenuTemplate, localizeApplicationMenu } from './app-menu.js';
+import { BOOT_SPLASH_ACTIONS, bootSplashHtml } from './boot-splash-page.js';
 import {
   activeConnectionOf,
   addRemoteConnection,
@@ -318,6 +319,8 @@ const serverExited = createServerExitHandler<RunningServer>({
   },
 });
 let mainWindow: BrowserWindow | null = null;
+let bootSplashWindow: BrowserWindow | null = null;
+let bootFailed = false;
 let appOrigin: string | null = null;
 let remoteClerkIssuer: string | null = null;
 let localHostOwned = false;
@@ -871,6 +874,80 @@ function shellDescriptorArg(): string {
   )}`;
 }
 
+function ensureBootSplashWindow(userData: string): BrowserWindow {
+  if (bootSplashWindow !== null && !bootSplashWindow.isDestroyed()) return bootSplashWindow;
+  const splash = new BrowserWindow({
+    width: 520,
+    height: 380,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    show: true,
+    title: 'Cairn',
+    titleBarStyle: 'hiddenInset',
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+  splash.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  splash.webContents.on('will-navigate', (event, url) => {
+    event.preventDefault();
+    if (url === BOOT_SPLASH_ACTIONS.openLogs) {
+      const logPath = serverLogPath(userData);
+      if (existsSync(logPath)) shell.showItemInFolder(logPath);
+      else void shell.openPath(dirname(logPath));
+      return;
+    }
+    if (url === BOOT_SPLASH_ACTIONS.retry) {
+      bootFailed = false;
+      app.relaunch({ args: relaunchArgs(false) });
+      app.exit(0);
+    }
+  });
+  splash.on('closed', () => {
+    if (bootSplashWindow === splash) bootSplashWindow = null;
+    if (bootFailed && mainWindow === null && !quitting) {
+      quitting = true;
+      app.exit(1);
+    }
+  });
+  bootSplashWindow = splash;
+  return splash;
+}
+
+function openBootSplash(userData: string): void {
+  const splash = ensureBootSplashWindow(userData);
+  const html = bootSplashHtml({ locale: desktopUiLocale(), stage: 'starting' });
+  void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+}
+
+function closeBootSplash(): void {
+  const splash = bootSplashWindow;
+  bootSplashWindow = null;
+  if (splash !== null && !splash.isDestroyed()) splash.close();
+}
+
+function showBootRecovery(userData: string, reason: string): boolean {
+  try {
+    bootFailed = true;
+    const splash = ensureBootSplashWindow(userData);
+    const html = bootSplashHtml({
+      locale: desktopUiLocale(),
+      stage: 'error',
+      reason,
+      logPath: serverLogPath(userData),
+    });
+    void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    if (!splash.isVisible()) splash.show();
+    splash.focus();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function openWindow(
   origin: string,
   restore: RelaunchWindow | null = null,
@@ -911,6 +988,7 @@ function openWindow(
   window.on('hide', clearQueuedTrayOpen);
   window.on('show', () => {
     if (mainWindow === window) mainWindowShown = true;
+    closeBootSplash();
     broadcastDesktopPresence();
   });
   window.on('hide', () => {
@@ -2270,6 +2348,7 @@ async function boot(): Promise<void> {
   const userData = app.getPath('userData');
   seedPermissionsStep(userData);
   let guard: VersionGuard | null = null;
+  if (!BACKGROUND_LAUNCH) openBootSplash(userData);
   try {
     captureMainConsole();
     try {
@@ -2753,6 +2832,7 @@ async function boot(): Promise<void> {
     watchIdleUpdate(activeRunnerHome);
     const restore = takeRelaunchWindow();
     if (restore !== null || !BACKGROUND_LAUNCH) openWindow(origin, restore);
+    closeBootSplash();
     if (server === null && readUpdateState(updateStatePath(userData)).repair == null) {
       confirmAfterBoot(guard);
     }
@@ -2763,10 +2843,11 @@ async function boot(): Promise<void> {
       await guard.step('boot-failed', reason);
       if (guard.rollingBack()) return;
     }
+    server?.process.kill();
+    if (!BACKGROUND_LAUNCH && showBootRecovery(userData, reason)) return;
     quitting = true;
     const copy = couldNotStartCopy(await windowLocale(), reason);
     dialog.showErrorBox(copy.title, copy.detail);
-    server?.process.kill();
     app.exit(1);
   }
 }
