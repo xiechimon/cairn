@@ -104,7 +104,6 @@ import type { DaemonConfig } from './config.js';
 import { GithubPushProbe } from './github-push-probe.js';
 import { createHostPermissionsProbe, type HostPermissionsProbe } from './host-permissions.js';
 import { importAgentConfig } from './import-agent-config.js';
-import { createImsgBridge } from './imsg-bridge.js';
 import { StepJournal, type TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
 import { createMachineCapabilitiesProbe } from './machine-capabilities.js';
@@ -1737,7 +1736,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     }),
   });
   cancelComputerStep = (stepId) => computerDispatcher.cancelStep(stepId);
-  const imsgBridge = createImsgBridge({ api: client, logger, home: config.home });
   const deliverWorkspaceFile = async (
     event: WorkspaceFileReadEvent,
     connectionId: string,
@@ -1999,9 +1997,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
                   `${ev.runtime} update failed: ${error instanceof Error ? error.message : String(error)}`,
                 );
               });
-            }
-            if (ev.type === 'im.attach' || ev.type === 'im.detach' || ev.type === 'im.send') {
-              imsgBridge.handle(ev);
             }
           },
           () => {
@@ -2297,7 +2292,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     probeCtrl.abort();
     claimCtrl.abort();
     await githubPushProbe.settled();
-    imsgBridge.stop();
     installStop.abort();
     void screens.close();
     sleepPrevention.stop();

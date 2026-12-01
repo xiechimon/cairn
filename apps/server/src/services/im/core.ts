@@ -15,6 +15,7 @@ import type {
 import {
   chatBlockSchema,
   decisionOfOption,
+  IM_PLATFORMS,
   imPlatformOfTranscriptRow,
   imTranscriptRowId,
   isAllowedAttachmentExt,
@@ -128,6 +129,9 @@ export interface ImService {
   resume(): Promise<void>;
   shutdown(): Promise<void>;
 }
+
+const isSupportedPlatform = (platform: string): platform is ImPlatform =>
+  (IM_PLATFORMS as readonly string[]).includes(platform);
 
 const SEND_ATTEMPTS = 4;
 const TURN_FAILURE_REASONS: readonly [RegExp, ServerTextKey][] = [
@@ -346,7 +350,13 @@ export function createImService(deps: ImServiceDeps): ImService {
     deps.db
       .select()
       .from(imConnection)
-      .where(and(eq(imConnection.teamId, teamId), eq(imConnection.status, 'ready')))
+      .where(
+        and(
+          eq(imConnection.teamId, teamId),
+          eq(imConnection.status, 'ready'),
+          inArray(imConnection.platform, IM_PLATFORMS),
+        ),
+      )
       .orderBy(desc(imConnection.updatedAt), asc(imConnection.id))
       .all()
       .flatMap((row) => {
@@ -1575,7 +1585,7 @@ export function createImService(deps: ImServiceDeps): ImService {
       return deps.db
         .select()
         .from(imConnection)
-        .where(eq(imConnection.teamId, teamId))
+        .where(and(eq(imConnection.teamId, teamId), inArray(imConnection.platform, IM_PLATFORMS)))
         .orderBy(desc(imConnection.createdAt))
         .all()
         .map(recordOf);
@@ -1658,6 +1668,9 @@ export function createImService(deps: ImServiceDeps): ImService {
 
     async reconnectConnection(teamId: string, connId: string): Promise<ImConnectionRecord> {
       const row = requireConn(teamId, connId);
+      if (!isSupportedPlatform(row.platform)) {
+        throw new HttpError(400, `im platform ${row.platform} is not supported`);
+      }
       const session = live.get(connId);
       if (session !== undefined) {
         live.delete(connId);
@@ -1676,7 +1689,7 @@ export function createImService(deps: ImServiceDeps): ImService {
         .select({ request: imPairingRequest, platform: imConnection.platform })
         .from(imPairingRequest)
         .innerJoin(imConnection, eq(imPairingRequest.connId, imConnection.id))
-        .where(eq(imConnection.teamId, teamId))
+        .where(and(eq(imConnection.teamId, teamId), inArray(imConnection.platform, IM_PLATFORMS)))
         .orderBy(desc(imPairingRequest.requestedAt))
         .limit(100)
         .all();
@@ -1704,7 +1717,11 @@ export function createImService(deps: ImServiceDeps): ImService {
         .innerJoin(imConnection, eq(imPairingRequest.connId, imConnection.id))
         .where(eq(imPairingRequest.id, requestId))
         .get();
-      if (found === undefined || found.conn.teamId !== teamId) {
+      if (
+        found === undefined ||
+        found.conn.teamId !== teamId ||
+        !isSupportedPlatform(found.conn.platform)
+      ) {
         throw new HttpError(404, `im pairing request ${requestId}`);
       }
       if (found.request.status !== 'pending') {
@@ -1767,7 +1784,12 @@ export function createImService(deps: ImServiceDeps): ImService {
       const rows = deps.db
         .select()
         .from(imConnection)
-        .where(inArray(imConnection.status, ['connecting', 'ready', 'degraded']))
+        .where(
+          and(
+            inArray(imConnection.status, ['connecting', 'ready', 'degraded']),
+            inArray(imConnection.platform, IM_PLATFORMS),
+          ),
+        )
         .all();
       for (const row of rows) {
         await startConnection(row.id).catch(() => {});

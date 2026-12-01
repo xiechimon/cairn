@@ -29,14 +29,14 @@ test('a WeChat sentence names the reconnect action and the fallback in plain wor
 test('another platform refusal names the platform', () => {
   const text = imSendErrorText(
     {
-      platform: 'telegram',
-      lastSendError: 'Telegram answered 403',
+      platform: 'slack',
+      lastSendError: 'Slack answered 403',
       lastSendErrorReason: 'platform-refused',
     },
     zh,
-    'Telegram',
+    'Slack',
   );
-  expect(text).toBe('Telegram 拒绝了这条消息，连接正常时重试即可。');
+  expect(text).toBe('Slack 拒绝了这条消息，连接正常时重试即可。');
 });
 
 test('a raw failure without a classified reason keeps the generic sentence', () => {

@@ -437,7 +437,7 @@ describe('unslop signs: the scanner catches a seeded violation', () => {
     ['无法连接'],
     ['未能保存，请稍后重试。'],
     ['暂无定时任务'],
-    ['连接 Telegram 机器人'],
+    ['连接 Slack'],
     ['API key 无效'],
     ['Cannot connect'],
     ['just now'],

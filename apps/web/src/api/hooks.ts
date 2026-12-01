@@ -1035,26 +1035,10 @@ export function useImMutations(teamId: string | undefined) {
     void queryClient.invalidateQueries({ queryKey: ['imPairingRequests', teamId] });
   };
   return {
-    connectTelegram: useMutation({
-      meta: { action: '连接 Telegram' },
-      mutationFn: (botToken: string) =>
-        api.post<{ connection: ImConnectionRecord }>(`/api/teams/${teamId}/im/telegram`, {
-          botToken,
-        }),
-      onSuccess: invalidate,
-    }),
     connectSlack: useMutation({
       meta: { action: '连接 Slack' },
       mutationFn: (fields: { appToken: string; botToken: string }) =>
         api.post<{ connection: ImConnectionRecord }>(`/api/teams/${teamId}/im/slack`, fields),
-      onSuccess: invalidate,
-    }),
-    connectImessage: useMutation({
-      meta: { action: '连接 iMessage' },
-      mutationFn: (machineId: string) =>
-        api.post<{ connection: ImConnectionRecord }>(`/api/teams/${teamId}/im/imessage`, {
-          machineId,
-        }),
       onSuccess: invalidate,
     }),
     startWechatLogin: useMutation({

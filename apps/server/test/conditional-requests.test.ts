@@ -608,7 +608,7 @@ describe('conditional requests on im lists', () => {
         id,
         teamId: s.team.id,
         userId: s.user.id,
-        platform: 'telegram',
+        platform: 'slack',
         secretCipher: 'cipher',
         status: 'ready',
         createdAt: now,

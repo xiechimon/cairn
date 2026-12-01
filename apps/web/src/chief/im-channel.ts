@@ -6,9 +6,5 @@ export function imPlatformLabel(platform: ImPlatform, t: (key: string) => string
       return t('微信');
     case 'slack':
       return 'Slack';
-    case 'imessage':
-      return 'iMessage';
-    case 'telegram':
-      return 'Telegram';
   }
 }

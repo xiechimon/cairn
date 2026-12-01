@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, like } from 'drizzle-orm';
+import { and, asc, desc, eq, like, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   actionProposal,
@@ -60,11 +60,11 @@ interface FakeSession {
 const sessions: FakeSession[] = [];
 
 const adapter: ImAdapter = {
-  platform: 'telegram',
+  platform: 'slack',
   check: async (fields) =>
     fields.botToken === 'bad-token'
-      ? { ok: false, reason: 'telegram refused the token' }
-      : { ok: true, accountLabel: '@cairn_test_bot' },
+      ? { ok: false, reason: 'slack refused the token' }
+      : { ok: true, accountLabel: 'Cairn HQ' },
   connect: async (fields, handlers, _env) => {
     const session: FakeSession = {
       fields,
@@ -194,7 +194,7 @@ const firstPairingRequest = () => {
   return row;
 };
 
-let adapters: Partial<Record<'telegram' | 'wechat', ImAdapter>>;
+let adapters: Partial<Record<'slack' | 'wechat', ImAdapter>>;
 
 beforeEach(() => {
   s = bootServer({ vapidKeys: null });
@@ -202,7 +202,7 @@ beforeEach(() => {
   sessions.length = 0;
   wechatSessions.length = 0;
   wechatWaits.clear();
-  adapters = { telegram: adapter };
+  adapters = { slack: adapter };
   service = createImService({
     db: s.db,
     hub: s.hub,
@@ -224,7 +224,10 @@ afterEach(() => {
 });
 
 async function connectAndPair(senderId = '55'): Promise<void> {
-  await service.createConnection(s.team.id, 'telegram', { botToken: 'good-token' });
+  await service.createConnection(s.team.id, 'slack', {
+    appToken: 'xapp-1',
+    botToken: 'good-token',
+  });
   const session = sessions[0];
   session?.handlers.onMessage(inbound(senderId));
   const request = firstPairingRequest();
@@ -238,23 +241,28 @@ async function connectAndPair(senderId = '55'): Promise<void> {
 
 describe('connection lifecycle', () => {
   test('create checks credentials then starts a session', async () => {
-    const record = await service.createConnection(s.team.id, 'telegram', {
+    const record = await service.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1',
       botToken: 'good-token',
     });
-    expect(record.accountLabel).toBe('@cairn_test_bot');
+    expect(record.accountLabel).toBe('Cairn HQ');
     expect(record.status).toBe('connecting');
     expect(sessions).toHaveLength(1);
   });
 
   test('create surfaces a refused credential and stores nothing', async () => {
     await expect(
-      service.createConnection(s.team.id, 'telegram', { botToken: 'bad-token' }),
-    ).rejects.toThrow('telegram refused the token');
+      service.createConnection(s.team.id, 'slack', {
+        appToken: 'xapp-1',
+        botToken: 'bad-token',
+      }),
+    ).rejects.toThrow('slack refused the token');
     expect(s.db.select().from(imConnection).all()).toHaveLength(0);
   });
 
   test('delete stops the session and removes the row', async () => {
-    const record = await service.createConnection(s.team.id, 'telegram', {
+    const record = await service.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1',
       botToken: 'good-token',
     });
     await service.deleteConnection(s.team.id, record.id);
@@ -265,7 +273,10 @@ describe('connection lifecycle', () => {
 
 describe('pairing', () => {
   test('an unpaired sender gets one pending request and one reply', async () => {
-    await service.createConnection(s.team.id, 'telegram', { botToken: 'good-token' });
+    await service.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1',
+      botToken: 'good-token',
+    });
     const session = sessions[0];
     session?.handlers.onMessage(inbound('55', 'hello?'));
     session?.handlers.onMessage(inbound('55', 'are you there?'));
@@ -285,7 +296,10 @@ describe('pairing', () => {
   });
 
   test('reject keeps the sender unpaired', async () => {
-    await service.createConnection(s.team.id, 'telegram', { botToken: 'good-token' });
+    await service.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1',
+      botToken: 'good-token',
+    });
     sessions[0]?.handlers.onMessage(inbound('55'));
     const request = firstPairingRequest();
     await service.decidePairingRequest(s.team.id, request.id, 'rejected');
@@ -308,7 +322,7 @@ describe('inbound turns and origin scoping', () => {
     await connectAndPair('55');
     sessions[0]?.handlers.onMessage(inbound('55', 'what is on my plate?'));
     const stepRow = latestChiefStep();
-    expect(stepRow?.prompt).toContain('provenance=im:telegram:');
+    expect(stepRow?.prompt).toContain('provenance=im:slack:');
     expect(stepRow?.prompt).toContain('what is on my plate?');
     expect(stepRow?.freshSession).toBe(true);
   });
@@ -320,7 +334,7 @@ describe('inbound turns and origin scoping', () => {
     const row = s.db
       .select()
       .from(chiefMessage)
-      .where(eq(chiefMessage.id, `im-telegram-${stepRow.id}`))
+      .where(eq(chiefMessage.id, `im-slack-${stepRow.id}`))
       .get();
     expect(row).toMatchObject({
       threadId: stepRow.buildId,
@@ -338,8 +352,8 @@ describe('inbound turns and origin scoping', () => {
     const stepRow = latestChiefStep();
     expect(imRows().map((row) => row.content)).toEqual(['hello?', 'are you there?']);
     expect(imRows().map((row) => row.id)).toEqual([
-      `im-telegram-${stepRow.id}`,
-      `im-telegram-${stepRow.id}-2`,
+      `im-slack-${stepRow.id}`,
+      `im-slack-${stepRow.id}-2`,
     ]);
     expect(stepRow.ownerMessageIds).toEqual(imRows().map((row) => row.id));
   });
@@ -362,7 +376,7 @@ describe('inbound turns and origin scoping', () => {
     const stepRow = latestChiefStep();
     const trace = readRunTrace(s.db, s.team.id, stepRow.id, false);
     expect(trace.items.filter((item) => item.kind === 'user')).toMatchObject([
-      { text: 'trace me', channel: 'telegram' },
+      { text: 'trace me', channel: 'slack' },
     ]);
   });
 
@@ -485,7 +499,7 @@ describe('restart and send queue', () => {
       env: env(),
       attachmentsDir: s.attachmentsDir,
       reposDir: s.reposDir,
-      adapters: { telegram: adapter },
+      adapters: { slack: adapter },
     });
     s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
     restarted.runtime.turnFinished(stepById(stepRow.id));
@@ -513,7 +527,7 @@ describe('restart and send queue', () => {
       env: env(),
       attachmentsDir: s.attachmentsDir,
       reposDir: s.reposDir,
-      adapters: { telegram: adapter },
+      adapters: { slack: adapter },
     });
     await restarted.resume();
     sessions[sessions.length - 1]?.handlers.onMessage(msg);
@@ -551,7 +565,7 @@ describe('restart and send queue', () => {
       env: env(),
       attachmentsDir: s.attachmentsDir,
       reposDir: s.reposDir,
-      adapters: { telegram: adapter },
+      adapters: { slack: adapter },
     });
     s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
     restarted.runtime.turnFinished(stepById(stepRow.id));
@@ -628,7 +642,10 @@ describe('restart and send queue', () => {
   });
 
   test('permanent-class sends fail once and surface on the record', async () => {
-    await service.createConnection(s.team.id, 'telegram', { botToken: 'good-token' });
+    await service.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1',
+      botToken: 'good-token',
+    });
     const session = sessions[0];
     session!.failWith = new ImSendError('permanent', 'gone');
     session!.handlers.onMessage(inbound('99', 'ping'));
@@ -640,7 +657,10 @@ describe('restart and send queue', () => {
   });
 
   test('drop-class sends vanish quietly without a recorded error', async () => {
-    await service.createConnection(s.team.id, 'telegram', { botToken: 'good-token' });
+    await service.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1',
+      botToken: 'good-token',
+    });
     const session = sessions[0];
     session!.failWith = new ImSendError('drop', 'nothing to do');
     session!.handlers.onMessage(inbound('99', 'ping'));
@@ -1116,7 +1136,10 @@ describe('wechat qr login', () => {
   });
 
   test('reconnect clears any prior lastSendError on the connection record', async () => {
-    await service.createConnection(s.team.id, 'telegram', { botToken: 'good-token' });
+    await service.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1',
+      botToken: 'good-token',
+    });
     const session = sessions[0]!;
     session.failWith = new ImSendError('permanent', 'chat gone');
     session.handlers.onMessage(inbound('99', 'ping'));
@@ -1348,9 +1371,12 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
     expect(content?.status).toBe('pending');
   });
 
-  test('restores telegram pollOffset and wechat encrypted contextTokens across shutdown and resume', async () => {
+  test('restores slack pollOffset and wechat encrypted contextTokens across shutdown and resume', async () => {
     adapters.wechat = wechatAdapterFake;
-    await service.createConnection(s.team.id, 'telegram', { botToken: 'good-token' });
+    await service.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1',
+      botToken: 'good-token',
+    });
     sessions[0]?.handlers.onOffset?.(102);
     expect(connRow()?.pollOffset).toBe('102');
 
@@ -1383,7 +1409,10 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
   });
 
   test('handles corrupt secretCipher, deleted rows, and stale session errors safely', async () => {
-    await service.createConnection(s.team.id, 'telegram', { botToken: 'good-token' });
+    await service.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1',
+      botToken: 'good-token',
+    });
     const first = sessions[0]!;
     const id = connRow()!.id;
     let rejectFirst: ((err: Error) => void) | undefined;
@@ -1504,7 +1533,7 @@ describe('Wave 4B UX fixes', () => {
         id: 'asst-wake-summary-1',
         threadId: notifyStep.buildId,
         role: 'assistant',
-        content: '已通过 notify_user (provenance: im:telegram:c1:777) 回复。本轮结束。',
+        content: '已通过 notify_user (provenance: im:slack:c1:777) 回复。本轮结束。',
         createdAt: nowMs() + 5,
       },
     );
@@ -1990,12 +2019,12 @@ describe('away notice delivery across channels', () => {
 
   const readyConnections = async () => {
     adapters.wechat = wechatAdapterFake;
-    const telegram = await service.createConnection(
+    const slack = await service.createConnection(
       s.team.id,
-      'telegram',
-      { botToken: 'tok-1' },
+      'slack',
+      { appToken: 'xapp-1', botToken: 'tok-1' },
       {
-        pairedSenders: [{ id: 'tg-user', name: null, chatKey: 'tg-chat', addedAt: nowMs() }],
+        pairedSenders: [{ id: 'sl-user', name: null, chatKey: 'sl-chat', addedAt: nowMs() }],
       },
     );
     const wechat = await service.createConnection(
@@ -2009,18 +2038,18 @@ describe('away notice delivery across channels', () => {
     s.db
       .update(imConnection)
       .set({ status: 'ready', updatedAt: 2_000 })
-      .where(eq(imConnection.id, telegram.id))
+      .where(eq(imConnection.id, slack.id))
       .run();
     s.db
       .update(imConnection)
       .set({ status: 'ready', updatedAt: 3_000 })
       .where(eq(imConnection.id, wechat.id))
       .run();
-    return { telegram, wechat };
+    return { slack, wechat };
   };
 
   test('a WeChat refusal hands the notice to the next ready channel', async () => {
-    const { telegram, wechat } = await readyConnections();
+    const { slack, wechat } = await readyConnections();
     const wechatSession = wechatSessions[0];
     if (wechatSession === undefined) throw new Error('expected a wechat session');
     wechatSession.failWith = new ImSendError(
@@ -2044,7 +2073,7 @@ describe('away notice delivery across channels', () => {
     expect(result?.sent).toBe(true);
     await vi.waitFor(() => expect(sessions[0]?.sent).toHaveLength(1));
     expect(wechatSession.sent).toHaveLength(0);
-    expect(sessions[0]?.sent[0]?.chatKey).toBe('tg-chat');
+    expect(sessions[0]?.sent[0]?.chatKey).toBe('sl-chat');
     expect(sessions[0]?.sent[0]?.text).toContain('等你审核');
     const connections = service.listConnections(s.team.id);
     expect(connections.find((c) => c.id === wechat.id)?.lastSendErrorReason).toBe(
@@ -2056,7 +2085,7 @@ describe('away notice delivery across channels', () => {
         .from(notification)
         .where(eq(notification.id, notificationId))
         .get()?.deliveryTarget,
-    ).toBe(`im:${telegram.id}`);
+    ).toBe(`im:${slack.id}`);
 
     wechatSession.failWith = null;
     const secondId = seedNotice('todo-away-2', 'deliv-away-2');
@@ -2145,8 +2174,8 @@ describe('away notice delivery across channels', () => {
   test('when every channel refuses, the effect fails and the reason stays on the record', async () => {
     const { wechat } = await readyConnections();
     const wechatSession = wechatSessions[0];
-    const telegramSession = sessions[0];
-    if (wechatSession === undefined || telegramSession === undefined) {
+    const slackSession = sessions[0];
+    if (wechatSession === undefined || slackSession === undefined) {
       throw new Error('expected sessions');
     }
     wechatSession.failWith = new ImSendError(
@@ -2154,7 +2183,7 @@ describe('away notice delivery across channels', () => {
       'WeChat refused the reply (prepare failed)',
       { reason: 'wechat-needs-inbound' },
     );
-    telegramSession.failWith = new ImSendError('permanent', 'Telegram answered 403');
+    slackSession.failWith = new ImSendError('permanent', 'Slack answered 403');
 
     service.runtime.sendAwayNotice?.({
       teamId: s.team.id,
@@ -2176,7 +2205,7 @@ describe('away notice delivery across channels', () => {
       expect(failed).toBeDefined();
     });
     expect(wechatSession.sent).toHaveLength(0);
-    expect(telegramSession.sent).toHaveLength(0);
+    expect(slackSession.sent).toHaveLength(0);
     const connections = service.listConnections(s.team.id);
     expect(connections.find((c) => c.id === wechat.id)?.lastSendErrorReason).toBe(
       'wechat-needs-inbound',
@@ -2231,7 +2260,7 @@ describe('away notice delivery across channels', () => {
       env: env(),
       attachmentsDir: s.attachmentsDir,
       reposDir: s.reposDir,
-      adapters: { telegram: adapter, wechat: wechatAdapterFake },
+      adapters: { slack: adapter, wechat: wechatAdapterFake },
     });
     const afterRestart = restarted.listConnections(s.team.id).find((c) => c.id === wechat.id);
     expect(afterRestart?.lastSendErrorReason).toBe('wechat-needs-inbound');
@@ -2242,5 +2271,39 @@ describe('away notice delivery across channels', () => {
       restarted.listConnections(s.team.id).find((c) => c.id === wechat.id)?.lastSendErrorReason,
     ).toBeNull();
     await restarted.shutdown();
+  });
+});
+
+describe('legacy retired platform rows in DB', () => {
+  test('ignores legacy telegram and imessage connections and pairing requests on resume and listing', async () => {
+    adapters.wechat = wechatAdapterFake;
+    const wechat = await service.createConnection(s.team.id, 'wechat', {
+      token: 'wx-token',
+      ilinkBotId: 'bot',
+    });
+    const now = nowMs();
+    s.db.run(sql`
+      INSERT INTO im_connection (id, teamId, userId, platform, accountLabel, secretCipher, pairedSenders, status, createdAt, updatedAt)
+      VALUES
+        ('legacy-tg', ${s.team.id}, ${s.user.id}, 'telegram', '@old_bot', 'cipher', '[]', 'ready', ${now}, ${now}),
+        ('legacy-imsg', ${s.team.id}, ${s.user.id}, 'imessage', 'Old Mac', 'cipher', '[]', 'ready', ${now}, ${now})
+    `);
+    s.db.run(sql`
+      INSERT INTO im_pairing_request (id, connId, senderId, senderName, chatKey, status, requestedAt, createdAt, updatedAt)
+      VALUES ('legacy-pair-1', 'legacy-tg', 'u-old', 'Old User', 'chat-old', 'pending', ${now}, ${now}, ${now})
+    `);
+
+    await service.shutdown();
+    await service.resume();
+
+    expect(service.listConnections(s.team.id).map((c) => c.id)).toEqual([wechat.id]);
+    expect(service.listPairingRequests(s.team.id)).toEqual([]);
+    const legacyRow = s.db.get<{ status: string }>(
+      sql`SELECT status FROM im_connection WHERE id = 'legacy-tg'`,
+    );
+    expect(legacyRow?.status).toBe('ready');
+    await expect(service.reconnectConnection(s.team.id, 'legacy-tg')).rejects.toMatchObject({
+      status: 400,
+    });
   });
 });

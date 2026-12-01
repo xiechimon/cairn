@@ -9,7 +9,7 @@ export const IM_CONNECTION_STATUSES = [
 ] as const;
 export type ImConnectionStatus = (typeof IM_CONNECTION_STATUSES)[number];
 
-export const IM_PLATFORMS = ['telegram', 'wechat', 'slack', 'imessage'] as const;
+export const IM_PLATFORMS = ['wechat', 'slack'] as const;
 export type ImPlatform = (typeof IM_PLATFORMS)[number];
 
 export const IM_TRANSCRIPT_ROW_PREFIX = 'im-';
@@ -65,11 +65,6 @@ export const imPairingRequestRecordSchema = z.object({
 });
 export type ImPairingRequestRecord = z.infer<typeof imPairingRequestRecordSchema>;
 
-export const imTelegramConnectBodySchema = z
-  .object({ botToken: z.string().min(1).max(256) })
-  .strict();
-export type ImTelegramConnectBody = z.infer<typeof imTelegramConnectBodySchema>;
-
 export const imSlackConnectBodySchema = z
   .object({
     appToken: z.string().min(1).max(256),
@@ -77,11 +72,6 @@ export const imSlackConnectBodySchema = z
   })
   .strict();
 export type ImSlackConnectBody = z.infer<typeof imSlackConnectBodySchema>;
-
-export const imImessageConnectBodySchema = z
-  .object({ machineId: z.string().min(1).max(128) })
-  .strict();
-export type ImImessageConnectBody = z.infer<typeof imImessageConnectBodySchema>;
 
 export const IM_INBOUND_TEXT_MAX_CHARS = 64 * 1024;
 export const IM_INBOUND_FILES_LIMIT = 8;
@@ -126,24 +116,6 @@ export const imInboundActionSchema = z.object({
   messageId: z.string().min(1).max(256),
 });
 export type ImInboundActionBody = z.infer<typeof imInboundActionSchema>;
-
-export const machineImEventBodySchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('message'), message: imInboundMessageSchema }),
-  z.object({ kind: z.literal('action'), action: imInboundActionSchema }),
-  z.object({
-    kind: z.literal('status'),
-    status: z.enum(IM_CONNECTION_STATUSES),
-    detail: z.string().max(1024).optional(),
-  }),
-  z.object({
-    kind: z.literal('sent'),
-    sendId: z.string().min(1).max(128),
-    ok: z.boolean(),
-    errorKind: z.enum(['permanent', 'drop', 'retry']).optional(),
-    error: z.string().max(1024).optional(),
-  }),
-]);
-export type MachineImEventBody = z.infer<typeof machineImEventBodySchema>;
 
 export const imWechatLoginStartSchema = z.object({
   loginId: z.string().min(1),

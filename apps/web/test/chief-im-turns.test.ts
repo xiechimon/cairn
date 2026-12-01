@@ -57,7 +57,7 @@ describe('IM turns in the Coordinator chat', () => {
   test('an inbound photo travels with the bubble as an attachment tile', () => {
     const items = mapChiefStream([
       row(
-        'im-telegram-step-2',
+        'im-slack-step-2',
         'user',
         '![photo.jpg](attachment:team-1/a.jpg)\n看看这个',
         NOW,

@@ -38,14 +38,14 @@ test('every settings section keeps one heading for the page and clears page info
   }
   await expect(
     settings(page).getByRole('button', {
-      name: '连接 Telegram 机器人、Slack、iMessage 或微信后，就能直接用手机和 Coordinator 对话。',
+      name: '连接 Slack 或微信后，就能直接用手机和 Coordinator 对话。',
     }),
   ).toHaveCount(1);
   await settings(page).locator('[data-settings-section="account"]').click();
   await expect(settings(page).getByTestId('settings-head')).toHaveText('账号');
   await expect(
     settings(page).getByRole('button', {
-      name: '连接 Telegram 机器人、Slack、iMessage 或微信后，就能直接用手机和 Coordinator 对话。',
+      name: '连接 Slack 或微信后，就能直接用手机和 Coordinator 对话。',
     }),
   ).toHaveCount(0);
 });

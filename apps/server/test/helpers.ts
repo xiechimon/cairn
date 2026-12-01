@@ -120,7 +120,6 @@ export function bootServer(
     capturePage?: CapturePage;
     remote?: Partial<NonNullable<AppContext['remote']>>;
     im?: AppContext['im'];
-    imBridge?: AppContext['imBridge'];
     machineHub?: MachineWakeHub;
     openMailbox?: OpenMailbox;
     mailSend?: SendMail;
@@ -197,7 +196,6 @@ export function bootServer(
       user,
       team,
       ...(opts.im !== undefined ? { im: opts.im } : {}),
-      ...(opts.imBridge !== undefined ? { imBridge: opts.imBridge } : {}),
       mail,
       ...(opts.mailSend !== undefined ? { mailSend: opts.mailSend } : {}),
       pingIntervalMs: opts.pingIntervalMs ?? 3_600_000,

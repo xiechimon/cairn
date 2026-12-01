@@ -157,7 +157,7 @@ describe('bubbleRuns', () => {
     const runs = bubbleRuns(
       rows([
         { kind: 'user', text: 'typed here' },
-        { kind: 'user', text: 'from telegram', channel: 'telegram' },
+        { kind: 'user', text: 'from slack', channel: 'slack' },
         { kind: 'robot', paragraphs: [], seconds: '' },
         { kind: 'user', text: 'test', channel: 'wechat' },
         { kind: 'user', text: 'and the CI', channel: 'wechat' },

@@ -19,24 +19,6 @@ import { bootServer, req, type TestServer } from './helpers.js';
 
 const sessions: { handlers: ImConnectionHandlers; sent: ImOutboundMessage[] }[] = [];
 
-const adapter: ImAdapter = {
-  platform: 'telegram',
-  check: async (fields) =>
-    fields.botToken === 'bad-token'
-      ? { ok: false, reason: 'telegram refused the token' }
-      : { ok: true, accountLabel: '@cairn_test_bot' },
-  connect: async (_fields, handlers, _env) => {
-    const session = { handlers, sent: [] as ImOutboundMessage[] };
-    sessions.push(session);
-    return {
-      send: async (msg) => {
-        session.sent.push(msg);
-      },
-      stop: async () => {},
-    };
-  },
-};
-
 const slackAdapterFake: ImAdapter = {
   platform: 'slack',
   check: async (fields) =>
@@ -129,7 +111,7 @@ beforeEach(() => {
   const db = openMemoryDb();
   const seeded = seed(db);
   teamId = seeded.team.id;
-  adapters = { telegram: adapter };
+  adapters = { slack: slackAdapterFake };
   service = createImService({
     db,
     hub: new TeamStreamHub(),
@@ -153,15 +135,16 @@ afterEach(() => {
 });
 
 describe('im routes', () => {
-  test('create, list and delete a telegram connection', async () => {
-    const created = await req(s.app, 'POST', `/api/teams/${teamId}/im/telegram`, {
-      botToken: 'good-token',
+  test('create, list and delete a slack connection', async () => {
+    const created = await req(s.app, 'POST', `/api/teams/${teamId}/im/slack`, {
+      appToken: 'xapp-good',
+      botToken: 'xoxb-good',
     });
     expect(created.status).toBe(200);
     const { connection } = (await created.json()) as {
       connection: { id: string; accountLabel: string; status: string };
     };
-    expect(connection.accountLabel).toBe('@cairn_test_bot');
+    expect(connection.accountLabel).toBe('Cairn HQ');
 
     const listed = await req(s.app, 'GET', `/api/teams/${teamId}/im/connections`);
     const { connections } = (await listed.json()) as { connections: { id: string }[] };
@@ -179,8 +162,9 @@ describe('im routes', () => {
   });
 
   test('a refused credential returns 400 and stores nothing', async () => {
-    const res = await req(s.app, 'POST', `/api/teams/${teamId}/im/telegram`, {
-      botToken: 'bad-token',
+    const res = await req(s.app, 'POST', `/api/teams/${teamId}/im/slack`, {
+      appToken: 'bad-app',
+      botToken: 'xoxb-good',
     });
     expect(res.status).toBe(400);
     const listed = await req(s.app, 'GET', `/api/teams/${teamId}/im/connections`);
@@ -189,7 +173,10 @@ describe('im routes', () => {
   });
 
   test('pairing requests list, approve and reject', async () => {
-    await req(s.app, 'POST', `/api/teams/${teamId}/im/telegram`, { botToken: 'good-token' });
+    await req(s.app, 'POST', `/api/teams/${teamId}/im/slack`, {
+      appToken: 'xapp-good',
+      botToken: 'xoxb-good',
+    });
     sessions[0]?.handlers.onMessage(inbound('55'));
     sessions[0]?.handlers.onMessage(inbound('66'));
 
@@ -330,5 +317,16 @@ describe('im routes', () => {
       `/api/teams/${teamId}/im/wechat/login/${login.loginId}`,
     );
     expect(await expired.json()).toEqual({ status: 'expired' });
+  });
+
+  test('retired telegram and imessage connect routes return 404', async () => {
+    const tg = await req(s.app, 'POST', `/api/teams/${teamId}/im/telegram`, {
+      botToken: 'good-token',
+    });
+    expect(tg.status).toBe(404);
+    const imsg = await req(s.app, 'POST', `/api/teams/${teamId}/im/imessage`, {
+      machineId: 'm-1',
+    });
+    expect(imsg.status).toBe(404);
   });
 });

@@ -2730,21 +2730,7 @@ export const EN: Record<string, string> = {
   没有成功: 'did not succeed',
   打开系统设置: 'Open System Settings',
   消息: 'Messages',
-  '连接 Telegram': 'Connect Telegram',
-  '连接 Telegram 机器人': 'Connect a Telegram bot',
   '连接 Slack': 'Connect Slack',
-  '连接 iMessage': 'Connect iMessage',
-  '借一台一直开机的 Mac 收发 iMessage，不开端口。':
-    'Send and receive iMessage through an always-on Mac. No open ports.',
-  '回复数字或文字就能点卡片上的按钮。':
-    'Reply with a number or the label text to tap a card button.',
-  '运行桥接的 Mac': 'Mac running the bridge',
-  '选择一台始终开机的 Mac。这台 Mac 需要安装 imsg 并授予 iMessage 读取权限；首次连接时会自动安装受管版本。':
-    'Pick an always-on Mac. It needs imsg installed with Messages read access; a managed copy installs automatically on first connect.',
-  '暂无已注册的执行机。请先在一台 Mac 上启动执行机。':
-    'No Runners registered. Start a Runner on a Mac first.',
-  '在 @BotFather 里创建机器人，把 bot token 粘贴到这里。':
-    'Create a bot in @BotFather and paste the bot token here.',
   '新建一个 Slack App，把两个 token 粘贴到这里。':
     'Create a Slack app, then paste its two tokens here.',
   '用 Cairn 的设置创建 Slack App': "Create a Slack app with Cairn's settings",
@@ -2754,9 +2740,7 @@ export const EN: Record<string, string> = {
     'Click Install to Workspace to install the Slack app first, then copy the Bot User OAuth Token under OAuth & Permissions.',
   使用应用凭据直连: 'Connect with app credentials',
   待处理: 'Needs attention',
-  '使用机器人 Token 连接': 'Connect with a bot token',
   扫码登录: 'Scan to sign in',
-  'Telegram 机器人': 'Telegram bot',
   连接中: 'Connecting',
   不稳定: 'Unstable',
   凭证失效: 'Credentials expired',
@@ -2970,12 +2954,11 @@ export const EN: Record<string, string> = {
     'Site logins for browser fill live here. The Coordinator fills the username and password only on sites you approved, and neither value ever appears on a page or in a conversation.',
   '批准过的网站在这台执行机上直接代填。Coordinator 第一次在某个网站代填时会请求批准；撤销后重新请求。':
     'Approved sites fill directly on this Runner. The Coordinator asks for approval the first time it fills on a site; revoking makes it ask again.',
-  '按钮和回复都支持。': 'Buttons and replies are supported.',
-  '在私聊里和 Coordinator 对话。': 'Talk to the Coordinator in DMs.',
   '在平时的聊天里和 Coordinator 对话，回复数字或文字就能点卡片上的按钮。':
     'Talk to the Coordinator in your usual chat. Reply with a number or text to choose a card option.',
-  '连接 Telegram 机器人、Slack、iMessage 或微信后，就能直接用手机和 Coordinator 对话。':
-    'Connect a Telegram bot, Slack, iMessage or WeChat and talk to the Coordinator from your phone.',
+  '在私聊里和 Coordinator 对话。': 'Talk to the Coordinator in DMs.',
+  '连接 Slack 或微信后，就能直接用手机和 Coordinator 对话。':
+    'Connect Slack or WeChat and talk to the Coordinator from your phone.',
   桌面: 'Desktop',
   平板: 'Tablet',
   网页未能加载: 'The page did not load',
@@ -3555,8 +3538,6 @@ export const EN: Record<string, string> = {
   'CLI 版本 v{version}': 'CLI v{version}',
   '{cores} 核': '{cores#1 core|# cores}',
   '{mem} GB 内存': '{mem} GB RAM',
-  'Bot Token 格式应为 数字ID:密钥（例如 123456:ABC-DEF…）。':
-    'Bot token must look like 123456:ABC-DEF… (numeric ID, colon, secret).',
   'App-Level Token 需以 {prefix} 开头。': 'App-Level Token must start with {prefix}.',
   'Bot Token 需以 {prefix} 开头。': 'Bot Token must start with {prefix}.',
   额度用完: 'Out of quota',

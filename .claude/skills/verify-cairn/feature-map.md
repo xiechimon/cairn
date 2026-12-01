@@ -856,26 +856,24 @@ Reach:
 
 ### im-connections
 
-**IM connections** (partial, centrality 3). Outbound-only chat connections that reach the Coordinator without a native app or a public callback. Telegram connects with a bot token; WeChat connects by scanning a Tencent iLink QR that creates the connection and pairs the scanning account; Slack connects with an app-level token and bot token over Socket Mode; iMessage bridges through imsg on a registered always-on Mac over the machine stream, with no inbound port. Paired senders' messages become coordinator turns, card answers arrive as button taps or replies, and text replies return to the same chat.
+**IM connections** (partial, centrality 3). Outbound-only chat connections that reach the Coordinator without a native app or a public callback. WeChat connects by scanning a Tencent iLink QR that creates the connection and pairs the scanning account; Slack connects with an app-level token and bot token over Socket Mode. Paired senders' messages become coordinator turns, card answers arrive as button taps or replies, and text replies return to the same chat.
 
-States: An empty connections list, a connecting/ready/degraded/expired/error status per connection, a pending WeChat QR login that turns done or expired, pending pairing requests with approve/reject, paired senders listed under the connection, and an iMessage connection bound to a registered machine that reports the bridge's status.
+States: An empty connections list, a connecting/ready/degraded/expired/error status per connection, a pending WeChat QR login that turns done or expired, pending pairing requests with approve/reject, and paired senders listed under the connection.
 
 Reach:
 
 1. `settings im`
-2. `click testid:im-connect-telegram`
-3. `click testid:im-connect-wechat`
-4. `click testid:im-connect-slack`
-5. `click testid:im-connect-imessage`
+2. `click testid:im-connect-wechat`
+3. `click testid:im-connect-slack`
 
 - Web routes: none
 - Settings: `设置` (Settings) › `消息` (Messages) › `聊天应用` (Chat apps)
 - Keyboard shortcuts in its code: `C`, `D`, `R`
-- Test ids in its code: `im-app-token-error`, `im-app-token-input`, `im-approve-*`, `im-bot-token-error`, `im-bot-token-input`, `im-connect-*`, `im-connect-another-*`, `im-connect-submit`, `im-connection-*`, `im-delete-*`, `im-machine-select`, `im-machines-status`, `im-menu-*`, `im-no-machines`, `im-pairing-*`, `im-platform-*`, `im-platforms`, `im-reconnect-*`, `im-reconnect-menu-*`, `im-reject-*`, `im-rescan-*`, `im-token-error`, `im-token-input`, `im-wechat-expired`, `im-wechat-retry`
+- Test ids in its code: `im-app-token-error`, `im-app-token-input`, `im-approve-*`, `im-bot-token-error`, `im-bot-token-input`, `im-connect-*`, `im-connect-another-*`, `im-connection-*`, `im-delete-*`, `im-menu-*`, `im-pairing-*`, `im-platform-*`, `im-platforms`, `im-reconnect-*`, `im-reconnect-menu-*`, `im-reject-*`, `im-rescan-*`, `im-wechat-expired`, `im-wechat-retry`
 - Research: n/a: the binding contract is docs/design/im-connections.md; no reference product is copied
 - Frontend design: [docs/design/references/settings](../../../docs/design/references/settings)
-- Backend design: [docs/design/im-connections.md](../../../docs/design/im-connections.md), [docs/design/im-bridge.md](../../../docs/design/im-bridge.md)
-- Evidence: `apps/server/test/im-telegram.test.ts`, `apps/server/test/im-wechat.test.ts`, `apps/server/test/im-slack.test.ts`, `apps/server/test/im-core.test.ts`, `apps/server/test/im-routes.test.ts`, `apps/server/test/im-imessage.test.ts`, `apps/daemon/test/imsg-bridge.test.ts`
+- Backend design: [docs/design/im-connections.md](../../../docs/design/im-connections.md)
+- Evidence: `apps/server/test/im-wechat.test.ts`, `apps/server/test/im-slack.test.ts`, `apps/server/test/im-core.test.ts`, `apps/server/test/im-routes.test.ts`
 
 ### mail-connector
 

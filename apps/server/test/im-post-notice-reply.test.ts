@@ -28,8 +28,8 @@ interface FakeSession {
 const sessions: FakeSession[] = [];
 
 const adapter: ImAdapter = {
-  platform: 'telegram',
-  check: async () => ({ ok: true, accountLabel: '@cairn_test_bot' }),
+  platform: 'slack',
+  check: async () => ({ ok: true, accountLabel: 'Cairn HQ' }),
   connect: async (_fields, handlers) => {
     const session: FakeSession = { handlers, sent: [] };
     sessions.push(session);
@@ -78,10 +78,10 @@ beforeEach(async () => {
     env: env(),
     attachmentsDir: s.attachmentsDir,
     reposDir: s.reposDir,
-    adapters: { telegram: adapter },
+    adapters: { slack: adapter },
   });
   setImRuntime(service.runtime);
-  await service.createConnection(s.team.id, 'telegram', { botToken: 'good-token' });
+  await service.createConnection(s.team.id, 'slack', { appToken: 'xapp-1', botToken: 'xoxb-1' });
   const session = sessions[0]!;
   session.handlers.onMessage(inbound('55', 'pair'));
   const reqRow = s.db.select().from(imPairingRequest).get()!;
@@ -114,7 +114,7 @@ describe('IM final assistant reply after mid-turn notify_user', () => {
     const t0 = nowMs();
     s.db.update(step).set({ status: 'claimed', claimedAt: t0 }).where(eq(step.id, turn.id)).run();
 
-    const provenance = `im:telegram:${conn.id}:777`;
+    const provenance = `im:slack:${conn.id}:777`;
     await executeChiefTool(
       {
         db: s.db,
@@ -171,7 +171,7 @@ describe('IM final assistant reply after mid-turn notify_user', () => {
   test('continues suppressing duplicate text, closing provenance notes, and pending card sign-offs', async () => {
     const session = sessions[0]!;
     const conn = s.db.select().from(imConnection).get()!;
-    const provenance = `im:telegram:${conn.id}:777`;
+    const provenance = `im:slack:${conn.id}:777`;
 
     session.handlers.onMessage(inbound('55', 'duplicate check'));
     const dupTurn = latestStep();

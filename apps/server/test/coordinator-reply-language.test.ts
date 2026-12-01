@@ -98,12 +98,11 @@ function wakeContext(provenance: string, prompt: string) {
   return chiefTurnContext(toolDeps(), row, thread, AGENT_ID);
 }
 
-const IM_ENVELOPE =
-  '主人通过 telegram 私聊收到 alice 的消息。请直接回复对方，回复会发回同一个聊天。';
+const IM_ENVELOPE = '主人通过 slack 私聊收到 alice 的消息。请直接回复对方，回复会发回同一个聊天。';
 
 test('im turns take the language of the inbound sender text', () => {
   seedOwnerMessage(H.s.db, H.threadId, 'ship it when green');
-  const context = wakeContext('im:telegram:test', `${IM_ENVELOPE}\n\n在吗，刚才那张票好了没`);
+  const context = wakeContext('im:slack:test', `${IM_ENVELOPE}\n\n在吗，刚才那张票好了没`);
   expect(context.sections.find((s) => s.startsWith('Reply language:'))).toBe(
     'Reply language: Chinese',
   );
@@ -111,7 +110,7 @@ test('im turns take the language of the inbound sender text', () => {
 
 test('an English im sender does not inherit the owner language or the envelope', () => {
   seedOwnerMessage(H.s.db, H.threadId, '上周的排期做得怎么样了');
-  const context = wakeContext('im:telegram:test', `${IM_ENVELOPE}\n\nare we good to ship?`);
+  const context = wakeContext('im:slack:test', `${IM_ENVELOPE}\n\nare we good to ship?`);
   expect(context.sections.find((s) => s.startsWith('Reply language:'))).toBe(GENERIC);
 });
 

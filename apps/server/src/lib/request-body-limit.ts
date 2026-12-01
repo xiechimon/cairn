@@ -35,7 +35,6 @@ function budgetOf(c: Context): number {
     case '/api/machine/tool/:stepId':
       return 16 * MIB;
     case '/api/machine/computer/:callId':
-    case '/api/machine/im/:connId/event':
       return 24 * MIB;
     case '/api/machine/computer/:callId/attachment':
     case '/api/uploads/upload':

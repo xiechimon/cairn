@@ -50,13 +50,13 @@ const IM_RUN: Row[] = [
     createdAt: 101,
   },
   {
-    id: 'im-telegram-step-a',
+    id: 'im-slack-step-a',
     role: 'user',
     content: '发布说明里「设置 → 模型路由」那段写详细一点，再标出每张截图该放在哪一段。',
     createdAt: 102,
   },
   {
-    id: 'msg-tg-reply',
+    id: 'msg-sl-reply',
     role: 'assistant',
     content: [{ type: 'text', text: '收到，这一段会单独成节。' }],
     createdAt: 103,
@@ -79,7 +79,7 @@ for (const width of [1440, 390]) {
 
     const home = page.getByTestId('home-c');
     const marks = home.getByTestId('chief-user-channel');
-    await expect(marks).toHaveText(['来自Telegram', '来自微信']);
+    await expect(marks).toHaveText(['来自Slack', '来自微信']);
     const last = await home
       .getByText('顺便看看昨晚的 CI 为什么红了', { exact: true })
       .boundingBox();

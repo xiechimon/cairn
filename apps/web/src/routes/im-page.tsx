@@ -3,18 +3,15 @@ import type {
   ImConnectionStatus,
   ImPlatform,
   ImWechatLoginStart,
-  MachineRecord,
 } from '@cairn/shared';
-import { Ellipsis, Hash, MessageCircle, MessageSquare, Send } from 'lucide-react';
+import { Ellipsis, Hash, MessageCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
-  registeredMachines,
   useImConnections,
   useImMutations,
   useImPairingRequests,
   useImWechatLoginPoll,
-  useMachines,
 } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { imPlatformLabel } from '../chief/im-channel.js';
@@ -23,20 +20,12 @@ import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { QrCode } from '../components/qr-code.js';
 import { mergeQueries, QueryBoundary } from '../components/query-state.js';
-import { SETTINGS_SELECT_TRIGGER_CLS, SettingsCard } from '../components/settings-list.js';
+import { SettingsCard } from '../components/settings-list.js';
 import { SignInView } from '../components/sign-in-view.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
-import { Empty } from '../components/ui/empty.js';
 import { Input } from '../components/ui/input.js';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '../components/ui/select.js';
 import { toastError } from '../components/ui/toaster.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -56,29 +45,17 @@ const STATUS_LABEL: Record<ImConnectionStatus, string> = {
   error: '错误',
 };
 
-const PLATFORM_ORDER: readonly ImPlatform[] = ['telegram', 'slack', 'imessage', 'wechat'];
+const PLATFORM_ORDER: readonly ImPlatform[] = ['slack', 'wechat'];
 
 const PLATFORM_COPY: Record<
   ImPlatform,
   { name: string; description: string; info: string; connect: string }
 > = {
-  telegram: {
-    name: 'Telegram 机器人',
-    description: '使用机器人 Token 连接',
-    info: '按钮和回复都支持。',
-    connect: '连接 Telegram',
-  },
   slack: {
     name: 'Slack',
     description: '使用应用凭据直连',
     info: '在私聊里和 Coordinator 对话。',
     connect: '连接 Slack',
-  },
-  imessage: {
-    name: 'iMessage',
-    description: '借一台一直开机的 Mac 收发 iMessage，不开端口。',
-    info: '回复数字或文字就能点卡片上的按钮。',
-    connect: '连接 iMessage',
   },
   wechat: {
     name: '微信',
@@ -88,75 +65,8 @@ const PLATFORM_COPY: Record<
   },
 };
 
-const TELEGRAM_BOT_TOKEN_RE = /^\d+:[A-Za-z0-9_-]{10,}$/;
 const SLACK_APP_TOKEN_RE = /^xapp-[A-Za-z0-9-]+$/;
 const SLACK_BOT_TOKEN_RE = /^xoxb-[A-Za-z0-9-]+$/;
-
-function ConnectDialog({
-  onClose,
-  onSubmit,
-  pending,
-}: {
-  onClose: () => void;
-  onSubmit: (token: string) => void;
-  pending: boolean;
-}) {
-  const { t } = useI18n();
-  const [token, setToken] = useState('');
-  const trimmed = token.trim();
-  const invalid = trimmed !== '' && !TELEGRAM_BOT_TOKEN_RE.test(trimmed);
-  const ready = trimmed !== '' && !invalid;
-  const submit = () => {
-    if (pending || !ready) return;
-    onSubmit(trimmed);
-  };
-  return (
-    <DialogShell
-      title={t('连接 Telegram 机器人')}
-      subtitle={t('在 @BotFather 里创建机器人，把 bot token 粘贴到这里。')}
-      onClose={onClose}
-      footer={
-        <FormActions
-          className="pt-0"
-          primary={{
-            label: t('连接 Telegram'),
-            onClick: submit,
-            disabled: pending || !ready,
-            testId: 'im-connect-submit',
-          }}
-          secondary={{ label: t('取消'), onClick: onClose }}
-        />
-      }
-    >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <Input
-          type="password"
-          spellCheck={false}
-          value={token}
-          aria-invalid={invalid}
-          onChange={(event) => setToken(event.target.value)}
-          placeholder="123456:ABC…"
-          autoComplete="off"
-          data-testid="im-token-input"
-        />
-        {invalid && (
-          <p
-            role="alert"
-            data-testid="im-token-error"
-            className="m-0 mt-1.5 text-meta text-destructive"
-          >
-            {t('Bot Token 格式应为 数字ID:密钥（例如 123456:ABC-DEF…）。')}
-          </p>
-        )}
-      </form>
-    </DialogShell>
-  );
-}
 
 function SlackConnectDialog({
   onClose,
@@ -277,93 +187,6 @@ function SlackConnectDialog({
   );
 }
 
-function ImessageConnectDialog({
-  machines,
-  machinesReady,
-  machinesError,
-  onClose,
-  onSubmit,
-  pending,
-}: {
-  machines: MachineRecord[];
-  machinesReady: boolean;
-  machinesError: boolean;
-  onClose: () => void;
-  onSubmit: (machineId: string) => void;
-  pending: boolean;
-}) {
-  const { t } = useI18n();
-  const [machineId, setMachineId] = useState(machines[0]?.id ?? '');
-  const selectedMachineId = machines.some((m) => m.id === machineId)
-    ? machineId
-    : (machines[0]?.id ?? '');
-  const ready = selectedMachineId !== '';
-  return (
-    <DialogShell
-      title={t('连接 iMessage')}
-      onClose={onClose}
-      footer={
-        <Button
-          className={DIALOG_PRIMARY_BUTTON}
-          disabled={pending || !ready}
-          onClick={() => onSubmit(selectedMachineId)}
-          data-testid="im-connect-submit"
-        >
-          {t('连接 iMessage')}
-        </Button>
-      }
-    >
-      <FormStack>
-        <FormField
-          label={t('运行桥接的 Mac')}
-          htmlFor="im-imessage-machine"
-          help={t(
-            '选择一台始终开机的 Mac。这台 Mac 需要安装 imsg 并授予 iMessage 读取权限；首次连接时会自动安装受管版本。',
-          )}
-        >
-          {!machinesReady && machines.length === 0 ? (
-            <p className="m-0 text-meta text-content-secondary" data-testid="im-machines-status">
-              {machinesError ? t('执行机未能加载') : t('正在加载执行机')}
-            </p>
-          ) : machines.length === 0 ? (
-            <Empty
-              data-testid="im-no-machines"
-              className="flex-none items-start justify-start p-0 text-left text-meta text-content-secondary"
-            >
-              {t('暂无已注册的执行机。请先在一台 Mac 上启动执行机。')}
-            </Empty>
-          ) : (
-            <Select
-              value={selectedMachineId}
-              onValueChange={(next) => {
-                if (next !== null) setMachineId(next);
-              }}
-            >
-              <SelectTrigger
-                id="im-imessage-machine"
-                aria-label={t('运行桥接的 Mac')}
-                className={SETTINGS_SELECT_TRIGGER_CLS}
-                data-testid="im-machine-select"
-              >
-                <SelectValue>
-                  {machines.find((m) => m.id === selectedMachineId)?.name ?? t('选择执行机')}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
-                {machines.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>
-                    {m.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </FormField>
-      </FormStack>
-    </DialogShell>
-  );
-}
-
 function WechatLoginDialog({
   teamId,
   login,
@@ -424,36 +247,21 @@ function WechatLoginDialog({
 const platformIcon = (platform: ImPlatform) =>
   platform === 'wechat' ? (
     <MessageCircle className="size-5 text-content-secondary" aria-hidden="true" />
-  ) : platform === 'slack' ? (
-    <Hash className="size-5 text-content-secondary" aria-hidden="true" />
-  ) : platform === 'imessage' ? (
-    <MessageSquare className="size-5 text-content-secondary" aria-hidden="true" />
   ) : (
-    <Send className="size-5 text-content-secondary" aria-hidden="true" />
+    <Hash className="size-5 text-content-secondary" aria-hidden="true" />
   );
 
 export function ImConnectionsPage() {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
   const fixture = resolveScenario(searchParams);
-  const { live, teamId, teamsQuery } = useLiveData();
+  const { live, teamId } = useLiveData();
   const connectionsQ = useImConnections(teamId, live);
   const requestsQ = useImPairingRequests(teamId, live);
   const mutations = useImMutations(teamId);
-  const [connecting, setConnecting] = useState(false);
   const [connectingSlack, setConnectingSlack] = useState(false);
-  const [connectingImessage, setConnectingImessage] = useState(false);
   const [wechatLogin, setWechatLogin] = useState<ImWechatLoginStart | null>(null);
   const [deleting, setDeleting] = useState<ImConnectionRecord | null>(null);
-  const machinesQ = useMachines(teamId, live && connectingImessage);
-  const machinesReady = !live || (machinesQ.data !== undefined && !machinesQ.isError);
-  const machinesError = live && (teamsQuery?.isError === true || machinesQ.isError);
-  const allMachines = registeredMachines(machinesQ.data ?? []);
-  const macMachines = allMachines.filter((m) => m.capabilities?.osPlatform === 'darwin');
-  const machines =
-    macMachines.length > 0 || allMachines.some((m) => m.capabilities?.osPlatform !== undefined)
-      ? macMachines
-      : allMachines;
   const connections = connectionsQ.data?.connections ?? [];
   const requests = (requestsQ.data?.requests ?? []).filter((row) => row.status === 'pending');
   const connectionIds = new Set(connections.map((conn) => conn.id));
@@ -463,22 +271,9 @@ export function ImConnectionsPage() {
       onError: (error) => toastError(t('微信登录失败，请重试。'), error),
     });
   const connect = (platform: ImPlatform) =>
-    platform === 'telegram'
-      ? setConnecting(true)
-      : platform === 'slack'
-        ? setConnectingSlack(true)
-        : platform === 'imessage'
-          ? setConnectingImessage(true)
-          : startWechatLogin();
+    platform === 'slack' ? setConnectingSlack(true) : startWechatLogin();
   const connectionName = (conn: ImConnectionRecord) =>
-    conn.accountLabel ??
-    (conn.platform === 'wechat'
-      ? t('微信账号')
-      : conn.platform === 'slack'
-        ? 'Slack'
-        : conn.platform === 'imessage'
-          ? 'iMessage'
-          : t('Telegram 机器人'));
+    conn.accountLabel ?? (conn.platform === 'wechat' ? t('微信账号') : 'Slack');
   const remove = () => {
     if (deleting === null) return;
     mutations.deleteConnection.mutate(deleting.id, {
@@ -708,9 +503,7 @@ export function ImConnectionsPage() {
       fixture={fixture}
       selected="none"
       title={t('聊天应用')}
-      info={t(
-        '连接 Telegram 机器人、Slack、iMessage 或微信后，就能直接用手机和 Coordinator 对话。',
-      )}
+      info={t('连接 Slack 或微信后，就能直接用手机和 Coordinator 对话。')}
     >
       <div data-testid="im-platforms" className="mt-6">
         <QueryBoundary
@@ -723,18 +516,6 @@ export function ImConnectionsPage() {
           <SettingsCard>{PLATFORM_ORDER.flatMap(platformRows)}</SettingsCard>
         </QueryBoundary>
       </div>
-      {connecting && (
-        <ConnectDialog
-          pending={mutations.connectTelegram.isPending}
-          onClose={() => setConnecting(false)}
-          onSubmit={(token) =>
-            mutations.connectTelegram.mutate(token, {
-              onSuccess: () => setConnecting(false),
-              onError: (error) => toastError(t('连接失败，请重试。'), error),
-            })
-          }
-        />
-      )}
       {connectingSlack && (
         <SlackConnectDialog
           pending={mutations.connectSlack.isPending}
@@ -747,21 +528,6 @@ export function ImConnectionsPage() {
                 onError: (error) => toastError(t('连接失败，请重试。'), error),
               },
             )
-          }
-        />
-      )}
-      {connectingImessage && (
-        <ImessageConnectDialog
-          machines={machines}
-          machinesReady={machinesReady}
-          machinesError={machinesError}
-          pending={mutations.connectImessage.isPending}
-          onClose={() => setConnectingImessage(false)}
-          onSubmit={(machineId) =>
-            mutations.connectImessage.mutate(machineId, {
-              onSuccess: () => setConnectingImessage(false),
-              onError: (error) => toastError(t('连接失败，请重试。'), error),
-            })
           }
         />
       )}

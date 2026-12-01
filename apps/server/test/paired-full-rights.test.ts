@@ -181,7 +181,7 @@ describe('paired devices hold full owner rights', () => {
         ['PUT', `/api/teams/${s.team.id}/mcp-connectors/composio/key`, { key: 'k' }],
         ['PATCH', `/api/teams/${s.team.id}/routing-rules/session`, { provider: 'openai' }],
         ['PATCH', `/api/teams/${s.team.id}/work-policies/session`, { tools: [] }],
-        ['POST', `/api/teams/${s.team.id}/im/telegram`, { botToken: 'x' }],
+        ['POST', `/api/teams/${s.team.id}/im/slack`, { appToken: 'xapp-1', botToken: 'xoxb-1' }],
         ['GET', `/api/teams/${s.team.id}/im/wechat/login/wx_test`],
         ['POST', `/api/teams/${s.team.id}/skills/import`, { localPath: '/nonexistent-path' }],
         ['POST', '/api/skills', { name: 's1', description: 'd', files: [] }],

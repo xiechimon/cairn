@@ -23,7 +23,6 @@ import {
   type MachineDoneBody,
   type MachineEnrollResponse,
   type MachineHeartbeatBody,
-  type MachineImEventBody,
   type MachineLocaleResponse,
   type MachineModelTurnClaim,
   type MachineModelTurnResult,
@@ -265,7 +264,6 @@ export interface MachineApi {
     input: { fileName: string; caption?: string; bytes: Buffer },
     signal?: AbortSignal,
   ): Promise<{ id: string; key: string; token: string; sha256: string }>;
-  imEvent?(connId: string, body: MachineImEventBody): Promise<void>;
   stream(
     signal: AbortSignal,
     onEvent: (ev: MachineStreamEvent) => void,
@@ -961,13 +959,6 @@ export class MachineClient implements MachineApi {
     });
     if (!res.ok) throw new MachineApiError(res.status, await res.text());
     return (await res.json()) as { id: string; key: string; token: string; sha256: string };
-  }
-
-  async imEvent(connId: string, body: MachineImEventBody): Promise<void> {
-    await this.request('POST', `/api/machine/im/${encodeURIComponent(connId)}/event`, {
-      body,
-      parse: (raw) => machineOkResponseSchema.parse(raw),
-    });
   }
 
   async stream(

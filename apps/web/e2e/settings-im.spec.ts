@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 
-const TELEGRAM = {
-  id: 'conn-tg',
-  platform: 'telegram',
-  accountLabel: '@cairn_home_bot',
+const SLACK = {
+  id: 'conn-sl',
+  platform: 'slack',
+  accountLabel: 'Cairn HQ',
   status: 'ready',
   statusDetail: null,
   pairedSenders: [{ id: 'u-1', name: 'Mia Wong', chatKey: 'c-1', addedAt: 0 }],
@@ -11,7 +11,7 @@ const TELEGRAM = {
   createdAt: 0,
 };
 
-test('IM: a connected Telegram bot is one row, and deleting it asks first', async ({ page }) => {
+test('IM: a connected Slack workspace is one row, and deleting it asks first', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
   await page.route('**/api/**', (route, request) =>
     request.method() === 'GET'
@@ -27,13 +27,13 @@ test('IM: a connected Telegram bot is one row, and deleting it asks first', asyn
     route.fulfill({ json: { id: 'user-1', displayName: 'Me', avatarUrl: null } }),
   );
   await page.route('**/api/teams/team-1/im/connections', (route) =>
-    route.fulfill({ json: { connections: [TELEGRAM] } }),
+    route.fulfill({ json: { connections: [SLACK] } }),
   );
   await page.route('**/api/teams/team-1/im/pairing-requests', (route) =>
     route.fulfill({ json: { requests: [] } }),
   );
   const deletes: string[] = [];
-  await page.route('**/api/teams/team-1/im/connections/conn-tg', (route, request) => {
+  await page.route('**/api/teams/team-1/im/connections/conn-sl', (route, request) => {
     if (request.method() !== 'DELETE') return route.fallback();
     deletes.push(request.url());
     return route.fulfill({ status: 204, body: '' });
@@ -41,26 +41,27 @@ test('IM: a connected Telegram bot is one row, and deleting it asks first', asyn
 
   await page.goto('/app/settings/im');
   const settings = page.getByRole('dialog', { name: 'Settings' });
-  const row = settings.getByTestId('im-connection-conn-tg');
+  const row = settings.getByTestId('im-connection-conn-sl');
   await expect(row).toBeVisible();
   await expect(settings.getByTestId('settings-head')).toHaveText('Chat apps');
   await expect(settings.getByRole('heading', { name: 'Chat apps', exact: true })).toHaveCount(1);
   await expect(settings.getByTestId('im-platforms')).toBeVisible();
+  await expect(settings.getByTestId('im-platform-slack')).toHaveCount(0);
+  await expect(settings.getByTestId('im-connect-slack')).toHaveCount(0);
   await expect(settings.getByTestId('im-platform-telegram')).toHaveCount(0);
-  await expect(settings.getByTestId('im-connect-telegram')).toHaveCount(0);
+  await expect(settings.getByTestId('im-platform-imessage')).toHaveCount(0);
   await expect(row).toContainText('Connected · 1 paired contact');
   await expect(row).not.toContainText('contacts');
-  await expect(settings.getByTestId('im-platform-slack')).toBeVisible();
   await expect(settings.getByTestId('im-platform-wechat')).toBeVisible();
-  const why = 'Connect a Telegram bot, Slack, iMessage or WeChat and talk to the Coordinator from your phone.';
+  const why = 'Connect Slack or WeChat and talk to the Coordinator from your phone.';
   await expect(page.getByText(why)).toHaveCount(0);
   await settings.getByRole('button', { name: why }).focus();
   await expect(page.getByText(why)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByText(why)).toHaveCount(0);
 
-  await row.getByRole('button', { name: '@cairn_home_bot menu' }).click();
-  await page.getByTestId('im-delete-conn-tg').click();
+  await row.getByRole('button', { name: 'Cairn HQ menu' }).click();
+  await page.getByTestId('im-delete-conn-sl').click();
   const confirm = page.getByRole('alertdialog');
   await expect(confirm).toBeVisible();
   expect(deletes).toEqual([]);
@@ -96,8 +97,7 @@ test.describe('IM InfoTip on touch device at 390px', () => {
       route.fulfill({ json: { requests: [] } }),
     );
 
-    const why =
-      'Connect a Telegram bot, Slack, iMessage or WeChat and talk to the Coordinator from your phone.';
+    const why = 'Connect Slack or WeChat and talk to the Coordinator from your phone.';
     await page.goto('/app/settings/im');
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings.getByTestId('settings-head')).toHaveText('Chat apps');
@@ -210,11 +210,11 @@ test('IM: degraded connections show Reconnect and expired WeChat shows Rescan', 
   );
   const connections = [
     {
-      id: 'conn-imsg',
-      platform: 'imessage',
-      accountLabel: 'Mac mini',
+      id: 'conn-sl-deg',
+      platform: 'slack',
+      accountLabel: 'Cairn HQ',
       status: 'degraded',
-      statusDetail: 'imsg send denied (-1743)',
+      statusDetail: 'socket closed',
       pairedSenders: [],
       lastSendError: null,
       createdAt: 0,
@@ -255,12 +255,12 @@ test('IM: degraded connections show Reconnect and expired WeChat shows Rescan', 
   await page.goto('/app/settings/im');
   const settings = page.getByRole('dialog', { name: 'Settings' });
 
-  await expect(settings.getByTestId('im-reconnect-conn-imsg')).toBeVisible();
+  await expect(settings.getByTestId('im-reconnect-conn-sl-deg')).toBeVisible();
   await expect(settings.getByTestId('im-reconnect-conn-wx-deg')).toBeVisible();
   await expect(settings.getByTestId('im-rescan-conn-wx-exp')).toBeVisible();
   await expect(settings.getByTestId('im-reconnect-conn-wx-exp')).toHaveCount(0);
 
-  await settings.getByTestId('im-reconnect-conn-imsg').click();
+  await settings.getByTestId('im-reconnect-conn-sl-deg').click();
   await expect.poll(() => reconnects.length).toBe(1);
 });
 
@@ -283,7 +283,8 @@ test('IM: ready connection menu triggers reconnect and maps lastSendError across
   );
   const connections = [
     {
-      ...TELEGRAM,
+      ...SLACK,
+      id: 'conn-sl-ready',
       lastSendError: 'raw 500 upstream timeout',
     },
     {
@@ -320,7 +321,7 @@ test('IM: ready connection menu triggers reconnect and maps lastSendError across
     reconnects.push(request.url());
     return route.fulfill({ json: { connection: { ...connections[0], status: 'connecting' } } });
   });
-  await page.route('**/api/teams/team-1/im/connections/conn-tg', (route, request) => {
+  await page.route('**/api/teams/team-1/im/connections/conn-sl-ready', (route, request) => {
     if (request.method() === 'DELETE') deletes.push(request.url());
     return route.fallback();
   });
@@ -328,10 +329,10 @@ test('IM: ready connection menu triggers reconnect and maps lastSendError across
   await page.goto('/app/settings/im');
   const settings = page.getByRole('dialog', { name: 'Settings' });
 
-  const tgRow = settings.getByTestId('im-connection-conn-tg');
-  await expect(tgRow).toContainText('Last reply failed to send');
-  await expect(tgRow).not.toContainText('raw 500 upstream timeout');
-  await expect(tgRow.locator('[title="raw 500 upstream timeout"]')).toBeVisible();
+  const slReadyRow = settings.getByTestId('im-connection-conn-sl-ready');
+  await expect(slReadyRow).toContainText('Last reply failed to send');
+  await expect(slReadyRow).not.toContainText('raw 500 upstream timeout');
+  await expect(slReadyRow.locator('[title="raw 500 upstream timeout"]')).toBeVisible();
 
   const slRow = settings.getByTestId('im-connection-conn-sl');
   await expect(slRow).toContainText('Last reply failed to send');
@@ -343,8 +344,8 @@ test('IM: ready connection menu triggers reconnect and maps lastSendError across
   await expect(wxRow.getByTestId('im-reconnect-conn-wx')).toBeVisible();
   await expect(wxRow.locator('[title="WeChat could not prepare the reply (prepare failed)"]')).toBeVisible();
 
-  await tgRow.getByRole('button', { name: '@cairn_home_bot menu' }).click();
-  await page.getByTestId('im-reconnect-menu-conn-tg').click();
+  await slReadyRow.getByRole('button', { name: 'Cairn HQ menu' }).click();
+  await page.getByTestId('im-reconnect-menu-conn-sl-ready').click();
   await expect.poll(() => reconnects.length).toBe(1);
   expect(deletes).toEqual([]);
 });

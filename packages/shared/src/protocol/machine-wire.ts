@@ -474,22 +474,6 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('computer'), call: computerCallSchema }),
   z.object({ type: z.literal('computer.screen'), channel: computerScreenRequestSchema }),
   z.object({ type: z.literal('runtime.update'), runtime: managedUpdateRuntimeSchema }),
-  z.object({ type: z.literal('im.attach'), connId: z.string().min(1).max(128) }),
-  z.object({ type: z.literal('im.detach'), connId: z.string().min(1).max(128) }),
-  z.object({
-    type: z.literal('im.send'),
-    connId: z.string().min(1).max(128),
-    sendId: z.string().min(1).max(128),
-    message: z.object({
-      chatKey: z.string().min(1).max(512),
-      text: z.string().max(64 * 1024),
-      replyToMessageId: z.string().max(256).optional(),
-      buttons: z
-        .array(z.array(z.object({ label: z.string().max(256), value: z.string().max(256) })))
-        .max(8)
-        .optional(),
-    }),
-  }),
 ]);
 export type MachineStreamEvent = z.infer<typeof machineStreamEventSchema>;
 
@@ -907,12 +891,6 @@ export const MACHINE_WIRE_EXTENSIONS = [
     path: '/api/machine/computer/{callId}/attachment',
     reason:
       '[design] Single-use binary upload of a host file produced for a live Coordinator attach_file computer call (docs/design/coordinator-inline-files.md)',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/im/{connId}/event',
-    reason:
-      '[design] iMessage bridge inbound events (im.attach/im.detach/im.send/im.action) from the machine owning the connection; see docs/design/im-bridge.md',
   },
   {
     method: 'POST',

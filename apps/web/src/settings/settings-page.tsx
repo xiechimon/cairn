@@ -192,7 +192,7 @@ const GROUPS: Group[] = [
         id: 'im',
         label: '聊天应用',
         Icon: MessageCircle,
-        keywords: ['telegram', 'slack', 'im', 'message', '聊天', '微信', 'wechat', 'bot', '机器人'],
+        keywords: ['slack', 'im', 'message', '聊天', '微信', 'wechat', 'bot', '机器人'],
         element: () => <ImConnectionsPage />,
       },
     ],

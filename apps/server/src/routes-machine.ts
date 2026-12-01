@@ -26,7 +26,6 @@ import {
   machineEnrollPollBodySchema,
   machineEnrollStartBodySchema,
   machineHeartbeatBodySchema,
-  machineImEventBodySchema,
   machineModelTurnBodySchema,
   machineOfflineBodySchema,
   machinePhoneConsentBodySchema,
@@ -1125,24 +1124,6 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
           computerCallUploadAttachment(deps, row.id, callId, { fileName, caption, bytes }),
           201,
         ),
-    );
-  });
-
-  app.post('/api/machine/im/:connId/event', async (c) => {
-    const connId = c.req.param('connId');
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      async (row, decoded) => {
-        const bridge = ctx.imBridge;
-        if (bridge === undefined) throw new HttpError(404, 'im bridge unavailable');
-        const bound = bridge.connMachine(connId);
-        if (bound === undefined) throw new HttpError(404, 'im connection not attached');
-        if (bound !== row.id) throw new HttpError(403, 'im connection bound to another machine');
-        const body = parseWith(machineImEventBodySchema, decoded, 'body');
-        bridge.handleEvent(connId, body);
-        return c.json({ ok: true as const });
-      },
     );
   });
 

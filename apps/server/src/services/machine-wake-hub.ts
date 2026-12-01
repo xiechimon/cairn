@@ -332,17 +332,6 @@ export class MachineWakeHub {
     };
   }
 
-  pushIm(machineId: string, ev: MachineStreamEvent): boolean {
-    const entry = this.streamsByMachine.get(machineId);
-    if (!entry) return false;
-    try {
-      entry.send(ev);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   pushComputerScreen(machineId: string, channel: ComputerScreenRequest): boolean {
     const entry = this.streamsByMachine.get(machineId);
     if (!entry) return false;

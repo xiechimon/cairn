@@ -83,12 +83,12 @@ async function setupWorld() {
 
 async function setupImConnection(
   s: Awaited<ReturnType<typeof setupWorld>>,
-  platform: 'telegram' | 'slack' = 'telegram',
+  platform: 'wechat' | 'slack' = 'slack',
   chatKey = 'chat-owner-1',
   opts: { onSend?: (msg: ImOutboundMessage) => Promise<void> } = {},
 ) {
   const sent: Array<{ platform: string; msg: ImOutboundMessage }> = [];
-  const makeAdapter = (plat: 'telegram' | 'slack'): ImAdapter => ({
+  const makeAdapter = (plat: 'wechat' | 'slack'): ImAdapter => ({
     platform: plat,
     check: async () => ({ ok: true, accountLabel: `@bot-${plat}` }),
     connect: async () => ({
@@ -119,13 +119,13 @@ async function setupImConnection(
     },
     attachmentsDir: s.attachmentsDir,
     reposDir: s.reposDir,
-    adapters: { telegram: makeAdapter('telegram'), slack: makeAdapter('slack') },
+    adapters: { wechat: makeAdapter('wechat'), slack: makeAdapter('slack') },
   });
   setImRuntime(im.runtime);
   const conn = await im.createConnection(
     s.team.id,
     platform,
-    platform === 'telegram' ? { botToken: 'tok-1' } : { appToken: 'xapp-1', botToken: 'xoxb-1' },
+    platform === 'wechat' ? { token: 'tok-1' } : { appToken: 'xapp-1', botToken: 'xoxb-1' },
     {
       pairedSenders: [{ id: 'sender-1', name: 'Owner', chatKey, addedAt: nowMs() }],
     },
@@ -317,7 +317,7 @@ describe('notify-once presence routing', () => {
 
   test('locked Mac enters 60s grace window, reconciles to desktop if unlocked early, and escalates ONCE to 1 IM if still locked', async () => {
     const s = await setupWorld();
-    const { sent: tgSent } = await setupImConnection(s, 'telegram', 'tg-1');
+    const { sent: tgSent } = await setupImConnection(s, 'slack', 'sl-1');
     insertPushSub(s);
     const pushSpy = vi
       .spyOn(webpush, 'sendNotification')
@@ -412,7 +412,7 @@ describe('notify-once presence routing', () => {
 
     // 2. With ready IM connection + push subscriptions: sends ONLY 1 IM, 0 push.
     pushSpy.mockClear();
-    const { sent } = await setupImConnection(s, 'telegram', 'tg-chat');
+    const { sent } = await setupImConnection(s, 'slack', 'sl-chat');
     const secondTodo = createTodo(s.svc, {
       teamId: s.team.id,
       projectId: s.projectId,
@@ -429,7 +429,7 @@ describe('notify-once presence routing', () => {
 
   test('an idle focused web tab never suppresses away alerts', async () => {
     const s = await setupWorld();
-    const { sent } = await setupImConnection(s, 'telegram', 'tg-idle');
+    const { sent } = await setupImConnection(s, 'slack', 'sl-idle');
     expect(
       (
         await postPresence(s, {
@@ -1247,7 +1247,7 @@ describe('one WeChat message per task state change', () => {
     const s = await setupWorld();
     const delivered: ImOutboundMessage[] = [];
     let holding = true;
-    await setupImConnection(s, 'telegram', 'chat-owner-1', {
+    await setupImConnection(s, 'slack', 'chat-owner-1', {
       onSend: async (msg) => {
         if (holding) throw new ImSendError('retry', 'connection busy', { retryAfterMs: 0 });
         delivered.push(msg);
@@ -1282,7 +1282,7 @@ describe('one WeChat message per task state change', () => {
     const s = await setupWorld();
     const delivered: ImOutboundMessage[] = [];
     let holding = true;
-    await setupImConnection(s, 'telegram', 'chat-owner-1', {
+    await setupImConnection(s, 'slack', 'chat-owner-1', {
       onSend: async (msg) => {
         if (holding) throw new ImSendError('retry', 'connection busy', { retryAfterMs: 0 });
         delivered.push(msg);
@@ -1473,7 +1473,7 @@ describe('one WeChat message per task state change', () => {
     const s = await setupWorld();
     const delivered: ImOutboundMessage[] = [];
     let offline = true;
-    const { sent } = await setupImConnection(s, 'telegram', 'chat-owner-1', {
+    const { sent } = await setupImConnection(s, 'slack', 'chat-owner-1', {
       onSend: async (msg) => {
         if (offline) throw new ImSendError('retry', 'offline', { retryAfterMs: 0 });
         delivered.push(msg);

@@ -1,8 +1,4 @@
-import {
-  imImessageConnectBodySchema,
-  imSlackConnectBodySchema,
-  imTelegramConnectBodySchema,
-} from '@cairn/shared';
+import { imSlackConnectBodySchema } from '@cairn/shared';
 import type { Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { conditionalGet } from './lib/conditional-get.js';
@@ -21,30 +17,12 @@ export function registerImRoutes(app: Hono, ctx: AppContext): void {
     return c.json({ connections: requireIm(ctx).listConnections(ctx.team.id) });
   });
 
-  app.post('/api/teams/:id/im/telegram', async (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    const body = parseWith(imTelegramConnectBodySchema, await jsonBody(c), 'body');
-    const record = await requireIm(ctx).createConnection(ctx.team.id, 'telegram', {
-      botToken: body.botToken,
-    });
-    return c.json({ connection: record });
-  });
-
   app.post('/api/teams/:id/im/slack', async (c) => {
     requireTeam(ctx, c.req.param('id'));
     const body = parseWith(imSlackConnectBodySchema, await jsonBody(c), 'body');
     const record = await requireIm(ctx).createConnection(ctx.team.id, 'slack', {
       appToken: body.appToken,
       botToken: body.botToken,
-    });
-    return c.json({ connection: record });
-  });
-
-  app.post('/api/teams/:id/im/imessage', async (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    const body = parseWith(imImessageConnectBodySchema, await jsonBody(c), 'body');
-    const record = await requireIm(ctx).createConnection(ctx.team.id, 'imessage', {
-      machineId: body.machineId,
     });
     return c.json({ connection: record });
   });

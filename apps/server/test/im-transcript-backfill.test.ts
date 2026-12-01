@@ -97,13 +97,13 @@ describe('IM transcript backfill', () => {
     imStep(s, thread.id, 'step-old', {
       ownerSaid: null,
       prompt:
-        '[wake:wake] provenance=im:telegram:conn-1:chat-1\n主人通过 telegram 私聊收到 X mon 的消息。请直接回复对方，回复会发回同一个聊天。\n\n现在有几个任务在跑？用一句话回答。',
+        '[wake:wake] provenance=im:slack:conn-1:chat-1\n主人通过 slack 私聊收到 X mon 的消息。请直接回复对方，回复会发回同一个聊天。\n\n现在有几个任务在跑？用一句话回答。',
     });
     backfillImTranscriptRows(s.db);
     const row = s.db
       .select()
       .from(chiefMessage)
-      .where(eq(chiefMessage.id, 'im-telegram-step-old'))
+      .where(eq(chiefMessage.id, 'im-slack-step-old'))
       .get();
     expect(row?.content).toBe('现在有几个任务在跑？用一句话回答。');
   });

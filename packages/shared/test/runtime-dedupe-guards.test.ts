@@ -55,13 +55,8 @@ describe('runtime and server service deduplication guards', () => {
     }
   });
 
-  test('slack and telegram adapters share classifyHttpSendError from im/errors.ts', () => {
-    for (const rel of [
-      'apps/server/src/services/im/slack.ts',
-      'apps/server/src/services/im/telegram.ts',
-    ]) {
-      const source = readRepo(rel);
-      expect(source, rel).toContain('classifyHttpSendError');
-    }
+  test('slack adapter uses classifyHttpSendError from im/errors.ts', () => {
+    const source = readRepo('apps/server/src/services/im/slack.ts');
+    expect(source).toContain('classifyHttpSendError');
   });
 });

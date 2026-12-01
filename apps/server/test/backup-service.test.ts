@@ -400,9 +400,9 @@ describe('createBackupService end-to-end backup, export, and restore', () => {
           id: 'im1',
           teamId: 't1',
           userId: 'u1',
-          platform: 'telegram',
-          accountLabel: '@source_bot',
-          secretCipher: srcBox.seal('{"botToken":"123"}'),
+          platform: 'slack',
+          accountLabel: 'Cairn HQ',
+          secretCipher: srcBox.seal('{"appToken":"xapp-1","botToken":"xoxb-1"}'),
           pairedSenders: [],
           status: 'ready',
           pollOffset: '42',
@@ -691,9 +691,9 @@ describe('createBackupService end-to-end backup, export, and restore', () => {
           id: 'im1',
           teamId: 't1',
           userId: 'u1',
-          platform: 'telegram',
-          accountLabel: '@bot',
-          secretCipher: srcBox.seal('{"botToken":"keep-bot"}'),
+          platform: 'slack',
+          accountLabel: 'Cairn HQ',
+          secretCipher: srcBox.seal('{"appToken":"xapp-keep","botToken":"xoxb-keep"}'),
           pairedSenders: [],
           status: 'ready',
           createdAt: 1000,
@@ -777,7 +777,9 @@ describe('createBackupService end-to-end backup, export, and restore', () => {
       const imRow = finalOpened.sqlite
         .prepare("SELECT secretCipher FROM im_connection WHERE id = 'im1'")
         .get() as { secretCipher: string };
-      expect(dstBox.open(imRow.secretCipher)).toBe('{"botToken":"keep-bot"}');
+      expect(dstBox.open(imRow.secretCipher)).toBe(
+        '{"appToken":"xapp-keep","botToken":"xoxb-keep"}',
+      );
       finalOpened.close();
 
       const sameOpened = openDbWithHandle(dstDbPath);

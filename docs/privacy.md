@@ -32,7 +32,7 @@ Data is sent to external services only when you connect an integration, enable a
   - External MCP servers you add receive the tool calls and arguments sent to those servers.
   - If you add a Composio API key, Cairn connects to Composio (`backend.composio.dev`) to list and run actions on your connected third-party apps.
   - If you configure IMAP/SMTP mail accounts, Cairn communicates directly with the mail servers you specify.
-- **Chat apps (`Settings → Chat apps`)**: If you connect Telegram, Slack, WeChat, or iMessage, messages and replies exchanged through those bots or bridges travel through the corresponding messaging platform.
+- **Chat apps (`Settings → Chat apps`)**: If you connect Slack or WeChat, messages and replies exchanged through those bots travel through the corresponding messaging platform.
 - **Push notifications and remote access (`Settings → Remote access`)**:
   - Enabling Web Push sends notification payloads through your browser vendor's push service.
   - Enabling Tailscale Serve or embedded `tsnet` (`CAIRN_TSNET=1`) communicates with Tailscale (or your configured `CAIRN_TSNET_CONTROL_URL`) for tailnet coordination. Tailscale log uploading is off by default unless `CAIRN_TSNET_UPLOAD_LOGS` is enabled.

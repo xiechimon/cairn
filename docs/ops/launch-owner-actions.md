@@ -10,7 +10,7 @@ What launch needs, split by who can do it. The left column a lane can ship; the 
 | 2 | Back up the existing macOS signing certificate + notarization credentials off-machine | Losing them kills every future signed release | `docs/ops/desktop-signing.md` |
 | 3 | ~~Windows code-signing certificate (EV or Azure Trusted Signing)~~ DEFERRED (2026-11-27): paid Windows certs skipped for now | Deferred by owner decision on 2026-11-27 | `desktop-release.yml` |
 | 4 | ~~npm publish access for `@xiechimon/cairn`~~ DROPPED (2026-11-30): the npm packages are removed; installs come from GitHub releases | Owner decision on 2026-11-30 | `scripts/install-runner.sh` |
-| 5 | Telegram bot token via @BotFather | IM entry cannot pair without it | secrets UI once the adapter lands |
+| 5 | ~~Telegram bot token via @BotFather~~ DROPPED (2026-12-01): Telegram IM adapter removed | Owner decision on 2026-12-01 | `docs/design/im-connections.md` |
 | 6 | WeChat iLink bot registration + QR pairing on the owner's account | The WeChat adapter needs a live bot token; personal WeChat ≥ 8.0.69, one bot per account | `docs/design/im-connections.md` |
 | 6b | ~~Slack app~~ DONE: `cairn` (A0CJ8NCNRM5) created + installed in `xmon-group`; xoxb- + xapp- tokens + app credentials in `~/.config/cairn/slack-app.env`; Socket Mode verified live via `apps.connections.open` | The Slack adapter pairs against the per-workspace app; each user creates their own | `docs/design/im-connections.md` |
 | 7 | Composio account + API key | The consumer-app catalog decision routes through Composio | connector settings |
@@ -22,7 +22,7 @@ What launch needs, split by who can do it. The left column a lane can ship; the 
 
 - The W0–W3 board items: specs, registries, adapters, gates, UI work behind review.
 - ~~`desktop-release.yml` gating on the commit's green CI~~ DONE: `decide` refuses a SHA without green `check`/`pack-smoke`/`e2e-gate` (`scripts/ops/release-gate.mjs`), and `publish` waits on the `live-verify` new-task journey pass with evidence archived as an artifact.
-- Adapter code for Telegram and WeChat iLink behind feature wiring, testable with recorded fixtures — credentials slot in when the owner does rows 5–6.
+- Adapter code for Slack (Socket Mode) and WeChat iLink behind feature wiring, testable with recorded fixtures.
 - Windows/Linux packaging and the daemon win32/Linux support work.
 - Per-site egress env wiring, per-thread browser profiles, action-registry send/submit classes.
 
