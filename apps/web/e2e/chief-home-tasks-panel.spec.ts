@@ -1057,3 +1057,77 @@ for (const outcome of ['lands', 'fails'] as const) {
     }
   });
 }
+
+test('a question row opens its card even when the card sits far above the stream', async ({
+  page,
+}) => {
+  const asked = {
+    id: 'q-verify',
+    role: 'assistant',
+    content: JSON.stringify({
+      kind: 'ask_user_question',
+      requestId: 'q-verify',
+      status: 'pending',
+      questions: [
+        {
+          header: '生产验证受阻',
+          question: '生产验证跑不过，先修哪一块？',
+          options: [{ label: '先做 A' }, { label: '先做 B' }],
+        },
+      ],
+      answers: null,
+    }),
+    createdAt: 30,
+  };
+  const filler = Array.from({ length: 80 }, (_, i) => ({
+    id: `filler-${i}`,
+    role: i % 2 === 0 ? 'user' : 'assistant',
+    content: `铺垫 ${i}：先做能验证的部分。`,
+    createdAt: 100 + i,
+  }));
+  await mockLive(page, { threads: [THREAD], messages: [asked, ...filler] });
+  await page.goto('/app?pane=tasks');
+  const frames = panel(page).locator('[data-section="needs_input"] [data-slot="task-row-frame"]');
+  await expect(frames).toHaveCount(1);
+  await expect(frames.first().locator('[data-slot="task-row-what"]')).toHaveText(
+    '生产验证跑不过，先修哪一块？',
+  );
+  await expect(frames.first().locator('[data-slot="task-row-stamp"]')).toHaveText(/\d+[mhdwy]/);
+  await frames.first().locator('[data-slot="task-row"]').click();
+  await expect(page.getByTestId('chief-question')).toBeInViewport();
+});
+
+test('a question row that no longer resolves says so instead of doing nothing', async ({ page }) => {
+  await mockLive(page, { threads: [THREAD], messages: [] }, (path, _route, json) =>
+    path === '/api/tasks'
+      ? json({
+          entries: [
+            {
+              kind: 'question',
+              requestId: 'q-gone',
+              threadId: THREAD.id,
+              projectId: null,
+              title: '复现环境',
+              section: 'needs_input',
+              createdAt: Date.now() - 60_000,
+              content: {
+                kind: 'ask_user_question',
+                requestId: 'q-gone',
+                status: 'pending',
+                questions: [{ header: '复现环境', question: '要用哪台机器复现？', options: [] }],
+                answers: null,
+              },
+            },
+          ],
+        })
+      : undefined,
+  );
+  await page.goto('/app?pane=tasks');
+  await panel(page)
+    .locator('[data-section="needs_input"] [data-slot="task-row"]')
+    .first()
+    .click();
+  await expect(page.getByText('未能定位到这条消息')).toBeVisible();
+  await expect(page).not.toHaveURL(/msg=/);
+});
+
