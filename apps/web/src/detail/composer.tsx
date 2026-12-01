@@ -307,68 +307,74 @@ export function Composer({
               {t(placeholder)}
             </div>
           )}
-          {!readOnly &&
-            (streaming && !hasContent ? (
-              <IconTooltip
-                label={stopping ? t('正在停止…') : t('停止')}
-                trigger={
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    disabled={stopping}
-                    className={cn(
-                      'composer-stop',
-                      narrow ? ROUND_HIT_CLS : cn(SEND_BTN_CLS, STOP_CLS),
-                    )}
-                    onClick={onStop}
-                  />
-                }
-              >
-                {narrow ? (
-                  <span className={`${ROUND_FACE_CLS} bg-(--hover-1)`}>
-                    {stopping ? (
-                      <RingSpinner className="size-3.5" />
-                    ) : (
-                      <span className={STOP_GLYPH_CLS} />
-                    )}
-                  </span>
-                ) : stopping ? (
-                  <RingSpinner className="size-3.5" />
-                ) : (
-                  <span className={STOP_GLYPH_CLS} />
-                )}
-              </IconTooltip>
-            ) : (
-              <IconTooltip
-                label={t('发送')}
-                trigger={
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    disabled={!hasContent}
-                    className={cn(
-                      'composer-send',
-                      narrow ? ROUND_HIT_CLS : cn(SEND_BTN_CLS, hasContent && SEND_ON_CLS),
-                    )}
-                    onClick={send}
-                  />
-                }
-              >
-                {narrow ? (
-                  <span
-                    className={cn(
-                      ROUND_FACE_CLS,
-                      'bg-(--hover-1)',
-                      hasContent ? 'text-foreground' : 'text-content-tertiary',
-                    )}
-                  >
-                    <ArrowUp className={SEND_ICON_CLS} />
-                  </span>
-                ) : (
-                  <CornerDownLeft className={SEND_ICON_CLS} />
-                )}
-              </IconTooltip>
-            ))}
+          {!readOnly && streaming && onStop !== undefined && (
+            <IconTooltip
+              label={stopping ? t('正在停止…') : t('停止')}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={stopping}
+                  className={cn(
+                    'composer-stop',
+                    narrow ? ROUND_HIT_CLS : cn(SEND_BTN_CLS, STOP_CLS),
+                  )}
+                  onClick={onStop}
+                />
+              }
+            >
+              {narrow ? (
+                <span className={`${ROUND_FACE_CLS} bg-(--hover-1)`}>
+                  {stopping ? (
+                    <RingSpinner className="size-3.5" />
+                  ) : (
+                    <span className={STOP_GLYPH_CLS} />
+                  )}
+                </span>
+              ) : stopping ? (
+                <RingSpinner className="size-3.5" />
+              ) : (
+                <span className={STOP_GLYPH_CLS} />
+              )}
+            </IconTooltip>
+          )}
+          {!readOnly && (!streaming || onStop === undefined || hasContent) && (
+            <IconTooltip
+              label={t('发送')}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={!hasContent}
+                  className={cn(
+                    'composer-send',
+                    narrow
+                      ? ROUND_HIT_CLS
+                      : cn(
+                          SEND_BTN_CLS,
+                          hasContent && SEND_ON_CLS,
+                          streaming && onStop !== undefined && 'ml-0',
+                        ),
+                  )}
+                  onClick={send}
+                />
+              }
+            >
+              {narrow ? (
+                <span
+                  className={cn(
+                    ROUND_FACE_CLS,
+                    'bg-(--hover-1)',
+                    hasContent ? 'text-foreground' : 'text-content-tertiary',
+                  )}
+                >
+                  <ArrowUp className={SEND_ICON_CLS} />
+                </span>
+              ) : (
+                <CornerDownLeft className={SEND_ICON_CLS} />
+              )}
+            </IconTooltip>
+          )}
         </div>
         <Input
           ref={fileInputRef}
