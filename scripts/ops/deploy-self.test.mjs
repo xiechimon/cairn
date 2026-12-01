@@ -373,6 +373,18 @@ exit 0`,
   const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://fixture');
     evidenceRequests.push(`${url.pathname}${url.search}`);
+    const requiredAuth = evidenceState.get('requireAuthorization');
+    const onlyAnswer = evidenceState.get('onlyAnswer');
+    const requestedSha = url.searchParams.get('head_sha');
+    if (
+      (requiredAuth && request.headers.authorization !== requiredAuth) ||
+      (onlyAnswer && requestedSha && requestedSha !== onlyAnswer)
+    ) {
+      response.statusCode = 403;
+      response.setHeader('x-ratelimit-remaining', '0');
+      response.end('{"message":"API request budget exceeded"}');
+      return;
+    }
     const sha =
       url.searchParams.get('head_sha') ??
       url.pathname.match(/commits\/([0-9a-f]{40})\/check-runs/)?.[1];
@@ -991,6 +1003,22 @@ test('marker-aware check accepts only an exact trigger creation outside comments
   }
 });
 
+test('repair candidate scan logs a CI evidence API error instead of holding silently', async () => {
+  const { f } = await heldFixture();
+  try {
+    pushTarget(f, 'newer unchecked commit', { [MARKER_FILE]: MARKER_SQL });
+    f.evidenceState.set('requireAuthorization', 'Bearer never-sent');
+    const result = await f.run(WATCH, []);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.match(
+      result.stdout + result.stderr,
+      /repair candidate scan stopped: CI evidence unavailable.*GitHub API 403/,
+    );
+  } finally {
+    f.close();
+  }
+});
+
 test('a staged candidate without an exact trigger creation is not eligible to repair or deploy', async () => {
   const { f, target } = await heldFixture();
   try {
@@ -1339,6 +1367,61 @@ test('watcher does not mark a SHA failed on GitHub API outage and reuses cached 
     const cached = await f.run(WATCH, [], { CAIRN_GITHUB_API_BASE: 'http://127.0.0.1:9' });
     assert.equal(cached.status, 0, cached.stderr + cached.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+  } finally {
+    f.close();
+  }
+});
+
+test('watcher authenticates evidence calls with the host gh login when CAIRN_GITHUB_TOKEN is unset', async () => {
+  const f = await fixture();
+  try {
+    const target = pushTarget(f, 'gh-auth-target');
+    f.evidenceState.set('requireAuthorization', 'Bearer fixture-gh-login');
+    fakeTool(f.bin, 'gh', 'echo fixture-gh-login');
+    const result = await f.run(WATCH);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+    assert.ok(
+      !result.stdout.includes('fixture-gh-login') && !result.stderr.includes('fixture-gh-login'),
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test('watcher logs why it found no target when the evidence API refuses it, and stops scanning', async () => {
+  const f = await fixture();
+  try {
+    pushTarget(f, 'rate-limited-1');
+    pushTarget(f, 'rate-limited-2');
+    f.evidenceState.set('requireAuthorization', 'Bearer never-sent');
+    const result = await f.run(WATCH);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.match(
+      result.stdout,
+      /no deploy target: CI evidence unavailable.*GitHub API 403.*request budget/,
+    );
+    assert.equal(f.evidenceRequests.filter((line) => line.includes('/runs')).length, 1);
+  } finally {
+    f.close();
+  }
+});
+
+test('watcher queries a superseded commit without its own CI run only once and logs the count', async () => {
+  const f = await fixture();
+  try {
+    const first = pushTarget(f, 'batch-1');
+    const second = pushTarget(f, 'batch-2');
+    const tip = pushTarget(f, 'batch-tip');
+    for (const sha of [first, second, tip]) f.evidenceState.set(`ci:${sha}`, []);
+    const one = await f.run(WATCH);
+    const two = await f.run(WATCH);
+    assert.match(two.stdout, /no deploy target: 3 commit\(s\).* not green/);
+    for (const sha of [first, second]) {
+      assert.equal(f.evidenceRequests.filter((line) => line.includes(`head_sha=${sha}`)).length, 1);
+    }
+    assert.equal(f.evidenceRequests.filter((line) => line.includes(`head_sha=${tip}`)).length, 2);
+    assert.equal(one.status, 0);
   } finally {
     f.close();
   }

@@ -745,7 +745,13 @@ select_repair_candidate() {
     [ ! -e "$STATE/failed/$sha" ] || continue
     [ "$sha" != "$HELD_TARGET" ] || [ "$REPAIR_RETRIED" = 0 ] || continue
     git -C "$BUILD_CHECKOUT" grep -qiF "$STEP_MARKER" "$sha" -- 'apps/server/drizzle/*.sql' || continue
-    node "$OPS_DIR/github-ci-evidence.mjs" --repo "$REPO" --sha "$sha" --required "$required_csv" --state "$STATE" >/dev/null 2>&1 || continue
+    evidence_status=0
+    evidence_out="$(node "$OPS_DIR/github-ci-evidence.mjs" --repo "$REPO" --sha "$sha" --required "$required_csv" --state "$STATE" 2>&1)" || evidence_status=$?
+    if [ "$evidence_status" = 3 ]; then
+      log "repair candidate scan stopped: CI evidence unavailable: $evidence_out"
+      return 1
+    fi
+    [ "$evidence_status" = 0 ] || continue
     CANDIDATE="$sha"
     [ "$sha" != "$HELD_TARGET" ] || REPAIR_RETRIED=1
     return 0

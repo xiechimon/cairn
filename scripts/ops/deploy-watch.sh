@@ -122,16 +122,36 @@ if ! git -C "$BUILD_CHECKOUT" merge-base --is-ancestor "$deployed" origin/main; 
 fi
 required_csv="${REQUIRED_CHECKS// /,}"
 target=""
+head_sha="$(git -C "$BUILD_CHECKOUT" rev-parse origin/main)"
+not_green=0
+api_error=""
 while read -r sha; do
   [ ! -e "$STATE/failed/$sha" ] || continue
   [ "$marker_required" = 0 ] || git -C "$BUILD_CHECKOUT" grep -qiF step_require_writer_generation_update "$sha" -- 'apps/server/drizzle/*.sql' || continue
-  if node "$OPS_DIR/github-ci-evidence.mjs" --repo "$REPO" --sha "$sha" --required "$required_csv" --state "$STATE" >/dev/null 2>&1; then
+  superseded=()
+  [ "$sha" = "$head_sha" ] || superseded=(--superseded)
+  status=0
+  evidence_out="$(node "$OPS_DIR/github-ci-evidence.mjs" --repo "$REPO" --sha "$sha" --required "$required_csv" --state "$STATE" ${superseded[@]+"${superseded[@]}"} 2>&1)" || status=$?
+  if [ "$status" = 0 ]; then
     target="$sha"
     break
   fi
+  if [ "$status" = 1 ]; then
+    not_green=$((not_green + 1))
+    continue
+  fi
+  api_error="$evidence_out"
+  break
 done < <(git -C "$BUILD_CHECKOUT" rev-list --first-parent --max-count "$SCAN_COMMITS" "$range")
 
-[ -n "$target" ] || exit 0
+if [ -z "$target" ]; then
+  if [ -n "$api_error" ]; then
+    log "no deploy target: CI evidence unavailable, stopped scanning: $api_error"
+  else
+    log "no deploy target: $not_green commit(s) between $deployed and origin/main are not green"
+  fi
+  exit 0
+fi
 log "deploying $target (currently $deployed)"
 set +e
 CAIRN_DEPLOY_RUNNING_COPY= bash "$OPS_DIR/deploy-self.sh" "$target"
