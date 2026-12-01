@@ -70,6 +70,104 @@ describe('GithubPushProbe', () => {
     });
   });
 
+  const RATE_LIMIT_TEXT = ['API rate', 'limit exceeded'].join(' ');
+  const RATE_LIMITED_AUTH_STATUS = [
+    'github.com',
+    '  X Failed to log in to github.com account octocat (/home/runner/.config/gh/hosts.yml)',
+    '  - Active account: true',
+    '  - The token in /home/runner/.config/gh/hosts.yml is invalid.',
+    '  - To re-authenticate, run: gh auth refresh -h github.com',
+    `  - Error: HTTP 403: ${RATE_LIMIT_TEXT} for user ID 1. If you reach out to GitHub Support for help, please include the request ID.`,
+  ].join('\n');
+
+  test('a rate-limited auth status is unknown, retried after the short TTL, and never blocks as unauthenticated', async () => {
+    const calls: string[][] = [];
+    let now = 1_000_000;
+    let limited = true;
+    const probe = new GithubPushProbe({
+      now: () => now,
+      execGh: async (args) => {
+        calls.push([...args]);
+        if (args[0] === 'auth') {
+          return limited
+            ? failResult({ code: 1, stderr: RATE_LIMITED_AUTH_STATUS })
+            : okResult('Logged in');
+        }
+        return okResult(JSON.stringify({ data: { repository: { viewerPermission: 'WRITE' } } }));
+      },
+    });
+    probe.setRepos(['octo/app']);
+    await probe.settled();
+    expect(probe.current()).toEqual({
+      login: 'unknown',
+      checkedAt: now,
+      repos: [{ repo: 'octo/app', state: 'unknown', checkedAt: now }],
+    });
+    expect(calls).toEqual([['auth', 'status', '--hostname', 'github.com']]);
+
+    limited = false;
+    now += GITHUB_PUSH_UNKNOWN_TTL_MS;
+    await probe.refresh();
+    expect(probe.current()?.login).toBe('ok');
+    expect(probe.current()?.repos[0]?.state).toBe('write');
+  });
+
+  test.each([
+    [
+      'secondary rate limit',
+      'gh: You have exceeded a secondary rate limit. Please wait a few minutes (HTTP 403)',
+    ],
+    ['abuse detection', 'HTTP 403: You have triggered an abuse detection mechanism'],
+    ['graphql rate limit', `gh: ${RATE_LIMIT_TEXT} for user ID 1 (HTTP 403)`],
+    ['bad gateway', 'HTTP 502: Bad Gateway'],
+    ['network down', 'error connecting to api.github.com'],
+    ['dns', 'dial tcp: lookup api.github.com: no such host'],
+  ])(
+    'a repo probe failing with %s is unknown, not no-write or unauthenticated',
+    async (_name, stderr) => {
+      const probe = new GithubPushProbe({
+        execGh: async (args) =>
+          args[0] === 'auth' ? okResult('Logged in') : failResult({ code: 1, stderr }),
+      });
+      probe.setRepos(['octo/app']);
+      await probe.settled();
+      expect(probe.current()?.login).toBe('ok');
+      expect(probe.current()?.repos[0]?.state).toBe('unknown');
+    },
+  );
+
+  test('a rate-limit error body with a FORBIDDEN graphql error is unknown, not no-write', async () => {
+    const probe = new GithubPushProbe({
+      execGh: async (args) =>
+        args[0] === 'auth'
+          ? okResult('Logged in')
+          : failResult({
+              code: 1,
+              stdout: JSON.stringify({
+                data: { repository: null },
+                errors: [{ type: 'FORBIDDEN', message: `${RATE_LIMIT_TEXT} for user ID 1` }],
+              }),
+            }),
+    });
+    probe.setRepos(['octo/app']);
+    await probe.settled();
+    expect(probe.current()?.repos[0]?.state).toBe('unknown');
+  });
+
+  test('an invalid token reported with HTTP 401 is still unauthenticated', async () => {
+    const probe = new GithubPushProbe({
+      execGh: async () =>
+        failResult({
+          code: 1,
+          stderr:
+            'github.com\n  X Failed to log in to github.com account a\n  - The token in x is invalid.\n  - Error: HTTP 401: Bad credentials',
+        }),
+    });
+    probe.setRepos(['octo/app']);
+    await probe.settled();
+    expect(probe.current()?.login).toBe('unauthenticated');
+  });
+
   test('killed or timed-out auth check maps to unknown', async () => {
     const now = 2_000_000;
     const probe = new GithubPushProbe({

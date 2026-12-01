@@ -67,6 +67,13 @@ function sha256Hex(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
+const TRANSIENT_FAILURE_PATTERN =
+  /rate limit|abuse detection|\bHTTP 5\d\d\b|\b50[0-4]\b|bad gateway|service unavailable|gateway time-?out|timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|error connecting to|no such host|could not resolve host|network is unreachable|connection (?:reset|refused)|\bEOF\b/i;
+
+function looksTransient(...texts: string[]): boolean {
+  return texts.some((text) => TRANSIENT_FAILURE_PATTERN.test(text));
+}
+
 function looksUnauthenticated(stderr: string): boolean {
   return /\b401\b|bad credentials|not logged into any github hosts|not logged in|gh auth login/i.test(
     stderr,
@@ -86,15 +93,17 @@ async function checkAuth(execGh: ExecGh, signal?: AbortSignal): Promise<AuthProb
   if (res.killed || signal?.aborted === true) {
     return { login: 'unknown', fingerprint: null };
   }
-  if (res.enoent || res.code !== null || looksUnauthenticated(res.stderr)) {
-    return { login: 'unauthenticated', fingerprint: null };
-  }
+  if (res.enoent) return { login: 'unauthenticated', fingerprint: null };
+  if (looksTransient(res.stderr, res.stdout)) return { login: 'unknown', fingerprint: null };
+  if (looksUnauthenticated(res.stderr)) return { login: 'unauthenticated', fingerprint: null };
   return { login: 'unknown', fingerprint: null };
 }
 
 function parseRepoState(res: GhExecResult): GithubPushRepoState {
   if (res.killed) return 'unknown';
-  if (res.enoent || looksUnauthenticated(res.stderr)) return 'unauthenticated';
+  if (res.enoent) return 'unauthenticated';
+  if (!res.ok && looksTransient(res.stderr, res.stdout)) return 'unknown';
+  if (looksUnauthenticated(res.stderr)) return 'unauthenticated';
   const trimmed = res.stdout.trim();
   if (trimmed !== '') {
     try {
