@@ -65,6 +65,19 @@ describe('offlinePageHtml', () => {
     expect(html).not.toContain('unreachable');
     expect(html).not.toContain("n't");
   });
+
+  test('renders high-contrast secondary buttons in light and dark modes', () => {
+    const html = offlinePageHtml({
+      locale: 'zh',
+      hostName: 'Mac mini',
+      hostUrl: 'https://mini.tailnet.ts.net',
+      remote: true,
+    });
+    expect(html).toContain('--secondary-bg:');
+    expect(html).toContain('--secondary-line:');
+    expect(html).toContain('border-color: var(--secondary-line);');
+    expect(html).not.toContain('.btn-secondary {\n    background: transparent;\n    color: var(--ink);\n    border-color: var(--line);');
+  });
 });
 
 describe('isAllowedRemoteAuthUrl', () => {

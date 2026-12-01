@@ -54,7 +54,9 @@ export function offlinePageHtml(input: OfflinePageInput): string {
     --ink-2: #343633;
     --ink-3: #4b4d4a;
     --line: rgb(0 0 0 / 0.1);
-    --hover: rgb(0 0 0 / 0.06);
+    --secondary-bg: rgb(0 0 0 / 0.045);
+    --secondary-line: rgb(0 0 0 / 0.24);
+    --hover: rgb(0 0 0 / 0.08);
     --primary: #1c1d1b;
     --on-primary: #ecebe6;
   }
@@ -67,7 +69,9 @@ export function offlinePageHtml(input: OfflinePageInput): string {
       --ink-2: #bbbab7;
       --ink-3: #9c9b98;
       --line: rgb(255 255 255 / 0.1);
-      --hover: rgb(255 255 255 / 0.075);
+      --secondary-bg: rgb(255 255 255 / 0.06);
+      --secondary-line: rgb(255 255 255 / 0.22);
+      --hover: rgb(255 255 255 / 0.11);
       --primary: #ecebe6;
       --on-primary: #151615;
     }
@@ -144,9 +148,9 @@ export function offlinePageHtml(input: OfflinePageInput): string {
     color: var(--on-primary);
   }
   .btn-secondary {
-    background: transparent;
+    background: var(--secondary-bg);
     color: var(--ink);
-    border-color: var(--line);
+    border-color: var(--secondary-line);
   }
   .btn-secondary:hover:not(:disabled) {
     background: var(--hover);
