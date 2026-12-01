@@ -10,6 +10,8 @@ import {
   DEFAULT_DEVIN_MODELS,
 } from '../src/index.js';
 import {
+  antigravityInstallRoot,
+  isLinuxNoexecMount,
   unsafeManagedVersion,
   verifiedManagedBin,
   verifiedManagedBins,
@@ -169,5 +171,21 @@ describe('antigravity local helpers and schemas', () => {
       thinkingLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
       thinkingDefault: 'medium',
     });
+  });
+
+  test('relocates antigravity install root off Linux noexec mounts', () => {
+    const mounts = [
+      '/dev/sda1 / ext4 rw,relatime 0 0',
+      'tmpfs /tmp tmpfs rw,nosuid,nodev,noexec,relatime 0 0',
+      '/dev/sda2 /home ext4 rw,relatime 0 0',
+    ].join('\n');
+    expect(isLinuxNoexecMount('/tmp/cairn-dogfood/tools/antigravity', mounts)).toBe(true);
+    expect(isLinuxNoexecMount('/home/alice/.cache/cairn/tools/antigravity', mounts)).toBe(false);
+    expect(
+      antigravityInstallRoot('/tmp/cairn-dogfood', { HOME: '/home/alice' }, 'linux', mounts),
+    ).toBe('/home/alice/.cache/cairn/tools/antigravity');
+    expect(
+      antigravityInstallRoot('/home/alice/.cairn', { HOME: '/home/alice' }, 'linux', mounts),
+    ).toBe('/home/alice/.cairn/tools/antigravity');
   });
 });

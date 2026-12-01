@@ -36,7 +36,7 @@ export function useAntigravityLoginWarnings(now: number): AntigravityLoginWarnin
     const target = {
       subscriptionId: subscription.id,
       label: subscription.label,
-      attachInPlace: subscription.hasToken === false || subscription.oauthPersonal === true,
+      attachInPlace: subscription.hasToken === false,
     };
     const expiringText = antigravitySubscriptionLoginWarning(
       subscription,

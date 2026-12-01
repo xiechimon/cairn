@@ -1,16 +1,9 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { antigravityOAuthStepCredentialSchema, type BoundGitCredentials } from '@cairn/shared';
-import { acquireDeterministicCredentialProfile } from '@cairn/shared/credential-profile';
+import type { BoundGitCredentials } from '@cairn/shared';
 import { createTempEnvironment } from '@cairn/shared/temp-environment';
-import {
-  antigravityFileStorageEnv,
-  claudeConfigDir,
-  prepareAntigravityHome,
-  unlinkedAgentHome,
-  writeAntigravityOAuthCredential,
-} from './agent-config.js';
+import { claudeConfigDir, prepareAntigravityHome, unlinkedAgentHome } from './agent-config.js';
 import { developerAccessEnv, HOST_TOOLS_DIR_VAR } from './developer-access.js';
 import { gitCredentialEnv } from './git.js';
 
@@ -61,7 +54,6 @@ export interface StepEnvInput {
 export interface StepEnv {
   env: Record<string, string>;
   dropGitCredentials: () => void;
-  cleanupProfile?: () => void;
 }
 
 function bundledNodeRuntime(cairnHome: string): string | undefined {
@@ -101,53 +93,25 @@ export function assembleStepEnv(input: StepEnvInput): StepEnv {
   delete env.CAIRN_ANTIGRAVITY_AUTH_MODE;
   delete env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE;
   delete env.AGY_ACP_FORCE_FILE_STORAGE;
-  let cleanupProfile: (() => void) | undefined;
-  let isolatedHome: string | undefined;
-  if (input.runtimeId === 'antigravity' && input.antigravityToken?.startsWith('{')) {
-    let credential: ReturnType<typeof antigravityOAuthStepCredentialSchema.parse>;
-    try {
-      credential = antigravityOAuthStepCredentialSchema.parse(JSON.parse(input.antigravityToken));
-    } catch {
-      throw new Error('Invalid Antigravity OAuth credential');
-    }
+  if (input.antigravityToken !== undefined) {
     for (const key of Object.keys(env)) {
       if (AMBIENT_GOOGLE_AUTH.has(key.toUpperCase())) delete env[key];
     }
-    if (
-      credential.refreshToken === undefined &&
-      (credential.expiresAt === undefined || credential.expiresAt <= Date.now())
-    )
-      throw new Error('Antigravity OAuth access token expired');
-    const profileKey =
-      credential.refreshToken ?? credential.token ?? input.antigravityToken ?? 'default';
-    const profile = acquireDeterministicCredentialProfile(input.agentConfig.cairnHome, profileKey);
-    try {
-      unlinkedAgentHome(profile.home);
-      writeAntigravityOAuthCredential(profile.home, credential, input.agentConfig.cairnHome);
-      Object.assign(env, profile.env, antigravityFileStorageEnv(profile.home));
-      isolatedHome = profile.home;
-      cleanupProfile = profile.cleanup;
-    } catch (error) {
-      profile.cleanup();
-      throw error;
-    }
-    env.CAIRN_ANTIGRAVITY_AUTH_MODE = 'oauth-personal';
-  } else {
-    if (input.antigravityToken !== undefined) env.GEMINI_API_KEY = input.antigravityToken;
-    if (input.runtimeId === 'antigravity') {
-      delete env.GEMINI_HOME;
-      delete env.GEMINI_CLI_HOME;
-      env.CAIRN_ANTIGRAVITY_AUTH_MODE =
-        input.antigravityToken === undefined ? 'host' : 'gemini-api-key';
-      if (input.antigravityToken === undefined) {
-        env.AGY_ACP_FORCE_FILE_STORAGE = '1';
-        env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1';
-      }
-    }
-    const isolation = isolatedConfigEnv(input);
-    isolatedHome = isolation.HOME;
-    Object.assign(env, isolation);
+    env.GEMINI_API_KEY = input.antigravityToken;
   }
+  if (input.runtimeId === 'antigravity') {
+    delete env.GEMINI_HOME;
+    delete env.GEMINI_CLI_HOME;
+    env.CAIRN_ANTIGRAVITY_AUTH_MODE =
+      input.antigravityToken === undefined ? 'host' : 'gemini-api-key';
+    if (input.antigravityToken === undefined) {
+      env.AGY_ACP_FORCE_FILE_STORAGE = '1';
+      env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1';
+    }
+  }
+  const isolation = isolatedConfigEnv(input);
+  const isolatedHome = isolation.HOME;
+  Object.assign(env, isolation);
   const nodeRuntimeBin = bundledNodeRuntime(input.agentConfig.cairnHome);
   if (nodeRuntimeBin !== undefined) {
     const base = env.PATH ?? input.agentConfig.hostEnv?.PATH ?? process.env.PATH;
@@ -161,28 +125,22 @@ export function assembleStepEnv(input: StepEnvInput): StepEnv {
   if (isolatedHome !== undefined) {
     const hostEnv = { ...(input.agentConfig.hostEnv ?? process.env), ...input.inherited };
     const temporaryRoot = input.temporary.CAIRN_TEST_TEMP_ROOT;
-    try {
-      Object.assign(
-        env,
-        developerAccessEnv({
-          isolatedHome,
-          toolsDir: temporaryRoot === undefined ? undefined : join(temporaryRoot, 'host-tools'),
-          searchPath: env.PATH ?? hostEnv.PATH ?? '',
-          realHome: input.agentConfig.realHome ?? homedir(),
-          hostEnv,
-          stepEnv: env,
-          readonlyGit: input.readonlyGit,
-          ...(nodeRuntimeBin === undefined ? {} : { nodeRuntimeBin }),
-        }),
-      );
-    } catch (error) {
-      cleanupProfile?.();
-      throw error;
-    }
+    Object.assign(
+      env,
+      developerAccessEnv({
+        isolatedHome,
+        toolsDir: temporaryRoot === undefined ? undefined : join(temporaryRoot, 'host-tools'),
+        searchPath: env.PATH ?? hostEnv.PATH ?? '',
+        realHome: input.agentConfig.realHome ?? homedir(),
+        hostEnv,
+        stepEnv: env,
+        readonlyGit: input.readonlyGit,
+        ...(nodeRuntimeBin === undefined ? {} : { nodeRuntimeBin }),
+      }),
+    );
   }
   return {
     env,
-    cleanupProfile,
     dropGitCredentials: () => {
       for (const key of Object.keys(gitEnv)) {
         delete env[key];
@@ -236,8 +194,7 @@ export function prepareStepEnv(
       error: `Agent config directory setup failed: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
-  const { env, dropGitCredentials, cleanupProfile } = assembled;
-  if (cleanupProfile !== undefined) cleanups.push(cleanupProfile);
+  const { env, dropGitCredentials } = assembled;
   cleanups.push(dropGitCredentials);
   return { env };
 }

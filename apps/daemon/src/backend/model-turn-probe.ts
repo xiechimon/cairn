@@ -14,9 +14,8 @@ import {
   antigravityFileStorageEnv,
   prepareAntigravityHome,
   writeAntigravityAuthSettings,
-  writeAntigravityOAuthCredential,
 } from '../agent-config.js';
-import { antigravityProbeEnv } from './antigravity-managed.js';
+import { antigravityProbeEnv } from './runtime-channels.js';
 
 export async function runModelTurnProbe(
   install: { binPath: string; args: string[] },
@@ -35,7 +34,6 @@ export async function runModelTurnProbe(
       claim.mode === 'antigravity-host'
         ? prepareAntigravityHome({ cairnHome: cwd, realHome, apiKey: false })
         : cwd;
-    if (claim.mode === 'antigravity-oauth') writeAntigravityOAuthCredential(home, claim.credential);
     if (claim.mode === 'antigravity-key') writeAntigravityAuthSettings(home);
     const child = spawn(install.binPath, install.args, {
       cwd,

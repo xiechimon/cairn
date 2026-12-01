@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { AntigravityInstall, AntigravityManaged } from '../src/backend/antigravity-managed.js';
+import type { AntigravityInstall, AntigravityManaged } from '../src/backend/runtime-channels.js';
 import { MachineClient } from '../src/machine-client.js';
 import { boot, FakeMachineApi, waitFor } from './machine-loop-harness.js';
 

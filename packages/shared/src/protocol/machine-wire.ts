@@ -1,11 +1,7 @@
 import { z } from 'zod';
 import { modelUsageSchema, providerConfigSchema, toolCallRecordSchema } from '../agent-backend.js';
 import { agentTodoReportSchema } from '../agent-todo.js';
-import {
-  ANTIGRAVITY_TOKEN_REGEX,
-  antigravityOAuthStepCredentialSchema,
-  antigravityProbedModelSchema,
-} from '../antigravity-subscription.js';
+import { ANTIGRAVITY_TOKEN_REGEX } from '../antigravity-subscription.js';
 import { backgroundTaskSchema } from '../background-task.js';
 import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
 import { claudeRateLimitReportSchema } from '../records/claude-rate-limit.js';
@@ -355,33 +351,6 @@ export const DELIVERABLE_LIMITS = {
   maxSkipped: 20,
 } as const;
 
-export const machineAntigravityModelProbeResultSchema = z.discriminatedUnion('status', [
-  z.object({
-    status: z.literal('ok'),
-    models: z.array(antigravityProbedModelSchema).min(1).max(2000),
-  }),
-  z.object({
-    status: z.literal('failed'),
-    failure: z.enum(['auth', 'not-found', 'timeout', 'upstream']),
-  }),
-]);
-export type MachineAntigravityModelProbeResult = z.infer<
-  typeof machineAntigravityModelProbeResultSchema
->;
-
-const modelProbeConnectionId = z.string().min(1).max(64);
-export const machineAntigravityModelProbeBodySchema = z.discriminatedUnion('phase', [
-  z.object({ phase: z.literal('claim'), connectionId: modelProbeConnectionId }),
-  z.object({
-    phase: z.literal('result'),
-    connectionId: modelProbeConnectionId,
-    result: machineAntigravityModelProbeResultSchema,
-  }),
-]);
-export const machineAntigravityModelProbeCredentialSchema = z.object({
-  token: z.string().regex(ANTIGRAVITY_TOKEN_REGEX),
-});
-
 export const subscriptionQuotaWindowSchema = z.object({
   name: z.string().min(1).max(64),
   utilization: z.number().min(0).max(1),
@@ -397,11 +366,6 @@ export const machineModelTurnClaimSchema = z.discriminatedUnion('mode', [
     mode: z.literal('antigravity-key'),
     token: z.string().regex(ANTIGRAVITY_TOKEN_REGEX),
   }),
-  z.object({
-    ...modelTurnTarget,
-    mode: z.literal('antigravity-oauth'),
-    credential: antigravityOAuthStepCredentialSchema,
-  }),
   z.object({ ...modelTurnTarget, mode: z.literal('antigravity-host') }),
 ]);
 export type MachineModelTurnClaim = z.infer<typeof machineModelTurnClaimSchema>;
@@ -410,6 +374,7 @@ export const machineModelTurnResultSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('failed'), failure: providerFailureSchema }),
 ]);
 export type MachineModelTurnResult = z.infer<typeof machineModelTurnResultSchema>;
+const modelProbeConnectionId = z.string().min(1).max(64);
 export const machineModelTurnBodySchema = z.discriminatedUnion('phase', [
   z.object({ phase: z.literal('claim'), connectionId: modelProbeConnectionId }),
   z.object({
@@ -420,7 +385,6 @@ export const machineModelTurnBodySchema = z.discriminatedUnion('phase', [
 ]);
 
 export const machineAntigravityUsageProbeClaimSchema = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('oauth'), credential: antigravityOAuthStepCredentialSchema }),
   z.object({ mode: z.literal('host') }),
 ]);
 export type MachineAntigravityUsageProbeClaim = z.infer<
@@ -466,7 +430,6 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     stepId: recordId,
     taskId: backgroundTaskSchema.shape.taskId,
   }),
-  z.object({ type: z.literal('antigravity.models'), requestId: z.string().uuid() }),
   z.object({ type: z.literal('provider.model-test'), requestId: z.string().uuid() }),
   z.object({ type: z.literal('antigravity.usage'), requestId: z.string().uuid() }),
   workspaceFileReadEventSchema,
@@ -796,11 +759,6 @@ export const MACHINE_WIRE_EXTENSIONS = [
     path: '/api/machine/provider/model-test/{requestId}',
     reason:
       '[design] Claim and complete a one-turn model diagnostic on its assigned Runner connection',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/antigravity/model-probes/{requestId}',
-    reason: '[design] Claim and complete a subscription model probe on its assigned connection',
   },
   {
     method: 'POST',

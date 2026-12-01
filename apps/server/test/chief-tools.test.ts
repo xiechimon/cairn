@@ -191,15 +191,15 @@ describe('51-vocabulary relay execution surface (02 section 4.3)', () => {
     });
   });
 
-  test('machines reports antigravity authenticated when an enabled portable subscription allows the runner', async () => {
+  test('machines reports antigravity authenticated when an enabled API key subscription allows the runner', async () => {
     const now = nowMs();
     H.s.db
       .insert(antigravitySubscription)
       .values({
         id: 'agy-sub-oauth',
         teamId: H.teamId,
-        label: 'Portable OAuth',
-        tokenCipher: 'oauth-personal:v2:test',
+        label: 'API Key',
+        tokenCipher: 'AIza-synthetic-cipher',
         expiresAt: now + 3_600_000,
         enabledAt: now,
         createdAt: now,
@@ -207,11 +207,6 @@ describe('51-vocabulary relay execution surface (02 section 4.3)', () => {
       })
       .run();
     seedMachineReport('mini-oauth', { installed: false, hostname: 'mini-oauth', models: [] });
-    seedMachineReport('legacy-no-profile', {
-      installed: false,
-      hostname: 'legacy-no-profile',
-      models: [],
-    });
     H.s.db
       .update(machine)
       .set({
@@ -219,23 +214,10 @@ describe('51-vocabulary relay execution surface (02 section 4.3)', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
-          antigravityOAuthProfile: true,
           antigravity: { installed: true, authenticated: false, version: '1.5.18', models: [] },
         },
       })
       .where(eq(machine.id, 'machine-mini-oauth'))
-      .run();
-    H.s.db
-      .update(machine)
-      .set({
-        online: true,
-        capabilities: {
-          mcpServers: [],
-          skills: [],
-          antigravity: { installed: true, authenticated: false, version: '1.5.18', models: [] },
-        },
-      })
-      .where(eq(machine.id, 'machine-legacy-no-profile'))
       .run();
 
     const rows = (await relay('machines', {})) as Array<{
@@ -247,13 +229,6 @@ describe('51-vocabulary relay execution surface (02 section 4.3)', () => {
     expect(rows.find((r) => r.id === 'machine-mini-oauth')?.capabilities?.antigravity).toEqual({
       installed: true,
       authenticated: true,
-      version: '1.5.18',
-    });
-    expect(
-      rows.find((r) => r.id === 'machine-legacy-no-profile')?.capabilities?.antigravity,
-    ).toEqual({
-      installed: true,
-      authenticated: false,
       version: '1.5.18',
     });
 

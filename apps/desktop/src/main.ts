@@ -1973,8 +1973,10 @@ function serveUpdates(
   );
   const workerPath = join(
     app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'dist'),
-    'antigravity-login-worker.mjs',
+    'credential-login-worker.mjs',
   );
+  const currentRunnerId = () =>
+    readRunnerRegistration(currentRunnerHome ?? runnerHome())?.machineId;
   const credentials = desktopCredentialActions(
     origin,
     ownerToken,
@@ -1982,6 +1984,7 @@ function serveUpdates(
     app.getPath('userData'),
     workerPath,
     credentialFetch,
+    currentRunnerId,
   );
   const fromLocalMainPage = (event: IpcMainInvokeEvent): boolean =>
     allowLocalCredentials && fromMainPage(event);
@@ -2007,7 +2010,7 @@ function serveUpdates(
     if (!fromMainPage(event)) return { installed: false, loggedIn: false, canLogin: false };
     const status = await antigravityLocalStatus();
     if (!allowLocalCredentials) return { ...status, loggedIn: false };
-    const runnerId = readRunnerRegistration(currentRunnerHome ?? runnerHome())?.machineId;
+    const runnerId = currentRunnerId();
     return runnerId === undefined ? status : { ...status, runnerId };
   });
   ipcMain.handle('antigravity:import', (event, input: unknown) =>
@@ -2023,12 +2026,11 @@ function serveUpdates(
     event.sender.once('destroyed', cancel);
     try {
       return await antigravitySignIn(
-        app.getPath('userData'),
+        currentRunnerId(),
         (phase) => {
           if (!event.sender.isDestroyed()) event.sender.send('antigravity:login-progress', phase);
         },
         controller.signal,
-        workerPath,
       );
     } finally {
       event.sender.removeListener('render-process-gone', cancel);

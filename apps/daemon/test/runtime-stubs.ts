@@ -1,5 +1,5 @@
-import type { AntigravityManaged } from '../src/backend/antigravity-managed.js';
 import type { ManagedRuntime } from '../src/backend/managed-runtime.js';
+import type { AntigravityManaged } from '../src/backend/runtime-channels.js';
 import type { MachineLoopOpts } from '../src/machine-loop.js';
 
 export function stubManagedRuntime(overrides: Partial<ManagedRuntime> = {}): ManagedRuntime {

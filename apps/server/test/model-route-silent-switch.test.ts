@@ -111,7 +111,6 @@ function equipClaudeMachine(
           authenticated: true,
           models: [{ id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }],
         },
-        antigravityOAuthProfile: true,
       },
     })
     .where(eq(machineTable.id, w.machineId))

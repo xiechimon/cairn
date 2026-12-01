@@ -1,20 +1,12 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { ANTIGRAVITY_ACP_ARGS } from '@cairn/shared/antigravity-install';
 import { createCredentialProfile, reapCredentialProfiles } from '@cairn/shared/credential-profile';
+import { ANTIGRAVITY_ACP_ARGS } from '@cairn/shared/managed-bin';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   antigravityLocalStatus,
@@ -30,7 +22,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
 
 const tsxLoader = import.meta.resolve('tsx');
 const workerPath = fileURLToPath(
-  new URL('../../apps/desktop/src/antigravity-login-worker.ts', import.meta.url),
+  new URL('../../apps/desktop/src/credential-login-worker.ts', import.meta.url),
 );
 let home: string;
 let appData: string;
@@ -76,6 +68,7 @@ test('desktop status does not start ACP in the real profile', () => {
 
 test('desktop status ignores a legacy registry-pack install without runtime=agy-cli', () => {
   vi.stubEnv('CAIRN_AGY_PATH', '');
+  vi.stubEnv('PATH', '');
   const versionDir = join(home, '.cairn', 'tools', 'antigravity', 'versions', '1.5.2');
   mkdirSync(versionDir, { recursive: true });
   const par = join(versionDir, 'agy_acp_server.par');
@@ -110,7 +103,7 @@ test('desktop credential channels do not forward local secrets to the renderer',
   expect(preload.match(oldChannels)).toBeNull();
 });
 
-test('sign-in returns the credential with full CLI ACP args and removes its private profile after exit', async () => {
+test('sign-in runs ACP directly on host HOME without creating a private profile or exporting tokens', async () => {
   const child = Object.assign(new EventEmitter(), {
     stdin: new PassThrough(),
     stdout: new PassThrough(),
@@ -118,12 +111,7 @@ test('sign-in returns the credential with full CLI ACP args and removes its priv
     kill: vi.fn(() => true),
   });
   vi.mocked(spawn).mockReturnValueOnce(child as unknown as ReturnType<typeof spawn>);
-  const credential = {
-    kind: 'oauth-personal',
-    token: `ya29.${'x'.repeat(64)}`,
-    expiresAt: Date.now() + 60_000,
-  };
-  const pending = antigravitySignIn(appData);
+  const pending = antigravitySignIn('runner-1');
   const args = vi.mocked(spawn).mock.calls[0]?.[1];
   const options = vi.mocked(spawn).mock.calls[0]?.[2] as
     | { env: NodeJS.ProcessEnv; cwd: string }
@@ -132,43 +120,29 @@ test('sign-in returns the credential with full CLI ACP args and removes its priv
   const { env, cwd } = options;
   expect(args).toEqual(expect.arrayContaining([...ANTIGRAVITY_ACP_ARGS, '--log-file']));
   expect(env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('1');
+  expect(env.AGY_ACP_FORCE_FILE_STORAGE).toBeUndefined();
+  expect(cwd).toBe(home);
+  expect(env.HOME).toBe(home);
   try {
-    expect(env.HOME).toBe(cwd);
-    expect(env.HOME).not.toBe(process.env.HOME);
-    expect(dirname(dirname(cwd))).toBe(join(realpathSync(appData), 'credential-profiles'));
-    expect(statSync(cwd).mode & 0o777).toBe(0o700);
-    const dir = join(cwd, '.gemini', 'antigravity-acp');
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      join(dir, 'antigravity-oauth-token'),
-      JSON.stringify({
-        token: {
-          access_token: credential.token,
-          expiry: new Date(credential.expiresAt).toISOString(),
-        },
-      }),
-    );
     child.stdout.write('{"id":1,"result":{}}\n');
     child.stdout.write('{"id":2,"result":{}}\n');
     await vi.waitFor(() => expect(child.kill).toHaveBeenCalled());
-    expect(existsSync(cwd)).toBe(true);
   } finally {
     child.emit('exit', 0, null);
     child.emit('close', 0, null);
     await pending;
   }
-  await expect(pending).resolves.toEqual({ ok: true, credential });
-  expect(existsSync(cwd)).toBe(false);
+  await expect(pending).resolves.toEqual({ ok: true, runnerId: 'runner-1' });
 });
 
 test('the desktop login returns an exit outcome and can be retried after ACP closes stdin', async () => {
   closeStdinOnInitialize();
-  await expect(antigravitySignIn(appData)).resolves.toEqual({ ok: false, reason: 'exit' });
+  await expect(antigravitySignIn()).resolves.toEqual({ ok: false, reason: 'exit' });
   closeStdinOnInitialize();
-  await expect(antigravitySignIn(appData)).resolves.toEqual({ ok: false, reason: 'exit' });
+  await expect(antigravitySignIn()).resolves.toEqual({ ok: false, reason: 'exit' });
 });
 
-test('cancellation and an ACP crash both remove the temporary profile without saving', async () => {
+test('cancellation and an ACP crash both resolve without leaking host state', async () => {
   for (const outcome of ['cancelled', 'exit']) {
     const child = Object.assign(new EventEmitter(), {
       stdin: new PassThrough(),
@@ -180,14 +154,10 @@ test('cancellation and an ACP crash both remove the temporary profile without sa
       }),
     });
     vi.mocked(spawn).mockReturnValueOnce(child as unknown as ReturnType<typeof spawn>);
-    const started = antigravitySignIn(appData);
-    const options = vi.mocked(spawn).mock.calls.at(-1)?.[2] as { cwd: string } | undefined;
-    if (options === undefined) throw new Error('Expected the login process to start');
-    const { cwd } = options;
+    const started = antigravitySignIn();
     if (outcome === 'cancelled') await stopAntigravityLogin();
     else child.emit('close', 1, null);
     await expect(started).resolves.toEqual({ ok: false, reason: outcome });
-    expect(existsSync(cwd)).toBe(false);
   }
 });
 
@@ -223,37 +193,6 @@ test.each(['current', 'legacy', 'unknown'] as const)(
     }
   },
 );
-
-test('a successful sign-in does not accept credentials reached through a linked directory', async () => {
-  const hostAcp = join(home, '.gemini', 'antigravity-acp');
-  mkdirSync(hostAcp, { recursive: true });
-  writeFileSync(
-    join(hostAcp, 'antigravity-oauth-token'),
-    JSON.stringify({
-      token: {
-        access_token: `ya29.${'x'.repeat(64)}`,
-        expiry: new Date(Date.now() + 60_000).toISOString(),
-      },
-    }),
-  );
-  const child = Object.assign(new EventEmitter(), {
-    stdin: new PassThrough(),
-    stdout: new PassThrough(),
-    stderr: new PassThrough(),
-    kill: () => {
-      queueMicrotask(() => child.emit('close'));
-      return true;
-    },
-  });
-  vi.mocked(spawn).mockReturnValueOnce(child as unknown as ReturnType<typeof spawn>);
-  const pending = antigravitySignIn(appData);
-  const cwd = vi.mocked(spawn).mock.calls[0]?.[2]?.cwd;
-  if (typeof cwd !== 'string') throw new Error('Expected a private profile');
-  symlinkSync(join(home, '.gemini'), join(cwd, '.gemini'));
-  child.stdout.write('{"id":1,"result":{}}\n{"id":2,"result":{}}\n');
-  await expect(pending).resolves.toEqual({ ok: false, reason: 'failed' });
-  expect(existsSync(hostAcp)).toBe(true);
-});
 
 test('the isolated login worker stops ACP and cleans up when desktop IPC disappears', async () => {
   const { home: profile } = createCredentialProfile(appData);
@@ -293,39 +232,4 @@ test('the isolated login worker stops ACP and cleans up when desktop IPC disappe
   }
   expect(existsSync(stopped)).toBe(true);
   expect(existsSync(profile)).toBe(false);
-});
-
-test('supervised sign-in hands off the credential after ACP exits and the private profile is removed', async () => {
-  const { spawn: start } =
-    await vi.importActual<typeof import('node:child_process')>('node:child_process');
-  vi.mocked(spawn).mockImplementationOnce((bin, args, opts) =>
-    start(bin, ['--import', tsxLoader, ...(Array.isArray(args) ? args : [])], opts),
-  );
-  const bin = join(home, 'fixture-acp');
-  const token = `ya29.${'y'.repeat(64)}`;
-  const expiresAt = Date.now() + 60_000;
-  writeFileSync(
-    bin,
-    `#!/usr/bin/env node
-const fs = require('node:fs');
-const readline = require('node:readline');
-readline.createInterface({ input: process.stdin }).on('line', (line) => {
-  const { id } = JSON.parse(line);
-  if (id === 2) {
-    fs.mkdirSync('.gemini/antigravity-acp', { recursive: true });
-    fs.writeFileSync('.gemini/antigravity-acp/antigravity-oauth-token', JSON.stringify({ token: { access_token: '${token}', expiry: '${new Date(expiresAt).toISOString()}' } }));
-  }
-  process.stdout.write(JSON.stringify({ id, result: {} }) + '\\n');
-});
-`,
-    { mode: 0o700 },
-  );
-  vi.stubEnv('CAIRN_AGY_PATH', bin);
-  await expect(antigravitySignIn(appData, undefined, undefined, workerPath)).resolves.toEqual({
-    ok: true,
-    credential: { kind: 'oauth-personal', token, expiresAt },
-  });
-  const options = vi.mocked(spawn).mock.calls.at(-1)?.[2] as { cwd: string } | undefined;
-  if (options === undefined) throw new Error('Expected the login worker to start');
-  expect(existsSync(options.cwd)).toBe(false);
 });

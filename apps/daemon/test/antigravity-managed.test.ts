@@ -11,10 +11,10 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_ANTIGRAVITY_MODELS } from '@cairn/shared';
-import { ANTIGRAVITY_ACP_ARGS } from '@cairn/shared/antigravity-install';
+import { ANTIGRAVITY_ACP_ARGS } from '@cairn/shared/managed-bin';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { createAntigravityManaged } from '../src/backend/antigravity-managed.js';
+import { createAntigravityManaged } from '../src/backend/runtime-channels.js';
 
 const tempDirs: string[] = [];
 function tempDir(prefix: string): string {
@@ -68,12 +68,11 @@ function fakeCliSource(
     '  } else if (msg.method === "session/new") {',
     ...(authenticated
       ? [
-          `    send({ id: msg.id, result: { sessionId: "probe-1", configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: ${JSON.stringify(models[0]?.value ?? 'gemini-4-carbon')}, options: ${JSON.stringify(models)} }] } });`,
+          `    send({ id: msg.id, result: { sessionId: "probe-1", configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: ${JSON.stringify(models[0]?.value ?? 'gemini-4-carbon')}, options: ${JSON.stringify(models)} }, { id: "thought_level", name: "Thinking", category: "thought_level", type: "select", currentValue: "high", options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] }] } });`,
         ]
       : ['    send({ id: msg.id, error: { code: -32000, message: "Authentication required" } });']),
     '  } else if (msg.method === "session/set_config_option") {',
-    '    const thought = msg.params.value === "gemini-4-carbon" ? [{ id: "thought_level", name: "Thinking", category: "thought_level", type: "select", currentValue: "high", options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] }] : [];',
-    '    send({ id: msg.id, result: { configOptions: thought } });',
+    '    throw new Error("probe must not call session/set_config_option");',
     '  }',
     '}',
   ].join('\n');
@@ -188,7 +187,7 @@ describe('antigravity managed binary resolution', () => {
           thinkingLevels: ['low', 'high'],
           thinkingDefault: 'high',
         },
-        { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', thinkingLevels: [] },
+        { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
       ],
     });
   });
@@ -414,11 +413,10 @@ describe('antigravity managed binary resolution', () => {
       '    send({ id: msg.id, result: { sessionId: "probe-1", configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "gemini-3.8-flash", options: [{ value: "gemini-3.8-flash", name: "Gemini 3.8 Flash" }] }] } });',
       '    setTimeout(() => {',
       '      send({ method: "session/update", params: { sessionId: "foreign-session", update: { sessionUpdate: "config_option_update", configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "foreign-only", options: [{ value: "foreign-only", name: "Foreign" }] }] } } });',
-      `      send({ method: "session/update", params: { sessionId: "probe-1", update: { sessionUpdate: "config_option_update", configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "gemini-4-neon", options: ${JSON.stringify(fullCliModels)} }] } } });`,
+      `      send({ method: "session/update", params: { sessionId: "probe-1", update: { sessionUpdate: "config_option_update", configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "gemini-4-neon", options: ${JSON.stringify(fullCliModels)} }, { id: "thought_level", name: "Thinking", category: "thought_level", type: "select", currentValue: "high", options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }, { value: "high", name: "High" }, { value: "xhigh", name: "XHigh" }] }] } } });`,
       '    }, 25);',
       '  } else if (msg.method === "session/set_config_option") {',
-      '    const thought = msg.params.value === "gemini-4-neon" ? [{ id: "thought_level", name: "Thinking", category: "thought_level", type: "select", currentValue: "high", options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }, { value: "high", name: "High" }, { value: "xhigh", name: "XHigh" }] }] : [];',
-      '    send({ id: msg.id, result: { configOptions: thought } });',
+      '    throw new Error("probe must not call session/set_config_option");',
       '  }',
       '}',
     ].join('\n');
@@ -524,7 +522,7 @@ describe('antigravity managed binary resolution', () => {
     expect(managed.current()?.models.map((m) => m.id)).toEqual(['gemini-4-carbon']);
   });
 
-  test('reads thinking levels when ACP reports option id effort without category thought_level', async () => {
+  test('reads thinking levels when ACP reports option id effort without category thought_level and skips set_config_option', async () => {
     const dir = tempDir('ag-effort-id-');
     const root = join(dir, 'managed');
     const body = [
@@ -535,9 +533,9 @@ describe('antigravity managed binary resolution', () => {
       '  if (msg.method === "initialize") {',
       '    send({ id: msg.id, result: { protocolVersion: msg.params.protocolVersion, agentInfo: { name: "Antigravity ACP Server", version: "1.5.17" }, agentCapabilities: { loadSession: true } } });',
       '  } else if (msg.method === "session/new") {',
-      '    send({ id: msg.id, result: { sessionId: "probe-effort", configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "claude-opus-5-5", options: [{ value: "claude-opus-5-5", name: "Claude Opus 5.5" }] }] } });',
+      '    send({ id: msg.id, result: { sessionId: "probe-effort", configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "claude-opus-5-5", options: [{ value: "claude-opus-5-5", name: "Claude Opus 5.5" }] }, { id: "effort", name: "Effort", type: "select", currentValue: "medium", options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }, { value: "high", name: "High" }] }] } });',
       '  } else if (msg.method === "session/set_config_option") {',
-      '    send({ id: msg.id, result: { configOptions: [{ id: "effort", name: "Effort", type: "select", currentValue: "medium", options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }, { value: "high", name: "High" }] }] } });',
+      '    throw new Error("probe must not call session/set_config_option");',
       '  }',
       '}',
     ].join('\n');

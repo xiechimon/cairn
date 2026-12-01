@@ -106,11 +106,10 @@ function insertOAuthAntigravity(s: TestServer, opts: { enabled?: boolean; token?
 }
 
 describe('antigravity usage polling', () => {
-  test('dispatches OAuth usage probe, enforces single-use claim, stores windows, and filters expired resets', async () => {
+  test('treats legacy oauth-personal row as host mode on sole runner, enforces single-use claim, stores windows, and filters expired resets', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const runner = await enrollUsageRunner(s, 'usage-runner');
-    const otherRunner = await enrollUsageRunner(s, 'other-runner');
     const id = insertOAuthAntigravity(s);
 
     const dispatched = deferred<string>();
@@ -123,7 +122,6 @@ describe('antigravity usage polling', () => {
     const pending = req(s.app, 'POST', `/api/teams/${s.team.id}/antigravity-subscriptions/quota`);
     const requestId = await dispatched.promise;
 
-    expect((await usageClaim(s, requestId, otherRunner.token, connectionId)).status).toBe(404);
     expect((await usageClaim(s, requestId, runner.token, 'wrong-conn')).status).toBe(404);
     expect(
       (await usageResult(s, requestId, runner.token, connectionId, { status: 'ok', windows: [] }))
@@ -133,16 +131,7 @@ describe('antigravity usage polling', () => {
     const claimRes = await usageClaim(s, requestId, runner.token, connectionId);
     expect(claimRes.status).toBe(200);
     expect(claimRes.headers.get('cache-control')).toBe('no-store');
-    expect(await claimRes.json()).toEqual({
-      mode: 'oauth',
-      credential: {
-        kind: 'oauth-personal',
-        refreshToken: '1//test-oauth-refresh-token-1234',
-        authMethod: 'consumer',
-        token: 'ya29.test-oauth-access-token',
-        expiresAt: expect.any(Number),
-      },
-    });
+    expect(await claimRes.json()).toEqual({ mode: 'host' });
     expect((await usageClaim(s, requestId, runner.token, connectionId)).status).toBe(404);
 
     const now = Date.now();

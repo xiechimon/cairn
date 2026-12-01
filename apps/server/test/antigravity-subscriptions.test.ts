@@ -1,19 +1,11 @@
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import {
-  DEFAULT_ANTIGRAVITY_MODELS,
-  type MachineAntigravityVerifyBody,
-  type MachineStreamEvent,
-} from '@cairn/shared';
+import { DEFAULT_ANTIGRAVITY_MODELS, type MachineAntigravityVerifyBody } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
   antigravitySubscription,
   build as buildTable,
   machine as machineTable,
   pairedDevice,
-  routingRule,
   step as stepTable,
   team,
 } from '../src/db/schema.js';
@@ -28,9 +20,7 @@ import { runnerProbeQueue } from '../src/services/runner-probe-queue.js';
 import {
   bootServer,
   insertMachine,
-  issueApiKey,
   postProject,
-  redeemTestPairing,
   req,
   seedRoute,
   type TestServer,
@@ -1272,130 +1262,18 @@ describe('antigravity token verification via Google API', () => {
 });
 
 describe('antigravity upstream models', () => {
-  async function enrollProbeRunner(
-    s: ReturnType<typeof bootServer>,
-    name: string,
-    authenticated = true,
-  ) {
-    const key = await issueApiKey(s);
-    const enrolled = await s.app.request('/api/machine/enroll', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        teamId: s.team.id,
-        name,
-        capabilities: {
-          mcpServers: [],
-          skills: [],
-          antigravitySubscriptionModels: true,
-          antigravity: {
-            installed: true,
-            authenticated,
-            models: [{ id: 'gemini-3.8-flash', name: 'Runner login' }],
-          },
-        },
-      }),
-    });
-    expect(enrolled.status).toBe(200);
-    const runner = (await enrolled.json()) as { machineId: string; token: string };
-    s.db
-      .update(machineTable)
-      .set({ online: true })
-      .where(eq(machineTable.id, runner.machineId))
-      .run();
-    return runner;
-  }
-
-  function probeRequest(
-    s: ReturnType<typeof bootServer>,
-    requestId: string,
-    machineToken: string,
-    body: unknown,
-  ) {
-    return s.app.request(`/api/machine/antigravity/model-probes/${requestId}`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${machineToken}`, 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  }
-
-  test.each([
-    'expired',
-    'ambiguous-default',
-    'team-default-without-provider-route',
-    'sole-runner-without-provider-route',
-    'wrong-runner',
-    'retired',
-    'capability',
-  ] as const)(
-    'returns fallback without dispatching to a %s runner or subscription',
-    async (refusal) => {
-      const s = bootServer({ githubFetch: async () => new Response('[]') });
-      disposables.push(() => s.dispose());
-      const runner = await enrollProbeRunner(s, 'refusal-runner');
-      const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-      const created = await req(s.app, 'POST', path, {
-        label: 'Refusal',
-        token: `AIzaSyA${'r'.repeat(28)}`,
-        ...(refusal === 'expired' ? { expiresAt: Date.now() - 1_000 } : {}),
-      });
-      const { id } = (await created.json()) as { id: string };
-      const assigned =
-        refusal === 'wrong-runner' ? await enrollProbeRunner(s, 'assigned-offline-stream') : runner;
-      if (refusal === 'ambiguous-default') {
-        await enrollProbeRunner(s, 'another-eligible-runner');
-        s.db.update(team).set({ defaultMachineId: null }).where(eq(team.id, s.team.id)).run();
-      } else if (refusal === 'team-default-without-provider-route') {
-        await enrollProbeRunner(s, 'another-eligible-runner');
-        s.db
-          .update(team)
-          .set({ defaultMachineId: runner.machineId })
-          .where(eq(team.id, s.team.id))
-          .run();
-        seedRoute(s, 'session', { provider: 'devin', machineId: runner.machineId });
-      } else if (refusal === 'sole-runner-without-provider-route') {
-        s.db.update(team).set({ defaultMachineId: null }).where(eq(team.id, s.team.id)).run();
-      } else {
-        seedRoute(s, 'session', {
-          provider: 'antigravity',
-          modelId: 'gemini-4-carbon',
-          machineId: assigned.machineId,
-          ...(refusal === 'capability' ? { requiredCapabilities: { os: 'linux' } } : {}),
-        });
-      }
-      if (refusal === 'retired') {
-        s.db
-          .update(machineTable)
-          .set({ retiredAt: 1 })
-          .where(eq(machineTable.id, runner.machineId))
-          .run();
-      }
-      const controller = new AbortController();
-      const events: MachineStreamEvent[] = [];
-      disposables.push(
-        s.machineHub.subscribeMachine(s.team.id, runner.machineId, (event) => {
-          if (event.type === 'antigravity.models') {
-            events.push(event);
-            controller.abort();
-          }
-        }),
-      );
-      const response = await s.app.request(`${path}/${id}/upstream-models`, {
-        method: 'POST',
-        signal: controller.signal,
-      });
-      expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
-        status: 'fallback',
-        models: DEFAULT_ANTIGRAVITY_MODELS.map(({ id, name }) => ({ id, name })),
-      });
-      expect(events).toEqual([]);
-    },
-  );
-
   test('paired-device diagnostics run with owner-initiated access to the subscription credential', async () => {
     const ownerToken = 'owner-test-0123456789abcdef';
-    const s = bootServer({ authToken: ownerToken });
+    const s = bootServer({
+      authToken: ownerToken,
+      providerTestFetch: async (url, init) => {
+        expect(String(url)).toBe('https://generativelanguage.googleapis.com/v1beta/models');
+        expect(new Headers(init?.headers).get('x-goog-api-key')).toMatch(/^AIzaSyA/);
+        return Response.json({
+          models: [{ name: 'models/gemini-2.5-pro', displayName: 'Gemini 2.5 Pro' }],
+        });
+      },
+    });
     disposables.push(() => s.dispose());
     const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
     const created = await s.app.request(path, {
@@ -1424,415 +1302,48 @@ describe('antigravity upstream models', () => {
         headers: { cookie: `cairn_auth=${session.token}`, 'sec-fetch-site': 'same-origin' },
       });
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({ status: 'fallback' });
+      expect(await response.json()).toEqual({
+        status: 'ok',
+        models: [{ id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' }],
+      });
       expect(open).toHaveBeenCalled();
     } finally {
       open.mockRestore();
     }
   });
 
-  test.each(['pinned', 'unpinned'] as const)(
-    'dispatches each account credential only to its assigned connection with %s routing',
-    async (routing) => {
-      const s = bootServer({ githubFetch: async () => new Response('[]') });
-      disposables.push(() => s.dispose());
-      const runner = await enrollProbeRunner(s, 'probe-runner');
-      const otherRunner = await enrollProbeRunner(s, 'unassigned-runner');
-      if (routing !== 'pinned') {
-        s.db
-          .update(team)
-          .set({ defaultMachineId: runner.machineId })
-          .where(eq(team.id, s.team.id))
-          .run();
-      }
-      seedRoute(s, 'session', {
-        provider: 'antigravity',
-        modelId: 'gemini-4-carbon',
-        machineId: routing === 'pinned' ? runner.machineId : null,
-      });
-      let event: ReturnType<
-        typeof deferred<Extract<MachineStreamEvent, { type: 'antigravity.models' }>>
-      >;
-      disposables.push(
-        s.machineHub.subscribeMachine(s.team.id, runner.machineId, (message) => {
-          if (message.type === 'antigravity.models') event.resolve(message);
-        }),
-      );
-      const connectionId = s.machineHub.connectionId(runner.machineId);
-      expect(connectionId).toBeDefined();
-      const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-      for (const [label, keyChar, model, expectedName] of [
-        ['Paid A', 'a', { id: 'claude-paid', name: 'Claude Paid' }, 'Claude Paid'],
-        ['Paid B', 'b', { id: 'gpt-paid', name: 'GPT Paid' }, 'GPT Paid'],
-        ['Gemini', 'c', { id: 'gemini-paid', name: 'Gemini Paid' }, 'Gemini Paid'],
-        ['Other', 'f', { id: 'other-model', name: 'Other Model' }, 'Other Model'],
-        ['Long name', 'g', { id: 'gpt-long', name: 'X'.repeat(256) }, 'X'.repeat(256)],
-      ] as const) {
-        event = deferred();
-        const token = `AIzaSyA${keyChar.repeat(28)}`;
-        const created = await req(s.app, 'POST', path, { label, token });
-        expect(created.status).toBe(201);
-        const { id, enabled } = (await created.json()) as { id: string; enabled: boolean };
-        expect(enabled).toBe(keyChar === 'a');
-        const pending = req(s.app, 'POST', `${path}/${id}/upstream-models`);
-        const dispatch = await Promise.race([event.promise, pending.then(() => null)]);
-        expect(dispatch).not.toBeNull();
-        if (dispatch === null) throw new Error('No probe dispatched');
-        expect(Object.keys(dispatch).sort()).toEqual(['requestId', 'type']);
-        const { requestId } = dispatch;
-        const claim = { phase: 'claim', connectionId };
-        const result = {
-          phase: 'result',
-          connectionId,
-          result: { status: 'ok', models: [model, model, { id: 'echo', name: token }] },
-        };
-        expect((await probeRequest(s, requestId, otherRunner.token, claim)).status).toBe(404);
-        const stale = await probeRequest(s, requestId, runner.token, {
-          ...claim,
-          connectionId: 'stale',
+  test('lists upstream models via x-goog-api-key for API key subscriptions, strips internal/echoed entries, and maps auth failures', async () => {
+    const token = `AIzaSyA${'p'.repeat(28)}`;
+    let nextStatus = 200;
+    const s = bootServer({
+      githubFetch: async () => new Response('[]'),
+      providerTestFetch: async (_url, init) => {
+        expect(new Headers(init?.headers).get('x-goog-api-key')).toBe(token);
+        if (nextStatus !== 200) return new Response('{}', { status: nextStatus });
+        return Response.json({
+          models: [
+            { name: 'models/gemini-2.5-pro', displayName: 'Gemini 2.5 Pro' },
+            { name: 'models/chat_20706', displayName: 'Internal' },
+            { name: 'models/gemini-echo', displayName: `Echo ${token}` },
+          ],
         });
-        expect(stale.status).toBe(404);
-        expect((await probeRequest(s, requestId, runner.token, result)).status).toBe(404);
-        const credential = await probeRequest(s, requestId, runner.token, claim);
-        expect(credential.status).toBe(200);
-        expect(credential.headers.get('cache-control')).toBe('no-store');
-        expect(await credential.json()).toEqual({ token });
-        expect((await probeRequest(s, requestId, runner.token, claim)).status).toBe(404);
-        expect((await probeRequest(s, requestId, runner.token, result)).status).toBe(200);
-        expect((await probeRequest(s, requestId, runner.token, result)).status).toBe(404);
-        const response = await pending;
-        expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({
-          status: 'ok',
-          models: [{ ...model, name: expectedName }],
-        });
-      }
-    },
-  );
-
-  test.each(['signed-out host account', 'no active account'] as const)(
-    'uses the selected API key with %s',
-    async (active) => {
-      const s = bootServer();
-      const runner = await enrollProbeRunner(s, 'signed-out-runner', false);
-      seedRoute(s, 'session', {
-        provider: 'antigravity',
-        modelId: 'gemini-4-carbon',
-        machineId: runner.machineId,
-      });
-      const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-      const hostResponse = await req(s.app, 'POST', path, { label: 'Host account' });
-      expect(hostResponse.status).toBe(201);
-      const host = (await hostResponse.json()) as { id: string; enabled: boolean };
-      const token = `AIzaSyA${'k'.repeat(28)}`;
-      const selectedResponse = await req(s.app, 'POST', path, { label: 'Selected API key', token });
-      expect(selectedResponse.status).toBe(201);
-      const selected = (await selectedResponse.json()) as { id: string; enabled: boolean };
-      expect(host.enabled).toBe(true);
-      expect(selected.enabled).toBe(false);
-      const disableHost = async () => {
-        expect((await req(s.app, 'POST', `${path}/${host.id}/disable`)).status).toBe(200);
-      };
-      if (active === 'no active account') await disableHost();
-
-      const dispatched = deferred<string>();
-      disposables.push(
-        s.machineHub.subscribeMachine(s.team.id, runner.machineId, (event) => {
-          if (event.type === 'antigravity.models') dispatched.resolve(event.requestId);
-        }),
-      );
-      const pending = req(s.app, 'POST', `${path}/${selected.id}/upstream-models`);
-      const requestId = await Promise.race([dispatched.promise, pending.then(() => null)]);
-      expect(
-        requestId,
-        'The selected API key should not need another account’s login',
-      ).not.toBeNull();
-      if (requestId === null) throw new Error('No probe dispatched');
-      const connectionId = s.machineHub.connectionId(runner.machineId);
-      const claim = await probeRequest(s, requestId, runner.token, {
-        phase: 'claim',
-        connectionId,
-      });
-      expect(claim.status).toBe(200);
-      expect(await claim.json()).toEqual({ token });
-      if (active === 'signed-out host account') await disableHost();
-      const models = [{ id: 'fixture-model', name: 'Selected model' }];
-      const result = await probeRequest(s, requestId, runner.token, {
-        phase: 'result',
-        connectionId,
-        result: { status: 'ok', models },
-      });
-      expect(result.status).toBe(200);
-      expect(await (await pending).json()).toEqual({ status: 'ok', models });
-    },
-  );
-
-  test.each([1, 2])(
-    'overlapping lookups return each account’s own catalog with %i Runner(s)',
-    async (count) => {
-      const s = bootServer();
-      const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-      const createAccount = async (suffix: string) => {
-        const token = `AIzaSyA${suffix.repeat(29)}`;
-        const response = await req(s.app, 'POST', path, { label: `Account ${suffix}`, token });
-        expect(response.status).toBe(201);
-        const { id } = (await response.json()) as { id: string };
-        return { id, token, models: [{ id: `fixture-${suffix}`, name: `Model ${suffix}` }] };
-      };
-      const first = await createAccount('a');
-      const second = await createAccount('b');
-      const runners = [await enrollProbeRunner(s, 'primary')];
-      if (count === 2) runners.push(await enrollProbeRunner(s, 'backup'));
-      runners.sort((a, b) => (a.machineId < b.machineId ? -1 : 1));
-      const events = runners.map(() => [deferred<string>(), deferred<string>()] as const);
-      for (const [index, runner] of runners.entries()) {
-        seedRoute(s, index === 0 ? 'session' : 'review', {
-          provider: 'antigravity',
-          modelId: 'gemini-4-carbon',
-          machineId: runner.machineId,
-        });
-        let eventIndex = 0;
-        disposables.push(
-          s.machineHub.subscribeMachine(s.team.id, runner.machineId, (event) => {
-            if (event.type === 'antigravity.models')
-              events[index]?.[eventIndex++]?.resolve(event.requestId);
-          }),
-        );
-      }
-      const start = (account: typeof first) =>
-        req(s.app, 'POST', `${path}/${account.id}/upstream-models`);
-      const claim = async (
-        runnerIndex: number,
-        eventIndex: 0 | 1,
-        pending: Promise<Response>,
-        token: string,
-      ) => {
-        const runner = runners[runnerIndex]!;
-        const requestId = await Promise.race([
-          events[runnerIndex]![eventIndex].promise,
-          pending.then(() => null),
-        ]);
-        expect(requestId, 'The lookup returned without dispatching its probe').not.toBeNull();
-        if (requestId === null) throw new Error('No probe dispatched');
-        const connectionId = s.machineHub.connectionId(runner.machineId);
-        const response = await probeRequest(s, requestId, runner.token, {
-          phase: 'claim',
-          connectionId,
-        });
-        expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({ token });
-        return async (models: typeof first.models) => {
-          const result = await probeRequest(s, requestId, runner.token, {
-            phase: 'result',
-            connectionId,
-            result: { status: 'ok', models },
-          });
-          expect(result.status).toBe(200);
-          expect(await (await pending).json()).toEqual({ status: 'ok', models });
-        };
-      };
-      const finishFirst = await claim(0, 0, start(first), first.token);
-      const pendingSecond = start(second);
-      if (count === 2) {
-        const finishSecond = await claim(1, 0, pendingSecond, second.token);
-        await finishSecond(second.models);
-        await finishFirst(first.models);
-      } else {
-        const beforeFirstFinished = await Promise.race([
-          events[0]![1].promise.then(() => 'dispatched'),
-          pendingSecond.then(() => 'returned'),
-          new Promise<string>((resolve) => setImmediate(() => resolve('waiting'))),
-        ]);
-        expect(beforeFirstFinished).toBe('waiting');
-        await finishFirst(first.models);
-        const finishSecond = await claim(0, 1, pendingSecond, second.token);
-        await finishSecond(second.models);
-      }
-    },
-  );
-
-  test.each(['deleted', 'route-changed', 'runner-retired', 'default-changed'] as const)(
-    'rechecks %s authorization before releasing a pending probe credential',
-    async (change) => {
-      const s = bootServer();
-      disposables.push(() => s.dispose());
-      const runner = await enrollProbeRunner(s, 'changing-runner');
-      const nextDefault =
-        change === 'default-changed' ? await enrollProbeRunner(s, 'next-default') : null;
-      if (nextDefault !== null) {
-        s.db
-          .update(team)
-          .set({ defaultMachineId: runner.machineId })
-          .where(eq(team.id, s.team.id))
-          .run();
-      }
-      const ruleId = seedRoute(s, 'session', {
-        provider: 'antigravity',
-        modelId: 'gemini-4-carbon',
-        machineId: nextDefault === null ? runner.machineId : null,
-      });
-      const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-      const created = await req(s.app, 'POST', path, {
-        label: 'Changing',
-        token: `AIzaSyA${'h'.repeat(28)}`,
-      });
-      const { id } = (await created.json()) as { id: string };
-      const event = deferred<string>();
-      const controller = new AbortController();
-      disposables.push(
-        s.machineHub.subscribeMachine(s.team.id, runner.machineId, (message) => {
-          if (message.type === 'antigravity.models') event.resolve(message.requestId);
-        }),
-      );
-      const pending = s.app.request(`${path}/${id}/upstream-models`, {
-        method: 'POST',
-        signal: controller.signal,
-      });
-      const requestId = await Promise.race([
-        event.promise,
-        Promise.resolve(pending).then(() => null),
-      ]);
-      if (requestId === null) throw new Error('No probe dispatched');
-      if (change === 'deleted')
-        expect((await req(s.app, 'DELETE', `${path}/${id}`)).status).toBe(204);
-      if (change === 'route-changed')
-        s.db.update(routingRule).set({ provider: 'devin' }).where(eq(routingRule.id, ruleId)).run();
-      if (change === 'runner-retired')
-        s.db
-          .update(machineTable)
-          .set({ retiredAt: 1 })
-          .where(eq(machineTable.id, runner.machineId))
-          .run();
-      if (nextDefault !== null) {
-        s.db
-          .update(team)
-          .set({ defaultMachineId: nextDefault.machineId })
-          .where(eq(team.id, s.team.id))
-          .run();
-      }
-      const claim = await probeRequest(s, requestId, runner.token, {
-        phase: 'claim',
-        connectionId: s.machineHub.connectionId(runner.machineId),
-      });
-      controller.abort();
-      await pending;
-      expect(claim.status).toBe(404);
-    },
-  );
-
-  test.each(['ok', 'failed'] as const)(
-    'rejects a Runner %s result if the routing rule changed after claim',
-    async (status) => {
-      const s = bootServer();
-      const runner = await enrollProbeRunner(s, 'revoked-after-claim');
-      const ruleId = seedRoute(s, 'session', {
-        provider: 'antigravity',
-        modelId: 'gemini-4-carbon',
-        machineId: runner.machineId,
-      });
-      const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-      const token = `AIzaSyA${'j'.repeat(28)}`;
-      const created = await req(s.app, 'POST', path, { label: 'Probe account', token });
-      const { id } = (await created.json()) as { id: string };
-      const dispatched = deferred<string>();
-      disposables.push(
-        s.machineHub.subscribeMachine(s.team.id, runner.machineId, (message) => {
-          if (message.type === 'antigravity.models') dispatched.resolve(message.requestId);
-        }),
-      );
-      const pending = req(s.app, 'POST', `${path}/${id}/upstream-models`);
-      const requestId = await Promise.race([dispatched.promise, pending.then(() => null)]);
-      if (requestId === null) throw new Error('No probe dispatched');
-      const connectionId = s.machineHub.connectionId(runner.machineId);
-      const claim = await probeRequest(s, requestId, runner.token, {
-        phase: 'claim',
-        connectionId,
-      });
-      expect(await claim.json()).toEqual({ token });
-      s.db
-        .update(routingRule)
-        .set(status === 'ok' ? { modelId: 'gemini-4-argon' } : { provider: 'devin' })
-        .where(eq(routingRule.id, ruleId))
-        .run();
-      const responseBody = {
-        phase: 'result',
-        connectionId,
-        result:
-          status === 'ok'
-            ? { status, models: [{ id: 'claimed-model', name: 'Claimed model' }] }
-            : { status, failure: 'upstream' },
-      };
-      const result = await probeRequest(s, requestId, runner.token, responseBody);
-      expect(result.status).toBe(409);
-      expect(await result.json()).toMatchObject({ code: 'probe-authorization-changed' });
-      expect((await probeRequest(s, requestId, runner.token, responseBody)).status).toBe(404);
-      expect(await (await pending).json()).toMatchObject({ status: 'fallback', failure: 'auth' });
-    },
-  );
-
-  test('disconnecting a probe returns the labelled fallback and invalidates the request', async () => {
-    const s = bootServer({ githubFetch: async () => new Response('[]') });
-    const runner = await enrollProbeRunner(s, 'disconnecting-runner');
-    seedRoute(s, 'session', {
-      provider: 'antigravity',
-      modelId: 'gemini-4-carbon',
-      machineId: runner.machineId,
-    });
-    const request = deferred<string>();
-    disposables.push(
-      s.machineHub.subscribeMachine(s.team.id, runner.machineId, (message) => {
-        if (message.type === 'antigravity.models') request.resolve(message.requestId);
-      }),
-    );
-    const connectionId = s.machineHub.connectionId(runner.machineId);
-    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-    const created = await req(s.app, 'POST', path, {
-      label: 'Disconnect',
-      token: `AIzaSyA${'d'.repeat(28)}`,
-    });
-    const { id } = (await created.json()) as { id: string };
-    const pending = req(s.app, 'POST', `${path}/${id}/upstream-models`);
-    const requestId = await Promise.race([request.promise, pending.then(() => null)]);
-    if (requestId === null) throw new Error('No probe dispatched');
-    s.machineHub.releaseMachine(runner.machineId);
-    const late = await probeRequest(s, requestId, runner.token, { phase: 'claim', connectionId });
-    expect(late.status).toBe(404);
-    expect(await (await pending).json()).toMatchObject({
-      status: 'fallback',
-      failure: 'not-found',
-    });
-  });
-  test('falls back rather than returning the runner login single-model list for a token subscription', async () => {
-    const s = bootServer({ githubFetch: async () => new Response('[]') });
-    disposables.push(() => s.dispose());
-    insertMachine(s, {
-      name: 'agy-personal-login',
-      capabilities: {
-        mcpServers: [],
-        skills: [],
-        antigravity: {
-          installed: true,
-          authenticated: true,
-          models: [{ id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' }],
-        },
       },
     });
+    disposables.push(() => s.dispose());
     const created = await req(s.app, 'POST', `/api/teams/${s.team.id}/antigravity-subscriptions`, {
       label: 'Paid subscription',
-      token: `AIzaSyA${'p'.repeat(28)}`,
+      token,
     });
     const sub = (await created.json()) as { id: string };
-    const res = await req(
+    const okRes = await req(
       s.app,
       'POST',
       `/api/teams/${s.team.id}/antigravity-subscriptions/${sub.id}/upstream-models`,
     );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
-      status: 'fallback',
-      failure: 'not-found',
-      httpStatus: null,
-      models: DEFAULT_ANTIGRAVITY_MODELS.map(({ id, name }) => ({ id, name })),
+    expect(okRes.status).toBe(200);
+    expect(await okRes.json()).toEqual({
+      status: 'ok',
+      models: [{ id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' }],
     });
 
     const rateLimited = await req(
@@ -1841,6 +1352,27 @@ describe('antigravity upstream models', () => {
       `/api/teams/${s.team.id}/antigravity-subscriptions/${sub.id}/upstream-models`,
     );
     expect(rateLimited.status).toBe(429);
+
+    nextStatus = 403;
+    const secondCreated = await req(
+      s.app,
+      'POST',
+      `/api/teams/${s.team.id}/antigravity-subscriptions`,
+      { label: 'Bad key', token },
+    );
+    const bad = (await secondCreated.json()) as { id: string };
+    const authFail = await req(
+      s.app,
+      'POST',
+      `/api/teams/${s.team.id}/antigravity-subscriptions/${bad.id}/upstream-models`,
+    );
+    expect(authFail.status).toBe(200);
+    expect(await authFail.json()).toEqual({
+      status: 'fallback',
+      failure: 'auth',
+      httpStatus: 403,
+      models: DEFAULT_ANTIGRAVITY_MODELS.map(({ id, name }) => ({ id, name })),
+    });
   });
 
   test('lists distinct models from the explicitly selected Runner', async () => {
@@ -1904,7 +1436,10 @@ describe('antigravity upstream models', () => {
   });
 
   test('labels the built-in list as fallback for no probe runner or no stored credential', async () => {
-    const s = bootServer({ githubFetch: async () => new Response('[]') });
+    const s = bootServer({
+      githubFetch: async () => new Response('[]'),
+      providerTestFetch: async () => new Response('{}', { status: 404 }),
+    });
     disposables.push(() => s.dispose());
     insertMachine(s, {
       name: 'plain-box',
@@ -1952,7 +1487,10 @@ describe('antigravity upstream models', () => {
   });
 
   test('lists the full CLI model catalog reported by an authenticated Runner for a host-login subscription while ignoring retired Runners', async () => {
-    const s = bootServer({ githubFetch: async () => new Response('[]') });
+    const s = bootServer({
+      githubFetch: async () => new Response('[]'),
+      providerTestFetch: async () => new Response('{}', { status: 404 }),
+    });
     disposables.push(() => s.dispose());
     const fullCliModels = [
       { id: 'gemini-4-neon', name: 'Gemini 4 Neon' },
@@ -2157,217 +1695,18 @@ describe('antigravity upstream models', () => {
     });
   });
 
-  test('stores durable refresh-token OAuth bound to refresh-derived subject, blocks account-swap and paired verify, and allows bound renewal after auth failure', async () => {
-    const ownerToken = 'durable-oauth-owner-token-0123456789abcdef';
-    const s = bootServer({ authToken: ownerToken, githubFetch: async () => new Response('[]') });
-    disposables.push(() => s.dispose());
-    const ownerHeaders = { authorization: `Bearer ${ownerToken}` };
-    const call = (
-      method: string,
-      url: string,
-      headers: Record<string, string>,
-      body?: unknown,
-    ): Promise<Response> =>
-      Promise.resolve(
-        s.app.request(url, {
-          method,
-          headers: {
-            ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-            ...headers,
-          },
-          body: body !== undefined ? JSON.stringify(body) : undefined,
-        }),
-      );
-    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-    const refreshA = `1//0gDurableRefreshA_${'a'.repeat(32)}`;
-    const refreshB = `1//0gDurableRefreshB_${'b'.repeat(32)}`;
-    const refreshOther = `1//0gDurableRefreshOther_${'o'.repeat(32)}`;
-    const refreshRevoked = `1//0gDurableRefreshRevoked_${'r'.repeat(32)}`;
-    const accessA = `ya29.${'a'.repeat(64)}`;
-    const accessB = `ya29.${'b'.repeat(64)}`;
-    const accessOther = `ya29.${'o'.repeat(64)}`;
-    const expiresAt = Date.now() + 3_600_000;
-
-    const prevBin = process.env.AGY_BIN;
-    const binDir = makeTestTempDir('agy-verify-durable-');
-    const stateFile = join(binDir, 'revoked.flag');
-    disposables.push(() => {
-      if (prevBin === undefined) delete process.env.AGY_BIN;
-      else process.env.AGY_BIN = prevBin;
-      releaseTestTempDir(binDir);
-    });
-    const fakeBin = join(binDir, 'fake-agy.sh');
-    writeFileSync(
-      fakeBin,
-      [
-        '#!/bin/sh',
-        `exec "${process.execPath}" --input-type=module -e '`,
-        'import { existsSync, readFileSync, writeFileSync } from "node:fs";',
-        'import { createInterface } from "node:readline";',
-        'const send = (o) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...o }) + "\\n");',
-        'const force = process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE;',
-        'const tokenPath = process.env.HOME + "/.gemini/antigravity-acp/antigravity-oauth-token";',
-        'const tok = JSON.parse(readFileSync(tokenPath, "utf8"));',
-        'const refresh = tok.token?.refresh_token;',
-        `const minted = refresh === "${refreshA}" && !existsSync(${JSON.stringify(stateFile)}) ? "${accessA}" : refresh === "${refreshB}" ? "${accessB}" : refresh === "${refreshOther}" ? "${accessOther}" : null;`,
-        'for await (const line of createInterface({ input: process.stdin })) {',
-        '  const m = JSON.parse(line);',
-        '  if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: 1 } });',
-        '  if (m.method === "session/new") {',
-        '    if (force === "1" && minted !== null) {',
-        '      tok.token.access_token = minted;',
-        '      tok.token.expiry = new Date(Date.now() + 3600000).toISOString();',
-        '      writeFileSync(tokenPath, JSON.stringify(tok));',
-        '      send({ id: m.id, result: { sessionId: "ok" } });',
-        '    } else {',
-        '      send({ id: m.id, error: { code: -32000, message: "Authentication required" } });',
-        '    }',
-        '  }',
-        '}',
-        "'",
-      ].join('\n'),
-      { mode: 0o755 },
-    );
-    process.env.AGY_BIN = fakeBin;
-
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
-        expect(url).toBe('https://oauth2.googleapis.com/tokeninfo');
-        const bearer = new Headers(init?.headers).get('authorization');
-        if (bearer === `Bearer ${accessA}` || bearer === `Bearer ${accessB}`) {
-          return Response.json({ expires_in: '3600', sub: 'sub-same' });
-        }
-        if (bearer === `Bearer ${accessOther}`) {
-          return Response.json({ expires_in: '3600', sub: 'sub-other' });
-        }
-        return Response.json({ error: 'invalid_token' }, { status: 400 });
-      }),
-    );
-
-    const leaked = await call('POST', path, ownerHeaders, {
-      label: `Oops ${refreshA}`,
-      token: accessA,
-      expiresAt,
-      refreshToken: refreshA,
-    });
-    expect(leaked.status).toBe(400);
-
-    const unverified = await call('POST', path, ownerHeaders, {
-      label: 'Bad refresh',
-      refreshToken: refreshRevoked,
-      authMethod: 'consumer',
-    });
-    expect(unverified.status).toBe(400);
-
-    const mismatchedCreate = await call('POST', path, ownerHeaders, {
-      label: 'Cross account',
-      token: accessA,
-      expiresAt,
-      refreshToken: refreshOther,
-      authMethod: 'consumer',
-    });
-    expect(mismatchedCreate.status).toBe(400);
-
-    const created = await call('POST', path, ownerHeaders, {
-      label: 'Portable Google',
-      refreshToken: refreshA,
-      authMethod: 'consumer',
-    });
-    expect(created.status).toBe(201);
-    const body = (await created.json()) as {
-      id: string;
-      hasToken: boolean;
-      oauthPersonal?: boolean;
-      expiresAt: number | null;
-    };
-    expect(body).toMatchObject({
-      hasToken: true,
-      oauthPersonal: true,
-      expiresAt: null,
-    });
-    expect(JSON.stringify(body)).not.toContain(refreshA);
-
-    const patchLeak = await call('PATCH', `${path}/${body.id}`, ownerHeaders, {
-      label: `leak-${refreshA}`,
-    });
-    expect(patchLeak.status).toBe(400);
-
-    const healthyOverwrite = await call('POST', `${path}/${body.id}/attach-oauth`, ownerHeaders, {
-      kind: 'oauth-personal',
-      token: accessB,
-      expiresAt,
-      refreshToken: refreshB,
-    });
-    expect(healthyOverwrite.status).toBe(409);
-
-    const issued = await call('POST', '/api/remote/pairing', ownerHeaders);
-    expect(issued.status).toBe(201);
-    const { code } = (await issued.json()) as { code: string };
-    const paired = await redeemTestPairing(s.app, code, 'phone');
-    expect(paired.status).toBe(201);
-    const { token: deviceToken } = (await paired.json()) as { token: string };
-
-    writeFileSync(stateFile, 'revoked');
-    const failedVerify = await call('POST', `${path}/${body.id}/verify`, {
-      authorization: `Bearer ${deviceToken}`,
-    });
-    expect(failedVerify.status).toBe(200);
-    expect(await failedVerify.json()).toMatchObject({ ok: false, reason: 'auth' });
-
-    const swappedRenew = await call('POST', `${path}/${body.id}/attach-oauth`, ownerHeaders, {
-      kind: 'oauth-personal',
-      token: accessB,
-      expiresAt,
-      refreshToken: refreshOther,
-      authMethod: 'consumer',
-    });
-    expect(swappedRenew.status).toBe(400);
-
-    const otherSubjectRenew = await call('POST', `${path}/${body.id}/attach-oauth`, ownerHeaders, {
-      kind: 'oauth-personal',
-      refreshToken: refreshOther,
-      authMethod: 'consumer',
-    });
-    expect(otherSubjectRenew.status).toBe(409);
-
-    const renewed = await call('POST', `${path}/${body.id}/attach-oauth`, ownerHeaders, {
-      kind: 'oauth-personal',
-      token: accessB,
-      expiresAt,
-      refreshToken: refreshB,
-      authMethod: 'consumer',
-    });
-    expect(renewed.status).toBe(200);
-    expect(await renewed.json()).toMatchObject({
-      id: body.id,
-      hasToken: true,
-      oauthPersonal: true,
-      expiresAt: null,
-    });
-
-    const okVerify = await call('POST', `${path}/${body.id}/verify`, ownerHeaders);
-    expect(okVerify.status).toBe(200);
-    expect(await okVerify.json()).toMatchObject({
-      ok: true,
-      check: { command: 'agy acp · Portable Google OAuth' },
-    });
-
-    const epipeBin = join(binDir, 'early-exit-agy.sh');
-    writeFileSync(epipeBin, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-    process.env.AGY_BIN = epipeBin;
-    const earlyExit = await call('POST', path, ownerHeaders, {
-      label: 'Early exit probe',
-      refreshToken: refreshB,
-      authMethod: 'consumer',
-    });
-    expect(earlyExit.status).toBe(502);
-  });
-
-  test('PATCH rotates non-OAuth Antigravity token in place and rejects raw OAuth access tokens', async () => {
+  test('PATCH rotates API key token in place and rejects token patches on host connections', async () => {
     const s = bootServer({ githubFetch: async () => new Response('[]') });
     disposables.push(() => s.dispose());
     const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
+    const hostCreated = await req(s.app, 'POST', path, { label: 'Host account' });
+    expect(hostCreated.status).toBe(201);
+    const { id: hostId } = (await hostCreated.json()) as { id: string };
+    const rejectHostToken = await req(s.app, 'PATCH', `${path}/${hostId}`, {
+      token: `AIzaSyA${'x'.repeat(28)}`,
+    });
+    expect(rejectHostToken.status).toBe(400);
+
     const initialKey = `AIzaSyA${'a'.repeat(28)}`;
     const created = await req(s.app, 'POST', path, {
       label: 'Gemini Key Account',
@@ -2380,12 +1719,6 @@ describe('antigravity upstream models', () => {
       .from(antigravitySubscription)
       .where(eq(antigravitySubscription.id, id))
       .get();
-
-    const rejectOauth = await req(s.app, 'PATCH', `${path}/${id}`, {
-      token: `ya29.${'x'.repeat(40)}`,
-    });
-    expect(rejectOauth.status).toBe(400);
-    expect(await rejectOauth.text()).toContain('Use Google sign-in to refresh OAuth credentials');
 
     const rotatedKey = `AIzaSyB${'b'.repeat(28)}`;
     const patched = await req(s.app, 'PATCH', `${path}/${id}`, { token: rotatedKey });

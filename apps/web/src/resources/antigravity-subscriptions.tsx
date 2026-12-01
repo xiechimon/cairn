@@ -1,7 +1,6 @@
 import type {
   AntigravityLocalStatus,
   AntigravityLoginOutcome,
-  AntigravityOAuthStepCredential,
   AntigravityRunnerLogin,
   AntigravitySignInOutcome,
   AntigravitySubscriptionListEntry,
@@ -60,7 +59,7 @@ function useAntigravityLogin(bridge: AntigravityBridge | null) {
   );
 
   const start = async (
-    save: (credential: AntigravityOAuthStepCredential) => Promise<DesktopSubscriptionMetadata>,
+    save: (runnerId: string | undefined) => Promise<DesktopSubscriptionMetadata>,
   ): Promise<AntigravityLoginOutcome> => {
     if (bridge === null || activeRef.current) return { ok: false, reason: 'busy' };
     activeRef.current = true;
@@ -70,7 +69,7 @@ function useAntigravityLogin(bridge: AntigravityBridge | null) {
       .catch((): AntigravitySignInOutcome => ({ ok: false, reason: 'failed' }));
     let saveFailure = 'save';
     const outcome: AntigravityLoginOutcome = signedIn.ok
-      ? await save(signedIn.credential).then(
+      ? await save(signedIn.runnerId).then(
           (subscription): AntigravityLoginOutcome => ({ ok: true, subscription }),
           (error: unknown): AntigravityLoginOutcome => {
             saveFailure = saveFailureReason(error);
@@ -198,10 +197,10 @@ export function AntigravityReloginDialog({
 
   const startSignIn = async () => {
     if (!canSignIn || loginActive) return;
-    const outcome = await login.start((credential) =>
+    const outcome = await login.start((runnerId) =>
       saveAntigravitySignIn(
         teamId,
-        credential,
+        runnerId,
         target.attachInPlace ? { attachTo: target.id } : { label: target.label },
       ),
     );
@@ -349,8 +348,8 @@ export function AddAntigravitySubscriptionDialog({
     setImportFailed(false);
     const name = label.trim();
     try {
-      const outcome = await login.start((credential) =>
-        saveAntigravitySignIn(teamId, credential, { label: name }),
+      const outcome = await login.start((runnerId) =>
+        saveAntigravitySignIn(teamId, runnerId, { label: name }),
       );
       if (outcome.ok) onLocalCreated(outcome.subscription);
     } finally {
@@ -610,8 +609,8 @@ export function AntigravityRelogin({
                 return;
               }
               void login
-                .start((credential) =>
-                  saveAntigravitySignIn(teamId, credential, { attachTo: subscription.id }),
+                .start((signedRunnerId) =>
+                  saveAntigravitySignIn(teamId, signedRunnerId, { attachTo: subscription.id }),
                 )
                 .then((outcome) => {
                   if (!outcome.ok) return;

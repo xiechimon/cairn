@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  chmodSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -28,9 +29,11 @@ export const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 60 * 60_000;
 export const PROVIDER_UPDATE_CHECKS_ENV = 'CAIRN_PROVIDER_UPDATE_CHECKS';
 
 const installMarkerSchema = z.object({
+  runtime: z.string().optional(),
   version: z.string(),
   url: z.string(),
   archiveSha256: z.string().optional(),
+  archiveSha512: z.string().optional(),
   tarballSha1: z.string().optional(),
   binRelPath: z.string(),
   binSha256: z.string(),
@@ -69,7 +72,9 @@ export interface ManagedRuntimeRelease {
 export interface ManagedRuntimeStaged {
   binRelPath: string;
   args: string[];
+  runtime?: string;
   archiveSha256?: string;
+  archiveSha512?: string;
   tarballSha1?: string;
 }
 
@@ -92,7 +97,12 @@ export interface ManagedRuntimeChannelContext {
 export interface ManagedRuntimeChannel<
   TRelease extends ManagedRuntimeRelease = ManagedRuntimeRelease,
 > {
-  readonly id: ManagedUpdateRuntime | 'agent-desktop' | 'agent-browser' | 'chrome-for-testing';
+  readonly id:
+    | ManagedUpdateRuntime
+    | 'antigravity'
+    | 'agent-desktop'
+    | 'agent-browser'
+    | 'chrome-for-testing';
   readonly defaultArgs: readonly string[];
   resolveRelease(
     ctx: ManagedRuntimeChannelContext,
@@ -108,6 +118,7 @@ export interface ManagedRuntimeChannel<
     staged: ManagedRuntimeValidationInput,
     ctx: ManagedRuntimeChannelContext,
   ): Promise<ManagedRuntimeValidationResult>;
+  acceptMarker?(marker: { runtime?: string; version: string }): boolean;
 }
 
 export interface ManagedRuntime {
@@ -181,6 +192,7 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
   function installFor(versionDir: string): ManagedRuntimeInstall | null {
     const marker = markerOf(versionDir);
     if (marker === null || invalidRelativePath(marker.binRelPath)) return null;
+    if (channel.acceptMarker !== undefined && !channel.acceptMarker(marker)) return null;
     const binPath = join(versionDir, marker.binRelPath);
     try {
       if (!contains(realpathSync(versionDir), realpathSync(binPath))) return null;
@@ -275,6 +287,9 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
       if (dir === activeDir) continue;
       if ((leases.get(dir) ?? 0) > 0) continue;
       try {
+        try {
+          chmodSync(dir, 0o700);
+        } catch {}
         rmSync(dir, { recursive: true, force: true });
       } catch {}
     }
@@ -351,6 +366,18 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
       return { acquired: false };
     }
     try {
+      try {
+        for (const entry of readdirSync(root)) {
+          if (!entry.startsWith('.staging-')) continue;
+          const stale = join(root, entry);
+          try {
+            chmodSync(stale, 0o700);
+          } catch {}
+          try {
+            rmSync(stale, { recursive: true, force: true });
+          } catch {}
+        }
+      } catch {}
       return { acquired: true, value: await fn() };
     } finally {
       try {
@@ -419,9 +446,11 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
         throw new Error(checked.reason);
       }
       const marker: InstallMarker = {
+        ...(staged.runtime !== undefined ? { runtime: staged.runtime } : {}),
         version: release.version,
         url: release.url,
         ...(staged.archiveSha256 !== undefined ? { archiveSha256: staged.archiveSha256 } : {}),
+        ...(staged.archiveSha512 !== undefined ? { archiveSha512: staged.archiveSha512 } : {}),
         ...(staged.tarballSha1 !== undefined ? { tarballSha1: staged.tarballSha1 } : {}),
         binRelPath: staged.binRelPath,
         binSha256: sha256File(stagedBin),
@@ -437,6 +466,9 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
         );
       }
       mkdirSync(join(root, 'versions'), { recursive: true });
+      try {
+        chmodSync(versionDir, 0o700);
+      } catch {}
       rmSync(versionDir, { recursive: true, force: true });
       renameSync(staging, versionDir);
       writeCurrentPointer(release.version);

@@ -54,14 +54,6 @@ import {
   agentDesktopInstallRoot,
   createAgentDesktopManaged,
 } from './backend/agent-desktop-managed.js';
-import {
-  type AntigravityInstall,
-  type AntigravityManaged,
-  type AntigravityProbeOutcome,
-  antigravityInstallRoot,
-  createAntigravityManaged,
-} from './backend/antigravity-managed.js';
-import { probeAntigravitySubscriptionModels } from './backend/antigravity-subscription-models.js';
 import { probeAntigravityUsage } from './backend/antigravity-usage.js';
 import { createClaudeCodeBackend } from './backend/claude-code.js';
 import { readCodexLogin } from './backend/codex-login.js';
@@ -72,7 +64,15 @@ import { runModelTurnProbe } from './backend/model-turn-probe.js';
 import { type DaemonOtel, daemonOtelFromEnv } from './backend/otel.js';
 import { createPiBackend, piSessionPolicyLine } from './backend/pi.js';
 import { backfillRepositoryCaches } from './backend/repo-cache-backfill.js';
-import { createClaudeManaged, createDevinManaged } from './backend/runtime-channels.js';
+import {
+  type AntigravityInstall,
+  type AntigravityManaged,
+  type AntigravityProbeOutcome,
+  antigravityInstallRoot,
+  createAntigravityManaged,
+  createClaudeManaged,
+  createDevinManaged,
+} from './backend/runtime-channels.js';
 import {
   type ClaudeCodeAuthProbe,
   probeClaudeCodeAuth,
@@ -654,12 +654,10 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   let devinEnsureRetryAt = 0;
   let devinModels = loadDevinModels(paths);
   const learnedAntigravityModels = new Map<string, ModelSourceModel>();
-  const activeAntigravityVersions = new Map<string, number>();
   const antigravityManaged =
     opts.antigravityManaged ??
     createAntigravityManaged({
       root: antigravityInstallRoot(paths.home),
-      protectedVersions: () => activeAntigravityVersions.keys(),
       log: (line) => logger.machine(line),
       fetchImpl: installFetch,
     });
@@ -819,11 +817,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         };
       })(),
       executor: 'host' as const,
-      antigravityOAuthProfile: true,
       ...(client.claimModelTurn && client.finishModelTurn ? { modelTurnProbe: true as const } : {}),
-      ...(client.claimAntigravityModelProbe && client.finishAntigravityModelProbe
-        ? { antigravitySubscriptionModels: true as const }
-        : {}),
       ...(client.claimAntigravityUsageProbe && client.finishAntigravityUsageProbe
         ? { antigravityUsage: true as const }
         : {}),
@@ -875,13 +869,21 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       const runtimeKey = JSON.stringify([install.binPath, install.args]);
       if (antigravityBackend === null || antigravityBackend.key !== runtimeKey) {
         antigravityBackend?.backend.close?.();
-        const runtimeVersion = install.version;
         antigravityBackend = {
           key: runtimeKey,
           backend: createAcpBackend({
             harness: 'antigravity',
             command: install.binPath,
             args: install.args,
+            resolveLaunch: () => {
+              const lease = antigravityManaged.acquire?.();
+              if (lease === undefined) {
+                return { command: install.binPath, args: install.args, release: () => {} };
+              }
+              return lease === null
+                ? null
+                : { command: lease.command, args: lease.args, release: lease.release };
+            },
             permissions: 'allow-once',
             sessionResume: true,
             warmSessionIdleMs: ANTIGRAVITY_WARM_IDLE_MS,
@@ -900,17 +902,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
                   learnedAntigravityModels.set(model.id, model);
                 }
               }
-            },
-            acquireRuntime: () => {
-              activeAntigravityVersions.set(
-                runtimeVersion,
-                (activeAntigravityVersions.get(runtimeVersion) ?? 0) + 1,
-              );
-              return () => {
-                const next = (activeAntigravityVersions.get(runtimeVersion) ?? 1) - 1;
-                if (next > 0) activeAntigravityVersions.set(runtimeVersion, next);
-                else activeAntigravityVersions.delete(runtimeVersion);
-              };
             },
           }),
         };
@@ -1784,46 +1775,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       if (!signal.aborted) logger.machine('Provider model test delivery failed');
     }
   };
-  const deliverAntigravityModelProbe = async (
-    requestId: string,
-    connectionId: string,
-    signal: AbortSignal,
-  ) => {
-    if (!client.claimAntigravityModelProbe || !client.finishAntigravityModelProbe) return;
-    try {
-      const token = await client.claimAntigravityModelProbe(
-        requestId,
-        connectionId,
-        AbortSignal.any([signal, AbortSignal.timeout(3_000)]),
-      );
-      const install = antigravityManaged.current();
-      const result =
-        install === null
-          ? ({ status: 'failed', failure: 'not-found' } as const)
-          : await (() => {
-              const version = install.version;
-              activeAntigravityVersions.set(
-                version,
-                (activeAntigravityVersions.get(version) ?? 0) + 1,
-              );
-              return probeAntigravitySubscriptionModels(install, token, paths.home, signal)
-                .catch(() => ({ status: 'failed', failure: 'upstream' }) as const)
-                .finally(() => {
-                  const next = (activeAntigravityVersions.get(version) ?? 1) - 1;
-                  if (next > 0) activeAntigravityVersions.set(version, next);
-                  else activeAntigravityVersions.delete(version);
-                });
-            })();
-      await client.finishAntigravityModelProbe(
-        requestId,
-        connectionId,
-        result,
-        AbortSignal.any([signal, AbortSignal.timeout(2_000)]),
-      );
-    } catch {
-      if (!signal.aborted) logger.machine('Antigravity subscription model probe delivery failed');
-    }
-  };
   const deliverAntigravityUsageProbe = async (
     requestId: string,
     connectionId: string,
@@ -1836,25 +1787,18 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         connectionId,
         AbortSignal.any([signal, AbortSignal.timeout(3_000)]),
       );
-      const install = antigravityManaged.current();
+      const lease = antigravityManaged.acquire?.();
+      const install = lease ?? antigravityManaged.current();
       const realHome = process.env[ENV_VARS.agentImportHome] ?? homedir();
       const result =
         install === null
           ? ({ status: 'failed', failure: 'not-found' } as const)
-          : await (() => {
-              const version = install.version;
-              activeAntigravityVersions.set(
-                version,
-                (activeAntigravityVersions.get(version) ?? 0) + 1,
-              );
-              return probeAntigravityUsage(install, claim, paths.home, realHome, signal)
-                .catch(() => ({ status: 'failed', failure: 'upstream' }) as const)
-                .finally(() => {
-                  const next = (activeAntigravityVersions.get(version) ?? 1) - 1;
-                  if (next > 0) activeAntigravityVersions.set(version, next);
-                  else activeAntigravityVersions.delete(version);
-                });
-            })();
+          : await probeAntigravityUsage(install, claim, paths.home, realHome, signal)
+              .catch(() => ({ status: 'failed', failure: 'upstream' }) as const)
+              .finally(() => {
+                lease?.release();
+              });
+      if (install === null) lease?.release();
       await client.finishAntigravityUsageProbe(
         requestId,
         connectionId,
@@ -1976,9 +1920,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
                     `background task stop failed: ${err instanceof Error ? err.message : String(err)}`,
                   ),
                 );
-            }
-            if (ev.type === 'antigravity.models' && connectionId !== null) {
-              void deliverAntigravityModelProbe(ev.requestId, connectionId, probeSignal);
             }
             if (ev.type === 'provider.model-test' && connectionId !== null) {
               void deliverModelTurn(ev.requestId, connectionId, probeSignal);

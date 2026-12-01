@@ -32,6 +32,7 @@ export function desktopCredentialActions(
   appData: string,
   workerPath?: string,
   fetchImpl?: typeof fetch,
+  runnerId?: () => string | undefined,
 ) {
   const request = async (
     teamId: string,
@@ -92,11 +93,13 @@ export function desktopCredentialActions(
       const credential = readLocalAntigravityCredential();
       if (credential === null) return { ok: false, reason: 'no-key' };
       try {
-        const subscription = await post(target.teamId, 'antigravity-subscriptions', {
-          label: target.label,
-          ...credential,
-        });
-        return { ok: true, subscription };
+        const rid = runnerId?.();
+        const payload =
+          credential.kind === 'api-key'
+            ? { label: target.label, token: credential.token }
+            : { label: target.label, ...(rid !== undefined ? { runnerId: rid } : {}) };
+        const subscription = await post(target.teamId, 'antigravity-subscriptions', payload);
+        return { ok: true, subscription, ...(rid !== undefined ? { runnerId: rid } : {}) };
       } catch {
         return { ok: false, reason: 'save' };
       }

@@ -1,5 +1,4 @@
 import type {
-  AntigravityOAuthStepCredential,
   AntigravityRunnerLogin,
   AntigravitySubscription,
   AntigravitySubscriptionListEntry,
@@ -7,7 +6,6 @@ import type {
   AntigravitySubscriptionVerifyResult,
   ClaudeSubscriptionQuotaWindow,
   CreateAntigravitySubscription,
-  MachineAntigravityUsageProbeClaim,
   MachineCapabilities,
   MachineModelTurnClaim,
   PatchAntigravitySubscription,
@@ -17,16 +15,11 @@ import type {
   UpstreamModelsResult,
 } from '@cairn/shared';
 import {
-  ANTIGRAVITY_REFRESH_TOKEN_REGEX,
-  antigravityOAuthAuthMethodSchema,
-  antigravityOAuthStepCredentialSchema,
   DEFAULT_ANTIGRAVITY_MODELS,
-  isAntigravityOAuthAccessToken,
   isInternalAntigravityModelId,
   isRegisteredMachine,
 } from '@cairn/shared';
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, or } from 'drizzle-orm';
-import { z } from 'zod';
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   antigravitySubscription,
@@ -39,12 +32,8 @@ import {
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { antigravityProbedCatalog } from './antigravity-entitlements.js';
-import { dispatchAntigravityModelProbe } from './antigravity-model-probes.js';
 import {
-  probeAntigravityOAuth,
-  probeAntigravityOAuthAccessToken,
-  refreshAntigravityOAuthAccessToken,
+  fetchAntigravityApiKeyModels,
   verifyAntigravitySubscription,
 } from './antigravity-subscription-verification.js';
 import { dispatchAntigravityUsageProbe } from './antigravity-usage-probes.js';
@@ -76,9 +65,9 @@ export type AntigravityAccountStepsPage = {
 type Deps = {
   db: Db;
   box: SecretBox;
-  dataDir?: string;
   machineHub?: MachineWakeHub;
   verifyTimeoutMs?: number;
+  fetchImpl?: typeof fetch;
 };
 type Row = typeof antigravitySubscription.$inferSelect;
 type RunnerDb = Pick<Db, 'select' | 'update'>;
@@ -105,85 +94,23 @@ const quotaProbes = new WeakMap<
 export const ANTIGRAVITY_QUOTA_REFRESH_MS = 60_000;
 export const ANTIGRAVITY_QUOTA_FRESH_MS = 5 * 60_000;
 const OAUTH_CIPHER_PREFIX = 'oauth-personal:';
-const BOUND_OAUTH_CIPHER_PREFIX = `${OAUTH_CIPHER_PREFIX}v2:`;
-const googleSubjectSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,255}$/);
-const boundOAuthSchema = z.object({
-  token: z.string().refine(isAntigravityOAuthAccessToken),
-  tokenExpiresAt: z.number().int().positive().max(8_640_000_000_000_000).optional(),
-  refreshToken: z.string().regex(ANTIGRAVITY_REFRESH_TOKEN_REGEX).optional(),
-  authMethod: antigravityOAuthAuthMethodSchema.optional(),
-  subject: googleSubjectSchema,
-});
-const googleTokenInfoSchema = z.object({
-  expires_in: z.union([z.number(), z.string().regex(/^-?\d+$/)]),
-  sub: googleSubjectSchema,
-});
 
-type BoundOAuth = z.infer<typeof boundOAuthSchema>;
-type ResolvedSubscription = CreateAntigravitySubscription & {
-  googleSubject?: string;
-  tokenExpiresAt?: number;
-  models?: AntigravitySubscriptionModel[];
-};
+function isHostModeRow(row: Pick<Row, 'tokenCipher'>): boolean {
+  return row.tokenCipher === null || row.tokenCipher.startsWith(OAUTH_CIPHER_PREFIX);
+}
 
 function defaultSeedModels(): AntigravitySubscriptionModel[] {
   return DEFAULT_ANTIGRAVITY_MODELS.map(({ id, name }) => ({ id, name }));
 }
 
-function openBoundOAuth(box: SecretBox, cipher: string): BoundOAuth {
-  try {
-    return boundOAuthSchema.parse(
-      JSON.parse(box.open(cipher.slice(BOUND_OAUTH_CIPHER_PREFIX.length))),
-    );
-  } catch {
-    throw new Error('Unable to open the saved Antigravity OAuth credential.');
-  }
-}
-
-function sealBoundOAuth(box: SecretBox, payload: BoundOAuth): string {
-  return `${BOUND_OAUTH_CIPHER_PREFIX}${box.seal(JSON.stringify(payload))}`;
-}
-
-type LegacyOrBoundOAuth = {
-  token: string;
-  tokenExpiresAt?: number;
-  refreshToken?: string;
-  authMethod?: z.infer<typeof antigravityOAuthAuthMethodSchema>;
-  subject?: string;
-};
-
-function openStoredOAuth(box: SecretBox, cipher: string): LegacyOrBoundOAuth {
-  if (cipher.startsWith(BOUND_OAUTH_CIPHER_PREFIX)) return openBoundOAuth(box, cipher);
-  return { token: box.open(cipher.slice(OAUTH_CIPHER_PREFIX.length)) };
-}
-
-function secretValuesOfCipher(box: SecretBox, cipher: string): string[] {
-  if (cipher.startsWith(OAUTH_CIPHER_PREFIX)) {
-    const oauth = openStoredOAuth(box, cipher);
-    return [oauth.token, oauth.refreshToken].filter(
-      (value): value is string => value !== undefined && value.length > 0,
-    );
-  }
-  return [box.open(cipher)];
-}
-
-function isRefreshOAuthRow(box: SecretBox, cipher: string | null): boolean {
-  if (cipher === null || !cipher.startsWith(BOUND_OAUTH_CIPHER_PREFIX)) return false;
-  try {
-    return openBoundOAuth(box, cipher).refreshToken !== undefined;
-  } catch {
-    return false;
-  }
-}
-
 function toRecord(row: Row): AntigravitySubscription {
+  const hostMode = isHostModeRow(row);
   return {
     id: row.id,
     kind: 'antigravity-subscription',
     label: row.label,
-    hasToken: row.tokenCipher !== null,
-    ...(row.tokenCipher?.startsWith(OAUTH_CIPHER_PREFIX) ? { oauthPersonal: true as const } : {}),
-    ...(row.tokenCipher === null ? { runnerId: row.runnerId } : {}),
+    hasToken: !hostMode,
+    ...(hostMode ? { runnerId: row.runnerId } : {}),
     expiresAt: row.expiresAt,
     enabled: row.enabledAt !== null,
     enabledAt: row.enabledAt,
@@ -275,7 +202,10 @@ function bindRunner(db: RunnerDb, row: Row, runnerId: string): string | null {
       and(
         eq(antigravitySubscription.teamId, row.teamId),
         eq(antigravitySubscription.id, row.id),
-        isNull(antigravitySubscription.tokenCipher),
+        or(
+          isNull(antigravitySubscription.tokenCipher),
+          like(antigravitySubscription.tokenCipher, `${OAUTH_CIPHER_PREFIX}%`),
+        ),
         isNull(antigravitySubscription.runnerId),
       ),
     )
@@ -329,76 +259,25 @@ async function verifyRowCredentials(
   deps: Deps,
   row: Row,
   signal?: AbortSignal,
-  ownerInitiated = true,
 ): Promise<VerifiedCredentials> {
-  if (row.tokenCipher !== null) {
+  if (!isHostModeRow(row) && row.tokenCipher !== null) {
     const cipher = row.tokenCipher;
     return Promise.resolve()
       .then(async (): Promise<VerifiedCredentials> => {
-        if (!cipher.startsWith(OAUTH_CIPHER_PREFIX)) {
-          const result = await verifyAntigravitySubscription(deps.box.open(cipher));
-          return {
-            ...result,
-            command: 'Antigravity account API',
-            via: 'api',
-            ...(result.ok ? { seededModels: defaultSeedModels() } : {}),
-          };
-        }
-        const stored = openStoredOAuth(deps.box, cipher);
-        if (stored.refreshToken !== undefined) {
-          const probed = await probeAntigravityOAuth(
-            {
-              refreshToken: stored.refreshToken,
-              authMethod: stored.authMethod ?? 'consumer',
-            },
-            { dataDir: deps.dataDir, signal },
-          );
-          return {
-            ...probed.result,
-            command: 'agy acp · Portable Google OAuth',
-            via: 'cli',
-            ...(probed.result.ok
-              ? { seededModels: probed.models.length > 0 ? probed.models : defaultSeedModels() }
-              : {}),
-          };
-        }
-        if (row.expiresAt === null || row.expiresAt <= nowMs()) {
-          return {
-            ok: false,
-            reason: 'auth',
-            command: 'agy acp · Google OAuth',
-            via: 'cli',
-          };
-        }
-        if (!ownerInitiated) {
-          return {
-            ok: false,
-            reason: 'unavailable',
-            command: 'agy acp · Google OAuth',
-            via: 'cli',
-          };
-        }
-        const probed = await probeAntigravityOAuthAccessToken(
-          { token: stored.token, expiresAt: row.expiresAt },
-          { dataDir: deps.dataDir, signal },
-        );
+        const result = await verifyAntigravitySubscription(deps.box.open(cipher));
         return {
-          ...probed.result,
-          command: 'agy acp · Google OAuth',
-          via: 'cli',
-          ...(probed.result.ok
-            ? { seededModels: probed.models.length > 0 ? probed.models : defaultSeedModels() }
-            : {}),
+          ...result,
+          command: 'Antigravity account API',
+          via: 'api',
+          ...(result.ok ? { seededModels: defaultSeedModels() } : {}),
         };
       })
       .catch(
         (): VerifiedCredentials => ({
           ok: false,
           reason: 'failed',
-          command: cipher.startsWith(OAUTH_CIPHER_PREFIX)
-            ? 'agy acp · Google OAuth'
-            : 'Antigravity account API',
-          via: cipher.startsWith(OAUTH_CIPHER_PREFIX) ? 'cli' : 'api',
+          command: 'Antigravity account API',
+          via: 'api',
         }),
       );
   }
@@ -439,24 +318,20 @@ export function patchAntigravitySubscription(
   const row = subscriptionRow(deps.db, teamId, id);
   if (!row) throw notFound('Antigravity subscription connection');
   const effectiveLabel = patch.label ?? row.label;
+  const hostMode = isHostModeRow(row);
   if (patch.token !== undefined) {
-    if (isAntigravityOAuthAccessToken(patch.token)) {
-      throw new HttpError(400, 'Use Google sign-in to refresh OAuth credentials');
-    }
-    if (row.tokenCipher?.startsWith(OAUTH_CIPHER_PREFIX)) {
-      throw new HttpError(400, 'Use Google sign-in to refresh OAuth credentials');
+    if (hostMode) {
+      throw new HttpError(400, 'Host Antigravity connections do not take an API key');
     }
     assertLabelHidesToken(effectiveLabel, patch.token);
-  } else if (row.tokenCipher !== null) {
-    for (const secret of secretValuesOfCipher(deps.box, row.tokenCipher)) {
-      assertLabelHidesToken(patch.label, secret);
-    }
+  } else if (!hostMode && row.tokenCipher !== null) {
+    assertLabelHidesToken(patch.label, deps.box.open(row.tokenCipher));
   }
   const models =
     patch.models === undefined ? undefined : dedupeSubscriptionModels(patch.models, true);
   const updated = deps.db.transaction((tx) => {
     let runnerId = row.runnerId;
-    if (row.tokenCipher === null && runnerId === null && patch.runnerId !== undefined) {
+    if (hostMode && runnerId === null && patch.runnerId !== undefined) {
       const runner = subscriptionRunner(tx, teamId, patch.runnerId);
       if (!runner) throw notFound('Runner');
       runnerId = bindRunner(tx, row, runner.id);
@@ -544,7 +419,7 @@ export async function enableAntigravitySubscription(
           .run();
       }
       const seeded =
-        fresh.tokenCipher !== null &&
+        !isHostModeRow(fresh) &&
         fresh.models.length === 0 &&
         verified.seededModels !== undefined &&
         verified.seededModels.length > 0
@@ -659,7 +534,7 @@ export function listAntigravitySubscriptions(
   const runnerLogins = teamRunnerLogins(deps.db, teamId);
   return rows.map((row) => {
     const stats = usage.get(row.id);
-    const login = row.tokenCipher === null ? runnerLogin(deps.db, row) : undefined;
+    const login = isHostModeRow(row) ? runnerLogin(deps.db, row) : undefined;
     const runnerModels =
       login?.status === 'ok' ? login.models.map(({ id, name }) => ({ id, name })) : [];
     const models =
@@ -683,191 +558,24 @@ export function listAntigravitySubscriptions(
   });
 }
 
-async function resolveGoogleOAuth(token: string, suppliedExpiry?: number | null) {
-  const startedAt = nowMs();
-  try {
-    const response = await fetch('https://oauth2.googleapis.com/tokeninfo', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${token}`,
-        'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
-      },
-      redirect: 'error',
-      signal: AbortSignal.timeout(8_000),
-    });
-    if ([400, 401, 403].includes(response.status)) {
-      throw new HttpError(400, 'Google OAuth access token is invalid or expired.');
-    }
-    if (!response.ok) throw new HttpError(502, 'Unable to verify the Google OAuth account.');
-    const info = googleTokenInfoSchema.parse(await response.json());
-    const seconds = Number(info.expires_in);
-    const googleExpiry = startedAt + seconds * 1000;
-    if (
-      !Number.isSafeInteger(seconds) ||
-      !antigravityOAuthStepCredentialSchema.safeParse({
-        kind: 'oauth-personal',
-        token,
-        expiresAt: googleExpiry,
-      }).success
-    ) {
-      if (Number.isSafeInteger(seconds) && seconds <= 0) {
-        throw new HttpError(400, 'Google OAuth access token is invalid or expired.');
-      }
-      throw new HttpError(502, 'Unable to verify the Google OAuth account.');
-    }
-    const expiresAt = Math.min(googleExpiry, suppliedExpiry ?? googleExpiry);
-    if (expiresAt <= nowMs()) {
-      throw new HttpError(400, 'Google OAuth access token is invalid or expired.');
-    }
-    return { expiresAt, googleSubject: info.sub };
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    throw new HttpError(502, 'Unable to verify the Google OAuth account.');
-  }
-}
-
-async function resolveGoogleRefreshOAuth(
-  input: {
-    refreshToken: string;
-    authMethod?: z.infer<typeof antigravityOAuthAuthMethodSchema>;
-    token?: string | null;
-    expiresAt?: number | null;
-  },
-  options: { dataDir?: string; signal?: AbortSignal } = {},
-): Promise<{
-  token: string;
-  tokenExpiresAt: number;
-  googleSubject: string;
-  models: AntigravitySubscriptionModel[];
-}> {
-  const refreshed = await refreshAntigravityOAuthAccessToken(
-    {
-      refreshToken: input.refreshToken,
-      authMethod: input.authMethod ?? 'consumer',
-    },
-    options,
-  );
-  if (refreshed.status === 'failed') {
-    if (refreshed.failure === 'auth') {
-      throw new HttpError(400, 'Google OAuth refresh token is invalid or expired.');
-    }
-    throw new HttpError(502, 'Unable to verify the Google OAuth account.');
-  }
-  const resolvedFromRefresh = await resolveGoogleOAuth(refreshed.token);
-  if (input.token != null) {
-    if (!isAntigravityOAuthAccessToken(input.token)) {
-      throw new HttpError(400, 'Cannot combine a Gemini API key with a Google OAuth refresh token');
-    }
-    const resolvedSupplied = await resolveGoogleOAuth(input.token, input.expiresAt);
-    if (resolvedSupplied.googleSubject !== resolvedFromRefresh.googleSubject) {
-      throw new HttpError(
-        400,
-        'Google OAuth access token and refresh token belong to different accounts.',
-      );
-    }
-  }
-  return {
-    token: refreshed.token,
-    tokenExpiresAt: resolvedFromRefresh.expiresAt,
-    googleSubject: resolvedFromRefresh.googleSubject,
-    models: refreshed.models,
-  };
-}
-
-export async function resolveAntigravitySubscription(
-  body: CreateAntigravitySubscription,
-  options: { dataDir?: string; signal?: AbortSignal } = {},
-): Promise<ResolvedSubscription> {
-  if (
-    (body.token != null && body.label.includes(body.token)) ||
-    (body.refreshToken !== undefined && body.label.includes(body.refreshToken))
-  ) {
-    throw new HttpError(400, 'Connection label must not contain the token');
-  }
-  if (body.refreshToken !== undefined) {
-    const resolved = await resolveGoogleRefreshOAuth(
-      {
-        refreshToken: body.refreshToken,
-        authMethod: body.authMethod,
-        token: body.token,
-        expiresAt: body.expiresAt,
-      },
-      options,
-    );
-    return {
-      ...body,
-      token: resolved.token,
-      expiresAt: null,
-      tokenExpiresAt: resolved.tokenExpiresAt,
-      googleSubject: resolved.googleSubject,
-      models: resolved.models,
-    };
-  }
-  if (body.token && isAntigravityOAuthAccessToken(body.token)) {
-    const resolved = await resolveGoogleOAuth(body.token, body.expiresAt);
-    return {
-      ...body,
-      expiresAt: resolved.expiresAt,
-      tokenExpiresAt: resolved.expiresAt,
-      googleSubject: resolved.googleSubject,
-    };
-  }
-  return body;
-}
-
 export function createAntigravitySubscription(
   deps: Deps,
   teamId: string,
-  body: ResolvedSubscription,
+  body: CreateAntigravitySubscription,
 ): AntigravitySubscription {
   const token = body.token ?? null;
-  const refreshToken = body.refreshToken;
   assertLabelHidesToken(body.label, token);
-  assertLabelHidesToken(body.label, refreshToken ?? null);
   const now = nowMs();
-  let tokenCipher: string | null = null;
-  let expiresAt: number | null = body.expiresAt ?? null;
-  if (refreshToken !== undefined) {
-    if (
-      token === null ||
-      !isAntigravityOAuthAccessToken(token) ||
-      body.googleSubject === undefined ||
-      body.tokenExpiresAt === undefined ||
-      body.tokenExpiresAt <= now
-    ) {
-      throw new HttpError(400, 'A valid, verified Google OAuth credential is required.');
-    }
-    tokenCipher = sealBoundOAuth(deps.box, {
-      token,
-      tokenExpiresAt: body.tokenExpiresAt,
-      refreshToken,
-      authMethod: body.authMethod ?? 'consumer',
-      subject: body.googleSubject,
-    });
-    expiresAt = null;
-  } else if (token !== null) {
-    if (isAntigravityOAuthAccessToken(token)) {
-      if (body.googleSubject === undefined || expiresAt == null || expiresAt <= now) {
-        throw new HttpError(400, 'A valid, verified Google OAuth access token is required.');
-      }
-      tokenCipher = sealBoundOAuth(deps.box, { token, subject: body.googleSubject });
-    } else {
-      tokenCipher = deps.box.seal(token);
-    }
-  }
   const row: Row = {
     id: newRecordId(),
     teamId,
     label: body.label,
-    tokenCipher,
+    tokenCipher: token === null ? null : deps.box.seal(token),
     runnerId: null,
-    expiresAt,
+    expiresAt: body.expiresAt ?? null,
     enabledAt: null,
     quotaWindows: null,
-    models:
-      body.models !== undefined && body.models.length > 0
-        ? dedupeSubscriptionModels(body.models, true)
-        : [],
+    models: [],
     lastCheck: null,
     createdAt: now,
   };
@@ -900,143 +608,11 @@ export function createAntigravitySubscription(
   });
 }
 
-export async function attachAntigravityOAuthCredential(
-  deps: Deps,
-  teamId: string,
-  id: string,
-  credential: AntigravityOAuthStepCredential,
-  signal?: AbortSignal,
-): Promise<AntigravitySubscription> {
-  const row = subscriptionRow(deps.db, teamId, id);
-  if (row === undefined) throw notFound('Antigravity subscription connection');
-  refuseWhileRunning(() => runningStepCount(deps.db, row.id), 'attach a credential to');
-  const now = nowMs();
-  const hasRefreshToken = credential.refreshToken !== undefined;
-  if (
-    (!hasRefreshToken && (credential.expiresAt === undefined || credential.expiresAt <= now)) ||
-    (credential.token !== undefined && row.label.includes(credential.token)) ||
-    (credential.refreshToken !== undefined && row.label.includes(credential.refreshToken))
-  ) {
-    throw new HttpError(400, 'Invalid Antigravity OAuth credential');
-  }
-  let subject: string | undefined;
-  if (row.tokenCipher !== null) {
-    if (!row.tokenCipher.startsWith(OAUTH_CIPHER_PREFIX)) {
-      throw new HttpError(409, 'This subscription already has a credential');
-    }
-    if (!row.tokenCipher.startsWith(BOUND_OAUTH_CIPHER_PREFIX)) {
-      if (row.expiresAt === null || row.expiresAt > now) {
-        throw new HttpError(409, 'This subscription already has a credential');
-      }
-      throw new HttpError(
-        409,
-        'This connection cannot be renewed safely. Add a new Google connection.',
-      );
-    }
-    const existing = openBoundOAuth(deps.box, row.tokenCipher);
-    const expired = row.expiresAt !== null && row.expiresAt <= now;
-    const failedRefresh =
-      existing.refreshToken !== undefined &&
-      row.lastCheck?.ok === false &&
-      row.lastCheck.reason === 'auth';
-    if (!expired && !failedRefresh) {
-      throw new HttpError(409, 'This subscription already has a credential');
-    }
-    subject = existing.subject;
-  }
-  let effectiveToken: string;
-  let tokenExpiresAt: number;
-  let googleSubject: string;
-  let discoveredModels: AntigravitySubscriptionModel[] = [];
-  if (credential.refreshToken !== undefined) {
-    const resolvedRefresh = await resolveGoogleRefreshOAuth(
-      {
-        refreshToken: credential.refreshToken,
-        authMethod: credential.authMethod,
-        token: credential.token,
-        expiresAt: credential.expiresAt,
-      },
-      { dataDir: deps.dataDir, signal },
-    );
-    effectiveToken = resolvedRefresh.token;
-    tokenExpiresAt = resolvedRefresh.tokenExpiresAt;
-    googleSubject = resolvedRefresh.googleSubject;
-    discoveredModels = resolvedRefresh.models;
-  } else if (credential.token !== undefined) {
-    const resolved = await resolveGoogleOAuth(credential.token, credential.expiresAt);
-    effectiveToken = credential.token;
-    tokenExpiresAt = resolved.expiresAt;
-    googleSubject = resolved.googleSubject;
-  } else {
-    throw new HttpError(400, 'Invalid Antigravity OAuth credential');
-  }
-  if (subject !== undefined && subject !== googleSubject) {
-    throw new HttpError(
-      409,
-      'Sign in with the Google account originally used for this connection.',
-    );
-  }
-  const saved = deps.db.transaction((tx) => {
-    const fresh = subscriptionRow(tx, teamId, id);
-    if (fresh === undefined) throw notFound('Antigravity subscription connection');
-    if (
-      fresh.tokenCipher !== row.tokenCipher ||
-      fresh.expiresAt !== row.expiresAt ||
-      fresh.lastCheck?.ok !== row.lastCheck?.ok ||
-      fresh.lastCheck?.at !== row.lastCheck?.at ||
-      fresh.lastCheck?.reason !== row.lastCheck?.reason
-    ) {
-      throw new HttpError(409, 'This subscription credential changed; try again.');
-    }
-    refuseWhileRunning(() => runningStepCount(tx, fresh.id), 'attach a credential to');
-    if (
-      (!hasRefreshToken && tokenExpiresAt <= nowMs()) ||
-      fresh.label.includes(effectiveToken) ||
-      (credential.token !== undefined && fresh.label.includes(credential.token)) ||
-      (credential.refreshToken !== undefined && fresh.label.includes(credential.refreshToken))
-    ) {
-      throw new HttpError(400, 'Invalid Antigravity OAuth credential');
-    }
-    const payload: BoundOAuth = {
-      token: effectiveToken,
-      subject: googleSubject,
-      ...(credential.refreshToken !== undefined
-        ? {
-            tokenExpiresAt,
-            refreshToken: credential.refreshToken,
-            authMethod: credential.authMethod ?? 'consumer',
-          }
-        : {}),
-    };
-    const seededModels =
-      fresh.models.length === 0 && discoveredModels.length > 0
-        ? dedupeSubscriptionModels(discoveredModels, true)
-        : undefined;
-    const updated = {
-      tokenCipher: sealBoundOAuth(deps.box, payload),
-      runnerId: null,
-      expiresAt: hasRefreshToken ? null : tokenExpiresAt,
-      ...(seededModels !== undefined ? { models: seededModels } : {}),
-      quotaWindows: null,
-      lastCheck: null,
-    };
-    tx.update(antigravitySubscription)
-      .set(updated)
-      .where(and(eq(antigravitySubscription.teamId, teamId), eq(antigravitySubscription.id, id)))
-      .run();
-    return { ...fresh, ...updated };
-  });
-  verificationWindows.get(deps.db)?.delete(id);
-  upstreamModelsWindows.get(deps.db)?.delete(id);
-  quotaProbes.get(deps.db)?.delete(id);
-  return toRecord(saved);
-}
-
 export async function verifyAntigravitySubscriptionConnection(
   deps: Deps,
   teamId: string,
   id: string,
-  options: { signal?: AbortSignal; ownerInitiated?: boolean } = {},
+  options: { signal?: AbortSignal } = {},
 ): Promise<AntigravitySubscriptionVerifyResult> {
   const row = deps.db
     .select()
@@ -1044,10 +620,6 @@ export async function verifyAntigravitySubscriptionConnection(
     .where(and(eq(antigravitySubscription.teamId, teamId), eq(antigravitySubscription.id, id)))
     .get();
   if (!row) throw notFound('Antigravity subscription connection');
-  const isRefreshRow = isRefreshOAuthRow(deps.box, row.tokenCipher);
-  if (options.ownerInitiated === false && isRefreshRow) {
-    throw new HttpError(403, 'Only the instance owner can verify portable Google OAuth sign-in.');
-  }
   if (row.expiresAt !== null && row.expiresAt <= nowMs()) return { ok: false, reason: 'auth' };
   const inFlight = activeVerifications.get(deps.db) ?? new Set<string>();
   if (inFlight.has(row.id)) {
@@ -1060,24 +632,13 @@ export async function verifyAntigravitySubscriptionConnection(
   inFlight.add(row.id);
   activeVerifications.set(deps.db, inFlight);
   try {
-    const ownerInitiated = options.ownerInitiated !== false;
-    const raw = await timedCheck(
-      () => verifyRowCredentials(deps, row, options.signal, ownerInitiated),
-      {
-        check: 'sign-in',
-        command:
-          row.tokenCipher === null
-            ? 'agy acp · Runner sign-in'
-            : row.tokenCipher.startsWith(OAUTH_CIPHER_PREFIX)
-              ? 'agy acp · Google OAuth'
-              : 'Antigravity account API',
-        via:
-          row.tokenCipher === null || row.tokenCipher.startsWith(OAUTH_CIPHER_PREFIX)
-            ? 'cli'
-            : 'api',
-        model: null,
-      },
-    );
+    const hostMode = isHostModeRow(row);
+    const raw = await timedCheck(() => verifyRowCredentials(deps, row, options.signal), {
+      check: 'sign-in',
+      command: hostMode ? 'agy acp · Runner sign-in' : 'Antigravity account API',
+      via: hostMode ? 'cli' : 'api',
+      model: null,
+    });
     const { reportedDurationMs, command, via, seededModels, ...rest } = raw;
     const check = {
       ...raw.check,
@@ -1097,9 +658,8 @@ export async function verifyAntigravitySubscriptionConnection(
           return;
         }
         const modelsToSeed =
-          ownerInitiated &&
           rest.ok &&
-          fresh.tokenCipher !== null &&
+          !isHostModeRow(fresh) &&
           fresh.models.length === 0 &&
           seededModels !== undefined &&
           seededModels.length > 0
@@ -1124,9 +684,7 @@ export async function verifyAntigravitySubscriptionConnection(
 
 export async function antigravitySubscriptionUpstreamModels(
   deps: Deps & {
-    machineHub: MachineWakeHub;
-    ownerInitiated: boolean;
-    apiKeyProbeRunnerGrant: (machineId: string) => string | null;
+    ownerInitiated?: boolean;
   },
   teamId: string,
   id: string,
@@ -1134,16 +692,19 @@ export async function antigravitySubscriptionUpstreamModels(
 ): Promise<UpstreamModelsResult> {
   const row = subscriptionRow(deps.db, teamId, id);
   if (!row) throw notFound('Antigravity subscription connection');
-  const fallback = (failure: ProviderFailure): UpstreamModelsResult => ({
+  const fallback = (
+    failure: ProviderFailure,
+    httpStatus: number | null = null,
+  ): UpstreamModelsResult => ({
     status: 'fallback',
     failure,
-    httpStatus: null,
+    httpStatus,
     models: defaultSeedModels(),
   });
-  if (!deps.ownerInitiated) return fallback('auth');
+  if (deps.ownerInitiated === false) return fallback('auth');
   if (row.expiresAt !== null && row.expiresAt <= nowMs()) return fallback('auth');
   claimRateWindow(upstreamModelsWindows, deps.db, row.id, 'model list attempts');
-  if (row.tokenCipher === null) {
+  if (isHostModeRow(row) || row.tokenCipher === null) {
     const login = runnerLogin(deps.db, row);
     if (login.status === 'ok' && login.models.length > 0) {
       const models = [
@@ -1163,112 +724,18 @@ export async function antigravitySubscriptionUpstreamModels(
           : 'not-found',
     );
   }
-
-  const credentialStillAvailable = () => {
-    const current = subscriptionRow(deps.db, teamId, id);
-    return (
-      current !== undefined &&
-      current.tokenCipher === row.tokenCipher &&
-      (current.expiresAt === null || current.expiresAt > nowMs())
-    );
-  };
   let token: string;
   try {
-    if (row.tokenCipher.startsWith(OAUTH_CIPHER_PREFIX)) {
-      const stored = openStoredOAuth(deps.box, row.tokenCipher);
-      const probed =
-        stored.refreshToken !== undefined
-          ? await probeAntigravityOAuth(
-              {
-                refreshToken: stored.refreshToken,
-                authMethod: stored.authMethod ?? 'consumer',
-              },
-              { dataDir: deps.dataDir, signal },
-            )
-          : row.expiresAt !== null && row.expiresAt > nowMs()
-            ? await probeAntigravityOAuthAccessToken(
-                { token: stored.token, expiresAt: row.expiresAt },
-                { dataDir: deps.dataDir, signal },
-              )
-            : null;
-      if (probed === null || !credentialStillAvailable()) return fallback('auth');
-      if (probed.result.ok) {
-        return probed.models.length > 0
-          ? { status: 'ok', models: probed.models }
-          : fallback('no-model');
-      }
-      return fallback(
-        probed.result.reason === 'auth' || probed.result.reason === 'timeout'
-          ? probed.result.reason
-          : 'upstream',
-      );
-    }
     token = deps.box.open(row.tokenCipher);
   } catch {
     return fallback('auth');
   }
-
-  const grants = new Map<string, string>();
-  for (const runner of deps.db
-    .select({ id: machine.id })
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), eq(machine.online, true)))
-    .orderBy(machine.id)
-    .all()) {
-    if (!deps.machineHub.isConnected(runner.id)) continue;
-    const grant = deps.apiKeyProbeRunnerGrant(runner.id);
-    if (grant !== null) grants.set(runner.id, grant);
-  }
-  const isProbeAuthorized = (machineId: string) => {
-    const grant = grants.get(machineId);
-    try {
-      return (
-        grant !== undefined &&
-        credentialStillAvailable() &&
-        deps.apiKeyProbeRunnerGrant(machineId) === grant
-      );
-    } catch {
-      return false;
-    }
-  };
-  const probed = await dispatchAntigravityModelProbe(
-    deps.machineHub,
-    [...grants.keys()],
-    () => token,
-    isProbeAuthorized,
-    signal,
-  );
-  if (probed.status === 'failed') return fallback(probed.failure);
-  if (!isProbeAuthorized(probed.machineId)) return fallback('auth');
-  const models = antigravityProbedCatalog(probed.models, token);
-  return models.length > 0 ? { status: 'ok', models } : fallback('upstream');
-}
-
-function oauthCredentialFromRow(box: SecretBox, row: Row): AntigravityOAuthStepCredential {
-  if (row.tokenCipher === null || !row.tokenCipher.startsWith(OAUTH_CIPHER_PREFIX)) {
-    throw new HttpError(409, 'Subscription does not carry an OAuth credential.');
-  }
-  const stored = openStoredOAuth(box, row.tokenCipher);
-  if (stored.refreshToken !== undefined) {
-    const hasFreshAccessToken =
-      stored.token !== undefined &&
-      stored.tokenExpiresAt !== undefined &&
-      stored.tokenExpiresAt > nowMs();
-    return {
-      kind: 'oauth-personal',
-      refreshToken: stored.refreshToken,
-      authMethod: stored.authMethod ?? 'consumer',
-      ...(hasFreshAccessToken ? { token: stored.token, expiresAt: stored.tokenExpiresAt } : {}),
-    };
-  }
-  if (row.expiresAt === null || stored.token === undefined) {
-    throw new HttpError(409, 'Missing Antigravity OAuth expiration');
-  }
-  return {
-    kind: 'oauth-personal',
-    token: stored.token,
-    expiresAt: row.expiresAt,
-  };
+  const listed = await fetchAntigravityApiKeyModels(token, {
+    ...(signal !== undefined ? { signal } : {}),
+    ...(deps.fetchImpl !== undefined ? { fetchImpl: deps.fetchImpl } : {}),
+  });
+  if (!listed.ok) return fallback(listed.failure, listed.httpStatus);
+  return listed.models.length > 0 ? { status: 'ok', models: listed.models } : fallback('no-model');
 }
 
 function observedQuotaFresh(row: Row, now: number): boolean {
@@ -1280,7 +747,7 @@ function observedQuotaFresh(row: Row, now: number): boolean {
 function isQuotaEligibleRow(row: Row, now: number): boolean {
   if (row.enabledAt === null) return false;
   if (row.expiresAt !== null && row.expiresAt <= now) return false;
-  return row.tokenCipher === null || row.tokenCipher.startsWith(OAUTH_CIPHER_PREFIX);
+  return isHostModeRow(row);
 }
 
 export async function testAntigravitySubscriptionModel(
@@ -1296,7 +763,8 @@ export async function testAntigravitySubscriptionModel(
   const row = subscriptionRow(deps.db, teamId, id);
   if (!row) throw notFound('Antigravity subscription connection');
   if (row.expiresAt !== null && row.expiresAt <= nowMs()) return modelTurnFailure('auth');
-  const host = row.tokenCipher === null ? runnerLogin(deps.db, row) : null;
+  const isHost = isHostModeRow(row);
+  const host = isHost ? runnerLogin(deps.db, row) : null;
   const models =
     row.models.length > 0 ? row.models : host?.status === 'ok' ? host.models : defaultSeedModels();
   if (!models.some((entry) => entry.id === model) || isInternalAntigravityModelId(model)) {
@@ -1304,7 +772,7 @@ export async function testAntigravitySubscriptionModel(
   }
   if (host?.status === 'missing_local_login') return modelTurnFailure('auth');
   const cipher = row.tokenCipher;
-  const isKey = cipher !== null && !cipher.startsWith(OAUTH_CIPHER_PREFIX);
+  const isKey = !isHost && cipher !== null;
   const runners = registeredRunners(deps.db, teamId).filter(
     (r) => host === null || host.runnerId === r.id,
   );
@@ -1317,15 +785,10 @@ export async function testAntigravitySubscriptionModel(
     id,
     model,
     runners.map((r) => r.id),
-    (): MachineModelTurnClaim => {
-      if (cipher === null) return { mode: 'antigravity-host', model };
-      if (isKey) return { mode: 'antigravity-key', model, token: deps.box.open(cipher) };
-      return {
-        mode: 'antigravity-oauth',
-        model,
-        credential: oauthCredentialFromRow(deps.box, row),
-      };
-    },
+    (): MachineModelTurnClaim =>
+      isHost || cipher === null
+        ? { mode: 'antigravity-host', model }
+        : { mode: 'antigravity-key', model, token: deps.box.open(cipher) },
     (machineId) => {
       const fresh = subscriptionRow(deps.db, teamId, id);
       if (
@@ -1348,7 +811,7 @@ export async function testAntigravitySubscriptionModel(
         runner.capabilities.antigravity?.installed !== true
       )
         return false;
-      if (cipher !== null) return true;
+      if (!isHost) return true;
       const login = runnerLogin(deps.db, fresh);
       return login.status === 'ok' && login.runnerId === machineId;
     },
@@ -1366,84 +829,43 @@ async function probeAndStoreAntigravityQuota(
   const now = nowMs();
   if (!isQuotaEligibleRow(row, now)) return;
 
-  let candidateIds: string[];
-  let buildClaim: () => MachineAntigravityUsageProbeClaim;
-  let isAuthorized: (machineId: string) => boolean;
-
-  if (row.tokenCipher === null) {
-    const { runner } = resolveBoundRunner(deps.db, row);
-    if (
-      runner === undefined ||
-      !runner.online ||
-      !hub.isConnected(runner.id) ||
-      runner.capabilities?.antigravityUsage !== true ||
-      runner.capabilities?.antigravity?.installed !== true ||
-      runner.capabilities?.antigravity?.authenticated !== true
-    ) {
-      return;
-    }
-    candidateIds = [runner.id];
-    buildClaim = () => ({ mode: 'host' });
-    isAuthorized = (machineId: string) => {
-      const fresh = subscriptionRow(deps.db, row.teamId, row.id);
-      if (
-        fresh === undefined ||
-        fresh.enabledAt === null ||
-        fresh.tokenCipher !== null ||
-        (fresh.expiresAt !== null && fresh.expiresAt <= nowMs())
-      ) {
-        return false;
-      }
-      const resolved = resolveBoundRunner(deps.db, fresh);
-      return (
-        resolved.runnerId === machineId &&
-        resolved.runner !== undefined &&
-        resolved.runner.online &&
-        resolved.runner.capabilities?.antigravityUsage === true &&
-        resolved.runner.capabilities?.antigravity?.installed === true &&
-        resolved.runner.capabilities?.antigravity?.authenticated === true
-      );
-    };
-  } else {
-    let credential: AntigravityOAuthStepCredential;
-    try {
-      credential = oauthCredentialFromRow(deps.box, row);
-    } catch {
-      return;
-    }
-    const runners = registeredRunners(deps.db, row.teamId).filter(
-      (runner) =>
-        runner.online &&
-        hub.isConnected(runner.id) &&
-        runner.capabilities?.antigravityUsage === true &&
-        runner.capabilities?.antigravity?.installed !== false,
-    );
-    if (runners.length === 0) return;
-    candidateIds = runners.map((runner) => runner.id);
-    buildClaim = () => ({ mode: 'oauth', credential });
-    isAuthorized = (machineId: string) => {
-      const fresh = subscriptionRow(deps.db, row.teamId, row.id);
-      if (
-        fresh === undefined ||
-        fresh.enabledAt === null ||
-        fresh.tokenCipher !== row.tokenCipher ||
-        (fresh.expiresAt !== null && fresh.expiresAt <= nowMs())
-      ) {
-        return false;
-      }
-      const runner = subscriptionRunner(deps.db, row.teamId, machineId);
-      return (
-        runner?.online === true &&
-        runner.capabilities?.antigravityUsage === true &&
-        runner.capabilities?.antigravity?.installed !== false
-      );
-    };
+  const { runner } = resolveBoundRunner(deps.db, row);
+  if (
+    runner === undefined ||
+    !runner.online ||
+    !hub.isConnected(runner.id) ||
+    runner.capabilities?.antigravityUsage !== true ||
+    runner.capabilities?.antigravity?.installed !== true ||
+    runner.capabilities?.antigravity?.authenticated !== true
+  ) {
+    return;
   }
+  const isAuthorized = (machineId: string) => {
+    const fresh = subscriptionRow(deps.db, row.teamId, row.id);
+    if (
+      fresh === undefined ||
+      fresh.enabledAt === null ||
+      fresh.tokenCipher !== row.tokenCipher ||
+      !isHostModeRow(fresh) ||
+      (fresh.expiresAt !== null && fresh.expiresAt <= nowMs())
+    ) {
+      return false;
+    }
+    const resolved = resolveBoundRunner(deps.db, fresh);
+    return (
+      resolved.runnerId === machineId &&
+      resolved.runner !== undefined &&
+      resolved.runner.online &&
+      resolved.runner.capabilities?.antigravityUsage === true &&
+      resolved.runner.capabilities?.antigravity?.installed === true &&
+      resolved.runner.capabilities?.antigravity?.authenticated === true
+    );
+  };
 
   const probed = await dispatchAntigravityUsageProbe(
     hub,
-    candidateIds,
-    buildClaim,
+    [runner.id],
+    () => ({ mode: 'host' }),
     isAuthorized,
     signal,
   );
@@ -1523,11 +945,8 @@ export function openAntigravitySubscription(
   if (row.expiresAt !== null && row.expiresAt <= nowMs()) {
     throw new HttpError(409, 'The bound Antigravity connection has expired.');
   }
-  if (row.tokenCipher === null) return undefined;
-  if (!row.tokenCipher.startsWith(OAUTH_CIPHER_PREFIX)) {
-    return deps.box.open(row.tokenCipher);
-  }
-  return JSON.stringify(oauthCredentialFromRow(deps.box, row));
+  if (isHostModeRow(row) || row.tokenCipher === null) return undefined;
+  return deps.box.open(row.tokenCipher);
 }
 
 export function enabledAntigravitySubscriptionId(
@@ -1541,33 +960,21 @@ export function enabledAntigravitySubscriptionId(
 export function activeAntigravitySource(db: Pick<Db, 'select'>, teamId: string) {
   const row = activeSubscriptionRow({ db }, teamId);
   if (row === undefined) return { kind: 'none' } as const;
-  if (row.tokenCipher !== null) {
-    if (row.tokenCipher.startsWith(OAUTH_CIPHER_PREFIX)) {
-      return { kind: 'oauth-personal', models: row.models } as const;
-    }
-    return { kind: 'token', models: row.models } as const;
+  if (isHostModeRow(row)) {
+    return { kind: 'host', login: runnerLogin(db, row), models: row.models } as const;
   }
-  return { kind: 'host', login: runnerLogin(db, row), models: row.models } as const;
+  return { kind: 'token', models: row.models } as const;
 }
 
 export function antigravitySubscriptionAllowsRunner(
   db: Pick<Db, 'select'>,
   teamId: string,
   runnerId: string,
-  capabilities?: MachineCapabilities | null,
+  _capabilities?: MachineCapabilities | null,
 ): boolean {
   const source = activeAntigravitySource(db, teamId);
   if (source.kind === 'none') return false;
   if (source.kind === 'token') return true;
-  if (source.kind === 'oauth-personal') {
-    if (capabilities !== undefined) return capabilities?.antigravityOAuthProfile === true;
-    const row = db
-      .select({ capabilities: machine.capabilities })
-      .from(machine)
-      .where(and(eq(machine.teamId, teamId), eq(machine.id, runnerId)))
-      .get();
-    return row?.capabilities?.antigravityOAuthProfile === true;
-  }
   return source.login.status === 'ok' && source.login.runnerId === runnerId;
 }
 

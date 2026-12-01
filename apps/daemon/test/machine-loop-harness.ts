@@ -384,7 +384,7 @@ export interface BootOpts {
   claudeManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
   agentDesktopManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
   devinManaged?: import('../src/backend/managed-runtime.js').ManagedRuntime;
-  antigravityManaged?: import('../src/backend/antigravity-managed.js').AntigravityManaged;
+  antigravityManaged?: import('../src/backend/runtime-channels.js').AntigravityManaged;
   updateChecksEnabled?: () => boolean;
   updateCheckIntervalMs?: number;
   otel?: import('../src/backend/otel.js').DaemonOtel | null;

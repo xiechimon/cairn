@@ -359,7 +359,6 @@ describe('one source with 1, 2, or many models across API, Antigravity, Claude C
             authenticated: true,
             models: DEFAULT_ANTIGRAVITY_MODELS.map(({ id, name }) => ({ id, name })),
           },
-          antigravityOAuthProfile: true,
         },
       })
       .where(eq(machineTable.id, wAg.machineId))
@@ -733,7 +732,6 @@ describe('Coordinator model choice and fallback lifecycle', () => {
             authenticated: true,
             models: [{ id: 'gemini-3.8-flash', name: 'Flash' }],
           },
-          antigravityOAuthProfile: true,
         },
       })
       .where(eq(machineTable.id, w.machineId))

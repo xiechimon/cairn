@@ -1,5 +1,4 @@
 import type {
-  AntigravityOAuthStepCredential,
   AntigravitySubscription,
   AntigravitySubscriptionListEntry,
   AntigravitySubscriptionVerifyResult,
@@ -56,7 +55,6 @@ export function toAntigravityAccount(
     ...(wire.runnerModels !== undefined ? { runnerModels: wire.runnerModels } : {}),
     ...(wire.runnerLogins !== undefined ? { runnerLogins: wire.runnerLogins } : {}),
     ...(wire.runnerOffline === true ? { runnerOffline: true } : {}),
-    ...(wire.oauthPersonal === true ? { oauthPersonal: true } : {}),
   };
 }
 
@@ -97,17 +95,17 @@ export function useCreateAntigravitySubscription(teamId: string | undefined) {
 
 export function saveAntigravitySignIn(
   teamId: string,
-  credential: AntigravityOAuthStepCredential,
+  runnerId: string | undefined,
   target: { attachTo: string } | { label: string },
 ): Promise<AntigravitySubscription> {
   return 'attachTo' in target
-    ? api.post<AntigravitySubscription>(
-        `/api/teams/${teamId}/antigravity-subscriptions/${target.attachTo}/attach-oauth`,
-        credential,
+    ? api.patch<AntigravitySubscription>(
+        `/api/teams/${teamId}/antigravity-subscriptions/${target.attachTo}`,
+        { ...(runnerId !== undefined ? { runnerId } : {}) },
       )
     : api.post<AntigravitySubscription>(`/api/teams/${teamId}/antigravity-subscriptions`, {
         label: target.label,
-        ...credential,
+        ...(runnerId !== undefined ? { runnerId } : {}),
       });
 }
 

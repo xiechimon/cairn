@@ -1,5 +1,4 @@
 import {
-  antigravityOAuthStepCredentialSchema,
   bindGithubConnectorBodySchema,
   capabilitiesResponseSchema,
   claudeSubscriptionTestSchema,
@@ -62,7 +61,6 @@ import {
 import { apiKeyProbeRunnerGrant } from './services/antigravity-model-probe-authorization.js';
 import {
   antigravitySubscriptionUpstreamModels,
-  attachAntigravityOAuthCredential,
   createAntigravitySubscription,
   deleteAntigravitySubscription,
   disableAntigravitySubscription,
@@ -71,7 +69,6 @@ import {
   listAntigravitySubscriptions,
   patchAntigravitySubscription,
   refreshAntigravityQuota,
-  resolveAntigravitySubscription,
   testAntigravitySubscriptionModel,
   verifyAntigravitySubscriptionConnection,
 } from './services/antigravity-subscriptions.js';
@@ -603,8 +600,8 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
   const keysvc = { db: ctx.db, box: ctx.secretBox };
   const antigravitySvc = {
     ...keysvc,
-    dataDir: ctx.dataDir,
     machineHub: ctx.machineHub,
+    fetchImpl: ctx.providerTestFetch ?? globalThis.fetch,
     ...(ctx.antigravityVerifyTimeoutMs !== undefined
       ? { verifyTimeoutMs: ctx.antigravityVerifyTimeoutMs }
       : {}),
@@ -787,18 +784,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     requireTeam(ctx, teamId);
     requireOwnerSession(c);
     const body = parseWith(createAntigravitySubscriptionSchema, await jsonBody(c), 'body');
-    const agySvc = { ...keysvc, dataDir: ctx.dataDir };
-    return c.json(
-      createAntigravitySubscription(
-        agySvc,
-        teamId,
-        await resolveAntigravitySubscription(body, {
-          dataDir: ctx.dataDir,
-          signal: c.req.raw.signal,
-        }),
-      ),
-      201,
-    );
+    return c.json(createAntigravitySubscription(keysvc, teamId, body), 201);
   });
 
   app.delete('/api/teams/:id/antigravity-subscriptions/:cid', (c) => {
@@ -817,22 +803,6 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     requireOwnerSession(c);
     const body = parseWith(renameAntigravitySubscriptionSchema, await jsonBody(c), 'body');
     return c.json(patchAntigravitySubscription(keysvc, teamId, c.req.param('cid'), body));
-  });
-
-  app.post('/api/teams/:id/antigravity-subscriptions/:cid/attach-oauth', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c);
-    const credential = parseWith(antigravityOAuthStepCredentialSchema, await jsonBody(c), 'body');
-    return c.json(
-      await attachAntigravityOAuthCredential(
-        { ...keysvc, dataDir: ctx.dataDir },
-        teamId,
-        c.req.param('cid'),
-        credential,
-        c.req.raw.signal,
-      ),
-    );
   });
 
   app.post('/api/teams/:id/antigravity-subscriptions/:cid/enable', async (c) => {
@@ -866,7 +836,6 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     return c.json(
       await verifyAntigravitySubscriptionConnection(antigravitySvc, teamId, c.req.param('cid'), {
         signal: c.req.raw.signal,
-        ownerInitiated: isOwnerSession(c),
       }),
     );
   });
@@ -877,11 +846,8 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     return c.json(
       await antigravitySubscriptionUpstreamModels(
         {
-          ...keysvc,
-          dataDir: ctx.dataDir,
-          machineHub: ctx.machineHub,
+          ...antigravitySvc,
           ownerInitiated: isOwnerSession(c),
-          apiKeyProbeRunnerGrant: (machineId) => apiKeyProbeRunnerGrant(ctx.db, teamId, machineId),
         },
         teamId,
         c.req.param('cid'),

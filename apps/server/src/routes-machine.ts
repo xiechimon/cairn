@@ -6,7 +6,6 @@ import {
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineActivityBodySchema,
   machineAgentTodoBodySchema,
-  machineAntigravityModelProbeBodySchema,
   machineAntigravityUsageProbeClaimBodySchema,
   machineAntigravityUsageProbeResultBodySchema,
   machineAntigravityVerifyBodySchema,
@@ -64,10 +63,6 @@ import {
 } from './lib/request-origin.js';
 import { openSseStream } from './lib/sse-headers.js';
 import { githubAppOf, jsonBody } from './routes-helpers.js';
-import {
-  claimAntigravityModelProbe,
-  finishAntigravityModelProbe,
-} from './services/antigravity-model-probes.js';
 import {
   claimAntigravityUsageProbe,
   finishAntigravityUsageProbe,
@@ -690,41 +685,6 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
       },
     ),
   );
-
-  app.post('/api/machine/antigravity/model-probes/:requestId', async (c) => {
-    const requestId = c.req.param('requestId');
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      (row, decoded) => {
-        const body = parseWith(machineAntigravityModelProbeBodySchema, decoded, 'body');
-        if (body.phase === 'claim') {
-          const token = claimAntigravityModelProbe(
-            ctx.machineHub,
-            requestId,
-            row.id,
-            body.connectionId,
-          );
-          if (token === undefined) throw new HttpError(404, 'Model probe not found');
-          return c.json({ token }, 200, { 'Cache-Control': 'no-store' });
-        }
-        const accepted = finishAntigravityModelProbe(
-          ctx.machineHub,
-          requestId,
-          row.id,
-          body.connectionId,
-          body.result,
-        );
-        if (accepted === 'not-found') throw new HttpError(404, 'Model probe not found');
-        if (accepted === 'revoked') {
-          throw new HttpError(409, 'Model probe authorization changed after claim', undefined, {
-            code: 'probe-authorization-changed',
-          });
-        }
-        return c.json({ ok: true as const });
-      },
-    );
-  });
 
   app.post('/api/machine/antigravity/usage/:requestId/claim', async (c) => {
     const requestId = c.req.param('requestId');

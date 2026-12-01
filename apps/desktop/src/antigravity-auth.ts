@@ -3,30 +3,19 @@ import { accessSync, constants, mkdtempSync, readFileSync, rmSync, statSync } fr
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  ANTIGRAVITY_REFRESH_TOKEN_REGEX,
   type AntigravityLocalStatus,
   type AntigravityLoginPhase,
-  type AntigravityOAuthAuthMethod,
-  type AntigravityOAuthStepCredential,
   type AntigravitySignInOutcome,
   antigravityCliDir,
   antigravityKeyFromText,
-  antigravityOAuthStepCredentialSchema,
-  compareVersions,
-  isAntigravityOAuthAccessToken,
 } from '@cairn/shared';
+import { readRegularCredentialFile } from '@cairn/shared/credential-profile';
 import {
   ANTIGRAVITY_ACP_ARGS,
-  ANTIGRAVITY_CLI_MIN_VERSION,
-  type AntigravityManagedBin,
-  antigravityInstallSupported,
-  currentAntigravityManagedInstall,
-  ensureAntigravityManagedInstall,
-} from '@cairn/shared/antigravity-install';
-import { readRegularCredentialFile } from '@cairn/shared/credential-profile';
-import { authenticateCredential } from './acp-credential-login.js';
-
-const VALIDATE_TIMEOUT_MS = 30_000;
+  activeManagedBin,
+  antigravityInstallRoot,
+} from '@cairn/shared/managed-bin';
+import { runAcpAuth } from './acp-credential-login.js';
 
 interface ResolvedBinary {
   binPath: string;
@@ -34,29 +23,7 @@ interface ResolvedBinary {
   source: 'local' | 'managed';
 }
 
-interface InitializeMessage {
-  id?: unknown;
-  result?: {
-    protocolVersion?: unknown;
-    agentInfo?: { version?: unknown };
-    agentCapabilities?: {
-      loadSession?: unknown;
-      sessionCapabilities?: { resume?: unknown };
-    };
-  };
-  error?: unknown;
-}
-
-type AntigravityImportCredential = {
-  token?: string;
-  expiresAt?: number;
-  refreshToken?: string;
-  authMethod?: AntigravityOAuthAuthMethod;
-};
-
-function managedToolsRoot(): string {
-  return `${homedir()}/.cairn/tools/antigravity`;
-}
+export type AntigravityImportCredential = { kind: 'host' } | { kind: 'api-key'; token: string };
 
 function isExecutableFile(path: string): boolean {
   try {
@@ -67,20 +34,45 @@ function isExecutableFile(path: string): boolean {
   }
 }
 
+function readInstallRuntime(versionDir: string): string | null {
+  try {
+    const marker = JSON.parse(readFileSync(join(versionDir, '.install-complete'), 'utf8')) as {
+      runtime?: unknown;
+    };
+    return typeof marker.runtime === 'string' ? marker.runtime : null;
+  } catch {
+    return null;
+  }
+}
+
 function resolveAntigravityBinary(): ResolvedBinary | null {
   const explicit = process.env.CAIRN_AGY_PATH?.trim();
   if (explicit !== undefined && explicit !== '' && isExecutableFile(explicit)) {
     return { binPath: explicit, args: [...ANTIGRAVITY_ACP_ARGS], source: 'managed' };
   }
-  const managed = currentAntigravityManagedInstall(managedToolsRoot());
-  if (managed !== null && isExecutableFile(managed.binPath)) {
-    return { binPath: managed.binPath, args: managed.args, source: 'managed' };
+  const active = activeManagedBin(antigravityInstallRoot(join(homedir(), '.cairn')));
+  if (
+    active !== null &&
+    readInstallRuntime(active.versionDir) === 'agy-cli' &&
+    isExecutableFile(active.command)
+  ) {
+    return { binPath: active.command, args: active.args, source: 'managed' };
+  }
+  const candidates = [
+    join(homedir(), '.local', 'bin', 'agy'),
+    '/opt/homebrew/bin/agy',
+    '/usr/local/bin/agy',
+    ...(process.env.PATH ?? '')
+      .split(':')
+      .filter((dir) => dir !== '')
+      .map((dir) => join(dir, 'agy')),
+  ];
+  for (const candidate of candidates) {
+    if (isExecutableFile(candidate)) {
+      return { binPath: candidate, args: [...ANTIGRAVITY_ACP_ARGS], source: 'local' };
+    }
   }
   return null;
-}
-
-function acpSpawnArgs(resolved: ResolvedBinary, logFile: string): string[] {
-  return [...resolved.args, '--log-file', logFile];
 }
 
 function pickAuthMethod(authMethods: { id?: unknown }[] | undefined): string {
@@ -90,94 +82,21 @@ function pickAuthMethod(authMethods: { id?: unknown }[] | undefined): string {
   return typeof first === 'string' ? first : 'oauth-personal';
 }
 
-function validateCandidate(candidate: AntigravityManagedBin): Promise<boolean> {
-  const validationDir = mkdtempSync(join(tmpdir(), 'cairn-agy-validate-'));
-  let child: ChildProcess;
+function hasHostOAuthFile(text: string | null): boolean {
+  if (text === null) return false;
   try {
-    child = spawn(candidate.binPath, candidate.args, {
-      cwd: validationDir,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        HOME: validationDir,
-        TMPDIR: validationDir,
-        AGY_CLI_DISABLE_AUTO_UPDATE: '1',
-      },
-    });
-  } catch {
-    rmSync(validationDir, { recursive: true, force: true });
-    return Promise.resolve(false);
-  }
-  return new Promise<boolean>((resolve) => {
-    let settled = false;
-    let exited = false;
-    const finish = (ok: boolean): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (!exited) child.kill();
-      rmSync(validationDir, { recursive: true, force: true });
-      resolve(ok);
+    const raw = JSON.parse(text) as {
+      token?: { access_token?: unknown; refresh_token?: unknown };
+      refresh_token?: unknown;
     };
-    const timer = setTimeout(() => finish(false), VALIDATE_TIMEOUT_MS);
-    child.on('exit', () => {
-      exited = true;
-      finish(false);
-    });
-    child.on('error', () => {
-      exited = true;
-      finish(false);
-    });
-    child.stdin?.on('error', () => finish(false));
-    let buffer = '';
-    child.stdout?.on('data', (chunk: Buffer) => {
-      if (settled) return;
-      buffer += chunk.toString();
-      let newline = buffer.indexOf('\n');
-      while (!settled && newline >= 0) {
-        const line = buffer.slice(0, newline).trim();
-        buffer = buffer.slice(newline + 1);
-        newline = buffer.indexOf('\n');
-        if (line === '') continue;
-        try {
-          const message = JSON.parse(line) as InitializeMessage;
-          if (message.id !== 1) continue;
-          if (message.error !== undefined || message.result?.protocolVersion !== 1) {
-            finish(false);
-            return;
-          }
-          const version = message.result.agentInfo?.version;
-          const versionOk =
-            typeof version === 'string' &&
-            compareVersions(version, ANTIGRAVITY_CLI_MIN_VERSION) >= 0 &&
-            (version === candidate.version ||
-              version.startsWith(`${candidate.version}-`) ||
-              version.startsWith(`${candidate.version}+`));
-          const caps = message.result.agentCapabilities;
-          const resumeOk =
-            caps?.loadSession === true || caps?.sessionCapabilities?.resume !== undefined;
-          finish(versionOk && resumeOk);
-        } catch (error) {
-          console.debug('cairn: recoverable operation failed', error);
-        }
-      }
-    });
-    try {
-      child.stdin?.write(
-        `${JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'initialize',
-          params: {
-            protocolVersion: 1,
-            clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
-          },
-        })}\n`,
-      );
-    } catch {
-      finish(false);
-    }
-  });
+    return (
+      typeof raw.token?.access_token === 'string' ||
+      typeof raw.token?.refresh_token === 'string' ||
+      typeof raw.refresh_token === 'string'
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function antigravityLocalStatus(): AntigravityLocalStatus {
@@ -185,69 +104,25 @@ export function antigravityLocalStatus(): AntigravityLocalStatus {
   return {
     installed: resolved !== null,
     loggedIn: readLocalAntigravityCredential() !== null,
-    canLogin: resolved !== null || antigravityInstallSupported(process.platform, process.arch),
+    canLogin: resolved !== null,
     ...(resolved !== null ? { source: resolved.source } : {}),
   };
-}
-
-function oauthPath(home: string): string {
-  return join(home, '.gemini', 'antigravity-acp', 'antigravity-oauth-token');
-}
-
-function parseOAuthCredential(text: string | null): AntigravityOAuthStepCredential | null {
-  if (text === null) return null;
-  try {
-    const raw = JSON.parse(text) as {
-      token?: { access_token?: unknown; expiry?: unknown; refresh_token?: unknown };
-      refresh_token?: unknown;
-      auth_method?: unknown;
-    };
-    const accessToken =
-      typeof raw.token?.access_token === 'string' &&
-      isAntigravityOAuthAccessToken(raw.token.access_token.trim())
-        ? raw.token.access_token.trim()
-        : undefined;
-    const parsedExpiry = typeof raw.token?.expiry === 'string' ? Date.parse(raw.token.expiry) : NaN;
-    const hasFreshAccessToken =
-      accessToken !== undefined && Number.isFinite(parsedExpiry) && parsedExpiry > Date.now();
-    const rawRefresh = raw.token?.refresh_token ?? raw.refresh_token;
-    const refreshToken =
-      typeof rawRefresh === 'string' && ANTIGRAVITY_REFRESH_TOKEN_REGEX.test(rawRefresh.trim())
-        ? rawRefresh.trim()
-        : undefined;
-    const authMethod: AntigravityOAuthAuthMethod =
-      raw.auth_method === 'business' ? 'business' : 'consumer';
-    const parsed = antigravityOAuthStepCredentialSchema.safeParse({
-      kind: 'oauth-personal',
-      ...(hasFreshAccessToken ? { token: accessToken, expiresAt: parsedExpiry } : {}),
-      ...(refreshToken !== undefined ? { refreshToken, authMethod } : {}),
-    });
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
 }
 
 export function readLocalAntigravityCredential(): AntigravityImportCredential | null {
   const home = homedir();
   for (const candidate of [
-    oauthPath(home),
+    join(home, '.gemini', 'antigravity-acp', 'antigravity-oauth-token'),
     join(antigravityCliDir(home), 'antigravity-oauth-token'),
     join(home, '.gemini', 'antigravity-acp', 'acp_token.json'),
   ]) {
-    const credential = parseOAuthCredential(readRegularCredentialFile(candidate));
-    if (credential !== null) {
-      return {
-        ...(credential.token !== undefined ? { token: credential.token } : {}),
-        ...(credential.expiresAt !== undefined ? { expiresAt: credential.expiresAt } : {}),
-        ...(credential.refreshToken !== undefined ? { refreshToken: credential.refreshToken } : {}),
-        ...(credential.authMethod !== undefined ? { authMethod: credential.authMethod } : {}),
-      };
+    if (hasHostOAuthFile(readRegularCredentialFile(candidate))) {
+      return { kind: 'host' };
     }
   }
   if (typeof process.env.GEMINI_API_KEY === 'string') {
     const token = antigravityKeyFromText(process.env.GEMINI_API_KEY);
-    if (token !== null) return { token };
+    if (token !== null) return { kind: 'api-key', token };
   }
   for (const path of [
     join(antigravityCliDir(home), 'credentials'),
@@ -256,7 +131,7 @@ export function readLocalAntigravityCredential(): AntigravityImportCredential | 
   ]) {
     try {
       const token = antigravityKeyFromText(readFileSync(path, 'utf8'));
-      if (token !== null) return { token };
+      if (token !== null) return { kind: 'api-key', token };
     } catch (error) {
       console.debug('cairn: recoverable operation failed', error);
     }
@@ -277,10 +152,9 @@ export async function stopAntigravityLogin(): Promise<void> {
 }
 
 export function antigravitySignIn(
-  appData: string,
+  runnerId?: string,
   onPhase?: (phase: AntigravityLoginPhase) => void,
   callerSignal?: AbortSignal,
-  workerPath?: string,
 ): Promise<AntigravitySignInOutcome> {
   if (flight !== null) return Promise.resolve({ ok: false, reason: 'busy' });
   const controller = new AbortController();
@@ -298,44 +172,52 @@ export function antigravitySignIn(
 
   async function runLogin(): Promise<AntigravitySignInOutcome> {
     if (signal.aborted) return { ok: false, reason: 'cancelled' };
-    let resolved = resolveAntigravityBinary();
-    if (resolved === null) {
-      onPhase?.('installing');
-      const installed = await ensureAntigravityManagedInstall({
-        root: managedToolsRoot(),
-        validate: validateCandidate,
-        log: (message) => console.error(`Antigravity install: ${message}`),
+    const resolved = resolveAntigravityBinary();
+    if (resolved === null) return { ok: false, reason: 'no-binary' };
+    const home = homedir();
+    const logDir = mkdtempSync(join(tmpdir(), 'cairn-agy-login-'));
+    let child: ChildProcess;
+    try {
+      try {
+        child = spawn(
+          resolved.binPath,
+          [...resolved.args, '--log-file', join(logDir, 'login.log')],
+          {
+            cwd: home,
+            env: {
+              ...process.env,
+              HOME: home,
+              GEMINI_CLI_HOME: home,
+              GEMINI_HOME: join(home, '.gemini'),
+              GEMINI_API_KEY: undefined,
+              GOOGLE_API_KEY: undefined,
+              GOOGLE_APPLICATION_CREDENTIALS: undefined,
+              AGY_CLI_DISABLE_AUTO_UPDATE: '1',
+            },
+            stdio: ['pipe', 'pipe', 'pipe'],
+          },
+        );
+      } catch {
+        return { ok: false, reason: 'spawn' };
+      }
+      child.stderr?.resume();
+      const closed = new Promise<void>((resolve) => {
+        child.once('close', () => resolve());
       });
+      const auth = await runAcpAuth(
+        child,
+        {
+          pickMethod: pickAuthMethod,
+          signal,
+          onAuthenticating: () => onPhase?.('authenticating'),
+        },
+        closed,
+      );
       if (signal.aborted) return { ok: false, reason: 'cancelled' };
-      resolved = resolveAntigravityBinary();
-      if (installed === null || resolved === null) return { ok: false, reason: 'no-binary' };
+      if (auth !== 'authenticated') return { ok: false, reason: auth };
+      return { ok: true, ...(runnerId !== undefined ? { runnerId } : {}) };
+    } finally {
+      rmSync(logDir, { recursive: true, force: true });
     }
-    const target = resolved;
-    const auth = await authenticateCredential({
-      appData,
-      bin: target.binPath,
-      args: (home) => acpSpawnArgs(target, join(home, 'login.log')),
-      env: (home) => ({
-        GEMINI_CLI_HOME: home,
-        GEMINI_HOME: join(home, '.gemini'),
-        GEMINI_API_KEY: undefined,
-        GOOGLE_API_KEY: undefined,
-        GOOGLE_APPLICATION_CREDENTIALS: undefined,
-        AGY_ACP_FORCE_FILE_STORAGE: '1',
-        AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
-        AGY_CLI_DISABLE_AUTO_UPDATE: '1',
-      }),
-      credentialPath: oauthPath,
-      pickMethod: pickAuthMethod,
-      signal,
-      onAuthenticating: () => onPhase?.('authenticating'),
-      workerPath,
-    });
-    if (!auth.ok) return auth;
-    if (signal.aborted) return { ok: false, reason: 'cancelled' };
-    const credential = parseOAuthCredential(auth.text);
-    if (credential === null) return { ok: false, reason: 'failed' };
-    if (signal.aborted) return { ok: false, reason: 'cancelled' };
-    return { ok: true, credential };
   }
 }

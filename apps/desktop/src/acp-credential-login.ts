@@ -6,15 +6,18 @@ const CHILD_TERM_GRACE_MS = 1_000;
 
 type AuthFailure = 'spawn' | 'exit' | 'failed' | 'timeout' | 'cancelled';
 
-interface LoginOptions {
+interface AcpAuthOptions {
+  pickMethod: (methods: { id?: unknown }[] | undefined) => string;
+  signal: AbortSignal;
+  onAuthenticating?: () => void;
+}
+
+interface LoginOptions extends AcpAuthOptions {
   appData: string;
   bin: string;
   args: (home: string) => string[];
   env: (home: string) => NodeJS.ProcessEnv;
   credentialPath: (home: string) => string;
-  pickMethod: (methods: { id?: unknown }[] | undefined) => string;
-  signal: AbortSignal;
-  onAuthenticating?: () => void;
   workerPath?: string;
 }
 
@@ -61,7 +64,7 @@ export async function authenticateCredential(
         await closed;
       };
     }
-    const auth = await authenticate(child, options, closed);
+    const auth = await runAcpAuth(child, options, closed);
     if (options.signal.aborted) return { ok: false, reason: 'cancelled' };
     if (auth !== 'authenticated') return { ok: false, reason: auth };
     return { ok: true, text: profile.readCredential(options.credentialPath(profile.home), true) };
@@ -82,7 +85,11 @@ function send(child: ChildProcess, id: number, method: string, params: object): 
   }
 }
 
-async function authenticate(child: ChildProcess, options: LoginOptions, closed: Promise<void>) {
+export async function runAcpAuth(
+  child: ChildProcess,
+  options: AcpAuthOptions,
+  closed: Promise<void>,
+) {
   const { signal } = options;
   let exited = false;
   let stopped: () => void = () => {};

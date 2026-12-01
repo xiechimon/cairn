@@ -107,11 +107,7 @@ export function antigravityUsable(db: Pick<Db, 'select'>, teamId: string): boole
     .from(machine)
     .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
     .all()
-    .some(
-      (row) =>
-        machineRuntimeAvailable(row, 'antigravity') &&
-        (source.kind === 'token' || row.capabilities?.antigravityOAuthProfile === true),
-    );
+    .some((row) => machineRuntimeAvailable(row, 'antigravity'));
 }
 
 export function codexProviderKeyed(db: Pick<Db, 'select'>, teamId: string): boolean {

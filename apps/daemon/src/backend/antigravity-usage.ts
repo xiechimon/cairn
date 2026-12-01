@@ -5,13 +5,8 @@ import type {
   MachineAntigravityUsageProbeClaim,
   MachineAntigravityUsageProbeResult,
 } from '@cairn/shared';
-import { createCredentialProfile } from '@cairn/shared/credential-profile';
-import {
-  antigravityFileStorageEnv,
-  prepareAntigravityHome,
-  writeAntigravityOAuthCredential,
-} from '../agent-config.js';
-import { type AntigravityInstall, antigravityProbeEnv } from './antigravity-managed.js';
+import { antigravityFileStorageEnv, prepareAntigravityHome } from '../agent-config.js';
+import { type AntigravityInstall, antigravityProbeEnv } from './runtime-channels.js';
 
 const USAGE_PROBE_TIMEOUT_MS = 25_000;
 const MAX_STDOUT_BYTES = 1_048_576;
@@ -207,7 +202,7 @@ function runUsageCommand(
 
 export async function probeAntigravityUsage(
   install: Pick<AntigravityInstall, 'binPath'>,
-  auth: MachineAntigravityUsageProbeClaim,
+  _auth: MachineAntigravityUsageProbeClaim,
   cairnHome: string,
   realHome: string = homedir(),
   signal?: AbortSignal,
@@ -215,36 +210,6 @@ export async function probeAntigravityUsage(
   const timeout = AbortSignal.timeout(USAGE_PROBE_TIMEOUT_MS);
   const deadline = signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
   if (deadline.aborted) return { status: 'failed', failure: 'timeout' };
-
-  if (auth.mode === 'oauth') {
-    const { credential } = auth;
-    if (
-      credential.refreshToken === undefined &&
-      (credential.expiresAt === undefined || credential.expiresAt <= Date.now())
-    ) {
-      return { status: 'failed', failure: 'auth' };
-    }
-    let profile: ReturnType<typeof createCredentialProfile> | undefined;
-    try {
-      profile = createCredentialProfile(cairnHome);
-      writeAntigravityOAuthCredential(profile.home, credential);
-      const env: NodeJS.ProcessEnv = {
-        ...antigravityProbeEnv(process.env),
-        ...profile.env,
-        ...antigravityFileStorageEnv(profile.home),
-        TMPDIR: profile.home,
-        TMP: profile.home,
-        TEMP: profile.home,
-      };
-      return await runUsageCommand(install.binPath, profile.home, env, deadline);
-    } catch {
-      return deadline.aborted
-        ? { status: 'failed', failure: 'timeout' }
-        : { status: 'failed', failure: 'upstream' };
-    } finally {
-      profile?.cleanup();
-    }
-  }
 
   try {
     const home = prepareAntigravityHome({ cairnHome, realHome, apiKey: false });

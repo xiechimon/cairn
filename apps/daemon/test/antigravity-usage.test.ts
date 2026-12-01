@@ -1,15 +1,7 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname, join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { writeAntigravityOAuthCredential } from '../src/agent-config.js';
 import {
   parseAntigravityUsageOutput,
   probeAntigravityUsage,
@@ -171,66 +163,6 @@ test('parseAntigravityUsageOutput maps buckets, clamps utilization, and clears e
   expect(parseAntigravityUsageOutput('{"status":"SUCCESS"}', observedAt)).toEqual([]);
 });
 
-test('writeAntigravityOAuthCredential writes both antigravity-acp and antigravity-cli token files', () => {
-  const home = makeTestTempDir('agy-oauth-write-');
-  fixtures.push(home);
-  writeAntigravityOAuthCredential(home, {
-    kind: 'oauth-personal',
-    refreshToken: '1//test-refresh-token-123456',
-    authMethod: 'consumer',
-  });
-  const acp = JSON.parse(
-    readFileSync(join(home, '.gemini/antigravity-acp/antigravity-oauth-token'), 'utf8'),
-  );
-  const cli = JSON.parse(
-    readFileSync(join(home, '.gemini/antigravity-cli/antigravity-oauth-token'), 'utf8'),
-  );
-  expect(cli).toEqual(acp);
-  expect(cli.token.refresh_token).toBe('1//test-refresh-token-123456');
-});
-
-test('probeAntigravityUsage isolates OAuth credentials in a temp profile and cleans it up', async () => {
-  vi.stubEnv('GEMINI_API_KEY', 'ambient-api-key');
-  vi.stubEnv('GOOGLE_API_KEY', 'ambient-google-key');
-  const { binPath, marker, dir } = createFakeAgyBinary('ok');
-  const cairnHome = join(dir, 'cairn-home');
-  const realHome = join(dir, 'real-home');
-  mkdirSync(cairnHome, { recursive: true });
-  mkdirSync(realHome, { recursive: true });
-
-  const result = await probeAntigravityUsage(
-    { binPath },
-    {
-      mode: 'oauth',
-      credential: {
-        kind: 'oauth-personal',
-        refreshToken: '1//oauth-refresh-token-value',
-        authMethod: 'consumer',
-      },
-    },
-    cairnHome,
-    realHome,
-  );
-  expect(result.status).toBe('ok');
-  if (result.status !== 'ok') throw new Error('expected ok');
-  expect(result.windows.map((w) => w.name)).toEqual([
-    'gemini-weekly',
-    'gemini-5h',
-    '3p-weekly',
-    '3p-5h',
-  ]);
-  const meta = JSON.parse(readFileSync(marker, 'utf8'));
-  expect(dirname(dirname(meta.home))).toBe(join(realpathSync(cairnHome), 'credential-profiles'));
-  expect(meta.geminiHome).toBe(join(meta.home, '.gemini'));
-  expect(meta.geminiCliHome).toBe(meta.home);
-  expect(meta.forceFile).toBe('1');
-  expect(meta.hasApiKey).toBe(false);
-  expect(meta.hasCliToken).toBe(true);
-  expect(meta.hasAcpToken).toBe(true);
-  expect(meta.cliToken.token.refresh_token).toBe('1//oauth-refresh-token-value');
-  expect(existsSync(meta.home)).toBe(false);
-});
-
 test('probeAntigravityUsage uses host home without mutating realHome', async () => {
   const { binPath, marker, dir } = createFakeAgyBinary('ok');
   const cairnHome = join(dir, 'cairn-home');
@@ -275,23 +207,9 @@ test.each([
   120_000,
 );
 
-test('probeAntigravityUsage maps expired oauth, auth errors, abort timeouts, invalid output, and missing binary', async () => {
+test('probeAntigravityUsage maps auth errors, abort timeouts, invalid output, and missing binary', async () => {
   const dir = makeTestTempDir('agy-usage-failures-');
   fixtures.push(dir);
-  const expired = await probeAntigravityUsage(
-    { binPath: '/nonexistent/agy' },
-    {
-      mode: 'oauth',
-      credential: {
-        kind: 'oauth-personal',
-        token: 'ya29.expired-token-123456',
-        expiresAt: Date.now() - 1_000,
-      },
-    },
-    dir,
-    dir,
-  );
-  expect(expired).toEqual({ status: 'failed', failure: 'auth' });
 
   const missing = await probeAntigravityUsage(
     { binPath: join(dir, 'missing-agy') },
@@ -323,14 +241,7 @@ test('probeAntigravityUsage maps expired oauth, auth errors, abort timeouts, inv
   const controller = new AbortController();
   const pending = probeAntigravityUsage(
     { binPath: hangStub.binPath },
-    {
-      mode: 'oauth',
-      credential: {
-        kind: 'oauth-personal',
-        refreshToken: '1//hang-refresh-token-1234',
-        authMethod: 'consumer',
-      },
-    },
+    { mode: 'host' },
     hangStub.dir,
     hangStub.dir,
     controller.signal,
@@ -341,6 +252,4 @@ test('probeAntigravityUsage maps expired oauth, auth errors, abort timeouts, inv
   expect(existsSync(hangStub.marker)).toBe(true);
   controller.abort();
   expect(await pending).toEqual({ status: 'failed', failure: 'timeout' });
-  const meta = JSON.parse(readFileSync(hangStub.marker, 'utf8'));
-  expect(existsSync(meta.home)).toBe(false);
 });

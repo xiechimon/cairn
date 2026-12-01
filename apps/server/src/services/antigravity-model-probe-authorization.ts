@@ -15,7 +15,8 @@ export function apiKeyProbeRunnerGrant(db: Db, teamId: string, machineId: string
     !runner.online ||
     runner.tokenHash === null ||
     runner.retiredAt !== null ||
-    runner.capabilities?.antigravitySubscriptionModels !== true
+    runner.capabilities?.modelTurnProbe !== true ||
+    runner.capabilities?.antigravity?.installed !== true
   )
     return null;
   const rules = db

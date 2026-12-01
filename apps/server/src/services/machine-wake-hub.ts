@@ -212,17 +212,6 @@ export class MachineWakeHub {
     } catch {}
   }
 
-  pushAntigravityModelProbe(machineId: string, requestId: string): boolean {
-    const entry = this.streamsByMachine.get(machineId);
-    if (!entry) return false;
-    try {
-      entry.send({ type: 'antigravity.models', requestId });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   pushAntigravityUsageProbe(machineId: string, requestId: string): boolean {
     const entry = this.streamsByMachine.get(machineId);
     if (!entry) return false;

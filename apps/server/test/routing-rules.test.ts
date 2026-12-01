@@ -914,7 +914,6 @@ describe('rules store provider ids, with a read-time default for Session', () =>
               { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
             ],
           },
-          antigravityOAuthProfile: true,
           devin: { installed: true, authenticated: true },
         },
       }),

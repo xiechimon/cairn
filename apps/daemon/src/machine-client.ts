@@ -7,7 +7,6 @@ import {
   type ClaudeCodeReport,
   type ClaudeRateLimitReport,
   isConnectionFailure,
-  type MachineAntigravityModelProbeResult,
   type MachineAntigravityUsageProbeClaim,
   type MachineAntigravityUsageProbeResult,
   type MachineAntigravityVerifyBody,
@@ -43,7 +42,6 @@ import {
   type MachineTokenResponse,
   type MachineUploadUrlsResponse,
   type MachineWorkspaceFileReply,
-  machineAntigravityModelProbeCredentialSchema,
   machineAntigravityUsageProbeClaimSchema,
   machineAskResponseSchema,
   machineAttachmentResponseSchema,
@@ -276,17 +274,6 @@ export interface MachineApi {
   ): Promise<void>;
   done(stepId: string, body: MachineDoneBody): Promise<void>;
   reportClaudeRateLimit?(body: ClaudeRateLimitReport): Promise<void>;
-  claimAntigravityModelProbe?(
-    requestId: string,
-    connectionId: string,
-    signal: AbortSignal,
-  ): Promise<string>;
-  finishAntigravityModelProbe?(
-    requestId: string,
-    connectionId: string,
-    result: MachineAntigravityModelProbeResult,
-    signal: AbortSignal,
-  ): Promise<void>;
   claimModelTurn?(
     id: string,
     connectionId: string,
@@ -567,40 +554,6 @@ export class MachineClient implements MachineApi {
       signal: AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
       parse: (raw) => machineOkResponseSchema.parse(raw),
     });
-  }
-
-  async claimAntigravityModelProbe(
-    requestId: string,
-    connectionId: string,
-    signal: AbortSignal,
-  ): Promise<string> {
-    const credential = await this.request(
-      'POST',
-      `/api/machine/antigravity/model-probes/${encodeURIComponent(requestId)}`,
-      {
-        body: { phase: 'claim', connectionId },
-        signal,
-        parse: (raw) => machineAntigravityModelProbeCredentialSchema.parse(raw),
-      },
-    );
-    return credential.token;
-  }
-
-  async finishAntigravityModelProbe(
-    requestId: string,
-    connectionId: string,
-    result: MachineAntigravityModelProbeResult,
-    signal: AbortSignal,
-  ): Promise<void> {
-    await this.request(
-      'POST',
-      `/api/machine/antigravity/model-probes/${encodeURIComponent(requestId)}`,
-      {
-        body: { phase: 'result', connectionId, result },
-        signal,
-        parse: (raw) => machineOkResponseSchema.parse(raw),
-      },
-    );
   }
 
   async claimModelTurn(

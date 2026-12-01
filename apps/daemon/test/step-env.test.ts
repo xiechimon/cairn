@@ -10,7 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { BoundGitCredentials } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { assembleStepEnv, prepareStepEnv, type StepEnvInput } from '../src/step-env.js';
@@ -341,71 +341,6 @@ describe('agent config isolation', () => {
     );
   });
 
-  test('Antigravity OAuth steps keep the bound account outside ordinary task scratch and clean it up', async () => {
-    const root = realpathSync(testTempDir('antigravity-oauth-'));
-    const appData = join(root, 'daemon');
-    const cleanups: (() => void | Promise<void>)[] = [];
-    const token = 'ya29.fake-bound-account-token';
-    const expiresAt = Date.now() + 60_000;
-    const step = prepareStepEnv(
-      input({
-        runtimeId: 'antigravity',
-        agentConfig: { cairnHome: appData },
-        antigravityToken: JSON.stringify({ kind: 'oauth-personal', token, expiresAt }),
-        inherited: {
-          HOME: '/host',
-          CAIRN_ANTIGRAVITY_AUTH_MODE: 'host',
-          GEMINI_HOME: '/host/.gemini',
-          GEMINI_CLI_HOME: '/host/cli-config',
-          XDG_DATA_HOME: '/host/share',
-          CAIRN_TEST_TEMP_ROOT: join(root, 'scratch'),
-          GEMINI_API_KEY: 'host-key',
-          GOOGLE_API_KEY: 'host-google-key',
-          GOOGLE_APPLICATION_CREDENTIALS: '/host/ambient.json',
-        },
-      }),
-      cleanups,
-    );
-    if ('error' in step) throw new Error(step.error);
-    const home = step.env.HOME!;
-    const geminiHome = join(home, '.gemini');
-    expect(dirname(dirname(home))).toBe(join(appData, 'credential-profiles'));
-    expect(lstatSync(home).mode & 0o777).toBe(0o700);
-    expect(step.env).toMatchObject({
-      GEMINI_HOME: geminiHome,
-      GEMINI_CLI_HOME: home,
-      XDG_DATA_HOME: join(home, '.local', 'share'),
-      AGY_ACP_FORCE_FILE_STORAGE: '1',
-      CAIRN_ANTIGRAVITY_AUTH_MODE: 'oauth-personal',
-    });
-    expect(step.env.GEMINI_API_KEY).toBeUndefined();
-    expect(step.env.GOOGLE_API_KEY).toBeUndefined();
-    expect(step.env.GOOGLE_APPLICATION_CREDENTIALS).toBeUndefined();
-    expect(Object.values(step.env)).not.toContain(token);
-    const file = join(geminiHome, 'antigravity-acp', 'antigravity-oauth-token');
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({
-      token: { access_token: token, expiry: new Date(expiresAt).toISOString() },
-    });
-    expect(lstatSync(file).mode & 0o777).toBe(0o600);
-    expect(existsSync(join(home, 'Library', 'Keychains'))).toBe(false);
-    for (const cleanup of cleanups.reverse()) await cleanup();
-    expect(existsSync(home)).toBe(false);
-  });
-
-  test('expired Antigravity OAuth never falls back to the host login', () => {
-    const token = 'ya29.fake-expired-account-token';
-    const opts = input({
-      runtimeId: 'antigravity',
-      antigravityToken: JSON.stringify({
-        kind: 'oauth-personal',
-        token,
-        expiresAt: Date.now() - 1,
-      }),
-      temporary: { TMPDIR: testTempDir('antigravity-oauth-expired-') },
-    });
-    expect(() => assembleStepEnv(opts)).toThrow('Antigravity OAuth access token expired');
-  });
-
   test('links an agent planted in its Cairn home never redirect the next setup outside it', () => {
     const root = realpathSync(testTempDir('agent-home-'));
     const realHome = join(root, 'real');
@@ -462,47 +397,6 @@ describe('prepareStepEnv', () => {
     expect(cleanups).toHaveLength(2);
     for (const cleanup of [...cleanups].reverse()) await cleanup();
     expect(prepared.env.CAIRN_GIT_CRED_PASSWORD).toBeUndefined();
-  });
-
-  test('reuses a deterministic refcounted credential profile path per Antigravity OAuth refreshToken and deletes it once all holders clean up', async () => {
-    const root = realpathSync(testTempDir('agy-stable-oauth-'));
-    const appData = join(root, 'daemon');
-    const makeOpts = (refreshToken: string) =>
-      input({
-        runtimeId: 'antigravity',
-        agentConfig: { cairnHome: appData },
-        antigravityToken: JSON.stringify({
-          kind: 'oauth-personal',
-          refreshToken,
-          authMethod: 'consumer',
-        }),
-      });
-
-    const cleanups1: (() => void | Promise<void>)[] = [];
-    const first = prepareStepEnv(makeOpts(`1//0gAccountAlpha_${'a'.repeat(20)}`), cleanups1);
-    if ('error' in first) throw new Error(first.error);
-
-    const cleanups2: (() => void | Promise<void>)[] = [];
-    const second = prepareStepEnv(makeOpts(`1//0gAccountAlpha_${'a'.repeat(20)}`), cleanups2);
-    if ('error' in second) throw new Error(second.error);
-
-    const cleanupsOther: (() => void | Promise<void>)[] = [];
-    const other = prepareStepEnv(makeOpts(`1//0gAccountBeta_${'b'.repeat(20)}`), cleanupsOther);
-    if ('error' in other) throw new Error(other.error);
-
-    const home1 = first.env.HOME!;
-    expect(second.env.HOME).toBe(home1);
-    expect(other.env.HOME).not.toBe(home1);
-    expect(dirname(dirname(home1))).toBe(join(appData, 'credential-profiles'));
-
-    for (const fn of [...cleanups1].reverse()) await fn();
-    expect(existsSync(home1)).toBe(true);
-
-    for (const fn of [...cleanups2].reverse()) await fn();
-    expect(existsSync(home1)).toBe(false);
-
-    for (const fn of [...cleanupsOther].reverse()) await fn();
-    expect(existsSync(other.env.HOME!)).toBe(false);
   });
 
   test('doubao preserves host HOME and sets DOUBAO_CLI_NO_UPDATE_CHECK', async () => {

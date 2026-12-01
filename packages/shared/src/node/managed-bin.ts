@@ -1,10 +1,87 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { compareVersions } from '../antigravity-local.js';
 import { compareManagedVersions } from '../records/model-source.js';
 
 export const FIRST_RUN_VERSION_PROBE_TIMEOUT_MS = 60_000;
+export const ANTIGRAVITY_CLI_MIN_VERSION = '1.5.0';
+export const ANTIGRAVITY_ACP_ARGS = ['acp', '--app-data-dir', 'antigravity-acp'] as const;
+
+function unescapeProcMountPath(raw: string): string {
+  return raw
+    .replace(/\\040/g, ' ')
+    .replace(/\\011/g, '\t')
+    .replace(/\\012/g, '\n')
+    .replace(/\\134/g, '\\');
+}
+
+function resolveNearestRealPath(targetPath: string): string {
+  const abs = resolve(targetPath);
+  let probe = abs;
+  const suffix: string[] = [];
+  while (!existsSync(probe)) {
+    const parent = dirname(probe);
+    if (parent === probe) break;
+    suffix.unshift(probe.slice(parent === '/' ? 1 : parent.length + 1));
+    probe = parent;
+  }
+  try {
+    const real = realpathSync(probe);
+    return suffix.length === 0 ? real : join(real, ...suffix);
+  } catch {
+    return abs;
+  }
+}
+
+export function isLinuxNoexecMount(targetPath: string, mountsText?: string): boolean {
+  let content = mountsText;
+  if (content === undefined) {
+    if (process.platform !== 'linux') return false;
+    try {
+      content = readFileSync('/proc/mounts', 'utf8');
+    } catch {
+      return false;
+    }
+  }
+  const resolved =
+    mountsText === undefined ? resolveNearestRealPath(targetPath) : resolve(targetPath);
+  let bestLen = -1;
+  let bestNoexec = false;
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) continue;
+    const parts = trimmed.split(/\s+/);
+    if (parts.length < 4) continue;
+    const mountPoint = unescapeProcMountPath(parts[1] ?? '');
+    const options = (parts[3] ?? '').split(',');
+    const matches =
+      mountPoint === '/' || resolved === mountPoint || resolved.startsWith(`${mountPoint}/`);
+    if (matches && mountPoint.length >= bestLen) {
+      bestLen = mountPoint.length;
+      bestNoexec = options.includes('noexec');
+    }
+  }
+  return bestNoexec;
+}
+
+export function antigravityInstallRoot(
+  cairnHome: string,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: string = process.platform,
+  mountsText?: string,
+): string {
+  const preferred = join(cairnHome, 'tools', 'antigravity');
+  if (platform !== 'linux' || !isLinuxNoexecMount(preferred, mountsText)) {
+    return preferred;
+  }
+  const xdgCache = env.XDG_CACHE_HOME?.trim();
+  const home = env.HOME?.trim() || homedir();
+  const cacheBase = xdgCache ? resolve(xdgCache) : join(home, '.cache');
+  const relocated = join(cacheBase, 'cairn', 'tools', 'antigravity');
+  return isLinuxNoexecMount(relocated, mountsText) ? preferred : relocated;
+}
 
 export function insidePath(parent: string, child: string): boolean {
   const rel = relative(parent, child);

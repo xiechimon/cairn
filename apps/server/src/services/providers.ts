@@ -317,11 +317,7 @@ export function listAntigravitySources(db: Db, teamId: string): ModelSourcesEnve
       const report = row.capabilities?.antigravity;
       if (report === undefined || (!report.installed && source.kind === 'none')) return [];
       const models = withKnownThinkingLevels(
-        uniqueModels(
-          source.kind === 'token' || source.kind === 'oauth-personal'
-            ? source.models
-            : (report.models ?? []),
-        ),
+        uniqueModels(source.kind === 'token' ? source.models : (report.models ?? [])),
         [...(report.models ?? []), ...DEFAULT_ANTIGRAVITY_MODELS],
       );
       return [

@@ -6,7 +6,6 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -33,16 +32,9 @@ function fakeHost(secret = 'host-secret'): Host {
   return { root, home };
 }
 
-const OAUTH = JSON.stringify({
-  kind: 'oauth-personal',
-  refreshToken: `1//0gHostAccess_${'c'.repeat(20)}`,
-  authMethod: 'consumer',
-});
-
 const ISOLATED: [string, Partial<StepEnvInput>][] = [
   ['Antigravity host sign-in', { runtimeId: 'antigravity' }],
   ['Antigravity API key', { runtimeId: 'antigravity', antigravityToken: 'api-key' }],
-  ['Antigravity subscription', { runtimeId: 'antigravity', antigravityToken: OAUTH }],
   ['Devin', { runtimeId: 'devin' }],
 ];
 
@@ -340,25 +332,6 @@ describe.skipIf(process.platform === 'win32')('developer access under an isolate
       expect(readFileSync(join(host.home, '.profile'), 'utf8')).toBe('export MINE=1\n');
     },
   );
-
-  test('a shared subscription home swapped for a link mid-step is refused', async () => {
-    const host = fakeHost();
-    const token = join(host.home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
-    mkdirSync(dirname(token), { recursive: true });
-    writeFileSync(token, '{"mine":true}');
-    writeFileSync(join(host.home, '.profile'), 'export MINE=1\n');
-    writeFileSync(join(host.home, '.bash_profile'), 'export MINE=2\n');
-    const patch = { runtimeId: 'antigravity', antigravityToken: OAUTH };
-    await withStep(host, patch, async (env) => {
-      const isolated = env.HOME as string;
-      renameSync(isolated, `${isolated}-moved`);
-      symlinkSync(host.home, isolated);
-      await expect(withStep(host, patch, () => {})).rejects.toThrow(/is a link/);
-    });
-    expect(readFileSync(token, 'utf8')).toBe('{"mine":true}');
-    expect(readFileSync(join(host.home, '.profile'), 'utf8')).toBe('export MINE=1\n');
-    expect(readFileSync(join(host.home, '.bash_profile'), 'utf8')).toBe('export MINE=2\n');
-  });
 
   test('what an earlier step left in the home cannot block or redirect the next one', async () => {
     const host = fakeHost();

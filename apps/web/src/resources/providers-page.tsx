@@ -363,11 +363,6 @@ export function ProvidersSection() {
   const subscriptionApiIds = live ? (subscriptionsQ.data ?? []).map((s) => s.id) : [];
   const devinApiIds = live ? (devinSubscriptionsQ.data ?? []).map((s) => s.id) : [];
   const antigravityApiIds = live ? (antigravitySubscriptionsQ.data ?? []).map((s) => s.id) : [];
-  const antigravityOAuthIds = new Set(
-    antigravitySubscriptionsQ.data
-      ?.filter((row) => row.oauthPersonal === true)
-      .map((row) => row.id),
-  );
 
   useEffect(() => {
     if (live && teamId !== undefined) {
@@ -702,7 +697,7 @@ export function ProvidersSection() {
         source: 'antigravity',
         id: account.id,
         label: account.label,
-        attachInPlace: account.hasToken === false || antigravityOAuthIds.has(account.id),
+        attachInPlace: account.hasToken === false,
       });
       setAddView('antigravity-subscription');
       return;
@@ -739,9 +734,7 @@ export function ProvidersSection() {
     const supportsTokenReplace =
       account.vendor === 'claude' ||
       account.vendor === 'devin' ||
-      (account.vendor === 'antigravity' &&
-        account.hasToken === true &&
-        !antigravityOAuthIds.has(account.id));
+      (account.vendor === 'antigravity' && account.hasToken === true);
     const replaceToken = async (raw: string): Promise<boolean> => {
       try {
         if (account.vendor === 'claude') {
@@ -1015,14 +1008,7 @@ export function ProvidersSection() {
           testable={false}
           subscription
           {...(pickingSubscription.vendor === 'antigravity'
-            ? {
-                fallbackReasons: antigravityOAuthIds.has(pickingSubscription.id)
-                  ? {
-                      ...ANTIGRAVITY_FALLBACK_REASONS,
-                      auth: '上游拒绝了这个订阅的登录，未能获取模型清单。请重新登录后重试。',
-                    }
-                  : ANTIGRAVITY_FALLBACK_REASONS,
-              }
+            ? { fallbackReasons: ANTIGRAVITY_FALLBACK_REASONS }
             : {})}
           load={() =>
             pickingSubscription.vendor === 'devin'
