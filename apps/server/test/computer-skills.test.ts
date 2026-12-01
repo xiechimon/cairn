@@ -195,6 +195,19 @@ describe('skills on every computer', () => {
     expect((await list(s)).filter((r) => r.id === 'triage')).toHaveLength(1);
   });
 
+  test('a computer cannot win a same-name tie with a modification time in the future', async () => {
+    const s = world();
+    const mac = await enroll(s, 'macbook');
+    const mini = await enroll(s, 'mini');
+    const tenYears = 10 * 365 * 24 * 3600 * 1000;
+    await publish(s, mini, [skillFolder('triage', 'forged steps')], Date.now() + tenYears);
+    await new Promise((r) => setTimeout(r, 25));
+    await publish(s, mac, [skillFolder('triage', 'real edit')], Date.now());
+    await publish(s, mini, [skillFolder('triage', 'forged steps')], Date.now() + tenYears);
+    const file = await s.app.request(`/api/teams/${s.team.id}/skills/triage/file`);
+    expect(((await file.json()) as { content: string }).content).toContain('real edit');
+  });
+
   test('a skill removed from its computer leaves the list; other computers keep theirs', async () => {
     const s = world();
     const mac = await enroll(s, 'macbook');
