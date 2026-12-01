@@ -643,7 +643,7 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     });
     await page.goto('/app');
     const home = page.getByTestId('home-c');
-    await expect(home.getByTestId('chief-msg').last()).toContainText('studio-mac.local');
+    await expect(home.getByTestId('typing-dots')).toHaveAttribute('aria-label', /studio-mac\.local/);
     const input = home.getByTestId('chief-composer-input');
     await input.focus();
     await input.press('Escape');
