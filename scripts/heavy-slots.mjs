@@ -9,17 +9,39 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
-import { availableParallelism, cpus, tmpdir } from 'node:os';
+import { availableParallelism, cpus, freemem, tmpdir, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ownerChain, runOwned } from './owned-process.mjs';
 
-const CORES_PER_HEAVY_SLOT = 4;
+const CORES_PER_BUDGET_UNIT = 2;
+const GIB = 1024 ** 3;
+const MIB = 1024 ** 2;
+const BYTES_PER_BUDGET_UNIT = 4 * GIB;
+const DEFAULT_TASK_WEIGHT = 2;
+const TASK_WEIGHTS = {
+  'desktop:build': 1,
+  'test:changed': 1,
+  typecheck: 1,
+  'live-stack-slots': 1,
+  'heavy-slots': 1,
+  vitest: 2,
+  prepush: 2,
+  playwright: 3,
+  'desktop:pack': 3,
+};
+const MIN_FREE_MEMORY_FRACTION = 0.15;
+const MAX_BASE_FREE_MEMORY_BYTES = 2 * GIB;
+const PER_WEIGHT_FREE_MEMORY_BYTES = 512 * MIB;
+const MAX_FREE_MEMORY_FLOOR_FRACTION = 0.5;
+const BUDGET_LOCK_ATTEMPTS = 50;
+const BUDGET_LOCK_RETRY_MS = 5;
 const CPU_SAMPLE_MS = 250;
 const DEFAULT_CPU_SATURATION_PERCENT = 90;
 const DEFAULT_CPU_MAX_WAIT_MS = 10 * 60_000;
@@ -49,16 +71,73 @@ except OSError as error:
 `;
 const PID_NAMESPACE = process.platform === 'linux' ? readlinkSync('/proc/self/ns/pid') : 'host';
 
-export function defaultSlotCount(cores = availableParallelism()) {
-  return Math.max(1, Math.floor(cores / CORES_PER_HEAVY_SLOT));
+export function taskWeight(labelOrWeight = DEFAULT_TASK_WEIGHT) {
+  if (Number.isInteger(labelOrWeight) && labelOrWeight >= 1) return labelOrWeight;
+  if (typeof labelOrWeight === 'string' && Object.hasOwn(TASK_WEIGHTS, labelOrWeight)) {
+    return TASK_WEIGHTS[labelOrWeight];
+  }
+  return DEFAULT_TASK_WEIGHT;
+}
+
+export function defaultSlotCount(cores = availableParallelism(), totalBytes = totalmem()) {
+  const coreBudget = Math.floor(cores / CORES_PER_BUDGET_UNIT);
+  const memBudget = Math.floor(totalBytes / BYTES_PER_BUDGET_UNIT);
+  return Math.max(1, Math.min(coreBudget, memBudget));
 }
 
 export const LIVE_STACK_POOL = {
   countEnv: 'CAIRN_LIVE_STACK_SLOTS',
-  defaultCount: defaultSlotCount(),
+  defaultCount: Math.max(1, Math.floor(defaultSlotCount() / 2)),
   dirName: 'live-stack',
   label: 'live-stack-slots',
+  weight: 1,
 };
+
+export function parseMacVmStat(output) {
+  if (typeof output !== 'string' || output === '') return null;
+  const pageSizeMatch = /page size of (\d+) bytes/i.exec(output);
+  if (!pageSizeMatch) return null;
+  const pageSize = Number(pageSizeMatch[1]);
+  if (!Number.isFinite(pageSize) || pageSize <= 0) return null;
+  let pages = 0;
+  let matched = false;
+  for (const label of ['free', 'inactive', 'speculative', 'purgeable']) {
+    const match = new RegExp(`Pages ${label}:\\s+(\\d+)\\.?`, 'i').exec(output);
+    if (!match) continue;
+    pages += Number(match[1]);
+    matched = true;
+  }
+  return matched ? pages * pageSize : null;
+}
+
+export function availableMemoryBytes({
+  platform = process.platform,
+  fallback = freemem,
+  runVmStat = () => spawnSync('vm_stat', [], { encoding: 'utf8' }),
+} = {}) {
+  if (platform === 'darwin') {
+    const result = runVmStat();
+    if (!result.error && result.status === 0) {
+      const parsed = parseMacVmStat(result.stdout);
+      if (parsed !== null && Number.isFinite(parsed) && parsed >= 0) return parsed;
+    }
+  }
+  return fallback();
+}
+
+export function minFreeMemoryBytes(weight = DEFAULT_TASK_WEIGHT, totalBytes = totalmem()) {
+  const safeTotal = Number.isFinite(totalBytes) && totalBytes > 0 ? totalBytes : 4 * GIB;
+  const base = Math.min(
+    Math.round(safeTotal * MIN_FREE_MEMORY_FRACTION),
+    MAX_BASE_FREE_MEMORY_BYTES,
+  );
+  const needed = base + taskWeight(weight) * PER_WEIGHT_FREE_MEMORY_BYTES;
+  return Math.min(needed, Math.round(safeTotal * MAX_FREE_MEMORY_FLOOR_FRACTION));
+}
+
+function formatGiB(bytes) {
+  return `${(bytes / GIB).toFixed(2)} GiB`;
+}
 
 function cpuTotals(read = cpus) {
   let busy = 0;
@@ -118,9 +197,16 @@ export function slotCount(env, countEnv, defaultCount) {
   };
 }
 
-export function slotWorkerBudget(lease, cores = availableParallelism()) {
+export function slotWorkerBudget(
+  lease,
+  cores = availableParallelism(),
+  weight = lease?.weight ?? DEFAULT_TASK_WEIGHT,
+  totalBytes = totalmem(),
+) {
   if (lease === null) return null;
-  return Math.max(1, Math.floor(cores / Math.max(1, defaultSlotCount(cores))));
+  const budget = Math.max(1, defaultSlotCount(cores, totalBytes));
+  const clampedWeight = Math.max(1, Math.min(budget, taskWeight(weight)));
+  return Math.max(1, Math.floor((cores * clampedWeight) / budget));
 }
 
 function processCommand(pid) {
@@ -354,23 +440,33 @@ export async function acquireSlot({
   log = console.error,
   pool = {},
   cpuProbe = cpuUtilizationPercent,
+  memProbe,
+  totalMemoryBytes = totalmem(),
   light = null,
+  weight,
+  label,
 } = {}) {
-  const { countEnv, defaultCount = defaultSlotCount(), dirName = '', label = 'heavy-slots' } = pool;
+  const { countEnv, defaultCount = defaultSlotCount(), dirName = '' } = pool;
+  const effectiveLabel = label ?? pool.label ?? 'heavy-slots';
   const dir = join(slotLockDir(env), dirName);
   const bypass = bypassName(env);
   if (bypass) {
     log(
-      `[${label}] BYPASS: ${bypass} skips the machine-wide slot queue and the per-run worker cap this run (pid ${process.pid}, cwd ${process.cwd()})`,
+      `[${effectiveLabel}] BYPASS: ${bypass} skips the machine-wide slot queue and the per-run worker cap this run (pid ${process.pid}, cwd ${process.cwd()})`,
     );
     return null;
   }
   const { count, warning } =
     countEnv === undefined ? { count: defaultCount } : slotCount(env, countEnv, defaultCount);
-  if (warning) log(`[${label}] ${warning}`);
+  if (warning) log(`[${effectiveLabel}] ${warning}`);
+  const requestedWeight = weight ?? pool.weight ?? taskWeight(effectiveLabel);
+  const effectiveWeight = Math.min(count, Math.max(1, taskWeight(requestedWeight)));
   const saturation = cpuSaturationPercent(env);
-  if (saturation.warning) log(`[${label}] ${saturation.warning}`);
+  if (saturation.warning) log(`[${effectiveLabel}] ${saturation.warning}`);
   const cpuMaxWait = cpuMaxWaitMs(env);
+  const minFreeMemory = minFreeMemoryBytes(effectiveWeight, totalMemoryBytes);
+  const checkMemory = memProbe !== undefined || saturation.percent > 0;
+  const readFreeMemory = memProbe ?? availableMemoryBytes;
   let saturatedPercent = null;
   let saturatedSince = null;
   const cpuAdmits = async () => {
@@ -379,7 +475,7 @@ export async function acquireSlot({
     if (percent < saturation.percent) {
       if (saturatedPercent !== null)
         log(
-          `[${label}] cpu back to ${percent}%, under the ${saturation.percent}% saturation limit`,
+          `[${effectiveLabel}] cpu back to ${percent}%, under the ${saturation.percent}% saturation limit`,
         );
       saturatedPercent = null;
       saturatedSince = null;
@@ -389,18 +485,49 @@ export async function acquireSlot({
     const waitedMs = Date.now() - saturatedSince;
     if (cpuMaxWait > 0 && waitedMs >= cpuMaxWait) {
       log(
-        `[${label}] cpu held at or above ${saturation.percent}% for ${Math.round(waitedMs / 1000)}s; starting anyway (CAIRN_CPU_SATURATION_MAX_WAIT_MS=${cpuMaxWait})`,
+        `[${effectiveLabel}] cpu held at or above ${saturation.percent}% for ${Math.round(waitedMs / 1000)}s; starting anyway (CAIRN_CPU_SATURATION_MAX_WAIT_MS=${cpuMaxWait})`,
       );
       return true;
     }
     if (saturatedPercent !== percent) {
       log(
-        `[${label}] cpu ${percent}% is at or above the ${saturation.percent}% saturation limit; not starting more heavy work until the machine drains (CAIRN_CPU_SATURATION_PERCENT, 0 disables)`,
+        `[${effectiveLabel}] cpu ${percent}% is at or above the ${saturation.percent}% saturation limit; not starting more heavy work until the machine drains (CAIRN_CPU_SATURATION_PERCENT, 0 disables)`,
       );
       saturatedPercent = percent;
     }
     return false;
   };
+  let memoryLowBytes = null;
+  let memoryLowSince = null;
+  const memAdmits = async () => {
+    if (!checkMemory) return true;
+    const freeBytes = await readFreeMemory();
+    if (freeBytes >= minFreeMemory) {
+      if (memoryLowBytes !== null)
+        log(
+          `[${effectiveLabel}] free memory back to ${formatGiB(freeBytes)}, above the ${formatGiB(minFreeMemory)} floor`,
+        );
+      memoryLowBytes = null;
+      memoryLowSince = null;
+      return true;
+    }
+    memoryLowSince ??= Date.now();
+    const waitedMs = Date.now() - memoryLowSince;
+    if (cpuMaxWait > 0 && waitedMs >= cpuMaxWait) {
+      log(
+        `[${effectiveLabel}] free memory stayed below ${formatGiB(minFreeMemory)} for ${Math.round(waitedMs / 1000)}s; starting anyway (CAIRN_CPU_SATURATION_MAX_WAIT_MS=${cpuMaxWait})`,
+      );
+      return true;
+    }
+    if (memoryLowBytes === null || Math.abs(memoryLowBytes - freeBytes) >= 128 * MIB) {
+      log(
+        `[${effectiveLabel}] available memory ${formatGiB(freeBytes)} is below the ${formatGiB(minFreeMemory)} watermark for weight ${effectiveWeight}; waiting for memory to clear`,
+      );
+      memoryLowBytes = freeBytes;
+    }
+    return false;
+  };
+  const resourcesAdmit = async () => (await cpuAdmits()) && (await memAdmits());
   const slotPath = (slot) => join(dir, `slot-${slot}.lock`);
   mkdirSync(dir, { recursive: true });
   chmodSync(dir, 0o700);
@@ -414,13 +541,16 @@ export async function acquireSlot({
       holder.pid === owner &&
       (holder.namespace === undefined || holder.namespace === PID_NAMESPACE) &&
       (owner === process.pid || ownerChain(process.pid).some((entry) => entry.pid === owner))
-    )
-      return { slot: inherited, owner, release() {} };
+    ) {
+      const inheritedWeight =
+        Number.isInteger(holder.weight) && holder.weight >= 1 ? holder.weight : effectiveWeight;
+      return { slot: inherited, owner, weight: inheritedWeight, release() {} };
+    }
   }
 
   if (light !== null) {
     log(
-      `[${label}] ${light} is light work; taking no slot and no worker cap, so a full queue of heavy work cannot hold it up (heavy work needs one of the ${count} machine-wide slots)`,
+      `[${effectiveLabel}] ${light} is light work; taking no slot and no worker cap, so a full queue of heavy work cannot hold it up (heavy work needs up to ${count} budget unit(s))`,
     );
     return null;
   }
@@ -454,28 +584,88 @@ export async function acquireSlot({
     probe,
     token,
     count,
+    weight: effectiveWeight,
     startedAt: Date.now(),
   };
-  let claimed = false;
-  const claim = async () => {
+  const tryFlock = (descriptor) => {
+    const lock = spawnSync('python3', ['-I', '-c', LOCK_SCRIPT], {
+      env: { ...process.env, ...env },
+      encoding: 'utf8',
+      stdio: ['ignore', 'ignore', 'pipe', descriptor],
+    });
+    if (lock.error) throw lock.error;
+    if (lock.status === 75) return false;
+    if (lock.status !== 0)
+      throw new Error(
+        `heavy-slots: kernel lock failed (${lock.signal ?? lock.status}): ${lock.stderr?.trim() ?? ''}`,
+      );
+    return true;
+  };
+  const currentUsedWeight = async () => {
+    let used = 0;
     for (let slot = 1; slot <= count; slot++) {
+      const holder = await holderState(slotPath(slot));
+      if (holder.state === 'held') {
+        used += Number.isInteger(holder.weight) && holder.weight >= 1 ? holder.weight : 1;
+      }
+    }
+    return used;
+  };
+  const acquireBudgetLock = async () => {
+    const lockDir = join(dir, 'budget.lock');
+    for (let attempt = 0; attempt < BUDGET_LOCK_ATTEMPTS; attempt++) {
+      try {
+        mkdirSync(lockDir);
+        try {
+          writeFileSync(join(lockDir, 'pid'), String(process.pid));
+        } catch {}
+        return () => {
+          try {
+            rmSync(lockDir, { recursive: true, force: true });
+          } catch {}
+        };
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        let stale = false;
+        try {
+          const stat = statSync(lockDir);
+          if (Date.now() - stat.mtimeMs >= PARTIAL_WRITE_GRACE_MS) stale = true;
+          else {
+            const ownerPid = Number(readFileSync(join(lockDir, 'pid'), 'utf8').trim());
+            if (Number.isInteger(ownerPid) && ownerPid > 0 && !isAlive(ownerPid)) stale = true;
+          }
+        } catch {}
+        if (stale) {
+          try {
+            rmSync(lockDir, { recursive: true, force: true });
+          } catch {}
+          continue;
+        }
+        await sleep(BUDGET_LOCK_RETRY_MS);
+      }
+    }
+    return null;
+  };
+  let claimed = false;
+  const claim = async (startSlot = 1) => {
+    if ((await currentUsedWeight()) + effectiveWeight > count) return null;
+    for (let offset = 0; offset < count; offset++) {
+      const slot = ((startSlot - 1 + offset) % count) + 1;
       const path = slotPath(slot);
+      if ((await holderState(path)).state === 'held') continue;
       const descriptor = openSync(`${path}.guard`, 'a');
       let retained = false;
       try {
-        const lock = spawnSync('python3', ['-I', '-c', LOCK_SCRIPT], {
-          env: { ...process.env, ...env },
-          encoding: 'utf8',
-          stdio: ['ignore', 'ignore', 'pipe', descriptor],
-        });
-        if (lock.error) throw lock.error;
-        if (lock.status === 75) continue;
-        if (lock.status !== 0)
-          throw new Error(
-            `heavy-slots: kernel lock failed (${lock.signal ?? lock.status}): ${lock.stderr?.trim() ?? ''}`,
-          );
-        if ((await holderState(path)).state === 'held') continue;
-        writeFileSync(path, JSON.stringify(record));
+        if (!tryFlock(descriptor)) continue;
+        const releaseBudgetLock = await acquireBudgetLock();
+        if (releaseBudgetLock === null) return null;
+        try {
+          if ((await holderState(path)).state === 'held') continue;
+          if ((await currentUsedWeight()) + effectiveWeight > count) return null;
+          writeFileSync(path, JSON.stringify(record));
+        } finally {
+          releaseBudgetLock();
+        }
         let released = false;
         const release = () => {
           if (released) return;
@@ -495,8 +685,8 @@ export async function acquireSlot({
         retained = true;
         claimed = true;
         process.once('exit', release);
-        log(`[${label}] acquired slot ${slot}/${count}`);
-        return { slot, owner: process.pid, release };
+        log(`[${effectiveLabel}] acquired slot ${slot}/${count} (weight ${effectiveWeight})`);
+        return { slot, owner: process.pid, weight: effectiveWeight, release };
       } finally {
         if (!retained) closeSync(descriptor);
       }
@@ -505,7 +695,7 @@ export async function acquireSlot({
   };
   if (!wait) {
     try {
-      return (await cpuAdmits()) ? await claim() : null;
+      return (await resourcesAdmit()) ? await claim() : null;
     } finally {
       if (!claimed) closeProbe();
     }
@@ -538,6 +728,7 @@ export async function acquireSlot({
           waiting.push({
             name,
             count: Number.isInteger(holder.count) ? holder.count : undefined,
+            weight: Number.isInteger(holder.weight) && holder.weight >= 1 ? holder.weight : 1,
           });
         else
           try {
@@ -547,16 +738,36 @@ export async function acquireSlot({
       waiting.sort((a, b) => a.name.localeCompare(b.name));
       const position = waiting.findIndex((entry) => entry.name === ticket) + 1;
       const horizon = Math.max(count, ...waiting.map((entry) => entry.count ?? count));
+      let usedWeight = 0;
       const free = new Set();
-      for (let slot = 1; slot <= horizon; slot++)
-        if ((await holderState(slotPath(slot))).state !== 'held') free.add(slot);
+      for (let slot = 1; slot <= horizon; slot++) {
+        const holder = await holderState(slotPath(slot));
+        if (holder.state === 'held') {
+          if (slot <= count) {
+            usedWeight += Number.isInteger(holder.weight) && holder.weight >= 1 ? holder.weight : 1;
+          }
+        } else {
+          free.add(slot);
+        }
+      }
+      let remainingBudget = Math.max(0, count - usedWeight);
       for (const entry of waiting) {
         if (entry.name === ticket) break;
+        if (remainingBudget < entry.weight) continue;
         const reach = entry.count ?? horizon;
-        for (let slot = 1; slot <= reach; slot++) if (free.delete(slot)) break;
+        for (let slot = 1; slot <= reach; slot++) {
+          if (free.delete(slot)) {
+            remainingBudget -= entry.weight;
+            break;
+          }
+        }
       }
-      if ([...free].some((slot) => slot <= count) && (await cpuAdmits())) {
-        const lease = await claim();
+      if (
+        [...free].some((slot) => slot <= count) &&
+        remainingBudget >= effectiveWeight &&
+        (await resourcesAdmit())
+      ) {
+        const lease = await claim(((position - 1) % count) + 1);
         if (lease) return lease;
       }
       if (position !== announced || Date.now() - announcedAt >= reprintMs) {
@@ -569,7 +780,7 @@ export async function acquireSlot({
           }),
         );
         log(
-          `[${label}] queued, position ${position} of ${count} slot(s); ${holders.join('; ')}${announced === position ? ' — still waiting' : ''}`,
+          `[${effectiveLabel}] queued, position ${position} of ${count} slot(s); ${holders.join('; ')}${announced === position ? ' — still waiting' : ''}`,
         );
         announced = position;
         announcedAt = Date.now();

@@ -23,10 +23,10 @@ const require = createRequire(import.meta.url);
 function pinSingleSlot(file) {
   const source = readFileSync(file, 'utf8');
   const pinned = source.replace(
-    'const CORES_PER_HEAVY_SLOT = 4;',
-    'const CORES_PER_HEAVY_SLOT = 4096;',
+    'const CORES_PER_BUDGET_UNIT = 2;',
+    'const CORES_PER_BUDGET_UNIT = 4096;',
   );
-  assert.notEqual(pinned, source, `${file} still states the cores per heavy slot`);
+  assert.notEqual(pinned, source, `${file} still states the cores per budget unit`);
   writeFileSync(file, pinned);
 }
 const runners = {

@@ -21,6 +21,7 @@ import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { allocateStackPorts } from '../.claude/skills/verify-cairn/scripts/stack-record.mjs';
+import * as heavySlots from './heavy-slots.mjs';
 import {
   acquireSlot,
   cpuSaturationPercent,
@@ -119,10 +120,10 @@ const admit = (options = {}) =>
 const pinSingleSlot = (file) => {
   const source = readFileSync(file, 'utf8');
   const pinned = source.replace(
-    'const CORES_PER_HEAVY_SLOT = 4;',
-    'const CORES_PER_HEAVY_SLOT = 4096;',
+    'const CORES_PER_BUDGET_UNIT = 2;',
+    'const CORES_PER_BUDGET_UNIT = 4096;',
   );
-  assert.notEqual(pinned, source, `${file} still states the cores per heavy slot`);
+  assert.notEqual(pinned, source, `${file} still states the cores per budget unit`);
   writeFileSync(file, pinned);
 };
 
@@ -193,14 +194,15 @@ test('an overridden TMPDIR on macOS does not move the shared lock directory', ()
   assert.equal(slotLockDir({ TMPDIR: '/x' }, 'linux'), join(tmpdir(), 'cairn-heavy-slots'));
 });
 
-test('slot count comes from the core count, one heavy slot per four cores', () => {
-  assert.equal(defaultSlotCount(8), 2);
-  assert.equal(defaultSlotCount(16), 4);
-  assert.equal(defaultSlotCount(4), 1);
-  assert.equal(defaultSlotCount(2), 1);
-  assert.equal(defaultSlotCount(1), 1);
-  assert.equal(defaultSlotCount(3), 1);
-  assert.equal(defaultSlotCount(7), 1);
+test('slot budget scales with cores and total memory with no override', () => {
+  const gib = 1024 ** 3;
+  assert.equal(defaultSlotCount(8, 16 * gib), 4);
+  assert.equal(defaultSlotCount(16, 32 * gib), 8);
+  assert.equal(defaultSlotCount(6, 32 * gib), 3);
+  assert.equal(defaultSlotCount(4, 8 * gib), 2);
+  assert.equal(defaultSlotCount(2, 8 * gib), 1);
+  assert.equal(defaultSlotCount(1, 4 * gib), 1);
+  assert.equal(defaultSlotCount(8, 8 * gib), 2);
 });
 
 test('cpu utilisation comes from os.cpus() deltas, never from load average', async () => {
@@ -288,14 +290,16 @@ test('a cpu that stays saturated past the max wait starts anyway and says so', a
   }
 });
 
-test('a lease caps its holder to the cores that slot owns', () => {
+test('a lease caps its holder proportionally to its weight inside the machine budget', () => {
+  const gib = 1024 ** 3;
   assert.equal(slotWorkerBudget(null), null);
-  assert.equal(slotWorkerBudget({ slot: 1 }, defaultSlotCount() * 4), 4);
-  assert.equal(slotWorkerBudget({ slot: 1 }, 8), 4);
-  assert.equal(slotWorkerBudget({ slot: 1 }, 16), 4);
-  assert.equal(slotWorkerBudget({ slot: 1 }, 4), 4);
-  assert.equal(slotWorkerBudget({ slot: 1 }, 2), 2);
-  assert.equal(slotWorkerBudget({ slot: 1 }, 1), 1);
+  assert.equal(slotWorkerBudget({ slot: 1, weight: 2 }, 8, 2, 16 * gib), 4);
+  assert.equal(slotWorkerBudget({ slot: 1, weight: 2 }, 16, 2, 32 * gib), 4);
+  assert.equal(slotWorkerBudget({ slot: 1, weight: 1 }, 8, 1, 16 * gib), 2);
+  assert.equal(slotWorkerBudget({ slot: 1, weight: 3 }, 8, 3, 16 * gib), 6);
+  assert.equal(slotWorkerBudget({ slot: 1, weight: 2 }, 4, 2, 8 * gib), 4);
+  assert.equal(slotWorkerBudget({ slot: 1, weight: 2 }, 2, 2, 8 * gib), 2);
+  assert.equal(slotWorkerBudget({ slot: 1, weight: 2 }, 1, 2, 4 * gib), 1);
 });
 
 test('only the explicit bypass flag skips admission, and it names itself in the log', async () => {
@@ -1066,11 +1070,20 @@ test('run wrapper: at most the machine capacity runs at once, no slot twice, all
   try {
     const events = join(dir, 'events.log');
     const job = `
-      const { appendFileSync } = require('node:fs');
+      const { appendFileSync, readFileSync } = require('node:fs');
       appendFileSync(${JSON.stringify(events)}, 'start ' + process.env.CAIRN_HEAVY_SLOT + '\\n');
-      setTimeout(() => {
-        appendFileSync(${JSON.stringify(events)}, 'end ' + process.env.CAIRN_HEAVY_SLOT + '\\n');
-      }, 700);
+      const deadline = Date.now() + 4000;
+      const poll = () => {
+        const starts = readFileSync(${JSON.stringify(events)}, 'utf8').split('\\n').filter((line) => line.startsWith('start ')).length;
+        if (starts >= ${capacity} || Date.now() >= deadline) {
+          setTimeout(() => {
+            appendFileSync(${JSON.stringify(events)}, 'end ' + process.env.CAIRN_HEAVY_SLOT + '\\n');
+          }, 150);
+          return;
+        }
+        setTimeout(poll, 25);
+      };
+      poll();
     `;
     const jobs = Array.from({ length: capacity * 2 }, () =>
       watch(process.execPath, [cli, 'run', '--', process.execPath, '-e', job], { env }),
@@ -1510,7 +1523,7 @@ lease.release();
 });
 
 test('LIVE_STACK_POOL scales with defaultSlotCount and every launch allocates two distinct free ports', async () => {
-  assert.equal(LIVE_STACK_POOL.defaultCount, defaultSlotCount());
+  assert.equal(LIVE_STACK_POOL.defaultCount, Math.max(1, Math.floor(defaultSlotCount() / 2)));
   const first = await allocateStackPorts();
   const second = await allocateStackPorts();
   assert.notEqual(first.serverPort, first.webPort);
@@ -1589,4 +1602,129 @@ test('launch bounds default idle and max lifetimes, waitReady timeout, and clear
   );
   assert.match(sweepSource, /requireStack/);
   assert.match(sweepSource, /const ports = stack\.record/);
+});
+
+const GIB = 1024 ** 3;
+const MIB = 1024 ** 2;
+
+test('budget scales with cores and memory and task weights match workload cost', () => {
+  assert.equal(defaultSlotCount(6, 32 * GIB), 3);
+  assert.equal(defaultSlotCount(8, 16 * GIB), 4);
+  assert.equal(defaultSlotCount(8, 8 * GIB), 2);
+  assert.equal(defaultSlotCount(16, 32 * GIB), 8);
+  assert.equal(defaultSlotCount(4, 8 * GIB), 2);
+  assert.equal(defaultSlotCount(1, 4 * GIB), 1);
+
+  assert.equal(typeof heavySlots.taskWeight, 'function');
+  assert.equal(heavySlots.taskWeight('desktop:build'), 1);
+  assert.equal(heavySlots.taskWeight('test:changed'), 1);
+  assert.equal(heavySlots.taskWeight('typecheck'), 1);
+  assert.equal(heavySlots.taskWeight('vitest'), 2);
+  assert.equal(heavySlots.taskWeight('prepush'), 2);
+  assert.equal(heavySlots.taskWeight('playwright'), 3);
+  assert.equal(heavySlots.taskWeight('desktop:pack'), 3);
+  assert.equal(heavySlots.taskWeight(), 2);
+
+  assert.equal(slotWorkerBudget({ slot: 1, weight: 1 }, 8, 1, 16 * GIB), 2);
+  assert.equal(slotWorkerBudget({ slot: 1, weight: 2 }, 8, 2, 16 * GIB), 4);
+  assert.equal(slotWorkerBudget({ slot: 1, weight: 3 }, 8, 3, 16 * GIB), 6);
+});
+
+test('memory watermark reads macOS vm_stat reclaimable pages and blocks when free memory is low', async () => {
+  assert.equal(typeof heavySlots.parseMacVmStat, 'function');
+  assert.equal(typeof heavySlots.availableMemoryBytes, 'function');
+  assert.equal(typeof heavySlots.minFreeMemoryBytes, 'function');
+
+  const sampleVmStat = [
+    'Mach Virtual Memory Statistics: (page size of 16384 bytes)',
+    'Pages free:                               5000.',
+    'Pages active:                           240000.',
+    'Pages inactive:                         240000.',
+    'Pages speculative:                        5000.',
+    'Pages wired down:                       180000.',
+    'Pages purgeable:                          1000.',
+  ].join('\n');
+  assert.equal(heavySlots.parseMacVmStat(sampleVmStat), (5000 + 240000 + 5000 + 1000) * 16384);
+  assert.equal(
+    heavySlots.availableMemoryBytes({
+      platform: 'darwin',
+      runVmStat: () => ({ status: 0, stdout: sampleVmStat }),
+      fallback: () => 123,
+    }),
+    251_000 * 16384,
+  );
+  assert.equal(
+    heavySlots.availableMemoryBytes({
+      platform: 'linux',
+      runVmStat: () => ({ status: 0, stdout: sampleVmStat }),
+      fallback: () => 4 * GIB,
+    }),
+    4 * GIB,
+  );
+
+  const floor = heavySlots.minFreeMemoryBytes(3, 16 * GIB);
+  assert.ok(floor >= 3 * GIB && floor <= 4 * GIB, `unexpected floor ${floor}`);
+
+  const { env, cleanup } = sandbox(4);
+  const lines = [];
+  let lease;
+  try {
+    const blocked = await admit({
+      env,
+      wait: false,
+      label: 'playwright',
+      totalMemoryBytes: 16 * GIB,
+      memProbe: async () => 512 * MIB,
+    });
+    assert.equal(blocked, null);
+
+    const readings = [512 * MIB, 512 * MIB, 6 * GIB];
+    lease = await admit({
+      env: { ...env, CAIRN_CPU_SATURATION_PERCENT: '90' },
+      label: 'playwright',
+      totalMemoryBytes: 16 * GIB,
+      cpuProbe: async () => 20,
+      memProbe: async () => readings.shift() ?? 6 * GIB,
+      log: (line) => lines.push(line),
+    });
+    assert.ok(lease, lines.join('\n'));
+    assert.match(lines.join('\n'), /memory/i);
+  } finally {
+    lease?.release();
+    cleanup();
+  }
+});
+
+test('weighted budget allows playwright plus desktop:build concurrently while blocking a second playwright', async () => {
+  const { env, cleanup } = sandbox(4);
+  let playwrightOne;
+  let buildOne;
+  let playwrightTwo;
+  try {
+    playwrightOne = await admit({ env, wait: false, label: 'playwright' });
+    assert.ok(playwrightOne);
+    assert.equal(playwrightOne.weight, 3);
+
+    const competingPlaywright = await admit({ env, wait: false, label: 'playwright' });
+    assert.equal(competingPlaywright, null);
+
+    buildOne = await admit({ env, wait: false, label: 'desktop:build' });
+    assert.ok(buildOne);
+    assert.equal(buildOne.weight, 1);
+
+    const blockedSmall = await admit({ env, wait: false, label: 'desktop:build' });
+    assert.equal(blockedSmall, null);
+
+    playwrightOne.release();
+    playwrightOne = null;
+
+    playwrightTwo = await admit({ env, wait: false, label: 'playwright' });
+    assert.ok(playwrightTwo);
+    assert.equal(playwrightTwo.weight, 3);
+  } finally {
+    playwrightOne?.release();
+    buildOne?.release();
+    playwrightTwo?.release();
+    cleanup();
+  }
 });
