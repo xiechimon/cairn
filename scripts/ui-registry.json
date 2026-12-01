@@ -1,7 +1,7 @@
 {
   "frozenFrom": {
-    "sha": "cdba4da9fad62fa64b7c5b57ae9345dc0deb425b",
-    "date": "2026-11-29"
+    "sha": "20e7c16ca7dcfdac9e7d9625091d53fb71d4efee",
+    "date": "2026-12-01"
   },
   "scope": "apps/web/src/components/ui (#989, map #980). kind registry = shadcn base-nova registry item (upstreamItem names it; status pristine = hash must equal the vendored snapshot in scripts/ui-upstream-snapshots.json, deviated = registered divergence with reason). kind adapter = local composition over registry items or a repo-specific primitive (reason required). hash = sha256 over the comment-stripped, line-normalized file content (scripts/ui-normalize.mjs); comment-only edits do not move it, code edits always do. Scope is exactly this directory — domain-directory skins are ui-debt-gate/ui-drift-gate territory.",
   "files": {
@@ -165,7 +165,7 @@
       "upstreamItem": "popover",
       "status": "deviated",
       "reason": "#733 single z ladder (z-50 → z-(--z-dialog), a repo overlay-architecture slot, not skin); #805 scale-fade motion retired to the upstream default (#991 Q9: motion is part of the base-nova form). Paper menu face: popup consumes --radius-popover (10px) + --shadow-popover (light 1px ring + soft pool, dark inset highlight); text-sm -> text-ui (docs/design/surfaces/foundation.md type scale). Portal keepMounted exposed on PopoverContent so the Tasks panel PR hover cards are pre-rendered and open instantly (1 consumer, owner 2026-11-13). Positioner anchor exposed on PopoverContent so the phone schedule editor covers the whole schedule list instead of its row (1 consumer, 2026-11-15).",
-      "hash": "5e5ca222990b659ebf4babb4ffa129ee7d6d16c1963250f284b2280718af06a1"
+      "hash": "077c3df29931689fd1ba6f58894643bf048f461a4a995404a1777301eb84dbf3"
     },
     "ring-spinner.tsx": {
       "kind": "adapter",

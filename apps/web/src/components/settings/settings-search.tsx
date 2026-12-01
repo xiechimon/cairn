@@ -1,10 +1,12 @@
 import { cn } from 'cn';
 import { Search } from 'lucide-react';
-import { type ComponentType, type Ref, type SVGProps, useId, useState } from 'react';
+import { type ComponentType, type Ref, type SVGProps, useId, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { SETTINGS_ROW_INDEX } from '../../settings/settings-index.js';
 import { Button } from '../ui/button.js';
+import { Empty } from '../ui/empty.js';
 import { Input } from '../ui/input.js';
+import { Popover, PopoverContent } from '../ui/popover.js';
 
 export interface SettingsSearchSection {
   id: string;
@@ -44,6 +46,7 @@ export function SettingsSearch({
 }) {
   const { t } = useI18n();
   const listId = useId();
+  const anchorRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -126,6 +129,7 @@ export function SettingsSearch({
   return (
     <div className="relative flex-none">
       <div
+        ref={anchorRef}
         data-testid="settings-search"
         className="flex h-7 items-center gap-2 pointer-coarse:h-11 rounded-(--radius-control) border border-border px-2.5 text-content-tertiary transition-colors duration-(--dur-fast) focus-within:border-(--focus-field-border) hover:bg-sidebar-hover"
       >
@@ -173,15 +177,31 @@ export function SettingsSearch({
           }}
         />
       </div>
-      {showPopover && (
-        <div
+      <Popover
+        open={showPopover}
+        onOpenChange={(next, eventDetails) => {
+          const kb = eventDetails.event instanceof KeyboardEvent ? eventDetails.event : null;
+          if (kb?.isComposing || kb?.keyCode === 229) return;
+          if (!next) setOpen(false);
+        }}
+      >
+        <PopoverContent
+          anchor={anchorRef}
+          container={anchorRef.current?.closest<HTMLElement>('[role="dialog"]') ?? undefined}
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          initialFocus={false}
+          finalFocus={false}
           id={listId}
           role="listbox"
           data-testid="settings-search-results"
-          className="absolute top-full left-0 z-10 mt-1 flex max-h-80 w-72 max-w-[calc(100vw-2rem)] flex-col gap-px overflow-y-auto rounded-(--radius-popover) bg-popover p-1 text-popover-foreground shadow-(--shadow-popover)"
+          className="max-h-80 w-72 max-w-[calc(100vw-2rem)] gap-px overflow-y-auto p-1"
         >
           {lines.length === 0 && (
-            <p className="m-0 px-2.5 py-2 text-meta text-content-tertiary">{t('没有匹配的设置')}</p>
+            <Empty className="flex-none items-start justify-start px-2.5 py-2 text-left text-meta text-content-tertiary">
+              {t('没有匹配的设置')}
+            </Empty>
           )}
           {lines.map((line) =>
             line.kind === 'more' ? (
@@ -225,8 +245,8 @@ export function SettingsSearch({
               </Button>
             ),
           )}
-        </div>
-      )}
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }

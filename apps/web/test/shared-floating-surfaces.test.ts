@@ -16,4 +16,24 @@ describe('the file comment composer and tray runner tile use shared primitives',
     expect(trayPage).toContain('id="tray-runner-switch"');
     expect(trayPage).not.toContain('tray-switch');
   });
+
+  it('anchors the quote box and toolbar on one Popover instead of a hand-placed portal', () => {
+    const selection = source('chief/selection-reply.tsx');
+    expect(selection).toContain('PopoverPrimitive.Positioner');
+    expect(selection).not.toContain('createPortal');
+    expect(selection).not.toContain('role="dialog"');
+  });
+
+  it('anchors the mention list on Popover and keeps it as narrow as the composer', () => {
+    const mention = source('overlay/mention-inline.tsx');
+    expect(mention).toContain('PopoverPrimitive.Positioner');
+    expect(mention).toContain('max-w-(--anchor-width)');
+  });
+
+  it('portals the settings search results into the settings dialog and ignores exiting layers', () => {
+    expect(source('components/settings/settings-search.tsx')).toContain(
+      "closest<HTMLElement>('[role=\"dialog\"]')",
+    );
+    expect(source('settings/settings-page.tsx')).toContain(':not([data-closed])');
+  });
 });

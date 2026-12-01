@@ -20,9 +20,10 @@ function PopoverContent({
   collisionAvoidance,
   anchor,
   keepMounted,
+  container,
   ...props
 }: PopoverPrimitive.Popup.Props &
-  Pick<PopoverPrimitive.Portal.Props, 'keepMounted'> &
+  Pick<PopoverPrimitive.Portal.Props, 'keepMounted' | 'container'> &
   Pick<
     PopoverPrimitive.Positioner.Props,
     | 'align'
@@ -34,7 +35,7 @@ function PopoverContent({
     | 'anchor'
   >) {
   return (
-    <PopoverPrimitive.Portal keepMounted={keepMounted}>
+    <PopoverPrimitive.Portal keepMounted={keepMounted} container={container}>
       <PopoverPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}

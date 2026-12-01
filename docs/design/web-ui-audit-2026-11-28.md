@@ -47,7 +47,7 @@ The gate added by this change, `scripts/ui-guidelines-gate.mjs` C5, keeps classe
 | resources/antigravity-subscriptions.tsx | three waiting rows built by hand | sign-in view | this change |
 | resources/claude-subscriptions.tsx | `claude setup-token` buried in a sentence | sign-in view | this change |
 | routes/remote-access-page.tsx:348 | Tailscale login QR plus open and copy link inline in a settings card; no waiting state or cancel | sign-in view | follow-up 1: fixed, migrated to `SignInView` |
-| chief/selection-reply.tsx:238 | `role="dialog"` quote box portalled by hand with its own Esc and outside-click handling | Dialog / Popover | follow-up 2 |
+| chief/selection-reply.tsx:238 | `role="dialog"` quote box portalled by hand with its own Esc and outside-click handling | Dialog / Popover | follow-up 2: fixed, migrated to `Popover` |
 | board/first-run-provider-check.tsx:185 | "Undo this import" as a link button inside the import card | V6 | conforms: V6 makes card actions text links |
 | chief/takeover-card.tsx:164 | "Turn on push" as a link button inside the takeover card | V6 | conforms: card action |
 | detail/source-issue.tsx:56 | "Retry" as a link button inside the issue card | V6 | conforms: card action |
@@ -107,8 +107,8 @@ The gate added by this change, `scripts/ui-guidelines-gate.mjs` C5, keeps classe
 | routes/remote-access-page.tsx:408 | "No paired devices yet" written by hand | Empty | follow-up 6: fixed, `Empty` |
 | runs/run-turns-popover.tsx:136 | "No turns yet" written by hand | Empty | retired on `main` |
 | board/artifact/file-comments.tsx:431 | comment composer placed by hand from `getBoundingClientRect` | Popover (anchored floating surface) | follow-up 7: fixed, `Popover` |
-| chief/selection-reply.tsx:298 | quote toolbar placed by hand from a Range rect | Popover (anchored floating surface) | follow-up 7 |
-| components/settings/settings-search.tsx:179 | homemade absolute `listbox` results panel | Popover (anchored floating surface) | follow-up 7 |
-| overlay/mention-inline.tsx:38 | homemade absolute mention listbox | Popover (anchored floating surface) | follow-up 7 |
+| chief/selection-reply.tsx:298 | quote toolbar placed by hand from a Range rect | Popover (anchored floating surface) | follow-up 7: fixed, migrated to `Popover` |
+| components/settings/settings-search.tsx:179 | homemade absolute `listbox` results panel | Popover (anchored floating surface) | follow-up 7: fixed, migrated to `Popover` |
+| overlay/mention-inline.tsx:38 | homemade absolute mention listbox | Popover (anchored floating surface) | follow-up 7: fixed, migrated to `Popover` |
 | runs/run-turns-popover.tsx:265 | homemade absolute hint bubble | Tooltip / Popover | retired on `main` |
 | tray/tray-page.tsx:349 | `Button role="switch"` tile instead of `Switch` | Switch | follow-up 7: fixed, `Switch` |

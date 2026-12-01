@@ -221,8 +221,15 @@ function useMachineNote(): string | undefined {
 const TABBABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-const LAYER_ABOVE_SETTINGS =
-  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-content"]';
+const LAYER_ABOVE_SETTINGS = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  '[data-slot="popover-content"]',
+]
+  .map((selector) => `${selector}:not([data-closed])`)
+  .join(', ');
 
 function trapTab(root: HTMLElement, event: KeyboardEvent, hasLayerAbove: () => boolean): void {
   if (event.key !== 'Tab' || hasLayerAbove() || !root.contains(event.target as Node)) return;
