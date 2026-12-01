@@ -199,8 +199,35 @@ What stays: noVNC, `screen-channel.ts`, `screen-provider.ts`, `view-input.ts`, `
 3. Main display only.
 4. Go: build all nine rows to the end state.
 
+## Spike S1 result (2026-12-01)
+
+Measured on an Apple Silicon Mac with Screen Recording granted; the host was loaded (load average 20 to 30), so CPU figures are pessimistic. Licences were read from the registries and the LICENSE files.
+
+Choice, accepted by the owner side:
+
+- RFB server: `rfb2` (MIT, 1.1.0) in the daemon, security None on a 0600 Unix socket, Raw and Tight-JPEG rects. libvncserver (GPL-2.0) is not adopted. `rustvncserver` (Apache-2.0) is the fallback.
+- Helper: Rust `xcap` (Apache-2.0) for capture and `enigo` (MIT) for input, libjpeg-turbo for JPEG, 64 px tile diff sending dirty boxes. Pure-Rust JPEG missed the CPU target.
+- Scrolling is capped at about 10 to 15 fps with quality step-down under backpressure.
+- `xcap` builds its excluded-window list once per recorder, so the helper refreshes the filter periodically to keep late Cairn windows out.
+
+| Exit criterion | Result |
+|---|---|
+| Input to pixel under 150 ms | p50 22 to 27 ms, p95 98 to 108 ms, max 164 ms (CGEvent to frame); p95 about 120 ms with the RFB and JPEG legs (inferred, not one chain) |
+| Under 10% of one core scrolling 1080p | 6.7 to 8.2% at 10 fps, 11.6% at 15 fps, 17 to 27% at 30 fps (libjpeg-turbo); 26 to 37% at 30 fps with the pure-Rust encoder |
+| 0 bytes/s idle | 0 B/s of dirty rects at 0.9% of a core with the menu bar excluded; the menu bar clock alone makes about 35 to 46 KB/s; bytes through the RFB socket not yet measured |
+
+Not yet measured, owed before row 5 lands: noVNC in a real browser (on the Mac mini or in CI), Linux and Windows capture, bytes through the RFB socket when idle.
+
 ## Row state
 
 | Row | State | Landed SHA |
 |---|---|---|
-| 1 | landing | |
+| 1 | landed (prod deploy pending) | 67bbcf764 |
+| 2 | in preflight (Cairn fallback browser, stealth, fill_secret, CloakBrowser handling removed; the cloakbrowser dependency and lockfile entry wait for the owner) | pending |
+| 3 | not started | |
+| 4 | not started | |
+| 5 | not started | |
+| 6 | not started | |
+| 7 | not started | |
+| 8 | not started | |
+| 9 | not started | |

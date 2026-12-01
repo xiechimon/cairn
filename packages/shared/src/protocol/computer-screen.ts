@@ -19,12 +19,9 @@ export const computerScreenRequestSchema = z
     expiresAt: epochMs,
     controlLeaseId: z.string().nullable(),
     controlFence: z.number().int().nonnegative(),
-    handoff: z.literal(true).optional(),
-    browserScope: z.string().min(1).max(200).optional(),
   })
   .strict()
-  .refine((request) => request.kind === 'view' || request.controlLeaseId !== null)
-  .refine((request) => request.handoff === undefined || request.kind === 'control');
+  .refine((request) => request.kind === 'view' || request.controlLeaseId !== null);
 export type ComputerScreenRequest = z.infer<typeof computerScreenRequestSchema>;
 
 export const openComputerScreenSchema = z

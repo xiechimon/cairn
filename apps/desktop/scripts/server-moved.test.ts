@@ -200,7 +200,6 @@ function runnerOptions(home: string, fetchImpl: typeof fetch) {
     fetchImpl,
     otelFile: null,
     agentDesktop: null,
-    agentBrowser: null,
     serveHomes: [] as string[],
     isQuitting: () => true,
   };

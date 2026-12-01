@@ -184,7 +184,6 @@ jobs:
           pnpm --filter @cairn/desktop stage-server
           pnpm --filter @cairn/desktop stage-runner
           pnpm --filter @cairn/desktop stage-agent-desktop
-          pnpm --filter @cairn/desktop stage-agent-browser
           test -f "apps/desktop/server/tsnet-sidecar-darwin-arm64"
 
       - name: Import the release signing certificate
@@ -317,7 +316,6 @@ jobs:
           pnpm --filter @cairn/desktop stage-server
           pnpm --filter @cairn/desktop stage-runner
           pnpm --filter @cairn/desktop stage-agent-desktop
-          pnpm --filter @cairn/desktop stage-agent-browser
           test -f "apps/desktop/server/tsnet-sidecar-darwin-amd64"
 
       - name: Import the release signing certificate

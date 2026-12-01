@@ -1012,7 +1012,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
       async (row, decoded) => {
         const body = parseWith(machineComputerFramesBodySchema, decoded, 'body');
         return c.json(
-          receiveComputerFrames(ctx.db, ctx.hub, row.id, callId, body.frames, ctx.secretBox, {
+          receiveComputerFrames(ctx.db, ctx.hub, row.id, callId, body.frames, {
             machineHub: ctx.machineHub,
             convHub: ctx.convHub,
             user: ctx.user,

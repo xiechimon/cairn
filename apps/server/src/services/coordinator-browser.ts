@@ -8,9 +8,7 @@ import { isOwner } from './instance-owner.js';
 type MachineRow = typeof machine.$inferSelect;
 
 export interface BrowserOffer {
-  browser: boolean;
   takeover: boolean;
-  stealth: boolean;
   ownerChrome: boolean;
 }
 
@@ -28,29 +26,15 @@ export function teamMachines(db: Pick<Db, 'select'>, teamId: string): MachineRow
     .all();
 }
 
-export type StoredBrowserDriver = 'ownerChrome' | 'cairn' | 'unknown';
+export type StoredBrowserDriver = 'ownerChrome' | 'unknown';
 
 export function storedBrowserDriver(params: Record<string, unknown>): StoredBrowserDriver {
-  const stored = params.browserDriver;
-  if (stored === 'ownerChrome' || stored === 'cairn') return stored;
-  if (params.stealth === true) return 'cairn';
-  const actions = params.actions;
-  if (
-    Array.isArray(actions) &&
-    actions.some(
-      (action) =>
-        typeof action === 'object' &&
-        action !== null &&
-        (action as { kind?: unknown }).kind === 'fill_secret',
-    )
-  )
-    return 'cairn';
-  return 'unknown';
+  return params.browserDriver === 'ownerChrome' ? 'ownerChrome' : 'unknown';
 }
 
 export interface BrowserProducer {
   machineId: string;
-  ownerChrome: boolean | null;
+  ownerChrome: boolean;
 }
 
 export function lastBrowserProducer(
@@ -86,7 +70,7 @@ export function lastBrowserProducer(
     const driver = storedBrowserDriver(row.params);
     return {
       machineId: row.machineId,
-      ownerChrome: driver === 'unknown' ? null : driver === 'ownerChrome',
+      ownerChrome: driver === 'ownerChrome',
     };
   }
   return undefined;
@@ -125,8 +109,6 @@ export function browserOfferFor(
   const ownerChrome = ownerChromeCandidates(db, audience).length > 0;
   return {
     ownerChrome,
-    browser: ownerChrome || fleet.some((row) => row.capabilities?.browser === true),
     takeover: phones.length > 0 || fleet.some((row) => row.capabilities?.screenHandoff === true),
-    stealth: fleet.some((row) => row.capabilities?.stealthBrowser === true),
   };
 }

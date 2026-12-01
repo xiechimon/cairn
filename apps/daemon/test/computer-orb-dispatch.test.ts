@@ -6,20 +6,13 @@ import {
   type MachineComputerFramesBody,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { AUTO_STEALTH_NOTE } from '../src/computer/browser.js';
 import {
   createComputerDispatcher,
   NO_COMPUTER_GRANT_MESSAGE,
   NO_COMPUTER_PROVIDER_MESSAGE,
   NO_COMPUTER_SCOPE_MESSAGE,
 } from '../src/computer/dispatch.js';
-import {
-  type ComputerProvider,
-  ComputerRefusal,
-  type ScopedComputerProviders,
-} from '../src/computer/provider.js';
-
-const NO_CLOAK_LICENSE = 'CloakBrowser license required';
+import type { ComputerProvider, ScopedComputerProviders } from '../src/computer/provider.js';
 
 const FAST = { flushMs: 20, heartbeatMs: 5_000, retryBaseMs: 5, retryMaxMs: 20, cairnOrigins: [] };
 
@@ -153,25 +146,6 @@ describe('orb routing', () => {
     },
   );
 
-  test('browser_close_tab runs without a grant stamp', async () => {
-    const log: string[] = [];
-    const fake = fakeClient();
-    const dispatcher = createComputerDispatcher({
-      client: fake.client,
-      orb: fakeOrb(log),
-      ...FAST,
-    });
-    await dispatcher.dispatch(
-      call(
-        'browser_close_tab',
-        {},
-        { scopeKey: 'chief:c1', tabScope: 'tab-1', computerGrant: undefined },
-      ),
-    );
-    expect(errorOf(fake.frames)).toBeUndefined();
-    expect(fake.frames.some((frame) => frame.kind === 'done')).toBe(true);
-  });
-
   test('an Orb tool without a scope is refused and never reaches a provider', async () => {
     const log: string[] = [];
     const fake = fakeClient();
@@ -219,177 +193,6 @@ describe('orb routing', () => {
     );
     expect(errorOf(fake.frames)?.message).not.toBe(NO_COMPUTER_PROVIDER_MESSAGE);
     expect(log[0]).toBe('orb[chief:c1]:execute:Return');
-  });
-
-  test('browser_navigate runs agent-browser open on the Orb provider', async () => {
-    const log: string[] = [];
-    const fake = fakeClient();
-    const dispatcher = createComputerDispatcher({
-      client: fake.client,
-      orb: fakeOrb(log),
-      ...FAST,
-    });
-    await dispatcher.dispatch(
-      call('browser_navigate', { url: 'https://example.com' }, { scopeKey: 'chief:c1' }),
-    );
-    expect(errorOf(fake.frames)).toBeUndefined();
-    expect(log.some((line) => line.includes('orb[chief:c1]:execute:https://example.com'))).toBe(
-      true,
-    );
-    expect(fake.frames.some((frame) => frame.kind === 'done')).toBe(true);
-  });
-
-  test.each([
-    ['a license reopens the address in the stealth browser and says so', true],
-    ['no license returns the no-license refusal', false],
-  ])('a blank anti-automation page after browser_navigate: %s', async (_name, licensed) => {
-    const fake = fakeClient();
-    const ran: string[][] = [];
-    const provider: ComputerProvider = {
-      async execute(request) {
-        const stealth = request.argv.includes('chief_c1-stealth');
-        if (stealth && !licensed) throw new ComputerRefusal(NO_CLOAK_LICENSE);
-        ran.push([...request.argv]);
-        const blank = !stealth && request.argv.includes('snapshot');
-        return (async function* () {
-          if (blank) yield { kind: 'stdout' as const, text: '(no interactive elements)' };
-          yield { kind: 'exit' as const, code: 0 };
-        })();
-      },
-      async listFiles() {
-        return [];
-      },
-      async readFile() {
-        return '';
-      },
-      async writeFile() {},
-      async killAll() {},
-    };
-    const dispatcher = createComputerDispatcher({
-      client: fake.client,
-      orb: { forScope: () => provider, async killAll() {} },
-      ...FAST,
-    });
-    await dispatcher.dispatch(
-      call('browser_navigate', { url: 'https://www.zhipin.com/' }, { scopeKey: 'chief:c1' }),
-    );
-    if (licensed) {
-      const done = fake.frames.find((frame) => frame.kind === 'done');
-      expect(done?.kind === 'done' && done.text.startsWith(AUTO_STEALTH_NOTE)).toBe(true);
-      expect(
-        ran.some(
-          (argv) => argv.includes('chief_c1-stealth') && argv.at(-1) === 'https://www.zhipin.com/',
-        ),
-      ).toBe(true);
-    } else {
-      expect(errorOf(fake.frames)?.message).toBe(NO_CLOAK_LICENSE);
-    }
-  });
-
-  test('browser_snapshot truncates oversized done text', async () => {
-    const fake = fakeClient();
-    const huge = 'x'.repeat(70_000);
-    const provider: ComputerProvider = {
-      async execute(request) {
-        expect(request.env).toBeUndefined();
-        return (async function* () {
-          yield { kind: 'stdout' as const, text: huge };
-          yield { kind: 'exit' as const, code: 0 };
-        })();
-      },
-      async listFiles() {
-        return [];
-      },
-      async readFile() {
-        return '';
-      },
-      async writeFile() {},
-      async killAll() {},
-    };
-    const dispatcher = createComputerDispatcher({
-      client: fake.client,
-      orb: { forScope: () => provider, async killAll() {} },
-      ...FAST,
-    });
-    await dispatcher.dispatch(call('browser_snapshot', {}, { scopeKey: 'chief:c1' }));
-    const done = fake.frames.find((frame) => frame.kind === 'done');
-    expect(done?.kind).toBe('done');
-    if (done?.kind === 'done') {
-      expect(done.text.length).toBeLessThanOrEqual(64 * 1024);
-      expect(done.text.endsWith('[browser output truncated]')).toBe(true);
-    }
-  });
-
-  test('a login form keeps its marker line and frame field even when the snapshot is truncated', async () => {
-    const fake = fakeClient();
-    const provider: ComputerProvider = {
-      async execute(request) {
-        return (async function* () {
-          yield {
-            kind: 'stdout' as const,
-            text: request.argv.includes('eval')
-              ? JSON.stringify({ success: true, data: { result: ['password'] } })
-              : 'x'.repeat(70_000),
-          };
-          yield { kind: 'exit' as const, code: 0 };
-        })();
-      },
-      async listFiles() {
-        return [];
-      },
-      async readFile() {
-        return '';
-      },
-      async writeFile() {},
-      async killAll() {},
-    };
-    const dispatcher = createComputerDispatcher({
-      client: fake.client,
-      orb: { forScope: () => provider, async killAll() {} },
-      ...FAST,
-    });
-    await dispatcher.dispatch(call('browser_snapshot', {}, { scopeKey: 'chief:c1' }));
-    const done = fake.frames.find((frame) => frame.kind === 'done');
-    expect(done).toMatchObject({ kind: 'done', loginForm: { signals: ['password'] } });
-    if (done?.kind === 'done') expect(done.text.startsWith('[login form: password]\n')).toBe(true);
-  });
-
-  test('browser refusal messages are bounded to the error frame limit', async () => {
-    const fake = fakeClient();
-    const huge = `boom ${'y'.repeat(5_000)}`;
-    const provider: ComputerProvider = {
-      async execute(request) {
-        return (async function* () {
-          if (request.argv.at(-1) === 'url') {
-            yield { kind: 'stdout' as const, text: 'https://example.com/\n' };
-            yield { kind: 'exit' as const, code: 0 };
-            return;
-          }
-          yield { kind: 'stderr' as const, text: huge };
-          yield { kind: 'exit' as const, code: 1 };
-        })();
-      },
-      async listFiles() {
-        return [];
-      },
-      async readFile() {
-        return '';
-      },
-      async writeFile() {},
-      async killAll() {},
-    };
-    const dispatcher = createComputerDispatcher({
-      client: fake.client,
-      orb: { forScope: () => provider, async killAll() {} },
-      ...FAST,
-    });
-    await dispatcher.dispatch(call('browser_snapshot', {}, { scopeKey: 'chief:c1' }));
-    const err = fake.frames.find((frame) => frame.kind === 'error');
-    expect(err?.kind).toBe('error');
-    if (err?.kind === 'error') {
-      expect(err.message.length).toBeLessThanOrEqual(4096);
-      expect(err.message.endsWith('[browser output truncated]')).toBe(true);
-    }
   });
 });
 

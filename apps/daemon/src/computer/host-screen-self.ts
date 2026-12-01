@@ -80,21 +80,3 @@ export async function isCairnPage(
 }
 
 const LOOPBACK_NAMES = ['127.0.0.1', 'localhost', '[::1]'];
-
-export function cairnBlockPatterns(cairnOrigins: readonly string[]): string[] {
-  const patterns = new Set<string>();
-  for (const origin of cairnOrigins) {
-    let url: URL;
-    try {
-      url = new URL(origin.trim().includes('://') ? origin.trim() : `https://${origin.trim()}`);
-    } catch {
-      continue;
-    }
-    const port = url.port === '' ? '' : `:${url.port}`;
-    patterns.add(`${url.protocol}//${url.host}/*`);
-    for (const scheme of ['http:', 'https:']) {
-      for (const name of LOOPBACK_NAMES) patterns.add(`${scheme}//${name}${port}/*`);
-    }
-  }
-  return [...patterns];
-}

@@ -242,8 +242,6 @@ describe('chief envelope; PATCH /chief is gone', () => {
     expect(tool('notify_user')).toContain('[wake:settle]');
     expect(tool('message_thread')).toContain('in their own words');
     expect(tool('browser_act')).toContain('at most 3 retries in a turn');
-    expect(tool('browser_act')).toContain('fill_secret');
-    expect(tool('browser_navigate')).toContain('stealth: true');
     expect(tool('update_memory')).toContain(MEMORY_WRITE_CRITERION);
     const prompt = composeChiefSystemPrompt(promptDeps(), H.teamId);
     for (const moved of [

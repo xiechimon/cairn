@@ -383,7 +383,6 @@ describe('computer capabilities (D75)', () => {
         computer: true,
         ownComputer: true,
         ownComputerShell: true,
-        browser: true,
         mcpConnectors: true,
       }),
     ).toEqual({
@@ -392,7 +391,6 @@ describe('computer capabilities (D75)', () => {
       computer: true,
       ownComputer: true,
       ownComputerShell: true,
-      browser: true,
       mcpConnectors: true,
     });
   });

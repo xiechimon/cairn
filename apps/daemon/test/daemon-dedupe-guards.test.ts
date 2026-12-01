@@ -103,10 +103,4 @@ describe('daemon and server helper deduplication guards', () => {
     expect(verify).not.toMatch(/function\s+capReason\s*\(/);
     expect(verify).toContain('capReason');
   });
-
-  test('computer browser reuses escapeRegExp from @cairn/shared', () => {
-    const browser = readRepo('apps/daemon/src/computer/browser.ts');
-    expect(browser).not.toMatch(/\.replace\(\/\[\.\*\+\?\^\$\{\}\(\)\|\[\]\\\]\/g/);
-    expect(browser).toContain('escapeRegExp');
-  });
 });

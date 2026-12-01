@@ -203,7 +203,6 @@ describe('0263 retire info-card pipeline & schedule migration', () => {
             skills: [],
             executor: 'host',
             computer: false,
-            browser: false,
           },
         }),
       )

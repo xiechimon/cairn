@@ -18,20 +18,14 @@ import type { DaemonLogger } from '../log.js';
 import { type MachineApi, MachineApiError } from '../machine-client.js';
 import { STEP_TREE_ENV } from '../process-tree.js';
 import type { WorkspaceFileService } from '../workspace-file-read.js';
-import {
-  AUTO_STEALTH_NOTE,
-  type BrowserToolName,
-  type BrowserToolResult,
-  closeScopeTab,
-  runBrowserTool,
-} from './browser.js';
 import type { CoordinatorWorkspaceRunner } from './coordinator-workspace.js';
 import { DesktopAccessibility } from './desktop-accessibility.js';
 import { DesktopScreen } from './desktop-screen.js';
 import { FramePoster } from './frame-poster.js';
 import type { HostScreen, ScreenCall, ScreenOutcome } from './host-screen.js';
-import { NO_STEALTH_BROWSER_NOTE } from './mac-browser.js';
 import {
+  type BrowserToolName,
+  type BrowserToolResult,
   OWNER_CHROME_NO_EXTENSION,
   OwnerChromeUnavailable,
   runOwnerChromeTool,
@@ -43,7 +37,6 @@ import {
   type ComputerProcessEvent,
   type ComputerProvider,
   ComputerRefusal,
-  type LazyBrowser,
   type ScopedComputerProviders,
 } from './provider.js';
 import {
@@ -100,18 +93,9 @@ const ORB_TOOLS: ReadonlySet<ComputerTool> = new Set([
   'computer_act',
   'desktop_snapshot',
   'desktop_act',
-  'browser_navigate',
-  'browser_snapshot',
-  'browser_act',
 ]);
 
 const BROWSER_TOOLS: ReadonlySet<ComputerTool> = new Set(COMPUTER_BROWSER_TOOLS);
-
-interface CairnBrowser {
-  provider: ComputerProvider;
-  headless: boolean;
-  note: string | null;
-}
 
 interface Route {
   provider: ComputerProvider;
@@ -140,7 +124,6 @@ export interface ComputerDispatcherOptions {
   workspaceFiles?: Pick<WorkspaceFileService, 'bind'>;
   screen?: HostScreen;
   orb?: ScopedComputerProviders;
-  browser?: LazyBrowser;
   logger?: Pick<DaemonLogger, 'machine'>;
   now?: () => number;
   flushMs?: number;
@@ -512,79 +495,29 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     );
   }
 
-  async function openCairnBrowser(
-    call: ComputerCall,
-    controller: AbortController,
-  ): Promise<CairnBrowser> {
-    const scopeKey = call.scopeKey ?? '';
-    if (options.browser) {
-      const opened = await options.browser.open({
-        signal: controller.signal,
-        deadlineAt: call.deadlineAt - FINAL_FRAME_MARGIN_MS,
-      });
-      return { ...opened, headless: true };
-    }
-    if (!options.orb) throw new ComputerRefusal(NO_COMPUTER_PROVIDER_MESSAGE);
-    return { provider: options.orb.forScope(scopeKey), headless: false, note: null };
-  }
-
-  function cairnBrowserRefusal(call: ComputerCall): string | null {
-    if (!options.browser && !options.orb) return NO_COMPUTER_PROVIDER_MESSAGE;
-    return call.scopeKey ? null : NO_COMPUTER_SCOPE_MESSAGE;
-  }
-
-  async function runInCairnBrowser(
-    call: ComputerCall,
-    controller: AbortController,
-  ): Promise<BrowserToolResult> {
-    const opened = await openCairnBrowser(call, controller);
-    const run = (params: Record<string, unknown>) =>
-      runBrowserTool(opened.provider, call.tool as BrowserToolName, params, {
-        deadlineAt: call.deadlineAt - FINAL_FRAME_MARGIN_MS,
-        now,
-        signal: controller.signal,
-        headless: opened.headless,
-        session: call.scopeKey,
-        ...(call.browserScope === undefined ? {} : { browserScope: call.browserScope }),
-        ...(call.tabScope === undefined ? {} : { tabScope: call.tabScope }),
-        cairnOrigins: options.cairnOrigins,
-        browserSecrets: call.browserSecrets,
-      });
-    let result = await run(call.params);
-    const notes = opened.note === null ? [] : [opened.note];
-    if (opened.headless) {
-      if (call.params.stealth === true || result.automationBlocked)
-        notes.push(NO_STEALTH_BROWSER_NOTE);
-    } else if (result.automationBlocked) {
-      result = await run({ ...call.params, stealth: true });
-      notes.push(AUTO_STEALTH_NOTE);
-    }
-    return notes.length === 0 ? result : { ...result, text: [...notes, result.text].join('\n') };
-  }
-
   async function handleBrowser(call: ComputerCall, controller: AbortController): Promise<void> {
-    const refusal = call.ownerChrome === undefined ? cairnBrowserRefusal(call) : null;
-    if (refusal !== null) {
-      await refuse(call, refusal);
-      return;
-    }
     if (call.deadlineAt - now() <= FINAL_FRAME_MARGIN_MS) {
       await refuse(call, 'Too little time was left before the call deadline, so nothing ran');
       return;
     }
     const poster = posterFor(call, controller);
+    if (call.ownerChrome === undefined) {
+      await poster.finish({
+        kind: 'error',
+        message: `${OWNER_CHROME_UNAVAILABLE_PREFIX}${OWNER_CHROME_NO_EXTENSION}`,
+        delivery: 'not_delivered',
+      });
+      return;
+    }
     let result: BrowserToolResult;
     try {
-      result =
-        call.ownerChrome === undefined
-          ? await runInCairnBrowser(call, controller)
-          : await runOwnerChromeTool(call.tool as BrowserToolName, call.params, {
-              deadlineAt: call.deadlineAt - FINAL_FRAME_MARGIN_MS,
-              now,
-              signal: controller.signal,
-              session: call.scopeKey ?? call.stepId,
-              cairnOrigins: options.cairnOrigins,
-            });
+      result = await runOwnerChromeTool(call.tool as BrowserToolName, call.params, {
+        deadlineAt: call.deadlineAt - FINAL_FRAME_MARGIN_MS,
+        now,
+        signal: controller.signal,
+        session: call.scopeKey ?? call.stepId,
+        cairnOrigins: options.cairnOrigins,
+      });
     } catch (error) {
       if (error instanceof OwnerChromeUnavailable) {
         const reason = error.reason === 'no-extension' ? OWNER_CHROME_NO_EXTENSION : error.message;
@@ -616,46 +549,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       text: boundBrowserText(result.text),
       ...(result.loginForm ? { loginForm: result.loginForm } : {}),
     });
-  }
-
-  async function handleCloseTab(call: ComputerCall, controller: AbortController): Promise<void> {
-    const refusal = cairnBrowserRefusal(call);
-    if (refusal !== null) {
-      await refuse(call, refusal);
-      return;
-    }
-    const { tabScope } = call;
-    if (tabScope === undefined) {
-      await refuse(call, 'browser_close_tab needs a tab scope');
-      return;
-    }
-    const poster = posterFor(call, controller);
-    try {
-      const provider = options.browser
-        ? await options.browser.installed()
-        : options.orb?.forScope(call.scopeKey ?? '');
-      const text = !provider
-        ? 'no tab to close'
-        : await closeScopeTab(provider, {
-            deadlineAt: call.deadlineAt - FINAL_FRAME_MARGIN_MS,
-            now,
-            signal: controller.signal,
-            session: call.scopeKey,
-            ...(call.browserScope === undefined ? {} : { browserScope: call.browserScope }),
-            tabScope,
-            cairnOrigins: [],
-          });
-      await poster.finish({ kind: 'done', text });
-    } catch (error) {
-      await poster.finish({
-        kind: 'error',
-        message:
-          error instanceof ComputerRefusal
-            ? boundBrowserError(error.message)
-            : 'Closing the tab failed',
-        delivery: 'unknown',
-      });
-    }
   }
 
   async function handlePhoneManage(call: ComputerCall, controller: AbortController): Promise<void> {
@@ -880,10 +773,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       else await refuse(call, NO_COMPUTER_PROVIDER_MESSAGE);
       return;
     }
-    if (call.tool === 'browser_close_tab') {
-      await handleCloseTab(call, controller);
-      return;
-    }
     if (BROWSER_TOOLS.has(call.tool)) {
       await handleBrowser(call, controller);
       return;
@@ -957,7 +846,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
           options.host?.killAll(),
           options.screen?.killAll(),
           options.orb?.killAll(),
-          options.browser?.killAll(),
           options.phones?.killAll(),
         ]);
         await Promise.race([

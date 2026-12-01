@@ -534,9 +534,7 @@ export function coordinatorToolsExtension(
     ownComputer?: boolean;
     ownComputerWorkspace?: boolean;
     ownerChrome?: boolean;
-    browser?: boolean;
     takeover?: boolean;
-    stealth?: boolean;
     phoneComputer?: readonly string[];
     workspaceTools?: boolean;
     connectorTools?: RemoteToolDef[];

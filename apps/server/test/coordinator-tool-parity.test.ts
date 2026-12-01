@@ -30,9 +30,7 @@ describe('the Coordinator tool table is the same on the in-server runtime and on
       capabilities: {
         mcpServers: [],
         skills: [],
-        browser: true,
         screenHandoff: true,
-        stealthBrowser: true,
       },
       claudeCodeReport: {
         installed: true,
@@ -92,7 +90,7 @@ describe('the Coordinator tool table is the same on the in-server runtime and on
     const api = fakeMachineApi();
     const gate = createConversationGate();
     const registered = [
-      ...(coordinatorToolsExtension(api, gate).tools ?? []),
+      ...(coordinatorToolsExtension(api, gate, { ownerChrome: false }).tools ?? []),
       ...(coordinatorSubagentExtension({ gate, models: createCoordinatorModels(), api }).tools ??
         []),
     ].map((tool) => ({

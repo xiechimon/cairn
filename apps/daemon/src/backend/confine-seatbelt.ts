@@ -121,7 +121,6 @@ interface HostShellPolicy {
   stagingRoot?: string;
   serverPort?: number;
   agentDesktopDirs?: string[];
-  agentBrowserDirs?: string[];
 }
 
 const SYSTEM_CHROME_APP = '/Applications/Google Chrome.app';
@@ -146,10 +145,7 @@ function hostShellProfile(policy: HostShellPolicy): string {
       deniedAncestors.map((path) => `(literal ${quoted(path)})`),
     ),
   );
-  for (const dir of new Set([
-    ...(policy.agentDesktopDirs ?? []),
-    ...(policy.agentBrowserDirs ?? []),
-  ])) {
+  for (const dir of new Set([...(policy.agentDesktopDirs ?? [])])) {
     lines.push(`(deny process-exec (subpath ${quoted(dir)}))`);
   }
   lines.push(...unixSocketDenies(policy.deniedDirectories, policy.deniedFiles));

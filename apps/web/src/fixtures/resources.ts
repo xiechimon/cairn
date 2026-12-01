@@ -729,7 +729,7 @@ export const ownComputerStates: FixtureSet = {
           },
         },
       ),
-      ownMac('oc-ready', 'macbook-pro', {}, { computer: true, browser: true }),
+      ownMac('oc-ready', 'macbook-pro', {}, { computer: true }),
     ],
   },
 };

@@ -4,8 +4,8 @@ import { HISTORY, mockLive, type Row, THREAD } from './chief-home-mock';
 import { evidencePanelShot } from './evidence';
 
 const SENTINEL = 'sk-live-sentinel-5384-b7c1e9f04a';
-const NAME = 'CLOAKBROWSER_LICENSE_KEY';
-const DESCRIPTION = '要打开 BOSS直聘，隐身浏览器需要 CloakBrowser 许可证，在 cloakbrowser.dev 免费领取。';
+const NAME = 'STRIPE_API_KEY';
+const DESCRIPTION = '要创建测试订单，需要 Stripe 的密钥，在 Stripe 后台的开发者页面领取。';
 
 const requestRow = (result?: string, args: Record<string, unknown> = {}): Row => ({
   id: 'm-secret',

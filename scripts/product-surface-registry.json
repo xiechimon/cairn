@@ -64,18 +64,6 @@
       "userScenario": "A new desktop user does nothing: while the Runner is working the computer stays awake but its screen may sleep; the menu-bar menu can instead keep the screen on or, on AC-powered macOS, keep running with the lid closed."
     },
     {
-      "type": "env",
-      "key": "CAIRN_AGENT_BROWSER",
-      "scope": "product",
-      "userScenario": "A new Mac user never sets it: the app hands its bundled browser driver to its own runner so the Coordinator can open pages."
-    },
-    {
-      "type": "env",
-      "key": "CAIRN_BROWSER_EXECUTABLE",
-      "scope": "product",
-      "userScenario": "A new Mac user never sets or sees it: the runner tells its own browser launcher which browser to start for each page the Coordinator opens."
-    },
-    {
       "type": "setting",
       "key": "createTodoBodySchema.machineId",
       "userScenario": "Nothing to set: when you have two or more computers, choosing one in the new-task row sends its id so the task waits for that computer."

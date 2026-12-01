@@ -16,7 +16,7 @@ const computerNames = (
     ownComputer,
     phoneComputer,
     workspaceTools: desktopTools,
-    browser: desktopTools,
+    ownerChrome: desktopTools,
     takeover: desktopTools,
   })
     .map((def) => def.name)
@@ -71,8 +71,10 @@ describe('Coordinator computer tool offers', () => {
     expect(computerNames(true, false)).not.toContain('attach_file');
   });
 
-  test('browser tools are offered only when some machine can run a browser', () => {
-    const names = coordinatorToolDefs({ browser: false, takeover: false }).map((def) => def.name);
+  test('browser tools are offered only when an enrolled computer has the owner Chrome path', () => {
+    const names = coordinatorToolDefs({ ownerChrome: false, takeover: false }).map(
+      (def) => def.name,
+    );
     expect(names.filter((name) => name.startsWith('browser_'))).toEqual([]);
     expect(names).not.toContain('request_takeover');
   });
@@ -95,19 +97,17 @@ describe('Coordinator computer tool offers', () => {
     }
   });
 
-  test('Browser MCP is described as the first choice, not a guaranteed browser', () => {
+  test('Browser MCP is described as the only browser path', () => {
     for (const def of coordinatorToolDefs({ ownerChrome: true }).filter((def) =>
       def.name.startsWith('browser_'),
     )) {
-      expect(def.description).toContain("first try the owner's own Chrome");
-      expect(def.description).toContain("fall back to Cairn's own browser");
-      expect(def.description).toContain("never use the owner's Chrome");
-      expect(def.description).toContain('refuse instead of moving browsers');
+      expect(def.description).toContain("run in the owner's own Chrome");
+      expect(def.description).toContain('Browser MCP');
     }
   });
 
-  test('with no stealth browser in the team, nothing offers or mentions one', () => {
-    const defs = coordinatorToolDefs({ stealth: false, ownerChrome: true }).filter((def) =>
+  test('no browser tool offers or mentions a stealth or second browser', () => {
+    const defs = coordinatorToolDefs({ ownerChrome: true }).filter((def) =>
       def.name.startsWith('browser_'),
     );
     expect(defs.map((def) => def.name).sort()).toEqual([
@@ -115,7 +115,7 @@ describe('Coordinator computer tool offers', () => {
       'browser_navigate',
       'browser_snapshot',
     ]);
-    expect(JSON.stringify(defs)).not.toMatch(/stealth/i);
+    expect(JSON.stringify(defs)).not.toMatch(/stealth|Cairn's own browser|fill_secret/i);
   });
 
   test('every offered computer tool is routed to a machine computer', () => {

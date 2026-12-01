@@ -15,7 +15,6 @@ mkdir -p apps/tsnet-sidecar/dist
 pnpm --filter @cairn/desktop stage-server
 pnpm --filter @cairn/desktop stage-runner
 pnpm --filter @cairn/desktop stage-agent-desktop
-pnpm --filter @cairn/desktop stage-agent-browser
 test -f apps/desktop/server/tsnet-sidecar-darwin-arm64
 
 apps/desktop/scripts/new-signing-certificate.sh "$work/throwaway" 'Cairn CI Throwaway' 2

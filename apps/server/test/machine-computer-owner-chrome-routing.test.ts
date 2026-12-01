@@ -142,15 +142,34 @@ describe('browser calls on any enrolled computer that reports its own Chrome', (
     expect((await navigateOn(s, deps, 'air')).ownerChrome).toBe('browsermcp');
   });
 
-  test('an older runner that does not report its own Chrome is never sent an owner-Chrome call', async () => {
+  test('a runner that does not report its own Chrome is sent no browser call and no second browser runs', async () => {
     const { s, deps } = boot();
     enroll(s, 'old', 'local', false);
     s.db
       .update(machineTable)
-      .set({ capabilities: { mcpServers: [], skills: [], browser: true } })
+      .set({
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          computer: true,
+          ...({ browser: true } as object),
+        },
+      })
       .where(eq(machineTable.id, 'old'))
       .run();
-    expect((await navigateOn(s, deps, 'old')).ownerChrome).toBeUndefined();
+    const calls: ComputerCall[] = [];
+    s.machineHub.subscribeMachine(s.team.id, 'old', (ev: MachineStreamEvent) => {
+      if (ev.type === 'computer') calls.push(ev.call);
+    });
+    await expect(
+      forwardComputerCall(deps, 'sidecar', 'step-a', {
+        computer: true,
+        name: 'browser_navigate',
+        toolCallId: 'route',
+        params: { url: 'https://example.com' },
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(calls).toEqual([]);
   });
 
   test('Settings no longer offers a Browser MCP connector', () => {

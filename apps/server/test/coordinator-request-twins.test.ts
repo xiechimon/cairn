@@ -280,7 +280,7 @@ describe('a Coordinator task never reaches GitHub through its card', () => {
     const created = createRequestTodo(
       deps,
       ctx(),
-      { projectId, messageIds: [message('帮我安装 cloakbrowser')] },
+      { projectId, messageIds: [message('帮我安装 ripgrep')] },
       { createdBy: H.userId, ownerId: H.userId },
     );
     expect(row(created.id).sourceKind).toBe('orchestration');

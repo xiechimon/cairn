@@ -142,7 +142,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         skills: ['verify'],
         ownComputer: true,
         ownComputerShell: true,
-        browser: true,
         computer: true,
         hostPermissions: {
           accessibility: 'granted',
@@ -196,7 +195,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         router: true,
         desktop: true,
         ownComputer: true,
-        browser: true,
         ownerChrome: false,
         phones: [],
         connectorToolCount: 1,
@@ -215,7 +213,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         capabilities: {
           ownComputer: true,
           ownComputerShell: true,
-          browser: true,
           computer: true,
           mcpServers: ['filesystem'],
           skills: ['verify'],
@@ -387,8 +384,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
       capabilities: {
         mcpServers: [],
         skills: [],
-        browser: true,
-        stealthBrowser: true,
         screenHandoff: true,
         phones: [
           { deviceId: 'dev-ready', platform: 'ios', name: 'iPhone Ready', link: 'ready' },
@@ -483,16 +478,12 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         { teamId: s.team.id, threadRow },
       );
       expect(resolved.groups.phones).toEqual(['iPhone Ready', 'Pixel Pairing']);
-      expect(resolved.groups.browser).toBe(true);
       expect(resolved.groups.ownerChrome).toBe(false);
       const names = resolved.tools.map((t) => t.name);
       expect(names).toContain('phone_observe');
       expect(names).toContain('phone_act');
       expect(names).toContain('request_takeover');
-      const navTool = resolved.tools.find((t) => t.name === 'browser_navigate');
-      const navProps = (navTool?.parameters as { properties?: Record<string, unknown> })
-        ?.properties;
-      expect(navProps).toHaveProperty('stealth');
+      expect(names.filter((name) => name.startsWith('browser_'))).toEqual([]);
 
       s.db
         .update(machineTable)
@@ -500,7 +491,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
           capabilities: {
             mcpServers: ['browsermcp'],
             skills: [],
-            browser: true,
           },
         })
         .where(eq(machineTable.id, macId))
@@ -512,7 +502,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         { teamId: s.team.id, threadRow },
       );
       expect(browserOnlyResolved.groups.ownerChrome).toBe(false);
-      expect(browserOnlyResolved.groups.browser).toBe(true);
 
       s.db
         .update(machineTable)
@@ -520,7 +509,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
           capabilities: {
             mcpServers: ['browsermcp'],
             skills: [],
-            browser: true,
             ownerChrome: true,
           },
         })
@@ -532,7 +520,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         { teamId: s.team.id, threadRow },
       );
       expect(ownerChromeResolved.groups.ownerChrome).toBe(true);
-      expect(ownerChromeResolved.groups.browser).toBe(true);
       expect(ownerChromeResolved.groups.phones).toEqual([]);
       const ownerNav = ownerChromeResolved.tools.find((t) => t.name === 'browser_navigate');
       const ownerNavProps = (ownerNav?.parameters as { properties?: Record<string, unknown> })
@@ -661,7 +648,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
     expect(body.machines[0]?.capabilities).toEqual({
       ownComputer: false,
       ownComputerShell: false,
-      browser: false,
       computer: false,
       mcpServers: [],
       skills: [],

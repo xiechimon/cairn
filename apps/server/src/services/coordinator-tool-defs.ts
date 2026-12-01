@@ -30,10 +30,8 @@ const OWNER_CHROME_TOOLS: ReadonlySet<string> = new Set([
   'browser_act',
 ]);
 
-function ownerChromeNote(stealth: boolean): string {
-  const instead = stealth ? '; pass stealth: true when you want the stealth browser instead' : '';
-  return ` These calls first try the owner's own Chrome on an enrolled computer (through the Browser MCP extension), in background tabs of a tab group Cairn opens, with their own sessions already signed in. Calls filling saved secrets never use the owner's Chrome; on a page already open there they refuse instead of moving browsers. Only a first navigation whose owner-Chrome attempt never ran may fall back to Cairn's own browser; follow-up actions on a page already open in the owner's Chrome stay there or refuse, and every result says whether a browser ran, which browser and machine ran it, or that nothing opened or acted${instead}. The first owner-Chrome call may answer that the extension needs Allow, with a six-digit code: tell the owner to click Allow in its popup and end the turn.`;
-}
+const OWNER_CHROME_NOTE = ` These calls run in the owner's own Chrome on an enrolled computer (through the Browser MCP extension), in background tabs of a tab group Cairn opens, with their own sessions already signed in. Follow-up actions on a page stay on that Chrome or refuse, and every result says whether a browser ran, which machine ran it, or that nothing opened or acted. The first call may answer that the extension needs Allow, with a six-digit code: tell the owner to click Allow in its popup and end the turn.`;
+const OWNER_CHROME_TAKEOVER_NOTE = ` Passwords and one-time codes are never typed by you: use request_takeover.`;
 
 export type CoordinatorComputerToolOffer =
   | { offered: 'when_a_machine_can_run_a_browser' }
@@ -125,19 +123,24 @@ export function coordinatorToolDefs(
     ownerChrome?: boolean;
     browser?: boolean;
     takeover?: boolean;
-    stealth?: boolean;
     phoneComputer?: readonly string[];
     workspaceTools?: boolean;
     includeSubagent?: boolean;
   } = {},
 ): RemoteToolDef[] {
   const takeover = options.takeover !== false;
-  const stealth = options.stealth !== false;
-  const browserTools = computerRemoteTools({ takeover, stealth })
-    .filter((def) => (isComputerBrowserTool(def.name) ? options.browser !== false : takeover))
+  const browserTools = computerRemoteTools({ takeover })
+    .filter((def) =>
+      isComputerBrowserTool(def.name)
+        ? (options.browser ?? options.ownerChrome) !== false
+        : takeover,
+    )
     .map((def) =>
       options.ownerChrome === true && OWNER_CHROME_TOOLS.has(def.name)
-        ? { ...def, description: `${def.description}${ownerChromeNote(stealth)}` }
+        ? {
+            ...def,
+            description: `${def.description}${OWNER_CHROME_NOTE}${takeover ? OWNER_CHROME_TAKEOVER_NOTE : ''}`,
+          }
         : def,
     );
   return [

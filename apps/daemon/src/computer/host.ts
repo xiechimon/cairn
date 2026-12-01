@@ -17,7 +17,6 @@ import path from 'node:path';
 import type { HostShellConfinement } from '../backend/host-shell-confinement.js';
 import { childEnv } from '../child-env.js';
 import { COMPUTER_MARKER_ENV, ProcessTree } from '../process-tree.js';
-import { AGENT_BROWSER_BINARY } from './browser.js';
 import { awaitWithSignal } from './cancellation.js';
 import { spawnContainedCommand } from './contained-spawn.js';
 import {
@@ -32,16 +31,6 @@ export const HOST_MAX_FILE_BYTES = 8 * 1024 * 1024;
 export const HOST_KILL_GRACE_MS = 1_000;
 const STREAM_DRAIN_MS = 100;
 
-const AGENT_BROWSER_ENV = new Set(
-  [
-    'AGENT_BROWSER_EXECUTABLE_PATH',
-    'AGENT_BROWSER_NO_VERSION_CHECK',
-    'AGENT_BROWSER_PROFILE',
-    'AGENT_BROWSER_ARGS',
-    'AGENT_BROWSER_SOCKET_DIR',
-  ].map((name) => name.toUpperCase()),
-);
-
 const HOST_STRIPPED_ENV = new Set(
   ['DBUS_SESSION_BUS_ADDRESS', 'SSH_AGENT_PID', 'SSH_AUTH_SOCK'].map((name) => name.toUpperCase()),
 );
@@ -52,8 +41,6 @@ export interface HostComputerOptions {
   killGraceMs?: number;
   streamDrainMs?: number;
   maxFileBytes?: number;
-  browserEnvironment?: (argv: readonly string[]) => Promise<Record<string, string>>;
-  agentBrowserBinary?: string;
   confinement?: HostShellConfinement;
   managedCwdRoot?: string;
 }
@@ -62,11 +49,7 @@ export function hostCommandEnvironment(
   inherited: NodeJS.ProcessEnv,
   requested: Readonly<Record<string, string>> = {},
 ): Record<string, string> {
-  const extra: Record<string, string> = {};
-  for (const [name, value] of Object.entries(inherited)) {
-    if (value !== undefined && AGENT_BROWSER_ENV.has(name.toUpperCase())) extra[name] = value;
-  }
-  const env = childEnv({ ...extra, ...requested }, inherited);
+  const env = childEnv(requested, inherited);
   for (const name of Object.keys(env)) {
     if (HOST_STRIPPED_ENV.has(name.toUpperCase())) delete env[name];
   }
@@ -269,7 +252,6 @@ export class HostComputerProvider implements ComputerProvider {
     };
     this.running.add(pending);
     let cwd: string;
-    let browserEnv: Record<string, string> = {};
     try {
       signal.throwIfAborted();
       cwd =
@@ -281,8 +263,6 @@ export class HostComputerProvider implements ComputerProvider {
         signal,
       );
       if (!info?.isDirectory()) throw new ComputerRefusal('cwd is not an existing directory');
-      if (request.argv[0] === AGENT_BROWSER_BINARY && this.options.browserEnvironment)
-        browserEnv = await awaitWithSignal(this.options.browserEnvironment(request.argv), signal);
     } catch (error) {
       if (signal.aborted) return stoppedBeforeSpawn();
       if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
@@ -291,10 +271,7 @@ export class HostComputerProvider implements ComputerProvider {
       this.running.delete(pending);
     }
     const [requested, ...args] = request.argv;
-    const command =
-      requested === AGENT_BROWSER_BINARY
-        ? (this.options.agentBrowserBinary ?? requested)
-        : requested;
+    const command = requested;
     if (!command) {
       if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
       throw new ComputerRefusal('empty command');
@@ -305,14 +282,8 @@ export class HostComputerProvider implements ComputerProvider {
     const marker = randomBytes(12).toString('hex');
     const env: Record<string, string> = {
       ...hostCommandEnvironment(this.env, request.env),
-      ...browserEnv,
       [COMPUTER_MARKER_ENV]: marker,
     };
-    if (requested === AGENT_BROWSER_BINARY) {
-      for (const name of Object.keys(env)) {
-        if (name.toUpperCase().startsWith('AI_GATEWAY_')) delete env[name];
-      }
-    }
     let child: ReturnType<typeof spawnContainedCommand>;
     try {
       const launched =

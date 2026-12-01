@@ -30,10 +30,6 @@ export function agentProposalRejected(proposalId: string, outcome: string): stri
   return `审批 ${proposalId} 的结果是 ${outcome}：没有执行。除非用户重新要求，不要再次发起同一动作。`;
 }
 
-export function agentWebsitePendingNote(pendingApprovals: readonly string[]): string {
-  return `尚未代填。网站授权卡已发给用户（${pendingApprovals.join(', ')}），请等用户在卡片上批准。批准后先 browser_snapshot，再用新的 ref 重试；不要索取密码。`;
-}
-
 export function agentMemoryLine(title: string, content: string): string {
   return `- ${title}：${content}`;
 }

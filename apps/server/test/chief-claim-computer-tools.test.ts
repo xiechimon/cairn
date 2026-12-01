@@ -101,7 +101,6 @@ function addDesktop(s: TestServer) {
       mcpServers: [],
       skills: [],
       computer: true,
-      browser: true,
       computerKind: 'host',
     },
   });

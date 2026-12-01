@@ -59,38 +59,6 @@ export function requireBrowserPassword(db: Pick<Db, 'select'>, teamId: string, i
   return { ...row, valueCipher: row.valueCipher };
 }
 
-export function hasBrowserPasswordGrant(
-  db: Db,
-  teamId: string,
-  binding: z.infer<typeof browserPasswordBindingSchema>,
-): boolean {
-  return db
-    .select({ inputJson: actionProposal.inputJson, decidedBy: actionProposal.decidedBy })
-    .from(actionProposal)
-    .where(
-      and(
-        eq(actionProposal.teamId, teamId),
-        eq(actionProposal.actionId, BROWSER_PASSWORD_ACTION),
-        eq(actionProposal.targetId, binding.secretId),
-        eq(actionProposal.status, 'executed'),
-        eq(actionProposal.decision, 'allow-once'),
-        isNotNull(actionProposal.decidedBy),
-        isNull(actionProposal.revokedAt),
-      ),
-    )
-    .all()
-    .some((row) => {
-      if (row.decidedBy === null || !isOwnerDecider(db, row.decidedBy, teamId)) return false;
-      const saved = browserPasswordBindingSchema.parse(JSON.parse(row.inputJson));
-      return (
-        saved.secretId === binding.secretId &&
-        saved.revision === binding.revision &&
-        saved.origin === binding.origin &&
-        saved.machineId === binding.machineId
-      );
-    });
-}
-
 export function validateBrowserPasswordApproval(
   db: Pick<Db, 'select'>,
   teamId: string,
@@ -98,12 +66,7 @@ export function validateBrowserPasswordApproval(
 ): void {
   const binding = browserPasswordBindingSchema.parse(input);
   const row = requireBrowserPassword(db, teamId, binding.secretId);
-  const host = db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), eq(machine.id, binding.machineId)))
-    .get();
-  if (row.policyRevision !== binding.revision || host?.capabilities?.browserSecretFill !== true)
+  if (row.policyRevision !== binding.revision)
     throw new HttpError(409, 'The password or browser machine changed; ask for approval again.');
 }
 

@@ -1095,11 +1095,8 @@
         "apps/web/test/machine-capabilities.test.ts",
         "apps/server/test/computer-screen-routes.test.ts",
         "apps/server/test/computer-routes.test.ts",
-        "apps/daemon/test/computer-browser.test.ts",
         "apps/daemon/test/machine-boot.test.ts",
-        "apps/daemon/test/computer-host-desktop.test.ts",
-        "apps/daemon/test/computer-cloak-browser.test.ts",
-        "apps/daemon/test/computer-mac-browser.test.ts"
+        "apps/daemon/test/computer-host-desktop.test.ts"
       ],
       "batch": "B4"
     },
@@ -2486,8 +2483,6 @@
         "apps/server/test/project-secrets.test.ts",
         "apps/server/test/secret-delivery-policy.test.ts",
         "apps/server/test/computer-login-handoff.test.ts",
-        "apps/server/test/browser-password-vault.test.ts",
-        "apps/daemon/test/browser-secret-fill.test.ts",
         "apps/web/e2e/vault.spec.ts",
         "apps/web/e2e/chief-secret-request-card.spec.ts",
         "apps/web/test/chief-secret-request-card.test.ts",

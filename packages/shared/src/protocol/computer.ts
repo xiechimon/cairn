@@ -67,14 +67,6 @@ export const computerImageSchema = z.object({
 });
 export type ComputerImage = z.infer<typeof computerImageSchema>;
 
-export const browserSecretFillActionSchema = z.strictObject({
-  kind: z.literal('fill_secret'),
-  ref: z.string().min(1).max(64),
-  secret: z.string().min(1).max(200),
-  origin: z.string().min(1).max(2048),
-});
-export type BrowserSecretFillAction = z.infer<typeof browserSecretFillActionSchema>;
-
 export const computerCallSchema = z.object({
   callId: computerCallIdSchema,
   stepId: recordId,
@@ -86,16 +78,6 @@ export const computerCallSchema = z.object({
   tabScope: z
     .string()
     .regex(/^[A-Za-z0-9_:-]{1,96}$/)
-    .optional(),
-  browserSecrets: z
-    .array(
-      z.strictObject({
-        name: z.string(),
-        origin: z.string(),
-        value: z.string(),
-        username: z.string().optional(),
-      }),
-    )
     .optional(),
   ownerChrome: z.literal('browsermcp').optional(),
   computerGrant: z.enum(['browser', 'desktop']).optional(),

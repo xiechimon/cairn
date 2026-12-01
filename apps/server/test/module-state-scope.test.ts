@@ -23,13 +23,10 @@ const ALLOWED: Record<string, string> = {
     'write serialization keyed on spend-file path; coordinates a filesystem resource',
   'apps/daemon/src/brief-file.ts:CONTEXT_FILENAMES': 'constant lookup table',
   'apps/daemon/src/child-env.ts:STRIPPED_ENV_KEYS': 'constant lookup table',
-  'apps/daemon/src/computer/browser.ts:SECRET_AUTOCOMPLETE': 'constant lookup table',
-  'apps/daemon/src/computer/browser.ts:scopeTabUse':
-    'tab accounting for the daemon-owned browser runtime; one browser per daemon process',
   'apps/daemon/src/backend/acp.ts:spawnedProcessGroups':
     'process-wide registry of live ACP child process groups for cleanup on exit',
-  'apps/daemon/src/computer/host.ts:AGENT_BROWSER_ENV': 'constant lookup table',
   'apps/daemon/src/computer/host.ts:HOST_STRIPPED_ENV': 'constant lookup table',
+  'apps/daemon/src/computer/owner-chrome.ts:SECRET_AUTOCOMPLETE': 'constant lookup table',
   'apps/daemon/src/computer/owner-chrome.ts:ACT_KINDS': 'constant lookup table',
   'apps/daemon/src/computer/owner-chrome.ts:sessions':
     'MCP tool-client pool for the daemon-owned Chrome session; a process resource',

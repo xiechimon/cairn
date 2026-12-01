@@ -5,27 +5,18 @@ import {
   toolStringSchema as str,
 } from './tool-parameters.js';
 
-const stealth = {
-  type: 'boolean',
-  description:
-    'Use the stealth browser (CloakBrowser, its own profile and session) instead of the default Chromium. Use it for sites that block automated browsers and for logging in to them; keep the same value for every call on that page.',
-};
-
 export interface ComputerBrowserOffer {
   takeover: boolean;
-  stealth: boolean;
 }
 
 const BLOCKED_PAGE_SIGNS =
   'a site blocks automation (the page closes, goes blank or redirects, or says automated access is forbidden)';
 
-function blockedPageAdvice({ takeover, stealth }: ComputerBrowserOffer): string {
+function blockedPageAdvice({ takeover }: ComputerBrowserOffer): string {
   const giveUp = takeover
     ? 'call request_takeover and name the site'
     : 'tell the owner which site blocked it and stop';
-  if (!stealth)
-    return ` When ${BLOCKED_PAGE_SIGNS}, do not retry or work around the block: ${giveUp}.`;
-  return ` The default is Chromium; when a page opens blank, the tool reopens it in the stealth browser and says so, and later calls for that site pass stealth: true. When ${BLOCKED_PAGE_SIGNS}, or to log in to such a site, pass stealth: true. When the stealth browser is blocked too, or its license seats are full, do not retry or work around the block: ${giveUp}.`;
+  return ` When ${BLOCKED_PAGE_SIGNS}, do not retry or work around the block: ${giveUp}.`;
 }
 
 function takeoverAdvice({ takeover }: ComputerBrowserOffer): string {
@@ -39,14 +30,13 @@ function browserFactsAdvice(): string {
 }
 
 export function computerRemoteTools(
-  offer: ComputerBrowserOffer = { takeover: true, stealth: true },
+  offer: ComputerBrowserOffer = { takeover: true },
 ): readonly RemoteToolDef[] {
-  const stealthParam = offer.stealth ? { stealth } : {};
   return [
     {
       name: 'browser_navigate',
-      description: `Open a URL in the browser Cairn drives for you. The page stays open for later browser_snapshot and browser_act calls. Use the browser yourself when the owner asks you to open, click or fill something on the web, and for work that needs this browser's logins.${blockedPageAdvice(offer)}${takeoverAdvice(offer)}${browserFactsAdvice()}`,
-      parameters: obj({ url: str('Absolute http(s) URL to open.'), ...stealthParam }, ['url']),
+      description: `Open a URL in the owner's own Chrome on one of their computers, in a background tab. The page stays open for later browser_snapshot and browser_act calls. Use the browser yourself when the owner asks you to open, click or fill something on the web, and for work that needs this browser's logins.${blockedPageAdvice(offer)}${takeoverAdvice(offer)}${browserFactsAdvice()}`,
+      parameters: obj({ url: str('Absolute http(s) URL to open.') }, ['url']),
     },
     {
       name: 'browser_snapshot',
@@ -55,36 +45,28 @@ export function computerRemoteTools(
         selector: str(
           'CSS selector or @ref of one element whose full text to return instead of the page snapshot.',
         ),
-        ...stealthParam,
       }),
       replaySafe: true,
     },
     {
       name: 'browser_act',
-      description: `Act on the current page using fresh snapshot refs. For passwords use fill_secret with the saved secret name and current website origin. First use asks the owner to approve that website in chat; wait for approval, then take a fresh snapshot and retry. Never send a plaintext password or one-time code. ${offer.takeover ? 'CAPTCHA and second factors use request_takeover.' : 'A CAPTCHA or second factor cannot be passed here.'} Find saved credentials with secrets; when none fits, ask the owner to save one on the Secrets settings page. When a step fails (the action did not run, the ref is not in the latest snapshot, the element is covered, or the page is not the target), take a fresh snapshot and try another element, scroll first, or browser_navigate to the link's URL; at most 3 retries in a turn, then report what you tried, where it stuck and which page is open. Ask the owner first with ask_user before sending messages or mail, paying, ordering, changing account settings or deleting.${takeoverAdvice(offer)}${browserFactsAdvice()}`,
+      description: `Act on the current page using fresh snapshot refs. Never send a plaintext password or one-time code; the owner's own Chrome already holds their sign-ins, and ${offer.takeover ? 'a site that still asks for a password goes through request_takeover.' : 'a site that still asks for a password cannot be signed in here.'} ${offer.takeover ? 'CAPTCHA and second factors use request_takeover.' : 'A CAPTCHA or second factor cannot be passed here.'} When a step fails (the action did not run, the ref is not in the latest snapshot, the element is covered, or the page is not the target), take a fresh snapshot and try another element, scroll first, or browser_navigate to the link's URL; at most 3 retries in a turn, then report what you tried, where it stuck and which page is open. Ask the owner first with ask_user before sending messages or mail, paying, ordering, changing account settings or deleting.${takeoverAdvice(offer)}${browserFactsAdvice()}`,
       parameters: obj(
         {
           actions: arr(
             obj(
               {
                 kind: str(
-                  'One of click, fill, fill_secret, type, press, hover, select, check, uncheck, scrollintoview.',
+                  'One of click, fill, type, press, hover, select, check, uncheck, scrollintoview.',
                 ),
                 ref: str('Interactive ref from browser_snapshot, for example @e1.'),
                 text: str('Text for fill, type, press or select.'),
-                secret: str(
-                  'Saved workspace secret name for fill_secret; never its value. Use only kind, ref, secret and origin.',
-                ),
-                origin: str(
-                  'Exact current website origin for fill_secret, including scheme and port but no path; for example https://example.com.',
-                ),
                 paths: arr({ type: 'string' }, 'File paths for upload actions when supported.'),
               },
               ['kind'],
             ),
             'Ordered actions to run on the page.',
           ),
-          ...stealthParam,
         },
         ['actions'],
       ),

@@ -3,7 +3,6 @@ import { acpErrorMessage } from '../src/backend/acp.js';
 import { FAILED_SPAWN, MISSING_CLAUDE, MISSING_HOST_TOOL } from '../src/backend/errors.js';
 import { protocolCompatFlip } from '../src/backend/pi.js';
 import { parseClaudeVersion } from '../src/claude-code-bin.js';
-import { browserSessionName } from '../src/computer/browser.js';
 import { parseUiAutomator } from '../src/computer/phone-android.js';
 import { mergePhoneReports, parseMdnsServices } from '../src/computer/phone-probe.js';
 import { githubRepoRefOf } from '../src/github-probe.js';
@@ -21,7 +20,6 @@ const hostile: [string, () => unknown][] = [
   ['missing host tool', () => MISSING_HOST_TOOL.test('tool '.repeat(12_000))],
   ['unsupported parameter', () => protocolCompatFlip('unsupported parameter'.repeat(N / 8))],
   ['version digits', () => parseClaudeVersion('1'.repeat(N))],
-  ['browser session name', () => browserSessionName(`a${'_'.repeat(N)}x`)],
   ['screen dump', () => parseUiAutomator('<node '.repeat(N / 2))],
   ['phone service name', () => parseMdnsServices(`a ${'adb-tls-'.repeat(N / 4)} x`)],
   [

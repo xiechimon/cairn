@@ -210,7 +210,6 @@ describe('plain-folder project API, browse, merge/undo orchestration', () => {
       capabilities: {
         executor: 'host',
         computer: false,
-        browser: false,
       } as never,
     });
     insertClaudeSubscription(s);

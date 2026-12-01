@@ -8,7 +8,7 @@ import { MIGRATIONS_FOLDER, migrateDatabase, openDbWithHandle } from '../src/db/
 import * as schema from '../src/db/schema.js';
 
 const DROP_TAG = '0284_drop_fallback_chain';
-const TABLES_DROPPED_BY_LATER_MIGRATIONS = new Set(['pairing_request']);
+const TABLES_DROPPED_BY_LATER_MIGRATIONS = new Set(['pairing_request', 'computer_browser_lease']);
 
 type Row = Record<string, unknown>;
 

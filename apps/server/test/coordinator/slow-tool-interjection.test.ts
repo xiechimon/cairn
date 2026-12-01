@@ -273,7 +273,6 @@ describe('Coordinator slow-tool interjection and background shell detach', () =>
         { kind: 'output', seq: 2, stream: 'stdout', text: 'BUILD_OK\n' },
         { kind: 'done', seq: 3, text: '', exitCode: 0 },
       ],
-      w.s.secretBox,
       { machineHub: w.s.machineHub, convHub: w.s.convHub, user: w.s.user },
     );
     expect(doneFrameRes).toEqual({ ok: true, cancelled: false });
@@ -383,7 +382,6 @@ describe('Coordinator slow-tool interjection and background shell detach', () =>
       'owner-mac',
       callA.callId,
       [{ kind: 'heartbeat', seq: 1 }],
-      w.s.secretBox,
       { machineHub: w.s.machineHub, convHub: w.s.convHub, user: w.s.user },
     );
     expect(ackA).toEqual({ ok: true, cancelled: true });
@@ -393,7 +391,6 @@ describe('Coordinator slow-tool interjection and background shell detach', () =>
       'owner-mac',
       callA.callId,
       [{ kind: 'done', seq: 2, text: 'late output', exitCode: 143 }],
-      w.s.secretBox,
       { machineHub: w.s.machineHub, convHub: w.s.convHub, user: w.s.user },
     );
 
@@ -422,7 +419,6 @@ describe('Coordinator slow-tool interjection and background shell detach', () =>
       'owner-mac',
       callB.callId,
       [{ kind: 'done', seq: 1, text: 'killed', exitCode: 137 }],
-      w.s.secretBox,
       { machineHub: w.s.machineHub, convHub: w.s.convHub, user: w.s.user },
     );
     expect(ackB).toEqual({ ok: true, cancelled: true });
@@ -532,7 +528,6 @@ describe('Coordinator slow-tool interjection and background shell detach', () =>
       'owner-mac',
       reattachCall.callId,
       [{ kind: 'error', seq: 1, message: 'disk full', delivery: 'unknown' }],
-      w.s.secretBox,
       { machineHub: w.s.machineHub, convHub: w.s.convHub, user: w.s.user },
     );
     await firstNoDetach;

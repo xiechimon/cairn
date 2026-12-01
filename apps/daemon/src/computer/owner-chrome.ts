@@ -1,16 +1,74 @@
 import { LOGIN_SIGNALS, type LoginForm, type LoginSignal } from '@cairn/shared';
 import { openStdioToolClient, type StdioToolClient } from '../backend/mcp-stdio-client.js';
-import {
-  type BrowserToolName,
-  type BrowserToolResult,
-  clearInputValues,
-  LOGIN_DETECTION_SCRIPT,
-  PAGE_TEXT_MAX_CHARS,
-  PAGE_TEXT_SCRIPT,
-  secretField,
-} from './browser.js';
 import { isCairnPage } from './host-screen-self.js';
 import { ComputerRefusal } from './provider.js';
+
+export type BrowserToolName = 'browser_navigate' | 'browser_snapshot' | 'browser_act';
+
+export interface BrowserToolResult {
+  text: string;
+  loginForm?: LoginForm;
+}
+
+const PAGE_TEXT_MAX_CHARS = 12_000;
+const PAGE_TEXT_SCRIPT = "document.body ? document.body.innerText : ''";
+
+const CHALLENGE_HOSTS = [
+  'hcaptcha.com',
+  'challenges.cloudflare.com',
+  'geetest.com',
+  'arkoselabs.com',
+  'funcaptcha.com',
+  'captcha.qq.com',
+  'recaptcha.net',
+];
+
+export const LOGIN_DETECTION_SCRIPT = `(() => {
+  const shown = (el) => {
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+  };
+  const tokens = ['current-password', 'new-password', 'one-time-code', 'username'];
+  const challengeHosts = ${JSON.stringify(CHALLENGE_HOSTS)};
+  const found = new Set();
+  for (const input of document.querySelectorAll('input')) {
+    if (!shown(input)) continue;
+    if (input.type === 'password') found.add('password');
+    const autocomplete = (input.getAttribute('autocomplete') || '').toLowerCase().split(/\\s+/);
+    for (const token of tokens) if (autocomplete.includes(token)) found.add(token);
+  }
+  for (const frame of document.querySelectorAll('iframe')) {
+    if (!shown(frame)) continue;
+    let url;
+    try { url = new URL(frame.src, location.href); } catch { continue; }
+    const host = url.hostname;
+    const challenge = challengeHosts.some((known) => host === known || host.endsWith('.' + known))
+      || (host.endsWith('google.com') && url.pathname.startsWith('/recaptcha'));
+    if (challenge) found.add('challenge');
+  }
+  return [...found];
+})()`;
+
+const SECRET_AUTOCOMPLETE = new Set(['current-password', 'new-password', 'one-time-code']);
+
+export function secretField(type: string, autocomplete: string): boolean {
+  if (type.trim().toLowerCase() === 'password') return true;
+  return autocomplete
+    .toLowerCase()
+    .split(/\s+/)
+    .some((token) => SECRET_AUTOCOMPLETE.has(token));
+}
+
+const INPUT_VALUE_LINE =
+  /^(\s*- (?:textbox|searchbox|combobox|spinbutton|slider)\b(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]]*\])?(?: [a-z-]+ \[[^\]]*\])?): .*$/;
+
+export function clearInputValues(snapshot: string): string {
+  return snapshot
+    .split('\n')
+    .map((line) => line.replace(INPUT_VALUE_LINE, '$1: [value cleared]'))
+    .join('\n');
+}
 
 const BROWSER_MCP_LAUNCH = { command: 'npx', args: ['-y', '@browsermcp/mcp@2.5.0'] } as const;
 export function ownerChromeAvailable(platform: string, env: NodeJS.ProcessEnv): boolean {

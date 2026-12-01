@@ -109,7 +109,6 @@ describe('in-server Coordinator workspace tools', () => {
       'team-runner',
       call.callId,
       [{ kind: 'done', seq: 1, text: 'hi\n' }],
-      w.s.secretBox,
       { machineHub: w.s.machineHub, convHub: w.s.convHub, user: w.s.user },
     );
 

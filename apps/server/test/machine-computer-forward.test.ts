@@ -9,7 +9,6 @@ import { createCoordinatorServerApi } from '../src/coordinator/server-api.js';
 import {
   chief as chiefTable,
   chiefThread as chiefThreadTable,
-  computerBrowserLease as computerBrowserLeaseTable,
   computerCall as computerCallTable,
   computer as computerTable,
   machine as machineTable,
@@ -17,7 +16,6 @@ import {
   user as userTable,
 } from '../src/db/schema.js';
 import {
-  COMPUTER_BROWSER_UNAVAILABLE,
   COMPUTER_BUSY,
   COMPUTER_EXECUTION_LEASE_MS,
   COMPUTER_NOT_CONNECTED,
@@ -54,7 +52,7 @@ afterEach(() => {
 function addMachine(
   s: TestServer,
   id: string,
-  capabilities: { computer?: true; ownComputer?: true; browser?: true },
+  capabilities: { computer?: true; ownComputer?: true; ownerChrome?: true },
   lastSeenAt = 1,
 ) {
   s.db
@@ -196,9 +194,6 @@ test('every dispatched Orb tool has a server grant regression case', () => {
     'computer_act',
     'desktop_snapshot',
     'desktop_act',
-    'browser_navigate',
-    'browser_snapshot',
-    'browser_act',
   ]);
 });
 
@@ -321,7 +316,7 @@ describe('forwardComputerCall target and presence', () => {
     'Coordinator chief steps refuse removed VM command/file tool %s before dispatch',
     async (name) => {
       const { s, deps } = boot();
-      addMachine(s, 'omarchy', { computer: true, browser: true });
+      addMachine(s, 'omarchy', { computer: true });
       const calls = connect(s, 'omarchy');
       await expect(
         forwardComputerCall(deps, 'sidecar', 'step-a', {
@@ -340,14 +335,11 @@ describe('forwardComputerCall target and presence', () => {
     'computer_act',
     'desktop_snapshot',
     'desktop_act',
-    'browser_navigate',
-    'browser_snapshot',
-    'browser_act',
   ] as ComputerTool[])(
     'capability gates %s before dispatch and survives presence',
     async (name) => {
       const { s, deps, chiefId } = boot();
-      addMachine(s, 'omarchy', { computer: true, browser: true });
+      addMachine(s, 'omarchy', { computer: true });
       s.db
         .insert(computerTable)
         .values({
@@ -372,19 +364,12 @@ describe('forwardComputerCall target and presence', () => {
       });
       expect(calls).toEqual([]);
       markPresence(deps, 'omarchy', {
-        capabilities: { mcpServers: [], skills: [], computer: true, browser: true },
+        capabilities: { mcpServers: [], skills: [], computer: true },
       });
       const result = forwardComputerCall(deps, 'sidecar', 'step-a', body);
       expect(calls).toHaveLength(1);
       receiveComputerFrames(s.db, s.hub, 'omarchy', calls[0]!.callId, [done(1, 'granted')]);
-      expect((await result).text).toBe(
-        name.startsWith('browser_') ? inCairnBrowser('omarchy', 'granted') : 'granted',
-      );
-      markPresence(deps, 'omarchy', { capabilities: { mcpServers: [], skills: [] } });
-      expect(
-        s.db.select().from(machineTable).where(eq(machineTable.id, 'omarchy')).get()?.capabilities
-          ?.browser,
-      ).toBeUndefined();
+      expect((await result).text).toBe('granted');
     },
   );
 
@@ -393,86 +378,20 @@ describe('forwardComputerCall target and presence', () => {
     ['computer_act', 'desktop'],
     ['desktop_snapshot', 'desktop'],
     ['desktop_act', 'desktop'],
-    ['browser_navigate', 'browser'],
-    ['browser_snapshot', 'browser'],
-    ['browser_act', 'browser'],
   ] as const)('a granted %s call reaches the daemon stamped %s', async (name, grant) => {
     const { s, deps } = boot();
-    addMachine(s, 'omarchy', { computer: true, browser: true });
+    addMachine(s, 'omarchy', { computer: true });
     const calls = connect(s, 'omarchy');
     const pending = forwardComputerCall(deps, 'sidecar', 'step-a', {
       computer: true,
       name,
       toolCallId: `stamp-${name}`,
-      params: name === 'browser_navigate' ? { url: 'https://example.com' } : {},
+      params: {},
     });
     await vi.waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0]).toMatchObject({ tool: name, computerGrant: grant });
     receiveComputerFrames(s.db, s.hub, 'omarchy', calls[0]!.callId, [done(1, 'ok')]);
     await pending;
-  });
-
-  test('a new computer skips a newer ineligible machine and uses an eligible one', async () => {
-    const { s, deps } = boot();
-    addMachine(s, 'older', { computer: true, browser: true }, 1);
-    addMachine(s, 'newer', { computer: true, browser: true }, 5);
-    s.db
-      .update(machineTable)
-      .set({ capabilities: { mcpServers: [], skills: [], computer: true } })
-      .where(eq(machineTable.id, 'newer'))
-      .run();
-    const olderCalls = connect(s, 'older');
-    connect(s, 'newer');
-    const browser = forwardComputerCall(deps, 'sidecar', 'step-a', {
-      computer: true,
-      name: 'browser_navigate',
-      toolCallId: 'browser-pick',
-      params: { url: 'https://example.com' },
-    });
-    expect(olderCalls).toHaveLength(1);
-    receiveComputerFrames(s.db, s.hub, 'older', olderCalls[0]!.callId, [done(1, 'picked')]);
-    expect((await browser).text).toBe(inCairnBrowser('older', 'picked'));
-    expect(s.db.select().from(computerTable).get()?.machineId).toBe('older');
-  });
-
-  test('browser tools refuse when the pinned machine no longer reports browser capability', async () => {
-    const { s, deps, chiefId } = boot();
-    addMachine(s, 'omarchy', { computer: true, browser: true });
-    connect(s, 'omarchy');
-    addStep(s, 'step-stale-browser', 'omarchy');
-    const now = Date.now();
-    s.db
-      .insert(computerTable)
-      .values({
-        id: 'comp-browser',
-        teamId: s.team.id,
-        scopeKey: `chief:${chiefId}`,
-        machineId: 'omarchy',
-        providerRef: computerMachineName(`chief:${chiefId}`),
-        state: 'stopped',
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
-    s.db
-      .update(machineTable)
-      .set({ capabilities: { mcpServers: [], skills: [], computer: true } })
-      .where(eq(machineTable.id, 'omarchy'))
-      .run();
-    await expect(
-      forwardComputerCall(deps, 'omarchy', 'step-stale-browser', {
-        computer: true,
-        name: 'browser_navigate',
-        toolCallId: 'browser-stale',
-        params: { url: 'https://example.com' },
-      }),
-    ).rejects.toMatchObject({
-      status: 403,
-      message: `[Browser: no browser ran; nothing opened or acted.]\n${COMPUTER_BROWSER_UNAVAILABLE}`,
-    });
-    expect(COMPUTER_BROWSER_UNAVAILABLE).toContain('Browser MCP');
-    expect(COMPUTER_BROWSER_UNAVAILABLE).not.toContain('image');
-    expect(s.db.select().from(computerCallTable).all()).toEqual([]);
   });
 
   test('an offline target fails at once, sends no stream event and writes no row', async () => {
@@ -789,7 +708,7 @@ describe('forwardComputerCall daemon errors and deadlines', () => {
     expect(callRow(s, id).finishedAt).toBeNull();
     expect(callRow(s, id).params.backgroundThreadId).toBe(THREAD);
 
-    receiveComputerFrames(s.db, s.hub, 'omarchy', id, [done(1, 'BUILD_OK')], s.secretBox, {
+    receiveComputerFrames(s.db, s.hub, 'omarchy', id, [done(1, 'BUILD_OK')], {
       machineHub: s.machineHub,
       convHub: s.convHub,
       user: s.user,
@@ -1002,121 +921,6 @@ describe('leases', () => {
   });
 });
 
-describe('per-thread browser scopes', () => {
-  const THREAD_B = 'chief-second-thread';
-
-  function addThreadStep(s: TestServer, threadId: string, stepId: string, chiefId: string) {
-    s.db
-      .insert(chiefThreadTable)
-      .values({
-        id: threadId,
-        chiefId,
-        userId: s.user.id,
-        teamId: s.team.id,
-        title: 'second',
-        createdAt: 1,
-        updatedAt: 1,
-        sessionRuntime: 'pi',
-        sessionId: '',
-        sessionOpenedAt: 1,
-        pendingSessionResumeAt: null,
-        toolDefHashes: {},
-        toolResultHashes: {},
-        activeRun: null,
-        archivedAt: 1,
-      })
-      .run();
-    s.db
-      .insert(stepTable)
-      .values({
-        id: stepId,
-        buildId: threadId,
-        kind: 'chief',
-        machineId: 'sidecar',
-        status: 'claimed',
-        prompt: 'work',
-        createdAt: 2,
-      })
-      .run();
-  }
-
-  function browserCall(toolCallId: string) {
-    return {
-      computer: true as const,
-      name: 'browser_navigate' as const,
-      toolCallId,
-      params: { url: 'https://example.com' },
-    };
-  }
-
-  test('browser calls from two threads run concurrently, stamped with their own browserScope', async () => {
-    const ctx = boot();
-    addMachine(ctx.s, 'omarchy', { computer: true, browser: true });
-    const calls = connect(ctx.s, 'omarchy');
-    addThreadStep(ctx.s, THREAD_B, 'step-b', ctx.chiefId);
-    void forwardComputerCall(ctx.deps, 'sidecar', 'step-a', browserCall('nav-a'));
-    void forwardComputerCall(ctx.deps, 'sidecar', 'step-b', browserCall('nav-b'));
-    await vi.waitFor(() => expect(calls).toHaveLength(2));
-    const byStep = new Map(calls.map((call) => [call.stepId, call]));
-    expect(byStep.get('step-a')?.browserScope).toBe(THREAD);
-    expect(byStep.get('step-a')?.tabScope).toBe('coordinator');
-    expect(byStep.get('step-b')?.browserScope).toBe(THREAD_B);
-    expect(ctx.s.db.select().from(computerTable).get()?.executionStepId).toBeNull();
-    const leases = ctx.s.db.select().from(computerBrowserLeaseTable).all();
-    expect(leases.map((lease) => `${lease.profileKey}:${lease.stepId}`).sort()).toEqual([
-      `${THREAD}:step-a`,
-      `${THREAD_B}:step-b`,
-    ]);
-  });
-
-  test('a second step on the same thread profile is busy; the execution lease is untouched', async () => {
-    const ctx = boot();
-    addMachine(ctx.s, 'omarchy', { computer: true, browser: true });
-    const calls = connect(ctx.s, 'omarchy');
-    addStep(ctx.s, 'step-b', 'sidecar');
-    void forwardComputerCall(ctx.deps, 'sidecar', 'step-a', browserCall('nav-a'));
-    await vi.waitFor(() => expect(calls).toHaveLength(1));
-    await expect(
-      forwardComputerCall(ctx.deps, 'sidecar', 'step-b', browserCall('nav-b')),
-    ).rejects.toThrow(COMPUTER_BUSY);
-    expect(calls).toHaveLength(1);
-    expect(ctx.s.db.select().from(computerTable).get()?.executionStepId).toBeNull();
-    void forwardComputerCall(ctx.deps, 'sidecar', 'step-b', shell('ls', 'tc-b'));
-    await vi.waitFor(() => expect(calls).toHaveLength(2));
-    expect(ctx.s.db.select().from(computerTable).get()?.executionStepId).toBe('step-b');
-  });
-
-  test('an expired profile lease is taken over with the fence incremented', async () => {
-    const ctx = boot();
-    addMachine(ctx.s, 'omarchy', { computer: true, browser: true });
-    const calls = connect(ctx.s, 'omarchy');
-    addStep(ctx.s, 'step-b', 'sidecar');
-    void forwardComputerCall(ctx.deps, 'sidecar', 'step-a', browserCall('nav-a'));
-    await vi.waitFor(() => expect(calls).toHaveLength(1));
-    ctx.s.db
-      .update(computerBrowserLeaseTable)
-      .set({ expiresAt: Date.now() - 1 })
-      .run();
-    void forwardComputerCall(ctx.deps, 'sidecar', 'step-b', browserCall('nav-b'));
-    await vi.waitFor(() => expect(calls).toHaveLength(2));
-    const lease = ctx.s.db.select().from(computerBrowserLeaseTable).get();
-    expect(lease?.stepId).toBe('step-b');
-    expect(lease?.fence).toBe(2);
-  });
-
-  test('stopStepComputer releases the browser lease of a finished step', async () => {
-    const ctx = boot();
-    addMachine(ctx.s, 'omarchy', { computer: true, browser: true });
-    connect(ctx.s, 'omarchy');
-    void forwardComputerCall(ctx.deps, 'sidecar', 'step-a', browserCall('nav-a'));
-    await vi.waitFor(() =>
-      expect(ctx.s.db.select().from(computerBrowserLeaseTable).all()).toHaveLength(1),
-    );
-    stopStepComputer(ctx.deps, 'step-a');
-    expect(ctx.s.db.select().from(computerBrowserLeaseTable).all()).toEqual([]);
-  });
-});
-
 describe('private computer events and redaction', () => {
   test('a token in the command and the output reaches neither the hub event nor the stored rows', async () => {
     const ctx = boot();
@@ -1210,7 +1014,6 @@ describe('the owner’s own Chrome behind browser tools', () => {
           mcpServers: [],
           skills: [],
           computer: true,
-          browser: true,
           ...capabilities,
         },
       })
@@ -1240,31 +1043,6 @@ describe('the owner’s own Chrome behind browser tools', () => {
   test('a browser call opens the owner’s Chrome', async () => {
     const call = await stampFor();
     expect(call.ownerChrome).toBe('browsermcp');
-  });
-
-  test('the stealth browser never takes the owner’s Chrome, and a remote machine does', async () => {
-    expect(
-      (
-        await stampFor({ url: 'https://a.test', stealth: true }, 'local', {
-          computerKind: 'host',
-        })
-      ).ownerChrome,
-    ).toBeUndefined();
-    expect(
-      (
-        await stampFor({ url: 'https://a.test' }, 'remote', {
-          computerKind: 'host',
-          ownerChrome: true,
-        })
-      ).ownerChrome,
-    ).toBe('browsermcp');
-  });
-
-  test('a browser-only machine without the owner-Chrome capability cannot be misreported as owner Chrome', async () => {
-    const call = await stampFor(undefined, 'local', {
-      computerKind: 'host',
-    });
-    expect(call.ownerChrome).toBeUndefined();
   });
 });
 
@@ -1374,20 +1152,6 @@ describe('browser calls on Macs', () => {
       .run();
   }
 
-  test('a Mac that reports a browser and no computer gets browser_navigate', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mac', { browser: true });
-    const calls = connect(s, 'mac');
-    const pending = navigate(deps, 'mac-browser');
-    pending.catch(() => {});
-    const call = await next(calls, 1);
-    expect(call).toMatchObject({ tool: 'browser_navigate', computerGrant: 'browser' });
-    expect(call.ownerChrome).toBeUndefined();
-    answer(s, 'mac', call, 'Example Domain');
-    expect((await pending).text).toBe(inCairnBrowser('mac', 'Example Domain'));
-    expect(s.db.select().from(computerTable).get()?.machineId).toBe('mac');
-  });
-
   test('with Browser MCP on, a local Mac with no Cairn browser drives the owner’s Chrome', async () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
@@ -1403,7 +1167,7 @@ describe('browser calls on Macs', () => {
 
   test('the next Mac is asked when one has no extension, and is asked first afterwards', async () => {
     const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     addMac(s, 'air', { ownerChrome: true });
     const mini = connect(s, 'mini');
     const air = connect(s, 'air');
@@ -1426,7 +1190,7 @@ describe('browser calls on Macs', () => {
 
   test('the machine remembered in one thread does not steer another thread', async () => {
     const { s, deps, chiefId } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     addMac(s, 'air', { ownerChrome: true });
     addSecondThread(s, chiefId);
     const mini = connect(s, 'mini');
@@ -1452,7 +1216,7 @@ describe('browser calls on Macs', () => {
 
   test('an extension waiting for Allow ends the call on that Mac', async () => {
     const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     addMac(s, 'air', { ownerChrome: true });
     const mini = connect(s, 'mini');
     const air = connect(s, 'air');
@@ -1464,72 +1228,9 @@ describe('browser calls on Macs', () => {
     expect(mini).toHaveLength(1);
   });
 
-  test('with no extension anywhere the page comes from Cairn’s browser and says why', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    const calls = connect(s, 'mini');
-    const pending = navigate(deps, 'fallback');
-    pending.catch(() => {});
-    fail(s, 'mini', await next(calls, 1), NO_EXTENSION);
-    const own = await next(calls, 2);
-    expect(own.ownerChrome).toBeUndefined();
-    answer(s, 'mini', own, 'Example Domain');
-    const { text } = await pending;
-    expect(text).toContain('instead of your own Chrome');
-    expect(text).toContain('no Chrome is connected to Browser MCP');
-    expect(text).toContain('Example Domain');
-  });
-
-  test('a replayed fallback navigation keeps the owner-Chrome reason byte-identically', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    const calls = connect(s, 'mini');
-    const body = {
-      computer: true as const,
-      name: 'browser_navigate' as const,
-      toolCallId: 'fallback-replay',
-      params: { url: 'https://example.com' },
-    };
-    const first = forwardComputerCall(deps, 'sidecar', 'step-a', body);
-    first.catch(() => {});
-    fail(s, 'mini', await next(calls, 1), NO_EXTENSION);
-    answer(s, 'mini', await next(calls, 2), 'Example Domain');
-    const firstResult = await first;
-    expect(firstResult.text).toContain('instead of your own Chrome');
-
-    const replayed = await forwardComputerCall(deps, 'sidecar', 'step-a', body);
-    expect(replayed.text).toContain('instead of your own Chrome');
-    expect(replayed.text).toBe(firstResult.text);
-    expect(calls).toHaveLength(2);
-  });
-
-  test('caller-supplied fallback reasons are ignored outside a fallback', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true });
-    const calls = connect(s, 'mini');
-    const body = {
-      computer: true as const,
-      name: 'browser_navigate' as const,
-      toolCallId: 'forged-fallback-reasons',
-      params: {
-        url: 'https://example.com',
-        ownerChromeFallbackReasons: 'mini: invented by the caller',
-      },
-    };
-    const first = forwardComputerCall(deps, 'sidecar', 'step-a', body);
-    first.catch(() => {});
-    answer(s, 'mini', await next(calls, 1), 'Example Domain');
-    const firstResult = await first;
-    expect(firstResult.text).not.toContain('instead of your own Chrome');
-    expect(firstResult.text).not.toContain('invented by the caller');
-
-    const replayed = await forwardComputerCall(deps, 'sidecar', 'step-a', body);
-    expect(replayed.text).toBe(firstResult.text);
-  });
-
   test('an uncertain owner-Chrome navigation keeps follow-up actions in that owner Chrome', async () => {
     const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     addMac(s, 'air', { ownerChrome: true });
     const mini = connect(s, 'mini');
     const air = connect(s, 'air');
@@ -1554,196 +1255,7 @@ describe('browser calls on Macs', () => {
     expect(mini).toHaveLength(1);
   });
 
-  test('an uncertain Cairn-browser navigation does not move follow-ups to another machine', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true });
-    addMac(s, 'air', { browser: true });
-    const mini = connect(s, 'mini');
-    const air = connect(s, 'air');
-    const opened = navigate(deps, 'uncertain-cairn-navigation');
-    opened.catch(() => {});
-    failUnknown(s, 'mini', await next(mini, 1), 'Timed out after 45 s; the step was abandoned');
-    await opened;
-    s.db
-      .update(machineTable)
-      .set({ capabilities: { mcpServers: [], skills: [] } })
-      .where(eq(machineTable.id, 'mini'))
-      .run();
-
-    await expect(
-      forwardComputerCall(deps, 'sidecar', 'step-a', {
-        computer: true,
-        name: 'browser_act',
-        toolCallId: 'after-uncertain-cairn-navigation',
-        params: { actions: [{ kind: 'press', text: 'Enter' }] },
-      }),
-    ).rejects.toThrow(/not connected|no browser ran/i);
-    expect(mini).toHaveLength(1);
-    expect(air).toEqual([]);
-  });
-
-  test('an uncertain Cairn-browser page pulls follow-ups back to its original machine', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true });
-    addMac(s, 'air', { browser: true });
-    const mini = connect(s, 'mini');
-    const air = connect(s, 'air');
-    const opened = navigate(deps, 'uncertain-cairn-original-machine');
-    opened.catch(() => {});
-    failUnknown(s, 'mini', await next(mini, 1), 'Timed out after 45 s; the step was abandoned');
-    await opened;
-    s.db
-      .update(computerTable)
-      .set({ machineId: 'air' })
-      .where(eq(computerTable.teamId, s.team.id))
-      .run();
-
-    const acting = forwardComputerCall(deps, 'sidecar', 'step-a', {
-      computer: true,
-      name: 'browser_act',
-      toolCallId: 'return-to-uncertain-cairn-machine',
-      params: { actions: [{ kind: 'press', text: 'Enter' }] },
-    });
-    acting.catch(() => {});
-    const followup = await next(mini, 2);
-    expect(followup.ownerChrome).toBeUndefined();
-    answer(s, 'mini', followup, 'pressed');
-    await acting;
-    expect(air).toEqual([]);
-  });
-
-  test('a cancelled Cairn-browser navigation still keeps follow-ups out of the owner’s Chrome', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    const mini = connect(s, 'mini');
-    const opened = forwardComputerCall(deps, 'sidecar', 'step-a', {
-      computer: true,
-      name: 'browser_navigate',
-      toolCallId: 'cancelled-cairn-navigation',
-      params: { url: 'https://example.com', stealth: true },
-    });
-    opened.catch(() => {});
-    const first = await next(mini, 1);
-    expect(first.ownerChrome).toBeUndefined();
-    stopStepComputer(deps, 'step-a');
-    await opened;
-
-    const acting = forwardComputerCall(deps, 'sidecar', 'step-a', {
-      computer: true,
-      name: 'browser_act',
-      toolCallId: 'after-cancelled-cairn-navigation',
-      params: { actions: [{ kind: 'press', text: 'Enter' }] },
-    });
-    acting.catch(() => {});
-    const followup = await next(mini, 2);
-    expect(followup.ownerChrome).toBeUndefined();
-    answer(s, 'mini', followup, 'pressed');
-    await acting;
-  });
-
-  test('after a navigate fell back to Cairn’s browser, browser_act stays in that browser', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    const calls = connect(s, 'mini');
-    const opened = navigate(deps, 'fallback-then-act');
-    opened.catch(() => {});
-    fail(s, 'mini', await next(calls, 1), NO_EXTENSION);
-    answer(s, 'mini', await next(calls, 2), 'Example Domain');
-    await opened;
-    const acting = forwardComputerCall(deps, 'sidecar', 'step-a', {
-      computer: true,
-      name: 'browser_act',
-      toolCallId: 'click-in-cairn-browser',
-      params: { actions: [{ kind: 'press', text: 'Enter' }] },
-    });
-    acting.catch(() => {});
-    const act = await next(calls, 3);
-    expect(act.ownerChrome).toBeUndefined();
-    answer(s, 'mini', act, 'clicked');
-    expect((await acting).text).toBe(inCairnBrowser('mini', 'clicked'));
-    expect(calls).toHaveLength(3);
-  });
-
-  test('after a stealth navigate, a plain browser_act stays in Cairn’s browser', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    const calls = connect(s, 'mini');
-    const opened = forwardComputerCall(deps, 'sidecar', 'step-a', {
-      computer: true,
-      name: 'browser_navigate',
-      toolCallId: 'stealth-open',
-      params: { url: 'https://example.com', stealth: true },
-    });
-    opened.catch(() => {});
-    answer(s, 'mini', await next(calls, 1), 'Example Domain');
-    await opened;
-    const acting = forwardComputerCall(deps, 'sidecar', 'step-a', {
-      computer: true,
-      name: 'browser_act',
-      toolCallId: 'plain-after-stealth',
-      params: { actions: [{ kind: 'press', text: 'Enter' }] },
-    });
-    acting.catch(() => {});
-    const act = await next(calls, 2);
-    expect(act.ownerChrome).toBeUndefined();
-    answer(s, 'mini', act, 'clicked');
-    expect((await acting).text).toBe(inCairnBrowser('mini', 'clicked'));
-    expect(calls).toHaveLength(2);
-  });
-
-  test('a finished fill_secret action keeps later clicks in Cairn’s browser', async () => {
-    const { s, deps, chiefId } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    s.db
-      .insert(computerTable)
-      .values({
-        id: 'secret-browser-computer',
-        teamId: s.team.id,
-        scopeKey: `chief:${chiefId}`,
-        machineId: 'mini',
-        providerRef: computerMachineName(`chief:${chiefId}`),
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
-    s.db
-      .insert(computerCallTable)
-      .values({
-        id: 'finished-fill-secret',
-        teamId: s.team.id,
-        stepId: 'step-a',
-        toolCallId: 'fill-secret-before',
-        machineId: 'mini',
-        computerId: 'secret-browser-computer',
-        tool: 'browser_act',
-        replaySafe: false,
-        params: {
-          actions: [
-            { kind: 'fill_secret', ref: '@e1', secret: 'SITE', origin: 'https://example.com' },
-          ],
-        },
-        state: 'done',
-        deadlineAt: Date.now() + 1_000,
-        createdAt: Date.now(),
-        finishedAt: Date.now(),
-      })
-      .run();
-    const calls = connect(s, 'mini');
-    const acting = forwardComputerCall(deps, 'sidecar', 'step-a', {
-      computer: true,
-      name: 'browser_act',
-      toolCallId: 'after-fill-secret',
-      params: { actions: [{ kind: 'press', text: 'Enter' }] },
-    });
-    acting.catch(() => {});
-    const act = await next(calls, 1);
-    expect(act.ownerChrome).toBeUndefined();
-    answer(s, 'mini', act, 'clicked');
-    expect((await acting).text).toBe(inCairnBrowser('mini', 'clicked'));
-    expect(calls).toHaveLength(1);
-  });
-
-  test('with no extension and no Cairn browser the answer says why and what to turn on', async () => {
+  test('with no extension the answer says why and what to turn on', async () => {
     const { s, deps } = boot();
     addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     const calls = connect(s, 'mini');
@@ -1755,20 +1267,16 @@ describe('browser calls on Macs', () => {
     fail(s, 'mini', await next(calls, 1), NO_EXTENSION);
     const text = await outcome;
     expect(text.startsWith('[Browser: no browser ran; nothing opened or acted.]\n')).toBe(true);
-    expect(text).toContain('[Your own Chrome was not used. mini: no Chrome is connected');
+    expect(text).toContain('no Chrome is connected to Browser MCP');
     expect(text).toContain('Browser MCP');
-    expect(text).toContain('没有可用的浏览器');
     expect(text.match(/\[Browser: no browser ran; nothing opened or acted\.\]/g)).toHaveLength(1);
   });
 
-  test.each([
-    ['Cairn browser', false],
-    ['owner Chrome', true],
-  ])(
+  test.each([['owner Chrome', true]])(
     'a not-delivered browser error says no browser ran instead of naming a browser (%s)',
     async (_label, ownerChrome) => {
       const { s, deps } = boot();
-      addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
+      addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
       const calls = connect(s, 'mini');
       const pending = navigate(deps, `invalid-${ownerChrome}`);
       pending.catch(() => {});
@@ -1788,7 +1296,7 @@ describe('browser calls on Macs', () => {
 
   test('an in-flight duplicate browser call also reports not-delivered as no browser ran', async () => {
     const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     const calls = connect(s, 'mini');
     const first = navigate(deps, 'duplicate-in-flight');
     first.catch(() => {});
@@ -1800,23 +1308,6 @@ describe('browser calls on Macs', () => {
       expect(result.text).toContain('[Browser: no browser ran; nothing opened or acted.]');
       expect(result.text).not.toContain("Cairn's own browser on mini");
     }
-  });
-
-  test('a failed fallback that never delivered does not claim Cairn’s browser ran', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    const calls = connect(s, 'mini');
-    const pending = navigate(deps, 'failed-fallback');
-    pending.catch(() => {});
-    fail(s, 'mini', await next(calls, 1), NO_EXTENSION);
-    fail(s, 'mini', await next(calls, 2), 'browser_navigate only accepts well-formed http(s) URLs');
-    const text = (await pending).text;
-    expect(text).toContain('[Browser: no browser ran; nothing opened or acted.]');
-    expect(text).toContain('[Your own Chrome was not used. mini: no Chrome is connected');
-    expect(text.indexOf('[Browser: no browser ran; nothing opened or acted.]')).toBeLessThan(
-      text.indexOf('[Your own Chrome was not used.'),
-    );
-    expect(text).not.toContain("[Ran in Cairn's browser instead");
   });
 
   const NO_BROWSER_LINE = '[Browser: no browser ran; nothing opened or acted.]';
@@ -1835,7 +1326,7 @@ describe('browser calls on Macs', () => {
 
   test('a browser call whose push never reaches the machine opens with the no-browser line', async () => {
     const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     s.machineHub.subscribeMachine(s.team.id, 'mini', () => {
       throw new Error('dropped');
     });
@@ -1843,26 +1334,6 @@ describe('browser calls on Macs', () => {
     expect(error).toMatchObject({ status: 409 });
     const message = (error as Error).message;
     expect(message.startsWith(`${NO_BROWSER_LINE}\n`)).toBe(true);
-    expect(message).toContain(COMPUTER_NOT_CONNECTED);
-    expect(noBrowserOccurrences(message)).toBe(1);
-  });
-
-  test('a fallback push that never lands keeps the owner-Chrome reasons after the no-browser line', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
-    addMac(s, 'air', { browser: true });
-    const mini = connect(s, 'mini');
-    s.machineHub.subscribeMachine(s.team.id, 'air', () => {
-      throw new Error('dropped');
-    });
-    const pending = navigate(deps, 'fallback-push-never-lands');
-    pending.catch(() => {});
-    fail(s, 'mini', await next(mini, 1), NO_EXTENSION);
-    const error = await pending.catch((caught: unknown) => caught);
-    expect(error).toMatchObject({ status: 409 });
-    const message = (error as Error).message;
-    expect(message.startsWith(`${NO_BROWSER_LINE}\n`)).toBe(true);
-    expect(message).toContain('[Your own Chrome was not used. mini: no Chrome is connected');
     expect(message).toContain(COMPUTER_NOT_CONNECTED);
     expect(noBrowserOccurrences(message)).toBe(1);
   });
@@ -1875,7 +1346,7 @@ describe('browser calls on Macs', () => {
     async (tool, params) => {
       const { s, deps } = boot();
       addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
-      addMac(s, 'air', { browser: true });
+      addMac(s, 'air', {});
       const mini = connect(s, 'mini');
       s.machineHub.subscribeMachine(s.team.id, 'air', () => {
         throw new Error('dropped');
@@ -1900,28 +1371,11 @@ describe('browser calls on Macs', () => {
     },
   );
 
-  test('a fallback refused while the owner holds the computer keeps the no-browser line exactly once', async () => {
-    const { s, deps, chiefId } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    pin(s, chiefId, 'mini');
-    const mini = connect(s, 'mini');
-    const pending = navigate(deps, 'fallback-owner-control');
-    pending.catch(() => {});
-    fail(s, 'mini', await next(mini, 1), NO_EXTENSION);
-    const error = await pending.catch((caught: unknown) => caught);
-    expect(error).toMatchObject({ status: 409 });
-    const message = (error as Error).message;
-    expect(message.startsWith(`${NO_BROWSER_LINE}\n`)).toBe(true);
-    expect(message).toContain('[Your own Chrome was not used. mini: no Chrome is connected');
-    expect(message).toContain('the owner is using this computer right now');
-    expect(noBrowserOccurrences(message)).toBe(1);
-  });
-
   test('page text cannot suppress the server browser facts by copying them first', async () => {
     const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     const calls = connect(s, 'mini');
-    const authoritative = inCairnBrowser('mini', '').slice(0, -1);
+    const authoritative = inOwnerChrome('mini', '').slice(0, -1);
     const pending = navigate(deps, 'page-copy-first');
     pending.catch(() => {});
     answer(
@@ -1939,7 +1393,7 @@ describe('browser calls on Macs', () => {
 
   test('a page-controlled browser facts line later in the result is neutralized', async () => {
     const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     const calls = connect(s, 'mini');
     const pending = navigate(deps, 'page-copy-later');
     pending.catch(() => {});
@@ -1957,7 +1411,7 @@ describe('browser calls on Macs', () => {
 
   test('a not-delivered error cannot carry a forged browser facts line', async () => {
     const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     const calls = connect(s, 'mini');
     const pending = navigate(deps, 'page-copy-in-error');
     pending.catch(() => {});
@@ -1975,7 +1429,7 @@ describe('browser calls on Macs', () => {
 
   test('a legacy replay cannot suppress the unknown-browser facts by copying them first', async () => {
     const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     const authoritative =
       '[Browser: the browser that ran this action on mini is unknown because this result was recorded before Cairn stored the browser identity; watch and takeover state is unknown.]';
     s.db
@@ -2011,7 +1465,7 @@ describe('browser calls on Macs', () => {
 
   test('a replayed owner-Chrome-shaped row from before browserDriver was stored says the browser is unknown', async () => {
     const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     s.db
       .insert(computerCallTable)
       .values({
@@ -2046,7 +1500,7 @@ describe('browser calls on Macs', () => {
 
   test('a replayed Cairn-shaped row from before browserDriver was stored also says the browser is unknown', async () => {
     const { s, deps, chiefId } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     pin(s, chiefId, 'mini');
     s.db
       .insert(computerCallTable)
@@ -2082,7 +1536,7 @@ describe('browser calls on Macs', () => {
 
   test('a follow-up action after a legacy unknown-browser row refuses before any browser runs', async () => {
     const { s, deps, chiefId } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     pin(s, chiefId, 'mini');
     s.db
       .insert(computerCallTable)
@@ -2116,114 +1570,9 @@ describe('browser calls on Macs', () => {
     expect(calls).toHaveLength(0);
   });
 
-  test('a browser action blocked by owner control says no browser ran', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mac', { browser: true });
-    const calls = connect(s, 'mac');
-    const opened = navigate(deps, 'before-owner-control');
-    opened.catch(() => {});
-    answer(s, 'mac', await next(calls, 1), 'Example Domain');
-    await opened;
-    s.db.update(computerTable).set({ controlHolder: 'user' }).run();
-    await expect(
-      forwardComputerCall(deps, 'sidecar', 'step-a', {
-        computer: true,
-        name: 'browser_act',
-        toolCallId: 'during-owner-control',
-        params: { actions: [{ kind: 'press', text: 'Enter' }] },
-      }),
-    ).rejects.toMatchObject({
-      status: 409,
-      message: expect.stringContaining('[Browser: no browser ran; nothing opened or acted.]'),
-    });
-    expect(calls).toHaveLength(1);
-  });
-
-  test('a saved password is never sent toward the owner’s Chrome', async () => {
-    const { s, deps } = boot();
-    addMac(
-      s,
-      'mini',
-      { browser: true, ownerChrome: true, browserSecretFill: true },
-      { kind: 'local' },
-    );
-    const calls = connect(s, 'mini');
-    const outcome = forwardComputerCall(deps, 'sidecar', 'step-a', {
-      computer: true,
-      name: 'browser_act',
-      toolCallId: 'secret',
-      params: {
-        actions: [
-          { kind: 'fill_secret', ref: '@e1', secret: 'SITE', origin: 'https://example.com' },
-        ],
-      },
-    }).catch((error: Error) => error.message);
-    expect(await outcome).toBe(
-      '[Browser: no browser ran; nothing opened or acted.]\nSave this workspace secret in Secrets settings first.',
-    );
-    expect(calls).toEqual([]);
-  });
-
-  test('fill_secret on an owner-Chrome page refuses instead of switching to Cairn’s browser', async () => {
-    const { s, deps } = boot();
-    addMac(
-      s,
-      'mini',
-      { browser: true, ownerChrome: true, browserSecretFill: true },
-      { kind: 'local' },
-    );
-    const calls = connect(s, 'mini');
-    const opened = navigate(deps, 'owner-page-for-secret');
-    opened.catch(() => {});
-    answer(s, 'mini', await next(calls, 1), 'their page');
-    await opened;
-    await expect(
-      forwardComputerCall(deps, 'sidecar', 'step-a', {
-        computer: true,
-        name: 'browser_act',
-        toolCallId: 'secret-after-owner-open',
-        params: {
-          actions: [
-            { kind: 'fill_secret', ref: '@e1', secret: 'SITE', origin: 'https://example.com' },
-          ],
-        },
-      }),
-    ).rejects.toMatchObject({
-      status: 409,
-      message: expect.stringContaining(
-        "[Browser: no browser ran; nothing opened or acted.]\nThis page is open in the owner's own Chrome",
-      ),
-    });
-    expect(calls).toHaveLength(1);
-  });
-
-  test('stealth on an owner-Chrome page refuses before any browser runs', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
-    const calls = connect(s, 'mini');
-    const opened = navigate(deps, 'owner-page-for-stealth');
-    opened.catch(() => {});
-    answer(s, 'mini', await next(calls, 1), 'their page');
-    await opened;
-    await expect(
-      forwardComputerCall(deps, 'sidecar', 'step-a', {
-        computer: true,
-        name: 'browser_snapshot',
-        toolCallId: 'stealth-after-owner-open',
-        params: { stealth: true },
-      }),
-    ).rejects.toMatchObject({
-      status: 409,
-      message: expect.stringContaining(
-        "[Browser: no browser ran; nothing opened or acted.]\nThis page is open in the owner's own Chrome",
-      ),
-    });
-    expect(calls).toHaveLength(1);
-  });
-
   test('reusing an in-flight owner-Chrome toolCallId with a different tool is refused', async () => {
     const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     const calls = connect(s, 'mini');
     const first = navigate(deps, 'shared-call-id');
     first.catch(() => {});
@@ -2245,7 +1594,7 @@ describe('browser calls on Macs', () => {
 
   test('browser_act for an owner-Chrome page never moves to another browser', async () => {
     const { s, deps } = boot();
-    addMac(s, 'mini', { browser: true, ownerChrome: true }, { kind: 'local' });
+    addMac(s, 'mini', { ownerChrome: true }, { kind: 'local' });
     addMac(s, 'air', { ownerChrome: true });
     const mini = connect(s, 'mini');
     const air = connect(s, 'air');
@@ -2283,17 +1632,14 @@ describe('browser calls on Macs', () => {
     expect(air).toEqual([]);
   });
 
-  test.each([
-    ['Cairn’s browser', false, "Cairn's own browser on Ian’s Mac mini, separate from"],
-    ['the owner’s Chrome', true, "the owner's own Chrome on Ian’s Mac mini"],
-  ])(
+  test.each([['the owner’s Chrome', true, "the owner's own Chrome on Ian’s Mac mini"]])(
     'the answer to browser_navigate names %s and the machine, so the owner can be told',
     async (_name, connector, expected) => {
       const { s, deps } = boot();
       addMac(
         s,
         'mini',
-        { browser: true, ownerChrome: connector, computerName: 'Ian’s Mac mini' },
+        { ownerChrome: connector, computerName: 'Ian’s Mac mini' },
         { kind: 'local' },
       );
       const calls = connect(s, 'mini');
@@ -2308,48 +1654,26 @@ describe('browser calls on Macs', () => {
     ['browser_navigate', { url: 'https://example.com' }],
     ['browser_snapshot', {}],
     ['browser_act', { actions: [{ kind: 'wait', ms: 1 }] }],
-  ] as const)(
-    'the answer to %s names the machine, browser and whether anyone can take over',
-    async (tool, params) => {
-      const { s, deps } = boot();
-      addMac(s, 'mini', { browser: true, computerName: 'Ian’s Mac mini' });
-      const calls = connect(s, 'mini');
-      const pending = forwardComputerCall(deps, 'sidecar', 'step-a', {
-        computer: true,
-        name: tool,
-        toolCallId: `tc-${tool}`,
-        params,
-      });
-      pending.catch(() => {});
-      answer(s, 'mini', await next(calls, 1), 'Example Domain');
-      const text = (await pending).text;
-      expect(text).toContain("Cairn's own browser on Ian’s Mac mini");
-      expect(text).toContain('nobody can watch or take it over');
-    },
-  );
-
-  test('a browser that supports a screen handoff says the owner can watch and take it over', async () => {
+  ] as const)('the answer to %s names the machine and the owner Chrome', async (tool, params) => {
     const { s, deps } = boot();
-    addMac(s, 'mini', {
-      browser: true,
-      screenHandoff: true,
-      computerName: 'Ian’s Mac mini',
-    });
+    addMac(s, 'mini', { ownerChrome: true, computerName: 'Ian’s Mac mini' }, { kind: 'local' });
     const calls = connect(s, 'mini');
-    const pending = navigate(deps, 'visible-browser');
+    const pending = forwardComputerCall(deps, 'sidecar', 'step-a', {
+      computer: true,
+      name: tool,
+      toolCallId: `tc-${tool}`,
+      params,
+    });
     pending.catch(() => {});
     answer(s, 'mini', await next(calls, 1), 'Example Domain');
-    expect((await pending).text).toContain('the owner can watch and take it over in Cairn');
+    const text = (await pending).text;
+    expect(text).toContain("the owner's own Chrome on Ian’s Mac mini");
+    expect(text).toContain('no coordinated takeover handoff');
   });
 
   test('the owner Chrome answer says where it can be watched and that no handoff coordinates it', async () => {
     const { s, deps } = boot();
-    addMac(
-      s,
-      'mini',
-      { browser: true, ownerChrome: true, computerName: 'Ian’s Mac mini' },
-      { kind: 'local' },
-    );
+    addMac(s, 'mini', { ownerChrome: true, computerName: 'Ian’s Mac mini' }, { kind: 'local' });
     const calls = connect(s, 'mini');
     const pending = navigate(deps, 'owner-visible-browser');
     pending.catch(() => {});
@@ -2359,17 +1683,14 @@ describe('browser calls on Macs', () => {
     expect(text).toContain('no coordinated takeover handoff');
   });
 
-  test.each([
-    ['Cairn’s browser', false, "Cairn's own browser on Ian’s Mac mini"],
-    ['the owner’s Chrome', true, "the owner's own Chrome on Ian’s Mac mini"],
-  ])(
+  test.each([['the owner’s Chrome', true, "the owner's own Chrome on Ian’s Mac mini"]])(
     'a replayed %s answer still names the browser facts exactly once',
     async (_name, connector, expected) => {
       const { s, deps } = boot();
       addMac(
         s,
         'mini',
-        { browser: true, ownerChrome: connector, computerName: 'Ian’s Mac mini' },
+        { ownerChrome: connector, computerName: 'Ian’s Mac mini' },
         { kind: 'local' },
       );
       const calls = connect(s, 'mini');
@@ -2388,101 +1709,4 @@ describe('browser calls on Macs', () => {
       expect(replayed.text.match(/\[Browser:/g)).toHaveLength(1);
     },
   );
-
-  test('a pin on a Mac that can no longer run a browser moves to one that can', async () => {
-    const { s, deps, chiefId } = boot();
-    addMac(s, 'old-mac', {}, { lastSeenAt: 9 });
-    addMac(s, 'new-mac', { browser: true });
-    pin(s, chiefId, 'old-mac');
-    connect(s, 'old-mac');
-    const calls = connect(s, 'new-mac');
-    const pending = navigate(deps, 'moved');
-    pending.catch(() => {});
-    answer(s, 'new-mac', await next(calls, 1), 'moved');
-    expect((await pending).text).toBe(inCairnBrowser('new-mac', 'moved'));
-    expect(s.db.select().from(computerTable).get()).toMatchObject({
-      id: 'pinned',
-      machineId: 'new-mac',
-      controlHolder: 'none',
-      handoffReason: null,
-    });
-  });
-
-  test.each([
-    ['a new pin', false],
-    ['a pin the removed VM left running', true],
-  ])('%s on a machine that reports no computer is never shown as starting', async (_n, left) => {
-    const { s, deps, chiefId } = boot();
-    addMac(s, 'mac', { browser: true });
-    if (left) pin(s, chiefId, 'mac');
-    if (left) s.db.update(computerTable).set({ handoffReason: null, controlHolder: 'none' }).run();
-    const calls = connect(s, 'mac');
-    const pending = navigate(deps, 'resting');
-    pending.catch(() => {});
-    answer(s, 'mac', await next(calls, 1), 'Example Domain');
-    await pending;
-    expect(s.db.select().from(computerTable).get()?.state).toBe('stopped');
-  });
-
-  test('a pin on a sleeping Mac that can run a browser stays', async () => {
-    const { s, deps, chiefId } = boot();
-    addMac(s, 'asleep', { browser: true });
-    addMac(s, 'awake', { browser: true });
-    pin(s, chiefId, 'asleep');
-    s.db.update(computerTable).set({ handoffReason: null, controlHolder: 'none' }).run();
-    const awake = connect(s, 'awake');
-    await expect(navigate(deps, 'asleep')).rejects.toThrow(COMPUTER_NOT_CONNECTED);
-    expect(awake).toEqual([]);
-    expect(s.db.select().from(computerTable).get()?.machineId).toBe('asleep');
-  });
-
-  test.each([
-    ['without a screen to hand over', {}, null],
-    ['with one', { screenHandoff: true }, 'login'],
-  ])(
-    'a captcha on a machine %s opens a handoff only when somebody can close it',
-    async (_n, extra, reason) => {
-      const { s, deps } = boot();
-      addMac(s, 'host', { browser: true, ...extra });
-      const calls = connect(s, 'host');
-      const pending = navigate(deps, 'captcha');
-      pending.catch(() => {});
-      const call = await next(calls, 1);
-      receiveComputerFrames(s.db, s.hub, 'host', call.callId, [
-        {
-          kind: 'done',
-          seq: 1,
-          text: 'verify you are human',
-          exitCode: 0,
-          loginForm: { signals: ['challenge'] },
-        } as ComputerFrame,
-      ]);
-      await pending;
-      expect(s.db.select().from(computerTable).get()?.handoffReason).toBe(reason);
-    },
-  );
-
-  test('asking for takeover on a browser nobody can see answers at once', async () => {
-    const { s, deps } = boot();
-    addMac(s, 'mac', { browser: true });
-    const calls = connect(s, 'mac');
-    const pending = navigate(deps, 'before-takeover');
-    pending.catch(() => {});
-    answer(s, 'mac', await next(calls, 1), 'ok');
-    await pending;
-    const result = await forwardComputerCall(
-      deps,
-      'sidecar',
-      'step-a',
-      {
-        computer: true,
-        name: 'request_takeover',
-        toolCallId: 'take',
-        params: { reason: 'captcha' },
-      },
-      { takeover: { timeoutMs: 200, pollMs: 5 } },
-    );
-    expect(result.text).toContain('Nobody can watch or take over');
-    expect(s.db.select().from(computerTable).get()?.handoffReason).toBeNull();
-  });
 });

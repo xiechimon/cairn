@@ -156,7 +156,7 @@ test('an idle online computer is one quiet row: no screen box and no screen stre
   const panel = await open(
     page,
     { computers: [computer()] },
-    [{ ...FEED_MACHINE, capabilities: { browser: true } }],
+    [{ ...FEED_MACHINE, capabilities: { ownerChrome: true } }],
   );
   const card = panel.getByTestId('machine-card');
   await expect(card.getByTestId('machine-list-row')).toHaveText('omarchy');

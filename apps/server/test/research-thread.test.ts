@@ -111,7 +111,6 @@ describe('openResearchThread', () => {
             skills: [],
             executor: 'host',
             computer: true,
-            browser: true,
             computerKind: 'host',
           },
         }),

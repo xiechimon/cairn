@@ -27,7 +27,7 @@ function boot() {
       id: 'grant-machine',
       name: 'orb',
       teamId: s.team.id,
-      capabilities: { mcpServers: [], skills: [], computer: true, browser: true },
+      capabilities: { mcpServers: [], skills: [], computer: true },
     })
     .run();
 }

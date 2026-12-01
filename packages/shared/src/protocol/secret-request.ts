@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { recordId } from '../records/common.js';
-import { CLOAK_LICENSE_SECRET, SECRET_NAME_PATTERN, SECRET_NAME_RULE } from '../records/secret.js';
+import { SECRET_NAME_PATTERN, SECRET_NAME_RULE } from '../records/secret.js';
 import type { RemoteToolDef } from './chief-tools.js';
 
 export const REQUEST_SECRET_TOOL = 'request_secret';
@@ -12,7 +12,7 @@ const CONTROL_CHARACTER = /\p{Cc}/u;
 
 export const REQUEST_SECRET_TOOL_DEF: RemoteToolDef = {
   name: REQUEST_SECRET_TOOL,
-  description: `Post a secret card in the chat so the owner pastes a value only they have (an API key, a license, a token) straight into the Cairn secret store. You never see the value: the result says only whether it was saved. Use it instead of asking for the value in chat, putting it in set_secret, or sending the owner to settings. Waits until the owner saves or declines, then continue the work that needed it (for example retry the call that asked for it). A stealth browser call that says there is no CloakBrowser license needs ${CLOAK_LICENSE_SECRET} with scope team; when CloakBrowser rejected the saved key, say so in the description.`,
+  description: `Post a secret card in the chat so the owner pastes a value only they have (an API key, a license, a token) straight into the Cairn secret store. You never see the value: the result says only whether it was saved. Use it instead of asking for the value in chat, putting it in set_secret, or sending the owner to settings. Waits until the owner saves or declines, then continue the work that needed it (for example retry the call that asked for it).`,
   parameters: {
     type: 'object',
     properties: {

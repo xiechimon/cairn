@@ -2,11 +2,6 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  agentWebsitePendingNote,
-  approvalOptions,
-  type BrowserSecretFillAction,
-  browserSecretFillActionSchema,
-  CLOAK_LICENSE_SECRET,
   COMPUTER_HANDOFF_TIMEOUT_MS,
   COMPUTER_REPLAY_SAFE_TOOLS,
   type ComputerCall,
@@ -22,7 +17,6 @@ import {
   isPhoneTool,
   type MachineComputerFramesResponse,
   type MachineComputerRelayBody,
-  normalizeBrowserSecretOrigin,
   OWNER_CHROME_UNAVAILABLE_PREFIX,
   PHONE_HANDED_BACK,
   PHONE_MANAGE_PANEL_ONLY,
@@ -32,7 +26,6 @@ import {
   type PhoneManageAction,
   phoneManageResultSchema,
   redactSecrets,
-  type SecretBox,
   STAGE_ATTACHMENT_TIMEOUT_MS,
   serverText,
   TAKEOVER_HANDED_BACK,
@@ -42,28 +35,12 @@ import {
 import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { runAfterCommit } from '../db/commit-effects.js';
-import {
-  chiefThread,
-  computer,
-  computerBrowserLease,
-  computerCall,
-  machine,
-  phone,
-  secret,
-  step,
-  user,
-} from '../db/schema.js';
+import { chiefThread, computer, computerCall, machine, phone, step, user } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId, proposeAction } from './action-proposals.js';
 import { attachCoordinatorFile } from './agent-attachments.js';
 import { requireAttachmentRow } from './attachments.js';
-import {
-  BROWSER_PASSWORD_ACTION,
-  browserPasswordIds,
-  hasBrowserPasswordGrant,
-  requireBrowserPassword,
-} from './browser-passwords.js';
 import { NotFoundError } from './builds.js';
 import { enqueueChiefStep, parseChiefTrigger } from './chief.js';
 import { announceQuestion } from './chief-questions.js';
@@ -111,12 +88,7 @@ import {
   TAKEOVER_NO_SCREEN,
   TAKEOVER_NOT_DONE,
 } from './computer-handoff.js';
-import {
-  browserScopeFor,
-  type ComputerThread,
-  computerThreadOf,
-  NO_CARD_THREAD,
-} from './computer-thread.js';
+import { type ComputerThread, computerThreadOf, NO_CARD_THREAD } from './computer-thread.js';
 import {
   lastBrowserProducer,
   ownerChromeCandidates,
@@ -184,7 +156,6 @@ export const COMPUTER_EXECUTION_LEASE_MS = 5 * 60_000;
 export const COMPUTER_BUSY = 'the computer is busy with another Coordinator turn';
 export const COMPUTER_USER_CONTROL =
   'the owner is using this computer right now; wait a few seconds and retry the same call';
-export const COMPUTER_BROWSER_UNAVAILABLE = uiText('zh', 'card.browser.unavailable');
 const COMPUTER_DESKTOP_UNAVAILABLE = 'Computer tools are unavailable for this machine';
 
 export function hasPendingComputerOutput(callId: string): boolean {
@@ -207,22 +178,6 @@ const FINISHED_STATES: ReadonlySet<ComputerCallState> = new Set(['done', 'error'
 
 type CallRow = typeof computerCall.$inferSelect;
 type CallPatch = Partial<typeof computerCall.$inferInsert>;
-
-function cloakLicenseCipher(db: Pick<Db, 'select'>, teamId: string): string | null {
-  return (
-    db
-      .select({ cipher: secret.valueCipher })
-      .from(secret)
-      .where(
-        and(
-          eq(secret.teamId, teamId),
-          eq(secret.name, CLOAK_LICENSE_SECRET),
-          isNull(secret.projectId),
-        ),
-      )
-      .get()?.cipher ?? null
-  );
-}
 
 function redact(text: string, secrets: readonly string[] = []): string {
   return redactSecrets(text, secrets).value as string;
@@ -442,7 +397,6 @@ export function receiveComputerFrames(
   machineId: string,
   callId: string,
   frames: readonly ComputerFrame[],
-  box?: SecretBox,
   wakeDeps?: ComputerCallWakeDeps,
 ): MachineComputerFramesResponse {
   const result = db.transaction((tx) => {
@@ -506,53 +460,8 @@ export function receiveComputerFrames(
         expiredError: expiredMessage,
       };
     }
-    const license = cloakLicenseCipher(tx, row.teamId);
-    if (license !== null && box === undefined)
-      throw new HttpError(503, 'browser redaction is unavailable');
-    const licenseValues = license !== null && box !== undefined ? [box.open(license)] : [];
-    const secrets = isComputerBrowserTool(row.tool)
-      ? tx
-          .select({ cipher: secret.valueCipher, usernameCipher: secret.usernameCipher })
-          .from(secret)
-          .where(
-            and(
-              eq(secret.teamId, row.teamId),
-              inArray(secret.id, [...browserPasswordIds(tx, row.teamId)]),
-            ),
-          )
-          .all()
-          .flatMap(({ cipher, usernameCipher }) =>
-            [cipher, usernameCipher].flatMap((fieldCipher) => {
-              if (fieldCipher === null) return [];
-              if (box === undefined) throw new HttpError(503, 'browser redaction is unavailable');
-              const value = box.open(fieldCipher);
-              return [
-                value,
-                encodeURIComponent(value),
-                new URLSearchParams({ v: value }).toString().slice(2),
-                JSON.stringify(value).slice(1, -1),
-              ];
-            }),
-          )
-          .concat(licenseValues)
-      : licenseValues;
-    const { patch, pending } = applyFrames(row, fresh, nowMs(), secrets);
+    const { patch, pending } = applyFrames(row, fresh, nowMs());
     tx.update(computerCall).set(patch).where(eq(computerCall.id, callId)).run();
-    if (
-      row.computerId !== null &&
-      !cancelled &&
-      isComputerBrowserTool(row.tool) &&
-      canHandOverScreen(tx, row.machineId) &&
-      fresh.some(
-        (frame) =>
-          frame.kind === 'done' &&
-          frame.loginForm?.signals.some(
-            (signal) => signal === 'challenge' || signal === 'one-time-code',
-          ),
-      )
-    ) {
-      markHandoffIfNone(tx, row.computerId, 'login', row.stepId, nowMs());
-    }
     return {
       response: { ok: true as const, cancelled },
       pending,
@@ -646,7 +555,6 @@ function releaseExecutionLease(db: Db, stepId: string): void {
     .set({ ...HANDOFF_CLEARED, updatedAt: nowMs() })
     .where(eq(phone.handoffStepId, stepId))
     .run();
-  db.delete(computerBrowserLease).where(eq(computerBrowserLease.stepId, stepId)).run();
 }
 
 export function stopStepComputer(
@@ -686,15 +594,12 @@ export function stopStepComputer(
   }
 }
 
-function machineAcceptsTool(row: typeof machine.$inferSelect, tool: ComputerTool): boolean {
-  if (isComputerBrowserTool(tool)) {
-    return row.capabilities?.browser === true;
-  }
+function machineAcceptsTool(row: typeof machine.$inferSelect): boolean {
   return row.capabilities?.computer === true;
 }
 
 export function teamOffersDesktop(db: Db, teamId: string): boolean {
-  return teamMachines(db, teamId).some((row) => machineAcceptsTool(row, 'computer_observe'));
+  return teamMachines(db, teamId).some((row) => machineAcceptsTool(row));
 }
 
 function unreportedState(row: typeof machine.$inferSelect): 'starting' | 'stopped' {
@@ -725,18 +630,17 @@ function movePin(
     })
     .where(eq(computer.id, row.id))
     .run();
-  db.delete(computerBrowserLease).where(eq(computerBrowserLease.computerId, row.id)).run();
 }
 
 function selectTarget(
   deps: MachineDeps,
   teamId: string,
   chiefId: string,
-  tool: ComputerTool,
+  _tool: ComputerTool,
   forceMachineId?: string,
 ): { machineId: string; computerId: string; scopeKey: string } {
   const { db, machineHub } = deps;
-  const accepting = teamMachines(db, teamId).filter((row) => machineAcceptsTool(row, tool));
+  const accepting = teamMachines(db, teamId).filter((row) => machineAcceptsTool(row));
   const forced =
     forceMachineId === undefined ? undefined : accepting.find((row) => row.id === forceMachineId);
   const live = forced ?? accepting.find((row) => machineHub.isConnected(row.id));
@@ -766,8 +670,6 @@ function selectTarget(
   }
   if (live === undefined) {
     if (accepting.length > 0) throw new HttpError(409, COMPUTER_NOT_CONNECTED);
-    if (isComputerBrowserTool(tool))
-      throw new HttpError(403, uiText(localeOfTeam(deps.db), 'card.browser.unavailable'));
     if (existing) throw new HttpError(403, COMPUTER_DESKTOP_UNAVAILABLE);
     throw new HttpError(409, 'no machine in this team offers a Coordinator computer');
   }
@@ -823,62 +725,6 @@ function acquireExecutionLease(
       updatedAt: now,
     })
     .where(eq(computer.id, computerId))
-    .run();
-}
-
-function acquireBrowserLease(
-  db: Db,
-  computerId: string,
-  profileKey: string,
-  stepId: string,
-  readOnly: boolean,
-  deadlineAt: number,
-): void {
-  const row = db.select().from(computer).where(eq(computer.id, computerId)).get();
-  if (!row) return;
-  const now = nowMs();
-  const userHolds =
-    row.controlHolder === 'user' &&
-    (row.controlLeaseExpiresAt === null || row.controlLeaseExpiresAt > now);
-  if (userHolds) {
-    if (readOnly) return;
-    throw new HttpError(409, noBrowserRun(COMPUTER_USER_CONTROL));
-  }
-  const lease = db
-    .select()
-    .from(computerBrowserLease)
-    .where(
-      and(
-        eq(computerBrowserLease.computerId, computerId),
-        eq(computerBrowserLease.profileKey, profileKey),
-      ),
-    )
-    .get();
-  const held = lease !== undefined && lease.expiresAt > now;
-  if (held && lease.stepId !== stepId) throw new HttpError(409, noBrowserRun(COMPUTER_BUSY));
-  const renewed = Math.max(now + COMPUTER_EXECUTION_LEASE_MS, deadlineAt);
-  if (lease === undefined) {
-    db.insert(computerBrowserLease)
-      .values({
-        id: newRecordId(),
-        computerId,
-        profileKey,
-        stepId,
-        expiresAt: renewed,
-        fence: 1,
-        updatedAt: now,
-      })
-      .run();
-    return;
-  }
-  db.update(computerBrowserLease)
-    .set({
-      stepId,
-      expiresAt: held ? Math.max(lease.expiresAt, renewed) : renewed,
-      fence: held ? lease.fence : lease.fence + 1,
-      updatedAt: now,
-    })
-    .where(eq(computerBrowserLease.id, lease.id))
     .run();
 }
 
@@ -1419,12 +1265,6 @@ export async function managePhone(
   return { outcome: 'failed', error };
 }
 
-export function browserTabScope(
-  stepRow: Pick<typeof step.$inferSelect, 'kind' | 'buildId'>,
-): string {
-  return stepRow.kind === 'chief' ? 'coordinator' : `card-${stepRow.buildId}`;
-}
-
 export async function forwardComputerCall(
   deps: MachineDeps,
   machineId: string | null,
@@ -1448,8 +1288,6 @@ export async function forwardComputerCall(
 
   const tool = body.name;
   if (tool === 'phone_manage') throw new HttpError(400, PHONE_MANAGE_PANEL_ONLY);
-  if (tool === 'browser_close_tab')
-    throw new HttpError(400, 'browser_close_tab is sent by the server when a step ends');
   if (tool === 'stage_attachment')
     throw new HttpError(400, 'stage_attachment is sent by the server before a turn starts');
   if (stepRow.kind === 'chief') {
@@ -1679,6 +1517,39 @@ export async function forwardComputerCall(
       return holdPhoneTakeover(deps, thread, stepId, body, opts);
     return holdTakeover(deps, thread, stepId, body, opts);
   }
+  const request: DispatchRequest = {
+    thread,
+    stepRow,
+    toolCallId: body.toolCallId,
+    tool,
+    params: body.params,
+    replaySafe: safe,
+    signal: opts.signal,
+    detachSignal: opts.detachSignal,
+  };
+  if (isComputerBrowserTool(tool)) {
+    return throughOwnerChromeOnly(deps, request, baseId);
+  }
+  if (workspaceTarget !== null)
+    return dispatchComputerCall(deps, request, {
+      machineId: workspaceTarget.machineId,
+      computerId: null,
+      hostTool: true,
+      coordinatorWorkspace: workspaceTarget.workspace,
+    }).then((sent) => sent.result);
+  if (phoneTarget !== null)
+    return dispatchComputerCall(deps, request, {
+      machineId: phoneTarget.machineId,
+      computerId: null,
+      phone: phoneTarget,
+    }).then((sent) => sent.result);
+  if (own !== null)
+    return dispatchComputerCall(deps, request, {
+      machineId: own.machineId,
+      computerId: null,
+      hostTool: true,
+      ...(escalatedTurn ? { hostShellEscalation: 'approved' as const } : {}),
+    }).then((sent) => sent.result);
   const pinned = db
     .select()
     .from(computer)
@@ -1691,77 +1562,21 @@ export async function forwardComputerCall(
     tool,
     nowMs(),
   );
-  if (refusal !== null)
-    return { text: isComputerBrowserTool(tool) ? noBrowserRun(refusal) : refusal };
+  if (refusal !== null) return { text: refusal };
+  const target = selectTarget(deps, thread.teamId, thread.chiefId, tool);
+  return dispatchComputerCall(deps, request, target).then((sent) => sent.result);
+}
 
-  const secretActions =
-    tool === 'browser_act' && Array.isArray(body.params.actions)
-      ? body.params.actions
-          .filter(
-            (action): action is Record<string, unknown> =>
-              action !== null && typeof action === 'object' && action.kind === 'fill_secret',
-          )
-          .map((action) => {
-            const parsed = browserSecretFillActionSchema.safeParse(action);
-            if (!parsed.success)
-              throw new HttpError(
-                400,
-                noBrowserRun(
-                  'fill_secret needs kind, ref, a saved secret name and the current website origin',
-                ),
-              );
-            return parsed.data;
-          })
-      : [];
-  const request: DispatchRequest = {
-    thread,
-    stepRow,
-    toolCallId: body.toolCallId,
-    tool,
-    params: isComputerBrowserTool(tool)
-      ? withoutOwnerChromeFallbackReasons(body.params)
-      : body.params,
-    replaySafe: safe,
-    signal: opts.signal,
-    detachSignal: opts.detachSignal,
-  };
-  const onTarget = () => {
-    if (workspaceTarget !== null)
-      return dispatchComputerCall(deps, request, {
-        machineId: workspaceTarget.machineId,
-        computerId: null,
-        hostTool: true,
-        coordinatorWorkspace: workspaceTarget.workspace,
-      }).then((sent) => sent.result);
-    if (phoneTarget !== null)
-      return dispatchComputerCall(deps, request, {
-        machineId: phoneTarget.machineId,
-        computerId: null,
-        phone: phoneTarget,
-      }).then((sent) => sent.result);
-    if (own !== null)
-      return dispatchComputerCall(deps, request, {
-        machineId: own.machineId,
-        computerId: null,
-        hostTool: true,
-        ...(escalatedTurn ? { hostShellEscalation: 'approved' as const } : {}),
-      }).then((sent) => sent.result);
-    const pinnedCairn =
-      followsCurrentPage && pageProducer?.ownerChrome === false
-        ? pageProducer.machineId
-        : undefined;
-    const target = selectTarget(deps, thread.teamId, thread.chiefId, tool, pinnedCairn);
-    const authorized = authorizeSecretFills(deps, request, target.machineId, secretActions);
-    if (authorized.kind === 'pending') return Promise.resolve({ text: authorized.text });
-    return dispatchComputerCall(deps, request, {
-      ...target,
-      browserRows: authorized.rows,
-    }).then((sent) => sent.result);
-  };
-  const pageProducer = isComputerBrowserTool(tool) ? lastBrowserProducer(db, thread) : undefined;
+async function throughOwnerChromeOnly(
+  deps: MachineDeps,
+  request: DispatchRequest,
+  baseId: string,
+): Promise<ComputerRelayResult> {
+  const { db } = deps;
+  const { thread, tool } = request;
   const followsCurrentPage = tool === 'browser_act' || tool === 'browser_snapshot';
-  const mustUseOwnerChrome = followsCurrentPage && pageProducer?.ownerChrome === true;
-  if (followsCurrentPage && pageProducer?.ownerChrome === null) {
+  const pageProducer = followsCurrentPage ? lastBrowserProducer(db, thread) : undefined;
+  if (followsCurrentPage && pageProducer?.ownerChrome === false) {
     throw new HttpError(
       409,
       noBrowserRun(
@@ -1769,43 +1584,23 @@ export async function forwardComputerCall(
       ),
     );
   }
-  if (mustUseOwnerChrome && secretActions.length > 0) {
-    throw new HttpError(
-      409,
-      noBrowserRun(
-        "This page is open in the owner's own Chrome; saved passwords are never sent through Browser MCP. Open the page in Cairn's browser or ask the owner to sign in.",
-      ),
-    );
-  }
-  if (mustUseOwnerChrome && body.params.stealth === true) {
-    throw new HttpError(
-      409,
-      noBrowserRun(
-        "This page is open in the owner's own Chrome; open it with browser_navigate and stealth: true to use Cairn's browser.",
-      ),
-    );
-  }
-  const mayUseOwnerChrome =
-    own === null &&
-    phoneTarget === null &&
-    isComputerBrowserTool(tool) &&
-    body.params.stealth !== true &&
-    secretActions.length === 0 &&
-    !(followsCurrentPage && pageProducer?.ownerChrome === false);
-  const candidates = mayUseOwnerChrome
-    ? ownerChromeCandidates(db, thread, thread)
-        .filter((row) => !mustUseOwnerChrome || row.id === pageProducer?.machineId)
-        .slice(0, followsCurrentPage ? 1 : undefined)
-        .filter((row) => deps.machineHub.isConnected(row.id))
-    : [];
+  const mustStayOnMachine = pageProducer?.machineId;
+  const enrolled = ownerChromeCandidates(db, thread, thread);
+  const candidates = enrolled
+    .filter((row) => mustStayOnMachine === undefined || row.id === mustStayOnMachine)
+    .slice(0, followsCurrentPage ? 1 : undefined)
+    .filter((row) => deps.machineHub.isConnected(row.id));
   if (candidates.length === 0) {
-    if (mustUseOwnerChrome) throw new HttpError(409, noBrowserRun(COMPUTER_NOT_CONNECTED));
-    return isComputerBrowserTool(tool) ? withNoBrowserLine(onTarget) : onTarget();
+    if (enrolled.length === 0)
+      throw new HttpError(
+        403,
+        noBrowserRun(uiText(localeOfTeam(deps.db), 'card.browser.unavailable')),
+      );
+    throw new HttpError(409, noBrowserRun(COMPUTER_NOT_CONNECTED));
   }
   const chain = withNoBrowserLine(() =>
-    throughOwnerChrome(deps, request, candidates, onTarget, {
-      mayTryNextCandidate: !mustUseOwnerChrome,
-      mayFallBackToCairn: tool === 'browser_navigate' && !mustUseOwnerChrome,
+    throughOwnerChrome(deps, request, candidates, {
+      mayTryNextCandidate: mustStayOnMachine === undefined,
     }),
   );
   ownerChromeChains.set(baseId, { tool, chain });
@@ -1837,10 +1632,7 @@ interface DispatchRequest {
   replaySafe: boolean;
   signal: AbortSignal | undefined;
   detachSignal: AbortSignal | undefined;
-  ownerChromeFallbackReasons?: string;
 }
-
-type BrowserSecretRow = ReturnType<typeof requireBrowserPassword> & { browserOrigin: string };
 
 interface DispatchRoute {
   machineId: string;
@@ -1850,7 +1642,6 @@ interface DispatchRoute {
   hostTool?: true;
   hostShellEscalation?: 'approved';
   ownerChrome?: true;
-  browserRows?: BrowserSecretRow[];
   coordinatorWorkspace?: CoordinatorWorkspace;
 }
 
@@ -1859,41 +1650,11 @@ const ownerChromeChains = new Map<
   { tool: ComputerTool; chain: Promise<ComputerRelayResult> }
 >();
 
-const OWNER_CHROME_FALLBACK_REASONS = 'ownerChromeFallbackReasons';
-
-function ownerChromeFallbackReasons(params: Record<string, unknown>): string | null {
-  const reasons = params[OWNER_CHROME_FALLBACK_REASONS];
-  return typeof reasons === 'string' && reasons !== '' ? reasons : null;
-}
-
-function withoutOwnerChromeFallbackReasons(
-  params: Record<string, unknown>,
-): Record<string, unknown> {
-  if (!(OWNER_CHROME_FALLBACK_REASONS in params)) return params;
-  const stripped = { ...params };
-  delete stripped[OWNER_CHROME_FALLBACK_REASONS];
-  return stripped;
-}
-
-function cairnFallbackNote(reasons: string): string {
-  return `[Ran in Cairn's browser instead of your own Chrome. ${reasons}]`;
-}
-
 function ownerChromeUnusedNote(reasons: string): string {
   return `[Your own Chrome was not used. ${reasons}]`;
 }
 
-function stripLeadingNote(text: string, note: string): string {
-  if (text === note) return '';
-  return text.startsWith(`${note}\n`) ? text.slice(note.length + 1) : text;
-}
-
-function prependNoteOnce(text: string, note: string): string {
-  if (text === note || text.startsWith(`${note}\n`)) return text;
-  return `${note}\n${text}`;
-}
-
-function insertNoteAfterFirstLine(text: string, note: string): string {
+function _insertNoteAfterFirstLine(text: string, note: string): string {
   const [first = '', ...rest] = text.split('\n');
   if (rest[0] === note) return text;
   return [first, note, ...rest].join('\n');
@@ -1919,44 +1680,18 @@ function namingBrowserResult(
   result: ComputerRelayResult,
 ): ComputerRelayResult {
   if (!isComputerBrowserTool(row.tool)) return result;
-  const fallbackReasons = ownerChromeFallbackReasons(row.params);
-  const ranNote = fallbackReasons === null ? null : cairnFallbackNote(fallbackReasons);
-  const text = neutralizePageBrowserFacts(
-    ranNote === null ? result.text : stripLeadingNote(result.text, ranNote),
-  );
+  const text = neutralizePageBrowserFacts(result.text);
   if (row.state === 'error' && row.errorDelivery === 'not_delivered') {
-    const noBrowser = noBrowserRun(text);
-    return {
-      ...result,
-      text:
-        fallbackReasons === null
-          ? noBrowser
-          : insertNoteAfterFirstLine(noBrowser, ownerChromeUnusedNote(fallbackReasons)),
-    };
+    return { ...result, text: noBrowserRun(text) };
   }
   const host = db.select().from(machine).where(eq(machine.id, row.machineId)).get();
   const name = host?.capabilities?.computerName ?? host?.name ?? row.machineId;
-  const driver = storedBrowserDriver(row.params);
-  if (driver === 'unknown') {
+  if (storedBrowserDriver(row.params) !== 'ownerChrome') {
     const prefix = `[Browser: the browser that ran this action on ${name} is unknown because this result was recorded before Cairn stored the browser identity; watch and takeover state is unknown.]`;
-    return {
-      ...result,
-      text: `${prefix}
-${text}`,
-    };
+    return { ...result, text: `${prefix}\n${text}` };
   }
-  const ownerChrome = driver === 'ownerChrome';
-  const access = ownerChrome
-    ? 'the owner can watch it in Chrome, but there is no coordinated takeover handoff'
-    : host?.capabilities?.screenHandoff === true
-      ? 'the owner can watch and take it over in Cairn'
-      : 'nobody can watch or take it over';
-  const browser = ownerChrome
-    ? `the owner's own Chrome on ${name}, through Browser MCP`
-    : `Cairn's own browser on ${name}, separate from the owner's Chrome and its sign-ins`;
-  const prefix = `[Browser: ${browser}; ${access}.]`;
-  const named = `${prefix}\n${text}`;
-  return { ...result, text: ranNote === null ? named : `${ranNote}\n${named}` };
+  const prefix = `[Browser: the owner's own Chrome on ${name}, through Browser MCP; the owner can watch it in Chrome, but there is no coordinated takeover handoff.]`;
+  return { ...result, text: `${prefix}\n${text}` };
 }
 
 const NO_BROWSER_RUN_PREFIX = '[Browser: no browser ran; nothing opened or acted.]';
@@ -1969,8 +1704,7 @@ async function throughOwnerChrome(
   deps: MachineDeps,
   request: DispatchRequest,
   candidates: readonly (typeof machine.$inferSelect)[],
-  onTarget: () => Promise<ComputerRelayResult>,
-  route: { mayTryNextCandidate: boolean; mayFallBackToCairn: boolean },
+  route: { mayTryNextCandidate: boolean },
 ): Promise<ComputerRelayResult> {
   const unused: string[] = [];
   let unavailable: ComputerRelayResult | null = null;
@@ -2001,121 +1735,9 @@ async function throughOwnerChrome(
     unavailable = sent.result;
     unused.push(`${candidate.name}: ${reason}`);
   }
+  if (unavailable !== null) return unavailable;
   const reasons = unused.join(' ').replace(/\s+/g, ' ').trim();
-  if (!route.mayFallBackToCairn) {
-    if (unavailable !== null) return unavailable;
-    throw new HttpError(409, `${ownerChromeUnusedNote(reasons)} ${COMPUTER_NOT_CONNECTED}`);
-  }
-  try {
-    request.ownerChromeFallbackReasons = reasons;
-    const result = await onTarget();
-    if (result.text.startsWith(NO_BROWSER_RUN_PREFIX)) {
-      return {
-        ...result,
-        text: insertNoteAfterFirstLine(result.text, ownerChromeUnusedNote(reasons)),
-      };
-    }
-    return {
-      ...result,
-      text: prependNoteOnce(result.text, cairnFallbackNote(reasons)),
-    };
-  } catch (error) {
-    if (!(error instanceof HttpError)) throw error;
-    const bare = error.message.startsWith(NO_BROWSER_RUN_PREFIX)
-      ? error.message.slice(NO_BROWSER_RUN_PREFIX.length).replace(/^\n/, '')
-      : error.message;
-    throw new HttpError(
-      error.status,
-      `${ownerChromeUnusedNote(reasons)} ${bare}`,
-      error.reason,
-      error.fields,
-    );
-  }
-}
-
-function authorizeSecretFills(
-  deps: MachineDeps,
-  request: DispatchRequest,
-  machineId: string,
-  secretActions: readonly BrowserSecretFillAction[],
-): { kind: 'ready'; rows: BrowserSecretRow[] } | { kind: 'pending'; text: string } {
-  const { db } = deps;
-  const { thread } = request;
-  const host = db.select().from(machine).where(eq(machine.id, machineId)).get();
-  if (secretActions.length > 0 && host?.capabilities?.browserSecretFill !== true)
-    throw new HttpError(
-      409,
-      noBrowserRun('Update this machine before filling saved browser passwords.'),
-    );
-  const pendingApprovals: string[] = [];
-  const browserRows = secretActions.map((action) => {
-    const saved = db
-      .select({ id: secret.id })
-      .from(secret)
-      .where(
-        and(
-          eq(secret.teamId, thread.teamId),
-          eq(secret.name, action.secret),
-          isNull(secret.projectId),
-        ),
-      )
-      .get();
-    if (saved === undefined)
-      throw new HttpError(
-        400,
-        noBrowserRun('Save this workspace secret in Secrets settings first.'),
-      );
-    const row = requireBrowserPassword(db, thread.teamId, saved.id);
-    const origin = normalizeBrowserSecretOrigin(action.origin);
-    if (origin === null)
-      throw new HttpError(
-        400,
-        noBrowserRun('Use an exact HTTPS or loopback website origin, without a path.'),
-      );
-    const binding = {
-      secretId: row.id,
-      revision: row.policyRevision,
-      origin,
-      machineId,
-    };
-    if (!hasBrowserPasswordGrant(db, thread.teamId, binding)) {
-      if (thread.id === NO_CARD_THREAD)
-        throw new HttpError(
-          409,
-          noBrowserRun('No Coordinator conversation can ask the owner to approve this website.'),
-        );
-      const websiteLocale = localeOfUser(db, thread.userId);
-      const proposal = proposeAction(db, {
-        teamId: thread.teamId,
-        actionId: BROWSER_PASSWORD_ACTION,
-        targetId: row.id,
-        input: binding,
-        threadId: thread.id,
-        scopeProjectId: request.stepRow.scopeProjectId,
-        locale: websiteLocale,
-        card: [
-          {
-            header: uiText(websiteLocale, 'card.header.websiteApproval'),
-            question: uiText(websiteLocale, 'card.websiteSecret.question', {
-              origin,
-              name: row.name,
-              machine: machineId,
-            }),
-            options: approvalOptions(websiteLocale, ['approve', 'refuse']),
-          },
-        ],
-      });
-      if (proposal.created) announceQuestion(deps, thread.id, proposalCardId(proposal.proposalId));
-      pendingApprovals.push(proposal.proposalId);
-    }
-    return { ...row, browserOrigin: origin };
-  });
-  if (pendingApprovals.length > 0)
-    return {
-      kind: 'pending',
-      text: noBrowserRun(agentWebsitePendingNote(pendingApprovals)),
-    };
-  return { kind: 'ready', rows: browserRows };
+  throw new HttpError(409, `${ownerChromeUnusedNote(reasons)} ${COMPUTER_NOT_CONNECTED}`);
 }
 
 async function dispatchComputerCall(
@@ -2126,7 +1748,6 @@ async function dispatchComputerCall(
   const { db } = deps;
   const { thread, stepRow, toolCallId, tool, params, replaySafe } = request;
   const stepId = stepRow.id;
-  const browserRows = target.browserRows ?? [];
   const now = nowMs();
   const computerStarting =
     target.computerId !== null &&
@@ -2134,16 +1755,7 @@ async function dispatchComputerCall(
   const deadlineAt = now + computerDeadlineMs(tool, params, computerStarting);
   const browserTool = isComputerBrowserTool(tool);
   if (target.computerId !== null) {
-    if (browserTool)
-      acquireBrowserLease(
-        db,
-        target.computerId,
-        browserScopeFor(thread),
-        stepId,
-        replaySafe,
-        deadlineAt,
-      );
-    else acquireExecutionLease(db, target.computerId, stepId, replaySafe, deadlineAt);
+    acquireExecutionLease(db, target.computerId, stepId, replaySafe, deadlineAt);
   } else if (target.phone !== undefined) {
     acquirePhoneLease(db, target.phone.phoneId, stepId, deadlineAt);
   }
@@ -2160,21 +1772,7 @@ async function dispatchComputerCall(
     replaySafe,
     params: {
       ...storedParams(sanitizedParams),
-      ...(browserTool
-        ? { browserDriver: target.ownerChrome === true ? 'ownerChrome' : 'cairn' }
-        : {}),
-      ...(browserTool && request.ownerChromeFallbackReasons !== undefined
-        ? { [OWNER_CHROME_FALLBACK_REASONS]: request.ownerChromeFallbackReasons }
-        : {}),
-      ...(browserRows.length > 0
-        ? {
-            browserPolicies: browserRows.map((row) => ({
-              name: row.name,
-              origin: row.browserOrigin,
-              revision: row.policyRevision,
-            })),
-          }
-        : {}),
+      ...(browserTool ? { browserDriver: 'ownerChrome' } : {}),
     },
     state: 'dispatched' as const,
     lastSeq: 0,
@@ -2225,9 +1823,6 @@ async function dispatchComputerCall(
     params: sanitizedParams,
     deadlineAt,
     ...(target.scopeKey !== undefined ? { scopeKey: target.scopeKey } : {}),
-    ...(browserTool
-      ? { tabScope: browserTabScope(stepRow), browserScope: browserScopeFor(thread) }
-      : {}),
     ...(target.ownerChrome === true ? { ownerChrome: 'browsermcp' as const } : {}),
     ...(target.hostShellEscalation === 'approved'
       ? { hostShellEscalation: 'approved' as const }
@@ -2243,13 +1838,6 @@ async function dispatchComputerCall(
       : {}),
   };
   try {
-    if (browserRows.length > 0)
-      call.browserSecrets = browserRows.map((row) => ({
-        name: row.name,
-        origin: row.browserOrigin,
-        value: deps.box.open(row.valueCipher),
-        ...(row.usernameCipher !== null ? { username: deps.box.open(row.usernameCipher) } : {}),
-      }));
     if (!deps.machineHub.pushComputer(target.machineId, call))
       throw new HttpError(409, COMPUTER_NOT_CONNECTED);
   } catch {

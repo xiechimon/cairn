@@ -74,7 +74,6 @@ function options(homeDir: string, fetchImpl: typeof fetch): Parameters<typeof st
     fetchImpl,
     otelFile: null,
     agentDesktop: null,
-    agentBrowser: null,
     serveHomes: [homeDir],
     isQuitting: () => true,
   };

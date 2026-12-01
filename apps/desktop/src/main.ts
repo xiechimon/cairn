@@ -471,7 +471,7 @@ function bundledRoot(name: string): string {
   return app.isPackaged ? join(process.resourcesPath, name) : join(app.getAppPath(), name);
 }
 
-function bundledMacBinary(name: 'agent-desktop' | 'agent-browser'): string | null {
+function bundledMacBinary(name: 'agent-desktop'): string | null {
   if (process.platform !== 'darwin') return null;
   const folder = app.isPackaged ? bundledRoot(name) : join(bundledRoot(name), process.arch);
   return join(folder, name);
@@ -2488,7 +2488,6 @@ async function boot(): Promise<void> {
           : {}),
         otelFile,
         agentDesktop: bundledMacBinary('agent-desktop'),
-        agentBrowser: bundledMacBinary('agent-browser'),
         shellEnv: () => desktopShellEnv,
         isQuitting: () => quitting,
       })

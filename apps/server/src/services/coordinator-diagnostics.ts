@@ -42,7 +42,6 @@ export interface CoordinatorToolGroups {
   router: boolean;
   desktop: boolean;
   ownComputer: boolean;
-  browser: boolean;
   ownerChrome: boolean;
   phones: string[];
   connectorToolCount: number;
@@ -65,7 +64,6 @@ export interface CoordinatorDiagnosticsMachine {
   capabilities: {
     ownComputer: boolean;
     ownComputerShell: boolean;
-    browser: boolean;
     computer: boolean;
     mcpServers: string[];
     skills: string[];
@@ -153,7 +151,6 @@ export function resolveCoordinatorRemoteTools(
       router: options.routerTools !== false,
       desktop,
       ownComputer,
-      browser: browserOffer.browser,
       ownerChrome: browserOffer.ownerChrome,
       phones: [...phones],
       connectorToolCount: connectorTools.length,
@@ -252,7 +249,6 @@ export function buildCoordinatorDiagnostics(
     capabilities: {
       ownComputer: Boolean(row.capabilities?.ownComputer),
       ownComputerShell: Boolean(row.capabilities?.ownComputerShell),
-      browser: Boolean(row.capabilities?.browser),
       computer: Boolean(row.capabilities?.computer),
       mcpServers: row.capabilities?.mcpServers ?? [],
       skills: row.capabilities?.skills ?? [],
