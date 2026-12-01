@@ -7,7 +7,12 @@ import {
 } from '@cairn/shared';
 import { type StepJournalEntry, TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
-import { bindMachineClaim, isTransientUploadError, type MachineApi } from './machine-client.js';
+import {
+  bindMachineClaim,
+  isStepGoneError,
+  isTransientUploadError,
+  type MachineApi,
+} from './machine-client.js';
 import type { RunStepDeps } from './runner.js';
 import { readSessionJsonlForUpload } from './session-jsonl.js';
 
@@ -102,6 +107,14 @@ export async function resumePendingUpload(
       entry.sessionFile ?? undefined,
     );
   } catch (err) {
+    if (isStepGoneError(err)) {
+      journal.remove(stepId);
+      deps.sessionHandles?.delete(stepId);
+      logger.recover(
+        `step ${stepId} dropped its pending upload — server answered: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return;
+    }
     logger.step(`transcript upload failed: ${err instanceof Error ? err.message : String(err)}`);
     return;
   }
@@ -112,6 +125,14 @@ export async function resumePendingUpload(
       ...(generation !== undefined ? { generation } : {}),
     });
   } catch (err) {
+    if (isStepGoneError(err)) {
+      journal.remove(stepId);
+      deps.sessionHandles?.delete(stepId);
+      logger.recover(
+        `step ${stepId} dropped its pending upload — server answered: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return;
+    }
     logger.step(`done report failed: ${err instanceof Error ? err.message : String(err)}`);
     return;
   }

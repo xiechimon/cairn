@@ -105,7 +105,18 @@ export class RelayToolError extends MachineApiError {
   }
 }
 
+const STEP_GONE_BODY = /no longer exists|is not claimed|\(not yours\)/;
+
+export function isStepGoneError(err: unknown): boolean {
+  return (
+    err instanceof MachineApiError &&
+    (err.status === 404 || err.status === 409 || err.status === 410) &&
+    STEP_GONE_BODY.test(err.body)
+  );
+}
+
 export function isTransientUploadError(err: unknown): boolean {
+  if (isStepGoneError(err)) return false;
   if (err instanceof MachineApiError) return err.status === 404 || err.status >= 500;
   return true;
 }

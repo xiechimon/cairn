@@ -15,7 +15,7 @@ import { prepareCredentialSessionUpload } from './credential-output.js';
 import { clearCredentials, type StepCredentials } from './credentials.js';
 import type { StepJournal, TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
-import type { MachineApi } from './machine-client.js';
+import { isStepGoneError, type MachineApi } from './machine-client.js';
 import { composeDoneBody } from './step-done-body.js';
 import { putFinalArtifacts } from './step-final-upload.js';
 import { readDeliveredPlan } from './step-outputs.js';
@@ -177,6 +177,14 @@ export async function deliverStepOutcome(input: StepDeliveryInput): Promise<void
   try {
     await putFinalArtifacts(client, logger, stepId, messages, planContent, sessionFileForUpload);
   } catch (err) {
+    if (isStepGoneError(err)) {
+      journal.remove(stepId);
+      logger.recover(
+        `step ${stepId} dropped its pending upload — server answered: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      clearCredentials(input.creds);
+      return;
+    }
     logger.step(`transcript upload failed: ${err instanceof Error ? err.message : String(err)}`);
     clearCredentials(input.creds);
     return;
@@ -185,6 +193,14 @@ export async function deliverStepOutcome(input: StepDeliveryInput): Promise<void
   try {
     await client.done(stepId, doneBody);
   } catch (err) {
+    if (isStepGoneError(err)) {
+      journal.remove(stepId);
+      logger.recover(
+        `step ${stepId} dropped its pending upload — server answered: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      clearCredentials(input.creds);
+      return;
+    }
     logger.step(`done report failed: ${err instanceof Error ? err.message : String(err)}`);
     clearCredentials(input.creds);
     return;

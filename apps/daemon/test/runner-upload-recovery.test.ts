@@ -67,6 +67,7 @@ class FlakyClient implements MachineApi {
   uploadNames: string[][] = [];
   failPutStatuses: number[] = [];
   failDone = 0;
+  gone: MachineApiError | null = null;
 
   async enroll(): Promise<never> {
     throw new Error('unused');
@@ -111,6 +112,7 @@ class FlakyClient implements MachineApi {
     throw new Error('unexpected skillFile call');
   }
   async uploadUrls(_stepId: string, files: { name: string }[]) {
+    if (this.gone) throw this.gone;
     this.uploadNames.push(files.map((f) => f.name));
     return {
       uploads: files.map((f, i) => ({
@@ -275,4 +277,29 @@ describe('#1026 done failure → final-draft snapshot residue + recover fast-pat
     expect(journal.pending()).toHaveLength(1);
     expect(journal.pending()[0]?.doneBody).toEqual(entry.doneBody);
   });
+});
+
+describe('step deleted or released on the server while its report is pending', () => {
+  test.each([
+    [404, 'step s1 no longer exists'],
+    [409, 'step s1 is not claimed'],
+  ])(
+    'server answers %i → pending upload is dropped once and never replayed',
+    async (status, body) => {
+      const { backend } = planWritingBackend([DONE_EVENT]);
+      const client = new FlakyClient();
+      client.failDone = 1;
+      const { deps, journal, lines } = await setup(claimedPlanStep(), backend, client);
+      const entry = journal.pending()[0]!;
+      client.gone = new MachineApiError(status, JSON.stringify({ error: body }));
+      const urlRequests = client.uploadNames.length;
+
+      await resumePendingUpload(deps, entry);
+
+      expect(client.uploadNames).toHaveLength(urlRequests);
+      expect(journal.pending()).toHaveLength(0);
+      expect(lines.filter((l) => l.includes('dropped its pending upload'))).toHaveLength(1);
+      expect(client.doneBodies).toHaveLength(0);
+    },
+  );
 });
