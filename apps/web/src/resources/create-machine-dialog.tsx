@@ -298,7 +298,21 @@ export function CreateMachineDialog({
       access.state !== 'not-installed',
   );
   const enable = useEnableTailscaleAccess();
-  const serverUrl = access?.state === 'ready' ? access.url : null;
+  const fallbackOrigin =
+    typeof window !== 'undefined' && /^https?:\/\//.test(window.location?.origin ?? '')
+      ? window.location.origin
+      : null;
+  const allowManualWithoutTailscale =
+    failed ||
+    access?.state === 'not-installed' ||
+    access?.state === 'not-connected' ||
+    access?.state === 'unreachable';
+  const serverUrl =
+    access?.state === 'ready'
+      ? access.url
+      : allowManualWithoutTailscale
+        ? fallbackOrigin
+        : null;
   const startCmd = serverUrl === null ? null : startCommand(serverUrl);
   const discoveryState = discovery.data?.state;
   const discoveryAvailable =
@@ -380,18 +394,22 @@ export function CreateMachineDialog({
         footer={footer}
       >
         <div className="flex flex-col gap-4">
-          <p className="m-0 text-ui text-content-secondary">
-            {t('两台电脑通过 Tailscale 连接，这台电脑要保持开机联网。')}
-          </p>
-          <ol className="m-0 flex list-none flex-col gap-3 p-0">
-            <li className={STEP_CLS}>
-              <span className={STEP_NUM_CLS}>1</span>
-              <div className={STEP_BODY_CLS}>
-                <span className={STEP_TITLE_CLS}>{t('用 Tailscale 连通两台电脑')}</span>
-                <TailscaleStatus access={access} failed={failed} />
-              </div>
-            </li>
-          </ol>
+          {!allowManualWithoutTailscale && (
+            <p className="m-0 text-ui text-content-secondary">
+              {t('两台电脑通过 Tailscale 连接，这台电脑要保持开机联网。')}
+            </p>
+          )}
+          {!allowManualWithoutTailscale && (
+            <ol className="m-0 flex list-none flex-col gap-3 p-0">
+              <li className={STEP_CLS}>
+                <span className={STEP_NUM_CLS}>1</span>
+                <div className={STEP_BODY_CLS}>
+                  <span className={STEP_TITLE_CLS}>{t('用 Tailscale 连通两台电脑')}</span>
+                  <TailscaleStatus access={access} failed={failed} />
+                </div>
+              </li>
+            </ol>
+          )}
           {startCmd !== null && serverUrl !== null && (
             <div data-testid="add-machine-mode-tabs" className="flex flex-col gap-3">
               <SegmentedTabs
@@ -408,7 +426,7 @@ export function CreateMachineDialog({
               {mode === 'desktop' ? (
                 <ol className="m-0 flex list-none flex-col gap-3 p-0">
                   <li className={STEP_CLS}>
-                    <span className={STEP_NUM_CLS}>2</span>
+                    <span className={STEP_NUM_CLS}>{allowManualWithoutTailscale ? 1 : 2}</span>
                     <div className={STEP_BODY_CLS}>
                       <span className={STEP_TITLE_CLS}>
                         {t('在另一台电脑安装并打开 Cairn 桌面端')}
@@ -425,14 +443,14 @@ export function CreateMachineDialog({
                     </div>
                   </li>
                   <li className={STEP_CLS}>
-                    <span className={STEP_NUM_CLS}>3</span>
+                    <span className={STEP_NUM_CLS}>{allowManualWithoutTailscale ? 2 : 3}</span>
                     <div className={STEP_BODY_CLS}>
                       <span className={STEP_TITLE_CLS}>{t('复制这台主机的地址')}</span>
                       <CopyCommand command={serverUrl} />
                     </div>
                   </li>
                   <li className={STEP_CLS}>
-                    <span className={STEP_NUM_CLS}>4</span>
+                    <span className={STEP_NUM_CLS}>{allowManualWithoutTailscale ? 3 : 4}</span>
                     <div className={STEP_BODY_CLS}>
                       <span className={STEP_TITLE_CLS}>{t('在另一台电脑连接并登录')}</span>
                       <p className={STEP_NOTE_CLS} data-testid="desktop-connect-hint">
@@ -448,14 +466,14 @@ export function CreateMachineDialog({
                 <div className="flex flex-col gap-3">
                   <ol className="m-0 flex list-none flex-col gap-3 p-0">
                     <li className={STEP_CLS}>
-                      <span className={STEP_NUM_CLS}>2</span>
+                      <span className={STEP_NUM_CLS}>{allowManualWithoutTailscale ? 1 : 2}</span>
                       <div className={STEP_BODY_CLS}>
                         <span className={STEP_TITLE_CLS}>{t('在另一台电脑上安装 CLI')}</span>
                         <CopyCommand command={INSTALL_COMMAND} />
                       </div>
                     </li>
                     <li className={STEP_CLS}>
-                      <span className={STEP_NUM_CLS}>3</span>
+                      <span className={STEP_NUM_CLS}>{allowManualWithoutTailscale ? 2 : 3}</span>
                       <div className={STEP_BODY_CLS}>
                         <span className={STEP_TITLE_CLS}>{t('在另一台电脑上启动执行机')}</span>
                         <CopyCommand command={startCmd} />
@@ -465,7 +483,7 @@ export function CreateMachineDialog({
                       </div>
                     </li>
                     <li className={STEP_CLS}>
-                      <span className={STEP_NUM_CLS}>4</span>
+                      <span className={STEP_NUM_CLS}>{allowManualWithoutTailscale ? 3 : 4}</span>
                       <div className={STEP_BODY_CLS}>
                         <span className={STEP_TITLE_CLS}>{t('在这里批准')}</span>
                         <p className={STEP_NOTE_CLS} data-testid="enrollment-code-hint">
@@ -482,6 +500,12 @@ export function CreateMachineDialog({
                   </ol>
                 </div>
               )}
+            </div>
+          )}
+          {allowManualWithoutTailscale && (
+            <div className="flex flex-col gap-2 border-t border-border pt-3">
+              <span className={STEP_TITLE_CLS}>{t('用 Tailscale 连通两台电脑')}</span>
+              <TailscaleStatus access={access} failed={failed} />
             </div>
           )}
           {phoneHost !== null && (

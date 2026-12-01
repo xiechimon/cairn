@@ -116,16 +116,20 @@ test('copy buttons write their command to the clipboard', async ({ page, context
     .toBe(`cairn start --server ${TAILSCALE_URL}`);
 });
 
-test('until Tailscale reaches this computer no command is shown, only the next step', async ({
+test('manual setup commands remain available without Tailscale while Tailscale states stay explicit', async ({
   page,
 }) => {
   const missing = await openDialog(page, `${MACHINES}&tailscale=not-installed`);
+  await expect(missing.getByTestId('add-machine-mode-tabs').getByRole('tab')).toHaveText([
+    '安装桌面端',
+    '仅装命令行',
+  ]);
+  await expect(missing.locator('code').first()).toContainText(new URL(page.url()).origin);
   await expect(missing.getByText('这台电脑尚未安装 Tailscale。', { exact: false })).toBeVisible();
   await expect(missing.getByRole('link', { name: '下载 Tailscale →' })).toHaveAttribute(
     'href',
     'https://tailscale.com/download',
   );
-  await expect(missing.locator('code')).toHaveCount(0);
   await expect(missing.getByRole('button', { name: '重新检查' })).toBeVisible();
 
   const off = await openDialog(page, `${MACHINES}&tailscale=off`);
