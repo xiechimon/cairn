@@ -88,13 +88,22 @@ function upsertRow(
   skill: MachineComputerSkillsReportBody['skills'][number],
   description: string,
 ): void {
+  const receivedAt = nowMs();
+  const existing = db
+    .select({ contentHash: computerSkill.contentHash, modifiedAtMs: computerSkill.modifiedAtMs })
+    .from(computerSkill)
+    .where(and(eq(computerSkill.machineId, machineId), eq(computerSkill.name, skill.name)))
+    .get();
   const values = {
     machineId,
     name: skill.name,
     description,
     contentHash: skill.contentHash,
-    modifiedAtMs: skill.modifiedAtMs,
-    reportedAt: nowMs(),
+    modifiedAtMs:
+      existing?.contentHash === skill.contentHash
+        ? existing.modifiedAtMs
+        : Math.min(skill.modifiedAtMs, receivedAt),
+    reportedAt: receivedAt,
   };
   db.insert(computerSkill)
     .values(values)

@@ -33,6 +33,7 @@ Now each runner looks in its two shared folders every five minutes and tells the
 | A skills folder cannot be read | Nothing is reported this cycle, so no skill disappears by accident | `apps/daemon/test/computer-skills-report.test.ts` | this change |
 | The file changes between scan and upload | The upload is skipped and the next cycle sends the new version | `apps/daemon/test/computer-skills.test.ts` | this change |
 | Runner and server report and upload | Only the skills the server asks for are uploaded | `apps/daemon/test/computer-skills-report.test.ts` | this change |
+| A computer reports a modification time in the future | The server keeps the earlier of the reported time and the time it received the report, and keeps that time while the content is unchanged, so a later real edit elsewhere still wins | `apps/server/test/computer-skills.test.ts` | this change |
 | The old import picker | The route and the tab are gone; path and GitHub import still work | `apps/server/test/skill-import.test.ts`, `apps/web/e2e/skill-import.spec.ts` | this change |
 | A runner older than this change, or a server older than it | The old runner reports nothing, so nothing from it is listed; a new runner against an old server logs one failed report per cycle and carries on | `apps/daemon/test/computer-skills-report.test.ts` | later: no ticket, observed on first mixed-version deploy |
 
