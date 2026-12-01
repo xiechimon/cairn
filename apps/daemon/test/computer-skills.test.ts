@@ -80,11 +80,19 @@ describe('scanComputerSkills', () => {
     expect(scan().skills).toEqual([]);
   });
 
-  test('refuses binaries, oversize files and folders without a usable SKILL.md', () => {
-    skill(agents, 'binary');
-    writeFileSync(join(agents, 'binary', 'tool.bin'), Buffer.from([1, 0, 2]));
-    skill(agents, 'huge');
-    writeFileSync(join(agents, 'huge', 'big.md'), 'x'.repeat(512_001));
+  test('a skill with a PNG, bytecode, an oversize file or a broken link is listed with its text files', () => {
+    skill(agents, 'binary', 'binary', { 'notes.md': 'n' });
+    writeFileSync(join(agents, 'binary', 'logo.png'), Buffer.from([0x89, 0x50, 0, 0, 1]));
+    mkdirSync(join(agents, 'binary', 'scripts', '__pycache__'), { recursive: true });
+    writeFileSync(join(agents, 'binary', 'scripts', '__pycache__', 'a.pyc'), Buffer.from([1, 0]));
+    writeFileSync(join(agents, 'binary', 'big.md'), 'x'.repeat(512_001));
+    symlinkSync(join(base, 'missing'), join(agents, 'binary', 'dangling'));
+    const found = scan();
+    expect(found.skills.map((s) => s.name)).toEqual(['binary']);
+    expect(found.skills[0]?.files.map((f) => f.path).sort()).toEqual(['SKILL.md', 'notes.md']);
+  });
+
+  test('ignores folders without a usable SKILL.md', () => {
     mkdirSync(join(agents, 'no-entry'));
     writeFileSync(join(agents, 'no-entry', 'README.md'), 'x');
     mkdirSync(join(agents, 'no-description'));

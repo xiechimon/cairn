@@ -15,7 +15,7 @@ import {
 } from '@cairn/shared/computer-skill-files';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 
-const IGNORED_ENTRIES = new Set(['.git', '.DS_Store', 'node_modules']);
+const IGNORED_ENTRIES = new Set(['.git', '.DS_Store', 'node_modules', '__pycache__']);
 
 export interface ScannedComputerSkill {
   name: string;
@@ -61,16 +61,16 @@ function walkSkill(dir: string, bounds: readonly string[], limit: number): Walke
         try {
           real = realpathSync(full);
         } catch {
-          return false;
+          continue;
         }
         if (!inside(real, bounds)) return false;
       }
       const st = statSync(real);
       if (st.isDirectory()) continue;
-      if (!st.isFile()) return false;
-      if (st.size > MAX_SKILL_FILE_BYTES || files.length >= limit) return false;
+      if (!st.isFile() || st.size > MAX_SKILL_FILE_BYTES) continue;
+      if (files.length >= limit) return false;
       const bytes = readFileSync(real);
-      if (bytes.includes(0)) return false;
+      if (bytes.includes(0)) continue;
       files.push({
         path: rel,
         sizeBytes: bytes.length,
