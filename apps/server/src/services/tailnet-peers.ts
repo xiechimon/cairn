@@ -1,5 +1,6 @@
 import { createConnection } from 'node:net';
 import type { TailnetPeer, TailnetPeerReason, TailnetReadiness } from '@cairn/shared';
+import { isUntaggedUnsharedNode } from '../lib/tailnet-owner-node.js';
 
 export type TailnetPeerRecord = Omit<TailnetPeer, 'readiness' | 'reason' | 'enrolledMachineId'> & {
   tailscaleIPs: string[];
@@ -84,8 +85,8 @@ export function parseTailnetStatus(input: unknown): ParsedTailnetStatus | null {
   const peers: TailnetPeerRecord[] = [];
   for (const [key, raw] of Object.entries(peerMap)) {
     const item = record(raw);
-    if (item === null || item.UserID !== userId || item.ShareeNode === true) continue;
-    if (item.Tags !== undefined && (!Array.isArray(item.Tags) || item.Tags.length > 0)) continue;
+    if (item === null || item.UserID !== userId) continue;
+    if (!isUntaggedUnsharedNode({ tags: item.Tags, sharedIn: item.ShareeNode })) continue;
     const id = text(item.ID) ?? key;
     const hostName = normalizedName(text(item.HostName));
     const dnsName = normalizedName(text(item.DNSName));

@@ -23,35 +23,35 @@ They need nothing new: Tailscale signed in on the server machine (the dialog alr
 
 | Edge case | What the user sees | Proving test | Slice/Status |
 |---|---|---|---|
-| Tailscale is not installed on the server machine | Today's dialog unchanged: `这台电脑尚未安装 Tailscale` with the download link; no peer section. | `apps/web/e2e/machine-add-dialog.spec.ts` | later: slice 5 |
-| Tailscale is installed but not connected | The existing `尚未登录或未连接` state; the peer list is not fetched. | `apps/server/test/tailnet-peers.test.ts` | later: slice 1 |
-| Tailscale CLI is missing while the app is running | Discovery reports `读不到 Tailscale 的状态`, the manual path stays; the dialog never crashes. | `apps/server/test/tailnet-peers.test.ts` | later: slice 1 |
-| Tailscale is connected but the tailnet has no other machine | A short empty state (`没有找到可添加的电脑`) and the manual steps below it. | `apps/web/e2e/machine-tailnet-add.spec.ts` | later: slice 5 |
-| A peer is offline | The row shows the machine, OS and `离线 · 上次在线 …`; it cannot be picked. | `apps/server/test/tailnet-peer-readiness.test.ts` | later: slice 2 |
-| A Linux peer is online but does not advertise SSH | The row says `需要在这台电脑开启 Tailscale SSH` and shows the one-time `tailscale set --ssh` action; no add button. | `apps/server/test/tailnet-peer-readiness.test.ts` | later: slice 2 |
-| A macOS peer uses the App Store or standalone app | The row says Tailscale SSH is not available on this macOS variant and offers the manual steps. | `apps/server/test/tailnet-peer-readiness.test.ts` | later: slice 2 |
-| A Windows, iOS or Android peer | The row says the platform cannot host a runner this way; Windows points at the manual path, phones are not offered. | `apps/server/test/tailnet-peer-readiness.test.ts` | later: slice 2 |
-| Tagged or shared nodes appear in `status --json` | They are absent from the list (the owner's ingress nodes are not offered as runners). | `apps/server/test/tailnet-peers.test.ts` | later: slice 1 |
-| Tailscale SSH check mode holds the first connection | The row shows `在 Tailscale 里确认这次连接` with the sign-in URL and a `重试` action; on approval the job resumes. | `apps/server/test/runner-bootstrap-errors.test.ts` | later: slice 4 |
-| The ACL or SSH user refuses the connection | `这台电脑不允许 Cairn 登录` with the login-user field and the ACL hint; no partial install is left behind. | `apps/server/test/runner-bootstrap-errors.test.ts` | later: slice 4 |
-| The host key is unknown or changed | The row names the key problem and refuses to continue until the user resolves it in a terminal elsewhere. | `apps/server/test/runner-bootstrap-errors.test.ts` | later: slice 4 |
-| The peer already runs an online runner | The row is marked "`已接入`" and has no add button; no second enrollment is created. | `apps/web/e2e/machine-tailnet-add.spec.ts` | later: slice 6 |
-| The picked peer is the server's own machine | It is not offered, or is shown as "`这台电脑`" with no add action. | `apps/server/test/tailnet-peers.test.ts` | later: slice 6 |
-| The install fails halfway (network, npm, disk) | The row shows `安装失败` with the failing step and `重试`; retry reuses the versioned CLI already on disk. | `apps/server/test/runner-bootstrap.test.ts` | later: slice 3 |
-| The enrollment credential expires while installing | The row says the credential expired and `重试` mints a new one; no stale credential is reused. | `apps/server/test/runner-bootstrap.test.ts` | later: slice 3 |
-| Two adds pressed for the same peer | The second press joins the running job instead of starting a second install; one row, one enrollment. | `apps/server/test/runner-bootstrap.test.ts` | later: slice 3 |
-| The dialog is closed while installing | The job keeps running server-side and the finished machine appears in the list; reopening shows its state. | `apps/web/e2e/machine-tailnet-add.spec.ts` | later: slice 5 |
-| The server restarts during a job | The job is marked interrupted and the row offers `重试`; a machine that already came online is shown as online. | `apps/server/test/runner-bootstrap.test.ts` | later: slice 3 |
-| The peer updates or the CLI version changes | The bootstrap installs the current published CLI and reports the version it started; an older install is upgraded in place. | `apps/server/test/runner-bootstrap.test.ts` | later: slice 3 |
-| The tailnet has dozens of machines | The list scrolls, keeps online-and-ready machines first, and never blocks the dialog on probing all of them. | `apps/web/e2e/machine-tailnet-add.spec.ts` | later: slice 5 |
-| MagicDNS is disabled | Connection uses the peer's tailnet IP instead of a DNS name, and still works. | `apps/server/test/runner-bootstrap.test.ts` | later: slice 3 |
-| The server runs on sandboxed macOS where `tailscale ssh` is unavailable | The bootstrap uses the plain `ssh` client with the host's tailnet IP; the row shows the same progress. | `apps/server/test/runner-bootstrap.test.ts` | later: slice 3 |
-| The peer belongs to another tailnet user (shared to the owner) | It is not offered; only the owner's own devices can be added. | `apps/server/test/tailnet-peers.test.ts` | later: slice 1 |
-| A peer's node key has expired | The row says the machine needs to reconnect to Tailscale; no add attempt is made. | `apps/server/test/tailnet-peer-readiness.test.ts` | later: slice 2 |
+| Tailscale is not installed on the server machine | Today's dialog unchanged: `这台电脑尚未安装 Tailscale` with the download link; no peer section. | `apps/web/e2e/machine-add-dialog.spec.ts` | landed |
+| Tailscale is installed but not connected | The existing `尚未登录或未连接` state; the peer list is not fetched. | `apps/server/test/tailnet-peers.test.ts` | landed |
+| Tailscale CLI is missing while the app is running | Discovery reports `读不到 Tailscale 的状态`, the manual path stays; the dialog never crashes. | `apps/server/test/tailnet-peers.test.ts` | landed |
+| Tailscale is connected but the tailnet has no other machine | A short empty state (`没有找到可添加的电脑`) and the manual steps below it. | `apps/web/e2e/machine-tailnet-add.spec.ts` | landed |
+| A peer is offline | The row shows the machine, OS and `离线 · 上次在线 …`; it cannot be picked. | `apps/server/test/tailnet-peer-readiness.test.ts` | landed |
+| A Linux peer is online but does not advertise SSH | The row says `需要在这台电脑开启 Tailscale SSH` and shows the one-time `tailscale set --ssh` action; no add button. | `apps/server/test/tailnet-peer-readiness.test.ts` | landed |
+| A macOS peer uses the App Store or standalone app | The row says Tailscale SSH is not available on this macOS variant and offers the manual steps. | `apps/server/test/tailnet-peer-readiness.test.ts` | landed |
+| A Windows, iOS or Android peer | The row says the platform cannot host a runner this way; Windows points at the manual path, phones are not offered. | `apps/server/test/tailnet-peer-readiness.test.ts` | landed |
+| Tagged or shared nodes appear in `status --json` | They are absent from the list (the owner's ingress nodes are not offered as runners). | `apps/server/test/tailnet-peers.test.ts` | landed |
+| Tailscale SSH check mode holds the first connection | The row shows `在 Tailscale 里确认这次连接` with the sign-in URL and a `重试` action; on approval the job resumes. | `apps/server/test/runner-bootstrap-errors.test.ts` | landed |
+| The ACL or SSH user refuses the connection | `这台电脑不允许 Cairn 登录` with the login-user field and the ACL hint; no partial install is left behind. | `apps/server/test/runner-bootstrap-errors.test.ts` | landed |
+| The host key is unknown or changed | The row names the key problem and refuses to continue until the user resolves it in a terminal elsewhere. | `apps/server/test/runner-bootstrap-errors.test.ts` | landed |
+| The peer already runs an online runner | The row is marked "`已接入`" and has no add button; no second enrollment is created. | `apps/web/e2e/machine-tailnet-add.spec.ts` | landed |
+| The picked peer is the server's own machine | It is not offered, or is shown as "`这台电脑`" with no add action. | `apps/server/test/tailnet-peers.test.ts` | landed |
+| The install fails halfway (network, npm, disk) | The row shows `安装失败` with the failing step and `重试`; retry reuses the versioned CLI already on disk. | `apps/server/test/runner-bootstrap.test.ts` | landed |
+| The enrollment credential expires while installing | The row says the credential expired and `重试` mints a new one; no stale credential is reused. | `apps/server/test/runner-bootstrap.test.ts` | landed |
+| Two adds pressed for the same peer | The second press joins the running job instead of starting a second install; one row, one enrollment. | `apps/server/test/runner-bootstrap.test.ts` | landed |
+| The dialog is closed while installing | The job keeps running server-side and the finished machine appears in the list; reopening shows its state. | `apps/web/e2e/machine-tailnet-add.spec.ts` | landed |
+| The server restarts during a job | The job is marked interrupted and the row offers `重试`; a machine that already came online is shown as online. | `apps/server/test/runner-bootstrap.test.ts` | landed |
+| The peer updates or the CLI version changes | The bootstrap installs the current published CLI and reports the version it started; an older install is upgraded in place. | `apps/server/test/runner-bootstrap.test.ts` | landed |
+| The tailnet has dozens of machines | The list scrolls, keeps online-and-ready machines first, and never blocks the dialog on probing all of them. | `apps/web/e2e/machine-tailnet-add.spec.ts` | landed |
+| MagicDNS is disabled | Connection uses the peer's tailnet IP instead of a DNS name, and still works. | `apps/server/test/runner-bootstrap.test.ts` | landed |
+| The server runs on sandboxed macOS where `tailscale ssh` is unavailable | The bootstrap uses the plain `ssh` client with the host's tailnet IP; the row shows the same progress. | `apps/server/test/runner-bootstrap.test.ts` | landed |
+| The peer belongs to another tailnet user (shared to the owner) | It is not offered; only the owner's own devices can be added. | `apps/server/test/tailnet-peers.test.ts` | landed |
+| A peer's node key has expired | The row says the machine needs to reconnect to Tailscale; no add attempt is made. | `apps/server/test/tailnet-peer-readiness.test.ts` | landed |
 
 ## One tailnet-identity check
 
-Sign-in ([sign-in-account-level.md](./sign-in-account-level.md), row 3) and this discovery trust the same fact: Tailscale has already authenticated the device. Both read it from the local Tailscale client through the CLI the server already runs (`TailscaleServe`, `apps/server/src/services/tailscale-serve.ts`), and both use one predicate for "this node is the owner's own computer": the node is untagged, is not `ShareeNode`, and carries the same login as the server's own node. Slice 1 must reuse the `whois` parsing and its `status --json` contract there instead of adding a second parser or a second definition of "the owner's node". A node the sign-in refuses (tagged, shared in) is a node discovery does not offer.
+Sign-in ([sign-in-account-level.md](./sign-in-account-level.md), row 3) and this discovery trust the same fact: Tailscale has already authenticated the device. Both read it from the local Tailscale client through the CLI the server already runs (`TailscaleServe`, `apps/server/src/services/tailscale-serve.ts`), and both use one predicate for "this node is the owner's own computer": the node is untagged, is not `ShareeNode`, and carries the same login as the server's own node. Both read the flags through `isUntaggedUnsharedNode` (`apps/server/src/lib/tailnet-owner-node.ts`), so a node one refuses the other never offers. A node the sign-in refuses (tagged, shared in) is a node discovery does not offer.
 
 ## Non-goals
 

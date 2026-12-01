@@ -10,6 +10,7 @@ import {
 import { delimiter, join } from 'node:path';
 import type { TailscaleAccess } from '@cairn/shared';
 import { z } from 'zod';
+import { isUntaggedUnsharedNode } from '../lib/tailnet-owner-node.js';
 import { findTailscaleSockets } from '../lib/tailscale-socket.js';
 
 const SERVE_HTTPS_PORTS = [443, 8443, 10000] as const;
@@ -452,8 +453,7 @@ export function createTailscaleServe(deps: TailscaleServeDeps): TailscaleServe {
       result.code === 0 &&
       parsed.success &&
       node != null &&
-      (node.Tags ?? []).length === 0 &&
-      node.Hostinfo?.ShareeNode !== true
+      isUntaggedUnsharedNode({ tags: node.Tags, sharedIn: node.Hostinfo?.ShareeNode })
         ? (parsed.data.UserProfile?.LoginName ?? null)
         : null;
     whoisCache.set(address, { login, at: now() });
