@@ -4,7 +4,6 @@ import {
   type BackgroundTask,
   type ChatBlockResult,
   type ChiefOutage,
-  type ChiefReportContent,
   type ChiefTurnErrorContent,
   type ClaudeLogin,
   type ConversationUsage,
@@ -749,11 +748,6 @@ export type ChiefStreamItem =
       kind: 'thinking';
       text: string;
       id?: string;
-    }
-  | {
-      kind: 'daily-report';
-      id: string;
-      report: ChiefReportContent;
     }
   | {
       kind: 'chat-block';

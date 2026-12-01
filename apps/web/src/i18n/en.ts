@@ -1872,22 +1872,10 @@ export const EN: Record<string, string> = {
   '提交回答失败，请重试。': 'Could not submit your answers. Try again.',
   '取消提问失败，请重试。': 'Could not dismiss the question. Try again.',
   建议回复: 'Suggested replies',
-  '未能拦截的原因：{why}': 'Why it was not stopped: {why}',
-  '防护：{safeguard}': 'Safeguard: {safeguard}',
-  '出处：': 'Source: ',
-  'Coordinator 对话': 'Coordinator chat',
-  已建成任务: 'Made into a task',
-  已忽略: 'Dismissed',
   '{n} 件等你': '{n## item|# items} waiting on you',
   '创建于 {time}': 'created {time}',
   '{n} 个运行中': '{n} running',
   '{n} 条对话': '{n#1 thread|# threads}',
-  '完成 {done} · 合并 {merged} · 失败 {failed} · 重新运行 {retries} · 等额度 {quota} · 审查通过 {pass} / 拦下 {block}':
-    'Done {done} · merged {merged} · failed {failed} · reruns {retries} · quota waits {quota} · reviews passed {pass} / blocked {block}',
-  '失败：': 'Failed: ',
-  '完成：': 'Done: ',
-  '合并：': 'Merged: ',
-  等你的事: 'Needs you',
   没有等你的事: 'Nothing is waiting on you',
   '{n} 分钟无进展': 'No progress for {n}m',
   '还在运行，但 {n} 分钟没有新输出或工具结果':
@@ -1928,22 +1916,7 @@ export const EN: Record<string, string> = {
   'Claude 额度 {pct}%': 'Claude quota {pct}%',
   'Antigravity 额度 {pct}%': 'Antigravity quota {pct}%',
   复盘: 'Retro',
-  复盘建议: 'Retro suggestions',
-  历史日报: 'Historical daily report',
-  '未处理（只读）': 'Unprocessed (read-only)',
-  '历史记录，仅供查看；日报已停用，不再生成或处理建议。':
-    'Historical record, for reference only. Daily reports are retired; reports and suggestion decisions are no longer generated or processed.',
-  '昨天（{day}）的进展': 'Yesterday ({day})',
-  '{day} 的历史日报：完成 {done} · 合并 {merged} · 失败 {failed}':
-    'Historical report for {day}: done {done} · merged {merged} · failed {failed}',
-  '{day} 的历史日报未完成：完成 {done} · 合并 {merged} · 失败 {failed}':
-    'Unfinished historical report for {day}: done {done} · merged {merged} · failed {failed}',
-  '写日报时有 {n} 件等你，现在的情况看任务面板。':
-    '{n## item was|# items were} waiting on you when the report was written; the Tasks panel shows the current state.',
   '来源：': 'Source: ',
-  昨天的对话里未发现需要改进的地方: "Nothing in yesterday's conversations needs a safeguard",
-  '这些来源太长，只读了后面的部分：{sources}。':
-    'These sources were too long, so only their latest part was read: {sources}. ',
   执行: 'Build',
   合并: 'Merge',
   运行中: 'Running',

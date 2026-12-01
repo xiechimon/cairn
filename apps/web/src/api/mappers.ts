@@ -38,7 +38,6 @@ import {
   chiefModelFallbackContentSchema,
   chiefModelRestoredContentSchema,
   chiefNoticeContentSchema,
-  chiefReportContentSchema,
   chiefTurnErrorContentSchema,
   chiefTurnStoppedContentSchema,
   classifyStepFailure,
@@ -2498,12 +2497,6 @@ function collectChiefStream(
       if (runnerOffline.success) {
         pendingTools = [];
         items.push({ kind: 'runner-offline', id: m.id, notice: runnerOffline.data });
-        continue;
-      }
-      const dailyReport = chiefReportContentSchema.safeParse(parsed);
-      if (dailyReport.success) {
-        pendingTools = [];
-        items.push({ kind: 'daily-report', id: m.id, report: dailyReport.data });
         continue;
       }
       if (chiefDigestContentSchema.safeParse(parsed).success) continue;

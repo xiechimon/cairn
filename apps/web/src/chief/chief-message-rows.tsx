@@ -48,7 +48,6 @@ import { settingsHref } from '../settings/settings-href.js';
 import { isApprovalRequest } from './approval-card-model.js';
 import { ChatBlockRow } from './chat-block-row.js';
 import { PendingQuestion } from './chief-question.js';
-import { ChiefReportMessage } from './chief-report-row.js';
 import { chiefRowShows } from './chief-row-kinds.js';
 import { TaskTrunk } from './chief-task-trunk.js';
 import { useCompactionOpen } from './compaction-dialog.js';
@@ -615,12 +614,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   if (item.kind === 'takeover') return <TakeoverCard item={item} />;
   if (item.kind === 'secret-request') return <SecretRequestCard item={item} />;
   if (item.kind === 'task-card') return <TaskStartedRow todoId={item.todoId} title={item.title} />;
-  if (item.kind === 'daily-report')
-    return (
-      <CoordinatorSaid testId="chief-report">
-        <ChiefReportMessage report={item.report} />
-      </CoordinatorSaid>
-    );
   if (item.kind === 'runner-offline') return <RunnerOfflineRow notice={item.notice} />;
   if (item.kind === 'note')
     return (

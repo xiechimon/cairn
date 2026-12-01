@@ -791,7 +791,6 @@
   "@xiechimon/cairn:test/correction-merge.test.ts": 14,
   "@xiechimon/cairn:test/credentials.test.ts": 1001,
   "@xiechimon/cairn:test/cross-runtime-fallback.test.ts": 2137,
-  "@xiechimon/cairn:test/daily-report-retirement.test.ts": 1724,
   "@xiechimon/cairn:test/daily-research-retirement.test.ts": 529,
   "@xiechimon/cairn:test/data-migrations.test.ts": 2576,
   "@xiechimon/cairn:test/decision-effects-atomic.test.ts": 1122,

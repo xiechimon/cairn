@@ -28,4 +28,17 @@ describe('the retired request-path first line stays gone', () => {
       ]),
     ).toEqual([]);
   });
+
+  test('a legacy chief_daily_report row in history is safely ignored without rendering raw JSON', () => {
+    expect(
+      mapChiefStream([
+        row(
+          'chief-report-r1',
+          'system',
+          JSON.stringify({ kind: 'chief_daily_report', day: '2026-10-27', status: 'posted' }),
+        ),
+        row('answer', 'assistant', '你好。'),
+      ]),
+    ).toEqual([{ kind: 'robot', markdown: '你好。', seconds: '', id: 'answer', createdAt: 100 }]);
+  });
 });

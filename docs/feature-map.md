@@ -15,14 +15,14 @@
 
 | Item | Count |
 |---|---|
-| Features | 57 |
-| status shipped | 48 |
+| Features | 56 |
+| status shipped | 47 |
 | status partial | 8 |
 | status planned | 1 |
 | research, frontend design and backend design all present or not applicable | 31 |
 | Research gaps | 13 |
 | Frontend design gaps | 12 |
-| Backend design gaps | 16 |
+| Backend design gaps | 15 |
 | notes cited but not on main | 19 |
 
 ## Coverage
@@ -33,7 +33,6 @@
 | [Coordinator chat](#coordinator-chat) | 1 | shipped | yes | yes | yes |  |
 | [Coordinator context and compaction](#coordinator-context) | 1 | shipped | yes | yes | yes |  |
 | [Coordinator dispatch](#coordinator-dispatch) | 1 | shipped | yes | n/a | yes |  |
-| [Read-only report history](#daily-report) | 1 | shipped | yes | yes | gap | B2 |
 | [Engine run in a task thread](#engine-view) | 1 | partial | yes | yes | yes |  |
 | [Harness dispatch](#harness-dispatch) | 1 | shipped | yes | n/a | yes |  |
 | [Memory](#memory) | 1 | shipped | yes | yes (not on main) | yes |  |
@@ -96,7 +95,6 @@ The attention surfaces of the phase 1 graduation criteria: the needs-you tray, q
 
 | Feature | Centrality | Missing |
 |---|---|---|
-| [Read-only report history](#daily-report) | 1 | Backend design: Retired: only chief_message report rows remain for read-only rendering; report-linked steps are stopped and the bookkeeping tables are dropped. |
 | [Task references and needs-you](#needs-you) | 1 | Backend design: no design for which records enter the tray, their order and when they leave |
 | [Phone push](#push-notifications) | 1 | Research: Web Push delivery and subscription lifecycle have no standalone research note<br>Frontend design: the notify banner, device switch and push copy have no design<br>Backend design: no design for subscriptions, presence suppression, receipts and the three push states |
 | [Question cards](#questions) | 1 | Research: the Codex CLI and t3code question patterns were never written up<br>Backend design: no design for the question lifecycle: parking, late answers, cancel and resume |
@@ -219,14 +217,6 @@ Small surfaces that work today without research or design: the Coordinator MCP f
 - Research: [docs/research/cairn-dogfood-feasibility-2026-11-06.md](research/cairn-dogfood-feasibility-2026-11-06.md), [docs/research/capability-routing-2026-11-06.md](research/capability-routing-2026-11-06.md), [docs/research/r14-orchestration-parent-card.md](research/r14-orchestration-parent-card.md), [docs/research/r15-agent-responsibility-default.md](research/r15-agent-responsibility-default.md)
 - Frontend design: n/a: dispatch shows as one sub-thread row under the reply that started it inside the Coordinator chat
 - Backend design: [docs/research/capability-routing-2026-11-06.md](research/capability-routing-2026-11-06.md), [docs/research/r14-orchestration-parent-card.md](research/r14-orchestration-parent-card.md)
-
-### daily-report
-
-**Read-only report history** (shipped). Existing report messages remain readable; daily generation, retries, push and suggestion decisions are retired.
-
-- Research: [docs/research/duet-proactive-coordinator.md](research/duet-proactive-coordinator.md)
-- Frontend design: [apps/web/DESIGN.md](../apps/web/DESIGN.md)
-- Backend design: **gap**: Retired: only chief_message report rows remain for read-only rendering; report-linked steps are stopped and the bookkeeping tables are dropped.
 
 ### engine-view
 

@@ -8,7 +8,6 @@ type ChiefRowKind = (ChiefStreamItem | ChannelMirror | ThinkingGroup)['kind'];
 export const CHIEF_ROW_CLASS: Readonly<Record<ChiefRowKind, ChiefRowClass | 'hidden'>> = {
   user: 'message',
   robot: 'message',
-  'daily-report': 'message',
   'chat-block': 'message',
   'channel-mirror': 'message',
   handoff: 'message',

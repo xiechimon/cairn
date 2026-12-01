@@ -480,42 +480,6 @@
       "batch": "B2"
     },
     {
-      "id": "daily-report",
-      "name": "Read-only report history",
-      "summary": "Existing report messages remain readable; daily generation, retries, push and suggestion decisions are retired.",
-      "states": "Historical posted and unfinished reports, read-only draft suggestions and links to already-created tasks. No new report for new users. Historical intake suggestions remain hidden; the chief_report/retro_proposal tables are dropped.",
-      "centrality": 1,
-      "status": "shipped",
-      "code": {
-        "web": [
-          "apps/web/src/chief/chief-report-row.tsx",
-          "apps/web/src/chief/research-report.tsx"
-        ],
-        "server": [
-          "apps/server/drizzle/0177_retire_daily_reports.sql",
-          "apps/server/drizzle/0203_retire_chief_report.sql"
-        ]
-      },
-      "reach": [
-        "open /app",
-        "click testid:research-report-card"
-      ],
-      "research": [
-        "docs/research/duet-proactive-coordinator.md"
-      ],
-      "frontendDesign": [
-        "apps/web/DESIGN.md"
-      ],
-      "backendDesign": {
-        "gap": "Retired: only chief_message report rows remain for read-only rendering; report-linked steps are stopped and the bookkeeping tables are dropped."
-      },
-      "evidence": [
-        "apps/web/e2e/chief-daily-report.spec.ts",
-        "apps/server/test/daily-report-retirement.test.ts"
-      ],
-      "batch": "B2"
-    },
-    {
       "id": "push-notifications",
       "name": "Phone push",
       "summary": "Web Push to the user's devices when something needs them, suppressed while they are looking at the thread.",

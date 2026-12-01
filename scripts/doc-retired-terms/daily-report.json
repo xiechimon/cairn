@@ -1,0 +1,6 @@
+{
+  "pattern": "\\b(?:chief-report-row\\.tsx|chief-daily-report\\.spec\\.ts|chiefReportContentSchema|chiefReportSentence|chiefReportMarkdown|ChiefReportMessage)\\b",
+  "canary": "chiefReportContentSchema",
+  "reason": "daily-report generation, retirement guards, and historical read-only card rendering were removed; old chief_daily_report system rows are safely ignored",
+  "baseline": {}
+}
