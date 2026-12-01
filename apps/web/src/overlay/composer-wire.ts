@@ -9,6 +9,7 @@ import type {
 } from 'react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '../components/ui/toaster.js';
+import { useUnsavedDraftGuard } from '../hooks/use-unsaved-draft-guard.js';
 import { useI18n } from '../i18n/provider.js';
 import { reportFailedSend } from '../lib/report-failed-send.js';
 import {
@@ -647,6 +648,8 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     closeInline();
     resetComposition();
   }, [closeInline, resetComposition]);
+
+  useUnsavedDraftGuard(editable && !staticFace && wireDraft.trim() !== '');
 
   useEffect(() => {
     const onCompositionCancel = (event: Event) => {
