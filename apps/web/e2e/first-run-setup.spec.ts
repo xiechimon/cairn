@@ -580,7 +580,7 @@ test('a Mac missing both permissions gets a third setup step that flips to allow
   await expect(page.getByTestId('first-run-step-3')).toHaveAttribute('data-state', 'open');
   await page.getByTestId('first-run-confirm').click();
   await expect(page.getByTestId('first-run-step-3')).toHaveAttribute('data-state', 'now');
-  await expect(page.getByTestId('first-run-setup')).toContainText('再打开两项系统权限');
+  await expect(page.getByTestId('first-run-setup')).toContainText('屏幕录制让 Coordinator 看到屏幕');
   await expect(page.getByTestId('mac-permission-screenRecording')).toHaveAttribute('data-status', 'missing');
   await expect(page.getByTestId('mac-permission-accessibility')).toHaveAttribute('data-status', 'missing');
   await expect(page.getByTestId('first-run-mac-continue')).toHaveCount(0);

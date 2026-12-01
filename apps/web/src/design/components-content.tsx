@@ -20,6 +20,7 @@ import { TraceGroup, type TraceStep, TraceSteps } from '../components/chat/trace
 import { UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { EmptyState } from '../components/empty-state.js';
 import { FORM_CONTROL_CLS } from '../components/form-layout.js';
+import { MacPermissionRows } from '../components/mac-permission-rows.js';
 import {
   SettingsCard,
   SettingsDangerZone,
@@ -239,6 +240,20 @@ export function SettingsSection() {
           </SettingsCard>
           <SettingsDangerZone label="Delete account" actionLabel="Delete account" />
         </div>
+      </Specimen>
+      <Specimen
+        id="mac-permission-rows"
+        title="MacPermissionRows"
+        note="Shared by first run and the Runners drawer"
+      >
+        <MacPermissionRows
+          permissions={{
+            accessibility: 'denied',
+            automation: 'granted',
+            screenRecording: 'granted',
+          }}
+          onOpen={() => {}}
+        />
       </Specimen>
     </Section>
   );

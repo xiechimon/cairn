@@ -50,7 +50,7 @@ export function MacPermissionRows({
             testId={`mac-permission-${id}`}
             dataStatus={granted ? 'granted' : 'missing'}
             label={copy[id].label}
-            status={copy[id].what}
+            info={copy[id].what}
           >
             <span role="status" className="text-meta text-content-secondary whitespace-nowrap">
               {granted ? t('已授权') : t('未授权')}

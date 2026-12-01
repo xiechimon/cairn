@@ -488,7 +488,7 @@ function MacBody({ mac }: { mac: MacPermissionsStep }) {
   return (
     <div className="mt-5 flex flex-col gap-4 lg:mt-0">
       <p className="m-0 text-ui text-content-secondary">
-        {t('再打开两项系统权限，Coordinator 才能看见并操作你的应用')}
+        {t('屏幕录制让 Coordinator 看到屏幕，辅助功能让它读取并操作应用')}
       </p>
       <MacPermissionRows permissions={mac.permissions} onOpen={() => void mac.bridge?.guide()} />
       <div className="flex min-h-10 flex-wrap items-center gap-3">
