@@ -14,7 +14,7 @@ import {
 } from '../../vendor-open-design/design-handoff.js';
 import { requestPreviewSnapshot } from '../../vendor-open-design/snapshot-request.js';
 import { buildZip } from '../../vendor-open-design/zip.js';
-import { TOOL_BUTTON } from '../artifact/artifact-toolbar.js';
+import { LABEL_BELOW_FULL, TOOL_BUTTON } from '../artifact/artifact-toolbar.js';
 
 function downloadHref(href: string, filename: string) {
   const anchor = document.createElement('a');
@@ -90,12 +90,13 @@ export function ExportMenu({
             size="sm"
             data-testid="design-export"
             disabled={html === undefined}
+            title={t('导出')}
             className={TOOL_BUTTON}
           />
         }
       >
         <Download aria-hidden className="size-4" />
-        <span className="max-[640px]:sr-only">{t('导出')}</span>
+        <span className={LABEL_BELOW_FULL}>{t('导出')}</span>
         <ChevronDown aria-hidden className="size-4 text-content-tertiary" />
       </DropdownMenuTrigger>
       <KeyedMenuContent align="end" className="w-56">

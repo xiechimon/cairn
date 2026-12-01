@@ -1,4 +1,5 @@
 import { designSharePath } from '@cairn/shared';
+import { Share2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { Button } from '../../components/ui/button.js';
@@ -7,6 +8,7 @@ import { toastError, toastSuccess } from '../../components/ui/toaster.js';
 import { useI18n } from '../../i18n/provider.js';
 import { copyTextWithFeedback } from '../../lib/clipboard.js';
 import { settingsHref } from '../../settings/settings-href.js';
+import { LABEL_BELOW_FULL } from '../artifact/artifact-toolbar.js';
 import { downloadPageHtml } from './design-export.js';
 
 export interface ShareControl {
@@ -51,11 +53,13 @@ export function SharePopover({
             size="sm"
             data-testid="design-share"
             disabled={html === undefined}
-            className="flex-none text-content-secondary hover:text-foreground"
+            title={t('分享')}
+            className="flex-none gap-1 text-content-secondary hover:text-foreground"
           />
         }
       >
-        {t('分享')}
+        <Share2 aria-hidden className="size-4" />
+        <span className={LABEL_BELOW_FULL}>{t('分享')}</span>
       </PopoverTrigger>
       <PopoverContent align="end" data-testid="design-share-popover" className="w-80 p-3">
         {shareOrigin === null ? (

@@ -30,6 +30,8 @@ export interface CommentToggle {
   toggle: () => void;
 }
 
+export const LABEL_BELOW_FULL = '@max-[980px]:sr-only';
+
 export function ArtifactToolbar({
   name,
   menu,
@@ -50,7 +52,7 @@ export function ArtifactToolbar({
   return (
     <div
       data-testid="artifact-toolbar"
-      className="flex h-11 min-w-0 flex-none items-center gap-1 border-b border-border pr-3 pl-4"
+      className="@container flex h-11 min-w-0 flex-none items-center gap-1 overflow-hidden border-b border-border pr-3 pl-4"
     >
       <DropdownMenu>
         <DropdownMenuTrigger
@@ -59,13 +61,15 @@ export function ArtifactToolbar({
               variant="ghost"
               size="sm"
               data-testid="artifact-name"
-              className="-ml-1.5 h-7 min-w-0 shrink gap-1 px-1.5 font-medium text-foreground aria-expanded:bg-(--hover-1)"
+              className="-ml-1.5 h-7 min-w-7 shrink gap-1 overflow-hidden px-1.5 font-medium text-foreground aria-expanded:bg-(--hover-1)"
             />
           }
         >
           <span className="truncate">{baseName(name)}</span>
           {ext !== '' && (
-            <span className="flex-none font-normal text-content-tertiary">{`· ${ext}`}</span>
+            <span className={`flex-none font-normal text-content-tertiary ${LABEL_BELOW_FULL}`}>
+              {`· ${ext}`}
+            </span>
           )}
           <ChevronDown aria-hidden className="size-4 flex-none text-content-tertiary" />
         </DropdownMenuTrigger>
@@ -83,10 +87,11 @@ export function ArtifactToolbar({
           aria-pressed={comments.on}
           disabled={comments.disabled}
           onClick={comments.toggle}
+          title={t('评论')}
           className={TOOL_BUTTON}
         >
           <MessageSquare aria-hidden className="size-4" />
-          <span className="max-[640px]:sr-only">{t('评论')}</span>
+          <span className={LABEL_BELOW_FULL}>{t('评论')}</span>
           {comments.count > 0 && (
             <span data-testid="artifact-comment-count" className="tabular-nums">
               {comments.count}

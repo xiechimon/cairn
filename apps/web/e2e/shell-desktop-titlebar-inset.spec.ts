@@ -104,6 +104,33 @@ test.describe('mac-desktop titlebar inset', () => {
       );
     });
 
+    test('900x800: a leftmost artifact panel keeps its head controls clear of the traffic lights', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 900, height: 800 });
+      await page.goto('/app?scenario=01&artifact=att-2.html&artifactName=pricing.html');
+
+      const pane = page.getByTestId('artifact-panel');
+      await expect(pane).toBeVisible();
+      await page.locator('[data-testid="team-row"] button[aria-label="收起侧边栏"]').click();
+      await expectClearsTrafficLights(
+        page,
+        pane.getByTestId('artifact-focus-artifact'),
+        '900px artifact switch',
+      );
+      await expectClearsTrafficLights(page, pane.getByTestId('artifact-tab').first(), '900px artifact tab');
+      const covered = await page.evaluate((zone) => {
+        const hits: string[] = [];
+        for (let x = zone.x + 4; x < zone.x + zone.width; x += 4)
+          for (let y = zone.y + 4; y < zone.y + zone.height; y += 4)
+            for (const el of document.elementsFromPoint(x, y))
+              if (el.closest('button, a, [role="tab"], [role="radio"], input, textarea') !== null)
+                hits.push(el.closest('button, a, [role="tab"], [role="radio"], input, textarea')!.outerHTML.slice(0, 80));
+        return [...new Set(hits)];
+      }, TRAFFIC_LIGHT_ZONE);
+      expect(covered).toEqual([]);
+    });
+
     test('resizing across narrow/wide breakpoint while Settings is open toggles inset cleanly', async ({
       page,
     }) => {

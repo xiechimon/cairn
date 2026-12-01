@@ -1,5 +1,16 @@
 import { type DesignViewport, designPagePath } from '@cairn/shared';
-import { Check, Code, Copy, Download, FileWarning, Globe, RotateCw } from 'lucide-react';
+import {
+  Check,
+  Code,
+  Copy,
+  Download,
+  FileWarning,
+  Globe,
+  Monitor,
+  RotateCw,
+  Smartphone,
+  Tablet,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client.js';
 import { useDesignComments, useDesignMutations, useDesignPageHtml } from '../../api/hooks.js';
@@ -8,7 +19,7 @@ import { CopyIconButton } from '../../components/copy-icon-button.js';
 import { EmptyState } from '../../components/empty-state.js';
 import { IconTooltip } from '../../components/icon-tooltip.js';
 import { KeyedMenuItem, KeyedMenuRadioItem } from '../../components/menu-keys.js';
-import { SegmentedTabs } from '../../components/segmented.js';
+import { SegmentedRadio } from '../../components/segmented.js';
 import { Button } from '../../components/ui/button.js';
 import {
   DropdownMenuGroup,
@@ -51,6 +62,22 @@ const VIEWPORT_LABEL: Record<DesignViewport, string> = {
   tablet: '平板',
   mobile: '手机',
 };
+
+const VIEWPORT_ICON: Record<DesignViewport, typeof Monitor> = {
+  desktop: Monitor,
+  tablet: Tablet,
+  mobile: Smartphone,
+};
+
+const VIEWPORT_OPTIONS = (['desktop', 'tablet', 'mobile'] as const).map((value) => {
+  const Icon = VIEWPORT_ICON[value];
+  return {
+    value,
+    ariaLabel: VIEWPORT_LABEL[value],
+    icon: <Icon aria-hidden className="size-4" />,
+    testId: `design-viewport-${value}`,
+  };
+});
 
 export type SendDesignComments = (ids: readonly string[]) => Promise<void>;
 
@@ -96,7 +123,7 @@ export function PageArtifact({
   const slides = useSlideDeck(frameRef, `${shown?.id ?? ''}:${reloads}`);
   const { slide, step: stepSlide } = slides;
   const deck = deckLike && slides.count !== 0;
-  const zoomStepScale = deck ? fitScale : 1;
+  const zoomStepScale = fitScale;
   useZoomShortcuts({
     active:
       panelActive &&
@@ -378,18 +405,16 @@ export function PageArtifact({
           <>
             {!source && <ZoomControl zoom={zoom} fitScale={zoomStepScale} onChange={setZoom} />}
             {!deck && (
-              <SegmentedTabs
+              <SegmentedRadio
                 value={viewport}
                 label={t('视口')}
-                className="max-[640px]:hidden"
                 onChange={(next) => {
                   setViewport(next);
                   setZoom('fit');
                 }}
-                options={(['desktop', 'tablet', 'mobile'] as const).map((value) => ({
-                  value,
-                  label: t(VIEWPORT_LABEL[value]),
-                  testId: `design-viewport-${value}`,
+                options={VIEWPORT_OPTIONS.map((option) => ({
+                  ...option,
+                  ariaLabel: t(option.ariaLabel),
                 }))}
               />
             )}

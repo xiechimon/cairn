@@ -1636,12 +1636,7 @@ html:not(.light)
     [data-testid="home-c-pane-buttons"],
   :root[data-shell="mac-desktop"]:not([data-fullscreen])
     .page-shell:not(:has(> .board-sidebar))
-    [data-testid="page-topbar"] {
-    padding-left: calc(var(--titlebar-inset-left) + 3.25rem);
-  }
-}
-
-@media (min-width: 1101px) {
+    [data-testid="page-topbar"],
   :root[data-shell="mac-desktop"]:not([data-fullscreen])
     .board-shell:not(:has(> .board-sidebar))
     [data-testid="artifact-panel-head"] {

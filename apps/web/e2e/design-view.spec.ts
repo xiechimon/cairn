@@ -236,13 +236,23 @@ test('the artifact panel runs a page in a sandboxed frame beside the Coordinator
   await expect.poll(() => content.locator('html').evaluate(() => window.innerWidth)).toBe(390);
   const mobile = await stage.boundingBox();
   const canvas = await pane.getByTestId('design-canvas').boundingBox();
-  expect(Math.abs((mobile?.width ?? 0) - 390)).toBeLessThan(1);
-  expect(Math.abs((mobile?.height ?? 0) - ((canvas?.height ?? 0) - 48))).toBeLessThan(1);
+  const mobileFit = Math.min(
+    1,
+    ((canvas?.width ?? 0) - 48) / 390,
+    ((canvas?.height ?? 0) - 48) / 844,
+  );
+  expect(Math.abs((mobile?.width ?? 0) - 390 * mobileFit)).toBeLessThan(1);
+  expect(Math.abs((mobile?.height ?? 0) - 844 * mobileFit)).toBeLessThan(1);
   await pane.getByTestId('design-viewport-tablet').click();
   await expect.poll(() => content.locator('html').evaluate(() => window.innerWidth)).toBe(820);
   const tablet = await stage.boundingBox();
-  expect(Math.abs((tablet?.width ?? 0) - ((canvas?.width ?? 0) - 48))).toBeLessThan(1);
-  expect(Math.abs((tablet?.height ?? 0) - ((canvas?.height ?? 0) - 48))).toBeLessThan(1);
+  const tabletFit = Math.min(
+    1,
+    ((canvas?.width ?? 0) - 48) / 820,
+    ((canvas?.height ?? 0) - 48) / 1180,
+  );
+  expect(Math.abs((tablet?.width ?? 0) - 820 * tabletFit)).toBeLessThan(1);
+  expect(Math.abs((tablet?.height ?? 0) - 1180 * tabletFit)).toBeLessThan(1);
   await pane.getByTestId('design-viewport-desktop').click();
 
   await pane.getByTestId('artifact-history-toggle').click();
@@ -284,7 +294,7 @@ test('the artifact panel runs a page in a sandboxed frame beside the Coordinator
   await expect(page).not.toHaveURL(/artifact=/);
 });
 
-test('page viewports use real CSS widths and zoom re-lays out like browser zoom', async ({
+test('page viewports render real CSS widths and zoom magnifies instead of re-laying the page out', async ({
   page,
 }) => {
   const responsiveHtml = `<!doctype html><html><head><style>
@@ -316,26 +326,32 @@ test('page viewports use real CSS widths and zoom re-lays out like browser zoom'
   await pane.getByTestId('design-viewport-mobile').click();
   await expect.poll(async () => (await readMetrics()).innerWidth).toBe(390);
   const fitted = await readMetrics();
-  expect(fitted.innerHeight).toBeLessThan(844);
+  expect(fitted.innerHeight).toBe(844);
   expect(fitted.probeWidth).toBeCloseTo(195, 0);
   expect(fitted.fixedWidth).toBe(1440);
   expect(fitted.scrollWidth).toBeGreaterThanOrEqual(1440);
+  const fittedMobileWidth = (await stage.boundingBox())?.width ?? 0;
 
   await pane.getByTestId('artifact-zoom-in').click();
-  await expect.poll(async () => (await readMetrics()).innerWidth).toBeLessThan(390);
+  await expect.poll(async () => (await stage.boundingBox())?.width ?? 0).toBeGreaterThan(
+    fittedMobileWidth,
+  );
   const zoomed = await readMetrics();
-  expect(zoomed.probeWidth).toBeCloseTo(zoomed.innerWidth / 2, 0);
+  expect(zoomed.innerWidth).toBe(390);
+  expect(zoomed.innerHeight).toBe(844);
+  expect(zoomed.probeWidth).toBeCloseTo(195, 0);
   expect(zoomed.fixedWidth).toBe(1440);
 
   await pane.getByTestId('design-viewport-tablet').click();
   await expect.poll(async () => (await readMetrics()).innerWidth).toBe(820);
   const fittedTabletWidth = (await stage.boundingBox())?.width ?? 0;
   await pane.getByTestId('artifact-zoom-in').click();
-  await expect.poll(async () => (await readMetrics()).innerWidth).toBeLessThan(820);
+  await expect.poll(async () => (await stage.boundingBox())?.width ?? 0).toBeGreaterThan(
+    fittedTabletWidth,
+  );
   const tabletZoomed = await readMetrics();
-  expect(tabletZoomed.innerWidth).toBeCloseTo(656, 0);
-  const zoomedTabletWidth = (await stage.boundingBox())?.width ?? 0;
-  expect(Math.abs(zoomedTabletWidth - fittedTabletWidth)).toBeLessThan(1);
+  expect(tabletZoomed.innerWidth).toBe(820);
+  expect(tabletZoomed.innerHeight).toBe(1180);
 });
 
 test('below 1100px the artifact panel is one pane with a chat and file switch', async ({ page }) => {
@@ -705,6 +721,37 @@ test('missing version file (410) shows missing state, empty HTML shows empty sta
   await pane.getByTestId('design-source-toggle').click();
   await pane.getByTestId('artifact-copy').click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(HTML['ver-2']);
+});
+
+test('the toolbar beside the chat keeps its file name and every control inside the panel', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openDesign(page);
+  const pane = page.getByTestId('artifact-panel');
+  await expect(pane.getByTestId('design-frame')).toBeVisible();
+
+  const measured = await pane.getByTestId('artifact-toolbar').evaluate((toolbar) => {
+    const edge = toolbar.getBoundingClientRect().right;
+    const controls = [...toolbar.querySelectorAll<HTMLElement>('button, [role="radio"]')]
+      .filter((control) => control.getBoundingClientRect().width > 0)
+      .map((control) => ({
+        name: control.dataset.testid ?? control.getAttribute('aria-label') ?? '',
+        right: control.getBoundingClientRect().right,
+      }));
+    const name = toolbar.querySelector<HTMLElement>('[data-testid="artifact-name"]');
+    return {
+      overflowing: controls.filter((control) => control.right > edge + 0.5).map((c) => c.name),
+      scroll: { content: toolbar.scrollWidth, box: toolbar.clientWidth },
+      name: name === null ? null : { content: name.scrollWidth, box: name.clientWidth },
+    };
+  });
+  expect(measured.overflowing).toEqual([]);
+  expect(measured.scroll.content).toBeLessThanOrEqual(measured.scroll.box + 1);
+  expect(measured.name).not.toBeNull();
+  expect(measured.name!.content).toBeLessThanOrEqual(measured.name!.box + 1);
+  await expect(pane.getByTestId('design-viewport-mobile')).toBeVisible();
+  await expect(pane.getByTestId('artifact-zoom-in')).toBeVisible();
 });
 
 test('at 390px the toolbar fits without horizontal overflow and viewport switching stays reachable in the menu', async ({

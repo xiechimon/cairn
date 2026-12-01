@@ -13,10 +13,15 @@ import {
 import { usePinchZoom, type Zoom } from '../artifact/viewers/zoom.js';
 import type { PreviewWheelPayload } from './design-bridge.js';
 
-export const VIEWPORT_WIDTH: Record<DesignViewport, number | null> = {
+export interface FrameSize {
+  width: number;
+  height: number;
+}
+
+export const VIEWPORT_SIZE: Record<DesignViewport, FrameSize | null> = {
   desktop: null,
-  tablet: 820,
-  mobile: 390,
+  tablet: { width: 820, height: 1180 },
+  mobile: { width: 390, height: 844 },
 };
 
 const CANVAS_PAD = 24;
@@ -61,22 +66,28 @@ export function frameTransform(
 }
 
 export function pageFrameLayout(
-  presetWidth: number | null,
+  preset: FrameSize | null,
   canvas: { width: number; height: number } | null,
   zoom: Zoom,
 ): PageFrameLayout | null {
   if (canvas === null) return null;
-  const inset = presetWidth === null ? 0 : CANVAS_PAD * 2;
-  const frameWidth = Math.max(1, canvas.width - inset);
-  const frameHeight = Math.max(1, canvas.height - inset);
-  const widthAt100 = presetWidth ?? frameWidth;
-  const fitScale = presetWidth === null ? 1 : Math.min(1, frameWidth / widthAt100);
-  const logicalZoom = zoom === 'fit' ? 1 : zoom;
-  const scale = fitScale * logicalZoom;
+  if (preset === null) {
+    return {
+      width: Math.max(1, canvas.width),
+      height: Math.max(1, canvas.height),
+      scale: zoom === 'fit' ? 1 : zoom,
+      fitScale: 1,
+    };
+  }
+  const fitScale = Math.min(
+    1,
+    Math.max(1, canvas.width - CANVAS_PAD * 2) / preset.width,
+    Math.max(1, canvas.height - CANVAS_PAD * 2) / preset.height,
+  );
   return {
-    width: widthAt100 / logicalZoom,
-    height: frameHeight / scale,
-    scale,
+    width: preset.width,
+    height: preset.height,
+    scale: zoom === 'fit' ? fitScale : zoom,
     fitScale,
   };
 }
@@ -118,9 +129,9 @@ export function DesignFrame({
     },
     [frameRef],
   );
-  const viewportWidth = VIEWPORT_WIDTH[viewport];
+  const preset = VIEWPORT_SIZE[viewport];
   const canvasSize = useSize(canvas);
-  const pageLayout = size === undefined ? pageFrameLayout(viewportWidth, canvasSize, zoom) : null;
+  const pageLayout = size === undefined ? pageFrameLayout(preset, canvasSize, zoom) : null;
   const fixedBase = size === undefined ? null : frameTransform(size, canvasSize);
   const fitScale = size === undefined ? (pageLayout?.fitScale ?? null) : (fixedBase?.scale ?? null);
   useEffect(() => {
@@ -134,7 +145,7 @@ export function DesignFrame({
       : fixedBase === null
         ? null
         : { width: fixedBase.width, height: fixedBase.height, scale };
-  const pinchScale = size === undefined ? (zoom === 'fit' ? 1 : zoom) : scale;
+  const pinchScale = scale;
   const applyWheel = usePinchZoom({
     stage: canvas,
     content: stage,
@@ -160,7 +171,7 @@ export function DesignFrame({
       wheelBridgeRef.current = null;
     };
   }, [wheelBridgeRef, applyWheel]);
-  const fitted = size !== undefined || viewportWidth !== null;
+  const fitted = size !== undefined || preset !== null;
   const scrollable = fitted || zoom !== 'fit';
   return (
     <div
