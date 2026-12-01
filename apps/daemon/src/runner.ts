@@ -36,7 +36,13 @@ import { clearCredentials, pushCredential } from './credentials.js';
 import { commitEnv } from './git.js';
 import { type StepJournal, TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
-import { bindMachineClaim, type MachineApi, MachineApiError } from './machine-client.js';
+import {
+  bindMachineClaim,
+  type MachineApi,
+  MachineApiError,
+  registerDoneRetryClient,
+  sendDoneWithRetry,
+} from './machine-client.js';
 import { daemonText } from './machine-locale.js';
 import { STEP_TREE_ENV, StepReaper } from './process-tree.js';
 import type { StatePaths } from './state.js';
@@ -103,6 +109,7 @@ export interface RunStepOptions {
   stopRequest?: StopRequest;
   retryStormMax?: number;
   streamTimeouts?: { first: number; idle: number; body: number };
+  doneRetryDelaysMs?: readonly number[];
 }
 
 export const PROVIDER_NETWORK_RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 16_000] as const;
@@ -143,19 +150,21 @@ export async function runStep(
   const stepId = claimed.step.id;
   const claimClient = bindMachineClaim(deps.client, stepId, claimed.step.generation);
   let reported = false;
+  const clientProxy = new Proxy(claimClient, {
+    get(target, key) {
+      if (key === 'done')
+        return async (...args: Parameters<MachineApi['done']>) => {
+          await sendDoneWithRetry(target, args[0], args[1], opts.doneRetryDelaysMs);
+          reported = true;
+        };
+      const member: unknown = Reflect.get(target, key, target);
+      return typeof member === 'function' ? member.bind(target) : member;
+    },
+  });
+  registerDoneRetryClient(clientProxy);
   deps = {
     ...deps,
-    client: new Proxy(claimClient, {
-      get(target, key) {
-        if (key === 'done')
-          return async (...args: Parameters<MachineApi['done']>) => {
-            await target.done(...args);
-            reported = true;
-          };
-        const member: unknown = Reflect.get(target, key, target);
-        return typeof member === 'function' ? member.bind(target) : member;
-      },
-    }),
+    client: clientProxy,
   };
   const stop = (deps.stops ?? new StepStops()).enter(stepId, (stopRequest) => {
     try {

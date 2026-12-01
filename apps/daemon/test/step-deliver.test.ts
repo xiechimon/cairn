@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { EMPTY_SECRET_VAULT, type StepCredentials } from '../src/credentials.js';
 import { StepJournal, TranscriptBuffer } from '../src/journal.js';
 import type { DaemonLogger } from '../src/log.js';
-import type { MachineApi } from '../src/machine-client.js';
+import { type MachineApi, MachineApiError } from '../src/machine-client.js';
 import { deliverStepOutcome, type StepDeliveryInput } from '../src/step-deliver.js';
 import { testTempDir } from './test-temp-dir.js';
 
@@ -46,7 +46,12 @@ function silentLogger(lines: string[]): DaemonLogger {
   };
 }
 
-function harness(options: { uploadFails?: boolean; stopped?: boolean; lastError?: string }) {
+function harness(options: {
+  uploadFails?: boolean;
+  stopped?: boolean;
+  lastError?: string;
+  doneErrors?: unknown[];
+}) {
   const root = testTempDir('step-deliver');
   const journal = new StepJournal(join(root, 'outbox'));
   const claimed = claimedBuildStep();
@@ -60,6 +65,8 @@ function harness(options: { uploadFails?: boolean; stopped?: boolean; lastError?
   });
   const doneBodies: MachineDoneBody[] = [];
   const puts: string[] = [];
+  const remainingDoneErrors = [...(options.doneErrors ?? [])];
+  let doneCalls = 0;
   const client = {
     uploadUrls: async (_stepId: string, files: { name: string }[]) => {
       if (options.uploadFails === true) throw new Error('storage down');
@@ -77,6 +84,9 @@ function harness(options: { uploadFails?: boolean; stopped?: boolean; lastError?
       puts.push(url);
     },
     done: async (_stepId: string, body: MachineDoneBody) => {
+      doneCalls += 1;
+      const err = remainingDoneErrors.shift();
+      if (err !== undefined) throw err;
       doneBodies.push(body);
     },
   } as unknown as MachineApi;
@@ -122,8 +132,19 @@ function harness(options: { uploadFails?: boolean; stopped?: boolean; lastError?
       preservedCommits: [],
     },
     running: 1,
+    doneRetryDelaysMs: [1, 1, 1],
   };
-  return { input, journal, doneBodies, creds, lines, puts, root, client };
+  return {
+    input,
+    journal,
+    doneBodies,
+    getDoneCalls: () => doneCalls,
+    creds,
+    lines,
+    puts,
+    root,
+    client,
+  };
 }
 
 describe('deliverStepOutcome', () => {
@@ -152,5 +173,23 @@ describe('deliverStepOutcome', () => {
     const h = harness({ stopped: true, lastError: 'interrupted' });
     await deliverStepOutcome(h.input);
     expect(h.doneBodies.map((body) => body.status)).toEqual(['stopped']);
+  });
+
+  test('retries client.done on transient fetch failed errors without retrying HTTP 503', async () => {
+    const net = harness({
+      doneErrors: [new TypeError('fetch failed'), new TypeError('fetch failed')],
+    });
+    await deliverStepOutcome(net.input);
+    expect(net.getDoneCalls()).toBe(3);
+    expect(net.doneBodies.map((body) => body.status)).toEqual(['success']);
+    expect(net.journal.get(STEP_ID)).toBeNull();
+
+    const apiErr = harness({
+      doneErrors: [new MachineApiError(503, 'server restarting')],
+    });
+    await deliverStepOutcome(apiErr.input);
+    expect(apiErr.getDoneCalls()).toBe(1);
+    expect(apiErr.doneBodies).toEqual([]);
+    expect(apiErr.journal.get(STEP_ID)?.state).toBe('awaiting-upload');
   });
 });

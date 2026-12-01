@@ -15,7 +15,7 @@ import { prepareCredentialSessionUpload } from './credential-output.js';
 import { clearCredentials, type StepCredentials } from './credentials.js';
 import type { StepJournal, TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
-import { isStepGoneError, type MachineApi } from './machine-client.js';
+import { isStepGoneError, type MachineApi, sendDoneWithRetry } from './machine-client.js';
 import { composeDoneBody } from './step-done-body.js';
 import { putFinalArtifacts } from './step-final-upload.js';
 import { readDeliveredPlan } from './step-outputs.js';
@@ -61,6 +61,7 @@ export interface StepDeliveryInput {
     unpushedCommits?: number | null;
   };
   running: number;
+  doneRetryDelaysMs?: readonly number[];
 }
 
 interface StepChanges {
@@ -191,7 +192,7 @@ export async function deliverStepOutcome(input: StepDeliveryInput): Promise<void
   }
 
   try {
-    await client.done(stepId, doneBody);
+    await sendDoneWithRetry(client, stepId, doneBody, input.doneRetryDelaysMs);
   } catch (err) {
     if (isStepGoneError(err)) {
       journal.remove(stepId);

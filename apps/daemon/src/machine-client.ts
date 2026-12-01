@@ -6,6 +6,7 @@ import {
   type ClaimedStep,
   type ClaudeCodeReport,
   type ClaudeRateLimitReport,
+  isConnectionFailure,
   type MachineAntigravityModelProbeResult,
   type MachineAntigravityUsageProbeClaim,
   type MachineAntigravityUsageProbeResult,
@@ -114,6 +115,69 @@ export function isStepGoneError(err: unknown): boolean {
   );
 }
 
+export const DONE_TRANSIENT_RETRY_DELAYS_MS = [500, 1_000, 2_000] as const;
+
+const TRANSIENT_ERROR_CODE_RE =
+  /^(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT|UND_ERR_HEADERS_TIMEOUT|UND_ERR_BODY_TIMEOUT|UND_ERR_SOCKET)$/;
+
+const TRANSIENT_ERROR_MSG_RE =
+  /\b(?:etimedout|econnreset|econnrefused|epipe|socket hang up|network|timed out)\b/i;
+
+function errorHasTransientCode(err: Error): boolean {
+  let current: unknown = err;
+  for (let depth = 0; depth < 6 && current !== null && typeof current === 'object'; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string' && TRANSIENT_ERROR_CODE_RE.test(code)) return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+export function isTransientDoneNetworkError(err: unknown): boolean {
+  if (err instanceof MachineApiError) return false;
+  if (isTimeoutAbort(err) || err instanceof TypeError) return true;
+  if (!(err instanceof Error)) return false;
+  return (
+    isConnectionFailure(err.message) ||
+    TRANSIENT_ERROR_MSG_RE.test(err.message) ||
+    errorHasTransientCode(err)
+  );
+}
+
+export async function retryOnTransientNetworkError<T>(
+  run: () => Promise<T>,
+  delays: readonly number[] = DONE_TRANSIENT_RETRY_DELAYS_MS,
+): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (err) {
+      const delay = delays[attempt];
+      if (delay === undefined || !isTransientDoneNetworkError(err)) throw err;
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  }
+}
+
+const retriedDoneClients = new WeakSet<object>();
+
+export function registerDoneRetryClient(client: object): void {
+  retriedDoneClients.add(client);
+}
+
+export async function sendDoneWithRetry(
+  client: Pick<MachineApi, 'done'>,
+  stepId: string,
+  body: MachineDoneBody,
+  delays: readonly number[] = DONE_TRANSIENT_RETRY_DELAYS_MS,
+): Promise<void> {
+  if (retriedDoneClients.has(client)) {
+    await client.done(stepId, body);
+    return;
+  }
+  await retryOnTransientNetworkError(() => client.done(stepId, body), delays);
+}
+
 export function isTransientUploadError(err: unknown): boolean {
   if (isStepGoneError(err)) return false;
   if (err instanceof MachineApiError) return err.status === 404 || err.status >= 500;
@@ -135,6 +199,7 @@ export interface MachineClientOpts {
   getToken?: () => string;
   fetchImpl?: typeof fetch;
   claim?: Readonly<{ stepId: string; generation: number | undefined }>;
+  doneRetryDelaysMs?: readonly number[];
 }
 
 export interface MachineApi {
@@ -276,6 +341,7 @@ export class MachineClient implements MachineApi {
 
   constructor(private readonly opts: MachineClientOpts) {
     this.fetchImpl = opts.fetchImpl ?? fetch;
+    registerDoneRetryClient(this);
   }
 
   forClaim(stepId: string, generation: number | undefined): MachineClient {
@@ -708,9 +774,13 @@ export class MachineClient implements MachineApi {
     ]
       .filter((part) => part !== '')
       .join('&');
-    return this.request('GET', `/api/machine/token/${stepId}${query === '' ? '' : `?${query}`}`, {
-      parse: (raw) => machineTokenResponseSchema.parse(raw),
-    });
+    return retryOnTransientNetworkError(
+      () =>
+        this.request('GET', `/api/machine/token/${stepId}${query === '' ? '' : `?${query}`}`, {
+          parse: (raw) => machineTokenResponseSchema.parse(raw),
+        }),
+      this.opts.doneRetryDelaysMs,
+    );
   }
 
   async askUser(
@@ -755,9 +825,13 @@ export class MachineClient implements MachineApi {
   }
 
   async skillsManifest(stepId: string): Promise<MachineSkillsManifestResponse> {
-    return this.request('GET', `/api/machine/skills/${stepId}`, {
-      parse: (raw) => machineSkillsManifestResponseSchema.parse(raw),
-    });
+    return retryOnTransientNetworkError(
+      () =>
+        this.request('GET', `/api/machine/skills/${stepId}`, {
+          parse: (raw) => machineSkillsManifestResponseSchema.parse(raw),
+        }),
+      this.opts.doneRetryDelaysMs,
+    );
   }
 
   async skillFile(stepId: string, dirName: string, path: string): Promise<Buffer> {
@@ -846,11 +920,17 @@ export class MachineClient implements MachineApi {
   }
 
   async done(stepId: string, body: MachineDoneBody): Promise<void> {
-    await this.request('POST', `/api/machine/done/${stepId}`, {
-      body:
-        this.opts.claim === undefined ? body : { ...body, generation: this.opts.claim.generation },
-      parse: (raw) => machineOkResponseSchema.parse(raw),
-    });
+    await retryOnTransientNetworkError(
+      () =>
+        this.request('POST', `/api/machine/done/${stepId}`, {
+          body:
+            this.opts.claim === undefined
+              ? body
+              : { ...body, generation: this.opts.claim.generation },
+          parse: (raw) => machineOkResponseSchema.parse(raw),
+        }),
+      this.opts.doneRetryDelaysMs,
+    );
   }
 
   async reportClaudeRateLimit(body: ClaudeRateLimitReport): Promise<void> {

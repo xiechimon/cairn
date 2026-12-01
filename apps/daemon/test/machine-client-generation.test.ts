@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { MachineClient } from '../src/machine-client.js';
+import { MachineApiError, MachineClient } from '../src/machine-client.js';
 
 test('claim clients keep their own generation on every request after same-machine reclaim', async () => {
   const requests: { url: URL; body: unknown }[] = [];
@@ -36,4 +36,47 @@ test('claim clients keep their own generation on every request after same-machin
     [1, 2, 1].map((generation) => ({ status: 'failed', generation, errorMessage: 'fixture' })),
   );
   expect(() => first.forClaim('other', 2)).toThrow('claim');
+});
+
+test('MachineClient done and token retry transient network failures with backoff but never HTTP 503', async () => {
+  let doneAttempts = 0;
+  let tokenAttempts = 0;
+  const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.includes('/token/')) {
+      tokenAttempts += 1;
+      if (tokenAttempts < 2) throw new TypeError('fetch failed');
+      return Response.json({
+        provider: null,
+        secrets: {},
+        git: null,
+      });
+    }
+    doneAttempts += 1;
+    if (doneAttempts < 3) throw new TypeError('fetch failed');
+    return Response.json({ ok: true });
+  });
+  const client = new MachineClient({
+    serverUrl: 'https://server.test',
+    fetchImpl,
+    doneRetryDelaysMs: [1, 1, 1],
+  });
+  await client.token('step-net');
+  await client.done('step-net', { status: 'success' });
+  expect(tokenAttempts).toBe(2);
+  expect(doneAttempts).toBe(3);
+
+  let httpAttempts = 0;
+  const httpClient = new MachineClient({
+    serverUrl: 'https://server.test',
+    fetchImpl: async () => {
+      httpAttempts += 1;
+      return new Response('restarting', { status: 503 });
+    },
+    doneRetryDelaysMs: [1, 1, 1],
+  });
+  await expect(httpClient.done('step-503', { status: 'success' })).rejects.toBeInstanceOf(
+    MachineApiError,
+  );
+  expect(httpAttempts).toBe(1);
 });

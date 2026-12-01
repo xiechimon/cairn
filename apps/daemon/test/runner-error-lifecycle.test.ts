@@ -70,6 +70,8 @@ class FakeClient implements MachineApi {
   uploadNames: string[][] = [];
   rows: TranscriptRow[] = [];
   tokenError: unknown = null;
+  doneErrors: unknown[] = [];
+  doneCalls = 0;
 
   constructor(private readonly providerId: string) {}
 
@@ -135,6 +137,9 @@ class FakeClient implements MachineApi {
     _body: TranscriptUpload | string,
   ) {}
   async done(stepId: string, body: MachineDoneBody) {
+    this.doneCalls += 1;
+    const err = this.doneErrors.shift();
+    if (err !== undefined) throw err;
     this.doneBodies.push({ stepId, body });
   }
   async steer() {
@@ -224,7 +229,12 @@ function errorCycles(
 
 async function runLifecycleCase(
   scripts: StepEvent[][],
-  opts?: { providerId?: string; retryStormMax?: number; tokenError?: unknown },
+  opts?: {
+    providerId?: string;
+    retryStormMax?: number;
+    tokenError?: unknown;
+    doneErrors?: unknown[];
+  },
 ) {
   const providerId = opts?.providerId ?? 'gw-lc';
   const home = testTempDir('cairn-runner-lc-');
@@ -232,6 +242,7 @@ async function runLifecycleCase(
   const { logger, lines } = captureLogger();
   const client = new FakeClient(providerId);
   client.tokenError = opts?.tokenError ?? null;
+  client.doneErrors = [...(opts?.doneErrors ?? [])];
   const journal = new StepJournal(paths.outboxDir);
   const { backend, providers, counts } = scriptedStormBackend(scripts);
   const deps = {
@@ -552,6 +563,17 @@ describe('a runner crash after claim', () => {
     expect(client?.doneBodies[0]?.body).toMatchObject({ status: 'failed' });
     expect(client?.doneBodies[0]?.body.errorMessage).toContain('internal');
     expect(providers).toHaveLength(0);
+  });
+
+  test('retries done(failed) when reportCrash hits transient fetch failed errors', async () => {
+    const { client } = await runLifecycleCase([], {
+      providerId: 'gw-lc-done-retry',
+      tokenError: new MachineApiError(500, '{"error":"internal"}'),
+      doneErrors: [new TypeError('fetch failed'), new TypeError('fetch failed')],
+    });
+    expect(client.doneCalls).toBe(3);
+    expect(client.doneBodies).toHaveLength(1);
+    expect(client.doneBodies[0]?.body).toMatchObject({ status: 'failed' });
   });
 });
 

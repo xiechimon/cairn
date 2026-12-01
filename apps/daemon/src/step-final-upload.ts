@@ -12,6 +12,7 @@ import {
   isStepGoneError,
   isTransientUploadError,
   type MachineApi,
+  sendDoneWithRetry,
 } from './machine-client.js';
 import type { RunStepDeps } from './runner.js';
 import { readSessionJsonlForUpload } from './session-jsonl.js';
@@ -120,7 +121,7 @@ export async function resumePendingUpload(
   }
   const generation = entry.claimed?.step.generation;
   try {
-    await client.done(stepId, {
+    await sendDoneWithRetry(client, stepId, {
       ...doneBody,
       ...(generation !== undefined ? { generation } : {}),
     });

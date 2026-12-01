@@ -112,6 +112,7 @@ import {
   type MachineApi,
   MachineApiError,
   MachineClient,
+  sendDoneWithRetry,
 } from './machine-client.js';
 import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
@@ -1565,7 +1566,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         } else {
           logger.recover(`step ${stepRecord.id} has no local journal — reporting failed`);
           try {
-            await client.done(stepRecord.id, {
+            await sendDoneWithRetry(client, stepRecord.id, {
               status: 'failed',
               errorMessage: 'daemon journal lost across restart',
               generation: stepRecord.generation,
