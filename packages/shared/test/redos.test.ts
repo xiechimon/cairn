@@ -11,7 +11,6 @@ import { publicUrl } from '../src/public-url.js';
 import { planVerificationItems } from '../src/records/plan.js';
 import { mailSharedTranscript, orchestratedTodoIdOf } from '../src/records/prompts.js';
 import { systemRowOf } from '../src/records/system-row.js';
-import { ticketDedupeKey } from '../src/records/ticket-dedupe.js';
 import { selectSkillsForTask } from '../src/skill-inject.js';
 import { suggestSkillsForMessage } from '../src/skill-route.js';
 import {
@@ -40,7 +39,6 @@ const hostile: [string, () => unknown][] = [
   ['attachment token', () => renderAttachmentTokensToLabels('!['.repeat(N))],
   ['url scheme run', () => publicUrl('a'.repeat(LONG))],
   ['url query', () => publicUrl(`${'?'.repeat(LONG)}\n`)],
-  ['ticket path', () => ticketDedupeKey({ category: 'x', paths: [`${'/'.repeat(LONG)}x`] })],
   ['skill time expression', () => suggestSkillsForMessage('1'.repeat(LONG), [])],
   ['legacy failure row', () => systemRowOf(`构建步兜底报告：\n- 已知改动：${'（'.repeat(LONG)}x`)],
   ['error message address', () => otelErrorMessage('a.'.repeat(N))],

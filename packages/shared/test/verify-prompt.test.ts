@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest';
 import {
   buildVerifyStepPrompt,
   parseVerifyPromptMeta,
-  reconcileVerifyVerdict,
   verifyVerdictSchema,
 } from '../src/records/verify.js';
 
@@ -160,37 +159,6 @@ describe('Verification checklist item-by-item judgment (#1492)', () => {
     expect(parsed.evidence[1]?.item).toBeUndefined();
   });
 
-  test('failure mode 8: checklist item without evidence -> passed set false and named', () => {
-    const r = reconcileVerifyVerdict(
-      { passed: true, conclusion: '都过了', evidence: [{ path: 'docs/verify/1/a.json', item: 1 }] },
-      ITEMS,
-    );
-    expect(r.passed).toBe(false);
-    expect(r.conclusion).toContain('清单第 2 项无证据');
-    expect(r.conclusion).toContain('都过了');
-  });
-
-  test('every checklist item has evidence -> verdict untouched', () => {
-    const v = {
-      passed: true,
-      conclusion: 'ok',
-      evidence: [
-        { path: 'docs/verify/1/a.json', item: 1 },
-        { path: 'docs/verify/1/b.json', item: 2 },
-      ],
-    };
-    expect(reconcileVerifyVerdict(v, ITEMS)).toEqual(v);
-  });
-
-  test('version wall: evidence carries no item numbers (old daemon) -> not judged failed, conclusion states no item-by-item reconciliation was done', () => {
-    const r = reconcileVerifyVerdict(
-      { passed: true, conclusion: 'ok', evidence: [{ path: 'docs/verify/1/a.json' }] },
-      ITEMS,
-    );
-    expect(r.passed).toBe(true);
-    expect(r.conclusion).toContain('未逐项对账');
-  });
-
   test('item written as the string "2" is also accepted', () => {
     const parsed = verifyVerdictSchema.parse({
       passed: true,
@@ -198,11 +166,6 @@ describe('Verification checklist item-by-item judgment (#1492)', () => {
       evidence: [{ path: 'a', item: '2' }],
     });
     expect(parsed.evidence[0]?.item).toBe(2);
-  });
-
-  test('failure mode 9: no checklist -> verdict untouched', () => {
-    const v = { passed: true, conclusion: 'ok', evidence: [] };
-    expect(reconcileVerifyVerdict(v, [])).toEqual(v);
   });
 });
 

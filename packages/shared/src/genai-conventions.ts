@@ -60,12 +60,6 @@ export const CAIRN_ATTR = {
   persona: 'cairn.persona',
   sourceRef: 'cairn.source_ref',
   ciFixRounds: 'cairn.ci_fix_rounds',
-  costUsd: 'cairn.cost_usd',
-  outcomeMerged: 'cairn.outcome.merged',
-  outcomeRevertedWithin7d: 'cairn.outcome.reverted_within_7d',
-  outcomeFixedByLaterPr: 'cairn.outcome.fixed_by_later_pr',
-  attributionWhere: 'cairn.attribution.where',
-  attributionWhy: 'cairn.attribution.why',
   stepId: 'cairn.step_id',
   stepKind: 'cairn.step_kind',
   checkpointCommit: 'cairn.checkpoint_commit',
@@ -176,45 +170,6 @@ function compact(entries: Record<string, AttributeValue | null | undefined>): At
   return Object.fromEntries(
     Object.entries(entries).filter((entry): entry is [string, AttributeValue] => entry[1] != null),
   );
-}
-
-export function invokeAgentAttributes(build: {
-  buildId: string;
-  baseSha: string;
-  harnessHash: string;
-  persona: string | null;
-  agentId: string;
-  provider?: string;
-  model?: string;
-  ciFixRounds: number;
-  sourceRef: string | null;
-  outcome: {
-    merged: boolean | null;
-    revertedWithin7d: boolean | null;
-    fixedByLaterPr: boolean | null;
-    costTotal: number | null;
-  } | null;
-  attribution: { where: string; why: string } | null;
-}): Attributes {
-  return compact({
-    [GENAI_ATTR.operationName]: GENAI_OPERATION.invokeAgent,
-    [GENAI_ATTR.providerName]: build.provider,
-    [GENAI_ATTR.requestModel]: build.model,
-    [GENAI_ATTR.agentId]: build.agentId,
-    [GENAI_ATTR.agentName]: build.persona,
-    [CAIRN_ATTR.buildId]: build.buildId,
-    [CAIRN_ATTR.baseSha]: build.baseSha,
-    [CAIRN_ATTR.harnessHash]: build.harnessHash,
-    [CAIRN_ATTR.persona]: build.persona,
-    [CAIRN_ATTR.sourceRef]: build.sourceRef,
-    [CAIRN_ATTR.ciFixRounds]: build.ciFixRounds,
-    [CAIRN_ATTR.outcomeMerged]: build.outcome?.merged,
-    [CAIRN_ATTR.outcomeRevertedWithin7d]: build.outcome?.revertedWithin7d,
-    [CAIRN_ATTR.outcomeFixedByLaterPr]: build.outcome?.fixedByLaterPr,
-    [CAIRN_ATTR.costUsd]: build.outcome?.costTotal,
-    [CAIRN_ATTR.attributionWhere]: build.attribution?.where,
-    [CAIRN_ATTR.attributionWhy]: build.attribution?.why,
-  });
 }
 
 export function runtimeBuildAttributes(build: {

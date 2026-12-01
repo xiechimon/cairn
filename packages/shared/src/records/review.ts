@@ -45,7 +45,3 @@ export function parseReviewPromptMeta(prompt: string | null): ReviewPromptMeta |
     return null;
   }
 }
-
-export function hasBlockingFinding(verdict: ReviewVerdict): boolean {
-  return verdict.findings.some((f) => f.severity === 'blocking');
-}

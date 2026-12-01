@@ -264,16 +264,6 @@ export function currentAntigravityManagedInstall(root: string): AntigravityManag
   return antigravityCliInstalls(join(root, 'versions'))[0] ?? null;
 }
 
-export function pruneAntigravityVersions(
-  root: string,
-  protectedVersions: Iterable<string> = [],
-): void {
-  const keep = new Set<string>(protectedVersions);
-  const current = currentAntigravityManagedInstall(root);
-  if (current !== null) keep.add(current.version);
-  pruneVersions(join(root, 'versions'), keep);
-}
-
 export async function ensureAntigravityManagedInstall(
   options: AntigravityInstallOptions,
 ): Promise<AntigravityManagedBin | null> {

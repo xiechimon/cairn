@@ -1,4 +1,3 @@
-import { hasBlockingFinding } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { extractReviewVerdict, type ReviewVerdictExtraction } from '../src/review-findings.js';
 
@@ -197,7 +196,7 @@ describe('AI review findings extraction (M7 #330 / #700)', () => {
       if (f.line !== undefined) expect(typeof f.line).toBe('number');
     }
     expect(verdict.findings[0]?.line).toBe(12);
-    expect(hasBlockingFinding(verdict)).toBe(true);
+    expect(verdict.findings.some((f) => f.severity === 'blocking')).toBe(true);
   });
 
   test('#808 failure mode 6: some findings bad (severity outside vocabulary) → good entries kept + bad entries dropped + conclusion annotated', () => {
@@ -215,7 +214,7 @@ describe('AI review findings extraction (M7 #330 / #700)', () => {
     ]);
     expect(verdict.findings.map((f) => f.id)).toEqual(['1', '3']);
     expect(verdict.findings[1]?.line).toBe(9);
-    expect(hasBlockingFinding(verdict)).toBe(true);
+    expect(verdict.findings.some((f) => f.severity === 'blocking')).toBe(true);
     expect(verdict.conclusion).toContain('两处需修');
     expect(verdict.conclusion).toContain('1 条 finding 因格式问题被丢弃');
     expect(verdict.conclusion).toContain('id=2');
@@ -268,7 +267,7 @@ describe('AI review findings extraction (M7 #330 / #700)', () => {
       ),
     ]);
     expect(verdict.findings).toHaveLength(1);
-    expect(hasBlockingFinding(verdict)).toBe(true);
+    expect(verdict.findings.some((f) => f.severity === 'blocking')).toBe(true);
     expect(verdict.conclusion).toContain('被丢弃');
   });
 });

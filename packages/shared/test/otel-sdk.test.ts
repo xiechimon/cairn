@@ -4,7 +4,6 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   type CairnSpan,
   createCairnTracing,
-  exportCairnSpans,
   type OtlpTarget,
   otlpRootSpanIdOfBuild,
   otlpStepSpanIdOfBuild,
@@ -116,10 +115,30 @@ function spans(): CairnSpan[] {
 
 const byName = (list: WireSpan[], name: string) => list.find((span) => span.name === name);
 
-describe('exportCairnSpans', () => {
+async function sendViaTracing(
+  target: OtlpTarget,
+  resource: Record<string, string>,
+  scope: string,
+  list: readonly CairnSpan[],
+  timeoutMs?: number,
+): Promise<Error[]> {
+  const errors: Error[] = [];
+  const tracing = createCairnTracing(
+    target,
+    resource,
+    scope,
+    (error) => errors.push(error),
+    timeoutMs,
+  );
+  tracing.record(list);
+  await tracing.shutdown();
+  return errors;
+}
+
+describe('createCairnTracing export behavior', () => {
   test('keeps derived trace and span ids and joins children to a parent from another process', async () => {
     const sink = await capture();
-    await exportCairnSpans(sink.target, { 'service.name': 'cairn' }, 'cairn.test', spans());
+    await sendViaTracing(sink.target, { 'service.name': 'cairn' }, 'cairn.test', spans());
     const sent = sink.requests.flatMap((r) => r.spans);
     expect(sent).toHaveLength(3);
     const root = byName(sent, 'invoke_agent');
@@ -140,13 +159,13 @@ describe('exportCairnSpans', () => {
   test('a span under a synthetic remote parent is sampled and exported', async () => {
     const sink = await capture();
     const [, , chat] = spans();
-    await exportCairnSpans(sink.target, {}, 'cairn.test', [chat as CairnSpan]);
+    await sendViaTracing(sink.target, {}, 'cairn.test', [chat as CairnSpan]);
     expect(sink.requests.flatMap((r) => r.spans).map((s) => s.name)).toEqual(['chat m']);
   });
 
   test('exports the given epoch times, including epoch 0, never process-relative ones', async () => {
     const sink = await capture();
-    await exportCairnSpans(sink.target, {}, 'cairn.test', [
+    await sendViaTracing(sink.target, {}, 'cairn.test', [
       { name: 'zero', kind: 'internal', startMs: 0, endMs: 0, attributes: {} },
       { name: 'small', kind: 'internal', startMs: 1_000, endMs: 2_500, attributes: {} },
       {
@@ -169,7 +188,7 @@ describe('exportCairnSpans', () => {
 
   test('sends the configured headers, an explicit resource without telemetry.sdk, kinds, status and attributes', async () => {
     const sink = await capture();
-    await exportCairnSpans(sink.target, { 'service.name': 'cairn' }, 'cairn.test', spans());
+    await sendViaTracing(sink.target, { 'service.name': 'cairn' }, 'cairn.test', spans());
     expect(sink.requests[0]?.headers.authorization).toBe('Basic cGs6c2s=');
     expect(sink.requests[0]?.headers['x-langfuse-ingestion-version']).toBe('4');
     expect(sink.requests[0]?.headers['content-type']).toContain('application/json');
@@ -190,14 +209,16 @@ describe('exportCairnSpans', () => {
 
   test('retries a transient 503 and then succeeds', async () => {
     const sink = await capture([503]);
-    await exportCairnSpans(sink.target, {}, 'cairn.test', spans());
+    const errors = await sendViaTracing(sink.target, {}, 'cairn.test', spans());
+    expect(errors).toEqual([]);
     expect(sink.requests).toHaveLength(1);
     expect(sink.requests[0]?.spans).toHaveLength(3);
   });
 
-  test('rejects when the endpoint keeps refusing', async () => {
+  test('reports error when the endpoint keeps refusing', async () => {
     const sink = await capture([400]);
-    await expect(exportCairnSpans(sink.target, {}, 'cairn.test', spans())).rejects.toThrow();
+    const errors = await sendViaTracing(sink.target, {}, 'cairn.test', spans());
+    expect(errors).toHaveLength(1);
   });
 });
 
@@ -240,28 +261,19 @@ describe('createCairnTracing', () => {
 });
 
 describe('SDK exporter configuration isolation', () => {
-  test.each(['direct', 'batched'] as const)(
-    '%s excludes ambient collector headers and restores the environment',
-    async (mode) => {
-      const sink = await capture();
-      vi.stubEnv('OTEL_EXPORTER_OTLP_HEADERS', 'x-other-collector=generic,authorization=ambient');
-      vi.stubEnv('OTEL_EXPORTER_OTLP_TRACES_HEADERS', 'x-trace-collector=trace');
-      if (mode === 'direct') {
-        await exportCairnSpans(sink.target, {}, 'cairn.test', spans());
-      } else {
-        const tracing = createCairnTracing(sink.target, {}, 'cairn.test');
-        tracing.record(spans());
-        await tracing.shutdown();
-      }
-      expect(sink.requests[0]?.headers.authorization).toBe(sink.target.headers.authorization);
-      expect(sink.requests[0]?.headers['x-other-collector']).toBeUndefined();
-      expect(sink.requests[0]?.headers['x-trace-collector']).toBeUndefined();
-      expect(process.env.OTEL_EXPORTER_OTLP_HEADERS).toBe(
-        'x-other-collector=generic,authorization=ambient',
-      );
-      expect(process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS).toBe('x-trace-collector=trace');
-    },
-  );
+  test('excludes ambient collector headers and restores the environment', async () => {
+    const sink = await capture();
+    vi.stubEnv('OTEL_EXPORTER_OTLP_HEADERS', 'x-other-collector=generic,authorization=ambient');
+    vi.stubEnv('OTEL_EXPORTER_OTLP_TRACES_HEADERS', 'x-trace-collector=trace');
+    await sendViaTracing(sink.target, {}, 'cairn.test', spans());
+    expect(sink.requests[0]?.headers.authorization).toBe(sink.target.headers.authorization);
+    expect(sink.requests[0]?.headers['x-other-collector']).toBeUndefined();
+    expect(sink.requests[0]?.headers['x-trace-collector']).toBeUndefined();
+    expect(process.env.OTEL_EXPORTER_OTLP_HEADERS).toBe(
+      'x-other-collector=generic,authorization=ambient',
+    );
+    expect(process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS).toBe('x-trace-collector=trace');
+  });
 
   test('restores ambient configuration when exporter construction throws', () => {
     vi.stubEnv('OTEL_EXPORTER_OTLP_HEADERS', 'x-other-collector=generic');
@@ -288,15 +300,14 @@ describe('SDK exporter configuration isolation', () => {
     });
     const started = Date.now();
     try {
-      await expect(
-        exportCairnSpans(
-          { url: new URL('http://127.0.0.1:1/v1/traces'), headers: {} },
-          {},
-          'cairn.test',
-          spans(),
-          50,
-        ),
-      ).rejects.toThrow();
+      const errors = await sendViaTracing(
+        { url: new URL('http://127.0.0.1:1/v1/traces'), headers: {} },
+        {},
+        'cairn.test',
+        spans(),
+        50,
+      );
+      expect(errors.length).toBeGreaterThan(0);
       expect(sockets.length).toBeGreaterThan(0);
       expect(Date.now() - started).toBeLessThan(500);
       expect(sockets.every((socket) => socket.destroyed)).toBe(true);

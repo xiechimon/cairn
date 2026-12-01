@@ -163,22 +163,3 @@ export function buildVerifyStepPrompt(args: {
   ];
   return sections.join('\n');
 }
-
-export function reconcileVerifyVerdict(
-  verdict: VerifyVerdict,
-  items: readonly string[],
-): VerifyVerdict {
-  if (items.length === 0) return verdict;
-  if (!verdict.evidence.some((e) => e.item !== undefined)) {
-    return { ...verdict, conclusion: `证据未按清单编号，未逐项对账。${verdict.conclusion}` };
-  }
-  const covered = new Set(verdict.evidence.map((e) => e.item));
-  const missing = items.map((_, i) => i + 1).filter((n) => !covered.has(n));
-  if (missing.length === 0) return verdict;
-  const named = missing.map((n) => `第 ${n} 项`).join('、');
-  return {
-    ...verdict,
-    passed: false,
-    conclusion: `清单${named}无证据。${verdict.conclusion}`,
-  };
-}

@@ -18,7 +18,6 @@ import { todoRecordSchema } from './todo.js';
 import { tokenUsageSchema } from './token-usage.js';
 import { userRecordSchema } from './user.js';
 
-export * from '../failure-review.js';
 export * from './agent.js';
 export * from './api-key.js';
 export * from './artifact.js';
@@ -77,7 +76,6 @@ export * from './task-request.js';
 export * from './tasks.js';
 export * from './team.js';
 export * from './thread-pr.js';
-export * from './ticket-dedupe.js';
 export * from './todo.js';
 export * from './token-usage.js';
 export * from './top-models.js';

@@ -10,14 +10,13 @@ import {
   type Tracer,
   trace,
 } from '@opentelemetry/api';
-import { ExportResultCode, W3CTraceContextPropagator } from '@opentelemetry/core';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
   BatchSpanProcessor,
   type IdGenerator,
   RandomIdGenerator,
-  type ReadableSpan,
   type SpanProcessor,
   TracerProvider,
 } from '@opentelemetry/sdk-trace';
@@ -263,37 +262,6 @@ function otlpExporter(target: OtlpTarget, timeoutMs: number): OTLPTraceExporter 
     });
   } finally {
     for (const [key, value] of ambient) process.env[key] = value;
-  }
-}
-
-export async function exportCairnSpans(
-  target: OtlpTarget,
-  resource: Attributes,
-  scope: string,
-  spans: readonly CairnSpan[],
-  timeoutMs = EXPORT_TIMEOUT_MS,
-): Promise<void> {
-  const ended: ReadableSpan[] = [];
-  const recorder = spanRecorder(resource, scope, {
-    onStart: () => {},
-    onEnd: (span) => {
-      ended.push(span);
-    },
-    forceFlush: async () => {},
-    shutdown: async () => {},
-  });
-  recorder.record(spans);
-  await recorder.provider.shutdown();
-  const exporter = otlpExporter(target, timeoutMs);
-  try {
-    await new Promise<void>((resolve, reject) => {
-      exporter.export(ended, (result) => {
-        if (result.code === ExportResultCode.SUCCESS) resolve();
-        else reject(result.error ?? new Error('OTLP export failed'));
-      });
-    });
-  } finally {
-    await exporter.shutdown();
   }
 }
 

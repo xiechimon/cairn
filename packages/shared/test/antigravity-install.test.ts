@@ -21,7 +21,6 @@ import {
   ensureAntigravityManagedInstall,
   isLinuxNoexecMount,
   parseAntigravityCliRelease,
-  pruneAntigravityVersions,
 } from '../src/node/antigravity-install.js';
 
 const tmp = makeTestTempDir('ag-install-');
@@ -358,9 +357,21 @@ describe('antigravity managed install', () => {
     expect(existsSync(join(root, 'versions', OLD_CLI_VERSION))).toBe(true);
     expect(existsSync(join(root, 'versions', CLI_VERSION))).toBe(true);
 
-    pruneAntigravityVersions(root);
+    const nextVersion = '1.5.17';
+    const nextFixture = makeTar(join(dir, 'next2'), nextVersion);
+    await ensureAntigravityManagedInstall({
+      ...options(
+        root,
+        {
+          version: nextVersion,
+          url: archiveUrl(nextVersion, 'darwin-arm', 'cli_mac_arm64.tar.gz'),
+          sha512: nextFixture.sha512,
+        },
+        nextFixture,
+      ),
+    });
     expect(existsSync(join(root, 'versions', OLD_CLI_VERSION))).toBe(false);
-    expect(existsSync(join(root, 'versions', CLI_VERSION))).toBe(true);
+    expect(existsSync(join(root, 'versions', nextVersion))).toBe(true);
   });
 
   test('a failed validation keeps the previous runtime', async () => {
