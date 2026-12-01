@@ -3,6 +3,11 @@
   "surfaces": [
     {
       "type": "runner-device-field",
+      "key": "machine.devicePublicKey",
+      "userScenario": "Nothing to set: each computer makes a private key that never leaves it and shows Cairn only the public half, so its sign-in lasts ten minutes at a time and renews itself; a log or screenshot with a pasted credential is useless minutes later, and Delete Runner on a lost computer ends access at once."
+    },
+    {
+      "type": "runner-device-field",
       "key": "machine.capabilities.modelTurnProbe",
       "userScenario": "A Runner advertises support for a one-turn diagnostic so a subscription model test runs on the right computer without creating a task."
     },
@@ -406,16 +411,6 @@
       "key": "CAIRN_VITEST_SELECTION",
       "scope": "dev-tooling",
       "userScenario": "Nothing to set: the repository's own CI sets it on a preflight run so each light vitest shard runs only the test files that change can reach."
-    },
-    {
-      "type": "runner-device-field",
-      "key": "machine.tokenReauthRequired",
-      "userScenario": "Nothing to set: set automatically when you rotate an offline Runner's token so its row in Settings -> Runners shows the one reconnect command until that computer reconnects."
-    },
-    {
-      "type": "runner-device-field",
-      "key": "machine.pendingTokenHash",
-      "userScenario": "Nothing to set: holds the hashed replacement Runner token in SQLite during an online token rotation so a server restart between claim and ack recovers cleanly without split-brain credentials."
     },
     {
       "type": "env",

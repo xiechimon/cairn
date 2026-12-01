@@ -81,10 +81,6 @@ import {
   ownedStepRow,
   profileForStep,
 } from './machine-deps.js';
-import {
-  cancelMachineTokenRotation,
-  scheduleMachineTokenRotation,
-} from './machine-token-rotation-schedule.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { LocalSkill } from './skills.js';
 import { listSkillFiles, readSkillFileBytes, scanLocalSkills } from './skills.js';
@@ -247,14 +243,6 @@ export function fetchStop(
   return { discard: pending?.stepId === stepId ? pending.discard : null };
 }
 
-export function findMachineByToken(db: Db, token: string) {
-  return db
-    .select()
-    .from(machine)
-    .where(eq(machine.tokenHash, hashCredential(token)))
-    .get();
-}
-
 export function findApiKeyByPlain(db: Db, plain: string) {
   return db
     .select()
@@ -279,7 +267,6 @@ export function toMachineRecord(row: typeof machine.$inferSelect, runningSteps?:
     latestCliVersion: row.latestCliVersion,
     kind: row.kind,
     enabledRuntimes: availableRuntimes(row),
-    ...(row.tokenReauthRequired ? { tokenReauthRequired: true } : {}),
     ...(runningSteps !== undefined ? { runningSteps } : {}),
     capabilities: parseStoredCapabilities(row.capabilities),
     ...(login.success ? { claudeLogin: login.data } : {}),
@@ -499,6 +486,7 @@ export function enrollMachine(
     capabilities?: unknown;
     hostKey?: string;
     legacyHostKeys?: readonly string[];
+    devicePublicKey?: string;
   },
 ): { machineId: string; token: string; teamId: string; serverUrl: string } {
   const { db } = deps;
@@ -510,11 +498,9 @@ export function enrollMachine(
   const hostKey = input.hostKey ?? null;
   const legacyHostKeys = input.legacyHostKeys ?? [];
   const keys = presentedHostKeys(hostKey, legacyHostKeys);
-  const byHost = pickPrimaryHostMatch(
-    machinesByHostKeys(db, input.teamId, keys),
-    hostKey,
-    legacyHostKeys,
-  );
+  const byHost =
+    machineByDeviceKey(db, input.teamId, input.devicePublicKey) ??
+    pickPrimaryHostMatch(machinesByHostKeys(db, input.teamId, keys), hostKey, legacyHostKeys);
   const byKey =
     byHost === undefined
       ? db
@@ -547,8 +533,7 @@ export function enrollMachine(
       db.update(machine)
         .set({
           tokenHash: token.hash,
-          pendingTokenHash: null,
-          tokenReauthRequired: false,
+          devicePublicKey: null,
           name: input.name,
           apiKeyId: input.keyId,
           retiredAt: null,
@@ -587,11 +572,9 @@ export function enrollMachine(
       return retired;
     });
     notifyRetiredMachines(deps, input.teamId, retiredIds);
-    for (const retiredId of retiredIds) cancelMachineTokenRotation(db, retiredId);
     if (deps.machineHub.isConnected(existing.id)) deps.machineHub.revokeMachine(existing.id);
     beginMachineStarting(deps, existing);
     adoptAsDefaultIfUnset(db, input.teamId, existing.id);
-    scheduleMachineTokenRotation(db, existing.id);
     return {
       machineId: existing.id,
       token: token.plain,
@@ -631,10 +614,8 @@ export function enrollMachine(
     ];
   });
   notifyRetiredMachines(deps, input.teamId, retiredIds);
-  for (const retiredId of retiredIds) cancelMachineTokenRotation(db, retiredId);
   beginMachineStarting(deps, { id: machineId, teamId: input.teamId, online: false });
   adoptAsDefaultIfUnset(db, input.teamId, machineId);
-  scheduleMachineTokenRotation(db, machineId);
   return { machineId, token: token.plain, teamId: input.teamId, serverUrl: input.serverUrl };
 }
 
@@ -648,19 +629,27 @@ function refuseWhileRunnerServing(
   });
 }
 
+function machineByDeviceKey(db: Db, teamId: string, devicePublicKey: string | undefined) {
+  if (devicePublicKey === undefined) return undefined;
+  return db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), eq(machine.devicePublicKey, devicePublicKey)))
+    .get();
+}
+
 function enrollmentExistingRow(
   db: Db,
   teamId: string,
   name: string | undefined,
   hostKey: string | null,
   legacyHostKeys: readonly string[] = [],
+  devicePublicKey?: string,
 ) {
   const keys = presentedHostKeys(hostKey, legacyHostKeys);
-  const byHost = pickPrimaryHostMatch(
-    machinesByHostKeys(db, teamId, keys),
-    hostKey,
-    legacyHostKeys,
-  );
+  const byHost =
+    machineByDeviceKey(db, teamId, devicePublicKey) ??
+    pickPrimaryHostMatch(machinesByHostKeys(db, teamId, keys), hostKey, legacyHostKeys);
   if (byHost !== undefined) return byHost;
   return name === undefined ? undefined : localMachineRow(db, teamId, name);
 }
@@ -733,6 +722,7 @@ export function authorizeEnrollmentMachine(
     fromLocalHost: boolean;
     hostKey?: string;
     legacyHostKeys?: readonly string[];
+    devicePublicKey?: string;
     retireToken?: string;
   },
 ): { machineId: string; token: string; teamId: string; serverUrl: string } {
@@ -742,7 +732,14 @@ export function authorizeEnrollmentMachine(
   const hostKey = input.hostKey ?? null;
   const legacyHostKeys = input.legacyHostKeys ?? [];
   const keys = presentedHostKeys(hostKey, legacyHostKeys);
-  const existing = enrollmentExistingRow(db, input.teamId, input.name, hostKey, legacyHostKeys);
+  const existing = enrollmentExistingRow(
+    db,
+    input.teamId,
+    input.name,
+    hostKey,
+    legacyHostKeys,
+    input.devicePublicKey,
+  );
   const claimsLocal = existing?.kind === 'local' || isLocal;
   if (claimsLocal && !input.ownerApproved) {
     throw new HttpError(403, LOCAL_MACHINE_NEEDS_OWNER_REFUSAL);
@@ -779,8 +776,7 @@ export function authorizeEnrollmentMachine(
       db.update(machine)
         .set({
           tokenHash: token.hash,
-          pendingTokenHash: null,
-          tokenReauthRequired: false,
+          devicePublicKey: null,
           name: existing.kind === 'local' || isLocal ? hostname() : input.name,
           apiKeyId: null,
           retiredAt: null,
@@ -841,11 +837,9 @@ export function authorizeEnrollmentMachine(
       return retired;
     });
     notifyRetiredMachines(deps, input.teamId, retiredIds);
-    for (const retiredId of retiredIds) cancelMachineTokenRotation(db, retiredId);
     if (deps.machineHub.isConnected(existing.id)) deps.machineHub.revokeMachine(existing.id);
     beginMachineStarting(deps, existing);
     adoptAsDefaultIfUnset(db, input.teamId, existing.id);
-    scheduleMachineTokenRotation(db, existing.id);
     return {
       machineId: existing.id,
       token: token.plain,
@@ -883,10 +877,8 @@ export function authorizeEnrollmentMachine(
     });
   });
   notifyRetiredMachines(deps, input.teamId, retiredIds);
-  for (const retiredId of retiredIds) cancelMachineTokenRotation(db, retiredId);
   beginMachineStarting(deps, { id: machineId, teamId: input.teamId, online: false });
   adoptAsDefaultIfUnset(db, input.teamId, machineId);
-  scheduleMachineTokenRotation(db, machineId);
   return { machineId, token: token.plain, teamId: input.teamId, serverUrl: input.serverUrl };
 }
 
@@ -936,7 +928,6 @@ export function markPresence(
       .set({
         ...(admitOnline ? { online: true } : {}),
         ...(backfilledHostKey !== undefined ? { hostKey: backfilledHostKey } : {}),
-        tokenReauthRequired: false,
         lastSeenAt: nowMs(),
         ...(body.cliVersion !== undefined ? { latestCliVersion: body.cliVersion } : {}),
         ...(body.claudeCode !== undefined ? { claudeCodeReport: body.claudeCode } : {}),
@@ -978,7 +969,6 @@ export function markPresence(
     JSON.stringify(merged.githubPush) !== JSON.stringify(row.capabilities?.githubPush);
   if (
     becameOnline ||
-    row.tokenReauthRequired ||
     loginChanged ||
     computerChanged ||
     strainChanged ||
@@ -1185,10 +1175,10 @@ export function markConnected(deps: Pick<MachineDeps, 'db' | 'hub'>, machineId: 
   const row = db.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!row) return;
   db.update(machine)
-    .set({ online: true, lastSeenAt: nowMs(), tokenReauthRequired: false })
+    .set({ online: true, lastSeenAt: nowMs() })
     .where(eq(machine.id, machineId))
     .run();
-  if (!row.online || row.tokenReauthRequired) {
+  if (!row.online) {
     hub.publish(row.teamId, () => ({ type: 'machine_presence', machineId, online: true }));
   }
 }

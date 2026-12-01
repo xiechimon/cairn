@@ -32,7 +32,6 @@ describe('machines.ts facade', () => {
       'fetchSteer',
       'fetchStop',
       'findApiKeyByPlain',
-      'findMachineByToken',
       'finishStep',
       'heartbeatStep',
       'isChiefConversation',

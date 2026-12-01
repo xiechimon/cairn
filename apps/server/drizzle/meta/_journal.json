@@ -2024,6 +2024,20 @@
       "when": 1796097336166,
       "tag": "0296_retire_cairn_browser",
       "breakpoints": true
+    },
+    {
+      "idx": 297,
+      "version": "6",
+      "when": 1796104232004,
+      "tag": "0297_drop_runner_token_rotation",
+      "breakpoints": true
+    },
+    {
+      "idx": 298,
+      "version": "6",
+      "when": 1796104539925,
+      "tag": "0298_machine_device_public_key",
+      "breakpoints": true
     }
   ]
 }

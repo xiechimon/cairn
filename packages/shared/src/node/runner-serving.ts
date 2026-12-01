@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { type MachineJson, machineJsonSchema } from '../protocol/executor.js';
 import { machineRecordSchema } from '../records/machine.js';
 import { standardLegacyRunnerHomes } from './host-identity.js';
+import { storedMachineBearer } from './runner-credential.js';
 
 const MAX_MACHINE_JSON_BYTES = 16_384;
 const DEFAULT_PROBE_TIMEOUT_MS = 4_000;
@@ -58,18 +59,20 @@ export async function findServingRunner(opts: {
     return null;
   }
   const seenHomes = new Set<string>();
-  const seenTokens = new Set<string>();
+  const seenMachines = new Set<string>();
   for (const home of opts.homes) {
     const resolved = resolve(home);
     if (seenHomes.has(resolved)) continue;
     seenHomes.add(resolved);
     const machine = readMachineJson(resolved);
-    if (machine === undefined || seenTokens.has(machine.token)) continue;
-    seenTokens.add(machine.token);
+    if (machine === undefined || seenMachines.has(machine.machineId)) continue;
+    seenMachines.add(machine.machineId);
     let record: unknown;
     try {
+      const bearer = await storedMachineBearer(resolved, machine, origin, fetchImpl);
+      if (bearer === undefined) continue;
       const response = await fetchImpl(`${origin}/api/machine/me`, {
-        headers: { Authorization: `Bearer ${machine.token}` },
+        headers: { Authorization: `Bearer ${bearer}` },
         redirect: 'error',
         signal: AbortSignal.timeout(timeoutMs),
       });

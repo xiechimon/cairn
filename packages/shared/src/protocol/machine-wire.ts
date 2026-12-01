@@ -7,7 +7,7 @@ import {
   antigravityProbedModelSchema,
 } from '../antigravity-subscription.js';
 import { backgroundTaskSchema } from '../background-task.js';
-import { MACHINE_TOKEN_PATTERN } from '../brand.js';
+import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
 import { claudeRateLimitReportSchema } from '../records/claude-rate-limit.js';
 import { epochMs, recordId } from '../records/common.js';
 import { hostKeySchema, machineRecordSchema } from '../records/machine.js';
@@ -60,6 +60,13 @@ import { workspaceFileInstanceSchema, workspaceFileReadEventSchema } from './wor
 const legacyHostKeysSchema = z.array(hostKeySchema).max(8);
 const retireMachineTokenSchema = z.string().regex(MACHINE_TOKEN_PATTERN);
 
+export const MACHINE_ENROLL_CHALLENGE_SUBJECT = 'enroll';
+export const machineDeviceProofShape = {
+  devicePublicKey: z.string().regex(MACHINE_DEVICE_KEY_PATTERN).optional(),
+  deviceChallenge: z.string().min(1).max(256).optional(),
+  deviceSignature: z.string().regex(MACHINE_DEVICE_KEY_PATTERN).optional(),
+};
+
 export const machineEnrollBodySchema = z.object({
   teamId: recordId,
   name: z.string().optional(),
@@ -68,10 +75,13 @@ export const machineEnrollBodySchema = z.object({
   capabilities: z.unknown().optional(),
   hostKey: hostKeySchema.optional(),
   legacyHostKeys: legacyHostKeysSchema.optional(),
+  ...machineDeviceProofShape,
 });
 export type MachineEnrollBody = z.infer<typeof machineEnrollBodySchema>;
 
-export const machineEnrollResponseSchema = machineJsonSchema.omit({ hostKey: true });
+export const machineEnrollResponseSchema = machineJsonSchema
+  .omit({ hostKey: true, token: true })
+  .extend({ token: machineJsonSchema.shape.token.unwrap() });
 export type MachineEnrollResponse = z.infer<typeof machineEnrollResponseSchema>;
 
 export const MACHINE_ENROLL_TTL_MS = 600_000;
@@ -81,6 +91,7 @@ export const machineEnrollStartBodySchema = z.object({
   name: z.string().optional(),
   hostKey: hostKeySchema.optional(),
   legacyHostKeys: legacyHostKeysSchema.optional(),
+  ...machineDeviceProofShape,
 });
 export const machineEnrollStartResponseSchema = z.object({
   enrollId: z.string(),
@@ -124,6 +135,32 @@ export function normalizeEnrollCode(code: string): string {
 }
 
 export const machineMeResponseSchema = machineRecordSchema;
+
+export const MACHINE_ACCESS_TOKEN_PREFIX = 'cmt1.';
+export const MACHINE_CREDENTIAL_SIGNATURE_PURPOSE = 'cairn-machine-credential-v1';
+
+export const machineCredentialBindBodySchema = z.object({
+  devicePublicKey: z.string().regex(MACHINE_DEVICE_KEY_PATTERN),
+});
+export type MachineCredentialBindBody = z.infer<typeof machineCredentialBindBodySchema>;
+
+export const machineCredentialChallengeBodySchema = z.object({
+  machineId: recordId.or(z.literal(MACHINE_ENROLL_CHALLENGE_SUBJECT)),
+});
+export const machineCredentialChallengeResponseSchema = z.object({
+  challenge: z.string().min(1).max(256),
+});
+
+export const machineCredentialTokenBodySchema = z.object({
+  machineId: recordId,
+  challenge: z.string().min(1).max(256),
+  signature: z.string().regex(MACHINE_DEVICE_KEY_PATTERN),
+});
+export const machineCredentialTokenResponseSchema = z.object({
+  token: z.string().startsWith(MACHINE_ACCESS_TOKEN_PREFIX).max(512),
+  expiresInMs: z.number().int().positive(),
+});
+export type MachineCredentialTokenResponse = z.infer<typeof machineCredentialTokenResponseSchema>;
 
 export const machinePresenceBodySchema = z.object({
   computers: computerPresenceListSchema.optional(),
@@ -438,7 +475,6 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('computer'), call: computerCallSchema }),
   z.object({ type: z.literal('computer.screen'), channel: computerScreenRequestSchema }),
   z.object({ type: z.literal('runtime.update'), runtime: managedUpdateRuntimeSchema }),
-  z.object({ type: z.literal('token.rotate'), rotationId: z.string().min(1).max(64) }),
   z.object({ type: z.literal('im.attach'), connId: z.string().min(1).max(128) }),
   z.object({ type: z.literal('im.detach'), connId: z.string().min(1).max(128) }),
   z.object({
@@ -737,24 +773,6 @@ export const machineLocaleResponseSchema = z.object({
 });
 export type MachineLocaleResponse = z.infer<typeof machineLocaleResponseSchema>;
 
-export const machineTokenRotateClaimBodySchema = z.object({
-  rotationId: z.string().min(1).max(64),
-  connectionId: z.string().min(1).max(64),
-  hostKey: hostKeySchema.optional(),
-  legacyHostKeys: legacyHostKeysSchema.optional(),
-});
-export type MachineTokenRotateClaimBody = z.infer<typeof machineTokenRotateClaimBodySchema>;
-
-export const machineTokenRotateClaimResponseSchema = z.object({
-  token: z.string().regex(MACHINE_TOKEN_PATTERN),
-});
-export type MachineTokenRotateClaimResponse = z.infer<typeof machineTokenRotateClaimResponseSchema>;
-
-export const machineTokenRotateAckBodySchema = z.object({
-  rotationId: z.string().min(1).max(64),
-});
-export type MachineTokenRotateAckBody = z.infer<typeof machineTokenRotateAckBodySchema>;
-
 export const MACHINE_WIRE_EXTENSIONS = [
   {
     method: 'POST',
@@ -881,15 +899,21 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
-    path: '/api/machine/token-rotate/claim',
+    path: '/api/machine/credential/bind',
     reason:
-      '[design] Claim a staged replacement runner token on the active connection (docs/design/runner-token-rotation.md)',
+      '[design] One-time registration of the Runner device public key with the pairing token (docs/design/runner-short-lived-credentials.md)',
   },
   {
     method: 'POST',
-    path: '/api/machine/token-rotate/ack',
+    path: '/api/machine/credential/challenge',
     reason:
-      '[design] Acknowledge persisted replacement runner token authenticated with the new token (docs/design/runner-token-rotation.md)',
+      '[design] Server-generated challenge a Runner signs with its device key (docs/design/runner-short-lived-credentials.md)',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/credential/token',
+    reason:
+      '[design] Exchange a signed challenge for a short-lived Runner access token (docs/design/runner-short-lived-credentials.md)',
   },
 ] as const;
 

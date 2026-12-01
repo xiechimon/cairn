@@ -23,6 +23,12 @@ import {
   RUNNER_ALREADY_SERVING_CODE,
 } from '@cairn/shared';
 import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
+import {
+  type DeviceKey,
+  ensureDeviceKey,
+  proveDeviceKey,
+  storedMachineBearer,
+} from '@cairn/shared/runner-credential';
 import { runnerLockHeldByOther } from '@cairn/shared/runner-lock';
 import { findServingRunner, runnerServingHomes } from '@cairn/shared/runner-serving';
 import {
@@ -106,13 +112,16 @@ async function postJson(
 }
 
 async function verifyStoredMachine(
+  home: string,
   origin: string,
-  token: string,
+  machine: MachineJson,
   fetchImpl: typeof fetch,
 ): Promise<boolean> {
   try {
+    const bearer = await storedMachineBearer(home, machine, origin, fetchImpl);
+    if (bearer === undefined) return false;
     const response = await fetchImpl(`${origin}/api/machine/me`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${bearer}` },
       redirect: 'error',
       signal: AbortSignal.timeout(5_000),
     });
@@ -123,6 +132,7 @@ async function verifyStoredMachine(
 }
 
 async function enrollLocalMachine(
+  deviceKey: DeviceKey,
   origin: string,
   ownerToken: string,
   ownerChannelKey: string,
@@ -132,11 +142,13 @@ async function enrollLocalMachine(
   authMode: 'token' | 'session',
   fetchImpl: typeof fetch,
 ): Promise<MachineJson> {
+  const deviceProof = (await proveDeviceKey(origin, deviceKey, fetchImpl)) ?? {};
   const started = machineEnrollStartResponseSchema.parse(
     await postJson(
       `${origin}/api/machine/enroll/start`,
       {
         name: hostname(),
+        ...deviceProof,
         ...(hostKey !== undefined ? { hostKey } : {}),
         ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
       },
@@ -266,7 +278,7 @@ export async function startLocalRunner(options: RunnerOptions): Promise<LocalRun
   if (serving !== null) throw new RunnerAlreadyServingError(serving.home);
   const reuseExisting =
     previous !== undefined &&
-    (await verifyStoredMachine(options.origin, previous.token, fetchImpl));
+    (await verifyStoredMachine(options.home, options.origin, previous, fetchImpl));
   if (reuseExisting && previous.serverUrl !== options.origin) {
     writeMachineJson(options.home, { ...previous, serverUrl: options.origin });
   }
@@ -274,6 +286,7 @@ export async function startLocalRunner(options: RunnerOptions): Promise<LocalRun
     const retireToken = previous?.token ?? siblingStored[0]?.token;
     writeMachineJson(options.home, {
       ...(await enrollLocalMachine(
+        ensureDeviceKey(options.home),
         options.origin,
         options.ownerToken,
         options.ownerChannelKey,

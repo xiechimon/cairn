@@ -15,6 +15,9 @@ import {
   machineClaimBodySchema,
   machineComputerFramesBodySchema,
   machineComputerRelayBodySchema,
+  machineCredentialBindBodySchema,
+  machineCredentialChallengeBodySchema,
+  machineCredentialTokenBodySchema,
   machineDoneBodySchema,
   machineEnrollBodySchema,
   machineEnrollConfirmBodySchema,
@@ -28,8 +31,6 @@ import {
   machinePresenceBodySchema,
   machineSteerAckBodySchema,
   machineThinkingDeltaBodySchema,
-  machineTokenRotateAckBodySchema,
-  machineTokenRotateClaimBodySchema,
   machineToolBodySchema,
   machineToolRelayBodySchema,
   machineTranscriptDeltaBodySchema,
@@ -45,10 +46,10 @@ import {
   SESSION_FILE_NAME,
   transcriptUploadSchema,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import type { AppContext } from './context.js';
-import { type machine as machineTable, step } from './db/schema.js';
+import { machine, type machine as machineTable, step } from './db/schema.js';
 import { HttpError, parseWith } from './lib/errors.js';
 import { forwardedOrigin } from './lib/forwarded-origin.js';
 import {
@@ -82,6 +83,15 @@ import {
   machinePhoneConsented,
   receiveComputerFrames,
 } from './services/machine-computer.js';
+import {
+  findMachineByBearer,
+  isDevicePublicKey,
+  isMachineAccessToken,
+  mintMachineAccessToken,
+  newMachineChallenge,
+  provenDeviceKey,
+  redeemMachineChallenge,
+} from './services/machine-credential.js';
 import { withFencedTransaction } from './services/machine-deps.js';
 import {
   confirmEnrollment,
@@ -89,11 +99,6 @@ import {
   pollEnrollment,
 } from './services/machine-enrollment.js';
 import { executeRelayToolCall, machineAsk } from './services/machine-relay.js';
-import {
-  ackMachineTokenRotation,
-  armOverdueTokenRotationOnConnect,
-  claimMachineTokenRotation,
-} from './services/machine-rotate-token.js';
 import {
   createUploadUrls,
   getStepSession,
@@ -110,7 +115,6 @@ import {
   fetchSteer,
   fetchStop,
   findApiKeyByPlain,
-  findMachineByToken,
   finishStep,
   heartbeatStep,
   machineAttachmentDownload,
@@ -281,19 +285,32 @@ function originOf(c: Context, trustedProxies?: ReadonlySet<string>): string {
   );
 }
 
-export function registerMachineAuth(app: Hono, ctx: Pick<AppContext, 'db' | 'uploads'>): void {
+function machineStillAuthorized(
+  ctx: Pick<AppContext, 'db' | 'secretBox'>,
+  token: string,
+  machineId: string,
+): boolean {
+  return (
+    findMachineByBearer(ctx.db, ctx.secretBox, token, { allowExpired: true })?.id === machineId
+  );
+}
+
+export function registerMachineAuth(
+  app: Hono,
+  ctx: Pick<AppContext, 'db' | 'uploads' | 'secretBox'>,
+): void {
   app.use('/api/machine/*', async (c, next) => {
     const path = new URL(c.req.url).pathname;
-    if (path.startsWith('/api/machine/enroll') || path === '/api/machine/token-rotate/ack') {
+    if (path.startsWith('/api/machine/enroll') || path.startsWith('/api/machine/credential/')) {
       return next();
     }
     const token = bearer(c);
     if (!token) throw unauthorized();
-    const row = findMachineByToken(ctx.db, token);
+    const row = findMachineByBearer(ctx.db, ctx.secretBox, token);
     if (!row) throw unauthorized();
     c.set('authenticatedMachineId', row.id);
     await next();
-    if (findMachineByToken(ctx.db, token)?.id !== row.id) throw unauthorized();
+    if (!machineStillAuthorized(ctx, token, row.id)) throw unauthorized();
   });
 
   app.use(MACHINE_UPLOAD_PATH, async (c, next) => {
@@ -333,7 +350,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
 
   const me = (c: Context): MachineRow => {
     const token = bearer(c);
-    const row = token ? findMachineByToken(ctx.db, token) : undefined;
+    const row = token ? findMachineByBearer(ctx.db, ctx.secretBox, token) : undefined;
     if (!row) throw unauthorized();
     return row;
   };
@@ -366,7 +383,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
     const token = bearer(c) ?? '';
     const row = me(c);
     const body = await read();
-    if (findMachineByToken(ctx.db, token)?.id !== row.id) throw unauthorized();
+    if (!machineStillAuthorized(ctx, token, row.id)) throw unauthorized();
     return await execute(row, body);
   };
 
@@ -377,6 +394,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
     if (!keyRow.machineAccess) throw new HttpError(403, 'api key cannot enroll machines');
     const body = parseWith(machineEnrollBodySchema, await jsonBody(c), 'body');
     if (body.teamId !== keyRow.teamId) throw unauthorized();
+    const provenKey = provenDeviceKey(ctx.secretBox, body);
     const result = enrollMachine(deps, {
       keyId: keyRow.id,
       teamId: body.teamId,
@@ -386,6 +404,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
       ...(body.capabilities !== undefined ? { capabilities: body.capabilities } : {}),
       ...(body.hostKey !== undefined ? { hostKey: body.hostKey } : {}),
       ...(body.legacyHostKeys !== undefined ? { legacyHostKeys: body.legacyHostKeys } : {}),
+      ...(provenKey !== undefined ? { devicePublicKey: provenKey } : {}),
       serverUrl: originOf(c, ctx.trustedProxies),
     });
     if (body.claudeCode !== undefined) await resumeRuntimeHeldBuilds(deps, body.teamId);
@@ -428,6 +447,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
         name: body.name,
         hostKey: body.hostKey,
         legacyHostKeys: body.legacyHostKeys,
+        devicePublicKey: provenDeviceKey(ctx.secretBox, body),
         fromLocalHost: isDirectLoopbackPeer(c),
       },
       now,
@@ -542,7 +562,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
           );
         }
         const token = bearer(c) ?? '';
-        const stillAuthorized = () => findMachineByToken(ctx.db, token)?.id === row.id;
+        const stillAuthorized = () => machineStillAuthorized(ctx, token, row.id);
         const step = await claimStep(
           deps,
           row.id,
@@ -595,9 +615,8 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
       lastWrite = stream
         .writeSSE({ data: JSON.stringify({ type: 'hello', connectionId }) })
         .catch(() => {});
-      armOverdueTokenRotationOnConnect(ctx.db, row.id);
       const pingTimer = setInterval(() => {
-        if (findMachineByToken(ctx.db, token)?.id !== row.id) {
+        if (!machineStillAuthorized(ctx, token, row.id)) {
           if (ctx.machineHub.endConnection(row.id, connectionId)) markOffline(deps, row.id);
           release();
           return;
@@ -1102,33 +1121,41 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
     );
   });
 
-  app.post('/api/machine/token-rotate/claim', async (c) => {
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      async (row, decoded) => {
-        const body = parseWith(machineTokenRotateClaimBodySchema, decoded, 'body');
-        const token = claimMachineTokenRotation(
-          deps,
-          row.id,
-          body.rotationId,
-          body.connectionId,
-          body.hostKey,
-          body.legacyHostKeys,
-        );
-        if (token === null) {
-          throw new HttpError(404, 'rotation not found');
-        }
-        c.header('cache-control', 'no-store');
-        return c.json({ token });
-      },
-    );
-  });
-
-  app.post('/api/machine/token-rotate/ack', async (c) => {
+  app.post('/api/machine/credential/bind', async (c) => {
     const token = bearer(c);
     if (!token) throw unauthorized();
-    const body = parseWith(machineTokenRotateAckBodySchema, await jsonBody(c), 'body');
-    return c.json(ackMachineTokenRotation(deps, body.rotationId, token));
+    const body = parseWith(machineCredentialBindBodySchema, await jsonBody(c), 'body');
+    if (!isDevicePublicKey(body.devicePublicKey)) throw new HttpError(400, 'invalid device key');
+    const row = findMachineByBearer(ctx.db, ctx.secretBox, token);
+    if (row === undefined || isMachineAccessToken(token)) throw unauthorized();
+    const bound = ctx.db
+      .update(machine)
+      .set({ devicePublicKey: body.devicePublicKey })
+      .where(and(eq(machine.id, row.id), isNull(machine.devicePublicKey)))
+      .run();
+    if (bound.changes !== 1) throw unauthorized();
+    c.header('cache-control', 'no-store');
+    return c.json({ ok: true as const });
+  });
+
+  app.post('/api/machine/credential/challenge', async (c) => {
+    const body = parseWith(machineCredentialChallengeBodySchema, await jsonBody(c), 'body');
+    c.header('cache-control', 'no-store');
+    return c.json({ challenge: newMachineChallenge(ctx.secretBox, body.machineId) });
+  });
+
+  app.post('/api/machine/credential/token', async (c) => {
+    const body = parseWith(machineCredentialTokenBodySchema, await jsonBody(c), 'body');
+    const row = ctx.db.select().from(machine).where(eq(machine.id, body.machineId)).get();
+    if (
+      row === undefined ||
+      row.retiredAt !== null ||
+      row.tokenHash === null ||
+      !redeemMachineChallenge(ctx.secretBox, row, body.challenge, body.signature)
+    ) {
+      throw unauthorized();
+    }
+    c.header('cache-control', 'no-store');
+    return c.json(mintMachineAccessToken(ctx.secretBox, row));
   });
 }

@@ -63,7 +63,6 @@ import {
   machineStopResponseSchema,
   machineStreamEventSchema,
   machineTokenResponseSchema,
-  machineTokenRotateClaimResponseSchema,
   machineUploadUrlsResponseSchema,
   machineWorkspaceReclaimResponseSchema,
   REMOTE_TOOL_RETRY_DELAYS_MS,
@@ -75,6 +74,7 @@ import {
   type TranscriptUpload,
   type WorkspaceFileResult,
 } from '@cairn/shared';
+import { type DeviceKey, type DeviceProof, proveDeviceKey } from '@cairn/shared/runner-credential';
 
 export const RELAY_TIMEOUT_OUTCOME_UNKNOWN =
   'The tool call timed out before its result arrived. It may already have taken effect, so check the current state before retrying.';
@@ -124,6 +124,7 @@ export interface MachineClientOpts {
 }
 
 export interface MachineApi {
+  deviceProof?(key: DeviceKey): Promise<DeviceProof | undefined>;
   enroll(body: {
     teamId: string;
     name?: string;
@@ -133,6 +134,9 @@ export interface MachineApi {
     capabilities?: MachineCapabilities;
     hostKey?: string;
     legacyHostKeys?: string[];
+    devicePublicKey?: string;
+    deviceChallenge?: string;
+    deviceSignature?: string;
   }): Promise<MachineEnrollResponse>;
   me(): Promise<MachineRecord>;
   locale?(): Promise<MachineLocaleResponse>;
@@ -245,14 +249,6 @@ export interface MachineApi {
     signal?: AbortSignal,
   ): Promise<{ id: string; key: string; token: string; sha256: string }>;
   imEvent?(connId: string, body: MachineImEventBody): Promise<void>;
-  claimTokenRotation?(
-    rotationId: string,
-    connectionId: string,
-    hostKey?: string,
-    signal?: AbortSignal,
-    legacyHostKeys?: string[],
-  ): Promise<string>;
-  ackTokenRotation?(rotationId: string, newToken: string, signal?: AbortSignal): Promise<void>;
   stream(
     signal: AbortSignal,
     onEvent: (ev: MachineStreamEvent) => void,
@@ -339,11 +335,18 @@ export class MachineClient implements MachineApi {
     });
   }
 
+  deviceProof(key: DeviceKey): Promise<DeviceProof | undefined> {
+    return proveDeviceKey(this.opts.serverUrl, key, this.fetchImpl);
+  }
+
   async enrollStart(body: {
     teamId?: string;
     name?: string;
     hostKey?: string;
     legacyHostKeys?: string[];
+    devicePublicKey?: string;
+    deviceChallenge?: string;
+    deviceSignature?: string;
   }): Promise<{
     enrollId: string;
     url: string;
@@ -925,39 +928,6 @@ export class MachineClient implements MachineApi {
   async imEvent(connId: string, body: MachineImEventBody): Promise<void> {
     await this.request('POST', `/api/machine/im/${encodeURIComponent(connId)}/event`, {
       body,
-      parse: (raw) => machineOkResponseSchema.parse(raw),
-    });
-  }
-
-  async claimTokenRotation(
-    rotationId: string,
-    connectionId: string,
-    hostKey?: string,
-    signal?: AbortSignal,
-    legacyHostKeys?: string[],
-  ): Promise<string> {
-    const res = await this.request('POST', '/api/machine/token-rotate/claim', {
-      body: {
-        rotationId,
-        connectionId,
-        ...(hostKey !== undefined ? { hostKey } : {}),
-        ...(legacyHostKeys !== undefined && legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
-      },
-      ...(signal ? { signal } : {}),
-      parse: (raw) => machineTokenRotateClaimResponseSchema.parse(raw),
-    });
-    return res.token;
-  }
-
-  async ackTokenRotation(
-    rotationId: string,
-    newToken: string,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    await this.request('POST', '/api/machine/token-rotate/ack', {
-      bearer: newToken,
-      body: { rotationId },
-      ...(signal ? { signal } : {}),
       parse: (raw) => machineOkResponseSchema.parse(raw),
     });
   }

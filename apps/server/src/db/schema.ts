@@ -1137,7 +1137,6 @@ export const machine = sqliteTable(
     name: text('name').notNull(),
     online: bool('online').notNull().default(false),
     tokenHash: text('tokenHash'),
-    pendingTokenHash: text('pendingTokenHash'),
     apiKeyId: text('apiKeyId'),
     latestCliVersion: text('latestCliVersion'),
     kind: text('kind').notNull().default('remote'),
@@ -1146,8 +1145,8 @@ export const machine = sqliteTable(
     lastSeenAt: epochMs('lastSeenAt'),
     capabilities: json<MachineCapabilities | null>('capabilities'),
     hostKey: text('hostKey'),
+    devicePublicKey: text('devicePublicKey'),
     retiredAt: epochMs('retiredAt'),
-    tokenReauthRequired: bool('tokenReauthRequired').notNull().default(false),
   },
   (t) => [
     index('machine_online_lastSeenAt_idx').on(t.online, t.lastSeenAt),

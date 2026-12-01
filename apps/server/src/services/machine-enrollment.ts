@@ -18,6 +18,7 @@ export interface EnrollmentEntry {
   createdAt: number;
   hostKey?: string;
   legacyHostKeys?: string[];
+  devicePublicKey?: string;
   fromLocalHost?: boolean;
   authorized?: boolean;
   machine?: { machineId: string; token: string; teamId: string; serverUrl: string };
@@ -49,6 +50,7 @@ export function createEnrollment(
     name?: string;
     hostKey?: string;
     legacyHostKeys?: readonly string[];
+    devicePublicKey?: string;
     fromLocalHost: boolean;
   },
   now = Date.now(),
@@ -79,6 +81,7 @@ export function createEnrollment(
     fromLocalHost: input.fromLocalHost,
     ...(input.hostKey !== undefined ? { hostKey: input.hostKey } : {}),
     ...(input.legacyHostKeys !== undefined ? { legacyHostKeys: [...input.legacyHostKeys] } : {}),
+    ...(input.devicePublicKey !== undefined ? { devicePublicKey: input.devicePublicKey } : {}),
   });
   return { enrollId, code, pollSecret };
 }
@@ -149,6 +152,7 @@ export function confirmEnrollment(
     fromLocalHost: entry.fromLocalHost === true,
     ...(entry.hostKey !== undefined ? { hostKey: entry.hostKey } : {}),
     ...(entry.legacyHostKeys !== undefined ? { legacyHostKeys: entry.legacyHostKeys } : {}),
+    ...(entry.devicePublicKey !== undefined ? { devicePublicKey: entry.devicePublicKey } : {}),
     ...(input.retireToken !== undefined ? { retireToken: input.retireToken } : {}),
   });
   entry.authorized = true;

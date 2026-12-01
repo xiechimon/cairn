@@ -41,6 +41,7 @@ import {
   type HostIdentitySources,
   probeHostIdentity,
 } from '@cairn/shared/host-identity';
+import { ensureDeviceKey } from '@cairn/shared/runner-credential';
 import { AgentReachProbe } from './agent-reach.js';
 import { createAcpBackend, createGeminiBackend } from './backend/acp.js';
 import {
@@ -107,6 +108,7 @@ import {
   MachineApiError,
   MachineClient,
 } from './machine-client.js';
+import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
 import { daemonText, machineLocale, setMachineLocale } from './machine-locale.js';
 import { ensurePrivateDir } from './private-fs.js';
@@ -126,18 +128,15 @@ import {
   readRunnerReleaseVersion,
 } from './self-update.js';
 import {
-  clearPendingTokenRotation,
   ensureStateDirs,
   loadDevinModels,
   loadMachineJson,
   loadOrCreateDeviceJson,
-  loadPendingTokenRotation,
   recordSession,
   resolveSessionFile,
   type StatePaths,
   saveDevinModels,
   saveMachineJson,
-  savePendingTokenRotation,
 } from './state.js';
 import { resolveStepImages, sweepStepAttachments } from './step-attachments.js';
 import { resumePendingUpload } from './step-final-upload.js';
@@ -1047,12 +1046,14 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   };
 
   let inMemoryToken = '';
+  let runnerAccess: RunnerAccess | undefined;
+  let activeFetch: typeof fetch = opts.fetchImpl ?? fetch;
   const client =
     opts.client ??
     new MachineClient({
       serverUrl: config.serverUrl,
-      getToken: () => inMemoryToken,
-      ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+      getToken: () => runnerAccess?.token() ?? inMemoryToken,
+      fetchImpl: (input, init) => activeFetch(input, init),
     });
   machineApi = client;
 
@@ -1118,7 +1119,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       logger.raw(`Enrolled in team ${machineJson.teamId} (machine ${machineJson.machineId})`);
     } else {
       const enrolled = await retryEnrollment(
-        () =>
+        async () =>
           client.enroll({
             apiKey: enrollmentApiKey,
             teamId: enrollmentTeamId,
@@ -1127,6 +1128,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
             claudeCode: claudeReport(),
             capabilities: capabilitiesReport(),
             hostKey: hostKey ?? undefined,
+            ...((await client.deviceProof?.(ensureDeviceKey(paths.home))) ?? {}),
             ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
           }),
         enrollmentRetry,
@@ -1145,13 +1147,35 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     machineJson = { ...machineJson, hostKey };
     saveMachineJson(paths, machineJson);
   }
-  inMemoryToken = machineJson.token;
   const machineId = machineJson.machineId;
+  if (opts.client === undefined) {
+    const started = await startRunnerAccess({
+      home: paths.home,
+      origin: machineJson.serverUrl,
+      machineId,
+      pairingToken: machineJson.token,
+      fetchImpl: opts.fetchImpl ?? fetch,
+    });
+    if (started.kind === 'device-key') {
+      runnerAccess = started.access;
+      activeFetch = started.access.fetch(opts.fetchImpl ?? fetch);
+      inMemoryToken = '';
+      if (started.pairingTokenSpent && machineJson.token !== undefined) {
+        const { token: _spent, ...withoutToken } = machineJson;
+        machineJson = withoutToken;
+        saveMachineJson(paths, machineJson);
+      }
+    } else {
+      inMemoryToken = started.token;
+    }
+  } else {
+    inMemoryToken = machineJson.token ?? '';
+  }
   const enrolledServer = machineJson.serverUrl;
   enrolledIdentity.machineId = machineId;
   const screens = new OutboundComputerScreens({
     serverUrl: config.serverUrl,
-    getToken: () => inMemoryToken,
+    getToken: () => runnerAccess?.token() ?? inMemoryToken,
     provider: createComputerScreenProvider(
       hostDesktops
         ? {
@@ -1249,85 +1273,16 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     if (claudeAuth === null) await probeAuthAndRemember();
     checkRuntimeUpdates();
   };
-  const finalizeRotatedToken = (newToken: string): boolean => {
-    if (!machineJson) return false;
-    const nextMachineJson = { ...machineJson, token: newToken };
-    try {
-      saveMachineJson(paths, nextMachineJson);
-    } catch (err) {
-      logger.machine(
-        `token rotation skipped: failed to save machine.json (${err instanceof Error ? err.message : String(err)})`,
-      );
-      return false;
-    }
-    clearPendingTokenRotation(paths);
-    machineJson = nextMachineJson;
-    inMemoryToken = newToken;
-    return true;
-  };
-  let rotationInFlight = false;
-  const ackWithRetry = async (
-    rotationId: string,
-    token: string,
-    signal?: AbortSignal,
-  ): Promise<'ok' | 'rejected' | 'transient'> => {
-    if (!client.ackTokenRotation) return 'transient';
-    const attempt = async (): Promise<'ok' | 'rejected' | 'transient'> => {
-      try {
-        await client.ackTokenRotation?.(rotationId, token, signal);
-        return 'ok';
-      } catch (err) {
-        if (err instanceof MachineApiError && (err.status === 401 || err.status === 404)) {
-          return 'rejected';
-        }
-        return 'transient';
-      }
-    };
-    const first = await attempt();
-    if (first !== 'transient' || signal?.aborted) return first;
-    await sleep(100);
-    if (signal?.aborted) return 'transient';
-    return attempt();
-  };
-  const replayPendingTokenRotation = async (
-    signal?: AbortSignal,
-  ): Promise<'none' | 'promoted' | 'rejected' | 'transient'> => {
-    if (rotationInFlight || !client.ackTokenRotation || !machineJson) return 'none';
-    const pending = loadPendingTokenRotation(paths);
-    if (pending === null) return 'none';
-    if (pending.token === machineJson.token) {
-      clearPendingTokenRotation(paths);
-      return 'none';
-    }
-    rotationInFlight = true;
-    try {
-      const outcome = await ackWithRetry(pending.rotationId, pending.token, signal);
-      if (outcome === 'ok') {
-        return finalizeRotatedToken(pending.token) ? 'promoted' : 'transient';
-      }
-      if (outcome === 'rejected') {
-        clearPendingTokenRotation(paths);
-        return 'rejected';
-      }
-      return 'transient';
-    } finally {
-      rotationInFlight = false;
-    }
-  };
   selfUpdater.markBooted();
   try {
     for (let backoff = opts.claimBackoffBaseMs ?? 1_000; ; backoff = nextBackoffMs(backoff)) {
       try {
-        await replayPendingTokenRotation();
         await client.me();
         presencePending = false;
         await presenceReporter.send();
         break;
       } catch (error) {
         if (error instanceof MachineApiError && error.status === 401 && loadedFromDisk) {
-          if ((await replayPendingTokenRotation()) === 'promoted') {
-            continue;
-          }
           await waitForReenrollment(paths.machineJson, {
             log: (line) => logger.machine(line),
             sleep,
@@ -1972,56 +1927,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       activeAntigravityVerifies -= 1;
     }
   };
-  const handleTokenRotate = async (
-    rotationId: string,
-    currentConnId: string,
-    sessionCtrl: AbortController,
-    markRotated: () => void,
-  ): Promise<void> => {
-    if (rotationInFlight || streamCtrl.signal.aborted) return;
-    if (!client.claimTokenRotation || !client.ackTokenRotation) return;
-    rotationInFlight = true;
-    try {
-      const newToken = await client.claimTokenRotation(
-        rotationId,
-        currentConnId,
-        hostKey ?? undefined,
-        streamCtrl.signal,
-        legacyHostKeys.length > 0 ? legacyHostKeys : undefined,
-      );
-      if (!machineJson || streamCtrl.signal.aborted) return;
-      try {
-        savePendingTokenRotation(paths, { rotationId, token: newToken });
-      } catch (err) {
-        logger.machine(
-          `token rotation skipped: failed to save machine.json state (${err instanceof Error ? err.message : String(err)})`,
-        );
-        return;
-      }
-
-      const ackOutcome = await ackWithRetry(rotationId, newToken, streamCtrl.signal);
-      if (ackOutcome === 'rejected') {
-        clearPendingTokenRotation(paths);
-        logger.machine('token rotation rejected by server; restored previous credentials');
-        return;
-      }
-      if (ackOutcome === 'transient') {
-        logger.machine('token rotation ack deferred until server reconnects');
-        return;
-      }
-      if (!finalizeRotatedToken(newToken)) return;
-      markRotated();
-      sessionCtrl.abort();
-    } catch (err) {
-      if (!streamCtrl.signal.aborted) {
-        logger.machine(
-          `token rotation failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-    } finally {
-      rotationInFlight = false;
-    }
-  };
   void (async () => {
     let backoff = 1_000;
     let announced = false;
@@ -2029,7 +1934,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     while (!streamCtrl.signal.aborted) {
       const streamSession = new AbortController();
       const probeSignal = AbortSignal.any([streamCtrl.signal, streamSession.signal]);
-      let rotatedReconnect = false;
       try {
         await client.stream(
           probeSignal,
@@ -2041,11 +1945,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
               void stop(
                 'the server told this Runner to stop: it was removed, revoked or enrolled again, or another process connected with the same credentials',
               );
-            }
-            if (ev.type === 'token.rotate' && connectionId !== null) {
-              void handleTokenRotate(ev.rotationId, connectionId, streamSession, () => {
-                rotatedReconnect = true;
-              });
             }
             if (ev.type === 'steer') void deliverSteer(ev.stepId);
             if (ev.type === 'stop') void deliverStop(ev.stepId);
@@ -2102,17 +2001,11 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
                 void deliverStop(stepId);
               }
             }
-            void replayPendingTokenRotation(streamCtrl.signal).then((outcome) => {
-              if (outcome === 'promoted' && !streamCtrl.signal.aborted) {
-                rotatedReconnect = true;
-                streamSession.abort();
-              }
-            });
           },
         );
         backoff = 1_000;
       } catch (err) {
-        if (!rotatedReconnect && !reportedDown && !streamCtrl.signal.aborted) {
+        if (!reportedDown && !streamCtrl.signal.aborted) {
           reportedDown = true;
           announced = false;
           logger.wake(`push channel down: ${err instanceof Error ? err.message : String(err)}`);
@@ -2121,10 +2014,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         streamSession.abort();
       }
       if (streamCtrl.signal.aborted) return;
-      if (rotatedReconnect) {
-        backoff = 1_000;
-        continue;
-      }
       await sleep(backoff);
       backoff = nextBackoffMs(backoff);
     }
@@ -2334,7 +2223,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         continue;
       }
       let step: ClaimedStep | null = null;
-      const tokenBeforeClaim = inMemoryToken;
       try {
         claimInFlight = true;
         step = await client.claim(
@@ -2345,14 +2233,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         refusedAsOutdated = false;
       } catch (err) {
         if (stopping) break;
-        if (
-          err instanceof MachineApiError &&
-          err.status === 401 &&
-          inMemoryToken !== tokenBeforeClaim
-        ) {
-          backoff = backoffBase;
-          continue;
-        }
         if (err instanceof MachineApiError && err.status === 426) {
           if (!refusedAsOutdated) {
             logger.machine(

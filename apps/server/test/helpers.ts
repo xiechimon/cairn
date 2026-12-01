@@ -99,7 +99,6 @@ export function bootServer(
     providerTestFetch?: AppContext['providerTestFetch'];
     providerTestTimeoutMs?: number;
     antigravityVerifyTimeoutMs?: number;
-    tokenRotationTimeoutMs?: number;
     authToken?: string | null;
     loopbackOwner?: boolean;
     ownerChannel?: AppContext['ownerChannel'];
@@ -225,9 +224,6 @@ export function bootServer(
       ...(opts.antigravityVerifyTimeoutMs === undefined
         ? {}
         : { antigravityVerifyTimeoutMs: opts.antigravityVerifyTimeoutMs }),
-      ...(opts.tokenRotationTimeoutMs === undefined
-        ? {}
-        : { tokenRotationTimeoutMs: opts.tokenRotationTimeoutMs }),
       githubFetch: opts.githubFetch ?? rejectingGithubFetch,
       ...(opts.githubBaseFetch !== undefined ? { githubBaseFetch: opts.githubBaseFetch } : {}),
       ...(opts.githubAppTokenSocket !== undefined

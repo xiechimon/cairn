@@ -1311,8 +1311,6 @@
         "server": [
           "apps/server/src/services/machines.ts",
           "apps/server/src/services/machine-revoke.ts",
-          "apps/server/src/services/machine-rotate-token.ts",
-          "apps/server/src/services/machine-token-rotation-schedule.ts",
           "apps/server/src/services/runner-offline.ts",
           "apps/server/src/services/tailnet-peers.ts",
           "apps/server/src/services/runner-bootstrap.ts",
@@ -1331,7 +1329,6 @@
           "/api/teams/:id/machines",
           "/api/machines/:id",
           "/api/machines/:id/revoke",
-          "/api/machines/:id/rotate-token",
           "/api/todos/:id/runner",
           "/api/chief/steps/:stepId/switch-machine",
           "/api/remote/tailnet/peers",
@@ -1358,20 +1355,19 @@
       "frontendDesign": [
         "docs/design/references/settings",
         "docs/design/settings-trim.md",
-        "docs/design/runner-token-rotation.md",
+        "docs/design/runner-short-lived-credentials.md",
         "docs/design/tailnet-runner-discovery-2026-11-29.md",
         "docs/spec/11-model-service-and-machine-localization.md"
       ],
       "backendDesign": [
         "docs/design/settings-trim.md",
-        "docs/design/runner-token-rotation.md",
+        "docs/design/runner-short-lived-credentials.md",
         "docs/design/tailnet-runner-discovery-2026-11-29.md",
         "docs/spec/11-model-service-and-machine-localization.md"
       ],
       "evidence": [
         "apps/web/e2e/machine-detail.spec.ts",
         "apps/web/e2e/machines-local.spec.ts",
-        "apps/web/e2e/machine-rotate-token.spec.ts",
         "apps/web/e2e/machine-tailnet-add.spec.ts",
         "apps/server/test/tailnet-peers.test.ts",
         "apps/server/test/tailnet-peer-readiness.test.ts",
@@ -1379,9 +1375,7 @@
         "apps/server/test/runner-bootstrap-errors.test.ts",
         "apps/server/test/runner-bootstrap-script.test.ts",
         "apps/server/test/tailnet-routes.test.ts",
-        "apps/server/test/machine-revoke.test.ts",
-        "apps/server/test/machine-rotate-token.test.ts",
-        "apps/daemon/test/machine-rotate-token.test.ts"
+        "apps/server/test/machine-revoke.test.ts"
       ]
     },
     {

@@ -87,6 +87,7 @@ export const API_KEY_PATTERN = /^cairn_[0-9a-f]{48}$/;
 export const MACHINE_TOKEN_PATTERN = /^[0-9a-f]{64}$/;
 
 export const DEVICE_ID_PATTERN = /^[0-9a-f]{32}$/;
+export const MACHINE_DEVICE_KEY_PATTERN = /^[A-Za-z0-9_-]{40,160}$/;
 
 export function gitHostedRepoPath(teamId: string, repoName: string): string {
   return `/${teamId}/${repoName}`;

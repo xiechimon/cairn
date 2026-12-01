@@ -1,5 +1,6 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { storedMachineBearer } from '@cairn/shared/runner-credential';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { loadDaemonConfig } from '../../apps/daemon/src/config.js';
@@ -130,15 +131,21 @@ beforeAll(async () => {
     claimBackoffBaseMs: 50,
     heartbeatIntervalMs: 500,
   });
-  await waitForValue(() => {
+  const enrolled = await waitForValue(() => {
     try {
-      machineToken = (
-        JSON.parse(readFileSync(join(home, 'machine.json'), 'utf8')) as { token: string }
-      ).token;
-      return machineToken;
+      const parsed = JSON.parse(readFileSync(join(home, 'machine.json'), 'utf8')) as {
+        machineId: string;
+      };
+      return parsed.machineId;
     } catch {
       return null;
     }
+  }, 30_000);
+  await waitFor(async () => {
+    machineToken =
+      (await storedMachineBearer(home, { machineId: enrolled, token: undefined }, server.url)) ??
+      '';
+    return machineToken.startsWith('cmt1.');
   }, 30_000);
 }, 120_000);
 

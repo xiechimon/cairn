@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { BRAND, DEVICE_ID_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
+import {
+  BRAND,
+  DEVICE_ID_PATTERN,
+  MACHINE_DEVICE_KEY_PATTERN,
+  MACHINE_TOKEN_PATTERN,
+} from '../brand.js';
 import { recordId } from '../records/common.js';
 import { hostKeySchema } from '../records/machine.js';
 
@@ -51,7 +56,7 @@ export const LOCAL_STATE_DIRS = ['outbox', 'chat-sessions', 'homes/pi', 'workspa
 
 export const machineJsonSchema = z.object({
   machineId: z.string(),
-  token: z.string().regex(MACHINE_TOKEN_PATTERN),
+  token: z.string().regex(MACHINE_TOKEN_PATTERN).optional(),
   teamId: recordId,
   serverUrl: z.string(),
   hostKey: hostKeySchema.optional(),
@@ -60,6 +65,8 @@ export type MachineJson = z.infer<typeof machineJsonSchema>;
 
 export const deviceJsonSchema = z.object({
   deviceId: z.string().regex(DEVICE_ID_PATTERN),
+  devicePublicKey: z.string().regex(MACHINE_DEVICE_KEY_PATTERN).optional(),
+  devicePrivateKey: z.string().regex(MACHINE_DEVICE_KEY_PATTERN).optional(),
 });
 export type DeviceJson = z.infer<typeof deviceJsonSchema>;
 

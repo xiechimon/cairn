@@ -27,7 +27,7 @@ import {
   releaseComputerControl,
   renewComputerControl,
 } from './computer-control.js';
-import { findMachineByToken } from './machines.js';
+import { findMachineByBearer } from './machine-credential.js';
 import { deviceStreamsOf } from './paired-devices.js';
 import { screenUpgradePath } from './screen-upgrade-paths.js';
 
@@ -288,7 +288,9 @@ export class ComputerScreenGateway {
             this.viewerToken(caps[0]?.slice(CAP_PROTOCOL_PREFIX.length) ?? null, channel);
         } else {
           const token = /^Bearer\s+(.+)$/i.exec(request.headers.authorization ?? '')?.[1];
-          const owner = token ? findMachineByToken(this.deps.db, token) : undefined;
+          const owner = token
+            ? findMachineByBearer(this.deps.db, this.deps.secretBox, token)
+            : undefined;
           authorized =
             !channel.machineUsed &&
             owner?.id === channel.machineId &&

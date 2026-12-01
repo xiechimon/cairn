@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { enrollDisplayName } from '@cairn/shared';
+import { type DeviceKey, type DeviceProof, ensureDeviceKey } from '@cairn/shared/runner-credential';
 import { z } from 'zod';
 import { MachineApiError, type MachineClient } from './machine-client.js';
 import { writePrivateFile } from './private-fs.js';
@@ -59,6 +60,10 @@ function readPending(path: string): PendingEnrollment | null {
   }
 }
 
+interface DeviceProver {
+  deviceProof(key: DeviceKey): Promise<DeviceProof | undefined>;
+}
+
 export type EnrollApi = Pick<MachineClient, 'enrollStart' | 'enrollPoll'>;
 
 function asEnrollApi(client: unknown): EnrollApi {
@@ -95,6 +100,8 @@ export async function enrollThroughBrowser(
   if (pending === null) {
     const started = await api.enrollStart({
       name,
+      ...((await (client as Partial<DeviceProver>).deviceProof?.(ensureDeviceKey(paths.home))) ??
+        {}),
       ...(hostKey !== undefined ? { hostKey } : {}),
       ...(normalizedLegacy.length > 0 ? { legacyHostKeys: normalizedLegacy } : {}),
     });

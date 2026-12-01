@@ -1,0 +1,148 @@
+import {
+  bindDeviceKey,
+  type DeviceKey,
+  ensureDeviceKey,
+  type MintedAccessToken,
+  mintAccessToken,
+  readDeviceKey,
+} from '@cairn/shared/runner-credential';
+
+const RENEW_AT_FRACTION = 0.6;
+const RENEW_RETRY_MS = 15_000;
+const EXPIRY_MARGIN_MS = 30_000;
+
+export interface RunnerAccessOptions {
+  origin: string;
+  machineId: string;
+  key: DeviceKey;
+  fetchImpl: typeof fetch;
+  now?: () => number;
+}
+
+function isReplayable(body: RequestInit['body']): boolean {
+  return (
+    body === undefined || body === null || typeof body === 'string' || body instanceof Uint8Array
+  );
+}
+
+export class RunnerAccess {
+  private current: MintedAccessToken | undefined;
+  private expiresAt = 0;
+  private inflight: Promise<boolean> | undefined;
+  private timer: NodeJS.Timeout | undefined;
+  private stopped = false;
+
+  constructor(private readonly opts: RunnerAccessOptions) {}
+
+  private now(): number {
+    return (this.opts.now ?? Date.now)();
+  }
+
+  token(): string {
+    return this.current?.token ?? '';
+  }
+
+  private nearExpiry(): boolean {
+    return this.current === undefined || this.now() >= this.expiresAt - EXPIRY_MARGIN_MS;
+  }
+
+  renew(): Promise<boolean> {
+    this.inflight ??= this.exchange().finally(() => {
+      this.inflight = undefined;
+    });
+    return this.inflight;
+  }
+
+  private async exchange(): Promise<boolean> {
+    let minted: Awaited<ReturnType<typeof mintAccessToken>>;
+    try {
+      minted = await mintAccessToken(
+        this.opts.origin,
+        this.opts.machineId,
+        this.opts.key,
+        this.opts.fetchImpl,
+      );
+    } catch {
+      this.schedule(RENEW_RETRY_MS);
+      return false;
+    }
+    if (minted === 'rejected') return false;
+    this.current = minted;
+    this.expiresAt = this.now() + minted.expiresInMs;
+    this.schedule(Math.floor(minted.expiresInMs * RENEW_AT_FRACTION));
+    return true;
+  }
+
+  private schedule(delayMs: number): void {
+    if (this.stopped) return;
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.renew(), delayMs);
+    this.timer.unref();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.timer !== undefined) clearTimeout(this.timer);
+  }
+
+  fetch(base: typeof fetch): typeof fetch {
+    return async (input, init) => {
+      if (this.nearExpiry()) await this.renew();
+      const sent = this.token();
+      const first = await base(input, this.withToken(init, sent));
+      if (first.status !== 401 || sent === '' || !isReplayable(init?.body)) return first;
+      if (this.token() === sent && !(await this.renew())) return first;
+      if (this.token() === sent) return first;
+      return base(input, this.withToken(init, this.token()));
+    };
+  }
+
+  private withToken(init: RequestInit | undefined, token: string): RequestInit | undefined {
+    if (token === '' || init === undefined) return init;
+    const headers = new Headers(init.headers);
+    if (!headers.get('authorization')?.startsWith(`Bearer ${TOKEN_PREFIX}`)) return init;
+    headers.set('authorization', `Bearer ${token}`);
+    return { ...init, headers };
+  }
+}
+
+const TOKEN_PREFIX = 'cmt1.';
+
+export type RunnerAccessStart =
+  | { kind: 'legacy'; token: string }
+  | { kind: 'device-key'; access: RunnerAccess; pairingTokenSpent: boolean };
+
+export async function startRunnerAccess(opts: {
+  home: string;
+  origin: string;
+  machineId: string;
+  pairingToken: string | undefined;
+  fetchImpl: typeof fetch;
+}): Promise<RunnerAccessStart> {
+  const legacy = { kind: 'legacy', token: opts.pairingToken ?? '' } as const;
+  const key =
+    opts.pairingToken === undefined ? readDeviceKey(opts.home) : ensureDeviceKey(opts.home);
+  if (key === undefined) return legacy;
+  let bound = false;
+  if (opts.pairingToken !== undefined) {
+    try {
+      const outcome = await bindDeviceKey(opts.origin, opts.pairingToken, key, opts.fetchImpl);
+      if (outcome === 'unsupported') return legacy;
+      bound = outcome === 'bound';
+    } catch {
+      return legacy;
+    }
+  }
+  const access = new RunnerAccess({
+    origin: opts.origin,
+    machineId: opts.machineId,
+    key,
+    fetchImpl: opts.fetchImpl,
+  });
+  const renewed = await access.renew();
+  if (!renewed && opts.pairingToken !== undefined && !bound) {
+    access.stop();
+    return legacy;
+  }
+  return { kind: 'device-key', access, pairingTokenSpent: renewed };
+}

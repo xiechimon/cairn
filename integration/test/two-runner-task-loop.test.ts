@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readDeviceKey, storedMachineBearer } from '@cairn/shared/runner-credential';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { createPiBackend } from '../../apps/daemon/src/backend/pi.js';
@@ -139,18 +140,28 @@ test('two real runners keep named tasks, workspaces and results isolated across 
     const transcript = await api(server.url, 'GET', `/api/conversations/${task.buildId}/messages`);
     expect(transcript.status).toBe(200);
     expect(JSON.stringify(transcript.body)).toContain(`Completed ${marker}.`);
+    const ownerToken = await storedMachineBearer(
+      owner.paths.home,
+      loadMachineJson(owner.paths)!,
+      server.url,
+    );
     const client = new MachineClient({
       serverUrl: server.url,
-      getToken: () => loadMachineJson(owner.paths)!.token,
+      getToken: () => ownerToken ?? '',
     });
     const generation = steps[0]!.claimedAt!;
     await client.done(steps[0]!.id, { status: 'success', generation });
     await expect(
       client.done(steps[0]!.id, { status: 'failed', generation: generation - 1 }),
     ).rejects.toMatchObject({ status: 409 });
+    const otherToken = await storedMachineBearer(
+      other.paths.home,
+      loadMachineJson(other.paths)!,
+      server.url,
+    );
     const stranger = new MachineClient({
       serverUrl: server.url,
-      getToken: () => loadMachineJson(other.paths)!.token,
+      getToken: () => otherToken ?? '',
     });
     await expect(
       stranger.done(steps[0]!.id, { status: 'failed', generation }),
@@ -163,7 +174,9 @@ test('two real runners keep named tasks, workspaces and results isolated across 
     const alpha = await boot('alpha');
     const beta = await boot('beta');
     expect(alpha.handle.machineId).not.toBe(beta.handle.machineId);
-    expect(loadMachineJson(alpha.paths)?.token).not.toBe(loadMachineJson(beta.paths)?.token);
+    expect(readDeviceKey(alpha.paths.home)?.publicKey).not.toBe(
+      readDeviceKey(beta.paths.home)?.publicKey,
+    );
     const first = await startTask('alpha-proof', alpha.handle.machineId);
     const second = await startTask('beta-proof', beta.handle.machineId);
     await assertCompleted(first, alpha, beta, 'alpha-proof');
