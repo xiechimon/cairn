@@ -564,6 +564,36 @@ function SubagentProgressList({ items }: { items: readonly ChiefSubagentInfo[] }
   );
 }
 
+function TurnMachines({
+  ids,
+  children,
+}: {
+  ids: string[] | undefined;
+  children: (machine: string | undefined) => ReactNode;
+}) {
+  return ids === undefined ? (
+    children(undefined)
+  ) : (
+    <TurnMachineNames ids={ids}>{children}</TurnMachineNames>
+  );
+}
+
+function TurnMachineNames({
+  ids,
+  children,
+}: {
+  ids: string[];
+  children: (machine: string | undefined) => ReactNode;
+}) {
+  const { live, teamId } = useLiveData();
+  const machines = useMachines(teamId, live).data ?? [];
+  const names = ids.flatMap((id) => {
+    const found = machines.find((m) => m.id === id);
+    return found === undefined ? [] : [machineDisplayName(found)];
+  });
+  return children(names.length > 0 ? names.join(' → ') : undefined);
+}
+
 export const ChiefStreamRow = memo(function ChiefStreamRow({
   item,
   onWithdraw,
@@ -578,8 +608,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
 }: ChiefStreamRowProps) {
   const { t, locale } = useI18n();
   const highlightedSource = useContext(ReplySourceHighlightContext);
-  const { live, teamId } = useLiveData();
-  const machinesQ = useMachines(teamId, live);
   const cardFailure = useContext(CardFailureContext);
   const highlight = (id: string | undefined) =>
     id !== undefined && id === highlightedSource?.sourceMessageId
@@ -804,15 +832,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   const sourceHighlighted =
     highlightedSource !== null && highlightedSource.sourceMessageId === item.id;
   const quoted = highlightedSource?.quote ?? '';
-  const machineNames = (item.machineIds ?? []).flatMap((id) => {
-    const found = (machinesQ.data ?? []).find((m) => m.id === id);
-    return found === undefined ? [] : [machineDisplayName(found)];
-  });
-  const actions: MessageActions = {
-    at: item.createdAt,
-    text: whole,
-    ...(machineNames.length > 0 ? { machine: machineNames.join(' → ') } : {}),
-  };
+  const actions: MessageActions = { at: item.createdAt, text: whole };
   const hasBody = whole.trim() !== '' || reports.length > 0;
   const replyRun = runAttr(joinsPrev && started.length === 0, joinsNext);
   const bubble =
@@ -882,9 +902,17 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           {subagents.length > 0 && <SubagentProgressList items={subagents} />}
           <TaskTrunk todoIds={started} live={false} ready={glancesReady} />
           {hasBody && (
-            <MessageMeta side="coordinator" actions={actions} note={fallbackNote}>
-              {bubble}
-            </MessageMeta>
+            <TurnMachines ids={item.machineIds}>
+              {(machine) => (
+                <MessageMeta
+                  side="coordinator"
+                  actions={machine === undefined ? actions : { ...actions, machine }}
+                  note={fallbackNote}
+                >
+                  {bubble}
+                </MessageMeta>
+              )}
+            </TurnMachines>
           )}
         </MessageContent>
       </Message>
