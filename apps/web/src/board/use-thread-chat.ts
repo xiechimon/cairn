@@ -380,7 +380,7 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
           ? 'ready'
           : 'loading'
         : todoQ.error != null && !(todoQ.error instanceof ApiError && todoQ.error.status === 404)
-          ? listed != null
+          ? listed != null && failedTaskOutbox(outbox, todoId).length === 0
             ? 'ready'
             : 'error'
           : 'missing';

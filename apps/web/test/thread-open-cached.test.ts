@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { expect, test, vi } from 'vitest';
+import { ApiError } from '../src/api/client.js';
 import { useThreadChat } from '../src/board/use-thread-chat.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
@@ -16,6 +17,24 @@ vi.mock('react', async (original) => {
       serverSnapshot = snapshot,
     ) => react.useSyncExternalStore(subscribe, snapshot, serverSnapshot),
   };
+});
+const holder = vi.hoisted(() => ({
+  todoError: null as Error | null,
+  failed: [] as { key: string; text: string }[],
+}));
+vi.mock('../src/api/hooks.js', async (original) => {
+  const hooks = await original<typeof import('../src/api/hooks.js')>();
+  return {
+    ...hooks,
+    useTodo: (id: string | undefined, enabled: boolean) =>
+      holder.todoError === null
+        ? hooks.useTodo(id, enabled)
+        : { data: undefined, isPending: false, error: holder.todoError },
+  };
+});
+vi.mock('../src/board/task-outbox.js', async (original) => {
+  const outbox = await original<typeof import('../src/board/task-outbox.js')>();
+  return { ...outbox, failedTaskOutbox: () => holder.failed };
 });
 vi.mock('../src/api/provider.js', () => ({
   useLiveData: () => ({ live: true, teamId: 'team', userName: 'Owner' }),
@@ -63,4 +82,17 @@ test('opening a thread whose row is already in the list shows it before the deta
 
 test('opening a thread nothing is known about waits for the detail request', () => {
   expect(render(undefined)).toContain('data-load="loading"');
+});
+
+test('a listed thread whose detail read failed keeps the saved failed reply readable instead of hiding it', () => {
+  holder.todoError = new ApiError(500, 'boom');
+  holder.failed = [{ key: 'k1', text: 'Keep this reply' }];
+  try {
+    expect(render(listed)).toContain('data-load="error"');
+    holder.failed = [];
+    expect(render(listed)).toContain('data-load="ready"');
+  } finally {
+    holder.todoError = null;
+    holder.failed = [];
+  }
 });
