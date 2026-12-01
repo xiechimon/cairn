@@ -26,7 +26,8 @@ type Scenario =
   | 'adapter-subcall-with-output'
   | 'host-tool-unfinished'
   | 'mcp-tool-unfinished'
-  | 'adapter-subcall-empty';
+  | 'adapter-subcall-empty'
+  | 'top-level-unfinished-no-completed-tools';
 
 function writeScenarioAgent(dir: string, scenario: Scenario): string {
   const agent = join(dir, `acp-${scenario}.mjs`);
@@ -61,6 +62,9 @@ function writeScenarioAgent(dir: string, scenario: Scenario): string {
       '      send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Partial reply" } } } });',
       '    } else if (scenario === "adapter-subcall-empty") {',
       '      send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call", toolCallId: "sub-empty", title: "bash", kind: "execute", rawInput: {}, status: "in_progress" } } });',
+      '    } else if (scenario === "top-level-unfinished-no-completed-tools") {',
+      '      send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Partial work." } } } });',
+      '      send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call", toolCallId: "read-1", title: "Read", kind: "read", rawInput: {}, status: "in_progress" } } });',
       '    }',
       '    send({ id: msg.id, result: { stopReason: "end_turn" } });',
       '  }',
@@ -164,6 +168,25 @@ describe('ACP end_turn unfinished tool call handling', () => {
     const backend = createAcpBackend({
       harness: 'devin',
       command: writeScenarioAgent(dir, 'adapter-subcall-empty'),
+      permissions: 'allow-once',
+    });
+    try {
+      const session = await backend.createSession(opts(dir));
+      const events = await collect(session.events);
+      expect(events.at(-1)).toMatchObject({
+        type: 'error',
+        error: { message: 'ACP prompt completed with unfinished tool calls' },
+      });
+    } finally {
+      backend.close?.();
+    }
+  });
+
+  test('still fails when a standalone top-level call is unfinished with no completed tool calls', async () => {
+    const dir = tempDir('acp-end-turn-top-level-');
+    const backend = createAcpBackend({
+      harness: 'devin',
+      command: writeScenarioAgent(dir, 'top-level-unfinished-no-completed-tools'),
       permissions: 'allow-once',
     });
     try {

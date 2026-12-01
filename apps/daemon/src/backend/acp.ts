@@ -611,7 +611,9 @@ class AcpSession implements AgentSessionHandle {
     const hasMeaningfulOutput =
       this.hasTextOutput ||
       [...this.calls.values()].some((call) => call.result !== undefined && call.isError !== true);
-    if (hasCritical || !hasMeaningfulOutput) {
+    const hasCompletedTools = [...this.calls.values()].some((call) => call.result !== undefined);
+    const allResidualAreSubcalls = unfinished.every((call) => call.parent !== undefined);
+    if (hasCritical || !hasMeaningfulOutput || (!allResidualAreSubcalls && !hasCompletedTools)) {
       throw new Error('ACP prompt completed with unfinished tool calls');
     }
     this.hadUnfinishedAdapterCalls = true;
