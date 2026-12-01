@@ -132,3 +132,19 @@ test('conditional disabled controls pass while bare true attributes and true act
   assert.equal(red.status, 1, red.stdout + red.stderr);
   assert.match(red.stdout, /permanently disabled controls/);
 });
+
+test('a stale-low ledger on main does not block a head that matches the base tree', () => {
+  const s = sandbox();
+  s.source([11, 12]);
+  assert.equal(s.gate(['--write']).status, 0);
+  s.commitAsMain();
+  s.source([11, 12, 13]);
+  s.git('add', '-A');
+  s.git('commit', '-q', '-m', 'main grew without a re-freeze');
+  s.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.equal(s.baseline().arbitraryValues.textTotal, 2);
+  s.git('switch', '-q', '-c', 'feature');
+  const r = s.gate(['--write']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(s.baseline().arbitraryValues.textTotal, 3);
+});

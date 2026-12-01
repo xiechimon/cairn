@@ -381,17 +381,24 @@ function countPermanentlyDisabled(rawSource) {
   return total;
 }
 
-function scanTree() {
-  const cssFiles = walk(WEB_SRC, '.css');
-  const tsxFiles = walk(WEB_SRC, '.tsx');
-  const arbitraryFiles = walk(WEB_SRC, ARBITRARY_EXTENSIONS);
+function diskTree() {
+  return {
+    list: (extensions) => walk(WEB_SRC, extensions).map(rel),
+    read: (name) => readFileSync(join(WEB_SRC, name), 'utf8'),
+  };
+}
+
+function scanTree(files = diskTree()) {
+  const cssFiles = files.list('.css');
+  const tsxFiles = files.list('.tsx');
+  const arbitraryFiles = files.list(ARBITRARY_EXTENSIONS);
 
   const problems = [];
   if (cssFiles.length === 0) problems.push('scan found no *.css under apps/web/src');
   if (tsxFiles.length === 0) problems.push('scan found no *.tsx under apps/web/src');
   problems.push(...selfCheckMatcher());
   for (const w of WHITELIST) {
-    if (!cssFiles.some((f) => rel(f) === w)) {
+    if (!cssFiles.includes(w)) {
       problems.push(`whitelisted carrier file missing from tree: ${w}`);
     }
   }
@@ -402,18 +409,16 @@ function scanTree() {
 
   const whitelistSet = new Set(WHITELIST);
   const perFaceCss = {};
-  for (const f of cssFiles) {
-    const r = rel(f);
+  for (const r of cssFiles) {
     if (whitelistSet.has(r)) continue;
-    perFaceCss[r] = countLines(readFileSync(f, 'utf8'));
+    perFaceCss[r] = countLines(files.read(r));
   }
 
   const controlFiles = {};
   let controlTotal = 0;
-  for (const f of tsxFiles) {
-    const r = rel(f);
+  for (const r of tsxFiles) {
     if (r.startsWith(CONTROLS_EXCLUDED_PREFIX)) continue;
-    const source = readFileSync(f, 'utf8');
+    const source = files.read(r);
     let n = 0;
     for (const tag of CONTROL_TAGS) n += tagsOf(source, tag).length;
     if (n > 0) controlFiles[r] = n;
@@ -425,11 +430,10 @@ function scanTree() {
   const permanentlyDisabledControls = { total: 0, files: {} };
   const radii = [];
   let arbitraryScanned = 0;
-  for (const f of arbitraryFiles) {
-    const r = rel(f);
+  for (const r of arbitraryFiles) {
     if (ARBITRARY_EXCLUDED(r)) continue;
     arbitraryScanned++;
-    const source = readFileSync(f, 'utf8');
+    const source = files.read(r);
     for (const m of source.match(RADIUS_PATTERN) ?? []) radii.push(`${r}: ${m}`);
     const { text, spacing } = countArbitrary(source);
     if (text + spacing > 0) arbitrary.files[r] = { text, spacing };
@@ -601,37 +605,56 @@ function git(args) {
   });
 }
 
-function loadBaseBaseline(sha) {
-  let text;
+function gitTree(sha) {
   try {
-    text = git(['show', `${sha}:${BASELINE_REL}`]);
+    git(['rev-parse', '--verify', '--quiet', `${sha}^{commit}`]);
   } catch {
-    try {
-      git(['rev-parse', '--verify', '--quiet', `${sha}^{commit}`]);
-    } catch {
-      console.error(
-        `[ui-debt-gate] D4 base sha ${sha} is not available locally; fetch it first (CI: git fetch --depth=1 origin <sha>). Refusing to fall back to the branch baseline.`,
-      );
-      process.exit(2);
-    }
-    return { baseline: null, mode: 'bootstrap' };
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(text);
-  } catch (err) {
-    console.error(`[ui-debt-gate] D4 baseline at base ${sha} is not valid JSON: ${err.message}`);
+    console.error(
+      `[ui-debt-gate] D4 base sha ${sha} is not available locally; fetch it first (CI: git fetch --depth=1 origin <sha>). Refusing to fall back to the branch baseline.`,
+    );
     process.exit(2);
   }
-  const problems = validateBaseline(parsed, `base ${sha.slice(0, 12)}`, {
-    arbitraryOptional: true,
-    clutterOptional: true,
+  const listing = execFileSync(
+    'git',
+    ['ls-tree', '-r', '-z', '--name-only', sha, '--', 'apps/web/src'],
+    { cwd: REPO_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  )
+    .split('\0')
+    .filter(Boolean);
+  const names = listing.map((path) => path.slice('apps/web/src/'.length));
+  const blobs = execFileSync('git', ['cat-file', '--batch'], {
+    cwd: REPO_ROOT,
+    input: listing.map((path) => `${sha}:${path}\n`).join(''),
+    maxBuffer: 256 * 1024 * 1024,
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
-  if (problems.length > 0) {
-    for (const p of problems) console.error(`[ui-debt-gate] D4 ${p}`);
-    process.exit(2);
+  const texts = new Map();
+  let offset = 0;
+  for (const name of names) {
+    const headerEnd = blobs.indexOf('\n', offset);
+    const size = Number(blobs.subarray(offset, headerEnd).toString().split(' ')[2]);
+    texts.set(name, blobs.subarray(headerEnd + 1, headerEnd + 1 + size).toString('utf8'));
+    offset = headerEnd + size + 2;
   }
-  return { baseline: parsed, mode: 'base' };
+  return {
+    list: (extensions) =>
+      names.filter((name) => [extensions].flat().some((ext) => name.endsWith(ext))),
+    read: (name) => texts.get(name) ?? '',
+  };
+}
+
+function scanAsBaseline(scan) {
+  return {
+    perFaceCss: scan.perFaceCss,
+    rawControls: { total: scan.controlTotal, files: scan.controlFiles },
+    arbitraryValues: {
+      textTotal: scan.arbitrary.textTotal,
+      spacingTotal: scan.arbitrary.spacingTotal,
+      files: scan.arbitrary.files,
+    },
+    helperText: scan.helperText,
+    permanentlyDisabledControls: scan.permanentlyDisabledControls,
+  };
 }
 
 function currentSha() {
@@ -688,19 +711,14 @@ function raisesOverBase(scan, base) {
 
 function writeBaseline(scan, baseSha) {
   if (baseSha) {
-    const loaded = loadBaseBaseline(baseSha);
-    if (loaded.mode === 'base') {
-      const raises = raisesOverBase(scan, loaded.baseline);
-      if (raises.length > 0) {
-        for (const r of raises)
-          console.error(
-            `[ui-debt-gate] D3 refusing to raise vs base ${baseSha.slice(0, 12)}: ${r}`,
-          );
-        console.error(
-          '[ui-debt-gate] FAIL: the ledger may only shrink. Remove the new debt in the files listed above, then re-run --write; on a merge conflict, take the base side of the baseline first.',
-        );
-        process.exit(1);
-      }
+    const raises = raisesOverBase(scan, scanAsBaseline(scanTree(gitTree(baseSha))));
+    if (raises.length > 0) {
+      for (const r of raises)
+        console.error(`[ui-debt-gate] D3 refusing to raise vs base ${baseSha.slice(0, 12)}: ${r}`);
+      console.error(
+        '[ui-debt-gate] FAIL: the ledger may only shrink. Remove the new debt in the files listed above, then re-run --write; on a merge conflict, take the base side of the baseline first.',
+      );
+      process.exit(1);
     }
   }
   const previous = existsSync(BASELINE_PATH)
@@ -792,32 +810,16 @@ function check(baseSha) {
   let effective = inTree;
   let baseMode = 'in-tree only';
   let arbitraryCeiling = inTree.arbitraryValues;
-  let arbitraryMode = '';
   const clutterCeilings = {
     helperText: inTree.helperText,
     permanentlyDisabledControls: inTree.permanentlyDisabledControls,
   };
-  const clutterBootstrap = [];
   if (baseSha) {
-    const loaded = loadBaseBaseline(baseSha);
-    if (loaded.mode === 'base') {
-      effective = loaded.baseline;
-      baseMode = `base ${baseSha.slice(0, 12)}`;
-      if (effective.arbitraryValues) arbitraryCeiling = effective.arbitraryValues;
-      else
-        arbitraryMode = ' (arbitraryValues: bootstrap, base predates the ledger — in-tree numbers)';
-      for (const key of Object.keys(clutterCeilings)) {
-        if (effective[key]) clutterCeilings[key] = effective[key];
-        else clutterBootstrap.push(key);
-      }
-    } else {
-      baseMode = `bootstrap (base ${baseSha.slice(0, 12)} has no ${BASELINE_REL})`;
-    }
+    effective = scanAsBaseline(scanTree(gitTree(baseSha)));
+    baseMode = `base tree ${baseSha.slice(0, 12)}`;
+    arbitraryCeiling = effective.arbitraryValues;
+    for (const key of Object.keys(clutterCeilings)) clutterCeilings[key] = effective[key];
   }
-  const clutterMode =
-    clutterBootstrap.length === 0
-      ? ''
-      : ` (${clutterBootstrap.join(', ')}: bootstrap, base predates the ledger — in-tree numbers)`;
 
   const failures = [];
   const shrunk = [];
@@ -955,7 +957,7 @@ function check(baseSha) {
   }
   const cssTotal = Object.values(scan.perFaceCss).reduce((a, b) => a + b, 0);
   console.log(
-    `[ui-debt-gate] PASS: ${Object.keys(scan.perFaceCss).length} per-face css files / ${cssTotal} lines; ${scan.controlTotal} bare control(s) in ${Object.keys(scan.controlFiles).length} file(s); arbitrary values ${scan.arbitrary.textTotal} text + ${scan.arbitrary.spacingTotal} spacing in ${Object.keys(scan.arbitrary.files).length} file(s); helper text ${scan.helperText.total} in ${Object.keys(scan.helperText.files).length} file(s); permanently disabled controls ${scan.permanentlyDisabledControls.total} in ${Object.keys(scan.permanentlyDisabledControls.files).length} file(s); ${scan.cssCount} css + ${scan.tsxCount} tsx + ${scan.arbitraryScanned} ts/tsx (arbitrary/helper/disabled scope) scanned. Baseline: ${baseMode}${arbitraryMode}${clutterMode}, frozen from ${(effective.frozenFrom?.sha ?? 'unknown').slice(0, 12)}.`,
+    `[ui-debt-gate] PASS: ${Object.keys(scan.perFaceCss).length} per-face css files / ${cssTotal} lines; ${scan.controlTotal} bare control(s) in ${Object.keys(scan.controlFiles).length} file(s); arbitrary values ${scan.arbitrary.textTotal} text + ${scan.arbitrary.spacingTotal} spacing in ${Object.keys(scan.arbitrary.files).length} file(s); helper text ${scan.helperText.total} in ${Object.keys(scan.helperText.files).length} file(s); permanently disabled controls ${scan.permanentlyDisabledControls.total} in ${Object.keys(scan.permanentlyDisabledControls.files).length} file(s); ${scan.cssCount} css + ${scan.tsxCount} tsx + ${scan.arbitraryScanned} ts/tsx (arbitrary/helper/disabled scope) scanned. Baseline: ${baseMode}, frozen from ${(inTree.frozenFrom?.sha ?? 'unknown').slice(0, 12)}.`,
   );
   process.exit(0);
 }
