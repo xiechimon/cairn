@@ -3669,9 +3669,6 @@ export const EN: Record<string, string> = {
   '至少 {count} 个字符': 'At least {count#1 character|# characters}',
   更改密码: 'Change password',
   设置密码: 'Set password',
-  '这台主机仅接受其他设备使用配对码登录，请返回使用配对码。':
-    'This host accepts only pairing-code sign-in from other devices. Return and use the pairing code.',
-  仅限主机设备查看: 'Visible on host device only',
   '从 GitHub 选择': 'Pick from GitHub',
   路径或链接: 'Path or link',
   '正在检查 GitHub 连接…': 'Checking GitHub connection…',

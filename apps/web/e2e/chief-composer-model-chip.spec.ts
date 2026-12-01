@@ -113,7 +113,10 @@ test('without favourites the picker still follows the project default and points
 test('a task that has not started already offers its model', async ({ page }) => {
   await page.goto('/app?scenario=home-c-models&thread=home-c-idle');
   const panel = page.locator('.side-panel');
-  await expect(panel.getByTestId('composer-placeholder')).toHaveText('开始后才能回复');
+  await expect(panel.locator('[data-compose-target]')).toHaveAttribute(
+    'aria-placeholder',
+    '补充需求，发送后直接开始',
+  );
   const chip = panel.getByTestId('composer-model-chip');
   await expect(chip).toContainText('Claude Sonnet 5（R3 网关）');
   await chip.click();
@@ -156,11 +159,10 @@ test.describe('phone', () => {
     ).toBe(true);
   });
 
-  test('a task that has not started shows the chip under its locked composer', async ({ page }) => {
+  test('a task that has not started offers its model in the plus menu of its draft composer', async ({ page }) => {
     await page.goto('/app?scenario=home-c-models&thread=home-c-idle');
-    const chip = page.locator('.side-panel').getByTestId('composer-model-chip');
-    await expect(chip).toContainText('Claude Sonnet 5（R3 网关）');
-    await expect(chip).toHaveCount(1);
+    await page.locator('.side-panel [data-testid="composer-plus"]:visible').click();
+    await expect(page.getByTestId('composer-model-row')).toContainText('Claude Sonnet 5（R3 网关）');
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);

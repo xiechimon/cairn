@@ -6,7 +6,8 @@ import { useComposerWire } from '../src/overlay/composer-wire.js';
 
 const toastError = vi.hoisted(() => vi.fn());
 
-vi.mock('react', () => ({
+vi.mock('react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react')>()),
   useCallback: (callback: unknown) => callback,
   useEffect: () => {},
   useLayoutEffect: () => {},
