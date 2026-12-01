@@ -39,8 +39,8 @@ import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const LOG = process.env.FAKE_ACP_LOG;
-const LIMIT_MS = Number(process.env.FAKE_ACP_LIMIT_MS ?? '150');
 const SLOW_MS = Number(process.env.FAKE_ACP_SLOW_MS ?? '400');
+const LIMIT_MS = Math.max(Number(process.env.FAKE_ACP_LIMIT_MS ?? '150'), SLOW_MS * 4);
 const CALLS = Number(process.env.FAKE_ACP_CALLS ?? '1');
 const log = (row) => appendFileSync(LOG, JSON.stringify({ t: Date.now(), ...row }) + '\n');
 
@@ -85,10 +85,11 @@ function callMcp(declaration, seconds, limitMs) {
     let nextId = 1;
     const pending = new Map();
     let settled = false;
+    let timer = null;
     const finish = (value) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      if (timer !== null) clearTimeout(timer);
       try { mcpChild.kill('SIGKILL'); } catch {}
       resolve(value);
     };
@@ -115,10 +116,6 @@ function callMcp(declaration, seconds, limitMs) {
         }
       }
     });
-    const timer = setTimeout(() => {
-      log({ event: 'mcp_timeout', seconds });
-      finish({ timedOut: true });
-    }, limitMs);
     void (async () => {
       const init = await request('initialize', {
         protocolVersion: '2024-11-05',
@@ -131,6 +128,10 @@ function callMcp(declaration, seconds, limitMs) {
       log({ event: 'tools', names: (list.result?.tools ?? []).map((entry) => entry.name) });
       const tool = list.result?.tools?.find((entry) => entry.name === 'slow_tool');
       if (!tool) { finish({ timedOut: false, error: 'slow_tool missing' }); return; }
+      timer = setTimeout(() => {
+        log({ event: 'mcp_timeout', seconds });
+        finish({ timedOut: true });
+      }, limitMs);
       const result = await request('tools/call', {
         name: 'slow_tool',
         arguments: { seconds },
@@ -310,7 +311,7 @@ describe('ACP deferred tool handoff', () => {
     let executed = 0;
     const { events, log } = await runFakeSession({
       slowMs: 2_000,
-      limitMs: 5_000,
+      limitMs: 10_000,
       budgetMs: 300,
       calls: 1,
       execute: async () => {

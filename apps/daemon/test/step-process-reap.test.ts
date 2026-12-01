@@ -13,7 +13,7 @@ const STEP_TREE_ENV = 'CAIRN_STEP_TREE';
 
 const ESCAPEES = `
 const { spawn } = require('node:child_process');
-const { writeFileSync } = require('node:fs');
+const { renameSync, writeFileSync } = require('node:fs');
 const outFile = process.argv[1];
 const portFile = process.argv[2];
 const spawnOpts = { detached: true, stdio: 'ignore', env: { ...process.env } };
@@ -29,16 +29,17 @@ const holder = spawn(
   process.execPath,
   [
     '-e',
-    'const srv = require("node:net").createServer().listen(0, "127.0.0.1", () => require("node:fs").writeFileSync(process.argv[1], String(srv.address().port))); setTimeout(() => {}, 600000)',
+    'const fs = require("node:fs"); const srv = require("node:net").createServer().listen(0, "127.0.0.1", () => { const p = process.argv[1]; fs.writeFileSync(p + ".tmp", String(srv.address().port)); fs.renameSync(p + ".tmp", p); }); setTimeout(() => {}, 600000)',
     portFile,
   ],
   spawnOpts,
 );
 holder.unref();
 writeFileSync(
-  outFile,
+  outFile + '.tmp',
   JSON.stringify({ sleeper: sleeper.pid, ignorer: ignorer.pid, holder: holder.pid }),
 );
+renameSync(outFile + '.tmp', outFile);
 `;
 
 function alive(pid: number): boolean {
