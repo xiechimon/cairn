@@ -136,7 +136,7 @@ test('a drawer row status is the newest waiting reason, else how many are workin
   expect(statuses.get('cairn')).toEqual({
     kind: 'waiting',
     word: '待回答',
-    what: { key: '在问你一个问题。' },
+    what: { key: '在问你一个问题' },
   });
   expect(statuses.get('probe')).toEqual({
     kind: 'waiting',

@@ -217,7 +217,9 @@ export function SettingsSearch({
                 role="option"
                 tabIndex={-1}
                 aria-selected={current?.key === line.result.key}
-                data-settings-result={line.result.section}
+                data-settings-result={
+                  line.result.Icon !== null ? line.result.section : line.result.key
+                }
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActive(results.indexOf(line.result))}
                 onClick={() => choose(line.result)}

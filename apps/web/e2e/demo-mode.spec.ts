@@ -225,17 +225,17 @@ test('write: sending in the detail composer is blocked', async ({ page }) => {
 
 test('write: the primary action and the delete confirm are blocked', async ({ page }) => {
   const traffic = watchTraffic(page);
-  await page.goto(`${demo.base}/app/todo/${DEMO.cartMerge}`);
+  await page.goto(`${demo.base}/app/todo/${DEMO.migration}`);
   await page.getByTestId('side-chat-action').getByRole('button').first().click();
   await expect(toast(page)).toBeVisible();
-  await expect(page.getByTestId('side-chat-status')).toContainText('待你回答');
+  await expect(page.getByTestId('side-chat-status')).toContainText('失败');
 
   await page.getByTestId('side-chat').getByRole('button', { name: '更多操作…' }).click();
   await page.getByRole('menuitem', { name: '删除' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '删除' }).click();
-  await expect(page).toHaveURL(new RegExp(`[?&]thread=${DEMO.cartMerge}$`));
+  await expect(page).toHaveURL(new RegExp(`[?&]thread=${DEMO.migration}$`));
   await page.reload();
-  await expect(page.getByTestId('side-chat-status')).toContainText('待你回答');
+  await expect(page.getByTestId('side-chat-status')).toContainText('失败');
   expectQuiet(traffic);
 });
 

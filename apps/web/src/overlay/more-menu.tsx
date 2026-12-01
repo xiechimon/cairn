@@ -33,7 +33,7 @@ interface MoreMenuProps {
   onDiscard?: () => void;
   onRouteOverride?: () => void;
   onRename?: () => void;
-  onViewUpdates?: () => void;
+  onViewPlan?: () => void;
   onViewChanges?: () => void;
   onViewRaw?: () => void;
   onViewRun?: () => void;
@@ -55,7 +55,7 @@ export function MoreMenu({
   onDiscard,
   onRouteOverride,
   onRename,
-  onViewUpdates,
+  onViewPlan,
   onViewChanges,
   onViewRaw,
   onViewRun,
@@ -92,16 +92,16 @@ export function MoreMenu({
           },
         ]
       : []),
-    ...(onViewUpdates !== undefined
+    ...(onViewPlan !== undefined
       ? [
           {
-            key: 'view-updates',
+            key: 'view-plan',
             shortcut: 'P',
-            label: t('详情'),
+            label: t('计划'),
             Icon: ClipboardList,
-            action: 'view-updates',
+            action: 'view-plan',
             disabled: false,
-            onClick: onViewUpdates,
+            onClick: onViewPlan,
           },
         ]
       : []),

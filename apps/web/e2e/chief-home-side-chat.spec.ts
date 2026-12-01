@@ -299,7 +299,7 @@ test('thread updates open in the artifact panel from the more menu and Esc retur
 }) => {
   await page.goto(`${HOME}&thread=home-c-confirm`);
   await sideChat(page).getByRole('button', { name: '更多操作…' }).click();
-  await page.getByRole('menuitem', { name: /详情/ }).click();
+  await page.getByRole('menuitem', { name: '计划' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const artifact = page.getByTestId('artifact-panel');
   await expect(artifact).toBeVisible();

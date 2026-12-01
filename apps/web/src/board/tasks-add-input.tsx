@@ -110,7 +110,7 @@ export function TasksAddInput({
     <form ref={formRef} onSubmit={submit} className="flex flex-none px-2">
       <div
         data-testid="tasks-add-field"
-        className="flex h-10.5 min-w-0 flex-1 items-center gap-2 rounded-(--radius-tile) border border-transparent bg-(--hover-1) pr-1.5 pl-2.5 focus-within:[outline:var(--focus-width)_solid_var(--focus-ring)] pointer-coarse:h-11 pointer-coarse:gap-2 pointer-coarse:pr-0"
+        className="flex h-10.5 min-w-0 flex-1 items-center gap-4 rounded-(--radius-tile) border border-transparent bg-(--hover-1) pr-1.5 pl-2.5 focus-within:[outline:var(--focus-width)_solid_var(--focus-ring)] pointer-coarse:h-11 pointer-coarse:gap-2 pointer-coarse:pr-0"
       >
         <span className="flex size-7 flex-none items-center justify-center">
           <span
@@ -131,124 +131,140 @@ export function TasksAddInput({
           onKeyDown={onKeyDown}
           className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 outline-hidden text-ui text-foreground placeholder:text-content-tertiary focus-visible:ring-0 md:text-ui dark:bg-transparent"
         />
-        {projectPickerShown && (
-          <Select value={projectId} disabled={sending} onValueChange={(next) => setProjectId(next)}>
-            <SelectTrigger
-              aria-label={t('项目')}
-              data-testid="tasks-add-project"
-              size="sm"
-              className="h-7 max-w-24 flex-none gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 text-meta text-content-secondary shadow-none hover:bg-(--hover-1) pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:bg-transparent dark:hover:bg-(--hover-1)"
+        <div className="flex flex-none items-center gap-1">
+          {projectPickerShown && (
+            <Select
+              value={projectId}
+              disabled={sending}
+              onValueChange={(next) => setProjectId(next)}
             >
-              <SelectValue>
-                <span className="flex min-w-0 items-center gap-1">
-                  <Folder aria-hidden className="size-3.5 flex-none" strokeWidth={1.75} />
-                  <span className="max-w-14 truncate">
-                    {pickedProject === null ? t('自动') : pickedProject.name}
+              <SelectTrigger
+                aria-label={t('项目')}
+                data-testid="tasks-add-project"
+                size="sm"
+                className="h-7 max-w-24 flex-none gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 text-meta text-content-secondary shadow-none hover:bg-(--hover-1) pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:bg-transparent dark:hover:bg-(--hover-1)"
+              >
+                <SelectValue>
+                  <span className="flex min-w-0 items-center gap-1">
+                    <Folder aria-hidden className="size-4 flex-none" strokeWidth={1.75} />
+                    <span className="max-w-14 truncate">
+                      {pickedProject === null ? t('自动') : pickedProject.name}
+                    </span>
                   </span>
-                </span>
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent
-              align="end"
-              alignItemWithTrigger={false}
-              className="w-max min-w-44 max-w-72"
-            >
-              <SelectItem value={null} className="pointer-coarse:min-h-11">
-                <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <Folder aria-hidden className="size-4 flex-none" strokeWidth={1.75} />
-                  <span className="min-w-0 flex-1 truncate">{t('自动')}</span>
-                  <span className="ms-auto flex-none text-content-tertiary">{t('默认')}</span>
-                </span>
-              </SelectItem>
-              {(projects ?? []).map((project) => (
-                <SelectItem key={project.id} value={project.id} className="pointer-coarse:min-h-11">
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent
+                align="end"
+                alignItemWithTrigger={false}
+                className="w-max min-w-44 max-w-72"
+              >
+                <SelectItem value={null} className="pointer-coarse:min-h-11">
                   <span className="flex min-w-0 flex-1 items-center gap-1.5">
                     <Folder aria-hidden className="size-4 flex-none" strokeWidth={1.75} />
-                    <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                    <span className="min-w-0 flex-1 truncate">{t('自动')}</span>
+                    <span className="ms-auto flex-none text-content-tertiary">{t('默认')}</span>
                   </span>
                 </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        {pickerShown && (
-          <Select value={machineId} disabled={sending} onValueChange={(next) => setMachineId(next)}>
-            <SelectTrigger
-              aria-label={t('执行机')}
-              data-testid="tasks-add-machine"
-              size="sm"
-              className="h-7 max-w-28 flex-none gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 text-meta text-content-secondary shadow-none hover:bg-(--hover-1) pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:bg-transparent dark:hover:bg-(--hover-1)"
-            >
-              <SelectValue>
-                {picked === null ? (
-                  <span className="flex min-w-0 items-center gap-1">
-                    <Monitor aria-hidden className="size-4 flex-none" strokeWidth={1.75} />
-                    <span className="truncate">{t('自动')}</span>
-                  </span>
-                ) : (
-                  <span className="flex min-w-0 items-center gap-1">
-                    <MachineIcon machine={picked} className="size-4 flex-none" />
-                    <MachineStateDot online={picked.online === true} />
-                    <span className="max-w-14 truncate">{machineDisplayName(picked)}</span>
-                  </span>
-                )}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent
-              align="end"
-              alignItemWithTrigger={false}
-              className="w-max min-w-44 max-w-72"
-            >
-              <SelectItem value={null} className="pointer-coarse:min-h-11">
-                <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <Monitor aria-hidden className="size-4 flex-none" strokeWidth={1.75} />
-                  <span className="min-w-0 flex-1 truncate">{t('自动')}</span>
-                  <span className="ms-auto flex-none text-content-tertiary">{t('默认')}</span>
-                </span>
-              </SelectItem>
-              {choices.map((machine) => {
-                const secondary = machineSecondary(machine, choices);
-                return (
+                {(projects ?? []).map((project) => (
                   <SelectItem
-                    key={machine.id}
-                    value={machine.id}
-                    className="h-auto min-h-8 py-1 pointer-coarse:min-h-11 [&>:first-child]:min-w-0 [&>:first-child]:shrink [&>:first-child]:whitespace-normal [&>:first-child]:wrap-anywhere"
+                    key={project.id}
+                    value={project.id}
+                    className="pointer-coarse:min-h-11"
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                      <MachineIcon machine={machine} className="size-4 flex-none" />
-                      <MachineStateDot online={machine.online === true} />
-                      <span className="min-w-0 flex-1 wrap-anywhere">
-                        {machineDisplayName(machine)}
-                        {secondary !== null && (
-                          <span className="text-content-tertiary">{` · ${secondary}`}</span>
-                        )}
-                      </span>
-                      {machine.online !== true && (
-                        <span className="ms-auto flex-none text-content-tertiary">{t('离线')}</span>
-                      )}
+                      <Folder aria-hidden className="size-4 flex-none" strokeWidth={1.75} />
+                      <span className="min-w-0 flex-1 truncate">{project.name}</span>
                     </span>
                   </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
-        )}
-        <IconTooltip
-          label={t('添加')}
-          side="bottom"
-          trigger={
-            <Button
-              type="submit"
-              variant="ghost"
-              size="icon"
-              data-testid="tasks-add-submit"
-              disabled={trimmed === '' || sending}
-              className="size-7 flex-none text-foreground disabled:text-content-tertiary disabled:opacity-100 pointer-coarse:size-11"
-            />
-          }
-        >
-          <ArrowUp aria-hidden className="size-5" strokeWidth={1.75} />
-        </IconTooltip>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {pickerShown && (
+            <Select
+              value={machineId}
+              disabled={sending}
+              onValueChange={(next) => setMachineId(next)}
+            >
+              <SelectTrigger
+                aria-label={t('执行机')}
+                data-testid="tasks-add-machine"
+                size="sm"
+                className="h-7 max-w-28 flex-none gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 text-meta text-content-secondary shadow-none hover:bg-(--hover-1) pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:bg-transparent dark:hover:bg-(--hover-1)"
+              >
+                <SelectValue>
+                  {picked === null ? (
+                    <span className="flex min-w-0 items-center gap-1">
+                      <Monitor aria-hidden className="size-4 flex-none" strokeWidth={1.75} />
+                      <span className="truncate">{t('自动')}</span>
+                    </span>
+                  ) : (
+                    <span className="flex min-w-0 items-center gap-1">
+                      <MachineIcon machine={picked} className="size-4 flex-none" />
+                      <MachineStateDot online={picked.online === true} />
+                      <span className="max-w-14 truncate">{machineDisplayName(picked)}</span>
+                    </span>
+                  )}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent
+                align="end"
+                alignItemWithTrigger={false}
+                className="w-max min-w-44 max-w-72"
+              >
+                <SelectItem value={null} className="pointer-coarse:min-h-11">
+                  <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <Monitor aria-hidden className="size-4 flex-none" strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1 truncate">{t('自动')}</span>
+                    <span className="ms-auto flex-none text-content-tertiary">{t('默认')}</span>
+                  </span>
+                </SelectItem>
+                {choices.map((machine) => {
+                  const secondary = machineSecondary(machine, choices);
+                  return (
+                    <SelectItem
+                      key={machine.id}
+                      value={machine.id}
+                      className="h-auto min-h-8 py-1 pointer-coarse:min-h-11 [&>:first-child]:min-w-0 [&>:first-child]:shrink [&>:first-child]:whitespace-normal [&>:first-child]:wrap-anywhere"
+                    >
+                      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                        <MachineIcon machine={machine} className="size-4 flex-none" />
+                        <MachineStateDot online={machine.online === true} />
+                        <span className="min-w-0 flex-1 wrap-anywhere">
+                          {machineDisplayName(machine)}
+                          {secondary !== null && (
+                            <span className="text-content-tertiary">{` · ${secondary}`}</span>
+                          )}
+                        </span>
+                        {machine.online !== true && (
+                          <span className="ms-auto flex-none text-content-tertiary">
+                            {t('离线')}
+                          </span>
+                        )}
+                      </span>
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          )}
+          <IconTooltip
+            label={t('添加')}
+            side="bottom"
+            trigger={
+              <Button
+                type="submit"
+                variant="ghost"
+                size="icon"
+                data-testid="tasks-add-submit"
+                disabled={trimmed === '' || sending}
+                className="size-7 flex-none text-foreground disabled:text-content-tertiary disabled:opacity-100 pointer-coarse:size-11"
+              />
+            }
+          >
+            <ArrowUp aria-hidden className="size-5" strokeWidth={1.75} />
+          </IconTooltip>
+        </div>
       </div>
     </form>
   );

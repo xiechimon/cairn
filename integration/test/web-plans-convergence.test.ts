@@ -132,7 +132,9 @@ test('the plan converges via the team-stream phase event when the conv stream is
     timeout: 150_000,
   });
   try {
-    await pexpect(page.getByRole('button', { name: '查看计划' })).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId('side-chat').getByRole('button', { name: '更多操作…' }).click();
+    await pexpect(page.getByRole('menuitem', { name: '计划' })).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
   } catch (err) {
     const todoNow = (await api(server.url, 'GET', `/api/todos/${todoId}`)).body as {
       latestBuildId: string | null;
@@ -168,7 +170,8 @@ test('the plan converges via the team-stream phase event when the conv stream is
   expect(plans.body as unknown[]).toHaveLength(1);
   expect(blocked).toBeGreaterThan(0);
   await pexpect(page.locator('.chat-plan-title')).toHaveCount(0);
-  await page.getByRole('button', { name: '查看计划' }).click();
+  await page.getByTestId('side-chat').getByRole('button', { name: '更多操作…' }).click();
+  await page.getByRole('menuitem', { name: '计划' }).click();
   await pexpect(page.getByTestId('artifact-panel').getByTestId('research-report-meta')).toHaveText(
     '计划',
   );

@@ -865,7 +865,8 @@
       },
       "reach": [
         "open /app/todo/<id of a thread listed by the todos API>",
-        "click label:详情",
+        "click label:更多操作…",
+        "click label:计划",
         "click testid:doc-pane"
       ],
       "verify": [

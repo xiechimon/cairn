@@ -307,7 +307,7 @@ export function Composer({
               {t(placeholder)}
             </div>
           )}
-          {!readOnly && streaming && onStop !== undefined && (
+          {!readOnly && streaming && (
             <IconTooltip
               label={stopping ? t('正在停止…') : t('停止')}
               trigger={
@@ -338,7 +338,7 @@ export function Composer({
               )}
             </IconTooltip>
           )}
-          {!readOnly && (!streaming || onStop === undefined || hasContent) && (
+          {!readOnly && (!streaming || hasContent) && (
             <IconTooltip
               label={t('发送')}
               trigger={
@@ -350,11 +350,7 @@ export function Composer({
                     'composer-send',
                     narrow
                       ? ROUND_HIT_CLS
-                      : cn(
-                          SEND_BTN_CLS,
-                          hasContent && SEND_ON_CLS,
-                          streaming && onStop !== undefined && 'ml-0',
-                        ),
+                      : cn(SEND_BTN_CLS, hasContent && SEND_ON_CLS, streaming && 'ml-0'),
                   )}
                   onClick={send}
                 />

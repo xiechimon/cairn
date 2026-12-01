@@ -25,6 +25,12 @@ describe('settings-trim', () => {
         if (name) importMap.set(name, targetRel);
       }
     }
+    for (const match of settingsPage.matchAll(
+      /const\s+([A-Za-z0-9_]+)\s*=\s*retryableLazy\(\(\)\s*=>\s*import\('(\.\.[^']+\.js)'\)/g,
+    )) {
+      const targetRel = resolve(WEB_SRC, 'settings', match[2]!.replace(/\.js$/, '.tsx'));
+      if (match[1]) importMap.set(match[1], targetRel);
+    }
 
     const groupsBlock = settingsPage.match(/const GROUPS: Group\[\] = \[[\s\S]*?\n\];/)?.[0] ?? '';
     expect(groupsBlock.length).toBeGreaterThan(0);

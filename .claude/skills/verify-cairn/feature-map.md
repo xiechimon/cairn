@@ -212,8 +212,9 @@ States: A plan waiting for approval with an auto-approve countdown that can be p
 Reach:
 
 1. `open /app/todo/<id of a thread listed by the todos API>`
-2. `click label:详情`
-3. `click testid:doc-pane`
+2. `click label:更多操作…`
+3. `click label:计划`
+4. `click testid:doc-pane`
 
 - Web routes: none
 - Keyboard shortcuts in its code: none

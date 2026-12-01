@@ -84,14 +84,14 @@ export function useThreadActions({
   todo,
   chat,
   onGone,
-  onViewUpdates,
+  onViewPlan,
   onViewChanges,
   engine,
 }: {
   todo: TodoRecord;
   chat: ThreadChat;
   onGone: () => void;
-  onViewUpdates: (() => void) | undefined;
+  onViewPlan: (() => void) | undefined;
   onViewChanges: (() => void) | undefined;
   engine?: EngineMenu | undefined;
 }): ThreadActions {
@@ -317,11 +317,11 @@ export function useThreadActions({
           setMenuOpen(false);
           setDialog('rename');
         }}
-        {...(onViewUpdates !== undefined
+        {...(onViewPlan !== undefined
           ? {
-              onViewUpdates: () => {
+              onViewPlan: () => {
                 setMenuOpen(false);
-                onViewUpdates();
+                onViewPlan();
               },
             }
           : {})}

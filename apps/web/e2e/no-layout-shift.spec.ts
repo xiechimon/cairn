@@ -725,32 +725,32 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     const schedulesHeld = new Promise<void>((resolve) => {
       releaseSchedules = resolve;
     });
-    const retryTodo = {
+    const todo = {
       ...TASK,
       id: 'todo-1',
-      phase: 'failed',
+      phase: 'todo',
       latestBuildId: 'build-1',
-      section: 'needs_input',
+      section: 'up_next',
     };
     await mockLive(
       page,
       {
         threads: [THREAD],
         messages: [],
-        todos: [retryTodo],
-        tasks: [taskEntry({ id: 'todo-1', phase: 'failed', latestBuildId: 'build-1', section: 'needs_input' })],
+        todos: [todo],
+        tasks: [taskEntry({ id: 'todo-1', phase: 'todo', latestBuildId: 'build-1', section: 'up_next' })],
       },
       (path, route, json) => {
-        if (path === '/api/todos/todo-1') return json(retryTodo);
+        if (path === '/api/todos/todo-1') return json(todo);
         if (path === '/api/builds/build-1') {
-          return json({ id: 'build-1', todoId: 'todo-1', status: 'failed', errorMessage: 'boom' });
+          return json({ id: 'build-1', todoId: 'todo-1', status: 'done', errorMessage: null });
         }
         if (path === '/api/builds/build-1/steps') {
           return json([
-            { id: 'step-1', buildId: 'build-1', kind: 'build', status: 'failed', machineId: 'm-ready' },
+            { id: 'step-1', buildId: 'build-1', kind: 'build', status: 'done', machineId: 'm-ready' },
           ]);
         }
-        if (path === '/api/builds/build-1/retry-now' && route.request().method() === 'POST') {
+        if (path === '/api/todos/todo-1/orchestrate' && route.request().method() === 'POST') {
           return delay(650).then(() => json({ error: 'action failed' }, 500));
         }
         if (path === '/api/builds/build-1/changes') return json({ files: [] });
@@ -783,8 +783,8 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     });
 
     await expectNoLayoutShift(page, composerCard, 'thread panel action chip pending + error', async () => {
-      await sidePanel.getByTestId('side-chat-action').getByRole('button', { name: '立即重试' }).click();
-      await expect(page.locator('[data-sonner-toast]').filter({ hasText: '立即重试失败，请重试。' })).toBeVisible();
+      await sidePanel.getByTestId('side-chat-action').getByRole('button', { name: '开始' }).click();
+      await expect(page.locator('[data-sonner-toast]').filter({ hasText: '未能开始编排' })).toBeVisible();
     });
 
     const actionCard = sidePanel.getByTestId('side-chat-action');

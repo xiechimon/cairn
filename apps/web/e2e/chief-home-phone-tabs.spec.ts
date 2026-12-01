@@ -10,16 +10,13 @@ const composer = (page: Page) => page.locator('.chief-composer [data-compose-tar
 test.describe('at phone width', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('Chat and Tasks are bottom tabs, and the only Tasks toggle is the round top-right button', async ({
+  test('Chat and Tasks are bottom tabs, and the top bar drops the duplicate Tasks toggle', async ({
     page,
   }) => {
     await page.goto(HOME);
     await expect(tabs(page)).toBeVisible();
     await expect(page.getByTestId('home-c-pane-buttons')).toHaveCount(0);
-    await expect(page.getByTestId('tasks-toggle')).toHaveCount(1);
-    await expect(
-      page.locator('[data-slot="narrow-top"]').getByTestId('tasks-toggle'),
-    ).toBeVisible();
+    await expect(page.getByTestId('tasks-toggle')).toHaveCount(0);
     const chat = tabs(page).getByRole('link', { name: '对话' });
     const tasks = tabs(page).getByRole('link', { name: /任务/ });
     await expect(chat).toHaveAttribute('aria-current', 'page');
@@ -103,7 +100,7 @@ test.describe('at phone width', () => {
     const aside = page.locator('aside.board-sidebar');
     const row = (name: string) =>
       aside.locator('[data-slot="sidebar-project-row"]').filter({ hasText: name });
-    await expect(row('cairn')).toHaveAttribute('aria-description', '待回答 · 在问你一个问题。');
+    await expect(row('cairn')).toHaveAttribute('aria-description', '待回答 · 在问你一个问题');
     await expect(row('cairn')).toHaveText('cairn');
     await expect(row('Credential relay')).toHaveAttribute('aria-description', '2 件进行中');
     await expect(row('Credential relay')).toHaveText('Credential relay');

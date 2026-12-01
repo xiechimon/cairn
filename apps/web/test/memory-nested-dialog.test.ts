@@ -69,6 +69,7 @@ vi.mock('../src/api/hooks.js', () => {
       undoMemoryConsolidation: idle,
     }),
     useMemories: () => memories,
+    useMemoryCorrections: () => none,
     useProjects: () => none,
     useChiefMemoryUsage: () => none,
     useCurrentMemoryEdit: () => none,

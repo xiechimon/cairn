@@ -34,6 +34,8 @@ for (const viewport of [
       expect(Math.abs(markBox!.x + markBox!.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(1);
       expect(menu.y).toBe(12);
       await expect(page.getByTestId('tasks-toggle')).toHaveCount(0);
+      const shadow = (testId: string) =>
+        page.getByTestId(testId).first().evaluate((node) => getComputedStyle(node).boxShadow);
       expect(await shadow('machines-button')).toBe(await shadow('narrow-menu'));
       expect(
         await tabs(page).evaluate((node) => getComputedStyle(node).boxShadow),
