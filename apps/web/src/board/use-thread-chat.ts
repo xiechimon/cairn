@@ -376,9 +376,13 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
     : wire != null
       ? 'ready'
       : todoQ.isPending
-        ? 'loading'
+        ? listed != null
+          ? 'ready'
+          : 'loading'
         : todoQ.error != null && !(todoQ.error instanceof ApiError && todoQ.error.status === 404)
-          ? 'error'
+          ? listed != null
+            ? 'ready'
+            : 'error'
           : 'missing';
 
   const started = buildId != null;

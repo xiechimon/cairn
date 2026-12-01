@@ -33,6 +33,7 @@ import { QueuedCapsules } from '../components/queued-capsules.js';
 import { SidePanel } from '../components/side-panel.js';
 import { Button } from '../components/ui/button.js';
 import { Separator } from '../components/ui/separator.js';
+import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError } from '../components/ui/toaster.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { Composer } from '../detail/composer.js';
@@ -237,25 +238,28 @@ function Unavailable({ todoId, chat }: { todoId: string; chat: ThreadChat }) {
       data-state={chat.load}
       className="flex flex-1 flex-col"
     >
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-        <p
-          className={cn(
-            'm-0 text-ui',
-            chat.load === 'loading' ? 'text-content-tertiary' : 'text-foreground',
-          )}
+      {chat.load === 'loading' ? (
+        <div
+          role="status"
+          aria-label={t('加载中…')}
+          className="flex flex-1 flex-col gap-4 px-4 py-6"
         >
-          {chat.load === 'loading'
-            ? t('加载中…')
-            : chat.load === 'error'
-              ? t('任务加载失败')
-              : t('任务不存在或已被删除')}
-        </p>
-        {chat.load === 'error' && (
-          <Button size="sm" onClick={chat.retry}>
-            {t('重试')}
-          </Button>
-        )}
-      </div>
+          <Skeleton className="ml-auto h-9 w-2/5" />
+          <Skeleton className="h-16 w-4/5" />
+          <Skeleton className="h-9 w-3/5" />
+        </div>
+      ) : (
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+          <p className="m-0 text-ui text-foreground">
+            {chat.load === 'error' ? t('任务加载失败') : t('任务不存在或已被删除')}
+          </p>
+          {chat.load === 'error' && (
+            <Button size="sm" onClick={chat.retry}>
+              {t('重试')}
+            </Button>
+          )}
+        </div>
+      )}
       {(chat.sendError != null || failedCount > 0) && (
         <div className="flex-none pb-4">
           <UnsentSendNotice chat={chat} showText />
