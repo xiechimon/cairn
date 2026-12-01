@@ -1072,7 +1072,6 @@
       },
       "backendDesign": [
         "docs/design/computer-login-handoff.md",
-        "docs/design/cloakbrowser-computer.md",
         "docs/design/own-mac-computer.md",
         "docs/design/mac-host-browser.md"
       ],

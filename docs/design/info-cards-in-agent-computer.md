@@ -1,6 +1,6 @@
 # Info cards run in the agent's computer
 
-Date: 2026-11-17, decision 1 amended 2026-11-18. Owner decision (ian, 2026-11-17): non-code tasks (todo `output: 'info'`: research, summaries, reports such as `汇总 BOSS 上 10 个 AI 应用开发岗位的要求`) leave the owner's Mac and run in the agent's own computer, the Debian VM from [mac-vm-computer](mac-vm-computer.md). Code tasks stay on the Mac under [mac-session-confinement](mac-session-confinement.md). Research: [agent-computer-cross-platform-2026-11-17](../research/agent-computer-cross-platform-2026-11-17.md).
+Date: 2026-11-17, decision 1 amended 2026-11-18. Owner decision (ian, 2026-11-17): non-code tasks (todo `output: 'info'`: research, summaries, reports such as `汇总 BOSS 上 10 个 AI 应用开发岗位的要求`) leave the owner's Mac and run in the agent's own computer, the retired Mac Linux VM. Code tasks stay on the Mac under [mac-session-confinement](mac-session-confinement.md). Research: [agent-computer-cross-platform-2026-11-17](../research/agent-computer-cross-platform-2026-11-17.md).
 
 ## Why
 
@@ -75,7 +75,7 @@ What the owner sees: the machine card's screen shows whichever tab was selected 
 |---|---|
 | Mac, macOS 26+, Apple silicon, VM not installed or not running | First call provisions or starts it (lazy, as for the Coordinator); the card shows `正在准备电脑`; a provisioning failure is a tool refusal and the step retries on the next call |
 | Mac with macOS < 26 or Intel | No computer capability; the card routes to another team Runner with a computer (for example the Linux default Runner); none → waits with the reason |
-| Linux Runner | Same loop; tools run on its host desktop (`HostDesktops`, `contained-spawn`) until the Linux image move (mac-vm-computer decision 4) |
+| Linux Runner | Same loop; tools run on its host desktop (`HostDesktops`, `contained-spawn`)  |
 | Windows Runner | No computer; same as macOS < 26 |
 | Owner turned the computer off | Not eligible; waits with the reason |
 | Runner goes offline mid-step | Calls refuse; the thread pauses; after the Runner offline grace the step fails |

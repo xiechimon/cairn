@@ -229,5 +229,5 @@ Not yet measured, owed before row 5 lands: noVNC in a real browser (on the Mac m
 | 5 | landed 89e881b86, fixes 950a0e747 and 5e689cb03 (same helper on Windows: DXGI Desktop Duplication and SendInput in the user's session, no interactive session means no computer; noVNC against the helper in a real browser is measured in CI before this row is called done) | real-machine capture and input on Windows not yet exercised |
 | 6 | not started | |
 | 7 | not started | |
-| 8 | not started | |
+| 8 | partial: the four VM and CloakBrowser design docs are deleted with a retired-term gate; code and env items wait on the browser-path decision (main ships the built-in agent-browser from 7afd05823, which contradicts the plan's Browsers retirement rows) | pending |
 | 9 | not started | |

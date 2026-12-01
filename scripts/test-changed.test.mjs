@@ -97,7 +97,7 @@ test('tree-scanning audit tests run when the scanned trees change', () => {
 });
 
 test('docs and other packages select nothing', () => {
-  assert.deepEqual(selectTests(['docs/design/mac-vm-computer.md'], tests), []);
+  assert.deepEqual(selectTests(['docs/design/real-screen-own-browser.md'], tests), []);
 });
 
 test('a deleted test file is not selected', () => {
