@@ -1199,6 +1199,19 @@ test('a claimed in-server session turn blocks the restart before any snapshot', 
   }
 });
 
+test('server-only deploy does not wait for long-lived steps held by a remote runner', async () => {
+  const f = await fixture({ claimedRunner: 1 });
+  try {
+    sqlite(f.db, "insert into step values ('long-session', 'session', 'claimed', 'm1', null)");
+    const target = pushTarget(f);
+    const result = await f.run(DEPLOY, [target]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+  } finally {
+    f.close();
+  }
+});
+
 test('open computer calls other than takeover requests block the restart', async () => {
   const f = await fixture({ openComputerCalls: 1 });
   try {

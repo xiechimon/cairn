@@ -354,10 +354,14 @@ write_record() {
   printf '%s' "$record" >"$DATA_DIR/deploy.json.tmp" && mv "$DATA_DIR/deploy.json.tmp" "$DATA_DIR/deploy.json"
 }
 
+claimed_step_scope() {
+  if [ -n "$RUNNER_CHECKOUT" ]; then echo "status='claimed'"; else echo "status='claimed' and machineId is null"; fi
+}
+
 active_work_count() {
   local claimed=0 computer=0
   if [ -s "$DB" ]; then
-    claimed="$(sqlite_ro "$DB" "select count(*) from step where status='claimed'" 2>/dev/null || echo 0)"
+    claimed="$(sqlite_ro "$DB" "select count(*) from step where $(claimed_step_scope)" 2>/dev/null || echo 0)"
     computer="$(sqlite_ro "$DB" "select count(*) from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || echo 0)"
   fi
   echo $((claimed + computer))
@@ -365,7 +369,7 @@ active_work_count() {
 
 open_work_ids() {
   [ -s "$DB" ] || return 0
-  sqlite_ro "$DB" "select 'step:' || id from step where status='claimed'" 2>/dev/null || true
+  sqlite_ro "$DB" "select 'step:' || id from step where $(claimed_step_scope)" 2>/dev/null || true
   sqlite_ro "$DB" "select 'call:' || id from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || true
 }
 
