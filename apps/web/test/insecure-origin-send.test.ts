@@ -6,8 +6,7 @@ import { useComposerWire } from '../src/overlay/composer-wire.js';
 
 const toastError = vi.hoisted(() => vi.fn());
 
-vi.mock('react', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('react')>()),
+vi.mock('react', () => ({
   useCallback: (callback: unknown) => callback,
   useEffect: () => {},
   useLayoutEffect: () => {},
@@ -17,6 +16,9 @@ vi.mock('react', async (importOriginal) => ({
   useState: (value: unknown) => [value, vi.fn()],
 }));
 vi.mock('../src/components/ui/toaster.js', () => ({ toastError }));
+vi.mock('../src/i18n/provider.js', () => ({
+  useI18n: () => ({ t: (text: string) => text }),
+}));
 
 const secureCrypto = globalThis.crypto;
 
