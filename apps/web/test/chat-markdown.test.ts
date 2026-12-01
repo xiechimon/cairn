@@ -1,9 +1,14 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { AgentRecord, ChiefGetResponse, ChiefThread } from '@cairn/shared';
+import { createElement, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
 import { describe, expect, it, test } from 'vitest';
 import { mapChief, mapChiefStream, type MessageRow } from '../src/api/mappers.js';
+import { ChatMarkdown } from '../src/detail/chat-markdown.js';
 import type { ChiefStreamItem } from '../src/fixtures/records.js';
+import { I18nProvider } from '../src/i18n/provider.js';
 import {
   type ChatBlock,
   chatBubbleGroups,
@@ -803,5 +808,70 @@ describe('mapChief and mapChiefStream markdown & presence slots (#650, #739, #74
         'dangerouslySetInnerHTML',
       );
     }
+  });
+});
+
+function renderMarkdown(text: string): string {
+  const tree: ReactNode = createElement(MemoryRouter, {
+    children: createElement(I18nProvider, {
+      initialLocale: 'zh',
+      children: createElement(ChatMarkdown, { text }),
+    }),
+  });
+  return renderToStaticMarkup(tree);
+}
+
+describe('MarkdownTable layout, scroll-fade, and CommandPalette BrandGlyph', () => {
+  test('wraps cells inside a w-max table with 16rem cell wrap limit and bubble-local horizontal scroll', () => {
+    const html = renderMarkdown(
+      [
+        '| 作者 | 合计 | 说明 |',
+        '| --- | ---: | --- |',
+        '| xiechimon | 30 | 压测显示跨区链路超时最多，正在重跑对照 |',
+      ].join('\n'),
+    );
+
+    expect(html).toContain('data-testid="md-table"');
+    expect(html).not.toContain('role="region"');
+    expect(html).not.toContain('aria-label=');
+    expect(html).toContain('focus-visible:outline-2');
+    expect(html).toContain('overflow-x-auto overscroll-x-contain');
+    expect(html).toContain('<table class="w-max border-collapse');
+    expect(html).not.toContain('whitespace-nowrap');
+    expect(html).toContain(
+      '<div class="max-w-64 whitespace-normal wrap-break-word"><span>xiechimon</span></div>',
+    );
+    expect(html).toContain('<th class="px-3 py-1.5 align-top font-semibold text-right">');
+    expect(html).toContain('<td class="px-3 py-1.5 align-top text-right">');
+  });
+
+  it('attaches horizontal scroll-fade-h to md-table and md-code-block scrollers and adds slash wbr in wide table headers while preserving inline styles', () => {
+    const html = renderMarkdown(
+      [
+        '| *强调/斜杠* | 其他（web/test/ci/daemon/ui/server/coordinator） |',
+        '| --- | --- |',
+        '| xiechimon | 9 |',
+        '',
+        '```ts',
+        'const veryLongLine = "x".repeat(120);',
+        '```',
+      ].join('\n'),
+    );
+
+    expect(html).toMatch(/class="[^"]*scroll-fade-h[^"]*"[^>]*data-testid="md-table"/);
+    expect(html).toContain('<em><span>强调/<wbr/>斜杠</span></em>');
+    expect(html).toContain(
+      '其他（web/<wbr/>test/<wbr/>ci/<wbr/>daemon/<wbr/>ui/<wbr/>server/<wbr/>coordinator）',
+    );
+    expect(html).toMatch(/class="overflow-x-auto overscroll-x-contain scroll-fade-h"><pre/);
+
+    const webRoot = join(import.meta.dirname, '..');
+    const src = readFileSync(join(webRoot, 'src/detail/chat-markdown.tsx'), 'utf8');
+    expect(src).toContain('useScrollFade');
+    expect(src).toContain("orientation: 'horizontal'");
+
+    const searchSrc = readFileSync(join(webRoot, 'src/overlay/search-panel.tsx'), 'utf8');
+    expect(searchSrc).not.toContain('Kanban');
+    expect(searchSrc).toContain('BrandGlyph');
   });
 });
