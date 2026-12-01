@@ -67,3 +67,21 @@ test('honors valid allowlist entries and rejects stale allowlist entries', () =>
     releaseTestTempDir(dir);
   }
 });
+
+test('ignores sibling checkouts inside .claude/worktrees', () => {
+  const dir = makeRepo({
+    'apps/server/src/a.ts': 'export const onlyInSiblingWorktree = 1;\n',
+    '.claude/worktrees/other-lane/apps/server/src/consumer.ts':
+      'import { onlyInSiblingWorktree } from "./a.js";\nconsole.log(onlyInSiblingWorktree);\n',
+  });
+  try {
+    const allowlist = [
+      { path: 'apps/server/src/a.ts', name: 'onlyInSiblingWorktree', reason: 'Retained.' },
+    ];
+    const result = scanDeadRuntimeExports(dir, allowlist);
+    assert.deepEqual(result.violations, []);
+    assert.deepEqual(result.stale, []);
+  } finally {
+    releaseTestTempDir(dir);
+  }
+});

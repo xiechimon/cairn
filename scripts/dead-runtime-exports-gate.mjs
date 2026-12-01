@@ -15,6 +15,7 @@ const SKIP_DIRS = new Set([
   '.vite',
   '.turbo',
   'drizzle',
+  'worktrees',
 ]);
 const REF_EXT = /\.(?:[cm]?[jt]sx?|html)$/;
 const DECL_ROOTS = ['packages/shared/src', 'apps/server/src', 'apps/daemon/src', 'apps/web/src'];
