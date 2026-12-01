@@ -890,6 +890,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
             skills: { skillsDir: config.skillsDir, cwd: config.home },
             onSkillsLog: (msg) => logger.skills(msg),
             onMcpLog: (msg) => logger.mcp(msg),
+            gate: { log: (msg) => logger.gate(msg) },
             onModelFallback: acpModelFallback('antigravity'),
             onAntigravityModels: (models) => {
               for (const model of models) {

@@ -71,6 +71,7 @@ import {
   claudeAcpSessionMeta,
   decideAcpPermission,
   isHostToolCall,
+  isMcpToolCall,
   mcpToolAcpMode,
   restrictiveAcpMode,
 } from './acp-permission-gate.js';
@@ -335,6 +336,8 @@ class AcpSession implements AgentSessionHandle {
   private promptStarted = false;
   private cancelled = false;
   private cleanEndTurn = false;
+  private hasTextOutput = false;
+  private hadUnfinishedAdapterCalls = false;
   private text = '';
   private rejectedCount = 0;
   private missingHostToolsError: string | null = null;
@@ -360,6 +363,10 @@ class AcpSession implements AgentSessionHandle {
     private readonly settleUnexpectedClose?: () => Promise<AcpTerminalFailure | null>,
     private readonly hostToolsCheck?: AcpHostToolsCheck,
     private readonly deferredTools?: DeferredToolLedger,
+    private readonly criticalTools: {
+      hostToolNames: readonly string[];
+      mcpServers: readonly string[];
+    } = { hostToolNames: [], mcpServers: [] },
   ) {
     this.sessionId = sessionId;
     this.normalizer = adapter.createUpdateNormalizer?.();
@@ -445,6 +452,7 @@ class AcpSession implements AgentSessionHandle {
         const result = await wait;
         if (result.stopReason === 'interrupted' && this.midTurnPrompt !== null) {
           if (this.text) {
+            if (this.text.trim() !== '') this.hasTextOutput = true;
             this.push({
               type: 'message_end',
               message: { role: 'assistant', content: this.text },
@@ -477,6 +485,7 @@ class AcpSession implements AgentSessionHandle {
           continue;
         }
         if (this.text) {
+          if (this.text.trim() !== '') this.hasTextOutput = true;
           this.push({ type: 'message_end', message: { role: 'assistant', content: this.text } });
           this.text = '';
         }
@@ -486,9 +495,7 @@ class AcpSession implements AgentSessionHandle {
         if (this.cancelled || result.stopReason === 'cancelled') {
           this.push({ type: 'message_stop', message: { role: 'assistant', content: this.text } });
         } else if (result.stopReason === 'end_turn') {
-          if ([...this.calls.values()].some((call) => call.result === undefined)) {
-            throw new Error('ACP prompt completed with unfinished tool calls');
-          }
+          this.settleUnfinishedOnEndTurn();
           const followUp = await this.takeDeferredFollowUp();
           if (followUp !== null) {
             wait = this.connection.agent.request(methods.agent.session.prompt, {
@@ -585,6 +592,43 @@ class AcpSession implements AgentSessionHandle {
     }
   }
 
+  private settleUnfinishedOnEndTurn(): void {
+    const unfinished = [...this.calls.values()].filter((call) => call.result === undefined);
+    if (unfinished.length === 0) return;
+    const hasCritical = unfinished.some((call) => {
+      const acpCall = this.describeToolCall({
+        toolCallId: call.id,
+        name: call.name,
+        title: call.name,
+        rawInput: call.arguments,
+      });
+      return (
+        isHostToolCall(acpCall, this.criticalTools.hostToolNames) ||
+        isMcpToolCall(acpCall, this.criticalTools.mcpServers)
+      );
+    });
+    const hasMeaningfulOutput =
+      this.hasTextOutput ||
+      [...this.calls.values()].some((call) => call.result !== undefined && call.isError !== true);
+    if (hasCritical || !hasMeaningfulOutput) {
+      throw new Error('ACP prompt completed with unfinished tool calls');
+    }
+    this.hadUnfinishedAdapterCalls = true;
+    const summary = unfinished.map((call) => `${call.name}(${call.id})`).join(', ');
+    this.adapter.gate?.log?.(
+      `warn: ${this.adapter.harness} ACP end_turn arrived with ${unfinished.length} unfinished internal subcall(s); settling with output intact: ${summary}`,
+    );
+    for (const call of unfinished) {
+      const settled: ToolCallRecord = {
+        ...call,
+        result: '',
+        isError: false,
+      };
+      this.calls.set(call.id, settled);
+      this.push({ type: 'toolcall_end', call: settled });
+    }
+  }
+
   private finish(): void {
     if (this.stopped) return;
     clearTimeout(this.cancelTimer);
@@ -597,6 +641,7 @@ class AcpSession implements AgentSessionHandle {
     const canKeepWarm =
       this.cleanEndTurn &&
       !this.cancelled &&
+      !this.hadUnfinishedAdapterCalls &&
       [...this.calls.values()].every((call) => call.result !== undefined);
     this.onFinish(canKeepWarm);
     for (const waiter of this.waiters.splice(0)) waiter({ done: true, value: undefined });
@@ -1139,6 +1184,10 @@ class AcpBackend implements AgentBackend {
                 }
               : undefined,
             warm.hostTools?.deferred,
+            {
+              hostToolNames: warm.hostToolNames,
+              mcpServers: (opts.mcpServers ?? []).map((s) => s.slug),
+            },
           );
           warm.activeSession = session;
           return session;
@@ -1952,6 +2001,10 @@ class AcpBackend implements AgentBackend {
             ? { toolNames: hostToolNames, hasListedTools: hostTools.hasListedTools, runtime }
             : undefined,
           hostTools?.deferred,
+          {
+            hostToolNames,
+            mcpServers: (opts.mcpServers ?? []).map((s) => s.slug),
+          },
         );
         if (warmEntry !== null) {
           warmEntry.sessionId = sessionId;
