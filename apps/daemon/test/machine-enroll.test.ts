@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { enrollThroughBrowser, pendingEnrollmentUrl } from '../src/machine-enroll.js';
+import { enrollThroughBrowser, pendingEnrollment } from '../src/machine-enroll.js';
 import { statePaths } from '../src/state.js';
 
 const SERVER = 'https://cairn.example';
@@ -237,7 +237,7 @@ test('a pending enrollment started under another machine name is discarded and r
   );
   let now = 0;
   expect(
-    await pendingEnrollmentUrl(
+    await pendingEnrollment(
       paths,
       SERVER,
       500,
@@ -272,13 +272,15 @@ test('the approval URL is readable from the pending record while the supervisor 
     }),
   );
   expect(
-    await pendingEnrollmentUrl(
-      paths,
-      SERVER,
-      1_000,
-      async () => {},
-      () => 1_000,
-    ),
+    (
+      await pendingEnrollment(
+        paths,
+        SERVER,
+        1_000,
+        async () => {},
+        () => 1_000,
+      )
+    )?.url,
   ).toBe(`${SERVER}/app/machines/authorize?enroll=e1`);
   releaseTestTempDir(home);
 });
@@ -297,7 +299,7 @@ test('the approval URL stays hidden while the pending record belongs to another 
   );
   let now = 0;
   expect(
-    await pendingEnrollmentUrl(
+    await pendingEnrollment(
       paths,
       SERVER,
       500,
@@ -314,7 +316,7 @@ test('the approval URL is null when no enrollment appears inside the window', as
   const { home, paths } = world();
   let now = 0;
   expect(
-    await pendingEnrollmentUrl(
+    await pendingEnrollment(
       paths,
       SERVER,
       500,

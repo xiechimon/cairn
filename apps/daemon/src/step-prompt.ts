@@ -25,7 +25,6 @@ import {
 } from '@cairn/shared';
 import {
   applyPolicyAppendix,
-  EXPERIMENT_POLICY_ENV,
   type LoadedPolicy,
   loadExperimentPolicy,
 } from '@cairn/shared/experiment-policy';
@@ -154,10 +153,6 @@ export function withRunnerPolicy(
 
 function loadRunnerPolicy(): LoadedPolicy | null {
   return loadExperimentPolicy({ role: 'runner' });
-}
-
-export function runnerPolicyConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-  return (env[EXPERIMENT_POLICY_ENV]?.trim() ?? '') !== '';
 }
 
 export const WORKER_PLAIN_WORDS =

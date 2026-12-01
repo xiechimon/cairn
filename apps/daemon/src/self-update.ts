@@ -21,7 +21,6 @@ import {
   type RunnerAutoUpdateReport,
   type RunnerAutoUpdateState,
   resolveUpdateFeedBase,
-  runnerPlatformKey,
   runnerReleaseManifestSchema,
   runnerUpdateFrom,
 } from '@cairn/shared';
@@ -73,13 +72,6 @@ export function selfUpdatePaths(cairnHome: string) {
     stateFile: join(root, 'state.json'),
     healthyFile: join(root, 'healthy.json'),
   };
-}
-
-export function currentRunnerPlatformKey(
-  platform: string = process.platform,
-  arch: string = process.arch,
-): string {
-  return runnerPlatformKey(platform, arch);
 }
 
 export function readRunnerReleaseVersion(

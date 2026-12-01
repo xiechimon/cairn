@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runnerPlatformKey } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 
@@ -179,7 +180,7 @@ describe('standalone runner self-update', () => {
       },
       fetchImpl: async (input) => {
         const url = String(input);
-        const key = mod.currentRunnerPlatformKey();
+        const key = runnerPlatformKey(process.platform, process.arch);
         if (url.endsWith('/runner-latest.json')) {
           if (mode === 'missing-arch') {
             return new Response(JSON.stringify({ version: '0.1.725', files: {} }), { status: 200 });
@@ -484,7 +485,7 @@ describe('standalone runner self-update', () => {
     let fakeNow = 5_000_000;
     let claimsPaused = false;
     let exited: number | null = null;
-    const key = su.currentRunnerPlatformKey();
+    const key = runnerPlatformKey(process.platform, process.arch);
 
     mkdirSync(join(paths.versionsDir, '0.1.810', 'dist'), { recursive: true });
     writeFileSync(join(paths.versionsDir, '0.1.810', 'dist', 'cli.mjs'), 'process.exit(99);\n');
@@ -639,7 +640,7 @@ describe('standalone runner self-update', () => {
       exitForSwap: () => {},
       fetchImpl: async (input) => {
         const url = String(input);
-        const key = mod.currentRunnerPlatformKey();
+        const key = runnerPlatformKey(process.platform, process.arch);
         if (url.endsWith('/runner-latest.json')) {
           return new Response(
             JSON.stringify({

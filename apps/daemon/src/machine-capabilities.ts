@@ -199,25 +199,6 @@ export function probeMachineHardware(
   }
 }
 
-export function probeMachineCapabilities(sources: MachineCapabilitySources): MachineCapabilities {
-  const hardware = probeMachineHardware(sources.skillsDir);
-  const osDistribution = probeOsDistribution();
-  return {
-    osPlatform: osPlatformOf(process.platform),
-    arch: archOf(process.arch),
-    ...(osDistribution !== undefined ? { osDistribution } : {}),
-    ...probeDeviceName(),
-    mcpServers: scanMcpSlugs(sources.mcpConfigPath, {
-      realHome: sources.realHome,
-      pathEnv: sources.pathEnv,
-    }),
-    skills: scanSkillNames(sources.skillsDir).filter(
-      (name) => name !== 'agent-reach' || agentReachEnabled(),
-    ),
-    ...(hardware !== undefined ? { hardware } : {}),
-  };
-}
-
 export interface MachineCapabilityProbeOptions {
   readCpus?: () => CpuInfo[];
 }

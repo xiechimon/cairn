@@ -229,15 +229,3 @@ export async function pendingEnrollment(
     await sleep(200);
   }
 }
-
-export async function pendingEnrollmentUrl(
-  paths: StatePaths,
-  serverUrl: string,
-  waitMs: number,
-  sleep: (ms: number) => Promise<void>,
-  now: () => number,
-  name?: string,
-): Promise<string | null> {
-  const pending = await pendingEnrollment(paths, serverUrl, waitMs, sleep, now, name);
-  return pending?.url ?? null;
-}

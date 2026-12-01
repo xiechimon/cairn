@@ -8,7 +8,6 @@ import {
   cpuUtilizationBetween,
   createMachineCapabilitiesProbe,
   probeDeviceName,
-  probeMachineCapabilities,
   probeMachineHardware,
 } from '../src/machine-capabilities.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -47,13 +46,13 @@ afterEach(() => {
   }
 });
 
-describe('probeMachineCapabilities (one-shot probe, whole function)', () => {
+describe('createMachineCapabilitiesProbe (defaults and filtering)', () => {
   test('failure mode 1: both sources missing → empty set, no throw', () => {
     const root = tmpRoot();
-    const caps = probeMachineCapabilities({
+    const caps = createMachineCapabilitiesProbe({
       mcpConfigPath: join(root, 'absent.json'),
       skillsDir: join(root, 'absent-skills'),
-    });
+    })();
     expect(caps).toMatchObject({ mcpServers: [], skills: [] });
     expect(caps.osPlatform).toBe(osPlatformOf(process.platform));
     expect(caps.arch).toBe(archOf(process.arch));
@@ -64,12 +63,14 @@ describe('probeMachineCapabilities (one-shot probe, whole function)', () => {
     const bad = join(root, 'bad.json');
     writeFileSync(bad, '{not json');
     expect(
-      probeMachineCapabilities({ mcpConfigPath: bad, skillsDir: join(root, 'x') }).mcpServers,
+      createMachineCapabilitiesProbe({ mcpConfigPath: bad, skillsDir: join(root, 'x') })()
+        .mcpServers,
     ).toEqual([]);
     const arr = join(root, 'arr.json');
     writeFileSync(arr, '[1,2]');
     expect(
-      probeMachineCapabilities({ mcpConfigPath: arr, skillsDir: join(root, 'x') }).mcpServers,
+      createMachineCapabilitiesProbe({ mcpConfigPath: arr, skillsDir: join(root, 'x') })()
+        .mcpServers,
     ).toEqual([]);
   });
 
@@ -88,11 +89,14 @@ describe('probeMachineCapabilities (one-shot probe, whole function)', () => {
         projects: { '/some/repo': { history: [] } },
       }),
     );
-    const caps = probeMachineCapabilities({ mcpConfigPath: cfg, skillsDir: join(root, 'x') });
+    const caps = createMachineCapabilitiesProbe({
+      mcpConfigPath: cfg,
+      skillsDir: join(root, 'x'),
+    })();
     expect(caps.mcpServers).toEqual(['ctx', 'figma']);
   });
 
-  test('filters unreachable local stdio MCPs from both one-shot and cached capability probes', () => {
+  test('filters unreachable local stdio MCPs from cached capability probes', () => {
     const root = tmpRoot();
     const binDir = join(root, 'bin');
     mkdirSync(binDir, { recursive: true });
@@ -125,7 +129,6 @@ describe('probeMachineCapabilities (one-shot probe, whole function)', () => {
       realHome: root,
       pathEnv: binDir,
     };
-    expect(probeMachineCapabilities(sources).mcpServers).toEqual(['iphone_use', 'remote_http']);
     const beat = createMachineCapabilitiesProbe(sources);
     expect(beat().mcpServers).toEqual(['iphone_use', 'remote_http']);
   });
@@ -139,10 +142,10 @@ describe('probeMachineCapabilities (one-shot probe, whole function)', () => {
     writeFileSync(join(skills, 'loose.md'), 'x');
     mkdirSync(join(skills, 'nested', 'deep'), { recursive: true });
     writeFileSync(join(skills, 'nested', 'SKILL.md'), '# nested');
-    const caps = probeMachineCapabilities({
+    const caps = createMachineCapabilitiesProbe({
       mcpConfigPath: join(root, 'absent.json'),
       skillsDir: skills,
-    });
+    })();
     expect(caps.skills).toEqual(['nested', 'verify-cairn']);
   });
 
@@ -163,7 +166,7 @@ describe('probeMachineCapabilities (one-shot probe, whole function)', () => {
     writeFileSync(join(skills, 'z-skill', 'SKILL.md'), '#');
     mkdirSync(join(skills, 'a-skill'), { recursive: true });
     writeFileSync(join(skills, 'a-skill', 'SKILL.md'), '#');
-    const caps = probeMachineCapabilities({ mcpConfigPath: cfg, skillsDir: skills });
+    const caps = createMachineCapabilitiesProbe({ mcpConfigPath: cfg, skillsDir: skills })();
     expect(caps.mcpServers).toEqual(['alpha', 'zeta']);
     expect(caps.skills).toEqual(['a-skill', 'z-skill']);
   });
@@ -265,28 +268,22 @@ describe('probeMachineHardware (#1241 capability fingerprint)', () => {
     expect(probeMachineHardware(tmpRoot())!.loadAvg5).toBeGreaterThanOrEqual(0);
   });
 
-  test('H4 capability package merged into the fingerprint; one-shot probe and beat probe share the shape', () => {
+  test('H4 capability package merged into the fingerprint', () => {
     const root = tmpRoot();
-    const once = probeMachineCapabilities({
-      mcpConfigPath: join(root, 'absent.json'),
-      skillsDir: join(root, 'absent'),
-    });
-    expect(machineHardwareSchema.parse(once.hardware)).toEqual(once.hardware);
     const beat = createMachineCapabilitiesProbe({
       mcpConfigPath: join(root, 'absent.json'),
       skillsDir: join(root, 'absent'),
     })();
+    expect(machineHardwareSchema.parse(beat.hardware)).toEqual(beat.hardware);
     expect(beat.hardware).toBeDefined();
-    expect(beat.hardware?.cpuCores).toBe(once.hardware?.cpuCores);
     expect(beat.mcpServers).toEqual([]);
     expect(beat.skills).toEqual([]);
   });
 });
 
-test('both machine capability probes report the current OS platform', () => {
+test('machine capability probe reports the current OS platform', () => {
   const sources = { mcpConfigPath: join(tmpRoot(), 'absent.json'), skillsDir: tmpRoot() };
   const osPlatform = osPlatformOf(process.platform);
-  expect(probeMachineCapabilities(sources)).toMatchObject({ osPlatform });
   expect(createMachineCapabilitiesProbe(sources)()).toMatchObject({ osPlatform });
 });
 
@@ -302,7 +299,7 @@ describe('Linux distribution identity', () => {
     ['linux', undefined, undefined, undefined],
     ['darwin', 'ID=arch', 'ID=ubuntu', undefined],
     ['win32', 'ID=arch', 'ID=ubuntu', undefined],
-  ])('%s with etc=%s and usr=%s reports %s in both probes', (platform, etc, usr, expected) => {
+  ])('%s with etc=%s and usr=%s reports %s', (platform, etc, usr, expected) => {
     vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }));
     vi.mocked(fs.readFileSync).mockImplementation((path) => {
       const value =
@@ -311,7 +308,6 @@ describe('Linux distribution identity', () => {
       throw Object.assign(new Error('absent'), { code: 'ENOENT' });
     });
     const sources = { mcpConfigPath: '/absent/mcp.json', skillsDir: tmpRoot() };
-    expect(probeMachineCapabilities(sources).osDistribution).toBe(expected);
     expect(createMachineCapabilitiesProbe(sources)().osDistribution).toBe(expected);
   });
 
@@ -328,7 +324,6 @@ describe('Linux distribution identity', () => {
     expect(probe().osDistribution).toBe('arch');
     readable = false;
     expect(probe().osDistribution).toBeUndefined();
-    expect(probeMachineCapabilities(sources).osDistribution).toBeUndefined();
   });
 });
 
