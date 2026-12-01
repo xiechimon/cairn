@@ -261,7 +261,10 @@ export function streamEventQueryEffect(
           id === event.targetId ||
           (event.deliveredFromId !== undefined && id === event.deliveredFromId))) ||
         kind === 'plans' ||
-        (kind === 'todo' && event.todoId !== undefined && id === event.todoId) ||
+        ((kind === 'todo' || kind === 'design') &&
+          event.todoId !== undefined &&
+          id === event.todoId) ||
+        (kind === 'artifact-of' && event.todoId !== undefined) ||
         (kind === 'tasks' && isChiefConversationId(event.conversationId))
         ? 'cancel'
         : 'ignore';
@@ -272,7 +275,10 @@ export function streamEventQueryEffect(
         ((typeof kind === 'string' && ['build', 'steps', 'changes', 'usage'].includes(kind)) ||
           (kind === 'messages' && (terminal || (chief && event.status === 'claimed'))))) ||
         kind === 'plans' ||
-        (kind === 'todo' && event.todoId !== undefined && id === event.todoId) ||
+        ((kind === 'todo' || kind === 'design') &&
+          event.todoId !== undefined &&
+          id === event.todoId) ||
+        (kind === 'artifact-of' && terminal && event.todoId !== undefined) ||
         (chief &&
           (kind === 'chiefThreads' ||
             (kind === 'chief' && (terminal || event.status === 'claimed'))))

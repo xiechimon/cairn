@@ -6,6 +6,7 @@ import { EmptyState } from '../../../components/empty-state.js';
 import { Button } from '../../../components/ui/button.js';
 import { Skeleton } from '../../../components/ui/skeleton.js';
 import { useI18n } from '../../../i18n/provider.js';
+import { isEditableTarget } from '../../../overlay/hotkeys.js';
 import { RegionSurface, useCommentLayer } from '../file-comments.js';
 import { DECK_KEYS, DeckPager, useFullscreen } from './deck-pager.js';
 import { useFileBytes } from './use-file-bytes.js';
@@ -172,16 +173,17 @@ async function pdfWords(doc: PDFDocumentProxy): Promise<PdfWord[]> {
 }
 
 function textIn(words: readonly PdfWord[], page: number | undefined, rect: ArtifactRect): string {
+  const pad = rect.width === 0 && rect.height === 0 ? 0.015 : 0;
   return words
     .filter((word) => {
       const cx = word.rect.x + word.rect.width / 2;
       const cy = word.rect.y + word.rect.height / 2;
       return (
         word.page === page &&
-        cx >= rect.x &&
-        cx <= rect.x + rect.width &&
-        cy >= rect.y &&
-        cy <= rect.y + rect.height
+        cx >= rect.x - pad &&
+        cx <= rect.x + rect.width + pad &&
+        cy >= rect.y - pad &&
+        cy <= rect.y + rect.height + pad
       );
     })
     .map((word) => word.text)
@@ -445,10 +447,22 @@ function PdfDeck({
   const scale = zoom === 'fit' ? fit : zoom;
   usePinchZoom({ stage: stage.element, content, scale, onChange });
   const go = (next: number) => setCurrent(Math.min(count - 1, Math.max(0, next)));
+  const layer = useCommentLayer();
+  const focusedId = layer?.focusedId ?? null;
+  const focusedComment =
+    focusedId === null ? undefined : layer?.comments.find((c) => c.id === focusedId);
+  const focusedPage =
+    focusedComment?.anchor?.type === 'region' ? focusedComment.anchor.page : undefined;
+  useEffect(() => {
+    if (focusedPage !== undefined && focusedPage >= 1 && focusedPage <= count) {
+      setCurrent(focusedPage - 1);
+    }
+  }, [focusedId, focusedPage, count]);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     if (root === null) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (isEditableTarget(event.target)) return;
       const step = DECK_KEYS[event.key];
       if (step === undefined) return;
       event.preventDefault();

@@ -27,6 +27,7 @@ const step = { type: 'step', teamId: TEAM, conversationId: 'build-a', todoId: do
 const message = { type: 'message', teamId: TEAM, conversationId: 'build-a', targetId: 'build-next', deliveredFromId: 'build-before', todoId: doc.id } satisfies StreamQueryEvent;
 const keys = {
   todos: ['todos', TEAM], tasks: ['tasks', TEAM], todo: ['todo', doc.id], design: ['design', doc.id],
+  artifactOf: ['artifact-of', 'att-1'],
   steps: ['steps', 'build-a'], build: ['build', 'build-a'], plans: ['plans', 'build-a'],
   otherPlans: ['plans', 'build-b'], changes: ['changes', 'build-a'], usage: ['usage', 'build-a'],
   messages: ['messages', 'build-a', 'pages'], target: ['messages', 'build-next', 'pages'],
@@ -44,8 +45,8 @@ type Key = keyof typeof keys;
 const cases: { event: StreamQueryEvent; cancel: Key[]; stale?: Key[] }[] = [
   { event: todoEvent, cancel: ['todos', 'tasks', 'todo', 'design', 'steps', 'plans', 'otherPlans', 'messages', 'project', 'title', 'schedules'], stale: ['otherTitle', 'by', 'pr', 'otherPr'] },
   { event: buildEvent, cancel: ['todos', 'tasks', 'todo', 'design', 'steps', 'build', 'plans', 'changes', 'messages', 'project', 'pr'], stale: ['otherPr'] },
-  { event: step, cancel: ['todo', 'steps', 'build', 'plans', 'otherPlans', 'changes', 'usage', 'messages'] },
-  { event: message, cancel: ['todo', 'plans', 'otherPlans', 'messages', 'source', 'target'] },
+  { event: step, cancel: ['todo', 'design', 'artifactOf', 'steps', 'build', 'plans', 'otherPlans', 'changes', 'usage', 'messages'] },
+  { event: message, cancel: ['todo', 'design', 'artifactOf', 'plans', 'otherPlans', 'messages', 'source', 'target'] },
   { event: { type: 'notification', teamId: TEAM }, cancel: ['notifications', 'chiefThreads', 'chief'] },
   { event: { type: 'machine_presence', teamId: TEAM }, cancel: ['machines', 'computers', 'routing', 'chief', 'chiefThreads'] },
   { event: { type: 'computer.state', teamId: TEAM }, cancel: ['computers'] },

@@ -2879,8 +2879,9 @@ export const EN: Record<string, string> = {
   关闭评论列表: 'Close the comment list',
   评论列表: 'Comment list',
   '任务已归档，不能再生成分享链接。': 'The task is archived, so a share link cannot be created.',
-  '暂无评论。点击「评论」后在页面上点击一个元素。':
-    'No comments. Turn on Comments, then click an element on the page.',
+  '暂无评论。点击「评论」后在文件中标注要修改的位置。':
+    'No comments. Turn on Comments, then mark what should change.',
+  切换文件: 'Switch file',
   这个页面不支持点选评论: 'This page does not support picking elements to comment on',
   评论未能修改: 'Could not update the comment',
   评论未能保存: 'Could not save the comment',

@@ -336,7 +336,7 @@ export function CommentList({
           data-testid="design-comments-empty"
           className="flex-none items-start justify-start px-3 py-4 text-left text-ui text-content-secondary"
         >
-          {t('暂无评论。点击「评论」后在页面上点击一个元素。')}
+          {t('暂无评论。点击「评论」后在文件中标注要修改的位置。')}
         </Empty>
       ) : (
         <ul className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0">

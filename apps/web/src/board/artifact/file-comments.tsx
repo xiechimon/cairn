@@ -112,6 +112,8 @@ interface CommentLayer {
   commenting: boolean;
   comments: readonly DesignCommentRecord[];
   draftRect: { page: number | undefined; rect: ArtifactRect } | null;
+  focusedId: string | null;
+  hasDraft: boolean;
   pick: (pick: AnchorPick) => void;
   focus: (id: string) => void;
   report: (extent: Extent) => void;
@@ -205,10 +207,12 @@ export function useFileComments({
     }
   }, [commenting, stop]);
   useArtifactEscape(panelActive && draft === null && (commenting || listOpen), handleEscape);
-  const targetOf = (pick: AnchorPick): ElementTarget =>
-    pick.element !== undefined
-      ? { ...emptyTarget(pick.element.label), ...pick.element }
-      : emptyTarget(pick.anchor === null ? '' : describeAnchor(pick.anchor));
+  const targetOf = (pick: AnchorPick): ElementTarget => {
+    const fallbackLabel = pick.anchor === null ? '' : describeAnchor(pick.anchor);
+    if (pick.element === undefined) return emptyTarget(fallbackLabel);
+    const label = pick.element.label === '' ? fallbackLabel : pick.element.label;
+    return { ...emptyTarget(label), ...pick.element, label };
+  };
   const pick = (picked: AnchorPick) => {
     if (!canComment || versionId === undefined) return;
     const next = withText(picked);
@@ -318,6 +322,8 @@ export function useFileComments({
     commenting: commenting && canComment,
     comments: placed.shown,
     draftRect: draft?.rect ?? null,
+    focusedId,
+    hasDraft: draft !== null,
     pick,
     focus,
     report,

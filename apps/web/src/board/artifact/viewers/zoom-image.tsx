@@ -12,7 +12,7 @@ interface Box {
   height: number;
 }
 
-function useImageBox(image: HTMLImageElement | null): Box | null {
+function useImageBox(image: HTMLImageElement | null, stage: HTMLDivElement | null): Box | null {
   const [box, setBox] = useState<Box | null>(null);
   useEffect(() => {
     if (image === null) return;
@@ -26,8 +26,9 @@ function useImageBox(image: HTMLImageElement | null): Box | null {
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(image);
+    if (stage !== null) observer.observe(stage);
     return () => observer.disconnect();
-  }, [image]);
+  }, [image, stage]);
   return box;
 }
 
@@ -52,7 +53,7 @@ export function ZoomImage({
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [fitScale, setFitScale] = useState(1);
-  const box = useImageBox(image);
+  const box = useImageBox(image, stage);
 
   useEffect(() => {
     if (stage === null || natural === null || natural.width <= 0 || natural.height <= 0) return;
@@ -104,8 +105,8 @@ export function ZoomImage({
         style={fit ? undefined : { width: natural.width * zoom, maxWidth: 'none' }}
         className={
           fit
-            ? 'm-auto max-h-full max-w-full rounded-(--radius-tile) object-contain'
-            : 'm-auto flex-none rounded-(--radius-tile)'
+            ? 'm-auto max-h-full max-w-full rounded-(--radius-tile) bg-(--page-preview) object-contain'
+            : 'm-auto flex-none rounded-(--radius-tile) bg-(--page-preview)'
         }
       />
       {box !== null && box.width > 0 && (

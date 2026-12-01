@@ -488,3 +488,287 @@ test('a long artifact name truncates cleanly inside the 1280px split panel witho
   expect(fit.exportFits).toBe(true);
   expect(fit.historyFits).toBe(true);
 });
+
+function makeComment(overrides: Partial<Comment> & { id: string; pin: number }): Comment {
+  return {
+    todoId: FILE_TASK.id,
+    fileName: 'file',
+    versionId: 'ver-2',
+    versionSeq: 2,
+    viewport: 'desktop',
+    note: '需要调整这里',
+    markAttachmentId: null,
+    status: 'open',
+    messageId: null,
+    anchor: null,
+    sentAt: null,
+    handledSeq: null,
+    elementId: '',
+    selector: '',
+    label: '',
+    text: '',
+    htmlHint: '',
+    position: { x: 0, y: 0, width: 0, height: 0 },
+    style: null,
+    createdAt: Date.now() - 60_000,
+    updatedAt: Date.now() - 60_000,
+    ...overrides,
+  };
+}
+
+test('svg mounts a single region layer and keeps one pin per comment across zoom resize', async ({
+  page,
+}) => {
+  const svgFile: FileSpec = {
+    id: 'att-svg',
+    fileName: 'chart.svg',
+    kind: 'design',
+    type: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect width="400" height="200" fill="#fff"/><circle cx="200" cy="100" r="60" fill="#111"/></svg>',
+  };
+  const svgComment = makeComment({
+    id: 'cmt-svg-1',
+    pin: 1,
+    fileName: svgFile.fileName,
+    anchor: { type: 'region', rect: { x: 0.25, y: 0.25, width: 0.2, height: 0.2 } },
+  });
+  const { panel } = await openFile(page, svgFile, [svgComment]);
+  await expect(panel.getByTestId('file-preview-image')).toBeVisible();
+  await expect(panel.getByTestId('artifact-region-layer')).toHaveCount(1);
+  await expect(panel.locator('[data-testid="design-pin"][data-pin="1"]')).toHaveCount(1);
+  await panel.getByTestId('artifact-zoom-in').click();
+  await expect(panel.locator('[data-testid="design-pin"][data-pin="1"]')).toBeVisible();
+});
+
+test('unversioned html and slide decks render preview frames instead of raw source text', async ({
+  page,
+}) => {
+  const deckHtml =
+    '<!doctype html><html data-slides><body><section class="slide"><h1>第一页</h1></section><section class="slide"><h1>第二页</h1></section></body></html>';
+  const mock = { threads: [THREAD], messages: [] as unknown[], todos: [FILE_TASK] };
+  await mockLive(page, mock, (path, route, json) => {
+    if (path === '/api/attachments/att-raw-html/artifact') return json(null, 404);
+    if (path === '/api/attachments/att-raw-html')
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/html; charset=utf-8',
+        body: '<!doctype html><html><body><main>Standalone preview</main></body></html>',
+      });
+    if (path === '/api/attachments/att-raw-deck/artifact') return json(null, 404);
+    if (path === '/api/attachments/att-raw-deck')
+      return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: deckHtml });
+    return undefined;
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app?artifact=att-raw-html.html&artifactName=landing.html');
+  const panel = page.getByTestId('artifact-panel');
+  await expect(panel.getByTestId('artifact-html-preview')).toBeVisible();
+  await expect(panel.getByTestId('design-frame')).toBeVisible();
+  await panel.getByTestId('artifact-mode-source').click();
+  await expect(panel.getByTestId('artifact-body')).toContainText('Standalone preview');
+
+  await page.goto('/app?artifact=att-raw-deck.html&artifactName=slides.html');
+  await expect(panel.getByTestId('artifact-slides')).toBeVisible();
+  await expect(panel.getByTestId('artifact-deck-position')).toHaveText('1 / 2');
+});
+
+test('code and sheet stack pins on the same target and mark drifted comments stale', async ({
+  page,
+}) => {
+  const codeSeeds = [
+    makeComment({
+      id: 'cmt-c1',
+      pin: 1,
+      fileName: 'pace.py',
+      anchor: { type: 'lines', from: 2, to: 2 },
+      text: '    flat = km / 4',
+    }),
+    makeComment({
+      id: 'cmt-c2',
+      pin: 2,
+      fileName: 'pace.py',
+      anchor: { type: 'lines', from: 2, to: 2 },
+      text: '    flat = km / 4',
+    }),
+    makeComment({
+      id: 'cmt-c3',
+      pin: 3,
+      fileName: 'pace.py',
+      status: 'sent',
+      handledSeq: 2,
+      anchor: { type: 'lines', from: 3, to: 3 },
+      text: '    old = climb / 999',
+    }),
+  ];
+  const code = await openFile(page, FILES.code as FileSpec, codeSeeds);
+  await expect(code.panel.locator('[data-testid="design-pin"]')).toHaveCount(2);
+  await code.panel.getByTestId('artifact-comment-toggle').click();
+  await expect(
+    code.panel.locator('[data-testid="design-comment-row"][data-pin="3"] [data-testid="design-comment-state"]'),
+  ).toHaveText('已失效');
+
+  const sheetSeeds = [
+    makeComment({
+      id: 'cmt-s1',
+      pin: 1,
+      fileName: 'scores.csv',
+      anchor: { type: 'cells', r1: 1, c1: 1, r2: 1, c2: 1 },
+      text: '城市: London',
+    }),
+    makeComment({
+      id: 'cmt-s2',
+      pin: 2,
+      fileName: 'scores.csv',
+      anchor: { type: 'cells', r1: 1, c1: 1, r2: 1, c2: 1 },
+      text: '城市: London',
+    }),
+    makeComment({
+      id: 'cmt-s3',
+      pin: 3,
+      fileName: 'scores.csv',
+      status: 'sent',
+      handledSeq: 2,
+      anchor: { type: 'cells', r1: 1, c1: 2, r2: 1, c2: 2 },
+      text: '分数: 40',
+    }),
+  ];
+  const sheet = await openFile(page, FILES.sheet as FileSpec, sheetSeeds);
+  await expect(sheet.panel.locator('[data-testid="design-pin"]')).toHaveCount(2);
+  await sheet.panel.getByTestId('artifact-comment-toggle').click();
+  await expect(
+    sheet.panel.locator('[data-testid="design-comment-row"][data-pin="3"] [data-testid="design-comment-state"]'),
+  ).toHaveText('已失效');
+});
+
+test('markdown comment follows shifted block by text before falling back to lost', async ({
+  page,
+}) => {
+  const shiftedMd: FileSpec = {
+    ...(FILES.report as FileSpec),
+    body: '# 调研结论\n\n新插入的一段前置说明。\n\n第一段用于核实简历条目。\n\n第二段列出修改建议。\n',
+  };
+  const shiftedComment = makeComment({
+    id: 'cmt-md-shift',
+    pin: 1,
+    fileName: shiftedMd.fileName,
+    selector: ':scope > :nth-child(2)',
+    label: 'p',
+    text: '第一段用于核实简历条目。',
+  });
+  const { panel } = await openFile(page, shiftedMd, [shiftedComment]);
+  const md = panel.getByTestId('artifact-markdown');
+  await expect(md.locator('[data-testid="design-pin"][data-pin="1"]')).toHaveCount(1);
+  await panel.getByTestId('artifact-comment-toggle').click();
+  await expect(
+    panel.locator('[data-testid="design-comment-row"][data-pin="1"] [data-testid="design-comment-state"]'),
+  ).toHaveText('待处理');
+});
+
+test('mobile tab switcher opens hidden artifact tabs and whiteboard cancel exits without saving', async ({
+  page,
+}) => {
+  const codeFile = FILES.code as FileSpec;
+  const scene = JSON.stringify({ type: 'excalidraw', version: 2, elements: [], appState: {}, files: {} });
+  const wb: FileSpec = {
+    id: 'att-wb',
+    fileName: 'board.excalidraw',
+    kind: 'whiteboard',
+    type: 'application/json',
+    body: scene,
+  };
+  let saved = 0;
+  const versions = [
+    {
+      id: 'ver-1',
+      todoId: FILE_TASK.id,
+      fileName: wb.fileName,
+      seq: 1,
+      attachmentId: wb.id,
+      sizeBytes: 50,
+      source: 'agent',
+      restoredFromSeq: null,
+      createdAt: Date.now() - 120_000,
+    },
+    {
+      id: 'ver-2',
+      todoId: FILE_TASK.id,
+      fileName: wb.fileName,
+      seq: 2,
+      attachmentId: wb.id,
+      sizeBytes: 60,
+      source: 'restore',
+      restoredFromSeq: 1,
+      createdAt: Date.now() - 60_000,
+    },
+  ];
+  const mock = {
+    threads: [THREAD],
+    messages: [
+      {
+        id: 'm1',
+        role: 'assistant',
+        content: 'files',
+        attachments: [
+          { id: wb.id, name: wb.fileName, type: wb.type, size: 60 },
+          { id: codeFile.id, name: codeFile.fileName, type: 'text/plain', size: 80 },
+        ],
+        createdAt: Date.now() - 30_000,
+      },
+    ],
+    todos: [FILE_TASK],
+  };
+  const base = `/api/todos/${FILE_TASK.id}/design`;
+  await mockLive(page, mock, (path, route, json) => {
+    const method = route.request().method();
+    if (path === `/api/attachments/${wb.id}/artifact`)
+      return json({
+        todoId: FILE_TASK.id,
+        fileName: wb.fileName,
+        kind: wb.kind,
+        versionId: 'ver-2',
+        versionSeq: 2,
+        versionCount: 2,
+        openComments: 0,
+      });
+    if (path === `/api/attachments/${codeFile.id}/artifact`) return json(null, 404);
+    if (path === `/api/todos/${FILE_TASK.id}`) return json(FILE_TASK);
+    if (path === base)
+      return json({
+        pages: [{ fileName: wb.fileName, kind: wb.kind, current: versions[1], versionCount: 2, openComments: 0, shareToken: null }],
+        shareOrigin: null,
+      });
+    if (path === `${base}/${wb.fileName}/versions`)
+      return json(method === 'POST' ? (() => { saved += 1; return versions[1]; })() : [...versions].reverse());
+    if (path === `${base}/${wb.fileName}/comments`) return json([]);
+    if (path === `/api/attachments/${wb.id}`)
+      return route.fulfill({ status: 200, contentType: wb.type, body: wb.body });
+    if (path === `/api/attachments/${codeFile.id}`)
+      return route.fulfill({ status: 200, contentType: 'text/plain', body: codeFile.body });
+    return undefined;
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/app?artifact=${wb.id}.excalidraw&artifactName=${wb.fileName}`);
+  const panel = page.getByTestId('artifact-panel');
+  await panel.getByTestId('artifact-history-toggle').click();
+  await expect(panel.getByTestId('artifact-history')).toContainText('你 · 从第 1 版恢复');
+  await panel.getByTestId('artifact-history-close').click();
+
+  await panel.getByTestId('artifact-whiteboard-edit').click();
+  await expect(panel.getByTestId('artifact-whiteboard-cancel')).toBeVisible();
+  await expect(panel.getByTestId('artifact-mode-source')).toBeDisabled();
+  await panel.getByTestId('artifact-whiteboard-cancel').click();
+  await expect(panel.getByTestId('artifact-whiteboard-edit')).toContainText('编辑');
+  expect(saved).toBe(0);
+
+  await page.evaluate(
+    (tabs) => sessionStorage.setItem('cairn.artifact-tabs', JSON.stringify(tabs)),
+    [
+      { key: `${wb.id}.excalidraw`, name: wb.fileName },
+      { key: `${codeFile.id}.py`, name: codeFile.fileName },
+    ],
+  );
+  await page.goto(`/app?artifact=${codeFile.id}.py&artifactName=${codeFile.fileName}`);
+  await panel.getByTestId('artifact-tabs-menu').click();
+  await page.getByRole('menuitem', { name: wb.fileName }).click();
+  await expect(panel.getByTestId('artifact-whiteboard')).toBeVisible();
+});

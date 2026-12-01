@@ -11,6 +11,7 @@ interface Placed {
   pin: number;
   status: 'open' | 'sent' | 'resolved';
   top: number;
+  offset: number;
 }
 
 function blocksRoot(article: HTMLElement): HTMLElement | null {
@@ -28,7 +29,8 @@ function samePlaced(a: readonly Placed[], b: readonly Placed[]): boolean {
       item.id === b[index]?.id &&
       item.pin === b[index]?.pin &&
       item.status === b[index]?.status &&
-      item.top === b[index]?.top,
+      item.top === b[index]?.top &&
+      item.offset === b[index]?.offset,
   );
 }
 
@@ -78,17 +80,35 @@ export function MarkdownComments({
     const root = blocksRoot(article);
     const lost = new Set<string>();
     const next: Placed[] = [];
+    const rowCounts = new Map<number, number>();
+    const blocks = root === null ? [] : Array.from(root.children);
     for (const comment of comments) {
       if (comment.anchor !== null || comment.selector === '') continue;
-      const block = root?.querySelector(comment.selector) ?? null;
-      const matches =
-        block !== null &&
-        blockText(block).slice(0, TEXT_MATCH) === comment.text.slice(0, TEXT_MATCH);
-      if (!matches || !(block instanceof HTMLElement)) {
+      const expected = comment.text.slice(0, TEXT_MATCH);
+      const direct = root?.querySelector(comment.selector) ?? null;
+      const directMatches =
+        direct instanceof HTMLElement && blockText(direct).slice(0, TEXT_MATCH) === expected;
+      const resolved = directMatches
+        ? direct
+        : expected === ''
+          ? null
+          : (blocks.find(
+              (el): el is HTMLElement =>
+                el instanceof HTMLElement && blockText(el).slice(0, TEXT_MATCH) === expected,
+            ) ?? null);
+      if (resolved === null) {
         lost.add(comment.id);
         continue;
       }
-      next.push({ id: comment.id, pin: comment.pin, status: comment.status, top: block.offsetTop });
+      const offset = rowCounts.get(resolved.offsetTop) ?? 0;
+      rowCounts.set(resolved.offsetTop, offset + 1);
+      next.push({
+        id: comment.id,
+        pin: comment.pin,
+        status: comment.status,
+        top: resolved.offsetTop,
+        offset,
+      });
     }
     setPlaced((current) => (samePlaced(current, next) ? current : next));
     report?.({ lostElements: lost });
@@ -109,7 +129,11 @@ export function MarkdownComments({
       >
         {layer !== null &&
           placed.map((item) => (
-            <span key={item.id} className="absolute right-0" style={{ top: item.top + 22 }}>
+            <span
+              key={item.id}
+              className="absolute"
+              style={{ top: item.top + 22, right: item.offset * 22 }}
+            >
               <CommentPin
                 pin={item.pin}
                 status={item.status}

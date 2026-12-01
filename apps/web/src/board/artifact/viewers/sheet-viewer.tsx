@@ -1,4 +1,4 @@
-import { columnName } from '@cairn/shared';
+import { columnName, DESIGN_LIMITS } from '@cairn/shared';
 import Papa from 'papaparse';
 import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../../../i18n/provider.js';
@@ -15,6 +15,25 @@ interface Range {
   c1: number;
   r2: number;
   c2: number;
+}
+
+function cellSnippet(rows: readonly (readonly string[])[], range: Range): string {
+  const head = rows[0] ?? [];
+  const items: string[] = [];
+  for (let r = range.r1; r <= range.r2 && items.length < 6; r += 1) {
+    for (let c = range.c1; c <= range.c2 && items.length < 6; c += 1) {
+      const value = (rows[r]?.[c] ?? '').replace(/\s+/g, ' ').trim();
+      const colHead = (head[c] ?? '').replace(/\s+/g, ' ').trim();
+      items.push(r > 0 && colHead !== '' ? `${colHead}: ${value}` : value);
+    }
+  }
+  return items.join(' · ').trim().slice(0, DESIGN_LIMITS.textChars);
+}
+
+function rangeLabel(range: Range): string {
+  const a = `${columnName(range.c1)}${range.r1 + 1}`;
+  const b = `${columnName(range.c2)}${range.r2 + 1}`;
+  return a === b ? a : `${a}:${b}`;
 }
 
 function cellAt(target: EventTarget | null): Cell | null {
@@ -36,11 +55,19 @@ function inRange(range: Range | null, r: number, c: number): boolean {
   return range !== null && r >= range.r1 && r <= range.r2 && c >= range.c1 && c <= range.c2;
 }
 
-function useCellPicking(table: HTMLTableElement | null) {
+function useCellPicking(
+  table: HTMLTableElement | null,
+  rows: readonly (readonly string[])[],
+  lost: ReadonlySet<string>,
+) {
   const layer = useCommentLayer();
   const commenting = layer?.commenting ?? false;
+  const hasDraft = layer?.hasDraft ?? false;
   const pick = layer?.pick;
   const [range, setRange] = useState<Range | null>(null);
+  useEffect(() => {
+    if (!hasDraft && range !== null && commenting) setRange(null);
+  }, [hasDraft, commenting, range]);
   useEffect(() => {
     if (table === null || !commenting || pick === undefined) {
       setRange(null);
@@ -67,6 +94,11 @@ function useCellPicking(table: HTMLTableElement | null) {
       start = null;
       pick({
         anchor: { type: 'cells', ...current },
+        element: {
+          selector: '',
+          label: rangeLabel(current),
+          text: cellSnippet(rows, current),
+        },
         point: { x: event.clientX, y: event.clientY },
       });
     };
@@ -78,11 +110,19 @@ function useCellPicking(table: HTMLTableElement | null) {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
     };
-  }, [table, commenting, pick]);
-  const pins = new Map<string, { id: string; pin: number; status: 'open' | 'sent' | 'resolved' }>();
-  for (const comment of layer?.comments ?? [])
-    if (comment.anchor?.type === 'cells')
-      pins.set(`${comment.anchor.r1}:${comment.anchor.c1}`, comment);
+  }, [table, commenting, pick, rows]);
+  const pins = new Map<
+    string,
+    Array<{ id: string; pin: number; status: 'open' | 'sent' | 'resolved' }>
+  >();
+  for (const comment of layer?.comments ?? []) {
+    if (comment.anchor?.type === 'cells' && !lost.has(comment.id)) {
+      const key = `${comment.anchor.r1}:${comment.anchor.c1}`;
+      const bucket = pins.get(key) ?? [];
+      bucket.push(comment);
+      pins.set(key, bucket);
+    }
+  }
   return { layer, commenting, range, pins };
 }
 
@@ -105,20 +145,44 @@ export function SheetViewer({ name, text }: { name: string; text: string }) {
   const width = Math.max(head.length, ...shown.map((row) => row.length));
   const columns = Array.from({ length: width }, (_, index) => index);
   const [table, setTable] = useState<HTMLTableElement | null>(null);
-  const { layer, commenting, range, pins } = useCellPicking(table);
-  const report = layer?.report;
-  useEffect(() => report?.({ rows: body.length + 1, cols: width }), [report, body.length, width]);
+  const commentLayer = useCommentLayer();
+  const report = commentLayer?.report;
+  const comments = commentLayer?.comments;
+  const rowCount = body.length + 1;
+  const lost = useMemo(() => {
+    const ids = new Set<string>();
+    for (const comment of comments ?? []) {
+      if (comment.anchor?.type !== 'cells') continue;
+      if (comment.anchor.r2 >= rowCount || comment.anchor.c2 >= width) {
+        ids.add(comment.id);
+        continue;
+      }
+      const saved = comment.text.replace(/\s+/g, ' ').trim();
+      if (saved === '') continue;
+      const current = cellSnippet(rows, comment.anchor);
+      if (current.slice(0, 60) !== saved.slice(0, 60)) ids.add(comment.id);
+    }
+    return ids;
+  }, [rowCount, width, rows, comments]);
+  useEffect(
+    () => report?.({ rows: rowCount, cols: width, lostElements: lost }),
+    [report, rowCount, width, lost],
+  );
+  const { layer, commenting, range, pins } = useCellPicking(table, rows, lost);
   const cellClass = (r: number, c: number) =>
     `relative ${commenting ? 'cursor-cell select-none' : ''} ${inRange(range, r, c) ? 'bg-(--focus-ring)/10 outline-1 -outline-offset-1 outline-(--focus-ring)' : ''}`;
   const pinOf = (r: number, c: number) => {
-    const comment = pins.get(`${r}:${c}`);
-    return comment === undefined || layer === null ? null : (
-      <span className="absolute top-6 right-3">
-        <CommentPin
-          pin={comment.pin}
-          status={comment.status}
-          onClick={() => layer.focus(comment.id)}
-        />
+    const grouped = pins.get(`${r}:${c}`);
+    return grouped === undefined || grouped.length === 0 || layer === null ? null : (
+      <span className="absolute top-6 right-3 flex items-center gap-0.5">
+        {grouped.map((comment) => (
+          <CommentPin
+            key={comment.id}
+            pin={comment.pin}
+            status={comment.status}
+            onClick={() => layer.focus(comment.id)}
+          />
+        ))}
       </span>
     );
   };

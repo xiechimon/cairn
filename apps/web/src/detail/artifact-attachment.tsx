@@ -1,7 +1,7 @@
 import { attachmentExtOf } from '@cairn/shared';
 import { cn } from 'cn';
 import { Maximize2 } from 'lucide-react';
-import { useCallback, useContext, useState } from 'react';
+import { useCallback, useContext, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useArtifactOf } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -25,6 +25,54 @@ const MEDIA_FRAME =
 
 export function isVideoAttachmentKey(key: string, name = ''): boolean {
   return VIDEO_EXTS.has(attachmentDisplayExt(key, name));
+}
+
+function VideoAttachment({
+  src,
+  name,
+  open,
+}: {
+  src: string;
+  name: string;
+  open: (() => void) | undefined;
+}) {
+  const { t } = useI18n();
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  return (
+    <div data-testid="chat-artifact-video" className="relative w-fit max-w-full">
+      <video
+        ref={videoRef}
+        src={`${src}#t=0.1`}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={name}
+        className={MEDIA_FRAME}
+      >
+        <track kind="captions" />
+      </video>
+      {open !== undefined && (
+        <IconTooltip
+          label={t('在面板打开')}
+          side="top"
+          trigger={
+            <Button
+              variant="secondary"
+              size="icon-sm"
+              data-testid="chat-artifact-video-open"
+              onClick={() => {
+                videoRef.current?.pause();
+                open();
+              }}
+              className="absolute top-2 right-2 shadow-(--e2)"
+            />
+          }
+        >
+          <Maximize2 aria-hidden className="size-4" />
+        </IconTooltip>
+      )}
+    </div>
+  );
 }
 
 function stripExt(name: string): string {
@@ -60,37 +108,7 @@ export function ArtifactAttachment({
     );
   }
   if (isVideoAttachmentKey(attachmentKey, name)) {
-    return (
-      <div data-testid="chat-artifact-video" className="relative w-fit max-w-full">
-        <video
-          src={`${src}#t=0.1`}
-          controls
-          playsInline
-          preload="metadata"
-          aria-label={name}
-          className={MEDIA_FRAME}
-        >
-          <track kind="captions" />
-        </video>
-        {open !== undefined && (
-          <IconTooltip
-            label={t('在面板打开')}
-            side="top"
-            trigger={
-              <Button
-                variant="secondary"
-                size="icon-sm"
-                data-testid="chat-artifact-video-open"
-                onClick={open}
-                className="absolute top-2 right-2 shadow-(--e2)"
-              />
-            }
-          >
-            <Maximize2 aria-hidden className="size-4" />
-          </IconTooltip>
-        )}
-      </div>
-    );
+    return <VideoAttachment src={src} name={name} open={open} />;
   }
   return <ArtifactCard name={name} attachmentKey={attachmentKey} active={active} onOpen={open} />;
 }

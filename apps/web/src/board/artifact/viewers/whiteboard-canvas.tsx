@@ -1,7 +1,7 @@
 import { Excalidraw, restore, serializeAsJSON } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
-import { useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 
 declare global {
   interface Window {
@@ -31,6 +31,7 @@ export default function WhiteboardCanvas({
   onReader: (read: SceneReader | null) => void;
 }) {
   const theme = useSyncExternalStore(subscribeTheme, readTheme);
+  useEffect(() => () => onReader(null), [onReader]);
   const initialData = useMemo(() => {
     const scene = restore(JSON.parse(text), null, null);
     return {

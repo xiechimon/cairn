@@ -1,12 +1,14 @@
 import { cn } from 'cn';
-import { Maximize2, Minimize2, X } from 'lucide-react';
+import { Check, ChevronDown, Maximize2, Minimize2, X } from 'lucide-react';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { useArtifactOf, useTodo } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import { FileGlyph } from '../../components/file-glyph.js';
 import { IconTooltip } from '../../components/icon-tooltip.js';
+import { KeyedMenuContent, KeyedMenuItem } from '../../components/menu-keys.js';
 import { SegmentedTabs } from '../../components/segmented.js';
 import { Button } from '../../components/ui/button.js';
+import { DropdownMenu, DropdownMenuTrigger } from '../../components/ui/dropdown-menu.js';
 import { Skeleton } from '../../components/ui/skeleton.js';
 import { attachmentIdFromKey } from '../../detail/attachment-chip.js';
 import { useI18n } from '../../i18n/provider.js';
@@ -226,6 +228,37 @@ function ArtifactPanel({
               />
             ))}
           </nav>
+          {panel.tabs.length > 1 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-testid="artifact-tabs-menu"
+                    aria-label={t('切换文件')}
+                    className={cn(
+                      HEAD_ICON,
+                      'h-7 gap-1 px-1.5 text-ui font-normal',
+                      panel.tabs.length <= 3 && 'hidden max-[760px]:inline-flex',
+                    )}
+                  />
+                }
+              >
+                <span className="tabular-nums">{panel.tabs.length}</span>
+                <ChevronDown aria-hidden className="size-4" />
+              </DropdownMenuTrigger>
+              <KeyedMenuContent align="start" className="w-56">
+                {panel.tabs.map((tab) => (
+                  <KeyedMenuItem key={tab.key} onClick={() => panel.select(tab)}>
+                    <FileGlyph name={tab.key} />
+                    <span className="min-w-0 flex-1 truncate">{tab.name}</span>
+                    {tab.key === target.key && <Check aria-hidden className="size-4 flex-none" />}
+                  </KeyedMenuItem>
+                ))}
+              </KeyedMenuContent>
+            </DropdownMenu>
+          )}
           {full !== null && (
             <IconTooltip
               label={full.on ? t('退出全屏') : t('全屏')}

@@ -134,7 +134,7 @@ export function versionLabel(version: DesignVersionRecord, t: TFunc): string {
 }
 
 function versionAuthor(version: DesignVersionRecord, t: TFunc): string {
-  return version.source === 'user' ? t('你') : t('Coordinator');
+  return version.source === 'user' || version.source === 'restore' ? t('你') : t('Coordinator');
 }
 
 export function VersionHistory({

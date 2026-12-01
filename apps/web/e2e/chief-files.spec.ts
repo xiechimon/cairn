@@ -284,6 +284,9 @@ test('a Coordinator reply with a bare artifact id renders an openable card, not 
     'model-picker-context.html',
   );
   await expect(panel.getByTestId('artifact-body')).toHaveAttribute('data-kind', 'text');
+  await expect(panel.getByTestId('artifact-html-preview')).toBeVisible();
+  await expect(panel.getByTestId('design-frame')).toBeVisible();
+  await panel.getByTestId('artifact-mode-source').click();
   await expect(panel.getByTestId('file-preview-text')).toContainText('<h1>Picker context</h1>');
 });
 

@@ -1,6 +1,14 @@
 import { type ArtifactOfAttachment, artifactKindOf, type DesignCommentRecord } from '@cairn/shared';
 import { Check, ChevronDown, Copy, Download, FileText, Globe, Pencil } from 'lucide-react';
-import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useDesignMutations } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import { CopyIconButton } from '../../components/copy-icon-button.js';
@@ -20,6 +28,8 @@ import { MarkdownViewer } from '../../vendor-open-design/viewers/markdown-viewer
 import { SvgViewer } from '../../vendor-open-design/viewers/svg-viewer.js';
 import { TextViewer } from '../../vendor-open-design/viewers/text-viewer.js';
 import { VideoViewer } from '../../vendor-open-design/viewers/video-viewer.js';
+import { DesignFrame } from '../design/design-frame.js';
+import { designSrcdoc } from '../design/srcdoc.js';
 import { DocumentPreviewUnavailable, useAttachmentFiles } from '../file-data.js';
 import { downloadFile, type FileTarget, OpenFileContext } from '../file-pane.js';
 import { MadeFiles } from '../made-files.js';
@@ -39,8 +49,10 @@ import {
   useInlineArtifact,
 } from './inline-artifact.js';
 import type { SendDesignComments } from './page-artifact.js';
+import { deckSrcdoc, isSlideDeck, SLIDE_SIZE, useSlideDeck } from './slide-deck.js';
 import { useArtifactVersions } from './use-artifact-versions.js';
 import { CodeComments } from './viewers/code-comments.js';
+import { DeckPager, useFullscreen } from './viewers/deck-pager.js';
 import { DocxViewer } from './viewers/docx-viewer.js';
 import { MarkdownComments } from './viewers/markdown-comments.js';
 import { PdfViewer } from './viewers/pdf-viewer.js';
@@ -51,8 +63,8 @@ import { useZoomShortcuts, type Zoom, ZoomControl } from './viewers/zoom.js';
 import { ZoomImage } from './viewers/zoom-image.js';
 
 const INLINE_KINDS = new Set(['image', 'svg', 'video', 'audio', 'pdf']);
-const SOURCE_KINDS = new Set(['sheet', 'diagram', 'whiteboard']);
-const REGION_WRAPPED = new Set(['design', 'diagram', 'whiteboard']);
+const SOURCE_KINDS = new Set(['sheet', 'diagram', 'whiteboard', 'page']);
+const REGION_WRAPPED = new Set(['diagram', 'whiteboard']);
 
 const COMMENT_HINT: Record<string, string> = {
   code: '选中几行，或点一个行号',
@@ -109,17 +121,29 @@ export function FileArtifact({
 }
 
 function locate(body: HTMLElement | null, comment: DesignCommentRecord) {
-  if (body === null || comment.anchor === null) return;
-  if (comment.anchor.type === 'time') {
+  if (body === null) return;
+  if (comment.anchor?.type === 'time') {
     const video = body.querySelector('video');
     if (video !== null) video.currentTime = comment.anchor.seconds;
     return;
   }
-  const page = comment.anchor.type === 'region' ? comment.anchor.page : undefined;
-  if (page !== undefined)
+  const page = comment.anchor?.type === 'region' ? comment.anchor.page : undefined;
+  if (page !== undefined) {
     body.querySelector(`[data-testid="artifact-pdf-page"][data-page="${page}"]`)?.scrollIntoView({
       block: 'start',
     });
+    return;
+  }
+  const pin = body.querySelector(`[data-testid="design-pin"][data-pin="${comment.pin}"]`);
+  if (pin !== null) {
+    pin.scrollIntoView({ block: 'center', inline: 'nearest' });
+    return;
+  }
+  const selector = comment.selector;
+  if (selector !== '') {
+    const root = body.querySelector('.artifact-markdown article') ?? body;
+    root.querySelector(selector)?.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }
 }
 
 function VersionedFile({
@@ -145,8 +169,14 @@ function VersionedFile({
   const { shown, page } = versions;
   const { saveVersion } = useDesignMutations(artifact.todoId, artifact.fileName);
   const editable = live && !readOnly && !versions.viewingOld;
-  const fileKey =
+  const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+  const liveFileKey =
     shown === undefined ? target.key : artifactKey(shown.attachmentId, artifact.fileName);
+  const handleEditingChange = useCallback(
+    (next: boolean) => setPinnedKey(next ? liveFileKey : null),
+    [liveFileKey],
+  );
+  const fileKey = pinnedKey ?? liveFileKey;
   const [body, setBody] = useState<HTMLElement | null>(null);
   const comments = useFileComments({
     todoId: artifact.todoId,
@@ -165,6 +195,7 @@ function VersionedFile({
       inlineMeta={versions.viewingOld ? null : inlineMeta}
       comments={comments}
       onBody={setBody}
+      onEditingChange={handleEditingChange}
       history={{ open: historyOpen, toggle: () => setHistoryOpen((open) => !open) }}
       save={
         editable
@@ -246,6 +277,52 @@ function ReportDocumentHeader({ meta }: { meta: InlineArtifactMeta }) {
   );
 }
 
+function UnversionedHtmlView({ html, name }: { html: string; name: string }) {
+  const { t } = useI18n();
+  const deck = isSlideDeck(html);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const [deckShell, setDeckShell] = useState<HTMLDivElement | null>(null);
+  const slides = useSlideDeck(frameRef, name);
+  const presenting = useFullscreen(deckShell);
+  const srcdoc = useMemo(() => (deck ? deckSrcdoc(html) : designSrcdoc(html)), [deck, html]);
+  if (html.trim() === '') {
+    return (
+      <EmptyState
+        testId="artifact-html-empty"
+        icon={FileText}
+        title={t('这个网页文件是空的')}
+        className="mt-[12vh]"
+      />
+    );
+  }
+  return (
+    <div
+      ref={setDeckShell}
+      tabIndex={-1}
+      data-testid={deck ? 'artifact-slides' : 'artifact-html-preview'}
+      data-current={deck && slides.shown !== null ? slides.shown + 1 : undefined}
+      className="relative flex min-h-0 flex-1 flex-col bg-(--surface-1) outline-none"
+    >
+      <DesignFrame
+        frameRef={frameRef}
+        srcdoc={srcdoc}
+        title={name}
+        viewport="desktop"
+        size={deck ? SLIDE_SIZE : undefined}
+      />
+      {deck && slides.count !== null && (
+        <DeckPager
+          current={slides.shown ?? slides.slide}
+          count={slides.count}
+          presenting={presenting}
+          shell={deckShell}
+          onGo={slides.go}
+        />
+      )}
+    </div>
+  );
+}
+
 function FileView({
   fileKey,
   name,
@@ -256,6 +333,7 @@ function FileView({
   aside = null,
   comments = null,
   onBody,
+  onEditingChange,
 }: {
   fileKey: string;
   name: string;
@@ -266,6 +344,7 @@ function FileView({
   aside?: ReactNode;
   comments?: FileComments | null;
   onBody?: (body: HTMLElement | null) => void;
+  onEditingChange?: (editing: boolean) => void;
 }) {
   const { t } = useI18n();
   const files = useAttachmentFiles(fileKey, {
@@ -304,7 +383,14 @@ function FileView({
     scale: zoom === 'fit' ? fitScale : zoom,
     onChange: setZoom,
   });
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditingState] = useState(false);
+  const setEditing = useCallback(
+    (next: boolean) => {
+      setEditingState(next);
+      onEditingChange?.(next);
+    },
+    [onEditingChange],
+  );
   const sceneReader = useRef<SceneReader | null>(null);
   const keepReader = useCallback((read: SceneReader | null) => {
     sceneReader.current = read;
@@ -351,6 +437,8 @@ function FileView({
   const body =
     SOURCE_KINDS.has(artifactKind) && mode === 'source' ? (
       source
+    ) : artifactKind === 'page' ? (
+      withText((value) => <UnversionedHtmlView html={value} name={name} />)
     ) : artifactKind === 'sheet' ? (
       withText((value) => <SheetViewer name={name} text={value} />)
     ) : artifactKind === 'diagram' ? (
@@ -455,23 +543,37 @@ function FileView({
     <>
       {zoomSupported && <ZoomControl zoom={zoom} fitScale={fitScale} onChange={setZoom} />}
       {artifactKind === 'whiteboard' && save !== null && mode === 'preview' && (
-        <Button
-          variant="ghost"
-          size="sm"
-          data-testid="artifact-whiteboard-edit"
-          aria-pressed={editing}
-          disabled={save.busy}
-          onClick={() => {
-            if (!editing) return setEditing(true);
-            const read = sceneReader.current;
-            if (read === null) return setEditing(false);
-            save.run(read(), () => setEditing(false));
-          }}
-          className={TOOL_BUTTON}
-        >
-          <Pencil aria-hidden className="size-4" />
-          {editing ? t('保存') : t('编辑')}
-        </Button>
+        <>
+          {editing && (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="artifact-whiteboard-cancel"
+              disabled={save.busy}
+              onClick={() => setEditing(false)}
+              className={TOOL_BUTTON}
+            >
+              {t('取消')}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="artifact-whiteboard-edit"
+            aria-pressed={editing}
+            disabled={save.busy}
+            onClick={() => {
+              if (!editing) return setEditing(true);
+              const read = sceneReader.current;
+              if (read === null) return setEditing(false);
+              save.run(read(), () => setEditing(false));
+            }}
+            className={TOOL_BUTTON}
+          >
+            <Pencil aria-hidden className="size-4" />
+            {editing ? t('保存') : t('编辑')}
+          </Button>
+        </>
       )}
       {(kind === 'markdown' || kind === 'svg' || SOURCE_KINDS.has(artifactKind)) && (
         <SegmentedTabs
@@ -479,8 +581,18 @@ function FileView({
           label={t('显示方式')}
           onChange={setMode}
           options={[
-            { value: 'preview', label: t('预览'), testId: 'artifact-mode-preview' },
-            { value: 'source', label: t('源码'), testId: 'artifact-mode-source' },
+            {
+              value: 'preview',
+              label: t('预览'),
+              testId: 'artifact-mode-preview',
+              disabled: editing,
+            },
+            {
+              value: 'source',
+              label: t('源码'),
+              testId: 'artifact-mode-source',
+              disabled: editing,
+            },
           ]}
         />
       )}

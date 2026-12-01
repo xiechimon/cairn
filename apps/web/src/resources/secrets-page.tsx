@@ -64,7 +64,7 @@ export function SecretsPage() {
   const shown =
     needle === '' ? secrets : secrets.filter((row) => row.name.toLowerCase().includes(needle));
   const now = Date.now();
-  const empty = (!live || secretsQ.isSuccess) && secrets.length === 0;
+  const showHeaderNew = live ? secretsQ.isSuccess && secrets.length > 0 : secrets.length > 0;
 
   const save = (draft: SecretDraft) => {
     const editing = dialog?.editing ?? null;
@@ -136,7 +136,7 @@ export function SecretsPage() {
           >
             {t('批量添加')}
           </Button>
-          {!empty && <ResourceNewButton onClick={() => openDialog(null)} />}
+          {showHeaderNew && <ResourceNewButton onClick={() => openDialog(null)} />}
         </>
       }
       fixture={fixture}
