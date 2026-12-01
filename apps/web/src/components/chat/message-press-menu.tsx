@@ -23,6 +23,7 @@ export function useMessagePressMenu(): boolean {
 export interface MessageActions {
   at?: number | null | undefined;
   fallbackAt?: string | null | undefined;
+  machine?: string | null | undefined;
   text: string;
   onWithdraw?: (() => void) | undefined;
 }
@@ -87,7 +88,7 @@ export function MessagePressMenu({
       <ContextMenuContent aria-label={t('消息操作')} data-testid="message-press-menu">
         <ContextMenuGroup>
           <ContextMenuLabel>
-            <MessageTime at={actions.at} fallback={actions.fallbackAt} />
+            <MessageTime at={actions.at} fallback={actions.fallbackAt} machine={actions.machine} />
           </ContextMenuLabel>
           <ContextMenuItem onClick={() => copy(picked.current || actions.text)}>
             <Copy />

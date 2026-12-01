@@ -106,6 +106,7 @@ function MessageTools({
       <MessageTime
         at={actions.at}
         fallback={actions.fallbackAt}
+        machine={actions.machine}
         className={placement === 'beside' && side === 'coordinator' ? 'ml-1.5' : 'mr-1.5'}
       />
       <CopyIconButton

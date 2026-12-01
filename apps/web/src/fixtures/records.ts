@@ -727,6 +727,7 @@ export type ChiefStreamItem =
       workspaceFileLinks?: true;
       workspaceFilePaths?: string[];
       fallbackModel?: string;
+      machineIds?: string[];
       projectId?: string | null;
       report?: { todoId: string; buildId: string };
     }

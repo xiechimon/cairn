@@ -7,13 +7,19 @@ import { messageStampLabel, timeDividerLabel } from '../../lib/message-time.js';
 
 const STAMP_CLS = 'text-caption whitespace-nowrap tabular-nums';
 
+function withMachine(stamp: string, machine: string | null | undefined): string {
+  return machine == null || machine === '' ? stamp : `${stamp} · ${machine}`;
+}
+
 export function MessageTime({
   at,
   fallback,
+  machine,
   className,
 }: {
   at?: number | null | undefined;
   fallback?: string | null | undefined;
+  machine?: string | null | undefined;
   className?: string;
 }) {
   const { t, locale } = useI18n();
@@ -21,7 +27,7 @@ export function MessageTime({
   if (at == null || !isUsableTimestamp(at, now)) {
     return fallback == null ? null : (
       <span className={cn(STAMP_CLS, className)} data-testid="msg-stamp">
-        {fallback}
+        {withMachine(fallback, machine)}
       </span>
     );
   }
@@ -36,7 +42,7 @@ export function MessageTime({
       dateTime={new Date(at).toISOString()}
       title={absolute}
     >
-      {messageStampLabel(at, Math.max(now, at), locale, t)}
+      {withMachine(messageStampLabel(at, Math.max(now, at), locale, t), machine)}
     </time>
   );
 }

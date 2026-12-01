@@ -39,6 +39,7 @@ import {
   chiefModelRestoredContentSchema,
   chiefNoticeContentSchema,
   chiefTurnErrorContentSchema,
+  chiefTurnMachineContentSchema,
   chiefTurnStoppedContentSchema,
   classifyStepFailure,
   DONE_ROW,
@@ -2251,6 +2252,7 @@ function collectChiefStream(
   let lastAt = 0;
   const pendingById = new Map<string, ChiefStreamItem>();
   let fallback: { model: string; stepId: string } | null = null;
+  let turnMachineIds: string[] = [];
   let pendingTools: ChiefToolRow[] = [];
   let pendingCards: ChiefStreamItem[] = [];
   let opening = opts.opening === true;
@@ -2295,6 +2297,7 @@ function collectChiefStream(
       eventTurn = false;
       pendingTools = [];
       fallback = null;
+      turnMachineIds = [];
       flushCards();
       continue;
     }
@@ -2389,6 +2392,12 @@ function collectChiefStream(
       if (systemKindOf(m.content) === COMPACTION_ROW_KIND) {
         pendingTools = [];
         items.push({ kind: 'compaction', id: m.id });
+        continue;
+      }
+      const ranOn = chiefTurnMachineContentSchema.safeParse(parsed);
+      if (ranOn.success) {
+        if (!turnMachineIds.includes(ranOn.data.machineId))
+          turnMachineIds = [...turnMachineIds, ranOn.data.machineId];
         continue;
       }
       const switched = chiefModelFallbackContentSchema.safeParse(parsed);
@@ -2560,6 +2569,7 @@ function collectChiefStream(
       finishOpening();
       sawUser = true;
       pendingTools = [];
+      turnMachineIds = [];
       flushCards();
       const channel = imPlatformOfTranscriptRow(m.id);
       items.push({
@@ -2596,6 +2606,7 @@ function collectChiefStream(
       ...fileLinks(m),
       ...(pendingTools.length > 0 ? { tools: pendingTools.map(settleToolRow) } : {}),
       ...(fallback !== null ? { fallbackModel: fallback.model } : {}),
+      ...(turnMachineIds.length > 0 ? { machineIds: turnMachineIds } : {}),
       ...rowProject(m),
     });
     if (opening) {

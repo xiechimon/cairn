@@ -9,7 +9,7 @@ import { cn } from 'cn';
 import { CircleAlert, CircleStop } from 'lucide-react';
 import { type CSSProperties, memo, type ReactNode, useContext, useState } from 'react';
 import { Link } from 'react-router';
-import { useApiMutations } from '../api/hooks.js';
+import { useApiMutations, useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { relativeTime } from '../board/rel-time.js';
 import { reportStatusWord } from '../board/status-words.js';
@@ -28,7 +28,7 @@ import { NoticeLine } from '../components/chat/notice-line.js';
 import { type UnsentActions, UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { useArrivals } from '../components/growth.js';
-import { MachineName } from '../components/machine-label.js';
+import { MachineName, machineDisplayName } from '../components/machine-label.js';
 import { ModelMark, resolveModelClientEntry } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
 import { Marker, MarkerContent, MarkerIcon } from '../components/ui/marker.js';
@@ -578,6 +578,8 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
 }: ChiefStreamRowProps) {
   const { t, locale } = useI18n();
   const highlightedSource = useContext(ReplySourceHighlightContext);
+  const { live, teamId } = useLiveData();
+  const machinesQ = useMachines(teamId, live);
   const cardFailure = useContext(CardFailureContext);
   const highlight = (id: string | undefined) =>
     id !== undefined && id === highlightedSource?.sourceMessageId
@@ -802,7 +804,15 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   const sourceHighlighted =
     highlightedSource !== null && highlightedSource.sourceMessageId === item.id;
   const quoted = highlightedSource?.quote ?? '';
-  const actions: MessageActions = { at: item.createdAt, text: whole };
+  const machineNames = (item.machineIds ?? []).flatMap((id) => {
+    const found = (machinesQ.data ?? []).find((m) => m.id === id);
+    return found === undefined ? [] : [machineDisplayName(found)];
+  });
+  const actions: MessageActions = {
+    at: item.createdAt,
+    text: whole,
+    ...(machineNames.length > 0 ? { machine: machineNames.join(' → ') } : {}),
+  };
   const hasBody = whole.trim() !== '' || reports.length > 0;
   const replyRun = runAttr(joinsPrev && started.length === 0, joinsNext);
   const bubble =

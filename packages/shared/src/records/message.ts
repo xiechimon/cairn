@@ -167,6 +167,14 @@ export const chiefModelFallbackContentSchema = z.object({
 });
 export type ChiefModelFallbackContent = z.infer<typeof chiefModelFallbackContentSchema>;
 
+export const CHIEF_TURN_MACHINE_KIND = 'chief_turn_machine';
+export const chiefTurnMachineContentSchema = z.object({
+  kind: z.literal(CHIEF_TURN_MACHINE_KIND),
+  stepId: z.string(),
+  machineId: z.string(),
+});
+export type ChiefTurnMachineContent = z.infer<typeof chiefTurnMachineContentSchema>;
+
 export const CHIEF_MODEL_RESTORED_KIND = 'chief_model_restored';
 export const chiefModelRestoredContentSchema = z.object({
   kind: z.literal(CHIEF_MODEL_RESTORED_KIND),

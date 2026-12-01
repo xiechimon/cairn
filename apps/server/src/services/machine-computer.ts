@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   AGENT_BROWSER_UNAVAILABLE_PREFIX,
+  CHIEF_TURN_MACHINE_KIND,
+  type ChiefTurnMachineContent,
   COMPUTER_HANDOFF_TIMEOUT_MS,
   COMPUTER_REPLAY_SAFE_TOOLS,
   type ComputerCall,
@@ -35,7 +37,16 @@ import {
 import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { runAfterCommit } from '../db/commit-effects.js';
-import { chiefThread, computer, computerCall, machine, phone, step, user } from '../db/schema.js';
+import {
+  chiefMessage,
+  chiefThread,
+  computer,
+  computerCall,
+  machine,
+  phone,
+  step,
+  user,
+} from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId, proposeAction } from './action-proposals.js';
@@ -108,7 +119,7 @@ import {
   validateHostShellEscalationParams,
 } from './host-shell-escalation.js';
 import { isOwner } from './instance-owner.js';
-import { type MachineDeps, ownedStepRow } from './machine-deps.js';
+import { type MachineDeps, ownedStepRow, upsertChiefRow } from './machine-deps.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
 import { ownComputerTarget, workspaceCwdRefusal } from './own-computer.js';
@@ -1536,6 +1547,9 @@ export async function forwardComputerCall(
   if (isComputerBrowserTool(tool)) {
     return throughAgentBrowserOnly(deps, request, baseId);
   }
+  const ranOn = workspaceTarget?.machineId ?? own?.machineId ?? null;
+  if (ranOn !== null && stepRow.kind === 'chief')
+    recordTurnMachine(deps, { threadId: stepRow.buildId, stepId: stepRow.id, machineId: ranOn });
   if (workspaceTarget !== null)
     return dispatchComputerCall(deps, request, {
       machineId: workspaceTarget.machineId,
@@ -2090,4 +2104,29 @@ export async function stageTurnAttachments(
     ...lines,
     '</staged_uploads>',
   ].join('\n');
+}
+
+function recordTurnMachine(
+  deps: MachineDeps,
+  turn: { threadId: string; stepId: string; machineId: string },
+): void {
+  const id = `chief-turn-machine-${turn.stepId}-${turn.machineId}`;
+  const known = deps.db
+    .select({ id: chiefMessage.id })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.id, id))
+    .get();
+  if (known !== undefined) return;
+  const content: ChiefTurnMachineContent = {
+    kind: CHIEF_TURN_MACHINE_KIND,
+    stepId: turn.stepId,
+    machineId: turn.machineId,
+  };
+  upsertChiefRow(deps, {
+    id,
+    threadId: turn.threadId,
+    role: 'system',
+    content: JSON.stringify(content),
+    createdAt: nowMs(),
+  });
 }

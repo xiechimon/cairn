@@ -8,9 +8,11 @@ import {
   OWN_COMPUTER_NO_MAC,
   OWN_COMPUTER_NOT_OWNER,
 } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   actionProposal,
+  chiefMessage as chiefMessageTable,
   chief as chiefTable,
   chiefThread as chiefThreadTable,
   computerCall as computerCallTable,
@@ -195,6 +197,21 @@ describe('calls run without an approval card', () => {
       const { call } = await settled(w, forward(w, observe(app, `tc-${index}`)));
       expect(call.params).toEqual({ app });
     }
+  });
+
+  test('the turn records which machine its call ran on, once', async () => {
+    const w = world();
+    await settled(w, forward(w, observe('Finder', 'tc-a')));
+    await settled(w, forward(w, observe('Finder', 'tc-b')));
+    const rows = w.s.db
+      .select()
+      .from(chiefMessageTable)
+      .where(eq(chiefMessageTable.threadId, THREAD))
+      .all()
+      .filter((row) => row.role === 'system');
+    expect(rows.map((row) => JSON.parse(String(row.content)))).toEqual([
+      { kind: 'chief_turn_machine', stepId: 'step-1', machineId: 'users-mac' },
+    ]);
   });
 
   test('a shell call keeps its cwd and runs at once', async () => {
