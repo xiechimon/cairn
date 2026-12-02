@@ -4,14 +4,14 @@ import { joinMeta } from '../board/rel-time.js';
 import { CoordinatorFixLinks } from '../chief/chief-message-rows.js';
 import { TranscriptReportCard } from '../chief/research-report.js';
 import { ThinkingRow } from '../components/chat/agent-rows.js';
-import { TaskBlockedRow, TaskLiveRow } from '../components/chat/live-row.js';
+import { TaskLiveRow } from '../components/chat/live-row.js';
 import {
   type BubbleRun,
   MESSAGE_COL_MAX_CLS,
   MessageBubble,
 } from '../components/chat/message-bubble.js';
 import { MessageMeta } from '../components/chat/message-meta.js';
-import { NoticeLine, RawTextDialog } from '../components/chat/notice-line.js';
+import { NoticeLine, RawTextDialog, splitBlockedNotice } from '../components/chat/notice-line.js';
 import { type UnsentActions, UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { MachineIcon } from '../components/machine-label.js';
 import { Button } from '../components/ui/button.js';
@@ -436,27 +436,29 @@ function Row({
     case 'fail':
       return <FailRow item={item} t={t} />;
     case 'streaming':
-      if (item.quotaHeld === true)
+      if (item.quotaHeld === true || item.blocked === true) {
+        const notice =
+          item.blocked === true
+            ? splitBlockedNotice(t(item.label, item.labelVars))
+            : { label: t(item.label, item.labelVars), info: undefined };
         return (
           <div className="my-3" data-row="fail">
             <NoticeLine
-              label={t(item.label, item.labelVars)}
-              testId="transcript-quota-wait"
+              label={notice.label}
+              info={notice.info}
+              testId={item.quotaHeld === true ? 'transcript-quota-wait' : 'queue-blocked'}
               tone="waiting"
               waiting
+              actions={
+                item.blocked === true ? <CoordinatorFixLinks kind={item.blockedKind} /> : undefined
+              }
             />
           </div>
         );
+      }
       return (
         <div className={`${AGENT_ROW} ${margin} [&>*]:max-w-full`} data-row="agent">
-          {item.blocked === true ? (
-            <TaskBlockedRow
-              text={t(item.label, item.labelVars)}
-              actions={<CoordinatorFixLinks kind={item.blockedKind} />}
-            />
-          ) : (
-            <TaskLiveRow testId="live-row" label={t(item.label, item.labelVars)} />
-          )}
+          <TaskLiveRow testId="live-row" label={t(item.label, item.labelVars)} />
         </div>
       );
     case 'work':

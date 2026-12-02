@@ -24,7 +24,11 @@ import {
 } from '../components/chat/message-bubble.js';
 import { MessageMeta } from '../components/chat/message-meta.js';
 import type { MessageActions } from '../components/chat/message-press-menu.js';
-import { NoticeLine } from '../components/chat/notice-line.js';
+import {
+  NOTICE_ACTION_CLS,
+  NoticeLine,
+  splitBlockedNotice,
+} from '../components/chat/notice-line.js';
 import { type UnsentActions, UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { useArrivals } from '../components/growth.js';
@@ -399,19 +403,20 @@ export function CoordinatorFixLinks({ kind }: { kind: StepQueueBlocked['kind'] |
   const fixes = kind === undefined ? undefined : COORDINATOR_FIXES[kind];
   if (fixes === undefined) return null;
   return (
-    <span className="mt-1 flex flex-wrap gap-2">
+    <>
       {fixes.map((fix) => (
         <Button
           key={fix.label}
-          variant="outline"
+          variant="ghost"
           size="sm"
+          className={NOTICE_ACTION_CLS}
           data-testid="queue-blocked-fix"
           render={<Link to={fix.href} />}
         >
           {t(fix.label)}
         </Button>
       ))}
-    </span>
+    </>
   );
 }
 
@@ -700,6 +705,28 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
       </MessageScrollerItem>
     );
   if (item.kind === 'streaming') {
+    if (item.blocked === true) {
+      const blocked = splitBlockedNotice(t(item.label, item.labelVars));
+      return (
+        <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className={EVENT_ROW_CLS}>
+          {started.length > 0 && (
+            <Message className={`${messageRowCls(joinsPrev)} mb-4`} data-testid="chief-msg">
+              <MessageContent className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
+                <TaskTrunk todoIds={started} live ready={glancesReady} />
+              </MessageContent>
+            </Message>
+          )}
+          <NoticeLine
+            label={blocked.label}
+            info={blocked.info}
+            testId="queue-blocked"
+            tone="waiting"
+            waiting
+            actions={<CoordinatorFixLinks kind={item.blockedKind} />}
+          />
+        </MessageScrollerItem>
+      );
+    }
     return (
       <MessageScrollerItem style={SCROLLER_ITEM_STYLE}>
         <Message className={messageRowCls(joinsPrev)} data-testid="chief-msg">
@@ -709,8 +736,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
               variant="chief"
               label={item.label}
               labelVars={item.labelVars}
-              blocked={item.blocked === true}
-              blockedActions={<CoordinatorFixLinks kind={item.blockedKind} />}
               typingClassName={cn(REPLY_BUBBLE_SKIN_CLS, joinsPrev && TYPING_JOINED_CLS)}
             />
           </MessageContent>

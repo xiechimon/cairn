@@ -116,6 +116,17 @@ export const NOTICE_ACTION_CLS =
 export const NOTICE_LINE_PLAIN_CLS =
   'flex min-h-6 min-w-0 items-center gap-2 text-left font-sans text-meta tabular-nums text-(--text-tertiary)';
 
+export function splitBlockedNotice(text: string): { label: string; info?: string } {
+  for (const sep of ['——', ' — ', '. ']) {
+    const at = text.indexOf(sep);
+    if (at <= 0) continue;
+    const label = text.slice(0, at).trim();
+    const info = text.slice(at + sep.length).trim();
+    if (label !== '' && info !== '') return { label, info };
+  }
+  return { label: text };
+}
+
 export function NoticeLine({
   label,
   children,

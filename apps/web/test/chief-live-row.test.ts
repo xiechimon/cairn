@@ -39,13 +39,18 @@ describe('the Coordinator working row', () => {
     expect(textOf(html)).not.toContain('1m 5s');
   });
 
-  test('a turn that is blocked keeps its plain sentence and no elapsed line', () => {
+  test('a turn that is blocked renders as a centered NoticeLine separator with no typing dots or elapsed line', () => {
     const html = render({
       kind: 'streaming',
       label: '等待可用的电脑',
       blocked: true,
       startedAt: startedAgo(65_000),
     });
+    expect(html).toContain('data-testid="queue-blocked"');
+    expect(html).toContain('data-slot="marker"');
+    expect(html).toContain('data-variant="separator"');
+    expect(html).toContain('data-waiting=""');
+    expect(html).not.toContain('data-testid="typing-dots"');
     expect(textOf(html)).toContain('等待可用的电脑');
     expect(textOf(html)).not.toContain('1m 5s');
   });

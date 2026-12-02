@@ -69,29 +69,6 @@ function TypingDotMarks() {
   ));
 }
 
-export function TypingDots({
-  className,
-  label,
-  testId = 'typing-dots',
-}: {
-  className?: string;
-  label?: string;
-  testId?: string;
-}) {
-  const { t } = useI18n();
-  return (
-    <span
-      role="status"
-      aria-label={label === undefined ? t('正在回复') : undefined}
-      data-testid={testId}
-      className={cn(TYPING_PILL, className)}
-    >
-      <TypingDotMarks />
-      {label !== undefined && <span className="sr-only">{label}</span>}
-    </span>
-  );
-}
-
 export function TaskLiveRow({
   label,
   testId = 'live-row',
@@ -113,37 +90,6 @@ export function TaskLiveRow({
   );
 }
 
-export function TaskBlockedRow({ text, actions }: { text: string; actions?: ReactNode }) {
-  return (
-    <div
-      role="status"
-      data-testid="queue-blocked"
-      className="agent-measure flex min-w-0 flex-col items-start gap-1.5 text-meta leading-5 text-content-secondary [overflow-wrap:anywhere]"
-    >
-      <span>{text}</span>
-      {actions}
-    </div>
-  );
-}
-
-export function BlockedTyping({
-  text,
-  actions,
-  typingClassName,
-}: {
-  text: string;
-  actions?: ReactNode;
-  typingClassName?: string;
-}) {
-  return (
-    <span className="flex min-w-0 flex-col items-start gap-1" data-testid="queue-blocked">
-      <TypingDots className={typingClassName} />
-      <span className="text-meta text-content-secondary [overflow-wrap:anywhere]">{text}</span>
-      {actions}
-    </span>
-  );
-}
-
 export function LiveSignal({ at, className }: { at?: number | null; className: string }) {
   const { t } = useI18n();
   const secs = useLiveSeconds(at ?? null);
@@ -156,8 +102,6 @@ export interface LiveRowProps {
   label: string;
   labelVars?: TVars;
   quiet?: boolean;
-  blocked?: boolean;
-  blockedActions?: ReactNode;
   disclosure?: { expand: string; collapse: string } | null;
   typingClassName?: string;
   children?: ReactNode;
@@ -168,8 +112,6 @@ export function LiveRow({
   label,
   labelVars,
   quiet = false,
-  blocked = false,
-  blockedActions,
   disclosure = null,
   typingClassName,
   children,
@@ -186,14 +128,6 @@ export function LiveRow({
   const testid = variant === 'detail' ? 'live-row' : undefined;
   if (variant === 'chief') {
     const labelText = t(label, labelVars);
-    if (blocked)
-      return (
-        <BlockedTyping
-          text={labelText}
-          actions={blockedActions}
-          typingClassName={typingClassName}
-        />
-      );
     return (
       <span
         role="status"
