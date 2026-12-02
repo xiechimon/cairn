@@ -28,6 +28,7 @@ import {
   stopActiveStepsAfterExit,
   stopActiveStepsForArchive,
 } from './services/builds.js';
+import { requireCoordinatorRule } from './services/chief/helpers.js';
 import { setTaskModel, taskModel } from './services/conversation-model.js';
 import { listNeedsYou } from './services/needs-you.js';
 import { orchestrateTodo } from './services/orchestrate.js';
@@ -119,6 +120,7 @@ export function registerTodoRoutes(app: Hono, ctx: AppContext): void {
     const row = requireProject(ctx, c.req.param('id'));
     assertProjectWritable(ctx.db, row.teamId, row.id);
     const body = parseWith(createTodoBodySchema, await jsonBody(c), 'body');
+    if (body.start === true) requireCoordinatorRule(svc, row.teamId);
     const record = createTodo(svc, {
       teamId: row.teamId,
       projectId: row.id,
@@ -130,6 +132,10 @@ export function registerTodoRoutes(app: Hono, ctx: AppContext): void {
       ownerId: ctx.user.id,
       userSpecAttachmentIds: attachmentIdsInUserText(body.spec, row.teamId),
     });
+    if (body.start === true) {
+      orchestrateTodo(svc, record.id);
+      return c.json(getTodo(svc, record.id) ?? record, 201);
+    }
     return c.json(record, 201);
   });
 

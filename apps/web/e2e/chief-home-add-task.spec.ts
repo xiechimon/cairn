@@ -82,6 +82,7 @@ const plus = (page: Page) => panel(page).getByTestId('tasks-new');
 const field = (page: Page) => panel(page).getByTestId('tasks-add-field');
 const input = (page: Page) => panel(page).getByTestId('tasks-add-input');
 const submit = (page: Page) => panel(page).getByTestId('tasks-add-submit');
+const defer = (page: Page) => panel(page).getByTestId('tasks-add-defer');
 const machineChip = (page: Page) => panel(page).getByTestId('tasks-add-machine');
 const machineChipValue = (page: Page) => machineChip(page).locator('[data-slot="select-value"]');
 const upNext = (page: Page) => panel(page).locator('[data-section="up_next"] [data-slot="task-row-title"]');
@@ -94,6 +95,8 @@ test('the plus button opens the add field under the tabs, with the reference met
   await plus(page).click();
   await expect(input(page)).toBeFocused();
   await expect(input(page)).toHaveAttribute('placeholder', '添加任务…');
+  await expect(defer(page)).not.toBeChecked();
+  await expect(submit(page)).toHaveAccessibleName('添加并开始');
   await expect(plus(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(panel(page).getByRole('tab', { name: '进行中' })).toHaveAttribute('aria-selected', 'true');
   const geometry = await panel(page).evaluate((root) => {
@@ -144,31 +147,57 @@ test('the plus button opens the add field under the tabs, with the reference met
 });
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`Enter saves the task to the up-next list without starting it, and the field stays for the next one (${theme})`, async ({
+  test(`default submit starts the task immediately on active tab, while checking defer saves to up-next and resets (${theme})`, async ({
     page,
   }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
     const w = world();
     const sent = await open(page, w);
+    await panel(page).getByRole('tab', { name: '已完成' }).click();
     await plus(page).click();
+    await expect(defer(page)).not.toBeChecked();
+    await expect(submit(page)).toHaveAccessibleName('添加并开始');
     await input(page).fill('Audit the relay probe retries');
     await expect(submit(page)).toBeEnabled();
     await input(page).press('Enter');
-    await expect(upNext(page)).toHaveText(['Audit the relay probe retries']);
     expect(w.posts).toEqual([
-      { path: `/api/projects/${PROJECT.id}/todos`, body: { title: '', spec: 'Audit the relay probe retries' } },
+      {
+        path: `/api/projects/${PROJECT.id}/todos`,
+        body: { title: '', spec: 'Audit the relay probe retries', start: true },
+      },
     ]);
-    await expect(panel(page).getByRole('tab', { name: '接下来' })).toHaveAttribute('aria-selected', 'true');
-    await expect(input(page)).toBeFocused();
-    await expect(input(page)).toHaveValue('');
-    await expect(submit(page)).toBeDisabled();
-    await page.keyboard.type('Draft the release notes');
+    await expect(panel(page).getByRole('tab', { name: '进行中' })).toHaveAttribute('aria-selected', 'true');
+    await expect(field(page)).toHaveCount(0);
+
+    await plus(page).click();
+    await defer(page).click();
+    await expect(defer(page)).toBeChecked();
+    await expect(submit(page)).toHaveAccessibleName('添加到待开始');
+    await input(page).fill('Draft the release notes');
     await submit(page).click();
     await expect(upNext(page)).toHaveText(['Draft the release notes', 'Audit the relay probe retries']);
     expect(w.posts).toHaveLength(2);
+    expect(w.posts[1]).toEqual({
+      path: `/api/projects/${PROJECT.id}/todos`,
+      body: { title: '', spec: 'Draft the release notes', start: false },
+    });
+    await expect(panel(page).getByRole('tab', { name: '接下来' })).toHaveAttribute('aria-selected', 'true');
     await expect(input(page)).toHaveValue('');
     await expect(input(page)).toBeFocused();
+    await expect(defer(page)).not.toBeChecked();
+    await expect(submit(page)).toHaveAccessibleName('添加并开始');
     await expect(field(page)).toHaveCSS('outline-style', 'solid');
+    await expect(submit(page)).toBeDisabled();
+
+    await page.keyboard.type('Verify immediate follow-up');
+    await submit(page).click();
+    expect(w.posts).toHaveLength(3);
+    expect(w.posts[2]).toEqual({
+      path: `/api/projects/${PROJECT.id}/todos`,
+      body: { title: '', spec: 'Verify immediate follow-up', start: true },
+    });
+    await expect(panel(page).getByRole('tab', { name: '进行中' })).toHaveAttribute('aria-selected', 'true');
+    await expect(field(page)).toHaveCount(0);
     expect(sent).toEqual([]);
     await expectDraft(page.locator('.chief-composer [data-compose-target]')).toBe('');
     await expect(page).not.toHaveURL(/thread=/);
@@ -189,13 +218,14 @@ test('the machine chip sends the chosen computer with the task and returns to au
   await expect(machineChipValue(page)).toHaveText(/办公室 Mac mini/);
   await input(page).fill('整理发布脚本');
   await input(page).press('Enter');
-  await expect(upNext(page)).toHaveText(['整理发布脚本']);
   expect(w.posts).toEqual([
     {
       path: `/api/projects/${PROJECT.id}/todos`,
-      body: { title: '', spec: '整理发布脚本', machineId: 'm-mini' },
+      body: { title: '', spec: '整理发布脚本', machineId: 'm-mini', start: true },
     },
   ]);
+  await expect(field(page)).toHaveCount(0);
+  await plus(page).click();
   await expect(machineChipValue(page)).toHaveText('自动');
 });
 
@@ -261,21 +291,24 @@ test('Escape closes the field and keeps the panel; the plus button closes it too
   expect(w.posts).toEqual([]);
 });
 
-test('a refused save keeps the text in the field and says so', async ({ page }) => {
+test('a refused save keeps the text and defer choice in the field and says so', async ({ page }) => {
   const w = world();
   w.fail = true;
   await open(page, w);
   await plus(page).click();
+  await defer(page).click();
   await input(page).fill('Audit the relay probe retries');
   await input(page).press('Enter');
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: '任务没有添加上，请重试。' })).toBeVisible();
   await expect(input(page)).toHaveValue('Audit the relay probe retries');
+  await expect(defer(page)).toBeChecked();
   await expect(field(page)).toBeVisible();
   await expect(panel(page).getByRole('tab', { name: '进行中' })).toHaveAttribute('aria-selected', 'true');
   await expect(upNext(page)).toHaveCount(0);
   w.fail = false;
   await input(page).press('Enter');
   await expect(upNext(page)).toHaveText(['Audit the relay probe retries']);
+  await expect(defer(page)).not.toBeChecked();
 });
 
 test('with several projects and none chosen the task goes to the Coordinator, which picks the project', async ({
@@ -298,6 +331,7 @@ test('the empty list hides its own add button while the field is open', async ({
   await empty.getByRole('button', { name: '添加任务' }).click();
   await expect(input(page)).toBeFocused();
   await expect(empty.getByRole('button')).toHaveCount(0);
+  await defer(page).click();
   await input(page).fill('Audit the relay probe retries');
   await input(page).press('Enter');
   await expect(upNext(page)).toHaveText(['Audit the relay probe retries']);
@@ -310,22 +344,32 @@ test('the empty list hides its own add button while the field is open', async ({
 test.describe('A1: touch targets on the add-task row', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('machine chip, menu options and submit button are at least 44px under coarse pointer with no overflow or layout shift', async ({
+  test('machine chip, project picker, defer checkbox, menu options and submit button are at least 44px under coarse pointer with no overflow or layout shift', async ({
     page,
   }) => {
-    const w = world({ machines: TWO_MACHINES });
+    const w = world({
+      machines: TWO_MACHINES,
+      projects: [PROJECT, { ...PROJECT, id: 'proj-2', name: 'relay' }],
+    });
     await open(page, w);
     await plus(page).click();
-    await expect(machineChip(page)).toBeVisible();
+    await expect(machineChip(page)).toHaveAttribute('aria-label', '执行机');
 
     const chipBox = await machineChip(page).boundingBox();
+    const projectBox = await panel(page).getByTestId('tasks-add-project').boundingBox();
     const submitBox = await submit(page).boundingBox();
+    const deferLabelBox = await defer(page).locator('xpath=..').boundingBox();
     expect(chipBox).not.toBeNull();
+    expect(projectBox).not.toBeNull();
     expect(submitBox).not.toBeNull();
+    expect(deferLabelBox).not.toBeNull();
     expect(chipBox!.height, 'A1: touch chip height >= 44px').toBeGreaterThanOrEqual(44);
     expect(chipBox!.width, 'A1: touch chip width >= 44px').toBeGreaterThanOrEqual(44);
+    expect(projectBox!.height, 'A1: touch project picker height >= 44px').toBeGreaterThanOrEqual(44);
     expect(submitBox!.height, 'A1: touch submit height >= 44px').toBeGreaterThanOrEqual(44);
     expect(submitBox!.width, 'A1: touch submit width >= 44px').toBeGreaterThanOrEqual(44);
+    expect(deferLabelBox!.height, 'A1: touch defer label height >= 44px').toBeGreaterThanOrEqual(44);
+    expect(deferLabelBox!.width, 'A1: touch defer label width >= 44px').toBeGreaterThanOrEqual(44);
 
     const firstRow = panel(page)
       .locator('[data-section="working"] [data-slot="task-row-title"]')

@@ -172,6 +172,7 @@ try {
     await panel.getByTestId('tasks-new').click();
     const input = panel.getByTestId('tasks-add-input');
     await input.waitFor({ state: 'visible', timeout: 5000 });
+    await panel.getByTestId('tasks-add-defer').click();
     await input.fill(title);
     await panel.getByTestId('tasks-add-submit').click();
 

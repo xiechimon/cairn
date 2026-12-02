@@ -70,6 +70,11 @@
       "userScenario": "Nothing to set: when you have two or more computers, choosing one in the new-task row sends its id so the task waits for that computer."
     },
     {
+      "type": "setting",
+      "key": "createTodoBodySchema.start",
+      "userScenario": "Nothing to set: adding a task in the Tasks panel starts it right away by default; tick \"Save for later\" when you only want to save it to Up next without starting."
+    },
+    {
       "type": "env",
       "key": "CAIRN_PASSWORD",
       "scope": "product",

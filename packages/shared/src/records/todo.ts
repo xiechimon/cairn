@@ -182,5 +182,6 @@ export const createTodoBodySchema = z.object({
   spec: z.string(),
   output: todoOutputSchema.optional(),
   machineId: recordId.optional(),
+  start: z.boolean().optional(),
 });
 export type CreateTodoBody = z.infer<typeof createTodoBodySchema>;

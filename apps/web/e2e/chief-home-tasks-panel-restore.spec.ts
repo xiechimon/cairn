@@ -39,8 +39,9 @@ async function liveTasks(page: Page, created: Promise<void> = Promise.resolve())
   await expect(panel(page)).toBeVisible();
 }
 
-async function addTask(page: Page) {
+async function addTask(page: Page, { defer = false }: { defer?: boolean } = {}) {
   await panel(page).getByTestId('tasks-new').click();
+  if (defer) await panel(page).getByTestId('tasks-add-defer').click();
   await panel(page).getByTestId('tasks-add-input').fill('Made from the panel');
   await panel(page).getByTestId('tasks-add-input').press('Enter');
 }
@@ -56,12 +57,18 @@ test('the task tab last chosen is the one the Tasks panel opens on after a reloa
   await expect(tab(page, '已完成')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('a created task shows Next for now, but a reload opens the tab the user chose', async ({
+test('a default created task shows In progress for now, while defer shows Next, and reload restores the user-chosen tab', async ({
   page,
 }) => {
   await liveTasks(page);
   await tab(page, '已完成').click();
   await addTask(page);
+  await expect(tab(page, '进行中')).toHaveAttribute('aria-selected', 'true');
+  await page.reload();
+  await expect(panel(page)).toBeVisible();
+  await expect(tab(page, '已完成')).toHaveAttribute('aria-selected', 'true');
+
+  await addTask(page, { defer: true });
   await expect(tab(page, '接下来')).toHaveAttribute('aria-selected', 'true');
   await page.reload();
   await expect(panel(page)).toBeVisible();
@@ -71,7 +78,7 @@ test('a created task shows Next for now, but a reload opens the tab the user cho
 test('clicking the tab already shown after a create keeps it after a reload', async ({ page }) => {
   await liveTasks(page);
   await tab(page, '已完成').click();
-  await addTask(page);
+  await addTask(page, { defer: true });
   await expect(tab(page, '接下来')).toHaveAttribute('aria-selected', 'true');
   await tab(page, '接下来').click();
   await expect
@@ -93,7 +100,7 @@ test('a tab chosen while a task is still being created keeps its selection and f
   const posted = page.waitForRequest(
     (request) => request.method() === 'POST' && request.url().endsWith('/todos'),
   );
-  await addTask(page);
+  await addTask(page, { defer: true });
   await posted;
   await tab(page, '已完成').click();
   land();

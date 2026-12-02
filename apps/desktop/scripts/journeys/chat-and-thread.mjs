@@ -37,6 +37,7 @@ export default async function chatAndThread({ window, mode, evidenceDir }) {
       .filter({ has: window.getByTestId('tasks-new') });
     await panel.waitFor({ timeout: 15_000 });
     await panel.getByTestId('tasks-new').click();
+    await panel.getByTestId('tasks-add-defer').click();
     await panel.getByTestId('tasks-add-input').fill(title);
     await panel.getByTestId('tasks-add-submit').click();
 

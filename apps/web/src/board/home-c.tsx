@@ -870,11 +870,16 @@ export function HomeC({
       onOpenThread={(id) => (docked && id === threadId ? closeThread() : openThread(id))}
       onOpenQuestion={openQuestion}
       addBlocked={archived === null ? null : t(ARCHIVED_PROJECT_WRITE_REASON)}
-      onAddTask={async (text, machineId, targetProjectId) => {
+      onAddTask={async (text, machineId, targetProjectId, start) => {
         const chosenProjectId = resolveTargetProjectId(targetProjectId, saveProjectId);
         if (live && chosenProjectId !== null) {
-          await createTodo.mutateAsync({ projectId: chosenProjectId, spec: text, machineId });
-          return 'saved';
+          await createTodo.mutateAsync({
+            projectId: chosenProjectId,
+            spec: text,
+            machineId,
+            start,
+          });
+          return start ? 'started' : 'saved';
         }
         if (surface.onSend == null) setPrefill({ text, key: Date.now() });
         else await surface.onSend(text, targetProjectId ?? projectId);

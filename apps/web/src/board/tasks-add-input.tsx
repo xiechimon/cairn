@@ -1,9 +1,18 @@
 import { cn } from 'cn';
 import { ArrowUp, Folder, ListChecks, Monitor } from 'lucide-react';
-import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { MachineIcon, machineDisplayName, machineSecondary } from '../components/machine-label.js';
 import { Button } from '../components/ui/button.js';
+import { Checkbox } from '../components/ui/checkbox.js';
 import { Input } from '../components/ui/input.js';
 import {
   Select,
@@ -51,6 +60,7 @@ export function TasksAddInput({
     text: string,
     machineId: string | null,
     targetProjectId: string | null,
+    start: boolean,
   ) => Promise<void>;
   onClose: () => void;
 }) {
@@ -58,7 +68,9 @@ export function TasksAddInput({
   const [text, setText] = useState('');
   const [machineId, setMachineId] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [defer, setDefer] = useState(false);
   const [sending, setSending] = useState(false);
+  const deferId = useId();
   const ref = useRef<HTMLInputElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const choices = useMemo(() => machineChoices(machines), [machines]);
@@ -84,12 +96,13 @@ export function TasksAddInput({
     event.preventDefault();
     if (trimmed === '' || sending) return;
     setSending(true);
-    onSubmit(trimmed, pickerShown ? machineId : null, projectPickerShown ? projectId : null)
+    onSubmit(trimmed, pickerShown ? machineId : null, projectPickerShown ? projectId : null, !defer)
       .then(
         () => {
           setText('');
           setMachineId(null);
           setProjectId(null);
+          setDefer(false);
         },
         (error: unknown) => toastError(t('任务没有添加上，请重试。'), error),
       )
@@ -100,17 +113,17 @@ export function TasksAddInput({
           ref.current?.focus();
       });
   };
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
     onClose();
   };
   return (
-    <form ref={formRef} onSubmit={submit} className="flex flex-none px-2">
+    <form ref={formRef} onSubmit={submit} className="flex flex-none flex-col gap-1.5 px-2">
       <div
         data-testid="tasks-add-field"
-        className="flex h-10.5 min-w-0 flex-1 items-center gap-4 rounded-(--radius-tile) border border-transparent bg-(--hover-1) pr-1.5 pl-2.5 focus-within:[outline:var(--focus-width)_solid_var(--focus-ring)] pointer-coarse:h-11 pointer-coarse:gap-2 pointer-coarse:pr-0"
+        className="flex h-10.5 min-w-0 flex-none items-center gap-4 rounded-(--radius-tile) border border-transparent bg-(--hover-1) pr-1.5 pl-2.5 focus-within:[outline:var(--focus-width)_solid_var(--focus-ring)] pointer-coarse:h-11 pointer-coarse:gap-2 pointer-coarse:pr-0"
       >
         <span className="flex size-7 flex-none items-center justify-center">
           <span
@@ -249,7 +262,7 @@ export function TasksAddInput({
             </Select>
           )}
           <IconTooltip
-            label={t('添加')}
+            label={t(defer ? '添加到待开始' : '添加并开始')}
             side="bottom"
             trigger={
               <Button
@@ -266,6 +279,21 @@ export function TasksAddInput({
           </IconTooltip>
         </div>
       </div>
+      <label
+        htmlFor={deferId}
+        className="inline-flex min-h-6 w-fit cursor-pointer items-center gap-2 self-start pl-4 text-meta text-content-secondary select-none pointer-coarse:min-h-11"
+      >
+        <Checkbox
+          id={deferId}
+          data-testid="tasks-add-defer"
+          checked={defer}
+          disabled={sending}
+          onCheckedChange={(checked) => setDefer(checked === true)}
+          onKeyDown={onKeyDown}
+          className="pointer-coarse:after:-inset-4"
+        />
+        <span>{t('先放待开始')}</span>
+      </label>
     </form>
   );
 }

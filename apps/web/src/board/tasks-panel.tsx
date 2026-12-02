@@ -54,7 +54,7 @@ import { TASKS_TAB_PARAM } from './work-panel.js';
 
 export type TasksTab = 'active' | 'next' | 'scheduled' | 'resolved';
 
-export type TaskAddOutcome = 'saved' | 'sent';
+export type TaskAddOutcome = 'saved' | 'started' | 'sent';
 
 export const PANEL_HEAD = 'gap-0.5 pr-4 pl-4';
 export const PANEL_HEAD_BUTTON = 'size-9 text-foreground pointer-coarse:size-11 [&_svg]:size-5.5';
@@ -362,6 +362,7 @@ interface TasksPanelProps {
     text: string,
     machineId: string | null,
     targetProjectId: string | null,
+    start: boolean,
   ) => Promise<TaskAddOutcome>;
   machines: readonly MachineRow[];
   projects?: readonly TaskAddProjectChoice[];
@@ -652,11 +653,12 @@ export function TasksPanel({
           projects={projectChoices}
           defaultProjectId={defaultProjectId}
           onClose={() => setAdding(false)}
-          onSubmit={async (text, machineId, targetProjectId) => {
+          onSubmit={async (text, machineId, targetProjectId, start) => {
             const choicesAtSubmit = tabChoices.current;
-            if ((await onAddTask(text, machineId, targetProjectId)) !== 'saved') setAdding(false);
-            else if (tabChoices.current === choicesAtSubmit) {
-              setChosenTab('next');
+            const outcome = await onAddTask(text, machineId, targetProjectId, start);
+            if (outcome !== 'saved') setAdding(false);
+            if (outcome !== 'sent' && tabChoices.current === choicesAtSubmit) {
+              setChosenTab(outcome === 'started' ? 'active' : 'next');
               if (linkedToScheduled)
                 setSearchParams(
                   (params) => {

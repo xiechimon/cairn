@@ -21,6 +21,7 @@ export default async function newTask({ window, mode, evidenceDir }) {
   const panel = window.getByRole('complementary').filter({ has: window.getByTestId('tasks-new') });
   await panel.waitFor({ timeout: 15_000 });
   await panel.getByTestId('tasks-new').click();
+  await panel.getByTestId('tasks-add-defer').click();
   await panel.getByTestId('tasks-add-input').fill(title);
   await panel.getByTestId('tasks-add-submit').click();
   const row = panel.locator('[data-section="up_next"] [data-slot="task-row-title"]', {

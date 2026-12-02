@@ -1573,11 +1573,17 @@ export function useApiMutations(teamId: string | undefined) {
     }),
     createTodo: useMutation({
       meta: { action: '创建任务' },
-      mutationFn: (input: { projectId: string; spec: string; machineId?: string | null }) =>
+      mutationFn: (input: {
+        projectId: string;
+        spec: string;
+        machineId?: string | null;
+        start?: boolean;
+      }) =>
         api.post<TodoRecord>(`/api/projects/${input.projectId}/todos`, {
           title: '',
           spec: input.spec,
           ...(input.machineId != null ? { machineId: input.machineId } : {}),
+          ...(input.start !== undefined ? { start: input.start } : {}),
         }),
       onSuccess: () => {
         invalidateKeys(qc, [

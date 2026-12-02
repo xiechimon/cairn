@@ -7350,6 +7350,9 @@ exports[`body/envelope schema snapshots > createTodoBody > createTodoBody.json 1
     "spec": {
       "type": "string",
     },
+    "start": {
+      "type": "boolean",
+    },
     "title": {
       "type": "string",
     },
