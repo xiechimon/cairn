@@ -101,9 +101,11 @@ export function agentBrowserCandidates(
 
 export function browserOfferFor(db: Db, audience: BrowserAudience): BrowserOffer {
   const fleet = teamMachines(db, audience.teamId);
-  const agentBrowser = agentBrowserCandidates(db, audience).length > 0;
+  const candidates = agentBrowserCandidates(db, audience);
   return {
-    agentBrowser,
-    takeover: fleet.some((row) => row.capabilities?.screenHandoff === true),
+    agentBrowser: candidates.length > 0,
+    takeover:
+      fleet.some((row) => row.capabilities?.screenHandoff === true) ||
+      candidates.some((row) => row.capabilities?.agentBrowserStream === true),
   };
 }

@@ -78,25 +78,27 @@ describe('Coordinator computer tool offers', () => {
     expect(names).not.toContain('request_takeover');
   });
 
-  test('the browser tools hand a sign-in to the owner through the visible window, never request_takeover', () => {
-    for (const takeover of [true, false]) {
-      const defs = coordinatorToolDefs({ takeover });
-      for (const def of defs.filter((def) => def.name.startsWith('browser_'))) {
-        expect(def.description).not.toContain('request_takeover');
-        expect(def.description).not.toContain('Nobody can watch or take over this browser');
-      }
+  test('a sign-in goes to the owner through request_takeover and the browser stays headless', () => {
+    const offered = coordinatorToolDefs({ takeover: true });
+    expect(offered.find((def) => def.name === 'browser_act')?.description).toContain(
+      'call request_takeover',
+    );
+    expect(offered.map((def) => def.name)).toContain('request_takeover');
+    const withheld = coordinatorToolDefs({ takeover: false });
+    for (const def of withheld.filter((def) => def.name.startsWith('browser_')))
+      expect(def.description).not.toContain('request_takeover');
+    for (const defs of [offered, withheld]) {
       const navigate = defs.find((def) => def.name === 'browser_navigate');
-      expect(JSON.stringify(navigate?.parameters)).toContain('handoff');
+      expect(JSON.stringify(navigate?.parameters)).not.toContain('handoff');
       expect(navigate?.description).toContain('headless');
     }
   });
 
-  test('browser tools require the answer to carry the browser location and takeover facts', () => {
+  test('browser tools require the answer to carry the browser location facts', () => {
     for (const def of coordinatorToolDefs().filter((def) => def.name.startsWith('browser_'))) {
       expect(def.description).toContain('[Browser:');
-      expect(def.description).toContain(
-        'machine, browser and whether a visible window is open for the owner',
-      );
+      expect(def.description).toContain('include its machine and browser when');
+      expect(def.description).not.toContain('visible window');
     }
   });
 

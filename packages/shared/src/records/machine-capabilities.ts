@@ -254,6 +254,7 @@ export const machineCapabilitiesSchema = z.object({
   ownComputerShell: z.literal(true).optional(),
   screenHandoff: z.literal(true).optional(),
   agentBrowser: z.literal(true).optional(),
+  agentBrowserStream: z.literal(true).optional(),
   computerKind: z.preprocess(
     (value) => (value === 'host' ? 'host' : undefined),
     z.literal('host').optional(),
@@ -342,6 +343,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(rec.ownComputerShell === true ? { ownComputerShell: true as const } : {}),
     ...(rec.screenHandoff === true ? { screenHandoff: true as const } : {}),
     ...(rec.agentBrowser === true ? { agentBrowser: true as const } : {}),
+    ...(rec.agentBrowserStream === true ? { agentBrowserStream: true as const } : {}),
     ...(rec.computerKind === 'host' ? { computerKind: 'host' as const } : {}),
     ...(rec.mcpConnectors === true ? { mcpConnectors: true as const } : {}),
     ...(rec.claimGeneration === true ? { claimGeneration: true as const } : {}),

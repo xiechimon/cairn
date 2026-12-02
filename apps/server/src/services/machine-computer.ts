@@ -42,6 +42,13 @@ import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId, proposeAction } from './action-proposals.js';
 import { attachCoordinatorFile } from './agent-attachments.js';
+import {
+  AGENT_BROWSER_OWNER_CONTROL_REFUSED,
+  agentBrowserComputer,
+  agentBrowserHeldByOwner,
+  canStreamAgentBrowser,
+  pinAgentBrowserComputer,
+} from './agent-browser-computer.js';
 import { requireAttachmentRow } from './attachments.js';
 import { NotFoundError } from './builds.js';
 import { enqueueChiefStep, parseChiefTrigger } from './chief.js';
@@ -791,6 +798,18 @@ async function waitForCall(
 
 type HandoffWait = 'handed_back' | 'not_done';
 
+function takeoverTarget(db: Db, thread: ComputerThread): typeof computer.$inferSelect | undefined {
+  const desktop = db
+    .select()
+    .from(computer)
+    .where(eq(computer.scopeKey, `chief:${thread.chiefId}`))
+    .get();
+  const browser = agentBrowserComputer(db, thread.chiefId);
+  if (browser === undefined) return desktop;
+  if (desktop === undefined) return browser;
+  return lastBrowserProducer(db, thread)?.agentBrowser === true ? browser : desktop;
+}
+
 async function holdTakeover(
   deps: MachineDeps,
   thread: ComputerThread,
@@ -799,19 +818,25 @@ async function holdTakeover(
   opts: { signal?: AbortSignal; takeover?: { timeoutMs?: number; pollMs?: number } },
 ): Promise<ComputerRelayResult> {
   const { db } = deps;
-  const target = db
-    .select()
-    .from(computer)
-    .where(eq(computer.scopeKey, `chief:${thread.chiefId}`))
-    .get();
+  const callId = computerCallId(stepId, body.toolCallId);
+  const waiting = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
+  const resumed = waiting?.state === 'running';
+  const target = resumed
+    ? db
+        .select()
+        .from(computer)
+        .where(eq(computer.id, waiting.computerId ?? ''))
+        .get()
+    : takeoverTarget(db, thread);
   if (!target) return { text: TAKEOVER_NO_COMPUTER };
   const timeoutMs = opts.takeover?.timeoutMs ?? COMPUTER_HANDOFF_TIMEOUT_MS;
   const pollMs = opts.takeover?.pollMs ?? COMPUTER_HANDOFF_POLL_MS;
   const now = nowMs();
-  const callId = computerCallId(stepId, body.toolCallId);
-  const waiting = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
-  const resumed = waiting?.state === 'running';
-  if (!resumed && !canHandOverScreen(db, target.machineId)) return { text: TAKEOVER_NO_SCREEN };
+  const handable =
+    target.kind === 'browser'
+      ? canStreamAgentBrowser(db, target.machineId)
+      : canHandOverScreen(db, target.machineId);
+  if (!resumed && !handable) return { text: TAKEOVER_NO_SCREEN };
   const deadlineAt = resumed ? waiting.deadlineAt : now + timeoutMs;
   const atInsert = db.select().from(computer).where(eq(computer.id, target.id)).get();
   if (!resumed) {
@@ -1196,6 +1221,8 @@ async function throughAgentBrowserOnly(
 ): Promise<ComputerRelayResult> {
   const { db } = deps;
   const { thread, tool } = request;
+  if (agentBrowserHeldByOwner(db, thread.chiefId))
+    return { text: noBrowserRun(AGENT_BROWSER_OWNER_CONTROL_REFUSED) };
   const followsCurrentPage = tool === 'browser_act' || tool === 'browser_snapshot';
   const pageProducer = followsCurrentPage ? lastBrowserProducer(db, thread) : undefined;
   if (followsCurrentPage && pageProducer?.agentBrowser === false) {
@@ -1348,7 +1375,10 @@ async function throughAgentBrowser(
       row.errorMessage?.startsWith(AGENT_BROWSER_UNAVAILABLE_PREFIX)
         ? row.errorMessage.slice(AGENT_BROWSER_UNAVAILABLE_PREFIX.length)
         : null;
-    if (reason === null) return sent.result;
+    if (reason === null) {
+      pinAgentBrowserComputer(deps.db, request.thread.teamId, request.thread.chiefId, candidate.id);
+      return sent.result;
+    }
     if (!route.mayTryNextCandidate) return sent.result;
     unavailable = sent.result;
     unused.push(`${candidate.name}: ${reason}`);

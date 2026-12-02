@@ -1107,6 +1107,14 @@ html:has([data-slot="demo-banner"]) .app-drawer {
     padding-bottom: env(safe-area-inset-bottom);
   }
 
+  html[data-narrow-chrome] .board-sheet .side-panel[data-testid="browser-pane"] {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-narrow-chrome) + 1);
+    padding-top: var(--titlebar-safe-top);
+    padding-bottom: 0;
+  }
+
   html[data-narrow-chrome] [data-testid="artifact-chat-bar"] {
     margin-top: var(--narrow-top);
     justify-content: center;

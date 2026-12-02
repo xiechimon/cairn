@@ -633,6 +633,7 @@ export type ChiefStreamItem =
     }
   | { kind: 'handoff'; todoId: string; id?: string }
   | { kind: 'report-ack'; id: string; todoId: string; buildId: string }
+  | { kind: 'browser-entry'; id: string; url: string }
   | {
       kind: 'takeover';
       id: string;

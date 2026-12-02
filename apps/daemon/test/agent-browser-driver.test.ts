@@ -58,8 +58,6 @@ function run(
   });
 }
 
-const flags = (args: string[]) => args.slice(0, args.indexOf('--json'));
-
 describe('agent browser driver', () => {
   test('each Cairn thread gets its own headless session with its own profile', async () => {
     const { exec, calls } = fake((args) => {
@@ -78,7 +76,7 @@ describe('agent browser driver', () => {
     expect(calls.every((call) => !call.args.includes('--headed'))).toBe(true);
   });
 
-  test('the sign-in hand-off reopens the same session visibly, then goes back to headless', async () => {
+  test('a sign-in page stays in the headless session and points the agent at request_takeover', async () => {
     const { exec, calls } = fake((args) =>
       args.includes('eval')
         ? args.at(-1)?.includes('title')
@@ -86,22 +84,16 @@ describe('agent browser driver', () => {
           : { success: true, data: { result: ['password'] }, error: null }
         : ok,
     );
-    const handed = await run(
+    const opened = await run(
       'browser_navigate',
       { url: 'https://bank.test/', handoff: 'signin' },
       'thread-h',
       exec,
     );
-    expect(handed.text).toContain('visible browser window');
-    const open = calls.find((call) => call.args.includes('open'));
-    expect(flags(open?.args ?? [])).toContain('--headed');
-    expect(calls.some((call) => call.args.at(-1) === 'close')).toBe(true);
-    calls.length = 0;
-    await run('browser_navigate', { url: 'https://bank.test/' }, 'thread-h', exec);
-    expect(calls.some((call) => call.args.at(-1) === 'close')).toBe(true);
-    expect(flags(calls.find((call) => call.args.includes('open'))?.args ?? [])).not.toContain(
-      '--headed',
-    );
+    expect(opened.text).toContain('[login form: password]');
+    expect(opened.text).not.toContain('visible browser window');
+    expect(calls.every((call) => !call.args.includes('--headed'))).toBe(true);
+    expect(calls.some((call) => call.args.at(-1) === 'close')).toBe(false);
   });
 
   test('Cairn itself is never opened', async () => {
@@ -130,7 +122,7 @@ describe('agent browser driver', () => {
         'thread-p',
         exec,
       ),
-    ).rejects.toThrow(/password or one-time code/);
+    ).rejects.toThrow(/password or one-time code field; hand .* with request_takeover/);
     expect(calls.some((call) => call.args.includes('fill'))).toBe(false);
     expect(secretField('text', 'one-time-code')).toBe(true);
     expect(() => agentBrowserActionPlan([{ kind: 'unknown_action', ref: '@e1' }])).toThrow(

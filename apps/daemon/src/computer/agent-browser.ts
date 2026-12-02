@@ -255,7 +255,6 @@ function locationOf(value: unknown): { title: string; url: string } | null {
 }
 
 const turns = new Map<string, Promise<unknown>>();
-const headedSessions = new Set<string>();
 const openedSessions = new Map<string, AgentBrowserInstall>();
 
 class Session {
@@ -281,7 +280,6 @@ class Session {
         this.name,
         '--profile',
         join(install.profilesRoot, this.name),
-        ...(headedSessions.has(this.name) ? ['--headed'] : []),
         '--json',
         ...args,
       ],
@@ -324,19 +322,6 @@ class Session {
     const answer = await this.call(['eval', script], false);
     if (!answer.ok) throw failure(answer.error, false);
     return answer.data.result;
-  }
-
-  async close(): Promise<void> {
-    await this.call(['close'], false).catch((error: unknown) => {
-      if (this.options.signal.aborted) throw error;
-    });
-  }
-
-  setHeaded(headed: boolean): boolean {
-    const was = headedSessions.has(this.name);
-    if (headed) headedSessions.add(this.name);
-    else headedSessions.delete(this.name);
-    return was !== headed;
   }
 }
 
@@ -381,8 +366,6 @@ export function runAgentBrowserTool(
   return mine;
 }
 
-const HANDOFF_SIGN_IN = 'signin';
-
 async function runTool(
   tool: BrowserToolName,
   params: Record<string, unknown>,
@@ -400,7 +383,6 @@ async function runTool(
       throw new ComputerRefusal(
         `browser_navigate refused: ${url} is Cairn itself; the agent browser never opens or operates Cairn, so approvals stay with the owner`,
       );
-    if (session.setHeaded(params.handoff === HANDOFF_SIGN_IN)) await session.close();
     const opened = await session.call(['open', url], false);
     if (!opened.ok) throw failure(opened.error, false);
     const page = await refuseIfCairn(
@@ -409,16 +391,10 @@ async function runTool(
       'browser_navigate',
     );
     const login = await session.evaluate(LOGIN_DETECTION_SCRIPT);
-    const shown = withLogin(
+    return withLogin(
       `✓ ${page.title === '' ? page.url : page.title}\n  ${page.url}`,
       loginSignals(login),
     );
-    return headedSessions.has(session.name)
-      ? {
-          ...shown,
-          text: `${shown.text}\n[a visible browser window is open on that computer for the owner to sign in; tell the owner, end the turn, and call browser_navigate again without handoff once they say they are done]`,
-        }
-      : shown;
   }
 
   if (tool === 'browser_snapshot') {
@@ -468,7 +444,7 @@ async function runTool(
       };
       if (secretField(kind?.type ?? '', kind?.autocomplete ?? ''))
         throw new ComputerRefusal(
-          `browser_act refused: ${action.ref} is a password or one-time code field; hand a password or verification step to the owner with browser_navigate handoff "signin"`,
+          `browser_act refused: ${action.ref} is a password or one-time code field; hand the sign-in to the owner with request_takeover`,
           ran > 0 ? 'unknown' : 'not_delivered',
         );
     }
@@ -490,7 +466,6 @@ export async function finishAgentBrowserSessions(
 ): Promise<void> {
   const open = [...openedSessions];
   openedSessions.clear();
-  headedSessions.clear();
   await Promise.all(
     open.map(([name, install]) =>
       exec(install, ['--session', name, 'close'], {

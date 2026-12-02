@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { TLSSocket } from 'node:tls';
 import {
+  AGENT_BROWSER_RUNNER_OUTDATED,
   COMPUTER_SCREEN_CAP_TTL_MS,
   COMPUTER_SCREEN_MAX_FRAME_BYTES,
   type ComputerScreenRequest,
@@ -19,6 +20,7 @@ import { HttpError } from '../lib/errors.js';
 import { forwardedOrigin } from '../lib/forwarded-origin.js';
 import { forwardedHostFor, isTrustedProxyAddress } from '../lib/request-origin.js';
 import { claimUpgrade } from '../lib/upgrade-claims.js';
+import { canStreamAgentBrowser } from './agent-browser-computer.js';
 import { ownedPrivateComputer } from './computer-access.js';
 import {
   acquireComputerControl,
@@ -30,6 +32,8 @@ import {
 import { findMachineByBearer } from './machine-credential.js';
 import { deviceStreamsOf } from './paired-devices.js';
 import { screenUpgradePath } from './screen-upgrade-paths.js';
+
+export { AGENT_BROWSER_RUNNER_OUTDATED };
 
 const MAX_CHANNELS = 128;
 const MAX_COMPUTER_CHANNELS = 8;
@@ -153,6 +157,10 @@ export class ComputerScreenGateway {
       throw new HttpError(409, 'the computer is not connected');
     if (kind !== 'view' && !hasComputerControl(row, leaseId))
       throw new HttpError(409, 'a live control lease is required');
+    const browser = row.kind === 'browser';
+    if (browser && kind === 'terminal') throw new HttpError(400, 'invalid screen request');
+    if (browser && !canStreamAgentBrowser(this.deps.db, row.machineId))
+      throw new HttpError(409, AGENT_BROWSER_RUNNER_OUTDATED);
     if (
       this.channels.size >= MAX_CHANNELS ||
       [...this.channels.values()].filter((channel) => channel.request.computerId === computerId)
@@ -165,12 +173,13 @@ export class ComputerScreenGateway {
       computerId,
       scopeKey: row.scopeKey,
       kind,
+      ...(browser ? { surface: 'browser' } : {}),
       generation: row.screenGeneration,
       controlLeaseId: kind === 'view' ? null : (leaseId ?? null),
       controlFence: row.controlFence,
       expiresAt: Math.min(
         now + COMPUTER_SCREEN_CAP_TTL_MS,
-        kind === 'view' ? Number.POSITIVE_INFINITY : (row.controlLeaseExpiresAt ?? now),
+        kind === 'view' || browser ? Number.POSITIVE_INFINITY : (row.controlLeaseExpiresAt ?? now),
       ),
     });
     const channel: Channel = {

@@ -418,7 +418,7 @@ export function MachinesPanel({
   }, [stepsQ.isFetched]);
   const params = new URLSearchParams(search);
   const linkedMachine = params.get('screen') === '1' ? params.get('machine') : null;
-  const computers = computersQ.data ?? [];
+  const computers = (computersQ.data ?? []).filter((computer) => computer.kind !== 'browser');
   const host = coordinatorMachine(machines);
   const ordered = host === null ? machines : [host, ...machines.filter((m) => m !== host)];
   const computerFor = (machine: MachineRow): ComputerRecord | null =>

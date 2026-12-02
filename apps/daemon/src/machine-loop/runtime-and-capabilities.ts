@@ -454,7 +454,9 @@ export async function setupMachineRuntimes(opts: {
       runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
       runnerAutoUpdate: selfUpdaterReport,
       ...(computerProvider ? { computer: true as const } : {}),
-      ...(agentBrowserInstall() !== null ? { agentBrowser: true as const } : {}),
+      ...(agentBrowserInstall() !== null
+        ? { agentBrowser: true as const, agentBrowserStream: true as const }
+        : {}),
       ...(realScreen ? { screenHandoff: true as const } : {}),
       ...(realScreen && hostComputer ? { computerKind: 'host' as const } : {}),
       ...(hostComputer ? { ownComputerShell: true as const } : {}),

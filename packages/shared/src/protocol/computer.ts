@@ -197,6 +197,7 @@ export type ComputerActivity = z.infer<typeof computerActivitySchema>;
 
 export const computerRecordSchema = z.object({
   id: recordId,
+  kind: z.enum(['orb', 'browser']).default('orb'),
   scopeKey: z.string(),
   state: z.enum(COMPUTER_STATES),
   controlHolder: z.enum(COMPUTER_CONTROL_HOLDERS),

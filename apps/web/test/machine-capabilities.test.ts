@@ -18,7 +18,7 @@ const computer = (online = true, state: 'running' | 'stopped' | 'failed' = 'runn
   state,
   controlHolder: 'none' as const,
   handoffReason: null,
-  kind: 'host' as const,
+  kind: 'orb' as const,
   download: null,
   machine: { id: 'm1', name: 'omarchy', online },
   activity: null,

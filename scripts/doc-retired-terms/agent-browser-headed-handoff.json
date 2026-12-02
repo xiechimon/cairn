@@ -1,0 +1,6 @@
+{
+  "pattern": "handoff[\"']?:? ?[\\\\]?[\"']signin",
+  "canary": "call browser_navigate with handoff: \"signin\" so the session reopens in a visible window",
+  "reason": "the agent browser stays headless; sign-ins go through request_takeover and the owner signs in on the live view from any device (docs/design/agent-browser-live.md)",
+  "baseline": {}
+}

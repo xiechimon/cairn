@@ -1,6 +1,7 @@
 import { connect, type Socket } from 'node:net';
 import { Duplex, PassThrough } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { ComputerScreenRequest } from '@cairn/shared';
 import { openUserControlPty } from './control-pty.js';
 import type { ComputerScreenConnection, ComputerScreenProvider } from './screen-channel.js';
 import { ReadOnlyViewGate } from './view-input.js';
@@ -43,6 +44,9 @@ export function openReadOnlyView(): ReadOnlyView {
 }
 
 export interface ComputerScreenProviderOptions {
+  agentBrowser?: (
+    request: ComputerScreenRequest & { signal: AbortSignal },
+  ) => Promise<ComputerScreenConnection>;
   holdComputer?: (scopeKey: string) => Promise<() => void>;
   socketPath?: (scopeKey: string, kind: 'view' | 'control') => string;
   terminalCommand?: (scopeKey: string) => Promise<readonly string[]>;
@@ -133,6 +137,10 @@ export function createComputerScreenProvider(
   const now = options.now ?? Date.now;
   return {
     async connectScreen(request) {
+      if (request.surface === 'browser') {
+        if (!options.agentBrowser) throw new Error('This machine has no agent browser');
+        return options.agentBrowser(request);
+      }
       if (request.kind === 'terminal') {
         if (!request.controlLeaseId) throw new Error('a live control lease is required');
         return openUserControlPty(

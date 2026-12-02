@@ -4,6 +4,7 @@ import { ENV_VARS, RUNNER_PROTOCOL_VERSION, sleep } from '@cairn/shared';
 import { reapCredentialProfiles } from '@cairn/shared/credential-profile';
 import { type DaemonOtel, daemonOtelFromEnv } from './backend/otel.js';
 import { finishAgentBrowserSessions } from './computer/agent-browser.js';
+import { connectAgentBrowserScreen } from './computer/agent-browser-stream.js';
 import { createCoordinatorWorkspaceRunner } from './computer/coordinator-workspace.js';
 import { createComputerDispatcher } from './computer/dispatch.js';
 import { ComputerPresenceReporter } from './computer/presence.js';
@@ -168,14 +169,15 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   const screens = new OutboundComputerScreens({
     serverUrl: config.serverUrl,
     getToken: enrolled.getToken,
-    provider: createComputerScreenProvider(
-      realScreen
+    provider: createComputerScreenProvider({
+      agentBrowser: (request) => connectAgentBrowserScreen(request),
+      ...(realScreen
         ? {
             holdComputer: () => realScreen.hold(),
             socketPath: (scopeKey, kind) => realScreen.socketPath(scopeKey, kind),
           }
-        : {},
-    ),
+        : {}),
+    }),
     log: (msg) => logger.machine(msg),
   });
 

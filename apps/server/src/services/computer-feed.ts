@@ -54,6 +54,7 @@ export function listComputers(db: Db, teamId: string, userId: string): ComputerR
     .all()
     .map(({ row, machineName, machineOnline }) => ({
       id: row.id,
+      kind: row.kind,
       scopeKey: row.scopeKey,
       state: row.state,
       controlHolder: row.controlHolder,

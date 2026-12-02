@@ -30,8 +30,6 @@ const ALLOWED: Record<string, string> = {
   'apps/daemon/src/computer/agent-browser.ts:SECRET_AUTOCOMPLETE': 'constant lookup table',
   'apps/daemon/src/computer/agent-browser.ts:turns':
     'call order for each thread session of this runner process; entries leave when idle',
-  'apps/daemon/src/computer/agent-browser.ts:headedSessions':
-    'thread sessions currently handed to the owner in a visible window on this computer',
   'apps/daemon/src/computer/agent-browser.ts:openedSessions':
     'thread sessions this process opened, closed at shutdown',
   'apps/daemon/src/host-permissions.ts:SETTLED': 'constant lookup table',

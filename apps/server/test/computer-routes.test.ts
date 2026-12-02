@@ -207,6 +207,7 @@ describe('computer feed routes', () => {
       computers: [
         {
           id: 'c1',
+          kind: 'orb',
           scopeKey: `chief:${chiefIdFormat(s.user.id, s.team.id)}`,
           state: 'running',
           controlHolder: 'none',

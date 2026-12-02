@@ -1173,7 +1173,13 @@ describe('browser calls on Macs', () => {
     expect(call.agentBrowser).toBe('agent-browser');
     answer(s, 'mini', call, 'their page');
     expect((await pending).text).toBe(inOwnerChrome('mini', 'their page'));
-    expect(s.db.select().from(computerTable).all()).toEqual([]);
+    expect(s.db.select().from(computerTable).all()).toEqual([
+      expect.objectContaining({
+        machineId: 'mini',
+        kind: 'browser',
+        providerRef: 'agent-browser',
+      }),
+    ]);
   });
 
   test('the next Mac is asked when one has no extension, and is asked first afterwards', async () => {

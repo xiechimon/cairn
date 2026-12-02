@@ -137,7 +137,8 @@ export class OutboundComputerScreens {
     });
     let pendingBytes = 0;
     const pending: Buffer[] = [];
-    const viewGate = request.kind === 'view' ? new ReadOnlyViewGate() : undefined;
+    const viewGate =
+      request.kind === 'view' && request.surface !== 'browser' ? new ReadOnlyViewGate() : undefined;
     const write = (bytes: Buffer): void => {
       if (!connection || signal.aborted) return;
       let outgoing = bytes;

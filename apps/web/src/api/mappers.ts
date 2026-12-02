@@ -2013,6 +2013,12 @@ export function askQuestionOfContent(content: unknown): {
   };
 }
 
+function browserEntryUrlOf(call: ToolCallRecord): string | null {
+  if (call.name !== 'browser_navigate' || call.isError === true) return null;
+  const url = (call.arguments as { url?: unknown } | null)?.url;
+  return typeof url === 'string' && url !== '' ? url : null;
+}
+
 function takeoverItemOf(call: ToolCallRecord, id: string): ChiefStreamItem {
   const args = call.arguments as { reason?: unknown } | null;
   const reason = args?.reason;
@@ -2579,6 +2585,12 @@ function collectChiefStream(
     if (call?.name === SHOW_DIFF_TOOL || call?.name === SHOW_CHART_TOOL) {
       if (!eventTurn) items.push(chatBlockItemOf(call, m.id));
       continue;
+    }
+    const browsed = call !== null && !eventTurn ? browserEntryUrlOf(call) : null;
+    if (browsed !== null) {
+      const last = items.at(-1);
+      if (last?.kind === 'browser-entry') items[items.length - 1] = { ...last, url: browsed };
+      else items.push({ kind: 'browser-entry', id: `${m.id}:browser`, url: browsed });
     }
     if (call?.name === 'request_takeover') {
       items.push(takeoverItemOf(call, m.id));

@@ -34,6 +34,7 @@ import {
   type ArchivedProjectState,
 } from './archived-project-bar.js';
 import { useActiveArtifact, useArtifactSplit } from './artifact/artifact-panel.js';
+import { BrowserGlobeButton, BrowserPane, useAgentBrowser, useBrowserDot } from './browser-pane.js';
 import { useDesignComposer } from './design/design-composer.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
@@ -310,6 +311,8 @@ export function HomeC({
           ),
     [chiefData.stream, archived, channelGreeting, surface.chiefFresh, surface.onRetryGreeting],
   );
+  const agentBrowser = useAgentBrowser();
+  const browserDot = useBrowserDot(stream, agentBrowser, pane === 'browser');
   const [only, ...rest] = stream;
   const fallbackOnly =
     only !== undefined && rest.length === 0 && !(chiefData.stream ?? []).includes(only);
@@ -432,6 +435,16 @@ export function HomeC({
     projectName,
     coordinatorLabel: t('Coordinator'),
   });
+  const browserOpen = pane === 'browser' && paneShown;
+  const browserGlobe = (round: boolean) =>
+    agentBrowser !== null && (
+      <BrowserGlobeButton
+        round={round}
+        open={browserOpen}
+        dot={browserDot}
+        onToggle={() => togglePane('browser')}
+      />
+    );
   const paneButtons = narrow ? (
     heading
   ) : (
@@ -494,6 +507,7 @@ export function HomeC({
       >
         <PackageCheck aria-hidden="true" />
       </IconTooltip>
+      {browserGlobe(false)}
       <MachineChip
         machines={computers}
         open={pane === 'machines' && threadId === null}
@@ -523,17 +537,22 @@ export function HomeC({
       pane={pane}
       badge={badge}
       computers={
-        <MachineChip
-          round
-          machines={computers}
-          open={pane === 'machines' && threadId === null}
-          onToggle={() => togglePane('machines')}
-        />
+        <div className="flex items-center gap-3">
+          {browserGlobe(true)}
+          <MachineChip
+            round
+            machines={computers}
+            open={pane === 'machines' && threadId === null}
+            onToggle={() => togglePane('machines')}
+          />
+        </div>
       }
     />
   );
 
-  const panelBody = !paneShown ? null : pane === 'machines' ? (
+  const panelBody = !paneShown ? null : pane === 'browser' ? (
+    <BrowserPane onClose={() => showPane(null)} onShowChat={() => showPane(null)} />
+  ) : pane === 'machines' ? (
     <MachinesPanel machines={computers} onClose={() => showPane(null)} query={machinesQuery} />
   ) : pane === 'tasks' ? (
     <TasksPanel
@@ -578,7 +597,15 @@ export function HomeC({
   );
   const workPanel = paneShown && pane !== null && (
     <PanelBoundary
-      title={pane === 'machines' ? t('执行机') : pane === 'tasks' ? t('任务') : t('成果')}
+      title={
+        pane === 'machines'
+          ? t('执行机')
+          : pane === 'tasks'
+            ? t('任务')
+            : pane === 'browser'
+              ? t('Coordinator 的浏览器')
+              : t('成果')
+      }
       phoneTab={pane === 'tasks' || pane === 'made'}
       resetKey={`${pane}:${projectId ?? ''}`}
       onClose={() => showPane(null)}

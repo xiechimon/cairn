@@ -1,4 +1,8 @@
-import { COMPUTER_CONTROL_LEASE_MS, type ComputerControlLease } from '@cairn/shared';
+import {
+  AGENT_BROWSER_CONTROL_LEASE_MS,
+  COMPUTER_CONTROL_LEASE_MS,
+  type ComputerControlLease,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { computer } from '../db/schema.js';
@@ -12,6 +16,10 @@ export function ownedComputer(db: Db, teamId: string, userId: string, computerId
   const row = ownedPrivateComputer(db, teamId, userId, computerId);
   if (!row) throw new HttpError(404, 'computer not found');
   return row;
+}
+
+function controlLeaseMs(row: typeof computer.$inferSelect): number {
+  return row.kind === 'browser' ? AGENT_BROWSER_CONTROL_LEASE_MS : COMPUTER_CONTROL_LEASE_MS;
 }
 
 export function hasComputerControl(
@@ -42,7 +50,7 @@ export function acquireComputerControl(
       throw new HttpError(409, 'the computer is not connected');
     const lease = {
       leaseId: newRecordId(),
-      expiresAt: now + COMPUTER_CONTROL_LEASE_MS,
+      expiresAt: now + controlLeaseMs(row),
       controlFence: row.controlFence + 1,
     };
     tx.update(computer)
@@ -71,7 +79,7 @@ export function renewComputerControl(
     const now = Date.now();
     if (!hasComputerControl(row, leaseId, now))
       throw new HttpError(409, 'a live control lease is required');
-    const expiresAt = Math.max(row.controlLeaseExpiresAt ?? 0, now + COMPUTER_CONTROL_LEASE_MS);
+    const expiresAt = Math.max(row.controlLeaseExpiresAt ?? 0, now + controlLeaseMs(row));
     tx.update(computer)
       .set({ controlLeaseExpiresAt: expiresAt, updatedAt: now })
       .where(eq(computer.id, computerId))

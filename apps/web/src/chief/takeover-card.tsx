@@ -1,9 +1,10 @@
-import { COMPUTER_HANDOFF_TIMEOUT_MS } from '@cairn/shared';
+import { COMPUTER_HANDOFF_TIMEOUT_MS, type ComputerRecord } from '@cairn/shared';
 import { useEffect, useState } from 'react';
 import { useComputers } from '../api/hooks.js';
 import { clockTime } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { useComputerControl } from '../api/use-computer-control.js';
+import { useCanTakeOverBrowser, useOpenBrowserPane } from '../board/browser-pane.js';
 import { ComputerScreenDialog } from '../board/computer-screen-dialog.js';
 import { useScreenControl } from '../board/screen-control.js';
 import { MessageBubble } from '../components/chat/message-bubble.js';
@@ -24,6 +25,15 @@ type TakeoverItem = Extract<ChiefStreamItem, { kind: 'takeover' }>;
 
 const TICK_MS = 15_000;
 const COMPUTERS_REFRESH_MS = 3_000;
+
+function takeoverComputer(computers: readonly ComputerRecord[]): ComputerRecord | null {
+  return (
+    computers.find((computer) => computer.handoffReason !== null) ??
+    computers.find((computer) => computer.kind !== 'browser') ??
+    computers[0] ??
+    null
+  );
+}
 
 function minutesLeft(startedAt: number | null, now: number): number | null {
   if (startedAt === null) return null;
@@ -88,19 +98,27 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
   const { live, teamId } = useLiveData();
   const waiting = true;
   const computersQ = useComputers(teamId, live, COMPUTERS_REFRESH_MS);
-  const computer = computersQ.data?.[0] ?? null;
-  const control = useComputerControl({ teamId, computer });
+  const computer = takeoverComputer(computersQ.data ?? []);
+  const browser = computer?.kind === 'browser';
+  const openBrowserPane = useOpenBrowserPane();
+  const canTakeOverBrowser = useCanTakeOverBrowser();
+  const control = useComputerControl({ teamId, computer: browser ? null : computer });
   const screen = useScreenControl(control);
   const [open, setOpen] = useState(false);
   const now = useIntervalNow(true, TICK_MS, false);
   const push = useDevicePushOff(teamId, true);
   const left = minutesLeft(item.startedAt, now);
   const online = computer?.machine.online === true && computer.state !== 'failed';
-  const held = control.controlHeld;
+  const held = browser ? computer?.controlHolder === 'user' : control.controlHeld;
 
-  const title = held ? t('你正在操作电脑') : t('需要你登录');
+  const title = held ? (browser ? t('你正在操作浏览器') : t('你正在操作电脑')) : t('需要你登录');
 
-  const meta = held ? t('Coordinator 已暂停，不读取屏幕') : item.reason;
+  const meta = held
+    ? browser
+      ? t('Coordinator 已暂停，不读取页面')
+      : t('Coordinator 已暂停，不读取屏幕')
+    : item.reason;
+  const blocked = browser && online && !canTakeOverBrowser;
   const timeLeft = left !== null ? t('还剩 {n} 分钟', { n: left }) : null;
 
   return (
@@ -151,9 +169,13 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
               type="button"
               size="sm"
               className="pointer-coarse:h-11 pointer-coarse:px-4"
-              disabled={!online}
+              disabled={!online || blocked}
               data-testid="chief-takeover-open"
               onClick={() => {
+                if (browser) {
+                  openBrowserPane(true);
+                  return;
+                }
                 screen.want(true);
                 setOpen(true);
               }}
@@ -163,6 +185,10 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
             {!online ? (
               <span className="text-meta text-content-tertiary">
                 {computer === null ? t('尚未连接电脑') : t('电脑离线')}
+              </span>
+            ) : blocked ? (
+              <span className="text-meta text-content-tertiary">
+                {t('在桌面端或更宽的窗口里接管')}
               </span>
             ) : (
               control.failed && (
@@ -174,7 +200,7 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
           </div>
         )}
       </MessageBubble>
-      {open && waiting && computer !== null && teamId !== undefined && (
+      {open && waiting && computer !== null && !browser && teamId !== undefined && (
         <ComputerScreenDialog
           onClose={() => setOpen(false)}
           title={computer.machine.name}

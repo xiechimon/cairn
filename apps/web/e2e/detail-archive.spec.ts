@@ -187,6 +187,7 @@ async function setup(page: Page, phase = 'building', archivedAt: number | null =
       '/api/teams/team-archive/devin-subscriptions': [],
       '/api/teams/team-archive/antigravity-subscriptions': [],
       '/api/capabilities': { thinkingLevels: [] },
+      '/api/computers': { computers: [] },
     };
     if (request.method() === 'GET' && Object.hasOwn(responses, path))
       return route.fulfill({ json: responses[path] });

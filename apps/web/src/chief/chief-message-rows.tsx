@@ -48,6 +48,7 @@ import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
 import { RunTraceLink, turnRunIdOf } from '../runs/run-trace-link.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { isApprovalRequest } from './approval-card-model.js';
+import { BrowserEntryRow } from './browser-entry-row.js';
 import { ChatBlockRow } from './chat-block-row.js';
 import { PendingQuestion } from './chief-question.js';
 import { chiefRowShows } from './chief-row-kinds.js';
@@ -278,6 +279,7 @@ export function chiefStreamRowKey(item: GroupedRow['item'], index: number): stri
     case 'question':
     case 'handoff':
     case 'takeover':
+    case 'browser-entry':
     case 'secret-request':
     case 'task-card':
     case 'runner-offline':
@@ -558,6 +560,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
     return <ChatBlockRow item={item} joinsPrev={joinsPrev} joinsNext={joinsNext} />;
   if (item.kind === 'handoff') return <HandoffRow todoId={item.todoId} />;
   if (item.kind === 'takeover') return <TakeoverCard item={item} />;
+  if (item.kind === 'browser-entry') return <BrowserEntryRow url={item.url} />;
   if (item.kind === 'secret-request') return <SecretRequestCard item={item} />;
   if (item.kind === 'task-card') return <TaskStartedRow todoId={item.todoId} title={item.title} />;
   if (item.kind === 'runner-offline') return <RunnerOfflineRow notice={item.notice} />;

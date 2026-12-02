@@ -1,14 +1,15 @@
 import { chiefIdFormat, isChiefConversationId } from '@cairn/shared';
-import { and, eq, type SQL, sql } from 'drizzle-orm';
+import { and, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chief, chiefThread, computer, type computerCall, step, user } from '../db/schema.js';
 
 export type ComputerRow = typeof computer.$inferSelect;
 
 export function privateComputerWhere(teamId: string, userId: string): SQL {
+  const chiefId = chiefIdFormat(userId, teamId);
   return sql`${computer.scope} = 'private'
     and ${computer.teamId} = ${teamId}
-    and ${computer.scopeKey} = ${`chief:${chiefIdFormat(userId, teamId)}`}`;
+    and ${inArray(computer.scopeKey, [`chief:${chiefId}`, `browser:${chiefId}`])}`;
 }
 
 export function ownedPrivateComputer(
