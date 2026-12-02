@@ -31,6 +31,7 @@ import {
 } from '../components/chat/notice-line.js';
 import { type UnsentActions, UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
+import { useTypingToReplyMorph } from '../components/continuity-motion.js';
 import { useArrivals } from '../components/growth.js';
 import { MachineName, machineDisplayName } from '../components/machine-label.js';
 import { ModelMark, resolveModelClientEntry } from '../components/model-identity.js';
@@ -531,6 +532,13 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   const { t, locale } = useI18n();
   const highlightedSource = useContext(ReplySourceHighlightContext);
   const cardFailure = useContext(CardFailureContext);
+  const morphRowRef = useTypingToReplyMorph(
+    item.kind === 'streaming' && item.blocked !== true
+      ? 'typing'
+      : item.kind === 'robot'
+        ? 'reply'
+        : 'other',
+  );
   const highlight = (id: string | undefined) =>
     id !== undefined && id === highlightedSource?.sourceMessageId
       ? { [REPLY_HIGHLIGHT_ATTR]: '' }
@@ -739,7 +747,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
     return (
       <MessageScrollerItem style={SCROLLER_ITEM_STYLE}>
         <Message className={messageRowCls(joinsPrev)} data-testid="chief-msg">
-          <MessageContent className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
+          <MessageContent ref={morphRowRef} className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
             <TaskTrunk todoIds={started} live ready={glancesReady} />
             <LiveRow
               variant="chief"
@@ -845,7 +853,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         data-testid="chief-msg"
         data-run={runAttr(joinsPrev, joinsNext)}
       >
-        <MessageContent className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
+        <MessageContent ref={morphRowRef} className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
           <TaskTrunk todoIds={started} live={false} ready={glancesReady} />
           {hasBody && (
             <TurnMachines ids={item.machineIds}>

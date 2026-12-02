@@ -9,6 +9,10 @@ import { LiveDataContext } from '../src/api/provider.js';
 import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
 import { QuickReplies } from '../src/chief/quick-replies.js';
 import { LiveRow } from '../src/components/chat/live-row.js';
+import {
+  animateTypingToReplyMorph,
+  computeTypingMorphClip,
+} from '../src/components/continuity-motion.js';
 import { recordArrivals } from '../src/components/growth.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
 import { I18nProvider } from '../src/i18n/provider.js';
@@ -16,6 +20,8 @@ import { I18nProvider } from '../src/i18n/provider.js';
 const APP_CSS = resolve(import.meta.dirname, '../src/styles/app.css');
 const MESSAGE_BUBBLE = resolve(import.meta.dirname, '../src/components/chat/message-bubble.tsx');
 const CHIEF_CONVERSATION = resolve(import.meta.dirname, '../src/chief/chief-conversation.tsx');
+const CHIEF_MESSAGE_ROWS = resolve(import.meta.dirname, '../src/chief/chief-message-rows.tsx');
+const CONTINUITY_MOTION = resolve(import.meta.dirname, '../src/components/continuity-motion.ts');
 const MOTION_DOC = resolve(import.meta.dirname, '../../../docs/design/surfaces/motion.md');
 
 function renderWithChat(children: ReactNode): string {
@@ -156,5 +162,52 @@ describe('S12 live chat send, reply, typing pill, and quick-reply motion', () =>
     const convSrc = readFileSync(CHIEF_CONVERSATION, 'utf8');
     expect(convSrc).toContain('chief.threadId ?? chief.threadTitle');
     expect(convSrc).toContain('tailOnly: true');
+  });
+
+  test('morphs typing pill smoothly into Coordinator reply bubble without blink', () => {
+    expect(computeTypingMorphClip({ width: 54, height: 38 }, { width: 420, height: 76 }, '18px')).toEqual([
+      'inset(0px 366px 38px 0px round 18px)',
+      'inset(0px 0px 0px 0px round 18px)',
+    ]);
+
+    let calls = 0;
+    let capturedFrames: unknown = null;
+    const mockAnim = {
+      addEventListener() {},
+      cancel() {},
+    } as unknown as Animation;
+    const mockBubble = {
+      children: [],
+      getBoundingClientRect: () => ({ width: 320, height: 64 }),
+      animate(frames: unknown) {
+        calls += 1;
+        capturedFrames = frames;
+        return mockAnim;
+      },
+    } as unknown as HTMLElement;
+
+    expect(
+      animateTypingToReplyMorph(mockBubble, { width: 54, height: 38 }, { reducedMotion: true }),
+    ).toBeNull();
+    expect(calls).toBe(0);
+
+    const anim = animateTypingToReplyMorph(
+      mockBubble,
+      { width: 54, height: 38 },
+      { reducedMotion: false },
+    );
+    expect(anim).toBe(mockAnim);
+    expect(calls).toBe(1);
+    expect(capturedFrames).toEqual([
+      { clipPath: 'inset(0px 266px 26px 0px round 18px)' },
+      { clipPath: 'inset(0px 0px 0px 0px round 18px)' },
+    ]);
+
+    const css = readFileSync(APP_CSS, 'utf8');
+    expect(css).toContain('[data-typing-morph="true"]');
+    expect(readFileSync(CHIEF_MESSAGE_ROWS, 'utf8')).toContain('useTypingToReplyMorph');
+    const motionSrc = readFileSync(CONTINUITY_MOTION, 'utf8');
+    const hookSrc = motionSrc.slice(motionSrc.indexOf('export function useTypingToReplyMorph'));
+    expect(hookSrc).not.toContain('addEventListener');
   });
 });

@@ -322,6 +322,7 @@ describe('persisted clientMessageId across message, queued_message, and chief_me
       clientMessageId: 'cm-chief-1',
     });
     expect(sent.result.message).toMatchObject({ clientMessageId: 'cm-chief-1' });
+    expect(sent.result.thread.activeRun).toEqual({ phase: 'chief' });
 
     s.db
       .insert(chiefMessage)

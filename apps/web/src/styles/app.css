@@ -612,6 +612,11 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 }
 
+[data-typing-morph="true"],
+[data-typing-morph="true"] [data-slot="reply-bubble"] {
+  animation: none;
+}
+
 @keyframes chip-enter {
   from {
     opacity: 0;

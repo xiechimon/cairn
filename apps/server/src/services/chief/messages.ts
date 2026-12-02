@@ -116,8 +116,9 @@ function chiefSendResult(
   threadRow: ThreadRow,
   message: ChiefSendResult['message'],
 ): ChiefSendResult {
+  const fresh = getChiefThread(deps, threadRow.id) ?? threadRow;
   return {
-    thread: toLiveChiefThreadRecord(deps.db, teamId, threadRow),
+    thread: toLiveChiefThreadRecord(deps.db, teamId, fresh),
     message,
   };
 }
