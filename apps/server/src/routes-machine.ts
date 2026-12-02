@@ -178,10 +178,10 @@ function presenceUpdateFor(
   const autoUpdate = effectiveCaps.runnerAutoUpdate;
   if (autoUpdate?.supported !== true || autoUpdate.state === 'unsupported') return undefined;
   const serverVersion = readServerVersionInfo({ deployRecordPath: ctx.deployRecordPath }).version;
-  const targetVersion = resolvePresenceTargetVersion(
-    ctx.releaseWatcher?.latestRelease() ?? null,
-    serverVersion,
-  );
+  const latestRunner = ctx.releaseWatcher?.latestRunnerRelease?.() ?? null;
+  const targetVersion =
+    latestRunner ??
+    resolvePresenceTargetVersion(ctx.releaseWatcher?.latestRelease() ?? null, serverVersion);
   if (targetVersion === null) return undefined;
   if (autoUpdate.state === 'rolled-back' && autoUpdate.failedVersion === targetVersion) {
     return undefined;

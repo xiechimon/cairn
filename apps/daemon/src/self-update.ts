@@ -545,13 +545,20 @@ export function createRunnerSelfUpdater(opts: {
     reason = null;
     opts.onStateChange?.();
     const { versionsDir } = selfUpdatePaths(opts.cairnHome);
-    const { releasesBase, runnerManifestUrl } = resolveUpdateFeedBase(env);
+    const { releasesBase, runnerManifestUrl, desktopRunnerManifestUrl } =
+      resolveUpdateFeedBase(env);
     let stagingDirForCleanup: string | null = null;
     try {
-      const manifestRes = await fetchFn(runnerManifestUrl, {
+      let manifestRes = await fetchFn(runnerManifestUrl, {
         headers: { accept: 'application/json' },
         signal: AbortSignal.timeout(15_000),
       });
+      if (manifestRes.status === 404) {
+        manifestRes = await fetchFn(desktopRunnerManifestUrl, {
+          headers: { accept: 'application/json' },
+          signal: AbortSignal.timeout(15_000),
+        });
+      }
       if (!manifestRes.ok) {
         reason = 'offline';
         state = 'failed';

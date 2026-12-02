@@ -1960,6 +1960,44 @@ test('deploy-watch skips deploy during CAIRN_DEPLOY_MIN_INTERVAL_SECONDS without
     });
     assert.equal(deployed.status, 0, deployed.stderr + deployed.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+
+    const defaultCooldownTarget = pushTarget(f, 'default-900s-interval');
+    writeFileSync(
+      join(f.state, 'deployed.json'),
+      JSON.stringify({
+        sha: target,
+        previous: f.previous,
+        result: 'deployed',
+        failed: '',
+        snapshot: '',
+        at: new Date(Date.now() - 800_000).toISOString(),
+        host: 'fixture-host',
+      }),
+    );
+    const defaultSkipped = await f.run(WATCH, [], {
+      CAIRN_DEPLOY_QUIET_SECONDS: '0',
+    });
+    assert.equal(defaultSkipped.status, 0, defaultSkipped.stderr + defaultSkipped.stdout);
+    assert.match(defaultSkipped.stdout, /min-interval/i);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+
+    writeFileSync(
+      join(f.state, 'deployed.json'),
+      JSON.stringify({
+        sha: target,
+        previous: f.previous,
+        result: 'deployed',
+        failed: '',
+        snapshot: '',
+        at: new Date(Date.now() - 950_000).toISOString(),
+        host: 'fixture-host',
+      }),
+    );
+    const defaultDeployed = await f.run(WATCH, [], {
+      CAIRN_DEPLOY_QUIET_SECONDS: '0',
+    });
+    assert.equal(defaultDeployed.status, 0, defaultDeployed.stderr + defaultDeployed.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), defaultCooldownTarget);
   } finally {
     f.close();
   }

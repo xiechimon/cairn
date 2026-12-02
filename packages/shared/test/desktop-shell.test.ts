@@ -5,6 +5,10 @@ import {
   desktopReleaseManifestSchema,
   desktopUpdateFrom,
   isDesktopNotifyPayload,
+  RUNNER_ARTIFACTS_TAG,
+  resolveUpdateFeedBase,
+  runnerReleaseManifestSchema,
+  runnerUpdateFrom,
 } from '../src/desktop-shell.js';
 
 const SHA = 'ab'.repeat(32);
@@ -107,5 +111,106 @@ describe('isDesktopNotifyPayload and desktopNotificationOptions', () => {
       body: '修一下按钮',
       silent: false,
     });
+  });
+});
+
+describe('runnerUpdateFrom and resolveUpdateFeedBase', () => {
+  test('resolveUpdateFeedBase points runnerManifestUrl to runner-artifacts and provides desktopRunnerManifestUrl fallback', () => {
+    expect(RUNNER_ARTIFACTS_TAG).toBe('runner-artifacts');
+    expect(resolveUpdateFeedBase({})).toEqual({
+      releasesBase: 'https://github.com/xiechimon/cairn/releases',
+      desktopManifestUrl:
+        'https://github.com/xiechimon/cairn/releases/latest/download/desktop-latest.json',
+      runnerManifestUrl:
+        'https://github.com/xiechimon/cairn/releases/download/runner-artifacts/runner-latest.json',
+      desktopRunnerManifestUrl:
+        'https://github.com/xiechimon/cairn/releases/latest/download/runner-latest.json',
+    });
+    expect(resolveUpdateFeedBase({ CAIRN_UPDATE_FEED_URL: 'https://mirror.example/rel/' })).toEqual(
+      {
+        releasesBase: 'https://mirror.example/rel',
+        desktopManifestUrl: 'https://mirror.example/rel/latest/download/desktop-latest.json',
+        runnerManifestUrl:
+          'https://mirror.example/rel/download/runner-artifacts/runner-latest.json',
+        desktopRunnerManifestUrl: 'https://mirror.example/rel/latest/download/runner-latest.json',
+      },
+    );
+  });
+
+  test('runnerReleaseManifestSchema accepts optional tag, sha, and publishedAt and rejects invalid values', () => {
+    const file = {
+      name: 'cairn-runner-0.1.900-linux-x64.tar.gz',
+      size: 12_345,
+      sha256: SHA,
+    };
+    expect(
+      runnerReleaseManifestSchema.parse({
+        version: '0.1.900',
+        tag: 'runner-artifacts',
+        sha: 'a'.repeat(40),
+        publishedAt: '2026-12-02T12:00:00Z',
+        files: { 'linux-x64': file },
+      }),
+    ).toMatchObject({
+      version: '0.1.900',
+      tag: 'runner-artifacts',
+      sha: 'a'.repeat(40),
+      publishedAt: '2026-12-02T12:00:00Z',
+    });
+    expect(
+      runnerReleaseManifestSchema.safeParse({
+        version: '0.1.900',
+        tag: '',
+        files: { 'linux-x64': file },
+      }).success,
+    ).toBe(false);
+    expect(
+      runnerReleaseManifestSchema.safeParse({
+        version: '0.1.900',
+        tag: '../evil',
+        files: { 'linux-x64': file },
+      }).success,
+    ).toBe(false);
+    expect(
+      runnerReleaseManifestSchema.safeParse({
+        version: '0.1.900',
+        sha: 'not-a-sha',
+        files: { 'linux-x64': file },
+      }).success,
+    ).toBe(false);
+  });
+
+  test('runnerUpdateFrom resolves download URL using manifest.tag when present and desktop-v fallback when omitted', () => {
+    const file = {
+      name: 'cairn-runner-0.1.900-darwin-arm64.tar.gz',
+      size: 55_000,
+      sha256: SHA,
+    };
+    const tagged = runnerReleaseManifestSchema.parse({
+      version: '0.1.900',
+      tag: 'runner-artifacts',
+      sha: 'b'.repeat(40),
+      files: { 'darwin-arm64': file },
+    });
+    expect(runnerUpdateFrom(tagged, '0.1.899', 'arm64', 'darwin')).toEqual({
+      version: '0.1.900',
+      url: 'https://github.com/xiechimon/cairn/releases/download/runner-artifacts/cairn-runner-0.1.900-darwin-arm64.tar.gz',
+      size: 55_000,
+      sha256: SHA,
+      name: file.name,
+    });
+
+    const legacy = runnerReleaseManifestSchema.parse({
+      version: '0.1.900',
+      files: { 'darwin-arm64': file },
+    });
+    expect(runnerUpdateFrom(legacy, '0.1.899', 'arm64', 'darwin')).toEqual({
+      version: '0.1.900',
+      url: 'https://github.com/xiechimon/cairn/releases/download/desktop-v0.1.900/cairn-runner-0.1.900-darwin-arm64.tar.gz',
+      size: 55_000,
+      sha256: SHA,
+      name: file.name,
+    });
+    expect(runnerUpdateFrom(tagged, '0.1.900', 'arm64', 'darwin')).toBeNull();
   });
 });

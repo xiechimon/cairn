@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -158,5 +158,60 @@ describe('runner bootstrap script', () => {
 
   test('shell quoting keeps punctuation and quotes inside one argument', () => {
     expect(shellQuote(`runner's name`)).toBe(`'runner'"'"'s name'`);
+  });
+
+  test('checks runner-artifacts feed first and falls back to latest/download on 404', () => {
+    const source = script();
+    expect(source).toContain(
+      'https://github.com/xiechimon/cairn/releases/download/runner-artifacts',
+    );
+    expect(source).toContain('https://github.com/xiechimon/cairn/releases/latest/download');
+
+    const { home, bin } = preparedHome();
+    const callsLog = join(home, 'curl-calls.log');
+    writeFileSync(
+      join(home, 'runner-latest.json'),
+      JSON.stringify({
+        version: '0.1.992',
+        tag: 'runner-artifacts',
+        files: {
+          'linux-x64': { name: 'cairn-runner-0.1.992-linux-x64.tar.gz' },
+          'darwin-arm64': { name: 'cairn-runner-0.1.992-darwin-arm64.tar.gz' },
+          'darwin-x64': { name: 'cairn-runner-0.1.992-darwin-x64.tar.gz' },
+        },
+      }),
+    );
+    executable(
+      join(bin, 'curl'),
+      `out=""
+url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+printf '%s\\n' "$url" >> ${shellQuote(callsLog)}
+case "$url" in
+  */download/runner-artifacts/runner-latest.json) exit 22 ;;
+  */latest/download/runner-latest.json) cat ${shellQuote(join(home, 'runner-latest.json'))} ;;
+esac
+if [ -n "$out" ]; then cat ${shellQuote(join(home, 'runner.tar.gz'))} > "$out"; fi`,
+    );
+
+    const result = spawnSync('sh', ['-s'], {
+      input: source,
+      encoding: 'utf8',
+      env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` },
+    });
+    expect(result.status).toBe(0);
+    const urls = readFileSync(callsLog, 'utf8').trim().split('\n');
+    expect(urls[0]).toBe(
+      'https://github.com/xiechimon/cairn/releases/download/runner-artifacts/runner-latest.json',
+    );
+    expect(urls[1]).toBe(
+      'https://github.com/xiechimon/cairn/releases/latest/download/runner-latest.json',
+    );
   });
 });

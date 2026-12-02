@@ -1,14 +1,20 @@
 #!/bin/sh
 set -eu
 
-base=https://github.com/xiechimon/cairn/releases/latest/download
+runner_base=https://github.com/xiechimon/cairn/releases/download/runner-artifacts
+legacy_base=https://github.com/xiechimon/cairn/releases/latest/download
 target="$HOME/.cairn-runner"
 bin_dir="$HOME/.local/bin"
 
 command -v node >/dev/null 2>&1 || { echo "Node.js 22.19 or newer is required." >&2; exit 1; }
 command -v curl >/dev/null 2>&1 || { echo "curl is required." >&2; exit 1; }
 
-os=$(uname -s | tr '[:upper:]' '[:lower:]')
+os=$(uname -s)
+case "$os" in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) os=$(printf '%s' "$os" | tr '[:upper:]' '[:lower:]') ;;
+esac
 case $(uname -m) in
   x86_64 | amd64) arch=x64 ;;
   aarch64 | arm64) arch=arm64 ;;
@@ -16,7 +22,14 @@ case $(uname -m) in
 esac
 platform="$os-$arch"
 
-name=$(curl -fsSL "$base/runner-latest.json" | grep -o "cairn-runner-[0-9][0-9.]*-$platform\.tar\.gz" | head -n 1 || true)
+base="$runner_base"
+manifest=$(curl -fsSL "$base/runner-latest.json" 2>/dev/null || true)
+if [ -z "$manifest" ]; then
+  base="$legacy_base"
+  manifest=$(curl -fsSL "$base/runner-latest.json")
+fi
+
+name=$(printf '%s' "$manifest" | grep -o "cairn-runner-[0-9][0-9.]*-$platform\.tar\.gz" | head -n 1 || true)
 if [ -z "$name" ]; then
   echo "No Cairn Runner release for $platform." >&2
   exit 1

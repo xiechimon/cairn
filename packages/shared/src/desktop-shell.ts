@@ -49,6 +49,7 @@ export function createDesktopShellDescriptor({
 export const DESKTOP_RELEASE_TAG_PREFIX = 'desktop-v';
 export const DESKTOP_RELEASE_MANIFEST = 'desktop-latest.json';
 export const RUNNER_RELEASE_MANIFEST = 'runner-latest.json';
+export const RUNNER_ARTIFACTS_TAG = 'runner-artifacts';
 export const DESKTOP_RELEASES_BASE = 'https://github.com/xiechimon/cairn/releases';
 export const DESKTOP_MANIFEST_URL = `${DESKTOP_RELEASES_BASE}/latest/download/${DESKTOP_RELEASE_MANIFEST}`;
 
@@ -56,6 +57,7 @@ export function resolveUpdateFeedBase(env: NodeJS.ProcessEnv = process.env): {
   releasesBase: string;
   desktopManifestUrl: string;
   runnerManifestUrl: string;
+  desktopRunnerManifestUrl: string;
 } {
   const raw = env.CAIRN_UPDATE_FEED_URL?.trim();
   const base =
@@ -65,7 +67,8 @@ export function resolveUpdateFeedBase(env: NodeJS.ProcessEnv = process.env): {
   return {
     releasesBase: base,
     desktopManifestUrl: `${base}/latest/download/${DESKTOP_RELEASE_MANIFEST}`,
-    runnerManifestUrl: `${base}/latest/download/${RUNNER_RELEASE_MANIFEST}`,
+    runnerManifestUrl: `${base}/download/${RUNNER_ARTIFACTS_TAG}/${RUNNER_RELEASE_MANIFEST}`,
+    desktopRunnerManifestUrl: `${base}/latest/download/${RUNNER_RELEASE_MANIFEST}`,
   };
 }
 
@@ -486,6 +489,16 @@ const runnerReleaseFileSchema = z.strictObject({
 
 export const runnerReleaseManifestSchema = z.strictObject({
   version: z.string().refine((value) => semver.valid(value) === value, 'not a semver version'),
+  tag: z
+    .string()
+    .regex(/^[A-Za-z0-9._-]+$/)
+    .max(128)
+    .optional(),
+  sha: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/)
+    .optional(),
+  publishedAt: z.string().min(1).max(64).optional(),
   files: z.record(z.string(), runnerReleaseFileSchema),
 });
 
@@ -509,9 +522,10 @@ export function runnerUpdateFrom(
   }
   const file = manifest.files[runnerPlatformKey(platform, arch)];
   if (file === undefined) return null;
+  const tag = manifest.tag ?? `${DESKTOP_RELEASE_TAG_PREFIX}${manifest.version}`;
   return {
     version: manifest.version,
-    url: `${releasesBase}/download/${DESKTOP_RELEASE_TAG_PREFIX}${manifest.version}/${file.name}`,
+    url: `${releasesBase}/download/${tag}/${file.name}`,
     size: file.size,
     sha256: file.sha256,
     name: file.name,

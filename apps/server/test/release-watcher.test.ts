@@ -163,7 +163,10 @@ describe('createReleaseWatcher', () => {
       homeDir,
       autoStart: true,
       initialDelayMs: 1_000,
-      fetchImpl: async (_url, init) => {
+      fetchImpl: async (url, init) => {
+        if (String(url).endsWith('/runner-latest.json')) {
+          return new Response(null, { status: 404 });
+        }
         const headers = new Headers(init?.headers);
         const tag = headers.get('if-none-match');
         seenIfNoneMatch.push(tag);

@@ -138,6 +138,32 @@ manually if needed. Use a fresh dispatch rather than a job rerun.
 When changing the poller, cancel unfinished runs at older workflow
 revisions and do not rerun one: GitHub reruns its original definition.
 
+## Runner release
+
+Standalone Cairn Runner (`cairn-daemon`) bundles publish through a
+lightweight rolling prerelease channel (`runner-artifacts`) driven by
+`.github/workflows/runner-release.yml`, decoupled from the 12-hour Electron
+`desktop-release` cadence:
+
+- Wakes on completed `ci` runs on `main` and manual `workflow_dispatch`
+  (optional `sha` input).
+- `scripts/ops/runner-release-decide.mjs` verifies green `check` +
+  `pack-smoke` + `e2e-gate` on `main`, fetches `runner-latest.json` from
+  `runner-artifacts` (if present) and all published `desktop-v*` releases, and
+  allocates strictly monotonic `0.1.(maxPatch + 1)`. On `workflow_run`, it
+  skips building when the target SHA matches the current `runner-artifacts`
+  SHA or touches no Runner paths.
+- Builds and smoke-tests `linux-x64`, `darwin-arm64`, `darwin-x64`, and
+  `win-x64` staged Runner bundles (no Electron, no DMG signing), writes
+  `runner-latest.json` (`{ version, tag: "runner-artifacts", sha, publishedAt, files }`)
+  via `apps/desktop/scripts/release-manifest.mjs --runner-only`, uploads
+  archives before `runner-latest.json` to `runner-artifacts`, and prunes old
+  `cairn-runner-*` assets inside `runner-artifacts` keeping the last 2 versions
+  without ever touching `desktop-v*` releases or tags.
+- Server (`release-watcher.ts`, 5-minute poll) and Daemon (`self-update.ts`)
+  read `download/runner-artifacts/runner-latest.json` and fall back once to
+  `latest/download/runner-latest.json` only on HTTP `404`.
+
 ## Tests
 
 - `push-queue.test.mjs`: owner stamping, direct landing of a green head, reuse
@@ -160,3 +186,6 @@ revisions and do not rerun one: GitHub reruns its original definition.
 - `desktop-release.test.mjs`: packaged inputs, stable ancestry and migration
   baseline, draft and asset identity, final guard ordering, and no tag or
   release deletion.
+- `runner-release-decide.test.mjs`: Runner path filtering, monotonic semver
+  allocation above `runner-artifacts` and `desktop-v*`, `--runner-only`
+  manifest output, and `runner-release.yml` workflow invariants.
