@@ -1,11 +1,31 @@
+import { join } from 'node:path';
+import {
+  evaluateActivationAttribution,
+  validateHarnessChangedPaths,
+} from '@cairn/shared/experiment-policy';
 import { expect, test } from 'vitest';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';
-import { build, memoryCorrection, project, step, team, todo } from '../src/db/schema.js';
+import {
+  agentMemory,
+  build,
+  memoryCorrection,
+  project,
+  step,
+  team,
+  todo,
+} from '../src/db/schema.js';
+import {
+  assertOnlineCorrectionBoundary,
+  executeMemoryToolForStep,
+  ONLINE_LEARNING_SURFACE,
+} from '../src/services/memory-corrections.js';
 import {
   collectCanaryWindowMetrics,
   collectFailureClusters,
   sanitizeSignalText,
 } from '../src/services/self-improve-signals.js';
+import { assertSkillWriteWithinUserSkillsRoot } from '../src/services/skills.js';
 
 warmMemoryDbImage();
 
@@ -230,4 +250,76 @@ test('collectCanaryWindowMetrics computes window failure/timeout rates and 24h s
   expect(metrics.failureRate).toBeCloseTo(0.5);
   expect(metrics.timeoutRate).toBeCloseTo(0.25);
   expect(metrics.sameRuleCorrections24h).toBe(2);
+});
+
+test('B3 validates harness whitelist and requires non-zero activation attribution', () => {
+  const blocked = validateHarnessChangedPaths([
+    'eval/harness/exam.ts',
+    'scripts/ops/self-improve/runner.mjs',
+    'apps/server/test/self-improve-signals.test.ts',
+    'apps/daemon/src/step-prompt.ts',
+  ]);
+  expect(blocked.ok).toBe(false);
+  expect(blocked.allowed).toEqual(['apps/daemon/src/step-prompt.ts']);
+  expect(blocked.forbidden.map((f) => f.reason)).toEqual([
+    'immutable-kernel',
+    'immutable-kernel',
+    'test-file',
+  ]);
+
+  const dormant = evaluateActivationAttribution(
+    [{ file: 'apps/daemon/src/step-prompt.ts', hitCount: 0 }],
+    ['apps/daemon/src/step-prompt.ts'],
+  );
+  expect(dormant.attributed).toBe(false);
+
+  const fired = evaluateActivationAttribution(
+    [{ file: 'apps/daemon/src/step-prompt.ts', hitCount: 3 }],
+    ['apps/daemon/src/step-prompt.ts'],
+  );
+  expect(fired.attributed).toBe(true);
+});
+
+test('B4 confines online learning to user-visible memories and skills directories', () => {
+  expect(ONLINE_LEARNING_SURFACE).toBe('user-visible-memory-and-skills');
+  expect(() => assertOnlineCorrectionBoundary('system', 'runbook.md')).toThrow(/reserved scope/);
+  expect(() => assertOnlineCorrectionBoundary('team', 'apps/daemon/src/step-prompt.ts')).toThrow(
+    /system prompt or policy/,
+  );
+
+  const db = openMemoryDb();
+  const now = Date.now();
+  db.insert(team).values({ id: 'team-b4', name: 'B4 Team', createdAt: now }).run();
+
+  const saved = executeMemoryToolForStep(
+    db,
+    { agentId: 'chief', teamId: 'team-b4', projectId: null },
+    undefined,
+    'save_memory',
+    {
+      scope: 'team',
+      file: 'conventions.md',
+      content: 'Always verify migrations before release.',
+      correction: true,
+    },
+  ) as { id: string };
+  expect(typeof saved.id).toBe('string');
+
+  const stored = db.select().from(agentMemory).all();
+  expect(stored.some((row) => row.title === 'conventions.md')).toBe(true);
+
+  const root = makeTestTempDir('cairn-b4-skills-');
+  try {
+    expect(assertSkillWriteWithinUserSkillsRoot(root, join(root, 'my-skill'))).toContain(
+      'my-skill',
+    );
+    expect(() =>
+      assertSkillWriteWithinUserSkillsRoot(root, join(root, '..', 'active-policy.json')),
+    ).toThrow(/user-visible skills directory/);
+    expect(() => assertSkillWriteWithinUserSkillsRoot(root, '/tmp/outside/step-prompt.ts')).toThrow(
+      /user-visible skills directory/,
+    );
+  } finally {
+    releaseTestTempDir(root);
+  }
 });

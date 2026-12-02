@@ -389,6 +389,22 @@ function insertSkillAudit(
     .run();
 }
 
+export function assertSkillWriteWithinUserSkillsRoot(
+  skillsDir: string,
+  targetPath: string,
+): string {
+  const root = realpathOfNearest(skillsDir);
+  const resolved = realpathOfNearest(targetPath);
+  if (
+    !samePathOrInside(resolved, root) ||
+    resolved.includes('active-policy.json') ||
+    resolved.includes('CAIRN_ACTIVE_POLICY_FILE')
+  ) {
+    throw new HttpError(400, 'online skill write must remain inside user-visible skills directory');
+  }
+  return resolved;
+}
+
 export function createLocalSkill(
   opts: { db: Db; skillsDir: string; teamId: string; actor: SkillAuditActor },
   body: CreateSkillBody,
@@ -417,6 +433,7 @@ export function createLocalSkill(
   if (clash) {
     throw new HttpError(409, `skill id ${body.name} already exists (directory ${clash.dirName})`);
   }
+  assertSkillWriteWithinUserSkillsRoot(opts.skillsDir, dir);
   for (const file of body.files) writeSkillFile(dir, file);
   insertSkillAudit(opts.db, { skillId: truth.name, actor: opts.actor, action: 'create', bytes });
   return skillRecordSchema.parse({
@@ -457,6 +474,7 @@ export function updateLocalSkill(
     throw new HttpError(409, `skill ${skillId} is a symlink; edit it at its source`);
   }
   assertCairnWritable(resolved.dir);
+  assertSkillWriteWithinUserSkillsRoot(opts.skillsDir, resolved.dir);
   const bytes = assertWriteFiles(body.files);
   const entry = body.files.find((f) => f.path === SKILL_ENTRY_FILE);
   let name: string;

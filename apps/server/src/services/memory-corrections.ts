@@ -463,6 +463,37 @@ function hasCheckPointer(tx: Tx, owner: MemoryDocumentOwner, entry: Entry): bool
   }
 }
 
+export const ONLINE_LEARNING_SURFACE = 'user-visible-memory-and-skills' as const;
+
+const FORBIDDEN_ONLINE_SCOPES: readonly string[] = [
+  'system',
+  'prompt',
+  'system-prompt',
+  'active-policy',
+  'experiment-policy',
+];
+
+const FORBIDDEN_ONLINE_PATH_RE =
+  /(?:^|\/)(?:active-policy\.json|experiment-policy\.ts|apps\/|packages\/|eval\/)|\.\.|CAIRN_ACTIVE_POLICY_FILE/;
+
+export function assertOnlineCorrectionBoundary(scope: string, file?: string): void {
+  const normalizedScope = String(scope ?? '')
+    .trim()
+    .toLowerCase();
+  if (FORBIDDEN_ONLINE_SCOPES.includes(normalizedScope)) {
+    throw new HttpError(
+      400,
+      `online learning boundary forbids reserved scope ${JSON.stringify(scope)}`,
+    );
+  }
+  if (file !== undefined && FORBIDDEN_ONLINE_PATH_RE.test(file)) {
+    throw new HttpError(
+      400,
+      'online learning boundary forbids targeting system prompt or policy files',
+    );
+  }
+}
+
 export function executeMemoryToolForStep(
   db: Db,
   owner: MemoryDocumentOwner,
@@ -478,6 +509,13 @@ export function executeMemoryToolForStep(
   const input = parseWith(memoryToolParamsSchemas[name], params, 'params');
   if (input.correction !== true)
     throw new HttpError(400, 'invalid params.repeats: repeats requires correction: true');
+  assertOnlineCorrectionBoundary(input.scope, input.file);
+  if ('moveTo' in input && input.moveTo !== undefined) {
+    assertOnlineCorrectionBoundary(input.moveTo, 'renameTo' in input ? input.renameTo : undefined);
+  }
+  if ('renameTo' in input && input.renameTo !== undefined) {
+    assertOnlineCorrectionBoundary(input.scope, input.renameTo);
+  }
   return db.transaction((tx) => {
     const turn =
       stepId === undefined ? undefined : tx.select().from(step).where(eq(step.id, stepId)).get();
