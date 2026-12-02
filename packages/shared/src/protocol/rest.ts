@@ -10,6 +10,21 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   { method: 'GET', path: '/api/teams', note: '恒 seed 一行（02 §2.2）' },
   { method: 'GET', path: '/api/teams/{id}/members', note: 'Agent 列表实际走此端点（r5 §1）' },
   { method: 'GET', path: '/api/teams/{id}/machines' },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/machines/{mid}/antigravity/login/start',
+    note: 'owner-only remote agy acp --login start on an online Runner',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/machines/{mid}/antigravity/login/submit',
+    note: 'owner-only remote agy acp --login authorization code submit',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/machines/{mid}/antigravity/login/cancel',
+    note: 'owner-only remote agy acp --login cancellation and orphan process cleanup',
+  },
   { method: 'GET', path: '/api/computers', note: 'the team computers (D75 P8a)' },
   {
     method: 'GET',

@@ -258,25 +258,30 @@ export function subscriptionStatusView(
         const reason =
           account.vendor === 'antigravity' &&
           account.runnerLogin === 'missing_local_login' &&
+          account.runnerId != null &&
           account.runnerName != null
             ? t('这个订阅绑定在 {machine}。请在 {machine} 上登录 Antigravity，或改用 API key。', {
                 machine: account.runnerName,
               })
-            : account.vendor === 'antigravity' &&
-                account.runnerLogin === 'unavailable' &&
-                account.runnerName != null
+            : account.vendor === 'antigravity' && account.runnerLogin === 'missing_local_login'
               ? t(
-                  '{machine} 尚未安装 Antigravity，或暂不可用。请确认执行机在线后重试，或改用 API key。',
-                  {
-                    machine: account.runnerName,
-                  },
+                  '执行机上没有可用的 Antigravity 登录。请在任意在线执行机上登录 Antigravity，或改用 API key。',
                 )
               : account.vendor === 'antigravity' &&
                   account.runnerLogin === 'unavailable' &&
-                  account.runnerName == null &&
-                  (account.runnerLogins?.length ?? 0) > 1
-                ? t('这个订阅尚未绑定执行机。请先在目标执行机登录 Antigravity，或改用 API key。')
-                : t(AUTH_RENEWAL[account.vendor]);
+                  account.runnerName != null
+                ? t(
+                    '{machine} 尚未安装 Antigravity，或暂不可用。请确认执行机在线后重试，或改用 API key。',
+                    {
+                      machine: account.runnerName,
+                    },
+                  )
+                : account.vendor === 'antigravity' &&
+                    account.runnerLogin === 'unavailable' &&
+                    account.runnerName == null &&
+                    (account.runnerLogins?.length ?? 0) > 1
+                  ? t('这个订阅尚未绑定执行机。请先在目标执行机登录 Antigravity，或改用 API key。')
+                  : t(AUTH_RENEWAL[account.vendor]);
         return {
           tone: 'warn',
           label: hostRunnerStatusLabel(account, t),

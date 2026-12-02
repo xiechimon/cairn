@@ -8,6 +8,7 @@ import type {
   WorkspaceFileReadEvent,
 } from '@cairn/shared';
 import { appendAnswers, ENV_VARS } from '@cairn/shared';
+import { createAntigravityRemoteLoginManager } from '../backend/antigravity-remote-login.js';
 import { probeAntigravityUsage } from '../backend/antigravity-usage.js';
 import type { ManagedRuntime } from '../backend/managed-runtime.js';
 import { runModelTurnProbe } from '../backend/model-turn-probe.js';
@@ -457,12 +458,41 @@ export function createStreamProbeHandlers(opts: {
     }
   };
 
+  const remoteLogin = createAntigravityRemoteLoginManager({
+    resolveInstall: async () => {
+      const current = antigravityManaged.current();
+      if (current !== null) return current;
+      await antigravityManaged.ensure().catch(() => null);
+      return antigravityManaged.current();
+    },
+    reportEvent: async (body) => {
+      if (opts.streamSignal.aborted || client.reportAntigravityLoginEvent === undefined) return;
+      const signal = AbortSignal.any([opts.streamSignal, AbortSignal.timeout(15_000)]);
+      await client.reportAntigravityLoginEvent(body, signal);
+    },
+    onCompleted: async () => {
+      await antigravityManaged.probe().catch(() => null);
+      opts.announcePresence();
+    },
+    log: (msg) => logger.machine(msg),
+  });
+
+  opts.streamSignal.addEventListener('abort', () => remoteLogin.dispose(), { once: true });
+
   return {
     deliverWorkspaceFile,
     deliverModelTurn,
     deliverAntigravityUsageProbe,
     runAntigravityVerify,
     activeAntigravityVerifiesCount: () => activeAntigravityVerifies,
+    startAntigravityRemoteLogin: (loginId: string) => remoteLogin.start(loginId),
+    submitAntigravityRemoteLoginCode: (loginId: string, code: string) => {
+      remoteLogin.submitCode(loginId, code);
+    },
+    cancelAntigravityRemoteLogin: (loginId: string) => {
+      remoteLogin.cancel(loginId);
+    },
+    disposeAntigravityRemoteLogin: () => remoteLogin.dispose(),
   };
 }
 

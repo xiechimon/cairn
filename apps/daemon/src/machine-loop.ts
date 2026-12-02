@@ -492,6 +492,9 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     deliverModelTurn: streamProbes.deliverModelTurn,
     deliverAntigravityUsageProbe: streamProbes.deliverAntigravityUsageProbe,
     runAntigravityVerify: streamProbes.runAntigravityVerify,
+    startAntigravityRemoteLogin: streamProbes.startAntigravityRemoteLogin,
+    submitAntigravityRemoteLoginCode: streamProbes.submitAntigravityRemoteLoginCode,
+    cancelAntigravityRemoteLogin: streamProbes.cancelAntigravityRemoteLogin,
     deliverWorkspaceFile: streamProbes.deliverWorkspaceFile,
     trackInstall: runtimes.trackInstall,
   });
@@ -580,6 +583,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     clearInterval(sleepPreventionTimer);
     strandedReplay.stop();
     maintenance.stop();
+    streamProbes.disposeAntigravityRemoteLogin();
     streamCtrl.abort();
     claimCtrl.abort();
     void screens.close();

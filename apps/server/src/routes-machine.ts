@@ -6,6 +6,7 @@ import {
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineActivityBodySchema,
   machineAgentTodoBodySchema,
+  machineAntigravityLoginEventBodySchema,
   machineAntigravityUsageProbeClaimBodySchema,
   machineAntigravityUsageProbeResultBodySchema,
   machineAntigravityVerifyBodySchema,
@@ -54,7 +55,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { machine, type machine as machineTable, step } from './db/schema.js';
-import { HttpError, parseWith } from './lib/errors.js';
+import { HttpError, notFound, parseWith } from './lib/errors.js';
 import { forwardedOrigin } from './lib/forwarded-origin.js';
 import {
   forwardedHostFor,
@@ -74,6 +75,7 @@ import { recordClaudeRateLimit } from './services/claude-rate-limit.js';
 import { receiveComputerSkillUpload, reportComputerSkills } from './services/computer-skills.js';
 import { hasActiveDevinSubscription } from './services/devin-subscriptions.js';
 import { activeTeamGithubRepos } from './services/git.js';
+import { receiveAntigravityLoginEvent } from './services/machine-antigravity-login.js';
 import { receiveAntigravityVerify } from './services/machine-antigravity-verify.js';
 import { scopeMachineClaim } from './services/machine-claim-scope.js';
 import {
@@ -752,6 +754,23 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
       async (row, decoded) => {
         const body = parseWith(machineAntigravityVerifyBodySchema, decoded ?? {}, 'body');
         receiveAntigravityVerify(deps, row.id, body);
+        return c.json({ ok: true as const });
+      },
+    );
+  });
+
+  app.post('/api/machine/antigravity/login/event', async (c) => {
+    return executeMachineCommand(
+      c,
+      () => jsonBody(c),
+      async (row, decoded) => {
+        const body = parseWith(machineAntigravityLoginEventBodySchema, decoded ?? {}, 'body');
+        const accepted = receiveAntigravityLoginEvent(
+          { machineHub: ctx.machineHub, hub: ctx.hub },
+          row.id,
+          body,
+        );
+        if (!accepted) throw notFound('Antigravity login session');
         return c.json({ ok: true as const });
       },
     );

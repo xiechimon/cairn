@@ -1,4 +1,6 @@
 import type {
+  AntigravityMachineLoginOutcome,
+  AntigravityMachineLoginStartResponse,
   AntigravitySubscription,
   AntigravitySubscriptionListEntry,
   AntigravitySubscriptionVerifyResult,
@@ -325,4 +327,37 @@ export function defaultRunnerTarget(
       ? reported.computerName
       : runner.name;
   return { isThisComputer: false, label };
+}
+
+export function startRemoteAntigravityLogin(
+  teamId: string,
+  machineId: string,
+): Promise<AntigravityMachineLoginStartResponse> {
+  return api.post<AntigravityMachineLoginStartResponse>(
+    `/api/teams/${teamId}/machines/${machineId}/antigravity/login/start`,
+    {},
+  );
+}
+
+export function submitRemoteAntigravityLogin(
+  teamId: string,
+  machineId: string,
+  loginId: string,
+  code: string,
+): Promise<AntigravityMachineLoginOutcome> {
+  return api.post<AntigravityMachineLoginOutcome>(
+    `/api/teams/${teamId}/machines/${machineId}/antigravity/login/submit`,
+    { loginId, code },
+  );
+}
+
+export function cancelRemoteAntigravityLogin(
+  teamId: string,
+  machineId: string,
+  loginId: string,
+): Promise<{ ok: true }> {
+  return api.post<{ ok: true }>(
+    `/api/teams/${teamId}/machines/${machineId}/antigravity/login/cancel`,
+    { loginId },
+  );
 }

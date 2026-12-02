@@ -90,7 +90,11 @@ import {
   type AddProviderView,
   type SubscriptionRelogin,
 } from './add-provider-flow.js';
-import { AntigravityRelogin, antigravityBridge } from './antigravity-subscriptions.js';
+import {
+  AntigravityRelogin,
+  AntigravityRemoteLogin,
+  antigravityBridge,
+} from './antigravity-subscriptions.js';
 import {
   applyListResponse,
   initialProviderRefresh,
@@ -662,33 +666,54 @@ export function ProvidersSection() {
   };
 
   const antigravityReloginFor = (account: SubscriptionAccount) => {
-    if (!live || teamId === undefined || antigravityBridge() === null) return undefined;
+    if (!live || teamId === undefined) return undefined;
     if (account.state === 'expired' || account.hasToken !== false) return undefined;
+    const hasDesktopBridge = antigravityBridge() !== null;
+    const hasRemoteSignedOut = (account.runnerLogins ?? []).some(
+      (runner) => runner.online && runner.status === 'missing_local_login',
+    );
+    if (!hasDesktopBridge && !hasRemoteSignedOut) return undefined;
+    const refreshAfterLogin = (bindRunnerId?: string, runnerNameOverride?: string) => {
+      const targetId = account.runnerId == null ? bindRunnerId : undefined;
+      const targetName =
+        runnerNameOverride ??
+        (targetId !== undefined
+          ? (account.runnerLogins?.find((entry) => entry.runnerId === targetId)?.name ??
+            account.runnerName)
+          : undefined);
+      void client.invalidateQueries({ queryKey: ['antigravity-subscriptions', teamId] });
+      void client.invalidateQueries({ queryKey: ['machines', teamId] });
+      void client.invalidateQueries({ queryKey: ['model-sources', teamId] });
+      void client.invalidateQueries({ queryKey: [MODEL_ROUTING_KEY, teamId] });
+      void antigravityVerification.verify(account.id, {
+        ...(targetId === undefined ? {} : { runnerId: targetId }),
+        ...(targetName === undefined ? {} : { runnerName: targetName }),
+        retryOnMissingLogin: true,
+        force: true,
+      });
+    };
     return (
-      <AntigravityRelogin
-        teamId={teamId}
-        subscription={account}
-        renewOAuth={false}
-        runnerId={account.runnerId}
-        runnerLogin={account.runnerLogin}
-        runnerLogins={account.runnerLogins}
-        onLoggedIn={(bindRunnerId) => {
-          const targetId = account.runnerId == null ? bindRunnerId : undefined;
-          const targetName =
-            targetId !== undefined
-              ? (account.runnerLogins?.find((entry) => entry.runnerId === targetId)?.name ??
-                account.runnerName)
-              : undefined;
-          void client.invalidateQueries({ queryKey: ['antigravity-subscriptions', teamId] });
-          void client.invalidateQueries({ queryKey: [MODEL_ROUTING_KEY, teamId] });
-          void antigravityVerification.verify(account.id, {
-            ...(targetId === undefined ? {} : { runnerId: targetId }),
-            ...(targetName === undefined ? {} : { runnerName: targetName }),
-            retryOnMissingLogin: true,
-            force: true,
-          });
-        }}
-      />
+      <>
+        {hasDesktopBridge && (
+          <AntigravityRelogin
+            teamId={teamId}
+            subscription={account}
+            renewOAuth={false}
+            runnerId={account.runnerId}
+            runnerLogin={account.runnerLogin}
+            runnerLogins={account.runnerLogins}
+            onLoggedIn={(bindRunnerId) => refreshAfterLogin(bindRunnerId)}
+          />
+        )}
+        <AntigravityRemoteLogin
+          teamId={teamId}
+          runnerLogins={account.runnerLogins}
+          boundRunnerId={account.runnerId}
+          onSignedIn={(signedRunnerId, signedRunnerName) =>
+            refreshAfterLogin(signedRunnerId, signedRunnerName)
+          }
+        />
+      </>
     );
   };
 

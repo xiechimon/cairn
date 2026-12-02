@@ -1,5 +1,6 @@
 import {
   bindGithubConnectorBodySchema,
+  cancelAntigravityMachineLoginBodySchema,
   capabilitiesResponseSchema,
   claudeSubscriptionTestSchema,
   createAntigravitySubscriptionSchema,
@@ -31,6 +32,7 @@ import {
   skillRecordSchema,
   startGithubConnectorDeviceBodySchema,
   startMcpConnectorOAuthBodySchema,
+  submitAntigravityMachineLoginBodySchema,
   THINKING_LEVELS,
   testProviderBodySchema,
   updateScheduleBodySchema,
@@ -49,6 +51,7 @@ import {
   isGithubAppUserToken,
 } from './lib/github.js';
 import { nowMs } from './lib/ids.js';
+import { requireOwnerCaller } from './lib/token-auth.js';
 import { newWebhookToken } from './lib/webhook-token.js';
 import {
   githubAppOf,
@@ -120,6 +123,11 @@ import {
 } from './services/github-connection-device.js';
 import { adoptGithubProfile } from './services/github-profile.js';
 import { isOwner } from './services/instance-owner.js';
+import {
+  cancelMachineAntigravityLogin,
+  startMachineAntigravityLogin,
+  submitMachineAntigravityLoginCode,
+} from './services/machine-antigravity-login.js';
 import { pendingComputerOutputRelease } from './services/machine-computer.js';
 import { revokeMachineToken } from './services/machine-revoke.js';
 import { machineRunningCount, toMachineRecord } from './services/machines.js';
@@ -834,6 +842,53 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
   app.post('/api/teams/:id/antigravity-subscriptions/:cid/enable', antigravitySub.enable);
   app.post('/api/teams/:id/antigravity-subscriptions/:cid/disable', antigravitySub.disable);
   app.post('/api/teams/:id/antigravity-subscriptions/:cid/verify', antigravitySub.verify);
+
+  app.post('/api/teams/:id/machines/:mid/antigravity/login/start', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    requireOwnerCaller(c, ctx.authToken);
+    requireOwnerSession(c, 'sign in to Antigravity on a Runner');
+    const result = await startMachineAntigravityLogin(
+      { db: ctx.db, machineHub: ctx.machineHub },
+      teamId,
+      c.req.param('mid'),
+      { signal: c.req.raw.signal },
+    );
+    return c.json(result.body, result.status);
+  });
+
+  app.post('/api/teams/:id/machines/:mid/antigravity/login/submit', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    requireOwnerCaller(c, ctx.authToken);
+    requireOwnerSession(c, 'submit an Antigravity sign-in code to a Runner');
+    const body = parseWith(submitAntigravityMachineLoginBodySchema, await jsonBody(c), 'body');
+    const result = await submitMachineAntigravityLoginCode(
+      { db: ctx.db, machineHub: ctx.machineHub, hub: ctx.hub },
+      teamId,
+      c.req.param('mid'),
+      body.loginId,
+      body.code,
+      { signal: c.req.raw.signal },
+    );
+    return c.json(result.body, result.status);
+  });
+
+  app.post('/api/teams/:id/machines/:mid/antigravity/login/cancel', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    requireOwnerCaller(c, ctx.authToken);
+    requireOwnerSession(c, 'cancel Antigravity sign-in on a Runner');
+    const body = parseWith(cancelAntigravityMachineLoginBodySchema, await jsonBody(c), 'body');
+    return c.json(
+      cancelMachineAntigravityLogin(
+        { db: ctx.db, machineHub: ctx.machineHub },
+        teamId,
+        c.req.param('mid'),
+        body.loginId,
+      ),
+    );
+  });
 
   app.get('/api/teams/:id/antigravity-subscriptions/:cid/steps', (c) => {
     const teamId = c.req.param('id');

@@ -1,26 +1,34 @@
-import type {
-  AntigravityLocalStatus,
-  AntigravityLoginOutcome,
-  AntigravityRunnerLogin,
-  AntigravitySignInOutcome,
-  AntigravitySubscriptionListEntry,
-  DesktopSubscriptionMetadata,
+import {
+  type AntigravityLocalStatus,
+  type AntigravityLoginOutcome,
+  type AntigravityRunnerLogin,
+  type AntigravitySignInOutcome,
+  type AntigravitySubscriptionListEntry,
+  type DesktopSubscriptionMetadata,
+  extractAntigravityAuthCode,
+  validateAntigravityAuthUrl,
 } from '@cairn/shared';
 import { useEffect, useRef, useState } from 'react';
 import type { CreateAntigravitySubscription } from '../api/antigravity-subscriptions.js';
 import {
+  cancelRemoteAntigravityLogin,
   defaultRunnerTarget,
   extractAntigravityToken,
   saveAntigravitySignIn,
+  startRemoteAntigravityLogin,
+  submitRemoteAntigravityLogin,
 } from '../api/antigravity-subscriptions.js';
 import { ApiError } from '../api/client.js';
 import { useMachines, useTeams } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { UpdateCairnNotice } from '../board/desktop-update.js';
+import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { InfoTip } from '../components/info-tip.js';
 import { withCodeSpans } from '../components/notice-banner.js';
 import { SignInView } from '../components/sign-in-view.js';
 import { Button } from '../components/ui/button.js';
+import { DialogShell } from '../components/ui/dialog-shell.js';
+import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import {
@@ -600,6 +608,339 @@ export function AntigravityRelogin({
         <p role="alert" className="m-0 text-meta text-content-tertiary">
           {loginFailCopy(login.failReason, t, false)}
         </p>
+      )}
+    </div>
+  );
+}
+
+function cancelPendingRemoteLogin(teamId: string, machineId: string, loginId: string): void {
+  void cancelRemoteAntigravityLogin(teamId, machineId, loginId).catch((error: unknown) => {
+    console.warn('antigravity remote login cancel failed', error);
+  });
+}
+
+function remoteLoginFailureCopy(reason: string, t: TFunc): string {
+  switch (reason) {
+    case 'not_installed':
+      return t('这台执行机尚未安装 Antigravity，请确认执行机在线后再试。');
+    case 'busy':
+      return t('这台执行机正在进行另一项 Antigravity 登录，请稍后重试。');
+    case 'rate_limited':
+      return t('请求过于频繁，请一分钟后重试。');
+    case 'invalid_url':
+      return t('返回了不受信任的登录链接，已安全中止。');
+    case 'timeout':
+      return t('执行机登录超时，请重试。');
+    case 'offline':
+      return t('执行机已离线或连接断开，请重试。');
+    default:
+      return t('授权验证未通过，请确认使用最新的授权码后重试。');
+  }
+}
+
+export function AntigravityRemoteLoginBody({
+  runnerName,
+  phase,
+  authUrl,
+  codeInput,
+  submitError,
+  failReason,
+  onCodeChange,
+}: {
+  runnerName: string;
+  phase: 'starting' | 'awaiting_code' | 'submitting' | 'failed';
+  authUrl: string | null;
+  codeInput: string;
+  submitError: string | null;
+  failReason: string;
+  onCodeChange: (value: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <FormStack className="max-w-none">
+      {phase === 'starting' && (
+        <div aria-busy="true" className="flex min-h-8 items-center gap-2">
+          <RingSpinner className="size-4 flex-none" />
+          <span role="status" className="text-meta text-content-secondary">
+            {t('正在向 {machine} 请求 Google 登录链接…', { machine: runnerName })}
+          </span>
+        </div>
+      )}
+      {(phase === 'awaiting_code' || phase === 'submitting') && authUrl !== null && (
+        <>
+          <p className="m-0 text-meta leading-relaxed text-content-secondary">
+            {t('在浏览器中打开 Google 授权，完成登录后将回调页面链接或授权码粘贴到下方：')}
+          </p>
+          <a
+            href={authUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-meta font-medium text-primary underline underline-offset-4 break-all"
+          >
+            {t('打开 Google 登录页面')}
+          </a>
+          <FormField label={t('授权码或回调链接')} htmlFor="antigravity-remote-code-input">
+            <Input
+              id="antigravity-remote-code-input"
+              data-testid="antigravity-remote-code-input"
+              className={FORM_CONTROL_CLS}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={t('粘贴 Google 回调页面链接或授权码')}
+              value={codeInput}
+              onChange={(event) => onCodeChange(event.target.value)}
+            />
+          </FormField>
+          {submitError !== null && (
+            <p role="alert" className="m-0 text-meta text-destructive">
+              {submitError}
+            </p>
+          )}
+        </>
+      )}
+      {phase === 'failed' && (
+        <p role="alert" className="m-0 text-meta text-content-secondary">
+          {remoteLoginFailureCopy(failReason, t)}
+        </p>
+      )}
+    </FormStack>
+  );
+}
+
+export function AntigravityRemoteLoginDialog({
+  teamId,
+  runner,
+  initialSession,
+  onClose,
+  onSignedIn,
+}: {
+  teamId: string;
+  runner: { runnerId: string; name: string };
+  initialSession?: { loginId: string; authUrl: string };
+  onClose: () => void;
+  onSignedIn: () => void;
+}) {
+  const { t } = useI18n();
+  const validatedInitialUrl =
+    initialSession !== undefined ? validateAntigravityAuthUrl(initialSession.authUrl) : null;
+  const [phase, setPhase] = useState<'starting' | 'awaiting_code' | 'submitting' | 'failed'>(
+    validatedInitialUrl !== null ? 'awaiting_code' : 'starting',
+  );
+  const [loginId, setLoginId] = useState<string | null>(
+    validatedInitialUrl !== null && initialSession !== undefined ? initialSession.loginId : null,
+  );
+  const [authUrl, setAuthUrl] = useState<string | null>(validatedInitialUrl);
+  const [codeInput, setCodeInput] = useState('');
+  const [failReason, setFailReason] = useState<string>('auth_failed');
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const activeLoginRef = useRef<{ loginId: string; completed: boolean } | null>(
+    validatedInitialUrl !== null && initialSession !== undefined
+      ? { loginId: initialSession.loginId, completed: false }
+      : null,
+  );
+  const mountedRef = useRef(true);
+
+  const beginStart = async () => {
+    setPhase('starting');
+    setSubmitError(null);
+    try {
+      const res = await startRemoteAntigravityLogin(teamId, runner.runnerId);
+      if (!mountedRef.current) return;
+      if (res.status === 'awaiting_code') {
+        const safeUrl = validateAntigravityAuthUrl(res.authUrl);
+        if (safeUrl === null) {
+          cancelPendingRemoteLogin(teamId, runner.runnerId, res.loginId);
+          setFailReason('invalid_url');
+          setPhase('failed');
+          return;
+        }
+        activeLoginRef.current = { loginId: res.loginId, completed: false };
+        setLoginId(res.loginId);
+        setAuthUrl(safeUrl);
+        setPhase('awaiting_code');
+        return;
+      }
+      setFailReason(res.reason);
+      setPhase('failed');
+    } catch (error) {
+      if (!mountedRef.current) return;
+      if (error instanceof ApiError && error.status === 429) {
+        setFailReason('rate_limited');
+      } else if (error instanceof ApiError && error.status === 409) {
+        setFailReason('busy');
+      } else {
+        setFailReason('offline');
+      }
+      setPhase('failed');
+    }
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    if (initialSession === undefined) {
+      void beginStart();
+    }
+    return () => {
+      mountedRef.current = false;
+      const pending = activeLoginRef.current;
+      if (pending !== null && !pending.completed) {
+        activeLoginRef.current = null;
+        cancelPendingRemoteLogin(teamId, runner.runnerId, pending.loginId);
+      }
+    };
+  }, [teamId, runner.runnerId]);
+
+  const handleClose = () => {
+    const pending = activeLoginRef.current;
+    if (pending !== null && !pending.completed) {
+      activeLoginRef.current = null;
+      cancelPendingRemoteLogin(teamId, runner.runnerId, pending.loginId);
+    }
+    onClose();
+  };
+
+  const handleSubmit = async () => {
+    if (loginId === null || phase === 'submitting') return;
+    const cleanedCode = extractAntigravityAuthCode(codeInput);
+    if (cleanedCode === null) {
+      setSubmitError(
+        t(
+          '请粘贴完整的回调页面链接（https://antigravity.google/oauth-callback?...）或有效授权码。',
+        ),
+      );
+      return;
+    }
+    setSubmitError(null);
+    setPhase('submitting');
+    try {
+      const outcome = await submitRemoteAntigravityLogin(
+        teamId,
+        runner.runnerId,
+        loginId,
+        codeInput,
+      );
+      if (!mountedRef.current) return;
+      if (outcome.ok) {
+        if (activeLoginRef.current !== null) activeLoginRef.current.completed = true;
+        onSignedIn();
+        return;
+      }
+      setFailReason(outcome.reason);
+      setPhase('failed');
+    } catch (error) {
+      if (!mountedRef.current) return;
+      if (error instanceof ApiError && error.status === 400) {
+        setSubmitError(
+          t(
+            '请粘贴完整的回调页面链接（https://antigravity.google/oauth-callback?...）或有效授权码。',
+          ),
+        );
+        setPhase('awaiting_code');
+        return;
+      }
+      setFailReason(error instanceof ApiError && error.status === 409 ? 'offline' : 'auth_failed');
+      setPhase('failed');
+    }
+  };
+
+  const validCodeReady = extractAntigravityAuthCode(codeInput) !== null;
+
+  return (
+    <DialogShell
+      title={t('在 {machine} 登录 Antigravity', { machine: runner.name })}
+      open
+      onClose={handleClose}
+      size="s"
+      footer={
+        <FormActions
+          className="pt-0"
+          {...(phase === 'awaiting_code' || phase === 'submitting'
+            ? {
+                primary: {
+                  label: phase === 'submitting' ? t('提交中…') : t('完成登录'),
+                  disabled: phase === 'submitting' || !validCodeReady,
+                  onClick: () => void handleSubmit(),
+                },
+              }
+            : phase === 'failed'
+              ? {
+                  primary: {
+                    label: t('重试'),
+                    onClick: () => void beginStart(),
+                  },
+                }
+              : {})}
+          secondary={{ label: t('取消'), onClick: handleClose }}
+        />
+      }
+    >
+      <AntigravityRemoteLoginBody
+        runnerName={runner.name}
+        phase={phase}
+        authUrl={authUrl}
+        codeInput={codeInput}
+        submitError={submitError}
+        failReason={failReason}
+        onCodeChange={(value) => {
+          setCodeInput(value);
+          setSubmitError(null);
+        }}
+      />
+    </DialogShell>
+  );
+}
+
+export function AntigravityRemoteLogin({
+  teamId,
+  runnerLogins,
+  boundRunnerId,
+  onSignedIn,
+}: {
+  teamId: string;
+  runnerLogins?: readonly AntigravityRunnerLogin[] | undefined;
+  boundRunnerId?: string | null | undefined;
+  onSignedIn: (runnerId: string, runnerName: string) => void;
+}) {
+  const { t } = useI18n();
+  const [bridge] = useState(antigravityBridge);
+  const { local } = useAntigravityLocalStatus(bridge);
+  const [activeRunner, setActiveRunner] = useState<AntigravityRunnerLogin | null>(null);
+
+  const targets = (runnerLogins ?? []).filter(
+    (entry) =>
+      entry.online &&
+      entry.status === 'missing_local_login' &&
+      (boundRunnerId == null || entry.runnerId === boundRunnerId) &&
+      (bridge === null || local?.runnerId === undefined || entry.runnerId !== local.runnerId),
+  );
+
+  if (targets.length === 0) return null;
+
+  return (
+    <div data-testid="antigravity-remote-login" className="-mt-3 flex flex-wrap items-center gap-2">
+      {targets.map((runner) => (
+        <Button
+          key={runner.runnerId}
+          variant="outline"
+          size="sm"
+          data-testid={`antigravity-remote-login-${runner.runnerId}`}
+          onClick={() => setActiveRunner(runner)}
+        >
+          {t('在 {machine} 登录', { machine: runner.name })}
+        </Button>
+      ))}
+      {activeRunner !== null && (
+        <AntigravityRemoteLoginDialog
+          teamId={teamId}
+          runner={{ runnerId: activeRunner.runnerId, name: activeRunner.name }}
+          onClose={() => setActiveRunner(null)}
+          onSignedIn={() => {
+            const done = activeRunner;
+            setActiveRunner(null);
+            onSignedIn(done.runnerId, done.name);
+          }}
+        />
       )}
     </div>
   );

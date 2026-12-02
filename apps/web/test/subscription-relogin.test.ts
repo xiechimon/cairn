@@ -14,6 +14,10 @@ import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { resolveScenario } from '../src/fixtures/scenario.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { ProvidersSection } from '../src/resources/providers-page.js';
+import {
+  AntigravityRemoteLogin,
+  AntigravityRemoteLoginBody,
+} from '../src/resources/antigravity-subscriptions.js';
 import { SubscriptionDetail, subscriptionStatusView } from '../src/resources/subscription-detail.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
 
@@ -329,5 +333,64 @@ describe('expired and invalid subscription re-sign-in', () => {
       }),
     );
     expect(bannerHtml).toContain('Claude 订阅 (ian@anthropic.test)');
+  });
+
+  it('renders remote agy sign-in controls, safe OAuth dialog, and multi-runner signed-out copy', () => {
+    const unboundAllSignedOut = makeAccount('antigravity', {
+      state: 'ok',
+      expiresAt: null,
+      hasToken: false,
+      runnerId: null,
+      runnerName: 'studioMac',
+      runnerLogin: 'missing_local_login',
+      runnerLogins: [
+        { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'missing_local_login' },
+        { runnerId: 'm-vps', name: 'tw-dev', online: true, status: 'missing_local_login' },
+      ],
+    });
+    const statusView = subscriptionStatusView(unboundAllSignedOut, NOW, t, clock);
+    expect(statusView.reason).not.toContain('这个订阅绑定在');
+    expect(statusView.reason).toContain('执行机上没有可用的 Antigravity 登录');
+
+    const remoteTriggersHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(QueryClientProvider, {
+          client: new QueryClient(),
+          children: createElement(AntigravityRemoteLogin, {
+            teamId: 't1',
+            runnerLogins: unboundAllSignedOut.runnerLogins,
+            boundRunnerId: null,
+            onSignedIn: () => {},
+          }),
+        }),
+      }),
+    );
+    expect(remoteTriggersHtml).toContain('data-testid="antigravity-remote-login"');
+    expect(remoteTriggersHtml).toContain('在 studioMac 登录');
+    expect(remoteTriggersHtml).toContain('在 tw-dev 登录');
+
+    const dialogHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(QueryClientProvider, {
+          client: new QueryClient(),
+          children: createElement(AntigravityRemoteLoginBody, {
+            runnerName: 'tw-dev',
+            phase: 'awaiting_code',
+            authUrl:
+              'https://accounts.google.com/o/oauth2/auth?client_id=cid&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&state=s',
+            codeInput: '',
+            submitError: null,
+            failReason: 'auth_failed',
+            onCodeChange: () => {},
+          }),
+        }),
+      }),
+    );
+    expect(dialogHtml).toContain('https://accounts.google.com/o/oauth2/auth');
+    expect(dialogHtml).toContain('target="_blank"');
+    expect(dialogHtml).toContain('rel="noopener noreferrer"');
+    expect(dialogHtml).toContain('data-testid="antigravity-remote-code-input"');
   });
 });

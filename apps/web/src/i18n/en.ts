@@ -242,6 +242,31 @@ export const EN: Record<string, string> = {
   '这个订阅尚未绑定执行机。请先在目标执行机登录 Antigravity，或改用 API key。':
     'This subscription is not bound to a Runner yet. Sign in to Antigravity on the target Runner, or use an API key.',
   '已在 {machine} 登录': 'Signed in on {machine}',
+  '在 {machine} 登录': 'Sign in on {machine}',
+  '在 {machine} 登录 Antigravity': 'Sign in to Antigravity on {machine}',
+  '正在向 {machine} 请求 Google 登录链接…': 'Requesting Google sign-in link from {machine}…',
+  '在浏览器中打开 Google 授权，完成登录后将回调页面链接或授权码粘贴到下方：':
+    'Authorize with Google in your browser, then paste the callback URL or authorization code below:',
+  '打开 Google 登录页面': 'Open Google sign-in',
+  授权码或回调链接: 'Authorization code or callback URL',
+  '粘贴 Google 回调页面链接或授权码': 'Paste Google callback URL or authorization code',
+  完成登录: 'Complete sign-in',
+  '提交中…': 'Submitting…',
+  '请粘贴完整的回调页面链接（https://antigravity.google/oauth-callback?...）或有效授权码。':
+    'Paste the full callback URL (https://antigravity.google/oauth-callback?...) or a valid authorization code.',
+  '这台执行机尚未安装 Antigravity，请确认执行机在线后再试。':
+    'Antigravity is not installed on this Runner yet; verify it is online and retry.',
+  '这台执行机正在进行另一项 Antigravity 登录，请稍后重试。':
+    'Another Antigravity sign-in is already running on this Runner; retry shortly.',
+  '请求过于频繁，请一分钟后重试。': 'Too many login attempts; try again in a minute.',
+  '返回了不受信任的登录链接，已安全中止。':
+    'The Runner returned an untrusted sign-in URL; sign-in stopped.',
+  '执行机登录超时，请重试。': 'Remote Antigravity sign-in timed out; please retry.',
+  '执行机已离线或连接断开，请重试。': 'Runner went offline or disconnected; please retry.',
+  '授权验证未通过，请确认使用最新的授权码后重试。':
+    'Authorization failed; retry with a fresh authorization code.',
+  '执行机上没有可用的 Antigravity 登录。请在任意在线执行机上登录 Antigravity，或改用 API key。':
+    'No Runner has an active Antigravity login. Sign in on any online Runner, or use an API key.',
   '仅在 {machine} 可用': 'Only available on {machine}',
   '{count} 台执行机可用': 'Available on {count## runner|# runners}',
   '{machine} 未登录': 'Not signed in on {machine}',

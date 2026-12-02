@@ -234,6 +234,18 @@ export class MachineWakeHub {
     }
   }
 
+  pushAntigravityLoginStart(machineId: string, loginId: string): boolean {
+    return this.sendToMachine(machineId, { type: 'antigravity.login.start', loginId });
+  }
+
+  pushAntigravityLoginCode(machineId: string, loginId: string, code: string): boolean {
+    return this.sendToMachine(machineId, { type: 'antigravity.login.code', loginId, code });
+  }
+
+  pushAntigravityLoginCancel(machineId: string, loginId: string): boolean {
+    return this.sendToMachine(machineId, { type: 'antigravity.login.cancel', loginId });
+  }
+
   sendToMachine(machineId: string, ev: MachineStreamEvent): boolean {
     const entry = this.streamsByMachine.get(machineId);
     if (!entry) return false;

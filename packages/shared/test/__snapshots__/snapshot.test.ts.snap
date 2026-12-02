@@ -3513,6 +3513,72 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "loginId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "type": "string",
+        },
+        "type": {
+          "const": "antigravity.login.start",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "loginId",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 2048,
+          "minLength": 8,
+          "type": "string",
+        },
+        "loginId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "type": "string",
+        },
+        "type": {
+          "const": "antigravity.login.code",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "loginId",
+        "code",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "loginId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "type": "string",
+        },
+        "type": {
+          "const": "antigravity.login.cancel",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "loginId",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "call": {
           "additionalProperties": false,
           "properties": {
@@ -11966,6 +12032,21 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   {
     "method": "GET",
     "path": "/api/teams/{id}/machines",
+  },
+  {
+    "method": "POST",
+    "note": "owner-only remote agy acp --login start on an online Runner",
+    "path": "/api/teams/{id}/machines/{mid}/antigravity/login/start",
+  },
+  {
+    "method": "POST",
+    "note": "owner-only remote agy acp --login authorization code submit",
+    "path": "/api/teams/{id}/machines/{mid}/antigravity/login/submit",
+  },
+  {
+    "method": "POST",
+    "note": "owner-only remote agy acp --login cancellation and orphan process cleanup",
+    "path": "/api/teams/{id}/machines/{mid}/antigravity/login/cancel",
   },
   {
     "method": "GET",

@@ -7,6 +7,7 @@ import {
   type ClaudeCodeReport,
   type ClaudeRateLimitReport,
   isConnectionFailure,
+  type MachineAntigravityLoginEventBody,
   type MachineAntigravityUsageProbeClaim,
   type MachineAntigravityUsageProbeResult,
   type MachineAntigravityVerifyBody,
@@ -298,6 +299,10 @@ export interface MachineApi {
     signal: AbortSignal,
   ): Promise<void>;
   reportAntigravityVerify?(body: MachineAntigravityVerifyBody, signal?: AbortSignal): Promise<void>;
+  reportAntigravityLoginEvent?(
+    body: MachineAntigravityLoginEventBody,
+    signal?: AbortSignal,
+  ): Promise<void>;
   replyWorkspaceFile?(
     requestId: string,
     connectionId: string,
@@ -1113,6 +1118,17 @@ export class MachineClient implements MachineApi {
     signal?: AbortSignal,
   ): Promise<void> {
     await this.request('POST', '/api/machine/antigravity/verify', {
+      body,
+      signal: signal ?? AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
+      parse: (raw) => machineOkResponseSchema.parse(raw),
+    });
+  }
+
+  async reportAntigravityLoginEvent(
+    body: MachineAntigravityLoginEventBody,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.request('POST', '/api/machine/antigravity/login/event', {
       body,
       signal: signal ?? AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
       parse: (raw) => machineOkResponseSchema.parse(raw),

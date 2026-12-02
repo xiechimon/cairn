@@ -412,6 +412,22 @@ export const antigravityCheckIdSchema = z
   .max(64)
   .regex(/^[A-Za-z0-9_-]+$/);
 
+export const antigravityLoginIdSchema = antigravityCheckIdSchema;
+
+export const antigravityRemoteLoginFailReasonSchema = z.enum([
+  'not_installed',
+  'busy',
+  'invalid_url',
+  'timeout',
+  'cancelled',
+  'spawn_failed',
+  'auth_failed',
+  'offline',
+]);
+export type AntigravityRemoteLoginFailReason = z.infer<
+  typeof antigravityRemoteLoginFailReasonSchema
+>;
+
 export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('wake') }),
   z.object({ type: z.literal('hello'), connectionId: z.string().min(1).max(64) }),
@@ -427,11 +443,83 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('antigravity.usage'), requestId: z.string().uuid() }),
   workspaceFileReadEventSchema,
   z.object({ type: z.literal('antigravity.verify'), checkId: antigravityCheckIdSchema }),
+  z.object({ type: z.literal('antigravity.login.start'), loginId: antigravityLoginIdSchema }),
+  z.object({
+    type: z.literal('antigravity.login.code'),
+    loginId: antigravityLoginIdSchema,
+    code: z.string().min(8).max(2048),
+  }),
+  z.object({ type: z.literal('antigravity.login.cancel'), loginId: antigravityLoginIdSchema }),
   z.object({ type: z.literal('computer'), call: computerCallSchema }),
   z.object({ type: z.literal('computer.screen'), channel: computerScreenRequestSchema }),
   z.object({ type: z.literal('runtime.update'), runtime: managedUpdateRuntimeSchema }),
 ]);
 export type MachineStreamEvent = z.infer<typeof machineStreamEventSchema>;
+
+export const machineAntigravityLoginEventBodySchema = z.discriminatedUnion('status', [
+  z.object({
+    loginId: antigravityLoginIdSchema,
+    status: z.literal('awaiting_code'),
+    authUrl: z.string().min(1).max(4096),
+  }),
+  z.object({
+    loginId: antigravityLoginIdSchema,
+    status: z.literal('completed'),
+  }),
+  z.object({
+    loginId: antigravityLoginIdSchema,
+    status: z.literal('failed'),
+    reason: antigravityRemoteLoginFailReasonSchema,
+    detail: z.string().max(400).optional(),
+  }),
+]);
+export type MachineAntigravityLoginEventBody = z.infer<
+  typeof machineAntigravityLoginEventBodySchema
+>;
+
+export const submitAntigravityMachineLoginBodySchema = z.object({
+  loginId: antigravityLoginIdSchema,
+  code: z.string().min(1).max(4096),
+});
+export type SubmitAntigravityMachineLoginBody = z.infer<
+  typeof submitAntigravityMachineLoginBodySchema
+>;
+
+export const cancelAntigravityMachineLoginBodySchema = z.object({
+  loginId: antigravityLoginIdSchema,
+});
+export type CancelAntigravityMachineLoginBody = z.infer<
+  typeof cancelAntigravityMachineLoginBodySchema
+>;
+
+export const antigravityMachineLoginStartResponseSchema = z.discriminatedUnion('status', [
+  z.object({
+    loginId: antigravityLoginIdSchema,
+    status: z.literal('awaiting_code'),
+    authUrl: z.string().min(1).max(4096),
+  }),
+  z.object({
+    loginId: antigravityLoginIdSchema,
+    status: z.literal('failed'),
+    reason: antigravityRemoteLoginFailReasonSchema,
+  }),
+]);
+export type AntigravityMachineLoginStartResponse = z.infer<
+  typeof antigravityMachineLoginStartResponseSchema
+>;
+
+export const antigravityMachineLoginOutcomeSchema = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    loginId: antigravityLoginIdSchema,
+  }),
+  z.object({
+    ok: z.literal(false),
+    loginId: antigravityLoginIdSchema,
+    reason: antigravityRemoteLoginFailReasonSchema,
+  }),
+]);
+export type AntigravityMachineLoginOutcome = z.infer<typeof antigravityMachineLoginOutcomeSchema>;
 
 export const machineAntigravityVerifyBodySchema = z.object({
   checkId: antigravityCheckIdSchema,
@@ -774,6 +862,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
     path: '/api/machine/antigravity/verify',
     reason:
       '[design] live Antigravity Runner sign-in probe reply correlated by checkId and scoped to the authenticated machine',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/antigravity/login/event',
+    reason:
+      '[design] remote agy acp --login lifecycle event reply correlated by loginId and scoped to the authenticated machine',
   },
   {
     method: 'GET',

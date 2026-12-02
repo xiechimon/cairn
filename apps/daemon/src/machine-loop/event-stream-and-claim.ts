@@ -36,6 +36,9 @@ export function startMachineEventStream(opts: {
     signal: AbortSignal,
   ) => Promise<void>;
   runAntigravityVerify: (checkId: string) => Promise<void>;
+  startAntigravityRemoteLogin?: (loginId: string) => Promise<void>;
+  submitAntigravityRemoteLoginCode?: (loginId: string, code: string) => void;
+  cancelAntigravityRemoteLogin?: (loginId: string) => void;
   deliverWorkspaceFile: (
     event: WorkspaceFileReadEvent,
     connectionId: string,
@@ -88,6 +91,15 @@ export function startMachineEventStream(opts: {
             }
             if (ev.type === 'antigravity.verify') {
               void opts.runAntigravityVerify(ev.checkId);
+            }
+            if (ev.type === 'antigravity.login.start') {
+              void opts.startAntigravityRemoteLogin?.(ev.loginId);
+            }
+            if (ev.type === 'antigravity.login.code') {
+              opts.submitAntigravityRemoteLoginCode?.(ev.loginId, ev.code);
+            }
+            if (ev.type === 'antigravity.login.cancel') {
+              opts.cancelAntigravityRemoteLogin?.(ev.loginId);
             }
             if (ev.type === 'workspace.file.read' && connectionId !== null) {
               void opts.deliverWorkspaceFile(ev, connectionId, probeSignal);
