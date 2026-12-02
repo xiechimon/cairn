@@ -9,10 +9,17 @@ import { parseExperimentPolicy, policyDigest } from '@cairn/shared/experiment-po
 import { describe, expect, test } from 'vitest';
 import { composeWorkerSystemPrompt, WORKER_PLAIN_WORDS } from '../../daemon/src/step-prompt.js';
 import {
+  build as buildTable,
+  project as projectTable,
+  todo as todoTable,
+} from '../src/db/schema.js';
+import { settleWakePrompt } from '../src/services/chief/prompts.js';
+import {
   COORDINATOR_SYSTEM_PROMPT,
   wakeFacts,
   withCoordinatorPolicy,
 } from '../src/services/chief.js';
+import { bootServer } from './helpers.js';
 
 function todo(over: Partial<Record<keyof TodoRecord, unknown>> = {}): TodoRecord {
   return {
@@ -149,5 +156,51 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
     expect(withCoordinatorPolicy('shipped coordinator prompt', loaded)).toBe(
       'shipped coordinator prompt\n\nAsk one clarifying question before dispatch.',
     );
+  });
+
+  test('asking block gates clarify and withPlan by impact and reversibility within 3,000 chars', () => {
+    expect(COORDINATOR_SYSTEM_PROMPT.length).toBeLessThanOrEqual(3_000);
+    const asking = COORDINATOR_SYSTEM_PROMPT.slice(
+      COORDINATOR_SYSTEM_PROMPT.indexOf('<asking>'),
+      COORDINATOR_SYSTEM_PROMPT.indexOf('</asking>'),
+    );
+    expect(asking).toMatch(/impact/i);
+    expect(asking).toMatch(/reversib/i);
+    expect(asking).toMatch(/high-impact/i);
+    expect(asking).toMatch(/plan/i);
+    expect(describeTool('create_todo')).toContain('withPlan: true');
+  });
+
+  test('settleWakePrompt warns explicitly when hasChanges is false so Coordinator never claims a PR or commit', () => {
+    const s = bootServer();
+    s.db.insert(projectTable).values({ id: 'p1', teamId: s.team.id, name: 'auth-svc' }).run();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 't1',
+        teamId: s.team.id,
+        projectId: 'p1',
+        title: '检查认证配置',
+        phase: 'done',
+        phaseAt: 1,
+        seqNum: 1,
+      })
+      .run();
+    s.db
+      .insert(buildTable)
+      .values({
+        id: 'b-empty-1',
+        todoId: 't1',
+        withPlan: false,
+        triggerSource: 'chief',
+        createdAt: 1,
+      })
+      .run();
+    const text = settleWakePrompt(
+      s.db,
+      todo({ teamId: s.team.id, latestBuildId: 'b-empty-1', hasChanges: false }),
+    );
+    expect(text).toContain('无代码分支改动，未生成提交或 PR');
+    expect(text).toContain('不要声称已修改代码、已提交或已合并');
   });
 });

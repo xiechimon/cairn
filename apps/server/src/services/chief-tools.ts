@@ -949,21 +949,31 @@ export async function executeChiefTool(
             ? 'Created but not started: this turn carries outside content, so only the owner starts the task. Tell the owner it is waiting for them.'
             : 'Created and parked, not started: it sits in 待开始 until open_thread or the owner starts it. Say so instead of starting it now.',
         });
-      const buildId = startThreadBuild(svc, requireTeamTodo(db, record.id, ctx.teamId), {
-        origin: 'coordinator',
-        actor: 'Coordinator',
-      });
+      const buildId = startThreadBuild(
+        svc,
+        requireTeamTodo(db, record.id, ctx.teamId),
+        {
+          origin: 'coordinator',
+          actor: 'Coordinator',
+        },
+        undefined,
+        { withPlan: body.withPlan },
+      );
       const started = getTodo(svc, record.id);
+      const withPlan = body.withPlan === true && (started?.output ?? record.output) === 'code';
       return json({
         ...record,
         ...started,
         link: taskLink(record.id, started?.title ?? record.title),
         sourceBuildId: ctx.chiefId,
         buildId,
+        withPlan,
         note:
           started?.phase === 'failed'
             ? 'Task already failed before starting; report the failure instead of saying it started.'
-            : 'Queued for a runner to pick up (phase: queued). Workspace setup has not finished and may still fail; tell the owner it is queued, not that it has started running.',
+            : withPlan
+              ? 'Queued for planning first (phase: queued, withPlan: true). It will draft a plan for owner confirmation before code edits run.'
+              : 'Queued for a runner to pick up (phase: queued). Workspace setup has not finished and may still fail; tell the owner it is queued, not that it has started running.',
       });
     }
     case 'update_todo': {

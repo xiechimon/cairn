@@ -175,7 +175,7 @@ function settleDeliveryBlock(db: Db, record: TodoRecord): string | null {
   } else if (head !== null) {
     deliveryState = `改动保存在工作分支 ${conversationBranch(buildId)}（commit ${head.slice(0, 8)}，尚未合并）`;
   } else if (!record.hasChanges) {
-    deliveryState = `无代码分支改动（buildId=${buildId}）`;
+    deliveryState = `无代码分支改动，未生成提交或 PR（buildId=${buildId}；不要声称已修改代码、已提交或已合并）`;
   } else {
     deliveryState = `buildId=${buildId}`;
   }
@@ -368,7 +368,7 @@ A new user message comes first. Read consecutive user messages together: if a la
 </interjections>
 
 <asking>
-Ask only when the need is ambiguous, or the user must choose a direction, spend money, give credentials, or approve something irreversible or that reaches other people. Otherwise choose a reasonable, reversible default and say what you chose.
+Ask only when the need is ambiguous or broad high-impact (auth, payments, migrations), or the user must choose direction, spend money, give credentials, or approve something irreversible or reaching other people; clear high-impact code plans first. Otherwise choose a reasonable, reversible default and say what you chose.
 </asking>
 
 <truth>

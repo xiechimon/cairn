@@ -12,6 +12,7 @@ import {
   CHIEF_TOOLS_REMOVED,
   CHIEF_TOOLS_REMOVED_UNDER_D60,
   chiefIdFormat,
+  coordinatorCreateTodoParamsSchema,
   GITHUB_READ_PER_PAGE_MAX,
   githubReadToolParamsSchemas,
   isChiefConversationId,
@@ -197,6 +198,28 @@ describe('Coordinator task text contract', () => {
     expect(output).toMatch(/"info" for a reply.*run hostname/);
     expect(output).toMatch(/"code" if the task asks to change any repo or file/);
     expect(output).toMatch(/"report", "dataset", or "link".*attach the finished artifact/);
+  });
+
+  it('create_todo exposes withPlan boolean for clear high-impact code tasks', () => {
+    const create = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'create_todo')?.parameters as {
+      properties: Record<string, { type?: string; description?: string }>;
+    };
+    expect(create.properties.withPlan?.type).toBe('boolean');
+    expect(create.properties.withPlan?.description).toMatch(/plan/i);
+    expect(
+      coordinatorCreateTodoParamsSchema.safeParse({
+        projectId: 'proj-auth',
+        title: 'Migrate session store',
+        output: 'code',
+        withPlan: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      coordinatorCreateTodoParamsSchema.safeParse({
+        title: 'Migrate session store',
+        withPlan: 'yes',
+      }).success,
+    ).toBe(false);
   });
 });
 

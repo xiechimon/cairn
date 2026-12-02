@@ -69,6 +69,7 @@ export function startBuilds(
     triggerSource?: TriggerSource;
     scheduledBy?: string;
     prompt?: string;
+    withPlan?: boolean;
     schedule?: {
       id: string;
       expected: number | null;
@@ -211,12 +212,13 @@ export function startBuilds(
           if (cancelled) publishBuild(fencedDeps, cancelled);
         }
       }
+      const usePlan = input.withPlan === true && todoRecord.output === 'code';
       fencedDeps.db
         .insert(build)
         .values({
           id,
           todoId,
-          withPlan: false,
+          withPlan: usePlan,
           prevPhase: todoRecord.phase,
           triggerSource,
           retryAttempt,
@@ -246,7 +248,7 @@ export function startBuilds(
       const scheduledStep = enqueueStep(
         fencedDeps,
         id,
-        'session',
+        usePlan ? 'plan' : 'session',
         todoRecord.teamId,
         stepPrompt,
         undefined,

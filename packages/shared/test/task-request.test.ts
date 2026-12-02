@@ -66,6 +66,7 @@ describe('Coordinator tools that write todo text take no task text', () => {
         'priority',
         'output',
         'start',
+        'withPlan',
         'platform',
         'machine',
         'briefing',

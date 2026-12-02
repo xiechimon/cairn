@@ -92,12 +92,14 @@ export function startThreadBuild(
   row: TodoRow,
   origin: ThreadMessageOrigin,
   prompt?: string,
+  options?: { withPlan?: boolean },
 ): string {
   const [started] = startBuilds(deps, {
     projectId: row.projectId,
     todoIds: [row.id],
     triggerSource: origin.origin === 'user' ? 'user' : 'chief',
     prompt,
+    withPlan: options?.withPlan,
   });
   if (!started) throw new Error('build missing after start');
   return started.id;
