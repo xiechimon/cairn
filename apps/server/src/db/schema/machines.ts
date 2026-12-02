@@ -1,0 +1,515 @@
+import type {
+  AntigravitySubscriptionModel,
+  ClaudeCodeReport,
+  ClaudeRateLimitWindow,
+  ClaudeSubscriptionModel,
+  ClaudeSubscriptionQuotaWindow,
+  ComputerCallState,
+  ComputerControlHolder,
+  ComputerImage,
+  ComputerState,
+  ComputerTool,
+  DevinSubscriptionModel,
+  MachineCapabilities,
+  McpConnectorAuthKind,
+  McpConnectorOAuthMeta,
+  McpConnectorStatus,
+  McpConnectorTool,
+  McpConnectorTransport,
+  ProviderApi,
+  ProviderCompat,
+  ProviderModel,
+  RequiredCapabilities,
+  RouteUse,
+  SecretDelivery,
+  StepKind,
+  SubscriptionCheck,
+} from '@cairn/shared';
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
+import { project, team } from './core.js';
+import { bool, epochMs, json } from './helpers.js';
+
+export const machine = sqliteTable(
+  'machine',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id),
+    name: text('name').notNull(),
+    online: bool('online').notNull().default(false),
+    tokenHash: text('tokenHash'),
+    apiKeyId: text('apiKeyId'),
+    latestCliVersion: text('latestCliVersion'),
+    kind: text('kind').notNull().default('remote'),
+    claudeCodeReport: json<ClaudeCodeReport | null>('claudeCodeReport'),
+    claudeRateLimits: json<ClaudeRateLimitWindow[] | null>('claudeRateLimits'),
+    lastSeenAt: epochMs('lastSeenAt'),
+    capabilities: json<MachineCapabilities | null>('capabilities'),
+    hostKey: text('hostKey'),
+    devicePublicKey: text('devicePublicKey'),
+    retiredAt: epochMs('retiredAt'),
+  },
+  (t) => [
+    index('machine_online_lastSeenAt_idx').on(t.online, t.lastSeenAt),
+    index('machine_team_hostKey_idx').on(t.teamId, t.hostKey),
+  ],
+);
+
+export const runnerBootstrapJob = sqliteTable(
+  'runner_bootstrap_job',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    peerId: text('peerId').notNull(),
+    peerName: text('peerName').notNull(),
+    os: text('os').notNull(),
+    address: text('address').notNull(),
+    loginUser: text('loginUser').notNull(),
+    hostKeys: text('hostKeys'),
+    status: text('status')
+      .$type<
+        'installing' | 'enrolling' | 'starting' | 'online' | 'failed' | 'cancelled' | 'interrupted'
+      >()
+      .notNull(),
+    step: text('step').$type<'installing' | 'enrolling' | 'starting'>().notNull(),
+    errorKind: text('errorKind'),
+    message: text('message'),
+    consentUrl: text('consentUrl'),
+    installPath: text('installPath'),
+    version: text('version'),
+    service: text('service'),
+    machineId: text('machineId'),
+    enrollmentId: text('enrollmentId'),
+    enrollmentSecretCipher: text('enrollmentSecretCipher'),
+    enrollmentExpiresAt: epochMs('enrollmentExpiresAt'),
+    enrollmentClaimed: bool('enrollmentClaimed').notNull().default(false),
+    createdAt: epochMs('createdAt').notNull(),
+    updatedAt: epochMs('updatedAt').notNull(),
+  },
+  (t) => [
+    index('runner_bootstrap_job_team_updated_idx').on(t.teamId, t.updatedAt),
+    uniqueIndex('runner_bootstrap_job_active_peer_idx')
+      .on(t.peerId)
+      .where(sql`${t.status} in ('installing', 'enrolling', 'starting')`),
+  ],
+);
+
+export const computer = sqliteTable(
+  'computer',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id),
+    scope: text('scope').$type<'private'>().notNull().default('private'),
+    scopeKey: text('scopeKey').notNull(),
+    machineId: text('machineId')
+      .notNull()
+      .references(() => machine.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<'orb' | 'browser'>().notNull().default('orb'),
+    providerRef: text('providerRef').notNull(),
+    state: text('state').$type<ComputerState>().notNull().default('stopped'),
+    runningSince: epochMs('runningSince'),
+    executionStepId: text('executionStepId'),
+    executionLeaseExpiresAt: epochMs('executionLeaseExpiresAt'),
+    executionFence: integer('executionFence').notNull().default(0),
+    controlHolder: text('controlHolder').$type<ComputerControlHolder>().notNull().default('none'),
+    controlLeaseId: text('controlLeaseId'),
+    controlLeaseExpiresAt: epochMs('controlLeaseExpiresAt'),
+    controlFence: integer('controlFence').notNull().default(0),
+    screenGeneration: integer('screenGeneration').notNull().default(0),
+    handoffReason: text('handoffReason').$type<'login' | 'model'>(),
+    handoffStepId: text('handoffStepId'),
+    handoffRequestedAt: epochMs('handoffRequestedAt'),
+    createdAt: epochMs('createdAt').notNull(),
+    updatedAt: epochMs('updatedAt').notNull(),
+  },
+  (t) => [uniqueIndex('computer_scope_key_idx').on(t.scopeKey)],
+);
+
+export const computerCall = sqliteTable(
+  'computer_call',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id),
+    stepId: text('stepId').notNull(),
+    toolCallId: text('toolCallId').notNull(),
+    machineId: text('machineId')
+      .notNull()
+      .references(() => machine.id, { onDelete: 'cascade' }),
+    computerId: text('computerId').references(() => computer.id, { onDelete: 'set null' }),
+    tool: text('tool').$type<ComputerTool>().notNull(),
+    replaySafe: bool('replaySafe').notNull(),
+    params: json<Record<string, unknown>>('params').notNull(),
+    state: text('state').$type<ComputerCallState>().notNull().default('dispatched'),
+    lastSeq: integer('lastSeq').notNull().default(0),
+    outputHead: text('outputHead').notNull().default(''),
+    outputTail: text('outputTail').notNull().default(''),
+    outputChars: integer('outputChars').notNull().default(0),
+    resultText: text('resultText'),
+    resultImages: json<ComputerImage[] | null>('resultImages'),
+    exitCode: integer('exitCode'),
+    errorMessage: text('errorMessage'),
+    errorDelivery: text('errorDelivery').$type<'not_delivered' | 'unknown'>(),
+    workspace: text('workspace'),
+    deadlineAt: epochMs('deadlineAt').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+    startedAt: epochMs('startedAt'),
+    finishedAt: epochMs('finishedAt'),
+  },
+  (t) => [
+    index('computer_call_step_idx').on(t.stepId),
+    index('computer_call_machine_state_idx').on(t.machineId, t.state),
+  ],
+);
+
+export const skillAudit = sqliteTable('skill_audit', {
+  id: text('id').primaryKey(),
+  skillId: text('skillId').notNull(),
+  actorType: text('actorType').notNull(),
+  actorId: text('actorId').notNull(),
+  action: text('action').notNull(),
+  bytes: integer('bytes').notNull(),
+  createdAt: epochMs('createdAt').notNull(),
+});
+
+export const computerSkill = sqliteTable(
+  'computer_skill',
+  {
+    machineId: text('machineId')
+      .notNull()
+      .references(() => machine.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').notNull(),
+    contentHash: text('contentHash').notNull(),
+    modifiedAtMs: epochMs('modifiedAtMs').notNull(),
+    reportedAt: epochMs('reportedAt').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.machineId, t.name] }),
+    index('computer_skill_name_idx').on(t.name),
+  ],
+);
+
+export const provider = sqliteTable('provider', {
+  id: text('id').primaryKey(),
+  teamId: text('teamId')
+    .notNull()
+    .references(() => team.id),
+  kind: text('kind').notNull().default('custom'),
+  providerId: text('providerId').notNull(),
+  label: text('label').notNull(),
+  accountName: text('accountName'),
+  baseUrl: text('baseUrl').notNull(),
+  api: text('api').$type<ProviderApi>().notNull(),
+  authHeader: bool('authHeader').notNull().default(true),
+  compat: json<ProviderCompat>('compat').notNull(),
+  models: json<ProviderModel[]>('models').notNull().default(sql`'[]'`),
+  apiKeyCipher: text('apiKeyCipher'),
+  createdBy: text('createdBy').notNull(),
+  createdAt: epochMs('createdAt').notNull(),
+  updatedAt: epochMs('updatedAt').notNull(),
+});
+
+export const secret = sqliteTable(
+  'secret',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id),
+    projectId: text('projectId').references(() => project.id),
+    name: text('name').notNull(),
+    description: text('description'),
+    valueCipher: text('valueCipher'),
+    delivery: text('delivery').$type<SecretDelivery>().notNull().default('plaintext'),
+    httpOrigin: text('httpOrigin'),
+    httpHeader: text('httpHeader'),
+    httpTemplate: text('httpTemplate'),
+    policyRevision: integer('policyRevision').notNull().default(1),
+    envSeal: text('envSeal'),
+    usernameCipher: text('usernameCipher'),
+    updatedAt: epochMs('updatedAt'),
+  },
+  (t) => [
+    check(
+      'secret_delivery_policy',
+      sql`(${t.delivery} = 'http' AND ${t.httpOrigin} IS NOT NULL AND ${t.httpHeader} IS NOT NULL AND ${t.httpTemplate} IS NOT NULL) OR (${t.delivery} = 'plaintext' AND ${t.httpOrigin} IS NULL AND ${t.httpHeader} IS NULL AND ${t.httpTemplate} IS NULL)`,
+    ),
+  ],
+);
+
+export const apiKey = sqliteTable('api_key', {
+  id: text('id').primaryKey(),
+  teamId: text('teamId')
+    .notNull()
+    .references(() => team.id),
+  name: text('name'),
+  gitAccess: bool('gitAccess').notNull().default(false),
+  mcpAccess: bool('mcpAccess').notNull().default(false),
+  machineAccess: bool('machineAccess').notNull().default(false),
+  toolGrants: json<{ read: string[]; write: string[] }>('toolGrants').notNull(),
+  keyHash: text('keyHash').notNull(),
+  masked: text('masked').notNull(),
+  createdAt: epochMs('createdAt').notNull(),
+  claimGeneration: integer('claimGeneration'),
+});
+
+export const pairedDevice = sqliteTable(
+  'paired_device',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id),
+    name: text('name').notNull(),
+    tokenHash: text('tokenHash').notNull(),
+    masked: text('masked').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+    lastSeenAt: epochMs('lastSeenAt'),
+  },
+  (t) => [uniqueIndex('paired_device_tokenHash_unique').on(t.tokenHash)],
+);
+
+export const pairingGrant = sqliteTable(
+  'pairing_grant',
+  {
+    id: text('id').primaryKey(),
+    codeHash: text('codeHash').notNull(),
+    expiresAt: epochMs('expiresAt').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+    revokedAt: epochMs('revokedAt'),
+    redeemedAt: epochMs('redeemedAt'),
+  },
+  (t) => [uniqueIndex('pairing_grant_codeHash_unique').on(t.codeHash)],
+);
+
+export const browserSession = sqliteTable(
+  'browser_session',
+  {
+    id: text('id').primaryKey(),
+    tokenHash: text('tokenHash').notNull(),
+    kind: text('kind').notNull(),
+    deviceId: text('deviceId').references(() => pairedDevice.id, { onDelete: 'cascade' }),
+    expiresAt: epochMs('expiresAt').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [uniqueIndex('browser_session_tokenHash_unique').on(t.tokenHash)],
+);
+
+export const routingRule = sqliteTable(
+  'routing_rule',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id),
+    use: text('use').$type<RouteUse>().notNull(),
+    provider: text('provider').notNull(),
+    modelId: text('modelId').notNull(),
+    thinkingLevel: text('thinkingLevel'),
+    machineId: text('machineId').references(() => machine.id),
+    requiredCapabilities: json<RequiredCapabilities | null>('requiredCapabilities'),
+    seededFromAgentId: text('seededFromAgentId'),
+    createdAt: epochMs('createdAt').notNull(),
+    updatedAt: epochMs('updatedAt').notNull(),
+  },
+  (t) => [uniqueIndex('routing_rule_team_use_unique').on(t.teamId, t.use)],
+);
+
+export const workPolicy = sqliteTable(
+  'work_policy',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id),
+    use: text('use').$type<'session' | 'review'>().notNull(),
+    tools: json<string[]>('tools').notNull(),
+    mcpServers: json<string[]>('mcpServers').notNull(),
+    skillsAllowlist: json<string[] | null>('skillsAllowlist'),
+    defaultSkill: text('defaultSkill'),
+    secrets: json<string[]>('secrets').notNull(),
+    seededFromAgentId: text('seededFromAgentId'),
+    createdAt: epochMs('createdAt').notNull(),
+    updatedAt: epochMs('updatedAt').notNull(),
+  },
+  (t) => [uniqueIndex('work_policy_team_use_unique').on(t.teamId, t.use)],
+);
+
+export const stepRoute = sqliteTable(
+  'step_route',
+  {
+    stepId: text('stepId').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id),
+    kind: text('kind').$type<StepKind>().notNull(),
+    difficulty: text('difficulty').$type<'easy' | 'standard' | 'hard'>().notNull(),
+    harness: text('harness').$type<'claude-code' | 'pi' | 'devin' | 'antigravity'>(),
+    provider: text('provider'),
+    modelId: text('modelId'),
+    machineId: text('machineId'),
+    reason: text('reason').notNull(),
+    rejected:
+      json<{ modelId: string; machineId: string | null; why: string }[]>('rejected').notNull(),
+    decidedAt: epochMs('decidedAt').notNull(),
+  },
+  (t) => [index('step_route_team_decided_idx').on(t.teamId, t.decidedAt)],
+);
+
+export const claudeSubscription = sqliteTable(
+  'claude_subscription',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    accountName: text('accountName'),
+    tokenCipher: text('tokenCipher').notNull(),
+    expiresAt: epochMs('expiresAt'),
+    enabledAt: epochMs('enabledAt'),
+    quotaWindows: json<ClaudeRateLimitWindow[] | null>('quotaWindows'),
+    models: json<ClaudeSubscriptionModel[] | null>('models'),
+    lastCheck: json<SubscriptionCheck | null>('lastCheck'),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [
+    uniqueIndex('claude_subscription_one_enabled')
+      .on(t.teamId)
+      .where(sql`${t.enabledAt} is not null`),
+  ],
+);
+
+export const devinSubscription = sqliteTable(
+  'devin_subscription',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    accountName: text('accountName'),
+    tokenCipher: text('tokenCipher').notNull(),
+    expiresAt: epochMs('expiresAt'),
+    enabledAt: epochMs('enabledAt'),
+    models: json<DevinSubscriptionModel[]>('models').notNull().default(sql`'[]'`),
+    lastCheck: json<SubscriptionCheck | null>('lastCheck'),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [
+    uniqueIndex('devin_subscription_one_enabled')
+      .on(t.teamId)
+      .where(sql`${t.enabledAt} is not null`),
+  ],
+);
+
+export const antigravitySubscription = sqliteTable(
+  'antigravity_subscription',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    accountName: text('accountName'),
+    tokenCipher: text('tokenCipher'),
+    runnerId: text('runnerId'),
+    expiresAt: epochMs('expiresAt'),
+    enabledAt: epochMs('enabledAt'),
+    quotaWindows: json<ClaudeSubscriptionQuotaWindow[] | null>('quotaWindows'),
+    models: json<AntigravitySubscriptionModel[]>('models').notNull().default(sql`'[]'`),
+    lastCheck: json<SubscriptionCheck | null>('lastCheck'),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [
+    uniqueIndex('antigravity_subscription_one_enabled')
+      .on(t.teamId)
+      .where(sql`${t.enabledAt} is not null`),
+  ],
+);
+
+export const mcpConnector = sqliteTable(
+  'mcp_connector',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    slug: text('slug').notNull(),
+    label: text('label').notNull(),
+    catalogId: text('catalogId'),
+    transport: text('transport').$type<McpConnectorTransport>().notNull().default('http'),
+    url: text('url'),
+    headerNames: json<string[]>('headerNames').notNull(),
+    valuesCipher: text('valuesCipher'),
+    authKind: text('authKind').$type<McpConnectorAuthKind>().notNull().default('none'),
+    oauthMeta: json<McpConnectorOAuthMeta>('oauthMeta'),
+    oauthCipher: text('oauthCipher'),
+    authRevision: integer('authRevision').notNull().default(0),
+    tokenGeneration: integer('tokenGeneration').notNull().default(0),
+    status: text('status').$type<McpConnectorStatus>().notNull(),
+    statusReason: text('statusReason'),
+    toolCount: integer('toolCount'),
+    toolsJson: json<McpConnectorTool[]>('toolsJson'),
+    composioSession: text('composioSession'),
+    composioAccount: text('composioAccount'),
+    checkedAt: epochMs('checkedAt'),
+    createdAt: epochMs('createdAt').notNull(),
+    updatedAt: epochMs('updatedAt').notNull(),
+  },
+  (t) => [
+    uniqueIndex('mcp_connector_team_slug_idx').on(t.teamId, t.slug),
+    check(
+      'mcp_connector_status',
+      sql`${t.status} in ('unchecked', 'connected', 'needs_auth', 'error', 'revoked')`,
+    ),
+    check('mcp_connector_transport', sql`${t.transport} in ('http')`),
+    check(
+      'mcp_connector_auth_kind',
+      sql`${t.authKind} in ('none', 'static', 'oauth', 'github-app', 'composio')`,
+    ),
+  ],
+);
+
+export const githubConnection = sqliteTable(
+  'github_connection',
+  {
+    githubUserId: integer('githubUserId'),
+    githubName: text('githubName'),
+    teamId: text('teamId')
+      .primaryKey()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    login: text('login').notNull(),
+    accessTokenCipher: text('accessTokenCipher').notNull(),
+    refreshTokenCipher: text('refreshTokenCipher'),
+    accessTokenExpiresAt: epochMs('accessTokenExpiresAt'),
+    refreshTokenExpiresAt: epochMs('refreshTokenExpiresAt'),
+    appClientId: text('appClientId'),
+    connectionGeneration: text('connectionGeneration'),
+    refreshLeaseUntil: epochMs('refreshLeaseUntil'),
+    disconnectedReason: text('disconnectedReason'),
+    webhookTokenHash: text('webhookTokenHash'),
+    webhookMasked: text('webhookMasked'),
+    webhookDeliveries: json<string[]>('webhookDeliveries'),
+    webhookLastUsedAt: epochMs('webhookLastUsedAt'),
+    scope: text('scope').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [uniqueIndex('github_connection_webhookTokenHash_unique').on(t.webhookTokenHash)],
+);

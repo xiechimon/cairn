@@ -410,6 +410,32 @@ function tableKeys(source, table) {
   return keys;
 }
 
+function listSchemaFiles(base) {
+  if (base === null) {
+    const out = ['apps/server/src/db/schema.ts'];
+    const dir = join(REPO_ROOT, 'apps/server/src/db/schema');
+    if (existsSync(dir)) {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isFile() && entry.name.endsWith('.ts')) {
+          out.push(`apps/server/src/db/schema/${entry.name}`);
+        }
+      }
+    }
+    return out;
+  }
+  const tree = runGit(['ls-tree', '-r', '--name-only', base, '--', 'apps/server/src/db/schema'], {
+    allowMissing: true,
+  });
+  const nested =
+    tree === null
+      ? []
+      : tree
+          .split('\n')
+          .map((line) => line.trim())
+          .filter((line) => line.endsWith('.ts'));
+  return ['apps/server/src/db/schema.ts', ...nested];
+}
+
 function deviceSurface(base) {
   const surface = new Map();
   const read = (path) =>
@@ -418,6 +444,9 @@ function deviceSurface(base) {
         ? readFileSync(join(REPO_ROOT, path), 'utf8')
         : null
       : gitShow(base, path);
+  const schemaSources = listSchemaFiles(base)
+    .map((path) => read(path))
+    .filter((source) => source !== null);
   for (const sourceDef of DEVICE_SOURCES) {
     const keys = new Set();
     for (const path of sourceDef.files) {
@@ -428,8 +457,7 @@ function deviceSurface(base) {
         for (const key of schema) keys.add(key);
       }
     }
-    const schemaSource = read('apps/server/src/db/schema.ts');
-    if (schemaSource !== null) {
+    for (const schemaSource of schemaSources) {
       for (const table of sourceDef.tables) {
         for (const key of tableKeys(schemaSource, table)) keys.add(key);
       }

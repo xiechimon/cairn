@@ -1,6 +1,6 @@
 [
   {
-    "path": "apps/server/src/db/schema.ts",
+    "path": "apps/server/src/db/schema/builds.ts",
     "name": "buildOutcomeBackfill",
     "reason": "Drizzle schema table retained to avoid schema migration drift."
   },
