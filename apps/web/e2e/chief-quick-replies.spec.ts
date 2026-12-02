@@ -37,6 +37,13 @@ const pendingQuestion: Row = {
 const chips = (page: Page) =>
   page.getByTestId('home-c').getByTestId('chief-quick-replies').getByTestId('chief-quick-reply');
 
+async function waitForQuickReplyLayout(page: Page) {
+  await page
+    .locator('[data-slot="message-scroller-viewport"][data-pending-scroll]')
+    .waitFor({ state: 'detached' });
+  await chips(page).first().waitFor({ state: 'visible' });
+}
+
 function state(over: Partial<MockState> = {}): MockState {
   return { threads: [THREAD], messages: [...TURN], todos: [], ...over };
 }
@@ -52,6 +59,7 @@ for (const count of [1, 2, 3]) {
     }));
     await page.goto('/app');
     await expect(chips(page)).toHaveText(replies);
+    await waitForQuickReplyLayout(page);
     const bounds = await chips(page).evaluateAll((els) => els.map((el) => ({
       height: el.getBoundingClientRect().height,
       left: el.getBoundingClientRect().left,
@@ -68,6 +76,7 @@ test('shows the latest reply suggestions under the reply as outlined, keyboard-r
   await mockLive(page, state());
   await page.goto('/app');
   await expect(chips(page)).toHaveText(REPLIES);
+  await waitForQuickReplyLayout(page);
   await expect(page.getByRole('group', { name: '建议回复' })).toBeVisible();
   await expect(page.getByText('suggest_replies')).toHaveCount(0);
   await expect(page.getByTestId('chief-stream').getByTestId('chief-quick-replies')).toHaveCount(1);
@@ -134,6 +143,7 @@ test('long legacy suggestions stay on one line and preview and send their full t
   );
   await page.goto('/app');
   await expect(chips(page)).toHaveText([text]);
+  await waitForQuickReplyLayout(page);
   const size = await chips(page).first().evaluate((el) => ({
     height: el.clientHeight,
     contentHeight: el.scrollHeight,

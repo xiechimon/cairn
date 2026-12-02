@@ -30,6 +30,11 @@ const names = (page: Page) =>
     rows.map((row) => row.getAttribute('data-instance-id')),
   );
 
+async function waitForKeyboardDragReady(page: Page) {
+  await expect(page.locator('[id^="DndLiveRegion-"]')).toContainText('移到第');
+  await page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+}
+
 function mount(
   page: Page,
   saved: string[][],
@@ -102,13 +107,10 @@ test('the keyboard moves a provider with Space and the arrow keys', async ({ pag
     .focus();
   await page.keyboard.press('Space');
   await expect(page.locator('[data-dragging="true"]')).toHaveCount(1);
+  await waitForKeyboardDragReady(page);
   const dragged = page.locator('[data-instance-id="provider:p-a"]');
-  await expect
-    .poll(async () => {
-      await page.keyboard.press('ArrowDown');
-      return dragged.getAttribute('style');
-    })
-    .toMatch(/translate3d\(0px, -/);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => dragged.getAttribute('style')).toMatch(/translate3d\(0px, -/);
   await page.keyboard.press('Space');
 
   const moved = ['provider:p-a', 'subscription:sub-d1', 'provider:p-b'];
@@ -129,13 +131,10 @@ test('a failed save puts the previous order back and says so', async ({ page }) 
     .focus();
   await page.keyboard.press('Space');
   await expect(page.locator('[data-dragging="true"]')).toHaveCount(1);
+  await waitForKeyboardDragReady(page);
   const shifted = page.locator('[data-instance-id="subscription:sub-d1"]');
-  await expect
-    .poll(async () => {
-      await page.keyboard.press('ArrowUp');
-      return shifted.getAttribute('style');
-    })
-    .toMatch(/translate3d\(0px, [1-9]/);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => shifted.getAttribute('style')).toMatch(/translate3d\(0px, [1-9]/);
   await page.keyboard.press('Space');
 
   await expect(page.getByText('顺序未能保存，已恢复原来的顺序。')).toBeVisible();
@@ -180,13 +179,10 @@ test('A10: hovering or focusing a provider row adds no move buttons and leaves q
   await rowButton.focus();
   await page.keyboard.press('Space');
   await expect(page.locator('[data-dragging="true"]')).toHaveCount(1);
+  await waitForKeyboardDragReady(page);
   const shifted = page.locator('[data-instance-id="provider:p-a"]');
-  await expect
-    .poll(async () => {
-      await page.keyboard.press('ArrowUp');
-      return shifted.getAttribute('style');
-    })
-    .toMatch(/translate3d\(0px, [1-9]/);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => shifted.getAttribute('style')).toMatch(/translate3d\(0px, [1-9]/);
   await page.keyboard.press('Space');
 
   const moved = ['subscription:sub-claude', 'provider:p-a', 'provider:p-b'];
