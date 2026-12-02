@@ -59,7 +59,9 @@ import {
   MODEL_SOURCE_RUNTIME_LABELS,
   missingSetupCommand,
   normalizeCairnToolName,
+  OWN_BROWSER_TOOL,
   orchestratedTodoIdOf,
+  ownBrowserSetupOf,
   PLACEHOLDER_TITLE_FALLBACK,
   PLAN_SECTIONS,
   parseAgentTodoText,
@@ -2603,6 +2605,13 @@ function collectChiefStream(
     const memoryReceipt = call !== null ? memoryReceiptItemOf(call, m.id) : null;
     if (memoryReceipt !== null) {
       if (!eventTurn) items.push(memoryReceipt);
+      continue;
+    }
+    if (call?.name === OWN_BROWSER_TOOL && call.endedAt !== undefined) {
+      const setup = ownBrowserSetupOf(toolResultText(call.result) ?? '');
+      const stale = items.findIndex((item) => item.kind === 'own-browser-setup');
+      if (stale !== -1) items.splice(stale, 1);
+      if (setup !== null) items.push({ kind: 'own-browser-setup', id: m.id, setup });
       continue;
     }
     if (call !== null && isOwnComputerTool(call.name)) continue;

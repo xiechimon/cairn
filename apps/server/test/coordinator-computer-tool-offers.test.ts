@@ -14,6 +14,7 @@ const computerNames = (desktopTools: boolean, ownComputer = desktopTools) =>
   coordinatorToolDefs({
     desktopTools,
     ownComputer,
+    ownBrowser: desktopTools && ownComputer,
     workspaceTools: desktopTools,
     agentBrowser: desktopTools,
     takeover: desktopTools,

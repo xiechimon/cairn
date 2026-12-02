@@ -1,5 +1,14 @@
 import { describe, expect, test } from 'vitest';
-import { ownComputerCallSummary, ownComputerHardlineRefusal } from '../src/index.js';
+import {
+  CORE_COORDINATOR_TOOLS,
+  formatOwnBrowserSetup,
+  isOwnComputerTool,
+  OWN_BROWSER_TOOL,
+  ownBrowserSetupOf,
+  ownComputerCallSummary,
+  ownComputerHardlineRefusal,
+  ownComputerTools,
+} from '../src/index.js';
 import { OWN_COMPUTER_TOOLS } from '../src/protocol/own-computer.js';
 
 describe("the owner's Mac hardline list", () => {
@@ -177,15 +186,56 @@ describe('call summaries for the activity log', () => {
   });
 });
 
-describe('own-computer Chrome tool descriptions', () => {
-  test.each(['user_computer_observe', 'user_computer_act'])(
-    '%s says Chrome is for an explicit own-browser request and never takes the keyboard without consent',
+describe("the user's own Chrome goes through Browser MCP", () => {
+  test.each(['user_computer_observe', 'user_computer_act', 'user_computer_shell'])(
+    '%s sends web pages to the agent browser or user_computer_browser, never to app Google Chrome',
     (name) => {
       const description = OWN_COMPUTER_TOOLS.find((tool) => tool.name === name)?.description ?? '';
-      expect(description).toContain('Google Chrome');
-      expect(description).toContain('explicitly asks for their own browser');
-      expect(description).toContain('agent-browser stays the default');
+      expect(description).not.toContain('use app Google Chrome');
+      expect(description).toContain('user_computer_browser');
+    },
+  );
+
+  test.each(['user_computer_observe', 'user_computer_act'])(
+    '%s never takes the keyboard without consent',
+    (name) => {
+      const description = OWN_COMPUTER_TOOLS.find((tool) => tool.name === name)?.description ?? '';
       expect(description).toContain('allowForeground true');
     },
   );
+
+  test('user_computer_browser is offered only when the runner reports it', () => {
+    expect(ownComputerTools().map((tool) => tool.name)).not.toContain(OWN_BROWSER_TOOL);
+    const def = ownComputerTools({ browser: true }).find((tool) => tool.name === OWN_BROWSER_TOOL);
+    expect(def?.description).toContain('signed-in sessions');
+    expect(def?.description).toContain('background tabs');
+    expect(def?.description).toContain(
+      'Never script Chrome through user_computer_shell, osascript',
+    );
+    expect(isOwnComputerTool(OWN_BROWSER_TOOL)).toBe(true);
+    expect(CORE_COORDINATOR_TOOLS.has(OWN_BROWSER_TOOL)).toBe(true);
+  });
+
+  test('a setup state round-trips through the call result text', () => {
+    for (const setup of [
+      { state: 'not-connected' as const },
+      { state: 'pairing' as const, code: '482 913' },
+      { state: 'pairing' as const, code: null },
+      { state: 'paused' as const },
+    ])
+      expect(
+        ownBrowserSetupOf(
+          `computer error: ${formatOwnBrowserSetup(setup)} (the action did not run)`,
+        ),
+      ).toEqual(setup);
+    expect(ownBrowserSetupOf('✓ goto https://example.com')).toBeNull();
+  });
+
+  test('the call summary is the first command line', () => {
+    expect(
+      ownComputerCallSummary(OWN_BROWSER_TOOL, {
+        commands: 'goto https://example.com\nsnapshot -i',
+      }),
+    ).toBe('goto https://example.com');
+  });
 });

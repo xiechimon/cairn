@@ -113,6 +113,7 @@ const T1_ALLOWED_LATIN = new Set([
   'keys',
   'information',
   'allow',
+  'resume',
 ]);
 
 const DESIGN_EXEMPT = /^(?:design\/|vendor-open-design\/)/;

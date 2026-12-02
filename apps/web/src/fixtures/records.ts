@@ -15,6 +15,7 @@ import {
   type MachineOsPlatform,
   type MemoryRecord,
   type ModelSource,
+  type OwnBrowserSetup,
   type PermissionState,
   PHASE_VALUES,
   type Phase,
@@ -634,6 +635,7 @@ export type ChiefStreamItem =
   | { kind: 'handoff'; todoId: string; id?: string }
   | { kind: 'report-ack'; id: string; todoId: string; buildId: string }
   | { kind: 'browser-entry'; id: string; url: string }
+  | { kind: 'own-browser-setup'; id: string; setup: OwnBrowserSetup }
   | {
       kind: 'takeover';
       id: string;

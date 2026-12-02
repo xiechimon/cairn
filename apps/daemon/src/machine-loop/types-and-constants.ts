@@ -6,6 +6,7 @@ import type { DaemonOtel } from '../backend/otel.js';
 import type { AntigravityManaged } from '../backend/runtime-channels.js';
 import type { ClaudeCodeAuthProbe } from '../claude-code-auth.js';
 import type { HostScreen } from '../computer/host-screen.js';
+import type { OwnBrowser } from '../computer/own-browser.js';
 import type { ComputerPresenceSource } from '../computer/presence.js';
 import type { ComputerProvider, ScopedComputerProviders } from '../computer/provider.js';
 import type { DaemonConfig } from '../config.js';
@@ -54,6 +55,7 @@ export interface MachineLoopOpts {
   capEnv?: NodeJS.ProcessEnv;
   hostComputer?: ComputerProvider;
   hostScreen?: HostScreen;
+  ownBrowser?: OwnBrowser | null;
   computerProvider?: ScopedComputerProviders;
   heartbeatIntervalMs?: number;
   idleSleepPrevention?: boolean;

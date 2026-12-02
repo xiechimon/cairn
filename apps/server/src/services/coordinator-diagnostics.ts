@@ -18,6 +18,7 @@ import { readDeployStatus } from './deploy-status.js';
 import { teamOffersDesktop } from './machine-computer.js';
 import type { MachineDeps } from './machine-deps.js';
 import {
+  ownBrowserOffered,
   ownComputerOffered,
   ownComputerTarget,
   ownComputerWorkspaceOffered,
@@ -120,6 +121,7 @@ export function resolveCoordinatorRemoteTools(
       desktopTools: desktop,
       ownComputer,
       ownComputerWorkspace: threadRow !== null && ownComputerWorkspaceOffered(deps, threadRow.id),
+      ownBrowser: threadRow !== null && ownBrowserOffered(deps, threadRow.id),
       ...browserOffer,
       ...(options.includeSubagent === undefined
         ? {}

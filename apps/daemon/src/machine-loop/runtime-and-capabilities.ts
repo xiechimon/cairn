@@ -26,6 +26,7 @@ import {
   agentDesktopInstallRoot,
   createAgentDesktopManaged,
 } from '../backend/agent-desktop-managed.js';
+import { browserMcpOpener, resolveBrowserMcp, userChromeInstalled } from '../backend/browsermcp.js';
 import { createClaudeCodeBackend } from '../backend/claude-code.js';
 import { readCodexLogin } from '../backend/codex-login.js';
 import { createDevinUpdateNormalizer } from '../backend/devin-acp.js';
@@ -50,6 +51,7 @@ import { readClaudeCodeReport } from '../claude-code-models.js';
 import type { AgentBrowserInstall } from '../computer/agent-browser.js';
 import { HostComputerProvider } from '../computer/host.js';
 import { createHostScreen, type HostScreen } from '../computer/host-screen.js';
+import { createOwnBrowser, type OwnBrowser } from '../computer/own-browser.js';
 import type { ComputerProvider, ScopedComputerProviders } from '../computer/provider.js';
 import { realDisplayUnreachableReason } from '../computer/real-display.js';
 import { RealScreen, realScreenHelper } from '../computer/real-screen.js';
@@ -90,6 +92,7 @@ export interface MachineRuntimeContext {
   hostConfinement: ReturnType<typeof runnerHostShellConfinement> | undefined;
   hostComputer: ComputerProvider | undefined;
   hostScreen: HostScreen | undefined;
+  ownBrowser: OwnBrowser | null;
   realScreen: RealScreen | undefined;
   computerProvider: ScopedComputerProviders | undefined;
   browserSupported: boolean;
@@ -299,6 +302,19 @@ export async function setupMachineRuntimes(opts: {
           ...(hostComputer ? { shell: hostComputer } : {}),
         });
   const computerProvider = loopOpts.computerProvider ?? realScreen;
+  const browserMcp =
+    loopOpts.ownBrowser === undefined &&
+    loopOpts.hostComputer === undefined &&
+    hostComputer &&
+    userChromeInstalled(platform, capEnv)
+      ? resolveBrowserMcp()
+      : null;
+  const ownBrowser =
+    loopOpts.ownBrowser !== undefined
+      ? loopOpts.ownBrowser
+      : browserMcp !== null
+        ? createOwnBrowser(browserMcpOpener(browserMcp))
+        : null;
   const browserSupported =
     loopOpts.computerProvider === undefined && agentBrowserSupported(platform, process.arch);
   const agentBrowserRuntime = browserSupported
@@ -462,6 +478,7 @@ export async function setupMachineRuntimes(opts: {
       ...(realScreen && hostComputer ? { computerKind: 'host' as const } : {}),
       ...(hostComputer ? { ownComputerShell: true as const } : {}),
       ...(hostScreen ? { ownComputer: true as const } : {}),
+      ...(ownBrowser !== null ? { ownBrowser: true as const } : {}),
       ...(reach !== undefined ? { agentReach: reach } : {}),
       ...(scraper !== undefined ? { scrapling: scraper } : {}),
       ...(hostPermissions !== undefined ? { hostPermissions } : {}),
@@ -765,6 +782,7 @@ export async function setupMachineRuntimes(opts: {
     hostConfinement,
     hostComputer,
     hostScreen,
+    ownBrowser,
     realScreen,
     computerProvider,
     browserSupported,

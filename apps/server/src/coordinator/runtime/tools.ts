@@ -4,6 +4,7 @@ import {
   COORDINATOR_WORKSPACE_TOOLS,
   coordinatorToolSourceId,
   type MachineAskBody,
+  OWN_BROWSER_TOOL_DEF,
   OWN_COMPUTER_TOOLS,
   parseConnectorToolName,
   parseImageToolPayload,
@@ -68,9 +69,12 @@ function imageReadMarker(fileName: string | undefined, read: AttachmentImageText
 }
 
 const RELAY_COMPUTER_TOOL_NAMES: ReadonlySet<string> = new Set(
-  [...COMPUTER_DESKTOP_TOOLS, ...OWN_COMPUTER_TOOLS, ...COORDINATOR_WORKSPACE_TOOLS].map(
-    (def) => def.name,
-  ),
+  [
+    ...COMPUTER_DESKTOP_TOOLS,
+    ...OWN_COMPUTER_TOOLS,
+    OWN_BROWSER_TOOL_DEF,
+    ...COORDINATOR_WORKSPACE_TOOLS,
+  ].map((def) => def.name),
 );
 
 export const SCREENSHOT_UNAVAILABLE =
@@ -652,6 +656,7 @@ export function coordinatorToolsExtension(
     desktopTools?: boolean;
     ownComputer?: boolean;
     ownComputerWorkspace?: boolean;
+    ownBrowser?: boolean;
     agentBrowser?: boolean;
     takeover?: boolean;
     workspaceTools?: boolean;

@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -508,7 +508,12 @@ describe('computer dispatcher: cancel, retry and shutdown', () => {
     const running = dispatcher.dispatch(
       call({ command: script('hang.sh', `sleep 60 & echo $! >> ${pidFile}\nsleep 60\n`) }),
     );
-    await new Promise((r) => setTimeout(r, 500));
+    const startedBy = Date.now() + KILL_GUARD_MS;
+    while (
+      (!existsSync(pidFile) || readFileSync(pidFile, 'utf8').trim() === '') &&
+      Date.now() < startedBy
+    )
+      await new Promise((r) => setTimeout(r, 20));
     await dispatcher.close();
     await running;
     expect(api.frames.at(-1)).toMatchObject({ kind: 'error', delivery: 'unknown' });

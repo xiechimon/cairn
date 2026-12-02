@@ -57,7 +57,11 @@ import {
   hydrateMissingConnectorTools,
   mcpConnectorDepsOf,
 } from '../services/mcp-servers.js';
-import { ownComputerOffered, ownComputerWorkspaceOffered } from '../services/own-computer.js';
+import {
+  ownBrowserOffered,
+  ownComputerOffered,
+  ownComputerWorkspaceOffered,
+} from '../services/own-computer.js';
 import { stepScopeProjectId } from '../services/picked-project.js';
 import { markProviderModelTextOnly } from '../services/providers.js';
 import { writeMemoryTraceGuarded } from '../services/step-groups/memory-trace.js';
@@ -374,6 +378,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       ownComputer: (threadId) => ownComputerOffered(db, threadId),
       ownComputerWorkspace: (threadId) =>
         ownComputerWorkspaceOffered({ db, machineHub: machine.machineHub }, threadId),
+      ownBrowser: (threadId) => ownBrowserOffered({ db, machineHub: machine.machineHub }, threadId),
       workspaceTools: (threadId) => coordinatorWorkspaceOffered(db, threadId),
       browserOffer: (threadId) => {
         const threadRow = db

@@ -24,6 +24,7 @@ export const COMPUTER_TOOLS = [
   'user_computer_shell',
   'user_computer_observe',
   'user_computer_act',
+  'user_computer_browser',
   'bash',
   'read',
   'edit',

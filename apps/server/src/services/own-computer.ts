@@ -1,4 +1,5 @@
 import {
+  OWN_BROWSER_TOOL,
   OWN_COMPUTER_NO_ACCESSIBILITY,
   OWN_COMPUTER_NO_MAC,
   OWN_COMPUTER_NOT_OWNER,
@@ -18,6 +19,7 @@ type OwnComputerHost = Pick<MachineRow, 'retiredAt' | 'apiKeyId' | 'capabilities
 
 export function machineServesOwnComputer(row: OwnComputerHost, tool: OwnComputerTool): boolean {
   if (row.retiredAt !== null || row.apiKeyId !== null) return false;
+  if (tool === OWN_BROWSER_TOOL) return row.capabilities?.ownBrowser === true;
   return tool === 'user_computer_shell'
     ? row.capabilities?.ownComputerShell === true
     : row.capabilities?.ownComputer === true;
@@ -73,6 +75,15 @@ export function ownComputerWorkspaceOffered(
   );
 }
 
+export function ownBrowserOffered(
+  deps: Pick<MachineDeps, 'db' | 'machineHub'>,
+  threadId: string,
+): boolean {
+  const thread = deps.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
+  if (thread === undefined || !isOwner(deps.db, thread.userId)) return false;
+  return selectedOwnComputerHost(deps, thread, OWN_BROWSER_TOOL) !== undefined;
+}
+
 export const WORKSPACE_CWD_UNSUPPORTED =
   'This computer’s Cairn runner is too old to give a step its own workspace folder, so cwd ":step-workspace" is not available. Run the command again with the default working folder or another cwd. Nothing ran.';
 
@@ -100,7 +111,7 @@ export function ownComputerTarget(
   const host = selectedOwnComputerHost(deps, thread, tool);
   if (host === undefined) return { kind: 'refused', text: OWN_COMPUTER_NO_MAC };
   if (
-    tool !== 'user_computer_shell' &&
+    (tool === 'user_computer_observe' || tool === 'user_computer_act') &&
     host.capabilities?.hostPermissions?.accessibility !== 'granted'
   )
     return { kind: 'refused', text: OWN_COMPUTER_NO_ACCESSIBILITY(host.name) };

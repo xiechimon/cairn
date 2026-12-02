@@ -389,6 +389,17 @@ export const EN: Record<string, string> = {
   打开设置: 'Open settings',
   接管: 'Take over',
   需要你登录: 'Login needed',
+  '连接你的 Chrome': 'Connect your Chrome',
+  '在 Browser MCP 扩展里点 Allow': 'Click Allow in the Browser MCP extension',
+  'Browser MCP 已暂停': 'Browser MCP is paused',
+  '在 Chrome 里安装 Browser MCP 扩展，安装后回复继续':
+    'Install the Browser MCP extension in Chrome, then reply to continue',
+  '先核对扩展弹窗里的代码，点 Allow 后回复继续':
+    'Check that the code matches the extension popup, click Allow, then reply to continue',
+  '点 Allow 后回复继续': 'Click Allow, then reply to continue',
+  '在扩展弹窗里点 Resume，然后回复继续':
+    'Click Resume in the extension popup, then reply to continue',
+  安装扩展: 'Install extension',
   交还: 'Give back',
   '你在操作，Coordinator 先等着': 'You are in control; the Coordinator is waiting',
   浏览器: 'Browser',

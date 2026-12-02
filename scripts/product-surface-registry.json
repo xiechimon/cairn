@@ -8,6 +8,11 @@
     },
     {
       "type": "runner-device-field",
+      "key": "machine.capabilities.ownBrowser",
+      "userScenario": "Nothing to set: a runner on a computer where Google Chrome or Chromium is installed (Mac, Linux or Windows) reports that it can drive the user's own signed-in Chrome, so when they ask the Coordinator to use their Chrome it opens background tabs there; until the Browser MCP extension is installed and allowed, the chat shows one card with an install button and the pairing code."
+    },
+    {
+      "type": "runner-device-field",
       "key": "machine.capabilities.modelTurnProbe",
       "userScenario": "A Runner advertises support for a one-turn diagnostic so a subscription model test runs on the right computer without creating a task."
     },

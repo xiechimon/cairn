@@ -40,7 +40,8 @@ Data is sent to external services only when you connect an integration, enable a
 - **Explicit user-initiated actions**:
   - **In-app feedback**: Nothing is sent automatically. If you submit a feedback report in the app, Cairn writes a sanitized copy locally to `feedback.jsonl` and, unless `CAIRN_FEEDBACK_ENDPOINT` is cleared, sends the sanitized message, current route, error summary, OS/architecture/Node version, and (when log inclusion is enabled) redacted tails of recent local log files to the configured endpoint (default `https://feedback.xmon.me/submit`).
   - **macOS desktop updates**: Cairn for Mac checks GitHub Releases for newer desktop versions and downloads update packages from GitHub.
-  - **Coordinator browser on a Mac**: With Google Chrome installed, Cairn runs it without a window. Without it, the first browser call downloads Chrome's headless shell from Google (`storage.googleapis.com`). Pages the Coordinator opens receive ordinary browser requests.
+  - **Coordinator browser on a Mac**: The Runner downloads its pinned Chrome for Testing from Google (`storage.googleapis.com`) and runs it without a window, in a profile separate from your own Chrome. Pages the Coordinator opens receive ordinary browser requests.
+  - **Your own Chrome**: On a computer with Google Chrome or Chromium installed, only when you ask the Coordinator to use your own browser, the Runner starts the browser-control server bundled with Cairn, which talks on that computer to the companion extension you install from the Chrome Web Store and keeps its pairing in a folder in your home directory. Pages it opens use your Chrome profile and its signed-in sessions; nothing leaves that computer beyond the requests those pages make.
   - **Optional web tools**: Running `cairn web-tools install` or enabling Agent Reach downloads packages from GitHub and PyPI only when you invoke those commands.
 
 ## Where to ask

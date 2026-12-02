@@ -82,6 +82,7 @@ export const SUBAGENT_FORBIDDEN_TOOLS: ReadonlySet<string> = new Set([
   'user_computer_shell',
   'user_computer_act',
   'user_computer_observe',
+  'user_computer_browser',
   'computer_act',
   'computer_observe',
   'desktop_act',

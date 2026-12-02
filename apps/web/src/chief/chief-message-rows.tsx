@@ -56,6 +56,7 @@ import { TaskTrunk } from './chief-task-trunk.js';
 import { useCompactionOpen } from './compaction-dialog.js';
 import { imPlatformLabel } from './im-channel.js';
 import { MemoryReceiptRow } from './memory-receipt-row.js';
+import { OwnBrowserSetupCard } from './own-browser-setup-card.js';
 import { ApprovalAnswered, QuestionReceipt } from './question-answered-line.js';
 import { plainQuestionText } from './question-item.js';
 import { QuotedReplies } from './reply-quote-block.js';
@@ -280,6 +281,7 @@ export function chiefStreamRowKey(item: GroupedRow['item'], index: number): stri
     case 'handoff':
     case 'takeover':
     case 'browser-entry':
+    case 'own-browser-setup':
     case 'secret-request':
     case 'task-card':
     case 'runner-offline':
@@ -561,6 +563,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   if (item.kind === 'handoff') return <HandoffRow todoId={item.todoId} />;
   if (item.kind === 'takeover') return <TakeoverCard item={item} />;
   if (item.kind === 'browser-entry') return <BrowserEntryRow url={item.url} />;
+  if (item.kind === 'own-browser-setup') return <OwnBrowserSetupCard item={item} />;
   if (item.kind === 'secret-request') return <SecretRequestCard item={item} />;
   if (item.kind === 'task-card') return <TaskStartedRow todoId={item.todoId} title={item.title} />;
   if (item.kind === 'runner-offline') return <RunnerOfflineRow notice={item.notice} />;

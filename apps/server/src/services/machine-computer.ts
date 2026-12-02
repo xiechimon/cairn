@@ -19,6 +19,8 @@ import {
   isOwnComputerTool,
   type MachineComputerFramesResponse,
   type MachineComputerRelayBody,
+  OWN_BROWSER_COMMANDS_MAX_CHARS,
+  OWN_BROWSER_TOOL,
   redactSecrets,
   STAGE_ATTACHMENT_TIMEOUT_MS,
   serverText,
@@ -1009,6 +1011,19 @@ export async function forwardComputerCall(
       }
     }
     own = { machineId: target.machineId };
+    if (tool === OWN_BROWSER_TOOL) {
+      const commands = body.params.commands;
+      if (
+        typeof commands !== 'string' ||
+        commands.trim() === '' ||
+        commands.length > OWN_BROWSER_COMMANDS_MAX_CHARS
+      ) {
+        throw new HttpError(
+          400,
+          `${OWN_BROWSER_TOOL} requires a non-empty commands string of at most ${OWN_BROWSER_COMMANDS_MAX_CHARS} characters`,
+        );
+      }
+    }
     if (tool === 'user_computer_shell') {
       const hasCommand =
         typeof body.params.command === 'string' && body.params.command.trim() !== '';
@@ -1195,6 +1210,7 @@ export async function forwardComputerCall(
       machineId: own.machineId,
       computerId: null,
       hostTool: true,
+      ...(tool === OWN_BROWSER_TOOL ? { scopeKey: `own-browser:${thread.id}` } : {}),
       ...(escalatedTurn ? { hostShellEscalation: 'approved' as const } : {}),
     }).then((sent) => sent.result);
   const pinned = db

@@ -37,6 +37,7 @@ export type CoordinatorComputerToolOffer =
   | { offered: 'when_somebody_can_take_over' }
   | { offered: 'when_machine_reports_computer' }
   | { offered: 'when_owner_thread_and_team_has_mac' }
+  | { offered: 'when_owner_mac_reports_own_browser' }
   | { offered: 'when_in_server_and_team_computer_runs_workspace' }
   | { withheld: string };
 
@@ -66,6 +67,7 @@ export const COORDINATOR_COMPUTER_TOOL_OFFERS: Record<ComputerTool, CoordinatorC
     user_computer_shell: { offered: 'when_owner_thread_and_team_has_mac' },
     user_computer_observe: { offered: 'when_owner_thread_and_team_has_mac' },
     user_computer_act: { offered: 'when_owner_thread_and_team_has_mac' },
+    user_computer_browser: { offered: 'when_owner_mac_reports_own_browser' },
     bash: { offered: 'when_in_server_and_team_computer_runs_workspace' },
     read: { offered: 'when_in_server_and_team_computer_runs_workspace' },
     edit: { offered: 'when_in_server_and_team_computer_runs_workspace' },
@@ -101,6 +103,7 @@ export function coordinatorToolDefs(
     desktopTools?: boolean;
     ownComputer?: boolean;
     ownComputerWorkspace?: boolean;
+    ownBrowser?: boolean;
     agentBrowser?: boolean;
     takeover?: boolean;
     phoneComputer?: readonly string[];
@@ -130,7 +133,10 @@ export function coordinatorToolDefs(
     ...(options.desktopTools === true ? COMPUTER_DESKTOP_TOOLS : []),
     ...(options.ownComputer === true
       ? [
-          ...ownComputerTools({ workspaceCwd: options.ownComputerWorkspace === true }),
+          ...ownComputerTools({
+            workspaceCwd: options.ownComputerWorkspace === true,
+            browser: options.ownBrowser === true,
+          }),
           COORDINATOR_ATTACH_FILE_TOOL,
         ]
       : []),

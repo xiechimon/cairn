@@ -55,6 +55,7 @@ export const CORE_COORDINATOR_TOOLS: ReadonlySet<string> = new Set([
   'unschedule_todo',
   'attachment',
   'user_computer_shell',
+  'user_computer_browser',
   'attach_file',
   'browser_navigate',
   'browser_snapshot',

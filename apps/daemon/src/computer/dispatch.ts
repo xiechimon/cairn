@@ -2,10 +2,16 @@ import {
   AGENT_BROWSER_UNAVAILABLE_PREFIX,
   COMPUTER_BROWSER_TOOLS,
   COMPUTER_FRAME_TEXT_MAX_CHARS,
+  COMPUTER_IMAGES_MAX,
   COMPUTER_REPLAY_SAFE_TOOLS,
   type ComputerCall,
+  type ComputerImage,
   type ComputerTool,
+  computerImageSchema,
+  formatOwnBrowserSetup,
   isCoordinatorWorkspaceTool,
+  OWN_BROWSER_COMMANDS_MAX_CHARS,
+  OWN_BROWSER_TOOL,
   OWN_COMPUTER_TOOL_NAMES,
   ownComputerHardlineRefusal,
   sleep,
@@ -30,6 +36,7 @@ import { DesktopAccessibility } from './desktop-accessibility.js';
 import { DesktopScreen } from './desktop-screen.js';
 import { FramePoster } from './frame-poster.js';
 import type { HostScreen, ScreenCall, ScreenOutcome } from './host-screen.js';
+import { type OwnBrowser, type OwnBrowserOutcome, OwnBrowserStartFailed } from './own-browser.js';
 import {
   type ComputerProcessEvent,
   type ComputerProvider,
@@ -67,6 +74,10 @@ const CLOSE_WAIT_MS = 3_000;
 const shellParams = z.object({
   command: z.string().min(1).max(100_000),
   cwd: z.string().max(4096).optional(),
+});
+
+const ownBrowserParams = z.object({
+  commands: z.string().trim().min(1).max(OWN_BROWSER_COMMANDS_MAX_CHARS),
 });
 
 const attachFileParams = z.object({
@@ -114,6 +125,7 @@ export interface ComputerDispatcherOptions {
   stagingRoot?: string;
   workspaceFiles?: Pick<WorkspaceFileService, 'bind'>;
   screen?: HostScreen;
+  ownBrowser?: OwnBrowser;
   computer?: ScopedComputerProviders;
   logger?: Pick<DaemonLogger, 'machine'>;
   now?: () => number;
@@ -487,6 +499,70 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     });
   }
 
+  async function handleOwnBrowser(call: ComputerCall, controller: AbortController): Promise<void> {
+    const ownBrowser = options.ownBrowser;
+    if (ownBrowser === undefined) {
+      await refuse(call, NO_COMPUTER_PROVIDER_MESSAGE);
+      return;
+    }
+    const params = ownBrowserParams.safeParse(call.params);
+    if (!params.success) {
+      await refuse(call, 'commands must be a non-empty string of browser command lines');
+      return;
+    }
+    const timeoutMs = call.deadlineAt - FINAL_FRAME_MARGIN_MS - now();
+    if (timeoutMs <= 0) {
+      await refuse(call, 'Too little time was left before the call deadline, so nothing ran');
+      return;
+    }
+    const poster = posterFor(call, controller);
+    let outcome: OwnBrowserOutcome;
+    try {
+      outcome = await ownBrowser.run(call.scopeKey ?? call.stepId, params.data.commands, {
+        timeoutMs,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      await poster.finish(
+        error instanceof OwnBrowserStartFailed
+          ? { kind: 'error', message: error.message, delivery: 'not_delivered' }
+          : {
+              kind: 'error',
+              message: controller.signal.aborted
+                ? 'The browser call was stopped before it finished'
+                : 'The connection to Browser MCP was lost during the call',
+              delivery: 'unknown',
+            },
+      );
+      return;
+    }
+    if (poster.abandoned) return;
+    if (outcome.kind === 'setup') {
+      await poster.finish({
+        kind: 'error',
+        message: formatOwnBrowserSetup(outcome.setup),
+        delivery: 'not_delivered',
+      });
+      return;
+    }
+    if (outcome.kind === 'failed') {
+      await poster.finish({
+        kind: 'error',
+        message: boundBrowserError(outcome.text || 'The browser command failed'),
+        delivery: outcome.ran ? 'unknown' : 'not_delivered',
+      });
+      return;
+    }
+    const images = outcome.images
+      .filter((image): image is ComputerImage => computerImageSchema.safeParse(image).success)
+      .slice(0, COMPUTER_IMAGES_MAX);
+    await poster.finish({
+      kind: 'done',
+      text: boundBrowserText(outcome.text || 'Done'),
+      ...(images.length > 0 ? { images } : {}),
+    });
+  }
+
   function apiErrorMessage(error: unknown, fallback: string): string {
     if (error instanceof MachineApiError) {
       try {
@@ -633,6 +709,10 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       await handleAttachFile(call, controller);
       return;
     }
+    if (call.tool === OWN_BROWSER_TOOL) {
+      await handleOwnBrowser(call, controller);
+      return;
+    }
     const grant = computerGrantNeeded(call);
     if (grant !== null && call.computerGrant !== grant) {
       await refuse(call, NO_COMPUTER_GRANT_MESSAGE);
@@ -722,6 +802,7 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
         await Promise.all([
           options.host?.killAll(),
           options.screen?.killAll(),
+          options.ownBrowser?.killAll(),
           options.computer?.killAll(),
         ]);
         await Promise.race([

@@ -75,6 +75,7 @@ export interface ServerRuntimeConfig {
   onDemandConnectorSlugs?(threadId: string): ReadonlySet<string>;
   ownComputer?(threadId: string): boolean;
   ownComputerWorkspace?(threadId: string): boolean;
+  ownBrowser?(threadId: string): boolean;
   workspaceTools?(threadId: string): boolean;
   browserOffer?(threadId: string): BrowserOffer | undefined;
   providersFor?(threadId: string): readonly ProviderBinding[];
@@ -228,6 +229,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
           : { loaded: CORE_COORDINATOR_TOOLS }),
         ownComputer: config.ownComputer?.(threadId) === true,
         ownComputerWorkspace: config.ownComputerWorkspace?.(threadId) === true,
+        ownBrowser: config.ownBrowser?.(threadId) === true,
         workspaceTools: config.workspaceTools?.(threadId) === true,
         ...config.browserOffer?.(threadId),
         shuttingDown: () => shuttingDown,
@@ -259,6 +261,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         desktop: config.desktopTools?.(threadId) === true,
         ownComputer: config.ownComputer?.(threadId) === true,
         ownComputerWorkspace: config.ownComputerWorkspace?.(threadId) === true,
+        ownBrowser: config.ownBrowser?.(threadId) === true,
         workspace: config.workspaceTools?.(threadId) === true,
       });
     const canonicalDefs = (defs: readonly RemoteToolDef[]) =>

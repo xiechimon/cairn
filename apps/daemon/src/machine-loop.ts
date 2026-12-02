@@ -441,6 +441,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     stagingRoot: runtimes.stagingRoot,
     workspaceFiles: runtimes.workspaceFiles,
     ...(runtimes.hostScreen ? { screen: runtimes.hostScreen } : {}),
+    ...(runtimes.ownBrowser !== null ? { ownBrowser: runtimes.ownBrowser } : {}),
     userIdle: { probe: createUserIdleProbe() },
     ...(runtimes.computerProvider ? { computer: runtimes.computerProvider } : {}),
     cairnOrigins: runtimes.cairnOrigins,
