@@ -285,6 +285,7 @@ function cleanedBaseMeta(prev: StepStallMeta | null | undefined): StepStallMeta 
   if (prev?.lastRecoveredFromMachineId !== undefined) {
     next.lastRecoveredFromMachineId = prev.lastRecoveredFromMachineId;
   }
+  if (prev?.liveActivity !== undefined) next.liveActivity = prev.liveActivity;
   return next;
 }
 

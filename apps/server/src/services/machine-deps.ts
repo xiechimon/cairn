@@ -292,7 +292,15 @@ export function upsertChiefRow(
   deps.convHub?.publishMessage(sanitizedRow.threadId, publicFileSourceRow(stored));
 }
 
-const PROGRESS_WRITE_INTERVAL_MS = 30_000;
+export const PROGRESS_WRITE_INTERVAL_MS = 30_000;
+
+export function stepMessageCreatedAt(
+  stepRow: Pick<typeof step.$inferSelect, 'buildId' | 'claimedAt' | 'createdAt'>,
+  rawCreatedAt: number,
+): number {
+  if (isChiefConversation(stepRow.buildId)) return rawCreatedAt;
+  return Math.max(rawCreatedAt, stepRow.claimedAt ?? stepRow.createdAt);
+}
 
 export function clearedStallMeta(meta: StepStallMeta | null | undefined): {
   changed: boolean;
@@ -312,6 +320,7 @@ export function clearedStallMeta(meta: StepStallMeta | null | undefined): {
   if (meta.lastRecoveredAt !== undefined) next.lastRecoveredAt = meta.lastRecoveredAt;
   if (meta.lastRecoveredFromMachineId !== undefined)
     next.lastRecoveredFromMachineId = meta.lastRecoveredFromMachineId;
+  if (meta.liveActivity !== undefined) next.liveActivity = meta.liveActivity;
   return { changed: true, value: Object.keys(next).length > 0 ? next : null };
 }
 

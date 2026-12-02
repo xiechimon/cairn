@@ -10,6 +10,7 @@ import {
 } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { AcpToolLedger } from '../src/backend/acp/tool-ledger.js';
 import { createAcpBackend } from '../src/backend/acp.js';
 import { createDevinUpdateNormalizer } from '../src/backend/devin-acp.js';
 import type { ManagedRuntime } from '../src/backend/managed-runtime.js';
@@ -117,6 +118,135 @@ describe('devin update normalizer', () => {
       status: 'failed',
       content: [{ type: 'content', content: { type: 'text', text: 'gave up' } }],
     });
+  });
+
+  test('keeps canonical inferenceToolName without mutating title across tool_call_update or clobbering Subagent', () => {
+    const normalize = createDevinUpdateNormalizer();
+    const start = normalize(
+      toolCall({
+        toolCallId: 'exec-1',
+        title: 'Ran echo probe1',
+        kind: 'execute',
+        rawInput: { command: 'echo probe1' },
+        _meta: { 'cognition.ai/inferenceToolName': 'exec' },
+      }),
+    );
+    expect(start.update).toMatchObject({ title: 'exec' });
+
+    const progress = normalize(
+      toolCall({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'exec-1',
+        status: 'in_progress',
+        _meta: { 'cognition.ai/inferenceToolName': 'exec' },
+      }),
+    );
+    expect(progress.update).toMatchObject({ status: 'in_progress' });
+    expect((progress.update as { title?: unknown }).title).toBeUndefined();
+
+    const genericTitleRetry = normalize(
+      toolCall({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'exec-1',
+        title: 'Ran echo probe1',
+        status: 'in_progress',
+        _meta: { 'cognition.ai/inferenceToolName': 'exec' },
+      }),
+    );
+    expect((genericTitleRetry.update as { title?: unknown }).title).toBeUndefined();
+
+    const subagentStart = normalize(
+      toolCall({
+        toolCallId: 'sub-9',
+        title: 'Tool',
+        _meta: {
+          'cognition.ai/subagent_started': { title: 'Repo scan', agentId: 'ag-9' },
+          'cognition.ai/inferenceToolName': 'Task',
+        },
+      }),
+    );
+    expect(subagentStart.update).toMatchObject({ title: 'Subagent: Repo scan' });
+
+    const subagentUpdate = normalize(
+      toolCall({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'sub-9',
+        status: 'in_progress',
+        _meta: { 'cognition.ai/inferenceToolName': 'Task' },
+      }),
+    );
+    expect((subagentUpdate.update as { title?: unknown }).title).toBeUndefined();
+  });
+
+  test('replaces initial tool://preview resource with terminalPreview stdout on completion', () => {
+    const normalize = createDevinUpdateNormalizer();
+    const emitted: StepEvent[] = [];
+    const ledger = new AcpToolLedger(
+      {
+        harness: 'devin',
+        command: process.execPath,
+        args: [],
+        steering: 'mid-turn',
+        sessionResume: true,
+        allowHostMcp: true,
+        usageEvents: true,
+      },
+      (event) => emitted.push(event),
+    );
+    const apply = (raw: Record<string, unknown>) => {
+      const normalized = normalize(raw as unknown as SessionUpdate);
+      if (
+        normalized.update !== null &&
+        (normalized.update.sessionUpdate === 'tool_call' ||
+          normalized.update.sessionUpdate === 'tool_call_update')
+      ) {
+        ledger.recordToolCallUpdate(normalized.update, normalized.parent);
+      }
+    };
+
+    apply({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'exec-preview-1',
+      title: 'Ran echo probe1',
+      kind: 'execute',
+      status: 'pending',
+      rawInput: { command: 'echo probe1' },
+      content: [
+        {
+          type: 'content',
+          content: {
+            type: 'resource',
+            resource: { text: 'echo probe1', uri: 'tool://preview' },
+          },
+        },
+      ],
+      _meta: { 'cognition.ai/inferenceToolName': 'exec' },
+    });
+    apply({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'exec-preview-1',
+      status: 'in_progress',
+      _meta: { 'cognition.ai/inferenceToolName': 'exec' },
+    });
+    apply({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'exec-preview-1',
+      content: [{ type: 'content', content: { type: 'text', text: 'probe1' } }],
+      _meta: { 'cognition.ai/terminalPreview': true },
+    });
+    apply({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'exec-preview-1',
+      status: 'completed',
+    });
+
+    const completed = emitted.at(-1);
+    expect(completed?.type).toBe('toolcall_end');
+    if (completed?.type === 'toolcall_end') {
+      expect(completed.call.name).toBe('exec');
+      expect(JSON.stringify(completed.call.result)).toContain('probe1');
+      expect(JSON.stringify(completed.call.result)).not.toContain('tool://preview');
+    }
   });
 });
 

@@ -119,7 +119,7 @@ function callEvent(call: {
   if (name === 'edit' || name === 'write' || name === 'write_file' || name === 'multiedit') {
     return { kind: 'edit', id: call.id, file: editDiff(args, name) };
   }
-  if (name === 'bash' || name === 'shell') {
+  if (name === 'bash' || name === 'shell' || name === 'exec') {
     const output = toolResultText(call.result) ?? '';
     return {
       kind: 'run',

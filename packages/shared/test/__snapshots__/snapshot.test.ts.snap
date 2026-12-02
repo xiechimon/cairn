@@ -5652,6 +5652,138 @@ exports[`body/envelope schema snapshots > conversationMessagesResponse > convers
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "activeActivity": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "attempt": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "cacheRead": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "cacheWrite": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "compactAt": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer",
+            },
+            "contextTokens": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "contextWindow": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer",
+            },
+            "costTotal": {
+              "minimum": 0,
+              "type": "number",
+            },
+            "detail": {
+              "maxLength": 400,
+              "type": "string",
+            },
+            "phase": {
+              "enum": [
+                "preparing",
+                "starting",
+                "thinking",
+                "responding",
+                "tool",
+                "retrying",
+                "compacting",
+                "awaiting_model",
+              ],
+              "type": "string",
+            },
+            "resetLive": {
+              "type": "boolean",
+            },
+            "skills": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "denied": {
+                    "type": "boolean",
+                  },
+                  "name": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "name",
+                  "denied",
+                ],
+                "type": "object",
+              },
+              "type": "array",
+            },
+            "stallSignal": {
+              "enum": [
+                "quota",
+                "capacity",
+                "missing_tools",
+                "permission",
+              ],
+              "type": "string",
+            },
+            "stepId": {
+              "type": "string",
+            },
+            "tokens": {
+              "additionalProperties": false,
+              "properties": {
+                "input": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "output": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "input",
+                "output",
+              ],
+              "type": "object",
+            },
+            "tool": {
+              "type": "string",
+            },
+          },
+          "required": [
+            "phase",
+            "stepId",
+            "at",
+          ],
+          "type": "object",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
     "activeRun": {
       "anyOf": [
         {

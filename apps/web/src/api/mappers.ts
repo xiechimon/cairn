@@ -1582,14 +1582,19 @@ function workCall(
     name === 'list_files' ||
     name === 'glob'
   ) {
-    const pattern = typeof args.pattern === 'string' ? args.pattern : '';
+    const pattern =
+      typeof args.pattern === 'string'
+        ? args.pattern
+        : typeof args.query === 'string'
+          ? args.query
+          : '';
     return {
       ...base,
       action: 'search',
       description: [name, pattern, path].filter((part) => part !== '').join(' '),
     };
   }
-  if (name === 'bash' || name === 'shell') {
+  if (name === 'bash' || name === 'shell' || name === 'exec') {
     const command = typeof args.command === 'string' ? args.command : '';
     const description =
       typeof args.description === 'string'

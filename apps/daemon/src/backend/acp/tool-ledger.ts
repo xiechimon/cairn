@@ -12,6 +12,7 @@ export class AcpToolLedger {
   missingHostToolsError: string | null = null;
   private readonly calls = new Map<string, ToolCallRecord>();
   private readonly toolOutputs = new Map<string, unknown>();
+  private readonly rawOutputIds = new Set<string>();
   private readonly rawCalls = new Map<string, AcpToolCall>();
 
   constructor(
@@ -82,8 +83,14 @@ export class AcpToolLedger {
         ? { parent: parent ?? previous?.parent }
         : {}),
     };
-    if (update.rawOutput != null) this.toolOutputs.set(call.id, update.rawOutput);
-    else if (update.content != null && !this.toolOutputs.has(call.id)) {
+    if (update.rawOutput != null) {
+      this.rawOutputIds.add(call.id);
+      this.toolOutputs.set(call.id, update.rawOutput);
+    } else if (
+      update.content != null &&
+      !this.rawOutputIds.has(call.id) &&
+      (!Array.isArray(update.content) || update.content.length > 0)
+    ) {
       this.toolOutputs.set(call.id, update.content);
     }
     const cachedOutput = update.rawOutput ?? this.toolOutputs.get(call.id);

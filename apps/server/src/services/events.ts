@@ -254,6 +254,10 @@ export class ConversationStreamHub {
     return this.byConv.get(conversationId)?.size ?? 0;
   }
 
+  getLastActivity(conversationId: string): StepActivity | null {
+    return this.lastActivity.get(conversationId) ?? null;
+  }
+
   publishMessage(
     conversationId: string,
     published: TranscriptRow,

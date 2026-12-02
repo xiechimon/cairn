@@ -13,6 +13,7 @@ import { UI_SHARED } from '../i18n/ui/shared.js';
 import { workspaceFilePathSchema } from '../protocol/workspace-file.js';
 import { activeRunSchema } from './chief.js';
 import { epochMs, recordId } from './common.js';
+import { stepActivitySchema } from './step.js';
 
 export const messageRoleSchema = z.enum(['system', 'user', 'assistant']);
 export type MessageRole = z.infer<typeof messageRoleSchema>;
@@ -549,6 +550,7 @@ export const conversationMessagesResponseSchema = z.object({
     )
     .optional(),
   agentTodo: z.array(agentTodoItemSchema).nullable().optional(),
+  activeActivity: stepActivitySchema.nullable().optional(),
   activeRun: activeRunSchema,
   nextCursor: z.unknown(),
 });

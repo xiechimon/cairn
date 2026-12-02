@@ -12,11 +12,11 @@ import {
   startBuildsBodySchema,
   tokenUsageSchema,
 } from '@cairn/shared';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
-import { chiefMessage, message, plan as planTable, tokenUsage } from './db/schema.js';
+import { chiefMessage, message, plan as planTable, step, tokenUsage } from './db/schema.js';
 import { AGENTS_REMOVED_MESSAGE } from './lib/agents-removed.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { conflict, HttpError, notFound, parseWith } from './lib/errors.js';
@@ -72,6 +72,23 @@ function retryNowReplayResponse(stored: unknown): {
   return { delegated: true, mode };
 }
 
+function activeStepActivityOf(ctx: AppContext, conversationId: string) {
+  const activeStep = ctx.db
+    .select({ id: step.id, stallState: step.stallState })
+    .from(step)
+    .where(and(eq(step.buildId, conversationId), eq(step.status, 'claimed')))
+    .orderBy(desc(step.createdAt))
+    .get();
+  if (activeStep === undefined) return null;
+  const dbAct = activeStep.stallState?.liveActivity ?? null;
+  const hubAct = ctx.convHub?.getLastActivity(conversationId) ?? null;
+  const validHub = hubAct !== null && hubAct.stepId === activeStep.id ? hubAct : null;
+  const validDb = dbAct !== null && dbAct.stepId === activeStep.id ? dbAct : null;
+  if (validHub === null) return validDb;
+  if (validDb === null) return validHub;
+  return validHub.at >= validDb.at ? validHub : validDb;
+}
+
 export function registerBuildRoutes(app: Hono, ctx: AppContext): void {
   const svc = svcOf(ctx);
 
@@ -123,6 +140,8 @@ export function registerBuildRoutes(app: Hono, ctx: AppContext): void {
         chips: [],
         historyEpoch: 0,
         steerPending: [],
+        activeActivity:
+          query.before === undefined ? activeStepActivityOf(ctx, conversationId) : null,
         activeRun: thread.activeRun,
         nextCursor: page.hasEarlier ? (page.messages[0]?.id ?? null) : null,
       });
@@ -152,6 +171,7 @@ export function registerBuildRoutes(app: Hono, ctx: AppContext): void {
         ...(r.clientMessageId != null ? { clientMessageId: r.clientMessageId } : {}),
       })),
       agentTodo: query.before === undefined ? latestAgentTodo(ctx.db, conversationId) : null,
+      activeActivity: query.before === undefined ? activeStepActivityOf(ctx, conversationId) : null,
       activeRun: null,
       nextCursor: page.hasEarlier ? (page.messages[0]?.id ?? null) : null,
     });

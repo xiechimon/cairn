@@ -184,7 +184,7 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
     if (buildId == null) return;
     liveThinkingStore.prune(buildId, known);
   }, [buildId, known]);
-  const activity = useSyncExternalStore(activityStore.subscribe, () =>
+  const liveActivity = useSyncExternalStore(activityStore.subscribe, () =>
     buildId != null ? activityStore.get(buildId) : null,
   );
   const agentTodo = useSyncExternalStore(agentTodoStore.subscribe, () =>
@@ -236,6 +236,26 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
   ]);
 
   const steps = stepsQ.data ?? [];
+  const activeLiveActivity =
+    live &&
+    liveActivity != null &&
+    steps.some((step) => step.id === liveActivity.stepId && ACTIVE_STEP.has(step.status))
+      ? liveActivity
+      : null;
+  const seededActivity =
+    live &&
+    newest?.activeActivity != null &&
+    steps.some((step) => step.id === newest.activeActivity?.stepId && ACTIVE_STEP.has(step.status))
+      ? newest.activeActivity
+      : null;
+  const activity =
+    activeLiveActivity == null
+      ? seededActivity
+      : seededActivity == null ||
+          activeLiveActivity.stepId !== seededActivity.stepId ||
+          activeLiveActivity.at >= seededActivity.at
+        ? activeLiveActivity
+        : seededActivity;
   const running = live
     ? steps.some((step) => ACTIVE_STEP.has(step.status))
     : listed?.phase === 'building' || listed?.phase === 'planning' || listed?.phase === 'queued';

@@ -280,3 +280,145 @@ test('task thread rapid repeated sends stay optimistic and in order, and a faile
 
   db.close();
 });
+
+test('Devin live tool progress and output token count survive an F5 page reload', async ({
+  page,
+}) => {
+  const [team] = await api<{ id: string }[]>('/api/teams', undefined, 'GET');
+  const teamId = team!.id;
+  await api(`/api/teams/${teamId}/providers`, {
+    providerId: 'e2e-relay-f5',
+    label: 'e2e relay f5',
+    baseUrl: 'http://127.0.0.1:9/v1',
+    api: 'openai-completions',
+    models: [{ id: 'e2e-model-f5', name: 'e2e-model-f5' }],
+  });
+  const started = await api<{ enrollId: string }>('/api/machine/enroll/start', {
+    name: 'tw-dev-f5',
+  });
+  const confirmed = await api<{ machine: { machineId: string; token: string } }>(
+    '/api/machine/enroll/confirm',
+    { enrollId: started.enrollId },
+  );
+  const { machineId, token: runnerToken } = confirmed.machine;
+  const runnerStream = new AbortController();
+  void fetch(`${server.base}/api/machine/stream`, {
+    headers: { authorization: `Bearer ${runnerToken}` },
+    signal: runnerStream.signal,
+  })
+    .then((res) => res.body?.getReader().read())
+    .catch(() => {});
+  await api(
+    '/api/machine/presence',
+    {
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        devin: { installed: true, version: '3000.16.11' },
+      },
+    },
+    'POST',
+    runnerToken,
+  );
+  await api(
+    `/api/teams/${teamId}/routing-rules/session`,
+    { provider: 'e2e-relay-f5', modelId: 'e2e-model-f5', machineId },
+    'PATCH',
+  );
+
+  const project = await api<{ id: string }>('/api/projects', { name: 'Devin Live', teamId });
+  const todo = await api<{ id: string }>(`/api/projects/${project.id}/todos`, {
+    title: 'Inspect stream',
+    spec: 'Inspect the stream flow',
+  });
+  const startedBuilds = await api<{ builds: [{ id: string }] }>(
+    `/api/projects/${project.id}/builds`,
+    { todoIds: [todo.id] },
+  );
+  const build = startedBuilds.builds[0];
+
+  const claim = await api<{
+    step: { step: { id: string; createdAt: number }; generation?: number } | null;
+  }>('/api/machine/tasks/claim', {}, 'POST', runnerToken);
+  expect(claim.step).not.toBeNull();
+  const stepId = claim.step!.step.id;
+  const gen = claim.step!.generation;
+  const qs = gen !== undefined ? `?generation=${gen}` : '';
+
+  await api(
+    `/api/machine/tool/${stepId}${qs}`,
+    {
+      id: 'tc-devin-1',
+      name: 'exec',
+      arguments: { command: 'echo probe1' },
+      result: 'probe1',
+      startedAt: Date.now() - 2_000,
+      endedAt: Date.now() - 1_000,
+    },
+    'POST',
+    runnerToken,
+  );
+  await api(
+    `/api/machine/tool/${stepId}${qs}`,
+    {
+      id: 'tc-devin-2',
+      name: 'read',
+      arguments: { file_path: 'apps/web/src/App.tsx', limit: 20 },
+      startedAt: Date.now(),
+    },
+    'POST',
+    runnerToken,
+  );
+  await api(
+    `/api/machine/tool/${stepId}${qs}`,
+    {
+      kind: 'activity',
+      activity: {
+        phase: 'tool',
+        tool: 'read',
+        tokens: { input: 120, output: 323 },
+        contextTokens: 443,
+      },
+    },
+    'POST',
+    runnerToken,
+  );
+
+  await page.goto(`${server.base}/app?project=${project.id}&thread=${todo.id}`);
+  await expect(page.getByTestId('work-summary')).toContainText('正在读取 apps/web/src/App.tsx L1–20');
+  await expect(page.getByTestId('work-summary')).toContainText('323 tokens');
+
+  await api(
+    `/api/machine/tool/${stepId}${qs}`,
+    {
+      kind: 'transcript_row',
+      row: {
+        id: 'msg-mid-prose',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Continuing inspection.' }],
+        createdAt: Date.now(),
+      },
+    },
+    'POST',
+    runnerToken,
+  );
+  await api(
+    `/api/machine/tool/${stepId}${qs}`,
+    {
+      id: 'tc-devin-3',
+      name: 'grep',
+      arguments: { query: 'activityStore', path: 'apps/web/src' },
+      startedAt: Date.now(),
+    },
+    'POST',
+    runnerToken,
+  );
+
+  await page.reload();
+  await expect(page.getByTestId('work-summary')).toContainText('正在搜索 grep activityStore apps/web/src');
+  await expect(page.getByTestId('work-summary')).toContainText('323 tokens');
+
+  await api(`/api/machine/done/${stepId}${qs}`, { status: 'success' }, 'POST', runnerToken);
+  runnerStream.abort();
+  expect(build.id).toBeTruthy();
+});

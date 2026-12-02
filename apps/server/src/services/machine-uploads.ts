@@ -11,7 +11,7 @@ import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { NotFoundError } from './builds.js';
 import { assertMachineClaim } from './machine-claim-scope.js';
-import { withFencedTransaction } from './machine-deps.js';
+import { stepMessageCreatedAt, withFencedTransaction } from './machine-deps.js';
 import {
   isChiefConversation,
   type MachineDeps,
@@ -143,13 +143,14 @@ function storeTranscriptUpload(
         : 'conversationId' in existing && existing.conversationId === conversationId)
         ? source
         : null;
+    const createdAt = stepMessageCreatedAt(stepRow, m.createdAt);
     if (isChief) {
       upsertChiefRow(deps, {
         id: m.id,
         threadId: conversationId,
         role: m.role,
         content: m.content,
-        createdAt: m.createdAt,
+        createdAt,
         projectId: stepScopeProjectId(stepRow),
         fileSource,
         origin:
@@ -162,7 +163,7 @@ function storeTranscriptUpload(
       conversationId,
       role: m.role,
       content: m.content,
-      createdAt: m.createdAt,
+      createdAt,
       fileSource,
       origin:
         m.role === 'user' && m.id === transcriptPromptRowId(body.stepId) ? 'task-prompt' : null,

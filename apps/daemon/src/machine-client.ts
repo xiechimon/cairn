@@ -833,6 +833,7 @@ export class MachineClient implements MachineApi {
   async tool(stepId: string, call: ToolCallRecord): Promise<void> {
     await this.request('POST', `/api/machine/tool/${stepId}`, {
       body: call,
+      signal: AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
       parse: (raw) => machineOkResponseSchema.parse(raw),
     });
   }
@@ -840,6 +841,7 @@ export class MachineClient implements MachineApi {
   async transcriptDelta(stepId: string, text: string): Promise<void> {
     await this.request('POST', `/api/machine/tool/${stepId}`, {
       body: { kind: 'transcript_delta' as const, text },
+      signal: AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
       parse: (raw) => machineOkResponseSchema.parse(raw),
     });
   }
@@ -847,6 +849,7 @@ export class MachineClient implements MachineApi {
   async thinkingDelta(stepId: string, text: string): Promise<void> {
     await this.request('POST', `/api/machine/tool/${stepId}`, {
       body: { kind: 'thinking_delta' as const, text },
+      signal: AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
       parse: (raw) => machineOkResponseSchema.parse(raw),
     });
   }
@@ -858,6 +861,7 @@ export class MachineClient implements MachineApi {
         row,
         ...(workspace !== undefined ? { workspace } : {}),
       },
+      signal: AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
       parse: (raw) => machineOkResponseSchema.parse(raw),
     });
   }
@@ -865,6 +869,7 @@ export class MachineClient implements MachineApi {
   async activity(stepId: string, activity: StepActivityReport): Promise<void> {
     await this.request('POST', `/api/machine/tool/${stepId}`, {
       body: { kind: 'activity' as const, activity },
+      signal: AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
       parse: (raw) => machineOkResponseSchema.parse(raw),
     });
   }
@@ -872,6 +877,7 @@ export class MachineClient implements MachineApi {
   async agentTodo(stepId: string, todo: AgentTodoReport): Promise<void> {
     await this.request('POST', `/api/machine/tool/${stepId}`, {
       body: { kind: 'agent_todo' as const, todo },
+      signal: AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
       parse: (raw) => machineOkResponseSchema.parse(raw),
     });
   }
@@ -879,6 +885,7 @@ export class MachineClient implements MachineApi {
   async backgroundTask(stepId: string, task: BackgroundTask): Promise<void> {
     await this.request('POST', `/api/machine/tool/${stepId}`, {
       body: { kind: 'bg_task' as const, task },
+      signal: AbortSignal.timeout(REMOTE_TOOL_TIMEOUT_MS),
       parse: (raw) => machineOkResponseSchema.parse(raw),
     });
   }

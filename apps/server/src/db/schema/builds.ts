@@ -16,6 +16,7 @@ import type {
   RetryFailureClass,
   RetryReasonCode,
   SkillInjectionRecord,
+  StepActivity,
   StepFailureCode,
   StepFailureDetail,
   StepKind,
@@ -112,6 +113,7 @@ export interface StepStallMeta {
   reportedAt?: number;
   reportedFingerprint?: string;
   activity?: StepStallActivity;
+  liveActivity?: StepActivity;
 }
 
 export const step = sqliteTable(

@@ -80,3 +80,36 @@ test('MachineClient done and token retry transient network failures with backoff
   );
   expect(httpAttempts).toBe(1);
 });
+
+test('MachineClient step stream relays attach an AbortSignal timeout so stalled requests cannot freeze the event loop', async () => {
+  const seenSignals: { path: string; hasSignal: boolean }[] = [];
+  const client = new MachineClient({
+    serverUrl: 'https://server.test',
+    fetchImpl: async (input, init) => {
+      seenSignals.push({
+        path: new URL(String(input)).pathname,
+        hasSignal: init?.signal instanceof AbortSignal,
+      });
+      return Response.json({ ok: true });
+    },
+  });
+  await client.tool('step-t', { id: 'tc-1', name: 'exec', arguments: { command: 'ls' } });
+  await client.transcriptDelta('step-t', 'hi');
+  await client.thinkingDelta('step-t', 'think');
+  await client.transcriptRow('step-t', {
+    id: 'row-1',
+    role: 'assistant',
+    content: [{ type: 'text', text: 'hi' }],
+    createdAt: 1,
+  });
+  await client.activity('step-t', { phase: 'tool', tool: 'exec' });
+  await client.agentTodo('step-t', { items: [{ text: 'a', state: 'doing' }] });
+  await client.backgroundTask('step-t', {
+    taskId: 'bg-1',
+    type: 'agent',
+    description: 'scan',
+    status: 'running',
+    startedAt: 1,
+  });
+  expect(seenSignals.every((s) => s.hasSignal)).toBe(true);
+});

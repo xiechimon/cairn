@@ -10,6 +10,7 @@ import type {
   MachineSkillsManifestResponse,
   MachineSteerAckBody,
   MachineSteerResponse,
+  StepActivity,
   StepActivityReport,
   StepRecord,
   ToolCallRecord,
@@ -75,12 +76,15 @@ import type { ConversationStreamHub } from './events.js';
 import { turnFileSource } from './file-source.js';
 import { applyComputerPresence } from './machine-computer-presence.js';
 import {
+  clearedStallMeta,
   isChiefConversation,
   type MachineDeps,
   markStepProgress,
   ownedStep,
   ownedStepRow,
+  PROGRESS_WRITE_INTERVAL_MS,
   profileForStep,
+  stepMessageCreatedAt,
 } from './machine-deps.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { LocalSkill } from './skills.js';
@@ -1251,6 +1255,7 @@ function recordStepActivity(
     attempt?: number;
     detail?: string;
   },
+  liveActivity: StepActivity,
   now: number = nowMs(),
 ): void {
   if (row.status !== 'claimed') return;
@@ -1268,7 +1273,7 @@ function recordStepActivity(
     firstSeenAt: sameSignal ? prevAct.firstSeenAt : now,
     at: now,
   };
-  const nextMeta: StepStallMeta = { ...(prev ?? {}), activity };
+  const nextMeta: StepStallMeta = { ...(prev ?? {}), activity, liveActivity };
   db.update(step).set({ stallState: nextMeta }).where(eq(step.id, row.id)).run();
 }
 
@@ -1300,20 +1305,36 @@ export function reportTool(
 ): void {
   const row = ownedStep(deps, machineId, stepId);
   const missingDetail = missingHostToolDetail(call);
+  const now = nowMs();
   if (missingDetail !== null) {
-    recordStepActivity(deps.db, row, {
+    const liveActivity: StepActivity = {
+      ...(row.stallState?.liveActivity ?? { phase: 'tool', tool: call.name || 'tool' }),
       phase: 'tool',
+      tool: call.name || 'tool',
       stallSignal: 'missing_tools',
       detail: missingDetail,
-    });
+      stepId,
+      at: now,
+    };
+    recordStepActivity(
+      deps.db,
+      row,
+      {
+        phase: 'tool',
+        stallSignal: 'missing_tools',
+        detail: missingDetail,
+      },
+      liveActivity,
+      now,
+    );
   } else {
-    markProgress(deps, row);
+    markProgress(deps, row, now);
   }
   const messageRow = {
     id: call.id,
     role: 'assistant' as const,
     content: { kind: 'toolcall', call },
-    createdAt: call.endedAt ?? nowMs(),
+    createdAt: stepMessageCreatedAt(row, call.endedAt ?? now),
   };
   emitTurnRow(deps, row, messageRow);
 }
@@ -1405,7 +1426,7 @@ export function storeTranscriptRow(
       id: row.id,
       role: row.role,
       content: row.content,
-      createdAt: row.createdAt,
+      createdAt: stepMessageCreatedAt(owned, row.createdAt),
     },
     {
       origin,
@@ -1432,6 +1453,8 @@ export function reportActivity(
 ): void {
   const row = ownedStep(deps, machineId, stepId);
   const now = nowMs();
+  const { resetLive: _drop, ...storedReport } = report;
+  const persistedActivity: StepActivity = { ...storedReport, stepId, at: now };
   if (report.phase === 'retrying' || report.stallSignal !== undefined) {
     recordStepActivity(
       deps.db,
@@ -1442,10 +1465,24 @@ export function reportActivity(
         ...(report.attempt !== undefined ? { attempt: report.attempt } : {}),
         ...(report.detail !== undefined ? { detail: report.detail } : {}),
       },
+      persistedActivity,
       now,
     );
-  } else if (PROGRESS_ACTIVITY_PHASES.includes(report.phase)) {
-    markProgress(deps, row, now);
+  } else if (row.status === 'claimed') {
+    const progress = PROGRESS_ACTIVITY_PHASES.includes(report.phase);
+    const cleaned = progress ? clearedStallMeta(row.stallState).value : row.stallState;
+    const dueProgress =
+      progress &&
+      (row.lastProgressAt === null || now - row.lastProgressAt >= PROGRESS_WRITE_INTERVAL_MS);
+    const nextMeta: StepStallMeta = { ...(cleaned ?? {}), liveActivity: persistedActivity };
+    deps.db
+      .update(step)
+      .set({
+        ...(dueProgress ? { lastProgressAt: now } : {}),
+        stallState: nextMeta,
+      })
+      .where(eq(step.id, row.id))
+      .run();
   }
   deps.convHub?.publishActivity(row.buildId, { ...report, stepId, at: now });
 }
