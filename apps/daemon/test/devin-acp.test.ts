@@ -212,6 +212,50 @@ describe('devin ACP adapter over scripted stdio', () => {
     expect(events.some((e) => e.type === 'error')).toBe(false);
   });
 
+  test('mid-turn steer resolves when Devin merges the prompt and ends both requests with end_turn', async () => {
+    const session = await devinBackend('devin-steer-end-turn').createSession(opts);
+    const iterator = session.events[Symbol.asyncIterator]();
+    await iterator.next();
+    await expect(session.steer('steer-merge')).resolves.toBeUndefined();
+    const events = await collect({ [Symbol.asyncIterator]: () => iterator });
+    expect(events).toContainEqual({
+      type: 'message_end',
+      message: { role: 'assistant', content: 'initialmerged' },
+    });
+    expect(events.filter((e) => e.type === 'usage')).toHaveLength(1);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'done' }));
+    expect(events.some((e) => e.type === 'error')).toBe(false);
+  });
+
+  test('multiple mid-turn steers settle in FIFO order without overwriting earlier prompts', async () => {
+    const session = await devinBackend('devin-steer-multi').createSession(opts);
+    const iterator = session.events[Symbol.asyncIterator]();
+    await iterator.next();
+    const settled: number[] = [];
+    const first = session.steer('steer-one').then(() => settled.push(1));
+    const second = session.steer('steer-two').then(() => settled.push(2));
+    await expect(Promise.all([first, second])).resolves.toEqual([1, 2]);
+    expect(settled).toEqual([1, 2]);
+    const events = await collect({ [Symbol.asyncIterator]: () => iterator });
+    expect(events).toContainEqual({
+      type: 'message_end',
+      message: { role: 'assistant', content: 'second-steered' },
+    });
+    expect(events).toContainEqual(expect.objectContaining({ type: 'done' }));
+    expect(events.some((e) => e.type === 'error')).toBe(false);
+  });
+
+  test('mid-turn steer rejects when the steered prompt request fails after Prompt 1 ends', async () => {
+    const session = await devinBackend('devin-steer-reject').createSession(opts);
+    const iterator = session.events[Symbol.asyncIterator]();
+    await iterator.next();
+    const steerPromise = session.steer('steer-fail');
+    const rejection = expect(steerPromise).rejects.toThrow();
+    const events = await collect({ [Symbol.asyncIterator]: () => iterator });
+    await rejection;
+    expect(events.some((e) => e.type === 'error')).toBe(true);
+  });
+
   test('a steer that arrives after the turn ended is refused, so the message is not lost', async () => {
     const session = await devinBackend('devin').createSession(opts);
     const events = await collect(session.events);

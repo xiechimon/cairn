@@ -34,7 +34,7 @@ function writeAcpMock(dir: string, logFile: string): string {
       `const logFile = ${JSON.stringify(logFile)};`,
       'const record = (ev) => appendFileSync(logFile, JSON.stringify({ pid: process.pid, ...ev }) + "\\n");',
       'const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");',
-      'const agentsRulesFile = join(process.env.HOME ?? "", ".agents", "AGENTS.md");',
+      'const agentsRulesFile = join(process.env.HOME ?? "", ".devin", "global_rules.md");',
       'record({',
       '  kind: "spawn",',
       '  agentsRules: existsSync(agentsRulesFile) ? readFileSync(agentsRulesFile, "utf8") : null,',

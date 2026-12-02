@@ -46,8 +46,15 @@ export class AcpSession implements AgentSessionHandle {
   private text = '';
   private cancelTimer: ReturnType<typeof setTimeout> | undefined;
   private deferredKeepAliveTimer: ReturnType<typeof setInterval> | undefined;
-  private midTurnPrompt: Promise<AcpPromptResponse> | null = null;
-  private readonly midTurnAdoptions: { resolve: () => void; reject: (error: Error) => void }[] = [];
+  private readonly midTurnPrompts: Array<{
+    request: Promise<AcpPromptResponse>;
+    resolve: () => void;
+    reject: (error: Error) => void;
+  }> = [];
+  private activeMidTurnAdoption: {
+    resolve: () => void;
+    reject: (error: Error) => void;
+  } | null = null;
   private readonly normalizer?: (update: SessionUpdate) => AcpUpdateNormalization;
   private readonly ledger: AcpToolLedger;
 
@@ -157,7 +164,18 @@ export class AcpSession implements AgentSessionHandle {
       );
       for (;;) {
         const result = await wait;
-        if (result.stopReason === 'interrupted' && this.midTurnPrompt !== null) {
+        const settledMidTurn = this.activeMidTurnAdoption;
+        if (
+          settledMidTurn !== null &&
+          !this.cancelled &&
+          (result.stopReason === 'end_turn' || result.stopReason === 'interrupted')
+        ) {
+          this.activeMidTurnAdoption = null;
+          settledMidTurn.resolve();
+        }
+        const interruptedSteer =
+          result.stopReason === 'interrupted' ? this.midTurnPrompts.shift() : undefined;
+        if (interruptedSteer !== undefined) {
           if (this.text) {
             if (this.text.trim() !== '') this.ledger.hasTextOutput = true;
             this.push({
@@ -167,9 +185,8 @@ export class AcpSession implements AgentSessionHandle {
             this.text = '';
           }
           this.ledger.clearMissingHostToolsError();
-          wait = this.midTurnPrompt;
-          this.midTurnPrompt = null;
-          for (const adoption of this.midTurnAdoptions.splice(0)) adoption.resolve();
+          wait = interruptedSteer.request;
+          interruptedSteer.resolve();
           continue;
         }
         if (
@@ -203,6 +220,16 @@ export class AcpSession implements AgentSessionHandle {
           this.push({ type: 'message_stop', message: { role: 'assistant', content: this.text } });
         } else if (result.stopReason === 'end_turn') {
           this.ledger.settleUnfinishedOnEndTurn();
+          const queuedSteer = this.midTurnPrompts.shift();
+          if (queuedSteer !== undefined) {
+            this.ledger.clearMissingHostToolsError();
+            this.activeMidTurnAdoption = {
+              resolve: queuedSteer.resolve,
+              reject: queuedSteer.reject,
+            };
+            wait = queuedSteer.request;
+            continue;
+          }
           const followUp = await this.takeDeferredFollowUp();
           if (followUp !== null) {
             wait = this.connection.agent.request(methods.agent.session.prompt, {
@@ -309,8 +336,13 @@ export class AcpSession implements AgentSessionHandle {
     this.deferredKeepAliveTimer = undefined;
     this.deferredTools?.close();
     this.stopped = true;
-    for (const adoption of this.midTurnAdoptions.splice(0))
-      adoption.reject(new Error('ACP turn ended before it read the steer'));
+    const endError = new Error('ACP turn ended before it read the steer');
+    if (this.activeMidTurnAdoption !== null) {
+      const pendingAdoption = this.activeMidTurnAdoption;
+      this.activeMidTurnAdoption = null;
+      pendingAdoption.reject(endError);
+    }
+    for (const adoption of this.midTurnPrompts.splice(0)) adoption.reject(endError);
     const canKeepWarm =
       this.cleanEndTurn &&
       !this.cancelled &&
@@ -409,9 +441,8 @@ export class AcpSession implements AgentSessionHandle {
       prompt,
     );
     request.catch(() => {});
-    this.midTurnPrompt = request;
     return new Promise<void>((resolve, reject) => {
-      this.midTurnAdoptions.push({ resolve, reject });
+      this.midTurnPrompts.push({ request, resolve, reject });
     });
   }
 

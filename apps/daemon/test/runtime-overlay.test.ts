@@ -123,4 +123,33 @@ describe('prepareRuntimeOverlay', () => {
     );
     expect(existsSync(join(baseHome, '.gemini', 'GEMINI.md'))).toBe(false);
   });
+
+  test('writes Devin always-on global rules at .devin/global_rules.md without touching .agents/AGENTS.md or baseHome', () => {
+    expect(RUNTIME_OVERLAY_LAYOUT.devin.rulesFiles).toEqual(['.devin/global_rules.md']);
+    const baseHome = testTempDir('devin-rules-base-');
+    const tempEnvDir = testTempDir('devin-rules-tmp-');
+    mkdirSync(join(baseHome, '.devin'), { recursive: true });
+    writeFileSync(join(baseHome, '.devin', 'global_rules.md'), 'HOST_DEVIN_RULE\n');
+
+    const overlay = prepareRuntimeOverlay({
+      runtime: 'devin',
+      baseHome,
+      guidance: '<talking>speak first</talking>',
+      env: { TMPDIR: tempEnvDir },
+    });
+
+    const overlayRule = join(overlay.home, '.devin', 'global_rules.md');
+    expect(lstatSync(overlayRule).isSymbolicLink()).toBe(false);
+    expect(readFileSync(overlayRule, 'utf8')).toBe('<talking>speak first</talking>\n');
+    expect(existsSync(join(overlay.home, '.agents', 'AGENTS.md'))).toBe(false);
+    expect(readFileSync(join(baseHome, '.devin', 'global_rules.md'), 'utf8')).toBe(
+      'HOST_DEVIN_RULE\n',
+    );
+
+    overlay.cleanup();
+    expect(existsSync(overlay.home)).toBe(false);
+    expect(readFileSync(join(baseHome, '.devin', 'global_rules.md'), 'utf8')).toBe(
+      'HOST_DEVIN_RULE\n',
+    );
+  });
 });

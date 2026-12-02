@@ -44,7 +44,7 @@ export const RUNTIME_OVERLAY_LAYOUT: Record<OverlayRuntimeId, RuntimeOverlayLayo
     persistentDirs: ['.gemini/antigravity', '.gemini/antigravity-acp'],
   },
   devin: {
-    rulesFiles: ['.agents/AGENTS.md'],
+    rulesFiles: ['.devin/global_rules.md'],
     skillsDirs: ['.agents/skills'],
   },
 };

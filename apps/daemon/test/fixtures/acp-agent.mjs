@@ -21,6 +21,7 @@ let sessionMcpServers = [];
 let configuredModel = false;
 let configuredThinking = null;
 const permOutcomes = {};
+const queuedMultiIds = [];
 if (['ignore-term', 'descendant'].includes(scenario)) process.on('SIGTERM', () => {});
 
 async function callStdioMcp(server, expectedTools) {
@@ -347,6 +348,35 @@ for await (const line of createInterface({ input: process.stdin })) {
       send({ id, result: { stopReason: 'end_turn' } });
       continue;
     }
+    if (scenario === 'devin-steer-end-turn' && text.includes('steer-merge')) {
+      update({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: 'merged' },
+      });
+      const usage = { totalTokens: 100, inputTokens: 80, outputTokens: 20 };
+      send({ id: pending, result: { stopReason: 'end_turn', usage } });
+      send({ id, result: { stopReason: 'end_turn', usage } });
+      continue;
+    }
+    if (scenario === 'devin-steer-multi' && text.includes('steer-')) {
+      queuedMultiIds.push(id);
+      if (queuedMultiIds.length >= 2) {
+        send({ id: pending, result: { stopReason: 'end_turn' } });
+        update({
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: 'second-steered' },
+        });
+        for (const steerId of queuedMultiIds.splice(0)) {
+          send({ id: steerId, result: { stopReason: 'end_turn' } });
+        }
+      }
+      continue;
+    }
+    if (scenario === 'devin-steer-reject' && text.includes('steer-fail')) {
+      send({ id: pending, result: { stopReason: 'end_turn' } });
+      send({ id, error: { code: -32000, message: 'steer rejected' } });
+      continue;
+    }
     if (!params.prompt.some((block) => block.type === 'text' && block.text.includes('Hello'))) {
       throw new Error('Prompt text was dropped');
     }
@@ -355,6 +385,14 @@ for await (const line of createInterface({ input: process.stdin })) {
       update({
         sessionUpdate: 'agent_message_chunk',
         content: { type: 'text', text: 'counting' },
+      });
+      continue;
+    }
+    if (['devin-steer-end-turn', 'devin-steer-multi', 'devin-steer-reject'].includes(scenario)) {
+      pending = id;
+      update({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: 'initial' },
       });
       continue;
     }
