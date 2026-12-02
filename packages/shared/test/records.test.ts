@@ -646,7 +646,7 @@ describe('team record (r2 §1.5 teams-v1 cache measured values)', () => {
   it('parses with plan field kept (02 §2.4/A3: shape kept, never gates)', () => {
     const sample = {
       id: 'BoZYfvqKSGanlxsXVbXSa',
-      name: "Xmon Dai's team",
+      name: 'Cairn',
       createdAt: 1758000000000,
       plan: 'free',
       avatarStyle: 'notionist',

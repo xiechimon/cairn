@@ -66,7 +66,6 @@ export {
   r7,
   r8,
   TEAM_ID,
-  TEAM_NAME,
   USER_NAME,
 } from './core.js';
 export {

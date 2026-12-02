@@ -38,7 +38,7 @@ test('the desktop tab guides installing Cairn desktop and connecting back with o
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(TAILSCALE_URL);
   await expect(dialog.getByTestId('desktop-connect-hint')).toContainText(
-    "加入团队 Xmon Dai's team",
+    '那台电脑会自动作为执行机接入。',
   );
 });
 
@@ -48,7 +48,7 @@ test('the start command carries the checked Tailscale address, not the page orig
   const dialog = await openDialog(page);
   await dialog.getByRole('tab', { name: '仅装命令行' }).click();
   await expect(dialog.getByTestId('enrollment-code-hint')).toHaveText(
-    "终端会显示一个批准码。把它填在下面，确认把那台电脑加入团队 Xmon Dai's team。",
+    '终端会显示一个批准码。把它填在下面，确认把那台电脑接入当前 Cairn 主机。',
   );
   const commands = dialog.locator('code');
   await expect(commands).toHaveCount(2);

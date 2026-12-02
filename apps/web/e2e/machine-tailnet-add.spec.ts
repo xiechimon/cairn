@@ -119,7 +119,7 @@ function job(state: StubState): RunnerBootstrapJob {
       status: 'failed',
       step: 'enrolling',
       errorKind: 'remote-command',
-      message: '加入团队时失败，已安装的部分会保留。重试会从这一步继续。',
+      message: '注册执行机时失败，已安装的部分会保留。重试会从这一步继续。',
       installPath: '~/.cairn/versions/0.1.2',
       version: '0.1.2',
       machineId: 'machine-new',
@@ -314,7 +314,7 @@ test('found computers: one selectable ready row, actionable blocked rows, one st
   await expect(start).toBeEnabled();
   await start.click();
   await expect(dialog.getByTestId('tailnet-progress')).toBeVisible();
-  await expect(dialog.getByText('加入团队 Studio', { exact: false })).toBeVisible();
+  await expect(dialog.getByText('注册为执行机', { exact: true })).toBeVisible();
   expect(state.starts).toBe(1);
 });
 
@@ -413,7 +413,7 @@ test('install failure keeps the successful step and retries from enrollment', as
   await dialog.getByTestId('tailnet-start').click();
   await expect(dialog.getByTestId('tailnet-failed')).toBeVisible();
   await expect(dialog.getByText('安装 Cairn 命令行', { exact: true })).toBeVisible();
-  await expect(dialog.getByText('加入团队时失败', { exact: false })).toBeVisible();
+  await expect(dialog.getByText('注册执行机时失败', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: '重试' }).click();
   await expect(dialog.getByTestId('tailnet-online')).toBeVisible();
   expect(state.retries).toBe(1);

@@ -103,7 +103,7 @@ test('a poll that cannot reach the server says so under the disabled button', as
 test('?enroll=<id> + poll=pending → pending face (copy + confirm-authorization button)', async ({ page }) => {
   await pollSays(page, { status: 'pending' });
   await page.goto(`${AUTHORIZE}?enroll=e2e-enroll`);
-  await expect(page.getByText('有一台执行机请求加入你的团队。')).toBeVisible();
+  await expect(page.getByText('有一台执行机请求接入当前 Cairn 主机。')).toBeVisible();
   await expect(page.getByRole('button', { name: '确认授权' })).toBeEnabled();
 });
 

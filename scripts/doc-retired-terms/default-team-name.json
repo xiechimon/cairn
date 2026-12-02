@@ -1,0 +1,6 @@
+{
+  "pattern": "Owner's team|'s team\\b|加入团队|你的团队|Join team|join your team|Could not join the team",
+  "canary": "Owner's team",
+  "reason": "single-user Cairn installs no longer synthesize Owner's team / <owner>'s team defaults or show team-joining wording in Runner pairing copy (docs/design/retire-default-team-name.md)",
+  "baseline": {}
+}

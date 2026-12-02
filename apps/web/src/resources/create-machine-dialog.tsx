@@ -287,11 +287,10 @@ export function ApproveByCode({ teamId }: { teamId: string | undefined }) {
 interface CreateMachineDialogProps {
   open?: boolean;
   onClose: () => void;
-  teamName: string;
   teamId?: string;
 }
 
-export function CreateMachineDialog({ open, onClose, teamName, teamId }: CreateMachineDialogProps) {
+export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDialogProps) {
   const { t } = useI18n();
   const { search } = useLocation();
   const [mode, setMode] = useState<'desktop' | 'cli'>('desktop');
@@ -318,7 +317,6 @@ export function CreateMachineDialog({ open, onClose, teamName, teamId }: CreateM
         open={open}
         discovery={discovery.data}
         loading={discovery.isLoading}
-        teamName={teamName}
         onClose={onClose}
         onManual={() => setManualMode(true)}
       />
@@ -438,8 +436,7 @@ export function CreateMachineDialog({ open, onClose, teamName, teamId }: CreateM
                     <span className={STEP_TITLE_CLS}>{t('在另一台电脑连接并登录')}</span>
                     <p className={STEP_NOTE_CLS} data-testid="desktop-connect-hint">
                       {t(
-                        '新装打开后点击「连接已有 Cairn 主机」粘贴上面的地址并重启；已初始化的桌面端可在「执行机」页底部的「主机连接与常驻」中连接。完成登录后，那台电脑会自动作为执行机加入团队 {team}。',
-                        { team: teamName },
+                        '新装打开后点击「连接已有 Cairn 主机」粘贴上面的地址并重启；已初始化的桌面端可在「执行机」页底部的「主机连接与常驻」中连接。完成登录后，那台电脑会自动作为执行机接入。',
                       )}
                     </p>
                   </div>
@@ -470,9 +467,9 @@ export function CreateMachineDialog({ open, onClose, teamName, teamId }: CreateM
                     <div className={STEP_BODY_CLS}>
                       <span className={STEP_TITLE_CLS}>{t('在这里批准')}</span>
                       <p className={STEP_NOTE_CLS} data-testid="enrollment-code-hint">
-                        {t('终端会显示一个批准码。把它填在下面，确认把那台电脑加入团队 {team}。', {
-                          team: teamName,
-                        })}
+                        {t(
+                          '终端会显示一个批准码。把它填在下面，确认把那台电脑接入当前 Cairn 主机。',
+                        )}
                       </p>
                       <ApproveByCode teamId={teamId} />
                     </div>

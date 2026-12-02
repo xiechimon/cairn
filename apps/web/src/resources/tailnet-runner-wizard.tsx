@@ -146,7 +146,7 @@ function PeerChooser({
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-ui text-content-secondary">
-        {t('选一台电脑，Cairn 会安装、加入团队并启动，通常一到两分钟。')}
+        {t('选一台电脑，Cairn 会安装、配对并启动，通常一到两分钟。')}
       </p>
       <div className="flex items-center justify-between gap-3">
         <h3 className="m-0 text-ui font-medium text-foreground">
@@ -243,7 +243,7 @@ function errorCopy(kind: RunnerBootstrapErrorKind | null, step: string, t: TFunc
     return {
       title:
         step === 'enrolling'
-          ? t('加入团队时失败')
+          ? t('注册执行机时失败')
           : step === 'starting'
             ? t('启动失败')
             : t('安装失败'),
@@ -327,14 +327,12 @@ function BootstrapStep({
 
 function BootstrapProgress({
   job,
-  teamName,
   loginUser,
   onLoginUser,
   onContinue,
   continuePending,
 }: {
   job: RunnerBootstrapJob;
-  teamName: string;
   loginUser: string;
   onLoginUser: (value: string) => void;
   onContinue: () => void;
@@ -413,7 +411,7 @@ function BootstrapProgress({
         </BootstrapStep>
         <BootstrapStep
           state={enrollState}
-          title={t('加入团队 {team}', { team: teamName })}
+          title={t('注册为执行机')}
           detail={job.step === 'enrolling' && !checking && !failed ? t('正在验证…') : undefined}
           testId={
             checking
@@ -524,14 +522,12 @@ export function TailnetRunnerWizard({
   open,
   discovery,
   loading,
-  teamName,
   onClose,
   onManual,
 }: {
   open: boolean | undefined;
   discovery: TailnetDiscovery | undefined;
   loading: boolean;
-  teamName: string;
   onClose: () => void;
   onManual: () => void;
 }) {
@@ -704,7 +700,6 @@ export function TailnetRunnerWizard({
           ) : (
             <BootstrapProgress
               job={activeJob}
-              teamName={teamName}
               loginUser={loginUser}
               onLoginUser={setLoginUser}
               continuePending={bootstrap.retry.isPending}

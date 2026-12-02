@@ -18,6 +18,12 @@ export function defaultOwnerName(): string {
   }
 }
 
+export const DEFAULT_TEAM_NAME = 'Cairn';
+
+function isLegacyDefaultTeamName(name: string): boolean {
+  return name.endsWith("'s team");
+}
+
 export function seed(db: Db): SeedResult {
   const existingTeam = db.select(teamRecordColumns).from(team).all()[0];
   const existingUser = db.select(userRecordColumns).from(user).all()[0];
@@ -29,6 +35,10 @@ export function seed(db: Db): SeedResult {
         .where(eq(user.id, existingUser.id))
         .run();
     }
+    if (isLegacyDefaultTeamName(existingTeam.name)) {
+      existingTeam.name = DEFAULT_TEAM_NAME;
+      db.update(team).set({ name: DEFAULT_TEAM_NAME }).where(eq(team.id, existingTeam.id)).run();
+    }
     return {
       user: toUserRecord({ ...existingUser, locale: userLocaleOf(db, existingUser.id) }),
       team: toTeamRecord(existingTeam),
@@ -39,7 +49,7 @@ export function seed(db: Db): SeedResult {
   const teamId = newRecordId();
   const createdAt = nowMs();
   const displayName = defaultOwnerName();
-  const teamName = `${displayName}'s team`;
+  const teamName = DEFAULT_TEAM_NAME;
   db.run(
     sql`insert into ${user} (${sql.identifier(user.id.name)}, ${sql.identifier(user.displayName.name)}) values (${userId}, ${displayName})`,
   );

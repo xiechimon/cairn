@@ -5,6 +5,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { Db } from '../db/client.js';
 import * as schema from '../db/schema.js';
 import { build, memoryCorrection, project, step, team, todo } from '../db/schema.js';
+import { DEFAULT_TEAM_NAME } from '../db/seed.js';
 import { includingArchived } from './active-records.js';
 import { turnForcesOutboundApproval } from './report-turn.js';
 
@@ -258,7 +259,8 @@ export function collectFailureClusters(
     .select({ name: team.name })
     .from(team)
     .all()
-    .map((row) => row.name);
+    .map((row) => row.name)
+    .filter((name) => name !== DEFAULT_TEAM_NAME);
   const extraTerms = [...(options.extraRedactTerms ?? []), ...projectTerms, ...teamTerms];
 
   const rawCorrections = db

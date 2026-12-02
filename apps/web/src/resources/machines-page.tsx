@@ -8,7 +8,6 @@ import { EmptyState } from '../components/empty-state.js';
 import { QueryBoundary } from '../components/query-state.js';
 import { SettingsPanel } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
-import { TEAM_NAME } from '../fixtures/core.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { PageShell } from '../pages/shell.js';
@@ -28,7 +27,6 @@ export function MachinesPage() {
     ? mapMachines(machinesQ.data ?? [])
     : (fixture.resources?.machines ?? []);
   const teamsQ = useTeams(live);
-  const teamName = live ? (teamsQ.data?.[0]?.name ?? t('团队')) : TEAM_NAME;
   const defaultMachineId = live
     ? (teamsQ.data?.[0]?.defaultMachineId ?? null)
     : (rawMachines.find((machine) => machine.isDefault === true)?.id ?? null);
@@ -105,12 +103,7 @@ export function MachinesPage() {
         </QueryBoundary>
         <DesktopHostPanel />
       </div>
-      <CreateMachineDialog
-        open={addOpen}
-        onClose={() => setAddOpen(false)}
-        teamName={teamName}
-        teamId={teamId}
-      />
+      <CreateMachineDialog open={addOpen} onClose={() => setAddOpen(false)} teamId={teamId} />
     </PageShell>
   );
 }

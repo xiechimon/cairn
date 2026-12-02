@@ -1310,8 +1310,8 @@ export const EN: Record<string, string> = {
   在这里批准: 'Approve it here',
   批准: 'Approve',
   批准码: 'Approval code',
-  '终端会显示一个批准码。把它填在下面，确认把那台电脑加入团队 {team}。':
-    'The terminal shows an approval code. Enter it below to add that computer to the team {team}.',
+  '终端会显示一个批准码。把它填在下面，确认把那台电脑接入当前 Cairn 主机。':
+    'The terminal shows an approval code. Enter it below to connect that computer to this Cairn host.',
   '批准码有误或已过期。请核对终端里的批准码后重试。':
     'That code is wrong or expired. Check the code in the terminal and try again.',
   '已批准，执行机即将上线': 'Approved. The Runner is coming online',
@@ -1339,8 +1339,8 @@ export const EN: Record<string, string> = {
   '已连通，另一台电脑用这个地址连回来：{url}':
     'Connected. The other computer reaches this one at {url}',
   '未能开启 Tailscale 访问，请重试。': 'Could not turn on Tailscale access. Try again.',
-  '选一台电脑，Cairn 会安装、加入团队并启动，通常一到两分钟。':
-    'Choose a computer. Cairn installs, joins the team and starts it, usually in one to two minutes.',
+  '选一台电脑，Cairn 会安装、配对并启动，通常一到两分钟。':
+    'Choose a computer. Cairn installs, pairs and starts it, usually in one to two minutes.',
   '在 Tailscale 里找到 {count} 台电脑': 'Found {count#1 computer|# computers} in Tailscale',
   刚刚检查: 'Checked just now',
   '只有开启了 Tailscale SSH 的 Linux 或 Mac 可以直接添加；其它电脑会说明差哪一步。':
@@ -1366,7 +1366,7 @@ export const EN: Record<string, string> = {
   安装中: 'Installing',
   '安装 Cairn 命令行': 'Install the Cairn CLI',
   '已装到 {path}': 'Installed to {path}',
-  '加入团队 {team}': 'Join team {team}',
+  注册为执行机: 'Register the Runner',
   '正在验证…': 'Verifying…',
   启动并上线: 'Start and come online',
   '后台常驻，跟随登录启动': 'Runs in the background and starts at login',
@@ -1387,7 +1387,7 @@ export const EN: Record<string, string> = {
   连接方式: 'Connection',
   运行方式: 'Runs as',
   安装失败: 'Setup failed',
-  加入团队时失败: 'Could not join the team',
+  注册执行机时失败: 'Could not register the Runner',
   '安装失败，已安装的部分会保留。重试会从这一步继续。':
     'Setup failed. Installed files are kept; retry continues from this step.',
   '关闭后可以稍后重试；已安装的部分会保留。': 'Close and retry later; installed files are kept.',
@@ -1418,7 +1418,7 @@ export const EN: Record<string, string> = {
     'Registering with the current page address; configure Tailscale in Settings if you need cross-network access.',
   '无法连接服务器，正在重试。请检查网络。':
     'Cannot connect to the server; retrying. Check the network.',
-  '有一台执行机请求加入你的团队。': 'A Runner is asking to join your team.',
+  '有一台执行机请求接入当前 Cairn 主机。': 'A Runner is asking to connect to this Cairn host.',
   '正在连接执行机…': 'Connecting to the Runner…',
   '← 返回执行机': '← Back to Runners',
   '授权未成功，请重试。仍然失败时，在执行机上重新运行 `cairn start`。':
@@ -3327,8 +3327,8 @@ export const EN: Record<string, string> = {
   '下载 Cairn 桌面端 →': 'Download Cairn desktop →',
   复制这台主机的地址: 'Copy this host URL',
   在另一台电脑连接并登录: 'Connect and sign in on the other computer',
-  '新装打开后点击「连接已有 Cairn 主机」粘贴上面的地址并重启；已初始化的桌面端可在「执行机」页底部的「主机连接与常驻」中连接。完成登录后，那台电脑会自动作为执行机加入团队 {team}。':
-    'On a fresh launch, click Connect existing Cairn host, paste this URL, and restart; an existing setup can connect under Host connection and resident service at the bottom of the Runners page. After sign-in, that computer automatically joins team {team}, ready as a Runner.',
+  '新装打开后点击「连接已有 Cairn 主机」粘贴上面的地址并重启；已初始化的桌面端可在「执行机」页底部的「主机连接与常驻」中连接。完成登录后，那台电脑会自动作为执行机接入。':
+    'On a fresh launch, click Connect existing Cairn host, paste this URL, and restart; an existing setup can connect under Host connection and resident service at the bottom of the Runners page. After sign-in, that computer automatically connects as a Runner.',
   '连接并登录后，这台电脑会自动注册为该主机的执行机。':
     'After connecting and signing in, this computer registers as a Runner on that host automatically.',
   文档已关闭: 'Document closed',

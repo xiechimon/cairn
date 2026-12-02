@@ -52,7 +52,7 @@ function count(sqlite: Database.Database, table: string, buildId: string): numbe
 
 function seedTeam(sqlite: Database.Database): string {
   insert(sqlite, 'user', { id: 'u-1', displayName: 'Owner' });
-  insert(sqlite, 'team', { id: 'team-1', name: "Owner's team", createdAt: 1 });
+  insert(sqlite, 'team', { id: 'team-1', name: 'Cairn', createdAt: 1 });
   return 'team-1';
 }
 

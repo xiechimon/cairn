@@ -37,7 +37,7 @@ function renderWithProviders(initialEntry: string, child: ReactNode) {
               teamId: 'team_1',
               userName: 'ian',
               user: { displayName: 'ian', avatarUrl: null },
-              team: { id: 'team_1', name: 'Team Ian' },
+              team: { id: 'team_1', name: 'Cairn' },
             } as never,
             children: child,
           }),
@@ -53,7 +53,6 @@ function renderCreateMachine(search: string) {
     createElement(CreateMachineDialog, {
       open: true,
       onClose: () => {},
-      teamName: 'Team Ian',
       teamId: 'team_1',
     }),
   );

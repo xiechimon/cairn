@@ -12,7 +12,6 @@ import type {
 } from './records.js';
 
 export const TEAM_ID = 'BoZYfvqKSGanlxsXVbXSa';
-export const TEAM_NAME = "Xmon Dai's team";
 export const PROJECT_ID = 'ZAQczKCu0MOAzC1ZqcFlX';
 export const PROJECT_NAME = 'r3-lifecycle';
 export const PROJECT_INITIAL = 'r';

@@ -123,7 +123,7 @@ export function MachineAuthorizePage() {
             ))}
           {waiting && (
             <>
-              <p className={DESC_CLASS}>{t('有一台执行机请求加入你的团队。')}</p>
+              <p className={DESC_CLASS}>{t('有一台执行机请求接入当前 Cairn 主机。')}</p>
               {code !== null && (
                 <div className="flex items-baseline justify-between gap-3 rounded-md border border-border px-3 py-2 text-meta">
                   <span className="text-content-secondary">{t('确认码')}</span>
