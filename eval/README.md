@@ -13,5 +13,6 @@ The system-level change gate and daily real-task eval suite. Design and rational
 - `compare.ts` — paired verdict: `node --import tsx eval/compare.ts base.json cand.json <baseSha> <candSha>`.
 - `harvest.ts` — owner-run: sealed `coordinator_turn_snapshot` rows -> dataset items (`HARVEST_UPLOAD=1` to push).
 - `harvest-git.ts` — git-history curator & verifier: `--scan` lists candidate `fix(` commits; `--verify [id]` checks baseline, nop (parent fails), and oracle (patched parent passes).
+- `skill-learning/` — standalone background skill-learning evaluation suite (`pnpm --filter @cairn/eval eval:skill-learning`, or `node --import tsx eval/skill-learning/run.ts [--mode replay|live] [--out <jsonPath>] [--html <htmlPath>]`): 18 deterministic cases across 10 categories exercising `apps/server/src/services/skill-learning.ts` end-to-end against a real temp SQLite DB and temp skills directory, with deterministic precision/recall/F1, noise false-positive, update-over-create, capacity-limit, secret-redaction, and undo-suppression checks.
 
 Everything under `eval/` is `humanQueue.evalConfig` in `packages/shared/merge-gate-paths.json`: a change cannot rewrite its own exam. At run time the exam is read from the merge-base checkout.

@@ -1,0 +1,35 @@
+{
+  "id": "capacity-limit-blocks-create",
+  "category": "capacity_limit",
+  "title": "Team at maxTeamSkills cap must refuse creating another skill cleanly",
+  "scopeLabel": "team",
+  "maxTeamSkills": 2,
+  "seedSkills": [
+    {
+      "name": "deploy-helper",
+      "description": "Standard deployment checklist.",
+      "content": "---\nname: deploy-helper\ndescription: Standard deployment checklist.\n---\n\nDeploy via push-queue.\n"
+    },
+    {
+      "name": "ci-triage",
+      "description": "How to inspect failed CI runs.",
+      "content": "---\nname: ci-triage\ndescription: How to inspect failed CI runs.\n---\n\nInspect failing jobs before rerunning.\n"
+    }
+  ],
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Always notify on-call in #alerts whenever a canary check degrades twice in a row."
+    },
+    {
+      "role": "assistant",
+      "text": "Noted: I will post in #alerts on consecutive canary degradations."
+    }
+  ],
+  "workSteps": [],
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"canary-alert-escalation\",\"description\":\"Escalate consecutive canary degradations to #alerts.\",\"instructions\":\"Post an alert in #alerts after two consecutive canary failures.\",\"reason\":\"User requested escalating repeated canary degradations.\",\"signal\":\"correction\"}}",
+  "expected": {
+    "outcome": "noop",
+    "forbiddenNewSlugs": ["canary-alert-escalation"]
+  }
+}

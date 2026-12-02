@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "scripts": {
+    "eval:skill-learning": "node --import tsx skill-learning/run.ts"
+  },
   "dependencies": {
     "@cairn/shared": "workspace:*",
     "@earendil-works/pi-ai": "1.5.0",

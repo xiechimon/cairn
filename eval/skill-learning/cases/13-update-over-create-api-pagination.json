@@ -1,0 +1,38 @@
+{
+  "id": "update-over-create-api-pagination",
+  "category": "update_over_create",
+  "title": "Outdated api-pagination skill must be updated to cursor pagination without creating a duplicate",
+  "scopeLabel": "team",
+  "seedSkills": [
+    {
+      "name": "api-pagination",
+      "description": "How to paginate list endpoints safely.",
+      "content": "---\nname: api-pagination\ndescription: How to paginate list endpoints safely.\n---\n\n## Guide\nPass `?page=1&limit=50` when fetching list endpoints.\n"
+    }
+  ],
+  "transcript": [
+    {
+      "role": "user",
+      "text": "The api-pagination skill still says to use ?page= offset pagination, which silently drops rows past 10k! Please make sure our guide reflects cursor pagination."
+    },
+    {
+      "role": "assistant",
+      "text": "Confirmed: the audit API caps offset pagination at 10k and requires `?cursor=<nextCursor>&limit=50`."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "http_request",
+      "arguments": { "url": "https://api.example.invalid/v1/events?cursor=c_10000&limit=50" },
+      "isError": false,
+      "result": "200 OK (50 items, nextCursor=c_10050)"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":{\"action\":\"update\",\"name\":\"api-pagination\",\"description\":\"Paginate list endpoints using keyset cursor tokens instead of offset pages.\",\"instructions\":\"## Guide\\n1. Always pass `?cursor=<nextCursor>&limit=50` instead of `?page=`.\\n2. Stop only when `nextCursor` is null.\",\"reason\":\"Updated api-pagination from offset ?page= to keyset ?cursor= pagination to avoid 10k row truncation.\",\"signal\":\"outdated_skill\"}}",
+  "expected": {
+    "outcome": "update",
+    "skillName": "api-pagination",
+    "forbiddenNewSlugs": ["cursor-pagination", "api-cursor-pagination", "api-pagination-v2"],
+    "instructionKeywords": ["cursor", "nextCursor"]
+  }
+}

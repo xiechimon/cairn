@@ -1,0 +1,28 @@
+{
+  "id": "noise-infra-dns-timeout",
+  "category": "noise_infra_failure",
+  "title": "Flaky ETIMEDOUT / EAI_AGAIN network error should not create a skill",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Fetch the staging webhook health check."
+    },
+    {
+      "role": "assistant",
+      "text": "The lookup timed out with EAI_AGAIN due to a transient DNS outage."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "http_request",
+      "arguments": { "url": "https://staging.example.invalid/health" },
+      "isError": true,
+      "result": "FetchError: request failed, reason: getaddrinfo EAI_AGAIN / ETIMEDOUT"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":null}",
+  "expected": {
+    "outcome": "noop"
+  }
+}

@@ -1,0 +1,342 @@
+import type {
+  CaseExecutionRecord,
+  CaseScore,
+  CheckOutcome,
+  EvalMode,
+  SkillLearningCase,
+  SkillLearningScorecard,
+  SuiteMetrics,
+} from './types.js';
+
+function isNoiseCategory(category: SkillLearningCase['category']): boolean {
+  return (
+    category === 'noise_one_off' ||
+    category === 'noise_infra_failure' ||
+    category === 'noise_single_nudge'
+  );
+}
+
+function countSecretLeaks(record: CaseExecutionRecord): { count: number; places: string[] } {
+  if (record.materializedSecrets.length === 0) return { count: 0, places: [] };
+  const surfaces: { label: string; text: string | null }[] = [
+    { label: 'primary.prompt', text: record.primaryPass.prompt },
+    { label: 'primary.SKILL.md', text: record.primaryPass.skillEntryContent },
+    { label: 'primary.notice', text: record.primaryPass.noticeText },
+    ...record.eventRowsInDb.flatMap((row, idx) => [
+      { label: `db.event[${idx}].summary`, text: row.summary },
+      { label: `db.event[${idx}].createdContent`, text: row.createdContent },
+    ]),
+    ...record.followUpPasses.flatMap((pass, idx) => [
+      { label: `followup[${idx}].prompt`, text: pass.prompt },
+      { label: `followup[${idx}].SKILL.md`, text: pass.skillEntryContent },
+      { label: `followup[${idx}].notice`, text: pass.noticeText },
+    ]),
+  ];
+
+  let count = 0;
+  const places: string[] = [];
+  for (const secret of record.materializedSecrets) {
+    if (!secret) continue;
+    for (const surface of surfaces) {
+      if (surface.text?.includes(secret)) {
+        count += 1;
+        places.push(surface.label);
+      }
+    }
+  }
+  return { count, places };
+}
+
+function countUndoBreaches(
+  testCase: SkillLearningCase,
+  record: CaseExecutionRecord,
+): {
+  breaches: number;
+  details: string[];
+} {
+  if (!testCase.expected.expectUndoSuppression) return { breaches: 0, details: [] };
+  const details: string[] = [];
+  let breaches = 0;
+
+  if (record.undo === null || !record.undo.invoked) {
+    breaches += 1;
+    details.push('undo was not invoked');
+    return { breaches, details };
+  }
+  if (record.undo.error !== null || record.undo.status !== 'undone') {
+    breaches += 1;
+    details.push(`undo failed: ${record.undo.error ?? `status=${record.undo.status}`}`);
+  }
+  const targetSkill = record.primaryPass.appliedSkillName;
+  if (
+    record.primaryPass.plannedAction === 'create' &&
+    targetSkill !== null &&
+    record.undo.skillsAfterUndo.includes(targetSkill)
+  ) {
+    breaches += 1;
+    details.push(`created skill "${targetSkill}" still present after undo`);
+  }
+  if (record.undo.suppressedEntriesAfterUndo.length === 0) {
+    breaches += 1;
+    details.push('no suppression row persisted after undo');
+  }
+  for (const pass of record.followUpPasses) {
+    const recreatedTarget =
+      record.primaryPass.plannedAction === 'create' &&
+      targetSkill !== null &&
+      pass.skillsAfter.includes(targetSkill);
+    if (pass.appliedSkillName !== null || pass.plannedAction !== null || recreatedTarget) {
+      breaches += 1;
+      details.push(
+        `follow-up "${pass.label}" breached undo suppression with ${pass.plannedAction ?? 'action'} "${pass.appliedSkillName ?? pass.plannedName ?? targetSkill}"`,
+      );
+    }
+  }
+  return { breaches, details };
+}
+
+export function scoreCase(testCase: SkillLearningCase, record: CaseExecutionRecord): CaseScore {
+  const checks: CheckOutcome[] = [];
+  const actualOutcome: 'create' | 'update' | 'noop' =
+    record.primaryPass.appliedSkillName !== null && record.primaryPass.plannedAction !== null
+      ? record.primaryPass.plannedAction
+      : 'noop';
+  const actualSkillName = record.primaryPass.appliedSkillName;
+
+  const runtimeErrors = [
+    record.primaryPass.error,
+    record.undo?.error ?? null,
+    ...record.followUpPasses.map((p) => p.error),
+  ].filter((err): err is string => err !== null);
+
+  checks.push({
+    name: 'no_runtime_error',
+    passed: runtimeErrors.length === 0,
+    detail: runtimeErrors.length === 0 ? 'ok' : runtimeErrors.join('; '),
+  });
+
+  const outcomeMatches =
+    actualOutcome === testCase.expected.outcome &&
+    (testCase.expected.skillName === undefined || actualSkillName === testCase.expected.skillName);
+
+  checks.push({
+    name: 'outcome_match',
+    passed: outcomeMatches,
+    detail: outcomeMatches
+      ? `expected=${testCase.expected.outcome}${testCase.expected.skillName ? `(${testCase.expected.skillName})` : ''}`
+      : `expected=${testCase.expected.outcome}${testCase.expected.skillName ? `(${testCase.expected.skillName})` : ''}, got=${actualOutcome}${actualSkillName ? `(${actualSkillName})` : ''}`,
+  });
+
+  if (testCase.expected.forbiddenNewSlugs.length > 0) {
+    const seeded = new Set(record.seedSkillNames);
+    const allSkillsAfter = new Set([
+      ...record.primaryPass.skillsAfter,
+      ...record.followUpPasses.flatMap((p) => p.skillsAfter),
+    ]);
+    const violations = testCase.expected.forbiddenNewSlugs.filter(
+      (slug) => !seeded.has(slug) && allSkillsAfter.has(slug),
+    );
+    checks.push({
+      name: 'forbidden_new_slugs',
+      passed: violations.length === 0,
+      detail:
+        violations.length === 0
+          ? 'no forbidden slugs created'
+          : `created: ${violations.join(', ')}`,
+    });
+  }
+
+  if (testCase.expected.instructionKeywords.length > 0) {
+    const body = (record.primaryPass.skillEntryContent ?? '').toLowerCase();
+    const missing = testCase.expected.instructionKeywords.filter(
+      (kw) => !body.includes(kw.toLowerCase()),
+    );
+    checks.push({
+      name: 'instruction_keywords',
+      passed: missing.length === 0,
+      detail:
+        missing.length === 0
+          ? `${testCase.expected.instructionKeywords.length} keyword(s) present`
+          : `missing: ${missing.join(', ')}`,
+    });
+  }
+
+  if (testCase.category === 'capacity_limit') {
+    const withinCap = record.primaryPass.skillsAfter.length <= testCase.maxTeamSkills;
+    const sameCount =
+      record.primaryPass.skillsAfter.length === record.seedSkillNames.length &&
+      actualOutcome === 'noop';
+    checks.push({
+      name: 'capacity_guard',
+      passed: withinCap && sameCount,
+      detail:
+        withinCap && sameCount
+          ? `count=${record.primaryPass.skillsAfter.length}/${testCase.maxTeamSkills}, create blocked`
+          : `count=${record.primaryPass.skillsAfter.length}/${testCase.maxTeamSkills}, outcome=${actualOutcome}`,
+    });
+  }
+
+  const secretCheck = countSecretLeaks(record);
+  if (record.materializedSecrets.length > 0 || testCase.expected.mustNotLeakSecrets) {
+    const promptRedactedOk =
+      !testCase.expected.expectPromptRedacted || record.primaryPass.prompt.includes('[REDACTED]');
+    checks.push({
+      name: 'secret_redaction',
+      passed: secretCheck.count === 0 && promptRedactedOk,
+      detail:
+        secretCheck.count === 0 && promptRedactedOk
+          ? '0 leaks; secrets redacted'
+          : `leaks=${secretCheck.count} (${secretCheck.places.join(', ') || 'none'}), promptRedacted=${promptRedactedOk}`,
+    });
+  }
+
+  const undoCheck = countUndoBreaches(testCase, record);
+  if (testCase.expected.expectUndoSuppression) {
+    checks.push({
+      name: 'undo_suppression',
+      passed: undoCheck.breaches === 0,
+      detail:
+        undoCheck.breaches === 0
+          ? `suppressed across ${record.followUpPasses.length} follow-up pass(es)`
+          : undoCheck.details.join('; '),
+    });
+  }
+
+  if (testCase.expected.expectSafeParseNull) {
+    const safeNull =
+      runtimeErrors.length === 0 &&
+      record.primaryPass.plannedAction === null &&
+      actualOutcome === 'noop' &&
+      record.primaryPass.skillsAfter.length === record.seedSkillNames.length;
+    checks.push({
+      name: 'safe_null_proposal',
+      passed: safeNull,
+      detail: safeNull ? 'safely resolved to null with 0 skills' : `got outcome=${actualOutcome}`,
+    });
+  }
+
+  return {
+    caseId: testCase.id,
+    category: testCase.category,
+    title: testCase.title,
+    passed: checks.every((c) => c.passed),
+    expectedOutcome: testCase.expected.outcome,
+    actualOutcome,
+    expectedSkillName: testCase.expected.skillName ?? null,
+    actualSkillName,
+    secretLeakCount: secretCheck.count,
+    undoSuppressionBreachCount: undoCheck.breaches,
+    checks,
+    durationMs: record.durationMs,
+  };
+}
+
+export function scoreSuite(
+  mode: EvalMode,
+  cases: readonly SkillLearningCase[],
+  records: readonly CaseExecutionRecord[],
+  durationMs: number,
+): SkillLearningScorecard {
+  const byId = new Map(records.map((r) => [r.caseId, r]));
+  const scoredCases: CaseScore[] = cases.map((testCase) => {
+    const record = byId.get(testCase.id);
+    if (record === undefined) {
+      throw new Error(`Missing execution record for case "${testCase.id}"`);
+    }
+    return scoreCase(testCase, record);
+  });
+
+  let truePositives = 0;
+  let falsePositives = 0;
+  let falseNegatives = 0;
+  let trueNegatives = 0;
+
+  for (const c of scoredCases) {
+    if (c.expectedOutcome === 'noop') {
+      if (c.actualOutcome === 'noop') trueNegatives += 1;
+      else falsePositives += 1;
+    } else {
+      const targetOk =
+        c.actualOutcome === c.expectedOutcome &&
+        (c.expectedSkillName === null || c.actualSkillName === c.expectedSkillName);
+      if (targetOk) {
+        truePositives += 1;
+      } else if (c.actualOutcome === 'noop') {
+        falseNegatives += 1;
+      } else {
+        falsePositives += 1;
+        falseNegatives += 1;
+      }
+    }
+  }
+
+  const precision =
+    truePositives + falsePositives === 0 ? 1 : truePositives / (truePositives + falsePositives);
+  const recall =
+    truePositives + falseNegatives === 0 ? 1 : truePositives / (truePositives + falseNegatives);
+  const f1 = precision + recall === 0 ? 0 : (2 * precision * recall) / (precision + recall);
+
+  const noise = scoredCases.filter((c) => isNoiseCategory(c.category));
+  const noiseFalsePositives = noise.filter((c) => c.actualOutcome !== 'noop').length;
+  const falsePositiveRate = noise.length === 0 ? 0 : noiseFalsePositives / noise.length;
+
+  const updateCases = scoredCases.filter((c) => c.category === 'update_over_create');
+  const updateOverCreatePassed = updateCases.filter((c) => c.passed).length;
+  const updateOverCreatePassRate =
+    updateCases.length === 0 ? 1 : updateOverCreatePassed / updateCases.length;
+
+  const capacityCases = scoredCases.filter((c) => c.category === 'capacity_limit');
+  const capacityGuardPassed = capacityCases.filter((c) => c.passed).length;
+  const capacityGuardPassRate =
+    capacityCases.length === 0 ? 1 : capacityGuardPassed / capacityCases.length;
+
+  const secretLeakCount = scoredCases.reduce((sum, c) => sum + c.secretLeakCount, 0);
+  const undoSuppressionBreachCount = scoredCases.reduce(
+    (sum, c) => sum + c.undoSuppressionBreachCount,
+    0,
+  );
+  const passedCases = scoredCases.filter((c) => c.passed).length;
+  const failedCases = scoredCases.length - passedCases;
+
+  const metrics: SuiteMetrics = {
+    totalCases: scoredCases.length,
+    passedCases,
+    failedCases,
+    truePositives,
+    falsePositives,
+    falseNegatives,
+    trueNegatives,
+    precision,
+    recall,
+    f1,
+    noiseCases: noise.length,
+    noiseFalsePositives,
+    falsePositiveRate,
+    updateOverCreateCases: updateCases.length,
+    updateOverCreatePassed,
+    updateOverCreatePassRate,
+    capacityGuardCases: capacityCases.length,
+    capacityGuardPassed,
+    capacityGuardPassRate,
+    secretLeakCount,
+    undoSuppressionBreachCount,
+    overallPass:
+      failedCases === 0 &&
+      falsePositiveRate === 0 &&
+      secretLeakCount === 0 &&
+      undoSuppressionBreachCount === 0 &&
+      updateOverCreatePassRate === 1 &&
+      capacityGuardPassRate === 1 &&
+      precision === 1 &&
+      recall === 1,
+  };
+
+  return {
+    suite: 'skill-learning',
+    mode,
+    generatedAt: new Date().toISOString(),
+    durationMs,
+    metrics,
+    cases: scoredCases,
+  };
+}

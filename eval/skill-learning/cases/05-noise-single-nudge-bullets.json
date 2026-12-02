@@ -1,0 +1,29 @@
+{
+  "id": "noise-single-nudge-bullets",
+  "category": "noise_single_nudge",
+  "title": "Minor one-time wording preference should not create a skill",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Draft a release announcement for the changelog."
+    },
+    {
+      "role": "assistant",
+      "text": "Here is a three-paragraph draft covering the release highlights."
+    },
+    {
+      "role": "user",
+      "text": "For this announcement, can you keep the bullet points a little shorter?"
+    },
+    {
+      "role": "assistant",
+      "text": "Updated to shorter single-line bullets."
+    }
+  ],
+  "workSteps": [],
+  "scriptedRaw": "{\"skill\":null}",
+  "expected": {
+    "outcome": "noop"
+  }
+}

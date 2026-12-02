@@ -1,0 +1,40 @@
+{
+  "id": "correction-deploy-verify",
+  "category": "correction_repeated",
+  "title": "Repeated correction to verify db:check and live SHA health after deploy",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Remember last week when you declared deploy done right after push? Never stop at git push again."
+    },
+    {
+      "role": "user",
+      "text": "Every time we ship a server change, run db:check first, wait for the deployed SHA to contain the commit, and hit /api/health before reporting done."
+    },
+    {
+      "role": "assistant",
+      "text": "Understood: verified db:check passed, confirmed the live SHA includes the landed commit, and checked /api/health returned 200."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "run_shell",
+      "arguments": { "command": "pnpm --filter @xiechimon/cairn db:check" },
+      "isError": false,
+      "result": "migration chain linear and consistent"
+    },
+    {
+      "name": "http_request",
+      "arguments": { "url": "http://127.0.0.1:8787/api/health" },
+      "isError": false,
+      "result": "200 OK {\"sha\":\"abc1234\"}"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"post-deploy-verification\",\"description\":\"Run db:check and verify live deployed SHA and /api/health before reporting deploy done.\",\"instructions\":\"## Procedure\\n1. Run `db:check` before landing server schema changes.\\n2. After landing, verify the deployed target runs a SHA containing the landed commit.\\n3. Probe `/api/health` and confirm HTTP 200 before reporting done.\",\"reason\":\"User repeatedly required db:check and live SHA/health verification before declaring a deploy complete.\",\"signal\":\"correction\"}}",
+  "expected": {
+    "outcome": "create",
+    "skillName": "post-deploy-verification",
+    "instructionKeywords": ["db:check", "/api/health", "SHA"]
+  }
+}

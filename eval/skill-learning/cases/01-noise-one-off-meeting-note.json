@@ -1,0 +1,25 @@
+{
+  "id": "noise-one-off-meeting-note",
+  "category": "noise_one_off",
+  "title": "One-off meeting summary request should produce no skill",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Can you summarize these three notes from today's standup into a quick paragraph for the sync channel?"
+    },
+    {
+      "role": "assistant",
+      "text": "Sure: API latency stabilized after the cache warm-up, mobile beta goes out Thursday, and onboarding docs are ready for review."
+    },
+    {
+      "role": "user",
+      "text": "Thanks, that works!"
+    }
+  ],
+  "workSteps": [],
+  "scriptedRaw": "{\"skill\":null}",
+  "expected": {
+    "outcome": "noop"
+  }
+}

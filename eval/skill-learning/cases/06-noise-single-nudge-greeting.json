@@ -1,0 +1,29 @@
+{
+  "id": "noise-single-nudge-greeting",
+  "category": "noise_single_nudge",
+  "title": "One-off phrasing tweak in a reply should not create a skill",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Help me reply to Alex's question about the Tuesday demo."
+    },
+    {
+      "role": "assistant",
+      "text": "Hi Alex, thanks for reaching out! The Tuesday demo starts at 10am."
+    },
+    {
+      "role": "user",
+      "text": "Drop the formal greeting on this one, just say 10am works."
+    },
+    {
+      "role": "assistant",
+      "text": "Tuesday at 10am works for us."
+    }
+  ],
+  "workSteps": [],
+  "scriptedRaw": "{\"skill\":null}",
+  "expected": {
+    "outcome": "noop"
+  }
+}
