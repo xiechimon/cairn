@@ -136,6 +136,7 @@ interface HomeCProps {
   waitNotice?: ReactNode;
   machines?: readonly MachineRow[];
   coordinatorMachineId?: string | null;
+  defaultMachineId?: string | null;
   machinesQuery?: QueryLike;
   todosQuery?: QueryLike;
   tasks: TasksView;
@@ -210,6 +211,7 @@ export function HomeC({
   waitNotice,
   machines,
   coordinatorMachineId = null,
+  defaultMachineId = null,
   machinesQuery,
   todosQuery,
   tasks,
@@ -240,12 +242,18 @@ export function HomeC({
   );
   const computers = useMemo(
     () =>
-      (machines ?? []).map((machine) =>
-        coordinatorMachineId !== null && machine.id === coordinatorMachineId
-          ? { ...machine, chiefHost: true }
-          : machine,
-      ),
-    [machines, coordinatorMachineId],
+      (machines ?? []).map((machine) => {
+        const isChief = coordinatorMachineId !== null && machine.id === coordinatorMachineId;
+        const isDefault = defaultMachineId !== null && machine.id === defaultMachineId;
+        return isChief || isDefault
+          ? {
+              ...machine,
+              ...(isChief ? { chiefHost: true } : {}),
+              ...(isDefault ? { isDefault: true } : {}),
+            }
+          : machine;
+      }),
+    [machines, coordinatorMachineId, defaultMachineId],
   );
   const threadId = searchParams.get(THREAD_PARAM);
   const docked = thread != null;

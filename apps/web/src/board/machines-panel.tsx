@@ -40,12 +40,15 @@ import { useScreenControl } from './screen-control.js';
 import { ThreadLink } from './thread-link.js';
 
 export function coordinatorMachine(machines: readonly MachineRow[]): MachineRow | null {
-  return (
-    machines.find((machine) => machine.chiefHost === true) ??
-    machines.find((machine) => machine.kind === 'local') ??
-    machines[0] ??
-    null
-  );
+  const online = machines.filter((machine) => machine.online === true);
+  const pool = online.length > 0 ? online : machines;
+  const preferred =
+    online.length > 0
+      ? (pool.find((machine) => machine.chiefHost === true) ??
+        pool.find((machine) => machine.isDefault === true))
+      : (pool.find((machine) => machine.isDefault === true) ??
+        pool.find((machine) => machine.chiefHost === true));
+  return preferred ?? pool.find((machine) => machine.kind === 'local') ?? pool[0] ?? null;
 }
 
 function StatusDot({ online, className }: { online: boolean; className?: string }) {

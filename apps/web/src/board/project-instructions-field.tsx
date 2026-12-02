@@ -29,11 +29,13 @@ export function ProjectInstructionsField({
   teamId,
   testId,
   field = 'instructions',
+  textareaClassName = 'min-h-28 w-full',
 }: {
   project: Pick<ProjectRecord, 'id' | 'instructions' | 'description'>;
   teamId: string | undefined;
   testId?: string;
   field?: keyof typeof FIELDS;
+  textareaClassName?: string;
 }) {
   const { t } = useI18n();
   const patchProject = usePatchProject(teamId);
@@ -46,7 +48,7 @@ export function ProjectInstructionsField({
       <Textarea
         aria-label={t(copy.label)}
         data-testid={testId}
-        className="min-h-28 w-full"
+        className={textareaClassName}
         maxLength={copy.max}
         placeholder={t(copy.placeholder)}
         value={value}

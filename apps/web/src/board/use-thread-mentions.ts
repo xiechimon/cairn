@@ -11,9 +11,12 @@ export function useThreadMentions(projectId: string | undefined): {
   const { live, teamId } = useLiveData();
   const [searchParams] = useSearchParams();
   const projectsQ = useProjects(teamId, live);
+  const allProjectsQ = useProjects(teamId, live, { includeArchived: true });
   const skillsQ = useSkills(teamId, live);
   const machinesQ = useMachines(teamId, live);
-  const filesQ = useProjectFiles(projectId, live);
+  const currentProject =
+    projectId === undefined ? undefined : allProjectsQ.data?.find((p) => p.id === projectId);
+  const filesQ = useProjectFiles(projectId, live && currentProject?.repoKind != null);
   if (live) {
     return {
       groups: {

@@ -373,6 +373,7 @@ export function BoardPage() {
                 waitNotice={quotaInfos != null ? <QuotaNotice infos={quotaInfos} /> : undefined}
                 machines={machines}
                 coordinatorMachineId={live ? (chiefQ.data?.agentActor?.machineId ?? null) : null}
+                defaultMachineId={live ? (teamsQ.data?.[0]?.defaultMachineId ?? null) : null}
                 machinesQuery={live ? machinesQ : undefined}
                 todosQuery={live ? todosQ : undefined}
                 tasks={tasks}

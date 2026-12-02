@@ -28,7 +28,6 @@ import { useMediaQuery } from '../board/use-narrow.js';
 import { MemoryPanel } from '../chief/memory-panel.js';
 import { EmptyState } from '../components/empty-state.js';
 import { FORM_CONTROL_CLS } from '../components/form-layout.js';
-import { InfoTip } from '../components/info-tip.js';
 import { NoticeBanner } from '../components/notice-banner.js';
 import {
   SettingsNav,
@@ -77,8 +76,8 @@ const EMPTY_ROUTING: TeamRoutingSettings = { rules: [], policies: [] };
 
 function Section({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section className="group/section flex flex-col gap-2 first:pt-1">
-      <Separator className="mb-3 group-first/section:hidden" />
+    <section className="group/section flex flex-col gap-1">
+      <Separator className="mb-1 group-first/section:hidden" />
       {title !== undefined && <h3 className={HEAD_CLS}>{title}</h3>}
       {children}
     </section>
@@ -269,7 +268,7 @@ export function ProjectSettingsPage() {
   const loading = live && wireProject === undefined;
   const general = (
     <SettingsRows>
-      <div className={cn('flex flex-col gap-5', NARROW_ROWS_CLS)}>
+      <div className={cn('flex flex-col gap-3', NARROW_ROWS_CLS)}>
         {archived && (
           <NoticeBanner
             tone="info"
@@ -318,6 +317,7 @@ export function ProjectSettingsPage() {
               project={fieldProject}
               teamId={teamId}
               testId="project-goal-input"
+              textareaClassName="min-h-14 w-full"
             />
           )}
         </Section>
@@ -418,29 +418,24 @@ export function ProjectSettingsPage() {
                   </span>
                 )}
               </SettingsRow>
-            </SettingsCard>
-            {live && wireProject?.repoKind === 'local' && (
-              <SettingsCard>
-                <div className="flex flex-col gap-3 py-3">
-                  <span className="flex items-center gap-1.5 text-ui text-foreground">
-                    {t('转换为 GitHub 形态')}
-                    <InfoTip
-                      info={t(
-                        '转换后以 GitHub 仓为唯一真值源，任务改从 GitHub 克隆执行，不再使用本机文件夹；有构建正在运行时不能转换。',
-                      )}
+              {live && wireProject?.repoKind === 'local' && (
+                <SettingsRow
+                  label={t('转换为 GitHub 形态')}
+                  info={t(
+                    '转换后以 GitHub 仓为唯一真值源，任务改从 GitHub 克隆执行，不再使用本机文件夹；有构建正在运行时不能转换。',
+                  )}
+                >
+                  <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
+                    <Input
+                      aria-label={t('GitHub 仓库（owner/repo）')}
+                      className={`${ROW_INPUT_CLS} font-mono`}
+                      placeholder="owner/repo"
+                      value={convRepo}
+                      onChange={(event) => {
+                        setConvRepo(event.target.value);
+                        setConvError(null);
+                      }}
                     />
-                  </span>
-                  <Input
-                    aria-label={t('GitHub 仓库（owner/repo）')}
-                    className={`${ROW_INPUT_CLS} font-mono`}
-                    placeholder="owner/repo"
-                    value={convRepo}
-                    onChange={(event) => {
-                      setConvRepo(event.target.value);
-                      setConvError(null);
-                    }}
-                  />
-                  <div className="flex items-center gap-3">
                     <Button
                       ref={setConvBtnEl}
                       className={DIALOG_PRIMARY_BUTTON}
@@ -528,9 +523,9 @@ export function ProjectSettingsPage() {
                       </Popover>
                     )}
                   </div>
-                </div>
-              </SettingsCard>
-            )}
+                </SettingsRow>
+              )}
+            </SettingsCard>
           </Section>
         )}
         <Section>
@@ -564,7 +559,7 @@ export function ProjectSettingsPage() {
   ) : section === 'memory' ? (
     <MemoryPanel live={live} teamId={teamId} project={memoryProject ?? null} />
   ) : (
-    general
+    <div className="pb-4">{general}</div>
   );
   return (
     <RouteDialog title={t('项目设置')} size="page" bleed>
@@ -580,7 +575,7 @@ export function ProjectSettingsPage() {
         )}
         <div
           data-testid="project-settings-body"
-          className="min-h-0 min-w-0 flex-auto overflow-y-auto px-6 pt-5 max-md:px-4 max-md:pt-3"
+          className="min-h-0 min-w-0 flex-auto overflow-y-auto px-6 pt-4 max-md:px-4 max-md:pt-3"
         >
           <div
             className={cn(

@@ -5,7 +5,10 @@ const TEAM = { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarSty
 const USER = { id: 'user-1', displayName: '我', avatarUrl: null };
 const PROJECT_ID = 'proj-archive';
 
-async function stubWorld(page: Page) {
+async function stubWorld(
+  page: Page,
+  extra: { repoKind?: 'github' | 'local' | null; repoFullName?: string; baseBranch?: string; localPath?: string } = {},
+) {
   let archivedAt: number | null = null;
   const calls: string[] = [];
   await page.route('**/api/**', (route, request) => {
@@ -14,7 +17,13 @@ async function stubWorld(page: Page) {
   });
   await page.route('**/api/teams', (route) => route.fulfill({ json: [TEAM] }));
   await page.route('**/api/user/me', (route) => route.fulfill({ json: USER }));
-  const project = () => ({ id: PROJECT_ID, name: 'archive-probe', teamId: TEAM.id, archivedAt });
+  const project = () => ({
+    id: PROJECT_ID,
+    name: 'archive-probe',
+    teamId: TEAM.id,
+    archivedAt,
+    ...extra,
+  });
   await page.route('**/api/projects?*', (route) => route.fulfill({ json: [project()] }));
   await page.route(`**/api/projects/${PROJECT_ID}/*archive`, (route, request) => {
     const action = new URL(request.url()).pathname.split('/').pop() ?? '';
@@ -41,6 +50,57 @@ test('settings archive the project in place, with undo, and never offer delete',
   await expect.poll(() => calls).toEqual(['archive', 'unarchive']);
   await expect(button).toHaveText('归档');
 });
+
+for (const [label, extra] of [
+  ['no-repo', {}],
+  ['github', { repoKind: 'github' as const, repoFullName: 'acme/cairn', baseBranch: 'main' }],
+  ['local', { repoKind: 'local' as const, localPath: '/tmp/acme-cairn' }],
+] as const) {
+  for (const viewport of [
+    { width: 1440, height: 732 },
+    { width: 1440, height: 800 },
+  ]) {
+    test(`archive button (${label}) at ${viewport.width}x${viewport.height} is unobstructed and clickable`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      const calls = await stubWorld(page, extra);
+      await page.goto(`/app/project/${PROJECT_ID}/settings`);
+      const button = page.getByTestId('project-archive');
+      await expect(button).toBeVisible();
+
+      const hit = await button.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const top = document.elementFromPoint(cx, cy);
+        const dialog = el.closest('[data-slot="dialog-content"]');
+        const dialogRect = dialog?.getBoundingClientRect() ?? null;
+        return {
+          rect: { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right },
+          dialogRect: dialogRect
+            ? {
+                top: dialogRect.top,
+                bottom: dialogRect.bottom,
+                left: dialogRect.left,
+                right: dialogRect.right,
+              }
+            : null,
+          sameOrInside: top !== null && (top === el || el.contains(top)),
+          hitTag: top ? `${top.tagName}.${String(top.className)}` : null,
+          hitSlot: top?.getAttribute('data-slot') ?? null,
+        };
+      });
+
+      expect(hit.sameOrInside, `hit was ${hit.hitTag} (${hit.hitSlot})`).toBe(true);
+      if (hit.dialogRect) {
+        expect(hit.rect.bottom).toBeLessThanOrEqual(hit.dialogRect.bottom);
+      }
+      await button.click();
+      await expect.poll(() => calls).toEqual(['archive']);
+    });
+  }
+}
 
 test('while projects load, both sections show the loading state and no archive control', async ({
   page,

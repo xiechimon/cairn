@@ -184,3 +184,29 @@ test('a computer coming online lights its dot up instead of switching it', async
   );
   expect(new Set(colors).size).toBeGreaterThan(2);
 });
+
+test('the chip shows the online default machine instead of an offline local machine', async ({
+  page,
+}) => {
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [
+        { id: 'm-local', name: 'Ian’s Mac mini', kind: 'local', online: false, lastSeenAt: 1000 },
+        { id: 'm-remote', name: 'tw-dev', kind: 'remote', online: true },
+        { id: 'm-other-offline', name: 'mbp', kind: 'remote', online: false },
+      ],
+    },
+    (path, _route, json) => {
+      if (path === '/api/teams') {
+        return json([{ id: 't1', name: '团队', defaultMachineId: 'm-remote' }]);
+      }
+      return undefined;
+    },
+  );
+  await page.goto('/app');
+  await expect(chip(page)).toHaveAccessibleName('执行机 · tw-dev · 2 台离线（Ian’s Mac mini、mbp）');
+  await expect(chip(page).locator('[data-slot="fleet-badge"]')).toHaveAttribute('data-fleet', 'offline');
+});

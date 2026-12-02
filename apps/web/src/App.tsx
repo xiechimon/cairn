@@ -1,6 +1,7 @@
 import { type ReactNode, Suspense, useSyncExternalStore } from 'react';
 import {
   createBrowserRouter,
+  matchRoutes,
   Navigate,
   type RouteObject,
   RouterProvider,
@@ -35,7 +36,7 @@ import { MachineDetailRedirect } from './resources/machine-detail-page.js';
 import { BoardPage } from './routes/board-page.js';
 import { TodoRedirect } from './routes/todo-redirect.js';
 import { RunRedirect } from './runs/run-redirect.js';
-import { SETTINGS_HREF } from './settings/settings-href.js';
+import { SETTINGS_HREF, settingsSectionOf } from './settings/settings-href.js';
 import { LegacyModelRoutingRedirect, SettingsRedirect } from './settings/settings-redirect.js';
 import { TrayPage } from './tray/tray-page.js';
 
@@ -138,6 +139,8 @@ function PanelAwareToaster() {
   const docked = usePanelDocked();
   const narrow = useNarrow();
   if (narrow) return <Toaster />;
+  const dialogOpen =
+    matchRoutes(DIALOG_ROUTES, location) !== null || settingsSectionOf(location.pathname) !== null;
   const panelOnly =
     docked &&
     sidePanelOpen(location.pathname, location.search) &&
@@ -147,7 +150,7 @@ function PanelAwareToaster() {
       position="bottom-right"
       offset={{
         right: PANEL_TOAST_INSET,
-        bottom: panelOnly ? PANEL_TOAST_INSET : COMPOSER_CLEARANCE,
+        bottom: panelOnly || dialogOpen ? PANEL_TOAST_INSET : COMPOSER_CLEARANCE,
       }}
     />
   );
