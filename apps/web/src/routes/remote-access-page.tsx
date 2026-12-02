@@ -1,4 +1,10 @@
-import { OWNER_PASSWORD_MIN_CHARS, type PairingCodeResponse, pairingLink } from '@cairn/shared';
+import {
+  OWNER_PASSWORD_MIN_CHARS,
+  type PairedDevice,
+  type PairingCodeResponse,
+  pairingLink,
+  type RemoteRoute,
+} from '@cairn/shared';
 import { Smartphone } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { useState } from 'react';
@@ -13,9 +19,11 @@ import {
   useRemoteRoutes,
 } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
+import { relativeTime } from '../board/rel-time.js';
+import { CopyIconButton } from '../components/copy-icon-button.js';
 import { EmptyState } from '../components/empty-state.js';
 import { QrCode } from '../components/qr-code.js';
-import { SettingsCard, SettingsRow } from '../components/settings-list.js';
+import { SettingsCard, SettingsRow, SettingsSection } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Empty } from '../components/ui/empty.js';
@@ -30,6 +38,7 @@ import {
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
+import type { TFunc } from '../i18n/translate.js';
 import { loadClerkScript } from '../lib/clerk-loader.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
 import {
@@ -42,6 +51,73 @@ import { PageShell } from '../pages/shell.js';
 import { ResourceList, ResourceRow, RowDesc, RowText, RowTitle } from '../resources/parts.js';
 
 export const REMOTE_ACCESS_ROUTE = 'remote-access';
+
+export function formatDeviceActivity(device: PairedDevice, now: number, t: TFunc): string {
+  if (device.lastSeenAt !== null) {
+    return t('最近活跃：{time}', { time: relativeTime(device.lastSeenAt, now, t) || t('刚刚') });
+  }
+  return t('添加于 {time}', { time: relativeTime(device.createdAt, now, t) || t('刚刚') });
+}
+
+export function RemoteRoutesSection({ routes }: { routes: readonly RemoteRoute[] }) {
+  const { t } = useI18n();
+  return (
+    <SettingsSection title={t('访问地址')} testId="remote-routes-section" className="mt-4">
+      <ResourceList className="mt-0">
+        {routes.map((route) => (
+          <ResourceRow key={route.url}>
+            <RowText>
+              <RowTitle className="font-mono">{route.url}</RowTitle>
+              <RowDesc>{route.kind === 'tailnet' ? t('Tailscale') : t('局域网')}</RowDesc>
+            </RowText>
+            <CopyIconButton
+              text={route.url}
+              label={t('复制地址')}
+              copiedLabel={t('已复制')}
+              testId={`copy-route-${route.kind}`}
+            />
+          </ResourceRow>
+        ))}
+      </ResourceList>
+    </SettingsSection>
+  );
+}
+
+export function PairedDevicesSection({
+  devices,
+  now = Date.now(),
+  revokingPending,
+  onRevoke,
+}: {
+  devices: readonly PairedDevice[];
+  now?: number;
+  revokingPending: boolean;
+  onRevoke: (target: { id: string; name: string }) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <SettingsSection title={t('已登录设备')} testId="remote-devices-section" className="mt-6">
+      <ResourceList className="mt-0">
+        {devices.map((device) => (
+          <ResourceRow key={device.id}>
+            <RowText>
+              <RowTitle>{device.name}</RowTitle>
+              <RowDesc>{formatDeviceActivity(device, now, t)}</RowDesc>
+            </RowText>
+            <Button
+              variant="ghost"
+              className={DIALOG_PRIMARY_BUTTON}
+              disabled={revokingPending}
+              onClick={() => onRevoke({ id: device.id, name: device.name })}
+            >
+              {t('撤销设备')}
+            </Button>
+          </ResourceRow>
+        ))}
+      </ResourceList>
+    </SettingsSection>
+  );
+}
 
 function selectedCandidateLabel(
   candidates: PairingCandidate[],
@@ -324,16 +400,7 @@ export function RemoteAccessPage() {
           title={t('手机尚无法连接这台电脑')}
         />
       ) : (
-        <ResourceList>
-          {routes.map((route) => (
-            <ResourceRow key={route.url}>
-              <RowText>
-                <RowTitle className="font-mono">{route.url}</RowTitle>
-                <RowDesc>{route.kind === 'tailnet' ? t('Tailscale') : t('局域网')}</RowDesc>
-              </RowText>
-            </ResourceRow>
-          ))}
-        </ResourceList>
+        <RemoteRoutesSection routes={routes} />
       )}
       {grants.length > 0 && (
         <ResourceList>
@@ -367,24 +434,11 @@ export function RemoteAccessPage() {
         </ResourceList>
       )}
       {devices.length > 0 && (
-        <ResourceList>
-          {devices.map((device) => (
-            <ResourceRow key={device.id}>
-              <RowText>
-                <RowTitle>{device.name}</RowTitle>
-                <RowDesc>{device.masked}</RowDesc>
-              </RowText>
-              <Button
-                variant="ghost"
-                className={DIALOG_PRIMARY_BUTTON}
-                disabled={mutations.revokeDevice.isPending}
-                onClick={() => setRevokingDevice({ id: device.id, name: device.name })}
-              >
-                {t('撤销设备')}
-              </Button>
-            </ResourceRow>
-          ))}
-        </ResourceList>
+        <PairedDevicesSection
+          devices={devices}
+          revokingPending={mutations.revokeDevice.isPending}
+          onRevoke={setRevokingDevice}
+        />
       )}
       {pairing !== null && routesQ.data !== undefined && candidates.length > 0 && (
         <PairingDialog

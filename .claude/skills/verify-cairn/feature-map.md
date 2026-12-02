@@ -570,7 +570,7 @@ Reach:
 - Web routes: none
 - Settings: `设置` (Settings) › `安全` (Security) › `远程访问` (Remote access)
 - Keyboard shortcuts in its code: none
-- Test ids in its code: `clerk-account-card`, `clerk-signout-btn`, `pair-new-device`, `pairing-blocked`, `pairing-route-select`, `remote-routes-empty`, `remote-routes-error`, `remote-routes-retry`, `sign-in-password-input`, `sign-in-password-open`, `sign-in-password-row`, `sign-in-password-save`
+- Test ids in its code: `clerk-account-card`, `clerk-signout-btn`, `copy-route-*`, `pair-new-device`, `pairing-blocked`, `pairing-route-select`, `remote-devices-section`, `remote-routes-empty`, `remote-routes-error`, `remote-routes-retry`, `remote-routes-section`, `sign-in-password-input`, `sign-in-password-open`, `sign-in-password-row`, `sign-in-password-save`
 - Research: [docs/research/seamless-device-auth-2026-11-08.md](../../../docs/research/seamless-device-auth-2026-11-08.md) (not on main)
 - Frontend design: **gap**: the remote access page, route list and pairing flow have no design
 - Backend design: [docs/deploy/tailscale-mobile.md](../../../docs/deploy/tailscale-mobile.md)

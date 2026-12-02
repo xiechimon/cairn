@@ -2225,6 +2225,11 @@ export const EN: Record<string, string> = {
   '搜索未能完成，下方仅为本地匹配的结果。': 'Search did not finish. These are local matches only.',
   正在加载对话: 'Loading the conversation',
   远程访问: 'Remote access',
+  访问地址: 'Access addresses',
+  已登录设备: 'Signed-in devices',
+  复制地址: 'Copy address',
+  '最近活跃：{time}': 'Last active {time}',
+  '添加于 {time}': 'Added {time}',
 
   配对新设备: 'Pair a new device',
   '用手机扫描二维码，5 分钟内有效，只能用一次。':
