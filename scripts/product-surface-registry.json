@@ -357,6 +357,12 @@
       "userScenario": "Nothing to set: used only in automated tests and isolated verification to point Cairn's updater at a local mock release server instead of public GitHub Releases."
     },
     {
+      "type": "env",
+      "key": "CAIRN_RUNTIME_FEED_URL",
+      "scope": "dev-tooling",
+      "userScenario": "Nothing to set: used only in automated tests and isolated verification to point managed CLI runtime update channels at a local mock release server instead of upstream vendor URLs."
+    },
+    {
       "type": "runner-device-field",
       "key": "machine.capabilities.runnerReleaseVersion",
       "userScenario": "Nothing to set: each Runner reports its installed release version so the server only asks outdated Runners to update."

@@ -27,6 +27,13 @@ export function stubManagedRuntime(overrides: Partial<ManagedRuntime> = {}): Man
         availableVersion: null,
         phase: 'idle' as const,
       })),
+    autoUpdate:
+      overrides.autoUpdate ??
+      (async () => ({
+        installedVersion: current()?.version ?? null,
+        availableVersion: null,
+        phase: 'idle' as const,
+      })),
     update: overrides.update ?? (async () => current()),
   };
 }

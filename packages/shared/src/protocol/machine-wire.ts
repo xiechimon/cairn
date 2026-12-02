@@ -453,6 +453,10 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('computer'), call: computerCallSchema }),
   z.object({ type: z.literal('computer.screen'), channel: computerScreenRequestSchema }),
   z.object({ type: z.literal('runtime.update'), runtime: managedUpdateRuntimeSchema }),
+  z.object({
+    type: z.literal('runtime.check-updates'),
+    runtime: managedUpdateRuntimeSchema.optional(),
+  }),
 ]);
 export type MachineStreamEvent = z.infer<typeof machineStreamEventSchema>;
 

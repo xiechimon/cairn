@@ -7,7 +7,7 @@ import {
 import { cn } from 'cn';
 import { Ellipsis } from 'lucide-react';
 import { useState } from 'react';
-import { useApiMutations } from '../api/hooks.js';
+import { useApiMutations, useCheckRuntimeUpdates } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { MachineName, machinePlatformLabel } from '../components/machine-label.js';
@@ -15,7 +15,7 @@ import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
-import { toastError } from '../components/ui/toaster.js';
+import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
@@ -123,6 +123,7 @@ export function MachineRowView({
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
+  const checkRuntimeUpdates = useCheckRuntimeUpdates(teamId);
   const machineId = machine.id ?? '';
   const online = machine.online !== false;
   const updateSummary = runnerUpdateSummary(machine.capabilities, online, t);
@@ -131,6 +132,21 @@ export function MachineRowView({
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const ownComputer = useOwnComputerRow(machine);
+
+  const checkUpdates = () => {
+    if (!live) {
+      blockDemoWrite();
+      return;
+    }
+    checkRuntimeUpdates.mutate(
+      { machineId },
+      {
+        onSuccess: () => toastSuccess(t('已让这台执行机立即检查运行环境更新。')),
+        onError: (error) =>
+          toastError(t('检查运行环境更新未能启动，请检查执行机连接后重试。'), error),
+      },
+    );
+  };
 
   const makeDefault = () => {
     if (!live) {
@@ -294,6 +310,14 @@ export function MachineRowView({
               onClick={makeDefault}
             >
               {isDefault ? t('已是默认执行机') : t('设为默认执行机')}
+            </KeyedMenuItem>
+            <KeyedMenuItem
+              shortcut="U"
+              data-testid="machine-menu-check-updates"
+              disabled={!online || machine.id == null || checkRuntimeUpdates.isPending}
+              onClick={checkUpdates}
+            >
+              {t('检查更新')}
             </KeyedMenuItem>
             <KeyedMenuItem
               shortcut="D"

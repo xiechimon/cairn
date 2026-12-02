@@ -45,6 +45,7 @@ export function startMachineEventStream(opts: {
     connectionId: string,
     signal: AbortSignal,
   ) => Promise<void>;
+  onRuntimeCheckUpdates?: (runtime?: ManagedUpdateRuntime) => void;
   trackInstall: <T>(install: Promise<T>) => Promise<T>;
 }): void {
   const { client, logger, streamSignal } = opts;
@@ -114,6 +115,9 @@ export function startMachineEventStream(opts: {
                   `${ev.runtime} update failed: ${error instanceof Error ? error.message : String(error)}`,
                 );
               });
+            }
+            if (ev.type === 'runtime.check-updates') {
+              opts.onRuntimeCheckUpdates?.(ev.runtime);
             }
           },
           () => {

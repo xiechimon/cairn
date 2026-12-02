@@ -694,6 +694,21 @@ export function useUpdateRuntime(teamId: string | undefined) {
   });
 }
 
+export function useCheckRuntimeUpdates(teamId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { action: '检查更新' },
+    mutationFn: (input?: { machineId?: string; runtime?: ManagedUpdateRuntime }) =>
+      api.post<{ ok: true; machines: string[] }>(
+        `/api/teams/${teamId}/providers/runtimes/check-updates`,
+        input ?? {},
+      ),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['model-sources', teamId] });
+    },
+  });
+}
+
 export const useCapabilities = (enabled: boolean) =>
   useQuery({
     queryKey: ['capabilities'],

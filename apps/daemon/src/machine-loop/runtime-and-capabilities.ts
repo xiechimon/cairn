@@ -112,11 +112,30 @@ export interface MachineRuntimeContext {
   probeHarnesses: () => Promise<void>;
   probeAuthAndRemember: () => Promise<ClaudeCodeAuthProbe>;
   ensureDevinOnPresence: () => void;
+  checkRuntimeUpdates: (opts?: { force?: boolean; runtime?: ManagedUpdateRuntime }) => void;
   tickPresenceMaintenance: (stopping: boolean) => void;
   ensureBrowserRuntimes: () => void;
   abortAndWaitBackground: () => Promise<void>;
   releaseIdleSessions: () => Promise<number>;
   close: () => void;
+}
+
+function runtimeFeedBaseFromEnv(env: NodeJS.ProcessEnv): {
+  baseUrl: string;
+  host: string;
+} | null {
+  const raw = env.CAIRN_RUNTIME_FEED_URL?.trim();
+  if (raw === undefined || raw === '') return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return {
+      baseUrl: raw.replace(/\/+$/, ''),
+      host: parsed.hostname,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function setupMachineRuntimes(opts: {
@@ -129,6 +148,8 @@ export async function setupMachineRuntimes(opts: {
   const { loopOpts, config, paths, logger, announcePresence } = opts;
   let backend: AgentBackend | undefined = loopOpts.backend;
   const platform = (loopOpts.platform ?? process.platform) as NodeJS.Platform;
+  const capEnv = loopOpts.capEnv ?? process.env;
+  const runtimeFeed = runtimeFeedBaseFromEnv(capEnv);
   const claudeSeed: ClaudeBinInfo | null = await probeClaudeBin();
   let claudeAuth: ClaudeCodeAuthProbe | null = null;
   let claudeLogin: ClaudeLogin | null = null;
@@ -158,6 +179,9 @@ export async function setupMachineRuntimes(opts: {
       root: toolInstallRoot(paths.home, 'claude'),
       log: (line) => logger.machine(line),
       fetchImpl: installFetch,
+      ...(runtimeFeed !== null
+        ? { releaseBaseUrl: `${runtimeFeed.baseUrl}/claude-code-releases` }
+        : {}),
       ...(loopOpts.updateChecksEnabled !== undefined
         ? { updateChecksEnabled: loopOpts.updateChecksEnabled }
         : {}),
@@ -226,7 +250,6 @@ export async function setupMachineRuntimes(opts: {
 
   await probeAuthAndRemember();
 
-  const capEnv = loopOpts.capEnv ?? process.env;
   const capabilitiesProbe =
     loopOpts.capabilitiesProbe ??
     createMachineCapabilitiesProbe({
@@ -353,6 +376,12 @@ export async function setupMachineRuntimes(opts: {
       home: runtimeHome(paths.home, 'devin'),
       log: (line) => logger.machine(line),
       fetchImpl: installFetch,
+      ...(runtimeFeed !== null
+        ? {
+            manifestUrl: `${runtimeFeed.baseUrl}/devin/manifest.json`,
+            archiveHost: runtimeFeed.host,
+          }
+        : {}),
       ...(loopOpts.updateChecksEnabled !== undefined
         ? { updateChecksEnabled: loopOpts.updateChecksEnabled }
         : {}),
@@ -372,17 +401,36 @@ export async function setupMachineRuntimes(opts: {
       root: antigravityInstallRoot(paths.home),
       log: (line) => logger.machine(line),
       fetchImpl: installFetch,
+      ...(runtimeFeed !== null
+        ? {
+            manifestBaseUrl: `${runtimeFeed.baseUrl}/antigravity/manifests`,
+            archiveUrlPrefix: `${runtimeFeed.baseUrl}/antigravity/archive/`,
+          }
+        : {}),
     });
   const managedRuntimes: Record<ManagedUpdateRuntime, ManagedRuntime> = {
     'claude-code': claudeManaged,
     devin: devinManaged,
   };
-  const checkRuntimeUpdates = () => {
-    for (const runtime of Object.values(managedRuntimes)) {
+  const checkRuntimeUpdates = (checkOpts?: { force?: boolean; runtime?: ManagedUpdateRuntime }) => {
+    const entries: [string, ManagedRuntime][] =
+      checkOpts?.runtime !== undefined
+        ? [[checkOpts.runtime, managedRuntimes[checkOpts.runtime]]]
+        : Object.entries(managedRuntimes);
+    for (const [name, runtime] of entries) {
       if (runtime.current() === null) continue;
-      void trackInstall(runtime.checkForUpdate()).catch((error: unknown) => {
+      void trackInstall(runtime.autoUpdate(checkOpts?.force ? { force: true } : undefined)).catch(
+        (error: unknown) => {
+          logger.machine(
+            `${name} auto-update check failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        },
+      );
+    }
+    if (checkOpts?.force === true && checkOpts.runtime === undefined) {
+      void trackInstall(antigravityManaged.ensure()).catch((error: unknown) => {
         logger.machine(
-          `runtime update check failed: ${error instanceof Error ? error.message : String(error)}`,
+          `antigravity update check failed: ${error instanceof Error ? error.message : String(error)}`,
         );
       });
     }
@@ -762,8 +810,10 @@ export async function setupMachineRuntimes(opts: {
     void githubPushProbe.refresh().catch(() => {});
   };
 
+  const ensurePinnedTool = (runtime: ManagedRuntime | null) =>
+    runtime === null ? undefined : runtime.current() === null ? runtime.ensure() : runtime.update();
   const ensureBrowserRuntimes = () => {
-    void Promise.all([agentBrowserRuntime?.ensure(), chromeRuntime?.ensure()]).then(
+    void Promise.all([ensurePinnedTool(agentBrowserRuntime), ensurePinnedTool(chromeRuntime)]).then(
       () => announcePresence(),
       (err: unknown) => {
         logger.machine(
@@ -798,6 +848,7 @@ export async function setupMachineRuntimes(opts: {
     probeHarnesses,
     probeAuthAndRemember,
     ensureDevinOnPresence,
+    checkRuntimeUpdates,
     tickPresenceMaintenance,
     ensureBrowserRuntimes,
     abortAndWaitBackground: async () => {

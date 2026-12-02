@@ -127,6 +127,7 @@ export interface ManagedRuntime {
   status(): RuntimeUpdateStatus;
   ensure(): Promise<ManagedRuntimeInstall | null>;
   checkForUpdate(opts?: { force?: boolean }): Promise<RuntimeUpdateStatus>;
+  autoUpdate(opts?: { force?: boolean }): Promise<RuntimeUpdateStatus>;
   update(): Promise<ManagedRuntimeInstall | null>;
 }
 
@@ -183,10 +184,12 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
 
   const leases = new Map<string, number>();
   let availableVersion: string | null = null;
+  let lastFailedVersion: string | null = null;
   let phase: 'idle' | 'updating' | 'failed' = 'idle';
   let lastCheckedAt = 0;
   let pendingEnsure: Promise<ManagedRuntimeInstall | null> | null = null;
   let pendingCheck: Promise<RuntimeUpdateStatus> | null = null;
+  let pendingAutoUpdate: Promise<RuntimeUpdateStatus> | null = null;
   let pendingUpdate: Promise<ManagedRuntimeInstall | null> | null = null;
 
   function installFor(versionDir: string): ManagedRuntimeInstall | null {
@@ -495,6 +498,7 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
     const locked = await withLock(() => stageAndActivate(release));
     if (locked.acquired && locked.value.ok) {
       if (availableVersion === release.version) availableVersion = null;
+      lastFailedVersion = null;
       phase = 'idle';
       options.onChange?.();
       return locked.value.install;
@@ -530,11 +534,66 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
     return status();
   }
 
+  async function applyRelease(release: TRelease): Promise<ManagedRuntimeInstall | null> {
+    availableVersion = release.version;
+    phase = 'updating';
+    options.onChange?.();
+    const locked = await withLock(() => stageAndActivate(release));
+    if (!locked.acquired) {
+      phase = 'idle';
+      options.onChange?.();
+      return current();
+    }
+    if (!locked.value.ok) {
+      availableVersion = release.version;
+      lastFailedVersion = release.version;
+      phase = 'failed';
+      options.onChange?.();
+      return null;
+    }
+    availableVersion = null;
+    lastFailedVersion = null;
+    phase = 'idle';
+    options.onChange?.();
+    return locked.value.install;
+  }
+
+  async function autoUpdateImpl(opts?: { force?: boolean }): Promise<RuntimeUpdateStatus> {
+    const seed = options.resolveSeed?.() ?? null;
+    if (seed?.source === 'override' || !updateChecksEnabled()) {
+      if (availableVersion !== null) {
+        availableVersion = null;
+        options.onChange?.();
+      }
+      return status();
+    }
+    if (!opts?.force && lastCheckedAt > 0 && now() - lastCheckedAt < checkIntervalMs) {
+      return status();
+    }
+    lastCheckedAt = now();
+    const release = await channel.resolveRelease(ctx, { useCache: false });
+    if (release === null) return status();
+    const active = current();
+    const activeVersion = active !== null && active.version !== '' ? active.version : null;
+    if (activeVersion !== null && !isNewerManagedVersion(release.version, activeVersion)) {
+      if (availableVersion !== null || lastFailedVersion !== null || phase !== 'idle') {
+        availableVersion = null;
+        lastFailedVersion = null;
+        phase = 'idle';
+        options.onChange?.();
+      }
+      return status();
+    }
+    if (!opts?.force && lastFailedVersion === release.version) {
+      return status();
+    }
+    await applyRelease(release);
+    return status();
+  }
+
   async function updateImpl(): Promise<ManagedRuntimeInstall | null> {
     const seed = options.resolveSeed?.() ?? null;
     if (seed?.source === 'override') return current();
-    phase = 'updating';
-    options.onChange?.();
     const release = await channel.resolveRelease(ctx, { useCache: false });
     if (release === null) {
       phase = 'failed';
@@ -545,26 +604,12 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
     const activeVersion = active !== null && active.version !== '' ? active.version : null;
     if (activeVersion !== null && !isNewerManagedVersion(release.version, activeVersion)) {
       availableVersion = null;
+      lastFailedVersion = null;
       phase = 'idle';
       options.onChange?.();
       return active;
     }
-    const locked = await withLock(() => stageAndActivate(release));
-    if (!locked.acquired) {
-      phase = 'idle';
-      options.onChange?.();
-      return current();
-    }
-    if (!locked.value.ok) {
-      availableVersion = release.version;
-      phase = 'failed';
-      options.onChange?.();
-      return null;
-    }
-    availableVersion = null;
-    phase = 'idle';
-    options.onChange?.();
-    return locked.value.install;
+    return applyRelease(release);
   }
 
   return {
@@ -574,6 +619,8 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
     ensure: () => (pendingEnsure ??= ensureImpl().finally(() => (pendingEnsure = null))),
     checkForUpdate: (opts) =>
       (pendingCheck ??= checkForUpdateImpl(opts).finally(() => (pendingCheck = null))),
+    autoUpdate: (opts) =>
+      (pendingAutoUpdate ??= autoUpdateImpl(opts).finally(() => (pendingAutoUpdate = null))),
     update: () => (pendingUpdate ??= updateImpl().finally(() => (pendingUpdate = null))),
   };
 }

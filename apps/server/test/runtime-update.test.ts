@@ -150,4 +150,55 @@ describe('managed runtime updates (server)', () => {
       unsub();
     }
   });
+
+  test('POST /api/teams/:id/providers/runtimes/check-updates pushes runtime.check-updates to online machines or one machineId', async () => {
+    const s = bootServer();
+    const m1 = insertMachine(s, { name: 'mbp-1' });
+    const m2 = insertMachine(s, { name: 'mini-2' });
+    const events1: MachineStreamEvent[] = [];
+    const events2: MachineStreamEvent[] = [];
+    const unsub1 = s.machineHub.subscribeMachine(s.team.id, m1, (ev) => events1.push(ev));
+    const unsub2 = s.machineHub.subscribeMachine(s.team.id, m2, (ev) => events2.push(ev));
+    try {
+      const allRes = await req(
+        s.app,
+        'POST',
+        `/api/teams/${s.team.id}/providers/runtimes/check-updates`,
+        {},
+      );
+      expect(allRes.status).toBe(200);
+      expect(await allRes.json()).toEqual({ ok: true, machines: [m1, m2] });
+      expect(events1).toContainEqual({ type: 'runtime.check-updates' });
+      expect(events2).toContainEqual({ type: 'runtime.check-updates' });
+
+      const oneRes = await req(
+        s.app,
+        'POST',
+        `/api/teams/${s.team.id}/providers/runtimes/check-updates`,
+        { machineId: m2, runtime: 'claude-code' },
+      );
+      expect(oneRes.status).toBe(200);
+      expect(await oneRes.json()).toEqual({ ok: true, machines: [m2] });
+      expect(events2).toContainEqual({ type: 'runtime.check-updates', runtime: 'claude-code' });
+
+      const missingRes = await req(
+        s.app,
+        'POST',
+        `/api/teams/${s.team.id}/providers/runtimes/check-updates`,
+        { machineId: 'missing-machine' },
+      );
+      expect(missingRes.status).toBe(404);
+    } finally {
+      unsub1();
+      unsub2();
+    }
+
+    const offlineRes = await req(
+      s.app,
+      'POST',
+      `/api/teams/${s.team.id}/providers/runtimes/check-updates`,
+      {},
+    );
+    expect(offlineRes.status).toBe(409);
+  });
 });

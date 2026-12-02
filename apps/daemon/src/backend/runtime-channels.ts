@@ -97,20 +97,47 @@ function isValidReleaseVersion(version: string): boolean {
   );
 }
 
-export function trustedHttpsUrl(url: string, host?: string): boolean {
+function isLoopbackHost(hostname: string): boolean {
+  return (
+    hostname === '127.0.0.1' ||
+    hostname === 'localhost' ||
+    hostname === '::1' ||
+    hostname === '[::1]'
+  );
+}
+
+export function isLoopbackHttpUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== 'https:') return false;
+    return parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function trustedHttpsUrl(url: string, host?: string, allowLoopbackHttp = false): boolean {
+  try {
+    const parsed = new URL(url);
+    const protocolAllowed =
+      parsed.protocol === 'https:' ||
+      (allowLoopbackHttp && parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname));
+    if (!protocolAllowed) return false;
     return host === undefined || parsed.hostname === host;
   } catch {
     return false;
   }
 }
 
-function hostOf(url: string): string | null {
+function hostOf(url: string, allowLoopbackHttp = false): string | null {
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'https:' ? parsed.hostname : null;
+    if (
+      parsed.protocol === 'https:' ||
+      (allowLoopbackHttp && parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname))
+    ) {
+      return parsed.hostname;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -160,18 +187,26 @@ async function readBoundedBytes(response: Response, maxBytes: number): Promise<B
 export async function safeFetch(
   fetchImpl: typeof fetch,
   url: string,
-  opts: { timeoutMs: number; allowedHost?: string; maxBytes: number },
+  opts: {
+    timeoutMs: number;
+    allowedHost?: string;
+    maxBytes: number;
+    allowLoopbackHttp?: boolean;
+  },
 ): Promise<{ status: number; ok: boolean; bytes: Buffer }> {
   let current = url;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    if (!trustedHttpsUrl(current, opts.allowedHost)) {
+    if (!trustedHttpsUrl(current, opts.allowedHost, opts.allowLoopbackHttp)) {
       throw new Error(`untrusted url: ${current}`);
     }
     const response = await fetchImpl(current, {
       redirect: 'manual',
       signal: AbortSignal.timeout(opts.timeoutMs),
     });
-    if (response.url !== '' && !trustedHttpsUrl(response.url, opts.allowedHost)) {
+    if (
+      response.url !== '' &&
+      !trustedHttpsUrl(response.url, opts.allowedHost, opts.allowLoopbackHttp)
+    ) {
       throw new Error(`untrusted redirect destination: ${response.url}`);
     }
     if (
@@ -199,12 +234,14 @@ async function fetchJson(
   fetchImpl: typeof fetch,
   url: string,
   allowedHost?: string,
+  allowLoopbackHttp = false,
 ): Promise<unknown | null> {
   try {
     const res = await safeFetch(fetchImpl, url, {
       timeoutMs: FETCH_TIMEOUT_MS,
       ...(allowedHost !== undefined ? { allowedHost } : {}),
       maxBytes: MAX_METADATA_BYTES,
+      allowLoopbackHttp,
     });
     if (!res.ok) return null;
     return parseJson(res.bytes.toString('utf8'));
@@ -219,12 +256,14 @@ async function fetchCachedText(
   cacheName: string,
   useCache: boolean,
   allowedHost?: string,
+  allowLoopbackHttp = false,
 ): Promise<string | null> {
   try {
     const res = await safeFetch(ctx.fetchImpl, url, {
       timeoutMs: FETCH_TIMEOUT_MS,
       ...(allowedHost !== undefined ? { allowedHost } : {}),
       maxBytes: MAX_METADATA_BYTES,
+      allowLoopbackHttp,
     });
     if (!res.ok) throw new Error(`${cacheName} HTTP ${res.status}`);
     const text = res.bytes.toString('utf8');
@@ -345,7 +384,9 @@ export function createClaudeManaged(options: ClaudeManagedOptions = {}): Managed
     /(?<!\/)\/+$/,
     '',
   );
-  const trustedHost = hostOf(releaseBaseUrl);
+  const allowLoopbackHttp =
+    options.releaseBaseUrl !== undefined && isLoopbackHttpUrl(releaseBaseUrl);
+  const trustedHost = hostOf(releaseBaseUrl, allowLoopbackHttp);
 
   const channel: ManagedRuntimeChannel<ClaudeRelease> = {
     id: 'claude-code',
@@ -359,6 +400,7 @@ export function createClaudeManaged(options: ClaudeManagedOptions = {}): Managed
           timeoutMs: FETCH_TIMEOUT_MS,
           allowedHost: trustedHost,
           maxBytes: MAX_METADATA_BYTES,
+          allowLoopbackHttp,
         });
         if (!res.ok) return null;
         latestText = res.bytes.toString('utf8').trim();
@@ -373,6 +415,7 @@ export function createClaudeManaged(options: ClaudeManagedOptions = {}): Managed
         ctx.fetchImpl,
         `${releaseBaseUrl}/${latestText}/manifest.json`,
         trustedHost,
+        allowLoopbackHttp,
       );
       const parsed = claudeManifestSchema.safeParse(rawManifest);
       if (!parsed.success) {
@@ -389,7 +432,7 @@ export function createClaudeManaged(options: ClaudeManagedOptions = {}): Managed
         return null;
       }
       const url = `${releaseBaseUrl}/${latestText}/${key}/${entry.binary}`;
-      if (!trustedHttpsUrl(url, trustedHost)) return null;
+      if (!trustedHttpsUrl(url, trustedHost, allowLoopbackHttp)) return null;
       return {
         version: latestText,
         url,
@@ -404,6 +447,7 @@ export function createClaudeManaged(options: ClaudeManagedOptions = {}): Managed
         timeoutMs: DOWNLOAD_TIMEOUT_MS,
         allowedHost: trustedHost,
         maxBytes: release.size ?? MAX_DOWNLOAD_BYTES,
+        allowLoopbackHttp,
       });
       if (!response.ok) throw new Error(`claude-code download: HTTP ${response.status}`);
       const bytes = response.bytes;
@@ -482,7 +526,8 @@ export function createDevinManaged(options: DevinManagedOptions = {}): ManagedRu
   const arch = options.arch ?? process.arch;
   const manifestUrl = options.manifestUrl ?? DEVIN_MANIFEST_URL;
   const archiveHost = options.archiveHost ?? DEVIN_ARCHIVE_HOST;
-  const manifestHost = hostOf(manifestUrl);
+  const allowLoopbackHttp = options.manifestUrl !== undefined && isLoopbackHttpUrl(manifestUrl);
+  const manifestHost = hostOf(manifestUrl, allowLoopbackHttp);
 
   const channel: ManagedRuntimeChannel<DevinRelease> = {
     id: 'devin',
@@ -496,6 +541,7 @@ export function createDevinManaged(options: DevinManagedOptions = {}): ManagedRu
         'manifest-cache.json',
         opts?.useCache ?? true,
         manifestHost,
+        allowLoopbackHttp,
       );
       if (body === null) return null;
       const parsed = devinManifestSchema.safeParse(parseJson(body));
@@ -512,7 +558,7 @@ export function createDevinManaged(options: DevinManagedOptions = {}): ManagedRu
         ctx.log(`devin manifest has an unsafe version: ${parsed.data.version}`);
         return null;
       }
-      if (!trustedHttpsUrl(entry.url, archiveHost)) {
+      if (!trustedHttpsUrl(entry.url, archiveHost, allowLoopbackHttp)) {
         ctx.log(`devin manifest archive url is untrusted: ${entry.url}`);
         return null;
       }
@@ -527,6 +573,7 @@ export function createDevinManaged(options: DevinManagedOptions = {}): ManagedRu
         timeoutMs: DOWNLOAD_TIMEOUT_MS,
         allowedHost: archiveHost,
         maxBytes: MAX_DOWNLOAD_BYTES,
+        allowLoopbackHttp,
       });
       if (!response.ok) throw new Error(`devin download: HTTP ${response.status}`);
       const bytes = response.bytes;
@@ -1070,8 +1117,10 @@ export function createAntigravityManaged(
     '',
   );
   const archiveUrlPrefix = options.archiveUrlPrefix ?? ANTIGRAVITY_CLI_ARCHIVE_PREFIX;
-  const manifestHost = hostOf(manifestBase);
-  const archiveHost = hostOf(archiveUrlPrefix);
+  const allowLoopbackHttp =
+    options.manifestBaseUrl !== undefined && isLoopbackHttpUrl(manifestBase);
+  const manifestHost = hostOf(manifestBase, allowLoopbackHttp);
+  const archiveHost = hostOf(archiveUrlPrefix, allowLoopbackHttp);
   const env = antigravityProbeEnv(options.env ?? process.env);
   const log = options.log ?? (() => {});
   const timeouts: ProbeTimeouts = {
@@ -1110,6 +1159,7 @@ export function createAntigravityManaged(
         'channel-cache.json',
         opts?.useCache ?? true,
         manifestHost,
+        allowLoopbackHttp,
       );
       if (body === null) return null;
       const release = parseAntigravityCliRelease(
@@ -1131,6 +1181,7 @@ export function createAntigravityManaged(
         timeoutMs: ANTIGRAVITY_DOWNLOAD_TIMEOUT_MS,
         allowedHost: archiveHost,
         maxBytes: MAX_DOWNLOAD_BYTES,
+        allowLoopbackHttp,
       });
       if (!response.ok) throw new Error(`antigravity download: HTTP ${response.status}`);
       const bytes = response.bytes;

@@ -400,6 +400,7 @@ export const neverInstalledAgentDesktop: import('../src/backend/managed-runtime.
       ({}) as ReturnType<import('../src/backend/managed-runtime.js').ManagedRuntime['status']>,
     ensure: async () => null,
     checkForUpdate: async () => ({}) as never,
+    autoUpdate: async () => ({}) as never,
     update: async () => null,
   };
 

@@ -39,6 +39,7 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
+import { z } from 'zod';
 import type { AppContext } from './context.js';
 import type { Db } from './db/client.js';
 import { build, machine, provider, routingRule, step, team, todo } from './db/schema.js';
@@ -933,6 +934,63 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     requireTeam(ctx, teamId);
     refreshAllRelayCatalogs(keysvc, teamId).catch(() => {});
     return c.json(getModelSources(keysvc, teamId));
+  });
+
+  app.post('/api/teams/:id/providers/runtimes/check-updates', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    requireOwnerSession(c, 'check managed agent runtime updates');
+    const rawBody = await c.req.text();
+    let bodyValue: unknown = {};
+    if (rawBody.trim() !== '') {
+      try {
+        bodyValue = JSON.parse(rawBody);
+      } catch {
+        throw new HttpError(400, 'Invalid JSON body');
+      }
+    }
+    const parsed = parseWith(
+      z
+        .object({
+          runtime: managedUpdateRuntimeSchema.optional(),
+          machineId: z.string().min(1).max(128).optional(),
+        })
+        .strict(),
+      bodyValue,
+      'body',
+    );
+    const onlineMachines =
+      parsed.machineId !== undefined
+        ? (() => {
+            const target = ctx.db
+              .select({ id: machine.id, online: machine.online })
+              .from(machine)
+              .where(
+                and(
+                  eq(machine.id, parsed.machineId),
+                  eq(machine.teamId, teamId),
+                  isNull(machine.retiredAt),
+                ),
+              )
+              .get();
+            if (!target) throw notFound(`machine ${parsed.machineId}`);
+            return target.online ? [{ id: target.id }] : [];
+          })()
+        : ctx.db
+            .select({ id: machine.id })
+            .from(machine)
+            .where(
+              and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)),
+            )
+            .all();
+    const pushed: string[] = [];
+    for (const row of onlineMachines) {
+      if (ctx.machineHub.pushRuntimeUpdateCheck(row.id, parsed.runtime)) pushed.push(row.id);
+    }
+    if (pushed.length === 0) {
+      throw new HttpError(409, 'No online machine is connected to check runtime updates');
+    }
+    return c.json({ ok: true, machines: pushed });
   });
 
   app.post('/api/teams/:id/providers/runtimes/:runtime/update', (c) => {

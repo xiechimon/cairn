@@ -308,14 +308,19 @@ describe('shared managed runtime update path', () => {
     expect(existsSync(join(root, 'versions', '3000.0.2', 'bin', 'devin'))).toBe(true);
   });
 
-  test('machine-loop checks channel updates on startup, updates on SSE runtime.update, and switches next step', async () => {
+  test('machine-loop auto-updates on startup, updates on SSE runtime.update, and switches next step', async () => {
     const dir = tempDir('rt-loop-');
     const tarDir = tempDir('rt-loop-tar-');
     const root = join(dir, 'tools', 'devin');
     const v1Tar = makeDevinTarball(tarDir, 'v1', makeAcpRuntimeBody('3000.0.1'));
     const v2Tar = makeDevinTarball(tarDir, 'v2', makeAcpRuntimeBody('3000.0.2'));
+    const v3Tar = makeDevinTarball(tarDir, 'v3', makeAcpRuntimeBody('3000.0.3'));
     let activeVersion = '3000.0.1';
-    const tarballs: Record<string, Buffer> = { '3000.0.1': v1Tar, '3000.0.2': v2Tar };
+    const tarballs: Record<string, Buffer> = {
+      '3000.0.1': v1Tar,
+      '3000.0.2': v2Tar,
+      '3000.0.3': v3Tar,
+    };
 
     const fetchImpl: typeof fetch = async (input) => {
       const url = String(input);
@@ -354,7 +359,7 @@ describe('shared managed runtime update path', () => {
       archiveHost: 'x',
       fetchImpl,
       updateChecksEnabled: () => true,
-      checkIntervalMs: 0,
+      checkIntervalMs: 60 * 60_000,
     });
     expect((await devinManaged.ensure())?.version).toBe('3000.0.1');
     activeVersion = '3000.0.2';
@@ -370,26 +375,29 @@ describe('shared managed runtime update path', () => {
       updateChecksEnabled: () => true,
     });
 
-    await waitFor(() =>
-      api.presenceBodies.some(
-        (body) =>
-          (
-            body as {
-              capabilities?: { devin?: { update?: { availableVersion?: string | null } } };
-            }
-          ).capabilities?.devin?.update?.availableVersion === '3000.0.2',
-      ),
+    await waitFor(
+      () =>
+        api.presenceBodies.some(
+          (body) =>
+            (body as { capabilities?: { devin?: { version?: string } } }).capabilities?.devin
+              ?.version === '3000.0.2',
+        ),
+      10_000,
     );
+    expect(devinManaged.current()?.version).toBe('3000.0.2');
 
+    activeVersion = '3000.0.3';
     await waitFor(() => api.onStreamEvent !== null);
     api.onStreamEvent?.({ type: 'runtime.update', runtime: 'devin' });
 
-    await waitFor(() =>
-      api.presenceBodies.some(
-        (body) =>
-          (body as { capabilities?: { devin?: { version?: string } } }).capabilities?.devin
-            ?.version === '3000.0.2',
-      ),
+    await waitFor(
+      () =>
+        api.presenceBodies.some(
+          (body) =>
+            (body as { capabilities?: { devin?: { version?: string } } }).capabilities?.devin
+              ?.version === '3000.0.3',
+        ),
+      10_000,
     );
 
     await waitFor(() => api.parked !== null);
@@ -402,7 +410,7 @@ describe('shared managed runtime update path', () => {
     await waitFor(() => api.doneBodies.length === 1);
     expect(api.doneBodies[0]?.body.status).toBe('success');
     const transcript = JSON.stringify(api.uploads);
-    expect(transcript).toContain('started:3000.0.2:finished:3000.0.2');
+    expect(transcript).toContain('started:3000.0.3:finished:3000.0.3');
 
     await handle.stop();
     await handle.done;

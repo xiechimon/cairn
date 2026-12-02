@@ -366,6 +366,20 @@ export class MachineWakeHub {
     }
   }
 
+  pushRuntimeUpdateCheck(machineId: string, runtime?: ManagedUpdateRuntime): boolean {
+    const entry = this.streamsByMachine.get(machineId);
+    if (!entry) return false;
+    try {
+      entry.send({
+        type: 'runtime.check-updates',
+        ...(runtime !== undefined ? { runtime } : {}),
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   releaseMachine(machineId: string): void {
     if (this.streamsByMachine.delete(machineId)) {
       for (const listener of this.disconnectListeners) listener(machineId);

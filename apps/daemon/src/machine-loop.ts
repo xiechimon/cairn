@@ -497,6 +497,8 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     cancelAntigravityRemoteLogin: streamProbes.cancelAntigravityRemoteLogin,
     onStreamDisconnect: streamProbes.disposeAntigravityRemoteLogin,
     deliverWorkspaceFile: streamProbes.deliverWorkspaceFile,
+    onRuntimeCheckUpdates: (runtime) =>
+      runtimes.checkRuntimeUpdates({ force: true, ...(runtime !== undefined ? { runtime } : {}) }),
     trackInstall: runtimes.trackInstall,
   });
 
