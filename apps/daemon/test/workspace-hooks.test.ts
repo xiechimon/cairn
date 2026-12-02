@@ -6,6 +6,8 @@ import { ensureDaemonShellEnv } from '../src/shell-env.js';
 import { prependFailedSetupHookContext } from '../src/step-prompt.js';
 import {
   HOOK_OUTPUT_CHAR_LIMIT,
+  isHookExecutable,
+  resolveHookCommand,
   runWorkspaceHook,
   WorkspaceHookError,
 } from '../src/workspace-hooks.js';
@@ -115,7 +117,22 @@ describe('workspace hook primitive (#1149)', () => {
   test('failure mode 4: timeout → the whole process group is killed (hung grandchildren all die) + timeout-shaped error', async () => {
     const root = tmpRoot();
     const pidFile = join(root, 'grandchild-pid.txt');
-    writeHook(root, 'setup', `#!/bin/sh\nsleep 5 &\necho $! > ${pidFile}\nwait\n`);
+    if (process.platform === 'win32') {
+      writeHook(
+        root,
+        'setup',
+        [
+          '#!/usr/bin/env node',
+          "const { spawn } = require('node:child_process');",
+          "const { writeFileSync } = require('node:fs');",
+          "const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' });",
+          `writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
+          'setTimeout(() => {}, 5000);',
+        ].join('\n'),
+      );
+    } else {
+      writeHook(root, 'setup', `#!/bin/sh\nsleep 5 &\necho $! > ${pidFile}\nwait\n`);
+    }
     const started = Date.now();
     const err = (await runWorkspaceHook({
       cwd: root,
@@ -132,20 +149,23 @@ describe('workspace hook primitive (#1149)', () => {
     await assertDead(grandchild);
   }, 15_000);
 
-  test('failure mode 5: non-executable file → clear error (no silent skip)', async () => {
-    const root = tmpRoot();
-    writeHookNonExec(root, 'setup', '#!/bin/sh\necho nope\n');
-    const err = (await runWorkspaceHook({
-      cwd: root,
-      name: 'setup',
-      credentials: null,
-      timeoutMs: 10_000,
-      log: () => {},
-    }).catch((e: unknown) => e)) as WorkspaceHookError;
-    expect(err).toBeInstanceOf(WorkspaceHookError);
-    expect(err!.message).toContain('not executable');
-    expect(err!.message).toContain('chmod +x');
-  });
+  test.runIf(process.platform !== 'win32')(
+    'failure mode 5: non-executable file → clear error (no silent skip)',
+    async () => {
+      const root = tmpRoot();
+      writeHookNonExec(root, 'setup', '#!/bin/sh\necho nope\n');
+      const err = (await runWorkspaceHook({
+        cwd: root,
+        name: 'setup',
+        credentials: null,
+        timeoutMs: 10_000,
+        log: () => {},
+      }).catch((e: unknown) => e)) as WorkspaceHookError;
+      expect(err).toBeInstanceOf(WorkspaceHookError);
+      expect(err!.message).toContain('not executable');
+      expect(err!.message).toContain('chmod +x');
+    },
+  );
 
   test('failure mode 5b: .agents/setup is a directory → clear error', async () => {
     const root = tmpRoot();
@@ -389,4 +409,83 @@ exit 2
     expect(timeoutErr).toBeInstanceOf(WorkspaceHookError);
     expect(timeoutErr.failureCode).toBeUndefined();
   }, 15_000);
+
+  test('Windows hook resolution skips POSIX mode gate and resolves shebangs and batch scripts', () => {
+    expect(isHookExecutable(0o644, 'win32')).toBe(true);
+    expect(isHookExecutable(0o644, 'linux')).toBe(false);
+    expect(isHookExecutable(0o755, 'linux')).toBe(true);
+
+    expect(resolveHookCommand('/repo/.agents/setup', { platform: 'linux' })).toEqual({
+      command: '/repo/.agents/setup',
+      args: [],
+    });
+
+    const shExe = 'C:\\Program Files\\Git\\bin\\sh.exe';
+    const nodeExe = 'C:\\Program Files\\nodejs\\node.exe';
+    const comSpec = 'C:\\Windows\\System32\\cmd.exe';
+
+    expect(
+      resolveHookCommand('C:\\repo\\.agents\\setup', {
+        platform: 'win32',
+        firstLine: '#!/bin/sh',
+        shPath: shExe,
+        execPath: nodeExe,
+        comSpec,
+      }),
+    ).toEqual({
+      command: shExe,
+      args: ['C:\\repo\\.agents\\setup'],
+    });
+
+    expect(
+      resolveHookCommand('C:\\repo\\.agents\\setup', {
+        platform: 'win32',
+        firstLine: '#!/usr/bin/env bash',
+        shPath: shExe,
+        execPath: nodeExe,
+        comSpec,
+      }),
+    ).toEqual({
+      command: shExe,
+      args: ['C:\\repo\\.agents\\setup'],
+    });
+
+    expect(
+      resolveHookCommand('C:\\repo\\.agents\\setup', {
+        platform: 'win32',
+        firstLine: '#!/usr/bin/env node',
+        shPath: shExe,
+        execPath: nodeExe,
+        comSpec,
+      }),
+    ).toEqual({
+      command: nodeExe,
+      args: ['C:\\repo\\.agents\\setup'],
+    });
+
+    expect(
+      resolveHookCommand('C:\\repo\\.agents\\setup.cmd', {
+        platform: 'win32',
+        shPath: shExe,
+        execPath: nodeExe,
+        comSpec,
+      }),
+    ).toEqual({
+      command: comSpec,
+      args: ['/d', '/c', 'C:\\repo\\.agents\\setup.cmd'],
+    });
+
+    expect(
+      resolveHookCommand('C:\\repo\\.agents\\setup', {
+        platform: 'win32',
+        firstLine: 'echo hi',
+        shPath: null,
+        execPath: nodeExe,
+        comSpec,
+      }),
+    ).toEqual({
+      command: comSpec,
+      args: ['/d', '/c', 'C:\\repo\\.agents\\setup'],
+    });
+  });
 });

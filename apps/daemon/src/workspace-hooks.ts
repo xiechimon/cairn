@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
+import { dirname, extname, join } from 'node:path';
 import {
   type BoundGitCredentials,
   isMissingCommandHookNote,
@@ -47,6 +47,163 @@ export interface RunWorkspaceHookInput {
   log: (line: string) => void;
 }
 
+export function isHookExecutable(
+  mode: number,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  if (platform === 'win32') return true;
+  return (mode & 0o111) !== 0;
+}
+
+export interface HookCommand {
+  command: string;
+  args: string[];
+}
+
+export interface ResolveHookCommandOptions {
+  platform?: NodeJS.Platform;
+  firstLine?: string;
+  shPath?: string | null;
+  execPath?: string;
+  comSpec?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+function readFirstLine(filePath: string): string {
+  const fd = openSync(filePath, 'r');
+  try {
+    const buffer = Buffer.alloc(512);
+    const bytesRead = readSync(fd, buffer, 0, buffer.length, 0);
+    const head = buffer.toString('utf8', 0, bytesRead);
+    const lineBreak = head.indexOf('\n');
+    const raw = lineBreak === -1 ? head : head.slice(0, lineBreak);
+    return raw.replace(/\r$/, '');
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function findExecutableOnPath(
+  names: readonly string[],
+  env: NodeJS.ProcessEnv,
+  exists: (p: string) => boolean = existsSync,
+): string | null {
+  const pathValue = env.PATH ?? env.Path ?? '';
+  for (const rawDir of pathValue.split(';')) {
+    const dir = rawDir.trim();
+    if (dir === '') continue;
+    for (const name of names) {
+      const candidate = join(dir, name);
+      if (exists(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+function findWindowsPosixShell(
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (p: string) => boolean = existsSync,
+): string | null {
+  const programBases = [
+    env.ProgramW6432,
+    env.ProgramFiles,
+    env['ProgramFiles(x86)'],
+    env.LocalAppData !== undefined ? join(env.LocalAppData, 'Programs') : undefined,
+    'C:\\Program Files',
+    'C:\\Program Files (x86)',
+  ].filter((v): v is string => v !== undefined && v !== '');
+  for (const base of programBases) {
+    for (const rel of [
+      ['Git', 'bin', 'sh.exe'],
+      ['Git', 'usr', 'bin', 'sh.exe'],
+      ['Git', 'bin', 'bash.exe'],
+    ]) {
+      const candidate = join(base, ...rel);
+      if (exists(candidate)) return candidate;
+    }
+  }
+  const gitExe = findExecutableOnPath(['git.exe', 'git.cmd'], env, exists);
+  if (gitExe !== null) {
+    const gitRoot = dirname(dirname(gitExe));
+    for (const rel of [
+      ['bin', 'sh.exe'],
+      ['usr', 'bin', 'sh.exe'],
+      ['bin', 'bash.exe'],
+    ]) {
+      const candidate = join(gitRoot, ...rel);
+      if (exists(candidate)) return candidate;
+    }
+  }
+  return findExecutableOnPath(['sh.exe'], env, exists);
+}
+
+function isPosixShellName(raw: string): boolean {
+  const base = raw.split('/').pop()?.split('\\').pop()?.toLowerCase() ?? '';
+  return base === 'sh' || base === 'bash' || base === 'dash' || base === 'ash' || base === 'zsh';
+}
+
+function parseShebangInterpreter(
+  firstLine: string,
+): { interpreter: string; args: string[] } | null {
+  if (!firstLine.startsWith('#!')) return null;
+  const trimmed = firstLine.slice(2).trim();
+  if (trimmed === '') return null;
+  const parts = trimmed.split(/\s+/);
+  const first = parts[0];
+  if (first === undefined) return null;
+  const base = first.split('/').pop()?.toLowerCase() ?? '';
+  if (base === 'env' && parts.length > 1) {
+    const startIndex = parts[1] === '-S' ? 2 : 1;
+    const target = parts[startIndex];
+    if (target !== undefined) {
+      return { interpreter: target, args: parts.slice(startIndex + 1) };
+    }
+  }
+  return { interpreter: first, args: parts.slice(1) };
+}
+
+export function resolveHookCommand(
+  hookPath: string,
+  options: ResolveHookCommandOptions = {},
+): HookCommand {
+  const platform = options.platform ?? process.platform;
+  if (platform !== 'win32') return { command: hookPath, args: [] };
+
+  const env = options.env ?? process.env;
+  const comSpec = options.comSpec ?? env.ComSpec ?? 'cmd.exe';
+  const execPath = options.execPath ?? process.execPath;
+  const extension = extname(hookPath).toLowerCase();
+
+  if (extension === '.cmd' || extension === '.bat') {
+    return { command: comSpec, args: ['/d', '/c', hookPath] };
+  }
+  if (extension === '.exe' || extension === '.com') {
+    return { command: hookPath, args: [] };
+  }
+  if (extension === '.ps1') {
+    return { command: 'pwsh', args: ['-NoProfile', '-File', hookPath] };
+  }
+
+  const shPath = options.shPath !== undefined ? options.shPath : findWindowsPosixShell(env);
+  const firstLine = options.firstLine ?? readFirstLine(hookPath);
+  const shebang = parseShebangInterpreter(firstLine);
+
+  if (shebang !== null) {
+    const name = shebang.interpreter.split('/').pop()?.split('\\').pop()?.toLowerCase() ?? '';
+    if (name === 'node' || name === 'node.exe') {
+      return { command: execPath, args: [...shebang.args, hookPath] };
+    }
+    if (isPosixShellName(shebang.interpreter)) {
+      if (shPath !== null) return { command: shPath, args: [hookPath] };
+      return { command: comSpec, args: ['/d', '/c', hookPath] };
+    }
+    return { command: shebang.interpreter, args: [...shebang.args, hookPath] };
+  }
+
+  if (shPath !== null) return { command: shPath, args: [hookPath] };
+  return { command: comSpec, args: ['/d', '/c', hookPath] };
+}
+
 export async function runWorkspaceHook(
   input: RunWorkspaceHookInput,
 ): Promise<WorkspaceHookNote | null> {
@@ -60,7 +217,7 @@ export async function runWorkspaceHook(
       `workspace hook .agents/${name} is not a regular file — fix or remove it`,
     );
   }
-  if (!(st.mode & 0o111)) {
+  if (!isHookExecutable(st.mode)) {
     throw new WorkspaceHookError(
       hookNote(name, 'failed', null, '', 0, 0),
       `workspace hook .agents/${name} is not executable — run chmod +x .agents/${name}`,
@@ -84,9 +241,11 @@ export async function runWorkspaceHook(
   let timedOut = false;
   let spawnError: Error | null = null;
   let settled = false;
-  const child = spawn(path, [], {
+  const { command, args } = resolveHookCommand(path, { env });
+  const child = spawn(command, args, {
     cwd,
-    detached: true,
+    windowsHide: true,
+    detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
     env,
   });
@@ -94,8 +253,16 @@ export async function runWorkspaceHook(
   child.stderr?.on('data', collect);
   const timer = setTimeout(() => {
     timedOut = true;
+    if (child.pid === undefined) return;
+    if (process.platform === 'win32') {
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore',
+      }).on('error', () => child.kill('SIGKILL'));
+      return;
+    }
     try {
-      if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+      process.kill(-child.pid, 'SIGKILL');
     } catch {}
   }, timeoutMs);
   const note = await new Promise<WorkspaceHookNote>((resolve) => {
@@ -114,7 +281,7 @@ export async function runWorkspaceHook(
         resolve(hookNote(name, 'failed', null, kept, total, ms));
         return;
       }
-      if (timedOut && code === null) {
+      if (timedOut && (code === null || process.platform === 'win32')) {
         resolve(hookNote(name, 'timeout', null, kept, total, ms));
         return;
       }
