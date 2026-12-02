@@ -20,7 +20,6 @@ import {
   sendBuildSteer,
   startBuilds,
   sweepZombieQueuedTodos,
-  toBuildRecord,
 } from './builds.js';
 import { fireDueChiefWakes, scheduleChiefThreadTurn, sweepAbandonedChiefSteps } from './chief.js';
 import { sweepOverlongChiefTurns } from './chief-turns.js';
@@ -63,7 +62,7 @@ import {
   pauseSchedule,
   recordScheduleFailure,
   setScheduleClockListener,
-  updateNextRunAt,
+  updateNextRunAtIfUnmoved,
   WORKER_SCHEDULE_MIN_INTERVAL_MS,
   workerScheduleRunHistory,
 } from './schedules.js';
@@ -215,7 +214,7 @@ export function createScheduler(
           const next = isRecurring(row.kind)
             ? computeNextRunAt(row.kind, row.at, row.tz, now, row.cron)
             : now + WORKER_SCHEDULE_MIN_INTERVAL_MS;
-          updateNextRunAt(deps, row.id, next);
+          updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, next);
         } catch (err) {
           pauseSchedule(deps, row.id, err instanceof Error ? err.message : String(err));
         }
@@ -228,7 +227,12 @@ export function createScheduler(
         return;
       }
       if (history.lastRunAt !== null && now - history.lastRunAt < WORKER_SCHEDULE_MIN_INTERVAL_MS) {
-        updateNextRunAt(deps, row.id, history.lastRunAt + WORKER_SCHEDULE_MIN_INTERVAL_MS);
+        updateNextRunAtIfUnmoved(
+          deps,
+          row.id,
+          row.nextRunAt,
+          history.lastRunAt + WORKER_SCHEDULE_MIN_INTERVAL_MS,
+        );
         return;
       }
     }
@@ -244,7 +248,12 @@ export function createScheduler(
         )
         .get();
       if (active) {
-        updateNextRunAt(deps, row.id, isRecurring(row.kind) ? nextRunAt : now);
+        updateNextRunAtIfUnmoved(
+          deps,
+          row.id,
+          row.nextRunAt,
+          isRecurring(row.kind) ? nextRunAt : now,
+        );
         return;
       }
     }
@@ -269,11 +278,6 @@ export function createScheduler(
         { afterTurn: true, human: false, schedule: wake },
       );
     } else {
-      if (freshAtConfirm && buildId !== null) {
-        deps.db.update(build).set({ errorMessage: 'Cancelled' }).where(eq(build.id, buildId)).run();
-        const cancelled = deps.db.select().from(build).where(eq(build.id, buildId)).get();
-        if (cancelled) deps.hub.publishBuildDoc(todoRow.teamId, toBuildRecord(cancelled));
-      }
       const [started] = startBuilds(deps, {
         projectId: row.projectId,
         todoIds: [row.todoId],
@@ -286,6 +290,7 @@ export function createScheduler(
           at: wake.at,
           next: wake.next,
           triggered: wake.triggered,
+          ...(freshAtConfirm && buildId !== null ? { cancelConfirmBuildId: buildId } : {}),
         },
       });
       buildId = started?.id ?? null;
@@ -348,9 +353,10 @@ export function createScheduler(
             ? undefined
             : deps.db.select({ phase: todo.phase }).from(todo).where(eq(todo.id, row.todoId)).get();
         if (isWorkerSchedule(row.createdBy) && task && SCHEDULE_GATE_PHASES.has(task.phase)) {
-          updateNextRunAt(
+          updateNextRunAtIfUnmoved(
             deps,
             row.id,
+            row.nextRunAt,
             isRecurring(row.kind)
               ? computeNextRunAt(row.kind, row.at, row.tz, now, row.cron)
               : now + WORKER_SCHEDULE_MIN_INTERVAL_MS,
@@ -362,9 +368,10 @@ export function createScheduler(
           (err instanceof BuildContinuationPhaseError || err instanceof PhaseTransitionError)
         ) {
           if (isRecurring(row.kind))
-            updateNextRunAt(
+            updateNextRunAtIfUnmoved(
               deps,
               row.id,
+              row.nextRunAt,
               computeNextRunAt(row.kind, row.at, row.tz, now, row.cron),
             );
           else if (!isTriggerKind(row.kind))

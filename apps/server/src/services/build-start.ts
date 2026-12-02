@@ -3,9 +3,10 @@ import { isRegisteredMachine, type RouteOverride } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { build, machine, project, schedule } from '../db/schema.js';
 import { HttpError, NotFoundError, taskArchived } from '../lib/errors.js';
-import { newUuidv7, nowMs } from '../lib/ids.js';
+import { newRecordId, newUuidv7, nowMs } from '../lib/ids.js';
 import { type BuildDeps, publishBuild } from './build-core.js';
 import { enqueueStep } from './build-step-enqueue.js';
+import { withFencedTransaction } from './machine-deps.js';
 import { teamDefaultMachineId } from './machine-routing.js';
 import { assertPhaseTransition } from './phase.js';
 import { retryLessonsOf } from './retry-lessons.js';
@@ -73,6 +74,7 @@ export function startBuilds(
       at: number;
       next: number | null;
       triggered: boolean;
+      cancelConfirmBuildId?: string;
     };
   },
 ): BuildRecord[] {
@@ -153,9 +155,62 @@ export function startBuilds(
             .get()?.retryAttempt
         : undefined;
     const retryAttempt = nextRetryAttempt(previousAttempt ?? 0, previousAttempt !== undefined);
-    const afterCommit: (() => void)[] = [];
-    deps.db.transaction(() => {
-      deps.db
+    const createdRow = withFencedTransaction(deps, (fencedDeps) => {
+      const scheduledStepId = input.schedule !== undefined ? newRecordId() : undefined;
+      if (input.schedule !== undefined && scheduledStepId !== undefined) {
+        const wake = input.schedule;
+        const marked = fencedDeps.db
+          .update(schedule)
+          .set({
+            lastRunAt: wake.at,
+            lastRunStatus: 'started',
+            lastRunError: null,
+            retryNotBefore: null,
+            lastRunStepId: scheduledStepId,
+            nextRunAt: wake.next,
+          })
+          .where(
+            and(
+              eq(schedule.id, wake.id),
+              eq(schedule.enabled, true),
+              wake.expected === null
+                ? isNull(schedule.nextRunAt)
+                : eq(schedule.nextRunAt, wake.expected),
+            ),
+          )
+          .run().changes;
+        if (marked === 0) {
+          if (!wake.triggered) {
+            throw new HttpError(409, 'Scheduled wake is no longer due');
+          }
+          const queued = fencedDeps.db
+            .update(schedule)
+            .set({
+              lastRunAt: wake.at,
+              lastRunStatus: 'started',
+              lastRunError: null,
+              retryNotBefore: null,
+              lastRunStepId: scheduledStepId,
+            })
+            .where(and(eq(schedule.id, wake.id), eq(schedule.enabled, true)))
+            .run().changes;
+          if (queued === 0) throw new HttpError(409, 'Scheduled wake is no longer due');
+        }
+        if (wake.cancelConfirmBuildId !== undefined) {
+          fencedDeps.db
+            .update(build)
+            .set({ errorMessage: 'Cancelled' })
+            .where(eq(build.id, wake.cancelConfirmBuildId))
+            .run();
+          const cancelled = fencedDeps.db
+            .select()
+            .from(build)
+            .where(eq(build.id, wake.cancelConfirmBuildId))
+            .get();
+          if (cancelled) publishBuild(fencedDeps, cancelled);
+        }
+      }
+      fencedDeps.db
         .insert(build)
         .values({
           id,
@@ -181,13 +236,13 @@ export function startBuilds(
         .run();
       const lessons =
         todoRecord.phase === 'failed' && todoRecord.latestBuildId !== null
-          ? retryLessonsOf(deps.db, todoRecord.latestBuildId)
+          ? retryLessonsOf(fencedDeps.db, todoRecord.latestBuildId)
           : null;
       const stepPrompt =
         [input.prompt, lessons].filter((part) => part != null && part !== '').join('\n\n') ||
         undefined;
       const scheduledStep = enqueueStep(
-        deps,
+        fencedDeps,
         id,
         'session',
         todoRecord.teamId,
@@ -196,64 +251,28 @@ export function startBuilds(
         undefined,
         { kind: 'first-task' },
         input.schedule === undefined ? undefined : { scheduleId: input.schedule.id },
-        input.schedule === undefined ? undefined : afterCommit,
+        undefined,
+        scheduledStepId,
       );
       if (input.schedule !== undefined) {
         const wake = input.schedule;
-        insertMessageRow({ ...deps, afterCommit }, id, {
+        insertMessageRow(fencedDeps, id, {
           id: `schedule-wake-${scheduledStep.id}`,
           role: 'system',
           content: JSON.stringify({ kind: 'schedule-wake', stepId: scheduledStep.id }),
           createdAt: wake.at,
         });
-        const marked = deps.db
-          .update(schedule)
-          .set({
-            lastRunAt: wake.at,
-            lastRunStatus: 'started',
-            lastRunError: null,
-            retryNotBefore: null,
-            lastRunStepId: scheduledStep.id,
-            nextRunAt: wake.next,
-          })
-          .where(
-            and(
-              eq(schedule.id, wake.id),
-              eq(schedule.enabled, true),
-              wake.expected === null
-                ? isNull(schedule.nextRunAt)
-                : eq(schedule.nextRunAt, wake.expected),
-            ),
-          )
-          .run().changes;
-        if (marked === 0) {
-          if (!wake.triggered) {
-            throw new HttpError(409, 'Scheduled wake is no longer due');
-          }
-          const queued = deps.db
-            .update(schedule)
-            .set({
-              lastRunAt: wake.at,
-              lastRunStatus: 'started',
-              lastRunError: null,
-              retryNotBefore: null,
-              lastRunStepId: scheduledStep.id,
-            })
-            .where(and(eq(schedule.id, wake.id), eq(schedule.enabled, true)))
-            .run().changes;
-          if (queued === 0) throw new HttpError(409, 'Scheduled wake is no longer due');
-        }
       }
-      setTodoPhase(deps, todoId, 'queued', {
+      setTodoPhase(fencedDeps, todoId, 'queued', {
         ...(routeOverride !== undefined ? { routeOverride } : {}),
         latestBuildId: id,
         lastRunAt: createdAt,
       });
+      const row = fencedDeps.db.select().from(build).where(eq(build.id, id)).get();
+      if (!row) throw new Error('build missing after insert');
+      return publishBuild(fencedDeps, row);
     });
-    for (const publish of afterCommit) publish();
-    const row = deps.db.select().from(build).where(eq(build.id, id)).get();
-    if (!row) throw new Error('build missing after insert');
-    created.push(publishBuild(deps, row));
+    created.push(createdRow);
   }
   return created;
 }

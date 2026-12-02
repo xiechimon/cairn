@@ -382,34 +382,10 @@ export async function sendBuildSteer(
               )
               .orderBy(desc(step.createdAt))
               .get();
-            const continuedStep = enqueueStep(
-              fencedDeps,
-              targetBuildId,
-              continuationOptions.afterTurn && previousWork?.kind === 'plan'
-                ? 'plan'
-                : previousWork?.kind === 'session'
-                  ? 'session'
-                  : 'build',
-              todoRow.teamId,
-              answered ? ANSWERS_CONTINUE_PROMPT : body.content,
-              false,
-              human && !continuationOptions.schedule,
-              answered ? { kind: 'continue' } : undefined,
-              continuationOptions.schedule === undefined
-                ? undefined
-                : {
-                    scheduleId: continuationOptions.schedule.id,
-                    scheduledBy: continuationOptions.schedule.createdBy,
-                  },
-            );
-            if (continuationOptions.schedule) {
+            const scheduledStepId =
+              continuationOptions.schedule !== undefined ? newRecordId() : undefined;
+            if (continuationOptions.schedule && scheduledStepId !== undefined) {
               const wake = continuationOptions.schedule;
-              insertMessageRow(fencedDeps, targetBuildId, {
-                id: `schedule-wake-${continuedStep.id}`,
-                role: 'system',
-                content: JSON.stringify({ kind: 'schedule-wake', stepId: continuedStep.id }),
-                createdAt: wake.at,
-              });
               const marked = fencedDeps.db
                 .update(schedule)
                 .set({
@@ -417,7 +393,7 @@ export async function sendBuildSteer(
                   lastRunStatus: 'started',
                   lastRunError: null,
                   retryNotBefore: null,
-                  lastRunStepId: continuedStep.id,
+                  lastRunStepId: scheduledStepId,
                   nextRunAt: wake.next,
                 })
                 .where(
@@ -441,12 +417,43 @@ export async function sendBuildSteer(
                     lastRunStatus: 'started',
                     lastRunError: null,
                     retryNotBefore: null,
-                    lastRunStepId: continuedStep.id,
+                    lastRunStepId: scheduledStepId,
                   })
                   .where(and(eq(schedule.id, wake.id), eq(schedule.enabled, true)))
                   .run().changes;
                 if (queued === 0) throw new HttpError(409, 'Scheduled wake is no longer due');
               }
+            }
+            const continuedStep = enqueueStep(
+              fencedDeps,
+              targetBuildId,
+              continuationOptions.afterTurn && previousWork?.kind === 'plan'
+                ? 'plan'
+                : previousWork?.kind === 'session'
+                  ? 'session'
+                  : 'build',
+              todoRow.teamId,
+              answered ? ANSWERS_CONTINUE_PROMPT : body.content,
+              false,
+              human && !continuationOptions.schedule,
+              answered ? { kind: 'continue' } : undefined,
+              continuationOptions.schedule === undefined
+                ? undefined
+                : {
+                    scheduleId: continuationOptions.schedule.id,
+                    scheduledBy: continuationOptions.schedule.createdBy,
+                  },
+              undefined,
+              scheduledStepId,
+            );
+            if (continuationOptions.schedule) {
+              const wake = continuationOptions.schedule;
+              insertMessageRow(fencedDeps, targetBuildId, {
+                id: `schedule-wake-${continuedStep.id}`,
+                role: 'system',
+                content: JSON.stringify({ kind: 'schedule-wake', stepId: continuedStep.id }),
+                createdAt: wake.at,
+              });
               cancelPendingWorkerQuestions(
                 fencedDeps,
                 conversationId,

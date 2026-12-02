@@ -22,6 +22,7 @@ export function enqueueStep(
   promptOrigin?: StepPromptOrigin,
   scheduleAttribution?: StepSchedulePatch,
   afterCommit?: (() => void)[],
+  stepId?: string,
 ): StepRecord {
   const current = deps.db.select().from(build).where(eq(build.id, buildId)).get();
   if (
@@ -31,7 +32,7 @@ export function enqueueStep(
       automaticRestartBlocked(current.errorMessage ?? '', current.failureCode))
   )
     throw new HttpError(409, current.errorMessage ?? 'Task parked');
-  const id = newRecordId();
+  const id = stepId ?? newRecordId();
   const createdAt = nowMs();
   const owner =
     current === undefined || !BLOCKED_STEP_KINDS.includes(kind)
