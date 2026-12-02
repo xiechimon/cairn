@@ -141,13 +141,12 @@ function ModelsPrompt({ models, empty }: { models: ModelSides; empty: boolean })
   return (
     <div className={NOTICE_WRAP_CLS}>
       <NoticeLine
-        layout="plain"
+        layout="separator"
         tone="waiting"
         live
         icon={Key}
         testId="setup-prompt"
         data-step="models"
-        data-variant="line"
         label={t('Coordinator 现在没有模型可用')}
         actions={
           <Button
@@ -180,18 +179,15 @@ function MachinePrompt() {
   return (
     <div className={NOTICE_WRAP_CLS}>
       <NoticeLine
-        layout="plain"
+        layout="separator"
         tone="neutral"
         live
         icon={Monitor}
         testId="setup-prompt"
         data-step="machine"
-        data-variant="line"
         label={
           <span className="flex min-w-0 flex-col">
-            <span data-testid="setup-prompt-label" className="text-foreground">
-              {label}
-            </span>
+            <span data-testid="setup-prompt-label">{label}</span>
             {hint !== null && (
               <span data-testid="setup-prompt-hint" className="min-w-0 break-words">
                 {hint}

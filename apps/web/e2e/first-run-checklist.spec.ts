@@ -101,7 +101,7 @@ test('with a conversation already there the model-source prompt is one notice li
   await open(page, fresh(), true);
   await expect(page.getByText('这条和 #9 是同一处，已经补给它了。')).toBeVisible();
   await expect(prompt(page)).toHaveCount(1);
-  await expect(prompt(page)).toHaveAttribute('data-variant', 'line');
+  await expect(prompt(page)).toHaveAttribute('data-variant', 'separator');
   await expect(prompt(page)).toHaveText(/Coordinator 现在没有模型可用/);
   await expect(action(page)).toHaveAttribute('href', /\/app\/settings\/routing/);
 });
@@ -111,7 +111,7 @@ test('with models on both sides one notice line asks for a machine and carries n
 }) => {
   await open(page, { ...fresh(), providers: [{ id: 'p1', name: 'gw' }], bound: true });
   await expect(prompt(page)).toHaveAttribute('data-step', 'machine');
-  await expect(prompt(page)).toHaveAttribute('data-variant', 'line');
+  await expect(prompt(page)).toHaveAttribute('data-variant', 'separator');
   await expect(label(page)).toHaveText('连接一台执行机');
   await expect(action(page)).toHaveAttribute('href', /\/app\/settings\/machines/);
   await expect(hint(page)).toHaveCount(0);
