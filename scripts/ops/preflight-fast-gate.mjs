@@ -486,7 +486,7 @@ export function lintStepForPaths(paths, { exists = existsSync, cwd = process.cwd
   const lintable = paths.filter((path) => BIOME_LINTABLE.test(path) && exists(resolve(cwd, path)));
   if (lintable.length === 0) return [];
   if (lintable.length <= MAX_SCOPED_BIOME_FILES) {
-    return [['pnpm', 'exec', 'biome', 'ci', ...lintable]];
+    return [['pnpm', 'exec', 'biome', 'ci', '--no-errors-on-unmatched', ...lintable]];
   }
   return [['pnpm', 'lint']];
 }

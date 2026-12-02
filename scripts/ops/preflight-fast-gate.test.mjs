@@ -54,7 +54,15 @@ test('fast gate plan is secret scan, revert guard, cheap checks, static regressi
     REVERT_GUARD_STEP,
     CHEAP_STEP,
     ['node', 'scripts/regression-inversion-gate.mjs', '--mode', 'static'],
-    ['pnpm', 'exec', 'biome', 'ci', 'apps/web/src/App.tsx', 'apps/server/src/index.ts'],
+    [
+      'pnpm',
+      'exec',
+      'biome',
+      'ci',
+      '--no-errors-on-unmatched',
+      'apps/web/src/App.tsx',
+      'apps/server/src/index.ts',
+    ],
     ['pnpm', '--filter', '@xiechimon/cairn', 'typecheck'],
     ['pnpm', '--filter', '@cairn/web', 'typecheck'],
     ['pnpm', '--filter', '@cairn/integration', 'typecheck'],
@@ -68,7 +76,10 @@ test('lintStepForPaths scopes biome ci locally and falls back cleanly on root co
     [],
   );
   assert.deepEqual(lintStepForPaths(['scripts/ops/preflight.mjs'], { exists: () => true }), [
-    ['pnpm', 'exec', 'biome', 'ci', 'scripts/ops/preflight.mjs'],
+    ['pnpm', 'exec', 'biome', 'ci', '--no-errors-on-unmatched', 'scripts/ops/preflight.mjs'],
+  ]);
+  assert.deepEqual(lintStepForPaths(['site/src/styles/tokens.css'], { exists: () => true }), [
+    ['pnpm', 'exec', 'biome', 'ci', '--no-errors-on-unmatched', 'site/src/styles/tokens.css'],
   ]);
   assert.deepEqual(
     lintStepForPaths(['biome.json', 'scripts/ops/preflight.mjs'], { exists: () => true }),
@@ -141,7 +152,7 @@ test('runFastGate keeps running after a typecheck fails and reports every failin
 test('every failing fast-gate stage is reported in one run and later stages still run', async () => {
   const calls = [];
   const lines = [];
-  const lintCmd = 'pnpm exec biome ci apps/web/src/App.tsx';
+  const lintCmd = 'pnpm exec biome ci --no-errors-on-unmatched apps/web/src/App.tsx';
   const result = await runFastGate({
     cwd: '/wt',
     wrapper: '',
@@ -164,7 +175,7 @@ test('every failing fast-gate stage is reported in one run and later stages stil
   assert.ok(calls.includes(lintCmd));
   assert.ok(calls.includes('pnpm --filter @cairn/web typecheck'));
   assert.ok(calls.includes('pnpm test:changed'), 'the stage after the second failure still ran');
-  assert.match(output, /pnpm exec biome ci apps\/web\/src\/App\.tsx/);
+  assert.match(output, /pnpm exec biome ci --no-errors-on-unmatched apps\/web\/src\/App\.tsx/);
   assert.match(output, /pnpm --filter @cairn\/web typecheck/);
   assert.equal((output.match(/^\[preflight-fast-gate\] {5}rerun: /gm) ?? []).length, 2);
 });
@@ -172,7 +183,7 @@ test('every failing fast-gate stage is reported in one run and later stages stil
 test('a stage that cannot run is reported separately from a failure and later stages still run', async () => {
   const calls = [];
   const lines = [];
-  const lintCmd = 'pnpm exec biome ci apps/web/src/App.tsx';
+  const lintCmd = 'pnpm exec biome ci --no-errors-on-unmatched apps/web/src/App.tsx';
   const result = await runFastGate({
     cwd: '/wt',
     wrapper: '',
@@ -193,7 +204,7 @@ test('a stage that cannot run is reported separately from a failure and later st
   assert.equal(result.status, 2);
   assert.match(
     output,
-    /COULD NOT RUN \(stage timed out\) pnpm exec biome ci apps\/web\/src\/App\.tsx/,
+    /COULD NOT RUN \(stage timed out\) pnpm exec biome ci --no-errors-on-unmatched apps\/web\/src\/App\.tsx/,
   );
   assert.ok(calls.includes('pnpm test:changed'));
 });
@@ -328,7 +339,7 @@ test('fastGatePlan puts previously failed vitest files first and runFastGate cle
     CHEAP_STEP,
     ['node', 'scripts/regression-inversion-gate.mjs', '--mode', 'static'],
     ['pnpm', 'exec', 'vitest', 'run', 'apps/web/test/remote-host.test.ts'],
-    ['pnpm', 'exec', 'biome', 'ci', 'apps/web/src/App.tsx'],
+    ['pnpm', 'exec', 'biome', 'ci', '--no-errors-on-unmatched', 'apps/web/src/App.tsx'],
     ['pnpm', '--filter', '@cairn/web', 'typecheck'],
     ['pnpm', 'test:changed'],
   ]);
