@@ -117,6 +117,7 @@
       "ready": "[data-testid=\"account-appearance\"]",
       "sources": [
         "apps/web/src/routes/account-page.tsx",
+        "apps/web/src/routes/backup-page.tsx",
         "apps/web/src/settings/settings-page.tsx"
       ]
     },
