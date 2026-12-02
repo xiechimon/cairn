@@ -1,17 +1,9 @@
 import type { AskUserAnswer, AskUserQuestionContent, ChiefThread, TurnOrigin } from '@cairn/shared';
-import {
-  isChiefSideThreadId,
-  redactPostContent,
-  redactSecrets,
-  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
-  threadMessageContentSchema,
-} from '@cairn/shared';
-import { and, asc, desc, eq, isNull, like, notLike, or, sql } from 'drizzle-orm';
-import type { Db } from '../../db/client.js';
+import { isChiefSideThreadId, redactPostContent } from '@cairn/shared';
+import { and, eq } from 'drizzle-orm';
 import { chiefMessage, chiefThread } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { tidyText } from '../../lib/tidy-text.js';
 import { askQuestionContentOf } from '../chief-question-store.js';
 import { answerQuestion, answerQuestionsWith } from '../chief-questions.js';
 import { existingCoordinatorThread } from '../chief-rows.js';
@@ -31,6 +23,7 @@ import {
 } from '../client-message.js';
 import { isValidTimezone } from '../schedules.js';
 import {
+  directThreadMessagesSinceLastTurn,
   dropUnstartedGreeting,
   getChiefThread,
   pickedProjectOf,
@@ -39,52 +32,9 @@ import {
   requireCoordinatorRule,
   requireUnarchivedProject,
   requireWritableThread,
-  taskLink,
 } from './helpers.js';
 import { toLiveChiefThreadRecord } from './status.js';
 import { enqueueChiefStep } from './steps.js';
-
-function directThreadMessagesSinceLastTurn(db: Db, threadId: string): string | null {
-  const lastUser = db
-    .select({ createdAt: chiefMessage.createdAt })
-    .from(chiefMessage)
-    .where(
-      and(
-        eq(chiefMessage.threadId, threadId),
-        eq(chiefMessage.role, 'user'),
-        or(isNull(chiefMessage.origin), eq(chiefMessage.origin, 'user')),
-        notLike(chiefMessage.id, `${TRANSCRIPT_PROMPT_ROW_ID_PREFIX}%`),
-      ),
-    )
-    .orderBy(desc(chiefMessage.createdAt))
-    .get();
-  const lines = db
-    .select({ content: chiefMessage.content })
-    .from(chiefMessage)
-    .where(
-      and(
-        eq(chiefMessage.threadId, threadId),
-        eq(chiefMessage.role, 'system'),
-        like(chiefMessage.content, '%thread-message%'),
-        lastUser !== undefined ? sql`${chiefMessage.createdAt} > ${lastUser.createdAt}` : undefined,
-      ),
-    )
-    .orderBy(asc(chiefMessage.createdAt))
-    .all()
-    .flatMap((row) => {
-      const parsed = threadMessageContentSchema.safeParse(
-        typeof row.content === 'string' ? JSON.parse(row.content) : row.content,
-      );
-      return parsed.success && (parsed.data.by ?? 'user') === 'user'
-        ? [
-            `- ${taskLink(parsed.data.todoId, '任务')}：${tidyText(redactSecrets(parsed.data.excerpt).value as string)}`,
-          ]
-        : [];
-    });
-  return lines.length === 0
-    ? null
-    : `【你上一轮之后，用户直接对这些 thread 说了话（已送达，不用转述）】\n${lines.join('\n')}\n\n`;
-}
 
 export interface ChiefSendBody {
   threadId: string | null;
@@ -221,6 +171,7 @@ export function submitChiefMessage(
         ownerMessageIds: opts.ownerWords === false ? [] : [message.id],
         turnOrigin: opts.turnOrigin ?? 'woken',
         scopeProjectId: picked?.id ?? null,
+        createdAt: now,
       });
       completeClientMessage(deps.db, threadRow.id, body.clientMessageId, {
         threadId: threadRow.id,

@@ -2,6 +2,7 @@ import { threadMessageContentSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import { build, chiefMessage, message, steerPending, step, todo } from '../src/db/schema.js';
+import { enqueueChiefStep } from '../src/services/chief.js';
 import { pickedProjectIdOf } from '../src/services/picked-project.js';
 import { messageThreadAsUser } from '../src/services/thread-message.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
@@ -323,5 +324,54 @@ describe('Coordinator awareness of direct thread messages', () => {
       }),
     ).rejects.toThrow('todo direct-todo');
     expect(markers()).toEqual([]);
+  });
+
+  test('wake turns see unread direct thread messages once and do not repeat them later', async () => {
+    seedThread('building', 'claimed');
+    await sayToCoordinator('Initial prompt');
+    H.s.db.update(step).set({ status: 'done' }).where(eq(step.kind, 'chief')).run();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await send({ content: 'Switch to cursor pagination', clientMessageId: 'c-wake-1' });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    enqueueChiefStep(toolDeps(), H.threadId, {
+      prompt: 'Task wake update',
+      trigger: 'wake',
+      provenance: 'wake:direct-todo',
+      ownerMessageIds: [],
+      turnOrigin: 'woken',
+      scopeProjectId: H.projectId,
+    });
+    const wakePrompt = coordinatorPrompts().at(-1) ?? '';
+    expect(wakePrompt).toContain('[任务](todo:direct-todo)');
+    expect(wakePrompt).toContain('Switch to cursor pagination');
+
+    H.s.db.update(step).set({ status: 'done' }).where(eq(step.kind, 'chief')).run();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await sayToCoordinator('Follow up question');
+    expect(coordinatorPrompts().at(-1)).toBe('Follow up question');
+  });
+
+  test('equal-millisecond thread-message markers after user message still surface on next turn', async () => {
+    seedThread('building', 'claimed');
+    await sayToCoordinator('First question');
+    const lastUserCreatedAt = H.s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, H.threadId))
+      .all()
+      .at(-1)?.createdAt;
+    expect(lastUserCreatedAt).toBeDefined();
+    H.s.db.update(step).set({ status: 'done' }).where(eq(step.kind, 'chief')).run();
+    insertMarker(
+      'm-same-ms',
+      { by: 'user', excerpt: 'Same millisecond steer' },
+      lastUserCreatedAt ?? Date.now(),
+    );
+
+    await sayToCoordinator('Second question');
+    const secondPrompt = coordinatorPrompts().at(-1) ?? '';
+    expect(secondPrompt).toContain('Same millisecond steer');
+    expect(secondPrompt).toContain('Second question');
   });
 });

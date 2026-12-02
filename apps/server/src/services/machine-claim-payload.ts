@@ -20,6 +20,7 @@ import {
   MCP_MIN_CLI_VERSION,
   selectSkillsForTask,
   WORKER_ASK_USER_TOOL,
+  WORKER_HAND_BACK_TOOL,
   WORKER_MEMORY_REMOTE_TOOLS,
   WORKER_REMOTE_TOOLS,
   WORKER_REMOTE_TOOLS_GITHUB,
@@ -137,7 +138,7 @@ export function workerRemoteTools(
     (tool) => namesTask || tool.name !== 'set_task_meta',
   );
   if (kind !== 'session') return [...base];
-  return [...base, WORKER_ASK_USER_TOOL, WORKER_THREAD_REPORT_TOOL];
+  return [...base, WORKER_ASK_USER_TOOL, WORKER_THREAD_REPORT_TOOL, WORKER_HAND_BACK_TOOL];
 }
 
 function injectWorkerStepMemories(

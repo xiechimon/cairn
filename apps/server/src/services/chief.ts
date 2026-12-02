@@ -53,6 +53,7 @@ export {
   clearChiefWake,
   creatingThreadIdOf,
   enqueueOwnershipWake,
+  enqueueWorkerHandBackWake,
   fireDueChiefWakes,
   postThreadReport,
   recoverGateWake,

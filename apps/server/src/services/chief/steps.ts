@@ -27,7 +27,7 @@ import { writeSubscription } from '../step-groups/subscription.js';
 import { releaseStepLease } from '../step-lease.js';
 import { isStepWaitingPermission } from '../step-permission-wait.js';
 import { turnProvenance, WAKE_PROMPT_PREFIX } from '../turn-provenance.js';
-import { extractText, getChiefThread } from './helpers.js';
+import { directThreadMessagesSinceLastTurn, extractText, getChiefThread } from './helpers.js';
 
 type ChiefStepTrigger =
   | { trigger: 'user' }
@@ -54,15 +54,18 @@ export function enqueueChiefStep(
     deferWake?: boolean;
     scheduleId?: string | null;
     scheduledBy?: string | null;
+    createdAt?: number;
   } & ChiefStepTrigger,
 ): string {
   const threadRow = getChiefThread(deps, threadId);
   if (!threadRow) throw new HttpError(404, `chief thread ${threadId}`);
   const id = opts.id ?? newRecordId();
+  const wakeDirectNote =
+    opts.trigger !== 'user' ? (directThreadMessagesSinceLastTurn(deps.db, threadId) ?? '') : '';
   const prompt =
     opts.trigger === 'user'
       ? opts.prompt
-      : `${WAKE_PROMPT_PREFIX}${opts.trigger}] provenance=${opts.provenance}\n${opts.prompt}`;
+      : `${WAKE_PROMPT_PREFIX}${opts.trigger}] provenance=${opts.provenance}\n${wakeDirectNote}${opts.prompt}`;
   deps.db.transaction((tx) => {
     tx.insert(step)
       .values({
@@ -75,7 +78,7 @@ export function enqueueChiefStep(
         turnOrigin: opts.turnOrigin ?? 'woken',
         scopeProjectId: threadRow.projectId ?? opts.scopeProjectId ?? null,
         ownerMessageIds: opts.ownerMessageIds,
-        createdAt: nowMs(),
+        createdAt: opts.createdAt ?? nowMs(),
         ...(opts.trigger !== 'user' &&
         (opts.provenance.startsWith('mail:') ||
           opts.provenance.startsWith('im:') ||

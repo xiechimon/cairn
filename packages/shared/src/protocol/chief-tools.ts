@@ -1270,6 +1270,21 @@ export const WORKER_THREAD_REPORT_TOOL: RemoteToolDef = {
   ]),
 };
 
+export const WORKER_HAND_BACK_TOOL: RemoteToolDef = {
+  name: 'hand_back',
+  description:
+    'Hand an out-of-scope or cross-project follow-up back to the Coordinator instead of editing outside this task/project scope or splitting tasks yourself. Provide a concise factual reason and optional follow-up text.',
+  parameters: obj(
+    {
+      reason: str('Why this follow-up belongs outside this task or project (1 to 500 characters).'),
+      followUp: str(
+        'Optional follow-up request text to return to the Coordinator (1 to 1000 characters).',
+      ),
+    },
+    ['reason'],
+  ),
+};
+
 export const WORKER_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   ...WORKER_MEMORY_REMOTE_TOOLS,
   WORKER_ATTACHMENT_TOOL,

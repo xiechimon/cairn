@@ -98,6 +98,7 @@ describe('relayToolRegistry routes every tool namespace', () => {
     expect(relayToolRegistry.resolve(REQUEST_SECRET_TOOL, 'chief')?.id).toBe('secret-request');
     expect(relayToolRegistry.resolve('projects', 'chief')?.id).toBe('chief');
     expect(relayToolRegistry.resolve('thread_report', 'session')?.id).toBe('worker-session');
+    expect(relayToolRegistry.resolve('hand_back', 'session')?.id).toBe('worker-session');
     expect(relayToolRegistry.resolve('set_task_meta', 'build')?.id).toBe('worker-task-meta');
     expect(relayToolRegistry.resolve('create_skill', 'build')?.id).toBe('worker-skills');
     expect(relayToolRegistry.resolve('update_skill', 'review')?.id).toBe('worker-skills');

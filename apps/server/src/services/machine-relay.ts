@@ -70,7 +70,11 @@ import { stepNamesTask } from './task-naming.js';
 import { executeThreadScheduleTool, isThreadScheduleTool } from './thread-schedule-tools.js';
 import { updateAutonomousTodo } from './todos.js';
 import { previewToolResult, readToolResult } from './tool-result-preview.js';
-import { askWorkerQuestion, recordThreadReportLine } from './worker-questions.js';
+import {
+  askWorkerQuestion,
+  recordThreadReportLine,
+  recordWorkerHandBack,
+} from './worker-questions.js';
 
 export async function machineAsk(
   deps: MachineDeps,
@@ -427,7 +431,8 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
   },
   {
     id: 'worker-session',
-    matches: (name, stepKind) => stepKind === 'session' && name === 'thread_report',
+    matches: (name, stepKind) =>
+      stepKind === 'session' && (name === 'thread_report' || name === 'hand_back'),
     async execute(call) {
       const { deps, row } = call.context;
       const { todoRow } = resolveWorkerRelayTarget(call);
@@ -435,7 +440,10 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
         throw new HttpError(409, `${call.name} requires a currently claimed step`);
       }
       if (todoRow.phase === 'closed') {
-        throw new HttpError(409, 'thread_report: this task is closed');
+        throw new HttpError(409, `${call.name}: this task is closed`);
+      }
+      if (call.name === 'hand_back') {
+        return recordWorkerHandBack(deps, row, todoRow, call.args);
       }
       return recordThreadReportLine(deps, row, call.args.line);
     },

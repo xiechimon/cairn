@@ -40,6 +40,7 @@ import {
   imTurnOrigin,
   notification,
   step,
+  todo,
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
@@ -80,6 +81,7 @@ import {
   runEffectRow,
   waitEffect,
 } from '../external-effects.js';
+import { messageThreadAsUser } from '../thread-message.js';
 import { asSendError } from './errors.js';
 import type { ImAwayNoticeInput, ImRuntimeHooks, ImStepRow } from './runtime.js';
 import type {
@@ -1063,6 +1065,56 @@ export function createImService(deps: ImServiceDeps): ImService {
       if (/^(stop|cancel)$/i.test(msg.text.trim())) {
         handleStopCommand(connId, row, msg);
         return;
+      }
+      const directMatch =
+        /^\/to\s+#?(\d+)\s+([\s\S]+)$/i.exec(msg.text.trim()) ??
+        /^#(\d+)\s+([\s\S]+)$/.exec(msg.text.trim());
+      if (directMatch !== null) {
+        const seqNum = Number(directMatch[1]);
+        const directContent = (directMatch[2] ?? '').trim();
+        if (Number.isInteger(seqNum) && seqNum > 0 && directContent !== '') {
+          const targets = deps.db
+            .select({ id: todo.id, seqNum: todo.seqNum })
+            .from(todo)
+            .where(
+              and(eq(todo.teamId, row.teamId), eq(todo.seqNum, seqNum), isNull(todo.archivedAt)),
+            )
+            .all();
+          if (targets.length === 1 && targets[0] !== undefined) {
+            const target = targets[0];
+            chainChatTask(connId, msg.chat.key, async () => {
+              try {
+                const sent = await messageThreadAsUser(
+                  deps as never,
+                  row.teamId,
+                  target.id,
+                  { content: directContent, clientMessageId: `im:${connId}:${msg.messageId}` },
+                  { origin: 'user' },
+                );
+                enqueueSend(
+                  connId,
+                  {
+                    chatKey: msg.chat.key,
+                    text: `✓ #${target.seqNum} (${sent.delivered})`,
+                    replyToMessageId: msg.messageId,
+                  },
+                  { kind: 'imConnection', id: connId, dedupe: `direct:${msg.messageId}` },
+                );
+              } catch (err) {
+                enqueueSend(
+                  connId,
+                  {
+                    chatKey: msg.chat.key,
+                    text: err instanceof Error ? err.message : String(err),
+                    replyToMessageId: msg.messageId,
+                  },
+                  { kind: 'imConnection', id: connId, dedupe: `direct-err:${msg.messageId}` },
+                );
+              }
+            });
+            return;
+          }
+        }
       }
     }
     const stored: { id: string; name: string; key: string }[] = [];

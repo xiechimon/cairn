@@ -356,6 +356,26 @@ function ownershipWakeThread(deps: ChiefDeps, todoRecord: TodoRecord): string {
   return coordinatorThreadRow(deps, ensureChief(deps, todoRecord.teamId)).id;
 }
 
+export function enqueueWorkerHandBackWake(
+  deps: ChiefDeps,
+  row: { id: string },
+  detail: { reason: string; followUp?: string },
+): string | null {
+  const record = getTodo(deps, row.id);
+  if (record === null) return null;
+  const threadId = ownershipWakeThread(deps, record);
+  const parts = [detail.reason];
+  if (detail.followUp) parts.push(`followUp: ${detail.followUp}`);
+  return enqueueChiefStep(deps, threadId, {
+    prompt: wakeFacts('hand_back', record, parts.filter(Boolean).join('; ')),
+    trigger: 'wake',
+    provenance: watchProvenance(record.id),
+    ownerMessageIds: [],
+    turnOrigin: 'woken',
+    scopeProjectId: record.projectId,
+  });
+}
+
 export function enqueueOwnershipWake(
   deps: ChiefDeps,
   row: { id: string },

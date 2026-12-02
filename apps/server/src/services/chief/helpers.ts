@@ -3,11 +3,15 @@ import {
   CHANNEL_GREETING_OPEN,
   COORDINATOR_NOT_READY,
   chiefTurnErrorContentSchema,
+  redactSecrets,
+  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
+  threadMessageContentSchema,
 } from '@cairn/shared';
-import { and, eq, isNull, like, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, like, notLike, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, chiefThread, project, step } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { tidyText } from '../../lib/tidy-text.js';
 import type { ChiefDeps, ChiefRow, ThreadRow } from '../chief-store.js';
 import { listedProjects } from '../personal-space.js';
 import { PICKED_PROJECT_OPEN } from '../picked-project.js';
@@ -159,4 +163,72 @@ export function dropUnstartedGreeting(db: Db, threadId: string): void {
       ),
     )
     .run();
+}
+
+export function directThreadMessagesSinceLastTurn(db: Db, threadId: string): string | null {
+  const lastMsg = db
+    .select({
+      createdAt: chiefMessage.createdAt,
+      rowid: sql<number>`rowid`,
+    })
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, threadId),
+        or(
+          and(
+            eq(chiefMessage.role, 'user'),
+            or(isNull(chiefMessage.origin), eq(chiefMessage.origin, 'user')),
+            notLike(chiefMessage.id, `${TRANSCRIPT_PROMPT_ROW_ID_PREFIX}%`),
+          ),
+          eq(chiefMessage.role, 'assistant'),
+        ),
+      ),
+    )
+    .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+    .get();
+  const lastStep = db
+    .select({ createdAt: step.createdAt })
+    .from(step)
+    .where(and(eq(step.buildId, threadId), eq(step.kind, 'chief')))
+    .orderBy(desc(step.createdAt), sql`rowid desc`)
+    .get();
+  const anchorCreatedAt = Math.max(lastMsg?.createdAt ?? -1, lastStep?.createdAt ?? -1);
+  const afterAnchor =
+    anchorCreatedAt < 0
+      ? undefined
+      : lastMsg !== undefined &&
+          lastMsg.createdAt === anchorCreatedAt &&
+          (lastStep === undefined || lastStep.createdAt <= lastMsg.createdAt)
+        ? or(
+            sql`${chiefMessage.createdAt} > ${anchorCreatedAt}`,
+            and(eq(chiefMessage.createdAt, anchorCreatedAt), sql`rowid > ${lastMsg.rowid}`),
+          )
+        : sql`${chiefMessage.createdAt} > ${anchorCreatedAt}`;
+  const lines = db
+    .select({ content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, threadId),
+        eq(chiefMessage.role, 'system'),
+        like(chiefMessage.content, '%thread-message%'),
+        afterAnchor,
+      ),
+    )
+    .orderBy(asc(chiefMessage.createdAt), sql`rowid asc`)
+    .all()
+    .flatMap((row) => {
+      const parsed = threadMessageContentSchema.safeParse(
+        typeof row.content === 'string' ? JSON.parse(row.content) : row.content,
+      );
+      return parsed.success && (parsed.data.by ?? 'user') === 'user'
+        ? [
+            `- ${taskLink(parsed.data.todoId, '任务')}：${tidyText(redactSecrets(parsed.data.excerpt).value as string)}`,
+          ]
+        : [];
+    });
+  return lines.length === 0
+    ? null
+    : `【你上一轮之后，用户直接对这些 thread 说了话（已送达，不用转述）】\n${lines.join('\n')}\n\n`;
 }
