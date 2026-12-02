@@ -983,17 +983,21 @@ export function RunTraceView({
                 }}
               />
             )}
-            {!steps && !list.isError && visibleRuns.length === 0 && !list.hasNextPage && (
-              <EmptyState
-                testId="run-trace-empty"
-                icon={ScrollText}
-                title={
-                  searching || trigger !== 'all' || problems
-                    ? t('没有符合条件的记录')
-                    : t('暂无轨迹')
-                }
-              />
-            )}
+            {!steps &&
+              !list.isPending &&
+              !list.isError &&
+              visibleRuns.length === 0 &&
+              !list.hasNextPage && (
+                <EmptyState
+                  testId="run-trace-empty"
+                  icon={ScrollText}
+                  title={
+                    searching || trigger !== 'all' || problems
+                      ? t('没有符合条件的记录')
+                      : t('暂无轨迹')
+                  }
+                />
+              )}
             {!steps && !list.isError && visibleRuns.length > 0 && (
               <ul className="m-0 mt-1 flex list-none flex-col p-0">
                 {visibleRuns.map((row) => {

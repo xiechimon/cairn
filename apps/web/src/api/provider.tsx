@@ -94,7 +94,7 @@ export function createProductQueryClient(): QueryClient {
         refetchOnWindowFocus: false,
         retry: (failureCount, error) =>
           failureCount < 1 && !(error instanceof ApiError && error.status === 401),
-        staleTime: 30_000,
+        staleTime: 2_000,
         gcTime: PERSIST_MAX_AGE_MS,
       },
     },
@@ -142,13 +142,14 @@ export function LiveDataBridge() {
     },
     enabled: live,
     retry: false,
-    staleTime: 60_000,
+    staleTime: Number.POSITIVE_INFINITY,
   });
-  const bootstrapPending = live && bootstrapQ.isPending && qc.getQueryData(['teams']) === undefined;
-  const teams = useTeams(live && !bootstrapPending);
-  const session = useSession(live && !bootstrapPending);
+  const bootstrapPending = live && bootstrapQ.isPending;
+  const readyAfterBootstrap = live && !bootstrapPending;
+  const teams = useTeams(readyAfterBootstrap);
+  const session = useSession(readyAfterBootstrap);
   const teamId = teams.data?.[0]?.id;
-  const machines = useMachines(teamId, live);
+  const machines = useMachines(teamId, readyAfterBootstrap);
   useTeamStream(teamId, live);
   useClientPresence(teamId, live);
   useEffect(

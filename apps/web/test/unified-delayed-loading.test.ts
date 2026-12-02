@@ -99,6 +99,17 @@ describe('Slice 4: unified 200ms delayed loading frames & static invariants', ()
       'data-slot="skeleton"',
     );
     expect(render(createElement(DelayedSettingsSectionSkeleton))).toContain('data-slot="skeleton"');
+    const dialogFallbackHtml = render(
+      createElement(DelayedDialogFallback, {
+        title: 'Settings',
+        size: 'page',
+        testId: 'settings-loading-dialog',
+        onClose: () => {},
+      }),
+    );
+    expect(dialogFallbackHtml).toContain('data-testid="settings-loading-dialog"');
+    expect(dialogFallbackHtml).toContain('data-slot="skeleton"');
+    expect(dialogFallbackHtml).not.toContain('role="dialog"');
     expect(render(createElement(DelayedRouteFrame))).toContain('data-slot="skeleton"');
   });
 });

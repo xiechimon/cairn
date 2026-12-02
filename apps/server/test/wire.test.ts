@@ -222,6 +222,7 @@ const INFERRED_ROUTES = [
   'DELETE /api/teams/{teamId}/engine-runs/{stepId}/takeover',
   'GET /api/teams/{teamId}/engine-runs/{stepId}/pty-log',
   'GET /api/teams/{id}/skills/github-candidates',
+  'GET /api/bootstrap',
 ];
 
 const CORE_ROUTES = [

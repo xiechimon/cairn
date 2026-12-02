@@ -194,6 +194,9 @@ async function setup(page: Page, phase = 'building', archivedAt: number | null =
     if (request.method() === 'POST' && path === '/api/auth/stream-ticket') {
       return route.fulfill({ json: { ticket: 'archive-ticket', expiresAt: 1 } });
     }
+    if (request.method() === 'GET' && path === '/api/bootstrap') {
+      return route.fulfill({ status: 404, json: { error: 'Not mocked' } });
+    }
     unexpected.push(`${request.method()} ${path}`);
     return route.fulfill({ status: 404, json: { error: 'Unexpected archive test request' } });
   });

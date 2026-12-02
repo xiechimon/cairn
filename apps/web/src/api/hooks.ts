@@ -139,7 +139,6 @@ import {
   keepPreviousData,
   type QueryClient,
   useInfiniteQuery,
-  useIsFetching,
   useMutation,
   useQuery,
   useQueryClient,
@@ -201,19 +200,18 @@ export const sessionQuery = () => ({
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
-export const useSession = (enabled: boolean) =>
-  useQuery({
+export const useSession = (enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     ...sessionQuery(),
-    enabled,
+    enabled: enabled && !waitingForBootstrap,
   });
+};
 
 export const BootstrapGateContext = createContext(false);
 
 function useBootstrapWaiting(): boolean {
-  const qc = useQueryClient();
-  const gating = useContext(BootstrapGateContext);
-  const fetchingBootstrap = useIsFetching({ queryKey: ['bootstrap'] }) > 0;
-  return (gating || fetchingBootstrap) && qc.getQueryData(['teams']) === undefined;
+  return useContext(BootstrapGateContext);
 }
 
 export const useTeams = (enabled: boolean) => {
@@ -232,17 +230,19 @@ export const useProjects = (
   teamId: string | undefined,
   enabled: boolean,
   options: { includeArchived?: boolean } = {},
-) =>
-  useQuery({
+) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     queryKey: projectsQueryKey(teamId),
     queryFn: () => api.get<ProjectRecord[]>(`/api/projects?teamId=${teamId}&includeArchived=1`),
     select: (records) =>
       options.includeArchived === true
         ? records
         : records.filter((record) => record.archivedAt == null),
-    enabled: enabled && teamId !== undefined,
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
     staleTime: STREAM_KEPT_FRESH_MS,
   });
+};
 
 export function useSearchResults(query: string, enabled: boolean, teamId?: string) {
   const debounced = useDebouncedValue(query, 250);
@@ -275,21 +275,25 @@ export const todosQuery = (teamId: string | undefined) => ({
   structuralSharing: keepNewerTodos,
 });
 
-export const useTodos = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
+export const useTodos = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     ...todosQuery(teamId),
-    enabled: enabled && teamId !== undefined,
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
     staleTime: STREAM_KEPT_FRESH_MS,
   });
+};
 
-export const useArchivedTodos = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
+export const useArchivedTodos = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     queryKey: ['todos', teamId, 'archived'],
     queryFn: ({ signal }) =>
       api.get<TodoRecord[]>(`/api/todos?teamId=${teamId}&archived=1`, signal),
-    enabled: enabled && teamId !== undefined,
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
     staleTime: STREAM_KEPT_FRESH_MS,
   });
+};
 
 export const tasksQueryKey = (teamId: string | undefined) => ['tasks', teamId] as const;
 
@@ -300,12 +304,14 @@ export const tasksQuery = (teamId: string | undefined) => ({
   structuralSharing: keepNewerTasks,
 });
 
-export const useTasks = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
+export const useTasks = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     ...tasksQuery(teamId),
-    enabled: enabled && teamId !== undefined,
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
     staleTime: STREAM_KEPT_FRESH_MS,
   });
+};
 
 export function findCachedTodo(qc: QueryClient, id: string | undefined): TodoRecord | undefined {
   if (id === undefined) return undefined;
@@ -356,17 +362,19 @@ export const usePrs = (
   teamId: string | undefined,
   threadId: string | undefined,
   enabled: boolean,
-) =>
-  useQuery({
+) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     queryKey: ['prs', teamId, threadId ?? null],
     queryFn: () =>
       api.get<PrPanelRow[]>(
         threadId !== undefined ? `/api/prs?threadId=${encodeURIComponent(threadId)}` : '/api/prs',
       ),
-    enabled: enabled && teamId !== undefined,
+    enabled: enabled && teamId !== undefined && (threadId !== undefined || !waitingForBootstrap),
     staleTime: PR_POLL_MS,
     refetchInterval: PR_POLL_MS,
   });
+};
 
 export const stepsQuery = (buildId: string | null | undefined) => ({
   queryKey: ['steps', buildId] as const,
@@ -527,12 +535,14 @@ export const machinesQuery = (teamId: string | undefined) => ({
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
-export const useMachines = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
+export const useMachines = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     ...machinesQuery(teamId),
     select: registeredMachines,
-    enabled: enabled && teamId !== undefined,
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
   });
+};
 
 export function useComputerSteps(teamId: string | undefined, enabled: boolean) {
   const auth = useAuth();
@@ -709,12 +719,14 @@ export const providersQuery = (teamId: string | undefined) => ({
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
-export const useProviders = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
+export const useProviders = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     ...providersQuery(teamId),
     structuralSharing: keepNewerProviders,
-    enabled: enabled && teamId !== undefined,
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
   });
+};
 
 export function useSaveProviderOrder(teamId: string | undefined) {
   const qc = useQueryClient();
@@ -807,11 +819,13 @@ export const modelSourcesQuery = (teamId: string | undefined) => ({
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
-export const useModelSources = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
+export const useModelSources = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     ...modelSourcesQuery(teamId),
-    enabled: enabled && teamId !== undefined,
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
   });
+};
 
 export function useUpdateRuntime(teamId: string | undefined) {
   const qc = useQueryClient();
@@ -1062,15 +1076,17 @@ export const useImConnections = (teamId: string | undefined, enabled: boolean) =
     refetchInterval: IM_POLL_MS,
   });
 
-export const useImPairingRequests = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
+export const useImPairingRequests = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     queryKey: ['imPairingRequests', teamId],
     queryFn: () =>
       api.get<{ requests: ImPairingRequestRecord[] }>(`/api/teams/${teamId}/im/pairing-requests`),
-    enabled: enabled && teamId !== undefined,
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
     staleTime: IM_POLL_MS,
     refetchInterval: IM_POLL_MS,
   });
+};
 
 const IM_WECHAT_LOGIN_POLL_MS = 2_000;
 
@@ -1226,11 +1242,13 @@ export const skillsQuery = (teamId: string | undefined) => ({
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
-export const useSkills = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
+export const useSkills = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     ...skillsQuery(teamId),
-    enabled: enabled && teamId !== undefined,
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
   });
+};
 
 export const useSkillGithubCandidates = (
   teamId: string | undefined,
@@ -1274,9 +1292,10 @@ export const chiefQuery = (teamId: string | undefined, threadId?: string | null)
 
 export function useChief(teamId: string | undefined, enabled: boolean, threadId?: string | null) {
   const qc = useQueryClient();
+  const waitingForBootstrap = useBootstrapWaiting();
   const query = useQuery({
     ...chiefQuery(teamId, threadId),
-    enabled: enabled && teamId !== undefined,
+    enabled: enabled && teamId !== undefined && (threadId != null || !waitingForBootstrap),
   });
   const resumeExpiresInMs = query.data?.context?.resumeExpiresInMs;
   const dataUpdatedAt = query.dataUpdatedAt;
@@ -1290,15 +1309,17 @@ export function useChief(teamId: string | undefined, enabled: boolean, threadId?
   return query;
 }
 
-export const useChiefThreads = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
+export const useChiefThreads = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     queryKey: ['chiefThreads', teamId],
     queryFn: () => api.get<ChiefThread[]>(`/api/teams/${teamId}/chief/threads`),
-    enabled: enabled && teamId !== undefined,
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
     staleTime: STREAM_KEPT_FRESH_MS,
     refetchInterval: (query) =>
       query.state.data?.some(threadTurnInFlight) ? CHIEF_THREADS_INFLIGHT_POLL_MS : false,
   });
+};
 
 export const useChiefThreadById = (
   teamId: string | undefined,
@@ -1326,13 +1347,15 @@ function withThreadUnread(
   return { unreadThreadIds: unread ? [...ids, threadId] : ids };
 }
 
-export const useNotifications = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
+export const useNotifications = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     queryKey: ['notifications', teamId],
     queryFn: () => api.get<NotificationsResponse>(`/api/teams/${teamId}/notifications`),
-    enabled: enabled && teamId !== undefined,
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
     staleTime: STREAM_KEPT_FRESH_MS,
   });
+};
 
 export const useProjectFiles = (projectId: string | undefined, enabled: boolean) =>
   useQuery({
@@ -1482,6 +1505,7 @@ export function useApiMutations(teamId: string | undefined) {
       ['chiefThreads', teamId],
       ['tasks', teamId],
       ['todos', teamId],
+      ['design'],
     ]);
   };
   const invalidateProviderScope = () => {

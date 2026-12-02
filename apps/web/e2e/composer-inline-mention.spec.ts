@@ -139,7 +139,8 @@ async function openDetail(
     return route.fulfill({ status: 201, json: { message: { id: 'msg-1' } } });
   });
   const skillsLoaded = page.waitForResponse(
-    (r) => r.url().includes('/api/skills') && r.status() === 200,
+    (r) =>
+      (r.url().includes('/api/skills') || r.url().includes('/api/bootstrap')) && r.status() === 200,
   );
   await page.goto(`/app/todo/${CARD_ID}`);
   await skillsLoaded;
@@ -502,7 +503,8 @@ async function openDetailWithFiles(page: Page) {
     (r) => r.url().includes(`/api/projects/${PROJECT_ID}/files`) && r.status() === 200,
   );
   const skillsLoaded = page.waitForResponse(
-    (r) => r.url().includes('/api/skills') && r.status() === 200,
+    (r) =>
+      (r.url().includes('/api/skills') || r.url().includes('/api/bootstrap')) && r.status() === 200,
   );
 
   await page.reload();

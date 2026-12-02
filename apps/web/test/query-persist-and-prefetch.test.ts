@@ -17,6 +17,11 @@ vi.mock('react', async (original) => {
 });
 import { redeemPairingCode, signOutSession } from '../src/api/auth.js';
 import {
+  type BootstrapPayload,
+  hydrateBootstrapCache,
+  isBootstrapOnlyTodos,
+} from '../src/api/bootstrap.js';
+import {
   buildQuery,
   plansQuery,
   prefetchThread,
@@ -33,6 +38,7 @@ import {
   persistQueryClientNow,
   QUERY_CACHE_STORAGE_KEY,
 } from '../src/api/query-persist.js';
+import { streamEventQueryEffect } from '../src/api/sse-team-events.js';
 import { useThreadChat } from '../src/board/use-thread-chat.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import {
@@ -394,5 +400,83 @@ describe('Slice 3: Settings keep-alive order and scroll restoration', () => {
     scroller.scrollTop = 0;
     restoreSectionScrollTop(offsets, 'routing', panel);
     expect(scroller.scrollTop).toBe(340);
+  });
+
+  test('strips queuedMessages, steerPending, and activeRun from persisted single-page message caches', () => {
+    const storage = createMemoryStorage();
+    const sourceQc = makeClient();
+    sourceQc.setQueryData(['messages', 'build-single', 'pages'], {
+      pages: [
+        {
+          messages: [{ id: 'm1', role: 'user', content: 'hi', createdAt: 1 }],
+          nextCursor: null,
+          queuedMessages: [{ id: 'q1', text: 'stale' }],
+          steerPending: [{ id: 's1', text: 'steer' }],
+          activeRun: { id: 'run-1', status: 'running' },
+        },
+      ],
+      pageParams: [null],
+    });
+
+    persistQueryClientNow(sourceQc, { buster: '/assets/index-aaa.js', storage, now: 1_000_000 });
+    const targetQc = makeClient();
+    hydratePersistedQueryClient(targetQc, {
+      buster: '/assets/index-aaa.js',
+      storage,
+      now: 1_001_000,
+    });
+
+    const restored = targetQc.getQueryData<{
+      pages: Array<{
+        messages: unknown[];
+        queuedMessages: unknown[];
+        steerPending: unknown[];
+        activeRun: unknown;
+      }>;
+    }>(['messages', 'build-single', 'pages']);
+    expect(restored?.pages).toHaveLength(1);
+    expect(restored?.pages[0]?.messages).toHaveLength(1);
+    expect(restored?.pages[0]?.queuedMessages).toEqual([]);
+    expect(restored?.pages[0]?.steerPending).toEqual([]);
+    expect(restored?.pages[0]?.activeRun).toBeNull();
+  });
+
+  test('ignores SSE reconnect for bootstrap and tracks bootstrap-only todos until real query updates', () => {
+    expect(streamEventQueryEffect({ type: 'reconnect' } as never, ['bootstrap'])).toBe('ignore');
+    expect(streamEventQueryEffect({ type: 'reconnect' } as never, ['todos', 'team-1'])).toBe(
+      'cancel',
+    );
+
+    const qc = makeClient();
+    expect(isBootstrapOnlyTodos(qc, 'team-1')).toBe(false);
+    hydrateBootstrapCache(qc, {
+      user: { id: 'u1', displayName: 'Owner', avatarUrl: null } as unknown as BootstrapPayload['user'],
+      teams: [{ id: 'team-1', name: 'Team' } as unknown as BootstrapPayload['teams'][number]],
+      teamId: 'team-1',
+      projects: [],
+      todos: [],
+      archivedTodos: [],
+      tasks: { entries: [] },
+      chief: {} as unknown as BootstrapPayload['chief'],
+      chiefThreads: [],
+      machines: [],
+      providers: { presets: [], providers: [], order: null, canTestConnection: true },
+      modelSources: {} as unknown as BootstrapPayload['modelSources'],
+      modelRouting: {} as unknown as BootstrapPayload['modelRouting'],
+      routingSettings: {} as unknown as BootstrapPayload['routingSettings'],
+      topModels: {} as unknown as BootstrapPayload['topModels'],
+      skills: [],
+      claudeSubscriptions: [],
+      devinSubscriptions: [],
+      antigravitySubscriptions: [],
+      prs: [],
+      notifications: { entries: [], unreadCount: 0 } as unknown as BootstrapPayload['notifications'],
+      imPairingRequests: [],
+      backupHealth: null,
+    });
+
+    expect(isBootstrapOnlyTodos(qc, 'team-1')).toBe(true);
+    qc.setQueryData(['todos', 'team-1'], []);
+    expect(isBootstrapOnlyTodos(qc, 'team-1')).toBe(false);
   });
 });

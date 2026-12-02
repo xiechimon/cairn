@@ -1,7 +1,16 @@
 import type { ReactNode } from 'react';
 import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
-import { DialogShell, type DialogSize } from './ui/dialog-shell.js';
+import { X } from '../icons/index.js';
+import { Button } from './ui/button.js';
+import {
+  DIALOG_BODY_CLS,
+  DIALOG_FACE,
+  DIALOG_HEAD_CLS,
+  DIALOG_TITLE_CLS,
+  type DialogSize,
+  dialogWidth,
+} from './ui/dialog-shell.js';
 import { Skeleton } from './ui/skeleton.js';
 
 export interface DelayedDialogFallbackProps {
@@ -228,25 +237,46 @@ export function DelayedDialogFallback({
   onClose,
   testId = 'dialog-loading',
 }: DelayedDialogFallbackProps) {
+  const { t } = useI18n();
   const shown = useDelayedLoading(open);
   if (!open || !shown) return null;
   const page = size === 'page';
   return (
-    <DialogShell
-      title={title}
-      size={DIALOG_SHELL_SIZE[size]}
-      width={page ? 'var(--settings-w)' : undefined}
-      height={page ? 'var(--settings-h)' : undefined}
-      className={page ? 'route-page-dialog h-(--settings-h)' : undefined}
-      zIndex="calc(var(--z-narrow-chrome) + 2)"
-      onClose={onClose}
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={t('加载中…')}
+      style={{ zIndex: 'calc(var(--z-narrow-chrome) + 2)' }}
+      className="fixed inset-0 flex items-center justify-center bg-background/60"
     >
-      <div data-testid={testId} className="flex min-h-48 flex-col gap-4">
-        <Skeleton className="h-5 w-32" />
-        <Skeleton className="h-14 w-full rounded-(--radius-card)" />
-        <Skeleton className="h-14 w-full rounded-(--radius-card)" />
-        <Skeleton className="h-14 w-3/4 rounded-(--radius-card)" />
+      <div
+        data-testid={testId}
+        style={{
+          width: page ? 'var(--settings-w)' : dialogWidth(DIALOG_SHELL_SIZE[size]),
+          ...(page ? { height: 'var(--settings-h)' } : {}),
+        }}
+        className={`relative z-10 grid max-h-[calc(100vh-48px)] max-w-[calc(100%-2rem)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0 text-ui text-popover-foreground ${DIALOG_FACE}${page ? ' route-page-dialog h-(--settings-h)' : ''}`}
+      >
+        <div className={`${DIALOG_HEAD_CLS} items-center justify-between pr-4`}>
+          <span className={DIALOG_TITLE_CLS}>{title}</span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            tabIndex={-1}
+            aria-label={t('关闭')}
+            className="text-content-tertiary hover:text-foreground"
+            onClick={onClose}
+          >
+            <X />
+          </Button>
+        </div>
+        <div className={`${DIALOG_BODY_CLS} flex min-h-48 flex-col gap-4`}>
+          <Skeleton className="h-5 w-32" />
+          <Skeleton className="h-14 w-full rounded-(--radius-card)" />
+          <Skeleton className="h-14 w-full rounded-(--radius-card)" />
+          <Skeleton className="h-14 w-3/4 rounded-(--radius-card)" />
+        </div>
       </div>
-    </DialogShell>
+    </div>
   );
 }

@@ -8,13 +8,11 @@ export const dailyUsageQuery = (teamId: string | undefined, days: number, tz: st
     api.get<DailyUsage>(
       `/api/teams/${teamId}/usage/daily?${new URLSearchParams({ days: String(days), tz })}`,
     ),
-  staleTime: 60_000,
 });
 
 export const conversationUsageQuery = (teamId: string | undefined) => ({
   queryKey: ['usage-conversations', teamId] as const,
   queryFn: () => api.get<ConversationUsage>(`/api/teams/${teamId}/usage/conversations`),
-  staleTime: 60_000,
 });
 
 export function useDailyUsage(teamId: string | undefined, days: number, tz: string, live: boolean) {

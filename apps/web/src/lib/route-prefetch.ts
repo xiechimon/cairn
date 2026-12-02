@@ -1,14 +1,12 @@
-import type { ChiefThread, TodoRecord } from '@cairn/shared';
+import type { ChiefThread } from '@cairn/shared';
 import type { QueryClient } from '@tanstack/react-query';
 import {
-  buildQuery,
   chiefQuery,
   conversationMessagesQuery,
   machinesQuery,
   mcpServersQuery,
   modelSourcesQuery,
   PREFETCH_FRESH_MS,
-  prefetchThread,
   providersQuery,
   serverVersionQuery,
   sessionQuery,
@@ -127,7 +125,7 @@ export function prefetchProjectChannel(qc: QueryClient, teamId: string, projectI
   });
 }
 
-export function scheduleIdlePrefetch(qc: QueryClient, teamId: string): () => void {
+export function scheduleIdlePrefetch(_qc: QueryClient, _teamId: string): () => void {
   if (isSaveDataEnabled()) return () => {};
   let cancelled = false;
   let idleId: number | null = null;
@@ -135,21 +133,10 @@ export function scheduleIdlePrefetch(qc: QueryClient, teamId: string): () => voi
 
   const run = () => {
     if (cancelled || isSaveDataEnabled()) return;
-    prefetchSettingsShell(qc, teamId);
-    prefetchUsageRoute(qc, teamId);
-    const todos = qc.getQueryData<TodoRecord[]>(['todos', teamId]) ?? [];
-    const recent = [...todos]
-      .filter(
-        (todo) => todo.phase !== 'closed' && todo.archivedAt == null && todo.latestBuildId != null,
-      )
-      .sort((a, b) => (b.lastRunAt ?? b.phaseAt) - (a.lastRunAt ?? a.phaseAt))
-      .slice(0, 2);
-    for (const todo of recent) {
-      if (todo.latestBuildId != null) {
-        void qc.prefetchQuery({ ...buildQuery(todo.latestBuildId), staleTime: PREFETCH_FRESH_MS });
-      }
-      prefetchThread(qc, teamId, todo.id);
-    }
+    prefetchSettingsShell();
+    prefetchUsageRoute();
+    prefetchNewProjectRoute();
+    prefetchProjectSettingsRoute();
   };
 
   if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {

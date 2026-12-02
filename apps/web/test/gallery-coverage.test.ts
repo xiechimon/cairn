@@ -29,6 +29,8 @@ const NOT_IN_GALLERY: Record<string, string> = {
     'Live issue-report dialog backed by POST /api/feedback; rendered from the sidebar footer and Remote access error banner.',
   'settings/model-picker.tsx':
     'Rendered only inside a routing rule row on the Model page; its FilterPicker and model identity pieces have specimens.',
+  'loading-frames.tsx':
+    'Delayed Suspense and query skeleton wrappers composed from Skeleton and DialogShell without bespoke visual tokens.',
 };
 
 function walk(dir: string): string[] {

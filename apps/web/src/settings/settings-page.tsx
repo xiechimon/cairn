@@ -82,7 +82,9 @@ const RemoteAccessPage = retryableLazy(() =>
 );
 
 function SettingsPanelFallback() {
-  return <DelayedSettingsSectionSkeleton />;
+  return (
+    <DelayedSettingsSectionSkeleton className="flex flex-1 items-center justify-center py-12" />
+  );
 }
 
 function storePickedSection(target: EventTarget): void {
@@ -449,6 +451,8 @@ export function SettingsDialog({
             (el) =>
               el !== selfDialog &&
               el.getAttribute('data-slot') !== 'dialog-overlay' &&
+              el.closest('[data-slot="tooltip-content"]') === null &&
+              el.querySelector('[data-slot="tooltip-content"]') === null &&
               el.checkVisibility(),
           );
           if (

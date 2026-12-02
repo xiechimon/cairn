@@ -173,7 +173,7 @@ export function streamEventQueryEffect(
 ): QueryEffect {
   switch (event.type) {
     case 'reconnect':
-      return 'cancel';
+      return kind === 'bootstrap' ? 'ignore' : 'cancel';
     case 'reconcile':
       return (typeof kind === 'string' && reconciled.has(kind)) ||
         (kind === 'computers' && id === event.teamId)

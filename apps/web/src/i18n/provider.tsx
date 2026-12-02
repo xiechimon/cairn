@@ -2,9 +2,9 @@ import type { UserRecord } from '@cairn/shared';
 import { QueryClientContext } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { BOOTSTRAP_QUERY_KEY } from '../api/bootstrap.js';
+import { BOOTSTRAP_QUERY_KEY } from '../api/bootstrap-key.js';
 import { api } from '../api/client.js';
-import { DEMO_MODE } from '../demo/demo-gate.js';
+import { isFixtureMode } from '../api/mode.js';
 import { useDesktopLocaleSync } from '../desktop-shell.js';
 import { safeLocalStorage } from '../safe-storage.js';
 import { currentEnDict, hasEnDictLoaded, loadEnDict } from './dict.js';
@@ -74,7 +74,8 @@ export function I18nProvider({
   );
   const qc = useContext(QueryClientContext);
   useEffect(() => {
-    if (initialLocale !== undefined || DEMO_MODE) return;
+    const search = typeof window === 'undefined' ? '' : (window.location?.search ?? '');
+    if (initialLocale !== undefined || isFixtureMode(new URLSearchParams(search))) return;
     let cancelled = false;
     let syncedUserId: string | null = null;
     const syncMe = async (me: UserRecord | undefined) => {

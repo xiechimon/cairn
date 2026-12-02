@@ -102,20 +102,38 @@ function storedTasksTab(): TasksTab | null {
 function useMoved(entries: readonly TaskEntry[], ready: boolean): ReadonlySet<string> {
   const placed = useRef<Map<string, TaskSection> | null>(null);
   const movedAt = useRef(new Map<string, number>());
-  if (!ready) return new Set();
+  const [, setTick] = useState(0);
   const now = Date.now();
-  const before = placed.current;
-  placed.current = new Map(entries.map((entry) => [entry.todo.id, entry.section]));
-  if (before !== null)
+  if (ready) {
+    const before = placed.current;
+    placed.current = new Map(entries.map((entry) => [entry.todo.id, entry.section]));
+    if (before !== null)
+      for (const entry of entries) {
+        const was = before.get(entry.todo.id);
+        if (was !== undefined && was !== entry.section) movedAt.current.set(entry.todo.id, now);
+      }
+  }
+  const moved = new Set<string>();
+  let nextExpiry = Number.POSITIVE_INFINITY;
+  if (ready) {
     for (const entry of entries) {
-      const was = before.get(entry.todo.id);
-      if (was !== undefined && was !== entry.section) movedAt.current.set(entry.todo.id, now);
+      const at = movedAt.current.get(entry.todo.id);
+      if (at === undefined) continue;
+      if (now - at < MOVE_FRESH_MS) {
+        moved.add(entry.todo.id);
+        nextExpiry = Math.min(nextExpiry, at + MOVE_FRESH_MS);
+      }
     }
-  return new Set(
-    entries
-      .map((entry) => entry.todo.id)
-      .filter((id) => now - (movedAt.current.get(id) ?? -Infinity) < MOVE_FRESH_MS),
-  );
+  }
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = window.setTimeout(
+      () => setTick((count) => count + 1),
+      Math.max(1, nextExpiry - Date.now() + 1),
+    );
+    return () => window.clearTimeout(timer);
+  }, [nextExpiry]);
+  return moved;
 }
 
 function SectionHeader({

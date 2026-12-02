@@ -17,13 +17,14 @@ import {
   type UserRecord,
 } from '@cairn/shared';
 import type { QueryClient } from '@tanstack/react-query';
+import { BOOTSTRAP_QUERY_KEY } from './bootstrap-key.js';
 import { cliSubscriptionQueryKey } from './cli-subscriptions.js';
 import { FREQUENT_MODELS_KEY } from './frequent-models.js';
 import { projectsQueryKey, tasksQueryKey } from './hooks.js';
 import { MODEL_ROUTING_KEY, type ModelRouting } from './model-routing.js';
 import { ROUTING_SETTINGS_KEY } from './routing-settings.js';
 
-export const BOOTSTRAP_QUERY_KEY = ['bootstrap'] as const;
+export { BOOTSTRAP_QUERY_KEY };
 
 export interface BootstrapPayload {
   user: UserRecord;
@@ -67,6 +68,16 @@ export function isBootstrapPayload(value: unknown): value is BootstrapPayload {
   );
 }
 
+const bootstrapTodosState = new WeakMap<QueryClient, { teamId: string; updateCount: number }>();
+
+export function isBootstrapOnlyTodos(qc: QueryClient, teamId: string | undefined): boolean {
+  if (teamId === undefined) return false;
+  const recorded = bootstrapTodosState.get(qc);
+  if (recorded === undefined || recorded.teamId !== teamId) return false;
+  const state = qc.getQueryState(['todos', teamId]);
+  return state !== undefined && state.dataUpdateCount === recorded.updateCount;
+}
+
 export function hydrateBootstrapCache(
   qc: QueryClient,
   payload: BootstrapPayload,
@@ -78,6 +89,10 @@ export function hydrateBootstrapCache(
   qc.setQueryData(['teams'], payload.teams, opts);
   qc.setQueryData(projectsQueryKey(teamId), payload.projects, opts);
   qc.setQueryData(['todos', teamId], payload.todos, opts);
+  bootstrapTodosState.set(qc, {
+    teamId,
+    updateCount: qc.getQueryState(['todos', teamId])?.dataUpdateCount ?? 1,
+  });
   qc.setQueryData(['todos', teamId, 'archived'], payload.archivedTodos, opts);
   qc.setQueryData(tasksQueryKey(teamId), payload.tasks, opts);
   qc.setQueryData(['chief', teamId, null], payload.chief, opts);

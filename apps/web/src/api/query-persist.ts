@@ -88,13 +88,31 @@ function topMessageThreadIds(queryClient: QueryClient): Set<string> {
   return new Set(recent.map((query) => JSON.stringify(query.queryKey)));
 }
 
+function sanitizePersistedMessagesPage(page: unknown): unknown {
+  if (page === null || typeof page !== 'object' || Array.isArray(page)) return page;
+  const record = page as Record<string, unknown>;
+  if (
+    record.queuedMessages === undefined &&
+    record.steerPending === undefined &&
+    record.activeRun === undefined
+  ) {
+    return page;
+  }
+  return {
+    ...record,
+    ...(record.queuedMessages !== undefined ? { queuedMessages: [] } : {}),
+    ...(record.steerPending !== undefined ? { steerPending: [] } : {}),
+    ...(record.activeRun !== undefined ? { activeRun: null } : {}),
+  };
+}
+
 function trimMessagePagesState(state: DehydratedState): DehydratedState {
   return {
     ...state,
     queries: state.queries.map((query) => {
       if (queryRootOf(query.queryKey) !== 'messages') return query;
       const data = query.state.data as { pages?: unknown[]; pageParams?: unknown[] } | undefined;
-      if (data === undefined || !Array.isArray(data.pages) || data.pages.length <= 1) {
+      if (data === undefined || !Array.isArray(data.pages) || data.pages.length === 0) {
         return query;
       }
       return {
@@ -102,7 +120,7 @@ function trimMessagePagesState(state: DehydratedState): DehydratedState {
         state: {
           ...query.state,
           data: {
-            pages: data.pages.slice(0, 1),
+            pages: [sanitizePersistedMessagesPage(data.pages[0])],
             pageParams: Array.isArray(data.pageParams) ? data.pageParams.slice(0, 1) : [null],
           },
         },
@@ -260,6 +278,7 @@ export function hydratePersistedQueryClient(
 
   try {
     hydrate(queryClient, envelope.state);
+    queryClient.invalidateQueries({ refetchType: 'none' });
     return true;
   } catch {
     safeRemoveItem(target);

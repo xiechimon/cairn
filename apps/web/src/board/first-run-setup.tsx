@@ -97,7 +97,7 @@ export function useFirstRunSetup(options?: { onlyWhenEmpty?: boolean }) {
   const chiefQ = useChief(teamId, needDetails);
   const settingsQ = useRoutingSettings(teamId, needDetails);
   const sourcesQ = useModelSources(teamId, needDetails);
-  const mac = useMacPermissionsStep(needDetails);
+  const mac = useMacPermissionsStep(live);
   const connections = routingQ.data === undefined ? undefined : (routingQ.data.connections ?? []);
   const models = modelSides(
     coordinatorCanAnswer(chiefQ.data),

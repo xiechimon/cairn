@@ -106,7 +106,9 @@ test('auth on: a stored owner token is cleared and is not sent', async ({ page, 
 
 test('auth off: zero gate page, zero token attached, behavior unchanged', async ({ page }) => {
   const urls = recordStreamUrls(page);
-  const firstLoad = page.waitForResponse((res) => res.url().endsWith('/api/teams'));
+  const firstLoad = page.waitForResponse(
+    (res) => res.url().endsWith('/api/teams') || res.url().endsWith('/api/bootstrap'),
+  );
   await page.goto(`${openServer.base}/app`);
 
   await expect(

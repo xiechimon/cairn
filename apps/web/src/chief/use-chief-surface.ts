@@ -451,17 +451,42 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     if (knownClientIds.size > 0) chiefOutbox.landKnown(knownClientIds);
     chiefOutbox.settle(activeThreadId, knownChiefIds);
   }, [live, outbox, activeThreadId, knownChiefIds, knownClientIds]);
+  const [settledSendData, setSettledSendData] = useState<unknown>(undefined);
+  const settledSendWaiting =
+    live &&
+    mutations.chiefSend.isSuccess &&
+    mutations.chiefSend.data !== settledSendData &&
+    mutations.chiefSend.data.thread.id === activeThreadId &&
+    mutations.chiefSend.data.thread.activeRun == null &&
+    (chiefThreadsQ.isFetching || (chiefThreadsQ.isStale && !chiefThreadsQ.isError));
+  useEffect(() => {
+    if (
+      mutations.chiefSend.isSuccess &&
+      mutations.chiefSend.data !== settledSendData &&
+      !(chiefThreadsQ.isFetching || (chiefThreadsQ.isStale && !chiefThreadsQ.isError))
+    ) {
+      setSettledSendData(mutations.chiefSend.data);
+    }
+  }, [
+    mutations.chiefSend.isSuccess,
+    mutations.chiefSend.data,
+    settledSendData,
+    chiefThreadsQ.isFetching,
+    chiefThreadsQ.isStale,
+    chiefThreadsQ.isError,
+  ]);
   const pendingSendTarget = mutations.chiefSend.isPending
     ? mutations.chiefSend.variables
     : undefined;
   const sendInFlight =
-    pendingSendTarget !== undefined &&
-    (pendingSendTarget.threadId !== null
-      ? pendingSendTarget.threadId === activeThreadId
-      : (pendingSendTarget.projectId ?? null) === channel ||
-        (activeThreadId !== null &&
-          activeThreadId === globalThreadId &&
-          (pendingSendTarget.projectId ?? null) === null));
+    settledSendWaiting ||
+    (pendingSendTarget !== undefined &&
+      (pendingSendTarget.threadId !== null
+        ? pendingSendTarget.threadId === activeThreadId
+        : (pendingSendTarget.projectId ?? null) === channel ||
+          (activeThreadId !== null &&
+            activeThreadId === globalThreadId &&
+            (pendingSendTarget.projectId ?? null) === null)));
   const liveChiefWithUnsent = useMemo(() => {
     if (liveChief === null) return null;
     const unlanded = unlandedItems(

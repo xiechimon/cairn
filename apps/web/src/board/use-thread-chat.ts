@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useSearchParams } from 'react-router';
 import { activityStore } from '../api/activity.js';
 import { agentTodoStore } from '../api/agent-todo.js';
+import { isBootstrapOnlyTodos } from '../api/bootstrap.js';
 import { ApiError } from '../api/client.js';
 import {
   useApiMutations,
@@ -148,7 +149,7 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
   const stopRequested = useRef(false);
 
   const todoQ = useTodo(live ? todoId : undefined, live);
-  const wire = todoQ.data ?? null;
+  const wire = todoQ.isError ? null : (todoQ.data ?? null);
   useThreadPresence(teamId, wire?.id, live);
   useMarkThreadRead(todoId);
   const buildId = wire !== null ? wire.latestBuildId : (listed?.latestBuildId ?? null);
@@ -370,6 +371,12 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
     [live, messages, steps, agentTodo, newest?.agentTodo, buildQ.data],
   );
 
+  const todosState = live && teamId !== undefined ? qc.getQueryState(['todos', teamId]) : undefined;
+  const listedBacked =
+    listed != null &&
+    todosState?.error == null &&
+    todosState?.isInvalidated !== true &&
+    !isBootstrapOnlyTodos(qc, teamId);
   const load: ThreadChatLoad = !live
     ? listed != null
       ? 'ready'
@@ -381,7 +388,7 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
           ? 'ready'
           : 'loading'
         : todoQ.error != null && !(todoQ.error instanceof ApiError && todoQ.error.status === 404)
-          ? listed != null && failedTaskOutbox(outbox, todoId).length === 0
+          ? listedBacked && failedTaskOutbox(outbox, todoId).length === 0
             ? 'ready'
             : 'error'
           : 'missing';
