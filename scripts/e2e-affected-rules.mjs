@@ -390,6 +390,7 @@ export const FILE_RULES = new Map([
   ['apps/web/e2e/live-server.ts', LIVE_SERVER],
   ['apps/web/e2e/live-server-tether.mjs', LIVE_SERVER],
   ['apps/web/e2e/live-server-spawner.ts', LIVE_SERVER],
+  ['apps/web/e2e/visual-surfaces.json', ['visual-baseline.spec.ts']],
 ]);
 
 export const DIR_RULES = [
@@ -547,6 +548,9 @@ function classify(path, dependencies, workspace, i18n, repoRoot) {
       why: 'server surface (these specs spawn a real server; the stack layer is the real coverage)',
     };
   }
+  if (path.startsWith('packages/shared/src/node/')) {
+    return { specs: [], why: 'node-only shared module (not imported by web)' };
+  }
   return workspace()(path) ?? { specs: [], why: 'outside the web e2e surface' };
 }
 
@@ -632,4 +636,29 @@ export function selectSpecs({
     reasons.push('  visual pixels → visual-baseline.spec.ts (every rendered web change)');
   }
   return { full, selection, reasons };
+}
+
+export function narrowPreflightFallbackSelection({
+  full,
+  selection,
+  paths,
+  allSpecs,
+  fallbackCore,
+  warn = console.warn,
+}) {
+  if (!fallbackCore || allSpecs.length === 0) {
+    return { selection, full, mode: null };
+  }
+  if (selection.length === 0) {
+    const coreSpec = allSpecs.includes('board-shell.spec.ts') ? 'board-shell.spec.ts' : allSpecs[0];
+    return { selection: [coreSpec], full: false, mode: 'empty-fallback' };
+  }
+  const touchesWebProduct = paths.some((path) => !isTestOnly(path) && path.startsWith('apps/web/'));
+  if (full && !touchesWebProduct) {
+    const narrowed = expand([...LIVE_SERVER, 'board-shell.spec.ts'], allSpecs, warn);
+    if (narrowed.length > 0) {
+      return { selection: narrowed, full: false, mode: 'non-web-shared-fallback' };
+    }
+  }
+  return { selection, full, mode: null };
 }

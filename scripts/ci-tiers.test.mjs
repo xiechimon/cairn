@@ -558,7 +558,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
           'ops-selftests': 'true',
           'needs-integration': 'true',
           'e2e-tier': 'affected',
-          'e2e-affected-shards': '[1, 2, 3]',
+          'e2e-affected-shards': '[1, 2]',
           'e2e-fallback-core': 'true',
           'verification-tier': 'preflight-light',
           'eval-needed': 'false',

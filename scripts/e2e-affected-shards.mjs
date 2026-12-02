@@ -5,7 +5,12 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mergeBase } from './diff-base.mjs';
-import { E2E_PREFIX, listSpecs, selectSpecs } from './e2e-affected-rules.mjs';
+import {
+  E2E_PREFIX,
+  listSpecs,
+  narrowPreflightFallbackSelection,
+  selectSpecs,
+} from './e2e-affected-rules.mjs';
 
 export const MAX_E2E_AFFECTED_SHARDS = 3;
 
@@ -33,6 +38,7 @@ export function computeAffectedShards({
   repoRoot = resolve(import.meta.dirname, '..'),
   base = process.env.PREPUSH_BASE_SHA || 'origin/main',
   paths = null,
+  fallbackCore = process.env.E2E_AFFECTED_FALLBACK_CORE === '1',
 } = {}) {
   if (!existsSync(join(repoRoot, E2E_PREFIX))) {
     return { available: false, count: 1, shards: [1] };
@@ -42,7 +48,7 @@ export function computeAffectedShards({
     return { available: false, count: 1, shards: [1] };
   }
   const changed = paths ?? changedPathsFromGit(repoRoot, base);
-  const { selection } = selectSpecs({
+  const { full, selection: baseSelection } = selectSpecs({
     paths: changed,
     allSpecs,
     repoRoot,
@@ -52,6 +58,14 @@ export function computeAffectedShards({
       path.startsWith('packages/')
         ? { specs: null, why: 'workspace package changed' }
         : { specs: [], why: 'outside the web e2e surface' },
+    warn: () => {},
+  });
+  const { selection } = narrowPreflightFallbackSelection({
+    full,
+    selection: baseSelection,
+    paths: changed,
+    allSpecs,
+    fallbackCore,
     warn: () => {},
   });
   const count = selection.length;

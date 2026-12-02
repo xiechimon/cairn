@@ -13,6 +13,7 @@ import {
   I18N_EN_PATH,
   i18nImpact,
   listSpecs,
+  narrowPreflightFallbackSelection,
   SHARED_SURFACE_ONLY,
   selectSpecs,
   workspacePackages,
@@ -101,7 +102,7 @@ if (paths.length === 0) {
 }
 
 const allSpecs = listSpecs();
-const { full, selection, reasons } = selectSpecs({
+const selected = selectSpecs({
   paths,
   allSpecs,
   dependencies: () => {
@@ -114,17 +115,24 @@ const { full, selection, reasons } = selectSpecs({
   i18n: () => i18nImpact({ base: readAtBase(base, I18N_EN_PATH), head: readInTree(I18N_EN_PATH) }),
   workspace: () => workspacePackages(readInTree(DEPENDENCY_FILES[0])),
 });
+const { reasons } = selected;
+const narrowed = narrowPreflightFallbackSelection({
+  full: selected.full,
+  selection: selected.selection,
+  paths,
+  allSpecs,
+  fallbackCore: process.env.E2E_AFFECTED_FALLBACK_CORE === '1',
+});
+const { selection, full, mode } = narrowed;
 console.log(`[e2e:affected] changed paths (${source}):`);
 console.log(reasons.join('\n'));
-if (
-  selection.length === 0 &&
-  process.env.E2E_AFFECTED_FALLBACK_CORE === '1' &&
-  allSpecs.length > 0
-) {
-  const coreSpec = allSpecs.includes('board-shell.spec.ts') ? 'board-shell.spec.ts' : allSpecs[0];
-  selection.push(coreSpec);
+if (mode === 'empty-fallback') {
   console.log(
-    `[e2e:affected] fallback core spec ${coreSpec} selected because preflight-light downgraded full e2e`,
+    `[e2e:affected] fallback core spec ${selection[0]} selected because preflight-light downgraded full e2e`,
+  );
+} else if (mode === 'non-web-shared-fallback') {
+  console.log(
+    `[e2e:affected] narrowed preflight-light fallback to ${selection.length} live-server + core specs (no apps/web/ changes)`,
   );
 }
 if (selection.length === 0) {

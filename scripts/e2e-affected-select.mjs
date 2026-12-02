@@ -10,6 +10,7 @@ import {
   isTestOnly,
   LIVE_SERVER,
   listSpecs,
+  narrowPreflightFallbackSelection,
   SHARED_SURFACE_ONLY,
   selectSpecs,
 } from './e2e-affected-rules.mjs';
@@ -23,6 +24,7 @@ export {
   isTestOnly,
   LIVE_SERVER,
   listSpecs,
+  narrowPreflightFallbackSelection,
   SHARED_SURFACE_ONLY,
   selectSpecs,
 };

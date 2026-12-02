@@ -118,7 +118,9 @@ jobs:
               shard_available=false
               shard_count=1
               shard_list='[1, 2, 3]'
-              if shard_info=$(PREPUSH_BASE_SHA="$base_ref" node scripts/prepush.mjs --e2e-affected-shards 2>/dev/null); then
+              fallback_core_env=""
+              [ "$e2e_fallback_core" = "true" ] && fallback_core_env="1"
+              if shard_info=$(PREPUSH_BASE_SHA="$base_ref" E2E_AFFECTED_FALLBACK_CORE="$fallback_core_env" node scripts/prepush.mjs --e2e-affected-shards 2>/dev/null); then
                 shard_available=$(printf '%s\n' "$shard_info" | sed -n 's/^available=//p' | head -n1)
                 shard_count=$(printf '%s\n' "$shard_info" | sed -n 's/^count=//p' | head -n1)
                 shard_list=$(printf '%s\n' "$shard_info" | sed -n 's/^shards=//p' | head -n1)

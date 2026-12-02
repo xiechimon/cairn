@@ -739,3 +739,45 @@ test('E2E_AFFECTED_FALLBACK_CORE selects a core smoke spec when affected selecti
   );
   assert.match(out, /board-shell\.spec\.ts/);
 });
+
+test('node-only shared modules and visual-surfaces.json avoid full e2e fallback, and preflight-light narrows shared non-web changes', () => {
+  const nodeOnly = select(['packages/shared/src/node/prompt-cache-audit.ts']);
+  assert.equal(nodeOnly.full, false);
+  assert.deepEqual(nodeOnly.selection, []);
+
+  const surfaces = selectSpecs({
+    paths: ['apps/web/e2e/visual-surfaces.json'],
+    allSpecs: [...ALL_SPECS, 'visual-baseline.spec.ts'],
+    dependencies: () => assert.fail('no dependency change'),
+    workspace: () => workspacePackages(LOCKFILE),
+  });
+  assert.equal(surfaces.full, false);
+  assert.deepEqual(surfaces.selection, ['visual-baseline.spec.ts']);
+
+  const narrowedOut = execFileSync(
+    process.execPath,
+    [
+      'scripts/e2e-affected.mjs',
+      '--dry-run',
+      'packages/shared/src/cold-slim.ts',
+      'apps/server/src/coordinator/runtime/volatile.ts',
+    ],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, E2E_AFFECTED_FALLBACK_CORE: '1' },
+    },
+  );
+  assert.match(narrowedOut, /narrowed preflight-light fallback/);
+  assert.match(narrowedOut, /board-shell\.spec\.ts/);
+  assert.doesNotMatch(narrowedOut, /visual-baseline\.spec\.ts/);
+
+  const webOut = execFileSync(
+    process.execPath,
+    ['scripts/e2e-affected.mjs', '--dry-run', 'apps/web/src/styles/app.css'],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, E2E_AFFECTED_FALLBACK_CORE: '1' },
+    },
+  );
+  assert.match(webOut, /full-suite fallback for shared surfaces/);
+});
