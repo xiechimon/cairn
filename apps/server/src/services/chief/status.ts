@@ -6,15 +6,13 @@ import type {
   ChiefWatch,
 } from '@cairn/shared';
 import {
-  chiefDigestThreadId,
-  chiefMemoryThreadId,
   isChannelGreetingPrompt,
   isRegisteredMachine,
   orchestratedTodoIdOf,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   UNSTARTED_STEP_STATUSES,
 } from '@cairn/shared';
-import { and, asc, desc, eq, inArray, isNull, like, ne, notLike, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, like, notLike, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   antigravitySubscription,
@@ -30,6 +28,7 @@ import {
 } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { activeAntigravitySource } from '../antigravity-subscriptions.js';
+import { notChiefSideThread } from '../chief-rows.js';
 import { type ChiefDeps, ensureChief, type ThreadRow } from '../chief-store.js';
 import { chiefPendingMessages, chiefWaitingRerun, hasRunningChiefTurn } from '../chief-turns.js';
 import { hasActiveClaudeSubscription } from '../claude-subscriptions.js';
@@ -460,8 +459,7 @@ export function listChiefThreads(deps: ChiefDeps, teamId: string): ChiefThread[]
     .where(
       and(
         eq(chiefThread.chiefId, chiefRow.id),
-        ne(chiefThread.id, chiefDigestThreadId(chiefRow.id)),
-        ne(chiefThread.id, chiefMemoryThreadId(chiefRow.id)),
+        notChiefSideThread(chiefRow.id),
         isNull(chiefThread.archivedAt),
       ),
     )

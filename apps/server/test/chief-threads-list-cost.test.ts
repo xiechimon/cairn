@@ -1,3 +1,4 @@
+import { newChiefThreadId } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
 import { expect, test, vi } from 'vitest';
 import { chiefThread } from '../src/db/schema.js';
@@ -26,10 +27,11 @@ test('listing the Coordinator threads reads the team queue once, not once per th
     H.s.db
       .insert(chiefThread)
       .values({
-        id: `chief-background-${newUuidv7()}`,
+        id: newChiefThreadId(newUuidv7()),
         chiefId: H.chiefId,
         userId: H.userId,
         teamId: H.teamId,
+        projectId: `proj-${i}`,
         title: `Thread ${i}`,
         createdAt: now + i,
         updatedAt: now + i,

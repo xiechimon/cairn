@@ -101,6 +101,16 @@ describe('globalCoordinatorThread', () => {
     expect(globalCoordinatorThread([])).toBeNull();
   });
 
+  it('keeps the main Coordinator thread over leaked background side threads even when it carries failed orchestration', () => {
+    const main = {
+      ...thread('chief-main', 'Coordinator', 1),
+      orchestration: { todoId: 'todo-295', state: 'failed' as const, error: null },
+    };
+    const bg = thread('chief-background-chief-u-t-scope', 'Background summaries', 2);
+    expect(globalCoordinatorThread([bg, main])?.id).toBe('chief-main');
+    expect(globalCoordinatorThread([bg])).toBeNull();
+  });
+
   it('never takes a project channel for the main conversation', () => {
     expect(globalCoordinatorThread([thread('chief-cairn', 'cairn', 1, 'proj-1')])).toBeNull();
   });

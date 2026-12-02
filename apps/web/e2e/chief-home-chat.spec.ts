@@ -228,4 +228,39 @@ test.describe('home is one continuous Coordinator chat (T1)', () => {
     await expect(newest).toBeInViewport();
     await expect(page.getByTestId('jump-to-latest')).toHaveAttribute('data-active', 'false');
   });
+
+  test('renders the main Coordinator history even when it carries failed orchestration and a background side thread exists', async ({
+    page,
+  }) => {
+    const bgThread = {
+      ...THREAD,
+      id: 'chief-background-chief-u1-t1-scope',
+      title: 'Background summaries',
+      projectId: null,
+      createdAt: THREAD.createdAt + 100,
+    };
+    const mainWithFailedOrch = {
+      ...THREAD,
+      projectId: null,
+      orchestration: { todoId: 'todo-295', state: 'failed' as const, error: null },
+    };
+    await mockLive(
+      page,
+      { threads: [bgThread, mainWithFailedOrch], messages: HISTORY },
+      (p, _route, json) => {
+        if (p === `/api/conversations/${bgThread.id}/messages`) {
+          return json({
+            messages: [
+              { id: 'bg-msg', role: 'assistant', content: '{"edits":[]}', createdAt: 99 },
+            ],
+          });
+        }
+        return undefined;
+      },
+    );
+    await page.goto('/app');
+    const stream = page.getByTestId('home-c').getByTestId('chief-stream');
+    await expect(stream).toContainText('看板拖完卡片计数不对，修一下');
+    await expect(stream).not.toContainText('{"edits":[]}');
+  });
 });

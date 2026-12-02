@@ -1,4 +1,4 @@
-import type { ChiefThread } from '@cairn/shared';
+import { type ChiefThread, isChiefSideThreadId } from '@cairn/shared';
 
 export type CoordinatorLoad = 'loading' | 'error' | 'ready';
 
@@ -35,11 +35,11 @@ function isOrchestrationThread(thread: ProjectBoundThread): boolean {
 export function globalCoordinatorThread(
   threads: readonly ProjectBoundThread[],
 ): ChiefThread | null {
-  const conversations = threads.filter(
-    (thread) => !isOrchestrationThread(thread) && thread.projectId == null,
+  const globalPool = threads.filter(
+    (thread) => thread.projectId == null && !isChiefSideThreadId(thread.id),
   );
-  const pool =
-    conversations.length > 0 ? conversations : threads.filter((thread) => thread.projectId == null);
+  const conversations = globalPool.filter((thread) => !isOrchestrationThread(thread));
+  const pool = conversations.length > 0 ? conversations : globalPool;
   return pool.reduce<ChiefThread | null>(
     (oldest, thread) => (oldest === null || thread.createdAt < oldest.createdAt ? thread : oldest),
     null,

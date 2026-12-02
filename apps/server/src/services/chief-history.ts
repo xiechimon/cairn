@@ -1,10 +1,11 @@
-import { chiefDigestThreadId, chiefMemoryThreadId, redactSecrets } from '@cairn/shared';
-import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { redactSecrets } from '@cairn/shared';
+import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { isContextResetContent } from '../coordinator/runtime/handoff.js';
 import type { Db } from '../db/client.js';
 import { chiefMessage, chiefThread } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { readAttachmentMeta, resolveToolAttachmentId } from './attachments.js';
+import { notChiefSideThread } from './chief-rows.js';
 import { compactionMarkerOf } from './compaction-state.js';
 import {
   historyMessageText,
@@ -749,8 +750,7 @@ export async function channelMessages(
       and(
         eq(chiefThread.chiefId, own.chiefId),
         eq(chiefThread.userId, scope.userId),
-        ne(chiefThread.id, chiefDigestThreadId(own.chiefId)),
-        ne(chiefThread.id, chiefMemoryThreadId(own.chiefId)),
+        notChiefSideThread(own.chiefId),
         isNull(chiefThread.archivedAt),
         projectId === null ? isNull(chiefThread.projectId) : eq(chiefThread.projectId, projectId),
       ),

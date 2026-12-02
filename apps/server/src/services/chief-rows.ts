@@ -1,5 +1,10 @@
-import { chiefDigestThreadId, chiefIdFormat, chiefMemoryThreadId } from '@cairn/shared';
-import { and, eq, isNull, ne } from 'drizzle-orm';
+import {
+  CHIEF_BACKGROUND_THREAD_ID_PREFIX,
+  chiefDigestThreadId,
+  chiefIdFormat,
+  chiefMemoryThreadId,
+} from '@cairn/shared';
+import { and, eq, isNull, ne, notLike } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chief, chiefThread } from '../db/schema.js';
 
@@ -31,6 +36,14 @@ export function chiefRowOf(
     .get();
 }
 
+export function notChiefSideThread(chiefId: string) {
+  return and(
+    ne(chiefThread.id, chiefDigestThreadId(chiefId)),
+    ne(chiefThread.id, chiefMemoryThreadId(chiefId)),
+    notLike(chiefThread.id, `${CHIEF_BACKGROUND_THREAD_ID_PREFIX}%`),
+  );
+}
+
 export function existingCoordinatorThread(
   deps: { db: Db },
   chiefRow: ChiefRow,
@@ -42,8 +55,7 @@ export function existingCoordinatorThread(
     .where(
       and(
         eq(chiefThread.chiefId, chiefRow.id),
-        ne(chiefThread.id, chiefDigestThreadId(chiefRow.id)),
-        ne(chiefThread.id, chiefMemoryThreadId(chiefRow.id)),
+        notChiefSideThread(chiefRow.id),
         isNull(chiefThread.archivedAt),
         projectId === null ? isNull(chiefThread.projectId) : eq(chiefThread.projectId, projectId),
       ),
