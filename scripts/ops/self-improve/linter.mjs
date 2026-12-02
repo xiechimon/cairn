@@ -2,6 +2,22 @@ import { createHash } from 'node:crypto';
 
 export const POLICY_TEXT_MAX = 4_000;
 export const POLICY_DELTA_MAX_CHARS = 600;
+export const POLICY_COMPACTION_DELTA_MAX_CHARS = 2_000;
+
+function isSubsetCompaction(baseText, nextText) {
+  if (!baseText || !nextText || nextText.length >= baseText.length) return false;
+  const baseLines = new Set(
+    baseText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean),
+  );
+  const nextLines = nextText
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return nextLines.length > 0 && nextLines.every((line) => baseLines.has(line));
+}
 
 export function canonicalPolicy(policy) {
   return JSON.stringify({
@@ -38,14 +54,34 @@ const CONTRADICTION_PAIRS = [
     b: /\b(?:run (?:the |targeted |unit )?tests?(?: twice)?|re-?run[^\n]{0,40}tests?|confirm it passes)\b/i,
   },
   {
+    name: 'test-execution-contradiction-zh',
+    a: /跳过测试|不运行测试|不跑测试|无需测试/u,
+    b: /必须运行(?:单元)?测试|运行测试确认|跑一遍测试/u,
+  },
+  {
     name: 'clarification-contradiction',
     a: /\b(?:never ask|do not ask(?: questions?)?|skip clarification)\b/i,
     b: /\b(?:always ask|ask one clarifying question|clarify before)\b/i,
   },
   {
+    name: 'clarification-contradiction-zh',
+    a: /不要提问|禁止提问|跳过澄清/u,
+    b: /必须(?:先)?提问|先向用户确认|询问一次/u,
+  },
+  {
+    name: 'reflect-silence-contradiction',
+    a: /(?:无论如何都必须通知用户|无异常也要汇报|always notify(?: the)? user even when healthy)/iu,
+    b: /(?:schedule_no_update|保持静默|stay silent when healthy|nothing actionable)/iu,
+  },
+  {
     name: 'file-editing-contradiction',
     a: /\b(?:do not edit|never edit|do not read files|change nothing)\b/i,
     b: /\b(?:edit the source|fix the source|read the failing test)\b/i,
+  },
+  {
+    name: 'file-editing-contradiction-zh',
+    a: /不要修改(?:任何)?文件|严禁编辑源码/u,
+    b: /修改源码|修复实现代码/u,
   },
 ];
 
@@ -141,8 +177,11 @@ export function lintCandidate({
     }
     if (nextText !== undefined || basePolicy?.[field] !== undefined) {
       const delta = appendixDeltaChars(baseText, nextText ?? '');
-      if (delta > maxDeltaChars) {
-        reasons.push(`${field} delta ${delta} exceeds limit ${maxDeltaChars}`);
+      const limit = isSubsetCompaction(baseText, nextText ?? '')
+        ? Math.max(maxDeltaChars, POLICY_COMPACTION_DELTA_MAX_CHARS)
+        : maxDeltaChars;
+      if (delta > limit) {
+        reasons.push(`${field} delta ${delta} exceeds limit ${limit}`);
       }
     }
   }

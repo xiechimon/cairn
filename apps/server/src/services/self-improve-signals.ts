@@ -1,11 +1,12 @@
-import { redactSecrets } from '@cairn/shared';
+import { redactSecrets, titleAuthor } from '@cairn/shared';
 import Database from 'better-sqlite3';
-import { and, desc, eq, gte } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { Db } from '../db/client.js';
 import * as schema from '../db/schema.js';
-import { build, memoryCorrection, project, step, team } from '../db/schema.js';
+import { build, memoryCorrection, project, step, team, todo } from '../db/schema.js';
 import { includingArchived } from './active-records.js';
+import { turnForcesOutboundApproval } from './report-turn.js';
 
 export const DEFAULT_SIGNAL_WINDOW_DAYS = 7;
 export const DEFAULT_CANARY_WINDOW_HOURS = 24;
@@ -29,6 +30,7 @@ export interface FailureClusterDigest {
   totalCorrections: number;
   totalFailedSteps: number;
   totalFailedBuilds: number;
+  excludedUntrustedCount?: number;
   clusters: FailureCluster[];
 }
 
@@ -219,6 +221,14 @@ export function openReadOnlySignalsDb(dbPath: string): { db: Db; close(): void }
   return { db, close: () => sqlite.close() };
 }
 
+const UNTRUSTED_PROMPT_MARKER_RE =
+  /(?:provenance=(?:mail|webhook):|\[BEGIN THIRD-PARTY|\[BEGIN ISSUE)/i;
+
+function isUntrustedStepPrompt(db: Db, prompt: string | null | undefined): boolean {
+  if (!prompt) return false;
+  return turnForcesOutboundApproval(db, prompt) || UNTRUSTED_PROMPT_MARKER_RE.test(prompt);
+}
+
 export function collectFailureClusters(
   db: Db,
   options: {
@@ -251,16 +261,92 @@ export function collectFailureClusters(
     .map((row) => row.name);
   const extraTerms = [...(options.extraRedactTerms ?? []), ...projectTerms, ...teamTerms];
 
-  const corrections = db
+  const rawCorrections = db
     .select({
       pointedRule: memoryCorrection.pointedRule,
       inTurnIndex: memoryCorrection.inTurnIndex,
+      buildId: memoryCorrection.buildId,
+      stepId: memoryCorrection.stepId,
       createdAt: memoryCorrection.createdAt,
     })
     .from(memoryCorrection)
     .where(gte(memoryCorrection.createdAt, since))
     .orderBy(desc(memoryCorrection.createdAt))
     .all();
+
+  const rawBuilds = db
+    .select({
+      id: build.id,
+      todoId: build.todoId,
+      failureCode: build.failureCode,
+      retryParkReason: build.retryParkReason,
+      createdAt: build.createdAt,
+    })
+    .from(build)
+    .where(gte(build.createdAt, since))
+    .all();
+
+  const rawFailedSteps = db
+    .select({
+      id: step.id,
+      buildId: step.buildId,
+      prompt: step.prompt,
+      failureCode: step.failureCode,
+      stallState: step.stallState,
+      createdAt: step.createdAt,
+    })
+    .from(step)
+    .where(and(eq(step.status, 'failed'), gte(step.createdAt, since)))
+    .orderBy(desc(step.createdAt))
+    .all();
+
+  const candidateBuildIds = [
+    ...new Set([
+      ...rawBuilds.map((row) => row.id),
+      ...rawCorrections.map((row) => row.buildId),
+      ...rawFailedSteps.map((row) => row.buildId),
+    ]),
+  ];
+  const untrustedBuildIds = new Set<string>();
+  if (candidateBuildIds.length > 0) {
+    const buildTodos = db
+      .select({
+        buildId: build.id,
+        title: todo.title,
+        sourceKind: todo.sourceKind,
+        sourceRef: todo.sourceRef,
+        request: todo.request,
+      })
+      .from(build)
+      .innerJoin(todo, eq(todo.id, build.todoId))
+      .where(inArray(build.id, candidateBuildIds))
+      .all();
+    for (const row of buildTodos) {
+      if (titleAuthor(row) === 'third-party') {
+        untrustedBuildIds.add(row.buildId);
+      }
+    }
+  }
+
+  const correctionStepIds = [...new Set(rawCorrections.map((row) => row.stepId))];
+  const untrustedStepIds = new Set<string>();
+  if (correctionStepIds.length > 0) {
+    const stepPrompts = db
+      .select({ id: step.id, prompt: step.prompt })
+      .from(step)
+      .where(inArray(step.id, correctionStepIds))
+      .all();
+    for (const row of stepPrompts) {
+      if (isUntrustedStepPrompt(db, row.prompt)) untrustedStepIds.add(row.id);
+    }
+  }
+
+  let excludedUntrustedCount = 0;
+  const corrections = rawCorrections.filter((row) => {
+    const untrusted = untrustedBuildIds.has(row.buildId) || untrustedStepIds.has(row.stepId);
+    if (untrusted) excludedUntrustedCount += 1;
+    return !untrusted;
+  });
 
   const correctionBuckets = new Map<
     string,
@@ -282,28 +368,20 @@ export function collectFailureClusters(
     correctionBuckets.set(key, bucket);
   }
 
-  const failedBuilds = db
-    .select({
-      id: build.id,
-      failureCode: build.failureCode,
-      retryParkReason: build.retryParkReason,
-      createdAt: build.createdAt,
-    })
-    .from(build)
-    .where(gte(build.createdAt, since))
-    .all()
-    .filter((row) => row.failureCode !== null || row.retryParkReason !== null);
+  const failedBuilds = rawBuilds.filter((row) => {
+    if (row.failureCode === null && row.retryParkReason === null) return false;
+    if (untrustedBuildIds.has(row.id)) {
+      excludedUntrustedCount += 1;
+      return false;
+    }
+    return true;
+  });
 
-  const failedSteps = db
-    .select({
-      failureCode: step.failureCode,
-      stallState: step.stallState,
-      createdAt: step.createdAt,
-    })
-    .from(step)
-    .where(and(eq(step.status, 'failed'), gte(step.createdAt, since)))
-    .orderBy(desc(step.createdAt))
-    .all();
+  const failedSteps = rawFailedSteps.filter((row) => {
+    const untrusted = untrustedBuildIds.has(row.buildId) || isUntrustedStepPrompt(db, row.prompt);
+    if (untrusted) excludedUntrustedCount += 1;
+    return !untrusted;
+  });
 
   const stepBuckets = new Map<
     string,
@@ -374,6 +452,7 @@ export function collectFailureClusters(
     totalCorrections: corrections.length,
     totalFailedSteps: failedSteps.length,
     totalFailedBuilds: failedBuilds.length,
+    excludedUntrustedCount,
     clusters: clusters.slice(0, maxClusters),
   };
 }

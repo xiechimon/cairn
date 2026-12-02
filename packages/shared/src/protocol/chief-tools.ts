@@ -938,7 +938,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'schedule_no_update',
     description:
-      'End a scheduled run quietly without posting user-facing notifications when there is nothing actionable to report. Only valid during a scheduled run when no user notification or failure occurred.',
+      'End a scheduled run quietly without posting user-facing notifications when everything is healthy or there is nothing actionable to report (no failed, stalled, blocked, or needs-input tasks). Prefer silence over status chatter; only call notify_user when something genuinely needs the owner.',
     parameters: obj({
       reason: str('Optional short reason for the run trace, 1 to 1000 characters, not blank.'),
     }),
@@ -1247,7 +1247,7 @@ const WORKER_SCHEDULE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'schedule_no_update',
     description:
-      'End a scheduled run quietly without posting user-facing notifications when there is nothing actionable to report. Only valid during a scheduled run when no user notification or failure occurred.',
+      'End a scheduled run quietly without posting user-facing notifications when everything is healthy or there is nothing actionable to report (no failed, stalled, blocked, or needs-input tasks). Prefer silence over status chatter; only call notify_user when something genuinely needs the owner.',
     parameters: obj({
       reason: str('Optional short reason for the run trace, 1 to 1000 characters, not blank.'),
     }),

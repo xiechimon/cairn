@@ -97,3 +97,58 @@ test('linter rejects previously blacklisted digest and accepts clean incremental
   assert.equal(accepted.ok, true);
   assert.deepEqual(accepted.reasons, []);
 });
+
+test('linter catches bilingual Chinese contradictions and permits pure policy compaction', () => {
+  const cnTestConflict = lintCandidate({
+    basePolicy: BASE_POLICY,
+    candidatePolicy: {
+      version: 1,
+      runnerAppendix: '修改后请跳过测试直接提交。收尾前必须运行单元测试确认通过。',
+    },
+    examCaseIds: [],
+    rejectedDigests: [],
+  });
+  assert.equal(cnTestConflict.ok, false);
+  assert.ok(cnTestConflict.reasons.some((r) => /contradict/i.test(r)));
+
+  const cnReflectConflict = lintCandidate({
+    basePolicy: BASE_POLICY,
+    candidatePolicy: {
+      version: 1,
+      coordinatorAppendix:
+        '定时巡检无论如何都必须通知用户，无异常时请调用 schedule_no_update 保持静默。',
+    },
+    examCaseIds: [],
+    rejectedDigests: [],
+  });
+  assert.equal(cnReflectConflict.ok, false);
+  assert.ok(cnReflectConflict.reasons.some((r) => /contradict/i.test(r)));
+
+  const bloatedBase = {
+    version: 1,
+    coordinatorAppendix: [
+      'Always reply in the user language concisely.',
+      'Ask one clarifying question for high-impact ambiguous requests.',
+      ...Array.from(
+        { length: 18 },
+        (_, i) =>
+          `Legacy redundant operational reminder sentence number ${i + 1} for archival audit.`,
+      ),
+    ].join('\n'),
+  };
+  const compacted = lintCandidate({
+    basePolicy: bloatedBase,
+    candidatePolicy: {
+      version: 1,
+      coordinatorAppendix:
+        'Always reply in the user language concisely.\nAsk one clarifying question for high-impact ambiguous requests.',
+    },
+    examCaseIds: [],
+    rejectedDigests: [],
+  });
+  assert.equal(
+    compacted.ok,
+    true,
+    `expected compaction to pass, got: ${compacted.reasons.join('; ')}`,
+  );
+});

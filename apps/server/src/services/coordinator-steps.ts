@@ -606,10 +606,14 @@ export function chiefTurnContext(
           ],
         )
       : null;
+  const scheduledStep = ctx !== null && readSchedule(deps.db, stepRow.id).scheduleId !== null;
   const scheduleZone = ctx ? scheduleZoneOfStep(deps, stepRow) : null;
   const teamState = ctx ? coordinatorTurnState(deps, threadRow.teamId, threadRow.projectId) : null;
   const extraNotes = [
     scheduleZone === null ? null : `Schedule time zone: ${scheduleZone}`,
+    scheduledStep
+      ? 'Scheduled run policy: inspect task/build state quietly first; if everything is healthy or running normally with no failed, stalled, blocked, or needs-input tasks, call schedule_no_update and emit zero notify_user or ask_user calls. Notify the user only once when an actionable anomaly requires owner attention.'
+      : null,
     ctx ? offlineOwnBrowserNote(deps, threadRow) : null,
   ].filter((note): note is string => note !== null);
   const turnState =
