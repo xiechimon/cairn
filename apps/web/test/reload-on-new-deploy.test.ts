@@ -1,30 +1,19 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
-import { entryScriptOf, reloadOnNewDeploy } from '../src/stale-build-reload.js';
-
-function memoryStorage(): Storage {
-  const values = new Map<string, string>();
-  return {
-    get length() {
-      return values.size;
-    },
-    clear: () => values.clear(),
-    getItem: (key) => values.get(key) ?? null,
-    key: (index) => [...values.keys()][index] ?? null,
-    removeItem: (key) => {
-      values.delete(key);
-    },
-    setItem: (key, value) => {
-      values.set(key, value);
-    },
-  };
-}
+import { RemoteUpdateBar } from '../src/board/remote-update-bar.js';
+import { I18nProvider } from '../src/i18n/provider.js';
+import {
+  entryScriptOf,
+  newDeployPrompt,
+  reloadOnNewDeploy,
+  resetNewDeployPromptForTest,
+} from '../src/stale-build-reload.js';
 
 function harness(options: {
   latest: () => Promise<string | null>;
   visible?: boolean;
   busy?: boolean;
-  skipNav?: boolean;
-  idleMs?: number;
 }) {
   const target = new EventTarget();
   const windowTarget = new EventTarget();
@@ -38,9 +27,9 @@ function harness(options: {
   const state = {
     visible: options.visible ?? true,
     busy: options.busy ?? false,
-    skipNav: options.skipNav ?? false,
     now: 1_000_000,
   };
+  const onNewBuild = vi.fn();
   const dispose = reloadOnNewDeploy({
     target,
     windowTarget,
@@ -51,8 +40,7 @@ function harness(options: {
     busy: () => state.busy,
     reload,
     prepareReload,
-    storage: memoryStorage(),
-    now: () => state.now,
+    onNewBuild,
     every: (run) => {
       ticks.push(run);
     },
@@ -62,8 +50,6 @@ function harness(options: {
         navListeners.delete(onNavigate);
       };
     },
-    shouldSkipNavigationReload: () => state.skipNav,
-    idleMs: options.idleMs ?? 15_000,
     setTimer: (run, ms) => {
       const id = nextTimerId++;
       timers.set(id, { run, at: state.now + ms });
@@ -97,6 +83,7 @@ function harness(options: {
     state,
     reload,
     prepareReload,
+    onNewBuild,
     dispose,
     tick: async () => {
       for (const run of ticks) run();
@@ -128,77 +115,30 @@ function harness(options: {
 }
 
 afterEach(() => {
+  resetNewDeployPromptForTest();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
-test('a tab that comes back to the front after a deploy flushes drafts and reloads onto the new build', async () => {
-  const order: string[] = [];
-  const tab = harness({ latest: async () => '/assets/index-NEW.js', visible: false });
-  tab.prepareReload.mockImplementation(() => order.push('prepare'));
-  tab.reload.mockImplementation(() => order.push('reload'));
-  await tab.show();
-  expect(tab.reload).toHaveBeenCalledTimes(1);
-  expect(tab.prepareReload).toHaveBeenCalledTimes(1);
-  expect(order).toEqual(['prepare', 'reload']);
-  tab.dispose();
-});
-
-test('a tab in the background reloads as soon as the periodic check sees a deploy', async () => {
-  const tab = harness({ latest: async () => '/assets/index-NEW.js', visible: false });
-  await tab.tick();
-  expect(tab.reload).toHaveBeenCalledTimes(1);
-  expect(tab.prepareReload).toHaveBeenCalledTimes(1);
-  tab.dispose();
-});
-
-test('a visible page defers reload when a deploy lands, then silently reloads on hide or blur', async () => {
-  const visibleHide = harness({ latest: async () => '/assets/index-NEW.js', visible: true });
-  await visibleHide.tick();
-  expect(visibleHide.reload).not.toHaveBeenCalled();
-  await visibleHide.hide();
-  expect(visibleHide.reload).toHaveBeenCalledTimes(1);
-  expect(visibleHide.prepareReload).toHaveBeenCalledTimes(1);
-  visibleHide.dispose();
-
-  const visibleBlur = harness({ latest: async () => '/assets/index-NEW.js', visible: true });
-  await visibleBlur.tick();
-  expect(visibleBlur.reload).not.toHaveBeenCalled();
-  await visibleBlur.blur();
-  expect(visibleBlur.reload).toHaveBeenCalledTimes(1);
-  expect(visibleBlur.prepareReload).toHaveBeenCalledTimes(1);
-  visibleBlur.dispose();
-});
-
-test('an idle visible page silently reloads after idleMs and resets the timer on user activity', async () => {
-  const tab = harness({ latest: async () => '/assets/index-NEW.js', visible: true, idleMs: 15_000 });
-  await tab.tick();
-  expect(tab.reload).not.toHaveBeenCalled();
-  await tab.advanceTimers(10_000);
-  expect(tab.reload).not.toHaveBeenCalled();
-  tab.activity('input');
-  await tab.advanceTimers(10_000);
-  expect(tab.reload).not.toHaveBeenCalled();
-  await tab.advanceTimers(5_000);
-  expect(tab.reload).toHaveBeenCalledTimes(1);
-  expect(tab.prepareReload).toHaveBeenCalledTimes(1);
-  tab.dispose();
-});
-
-test('a clean route navigation reloads onto the new build unless skipped', async () => {
+test('never forces a document reload across ticks, visibility changes, blur, idle timers, or route navigation', async () => {
   const tab = harness({ latest: async () => '/assets/index-NEW.js', visible: true });
+
   await tab.tick();
-  expect(tab.reload).not.toHaveBeenCalled();
-  tab.state.skipNav = true;
+  expect(tab.onNewBuild).toHaveBeenCalledWith('/assets/index-NEW.js');
+
   await tab.navigate();
+  await tab.blur();
+  await tab.hide();
+  await tab.show();
+  tab.activity('keydown');
+  await tab.advanceTimers(60_000);
+
   expect(tab.reload).not.toHaveBeenCalled();
-  tab.state.skipNav = false;
-  await tab.navigate();
-  expect(tab.reload).toHaveBeenCalledTimes(1);
-  expect(tab.prepareReload).toHaveBeenCalledTimes(1);
+  expect(tab.prepareReload).not.toHaveBeenCalled();
   tab.dispose();
 });
 
-test('the same build or a failed lookup never reloads or flushes drafts', async () => {
+test('same build, missing entry, or failed fetch never flags a pending update or reloads', async () => {
   for (const latest of [
     async () => '/assets/index-OLD.js',
     () => Promise.reject(new Error('offline')),
@@ -210,41 +150,60 @@ test('the same build or a failed lookup never reloads or flushes drafts', async 
     await tab.blur();
     await tab.navigate();
     await tab.advanceTimers(20_000);
+    expect(tab.onNewBuild).not.toHaveBeenCalled();
     expect(tab.reload).not.toHaveBeenCalled();
     expect(tab.prepareReload).not.toHaveBeenCalled();
     tab.dispose();
   }
 });
 
-test('a busy session never reloads away until busy clears', async () => {
-  const tab = harness({ latest: async () => '/assets/index-NEW.js', visible: false, busy: true });
-  await tab.tick();
-  await tab.show();
-  await tab.blur();
-  await tab.hide();
-  await tab.advanceTimers(20_000);
-  expect(tab.reload).not.toHaveBeenCalled();
-  expect(tab.prepareReload).not.toHaveBeenCalled();
+test('notifies only when a newer distinct build deploys and refreshes explicitly in order', async () => {
+  const order: string[] = [];
+  let latestEntry = '/assets/index-NEW-1.js';
+  const tab = harness({ latest: async () => latestEntry, visible: true });
+  tab.prepareReload.mockImplementation(() => order.push('prepare'));
+  tab.reload.mockImplementation(() => order.push('reload'));
 
-  tab.state.busy = false;
-  await tab.blur();
-  expect(tab.reload).toHaveBeenCalledTimes(1);
-  expect(tab.prepareReload).toHaveBeenCalledTimes(1);
+  await tab.tick();
+  expect(newDeployPrompt.availableEntry()).toBe('/assets/index-NEW-1.js');
+
+  newDeployPrompt.dismiss();
+  expect(newDeployPrompt.availableEntry()).toBeNull();
+
+  await tab.show();
+  expect(newDeployPrompt.availableEntry()).toBeNull();
+
+  latestEntry = '/assets/index-NEW-2.js';
+  await tab.tick();
+  expect(newDeployPrompt.availableEntry()).toBe('/assets/index-NEW-2.js');
+
+  newDeployPrompt.refresh();
+  expect(order).toEqual(['prepare', 'reload']);
   tab.dispose();
 });
 
-test('a tab that keeps seeing another build reloads at most once per guard window', async () => {
-  const tab = harness({ latest: async () => '/assets/index-NEW.js', visible: false });
-  await tab.tick();
-  tab.state.now += 5_000;
-  await tab.tick();
-  expect(tab.reload).toHaveBeenCalledTimes(1);
-  expect(tab.prepareReload).toHaveBeenCalledTimes(1);
-  tab.state.now += 60_000;
-  await tab.tick();
-  expect(tab.reload).toHaveBeenCalledTimes(2);
-  expect(tab.prepareReload).toHaveBeenCalledTimes(2);
-  tab.dispose();
+test('renders the quiet web deploy prompt inside RemoteUpdateBar only when a deploy is pending', () => {
+  vi.stubGlobal('window', {});
+  const emptyHtml = renderToStaticMarkup(
+    createElement(I18nProvider, {
+      initialLocale: 'zh',
+      children: createElement(RemoteUpdateBar),
+    }),
+  );
+  expect(emptyHtml).toBe('');
+
+  newDeployPrompt.mark('/assets/index-NEW.js', {
+    refresh: () => {},
+  });
+  const activeHtml = renderToStaticMarkup(
+    createElement(I18nProvider, {
+      initialLocale: 'zh',
+      children: createElement(RemoteUpdateBar),
+    }),
+  );
+  expect(activeHtml).toContain('页面已有新版本');
+  expect(activeHtml).toContain('刷新页面');
+  expect(activeHtml).toContain('data-testid="remote-update-bar"');
 });
 
 test('the entry script is read from the served index page, not from other scripts', () => {
@@ -255,34 +214,4 @@ test('the entry script is read from the served index page, not from other script
     '/assets/index-UPPER.js',
   );
   expect(entryScriptOf('<script type="module" src="/src/main.tsx"></script>')).toBeNull();
-});
-
-test('defers pending deploy reload while the server is restarting or unreachable, then reloads once it answers', async () => {
-  let latestBuild: string | null | 'reject' = '/assets/index-NEW.js';
-  const tab = harness({
-    latest: async () => {
-      if (latestBuild === 'reject') throw new Error('ERR_CONNECTION_REFUSED');
-      return latestBuild;
-    },
-    visible: true,
-    idleMs: 15_000,
-  });
-
-  await tab.tick();
-  expect(tab.reload).not.toHaveBeenCalled();
-
-  latestBuild = 'reject';
-  await tab.navigate();
-  await tab.blur();
-  await tab.hide();
-  await tab.show();
-  await tab.advanceTimers(20_000);
-  expect(tab.reload).not.toHaveBeenCalled();
-  expect(tab.prepareReload).not.toHaveBeenCalled();
-
-  latestBuild = '/assets/index-NEW.js';
-  await tab.navigate();
-  expect(tab.reload).toHaveBeenCalledTimes(1);
-  expect(tab.prepareReload).toHaveBeenCalledTimes(1);
-  tab.dispose();
 });

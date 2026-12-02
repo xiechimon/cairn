@@ -1,16 +1,63 @@
 const RELOADED_AT_KEY = 'cairn.staleBuildReloadAt';
 const RELOAD_GUARD_MS = 30_000;
-const DEFAULT_IDLE_MS = 15_000;
-const ACTIVITY_EVENTS = [
-  'pointerdown',
-  'keydown',
-  'wheel',
-  'touchstart',
-  'compositionstart',
-  'input',
-] as const;
 
-type TimerHandle = ReturnType<typeof setTimeout>;
+interface NewDeploySnapshot {
+  availableEntry: string | null;
+  dismissedEntry: string | null;
+}
+
+const deployListeners = new Set<() => void>();
+let deployState: NewDeploySnapshot = { availableEntry: null, dismissedEntry: null };
+let visibleDeployEntry: string | null = null;
+let refreshDeployAction: (() => void) | null = null;
+
+function syncVisibleDeployEntry(): void {
+  visibleDeployEntry =
+    deployState.availableEntry !== null && deployState.availableEntry !== deployState.dismissedEntry
+      ? deployState.availableEntry
+      : null;
+}
+
+function notifyDeployListeners(): void {
+  syncVisibleDeployEntry();
+  for (const listener of deployListeners) listener();
+}
+
+export const newDeployPrompt = {
+  mark(entry: string, actions: { prepareReload?: () => void; refresh: () => void }): void {
+    refreshDeployAction = () => {
+      actions.prepareReload?.();
+      actions.refresh();
+    };
+    if (deployState.availableEntry === entry) return;
+    deployState = { ...deployState, availableEntry: entry };
+    notifyDeployListeners();
+  },
+  dismiss(): void {
+    if (deployState.availableEntry === null) return;
+    if (deployState.dismissedEntry === deployState.availableEntry) return;
+    deployState = { ...deployState, dismissedEntry: deployState.availableEntry };
+    notifyDeployListeners();
+  },
+  refresh(): void {
+    refreshDeployAction?.();
+  },
+  availableEntry(): string | null {
+    return visibleDeployEntry;
+  },
+  subscribe(listener: () => void): () => void {
+    deployListeners.add(listener);
+    return () => {
+      deployListeners.delete(listener);
+    };
+  },
+};
+
+export function resetNewDeployPromptForTest(): void {
+  deployState = { availableEntry: null, dismissedEntry: null };
+  refreshDeployAction = null;
+  notifyDeployListeners();
+}
 
 function guardedReload(
   storage: Storage | null,
@@ -78,22 +125,13 @@ export function entryScriptOf(html: string): string | null {
 
 export function reloadOnNewDeploy({
   target,
-  windowTarget,
-  activityTarget,
   currentEntry,
   latestEntry,
   visible,
-  busy,
   reload,
   prepareReload,
-  storage,
-  now,
+  onNewBuild,
   every,
-  subscribeNavigation,
-  shouldSkipNavigationReload,
-  idleMs = DEFAULT_IDLE_MS,
-  setTimer = (run, ms) => globalThis.setTimeout(run, ms),
-  clearTimer = (id) => globalThis.clearTimeout(id),
 }: {
   target: EventTarget;
   windowTarget?: EventTarget;
@@ -101,119 +139,47 @@ export function reloadOnNewDeploy({
   currentEntry: string;
   latestEntry: () => Promise<string | null>;
   visible: () => boolean;
-  busy: () => boolean;
+  busy?: () => boolean;
   reload: () => void;
   prepareReload?: () => void;
-  storage: Storage | null;
-  now: () => number;
+  onNewBuild?: (entry: string) => void;
+  storage?: Storage | null;
+  now?: () => number;
   every: (run: () => void) => (() => void) | undefined;
   subscribeNavigation?: (onNavigate: () => void) => () => void;
   shouldSkipNavigationReload?: () => boolean;
   idleMs?: number;
-  setTimer?: (run: () => void, ms: number) => TimerHandle;
-  clearTimer?: (id: TimerHandle) => void;
+  setTimer?: (run: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  clearTimer?: (id: ReturnType<typeof setTimeout>) => void;
 }): () => void {
-  let pendingNewBuild = false;
-  let idleTimer: TimerHandle | null = null;
-  let navTimer: TimerHandle | null = null;
   let disposed = false;
-  let verifying = false;
+  let checking = false;
 
-  const clearIdleTimer = () => {
-    if (idleTimer === null) return;
-    clearTimer(idleTimer);
-    idleTimer = null;
-  };
-
-  const trySilentReload = async (verifiedReachable = false): Promise<boolean> => {
-    if (disposed || !pendingNewBuild || busy()) return false;
-    if (!verifiedReachable) {
-      if (storage === null) return false;
-      const last = Number(storage.getItem(RELOADED_AT_KEY) ?? 0);
-      if (now() - last < RELOAD_GUARD_MS || verifying) return false;
-      verifying = true;
-      try {
-        const latest = await latestEntry().catch(() => null);
-        if (disposed || latest === null || latest === currentEntry || busy()) return false;
-      } finally {
-        verifying = false;
-      }
+  const check = async () => {
+    if (disposed || checking) return;
+    checking = true;
+    try {
+      const latest = await latestEntry().catch(() => null);
+      if (disposed || latest === null || latest === currentEntry) return;
+      newDeployPrompt.mark(latest, { prepareReload, refresh: reload });
+      onNewBuild?.(latest);
+    } finally {
+      checking = false;
     }
-    return guardedReload(storage, reload, now, prepareReload);
-  };
-
-  const armIdleTimer = (reset: boolean) => {
-    if (disposed || !pendingNewBuild) return;
-    if (idleTimer !== null) {
-      if (!reset) return;
-      clearTimer(idleTimer);
-      idleTimer = null;
-    }
-    idleTimer = setTimer(() => {
-      idleTimer = null;
-      void trySilentReload(false);
-    }, idleMs);
-  };
-
-  const check = async (unseenOnReturn: boolean) => {
-    const latest = await latestEntry().catch(() => null);
-    if (disposed || latest === null || latest === currentEntry) return;
-    pendingNewBuild = true;
-    if (unseenOnReturn || !visible()) {
-      await trySilentReload(true);
-      return;
-    }
-    armIdleTimer(false);
   };
 
   const onVisibilityChange = () => {
-    if (visible()) void check(true);
-    else void trySilentReload(false);
-  };
-
-  const onBlur = () => {
-    void trySilentReload(false);
-  };
-
-  const onActivity = () => {
-    if (pendingNewBuild) armIdleTimer(true);
+    if (visible()) void check();
   };
 
   target.addEventListener('visibilitychange', onVisibilityChange);
-  windowTarget?.addEventListener('blur', onBlur);
-  if (activityTarget !== undefined) {
-    for (const eventName of ACTIVITY_EVENTS) {
-      activityTarget.addEventListener(eventName, onActivity);
-    }
-  }
-  const unsubscribeNav = subscribeNavigation?.(() => {
-    if (disposed) return;
-    if (navTimer !== null) clearTimer(navTimer);
-    navTimer = setTimer(() => {
-      navTimer = null;
-      if (shouldSkipNavigationReload?.()) return;
-      void trySilentReload(false);
-    }, 0);
-  });
   const stopEvery = every(() => {
-    if (!disposed) void check(false);
+    if (!disposed) void check();
   });
 
   return () => {
     disposed = true;
-    clearIdleTimer();
-    if (navTimer !== null) {
-      clearTimer(navTimer);
-      navTimer = null;
-    }
     target.removeEventListener('visibilitychange', onVisibilityChange);
-    windowTarget?.removeEventListener('blur', onBlur);
-    if (activityTarget !== undefined) {
-      for (const eventName of ACTIVITY_EVENTS) {
-        activityTarget.removeEventListener(eventName, onActivity);
-      }
-    }
-    unsubscribeNav?.();
     if (typeof stopEvery === 'function') stopEvery();
   };
 }

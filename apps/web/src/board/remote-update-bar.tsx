@@ -1,10 +1,12 @@
 import type { RemoteVersionState } from '@cairn/shared';
 import { cn } from 'cn';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '../components/ui/button.js';
 import { desktopUpdates } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { newDeployPrompt } from '../stale-build-reload.js';
 
 export function formatServerVersion(
   version: string | null,
@@ -109,6 +111,11 @@ export function RemoteUpdateBar() {
   const [bridge] = useState(desktopUpdates);
   const [state, setState] = useState<RemoteVersionState | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
+  const deployEntry = useSyncExternalStore(
+    newDeployPrompt.subscribe,
+    newDeployPrompt.availableEntry,
+    newDeployPrompt.availableEntry,
+  );
 
   useEffect(() => {
     const root = document.documentElement;
@@ -135,8 +142,19 @@ export function RemoteUpdateBar() {
     };
   }, [bridge]);
 
-  const presentation =
+  const remotePresentation =
     bridge === null || state === null ? null : remoteUpdatePresentation(state, t);
+  const deployPresentation: (RemoteUpdatePresentation & { kind: 'web-deploy' }) | null =
+    remotePresentation !== null || deployEntry === null
+      ? null
+      : {
+          kind: 'web-deploy',
+          message: t('页面已有新版本'),
+          tone: 'quiet',
+          actionLabel: t('刷新页面'),
+        };
+  const presentation = remotePresentation ?? deployPresentation;
+  const isWebDeploy = deployPresentation !== null;
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -172,6 +190,7 @@ export function RemoteUpdateBar() {
     <div
       ref={barRef}
       data-testid="remote-update-bar"
+      data-kind={isWebDeploy ? 'web-deploy' : 'remote'}
       data-tone={presentation.tone}
       role="status"
       className={cn(
@@ -189,9 +208,24 @@ export function RemoteUpdateBar() {
             variant="outline"
             className="h-7 flex-none px-2 text-caption pointer-coarse:h-11 pointer-coarse:px-4"
             data-testid="remote-update-action"
-            onClick={() => void bridge?.retryRemote?.()}
+            onClick={() => {
+              if (isWebDeploy) newDeployPrompt.refresh();
+              else void bridge?.retryRemote?.();
+            }}
           >
             {presentation.actionLabel}
+          </Button>
+        )}
+        {isWebDeploy && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t('关闭')}
+            data-testid="new-deploy-dismiss"
+            className="size-7 flex-none text-content-tertiary hover:text-foreground pointer-coarse:size-11"
+            onClick={() => newDeployPrompt.dismiss()}
+          >
+            <X className="size-4" strokeWidth={1.75} aria-hidden />
           </Button>
         )}
       </div>
