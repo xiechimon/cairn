@@ -14,11 +14,13 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DesktopUpdate } from '@cairn/shared';
-import { HOST_UPDATE_REQUEST_FILE } from '@cairn/shared';
+import { AUTO_UPDATE_COOLDOWN_MS, HOST_UPDATE_REQUEST_FILE } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   type BackgroundDeps,
   parseBatteryLow,
+  resolveBackgroundPostOutcome,
+  resolveBackgroundRequestPlan,
   runBackgroundUpdate,
 } from '../src/background-update.js';
 import { consumeHostUpdateForce, readHostUpdateRequest } from '../src/host-update.js';
@@ -1109,6 +1111,350 @@ describe('headless resident probation, lease drain, DB snapshot, and rollback', 
     const wDesktopOnly = world(b4, u4);
     expect(wDesktopOnly.deps.probeHealth).toBeUndefined();
     expect(await runBackgroundUpdate(wDesktopOnly.deps)).toBe('installed');
+  });
+
+  test('releases deploy_lease on first healthy probe before probation sleep and re-acquires only on rollback', async () => {
+    const { bundle, root, userData } = mac('1.0.0');
+    const snapshotFile = join(root, 'snap-fast-release.db');
+    const timeline: string[] = [];
+    let leaseHeld = false;
+    let restarted = false;
+    let clock = 1_000_000;
+
+    const wFast = world(bundle, userData);
+    wFast.deps.acquireLease = async () => {
+      timeline.push('acquire-lease');
+      leaseHeld = true;
+      return true;
+    };
+    wFast.deps.releaseLease = async () => {
+      timeline.push('release-lease');
+      leaseHeld = false;
+    };
+    wFast.deps.snapshotDb = async () => {
+      writeFileSync(snapshotFile, 'snap');
+      return snapshotFile;
+    };
+    wFast.deps.restartResident = async () => {
+      timeline.push('restart');
+      restarted = true;
+    };
+    wFast.deps.probeHealth = async () => {
+      timeline.push(`probe(lease=${leaseHeld})`);
+      return {
+        ok: restarted,
+        version: restarted ? '1.1.0' : '1.0.0',
+        pid: restarted ? 222 : 111,
+        busy: false,
+      };
+    };
+    wFast.deps.now = () => clock;
+    wFast.deps.sleep = async (ms) => {
+      timeline.push(`sleep:${ms}`);
+      clock += ms;
+    };
+    wFast.deps.probationMs = 30_000;
+    wFast.deps.probeIntervalMs = 5_000;
+
+    expect(await runBackgroundUpdate(wFast.deps)).toBe('confirmed');
+    expect(leaseHeld).toBe(false);
+    const releaseIdx = timeline.indexOf('release-lease');
+    const firstSleepIdx = timeline.indexOf('sleep:5000');
+    expect(releaseIdx).toBeGreaterThan(-1);
+    expect(firstSleepIdx).toBeGreaterThan(-1);
+    expect(releaseIdx).toBeLessThan(firstSleepIdx);
+
+    const { bundle: rbBundle, root: rbRoot, userData: rbUser } = mac('1.0.0');
+    const rbSnap = join(rbRoot, 'snap-rollback-reacquire.db');
+    const rbEvents: string[] = [];
+    let rbLeaseHeld = false;
+    let rbProbes = 0;
+    let rbActiveVersion = '1.0.0';
+    let rbClock = 2_000_000;
+
+    const wRb = world(rbBundle, rbUser);
+    wRb.deps.acquireLease = async () => {
+      rbEvents.push('acquire-lease');
+      rbLeaseHeld = true;
+      return true;
+    };
+    wRb.deps.releaseLease = async () => {
+      rbEvents.push('release-lease');
+      rbLeaseHeld = false;
+    };
+    wRb.deps.snapshotDb = async () => {
+      writeFileSync(rbSnap, 'snap');
+      return rbSnap;
+    };
+    wRb.deps.hasDomainWrites = async () => false;
+    wRb.deps.stopResident = async () => {
+      rbEvents.push(`stop(lease=${rbLeaseHeld})`);
+      return true;
+    };
+    wRb.deps.restoreBundle = async () => {
+      rbEvents.push(`restore-bundle(lease=${rbLeaseHeld})`);
+      writeBundle(rbBundle, '1.0.0');
+      rbActiveVersion = '1.0.0';
+    };
+    wRb.deps.restoreDb = async () => {
+      rbEvents.push(`restore-db(lease=${rbLeaseHeld})`);
+    };
+    wRb.deps.restartResident = async () => {
+      rbEvents.push('restart');
+      rbActiveVersion = (await readBundleVersion(rbBundle)) ?? '1.0.0';
+    };
+    wRb.deps.probeHealth = async () => {
+      rbProbes += 1;
+      if (rbProbes === 1) return { ok: true, version: '1.0.0', pid: 100, busy: false };
+      if (rbProbes === 2) return { ok: true, version: '1.1.0', pid: 200, busy: false };
+      if (rbActiveVersion === '1.1.0') return { ok: false, version: null, pid: null, busy: false };
+      return { ok: true, version: '1.0.0', pid: 300, busy: false };
+    };
+    wRb.deps.now = () => rbClock;
+    wRb.deps.sleep = async (ms) => {
+      rbClock += ms;
+    };
+    wRb.deps.probationMs = 30_000;
+    wRb.deps.probationDeadlineMs = 90_000;
+    wRb.deps.probeIntervalMs = 5_000;
+
+    expect(await runBackgroundUpdate(wRb.deps)).toBe('rolled-back');
+    expect(rbLeaseHeld).toBe(false);
+    expect(rbEvents.filter((e) => e === 'acquire-lease')).toHaveLength(2);
+    expect(rbEvents).toContain('stop(lease=true)');
+    expect(rbEvents).toContain('restore-bundle(lease=true)');
+    expect(rbEvents).toContain('restore-db(lease=true)');
+    expect(readUpdateState(updateStatePath(rbUser)).lastAutoAppliedAt ?? null).toBeNull();
+  });
+
+  test('enforces 12h auto-update cooldown unless forced or bypassed and stamps lastAutoAppliedAt on confirm', async () => {
+    const { bundle, root, userData } = mac('1.0.0');
+    const snap = join(root, 'snap-cooldown.db');
+    let clock = 1_700_000_000_000;
+    writeUpdateState(updateStatePath(userData), {
+      ...emptyUpdateState(),
+      lastAutoAppliedAt: clock - AUTO_UPDATE_COOLDOWN_MS + 60_000,
+    });
+
+    const wSkip = world(bundle, userData);
+    wSkip.deps.now = () => clock;
+    expect(await runBackgroundUpdate(wSkip.deps)).toBe('cooldown');
+    expect(wSkip.downloads).toEqual([]);
+
+    wSkip.deps.bypassCooldown = true;
+    wSkip.deps.acquireLease = async () => true;
+    wSkip.deps.releaseLease = async () => {};
+    wSkip.deps.snapshotDb = async () => {
+      writeFileSync(snap, 'snap');
+      return snap;
+    };
+    let skipPid = 555;
+    wSkip.deps.restartResident = async () => {
+      skipPid += 1;
+    };
+    wSkip.deps.probeHealth = async () => ({
+      ok: true,
+      version: '1.1.0',
+      pid: skipPid,
+      busy: false,
+    });
+    wSkip.deps.sleep = async (ms) => {
+      clock += ms;
+    };
+    wSkip.deps.probationMs = 10_000;
+    wSkip.deps.probeIntervalMs = 2_000;
+    expect(await runBackgroundUpdate(wSkip.deps)).toBe('confirmed');
+    expect(wSkip.downloads).toEqual(['1.1.0']);
+
+    const { bundle: bAuto, root: rAuto, userData: uAuto } = mac('1.0.0');
+    const autoSnap = join(rAuto, 'snap-auto.db');
+    let autoClock = 1_800_000_000_000;
+    writeUpdateState(updateStatePath(uAuto), {
+      ...emptyUpdateState(),
+      lastAutoAppliedAt: autoClock - AUTO_UPDATE_COOLDOWN_MS - 1_000,
+    });
+    const wAuto = world(bAuto, uAuto);
+    wAuto.deps.now = () => autoClock;
+    wAuto.deps.acquireLease = async () => true;
+    wAuto.deps.releaseLease = async () => {};
+    wAuto.deps.snapshotDb = async () => {
+      writeFileSync(autoSnap, 'snap');
+      return autoSnap;
+    };
+    let autoPid = 777;
+    wAuto.deps.restartResident = async () => {
+      autoPid += 1;
+    };
+    wAuto.deps.probeHealth = async () => ({
+      ok: true,
+      version: '1.1.0',
+      pid: autoPid,
+      busy: false,
+    });
+    wAuto.deps.sleep = async (ms) => {
+      autoClock += ms;
+    };
+    wAuto.deps.probationMs = 10_000;
+    wAuto.deps.probeIntervalMs = 2_000;
+
+    expect(await runBackgroundUpdate(wAuto.deps)).toBe('confirmed');
+    expect(readUpdateState(updateStatePath(uAuto)).lastAutoAppliedAt).toBe(autoClock);
+  });
+
+  test('releases draining lease restored from DB snapshot even when rollback acquireLease fails against a hung candidate', async () => {
+    const { bundle, root, userData } = mac('1.0.0');
+    const snap = join(root, 'snap-hung-rollback.db');
+    let leaseHeld = false;
+    let releaseCalls = 0;
+    let acquireCalls = 0;
+    let probes = 0;
+    let activeVersion = '1.0.0';
+    let clock = 2_100_000;
+
+    const wHung = world(bundle, userData);
+    wHung.deps.acquireLease = async () => {
+      acquireCalls += 1;
+      if (acquireCalls === 1) {
+        leaseHeld = true;
+        return true;
+      }
+      return false;
+    };
+    wHung.deps.releaseLease = async () => {
+      releaseCalls += 1;
+      leaseHeld = false;
+    };
+    wHung.deps.snapshotDb = async () => {
+      writeFileSync(snap, 'snap-with-draining-lease');
+      return snap;
+    };
+    wHung.deps.hasDomainWrites = async () => false;
+    wHung.deps.stopResident = async () => true;
+    wHung.deps.restoreDb = async () => {
+      leaseHeld = true;
+    };
+    wHung.deps.restartResident = async () => {
+      activeVersion = (await readBundleVersion(bundle)) ?? '1.0.0';
+    };
+    wHung.deps.probeHealth = async () => {
+      probes += 1;
+      if (probes === 1) return { ok: true, version: '1.0.0', pid: 10, busy: false };
+      if (probes === 2) return { ok: true, version: '1.1.0', pid: 20, busy: false };
+      if (activeVersion === '1.1.0') return { ok: false, version: null, pid: null, busy: false };
+      return { ok: true, version: '1.0.0', pid: 30, busy: false };
+    };
+    wHung.deps.now = () => clock;
+    wHung.deps.sleep = async (ms) => {
+      clock += ms;
+    };
+    wHung.deps.probationMs = 30_000;
+    wHung.deps.probationDeadlineMs = 90_000;
+    wHung.deps.probeIntervalMs = 5_000;
+
+    expect(await runBackgroundUpdate(wHung.deps)).toBe('rolled-back');
+    expect(acquireCalls).toBe(2);
+    expect(releaseCalls).toBe(2);
+    expect(leaseHeld).toBe(false);
+  });
+
+  test('resolveBackgroundRequestPlan preserves manualRequest across deferred retries without stamping auto cooldown', () => {
+    const manualReq = {
+      id: 'req-manual-1',
+      requestedVersion: '1.1.0',
+      requestedAt: 1_700_000_000_000,
+      origin: 'manual' as const,
+    };
+    const firstPlan = resolveBackgroundRequestPlan(manualReq, 'req-prev');
+    expect(firstPlan).toEqual({
+      forceActive: false,
+      manualRequest: true,
+      initialHandledRequestId: 'req-prev',
+    });
+
+    const deferredPost = resolveBackgroundPostOutcome({
+      outcome: 'resident-busy',
+      request: manualReq,
+      plan: firstPlan,
+      previousLastAutoAppliedAt: 1_699_990_000_000,
+      now: 1_700_000_010_000,
+    });
+    expect(deferredPost).toEqual({
+      deferred: true,
+      handledRequestId: 'req-prev',
+      consumeForce: false,
+      lastAutoAppliedAt: 1_699_990_000_000,
+      clearRollback: false,
+    });
+
+    const retryPlan = resolveBackgroundRequestPlan(manualReq, deferredPost.handledRequestId);
+    expect(retryPlan.manualRequest).toBe(true);
+    expect(retryPlan.initialHandledRequestId).toBe('req-prev');
+
+    const confirmedManualPost = resolveBackgroundPostOutcome({
+      outcome: 'confirmed',
+      request: manualReq,
+      plan: retryPlan,
+      previousLastAutoAppliedAt: 1_699_990_000_000,
+      now: 1_700_000_060_000,
+    });
+    expect(confirmedManualPost).toEqual({
+      deferred: false,
+      handledRequestId: 'req-manual-1',
+      consumeForce: false,
+      lastAutoAppliedAt: 1_699_990_000_000,
+      clearRollback: true,
+    });
+
+    const autoReq = {
+      id: 'req-auto-1',
+      requestedVersion: '1.2.0',
+      requestedAt: 1_700_000_100_000,
+      origin: 'auto' as const,
+    };
+    const autoPlan = resolveBackgroundRequestPlan(autoReq, 'req-manual-1');
+    expect(autoPlan).toEqual({
+      forceActive: false,
+      manualRequest: false,
+      initialHandledRequestId: 'req-auto-1',
+    });
+    const cooldownPost = resolveBackgroundPostOutcome({
+      outcome: 'cooldown',
+      request: autoReq,
+      plan: autoPlan,
+      previousLastAutoAppliedAt: 1_699_990_000_000,
+      now: 1_700_000_110_000,
+    });
+    expect(cooldownPost.handledRequestId).toBe('req-auto-1');
+    expect(cooldownPost.lastAutoAppliedAt).toBe(1_699_990_000_000);
+
+    const confirmedAutoPost = resolveBackgroundPostOutcome({
+      outcome: 'confirmed',
+      request: autoReq,
+      plan: autoPlan,
+      previousLastAutoAppliedAt: 1_699_990_000_000,
+      now: 1_700_050_000_000,
+    });
+    expect(confirmedAutoPost.lastAutoAppliedAt).toBe(1_700_050_000_000);
+
+    const forcedReq = {
+      id: 'req-force-1',
+      requestedVersion: '1.2.0',
+      requestedAt: 1_700_060_000_000,
+      force: true,
+    };
+    const forcedPlan = resolveBackgroundRequestPlan(forcedReq, 'req-auto-1');
+    expect(forcedPlan.forceActive).toBe(true);
+    expect(forcedPlan.initialHandledRequestId).toBe('req-auto-1');
+    const forcedDone = resolveBackgroundPostOutcome({
+      outcome: 'confirmed',
+      request: forcedReq,
+      plan: forcedPlan,
+      previousLastAutoAppliedAt: 1_700_050_000_000,
+      now: 1_700_060_050_000,
+    });
+    expect(forcedDone.consumeForce).toBe(true);
+    expect(forcedDone.handledRequestId).toBe('req-force-1');
+    expect(forcedDone.lastAutoAppliedAt).toBe(1_700_050_000_000);
   });
 });
 

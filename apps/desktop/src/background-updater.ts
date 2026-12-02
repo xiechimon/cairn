@@ -11,10 +11,16 @@ import {
   type ServerUpdateReason,
   type ServerUpdateState,
 } from '@cairn/shared';
-import { parseBatteryLow, runBackgroundUpdate } from './background-update.js';
+import {
+  parseBatteryLow,
+  resolveBackgroundPostOutcome,
+  resolveBackgroundRequestPlan,
+  runBackgroundUpdate,
+} from './background-update.js';
 import {
   consumeHostUpdateForce,
   initialHandledHostRequestId,
+  readHostLastAutoAppliedAt,
   readHostRollbackNotice,
   readHostUpdateRequest,
   writeHostUpdateStatus,
@@ -82,9 +88,10 @@ async function main(): Promise<void> {
     isResidentInstalled(homedir()) || readServerOwner(cairnHome)?.managedBy === 'launchd';
   const leaseOwner = randomUUID();
   const leaseTtlMs = 120_000;
-  const forceActive =
-    request !== null && request.force === true && request.id !== previousHandledId;
-  let handledRequestId = forceActive ? previousHandledId : (request?.id ?? null);
+  const plan = resolveBackgroundRequestPlan(request, previousHandledId);
+  const { forceActive, manualRequest } = plan;
+  let lastAutoAppliedAt = readHostLastAutoAppliedAt(cairnHome);
+  let handledRequestId = plan.initialHandledRequestId;
   let rollbackNotice: HostRollbackNotice | null | undefined = forceActive
     ? null
     : (readHostRollbackNotice(cairnHome) ?? undefined);
@@ -109,6 +116,7 @@ async function main(): Promise<void> {
         handledRequestId,
         updatedAt: Date.now(),
         ...(rollbackNotice !== undefined ? { rollback: rollbackNotice } : {}),
+        ...(lastAutoAppliedAt !== null ? { lastAutoAppliedAt } : {}),
       });
     } catch (error) {
       console.debug('cairn: recoverable operation failed', error);
@@ -120,6 +128,8 @@ async function main(): Promise<void> {
     userData,
     force: forceActive,
     forceVersion: request?.requestedVersion ?? null,
+    bypassCooldown: manualRequest,
+    lastAutoAppliedAt,
     logPath: updateLogPath(userData),
     bundleVersion: async () =>
       bundle.endsWith('.app') && (await verifyCairnSignature(bundle)) === 'accepted'
@@ -187,19 +197,24 @@ async function main(): Promise<void> {
         }),
     log,
   });
-  const deferredOutcome =
-    outcome === 'app-running' ||
-    outcome === 'resident-busy' ||
-    outcome === 'low-battery' ||
-    outcome === 'lock-busy';
-  if (!deferredOutcome && request !== null) {
-    handledRequestId = request.id;
-    if (forceActive) consumeHostUpdateForce(cairnHome, request.id);
+  const post = resolveBackgroundPostOutcome({
+    outcome,
+    request,
+    plan,
+    previousLastAutoAppliedAt: lastAutoAppliedAt,
+    now: Date.now(),
+  });
+  handledRequestId = post.handledRequestId;
+  if (post.consumeForce && request !== null) {
+    consumeHostUpdateForce(cairnHome, request.id);
   }
+  lastAutoAppliedAt = post.lastAutoAppliedAt;
   if (outcome === 'installed') writeStatus('restarting', request?.requestedVersion ?? null, 100);
   else if (outcome === 'confirmed') {
-    rollbackNotice = null;
+    if (post.clearRollback) rollbackNotice = null;
     writeStatus('up-to-date', null, null, null);
+  } else if (outcome === 'cooldown') {
+    writeStatus('idle', null, null, null);
   } else if (outcome === 'rolled-back' || outcome === 'rolled-back-code') {
     writeStatus('idle', null, null, 'blocked');
   } else if (outcome === 'rollback-failed' || outcome === 'repair-held') {
