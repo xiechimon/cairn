@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import {
-  AGGREGATOR_PRESET_IDS,
   distinctThinkingLevels,
+  findCatalogModel,
+  findCatalogModelCost,
   type ModelCostRates,
+  type PiCatalogSource,
   type ProviderConfig,
-  piCatalogFallbackOrder,
   piCatalogProviderId,
+  resolveModelFieldDefaults,
   resolveModelInput,
-  strippedCatalogModelId,
   type ThinkingLevel,
+  toModelCostRates,
 } from '@cairn/shared';
 import {
   type AnthropicMessagesCompat,
@@ -65,20 +67,12 @@ export function catalogContextWindow(providerId: string, modelId: string): numbe
   );
 }
 
-function findBuiltinModel(
-  providers: readonly string[],
-  api: string | undefined,
-  predicate: (model: Model<Api>) => boolean,
-): Model<Api> | undefined {
-  for (const id of providers) {
-    if (!isBuiltinProvider(id)) continue;
-    const hit = getBuiltinModels(id).find(
-      (model) => (api === undefined || model.api === api) && predicate(model),
-    );
-    if (hit !== undefined) return hit;
-  }
-  return undefined;
-}
+const COORDINATOR_CATALOG: PiCatalogSource<Model<Api>> = {
+  get builtinProviders() {
+    return getBuiltinProviders();
+  },
+  modelsOf: (id) => (isBuiltinProvider(id) ? getBuiltinModels(id) : []),
+};
 
 function catalogModel(
   providerId: string,
@@ -86,68 +80,12 @@ function catalogModel(
   subscription: boolean,
   api?: string,
 ): Model<Api> | undefined {
-  const catalogId = subscription ? CODEX_PROVIDER_ID : piCatalogProviderId(providerId);
-  if (isBuiltinProvider(catalogId)) {
-    return getBuiltinModels(catalogId).find(
-      (model) => model.id === modelId && (api === undefined || model.api === api),
-    );
-  }
-  const providers = piCatalogFallbackOrder(getBuiltinProviders(), api);
-  const exact = findBuiltinModel(providers, api, (model) => model.id === modelId);
-  if (exact !== undefined) return exact;
-  const bare = strippedCatalogModelId(modelId);
-  if (bare === undefined) return undefined;
-  return findBuiltinModel(
-    providers,
+  return findCatalogModel(COORDINATOR_CATALOG, {
+    providerId,
+    modelId,
     api,
-    (model) => model.id === bare || strippedCatalogModelId(model.id) === bare,
-  );
-}
-
-const CANONICAL_COST_PROVIDERS: readonly string[] = [
-  'anthropic',
-  'openai',
-  'openai-codex',
-  'google',
-  'deepseek',
-  'xai',
-  'minimax',
-  'minimax-cn',
-  'moonshotai',
-  'moonshotai-cn',
-  'kimi-coding',
-  'zai',
-  'zai-coding-cn',
-  'xiaomi',
-  'ant-ling',
-];
-
-function orderedCostProviders(): BuiltinProvider[] {
-  const all = getBuiltinProviders();
-  const seen = new Set<string>();
-  const out: BuiltinProvider[] = [];
-  const push = (id: string) => {
-    if (!seen.has(id) && isBuiltinProvider(id)) {
-      seen.add(id);
-      out.push(id);
-    }
-  };
-  for (const id of CANONICAL_COST_PROVIDERS) push(id);
-  for (const id of all) {
-    if (!AGGREGATOR_PRESET_IDS.includes(id)) push(id);
-  }
-  for (const id of all) push(id);
-  return out;
-}
-
-function toCostRates(entry: Model<Api> | undefined): ModelCostRates | undefined {
-  if (entry?.cost === undefined) return undefined;
-  return {
-    input: entry.cost.input,
-    output: entry.cost.output,
-    cacheRead: entry.cost.cacheRead,
-    cacheWrite: entry.cost.cacheWrite,
-  };
+    catalogId: subscription ? CODEX_PROVIDER_ID : piCatalogProviderId(providerId),
+  });
 }
 
 export function catalogModelMetadata(
@@ -158,7 +96,7 @@ export function catalogModelMetadata(
   | { cost?: ModelCostRates; contextWindow?: number; maxTokens?: number; reasoning?: boolean }
   | undefined {
   const entry = catalogModel(providerId, modelId, false, api);
-  const cost = toCostRates(entry) ?? catalogModelCost(providerId, modelId, api);
+  const cost = toModelCostRates(entry) ?? catalogModelCost(providerId, modelId, api);
   if (entry === undefined && cost === undefined) return undefined;
   return {
     ...(cost !== undefined ? { cost } : {}),
@@ -173,33 +111,7 @@ export function catalogModelCost(
   modelId: string,
   api?: string,
 ): ModelCostRates | undefined {
-  const catalogId = piCatalogProviderId(providerId);
-  if (isBuiltinProvider(catalogId)) {
-    const models = getBuiltinModels(catalogId);
-    const exact =
-      (api !== undefined ? models.find((m) => m.id === modelId && m.api === api) : undefined) ??
-      models.find((m) => m.id === modelId);
-    const rates = toCostRates(exact);
-    if (rates !== undefined) return rates;
-  }
-  const stripped = modelId.includes('/') ? modelId.split('/').at(-1) : undefined;
-  const candidates = stripped !== undefined && stripped !== '' ? [modelId, stripped] : [modelId];
-  const providers = orderedCostProviders();
-  for (const id of candidates) {
-    if (api !== undefined) {
-      for (const p of providers) {
-        const match = getBuiltinModels(p).find((m) => m.id === id && m.api === api);
-        const rates = toCostRates(match);
-        if (rates !== undefined) return rates;
-      }
-    }
-    for (const p of providers) {
-      const match = getBuiltinModels(p).find((m) => m.id === id);
-      const rates = toCostRates(match);
-      if (rates !== undefined) return rates;
-    }
-  }
-  return undefined;
+  return findCatalogModelCost(COORDINATOR_CATALOG, providerId, modelId, api);
 }
 
 function isCodexSubscription(config: Pick<ProviderConfig, 'providerId' | 'baseUrl'>): boolean {
@@ -300,6 +212,11 @@ export function stepProvider(config: ProviderConfig, resolveKey?: KeyResolver): 
       ...(entry?.compat as Record<string, unknown> | undefined),
       ...(config.compat ?? {}),
     };
+    const resolved = resolveModelFieldDefaults(m, entry, {
+      contextWindow: DEFAULT_CONTEXT_WINDOW,
+      maxTokens: DEFAULT_MAX_TOKENS,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    });
     return {
       id: m.id,
       name: m.name,
@@ -307,11 +224,11 @@ export function stepProvider(config: ProviderConfig, resolveKey?: KeyResolver): 
       provider: config.providerId,
       baseUrl,
       input: resolveModelInput(m),
-      cost: m.cost ?? entry?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      cost: resolved.cost,
       reasoning: subscription || entry?.reasoning === true,
       thinkingLevelMap: entry?.thinkingLevelMap,
-      contextWindow: m.contextWindow ?? entry?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-      maxTokens: m.maxTokens ?? entry?.maxTokens ?? DEFAULT_MAX_TOKENS,
+      contextWindow: resolved.contextWindow,
+      maxTokens: resolved.maxTokens,
       ...(Object.keys(compat).length === 0 ? {} : { compat: compat as Model<Api>['compat'] }),
     };
   });

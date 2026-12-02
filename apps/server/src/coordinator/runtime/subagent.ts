@@ -2,6 +2,7 @@ import {
   buildSubagentUserPrompt,
   contextTokensOf,
   coordinatorToolSourceId,
+  extractTextBlocks,
   resolveSubagentAllowedTools,
   SUBAGENT_CHILD_STEPS_MAX,
   SUBAGENT_FORK_MAX_CONTEXT_RATIO,
@@ -17,6 +18,8 @@ import {
   sanitizeSubagentSummary,
   subagentLabelOf,
   subagentToolInputSchema,
+  thrownErrorText,
+  zeroPiUsage,
 } from '@cairn/shared';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type { AssistantMessage, ToolResultMessage, Usage } from '@earendil-works/pi-ai';
@@ -118,13 +121,6 @@ export interface CoordinatorSubagentOptions {
   toolSteer?: ToolSteerYieldController;
 }
 
-function textFromAssistant(message: AssistantMessage): string {
-  return message.content
-    .flatMap((block) => (block.type === 'text' ? [block.text] : []))
-    .join('\n')
-    .trim();
-}
-
 function summarizeArgs(args: unknown): string | undefined {
   if (args === null || args === undefined || typeof args !== 'object') return undefined;
   const pairs = Object.entries(args as Record<string, unknown>)
@@ -160,14 +156,7 @@ function extractChildMetrics(entries: readonly EntryRecord[]): {
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
   };
-  const piUsage: Usage = {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  };
+  const piUsage: Usage = zeroPiUsage();
   const childSteps: SubagentChildStep[] = [];
   let toolCalls = 0;
   let lastText = '';
@@ -197,7 +186,7 @@ function extractChildMetrics(entries: readonly EntryRecord[]): {
       piUsage.cost.cacheWrite += msg.usage.cost.cacheWrite;
       piUsage.cost.total += msg.usage.cost.total;
     }
-    const text = textFromAssistant(msg);
+    const text = extractTextBlocks(msg.content);
     if (text !== '') {
       lastText = text;
       allTexts.push(text);
@@ -220,11 +209,7 @@ function extractChildMetrics(entries: readonly EntryRecord[]): {
         });
       }
       if (res !== undefined) {
-        const snippet = res.content
-          .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-          .join(' ')
-          .trim()
-          .slice(0, 240);
+        const snippet = extractTextBlocks(res.content, ' ').slice(0, 240);
         if (snippet !== '') recentToolSummaries.push(`${block.name}: ${snippet}`);
       }
     }
@@ -614,7 +599,7 @@ export function coordinatorSubagentExtension(options: CoordinatorSubagentOptions
               usage: metrics.piUsage,
             };
           } catch (error) {
-            const rawErr = error instanceof Error ? error.message : String(error);
+            const rawErr = thrownErrorText(error);
             const scrubbed = options.scrubError ? options.scrubError(stepId, rawErr) : rawErr;
             const failed: SubagentToolResult = {
               status: effectiveAbortSignal?.aborted ? 'aborted' : 'failed',

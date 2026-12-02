@@ -1,8 +1,8 @@
 import {
   COMPUTER_IMAGE_MAX_BASE64_CHARS,
-  extractSystemReminder,
   INLINE_IMAGE_MIME_BY_EXT,
   inlineImageMimeOfBytes,
+  parseImageToolPayload,
 } from '@cairn/shared';
 
 const ALLOWED_IMAGE_MIMES: readonly string[] = Object.values(INLINE_IMAGE_MIME_BY_EXT);
@@ -10,21 +10,12 @@ const ALLOWED_IMAGE_MIMES: readonly string[] = Object.values(INLINE_IMAGE_MIME_B
 export function hostToolContent(name: string, text: string) {
   const asText = [{ type: 'text' as const, text }];
   if (name !== 'attachment' && name !== 'read_file') return asText;
-  const { body, reminder } = extractSystemReminder(text);
-  let file: { mimeType?: unknown; encoding?: unknown; content?: unknown };
-  try {
-    file = JSON.parse(body);
-  } catch {
-    return asText;
-  }
-  if (
-    typeof file.mimeType !== 'string' ||
-    !ALLOWED_IMAGE_MIMES.includes(file.mimeType) ||
-    file.encoding !== 'base64' ||
-    typeof file.content !== 'string'
-  ) {
-    return asText;
-  }
+  const file = parseImageToolPayload(text, {
+    extractReminder: true,
+    allowedMimeTypes: ALLOWED_IMAGE_MIMES,
+  });
+  if (file === null) return asText;
+  const { reminder } = file;
   if (file.content.length > COMPUTER_IMAGE_MAX_BASE64_CHARS) {
     return [
       {

@@ -6,8 +6,11 @@ import {
   type MachineAskBody,
   OWN_COMPUTER_TOOLS,
   parseConnectorToolName,
+  parseImageToolPayload,
   type RemoteToolDef,
   SUBAGENT_TOOL_NAME,
+  TOOL_OUTPUT_MAX_BYTES,
+  thrownErrorText,
 } from '@cairn/shared';
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai';
 import {
@@ -43,7 +46,7 @@ export class ShutdownInterrupt extends Error {
 export const COORDINATOR_CUT_OFF_MESSAGE =
   'Your last output was cut off at the length limit, so its tool call never ran. Retry with a shorter output, or split the work into smaller steps.';
 
-export const COORDINATOR_TOOL_OUTPUT_MAX_BYTES = 32_768;
+export const COORDINATOR_TOOL_OUTPUT_MAX_BYTES = TOOL_OUTPUT_MAX_BYTES;
 
 export type ToolChannel = Pick<
   MachineApi,
@@ -97,12 +100,11 @@ async function askThroughChannel(
   } catch (error) {
     if (shuttingDown()) throw new ShutdownInterrupt();
     if (error instanceof HttpError && error.status === 422) throw error;
-    const message = error instanceof Error ? error.message : String(error);
     return JSON.stringify({
       status: 'cancelled',
       requestId,
       answers: null,
-      reason: `ask channel aborted: ${message}`,
+      reason: `ask channel aborted: ${thrownErrorText(error)}`,
     });
   }
 }
@@ -284,29 +286,8 @@ export function coordinatorTool(
           return interruptedReadonlyOutput(def.name);
         }
         if (def.name === 'attachment' || def.name === 'read_file') {
-          let attachment:
-            | {
-                id?: string;
-                fileName?: string;
-                mimeType?: unknown;
-                sizeBytes?: number;
-                encoding?: unknown;
-                content?: unknown;
-                attachmentToken?: string;
-              }
-            | undefined;
-          try {
-            attachment = JSON.parse(text) as typeof attachment;
-          } catch {
-            attachment = undefined;
-          }
-          if (
-            attachment !== undefined &&
-            typeof attachment.mimeType === 'string' &&
-            attachment.mimeType.startsWith('image/') &&
-            attachment.encoding === 'base64' &&
-            typeof attachment.content === 'string'
-          ) {
+          const attachment = parseImageToolPayload(text);
+          if (attachment !== null) {
             const model = await drivingModel();
             if (model?.input.includes('image') === true) {
               const imageBlock = await prepareCoordinatorImage(
@@ -367,8 +348,7 @@ export function coordinatorTool(
         if (yieldMode === 'interrupt_readonly' && steerHandle?.didYield()) {
           return interruptedReadonlyOutput(def.name);
         }
-        const message = error instanceof Error ? error.message : String(error);
-        return { output: [{ type: 'text', text: message }], isError: true };
+        return { output: [{ type: 'text', text: thrownErrorText(error) }], isError: true };
       } finally {
         steerHandle?.dispose();
       }

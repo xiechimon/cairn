@@ -1,4 +1,4 @@
-import { otelErrorMessage } from '@cairn/shared';
+import { otelErrorMessage, thrownErrorText } from '@cairn/shared';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { emitCompactionSpan, emitSummaryCallSpan } from '../../runtime-otel.js';
 
@@ -86,10 +86,7 @@ export function startSummaryCall(
         configuredTransport: item.details?.configuredTransport,
         fallbackTransport: item.details?.fallbackTransport,
       }));
-      const message =
-        error === undefined
-          ? undefined
-          : scrub(error instanceof Error ? error.message : String(error));
+      const message = error === undefined ? undefined : scrub(thrownErrorText(error));
       emitSummaryCallSpan({
         ...scope,
         ...(stepId === null ? {} : { stepId }),
@@ -136,7 +133,7 @@ export function reportCompactionFailure(
   counts.set(stage, count);
   const rawClass = error instanceof Error ? error.name : typeof error;
   const errorClass = scope.scrub?.(rawClass) ?? rawClass;
-  const original = error instanceof Error ? error.message : String(error);
+  const original = thrownErrorText(error);
   const raw = scope.scrub?.(original) ?? original;
   const message = otelErrorMessage(
     scope.threadId === undefined ? raw : sink.scrub(scope.threadId, raw),

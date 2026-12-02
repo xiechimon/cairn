@@ -5,6 +5,7 @@ import { parseModelKey } from './records/model-display.js';
 
 export const TOOL_RESULT_KEEP_FULL = 3;
 export const TOOL_RESULT_MAX_CHARS = 1024;
+export const TOOL_OUTPUT_MAX_BYTES = 32_768;
 export const PUSH_HOOK_OUTPUT_MAX_CHARS = 4_000;
 export const ANTHROPIC_SHORT_TTL_MS = 5 * 60_000;
 export const ANTHROPIC_LONG_TTL_MS = 60 * 60_000;
@@ -324,4 +325,26 @@ export function boundUtf8HeadTail(text: string, maxBytes: number): string {
   const tail = text.slice(tailStart);
   const keptBytes = encoder.encode(head).byteLength + encoder.encode(tail).byteLength;
   return `${head}${marker(Math.max(1, totalBytes - keptBytes))}${tail}`;
+}
+
+export function sharedPrefixLength(a: readonly string[], b: readonly string[]): number {
+  let len = 0;
+  while (len < a.length && len < b.length && a[len] === b[len]) len += 1;
+  return len;
+}
+
+export function boundToolResultTextContent<T extends { type: string; text?: string }>(
+  content: readonly T[],
+  maxBytes = TOOL_OUTPUT_MAX_BYTES,
+): (T | SlimTextBlock)[] | null {
+  const textBlocks = content.filter(
+    (block): block is T & { type: 'text'; text: string } =>
+      block.type === 'text' && typeof block.text === 'string',
+  );
+  if (textBlocks.length === 0) return null;
+  const joined = textBlocks.map((block) => block.text).join('\n');
+  if (new TextEncoder().encode(joined).byteLength <= maxBytes) return null;
+  const bounded = boundUtf8HeadTail(joined, maxBytes);
+  const nonText = content.filter((block) => block.type !== 'text');
+  return [{ type: 'text', text: bounded }, ...nonText];
 }

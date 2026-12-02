@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire as createImageRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { INLINE_IMAGE_MIME_BY_EXT } from '@cairn/shared';
+import { boundRequestImages, INLINE_IMAGE_MIME_BY_EXT } from '@cairn/shared';
 import type { ImageContent, Message } from '@earendil-works/pi-ai';
 import { createPhotonImages } from '@earendil-works/pi-durable/images';
 import { DEFAULT_IMAGE_LIMITS, type ImageProcessor } from '@earendil-works/pi-durable/tools';
@@ -34,33 +34,11 @@ export async function prepareCoordinatorImage(
 }
 
 export function boundCoordinatorImages(messages: readonly Message[]): Message[] {
-  let bytesLeft = DEFAULT_IMAGE_LIMITS.maxBytes;
-  let imagesLeft = 20;
-  return messages
-    .toReversed()
-    .map((message): Message => {
-      if (message.role !== 'user' && message.role !== 'toolResult') return message;
-      if (typeof message.content === 'string') return message;
-      const content = message.content
-        .toReversed()
-        .map((block) => {
-          if (block.type !== 'image') return block;
-          if (
-            !inlineMimeTypes.has(block.mimeType) ||
-            block.data.length > bytesLeft ||
-            imagesLeft === 0
-          ) {
-            return {
-              type: 'text' as const,
-              text: '[Image omitted from this request to stay within provider limits; use attachment to read it again.]',
-            };
-          }
-          bytesLeft -= block.data.length;
-          imagesLeft--;
-          return block;
-        })
-        .reverse();
-      return { ...message, content };
-    })
-    .reverse();
+  return boundRequestImages(messages, {
+    allowedMimeTypes: inlineMimeTypes,
+    maxBytes: DEFAULT_IMAGE_LIMITS.maxBytes,
+    maxImages: 20,
+    omittedText:
+      '[Image omitted from this request to stay within provider limits; use attachment to read it again.]',
+  });
 }

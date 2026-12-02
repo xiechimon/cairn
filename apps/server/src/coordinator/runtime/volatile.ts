@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  sharedPrefixLength,
   shortEvent,
   transcriptPromptRowId,
   turnStateDelta,
@@ -271,12 +272,6 @@ function turnStateOf(section: string): string | undefined {
   return TURN_STATE.exec(section)?.[2];
 }
 
-function sharedLength(a: readonly string[], b: readonly string[]): number {
-  let length = 0;
-  while (length < a.length && length < b.length && a[length] === b[length]) length++;
-  return length;
-}
-
 function slimWatermarkOf(original: readonly Message[], projected: readonly Message[]): number {
   let watermark = 0;
   for (let i = 0; i < projected.length && i < original.length; i++) {
@@ -321,7 +316,7 @@ export function volatileContextExtension(
               : undefined;
           const frozen =
             reused !== undefined
-              ? sharedLength(reused.sources, sources)
+              ? sharedPrefixLength(reused.sources, sources)
               : (hydratedWarm?.sentCount ?? 0);
           const shortened = shortenEarlierEvents(request.messages, stepId);
           const projected = projectWarmMessages(shortened);

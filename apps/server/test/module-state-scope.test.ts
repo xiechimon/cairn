@@ -48,8 +48,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/coordinator/runtime/image-text.ts:sharedImageTextCache':
     'content-addressed memo keyed on image sha256; identical input yields identical output',
   'apps/server/src/coordinator/runtime/images.ts:inlineMimeTypes': 'constant lookup table',
-  'apps/server/src/coordinator/runtime/tool-args-repair.ts:VALUE_START': 'constant lookup table',
-  'apps/server/src/coordinator/runtime/tool-args-repair.ts:JSON_ESCAPE': 'constant lookup table',
   'apps/server/src/coordinator/steer-withdrawals.ts:steerWithdrawals':
     'in-server coordinator runtime registry keyed on unique stepIds; the coordinator is a process-level singleton',
   'apps/server/src/db/agent-layer-upgrade.ts:REVIEWER_PERSONAS': 'constant lookup table',

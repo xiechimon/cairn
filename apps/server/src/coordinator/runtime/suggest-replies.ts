@@ -1,11 +1,12 @@
-import { type ModelUsage, sanitizeQuickReplies } from '@cairn/shared';
-import type { Context } from '@earendil-works/chord/context';
 import {
-  type AssistantMessage,
-  getSystemMessageText,
-  type Message,
-  type Usage,
-} from '@earendil-works/pi-ai';
+  accumulateModelUsage,
+  extractTextBlocks,
+  type ModelUsage,
+  observationInputMessages,
+  sanitizeQuickReplies,
+} from '@cairn/shared';
+import type { Context } from '@earendil-works/chord/context';
+import { type AssistantMessage, getSystemMessageText, type Message } from '@earendil-works/pi-ai';
 import type { Models } from '@earendil-works/pi-ai/models';
 import { emitCoordinatorTurnSpans } from '../../runtime-otel.js';
 import type { ModelRef } from './compaction.js';
@@ -45,25 +46,14 @@ export function repliesFromModelText(text: string): string[] {
 }
 
 function suggestionUsage(message: AssistantMessage): ModelUsage {
-  const usage: Usage = message.usage;
-  return {
-    model: `${message.provider}/${message.model}`,
+  const { usage } = message;
+  return accumulateModelUsage(undefined, `${message.provider}/${message.model}`, {
     input: usage.input,
     output: usage.output,
     cacheRead: usage.cacheRead,
     cacheWrite: usage.cacheWrite,
-    ...(usage.cost.total !== 0
-      ? {
-          cost: {
-            input: usage.cost.input,
-            output: usage.cost.output,
-            cacheRead: usage.cost.cacheRead,
-            cacheWrite: usage.cost.cacheWrite,
-            total: usage.cost.total,
-          },
-        }
-      : {}),
-  };
+    ...(usage.cost.total !== 0 ? { cost: usage.cost } : {}),
+  });
 }
 
 export async function requestSuggestedReplies(
@@ -84,14 +74,7 @@ export async function requestSuggestedReplies(
     const message = messages[i];
     if (message?.role !== 'user' && message?.role !== 'assistant') continue;
     if (message.role === 'assistant' && message.stopReason !== 'stop') continue;
-    const text =
-      typeof message.content === 'string'
-        ? message.content.trim()
-        : message.content
-            .filter((block) => block.type === 'text')
-            .map((block) => block.text)
-            .join('\n')
-            .trim();
+    const text = extractTextBlocks(message.content);
     if (text === '') continue;
     const chars = [...text];
     recent.push({
@@ -142,10 +125,7 @@ export async function requestSuggestedReplies(
     },
   );
   if (budgetBlocked) return null;
-  const text = reply.content
-    .filter((block) => block.type === 'text')
-    .map((block) => block.text)
-    .join('');
+  const text = extractTextBlocks(reply.content, '');
   const replies = reply.stopReason === 'stop' ? repliesFromModelText(text) : [];
   return { replies, usage: suggestionUsage(reply), message: reply, messages: requestMessages };
 }
@@ -165,10 +145,7 @@ function recordSuggestionSpan(
       finishReason: reply.stopReason,
       usage: reply.usage,
       costUsd: reply.usage.cost.total,
-      input: messages.map((message) => ({
-        role: message.role,
-        content: message.role === 'system' ? getSystemMessageText(message) : message.content,
-      })),
+      input: observationInputMessages(messages, getSystemMessageText),
       output: { role: reply.role, content: reply.content },
     },
   ]);

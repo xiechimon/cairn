@@ -3,6 +3,8 @@ import {
   coordinatorTextSourceId,
   coordinatorThinkingSourceId,
   coordinatorToolSourceId,
+  extractTextBlocks,
+  extractThinkingBlocks,
   type TranscriptRow,
 } from '@cairn/shared';
 import type { AssistantMessage, ToolResultMessage } from '@earendil-works/pi-ai';
@@ -14,20 +16,6 @@ import {
   ToolResultEntry,
 } from '@earendil-works/pi-durable';
 import type { MachineApi } from './machine-api.js';
-
-function textBlocks(message: AssistantMessage): string {
-  return message.content
-    .flatMap((block) => (block.type === 'text' ? [block.text] : []))
-    .join('\n')
-    .trim();
-}
-
-function thinkingBlocks(message: AssistantMessage): string {
-  return message.content
-    .flatMap((block) => (block.type === 'thinking' ? [block.thinking] : []))
-    .join('\n')
-    .trim();
-}
 
 export interface EntryRow {
   row: TranscriptRow;
@@ -94,7 +82,7 @@ export function entryRowSources(
         },
       });
     }
-    const thinking = thinkingBlocks(message);
+    const thinking = extractThinkingBlocks(message.content);
     if (thinking !== '') {
       rows.push({
         entryId: String(entry.id),
@@ -106,7 +94,7 @@ export function entryRowSources(
         },
       });
     }
-    const text = textBlocks(message);
+    const text = extractTextBlocks(message.content);
     if (text !== '') {
       rows.push({
         entryId: String(entry.id),
@@ -161,7 +149,7 @@ function liveStateOf(view: ConversationView): {
   const message = live?.generation?.message;
   return {
     ...(live?.run?.taskId === undefined ? {} : { taskId: live.run.taskId }),
-    text: message === undefined ? '' : textBlocks(message),
+    text: message === undefined ? '' : extractTextBlocks(message.content),
     ...(message?.timestamp === undefined ? {} : { timestamp: message.timestamp }),
   };
 }

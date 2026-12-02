@@ -21,24 +21,34 @@ import type {
 } from '@cairn/shared';
 import {
   ANTHROPIC_SHORT_TTL_MS,
-  boundUtf8HeadTail,
+  accumulateModelUsage,
+  boundToolResultTextContent,
   cacheTtlMsFor,
+  contextHasImages,
   createThinkingBindingGuard,
   ENV_VARS,
+  ensureModelImageInput,
   failureEndsStepNow,
+  findCatalogModel,
   LANGFUSE_ATTR,
+  mergeProviderCompat,
   observationAttributes,
-  piCatalogFallbackOrder,
-  piCatalogProviderId,
-  pipeStreamRetriedBeforeContent,
+  observationInputMessages,
+  type PiCatalogSource,
   previewedResultId,
   projectWarmMessages,
+  protocolCompatFlip,
   resolveCacheRetentionTier,
+  resolveModelFieldDefaults,
+  retriedAssistantStream,
+  sharedPrefixLength,
   slimMessageText,
-  strippedCatalogModelId,
   THINKING_LEVELS,
+  TOOL_OUTPUT_MAX_BYTES,
   TOOL_RESULT_KEEP_FULL,
   TOOL_RESULT_MAX_CHARS,
+  thrownErrorText,
+  toPiImages,
   contextTokensOf as usageContextTokens,
 } from '@cairn/shared';
 import {
@@ -259,22 +269,9 @@ export async function summarizeCompactionTranscript(
   }
 }
 
-interface PiImageContent {
-  type: 'image';
-  data: string;
-  mimeType: string;
-}
-
-export function toPiImages(images: readonly DeliveredImage[]): PiImageContent[] {
-  return images.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }));
-}
-
-export function ensureImageInput(model: { input: ('text' | 'image')[] }): void {
-  if (model.input.includes('image')) return;
-  model.input = [...model.input, 'image'];
-}
-
 const PI_READONLY_TOOLS = ['read', 'bash'];
+
+export { ensureModelImageInput as ensureImageInput, toPiImages } from '@cairn/shared';
 
 export function builtinToolNames(readOnly: boolean): readonly string[] {
   return readOnly ? PI_READONLY_TOOLS : PI_BUILTIN_TOOLS;
@@ -455,14 +452,8 @@ function headerOf(title: string): string {
 
 const MODELS_JSON_KEY_PLACEHOLDER = 'per-step';
 
-export const PI_TOOL_OUTPUT_MAX_BYTES = 32_768;
+export const PI_TOOL_OUTPUT_MAX_BYTES = TOOL_OUTPUT_MAX_BYTES;
 const PI_SLIM_BATCH_SIZE = 8;
-
-function sharedPrefixLength(a: readonly string[], b: readonly string[]): number {
-  let len = 0;
-  while (len < a.length && len < b.length && a[len] === b[len]) len += 1;
-  return len;
-}
 
 function createPiColdSlimExtension(
   options: { now?: () => number; slimBeforeRetry?: boolean } = {},
@@ -483,15 +474,8 @@ function createPiColdSlimExtension(
         slimmedBefore = 0;
       });
       pi.on('tool_result', (event) => {
-        const textBlocks = event.content.filter(
-          (block): block is { type: 'text'; text: string } => block.type === 'text',
-        );
-        if (textBlocks.length === 0) return;
-        const joined = textBlocks.map((block) => block.text).join('\n');
-        if (Buffer.byteLength(joined, 'utf8') <= PI_TOOL_OUTPUT_MAX_BYTES) return;
-        const bounded = boundUtf8HeadTail(joined, PI_TOOL_OUTPUT_MAX_BYTES);
-        const nonText = event.content.filter((block) => block.type !== 'text');
-        return { content: [{ type: 'text', text: bounded }, ...nonText] };
+        const bounded = boundToolResultTextContent(event.content, PI_TOOL_OUTPUT_MAX_BYTES);
+        return bounded === null ? undefined : { content: bounded };
       });
       pi.on('context', (event, ctx) => {
         const messages = event.messages;
@@ -519,16 +503,9 @@ function createPiColdSlimExtension(
           }
         }
         const imageCutoff = Math.max(0, messages.length - keepRecent);
-        let hasPendingImages = false;
-        for (let i = slimmedBefore; i < imageCutoff; i += 1) {
-          const msg = messages[i] as { role: string; content?: unknown } | undefined;
-          if ((msg?.role === 'user' || msg?.role === 'toolResult') && Array.isArray(msg.content)) {
-            if (msg.content.some((block) => (block as { type?: unknown }).type === 'image')) {
-              hasPendingImages = true;
-              break;
-            }
-          }
-        }
+        const hasPendingImages = contextHasImages(
+          messages.slice(slimmedBefore, imageCutoff) as { role: string; content?: unknown }[],
+        );
         if (frozen === 0 || pendingSlimTools >= PI_SLIM_BATCH_SIZE || hasPendingImages) {
           const next = projectWarmMessages(messages, {
             includeCurrentTurn: true,
@@ -559,22 +536,7 @@ const learnedCompat = new Map<string, ProviderCompat>();
 
 const lastServerCompat = new Map<string, string>();
 
-export function protocolCompatFlip(errorMessage: string): Partial<ProviderCompat> | null {
-  if (/model does not support this protocol/i.test(errorMessage)) {
-    return { maxTokensField: 'max_tokens', supportsStore: false };
-  }
-  if (
-    /unsupported parameter(?:(?!unsupported parameter)[^\n])*max_completion_tokens/i.test(
-      errorMessage,
-    )
-  ) {
-    return { maxTokensField: 'max_tokens' };
-  }
-  if (/unsupported parameter(?:(?!unsupported parameter)[^\n])*\bstore\b/i.test(errorMessage)) {
-    return { supportsStore: false };
-  }
-  return null;
-}
+export { protocolCompatFlip } from '@cairn/shared';
 
 export function adaptProviderCompat(
   provider: ProviderConfig,
@@ -813,34 +775,7 @@ export function mapPiSessionEvent(event: AgentSessionEventLike, state: MapState)
       if (!msg) return [];
       if (msg.role === 'assistant' && msg.usage && msg.provider && msg.model) {
         const key = `${msg.provider}/${msg.model}`;
-        const prev = state.usage.get(key) ?? {
-          model: key,
-          input: 0,
-          output: 0,
-          cacheRead: 0,
-          cacheWrite: 0,
-        };
-        const next: ModelUsage = {
-          model: key,
-          input: prev.input + (msg.usage.input ?? 0),
-          output: prev.output + (msg.usage.output ?? 0),
-          cacheRead: prev.cacheRead + (msg.usage.cacheRead ?? 0),
-          cacheWrite: prev.cacheWrite + (msg.usage.cacheWrite ?? 0),
-        };
-        const cost = msg.usage.cost;
-        if (cost !== undefined) {
-          const pc = prev.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
-          next.cost = {
-            input: pc.input + (cost.input ?? 0),
-            output: pc.output + (cost.output ?? 0),
-            cacheRead: pc.cacheRead + (cost.cacheRead ?? 0),
-            cacheWrite: pc.cacheWrite + (cost.cacheWrite ?? 0),
-            total: pc.total + (cost.total ?? 0),
-          };
-        } else if (prev.cost !== undefined) {
-          next.cost = prev.cost;
-        }
-        state.usage.set(key, next);
+        state.usage.set(key, accumulateModelUsage(state.usage.get(key), key, msg.usage));
         const context = contextTokensOf(msg);
         if (context > 0) state.lastContext = { model: key, tokens: context };
       }
@@ -1053,7 +988,7 @@ export class PiSessionHandle implements AgentSessionHandle {
     if (this.closed || this.stopping) throw new Error('Pi session is closed or stopping');
     const piImages = images !== undefined && images.length > 0 ? toPiImages(images) : undefined;
     if (piImages !== undefined && this.model !== null) {
-      ensureImageInput(this.model);
+      ensureModelImageInput(this.model);
     }
     return new Promise<void>((resolve, reject) => {
       const pending = {
@@ -1227,13 +1162,7 @@ export class PiBackend implements AgentBackend {
         spans === undefined || summary
           ? undefined
           : observationAttributes({
-              input: redact(
-                context.messages.map((message) => ({
-                  role: message.role,
-                  content:
-                    message.role === 'system' ? getSystemMessageText(message) : message.content,
-                })),
-              ),
+              input: redact(observationInputMessages(context.messages, getSystemMessageText)),
             })[LANGFUSE_ATTR.input];
       const start = () => streamSimple(requestModel, context, { ...guarded, fetch: ceilingFetch });
       const stream = bound
@@ -1286,8 +1215,7 @@ export class PiBackend implements AgentBackend {
           try {
             pi.registerMcpServer(endpoint.slug, mcpServerConfig(endpoint));
           } catch (err) {
-            const reason = err instanceof Error ? err.message : String(err);
-            onMcpLog?.(connectFailedLine(endpoint.slug, reason));
+            onMcpLog?.(connectFailedLine(endpoint.slug, thrownErrorText(err)));
           }
         }
       },
@@ -1355,9 +1283,13 @@ export class PiBackend implements AgentBackend {
                     const text = await relay(def.name, params ?? {});
                     return { content: hostToolContent(def.name, text), details: {} };
                   } catch (err) {
-                    const msg = err instanceof Error ? err.message : String(err);
                     return {
-                      content: [{ type: 'text' as const, text: `${def.name} rejected: ${msg}` }],
+                      content: [
+                        {
+                          type: 'text' as const,
+                          text: `${def.name} rejected: ${thrownErrorText(err)}`,
+                        },
+                      ],
                       details: {},
                     };
                   }
@@ -1376,9 +1308,10 @@ export class PiBackend implements AgentBackend {
               const text = await def.execute(params ?? {});
               return { content: [{ type: 'text' as const, text }], details: {} };
             } catch (err) {
-              const msg = err instanceof Error ? err.message : String(err);
               return {
-                content: [{ type: 'text' as const, text: `${def.name} failed: ${msg}` }],
+                content: [
+                  { type: 'text' as const, text: `${def.name} failed: ${thrownErrorText(err)}` },
+                ],
                 details: {},
               };
             }
@@ -1465,7 +1398,7 @@ export class PiBackend implements AgentBackend {
           ? opts.promptImages
           : undefined;
       if (promptImages !== undefined) {
-        ensureImageInput(model);
+        ensureModelImageInput(model);
       }
       handle.notePromptSent();
       const sent =
@@ -1473,8 +1406,7 @@ export class PiBackend implements AgentBackend {
           ? session.prompt(opts.prompt, { images: toPiImages(promptImages) })
           : session.prompt(opts.prompt);
       void sent.catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err);
-        handle.emitBackendError(`session.prompt rejected: ${message}`);
+        handle.emitBackendError(`session.prompt rejected: ${thrownErrorText(err)}`);
       });
     }
     return handle;
@@ -1486,45 +1418,7 @@ function retriedBeforeContent(
   start: () => AssistantMessageEventStream,
   retry: (error: AssistantMessage) => boolean,
 ): AssistantMessageEventStream {
-  const out = createAssistantMessageEventStream();
-  void pipeStreamRetriedBeforeContent(
-    start,
-    (event) => (event.type === 'error' ? event.error : undefined),
-    retry,
-    (event) => out.push(event),
-  ).catch((error) =>
-    out.end({
-      role: 'assistant',
-      content: [],
-      api: model.api,
-      provider: model.provider,
-      model: model.id,
-      usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: 'error',
-      errorMessage: String(error),
-      timestamp: Date.now(),
-    }),
-  );
-  return out;
-}
-
-function mergedCompat(provider: ProviderConfig): ProviderCompat | undefined {
-  const merged: ProviderCompat = {
-    ...learnedCompat.get(provider.providerId),
-    ...provider.compat,
-  };
-  const hasAny =
-    merged.supportsDeveloperRole !== undefined ||
-    merged.maxTokensField !== undefined ||
-    merged.supportsStore !== undefined;
-  return hasAny ? merged : undefined;
+  return retriedAssistantStream(createAssistantMessageEventStream, model, start, retry);
 }
 
 function isBuiltinProvider(providerId: string): providerId is BuiltinProvider {
@@ -1537,40 +1431,22 @@ function builtinModelIds(providerId: string): ReadonlySet<string> {
   return new Set(getAllBuiltinModels(providerId).map((model) => model.id));
 }
 
-function findCatalogEntry(
-  providers: readonly string[],
-  api: string,
-  predicate: (model: Model<Api>) => boolean,
-): Model<Api> | undefined {
-  for (const id of providers) {
-    if (!isBuiltinProvider(id)) continue;
-    const hit = getAllBuiltinModels(id).find(
-      (model): model is Model<Api> => model.api === api && 'reasoning' in model && predicate(model),
-    );
-    if (hit !== undefined) return hit;
-  }
-  return undefined;
-}
+const PI_ALL_CATALOG: PiCatalogSource<Model<Api>> = {
+  get builtinProviders() {
+    return getBuiltinProviders();
+  },
+  modelsOf: (id) =>
+    isBuiltinProvider(id)
+      ? getAllBuiltinModels(id).filter((model): model is Model<Api> => 'reasoning' in model)
+      : [],
+};
 
 function catalogEntry(provider: ProviderConfig, modelId: string): Model<Api> | undefined {
-  const catalogId = piCatalogProviderId(provider.providerId);
-  const api = provider.api ?? 'openai-completions';
-  if (isBuiltinProvider(catalogId)) {
-    return getAllBuiltinModels(catalogId).find(
-      (model): model is Model<Api> =>
-        model.api === api && 'reasoning' in model && model.id === modelId,
-    );
-  }
-  const providers = piCatalogFallbackOrder(getBuiltinProviders(), api);
-  const exact = findCatalogEntry(providers, api, (model) => model.id === modelId);
-  if (exact !== undefined) return exact;
-  const bare = strippedCatalogModelId(modelId);
-  if (bare === undefined) return undefined;
-  return findCatalogEntry(
-    providers,
-    api,
-    (model) => model.id === bare || strippedCatalogModelId(model.id) === bare,
-  );
+  return findCatalogModel(PI_ALL_CATALOG, {
+    providerId: provider.providerId,
+    modelId,
+    api: provider.api ?? 'openai-completions',
+  });
 }
 
 export function materializeProvider(modelsPath: string, provider: ProviderConfig): void {
@@ -1589,7 +1465,7 @@ export function materializeProvider(modelsPath: string, provider: ProviderConfig
       })
     : {};
   const providers = raw.providers ?? {};
-  const compat = mergedCompat(provider);
+  const compat = mergeProviderCompat(learnedCompat.get(provider.providerId), provider.compat);
   const builtin = builtinModelIds(provider.providerId);
   const declared = (provider.models ?? []).filter((m) => !builtin.has(m.id));
   providers[provider.providerId] = {
@@ -1603,6 +1479,7 @@ export function materializeProvider(modelsPath: string, provider: ProviderConfig
       : {
           models: declared.map((m) => {
             const entry = catalogEntry(provider, m.id);
+            const resolved = resolveModelFieldDefaults(m, entry, CUSTOM_MODEL_DEFAULTS);
             return {
               id: m.id,
               name: m.name,
@@ -1617,26 +1494,10 @@ export function materializeProvider(modelsPath: string, provider: ProviderConfig
                       : {}),
                     ...(entry.compat !== undefined ? { compat: entry.compat } : {}),
                   }),
-              ...(m.cost !== undefined
-                ? { cost: m.cost }
-                : entry?.cost !== undefined
-                  ? { cost: entry.cost }
-                  : {}),
-              ...(m.contextWindow !== undefined
-                ? { contextWindow: m.contextWindow }
-                : entry?.contextWindow !== undefined
-                  ? { contextWindow: entry.contextWindow }
-                  : {}),
-              ...(m.maxTokens !== undefined
-                ? { maxTokens: m.maxTokens }
-                : entry?.maxTokens !== undefined
-                  ? { maxTokens: entry.maxTokens }
-                  : {}),
-              ...(m.input !== undefined
-                ? { input: m.input }
-                : entry?.input !== undefined
-                  ? { input: entry.input }
-                  : {}),
+              cost: resolved.cost,
+              contextWindow: resolved.contextWindow,
+              maxTokens: resolved.maxTokens,
+              ...(resolved.input !== undefined ? { input: resolved.input } : {}),
             };
           }),
         }),

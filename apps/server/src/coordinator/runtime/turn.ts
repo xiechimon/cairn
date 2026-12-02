@@ -1,6 +1,7 @@
 import {
   type ClaimedStep,
   contextTokensOf,
+  extractTextBlocks,
   isMailWakeText,
   type MachineDoneBody,
   type ModelUsage,
@@ -93,9 +94,7 @@ function turnUsage(answer: AssistantMessage, entries: readonly EntryRecord[]): M
       message?.role === 'toolResult' &&
       message.toolName === SUBAGENT_TOOL_NAME
     ) {
-      const text = message.content
-        .flatMap((block) => (block.type === 'text' ? [block.text] : []))
-        .join('');
+      const text = extractTextBlocks(message.content, '');
       try {
         const parsed = subagentToolResultSchema.safeParse(JSON.parse(text));
         if (parsed.success) {

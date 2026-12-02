@@ -1,3 +1,4 @@
+import { zeroPiUsage } from '@cairn/shared';
 import type { Context } from '@earendil-works/chord/context';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { defineEntry, type Harness } from '@earendil-works/pi-durable';
@@ -20,14 +21,7 @@ function stoppedReply(timestamp: number): AssistantMessage {
     api: 'anthropic-messages',
     provider: 'cairn',
     model: 'stopped-note',
-    usage: {
-      input: 0,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalTokens: 0,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-    },
+    usage: zeroPiUsage(),
     stopReason: 'stop',
     timestamp,
   };

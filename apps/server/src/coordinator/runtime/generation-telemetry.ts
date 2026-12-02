@@ -2,6 +2,7 @@ import {
   type Attributes,
   LANGFUSE_ATTR,
   observationAttributes,
+  observationInputMessages,
   otelErrorMessage,
 } from '@cairn/shared';
 import { getSystemMessageText } from '@earendil-works/pi-ai';
@@ -30,11 +31,7 @@ export function generationTelemetryExtension(
             requests.set(
               String(api.taskId),
               observationAttributes({
-                input: request.messages.map((message) => ({
-                  role: message.role,
-                  content:
-                    message.role === 'system' ? getSystemMessageText(message) : message.content,
-                })),
+                input: observationInputMessages(request.messages, getSystemMessageText),
               }),
             );
           } catch {

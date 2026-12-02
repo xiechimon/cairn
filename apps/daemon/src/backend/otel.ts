@@ -9,6 +9,7 @@ import {
   type ProviderModelRef,
   redactSecrets,
   type TokenCounts,
+  thrownErrorText,
 } from '@cairn/shared';
 import {
   type CairnSpan,
@@ -207,7 +208,7 @@ export class PiStepSpanSink {
       const redacted = redactSecrets(this.redact?.(spans) ?? spans).value as CairnSpan[];
       tracingFor(this.ctx, this.log).record(redacted);
     } catch (error) {
-      this.log?.(`otel push failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.log?.(`otel push failed: ${thrownErrorText(error)}`);
     }
   }
 }

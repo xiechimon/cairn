@@ -1,4 +1,4 @@
-import { CHIEF_TURN_STOPPED_KIND, dropMailFence, shortEvent } from '@cairn/shared';
+import { CHIEF_TURN_STOPPED_KIND, dropMailFence, shortEvent, zeroPiUsage } from '@cairn/shared';
 import type { Context } from '@earendil-works/chord/context';
 import type { Message } from '@earendil-works/pi-ai';
 import { AssistantEntry, type Harness, UserEntry } from '@earendil-works/pi-durable';
@@ -79,14 +79,7 @@ export function seedMessages(
   return out;
 }
 
-const usage = {
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-  totalTokens: 0,
-  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-};
+const usage = zeroPiUsage();
 
 export async function seedCoordinator(
   harness: Harness,

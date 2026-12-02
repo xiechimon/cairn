@@ -4,6 +4,7 @@ import {
   COORDINATOR_SUMMARY_MAX_CHARS,
   COORDINATOR_SUMMARY_PROMPT_HEAD,
   COORDINATOR_SUMMARY_TRANSCRIPT_MAX_CHARS,
+  extractTextBlocks,
   shortEvent,
 } from '@cairn/shared';
 import type {
@@ -100,14 +101,6 @@ export function coordinatorCompactionSettings(
   };
 }
 
-function textOf(content: Message['content']): string {
-  if (typeof content === 'string') return content;
-  return content
-    .flatMap((block) => (block.type === 'text' ? [block.text] : []))
-    .join('\n')
-    .trim();
-}
-
 function summaryBlockBody(text: string): string | null {
   const open = '<summary>\n';
   const start = text.indexOf(open);
@@ -189,7 +182,7 @@ export function splitPreviousSummary(messages: readonly Message[]): {
 } {
   const first = messages[0];
   if (first?.role !== 'user') return { previous: null, rest: messages };
-  const previous = summaryBlockBody(textOf(first.content));
+  const previous = summaryBlockBody(extractTextBlocks(first.content));
   return previous === null
     ? { previous: null, rest: messages }
     : { previous: stripCompactionState(previous), rest: messages.slice(1) };
@@ -199,12 +192,12 @@ export function transcriptLines(messages: readonly Message[]): string[] {
   const lines: string[] = [];
   for (const message of messages) {
     if (message.role === 'user') {
-      const text = textOf(message.content);
+      const text = extractTextBlocks(message.content);
       const event = shortEvent(text);
       if (event !== null) lines.push(`事件：${event}`);
       else if (text !== '') lines.push(`用户：${text}`);
     } else if (message.role === 'assistant') {
-      const text = textOf(message.content);
+      const text = extractTextBlocks(message.content);
       if (text !== '') lines.push(`总管：${text}`);
       for (const block of message.content) {
         if (block.type === 'toolCall') {
@@ -214,7 +207,7 @@ export function transcriptLines(messages: readonly Message[]): string[] {
         }
       }
     } else if (message.role === 'toolResult') {
-      const extract = toolResultExtract(textOf(message.content));
+      const extract = toolResultExtract(extractTextBlocks(message.content));
       if (extract !== '') {
         lines.push(`工具结果 ${message.toolName}${message.isError ? '（错误）' : ''}：${extract}`);
       }
@@ -352,7 +345,7 @@ async function completeSummary(
     if (reply.stopReason !== 'stop') {
       throw new Error(`summary request ended ${reply.stopReason}: ${reply.errorMessage ?? ''}`);
     }
-    const text = textOf(reply.content);
+    const text = extractTextBlocks(reply.content);
     const memoryPass =
       scope.stage === 'memory-consolidation' ||
       scope.stage === 'idle-memory-flush' ||

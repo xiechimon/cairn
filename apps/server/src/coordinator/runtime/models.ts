@@ -1,15 +1,19 @@
 import {
+  contextHasImages,
   createThinkingBindingGuard,
+  failedAssistantMessage,
+  IMAGE_OMITTED_NOTE,
+  IMAGE_REQUEST_TIMEOUT_MS,
+  NOT_AN_IMAGE_FAILURE,
   type ProviderConfig,
-  pipeStreamRetriedBeforeContent,
+  replaceContextImages,
+  retriedAssistantStream,
   streamEventCarriesContent,
 } from '@cairn/shared';
 import {
   type Api,
   type AssistantMessage,
   type AssistantMessageEvent,
-  type AssistantMessageEventStream,
-  type Context,
   createAssistantMessageEventStream,
   InMemoryCredentialStore,
   type Model,
@@ -20,71 +24,9 @@ import { createModels, type MutableModels } from '@earendil-works/pi-ai/models';
 import { resolveCacheRetentionTier } from './cold-slim.js';
 import { type KeyResolver, stepProvider } from './provider.js';
 
-export const IMAGE_REQUEST_TIMEOUT_MS = 90_000;
-export const IMAGE_OMITTED_NOTE = 'screenshot omitted: this model did not accept images';
-const NOT_AN_IMAGE_FAILURE = /\b(401|403|429)\b|unauthori[sz]ed|forbidden|rate.?limit|quota/i;
+export { IMAGE_OMITTED_NOTE, IMAGE_REQUEST_TIMEOUT_MS } from '@cairn/shared';
 
 type StreamArgs = Parameters<MutableModels['streamSimple']>;
-
-function hasImages(context: Context): boolean {
-  return context.messages.some(
-    (message) =>
-      message.role !== 'assistant' &&
-      typeof message.content !== 'string' &&
-      message.content.some((block) => block.type === 'image'),
-  );
-}
-
-function withoutImages(context: Context): Context {
-  return {
-    ...context,
-    messages: context.messages.map((message) => {
-      if (message.role === 'assistant' || typeof message.content === 'string') return message;
-      return {
-        ...message,
-        content: message.content.map((block) =>
-          block.type === 'image' ? { type: 'text' as const, text: IMAGE_OMITTED_NOTE } : block,
-        ),
-      };
-    }) as Context['messages'],
-  };
-}
-
-function failedStream(model: Model<Api>, error: unknown): AssistantMessage {
-  return {
-    role: 'assistant',
-    content: [],
-    api: model.api,
-    provider: model.provider,
-    model: model.id,
-    usage: {
-      input: 0,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalTokens: 0,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-    },
-    stopReason: 'error',
-    errorMessage: String(error),
-    timestamp: Date.now(),
-  };
-}
-
-function retriedBeforeContent(
-  model: Model<Api>,
-  start: () => AssistantMessageEventStream,
-  retry: (error: AssistantMessage) => boolean,
-): AssistantMessageEventStream {
-  const out = createAssistantMessageEventStream();
-  void pipeStreamRetriedBeforeContent(
-    start,
-    (event) => (event.type === 'error' ? event.error : undefined),
-    retry,
-    (event) => out.push(event),
-  ).catch((error) => out.end(failedStream(model, error)));
-  return out;
-}
 
 interface ResponseTiming {
   at: number;
@@ -127,7 +69,7 @@ export function createCoordinatorModels(
     if (model !== undefined) model.input = ['text'];
   };
   const streamSimple = (...[model, context, options]: StreamArgs) => {
-    if (!model.input.includes('image') || !hasImages(context)) {
+    if (!model.input.includes('image') || !contextHasImages(context.messages)) {
       return baseStream(model, context, options);
     }
     const out = createAssistantMessageEventStream();
@@ -151,7 +93,11 @@ export function createCoordinatorModels(
             out.push(event);
             return;
           }
-          const retry = baseStream(model, withoutImages(context), options);
+          const retry = baseStream(
+            model,
+            { ...context, messages: replaceContextImages(context.messages, IMAGE_OMITTED_NOTE) },
+            options,
+          );
           let recovered = false;
           for await (const next of retry) {
             if (next.type === 'done') recovered = true;
@@ -171,7 +117,7 @@ export function createCoordinatorModels(
         else held.push(event);
       }
     };
-    void run().catch((error) => out.end(failedStream(model, error)));
+    void run().catch((error) => out.end(failedAssistantMessage(model, error)));
     return out;
   };
   const binding = createThinkingBindingGuard();
@@ -191,7 +137,8 @@ export function createCoordinatorModels(
       onPayload: async (payload: unknown, payloadModel: typeof model) =>
         binding.apply(key, (await onPayload?.(payload, payloadModel)) ?? payload),
     };
-    return retriedBeforeContent(
+    return retriedAssistantStream(
+      createAssistantMessageEventStream,
       model,
       () => streamSimple(model, context, guarded),
       (error) => binding.reject(key, error.errorMessage ?? ''),
