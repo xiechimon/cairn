@@ -305,9 +305,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install fish and zsh for the login shell tests
-        run: command -v fish zsh >/dev/null || { bash scripts/ci-retry.sh sudo apt-get update -q && bash scripts/ci-retry.sh sudo apt-get install -y -q --no-install-recommends fish zsh; }
-
       - name: Select the tests this change can reach
         env:
           BASE_SHA: ${{ needs.changes.outputs.base-sha }}
@@ -319,6 +316,14 @@ jobs:
           if grep -q '"all":false' "$RUNNER_TEMP/vitest-selection.json"; then
             echo "CAIRN_VITEST_SELECTION=$RUNNER_TEMP/vitest-selection.json" >> "$GITHUB_ENV"
           fi
+
+      - name: Install fish and zsh for the login shell tests
+        run: |
+          if [ -n "${CAIRN_VITEST_SELECTION:-}" ] && ! grep -qE '(shell-env|host-shell-confinement|host-developer-access)\.test\.' "$CAIRN_VITEST_SELECTION"; then
+            echo "skipping fish/zsh install: no login-shell tests selected"
+            exit 0
+          fi
+          command -v fish zsh >/dev/null || { bash scripts/ci-retry.sh sudo apt-get update -q && bash scripts/ci-retry.sh sudo apt-get install -y -q --no-install-recommends fish zsh; }
 
       - name: Test (vitest, light project)
         run: VITEST_PROJECT_SET=light node scripts/test-temp-run.mjs -- pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }} ${CAIRN_VITEST_SELECTION:+--passWithNoTests}

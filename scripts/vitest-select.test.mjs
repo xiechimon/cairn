@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
 import {
   classifyChanges,
   gitChanges,
   mayReadRepo,
+  pruneSharedBarrelRelated,
   readsOutsideImports,
   SELECTOR_CONFIG,
   selectTests,
@@ -151,4 +153,88 @@ test('test files inside product source can be repo readers; product modules cann
 
 test('a commit the checkout does not have fails the selection instead of selecting nothing', () => {
   assert.throws(() => gitChanges('0123456789abcdef0123456789abcdef01234567', 'HEAD'), /git diff/);
+});
+
+test('shared barrel pruning targets consumers of exported symbols and excludes unrelated barrel consumers', () => {
+  const dir = makeTestTempDir('vitest-select-barrel-');
+  try {
+    mkdirSync(join(dir, 'packages/shared/src'), { recursive: true });
+    mkdirSync(join(dir, 'apps/server/src'), { recursive: true });
+    mkdirSync(join(dir, 'apps/web/src'), { recursive: true });
+    writeFileSync(
+      join(dir, 'packages/shared/package.json'),
+      JSON.stringify({ exports: { '.': './src/index.ts', './leaf': './src/node/leaf.ts' } }),
+    );
+    writeFileSync(
+      join(dir, 'packages/shared/src/index.ts'),
+      "export * from './alpha.js';\nexport * from './alpha-sibling.js';\nexport * from './beta.js';\nexport * from './with-default.js';\n",
+    );
+    writeFileSync(
+      join(dir, 'packages/shared/src/alpha.ts'),
+      'export const ALPHA_LIMIT = 150_000;\nexport type AlphaKind = "a";\n',
+    );
+    writeFileSync(
+      join(dir, 'packages/shared/src/alpha-sibling.ts'),
+      "import { ALPHA_LIMIT } from './alpha.js';\nexport const TWICE = ALPHA_LIMIT * 2;\n",
+    );
+    writeFileSync(
+      join(dir, 'packages/shared/src/alpha-sibling.test.ts'),
+      "import { TWICE } from './alpha-sibling.js';\nexport const x = TWICE;\n",
+    );
+    writeFileSync(
+      join(dir, 'packages/shared/src/beta.ts'),
+      'export const BETA_TEXT = "unrelated";\n',
+    );
+    writeFileSync(
+      join(dir, 'packages/shared/src/with-default.ts'),
+      'export default function defOnly() { return 1; }\n',
+    );
+    writeFileSync(
+      join(dir, 'apps/server/src/uses-alpha.ts'),
+      "import { ALPHA_LIMIT } from '@cairn/shared';\nexport const n = ALPHA_LIMIT;\n",
+    );
+    writeFileSync(
+      join(dir, 'apps/server/src/uses-twice.ts'),
+      "import { TWICE } from '@cairn/shared';\nexport const n2 = TWICE;\n",
+    );
+    writeFileSync(
+      join(dir, 'apps/web/src/uses-star.ts'),
+      "import * as shared from '@cairn/shared';\nexport const all = shared;\n",
+    );
+    writeFileSync(
+      join(dir, 'apps/web/src/uses-beta.ts'),
+      "import { BETA_TEXT } from '@cairn/shared';\nexport const b = BETA_TEXT;\n",
+    );
+
+    const pruned = pruneSharedBarrelRelated(dir, ['packages/shared/src/alpha.ts']);
+    assert.deepEqual(pruned.sort(), [
+      'apps/server/src/uses-alpha.ts',
+      'apps/server/src/uses-twice.ts',
+      'apps/web/src/uses-star.ts',
+      'packages/shared/src/alpha-sibling.test.ts',
+    ]);
+
+    assert.deepEqual(pruneSharedBarrelRelated(dir, ['packages/shared/src/with-default.ts']), [
+      'packages/shared/src/with-default.ts',
+    ]);
+    assert.deepEqual(pruneSharedBarrelRelated(dir, ['packages/shared/src/index.ts']), [
+      'packages/shared/src/index.ts',
+    ]);
+  } finally {
+    releaseTestTempDir(dir);
+  }
+});
+
+test('vitest-light selects affected tests before deciding whether fish and zsh must be installed', () => {
+  const workflow = readFileSync(
+    resolve(import.meta.dirname, '../.github/workflows/ci.yml'),
+    'utf8',
+  );
+  const lightSection =
+    workflow.split('\n  vitest-light:\n')[1]?.split('\n  vitest-integration:\n')[0] ?? '';
+  const selectIndex = lightSection.indexOf('Select the tests this change can reach');
+  const installShellIndex = lightSection.indexOf('Install fish and zsh for the login shell tests');
+  assert.ok(selectIndex > 0 && installShellIndex > selectIndex);
+  assert.match(lightSection, /CAIRN_VITEST_SELECTION/);
+  assert.match(lightSection, /skipping fish\/zsh install/);
 });
