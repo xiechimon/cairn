@@ -6286,25 +6286,6 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
             "queue": {
               "additionalProperties": false,
               "properties": {
-                "alternateMachines": {
-                  "items": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "machineId": {
-                        "type": "string",
-                      },
-                      "name": {
-                        "type": "string",
-                      },
-                    },
-                    "required": [
-                      "machineId",
-                      "name",
-                    ],
-                    "type": "object",
-                  },
-                  "type": "array",
-                },
                 "blocked": {
                   "additionalProperties": false,
                   "properties": {
@@ -6537,7 +6518,6 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
                   "enum": [
                     "offline",
                     "busy",
-                    "manual-switch",
                   ],
                   "type": "string",
                 },
@@ -8181,25 +8161,6 @@ exports[`body/envelope schema snapshots > stepJournalRow > stepJournalRow.json 1
     "queue": {
       "additionalProperties": false,
       "properties": {
-        "alternateMachines": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "machineId": {
-                "type": "string",
-              },
-              "name": {
-                "type": "string",
-              },
-            },
-            "required": [
-              "machineId",
-              "name",
-            ],
-            "type": "object",
-          },
-          "type": "array",
-        },
         "blocked": {
           "additionalProperties": false,
           "properties": {
@@ -8432,7 +8393,6 @@ exports[`body/envelope schema snapshots > stepJournalRow > stepJournalRow.json 1
           "enum": [
             "offline",
             "busy",
-            "manual-switch",
           ],
           "type": "string",
         },
@@ -10687,25 +10647,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                         "queue": {
                           "additionalProperties": false,
                           "properties": {
-                            "alternateMachines": {
-                              "items": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "machineId": {
-                                    "type": "string",
-                                  },
-                                  "name": {
-                                    "type": "string",
-                                  },
-                                },
-                                "required": [
-                                  "machineId",
-                                  "name",
-                                ],
-                                "type": "object",
-                              },
-                              "type": "array",
-                            },
                             "blocked": {
                               "additionalProperties": false,
                               "properties": {
@@ -10938,7 +10879,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                               "enum": [
                                 "offline",
                                 "busy",
-                                "manual-switch",
                               ],
                               "type": "string",
                             },
@@ -13228,25 +13168,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > chi
         {
           "additionalProperties": false,
           "properties": {
-            "alternateMachines": {
-              "items": {
-                "additionalProperties": false,
-                "properties": {
-                  "machineId": {
-                    "type": "string",
-                  },
-                  "name": {
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "machineId",
-                  "name",
-                ],
-                "type": "object",
-              },
-              "type": "array",
-            },
             "blocked": {
               "additionalProperties": false,
               "properties": {

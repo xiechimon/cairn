@@ -9,19 +9,11 @@ import { and, desc, eq, gte, inArray, isNotNull, isNull, like } from 'drizzle-or
 import type { Db } from '../db/client.js';
 import { build, chiefMessage, machine, step, stepQuota, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import { enabledAntigravitySubscriptionId } from './antigravity-subscriptions.js';
 import { BLOCKED_BY_HOLD } from './blockers.js';
 import { type ChiefDeps, coordinatorThreadRow, ensureChief } from './chief.js';
-import { enabledSubscriptionId } from './claude-subscriptions.js';
-import { enabledDevinSubscriptionId } from './devin-subscriptions.js';
 import { requiredGithubPushRepoForStep } from './dispatch-eligibility.js';
 import { projectOfTodo } from './git.js';
-import {
-  priorSessionOf,
-  targetUnavailable,
-  teamDefaultMachineId,
-  type WorkerStepFacts,
-} from './machine-routing.js';
+import { targetUnavailable, type WorkerStepFacts } from './machine-routing.js';
 import { effectiveModel } from './model-fallback.js';
 import { mergedCatalogModels } from './model-liveness.js';
 import { profileForStep } from './routing-rules.js';
@@ -93,26 +85,6 @@ function waitingByMachine(db: Db): Map<string, Map<string, PendingRow>> {
   return waiting;
 }
 
-function sessionStarted(db: Db, row: PendingRow): boolean {
-  const prior = priorSessionOf(
-    db,
-    row.stepRow,
-    row.buildRow,
-    {
-      claude: enabledSubscriptionId({ db }, row.todoRow.teamId),
-      devin: enabledDevinSubscriptionId({ db }, row.todoRow.teamId),
-      antigravity: enabledAntigravitySubscriptionId({ db }, row.todoRow.teamId),
-    },
-    profileForStep(db, row.todoRow, row.stepRow.kind, row.stepRow.id)?.provider ?? null,
-  );
-  return !prior.freshSession && prior.priorSessionId !== null;
-}
-
-function canRunOn(db: Db, row: PendingRow, target: MachineRow, now: number): boolean {
-  if (sessionStarted(db, row)) return false;
-  return placementFactsOk(db, row, target, now);
-}
-
 export function placementFactsOk(
   db: Db,
   row: PendingRow,
@@ -146,38 +118,6 @@ export function placementFactsOk(
     mergedCatalogModels(row.todoRow.teamId),
     now,
   );
-}
-
-function alternativeFor(
-  db: Db,
-  offline: MachineRow,
-  waiting: Map<string, PendingRow>,
-  now: number,
-): RunnerOfflineContent['alternative'] {
-  const defaultId = teamDefaultMachineId(db, offline.teamId);
-  const candidates = db
-    .select()
-    .from(machine)
-    .where(
-      and(
-        eq(machine.teamId, offline.teamId),
-        eq(machine.online, true),
-        isNotNull(machine.tokenHash),
-        isNull(machine.retiredAt),
-      ),
-    )
-    .all()
-    .filter((row) => row.id !== offline.id)
-    .sort((a, b) =>
-      a.id === defaultId ? -1 : b.id === defaultId ? 1 : a.name.localeCompare(b.name),
-    );
-  for (const candidate of candidates) {
-    const todoIds = [...waiting.values()]
-      .filter((row) => canRunOn(db, row, candidate, now))
-      .map((row) => row.todoRow.id);
-    if (todoIds.length > 0) return { machineId: candidate.id, name: candidate.name, todoIds };
-  }
-  return null;
 }
 
 function todoState(
@@ -238,7 +178,6 @@ function nextContent(
     ...current,
     machineName: runner.name,
     todos,
-    alternative: back || waiting === undefined ? null : alternativeFor(db, runner, waiting, now),
     backAt,
     recoveredAt: settled ? now : null,
   };
@@ -303,7 +242,6 @@ export function sweepOfflineRunners(deps: ChiefDeps, now: number = nowMs()): voi
         machineName: runner.name,
         lastSeenAt,
         todos: [],
-        alternative: null,
         backAt: null,
         recoveredAt: null,
       },
@@ -354,7 +292,7 @@ export function sweepOfflineRunners(deps: ChiefDeps, now: number = nowMs()): voi
     const runner = machines.get(parsed.data.machineId);
     const next =
       runner === undefined
-        ? { ...parsed.data, alternative: null, recoveredAt: now }
+        ? { ...parsed.data, recoveredAt: now }
         : nextContent(db, parsed.data, runner, waiting.get(runner.id), now);
     const text = JSON.stringify(next);
     if (text !== row.content) {

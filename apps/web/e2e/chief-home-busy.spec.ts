@@ -274,7 +274,6 @@ test.describe('chief unavailable (T4)', () => {
                 state: 'waiting',
               },
             ],
-            alternative: null,
             backAt: null,
             recoveredAt: null,
           }),

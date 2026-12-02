@@ -63,7 +63,7 @@ export const step = sqliteTable(
     claimedRepoId: integer('claimedRepoId'),
     targetMachineId: text('targetMachineId'),
     routedFromMachineId: text('routedFromMachineId'),
-    routedReason: text('routedReason').$type<'offline' | 'busy' | 'manual-switch' | null>(),
+    routedReason: text('routedReason').$type<'offline' | 'busy' | null>(),
     memoryTrace: json<ChiefMemoryTrace>('memoryTrace'),
     createdAt: epochMs('createdAt').notNull(),
   },

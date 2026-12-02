@@ -610,7 +610,6 @@ export interface QueueWait {
   kind: 'no-computer' | 'machine-offline';
   machine?: string;
   stepId?: string;
-  alternateMachines?: Array<{ machineId: string; name: string }>;
   lockReason?: 'active-session' | 'local-project' | 'explicit-pin' | 'host-subscription';
 }
 

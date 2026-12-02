@@ -3301,7 +3301,6 @@ export const EN: Record<string, string> = {
   保存个人资料: 'Save your profile',
   创建任务: 'Create the task',
   保存任务: 'Save the task',
-  切换运行电脑: "Change the task's computer",
   归档任务: 'Archive the task',
   标记已读: 'Mark as read',
   '交给 Coordinator': 'Hand the task to the Coordinator',

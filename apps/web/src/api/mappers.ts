@@ -2775,10 +2775,6 @@ export function mapChief(
               kind: waitKind,
               ...(turnQueue.waitingFor != null ? { machine: turnQueue.waitingFor.name } : {}),
               stepId: turnQueue.stepId,
-              ...(turnQueue.alternateMachines !== undefined &&
-              turnQueue.alternateMachines.length > 0
-                ? { alternateMachines: turnQueue.alternateMachines }
-                : {}),
               ...(turnQueue.lockReason !== undefined ? { lockReason: turnQueue.lockReason } : {}),
             },
           });

@@ -1298,12 +1298,6 @@ export function useApiMutations(teamId: string | undefined) {
         invalidateAll();
       },
     }),
-    runTodoOn: useMutation({
-      meta: { action: '切换运行电脑' },
-      mutationFn: (input: { todoId: string; machineId: string }) =>
-        api.post<TodoRecord>(`/api/todos/${input.todoId}/runner`, { machineId: input.machineId }),
-      onSuccess: invalidateAll,
-    }),
     stopAndDoneTodo: useMutation({
       meta: { action: '标记完成' },
       mutationFn: (id: string) =>

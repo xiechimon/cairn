@@ -21,7 +21,7 @@ Newcomer first: a first-time user who installs Cairn on a laptop and a Mac mini 
 | Preferred/sticky runner is under CPU/memory load while a backup is calm | Step silently overflows to calm runner with `routedReason: 'busy'` | `apps/server/test/seamless-runner-failover.test.ts` | this change |
 | Prior chief step ran on Runner A (`defaultMachineId` is Runner B); A is online & calm | Next chief turn prefers Runner A (`sticky`); when A goes offline, claims immediately on B | `apps/server/test/seamless-runner-failover.test.ts` | this change |
 | `local-project`, `explicit-pin`, or `host-subscription` runner is offline | Step remains pinned on that runner and waits; never hops to another machine | `apps/server/test/seamless-runner-failover.test.ts` | this change |
-| Zero eligible runners online | Step stays pending waiting cleanly with `alternative: null` | `apps/server/test/seamless-runner-failover.test.ts` | this change |
+| Zero eligible runners online | Step stays pending waiting cleanly without `alternative` | `apps/server/test/seamless-runner-failover.test.ts` | this change |
 | Same runner runs consecutive turns with no remote version change | Zero file/bundle download; workspace reused locally | `apps/daemon/test/workspace-sync.test.ts` | later: R2 |
 | Stale offline runner reconnects and pushes older workspace/bundle version | Server rejects with HTTP 409 version conflict; newer runner's state stays intact | `apps/server/test/workspace-sync.test.ts` | later: R2 |
 | Path traversal (`../`), symlink, excluded dirs (`node_modules`/`.venv`/`.git`), oversize (>5 MiB file or >25 MiB total) | Rejected or safely skipped without corrupting server or failing the turn | `apps/server/test/workspace-sync.test.ts` | later: R2 |

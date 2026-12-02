@@ -611,7 +611,7 @@ describe('GitHub push capability queue reason and presence repo list', () => {
     expect(claimed?.step.id).toBe(pending.stepId);
   });
 
-  test('runner-offline excludes alternatives lacking GitHub push write and recommends a capable alternative', async () => {
+  test('runner-offline notice omits alternative while claim rejects unauthenticated runner and picks push-capable runner', async () => {
     const w = setupWorld();
     const t0 = Date.now();
     const sweepAt = t0 + RUNNER_OFFLINE_NOTICE_MS + 10_000;
@@ -624,7 +624,7 @@ describe('GitHub push capability queue reason and presence repo list', () => {
       .set({ online: false, lastSeenAt: t0 })
       .where(eq(machineTable.id, offlineHome.machineId))
       .run();
-    await enrollMachine(w, {
+    const noGh = await enrollMachine(w, {
       name: 'runner-online-no-gh',
       capabilities: baseCapabilities({
         login: 'unauthenticated',
@@ -632,7 +632,12 @@ describe('GitHub push capability queue reason and presence repo list', () => {
         repos: [],
       }),
     });
-    insertPendingStep(w, { homeMachineId: offlineHome.machineId });
+    w.s.db
+      .update(teamTable)
+      .set({ defaultMachineId: offlineHome.machineId })
+      .where(eq(teamTable.id, w.s.team.id))
+      .run();
+    const inserted = insertPendingStep(w);
 
     sweepOfflineRunners(w.s.svc, sweepAt);
     const firstRow = w.s.db
@@ -642,25 +647,16 @@ describe('GitHub push capability queue reason and presence repo list', () => {
       .get();
     expect(firstRow).toBeDefined();
     const firstContent = JSON.parse(String(firstRow?.content)) as RunnerOfflineContent;
-    expect(firstContent.alternative).toBeNull();
+    expect('alternative' in firstContent).toBe(false);
+    expect(await claimAs(w, noGh.machineId)).toBeNull();
 
     const capable = await enrollMachine(w, {
       name: 'runner-online-with-gh',
       capabilities: baseCapabilities(pushReport('write', REPO, sweepAt + 1)),
     });
-    sweepOfflineRunners(w.s.svc, sweepAt + 1);
-    const secondRow = w.s.db
-      .select()
-      .from(chiefMessageTable)
-      .where(eq(chiefMessageTable.id, `runner-offline-${offlineHome.machineId}`))
-      .get();
-    const secondContent = JSON.parse(String(secondRow?.content)) as RunnerOfflineContent;
-    expect(secondContent.alternative).toEqual(
-      expect.objectContaining({
-        machineId: capable.machineId,
-        name: 'runner-online-with-gh',
-      }),
-    );
+    const claimed = await claimAs(w, capable.machineId);
+    expect(claimed?.step.id).toBe(inserted.stepId);
+    expect(claimed?.step.machineId).toBe(capable.machineId);
   });
 
   test('sweepUnplaceableSteps raises a no_machine alert with gh auth login guidance', async () => {
@@ -687,7 +683,7 @@ describe('GitHub push capability queue reason and presence repo list', () => {
     expect(alerts[0]?.snippet).toContain('gh auth login');
   });
 
-  test('runner-offline recommends an online runner lacking githubPush as an alternative', async () => {
+  test('runner-offline waits for capable runner and records waiting todo without alternative when online runner lacks githubPush', async () => {
     const w = setupWorld();
     const t0 = Date.now();
     const sweepAt = t0 + RUNNER_OFFLINE_NOTICE_MS + 10_000;
@@ -714,12 +710,9 @@ describe('GitHub push capability queue reason and presence repo list', () => {
       .get();
     expect(row).toBeDefined();
     const content = JSON.parse(String(row?.content)) as RunnerOfflineContent;
-    expect(content.alternative).toEqual(
-      expect.objectContaining({
-        machineId: olderOnline.machineId,
-        name: 'runner-online-old-daemon',
-      }),
-    );
+    expect('alternative' in content).toBe(false);
+    expect(content.todos.length).toBe(1);
+    void olderOnline;
   });
 
   test('sweepUnplaceableSteps does not raise a no_machine alert for an online runner without githubPush', async () => {

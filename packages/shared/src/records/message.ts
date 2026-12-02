@@ -310,9 +310,6 @@ export const runnerOfflineContentSchema = z.object({
       state: z.enum(['waiting', 'started', 'moved', 'gone']),
     }),
   ),
-  alternative: z
-    .object({ machineId: recordId, name: z.string(), todoIds: z.array(recordId) })
-    .nullable(),
   backAt: z.number().nullable(),
   recoveredAt: z.number().nullable(),
 });

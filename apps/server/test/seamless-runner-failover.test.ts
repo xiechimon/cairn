@@ -420,7 +420,7 @@ describe('seamless runner sticky preference & zero-wait auto-failover', () => {
     }
   });
 
-  test('when zero eligible runners are online, step waits for preferred runner and offline notice has alternative: null', async () => {
+  test('when zero eligible runners are online, step waits for preferred runner and offline notice omits alternative', async () => {
     const { s, a, b, projectId } = await setupPair();
     try {
       const offlineAt = Date.now() - RUNNER_OFFLINE_NOTICE_MS - 10_000;
@@ -451,7 +451,7 @@ describe('seamless runner sticky preference & zero-wait auto-failover', () => {
         .filter((row) => row.id.startsWith('runner-offline-'));
       expect(rows.length).toBeGreaterThan(0);
       const notice = JSON.parse(String(rows[0]!.content)) as RunnerOfflineContent;
-      expect(notice.alternative).toBeNull();
+      expect('alternative' in notice).toBe(false);
       void b;
     } finally {
       s.dispose();

@@ -121,7 +121,7 @@ export function claimPendingChiefStep(
     fallback?: StepFallbackRow | null;
     mcpGrant?: string[] | null;
     routedFromMachineId?: string | null;
-    routedReason?: 'offline' | 'busy' | 'manual-switch' | null;
+    routedReason?: 'offline' | 'busy' | null;
     stillAuthorized?: () => boolean;
   },
 ): StepRow | null {

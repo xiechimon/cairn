@@ -8,7 +8,7 @@ import {
   runnerOsOf,
   runnerOutOfWindow,
 } from '@cairn/shared';
-import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type build, machine, step, stepQuota, stepSubscription, team } from '../db/schema.js';
 import {
@@ -319,7 +319,6 @@ export type RouteLockReason =
 export interface CandidateResolution {
   claimableIds: string[];
   waitingForId: string | null;
-  alternateMachines: Array<{ machineId: string; name: string }>;
   failover?: { fromMachineId: string; reason: 'offline' | 'busy' };
   lockReason?: RouteLockReason;
 }
@@ -359,14 +358,12 @@ function byLoadThenRunning(
 function pinnedTo(
   pinnedId: string | null,
   eligibleOnline: readonly MachineRow[],
-  alternateMachines: CandidateResolution['alternateMachines'],
   lockReason: RouteLockReason,
 ): CandidateResolution {
   const claimable = pinnedId !== null && eligibleOnline.some((m) => m.id === pinnedId);
   return {
     claimableIds: claimable ? [pinnedId] : [],
     waitingForId: claimable ? null : pinnedId,
-    alternateMachines,
     lockReason,
   };
 }
@@ -375,9 +372,8 @@ function poolResolution(input: {
   db: Db;
   preferredId: string | null;
   eligibleOnline: readonly MachineRow[];
-  toAlternates: (excludeId: string | null) => CandidateResolution['alternateMachines'];
 }): CandidateResolution {
-  const { db, preferredId, eligibleOnline, toAlternates } = input;
+  const { db, preferredId, eligibleOnline } = input;
   if (preferredId === null) {
     const ranked = eligibleOnline
       .map((m) => ({ id: m.id, running: machineRunningCount(db, m.id), load: loadOf(m) }))
@@ -385,7 +381,6 @@ function poolResolution(input: {
     return {
       claimableIds: ranked.map((m) => m.id),
       waitingForId: null,
-      alternateMachines: toAlternates(null),
     };
   }
   const preferred = eligibleOnline.find((m) => m.id === preferredId);
@@ -400,14 +395,12 @@ function poolResolution(input: {
       return {
         claimableIds: calmBackups.map((b) => b.id),
         waitingForId: null,
-        alternateMachines: toAlternates(preferred.id),
         failover: { fromMachineId: preferred.id, reason: 'busy' },
       };
     }
     return {
       claimableIds: [preferred.id],
       waitingForId: null,
-      alternateMachines: toAlternates(preferred.id),
     };
   }
 
@@ -415,14 +408,12 @@ function poolResolution(input: {
     return {
       claimableIds: [],
       waitingForId: preferredId,
-      alternateMachines: toAlternates(preferredId),
     };
   }
 
   return {
     claimableIds: backups.map((b) => b.id),
     waitingForId: null,
-    alternateMachines: toAlternates(preferredId),
     failover: { fromMachineId: preferredId, reason: 'offline' },
   };
 }
@@ -447,25 +438,16 @@ export function resolveChiefCandidates(input: {
   const eligibleOnline = activeMachines.filter(
     (m) => isOnline(m) && chiefIneligibility(db, m, agentRow, provider, now) === null,
   );
-  const toAlternates = (excludeId: string | null) =>
-    eligibleOnline
-      .filter((m) => m.id !== excludeId)
-      .map((m) => ({ machineId: m.id, name: m.name }));
 
   if (input.targetMachineId !== null && machineCanReturn(db, input.targetMachineId)) {
-    return pinnedTo(
-      input.targetMachineId,
-      eligibleOnline,
-      toAlternates(input.targetMachineId),
-      'explicit-pin',
-    );
+    return pinnedTo(input.targetMachineId, eligibleOnline, 'explicit-pin');
   }
 
   if (stepRuntimeFor(provider) === 'antigravity') {
     const source = activeAntigravitySource(db, teamId);
     if (source.kind === 'host') {
       const hostId = source.login.runnerId;
-      return pinnedTo(hostId, eligibleOnline, toAlternates(hostId), 'host-subscription');
+      return pinnedTo(hostId, eligibleOnline, 'host-subscription');
     }
   }
 
@@ -481,7 +463,6 @@ export function resolveChiefCandidates(input: {
       ? ruleId
       : (stickyId ?? ruleId ?? fallbackMachineId(activeMachines, teamDefaultMachineId(db, teamId))),
     eligibleOnline,
-    toAlternates,
   });
 }
 
@@ -505,10 +486,6 @@ export function resolveWorkerCandidates(input: {
   const eligibleOnline = activeMachines.filter(
     (m) => isOnline(m) && workerIneligibility(db, m, facts, catalog, now) === null,
   );
-  const toAlternates = (excludeId: string | null) =>
-    eligibleOnline
-      .filter((m) => m.id !== excludeId)
-      .map((m) => ({ machineId: m.id, name: m.name }));
 
   if (facts.localProject || facts.localMerge) {
     const pinnedId =
@@ -516,23 +493,18 @@ export function resolveWorkerCandidates(input: {
       input.explicitOverrideMachineId ??
       input.ruleMachineId ??
       input.defaultMachineId;
-    return pinnedTo(pinnedId, eligibleOnline, [], 'local-project');
+    return pinnedTo(pinnedId, eligibleOnline, 'local-project');
   }
 
   if (input.explicitOverrideMachineId !== null) {
-    return pinnedTo(
-      input.explicitOverrideMachineId,
-      eligibleOnline,
-      toAlternates(input.explicitOverrideMachineId),
-      'explicit-pin',
-    );
+    return pinnedTo(input.explicitOverrideMachineId, eligibleOnline, 'explicit-pin');
   }
 
   if (stepRuntimeFor(facts.model.provider) === 'antigravity') {
     const source = activeAntigravitySource(db, teamId);
     if (source.kind === 'host') {
       const hostId = source.login.runnerId;
-      return pinnedTo(hostId, eligibleOnline, toAlternates(hostId), 'host-subscription');
+      return pinnedTo(hostId, eligibleOnline, 'host-subscription');
     }
   }
 
@@ -548,7 +520,6 @@ export function resolveWorkerCandidates(input: {
         facts.agentRow.requiredCapabilities?.os,
       ),
     eligibleOnline,
-    toAlternates,
   });
 }
 

@@ -13,7 +13,6 @@ const OFFLINE = {
   machineName: 'omarchy',
   lastSeenAt: 10_000,
   todos: [{ id: 'todo-1', seqNum: 9, title: 'Repair board counts', state: 'waiting' }],
-  alternative: null,
   backAt: null,
   recoveredAt: null,
 };

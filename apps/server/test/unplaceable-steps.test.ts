@@ -470,7 +470,6 @@ describe('an offline Runner with waiting tasks keeps one Coordinator status row 
       machineName: 'omarchy',
       lastSeenAt: at,
       todos: [],
-      alternative: null,
       backAt: at + 5_000,
       recoveredAt: at + 10_000,
     });
@@ -499,7 +498,7 @@ describe('an offline Runner with waiting tasks keeps one Coordinator status row 
     expect(all[0]?.id).toBe(first?.id);
   });
 
-  test('another online Runner is offered for a task picked onto the offline one, and the action routes the task there', async () => {
+  test('runner-offline notice omits alternative field while POST /api/todos/:id/runner still routes task manually', async () => {
     const w = await world();
     const omarchy = await machineOf(w, 'omarchy', { online: false });
     const mac = await machineOf(w, 'mac');
@@ -514,17 +513,16 @@ describe('an offline Runner with waiting tasks keeps one Coordinator status row 
     lastSeen(w, omarchy, now - RUNNER_OFFLINE_NOTICE_MS - 1_000);
     lastSeen(w, mac, now, true);
     sweepOfflineRunners(w.s.svc, now);
-    const alternative = notices(w)[0]?.alternative;
-    expect(alternative?.machineId).toBe(mac);
+    expect('alternative' in (notices(w)[0] ?? {})).toBe(false);
     const todoId = `todo-${stepId.slice('step-'.length)}`;
-    expect(alternative?.todoIds).toEqual([todoId]);
+    expect(notices(w)[0]?.todos.map((row) => row.id)).toEqual([todoId]);
     const res = await req(w.s.app, 'POST', `/api/todos/${todoId}/runner`, { machineId: mac });
     expect(res.status).toBe(200);
     const row = w.s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
     expect(row?.routeOverride?.machineId).toBe(mac);
     sweepOfflineRunners(w.s.svc, now + 30_000);
     expect(notices(w)[0]?.todos[0]?.state).toBe('moved');
-    expect(notices(w)[0]?.alternative).toBeNull();
+    expect('alternative' in (notices(w)[0] ?? {})).toBe(false);
   });
 
   test('a task whose session already started does not get held in offline notice when another Runner is online', async () => {
@@ -560,7 +558,7 @@ describe('an offline Runner with waiting tasks keeps one Coordinator status row 
     lastSeen(w, omarchy, now - RUNNER_OFFLINE_NOTICE_MS - 1_000);
     lastSeen(w, mac, now, true);
     sweepOfflineRunners(w.s.svc, now);
-    expect(notices(w)[0]?.alternative).toBeNull();
+    expect('alternative' in (notices(w)[0] ?? {})).toBe(false);
     const res = await req(w.s.app, 'POST', `/api/todos/${todoId}/runner`, { machineId: mac });
     expect(res.status).toBe(409);
   });

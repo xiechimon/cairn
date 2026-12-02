@@ -197,7 +197,6 @@ export function stepQueueProjector(db: Db, teamId: string) {
     verdict: RouteVerdict;
     waitingForId: string | null;
     blocked: StepQueueBlocked | undefined;
-    alternateMachines: Array<{ machineId: string; name: string }>;
     lockReason?: RouteLockReason;
   }
 
@@ -263,7 +262,6 @@ export function stepQueueProjector(db: Db, teamId: string) {
     const waitingForId = resolution.claimableIds[0] ?? resolution.waitingForId;
     const extra = {
       waitingForId,
-      alternateMachines: resolution.alternateMachines,
       ...(resolution.lockReason !== undefined ? { lockReason: resolution.lockReason } : {}),
     };
     if (
@@ -340,20 +338,18 @@ export function stepQueueProjector(db: Db, teamId: string) {
   ): {
     blocked: StepQueueBlocked | undefined;
     waitingOn: string | null;
-    alternateMachines: Array<{ machineId: string; name: string }>;
     lockReason?: RouteLockReason;
   } {
     if (!('todoRow' in row) && coordinatorInServerEnabled() && !isChiefSideThreadId(row.threadId)) {
       const serverRoute = serverRouteOf(row.projectId, row.threadId);
       if (serverRoute !== null) {
         if (!('refusal' in serverRoute)) {
-          return { blocked: undefined, waitingOn: null, alternateMachines: [] };
+          return { blocked: undefined, waitingOn: null };
         }
         if (target.homeMachineId === null) {
           return {
             blocked: coordinatorRefusalBlocked(serverRoute.refusal, serverRoute.rule),
             waitingOn: null,
-            alternateMachines: [],
           };
         }
       }
@@ -376,7 +372,6 @@ export function stepQueueProjector(db: Db, teamId: string) {
       now,
     });
     const extra = {
-      alternateMachines: resolution.alternateMachines,
       ...(resolution.lockReason !== undefined ? { lockReason: resolution.lockReason } : {}),
     };
     if (resolution.claimableIds.length > 0) {
@@ -442,15 +437,12 @@ export function stepQueueProjector(db: Db, teamId: string) {
     const blocked =
       (routing !== null ? routing.blocked : chiefOutcome?.blocked) ??
       (serverUpdating ? { kind: 'server-updating' as const, missing: [] } : undefined);
-    const alternateMachines =
-      routing !== null ? routing.alternateMachines : (chiefOutcome?.alternateMachines ?? []);
     const lockReason = routing !== null ? routing.lockReason : chiefOutcome?.lockReason;
     return {
       position,
       waitingFor,
       ...(hold !== undefined ? { hold } : {}),
       ...(blocked !== undefined ? { blocked } : {}),
-      ...(alternateMachines.length > 0 ? { alternateMachines } : {}),
       ...(lockReason !== undefined ? { lockReason } : {}),
     };
   }

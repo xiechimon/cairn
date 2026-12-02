@@ -52,7 +52,7 @@ export interface WorkerStepLeaseInput {
   fallback?: StepFallbackRow | null;
   mcpGrant: string[] | null;
   routedFromMachineId?: string | null;
-  routedReason?: 'offline' | 'busy' | 'manual-switch' | null;
+  routedReason?: 'offline' | 'busy' | null;
 }
 
 export function acquireWorkerStepLease(
@@ -100,7 +100,7 @@ export interface ChiefStepLeaseInput {
   fallback?: StepFallbackRow | null;
   mcpGrant: string[] | null;
   routedFromMachineId?: string | null;
-  routedReason?: 'offline' | 'busy' | 'manual-switch' | null;
+  routedReason?: 'offline' | 'busy' | null;
 }
 
 export function acquireChiefStepLease(

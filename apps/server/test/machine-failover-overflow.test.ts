@@ -158,7 +158,7 @@ describe('multi-machine failover and overflow', () => {
     });
     expect(queue?.waitingFor?.machineId).toBe(mini.id);
     expect(queue?.blocked).toEqual({ kind: 'machine-offline', missing: [] });
-    expect(queue?.alternateMachines).toBeUndefined();
+    expect('alternateMachines' in (queue ?? {})).toBe(false);
   });
 
   test('a preferred Runner under load overflows the next task to a calm one, and keeps it when every Runner is under load', async () => {
@@ -215,7 +215,7 @@ describe('multi-machine failover and overflow', () => {
       homeMachineId: null,
     });
     expect(queue?.lockReason).toBe('local-project');
-    expect(queue?.alternateMachines).toBeUndefined();
+    expect('alternateMachines' in (queue ?? {})).toBe(false);
   });
 
   test('chief step retires manual switch-machine endpoint and claims automatically on online backup', async () => {
