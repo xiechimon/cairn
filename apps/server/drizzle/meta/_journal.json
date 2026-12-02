@@ -2087,6 +2087,13 @@
       "when": 1796200784244,
       "tag": "0305_flawless_callisto",
       "breakpoints": true
+    },
+    {
+      "idx": 306,
+      "version": "6",
+      "when": 1796208969957,
+      "tag": "0306_dazzling_jubilee",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,530 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  createAssistantMessageEventStream,
+  fauxAssistantMessage,
+  fauxProvider,
+} from '@earendil-works/pi-ai';
+import { eq } from 'drizzle-orm';
+import { describe, expect, it } from 'vitest';
+import {
+  chiefMessage,
+  skillLearningEvent,
+  skillLearningSuppression,
+  step,
+} from '../../src/db/schema.js';
+import {
+  ensureMemoryIndex,
+  listMemoryEntries,
+  memoryDocumentVersion,
+} from '../../src/services/memory.js';
+import { executeMemoryDocumentTool } from '../../src/services/memory-documents.js';
+import { coordinatorMemoryOwner } from '../../src/services/routing-rules.js';
+import { scanLocalSkills } from '../../src/services/skills.js';
+import { req } from '../helpers.js';
+import { boot, type World, world } from './runner-world.js';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+function addThreadRow(
+  w: World,
+  row: {
+    id: string;
+    role: 'user' | 'assistant';
+    content: unknown;
+    ageMs?: number;
+  },
+): void {
+  w.s.db
+    .insert(chiefMessage)
+    .values({
+      id: row.id,
+      threadId: w.threadId,
+      role: row.role,
+      content: row.content,
+      createdAt: Date.now() - (row.ageMs ?? 35 * MINUTE),
+    })
+    .run();
+}
+
+function quiet(w: World): void {
+  const past = Date.now() - 35 * MINUTE;
+  w.s.db
+    .update(chiefMessage)
+    .set({ createdAt: past })
+    .where(eq(chiefMessage.threadId, w.threadId))
+    .run();
+  w.s.db.update(step).set({ status: 'done' }).where(eq(step.id, w.stepId)).run();
+}
+
+function owner(w: World): string {
+  const agentId = coordinatorMemoryOwner(w.s.db, w.teamId);
+  if (agentId === undefined) throw new Error('no memory owner');
+  return agentId;
+}
+
+function indexText(w: World, projectId: string | null = null): string {
+  const row = listMemoryEntries(w.s.db, { teamId: w.teamId, agentId: owner(w) }).find(
+    (entry) => entry.layer === 'core' && entry.projectId === projectId,
+  );
+  return row?.content ?? '';
+}
+
+function seedIndex(w: World, content: string, projectId: string | null = null): void {
+  const agentId = owner(w);
+  const row = ensureMemoryIndex(w.s.db, { agentId, teamId: w.teamId, projectId });
+  executeMemoryDocumentTool(
+    w.s.db,
+    { agentId, teamId: w.teamId, projectId, source: 'test' },
+    'update_memory',
+    {
+      scope: projectId ?? 'team',
+      file: 'MEMORY.md',
+      baseVersion: memoryDocumentVersion(row),
+      content,
+    },
+  );
+}
+
+function providerFor(handler: (prompt: string) => string | Promise<string>) {
+  const base = fauxProvider({
+    provider: 'stub',
+    models: [{ id: 'm', contextWindow: 200_000 }],
+    tokensPerSecond: 1e9,
+  });
+  base.setResponses([fauxAssistantMessage('noted')]);
+  const calls: string[] = [];
+  const provider: typeof base.provider = {
+    ...base.provider,
+    streamSimple(model, context, options) {
+      const last = String(context.messages.at(-1)?.content ?? '');
+      if (
+        !last.includes("one scope's long-term memory") &&
+        !last.includes('reusable team skills')
+      ) {
+        return base.provider.streamSimple(model, context, options);
+      }
+      calls.push(last);
+      const answer = handler(last);
+      const stream = createAssistantMessageEventStream();
+      const done = (text: string) => {
+        const message = {
+          ...fauxAssistantMessage(text),
+          api: model.api,
+          provider: model.provider,
+          model: model.id,
+        };
+        stream.push({ type: 'done', reason: 'stop', message });
+        stream.end(message);
+      };
+      if (typeof answer === 'string') done(answer);
+      else void answer.then(done);
+      return stream;
+    },
+  };
+  return { provider, calls: () => calls };
+}
+
+async function runOnce(
+  w: World,
+  provider: ReturnType<typeof providerFor>,
+  extra: Record<string, unknown> = {},
+) {
+  const coordinator = boot(w, provider, {
+    memoryConsolidationIdleMs: 30 * MINUTE,
+    memoryConsolidationIntervalMs: 6 * HOUR,
+    memoryConsolidationTimeoutMs: 5_000,
+    memoryConsolidationRetryMs: 1_000,
+    ...extra,
+  });
+  coordinator.tick();
+  await coordinator.idle();
+  return coordinator;
+}
+
+describe('P1-3 background auto-learning skills with undo suppression', () => {
+  it('exposes no learning-mode settings API route', async () => {
+    const w = await world('hello');
+    const getRes = await req(w.s.app, 'GET', `/api/teams/${w.teamId}/skill-learning`);
+    expect(getRes.status).toBe(404);
+    const putRes = await req(w.s.app, 'PUT', `/api/teams/${w.teamId}/skill-learning`, {
+      mode: 'off',
+    });
+    expect(putRes.status).toBe(404);
+  });
+
+  it('auto-creates a skill from a repeated user correction with 0 memories, posts a notice, undoes it, and suppresses re-learning', async () => {
+    const w = await world('又用错了！跑 Playwright 之前必须先 build web 包，不要跳过。');
+    addThreadRow(w, {
+      id: 'tool-1',
+      role: 'assistant',
+      content: {
+        kind: 'toolcall',
+        call: {
+          id: 'tc-1',
+          name: 'run_shell',
+          arguments: { command: 'pnpm exec playwright test' },
+          isError: true,
+          result: 'Missing dist bundle',
+        },
+      },
+    });
+    addThreadRow(w, {
+      id: 'reply-1',
+      role: 'assistant',
+      content: '已先执行 pnpm --filter @cairn/web build，再跑 Playwright 测试并通过。',
+    });
+    quiet(w);
+
+    const provider = providerFor(() =>
+      JSON.stringify({
+        edits: [],
+        dropFiles: [],
+        skill: {
+          action: 'create',
+          name: 'build-before-playwright',
+          description: 'Build @cairn/web before running Playwright specs.',
+          instructions:
+            '## Procedure\n1. Run `pnpm --filter @cairn/web build` first.\n2. Run the targeted Playwright spec.',
+          reason: '用户多次纠正，执行 Playwright 前需先构建 web 包。',
+          signal: 'correction',
+        },
+      }),
+    );
+
+    const coordinator = await runOnce(w, provider);
+    await coordinator.close();
+
+    expect(provider.calls()).toHaveLength(1);
+    expect(scanLocalSkills(w.s.skillsDir).map((s) => s.id)).toEqual(['build-before-playwright']);
+
+    const rows = w.s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, w.threadId))
+      .all();
+    const noticeRow = rows.find(
+      (r) => typeof r.content === 'string' && r.content.includes('"skill_learning_notice"'),
+    );
+    expect(noticeRow).toBeDefined();
+    const notice = JSON.parse(noticeRow!.content as string) as {
+      eventId: string;
+      action: string;
+      skillId: string;
+      undoneAt: number | null;
+    };
+    expect(notice.action).toBe('create');
+    expect(notice.skillId).toBe('build-before-playwright');
+    expect(notice.undoneAt).toBeNull();
+
+    const undoRes = await req(
+      w.s.app,
+      'POST',
+      `/api/teams/${w.teamId}/skill-learning/${notice.eventId}/undo`,
+    );
+    expect(undoRes.status).toBe(200);
+    expect(scanLocalSkills(w.s.skillsDir)).toEqual([]);
+
+    const updatedNoticeRow = w.s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, noticeRow!.id))
+      .get();
+    const updatedNotice = JSON.parse(updatedNoticeRow!.content as string) as {
+      undoneAt: number | null;
+    };
+    expect(updatedNotice.undoneAt).toEqual(expect.any(Number));
+
+    const suppressions = w.s.db
+      .select()
+      .from(skillLearningSuppression)
+      .where(eq(skillLearningSuppression.teamId, w.teamId))
+      .all();
+    expect(suppressions).toHaveLength(1);
+    expect(suppressions[0]?.skillId).toBe('build-before-playwright');
+
+    const replaySameIdProvider = providerFor(() =>
+      JSON.stringify({
+        skill: {
+          action: 'create',
+          name: 'build-before-playwright',
+          description: 'Build @cairn/web before running Playwright specs.',
+          instructions: '## Procedure\n1. Run `pnpm --filter @cairn/web build` first.',
+          reason: '用户再次提到先构建 web 包。',
+          signal: 'correction',
+        },
+      }),
+    );
+    addThreadRow(w, {
+      id: 'msg-after-undo-1',
+      role: 'user',
+      content: '顺便确认一下 build 后再跑测试。',
+      ageMs: 31 * MINUTE,
+    });
+    w.s.db
+      .update(skillLearningEvent)
+      .set({ createdAt: Date.now() - 7 * HOUR })
+      .where(eq(skillLearningEvent.teamId, w.teamId))
+      .run();
+
+    const c2 = await runOnce(w, replaySameIdProvider, { memoryConsolidationIntervalMs: 0 });
+    await c2.close();
+    expect(replaySameIdProvider.calls()[0]).toContain('build-before-playwright');
+    expect(replaySameIdProvider.calls()[0]).toContain('Suppressed skills/topics:');
+    expect(scanLocalSkills(w.s.skillsDir)).toEqual([]);
+
+    const replaySameTopicProvider = providerFor(() =>
+      JSON.stringify({
+        skill: {
+          action: 'create',
+          name: 'playwright-web-prebuild',
+          description: 'Build @cairn/web before running Playwright specs.',
+          instructions: '## Procedure\n1. Always build web package first.',
+          reason: '执行 Playwright 前需先构建 web 包。',
+          signal: 'correction',
+        },
+      }),
+    );
+    addThreadRow(w, {
+      id: 'msg-after-undo-2',
+      role: 'user',
+      content: '记住 Playwright 的那个前置步骤。',
+      ageMs: 30.5 * MINUTE,
+    });
+    const c3 = await runOnce(w, replaySameTopicProvider, { memoryConsolidationIntervalMs: 0 });
+    await c3.close();
+    expect(scanLocalSkills(w.s.skillsDir)).toEqual([]);
+
+    const unrelatedProvider = providerFor(() =>
+      JSON.stringify({
+        skill: {
+          action: 'create',
+          name: 'drizzle-migration-check',
+          description: 'Run db:check after modifying Drizzle schema files.',
+          instructions: '## Procedure\n1. Run `pnpm --filter @xiechimon/cairn db:check`.',
+          reason: 'Schema 变更后需要校验 Drizzle 迁移链线性一致。',
+          signal: 'technique',
+        },
+      }),
+    );
+    addThreadRow(w, {
+      id: 'msg-unrelated',
+      role: 'user',
+      content: '改完 Drizzle schema 后都要跑一次 db:check 验证迁移链。',
+      ageMs: 30.2 * MINUTE,
+    });
+    const c4 = await runOnce(w, unrelatedProvider, { memoryConsolidationIntervalMs: 0 });
+    await c4.close();
+    expect(scanLocalSkills(w.s.skillsDir).map((s) => s.id)).toEqual(['drizzle-migration-check']);
+  });
+
+  it('updates an existing skill, restores prior content on Undo, refuses Undo with 409 if edited afterwards, and suppresses re-update', async () => {
+    const w = await world('更新 deploy-checklist：部署前先跑 db:check。');
+    const skillDir = join(w.s.skillsDir, 'deploy-checklist');
+    mkdirSync(skillDir, { recursive: true });
+    const original =
+      '---\nname: deploy-checklist\ndescription: Pre-deploy steps\n---\n\nOld steps.\n';
+    writeFileSync(join(skillDir, 'SKILL.md'), original);
+    quiet(w);
+
+    const provider = providerFor(() =>
+      JSON.stringify({
+        skill: {
+          action: 'update',
+          name: 'deploy-checklist',
+          description: 'Pre-deploy verification steps including db:check.',
+          instructions:
+            '## Checklist\n1. Run `pnpm --filter @xiechimon/cairn db:check`.\n2. Verify health.',
+          reason: '已更新 deploy-checklist，补充部署前 db:check 校验。',
+          signal: 'outdated_skill',
+        },
+      }),
+    );
+
+    const coordinator = await runOnce(w, provider);
+    await coordinator.close();
+
+    const updated = readFileSync(join(w.s.skillsDir, 'deploy-checklist', 'SKILL.md'), 'utf8');
+    expect(updated).toContain('db:check');
+
+    const noticeRow = w.s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, w.threadId))
+      .all()
+      .find((r) => typeof r.content === 'string' && r.content.includes('"skill_learning_notice"'));
+    const notice = JSON.parse(noticeRow!.content as string) as { eventId: string };
+
+    const manualContent =
+      '---\nname: deploy-checklist\ndescription: Manual override\n---\n\nUser edited manually.\n';
+    writeFileSync(join(w.s.skillsDir, 'deploy-checklist', 'SKILL.md'), manualContent);
+    const conflict = await req(
+      w.s.app,
+      'POST',
+      `/api/teams/${w.teamId}/skill-learning/${notice.eventId}/undo`,
+    );
+    expect(conflict.status).toBe(409);
+
+    writeFileSync(join(w.s.skillsDir, 'deploy-checklist', 'SKILL.md'), updated);
+    const undoOk = await req(
+      w.s.app,
+      'POST',
+      `/api/teams/${w.teamId}/skill-learning/${notice.eventId}/undo`,
+    );
+    expect(undoOk.status).toBe(200);
+    expect(readFileSync(join(w.s.skillsDir, 'deploy-checklist', 'SKILL.md'), 'utf8')).toBe(
+      original,
+    );
+
+    addThreadRow(w, {
+      id: 'msg-reupdate',
+      role: 'user',
+      content: 'deploy-checklist 还需要补充什么？',
+      ageMs: 31 * MINUTE,
+    });
+    const c2 = await runOnce(w, provider, { memoryConsolidationIntervalMs: 0 });
+    await c2.close();
+    expect(readFileSync(join(w.s.skillsDir, 'deploy-checklist', 'SKILL.md'), 'utf8')).toBe(
+      original,
+    );
+  });
+
+  it('enforces team skill count limit before proposing create while allowing update', async () => {
+    const w = await world('新增一个 skill 或更新 deploy-helper。');
+    mkdirSync(join(w.s.skillsDir, 'deploy-helper'), { recursive: true });
+    writeFileSync(
+      join(w.s.skillsDir, 'deploy-helper', 'SKILL.md'),
+      '---\nname: deploy-helper\ndescription: Deploy helper\n---\n\nOld.\n',
+    );
+    mkdirSync(join(w.s.skillsDir, 'extra-skill'), { recursive: true });
+    writeFileSync(
+      join(w.s.skillsDir, 'extra-skill', 'SKILL.md'),
+      '---\nname: extra-skill\ndescription: Extra\n---\n\nExtra.\n',
+    );
+    quiet(w);
+
+    const createProvider = providerFor(() =>
+      JSON.stringify({
+        edits: [],
+        dropFiles: [],
+        skill: {
+          action: 'create',
+          name: 'should-be-dropped',
+          description: 'New skill.',
+          instructions: 'Do something.',
+          reason: 'Create when full.',
+          signal: 'technique',
+        },
+      }),
+    );
+    const c1 = await runOnce(w, createProvider, { skillLearningMaxTeamSkills: 2 });
+    await c1.close();
+    expect(createProvider.calls()[0]).toContain('create is disabled');
+    expect(scanLocalSkills(w.s.skillsDir).map((s) => s.id)).toEqual([
+      'deploy-helper',
+      'extra-skill',
+    ]);
+
+    addThreadRow(w, {
+      id: 'msg-update-at-limit',
+      role: 'user',
+      content: '再次提醒 deploy-helper 要推到 main。',
+      ageMs: 30.5 * MINUTE,
+    });
+    const updateProvider = providerFor(() =>
+      JSON.stringify({
+        edits: [],
+        dropFiles: [],
+        skill: {
+          action: 'update',
+          name: 'deploy-helper',
+          description: 'Updated deploy helper.',
+          instructions: 'Push via push-queue.',
+          reason: '更新了 deploy-helper。',
+          signal: 'outdated_skill',
+        },
+      }),
+    );
+    const c2 = await runOnce(w, updateProvider, {
+      skillLearningMaxTeamSkills: 2,
+      memoryConsolidationIntervalMs: 0,
+    });
+    await c2.close();
+    expect(readFileSync(join(w.s.skillsDir, 'deploy-helper', 'SKILL.md'), 'utf8')).toContain(
+      'Push via push-queue.',
+    );
+  });
+
+  it('redacts secrets from conversation and work-step excerpts before prompting and preserves memory consolidation on malformed skill JSON', async () => {
+    const fakeSecret = ['sk', 'proj', 'AbCdEf1234567890GhIjKlMnOpQrStUvWxYz'].join('-');
+    const toolToken = ['ghp', '1234567890abcdefghijklmnopqrstuvwx'].join('_');
+    const w = await world(`记住不要把 ${fakeSecret} 写进技能。`);
+    addThreadRow(w, {
+      id: 'tool-secret',
+      role: 'assistant',
+      content: {
+        kind: 'toolcall',
+        call: {
+          id: 'tc-sec',
+          name: 'run_shell',
+          arguments: { envToken: toolToken },
+          isError: false,
+          result: `used ${toolToken}`,
+        },
+      },
+    });
+    quiet(w);
+    seedIndex(w, ['- 周报周一提交', '- 周报周一交', '- 发布流程'].join('\n'));
+
+    const provider = providerFor(() =>
+      JSON.stringify({
+        edits: [
+          { op: 'merge', lines: [1, 2], text: '- 周报每周一提交', why: '两条说的是同一件事' },
+        ],
+        dropFiles: [],
+        skill: {
+          action: 'create',
+          name: 'Invalid Skill Name With Spaces',
+          description: 'Should be ignored cleanly',
+          instructions: 'ignored',
+        },
+      }),
+    );
+
+    const coordinator = await runOnce(w, provider);
+    await coordinator.close();
+    expect(provider.calls()).toHaveLength(1);
+    expect(provider.calls()[0]).not.toContain(fakeSecret);
+    expect(provider.calls()[0]).not.toContain(toolToken);
+    expect(provider.calls()[0]).toContain('[REDACTED]');
+    expect(indexText(w)).toBe(['- 周报每周一提交', '- 发布流程'].join('\n'));
+    expect(scanLocalSkills(w.s.skillsDir)).toEqual([]);
+  });
+
+  it('refuses to auto-overwrite an existing skill whose text contains a secret', async () => {
+    const w = await world('更新 secret-skill 的说明。');
+    const skillDir = join(w.s.skillsDir, 'secret-skill');
+    mkdirSync(skillDir, { recursive: true });
+    const original = `---\nname: secret-skill\ndescription: Has token\n---\n\nBearer sk-ant-api03-secretvalue1234567890abcdef\n`;
+    writeFileSync(join(skillDir, 'SKILL.md'), original);
+    quiet(w);
+
+    const provider = providerFor(() =>
+      JSON.stringify({
+        skill: {
+          action: 'update',
+          name: 'secret-skill',
+          description: 'Overwrite',
+          instructions: 'Clean text',
+          reason: 'Attempt overwrite.',
+          signal: 'outdated_skill',
+        },
+      }),
+    );
+
+    const coordinator = await runOnce(w, provider);
+    await coordinator.close();
+    expect(readFileSync(join(skillDir, 'SKILL.md'), 'utf8')).toBe(original);
+  });
+});

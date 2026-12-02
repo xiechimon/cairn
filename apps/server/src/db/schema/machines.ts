@@ -187,6 +187,53 @@ export const skillAudit = sqliteTable('skill_audit', {
   createdAt: epochMs('createdAt').notNull(),
 });
 
+export const skillLearningEvent = sqliteTable(
+  'skill_learning_event',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    projectId: text('projectId'),
+    threadId: text('threadId'),
+    messageId: text('messageId'),
+    status: text('status').$type<'applied' | 'empty' | 'rejected' | 'undone'>().notNull(),
+    action: text('action').$type<'create' | 'update'>(),
+    skillId: text('skillId'),
+    summary: text('summary').notNull().default(''),
+    previousDescription: text('previousDescription'),
+    previousContent: text('previousContent'),
+    createdContent: text('createdContent'),
+    reviewedMessageAt: epochMs('reviewedMessageAt').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+    undoneAt: epochMs('undoneAt'),
+  },
+  (t) => [
+    index('skill_learning_event_scope_idx').on(t.teamId, t.projectId, t.createdAt),
+    index('skill_learning_event_message_idx').on(t.messageId),
+  ],
+);
+
+export const skillLearningSuppression = sqliteTable(
+  'skill_learning_suppression',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    projectId: text('projectId'),
+    skillId: text('skillId').notNull(),
+    action: text('action').$type<'create' | 'update'>().notNull(),
+    topicSummary: text('topicSummary').notNull(),
+    eventId: text('eventId').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [
+    index('skill_learning_suppression_skill_idx').on(t.teamId, t.skillId, t.createdAt),
+    index('skill_learning_suppression_scope_idx').on(t.teamId, t.projectId, t.createdAt),
+  ],
+);
+
 export const computerSkill = sqliteTable(
   'computer_skill',
   {

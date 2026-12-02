@@ -594,8 +594,8 @@ Small surfaces that work today without research or design: the Coordinator MCP f
 **Skills** (shipped). Skills read from each machine and team skills imported and injected into threads.
 
 - Research: **gap**: no current note on how Amp, t3code and Claude Code manage skills across machines
-- Frontend design: [docs/spec/13-resources-view-localization.md](spec/13-resources-view-localization.md)
-- Backend design: [docs/spec/14-skills-execution-surface-injection.md](spec/14-skills-execution-surface-injection.md)
+- Frontend design: [docs/spec/13-resources-view-localization.md](spec/13-resources-view-localization.md), [docs/design/p1-3-background-skill-learning.md](design/p1-3-background-skill-learning.md)
+- Backend design: [docs/spec/14-skills-execution-surface-injection.md](spec/14-skills-execution-surface-injection.md), [docs/design/p1-3-background-skill-learning.md](design/p1-3-background-skill-learning.md)
 
 ## Notes cited but not on main
 

@@ -85,6 +85,7 @@ import {
   SUBAGENT_TOOL_NAME,
   SUGGEST_REPLIES_TOOL_NAME,
   type SystemRow,
+  skillLearningNoticeContentSchema,
   stallNoticeSchema,
   stripAgentTodoText,
   stripAnsiEscapes,
@@ -2430,9 +2431,28 @@ function collectChiefStream(
     if (m.role === 'system') {
       let parsed: unknown = null;
       try {
-        parsed = typeof m.content === 'string' ? JSON.parse(m.content) : null;
+        parsed =
+          typeof m.content === 'string'
+            ? JSON.parse(m.content)
+            : typeof m.content === 'object' && m.content !== null
+              ? m.content
+              : null;
       } catch {
         parsed = null;
+      }
+      const skillNotice = skillLearningNoticeContentSchema.safeParse(parsed);
+      if (skillNotice.success) {
+        items.push({
+          kind: 'skill-learning-notice',
+          id: m.id,
+          eventId: skillNotice.data.eventId,
+          action: skillNotice.data.action,
+          skillId: skillNotice.data.skillId,
+          skillName: skillNotice.data.skillName,
+          summary: skillNotice.data.summary,
+          undoneAt: skillNotice.data.undoneAt ?? null,
+        });
+        continue;
       }
       const stall = stallNoticeSchema.safeParse(parsed);
       if (stall.success) {

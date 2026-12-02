@@ -119,6 +119,7 @@ export interface CoordinatorOptions {
   memoryConsolidationIntervalMs?: number;
   memoryConsolidationTimeoutMs?: number;
   memoryConsolidationRetryMs?: number;
+  skillLearningMaxTeamSkills?: number;
   stopPollMs?: number;
   steerYieldGraceMs?: number;
   owner?: string;
@@ -806,10 +807,18 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     {
       db: machine.db,
       box: machine.box,
+      skillsDir: machine.skillsDir,
+      ...(machine.dataDir !== undefined
+        ? {
+            skillSourcesPath: join(machine.dataDir, 'skill-sources.json'),
+            cairnHome: machine.dataDir,
+          }
+        : {}),
       chief: {
         db: machine.db,
         hub: machine.hub,
         ...(machine.machineHub === undefined ? {} : { machineHub: machine.machineHub }),
+        ...(machine.convHub === undefined ? {} : { convHub: machine.convHub }),
         user: machine.user,
       },
     },
@@ -818,6 +827,9 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       minIntervalMs: options.memoryConsolidationIntervalMs,
       timeoutMs: options.memoryConsolidationTimeoutMs,
       retryMs: options.memoryConsolidationRetryMs,
+      ...(options.skillLearningMaxTeamSkills !== undefined
+        ? { skillLearningMaxTeamSkills: options.skillLearningMaxTeamSkills }
+        : {}),
       fixedProviders: options.fixedProviders,
       logger,
     },

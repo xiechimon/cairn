@@ -211,6 +211,7 @@ import {
   refreshSkill,
   type SkillImportOpts,
 } from './services/skill-import.js';
+import { type SkillLearningEventDeps, undoSkillLearningEvent } from './services/skill-learning.js';
 import {
   createLocalSkill,
   deleteLocalSkill,
@@ -579,6 +580,29 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     refuseComputerSkill(ctx, c.req.param('sid'));
     const record = await refreshSkill(importOpts(teamId), c.req.param('sid'));
     return c.json(record);
+  });
+
+  const skillLearningDeps = (): SkillLearningEventDeps => ({
+    db: ctx.db,
+    skillsDir: ctx.skillsDir,
+    skillSourcesPath: ctx.skillSourcesPath,
+    cairnHome: ctx.homeDir,
+    ...(ctx.skillTrash !== undefined ? { trash: ctx.skillTrash } : {}),
+    hub: ctx.hub,
+    ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+    user: ctx.user,
+    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
+  });
+
+  app.post('/api/teams/:id/skill-learning/:eid/undo', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    return c.json(
+      await undoSkillLearningEvent(skillLearningDeps(), teamId, c.req.param('eid'), {
+        type: 'member',
+        id: ctx.user.id,
+      }),
+    );
   });
 
   const keysvc = { db: ctx.db, box: ctx.secretBox };

@@ -83,11 +83,7 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
     label: '主机连接与常驻',
     keywords: ['host', 'desktop', 'resident', 'tray'],
   },
-  {
-    section: 'skills',
-    label: '技能',
-    keywords: ['skill', 'skills', 'workflow', '技能'],
-  },
+  { section: 'skills', label: '技能', keywords: ['skill', 'skills', 'workflow', '技能'] },
   {
     section: 'skills',
     label: '搜索技能',

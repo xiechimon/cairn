@@ -2181,11 +2181,13 @@
       "code": {
         "web": [
           "apps/web/src/resources/skills-page.tsx",
-          "apps/web/src/resources/skill-import-dialog.tsx"
+          "apps/web/src/resources/skill-import-dialog.tsx",
+          "apps/web/src/chief/skill-learning-cards.tsx"
         ],
         "server": [
           "apps/server/src/services/skills.ts",
-          "apps/server/src/services/skill-import.ts"
+          "apps/server/src/services/skill-import.ts",
+          "apps/server/src/services/skill-learning.ts"
         ],
         "daemon": [
           "apps/daemon/src/team-skills.ts",
@@ -2199,7 +2201,8 @@
         ],
         "server": [
           "/api/skills",
-          "/api/teams/:id/skills/**"
+          "/api/teams/:id/skills/**",
+          "/api/teams/:id/skill-learning/:eid/undo"
         ]
       },
       "reach": [
@@ -2215,15 +2218,19 @@
         "gap": "no current note on how Amp, t3code and Claude Code manage skills across machines"
       },
       "frontendDesign": [
-        "docs/spec/13-resources-view-localization.md"
+        "docs/spec/13-resources-view-localization.md",
+        "docs/design/p1-3-background-skill-learning.md"
       ],
       "backendDesign": [
-        "docs/spec/14-skills-execution-surface-injection.md"
+        "docs/spec/14-skills-execution-surface-injection.md",
+        "docs/design/p1-3-background-skill-learning.md"
       ],
       "evidence": [
         "apps/web/e2e/skills-page.spec.ts",
+        "apps/web/e2e/skill-learning.spec.ts",
         "apps/web/e2e/skill-import.spec.ts",
         "apps/server/test/skill-import.test.ts",
+        "apps/server/test/coordinator/skill-learning.test.ts",
         "apps/daemon/test/skills-catalog.test.ts"
       ],
       "batch": "B9"

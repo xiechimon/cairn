@@ -1,10 +1,13 @@
+import { dirname, join } from 'node:path';
 import {
   ACTIVE_STEP_STATUSES,
   CONSOLIDATION_EVIDENCE_MAX_CHARS,
   CONSOLIDATION_EVIDENCE_MESSAGES,
   CONSOLIDATION_MIN_ENTRIES,
   COORDINATOR_MEMORY_CONSOLIDATE_PROMPT_HEAD,
+  redactSecrets,
   type SecretBox,
+  SKILL_LEARNING_MAX_TEAM_SKILLS,
 } from '@cairn/shared';
 import { and, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -27,6 +30,20 @@ import {
 } from '../services/memory-consolidation.js';
 import { listedProjects } from '../services/personal-space.js';
 import { coordinatorMemoryOwner } from '../services/routing-rules.js';
+import {
+  applySkillLearningPlan,
+  collectTeamSkillsForReview,
+  extractEarlierSkillNotices,
+  extractReviewWorkSteps,
+  lastSkillReviewAt,
+  listRecentScopeMessageRows,
+  listSuppressedSkills,
+  parseSkillLearningAnswer,
+  planSkillLearning,
+  recordEmptySkillReview,
+  skillOnlyPrompt,
+  skillReviewPromptSection,
+} from '../services/skill-learning.js';
 import { backgroundModelRoute } from './credentials.js';
 import { providerBinding } from './provider-binding.js';
 import { summarizerFor } from './runtime/compaction.js';
@@ -52,6 +69,7 @@ export interface MemoryConsolidationOptions {
   retryMs?: number;
   timeoutMs?: number;
   turnTimeoutMs?: number;
+  skillLearningMaxTeamSkills?: number;
   fixedProviders?: ServerRuntimeConfig['fixedProviders'];
   logger?: ConsolidationLogger;
 }
@@ -71,6 +89,8 @@ interface Scope {
 interface Candidate extends Scope {
   changedAt: number | null;
   idleSince: number | null;
+  memoryDue: boolean;
+  skillDue: boolean;
 }
 
 const ROW_FILTER = sql`
@@ -86,7 +106,14 @@ function scopeKey(scope: Scope) {
 }
 
 export function createMemoryConsolidationSweep(
-  deps: { db: Db; box: SecretBox; chief?: ChiefDeps },
+  deps: {
+    db: Db;
+    box: SecretBox;
+    skillsDir?: string;
+    skillSourcesPath?: string;
+    cairnHome?: string;
+    chief?: ChiefDeps;
+  },
   options: MemoryConsolidationOptions = {},
 ): MemoryConsolidationSweep {
   const idleMs = options.idleMs ?? CONSOLIDATION_IDLE_MS;
@@ -157,7 +184,8 @@ export function createMemoryConsolidationSweep(
     for (const row of rows) {
       const shaped = seedMessageText(row);
       if (shaped === null || budget <= 0) continue;
-      const text = shaped.text.length > budget ? shaped.text.slice(0, budget) : shaped.text;
+      const redacted = String(redactSecrets(shaped.text).value);
+      const text = redacted.length > budget ? redacted.slice(0, budget) : redacted;
       budget -= text.length;
       messages.push({ role: shaped.role, text, at: row.createdAt });
     }
@@ -178,15 +206,23 @@ export function createMemoryConsolidationSweep(
   }
 
   function candidateFor(scope: Scope, now: number): Candidate | null {
-    if (entryCount(deps.db, scope) < CONSOLIDATION_MIN_ENTRIES) return null;
     const last = lastConsolidationAt(deps.db, scope.teamId, scope.projectId);
-    if (last !== null && now - last.startedAt < minIntervalMs) return null;
-    const changedAt = memoryChangedAfter(deps.db, scope, last?.finishedAt ?? 0);
-    if (last !== null && changedAt === null) return null;
+    const lastSkill = lastSkillReviewAt(deps.db, scope.teamId, scope.projectId);
     const idleSince = lastMessageAt(scope);
     if (idleSince !== null && idleSince > now - idleMs) return null;
     if (scopeBusy(scope)) return null;
-    return { ...scope, changedAt, idleSince };
+    const changedAt = memoryChangedAfter(deps.db, scope, last?.finishedAt ?? 0);
+    const memoryDue =
+      entryCount(deps.db, scope) >= CONSOLIDATION_MIN_ENTRIES &&
+      (last === null || (now - last.startedAt >= minIntervalMs && changedAt !== null));
+    const skillDue =
+      deps.skillsDir !== undefined &&
+      idleSince !== null &&
+      idleSince > (lastSkill?.reviewedMessageAt ?? 0) &&
+      (lastSkill === null || now - lastSkill.startedAt >= minIntervalMs) &&
+      (last === null || now - last.startedAt >= minIntervalMs);
+    if (!memoryDue && !skillDue) return null;
+    return { ...scope, changedAt, idleSince, memoryDue, skillDue };
   }
 
   async function consolidate(candidate: Candidate, now: number, controller: AbortController) {
@@ -197,14 +233,53 @@ export function createMemoryConsolidationSweep(
       return;
     }
     const computedAt = nowMs();
-    const captured = captureMemory(deps.db, candidate, evidence(candidate, computedAt));
-    if (captured === null) return;
-    const previous = listConsolidations(deps.db, teamId, projectId, 1)[0] ?? null;
-    const prompt = consolidationPrompt(
-      captured,
-      COORDINATOR_MEMORY_CONSOLIDATE_PROMPT_HEAD,
-      previous,
-    );
+    const messageAtAtStart = lastMessageAt(candidate) ?? computedAt;
+    const ev = evidence(candidate, computedAt);
+    const captured = candidate.memoryDue ? captureMemory(deps.db, candidate, ev) : null;
+    const maxTeamSkills = options.skillLearningMaxTeamSkills ?? SKILL_LEARNING_MAX_TEAM_SKILLS;
+    const skillContext =
+      candidate.skillDue && deps.skillsDir !== undefined
+        ? (() => {
+            const rawScopeRows = listRecentScopeMessageRows(
+              deps.db,
+              teamId,
+              projectId,
+              computedAt - EVIDENCE_WINDOW_MS,
+            );
+            return {
+              skills: collectTeamSkillsForReview(deps.skillsDir),
+              maxTeamSkills,
+              workSteps: extractReviewWorkSteps(rawScopeRows),
+              earlierNotices: extractEarlierSkillNotices(rawScopeRows),
+              suppressedSkills: listSuppressedSkills(deps.db, teamId),
+            };
+          })()
+        : null;
+    if (captured === null && skillContext === null) return;
+
+    const previous =
+      captured === null ? null : (listConsolidations(deps.db, teamId, projectId, 1)[0] ?? null);
+    let prompt: string;
+    if (captured !== null) {
+      const basePrompt = consolidationPrompt(
+        captured,
+        COORDINATOR_MEMORY_CONSOLIDATE_PROMPT_HEAD,
+        previous,
+      );
+      prompt =
+        skillContext === null
+          ? basePrompt
+          : `${basePrompt}\n\n${skillReviewPromptSection(skillContext)}\nAlso optionally include "skill": null | {"action":"create"|"update","name":"...","description":"...","instructions":"...","reason":"...","signal":"correction"|"technique"|"outdated_skill"} in the same JSON response.`;
+    } else if (skillContext !== null) {
+      prompt = skillOnlyPrompt({
+        scopeLabel: projectId ?? 'team',
+        evidence: ev,
+        ...skillContext,
+      });
+    } else {
+      return;
+    }
+
     const meta = {
       teamId,
       agentId: candidate.agentId,
@@ -269,58 +344,102 @@ export function createMemoryConsolidationSweep(
         signal.removeEventListener('abort', cancel);
       }
     }
-    let answer: ReturnType<typeof parseConsolidationAnswer>;
-    try {
-      answer = parseConsolidationAnswer(raw);
-    } catch (error) {
-      logger.info({ ...meta, error: String(error) }, 'memory consolidation answer rejected');
-      recordConsolidation(deps.db, {
-        ...meta,
-        status: 'rejected',
-        summary: 'the answer was not usable JSON',
-        beforeText: captured.indexText,
-        afterText: '',
-        edits: [],
-        dropFiles: [],
-      });
-      return;
-    }
-    const planned = planConsolidation(captured, answer);
-    if (!planned.ok) {
-      if (planned.why === '') {
-        recordConsolidation(deps.db, {
-          ...meta,
-          status: 'empty',
-          summary: '',
-          beforeText: captured.indexText,
-          afterText: captured.indexText,
-          edits: [],
-          dropFiles: [],
-        });
-        return;
-      }
-      logger.info({ ...meta, why: planned.why }, 'memory consolidation edit rejected');
-      recordConsolidation(deps.db, {
-        ...meta,
-        status: 'rejected',
-        summary: planned.why,
-        beforeText: captured.indexText,
-        afterText: '',
-        edits: [],
-        dropFiles: [],
-      });
-      return;
-    }
+
     const messageAt = lastMessageAt(candidate);
     if (messageAt !== null && messageAt > computedAt)
       throw new ConsolidationStale('the conversation resumed while the consolidation ran');
     if (scopeBusy(candidate))
       throw new ConsolidationStale('the scope became busy while the consolidation ran');
-    const record = applyConsolidation(deps.db, captured, planned.plan, meta);
-    logger.info(
-      { ...meta, edits: record.edits.length, dropped: record.dropFiles.length },
-      'memory consolidation applied',
-    );
+
+    if (captured !== null) {
+      let answer: ReturnType<typeof parseConsolidationAnswer> | null = null;
+      try {
+        answer = parseConsolidationAnswer(raw);
+      } catch (error) {
+        logger.info({ ...meta, error: String(error) }, 'memory consolidation answer rejected');
+        recordConsolidation(deps.db, {
+          ...meta,
+          status: 'rejected',
+          summary: 'the answer was not usable JSON',
+          beforeText: captured.indexText,
+          afterText: '',
+          edits: [],
+          dropFiles: [],
+        });
+      }
+      if (answer !== null) {
+        const planned = planConsolidation(captured, answer);
+        if (!planned.ok) {
+          if (planned.why === '') {
+            recordConsolidation(deps.db, {
+              ...meta,
+              status: 'empty',
+              summary: '',
+              beforeText: captured.indexText,
+              afterText: captured.indexText,
+              edits: [],
+              dropFiles: [],
+            });
+          } else {
+            logger.info({ ...meta, why: planned.why }, 'memory consolidation edit rejected');
+            recordConsolidation(deps.db, {
+              ...meta,
+              status: 'rejected',
+              summary: planned.why,
+              beforeText: captured.indexText,
+              afterText: '',
+              edits: [],
+              dropFiles: [],
+            });
+          }
+        } else {
+          const record = applyConsolidation(deps.db, captured, planned.plan, meta);
+          logger.info(
+            { ...meta, edits: record.edits.length, dropped: record.dropFiles.length },
+            'memory consolidation applied',
+          );
+        }
+      }
+    }
+
+    if (skillContext !== null && deps.skillsDir !== undefined) {
+      const proposed = parseSkillLearningAnswer(raw);
+      const plannedSkill = planSkillLearning({
+        skills: skillContext.skills,
+        maxTeamSkills: skillContext.maxTeamSkills,
+        proposed,
+        earlierNotices: skillContext.earlierNotices,
+        suppressedSkills: skillContext.suppressedSkills,
+      });
+      if (plannedSkill === null) {
+        recordEmptySkillReview(deps.db, {
+          teamId,
+          projectId,
+          status: 'empty',
+          reviewedMessageAt: messageAtAtStart,
+        });
+      } else {
+        applySkillLearningPlan(
+          {
+            db: deps.db,
+            skillsDir: deps.skillsDir,
+            skillSourcesPath:
+              deps.skillSourcesPath ?? join(dirname(deps.skillsDir), 'skill-sources.json'),
+            ...(deps.cairnHome !== undefined ? { cairnHome: deps.cairnHome } : {}),
+            ...(deps.chief?.hub !== undefined ? { hub: deps.chief.hub } : {}),
+            ...(deps.chief?.convHub !== undefined ? { convHub: deps.chief.convHub } : {}),
+            ...(deps.chief?.user !== undefined ? { user: deps.chief.user } : {}),
+          },
+          {
+            teamId,
+            projectId,
+            actor: { type: 'agent', id: candidate.agentId },
+            plan: plannedSkill,
+            reviewedMessageAt: messageAtAtStart,
+          },
+        );
+      }
+    }
   }
 
   function sweep(now = nowMs()): void {
@@ -346,6 +465,7 @@ export function createMemoryConsolidationSweep(
     if (candidates.length === 0) return;
     const candidate = candidates.sort(
       (a, b) =>
+        (a.memoryDue ? 0 : 1) - (b.memoryDue ? 0 : 1) ||
         (a.changedAt ?? a.idleSince ?? 0) - (b.changedAt ?? b.idleSince ?? 0) ||
         (a.idleSince ?? 0) - (b.idleSince ?? 0),
     )[0];

@@ -1,6 +1,6 @@
 import { SKILL_PAGE_COPY } from '@cairn/shared';
 import { ChevronDown, Download, Ellipsis, Puzzle, Search } from 'lucide-react';
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '../api/client.js';
 import { useApiMutations, useSkills } from '../api/hooks.js';
@@ -68,6 +68,22 @@ export function SkillsPage() {
   const skills =
     sort === '名称' ? [...matched].sort((a, b) => a.name.localeCompare(b.name)) : matched;
   const [dialog, setDialog] = useState<{ skill?: SkillEditTarget } | null>(null);
+  const deepLinkedSkill = searchParams.get('skill');
+  const openedDeepLink = useRef<string | null>(null);
+  useEffect(() => {
+    if (deepLinkedSkill === null || openedDeepLink.current === deepLinkedSkill) return;
+    const found = rows.find((row) => row.name === deepLinkedSkill);
+    if (found === undefined) return;
+    openedDeepLink.current = deepLinkedSkill;
+    setDialog({
+      skill: {
+        id: found.name,
+        name: found.name,
+        description: found.description,
+        ...(found.computerName !== undefined ? { computerName: found.computerName } : {}),
+      },
+    });
+  }, [deepLinkedSkill, rows]);
   const openCreate = () => setDialog({});
   const [importOpen, setImportOpen] = useState(false);
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);

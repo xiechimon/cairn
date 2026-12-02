@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { recordId } from './common.js';
+import { epochMs, recordId } from './common.js';
 
 export const SKILL_ENTRY_FILE = 'SKILL.md';
 
@@ -10,6 +10,23 @@ export const MAX_SKILL_TOTAL_BYTES = 2_000_000;
 export const MAX_COMPUTER_SKILL_FILES = 256;
 
 export const MAX_COMPUTER_SKILLS = 300;
+
+export const SKILL_LEARNING_MAX_TEAM_SKILLS = 100;
+export const SKILL_LEARNING_DESCRIPTION_MAX_CHARS = 500;
+export const SKILL_LEARNING_INSTRUCTIONS_MAX_CHARS = 12_000;
+export const SKILL_LEARNING_WORK_STEPS_MAX = 80;
+
+export const SKILL_LEARNING_NOTICE_KIND = 'skill_learning_notice';
+export const skillLearningNoticeContentSchema = z.object({
+  kind: z.literal(SKILL_LEARNING_NOTICE_KIND),
+  eventId: recordId,
+  action: z.enum(['create', 'update']),
+  skillId: z.string().min(1),
+  skillName: z.string().min(1),
+  summary: z.string().min(1),
+  undoneAt: epochMs.nullable().optional(),
+});
+export type SkillLearningNoticeContent = z.infer<typeof skillLearningNoticeContentSchema>;
 
 export const skillRecordSchema = z.object({
   id: recordId,

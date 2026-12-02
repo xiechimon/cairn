@@ -3569,4 +3569,10 @@ export const EN: Record<string, string> = {
   本地脚本接口: 'Local scripts API',
   切换本地脚本接口: 'Toggle local scripts API',
   由环境变量控制: 'Managed by env',
+  撤销自动学习技能: 'Undo learned skill',
+  已撤销技能学习: 'Undid learned skill',
+  '撤销失败，该技能可能已被修改。': 'Undo failed; this skill may have been edited since.',
+  '已撤销技能学习「{name}」': 'Undid learned skill "{name}"',
+  '已自动创建技能「{name}」：{summary}': 'Auto-learned skill "{name}": {summary}',
+  '已自动更新技能「{name}」：{summary}': 'Auto-updated skill "{name}": {summary}',
 };

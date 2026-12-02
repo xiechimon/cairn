@@ -11984,6 +11984,8 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > storage table lis
   "devin_subscription",
   "antigravity_subscription",
   "skill_audit",
+  "skill_learning_event",
+  "skill_learning_suppression",
   "gate_digest",
   "gate_round",
   "gate_verdict",
@@ -12217,6 +12219,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "query": [
       "fileName",
     ],
+  },
+  {
+    "method": "POST",
+    "note": "undo an automatically learned skill creation or update",
+    "path": "/api/teams/{id}/skill-learning/{eid}/undo",
   },
   {
     "method": "GET",

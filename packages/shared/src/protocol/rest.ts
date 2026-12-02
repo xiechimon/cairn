@@ -125,6 +125,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'spec 13 #367：技能目录文件读面（磁盘现读，文本投影）',
   },
   {
+    method: 'POST',
+    path: '/api/teams/{id}/skill-learning/{eid}/undo',
+    note: 'undo an automatically learned skill creation or update',
+  },
+  {
     method: 'GET',
     path: '/api/teams/{id}/chief',
     query: ['threadId'],

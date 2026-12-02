@@ -746,6 +746,16 @@ export type ChiefStreamItem =
       previousContent?: string;
     }
   | {
+      kind: 'skill-learning-notice';
+      id: string;
+      eventId: string;
+      action: 'create' | 'update';
+      skillId: string;
+      skillName: string;
+      summary: string;
+      undoneAt: number | null;
+    }
+  | {
       kind: 'runner-offline';
       id: string;
       notice: RunnerOfflineContent;

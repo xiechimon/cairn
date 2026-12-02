@@ -2347,6 +2347,18 @@ export function useApiMutations(teamId: string | undefined) {
         api.post<SkillRecord>(`/api/teams/${teamId}/skills/import`, body),
       onSuccess: invalidateSkillScope,
     }),
+    undoSkillLearning: useMutation({
+      meta: { action: '撤销自动学习技能' },
+      mutationFn: (input: { eventId: string }) =>
+        api.post<{ id: string; status: 'undone'; undoneAt: number }>(
+          `/api/teams/${teamId}/skill-learning/${encodeURIComponent(input.eventId)}/undo`,
+        ),
+      onSuccess: () => {
+        invalidateSkillScope();
+        invalidateChiefScope();
+        void qc.invalidateQueries({ queryKey: ['messages'] });
+      },
+    }),
     undoMemoryConsolidation: useMutation({
       meta: { action: '撤销记忆整理' },
       mutationFn: (input: { consolidationId: string }) =>
