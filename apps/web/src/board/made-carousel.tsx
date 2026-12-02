@@ -65,8 +65,6 @@ export function formatMadeCardTitle(title: string, maxChars = 36): string {
 const CAROUSEL_CLS =
   '-mt-px mr-2.5 mb-0 ml-2.5 grid list-none auto-cols-[calc((100cqw-var(--spacing)*19)/2)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain scroll-px-1.5 px-1.5 pt-0.5 pb-1 snap-x snap-mandatory data-next:mr-10.5 data-prev:ml-10.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 
-const SKELETON_DELAY_MS = 200;
-
 const BAR = 'rounded-sm bg-border';
 
 function useSeen(ref: RefObject<Element | null>): boolean {
@@ -224,12 +222,6 @@ export function MadeCard({
 }
 
 export function MadeSkeleton() {
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setShown(true), SKELETON_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
-  if (!shown) return null;
   return (
     <div data-testid="made-skeleton" aria-hidden="true" className="pt-7">
       <Skeleton className={`mx-4 mb-2.5 h-3.5 w-14 ${BAR}`} />

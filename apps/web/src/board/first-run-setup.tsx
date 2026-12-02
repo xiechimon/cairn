@@ -16,6 +16,7 @@ import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings, useRoutingSettingsMutations } from '../api/routing-settings.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { InkSpiral } from '../components/ink-spiral.js';
+import { DelayedFirstRunBody } from '../components/loading-frames.js';
 import { MacPermissionRows, macPermissionsComplete } from '../components/mac-permission-rows.js';
 import { ModelLabel } from '../components/model-identity.js';
 import { SegmentedRadio } from '../components/segmented.js';
@@ -79,7 +80,7 @@ export function FirstRunFrame() {
       aria-busy="true"
       className="flex h-full min-h-0 w-full min-w-0 bg-background"
     >
-      <div className="max-lg:hidden lg:max-w-150 lg:basis-2/5 lg:border-r lg:border-border lg:bg-(--surface-1)" />
+      <DelayedFirstRunBody />
     </main>
   );
 }

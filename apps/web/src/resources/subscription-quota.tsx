@@ -9,6 +9,7 @@ import type { AccountVendor, QuotaWindow } from '../api/claude-accounts.js';
 import { useLiveData } from '../api/provider.js';
 import { useSubscriptionQuota } from '../api/subscription-quota.js';
 import { useClock } from '../components/accounts/account-parts.js';
+import { DelayedGate } from '../components/loading-frames.js';
 import { isLowQuota } from '../components/settings/quota-row.js';
 import { SettingsCard, SettingsSection } from '../components/settings-list.js';
 import { Skeleton } from '../components/ui/skeleton.js';
@@ -233,7 +234,9 @@ function QuotaReadings({
   const counts = loading ? (
     <div className="settings-row flex min-h-11 items-center py-2" role="status">
       <span className="sr-only">{t('正在读取额度')}</span>
-      <Skeleton className="h-4 w-full" />
+      <DelayedGate active>
+        <Skeleton className="h-4 w-full" />
+      </DelayedGate>
     </div>
   ) : activity === undefined ? (
     <div className="settings-row flex min-h-11 items-center justify-between gap-2 py-2 text-meta text-content-secondary tabular-nums">

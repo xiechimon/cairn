@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ListCard, ListRow } from '../components/list-card.js';
+import { DelayedProjectsSkeletonBody } from '../components/loading-frames.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
 import { ProjectAvatar } from './project-avatar.js';
@@ -17,8 +18,10 @@ export function ProjectsLoading() {
       data-testid="project-loading"
       aria-busy="true"
       aria-label={t('正在加载项目')}
-      className="flex min-h-0 min-w-0 flex-1"
-    />
+      className="flex min-h-28 min-w-0 flex-1 flex-col gap-4 px-6 py-6 max-[640px]:px-4"
+    >
+      <DelayedProjectsSkeletonBody />
+    </section>
   );
 }
 

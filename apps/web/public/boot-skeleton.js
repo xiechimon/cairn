@@ -9,12 +9,40 @@
 
     const boot = document.getElementById('boot');
     if (!boot) return;
-    if (location.pathname === '/tray') {
+    const path = location.pathname;
+    if (path === '/tray') {
       boot.remove();
       return;
     }
 
     const page = theme === 'light' ? '#e7e6e1' : '#1b1c1b';
+    let cached = false;
+    try {
+      cached = localStorage.getItem('cairn.query-cache.v1') !== null;
+    } catch (_error) {
+      cached = false;
+    }
+    const isPrimaryBoot = path === '/' || path === '/app' || path.indexOf('/app/todo') === 0;
+    if (!isPrimaryBoot || cached) {
+      const card = theme === 'light' ? '#f2f1ed' : '#242524';
+      const bar = theme === 'light' ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.09)';
+      const border = theme === 'light' ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)';
+      boot.style.cssText = `position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:${page};z-index:0;pointer-events:none;transition:opacity .16s ease`;
+      if (!isPrimaryBoot) {
+        boot.innerHTML = `
+          <div style="width:min(820px,100%);height:min(560px,80vh);border-radius:16px;background:${card};border:1px solid ${border};padding:24px;display:flex;flex-direction:column;gap:16px;animation:cairn-boot-reveal .14s ease .18s both">
+            <div style="width:140px;height:18px;border-radius:6px;background:${bar}"></div>
+            <div style="width:100%;height:56px;border-radius:12px;background:${bar}"></div>
+            <div style="width:100%;height:56px;border-radius:12px;background:${bar}"></div>
+            <div style="width:76%;height:56px;border-radius:12px;background:${bar}"></div>
+          </div>
+          <style>
+            @keyframes cairn-boot-reveal { from { opacity: 0 } to { opacity: 1 } }
+            @media (prefers-reduced-motion: reduce) { #boot > div { animation: none; opacity: 1 } }
+          </style>`;
+      }
+      return;
+    }
     const ink = theme === 'light' ? '#343633' : '#bbbab7';
     const meta = theme === 'light' ? '#4b4d4a' : '#9c9b98';
     boot.style.cssText = `position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:32px;background:${page};z-index:0;transition:opacity .24s ease`;

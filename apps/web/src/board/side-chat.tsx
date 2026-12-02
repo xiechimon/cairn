@@ -29,11 +29,11 @@ import { TraceCard } from '../components/chat/trace-parts.js';
 import { type UnsentActions, UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { RollNumber, useArrivals } from '../components/growth.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
+import { DelayedThreadSkeleton } from '../components/loading-frames.js';
 import { QueuedCapsules } from '../components/queued-capsules.js';
 import { SidePanel } from '../components/side-panel.js';
 import { Button } from '../components/ui/button.js';
 import { Separator } from '../components/ui/separator.js';
-import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError } from '../components/ui/toaster.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { Composer } from '../detail/composer.js';
@@ -239,15 +239,7 @@ function Unavailable({ todoId, chat }: { todoId: string; chat: ThreadChat }) {
       className="flex flex-1 flex-col"
     >
       {chat.load === 'loading' ? (
-        <div
-          role="status"
-          aria-label={t('加载中…')}
-          className="flex flex-1 flex-col gap-4 px-4 py-6"
-        >
-          <Skeleton className="ml-auto h-9 w-2/5" />
-          <Skeleton className="h-16 w-4/5" />
-          <Skeleton className="h-9 w-3/5" />
-        </div>
+        <DelayedThreadSkeleton />
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
           <p className="m-0 text-ui text-foreground">

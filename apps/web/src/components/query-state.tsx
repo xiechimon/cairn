@@ -112,7 +112,7 @@ export function QueryBoundary({
         </span>
         {skeleton ??
           Array.from({ length: skeletonRows }, (_, i) => (
-            <Skeleton key={i} className="h-10 w-full animate-none" />
+            <Skeleton key={i} className="h-10 w-full" />
           ))}
       </div>
     );

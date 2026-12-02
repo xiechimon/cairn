@@ -1,4 +1,4 @@
-import { type ReactNode, useSyncExternalStore } from 'react';
+import { type ReactNode, Suspense, useSyncExternalStore } from 'react';
 import {
   createBrowserRouter,
   Navigate,
@@ -11,6 +11,7 @@ import { sidePanelOpen } from './board/app-sidebar.js';
 import { THREAD_PARAM } from './board/thread-copy.js';
 import { useNarrow, usePanelDocked } from './board/use-narrow.js';
 import { ChiefRoot } from './chief/chief-root.js';
+import { DelayedRouteFrame } from './components/loading-frames.js';
 import { retryableLazy, SubtreeErrorBoundary } from './components/subtree-error-boundary.js';
 import { Toaster } from './components/ui/toaster.js';
 import { TooltipProvider } from './components/ui/tooltip.js';
@@ -96,15 +97,28 @@ const PAGE_ROUTES = withBoundary([
 
 export const router = createBrowserRouter([
   {
+    HydrateFallback: DelayedRouteFrame,
     element: (
       <RouteBoundary>
         <LiveDataBridge />
       </RouteBoundary>
     ),
     children: [
-      { path: '/tray', element: <TrayPage /> },
       {
-        element: <PwaBridge />,
+        path: '/tray',
+        element: (
+          <Suspense fallback={<DelayedRouteFrame />}>
+            <TrayPage />
+          </Suspense>
+        ),
+      },
+      {
+        element: (
+          <>
+            <PwaBridge />
+            <ImPairingRequestBanner />
+          </>
+        ),
         children: [
           {
             element: <ChiefRoot routes={PAGE_ROUTES} dialogRoutes={DIALOG_ROUTES} />,
@@ -145,7 +159,6 @@ export function App() {
       <I18nProvider>
         <TooltipProvider>
           <RouterProvider router={router} />
-          <ImPairingRequestBanner />
           <TokenGate />
         </TooltipProvider>
         <PanelAwareToaster />

@@ -18,6 +18,7 @@ import { useLiveData } from '../../api/provider.js';
 import { CopyIconButton } from '../../components/copy-icon-button.js';
 import { EmptyState } from '../../components/empty-state.js';
 import { IconTooltip } from '../../components/icon-tooltip.js';
+import { DelayedArtifactFrame } from '../../components/loading-frames.js';
 import { KeyedMenuItem, KeyedMenuRadioItem } from '../../components/menu-keys.js';
 import { SegmentedRadio } from '../../components/segmented.js';
 import { Button } from '../../components/ui/button.js';
@@ -27,7 +28,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuSeparator,
 } from '../../components/ui/dropdown-menu.js';
-import { Skeleton } from '../../components/ui/skeleton.js';
 import { toastError } from '../../components/ui/toaster.js';
 import { useI18n } from '../../i18n/provider.js';
 import { TextViewer } from '../../vendor-open-design/viewers/text-viewer.js';
@@ -247,10 +247,7 @@ export function PageArtifact({
         className="mt-[12vh]"
       />
     ) : versions.pagesPending ? (
-      <Skeleton
-        data-testid="design-loading"
-        className="m-6 min-h-0 flex-1 rounded-(--radius-tile)"
-      />
+      <DelayedArtifactFrame testId="design-loading" mode="canvas" />
     ) : (
       <EmptyState
         testId="design-missing"
@@ -561,10 +558,7 @@ export function PageArtifact({
               className="mt-[12vh]"
             />
           ) : srcdoc === null || htmlQ.data === undefined ? (
-            <Skeleton
-              data-testid="design-loading"
-              className="m-6 min-h-0 flex-1 rounded-(--radius-tile)"
-            />
+            <DelayedArtifactFrame testId="design-loading" mode="canvas" />
           ) : source ? (
             <div data-testid="design-source" className="min-h-0 flex-1 overflow-auto">
               <TextViewer name={fileName} text={htmlQ.data} />

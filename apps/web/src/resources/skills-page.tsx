@@ -9,6 +9,7 @@ import { useLiveData } from '../api/provider.js';
 import { TOPBAR_TEXT_BUTTON } from '../board/filter-panel.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
+import { DelayedDialogFallback } from '../components/loading-frames.js';
 import { KeyedMenuContent, KeyedMenuItem, KeyedMenuRadioItem } from '../components/menu-keys.js';
 import { QueryBoundary } from '../components/query-state.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
@@ -242,7 +243,17 @@ export function SkillsPage() {
           </ResourceList>
         )}
       </QueryBoundary>
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          <DelayedDialogFallback
+            open={dialog !== null}
+            title={t('技能')}
+            size="m"
+            onClose={() => setDialog(null)}
+            testId="skill-dialog-loading"
+          />
+        }
+      >
         <SkillDialog open={dialog !== null} onClose={() => setDialog(null)} skill={dialog?.skill} />
       </Suspense>
       <SkillImportDialog open={importOpen} onClose={() => setImportOpen(false)} />

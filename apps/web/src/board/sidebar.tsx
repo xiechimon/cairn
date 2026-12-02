@@ -41,6 +41,7 @@ import { Disclosure } from '../components/disclosure.js';
 import { FeedbackDialog } from '../components/feedback-dialog.js';
 import { createdHere, useArrivals } from '../components/growth.js';
 import { InfoTip } from '../components/info-tip.js';
+import { DelayedGate } from '../components/loading-frames.js';
 import { SidebarNavRow } from '../components/shell/sidebar-nav-row.js';
 import {
   SIDEBAR_ROW_ACTION,
@@ -592,12 +593,14 @@ export function BoardSidebar({
           <div
             data-testid="sidebar-projects-loading"
             aria-busy="true"
-            className="flex flex-col gap-0.5"
+            className="flex min-h-26 flex-col gap-0.5"
           >
             <span className="sr-only">{t('正在加载项目')}</span>
-            {(['first', 'middle', 'last'] as const).map((place) => (
-              <SidebarProjectRowSkeleton key={place} place={place} />
-            ))}
+            <DelayedGate active>
+              {(['first', 'middle', 'last'] as const).map((place) => (
+                <SidebarProjectRowSkeleton key={place} place={place} />
+              ))}
+            </DelayedGate>
           </div>
         )}
         {projectsState === 'error' && (

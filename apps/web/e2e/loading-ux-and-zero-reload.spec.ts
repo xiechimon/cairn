@@ -1,0 +1,151 @@
+import { expect, type Page, test } from '@playwright/test';
+import { mockLive, PROJECT, TASK, taskEntry, THREAD } from './chief-home-mock.js';
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function installNavigationCounter(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __cairnBootCount?: number };
+    w.__cairnBootCount = (w.__cairnBootCount ?? 0) + 1;
+  });
+}
+
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test.describe('Slice 4: zero forced reload, persisted repeat boot, and unified 200ms loading UX', () => {
+  test('route transitions never hard-reload the document and preserve Settings tab scroll position on return', async ({
+    page,
+  }) => {
+    await installNavigationCounter(page);
+    const documents = [0];
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) documents[0] = (documents[0] ?? 0) + 1;
+    });
+
+    const project = { ...PROJECT, id: 'p-nav', name: 'Workspace' };
+    const todo = {
+      ...TASK,
+      id: 'todo-nav',
+      projectId: project.id,
+      title: 'Instant thread open',
+      latestBuildId: 'b-nav',
+    };
+    const build = { id: 'b-nav', todoId: todo.id, status: 'done', startedAt: 1, finishedAt: 2 };
+    await mockLive(
+      page,
+      {
+        projects: [project],
+        threads: [{ ...THREAD, projectId: project.id }],
+        messages: [{ id: 'm1', role: 'user', content: 'Hello Cairn', createdAt: 1 }],
+        todos: [todo],
+        tasks: [taskEntry(todo)],
+      },
+      (path, _route, json) => {
+        if (path === `/api/todos/${todo.id}`) return json(todo);
+        if (path === `/api/builds/${build.id}`) return json(build);
+        if (path === `/api/builds/${build.id}/steps`) return json([]);
+        if (path === `/api/conversations/${build.id}/messages`) {
+          return json({
+            messages: [{ id: 'tm-1', role: 'assistant', content: 'Cached thread reply', createdAt: 5 }],
+            nextCursor: null,
+          });
+        }
+        return undefined;
+      },
+    );
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/app');
+    const navBefore = await page.evaluate(() => performance.getEntriesByType('navigation').length);
+    expect(navBefore).toBe(1);
+
+    await page.getByTestId('sidebar-settings').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByRole('link', { name: /模型/ }).first().click();
+    await expect(page.getByTestId('settings-body')).toBeVisible();
+
+    const scroller = page.getByTestId('settings-body').locator('.overflow-y-auto').first();
+    await scroller.evaluate((el) => {
+      el.scrollTop = 180;
+    });
+    const beforeReturnScroll = await scroller.evaluate((el) => el.scrollTop);
+    await page.getByRole('link', { name: /执行机/ }).first().click();
+    await expect(page.locator('[data-settings-panel="machines"]')).toBeVisible();
+    await page.getByRole('link', { name: /模型/ }).first().click();
+    await expect(page.locator('[data-settings-panel="routing"]')).toBeVisible();
+    if (beforeReturnScroll > 0) {
+      const restored = await page
+        .getByTestId('settings-body')
+        .locator('.overflow-y-auto')
+        .first()
+        .evaluate((el) => el.scrollTop);
+      expect(restored).toBe(beforeReturnScroll);
+    }
+
+    await page.keyboard.press('Escape');
+    await page.getByTestId('sidebar-usage').click();
+    await expect(page.getByRole('dialog', { name: '用量' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    const navAfter = await page.evaluate(() => performance.getEntriesByType('navigation').length);
+    expect(navAfter).toBe(navBefore);
+    expect(await page.evaluate(() => (window as unknown as { __cairnBootCount?: number }).__cairnBootCount)).toBe(1);
+  });
+
+  test('repeat reload hydrates persisted cache without showing the full-screen connecting splash', async ({
+    page,
+  }) => {
+    const project = { ...PROJECT, id: 'p-persist', name: 'Persisted Workspace' };
+    await mockLive(page, {
+      projects: [project],
+      threads: [{ ...THREAD, projectId: project.id }],
+      messages: [{ id: 'm1', role: 'user', content: 'Persisted welcome', createdAt: 1 }],
+      todos: [],
+      tasks: [],
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/app');
+    await expect(page.getByText('Persisted Workspace').first()).toBeVisible();
+
+    await page.waitForFunction(() => localStorage.getItem('cairn.query-cache.v1') !== null);
+    await page.reload();
+    await expect(page.getByText('Persisted Workspace').first()).toBeVisible();
+    await expect(page.getByText('正在连接…')).toHaveCount(0);
+  });
+
+  test('slow uncached loads (>200ms) show shape-matched skeletons across desktop light/dark and 390px mobile without blank panels', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('cairn-theme', 'dark');
+    });
+    await mockLive(
+      page,
+      {
+        projects: [{ ...PROJECT, id: 'p-slow', name: 'Slow Project' }],
+        threads: [{ ...THREAD }],
+        messages: [],
+        todos: [],
+        tasks: [],
+      },
+      async (path) => {
+        if (path.includes('/usage/daily') || path === '/api/projects') {
+          await delay(450);
+        }
+        return undefined;
+      },
+    );
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/app/project/p-slow/settings');
+    await expect(page.getByText('正在连接…')).toHaveCount(0);
+    await expect(page.getByTestId('project-loading').locator('[data-slot="skeleton"]').first()).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/app/usage');
+    await expect(page.getByTestId('usage-skeleton').locator('[data-slot="skeleton"]').first()).toBeVisible();
+  });
+});

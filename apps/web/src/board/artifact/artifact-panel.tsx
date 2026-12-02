@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect } from 'react';
 import { useArtifactOf, useTodo } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
+import { DelayedArtifactFrame } from '../../components/loading-frames.js';
 import { SegmentedTabs } from '../../components/segmented.js';
-import { Skeleton } from '../../components/ui/skeleton.js';
 import { attachmentIdFromKey } from '../../detail/attachment-chip.js';
 import { useI18n } from '../../i18n/provider.js';
 import { isEditableTarget } from '../../overlay/hotkeys.js';
@@ -174,14 +174,7 @@ function ArtifactTab({
   const todoQ = useTodo(artifact?.todoId ?? '', live && artifact !== null);
   const readOnly = inline || todoQ.data?.archivedAt != null;
   if (live && !inline && artifactQ.isPending) {
-    return (
-      <div data-testid="artifact-loading" aria-busy="true" className="flex min-h-0 flex-1 flex-col">
-        <div className="flex h-11 flex-none items-center border-b border-border px-4">
-          <Skeleton className="h-4 w-40" />
-        </div>
-        <Skeleton className="m-6 min-h-0 flex-1 rounded-(--radius-tile)" />
-      </div>
-    );
+    return <DelayedArtifactFrame testId="artifact-loading" mode="panel" />;
   }
   if (artifact?.kind === 'page') {
     return (

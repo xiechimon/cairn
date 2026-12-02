@@ -3,6 +3,7 @@ import { cn } from 'cn';
 import { CircleAlert, RotateCw, Search } from 'lucide-react';
 import { Component, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { FORM_CONTROL_CLS } from '../components/form-layout.js';
+import { DelayedGate } from '../components/loading-frames.js';
 import { Button } from '../components/ui/button.js';
 import { Checkbox } from '../components/ui/checkbox.js';
 import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
@@ -503,12 +504,21 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
             );
           })}
           {initialLoading && (
-            <div data-testid="upstream-loading">
-              <span className="flex min-h-12 items-start gap-2 px-2 py-1 text-meta text-content-tertiary">
-                <RingSpinner className="size-4 shrink-0" />
-                {t('正在获取上游模型')}
-              </span>
-              <Skeleton className="h-12 bg-secondary ring-1 ring-border ring-inset" />
+            <div data-testid="upstream-loading" className="min-h-24">
+              <DelayedGate
+                active
+                placeholder={
+                  <span role="status" className="sr-only">
+                    {t('正在获取上游模型')}
+                  </span>
+                }
+              >
+                <span className="flex min-h-12 items-start gap-2 px-2 py-1 text-meta text-content-tertiary">
+                  <RingSpinner className="size-4 shrink-0" />
+                  {t('正在获取上游模型')}
+                </span>
+                <Skeleton className="h-12 bg-secondary ring-1 ring-border ring-inset" />
+              </DelayedGate>
             </div>
           )}
         </div>

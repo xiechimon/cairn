@@ -13,13 +13,16 @@ import { useLiveData } from '../api/provider.js';
 import { ArtifactHost } from '../board/artifact/artifact-host.js';
 import { coordinatorSearch, useOpenComposer, useOpenNewTask } from '../board/open-composer.js';
 import { useTaskOutboxResume } from '../board/task-delivery.js';
+import { DelayedDialogFallback, DelayedRouteFrame } from '../components/loading-frames.js';
 import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { useDesktopMenu } from '../desktop-shell.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
+import type { TFunc } from '../i18n/translate.js';
 import { isEditableTarget } from '../overlay/hotkeys.js';
 import { RouteDialogCloseProvider } from '../overlay/route-dialog.js';
+import { USAGE_PATH } from '../resources/hrefs.js';
 import { SETTINGS_HREF, settingsSectionOf } from '../settings/settings-href.js';
 import { useSettingsOverlay } from '../settings/use-settings-overlay.js';
 import { useDesktopActivityReport } from './desktop-activity.js';
@@ -86,6 +89,16 @@ function useOpenSettingsMenu(): void {
   useDesktopMenu('settings', openSettings);
 }
 
+function routeDialogFallbackMeta(
+  pathname: string,
+  t: TFunc,
+): { title: string; size: 'form' | 'page' } {
+  if (pathname === USAGE_PATH) return { title: t('用量'), size: 'page' };
+  if (pathname === '/app/project/new') return { title: t('新建项目'), size: 'form' };
+  if (pathname.endsWith('/settings')) return { title: t('项目设置'), size: 'page' };
+  return { title: t('加载中…'), size: 'page' };
+}
+
 export function ChiefRoot({
   routes,
   dialogRoutes,
@@ -94,6 +107,7 @@ export function ChiefRoot({
   dialogRoutes: RouteObject[];
 }) {
   const { t } = useI18n();
+  const routeLocation = useLocation();
   const settings = useSettingsOverlay(dialogRoutes);
   const { pathname = '/app', search = '' } = settings.pageLocation;
   const searchParams = useMemo(() => new URLSearchParams(search), [search]);
@@ -145,11 +159,12 @@ export function ChiefRoot({
     }),
     [surface, pendingQuestions],
   );
+  const dialogMeta = routeDialogFallbackMeta(routeLocation.pathname, t);
   return (
     <ChiefRootContext.Provider value={api}>
       <ArtifactHost>
         <div className="contents" inert={settings.open}>
-          <Suspense fallback={null}>{page}</Suspense>
+          <Suspense fallback={<DelayedRouteFrame />}>{page}</Suspense>
         </div>
         {settings.section !== null ? (
           <SubtreeErrorBoundary
@@ -160,13 +175,34 @@ export function ChiefRoot({
               </DialogShell>
             )}
           >
-            <Suspense fallback={null}>
+            <Suspense
+              fallback={
+                <DelayedDialogFallback
+                  title={t('设置')}
+                  size="page"
+                  onClose={settings.close}
+                  testId="settings-loading-dialog"
+                />
+              }
+            >
               <SettingsDialog section={settings.section} onClose={settings.close} />
             </Suspense>
           </SubtreeErrorBoundary>
         ) : (
           <RouteDialogCloseProvider value={settings.close}>
-            <Suspense fallback={null}>{dialog}</Suspense>
+            <Suspense
+              fallback={
+                <DelayedDialogFallback
+                  open={dialog !== null}
+                  title={dialogMeta.title}
+                  size={dialogMeta.size}
+                  onClose={settings.close}
+                  testId="route-dialog-loading"
+                />
+              }
+            >
+              {dialog}
+            </Suspense>
           </RouteDialogCloseProvider>
         )}
       </ArtifactHost>

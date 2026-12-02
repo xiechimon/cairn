@@ -19,6 +19,7 @@ import {
   useProjects,
 } from '../api/hooks.js';
 import { ProjectInstructionsField } from '../board/project-instructions-field.js';
+import { DelayedGate } from '../components/loading-frames.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
@@ -429,18 +430,20 @@ export function MemoryPanel({
     }
     if (live && memoriesQ.data === undefined) {
       return (
-        <div role="status" aria-label={t('正在加载记忆')} className="mt-5">
-          <Skeleton className="h-4 w-24" />
-          <Separator className="-mx-3 mt-2 w-auto" />
-          <div className="-mx-3">
-            {[0, 1, 2].map((key) => (
-              <div key={key} className={cn(ROW_GRID_CLS, 'border-b border-border px-3 py-3')}>
-                <Skeleton className="h-4 w-28" />
-                <Skeleton className="h-4 w-full max-sm:hidden" />
-                <Skeleton className="h-4 w-16" />
-              </div>
-            ))}
-          </div>
+        <div role="status" aria-label={t('正在加载记忆')} className="mt-5 min-h-40">
+          <DelayedGate active>
+            <Skeleton className="h-4 w-24" />
+            <Separator className="-mx-3 mt-2 w-auto" />
+            <div className="-mx-3">
+              {[0, 1, 2].map((key) => (
+                <div key={key} className={cn(ROW_GRID_CLS, 'border-b border-border px-3 py-3')}>
+                  <Skeleton className="h-4 w-28" />
+                  <Skeleton className="h-4 w-full max-sm:hidden" />
+                  <Skeleton className="h-4 w-16" />
+                </div>
+              ))}
+            </div>
+          </DelayedGate>
         </div>
       );
     }

@@ -26,6 +26,7 @@ import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useMediaQuery } from '../board/use-narrow.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
+import { DelayedSettingsSectionSkeleton } from '../components/loading-frames.js';
 import {
   SettingsNav,
   type SettingsNavGroup,
@@ -36,9 +37,7 @@ import { SettingsMatchProvider } from '../components/settings-list.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
-import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { resolveScenario } from '../fixtures/scenario.js';
-import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
 import { prefetchSettingsSection } from '../lib/route-prefetch.js';
 import {
@@ -83,12 +82,7 @@ const RemoteAccessPage = retryableLazy(() =>
 );
 
 function SettingsPanelFallback() {
-  const shown = useDelayedLoading(true);
-  return (
-    <div className="flex flex-1 items-center justify-center py-12" aria-busy="true">
-      {shown ? <RingSpinner className="size-5 text-content-tertiary" /> : null}
-    </div>
-  );
+  return <DelayedSettingsSectionSkeleton />;
 }
 
 function storePickedSection(target: EventTarget): void {
@@ -586,9 +580,7 @@ export function SettingsDialog({
                       <EmbeddedShell.Provider
                         value={active ? { toolbarSlot, titleMetaSlot } : HIDDEN_EMBEDDED_SHELL}
                       >
-                        <Suspense fallback={<SettingsPanelFallback />}>
-                          {entry.element()}
-                        </Suspense>
+                        <Suspense fallback={<SettingsPanelFallback />}>{entry.element()}</Suspense>
                       </EmbeddedShell.Provider>
                     </div>
                   );

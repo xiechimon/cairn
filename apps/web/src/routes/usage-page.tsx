@@ -20,10 +20,10 @@ import { useLiveData } from '../api/provider.js';
 import { useConversationUsage, useDailyUsage } from '../api/usage-daily.js';
 import { useNarrow } from '../board/use-narrow.js';
 import { EmptyState } from '../components/empty-state.js';
+import { DelayedUsageSkeleton } from '../components/loading-frames.js';
 import { ModelMark, resolveModelClientEntry } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
 import { Separator } from '../components/ui/separator.js';
-import { Skeleton } from '../components/ui/skeleton.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { RouteDialog } from '../overlay/route-dialog.js';
@@ -717,13 +717,7 @@ export function UsagePage() {
           className="h-full"
         />
       ) : usage === undefined ? (
-        <div className="flex flex-col gap-7 px-7 pt-7" aria-busy="true">
-          <span role="status" className="sr-only">
-            {t('正在加载用量…')}
-          </span>
-          <Skeleton className="h-40 w-full" />
-          <Skeleton className="h-24 w-full" />
-        </div>
+        <DelayedUsageSkeleton />
       ) : usage.days.length === 0 ? (
         <EmptyState
           testId="usage-empty"
