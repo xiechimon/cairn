@@ -71,10 +71,12 @@ function notifyPhaseEntry(
   record: TodoRecord,
   from: Phase,
   to: Phase,
-  options: { silentSettleThreadId?: string } = {},
+  options: { silentSettleThreadId?: string; silentNotification?: boolean } = {},
 ): void {
   if (from === to) return;
-  if (to === 'done') notifyTodo(deps, record, 'todo_done');
+  if (to === 'done' && options.silentNotification !== true) {
+    notifyTodo(deps, record, 'todo_done');
+  }
   reconcileOwners(deps, [record.id]);
   triggerChiefWakes(deps, record, to, options);
 }
@@ -487,7 +489,12 @@ export function setTodoPhase(
   extra: Partial<
     Pick<TodoRow, 'hasChanges' | 'hasPlan' | 'latestBuildId' | 'lastRunAt' | 'routeOverride'>
   > = {},
-  options: { landedMerge?: true; silentSettleThreadId?: string; cause?: 'stop' } = {},
+  options: {
+    landedMerge?: true;
+    silentSettleThreadId?: string;
+    silentNotification?: boolean;
+    cause?: 'stop';
+  } = {},
 ): TodoRecord | null {
   const { db } = deps;
   const row = getRow(deps, id);
@@ -537,15 +544,14 @@ export function setTodoPhase(
     txDeps.hub.publishTodoDoc(record.teamId, record);
     if (options.cause === 'stop') reconcileOwners(txDeps, [record.id]);
     else
-      notifyPhaseEntry(
-        txDeps,
-        record,
-        row.phase,
-        to,
-        options.silentSettleThreadId !== undefined
+      notifyPhaseEntry(txDeps, record, row.phase, to, {
+        ...(options.silentSettleThreadId !== undefined
           ? { silentSettleThreadId: options.silentSettleThreadId }
-          : {},
-      );
+          : {}),
+        ...(options.silentNotification !== undefined
+          ? { silentNotification: options.silentNotification }
+          : {}),
+      });
     if (to === 'done') settleSplitOnDone(txDeps, id);
     if (to === 'done') releaseBlockedSteps(txDeps);
     return record;

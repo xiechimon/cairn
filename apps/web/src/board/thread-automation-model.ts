@@ -13,7 +13,7 @@ export function automationFinished(schedule: ScheduleRecord): boolean {
     schedule.kind === 'once' &&
     schedule.nextRunAt === null &&
     schedule.lastRunAt !== null &&
-    schedule.lastRunStatus === 'completed' &&
+    (schedule.lastRunStatus === 'completed' || schedule.lastRunStatus === 'no_update') &&
     schedule.pausedReason === null
   );
 }

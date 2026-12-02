@@ -199,7 +199,7 @@ afterEach(() => {
 
 describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runtime middleware', () => {
   it('keeps the subagent tool free of a time limit while preserving tool parity', () => {
-    expect(CHIEF_TOOL_COUNT).toBe(49);
+    expect(CHIEF_TOOL_COUNT).toBe(50);
     expect(CHIEF_REMOTE_TOOLS).toHaveLength(CHIEF_TOOL_COUNT);
 
     const notifyDef = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'notify_user');

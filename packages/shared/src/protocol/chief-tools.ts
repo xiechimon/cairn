@@ -53,6 +53,7 @@ export const CORE_COORDINATOR_TOOLS: ReadonlySet<string> = new Set([
   'skills',
   'schedule_todo',
   'unschedule_todo',
+  'schedule_no_update',
   'attachment',
   'user_computer_shell',
   'user_computer_browser',
@@ -105,6 +106,7 @@ export const CHIEF_TOOLS_ADDED = [
   'unarchive_todos',
   'inspect_run',
   'settings',
+  'schedule_no_update',
 ] as const;
 
 export const CHIEF_TOOL_CATEGORIES = {
@@ -161,6 +163,7 @@ export const CHIEF_TOOL_CATEGORIES = {
     'wakes',
     'set_wake',
     'clear_wake',
+    'schedule_no_update',
   ],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -923,9 +926,17 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
     description: 'Cancel a pending wake-up.',
     parameters: obj({ wakeId: str('Wake id.') }, ['wakeId']),
   },
+  {
+    name: 'schedule_no_update',
+    description:
+      'End a scheduled run quietly without posting user-facing notifications when there is nothing actionable to report. Only valid during a scheduled run when no user notification or failure occurred.',
+    parameters: obj({
+      reason: str('Optional short reason for the run trace, 1 to 1000 characters, not blank.'),
+    }),
+  },
 ];
 
-export const CHIEF_TOOL_COUNT = 49;
+export const CHIEF_TOOL_COUNT = 50;
 
 export const CHIEF_ROUTER_TOOL_NAMES = [
   'open_thread',
@@ -1223,6 +1234,14 @@ const WORKER_SCHEDULE_TOOLS: readonly RemoteToolDef[] = [
       { reason: str('Why this schedule is no longer needed, 1 to 1000 characters, not blank.') },
       ['reason'],
     ),
+  },
+  {
+    name: 'schedule_no_update',
+    description:
+      'End a scheduled run quietly without posting user-facing notifications when there is nothing actionable to report. Only valid during a scheduled run when no user notification or failure occurred.',
+    parameters: obj({
+      reason: str('Optional short reason for the run trace, 1 to 1000 characters, not blank.'),
+    }),
   },
 ];
 

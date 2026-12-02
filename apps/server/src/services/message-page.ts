@@ -10,6 +10,7 @@ import { chiefMessage, message, step } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { parseChiefTrigger } from './chief.js';
 import { stepScopeProjectId } from './picked-project.js';
+import { quietChiefMessageSql, quietScheduledTurns } from './schedules.js';
 
 export interface MessagePageQuery {
   before?: string;
@@ -91,12 +92,14 @@ function chiefMessagesWithTurnBoundaries(
       .all()
       .map((row) => row.id),
   );
+  const quiet = quietScheduledTurns(db, threadId);
   const boundaryStepIds = new Map<string, string>();
   const boundaries = turns.flatMap((turn) => {
     const id = transcriptPromptRowId(turn.id);
     const scope = stepScopeProjectId(turn);
     if (
       turn.claimedAt === null ||
+      quiet.stepIds.has(turn.id) ||
       parseChiefTrigger(turn.prompt) !== 'user' ||
       present.has(id) ||
       present.has(turn.id) ||
@@ -147,6 +150,8 @@ export function newestMessagePage<T extends PagedTable>(
   query: MessagePageQuery,
   filter?: SQL,
 ) {
+  const quietSql =
+    table === chiefMessage ? quietChiefMessageSql(quietScheduledTurns(db, ownerId)) : undefined;
   const rows = db
     .select()
     .from(table as PagedTable)
@@ -154,6 +159,7 @@ export function newestMessagePage<T extends PagedTable>(
       and(
         eq(ownerColumn(table), ownerId),
         filter,
+        quietSql,
         query.before !== undefined ? earlierThan(db, table, ownerId, query.before) : undefined,
       ),
     )

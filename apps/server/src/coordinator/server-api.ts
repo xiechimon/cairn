@@ -48,6 +48,7 @@ import {
   storeTranscriptRow,
 } from '../services/machines.js';
 import { publishStepRow } from '../services/quota-wait.js';
+import { readSchedule } from '../services/step-groups/schedule.js';
 import { InputAuthorityError } from './runtime/input-channel.js';
 import type { MachineApi } from './runtime/machine-api.js';
 import { parseWatermark } from './watermark.js';
@@ -86,6 +87,7 @@ export function createCoordinatorServerApi(deps: MachineDeps): MachineApi {
   const canSuggestReplies = (stepId: string): boolean => {
     const owned = stepRow(stepId);
     if (owned.status !== 'claimed') return false;
+    if (readSchedule(deps.db, stepId).noUpdate === true) return false;
     if (deps.db.select().from(stopPending).where(eq(stopPending.stepId, stepId)).get())
       return false;
     const rows = deps.db

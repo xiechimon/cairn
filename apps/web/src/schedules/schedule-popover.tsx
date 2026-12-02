@@ -41,8 +41,10 @@ export interface ScheduleCandidate {
 
 const RUN_STATUS: Record<string, string> = {
   completed: '成功',
+  no_update: '无更新',
   failed: '失败',
   skipped: '已跳过',
+  stopped: '已停止',
 };
 
 const SCHEDULE_VALIDATION_KEYS: Record<string, true> = {

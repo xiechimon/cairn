@@ -67,6 +67,22 @@ export interface ImConnectionHandlers {
   onSecretField?(key: string, value: string): void;
 }
 
+export interface ImLiveSession {
+  send(msg: ImOutboundMessage): Promise<void>;
+  settleCard?(ref: ImCardMessageRef, summary: string): Promise<void>;
+  react?(
+    chatKey: string,
+    messageRef: string,
+    emoji: string,
+    action: 'add' | 'remove',
+  ): Promise<void>;
+  postStatus?(chatKey: string, text: string): Promise<ImCardMessageRef | null>;
+  replaceStatus?(ref: ImCardMessageRef, msg: ImOutboundMessage): Promise<boolean>;
+  clearStatus?(ref: ImCardMessageRef): Promise<void>;
+  stop(): Promise<void>;
+  offset?(): string | number | null;
+}
+
 export interface ImAdapter {
   platform: ImPlatform;
   check(
@@ -78,12 +94,7 @@ export interface ImAdapter {
     handlers: ImConnectionHandlers,
     env: ImEnv,
     ctx?: { connId: string; locale?: Locale },
-  ): Promise<{
-    send(msg: ImOutboundMessage): Promise<void>;
-    settleCard?(ref: ImCardMessageRef, summary: string): Promise<void>;
-    stop(): Promise<void>;
-    offset?(): string | number | null;
-  }>;
+  ): Promise<ImLiveSession>;
   loginStart?(env: ImEnv): Promise<{ loginId: string; qr?: string; expiresAt: number }>;
   loginWait?(
     loginId: string,

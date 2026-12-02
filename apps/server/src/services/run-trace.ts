@@ -52,6 +52,7 @@ import { parseChiefTrigger } from './chief.js';
 import { CHIEF_STOP_ROW_ID_PREFIX } from './chief-turns.js';
 import { messageText } from './conversation-page.js';
 import { resolveRunTarget, type TeamBuild, type TeamThread, teamThread } from './run-target.js';
+import { readSchedule } from './step-groups/schedule.js';
 
 type StepRow = typeof step.$inferSelect;
 type Row = { id: string; role: string; content: unknown; createdAt: number };
@@ -382,13 +383,16 @@ function turnTrace(db: Db, thread: TeamThread, stepId: string, capResults: boole
   }
   const usageRows = db.select().from(chiefTurnUsage).where(eq(chiefTurnUsage.stepId, stepId)).all();
   const owner = items.find((i) => i.kind === 'user');
+  const status = turnStatus(db, row);
+  const quiet = status === 'done' && readSchedule(db, stepId).noUpdate === true;
   return {
     kind: 'coordinator',
     id: stepId,
     title: owner?.kind === 'user' ? firstLineOf(owner.text) : thread.title,
     threadId: thread.id,
     todoId: null,
-    status: turnStatus(db, row),
+    status,
+    quiet,
     startedAt: row.claimedAt ?? row.createdAt,
     finishedAt: row.claimedAt === null ? null : row.finishedAt,
     models: [
@@ -522,13 +526,19 @@ function buildTrace(db: Db, owner: TeamBuild, capResults: boolean): RunTrace {
     .all();
   const last = steps.at(-1);
   const finished = steps.every((s) => s.finishedAt !== null) ? (last?.finishedAt ?? null) : null;
+  const status = buildStatus(steps, owner);
+  const quiet =
+    status === 'done' &&
+    steps.length > 0 &&
+    steps.some((s) => s.status === 'done' && readSchedule(db, s.id).noUpdate === true);
   return {
     kind: 'task',
     id: owner.id,
     title: `#${owner.seqNum} ${owner.title}`,
     threadId: null,
     todoId: owner.todoId,
-    status: buildStatus(steps, owner),
+    status,
+    quiet,
     startedAt: steps[0]?.claimedAt ?? owner.createdAt,
     finishedAt: finished,
     models: [
@@ -669,12 +679,14 @@ function turnRows(
           ),
         )
         .get()?.n ?? 0;
+    const status = turnStatus(db, { ...row, quotaBlock });
     return {
       id: row.id,
       kind: 'coordinator',
       threadId,
       at: row.createdAt,
-      status: turnStatus(db, { ...row, quotaBlock }),
+      status,
+      quiet: status === 'done' && readSchedule(db, row.id).noUpdate === true,
       firstLine: (() => {
         const text = owner === undefined ? '' : textOf(owner.content);
         return woke ? '' : firstLineOf(redactSecrets(text).value as string);
@@ -730,12 +742,17 @@ function taskRowOf(db: Db, row: TaskRow): RunListRow {
         ),
       )
       .get()?.n ?? 0;
+  const status = buildStatus(steps, row);
   return {
     id: row.id,
     kind: 'task',
     threadId: null,
     at: row.at,
-    status: buildStatus(steps, row),
+    status,
+    quiet:
+      status === 'done' &&
+      steps.length > 0 &&
+      steps.some((s) => s.status === 'done' && readSchedule(db, s.id).noUpdate === true),
     firstLine: firstLineOf(row.title),
     woke: false,
     source: row.source,

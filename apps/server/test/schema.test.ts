@@ -18,6 +18,7 @@ const SCHEMA_TABLES = [
   'step_memory_trace',
   'step_quota',
   'step_schedule',
+  'step_schedule_outcome',
   'step_skill_injection',
   'step_subscription',
   'step_turn_state',

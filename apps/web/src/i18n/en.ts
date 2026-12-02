@@ -817,6 +817,7 @@ export const EN: Record<string, string> = {
   成功: 'Succeeded',
   跳过: 'Skip',
   已跳过: 'Skipped',
+  无更新: 'No update',
   '定时未能保存，请重试。': 'Could not save the schedule. Try again.',
   这条定时已被删除: 'This schedule was deleted.',
   '这里暂无可以定时的任务。先新建一个任务，或让 Coordinator 帮你新建定时。':

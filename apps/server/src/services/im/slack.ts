@@ -676,6 +676,38 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
       handlers.onStatus('connecting');
       const worker = run();
 
+      const singleTextBody = (chatKey: string, text: string): Record<string, unknown> | null => {
+        const escaped = escapeText(text);
+        if (
+          escaped.length <= MESSAGE_MAX_BLOCK_CHARS &&
+          markdownSafe(text) &&
+          markdownSafe(escaped)
+        ) {
+          return {
+            channel: chatKey,
+            text: fallbackText(text),
+            parse: 'none',
+            link_names: false,
+            mrkdwn: false,
+            unfurl_links: false,
+            unfurl_media: false,
+            blocks: [{ type: 'markdown', text: escaped }],
+          };
+        }
+        const pieces = Array.from(plainPieces(text, SECTION_TEXT_MAX_CHARS));
+        if (pieces.length > MESSAGE_MAX_BLOCKS) return null;
+        return {
+          channel: chatKey,
+          text: fallbackText(pieces.join('')),
+          parse: 'none',
+          link_names: false,
+          mrkdwn: false,
+          unfurl_links: false,
+          unfurl_media: false,
+          blocks: pieces.map(plainSection),
+        };
+      };
+
       return {
         send: async (rawMsg: ImOutboundMessage): Promise<void> => {
           if (stopped) throw new ImSendError('permanent', 'slack connection is stopped');
@@ -699,22 +731,9 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
           };
           const postText = async (text: string): Promise<void> => {
             if (text.trim() === '') return;
-            const escaped = escapeText(text);
-            if (
-              escaped.length <= MESSAGE_MAX_BLOCK_CHARS &&
-              markdownSafe(text) &&
-              markdownSafe(escaped)
-            ) {
-              await post({
-                channel: msg.chatKey,
-                text: fallbackText(text),
-                parse: 'none',
-                link_names: false,
-                mrkdwn: false,
-                unfurl_links: false,
-                unfurl_media: false,
-                blocks: [{ type: 'markdown', text: escaped }],
-              });
+            const single = singleTextBody(msg.chatKey, text);
+            if (single !== null) {
+              await post(single);
               return;
             }
             const pieces = Array.from(plainPieces(text, SECTION_TEXT_MAX_CHARS));
@@ -764,6 +783,78 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
             return;
           }
           await postText(msg.text);
+        },
+        react: async (
+          chatKey: string,
+          messageRef: string,
+          emoji: string,
+          action: 'add' | 'remove',
+        ): Promise<void> => {
+          if (stopped || messageRef === '') return;
+          try {
+            await slackApi(
+              env,
+              botToken,
+              action === 'add' ? 'reactions.add' : 'reactions.remove',
+              { channel: chatKey, timestamp: messageRef, name: emoji },
+              stopping.signal,
+            );
+          } catch {}
+        },
+        postStatus: async (chatKey: string, rawText: string): Promise<ImCardMessageRef | null> => {
+          const text = redactPostText(rawText);
+          if (stopped || text.trim() === '') return null;
+          try {
+            const res = await slackApi<{ ts?: string }>(
+              env,
+              botToken,
+              'chat.postMessage',
+              {
+                channel: chatKey,
+                text,
+                parse: 'none',
+                link_names: false,
+                mrkdwn: false,
+                unfurl_links: false,
+                unfurl_media: false,
+              },
+              stopping.signal,
+            );
+            return typeof res.ts === 'string' && res.ts !== ''
+              ? { chatKey, messageRef: res.ts, text }
+              : null;
+          } catch {
+            return null;
+          }
+        },
+        replaceStatus: async (ref: ImCardMessageRef, msg: ImOutboundMessage): Promise<boolean> => {
+          if (stopped || (msg.buttons !== undefined && msg.buttons.length > 0)) return false;
+          const body = singleTextBody(ref.chatKey, redactPostText(msg.text));
+          if (body === null) return false;
+          try {
+            await slackApi(
+              env,
+              botToken,
+              'chat.update',
+              { ...body, ts: ref.messageRef },
+              stopping.signal,
+            );
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        clearStatus: async (ref: ImCardMessageRef): Promise<void> => {
+          if (stopped) return;
+          try {
+            await slackApi(
+              env,
+              botToken,
+              'chat.delete',
+              { channel: ref.chatKey, ts: ref.messageRef },
+              stopping.signal,
+            );
+          } catch {}
         },
         settleCard: async (ref: ImCardMessageRef, rawSummary: string): Promise<void> => {
           if (stopped) return;

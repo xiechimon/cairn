@@ -192,6 +192,14 @@ export const stepSchedule = sqliteTable('step_schedule', {
   scheduledBy: text('scheduledBy'),
 });
 
+export const stepScheduleOutcome = sqliteTable('step_schedule_outcome', {
+  stepId: text('stepId')
+    .primaryKey()
+    .notNull()
+    .references(() => step.id, { onDelete: 'cascade' }),
+  noUpdate: bool('noUpdate').notNull(),
+});
+
 export const stepMemoryTrace = sqliteTable('step_memory_trace', {
   stepId: text('stepId')
     .primaryKey()

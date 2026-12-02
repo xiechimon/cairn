@@ -11,6 +11,7 @@ import {
   cronExpressionFor,
   isTriggerKind,
   isWorkerSchedule,
+  markStepNoUpdate,
   notifyScheduleClock,
   parseThreadCadence,
   pauseSchedule,
@@ -23,6 +24,7 @@ const threadScheduleToolNames = [
   'schedule_update',
   'schedule_pause',
   'schedule_clear',
+  'schedule_no_update',
 ] as const;
 
 type ThreadScheduleToolName = (typeof threadScheduleToolNames)[number];
@@ -44,6 +46,7 @@ const updateSchema = z
   .refine((value) => value.cadence !== undefined || value.prompt !== undefined);
 const pauseSchema = z.strictObject({ reason: reasonSchema.optional() });
 const clearSchema = z.strictObject({ reason: reasonSchema });
+const noUpdateSchema = z.strictObject({ reason: reasonSchema.optional() });
 const getSchema = z.strictObject({});
 
 function view(row: typeof schedule.$inferSelect) {
@@ -66,7 +69,12 @@ export function executeThreadScheduleTool(
   createdBy: string,
   name: ThreadScheduleToolName,
   params: Record<string, unknown>,
+  stepId?: string,
 ): string {
+  if (name === 'schedule_no_update') {
+    const body = parseWith(noUpdateSchema, params, 'params');
+    return JSON.stringify(markStepNoUpdate(deps.db, stepId, body.reason));
+  }
   const where = and(eq(schedule.todoId, todoRow.id), eq(schedule.teamId, todoRow.teamId));
   if (name === 'schedule_create') {
     const body = parseWith(createSchema, params, 'params');

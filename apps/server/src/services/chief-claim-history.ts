@@ -18,6 +18,7 @@ import {
 import type { Db } from '../db/client.js';
 import { chiefMessage, type chiefThread, type step } from '../db/schema.js';
 import { extractText } from './chief.js';
+import { quietChiefMessageSql, quietScheduledTurns } from './schedules.js';
 
 export const CHIEF_HISTORY_MAX_CHARS = HANDOFF_MAX_CHARS;
 export const CHIEF_HISTORY_LINE_MAX_CHARS = 8_000;
@@ -125,6 +126,7 @@ export function chiefHistoryFor(
     .limit(20)
     .all();
   const latestReset = resetRows.find((r) => isContextResetContent(r.content)) ?? null;
+  const quietSql = quietChiefMessageSql(quietScheduledTurns(db, threadRow.id));
   const rows = db
     .select()
     .from(chiefMessage)
@@ -143,6 +145,7 @@ export function chiefHistoryFor(
               ),
             )
           : undefined,
+        quietSql,
         sql`(CASE WHEN json_valid(${chiefMessage.content}) THEN (json_type(${chiefMessage.content}) != 'object' OR (json_extract(${chiefMessage.content}, '$.kind') = 'toolcall' AND (json_extract(${chiefMessage.content}, '$.call.result') IS NOT NULL OR json_extract(${chiefMessage.content}, '$.call.isError') = 1))) ELSE 0 END)`,
       ),
     )

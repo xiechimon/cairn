@@ -1,4 +1,4 @@
-import { ASK_USER_QUESTION_KIND, type AskUserQuestionContent } from '@cairn/shared';
+import { ASK_USER_QUESTION_KIND, type AskUserQuestionContent, serverText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -230,6 +230,9 @@ async function slackQuestionWorld() {
   );
   await vi.waitFor(() => expect(slack.sockets).toHaveLength(1));
   slack.queue('users.info', { ok: true });
+  slack.queue('reactions.add', { ok: true });
+  slack.queue('chat.postMessage', { ok: true, ts: 'status-1' });
+  slack.queue('chat.delete', { ok: true });
   slack.queue('chat.postMessage', { ok: true, ts: '1' });
   slack.queue('chat.postMessage', { ok: true, ts: '2' });
   const socket = slack.sockets[0]!;
@@ -240,10 +243,26 @@ async function slackQuestionWorld() {
     if (found === undefined) throw new Error('Slack turn not queued');
     return found;
   });
+  await vi.waitFor(() => {
+    expect(
+      slack.calls.some((call) => call.method === 'reactions.add' && call.body.name === 'eyes'),
+    ).toBe(true);
+    expect(
+      slack.calls.some(
+        (call) =>
+          call.method === 'chat.postMessage' &&
+          call.body.text === serverText(deps.user.locale ?? 'zh', 'im_working'),
+      ),
+    ).toBe(true);
+  });
   const turn = () => s.db.select().from(step).where(eq(step.id, origin.stepId)).get()!;
   const provenance = turnProvenance(turn().prompt);
   expect(provenance).toMatch(/^im:slack:/);
-  const posts = () => slack.calls.filter((call) => call.method === 'chat.postMessage');
+  const workingText = serverText(deps.user.locale ?? 'zh', 'im_working');
+  const posts = () =>
+    slack.calls.filter(
+      (call) => call.method === 'chat.postMessage' && call.body.text !== workingText,
+    );
   const questions = () =>
     s.db
       .select()

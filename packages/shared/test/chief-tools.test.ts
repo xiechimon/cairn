@@ -86,9 +86,9 @@ describe('49-item vocabulary', () => {
     ...added,
   ].sort();
 
-  it('raw key set is exactly 50; live vocabulary = raw - removals - D60 removals + additions = 49', () => {
+  it('raw key set is exactly 50; live vocabulary = raw - removals - D60 removals + additions = 50', () => {
     expect(rawKeys).toHaveLength(50);
-    expect(CHIEF_TOOL_COUNT).toBe(49);
+    expect(CHIEF_TOOL_COUNT).toBe(50);
     expect(CHIEF_TOOL_COUNT).toBe(
       rawKeys.filter((name) => !removedUnderD60.includes(name)).length -
         removed.length +
@@ -101,7 +101,7 @@ describe('49-item vocabulary', () => {
     expect(CHIEF_REMOTE_TOOLS.map((t) => t.name).sort()).toEqual(expected);
   });
 
-  it('removal registry = delete_skills + set_remote_shell + close_todos + reopen_todos; addition registry = create_skill + update_skill + models + update_memory + search_history + read_history + channel_messages + archive_todos + unarchive_todos + inspect_run + settings', () => {
+  it('removal registry = delete_skills + set_remote_shell + close_todos + reopen_todos; addition registry = create_skill + update_skill + models + update_memory + search_history + read_history + channel_messages + archive_todos + unarchive_todos + inspect_run + settings + schedule_no_update', () => {
     expect(removed).toEqual(['delete_skills', 'set_remote_shell', 'close_todos', 'reopen_todos']);
     expect(added).toEqual([
       'create_skill',
@@ -115,6 +115,7 @@ describe('49-item vocabulary', () => {
       'unarchive_todos',
       'inspect_run',
       'settings',
+      'schedule_no_update',
     ]);
     for (const name of removed) {
       expect(CHIEF_TOOL_NAMES).not.toContain(name);
@@ -126,11 +127,11 @@ describe('49-item vocabulary', () => {
     }
   });
 
-  it('groups = 19 read + 17 organize + 2 execute + 11 private', () => {
+  it('groups = 19 read + 17 organize + 2 execute + 12 private', () => {
     expect(CHIEF_TOOL_CATEGORIES.read).toHaveLength(19);
     expect(CHIEF_TOOL_CATEGORIES.organize).toHaveLength(17);
     expect(CHIEF_TOOL_CATEGORIES.execute).toHaveLength(2);
-    expect(CHIEF_TOOL_CATEGORIES.private).toHaveLength(11);
+    expect(CHIEF_TOOL_CATEGORIES.private).toHaveLength(12);
   });
 
   it('read side and memory writes are replaySafe (retry budget); other writes are not marked', () => {
@@ -223,7 +224,7 @@ describe('schedule_todo minute contract', () => {
 });
 
 describe('D60 router tools', () => {
-  it('are six tools outside the 49-item base vocabulary, so the base count stays 49', () => {
+  it('are six tools outside the 50-item base vocabulary, so the base count stays 50', () => {
     expect(CHIEF_ROUTER_TOOL_NAMES).toEqual([
       'open_thread',
       'message_thread',
@@ -233,7 +234,7 @@ describe('D60 router tools', () => {
       'needs_you',
     ]);
     expect(CHIEF_ROUTER_TOOLS.map((t) => t.name)).toEqual([...CHIEF_ROUTER_TOOL_NAMES]);
-    expect(CHIEF_TOOL_COUNT).toBe(49);
+    expect(CHIEF_TOOL_COUNT).toBe(50);
     for (const name of CHIEF_ROUTER_TOOL_NAMES) expect(CHIEF_TOOL_NAMES).not.toContain(name);
   });
 

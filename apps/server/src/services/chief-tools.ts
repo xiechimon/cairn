@@ -106,7 +106,14 @@ import {
   turnForcesOutboundApproval,
 } from './report-turn.js';
 import { assertPlatformChangeAllowed, setTodoPlatform } from './routing-rules.js';
-import { createSchedule, deleteSchedule, listSchedules, serverTimezone } from './schedules.js';
+import {
+  createSchedule,
+  deleteSchedule,
+  listSchedules,
+  markStepNoUpdate,
+  recordScheduledDelivery,
+  serverTimezone,
+} from './schedules.js';
 import { createSecret, deleteSecret, listSecrets, updateSecret } from './secrets.js';
 import { createLocalSkill, updateLocalSkill } from './skills.js';
 import { listBuildStepRoutes } from './step-route.js';
@@ -1315,6 +1322,7 @@ export async function executeChiefTool(
         askedFor: [...(ctx.turnMessageIds ?? [])],
       });
       if (!created) announceQuestion(questionDeps, ctx.threadId, requestId);
+      recordScheduledDelivery(db, ctx.stepId);
       return json({
         status: content.status,
         requestId,
@@ -1380,6 +1388,7 @@ export async function executeChiefTool(
         return json({ notified: true, duplicate: true });
       }
       deps.convHub?.publishMessage(ctx.threadId, stored);
+      recordScheduledDelivery(db, ctx.stepId);
       if (isUserTurn) {
         runAfterCommit(deps, 'imNotice', () => imNotice(ctx.threadId, text));
       } else {
@@ -1459,6 +1468,13 @@ export async function executeChiefTool(
     case 'clear_wake': {
       const ok = clearChiefWake(deps, ctx.teamId, str(params, 'wakeId'));
       return json({ cleared: ok });
+    }
+    case 'schedule_no_update': {
+      const reason = optStr(params, 'reason');
+      if (reason !== undefined && reason.length > 1000) {
+        throw new HttpError(400, 'invalid params.reason: expected at most 1000 characters');
+      }
+      return json(markStepNoUpdate(db, ctx.stepId, reason));
     }
 
     default:

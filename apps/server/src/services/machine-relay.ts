@@ -293,7 +293,14 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
       }
       const { deps, row } = call.context;
       const { todoRow } = requireClaimedWorkerTarget(call);
-      return executeThreadScheduleTool(deps, todoRow, `worker:${row.id}`, call.name, call.args);
+      return executeThreadScheduleTool(
+        deps,
+        todoRow,
+        `worker:${row.id}`,
+        call.name,
+        call.args,
+        row.id,
+      );
     },
   },
   {

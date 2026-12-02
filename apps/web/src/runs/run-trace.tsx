@@ -1060,6 +1060,7 @@ export function RunTraceView({
                           {formatRunTime(row.at, locale)}
                           <span className="max-sm:hidden">
                             {[
+                              row.quiet === true ? t('无更新') : '',
                               row.durationMs === null ? '' : durationText(row.durationMs),
                               row.toolCount > 0 ? t('{n} 次工具', { n: row.toolCount }) : '',
                             ]

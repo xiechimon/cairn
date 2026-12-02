@@ -1,5 +1,5 @@
 import { BUILD_FAILURE_ROW_KIND, failureReasonKey, systemRowOf } from '@cairn/shared';
-import { and, desc, eq, gte, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { runAfterCommit } from '../db/commit-effects.js';
 import { message, step, todo } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -41,8 +41,9 @@ export function finishTodoDone(
   deps: BuildDeps,
   todoId: string,
   buildId: string,
-  extra: { hasChanges?: boolean } = {},
+  extra: { hasChanges?: boolean; quiet?: boolean } = {},
 ): void {
+  const { quiet, ...phaseExtra } = extra;
   const current = deps.db
     .select({ phase: todo.phase })
     .from(todo)
@@ -54,13 +55,18 @@ export function finishTodoDone(
   }
   if (current !== undefined) assertPhaseTransition(current, 'done');
   stopUnclaimedGateSteps(deps, buildId);
-  setTodoPhase(deps, todoId, 'done', extra, { landedMerge: true });
-  insertMessageRow(deps, buildId, {
-    id: newRecordId(),
-    role: 'system',
-    content: DONE_ROW,
-    createdAt: nowMs(),
+  setTodoPhase(deps, todoId, 'done', phaseExtra, {
+    landedMerge: true,
+    ...(quiet === true ? { silentNotification: true } : {}),
   });
+  if (quiet !== true) {
+    insertMessageRow(deps, buildId, {
+      id: newRecordId(),
+      role: 'system',
+      content: DONE_ROW,
+      createdAt: nowMs(),
+    });
+  }
   runAfterCommit(deps, 'emitRuntimeBuildSpan', () =>
     emitRuntimeBuildSpan(deps.db, buildId, 'done'),
   );

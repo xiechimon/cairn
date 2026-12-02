@@ -40,6 +40,7 @@ import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js'
 import { signalCoordinator } from './coordinator-signal.js';
 import { claimIsDead, isClaimedStepDead } from './dispatch-timeouts.js';
 import type { ConversationStreamHub } from './events.js';
+import { imTurnFinished } from './im/runtime.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { settleMemoryEditTurn } from './memory-edit-turns.js';
 import { stepScopeProjectId } from './picked-project.js';
@@ -863,6 +864,9 @@ export function endChiefStepAsStopped(
   }
   recordChiefStop(deps, head);
   cancelPendingQuestions(deps, threadId, CHIEF_TURN_END_REASON, { includeParked: true });
+  if (stopped) {
+    runAfterCommit(deps, 'imTurnFinished', () => imTurnFinished(stopped, deps.db));
+  }
 }
 
 export function createdTodoIdOf(content: unknown): string | null {

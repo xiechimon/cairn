@@ -13,6 +13,7 @@ import type {
   ImWechatLoginStart,
 } from '@cairn/shared';
 import {
+  ACTIVE_STEP_STATUSES,
   chatBlockSchema,
   decisionOfOption,
   IM_PLATFORMS,
@@ -66,7 +67,7 @@ import {
   publishQuestion,
   readQuestion,
 } from '../chief-question-store.js';
-import { steerWaitingChiefStep } from '../chief-turns.js';
+import { steerWaitingChiefStep, stopChiefTurn } from '../chief-turns.js';
 import { wakeCoordinator } from '../coordinator-context.js';
 import {
   cancelPendingEffects,
@@ -88,17 +89,12 @@ import type {
   ImInboundAction,
   ImInboundFile,
   ImInboundMessage,
+  ImLiveSession,
   ImOutboundMessage,
 } from './types.js';
 
 type ConnectionRow = typeof imConnection.$inferSelect;
-
-interface LiveSession {
-  send(msg: ImOutboundMessage): Promise<void>;
-  settleCard?(ref: ImCardMessageRef, summary: string): Promise<void>;
-  stop(): Promise<void>;
-  offset?(): string | number | null;
-}
+type LiveSession = ImLiveSession;
 
 export interface ImServiceDeps extends ChiefDeps {
   box: Pick<KeySecretBox, 'seal' | 'open'>;
@@ -281,6 +277,18 @@ export function createImService(deps: ImServiceDeps): ImService {
   const mixed = new Set<string>();
   const imOwnedMessageIds = new Set<string>();
   const queueChains = new Map<string, Promise<void>>();
+  const activeStatusByChat = new Map<string, ImCardMessageRef>();
+  const stepInboundRefs = new Map<
+    string,
+    { connId: string; chatKey: string; messageId: string }[]
+  >();
+
+  const chainChatTask = (connId: string, chatKey: string, task: () => Promise<void>): void => {
+    const key = `${connId}\n${chatKey}`;
+    const prev = queueChains.get(key) ?? Promise.resolve();
+    const next = prev.then(task).catch(() => {});
+    queueChains.set(key, next);
+  };
 
   const connRow = (connId: string): ConnectionRow | undefined =>
     deps.db.select().from(imConnection).where(eq(imConnection.id, connId)).get();
@@ -384,10 +392,25 @@ export function createImService(deps: ImServiceDeps): ImService {
   const deliverOnce = async (
     connId: string,
     msg: ImOutboundMessage,
+    opts?: { allowReplaceStatus?: boolean },
   ): Promise<'delivered' | 'dropped' | 'permanent' | 'failed' | 'offline'> => {
     const session = live.get(connId);
     if (session === undefined) return 'offline';
     const safeMsg = sanitizeOutbound(msg);
+    const chatStateKey = `${connId}\n${safeMsg.chatKey}`;
+    const statusRef = activeStatusByChat.get(chatStateKey);
+    const hasButtons = safeMsg.buttons !== undefined && safeMsg.buttons.length > 0;
+    if (statusRef !== undefined) {
+      activeStatusByChat.delete(chatStateKey);
+      if (opts?.allowReplaceStatus === true && !hasButtons && session.replaceStatus !== undefined) {
+        const replaced = await session.replaceStatus(statusRef, safeMsg).catch(() => false);
+        if (replaced) {
+          if (live.get(connId) === session) clearSendFailure(connId);
+          return 'delivered';
+        }
+      }
+      await session.clearStatus?.(statusRef).catch(() => {});
+    }
     for (let attempt = 0; attempt < SEND_ATTEMPTS; attempt += 1) {
       try {
         await session.send(safeMsg);
@@ -434,7 +457,9 @@ export function createImService(deps: ImServiceDeps): ImService {
         return row !== undefined && row.readAt === null;
       };
       if (notice !== null && !noticeStillUnread()) return { skipped: 'seen' };
-      const outcome = await deliverOnce(msg.connId, msg.message);
+      const outcome = await deliverOnce(msg.connId, msg.message, {
+        allowReplaceStatus: effectRow.stepId !== null,
+      });
       if (outcome === 'delivered') return { sent: true };
       if (notice !== null && noticeStillUnread()) {
         const teamId = connRow(msg.connId)?.teamId;
@@ -474,6 +499,7 @@ export function createImService(deps: ImServiceDeps): ImService {
       slot?: string;
       requestId?: string;
       owned?: string[];
+      senderId?: string;
       deliveryId?: string;
       notice?: {
         subject: string;
@@ -511,20 +537,16 @@ export function createImService(deps: ImServiceDeps): ImService {
         buttons: msg.buttons ?? null,
         requestId: scope?.requestId ?? null,
         owned: scope?.owned ?? null,
+        originSenderId: scope?.senderId ?? null,
         deliveryId: scope?.deliveryId ?? null,
         notice: scope?.notice ?? null,
       },
     });
     if (row.state !== 'pending') return;
     const dispatch = () => {
-      const key = `${connId}\n${msg.chatKey}`;
-      const prev = queueChains.get(key) ?? Promise.resolve();
-      const next = prev
-        .then(async () => {
-          await runEffectRow(deps.db, effectRegistry, row.id);
-        })
-        .catch(() => {});
-      queueChains.set(key, next);
+      chainChatTask(connId, msg.chatKey, async () => {
+        await runEffectRow(deps.db, effectRegistry, row.id);
+      });
     };
     if (scope?.defer !== undefined) runAfterCommit(scope.defer, 'imAwaySend', dispatch);
     else dispatch();
@@ -553,7 +575,9 @@ export function createImService(deps: ImServiceDeps): ImService {
           ? { claimGeneration: stepRef.claimedAt }
           : {}),
         dedupe: `${stepRef.id}:${card?.requestId ?? ''}`,
-        ...(card !== undefined ? { requestId: card.requestId, owned: card.owned } : {}),
+        ...(card !== undefined
+          ? { requestId: card.requestId, owned: card.owned, senderId: origin.senderId }
+          : {}),
       },
     );
     for (const id of card?.owned ?? []) imOwnedMessageIds.add(id);
@@ -958,6 +982,67 @@ export function createImService(deps: ImServiceDeps): ImService {
     );
   };
 
+  const trackInboundLifecycle = (connId: string, msg: ImInboundMessage, stepId: string): void => {
+    const refs = stepInboundRefs.get(stepId) ?? [];
+    refs.push({ connId, chatKey: msg.chat.key, messageId: msg.messageId });
+    stepInboundRefs.set(stepId, refs);
+    chainChatTask(connId, msg.chat.key, async () => {
+      const session = live.get(connId);
+      if (session === undefined) return;
+      await session.react?.(msg.chat.key, msg.messageId, 'eyes', 'add').catch(() => {});
+      const chatStateKey = `${connId}\n${msg.chat.key}`;
+      if (!activeStatusByChat.has(chatStateKey) && session.postStatus !== undefined) {
+        const ref = await session
+          .postStatus(msg.chat.key, serverText(imLocale(), 'im_working'))
+          .catch(() => null);
+        if (ref !== null) activeStatusByChat.set(chatStateKey, ref);
+      }
+    });
+  };
+
+  const handleStopCommand = (connId: string, row: ConnectionRow, msg: ImInboundMessage): void => {
+    const active = deps.db
+      .select({
+        stepId: imTurnOrigin.stepId,
+        threadId: imTurnOrigin.threadId,
+        ownerMessageIds: step.ownerMessageIds,
+      })
+      .from(imTurnOrigin)
+      .innerJoin(step, eq(step.id, imTurnOrigin.stepId))
+      .where(
+        and(
+          eq(imTurnOrigin.connId, connId),
+          eq(imTurnOrigin.chatKey, msg.chat.key),
+          eq(imTurnOrigin.senderId, msg.sender.id),
+          inArray(step.status, [...ACTIVE_STEP_STATUSES]),
+        ),
+      )
+      .orderBy(desc(imTurnOrigin.createdAt))
+      .get();
+    if (active === undefined) {
+      enqueueSend(
+        connId,
+        {
+          chatKey: msg.chat.key,
+          text: serverText(imLocale(), 'im_stop_none_active'),
+          replyToMessageId: msg.messageId,
+        },
+        { kind: 'imConnection', id: connId, dedupe: `stop-idle:${msg.messageId}` },
+      );
+      return;
+    }
+    try {
+      stopChiefTurn(
+        { db: deps.db, convHub: deps.convHub, machineHub: deps.machineHub },
+        row.teamId,
+        active.threadId,
+        active.ownerMessageIds?.[0],
+      );
+    } catch (err) {
+      if (!(err instanceof HttpError && err.status === 409)) throw err;
+    }
+  };
+
   const onMessage = (connId: string, msg: ImInboundMessage): void => {
     const session = live.get(connId);
     const row = connRow(connId);
@@ -978,6 +1063,10 @@ export function createImService(deps: ImServiceDeps): ImService {
           value: `imcb:${cardChoice.requestId}:${cardChoice.optionIndex}`,
           messageId: msg.messageId,
         });
+        return;
+      }
+      if (/^(stop|cancel)$/i.test(msg.text.trim())) {
+        handleStopCommand(connId, row, msg);
         return;
       }
     }
@@ -1025,6 +1114,7 @@ export function createImService(deps: ImServiceDeps): ImService {
         .filter((row) => row.id === base || /^-\d+$/.test(row.id.slice(base.length))).length;
     };
     let coalescedRow: ReturnType<typeof writeUserRow> = null;
+    let coalescedStepId: string | null = null;
     const coalescePending = () => {
       const pendingRows = deps.db
         .select()
@@ -1079,6 +1169,7 @@ export function createImService(deps: ImServiceDeps): ImService {
           .run();
         if (res.changes === 1) {
           coalescedRow = written;
+          coalescedStepId = candidate.id;
           return true;
         }
         if (written !== null) {
@@ -1089,6 +1180,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     };
     if (deps.db.transaction(() => coalescePending())) {
       if (coalescedRow !== null) deps.convHub?.publishMessage(threadRow.id, coalescedRow);
+      if (coalescedStepId !== null) trackInboundLifecycle(connId, msg, coalescedStepId);
       return;
     }
     const claimedSameOrigin = deps.db
@@ -1158,6 +1250,9 @@ export function createImService(deps: ImServiceDeps): ImService {
         deps.machineHub?.wake(row.teamId);
         wakeCoordinator(threadRow.id);
       }
+      trackInboundLifecycle(connId, msg, steered ? claimedSameOrigin.id : stepId);
+    } else {
+      trackInboundLifecycle(connId, msg, stepId);
     }
   };
 
@@ -1293,7 +1388,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     const parsed = imCallback(action.value);
     if (parsed === null) return;
     const delivered = deps.db
-      .select({ id: externalEffect.id })
+      .select({ id: externalEffect.id, payload: externalEffect.payload })
       .from(externalEffect)
       .where(
         and(
@@ -1305,6 +1400,30 @@ export function createImService(deps: ImServiceDeps): ImService {
       )
       .get();
     if (delivered === undefined) return;
+    const deliveredPayload =
+      typeof delivered.payload === 'object' && delivered.payload !== null
+        ? (delivered.payload as Record<string, unknown>)
+        : null;
+    const originSenderId =
+      typeof deliveredPayload?.originSenderId === 'string' && deliveredPayload.originSenderId !== ''
+        ? deliveredPayload.originSenderId
+        : null;
+    if (originSenderId !== null && originSenderId !== action.sender.id) {
+      enqueueSend(
+        connId,
+        {
+          chatKey: action.chat.key,
+          text: serverText(imLocale(), 'im_card_sender_only'),
+          replyToMessageId: action.messageId,
+        },
+        {
+          kind: 'imConnection',
+          id: connId,
+          dedupe: `card-unauth:${parsed.requestId}:${action.sender.id}:${action.messageId}`,
+        },
+      );
+      return;
+    }
     const card = deps.db
       .select()
       .from(chiefMessage)
@@ -1527,19 +1646,54 @@ export function createImService(deps: ImServiceDeps): ImService {
       turnFinished(stepRow: ImStepRow): void {
         if (stepRow.kind !== 'chief') return;
         const origin = originOf(stepRow.id);
-        if (origin === undefined) return;
+        const inboundRefs = stepInboundRefs.get(stepRow.id) ?? [];
+        stepInboundRefs.delete(stepRow.id);
+        const settleChatLifecycle = (connId: string, chatKey: string) => {
+          const terminalEmoji =
+            stepRow.status === 'stopped'
+              ? 'black_square_for_stop'
+              : stepRow.status === 'failed'
+                ? 'x'
+                : 'white_check_mark';
+          chainChatTask(connId, chatKey, async () => {
+            const session = live.get(connId);
+            if (session === undefined) return;
+            const chatStateKey = `${connId}\n${chatKey}`;
+            const statusRef = activeStatusByChat.get(chatStateKey);
+            if (statusRef !== undefined) {
+              activeStatusByChat.delete(chatStateKey);
+              await session.clearStatus?.(statusRef).catch(() => {});
+            }
+            for (const ref of inboundRefs) {
+              await session.react?.(ref.chatKey, ref.messageId, 'eyes', 'remove').catch(() => {});
+              await session
+                .react?.(ref.chatKey, ref.messageId, terminalEmoji, 'add')
+                .catch(() => {});
+            }
+          });
+        };
+        if (origin === undefined) {
+          if (inboundRefs.length > 0) {
+            settleChatLifecycle(inboundRefs[0]!.connId, inboundRefs[0]!.chatKey);
+          }
+          return;
+        }
         deps.db.delete(imTurnOrigin).where(eq(imTurnOrigin.stepId, stepRow.id)).run();
         if (!turnIsImOnly(stepRow.id)) {
           mixed.add(stepRow.id);
+          settleChatLifecycle(origin.connId, origin.chatKey);
           return;
         }
         if (stepRow.status === 'failed') {
           sendToOrigin(origin, turnFailureText(stepRow), stepRow);
-          return;
+        } else if (stepRow.status === 'stopped') {
+          sendToOrigin(origin, serverText(imLocale(), 'im_turn_stopped'), stepRow);
+        } else {
+          const text = unsentFinalAssistantText(stepRow);
+          const reply = [...blockFallbacks(stepRow), ...(text === null ? [] : [text])];
+          if (reply.length > 0) sendToOrigin(origin, reply.join('\n\n'), stepRow);
         }
-        const text = unsentFinalAssistantText(stepRow);
-        const reply = [...blockFallbacks(stepRow), ...(text === null ? [] : [text])];
-        if (reply.length > 0) sendToOrigin(origin, reply.join('\n\n'), stepRow);
+        settleChatLifecycle(origin.connId, origin.chatKey);
       },
 
       hasActiveOrigin(threadId: string): boolean {

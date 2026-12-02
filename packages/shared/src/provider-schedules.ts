@@ -2,6 +2,7 @@ const CAIRN_SCHEDULE_TOOLS = new Set([
   'get_schedule',
   'list_schedules',
   'schedule_create',
+  'schedule_no_update',
   'schedule_update',
   'schedule_pause',
   'schedule_clear',

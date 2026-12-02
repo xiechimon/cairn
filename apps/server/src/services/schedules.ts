@@ -11,11 +11,28 @@ import {
   classifyStepFailure,
   isChiefSideThreadId,
   isProviderOutage,
+  quickRepliesRowId,
   type ServerNotice,
   serverNotice,
+  transcriptPromptRowId,
 } from '@cairn/shared';
 import { CronExpressionParser } from 'cron-parser';
-import { and, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  lte,
+  not,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../db/commit-effects.js';
 import { databaseIdentity } from '../db/identity.js';
@@ -29,6 +46,7 @@ import {
   schedule,
   step,
   stepSchedule,
+  stepScheduleOutcome,
   todo,
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -39,7 +57,8 @@ import { projectOfTodo } from './git.js';
 import { notifyScheduleRun } from './notifications.js';
 import { outsideArchivedProject } from './project-visibility.js';
 import type { VapidKeys } from './push.js';
-import { readSchedule } from './step-groups/schedule.js';
+import { readSchedule, writeSchedule } from './step-groups/schedule.js';
+import { pendingWorkerQuestions } from './worker-question-store.js';
 
 export interface ScheduleDeps extends CommitEffects {
   db: Db;
@@ -825,12 +844,136 @@ const FINISHED_RUN_STATUSES: ReadonlySet<string> = new Set([
   'failed',
   'skipped',
   'stopped',
+  'no_update',
 ]);
+
+const deliveredScheduleSteps = new WeakMap<Db, Set<string>>();
+
+function deliveredSet(db: Db): Set<string> {
+  const key = databaseIdentity(db);
+  let set = deliveredScheduleSteps.get(key);
+  if (set === undefined) {
+    set = new Set();
+    deliveredScheduleSteps.set(key, set);
+  }
+  return set;
+}
+
+export function recordScheduledDelivery(db: Db, stepId: string | undefined): void {
+  if (stepId === undefined || stepId === '') return;
+  deliveredSet(db).add(stepId);
+  if (readSchedule(db, stepId).noUpdate === true) {
+    db.transaction((tx) => {
+      writeSchedule(tx, stepId, { noUpdate: false });
+    });
+  }
+}
+
+function hasStepUserDelivery(db: Db, stepRow: typeof step.$inferSelect): boolean {
+  if (deliveredSet(db).has(stepRow.id)) return true;
+  const since = stepRow.claimedAt ?? stepRow.createdAt;
+  if (stepRow.kind === 'chief') {
+    return (
+      db
+        .select({ id: chiefMessage.id })
+        .from(chiefMessage)
+        .where(
+          and(
+            eq(chiefMessage.threadId, stepRow.buildId),
+            gte(chiefMessage.createdAt, since),
+            or(like(chiefMessage.id, 'notice-%'), like(chiefMessage.id, 'ask-%')),
+          ),
+        )
+        .get() !== undefined
+    );
+  }
+  const buildRow = db.select().from(build).where(eq(build.id, stepRow.buildId)).get();
+  if (buildRow !== undefined && (buildRow.prNumber !== null || buildRow.prUrl !== null)) {
+    return true;
+  }
+  return pendingWorkerQuestions(db, stepRow.buildId).length > 0;
+}
+
+export function markStepNoUpdate(
+  db: Db,
+  stepId: string | undefined,
+  reason?: string,
+): { ok: true; status: 'no_update'; scheduleId: string; reason: string | null } {
+  if (stepId === undefined || stepId === '') {
+    throw new HttpError(409, 'schedule_no_update requires an active step');
+  }
+  const stepRow = db.select().from(step).where(eq(step.id, stepId)).get();
+  if (!stepRow || stepRow.status === 'failed' || stepRow.status === 'stopped') {
+    throw new HttpError(409, 'schedule_no_update cannot run on an inactive or failed step');
+  }
+  const { scheduleId } = readSchedule(db, stepId);
+  if (scheduleId === null) {
+    throw new HttpError(409, 'schedule_no_update is only allowed on a scheduled run');
+  }
+  if (hasStepUserDelivery(db, stepRow)) {
+    throw new HttpError(409, 'schedule_no_update cannot run after user notifications or questions');
+  }
+  db.transaction((tx) => {
+    writeSchedule(tx, stepId, { noUpdate: true });
+  });
+  return { ok: true, status: 'no_update', scheduleId, reason: reason ?? null };
+}
+
+export interface QuietScheduledTurnSet {
+  stepIds: Set<string>;
+  messageIds: Set<string>;
+}
+
+export function quietScheduledTurns(db: Db, threadId: string): QuietScheduledTurnSet {
+  const rows = db
+    .select({ id: step.id, ownerMessageIds: step.ownerMessageIds })
+    .from(step)
+    .innerJoin(stepScheduleOutcome, eq(stepScheduleOutcome.stepId, step.id))
+    .where(
+      and(
+        eq(step.buildId, threadId),
+        eq(step.kind, 'chief'),
+        eq(step.status, 'done'),
+        eq(stepScheduleOutcome.noUpdate, true),
+      ),
+    )
+    .all();
+  const stepIds = new Set<string>();
+  const messageIds = new Set<string>();
+  for (const row of rows) {
+    stepIds.add(row.id);
+    messageIds.add(row.id);
+    messageIds.add(transcriptPromptRowId(row.id));
+    messageIds.add(quickRepliesRowId(row.id));
+    for (const ownerId of row.ownerMessageIds ?? []) messageIds.add(ownerId);
+  }
+  return { stepIds, messageIds };
+}
+
+export function quietChiefMessageSql(quiet: QuietScheduledTurnSet): SQL | undefined {
+  if (quiet.stepIds.size === 0) return undefined;
+  const parts: SQL[] = [];
+  if (quiet.messageIds.size > 0) {
+    parts.push(notInArray(chiefMessage.id, [...quiet.messageIds]));
+  }
+  for (const stepId of quiet.stepIds) {
+    parts.push(not(like(chiefMessage.id, `${stepId}-%`)));
+  }
+  const stepIds = [...quiet.stepIds];
+  const placeholders = sql.join(
+    stepIds.map((id) => sql`${id}`),
+    sql`, `,
+  );
+  parts.push(
+    sql`(${chiefMessage.fileSource} is null or not json_valid(${chiefMessage.fileSource}) or json_extract(${chiefMessage.fileSource}, '$.stepId') is null or json_extract(${chiefMessage.fileSource}, '$.stepId') not in (${placeholders}))`,
+  );
+  return and(...parts);
+}
 
 export function settleScheduledStepOutcome(
   db: Db,
   stepRow: typeof step.$inferSelect,
-  status: 'completed' | 'stopped',
+  status: 'completed' | 'stopped' | 'no_update',
 ): void {
   const { scheduleId } = readSchedule(db, stepRow.id);
   if (scheduleId === null) return;
@@ -962,7 +1105,7 @@ export function finishScheduledStep(
   },
 ): void {
   if (stepRow.kind !== 'chief') dispatchEventScheduleClaims(deps, stepRow);
-  const { scheduleId } = readSchedule(deps.db, stepRow.id);
+  const { scheduleId, noUpdate } = readSchedule(deps.db, stepRow.id);
   if (scheduleId === null) return;
   const row = deps.db
     .select()
@@ -970,14 +1113,21 @@ export function finishScheduledStep(
     .where(and(eq(schedule.id, scheduleId), eq(schedule.lastRunStepId, stepRow.id)))
     .get();
   if (!row || FINISHED_RUN_STATUSES.has(row.lastRunStatus ?? '')) return;
-  if (outcome.status !== 'stopped') {
-    const notice = outcome.status === 'failed' ? formatScheduleFailureNotice(outcome.error) : null;
-    const snippet = outcome.status === 'failed' ? null : extractScheduleSummary(deps.db, stepRow);
-    notifyScheduleTarget(deps, row, notice, snippet);
-  }
   if (outcome.status === 'failed') {
+    const notice = formatScheduleFailureNotice(outcome.error);
+    notifyScheduleTarget(deps, row, notice, null);
     recordScheduleFailure(deps, row.id, outcome.error, nowMs(), stepRow.id);
     return;
   }
-  settleScheduledStepOutcome(deps.db, stepRow, outcome.status);
+  if (outcome.status === 'stopped') {
+    settleScheduledStepOutcome(deps.db, stepRow, 'stopped');
+    return;
+  }
+  if (noUpdate === true) {
+    settleScheduledStepOutcome(deps.db, stepRow, 'no_update');
+    return;
+  }
+  const snippet = extractScheduleSummary(deps.db, stepRow);
+  notifyScheduleTarget(deps, row, null, snippet);
+  settleScheduledStepOutcome(deps.db, stepRow, 'completed');
 }

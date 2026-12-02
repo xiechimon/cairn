@@ -169,6 +169,16 @@ export const SERVER_TEXT = {
     en: 'This approval was already handled or has expired.',
   },
   im_card_selected: { zh: '已选择：{option}', en: 'Selected: {option}' },
+  im_working: { zh: '正在处理…', en: 'Working on it...' },
+  im_turn_stopped: { zh: '已停止当前运行。', en: 'Stopped the active run.' },
+  im_card_sender_only: {
+    zh: '只有发起这条请求的发送者才能操作这张卡片。',
+    en: 'Only the original requester can respond to this card.',
+  },
+  im_stop_none_active: {
+    zh: '当前没有你在运行中的任务。',
+    en: 'You do not have an active run in this thread.',
+  },
   proposal_refused: {
     zh: '你选择了不执行，没有执行。',
     en: 'You chose not to run it; nothing ran.',

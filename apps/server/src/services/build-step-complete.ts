@@ -24,6 +24,7 @@ import { type DeliverableManifest, publishDeliverables } from './machine-deliver
 import { announceMergeStepOutcome } from './merge-announcement.js';
 import { assertPhaseTransition, canTransitionPhase } from './phase.js';
 import { finishScheduledStep } from './schedules.js';
+import { readSchedule } from './step-groups/schedule.js';
 import { setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
 import { pendingWorkerQuestions } from './worker-question-store.js';
@@ -201,9 +202,13 @@ function completeStepSettled(deps: BuildDeps, stepId: string, outcome: CompleteS
     return;
   }
   const finishBuildStep = (hasChanges: boolean) => {
+    const quiet = !hasChanges && readSchedule(deps.db, stepRow.id).noUpdate === true;
     if (todoRow.phase === 'queued')
       setTodoPhase(deps, todoRow.id, 'building', hasChanges ? { hasChanges } : {});
-    finishTodoDone(deps, todoRow.id, buildRow.id, { hasChanges });
+    finishTodoDone(deps, todoRow.id, buildRow.id, {
+      hasChanges,
+      ...(quiet ? { quiet: true } : {}),
+    });
   };
   if (isBuildStepKind(stepRow.kind) && isInfoOutput(todoRow.output)) {
     keepInfoReport();
