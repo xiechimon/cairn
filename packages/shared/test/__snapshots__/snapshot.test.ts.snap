@@ -13414,6 +13414,18 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
             "antigravity": {
               "additionalProperties": false,
               "properties": {
+                "accountName": {
+                  "anyOf": [
+                    {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
                 "authenticated": {
                   "type": "boolean",
                 },
@@ -14809,6 +14821,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "accountName": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "api": {
       "enum": [
         "anthropic-messages",

@@ -22,6 +22,7 @@ export const devinSubscriptionSchema = z.object({
   id: z.string(),
   kind: z.literal('devin-subscription'),
   label: z.string(),
+  accountName: z.string().nullable().optional(),
   expiresAt: z.number().int().nullable(),
   enabled: z.boolean().optional(),
   enabledAt: z.number().int().nullable().optional(),

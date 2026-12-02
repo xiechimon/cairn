@@ -20,6 +20,7 @@ import {
   canonicalClaudeModels,
   claudeRateBlock,
   DEFAULT_CLAUDE_CODE_MODELS,
+  extractJwtAccountName,
 } from '@cairn/shared';
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -29,6 +30,7 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import {
   CLAUDE_CHECK_COMMAND,
   CLAUDE_MODEL_TEST_COMMAND,
+  fetchClaudeAccountName,
   fetchClaudeUsageWindows,
   probeClaudeQuota,
   probeClaudeSubscriptionModel,
@@ -58,12 +60,33 @@ function toRecord(row: Row): ClaudeSubscription {
     id: row.id,
     kind: 'claude-subscription',
     label: row.label,
+    accountName: row.accountName ?? null,
     expiresAt: row.expiresAt,
     enabled: row.enabledAt !== null,
     enabledAt: row.enabledAt,
     models: savedModels(row.models),
     createdAt: row.createdAt,
   };
+}
+
+async function persistClaudeAccountName(
+  deps: UpstreamDeps,
+  row: Pick<Row, 'id' | 'tokenCipher' | 'accountName'>,
+  token: string,
+): Promise<void> {
+  if (row.accountName !== null) return;
+  const accountName = await fetchClaudeAccountName(token, {
+    fetch: deps.fetch,
+    ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
+  });
+  if (accountName === null) return;
+  deps.db
+    .update(claudeSubscription)
+    .set({ accountName })
+    .where(
+      and(eq(claudeSubscription.id, row.id), eq(claudeSubscription.tokenCipher, row.tokenCipher)),
+    )
+    .run();
 }
 
 const subscriptions = new CliSubscriptionService<Row, ClaudeSubscription>({
@@ -103,7 +126,12 @@ export function updateClaudeSubscription(
     ...(patch.label !== undefined ? { label: patch.label } : {}),
     ...(models !== undefined ? { models } : {}),
     ...(patch.token !== undefined
-      ? { tokenCipher: deps.box.seal(patch.token), lastCheck: null, quotaWindows: null }
+      ? {
+          tokenCipher: deps.box.seal(patch.token),
+          accountName: extractJwtAccountName(patch.token),
+          lastCheck: null,
+          quotaWindows: null,
+        }
       : {}),
     ...expiresPatch(patch.expiresAt, patch.token !== undefined, null),
   };
@@ -153,11 +181,15 @@ export async function enableClaudeSubscription(
   id: string,
 ): Promise<ClaudeSubscription> {
   return subscriptions.enable(deps.db, teamId, id, {
-    verify: (target) =>
-      verifyClaudeSubscription(deps.box.open(target.tokenCipher), {
+    verify: async (target) => {
+      const token = deps.box.open(target.tokenCipher);
+      const outcome = await verifyClaudeSubscription(token, {
         fetch: deps.fetch,
         ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
-      }).catch((): ClaudeSubscriptionVerifyResult => ({ ok: false, reason: 'failed' })),
+      }).catch((): ClaudeSubscriptionVerifyResult => ({ ok: false, reason: 'failed' }));
+      if (outcome.ok) await persistClaudeAccountName(deps, target, token);
+      return outcome;
+    },
     onEnableInTx: (tx) => {
       tx.update(machine).set({ claudeRateLimits: null }).where(eq(machine.teamId, teamId)).run();
       return undefined;
@@ -363,6 +395,7 @@ export function createClaudeSubscription(
       id: newRecordId(),
       teamId,
       label: body.label,
+      accountName: extractJwtAccountName(body.token),
       tokenCipher: deps.box.seal(body.token),
       expiresAt: body.expiresAt ?? null,
       enabledAt: null,
@@ -384,15 +417,20 @@ export async function verifySubscriptionConnection(
     windows: verificationWindows,
     command: CLAUDE_CHECK_COMMAND,
     via: 'api',
-    run: (row) =>
-      Promise.resolve()
-        .then(() =>
-          verifyClaudeSubscription(deps.box.open(row.tokenCipher), {
-            fetch: deps.fetch,
-            ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
-          }),
-        )
-        .catch((): ClaudeSubscriptionVerifyResult => ({ ok: false, reason: 'failed' })),
+    run: async (row) => {
+      let token: string;
+      try {
+        token = deps.box.open(row.tokenCipher);
+      } catch {
+        return { ok: false, reason: 'failed' };
+      }
+      const outcome = await verifyClaudeSubscription(token, {
+        fetch: deps.fetch,
+        ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
+      }).catch((): ClaudeSubscriptionVerifyResult => ({ ok: false, reason: 'failed' }));
+      if (outcome.ok) await persistClaudeAccountName(deps, row, token);
+      return outcome;
+    },
   });
 }
 

@@ -13,6 +13,7 @@ import {
   type ProviderRecord,
   type ProviderTestResult,
   type RoutingConnection,
+  subscriptionDisplayName,
   type TeamProviderTestResult,
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
@@ -178,7 +179,7 @@ function teamEntries(
     return {
       item: {
         id: `provider:${record.id}`,
-        name: record.label,
+        name: subscriptionDisplayName(record.label, record.accountName),
         Mark: providerMark(record),
         status: parts.join(' · '),
         ...status,
@@ -240,7 +241,7 @@ function subscriptionEntries(
     return {
       item: {
         id: `subscription:${account.id}`,
-        name: account.label,
+        name: subscriptionDisplayName(account.label, account.accountName),
         Mark: VENDORS[account.vendor].Mark,
         status: subscriptionSummary(shown.length, deps.t),
         ...status,

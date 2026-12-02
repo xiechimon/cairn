@@ -1003,6 +1003,7 @@ export const provider = sqliteTable('provider', {
   kind: text('kind').notNull().default('custom'),
   providerId: text('providerId').notNull(),
   label: text('label').notNull(),
+  accountName: text('accountName'),
   baseUrl: text('baseUrl').notNull(),
   api: text('api').$type<ProviderApi>().notNull(),
   authHeader: bool('authHeader').notNull().default(true),
@@ -1701,6 +1702,7 @@ export const claudeSubscription = sqliteTable(
       .notNull()
       .references(() => team.id, { onDelete: 'cascade' }),
     label: text('label').notNull(),
+    accountName: text('accountName'),
     tokenCipher: text('tokenCipher').notNull(),
     expiresAt: epochMs('expiresAt'),
     enabledAt: epochMs('enabledAt'),
@@ -1724,6 +1726,7 @@ export const devinSubscription = sqliteTable(
       .notNull()
       .references(() => team.id, { onDelete: 'cascade' }),
     label: text('label').notNull(),
+    accountName: text('accountName'),
     tokenCipher: text('tokenCipher').notNull(),
     expiresAt: epochMs('expiresAt'),
     enabledAt: epochMs('enabledAt'),
@@ -1746,6 +1749,7 @@ export const antigravitySubscription = sqliteTable(
       .notNull()
       .references(() => team.id, { onDelete: 'cascade' }),
     label: text('label').notNull(),
+    accountName: text('accountName'),
     tokenCipher: text('tokenCipher'),
     runnerId: text('runnerId'),
     expiresAt: epochMs('expiresAt'),

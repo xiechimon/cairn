@@ -8,6 +8,7 @@ import type { Verification } from '../src/api/account-verification.js';
 import type { SubscriptionAccount } from '../src/api/claude-accounts.js';
 import { AntigravityLoginBanner } from '../src/board/antigravity-login-banner.js';
 import { ClaudeLoginBanner } from '../src/board/claude-login-banner.js';
+import { subscriptionLoginWarning } from '../src/claude-login-warning.js';
 import { DevinLoginBanner } from '../src/board/devin-login-banner.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { resolveScenario } from '../src/fixtures/scenario.js';
@@ -271,5 +272,62 @@ describe('expired and invalid subscription re-sign-in', () => {
       runnerLogins: [{ runnerId: 'm-mac', name: 'studioMac', online: true, status: 'ok' }],
     });
     expect(subscriptionStatusView(soleMachine, NOW, t, clock).label).toBe('已在 studioMac 登录');
+  });
+
+  it('displays accountName cleanly beside label in list, detail header, and warning banner without duplicating', () => {
+    const account = makeAccount('claude', {
+      label: 'Claude 订阅',
+      accountName: 'ian@anthropic.test',
+    });
+    const html = renderProviders({ subscriptions: [account] });
+    expect(html).toContain('Claude 订阅 (ian@anthropic.test)');
+    expect(html.match(/ian@anthropic\.test/g)?.length).toBeGreaterThanOrEqual(2);
+
+    const dedupAccount = makeAccount('claude', {
+      label: 'Claude (ian@anthropic.test)',
+      accountName: 'ian@anthropic.test',
+    });
+    const dedupHtml = renderProviders({ subscriptions: [dedupAccount] });
+    expect(dedupHtml).not.toContain('ian@anthropic.test (ian@anthropic.test)');
+
+    const warningText = subscriptionLoginWarning(
+      {
+        id: 'claude-sub-1',
+        kind: 'claude-subscription',
+        label: 'Claude 订阅',
+        accountName: 'ian@anthropic.test',
+        expiresAt: NOW - 1000,
+        createdAt: NOW - 10_000,
+      },
+      NOW,
+      t,
+      false,
+    );
+    expect(warningText).toContain('Claude 订阅 (ian@anthropic.test)');
+
+    const bannerHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(QueryClientProvider, {
+          client: new QueryClient(),
+          children: createElement(
+            MemoryRouter,
+            null,
+            createElement(ClaudeLoginBanner, {
+              warnings: [
+                {
+                  key: 'claude-sub-1',
+                  kind: 'expired',
+                  text: warningText ?? '',
+                  subscriptionId: 'claude-sub-1',
+                  label: 'Claude 订阅',
+                },
+              ],
+            }),
+          ),
+        }),
+      }),
+    );
+    expect(bannerHtml).toContain('Claude 订阅 (ian@anthropic.test)');
   });
 });

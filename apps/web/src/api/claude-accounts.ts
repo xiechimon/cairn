@@ -21,6 +21,7 @@ export interface SubscriptionAccount {
   id: string;
   vendor: AccountVendor;
   label: string;
+  accountName?: string | null;
   expiresAt: number | null;
   createdAt: number;
   plan: string | null;
@@ -52,6 +53,7 @@ export function toClaudeAccount(
     id: wire.id,
     vendor: 'claude',
     label: wire.label,
+    accountName: wire.accountName ?? null,
     expiresAt: wire.expiresAt,
     createdAt: wire.createdAt,
     plan: null,

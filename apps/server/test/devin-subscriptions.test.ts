@@ -442,4 +442,30 @@ describe('the devin subscription list wire carries usage stats', () => {
     expect(afterRow?.lastCheck).toBeNull();
     s.dispose();
   });
+
+  test('extracts JWT email accountName when present while falling back to null for opaque tokens', async () => {
+    const s = bootServer();
+    const path = `/api/teams/${s.team.id}/devin-subscriptions`;
+    const jwtPayload = Buffer.from(JSON.stringify({ email: 'ian+devin@example.com' })).toString(
+      'base64url',
+    );
+    const jwtRes = await req(s.app, 'POST', path, {
+      label: 'Devin Work',
+      token: `hdr.${jwtPayload}.sig`,
+    });
+    expect(jwtRes.status).toBe(201);
+    expect((await jwtRes.json()) as { accountName?: string | null }).toMatchObject({
+      accountName: 'ian+devin@example.com',
+    });
+
+    const opaqueRes = await req(s.app, 'POST', path, {
+      label: 'Devin Opaque',
+      token: `cog_${'a'.repeat(32)}`,
+    });
+    expect(opaqueRes.status).toBe(201);
+    expect((await opaqueRes.json()) as { accountName?: string | null }).toMatchObject({
+      accountName: null,
+    });
+    s.dispose();
+  });
 });

@@ -42,6 +42,7 @@ export const providerRecordSchema = z.object({
   kind: z.literal('custom'),
   providerId: z.string(),
   label: z.string(),
+  accountName: z.string().nullable().optional(),
   baseUrl: z.string(),
   api: providerApiSchema,
   authHeader: z.boolean(),

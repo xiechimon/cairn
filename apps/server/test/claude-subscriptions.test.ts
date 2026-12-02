@@ -143,7 +143,11 @@ describe('Claude subscription connections', () => {
         durationMs: expect.any(Number),
       })),
     );
-    expect(fetchStub).toHaveBeenCalledTimes(4);
+    const modelVerifyCalls = fetchStub.mock.calls.filter(([url]) =>
+      String(url).includes('/v1/models'),
+    );
+    expect(modelVerifyCalls).toHaveLength(4);
+    expect(fetchStub).toHaveBeenCalledTimes(5);
   });
 
   test('a model test checks the listed model against the subscription token, refuses flag-shaped ids and leaves the last check alone', async () => {
@@ -460,7 +464,7 @@ test('verification limits concurrent and repeated calls per connection for ten s
   let mode: 'hold' | 'ok' | 'auth' = 'ok';
   const queued: (() => void)[] = [];
   const fetchStub = vi.fn(
-    () =>
+    (_url?: string | URL, _init?: unknown) =>
       new Promise<Response>((resolve) => {
         if (mode === 'hold') {
           queued.push(() => resolve(modelsOk()));
@@ -470,6 +474,8 @@ test('verification limits concurrent and repeated calls per connection for ten s
       }),
   );
   vi.stubGlobal('fetch', fetchStub);
+  const modelCalls = () =>
+    fetchStub.mock.calls.filter(([url]) => String(url).includes('/v1/models'));
   mode = 'hold';
   const first = req(s.app, 'POST', `${path}/${ids[0]}/verify`);
   await vi.waitFor(() => expect(queued).toHaveLength(1));
@@ -478,14 +484,14 @@ test('verification limits concurrent and repeated calls per connection for ten s
   const message = await limited.text();
   expect(message).toContain('10 seconds');
   expect(message).not.toContain(TOKEN);
-  expect(fetchStub).toHaveBeenCalledTimes(1);
+  expect(modelCalls()).toHaveLength(1);
   mode = 'ok';
   expect((await req(s.app, 'POST', `${path}/${ids[1]}/verify`)).status).toBe(200);
   queued[0]?.();
   expect((await first).status).toBe(200);
   now += 9_999;
   expect((await req(s.app, 'POST', `${path}/${ids[0]}/verify`)).status).toBe(429);
-  expect(fetchStub).toHaveBeenCalledTimes(2);
+  expect(modelCalls()).toHaveLength(2);
   now += 1;
   mode = 'auth';
   const failed = await req(s.app, 'POST', `${path}/${ids[0]}/verify`);
@@ -496,7 +502,7 @@ test('verification limits concurrent and repeated calls per connection for ten s
   expect(
     (await req(s.app, 'POST', `/api/teams/other/claude-subscriptions/${ids[0]}/verify`)).status,
   ).toBe(404);
-  expect(fetchStub).toHaveBeenCalledTimes(3);
+  expect(modelCalls()).toHaveLength(3);
   expect(logs.join('')).not.toContain(TOKEN);
 });
 
@@ -1345,6 +1351,63 @@ describe('opening the tray refreshes the Claude quota from upstream', () => {
     expect(afterRow?.tokenCipher).not.toBe(beforeRow?.tokenCipher);
     expect(afterRow?.lastCheck).toBeNull();
     expect(afterRow?.quotaWindows).toBeNull();
+    s.dispose();
+  });
+
+  test('extracts non-sensitive accountName from Anthropic /api/oauth/profile and clears it cleanly on token rotation or error', async () => {
+    let profileShouldFail = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>(async (input) => {
+        const url = String(input);
+        if (url.includes('/api/oauth/profile')) {
+          if (profileShouldFail) return new Response('profile unavailable', { status: 500 });
+          return new Response(JSON.stringify({ account: { email: 'ian@anthropic.test' } }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return modelsOk();
+      }),
+    );
+
+    const s = bootServer();
+    const path = `/api/teams/${s.team.id}/claude-subscriptions`;
+    const created = await req(s.app, 'POST', path, {
+      label: 'Claude Personal',
+      token: TOKEN,
+      expiresAt: Date.now() + 86_400_000,
+    });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+
+    const verified = await req(s.app, 'POST', `${path}/${id}/verify`);
+    expect(verified.status).toBe(200);
+    expect(await verified.json()).toMatchObject({ ok: true });
+
+    const listedAfterVerify = (await (await req(s.app, 'GET', path)).json()) as Array<{
+      id: string;
+      accountName?: string | null;
+    }>;
+    expect(listedAfterVerify[0]?.accountName).toBe('ian@anthropic.test');
+
+    profileShouldFail = true;
+    const rotatedToken = `sk-ant-oat01-${'r'.repeat(90)}`;
+    const patched = await req(s.app, 'PATCH', `${path}/${id}`, { token: rotatedToken });
+    expect(patched.status).toBe(200);
+    expect((await patched.json()) as { accountName?: string | null }).toMatchObject({
+      accountName: null,
+    });
+
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_000);
+    const verifiedFallback = await req(s.app, 'POST', `${path}/${id}/verify`);
+    expect(verifiedFallback.status).toBe(200);
+    expect(await verifiedFallback.json()).toMatchObject({ ok: true });
+
+    const listedAfterFallback = (await (await req(s.app, 'GET', path)).json()) as Array<{
+      accountName?: string | null;
+    }>;
+    expect(listedAfterFallback[0]?.accountName).toBeNull();
     s.dispose();
   });
 });

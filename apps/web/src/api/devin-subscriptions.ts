@@ -32,6 +32,7 @@ export function toDevinAccount(wire: DevinSubscriptionListEntry, now: number): S
     id: wire.id,
     vendor: 'devin',
     label: wire.label,
+    accountName: wire.accountName ?? null,
     expiresAt: wire.expiresAt,
     createdAt: wire.createdAt,
     plan: null,

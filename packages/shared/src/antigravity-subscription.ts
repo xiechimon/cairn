@@ -30,6 +30,7 @@ export const antigravitySubscriptionSchema = z.object({
   id: z.string(),
   kind: z.literal('antigravity-subscription'),
   label: z.string(),
+  accountName: z.string().nullable().optional(),
   hasToken: z.boolean(),
   runnerId: z.string().nullable().optional(),
   expiresAt: z.number().int().nullable(),

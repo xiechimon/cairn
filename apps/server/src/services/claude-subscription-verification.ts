@@ -3,7 +3,7 @@ import type {
   ClaudeSubscriptionVerifyResult,
   ProviderFailure,
 } from '@cairn/shared';
-import { CLAUDE_RATE_LIMIT_STATUSES } from '@cairn/shared';
+import { CLAUDE_RATE_LIMIT_STATUSES, sanitizeAccountName } from '@cairn/shared';
 import { failureForStatus, fetchAnthropicOAuthModels } from './upstream-models.js';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -12,6 +12,7 @@ export const CLAUDE_MODEL_TEST_COMMAND = 'POST https://api.anthropic.com/v1/mess
 
 const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
+const ANTHROPIC_PROFILE_URL = 'https://api.anthropic.com/api/oauth/profile';
 const USAGE_TIMEOUT_MS = 5_000;
 
 const REASON: Record<ProviderFailure, NonNullable<ClaudeSubscriptionVerifyResult['reason']>> = {
@@ -192,5 +193,39 @@ export async function fetchClaudeUsageWindows(
     return notices.length === 0 ? { status: 'failed' } : { status: 'ok', notices };
   } catch {
     return { status: 'failed' };
+  }
+}
+
+export async function fetchClaudeAccountName(
+  token: string,
+  options: UpstreamOptions = {},
+): Promise<string | null> {
+  const signal = AbortSignal.timeout(options.timeoutMs ?? USAGE_TIMEOUT_MS);
+  try {
+    const response = await (options.fetch ?? globalThis.fetch)(ANTHROPIC_PROFILE_URL, {
+      headers: {
+        accept: 'application/json',
+        'anthropic-beta': 'oauth-2025-04-20',
+        Authorization: `Bearer ${token}`,
+      },
+      signal,
+    });
+    if (!response.ok) {
+      void response.body?.cancel();
+      return null;
+    }
+    const body = (await response.json()) as {
+      email?: unknown;
+      name?: unknown;
+      account?: { email?: unknown; full_name?: unknown } | null;
+    };
+    return (
+      sanitizeAccountName(body.account?.email) ??
+      sanitizeAccountName(body.email) ??
+      sanitizeAccountName(body.account?.full_name) ??
+      sanitizeAccountName(body.name)
+    );
+  } catch {
+    return null;
   }
 }

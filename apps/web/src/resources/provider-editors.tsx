@@ -1,4 +1,5 @@
 import {
+  distinctAccountName,
   PROVIDER_CODEX_PRESET,
   PROVIDER_OAUTH_PRESET_IDS,
   PROVIDER_PRESET_IDS,
@@ -742,13 +743,14 @@ export function TeamProviderEditor({
     (runtimeUpdate.availableVersion !== null ||
       runtimeUpdating ||
       runtimeUpdate.phase === 'failed');
+  const accountMeta = distinctAccountName(record.label, record.accountName);
   return (
     <>
       <ProviderEditorHead
         Mark={providerMark(record)}
         name={record.label}
         version={runtimeUpdate?.installedVersion ?? null}
-        kind={t(providerKind(record))}
+        kind={[...(accountMeta === null ? [] : [accountMeta]), t(providerKind(record))].join(' · ')}
         aside={
           (actions.onSignInAgain !== undefined || showRuntimeUpdate) && (
             <span className="flex items-center gap-2">

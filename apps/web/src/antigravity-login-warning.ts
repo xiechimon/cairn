@@ -1,4 +1,8 @@
-import type { AntigravitySubscription, AntigravitySubscriptionListEntry } from '@cairn/shared';
+import {
+  type AntigravitySubscription,
+  type AntigravitySubscriptionListEntry,
+  subscriptionDisplayName,
+} from '@cairn/shared';
 import { subscriptionExpiryWarning } from './subscription-login-warning.js';
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
@@ -32,13 +36,14 @@ export function antigravitySubscriptionSignedOutWarning(
   )
     return null;
   if (subscription.runnerOffline === true) return t('执行机离线');
+  const displayName = subscriptionDisplayName(subscription.label, subscription.accountName);
   return coordinatorUsesIt
     ? t(
         '{name}：执行机上没有可用的 Antigravity 登录，Coordinator 和任务暂时无法使用。重新登录后即可恢复。',
-        { name: subscription.label },
+        { name: displayName },
       )
     : t(
         '{name}：执行机上没有可用的 Antigravity 登录，使用它的任务暂时无法运行。重新登录后即可恢复。',
-        { name: subscription.label },
+        { name: displayName },
       );
 }

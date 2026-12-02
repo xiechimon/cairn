@@ -1,7 +1,10 @@
+import { subscriptionDisplayName } from '@cairn/shared';
+
 export interface ExpiringSubscription {
   enabled?: boolean;
   expiresAt: number | null;
   label: string;
+  accountName?: string | null;
 }
 
 const EXPIRY_WARNING_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
@@ -18,6 +21,7 @@ export function subscriptionExpiryWarning(
   if (subscription.enabled === false) return null;
   if (subscription.expiresAt === null || subscription.expiresAt - now > EXPIRY_WARNING_WINDOW_MS)
     return null;
-  if (subscription.expiresAt <= now) return format.expired(subscription.label);
-  return format.expiring(subscription.label, Math.ceil((subscription.expiresAt - now) / DAY_MS));
+  const displayName = subscriptionDisplayName(subscription.label, subscription.accountName);
+  if (subscription.expiresAt <= now) return format.expired(displayName);
+  return format.expiring(displayName, Math.ceil((subscription.expiresAt - now) / DAY_MS));
 }

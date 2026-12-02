@@ -419,4 +419,39 @@ describe('OpenAI Codex device login', () => {
     expect(model?.api).toBe('openai-codex-responses');
     expect(model?.reasoning).toBe(true);
   });
+
+  it('extracts and persists sanitized email accountName from Codex OAuth JWT without exposing secrets', async () => {
+    const idClaims = Buffer.from(JSON.stringify({ email: 'ian+codex@example.com' })).toString(
+      'base64url',
+    );
+    const { s } = boot([
+      { json: deviceJson },
+      { json: grantJson },
+      { json: { ...tokenJson, id_token: `hdr.${idClaims}.sig` } },
+    ]);
+    const started = await start(s);
+    const polled = await poll(s, started.body.state);
+    expect(polled.status).toBe(200);
+    const providers = (await (
+      await req(s.app, 'GET', `/api/teams/${s.team.id}/providers`)
+    ).json()) as { providers: Array<{ providerId: string; accountName?: string | null }> };
+    const codex = providers.providers.find((entry) => entry.providerId === 'openai-codex');
+    expect(codex?.accountName).toBe('ian+codex@example.com');
+
+    const secretClaims = Buffer.from(
+      JSON.stringify({ email: 'sk-ant-oat01-leaked-secret-value' }),
+    ).toString('base64url');
+    const { s: badServer } = boot([
+      { json: deviceJson },
+      { json: grantJson },
+      { json: { ...tokenJson, id_token: `hdr.${secretClaims}.sig` } },
+    ]);
+    const badStart = await start(badServer);
+    expect((await poll(badServer, badStart.body.state)).status).toBe(200);
+    const badProviders = (await (
+      await req(badServer.app, 'GET', `/api/teams/${badServer.team.id}/providers`)
+    ).json()) as { providers: Array<{ providerId: string; accountName?: string | null }> };
+    const badCodex = badProviders.providers.find((entry) => entry.providerId === 'openai-codex');
+    expect(badCodex?.accountName).toBeNull();
+  });
 });

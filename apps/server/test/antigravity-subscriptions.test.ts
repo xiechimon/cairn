@@ -1851,4 +1851,32 @@ describe('antigravity upstream models', () => {
       runnerModels: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
     });
   });
+
+  test('exposes sanitized runner-reported accountName without exporting secrets', async () => {
+    const s = bootServer({ githubFetch: async () => new Response('[]') });
+    disposables.push(() => s.dispose());
+    const macId = insertMachine(s, {
+      name: 'studioMac',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        antigravity: {
+          installed: true,
+          authenticated: true,
+          accountName: 'ian@gmail.com',
+          models: [{ id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' }],
+        },
+      },
+    });
+    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
+    const created = await req(s.app, 'POST', path, { label: 'Antigravity', runnerId: macId });
+    expect(created.status).toBe(201);
+
+    const listed = (await (await req(s.app, 'GET', path)).json()) as Array<{
+      accountName?: string | null;
+      runnerLogins?: Array<{ runnerId: string; accountName?: string | null }>;
+    }>;
+    expect(listed[0]?.accountName).toBe('ian@gmail.com');
+    expect(listed[0]?.runnerLogins?.[0]?.accountName).toBe('ian@gmail.com');
+  });
 });

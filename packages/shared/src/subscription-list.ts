@@ -69,6 +69,7 @@ export interface AntigravityRunnerLogin {
   name: string;
   online: boolean;
   status: 'ok' | 'missing_local_login' | 'unavailable';
+  accountName?: string | null;
 }
 
 export interface AntigravitySubscriptionListEntry extends AntigravitySubscription {

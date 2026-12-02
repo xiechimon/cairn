@@ -18,6 +18,7 @@ import {
   DEFAULT_ANTIGRAVITY_MODELS,
   isInternalAntigravityModelId,
   isRegisteredMachine,
+  sanitizeAccountName,
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -108,6 +109,7 @@ function toRecord(row: Row): AntigravitySubscription {
     id: row.id,
     kind: 'antigravity-subscription',
     label: row.label,
+    accountName: sanitizeAccountName(row.accountName),
     hasToken: !hostMode,
     ...(hostMode ? { runnerId: row.runnerId } : {}),
     expiresAt: row.expiresAt,
@@ -147,6 +149,9 @@ function teamRunnerLogins(db: Pick<Db, 'select'>, teamId: string): AntigravityRu
     name: runner.name,
     online: runner.online,
     status: runnerLoginStatus(runner),
+    ...(runner.capabilities?.antigravity?.accountName !== undefined
+      ? { accountName: sanitizeAccountName(runner.capabilities.antigravity.accountName) }
+      : {}),
   }));
 }
 
@@ -481,8 +486,18 @@ export function listAntigravitySubscriptions(
     const windows = (row.quotaWindows ?? [])
       .map((window) => quotaWindowWire(window, now))
       .filter((window) => window !== null);
+    const reportedAccountName =
+      login?.status === 'ok'
+        ? (login.runners
+            .map((runner) => sanitizeAccountName(runner.capabilities?.antigravity?.accountName))
+            .find((name): name is string => name !== null) ?? null)
+        : null;
+    const record = toRecord(
+      login === undefined ? row : { ...row, runnerId: login.runnerId, models },
+    );
     return {
-      ...toRecord(login === undefined ? row : { ...row, runnerId: login.runnerId, models }),
+      ...record,
+      accountName: reportedAccountName ?? record.accountName ?? null,
       windows,
       ...(login !== undefined
         ? { runnerName: login.hostname, runnerLogin: login.status, runnerModels, runnerLogins }
@@ -514,6 +529,7 @@ export function createAntigravitySubscription(
         id: newRecordId(),
         teamId,
         label: body.label,
+        accountName: null,
         tokenCipher: token === null ? null : deps.box.seal(token),
         runnerId: runner?.id ?? null,
         expiresAt: body.expiresAt ?? null,

@@ -107,6 +107,7 @@ export const antigravityReportSchema = z
     version: z.string().min(1).max(64).optional(),
     authenticated: z.boolean().optional(),
     source: z.enum(['local', 'managed']).optional(),
+    accountName: z.string().min(1).max(200).nullable().optional(),
     models: z.array(antigravityModelSchema).max(500).optional(),
   })
   .strict();

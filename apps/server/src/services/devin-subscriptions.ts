@@ -16,6 +16,7 @@ import {
   devinCatalogFamilies,
   devinSweVariant,
   devinWireModelAtEffort,
+  extractJwtAccountName,
   isRegisteredMachine,
 } from '@cairn/shared';
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
@@ -70,6 +71,7 @@ function toRecord(row: Row): DevinSubscription {
     id: row.id,
     kind: 'devin-subscription',
     label: row.label,
+    accountName: row.accountName ?? null,
     expiresAt: row.expiresAt,
     enabled: row.enabledAt !== null,
     enabledAt: row.enabledAt,
@@ -111,7 +113,11 @@ export function updateDevinSubscription(
     ...(patch.label !== undefined ? { label: patch.label } : {}),
     ...(models !== undefined ? { models } : {}),
     ...(patch.token !== undefined
-      ? { tokenCipher: deps.box.seal(patch.token), lastCheck: null }
+      ? {
+          tokenCipher: deps.box.seal(patch.token),
+          accountName: extractJwtAccountName(patch.token),
+          lastCheck: null,
+        }
       : {}),
     ...expiresPatch(patch.expiresAt, patch.token !== undefined, nowMs() + DEVIN_TOKEN_LIFETIME_MS),
   };
@@ -164,6 +170,7 @@ export function createDevinSubscription(
       id: newRecordId(),
       teamId,
       label: body.label,
+      accountName: extractJwtAccountName(body.token),
       tokenCipher: deps.box.seal(body.token),
       expiresAt: body.expiresAt ?? null,
       enabledAt: null,

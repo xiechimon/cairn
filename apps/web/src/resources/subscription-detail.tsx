@@ -1,5 +1,6 @@
 import {
   compareManagedVersions,
+  distinctAccountName,
   isNewerManagedVersion,
   type ManagedUpdateRuntime,
   MODEL_SOURCE_RUNTIME_LABELS,
@@ -713,6 +714,7 @@ export function SubscriptionDetail({
     (runtimeUpdate.availableVersion !== null ||
       runtimeUpdating ||
       runtimeUpdate.phase === 'failed');
+  const accountMeta = distinctAccountName(account.label, account.accountName);
   return (
     <div
       data-testid="subscription-detail"
@@ -725,6 +727,7 @@ export function SubscriptionDetail({
         name={account.label}
         version={runtimeUpdate?.installedVersion ?? null}
         kind={[
+          ...(accountMeta === null ? [] : [accountMeta]),
           t('订阅'),
           ...(account.plan === null ? [] : [account.plan]),
           account.lastUsedAt === null

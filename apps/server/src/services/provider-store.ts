@@ -1,4 +1,10 @@
-import type { ProviderCompat, ProviderModel, ProviderRecord, SecretBox } from '@cairn/shared';
+import {
+  type ProviderCompat,
+  type ProviderModel,
+  type ProviderRecord,
+  type SecretBox,
+  sanitizeAccountName,
+} from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { provider } from '../db/schema.js';
@@ -21,6 +27,7 @@ export type ProviderRow = typeof provider.$inferSelect;
 export interface ProviderBody {
   providerId: string;
   label: string;
+  accountName?: string | null;
   baseUrl: string;
   api: ProviderRecord['api'];
   authHeader?: boolean;
@@ -41,6 +48,7 @@ export function toProviderRecord(row: ProviderRow): ProviderRecord {
     kind: 'custom',
     providerId: row.providerId,
     label: row.label,
+    accountName: row.accountName ?? null,
     baseUrl: row.baseUrl,
     api: row.api,
     authHeader: row.authHeader,
@@ -119,6 +127,7 @@ export function createProvider(
       kind: 'custom',
       providerId: body.providerId,
       label: body.label,
+      accountName: sanitizeAccountName(body.accountName),
       baseUrl: body.baseUrl,
       api: body.api,
       authHeader: body.authHeader ?? true,

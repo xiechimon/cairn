@@ -1,4 +1,4 @@
-import type { SecretBox } from '@cairn/shared';
+import { extractJwtAccountName, type SecretBox } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { CODEX_BASE_URL, CODEX_PROVIDER_ID } from '../coordinator/codex-login.js';
 import type { Db } from '../db/client.js';
@@ -129,6 +129,11 @@ export function readCodexQuotaCredential(
   return { access: secret.access, accountId: secret.accountId };
 }
 
+function extractCodexAccountName(body: Record<string, unknown>, access: string): string | null {
+  const idToken = typeof body.id_token === 'string' ? body.id_token : undefined;
+  return extractJwtAccountName(idToken) ?? extractJwtAccountName(access);
+}
+
 function sealedTokens(body: Record<string, unknown>, previousRefresh?: string) {
   const access = requiredString(body, 'access_token');
   const refresh =
@@ -147,7 +152,11 @@ function sealedTokens(body: Record<string, unknown>, previousRefresh?: string) {
     expires: Date.now() + expiresInSeconds * 1000 - REFRESH_SKEW_MS,
     accountId: accountIdOf(access),
   };
-  return { secret, sealed: JSON.stringify(secret) };
+  return {
+    secret,
+    sealed: JSON.stringify(secret),
+    accountName: extractCodexAccountName(body, access),
+  };
 }
 
 const providerRow = (db: Db, teamId: string) =>
@@ -201,7 +210,13 @@ export async function startCodexDeviceLogin(
 
 function saveSubscription(
   deps: CodexDeviceDeps,
-  input: { teamId: string; createdBy: string; sealed: string; baselineCipher: string | null },
+  input: {
+    teamId: string;
+    createdBy: string;
+    sealed: string;
+    accountName: string | null;
+    baselineCipher: string | null;
+  },
 ): boolean {
   const existing = providerRow(deps.db, input.teamId);
   if (input.baselineCipher === null) {
@@ -214,6 +229,7 @@ function saveSubscription(
         body: {
           providerId: CODEX_PROVIDER_ID,
           label: 'ChatGPT',
+          accountName: input.accountName,
           baseUrl: CODEX_BASE_URL,
           api: 'openai-responses',
           authHeader: false,
@@ -229,6 +245,7 @@ function saveSubscription(
     .update(provider)
     .set({
       label: 'ChatGPT',
+      accountName: input.accountName,
       baseUrl: CODEX_BASE_URL,
       api: 'openai-responses',
       authHeader: false,
@@ -254,10 +271,12 @@ async function completeLogin(
     redirect_uri: CODEX_DEVICE_REDIRECT_URI,
   });
   if (!exchange.ok) throw new HttpError(502, 'Codex device login failed');
+  const tokens = sealedTokens(exchange.body);
   return saveSubscription(deps, {
     teamId: entry.teamId,
     createdBy: entry.createdBy,
-    sealed: sealedTokens(exchange.body).sealed,
+    sealed: tokens.sealed,
+    accountName: tokens.accountName,
     baselineCipher: entry.baselineCipher,
   });
 }
@@ -346,7 +365,13 @@ async function refreshAccess(
   }
   const written = deps.db
     .update(provider)
-    .set({ apiKeyCipher: deps.box.seal(refreshed.sealed), updatedAt: nextProviderVersion() })
+    .set({
+      apiKeyCipher: deps.box.seal(refreshed.sealed),
+      ...(row.accountName === null && refreshed.accountName !== null
+        ? { accountName: refreshed.accountName }
+        : {}),
+      updatedAt: nextProviderVersion(),
+    })
     .where(and(eq(provider.id, row.id), eq(provider.apiKeyCipher, row.apiKeyCipher)))
     .run();
   if (written.changes === 0) {
