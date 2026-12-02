@@ -1,382 +1,65 @@
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { setTimeout as waitTimeout } from 'node:timers/promises';
-import type {
-  AgentBackend,
-  AgentSessionHandle,
-  ClaimedStep,
-  DeliveredImage,
-  MachineCapabilities,
-  ModelSourceModel,
-  WorkspaceFileReadEvent,
-} from '@cairn/shared';
-import {
-  appendAnswers,
-  archOf,
-  CLAIM_BACKOFF_CAP_MS,
-  CLAIM_POLL_INTERVAL_MS,
-  type ClaudeLogin,
-  classifyClaudeCodeLogin,
-  ENROLL_BACKOFF_CAP_MS,
-  ENV_VARS,
-  HOST_NAME_NEEDS_LOOPBACK_REFUSAL,
-  HOST_NAME_TAKEN_REFUSAL,
-  isBackendRuntimeId,
-  LOCAL_HOST_PROOF_REFUSAL,
-  LOCAL_MACHINE_NEEDS_OWNER_REFUSAL,
-  type ManagedUpdateRuntime,
-  ORPHAN_WORKTREE_TTL_MS,
-  osPlatformOf,
-  RUNNER_ALREADY_SERVING_REFUSAL,
-  RUNNER_PROTOCOL_VERSION,
-  type RuntimeUpdateStatus,
-  sleep,
-} from '@cairn/shared';
+import type { AgentSessionHandle, ClaimedStep } from '@cairn/shared';
+import { ENV_VARS, RUNNER_PROTOCOL_VERSION, sleep } from '@cairn/shared';
 import { reapCredentialProfiles } from '@cairn/shared/credential-profile';
-import {
-  collectLegacyHostKeys,
-  type HostIdentitySources,
-  probeHostIdentity,
-} from '@cairn/shared/host-identity';
-import { ensureDeviceKey } from '@cairn/shared/runner-credential';
-import { AgentReachProbe } from './agent-reach.js';
-import { createAcpBackend } from './backend/acp.js';
-import {
-  agentBrowserSupported,
-  createAgentBrowserManaged,
-  createChromeManaged,
-} from './backend/agent-browser-managed.js';
-import {
-  agentDesktopBinary,
-  agentDesktopInstallRoot,
-  createAgentDesktopManaged,
-} from './backend/agent-desktop-managed.js';
-import { probeAntigravityUsage } from './backend/antigravity-usage.js';
-import { createClaudeCodeBackend } from './backend/claude-code.js';
-import { readCodexLogin } from './backend/codex-login.js';
-import { createDevinUpdateNormalizer } from './backend/devin-acp.js';
-import { runnerHostShellConfinement } from './backend/host-shell-confinement.js';
-import type { ManagedRuntime } from './backend/managed-runtime.js';
-import { runModelTurnProbe } from './backend/model-turn-probe.js';
 import { type DaemonOtel, daemonOtelFromEnv } from './backend/otel.js';
-import { createPiBackend, piSessionPolicyLine } from './backend/pi.js';
-import { backfillRepositoryCaches } from './backend/repo-cache-backfill.js';
-import {
-  type AntigravityInstall,
-  type AntigravityManaged,
-  type AntigravityProbeOutcome,
-  antigravityInstallRoot,
-  createAntigravityManaged,
-  createClaudeManaged,
-  createDevinManaged,
-} from './backend/runtime-channels.js';
-import {
-  type ClaudeCodeAuthProbe,
-  probeClaudeCodeAuth,
-  readDefaultClaudeOauthExpiresAt,
-} from './claude-code-auth.js';
-import { type ClaudeBinInfo, probeClaudeBin } from './claude-code-bin.js';
-import { readClaudeCodeReport } from './claude-code-models.js';
-import { type AgentBrowserInstall, finishAgentBrowserSessions } from './computer/agent-browser.js';
+import { finishAgentBrowserSessions } from './computer/agent-browser.js';
 import { createCoordinatorWorkspaceRunner } from './computer/coordinator-workspace.js';
 import { createComputerDispatcher } from './computer/dispatch.js';
-import { HostComputerProvider } from './computer/host.js';
-import { createHostScreen, type HostScreen } from './computer/host-screen.js';
-import { ComputerPresenceReporter, type ComputerPresenceSource } from './computer/presence.js';
-import type { ComputerProvider, ScopedComputerProviders } from './computer/provider.js';
-import { realDisplayUnreachableReason } from './computer/real-display.js';
-import { RealScreen, realScreenHelper } from './computer/real-screen.js';
+import { ComputerPresenceReporter } from './computer/presence.js';
 import { OutboundComputerScreens } from './computer/screen-channel.js';
 import { createComputerScreenProvider } from './computer/screen-provider.js';
-import { defaultStagingRoot, stepWorkspacesRoot, sweepStagedUploads } from './computer/staging.js';
 import { createUserIdleProbe } from './computer/user-idle.js';
-import {
-  computerSkillRoots as computerSkillRootsOfHome,
-  readSkillUploadFiles,
-  scanComputerSkills,
-} from './computer-skills.js';
-import type { DaemonConfig } from './config.js';
-import { GithubPushProbe } from './github-push-probe.js';
-import { createHostPermissionsProbe, type HostPermissionsProbe } from './host-permissions.js';
 import { importAgentConfig } from './import-agent-config.js';
 import { StepJournal, type TranscriptBuffer } from './journal.js';
-import type { DaemonLogger } from './log.js';
-import { createMachineCapabilitiesProbe } from './machine-capabilities.js';
+import { type MachineApi, MachineApiError } from './machine-client.js';
+import { enrollAndAuthenticateMachine, waitForReenrollment } from './machine-loop/enrollment.js';
+import { runClaimLoop, startMachineEventStream } from './machine-loop/event-stream-and-claim.js';
+import { setupMachineRuntimes } from './machine-loop/runtime-and-capabilities.js';
 import {
-  bindMachineClaim,
-  type MachineApi,
-  MachineApiError,
-  MachineClient,
-  sendDoneWithRetry,
-} from './machine-client.js';
-import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
-import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
-import { daemonText, machineLocale, setMachineLocale } from './machine-locale.js';
-import { STEP_TREE_ENV, StepReaper } from './process-tree.js';
+  createSteerAndStopHandlers,
+  createStreamProbeHandlers,
+  recoverPendingSteps,
+  startStrandedUploadReplay,
+} from './machine-loop/step-recovery-and-delivery.js';
+import {
+  DISPATCHER_RESET_FAILURE_THRESHOLD,
+  GOODBYE_TIMEOUT_MS,
+  type MachineHandle,
+  type MachineLoopOpts,
+  nextBackoffMs,
+  PORT_BASE_ENV,
+  PRESENCE_TIMEOUT_MS,
+  portBaseForSlot,
+} from './machine-loop/types-and-constants.js';
+import { createWorkspaceMaintenance } from './machine-loop/workspace-maintenance.js';
 import { setupProxy } from './proxy.js';
 import { type RunStepOptions, runStep } from './runner.js';
-import {
-  claudeConfigHome,
-  migrateRuntimeHomes,
-  removeRetiredRuntimeDirs,
-  runtimeHome,
-  toolInstallRoot,
-} from './runtime-homes.js';
+import { migrateRuntimeHomes, removeRetiredRuntimeDirs } from './runtime-homes.js';
 import {
   createRunnerSelfUpdater,
   isRunnerWorkIdle,
   readRunnerReleaseVersion,
 } from './self-update.js';
-import {
-  ensureStateDirs,
-  loadDevinModels,
-  loadMachineJson,
-  loadOrCreateDeviceJson,
-  recordSession,
-  resolveSessionFile,
-  type StatePaths,
-  saveDevinModels,
-  saveMachineJson,
-} from './state.js';
-import { resolveStepImages, sweepStepAttachments } from './step-attachments.js';
-import { resumePendingUpload } from './step-final-upload.js';
-import { deliverStopRequest, StepStops } from './step-stops.js';
-import { createTaskSleepPrevention, type TaskSleepPrevention } from './task-sleep-prevention.js';
+import { ensureStateDirs, loadOrCreateDeviceJson, saveMachineJson } from './state.js';
+import { StepStops } from './step-stops.js';
+import { createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { DAEMON_VERSION } from './version.js';
-import { agentReachEnabled, readScrapling, ScraplingProbe } from './web-tools.js';
 import { isWipBundleClient } from './wip-handoff.js';
-import { WorkspaceManager } from './workspace.js';
-import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
-import { createWorkspaceFileService, type WorkspaceFileService } from './workspace-file-read.js';
 import { isWorkspaceSyncClient } from './workspace-sync.js';
 
-export interface MachineLoopOpts {
-  config: DaemonConfig;
-  paths: StatePaths;
-  logger: DaemonLogger;
-  backend?: AgentBackend;
-  claudeCodeBackend?: AgentBackend;
-  claudeManaged?: ManagedRuntime;
-  devinManaged?: ManagedRuntime;
-  antigravityManaged?: AntigravityManaged;
-  agentBrowserManaged?: ManagedRuntime;
-  chromeManaged?: ManagedRuntime;
-  updateChecksEnabled?: () => boolean;
-  updateCheckIntervalMs?: number;
-  claudeCodeAuthProbe?: () => Promise<ClaudeCodeAuthProbe>;
-  readClaudeOauthExpiresAt?: () => number | null;
-  capabilitiesProbe?: () => MachineCapabilities;
-  workspaceFiles?: WorkspaceFileService;
-  hostIdentitySources?: HostIdentitySources;
-  legacyRunnerHomes?: readonly string[];
-  hostPermissionsProbe?: HostPermissionsProbe;
-  agentDesktopManaged?: ManagedRuntime;
-  githubPushProbe?: GithubPushProbe;
-  fetchImpl?: typeof fetch;
-  client?: MachineApi;
-  claimTimeoutMs?: number;
-  presenceIntervalMs?: number;
-  presenceTimeoutMs?: number;
-  devinEnsureRetryMs?: number;
-  antigravityEnsureRetryMs?: number;
-  antigravityReprobeMs?: number;
-  antigravityUpdateCheckMs?: number;
-  computerPresence?: ComputerPresenceSource;
-  claimBackoffBaseMs?: number;
-  proxyEnv?: NodeJS.ProcessEnv;
-  capEnv?: NodeJS.ProcessEnv;
-  hostComputer?: ComputerProvider;
-  hostScreen?: HostScreen;
-  computerProvider?: ScopedComputerProviders;
-  heartbeatIntervalMs?: number;
-  idleSleepPrevention?: boolean;
-  keepAwakeFile?: string;
-  sleepPrevention?: TaskSleepPrevention;
-  orphanTtlMs?: number;
-  workspaceReclaimIntervalMs?: number;
-  computerSkillRoots?: readonly string[];
-  computerSkillsIntervalMs?: number;
-  workspaceDiskFloorMb?: number;
-  workspaceDiskFreeMb?: () => number | null;
-  workspaceDiskRetryMs?: number;
-  hookTimeoutMs?: number;
-  otel?: DaemonOtel | null;
-  platform?: string;
-  strandedUploadReplayMs?: number;
-  strandedUploadMinAgeMs?: number;
-  localRunnerServing?: () => Promise<{ home: string; machineId: string } | null>;
-}
-
-export interface MachineHandle {
-  machineId: string;
-  stop(cause?: string): Promise<void>;
-  done: Promise<void>;
-  exitCode?: number | null;
-}
-
-const STRANDED_UPLOAD_REPLAY_MS = 30_000;
-const WORKSPACE_DISK_RETRY_MS = 30_000;
-const STRANDED_UPLOAD_MIN_AGE_MS = 30_000;
-const STRANDED_UPLOAD_MAX_ATTEMPTS = 40;
-const STEP_REAP_GRACE_MS = 3_000;
-
-export function nextBackoffMs(current: number, cap = CLAIM_BACKOFF_CAP_MS): number {
-  return Math.min(current * 2, cap);
-}
-
-export const PRESENCE_TIMEOUT_MS = 20_000;
-export const GOODBYE_TIMEOUT_MS = 2_000;
-const MANAGED_ENSURE_RETRY_MS = 5 * 60_000;
-const ANTIGRAVITY_ENSURE_RETRY_CAP_MS = 6 * 60 * 60_000;
-const ANTIGRAVITY_REPROBE_MS = 10 * 60_000;
-const ANTIGRAVITY_UPDATE_CHECK_MS = 60 * 60_000;
-export const DISPATCHER_RESET_FAILURE_THRESHOLD = 3;
-
-export const PORT_BASE_ENV = 'CAIRN_PORT_BASE';
-
-export const PORT_BASE_FLOOR = 20_000;
-export const PORT_BASE_STRIDE = 100;
-
-export function portBaseForSlot(slot: number): number {
-  return PORT_BASE_FLOOR + (slot - 1) * PORT_BASE_STRIDE;
-}
-
-async function waitForReenrollment(
-  machineJsonPath: string,
-  ctx: {
-    log: (line: string) => void;
-    sleep: (ms: number) => Promise<void>;
-    pollMs: number;
-    enrolledServer: string;
-    machineId: string;
-    server: string;
-    servingElsewhere?: () => Promise<{ home: string; machineId: string } | null>;
-  },
-): Promise<never> {
-  const seen = readFileOrNull(machineJsonPath);
-  const rejection =
-    ctx.enrolledServer === ctx.server
-      ? `${ctx.server} rejected them`
-      : `belong to ${ctx.enrolledServer} and ${ctx.server} rejected them`;
-  ctx.log(
-    `credentials in ${machineJsonPath} (machine ${ctx.machineId}): ${rejection} (401). Re-enroll this runner: cairn logout, then cairn start. Waiting for machine.json to change.`,
-  );
-  const other = await ctx.servingElsewhere?.();
-  if (other !== null && other !== undefined) {
-    ctx.log(
-      `another Cairn runner on this computer (${other.home}, machine ${other.machineId}) is serving this server; stop it before starting another runner`,
-    );
-  }
-  for (;;) {
-    await ctx.sleep(ctx.pollMs);
-    if (readFileOrNull(machineJsonPath) !== seen) {
-      throw new Error('machine.json changed; restarting with the new credentials');
-    }
-  }
-}
-
-function readFileOrNull(path: string): string | null {
-  try {
-    return readFileSync(path, 'utf8');
-  } catch {
-    return null;
-  }
-}
-
-function machineApiErrorCause(error: MachineApiError): string {
-  try {
-    const parsed = JSON.parse(error.body) as { error?: unknown };
-    if (typeof parsed.error === 'string' && parsed.error.trim() !== '') return parsed.error;
-  } catch {}
-  const body = error.body.trim();
-  return body === '' ? `HTTP ${error.status}` : body.slice(0, 200);
-}
-
-function enrollmentRefusalAdvice(status: number, cause: string): string {
-  if (cause === LOCAL_HOST_PROOF_REFUSAL) {
-    return `the server's local Runner record belongs to another computer; delete that offline Runner on the Runners page (${daemonText('daemon.machine.runners_page')})`;
-  }
-  if (cause === HOST_NAME_NEEDS_LOOPBACK_REFUSAL) {
-    return "on the server's computer point --server at its 127.0.0.1 address; on any other computer pick a different --name";
-  }
-  if (cause === HOST_NAME_TAKEN_REFUSAL) {
-    return `delete that Runner on the Runners page (${daemonText('daemon.machine.runners_page')}) or pick a different --name`;
-  }
-  if (cause === LOCAL_MACHINE_NEEDS_OWNER_REFUSAL) {
-    return "an API key cannot enroll the server's own computer: start without --api-key and approve it in the browser; a different computer that only shares its name needs another --name";
-  }
-  if (cause === RUNNER_ALREADY_SERVING_REFUSAL) {
-    return 'stop the Cairn runner already serving this computer (quit the desktop app or run cairn stop), then start this one';
-  }
-  if (cause.includes('revoked machine')) {
-    return 'approve this computer again through browser enrollment';
-  }
-  return status === 401 ? 'check the API key or enroll again' : '';
-}
-
-function retryableEnrollmentFailure(
-  error: unknown,
-): { kind: string; cause: string; advice: string; signature: string } | null {
-  if (error instanceof RetryableEnrollmentError) {
-    return {
-      kind: 'enrollment retry',
-      cause: error.message,
-      advice: '',
-      signature: `local:${error.message}`,
-    };
-  }
-  if (error instanceof MachineApiError) {
-    if (![401, 403, 409, 429].includes(error.status) && error.status < 500) return null;
-    const cause = machineApiErrorCause(error);
-    const advice = enrollmentRefusalAdvice(error.status, cause);
-    return {
-      kind: `enrollment refused (${error.status})`,
-      cause,
-      advice,
-      signature: `api:${error.status}:${cause}`,
-    };
-  }
-  if (error instanceof TypeError && error.message === 'fetch failed') {
-    return {
-      kind: 'enrollment unreachable',
-      cause: 'fetch failed',
-      advice: 'check that the server is running and reachable',
-      signature: 'network:fetch failed',
-    };
-  }
-  return null;
-}
-
-async function retryEnrollment<T>(
-  enroll: () => Promise<T>,
-  ctx: {
-    log: (line: string) => void;
-    sleep: (ms: number) => Promise<void>;
-    initialBackoffMs: number;
-  },
-): Promise<T> {
-  let backoff = ctx.initialBackoffMs;
-  let lastSignature: string | null = null;
-  for (;;) {
-    try {
-      return await enroll();
-    } catch (error) {
-      const failure = retryableEnrollmentFailure(error);
-      if (failure === null) throw error;
-      if (failure.signature !== lastSignature) {
-        ctx.log(
-          `${failure.kind}: ${failure.cause}${failure.advice === '' ? '' : ` — ${failure.advice}`}; retrying until it is accepted, at most ${ENROLL_BACKOFF_CAP_MS / 1_000}s apart`,
-        );
-        lastSignature = failure.signature;
-      }
-      await ctx.sleep(backoff);
-      backoff = nextBackoffMs(backoff, ENROLL_BACKOFF_CAP_MS);
-    }
-  }
-}
+export {
+  DISPATCHER_RESET_FAILURE_THRESHOLD,
+  GOODBYE_TIMEOUT_MS,
+  type MachineHandle,
+  type MachineLoopOpts,
+  nextBackoffMs,
+  PORT_BASE_ENV,
+  PORT_BASE_FLOOR,
+  PORT_BASE_STRIDE,
+  PRESENCE_TIMEOUT_MS,
+  portBaseForSlot,
+} from './machine-loop/types-and-constants.js';
 
 export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> {
   const { config, paths, logger } = opts;
@@ -419,271 +102,20 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     }
   }
 
-  let backend: AgentBackend | undefined = opts.backend;
-  const platform = (opts.platform ?? process.platform) as NodeJS.Platform;
-  const claudeSeed: ClaudeBinInfo | null = await probeClaudeBin();
-  let claudeAuth: ClaudeCodeAuthProbe | null = null;
-  let claudeLogin: ClaudeLogin | null = null;
-  let loginProbe: Promise<ClaudeCodeAuthProbe> | null = null;
-  const claudeHome = claudeConfigHome(paths.home);
   let presencePending = false;
   let announcePresence: () => void = () => {
     presencePending = true;
   };
-  const installStop = new AbortController();
-  const installFetch: typeof fetch = (url, init) =>
-    fetch(url, {
-      ...init,
-      signal: AbortSignal.any(
-        init?.signal != null ? [init.signal, installStop.signal] : [installStop.signal],
-      ),
-    });
-  const pendingInstalls = new Set<Promise<unknown>>();
-  const trackInstall = <T>(install: Promise<T>): Promise<T> => {
-    pendingInstalls.add(
-      install.then(
-        () => {},
-        () => {},
-      ),
-    );
-    return install;
-  };
-  const reportableUpdate = (status: RuntimeUpdateStatus): RuntimeUpdateStatus | undefined =>
-    status.availableVersion != null || status.phase === 'updating' || status.phase === 'failed'
-      ? status
-      : undefined;
-  const claudeManaged =
-    opts.claudeManaged ??
-    createClaudeManaged({
-      root: toolInstallRoot(paths.home, 'claude'),
-      log: (line) => logger.machine(line),
-      fetchImpl: installFetch,
-      ...(opts.updateChecksEnabled !== undefined
-        ? { updateChecksEnabled: opts.updateChecksEnabled }
-        : {}),
-      ...(opts.updateCheckIntervalMs !== undefined
-        ? { checkIntervalMs: opts.updateCheckIntervalMs }
-        : {}),
-      onChange: () => announcePresence(),
-      resolveSeed: () =>
-        claudeSeed === null
-          ? null
-          : {
-              version: claudeSeed.version,
-              command: claudeSeed.path,
-              args: [],
-              binPath: claudeSeed.path,
-              source: claudeSeed.source === 'override' ? 'override' : 'bundled',
-            },
-    });
-  const activeClaudeBin = (): ClaudeBinInfo | null => {
-    const active = claudeManaged.current();
-    if (active === null) return null;
-    return {
-      path: active.binPath,
-      version: active.version !== '' ? active.version : null,
-      source: active.source,
-    };
-  };
-  const readExpiresAt =
-    opts.readClaudeOauthExpiresAt ?? (() => readDefaultClaudeOauthExpiresAt(claudeHome));
-  const probeAuthAndRemember = (): Promise<ClaudeCodeAuthProbe> => {
-    if (loginProbe) return loginProbe;
-    const pending = (async () => {
-      const currentClaude = activeClaudeBin();
-      const probe = await (
-        opts.claudeCodeAuthProbe ??
-        (() =>
-          probeClaudeCodeAuth({
-            ...(currentClaude !== null ? { command: currentClaude.path } : {}),
-            env: { ...process.env, CLAUDE_CONFIG_DIR: claudeHome },
-          }))
-      )();
-      claudeAuth = probe;
-      const expiresAt =
-        probe.state === 'logged-in' &&
-        probe.method === 'claude.ai' &&
-        probe.provider === 'firstParty'
-          ? readExpiresAt()
-          : null;
-      claudeLogin = classifyClaudeCodeLogin(probe.state, expiresAt, Date.now());
-      return probe;
-    })();
-    loginProbe = pending.finally(() => {
-      loginProbe = null;
-    });
-    return loginProbe;
-  };
-  const claudeReport = () => {
-    const update = reportableUpdate(claudeManaged.status());
-    return readClaudeCodeReport(claudeHome, {
-      bin: activeClaudeBin(),
-      ...(claudeAuth !== null ? { auth: claudeAuth } : {}),
-      ...(claudeLogin !== null ? { login: claudeLogin } : {}),
-      ...(update !== undefined ? { update } : {}),
-    });
-  };
 
-  await probeAuthAndRemember();
+  const runtimes = await setupMachineRuntimes({
+    loopOpts: opts,
+    config,
+    paths,
+    logger,
+    announcePresence: () => announcePresence(),
+  });
 
-  const capEnv = opts.capEnv ?? process.env;
-  const capabilitiesProbe =
-    opts.capabilitiesProbe ??
-    createMachineCapabilitiesProbe({
-      mcpConfigPath: config.mcpConfigPath,
-      skillsDir: config.skillsDir,
-      pathEnv: capEnv.PATH,
-    });
-  const stagingRoot = defaultStagingRoot();
-  const workspaceFiles =
-    opts.workspaceFiles ??
-    createWorkspaceFileService({
-      keyPath: join(paths.home, 'workspace-file.key'),
-      log: (line) => logger.workspace(line),
-      onSupportChange: () => announcePresence(),
-    });
-  void workspaceFiles.probe().catch(() => false);
-  const hostConfinement =
-    capEnv.CAIRN_OWN_COMPUTER === '1'
-      ? runnerHostShellConfinement({
-          cairnHome: config.home,
-          serverUrl: config.serverUrl,
-          stagingRoot,
-          capabilityEnv: capEnv,
-        })
-      : undefined;
-  const hostComputer =
-    opts.hostComputer ??
-    (hostConfinement !== undefined
-      ? new HostComputerProvider({
-          confinement: hostConfinement,
-          managedCwdRoot: stepWorkspacesRoot(stagingRoot),
-        })
-      : undefined);
-  const agentDesktop = agentDesktopBinary(
-    opts.agentDesktopManaged ??
-      createAgentDesktopManaged({
-        root: agentDesktopInstallRoot(paths.home),
-        log: (line) => logger.machine(line),
-        fetchImpl: installFetch,
-        platform,
-      }),
-  );
-  const hostPermissionsProbe =
-    opts.hostPermissionsProbe ?? createHostPermissionsProbe(agentDesktop.current);
-  const cairnOrigins = [
-    config.serverUrl,
-    ...(capEnv.CAIRN_WEB_ORIGINS ?? '').split(',').filter((origin) => origin.trim() !== ''),
-  ];
-  const hostScreen =
-    opts.hostScreen ??
-    createHostScreen({
-      env: capEnv,
-      platform,
-      arch: process.arch,
-      binary: agentDesktop.resolve,
-      stateDir: join(paths.home, 'agent-desktop'),
-      onPermissionDenied: () => hostPermissionsProbe.refreshNow(),
-      cairnOrigins,
-    });
-  if (opts.hostScreen === undefined && hostScreen !== undefined) {
-    void trackInstall(agentDesktop.resolve()).catch(() => undefined);
-  }
-  const captureHelper =
-    opts.computerProvider === undefined ? realScreenHelper(platform, capEnv) : null;
-  const realScreen =
-    captureHelper === null
-      ? undefined
-      : new RealScreen({
-          helperBinary: captureHelper,
-          ...(platform === 'linux'
-            ? { unreachableReason: () => realDisplayUnreachableReason(capEnv) }
-            : {}),
-          ...(hostComputer ? { shell: hostComputer } : {}),
-        });
-  const computerProvider = opts.computerProvider ?? realScreen;
-  const browserSupported =
-    opts.computerProvider === undefined && agentBrowserSupported(platform, process.arch);
-  const agentBrowserRuntime = browserSupported
-    ? (opts.agentBrowserManaged ??
-      createAgentBrowserManaged({
-        root: toolInstallRoot(paths.home, 'agent-browser'),
-        log: (message) => logger.machine(message),
-        onChange: () => announcePresence(),
-      }))
-    : null;
-  const chromeRuntime = browserSupported
-    ? (opts.chromeManaged ??
-      createChromeManaged({
-        root: toolInstallRoot(paths.home, 'chrome-for-testing'),
-        log: (message) => logger.machine(message),
-        onChange: () => announcePresence(),
-      }))
-    : null;
-  const agentBrowserInstall = (): AgentBrowserInstall | null => {
-    const binary = agentBrowserRuntime?.current() ?? null;
-    const chrome = chromeRuntime?.current() ?? null;
-    return binary === null || chrome === null
-      ? null
-      : {
-          binary: binary.binPath,
-          chrome: chrome.binPath,
-          profilesRoot: join(paths.home, 'browser-profiles'),
-        };
-  };
-  const agentReach = new AgentReachProbe(undefined, undefined, () => agentReachEnabled(paths.home));
-  const scrapling = new ScraplingProbe(() => readScrapling(paths.home));
-  const devinManaged =
-    opts.devinManaged ??
-    createDevinManaged({
-      root: toolInstallRoot(paths.home, 'devin'),
-      home: runtimeHome(paths.home, 'devin'),
-      log: (line) => logger.machine(line),
-      fetchImpl: installFetch,
-      ...(opts.updateChecksEnabled !== undefined
-        ? { updateChecksEnabled: opts.updateChecksEnabled }
-        : {}),
-      ...(opts.updateCheckIntervalMs !== undefined
-        ? { checkIntervalMs: opts.updateCheckIntervalMs }
-        : {}),
-      onChange: () => announcePresence(),
-    });
-  let devinInstalling = false;
-  let devinEnsured = false;
-  let devinEnsureRetryAt = 0;
-  let devinModels = loadDevinModels(paths);
-  const learnedAntigravityModels = new Map<string, ModelSourceModel>();
-  const antigravityManaged =
-    opts.antigravityManaged ??
-    createAntigravityManaged({
-      root: antigravityInstallRoot(paths.home),
-      log: (line) => logger.machine(line),
-      fetchImpl: installFetch,
-    });
-  const managedRuntimes: Record<ManagedUpdateRuntime, ManagedRuntime> = {
-    'claude-code': claudeManaged,
-    devin: devinManaged,
-  };
-  const checkRuntimeUpdates = () => {
-    for (const runtime of Object.values(managedRuntimes)) {
-      if (runtime.current() === null) continue;
-      void trackInstall(runtime.checkForUpdate()).catch((error: unknown) => {
-        logger.machine(
-          `runtime update check failed: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      });
-    }
-  };
-  void trackInstall(antigravityManaged.ensure())
-    .then((install) => {
-      if (install !== null) announcePresence();
-    })
-    .catch((error: unknown) => {
-      logger.machine(
-        `antigravity managed setup failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    });
-  const runnerReleaseVersion = readRunnerReleaseVersion(capEnv);
+  const runnerReleaseVersion = readRunnerReleaseVersion(runtimes.capEnv);
   let claimsPaused = false;
   let claimInFlight = false;
   let swapExitCode: number | null = null;
@@ -693,7 +125,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     cairnHome: config.home,
     currentVersion: runnerReleaseVersion,
     scriptPath: process.argv[1] ?? '',
-    env: capEnv,
+    env: runtimes.capEnv,
     ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
     isIdle: () => !claimInFlight && isIdleCheck(),
     pauseClaims: () => {
@@ -710,384 +142,32 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     log: (line) => logger.machine(line),
   });
 
-  const probeCtrl = new AbortController();
-  const githubPushProbe =
-    opts.githubPushProbe ??
-    new GithubPushProbe({
-      onChange: () => announcePresence(),
-      signal: probeCtrl.signal,
-    });
-  let reclaimForDisk: (() => Promise<number>) | null = null;
-  const diskGuard = new WorkspaceDiskGuard({
-    freeMb: opts.workspaceDiskFreeMb ?? (() => workspaceDiskFreeMb(config.workspacesDir)),
-    reclaim: async () => (reclaimForDisk === null ? 0 : await reclaimForDisk()),
-    ...(opts.workspaceDiskFloorMb !== undefined ? { floorMb: opts.workspaceDiskFloorMb } : {}),
+  let diskCurrent = () => ({
+    freeMb: 0,
+    floorMb: 0,
+    blocked: false,
+    reclaimed: 0,
   });
-  const capabilitiesReport = (): MachineCapabilities => {
-    const reach = agentReach.current();
-    const scraper = scrapling.current();
-    const hostPermissions = hostPermissionsProbe.current();
-    const githubPush = githubPushProbe.current();
-    return {
-      ...capabilitiesProbe(),
-      osPlatform: osPlatformOf(platform),
-      arch: archOf(process.arch),
-      codexLogin: readCodexLogin(paths.agentRuntimeDir),
-      devin: (() => {
-        const install = devinManaged.current();
-        const update = reportableUpdate(devinManaged.status());
-        return install === null
-          ? { installed: false, ...(update !== undefined ? { update } : {}) }
-          : {
-              installed: true,
-              version: install.version,
-              ...(devinModels.length > 0 ? { models: devinModels } : {}),
-              ...(update !== undefined ? { update } : {}),
-            };
-      })(),
-      antigravity: (() => {
-        const install = antigravityManaged.current();
-        if (install === null) return { installed: false };
-        const merged = install.models.map((model) => {
-          const learned = learnedAntigravityModels.get(model.id);
-          if (learned?.thinkingLevels === undefined) return model;
-          return {
-            id: model.id,
-            name: model.name,
-            thinkingLevels: learned.thinkingLevels,
-            ...(learned.thinkingDefault !== undefined
-              ? { thinkingDefault: learned.thinkingDefault }
-              : {}),
-          };
-        });
-        for (const [id, learned] of learnedAntigravityModels) {
-          if (!merged.some((model) => model.id === id)) merged.push(learned);
-        }
-        return {
-          installed: true,
-          version: install.version,
-          authenticated: install.authenticated,
-          source: install.source,
-          models: merged,
-        };
-      })(),
-      executor: 'host' as const,
-      ...(client.claimModelTurn && client.finishModelTurn ? { modelTurnProbe: true as const } : {}),
-      ...(client.claimAntigravityUsageProbe && client.finishAntigravityUsageProbe
-        ? { antigravityUsage: true as const }
-        : {}),
-      mcpConnectors: true,
-      claimGeneration: true,
-      coordinatorWorkspace: true,
-      ...(workspaceFiles.supported() && client.replyWorkspaceFile !== undefined
-        ? { workspaceFileRead: true as const }
-        : {}),
-      runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
-      ...(runnerReleaseVersion !== null ? { runnerReleaseVersion } : {}),
-      runnerAutoUpdate: selfUpdater.report(),
-      ...(computerProvider ? { computer: true as const } : {}),
-      ...(agentBrowserInstall() !== null ? { agentBrowser: true as const } : {}),
-      ...(realScreen ? { screenHandoff: true as const } : {}),
-      ...(realScreen && hostComputer ? { computerKind: 'host' as const } : {}),
-      ...(hostComputer ? { ownComputerShell: true as const } : {}),
-      ...(hostScreen ? { ownComputer: true as const } : {}),
-      ...(reach !== undefined ? { agentReach: reach } : {}),
-      ...(scraper !== undefined ? { scrapling: scraper } : {}),
-      ...(hostPermissions !== undefined ? { hostPermissions } : {}),
-      ...(githubPush !== undefined ? { githubPush } : {}),
-      workspaceDisk: diskGuard.current(),
-    };
-  };
+  const buildCapabilities = (apiClient: MachineApi) => ({
+    ...runtimes.capabilitiesReport(apiClient, selfUpdater.report(), diskCurrent()),
+    runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+    ...(runnerReleaseVersion !== null ? { runnerReleaseVersion } : {}),
+  });
 
-  const ANTIGRAVITY_WARM_IDLE_MS = 5 * 60_000;
-  const COORDINATOR_WARM_IDLE_MS = 2 * 60_000;
-  let claudeBackend: AgentBackend | null = opts.claudeCodeBackend ?? null;
-  let devinBackend: AgentBackend | null = null;
-  let antigravityBackend: { key: string; backend: AgentBackend } | null = null;
-  let claudeAnnounced = false;
-  const acpModelFallback =
-    (harness: string) =>
-    ({ ran, requested }: { ran: string; requested: string }): void =>
-      logger.machine(
-        `${harness} ACP advertised no model configuration; running its model ${ran} instead of ${requested}`,
-      );
-  const backendFor = (agentProviderId: string | null | undefined): AgentBackend => {
-    if (agentProviderId === 'antigravity') {
-      const install = antigravityManaged.current();
-      if (install === null) {
-        throw new Error(
-          'Antigravity runtime is not installed yet: install agy or wait for managed setup, then retry the step',
-        );
-      }
-      const runtimeKey = JSON.stringify([install.binPath, install.args]);
-      if (antigravityBackend === null || antigravityBackend.key !== runtimeKey) {
-        antigravityBackend?.backend.close?.();
-        antigravityBackend = {
-          key: runtimeKey,
-          backend: createAcpBackend({
-            harness: 'antigravity',
-            command: install.binPath,
-            args: install.args,
-            resolveLaunch: () => {
-              const lease = antigravityManaged.acquire?.();
-              if (lease === undefined) {
-                return { command: install.binPath, args: install.args, release: () => {} };
-              }
-              return lease === null
-                ? null
-                : { command: lease.command, args: lease.args, release: lease.release };
-            },
-            permissions: 'allow-once',
-            sessionResume: true,
-            warmSessionIdleMs: ANTIGRAVITY_WARM_IDLE_MS,
-            allowHostMcp: true,
-            usageEvents: true,
-            skills: { skillsDir: config.skillsDir, cwd: config.home },
-            onSkillsLog: (msg) => logger.skills(msg),
-            onMcpLog: (msg) => logger.mcp(msg),
-            gate: { log: (msg) => logger.gate(msg) },
-            onModelFallback: acpModelFallback('antigravity'),
-            onAntigravityModels: (models) => {
-              for (const model of models) {
-                if (model.thinkingLevels !== undefined) {
-                  learnedAntigravityModels.set(model.id, model);
-                } else if (!learnedAntigravityModels.has(model.id)) {
-                  learnedAntigravityModels.set(model.id, model);
-                }
-              }
-            },
-          }),
-        };
-      }
-      return antigravityBackend.backend;
-    }
-    if (agentProviderId === 'devin') {
-      const install = devinManaged.current();
-      if (install === null) {
-        throw new Error(
-          'Devin managed binary is not installed yet: the ACP registry download is still in progress or failed; retry the step shortly',
-        );
-      }
-      devinBackend ??= createAcpBackend({
-        harness: 'devin',
-        command: install.command,
-        args: install.args,
-        resolveLaunch: () => {
-          const lease = devinManaged.acquire();
-          return lease === null
-            ? null
-            : { command: lease.command, args: lease.args, release: lease.release };
-        },
-        permissions: 'allow-once',
-        steering: 'mid-turn',
-        sessionResume: true,
-        warmSessionIdleMs: COORDINATOR_WARM_IDLE_MS,
-        allowHostMcp: true,
-        usageEvents: true,
-        onModelFallback: acpModelFallback('devin'),
-        onDevinModels: (models) => {
-          devinModels = models.map((model) => {
-            const learned = devinModels.find((known) => known.id === model.id);
-            if (model.thinkingLevels !== undefined || learned?.thinkingLevels === undefined)
-              return model;
-            const { thinkingLevels, thinkingDefault } = learned;
-            return thinkingDefault === undefined
-              ? { ...model, thinkingLevels }
-              : { ...model, thinkingLevels, thinkingDefault };
-          });
-          try {
-            saveDevinModels(paths, devinModels);
-          } catch (error) {
-            logger.machine(
-              `devin model catalog persist failed: ${
-                error instanceof Error ? error.message : String(error)
-              }`,
-            );
-          }
-        },
-        skills: { skillsDir: config.skillsDir, cwd: config.home },
-        onSkillsLog: (msg) => logger.skills(msg),
-        onMcpLog: (msg) => logger.mcp(msg),
-        createUpdateNormalizer: createDevinUpdateNormalizer,
-        gate: { log: (msg) => logger.gate(msg) },
-      });
-      return devinBackend;
-    }
-    if (!isBackendRuntimeId(agentProviderId)) {
-      if (backend === undefined) {
-        logger.raw('Loading pi runtime…');
-        backend = createPiBackend({
-          agentDir: paths.agentRuntimeDir,
-          sessionDir: paths.chatSessionsDir,
-          skills: { skillsDir: config.skillsDir, cwd: config.home },
-          resolveSessionFile: (sid) => resolveSessionFile(paths, sid),
-          onSession: (sid, file) => {
-            if (file) recordSession(paths, sid, file);
-          },
-          onMcpLog: (msg) => logger.mcp(msg),
-          onSkillsLog: (msg) => logger.skills(msg),
-          onTrustLog: (msg) => logger.trust(msg),
-          onOtelLog: (msg) => logger.prefixed('otel', msg),
-          onCompactionLog: (msg) => logger.step(msg),
-          machineName: config.name,
-        });
-        logger.machine(piSessionPolicyLine(process.env));
-      }
-      return backend;
-    }
-    if (!claudeAnnounced) {
-      logger.raw('Loading claude-code runtime…');
-      claudeAnnounced = true;
-    }
-    if (claudeBackend === null) {
-      claudeBackend = createClaudeCodeBackend({
-        skills: { skillsDir: config.skillsDir, cwd: config.home },
-        onSkillsLog: (msg) => logger.skills(msg),
-        resolveExecutable: () => {
-          const lease = claudeManaged.acquire();
-          return lease === null
-            ? null
-            : {
-                path: lease.binPath,
-                version: lease.version !== '' ? lease.version : null,
-                release: lease.release,
-              };
-        },
-        teamSkillsCacheDir: paths.teamSkillsCacheDir,
-      });
-    }
-    return claudeBackend;
-  };
+  const enrolled = await enrollAndAuthenticateMachine({
+    loopOpts: opts,
+    config,
+    paths,
+    logger,
+    claudeReport: runtimes.claudeReport,
+    capabilitiesReport: buildCapabilities,
+  });
+  const { machineId, client } = enrolled;
 
-  let inMemoryToken = '';
-  let runnerAccess: RunnerAccess | undefined;
-  let activeFetch: typeof fetch = opts.fetchImpl ?? fetch;
-  const client =
-    opts.client ??
-    new MachineClient({
-      serverUrl: config.serverUrl,
-      getToken: () => runnerAccess?.token() ?? inMemoryToken,
-      fetchImpl: (input, init) => activeFetch(input, init),
-    });
-
-  let machineJson = loadMachineJson(paths);
-  const loadedFromDisk = machineJson !== null;
-  const probedHost = probeHostIdentity(
-    paths.home,
-    opts.hostIdentitySources,
-    opts.legacyRunnerHomes,
-  );
-  const hostKey = probedHost?.hostKey ?? machineJson?.hostKey ?? null;
-  const legacyHostKeys = collectLegacyHostKeys(hostKey, [
-    ...(probedHost?.legacyHostKeys ?? []),
-    machineJson?.hostKey,
-  ]);
-  if (machineJson && machineJson.serverUrl !== config.serverUrl) {
-    logger.machine(
-      `enrolled against ${machineJson.serverUrl} but polling ${config.serverUrl} — if auth fails, re-enroll: logout, then start --api-key <k> --team <id>`,
-    );
-  }
-  if (!machineJson) {
-    const enrollmentRetry = {
-      log: (line: string) => logger.machine(line),
-      sleep,
-      initialBackoffMs: opts.claimBackoffBaseMs ?? 1_000,
-    };
-    const enrollmentApiKey = config.apiKey;
-    const enrollmentTeamId = config.teamId;
-    if (!enrollmentApiKey || !enrollmentTeamId) {
-      if (enrollmentApiKey) {
-        logger.machine(
-          'the API key is not used without --team <id>; approve this computer in the browser instead',
-        );
-      }
-      const seenEnrollmentLines = new Set<string>();
-      const enrolled = await retryEnrollment(
-        () =>
-          enrollThroughBrowser(
-            client,
-            paths,
-            config.serverUrl,
-            config.name,
-            {
-              now: () => Date.now(),
-              sleep,
-              log: (line) => {
-                if (seenEnrollmentLines.has(line)) return;
-                seenEnrollmentLines.add(line);
-                logger.raw(line);
-              },
-            },
-            hostKey ?? undefined,
-            legacyHostKeys,
-          ),
-        enrollmentRetry,
-      );
-      machineJson = {
-        machineId: enrolled.machineId,
-        token: enrolled.token,
-        teamId: enrolled.teamId,
-        serverUrl: enrolled.serverUrl,
-      };
-      logger.raw(`Enrolled in team ${machineJson.teamId} (machine ${machineJson.machineId})`);
-    } else {
-      const enrolled = await retryEnrollment(
-        async () =>
-          client.enroll({
-            apiKey: enrollmentApiKey,
-            teamId: enrollmentTeamId,
-            name: config.name,
-            cliVersion: DAEMON_VERSION,
-            claudeCode: claudeReport(),
-            capabilities: capabilitiesReport(),
-            hostKey: hostKey ?? undefined,
-            ...((await client.deviceProof?.(ensureDeviceKey(paths.home))) ?? {}),
-            ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
-          }),
-        enrollmentRetry,
-      );
-      machineJson = {
-        machineId: enrolled.machineId,
-        token: enrolled.token,
-        teamId: enrolled.teamId,
-        serverUrl: enrolled.serverUrl,
-      };
-      saveMachineJson(paths, machineJson);
-      logger.raw(`Enrolled in team ${machineJson.teamId} (machine ${machineJson.machineId})`);
-    }
-  }
-  if (!loadedFromDisk && hostKey !== null && machineJson.hostKey !== hostKey) {
-    machineJson = { ...machineJson, hostKey };
-    saveMachineJson(paths, machineJson);
-  }
-  const machineId = machineJson.machineId;
-  if (opts.client === undefined) {
-    const started = await startRunnerAccess({
-      home: paths.home,
-      origin: machineJson.serverUrl,
-      machineId,
-      pairingToken: machineJson.token,
-      fetchImpl: opts.fetchImpl ?? fetch,
-    });
-    if (started.kind === 'device-key') {
-      runnerAccess = started.access;
-      activeFetch = started.access.fetch(opts.fetchImpl ?? fetch);
-      inMemoryToken = '';
-      if (started.pairingTokenSpent && machineJson.token !== undefined) {
-        const { token: _spent, ...withoutToken } = machineJson;
-        machineJson = withoutToken;
-        saveMachineJson(paths, machineJson);
-      }
-    } else {
-      inMemoryToken = started.token;
-    }
-  } else {
-    inMemoryToken = machineJson.token ?? '';
-  }
-  const enrolledServer = machineJson.serverUrl;
+  const { realScreen } = runtimes;
   const screens = new OutboundComputerScreens({
     serverUrl: config.serverUrl,
-    getToken: () => runnerAccess?.token() ?? inMemoryToken,
+    getToken: enrolled.getToken,
     provider: createComputerScreenProvider(
       realScreen
         ? {
@@ -1102,52 +182,29 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   let networkFailures = 0;
   let connectionId: string | null = null;
   const presenceReporter = new ComputerPresenceReporter({
-    source: opts.computerPresence ?? realScreen,
+    source: opts.computerPresence ?? runtimes.realScreen,
     body: () => ({
       connectionId,
       cliVersion: DAEMON_VERSION,
-      claudeCode: claudeReport(),
-      capabilities: capabilitiesReport(),
-      hostKey: hostKey ?? undefined,
-      ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
+      claudeCode: runtimes.claudeReport(),
+      capabilities: buildCapabilities(client),
+      hostKey: enrolled.hostKey ?? undefined,
+      ...(enrolled.legacyHostKeys.length > 0 ? { legacyHostKeys: enrolled.legacyHostKeys } : {}),
     }),
     timeoutMs: opts.presenceTimeoutMs ?? PRESENCE_TIMEOUT_MS,
     send: async (body, signal) => {
       const response = await client.presence(body, signal);
-      githubPushProbe.setRepos(response.githubRepos ?? []);
+      runtimes.githubPushProbe.setRepos(response.githubRepos ?? []);
       if (response.update?.targetVersion !== undefined) {
         void selfUpdater.notifyUpdateAvailable(response.update.targetVersion);
       }
-      if (hostKey !== null && machineJson !== null && machineJson.hostKey === undefined) {
-        machineJson = { ...machineJson, hostKey };
-        saveMachineJson(paths, machineJson);
+      if (enrolled.hostKey !== null && enrolled.machineJson.hostKey === undefined) {
+        const next = { ...enrolled.machineJson, hostKey: enrolled.hostKey };
+        enrolled.setMachineJson(next);
+        saveMachineJson(paths, next);
       }
-      if (
-        response.installDevin === true &&
-        !devinInstalling &&
-        Date.now() >= devinEnsureRetryAt &&
-        (!devinEnsured || devinManaged.current() === null)
-      ) {
-        devinInstalling = true;
-        devinEnsureRetryAt = Date.now() + (opts.devinEnsureRetryMs ?? MANAGED_ENSURE_RETRY_MS);
-        void trackInstall(devinManaged.ensure())
-          .then(
-            (install) => {
-              devinEnsured = install !== null;
-              if (install !== null) {
-                devinEnsureRetryAt = 0;
-                announcePresence();
-              }
-            },
-            (error: unknown) => {
-              logger.machine(
-                `devin managed install failed: ${error instanceof Error ? error.message : String(error)}`,
-              );
-            },
-          )
-          .finally(() => {
-            devinInstalling = false;
-          });
+      if (response.installDevin === true) {
+        runtimes.ensureDevinOnPresence();
       }
     },
     onSuccess: () => {
@@ -1173,17 +230,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       logger.machine(`presence failed: ${err instanceof Error ? err.message : String(err)}`);
     },
   });
-  const probeHarnesses = async () => {
-    const claudeBin = activeClaudeBin();
-    logger.machine(
-      claudeBin
-        ? `claude binary: ${claudeBin.path}${claudeBin.version !== null ? ` (${claudeBin.version})` : ''} [${claudeBin.source}]`
-        : 'claude binary: no managed install (SDK platform package missing)',
-    );
 
-    if (claudeAuth === null) await probeAuthAndRemember();
-    checkRuntimeUpdates();
-  };
   selfUpdater.markBooted();
   try {
     for (let backoff = opts.claimBackoffBaseMs ?? 1_000; ; backoff = nextBackoffMs(backoff)) {
@@ -1193,12 +240,12 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
         await presenceReporter.send();
         break;
       } catch (error) {
-        if (error instanceof MachineApiError && error.status === 401 && loadedFromDisk) {
+        if (error instanceof MachineApiError && error.status === 401 && enrolled.loadedFromDisk) {
           await waitForReenrollment(paths.machineJson, {
             log: (line) => logger.machine(line),
             sleep,
             pollMs: opts.claimBackoffBaseMs ?? 1_000,
-            enrolledServer,
+            enrolledServer: enrolled.enrolledServer,
             machineId,
             server: config.serverUrl,
             ...(opts.localRunnerServing !== undefined
@@ -1215,7 +262,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     }
     announcePresence = () => presenceReporter.notify();
     if (presencePending) announcePresence();
-    await probeHarnesses();
+    await runtimes.probeHarnesses();
   } catch (error) {
     await presenceReporter.close();
     throw error;
@@ -1234,13 +281,25 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       ...(opts.keepAwakeFile !== undefined ? { modeFile: opts.keepAwakeFile } : {}),
       log: (line) => logger.machine(line),
     });
-  let sleepPreventionTimer: ReturnType<typeof setInterval> | undefined;
-  const workspace = new WorkspaceManager({
+
+  const runningConversations = new Map<string, number>();
+  const activeConversationIds = (): string[] => [
+    ...journal.pending().map((entry) => entry.conversationId),
+    ...runningConversations.keys(),
+  ];
+  const maintenance = await createWorkspaceMaintenance({
+    loopOpts: opts,
+    config,
+    paths,
     logger,
-    ...(opts.orphanTtlMs !== undefined ? { orphanTtlMs: opts.orphanTtlMs } : {}),
-    ...(opts.hookTimeoutMs !== undefined ? { hookTimeoutMs: opts.hookTimeoutMs } : {}),
+    client,
+    journal,
+    stagingRoot: runtimes.stagingRoot,
+    activeConversationIds,
   });
-  await backfillRepositoryCaches(config.workspacesDir, (message) => logger.workspace(message));
+  diskCurrent = () => maintenance.diskGuard.current();
+  runtimes.ensureBrowserRuntimes();
+
   const sessionHandles = new Map<string, AgentSessionHandle>();
   const steerAcks = new Map<string, Set<Promise<void>>>();
   const deliveredSteerSends = new Map<string, number>();
@@ -1261,170 +320,52 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     [PORT_BASE_ENV]: String(portBaseForSlot(assignWorkerSlot(stepId))),
   });
 
-  const runningConversations = new Map<string, number>();
-  const activeConversationIds = (): string[] => [
-    ...journal.pending().map((entry) => entry.conversationId),
-    ...runningConversations.keys(),
-  ];
-  const sweepFinishedWorkspaces = async (): Promise<number> => {
-    if (client.reclaimableWorkspaces === undefined) return 0;
-    const held = workspace.listConversationWorkspaces(config.workspacesDir);
-    if (held.length === 0) return 0;
-    const approved: string[] = [];
-    for (let i = 0; i < held.length; i += 200) {
-      approved.push(...(await client.reclaimableWorkspaces(held.slice(i, i + 200))));
-    }
-    if (approved.length === 0) return 0;
-    const removed = await workspace.reclaimFinished({
-      workspacesRoot: config.workspacesDir,
-      conversationIds: approved,
-      activeConversationIds: activeConversationIds(),
-    });
-    if (removed.length > 0) {
-      logger.workspace(`finished workspaces released: ${removed.length} (${removed.join(', ')})`);
-    }
-    return removed.length;
-  };
-  reclaimForDisk = sweepFinishedWorkspaces;
-  const sweepOrphans = () => {
-    workspace
-      .cleanupOrphans({
-        workspacesRoot: config.workspacesDir,
-        ttlMs: opts.orphanTtlMs ?? ORPHAN_WORKTREE_TTL_MS,
-        now: Date.now(),
-        activeConversationIds: journal.pending().map((e) => e.conversationId),
-      })
-      .then((removed) => {
-        if (removed.length > 0) {
-          logger.workspace(`orphan worktrees recycled: ${removed.length} (${removed.join(', ')})`);
-        }
-      })
-      .catch((err: unknown) => {
-        logger.workspace(
-          `orphan cleanup failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      });
-  };
-  const removedOutboxFiles = journal.sweepOrphanFiles({
-    now: Date.now(),
-    ttlMs: opts.orphanTtlMs ?? ORPHAN_WORKTREE_TTL_MS,
-  });
-  if (removedOutboxFiles.length > 0)
-    logger.workspace(`orphan outbox files removed: ${removedOutboxFiles.length}`);
-  sweepOrphans();
-  void Promise.all([agentBrowserRuntime?.ensure(), chromeRuntime?.ensure()]).then(
-    () => announcePresence(),
-    (err: unknown) => {
-      logger.machine(
-        `agent browser install failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    },
-  );
-  const orphanTimer = setInterval(sweepOrphans, 24 * 60 * 60 * 1000);
-  orphanTimer.unref?.();
-
-  void sweepFinishedWorkspaces().catch((err: unknown) => {
-    logger.workspace(
-      `finished workspace release failed: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  });
-  const workspaceReclaimTimer = setInterval(
-    () => {
-      void sweepFinishedWorkspaces().catch((err: unknown) => {
-        logger.workspace(
-          `finished workspace release failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      });
-    },
-    opts.workspaceReclaimIntervalMs ?? 10 * 60 * 1000,
-  );
-  workspaceReclaimTimer.unref?.();
-
-  const computerSkillRoots = opts.computerSkillRoots ?? computerSkillRootsOfHome();
-  const publishComputerSkills = async (): Promise<void> => {
-    if (client.reportComputerSkills === undefined || client.uploadComputerSkill === undefined) {
-      return;
-    }
-    const scan = scanComputerSkills(computerSkillRoots);
-    if (!scan.complete) {
-      logger.machine('computer skills not reported: a skills folder could not be read');
-      return;
-    }
-    const wanted = new Set(
-      await client.reportComputerSkills({
-        skills: scan.skills.map(({ name, contentHash, modifiedAtMs, files }) => ({
-          name,
-          contentHash,
-          modifiedAtMs,
-          files,
-        })),
-      }),
-    );
-    for (const skill of scan.skills) {
-      if (!wanted.has(skill.name)) continue;
-      const files = readSkillUploadFiles(skill);
-      if (files === null) continue;
-      const { name, contentHash, modifiedAtMs, files: summary } = skill;
-      await client.uploadComputerSkill({
-        skill: { name, contentHash, modifiedAtMs, files: summary },
-        files,
-      });
-    }
-  };
-  const publishComputerSkillsLogged = (): void => {
-    void publishComputerSkills().catch((err: unknown) => {
-      logger.machine(
-        `computer skills report failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    });
-  };
-  const computerSkillsTimer =
-    computerSkillRoots.length === 0
-      ? undefined
-      : setInterval(publishComputerSkillsLogged, opts.computerSkillsIntervalMs ?? 5 * 60 * 1000);
-  computerSkillsTimer?.unref?.();
-  if (computerSkillsTimer !== undefined) publishComputerSkillsLogged();
-
-  await Promise.all(
-    journal.treeMarkers().map(async (value) => {
-      try {
-        const reaped = await new StepReaper(
-          { env: STEP_TREE_ENV, value },
-          STEP_REAP_GRACE_MS,
-        ).reap();
-        if (reaped > 0)
-          logger.recover(`reaped ${reaped} leftover processes for step tree marker=${value}`);
-      } catch (error) {
-        logger.recover(
-          `leftover step tree reap failed marker=${value}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }),
-  );
-
-  const sweepStepScratch = () => {
-    try {
-      const removed = sweepStepAttachments(paths.stepAttachmentsDir, { now: Date.now() });
-      if (removed.length > 0) {
-        logger.workspace(`step-attachments recycled: ${removed.length} (${removed.join(', ')})`);
-      }
-      const stagedRemoved = sweepStagedUploads(stagingRoot, { now: Date.now() });
-      if (stagedRemoved.length > 0) {
-        logger.workspace(
-          `staged-uploads recycled: ${stagedRemoved.length} (${stagedRemoved.join(', ')})`,
-        );
-      }
-    } catch (err: unknown) {
-      logger.workspace(
-        `step-attachments cleanup failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  };
-  sweepStepScratch();
-  const stepScratchTimer = setInterval(sweepStepScratch, 24 * 60 * 60 * 1000);
-  stepScratchTimer.unref?.();
-
   const inFlight = new Map<string, Promise<void>>();
+  let cancelComputerStep: (stepId: string) => void = () => {};
+  const { deliverSteer, deliverStop, settleSteers } = createSteerAndStopHandlers({
+    journal,
+    paths,
+    logger,
+    stops,
+    sessionHandles,
+    steerAcks,
+    deliveredSteerSends,
+    stepImageSupport,
+    stepSteeringSupport,
+    stepTranscripts,
+    getClient: () => stepDeps().client,
+    cancelComputerStep: (stepId) => cancelComputerStep(stepId),
+  });
+
+  function stepDeps(): Parameters<typeof runStep>[0] {
+    return {
+      client,
+      journal,
+      backendFor: runtimes.backendFor,
+      devinHome: () => runtimes.devinManaged.current()?.home,
+      antigravityAuth: () => runtimes.antigravityManaged.current()?.authenticated === true,
+      logger,
+      paths,
+      workspace: maintenance.workspace,
+      workspacesDir: config.workspacesDir,
+      mcpConfigPath: config.mcpConfigPath,
+      skillsDir: config.skillsDir,
+      sessionHandles,
+      settleSteers,
+      stepImageSupport,
+      stepSteeringSupport,
+      stepTranscripts,
+      stepTreeMarkers,
+      workspaceFiles: runtimes.workspaceFiles,
+      stops,
+      machineName: config.name,
+      ...(daemonOtel !== null ? { otel: daemonOtel } : {}),
+      ...(opts.heartbeatIntervalMs !== undefined
+        ? { heartbeatIntervalMs: opts.heartbeatIntervalMs }
+        : {}),
+    };
+  }
+
   const launchStepRun = (claimed: ClaimedStep, options: RunStepOptions) => {
     const stepId = claimed.step.id;
     runningConversations.set(
@@ -1449,228 +390,36 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     inFlight.set(stepId, launched);
   };
 
-  let recoveryPending = true;
-  const recover = async () => {
-    if (!recoveryPending) return;
-    recoveryPending = false;
-    const recovered = await client.recover();
-    const recoveredIds = new Set(recovered.steps.map((stepRecord) => stepRecord.id));
-    for (const entry of journal.pending()) {
-      if (
-        recoveredIds.has(entry.stepId) ||
-        inFlight.has(entry.stepId) ||
-        entry.state === 'awaiting-upload'
-      ) {
-        continue;
-      }
-      journal.remove(entry.stepId);
-      logger.recover(`pruned stale local journal for step ${entry.stepId} (state=${entry.state})`);
-    }
-    if (recovered.steps.length === 0) {
-      logger.recover('no pending steps found');
-    } else {
-      logger.recover(`${recovered.steps.length} pending step(s) found — resuming`);
-      for (const stepRecord of recovered.steps) {
-        const journaled = journal.get(stepRecord.id);
-        const entry =
-          journaled?.claimed != null &&
-          journaled.claimed.step.generation === undefined &&
-          stepRecord.generation !== undefined
-            ? journal.update(stepRecord.id, {
-                claimed: {
-                  ...journaled.claimed,
-                  step: { ...journaled.claimed.step, generation: stepRecord.generation },
-                },
-              })
-            : journaled;
-        if (entry?.claimed) {
-          if (entry.state === 'awaiting-upload' && entry.doneBody != null) {
-            await resumePendingUpload(stepDeps(), entry, { running: 1 });
-            continue;
-          }
-          const priorMachineId = entry.claimed.session.priorMachineId;
-          const stillPriorSession =
-            priorMachineId !== undefined &&
-            entry.sessionId !== null &&
-            entry.sessionId === entry.claimed.session.sessionId;
-          const claimed: ClaimedStep = {
-            ...entry.claimed,
-            session: {
-              action: entry.sessionId ? 'continue' : 'new',
-              sessionId: entry.sessionId,
-              ...(stillPriorSession ? { priorMachineId } : {}),
-            },
-          };
-          launchStepRun(claimed, {
-            resume: { sessionId: entry.sessionId, prompt: entry.prompt },
-            running: inFlight.size + 1,
-            ...(entry.stopRequest != null ? { stopRequest: entry.stopRequest } : {}),
-            ...(claimed.step.kind === 'chief' ? {} : { env: workerEnv(stepRecord.id) }),
-          });
-        } else {
-          logger.recover(`step ${stepRecord.id} has no local journal — reporting failed`);
-          try {
-            await sendDoneWithRetry(client, stepRecord.id, {
-              status: 'failed',
-              errorMessage: 'daemon journal lost across restart',
-              generation: stepRecord.generation,
-            });
-          } catch (error) {
-            if (!(error instanceof MachineApiError) || ![404, 409, 410].includes(error.status)) {
-              throw error;
-            }
-            logger.recover(
-              `step ${stepRecord.id}: server refused the lost-journal report (${error.status}): ${machineApiErrorCause(error)}`,
-            );
-          }
-        }
-      }
-    }
-  };
-  await recover();
+  await recoverPendingSteps({
+    client,
+    journal,
+    logger,
+    inFlight,
+    stepDeps,
+    workerEnv,
+    launchStepRun,
+  });
+
   sleepPrevention.sync();
-  sleepPreventionTimer = setInterval(() => sleepPrevention.sync(), 1_000);
+  const sleepPreventionTimer = setInterval(() => sleepPrevention.sync(), 1_000);
   sleepPreventionTimer.unref?.();
 
   const streamCtrl = new AbortController();
-  const deliverSteer = async (stepId: string): Promise<void> => {
-    const client = bindMachineClaim(
-      stepDeps().client,
-      stepId,
-      journal.get(stepId)?.claimed?.step.generation,
-    );
-    if (stepSteeringSupport.get(stepId) === false) {
-      const interrupt = stops.get(stepId);
-      if (journal.get(stepId)?.claimed?.step.kind !== 'chief' || interrupt === undefined) {
-        logger.step(`steer left queued (backend does not support steering) step=${stepId}`);
-        return;
-      }
-      logger.step(
-        `turn ended so the new message is answered now (backend cannot steer) step=${stepId}`,
-      );
-      await interrupt.deliver({ discard: false });
-      return;
-    }
-    try {
-      const live = sessionHandles.get(stepId);
-      if (live === undefined) {
-        logger.step(`steer dropped (no live session) step=${stepId}`);
-        return;
-      }
-      const fetched = await client.steer(stepId);
-      if (
-        fetched?.steerSentAt !== undefined &&
-        deliveredSteerSends.get(stepId) === fetched.steerSentAt
-      ) {
-        await client.steerAck?.(stepId, { steerSentAt: fetched.steerSentAt });
-        logger.step(`steer replay skipped (already delivered) step=${stepId}`);
-        return;
-      }
-      const answers = fetched?.answers ?? [];
-      const content = appendAnswers(fetched?.content ?? '', answers);
-      if (content === '') return;
-      let deliveryText = content;
-      let images: DeliveredImage[] | undefined;
-      try {
-        const resolved = await resolveStepImages({
-          text: content,
-          stepId,
-          client,
-          materializeDir: paths.stepAttachmentsDir,
-          log: (line) => logger.step(line),
-          imageSupport: stepImageSupport.get(stepId) ?? null,
-        });
-        deliveryText = resolved.text;
-        if (resolved.images.length > 0) images = [...resolved.images];
-        if (resolved.skippedNoVision > 0) {
-          const row = {
-            id: `image-skip-steer-${stepId}-${randomUUID()}`,
-            role: 'system' as const,
-            content: daemonText('daemon.step.steer_image_unsupported', {
-              count: resolved.skippedNoVision,
-            }),
-            createdAt: Date.now(),
-          };
-          stepTranscripts.get(stepId)?.upsert(row);
-          await client.transcriptRow?.(stepId, row).catch((err: unknown) => {
-            logger.step(
-              `image notice relay failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          });
-        }
-      } catch (err) {
-        logger.step(
-          `steer attachment resolve failed (delivering raw text): ${
-            err instanceof Error ? err.message : String(err)
-          }`,
-        );
-      }
-      if (sessionHandles.get(stepId) !== live) {
-        logger.step(`steer dropped (no live session) step=${stepId}`);
-        return;
-      }
-      const ackBody =
-        answers.length > 0 ||
-        fetched?.messageIds !== undefined ||
-        fetched?.steerSentAt !== undefined
-          ? {
-              ...(answers.length > 0
-                ? { answerIds: answers.map((answer) => answer.requestId), via: 'steer' as const }
-                : {}),
-              ...(fetched?.messageIds !== undefined ? { messageIds: fetched.messageIds } : {}),
-              ...(fetched?.steerSentAt !== undefined ? { steerSentAt: fetched.steerSentAt } : {}),
-            }
-          : undefined;
-      const delivery = live.steer(deliveryText, images).then(() => {
-        if (fetched?.steerSentAt !== undefined) {
-          deliveredSteerSends.set(stepId, fetched.steerSentAt);
-        }
-        return client.steerAck?.(stepId, ackBody);
-      });
-      const pending = steerAcks.get(stepId) ?? new Set<Promise<void>>();
-      steerAcks.set(stepId, pending);
-      pending.add(delivery);
-      try {
-        await delivery;
-      } finally {
-        pending.delete(delivery);
-        if (pending.size === 0) steerAcks.delete(stepId);
-      }
-      logger.step(`steer delivered step=${stepId}`);
-    } catch (err) {
-      logger.step(`steer delivery failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  };
-  const deliveredStops = new Set<string>();
-  let cancelComputerStep: (stepId: string) => void = () => {};
-  const deliverStop = async (stepId: string): Promise<void> => {
-    cancelComputerStep(stepId);
-    const generation = journal.get(stepId)?.claimed?.step.generation;
-    const client = bindMachineClaim(stepDeps().client, stepId, generation);
-    await deliverStopRequest({
-      stepId,
-      generation,
-      fetchStop: () => client.stop(stepId),
-      stops,
-      deliveredStops,
-      log: (line) => logger.step(line),
-    });
-  };
   const computerDispatcher = createComputerDispatcher({
     client,
     logger,
-    ...(hostComputer ? { host: hostComputer } : {}),
-    ...(hostConfinement ? { hostConfinement } : {}),
-    stagingRoot,
-    workspaceFiles,
-    ...(hostScreen ? { screen: hostScreen } : {}),
+    ...(runtimes.hostComputer ? { host: runtimes.hostComputer } : {}),
+    ...(runtimes.hostConfinement ? { hostConfinement: runtimes.hostConfinement } : {}),
+    stagingRoot: runtimes.stagingRoot,
+    workspaceFiles: runtimes.workspaceFiles,
+    ...(runtimes.hostScreen ? { screen: runtimes.hostScreen } : {}),
     userIdle: { probe: createUserIdleProbe() },
-    ...(computerProvider ? { computer: computerProvider } : {}),
-    cairnOrigins,
-    ...(browserSupported ? { agentBrowser: agentBrowserInstall } : {}),
+    ...(runtimes.computerProvider ? { computer: runtimes.computerProvider } : {}),
+    cairnOrigins: runtimes.cairnOrigins,
+    ...(runtimes.browserSupported ? { agentBrowser: runtimes.agentBrowserInstall } : {}),
     stepTreeMarkers,
     coordinatorWorkspace: createCoordinatorWorkspaceRunner({
-      workspace,
+      workspace: maintenance.workspace,
       workspacesRoot: config.workspacesDir,
       machineName: config.name,
       ...(isWorkspaceSyncClient(client) ? { syncClient: client } : {}),
@@ -1682,320 +431,46 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     }),
   });
   cancelComputerStep = (stepId) => computerDispatcher.cancelStep(stepId);
-  const deliverWorkspaceFile = async (
-    event: WorkspaceFileReadEvent,
-    connectionId: string,
-    signal: AbortSignal,
-  ) => {
-    if (client.replyWorkspaceFile === undefined) return;
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
-    try {
-      const result = await workspaceFiles.read(event.workspace, event.path, deadline);
-      await client.replyWorkspaceFile(event.requestId, connectionId, result, deadline);
-    } catch {
-      if (!signal.aborted) logger.machine('workspace file reply failed');
-    }
-  };
-  const deliverModelTurn = async (id: string, connectionId: string, signal: AbortSignal) => {
-    if (!client.claimModelTurn || !client.finishModelTurn) return;
-    try {
-      const claim = await client.claimModelTurn(
-        id,
-        connectionId,
-        AbortSignal.any([signal, AbortSignal.timeout(3_000)]),
-      );
-      const install =
-        claim.mode === 'devin' ? devinManaged.current() : antigravityManaged.current();
-      const result =
-        install === null
-          ? ({ status: 'failed', failure: 'network' } as const)
-          : await runModelTurnProbe(
-              install,
-              claim,
-              paths.home,
-              signal,
-              process.env[ENV_VARS.agentImportHome] ?? homedir(),
-            );
-      await client.finishModelTurn(
-        id,
-        connectionId,
-        result,
-        AbortSignal.any([signal, AbortSignal.timeout(2_000)]),
-      );
-    } catch {
-      if (!signal.aborted) logger.machine('Provider model test delivery failed');
-    }
-  };
-  const deliverAntigravityUsageProbe = async (
-    requestId: string,
-    connectionId: string,
-    signal: AbortSignal,
-  ) => {
-    if (!client.claimAntigravityUsageProbe || !client.finishAntigravityUsageProbe) return;
-    try {
-      const claim = await client.claimAntigravityUsageProbe(
-        requestId,
-        connectionId,
-        AbortSignal.any([signal, AbortSignal.timeout(3_000)]),
-      );
-      const lease = antigravityManaged.acquire?.();
-      const install = lease ?? antigravityManaged.current();
-      const realHome = process.env[ENV_VARS.agentImportHome] ?? homedir();
-      const result =
-        install === null
-          ? ({ status: 'failed', failure: 'not-found' } as const)
-          : await probeAntigravityUsage(install, claim, paths.home, realHome, signal)
-              .catch(() => ({ status: 'failed', failure: 'upstream' }) as const)
-              .finally(() => {
-                lease?.release();
-              });
-      if (install === null) lease?.release();
-      await client.finishAntigravityUsageProbe(
-        requestId,
-        connectionId,
-        result,
-        AbortSignal.any([signal, AbortSignal.timeout(2_000)]),
-      );
-    } catch {
-      if (!signal.aborted) logger.machine('Antigravity usage probe delivery failed');
-    }
-  };
-  const MAX_CONCURRENT_ANTIGRAVITY_VERIFIES = 4;
-  let activeAntigravityVerifies = 0;
-  const runAntigravityVerify = async (checkId: string) => {
-    if (
-      stopping ||
-      streamCtrl.signal.aborted ||
-      activeAntigravityVerifies >= MAX_CONCURRENT_ANTIGRAVITY_VERIFIES
-    ) {
-      return;
-    }
-    activeAntigravityVerifies += 1;
-    const started = performance.now();
-    try {
-      let outcome: AntigravityProbeOutcome;
-      try {
-        if (antigravityManaged.probeDetailed !== undefined) {
-          outcome = await antigravityManaged.probeDetailed();
-        } else {
-          const probed = await antigravityManaged.probe();
-          outcome = probed !== null ? { kind: 'ok', install: probed } : { kind: 'not-installed' };
-        }
-      } catch (err: unknown) {
-        outcome = {
-          kind: 'error',
-          message: err instanceof Error ? err.message : String(err),
-        };
-      }
-      if (stopping || streamCtrl.signal.aborted) return;
-      const durationMs = Math.min(Math.max(0, Math.round(performance.now() - started)), 300_000);
-      const probed = outcome.kind === 'ok' ? outcome.install : null;
-      const version =
-        probed !== null && probed.version.length > 0 ? probed.version.slice(0, 64) : undefined;
-      const models =
-        probed !== null
-          ? probed.models
-              .filter((model) => model.id.length > 0 && model.name.length > 0)
-              .slice(0, 500)
-              .map((model) => ({
-                ...model,
-                id: model.id.slice(0, 256),
-                name: model.name.slice(0, 256),
-              }))
-          : undefined;
-      const installed =
-        outcome.kind === 'ok'
-          ? true
-          : outcome.kind === 'timeout'
-            ? true
-            : outcome.kind === 'not-installed'
-              ? false
-              : antigravityManaged.current() !== null;
-      const signal = AbortSignal.any([streamCtrl.signal, AbortSignal.timeout(15_000)]);
-      await client
-        .reportAntigravityVerify?.(
-          {
-            checkId,
-            installed,
-            authenticated: probed?.authenticated === true,
-            ...(outcome.kind === 'timeout' ? { timedOut: true } : {}),
-            ...(version !== undefined ? { version } : {}),
-            ...(probed !== null ? { source: probed.source } : {}),
-            ...(models !== undefined ? { models } : {}),
-            durationMs,
-            ...(outcome.kind === 'error' ? { error: outcome.message.slice(0, 500) } : {}),
-          },
-          signal,
-        )
-        .catch((reportErr: unknown) =>
-          logger.machine(
-            `antigravity verify report failed: ${reportErr instanceof Error ? reportErr.message : String(reportErr)}`,
-          ),
-        );
-      announcePresence();
-    } finally {
-      activeAntigravityVerifies -= 1;
-    }
-  };
-  void (async () => {
-    let backoff = 1_000;
-    let announced = false;
-    let reportedDown = false;
-    while (!streamCtrl.signal.aborted) {
-      const streamSession = new AbortController();
-      const probeSignal = AbortSignal.any([streamCtrl.signal, streamSession.signal]);
-      try {
-        await client.stream(
-          probeSignal,
-          (ev) => {
-            if (ev.type === 'hello') {
-              connectionId = ev.connectionId;
-            }
-            if (ev.type === 'shutdown') {
-              void stop(
-                'the server told this Runner to stop: it was removed, revoked or enrolled again, or another process connected with the same credentials',
-              );
-            }
-            if (ev.type === 'steer') void deliverSteer(ev.stepId);
-            if (ev.type === 'stop') void deliverStop(ev.stepId);
-            if (ev.type === 'task.stop') {
-              const handle = sessionHandles.get(ev.stepId);
-              logger.step(
-                `background task stop requested step=${ev.stepId} task=${ev.taskId} session=${handle === undefined ? 'none' : handle.stopTask === undefined ? 'unsupported' : 'live'}`,
-              );
-              void handle
-                ?.stopTask?.(ev.taskId)
-                .then(() => logger.step(`background task stop delivered task=${ev.taskId}`))
-                .catch((err: unknown) =>
-                  logger.step(
-                    `background task stop failed: ${err instanceof Error ? err.message : String(err)}`,
-                  ),
-                );
-            }
-            if (ev.type === 'provider.model-test' && connectionId !== null) {
-              void deliverModelTurn(ev.requestId, connectionId, probeSignal);
-            }
-            if (ev.type === 'antigravity.usage' && connectionId !== null) {
-              void deliverAntigravityUsageProbe(ev.requestId, connectionId, probeSignal);
-            }
-            if (ev.type === 'antigravity.verify') {
-              void runAntigravityVerify(ev.checkId);
-            }
-            if (ev.type === 'workspace.file.read' && connectionId !== null) {
-              void deliverWorkspaceFile(ev, connectionId, probeSignal);
-            }
-            if (ev.type === 'computer') void computerDispatcher.dispatch(ev.call);
-            if (ev.type === 'computer.screen') void screens.dispatch(ev.channel);
-            if (ev.type === 'runtime.update') {
-              const runtime = managedRuntimes[ev.runtime];
-              void trackInstall(runtime.update()).catch((error: unknown) => {
-                logger.machine(
-                  `${ev.runtime} update failed: ${error instanceof Error ? error.message : String(error)}`,
-                );
-              });
-            }
-          },
-          () => {
-            if (!announced) {
-              announced = true;
-              reportedDown = false;
-              logger.wake('push channel connected');
-              for (const stepId of sessionHandles.keys()) {
-                void deliverSteer(stepId);
-                void deliverStop(stepId);
-              }
-            }
-          },
-        );
-        backoff = 1_000;
-      } catch (err) {
-        if (!reportedDown && !streamCtrl.signal.aborted) {
-          reportedDown = true;
-          announced = false;
-          logger.wake(`push channel down: ${err instanceof Error ? err.message : String(err)}`);
-        }
-      } finally {
-        streamSession.abort();
-      }
-      if (streamCtrl.signal.aborted) return;
-      await sleep(backoff);
-      backoff = nextBackoffMs(backoff);
-    }
-  })();
 
-  const baseAntigravityRetryMs = opts.antigravityEnsureRetryMs ?? MANAGED_ENSURE_RETRY_MS;
-  let antigravityRetryDelayMs = baseAntigravityRetryMs;
-  let antigravityRetryAt = 0;
-  let antigravityReprobeAt = Date.now() + (opts.antigravityReprobeMs ?? ANTIGRAVITY_REPROBE_MS);
-  let antigravityUpdateCheckAt =
-    Date.now() + (opts.antigravityUpdateCheckMs ?? ANTIGRAVITY_UPDATE_CHECK_MS);
+  let stopping = false;
+  const streamProbes = createStreamProbeHandlers({
+    client,
+    paths,
+    logger,
+    workspaceFiles: runtimes.workspaceFiles,
+    devinManaged: runtimes.devinManaged,
+    antigravityManaged: runtimes.antigravityManaged,
+    streamSignal: streamCtrl.signal,
+    isStopping: () => stopping,
+    announcePresence: () => announcePresence(),
+  });
+
+  startMachineEventStream({
+    client,
+    logger,
+    streamSignal: streamCtrl.signal,
+    sessionHandles,
+    managedRuntimes: runtimes.managedRuntimes,
+    computerDispatcher,
+    screens,
+    setConnectionId: (id) => {
+      connectionId = id;
+    },
+    getConnectionId: () => connectionId,
+    stop,
+    deliverSteer,
+    deliverStop,
+    deliverModelTurn: streamProbes.deliverModelTurn,
+    deliverAntigravityUsageProbe: streamProbes.deliverAntigravityUsageProbe,
+    runAntigravityVerify: streamProbes.runAntigravityVerify,
+    deliverWorkspaceFile: streamProbes.deliverWorkspaceFile,
+    trackInstall: runtimes.trackInstall,
+  });
+
   const presenceTimer = setInterval(() => {
-    const currentAg = antigravityManaged.current();
-    const now = Date.now();
-    if (currentAg === null) {
-      if (now >= antigravityRetryAt) {
-        antigravityRetryAt = now + antigravityRetryDelayMs;
-        void trackInstall(antigravityManaged.ensure())
-          .then((install) => {
-            if (install === null) {
-              antigravityRetryDelayMs = Math.min(
-                antigravityRetryDelayMs * 3,
-                ANTIGRAVITY_ENSURE_RETRY_CAP_MS,
-              );
-              antigravityRetryAt = Date.now() + antigravityRetryDelayMs;
-              return;
-            }
-            antigravityRetryDelayMs = baseAntigravityRetryMs;
-            antigravityRetryAt = 0;
-            antigravityUpdateCheckAt =
-              Date.now() + (opts.antigravityUpdateCheckMs ?? ANTIGRAVITY_UPDATE_CHECK_MS);
-            announcePresence();
-          })
-          .catch((error: unknown) => {
-            antigravityRetryDelayMs = Math.min(
-              antigravityRetryDelayMs * 3,
-              ANTIGRAVITY_ENSURE_RETRY_CAP_MS,
-            );
-            antigravityRetryAt = Date.now() + antigravityRetryDelayMs;
-            logger.machine(
-              `antigravity managed ensure failed: ${error instanceof Error ? error.message : String(error)}`,
-            );
-          });
-      }
-    } else if (now >= antigravityUpdateCheckAt) {
-      antigravityUpdateCheckAt =
-        now + (opts.antigravityUpdateCheckMs ?? ANTIGRAVITY_UPDATE_CHECK_MS);
-      antigravityReprobeAt = now + (opts.antigravityReprobeMs ?? ANTIGRAVITY_REPROBE_MS);
-      void trackInstall(antigravityManaged.ensure())
-        .then((install) => {
-          if (install !== null && install.version !== currentAg.version) announcePresence();
-        })
-        .catch((error: unknown) => {
-          logger.machine(
-            `antigravity managed update check failed: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        });
-    } else if (!currentAg.authenticated || now >= antigravityReprobeAt) {
-      if (currentAg.authenticated) {
-        antigravityReprobeAt = now + (opts.antigravityReprobeMs ?? ANTIGRAVITY_REPROBE_MS);
-      }
-      const before: AntigravityInstall = currentAg;
-      void antigravityManaged
-        .probe()
-        .then((after) => {
-          if (stopping) return;
-          const changed =
-            after === null ||
-            before.authenticated !== after.authenticated ||
-            before.version !== after.version ||
-            JSON.stringify(before.models) !== JSON.stringify(after.models);
-          if (changed) announcePresence();
-        })
-        .catch(() => {});
-    }
-    checkRuntimeUpdates();
-    void githubPushProbe.refresh().catch(() => {});
-    void probeAuthAndRemember()
+    runtimes.tickPresenceMaintenance(stopping);
+    void runtimes
+      .probeAuthAndRemember()
       .then(() => presenceReporter.send())
       .catch((err: unknown) => {
         logger.machine(`presence failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -2003,174 +478,57 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   }, opts.presenceIntervalMs ?? 30_000);
   presenceTimer.unref?.();
 
-  let stopping = false;
   const claimCtrl = new AbortController();
-  const claimTimeoutMs = opts.claimTimeoutMs ?? CLAIM_POLL_INTERVAL_MS + 15_000;
+  const strandedReplay = startStrandedUploadReplay({
+    journal,
+    logger,
+    inFlight,
+    stepDeps,
+    isStopping: () => stopping,
+    ...(opts.strandedUploadMinAgeMs !== undefined
+      ? { strandedUploadMinAgeMs: opts.strandedUploadMinAgeMs }
+      : {}),
+    ...(opts.strandedUploadReplayMs !== undefined
+      ? { strandedUploadReplayMs: opts.strandedUploadReplayMs }
+      : {}),
+  });
 
-  function stepDeps() {
-    return {
-      client,
-      journal,
-      backendFor,
-      devinHome: () => devinManaged.current()?.home,
-      antigravityAuth: () => antigravityManaged.current()?.authenticated === true,
-      logger,
-      paths,
-      workspace,
-      workspacesDir: config.workspacesDir,
-      mcpConfigPath: config.mcpConfigPath,
-      skillsDir: config.skillsDir,
-      sessionHandles,
-      settleSteers: async (stepId: string) => {
-        const pending = steerAcks.get(stepId);
-        if (pending === undefined) return;
-        let settled = false;
-        await Promise.race([
-          Promise.allSettled([...pending]).then(() => {
-            settled = true;
-          }),
-          waitTimeout(5_000, undefined, { ref: false }),
-        ]);
-        if (!settled)
-          logger.step(`steer acknowledgment timed out step=${stepId}; unread input remains queued`);
-      },
-      stepImageSupport,
-      stepSteeringSupport,
-      stepTranscripts,
-      stepTreeMarkers,
-      workspaceFiles,
-      stops,
-      machineName: config.name,
-      ...(daemonOtel !== null ? { otel: daemonOtel } : {}),
-      ...(opts.heartbeatIntervalMs !== undefined
-        ? { heartbeatIntervalMs: opts.heartbeatIntervalMs }
-        : {}),
-    };
-  }
-
-  const strandedMinAgeMs = opts.strandedUploadMinAgeMs ?? STRANDED_UPLOAD_MIN_AGE_MS;
-  const strandedAttempts = new Map<string, number>();
-  let replayingStranded = false;
-  const replayStrandedUploads = async () => {
-    if (replayingStranded || stopping) return;
-    replayingStranded = true;
-    try {
-      for (const entry of journal.pending()) {
-        if (
-          entry.state !== 'awaiting-upload' ||
-          entry.doneBody == null ||
-          inFlight.has(entry.stepId) ||
-          Date.now() - entry.updatedAt < strandedMinAgeMs
-        )
-          continue;
-        const attempts = (strandedAttempts.get(entry.stepId) ?? 0) + 1;
-        strandedAttempts.set(entry.stepId, attempts);
-        if (attempts > STRANDED_UPLOAD_MAX_ATTEMPTS) {
-          if (attempts === STRANDED_UPLOAD_MAX_ATTEMPTS + 1) {
-            logger.recover(`step ${entry.stepId} could not be re-delivered — leaving its journal`);
-          }
-          continue;
-        }
-        await resumePendingUpload(stepDeps(), entry, { running: 1 });
-      }
-    } finally {
-      replayingStranded = false;
-    }
-  };
-  const strandedTimer = setInterval(() => {
-    void replayStrandedUploads().catch((err: unknown) => {
-      logger.machine(
-        `re-delivering a finished step failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    });
-  }, opts.strandedUploadReplayMs ?? STRANDED_UPLOAD_REPLAY_MS);
-  strandedTimer.unref?.();
   isIdleCheck = () =>
     isRunnerWorkIdle({
       inFlightSteps: inFlight.size,
       pendingUploads: journal.pending(),
-      strandedAttempts,
-      maxStrandedAttempts: STRANDED_UPLOAD_MAX_ATTEMPTS,
-      activeAntigravityVerifies,
+      strandedAttempts: strandedReplay.strandedAttempts,
+      maxStrandedAttempts: strandedReplay.maxStrandedAttempts,
+      activeAntigravityVerifies: streamProbes.activeAntigravityVerifiesCount(),
       activeComputerCalls: computerDispatcher.activeCount(),
       activeScreens: screens.activeCount(),
     });
   requestStopForSwap = () => {
     void stop('self-update swap');
   };
-  const done = (async () => {
-    if (client.locale !== undefined) {
-      try {
-        setMachineLocale((await client.locale()).locale);
-      } catch (err) {
-        logger.machine(
-          `locale fetch failed; keeping ${machineLocale()}: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-    }
-    const backoffBase = opts.claimBackoffBaseMs ?? 1_000;
-    let backoff = backoffBase;
-    let refusedAsOutdated = false;
-    while (!stopping) {
-      if (claimsPaused) {
-        await sleep(250);
-        continue;
-      }
-      const disk = await diskGuard.check();
-      if (disk.blocked) {
-        logger.machine(
-          `disk free ${Math.round(disk.freeMb / 1024)} GB is below the ${Math.round(
-            disk.floorMb / 1024,
-          )} GB floor after reclaiming ${disk.reclaimed} finished workspace(s) — pausing new tasks for ${WORKSPACE_DISK_RETRY_MS / 1000}s`,
-        );
-        await sleep(opts.workspaceDiskRetryMs ?? WORKSPACE_DISK_RETRY_MS);
-        continue;
-      }
-      let step: ClaimedStep | null = null;
-      try {
-        claimInFlight = true;
-        step = await client.claim(
-          AbortSignal.any([claimCtrl.signal, AbortSignal.timeout(claimTimeoutMs)]),
-        );
-        setMachineLocale(step?.locale);
-        backoff = backoffBase;
-        refusedAsOutdated = false;
-      } catch (err) {
-        if (stopping) break;
-        if (err instanceof MachineApiError && err.status === 426) {
-          if (!refusedAsOutdated) {
-            logger.machine(
-              'the server no longer accepts this version of Cairn for new tasks — update Cairn on this computer; steps already running here still finish',
-            );
-          }
-          refusedAsOutdated = true;
-        } else {
-          logger.machine(
-            `claim failed: ${err instanceof Error ? err.message : String(err)} (backoff ${backoff}ms)`,
-          );
-        }
-        await sleep(backoff);
-        backoff = Math.min(backoff * 2, CLAIM_BACKOFF_CAP_MS);
-        continue;
-      } finally {
-        claimInFlight = false;
-      }
-      if (!step || stopping) continue;
-      logger.raw(`claim step=${step.step.id}`);
-      const stepId = step.step.id;
-      if (inFlight.has(stepId)) {
-        logger.step(`claim for step ${stepId} already running here — keeping the run in flight`);
-        continue;
-      }
-      const stepEnv = step.step.kind === 'chief' ? undefined : workerEnv(stepId);
-      sleepPrevention.claim();
-      launchStepRun(step, {
-        running: inFlight.size + 1,
-        ...(stepEnv !== undefined ? { env: stepEnv } : {}),
-      });
-    }
-    await Promise.allSettled([...inFlight.values()]);
-  })();
+
+  const done = runClaimLoop({
+    client,
+    logger,
+    diskGuard: maintenance.diskGuard,
+    sleepPrevention,
+    inFlight,
+    claimSignal: claimCtrl.signal,
+    ...(opts.claimTimeoutMs !== undefined ? { claimTimeoutMs: opts.claimTimeoutMs } : {}),
+    ...(opts.claimBackoffBaseMs !== undefined
+      ? { claimBackoffBaseMs: opts.claimBackoffBaseMs }
+      : {}),
+    ...(opts.workspaceDiskRetryMs !== undefined
+      ? { workspaceDiskRetryMs: opts.workspaceDiskRetryMs }
+      : {}),
+    isStopping: () => stopping,
+    isClaimsPaused: () => claimsPaused,
+    setClaimInFlight: (next) => {
+      claimInFlight = next;
+    },
+    workerEnv,
+    launchStepRun,
+  });
 
   async function stop(cause?: string): Promise<void> {
     if (stopping) return;
@@ -2179,19 +537,13 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     logger.machine(`Shutting down…${cause ? ` (${cause})` : ''}`);
     clearInterval(presenceTimer);
     clearInterval(sleepPreventionTimer);
-    clearInterval(strandedTimer);
-    clearInterval(orphanTimer);
-    clearInterval(workspaceReclaimTimer);
-    if (computerSkillsTimer !== undefined) clearInterval(computerSkillsTimer);
-    clearInterval(stepScratchTimer);
+    strandedReplay.stop();
+    maintenance.stop();
     streamCtrl.abort();
-    probeCtrl.abort();
     claimCtrl.abort();
-    await githubPushProbe.settled();
-    installStop.abort();
     void screens.close();
     sleepPrevention.stop();
-    await Promise.allSettled([...pendingInstalls]);
+    await runtimes.abortAndWaitBackground();
     await presenceReporter.close();
     if (connectionId !== null && client.offline) {
       await client
@@ -2202,8 +554,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     }
     await computerDispatcher.close();
     await finishAgentBrowserSessions();
-    realScreen?.close();
-    antigravityBackend?.backend.close?.();
+    runtimes.close();
   }
 
   return {
