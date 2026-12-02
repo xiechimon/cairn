@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveRunnerClaude } from './check-runner-claude.mjs';
 import { checkVirtualStore } from './check-virtual-store.mjs';
+import { countFiles, pruneStagedRunner } from './prune-staged-runner.mjs';
 
 const desktopDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const daemonDir = resolve(desktopDir, '..', 'daemon');
@@ -42,6 +43,13 @@ for (const leftover of ['node_modules/.bin', 'pnpm-lock.yaml', 'pnpm-workspace.y
 for (const name of readdirSync(join(target, 'dist'))) {
   if (name.endsWith('.map')) rmSync(join(target, 'dist', name));
 }
+
+const filesBeforePrune = countFiles(target);
+const { removedFiles, removedDirs } = pruneStagedRunner(target);
+const filesAfterPrune = countFiles(target);
+console.log(
+  `pruned staged runner: -${removedFiles} files, -${removedDirs} dirs (${filesBeforePrune} -> ${filesAfterPrune})`,
+);
 
 checkVirtualStore(target);
 console.log(
