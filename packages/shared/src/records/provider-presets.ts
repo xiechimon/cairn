@@ -211,6 +211,14 @@ function defaultPicks(catalog: readonly ProviderModel[]): string[] {
   return picks.length <= MAX_DEFAULT_PICKS ? picks : [];
 }
 
+const DEPRECATED_PRESET_MODELS: Readonly<Record<string, ReadonlySet<string>>> = {
+  'opencode-go': new Set(['beam-free']),
+};
+
+export function isDeprecatedPresetModel(providerId: string, modelId: string): boolean {
+  return DEPRECATED_PRESET_MODELS[providerId]?.has(modelId) === true;
+}
+
 function presetDefaults(
   presetId: string,
   models: readonly PresetCatalogModel[],
@@ -220,7 +228,13 @@ function presetDefaults(
     { api: ProviderApi; baseUrl: string; models: PresetCatalogModel[] }
   >();
   for (const model of models) {
-    if ((model.type ?? 'chat') !== 'chat' || !isProviderApi(model.api)) continue;
+    if (
+      (model.type ?? 'chat') !== 'chat' ||
+      !isProviderApi(model.api) ||
+      isDeprecatedPresetModel(presetId, model.id)
+    ) {
+      continue;
+    }
     const key = `${model.api} ${model.baseUrl}`;
     const route = routes.get(key) ?? { api: model.api, baseUrl: model.baseUrl, models: [] };
     route.models.push(model);

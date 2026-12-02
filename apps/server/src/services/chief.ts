@@ -8,6 +8,7 @@ export {
   coordinatorRecordOf,
   extractText,
   getChiefThread,
+  pickedProjectOf,
   requireUnarchivedProject,
   taskLink,
   turnErrorOf,

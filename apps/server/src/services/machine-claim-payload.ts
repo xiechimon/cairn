@@ -16,6 +16,7 @@ import {
   CORE_COORDINATOR_TOOLS,
   devinWireModel,
   fencedTitle,
+  isBuildStepKind,
   MCP_MIN_CLI_VERSION,
   selectSkillsForTask,
   WORKER_ASK_USER_TOOL,
@@ -68,6 +69,8 @@ import { turnProvenance } from './turn-provenance.js';
 
 export const TASK_SEGMENTS_MIN_CLI_VERSION = '0.2.4';
 export const CHIEF_MAIL_MIN_CLI_VERSION = '0.2.2';
+const WORKER_LOCAL_EXECUTION_NOTE =
+  'You are already running directly in the target workspace on the assigned machine for this task. Execute the requirement directly — never call the Cairn API to recreate or dispatch this task, and never SSH into this machine to look up or run it.';
 
 export function cliVersionAtLeast(latestCliVersion: string | null, min: string): boolean {
   if (!latestCliVersion) return false;
@@ -456,6 +459,12 @@ export function buildWorkerClaimPayload(
         .map((answer) => answer.requestId)
         .filter((requestId) => decided.has(requestId))
     : [];
+  const workerDescription =
+    isBuildStepKind(stepRow.kind) || stepRow.kind === 'plan'
+      ? [agentRow.description, WORKER_LOCAL_EXECUTION_NOTE]
+          .filter((part): part is string => part != null && part !== '')
+          .join('\n\n')
+      : agentRow.description;
   return {
     payloadVersion: CLAIM_PAYLOAD_VERSION,
     step: {
@@ -497,7 +506,7 @@ export function buildWorkerClaimPayload(
     agent: {
       id: agentRow.id,
       displayName: agentRow.displayName,
-      description: agentRow.description,
+      description: workerDescription,
       provider: model.provider,
       modelId: devinWireModel(
         model.provider,

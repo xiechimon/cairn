@@ -1,7 +1,7 @@
 import { buildOrchestratePrompt, canOrchestrate } from '@cairn/shared';
 import { conflict, notFound, taskArchived } from '../lib/errors.js';
 import { t } from '../lib/ui.js';
-import { sendChiefMessage } from './chief.js';
+import { existingProjectChannelThread, pickedProjectOf, sendChiefMessage } from './chief.js';
 import { isCorrectionTask } from './correction.js';
 import type { ConversationStreamHub } from './events.js';
 import { CORRECTION_PROMPT } from './merge-gate/correction.js';
@@ -20,6 +20,10 @@ export function orchestrateTodo(deps: OrchestrateDeps, todoId: string) {
   if (!canOrchestrate(record.phase)) {
     throw conflict(t('http.todo.orchestrate_phase', { phase: record.phase }));
   }
+  const channel =
+    pickedProjectOf(deps.db, record.teamId, record.projectId) !== null
+      ? existingProjectChannelThread(deps, record.teamId, record.projectId)
+      : null;
   const content = buildOrchestratePrompt({
     id: record.id,
     seqNum: record.seqNum,
@@ -33,7 +37,7 @@ export function orchestrateTodo(deps: OrchestrateDeps, todoId: string) {
     deps,
     record.teamId,
     {
-      threadId: null,
+      threadId: channel?.id ?? null,
       projectId: record.projectId,
       content: isCorrectionTask(deps.db, todoId) ? `${CORRECTION_PROMPT}\n\n${content}` : content,
     },

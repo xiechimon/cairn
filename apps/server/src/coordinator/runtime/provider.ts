@@ -3,6 +3,7 @@ import {
   distinctThinkingLevels,
   findCatalogModel,
   findCatalogModelCost,
+  isDeprecatedPresetModel,
   type ModelCostRates,
   type PiCatalogSource,
   type ProviderConfig,
@@ -55,7 +56,11 @@ export function isBuiltinProvider(providerId: string): providerId is BuiltinProv
 export function builtinModelIds(providerId: string): ReadonlySet<string> {
   const catalogId = piCatalogProviderId(providerId);
   if (!isBuiltinProvider(catalogId)) return new Set();
-  return new Set(getBuiltinModels(catalogId).map((model) => model.id));
+  return new Set(
+    getBuiltinModels(catalogId)
+      .map((model) => model.id)
+      .filter((id) => !isDeprecatedPresetModel(providerId, id)),
+  );
 }
 
 export function catalogContextWindow(providerId: string, modelId: string): number {

@@ -304,7 +304,7 @@ function formatTaskStateGroup(label: string, rows: readonly (typeof todo.$inferS
   return `${label}: ${shown.join(', ')}${hidden > 0 ? `, and ${hidden} more` : ''}`;
 }
 
-function taskStateLines(db: Db, teamId: string): string[] {
+function taskStateLines(db: Db, teamId: string, projectId: string | null = null): string[] {
   const rows = db
     .select()
     .from(todo)
@@ -313,6 +313,7 @@ function taskStateLines(db: Db, teamId: string): string[] {
         eq(todo.teamId, teamId),
         isNull(todo.archivedAt),
         outsideArchivedProject(db, todo.projectId),
+        projectId !== null ? eq(todo.projectId, projectId) : undefined,
         isNotNull(todo.latestBuildId),
         notInArray(todo.phase, ['todo', 'done', 'closed']),
       ),
@@ -348,7 +349,7 @@ export function coordinatorTurnState(
   const coordinator = coordinatorProfile(deps.db, teamId, projectId);
   return [
     `Your model: ${coordinator ? `${coordinator.provider ?? 'n/a'}/${coordinator.modelId ?? 'n/a'}` : 'no Coordinator routing rule yet'}`,
-    ...taskStateLines(deps.db, teamId),
+    ...taskStateLines(deps.db, teamId, projectId),
   ].join('\n');
 }
 

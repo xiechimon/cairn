@@ -174,6 +174,13 @@ describe('machines tool output slimming for Coordinator', () => {
       screenHandoff: true,
       mcpConnectors: true,
       mcpServers: ['figma'],
+      hardware: {
+        cpuCores: 16,
+        memoryTotalMb: 65536,
+        memoryAvailableMb: 32768,
+        loadAvg1: 1.25,
+        diskFreeMb: 512000,
+      },
       agentReach: {
         version: '1.6.1',
         channels: [{ channel: 'x', status: 'ok' }],
@@ -184,7 +191,6 @@ describe('machines tool output slimming for Coordinator', () => {
     });
 
     for (const removedKey of [
-      'hardware',
       'confinement',
       'vmDownload',
       'hostPermissions',

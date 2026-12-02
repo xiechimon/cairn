@@ -8,7 +8,7 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, isNotNull, isNull, ne, notInArray, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, project, todo } from '../db/schema.js';
+import { build, chiefThread, project, todo } from '../db/schema.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
 import { tidyText } from '../lib/tidy-text.js';
@@ -195,6 +195,12 @@ function threads(db: Db, ctx: ChiefToolCtx, params: Params): string {
 
 function needsYou(deps: ChiefToolDeps, ctx: ChiefToolCtx): string {
   const { db } = deps;
+  const threadProjectId =
+    db
+      .select({ projectId: chiefThread.projectId })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, ctx.threadId))
+      .get()?.projectId ?? null;
   const lineOf = (buildId: string | null): string | null => {
     if (buildId === null) return null;
     const line = db
@@ -213,6 +219,7 @@ function needsYou(deps: ChiefToolDeps, ctx: ChiefToolCtx): string {
         OWNED_CANDIDATE,
         isNotNull(todo.latestBuildId),
         outsideArchivedProject(db, todo.projectId),
+        threadProjectId !== null ? eq(todo.projectId, threadProjectId) : undefined,
       ),
     )
     .orderBy(desc(todo.phaseAt))

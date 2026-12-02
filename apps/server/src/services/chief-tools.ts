@@ -328,6 +328,7 @@ function trimCapabilitiesForCoordinator(
     ...(capabilities.screenHandoff === true ? { screenHandoff: true as const } : {}),
     ...(capabilities.mcpConnectors === true ? { mcpConnectors: true as const } : {}),
     mcpServers: capabilities.mcpServers,
+    ...(capabilities.hardware !== undefined ? { hardware: capabilities.hardware } : {}),
     ...(capabilities.agentReach !== undefined ? { agentReach: capabilities.agentReach } : {}),
     ...(capabilities.scrapling !== undefined ? { scrapling: capabilities.scrapling } : {}),
     ...(devin !== undefined ? { devin } : {}),
