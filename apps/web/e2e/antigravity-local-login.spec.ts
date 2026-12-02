@@ -934,7 +934,7 @@ test('local Mac sign-in while a manual Verify is running supersedes the stale ch
     'passed',
   );
   await expect(detail).toHaveAttribute('data-tone', 'ok');
-  await expect(detail.getByTestId('subscription-status')).toContainText('已在 studioMac 登录');
+  await expect(detail.getByTestId('subscription-status')).toContainText('仅在 studioMac 可用');
   await expect(detail).not.toContainText('无法验证');
 });
 

@@ -302,14 +302,14 @@ describe('managed-runtime sources follow the subscription, not a transient insta
     s.dispose();
   });
 
-  test('antigravity: an uninstalled bound Runner cannot borrow a signed-in Runner catalog', async () => {
+  test('antigravity: shares a signed-in peer Runner catalog without exposing an uninstalled Runner', async () => {
     const s = bootServer();
     try {
       const runnerId = insertMachine(s, {
         name: 'exec-ag',
         capabilities: { mcpServers: [], skills: [], antigravity: { installed: false } },
       });
-      insertMachine(s, {
+      const peerId = insertMachine(s, {
         name: 'other-ag',
         capabilities: {
           mcpServers: [],
@@ -332,7 +332,15 @@ describe('managed-runtime sources follow the subscription, not a transient insta
       );
       expect(created.status).toBe(201);
       const env = getModelSources({ db: s.db, box: s.secretBox }, s.team.id);
-      expect(env.sources.some((src) => src.runtime === 'antigravity')).toBe(false);
+      const agSources = env.sources.filter((src) => src.runtime === 'antigravity');
+      expect(agSources).toHaveLength(1);
+      expect(agSources[0]).toMatchObject({
+        runtime: 'antigravity',
+        installed: true,
+        machineId: peerId,
+        models: [{ id: 'other-model', name: 'Other Model', slot: 'builtin' }],
+      });
+      expect(agSources.some((src) => src.machineId === runnerId)).toBe(false);
     } finally {
       s.dispose();
     }
