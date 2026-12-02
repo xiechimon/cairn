@@ -27,7 +27,14 @@ const ALLOWED_FILES = new Map([
     'apps/server/src/services/action-proposals.ts',
     'approval binding refuses a change to an archived row',
   ],
-  ['apps/server/src/services/chief.ts', 'archive and restore of channel threads'],
+  [
+    'apps/server/src/services/chief/status.ts',
+    'coordinator orchestration and outage counts across threads',
+  ],
+  [
+    'apps/server/src/services/chief/steps.ts',
+    'park-release checks coordinator overrides and threads across team',
+  ],
   ['apps/server/src/services/build-stop.ts', 'stopping work whose parent was archived'],
   ['apps/server/src/services/build-abandoned-sweep.ts', 'cleanup of abandoned work'],
   ['apps/server/src/services/hosted-cleanup.ts', 'repository cleanup after delete'],

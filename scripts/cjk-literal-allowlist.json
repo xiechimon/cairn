@@ -38,8 +38,28 @@
       "reason": "Coordinator tool descriptions and parameter help sent to the model."
     },
     {
-      "path": "apps/server/src/services/chief.ts",
+      "path": "apps/server/src/services/chief/channels.ts",
+      "reason": "Rewind in-flight error label extracted from chief.ts."
+    },
+    {
+      "path": "apps/server/src/services/chief/helpers.ts",
+      "reason": "Project channel marker formatting extracted from chief.ts."
+    },
+    {
+      "path": "apps/server/src/services/chief/messages.ts",
+      "reason": "Direct thread note and question resume prompt lines sent to the model."
+    },
+    {
+      "path": "apps/server/src/services/chief/prompts.ts",
       "reason": "Coordinator prompt lines and wake briefs sent to the model."
+    },
+    {
+      "path": "apps/server/src/services/chief/status.ts",
+      "reason": "Orchestration prompt prefix constant extracted from chief.ts."
+    },
+    {
+      "path": "apps/server/src/services/chief/wakes.ts",
+      "reason": "Coordinator wake prompt strings sent to the model."
     },
     {
       "path": "apps/server/src/services/chief-tools.ts",
