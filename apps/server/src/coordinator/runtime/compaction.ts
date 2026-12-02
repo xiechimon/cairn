@@ -444,7 +444,10 @@ export function coordinatorCompactionExtension(
             const cached = await api.memo<string>(SUMMARY_MEMO, context);
             if (cached !== undefined) return { summary: cached };
             const ref = summaryModel();
-            const summarize = summarizerFor(api.models, ref, scope);
+            const summarize = summarizerFor(api.models, ref, {
+              ...scope,
+              ...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
+            });
             const { previous, rest } = splitPreviousSummary(compaction.messages);
             const lines = transcriptLines(rest);
             const flusher = flush();
@@ -453,7 +456,11 @@ export function coordinatorCompactionExtension(
               try {
                 await flusher.run(
                   flushTranscript(lines),
-                  summarizerFor(api.models, ref, { ...scope, stage: 'memory-flush' }),
+                  summarizerFor(api.models, ref, {
+                    ...scope,
+                    stage: 'memory-flush',
+                    ...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
+                  }),
                 );
                 recordCompactionSuccess(scope, 'memory-flush', flushStartAt);
               } catch (error) {

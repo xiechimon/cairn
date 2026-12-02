@@ -80,6 +80,7 @@ import { acquireLease, type Lease, LeaseHeldError } from './lease.js';
 import { settleInterruptedMailConversation } from './mail-owner.js';
 import { createMemoryConsolidationSweep } from './memory-consolidation.js';
 import { createMemoryFlush } from './memory-flush.js';
+import { createPreExpiryFoldSweep } from './pre-expiry-fold.js';
 import { providerBinding } from './provider-binding.js';
 import { cacheTtlMsFor, isColdResume, resolveCacheRetentionTier } from './runtime/cold-slim.js';
 import { thrownErrorText } from './runtime/error-text.js';
@@ -124,6 +125,12 @@ export interface CoordinatorOptions {
   memoryConsolidationTimeoutMs?: number;
   memoryConsolidationRetryMs?: number;
   skillLearningMaxTeamSkills?: number;
+  preExpiryMinTokens?: number;
+  preExpiryWindowStartMs?: number;
+  preExpiryWindowEndMs?: number;
+  preExpiryRetryMs?: number;
+  preExpiryTimeoutMs?: number;
+  now?: () => number;
   stopPollMs?: number;
   steerYieldGraceMs?: number;
   streamIdleTimeoutMs?: number;
@@ -764,6 +771,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
 
   const wake = (threadId: string): void => {
     if (closing) return;
+    preExpiryFold.cancel(threadId);
     dirty.add(threadId);
     if (draining.has(threadId)) {
       if (
@@ -849,6 +857,24 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     },
   );
 
+  const preExpiryFold = createPreExpiryFoldSweep(
+    {
+      db: machine.db,
+      box: machine.box,
+      isBusy: (threadId) => draining.has(threadId) || runtime.isBusy(threadId),
+      foldBeforeCacheExpiry: (input) => runtime.foldBeforeCacheExpiry(input),
+    },
+    {
+      minTokens: options.preExpiryMinTokens,
+      windowStartMs: options.preExpiryWindowStartMs,
+      windowEndMs: options.preExpiryWindowEndMs,
+      retryMs: options.preExpiryRetryMs,
+      timeoutMs: options.preExpiryTimeoutMs,
+      now: options.now,
+      logger,
+    },
+  );
+
   const tick = (): void => {
     if (closing) return;
     sweepExpiredBackgroundComputerCalls({
@@ -870,6 +896,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     for (const threadId of liveThreads()) wake(threadId);
     idleMemory.sweep();
     consolidation.sweep();
+    preExpiryFold.sweep();
     void runtime
       .closeIdle(options.idleCloseMs ?? IDLE_CLOSE_MS)
       .then((closed) => {
@@ -895,6 +922,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       while (draining.size > 0) await Promise.allSettled([...draining.values()]);
       await idleMemory.drain();
       await consolidation.drain();
+      await preExpiryFold.drain();
     },
     close: async (): Promise<void> => {
       closing = true;
@@ -902,6 +930,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       try {
         await idleMemory.close();
         await consolidation.close();
+        await preExpiryFold.close();
         await runtime.close();
         while (draining.size > 0) await Promise.allSettled([...draining.values()]);
       } finally {

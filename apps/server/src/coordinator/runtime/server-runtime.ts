@@ -9,7 +9,7 @@ import {
   WORKER_MEMORY_REMOTE_TOOLS,
 } from '@cairn/shared';
 import { createPromptCacheAuditLog } from '@cairn/shared/prompt-cache-audit';
-import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/context';
 import type {
   Api,
   Model,
@@ -17,7 +17,7 @@ import type {
   Provider,
   ProviderResponse,
 } from '@earendil-works/pi-ai';
-import { createRegistry, type Harness } from '@earendil-works/pi-durable';
+import { CompactionEntry, createRegistry, type Harness } from '@earendil-works/pi-durable';
 import type { BrowserOffer } from '../../services/coordinator-browser.js';
 import {
   type CompactionEvidence,
@@ -27,6 +27,7 @@ import {
   type ModelRef,
 } from './compaction.js';
 import { activeConversation, withRegisteredMailConversation } from './conversations.js';
+import { compactionFailureCounts } from './failure-report.js';
 import { generationTelemetryExtension } from './generation-telemetry.js';
 import { createInputReceipts, type InputReceipts } from './input-receipts.js';
 import { replayCoordinatorInputs } from './input-replay.js';
@@ -588,6 +589,66 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         untrustedSteps.delete(claimed.step.id);
         if (suggestionYields.get(threadId) === suggestionYield) suggestionYields.delete(threadId);
         setup.end(threadId);
+        const left = (busy.get(threadId) ?? 1) - 1;
+        if (left <= 0) busy.delete(threadId);
+        else busy.set(threadId, left);
+        lastUsed.set(threadId, Date.now());
+      }
+    },
+    isBusy: (threadId: string) => busy.has(threadId),
+    foldBeforeCacheExpiry: async (input: {
+      threadId: string;
+      summary: ProviderBinding;
+      signal?: AbortSignal;
+    }): Promise<'folded' | 'skipped'> => {
+      const { threadId, summary, signal } = input;
+      if (shuttingDown || busy.has(threadId) || signal?.aborted) return 'skipped';
+      await settleClosing(threadId);
+      if (shuttingDown || busy.has(threadId) || signal?.aborted) return 'skipped';
+      const state = stateOf(threadId);
+      state.models.useProvider(summary.config, summary.resolveKey, summary.observe);
+      state.summary.ref = {
+        provider: summary.config.providerId,
+        modelId: summary.modelId,
+        ...(summary.thinkingLevel !== undefined ? { thinkingLevel: summary.thinkingLevel } : {}),
+      };
+      busy.set(threadId, (busy.get(threadId) ?? 0) + 1);
+      try {
+        const harness = await state.harness;
+        const prior = config.factsFor(threadId);
+        const synced = await syncToRewind(harness, context, prior);
+        const convId = synced.action === 'forked' ? synced.conversationId : prior.conversationId;
+        const conv = await activeConversation(harness, convId, context);
+        if (conv === undefined || signal?.aborted || shuttingDown) return 'skipped';
+        const beforeCompactionId =
+          (await conv.entries({}, 20, undefined, context)).items.find(
+            (entry) => entry.kind === CompactionEntry.kind,
+          )?.id ?? null;
+        const beforeFailures = compactionFailureCounts()['summary-fold'] ?? 0;
+        const compactCtx = signal === undefined ? context : withAbortSignal(signal, context);
+        const onAbort = () => {
+          void conv.abort(context, { background: true }).catch(() => {});
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+        try {
+          await conv.compact(undefined, compactCtx);
+          await conv.waitForIdle(compactCtx);
+        } finally {
+          signal?.removeEventListener('abort', onAbort);
+        }
+        if (signal?.aborted || shuttingDown) return 'skipped';
+        const afterFailures = compactionFailureCounts()['summary-fold'] ?? 0;
+        if (afterFailures > beforeFailures) {
+          throw new Error('pre-expiry summary fold failed');
+        }
+        const afterCompactionId =
+          (await conv.entries({}, 20, undefined, context)).items.find(
+            (entry) => entry.kind === CompactionEntry.kind,
+          )?.id ?? null;
+        return afterCompactionId !== null && afterCompactionId !== beforeCompactionId
+          ? 'folded'
+          : 'skipped';
+      } finally {
         const left = (busy.get(threadId) ?? 1) - 1;
         if (left <= 0) busy.delete(threadId);
         else busy.set(threadId, left);
