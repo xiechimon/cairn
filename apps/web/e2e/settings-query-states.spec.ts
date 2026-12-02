@@ -15,7 +15,7 @@ const PANES = [
     ok: { providers: [] },
   },
   {
-    section: 'routing',
+    section: 'routing?tab=routing',
     endpoint: 'model-routing',
     errText: '路由图未能加载',
     empty: '[data-testid="routing-section"]',

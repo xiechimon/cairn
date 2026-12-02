@@ -64,7 +64,7 @@ test.afterAll(async () => {
 });
 
 async function frequentRow(page: Page, modelName: string): Promise<Locator> {
-  await page.goto(`${server.base}/app/settings/routing`);
+  await page.goto(`${server.base}/app/settings/routing?tab=routing`);
   const row = page
     .getByRole('dialog', { name: '设置' })
     .getByTestId('frequent-model-row')

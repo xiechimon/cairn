@@ -108,12 +108,15 @@ for (const theme of ['light', 'dark'] as const) {
   test(`${theme}: provider removal text meets AA contrast at rest and on hover`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
     await page.goto('/app/settings/routing?scenario=model-routing');
-    const remove = page.getByTestId('provider-editor').getByRole('button', { name: '移除', exact: true });
+    const trigger = page.getByTestId('provider-editor').getByTestId('provider-more-actions');
+    await expect(trigger).toBeVisible();
+    await trigger.click();
+    const remove = page.getByRole('menuitem', { name: '移除', exact: true });
     await expect(remove).toBeVisible();
     for (const state of ['normal', 'hover'] as const) {
       if (state === 'hover') await remove.hover();
       expect(
-        await findLowContrast(page, '[data-testid="provider-editor"] button[data-variant="destructive"]'),
+        await findLowContrast(page, '[data-slot="dropdown-menu-item"][data-variant="destructive"]'),
         `A3: ${theme} ${state} destructive text meets WCAG 1.4.3`,
       ).toEqual([]);
     }

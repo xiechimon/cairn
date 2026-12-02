@@ -152,9 +152,7 @@ async function openAddProvider(page: Page) {
 }
 
 const statusOf = (page: Page, id: string) =>
-  page
-    .locator(`[data-instance-id="provider:${id}"] [data-testid="provider-status-mark"]`)
-    .getAttribute('data-status');
+  page.locator(`[data-instance-id="provider:${id}"]`).getAttribute('data-tone');
 
 test('the Providers page shows no standing card for providers found on this Mac', async ({
   page,

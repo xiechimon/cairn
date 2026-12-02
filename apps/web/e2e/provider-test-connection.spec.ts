@@ -53,7 +53,7 @@ for (const canTestConnection of [false, undefined]) {
       return undefined;
     });
     await page.goto('/app/resources/providers');
-    await expect(editor(page).getByLabel('名称')).toHaveValue('Relay connection');
+    await expect(editor(page).getByTestId('provider-rename')).toHaveText('Relay connection');
     await expect(editor(page).getByTestId('provider-test-all')).toHaveCount(0);
     await expect(editor(page).getByRole('button', { name: /^测试 / })).toHaveCount(0);
     await expect(editor(page).getByRole('button', { name: '从上游选择' })).toHaveCount(0);
@@ -129,10 +129,11 @@ test('test all pops its result up from the button, never reflows the editor, and
     return undefined;
   });
   await page.goto('/app/resources/providers');
-  const manage = editor(page).getByRole('heading', { name: '管理' });
-  const name = editor(page).getByLabel('名称');
+  const modelsSection = editor(page).getByTestId('provider-models');
+  const protocolField = editor(page).getByTestId('provider-protocol');
   const top = async () =>
-    ((await manage.boundingBox())?.y ?? Number.NaN) - ((await name.boundingBox())?.y ?? Number.NaN);
+    ((await modelsSection.boundingBox())?.y ?? Number.NaN) -
+    ((await protocolField.boundingBox())?.y ?? Number.NaN);
   const before = await top();
   await editor(page).getByTestId('provider-test-all').click();
   await expect(chip(page, 'small-model')).toHaveAttribute('data-check', 'running');

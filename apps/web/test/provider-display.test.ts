@@ -86,11 +86,11 @@ function renderAccount(
     },
   });
   const html = renderProviderPage(new QueryClient());
+  const rowStart = html.lastIndexOf('<', html.indexOf('data-testid="provider-instance"'));
+  const footerStart = html.indexOf('data-testid="routing-add-provider"');
+  const rowEnd = footerStart > rowStart ? html.lastIndexOf('<div', footerStart) : html.lastIndexOf('<', html.indexOf('data-testid="provider-editor"'));
   return {
-    row: html.slice(
-      html.lastIndexOf('<', html.indexOf('data-testid="provider-instance"')),
-      html.lastIndexOf('<', html.indexOf('data-testid="provider-editor"')),
-    ),
+    row: html.slice(rowStart, rowEnd),
     detail: html.slice(html.indexOf('data-testid="provider-editor"')),
   };
 }
@@ -471,7 +471,7 @@ it.each(['claude', 'antigravity', 'devin'] as const)(
     }, models);
     expect(row).toContain(CLAUDE.label);
     expect(row).toContain('订阅 · 3 个模型');
-    for (const field of ['Max', '最近使用', '5 小时', '每周', '计费周期', '剩 80%', '剩 30%', '剩 60%', '重置', 'current-model', 'retired-model', 'new-model', '已下架', '1 个模型需要新版 Cairn', '200K', '移除订阅']) {
+    for (const field of ['Max', '最近使用', '5 小时', '每周', '计费周期', '剩 80%', '剩 30%', '剩 60%', '重置', 'current-model', 'retired-model', 'new-model', '已下架', '1 个模型需要新版 Cairn', '200K', 'provider-more-actions']) {
       expect(detail, `${vendor}: ${field}`).toContain(field);
     }
     expect(detail).toContain('data-liveness="dead"');
@@ -543,7 +543,7 @@ it.each(['anthropic', 'custom-endpoint'])(
         expect(label).toBe(`${record.label} ${kind} · 0 个模型 ${glyph}`);
       } else expect(label).toContain(status === 'healthy' ? '未检查' : '已下架');
       if (status === 'retired') expect(label).toContain('1 个模型');
-      for (const field of [record.label, kind, '名称', '协议', 'Anthropic Messages', '地址', record.baseUrl, 'API key', '已加密保存', '从上游选择', '全部测试', '移除服务商']) expect(detail).toContain(field);
+      for (const field of [record.label, kind, '协议', 'Anthropic Messages', '地址', record.baseUrl, '从上游选择', '全部测试', 'provider-more-actions']) expect(detail).toContain(field);
       if (status !== 'empty') expect(detail).toContain('model-id');
       if (status === 'retired') expect(detail).toMatch(/data-testid="provider-models-summary"[^>]*>1 个 · 已下架 · 1 个模型<\/span>/);
     }
@@ -635,9 +635,9 @@ it('renders the right-side status mark and aside inside the selectable button so
       name: 'Right click provider',
       Mark: () => null,
       status: 'API key · 1 model',
-      statusLabel: 'Available',
-      tone: 'ok',
-      statusGlyph: 'ok',
+      statusLabel: 'Needs attention',
+      tone: 'warn',
+      statusGlyph: 'warn',
       aside: createElement('span', { 'data-testid': 'aside-chip' }, '90%'),
     },
     selected: false,
@@ -815,7 +815,7 @@ it('summarizes online runner availability cleanly without half-signed-in wording
     [],
   );
   expect(bothSignedIn.row).toContain('data-tone="ok"');
-  expect(bothSignedIn.detail).toMatch(/data-testid="subscription-status"[^>]*><span[^>]*><\/span>2 台执行机可用/);
+  expect(bothSignedIn.detail).not.toContain('data-testid="subscription-status"');
 
   const noneSignedIn = renderAccount(
     {
@@ -881,9 +881,9 @@ it('A3: the status table assigns every status a unique glyph and accessible name
   expect(new Set(entries.map(({ label }) => label)).size).toBe(entries.length);
 });
 
-it('A3: gives every row status a unique glyph without relying on color', () => {
+it('A3: gives every actionable row status a unique glyph without relying on color', () => {
   const rows = [
-    ...(['ok', 'warn', 'fail', 'off'] as const).map((tone) => renderRow({
+    ...(['warn', 'fail'] as const).map((tone) => renderRow({
       item: { id: tone, name: tone, Mark: () => null, status: 'API key', statusLabel: tone, tone, statusGlyph: tone },
       selected: false,
       onSelect: () => undefined,
@@ -896,6 +896,14 @@ it('A3: gives every row status a unique glyph without relying on color', () => {
     ?.split(' ').find((name) => name.startsWith('lucide-')));
   expect(glyphs).not.toContain(undefined);
   expect(new Set(glyphs).size, JSON.stringify(glyphs)).toBe(rows.length);
+  for (const idle of ['ok', 'off'] as const) {
+    const html = renderRow({
+      item: { id: idle, name: idle, Mark: () => null, status: 'API key', statusLabel: idle, tone: idle, statusGlyph: idle },
+      selected: false,
+      onSelect: () => undefined,
+    });
+    expect(html).not.toContain('data-testid="provider-status-mark"');
+  }
 });
 
 it('leaves Devin without a balance badge and attributes its usage to Cairn', () => {

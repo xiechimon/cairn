@@ -54,9 +54,14 @@ export const PROVIDER_STATUS = {
   expired: { Icon: CircleX, tone: 'warn', label: '已过期' },
 } as const;
 
+export function isVisibleProviderStatus(glyph: ProviderStatus): boolean {
+  return glyph !== 'ok' && glyph !== 'off';
+}
+
 export interface ProviderItem {
   id: string;
   name: string;
+  secondary?: string | null;
   Mark: ProviderMark;
   version?: string | null;
   status: string;
@@ -116,6 +121,7 @@ export function ProviderInstanceRow({
   const { t } = useI18n();
   const { Icon: StatusIcon, tone, label } = PROVIDER_STATUS[item.statusGlyph];
   const statusLabel = item.statusLabel || t(label);
+  const showStatusMark = isVisibleProviderStatus(item.statusGlyph);
   return (
     <div
       ref={rowRef}
@@ -143,6 +149,7 @@ export function ProviderInstanceRow({
         {...selectProps}
         aria-label={[
           item.name,
+          item.secondary ?? null,
           item.version == null ? null : `v${item.version}`,
           item.status,
           statusLabel,
@@ -166,6 +173,15 @@ export function ProviderInstanceRow({
                 <code className="flex-none text-meta text-content-secondary">v{item.version}</code>
               )}
             </span>
+            {item.secondary != null && item.secondary !== '' && (
+              <span
+                data-testid="provider-secondary"
+                title={item.secondary}
+                className="truncate text-meta text-content-secondary"
+              >
+                {item.secondary}
+              </span>
+            )}
             <span className="flex min-w-0 items-center gap-1.5 text-meta tabular-nums">
               <span
                 data-testid="provider-subtitle"
@@ -177,19 +193,23 @@ export function ProviderInstanceRow({
             </span>
           </span>
         </span>
-        <span className="flex flex-none flex-col items-end justify-center gap-1 self-stretch">
-          {item.aside}
-          <span
-            data-testid="provider-status-mark"
-            data-status={item.statusGlyph}
-            role="img"
-            aria-label={statusLabel}
-            title={statusLabel}
-            className={cn('flex size-4 items-center justify-center', TONE_INK[tone])}
-          >
-            <StatusIcon aria-hidden className="size-4" />
+        {(item.aside !== undefined || showStatusMark) && (
+          <span className="flex flex-none flex-col items-end justify-center gap-1 self-stretch">
+            {item.aside}
+            {showStatusMark && (
+              <span
+                data-testid="provider-status-mark"
+                data-status={item.statusGlyph}
+                role="img"
+                aria-label={statusLabel}
+                title={statusLabel}
+                className={cn('flex size-4 items-center justify-center', TONE_INK[tone])}
+              >
+                <StatusIcon aria-hidden className="size-4" />
+              </span>
+            )}
           </span>
-        </span>
+        )}
       </Button>
     </div>
   );
@@ -227,8 +247,8 @@ export function SortableGrip({ dragging, testId }: { dragging: boolean; testId: 
             aria-hidden
             data-testid={testId}
             className={cn(
-              '-mr-2 flex h-5 w-4 flex-none items-center justify-center rounded-(--cds-radius-xs) text-content-dim group-hover/row:text-content-secondary',
-              dragging ? 'cursor-grabbing text-content-secondary' : 'cursor-grab',
+              '-mr-2 flex h-5 w-4 flex-none items-center justify-center rounded-(--cds-radius-xs) text-content-dim opacity-0 transition-opacity duration-(--dur-fast) motion-reduce:transition-none group-hover/row:text-content-secondary group-hover/row:opacity-100 group-focus-within/row:opacity-100',
+              dragging ? 'cursor-grabbing text-content-secondary opacity-100' : 'cursor-grab',
             )}
           />
         }
@@ -443,6 +463,7 @@ export function ProviderPanel({
   onSelect,
   onReorder,
   header,
+  footer,
   empty,
   children,
 }: {
@@ -451,6 +472,7 @@ export function ProviderPanel({
   onSelect: (id: string) => void;
   onReorder?: (ids: string[]) => void;
   header?: ReactNode;
+  footer?: ReactNode;
   empty?: ReactNode;
   children: ReactNode;
 }) {
@@ -484,6 +506,7 @@ export function ProviderPanel({
               onReorder={onReorder}
             />
           )}
+          {footer !== undefined && <div className="mt-auto p-1.5">{footer}</div>}
         </div>
         <div
           data-testid="provider-editor"

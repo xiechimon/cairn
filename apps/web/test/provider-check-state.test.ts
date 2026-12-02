@@ -4,7 +4,15 @@ import { Children, type ComponentProps, isValidElement, type ReactElement, type 
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ProviderPanel } from '../src/components/providers/provider-panel.js';
 import { Button } from '../src/components/ui/button.js';
-import { CommitInput, Field, ModelChip, ModelTestReport, TeamProviderEditor, useModelTests } from '../src/resources/provider-editors.js';
+import {
+  CommitInput,
+  Field,
+  ModelChip,
+  ModelTestReport,
+  ProviderMoreActionsMenu,
+  TeamProviderEditor,
+  useModelTests,
+} from '../src/resources/provider-editors.js';
 import { DialogShell } from '../src/components/ui/dialog-shell.js';
 import { ProvidersSection } from '../src/resources/providers-page.js';
 import { UpstreamModelPicker } from '../src/resources/upstream-model-picker.js';
@@ -128,9 +136,10 @@ function render<T>(slots: unknown[], component: () => T): T {
 
 function propsOf<P>(tree: ReactNode, type: unknown): P[] {
   return Children.toArray(tree).flatMap((node): P[] => {
-    if (!isValidElement<{ children?: ReactNode }>(node)) return [];
+    if (!isValidElement<{ children?: ReactNode; aside?: ReactNode }>(node)) return [];
     return [
       ...(node.type === type ? [node.props as P] : []),
+      ...(isValidElement(node.props.aside) ? propsOf<P>(node.props.aside, type) : []),
       ...propsOf<P>(node.props.children, type),
     ];
   });
@@ -475,9 +484,9 @@ it.each(['key', 'endpoint'])(
       const input = propsOf<ComponentProps<typeof CommitInput>>(editor.tree(), CommitInput).find((props) => props.label === '地址')!;
       input.onCommit!('https://new-gateway.example.invalid/v1');
     } else {
-      const field = propsOf<ComponentProps<typeof Field>>(editor.tree(), Field).find((props) => props.label === 'API key')!;
-      if (!isValidElement<{ onReplace: (key: string) => void }>(field.children)) throw new Error('Key field did not render');
-      field.children.props.onReplace('fixture-replacement-key');
+      const menu = propsOf<ComponentProps<typeof ProviderMoreActionsMenu>>(editor.tree(), ProviderMoreActionsMenu).find((props) => props.onReplaceCredential !== undefined);
+      if (!menu?.onReplaceCredential) throw new Error('ProviderMoreActionsMenu did not render with credential action');
+      menu.onReplaceCredential('fixture-replacement-key');
     }
     await vi.waitFor(() => expect(requests.patch).toHaveBeenCalledTimes(1));
     expect(editor.report().checks).toBe(shown.checks);
@@ -887,12 +896,13 @@ it.each(['endpoint', 'key'])(
       )!;
       input.onCommit!('https://new-gateway.example.invalid/v1');
     } else {
-      const field = propsOf<ComponentProps<typeof Field>>(editor.tree(), Field).find(
-        (props) => props.label === 'API key',
-      )!;
-      if (!isValidElement<{ onReplace: (key: string) => void }>(field.children))
-        throw new Error('Key field did not render');
-      field.children.props.onReplace('fixture-replacement-key');
+      const menu = propsOf<ComponentProps<typeof ProviderMoreActionsMenu>>(
+        editor.tree(),
+        ProviderMoreActionsMenu,
+      ).find((props) => props.onReplaceCredential !== undefined);
+      if (!menu?.onReplaceCredential)
+        throw new Error('ProviderMoreActionsMenu did not render with credential action');
+      menu.onReplaceCredential('fixture-replacement-key');
     }
     await vi.waitFor(() => expect(requests.patch).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => {
@@ -916,12 +926,13 @@ it('C22: a legacy check finishing after a confirmed connection change is dropped
   editor.start();
   expect(editor.report().checks['small-model']).toMatchObject({ phase: 'running' });
   requests.patch.mockResolvedValueOnce({ ...legacy, updatedAt: 2 });
-  const field = propsOf<ComponentProps<typeof Field>>(editor.tree(), Field).find(
-    (props) => props.label === 'API key',
-  )!;
-  if (!isValidElement<{ onReplace: (key: string) => void }>(field.children))
-    throw new Error('Key field did not render');
-  field.children.props.onReplace('fixture-replacement-key');
+  const menu = propsOf<ComponentProps<typeof ProviderMoreActionsMenu>>(
+    editor.tree(),
+    ProviderMoreActionsMenu,
+  ).find((props) => props.onReplaceCredential !== undefined);
+  if (!menu?.onReplaceCredential)
+    throw new Error('ProviderMoreActionsMenu did not render with credential action');
+  menu.onReplaceCredential('fixture-replacement-key');
   await vi.waitFor(() => expect(requests.patch).toHaveBeenCalledTimes(1));
   const { configurationFingerprint: _result, ...result } = OK;
   finish(result);

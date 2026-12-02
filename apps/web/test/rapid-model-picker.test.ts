@@ -5,7 +5,16 @@ import {
   type ProviderRecord,
 } from '@cairn/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, createElement as h, type ComponentProps, type MouseEvent, type ReactNode, useLayoutEffect } from 'react';
+import {
+  act,
+  cloneElement,
+  createElement as h,
+  type ComponentProps,
+  type MouseEvent,
+  type ReactElement,
+  type ReactNode,
+  useLayoutEffect,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
@@ -46,6 +55,22 @@ vi.mock('../src/api/provider.js', () => ({ useLiveData: () => ({ live: true, tea
 vi.mock('../src/resources/add-provider-flow.js', () => ({ AddProviderFlow: () => null }));
 vi.mock('../src/components/icon-tooltip.js', () => ({
   IconTooltip: ({ trigger }: { trigger: ReactNode }) => trigger,
+}));
+vi.mock('../src/components/ui/tooltip.js', () => ({
+  Tooltip: ({ children }: { children: ReactNode }) => children,
+  TooltipTrigger: ({ render, children }: { render?: ReactElement; children?: ReactNode }) =>
+    render ? cloneElement(render, undefined, children) : (children ?? null),
+  TooltipContent: () => null,
+  TooltipProvider: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock('../src/components/ui/dropdown-menu.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/components/ui/dropdown-menu.js')>()),
+  DropdownMenu: ({ children }: { children: ReactNode }) => children,
+  DropdownMenuTrigger: ({ render }: { render?: ReactNode }) => render ?? null,
+}));
+vi.mock('../src/components/menu-keys.js', () => ({
+  KeyedMenuContent: () => null,
+  KeyedMenuItem: () => null,
 }));
 vi.mock('../src/components/ui/alert-dialog-shell.js', () => ({
   AlertDialogActions: () => null,

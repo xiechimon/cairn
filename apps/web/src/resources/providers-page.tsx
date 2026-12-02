@@ -4,6 +4,7 @@ import {
   currentQuotaWindows,
   DEVIN_TOKEN_LIFETIME_MS,
   devinSubscriptionModelSchema,
+  distinctAccountName,
   type ManagedUpdateRuntime,
   type ModelSource,
   type ModelSourceModel,
@@ -13,11 +14,10 @@ import {
   type ProviderRecord,
   type ProviderTestResult,
   type RoutingConnection,
-  subscriptionDisplayName,
   type TeamProviderTestResult,
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { Cpu } from 'lucide-react';
+import { Cpu, Plus } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { Verification } from '../api/account-verification.js';
@@ -183,7 +183,8 @@ function teamEntries(
     return {
       item: {
         id: `provider:${record.id}`,
-        name: subscriptionDisplayName(record.label, record.accountName),
+        name: record.label,
+        secondary: distinctAccountName(record.label, record.accountName),
         Mark: providerMark(record),
         status: parts.join(' · '),
         ...status,
@@ -245,7 +246,8 @@ function subscriptionEntries(
     return {
       item: {
         id: `subscription:${account.id}`,
-        name: subscriptionDisplayName(account.label, account.accountName),
+        name: account.label,
+        secondary: distinctAccountName(account.label, account.accountName),
         Mark: VENDORS[account.vendor].Mark,
         status: subscriptionSummary(shown.length, deps.t),
         ...status,
@@ -961,6 +963,18 @@ export function ProvidersSection() {
             setParams({ item: id });
           }}
           onReorder={reorder}
+          footer={
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start gap-2 text-content-secondary hover:text-foreground pointer-coarse:h-11 pointer-coarse:min-h-11"
+              data-testid="routing-add-provider"
+              onClick={() => setAddView('picker')}
+            >
+              <Plus aria-hidden className="size-4" />
+              {t('添加服务商')}
+            </Button>
+          }
           empty={
             <QueryBoundary
               query={
@@ -982,6 +996,11 @@ export function ProvidersSection() {
                   icon={Cpu}
                   className="[&_p]:break-keep"
                   title={t('尚未添加服务商')}
+                  action={{
+                    label: t('添加服务商'),
+                    onClick: () => setAddView('picker'),
+                    testId: 'routing-add-provider',
+                  }}
                 />
               }
             >

@@ -70,16 +70,19 @@ test(`connects, verifies and deletes a subscription on the providers page (${loc
   await expect(detail.getByTestId('provider-rename')).toBeVisible();
 
   const remove = locale === 'zh' ? '移除' : 'Remove';
-  const removeButton = detail.getByRole('button', { name: remove, exact: true });
+  const more = detail.getByTestId('provider-more-actions');
   const confirm = page.getByRole('alertdialog');
-  await removeButton.click();
+  await more.click();
+  await page.getByRole('menuitem', { name: remove, exact: true }).click();
   await expect(confirm).toContainText('Personal Claude');
   await confirm.getByRole('button', { name: locale === 'zh' ? '取消' : 'Cancel', exact: true }).click();
   await expect(row).toBeVisible();
-  await removeButton.click();
+  await more.click();
+  await page.getByRole('menuitem', { name: remove, exact: true }).click();
   await confirm.getByRole('button', { name: remove, exact: true }).click();
   await expect(page.getByText(locale === 'zh' ? '移除失败，请重试。' : 'Could not remove. Try again.')).toBeVisible();
-  await removeButton.click();
+  await more.click();
+  await page.getByRole('menuitem', { name: remove, exact: true }).click();
   await confirm.getByRole('button', { name: remove, exact: true }).click();
   await expect(row).toHaveCount(0);
 });
@@ -326,11 +329,12 @@ test('replaces an existing Claude subscription token in place via Credential row
   });
 
   await page.goto('/app/resources/providers');
-  const card = page.getByTestId('subscription-credential-card');
-  await expect(card).toBeVisible();
-  await card.getByTestId('key-replace-button').click();
-  await card.getByTestId('key-replace-input').fill(newToken);
-  await card.getByTestId('key-replace-save').click();
+  await expect(page.getByTestId('subscription-credential-card')).toHaveCount(0);
+  await page.getByTestId('provider-more-actions').click();
+  await expect(page.getByRole('menu')).toContainText('更换凭据');
+  await page.getByTestId('key-replace-button').click();
+  await page.getByTestId('key-replace-input').fill(newToken);
+  await page.getByTestId('key-replace-save').click();
 
   await expect(page.getByText('已更新凭据')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(newToken);

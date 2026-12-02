@@ -89,7 +89,7 @@ for (const width of [360, 390]) {
       ];
       for (const url of pages) {
         await page.goto(url);
-        await page.locator('.settings-card, [data-testid="machine-item"], [data-testid="routing-settings-empty"]').first().waitFor();
+        await page.locator('.settings-card, [data-testid="machine-item"], [data-testid="provider-list"], [data-testid="providers-empty"], [data-testid="routing-settings-empty"]').first().waitFor();
         const report = await page.evaluate(() => {
           const col = document.querySelector('[data-testid="page-col"]');
           const problems: string[] = [];

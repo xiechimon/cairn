@@ -532,20 +532,22 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     });
     await page.keyboard.press('Escape');
 
+    await page.getByTestId('provider-instance').filter({ hasText: 'Relay connection' }).click();
+    const editor = page.getByTestId('provider-editor');
+    await expect(editor.getByTestId('provider-test-all')).toBeVisible();
+    const addButton = page.getByTestId('routing-add-provider');
+    await expectNoLayoutShift(page, addButton, 'routing provider test-all loading -> failed popover', async () => {
+      await editor.getByTestId('provider-test-all').click();
+      await expect(page.getByTestId('model-test-result')).toHaveAttribute('data-phase', 'failed');
+    });
+    await page.keyboard.press('Escape');
+
+    await page.getByTestId('routing-tab-routing').click();
     const freq = page.getByTestId('frequent-models');
     await expectNoLayoutShift(page, freq, 'routing rule save failure toast', async () => {
       await page.getByTestId('routing-rule-new-coordinator').locator('.routing-rule-model-select').click();
       await page.locator('.routing-rule-model-row').first().click();
       await expect(page.locator('[data-sonner-toast]').filter({ hasText: '保存失败，请重试。' })).toBeVisible();
-    });
-
-    await page.getByTestId('provider-instance').filter({ hasText: 'Relay connection' }).click();
-    const editor = page.getByTestId('provider-editor');
-    await expect(editor.getByTestId('provider-test-all')).toBeVisible();
-    const manageHeading = editor.getByRole('heading', { name: '管理' });
-    await expectNoLayoutShift(page, manageHeading, 'routing provider test-all loading -> failed popover', async () => {
-      await editor.getByTestId('provider-test-all').click();
-      await expect(page.getByTestId('model-test-result')).toHaveAttribute('data-phase', 'failed');
     });
   });
 

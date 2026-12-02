@@ -787,7 +787,7 @@ test('dismisses stale verify popover when login finishes elsewhere via SSE, refr
     }
   });
   await expect(detail).toHaveAttribute('data-tone', 'ok');
-  await expect(detail.getByTestId('subscription-status')).toHaveText('已在 studioMac 登录');
+  await expect(detail.getByTestId('subscription-status')).toHaveCount(0);
   await expect(detail.getByTestId('subscription-models-summary')).toHaveText('2 个');
   await expect(feedback).toHaveCount(0);
 });
