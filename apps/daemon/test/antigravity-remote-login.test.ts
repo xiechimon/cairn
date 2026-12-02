@@ -50,7 +50,7 @@ describe('antigravity-remote-login manager', () => {
     await mgr.start('login-1');
     expect(spawnFn).toHaveBeenCalledWith(
       '/usr/local/bin/agy',
-      ['acp', '--login'],
+      ['acp', '--app-data-dir', 'antigravity-acp', '--login'],
       expect.objectContaining({
         stdio: ['pipe', 'pipe', 'pipe'],
       }),
@@ -208,5 +208,26 @@ describe('antigravity-remote-login manager', () => {
       }),
     );
     splitMgr.dispose();
+
+    const customArgsChild = new FakeChildProcess();
+    const customArgsSpawn = vi.fn(() => customArgsChild as never);
+    const customArgsMgr = createAntigravityRemoteLoginManager({
+      resolveInstall: async () => ({
+        binPath: '/opt/agy',
+        args: ['acp', '--app-data-dir', 'custom-acp'],
+      }),
+      reportEvent: async (ev) => {
+        events.push(ev);
+      },
+      spawnFn: customArgsSpawn as never,
+      killProcess: (proc, sig) => proc.kill(sig),
+    });
+    await customArgsMgr.start('login-custom-args');
+    expect(customArgsSpawn).toHaveBeenCalledWith(
+      '/opt/agy',
+      ['acp', '--app-data-dir', 'custom-acp', '--login'],
+      expect.objectContaining({ stdio: ['pipe', 'pipe', 'pipe'] }),
+    );
+    customArgsMgr.dispose();
   });
 });

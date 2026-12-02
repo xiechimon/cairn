@@ -32,8 +32,10 @@ import {
   compareVersions,
   DEFAULT_ANTIGRAVITY_MODELS,
   isInternalAntigravityModelId,
+  sanitizeAccountName,
   type ThinkingLevel,
 } from '@cairn/shared';
+import { readRegularCredentialFile } from '@cairn/shared/credential-profile';
 import {
   ANTIGRAVITY_ACP_ARGS,
   ANTIGRAVITY_CLI_MIN_VERSION,
@@ -644,7 +646,27 @@ export interface AntigravityInstall {
   args: string[];
   source: 'local' | 'managed';
   authenticated: boolean;
+  accountName?: string | null;
   models: AntigravityModel[];
+}
+
+export function readAntigravityAccountName(homeDir: string): string | null {
+  if (homeDir.trim() === '') return null;
+  const acpDir = join(homeDir, '.gemini', 'antigravity-acp');
+  for (const filename of ['antigravity-oauth-token', 'acp_token.json']) {
+    const raw = readRegularCredentialFile(join(acpDir, filename), { singleLink: true });
+    if (raw === null) continue;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) continue;
+      const obj = parsed as { id_token_email?: unknown; email?: unknown };
+      for (const candidate of [obj.id_token_email, obj.email]) {
+        const clean = sanitizeAccountName(candidate);
+        if (clean !== null) return clean;
+      }
+    } catch {}
+  }
+  return null;
 }
 
 export type AntigravityProbeOutcome =
@@ -1070,9 +1092,18 @@ async function probeAntigravityBinary(
       collectingUpdates = false;
       clearTimeout(updateTimer);
       const models = extractAntigravityModels(latestConfigOptions, created);
+      const accountName = readAntigravityAccountName(env.HOME?.trim() || homedir());
       return {
         kind: 'ok',
-        install: { version, binPath, args, source, authenticated: true, models },
+        install: {
+          version,
+          binPath,
+          args,
+          source,
+          authenticated: true,
+          ...(accountName !== null ? { accountName } : {}),
+          models,
+        },
       };
     } catch (error) {
       if (error instanceof AntigravityProbeTimeoutError) return { kind: 'timeout' };

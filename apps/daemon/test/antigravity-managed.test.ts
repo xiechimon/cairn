@@ -14,7 +14,10 @@ import { DEFAULT_ANTIGRAVITY_MODELS } from '@cairn/shared';
 import { ANTIGRAVITY_ACP_ARGS } from '@cairn/shared/managed-bin';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { createAntigravityManaged } from '../src/backend/runtime-channels.js';
+import {
+  createAntigravityManaged,
+  readAntigravityAccountName,
+} from '../src/backend/runtime-channels.js';
 
 const tempDirs: string[] = [];
 function tempDir(prefix: string): string {
@@ -556,5 +559,40 @@ describe('antigravity managed binary resolution', () => {
         thinkingDefault: 'medium',
       },
     ]);
+  });
+
+  test('extracts sanitized non-sensitive accountName from antigravity-acp oauth token on probe', async () => {
+    const dir = tempDir('ag-account-name-');
+    const root = join(dir, 'managed');
+    const fakeHome = join(dir, 'home');
+    const acpDir = join(fakeHome, '.gemini', 'antigravity-acp');
+    mkdirSync(acpDir, { recursive: true });
+    writeFileSync(
+      join(acpDir, 'antigravity-oauth-token'),
+      JSON.stringify({
+        token: { access_token: 'ya29.secret-do-not-expose', refresh_token: '1//secret' },
+        id_token_email: 'ian@example.com',
+      }),
+    );
+    expect(readAntigravityAccountName(fakeHome)).toBe('ian@example.com');
+
+    writeManagedCliInstall(root, '1.5.22', fakeCliSource('1.5.22'));
+    const managed = createAntigravityManaged({
+      root,
+      platform: 'darwin',
+      arch: 'arm64',
+      env: { ...process.env, HOME: fakeHome },
+      fetchImpl: async () => new Response('{}', { status: 500 }),
+    });
+    const install = await managed.probe();
+    expect(install?.authenticated).toBe(true);
+    expect(install?.accountName).toBe('ian@example.com');
+
+    writeFileSync(
+      join(acpDir, 'antigravity-oauth-token'),
+      JSON.stringify({ id_token_email: 'ya29.leaked-token' }),
+    );
+    expect(readAntigravityAccountName(fakeHome)).toBeNull();
+    expect(readAntigravityAccountName(join(dir, 'missing-home'))).toBeNull();
   });
 });

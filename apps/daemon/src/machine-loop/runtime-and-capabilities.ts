@@ -502,6 +502,9 @@ export async function setupMachineRuntimes(opts: {
           version: install.version,
           authenticated: install.authenticated,
           source: install.source,
+          ...(install.accountName !== undefined && install.accountName !== null
+            ? { accountName: install.accountName }
+            : {}),
           models: merged,
         };
       })(),
@@ -801,6 +804,7 @@ export async function setupMachineRuntimes(opts: {
             after === null ||
             before.authenticated !== after.authenticated ||
             before.version !== after.version ||
+            (before.accountName ?? null) !== (after.accountName ?? null) ||
             JSON.stringify(before.models) !== JSON.stringify(after.models);
           if (changed) announcePresence();
         })

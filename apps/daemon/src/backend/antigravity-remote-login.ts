@@ -5,6 +5,7 @@ import {
   extractAntigravityAuthUrlFromOutput,
   type MachineAntigravityLoginEventBody,
 } from '@cairn/shared';
+import { ANTIGRAVITY_ACP_ARGS } from '@cairn/shared/managed-bin';
 import { type AntigravityInstall, antigravityProbeEnv } from './runtime-channels.js';
 
 const DEFAULT_URL_WAIT_MS = 20_000;
@@ -34,7 +35,9 @@ function killProcessGroup(proc: ChildProcess, signal: NodeJS.Signals): void {
 }
 
 export function createAntigravityRemoteLoginManager(deps: {
-  resolveInstall: () => Promise<Pick<AntigravityInstall, 'binPath'> | null>;
+  resolveInstall: () => Promise<
+    (Pick<AntigravityInstall, 'binPath'> & { args?: readonly string[] }) | null
+  >;
   reportEvent: (body: MachineAntigravityLoginEventBody) => Promise<void>;
   onCompleted?: () => Promise<void>;
   spawnFn?: typeof spawn;
@@ -125,9 +128,16 @@ export function createAntigravityRemoteLoginManager(deps: {
       return;
     }
 
+    const loginArgs = [
+      ...(install.args !== undefined && install.args.length > 0
+        ? install.args
+        : ANTIGRAVITY_ACP_ARGS),
+      '--login',
+    ];
+
     let child: ChildProcess;
     try {
-      child = spawnFn(install.binPath, ['acp', '--login'], {
+      child = spawnFn(install.binPath, loginArgs, {
         cwd: homedir(),
         stdio: ['pipe', 'pipe', 'pipe'],
         env: {
