@@ -651,6 +651,7 @@ describe('run trace', () => {
         thread('chief-archived', { archivedAt: T0 }),
         thread('chief-digest-x'),
         thread('chief-memory-x'),
+        thread('chief-background-x'),
       ])
       .run();
     H.s.db
@@ -701,6 +702,7 @@ describe('run trace', () => {
         chiefStep('c-2', T0 + 3_000, { buildId: 'chief-channel' }),
         chiefStep('d-1', T0 + 4_500, { buildId: 'chief-digest-x' }),
         chiefStep('mem-1', T0 + 4_550, { buildId: 'chief-memory-x' }),
+        chiefStep('bg-1', T0 + 4_575, { buildId: 'chief-background-x' }),
         chiefStep('gone-1', T0 + 4_600, { buildId: 'chief-deleted' }),
         {
           id: 'bs-done',
@@ -790,6 +792,7 @@ describe('run trace', () => {
     for (const [internal, turn] of [
       ['chief-digest-x', 'd-1'],
       ['chief-memory-x', 'mem-1'],
+      ['chief-background-x', 'bg-1'],
     ]) {
       expect((await getJson<RunListPage>(`${base}?thread=${internal}`)).runs).toEqual([]);
       await getJson(`${base}/${turn}`, 404);
@@ -1019,5 +1022,141 @@ describe('run trace', () => {
   test('a team with no runs gets an empty first page', async () => {
     const empty = await getJson<RunListPage>(`/api/teams/${H.teamId}/runs`);
     expect(empty).toEqual({ runs: [], nextCursor: null });
+  });
+
+  test('trace metadata includes runPath, promptMeta, and bidirectional Coordinator<->Task linkedRuns', async () => {
+    const now = T0 + 50_000;
+    H.s.db
+      .insert(todo)
+      .values({
+        id: 'todo-linked',
+        teamId: H.teamId,
+        projectId: H.projectId,
+        title: 'Migrate sessions table',
+        phaseAt: now,
+        seqNum: 901,
+        latestBuildId: 'build-linked',
+        sourceBuildId: H.chiefId,
+      })
+      .run();
+    H.s.db
+      .insert(build)
+      .values({
+        id: 'build-linked',
+        todoId: 'todo-linked',
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: now + 100,
+      })
+      .run();
+    H.s.db
+      .insert(step)
+      .values([
+        chiefStep('turn-spawner', now, { claimedAt: now + 10, finishedAt: now + 5_000 }),
+        {
+          id: 'step-linked',
+          buildId: 'build-linked',
+          kind: 'build',
+          status: 'done',
+          prompt: 'Run database migration for sessions',
+          createdAt: now + 120,
+          claimedAt: now + 130,
+          finishedAt: now + 2_000,
+        },
+      ])
+      .run();
+    H.s.db
+      .insert(chiefMessage)
+      .values([
+        chiefRow('owner-turn-spawner', now, 'user', 'Create task to migrate sessions'),
+        chiefRow(
+          transcriptPromptRowId('turn-spawner'),
+          now + 15,
+          'user',
+          'Prompt body for coordinator turn',
+        ),
+        chiefRow('call-create-todo', now + 50, 'assistant', {
+          kind: 'toolcall',
+          call: {
+            id: 'call-create-todo',
+            name: 'create_todo',
+            arguments: { title: 'Migrate sessions table' },
+            result: { id: 'todo-linked', buildId: 'build-linked', title: 'Migrate sessions table' },
+            isError: false,
+            startedAt: now + 50,
+            endedAt: now + 80,
+          },
+        }),
+        chiefRow('call-huge', now + 100, 'assistant', {
+          kind: 'toolcall',
+          call: {
+            id: 'call-huge',
+            name: 'read_file',
+            arguments: { path: 'schema.sql' },
+            result: 'x'.repeat(RUN_TRACE_VALUE_CAP + 300),
+            isError: false,
+            startedAt: now + 100,
+            endedAt: now + 150,
+          },
+        }),
+      ])
+      .run();
+    H.s.db
+      .insert(message)
+      .values({
+        id: 'task-bash-1',
+        conversationId: 'build-linked',
+        role: 'assistant',
+        content: {
+          kind: 'toolcall',
+          call: {
+            id: 'task-bash-1',
+            name: 'bash',
+            arguments: { command: 'pnpm migrate' },
+            result: 'ok',
+            isError: false,
+            startedAt: now + 200,
+            endedAt: now + 500,
+          },
+        },
+        createdAt: now + 200,
+      })
+      .run();
+
+    const turnTraceRes = await getJson<RunTrace>(`/api/teams/${H.teamId}/runs/turn-spawner`);
+    expect(turnTraceRes.runPath).toBe('/app/runs/turn-spawner');
+    expect(turnTraceRes.promptMeta).toMatchObject({
+      promptSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      toolNames: ['create_todo', 'read_file'],
+      toolCount: 2,
+      truncatedItemCount: 1,
+    });
+    expect(turnTraceRes.linkedRuns).toEqual([
+      expect.objectContaining({
+        kind: 'task',
+        id: 'build-linked',
+        runPath: '/app/runs/build-linked',
+        relation: 'spawned',
+        todoId: 'todo-linked',
+      }),
+    ]);
+
+    const taskTraceRes = await getJson<RunTrace>(`/api/teams/${H.teamId}/runs/build-linked`);
+    expect(taskTraceRes.runPath).toBe('/app/runs/build-linked');
+    expect(taskTraceRes.promptMeta).toMatchObject({
+      promptSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      toolNames: ['bash'],
+      toolCount: 1,
+      truncatedItemCount: 0,
+    });
+    expect(taskTraceRes.linkedRuns).toEqual([
+      expect.objectContaining({
+        kind: 'coordinator',
+        id: 'turn-spawner',
+        runPath: '/app/runs/turn-spawner',
+        relation: 'parent',
+        threadId: H.threadId,
+      }),
+    ]);
   });
 });

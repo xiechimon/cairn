@@ -884,10 +884,17 @@ export async function executeChiefTool(
       );
     case 'inspect_run':
       return json(
-        inspectRun(db, ctx.teamId, optStr(params, 'id'), process.env, {
-          threadId: ctx.threadId,
-          chiefId: ctx.chiefId,
-        }),
+        inspectRun(
+          db,
+          ctx.teamId,
+          optStr(params, 'id'),
+          process.env,
+          {
+            threadId: ctx.threadId,
+            chiefId: ctx.chiefId,
+          },
+          optStr(params, 'itemId'),
+        ),
       );
     case 'channel_messages':
       return json(

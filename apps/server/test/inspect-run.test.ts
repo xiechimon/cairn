@@ -965,4 +965,134 @@ describe('inspect_run', () => {
       offlineOwnBrowserMachines: [],
     });
   });
+
+  test('exposes truncatedItemIds, failedItemIds, runPath, and full untruncated itemId drill-down', async () => {
+    const now = nowMs();
+    H.s.db
+      .insert(todo)
+      .values({
+        id: 'todo-deep-err',
+        teamId: H.teamId,
+        projectId: H.projectId,
+        title: 'Migrate sessions table',
+        phaseAt: now,
+        seqNum: 8801,
+        latestBuildId: 'build-deep-err',
+      })
+      .run();
+    H.s.db
+      .insert(build)
+      .values({
+        id: 'build-deep-err',
+        todoId: 'todo-deep-err',
+        withPlan: false,
+        triggerSource: 'user',
+        errorMessage: 'Migration command exited with status 1',
+        createdAt: now - 30_000,
+      })
+      .run();
+    insertStepFixture(H.s.db, {
+      id: 'step-deep-err',
+      buildId: 'build-deep-err',
+      kind: 'build',
+      status: 'failed',
+      prompt: 'Execute drizzle migration',
+      createdAt: now - 30_000,
+      claimedAt: now - 29_000,
+      finishedAt: now - 5_000,
+    });
+    const buriedSecret = `sk-${'m'.repeat(28)}`;
+    const buriedOutput = `${'INFO running step\n'.repeat(260)}FATAL_MIGRATION_ERR: column "tenant_id" missing in table "sessions" token=${buriedSecret}\n`;
+    expect(buriedOutput.length).toBeGreaterThan(4_600);
+    H.s.db
+      .insert(message)
+      .values({
+        id: 'tc-deep-bash',
+        conversationId: 'build-deep-err',
+        role: 'assistant',
+        content: {
+          kind: 'toolcall',
+          call: {
+            id: 'tc-deep-bash',
+            name: 'bash',
+            arguments: { command: 'pnpm db:migrate' },
+            result: buriedOutput,
+            isError: true,
+            startedAt: now - 20_000,
+            endedAt: now - 10_000,
+          },
+        },
+        createdAt: now - 20_000,
+      })
+      .run();
+
+    const summary = (await relay('inspect_run', { id: 'build-deep-err' })) as {
+      runPath?: string;
+      trace?: {
+        runPath?: string;
+        failedItemIds?: string[];
+        truncatedItemIds?: string[];
+        promptMeta?: {
+          promptSha256: string | null;
+          toolNames: string[];
+          toolCount: number;
+          truncatedItemCount: number;
+        } | null;
+      };
+    };
+    expect(summary.runPath).toBe('/app/runs/build-deep-err');
+    expect(summary.trace?.runPath).toBe('/app/runs/build-deep-err');
+    expect(summary.trace?.failedItemIds).toEqual(['tc-deep-bash']);
+    expect(summary.trace?.truncatedItemIds).toEqual(['tc-deep-bash']);
+    expect(summary.trace?.promptMeta).toMatchObject({
+      promptSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      toolNames: ['bash'],
+      toolCount: 1,
+      truncatedItemCount: 1,
+    });
+
+    const itemRes = (await relay('inspect_run', {
+      id: 'build-deep-err',
+      itemId: 'tc-deep-bash',
+    })) as {
+      kind?: string;
+      runId?: string;
+      runPath?: string;
+      item?: { id?: string; kind?: string; truncated?: boolean; result?: unknown };
+    };
+    expect(itemRes).toMatchObject({
+      kind: 'run-item',
+      runId: 'build-deep-err',
+      runPath: '/app/runs/build-deep-err',
+    });
+    expect(itemRes.item?.id).toBe('tc-deep-bash');
+    expect(itemRes.item?.truncated).toBe(false);
+    expect(String(itemRes.item?.result ?? '')).toContain(
+      'FATAL_MIGRATION_ERR: column "tenant_id" missing in table "sessions"',
+    );
+    expect(String(itemRes.item?.result ?? '')).not.toContain(buriedSecret);
+
+    await expect(
+      relay('inspect_run', { id: 'build-deep-err', itemId: 'no-such-item' }),
+    ).rejects.toThrow();
+
+    H.s.db
+      .insert(chiefThread)
+      .values({
+        id: 'chief-background-secret-1',
+        chiefId: H.chiefId,
+        userId: H.userId,
+        teamId: H.teamId,
+        title: 'background side thread',
+        createdAt: now,
+        updatedAt: now,
+        sessionRuntime: 'pi',
+        sessionId: '',
+        sessionOpenedAt: now,
+        toolDefHashes: {},
+        toolResultHashes: {},
+      })
+      .run();
+    await expect(relay('inspect_run', { id: 'chief-background-secret-1' })).rejects.toThrow();
+  });
 });

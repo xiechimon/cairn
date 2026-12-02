@@ -2,11 +2,14 @@ import {
   AUTOMATIC_RETRY_ROW_KIND,
   BUILD_FAILURE_ROW_KIND,
   chiefTurnErrorContentSchema,
+  isChiefSideThreadId,
   isComputerBrowserTool,
   OWN_BROWSER_TOOL,
   type RunTrace,
+  type RunTraceItem,
   type RunUsage,
   redactSecrets,
+  runTracePath,
   type StepFailureDetail,
   systemRowOf,
   unwrapCairnToolCall,
@@ -31,6 +34,7 @@ import {
   todoTransition,
   tokenUsage,
 } from '../db/schema.js';
+import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import {
   type BuildOutcome,
@@ -196,6 +200,7 @@ function traceSummary(trace: RunTrace, steps: readonly StepRow[]) {
     }
   >();
   const failedTools: { name: string; id: string; at: number }[] = [];
+  const truncatedItemIds: string[] = [];
   const errorRows: string[] = [];
   let retries = 0;
 
@@ -220,6 +225,7 @@ function traceSummary(trace: RunTrace, steps: readonly StepRow[]) {
         total.errors += 1;
         failedTools.push({ name: item.name, id: item.id, at: item.at });
       }
+      if (item.truncated) truncatedItemIds.push(item.id);
       if (item.endedAt !== null) total.durationMs += Math.max(0, item.endedAt - item.at);
       tools.set(item.name, total);
       if (item.arguments !== null && item.arguments !== undefined) {
@@ -408,6 +414,7 @@ function traceSummary(trace: RunTrace, steps: readonly StepRow[]) {
     .slice(0, 3);
 
   return {
+    runPath: trace.runPath ?? runTracePath(trace.id),
     startedAt: iso(trace.startedAt),
     finishedAt: iso(trace.finishedAt),
     durationMs: trace.finishedAt === null ? null : trace.finishedAt - trace.startedAt,
@@ -424,6 +431,10 @@ function traceSummary(trace: RunTrace, steps: readonly StepRow[]) {
       modelCalls: modelRows.reduce((sum, model) => sum + model.calls, 0),
       retries,
     },
+    promptMeta: trace.promptMeta ?? null,
+    linkedRuns: trace.linkedRuns ?? [],
+    failedItemIds: [...new Set(failedTools.map((t) => t.id))],
+    truncatedItemIds: [...new Set(truncatedItemIds)],
     tools: toolRows.slice(0, TRACE_TOOLS_MAX),
     models: modelRows,
     usage: trace.usage,
@@ -597,6 +608,7 @@ function inspectBuild(db: Db, row: TeamBuild, focusStepId: string | null, env: N
       context,
     },
     langfuseTraceId: traceExportConfigured(env) ? otlpTraceIdOfBuild(row.id) : null,
+    runPath: runTracePath(row.id),
   };
 }
 
@@ -820,11 +832,13 @@ function inspectTurns(
         onlineAgentBrowserMachines,
       ),
       langfuseTraceId: exporting ? otlpTraceIdOfTurn(t.id) : null,
+      runPath: runTracePath(t.id),
     };
   });
   const failed = lines.find((l) => l.status === 'failed');
   return {
     kind: 'coordinator' as const,
+    ...(focusStepId === null ? {} : { runPath: runTracePath(focusStepId) }),
     thread: { id: thread.id, title: clip(thread.title, 160) },
     cause: failed?.cause ?? lines[0]?.cause ?? 'active',
     evidence:
@@ -905,7 +919,63 @@ function withTrace(
             .orderBy(asc(step.createdAt), asc(step.id))
             .all(),
         );
-  return { ...result, trace: traceSummary(trace, steps) };
+  return {
+    ...result,
+    runPath: trace.runPath ?? runTracePath(trace.id),
+    trace: traceSummary(trace, steps),
+  };
+}
+
+function headTailSlice(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const omitted = text.length - maxChars;
+  const marker = `\n... [truncated ${omitted} chars; keeping head and tail] ...\n`;
+  const budget = Math.max(0, maxChars - marker.length);
+  const headChars = Math.min(2_048, Math.floor(budget / 5));
+  const tailChars = Math.max(0, budget - headChars);
+  return `${text.slice(0, headChars)}${marker}${text.slice(text.length - tailChars)}`;
+}
+
+function inspectRunItem(db: Db, teamId: string, traceId: string, itemId: string) {
+  const fullTrace = readRunTrace(db, teamId, traceId, true);
+  const found = fullTrace.items.find((entry) => entry.id === itemId);
+  if (found === undefined) throw new HttpError(404, `run item ${itemId}`);
+  let item: RunTraceItem = found;
+  let truncated = false;
+  const runPath = fullTrace.runPath ?? runTracePath(fullTrace.id);
+  const wrap = () =>
+    redactSecrets({
+      kind: 'run-item' as const,
+      runId: fullTrace.id,
+      runPath,
+      item,
+      trust: 'untrusted-run-record' as const,
+    }).value as Record<string, unknown>;
+  let payload = wrap();
+  if (Buffer.byteLength(JSON.stringify(payload), 'utf8') > INSPECT_RUN_MAX_OUTPUT_BYTES) {
+    if (item.kind === 'tool') {
+      truncated = true;
+      const rawResult =
+        typeof item.result === 'string' ? item.result : JSON.stringify(item.result ?? null);
+      const rawArgs =
+        typeof item.arguments === 'string'
+          ? item.arguments
+          : JSON.stringify(item.arguments ?? null);
+      item = {
+        ...item,
+        arguments: rawArgs.length > 2_000 ? headTailSlice(rawArgs, 2_000) : item.arguments,
+        result: headTailSlice(rawResult, 16_000),
+        truncated: true,
+      };
+      payload = wrap();
+    } else if ('text' in item && typeof item.text === 'string') {
+      truncated = true;
+      item = { ...item, text: headTailSlice(item.text, 16_000) };
+      payload = wrap();
+    }
+  }
+  const fitted = fitOutput(payload);
+  return truncated ? { ...fitted, truncated: true } : fitted;
 }
 
 export function inspectRun(
@@ -914,7 +984,22 @@ export function inspectRun(
   id: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
   scope?: InspectRunScope,
+  itemId?: string,
 ) {
+  if (itemId !== undefined && itemId.trim() !== '') {
+    if (id === undefined || id.trim() === '')
+      throw new HttpError(400, 'id is required when itemId is provided');
+    const target = resolveRunTarget(db, teamId, id);
+    if (
+      (target.kind === 'thread' || target.kind === 'turn') &&
+      isChiefSideThreadId(target.thread.id)
+    )
+      throw new HttpError(404, `run ${id}`);
+    const traceId =
+      target.kind === 'turn' ? target.stepId : target.kind === 'build' ? target.build.id : null;
+    if (traceId === null) throw new HttpError(404, `run item ${itemId}`);
+    return inspectRunItem(db, teamId, traceId, itemId.trim());
+  }
   if (id === undefined || id.trim() === '') {
     const listing = scope === undefined ? null : runsForCoordinator(db, teamId, scope);
     if (listing === null) return { kind: 'runs', runs: [], note: 'Pass one run id to inspect it.' };
@@ -923,6 +1008,8 @@ export function inspectRun(
     );
   }
   const target = resolveRunTarget(db, teamId, id);
+  if ((target.kind === 'thread' || target.kind === 'turn') && isChiefSideThreadId(target.thread.id))
+    throw new HttpError(404, `run ${id}`);
   if (target.kind === 'unstarted-task')
     return {
       kind: 'task',

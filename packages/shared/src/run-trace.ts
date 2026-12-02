@@ -64,9 +64,33 @@ export const runTraceItemSchema = z.discriminatedUnion('kind', [
 ]);
 export type RunTraceItem = z.infer<typeof runTraceItemSchema>;
 
+export const runPromptMetaSchema = z.object({
+  promptSha256: z.string().nullable(),
+  toolNames: z.array(z.string()),
+  toolCount: z.number().int().nonnegative(),
+  truncatedItemCount: z.number().int().nonnegative(),
+});
+export type RunPromptMeta = z.infer<typeof runPromptMetaSchema>;
+
+export const linkedRunSchema = z.object({
+  kind: z.enum(['coordinator', 'task']),
+  id: z.string(),
+  runPath: z.string(),
+  relation: z.enum(['spawned', 'parent']),
+  todoId: z.string().nullable().optional(),
+  threadId: z.string().nullable().optional(),
+  title: z.string().nullable().optional(),
+});
+export type LinkedRun = z.infer<typeof linkedRunSchema>;
+
+export function runTracePath(id: string): string {
+  return `/app/runs/${encodeURIComponent(id)}`;
+}
+
 export const runTraceSchema = z.object({
   kind: z.enum(['coordinator', 'task']),
   id: z.string(),
+  runPath: z.string().optional(),
   title: z.string(),
   threadId: z.string().nullable(),
   todoId: z.string().nullable(),
@@ -77,6 +101,8 @@ export const runTraceSchema = z.object({
   models: z.array(z.string()),
   usage: runUsageSchema,
   failure: z.object({ text: z.string(), itemId: z.string().nullable() }).nullable(),
+  promptMeta: runPromptMetaSchema.optional(),
+  linkedRuns: z.array(linkedRunSchema).optional(),
   items: z.array(runTraceItemSchema),
 });
 
@@ -90,6 +116,7 @@ export const RUN_PROBLEM_STATUSES: readonly RunStatus[] = ['failed', 'stopped', 
 export const runListRowSchema = z.object({
   id: z.string(),
   kind: z.enum(['coordinator', 'task']),
+  runPath: z.string().optional(),
   threadId: z.string().nullable(),
   at,
   status: z.enum(RUN_STATUSES),

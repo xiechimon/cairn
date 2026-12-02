@@ -1,18 +1,26 @@
+import { createHash } from 'node:crypto';
 import {
   AUTOMATIC_RETRY_ROW_KIND,
   BUILD_FAILURE_ROW_KIND,
+  CHIEF_BACKGROUND_THREAD_ID_PREFIX,
+  CHIEF_DIGEST_THREAD_ID_PREFIX,
+  CHIEF_MEMORY_THREAD_ID_PREFIX,
   COMPACTION_BOUNDARY_ROW_KIND,
   chiefTurnErrorContentSchema,
   imPlatformOfTranscriptRow,
+  isChiefSideThreadId,
+  type LinkedRun,
   modelCallRowSchema,
   RUN_TRACE_VALUE_CAP,
   type RunListPage,
   type RunListRow,
+  type RunPromptMeta,
   type RunStatus,
   type RunTrace,
   type RunTraceItem,
   type RunUsage,
   redactSecrets,
+  runTracePath,
   systemRowOf,
   transcriptPromptRowId,
 } from '@cairn/shared';
@@ -267,6 +275,159 @@ function sumUsage(rows: readonly RunUsage[]): RunUsage {
   );
 }
 
+function sha256OfParts(parts: readonly (string | null | undefined)[]): string | null {
+  const joined = parts
+    .map((part) => part?.trim() ?? '')
+    .filter((part) => part !== '')
+    .join('\n---\n');
+  if (joined === '') return null;
+  const redacted = String(redactSecrets(joined).value ?? '');
+  return createHash('sha256').update(redacted).digest('hex');
+}
+
+function metaOf(
+  items: readonly RunTraceItem[],
+  promptParts: readonly (string | null | undefined)[],
+): RunPromptMeta {
+  const toolItems = items.filter(
+    (item): item is Extract<RunTraceItem, { kind: 'tool' }> => item.kind === 'tool',
+  );
+  return {
+    promptSha256: sha256OfParts(promptParts),
+    toolNames: [...new Set(toolItems.map((item) => item.name))].sort(),
+    toolCount: toolItems.length,
+    truncatedItemCount: toolItems.filter((item) => item.truncated).length,
+  };
+}
+
+function parsedToolResult(raw: unknown): Record<string, unknown> | null {
+  if (raw !== null && typeof raw === 'object' && !Array.isArray(raw))
+    return raw as Record<string, unknown>;
+  if (typeof raw !== 'string') return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function linkedRunsForTurn(db: Db, teamId: string, toolRows: readonly Row[]): LinkedRun[] {
+  const links: LinkedRun[] = [];
+  const seen = new Set<string>();
+  for (const row of toolRows) {
+    const call = toolCallOf(row.content);
+    if (call === null || toolName(call.name) !== 'create_todo') continue;
+    const res = parsedToolResult(call.result);
+    if (res === null) continue;
+    const todoId = typeof res.id === 'string' ? res.id : null;
+    let buildId = typeof res.buildId === 'string' ? res.buildId : null;
+    let title = typeof res.title === 'string' ? res.title : null;
+    if (buildId === null && todoId !== null) {
+      const task = db
+        .select({ latestBuildId: todo.latestBuildId, title: todo.title })
+        .from(todo)
+        .where(and(eq(todo.id, todoId), eq(todo.teamId, teamId)))
+        .get();
+      if (task !== undefined) {
+        title = title ?? task.title;
+        buildId =
+          task.latestBuildId ??
+          db
+            .select({ id: build.id })
+            .from(build)
+            .where(eq(build.todoId, todoId))
+            .orderBy(desc(build.createdAt))
+            .get()?.id ??
+          null;
+      }
+    }
+    if (buildId === null || seen.has(buildId)) continue;
+    seen.add(buildId);
+    links.push({
+      kind: 'task',
+      id: buildId,
+      runPath: runTracePath(buildId),
+      relation: 'spawned',
+      todoId,
+      title,
+    });
+  }
+  return links;
+}
+
+function linkedRunsForBuild(db: Db, teamId: string, owner: TeamBuild): LinkedRun[] {
+  const candidates = db
+    .select({
+      id: chiefMessage.id,
+      threadId: chiefMessage.threadId,
+      threadTitle: chiefThread.title,
+      content: chiefMessage.content,
+      createdAt: chiefMessage.createdAt,
+    })
+    .from(chiefMessage)
+    .innerJoin(chiefThread, eq(chiefThread.id, chiefMessage.threadId))
+    .where(
+      and(
+        eq(chiefThread.teamId, teamId),
+        VISIBLE_THREAD,
+        eq(chiefMessage.role, 'assistant'),
+        sql`json_valid(${chiefMessage.content}) and json_extract(${chiefMessage.content}, '$.kind') = 'toolcall'`,
+        sql`(instr(${chiefMessage.content}, ${owner.id}) > 0 or instr(${chiefMessage.content}, ${owner.todoId}) > 0)`,
+      ),
+    )
+    .orderBy(asc(chiefMessage.createdAt))
+    .all();
+  const links: LinkedRun[] = [];
+  const seen = new Set<string>();
+  const stepsByThread = new Map<string, StepRow[]>();
+  for (const candidate of candidates) {
+    const call = toolCallOf(candidate.content);
+    if (call === null || toolName(call.name) !== 'create_todo') continue;
+    const res = parsedToolResult(call.result);
+    if (res === null) continue;
+    if (res.buildId !== owner.id && res.id !== owner.todoId) continue;
+    let threadSteps = stepsByThread.get(candidate.threadId);
+    if (threadSteps === undefined) {
+      threadSteps = db
+        .select()
+        .from(step)
+        .where(and(eq(step.buildId, candidate.threadId), eq(step.kind, 'chief')))
+        .orderBy(asc(step.claimedAt), asc(step.createdAt))
+        .all();
+      stepsByThread.set(candidate.threadId, threadSteps);
+    }
+    let matchedStep: StepRow | undefined;
+    for (let i = 0; i < threadSteps.length; i += 1) {
+      const s = threadSteps[i];
+      if (s === undefined) continue;
+      const nextClaim = threadSteps[i + 1]?.claimedAt ?? Number.MAX_SAFE_INTEGER;
+      if (
+        boundToStep(candidate.id, s.id) ||
+        (s.claimedAt !== null &&
+          candidate.createdAt > s.claimedAt &&
+          candidate.createdAt <= nextClaim)
+      ) {
+        matchedStep = s;
+        break;
+      }
+    }
+    if (matchedStep === undefined || seen.has(matchedStep.id)) continue;
+    seen.add(matchedStep.id);
+    links.push({
+      kind: 'coordinator',
+      id: matchedStep.id,
+      runPath: runTracePath(matchedStep.id),
+      relation: 'parent',
+      threadId: candidate.threadId,
+      title: candidate.threadTitle,
+    });
+  }
+  return links;
+}
+
 function boundToStep(id: string, stepId: string): boolean {
   return (
     id === stepId ||
@@ -295,7 +456,13 @@ function turnWindow(db: Db, row: StepRow) {
   return { start: row.claimedAt, end: next?.claimedAt ?? Number.MAX_SAFE_INTEGER };
 }
 
-function turnTrace(db: Db, thread: TeamThread, stepId: string, capResults: boolean): RunTrace {
+function turnTrace(
+  db: Db,
+  teamId: string,
+  thread: TeamThread,
+  stepId: string,
+  capResults: boolean,
+): RunTrace {
   const found = db
     .select({ row: step, quotaBlock: stepQuota.quotaBlock, ranModel: stepQuota.ranModel })
     .from(step)
@@ -385,9 +552,18 @@ function turnTrace(db: Db, thread: TeamThread, stepId: string, capResults: boole
   const owner = items.find((i) => i.kind === 'user');
   const status = turnStatus(db, row);
   const quiet = status === 'done' && readSchedule(db, stepId).noUpdate === true;
+  const finalItems = capResults ? withPreviewBudget(items) : items;
+  const promptItems = items
+    .filter((i): i is Extract<RunTraceItem, { kind: 'prompt' }> => i.kind === 'prompt')
+    .map((i) => i.text);
+  const promptParts = promptItems.length > 0 ? promptItems : [row.prompt];
+  const toolRows = rows.filter(
+    (m) => !relays.has(m.id) && m.role === 'assistant' && m.createdAt > start && m.createdAt <= end,
+  );
   return {
     kind: 'coordinator',
     id: stepId,
+    runPath: runTracePath(stepId),
     title: owner?.kind === 'user' ? firstLineOf(owner.text) : thread.title,
     threadId: thread.id,
     todoId: null,
@@ -404,7 +580,9 @@ function turnTrace(db: Db, thread: TeamThread, stepId: string, capResults: boole
     ],
     usage: sumUsage(usageRows),
     failure: failureOf(items),
-    items: capResults ? withPreviewBudget(items) : items,
+    promptMeta: metaOf(finalItems, promptParts),
+    linkedRuns: linkedRunsForTurn(db, teamId, toolRows),
+    items: finalItems,
   };
 }
 
@@ -446,7 +624,7 @@ function systemItem(row: Row): RunTraceItem | null {
     : { kind: 'note', id: row.id, at: row.createdAt, text };
 }
 
-function buildTrace(db: Db, owner: TeamBuild, capResults: boolean): RunTrace {
+function buildTrace(db: Db, teamId: string, owner: TeamBuild, capResults: boolean): RunTrace {
   const steps = db
     .select({ row: step, quotaBlock: stepQuota.quotaBlock, ranModel: stepQuota.ranModel })
     .from(step)
@@ -531,9 +709,15 @@ function buildTrace(db: Db, owner: TeamBuild, capResults: boolean): RunTrace {
     status === 'done' &&
     steps.length > 0 &&
     steps.some((s) => s.status === 'done' && readSchedule(db, s.id).noUpdate === true);
+  const finalItems = capResults ? withPreviewBudget(items) : items;
+  const promptItems = items
+    .filter((i): i is Extract<RunTraceItem, { kind: 'prompt' }> => i.kind === 'prompt')
+    .map((i) => i.text);
+  const promptParts = promptItems.length > 0 ? promptItems : steps.map((s) => s.prompt);
   return {
     kind: 'task',
     id: owner.id,
+    runPath: runTracePath(owner.id),
     title: `#${owner.seqNum} ${owner.title}`,
     threadId: null,
     todoId: owner.todoId,
@@ -550,19 +734,21 @@ function buildTrace(db: Db, owner: TeamBuild, capResults: boolean): RunTrace {
     ],
     usage: sumUsage(usage),
     failure: failureOf(items),
-    items: capResults ? withPreviewBudget(items) : items,
+    promptMeta: metaOf(finalItems, promptParts),
+    linkedRuns: linkedRunsForBuild(db, teamId, owner),
+    items: finalItems,
   };
 }
 
 export function readRunTrace(db: Db, teamId: string, id: string, full: boolean): RunTrace {
   const target = resolveRunTarget(db, teamId, id);
-  if (target.kind === 'turn' && /^(chief-digest-|chief-memory-)/.test(target.thread.id))
+  if (target.kind === 'turn' && isChiefSideThreadId(target.thread.id))
     throw new HttpError(404, `run ${id}`);
   const trace =
     target.kind === 'turn'
-      ? turnTrace(db, target.thread, target.stepId, !full)
+      ? turnTrace(db, teamId, target.thread, target.stepId, !full)
       : target.kind === 'build' && (target.stepId !== null || target.build.id === id)
-        ? buildTrace(db, target.build, !full)
+        ? buildTrace(db, teamId, target.build, !full)
         : null;
   if (trace === null) throw new HttpError(404, `run ${id}`);
   return redactSecrets(trace).value as RunTrace;
@@ -605,8 +791,9 @@ export interface RunListQuery {
 type Cursor = { at: number; id: string };
 
 const VISIBLE_THREAD = and(
-  notLike(chiefThread.id, 'chief-digest-%'),
-  notLike(chiefThread.id, 'chief-memory-%'),
+  notLike(chiefThread.id, `${CHIEF_DIGEST_THREAD_ID_PREFIX}%`),
+  notLike(chiefThread.id, `${CHIEF_MEMORY_THREAD_ID_PREFIX}%`),
+  notLike(chiefThread.id, `${CHIEF_BACKGROUND_THREAD_ID_PREFIX}%`),
 ) as SQL;
 
 const stepOf = (column: AnySQLiteColumn) =>
@@ -683,6 +870,7 @@ function turnRows(
     return {
       id: row.id,
       kind: 'coordinator',
+      runPath: runTracePath(row.id),
       threadId,
       at: row.createdAt,
       status,
@@ -746,6 +934,7 @@ function taskRowOf(db: Db, row: TaskRow): RunListRow {
   return {
     id: row.id,
     kind: 'task',
+    runPath: runTracePath(row.id),
     threadId: null,
     at: row.at,
     status,
