@@ -54,15 +54,34 @@ export type CampaignMode = 'control-discard' | 'control-keep' | 'real';
 
 export interface CampaignPlan {
   mode: CampaignMode;
-  root: ExperimentPolicy;
+  root: ExperimentPolicy | { version: 1 };
   proposal: ExperimentPolicy;
 }
 
-export function campaignPlan(mode: CampaignMode, proposalPath?: string): CampaignPlan {
+function readBaselinePolicy(baselinePath?: string): ExperimentPolicy | { version: 1 } {
+  if (baselinePath === undefined) return { version: 1 };
+  const raw = JSON.parse(readFileSync(resolve(baselinePath), 'utf8')) as {
+    version?: number;
+    coordinatorAppendix?: string;
+    runnerAppendix?: string;
+    policy?: unknown;
+  };
+  const payload = raw.policy ?? raw;
+  const hasAppendix =
+    typeof (payload as { coordinatorAppendix?: unknown }).coordinatorAppendix === 'string' ||
+    typeof (payload as { runnerAppendix?: unknown }).runnerAppendix === 'string';
+  return hasAppendix ? parseExperimentPolicy(payload) : { version: 1 };
+}
+
+export function campaignPlan(
+  mode: CampaignMode,
+  proposalPath?: string,
+  baselinePath?: string,
+): CampaignPlan {
   if (proposalPath !== undefined) {
     return {
       mode,
-      root: REAL_GAIN,
+      root: readBaselinePolicy(baselinePath),
       proposal: parseExperimentPolicy(JSON.parse(readFileSync(resolve(proposalPath), 'utf8'))),
     };
   }
@@ -93,7 +112,11 @@ export async function runCampaign(options: {
   const exam = EXAM;
   const modelId = `${options.model.provider}/${options.model.modelId}`;
   if (!existsSync(resolve(options.dir, 'state.json'))) {
-    openCampaign(options.dir, { exam, model: modelId, retained: options.plan.root });
+    const initialRetained =
+      'coordinatorAppendix' in options.plan.root || 'runnerAppendix' in options.plan.root
+        ? options.plan.root
+        : null;
+    openCampaign(options.dir, { exam, model: modelId, retained: initialRetained });
   }
   propose(options.dir, exam, options.plan.proposal);
   const screen = screenSet(exam);
@@ -179,7 +202,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const model = cliModelFromEnv();
   if (model === null)
     throw new Error('eval: set EVAL_ARM_CLI and EVAL_ARM_MODEL_ID for the campaign arm');
-  const plan = campaignPlan(mode, arg('proposal'));
+  const plan = campaignPlan(mode, arg('proposal'), arg('baseline'));
   const result = await runCampaign({
     dir,
     plan,

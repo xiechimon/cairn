@@ -1,6 +1,9 @@
+import { spawnSync } from 'node:child_process';
+
 export const PROPOSER_MAX_CANDIDATES = 2;
 export const PROPOSER_MAX_COST_USD = 0.02;
 export const PROPOSER_MAX_TOKENS = 30_000;
+export const DEFAULT_REFLECT_MODEL = 'opencode-go/deepseek-v4.1-flash';
 
 export function selectTargetRole(clusters = [], iteration = 0) {
   const top = clusters[0];
@@ -28,8 +31,98 @@ export function buildReflectionPrompt({ basePolicy, clusters, targetRole }) {
     `Current appendix (${currentAppendix.length} chars): ${currentAppendix || '(none)'}`,
     'Sanitized failure clusters (no paths, tokens, or case IDs):',
     clusterLines || '(none)',
-    'Propose up to 2 incremental rules (delta <= 600 chars) addressing only the top failure pattern.',
+    'Return ONLY valid JSON matching {"candidates":[{"rationale":"...","policy":{"version":1,"coordinatorAppendix?":"...","runnerAppendix?":"..."}}]}.',
+    `Propose up to 2 incremental rules (delta <= 600 chars) targeting ${targetRole === 'coordinator' ? 'coordinatorAppendix' : 'runnerAppendix'} to address the top failure pattern.`,
+    'Do not include repository paths, exam case IDs, environment variable names, or self-contradictory directives.',
   ].join('\n');
+}
+
+export function parseOpencodeJsonOutput(stdout) {
+  let text = '';
+  let input = 0;
+  let output = 0;
+  let cacheRead = 0;
+  let costUsd = 0;
+  for (const line of String(stdout ?? '').split('\n')) {
+    if (!line.startsWith('{')) continue;
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (event?.type === 'text' && typeof event?.part?.text === 'string') {
+      text += event.part.text;
+    } else if (event?.type === 'step_finish' && event?.part?.tokens) {
+      input += Number(event.part.tokens.input ?? 0);
+      output += Number(event.part.tokens.output ?? 0);
+      cacheRead += Number(event.part.tokens.cache?.read ?? 0);
+      costUsd += Number(event.part.cost ?? 0);
+    }
+  }
+  return { text: text.trim(), tokens: input + output + cacheRead, costUsd };
+}
+
+export function extractReflectionJson(rawText) {
+  const trimmed = String(rawText ?? '').trim();
+  if (!trimmed) throw new Error('reflection returned empty output');
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
+  const candidateText = (fenced ? fenced[1] : trimmed).trim();
+  let parsed;
+  try {
+    parsed = JSON.parse(candidateText);
+  } catch {
+    const start = candidateText.indexOf('{');
+    const end = candidateText.lastIndexOf('}');
+    if (start < 0 || end <= start) {
+      throw new Error('reflection output is not valid JSON');
+    }
+    parsed = JSON.parse(candidateText.slice(start, end + 1));
+  }
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.candidates)) {
+    throw new Error('reflection JSON missing candidates array');
+  }
+  return parsed.candidates;
+}
+
+export function createOpencodeReflector({
+  command = process.env.EVAL_REFLECT_CLI?.trim() || 'opencode',
+  model = process.env.EVAL_REFLECT_MODEL?.trim() || DEFAULT_REFLECT_MODEL,
+  timeoutMs = 90_000,
+  spawnImpl = spawnSync,
+} = {}) {
+  return async ({ prompt }) => {
+    let totalCostUsd = 0;
+    let totalTokens = 0;
+    let currentPrompt = prompt;
+    let lastError = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const res = spawnImpl(
+        command,
+        ['run', currentPrompt, '--model', model, '--format', 'json', '--archived'],
+        { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 },
+      );
+      if (res.error) throw res.error;
+      const parsed = parseOpencodeJsonOutput(res.stdout);
+      totalCostUsd += parsed.costUsd;
+      totalTokens += parsed.tokens;
+      if (res.status !== 0) {
+        throw new Error(
+          `reflection CLI exited ${res.status}: ${String(res.stderr || res.stdout)
+            .trim()
+            .slice(-400)}`,
+        );
+      }
+      try {
+        const candidates = extractReflectionJson(parsed.text);
+        return { costUsd: totalCostUsd, tokens: totalTokens, candidates };
+      } catch (error) {
+        lastError = error;
+        currentPrompt = `${prompt}\n\nYour previous reply could not be parsed (${error instanceof Error ? error.message : String(error)}). Output ONLY a raw JSON object with a "candidates" array.`;
+      }
+    }
+    throw lastError ?? new Error('reflection failed to produce valid JSON');
+  };
 }
 
 function defaultOfflineProposal({ basePolicy, clusters, targetRole }) {
@@ -71,6 +164,7 @@ export async function proposeCandidates({
   iteration = 0,
   targetRole,
   reflectImpl,
+  allowOfflineFallback = false,
   maxCandidates = PROPOSER_MAX_CANDIDATES,
   maxCostUsd = PROPOSER_MAX_COST_USD,
   maxTokens = PROPOSER_MAX_TOKENS,
@@ -78,10 +172,15 @@ export async function proposeCandidates({
   const role = targetRole ?? selectTargetRole(clusters, iteration);
   const prompt = buildReflectionPrompt({ basePolicy, clusters, targetRole: role });
 
-  const raw =
+  const reflector =
     typeof reflectImpl === 'function'
-      ? await reflectImpl({ prompt, basePolicy, clusters, targetRole: role, iteration })
-      : defaultOfflineProposal({ basePolicy, clusters, targetRole: role });
+      ? reflectImpl
+      : allowOfflineFallback
+        ? ({ basePolicy: bp, clusters: cl, targetRole: r }) =>
+            defaultOfflineProposal({ basePolicy: bp, clusters: cl, targetRole: r })
+        : createOpencodeReflector();
+
+  const raw = await reflector({ prompt, basePolicy, clusters, targetRole: role, iteration });
 
   const costUsd = Number(raw?.costUsd ?? 0);
   const tokens = Number(raw?.tokens ?? 0);

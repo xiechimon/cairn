@@ -180,6 +180,7 @@ writeFileSync(join(process.cwd(), 'src', 'sum.mjs'), 'export const add = (a, b) 
     expect(customResult.passed).toBe(true);
     const customArgs = JSON.parse(readFileSync(customCapture, 'utf8')) as string[];
     expect(customArgs[0]).toBe('run');
+    expect(customArgs).toContain('--archived');
     expect(customArgs[1]).toContain(
       'CUSTOM_SYSTEM_RULE: verify the exact assertion before editing.',
     );

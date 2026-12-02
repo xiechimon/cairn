@@ -389,9 +389,17 @@ export interface ArmOutcome {
   passed: boolean;
 }
 
+function medianNumber(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[mid] ?? 0;
+  return ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
+
 export async function runPolicyArm(options: {
   families: ExamFamily[];
-  policy: ExperimentPolicy;
+  policy: ExperimentPolicy | { version: 1 };
   model: CliModel;
   concurrency?: number;
   arm: 'baseline' | 'candidate';
@@ -401,13 +409,21 @@ export async function runPolicyArm(options: {
   wallMs: number;
   costUsd: number;
   tokens: number;
+  medianTokens: number;
+  medianWallMs: number;
+  ownerInterruptions: number;
+  criticalRegressions: number;
 }> {
+  const runnerAppendix =
+    'runnerAppendix' in options.policy ? options.policy.runnerAppendix : undefined;
   const systemPrompt =
-    options.policy.runnerAppendix === undefined
+    runnerAppendix === undefined
       ? options.model.systemPrompt
-      : `${options.model.systemPrompt ?? ''}\n\n${options.policy.runnerAppendix}`;
+      : `${options.model.systemPrompt ?? ''}\n\n${runnerAppendix}`;
   const model: CliModel = { ...options.model, systemPrompt };
   const outcomes = new Map<string, boolean>();
+  const caseTokens: number[] = [];
+  const caseWallMs: number[] = [];
   let starts = 0;
   let wallMs = 0;
   let costUsd = 0;
@@ -426,10 +442,14 @@ export async function runPolicyArm(options: {
           model,
         });
         starts += 1;
-        wallMs += Date.now() - started;
+        const elapsedMs = outcome.launch?.wallMs ?? Date.now() - started;
+        wallMs += elapsedMs;
+        caseWallMs.push(elapsedMs);
         const usage = outcome.launch?.usage;
+        const caseTokenTotal = (usage?.input ?? 0) + (usage?.output ?? 0) + (usage?.cacheRead ?? 0);
         costUsd += usage?.costUsd ?? 0;
-        tokens += (usage?.input ?? 0) + (usage?.output ?? 0) + (usage?.cacheRead ?? 0);
+        tokens += caseTokenTotal;
+        caseTokens.push(caseTokenTotal);
         outcomes.set(family.id, outcome.passed);
       } finally {
         materialized.cleanup();
@@ -439,7 +459,17 @@ export async function runPolicyArm(options: {
   await Promise.all(
     Array.from({ length: Math.min(options.concurrency ?? 4, options.families.length) }, worker),
   );
-  return { outcomes, starts, wallMs, costUsd, tokens };
+  return {
+    outcomes,
+    starts,
+    wallMs,
+    costUsd,
+    tokens,
+    medianTokens: medianNumber(caseTokens),
+    medianWallMs: medianNumber(caseWallMs),
+    ownerInterruptions: 0,
+    criticalRegressions: 0,
+  };
 }
 
 export function pairsFor(baseline: Map<string, boolean>, candidate: Map<string, boolean>): Pair[] {

@@ -8,6 +8,7 @@ import { build, memoryCorrection, project, step, team } from '../db/schema.js';
 import { includingArchived } from './active-records.js';
 
 export const DEFAULT_SIGNAL_WINDOW_DAYS = 7;
+export const DEFAULT_CANARY_WINDOW_HOURS = 24;
 export const DEFAULT_MAX_SIGNAL_CLUSTERS = 10;
 
 export interface FailureCluster {
@@ -94,6 +95,122 @@ function inferBuildStepTargetRole(
     return 'runner';
   }
   return 'coordinator';
+}
+
+export interface CanaryWindowMetrics {
+  version: 1;
+  generatedAt: string;
+  windowHours: number;
+  buildCount: number;
+  failedBuilds: number;
+  timeoutBuilds: number;
+  failureRate: number;
+  timeoutRate: number;
+  sameRuleCorrections24h: number;
+}
+
+const TIMEOUT_CODE_RE = /timeout|stall|dead_turn/i;
+
+export function collectCanaryWindowMetrics(
+  db: Db,
+  options: {
+    nowMs?: number;
+    windowHours?: number;
+    sameRuleWindowHours?: number;
+  } = {},
+): CanaryWindowMetrics {
+  const now = options.nowMs ?? Date.now();
+  const windowHours = options.windowHours ?? DEFAULT_CANARY_WINDOW_HOURS;
+  const sameRuleWindowHours = options.sameRuleWindowHours ?? DEFAULT_CANARY_WINDOW_HOURS;
+  const buildSince = now - windowHours * 60 * 60 * 1000;
+  const correctionSince = now - sameRuleWindowHours * 60 * 60 * 1000;
+
+  const builds = db
+    .select({
+      id: build.id,
+      failureCode: build.failureCode,
+      retryParkReason: build.retryParkReason,
+      createdAt: build.createdAt,
+    })
+    .from(build)
+    .where(gte(build.createdAt, buildSince))
+    .all();
+
+  const recentSteps = db
+    .select({
+      buildId: step.buildId,
+      status: step.status,
+      failureCode: step.failureCode,
+      stallState: step.stallState,
+    })
+    .from(step)
+    .where(gte(step.createdAt, buildSince))
+    .all();
+
+  const failedStepBuilds = new Set<string>();
+  const timeoutStepBuilds = new Set<string>();
+  for (const row of recentSteps) {
+    if (row.status === 'failed') {
+      failedStepBuilds.add(row.buildId);
+      const cause = row.stallState?.lastCause ?? '';
+      if (
+        (row.failureCode !== null && TIMEOUT_CODE_RE.test(row.failureCode)) ||
+        cause === 'dead_turn' ||
+        TIMEOUT_CODE_RE.test(cause)
+      ) {
+        timeoutStepBuilds.add(row.buildId);
+      }
+    }
+  }
+
+  let failedBuilds = 0;
+  let timeoutBuilds = 0;
+  for (const row of builds) {
+    const isTimeout =
+      (row.failureCode !== null && TIMEOUT_CODE_RE.test(row.failureCode)) ||
+      (row.retryParkReason !== null && TIMEOUT_CODE_RE.test(row.retryParkReason)) ||
+      timeoutStepBuilds.has(row.id);
+    const isFailed =
+      row.failureCode !== null || row.retryParkReason !== null || failedStepBuilds.has(row.id);
+    if (isFailed) failedBuilds += 1;
+    if (isTimeout) timeoutBuilds += 1;
+  }
+
+  const corrections = db
+    .select({
+      pointedRule: memoryCorrection.pointedRule,
+      inTurnIndex: memoryCorrection.inTurnIndex,
+    })
+    .from(memoryCorrection)
+    .where(
+      and(eq(memoryCorrection.inTurnIndex, true), gte(memoryCorrection.createdAt, correctionSince)),
+    )
+    .all();
+
+  const ruleCounts = new Map<string, number>();
+  let sameRuleCorrections24h = 0;
+  for (const row of corrections) {
+    const normalized = sanitizeSignalText(row.pointedRule?.trim() || 'unspecified_correction')
+      .toLowerCase()
+      .trim();
+    const key = normalized || 'unspecified_correction';
+    const nextCount = (ruleCounts.get(key) ?? 0) + 1;
+    ruleCounts.set(key, nextCount);
+    if (nextCount > sameRuleCorrections24h) sameRuleCorrections24h = nextCount;
+  }
+
+  const buildCount = builds.length;
+  return {
+    version: 1,
+    generatedAt: new Date(now).toISOString(),
+    windowHours,
+    buildCount,
+    failedBuilds,
+    timeoutBuilds,
+    failureRate: buildCount > 0 ? failedBuilds / buildCount : 0,
+    timeoutRate: buildCount > 0 ? timeoutBuilds / buildCount : 0,
+    sameRuleCorrections24h,
+  };
 }
 
 export function openReadOnlySignalsDb(dbPath: string): { db: Db; close(): void } {

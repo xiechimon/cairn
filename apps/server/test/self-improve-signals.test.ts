@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';
 import { build, memoryCorrection, project, step, team, todo } from '../src/db/schema.js';
 import {
+  collectCanaryWindowMetrics,
   collectFailureClusters,
   sanitizeSignalText,
 } from '../src/services/self-improve-signals.js';
@@ -116,4 +117,117 @@ test('collectFailureClusters aggregates counts and strips paths, project names, 
   expect(sanitizeSignalText('C:\\Users\\ian\\proj\\index.ts Bearer xyz123456')).not.toContain(
     'Users',
   );
+});
+
+test('collectCanaryWindowMetrics computes window failure/timeout rates and 24h same-rule corrections', () => {
+  const db = openMemoryDb();
+  const now = Date.UTC(2026, 11, 2, 12, 0, 0);
+  const recent = now - 2 * 3_600_000;
+  const stale = now - 48 * 3_600_000;
+
+  db.insert(team).values({ id: 'team-c', name: 'Canary Team', createdAt: stale }).run();
+  db.insert(project).values({ id: 'proj-c', teamId: 'team-c', name: 'canary-app' }).run();
+  db.insert(todo)
+    .values({
+      id: 'todo-c',
+      teamId: 'team-c',
+      projectId: 'proj-c',
+      title: 'Canary check',
+      phaseAt: recent,
+      seqNum: 1,
+    })
+    .run();
+
+  db.insert(build)
+    .values([
+      { id: 'b-ok-1', todoId: 'todo-c', withPlan: false, triggerSource: 'user', createdAt: recent },
+      {
+        id: 'b-ok-2',
+        todoId: 'todo-c',
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: recent + 10,
+      },
+      {
+        id: 'b-fail-1',
+        todoId: 'todo-c',
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: recent + 20,
+        failureCode: 'setup_hook',
+      },
+      {
+        id: 'b-timeout-1',
+        todoId: 'todo-c',
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: recent + 30,
+      },
+      {
+        id: 'b-stale',
+        todoId: 'todo-c',
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: stale,
+        failureCode: 'setup_hook',
+      },
+    ])
+    .run();
+
+  db.insert(step)
+    .values({
+      id: 's-timeout-1',
+      buildId: 'b-timeout-1',
+      kind: 'build',
+      status: 'failed',
+      stallState: { lastCause: 'dead_turn', recoveryCount: 1 },
+      createdAt: recent + 35,
+    })
+    .run();
+
+  db.insert(memoryCorrection)
+    .values([
+      {
+        id: 'mc-c1',
+        teamId: 'team-c',
+        pointedRule: 'Run tests in /Users/ian/canary-app before done',
+        inTurnIndex: true,
+        buildId: 'b-fail-1',
+        stepId: 's-timeout-1',
+        ownerMessageId: 'm1',
+        ownerWords: 'Run tests first',
+        createdAt: recent + 40,
+      },
+      {
+        id: 'mc-c2',
+        teamId: 'team-c',
+        pointedRule: 'Run tests in /Users/ian/other-app before done',
+        inTurnIndex: true,
+        buildId: 'b-fail-1',
+        stepId: 's-timeout-1',
+        ownerMessageId: 'm2',
+        ownerWords: 'Again skipped tests',
+        createdAt: recent + 50,
+      },
+      {
+        id: 'mc-c3',
+        teamId: 'team-c',
+        pointedRule: 'Run tests in /Users/ian/canary-app before done',
+        inTurnIndex: false,
+        buildId: 'b-fail-1',
+        stepId: 's-timeout-1',
+        ownerMessageId: 'm3',
+        ownerWords: 'Not in-turn',
+        createdAt: recent + 60,
+      },
+    ])
+    .run();
+
+  const metrics = collectCanaryWindowMetrics(db, { nowMs: now, windowHours: 24 });
+  expect(metrics.buildCount).toBe(4);
+  expect(metrics.failedBuilds).toBe(2);
+  expect(metrics.timeoutBuilds).toBe(1);
+  expect(metrics.failureRate).toBeCloseTo(0.5);
+  expect(metrics.timeoutRate).toBeCloseTo(0.25);
+  expect(metrics.sameRuleCorrections24h).toBe(2);
 });

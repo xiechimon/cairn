@@ -1,25 +1,71 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { harvestSignals } from './harvester.mjs';
+import { harvestSignals, scrubText } from './harvester.mjs';
+import { readJsonOrNull } from './promoter.mjs';
 import { evaluateCanaryHealth } from './rollback.mjs';
 import { runSelfImproveCampaign } from './runner.mjs';
 
-export async function runSelfImproveCli({ argv = process.argv.slice(2), env = process.env } = {}) {
+const REPO_ROOT = resolve(import.meta.dirname, '../../..');
+
+export function collectCanaryMetricsFromDb({
+  dbPath,
+  repoRoot = REPO_ROOT,
+  windowHours = 24,
+  spawnImpl = spawnSync,
+} = {}) {
+  if (!dbPath || !existsSync(dbPath)) {
+    throw new Error(`self-improve-daily: --db is required and must exist for --canary-check`);
+  }
+  const cliPath = resolve(repoRoot, 'apps/server/src/self-improve-signals-cli.ts');
+  const run = spawnImpl(
+    process.execPath,
+    ['--import', 'tsx', cliPath, '--canary', '--db', dbPath, '--hours', String(windowHours)],
+    { cwd: repoRoot, encoding: 'utf8', timeout: 15_000 },
+  );
+  if (run.error) throw run.error;
+  if (run.status !== 0) {
+    throw new Error(
+      `self-improve-signals-cli --canary failed: ${scrubText(run.stderr || run.stdout)}`,
+    );
+  }
+  return JSON.parse(run.stdout);
+}
+
+function loadBasePolicyFromActiveFile(activePolicyPath) {
+  if (!activePolicyPath) return { version: 1 };
+  const bundle = readJsonOrNull(resolve(activePolicyPath));
+  if (bundle?.policy && typeof bundle.policy === 'object') {
+    return bundle.policy;
+  }
+  return { version: 1 };
+}
+
+export async function runSelfImproveCli({
+  argv = process.argv.slice(2),
+  env = process.env,
+  windowMetricsOverride,
+} = {}) {
   const { values } = parseArgs({
     args: argv,
     options: {
       'state-dir': { type: 'string' },
       'active-policy': { type: 'string' },
       db: { type: 'string' },
+      hours: { type: 'string' },
+      'max-iterations': { type: 'string' },
+      'stage-limit': { type: 'string' },
+      promote: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
       'canary-check': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
     },
   });
 
-  if (env.CI && !['false', '0'].includes(env.CI) && !values['dry-run']) {
+  if (env.CI && !['false', '0'].includes(env.CI) && !values['dry-run'] && !values['canary-check']) {
     throw new Error('self-improve-daily: refusing to run live loop inside CI');
   }
 
@@ -30,13 +76,19 @@ export async function runSelfImproveCli({ argv = process.argv.slice(2), env = pr
   const activePolicyPath =
     values['active-policy']?.trim() || env.CAIRN_ACTIVE_POLICY_FILE?.trim() || undefined;
   const dbPath = values.db?.trim() || undefined;
+  const windowHours = values.hours !== undefined ? Number(values.hours) : 24;
 
   if (values['canary-check']) {
-    const verdict = evaluateCanaryHealth({
-      stateDir,
-      activePolicyPath,
-      windowMetrics: { buildCount: 0, failureRate: 0, timeoutRate: 0, sameRuleCorrections24h: 0 },
-    });
+    const windowMetrics =
+      windowMetricsOverride ?? collectCanaryMetricsFromDb({ dbPath, windowHours });
+    const verdict = {
+      ...evaluateCanaryHealth({
+        stateDir,
+        activePolicyPath,
+        windowMetrics,
+      }),
+      windowMetrics,
+    };
     if (values.json) console.log(JSON.stringify(verdict, null, 2));
     return verdict;
   }
@@ -54,12 +106,19 @@ export async function runSelfImproveCli({ argv = process.argv.slice(2), env = pr
     return summary;
   }
 
+  const maxIterations =
+    values['max-iterations'] !== undefined ? Number(values['max-iterations']) : 1;
+  const stageLimit =
+    values['stage-limit'] !== undefined ? Number(values['stage-limit']) : undefined;
+
   const result = await runSelfImproveCampaign({
     stateDir,
     activePolicyPath,
     dbPath,
-    maxIterations: 1,
-    promoteOnQualify: false,
+    basePolicy: loadBasePolicyFromActiveFile(activePolicyPath),
+    maxIterations,
+    stageLimit,
+    promoteOnQualify: values.promote,
   });
   if (values.json) console.log(JSON.stringify(result, null, 2));
   return result;

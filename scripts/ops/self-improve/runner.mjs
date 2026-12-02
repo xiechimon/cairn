@@ -126,24 +126,60 @@ export function renderScorecardHtml(state) {
 `;
 }
 
-function defaultEvaluateViaCli({
+export function createCliArmEvaluator({
   repoRoot = REPO_ROOT,
-  campaignDir,
-  proposalPath,
-  holdout = false,
-}) {
-  const cli = resolve(repoRoot, 'eval/harness/experiment-cli.ts');
-  const args = ['--import', 'tsx', cli, '--dir', campaignDir, '--proposal', proposalPath];
-  if (holdout) args.push('--holdout');
-  const run = spawnSync(process.execPath, args, {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    timeout: CAMPAIGN_BUDGET_CAPS.iterMaxWallMinutes * 60_000,
-  });
-  if (run.status !== 0) {
-    throw new Error(`experiment-cli exited ${run.status}: ${run.stderr || run.stdout}`);
-  }
-  return readJsonOrNull(join(campaignDir, 'state.json'));
+  stateDir,
+  concurrency = 2,
+  stageLimit,
+  command = process.execPath,
+  cliPath = resolve(repoRoot, 'eval/harness/arm-eval-cli.ts'),
+  spawnImpl = spawnSync,
+} = {}) {
+  return async ({ stage, iteration = 0, baseline, candidate }) => {
+    const evalDir = join(resolve(stateDir), 'eval-arms');
+    mkdirSync(evalDir, { recursive: true });
+    const basePath = join(evalDir, `iter-${iteration}-${stage}-baseline.json`);
+    const candPath = join(evalDir, `iter-${iteration}-${stage}-candidate.json`);
+    const outPath = join(evalDir, `iter-${iteration}-${stage}-result.json`);
+    writeAtomic(basePath, `${JSON.stringify(baseline ?? { version: 1 }, null, 2)}\n`, 0o600);
+    writeAtomic(candPath, `${JSON.stringify(candidate, null, 2)}\n`, 0o600);
+
+    const args = [
+      '--import',
+      'tsx',
+      cliPath,
+      '--stage',
+      stage,
+      '--baseline',
+      basePath,
+      '--candidate',
+      candPath,
+      '--out',
+      outPath,
+      '--round',
+      String(iteration),
+      '--concurrency',
+      String(concurrency),
+    ];
+    if (stageLimit !== undefined) {
+      args.push('--limit', String(stageLimit));
+    }
+
+    const run = spawnImpl(command, args, {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: CAMPAIGN_BUDGET_CAPS.iterMaxWallMinutes * 60_000,
+    });
+    if (run.error) throw run.error;
+    if (run.status !== 0) {
+      throw new Error(`arm-eval-cli exited ${run.status}: ${run.stderr || run.stdout}`);
+    }
+    const payload = readJsonOrNull(outPath);
+    if (!payload || !Array.isArray(payload.pairs)) {
+      throw new Error(`arm-eval-cli wrote invalid output at ${outPath}`);
+    }
+    return payload;
+  };
 }
 
 function budgetCapReason(budget) {
@@ -165,6 +201,8 @@ export async function runSelfImproveCampaign({
   harvestFn,
   proposeFn,
   evaluateArmFn,
+  allowOfflineFallback = false,
+  stageLimit,
   concurrencySlots = 2,
   activeProductionBuilds = 0,
   maxIterations = 3,
@@ -224,6 +262,15 @@ export async function runSelfImproveCampaign({
       stopReason: null,
     };
 
+    const evaluateArm =
+      typeof evaluateArmFn === 'function'
+        ? evaluateArmFn
+        : createCliArmEvaluator({
+            stateDir: targetStateDir,
+            concurrency: concurrencySlots,
+            stageLimit,
+          });
+
     const signals = harvestFn ? await harvestFn({ dbPath }) : await harvestSignals({ dbPath });
 
     const rejected = new Set(readRejectedDigests(targetStateDir));
@@ -256,6 +303,7 @@ export async function runSelfImproveCampaign({
             iteration: iter,
             basePolicy: currentRetained,
             clusters: signals.clusters ?? [],
+            allowOfflineFallback,
           });
 
       state.budget.costUsd += Number(proposalBatch.costUsd ?? 0);
@@ -302,20 +350,9 @@ export async function runSelfImproveCampaign({
       };
       state.proposals.push(record);
 
-      if (typeof evaluateArmFn !== 'function') {
-        const proposalPath = join(targetStateDir, `proposal-${record.id}.json`);
-        writeAtomic(proposalPath, `${JSON.stringify(chosen.policy, null, 2)}\n`, 0o600);
-        const cliState = defaultEvaluateViaCli({
-          campaignDir: join(targetStateDir, 'eval-cli'),
-          proposalPath,
-          holdout: false,
-        });
-        state.stage = cliState?.stage ?? 'evaluated';
-        break;
-      }
-
-      const screenArm = await evaluateArmFn({
+      const screenArm = await evaluateArm({
         stage: 'screen',
+        iteration: iter,
         baseline: currentRetained,
         candidate: chosen.policy,
       });
@@ -343,8 +380,9 @@ export async function runSelfImproveCampaign({
       }
       record.stage = 'screened';
 
-      const confirmArm = await evaluateArmFn({
+      const confirmArm = await evaluateArm({
         stage: 'confirm',
+        iteration: iter,
         baseline: currentRetained,
         candidate: chosen.policy,
       });
@@ -381,8 +419,8 @@ export async function runSelfImproveCampaign({
       finalistMetrics = confirmArm.metrics;
     }
 
-    if (finalistPolicy !== null && typeof evaluateArmFn === 'function') {
-      const holdoutArm = await evaluateArmFn({
+    if (finalistPolicy !== null) {
+      const holdoutArm = await evaluateArm({
         stage: 'holdout',
         baseline: basePolicy,
         candidate: finalistPolicy,

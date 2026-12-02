@@ -196,6 +196,7 @@ export function launchArgs(model: CliModel, prompt: string, workDir: string): st
       '--format',
       'json',
       '--auto',
+      '--archived',
       '--agent',
       'build',
       '--title',
