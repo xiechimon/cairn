@@ -56,7 +56,7 @@ None is general: `pushDelivery` (must-reach alerts, drained every tick), `pushDi
 
 All previously listed "Not verified" items are now verified:
 - Daemon repeated claim after a lost wake / stream drop (`apps/daemon/test/machine-claim.test.ts`, `apps/daemon/test/step-reclaim.test.ts`): lost wake recovers on the next claim response, and repeated claims while `journal` holds `awaiting-upload` resume `resumePendingUpload` with the updated `generation` without re-running the agent session.
-- `ci-loop.ts` full reconcile and `recoverAutonomousMerges` (`apps/server/test/effect-failure-counting.test.ts`, `apps/server/test/autonomous-merge.test.ts`): already-merged GitHub PR admissions settle both the admission row (`merged`) and parent todo (`done` + notification) while counting failures per effect kind.
+- `ci-loop.ts` full reconcile and `recoverAutonomousMerges` (`apps/server/test/effect-failure-counting.test.ts`, `apps/server/test/pr-merge-api.test.ts`): already-merged GitHub PR admissions settle both the admission row (`merged`) and parent todo (`done` + notification) while counting failures per effect kind.
 - Retained surfaces: `apps/coordinator` does not exist (runtime is `apps/server/src/coordinator/`); `queuePushDigest` (`mail.ts:168`, backed by `pushDigestItem`) and `apps/server/test/feishu-config.test.ts` remain actively tested and retained.
 
 ## Fix slices (one problem per PR)
