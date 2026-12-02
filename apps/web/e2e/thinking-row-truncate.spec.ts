@@ -148,15 +148,29 @@ function thinkingRow(page: Page) {
   return page.getByTestId('work-think');
 }
 
+async function settledRowHeight(row: ReturnType<typeof thinkingRow>) {
+  await expect(row).toHaveCount(1);
+  return row.evaluate(async (el) => {
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+    for (let cur: Element | null = el; cur !== null; cur = cur.parentElement) {
+      const finite = cur
+        .getAnimations()
+        .filter((anim) => anim.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY);
+      await Promise.allSettled(finite.map((anim) => anim.finished));
+    }
+    return el.getBoundingClientRect().height;
+  });
+}
+
 test('T1: thinking shares a work block with the other rows at the 36px row height', async ({ page }) => {
   await stubWorld(page);
   const summary = page.getByTestId('work-summary');
   await expect(summary).toHaveAttribute('aria-expanded', 'false');
   await expect(summary).toContainText('思考 1 次');
   await summary.click();
-  const row = thinkingRow(page);
-  await expect(row).toHaveCount(1);
-  const height = await row.evaluate((el) => el.getBoundingClientRect().height);
+  const height = await settledRowHeight(thinkingRow(page));
   expect(height).toBe(36);
 });
 
@@ -174,7 +188,7 @@ test('T3: the long preview stays on one line and hides while full thinking is op
   await page.getByTestId('work-summary').click();
   const row = thinkingRow(page);
   await expect(page.getByTestId('thinking-body')).toHaveCount(0);
-  const collapsedHeight = await row.evaluate((el) => el.getBoundingClientRect().height);
+  const collapsedHeight = await settledRowHeight(row);
   expect(collapsedHeight).toBe(36);
   await row.click();
   await expect(page.getByTestId('thinking-body')).toHaveText(LONG_THINKING);
