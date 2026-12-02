@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
@@ -142,6 +142,69 @@ describe('cli arm', () => {
     });
     expect(result.passed).toBe(false);
     expect(result.commandChecks).toEqual([{ command: 'node --test test/sum.test.mjs', ok: false }]);
+  });
+
+  test('opencode launcher forwards model.systemPrompt into the run prompt and falls back to default when omitted', async () => {
+    const { repoRoot, task } = fixture();
+    const captureDir = tempRoot('opencode-capture-');
+    const customCapture = join(captureDir, 'custom.json');
+    const defaultCapture = join(captureDir, 'default.json');
+    const opencodeFake = (captureFile: string) =>
+      fakeCli(`
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const args = process.argv.slice(2);
+if (args[0] === 'run' && args.includes('--help')) {
+  console.log('run --model --format --auto');
+  process.exit(0);
+}
+writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify(args));
+writeFileSync(join(process.cwd(), 'src', 'sum.mjs'), 'export const add = (a, b) => a + b;\\n');
+`);
+
+    const customFake = opencodeFake(customCapture);
+    const customResult = await runCliCase(task, {
+      repoRoot,
+      model: {
+        command: customFake.command,
+        args: customFake.args,
+        launcher: 'opencode',
+        provider: 'opencode',
+        modelId: 'deepseek-v4.1-flash-free',
+        effort: 'low',
+        permissionMode: 'always_allow',
+        timeoutMs: 30_000,
+        systemPrompt: 'CUSTOM_SYSTEM_RULE: verify the exact assertion before editing.',
+      },
+    });
+    expect(customResult.passed).toBe(true);
+    const customArgs = JSON.parse(readFileSync(customCapture, 'utf8')) as string[];
+    expect(customArgs[0]).toBe('run');
+    expect(customArgs[1]).toContain(
+      'CUSTOM_SYSTEM_RULE: verify the exact assertion before editing.',
+    );
+    expect(customArgs[1]).toContain(task.request);
+    expect(customArgs[1]).not.toContain("do not run the repository's full check suite");
+
+    const defaultFake = opencodeFake(defaultCapture);
+    const defaultResult = await runCliCase(task, {
+      repoRoot,
+      model: {
+        command: defaultFake.command,
+        args: defaultFake.args,
+        launcher: 'opencode',
+        provider: 'opencode',
+        modelId: 'deepseek-v4.1-flash-free',
+        effort: 'low',
+        permissionMode: 'always_allow',
+        timeoutMs: 30_000,
+      },
+    });
+    expect(defaultResult.passed).toBe(true);
+    const defaultArgs = JSON.parse(readFileSync(defaultCapture, 'utf8')) as string[];
+    expect(defaultArgs[0]).toBe('run');
+    expect(defaultArgs[1]).toContain("You are Cairn's runner. Work only inside this checkout.");
+    expect(defaultArgs[1]).toContain(task.request);
   });
 
   test('the pilot counts each model launch and keeps the no-patch control free', async () => {

@@ -35,6 +35,9 @@ export interface CliModel {
   systemPrompt?: string;
 }
 
+const DEFAULT_OPENCODE_SYSTEM_PROMPT =
+  "You are Cairn's runner. Work only inside this checkout. Fix the reported problem in the source, then stop. Do not ask questions and do not run the repository's full check suite.";
+
 export function cliModelFromEnv(env: NodeJS.ProcessEnv = process.env): CliModel | null {
   const command = env.EVAL_ARM_CLI?.trim() ?? '';
   const modelId = (env.EVAL_ARM_MODEL_ID ?? env.EVAL_ARM_MODEL)?.trim() ?? '';
@@ -54,7 +57,9 @@ export function cliModelFromEnv(env: NodeJS.ProcessEnv = process.env): CliModel 
     provider: env.EVAL_ARM_PROVIDER?.trim() || 'opencode-go',
     systemPrompt:
       env.EVAL_ARM_SYSTEM_PROMPT?.trim() ||
-      "You are Cairn's runner. Work in the checkout, fix the reported problem, run the tests, and finish.",
+      (launcher === 'opencode'
+        ? DEFAULT_OPENCODE_SYSTEM_PROMPT
+        : "You are Cairn's runner. Work in the checkout, fix the reported problem, run the tests, and finish."),
   };
 }
 
@@ -341,10 +346,9 @@ export async function runCliCase(
         cpSync(config, join(workDir, 'opencode.json'));
     }
     initBaselineRepo(workDir);
+    const systemPrompt = options.model.systemPrompt?.trim() || DEFAULT_OPENCODE_SYSTEM_PROMPT;
     const runnerPrompt =
-      options.model.launcher === 'opencode'
-        ? `You are Cairn's runner. Work only inside this checkout. Fix the reported problem in the source, then stop. Do not ask questions and do not run the repository's full check suite.\n\n${task.request}`
-        : task.request;
+      options.model.launcher === 'opencode' ? `${systemPrompt}\n\n${task.request}` : task.request;
     const launch = shouldLaunch
       ? await launchCliAgent(options.model, runnerPrompt, workDir)
       : undefined;
