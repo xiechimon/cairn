@@ -3,11 +3,15 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
+  ACTIVE_POLICY_FILE_ENV,
   applyPolicyAppendix,
   EXPERIMENT_ATTEST_ENV,
   EXPERIMENT_POLICY_ENV,
+  loadActivePolicyOrDefault,
   loadExperimentPolicy,
+  POLICY_DELTA_MAX_CHARS,
   parseExperimentPolicy,
+  policyDeltaIssues,
   policyDigest,
 } from '../src/node/experiment-policy.js';
 
@@ -91,5 +95,96 @@ describe('experiment policy seam', () => {
     });
     expect(policyDigest(a)).toBe(policyDigest(b));
     expect(policyDigest({ ...a, runnerAppendix: 'run the tests' })).not.toBe(policyDigest(a));
+  });
+
+  test('policyDeltaIssues enforces bounded incremental edits and rejects collapse or no-op', () => {
+    const base = parseExperimentPolicy({
+      version: 1,
+      runnerAppendix: 'Read the failing test first.',
+    });
+    const smallNext = parseExperimentPolicy({
+      version: 1,
+      runnerAppendix: 'Read the failing test first. Re-run tests after editing.',
+    });
+    expect(POLICY_DELTA_MAX_CHARS).toBe(600);
+    expect(policyDeltaIssues(base, smallNext)).toEqual([]);
+    expect(policyDeltaIssues(base, base).length).toBeGreaterThan(0);
+
+    const bloated = parseExperimentPolicy({
+      version: 1,
+      runnerAppendix: `${base.runnerAppendix} ${'z'.repeat(650)}`,
+    });
+    expect(policyDeltaIssues(base, bloated).some((issue) => /delta/i.test(issue))).toBe(true);
+  });
+
+  test('active-policy.json falls back safely to null when tampered, corrupt, or missing', () => {
+    const dir = scratch();
+    const activeFile = join(dir, 'active-policy.json');
+    const warnings: string[] = [];
+
+    expect(
+      loadActivePolicyOrDefault({
+        env: { [ACTIVE_POLICY_FILE_ENV]: activeFile },
+        role: 'runner',
+        onWarning: (msg) => warnings.push(msg),
+      }),
+    ).toBeNull();
+    expect(warnings.length).toBeGreaterThanOrEqual(1);
+
+    const validPolicy = parseExperimentPolicy({
+      version: 1,
+      runnerAppendix: 'Run the targeted unit test before replying.',
+    });
+    writeFileSync(
+      activeFile,
+      JSON.stringify({
+        version: 1,
+        digest: policyDigest(validPolicy),
+        priorDigest: 'shipped-defaults',
+        activatedAt: '2026-12-02T00:00:00.000Z',
+        policy: validPolicy,
+      }),
+    );
+
+    const loaded = loadExperimentPolicy({
+      env: { [ACTIVE_POLICY_FILE_ENV]: activeFile },
+      role: 'runner',
+    });
+    expect(loaded?.digest).toBe(policyDigest(validPolicy));
+    expect(loaded?.policy.runnerAppendix).toBe(validPolicy.runnerAppendix);
+
+    writeFileSync(
+      activeFile,
+      JSON.stringify({
+        version: 1,
+        digest: '0'.repeat(64),
+        priorDigest: 'shipped-defaults',
+        activatedAt: '2026-12-02T00:00:00.000Z',
+        policy: validPolicy,
+      }),
+    );
+    const tamperedWarnings: string[] = [];
+    expect(
+      loadActivePolicyOrDefault({
+        env: { [ACTIVE_POLICY_FILE_ENV]: activeFile },
+        role: 'runner',
+        onWarning: (msg) => tamperedWarnings.push(msg),
+      }),
+    ).toBeNull();
+    expect(
+      loadExperimentPolicy({
+        env: { [ACTIVE_POLICY_FILE_ENV]: activeFile },
+        role: 'runner',
+      }),
+    ).toBeNull();
+    expect(tamperedWarnings.some((m) => /digest/i.test(m))).toBe(true);
+
+    writeFileSync(activeFile, '{corrupt json');
+    expect(
+      loadExperimentPolicy({
+        env: { [ACTIVE_POLICY_FILE_ENV]: activeFile },
+        role: 'coordinator',
+      }),
+    ).toBeNull();
   });
 });

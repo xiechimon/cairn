@@ -1,0 +1,262 @@
+import { redactSecrets } from '@cairn/shared';
+import Database from 'better-sqlite3';
+import { and, desc, eq, gte } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import type { Db } from '../db/client.js';
+import * as schema from '../db/schema.js';
+import { build, memoryCorrection, project, step, team } from '../db/schema.js';
+import { includingArchived } from './active-records.js';
+
+export const DEFAULT_SIGNAL_WINDOW_DAYS = 7;
+export const DEFAULT_MAX_SIGNAL_CLUSTERS = 10;
+
+export interface FailureCluster {
+  id: string;
+  source: 'memory_correction' | 'build_step';
+  category: string;
+  targetRole: 'coordinator' | 'runner';
+  count: number;
+  inTurnIndexCount?: number;
+  summary: string;
+  lastSeenAt: number;
+}
+
+export interface FailureClusterDigest {
+  version: 1;
+  generatedAt: string;
+  windowDays: number;
+  totalCorrections: number;
+  totalFailedSteps: number;
+  totalFailedBuilds: number;
+  clusters: FailureCluster[];
+}
+
+const TOKEN_PATTERNS = [
+  /\b(?:gh[pousr]_|github_pat_|sk-lf-|pk-lf-|xox[baprs]-|cairn_)[A-Za-z0-9._-]+/gi,
+  /\bsk-[A-Za-z0-9_-]{8,}/gi,
+  /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{4,}/gi,
+  /\b[0-9a-f]{24,}\b/gi,
+];
+
+const PATH_PATTERNS = [
+  /[A-Za-z]:\\[^\s'"`,;)]+/g,
+  /\/(?:Users|home|var|tmp|opt|etc|srv)\/[^\s'"`,;)]+/g,
+  /\b(?:apps|packages|eval|scripts|src|test|tests|drizzle)\/[A-Za-z0-9._/@-]+/g,
+  /\b[A-Za-z0-9._-]+\.(?:ts|tsx|js|jsx|mjs|cjs|py|sh|json|sql|md)\b/g,
+];
+
+const SLASH_REPO_PATTERN = /\b[A-Za-z0-9_.-]{2,40}\/[A-Za-z0-9_.-]{2,60}\b/g;
+
+export function sanitizeSignalText(raw: string, extraTerms: readonly string[] = []): string {
+  const sortedTerms = [
+    ...new Set(extraTerms.map((t) => t.trim()).filter((t) => t.length >= 3)),
+  ].sort((a, b) => b.length - a.length);
+  let text = String(redactSecrets(raw, sortedTerms).value ?? '');
+  for (const term of sortedTerms) {
+    text = text.split(term).join('<REDACTED>');
+  }
+  for (const pattern of TOKEN_PATTERNS) {
+    text = text.replace(pattern, '<REDACTED>');
+  }
+  for (const pattern of PATH_PATTERNS) {
+    text = text.replace(pattern, '<PATH>');
+  }
+  text = text.replace(SLASH_REPO_PATTERN, (match) => (match.startsWith('<') ? match : '<REPO>'));
+  text = text.replace(/\s+/g, ' ').trim();
+  return text.length > 220 ? `${text.slice(0, 217)}...` : text;
+}
+
+function inferCorrectionCategory(summary: string): {
+  category: string;
+  targetRole: 'coordinator' | 'runner';
+} {
+  const lower = summary.toLowerCase();
+  if (/\b(test|vitest|lint|build|compile|hook|commit|edit|patch|command)\b/.test(lower)) {
+    return { category: 'runner_execution_discipline', targetRole: 'runner' };
+  }
+  if (/\b(ask|clarify|dispatch|route|memory|plan|question|coordinator|assign)\b/.test(lower)) {
+    return { category: 'coordinator_routing_or_memory', targetRole: 'coordinator' };
+  }
+  return { category: 'general_correction_rule', targetRole: 'coordinator' };
+}
+
+function inferBuildStepTargetRole(
+  failureCode: string,
+  stallCause: string | null,
+): 'coordinator' | 'runner' {
+  if (
+    failureCode === 'setup_hook' ||
+    failureCode === 'missing_tool' ||
+    failureCode === 'gate_rejection' ||
+    stallCause === 'missing_tools' ||
+    stallCause === 'dead_turn'
+  ) {
+    return 'runner';
+  }
+  return 'coordinator';
+}
+
+export function openReadOnlySignalsDb(dbPath: string): { db: Db; close(): void } {
+  const sqlite = new Database(dbPath, { readonly: true, fileMustExist: true });
+  const db = drizzle(sqlite, { schema });
+  return { db, close: () => sqlite.close() };
+}
+
+export function collectFailureClusters(
+  db: Db,
+  options: {
+    nowMs?: number;
+    windowDays?: number;
+    maxClusters?: number;
+    extraRedactTerms?: readonly string[];
+  } = {},
+): FailureClusterDigest {
+  const now = options.nowMs ?? Date.now();
+  const windowDays = options.windowDays ?? DEFAULT_SIGNAL_WINDOW_DAYS;
+  const maxClusters = options.maxClusters ?? DEFAULT_MAX_SIGNAL_CLUSTERS;
+  const since = now - windowDays * 24 * 60 * 60 * 1000;
+
+  const projectTerms = db
+    .select({
+      name: project.name,
+      localPath: project.localPath,
+      repoName: project.repoName,
+      githubRepo: project.githubRepo,
+    })
+    .from(project)
+    .where(includingArchived())
+    .all()
+    .flatMap((row) => [row.name, row.localPath ?? '', row.repoName ?? '', row.githubRepo ?? '']);
+  const teamTerms = db
+    .select({ name: team.name })
+    .from(team)
+    .all()
+    .map((row) => row.name);
+  const extraTerms = [...(options.extraRedactTerms ?? []), ...projectTerms, ...teamTerms];
+
+  const corrections = db
+    .select({
+      pointedRule: memoryCorrection.pointedRule,
+      inTurnIndex: memoryCorrection.inTurnIndex,
+      createdAt: memoryCorrection.createdAt,
+    })
+    .from(memoryCorrection)
+    .where(gte(memoryCorrection.createdAt, since))
+    .orderBy(desc(memoryCorrection.createdAt))
+    .all();
+
+  const correctionBuckets = new Map<
+    string,
+    { summary: string; count: number; inTurnIndexCount: number; lastSeenAt: number }
+  >();
+  for (const row of corrections) {
+    const rawRule = row.pointedRule?.trim() || 'unspecified_correction';
+    const summary = sanitizeSignalText(rawRule, extraTerms) || 'unspecified_correction';
+    const key = summary.toLowerCase();
+    const bucket = correctionBuckets.get(key) ?? {
+      summary,
+      count: 0,
+      inTurnIndexCount: 0,
+      lastSeenAt: 0,
+    };
+    bucket.count += 1;
+    if (row.inTurnIndex === true) bucket.inTurnIndexCount += 1;
+    if (row.createdAt > bucket.lastSeenAt) bucket.lastSeenAt = row.createdAt;
+    correctionBuckets.set(key, bucket);
+  }
+
+  const failedBuilds = db
+    .select({
+      id: build.id,
+      failureCode: build.failureCode,
+      retryParkReason: build.retryParkReason,
+      createdAt: build.createdAt,
+    })
+    .from(build)
+    .where(gte(build.createdAt, since))
+    .all()
+    .filter((row) => row.failureCode !== null || row.retryParkReason !== null);
+
+  const failedSteps = db
+    .select({
+      failureCode: step.failureCode,
+      stallState: step.stallState,
+      createdAt: step.createdAt,
+    })
+    .from(step)
+    .where(and(eq(step.status, 'failed'), gte(step.createdAt, since)))
+    .orderBy(desc(step.createdAt))
+    .all();
+
+  const stepBuckets = new Map<
+    string,
+    {
+      failureCode: string;
+      stallCause: string | null;
+      count: number;
+      lastSeenAt: number;
+    }
+  >();
+  for (const row of failedSteps) {
+    const failureCode = row.failureCode ?? 'unknown';
+    const stallCause = row.stallState?.lastCause ?? null;
+    const key = `${failureCode}:${stallCause ?? 'none'}`;
+    const bucket = stepBuckets.get(key) ?? {
+      failureCode,
+      stallCause,
+      count: 0,
+      lastSeenAt: 0,
+    };
+    bucket.count += 1;
+    if (row.createdAt > bucket.lastSeenAt) bucket.lastSeenAt = row.createdAt;
+    stepBuckets.set(key, bucket);
+  }
+
+  const clusters: FailureCluster[] = [];
+  let mcIdx = 0;
+  for (const bucket of correctionBuckets.values()) {
+    mcIdx += 1;
+    const inferred = inferCorrectionCategory(bucket.summary);
+    clusters.push({
+      id: `mc-${mcIdx}`,
+      source: 'memory_correction',
+      category: inferred.category,
+      targetRole: inferred.targetRole,
+      count: bucket.count,
+      inTurnIndexCount: bucket.inTurnIndexCount,
+      summary: bucket.summary,
+      lastSeenAt: bucket.lastSeenAt,
+    });
+  }
+
+  let bsIdx = 0;
+  for (const bucket of stepBuckets.values()) {
+    bsIdx += 1;
+    const targetRole = inferBuildStepTargetRole(bucket.failureCode, bucket.stallCause);
+    const stallLabel = bucket.stallCause === null ? '' : `, stallCause=${bucket.stallCause}`;
+    clusters.push({
+      id: `bs-${bsIdx}`,
+      source: 'build_step',
+      category: bucket.failureCode,
+      targetRole,
+      count: bucket.count,
+      summary: sanitizeSignalText(
+        `Repeated step failure failureCode=${bucket.failureCode}${stallLabel} (${bucket.count} occurrences in ${windowDays}d)`,
+        extraTerms,
+      ),
+      lastSeenAt: bucket.lastSeenAt,
+    });
+  }
+
+  clusters.sort((a, b) => b.count - a.count || b.lastSeenAt - a.lastSeenAt);
+
+  return {
+    version: 1,
+    generatedAt: new Date(now).toISOString(),
+    windowDays,
+    totalCorrections: corrections.length,
+    totalFailedSteps: failedSteps.length,
+    totalFailedBuilds: failedBuilds.length,
+    clusters: clusters.slice(0, maxClusters),
+  };
+}

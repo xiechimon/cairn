@@ -12,7 +12,9 @@ import { z } from 'zod';
 
 export const EXPERIMENT_POLICY_ENV = 'CAIRN_EXPERIMENT_POLICY';
 export const EXPERIMENT_ATTEST_ENV = 'CAIRN_EXPERIMENT_ATTEST_DIR';
+export const ACTIVE_POLICY_FILE_ENV = 'CAIRN_ACTIVE_POLICY_FILE';
 export const POLICY_TEXT_MAX = 4_000;
+export const POLICY_DELTA_MAX_CHARS = 600;
 
 export const experimentPolicySchema = z
   .object({
@@ -60,6 +62,133 @@ export function policyDigest(policy: ExperimentPolicy): string {
   return createHash('sha256').update(canonicalPolicy(policy)).digest('hex');
 }
 
+export const activePolicyBundleSchema = z
+  .object({
+    version: z.literal(1),
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    priorDigest: z.string().min(1).nullable().optional(),
+    activatedAt: z.string().min(1),
+    policy: experimentPolicySchema,
+  })
+  .strict();
+export type ActivePolicyBundle = z.infer<typeof activePolicyBundleSchema>;
+
+function appendixDeltaChars(baseText: string, nextText: string): number {
+  let prefix = 0;
+  const minLen = Math.min(baseText.length, nextText.length);
+  while (prefix < minLen && baseText[prefix] === nextText[prefix]) prefix += 1;
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    baseText[baseText.length - 1 - suffix] === nextText[nextText.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+  const removed = baseText.length - prefix - suffix;
+  const added = nextText.length - prefix - suffix;
+  return removed + added;
+}
+
+function hasControlChars(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code === 0x7f || (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function policyDeltaIssues(
+  base: ExperimentPolicy | null,
+  next: ExperimentPolicy,
+  limits: { maxDeltaChars?: number } = {},
+): string[] {
+  const maxDeltaChars = limits.maxDeltaChars ?? POLICY_DELTA_MAX_CHARS;
+  const issues: string[] = [];
+  const parsed = experimentPolicySchema.safeParse(next);
+  if (!parsed.success) {
+    issues.push(parsed.error.issues.map((issue) => issue.message).join('; '));
+    return issues;
+  }
+  if (base !== null && policyDigest(base) === policyDigest(parsed.data)) {
+    issues.push('candidate policy makes no change from base');
+    return issues;
+  }
+  const roles = ['coordinatorAppendix', 'runnerAppendix'] as const;
+  for (const field of roles) {
+    const nextText = parsed.data[field];
+    const baseText = base?.[field];
+    if (nextText === undefined && baseText === undefined) continue;
+    if (nextText !== undefined) {
+      if (nextText.trim() === '') issues.push(`${field} cannot be blank`);
+      if (hasControlChars(nextText)) issues.push(`${field} contains disallowed control characters`);
+      const lines = nextText
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length >= 12);
+      if (new Set(lines).size !== lines.length) {
+        issues.push(`${field} contains duplicate instruction lines`);
+      }
+    }
+    const delta = appendixDeltaChars(baseText ?? '', nextText ?? '');
+    if (delta > maxDeltaChars) {
+      issues.push(`${field} delta ${delta} exceeds limit ${maxDeltaChars}`);
+    }
+  }
+  return issues;
+}
+
+export function loadActivePolicyOrDefault(options: {
+  env?: NodeJS.ProcessEnv;
+  role: ExperimentRole;
+  read?: (path: string) => string;
+  onWarning?: (message: string) => void;
+}): LoadedPolicy | null {
+  const env = options.env ?? process.env;
+  const configured = env[ACTIVE_POLICY_FILE_ENV]?.trim() ?? '';
+  if (configured === '') return null;
+  const path = resolve(configured);
+  const warn = options.onWarning ?? ((message: string) => console.warn(message));
+  let raw: string;
+  try {
+    raw = (options.read ?? ((target: string) => readFileSync(target, 'utf8')))(path);
+  } catch (error) {
+    warn(
+      `active policy ${path} could not be read: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    warn(
+      `active policy ${path} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return null;
+  }
+  const bundle = activePolicyBundleSchema.safeParse(parsed);
+  if (!bundle.success) {
+    warn(
+      `active policy ${path} failed schema validation: ${bundle.error.issues.map((i) => i.message).join('; ')}`,
+    );
+    return null;
+  }
+  const actualDigest = policyDigest(bundle.data.policy);
+  if (actualDigest !== bundle.data.digest) {
+    warn(
+      `active policy ${path} digest mismatch: expected ${bundle.data.digest}, got ${actualDigest}`,
+    );
+    return null;
+  }
+  return {
+    policy: bundle.data.policy,
+    digest: actualDigest,
+    path,
+  };
+}
+
 const cache = new Map<string, LoadedPolicy | null>();
 
 /**
@@ -74,12 +203,15 @@ export function loadExperimentPolicy(options: {
 }): LoadedPolicy | null {
   const env = options.env ?? process.env;
   const configured = env[EXPERIMENT_POLICY_ENV]?.trim() ?? '';
+  if (configured === '') {
+    const active = loadActivePolicyOrDefault(options);
+    if (active === null) return null;
+    const attestDir = env[EXPERIMENT_ATTEST_ENV]?.trim() ?? '';
+    if (attestDir !== '') attestPolicy(active, options.role, attestDir);
+    return active;
+  }
   const cacheKey = `${options.role}\u0000${configured}`;
   if (cache.has(cacheKey)) return cache.get(cacheKey) ?? null;
-  if (configured === '') {
-    cache.set(cacheKey, null);
-    return null;
-  }
   const path = resolve(configured);
   const raw = (options.read ?? ((target: string) => readFileSync(target, 'utf8')))(path);
   let parsed: unknown;
