@@ -1245,6 +1245,22 @@ function editScheduleRows(
   return { previous };
 }
 
+export function upsertChiefThread(
+  threads: readonly ChiefThread[] | undefined,
+  thread: ChiefThread,
+): ChiefThread[] {
+  const current = threads ?? [];
+  return current.some((row) => row.id === thread.id)
+    ? current.map((row) =>
+        row.id === thread.id
+          ? thread.activeRun == null && row.activeRun != null
+            ? { ...thread, activeRun: row.activeRun }
+            : thread
+          : row,
+      )
+    : [...current, thread];
+}
+
 export function useApiMutations(teamId: string | undefined) {
   const qc = useQueryClient();
   const invalidateAll = () => {
@@ -1606,13 +1622,10 @@ export function useApiMutations(teamId: string | undefined) {
       },
       onSuccess: (result) => {
         const threadsKey = ['chiefThreads', teamId];
-        if (!qc.getQueryData<ChiefThread[]>(threadsKey)?.some((t) => t.id === result.thread.id)) {
-          void qc.cancelQueries({ queryKey: threadsKey });
-          qc.setQueryData<ChiefThread[]>(threadsKey, (threads) => [
-            ...(threads ?? []),
-            result.thread,
-          ]);
-        }
+        void qc.cancelQueries({ queryKey: threadsKey });
+        qc.setQueryData<ChiefThread[]>(threadsKey, (threads) =>
+          upsertChiefThread(threads, result.thread),
+        );
         cacheUserMessage(qc, result.thread.id, result.message);
         invalidateAll();
       },
@@ -1627,12 +1640,9 @@ export function useApiMutations(teamId: string | undefined) {
       },
       onSuccess: (thread) => {
         void qc.cancelQueries({ queryKey: ['chiefThreads', teamId] });
-        qc.setQueryData<ChiefThread[]>(['chiefThreads', teamId], (threads) => {
-          const current = threads ?? [];
-          return current.some((row) => row.id === thread.id)
-            ? current.map((row) => (row.id === thread.id ? thread : row))
-            : [...current, thread];
-        });
+        qc.setQueryData<ChiefThread[]>(['chiefThreads', teamId], (threads) =>
+          upsertChiefThread(threads, thread),
+        );
       },
     }),
     chiefRetryGreeting: useMutation({

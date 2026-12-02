@@ -19,6 +19,7 @@ import {
 import { useLocation, useNavigate } from 'react-router';
 import { activityStore } from '../api/activity.js';
 import { ApiError } from '../api/client.js';
+import { useConnected } from '../api/connection-state.js';
 import { isCoordinatorNotReady, toastCoordinatorNotReady } from '../api/coordinator-not-ready.js';
 import {
   keepNewestMessagesPage,
@@ -42,7 +43,7 @@ import type { EarlierPages } from '../components/chat/earlier-loader.js';
 import { toast, toastError } from '../components/ui/toaster.js';
 import { blockDemoWrite, DEMO_MODE } from '../demo/demo-gate.js';
 import { chiefDefault } from '../fixtures/chief.js';
-import type { ChiefContent, FixtureSet } from '../fixtures/records.js';
+import type { ChiefContent, ChiefStreamItem, FixtureSet } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { ensureGestureKeys } from '../overlay/gesture-machine.js';
@@ -174,8 +175,23 @@ function placeOf(pathname: string, search: string): string {
   return `${pathname}?${params.toString()}`;
 }
 
+export function appendOptimisticChiefStream(
+  stream: readonly ChiefStreamItem[],
+  unlanded: readonly ChiefStreamItem[],
+  options: { connected: boolean; bound: boolean; hasOutage: boolean; sendInFlight?: boolean },
+): ChiefStreamItem[] {
+  const combined = [...stream, ...unlanded];
+  if (!options.connected || !options.bound || options.hasOutage) return combined;
+  const sending =
+    options.sendInFlight === true ||
+    unlanded.some((item) => item.kind === 'user' && item.delivery === 'sending');
+  if (!sending || combined.some((item) => item.kind === 'streaming')) return combined;
+  return [...combined, { kind: 'streaming', label: '处理中…' }];
+}
+
 export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): ChiefSurface {
   const { live, teamId } = useLiveData();
+  const connected = useConnected();
   const navigate = useNavigate();
   const { t } = useI18n();
   const chiefQ = useChief(teamId, live);
@@ -435,6 +451,17 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     if (knownClientIds.size > 0) chiefOutbox.landKnown(knownClientIds);
     chiefOutbox.settle(activeThreadId, knownChiefIds);
   }, [live, outbox, activeThreadId, knownChiefIds, knownClientIds]);
+  const pendingSendTarget = mutations.chiefSend.isPending
+    ? mutations.chiefSend.variables
+    : undefined;
+  const sendInFlight =
+    pendingSendTarget !== undefined &&
+    (pendingSendTarget.threadId !== null
+      ? pendingSendTarget.threadId === activeThreadId
+      : (pendingSendTarget.projectId ?? null) === channel ||
+        (activeThreadId !== null &&
+          activeThreadId === globalThreadId &&
+          (pendingSendTarget.projectId ?? null) === null));
   const liveChiefWithUnsent = useMemo(() => {
     if (liveChief === null) return null;
     const unlanded = unlandedItems(
@@ -447,9 +474,28 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     );
     return {
       ...liveChief,
-      stream: [...keepSentKeys(liveChief.stream ?? [], chiefOutbox), ...unlanded],
+      stream: appendOptimisticChiefStream(
+        keepSentKeys(liveChief.stream ?? [], chiefOutbox),
+        unlanded,
+        {
+          connected,
+          bound: liveChief.bound !== false,
+          hasOutage: liveChief.outage != null,
+          sendInFlight,
+        },
+      ),
     };
-  }, [liveChief, outbox, activeThreadId, knownChiefIds, knownClientIds, globalThreadId, channel]);
+  }, [
+    liveChief,
+    outbox,
+    activeThreadId,
+    knownChiefIds,
+    knownClientIds,
+    globalThreadId,
+    channel,
+    connected,
+    sendInFlight,
+  ]);
   const { fetchNextPage, isFetchingNextPage, isFetchNextPageError } = chiefMessagesQ;
   const loadEarlier = useCallback(() => {
     void fetchNextPage();
