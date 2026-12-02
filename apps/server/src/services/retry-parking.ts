@@ -6,19 +6,18 @@ import {
   type RetryFailureClass,
   type RetryReasonCode,
   runtimeUpdateRequired,
-  type StepFailureCode,
   UNSTARTED_STEP_STATUSES,
-  WORKFLOW_PUSH_REFUSAL,
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, chiefMessage, message, step, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import type { BuildDeps } from './builds.js';
-import { coordinatorThreadRow, ensureChief } from './chief.js';
+import type { BuildDeps } from './build-core.js';
+import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import { reconcileOwners } from './owner.js';
 import {
+  assertPermanentRefusalCleared,
   automaticRetryOwed,
   ERROR_SCAN_LIMIT,
   jitteredRetryDelayMs,
@@ -27,12 +26,15 @@ import {
   retryIsParked,
   runtimeUpdateReason,
   sanitizeDetail,
+  workflowPushRefused,
 } from './retry-policy.js';
 import { routeForStep } from './routing-rules.js';
 
 export {
   AUTOMATIC_RETRY_BASE_MS,
   AUTOMATIC_RETRY_CAP_MS,
+  assertPermanentRefusalCleared,
+  automaticRestartBlocked,
   automaticRetryDelayMs,
   automaticRetryDueAt,
   automaticRetryOwed,
@@ -42,24 +44,6 @@ export {
   type RetryBuildSlice,
   retryIsParked,
 } from './retry-policy.js';
-
-function workflowPushRefused(error: string): boolean {
-  return (
-    error === WORKFLOW_PUSH_REFUSAL ||
-    (error.startsWith(RETRY_PARKED_MARK) && error.endsWith(`Last error: ${WORKFLOW_PUSH_REFUSAL}`))
-  );
-}
-
-export function automaticRestartBlocked(
-  error: string,
-  failureCode?: StepFailureCode | null,
-): boolean {
-  return workflowPushRefused(error) || retryIsParked(error, failureCode);
-}
-
-export function assertPermanentRefusalCleared(error: string | null): void {
-  if (error !== null && workflowPushRefused(error)) throw new HttpError(409, WORKFLOW_PUSH_REFUSAL);
-}
 
 export function assertAutomaticRetryAllowed(deps: BuildDeps, todoId: string): void {
   const row = deps.db.select().from(todo).where(eq(todo.id, todoId)).get();

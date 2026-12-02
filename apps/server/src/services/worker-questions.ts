@@ -6,7 +6,6 @@ import {
   redactSecrets,
   sleep,
   stripUnsafeRecommendations,
-  type TaskDecision,
   THREAD_REPORT_LINE_MAX,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
@@ -18,13 +17,16 @@ import { recordAnswer } from './answer-delivery.js';
 import { postThreadReport } from './chief.js';
 import { ASK_PARK_MS } from './chief-questions.js';
 import { reconcileOwners } from './owner.js';
-import { getTodo, type TodoDeps } from './todos.js';
+import { getTodo, type TodoDeps } from './todo-read.js';
 import {
   pendingWorkerQuestions,
+  type QuestionAnswer,
   readWorkerQuestion,
   updateWorkerQuestion,
   writeWorkerQuestion,
 } from './worker-question-store.js';
+
+export type { QuestionAnswer } from './worker-question-store.js';
 
 const POLL_MS = 400;
 
@@ -127,12 +129,6 @@ export async function askWorkerQuestion(
     await sleep(POLL_MS);
     content = readWorkerQuestion(deps.db, row.buildId, body.requestId) ?? content;
   }
-}
-
-export interface QuestionAnswer {
-  question: AskUserQuestionContent;
-  answer: string;
-  by: TaskDecision['by'];
 }
 
 export function settleWorkerReply(deps: TodoDeps, buildId: string, text: string): number {

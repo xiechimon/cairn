@@ -7,21 +7,15 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { build, step, todo } from '../db/schema.js';
-import { conflict, HttpError, taskArchived } from '../lib/errors.js';
+import { conflict, HttpError, NotFoundError, taskArchived } from '../lib/errors.js';
 import { systemGitOps } from '../lib/git.js';
 import { t } from '../lib/ui.js';
+import type { BuildDeps, MergeRequestOutcome } from './build-core.js';
+import { assertDeliveredBuild, restoreFailedReview } from './build-delivery.js';
 import { mergeThroughGithub } from './build-github-merge.js';
-import {
-  assertDeliveredBuild,
-  assertMergeTools,
-  type BuildDeps,
-  enqueueStep,
-  githubPrOf,
-  INFO_CARD_MERGE_REFUSAL,
-  type MergeRequestOutcome,
-  NotFoundError,
-  restoreFailedReview,
-} from './builds.js';
+import { githubPrOf, INFO_CARD_MERGE_REFUSAL } from './build-lookups.js';
+import { assertMergeTools } from './build-merge-permission.js';
+import { enqueueStep } from './build-step-enqueue.js';
 import { projectOfTodo, readBuildChanges, repoDirFor } from './git.js';
 import { buildHostedMergeInstruction } from './hosted-merge-instruction.js';
 import { enqueueLocalMerge } from './local-merge.js';

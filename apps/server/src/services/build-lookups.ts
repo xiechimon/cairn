@@ -1,5 +1,5 @@
 import { type GithubRepoRef, type StepKind, uiText } from '@cairn/shared';
-import type { BuildDeps } from './builds.js';
+import type { BuildDeps } from './build-core.js';
 import { githubRepoOfProject, projectOfTodo } from './git.js';
 
 export const INFO_CARD_MERGE_REFUSAL = uiText('zh', 'gate.merge_refusal.info_card');

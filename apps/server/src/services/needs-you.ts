@@ -1,29 +1,20 @@
 import type { NeedsYouQuery } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import type { Db } from '../db/client.js';
 import { build, todo } from '../db/schema.js';
-import { HttpError } from '../lib/errors.js';
+import { HttpError, NotFoundError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { applyBuildStepAction, type BuildDeps, NotFoundError } from './builds.js';
-import { OWNED_CANDIDATE, ownershipOf } from './owner.js';
+import type { BuildDeps } from './build-core.js';
+import { applyBuildStepAction } from './build-step-action.js';
+import { OWNED_CANDIDATE, ownershipOf } from './owner-state.js';
 import { PhaseTransitionError } from './phase.js';
 import { outsideArchivedProject } from './project-visibility.js';
-import {
-  automaticRetryDueAt,
-  automaticRetryOwed,
-  failureNeedsHuman,
-  type RetryBuildSlice,
-} from './retry-parking.js';
-import { getTodo } from './todos.js';
+import { automaticRetryDueAt, automaticRetryOwed, failureNeedsHuman } from './retry-policy.js';
+import { getTodo } from './todo-read.js';
 import { pendingWorkerQuestions } from './worker-question-store.js';
 
 export { failureNeedsHuman };
 
 export const NEEDS_YOU_STALE_MS = 7 * 24 * 60 * 60 * 1000;
-
-export function failureAwaitsAutomaticRetry(db: Db, buildRow: RetryBuildSlice): boolean {
-  return automaticRetryOwed(db, buildRow);
-}
 
 export function listNeedsYou(
   deps: Pick<BuildDeps, 'db'>,

@@ -11,13 +11,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { type BetterSQLite3Database, drizzle } from 'drizzle-orm/better-sqlite3';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { foldMemoryIndexes } from '../services/memory.js';
 import { agentLayerUpgradePending, runAgentLayerUpgrade } from './agent-layer-upgrade.js';
 import * as schema from './schema.js';
+import type { Db } from './types.js';
 
-export type Db = BetterSQLite3Database<typeof schema>;
+export type { Db } from './types.js';
 
 function resolveMigrationsFolder(): string {
   const here = dirname(fileURLToPath(import.meta.url));

@@ -1,9 +1,11 @@
 import { CONFIRM_ANNOUNCEMENT } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build } from '../db/schema.js';
-import { HttpError, taskArchived } from '../lib/errors.js';
+import { HttpError, NotFoundError, taskArchived } from '../lib/errors.js';
 import { t } from '../lib/ui.js';
-import { type BuildDeps, dispatchSplitChildren, enqueueStep, NotFoundError } from './builds.js';
+import type { BuildDeps } from './build-core.js';
+import { dispatchSplitChildren } from './build-start.js';
+import { enqueueStep } from './build-step-enqueue.js';
 import { assertSplitProposalExecutable } from './split-proposal.js';
 import { childrenOfTodo, getTodo, setTodoPhase } from './todos.js';
 import { insertGateAnnouncement } from './transcript.js';

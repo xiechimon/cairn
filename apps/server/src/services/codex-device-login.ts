@@ -15,7 +15,7 @@ import {
   sweepExpiredStates,
 } from './device-login-helpers.js';
 import { nextProviderVersion, replaceProviderCredential } from './provider-configuration.js';
-import { createProvider } from './providers.js';
+import { createProvider } from './provider-store.js';
 
 const AUTH_BASE_URL = 'https://auth.openai.com';
 export const CODEX_DEVICE_USER_CODE_URL = `${AUTH_BASE_URL}/api/accounts/deviceauth/usercode`;

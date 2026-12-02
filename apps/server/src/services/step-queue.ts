@@ -27,7 +27,7 @@ import { enabledAntigravitySubscriptionId } from './antigravity-subscriptions.js
 import { BLOCKED_BY_HOLD, deadEndBlockerTitles, unmetBlockerTitles } from './blockers.js';
 import { accountHeld } from './claude-account-hold.js';
 import { enabledSubscriptionId } from './claude-subscriptions.js';
-import { coordinatorInServerEnabled } from './coordinator-context.js';
+import { coordinatorInServerEnabled } from './coordinator-mode.js';
 import { type CoordinatorRouteRefusal, coordinatorRouteVerdict } from './coordinator-route.js';
 import { readDeployLease } from './deploy-lease.js';
 import { enabledDevinSubscriptionId } from './devin-subscriptions.js';

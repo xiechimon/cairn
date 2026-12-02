@@ -2,21 +2,19 @@ import type { ModelRef, StepActionOrigin } from '@cairn/shared';
 import { SESSION_REWORK_BRIEF } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build } from '../db/schema.js';
-import { HttpError, taskArchived } from '../lib/errors.js';
+import { HttpError, NotFoundError, taskArchived } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
+import { applyBuildConfirm } from './build-confirm.js';
+import type { BuildDeps } from './build-core.js';
 import { recordBuildFeedback } from './build-provenance.js';
 import { restartFailedBuild } from './build-restart.js';
-import {
-  applyBuildConfirm,
-  assertParkedBuildIdle,
-  type BuildDeps,
-  enqueueStep,
-  NotFoundError,
-} from './builds.js';
+import { enqueueStep } from './build-step-enqueue.js';
+import { assertParkedBuildIdle } from './build-step-state.js';
 import { claimClientMessage, findClientMessage } from './client-message.js';
 import { externalClientMessageId } from './queued-send.js';
-import { assertAutomaticRetryAllowed, assertPermanentRefusalCleared } from './retry-parking.js';
+import { assertAutomaticRetryAllowed } from './retry-parking.js';
+import { assertPermanentRefusalCleared } from './retry-policy.js';
 import { assertSplitProposalExecutable } from './split-proposal.js';
 import { getTodo, setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';

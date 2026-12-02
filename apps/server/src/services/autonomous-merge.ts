@@ -5,7 +5,7 @@ import { conflict } from '../lib/errors.js';
 import { type FetchLike, githubPull } from '../lib/github.js';
 import { nowMs } from '../lib/ids.js';
 import { includingArchived } from './active-records.js';
-import type { BuildDeps } from './builds.js';
+import type { BuildDeps } from './build-core.js';
 import { githubRepoOfProject } from './git.js';
 import { userTokenOrNull } from './github-connection.js';
 

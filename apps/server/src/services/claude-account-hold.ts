@@ -1,8 +1,13 @@
 import { and, desc, eq, isNotNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { step, stepSubscription } from '../db/schema.js';
-import type { priorSessionOf } from './machine-routing.js';
 import type { StepSubscription } from './step-groups/subscription.js';
+
+export interface PriorSessionFacts {
+  priorSessionId: string | null;
+  priorSubscriptionId: string | null;
+  freshSession: boolean;
+}
 
 export function chiefLastRanOnOtherMachine(
   db: Pick<Db, 'select'>,
@@ -32,7 +37,7 @@ export function chiefLastRanOnOtherMachine(
 export function accountHeld(
   stepRow: Pick<typeof step.$inferSelect, 'byPerson'> &
     Pick<StepSubscription, 'claudeSubscriptionId'>,
-  prior: ReturnType<typeof priorSessionOf>,
+  prior: PriorSessionFacts,
   enabledSubscriptionId: string | null,
 ): boolean {
   if (stepRow.byPerson) return false;

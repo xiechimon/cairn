@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { routingRule } from '../db/schema.js';
-import { coordinatorRunsOnPi } from './coordinator-context.js';
+import { coordinatorRunsOnPi } from './coordinator-mode.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 import {
   defaultCoordinatorRule,

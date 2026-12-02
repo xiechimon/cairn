@@ -15,8 +15,6 @@ import {
   PROVIDER_OAUTH_PRESET_IDS,
   PROVIDER_PRESET_IDS,
   PROVIDER_XAI_PRESET,
-  type ProviderCompat,
-  type ProviderModel,
   type ProviderPreset,
   type ProviderRecord,
   type SecretBox,
@@ -50,8 +48,8 @@ import {
   todo,
   tokenUsage,
 } from '../db/schema.js';
-import { conflict, notFound } from '../lib/errors.js';
-import { newRecordId, nowMs } from '../lib/ids.js';
+import { notFound } from '../lib/errors.js';
+import { nowMs } from '../lib/ids.js';
 import { activeAntigravitySource } from './antigravity-subscriptions.js';
 import {
   enabledClaudeSubscriptionModels,
@@ -65,22 +63,31 @@ import { stepRuntimeFor } from './dispatch-eligibility.js';
 import { getModelLiveness } from './model-liveness.js';
 import {
   nextProviderVersion,
-  providerConfigurationFingerprint,
   providerCredentialId,
-  publicProviderCompat,
   replaceProviderCredential,
   withProviderCredentialId,
 } from './provider-configuration.js';
 import { providerHealth } from './provider-health.js';
+import {
+  assertProviderIdFree,
+  createProvider,
+  getProviderRow,
+  normalizeProviderModels,
+  openProviderKey,
+  type ProviderBody,
+  type ProviderDeps,
+  toProviderRecord,
+} from './provider-store.js';
 
-export interface ProviderDeps {
-  db: Db;
-  box: SecretBox;
-}
+export {
+  createProvider,
+  openProviderKey,
+  type ProviderBody,
+  type ProviderDeps,
+  toProviderRecord,
+} from './provider-store.js';
 
 type CatalogDeps = Pick<ProviderDeps, 'db'> & Partial<Pick<ProviderDeps, 'box'>>;
-
-type ProviderRow = typeof provider.$inferSelect;
 
 export function providerPresets(): ProviderPreset[] {
   const oauthIds: readonly string[] = PROVIDER_OAUTH_PRESET_IDS;
@@ -89,65 +96,6 @@ export function providerPresets(): ProviderPreset[] {
     auth: oauthIds.includes(id) ? ('oauth' as const) : ('api_key' as const),
     ...(id === PROVIDER_XAI_PRESET.id ? { oauthLabel: PROVIDER_XAI_PRESET.oauthLabel } : {}),
   }));
-}
-
-export function toProviderRecord(row: ProviderRow): ProviderRecord {
-  return {
-    kind: 'custom',
-    providerId: row.providerId,
-    label: row.label,
-    baseUrl: row.baseUrl,
-    api: row.api,
-    authHeader: row.authHeader,
-    compat: publicProviderCompat(row.compat),
-    configurationFingerprint: providerConfigurationFingerprint(row),
-    models: row.models,
-    id: row.id,
-    createdBy: row.createdBy,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-export interface ProviderBody {
-  providerId: string;
-  label: string;
-  baseUrl: string;
-  api: ProviderRecord['api'];
-  authHeader?: boolean;
-  compat?: ProviderCompat;
-  models?: {
-    id: string;
-    name: string;
-    contextWindow?: number;
-    maxTokens?: number;
-    input?: ProviderModel['input'];
-    cost?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
-  }[];
-  apiKey?: string | null;
-}
-
-function getRow(deps: ProviderDeps, teamId: string, id: string): ProviderRow | undefined {
-  return deps.db
-    .select()
-    .from(provider)
-    .where(and(eq(provider.id, id), eq(provider.teamId, teamId)))
-    .get();
-}
-
-function assertProviderIdFree(
-  deps: ProviderDeps,
-  teamId: string,
-  providerId: string,
-  exceptId?: string,
-): void {
-  const dup = deps.db
-    .select({ id: provider.id })
-    .from(provider)
-    .where(and(eq(provider.teamId, teamId), eq(provider.providerId, providerId)))
-    .all()
-    .find((r) => r.id !== exceptId);
-  if (dup) throw conflict(`provider ${providerId} already exists`);
 }
 
 export function listProviders(deps: CatalogDeps, teamId: string): ProviderRecord[] {
@@ -479,61 +427,6 @@ export function taskModelCandidates(deps: CatalogDeps, teamId: string) {
   return rows;
 }
 
-function normalizeProviderModels(models: NonNullable<ProviderBody['models']>): ProviderModel[] {
-  return models.map((m) => ({
-    id: m.id,
-    name: m.name,
-    ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
-    ...(m.maxTokens !== undefined ? { maxTokens: m.maxTokens } : {}),
-    ...(m.input !== undefined ? { input: m.input } : {}),
-    ...(m.cost !== undefined
-      ? {
-          cost: {
-            input: m.cost.input,
-            output: m.cost.output,
-            cacheRead: m.cost.cacheRead ?? 0,
-            cacheWrite: m.cost.cacheWrite ?? 0,
-          },
-        }
-      : {}),
-  }));
-}
-
-export function createProvider(
-  deps: ProviderDeps,
-  input: { teamId: string; body: ProviderBody; createdBy: string },
-): ProviderRecord {
-  const { body } = input;
-  assertProviderIdFree(deps, input.teamId, body.providerId);
-  const now = nowMs();
-  const id = newRecordId();
-  deps.db
-    .insert(provider)
-    .values({
-      id,
-      teamId: input.teamId,
-      kind: 'custom',
-      providerId: body.providerId,
-      label: body.label,
-      baseUrl: body.baseUrl,
-      api: body.api,
-      authHeader: body.authHeader ?? true,
-      ...replaceProviderCredential(
-        body.compat ?? { supportsDeveloperRole: false },
-        body.apiKey ? deps.box.seal(body.apiKey) : null,
-      ),
-      models: normalizeProviderModels(body.models ?? []),
-      createdBy: input.createdBy,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .run();
-  const row = getRow(deps, input.teamId, id);
-  if (!row) throw new Error('provider missing after insert');
-  providerHealth.recordSuccess(`${input.teamId}/${row.providerId}`);
-  return toProviderRecord(row);
-}
-
 function renamedModelKey(model: string, from: string, to: string): string | null {
   const prefix = `${from}/`;
   return model.startsWith(prefix) ? `${to}/${model.slice(prefix.length)}` : null;
@@ -799,7 +692,7 @@ export function updateProvider(
   id: string,
   patch: Partial<ProviderBody>,
 ): ProviderRecord {
-  const row = getRow(deps, teamId, id);
+  const row = getProviderRow(deps, teamId, id);
   if (!row) throw notFound(`provider ${id}`);
   const renameTo =
     patch.providerId !== undefined && patch.providerId !== row.providerId ? patch.providerId : null;
@@ -828,7 +721,7 @@ export function updateProvider(
       .run();
     if (renameTo !== null) renameProviderReferences(deps.db, teamId, row.providerId, renameTo);
   });
-  const updated = getRow(deps, teamId, id);
+  const updated = getProviderRow(deps, teamId, id);
   if (!updated) throw new Error('provider missing after update');
   if (
     renameTo !== null ||
@@ -865,26 +758,9 @@ export function markProviderModelTextOnly(
 }
 
 export function deleteProvider(deps: ProviderDeps, teamId: string, id: string): boolean {
-  const row = getRow(deps, teamId, id);
+  const row = getProviderRow(deps, teamId, id);
   if (!row) return false;
   deps.db.delete(provider).where(eq(provider.id, id)).run();
   providerHealth.recordSuccess(`${teamId}/${row.providerId}`);
   return true;
-}
-
-export function openProviderKey(
-  deps: ProviderDeps,
-  teamId: string,
-  providerId: string,
-): { row: ProviderRow; apiKey: string | null } | null {
-  const row = deps.db
-    .select()
-    .from(provider)
-    .where(and(eq(provider.teamId, teamId), eq(provider.providerId, providerId)))
-    .get();
-  if (!row) return null;
-  return {
-    row: { ...row, compat: publicProviderCompat(row.compat) },
-    apiKey: row.apiKeyCipher === null ? null : deps.box.open(row.apiKeyCipher),
-  };
 }

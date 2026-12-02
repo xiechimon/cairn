@@ -13,7 +13,7 @@ import {
   sweepExpiredStates,
 } from './device-login-helpers.js';
 import { nextProviderVersion, replaceProviderCredential } from './provider-configuration.js';
-import { createProvider } from './providers.js';
+import { createProvider } from './provider-store.js';
 
 export const XAI_DEVICE_CODE_URL = 'https://auth.x.ai/oauth2/device/code';
 export const XAI_TOKEN_URL = 'https://auth.x.ai/oauth2/token';

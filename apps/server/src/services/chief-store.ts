@@ -1,0 +1,240 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { ChiefWakeKind, TranscriptUserOrigin, UserRecord } from '@cairn/shared';
+import {
+  chiefIdFormat,
+  mailSharedTranscript,
+  newChiefThreadId,
+  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
+} from '@cairn/shared';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { chief, chiefMessage, chiefThread, type MessageFileSource, step } from '../db/schema.js';
+import { sha256Hex } from '../lib/crypto.js';
+import { HttpError } from '../lib/errors.js';
+import { newUuidv7, nowMs } from '../lib/ids.js';
+import { APPROVAL_CARD_ID_PREFIX } from './chief-question-store.js';
+import { chiefRowOf, existingCoordinatorThread } from './chief-rows.js';
+import type { ConversationStreamHub, TeamStreamHub } from './events.js';
+import { resolveFileSource } from './file-source.js';
+import type { MachineWakeHub } from './machine-wake-hub.js';
+import { stepScopeProjectId } from './picked-project.js';
+import { chiefRemoteTools } from './routing-rules.js';
+
+export interface ChiefDeps {
+  sentByAgent?: boolean;
+  db: Db;
+  hub: TeamStreamHub;
+  machineHub?: MachineWakeHub;
+  user: UserRecord;
+  convHub?: ConversationStreamHub;
+}
+
+export interface ChiefResourceDeps extends ChiefDeps {
+  skillsDir: string;
+}
+
+export type ChiefRow = typeof chief.$inferSelect;
+export type ThreadRow = typeof chiefThread.$inferSelect;
+
+export const COORDINATOR_THREAD_TITLE = 'Coordinator';
+
+export function parseChiefTrigger(prompt: string | null): 'user' | ChiefWakeKind | 'wake' {
+  if (!prompt) return 'user';
+  const m = /^\[wake:(\w+)\]/.exec(prompt);
+  if (!m) return 'user';
+  const kind = m[1];
+  return kind === 'gate' || kind === 'settle' || kind === 'failed' || kind === 'wake'
+    ? kind
+    : 'wake';
+}
+
+export function watchProvenance(todoId: string): string {
+  return `watch:${todoId}`;
+}
+
+export function ensureChief(deps: ChiefDeps, teamId: string): ChiefRow {
+  const existing = chiefRowOf(deps, teamId);
+  if (existing) return existing;
+  const id = chiefIdFormat(deps.user.id, teamId);
+  deps.db
+    .insert(chief)
+    .values({
+      id,
+      userId: deps.user.id,
+      teamId,
+      watches: [],
+      wakes: [],
+      lastTurnAt: null,
+      createdAt: nowMs(),
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone || null,
+    })
+    .run();
+  const row = deps.db.select().from(chief).where(eq(chief.id, id)).get();
+  if (!row) throw new Error('chief missing after insert');
+  return row;
+}
+
+export function chiefToolDefHashes(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const def of chiefRemoteTools()) {
+    const digest = sha256Hex(JSON.stringify(def));
+    out[def.name] = Buffer.from(digest, 'hex').toString('base64url').slice(0, 12);
+  }
+  return out;
+}
+
+export function insertCoordinatorThread(
+  deps: ChiefDeps,
+  chiefRow: ChiefRow,
+  scope: { id: string; name: string } | null,
+): { row: ThreadRow; created: boolean } {
+  const now = nowMs();
+  const inserted = deps.db
+    .insert(chiefThread)
+    .values({
+      id: newChiefThreadId(newUuidv7()),
+      chiefId: chiefRow.id,
+      userId: chiefRow.userId,
+      teamId: chiefRow.teamId,
+      projectId: scope?.id ?? null,
+      title: scope?.name ?? COORDINATOR_THREAD_TITLE,
+      createdAt: now,
+      updatedAt: now,
+      lastTurnAt: null,
+      sessionRuntime: 'pi',
+      sessionId: '',
+      sessionOpenedAt: now,
+      pendingSessionResumeAt: null,
+      toolDefHashes: chiefToolDefHashes(),
+      toolResultHashes: {},
+      activeRun: null,
+    })
+    .onConflictDoNothing()
+    .run();
+  const row = existingCoordinatorThread(deps, chiefRow, scope?.id ?? null);
+  if (!row) throw new Error('coordinator thread missing after insert');
+  return { row, created: inserted.changes > 0 };
+}
+
+export function coordinatorThreadRow(deps: ChiefDeps, chiefRow: ChiefRow): ThreadRow {
+  return (
+    existingCoordinatorThread(deps, chiefRow) ?? insertCoordinatorThread(deps, chiefRow, null).row
+  );
+}
+
+function writingTurnProjectId(db: Db, row: { id: string; threadId: string }): string | null {
+  const turn = row.id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX)
+    ? db
+        .select({ prompt: step.prompt, scopeProjectId: step.scopeProjectId })
+        .from(step)
+        .where(eq(step.id, row.id.slice(TRANSCRIPT_PROMPT_ROW_ID_PREFIX.length)))
+        .get()
+    : db
+        .select({ prompt: step.prompt, scopeProjectId: step.scopeProjectId })
+        .from(step)
+        .where(
+          and(eq(step.buildId, row.threadId), eq(step.kind, 'chief'), eq(step.status, 'claimed')),
+        )
+        .orderBy(desc(step.claimedAt), sql`rowid desc`)
+        .limit(1)
+        .get();
+  return turn === undefined ? null : stepScopeProjectId(turn);
+}
+
+function scrubMailFenceContent(content: unknown): unknown {
+  if (typeof content === 'string') return mailSharedTranscript(content);
+  if (Array.isArray(content)) return content.map(scrubMailFenceContent);
+  if (content !== null && typeof content === 'object') {
+    return Object.fromEntries(
+      Object.entries(content).map(([key, value]) => [
+        key,
+        typeof value === 'string' ? mailSharedTranscript(value) : scrubMailFenceContent(value),
+      ]),
+    );
+  }
+  return content;
+}
+
+function scrubbedChiefContent(content: unknown): unknown {
+  return JSON.parse(JSON.stringify(scrubMailFenceContent(content))) as unknown;
+}
+
+export function chiefMessageStored(
+  db: Db,
+  row: {
+    id: string;
+    threadId: string;
+    role: 'system' | 'user' | 'assistant';
+    content: unknown;
+    createdAt: number;
+  },
+): boolean {
+  const stored = db.select().from(chiefMessage).where(eq(chiefMessage.id, row.id)).get();
+  return (
+    stored !== undefined &&
+    stored.threadId === row.threadId &&
+    stored.role === row.role &&
+    stored.createdAt === row.createdAt &&
+    isDeepStrictEqual(stored.content, scrubbedChiefContent(row.content))
+  );
+}
+
+export type ChiefMessageWrite = {
+  id: string;
+  threadId: string;
+  role: 'system' | 'user' | 'assistant';
+  content: unknown;
+  createdAt: number;
+  projectId?: string | null;
+  origin?: TranscriptUserOrigin | null;
+  fileSource?: MessageFileSource | null;
+};
+
+function storedChiefMessage(db: Db, row: ChiefMessageWrite) {
+  if (row.id.startsWith(APPROVAL_CARD_ID_PREFIX)) {
+    throw new HttpError(403, 'approval cards are written only by the server');
+  }
+  return {
+    ...row,
+    content: scrubbedChiefContent(row.content),
+    projectId: row.projectId === undefined ? writingTurnProjectId(db, row) : row.projectId,
+    origin: row.origin ?? null,
+  };
+}
+
+export function insertChiefMessageOnce(db: Db, row: ChiefMessageWrite) {
+  const stored = storedChiefMessage(db, row);
+  if (db.insert(chiefMessage).values(stored).onConflictDoNothing().run().changes !== 1) return null;
+  db.update(chiefThread).set({ updatedAt: nowMs() }).where(eq(chiefThread.id, row.threadId)).run();
+  return stored;
+}
+
+export function upsertChiefMessage(db: Db, row: ChiefMessageWrite) {
+  const written = storedChiefMessage(db, row);
+  const existing = db
+    .select({ fileSource: chiefMessage.fileSource })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.id, row.id))
+    .get();
+  const fileSource = resolveFileSource(existing?.fileSource, row.fileSource);
+  db.insert(chiefMessage)
+    .values({ ...written, fileSource })
+    .onConflictDoUpdate({
+      target: chiefMessage.id,
+      set: {
+        role: written.role,
+        content: written.content,
+        createdAt: written.createdAt,
+        origin: sql`coalesce(excluded.origin, ${chiefMessage.origin})`,
+        fileSource,
+      },
+    })
+    .run();
+  db.update(chiefThread).set({ updatedAt: nowMs() }).where(eq(chiefThread.id, row.threadId)).run();
+  const persisted = db
+    .select({ fileSource: chiefMessage.fileSource })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.id, row.id))
+    .get();
+  return { ...written, fileSource: persisted?.fileSource ?? null };
+}

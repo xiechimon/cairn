@@ -20,17 +20,17 @@ import {
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../lib/ids.js';
 import { addUserMessageAttachmentGrants } from './attachment-authorization.js';
-import { probeReworkTargetPr } from './build-pr-probe.js';
 import {
-  assertParkedBuildIdle,
   BuildContinuationPhaseError,
   type BuildDeps,
   type BuildSteerOptions,
-  endDeadBuildTurn,
-  enqueueStep,
-  githubPrOf,
   publishBuild,
-} from './builds.js';
+} from './build-core.js';
+import { githubPrOf } from './build-lookups.js';
+import { probeReworkTargetPr } from './build-pr-probe.js';
+import { enqueueStep } from './build-step-enqueue.js';
+import { assertParkedBuildIdle } from './build-step-state.js';
+import { endDeadBuildTurn } from './build-stop.js';
 import {
   claimClientMessage,
   completeClientMessage,

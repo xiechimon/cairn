@@ -16,7 +16,7 @@ import { actionProposal, build, chiefMessage, chiefThread, message, todo } from 
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { resolveToolAttachmentId } from './attachments.js';
-import { insertChiefMessageOnce } from './chief.js';
+import { insertChiefMessageOnce } from './chief-store.js';
 import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
 import { REPORT_PROVENANCE_PREFIX, reportProvenance, turnProvenance } from './turn-provenance.js';
 

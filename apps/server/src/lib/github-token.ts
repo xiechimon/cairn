@@ -1,5 +1,5 @@
 import type { GITHUB_REPOSITORY_RENAMED } from '@cairn/shared';
-import type { FetchLike } from './github.js';
+import type { FetchLike } from './fetch-type.js';
 
 export type AppToken = string & { readonly __githubTokenKind: 'app' };
 export type UserToken = string & { readonly __githubTokenKind: 'user' };

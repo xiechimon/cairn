@@ -17,12 +17,12 @@ import {
   step,
   todo,
 } from '../db/schema.js';
+import { NotFoundError } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
 import { nowMs } from '../lib/ids.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
 import { includingArchived } from './active-records.js';
-import { NotFoundError } from './builds.js';
-import { upsertChiefMessage } from './chief.js';
+import { upsertChiefMessage } from './chief-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { publicFileSourceRow, resolveFileSource } from './file-source.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';

@@ -28,7 +28,7 @@ import {
   runnerCannotConnect,
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
-import type { RouteProfile } from './routing-rules.js';
+import type { RouteProfile } from './routing-types.js';
 import type { StepQuota } from './step-groups/quota.js';
 
 type MachineRow = typeof machine.$inferSelect;

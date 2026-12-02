@@ -1,24 +1,23 @@
-import type { MachineDoneBody, StepFailureCode, StepFailureDetail } from '@cairn/shared';
+import type { StepFailureCode, StepFailureDetail } from '@cairn/shared';
 import { buildFailureRowContent, isBuildStepKind, uiText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { runAfterCommit } from '../db/commit-effects.js';
 import { build, message, plan as planTable, step, stopPending, todo } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { emitRuntimeBuildSpan } from '../runtime-otel.js';
-import {
-  applyStoppedStep,
-  releaseUnissuedMergeAdmission,
-  settleAfterStopPhase,
-} from './build-stop.js';
-import { type BuildDeps, clearStop, publishBuild } from './builds.js';
+import { type BuildDeps, clearStop, publishBuild } from './build-core.js';
+import { settleParkedStep } from './build-step-park.js';
+import { applyStoppedStep } from './build-stop.js';
+import { releaseUnissuedMergeAdmission, settleAfterStopPhase } from './build-stop-phase.js';
 import { announceMergeStepOutcome } from './merge-announcement.js';
 import { canTransitionPhase } from './phase.js';
-import { publishStepRow } from './quota-wait.js';
-import { parkFailedBuild, retryIsParked, scheduleOrParkFailedBuild } from './retry-parking.js';
+import { scheduleOrParkFailedBuild } from './retry-parking.js';
 import { finishScheduledStep } from './schedules.js';
 import { readSkillInjection } from './step-groups/skill-injection.js';
 import { setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
+
+export { settleParkedStep };
 
 export function noteDeliveredPlanResidual(
   deps: BuildDeps,
@@ -67,49 +66,6 @@ export function noteDeliveredPlanResidual(
 export interface StepFailureMeta {
   code?: StepFailureCode | null;
   detail?: StepFailureDetail | null;
-}
-
-export function settleParkedStep(
-  deps: BuildDeps,
-  stepRow: typeof step.$inferSelect,
-  outcome: Pick<MachineDoneBody, 'status' | 'errorMessage'>,
-): boolean {
-  const buildRow = deps.db.select().from(build).where(eq(build.id, stepRow.buildId)).get();
-  if (
-    !buildRow ||
-    (buildRow.retryParkReason == null &&
-      !retryIsParked(buildRow.errorMessage ?? '', buildRow.failureCode))
-  )
-    return false;
-  parkFailedBuild(deps, buildRow.id);
-  const owner = deps.db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-  if (
-    owner &&
-    owner.latestBuildId === buildRow.id &&
-    owner.archivedAt === null &&
-    owner.phase !== 'failed' &&
-    canTransitionPhase(owner.phase, 'failed')
-  )
-    setTodoPhase(deps, owner.id, 'failed');
-  const status = outcome.status === 'success' ? 'done' : outcome.status;
-  const finishedAt = nowMs();
-  if (outcome.status !== 'success') releaseUnissuedMergeAdmission(deps.db, stepRow);
-  deps.db
-    .update(step)
-    .set({ status, finishedAt, archiveStop: null })
-    .where(eq(step.id, stepRow.id))
-    .run();
-  deps.db.delete(stopPending).where(eq(stopPending.stepId, stepRow.id)).run();
-  settleAfterStopPhase(deps, stepRow.buildId);
-  finishScheduledStep(
-    deps,
-    stepRow,
-    outcome.status === 'failed'
-      ? { status: 'failed', error: outcome.errorMessage ?? buildRow.errorMessage ?? 'Task parked' }
-      : { status: outcome.status === 'success' ? 'completed' : 'stopped' },
-  );
-  publishStepRow(deps, { ...stepRow, status, finishedAt, archiveStop: null });
-  return true;
 }
 
 export function applyStepFailure(

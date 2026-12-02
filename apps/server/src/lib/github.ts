@@ -1,24 +1,10 @@
 // Node fetch ignores http_proxy/https_proxy unless the server starts with NODE_USE_ENV_PROXY=1 (Node >= 24.5).
 import { HttpError } from './errors.js';
+import type { FetchLike } from './fetch-type.js';
 import { githubApiBaseUrl } from './github-api-base.js';
 import { githubTokenFetch, type UserToken } from './github-token.js';
 
-export type FetchLike = (
-  input: string | URL,
-  init?: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: string;
-    signal?: AbortSignal;
-    redirect?: 'follow' | 'error' | 'manual';
-  },
-) => Promise<{
-  ok: boolean;
-  status: number;
-  headers: { get(name: string): string | null };
-  json(): Promise<unknown>;
-  text(): Promise<string>;
-}>;
+export type { FetchLike } from './fetch-type.js';
 
 const FETCH_TIMEOUT_MS = 15_000;
 

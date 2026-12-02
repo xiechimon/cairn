@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { routingRule, team, workPolicy } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { coordinatorRunsOnPi } from './coordinator-context.js';
+import { coordinatorRunsOnPi } from './coordinator-mode.js';
 import { claudeCodeUsable } from './dispatch-eligibility.js';
 import { listClaudeCodeSources } from './providers.js';
 

@@ -4,8 +4,8 @@ import { and, desc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-
 import type { Db } from '../db/client.js';
 import { type build, step } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import type { BuildDeps } from './builds.js';
-import { retryIsParked } from './retry-parking.js';
+import type { BuildDeps } from './build-core.js';
+import { retryIsParked } from './retry-policy.js';
 
 type BuildRow = typeof build.$inferSelect;
 

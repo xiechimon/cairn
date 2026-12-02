@@ -20,19 +20,27 @@ import {
   stopPending,
   todo,
 } from '../db/schema.js';
-import { HttpError } from '../lib/errors.js';
+import { HttpError, NotFoundError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { emitRuntimeBuildSpan } from '../runtime-otel.js';
-import { settleAutonomousMerge } from './autonomous-merge.js';
-import { type BuildDeps, NotFoundError, publishBuild, settleParkedStep } from './builds.js';
+import { type BuildDeps, publishBuild } from './build-core.js';
+import { settleParkedStep } from './build-step-park.js';
+import {
+  hasLeftExecution,
+  landReservedPhase,
+  releaseUnissuedMergeAdmission,
+  settleAfterStopPhase,
+} from './build-stop-phase.js';
 import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
 import { isClaimedStepDead } from './dispatch-timeouts.js';
 import { announceMergeStepOutcome } from './merge-announcement.js';
-import { canStopTransitionPhase, stopReturnPhase } from './phase.js';
+import { stopReturnPhase } from './phase.js';
 import { publishStepRow } from './quota-wait.js';
 import { automaticRetryOwed } from './retry-policy.js';
 import { finishScheduledStep } from './schedules.js';
-import { setTodoPhase, settleSplitOnDone } from './todos.js';
+import { setTodoPhase } from './todos.js';
+
+export { hasLeftExecution, landReservedPhase, releaseUnissuedMergeAdmission, settleAfterStopPhase };
 
 type BuildRow = typeof build.$inferSelect;
 
@@ -41,30 +49,6 @@ function recordStop(db: Db, buildId: string, by: StopAttribution): void {
     .set({ stop: { ...by, at: nowMs() } })
     .where(eq(build.id, buildId))
     .run();
-}
-
-export function hasLeftExecution(phase: Phase): boolean {
-  return phase === 'closed' || phase === 'done' || phase === 'todo' || phase === 'stopped';
-}
-
-export function settleAfterStopPhase(deps: BuildDeps, buildId: string, land?: () => void): void {
-  deps.db.transaction(() => {
-    deps.db.update(build).set({ afterStopPhase: null }).where(eq(build.id, buildId)).run();
-    land?.();
-  });
-}
-
-export function landReservedPhase(
-  deps: BuildDeps,
-  todoRow: typeof todo.$inferSelect,
-  desired: Phase,
-): void {
-  if (todoRow.phase === desired) {
-    if (desired === 'done') settleSplitOnDone(deps, todoRow.id);
-    return;
-  }
-  if (!canStopTransitionPhase(todoRow.phase, desired)) return;
-  setTodoPhase(deps, todoRow.id, desired, {}, { cause: 'stop' });
 }
 
 export function requestStop(
@@ -161,16 +145,6 @@ function landStopPhase(deps: BuildDeps, todoRow: typeof todo.$inferSelect, build
   const target = stopFallbackPhase(deps.db, buildRow);
   if (todoRow.phase === target) return;
   setTodoPhase(deps, todoRow.id, target, {}, { cause: 'stop' });
-}
-
-export function releaseUnissuedMergeAdmission(db: Db, row: typeof step.$inferSelect): void {
-  if (row.kind !== 'merge') return;
-  if (
-    (row.prompt?.includes('"local-merge"') || row.prompt?.includes('"local-folder-action"')) &&
-    (row.status === 'claimed' || row.claimedAt !== null)
-  )
-    return;
-  settleAutonomousMerge(db, row.buildId, 'refused');
 }
 
 export function applyStoppedStep(deps: BuildDeps, stepId: string): void {

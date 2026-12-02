@@ -19,7 +19,7 @@ import type { VapidKeys } from './push.js';
 import { readQuota, writeQuota } from './step-groups/quota.js';
 import { readSkillInjection } from './step-groups/skill-injection.js';
 import { writeSubscription } from './step-groups/subscription.js';
-import { getTodo } from './todos.js';
+import { getTodo } from './todo-read.js';
 
 export interface QuotaWaitDeps {
   db: Db;

@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { provider } from '../db/schema.js';
 import { providerAccessToken } from './provider-access-token.js';
+import { openProviderKey } from './provider-store.js';
 
 interface CachedModel {
   at: number;
@@ -32,7 +33,6 @@ export async function refreshRelayCatalog(
 ): Promise<void> {
   let apiKey: string | null = null;
   try {
-    const { openProviderKey } = await import('./providers.js');
     apiKey =
       openProviderKey(deps, teamId, providerId)?.apiKey == null
         ? null

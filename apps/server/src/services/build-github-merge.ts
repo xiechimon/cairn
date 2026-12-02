@@ -9,7 +9,7 @@ import {
 } from '@cairn/shared';
 import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import { type build, step, todo } from '../db/schema.js';
-import { HttpError, taskArchived } from '../lib/errors.js';
+import { HttpError, NotFoundError, taskArchived } from '../lib/errors.js';
 import {
   type GithubMergeResult,
   githubMergePull,
@@ -22,17 +22,12 @@ import {
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
 import { claimAutonomousMerge, settleAutonomousMerge } from './autonomous-merge.js';
+import type { BuildDeps, MergeRequestOutcome } from './build-core.js';
+import { assertDeliveredBuild } from './build-delivery.js';
+import { assertMergeTools } from './build-merge-permission.js';
 import { assertNoMergedPrElsewhere } from './build-pr-probe.js';
-import {
-  assertDeliveredBuild,
-  assertMergeTools,
-  type BuildDeps,
-  finishTodoDone,
-  lastPushedCheckpoint,
-  type MergeRequestOutcome,
-  mergingBuildsOf,
-  NotFoundError,
-} from './builds.js';
+import { finishTodoDone } from './build-rows.js';
+import { lastPushedCheckpoint, mergingBuildsOf } from './build-step-state.js';
 import { projectOfTodo } from './git.js';
 import { teamUserToken } from './github-connection.js';
 import { githubText } from './github-text.js';

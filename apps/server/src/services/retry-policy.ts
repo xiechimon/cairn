@@ -9,16 +9,36 @@ import {
   type StepFailureCode,
   type StepFailureDetail,
   type TodoRetryState,
+  WORKFLOW_PUSH_REFUSAL,
 } from '@cairn/shared';
 import { eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { step, stepSchedule, type todo } from '../db/schema.js';
+import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { pendingWorkerQuestions } from './worker-question-store.js';
 
 export { RETRY_PARKED_MARK };
 export const AUTOMATIC_RETRY_BASE_MS = 60_000;
 export const AUTOMATIC_RETRY_CAP_MS = 30 * 60_000;
+
+export function workflowPushRefused(error: string): boolean {
+  return (
+    error === WORKFLOW_PUSH_REFUSAL ||
+    (error.startsWith(RETRY_PARKED_MARK) && error.endsWith(`Last error: ${WORKFLOW_PUSH_REFUSAL}`))
+  );
+}
+
+export function automaticRestartBlocked(
+  error: string,
+  failureCode?: StepFailureCode | null,
+): boolean {
+  return workflowPushRefused(error) || retryIsParked(error, failureCode);
+}
+
+export function assertPermanentRefusalCleared(error: string | null): void {
+  if (error !== null && workflowPushRefused(error)) throw new HttpError(409, WORKFLOW_PUSH_REFUSAL);
+}
 
 const DETAIL_MAX_CHARS = 80;
 export const ERROR_SCAN_LIMIT = 8_192;

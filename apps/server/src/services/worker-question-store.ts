@@ -2,11 +2,18 @@ import {
   ASK_USER_QUESTION_KIND,
   type AskUserQuestionContent,
   askUserQuestionContentSchema,
+  type TaskDecision,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { message } from '../db/schema.js';
 import type { ConversationStreamHub } from './events.js';
+
+export interface QuestionAnswer {
+  question: AskUserQuestionContent;
+  answer: string;
+  by: TaskDecision['by'];
+}
 
 export interface StoreDeps {
   db: Db;

@@ -64,9 +64,9 @@ import { envProxyOf } from '../lib/env-proxy.js';
 import { conflict, HttpError, notFound } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import type { OAuthClientConfig } from '../lib/oauth-client.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import { connectionToken, readGithubConnectionStatus } from './github-connection.js';
-import type { OAuthClientConfig } from './oauth.js';
 
 export interface McpServerDeps {
   mcpConfigPath: string;

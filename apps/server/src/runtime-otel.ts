@@ -37,7 +37,7 @@ import { and, asc, eq, or, sql } from 'drizzle-orm';
 import type { Db } from './db/client.js';
 import { build, chiefMessage, machine, message, schedule, step, todo } from './db/schema.js';
 import { githubUnattributedCounts } from './lib/github-token.js';
-import { parseChiefTrigger } from './services/chief.js';
+import { parseChiefTrigger } from './services/chief-store.js';
 import { stepRuntimeFor } from './services/dispatch-eligibility.js';
 import { readQuota } from './services/step-groups/quota.js';
 import { readSchedule } from './services/step-groups/schedule.js';

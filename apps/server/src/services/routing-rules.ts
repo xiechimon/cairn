@@ -53,7 +53,7 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
 import { activeThreadScope } from './active-records.js';
 import { activeAntigravitySource } from './antigravity-subscriptions.js';
-import { coordinatorRunsOnPi } from './coordinator-context.js';
+import { coordinatorRunsOnPi } from './coordinator-mode.js';
 import { coordinatorToolDefs } from './coordinator-tool-defs.js';
 import {
   antigravityUsable,
@@ -64,30 +64,14 @@ import {
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
 import { DEFAULT_SESSION_MODEL, DEFAULT_SESSION_PROVIDER } from './routing-migration.js';
+import type { RouteProfile } from './routing-types.js';
 import { isKeylessEndpoint, listConnectedTierSources } from './source-tiers.js';
 import { decideStepRoute, primarySourceOnlyOffline } from './step-route.js';
 
+export type { RouteProfile } from './routing-types.js';
+
 type RoutingRuleRow = typeof routingRule.$inferSelect;
 type WorkPolicyRow = typeof workPolicy.$inferSelect;
-
-export interface RouteProfile {
-  id: string;
-  teamId: string;
-  displayName: string;
-  description: string | null;
-  provider: string | null;
-  modelId: string | null;
-  thinkingLevel: string | null;
-  machineId: string | null;
-  tools: string[];
-  secrets: string[];
-  defaultSkill: string | null;
-  skillsAllowlist: string[] | null;
-  requiredCapabilities: RequiredCapabilities | null;
-  routed: boolean;
-  updatedAt?: number;
-  switchedFrom?: { provider: string; modelId: string; reason: string };
-}
 
 export interface RoutedTodo {
   teamId: string;

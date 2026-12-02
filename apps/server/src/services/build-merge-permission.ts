@@ -2,8 +2,8 @@ import type { BuildMergePermission } from '@cairn/shared';
 import { AGENT_TOOL_MERGE, AGENT_TOOL_PUSH } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build, todo } from '../db/schema.js';
-import { HttpError } from '../lib/errors.js';
-import { type BuildDeps, NotFoundError } from './builds.js';
+import { HttpError, NotFoundError } from '../lib/errors.js';
+import type { BuildDeps } from './build-core.js';
 import { policyForStep } from './routing-rules.js';
 
 type TodoRow = typeof todo.$inferSelect;

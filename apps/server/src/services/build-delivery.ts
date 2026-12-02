@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { type build, step, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import type { BuildDeps } from './builds.js';
+import type { BuildDeps } from './build-core.js';
 import { setTodoPhase } from './todos.js';
 
 type BuildRow = typeof build.$inferSelect;

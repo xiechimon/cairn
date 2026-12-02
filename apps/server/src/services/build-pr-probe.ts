@@ -4,7 +4,7 @@ import { build, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { githubPullState } from '../lib/github.js';
 import { t } from '../lib/ui.js';
-import type { BuildDeps } from './builds.js';
+import type { BuildDeps } from './build-core.js';
 import { githubRepoOfProject, projectOfTodo } from './git.js';
 import { githubReadToken } from './github-autonomous-token.js';
 
