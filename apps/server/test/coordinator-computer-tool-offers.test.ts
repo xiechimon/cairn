@@ -31,6 +31,12 @@ describe('Coordinator computer tool offers', () => {
     for (const offer of Object.values(COORDINATOR_COMPUTER_TOOL_OFFERS)) {
       if ('withheld' in offer) expect(offer.withheld.length).toBeGreaterThan(10);
     }
+    for (const name of ['list_files', 'read_file', 'write_file'] as const) {
+      expect(COORDINATOR_COMPUTER_TOOL_OFFERS[name]).toEqual({
+        withheld:
+          'the Coordinator uses bash/read/edit/write for quick non-repo work and delegates repo changes to threads',
+      });
+    }
   });
 
   test('a team whose machines report a computer gets every offered tool and nothing withheld', () => {

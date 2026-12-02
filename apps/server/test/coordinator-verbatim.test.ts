@@ -546,7 +546,7 @@ describe('owner answers and appended words', () => {
     expect(row(created.id).spec).toBe('原话');
   });
 
-  test('an info card carries the Coordinator briefing next to the owner words, a code task refuses one', async () => {
+  test('both info and code cards carry factual Coordinator briefing next to verbatim owner words without granting attachments', async () => {
     const words = '去补完这 8 条：每个岗位单独打开详情读全 JD';
     const id = ownerMessage(words);
     const created = (await relay('create_todo', {
@@ -558,12 +558,19 @@ describe('owner answers and appended words', () => {
     expect(created.spec).toContain(words);
     expect(created.spec).toContain('https://www.zhipin.com/job_detail/abc.html');
     expect(row(created.id).request?.segments[0]?.text).toBe(words);
-    await expect(
-      relay('create_todo', {
-        projectId: H.projectId,
-        messageIds: [ownerMessage('加一个 node.txt')],
-        briefing: 'x',
-      }),
-    ).rejects.toThrow(/briefing/);
+
+    const codeWords = '线上登录接口报 500，帮我看下原因并修掉';
+    const codeCreated = (await relay('create_todo', {
+      projectId: H.projectId,
+      messageIds: [ownerMessage(codeWords)],
+      output: 'code',
+      briefing: 'Observed in auth.ts:88 ![leak](attachment:team/secret.png)',
+    })) as Created;
+    expect(codeCreated.spec).toContain(codeWords);
+    expect(codeCreated.spec).toContain('Observed in auth.ts:88');
+    expect(codeCreated.spec).toContain('attachment-disabled:team/secret.png');
+    expect(codeCreated.spec).not.toContain('](attachment:team/secret.png)');
+    expect(row(codeCreated.id).request?.segments[0]?.text).toBe(codeWords);
+    expect(row(codeCreated.id).userSpecAttachmentIds).toEqual([]);
   });
 });

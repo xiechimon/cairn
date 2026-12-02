@@ -56,7 +56,7 @@ describe('F1 non-GitHub imported tasks unchanged byte for byte', () => {
   test('orchestration request: "task original text" quote block (output of main 2294b087, byte for byte)', () => {
     const plain = { id: 'todo-g1', seqNum: 12, spec: '修登录按钮\n\n要求：\n- 圆角 8px  \n' };
     const golden =
-      '开始任务 #12\n\n编排请求：[#12](todo:todo-g1) —— 直接规划，并按活的类型派发执行。\n\n任务原文：\n> 修登录按钮\n>\n> 要求：\n> - 圆角 8px\n>';
+      '开始任务 #12\n\n编排请求：[#12](todo:todo-g1) —— 核对上下文与依赖后直接派发任务线程（仅在包含多个独立交付结果时拆分）。\n\n任务原文：\n> 修登录按钮\n>\n> 要求：\n> - 圆角 8px\n>';
     expect(buildOrchestratePrompt(plain)).toBe(golden);
     const selfIssue = {
       ...plain,
@@ -100,7 +100,7 @@ describe('F2 github-issue tasks enter the fence', () => {
     const todo = { id: 'todo-gh', seqNum: 7, spec: BODY, ...GH };
     const out = buildOrchestratePrompt(todo);
     const lead =
-      '开始任务 #7\n\n编排请求：[#7](todo:todo-gh) —— 直接规划，并按活的类型派发执行。\n\n';
+      '开始任务 #7\n\n编排请求：[#7](todo:todo-gh) —— 核对上下文与依赖后直接派发任务线程（仅在包含多个独立交付结果时拆分）。\n\n';
     expect(out.startsWith(lead)).toBe(true);
     expect(out).not.toContain('任务原文：');
     const { head, inner, foot } = splitFence(out.slice(lead.length));

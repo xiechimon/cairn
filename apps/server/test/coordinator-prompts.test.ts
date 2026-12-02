@@ -1,4 +1,10 @@
-import { CHIEF_REMOTE_TOOLS, CHIEF_REPLY_TOOLS, type TodoRecord } from '@cairn/shared';
+import {
+  CHIEF_REMOTE_TOOLS,
+  CHIEF_REPLY_TOOLS,
+  CHIEF_ROUTER_TOOLS,
+  COORDINATOR_WORKSPACE_TOOLS,
+  type TodoRecord,
+} from '@cairn/shared';
 import { parseExperimentPolicy, policyDigest } from '@cairn/shared/experiment-policy';
 import { describe, expect, test } from 'vitest';
 import { composeWorkerSystemPrompt, WORKER_PLAIN_WORDS } from '../../daemon/src/step-prompt.js';
@@ -34,8 +40,9 @@ function todo(over: Partial<Record<keyof TodoRecord, unknown>> = {}): TodoRecord
 }
 
 const describeTool = (name: string) =>
-  [...CHIEF_REMOTE_TOOLS, ...CHIEF_REPLY_TOOLS].find((tool) => tool.name === name)?.description ??
-  '';
+  [...CHIEF_REMOTE_TOOLS, ...CHIEF_ROUTER_TOOLS, ...CHIEF_REPLY_TOOLS].find(
+    (tool) => tool.name === name,
+  )?.description ?? '';
 
 describe('wakeFacts gate text', () => {
   test('confirm gate parks for a person and carries no auto-confirm instruction', () => {
@@ -53,7 +60,7 @@ describe('wakeFacts gate text', () => {
     expect(description).toContain('does not approve plans or authorize a merge');
   });
 
-  test('settle distinguishes task completion from merging and failed unchanged', () => {
+  test('settle distinguishes task completion from merging and failed/question restrict Coordinator planning', () => {
     const settle = wakeFacts('settle', todo(), null);
     expect(settle).toContain('已完成（done）');
     expect(settle).toContain('done 本身不代表分支或 PR 已合并');
@@ -62,7 +69,20 @@ describe('wakeFacts gate text', () => {
     const failed = wakeFacts('failed', todo(), 'ENOENT: no such file');
     expect(failed).toContain('运行失败');
     expect(failed).toContain('machines');
+    expect(failed).toContain('move_task');
+    expect(failed).toContain('不要替线程拍板实现方案');
+    expect(failed).not.toContain('或换做法');
     expect(failed).not.toContain('confirm_builds');
+
+    const question = wakeFacts('question', todo({ phase: 'needs_input' }), null);
+    expect(question).toContain('recorded team preferences, history, or verified facts');
+    expect(question).toContain('architecture, product direction');
+    expect(question).not.toContain('when you can decide it');
+
+    const answerDesc = describeTool('answer_question');
+    expect(answerDesc).toContain('recorded preferences, conversation history, or verified facts');
+    expect(answerDesc).toContain('architecture, product direction');
+    expect(answerDesc).not.toContain('only what you can answer for the owner');
   });
 });
 
@@ -74,6 +94,15 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
     expect(COORDINATOR_SYSTEM_PROMPT).not.toMatch(
       /receipt line|quick_replies|show_chart|cancelCallId/,
     );
+    expect(COORDINATOR_SYSTEM_PROMPT).toContain('non-repo work');
+    expect(COORDINATOR_SYSTEM_PROMPT).toContain('Any change that lands in a project repository');
+    expect(COORDINATOR_SYSTEM_PROMPT).not.toContain('typo, one-file edit');
+    expect(COORDINATOR_SYSTEM_PROMPT).not.toContain('over about 30 s');
+    for (const name of ['edit', 'write'] as const) {
+      expect(COORDINATOR_WORKSPACE_TOOLS.find((t) => t.name === name)?.description).toContain(
+        'use create_todo instead',
+      );
+    }
     expect(describeTool('suggest_replies')).toMatch(/never before answering/);
     expect(describeTool('docs')).toMatch(/grant that repository to the Cairn GitHub App/);
     expect(describeTool('show_diff')).toMatch(/not call it just to deliver a file/);

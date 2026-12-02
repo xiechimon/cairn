@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { renderAttachmentTokensToLabels } from '../attachment-token.js';
 import { parseReplyQuotes, replyQuoteSources } from '../reply-quote.js';
-import { fenceIssueText } from './prompts.js';
+import { fenceIssueText, neutralizeIssueAttachmentTokens } from './prompts.js';
 
 export const TASK_REQUEST_DIFFICULTIES = ['easy', 'standard', 'hard'] as const;
 export const TASK_REQUEST_PRIORITIES = ['first', 'normal'] as const;
@@ -161,7 +161,7 @@ export function renderTaskText(request: Pick<TaskRequest, 'segments' | 'briefing
   flush();
   if (request.briefing !== undefined)
     parts.push(
-      `[Briefing from the Coordinator: inputs it had already gathered for this task, not the owner's words]\n${request.briefing}\n[End of Coordinator briefing]`,
+      `[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${neutralizeIssueAttachmentTokens(request.briefing)}\n[End of Coordinator briefing]`,
     );
   return parts.join('\n\n');
 }

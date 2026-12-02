@@ -52,6 +52,10 @@ function setup(outage: ChiefOutage | null) {
         },
         (path, route, json) => {
           const method = route.request().method();
+          if (path === `/api/todos/${TODO.id}` && method === 'PATCH') {
+            const body = route.request().postDataJSON() as { spec?: string };
+            return json({ ...TODO, ...(body.spec !== undefined ? { spec: body.spec } : {}) });
+          }
           if (path === `/api/todos/${TODO.id}`) return json(TODO);
           if (path === `/api/todos/${TODO.id}/orchestrate` && method === 'POST') {
             orchestrated = true;
@@ -135,6 +139,29 @@ test('start-task renders no user bubble in main chat and shows a neutral event w
   await expect(stream).not.toContainText('开始任务');
   await expect(stream).not.toContainText('编排请求');
   await evidenceShot(page, 'after-main-chat.png');
+});
+
+test('draft send orchestration toast uses dispatch copy without "直接规划"', async ({ page }) => {
+  const env = setup(null);
+  await env.install(page);
+
+  await page.goto(`/app?thread=${TODO.id}`);
+  const sideChat = page.getByRole('complementary', { name: TODO.title });
+  await expect(sideChat).toBeVisible();
+
+  const composer = sideChat.getByRole('textbox', { name: '补充需求，发送后直接开始' });
+  await expect(composer).toBeVisible();
+  await composer.fill('补充一句：优先适配移动端顶部导航');
+  await composer.press('Enter');
+
+  const toast = page.locator('[data-sonner-toast]').filter({ hasText: '已交给 Coordinator 编排' });
+  await expect(toast).toBeVisible();
+  const toastText = await toast.innerText();
+  console.info(`\n[E2E-EVIDENCE][Web-Toast]\n${toastText}\n`);
+  await evidenceShot(page, 'orchestrate-toast.png');
+
+  expect(toastText).toContain('Coordinator 将核对上下文并派发任务线程。');
+  expect(toastText).not.toContain('直接规划');
 });
 
 for (const [reason, snippet] of [

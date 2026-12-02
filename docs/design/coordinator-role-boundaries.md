@@ -1,0 +1,26 @@
+# Coordinator Role Boundaries & Code-Task Briefing Handoff — plan, 2026-12-02
+
+## Boundaries
+
+| # | In scope | Out of scope | Files | Red test |
+|---|---|---|---|---|
+| 1 | Replace legacy single-task planning (`plans first`) orchestration prompts, toast copy, i18n text, and stale `list_files`/`read_file`/`write_file` withheld copy with dispatch-oriented router copy | Task thread planning flow, `orchestratedTodoIdOf` marker syntax, and `mapChiefStream` bubble suppression | `packages/shared/src/records/prompts.ts`, `apps/web/src/chief/use-orchestrate-start.ts`, `apps/web/src/i18n/en.ts`, `apps/server/src/services/coordinator-tool-defs.ts` | `packages/shared/test/issue-fence.test.ts`, `apps/web/e2e/start-task-echo.spec.ts`, `integration/test/coordinator-role-boundaries-e2e.test.ts` |
+| 2 | Rewrite `COORDINATOR_SYSTEM_PROMPT` `<work>` rules by delivery consequence (quick synchronous non-repo work directly, repo branch/PR edits via `create_todo`, multi-file lookups via `subagent`) and add repo-delivery guardrails to workspace `edit`/`write` tool descriptions | Removing tools from `CORE_COORDINATOR_TOOLS` or changing `coordinator-workspace.ts` execution sandbox | `apps/server/src/services/chief/prompts.ts`, `packages/shared/src/protocol/coordinator-workspace.ts` | `apps/server/test/coordinator-prompts.test.ts`, `integration/test/coordinator-role-boundaries-e2e.test.ts` |
+| 3 | Allow factual `briefing` clues on code-output `create_todo` calls, neutralize `attachment:` tokens inside rendered briefings, and label briefings as non-authoritative clues | Rewriting or editing `todo.request.segments` owner words, dropping `projectId` requirement for code tasks, or granting `userSpecAttachmentIds` from `briefing` | `packages/shared/src/protocol/chief-tools.ts`, `packages/shared/src/records/task-request.ts` | `packages/shared/test/records.test.ts`, `packages/shared/test/task-request.test.ts`, `apps/server/test/coordinator-verbatim.test.ts`, `integration/test/coordinator-role-boundaries-e2e.test.ts` |
+| 4 | Restrict `wake:failed`, `wake:question`, and `answer_question` guidance so Coordinator only handles environment/routing/memory-settled actions and escalates requirement/architecture/direction choices via `ask_user` | Changing `wake:report`, `wake:settle`, or `wake:gate` state machine transitions | `apps/server/src/services/chief/prompts.ts`, `packages/shared/src/protocol/chief-tools.ts` | `apps/server/test/coordinator-prompts.test.ts`, `integration/test/coordinator-role-boundaries-e2e.test.ts` |
+
+## User scenario
+
+A user opens a project channel in Cairn and asks the Coordinator to investigate a production 500 error and fix it, or starts an unstarted todo from the task panel. The Coordinator checks logs/files synchronously first, realizes repository edits and a PR are needed, hands off via `create_todo` (keeping the user's exact words verbatim while forwarding observed file/error clues in `briefing`), dispatches a task thread without writing a single-task plan itself, and escalates any architecture or direction trade-offs back to the user via `ask_user` if the thread fails or asks a question.
+
+## Edge cases
+
+| Edge case | What the user sees | Proving test | Slice/Status |
+|---|---|---|---|
+| Starting a draft todo via orchestrate shows updated copy without legacy planning wording or retired "agent" terminology | Toast description shows dispatch-oriented copy (EN: "The Coordinator will review context and dispatch a task thread."), and no user bubble appears in main chat | `apps/web/e2e/start-task-echo.spec.ts` | this change |
+| Orchestration prompt keeps `[#seq](todo:id)` header while dropping legacy single-task planning intent | Coordinator receives dispatch-oriented prompt and main chat hides the synthetic orchestration prompt | `packages/shared/test/issue-fence.test.ts` | this change |
+| `COORDINATOR_SYSTEM_PROMPT` stays <= 3,000 chars and keeps mandatory reply/tool guardrails | System prompt enforces repo-to-`create_todo` boundary without breaking talking, browser, or plain-words contracts | `apps/server/test/coordinator-prompts.test.ts` | this change |
+| Code task with `briefing` and `projectId` succeeds while preserving verbatim owner words | Worker receives both verbatim owner request and fenced `[Briefing from the Coordinator: ...]` clue block; `request.segments` is unchanged | `apps/server/test/coordinator-verbatim.test.ts` | this change |
+| Code task without `projectId` is still rejected even when `briefing` is passed | `create_todo` returns validation error requiring `projectId` for non-info outputs | `packages/shared/test/records.test.ts` | this change |
+| Malicious or accidental `attachment:` token inside `briefing` is neutralized and grants no attachment access | `renderTaskText` rewrites `attachment:` to `attachment-disabled:` and `userSpecAttachmentIds` stays empty | `packages/shared/test/task-request.test.ts` | this change |
+| Failed build wake or pending question wake blocks Coordinator from inventing technical plans | `wake:failed` restricts Coordinator to environment/routing/dependency actions and `ask_user`/`notify_user`; `wake:question` and `answer_question` escalate direction/architecture choices | `integration/test/coordinator-role-boundaries-e2e.test.ts` | this change |

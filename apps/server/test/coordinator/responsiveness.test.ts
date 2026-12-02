@@ -217,7 +217,9 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
   it('tells the Coordinator to answer first, hand slow work away and put interjections first', () => {
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/consecutive user messages/i);
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/corrects or replaces/i);
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/about 30 s/i);
+    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(
+      /Any change that lands in a project repository[\s\S]*create_todo/i,
+    );
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/cancel means stop and confirm/i);
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/side question/i);
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/Report what you looked up, not that you looked/);
@@ -227,12 +229,12 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     expect(talking).toMatch(/delivery tick is not a reply/i);
   });
 
-  it('lets the Coordinator decide small work itself and hand only long work to a task', () => {
+  it('keeps the Coordinator on quick non-repo work and routes repository changes to create_todo', () => {
     const work = COORDINATOR_SYSTEM_PROMPT.match(/<work>([\s\S]*?)<\/work>/)?.[1] ?? '';
-    expect(work).toMatch(/do a small change yourself/i);
-    expect(work).toMatch(/in this channel's project when it has one/i);
-    expect(work).toMatch(/never open a task for something you can finish now/i);
-    expect(COORDINATOR_SYSTEM_PROMPT).not.toMatch(/however small|always goes to create_todo/i);
+    expect(work).toMatch(/Handle quick non-repo work yourself/i);
+    expect(work).toMatch(/Send multi-file or multi-record lookups to a sub-agent/i);
+    expect(work).toMatch(/Any change that lands in a project repository[\s\S]*create_todo/i);
+    expect(work).toMatch(/passing only factual clues in briefing/i);
     expect(COORDINATOR_SYSTEM_PROMPT).not.toMatch(
       /judge the task's difficulty|difficulty \("easy"/i,
     );

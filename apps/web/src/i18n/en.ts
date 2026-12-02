@@ -1814,8 +1814,8 @@ export const EN: Record<string, string> = {
   来源: 'Source',
   'Coordinator 编排会话': 'Coordinator orchestration session',
   '已交给 Coordinator 编排': 'Handed to the Coordinator',
-  'Coordinator 将直接规划，并按活的类型派发执行。':
-    'The Coordinator plans first, then dispatches each piece to the right agent.',
+  'Coordinator 将核对上下文并派发任务线程。':
+    'The Coordinator will review context and dispatch a task thread.',
   查看会话: 'View session',
   未能开始编排: 'Could not start orchestration',
   选择执行机: 'Choose a Runner',

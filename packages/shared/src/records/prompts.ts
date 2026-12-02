@@ -585,7 +585,9 @@ export function buildOrchestratePrompt(
   } & TaskSource,
 ): string {
   const intent =
-    todo.failed === true ? '上一轮执行失败，重新编排。' : '直接规划，并按活的类型派发执行。';
+    todo.failed === true
+      ? '上一轮执行失败，重新编排。'
+      : '核对上下文与依赖后直接派发任务线程（仅在包含多个独立交付结果时拆分）。';
   const source =
     todo.request != null
       ? `任务原文：\n${renderTaskText(todo.request)}`

@@ -62,7 +62,7 @@ export function useOrchestrateStart(): OrchestrateStart {
           const threadId = res.thread.id;
           if (opts?.inThread !== true) {
             toast.success(opts?.savedTitle ?? t('已交给 Coordinator 编排'), {
-              description: t('Coordinator 将直接规划，并按活的类型派发执行。'),
+              description: t('Coordinator 将核对上下文并派发任务线程。'),
               action: {
                 label: t('查看会话'),
                 onClick: () => navigate(`/app?chief=${encodeURIComponent(threadId)}`),

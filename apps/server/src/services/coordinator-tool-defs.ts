@@ -46,9 +46,18 @@ export const COORDINATOR_COMPUTER_TOOL_OFFERS: Record<ComputerTool, CoordinatorC
     shell: {
       withheld: "the Coordinator runs commands on the owner's computer through user_computer_shell",
     },
-    list_files: { withheld: 'the Coordinator delegates file work to threads' },
-    read_file: { withheld: 'the Coordinator delegates file work to threads' },
-    write_file: { withheld: 'the Coordinator delegates file work to threads' },
+    list_files: {
+      withheld:
+        'the Coordinator uses bash/read/edit/write for quick non-repo work and delegates repo changes to threads',
+    },
+    read_file: {
+      withheld:
+        'the Coordinator uses bash/read/edit/write for quick non-repo work and delegates repo changes to threads',
+    },
+    write_file: {
+      withheld:
+        'the Coordinator uses bash/read/edit/write for quick non-repo work and delegates repo changes to threads',
+    },
     attach_file: { offered: 'when_owner_thread_and_team_has_mac' },
     stage_attachment: {
       withheld: 'the server stages uploaded chat attachments internally before a turn starts',
