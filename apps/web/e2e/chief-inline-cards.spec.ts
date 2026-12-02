@@ -109,6 +109,101 @@ for (const kind of KINDS) {
   });
 }
 
+test('a picked choice submits and closes the card before the answer request finishes', async ({ page }) => {
+  let releaseAnswer: (() => void) | undefined;
+  const answerRequest = new Promise<void>((resolve) => {
+    releaseAnswer = resolve;
+  });
+  await mockLive(
+    page,
+    { threads: [THREAD], messages: [KINDS[0].row], todos: [] },
+    (path, route, json) => {
+      if (route.request().method() !== 'POST' || !/\/questions\/[^/]+\/answer$/.test(path))
+        return undefined;
+      return answerRequest.then(() => json({ ok: true }));
+    },
+  );
+  await page.goto('/app');
+  const pending = page.getByTestId('chief-stream').getByTestId('chief-question');
+  await expect(pending).toBeVisible();
+  await pending.getByTestId('chief-question-option-0-0').click();
+  await expect(pending).toHaveCount(0);
+  releaseAnswer?.();
+});
+
+test('a failed answer restores the card with the picked draft', async ({ page }) => {
+  let releaseAnswer: (() => void) | undefined;
+  const answerRequest = new Promise<void>((resolve) => {
+    releaseAnswer = resolve;
+  });
+  await mockLive(
+    page,
+    { threads: [THREAD], messages: [KINDS[0].row], todos: [] },
+    (path, route, json) => {
+      if (route.request().method() !== 'POST' || !/\/questions\/[^/]+\/answer$/.test(path))
+        return undefined;
+      return answerRequest.then(() => json({ error: 'offline' }, 500));
+    },
+  );
+  await page.goto('/app');
+  const pending = page.getByTestId('chief-stream').getByTestId('chief-question');
+  await expect(pending).toBeVisible();
+  await pending.getByTestId('chief-question-option-0-0').click();
+  await expect(pending).toHaveCount(0);
+  releaseAnswer?.();
+  await expect(pending).toBeVisible();
+  await expect(pending.getByTestId('chief-question-option-0-0')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(pending.getByTestId('chief-question-error')).toContainText('提交回答失败');
+});
+
+test('a multi-question card advances without submitting and the last answer closes it', async ({ page }) => {
+  const row = {
+    id: 'row-ask-two',
+    role: 'assistant',
+    createdAt: 20,
+    content: JSON.stringify({
+      kind: 'ask_user_question',
+      requestId: 'ask-two',
+      status: 'pending',
+      questions: [
+        { header: 'Model', question: 'Which model?', options: [{ label: 'Pi' }, { label: 'Claude' }] },
+        { header: 'Scope', question: 'Which scope?', options: [{ label: 'Small' }, { label: 'Wide' }] },
+      ],
+      answers: null,
+    }),
+  };
+  const answers: unknown[] = [];
+  await mockLive(
+    page,
+    { threads: [THREAD], messages: [row], todos: [] },
+    (path, route, json) => {
+      if (route.request().method() !== 'POST' || !/\/questions\/[^/]+\/answer$/.test(path))
+        return undefined;
+      answers.push(route.request().postDataJSON());
+      return json({ ok: true });
+    },
+  );
+  await page.goto('/app');
+  const pending = page.getByTestId('chief-stream').getByTestId('chief-question');
+  await expect(pending).toBeVisible();
+  await expect(pending.getByTestId('chief-question-pager')).toContainText('1/2');
+  await pending.getByTestId('chief-question-option-0-0').click();
+  await expect(pending.getByTestId('chief-question-pager')).toContainText('2/2');
+  expect(answers).toEqual([]);
+  await pending.getByTestId('chief-question-option-1-0').click();
+  await expect.poll(() => answers.length).toBe(1);
+  expect(answers[0]).toMatchObject({
+    answers: [
+      { header: 'Model', choices: ['Pi'] },
+      { header: 'Scope', choices: ['Small'] },
+    ],
+  });
+  await expect(pending).toHaveCount(0);
+});
+
 test('a choice card keeps its own text row for a written answer', async ({ page }) => {
   const answers: unknown[] = [];
   await mockLive(

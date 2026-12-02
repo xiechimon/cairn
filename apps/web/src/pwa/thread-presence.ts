@@ -27,6 +27,12 @@ function notifyActiveThreadListeners(): void {
   for (const listener of activeThreadListeners) listener();
 }
 
+export function visibleThreadId(): string | null {
+  if (typeof document === 'undefined' || document.visibilityState !== 'visible') return null;
+  if (typeof document.hasFocus === 'function' && !document.hasFocus()) return null;
+  return currentActiveThreadId;
+}
+
 export function isAutomationClient(): boolean {
   if (typeof navigator !== 'undefined' && navigator.webdriver === true) return true;
   if (typeof window === 'undefined') return false;

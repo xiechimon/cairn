@@ -24,14 +24,15 @@ export function notificationDisplayFor(
   const rendered = record.notice === null ? '' : renderServerNotice(locale, record.notice);
   const body =
     rendered !== '' ? rendered : notificationPlainText(record.snippet ?? record.entityRef.title);
+  const nextBody =
+    record.type === 'build_review' &&
+    record.entityRef.title !== '' &&
+    (record.notice !== null || (record.snippet ?? '') !== '')
+      ? `${record.entityRef.title} · ${body}`
+      : body;
   return {
     title,
-    body:
-      record.type === 'build_review' &&
-      record.entityRef.title !== '' &&
-      (record.notice !== null || (record.snippet ?? '') !== '')
-        ? `${record.entityRef.title} · ${body}`
-        : body,
+    body: nextBody === title ? '' : nextBody,
     href: notificationHref(record),
   };
 }

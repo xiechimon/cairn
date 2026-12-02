@@ -68,6 +68,7 @@ import {
   questionDraftStore,
   questionSubmitStore,
 } from './question-drafts.js';
+import { questionState } from './question-state.js';
 import { chiefRouteTarget } from './route-target.js';
 
 export interface ChiefChannelState {
@@ -618,6 +619,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
           conversationId: threadId,
           requestId: input.requestId,
         });
+        questionState.commit(input.requestId);
         questionSubmitStore.patch(key, { submitting: true, error: null });
         mutations.chiefAnswerQuestion.mutate(
           { threadId, requestId: input.requestId, answers: input.answers },
@@ -627,6 +629,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
               questionSubmitStore.clear(key);
             },
             onError: (e) => {
+              questionState.release(input.requestId);
               const resolved = chiefActionErrorCopy(e, 'answer', input.requestId);
               if (resolved?.kind === 'not-ready') {
                 questionSubmitStore.patch(key, { submitting: false, error: t(resolved.inline) });

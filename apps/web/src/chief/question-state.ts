@@ -6,12 +6,19 @@ const DISMISS_UNDO_MS = 5000;
 
 const dismissing = new Map<string, ReturnType<typeof setTimeout>>();
 const committing = new Set<string>();
+const answerCommitting = new Set<string>();
 const listeners = new Set<Listener>();
 let version = 0;
 
 function emit(): void {
   version += 1;
   for (const listener of listeners) listener();
+}
+
+function clearDismissing(requestId: string): void {
+  const timer = dismissing.get(requestId);
+  if (timer !== undefined) clearTimeout(timer);
+  dismissing.delete(requestId);
 }
 
 export const questionState = {
@@ -26,6 +33,26 @@ export const questionState = {
   },
   isDismissing(requestId: string): boolean {
     return dismissing.has(requestId) || committing.has(requestId);
+  },
+  isCommitting(requestId: string): boolean {
+    return committing.has(requestId);
+  },
+  isAnswerCommitting(requestId: string): boolean {
+    return answerCommitting.has(requestId);
+  },
+  commit(requestId: string): void {
+    if (committing.has(requestId)) return;
+    clearDismissing(requestId);
+    committing.add(requestId);
+    answerCommitting.add(requestId);
+    emit();
+  },
+  release(requestId: string): void {
+    if (!dismissing.has(requestId) && !committing.has(requestId)) return;
+    clearDismissing(requestId);
+    committing.delete(requestId);
+    answerCommitting.delete(requestId);
+    emit();
   },
   dismissWithUndo(
     requestId: string,

@@ -115,6 +115,38 @@ test('schedule_run is alertable and routes chief schedule_run to ?chief=<id>', a
   });
 });
 
+test('an updated unread notification for the same entity reaches the desktop again', async () => {
+  const { show } = setupDesktopEnv({ clientId: 'desktop-macbook' });
+  const base = {
+    id: 'user:chief-123',
+    teamId: 'team',
+    userId: 'user',
+    type: 'schedule_run',
+    entityId: 'chief-123',
+    entityRef: { title: 'Morning digest', projectId: null, seqNum: null },
+    agent: { name: 'Coordinator', avatarUrl: null },
+    readAt: null,
+    createdAt: Date.now(),
+    channels: ['in_app'],
+  };
+  disconnect = startTeamStream('team', new QueryClient());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  for (const [snippet, deliveryId] of [
+    ['first message', 'deliv-update-1'],
+    ['second message', 'deliv-update-2'],
+  ] as const) {
+    receive?.({
+      data: JSON.stringify({
+        type: 'notification',
+        notification: { ...base, snippet },
+        delivery: { id: deliveryId, targetClientId: 'desktop-macbook' },
+      }),
+    });
+  }
+  await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(2));
+  expect(show.mock.calls[1]?.[0]).toMatchObject({ body: 'second message' });
+});
+
 test('non-target client ignores SSE delivery so a second Mac never pops a duplicate banner', async () => {
   const { show } = setupDesktopEnv({ clientId: 'desktop-mac-mini' });
   const record = {

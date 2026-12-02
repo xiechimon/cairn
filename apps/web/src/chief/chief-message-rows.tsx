@@ -7,7 +7,7 @@ import {
 } from '@cairn/shared';
 import { cn } from 'cn';
 import { CircleAlert, CircleStop } from 'lucide-react';
-import { type CSSProperties, memo, type ReactNode, useContext } from 'react';
+import { type CSSProperties, memo, type ReactNode, useContext, useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
 import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -60,6 +60,7 @@ import { MemoryReceiptRow } from './memory-receipt-row.js';
 import { OwnBrowserSetupCard } from './own-browser-setup-card.js';
 import { ApprovalAnswered, QuestionReceipt } from './question-answered-line.js';
 import { plainQuestionText } from './question-item.js';
+import { questionState } from './question-state.js';
 import { QuotedReplies } from './reply-quote-block.js';
 import {
   parseSentReply,
@@ -575,6 +576,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         ? 'reply'
         : 'other',
   );
+  useSyncExternalStore(questionState.subscribe, questionState.snapshot, () => 0);
   const highlight = (id: string | undefined) =>
     id !== undefined && id === highlightedSource?.sourceMessageId
       ? { [REPLY_HIGHLIGHT_ATTR]: '' }
@@ -760,7 +762,9 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
             <TaskTrunk todoIds={started} live={item.status === 'pending'} ready={glancesReady} />
             {item.forwardedTodoId !== undefined && <ForwardedFrom todoId={item.forwardedTodoId} />}
             {item.status === 'pending' ? (
-              <PendingQuestion item={item} />
+              questionState.isAnswerCommitting(item.requestId) ? null : (
+                <PendingQuestion item={item} />
+              )
             ) : isApprovalRequest(item.requestId) ? (
               <ApprovalAnswered item={item} />
             ) : (

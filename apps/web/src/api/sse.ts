@@ -22,7 +22,7 @@ import { DEMO_MODE } from '../demo/demo-gate.js';
 import { desktopNotify, desktopPresence } from '../desktop-shell.js';
 import { readStoredLocale } from '../i18n/locale.js';
 import { hasActiveWebRtcRemote, webRtcStreamTransport } from '../lib/webrtc-remote-bridge.js';
-import { resolveCurrentClientId } from '../pwa/thread-presence.js';
+import { resolveCurrentClientId, visibleThreadId } from '../pwa/thread-presence.js';
 import { safeLocalStorage } from '../safe-storage.js';
 import { activityStore } from './activity.js';
 import { agentTodoStore } from './agent-todo.js';
@@ -279,6 +279,7 @@ async function handleNotificationEvent(
     record,
     readStoredLocale(safeLocalStorage()),
   );
+  if (visibleThreadId() === record.entityId) return;
   const desktop = desktopNotify();
   if (desktop !== null) {
     if (delivery?.id !== undefined) {

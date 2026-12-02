@@ -52,8 +52,9 @@ export function PendingQuestion({ item }: { item: ChiefQuestionItem }) {
   const root = useOptionalChiefRoot();
   const shown = useShownQuestions();
   const arrived = useContext(ArrivedQuestionsContext);
+  if (questionState.isAnswerCommitting(item.requestId)) return null;
   if (questionState.isDismissing(item.requestId))
-    return <QuestionReceipt item={{ ...item, status: 'cancelled' }} />;
+    return <QuestionReceipt item={{ ...item, status: 'cancelled' }} releaseState={false} />;
   const request = shown.find((candidate) => candidate.item.requestId === item.requestId);
   if (request === undefined) return <QuestionCard item={item} />;
   const key = draftKeyOf(request);

@@ -1,6 +1,7 @@
 import { AGENT_ASK_CLOSED_BY_MESSAGE_REASON } from '@cairn/shared';
 import { cn } from 'cn';
 import { Ban, CircleCheck } from 'lucide-react';
+import { useEffect } from 'react';
 import { MESSAGE_COL_MAX_CLS, MessageBubble } from '../components/chat/message-bubble.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
@@ -9,9 +10,19 @@ import { ApprovalHistoryLine } from './approval-card.js';
 import { approvalCardOf, approvalChoiceLabel } from './approval-card-model.js';
 import type { ChiefQuestionItem } from './question-item.js';
 import { answerLineOf } from './question-lifecycle.js';
+import { questionState } from './question-state.js';
 
-export function QuestionReceipt({ item }: { item: ChiefQuestionItem }) {
+export function QuestionReceipt({
+  item,
+  releaseState = true,
+}: {
+  item: ChiefQuestionItem;
+  releaseState?: boolean;
+}) {
   const { t } = useI18n();
+  useEffect(() => {
+    if (releaseState && item.status !== 'pending') questionState.release(item.requestId);
+  }, [releaseState, item.status, item.requestId]);
   const unanswered =
     item.status === 'cancelled' && item.cancelReason === AGENT_ASK_CLOSED_BY_MESSAGE_REASON
       ? t('已在对话里回复')
@@ -83,6 +94,9 @@ export function QuestionReceipt({ item }: { item: ChiefQuestionItem }) {
 
 export function ApprovalAnswered({ item }: { item: ChiefQuestionItem }) {
   const { t } = useI18n();
+  useEffect(() => {
+    if (item.status !== 'pending') questionState.release(item.requestId);
+  }, [item.status, item.requestId]);
   const question = item.questions[0];
   if (question === undefined) return null;
   if (item.status === 'cancelled') {

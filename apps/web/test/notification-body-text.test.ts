@@ -46,6 +46,18 @@ describe('notification body text', () => {
     expect(body).toContain('release-notes.md');
   });
 
+  it('omits a body that only repeats the title', () => {
+    const shown = notificationDisplayFor(
+      record({
+        entityRef: { title: '模型要选哪一个？', projectId: null, seqNum: null },
+        snippet: '模型要选哪一个？',
+      }),
+      'zh',
+    );
+    expect(shown.title).toBe('模型要选哪一个？');
+    expect(shown.body).toBe('');
+  });
+
   it('keeps the message readable when it carries markdown', () => {
     const body = notificationDisplayFor(
       record({ snippet: '## 做完了\n\n- 跑完 `pnpm prepush`\n- 合并前 **CI 全绿**' }),
