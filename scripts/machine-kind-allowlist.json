@@ -8,7 +8,23 @@
     "reason": "The kind is the project repository kind (a folder on the runner versus a GitHub repo), not a machine kind."
   },
   "apps/desktop/src/main.ts": {
-    "count": 11,
+    "count": 2,
+    "reason": "The kind is the desktop connection catalog entry (this computer's own server versus a remote server the app attaches to); it decides which server the app talks to, not which machine serves a tool."
+  },
+  "apps/desktop/src/main/boot-connection.ts": {
+    "count": 2,
+    "reason": "The kind is the desktop connection catalog entry (this computer's own server versus a remote server the app attaches to); it decides which server the app talks to, not which machine serves a tool."
+  },
+  "apps/desktop/src/main/env-and-paths.ts": {
+    "count": 1,
+    "reason": "The kind is the desktop connection catalog entry (this computer's own server versus a remote server the app attaches to); it decides which server the app talks to, not which machine serves a tool."
+  },
+  "apps/desktop/src/main/ipc-and-runner.ts": {
+    "count": 5,
+    "reason": "The kind is the desktop connection catalog entry (this computer's own server versus a remote server the app attaches to); it decides which server the app talks to, not which machine serves a tool."
+  },
+  "apps/desktop/src/main/window-manager.ts": {
+    "count": 1,
     "reason": "The kind is the desktop connection catalog entry (this computer's own server versus a remote server the app attaches to); it decides which server the app talks to, not which machine serves a tool."
   },
   "apps/server/src/services/coordinator-workspace.ts": {
