@@ -7,7 +7,7 @@ import { newRecordId, newUuidv7, nowMs } from '../lib/ids.js';
 import { type BuildDeps, publishBuild } from './build-core.js';
 import { enqueueStep } from './build-step-enqueue.js';
 import { recordEffectKindOutcome } from './external-effects.js';
-import { withFencedTransaction } from './machine-deps.js';
+import { withPublishFencedTransaction } from './machine-deps.js';
 import { teamDefaultMachineId } from './machine-routing.js';
 import { assertPhaseTransition } from './phase.js';
 import { retryLessonsOf } from './retry-lessons.js';
@@ -156,7 +156,7 @@ export function startBuilds(
             .get()?.retryAttempt
         : undefined;
     const retryAttempt = nextRetryAttempt(previousAttempt ?? 0, previousAttempt !== undefined);
-    const createdRow = withFencedTransaction(deps, (fencedDeps) => {
+    const createdRow = withPublishFencedTransaction(deps, (fencedDeps) => {
       const scheduledStepId = input.schedule !== undefined ? newRecordId() : undefined;
       if (input.schedule !== undefined && scheduledStepId !== undefined) {
         const wake = input.schedule;
@@ -242,6 +242,7 @@ export function startBuilds(
       const stepPrompt =
         [input.prompt, lessons].filter((part) => part != null && part !== '').join('\n\n') ||
         undefined;
+      const afterCommit: (() => void)[] = [];
       const scheduledStep = enqueueStep(
         fencedDeps,
         id,
@@ -252,7 +253,7 @@ export function startBuilds(
         undefined,
         { kind: 'first-task' },
         input.schedule === undefined ? undefined : { scheduleId: input.schedule.id },
-        undefined,
+        afterCommit,
         scheduledStepId,
       );
       if (input.schedule !== undefined) {
@@ -271,7 +272,9 @@ export function startBuilds(
       });
       const row = fencedDeps.db.select().from(build).where(eq(build.id, id)).get();
       if (!row) throw new Error('build missing after insert');
-      return publishBuild(fencedDeps, row);
+      const published = publishBuild(fencedDeps, row);
+      for (const fn of afterCommit) fn();
+      return published;
     });
     created.push(createdRow);
   }

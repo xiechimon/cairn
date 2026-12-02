@@ -1,5 +1,9 @@
 import type { AgentRecord, ChiefGetResponse } from '@cairn/shared';
-import { CHANNEL_GREETING_OPEN, chiefTurnErrorContentSchema } from '@cairn/shared';
+import {
+  CHANNEL_GREETING_OPEN,
+  COORDINATOR_NOT_READY,
+  chiefTurnErrorContentSchema,
+} from '@cairn/shared';
 import { and, eq, isNull, like, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, chiefThread, project, step } from '../../db/schema.js';
@@ -76,14 +80,14 @@ export function requireCoordinatorRule(deps: ChiefDeps, teamId: string): RoutePr
     throw new HttpError(
       409,
       'no coordinator routing rule (set one in routing settings: PATCH /api/teams/:id/routing-rules/coordinator)',
-      'COORDINATOR_NOT_READY',
+      COORDINATOR_NOT_READY,
     );
   }
   if (!profile.modelId) {
     throw new HttpError(
       409,
       'coordinator routing rule has no model configured',
-      'COORDINATOR_NOT_READY',
+      COORDINATOR_NOT_READY,
     );
   }
   return profile;

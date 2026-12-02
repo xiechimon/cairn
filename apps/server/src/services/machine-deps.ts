@@ -64,19 +64,19 @@ export interface MachineDeps extends CommitEffects {
   mcpOAuthState?: McpOAuthState;
 }
 
-export const DEFERRED_SIGNALS = new Set(['wake', 'steerSignal', 'stopSignal']);
+const DEFERRED_SIGNALS = new Set(['wake', 'steerSignal', 'stopSignal']);
 
-export function deferSignals<T extends object>(
+function deferMethods<T extends object>(
   hub: T,
   schedule: ScheduleEffect,
-  signals: ReadonlySet<string> = DEFERRED_SIGNALS,
+  shouldDefer: (name: string) => boolean,
 ): T {
   return new Proxy(hub, {
     get(target, key) {
       const value: unknown = Reflect.get(target, key, target);
       if (typeof value !== 'function') return value;
       const call = value as (...args: unknown[]) => unknown;
-      if (typeof key === 'string' && (key.startsWith('publish') || signals.has(key))) {
+      if (typeof key === 'string' && shouldDefer(key)) {
         return (...args: unknown[]) => {
           schedule(key, () => call.apply(target, args));
         };
@@ -90,12 +90,28 @@ export function withFencedTransaction<D extends EffectHubs & CommitEffects & { d
   deps: D,
   run: (deps: D) => T,
 ): T {
+  const shouldDefer = (name: string) => name.startsWith('publish') || DEFERRED_SIGNALS.has(name);
   return withCommitEffects(deps, run, (hubs, schedule) => ({
-    hub: deferSignals(hubs.hub, schedule),
+    hub: deferMethods(hubs.hub, schedule, shouldDefer),
     ...(hubs.machineHub !== undefined
-      ? { machineHub: deferSignals(hubs.machineHub, schedule) }
+      ? { machineHub: deferMethods(hubs.machineHub, schedule, shouldDefer) }
       : {}),
-    ...(hubs.convHub !== undefined ? { convHub: deferSignals(hubs.convHub, schedule) } : {}),
+    ...(hubs.convHub !== undefined
+      ? { convHub: deferMethods(hubs.convHub, schedule, shouldDefer) }
+      : {}),
+  }));
+}
+
+export function withPublishFencedTransaction<D extends EffectHubs & CommitEffects & { db: Db }, T>(
+  deps: D,
+  run: (deps: D) => T,
+): T {
+  const isPublish = (name: string) => name.startsWith('publish');
+  return withCommitEffects(deps, run, (hubs, schedule) => ({
+    hub: deferMethods(hubs.hub, schedule, isPublish),
+    ...(hubs.convHub !== undefined
+      ? { convHub: deferMethods(hubs.convHub, schedule, isPublish) }
+      : {}),
   }));
 }
 

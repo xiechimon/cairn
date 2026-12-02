@@ -182,4 +182,33 @@ describe('Row 8: tool path idempotency and sendBuildSteer/setTodoPhase commit bo
     expect(pushSend).not.toHaveBeenCalled();
     void publishNotif;
   });
+
+  test('sendBuildSteer propagates machineHub.wake failures so SQLite rolls back', async () => {
+    const created = (await relay('create_todo', ownerTodo('Wake rollback'))) as {
+      id: string;
+      buildId: string;
+    };
+    H.s.db
+      .update(step)
+      .set({ status: 'done', finishedAt: Date.now() })
+      .where(eq(step.buildId, created.buildId))
+      .run();
+    H.s.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, created.id)).run();
+    vi.spyOn(H.s.machineHub, 'wake').mockImplementationOnce(() => {
+      throw new Error('wake failure inside tx');
+    });
+
+    await expect(
+      sendBuildSteer(
+        { ...toolDeps(), convHub: H.s.convHub },
+        created.buildId,
+        { content: 'Retry after done' },
+        { afterTurn: true, human: true },
+      ),
+    ).rejects.toThrow('wake failure inside tx');
+    expect(H.s.db.select().from(todo).where(eq(todo.id, created.id)).get()?.phase).toBe('done');
+    expect(
+      H.s.db.select().from(message).where(eq(message.conversationId, created.buildId)).all(),
+    ).toHaveLength(0);
+  });
 });
