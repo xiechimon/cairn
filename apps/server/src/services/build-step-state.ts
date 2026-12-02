@@ -1,9 +1,10 @@
 import type { StepKind } from '@cairn/shared';
-import { UNSTARTED_STEP_STATUSES } from '@cairn/shared';
+import { ACTIVE_STEP_STATUSES, UNSTARTED_STEP_STATUSES } from '@cairn/shared';
 import { and, desc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type build, step } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
+import { t } from '../lib/ui.js';
 import type { BuildDeps } from './build-core.js';
 import { retryIsParked } from './retry-policy.js';
 
@@ -54,6 +55,21 @@ export function assertParkedBuildIdle(deps: BuildDeps, row: BuildRow): void {
       409,
       `${row.errorMessage} Wait for active steps to finish before retrying.`,
     );
+}
+
+export function assertNoMergeStepInFlight(deps: BuildDeps, buildId: string): void {
+  const inFlight = deps.db
+    .select({ id: step.id })
+    .from(step)
+    .where(
+      and(
+        eq(step.buildId, buildId),
+        eq(step.kind, 'merge'),
+        inArray(step.status, [...ACTIVE_STEP_STATUSES]),
+      ),
+    )
+    .get();
+  if (inFlight) throw new HttpError(409, t('http.merge.step_in_flight'));
 }
 
 export function lastPushedCheckpoint(

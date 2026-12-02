@@ -12,13 +12,14 @@ import { systemGitOps } from '../lib/git.js';
 import { nowMs } from '../lib/ids.js';
 import { claimAutonomousMerge, settleAutonomousMerge } from './autonomous-merge.js';
 import type { BuildDeps } from './build-core.js';
+import { restoreFailedReview } from './build-delivery.js';
 import { completeStep } from './build-step-complete.js';
 import { enqueueStep } from './build-step-enqueue.js';
-import { lastPushedCheckpoint } from './build-step-state.js';
+import { assertNoMergeStepInFlight, lastPushedCheckpoint } from './build-step-state.js';
 import { projectOfTodo } from './git.js';
 import { softwareCommitIdentity } from './github-autonomous-token.js';
 import type { MachineDeps } from './machine-deps.js';
-import { publishStepStatus, upsertMessage } from './machine-deps.js';
+import { publishStepStatus, upsertMessage, withFencedTransaction } from './machine-deps.js';
 import { announceMergeStepOutcome } from './merge-announcement.js';
 import { getTodo } from './todos.js';
 
@@ -50,8 +51,8 @@ export async function enqueueLocalMerge(
     message: todoRow.title,
     identity: softwareCommitIdentity(deps) ?? localCommitIdentity(deps.user.displayName),
   });
-  deps.db.transaction(() => {
-    const current = deps.db.select().from(todo).where(eq(todo.id, todoRow.id)).get();
+  withFencedTransaction(deps, (fencedDeps) => {
+    const current = fencedDeps.db.select().from(todo).where(eq(todo.id, todoRow.id)).get();
     if (
       current?.latestBuildId !== buildId ||
       current.archivedAt !== null ||
@@ -59,16 +60,18 @@ export async function enqueueLocalMerge(
       current.projectId !== todoRow.projectId
     )
       throw conflict('Local merge delivery changed while preparing the command');
-    const currentProject = projectOfTodo(deps.db, current);
+    const currentProject = projectOfTodo(fencedDeps.db, current);
     if (
       currentProject?.repoKind !== 'local' ||
       currentProject.localPath !== projectRow.localPath ||
       currentProject.baseBranch !== projectRow.baseBranch
     )
       throw conflict('Local merge target changed while preparing the command');
-    claimAutonomousMerge(deps.db, buildId);
+    assertNoMergeStepInFlight(fencedDeps, buildId);
+    if (current.phase === 'failed') restoreFailedReview(fencedDeps, buildRow);
+    claimAutonomousMerge(fencedDeps.db, buildId);
     enqueueStep(
-      deps,
+      fencedDeps,
       buildId,
       'merge',
       todoRow.teamId,
@@ -81,6 +84,39 @@ export async function enqueueLocalMerge(
     );
   });
   return { enqueued: true };
+}
+
+function recordLocalMergeOutcome(
+  deps: MachineDeps,
+  row: typeof step.$inferSelect,
+  teamId: string,
+  report: LocalMergeReport,
+): void {
+  const { result } = report;
+  if (result.outcome === 'merged') {
+    settleAutonomousMerge(deps.db, row.buildId, 'merged');
+    announceMergeStepOutcome(deps, {
+      stepId: row.id,
+      buildId: row.buildId,
+      outcome: { kind: 'landed' },
+    });
+  } else {
+    settleAutonomousMerge(deps.db, row.buildId, 'refused');
+    announceMergeStepOutcome(deps, {
+      stepId: row.id,
+      buildId: row.buildId,
+      outcome: { kind: 'failed', detail: result.reason },
+    });
+  }
+  upsertMessage(deps, {
+    id: `local-merge-${row.id}`,
+    conversationId: row.buildId,
+    role: 'system',
+    content: JSON.stringify({ kind: 'local-merge-result', ...report }),
+    createdAt: nowMs(),
+  });
+  publishStepStatus(deps, row.id);
+  deps.machineHub.wake(teamId);
 }
 
 export function applyLocalMergeReport(
@@ -96,41 +132,33 @@ export function applyLocalMergeReport(
     command.buildId !== row.buildId
   )
     throw conflict('Local merge report does not match its command');
-  const buildRow = deps.db.select().from(build).where(eq(build.id, row.buildId)).get();
-  const record = buildRow ? getTodo(deps, buildRow.todoId) : null;
-  if (!record || record.projectId !== command.projectId)
-    throw conflict('Local merge project changed');
-  const { result } = report;
-  if (result.outcome === 'merged') settleAutonomousMerge(deps.db, row.buildId, 'merged');
-  if (row.status !== 'claimed') return true;
-  if (result.outcome !== 'merged') {
-    settleAutonomousMerge(deps.db, row.buildId, 'refused');
-    announceMergeStepOutcome(deps, {
-      stepId: row.id,
-      buildId: row.buildId,
-      outcome: { kind: 'failed', detail: result.reason },
-    });
-  }
-  deps.db
-    .update(step)
-    .set({
-      status: 'done',
-      archiveStop: null,
-      finishedAt: nowMs(),
-      ...(result.outcome === 'merged' ? { checkpointCommit: result.commit } : {}),
-    })
-    .where(eq(step.id, row.id))
-    .run();
-  deps.db.delete(stopPending).where(eq(stopPending.stepId, row.id)).run();
-  upsertMessage(deps, {
-    id: `local-merge-${row.id}`,
-    conversationId: row.buildId,
-    role: 'system',
-    content: JSON.stringify({ kind: 'local-merge-result', ...report }),
-    createdAt: nowMs(),
+  return withFencedTransaction(deps, (fencedDeps) => {
+    const buildRow = fencedDeps.db.select().from(build).where(eq(build.id, row.buildId)).get();
+    const record = buildRow ? getTodo(fencedDeps, buildRow.todoId) : null;
+    if (!record || record.projectId !== command.projectId)
+      throw conflict('Local merge project changed');
+    const { result } = report;
+    if (row.status === 'done') {
+      recordLocalMergeOutcome(fencedDeps, row, record.teamId, report);
+      return true;
+    }
+    if (row.status !== 'claimed') {
+      if (result.outcome === 'merged') settleAutonomousMerge(fencedDeps.db, row.buildId, 'merged');
+      return true;
+    }
+    fencedDeps.db
+      .update(step)
+      .set({
+        status: 'done',
+        archiveStop: null,
+        finishedAt: nowMs(),
+        ...(result.outcome === 'merged' ? { checkpointCommit: result.commit } : {}),
+      })
+      .where(eq(step.id, row.id))
+      .run();
+    fencedDeps.db.delete(stopPending).where(eq(stopPending.stepId, row.id)).run();
+    if (result.outcome === 'merged') completeStep(fencedDeps, row.id);
+    recordLocalMergeOutcome(fencedDeps, row, record.teamId, report);
+    return true;
   });
-  if (result.outcome === 'merged') completeStep(deps, row.id);
-  publishStepStatus(deps, row.id);
-  deps.machineHub.wake(record.teamId);
-  return true;
 }

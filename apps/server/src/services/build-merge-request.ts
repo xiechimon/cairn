@@ -16,6 +16,7 @@ import { mergeThroughGithub } from './build-github-merge.js';
 import { githubPrOf, INFO_CARD_MERGE_REFUSAL } from './build-lookups.js';
 import { assertMergeTools } from './build-merge-permission.js';
 import { enqueueStep } from './build-step-enqueue.js';
+import { assertNoMergeStepInFlight } from './build-step-state.js';
 import { projectOfTodo, readBuildChanges, repoDirFor } from './git.js';
 import { buildHostedMergeInstruction } from './hosted-merge-instruction.js';
 import { enqueueLocalMerge } from './local-merge.js';
@@ -168,19 +169,4 @@ export async function requestMerge(
   assertNoMergeStepInFlight(deps, buildId);
   const enqueued = enqueueStep(deps, buildId, 'merge', todoRow.teamId, prompt, false, true);
   return { state: 'requested', stepId: enqueued.id };
-}
-
-function assertNoMergeStepInFlight(deps: BuildDeps, buildId: string): void {
-  const inFlight = deps.db
-    .select({ id: step.id })
-    .from(step)
-    .where(
-      and(
-        eq(step.buildId, buildId),
-        eq(step.kind, 'merge'),
-        inArray(step.status, [...ACTIVE_STEP_STATUSES]),
-      ),
-    )
-    .get();
-  if (inFlight) throw new HttpError(409, t('http.merge.step_in_flight'));
 }

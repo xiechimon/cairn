@@ -213,6 +213,15 @@ export async function finishStep(
   );
   if ('changeFiles' in prepared) {
     await finishStepReport(deps, prepared.stepRow, body, prepared.changeFiles);
+  } else if (
+    body.localMerge !== undefined &&
+    body.status === 'success' &&
+    prepared.stepRow.status === 'done'
+  ) {
+    const localMerge = body.localMerge;
+    withFencedTransaction(deps, (settleDeps) => {
+      applyLocalMergeReport(settleDeps, prepared.stepRow, localMerge);
+    });
   }
   const buildToDrain = withFencedTransaction(deps, (settled) => {
     const row = settled.db.select().from(step).where(eq(step.id, stepId)).get();
