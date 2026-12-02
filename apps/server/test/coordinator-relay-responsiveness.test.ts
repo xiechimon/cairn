@@ -414,6 +414,39 @@ describe('coordinator relay responsiveness across runner harnesses', () => {
         },
       }),
     ).toBe(parsedTodo.id);
+    expect(
+      createdTodoIdOf({
+        kind: 'toolcall',
+        call: {
+          id: `${todoCallId}-call-tool`,
+          name: 'mcp_cairn_call_tool',
+          arguments: { name: 'create_todo', arguments: {} },
+          result: createdBody.text,
+        },
+      }),
+    ).toBe(parsedTodo.id);
+    expect(
+      createdTodoIdOf({
+        kind: 'toolcall',
+        call: {
+          id: `${todoCallId}-agy`,
+          name: 'mcp_cairn_create_todo',
+          arguments: {},
+          result: { content: [{ type: 'text', text: createdBody.text }] },
+        },
+      }),
+    ).toBe(parsedTodo.id);
+    expect(
+      createdTodoIdOf({
+        kind: 'toolcall',
+        call: {
+          id: `${todoCallId}-claude`,
+          name: 'mcp__cairn__create_todo',
+          arguments: {},
+          result: createdBody.text,
+        },
+      }),
+    ).toBe(parsedTodo.id);
 
     await call(s.app, 'POST', `/api/machine/tool/${stepId}`, {
       cred: token,

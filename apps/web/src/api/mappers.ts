@@ -58,6 +58,7 @@ import {
   liveQuickReplies,
   MODEL_SOURCE_RUNTIME_LABELS,
   missingSetupCommand,
+  normalizeCairnToolName,
   orchestratedTodoIdOf,
   PLACEHOLDER_TITLE_FALLBACK,
   PLAN_SECTIONS,
@@ -100,6 +101,7 @@ import {
   toolResultValue,
   transcriptPromptRowId,
   turnErrorKind,
+  unwrapCairnToolCall,
   VERIFY_VERDICT_KIND,
   verifyVerdictSchema,
   visibleChiefMessageText,
@@ -1514,7 +1516,7 @@ function workCall(
   cancelled: boolean,
 ): WorkStep {
   const args = (call.arguments ?? {}) as Record<string, unknown>;
-  const name = call.name.toLowerCase().replace(/^mcp__cairn__/, '');
+  const name = normalizeCairnToolName(call.name).toLowerCase();
   const path = String(args.file_path ?? args.path ?? '')
     .replace(
       /^\/(?:home|Users)\/[^/]+\/\.(?:pacman-chief|cairn)\/(?:workspaces|plans)\/[^/]+\//,
@@ -2032,20 +2034,16 @@ function takeoverItemOf(call: ToolCallRecord, id: string): ChiefStreamItem {
 function memoryReceiptItemOf(call: ToolCallRecord, id: string): ChiefStreamItem | null {
   if (
     (call.name !== 'save_memory' && call.name !== 'update_memory') ||
-    call.endedAt === undefined ||
+    (call.endedAt === undefined && call.result === undefined) ||
     call.isError === true
   )
     return null;
   const args = (call.arguments ?? {}) as Record<string, unknown>;
-  const rawResult = toolResultText(call.result);
-  let parsed: { id?: unknown; file?: unknown; content?: unknown } | null = null;
-  if (rawResult !== null) {
-    try {
-      parsed = JSON.parse(rawResult) as { id?: unknown; file?: unknown; content?: unknown };
-    } catch {
-      parsed = null;
-    }
-  }
+  const decoded = toolResultValue(call.result);
+  const parsed =
+    decoded !== null && typeof decoded === 'object' && !Array.isArray(decoded)
+      ? (decoded as { id?: unknown; file?: unknown; content?: unknown })
+      : null;
   const file =
     typeof parsed?.file === 'string'
       ? parsed.file
@@ -2126,12 +2124,7 @@ function chatBlockItemOf(call: ToolCallRecord, id: string): ChiefStreamItem {
       ...(typeof focus === 'string' && focus !== '' ? { path: focus } : {}),
     };
   }
-  let parsed: unknown = null;
-  try {
-    parsed = call.isError === true ? null : JSON.parse(toolResultText(call.result) ?? '');
-  } catch {
-    parsed = null;
-  }
+  const parsed = call.isError === true ? null : toolResultValue(call.result);
   const block = chatBlockSchema.safeParse(parsed);
   return block.success
     ? { kind: 'chat-block', id, tool, state: 'ready', block: block.data }
@@ -2179,7 +2172,7 @@ function archivedTodoIdsOf(call: ToolCallRecord): string[] {
 }
 
 function isSubagentToolName(name: string): boolean {
-  return name === SUBAGENT_TOOL_NAME || name === 'mcp__cairn__subagent';
+  return name === SUBAGENT_TOOL_NAME;
 }
 
 function subagentToolRowOf(call: ToolCallRecord): ChiefToolRow {
@@ -2580,7 +2573,8 @@ function collectChiefStream(
       }
       if (chiefDigestContentSchema.safeParse(parsed).success) continue;
     }
-    const call = toolCallOfContent(m.content);
+    const rawCall = toolCallOfContent(m.content);
+    const call = rawCall !== null ? unwrapCairnToolCall(rawCall) : null;
     if (call?.name === SUGGEST_REPLIES_TOOL_NAME) continue;
     if (call?.name === SHOW_DIFF_TOOL || call?.name === SHOW_CHART_TOOL) {
       if (!eventTurn) items.push(chatBlockItemOf(call, m.id));
@@ -2600,7 +2594,7 @@ function collectChiefStream(
       continue;
     }
     if (call !== null && isOwnComputerTool(call.name)) continue;
-    if (call !== null) {
+    if (rawCall !== null && call !== null) {
       const created = createdTodoOf(call);
       if (created !== null)
         pendingCards.push({ kind: 'task-card', id: `${m.id}:task-card`, ...created });
@@ -2614,7 +2608,7 @@ function collectChiefStream(
         isSubagentToolName(call.name)
           ? subagentToolRowOf(call)
           : {
-              label: pillOf(call),
+              label: pillOf(rawCall),
               ...(call.startedAt !== undefined && call.endedAt !== undefined
                 ? { seconds: Math.max(0, Math.round((call.endedAt - call.startedAt) / 1000)) }
                 : {}),

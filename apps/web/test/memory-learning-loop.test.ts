@@ -236,4 +236,212 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
     expect(hitHtml).toContain('data-row-kind="memory"');
     expect(hitHtml).toContain('release-checklist.md');
   });
+
+  test('mapChiefStream unwraps mcp_cairn_call_tool update_memory, create_todo, and show_diff', () => {
+    const messages: MessageRow[] = [
+      { id: 'u-mcp', role: 'user', content: 'Remember this preference and track it', createdAt: NOW } as MessageRow,
+      {
+        id: 'tc-mcp-mem-obj',
+        role: 'assistant',
+        content: {
+          kind: 'toolcall',
+          call: {
+            id: 'call-mcp-mem-1',
+            name: 'mcp_cairn_call_tool',
+            arguments: {
+              name: 'update_memory',
+              arguments: {
+                scope: 'team',
+                file: 'MEMORY.md',
+                baseVersion: 'v0',
+                content: '- Always keep summaries under 3 bullets',
+              },
+            },
+            startedAt: NOW + 100,
+            result: {
+              id: 'mem-update-1',
+              file: 'MEMORY.md',
+              content: '- Always keep summaries under 3 bullets',
+            },
+          },
+        },
+        createdAt: NOW + 200,
+      } as MessageRow,
+      {
+        id: 'tc-mcp-mem-envelope',
+        role: 'assistant',
+        content: {
+          kind: 'toolcall',
+          call: {
+            id: 'call-mcp-mem-2',
+            name: 'mcp_cairn_call_tool',
+            arguments: {
+              name: 'update_memory',
+              arguments: {
+                scope: 'team',
+                file: 'MEMORY.md',
+                baseVersion: 'v1',
+                content: '- Envelope decoded summary',
+              },
+            },
+            startedAt: NOW + 250,
+            endedAt: NOW + 300,
+            result: {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    id: 'mem-update-2',
+                    file: 'MEMORY.md',
+                    content: '- Envelope decoded summary',
+                  }),
+                },
+              ],
+            },
+          },
+        },
+        createdAt: NOW + 300,
+      } as MessageRow,
+      {
+        id: 'tc-mcp-todo',
+        role: 'assistant',
+        content: {
+          kind: 'toolcall',
+          call: {
+            id: 'call-mcp-todo-1',
+            name: 'mcp_cairn_call_tool',
+            arguments: {
+              name: 'create_todo',
+              arguments: { projectId: 'proj-1', title: 'Track fix' },
+            },
+            startedAt: NOW + 400,
+            endedAt: NOW + 500,
+            result: [{ type: 'text', text: JSON.stringify({ id: 'todo-1', seqNum: 42, title: 'Track fix' }) }],
+          },
+        },
+        createdAt: NOW + 500,
+      } as MessageRow,
+      {
+        id: 'tc-mcp-diff',
+        role: 'assistant',
+        content: {
+          kind: 'toolcall',
+          call: {
+            id: 'call-mcp-diff-1',
+            name: 'mcp_cairn_call_tool',
+            arguments: { name: 'show_diff', arguments: {} },
+            startedAt: NOW + 600,
+            endedAt: NOW + 700,
+            result: {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    block: 'diff',
+                    glance: {
+                      path: 'src/index.ts',
+                      lines: [{ kind: 'add', new: 1, text: 'export {};' }],
+                    },
+                    fallbackMarkdown: 'src/index.ts\n```diff\n+export {};\n```',
+                  }),
+                },
+              ],
+            },
+          },
+        },
+        createdAt: NOW + 700,
+      } as MessageRow,
+      { id: 'a-mcp', role: 'assistant', content: 'Done.', createdAt: NOW + 800 } as MessageRow,
+    ];
+
+    const stream = mapChiefStream(messages);
+    const receipts = stream.filter(
+      (item): item is Extract<(typeof stream)[number], { kind: 'memory-receipt' }> =>
+        item.kind === 'memory-receipt',
+    );
+    expect(receipts).toHaveLength(2);
+    expect(receipts[0]).toMatchObject({
+      kind: 'memory-receipt',
+      memoryId: 'mem-update-1',
+      file: 'MEMORY.md',
+      action: 'update',
+    });
+    expect(receipts[1]).toMatchObject({
+      kind: 'memory-receipt',
+      memoryId: 'mem-update-2',
+      file: 'MEMORY.md',
+      action: 'update',
+    });
+    expect(stream.some((item) => item.kind === 'task-card' && item.todoId === 'todo-1')).toBe(true);
+    expect(
+      stream.some((item) => item.kind === 'chat-block' && item.tool === 'diff' && item.state === 'ready'),
+    ).toBe(true);
+  });
+
+  test('MemoryReceiptRow enables undo for full-content update_memory from memory history and disables after superseded', () => {
+    const item = {
+      kind: 'memory-receipt' as const,
+      id: 'tc-mem-update',
+      memoryId: 'mem-update-1',
+      file: 'MEMORY.md',
+      summary: 'Always keep summaries under 3 bullets',
+      action: 'update' as const,
+    };
+
+    const qcActive = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qcActive.setQueryData(['memories', 'team-1'], [
+      {
+        id: 'mem-update-1',
+        agentId: 'chief',
+        teamId: 'team-1',
+        title: 'MEMORY.md',
+        content: '- Always keep summaries under 3 bullets',
+        projectId: null,
+        sourceTodoId: null,
+        sourceBuildId: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+        history: [{ title: 'MEMORY.md', content: '', updatedAt: NOW - 1000 }],
+      },
+    ]);
+    const activeHtml = renderWithQuery(
+      qcActive,
+      createElement(
+        LiveDataContext.Provider,
+        {
+          value: { live: true, teamId: 'team-1', teamsQuery: undefined } as unknown as React.ContextType<typeof LiveDataContext>,
+        },
+        createElement(MemoryReceiptRow, { item }),
+      ),
+    );
+    expect(activeHtml).toContain('data-testid="memory-receipt-undo"');
+
+    const qcSuperseded = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qcSuperseded.setQueryData(['memories', 'team-1'], [
+      {
+        id: 'mem-update-next',
+        agentId: 'chief',
+        teamId: 'team-1',
+        title: 'MEMORY.md',
+        content: '',
+        projectId: null,
+        sourceTodoId: null,
+        sourceBuildId: null,
+        createdAt: NOW + 1000,
+        updatedAt: NOW + 1000,
+        history: [{ title: 'MEMORY.md', content: '- Always keep summaries under 3 bullets', updatedAt: NOW }],
+      },
+    ]);
+    const supersededHtml = renderWithQuery(
+      qcSuperseded,
+      createElement(
+        LiveDataContext.Provider,
+        {
+          value: { live: true, teamId: 'team-1', teamsQuery: undefined } as unknown as React.ContextType<typeof LiveDataContext>,
+        },
+        createElement(MemoryReceiptRow, { item }),
+      ),
+    );
+    expect(supersededHtml).not.toContain('data-testid="memory-receipt-undo"');
+  });
 });

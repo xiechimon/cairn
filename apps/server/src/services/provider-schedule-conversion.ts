@@ -4,6 +4,7 @@ import {
   providerScheduleRequestOf,
   providerScheduleToolKind,
   uiText,
+  unwrapCairnToolCall,
 } from '@cairn/shared';
 import { and, eq, gte } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -63,9 +64,9 @@ function toolCallsSince(db: Db, stepRow: StepRow): ToolCallRow[] {
 }
 
 function isCairnScheduleCreation(call: ToolCallRow): boolean {
-  return (
-    call.isError !== true && (call.name === 'schedule_todo' || call.name === 'schedule_create')
-  );
+  if (call.isError === true) return false;
+  const unwrapped = unwrapCairnToolCall(call);
+  return unwrapped.name === 'schedule_todo' || unwrapped.name === 'schedule_create';
 }
 
 function noticeId(stepRow: StepRow, suffix: string): string {

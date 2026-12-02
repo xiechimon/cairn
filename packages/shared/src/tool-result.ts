@@ -30,7 +30,18 @@ export function toolResultText(result: unknown): string | null {
 }
 
 export function toolResultValue(result: unknown): unknown {
-  const value = Array.isArray(result) ? toolResultText(result) : result;
+  const envelopeContent =
+    result !== null &&
+    typeof result === 'object' &&
+    !Array.isArray(result) &&
+    Array.isArray((result as { content?: unknown }).content)
+      ? (result as { content: unknown[] }).content
+      : null;
+  const value = Array.isArray(result)
+    ? toolResultText(result)
+    : envelopeContent !== null
+      ? toolResultText(envelopeContent)
+      : result;
   if (typeof value !== 'string') return value;
   const cleaned = stripSystemReminder(value);
   if (cleaned === '') return null;

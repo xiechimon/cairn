@@ -5,6 +5,7 @@ import {
   BUILD_FAILURE_ROW_KIND,
   type BuildRecord,
   isActiveStepStatus,
+  normalizeCairnToolName,
   parseAgentTodoText,
   RETRY_PARKED_MARK,
   STOP_MESSAGE,
@@ -104,7 +105,7 @@ function callEvent(call: {
   endedAt?: number;
 }): EngineEvent {
   const args = recordOf(call.arguments);
-  const name = call.name.toLowerCase().replace(/^mcp__cairn__/, '');
+  const name = normalizeCairnToolName(call.name).toLowerCase();
   if (name === 'read' || name === 'read_file') {
     const output = toolResultText(call.result) ?? '';
     return {

@@ -1,6 +1,7 @@
-import { type CSSProperties, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { useApiMutations } from '../api/hooks.js';
+import { useApiMutations, useMemories } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { NOTICE_ACTION_CLS, NoticeLine } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
@@ -20,15 +21,39 @@ export function MemoryReceiptRow({
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
+  const memoriesQ = useMemories(teamId, live);
+  const qc = useQueryClient();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const [undone, setUndone] = useState(false);
+  const refetchedFor = useRef<string | null>(null);
+  const liveMemory =
+    item.memoryId !== null ? memoriesQ.data?.find((m) => m.id === item.memoryId) : undefined;
+  const resolvedPreviousContent = item.previousContent ?? liveMemory?.history?.at(-1)?.content;
+  const stillActive = memoriesQ.data === undefined || liveMemory !== undefined;
   const canUndo =
     live &&
     teamId !== undefined &&
     item.memoryId !== null &&
-    (item.action === 'save' || item.previousContent !== undefined);
+    stillActive &&
+    (item.action === 'save' || resolvedPreviousContent !== undefined);
   const busy = mutations.deleteMemory.isPending || mutations.updateMemory.isPending;
+
+  useEffect(() => {
+    if (
+      !live ||
+      teamId === undefined ||
+      item.memoryId === null ||
+      memoriesQ.data === undefined ||
+      liveMemory !== undefined ||
+      memoriesQ.isFetching ||
+      refetchedFor.current === item.memoryId
+    ) {
+      return;
+    }
+    refetchedFor.current = item.memoryId;
+    void qc.invalidateQueries({ queryKey: ['memories', teamId] });
+  }, [live, teamId, item.memoryId, memoriesQ.data, liveMemory, memoriesQ.isFetching, qc]);
 
   const openMemory = () => {
     const next = new URLSearchParams(search);
@@ -52,9 +77,9 @@ export function MemoryReceiptRow({
       );
       return;
     }
-    if (item.previousContent !== undefined) {
+    if (resolvedPreviousContent !== undefined) {
       mutations.updateMemory.mutate(
-        { memoryId: item.memoryId, body: { content: item.previousContent } },
+        { memoryId: item.memoryId, body: { content: resolvedPreviousContent } },
         {
           onSuccess: () => {
             setUndone(true);

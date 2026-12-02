@@ -9,8 +9,9 @@ import {
   isChannelGreetingPrompt,
   isChiefSideThreadId,
   NOTHING_TO_STOP,
-  stripSystemReminder,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
+  toolResultValue,
+  unwrapCairnToolCall,
 } from '@cairn/shared';
 import { and, asc, eq, gt, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import { steerWithdrawals } from '../coordinator/steer-withdrawals.js';
@@ -863,21 +864,17 @@ export function endChiefStepAsStopped(
 
 export function createdTodoIdOf(content: unknown): string | null {
   if (content === null || typeof content !== 'object') return null;
-  const call = (content as { kind?: unknown; call?: Record<string, unknown> }).call;
-  if ((content as { kind?: unknown }).kind !== 'toolcall' || call == null) return null;
-  if (call.name !== 'create_todo' || call.isError === true) return null;
-  let result = call.result;
-  if (typeof result === 'string') {
-    const cleaned = stripSystemReminder(result);
-    if (cleaned === '') return null;
-    try {
-      result = JSON.parse(cleaned) as unknown;
-    } catch {
-      return null;
-    }
-  }
+  const rawCall = (content as { kind?: unknown; call?: Record<string, unknown> }).call;
+  if ((content as { kind?: unknown }).kind !== 'toolcall' || rawCall == null) return null;
+  if (rawCall.isError === true) return null;
+  const call = unwrapCairnToolCall({
+    name: typeof rawCall.name === 'string' ? rawCall.name : '',
+    arguments: rawCall.arguments,
+  });
+  if (call.name !== 'create_todo') return null;
+  const result = toolResultValue(rawCall.result);
   const id = (result as { id?: unknown } | null)?.id;
-  return typeof id === 'string' ? id : null;
+  return typeof id === 'string' && id !== '' ? id : null;
 }
 
 export const CHIEF_STOP_ROW_ID_PREFIX = 'chief-stop-';
