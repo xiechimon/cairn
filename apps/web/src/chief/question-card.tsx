@@ -428,7 +428,7 @@ export function QuestionCard({
           id={headId}
           data-testid="chief-question-text"
           title={question.header === '' ? undefined : question.header}
-          className="min-w-0 flex-1 font-reply text-reply text-pretty text-foreground wrap-anywhere [&_p]:m-0"
+          className="min-w-0 flex-1 font-sans text-card-title text-pretty text-foreground wrap-anywhere [&_p]:m-0"
         >
           <ChatMarkdown text={question.question} />
         </div>

@@ -22,7 +22,7 @@ import {
   SettingsTabStrip,
 } from '../components/settings/settings-nav.js';
 import { SettingsSearch } from '../components/settings/settings-search.js';
-import { SettingsMatchProvider, SettingsRows } from '../components/settings-list.js';
+import { SettingsMatchProvider } from '../components/settings-list.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
@@ -91,7 +91,6 @@ interface Section {
   label: string;
   Icon: LucideIcon;
   keywords?: string[];
-  rows?: true;
   element: () => ReactNode;
 }
 
@@ -109,7 +108,6 @@ const GROUPS: Group[] = [
         label: '账号',
         Icon: User,
         keywords: ['backup', 'restore', 'export', '自动备份', '历史备份', '数据与备份', '导出'],
-        rows: true,
         element: () => <AccountPage />,
       },
     ],
@@ -362,12 +360,7 @@ export function SettingsDialog({
       }}
     />
   );
-  const body =
-    shown === undefined ? null : shown.rows ? (
-      <SettingsRows>{shown.element()}</SettingsRows>
-    ) : (
-      shown.element()
-    );
+  const body = shown === undefined ? null : shown.element();
   return (
     <DialogShell
       bare

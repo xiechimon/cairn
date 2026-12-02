@@ -1,4 +1,5 @@
 import { isInfoOutput } from '@cairn/shared';
+import { cn } from 'cn';
 import {
   ChevronLeft,
   ChevronRight,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   type FocusEvent,
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -27,7 +29,9 @@ import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import type { TodoRecord } from '../fixtures/records.js';
+import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { useI18n } from '../i18n/provider.js';
+import { truncateMiddle } from '../lib/truncate-middle.js';
 import {
   PageThumb,
   pageThumbnailHref,
@@ -49,7 +53,14 @@ const EMPTY_ICON = {
 } as const;
 
 const CARD_CLS =
-  'relative flex h-38 w-full flex-col overflow-hidden rounded-(--radius-card) bg-background px-4 pt-3.5 pb-3 shadow-(--e1-lift) dark:bg-card';
+  'relative flex h-42 w-full flex-col overflow-hidden rounded-(--radius-card) bg-background px-4 pt-3.5 pb-3 shadow-(--e1-lift) dark:bg-card';
+
+const FILE_LIKE_TITLE = /^\S+\.[a-z0-9]{1,8}$|^\S+\/\S+$/i;
+
+export function formatMadeCardTitle(title: string, maxChars = 36): string {
+  if (!FILE_LIKE_TITLE.test(title) || Array.from(title).length <= maxChars) return title;
+  return truncateMiddle(title, maxChars);
+}
 
 const CAROUSEL_CLS =
   '-mt-px mr-2.5 mb-0 ml-2.5 grid list-none auto-cols-[calc((100cqw-var(--spacing)*19)/2)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain scroll-px-1.5 px-1.5 pt-0.5 pb-1 snap-x snap-mandatory data-next:mr-10.5 data-prev:ml-10.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
@@ -90,10 +101,12 @@ function useCardExcerpt(todo: TodoRecord, seen: boolean): { excerpt: string; loa
 export function MadeCard({
   todo,
   meta,
+  fresh = false,
   onOpen,
 }: {
   todo: TodoRecord;
   meta: string;
+  fresh?: boolean;
   onOpen: () => void;
 }) {
   const { t } = useI18n();
@@ -121,18 +134,28 @@ export function MadeCard({
       : undefined;
   const emptyKind = madeGroupOf(todo) ?? 'other';
   const EmptyIcon = EMPTY_ICON[emptyKind];
+  const displayTitle = formatMadeCardTitle(todo.title);
   return (
     <li ref={ref} className="flex snap-start">
-      <article data-testid="made-card" className={`${CARD_CLS} hover:bg-(--menu-hover)`}>
+      <article
+        data-testid="made-card"
+        data-fresh={fresh ? 'true' : undefined}
+        className={cn(
+          CARD_CLS,
+          'hover:bg-(--menu-hover)',
+          fresh && 'inset-ring-1 inset-ring-foreground/20',
+        )}
+      >
         <Button
           variant="ghost"
           aria-label={todo.title}
+          title={todo.title}
           onClick={onOpen}
           className="absolute inset-0 size-full rounded-(--radius-card) p-0 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) focus-visible:ring-inset dark:hover:bg-transparent"
         />
         <h4 className="pointer-events-none relative m-0 flex-none text-ui font-medium text-foreground">
           <span className={thumbSrc !== undefined ? 'line-clamp-1' : 'line-clamp-2'}>
-            {todo.title}
+            {displayTitle}
           </span>
         </h4>
         <div
@@ -151,7 +174,7 @@ export function MadeCard({
           ) : excerpt !== '' ? (
             <p
               data-testid="made-card-excerpt"
-              className="m-0 line-clamp-3 text-meta text-content-secondary"
+              className="m-0 line-clamp-3 text-meta leading-5 text-content-secondary"
             >
               {excerpt}
             </p>
@@ -172,6 +195,13 @@ export function MadeCard({
           )}
         </div>
         <div className="pointer-events-none relative mt-2 flex h-5 flex-none items-center gap-2">
+          {fresh && (
+            <span
+              aria-hidden="true"
+              data-testid="made-card-fresh-dot"
+              className="size-1.5 flex-none rounded-full bg-(--running)"
+            />
+          )}
           {slides !== undefined && (
             <Presentation aria-hidden="true" className="size-4 flex-none text-content-tertiary" />
           )}
@@ -274,6 +304,23 @@ export function MadeCarousel({
     if (item === null || step === null) return;
     scrollToPage(el, Math.floor([...el.children].indexOf(item) / 2), step);
   };
+  const handleKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const stepDir = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (stepDir === 0) return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const item = target.closest('li');
+    const ul = event.currentTarget;
+    if (item === null || item.parentElement !== ul) return;
+    const items = [...ul.children];
+    const next = items[items.indexOf(item) + stepDir];
+    const button = next?.querySelector<HTMLButtonElement>('button');
+    if (button == null) return;
+    event.preventDefault();
+    button.focus();
+  };
+  useScrollFade(ref, { orientation: 'horizontal' });
   const label = t(MADE_GROUP_LABEL[groupKey]);
   return (
     <div className="@container relative">
@@ -285,7 +332,8 @@ export function MadeCarousel({
         data-next={edges.next || undefined}
         onScroll={measure}
         onFocus={followFocus}
-        className={CAROUSEL_CLS}
+        onKeyDown={handleKeyDown}
+        className={cn(CAROUSEL_CLS, scrollFadeClassName('horizontal'))}
       >
         {children}
       </ul>

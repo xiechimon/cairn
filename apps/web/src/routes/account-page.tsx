@@ -143,7 +143,7 @@ export function AccountPage() {
     <PageShell route="account" fixture={fixture} selected="none" title={t('账号')}>
       <div className="flex flex-col gap-6">
         <ProfileHeader
-          className="account-header px-0"
+          className="account-header"
           avatarClassName="account-avatar"
           avatar={
             <SeededAvatar

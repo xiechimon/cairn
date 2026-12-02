@@ -346,11 +346,17 @@ test('settings account: section titles align with rows below and account name us
 
   expect(metrics.appearanceTitleX).not.toBeNull();
   expect(metrics.appearanceRowX).not.toBeNull();
-  expect(Math.abs((metrics.appearanceTitleX ?? 0) - (metrics.appearanceRowX ?? 0))).toBeLessThan(1);
-  expect(Math.abs((metrics.aboutTitleX ?? 0) - (metrics.aboutRowX ?? 0))).toBeLessThan(1);
-  expect(Math.abs((metrics.backupTitleX ?? 0) - (metrics.backupRowX ?? 0))).toBeLessThan(1);
-  expect(Math.abs((metrics.appearanceTitleX ?? 0) - (metrics.languageLabelX ?? 0))).toBeLessThan(1);
-  expect(Math.abs((metrics.appearanceTitleX ?? 0) - (metrics.headX ?? 0))).toBeLessThan(1);
+  expect(Math.abs((metrics.appearanceTitleX ?? 0) - (metrics.aboutTitleX ?? 0))).toBeLessThan(1);
+  expect(Math.abs((metrics.appearanceTitleX ?? 0) - (metrics.backupTitleX ?? 0))).toBeLessThan(1);
+  expect(Math.abs((metrics.languageLabelX ?? 0) - (metrics.appearanceRowX ?? 0))).toBeLessThan(1);
+  expect(Math.abs((metrics.aboutRowX ?? 0) - (metrics.appearanceRowX ?? 0))).toBeLessThan(1);
+  expect(Math.abs((metrics.backupRowX ?? 0) - (metrics.appearanceRowX ?? 0))).toBeLessThan(1);
+  const cardInset = (metrics.appearanceRowX ?? 0) - (metrics.appearanceTitleX ?? 0);
+  expect(cardInset).toBeGreaterThanOrEqual(11);
+  expect(cardInset).toBeLessThanOrEqual(13);
+  const titleInset = (metrics.appearanceTitleX ?? 0) - (metrics.headX ?? 0);
+  expect(titleInset).toBeGreaterThanOrEqual(3);
+  expect(titleInset).toBeLessThanOrEqual(5);
 
   expect(metrics.nameFont).toBe(metrics.headFont);
   expect(metrics.nameFont).not.toMatch(/sourceSerif4/i);

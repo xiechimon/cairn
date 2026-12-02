@@ -121,7 +121,9 @@ test('C11: a pending question is a card in the conversation where it was asked: 
   const text = question.getByTestId('chief-question-text');
   await expect(text).toHaveText('relay-186 cannot run glm-5.3-flash. Which model?');
   await expect(text).toHaveAttribute('title', 'Model · #74');
-  await expect(text).toHaveCSS('font-family', /Songti|serif/i);
+  await expect(text).not.toHaveCSS('font-family', /Songti|Source Serif|sourceSerif/i);
+  await expect(text).toHaveCSS('font-family', /instrumentSans/i);
+  await expect(text).toHaveCSS('font-size', '16px');
   await expect(question.getByTestId('chief-question-prev')).toHaveCount(0);
   await expect(question.getByTestId('chief-question-pager')).toHaveCount(0);
   const card = (await question.boundingBox())!;

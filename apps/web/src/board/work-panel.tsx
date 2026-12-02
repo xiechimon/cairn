@@ -221,6 +221,7 @@ export function WorkPanel({
               <MadeCard
                 key={todo.id}
                 todo={todo}
+                fresh={now - todo.phaseAt < 10 * 60_000}
                 meta={joinMeta([
                   todo.phase === 'needs_input' ? t('待你决定') : undefined,
                   todo.madeKind === 'slides'

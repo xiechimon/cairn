@@ -588,7 +588,7 @@ test('Made groups the last seven days by kind and everything older under Earlier
   const box = await first.boundingBox();
   const second = await groups.nth(0).getByTestId('made-card').nth(1).boundingBox();
   expect(Math.abs((box?.y ?? 0) - (second?.y ?? 1))).toBeLessThan(1);
-  expect(box?.height).toBe(152);
+  expect(box?.height).toBe(168);
   await expect(madePanel(page)).not.toContainText('Unread dot on threads');
 });
 
