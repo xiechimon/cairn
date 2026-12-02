@@ -242,10 +242,9 @@ export const EN: Record<string, string> = {
   '这个订阅尚未绑定执行机。请先在目标执行机登录 Antigravity，或改用 API key。':
     'This subscription is not bound to a Runner yet. Sign in to Antigravity on the target Runner, or use an API key.',
   '已在 {machine} 登录': 'Signed in on {machine}',
+  '仅在 {machine} 可用': 'Only available on {machine}',
+  '{count} 台执行机可用': 'Available on {count## runner|# runners}',
   '{machine} 未登录': 'Not signed in on {machine}',
-  '已在 {signedIn} 登录，{signedOut} 未登录': 'Signed in on {signedIn}, not on {signedOut}',
-  '{signedOut} 未登录，已在 {signedIn} 登录':
-    'Not signed in on {signedOut}, signed in on {signedIn}',
   '{machine} 无法验证': 'Could not verify on {machine}',
   '{name}：已过期，使用它的任务暂时无法运行。重新登录后即可恢复。':
     '{name}: expired, so tasks that use it cannot run for now. Sign in again to resume.',

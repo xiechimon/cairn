@@ -187,6 +187,25 @@ function bindRunner(db: RunnerDb, row: Row, runnerId: string): string | null {
     : (subscriptions.row(db, row.teamId, row.id)?.runnerId ?? null);
 }
 
+function isAuthenticatedRunner(runner: Runner): boolean {
+  return (
+    runner.online &&
+    runner.capabilities?.antigravity?.installed === true &&
+    runner.capabilities.antigravity.authenticated === true
+  );
+}
+
+function authenticatedRunners(db: Pick<Db, 'select'>, teamId: string): Runner[] {
+  return registeredRunners(db, teamId).filter(isAuthenticatedRunner);
+}
+
+function orderRunnersWithBound(runners: readonly Runner[], boundId: string | null): Runner[] {
+  if (boundId === null) return [...runners];
+  const bound = runners.find((entry) => entry.id === boundId);
+  if (bound === undefined) return [...runners];
+  return [bound, ...runners.filter((entry) => entry.id !== bound.id)];
+}
+
 function resolveBoundRunner(db: Pick<Db, 'select'>, row: Row) {
   const sole = row.runnerId === null ? subscriptionRunner(db, row.teamId) : undefined;
   const runnerId = row.runnerId ?? sole?.id ?? null;
@@ -200,6 +219,26 @@ function resolveBoundRunner(db: Pick<Db, 'select'>, row: Row) {
 }
 
 function runnerLogin(db: Pick<Db, 'select'>, row: Row) {
+  const runners = orderRunnersWithBound(authenticatedRunners(db, row.teamId), row.runnerId);
+  const primary = runners[0];
+  if (primary !== undefined) {
+    const merged = new Map<
+      string,
+      NonNullable<NonNullable<NonNullable<Runner['capabilities']>['antigravity']>['models']>[number]
+    >();
+    for (const entry of runners) {
+      for (const model of entry.capabilities?.antigravity?.models ?? []) {
+        if (!merged.has(model.id)) merged.set(model.id, model);
+      }
+    }
+    return {
+      status: 'ok',
+      runnerId: primary.id,
+      hostname: primary.name,
+      models: [...merged.values()],
+      runners,
+    } as const;
+  }
   const { runnerId, runner } = resolveBoundRunner(db, row);
   const report = runner?.capabilities?.antigravity;
   if (runner === undefined || !runner.online || report?.installed !== true) {
@@ -218,6 +257,7 @@ function runnerLogin(db: Pick<Db, 'select'>, row: Row) {
     runnerId: runner.id,
     hostname: runner.name,
     models: report.models ?? [],
+    runners: [runner],
   } as const;
 }
 type VerifiedCredentials = AntigravitySubscriptionVerifyResult & {
@@ -253,7 +293,12 @@ async function verifyRowCredentials(
         }),
       );
   }
-  const { runner } = resolveBoundRunner(deps.db, row);
+  const authed = authenticatedRunners(deps.db, row.teamId);
+  const { runner: boundOrSole } = resolveBoundRunner(deps.db, row);
+  const runner =
+    boundOrSole !== undefined && authed.some((entry) => entry.id === boundOrSole.id)
+      ? boundOrSole
+      : (authed[0] ?? boundOrSole);
   if (runner === undefined) {
     return {
       ok: false,
@@ -641,9 +686,10 @@ export async function testAntigravitySubscriptionModel(
   if (host?.status === 'missing_local_login') return modelTurnFailure('auth');
   const cipher = row.tokenCipher;
   const isKey = !isHost && cipher !== null;
-  const runners = registeredRunners(deps.db, teamId).filter(
-    (r) => host === null || host.runnerId === r.id,
-  );
+  const runners =
+    isHost && host?.status === 'ok'
+      ? host.runners
+      : registeredRunners(deps.db, teamId).filter((r) => host === null || host.runnerId === r.id);
   const grants = new Map(
     runners.map((r) => [r.id, isKey ? deps.apiKeyProbeRunnerGrant(r.id) : null]),
   );
@@ -681,7 +727,7 @@ export async function testAntigravitySubscriptionModel(
         return false;
       if (!isHost) return true;
       const login = runnerLogin(deps.db, fresh);
-      return login.status === 'ok' && login.runnerId === machineId;
+      return login.status === 'ok' && login.runners.some((entry) => entry.id === machineId);
     },
     signal,
   );
@@ -697,17 +743,13 @@ async function probeAndStoreAntigravityQuota(
   const now = nowMs();
   if (!isQuotaEligibleRow(row, now)) return;
 
-  const { runner } = resolveBoundRunner(deps.db, row);
-  if (
-    runner === undefined ||
-    !runner.online ||
-    !hub.isConnected(runner.id) ||
-    runner.capabilities?.antigravityUsage !== true ||
-    runner.capabilities?.antigravity?.installed !== true ||
-    runner.capabilities?.antigravity?.authenticated !== true
-  ) {
-    return;
-  }
+  const candidates = orderRunnersWithBound(
+    authenticatedRunners(deps.db, row.teamId).filter(
+      (entry) => hub.isConnected(entry.id) && entry.capabilities?.antigravityUsage === true,
+    ),
+    row.runnerId,
+  );
+  if (candidates.length === 0) return;
   const isAuthorized = (machineId: string) => {
     const fresh = subscriptions.row(deps.db, row.teamId, row.id);
     if (
@@ -719,20 +761,15 @@ async function probeAndStoreAntigravityQuota(
     ) {
       return false;
     }
-    const resolved = resolveBoundRunner(deps.db, fresh);
-    return (
-      resolved.runnerId === machineId &&
-      resolved.runner !== undefined &&
-      resolved.runner.online &&
-      resolved.runner.capabilities?.antigravityUsage === true &&
-      resolved.runner.capabilities?.antigravity?.installed === true &&
-      resolved.runner.capabilities?.antigravity?.authenticated === true
+    const candidate = authenticatedRunners(deps.db, fresh.teamId).find(
+      (entry) => entry.id === machineId,
     );
+    return candidate !== undefined && candidate.capabilities?.antigravityUsage === true;
   };
 
   const probed = await dispatchAntigravityUsageProbe(
     hub,
-    [runner.id],
+    candidates.map((entry) => entry.id),
     () => ({ mode: 'host' }),
     isAuthorized,
     signal,
@@ -838,12 +875,20 @@ export function antigravitySubscriptionAllowsRunner(
   db: Pick<Db, 'select'>,
   teamId: string,
   runnerId: string,
-  _capabilities?: MachineCapabilities | null,
+  capabilities?: MachineCapabilities | null,
 ): boolean {
   const source = activeAntigravitySource(db, teamId);
   if (source.kind === 'none') return false;
   if (source.kind === 'token') return true;
-  return source.login.status === 'ok' && source.login.runnerId === runnerId;
+  if (capabilities !== undefined) {
+    return (
+      capabilities?.antigravity?.installed === true &&
+      capabilities.antigravity.authenticated === true
+    );
+  }
+  return (
+    source.login.status === 'ok' && source.login.runners.some((entry) => entry.id === runnerId)
+  );
 }
 
 export function deleteAntigravitySubscription(

@@ -239,21 +239,23 @@ export function listAntigravitySources(db: Db, teamId: string): ModelSourcesEnve
   const source = activeAntigravitySource(db, teamId);
   if (source.kind === 'host') {
     if (source.login.status !== 'ok') return [];
-    const reported = source.login.models;
-    const picked = source.models.filter((model) => reported.some((entry) => entry.id === model.id));
-    const models = withKnownThinkingLevels(uniqueModels([...picked, ...reported]), [
-      ...reported,
-      ...DEFAULT_ANTIGRAVITY_MODELS,
-    ]);
-    return [
-      {
-        runtime: 'antigravity',
+    return source.login.runners.map((runner) => {
+      const reported = runner.capabilities?.antigravity?.models ?? [];
+      const picked = source.models.filter((model) =>
+        reported.some((entry) => entry.id === model.id),
+      );
+      const models = withKnownThinkingLevels(uniqueModels([...picked, ...reported]), [
+        ...reported,
+        ...DEFAULT_ANTIGRAVITY_MODELS,
+      ]);
+      return {
+        runtime: 'antigravity' as const,
         installed: true,
-        hostname: source.login.hostname,
-        machineId: source.login.runnerId,
+        hostname: runner.name,
+        machineId: runner.id,
         models: models.map((model) => ({ ...model, slot: 'builtin' })),
-      },
-    ];
+      };
+    });
   }
   return db
     .select()

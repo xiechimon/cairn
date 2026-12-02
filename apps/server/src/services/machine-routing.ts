@@ -445,7 +445,7 @@ export function resolveChiefCandidates(input: {
 
   if (stepRuntimeFor(provider) === 'antigravity') {
     const source = activeAntigravitySource(db, teamId);
-    if (source.kind === 'host') {
+    if (source.kind === 'host' && eligibleOnline.length === 0) {
       const hostId = source.login.runnerId;
       return pinnedTo(hostId, eligibleOnline, 'host-subscription');
     }
@@ -502,7 +502,7 @@ export function resolveWorkerCandidates(input: {
 
   if (stepRuntimeFor(facts.model.provider) === 'antigravity') {
     const source = activeAntigravitySource(db, teamId);
-    if (source.kind === 'host') {
+    if (source.kind === 'host' && eligibleOnline.length === 0) {
       const hostId = source.login.runnerId;
       return pinnedTo(hostId, eligibleOnline, 'host-subscription');
     }

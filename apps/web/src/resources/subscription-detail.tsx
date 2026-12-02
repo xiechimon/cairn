@@ -194,55 +194,49 @@ function recoversIn(ts: number, now: number, t: TFunc): string {
   return t('{n} 天后恢复', { n: Math.round((hours * 3_600_000) / DAY) });
 }
 
+function hostAvailabilitySummary(
+  signedIn: readonly string[],
+  totalRunners: number,
+  t: TFunc,
+): string | null {
+  if (signedIn.length >= 2) {
+    return t('{count} 台执行机可用', { count: signedIn.length });
+  }
+  const [onlySignedIn] = signedIn;
+  if (signedIn.length === 1 && onlySignedIn !== undefined) {
+    return totalRunners > 1
+      ? t('仅在 {machine} 可用', { machine: onlySignedIn })
+      : t('已在 {machine} 登录', { machine: onlySignedIn });
+  }
+  return null;
+}
+
 function hostRunnerStatusLabel(account: SubscriptionAccount, t: TFunc): string | null {
   const logins = account.runnerLogins ?? [];
   const signedIn = logins.filter((entry) => entry.status === 'ok').map((entry) => entry.name);
   const notSignedIn = logins.filter((entry) => entry.status !== 'ok').map((entry) => entry.name);
   const boundName = account.runnerName ?? null;
+  const summary = hostAvailabilitySummary(signedIn, logins.length, t);
 
   if (account.runnerOffline === true) {
     const offline =
       boundName !== null ? t('执行机 {machine} 离线', { machine: boundName }) : t('执行机离线');
-    return signedIn.length > 0
-      ? `${offline} · ${t('已在 {machine} 登录', { machine: signedIn.join(', ') })}`
-      : offline;
+    return summary !== null ? `${offline} · ${summary}` : offline;
   }
   if (account.runnerLogin === 'missing_local_login') {
-    if (boundName !== null && signedIn.length > 0) {
-      return t('{signedOut} 未登录，已在 {signedIn} 登录', {
-        signedOut: boundName,
-        signedIn: signedIn.join(', '),
-      });
-    }
+    if (summary !== null) return summary;
     if (boundName !== null) return t('{machine} 未登录', { machine: boundName });
     return t(FAILED_LABEL.missing_local_login);
   }
   if (account.runnerLogin === 'unavailable') {
-    if (boundName !== null) {
-      const unavailable = t('{machine} 无法验证', { machine: boundName });
-      return signedIn.length > 0
-        ? `${unavailable} · ${t('已在 {machine} 登录', { machine: signedIn.join(', ') })}`
-        : unavailable;
-    }
-    if (signedIn.length > 0 && notSignedIn.length > 0) {
-      return t('已在 {signedIn} 登录，{signedOut} 未登录', {
-        signedIn: signedIn.join(', '),
-        signedOut: notSignedIn.join(', '),
-      });
-    }
+    if (summary !== null) return summary;
+    if (boundName !== null) return t('{machine} 无法验证', { machine: boundName });
     if (notSignedIn.length > 0) return t('{machine} 未登录', { machine: notSignedIn.join(', ') });
-    if (signedIn.length > 0) return t('已在 {machine} 登录', { machine: signedIn.join(', ') });
     return t(FAILED_LABEL.unavailable);
   }
   if (account.runnerLogin === 'ok') {
-    if (signedIn.length > 0 && notSignedIn.length > 0) {
-      return t('已在 {signedIn} 登录，{signedOut} 未登录', {
-        signedIn: signedIn.join(', '),
-        signedOut: notSignedIn.join(', '),
-      });
-    }
+    if (summary !== null) return summary;
     if (boundName !== null) return t('已在 {machine} 登录', { machine: boundName });
-    if (signedIn.length > 0) return t('已在 {machine} 登录', { machine: signedIn.join(', ') });
     return null;
   }
   return null;

@@ -776,13 +776,8 @@ it('announces availability for a host-login Antigravity subscription only when i
   expect(offline.detail).toMatch(/data-testid="subscription-status"[^>]*><span[^>]*><\/span>执行机离线/);
 });
 
-it('names which runner is logged in and which is not across a multi-runner Antigravity setup', () => {
-  const runnerLogins = [
-    { runnerId: 'm-mini', name: 'Studio-Mac-mini', online: true, status: 'missing_local_login' as const },
-    { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'ok' as const },
-  ];
-
-  const onMac = renderAccount(
+it('summarizes online runner availability cleanly without half-signed-in wording', () => {
+  const oneSignedIn = renderAccount(
     {
       ...CLAUDE,
       vendor: 'antigravity',
@@ -791,15 +786,38 @@ it('names which runner is logged in and which is not across a multi-runner Antig
       runnerName: 'studioMac',
       runnerLogin: 'ok',
       runnerModels: [{ id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' }],
-      runnerLogins,
+      runnerLogins: [
+        { runnerId: 'm-mini', name: 'Studio-Mac-mini', online: true, status: 'missing_local_login' as const },
+        { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'ok' as const },
+      ],
     },
     [],
   );
-  expect(onMac.row).toContain('data-tone="ok"');
-  expect(onMac.row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1]).toContain('已在 studioMac 登录，Studio-Mac-mini 未登录');
-  expect(onMac.detail).toMatch(/data-testid="subscription-status"[^>]*><span[^>]*><\/span>已在 studioMac 登录，Studio-Mac-mini 未登录/);
+  expect(oneSignedIn.row).toContain('data-tone="ok"');
+  expect(oneSignedIn.row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1]).toContain('仅在 studioMac 可用');
+  expect(oneSignedIn.detail).toMatch(/data-testid="subscription-status"[^>]*><span[^>]*><\/span>仅在 studioMac 可用/);
+  expect(oneSignedIn.detail).not.toContain('未登录');
 
-  const onMini = renderAccount(
+  const bothSignedIn = renderAccount(
+    {
+      ...CLAUDE,
+      vendor: 'antigravity',
+      hasToken: false,
+      runnerId: 'm-mac',
+      runnerName: 'studioMac',
+      runnerLogin: 'ok',
+      runnerModels: [{ id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' }],
+      runnerLogins: [
+        { runnerId: 'm-mini', name: 'Studio-Mac-mini', online: true, status: 'ok' as const },
+        { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'ok' as const },
+      ],
+    },
+    [],
+  );
+  expect(bothSignedIn.row).toContain('data-tone="ok"');
+  expect(bothSignedIn.detail).toMatch(/data-testid="subscription-status"[^>]*><span[^>]*><\/span>2 台执行机可用/);
+
+  const noneSignedIn = renderAccount(
     {
       ...CLAUDE,
       vendor: 'antigravity',
@@ -808,32 +826,19 @@ it('names which runner is logged in and which is not across a multi-runner Antig
       runnerName: 'Studio-Mac-mini',
       runnerLogin: 'missing_local_login',
       runnerModels: [],
-      runnerLogins,
+      runnerLogins: [
+        { runnerId: 'm-mini', name: 'Studio-Mac-mini', online: true, status: 'missing_local_login' as const },
+        { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'missing_local_login' as const },
+      ],
     },
     [],
   );
-  expect(onMini.row).toContain('data-tone="warn"');
-  expect(onMini.row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1]).toContain('Studio-Mac-mini 未登录，已在 studioMac 登录');
-  expect(onMini.row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1]).not.toContain('可用');
-  expect(onMini.detail).toMatch(/data-testid="subscription-status"[^>]*><span[^>]*><\/span>Studio-Mac-mini 未登录，已在 studioMac 登录/);
+  expect(noneSignedIn.row).toContain('data-tone="warn"');
+  expect(noneSignedIn.row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1]).toContain('Studio-Mac-mini 未登录');
+  expect(noneSignedIn.row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1]).not.toContain('可用');
+  expect(noneSignedIn.detail).toMatch(/data-testid="subscription-status"[^>]*><span[^>]*><\/span>Studio-Mac-mini 未登录/);
 
-  const unbound = renderAccount(
-    {
-      ...CLAUDE,
-      vendor: 'antigravity',
-      hasToken: false,
-      runnerId: null,
-      runnerName: null,
-      runnerLogin: 'unavailable',
-      runnerModels: [],
-      runnerLogins,
-    },
-    [],
-  );
-  expect(unbound.row).toContain('data-tone="warn"');
-  expect(unbound.detail).toMatch(/data-testid="subscription-status"[^>]*><span[^>]*><\/span>已在 studioMac 登录，Studio-Mac-mini 未登录/);
-
-  const offlineMini = renderAccount(
+  const allOffline = renderAccount(
     {
       ...CLAUDE,
       vendor: 'antigravity',
@@ -845,13 +850,13 @@ it('names which runner is logged in and which is not across a multi-runner Antig
       runnerModels: [],
       runnerLogins: [
         { runnerId: 'm-mini', name: 'Studio-Mac-mini', online: false, status: 'unavailable' as const },
-        { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'ok' as const },
+        { runnerId: 'm-mac', name: 'studioMac', online: false, status: 'unavailable' as const },
       ],
     },
     [],
   );
-  expect(offlineMini.row).toContain('data-tone="warn"');
-  expect(offlineMini.detail).toMatch(/data-testid="subscription-status"[^>]*><span[^>]*><\/span>执行机 Studio-Mac-mini 离线 · 已在 studioMac 登录/);
+  expect(allOffline.row).toContain('data-tone="warn"');
+  expect(allOffline.detail).toMatch(/data-testid="subscription-status"[^>]*><span[^>]*><\/span>执行机 Studio-Mac-mini 离线/);
 });
 
 it.each([

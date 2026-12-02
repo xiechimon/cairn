@@ -69,7 +69,7 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
     const hostSubId = insertAntigravitySubscription(s, { label: 'Host', token: null });
     expect(antigravityUsable(s.db, s.team.id)).toBe(false);
 
-    insertMachine(s, {
+    const authedId = insertMachine(s, {
       name: 'agy-host-authed',
       capabilities: {
         mcpServers: [],
@@ -77,6 +77,19 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
         antigravity: { installed: true, authenticated: true },
       },
     });
+    expect(antigravityUsable(s.db, s.team.id)).toBe(true);
+
+    s.db
+      .update(machineTable)
+      .set({
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          antigravity: { installed: true, authenticated: false },
+        },
+      })
+      .where(eq(machineTable.id, authedId))
+      .run();
     expect(antigravityUsable(s.db, s.team.id)).toBe(false);
 
     s.db
@@ -105,10 +118,18 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
     expect(antigravityUsable(s.db, s.team.id)).toBe(true);
   });
 
-  test('claims host-keyring work only on its bound Runner and omits antigravityToken', async () => {
+  test('shares host-keyring work across online authenticated Runners while refusing unsigned Runners', async () => {
     const s = bootServer({ githubFetch: async () => new Response('[]') });
     disposables.push(() => s.dispose());
 
+    const unsignedRunner = insertMachine(s, {
+      name: 'agy-unsigned',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        antigravity: { installed: true, authenticated: false },
+      },
+    });
     const otherRunner = insertMachine(s, {
       name: 'agy-other',
       capabilities: {
@@ -158,15 +179,12 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
     seedRoute(s, 'session', {
       provider: 'antigravity',
       modelId: 'gemini-4-carbon',
-      machineId: otherRunner,
+      machineId: unsignedRunner,
     });
-    await expect(claim(s, otherRunner)).resolves.toBeNull();
+    await expect(claim(s, unsignedRunner)).resolves.toBeNull();
 
-    s.db
-      .update(teamTable)
-      .set({ defaultMachineId: otherRunner })
-      .where(eq(teamTable.id, s.team.id))
-      .run();
+    s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, authMachine)).run();
+    s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, otherRunner)).run();
     seedRoute(s, 'session', {
       provider: 'antigravity',
       modelId: 'gemini-4-carbon',
@@ -180,6 +198,47 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
       holdUntil: null,
     });
     expect(queued?.waitingFor?.machineId).toBe(authMachine);
+    s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, otherRunner)).run();
+    s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, authMachine)).run();
+
+    seedRoute(s, 'session', {
+      provider: 'antigravity',
+      modelId: 'gemini-4-carbon',
+      machineId: otherRunner,
+    });
+    const claimedByOther = await claim(s, otherRunner);
+    expect(claimedByOther?.agent).toMatchObject({
+      provider: 'antigravity',
+      modelId: 'gemini-4-carbon',
+    });
+    const otherTokenRes = await stepToken(
+      { ...s.svc, box: s.secretBox, attachmentsDir: s.attachmentsDir, reposDir: s.reposDir },
+      otherRunner,
+      's1',
+      claimedByOther?.step.generation,
+    );
+    expect(otherTokenRes.antigravityToken).toBeUndefined();
+
+    s.db
+      .insert(buildTable)
+      .values({
+        id: 'b2',
+        todoId: todo.id,
+        withPlan: false,
+        planDocId: null,
+        triggerSource: 'user',
+        createdAt: 3,
+      })
+      .run();
+    s.db
+      .insert(stepTable)
+      .values({ id: 's2', buildId: 'b2', kind: 'build', status: 'pending', createdAt: 4 })
+      .run();
+    seedRoute(s, 'session', {
+      provider: 'antigravity',
+      modelId: 'gemini-4-carbon',
+      machineId: null,
+    });
 
     const expiry = Date.now() + 60_000;
     s.db
@@ -199,7 +258,7 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
       });
     await expect(claim(s, authMachine)).resolves.toBeNull();
     expect(beforeExpiry).toHaveBeenCalled();
-    expect(readStepFixture(s.db, 's1')).toMatchObject({
+    expect(readStepFixture(s.db, 's2')).toMatchObject({
       status: 'pending',
       antigravitySubscriptionId: null,
     });
@@ -215,18 +274,18 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
       provider: 'antigravity',
       modelId: 'gemini-4-carbon',
     });
-    expect(readStepFixture(s.db, 's1')?.antigravitySubscriptionId).toBe(subId);
+    expect(readStepFixture(s.db, 's2')?.antigravitySubscriptionId).toBe(subId);
 
     const tokenRes = await stepToken(
       { ...s.svc, box: s.secretBox, attachmentsDir: s.attachmentsDir, reposDir: s.reposDir },
       authMachine,
-      's1',
+      's2',
       claimed?.step.generation,
     );
     expect(tokenRes.antigravityToken).toBeUndefined();
   });
 
-  test('an unpinned Coordinator uses the bound Runner instead of the team default', async () => {
+  test('an unpinned Coordinator uses any online authenticated Runner while rejecting unsigned Runners', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const capabilities = {
@@ -234,6 +293,14 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
       skills: [],
       antigravity: { installed: true, authenticated: true },
     };
+    const unsignedRunner = insertMachine(s, {
+      name: 'chief-unsigned',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        antigravity: { installed: true, authenticated: false },
+      },
+    });
     const otherRunner = insertMachine(s, { name: 'chief-default', capabilities });
     const runnerId = insertMachine(s, { name: 'chief-bound', capabilities });
     s.db
@@ -273,8 +340,8 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
       .insert(stepTable)
       .values({ id: 'cs1', buildId: 'chief-ag-1', kind: 'chief', status: 'pending', createdAt: 3 })
       .run();
-    await expect(claim(s, otherRunner)).resolves.toBeNull();
-    await expect(claim(s, runnerId)).resolves.toMatchObject({ step: { id: 'cs1' } });
+    await expect(claim(s, unsignedRunner)).resolves.toBeNull();
+    await expect(claim(s, otherRunner)).resolves.toMatchObject({ step: { id: 'cs1' } });
   });
 
   test('claims Coordinator chief step with token fallback, delivers antigravityToken, and resets session on switch', async () => {

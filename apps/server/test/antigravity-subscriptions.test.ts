@@ -10,7 +10,10 @@ import {
   team,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { openAntigravitySubscription } from '../src/services/antigravity-subscriptions.js';
+import {
+  antigravitySubscriptionAllowsRunner,
+  openAntigravitySubscription,
+} from '../src/services/antigravity-subscriptions.js';
 import { issueBrowserSession } from '../src/services/browser-session.js';
 import { requestAntigravityVerify } from '../src/services/machine-antigravity-verify.js';
 import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
@@ -672,7 +675,7 @@ describe('antigravity subscriptions REST & model sources', () => {
         skills: [],
         antigravity: {
           installed: true,
-          authenticated: true,
+          authenticated: false,
           models: [{ id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' }],
         },
       },
@@ -696,6 +699,22 @@ describe('antigravity subscriptions REST & model sources', () => {
     const first = await req(s.app, 'POST', `${path}/legacy-unbound/verify`);
     expect(first.status).toBe(200);
     expect(await first.json()).toMatchObject({ ok: false, reason: 'unavailable' });
+
+    s.db
+      .update(machineTable)
+      .set({
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          antigravity: {
+            installed: true,
+            authenticated: true,
+            models: [{ id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' }],
+          },
+        },
+      })
+      .where(eq(machineTable.id, macId))
+      .run();
 
     const bound = await req(s.app, 'PATCH', `${path}/legacy-unbound`, { runnerId: macId });
     expect(bound.status).toBe(200);
@@ -768,9 +787,9 @@ describe('antigravity subscriptions REST & model sources', () => {
       ],
     });
     expect(listed.find((row) => row.id === miniSub.id)).toMatchObject({
-      runnerId: miniId,
-      runnerName: 'Studio-Mac-mini',
-      runnerLogin: 'missing_local_login',
+      runnerId: macId,
+      runnerName: 'studioMac',
+      runnerLogin: 'ok',
       runnerLogins: [
         { runnerId: miniId, name: 'Studio-Mac-mini', online: true, status: 'missing_local_login' },
         { runnerId: macId, name: 'studioMac', online: true, status: 'ok' },
@@ -869,12 +888,14 @@ describe('antigravity subscriptions REST & model sources', () => {
   });
 
   test.each([
-    ['signed out', true, false, 'missing_local_login', 'auth'],
-    ['offline', false, true, 'unavailable', 'not-found'],
-    ['signed in', true, true, null, null],
+    ['signed out with signed-in peer', true, false, true, 'ok', null, 'other'],
+    ['offline with signed-in peer', false, true, true, 'ok', null, 'other'],
+    ['signed out across all Runners', true, false, false, 'missing_local_login', 'auth', 'bound'],
+    ['offline with no signed-in peer', false, true, false, 'unavailable', 'not-found', 'bound'],
+    ['signed in', true, true, true, 'ok', null, 'bound'],
   ] as const)(
-    'keeps verification and models on the bound Runner when it is %s',
-    async (_state, online, authenticated, reason, failure) => {
+    'routes verification and models across authenticated Runners when bound is %s',
+    async (_state, online, authenticated, otherAuthenticated, expectedStatus, expectedFailure, expectedRunner) => {
       const s = bootServer({ githubFetch: async () => new Response('[]') });
       disposables.push(() => s.dispose());
       const ownModel = { id: 'bound-model', name: 'Bound model' };
@@ -892,7 +913,7 @@ describe('antigravity subscriptions REST & model sources', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
-          antigravity: { installed: true, authenticated: true, models: [otherModel] },
+          antigravity: { installed: true, authenticated: otherAuthenticated, models: [otherModel] },
         },
       });
       const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
@@ -922,7 +943,7 @@ describe('antigravity subscriptions REST & model sources', () => {
       }
       const otherVerifier = attachLiveVerifier(s, otherId, () => ({
         installed: true,
-        authenticated: true,
+        authenticated: otherAuthenticated,
         models: [otherModel],
         durationMs: 120,
       }));
@@ -933,66 +954,87 @@ describe('antigravity subscriptions REST & model sources', () => {
       expect
         .soft(await verified.json())
         .toMatchObject(
-          reason === null
-            ? { ok: true, runnerName: 'bound' }
-            : { ok: false, reason, runnerName: 'bound' },
+          expectedFailure === null
+            ? { ok: true, runnerName: expectedRunner }
+            : { ok: false, reason: expectedStatus, runnerName: 'bound' },
         );
-      expect(otherVerifier.checkIds).toHaveLength(0);
 
       const catalog = await req(s.app, 'POST', `${path}/${sub.id}/upstream-models`);
       expect(catalog.status).toBe(200);
+      const expectedModels =
+        expectedFailure !== null
+          ? []
+          : online && authenticated
+            ? [ownModel, otherModel]
+            : [otherModel];
       expect
         .soft(await catalog.json())
         .toMatchObject(
-          failure === null
-            ? { status: 'ok', models: [ownModel] }
-            : { status: 'fallback', failure, models: expect.not.arrayContaining([otherModel]) },
+          expectedFailure === null
+            ? { status: 'ok', models: expectedModels }
+            : { status: 'fallback', failure: expectedFailure },
         );
 
       const list = await req(s.app, 'GET', path);
+      const expectedRunnerId = expectedRunner === 'other' ? otherId : runnerId;
       expect.soft(await list.json()).toMatchObject([
         {
           id: sub.id,
-          runnerId,
-          runnerLogin: reason ?? 'ok',
+          runnerId: expectedRunnerId,
+          runnerLogin: expectedStatus,
           models: [],
-          runnerModels: reason === null ? [ownModel] : [],
-          ...(!online ? { runnerOffline: true } : {}),
+          runnerModels: expectedModels,
+          ...(!online && expectedFailure !== null ? { runnerOffline: true } : {}),
         },
       ]);
       const sources = getModelSources({ db: s.db, box: s.secretBox }, s.team.id).sources.filter(
         (source) => source.runtime === 'antigravity',
       );
-      expect(sources).toEqual(
-        reason === null
-          ? [
-              expect.objectContaining({
-                machineId: runnerId,
-                models: [{ ...ownModel, slot: 'builtin' }],
-              }),
-            ]
-          : [],
-      );
+      const expectedSources =
+        expectedFailure !== null
+          ? []
+          : [
+              ...(online && authenticated
+                ? [
+                    expect.objectContaining({
+                      machineId: runnerId,
+                      models: [{ ...ownModel, slot: 'builtin' }],
+                    }),
+                  ]
+                : []),
+              ...(otherAuthenticated
+                ? [
+                    expect.objectContaining({
+                      machineId: otherId,
+                      models: [{ ...otherModel, slot: 'builtin' }],
+                    }),
+                  ]
+                : []),
+            ];
+      expect(sources).toEqual(expectedSources);
     },
   );
 
-  test('does not guess a Runner for a legacy subscription in a multi-Runner team', async () => {
+  test('shares a legacy unbound subscription across authenticated Runners while not guessing unauthenticated ones', async () => {
     const s = bootServer({ githubFetch: async () => new Response('[]') });
     disposables.push(() => s.dispose());
     const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-    const capabilities = (accountId: string) => ({
+    const capabilities = (accountId: string, authenticated: boolean) => ({
       mcpServers: [],
       skills: [],
       antigravity: {
         installed: true,
-        authenticated: true,
+        authenticated,
         models: [{ id: accountId, name: accountId }],
       },
     });
-    insertMachine(s, { name: 'unexpected', capabilities: capabilities('unexpected') });
+    const unexpectedId = insertMachine(s, {
+      name: 'unexpected',
+      capabilities: capabilities('unexpected', false),
+    });
     const matchingRunner = insertMachine(s, {
       name: 'original',
-      capabilities: capabilities('original'),
+      capabilities: capabilities('original', false),
     });
     s.db
       .insert(antigravitySubscription)
@@ -1009,6 +1051,17 @@ describe('antigravity subscriptions REST & model sources', () => {
     expect(await (await req(s.app, 'GET', path)).json()).toMatchObject([
       { id: 'unknown', runnerId: null, runnerLogin: 'unavailable' },
     ]);
+
+    s.db
+      .update(machineTable)
+      .set({ capabilities: capabilities('original', true) })
+      .where(eq(machineTable.id, matchingRunner))
+      .run();
+    const sharedList = await (await req(s.app, 'GET', path)).json();
+    expect(sharedList).toMatchObject([
+      { id: 'unknown', runnerId: matchingRunner, runnerLogin: 'ok' },
+    ]);
+
     const rebound = await req(s.app, 'PATCH', `${path}/unknown`, { runnerId: matchingRunner });
     expect(await rebound.json()).toMatchObject({ runnerId: matchingRunner });
     const catalog = await req(s.app, 'POST', `${path}/unknown/upstream-models`);
@@ -1017,7 +1070,7 @@ describe('antigravity subscriptions REST & model sources', () => {
       models: [{ id: 'original', name: 'original' }],
     });
     const ignored = await req(s.app, 'PATCH', `${path}/unknown`, {
-      runnerId: 'machine-unexpected',
+      runnerId: unexpectedId,
     });
     expect(await ignored.json()).toMatchObject({ runnerId: matchingRunner });
   });
@@ -1424,6 +1477,7 @@ describe('antigravity upstream models', () => {
       models: [
         { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' },
         { id: 'gemini-4-argon', name: 'Gemini 4 Argon' },
+        { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
       ],
     });
 
@@ -1732,5 +1786,69 @@ describe('antigravity upstream models', () => {
       .where(eq(antigravitySubscription.id, id))
       .get();
     expect(afterRow?.tokenCipher).not.toBe(beforeRow?.tokenCipher);
+  });
+
+  test('shares a host-login subscription across all online authenticated Runners in the team while blocking unsigned Runners', async () => {
+    const s = bootServer({ githubFetch: async () => new Response('[]') });
+    disposables.push(() => s.dispose());
+    const macId = insertMachine(s, {
+      name: 'studioMac',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        antigravity: {
+          installed: true,
+          authenticated: true,
+          models: [{ id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' }],
+        },
+      },
+    });
+    const vpsId = insertMachine(s, {
+      name: 'tw-dev',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        antigravity: {
+          installed: true,
+          authenticated: true,
+          models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
+        },
+      },
+    });
+    const unsignedId = insertMachine(s, {
+      name: 'Mini',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        antigravity: { installed: true, authenticated: false, models: [] },
+      },
+    });
+
+    const macProbe = attachLiveVerifier(s, macId, () => ({
+      installed: true,
+      authenticated: true,
+      models: [{ id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' }],
+      durationMs: 20,
+    }));
+    disposables.push(macProbe.release);
+
+    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
+    const created = await req(s.app, 'POST', path, { label: 'Team Host', runnerId: macId });
+    expect(created.status).toBe(201);
+    const { id: subId } = (await created.json()) as { id: string };
+    expect((await req(s.app, 'POST', `${path}/${subId}/enable`)).status).toBe(200);
+
+    expect(antigravitySubscriptionAllowsRunner(s.db, s.team.id, macId)).toBe(true);
+    expect(antigravitySubscriptionAllowsRunner(s.db, s.team.id, vpsId)).toBe(true);
+    expect(antigravitySubscriptionAllowsRunner(s.db, s.team.id, unsignedId)).toBe(false);
+
+    s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, macId)).run();
+    const listed = (await (await req(s.app, 'GET', path)).json()) as Array<Record<string, unknown>>;
+    expect(listed[0]).toMatchObject({
+      id: subId,
+      runnerLogin: 'ok',
+      runnerName: 'tw-dev',
+      runnerModels: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
+    });
   });
 });

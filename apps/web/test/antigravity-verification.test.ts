@@ -78,7 +78,7 @@ describe('antigravity verification and named-runner status', () => {
     expect(outcome.check?.durationMs).toBeGreaterThanOrEqual(120);
   });
 
-  it('names the bound Runner that still needs login alongside signed-in Runners', () => {
+  it('reports bound-runner login missing when no Runner is signed in', () => {
     const account: SubscriptionAccount = {
       ...BASE_ACCOUNT,
       runnerId: 'm-mini',
@@ -87,12 +87,12 @@ describe('antigravity verification and named-runner status', () => {
       runnerModels: [],
       runnerLogins: [
         { runnerId: 'm-mini', name: 'Studio-Mac-mini', online: true, status: 'missing_local_login' },
-        { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'ok' },
+        { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'missing_local_login' },
       ],
     };
     const view = subscriptionStatusView(account, NOW, t, clock);
     expect(view.tone).toBe('warn');
-    expect(view.label).toBe('Studio-Mac-mini 未登录，已在 studioMac 登录');
+    expect(view.label).toBe('Studio-Mac-mini 未登录');
     expect(view.reason).toBe(
       '这个订阅绑定在 Studio-Mac-mini。请在 Studio-Mac-mini 上登录 Antigravity，或改用 API key。',
     );
@@ -132,11 +132,11 @@ describe('antigravity verification and named-runner status', () => {
     };
     const html = renderDetail(account);
     expect(html).toContain('data-tone="ok"');
-    expect(html).toContain('已在 studioMac 登录，Studio-Mac-mini 未登录');
-    expect(html).not.toMatch(/data-testid="subscription-status"[^>]*><span[^>]*><\/span>未登录</);
+    expect(html).toContain('仅在 studioMac 可用');
+    expect(html).not.toContain('未登录');
   });
 
-  it('reports bound-runner unavailable accurately instead of blaming expired login or leading with another runner', () => {
+  it('reports bound-runner unavailable accurately instead of blaming expired login', () => {
     const account: SubscriptionAccount = {
       ...BASE_ACCOUNT,
       runnerId: 'm-mini',
@@ -145,12 +145,12 @@ describe('antigravity verification and named-runner status', () => {
       runnerModels: [],
       runnerLogins: [
         { runnerId: 'm-mini', name: 'Studio-Mac-mini', online: true, status: 'unavailable' },
-        { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'ok' },
+        { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'missing_local_login' },
       ],
     };
     const view = subscriptionStatusView(account, NOW, t, clock);
     expect(view.tone).toBe('warn');
-    expect(view.label).toBe('Studio-Mac-mini 无法验证 · 已在 studioMac 登录');
+    expect(view.label).toBe('Studio-Mac-mini 无法验证');
     expect(view.reason).toContain('Studio-Mac-mini');
     expect(view.reason).not.toContain('登录已失效');
   });

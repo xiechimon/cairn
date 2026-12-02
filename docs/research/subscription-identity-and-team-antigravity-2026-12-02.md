@@ -1,0 +1,31 @@
+# Research: Multi-Runner Antigravity Sharing, Account Identity & Remote Sign-In (2026-12-02)
+
+## Background
+
+Following commit `a715dbc2ce` (`refactor(antigravity): converge auth to host/api-key and merge managed installer`), Cairn intentionally removed Google Portable OAuth token export and `/attach-oauth` so personal Google OAuth credentials never leave the machine where the official Antigravity binary (`agy`) runs. Across multi-machine setups (e.g., a MacBook and a headless Linux VPS Runner) and multi-account workflows across Claude, Antigravity, Devin, and ChatGPT Codex, three usability gaps remained:
+
+1. **Host-login Antigravity locked steps to a single `runnerId`**: Even when multiple Runners on the team were signed into `agy` natively, server routing and verification pinned one `runnerId`, preventing other signed-in Runners from running Antigravity steps, while the UI rendered a confusing half-signed-in line (`Signed in on <mac>, not on <other-runners>`).
+2. **Subscriptions omitted real account email/username**: Users with multiple accounts could not distinguish them in list rows, detail headers, or expiry banners without hand-editing labels.
+3. **Headless remote Runners lacked in-UI `agy` sign-in**: Unlike Claude Code, Devin, and Codex device login, onboarding `agy` on a remote VPS required SSH terminal access to run `agy acp --login`.
+
+## Prior Art Comparison
+
+| Source | Multi-machine auth & ToS boundary | Account identity display | Remote headless sign-in | Link |
+|---|---|---|---|---|
+| **T3 Code** (`pingdotgg/t3code`) | **Measured**: Credentials stay in each host's native agent store; never exports consumer Google OAuth tokens across machines. PR #38097 & Issue #41973 document `agy 1.5.x` OS keyring behavior and shared status. | **Measured**: PR #38097 & #13114 read non-sensitive email/username from native credential stores / JWT payloads and surface `Authenticated as <email>` without leaking tokens. | **Measured**: `providers-acp.md` & `antigravityAuthSupport.ts` run `agy acp --login` on the server, validate the `accounts.google.com/o/oauth2/auth` link + `https://antigravity.google/oauth-callback` redirect, and submit the pasted authorization code in-app. | [providers-acp.md](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-acp.md), [antigravityAuthSupport.ts](https://github.com/pingdotgg/t3code/blob/main/apps/server/src/provider/antigravityAuthSupport.ts), [PR #38097](https://github.com/pingdotgg/t3code/pull/38097), [PR #13114](https://github.com/pingdotgg/t3code/pull/13114) |
+| **OpenCode** (`anomalyco/opencode`) | **Measured**: Closed unofficial OAuth shim/headless-wrapper requests (#28889, #28416, #47020, #60643); active #65419 integrates unmodified `antigravity-acp` with host sign-in only. | Same local store model without server-side token export. | Invokes native ACP auth flows. | [Issue #65419](https://github.com/anomalyco/opencode/issues/65419) |
+| **OpenClaw** (`openclaw/openclaw`) | **Measured**: #84527 adopts official `agy` binary instead of deprecated `google-gemini-cli`; warns against schema reload triggers (#44134). | Local CLI session state. | Highlights native `agy` SSH terminal auth support (`--login`). | [Issue #84527](https://github.com/openclaw/openclaw/issues/84527), [Issue #44134](https://github.com/openclaw/openclaw/issues/44134) |
+| **Google Antigravity ACP Docs** | **Measured**: Official docs allow unmodified `agy acp` with `oauth-personal` / `oauth-business`, `gemini-api-key` for shared API keys, and `terminal-login` (`agy acp --login`) for SSH/headless hosts; forbids harvesting/exporting consumer OAuth tokens. | — | Official `terminal-login` flow renders a Google URL + paste-code stdin prompt. | [Google Antigravity ACP Docs](https://antigravity.google/docs/ide/extensions/acp/) |
+| **Amp** (`SOURCES.md` primary source) | **Measured**: Workspace-pooled secrets/API keys vs explicit CLI login (`amp login`) per machine. | Explicit account identity per signed-in workspace user. | `amp login` interactive link/code flow. | [Amp Manual](https://ampcode.com/manual) |
+
+## Pattern That Fits Cairn
+
+1. **Slice 1 — Multi-runner host sharing & unambiguous status**: Keep host Google OAuth strictly on each Runner (zero token export, matching `a715dbc2ce`), but stop pinning host-login `antigravity_subscription` rows to a single `runnerId` for dispatch, verification, model listing, or quota probing. Any online Runner with `antigravity.installed && authenticated` executes steps cleanly. UI shows `"Available on {n} runners"`, `"Only available on {machine}"`, or `"Signed in on {machine}"`.
+2. **Slice 2 — Unified non-sensitive `accountName` across all 4 harnesses**: Add nullable `accountName` on `antigravity_subscription`, `claude_subscription`, `devin_subscription`, and `provider`, populated safely from Anthropic `/api/oauth/profile`, Codex/Devin JWT `email` claims, and Antigravity Runner capability reports (reading non-sensitive email on-host without transmitting any OAuth token). Display once alongside user label across list, detail header, and login banners.
+3. **Slice 3 — In-UI remote `agy acp --login` authorization-code sign-in**: Over the existing machine wake WS + HTTPS endpoints, let owners click `"Sign in on {machine}"` for any online unsigned Runner in Settings -> Antigravity, open the validated `accounts.google.com/o/oauth2/auth` link, and paste back the code/redirect URL directly into the `agy acp --login` child process — bringing remote VPS onboarding to parity with Claude, Devin, and Codex without SSH.
+
+## Touched Areas
+
+- **Slice 1**: `apps/server/src/services/antigravity-subscriptions.ts`, `apps/web/src/resources/subscription-detail.tsx`, `apps/web/src/i18n/en.ts`, `docs/design/antigravity-subscription-source.md`, and server/web tests.
+- **Slice 2**: `apps/server/src/db/schema.ts` + Drizzle migration, `packages/shared/src/*`, `apps/daemon/src/backend/runtime-channels.ts`, server subscription services, and web API/UI display components.
+- **Slice 3**: `packages/shared/src/antigravity-login-url.ts`, `packages/shared/src/protocol/machine-wire.ts`, `apps/daemon/src/backend/antigravity-remote-login.ts`, `apps/server/src/services/machine-antigravity-login.ts`, routes, and `apps/web` dialog UI.

@@ -690,9 +690,7 @@ test('using this Mac sign-in binds this Mac, refreshes status before showing Pas
 
   expect(patches).toEqual([{ runnerId: 'm-mac' }]);
   await expect(detail).toHaveAttribute('data-tone', 'ok');
-  await expect(detail.getByTestId('subscription-status')).toHaveText(
-    '已在 studioMac 登录，Studio-Mac-mini 未登录',
-  );
+  await expect(detail.getByTestId('subscription-status')).toHaveText('仅在 studioMac 可用');
   await expect(page.locator('[data-instance-id="subscription:ag-sub-1"]')).toHaveAttribute(
     'data-tone',
     'ok',
@@ -1071,7 +1069,7 @@ test('bound online Runner without agy reports unavailable accurately in both sta
           runnerModels: [],
           runnerLogins: [
             { runnerId: 'm-mini', name: 'Studio-Mac-mini', online: true, status: 'unavailable' },
-            { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'ok' },
+            { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'missing_local_login' },
           ],
           expiresAt: null,
           enabled: true,
@@ -1102,9 +1100,7 @@ test('bound online Runner without agy reports unavailable accurately in both sta
   await page.goto('/app/settings/routing');
   await page.locator('[data-instance-id="subscription:ag-sub-unavail"]').click();
   const detail = page.getByTestId('subscription-detail');
-  await expect(detail.getByTestId('subscription-status')).toHaveText(
-    'Studio-Mac-mini 无法验证 · 已在 studioMac 登录',
-  );
+  await expect(detail.getByTestId('subscription-status')).toHaveText('Studio-Mac-mini 无法验证');
   await expect(detail.getByTestId('subscription-reason')).toContainText('Studio-Mac-mini');
   await expect(detail.getByTestId('subscription-reason')).not.toContainText('登录已失效');
 

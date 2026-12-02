@@ -227,4 +227,49 @@ describe('expired and invalid subscription re-sign-in', () => {
     );
     expect(devinHtml).toContain('data-testid="devin-login-relogin"');
   });
+
+  it('summarizes Antigravity host availability cleanly without half-signed-in wording', () => {
+    const oneMachine = makeAccount('antigravity', {
+      state: 'ok',
+      expiresAt: null,
+      hasToken: false,
+      runnerId: 'm-mac',
+      runnerName: 'studioMac',
+      runnerLogin: 'ok',
+      runnerLogins: [
+        { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'ok' },
+        { runnerId: 'm-vps', name: 'tw-dev', online: true, status: 'missing_local_login' },
+      ],
+    });
+    const oneView = subscriptionStatusView(oneMachine, NOW, t, clock);
+    expect(oneView.tone).toBe('ok');
+    expect(oneView.label).toBe('仅在 studioMac 可用');
+    expect(oneView.label).not.toContain('未登录');
+
+    const twoMachines = makeAccount('antigravity', {
+      state: 'ok',
+      expiresAt: null,
+      hasToken: false,
+      runnerId: 'm-mac',
+      runnerName: 'studioMac',
+      runnerLogin: 'ok',
+      runnerLogins: [
+        { runnerId: 'm-mac', name: 'studioMac', online: true, status: 'ok' },
+        { runnerId: 'm-vps', name: 'tw-dev', online: true, status: 'ok' },
+        { runnerId: 'm-mini', name: 'Mini', online: false, status: 'unavailable' },
+      ],
+    });
+    expect(subscriptionStatusView(twoMachines, NOW, t, clock).label).toBe('2 台执行机可用');
+
+    const soleMachine = makeAccount('antigravity', {
+      state: 'ok',
+      expiresAt: null,
+      hasToken: false,
+      runnerId: 'm-mac',
+      runnerName: 'studioMac',
+      runnerLogin: 'ok',
+      runnerLogins: [{ runnerId: 'm-mac', name: 'studioMac', online: true, status: 'ok' }],
+    });
+    expect(subscriptionStatusView(soleMachine, NOW, t, clock).label).toBe('已在 studioMac 登录');
+  });
 });
