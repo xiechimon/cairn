@@ -69,6 +69,7 @@ test('dragging a provider row moves it and the order survives a reload', async (
   const saved: string[][] = [];
   await mount(page, saved);
   await page.goto('/app/resources/providers');
+  await page.getByTestId('provider-instance').first().waitFor({ timeout: 15_000 });
   await expect.poll(() => names(page)).toEqual(DEFAULT);
 
   const target = await page.locator('[data-instance-id="subscription:sub-d1"]').boundingBox();
@@ -89,10 +90,20 @@ test('dragging a provider row moves it and the order survives a reload', async (
   await expect.poll(() => names(page)).toEqual(moved);
 });
 
+async function settleKeyboardDrag(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+}
+
 test('the keyboard moves a provider with Space and the arrow keys', async ({ page }) => {
   const saved: string[][] = [];
   await mount(page, saved);
   await page.goto('/app/resources/providers');
+  await page.getByTestId('provider-instance').first().waitFor({ timeout: 15_000 });
   await expect.poll(() => names(page)).toEqual(DEFAULT);
 
   await page
@@ -103,12 +114,9 @@ test('the keyboard moves a provider with Space and the arrow keys', async ({ pag
   await page.keyboard.press('Space');
   await expect(page.locator('[data-dragging="true"]')).toHaveCount(1);
   const dragged = page.locator('[data-instance-id="provider:p-a"]');
-  await expect
-    .poll(async () => {
-      await page.keyboard.press('ArrowDown');
-      return dragged.getAttribute('style');
-    })
-    .toMatch(/translate3d\(0px, -/);
+  await settleKeyboardDrag(page);
+  await page.keyboard.press('ArrowDown');
+  await expect(dragged).toHaveAttribute('style', /translate3d\(0px, -/);
   await page.keyboard.press('Space');
 
   const moved = ['provider:p-a', 'subscription:sub-d1', 'provider:p-b'];
@@ -120,6 +128,7 @@ test('a failed save puts the previous order back and says so', async ({ page }) 
   const saved: string[][] = [];
   await mount(page, saved, true);
   await page.goto('/app/resources/providers');
+  await page.getByTestId('provider-instance').first().waitFor({ timeout: 15_000 });
   await expect.poll(() => names(page)).toEqual(DEFAULT);
 
   await page
@@ -130,12 +139,9 @@ test('a failed save puts the previous order back and says so', async ({ page }) 
   await page.keyboard.press('Space');
   await expect(page.locator('[data-dragging="true"]')).toHaveCount(1);
   const shifted = page.locator('[data-instance-id="subscription:sub-d1"]');
-  await expect
-    .poll(async () => {
-      await page.keyboard.press('ArrowUp');
-      return shifted.getAttribute('style');
-    })
-    .toMatch(/translate3d\(0px, [1-9]/);
+  await settleKeyboardDrag(page);
+  await page.keyboard.press('ArrowUp');
+  await expect(shifted).toHaveAttribute('style', /translate3d\(0px, [1-9]/);
   await page.keyboard.press('Space');
 
   await expect(page.getByText('顺序未能保存，已恢复原来的顺序。')).toBeVisible();
@@ -181,12 +187,9 @@ test('A10: hovering or focusing a provider row adds no move buttons and leaves q
   await page.keyboard.press('Space');
   await expect(page.locator('[data-dragging="true"]')).toHaveCount(1);
   const shifted = page.locator('[data-instance-id="provider:p-a"]');
-  await expect
-    .poll(async () => {
-      await page.keyboard.press('ArrowUp');
-      return shifted.getAttribute('style');
-    })
-    .toMatch(/translate3d\(0px, [1-9]/);
+  await settleKeyboardDrag(page);
+  await page.keyboard.press('ArrowUp');
+  await expect(shifted).toHaveAttribute('style', /translate3d\(0px, [1-9]/);
   await page.keyboard.press('Space');
 
   const moved = ['subscription:sub-claude', 'provider:p-a', 'provider:p-b'];
