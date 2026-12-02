@@ -1,6 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import {
+  loadFailureMap,
+  loadHistory,
+  rankFailureBuckets,
+  recordRoundMemory,
+} from './failure-map.mjs';
 import { harvestSignals } from './harvester.mjs';
 import { evaluateDevDecision, evaluateHoldoutGuard } from './hda-guard.mjs';
 import { lintCandidate, policyDigest } from './linter.mjs';
@@ -11,7 +17,7 @@ import {
   readRejectedDigests,
   writeAtomic,
 } from './promoter.mjs';
-import { proposeCandidates } from './proposer.mjs';
+import { proposeCandidates, selectTargetRole } from './proposer.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 
@@ -200,6 +206,7 @@ export async function runSelfImproveCampaign({
   basePolicy = { version: 1 },
   harvestFn,
   proposeFn,
+  reflectImpl,
   evaluateArmFn,
   allowOfflineFallback = false,
   stageLimit,
@@ -274,6 +281,8 @@ export async function runSelfImproveCampaign({
     const signals = harvestFn ? await harvestFn({ dbPath }) : await harvestSignals({ dbPath });
 
     const rejected = new Set(readRejectedDigests(targetStateDir));
+    let failureMap = loadFailureMap(targetStateDir);
+    let history = loadHistory(targetStateDir);
     let finalistPolicy = null;
     let finalistMetrics = null;
 
@@ -293,16 +302,33 @@ export async function runSelfImproveCampaign({
         break;
       }
 
+      const failureRanking = rankFailureBuckets(failureMap, history, signals.clusters ?? []);
+      const targetWhy = failureRanking[0]?.why ?? signals.clusters?.[0]?.category ?? 'general';
+      const targetRole = selectTargetRole(signals.clusters ?? [], iter, failureRanking);
+      const attemptHistory = history.attempts.slice(-5);
+      const regressionExcerpts = history.attempts
+        .flatMap((a) => (Array.isArray(a.regressions) ? a.regressions : []))
+        .slice(-3);
+
       const proposalBatch = proposeFn
         ? await proposeFn({
             iteration: iter,
             basePolicy: currentRetained,
             clusters: signals.clusters ?? [],
+            targetRole,
+            failureRanking,
+            attemptHistory,
+            regressionExcerpts,
           })
         : await proposeCandidates({
             iteration: iter,
             basePolicy: currentRetained,
             clusters: signals.clusters ?? [],
+            targetRole,
+            failureRanking,
+            attemptHistory,
+            regressionExcerpts,
+            reflectImpl,
             allowOfflineFallback,
           });
 
@@ -333,6 +359,19 @@ export async function runSelfImproveCampaign({
 
       if (!chosen || !chosenLint) {
         state.consecutiveNonKeeps += 1;
+        const mem = recordRoundMemory({
+          stateDir: targetStateDir,
+          round: iter,
+          targetWhy,
+          targetRole,
+          digest: 'none',
+          outcome: 'precheck-rejected',
+          reason: 'no candidate passed precheck lint',
+          clusters: signals.clusters ?? [],
+          examCaseIds,
+        });
+        failureMap = mem.failureMap;
+        history = mem.history;
         if (state.consecutiveNonKeeps >= limits.maxConsecutiveNonKeeps) {
           state.stopReason = `${limits.maxConsecutiveNonKeeps} successive non-keeps`;
           break;
@@ -372,6 +411,22 @@ export async function runSelfImproveCampaign({
         state.consecutiveNonKeeps += 1;
         addRejectedDigest(targetStateDir, chosenLint.digest);
         rejected.add(chosenLint.digest);
+        const mem = recordRoundMemory({
+          stateDir: targetStateDir,
+          round: iter,
+          targetWhy,
+          targetRole,
+          digest: chosenLint.digest,
+          outcome: screenWins === 0 && screenLosses === 0 ? 'inert' : 'discarded',
+          reason: record.reason,
+          wins: screenWins,
+          losses: screenLosses,
+          armResult: screenArm,
+          clusters: signals.clusters ?? [],
+          examCaseIds,
+        });
+        failureMap = mem.failureMap;
+        history = mem.history;
         if (state.consecutiveNonKeeps >= limits.maxConsecutiveNonKeeps) {
           state.stopReason = `${limits.maxConsecutiveNonKeeps} successive non-keeps`;
           break;
@@ -400,6 +455,23 @@ export async function runSelfImproveCampaign({
         state.consecutiveNonKeeps += 1;
         addRejectedDigest(targetStateDir, chosenLint.digest);
         rejected.add(chosenLint.digest);
+        const mem = recordRoundMemory({
+          stateDir: targetStateDir,
+          round: iter,
+          targetWhy,
+          targetRole,
+          digest: chosenLint.digest,
+          outcome:
+            confirmDecision.wins === 0 && confirmDecision.losses === 0 ? 'inert' : 'discarded',
+          reason: confirmDecision.reason,
+          wins: confirmDecision.wins,
+          losses: confirmDecision.losses,
+          armResult: confirmArm,
+          clusters: signals.clusters ?? [],
+          examCaseIds,
+        });
+        failureMap = mem.failureMap;
+        history = mem.history;
         if (state.consecutiveNonKeeps >= limits.maxConsecutiveNonKeeps) {
           state.stopReason = `${limits.maxConsecutiveNonKeeps} successive non-keeps`;
           break;
@@ -417,7 +489,30 @@ export async function runSelfImproveCampaign({
       state.retainedDigest = currentRetainedDigest;
       finalistPolicy = chosen.policy;
       finalistMetrics = confirmArm.metrics;
+      const keptMem = recordRoundMemory({
+        stateDir: targetStateDir,
+        round: iter,
+        targetWhy,
+        targetRole,
+        digest: chosenLint.digest,
+        outcome: 'kept',
+        reason: confirmDecision.reason,
+        wins: confirmDecision.wins,
+        losses: confirmDecision.losses,
+        armResult: confirmArm,
+        clusters: signals.clusters ?? [],
+        examCaseIds,
+      });
+      failureMap = keptMem.failureMap;
+      history = keptMem.history;
     }
+
+    const finalRanking = rankFailureBuckets(failureMap, history, signals.clusters ?? []);
+    state.memory = {
+      failureBuckets: Object.keys(failureMap.entries ?? {}).length,
+      attemptsRecorded: history.attempts.length,
+      topWhy: finalRanking[0]?.why ?? null,
+    };
 
     if (finalistPolicy !== null) {
       const holdoutArm = await evaluateArm({

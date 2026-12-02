@@ -142,6 +142,7 @@ export interface CliLaunch {
   steps?: number;
   budgetExceeded?: 'max-steps' | 'max-fresh-tokens';
   detail?: string;
+  stdout?: string;
   usage?: { input: number; output: number; cacheRead: number; costUsd: number };
 }
 
@@ -252,16 +253,20 @@ export function opencodeUsage(stdout: string): CliLaunch['usage'] {
 
 export function launchArgs(model: CliModel, prompt: string, workDir: string): string[] {
   if (model.launcher === 'opencode') {
+    const resolvedModel = model.modelId.includes('/')
+      ? model.modelId
+      : `${model.provider ?? 'vertex'}/${model.modelId}`;
     return [
       ...(model.args ?? []),
       'run',
       prompt,
       '--model',
-      `${model.provider ?? 'vertex'}/${model.modelId}`,
+      resolvedModel,
       '--format',
       'json',
       '--auto',
       '--archived',
+      '--standalone',
       '--agent',
       'build',
       '--title',
@@ -314,11 +319,17 @@ export function launchCliAgent(
   model: CliModel,
   prompt: string,
   workDir: string,
+  options: { captureStdout?: boolean; env?: NodeJS.ProcessEnv } = {},
 ): Promise<CliLaunch> {
   const args = launchArgs(model, prompt, workDir);
+  const childEnv: NodeJS.ProcessEnv = { ...process.env, ...options.env, PWD: workDir };
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(model.command, args, { cwd: workDir, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(model.command, args, {
+      cwd: workDir,
+      env: childEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let stderr = '';
     let stdout = '';
     let lineBuf = '';
@@ -408,6 +419,7 @@ export function launchCliAgent(
         ...(liveSteps > 0 ? { steps: liveSteps } : {}),
         ...(budgetExceeded === undefined ? {} : { budgetExceeded }),
         ...(stderr === '' ? {} : { detail: stderr.trim().slice(-1200) }),
+        ...(options.captureStdout ? { stdout } : {}),
         ...(usage === undefined ? {} : { usage }),
       });
     });

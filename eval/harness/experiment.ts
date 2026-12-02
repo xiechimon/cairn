@@ -405,6 +405,7 @@ export async function runPolicyArm(options: {
   arm: 'baseline' | 'candidate';
 }): Promise<{
   outcomes: Map<string, boolean>;
+  caseDetails: Map<string, string>;
   starts: number;
   wallMs: number;
   costUsd: number;
@@ -427,6 +428,7 @@ export async function runPolicyArm(options: {
       : `${options.model.systemPrompt ?? ''}\n\n${runnerAppendix}`;
   const model: CliModel = { ...options.model, systemPrompt };
   const outcomes = new Map<string, boolean>();
+  const caseDetails = new Map<string, string>();
   const caseTokens: number[] = [];
   const caseWallMs: number[] = [];
   const caseSteps: number[] = [];
@@ -468,6 +470,9 @@ export async function runPolicyArm(options: {
         tokens += caseBilledEq;
         caseTokens.push(caseBilledEq);
         outcomes.set(family.id, outcome.passed);
+        if (!outcome.passed && outcome.detail) {
+          caseDetails.set(family.id, outcome.detail.slice(0, 220));
+        }
       } finally {
         materialized.cleanup();
       }
@@ -478,6 +483,7 @@ export async function runPolicyArm(options: {
   );
   return {
     outcomes,
+    caseDetails,
     starts,
     wallMs,
     costUsd,

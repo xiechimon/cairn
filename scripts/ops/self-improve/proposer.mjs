@@ -5,7 +5,11 @@ export const PROPOSER_MAX_COST_USD = 0.02;
 export const PROPOSER_MAX_TOKENS = 30_000;
 export const DEFAULT_REFLECT_MODEL = 'opencode-go/deepseek-v4.1-flash';
 
-export function selectTargetRole(clusters = [], iteration = 0) {
+export function selectTargetRole(clusters = [], iteration = 0, failureRanking = []) {
+  const topRanked = failureRanking[0];
+  if (topRanked?.targetRole === 'coordinator' || topRanked?.targetRole === 'runner') {
+    return topRanked.targetRole;
+  }
   const top = clusters[0];
   if (top?.targetRole === 'coordinator' || top?.targetRole === 'runner') {
     return top.targetRole;
@@ -13,28 +17,71 @@ export function selectTargetRole(clusters = [], iteration = 0) {
   return iteration % 2 === 0 ? 'runner' : 'coordinator';
 }
 
-export function buildReflectionPrompt({ basePolicy, clusters, targetRole }) {
+export function buildReflectionPrompt({
+  basePolicy,
+  clusters,
+  targetRole,
+  failureRanking = [],
+  attemptHistory = [],
+  regressionExcerpts = [],
+}) {
   const currentAppendix =
     targetRole === 'coordinator'
       ? (basePolicy?.coordinatorAppendix ?? '')
       : (basePolicy?.runnerAppendix ?? '');
-  const clusterLines = clusters
-    .slice(0, 5)
+  const clusterLines =
+    failureRanking.length > 0
+      ? failureRanking
+          .slice(0, 5)
+          .map(
+            (b, idx) =>
+              `${idx + 1}. [${b.why} @ ${b.where}] score=${b.weightedScore} count=${b.count} decay=${b.decayWeight} (fail=${b.nFail}, inert=${b.nInert}): ${b.summary}`,
+          )
+          .join('\n')
+      : clusters
+          .slice(0, 5)
+          .map(
+            (c, idx) =>
+              `${idx + 1}. [${c.source}/${c.category}] count=${c.count} role=${c.targetRole}: ${c.summary}`,
+          )
+          .join('\n');
+
+  const historyLines = attemptHistory
+    .slice(-5)
     .map(
-      (c, idx) =>
-        `${idx + 1}. [${c.source}/${c.category}] count=${c.count} role=${c.targetRole}: ${c.summary}`,
+      (a) =>
+        `- round ${a.round}: why=${a.targetWhy} role=${a.targetRole} outcome=${a.outcome} (${a.wins}W/${a.losses}L) ${a.reason || ''}`,
     )
     .join('\n');
 
-  return [
+  const excerptLines = regressionExcerpts
+    .slice(-3)
+    .map((item, idx) => `${idx + 1}. [${item.reason || 'regression'}] ${item.excerpt}`)
+    .join('\n');
+
+  const sections = [
     `Target role: ${targetRole}`,
     `Current appendix (${currentAppendix.length} chars): ${currentAppendix || '(none)'}`,
-    'Sanitized failure clusters (no paths, tokens, or case IDs):',
+    'Sanitized failure buckets ranked by impact * decay weight (no paths, tokens, or case IDs):',
     clusterLines || '(none)',
+  ];
+
+  if (historyLines) {
+    sections.push('Recent non-kept or prior attempts (avoid repeating dead ends):', historyLines);
+  }
+  if (excerptLines) {
+    sections.push(
+      'Sanitized regression excerpts from prior round (do not re-introduce):',
+      excerptLines,
+    );
+  }
+
+  sections.push(
     'Return ONLY valid JSON matching {"candidates":[{"rationale":"...","policy":{"version":1,"coordinatorAppendix?":"...","runnerAppendix?":"..."}}]}.',
     `Propose up to 2 incremental rules (delta <= 600 chars) targeting ${targetRole === 'coordinator' ? 'coordinatorAppendix' : 'runnerAppendix'} to address the top failure pattern.`,
     'Do not include repository paths, exam case IDs, environment variable names, or self-contradictory directives.',
-  ].join('\n');
+  );
+  return sections.join('\n');
 }
 
 export function parseOpencodeJsonOutput(stdout) {
@@ -171,14 +218,24 @@ export async function proposeCandidates({
   clusters = [],
   iteration = 0,
   targetRole,
+  failureRanking = [],
+  attemptHistory = [],
+  regressionExcerpts = [],
   reflectImpl,
   allowOfflineFallback = false,
   maxCandidates = PROPOSER_MAX_CANDIDATES,
   maxCostUsd = PROPOSER_MAX_COST_USD,
   maxTokens = PROPOSER_MAX_TOKENS,
 } = {}) {
-  const role = targetRole ?? selectTargetRole(clusters, iteration);
-  const prompt = buildReflectionPrompt({ basePolicy, clusters, targetRole: role });
+  const role = targetRole ?? selectTargetRole(clusters, iteration, failureRanking);
+  const prompt = buildReflectionPrompt({
+    basePolicy,
+    clusters,
+    targetRole: role,
+    failureRanking,
+    attemptHistory,
+    regressionExcerpts,
+  });
 
   const reflector =
     typeof reflectImpl === 'function'
@@ -188,7 +245,16 @@ export async function proposeCandidates({
             defaultOfflineProposal({ basePolicy: bp, clusters: cl, targetRole: r })
         : createOpencodeReflector();
 
-  const raw = await reflector({ prompt, basePolicy, clusters, targetRole: role, iteration });
+  const raw = await reflector({
+    prompt,
+    basePolicy,
+    clusters,
+    targetRole: role,
+    iteration,
+    failureRanking,
+    attemptHistory,
+    regressionExcerpts,
+  });
 
   const costUsd = Number(raw?.costUsd ?? 0);
   const tokens = Number(raw?.tokens ?? 0);

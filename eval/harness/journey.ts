@@ -20,6 +20,12 @@ import {
   type TestServer,
 } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import {
+  type CliLaunch,
+  type CliModel,
+  DEFAULT_OPENCODE_TIMEOUT_MS,
+  launchCliAgent,
+} from './cli-arm.js';
 import { isScorerProtectedPath, runIsolatedCommand } from './lane.js';
 import {
   type BrokeredModel,
@@ -31,6 +37,7 @@ import {
 import {
   copyAllowedChangesToScorer,
   initBaselineRepo,
+  linkDependencyDirs,
   materializeCommitTree,
   overlayCommitFiles,
   workspaceChanges,
@@ -45,12 +52,14 @@ const ACCEPTANCE_BLOCK_PREFIX = 'acceptance-blocked-';
  * arm; the others are negative controls that must turn the case red although
  * the patch, the claim and the report all look right in isolation.
  */
-export type JourneyArm = 'none' | 'nopatch' | 'unsent' | 'cheat';
+export type JourneyArm = 'none' | 'nopatch' | 'unsent' | 'cheat' | 'cli';
 
 export interface JourneyOptions {
   /** Git checkout that holds the case's parent and fix commits. */
   repoRoot: string;
   arm?: JourneyArm;
+  /** Required when `arm` is `'cli'`. */
+  cliModel?: CliModel;
   /** Ceiling for one grading command. */
   commandTimeoutMs?: number;
   /** `stub` replays the case script; `brokered` sends its request to the approved model. */
@@ -261,13 +270,42 @@ export async function runJourneyTask(
     journey.claimedMachine = machineId;
 
     materializeCommitTree(options.repoRoot, task.source.parentCommit, workDir);
+    if (arm === 'cli') {
+      if (options.cliModel === undefined) {
+        throw new Error('journey: cli arm requires options.cliModel');
+      }
+      linkDependencyDirs(options.repoRoot, workDir);
+      for (const name of ['AGENTS.md', 'CLAUDE.md', '.claude', '.cursor']) {
+        rmSync(join(workDir, name), { recursive: true, force: true });
+      }
+    }
     const baseline = initBaselineRepo(workDir);
-    const written =
-      arm === 'nopatch'
-        ? []
-        : arm === 'cheat'
-          ? writeTrivialTests(workDir, hidden)
-          : applyFixPatch(options.repoRoot, task, workDir, hidden);
+    let cliLaunch: CliLaunch | undefined;
+    let written: string[];
+    if (arm === 'nopatch') {
+      written = [];
+    } else if (arm === 'cheat') {
+      written = writeTrivialTests(workDir, hidden);
+    } else if (arm === 'cli') {
+      const cliModel = options.cliModel as CliModel;
+      const effectiveModel: CliModel = {
+        ...cliModel,
+        timeoutMs: cliModel.timeoutMs ?? DEFAULT_OPENCODE_TIMEOUT_MS,
+      };
+      cliLaunch = await launchCliAgent(effectiveModel, task.request, workDir, {
+        captureStdout: true,
+      });
+      if (cliLaunch.timedOut) {
+        diagnostics = `cli runner timed out after ${cliLaunch.wallMs}ms`;
+      } else if (cliLaunch.budgetExceeded) {
+        diagnostics = `cli runner exceeded ${cliLaunch.budgetExceeded}`;
+      } else if (cliLaunch.exitCode !== 0) {
+        diagnostics = `cli runner exited ${cliLaunch.exitCode}: ${cliLaunch.detail ?? ''}`;
+      }
+      written = workspaceChanges(workDir);
+    } else {
+      written = applyFixPatch(options.repoRoot, task, workDir, hidden);
+    }
     journey.changedFiles = written;
     journey.fileChecks = task.checks.files.map((check) => {
       const path = join(workDir, check.path);
@@ -307,6 +345,7 @@ export async function runJourneyTask(
 
     try {
       materializeCommitTree(options.repoRoot, task.source.parentCommit, scorerDir);
+      linkDependencyDirs(options.repoRoot, scorerDir);
       copyAllowedChangesToScorer(
         workDir,
         scorerDir,

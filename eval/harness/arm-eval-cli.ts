@@ -87,11 +87,31 @@ export async function runArmEvalCli(argv = process.argv.slice(2)): Promise<void>
   });
 
   const pairs = pairsFor(baseArm.outcomes, candArm.outcomes);
+  const regressions = pairs
+    .filter((pair) => pair.baseline && !pair.candidate)
+    .slice(0, 5)
+    .map((pair) => {
+      const detail =
+        candArm.caseDetails.get(pair.caseId) ?? 'candidate failed previously passing check';
+      const cleaned = detail
+        .replace(pair.caseId, '<CASE>')
+        .replace(/\/(?:Users|home|var|tmp|opt|etc|srv)\/[^\s'"`,;)]+/g, '<PATH>')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 200);
+      const reason = cleaned.includes('budget exceeded')
+        ? 'budget-exceeded'
+        : cleaned.includes('timed out')
+          ? 'timeout'
+          : 'check-failed';
+      return { reason, excerpt: cleaned };
+    });
   const result = {
     version: 1,
     stage,
     caseCount: families.length,
     pairs,
+    regressions,
     starts: baseArm.starts + candArm.starts,
     wallMs: baseArm.wallMs + candArm.wallMs,
     costUsd: baseArm.costUsd + candArm.costUsd,
