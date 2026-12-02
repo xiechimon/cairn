@@ -109,6 +109,8 @@ import { createTailscaleServe } from './services/tailscale-serve.js';
 import { attachTeamStreamSockets } from './services/team-stream-socket.js';
 import { backfillTokenUsageCost } from './services/token-usage-cost.js';
 import { backfillTranscriptOrigins } from './services/transcript-origin-backfill.js';
+import { startWebRtcHostBridge } from './services/webrtc-host.js';
+import { webrtcSignalOf } from './services/webrtc-signal.js';
 import { createHttpDrain } from './shutdown-http.js';
 import { startupMessage } from './startup-log.js';
 
@@ -616,6 +618,11 @@ void reconcileEffects(db, effectRegistry)
 computerScreens.attach(server);
 const stopTeamStreams = attachTeamStreamSockets(server, ctx);
 const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
+const webrtcHost = startWebRtcHostBridge({
+  ctx,
+  appFetch: app.fetch,
+  signalService: webrtcSignalOf(ctx),
+});
 
 if (config.authToken !== null) {
   void tailscale.reapply().catch((error: unknown) => {
@@ -659,6 +666,7 @@ async function shutdown(): Promise<void> {
   await runShutdownSteps(
     [
       { run: () => drained, deadlineMs: SHUTDOWN_STEP_MS },
+      { run: () => webrtcHost.close(), deadlineMs: SHUTDOWN_STEP_MS },
       { run: () => localApi.stop(), deadlineMs: SHUTDOWN_STEP_MS },
       { run: () => tailscale.withdraw(), deadlineMs: TAILSCALE_WITHDRAW_MS },
       { run: () => coordinator.close(), deadlineMs: COORDINATOR_CLOSE_MS },

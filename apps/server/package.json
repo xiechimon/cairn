@@ -73,6 +73,7 @@
     "typescript": "catalog:",
     "undici": "8.12.4",
     "vitest": "catalog:",
+    "werift": "0.29.3",
     "zod": "catalog:"
   }
 }

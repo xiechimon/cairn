@@ -12,6 +12,7 @@ export const WEBRTC_MAX_ICE_RESTARTS = 10;
 export const WEBRTC_RECOVERY_BACKOFF_MS = [500, 1200, 2700, 4800] as const;
 export const WEBRTC_ICE_RESTART_DEBOUNCE_MS = 250;
 export const WEBRTC_FRAME_MAX_BYTES = 65_536;
+export const WEBRTC_RPC_MAX_HTTP_BODY_BYTES = 48_000;
 export const WEBRTC_SIGNAL_TICKET_TTL_MS = 120_000;
 export const WEBRTC_UPDATE_REQUIRED_MESSAGE = 'update required' as const;
 
@@ -254,6 +255,37 @@ export function serializeWebRtcFrame(frame: WebRtcDataChannelFrame): string {
   }
   return encoded;
 }
+
+export const decodeWebRtcFrame = parseWebRtcFrame;
+export const encodeWebRtcFrame = serializeWebRtcFrame;
+
+export const webrtcRemotePairParamsSchema = z
+  .object({
+    code: z.string().min(1).max(256),
+    name: z.string().trim().min(1).max(80),
+    environmentId: z.string().min(1),
+  })
+  .strict();
+export type WebRtcRemotePairParams = z.infer<typeof webrtcRemotePairParamsSchema>;
+
+export const webrtcHttpRequestParamsSchema = z
+  .object({
+    method: z.string().min(1).max(16),
+    path: z.string().min(1).max(4096),
+    headers: z.record(z.string(), z.string()).optional(),
+    body: z.string().max(WEBRTC_RPC_MAX_HTTP_BODY_BYTES).optional(),
+  })
+  .strict();
+export type WebRtcHttpRequestParams = z.infer<typeof webrtcHttpRequestParamsSchema>;
+
+export const webrtcHttpResponseSchema = z
+  .object({
+    status: z.number().int().min(100).max(599),
+    headers: z.record(z.string(), z.string()),
+    body: z.string(),
+  })
+  .strict();
+export type WebRtcHttpResponse = z.infer<typeof webrtcHttpResponseSchema>;
 
 const IPV4_PART = /^\d{1,3}$/;
 

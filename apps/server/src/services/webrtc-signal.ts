@@ -46,8 +46,13 @@ export class WebRtcSignalService {
   private readonly peersById = new Map<string, StoredPeer>();
   private readonly peerIdByTicketHash = new Map<string, string>();
   private seq = 0;
+  private serverHostOnline = false;
 
   constructor(private readonly ctx: AppContext) {}
+
+  markServerHostOnline(connected: boolean): void {
+    this.serverHostOnline = connected;
+  }
 
   private signalUrl(): string {
     const configured = this.ctx.remote?.signalUrl;
@@ -100,10 +105,12 @@ export class WebRtcSignalService {
   getConfig(): WebRtcConfigResponse {
     this.pruneExpired();
     const routeMode = this.routeMode();
-    const hostOnline = [...this.peersById.values()].some(
-      (peer) =>
-        peer.role === 'host' && (peer.listeners.size > 0 || nowMs() - peer.lastActiveAt < 30_000),
-    );
+    const hostOnline =
+      this.serverHostOnline ||
+      [...this.peersById.values()].some(
+        (peer) =>
+          peer.role === 'host' && (peer.listeners.size > 0 || nowMs() - peer.lastActiveAt < 30_000),
+      );
     const signalToken = this.signalToken();
     return {
       enabled: true,
