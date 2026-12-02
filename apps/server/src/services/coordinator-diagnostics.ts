@@ -9,11 +9,16 @@ import {
   type StepKind,
 } from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
+import type {
+  PromptCacheAuditEntry,
+  PromptCacheAuditSummary,
+} from '@cairn/shared/prompt-cache-audit';
 import { and, desc, eq, isNull, notLike, or, sql } from 'drizzle-orm';
 import { build, chiefMessage, chiefThread, step, todo } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 import { connectorToolDefsForTeam } from './connector-broker.js';
 import { browserOfferFor, teamMachines } from './coordinator-browser.js';
+import { coordinatorCacheAuditSnapshot } from './coordinator-mode.js';
 import { coordinatorToolDefs } from './coordinator-tool-defs.js';
 import { readDeployStatus } from './deploy-status.js';
 import { teamOffersDesktop } from './machine-computer.js';
@@ -97,6 +102,10 @@ export interface CoordinatorDiagnostics {
   };
   machines: CoordinatorDiagnosticsMachine[];
   recentFailures: CoordinatorDiagnosticsFailure[];
+  cacheAudit: {
+    summary: PromptCacheAuditSummary;
+    recent: PromptCacheAuditEntry[];
+  };
 }
 
 export function resolveCoordinatorRemoteTools(
@@ -222,6 +231,10 @@ export function buildCoordinatorDiagnostics(
   deps: Pick<MachineDeps, 'db' | 'machineHub'> & {
     user?: { id: string };
     deployRecordPath?: string;
+    cacheAuditSnapshot?: (threadId?: string) => {
+      summary: PromptCacheAuditSummary;
+      recent: PromptCacheAuditEntry[];
+    };
   },
   teamId: string,
   threadId?: string,
@@ -314,5 +327,6 @@ export function buildCoordinatorDiagnostics(
     },
     machines,
     recentFailures,
+    cacheAudit: (deps.cacheAuditSnapshot ?? coordinatorCacheAuditSnapshot)(threadRow?.id),
   }).value as CoordinatorDiagnostics;
 }

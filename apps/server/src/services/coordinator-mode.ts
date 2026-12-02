@@ -1,3 +1,8 @@
+import {
+  type PromptCacheAuditEntry,
+  type PromptCacheAuditSummary,
+  summarizePromptCacheAudit,
+} from '@cairn/shared/prompt-cache-audit';
 import { and, eq } from 'drizzle-orm';
 import { catalogContextWindow, DEFAULT_CONTEXT_WINDOW } from '../coordinator/runtime/provider.js';
 import type { Db } from '../db/client.js';
@@ -7,6 +12,26 @@ export { DEFAULT_CONTEXT_WINDOW };
 
 let inServer = false;
 let wakeThread: (threadId: string) => void = () => {};
+let readCacheAudit: (threadId?: string) => {
+  summary: PromptCacheAuditSummary;
+  recent: PromptCacheAuditEntry[];
+} = () => ({ summary: summarizePromptCacheAudit([]), recent: [] });
+
+export function setCoordinatorCacheAudit(
+  reader: (threadId?: string) => {
+    summary: PromptCacheAuditSummary;
+    recent: PromptCacheAuditEntry[];
+  },
+): void {
+  readCacheAudit = reader;
+}
+
+export function coordinatorCacheAuditSnapshot(threadId?: string): {
+  summary: PromptCacheAuditSummary;
+  recent: PromptCacheAuditEntry[];
+} {
+  return readCacheAudit(threadId);
+}
 
 export function setCoordinatorInServer(on: boolean): void {
   inServer = on;

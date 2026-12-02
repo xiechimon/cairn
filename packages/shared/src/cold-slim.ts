@@ -54,12 +54,14 @@ export function resolveCacheRetentionTier(
 export function cacheTtlMsFor(
   tier: CacheRetentionTier,
   model: string | null | undefined,
-  cacheWrite: { total: number; oneHour: number } = { total: 0, oneHour: 0 },
+  cacheWrite: { total?: number; oneHour?: number; api?: string } = {},
 ): number | null {
   const id = model ?? '';
   const slash = id.indexOf('/');
   const providerId = slash > 0 ? id.slice(0, slash) : '';
   const modelId = id.slice(slash + 1);
+  const total = cacheWrite.total ?? 0;
+  const oneHour = cacheWrite.oneHour ?? 0;
   if (providerId === 'anthropic') {
     return tier === 'long' ? ANTHROPIC_LONG_TTL_MS : ANTHROPIC_SHORT_TTL_MS;
   }
@@ -67,8 +69,12 @@ export function cacheTtlMsFor(
     return OPENAI_30M_MODEL.test(modelId) ? OPENAI_DEFAULT_TTL_MS : null;
   }
   if (providerId === 'claude-code') {
-    if (cacheWrite.oneHour > 0) return ANTHROPIC_LONG_TTL_MS;
-    return cacheWrite.total > 0 ? ANTHROPIC_SHORT_TTL_MS : null;
+    if (oneHour > 0) return ANTHROPIC_LONG_TTL_MS;
+    return total > 0 ? ANTHROPIC_SHORT_TTL_MS : null;
+  }
+  if (cacheWrite.api === 'anthropic-messages') {
+    if (oneHour > 0) return ANTHROPIC_LONG_TTL_MS;
+    return tier === 'long' ? ANTHROPIC_LONG_TTL_MS : ANTHROPIC_SHORT_TTL_MS;
   }
   return null;
 }
@@ -76,11 +82,13 @@ export function cacheTtlMsFor(
 export function volatileReuseMsFor(
   model: string | null | undefined,
   env: Record<string, string | undefined> = typeof process !== 'undefined' ? process.env : {},
+  options?: { api?: string; cacheWrite?: { total?: number; oneHour?: number } },
 ): number {
-  const ttl = cacheTtlMsFor(resolveCacheRetentionTier(env), model);
-  return model?.startsWith('anthropic/') === true && ttl === ANTHROPIC_LONG_TTL_MS
-    ? ANTHROPIC_LONG_TTL_MS
-    : ANTHROPIC_SHORT_TTL_MS;
+  const ttl = cacheTtlMsFor(resolveCacheRetentionTier(env), model, {
+    ...options?.cacheWrite,
+    ...(options?.api === undefined ? {} : { api: options.api }),
+  });
+  return ttl ?? ANTHROPIC_SHORT_TTL_MS;
 }
 
 export type ContextResume = 'warm' | 'cold' | 'idle';

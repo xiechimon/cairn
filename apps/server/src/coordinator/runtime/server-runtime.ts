@@ -8,6 +8,7 @@ import {
   type RemoteToolDef,
   WORKER_MEMORY_REMOTE_TOOLS,
 } from '@cairn/shared';
+import { createPromptCacheAuditLog } from '@cairn/shared/prompt-cache-audit';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type {
   Api,
@@ -162,6 +163,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
   const subagentLimiter = new SubagentTurnLimiter();
   const untrustedSteps = new Set<string>();
   const setup = createSetupTiming();
+  const cacheAudit = createPromptCacheAuditLog();
 
   const stateOf = (threadId: string, forceReseed = false): ThreadState => {
     const existing = open.get(threadId);
@@ -325,7 +327,10 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
             }),
           ]
         : []),
-      volatileContextExtension(volatile, config.now === undefined ? {} : { now: config.now }),
+      volatileContextExtension(volatile, {
+        ...(config.now === undefined ? {} : { now: config.now }),
+        modelApiFor: (providerId, modelId) => models.models.getModel(providerId, modelId)?.api,
+      }),
       coordinatorResponsivenessExtension(responsiveness),
       coordinatorCompactionExtension(
         () => summary.ref,
@@ -346,6 +351,10 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         {
           mark: (name) => setup.mark(threadId, name),
           end: () => setup.end(threadId),
+        },
+        {
+          onCacheAudit: (entry) => cacheAudit.record(entry),
+          ...(config.now === undefined ? {} : { now: config.now }),
         },
       ),
     ];
@@ -585,6 +594,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         lastUsed.set(threadId, Date.now());
       }
     },
+    cacheAuditSnapshot: (threadId?: string) => cacheAudit.snapshot(threadId),
     closeIdle: async (idleMs: number, now = Date.now()): Promise<string[]> => {
       const closed: string[] = [];
       for (const [threadId, at] of lastUsed) {

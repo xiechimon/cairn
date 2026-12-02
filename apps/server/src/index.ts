@@ -54,7 +54,11 @@ import {
 } from './services/browser-session.js';
 import { sweepComputerHandoffs } from './services/computer-handoff.js';
 import { computerScreensOf } from './services/computer-screen.js';
-import { setCoordinatorInServer, setCoordinatorWake } from './services/coordinator-context.js';
+import {
+  setCoordinatorCacheAudit,
+  setCoordinatorInServer,
+  setCoordinatorWake,
+} from './services/coordinator-context.js';
 import { setCoordinatorSignal } from './services/coordinator-signal.js';
 import { runDataMigrationOnce } from './services/data-migrations.js';
 import { ConversationStreamHub, TeamStreamHub } from './services/events.js';
@@ -547,6 +551,7 @@ const coordinator = startCoordinator({
   logger,
 });
 setCoordinatorWake((threadId) => coordinator.wake(threadId));
+setCoordinatorCacheAudit((threadId) => coordinator.cacheAuditSnapshot(threadId));
 setCoordinatorSignal((threadId, kind) =>
   kind === 'steer' ? coordinator.signalSteer(threadId) : coordinator.signalStop(threadId),
 );

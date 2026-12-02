@@ -10,6 +10,10 @@ import {
   transcriptPromptRowId,
   withHistoryMarker,
 } from '@cairn/shared';
+import type {
+  PromptCacheAuditEntry,
+  PromptCacheAuditSummary,
+} from '@cairn/shared/prompt-cache-audit';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   chief,
@@ -131,6 +135,10 @@ export interface Coordinator {
   wake(threadId: string): void;
   signalSteer(threadId: string): void;
   signalStop(threadId: string): void;
+  cacheAuditSnapshot(threadId?: string): {
+    summary: PromptCacheAuditSummary;
+    recent: PromptCacheAuditEntry[];
+  };
   tick(): void;
   idle(): Promise<void>;
   close(): Promise<void>;
@@ -880,6 +888,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     wake,
     signalSteer: (threadId: string) => runtime.signalSteer(threadId),
     signalStop: (threadId: string) => runtime.signalStop(threadId),
+    cacheAuditSnapshot: (threadId?: string) => runtime.cacheAuditSnapshot(threadId),
     tick,
     idle: async () => {
       await Promise.resolve();

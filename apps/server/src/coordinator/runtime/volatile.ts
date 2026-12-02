@@ -70,6 +70,7 @@ export interface VolatileContext {
     next: string,
     stepId: string,
     modelKey?: string,
+    modelApi?: string,
   ): SentInstructions;
   hydrate(conversationId: string, state: VolatileHydrateState): void;
   recordPrefixState(conversationId: string, sentCount: number, slimWatermark: number): void;
@@ -90,10 +91,16 @@ export function createVolatileContext(
     sent: (conversationId, at) => {
       sentAt.set(conversationId, at);
     },
-    instructions: (conversationId, next, stepId, modelKey) => {
+    instructions: (conversationId, next, stepId, modelKey, modelApi) => {
       const last = sentAt.get(conversationId);
       const frozen = epochs.get(conversationId);
-      const reuseMs = fixedReuseMs ?? volatileReuseMsFor(modelKey);
+      const reuseMs =
+        fixedReuseMs ??
+        volatileReuseMsFor(
+          modelKey,
+          undefined,
+          modelApi === undefined ? undefined : { api: modelApi },
+        );
       const warm = last !== undefined && now() - last < reuseMs;
       if (frozen !== undefined && frozen.sentBy !== stepId && warm) {
         return { text: frozen.text, sentBy: frozen.sentBy };
@@ -282,7 +289,11 @@ function slimWatermarkOf(original: readonly Message[], projected: readonly Messa
 
 export function volatileContextExtension(
   volatile: VolatileContext,
-  options: { now?: () => number; reuseMs?: number } = {},
+  options: {
+    now?: () => number;
+    reuseMs?: number;
+    modelApiFor?: (provider: string, modelId: string) => string | undefined;
+  } = {},
 ) {
   const now = options.now ?? Date.now;
   const fixedReuseMs = options.reuseMs;
@@ -298,7 +309,18 @@ export function volatileContextExtension(
           const modelKey = agent?.model
             ? `${agent.model.provider}/${agent.model.modelId}`
             : undefined;
-          const reuseMs = fixedReuseMs ?? volatileReuseMsFor(modelKey) ?? ANTHROPIC_SHORT_TTL_MS;
+          const modelApi =
+            agent?.model !== undefined
+              ? options.modelApiFor?.(agent.model.provider, agent.model.modelId)
+              : undefined;
+          const reuseMs =
+            fixedReuseMs ??
+            volatileReuseMsFor(
+              modelKey,
+              undefined,
+              modelApi === undefined ? undefined : { api: modelApi },
+            ) ??
+            ANTHROPIC_SHORT_TTL_MS;
           const sources = request.messages.map((message) => JSON.stringify(message));
           const prior = sent.get(conversationId);
           const reused = prior !== undefined && at - prior.at < reuseMs ? prior : undefined;

@@ -33,6 +33,7 @@ import {
   otlpTraceIdOfStep,
   parseOtlpTarget,
 } from '@cairn/shared/otel';
+import type { PromptCacheAuditEntry } from '@cairn/shared/prompt-cache-audit';
 import { and, asc, eq, or, sql } from 'drizzle-orm';
 import type { Db } from './db/client.js';
 import { build, chiefMessage, machine, message, schedule, step, todo } from './db/schema.js';
@@ -372,6 +373,7 @@ export type CoordinatorTurnSpanRecord =
       usage: TokenCounts;
       costUsd?: number;
       errorMessage?: string;
+      cacheAudit?: PromptCacheAuditEntry;
     }
   | {
       kind: 'tool';
@@ -446,6 +448,15 @@ export function emitCoordinatorTurnSpans(
             },
             { provider: turn.provider, model: turn.model },
           ),
+          ...(record.cacheAudit === undefined
+            ? {}
+            : {
+                'cairn.cache.reason': record.cacheAudit.reason,
+                'cairn.cache.expected_warm': record.cacheAudit.expectedWarm,
+                'cairn.cache.unexpected_miss': record.cacheAudit.unexpectedMiss,
+                'cairn.cache.hit_rate': record.cacheAudit.hitRate,
+                'cairn.cache.changed_layers': record.cacheAudit.changedLayers.join(','),
+              }),
           ...langfuseEnvironmentAttributes(environment),
         },
         ...(record.finishReason === 'error'
