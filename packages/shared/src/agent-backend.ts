@@ -156,6 +156,37 @@ export const COORDINATOR_COMPACT_AT = 150_000;
 
 export const WORKER_COMPACT_AT = 135_000;
 
+const HAIKU_5_5_PATTERN = /(?:^|\/)claude-haiku-5[.-]5(?:\b|$)/i;
+const HAIKU_COORDINATOR_COMPACT_AT = 85_000;
+const HAIKU_WORKER_COMPACT_AT = 80_000;
+const ONE_MILLION_WINDOW_MIN = 900_000;
+const ONE_MILLION_COORDINATOR_COMPACT_AT = 367_000;
+const ONE_MILLION_WORKER_COMPACT_AT = 320_000;
+const MID_LARGE_WINDOW_MIN = 250_000;
+const MID_LARGE_COORDINATOR_CAP = 300_000;
+const MID_LARGE_WORKER_CAP = 260_000;
+
+export function compactAtForModel(input: {
+  kind: 'coordinator' | 'task';
+  contextWindow: number;
+  modelId?: string | null;
+}): number {
+  if (input.modelId && HAIKU_5_5_PATTERN.test(input.modelId)) {
+    return input.kind === 'coordinator' ? HAIKU_COORDINATOR_COMPACT_AT : HAIKU_WORKER_COMPACT_AT;
+  }
+  if (input.contextWindow >= ONE_MILLION_WINDOW_MIN) {
+    return input.kind === 'coordinator'
+      ? ONE_MILLION_COORDINATOR_COMPACT_AT
+      : ONE_MILLION_WORKER_COMPACT_AT;
+  }
+  if (input.contextWindow >= MID_LARGE_WINDOW_MIN) {
+    return input.kind === 'coordinator'
+      ? Math.min(MID_LARGE_COORDINATOR_CAP, Math.floor(input.contextWindow * 0.85))
+      : Math.min(MID_LARGE_WORKER_CAP, Math.floor(input.contextWindow * 0.8));
+  }
+  return input.kind === 'coordinator' ? COORDINATOR_COMPACT_AT : WORKER_COMPACT_AT;
+}
+
 export interface SessionOpts {
   provider: ProviderConfig;
   compactAt?: number;

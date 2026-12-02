@@ -674,16 +674,16 @@ export function coordinatorToolsExtension(
     imageTextCache?: Map<string, ImageTextCacheEntry>;
   } = {},
 ) {
+  const byName = (a: RemoteToolDef, b: RemoteToolDef) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+  const sortedConnectorTools = [...(options.connectorTools ?? [])].sort(byName);
   const defs =
     options.remoteTools !== undefined
       ? [...options.remoteTools]
-      : [
-          ...coordinatorToolDefs({ ...options, includeSubagent: false }),
-          ...(options.connectorTools ?? []),
-        ];
+      : [...coordinatorToolDefs({ ...options, includeSubagent: false }), ...sortedConnectorTools];
   const loaded = options.loaded;
   const deferred = loaded === undefined ? [] : defs.filter((def) => !loaded.has(def.name));
-  const onDemand = options.onDemandTools ?? [];
+  const onDemand = [...(options.onDemandTools ?? [])].sort(byName);
   return defineExtension({
     name: 'cairn-coordinator-tools',
     hooks: [

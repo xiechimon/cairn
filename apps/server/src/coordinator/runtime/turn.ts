@@ -226,11 +226,13 @@ export async function runCoordinatorTurn(
     }
     deps.setupPhase?.('conversation');
     const systemPrompt = withWebResearchGuidance(claimed.chief.systemPrompt);
+    const modelApi = deps.models.models.getModel(provider, modelId)?.api;
     const reused = deps.volatile?.instructions(
       rootKey,
       systemPrompt,
       stepId,
       `${provider}/${modelId}`,
+      modelApi,
     );
     const instructions = reused?.text ?? systemPrompt;
     if (reused !== undefined && instructions !== systemPrompt)
@@ -621,7 +623,7 @@ export async function runCoordinatorTurn(
     const window = deps.models.models.getModel(provider, modelId)?.contextWindow;
     if (
       window !== undefined &&
-      (usage.contextTokens ?? 0) >= compactionWindow(window).backgroundAt
+      (usage.contextTokens ?? 0) >= compactionWindow(window, modelId).backgroundAt
     ) {
       await root.compact(undefined, context);
     }

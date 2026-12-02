@@ -52,12 +52,19 @@ import {
   contextTokensOf as usageContextTokens,
 } from '@cairn/shared';
 import {
+  classifyPromptCacheTurn,
+  computePromptPrefixSnapshot,
+  type PromptCacheAuditEntry,
+  type PromptPrefixSnapshot,
+} from '@cairn/shared/prompt-cache-audit';
+import {
   type Api,
   type AssistantMessage,
   type AssistantMessageEventStream,
   createAssistantMessageEventStream,
   getSystemMessageText,
   type Model,
+  type SystemMessage,
 } from '@earendil-works/pi-ai';
 import {
   type BuiltinProvider,
@@ -455,8 +462,13 @@ const MODELS_JSON_KEY_PLACEHOLDER = 'per-step';
 export const PI_TOOL_OUTPUT_MAX_BYTES = TOOL_OUTPUT_MAX_BYTES;
 const PI_SLIM_BATCH_SIZE = 8;
 
-function createPiColdSlimExtension(
-  options: { now?: () => number; slimBeforeRetry?: boolean } = {},
+export function createPiColdSlimExtension(
+  options: {
+    now?: () => number;
+    slimBeforeRetry?: boolean;
+    conversationId?: string;
+    onCacheAudit?: (entry: PromptCacheAuditEntry) => void;
+  } = {},
 ): InlineExtension {
   const now = options.now ?? Date.now;
   const retrySlim = options.slimBeforeRetry === true;
@@ -464,6 +476,22 @@ function createPiColdSlimExtension(
   let sentMessages: unknown[] = [];
   let lastSentAt = 0;
   let slimmedBefore = 0;
+  let prevAuditSnapshot: PromptPrefixSnapshot | null = null;
+  let pendingSnapshot: PromptPrefixSnapshot | null = null;
+  const buildSnapshot = (
+    at: number,
+    modelKey: string,
+    messages: readonly unknown[],
+    systemPrompt = '',
+    tools: readonly unknown[] = [],
+  ) =>
+    computePromptPrefixSnapshot({
+      sentAt: at,
+      modelKey,
+      systemPrompt,
+      tools,
+      messages,
+    });
   return {
     name: 'cairn-pi-cold-slim',
     factory: (pi) => {
@@ -481,8 +509,16 @@ function createPiColdSlimExtension(
         const messages = event.messages;
         if (messages.length === 0) return;
         const modelKey = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined;
+        const modelApi =
+          ctx.model && 'api' in ctx.model && typeof ctx.model.api === 'string'
+            ? ctx.model.api
+            : undefined;
         const ttlMs =
-          cacheTtlMsFor(resolveCacheRetentionTier(process.env), modelKey) ?? ANTHROPIC_SHORT_TTL_MS;
+          cacheTtlMsFor(
+            resolveCacheRetentionTier(process.env),
+            modelKey,
+            modelApi === undefined ? undefined : { api: modelApi },
+          ) ?? ANTHROPIC_SHORT_TTL_MS;
         const at = now();
         const sources = messages.map((message) => JSON.stringify(message));
         const warm = lastSentAt > 0 && at - lastSentAt < ttlMs;
@@ -517,6 +553,7 @@ function createPiColdSlimExtension(
           sentMessages = next;
           lastSentAt = at;
           slimmedBefore = Math.min(toolEndCutoff, imageCutoff);
+          pendingSnapshot = buildSnapshot(at, modelKey ?? '', next);
           return { messages: next };
         }
         const next = [
@@ -526,7 +563,54 @@ function createPiColdSlimExtension(
         sentSources = sources;
         sentMessages = next;
         lastSentAt = at;
+        pendingSnapshot = buildSnapshot(at, modelKey ?? '', next);
         return { messages: next };
+      });
+      pi.on('context_with_system', (event, ctx) => {
+        if (options.onCacheAudit === undefined) return;
+        const modelKey = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : '';
+        const first = event.messages[0];
+        const leading =
+          typeof first === 'object' && first !== null && 'role' in first && first.role === 'system'
+            ? (first as unknown as SystemMessage)
+            : undefined;
+        pendingSnapshot = buildSnapshot(
+          lastSentAt > 0 ? lastSentAt : now(),
+          modelKey,
+          leading === undefined ? event.messages : event.messages.slice(1),
+          leading === undefined ? '' : getSystemMessageText(leading),
+          leading?.toolsAdded ?? [],
+        );
+      });
+      pi.on('message_end', (event) => {
+        if (options.onCacheAudit === undefined || pendingSnapshot === null) return;
+        if (event.message.role !== 'assistant') return;
+        const msg = event.message as AssistantMessage;
+        const usageInput = msg.usage?.input ?? 0;
+        const cacheRead = msg.usage?.cacheRead ?? 0;
+        const cacheWrite = msg.usage?.cacheWrite ?? 0;
+        const cacheWrite1h = msg.usage?.cacheWrite1h ?? 0;
+        const totalUsage = usageInput + cacheRead + cacheWrite;
+        if (msg.stopReason === 'error' && totalUsage === 0) return;
+        const modelKey =
+          msg.provider && msg.model ? `${msg.provider}/${msg.model}` : pendingSnapshot.modelKey;
+        const curr: PromptPrefixSnapshot = { ...pendingSnapshot, modelKey };
+        const ttlMs = cacheTtlMsFor(resolveCacheRetentionTier(process.env), curr.modelKey, {
+          total: cacheWrite,
+          oneHour: cacheWrite1h,
+          api: msg.api,
+        });
+        const entry = classifyPromptCacheTurn({
+          prev: prevAuditSnapshot,
+          curr,
+          ttlMs,
+          usage: { input: usageInput, cacheRead, cacheWrite },
+          scope: 'thread',
+          conversationId: options.conversationId ?? 'pi-worker',
+        });
+        prevAuditSnapshot = curr;
+        pendingSnapshot = null;
+        options.onCacheAudit(entry);
       });
     },
   };

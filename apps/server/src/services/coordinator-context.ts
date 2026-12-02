@@ -6,6 +6,7 @@ import type {
 } from '@cairn/shared';
 import {
   COORDINATOR_COMPACT_AT,
+  compactAtForModel,
   isBackendRuntimeId,
   parseModelKey,
   tokenUsageSchema,
@@ -23,7 +24,7 @@ import type { Db } from '../db/client.js';
 import { chiefThread, chiefTurnUsage, machine, step, stepQuota, tokenUsage } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { includingArchived } from './active-records.js';
-import { contextWindowOf, DEFAULT_CONTEXT_WINDOW } from './coordinator-mode.js';
+import { contextWindowOf } from './coordinator-mode.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from './model-catalog.js';
 import { coordinatorProfile } from './routing-rules.js';
@@ -179,7 +180,17 @@ const SESSION_ROTATING_RUNTIMES: ReadonlySet<string> = new Set(['devin', 'antigr
 export function rotatesPastCompaction(db: Db, threadId: string, runtime: string): boolean {
   if (!SESSION_ROTATING_RUNTIMES.has(runtime)) return false;
   const last = lastContextBearingTurnUsage(db, threadId);
-  return last !== null && last.contextTokens >= COORDINATOR_COMPACT_AT;
+  if (last === null) return false;
+  const limit =
+    last.compactAt ??
+    (last.contextWindow !== null
+      ? compactAtForModel({
+          kind: 'coordinator',
+          contextWindow: last.contextWindow,
+          modelId: last.model,
+        })
+      : COORDINATOR_COMPACT_AT);
+  return last.contextTokens >= limit;
 }
 
 export function lastTurnUsageForColdResume(
@@ -275,7 +286,7 @@ export function lastTurnContext(
     last.compactAt ??
     (isBackendRuntimeId(last.model.slice(0, last.model.indexOf('/')))
       ? undefined
-      : compactionWindow(contextWindow).backgroundAt);
+      : compactionWindow(contextWindow, last.model).backgroundAt);
   return {
     tokens: last.contextTokens,
     contextWindow,

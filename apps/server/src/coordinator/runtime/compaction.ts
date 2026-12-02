@@ -1,9 +1,9 @@
 import {
-  COORDINATOR_COMPACT_AT,
   COORDINATOR_MEMORY_FLUSH_TRANSCRIPT_MAX_CHARS,
   COORDINATOR_SUMMARY_MAX_CHARS,
   COORDINATOR_SUMMARY_PROMPT_HEAD,
   COORDINATOR_SUMMARY_TRANSCRIPT_MAX_CHARS,
+  compactAtForModel,
   extractTextBlocks,
   shortEvent,
 } from '@cairn/shared';
@@ -31,7 +31,7 @@ import {
 import { HANDOFF_MAX_CHARS, historyExcerpt } from './handoff.js';
 
 export const COMPACTION_RESERVE_TOKENS = 16_384;
-export const KEEP_RECENT_TOKENS = 8_000;
+export const KEEP_RECENT_TOKENS = 16_000;
 export const MIN_COMPACTION_MARGIN_TOKENS = 32_768;
 const TOOL_ARGS_CHARS = 200;
 const TOOL_RESULT_EXTRACT_CHARS = 800;
@@ -73,12 +73,13 @@ export interface CompactionWindow {
   backgroundAt: number;
 }
 
-export function compactionWindow(contextWindow: number): CompactionWindow {
+export function compactionWindow(contextWindow: number, modelId?: string | null): CompactionWindow {
   const blockingAt = contextWindow - COMPACTION_RESERVE_TOKENS;
+  const target = compactAtForModel({ kind: 'coordinator', contextWindow, modelId });
   return {
     blockingAt,
     backgroundAt: Math.min(
-      COORDINATOR_COMPACT_AT,
+      target,
       Math.max(blockingAt - MIN_COMPACTION_MARGIN_TOKENS, Math.floor(blockingAt / 2)),
     ),
   };
@@ -87,12 +88,18 @@ export function compactionWindow(contextWindow: number): CompactionWindow {
 export function coordinatorCompactionSettings(
   models: readonly { provider: string; id: string; contextWindow: number }[],
 ): CompactionSettings {
-  const modelOverrides: Record<string, { backgroundTokens: number }> = {};
+  const modelOverrides: Record<string, { backgroundTokens: number; keepRecentTokens?: number }> =
+    {};
   for (const model of models) {
-    const { blockingAt, backgroundAt } = compactionWindow(model.contextWindow);
-    modelOverrides[`${model.provider}/${model.id}`] = {
-      backgroundTokens: blockingAt - backgroundAt,
-    };
+    const { blockingAt, backgroundAt } = compactionWindow(model.contextWindow, model.id);
+    const keepRecentTokens = Math.min(
+      KEEP_RECENT_TOKENS,
+      Math.max(1_000, Math.floor(Math.max(0, backgroundAt) / 2)),
+    );
+    modelOverrides[`${model.provider}/${model.id}`] =
+      keepRecentTokens < KEEP_RECENT_TOKENS
+        ? { backgroundTokens: blockingAt - backgroundAt, keepRecentTokens }
+        : { backgroundTokens: blockingAt - backgroundAt };
   }
   return {
     enabled: true,

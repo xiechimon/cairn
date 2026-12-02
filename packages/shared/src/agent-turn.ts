@@ -1,4 +1,4 @@
-import { COORDINATOR_COMPACT_AT, WORKER_COMPACT_AT } from './agent-backend.js';
+import { COORDINATOR_COMPACT_AT, compactAtForModel, WORKER_COMPACT_AT } from './agent-backend.js';
 import { isChiefConversationId } from './records/chief.js';
 import type { StepKind } from './records/step.js';
 
@@ -58,13 +58,23 @@ export function agentTurnPolicyFor(opts: {
   isReview?: boolean;
   readOnly?: boolean;
   remoteToolsOnly?: boolean;
+  contextWindow?: number;
+  modelId?: string | null;
 }): AgentTurnPolicy {
   const kind = agentTurnKindOf(opts.stepKind, opts.conversationId);
   const readOnly = Boolean(opts.isReview || opts.readOnly);
   const remoteToolsOnly = Boolean(opts.remoteToolsOnly);
+  const compactAt =
+    opts.contextWindow !== undefined &&
+    Number.isFinite(opts.contextWindow) &&
+    opts.contextWindow > 0
+      ? compactAtForModel({ kind, contextWindow: opts.contextWindow, modelId: opts.modelId })
+      : kind === 'coordinator'
+        ? COORDINATOR_COMPACT_AT
+        : WORKER_COMPACT_AT;
   return {
     kind,
-    compactAt: kind === 'coordinator' ? COORDINATOR_COMPACT_AT : WORKER_COMPACT_AT,
+    compactAt,
     readOnly,
     lockedDown: Boolean(opts.isReview) || remoteToolsOnly,
     remoteToolsOnly,
