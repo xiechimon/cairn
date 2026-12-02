@@ -359,19 +359,35 @@ claimed_step_scope() {
   if [ -n "$RUNNER_CHECKOUT" ]; then echo "status='claimed'"; else echo "status='claimed' and machineId is null"; fi
 }
 
+has_table() {
+  [ -s "$DB" ] && [ "$(sqlite_ro "$DB" "select count(*) from sqlite_master where type='table' and name='$1'" 2>/dev/null || echo 0)" = 1 ]
+}
+
 active_work_count() {
-  local claimed=0 computer=0
+  local claimed=0 computer=0 runs=0 inputs=0
   if [ -s "$DB" ]; then
     claimed="$(sqlite_ro "$DB" "select count(*) from step where $(claimed_step_scope)" 2>/dev/null || echo 0)"
     computer="$(sqlite_ro "$DB" "select count(*) from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || echo 0)"
+    if has_table chief_thread; then
+      runs="$(sqlite_ro "$DB" "select count(*) from chief_thread where activeRun is not null and archivedAt is null" 2>/dev/null || echo 0)"
+      if has_table coordinator_input; then
+        inputs="$(sqlite_ro "$DB" "select count(*) from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null" 2>/dev/null || echo 0)"
+      fi
+    fi
   fi
-  echo $((claimed + computer))
+  echo $((claimed + computer + runs + inputs))
 }
 
 open_work_ids() {
   [ -s "$DB" ] || return 0
   sqlite_ro "$DB" "select 'step:' || id from step where $(claimed_step_scope)" 2>/dev/null || true
   sqlite_ro "$DB" "select 'call:' || id from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || true
+  if has_table chief_thread; then
+    sqlite_ro "$DB" "select 'thread:' || id from chief_thread where activeRun is not null and archivedAt is null" 2>/dev/null || true
+    if has_table coordinator_input; then
+      sqlite_ro "$DB" "select 'input:' || i.id from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null" 2>/dev/null || true
+    fi
+  fi
 }
 
 still_open_blockers() {

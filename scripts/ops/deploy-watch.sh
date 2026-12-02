@@ -9,10 +9,13 @@ DB="${CAIRN_DATA_DIR:-$HOME/.cairn/server}/server.db"
 REPO="${CAIRN_REPO:-xiechimon/cairn}"
 REQUIRED_CHECKS="${CAIRN_REQUIRED_CHECKS:-check pack-smoke e2e-gate}"
 SCAN_COMMITS="${CAIRN_DEPLOY_SCAN_COMMITS:-50}"
+MIN_INTERVAL_SECONDS="${CAIRN_DEPLOY_MIN_INTERVAL_SECONDS:-7200}"
+QUIET_SECONDS="${CAIRN_DEPLOY_QUIET_SECONDS:-300}"
 LAG_LIMIT_SECONDS="${CAIRN_DEPLOY_LAG_LIMIT_SECONDS:-7200}"
 MACHINE_NAME="${CAIRN_DEPLOY_MACHINE_NAME:-$(hostname -s)}"
 LAG_ISSUES="${CAIRN_DEPLOY_LAG_ISSUES:-0}"
 GH_WRAPPER="${CAIRN_GH_WRAPPER:-}"
+DEPLOY_NOW=0
 
 mkdir -p "$STATE"
 if [ "${CAIRN_DEPLOY_WATCH_COPY:-}" != 1 ]; then
@@ -26,7 +29,87 @@ OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
 RUNNING_DIR="$(dirname "$0")"
 trap 'if [ "${CAIRN_DEPLOY_WATCH_COPY_DIR:-}" = "$RUNNING_DIR" ]; then rm -rf "$RUNNING_DIR"; fi' EXIT
 
+for arg in "$@"; do
+  case "$arg" in
+    --now) DEPLOY_NOW=1 ;;
+    *) echo "usage: deploy-watch.sh [--now]" >&2; exit 2 ;;
+  esac
+done
+[ ! -e "$STATE/deploy-now" ] || DEPLOY_NOW=1
+
 log() { echo "$(date -u +%FT%TZ) $*"; }
+
+sqlite_ro() {
+  local path="$1" sql="$2"
+  if [ ! -e "${path}-shm" ] && [ ! -e "${path}-wal" ]; then
+    sqlite3 "file:${path}?immutable=1" "$sql"
+  else
+    sqlite3 -readonly "$path" "$sql"
+  fi
+}
+
+has_table() {
+  [ "$(sqlite_ro "$DB" "select count(*) from sqlite_master where type='table' and name='$1'" 2>/dev/null || echo 0)" = 1 ]
+}
+
+precheck_cadence_and_quiet() {
+  if [ "$MIN_INTERVAL_SECONDS" -gt 0 ] 2>/dev/null && [ -s "$STATE/deployed.json" ]; then
+    local elapsed_since_deploy
+    elapsed_since_deploy="$(node -e '
+      const fs = require("node:fs");
+      try {
+        const row = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+        if (row.result === "deployed" && typeof row.at === "string") {
+          const ts = Date.parse(row.at);
+          if (Number.isFinite(ts)) process.stdout.write(String(Math.floor((Date.now() - ts) / 1000)));
+        }
+      } catch {}
+    ' "$STATE/deployed.json" 2>/dev/null || true)"
+    if [ -n "$elapsed_since_deploy" ] && [ "$elapsed_since_deploy" -ge 0 ] && [ "$elapsed_since_deploy" -lt "$MIN_INTERVAL_SECONDS" ]; then
+      log "skipping auto deploy during min-interval (${elapsed_since_deploy}s < ${MIN_INTERVAL_SECONDS}s)"
+      return 1
+    fi
+  fi
+  [ -s "$DB" ] || return 0
+  local active_count=0 scope="status='claimed' and machineId is null"
+  [ -z "${CAIRN_DEPLOY_RUNNER_CHECKOUT:-}" ] || scope="status='claimed'"
+  if has_table step; then
+    active_count=$((active_count + $(sqlite_ro "$DB" "select count(*) from step where $scope" 2>/dev/null || echo 0)))
+  fi
+  if has_table computer_call; then
+    active_count=$((active_count + $(sqlite_ro "$DB" "select count(*) from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || echo 0)))
+  fi
+  if has_table chief_thread; then
+    active_count=$((active_count + $(sqlite_ro "$DB" "select count(*) from chief_thread where activeRun is not null and archivedAt is null" 2>/dev/null || echo 0)))
+    if has_table coordinator_input; then
+      active_count=$((active_count + $(sqlite_ro "$DB" "select count(*) from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null" 2>/dev/null || echo 0)))
+    fi
+  fi
+  if [ "$active_count" -gt 0 ]; then
+    log "skipping auto deploy while active work is running (active=$active_count)"
+    return 1
+  fi
+  if [ "$QUIET_SECONDS" -gt 0 ] 2>/dev/null && has_table chief_thread; then
+    local last_turn=0 last_msg=0 last_activity=0 quiet_elapsed=""
+    last_turn="$(sqlite_ro "$DB" "select coalesce(max(lastTurnAt), 0) from chief_thread where archivedAt is null" 2>/dev/null || echo 0)"
+    if has_table chief_message; then
+      last_msg="$(sqlite_ro "$DB" "select coalesce(max(m.createdAt), 0) from chief_message m join chief_thread t on t.id=m.threadId where t.archivedAt is null" 2>/dev/null || echo 0)"
+    fi
+    last_activity="$last_turn"
+    [ "${last_msg:-0}" -gt "${last_activity:-0}" ] 2>/dev/null && last_activity="$last_msg"
+    if [ "${last_activity:-0}" -gt 0 ] 2>/dev/null; then
+      quiet_elapsed="$(node -e '
+        const ts = Number(process.argv[1]);
+        if (Number.isFinite(ts) && ts > 0) process.stdout.write(String(Math.floor((Date.now() - ts) / 1000)));
+      ' "$last_activity" 2>/dev/null || true)"
+      if [ -n "$quiet_elapsed" ] && [ "$quiet_elapsed" -ge 0 ] && [ "$quiet_elapsed" -lt "$QUIET_SECONDS" ]; then
+        log "skipping auto deploy during quiet buffer (${quiet_elapsed}s < ${QUIET_SECONDS}s)"
+        return 1
+      fi
+    fi
+  fi
+  return 0
+}
 
 lag_reason() {
   if [ -e "$STATE/hold" ]; then
@@ -93,10 +176,14 @@ deployed="$(git -C "$BUILD_CHECKOUT" rev-parse --verify "$raw^{commit}" 2>/dev/n
 }
 check_lag || true
 if [ "$deployed" = "$(git -C "$BUILD_CHECKOUT" rev-parse origin/main)" ]; then
+  rm -f "$STATE/deploy-now"
   exit 0
 fi
 if [ -e "$STATE/hold" ]; then
   log "holding: $(head -n1 "$STATE/hold")"
+  exit 0
+fi
+if [ "$DEPLOY_NOW" = 0 ] && ! precheck_cadence_and_quiet; then
   exit 0
 fi
 
@@ -152,6 +239,7 @@ if [ -z "$target" ]; then
   fi
   exit 0
 fi
+rm -f "$STATE/deploy-now"
 log "deploying $target (currently $deployed)"
 set +e
 CAIRN_DEPLOY_RUNNING_COPY= bash "$OPS_DIR/deploy-self.sh" "$target"

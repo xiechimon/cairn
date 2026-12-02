@@ -1347,7 +1347,7 @@ test('recovery finishes an interrupted healthy target before any newer deploymen
   }
 });
 
-test('the installer writes a 15-second launchd watcher and a systemd timer without host values in repo files', async () => {
+test('the installer writes a 5-minute launchd watcher and a systemd timer without host values in repo files', async () => {
   const f = await fixture();
   try {
     const envFile = join(f.dir, 'deploy.env');
@@ -1363,7 +1363,7 @@ test('the installer writes a 15-second launchd watcher and a systemd timer witho
       name.endsWith('.plist'),
     );
     const plistText = readFileSync(join(launchdHome, 'Library', 'LaunchAgents', plist), 'utf8');
-    assert.match(plistText, /<integer>15<\/integer>/);
+    assert.match(plistText, /<integer>300<\/integer>/);
     assert.match(plistText, /deploy-watch\.sh/);
     mkdirSync(systemdHome, { recursive: true });
     const second = await f.run(INSTALL, ['--env-file', envFile, '--systemd', '--no-load'], {
@@ -1375,9 +1375,9 @@ test('the installer writes a 15-second launchd watcher and a systemd timer witho
       join(systemdHome, '.config', 'systemd', 'user', 'cairn-self-deploy.timer'),
       'utf8',
     );
-    assert.match(timer, /OnBootSec=15s/);
-    assert.match(timer, /OnUnitActiveSec=15s/);
-    assert.match(timer, /AccuracySec=5s/);
+    assert.match(timer, /OnBootSec=60s/);
+    assert.match(timer, /OnUnitActiveSec=5m/);
+    assert.match(timer, /AccuracySec=30s/);
   } finally {
     f.close();
   }
@@ -1900,6 +1900,182 @@ test('corrupted prebuilt sha256 or mismatched DEPLOYED_SHA falls back cleanly to
       readFileSync(join(f.root, 'dist', 'index.mjs'), 'utf8'),
       /^artifact:prebuilt-wrong-deployed-sha/,
     );
+  } finally {
+    f.close();
+  }
+});
+
+function createConversationTables(db) {
+  sqlite(
+    db,
+    `create table if not exists chief_thread(id text primary key, lastTurnAt integer, activeRun text, archivedAt integer);
+     create table if not exists chief_message(id text primary key, threadId text not null, createdAt integer not null);
+     create table if not exists coordinator_input(id text primary key, threadId text not null, state text not null);`,
+  );
+}
+
+test('deploy-watch skips deploy during CAIRN_DEPLOY_MIN_INTERVAL_SECONDS without touching deploy_lease', async () => {
+  const f = await fixture();
+  try {
+    const target = pushTarget(f, 'throttled-interval');
+    mkdirSync(f.state, { recursive: true });
+    writeFileSync(
+      join(f.state, 'deployed.json'),
+      JSON.stringify({
+        sha: f.previous,
+        previous: f.previous,
+        result: 'deployed',
+        failed: '',
+        snapshot: '',
+        at: new Date(Date.now() - 60_000).toISOString(),
+        host: 'fixture-host',
+      }),
+    );
+
+    const skipped = await f.run(WATCH, [], {
+      CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '7200',
+      CAIRN_DEPLOY_QUIET_SECONDS: '0',
+    });
+    assert.equal(skipped.status, 0, skipped.stderr + skipped.stdout);
+    assert.match(skipped.stdout, /min-interval|cooldown|throttl/i);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), f.previous);
+    assert.equal(f.log('lease-requests.log'), '');
+    assert.equal(serviceLog(f), '');
+
+    writeFileSync(
+      join(f.state, 'deployed.json'),
+      JSON.stringify({
+        sha: f.previous,
+        previous: f.previous,
+        result: 'deployed',
+        failed: '',
+        snapshot: '',
+        at: new Date(Date.now() - 8_000_000).toISOString(),
+        host: 'fixture-host',
+      }),
+    );
+    const deployed = await f.run(WATCH, [], {
+      CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '7200',
+      CAIRN_DEPLOY_QUIET_SECONDS: '0',
+    });
+    assert.equal(deployed.status, 0, deployed.stderr + deployed.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+  } finally {
+    f.close();
+  }
+});
+
+test('deploy-watch waits out quiet conversation window and ignores archived threads', async () => {
+  const f = await fixture();
+  try {
+    createConversationTables(f.db);
+    const now = Date.now();
+    sqlite(
+      f.db,
+      `insert into chief_thread values ('t-arch', ${now - 10_000}, null, ${now - 20_000});
+       insert into chief_message values ('m-arch', 't-arch', ${now - 5_000});
+       insert into chief_thread values ('t-live', ${now - 60_000}, null, null);
+       insert into chief_message values ('m-live', 't-live', ${now - 90_000});`,
+    );
+    const target = pushTarget(f, 'quiet-buffer');
+
+    const skipped = await f.run(WATCH, [], {
+      CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '0',
+      CAIRN_DEPLOY_QUIET_SECONDS: '300',
+    });
+    assert.equal(skipped.status, 0, skipped.stderr + skipped.stdout);
+    assert.match(skipped.stdout, /quiet|active/i);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), f.previous);
+    assert.equal(f.log('lease-requests.log'), '');
+
+    sqlite(
+      f.db,
+      `update chief_thread set lastTurnAt=${now - 600_000} where id='t-live';
+       update chief_message set createdAt=${now - 600_000} where id='m-live';`,
+    );
+    const deployed = await f.run(WATCH, [], {
+      CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '0',
+      CAIRN_DEPLOY_QUIET_SECONDS: '300',
+    });
+    assert.equal(deployed.status, 0, deployed.stderr + deployed.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+  } finally {
+    f.close();
+  }
+});
+
+test('deploy-watch --now and $STATE/deploy-now bypass interval and quiet gates immediately', async () => {
+  const f = await fixture();
+  try {
+    createConversationTables(f.db);
+    const now = Date.now();
+    mkdirSync(f.state, { recursive: true });
+    writeFileSync(
+      join(f.state, 'deployed.json'),
+      JSON.stringify({
+        sha: f.previous,
+        previous: f.previous,
+        result: 'deployed',
+        failed: '',
+        snapshot: '',
+        at: new Date(now - 30_000).toISOString(),
+        host: 'fixture-host',
+      }),
+    );
+    sqlite(
+      f.db,
+      `insert into chief_thread values ('t-live', ${now - 10_000}, null, null);
+       insert into chief_message values ('m-live', 't-live', ${now - 10_000});`,
+    );
+
+    const firstTarget = pushTarget(f, 'now-flag');
+    const byFlag = await f.run(WATCH, ['--now'], {
+      CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '7200',
+      CAIRN_DEPLOY_QUIET_SECONDS: '300',
+    });
+    assert.equal(byFlag.status, 0, byFlag.stderr + byFlag.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), firstTarget);
+
+    const secondTarget = pushTarget(f, 'now-marker-file');
+    writeFileSync(join(f.state, 'deploy-now'), '1\n');
+    const byFile = await f.run(WATCH, [], {
+      CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '7200',
+      CAIRN_DEPLOY_QUIET_SECONDS: '300',
+    });
+    assert.equal(byFile.status, 0, byFile.stderr + byFile.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), secondTarget);
+    assert.ok(!existsSync(join(f.state, 'deploy-now')));
+  } finally {
+    f.close();
+  }
+});
+
+test('deploy-self waits on active chief_thread.activeRun and pending coordinator_input in active_work_count', async () => {
+  const f = await fixture();
+  try {
+    createConversationTables(f.db);
+    const target = pushTarget(f, 'active-coordinator-work');
+    sqlite(f.db, `insert into chief_thread values ('t-running', 1000, '{"stepId":"s1"}', null);`);
+    const blockedByRun = await f.run(DEPLOY, [target]);
+    assert.equal(blockedByRun.status, 75, blockedByRun.stderr + blockedByRun.stdout);
+    assert.equal(serviceLog(f), '');
+    assert.equal(readdirSync(f.backups).length, 0);
+
+    sqlite(
+      f.db,
+      `update chief_thread set activeRun=null where id='t-running';
+       insert into coordinator_input values ('inp-1', 't-running', 'pending');`,
+    );
+    rmSync(join(f.state, 'busy-blockers'), { force: true });
+    const blockedByInput = await f.run(DEPLOY, [target]);
+    assert.equal(blockedByInput.status, 75, blockedByInput.stderr + blockedByInput.stdout);
+    assert.equal(serviceLog(f), '');
+
+    sqlite(f.db, `update coordinator_input set state='consumed' where id='inp-1';`);
+    rmSync(join(f.state, 'busy-blockers'), { force: true });
+    const cleared = await f.run(DEPLOY, [target]);
+    assert.equal(cleared.status, 0, cleared.stderr + cleared.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
   } finally {
     f.close();
   }
