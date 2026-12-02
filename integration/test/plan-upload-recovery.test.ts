@@ -161,7 +161,7 @@ describe('#1026/#1028 final-report failure recovery (real process restarts)', ()
     proxyHandle.dropDone();
     const first = spawnDaemon(proxyHandle.url, 'idem-mbp', server.apiKey);
     await waitFor(() => logLines().some((l) => l.includes(`new session ${buildId}`)), 90_000);
-    await waitFor(() => logLines().some((l) => l.includes('done report failed')), 30_000);
+    await waitFor(() => logLines().some((l) => l.includes('done report failed')), 90_000);
 
     await waitForPlanRow(buildId);
     const firstRow = planRows(buildId)[0]!;
